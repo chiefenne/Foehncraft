@@ -11,10 +11,22 @@
 //!   of one rank by layer, then by their order on that rank;
 //! - **faces**: inner faces (both cells on this rank), then processor faces
 //!   (between an own cell and a halo cell, grouped by neighbouring rank),
-//!   then the boundary faces with the same boundaries, in the same order, on
-//!   every rank. Every face keeps the owner, the neighbour and the node
-//!   order of the global mesh, so a processor face is owned by the halo
-//!   cell where the global mesh says so.
+//!   then the periodic faces of the own cells, then the boundary faces with
+//!   the same boundaries, in the same order, on every rank. Every face keeps
+//!   the owner, the neighbour and the node order of the global mesh, so a
+//!   processor face is owned by the halo cell where the global mesh says
+//!   so.
+//!
+//! **Periodic pairs** (MPI step W10). A periodic face is seen from its
+//! owner only (D29), so it goes to the rank of its owner, with the cell
+//! behind its partner as neighbour: an own cell or a halo cell. The halo
+//! takes the cells coupled through periodic faces ([`Mesh::coupled`]) like
+//! the face neighbours, so the neighbour's values arrive with the exchange
+//! and the face sees the inputs of the one-rank run. The local
+//! [`Periodic`] keeps each side of each pair as a contiguous range of the
+//! rank's periodic faces (ordered by owner within the side), the shift and
+//! the pair of every face, and the partner face where it is on the same
+//! rank ([`Periodic::NO_PARTNER`] otherwise).
 //!
 //! A solver step can therefore launch the inner faces and inner cells, wait
 //! for the halo, then do the processor faces and outer cells, with plain
@@ -63,7 +75,7 @@
 //! one rank follows with the parallel I/O of later stages.
 
 use crate::geometry::Geometry;
-use crate::mesh::{Boundary, Mesh};
+use crate::mesh::{Boundary, Mesh, Periodic, PeriodicPair};
 use crate::renumber::rcm_order;
 use foehncraft_kernels::unpack_face;
 use foehncraft_parallel::Communicator;
@@ -145,8 +157,9 @@ fn local_cells(
     for l in 1..=layers {
         let mut next = Vec::new();
         for &c in &front {
+            // the cells the rows couple to, also through periodic faces
             for (f, _) in global.cell_face_iter(c as usize) {
-                if let Some(d) = global.across(f, c as usize)
+                if let Some(d) = global.coupled(f, c as usize)
                     && layer[d] == 0
                 {
                     layer[d] = l as u8;
@@ -164,7 +177,7 @@ fn local_cells(
     for &c in &own {
         let touches = global
             .cell_face_iter(c as usize)
-            .any(|(f, _)| global.across(f, c as usize).is_some_and(|d| layer[d] == 1));
+            .any(|(f, _)| global.coupled(f, c as usize).is_some_and(|d| layer[d] == 1));
         if touches {
             outer.push(c);
         } else {
@@ -226,12 +239,22 @@ pub fn extract(
 
     // faces of own cells: (class, key, local owner, local neighbour, global
     // face, reverse); class 0 inner, 1 processor (key = neighbour rank),
-    // 2 + boundary for boundary faces
+    // 2 periodic (key = 2 × pair + side), 3 + boundary for boundary faces
     let ni = global.n_interior_faces();
+    let pstart = global.periodic_start();
     let mut faces: Vec<(u32, u32, u32, u32, u32, bool)> = Vec::new();
     for f in 0..global.n_faces() {
         let p = global.owner[f] as usize;
-        if f < ni {
+        if f >= pstart && f < ni {
+            // a periodic face: on the rank of its owner, seen from it only
+            if part[p] == r {
+                let per = global.periodic.as_ref().expect("periodic faces");
+                let k = per.pair[f - pstart];
+                let side = u32::from(per.pairs[k as usize].b_faces.contains(&f));
+                let q = global.neighbour[f] as usize;
+                faces.push((2, 2 * k + side, local[p], local[q], f as u32, false));
+            }
+        } else if f < ni {
             let q = global.neighbour[f] as usize;
             let (lp, lq) = (local[p], local[q]);
             // every face keeps the owner and neighbour of the global mesh
@@ -246,7 +269,7 @@ pub fn extract(
             }
         } else if part[p] == r {
             let boundary = global.boundary_of(f).unwrap() as u32;
-            faces.push((2 + boundary, 0, local[p], 0, f as u32, false));
+            faces.push((3 + boundary, 0, local[p], 0, f as u32, false));
         }
     }
     faces.sort_unstable();
@@ -297,7 +320,7 @@ pub fn extract(
         mesh.face_id.push(global.face_id[f as usize]);
         mesh.owner.push(a);
         match class {
-            0 => mesh.neighbour.push(b),
+            0 | 2 => mesh.neighbour.push(b),
             1 => {
                 mesh.neighbour.push(b);
                 match processor_faces.last_mut() {
@@ -311,7 +334,7 @@ pub fn extract(
     mesh.n_inner_faces = faces.iter().filter(|x| x.0 == 0).count();
     let mut start = mesh.neighbour.len();
     for (i, p) in global.boundaries.iter().enumerate() {
-        let len = faces.iter().filter(|x| x.0 == 2 + i as u32).count();
+        let len = faces.iter().filter(|x| x.0 == 3 + i as u32).count();
         mesh.boundaries.push(Boundary {
             name: p.name.clone(),
             start,
@@ -319,6 +342,10 @@ pub fn extract(
         });
         start += len;
     }
+    mesh.periodic = global
+        .periodic
+        .as_ref()
+        .map(|per| local_periodic(per, &faces, mesh.n_inner_faces, pstart));
     mesh.build_cell_faces();
     // every cell lists its faces in ascending position in the global mesh,
     // so per-cell sums run in global face order (D93 (1))
@@ -371,6 +398,52 @@ pub fn extract(
     })
 }
 
+/// The periodic faces of a rank's part: those of class 2 in `faces` (the
+/// faces of the part, sorted), from the periodic faces `per` of the global
+/// mesh, whose first periodic face is `pstart`.
+fn local_periodic(
+    per: &Periodic,
+    faces: &[(u32, u32, u32, u32, u32, bool)],
+    n_inner: usize,
+    pstart: usize,
+) -> Periodic {
+    let start = n_inner + faces.iter().filter(|x| x.0 == 1).count();
+    let paired: Vec<usize> = (0..faces.len()).filter(|&i| faces[i].0 == 2).collect();
+    debug_assert!(paired.iter().enumerate().all(|(j, &i)| i == start + j));
+    let at: std::collections::HashMap<u32, usize> =
+        paired.iter().map(|&i| (faces[i].4, i)).collect();
+    let mut out = Periodic {
+        pairs: Vec::with_capacity(per.pairs.len()),
+        start,
+        ..Default::default()
+    };
+    for &i in &paired {
+        let g = faces[i].4 as usize - pstart;
+        out.shift.push(per.shift[g]);
+        out.pair.push(per.pair[g]);
+        out.partner.push(
+            at.get(&per.partner[g])
+                .map_or(Periodic::NO_PARTNER, |&j| j as u32),
+        );
+    }
+    // each side of each pair: a contiguous range (its key 2k or 2k + 1)
+    let side = |key: u32| {
+        let lo = start + paired.iter().take_while(|&&i| faces[i].1 < key).count();
+        let len = paired.iter().filter(|&&i| faces[i].1 == key).count();
+        lo..lo + len
+    };
+    for (k, pr) in per.pairs.iter().enumerate() {
+        out.pairs.push(PeriodicPair {
+            a: pr.a.clone(),
+            b: pr.b.clone(),
+            translation: pr.translation,
+            a_faces: side(2 * k as u32),
+            b_faces: side(2 * k as u32 + 1),
+        });
+    }
+    out
+}
+
 /// The local meshes of all ranks.
 pub fn decompose(
     global: &Mesh,
@@ -378,13 +451,6 @@ pub fn decompose(
     parts: usize,
     layers: usize,
 ) -> Result<Vec<LocalMesh>, String> {
-    if global.periodic.is_some() {
-        return Err(
-            "periodic meshes run on one partition (the decomposition follows with \
-                    the multi-rank stage)"
-                .into(),
-        );
-    }
     (0..parts)
         .map(|r| extract(global, part, r, layers))
         .collect()

@@ -40,8 +40,11 @@ wall model; every rank updates the columns of all wall faces from gathered
 cell values, so columns may cross the cuts) on ranks, every output file
 bitwise one rank ([gallery 479k](../gallery/les.md#les-ranks)). Found and
 fixed on the way: the k and ω floors of a rank came from its own inlet
-faces (transient k-ω runs on ranks left the one-rank result). Open:
-periodic meshes on ranks (the decomposition, all models), a GPU run.
+faces (transient k-ω runs on ranks left the one-rank result). Periodic
+meshes on ranks followed on 2026-12-13 as MPI step W10 (the periodic
+faces in the decomposition; the channels and the Taylor–Green vortex run
+on ranks bitwise one rank, [gallery 479n](../gallery/les.md#les-ranks-periodic)).
+Open: a GPU run.
 **LES7 implemented 2026-12-13**: `[time] scheme = "rk3"`, the explicit
 third-order SSP Runge–Kutta step with a projection per stage, measured
 against Crank–Nicolson ([gallery 479g](../gallery/les.md#les-time)); the

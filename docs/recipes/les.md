@@ -19,6 +19,7 @@ simulation (step 37; keys on the
 | 479k | [Run an LES on ranks](#les-ranks) |
 | 479l | [Take Runge–Kutta steps on a wall-resolved mesh](#les-imex) |
 | 479m | [Run an LES of a free jet fed by synthetic turbulence](#les-jet) |
+| 479n | [Run a periodic channel on ranks](#les-ranks-periodic) |
 
 ---
 
@@ -434,7 +435,7 @@ temperature = 300.0                 # or heat_flux: the flux stays, the model
 ## 479k. Run an LES on ranks
 
 **Set `rank_count` (or pass `--ranks N`); the output is that of one
-rank. Keep periodic pairs out of the mesh for now.**
+rank, also on meshes with periodic pairs ([479n](#les-ranks-periodic)).**
 
 ```toml
 [run]
@@ -466,11 +467,10 @@ length_scale = 0.15
   table, field file and the restart file have the same bytes
   ([479k](../gallery/les.md#les-ranks)). ranks.vtkhdf holds the rank of
   every cell.
-- Refused on ranks: a mesh with periodic pairs (the plane channels, the
-  Taylor–Green vortex: run them on one rank, whose worker threads still run
-  in parallel with `--threads`). The wall model runs on ranks with
-  `rank_count` (also its TSSC correction and the thermal wall model), not in
-  the `[run] ranks` check.
+- The wall model runs on ranks with `rank_count` (also its TSSC
+  correction and the thermal wall model), not in the `[run] ranks` check.
+  Periodic channels and the Taylor–Green vortex run on ranks since MPI
+  step W10 ([479n](#les-ranks-periodic)).
 - With k-ω or k-ε, set the start values of k and ω (or ε) in `[initial]`:
   the default from the inlet faces is taken per rank and differs from one
   rank.
@@ -478,8 +478,9 @@ length_scale = 0.15
   `sgs_cells` and `sgs_faces` (build the PTX module with
   `python3 gpu/ptx-kernels/build.py`).
 - `python3 tools/check/les_ranks.py` compares one and several ranks for the
-  σ model, synthetic inflow, DDES, IDDES, shielded σ and the wall model
-  with columns that cross the cuts. Case
+  σ model, synthetic inflow, DDES, IDDES, shielded σ, the periodic
+  Taylor–Green vortex and the wall model with columns that cross the cuts.
+  Case
   `les_wmles_channel_inflow_ranks.toml`: a heated channel entrance with the
   wall model and synthetic inflow on four ranks.
 
@@ -605,3 +606,54 @@ start = 0.15                      # after the jet front has left the box
   of the whole run against the self-similar round jet (centreline decay,
   spreading, entrainment); case `les_square_jet.toml`, gallery
   [479m](../gallery/les.md#les-jet).
+
+---
+
+<a id="les-ranks-periodic"></a>
+## 479n. Run a periodic channel on ranks
+
+**Nothing to change in the case: set `rank_count` (or pass `--ranks N`)
+on a mesh with periodic pairs; every output file is that of one rank.**
+
+```toml
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+mass_flow = 6.283185307179586   # held as an exact sum over the ranks
+[boundary.xmax]
+type = "periodic"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+
+[output.statistics]             # statistics and spectra over x and z, as on one rank
+start = 10.0
+homogeneous = ["x", "z"]
+spectra = true
+
+[run]
+rank_count = 3                  # or foehn flow case.toml --ranks 3, or mpirun -n 3 foehn flow
+```
+
+- The partition may cut through a pair: a periodic face goes to the rank
+  of its owner cell, and the cell behind its partner comes with the halo,
+  like a neighbour across a cut; hexahedra, polyhedra and tetrahedra
+  alike.
+- `foehn flow case.toml --ranks 1` runs the same case on one rank; history,
+  balance, statistics, spectra, field and restart files have the same bytes
+  ([479n](../gallery/les.md#les-ranks-periodic)). ranks.vtkhdf holds the
+  rank of every cell.
+- A periodic domain without an open boundary (the Taylor–Green vortex)
+  takes its pressure reference from the rank that owns the reference cell.
+- Refused on ranks (with a message; run them on one rank, whose worker
+  threads still run in parallel with `--threads`): a pair in the heat-flux
+  mode (`periodic = "heat-flux"`, D109), the vertex limiter
+  (`limiter = "mlp"`) of scalars or energy on a periodic mesh, and several
+  fluid parts joined by periodic pairs (conjugate periodic modules).
+- `python3 tools/check/ranks_periodic.py` runs the decomposition and rank
+  tests and compares one and several ranks for the LES channel, a laminar
+  channel held at its mass flow and polyhedra periodic in x and z;
+  `--figure PREFIX` draws the picture of the gallery. Case
+  `les_channel_ranks.toml`.

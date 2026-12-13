@@ -20,6 +20,7 @@ keys on the [key page](../cases/flow-keys.md#les-numerics)).
 | 479k | [LES on ranks, and the subgrid model as a device kernel](#les-ranks) | LES6 | `[run] rank_count` / `foehn flow --ranks N` with `[les]`, `[les.wall_model]`, `[[synthetic_inflow]]` and `[turbulence.hybrid]`; kernels `sgs_cells`, `sgs_faces`; `tools/check/les_ranks.py` |
 | 479l | [Runge–Kutta steps past the diffusion limit of a wall-resolved mesh](#les-imex) | LES7 (D483) | `[time] scheme = "rk3-imex"`; `tools/check/les_imex.py` |
 | 479m | [A free jet fed by synthetic turbulence](#les-jet) | LES8 | `[[synthetic_inflow]]` on a nozzle cut out of a generated box (`remove`), pressure openings for the entrained air, `blending = "wiggle"`, `[output.statistics]`; `tools/check/les_jet.py` |
+| 479n | [A periodic channel LES on three ranks](#les-ranks-periodic) | MPI step W10 | `[run] rank_count` / `foehn flow --ranks N` on meshes with periodic pairs (the pairs cut by the partition, the mass flow held as an exact sum over the ranks); `tools/check/ranks_periodic.py` |
 
 ---
 
@@ -704,6 +705,7 @@ byte):
 | DDES with the shear-layer-adapted length, polyhedra | 3 | 11 |
 | IDDES, polyhedra | 2 | 11 |
 | shielded σ, polyhedra | 4 | 11 |
+| the periodic Taylor–Green vortex at Re 1 600 (32³, σ model, Crank–Nicolson, three steps; since MPI step W10, [479n](#les-ranks-periodic)) | 2, 3 | 5 |
 | wall model with TSSC, the time filter and the thermal wall model; a box tallest along the wall normal, so the cuts run parallel to the walls and the columns (exchange layer 5) cross them | 2, 3, 4 | 12, with the wall tables |
 
 The picture is the box of [479e](#les-inflow) with slip sides instead of
@@ -738,9 +740,10 @@ Cases [`les_inflow_box_ranks.toml`](../cases/flow.md#transient-flow) and
 [`les_wmles_channel_inflow_ranks.toml`](../cases/flow.md#transient-flow),
 recipe [479k](../recipes/les.md#les-ranks).
 
-* **Not yet.** Periodic meshes on ranks: the decomposition does not split
-  periodic pairs, so the channels and the Taylor–Green vortex run on one
-  rank (refused with a message now, an index error before); a run on a GPU
+Periodic meshes (the channels, the Taylor–Green vortex) run on ranks since
+MPI step W10: [479n](#les-ranks-periodic).
+
+* **Not yet.** A run on a GPU
   (the entries are in the PTX module, not run in the cloud); the hybrid
   length, the synthetic eddies and the wall model are computed on the host
   (the wall model on every rank for all wall faces, which costs little next
@@ -878,3 +881,65 @@ Case [`les_square_jet.toml`](../cases/flow.md#transient-flow), recipe
   mesh fine enough for the lip boundary layer; the effect of the inflow
   intensity and length scale on the core length; the jet on ranks or on
   the GPU (the pieces run there, see [479k](#les-ranks), this case not).
+
+---
+
+<a id="les-ranks-periodic"></a>
+## 479n. A periodic channel LES on three ranks
+
+<img src="../figures/gallery/les_ranks_periodic_fields.png" alt="Three colour maps of a plane channel 2π long, 2 high and π wide, solved on three ranks. Top, the rank of every cell on the plane y+ about 15 near the lower wall: three slabs along the flow, x from 0 to about 2, 2 to 4.1 and 4.1 to 2π, with small steps in their borders. Middle, the streamwise velocity on the same plane at t = 20: long streaks along x, slow ones at 0.3 to 0.5 and fast ones at 0.9 to 1.15, with spots of fast fluid near x = 3, crossing the slab borders without a seam. Bottom, the vorticity magnitude on the plane z = π/2 on a logarithmic scale: bright layers of 5 to 15 at both walls, tilted streaks leaving the walls and dark patches of about 0.3 in the core." width="1920" height="2432">
+
+A mesh with periodic pairs now runs on ranks (MPI step W10), so the plane
+channels and the Taylor–Green vortex of step 37 run there too. Before, the
+decomposition refused them. The partition cuts the mesh without looking at
+the pairs. Each periodic face goes to the rank of its owner cell, and the
+cell behind its partner face (possibly on another rank) comes with the
+halo, like the neighbour across a cut. So a rank has a periodic face whose
+partner lives on another rank. The faces keep their global orientation,
+their shift and their pair, and the geometry of every part is bitwise that
+of the whole mesh, for hexahedra, polyhedra and tetrahedra. The driving of
+a pair by a pressure gradient or by its mass flow runs on ranks: the flux
+through side b is a dot product over the faces of each rank's own cells,
+summed exactly over the ranks, as every global sum is (D93). Every rank
+holds every pair, with no faces where its part has none. The start
+velocity of a mass-flow pair is now an exact sum too. On one rank this
+moves the periodic Poiseuille channel only in the eighth digit of its
+residuals, with the same 138 iterations, mass flow and driving force.
+
+The picture is the channel of [479c](#les-statistics) on its first mesh
+(32 × 48 × 32, Re_τ ≈ 180, σ model, explicit Runge–Kutta step), case
+`les_channel_ranks.toml` with `[run] rank_count = 3`. A recursive
+coordinate bisection cuts it into three slabs along the flow. The
+streamwise pair joins the first slab to the last, and the spanwise pair
+stays inside each slab. From the streaky start the near-wall streaks form
+and break up across the slab borders without a seam: 400 steps to t = 20,
+4 minutes on this machine, with Re_τ 167 from the driving force at the
+end. Every output file has the bytes of `--ranks 1`: history, ledger,
+forces, the statistics with the profiles, spectra and correlations over
+the planes y = const, the fields and the restart file.
+
+What runs on ranks against one rank (every file compared byte for byte):
+
+| Case | Ranks | Check |
+|---|---|---|
+| decomposition of periodic hexahedra, polyhedra (perturbed by 15 %) and tetrahedra, 1, 2, 3 and 5 parts, 1 and 2 halo layers | — | each periodic face once, on its owner's rank; partner on the rank or its neighbour in the halo; canonical geometry, no face or cell differs (test `periodic_meshes_decompose`) |
+| solver check cases: steady periodic channel with a pressure gradient; transient, mass flow, passive scalar; LES (σ, Runge–Kutta 3, mass flow) | 1 to 4 | velocity, pressure, gradients, scalars and residuals bitwise; a restart written on 4 ranks continues on 2 and 3 |
+| run of a small periodic LES channel with statistics and spectra | 2, 3 | every file and the step rows of the run record (test) |
+| `les_channel_ranks.toml` to t = 1 | 2, 3, 4 | 13 files bitwise, with the statistics, spectra and correlations |
+| laminar periodic channel on hexahedra perturbed by 15 %, held at its mass flow, steady | 2, 3 | 7 files bitwise |
+| polyhedra periodic in x and z, σ model, Crank–Nicolson | 2, 3 | 8 files bitwise |
+| the Taylor–Green vortex at Re 1 600 (fully periodic, the pressure reference from the rank that owns its cell; `tools/check/les_ranks.py`) | 2, 3 | 5 files bitwise |
+
+Run `python3 tools/check/ranks_periodic.py` (the decomposition and rank
+tests and the comparisons, about 70 seconds after the build);
+`--figure PREFIX` also runs the channel on three ranks to t = 20 and draws
+the picture. Case [`les_channel_ranks.toml`](../cases/flow.md#transient-flow),
+recipe [479n](../recipes/les.md#les-ranks-periodic).
+
+* **Not yet.** Refused on ranks with a message: a periodic pair in the
+  heat-flux mode of D109 (its jump and bulk temperature are host sums over
+  the pair), the vertex limiter `mlp` of scalars or energy on a periodic
+  mesh (its vertex twins across the pairs), and several fluid parts joined
+  by periodic pairs (the conjugate periodic modules). MPI processes run in
+  CI with the steady laminar case only; the threads of the tests run the
+  same code.

@@ -1,0 +1,96 @@
+# Wall-resolved large-eddy simulation of a periodic plane channel on three
+# ranks (MPI step W10, step 37):
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_channel_ranks.toml
+#
+# The channel of les_channel_re180.toml (Re_tau ≈ 180, box 2π × 2 × π,
+# periodic in x with the mass flow held and in z, walls in y) on its first
+# mesh of 32 × 48 × 32 cells, to t = 20. `[run] rank_count = 3` solves it on
+# three ranks of a recursive coordinate bisection (threads of this process,
+# or the processes of `mpirun -n 3` with the `mpi` build): the periodic
+# faces go to the rank of their owner, the cells behind their partners
+# come with the halo, and the mass flow of the pair is an exact sum over
+# the ranks. Every output file (history, balance, fields, statistics over
+# the planes y = const and the spectra) is bitwise that of one rank
+# (`foehn flow ... --ranks 1`); ranks.vtkhdf holds the rank of every cell.
+# 400 steps, about four minutes on three cores.
+# `tools/check/ranks_periodic.py` compares one and two to four ranks.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [0.0, 0.0, 0.0]
+upper = [6.283185307179586, 2.0, 3.141592653589793]
+cells = [32, 48, 32]
+[mesh.generate.grading.y]
+ratio = 12.0
+symmetric = true
+
+[fluid]
+density = 1.0
+viscosity = 3.5714285714285714e-4
+operating_pressure = 100000.0
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+mass_flow = 6.283185307179586       # U_b = 1 over the 2 × π section
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+
+[initial]
+# a bulk profile with streaks (in z) and streamwise vortices
+velocity = [
+  "1.2*(1 - (y-1)^8) + 0.35*(1 - (y-1)^2)*sin(4*z)*cos(x) + 0.1*sin(3*x)*sin(2*z)*(1-(y-1)^2)",
+  "0.15*(1 - (y-1)^2)^2*sin(x)*sin(2*z) + 0.05*sin(2*x)*cos(3*z)*(1-(y-1)^2)^2",
+  "0.25*(1 - (y-1)^2)*cos(4*z)*sin(x) - 0.1*(y-1)*cos(2*x)*sin(z)*(1-(y-1)^2)",
+]
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3                # used by crank-nicolson; rk3 projects each stage once
+correctors = 2
+rhie_chow = "transient"
+
+[solver.pressure]
+tolerance = 1e-7
+
+[solver.momentum]
+tolerance = 1e-8
+scheme = "central"
+kinetic_energy_preserving = true
+
+[les]
+model = "sigma"
+
+[time]
+scheme = "rk3"
+time_step = 0.05
+end_time = 20.0
+
+[balance]
+every = 25
+
+[output]
+vtkhdf = true
+wall_csv = false
+derived = ["q-criterion", "vorticity"]
+
+[output.statistics]
+start = 10.0
+homogeneous = ["x", "z"]
+spectra = true
+
+[run]
+rank_count = 3

@@ -16,7 +16,8 @@ wall model on a box whose cuts run parallel to the walls, so that the
 wall-normal columns of the wall model cross the parts. A step passes when
 history.csv, balance.csv, the wall tables and every field file of the
 ranks have the bytes of the run on one rank: the property of D93, not a
-stored result. One refusal: a periodic mesh. With `--figure PREFIX` it
+stored result. The periodic Taylor-Green vortex runs on ranks too (MPI
+step W10: periodic pairs in the decomposition). With `--figure PREFIX` it
 runs the box (to t = 8) and the heated channel entrance of
 examples/cases/flow/les_wmles_channel_inflow_ranks.toml (to t = 12) on
 four ranks and draws the rank of every cell with the velocity, vorticity,
@@ -385,7 +386,7 @@ def main():
         same_as_one_rank("DDES, shear-layer-adapted length", poly_case("ddes-sla"), [3])
         same_as_one_rank("IDDES", poly_case("iddes"), [2])
         same_as_one_rank("shielded sigma", poly_case("shielded-sigma"), [4])
-        step("refuses a periodic mesh on ranks", [FOEHN, "flow", str(FLOW / "les_taylor_green_re1600.toml"), "--quiet", "--ranks", "2", "--end-time", "0.05", "--out", str(WORK / "periodic")], refused("", "periodic boundary pairs"))
+        same_as_one_rank("periodic Taylor-Green vortex", FLOW / "les_taylor_green_re1600.toml", [2, 3], ["--end-time", "0.15"])
         same_as_one_rank("wall model, columns across cuts", wall_model_case(), [2, 3, 4])
     if "--figure" in sys.argv and ok:
         prefix = sys.argv[sys.argv.index("--figure") + 1]

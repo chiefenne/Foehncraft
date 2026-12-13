@@ -2132,10 +2132,14 @@ impl Flow {
             }
             (_, c) => (c, None),
         };
+        // the driving of periodic pairs runs on ranks (MPI step W10): its
+        // fluxes through side `b` are dot products over the faces of own
+        // cells, summed exactly over the ranks, and every rank holds every
+        // pair (with the faces of its part, possibly none)
         if target.ranks.is_some() {
             anyhow::ensure!(
-                !any(bc.ub_rule.contains(&k::UB_CONVECTIVE)) && bc.drives.is_empty(),
-                "convective outlets and periodic driving do not run on ranks yet (MPI step W5)"
+                !any(bc.ub_rule.contains(&k::UB_CONVECTIVE)),
+                "convective outlets do not run on ranks yet (MPI step W5)"
             );
         }
         let no_backflow = bc.flux_kind.contains(&k::FLUX_PRESSURE_NO_BACKFLOW);
@@ -2696,19 +2700,33 @@ impl Flow {
             let crate::bc::Drive::MassFlow(target) = pd.drive else {
                 continue;
             };
-            let (mut q, mut q_unit) = (0.0, 0.0);
+            // exact sums, over all ranks (side `b` of a rank holds the faces
+            // of its own cells; MPI step W10)
+            use foehncraft_core::exact::ExactSum;
+            let (mut q, mut q_unit) = (ExactSum::new(), ExactSum::new());
             for f in bd.b_faces.clone() {
                 let o = d.owner[f] as usize;
                 let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
                 let rho = self.phys.rho_at(o);
-                q += rho * (u.x[o] * s[0] + u.y[o] * s[1] + u.z[o] * s[2]);
-                q_unit += rho
-                    * (pd.direction[0] * s[0] + pd.direction[1] * s[1] + pd.direction[2] * s[2]);
+                q.add(rho * (u.x[o] * s[0] + u.y[o] * s[1] + u.z[o] * s[2]));
+                q_unit.add(
+                    rho * (pd.direction[0] * s[0]
+                        + pd.direction[1] * s[1]
+                        + pd.direction[2] * s[2]),
+                );
             }
+            let (q, q_unit) = match &self.comm {
+                Some(c) => {
+                    let v = c.sum_exact_many(&[q, q_unit]);
+                    (v[0], v[1])
+                }
+                None => (q.value(), q_unit.value()),
+            };
             if q_unit > 0.0 {
                 let du = (target - q) / q_unit;
-                for c in 0..d.n_cells {
-                    if mask.as_ref().is_some_and(|m| m[c] == 0.0) {
+                // every cell of `u`, the halo cells of a rank included
+                for c in 0..u.x.len() {
+                    if mask.as_ref().is_some_and(|m| m.get(c) == Some(&0.0)) {
                         continue;
                     }
                     u.x[c] += du * pd.direction[0];

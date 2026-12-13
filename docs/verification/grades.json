@@ -2945,7 +2945,7 @@
     "MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code",
     "found in LES6: without turbulence_intensity/viscosity_ratio (or k with omega) in [initial], the start values of k and omega are the mean of the first inlet's faces of each rank's own part, so a run on ranks differs from one rank (a rank without inlet faces takes 1 % intensity); the tests set the start values",
     "found and fixed in LES6: the floors of k and omega came from the largest inlet k of each rank's own part, so transient k-omega runs on ranks left the one-rank result where omega reached its floor (the earlier tests were steady or never reached the floor); the reference is now the largest over all ranks, and the LES6 hybrid cases of the rank test cover it",
-    "periodic meshes are refused on ranks (the decomposition does not split periodic pairs; LES6 made the refusal a clear message instead of an index error)"
+    "periodic meshes on ranks: parallel.run-ranks-periodic (MPI step W10)"
    ],
    "range": {}
   },
@@ -2977,6 +2977,20 @@
     "a transient run on a variable density in an open domain reports RUN007 on one rank and on ranks (the mass check of the verification books no storage, a stage 7c gap); the files agree byte for byte",
     "a vertex bound of the MLP limiter that is -0 on one rank and +0 on another may take either sign (f64 min of equal zeros); not seen in the tests",
     "MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code"
+   ],
+   "range": {}
+  },
+  {
+   "id": "parallel.run-ranks-periodic",
+   "title": "Meshes with periodic pairs on ranks with the output of one rank (MPI step W10)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "refused on ranks: a periodic pair in the heat-flux mode (D109; its jump and bulk temperature are host sums over the pair), the vertex limiter (mlp) of scalars or energy on a periodic mesh (the vertex twins across the pairs), and several fluid parts joined by periodic pairs (conjugate periodic modules)",
+    "MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code",
+    "the mass flow held by the driving force is now summed exactly at the start, which changed the last bits of mass-flow-driven periodic runs on one rank once (as W2 did for the other sums)"
    ],
    "range": {}
   },

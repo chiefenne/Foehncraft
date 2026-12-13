@@ -240,10 +240,6 @@ impl Discretisation {
             "geometry without the {} halo cells of the mesh",
             mesh.n_halo
         );
-        ensure!(
-            mesh.n_halo == 0 || mesh.periodic.is_none(),
-            "periodic faces run on one partition"
-        );
         let nf = mesh.n_faces();
         let ni = mesh.n_interior_faces();
         let nb = nf - ni;
@@ -527,14 +523,18 @@ impl Discretisation {
             }
         }
         // a periodic face has its slot in the owner row only; its mirror is
-        // the slot of the partner face in the partner's owner row
+        // the slot of the partner face in the partner's owner row (none on
+        // ranks when the partner belongs to another rank, MPI step W10)
         for f in self.periodic..self.n_interior {
-            let q = self.partner[f - self.periodic] as usize;
-            slot[f][1] = slot[q][0];
+            let q = self.partner[f - self.periodic];
+            if q != foehncraft_mesh::Periodic::NO_PARTNER {
+                slot[f][1] = slot[q as usize][0];
+            }
         }
         for [a, b] in slot {
             // on ranks a processor face has a slot in the row of its own
-            // cell only (the halo cell has no row): no transposed slot
+            // cell only (the halo cell has no row), and a periodic face whose
+            // partner is on another rank has no mirror: no transposed slot
             if a == u32::MAX || b == u32::MAX {
                 debug_assert!(self.n_halo > 0);
                 continue;

@@ -837,7 +837,102 @@ pub fn check_cases() -> Result<Vec<CheckCase>> {
             )?,
             iterations: 10,
         },
+        CheckCase {
+            name: "periodic channel, hexahedra, pressure-gradient driving, steady (W10)",
+            case: periodic(
+                "pressure_gradient = 0.08",
+                r#"max_iterations = 100
+                [solver.momentum]
+                limiter = "venkatakrishnan""#,
+                "",
+            )?,
+            iterations: 12,
+        },
+        CheckCase {
+            name: "periodic channel, hexahedra, mass-flow driving, transient, passive scalar (W10)",
+            case: periodic(
+                "mass_flow = 0.5",
+                r#"algorithm = "piso"
+                outer_iterations = 2"#,
+                r#"[scalars.dye]
+                diffusivity = 0.01
+                initial = "if(x < 1.0, 1.0, 0.0)"
+                [boundary.ymin.scalar.dye]
+                value = 0.0
+                [time]
+                scheme = "bdf2"
+                time_step = 0.05
+                steps = 6"#,
+            )?,
+            iterations: 6,
+        },
+        CheckCase {
+            name: "periodic channel, hexahedra, large-eddy simulation (sigma), explicit Runge-Kutta 3, mass flow (W10)",
+            case: periodic(
+                "mass_flow = 0.5",
+                r#"algorithm = "piso"
+                rhie_chow = "transient"
+                [solver.momentum]
+                scheme = "central"
+                kinetic_energy_preserving = true"#,
+                r#"[les]
+                model = "sigma"
+                [time]
+                scheme = "rk3"
+                time_step = 0.02
+                steps = 5"#,
+            )?,
+            iterations: 5,
+        },
     ])
+}
+
+/// A channel periodic in x (driven by `drive`) and z between two walls,
+/// on graded hexahedra, started from a profile with streaks and vortices,
+/// so that every rank's part of a decomposition meets periodic faces whose
+/// partners lie on other ranks (MPI step W10).
+fn periodic(drive: &str, solver: &str, extra: &str) -> Result<FlowCase> {
+    let text = format!(
+        r#"
+        case_format = "0.6"
+        [mesh.generate]
+        type = "hex"
+        dimension = 3
+        upper = [2.0, 1.0, 1.0]
+        cells = [8, 6, 5]
+        [mesh.generate.grading.y]
+        ratio = 3.0
+        symmetric = true
+        [fluid]
+        density = 1.0
+        viscosity = 0.02
+        [boundary.xmin]
+        type = "periodic"
+        partner = "xmax"
+        {drive}
+        [boundary.xmax]
+        type = "periodic"
+        [boundary.ymin]
+        type = "wall"
+        [boundary.ymax]
+        type = "wall"
+        [boundary.zmin]
+        type = "periodic"
+        partner = "zmax"
+        [boundary.zmax]
+        type = "periodic"
+        [initial]
+        velocity = [
+          "4*y*(1 - y) + 0.3*sin(3.1416*x)*cos(6.2832*z)*y*(1 - y)",
+          "0.1*sin(3.1416*x)*sin(6.2832*z)*(y*(1 - y))^2",
+          "0.2*cos(3.1416*x)*sin(6.2832*z)*y*(1 - y)",
+        ]
+        [solver]
+        {solver}
+        {extra}
+        "#
+    );
+    FlowCase::from_toml(&text, std::path::Path::new("."))
 }
 
 /// What `[run] ranks` found for one number of ranks.
@@ -2156,22 +2251,81 @@ pub fn supported_run(case: &FlowCase) -> Result<()> {
 }
 
 /// Fails unless the mesh `mesh` of `case` can run on ranks: what
-/// [`supported_run`] cannot see without the mesh (periodic pairs, which
-/// the decomposition does not split yet; several fluids with a turbulence
-/// model, whose summary reads per-cell viscosities).
+/// [`supported_run`] cannot see without the mesh (on periodic pairs, MPI
+/// step W10: the heat-flux mode, the vertex limiter across the pairs and
+/// several fluid parts; several fluids with a turbulence model, whose
+/// summary reads per-cell viscosities).
 pub(crate) fn supported_mesh(case: &FlowCase, mesh: &Mesh) -> Result<()> {
-    anyhow::ensure!(
-        mesh.periodic.is_none(),
-        "this case does not run on ranks yet: its mesh has periodic boundary pairs, which \
-         the decomposition does not split yet (run it on one rank; the solver's worker \
-         threads, `--threads`, still run in parallel)"
-    );
+    if mesh.periodic.as_ref().is_some_and(|p| !p.is_empty()) {
+        use crate::scalar::PeriodicMode;
+        use foehncraft_fv::solver::LimiterKind;
+        let heat_flux = case
+            .boundary_energy
+            .values()
+            .any(|t| t.periodic == Some(PeriodicMode::HeatFlux))
+            || case
+                .boundary_scalar
+                .values()
+                .flat_map(|m| m.values())
+                .any(|t| t.periodic == Some(PeriodicMode::HeatFlux));
+        let mlp = (!case.scalars.is_empty() && case.solver.scalar.limiter == LimiterKind::Mlp)
+            || (case.energy.is_some() && case.solver.energy.limiter == LimiterKind::Mlp);
+        let missing: Vec<&str> = [
+            (
+                heat_flux,
+                "a periodic pair in the heat-flux mode (`periodic = \"heat-flux\"`)",
+            ),
+            (
+                mlp,
+                "the vertex limiter (`limiter = \"mlp\"`) of scalars or energy on a mesh with \
+                 periodic pairs",
+            ),
+            (
+                fluid_parts(mesh) > 1,
+                "several fluid parts joined by periodic pairs",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(on, what)| on.then_some(what))
+        .collect();
+        anyhow::ensure!(
+            missing.is_empty(),
+            "this case does not run on ranks yet (MPI step W10): it has {} (run it on one \
+             rank; the solver's worker threads, `--threads`, still run in parallel)",
+            missing.join(", ")
+        );
+    }
     anyhow::ensure!(
         case.turbulence.is_laminar() || crate::fluids::zone_fluids(case, mesh).1.len() <= 1,
         "this case does not run on ranks yet (MPI step W7): it has several fluids with a \
          turbulence model"
     );
     Ok(())
+}
+
+/// The number of fluid parts of `mesh`: sets of cells joined through
+/// interior and periodic faces.
+fn fluid_parts(mesh: &Mesh) -> usize {
+    let n = mesh.n_cells;
+    let mut up: Vec<u32> = (0..n as u32).collect();
+    fn root(up: &mut [u32], mut c: u32) -> u32 {
+        while up[c as usize] != c {
+            let g = up[up[c as usize] as usize];
+            up[c as usize] = g;
+            c = g;
+        }
+        c
+    }
+    for f in 0..mesh.n_interior_faces() {
+        let (a, b) = (
+            root(&mut up, mesh.owner[f]),
+            root(&mut up, mesh.neighbour[f]),
+        );
+        if a != b {
+            up[a.max(b) as usize] = a.min(b);
+        }
+    }
+    (0..n as u32).filter(|&c| root(&mut up, c) == c).count()
 }
 
 /// The stop of rank 0 on every rank (`None` without ranks: `stop` as it

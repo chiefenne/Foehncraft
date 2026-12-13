@@ -3936,7 +3936,7 @@ gaps = [
   "MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code",
   "found in LES6: without turbulence_intensity/viscosity_ratio (or k with omega) in [initial], the start values of k and omega are the mean of the first inlet's faces of each rank's own part, so a run on ranks differs from one rank (a rank without inlet faces takes 1 % intensity); the tests set the start values",
   "found and fixed in LES6: the floors of k and omega came from the largest inlet k of each rank's own part, so transient k-omega runs on ranks left the one-rank result where omega reached its floor (the earlier tests were steady or never reached the floor); the reference is now the largest over all ranks, and the LES6 hybrid cases of the rank test cover it",
-  "periodic meshes are refused on ranks (the decomposition does not split periodic pairs; LES6 made the refusal a clear message instead of an index error)",
+  "periodic meshes on ranks: parallel.run-ranks-periodic (MPI step W10)",
 ]
 
 [[feature]]
@@ -3988,6 +3988,27 @@ gaps = [
   "a transient run on a variable density in an open domain reports RUN007 on one rank and on ranks (the mass check of the verification books no storage, a stage 7c gap); the files agree byte for byte",
   "a vertex bound of the MLP limiter that is -0 on one rank and +0 on another may take either sign (f64 min of equal zeros); not seen in the tests",
   "MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code",
+]
+
+[[feature]]
+id = "parallel.run-ranks-periodic"
+area = "Backends and interfaces"
+title = "Meshes with periodic pairs on ranks with the output of one rank (MPI step W10)"
+switch = "[run] rank_count, foehn flow --ranks N, mpirun -n N foehn flow; on meshes with type = \"periodic\" boundaries (pressure-gradient or mass-flow driving)"
+decisions = ["D29", "D84", "D93"]
+infrastructure = true
+contracts = ["bitwise"]
+evidence = [
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-mesh/tests/decompose.rs::periodic_meshes_decompose", what = "hexahedra, polyhedra perturbed by 15 % and tetrahedra periodic in x and z, cut into 1, 2, 3 and 5 parts with 1 and 2 halo layers: every periodic face once, on the rank of its owner, its shift, side and pair kept, its partner on the same rank or its neighbour a halo cell, at least one pair across a cut, the halo exchange of global ids, and the canonical geometry of every part bitwise that of the whole mesh (no face or cell differs)" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/ranks.rs::flow_on_ranks_is_bitwise_one_rank", what = "three periodic channels among the check cases of the solver on 1 to 4 ranks: steady with a pressure gradient, transient PISO with the mass flow held and a passive scalar, and an LES (σ model, Runge-Kutta 3, mass flow); velocity, pressure, gradients, scalars and residuals bitwise one rank" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/run_ranks.rs::periodic_les_channel_with_statistics_on_ranks_writes_the_files_of_one_rank", what = "the run of a periodic LES channel with statistics and spectra over x and z on 2 and 3 ranks: history, ledger, statistics_profile, the spectra and correlations, field and restart files byte for byte one rank, the step rows of run.jsonl and the result solves equal" },
+  { kind = "contract", property = "bitwise", case = "les_channel_ranks", what = "the Re_tau 180 channel (32 x 48 x 32, σ model, Runge-Kutta 3) on 2, 3 and 4 ranks to t = 1 by tools/check/ranks_periodic.py, every output file compared with --ranks 1; the laminar periodic channel on perturbed hexahedra, polyhedra periodic in x and z, and the Taylor-Green vortex (tools/check/les_ranks.py) alike", doc = "docs/gallery/les.md#les-ranks-periodic" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/run_ranks.rs::a_periodic_pair_in_the_heat_flux_mode_is_refused_on_ranks", what = "a periodic pair in the heat-flux mode of D109 stops with a message before a run on ranks" },
+]
+gaps = [
+  "refused on ranks: a periodic pair in the heat-flux mode (D109; its jump and bulk temperature are host sums over the pair), the vertex limiter (mlp) of scalars or energy on a periodic mesh (the vertex twins across the pairs), and several fluid parts joined by periodic pairs (conjugate periodic modules)",
+  "MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code",
+  "the mass flow held by the driving force is now summed exactly at the start, which changed the last bits of mass-flow-driven periodic runs on one rank once (as W2 did for the other sums)",
 ]
 
 # ---------------------------------------------------------------- planned
