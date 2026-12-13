@@ -1474,6 +1474,12 @@ impl FlowCase {
         }
         crate::datum::resolve_paths(&mut c.datums, dir);
         crate::immersed::resolve_paths(&mut c.immersed, dir);
+        // the Mie table of the fog's optics (C9)
+        if let Some(o) = c.fog.as_mut().and_then(|f| f.optics.as_mut())
+            && !o.table.is_empty()
+        {
+            o.table = dir.join(&o.table).to_string_lossy().into_owned();
+        }
         if let Some(g) = c.radiation.as_mut().and_then(|r| r.gas.as_mut())
             && !g.table.is_empty()
         {

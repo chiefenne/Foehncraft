@@ -753,6 +753,42 @@ Published reference values, quoted by the test
   J. Fluids Eng. 98, 681-687, doi:10.1115/1.3448452 (**verified**, the DOI
   resolves to the ASME article): C_d = C_c √K, the contraction coefficient of a sharp slot about 0.61.
 
+## 3r. Optics of fog droplets (fog track C9, D489)
+
+### 3r.1 Refractive index of liquid water
+
+- Source: G. M. Hale, M. R. Querry (1973), *Optical constants of water in
+  the 200-nm to 200-µm wavelength region*, Appl. Opt. 12, 555-563,
+  doi:10.1364/AO.12.000555 (**verified**, the DOI resolves to the article),
+  liquid water at 25 °C. Measurements, taken from the copy in the
+  refractiveindex.info database (`main/H2O/Hale.yml`; the database is in
+  the public domain, CC0 1.0).
+- What is in the repository: the 169 rows (λ, n, k) from 0.2 to 200 µm as
+  the constant `WATER_HALE_QUERRY` in `crates/foehncraft-radiation/src/mie.rs`
+  (CC0 allows it). The built-in Mie table is computed from them.
+
+### 3r.2 Mie efficiencies of the unit test
+
+- The series of Lorenz-Mie theory as written by C. F. Bohren and
+  D. R. Huffman (1983), *Absorption and Scattering of Light by Small
+  Particles*, Wiley, appendix A (the analytic solution; our own code).
+- Reference values of the test `against_an_independent_code`: Q_ext, Q_sca
+  and g of six spheres (x = 1 to 100, real and absorbing indices)
+  printed by miepython 3.4.0 (S. Prahl, MIT licence), an independent
+  implementation of the same analytic series after Wiscombe's MIEV0; the
+  source was not read,
+  only the package called. These are values of an exact solution, not of
+  a flow solver (D201 does not apply).
+
+### 3r.3 Exact slab with isotropic scattering
+
+- The integral equation of the source function of a plane, grey, isotropically
+  scattering slab between black walls (M. F. Modest, *Radiative Heat
+  Transfer*, 3rd ed., Academic Press 2013, chapter 14), solved in
+  `crates/foehncraft-radiation/src/exact.rs` (`slab_scattering`) with exact
+  E-function integrals over piecewise-constant layers and Richardson
+  extrapolation; an analytic reference, no data.
+
 ## 4. Rules for adding an entry
 
 1. A value goes into the repository only when a test or a validation page

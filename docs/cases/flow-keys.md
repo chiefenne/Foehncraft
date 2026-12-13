@@ -105,7 +105,7 @@ line (recipe 26).
 | `output.wall_probes` | none | wall probes `[[output.wall_probes]]` with `name`, `boundary`, `point`: wall shear stress, C_f (with `output.reference.velocity`), y⁺ and the wall value and flux of each passive scalar (the Nusselt number of a heated wall, 6g) at a point of a wall, in the report and the uncertainty table of a level sweep |
 | `output.wall_crossings` | none | wall crossings `[[output.wall_crossings]]` with `name`, `boundary`, `from`, `direction` (x), `kind` (`reattachment`: the wall shear along `direction` turns from negative to positive; `separation`: from positive to negative), `width` (only the faces within this distance of the line; default all), `skip` (leave out the faces closer than this to `from`, e.g. the corner vortices behind a step; default 0): the first such point after `from`, linear between the two face centroids, as the distance from `from` (the reattachment length of a step), in the report and with its GCI in a level sweep (6g) |
 | `output.coefficients` | none | force coefficients C = 2F/(ρU²A) of the sum over `boundaries`, with `velocity` U, `area` A, `drag_direction` (x), `lift_direction` (y) |
-| `output.derived` | none | derived fields in every `fields*.vtkhdf` (D72): `vorticity`, `q-criterion`, `lambda2`, `enstrophy`, `strain-rate`, `pressure-coefficient`, `total-pressure`, `relative-velocity`, `frame-velocity`, `turbomachinery`, `relative-total-pressure`, `rothalpy` (with a turning zone, D183), `wall-shear-stress`, `y-plus`, `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number` (with `[energy]`), `wall-distance`, `turbulence-features`, `turbulence-scales`, `reynolds-stress`, `wall-normal` (EB), `turbulence-wall` (with a turbulence model), `curvature-correction` (SST with `turbulence.curvature_correction`), `humidity` (with `[energy]` and the species `H2O`), `flashback` (with a wall and `[output.flashback]`, stage H7); see [Derived fields](#derived-fields-d72) |
+| `output.derived` | none | derived fields in every `fields*.vtkhdf` (D72): `vorticity`, `q-criterion`, `lambda2`, `enstrophy`, `strain-rate`, `pressure-coefficient`, `total-pressure`, `relative-velocity`, `frame-velocity`, `turbomachinery`, `relative-total-pressure`, `rothalpy` (with a turning zone, D183), `wall-shear-stress`, `y-plus`, `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number` (with `[energy]`), `wall-distance`, `turbulence-features`, `turbulence-scales`, `reynolds-stress`, `wall-normal` (EB), `turbulence-wall` (with a turbulence model), `curvature-correction` (SST with `turbulence.curvature_correction`), `humidity` (with `[energy]` and the species `H2O`), `fog-optics` (with `[fog]`, C9), `flashback` (with a wall and `[output.flashback]`, stage H7); see [Derived fields](#derived-fields-d72) |
 | `output.statistics` | none | transient: time means, RMS and covariances of the fields, probes and force coefficients from `start` (s), the batch-means confidence interval with `batches` (20) and the phase averages over `phase_period` (s) in `phase_bins` (24) bins, `tolerance` (10⁻³) of the verdict; `fields` (true) writes `statistics.vtkhdf` (D71); see [Statistics](#statistics-of-transient-runs-d71) |
 | `output.machines` | none | `[[output.machines]]` tables `name`, `rotor` (a turning zone; default: the only one), `inlet`, `outlet` (lists of boundaries) and `gravity` (9.80665 m/s²): volume flow, total pressure rise, head, hydraulic and total-to-static efficiency and Euler work between inlet and outlet (D184, [recipe 101](../recipes/flow.md#torque-power)) |
 | `mrf.walls`, `sliding.walls` | the walls inside the zone | the walls of the rotor, whose torque gives the shaft power −Ω·T (D184) |
@@ -284,6 +284,7 @@ least-squares gradient of the solver), S = ½ (G + Gᵀ), Ω = ½ (G − Gᵀ),
 | `flashback` | `wall_velocity_gradient`, `flashback_margin`, on the boundary blocks | g_w = \|τ_w\|/μ_w, the velocity gradient of the flow at the wall (u_τ²/ν of the viscous sublayer under a wall function), and g_w/g_c against the critical gradient of `[output.flashback]`: a premixed flame runs upstream along the wall where the margin is below 1 (Lewis & von Elbe 1943; in a tube g_w = 8U/D, in a plane channel 6U/H); zero off walls; needs a wall and `[output.flashback]` | 1/s, - |
 | `curvature-correction` | `rotation_function` | f_r1 of the curvature correction of SST (D170): 1 in pure shear, above 1 where curvature or system rotation amplify the turbulence, below where they damp it, 1.25 where the vorticity vanishes; with `turbulence.curvature_correction` only | - |
 | `humidity` | `relative_humidity`, `saturation_ratio`, `dew_point`, `humidity_ratio` | water vapour in the gas from `Y_H2O`, T and the absolute pressure (operating pressure): p_v = X_v p with X_v the vapour mole fraction against the molar mass of the other species, S = p_v/p_sat(T) (IAPWS-95 auxiliary equation, over liquid; above 1 supersaturated, not capped), the relative humidity (= S), the dew point (p_sat(T_d) = p_v; NaN without vapour) and x = Y/(1 − Y); needs `[energy]` and the species `H2O` | -, -, K, kg/kg |
+| `fog-optics` | `fog_number_density`, `fog_liquid_content`, `fog_d32`, `fog_extinction`, `fog_visibility`, `fog_absorption`, `fog_scattering`, `fog_asymmetry` | the optics of the droplets of `[fog]` (fog track C9, D489) from the quadrature of their moments, the number scaled so that the droplets hold the conserved liquid ρ Y_l: the number, the liquid, the Sauter diameter 2 Σ w r³/Σ w r², the extinction β = Σ π r² Q_ext w of green light (0.50 to 0.60 µm), Koschmieder's visibility 3.912/β (at most `[fog.optics] clear_visibility`), and the Planck-mean absorption and scattering coefficients and asymmetry factor at the cell temperature that the radiation sees (needs `[fog]` and `[energy]`; `[fog.optics]`, or its defaults: the Mie table of liquid water or the geometric limit) | 1/m³, kg/m³, m, 1/m, m, 1/m, 1/m, - |
 
 The datasets are written in the order of this table, whatever the order of
 the list. `output.derived` and `output.reference` may change during a run.
@@ -651,6 +652,7 @@ burst); flow, energy and species keep BDF2.
 | `fog.handover_radius` | radius (m) above which a quadrature node is handed over to spray parcels (fog track C3, D400; off by default) |
 | `fog.nuclei` | populations of condensation nuclei, `[[fog.nuclei]]` tables (C6, at most 4; [below](#fog-nuclei)) |
 | `fog.turbulence` | the turbulence–nucleation interaction, a presumed β-PDF of the two-stream mixture fraction (C7, D488; [below](#fog-turbulence)) |
+| `fog.optics` | optics of the droplets (Lorenz-Mie), their visibility and their part in `[radiation]` (C9, D489; [below](#fog-optics)) |
 
 <a id="fog-nuclei"></a>
 **Condensation nuclei** (fog track C6, [recipe 407x](../recipes/fog.md#fog-nuclei)).
@@ -762,6 +764,40 @@ rate at the cell mean, for comparison), all at the start of the step;
 temperature apart from ξ (wall cooling), a subgrid variance for LES, and
 droplets correlated with ξ (conditional moments, which would let them
 grow in their pockets).
+
+<a id="fog-optics"></a>
+**Optics of the fog and the fog in the radiation** (fog track C9, D489,
+[recipe 407z](../recipes/fog.md#fog-optics)). `[fog.optics]` gives the
+droplets the efficiencies of Lorenz-Mie theory from a table over radius
+and temperature: the Planck means of the absorption and scattering
+efficiencies and of the asymmetry factor (weighted by Q_sca B_λ) over 0.2
+to 200 µm at the radiation temperature, and the extinction efficiency of
+green light (0.50 to 0.60 µm). The built-in table is liquid water (the
+refractive index of Hale and Querry 1973; 81 radii from 1 nm to 100 µm,
+47 temperatures from 200 to 2500 K; below the first radius Q_abs ∝ r,
+Q_sca ∝ r⁴). A cell sums them over the quadrature nodes of its moments,
+with the number scaled so that the droplets hold the conserved fog liquid
+ρY_L (the moments of fog-front cells can drift far from it). With
+`[radiation]` the droplets' absorption κ_p = Σ π r² Q_abs n is added to
+every grey gas (grey, WSGG, FSCK and SLW tables), their scattering
+coefficient σ_p = Σ π r² Q_sca n scatters the Monte Carlo bundles after
+the Henyey-Greenstein phase function with the cell's asymmetry factor,
+and `result.json` gets `radiation.fog` (`model`, `scattering`,
+`absorption_max`, `scattering_max`, `asymmetry_mean`, `emitted`).
+Scattering runs on the CPU threads; a radiation `device` refuses it.
+
+| Key | Meaning |
+|---|---|
+| `model` | `mie` (default) or `geometric` (Q_abs = 1, no scattering, visible Q_ext = 2: large droplets) |
+| `table` | a Mie table of the tool `radiation.mie` (JSON, format `foehncraft-mie-table-1`, relative to the case); default the built-in table of water; not with `geometric` |
+| `radiation` | the droplets take part in `[radiation]` (default `true`; `false`: a transparent fog, for a reference run) |
+| `scattering` | the droplets scatter in the radiation (default `true`; `false`: absorption only) |
+| `clear_visibility` | visibility of fog-free gas, the cap of `fog_visibility` (m, > 0, default 10⁵) |
+
+FOG001 refuses a table with the geometric model, a table that cannot be
+read and a visibility ≤ 0. Not yet: spectral particle properties per grey
+gas or band, the Mie phase function, the parcels of `[spray]` in the
+radiation.
 
 **Handover to parcels** (fog track C3, D400). With `fog.handover_radius`
 the fog is the Eulerian part of a hybrid: after each cell's fog step,

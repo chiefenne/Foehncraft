@@ -26,13 +26,26 @@
 //!   roulette; the weight it adds or removes is tallied, so the ledger still
 //!   closes exactly.
 //!
+//! - **Scattering** (fog track C9, D489): where the medium scatters
+//!   (`Medium::sigma`), a bundle carries the scattering optical depth it
+//!   has still to travel, drawn as −ln u; the cells it crosses use it up at
+//!   σ_s ℓ, and where it runs out the bundle stops inside the cell (having
+//!   left the absorbed fraction of the partial path) and goes on in a new
+//!   direction from the Henyey–Greenstein phase function of the cell's
+//!   asymmetry factor g (Henyey & Greenstein, ApJ 93 (1941) 70; the
+//!   inversion of Witt, ApJS 35 (1977) 1). Scattering does not change the
+//!   weight, so the ledger closes as before; the depth travels with the
+//!   bundle through processor faces, so the paths do not depend on the
+//!   ranks. Without scattering (`sigma` empty) no number is drawn and the
+//!   paths are bitwise those of before.
+//!
 //! Every random number is keyed by (emitter, bundle, call, event) in the
 //! radiation stream (D107 (2), D121), so a bundle's path does not depend on
 //! the thread, the rank or the order of the bundles.
 
 use crate::entry::Raw;
-use crate::walk::{Walk, WalkEnd, WalkMesh, fan_edge, walk};
-use foehncraft_core::math::{cos, exp, floor, sin, sqrt};
+use crate::walk::{Walk, WalkEnd, WalkMesh, fan_edge, locate, walk};
+use foehncraft_core::math::{cos, exp, floor, ln, sin, sqrt};
 use foehncraft_core::rng::{keyed, stream};
 
 /// Sobol direction numbers of one dimension (Bratley–Fox recurrence).
@@ -238,6 +251,12 @@ pub struct Medium<'a> {
     pub emissivity: &'a [f64],
     /// Unit normal into the domain of each boundary face (same index).
     pub normal: &'a [[f64; 3]],
+    /// Scattering coefficient of each local cell (1/m, C9); empty: the
+    /// medium does not scatter.
+    pub sigma: &'a [f64],
+    /// Asymmetry factor g of the Henyey–Greenstein phase function of each
+    /// local cell (C9); empty: isotropic scattering.
+    pub asymmetry: &'a [f64],
     /// First boundary face.
     pub first_boundary: usize,
     /// Length of a ray segment: longer than any chord of the domain.
@@ -271,6 +290,9 @@ pub struct Bundle {
     pub event: u32,
     /// Batch of the statistical error estimate.
     pub batch: u32,
+    /// Scattering optical depth still to travel before the next scattering
+    /// event (C9); negative: draw a new one.
+    pub depth: f64,
 }
 
 /// Where a traced bundle stands ([`Tally::trace`]).
@@ -293,6 +315,8 @@ pub enum Trace {
     /// It leaves through a periodic face and goes on from the partner face
     /// (R1b), with its weight.
     Wrap = 6,
+    /// It is scattered inside a cell (C9), with its weight.
+    Scatter = 7,
 }
 
 /// Where the tallies of a call go: integer quanta, so the order of the
@@ -363,6 +387,36 @@ pub fn sobol_seed(emitter: u64, call: u64, purpose: u64) -> u32 {
 /// Purposes of the keyed numbers.
 const ROULETTE: u64 = 1;
 const REFLECT: u64 = 2;
+/// The free path to the next scattering event (C9).
+const FREE_PATH: u64 = 3;
+/// The new direction at a scattering event (C9).
+const SCATTER: u64 = 4;
+
+/// A direction scattered from the unit direction `dir` after the
+/// Henyey–Greenstein phase function of asymmetry `g` (|g| < 1), from two
+/// uniform numbers: cos θ by the inversion of the cumulative distribution,
+/// the azimuth uniform.
+pub fn henyey_greenstein(dir: [f64; 3], g: f64, u: [f64; 2]) -> [f64; 3] {
+    let mu = if g.abs() < 1e-6 {
+        1.0 - 2.0 * u[0]
+    } else {
+        let s = (1.0 - g * g) / (1.0 - g + 2.0 * g * u[0]);
+        ((1.0 + g * g - s * s) / (2.0 * g)).clamp(-1.0, 1.0)
+    };
+    let st = sqrt((1.0 - mu * mu).max(0.0));
+    let phi = 2.0 * core::f64::consts::PI * u[1];
+    // orthonormal basis (t, b, dir) after Duff et al. 2017
+    let n = dir;
+    let sign = if n[2] >= 0.0 { 1.0 } else { -1.0 };
+    let a = -1.0 / (sign + n[2]);
+    let bb = n[0] * n[1] * a;
+    let t = [1.0 + sign * n[0] * n[0] * a, sign * bb, -sign * n[0]];
+    let b = [bb, sign + n[1] * n[1] * a, -n[1]];
+    let (x, y) = (st * cos(phi), st * sin(phi));
+    let v = add(add(scale(t, x), scale(b, y)), scale(n, mu));
+    let l = 1.0 / sqrt(dot(v, v));
+    scale(v, l)
+}
 
 /// Events (wall interactions and roulette) after which a bundle counts as
 /// lost: a guard against endless reflections, far above any physical case
@@ -380,6 +434,7 @@ pub fn transport<T: Tally>(
 ) -> Fate {
     let w_min = (b.w0 >> 10).max(1);
     let (emitter, index, batch) = (b.emitter, b.index, b.batch);
+    let scattering = !md.sigma.is_empty();
     loop {
         let d = [
             b.walk.target[0] - b.walk.origin[0],
@@ -388,9 +443,30 @@ pub fn transport<T: Tally>(
         ];
         let len = sqrt(dot(d, d));
         let o = b.walk.origin;
-        let (mut w, mut event) = (b.w, b.event);
+        if scattering && b.depth < 0.0 {
+            // the scattering depth to the next event, −ln u (u in (0, 1])
+            let u = uniform(emitter, index, call, b.event, FREE_PATH);
+            b.depth = -ln(1.0 - u);
+        }
+        let (mut w, mut event, mut depth) = (b.w, b.event, b.depth);
+        // the cell and the segment parameter of a scattering event
+        let mut hit: Option<(u32, f64)> = None;
         let end = walk(m, &mut b.walk, md.max_steps, |cell, a, c| {
-            let tau = md.kappa[cell as usize] * ((c - a) * len);
+            let mut tau = md.kappa[cell as usize] * ((c - a) * len);
+            if scattering {
+                let s = md.sigma[cell as usize];
+                let ell = (c - a) * len;
+                if s * ell > depth {
+                    // the event lies in this cell: absorb along the part
+                    // of the path up to it
+                    let part_len = depth / s;
+                    tau = md.kappa[cell as usize] * part_len;
+                    hit = Some((cell, a + part_len / len));
+                    depth = 0.0;
+                } else {
+                    depth -= s * ell;
+                }
+            }
             let q = part(w, absorbed_fraction(tau));
             if q > 0 {
                 tally.cell(batch, cell as usize, q);
@@ -401,14 +477,46 @@ pub fn transport<T: Tally>(
                     w = roulette(w, w_min, u, tally);
                 }
             }
+            if w > 0 && hit.is_some() {
+                return false;
+            }
             let at = if w > 0 { Trace::Cell } else { Trace::Absorbed };
             tally.trace(at, add(o, scale(d, c)), w);
             w > 0
         });
         b.w = w;
         b.event = event;
+        b.depth = depth;
         match end {
-            WalkEnd::Stopped => return Fate::Done,
+            WalkEnd::Stopped => {
+                let Some((cell, lam)) = hit.filter(|_| b.w > 0) else {
+                    return Fate::Done;
+                };
+                // a scattering event inside `cell`: a new direction from
+                // the phase function, the walk goes on from that point
+                let x = add(o, scale(d, lam));
+                let rest = 1.0 / len;
+                let dir = [d[0] * rest, d[1] * rest, d[2] * rest];
+                let g = md.asymmetry.get(cell as usize).copied().unwrap_or(0.0);
+                let u = [
+                    uniform(emitter, index, call, b.event, SCATTER),
+                    uniform(emitter, index, call, b.event, SCATTER | 0x80),
+                ];
+                b.event += 1;
+                b.depth = -1.0;
+                let Some((face, edge)) =
+                    locate(m, cell as usize, x).filter(|_| b.event < MAX_EVENTS)
+                else {
+                    tally.trace(Trace::Lost, x, b.w);
+                    tally.lost(b.w);
+                    b.w = 0;
+                    return Fate::Done;
+                };
+                tally.trace(Trace::Scatter, x, b.w);
+                let new_dir = henyey_greenstein(dir, g, u);
+                let target = add(x, scale(new_dir, md.reach));
+                b.walk = Walk::new(x, cell, face, edge, target);
+            }
             WalkEnd::Processor { .. } => return Fate::HandOver,
             WalkEnd::Lost | WalkEnd::Reached => {
                 // the segment is longer than any chord, so Reached means a
@@ -512,12 +620,12 @@ pub fn transport<T: Tally>(
 
 /// Words of a bundle in the flat records of the device path
 /// ([`Bundle::to_words`]).
-pub const BUNDLE_WORDS: usize = 22;
+pub const BUNDLE_WORDS: usize = 23;
 
 impl Bundle {
     /// The bundle as 64-bit words: the bits of origin, target, λ and x, then
     /// cell, face, edge, entered, steps, crossed, the weights, the emitter,
-    /// the index, the event and the batch.
+    /// the index, the event, the batch and the bits of the scattering depth.
     pub fn to_words(&self) -> [u64; BUNDLE_WORDS] {
         let w = &self.walk;
         [
@@ -543,6 +651,7 @@ impl Bundle {
             u64::from(self.index),
             u64::from(self.event),
             u64::from(self.batch),
+            self.depth.to_bits(),
         ]
     }
 
@@ -569,6 +678,7 @@ impl Bundle {
             index: v[19] as u32,
             event: v[20] as u32,
             batch: v[21] as u32,
+            depth: f64::from_bits(v[22]),
         }
     }
 }
@@ -694,6 +804,9 @@ pub unsafe fn transport_entry<T: Tally>(i: usize, a: &TransportArgs, tally: &T) 
             wall,
             emissivity: a.emissivity.get(),
             normal: a.normal.get(),
+            // the device path does not scatter (C9: the host refuses it)
+            sigma: &[],
+            asymmetry: &[],
             first_boundary: a.first_boundary as usize,
             reach: a.reach,
             max_steps: a.max_steps as u32,
@@ -760,6 +873,32 @@ mod tests {
     }
 
     #[test]
+    fn henyey_greenstein_has_its_mean_cosine() {
+        // the mean cosine of the scattering angle is g, the directions stay
+        // unit vectors, and g = 0 is isotropic (mean of each axis near 0)
+        let dir = [0.36, -0.48, 0.8];
+        for g in [0.0, 0.3, 0.8, -0.5] {
+            let n = 200_000;
+            let (mut mu, mut sum) = (0.0, [0.0; 3]);
+            for i in 0..n {
+                let u = [
+                    (i as f64 + 0.5) / n as f64,
+                    ((i as f64) * 0.618_033_988_749_895).fract(),
+                ];
+                let v = henyey_greenstein(dir, g, u);
+                assert!((dot(v, v) - 1.0).abs() < 1e-12);
+                mu += dot(v, dir);
+                sum = add(sum, v);
+            }
+            mu /= n as f64;
+            assert!((mu - g).abs() < 2e-3, "g {g}: mean cosine {mu}");
+            if g == 0.0 {
+                assert!(sum.iter().all(|s| (s / n as f64).abs() < 2e-3), "{sum:?}");
+            }
+        }
+    }
+
+    #[test]
     fn bundle_words_round_trip() {
         let b = Bundle {
             walk: Walk::new([0.1, -2.5, 3.0], 17, 99, 3, [1e300, -0.0, 5e-324]),
@@ -769,8 +908,10 @@ mod tests {
             index: u32::MAX,
             event: 12,
             batch: 7,
+            depth: 0.625,
         };
         let mut c = b;
+        c.depth = -1.0;
         c.walk.lambda = 0.375;
         c.walk.steps = 40_000;
         c.walk.crossed = 12;

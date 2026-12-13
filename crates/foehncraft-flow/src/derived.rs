@@ -27,6 +27,7 @@
 //! | `reynolds-stress` | `reynolds_stress_xx`, `_yy`, `_zz`, `_xy`, `_yz`, `_xz` | the Boussinesq estimate ⅔ k δᵢⱼ − 2 ν_t Sᵢⱼ of u'ᵢu'ⱼ (spec 2.3); needs a turbulence model | m²/s² |
 //! | `wall-normal` | `wall_normal_x`, `_y`, `_z` | n = ∇α/\|∇α\| of the elliptic-blending k-ε (0 where ∇α vanishes), for the GGDH of stage 7; α = 0 on walls, zero gradient elsewhere | - |
 //! | `humidity` | `relative_humidity`, `saturation_ratio`, `dew_point`, `humidity_ratio`, `wet_bulb` | water vapour in the gas ([`foehncraft_kernels::humid`]): p_v/p_sat(T) over liquid water (not capped; the same number as the saturation ratio S, which marks with S > 1 where fog can form), the dew point T(p_sat = p_v), x = Y/(1 − Y), the thermodynamic wet bulb (adiabatic saturation, c_p of `[fluid]` or of dry air); p_v = X_v p₀ at the operating pressure; needs `[energy]` and the species `H2O` | -, -, K, kg/kg, K |
+//! | `fog-optics` | `fog_number_density`, `fog_liquid_content`, `fog_d32`, `fog_extinction`, `fog_visibility`, `fog_absorption`, `fog_scattering`, `fog_asymmetry` | the optics of the droplets of `[fog]` (fog track C9, D489) from the quadrature of their moments, the number scaled so that the droplets hold the conserved liquid ρ Y_l: the number, the liquid, the Sauter diameter 2 Σ w r³/Σ w r², the extinction β = Σ π r² Q_ext w of green light (0.50 to 0.60 µm), Koschmieder's visibility 3.912/β (at most `[fog.optics] clear_visibility`), and the Planck-mean absorption and scattering coefficients and asymmetry factor at the cell temperature that the radiation sees (`[fog.optics]`: the Mie table of liquid water or the geometric limit) | 1/m³, kg/m³, m, 1/m, m, 1/m, 1/m, - |
 //! | `curvature-correction` | `rotation_function` | f_r1 of the curvature correction of SST (D170; 1 in pure shear, above 1 where curvature or rotation destabilise, below where they stabilise); needs `turbulence.curvature_correction` | - |
 //! | `cell-diagnostics` | `mass_imbalance`, `skewness`, `non_orthogonality`, `volume_ratio` | where a run has trouble: the net mass flux out of each cell over the largest flux through one of its faces (0 where the flux field is continuous), and the worst face skewness (D50), non-orthogonality (degrees) and volume ratio to a neighbour of the cell | -, -, °, - |
 //!
@@ -186,6 +187,10 @@ pub enum Derived {
     /// Relative humidity, saturation ratio, dew point and humidity ratio of
     /// the water vapour of the gas (-, -, K, kg/kg).
     Humidity,
+    /// The optics of the fog droplets: number, liquid content, d32, visible
+    /// extinction and visibility, Planck-mean absorption, scattering and
+    /// asymmetry (C9, D489).
+    FogOptics,
     /// Where a run has trouble: the continuity imbalance of each cell and
     /// its worst face skewness, non-orthogonality and volume ratio (-).
     CellDiagnostics,
@@ -193,7 +198,7 @@ pub enum Derived {
 
 impl Derived {
     /// Every derived field, in the order they are written.
-    pub const ALL: [Derived; 28] = [
+    pub const ALL: [Derived; 29] = [
         Derived::Vorticity,
         Derived::QCriterion,
         Derived::Lambda2,
@@ -221,6 +226,7 @@ impl Derived {
         Derived::CurvatureCorrection,
         Derived::SolidFraction,
         Derived::Humidity,
+        Derived::FogOptics,
         Derived::CellDiagnostics,
     ];
 
@@ -254,6 +260,7 @@ impl Derived {
             Derived::CurvatureCorrection => "curvature-correction",
             Derived::SolidFraction => "solid-fraction",
             Derived::Humidity => "humidity",
+            Derived::FogOptics => "fog-optics",
             Derived::CellDiagnostics => "cell-diagnostics",
         }
     }
@@ -359,6 +366,16 @@ impl Derived {
                 ("skewness", "-"),
                 ("non_orthogonality", "°"),
                 ("volume_ratio", "-"),
+            ],
+            Derived::FogOptics => &[
+                ("fog_number_density", "1/m³"),
+                ("fog_liquid_content", "kg/m³"),
+                ("fog_d32", "m"),
+                ("fog_extinction", "1/m"),
+                ("fog_visibility", "m"),
+                ("fog_absorption", "1/m"),
+                ("fog_scattering", "1/m"),
+                ("fog_asymmetry", "-"),
             ],
             Derived::Humidity => &[
                 ("relative_humidity", "-"),
@@ -704,6 +721,13 @@ pub fn validate_list(case: &FlowCase, list: &[Derived]) -> Result<()> {
              in [species] names"
         );
     }
+    if list.contains(&Derived::FogOptics) {
+        crate::need!(
+            case.fog.is_some(),
+            CASE_INCONSISTENT,
+            "derived field `fog-optics` needs the fog ([fog])"
+        );
+    }
     if list.contains(&Derived::NusseltNumber) {
         crate::need!(
             case.output.reference.length.is_some(),
@@ -972,6 +996,58 @@ pub fn symmetric_eigenvalues(a: [[f64; 3]; 3]) -> [f64; 3] {
     let mut e = [m[0][0], m[1][1], m[2][2]];
     e.sort_by(f64::total_cmp);
     e
+}
+
+/// The fields of [`Derived::FogOptics`] per cell (C9): number density,
+/// liquid content, d32, visible extinction, visibility, absorption,
+/// scattering, asymmetry.
+fn fog_optics(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 8]> {
+    let fail = |m: &str| {
+        crate::diag::err(crate::diag::Diagnostic::new(
+            crate::diag::CASE_INCONSISTENT,
+            m,
+        ))
+    };
+    let f = case
+        .fog
+        .as_ref()
+        .ok_or_else(|| fail("derived field `fog-optics` needs [fog]"))?;
+    let setup = crate::fog::FogOpticsSetup::of(f)?;
+    let field = |n: &str| {
+        fl.state
+            .scalars
+            .iter()
+            .find(|s| s.name == n)
+            .map(|s| &s.phi)
+    };
+    let mut phi: Vec<Vec<f64>> = Vec::new();
+    for k in 0..setup.moments() {
+        let name = crate::fog::moment_field(k);
+        phi.push(
+            field(&name)
+                .ok_or_else(|| fail(&format!("derived field `fog-optics`: no field {name}")))?
+                .clone(),
+        );
+    }
+    let t = field(crate::energy::FIELD)
+        .ok_or_else(|| fail("derived field `fog-optics` needs the temperature ([energy])"))?;
+    let yl = field(setup.liquid_field());
+    let mut out: [Vec<f64>; 8] = Default::default();
+    for c in 0..nc {
+        let rho = fl.phys.rho_at(c);
+        let mu = crate::fog::moments_per_volume(&phi, rho, c);
+        let lwc = yl.map(|y| rho * y[c].max(0.0));
+        let o = setup.cell(&mu, t[c], lwc);
+        out[0].push(o.number);
+        out[1].push(lwc.unwrap_or(0.0));
+        out[2].push(o.d32);
+        out[3].push(o.cloud.visible);
+        out[4].push(setup.visibility(&o));
+        out[5].push(o.cloud.absorption);
+        out[6].push(o.cloud.scattering);
+        out[7].push(o.cloud.asymmetry);
+    }
+    Ok(out)
 }
 
 /// The humidity fields of [`Derived::Humidity`] per cell: relative humidity,
@@ -1263,6 +1339,17 @@ pub fn compute(
                 out.cells.push(("skewness", cq.skewness));
                 out.cells.push(("non_orthogonality", cq.non_orthogonality));
                 out.cells.push(("volume_ratio", cq.volume_ratio));
+            }
+            Derived::FogOptics => {
+                let [a, b, c, d, e, f, g, h] = fog_optics(case, fl, nc)?;
+                out.cells.push(("fog_number_density", a));
+                out.cells.push(("fog_liquid_content", b));
+                out.cells.push(("fog_d32", c));
+                out.cells.push(("fog_extinction", d));
+                out.cells.push(("fog_visibility", e));
+                out.cells.push(("fog_absorption", f));
+                out.cells.push(("fog_scattering", g));
+                out.cells.push(("fog_asymmetry", h));
             }
             Derived::Humidity => {
                 let [rh, s, dew, x, wb] = humidity(case, fl, nc)?;

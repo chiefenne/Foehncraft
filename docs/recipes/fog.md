@@ -9,6 +9,7 @@ grow in a supersaturated gas (`[fog]`; the keys are on the
 | 390d | [Let fog form where humid gas meets cold air](#fog-mixing) |
 | 407x | [Let fog form on condensation nuclei](#fog-nuclei) |
 | 407y | [Let fog nucleate in the fluctuations of turbulent mixing](#fog-turbulence) |
+| 407z | [Let fog absorb and scatter thermal radiation, and see its visibility](#fog-optics) |
 
 ---
 
@@ -185,3 +186,61 @@ The fields `fog_mixture_fraction`, `fog_segregation`,
 `mean_nucleation_s` and counts the cells on the PDF in `pdf_cells`.
 
 Gallery: [407y](../gallery/fog.md#fog-turbulence).
+
+<a id="fog-optics"></a>
+## 407z. Let fog absorb and scatter thermal radiation, and see its visibility
+
+**Add `[fog.optics]` to a case with `[fog]`.** The fog then has optical
+properties from Lorenz-Mie theory (fog track C9): the built-in table of
+liquid water (Hale & Querry 1973) gives the Planck-mean absorption and
+scattering efficiencies and the asymmetry factor per droplet radius and
+temperature, and each cell sums them over its QMOM nodes, with the number
+of droplets scaled to the conserved fog liquid.
+
+```toml
+[fog.optics]
+model = "mie"              # or "geometric": Q_abs = 1, no scattering, visible Q_ext = 2
+# table = "water_mie.json" # a table of the tool radiation.mie (default: built in)
+radiation = true           # the droplets take part in [radiation] (default true)
+scattering = true          # Henyey-Greenstein scattering in the Monte Carlo (default true)
+clear_visibility = 1e5     # m, the visibility of fog-free gas (cap)
+
+[output]
+derived = ["fog-optics"]   # number, liquid, d32, extinction, visibility, absorption, scattering, asymmetry
+```
+
+With `[radiation]` the droplets add their absorption to every grey gas
+(grey, WSGG, FSCK and SLW tables) and scatter the bundles; the
+`radiation` record of `result.json` gains `fog` (largest absorption and
+scattering coefficient, mean asymmetry, power the droplets emit). Use
+`radiation = false` for a reference run in which the fog is transparent,
+and the derived field alone where only the visibility matters (no
+`[radiation]` needed). Scattering needs the CPU threads; a radiation
+`device` refuses a scattering fog. Use `model = "geometric"` for large
+droplets only (above about 10 µm), where both limits hold.
+
+**Make a table of another liquid or other grids.** The tool
+`radiation.mie` writes a table (format `foehncraft-mie-table-1`) from a
+CSV of the complex refractive index (`wavelength_um,n,k`; `radii` are
+the smallest and largest radius in metres and the points per decade):
+
+```bash
+echo '{"output":"water_mie.json"}' | target/ci/foehn call radiation.mie --input -
+echo '{"output":"oil_mie.json","index":"oil_nk.csv","material":"oil","radii":[1e-8,1e-4,16]}' \
+  | target/ci/foehn call radiation.mie --input -
+```
+
+**Run and look.**
+
+```bash
+target/ci/foehn flow examples/cases/flow/fog_optics_duct.toml --out output/fog_optics_duct
+target/ci/foehn flow examples/cases/flow/fog_optics_duct.toml --out output/fog_optics_duct_off --set fog.optics.radiation=false
+python3 -m tools.plot.fog_optics OUT_DIR output/fog_optics_duct output/fog_optics_duct_off output/water_mie.json
+python3 tools/check/fog_optics.py      # tests, both runs, the tool, the pictures
+```
+
+The duct run takes about 1.5 minutes; the radiation with the fog about
+1.8 times the time of the transparent fog (28 against 16 s), more
+scattering means longer bundle paths.
+
+Gallery: [407z](../gallery/fog.md#fog-optics).

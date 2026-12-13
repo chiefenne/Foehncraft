@@ -3599,6 +3599,38 @@
    "range": {}
   },
   {
+   "id": "fog.optics",
+   "title": "Fog optics and the fog in the thermal radiation: Lorenz-Mie table of water, visibility, droplets that absorb and scatter (C9, D489)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured fog visibility or infrared transmission compared yet",
+    "grey droplets: Planck means at the cell temperature, not spectral properties per grey gas or band of a non-grey gas model",
+    "the Henyey-Greenstein phase function with the Mie asymmetry factor, not the Mie phase function",
+    "the number of droplets is scaled to the conserved liquid because the QMOM moments of fog-front cells drift from it (up to 200 times); the sizes still come from the drifted moments",
+    "water only by default (other liquids through a table of the tool radiation.mie); the droplets of spray parcels do not radiate"
+   ],
+   "range": {}
+  },
+  {
+   "id": "radiation.scattering",
+   "title": "Scattering particles in the Monte Carlo radiation: Henyey-Greenstein, absorption added to every grey gas (C9, D489)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "CPU threads only: the GPU bundle transport does not scatter yet",
+    "grey particles: one absorption and scattering coefficient per cell for all grey gases",
+    "anisotropic scattering checked against the scaled isotropic slab only (no exact anisotropic reference)"
+   ],
+   "range": {}
+  },
+  {
    "id": "fog.handover",
    "title": "Fog droplets above a radius handed over to spray parcels (C3, D400)",
    "grade": "partial",

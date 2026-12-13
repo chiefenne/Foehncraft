@@ -40,6 +40,7 @@ pub mod device;
 pub mod exact;
 pub mod kdist_table;
 pub mod lbl;
+pub mod mie;
 pub mod output;
 mod solve;
 pub mod trace;
@@ -48,5 +49,5 @@ mod wsgg_data;
 
 pub use device::{CpuDevicePath, DeviceTallies, GpuFactory, Transport, gpu_backend, register_gpu};
 pub use foehncraft_kernels::radiation::{Trace, WallKind};
-pub use solve::{Domain, Ledger, Points, SIGMA, Settings, Solution, Wall};
+pub use solve::{Domain, Ledger, Particles, Points, SIGMA, Settings, Solution, Wall};
 pub use trace::{Path, PathPoint, Source, Traced};

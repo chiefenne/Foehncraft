@@ -467,6 +467,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<fuel::Particle>(),
         entry::<fuel::Bed>(),
         entry::<radiation::Lbl>(),
+        entry::<radiation::Mie>(),
     ]
 }
 
