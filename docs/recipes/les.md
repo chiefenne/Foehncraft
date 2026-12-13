@@ -115,7 +115,7 @@ spectra and correlations come out as tables.**
 
 ```toml
 [output.statistics]
-start = 100.0                # after the start-up has washed out
+start = 70.0                 # after the start-up has washed out
 homogeneous = ["x", "z"]     # a channel: average over the planes y = const
 spectra = true               # E(k) and R(r) along x and z
 ```

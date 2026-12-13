@@ -4692,12 +4692,12 @@ switch = "[output.statistics] homogeneous, spectra"
 model = false
 evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/src/homogeneous.rs::a_single_mode_has_its_energy_at_its_wavenumber", what = "the spectra of a single Fourier mode put its energy at its wavenumber" },
-  { kind = "reference-data", case = "les_channel_re180", what = "wall-resolved channel LES at Re_tau 180 (32 x 48 x 32, sigma model): Re_tau 163 from the wall gradient (Dean 1978: 182, band 12 %), U+ = y+ within 0.7 % below y+ 3, peak u_rms+ 3.16 at y+ 16.5 (DNS 2.6, band 2.2 to 3.6), total stress within 0.018 u_tau^2 of 1 - y/delta, E_uu(k_x) falls by 4e5", doc = "docs/gallery/les.md#les-statistics" },
+  { kind = "reference-data", case = "les_channel_re180", what = "wall-resolved channel LES at Re_tau 180 (48 x 48 x 48, sigma model, rk3, statistics t 70 to 150): Re_tau 170 from the wall gradient (Dean 1978: 182, band 12 %), U+ = y+ within 1.2 % below y+ 3, U+ within 1.26 of the log law for 30 < y+ < 100 (band 2), peak u_rms+ 2.87 at y+ 14 (DNS 2.6, band 2.2 to 3.6), total stress within 0.025 u_tau^2 of 1 - y/delta, E_uu(k_x) falls by 9e5; on 32 x 48 x 32 cells the profile lay 2.24 above the log law with Crank-Nicolson (band missed) and 1.91 with rk3 and the window t 70 to 150 (just inside; Re_tau 163 and 165)", doc = "docs/gallery/les.md#les-statistics" },
 ]
 gaps = [
-  "band not met: U+ lies 1.5 to 2.24 above the log law between y+ 30 and 100 (band 2), the shift of a coarse LES with a 10 % low wall stress",
+  "U+ still lies 1.0 to 1.26 above the log law and Re_tau is 7 % low (u_rms+ peak 10 % above the DNS): the 48 x 48 x 48 mesh is still coarse along x; no finer mesh or Re_tau 395 yet",
   "homogeneous averaging needs equally spaced lines of cells (structured hex meshes); no stop on statistics convergence with a JSON verdict yet",
-  "the full channel run (81 min) is outside the cloud check budget: the check script runs t 0..6 and reads a full run with --output",
+  "the full channel run (86 min on 2 cores) is outside the cloud check budget: the check script runs t 0..6 and reads a full run with --output",
 ]
 
 [[feature]]

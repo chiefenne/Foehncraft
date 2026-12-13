@@ -5,15 +5,18 @@
 #
 # Half height δ = 1, box 2π × 2 × π, bulk velocity 1 held by the mass flow
 # of the periodic pair, Re_b = U_b 2δ/ν = 5600 (Re_tau ≈ 180 by Dean's
-# correlation C_f = 0.073 Re_b^-1/4). 32 × 48 × 32 cells: Δx⁺ ≈ 36,
-# Δz⁺ ≈ 18, the first cell at y⁺ ≈ 1. The σ subgrid model vanishes at the
+# correlation C_f = 0.073 Re_b^-1/4). 48 × 48 × 48 cells: Δx⁺ ≈ 24,
+# Δz⁺ ≈ 12, the first cell at y⁺ ≈ 1 (32 × 48 × 32 cells, Δx⁺ ≈ 36, left
+# the log layer 2.2 units too high). The σ subgrid model vanishes at the
 # walls by itself (ν_sgs ∝ y³), so no damping is needed. The start is a
 # bulk profile with streaks and vortices that break down into turbulence
-# within t ≈ 50; the statistics from t = 100 average over the planes
+# within t ≈ 50; the statistics from t = 70 average over the planes
 # y = const (`homogeneous = ["x", "z"]`) into statistics_profile.csv and
-# give the spectra and two-point correlations along x and z.
-# 4000 steps, about 1 hour on 4 cores. `tools/check/les_statistics.py` reads the
-# profile against the law of the wall and Dean's correlation.
+# give the spectra and two-point correlations along x and z. The explicit
+# Runge–Kutta step (LES7) at a Courant number of about 0.5.
+# 3000 steps, 86 minutes on 2 cores beside another run.
+# `tools/check/les_statistics.py` reads the profile against the law of the
+# wall and Dean's correlation.
 
 case_format = "0.7"
 
@@ -22,7 +25,7 @@ type = "hex"
 dimension = 3
 lower = [0.0, 0.0, 0.0]
 upper = [6.283185307179586, 2.0, 3.141592653589793]
-cells = [32, 48, 32]
+cells = [48, 48, 48]
 [mesh.generate.grading.y]
 ratio = 12.0
 symmetric = true
@@ -58,7 +61,7 @@ velocity = [
 
 [solver]
 algorithm = "piso"
-outer_iterations = 3
+outer_iterations = 3                # used by crank-nicolson; rk3 projects each stage once
 correctors = 2
 rhie_chow = "transient"
 
@@ -74,9 +77,9 @@ kinetic_energy_preserving = true
 model = "sigma"
 
 [time]
-scheme = "crank-nicolson"
+scheme = "rk3"
 time_step = 0.05
-end_time = 200.0
+end_time = 150.0
 
 [balance]
 every = 25
@@ -87,6 +90,6 @@ wall_csv = false
 derived = ["q-criterion", "vorticity"]
 
 [output.statistics]
-start = 100.0
+start = 70.0
 homogeneous = ["x", "z"]
 spectra = true

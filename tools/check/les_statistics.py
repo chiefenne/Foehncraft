@@ -1,7 +1,7 @@
 """One command that checks the statistics of large-eddy simulation over
 homogeneous directions (step 37, LES2) on this machine.
 
-    python3 tools/check/les_statistics.py [--output DIR] [--figure PREFIX]
+    python3 tools/check/les_statistics.py [--output DIR] [--figure PREFIX] [--compare DIR]
 
 It builds foehn, runs the unit tests of the plane averages and spectra,
 runs the plane channel of examples/cases/flow/les_channel_re180.toml for a
@@ -11,11 +11,13 @@ the numbers that matter. The output of each step is kept in
 target/les-statistics-check/. The last line says whether every step
 passed; the exit status is 0 only then.
 
-The full run (t = 200, statistics from t = 100) takes about an hour on
-four cores and is not run here. `--output DIR` reads its output folder
-(output/les_channel_re180) and checks the bands below; `--figure PREFIX`
-also writes the chart of the gallery entry (PREFIX_profiles.png) and the
-field pictures (PREFIX_fields.png) from it.
+The full run (48 × 48 × 48 cells, t = 150, statistics from t = 70) takes
+about an hour on four cores and is not run here. `--output DIR` reads its
+output folder (output/les_channel_re180) and checks the bands below;
+`--figure PREFIX` also writes the chart of the gallery entry
+(PREFIX_profiles.png) and the field pictures (PREFIX_fields.png) from it;
+`--compare DIR` adds the mean profile and u_rms+ of a second run (the
+coarser mesh of the gallery entry) to the chart.
 
 The bands come from Dean's correlation and the law of the wall, not from
 stored results: Re_tau from the wall gradient within 12 % of Dean's
@@ -35,6 +37,7 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -148,6 +151,17 @@ def channel(folder, nu=NU):
     return out
 
 
+def label(folder):
+    """The mesh and the time scheme of a run, from its resolved case."""
+    path = Path(folder) / "case.resolved.toml"
+    try:
+        case = tomllib.loads(path.read_text())
+        cells = " × ".join(str(n) for n in case["mesh"]["generate"]["cells"])
+        return f"{cells}, {case['time'].get('scheme', 'crank-nicolson')}"
+    except (OSError, KeyError, tomllib.TOMLDecodeError):
+        return Path(folder).name
+
+
 def bands(folder):
     c = channel(folder)
     p = c["profile"]
@@ -173,7 +187,7 @@ def bands(folder):
     return not failed, note
 
 
-def figure(folder, prefix):
+def figure(folder, prefix, compare=None):
     import matplotlib
 
     matplotlib.use("Agg")
@@ -184,16 +198,23 @@ def figure(folder, prefix):
     p = c["profile"]
     yp = np.array([x["yp"] for x in p])
     fig, ax = plt.subplots(1, 3, figsize=(15, 4.6), dpi=160)
-    ax[0].semilogx(yp, [x["up"] for x in p], "o-", color="#1f77b4", ms=4, label="LES, σ model, 32 × 48 × 32")
+    other = channel(compare) if compare else None
+    ax[0].semilogx(yp, [x["up"] for x in p], "o-", color="#1f77b4", ms=4, label=f"LES, σ model, {label(folder)}, Re_tau {c['re_tau']:.0f}")
+    if other:
+        q = other["profile"]
+        ax[0].semilogx([x["yp"] for x in q], [x["up"] for x in q], "s--", color="0.55", ms=3, mfc="none", lw=1, label=f"LES, σ model, {label(compare)}, Re_tau {other['re_tau']:.0f}")
     yy = np.logspace(-0.5, math.log10(yp.max()), 100)
     ax[0].semilogx(yy[yy < 12], yy[yy < 12], "k--", lw=1, label="U+ = y+")
     ax[0].semilogx(yy[yy > 20], 2.5 * np.log(yy[yy > 20]) + 5.5, "k:", lw=1.4, label="2.5 ln y+ + 5.5")
     ax[0].set_xlabel("y+")
     ax[0].set_ylabel("U+")
-    ax[0].set_title(f"Mean velocity, Re_tau = {c['re_tau']:.0f} (Dean {DEAN_RE_TAU:.0f})")
+    ax[0].set_title(f"Mean velocity (Dean: Re_tau {DEAN_RE_TAU:.0f})")
     ax[0].legend(frameon=False, fontsize=8)
     for k, col, lab in (("urms", "#d62728", "u_rms+"), ("vrms", "#2ca02c", "v_rms+"), ("wrms", "#ff7f0e", "w_rms+"), ("uv", "#9467bd", "−u'v'+")):
         ax[1].plot(yp, [x[k] for x in p], "o-", color=col, ms=3, label=lab)
+    if other:
+        q = other["profile"]
+        ax[1].plot([x["yp"] for x in q], [x["urms"] for x in q], "s--", color="0.55", ms=3, mfc="none", lw=1, label=f"u_rms+, {label(compare)}")
     ax[1].set_xlabel("y+")
     ax[1].set_title("Velocity fluctuations (resolved)")
     ax[1].legend(frameon=False, fontsize=8)
@@ -219,7 +240,7 @@ def figure(folder, prefix):
     yplane = 15 * NU / c["u_tau"]
     xa, za, g1, _ = plane(cents, u, axis=1, at=yplane)
     xb, yb, g2, _ = plane(cents, data["sgs_viscosity_ratio"], axis=2, at=math.pi / 2)
-    fig, (a1, a2) = plt.subplots(2, 1, figsize=(12, 9.2), dpi=160, gridspec_kw={"height_ratios": [math.pi, 2.0]}, constrained_layout=True)
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(12, 10.2), dpi=160, gridspec_kw={"height_ratios": [math.pi, 2.0]}, constrained_layout=True)
     im = a1.pcolormesh(xa, za, g1, cmap="RdYlBu_r", shading="gouraud")
     a1.set_aspect("equal")
     a1.set_title("streamwise velocity u at y+ ≈ 15: near-wall streaks", fontsize=10)
@@ -254,15 +275,18 @@ def main():
     step("plane averages and spectra tests", ["cargo", "test", "--locked", "--profile", "ci", "-p", "foehncraft-flow", "--lib", "homogeneous"], tests)
     if ok:
         short = WORK / "channel_short.toml"
-        short.write_text(CASE.read_text().replace("end_time = 200.0", "end_time = 6.0").replace("start = 100.0", "start = 3.0").replace("vtkhdf = true", "vtkhdf = false"))
+        text = re.sub(r"(?m)^end_time = .*$", "end_time = 6.0", CASE.read_text())
+        text = re.sub(r"(?m)^start = .*$", "start = 3.0", text)
+        short.write_text(text.replace("vtkhdf = true", "vtkhdf = false"))
         step("channel t 0..6, statistics files", [FOEHN, "flow", str(short), "--quiet"], short_run)
     if "--output" in sys.argv:
         folder = sys.argv[sys.argv.index("--output") + 1]
         step("full run against the bands", [sys.executable, "-c", "pass"], lambda s, o, e: bands(folder))
         if "--figure" in sys.argv:
-            figure(folder, sys.argv[sys.argv.index("--figure") + 1])
+            compare = sys.argv[sys.argv.index("--compare") + 1] if "--compare" in sys.argv else None
+            figure(folder, sys.argv[sys.argv.index("--figure") + 1], compare)
     else:
-        print("SKIP  full run (t = 200, about 1 h on 4 cores): give its folder with --output")
+        print("SKIP  full run (t = 150, about 1 h on 4 cores): give its folder with --output")
     failed = [n for n, ok in results if not ok]
     if failed:
         print(f"{len(failed)} OF {len(results)} STEPS FAILED: {', '.join(failed)}")

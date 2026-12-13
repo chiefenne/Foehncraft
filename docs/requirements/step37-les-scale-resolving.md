@@ -13,9 +13,11 @@ homogeneous directions with spectra and correlations
 ([gallery 479c](../gallery/les.md#les-statistics)), DDES, IDDES, Δ_SLA and
 the shielded-sigma blend on SST ([gallery 479d](../gallery/les.md#les-hybrid)),
 synthetic inflow turbulence, divergence-free eddies and SEM
-([gallery 479e](../gallery/les.md#les-inflow)). Open from these stages: the
-stop on statistics convergence, a grey-area case, the precursor mapping and
-the anisotropic DFSEM. **LES5 implemented 2026-12-13**: the equilibrium
+([gallery 479e](../gallery/les.md#les-inflow)). The log-law band of the
+Re_τ 180 channel, missed on 32 × 48 × 32 cells (2.24 against 2), is met on
+48 × 48 × 48 cells with the explicit Runge–Kutta step (1.26, Re_τ 170).
+Open from these stages: the stop on statistics convergence, a grey-area
+case, the precursor mapping and the anisotropic DFSEM. **LES5 implemented 2026-12-13**: the equilibrium
 wall model with the exchange point, the time filter and our form of the
 total-shear-stress-conserved correction (`[les.wall_model]`,
 [gallery 479f](../gallery/les.md#les-wall-model)). **The thermal wall

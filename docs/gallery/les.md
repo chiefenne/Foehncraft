@@ -67,7 +67,7 @@ terms of the ledger and the viscous Taylor–Green at Re 1 600 came with LES1
 <a id="les-subgrid"></a>
 ## 479b. Four subgrid models on the Taylor–Green vortex at Re 1 600
 
-<img src="../figures/gallery/les_channel_fields.png" alt="Two colour maps of the channel LES at Re_tau 180 with the sigma model. Top, the streamwise velocity on a wall-parallel plane at y+ about 15: long low-speed streaks in blue and high-speed streaks in red, stretched along x, about 100 wall units apart. Bottom, the ratio of the subgrid to the molecular viscosity on a cross-section through the channel: zero at both walls, patches up to about 2.5 in the outer layer where the resolved gradients are strongest." width="1920" height="1472">
+<img src="../figures/gallery/les_channel_fields.png" alt="Two colour maps of the channel LES at Re_tau 180 with the sigma model. Top, the streamwise velocity on a wall-parallel plane at y+ about 15: long low-speed streaks in blue and high-speed streaks in red, stretched along x, about 100 wall units apart. Bottom, the ratio of the subgrid to the molecular viscosity on a cross-section through the channel: zero at both walls, patches up to about 1.5 in the outer layer where the resolved gradients are strongest." width="1920" height="1632">
 
 <img src="../figures/gallery/les_taylor_green_subgrid.png" alt="Left, the total dissipation rate minus dK/dt per unit volume against time for five 32 cubed runs: sigma, WALE, Vreman and AMD peak between 0.0112 and 0.0119, sigma, Vreman and AMD near t = 6.3 and WALE at t = 8.3; the run without a model peaks at 0.0106 at t = 8.6; a black star marks the DNS peak 0.0127 at t = 9. Right, a stacked area chart of the sigma run: the subgrid dissipation is the largest part, then the resolved viscous part, with a thin band of numerical dissipation on top." width="1840" height="704">
 
@@ -103,8 +103,9 @@ On 64³ cells with σ the subgrid share falls to 0.0044 of 0.0102 at t = 5.5
 
 The field picture is the plane channel of [479c](#les-statistics) with
 the σ model: the subgrid viscosity vanishes at the walls by itself
-(ν_sgs ∝ y³) and reaches about 2.5 ν in the outer layer, so the
-wall-resolved LES needs no damping function.
+(ν_sgs ∝ y³) and reaches about 1.5 ν in the outer layer (2.5 ν on the
+coarser first mesh of 32 × 48 × 32 cells), so the wall-resolved LES needs
+no damping function.
 
 The filter width is a field of its own (`filter_width` in the output):
 `cube-root` V^{1/3} (default), `max-extent` the largest face-normal distance
@@ -134,9 +135,9 @@ about 3 minutes, the bands against the DNS peak); case
 <a id="les-statistics"></a>
 ## 479c. A wall-resolved channel LES and its statistics over the homogeneous planes
 
-<img src="../figures/gallery/les_channel_fields.png" alt="Two colour maps of the channel LES at Re_tau 180 with the sigma model. Top, the streamwise velocity on a wall-parallel plane at y+ about 15: long low-speed streaks in blue and high-speed streaks in red, stretched along x. Bottom, the ratio of the subgrid to the molecular viscosity on a cross-section through the channel: zero at both walls, patches up to about 2.5 in the outer layer." width="1920" height="1472">
+<img src="../figures/gallery/les_channel_fields.png" alt="Two colour maps of the channel LES at Re_tau 180 with the sigma model on 48 x 48 x 48 cells. Top, the streamwise velocity on a wall-parallel plane at y+ about 15: long low-speed streaks in blue and high-speed streaks in red, stretched along x and about 0.5 apart in z. Bottom, the ratio of the subgrid to the molecular viscosity on a cross-section through the channel: zero at both walls, patches up to about 1.5 in the outer layer." width="1920" height="1632">
 
-<img src="../figures/gallery/les_channel_statistics.png" alt="Three charts of the channel LES. Left, U+ against y+ on a logarithmic axis: the points follow U+ = y+ below y+ 5 and lie 1.5 to 2.2 above the log law 2.5 ln y+ + 5.5 between y+ 30 and 160; Re_tau 163 against Dean's 182. Middle, the resolved rms of u, v, w and the Reynolds shear stress against y+: u_rms+ peaks at 3.16 near y+ 16, minus u'v'+ peaks at 0.65 near y+ 32. Right, the plane-averaged spectra of u along x and z on logarithmic axes, falling by more than five decades along x." width="2400" height="736">
+<img src="../figures/gallery/les_channel_statistics.png" alt="Three charts of the channel LES. Left, U+ against y+ on a logarithmic axis: the points of 48 x 48 x 48 cells (blue, Re_tau 170) follow U+ = y+ below y+ 5 and lie 1.0 to 1.3 above the log law 2.5 ln y+ + 5.5 between y+ 30 and 100; the points of 32 x 48 x 32 cells (grey, Re_tau 165 (−9 %)) lie higher. Middle, the resolved rms of u, v, w and the Reynolds shear stress against y+: u_rms+ peaks at 2.87 near y+ 14 (grey dashes: 3.09 on the coarser mesh), minus u'v'+ peaks at 0.67 near y+ 34. Right, the plane-averaged spectra of u along x and z on logarithmic axes, falling by about six decades along x." width="2400" height="736">
 
 A plane channel between two walls is homogeneous in the streamwise and
 spanwise directions, so a statistic converges much faster when it is
@@ -151,44 +152,55 @@ discrete Fourier transform of every line of cells, averaged over the lines
 and in time.
 
 The case is the classical wall-resolved LES of a channel at Re_τ ≈ 180
-(Re_b = 5 600): box 2π × 2 × π, 32 × 48 × 32 cells graded to the walls
-(first cell at y⁺ ≈ 0.8, Δx⁺ ≈ 36, Δz⁺ ≈ 18), the bulk velocity held by
-the mass flow of the periodic pair, the σ model, Crank–Nicolson with
-Δt = 0.05 and the low-dissipation numerics of [479a](#les-numerics). A
-start with streaks and streamwise vortices breaks down into turbulence by
-t ≈ 50; the statistics run from t = 100 to 200 (2 000 steps; the whole run
-took 81 minutes on four cores beside other runs).
+(Re_b = 5 600): box 2π × 2 × π, 48 × 48 × 48 cells graded to the walls
+(first cell at y⁺ ≈ 0.8, Δx⁺ ≈ 22, Δz⁺ ≈ 11), the bulk velocity held by
+the mass flow of the periodic pair, the σ model, the explicit Runge–Kutta
+step of [479g](#les-time) with Δt = 0.05 and the low-dissipation numerics
+of [479a](#les-numerics). A start with streaks and streamwise vortices
+breaks down into turbulence by t ≈ 50; the statistics run from t = 70 to
+150 (1 600 steps; the whole run of 3 000 steps took 86 minutes on two
+cores beside another run).
 
-| Quantity | LES (32 × 48 × 32) | Reference | Band of the check |
-|---|---|---|---|
-| Re_τ from the wall gradient | 163 (−10 %) | 182 (Dean 1978) | 12 %: met |
-| U⁺ = y⁺ below y⁺ 3 | within 0.7 % | exact | 10 %: met |
-| U⁺ against 2.5 ln y⁺ + 5.5, 30 < y⁺ < 100 | 1.5 to 2.2 above | log law | 2: **not met** (2.24 at y⁺ 95) |
-| peak u_rms⁺ | 3.16 at y⁺ 16.5 | 2.6 at y⁺ ≈ 15 (DNS, Moser, Kim & Mansour 1999) | 2.2 to 3.6 at 8 < y⁺ < 30: met |
-| total stress ν dU/dy − ⟨u'v'⟩ against u_τ² (1 − y/δ) | within 0.018 u_τ² | exact for the mean | 0.10: met |
-| fall of E_uu(k_x) to the last wavenumber | 4·10⁵ | | 10²: met |
+| Quantity | LES 48 × 48 × 48, rk3 | 32 × 48 × 32, Crank–Nicolson (first version) | 32 × 48 × 32, rk3 | Reference | Band of the check |
+|---|---|---|---|---|---|
+| Re_τ from the wall gradient | 170 (−7 %) | 163 (−10 %) | 165 (−9 %) | 182 (Dean 1978) | 12 % |
+| U⁺ = y⁺ below y⁺ 3 | within 1.2 % | within 0.7 % | within 1.2 % | exact | 10 % |
+| U⁺ against 2.5 ln y⁺ + 5.5, 30 < y⁺ < 100 | 1.0 to 1.26 above: met | 1.5 to 2.24 above: **not met** | 1.3 to 1.91 above: met | log law | 2 |
+| peak u_rms⁺ | 2.87 at y⁺ 14.0 | 3.16 at y⁺ 16.5 | 3.09 at y⁺ 16.7 | 2.6 at y⁺ ≈ 15 (DNS, Moser, Kim & Mansour 1999) | 2.2 to 3.6 at 8 < y⁺ < 30 |
+| total stress ν dU/dy − ⟨u'v'⟩ against u_τ² (1 − y/δ) | within 0.025 u_τ² | within 0.018 u_τ² | within 0.043 u_τ² | exact for the mean | 0.10 |
+| fall of E_uu(k_x) to the last wavenumber | 9·10⁵ | 4·10⁵ | 2·10⁵ | | 10² |
+| wall time | 86 min on 2 cores (beside a run) | 81 min on 4 cores (beside runs) | 32 min on 4 cores | | |
 
-The mean flow carries the known errors of a coarse LES: the wall stress is
-10 % low, the profile above the buffer layer is shifted up by about two
-units and the streamwise fluctuations are 20 % too strong (the streaks are
-too wide for 36 wall units along x). The total stress is the check of the
-statistics themselves: in a developed channel it must fall linearly from
-u_τ² at the wall to zero at the centre, and the resolved and viscous parts
-together do so within 2 %. The spanwise spectrum is flatter than the
-streamwise one: the streaks are long along x and narrow along z.
+The mean flow carries the known errors of an LES whose cells are too long
+for the near-wall streaks: the wall stress comes out low, the profile above
+the buffer layer is shifted up and the streamwise fluctuations are too
+strong. On 32 × 48 × 32 cells (Δx⁺ ≈ 36, Δz⁺ ≈ 18) the shift reached 2.24
+and missed the band; 48 × 48 × 48 cells bring Re_τ closer (−7 % against
+−10 %), the shift down to 1.26 and the peak of u_rms⁺ to within 10 % of the
+DNS. The third column, the coarse mesh with the step and the statistics
+window of the fine run, lands just inside the band (1.91): the step or the
+shorter, earlier window moved the shift by 0.3, the finer mesh by a further
+0.65, and only the finer mesh brings Re_τ and the fluctuations closer. The
+total stress is
+the check of the statistics themselves: in a developed channel it must
+fall linearly from u_τ² at the wall to zero at the centre, and the resolved
+and viscous parts together do so within 3 %. The spanwise spectrum is
+flatter than the streamwise one: the streaks are long along x and narrow
+along z.
 
 Run `python3 tools/check/les_statistics.py` (a short run that writes all
-files, about 6 minutes with the unit tests); with `--output
+files, about 5 minutes with the unit tests after the build); with `--output
 output/les_channel_re180` it checks a full run against the bands above and
-`--figure PREFIX` draws these pictures. Case
+`--figure PREFIX` draws these pictures (`--compare DIR` adds a second run
+to the chart). Case
 [`les_channel_re180.toml`](../cases/flow.md#transient-flow), recipe
 [479c](../recipes/les.md#les-statistics), keys on the
 [key page](../cases/flow-keys.md#les-statistics).
 
 * **Not yet.** A stop on the convergence of the statistics with a JSON
   verdict for agents, homogeneous averaging on unstructured meshes (the
-  cells must form equally spaced lines), Re_τ 395 and finer meshes (they
-  wait for faster hardware).
+  cells must form equally spaced lines), Re_τ 395 and a mesh fine enough
+  for the DNS values of the fluctuations (they wait for faster hardware).
 
 ---
 

@@ -151,7 +151,7 @@ FLOW = {
         "les_taylor_green_rk3",
         # thermal mixing in a T-junction (step 37, LES8): its mesh is made by Gmsh, not run in CI
         "les_tjunction_thermal_mixing",
-        # the channel LES at Re_tau 180 (step 37, LES2): its first 10 of 200 time units
+        # the channel LES at Re_tau 180 (step 37, LES2): its first 10 of 150 time units
         "les_channel_re180",
         # the channel at Re_tau 1000 with IDDES on SST (step 37, LES3): its first 10 of 160 time units
         "les_channel_iddes_re1000",

@@ -3442,9 +3442,9 @@
     "gaps written"
    ],
    "gaps": [
-    "band not met: U+ lies 1.5 to 2.24 above the log law between y+ 30 and 100 (band 2), the shift of a coarse LES with a 10 % low wall stress",
+    "U+ still lies 1.0 to 1.26 above the log law and Re_tau is 7 % low (u_rms+ peak 10 % above the DNS): the 48 x 48 x 48 mesh is still coarse along x; no finer mesh or Re_tau 395 yet",
     "homogeneous averaging needs equally spaced lines of cells (structured hex meshes); no stop on statistics convergence with a JSON verdict yet",
-    "the full channel run (81 min) is outside the cloud check budget: the check script runs t 0..6 and reads a full run with --output"
+    "the full channel run (86 min on 2 cores) is outside the cloud check budget: the check script runs t 0..6 and reads a full run with --output"
    ],
    "range": {}
   },
