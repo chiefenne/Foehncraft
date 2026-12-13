@@ -2216,6 +2216,10 @@ pub struct Solve {
     /// The phase-change interfaces (heat pipes, D401) at the end.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub phase_change: Vec<crate::phase::Summary>,
+    /// The heat pipe report of each phase-change interface (HP4, D403):
+    /// thermal resistance, equivalent conductivity, uniformity, limits.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub heat_pipe: Vec<crate::phase::HeatPipe>,
     /// Thermal radiation of the gas regions (R1b) at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radiation: Option<crate::radiation::RadiationSummary>,
@@ -4406,6 +4410,10 @@ pub fn run_steered(
             Some(ph) => ph.summaries(&mut fl)?,
             None => Vec::new(),
         };
+        let heat_pipe_final = match phase.as_ref() {
+            Some(ph) => ph.heat_pipes(&mut fl, &phase_final)?,
+            None => Vec::new(),
+        };
         let mut circuit_final = None;
         if let Some(w) = walls.as_mut() {
             let (wm, wg) = match &case.fluid_view {
@@ -4733,6 +4741,13 @@ pub fn run_steered(
                     rep.warnings.push(d);
                 }
             }
+            lg.frame(&crate::logblocks::heat_pipe(&heat_pipe_final));
+            for h in &heat_pipe_final {
+                if let Some(d) = crate::phase::limit_warning(h) {
+                    lg.warn(&format!("{}: {}", d.code, d.message));
+                    rep.warnings.push(d);
+                }
+            }
         }
         // the ledger of the final state (D88, D89, D90 part 4)
         let mut rates = balance::rates(
@@ -4994,6 +5009,7 @@ pub fn run_steered(
             circuits: circuit_final.map(|x| x.0),
             bed: bed_final.map(|x| x.0),
             phase_change: phase_final,
+            heat_pipe: heat_pipe_final,
             radiation: crate::cht::radiation_summary(&fl),
             sources: source_reports,
             benchmark,

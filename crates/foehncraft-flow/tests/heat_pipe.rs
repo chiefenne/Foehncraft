@@ -224,3 +224,159 @@ fn flat_heat_pipe_in_3d_with_a_wick_of_two_layers() {
     assert!(p.vapour_pressure_drop > 150.0 && p.vapour_pressure_drop < 400.0);
     assert!(p.liquid_pressure_drop > 200.0 && p.liquid_pressure_drop < 450.0);
 }
+
+/// The heat pipe report (HP4, D403) of the flat slab, against hand
+/// calculations from the same run: the load and where it enters, R_th and
+/// its two ends, k_eq, the lengths and sections of the slab, and the
+/// limits by their formulas (Levy's sonic limit, Cotter's entrainment
+/// limit, Busse's viscous limit, the capillary limit from the resolved
+/// pressure drops).
+#[test]
+fn heat_pipe_report_of_the_flat_slab() {
+    let r = run_text(&text(), "report");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    let s = &r.solves[0];
+    assert!(s.converged);
+    let p = &s.phase_change[0];
+    let h = &s.heat_pipe[0];
+    // where the heat enters and leaves, found from the sign of the heat
+    assert_eq!(h.evaporator, vec!["ymin".to_string()]);
+    assert_eq!(h.condenser, vec!["condenser".to_string()]);
+    assert!((h.heat_load - 1.0).abs() < 1e-9, "{}", h.heat_load);
+    assert!((h.heat_rejected - 1.0).abs() < 1e-6, "{}", h.heat_rejected);
+    assert!((h.latent_share - p.heat).abs() < 1e-9);
+    // the means of the faces are those of the heat balance
+    let e = s.scalars.iter().find(|x| x.name == "temperature").unwrap();
+    let mean = |n: &str| e.boundaries.iter().find(|b| b.boundary == n).unwrap().mean;
+    assert!((h.evaporator_temperature - mean("ymin")).abs() < 1e-9);
+    assert!((h.condenser_temperature - mean("condenser")).abs() < 1e-9);
+    let dt = mean("ymin") - mean("condenser");
+    assert!((h.thermal_resistance - dt).abs() < 1e-9);
+    let t0 = p.saturation_temperature;
+    assert!((h.evaporator_resistance - (mean("ymin") - t0)).abs() < 1e-9);
+    assert!(
+        (h.evaporator_resistance + h.condenser_resistance - h.thermal_resistance).abs() < 1e-12
+    );
+    // the middles of the heated 20 mm and of the cooled 30 mm: 75 mm; the
+    // slab is 100 mm long, 1.8 mm high and 1 mm deep, the vapour 1 mm
+    assert!(
+        (h.effective_length - 0.075).abs() < 1e-9,
+        "{}",
+        h.effective_length
+    );
+    assert!((h.length - 0.1).abs() < 1e-12);
+    assert!((h.cross_section - 1.8e-6).abs() < 1e-15);
+    assert!((h.vapour_cross_section - 1.0e-6).abs() < 1e-15);
+    let k_eq = 0.075 / (1.8e-6 * dt);
+    assert!((h.equivalent_conductivity / k_eq - 1.0).abs() < 1e-9);
+    // a bar 250 times as conducting as copper
+    assert!(h.equivalent_conductivity > 5e4 && h.equivalent_conductivity < 2e5);
+    // the vapour: ρ = p M/(R T) at the saturation state, c_p 1900
+    let r_gas = 8.31446261815324 / 0.01801528;
+    let rho = p.saturation_pressure / (r_gas * t0);
+    let gamma = 1900.0 / (1900.0 - r_gas);
+    let sonic = 1.0e-6 * rho * p.latent_heat * (gamma * r_gas * t0 / (2.0 * (gamma + 1.0))).sqrt();
+    assert!(
+        (h.limits.sonic / sonic - 1.0).abs() < 2e-3,
+        "{} vs {sonic}",
+        h.limits.sonic
+    );
+    let sigma = foehncraft_kernels::steam::surface_tension(t0);
+    let entrain = 1.0e-6 * p.latent_heat * (sigma * rho / (2.0 * 40e-6)).sqrt();
+    let he = h.limits.entrainment.unwrap();
+    assert!((he / entrain - 1.0).abs() < 2e-3, "{he} vs {entrain}");
+    let viscous = p.saturation_pressure / p.vapour_pressure_drop;
+    assert!((h.limits.viscous.unwrap() / viscous - 1.0).abs() < 1e-9);
+    let cap = 1.0 / p.capillary_use.unwrap();
+    assert!((h.limits.capillary.unwrap() / cap - 1.0).abs() < 1e-9);
+    assert_eq!(h.limiting, "capillary");
+    assert!((h.limit_use - p.capillary_use.unwrap()).abs() < 1e-9);
+    // the vapour speed at the end of the evaporator: plane Poiseuille flow
+    // of the half channel, u_max = 1.5 ṁ/(ρ A_v), against the speed of
+    // sound √(γ R T); the developing flow adds a little
+    let mach = 1.5 * p.evaporation / (rho * 1.0e-6) / (gamma * r_gas * t0).sqrt();
+    assert!(
+        h.vapour_mach > mach && h.vapour_mach < 1.15 * mach,
+        "{} vs {mach}",
+        h.vapour_mach
+    );
+    // the wall: a few tenths of a kelvin from end to end
+    assert!(h.uniformity.wall_spread > dt && h.uniformity.wall_spread < 1.0);
+    assert!(h.uniformity.evaporator_spread < h.uniformity.wall_spread);
+    // no limit warning at 1 W
+    assert!(
+        !r.warnings.iter().any(|w| w.code == "CHT006"),
+        "{:?}",
+        r.warnings
+    );
+}
+
+/// The report of the 3D pipe with the evaporator and the condenser named
+/// in the case: the same as found from the sign of the heat; a pipe that
+/// carries more than its sonic and entrainment limits warns (CHT006).
+#[test]
+fn heat_pipe_report_in_3d_and_the_limit_warning() {
+    let text = std::fs::read_to_string(cases().join("heat_pipe_flat_3d.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let named = text.replace(
+        "phase_change = { pore_radius = 50e-6 }",
+        "phase_change = { pore_radius = 50e-6, evaporator = [\"cpu\", \"gpu\"], condenser = [\"condenser\"] }",
+    );
+    assert!(named.contains("evaporator = ["), "the case line changed");
+    let r = run_text(&named, "report3d");
+    let s = &r.solves[0];
+    assert!(s.converged);
+    let h = &s.heat_pipe[0];
+    assert_eq!(h.evaporator, vec!["cpu".to_string(), "gpu".to_string()]);
+    assert!((h.heat_load - 20.0).abs() < 1e-6, "{}", h.heat_load);
+    assert!(h.latent_share > 0.999);
+    // much better than copper, and the GPU end runs hottest
+    assert!(
+        h.equivalent_conductivity > 5e3,
+        "{}",
+        h.equivalent_conductivity
+    );
+    assert!(h.uniformity.wall_range[1] > h.evaporator_temperature);
+    assert!(
+        h.vapour_mach > 0.01 && h.vapour_mach < 0.2,
+        "{}",
+        h.vapour_mach
+    );
+    assert!(h.limit_use < 1.0);
+    assert!(
+        !r.warnings.iter().any(|w| w.code == "CHT006"),
+        "{:?}",
+        r.warnings
+    );
+    // a vapour space of 0.01 mm² chokes: the sonic and the entrainment
+    // limits fall below the load (the case key replaces the section the
+    // report measures)
+    let narrow = named.replace(
+        "condenser = [\"condenser\"] }",
+        "condenser = [\"condenser\"], vapour_cross_section = 1e-8 }",
+    );
+    assert!(narrow.contains("vapour_cross_section"));
+    let r = run_text(&narrow, "narrow3d");
+    let h = &r.solves[0].heat_pipe[0];
+    assert!(h.limits.sonic < 20.0 && h.limits.entrainment.unwrap() < 20.0);
+    assert_eq!(h.limiting, "entrainment");
+    assert!(
+        r.warnings.iter().any(|w| w.code == "CHT006"),
+        "{:?}",
+        r.warnings
+    );
+    // a boundary the case does not have is refused
+    let wrong = named.replace("evaporator = [\"cpu\", \"gpu\"]", "evaporator = [\"chip\"]");
+    let e = FlowCase::from_toml(&wrong, &cases())
+        .and_then(|c| {
+            run(
+                &c,
+                "wrong",
+                &std::env::temp_dir().join("foehncraft_hp_wrong"),
+                |_| {},
+            )
+        })
+        .expect_err("refused");
+    assert_eq!(diag::of_error(&e).code.to_string(), "CHT004", "{e:#}");
+}

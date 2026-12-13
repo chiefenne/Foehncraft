@@ -1255,13 +1255,16 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/heat_pipe.rs::fixed_saturation_temperature_gives_the_level_of_a_flux_cooled_pipe", what = "a pipe cooled by a given heat flux runs at the given `saturation_temperature` (325 K), and is refused without it (THM002)" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/heat_pipe.rs::kinetic_resistance_warms_the_evaporator", what = "an accommodation coefficient of 0.03 (Schrage) warms the heated wall (324.42 against 322.63 K) at the same heat balance" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/heat_pipe.rs::vapour_side_first_is_refused", what = "CHT004 when the vapour region is named first" },
+  { kind = "consistency", case = "heat_pipe_flat_slab", test = "crates/foehncraft-flow/tests/heat_pipe.rs::heat_pipe_report_of_the_flat_slab", what = "HP4 heat pipe report against hand calculations from the same run: Q = 1 W to 1e-9, L_eff = 75 mm, A = 1.8 mm², A_v = 1 mm² exactly, R_th and k_eq (1.0e5 W/(m K)) from the face means of the heat balance, the sonic (Levy) and entrainment (Cotter) limits by their formulas within 0.2 %, viscous and capillary limits from the resolved drops, vapour Mach 1 to 1.15 times plane Poiseuille flow at the end of the evaporator", doc = "docs/gallery/energy.md#heat-pipe-report" },
+  { kind = "consistency", case = "heat_pipe_flat_3d", test = "crates/foehncraft-flow/tests/heat_pipe.rs::heat_pipe_report_in_3d_and_the_limit_warning", what = "HP4 in 3D: evaporator and condenser named or found from the sign of the heat give the same report (Q = 20 W, R_th 0.626 K/W, k_eq 1.4e4 W/(m K), capillary limit 91 W); a vapour section of 0.01 mm² puts the sonic and entrainment limits below the load and warns CHT006; an unknown boundary is refused (CHT004)", doc = "docs/gallery/energy.md#heat-pipe-report" },
 ]
 gaps = [
   "no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh",
   "the wick stays saturated: no dry-out front, no liquid saturation, no meniscus radius that follows the load; the capillary use against 2σ/r and the warning CHT005 are the only limit",
   "steady and laminar only, no gravity (no hydrostatic pressure in the capillary balance), no restart, CPU, one process",
   "the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop",
-  "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick, no sonic or entrainment limit",
+  "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick",
+  "HP4: the sonic and entrainment limits are one-dimensional correlations (Levy, Cotter); the capillary and viscous limits assume pressure drops that scale with the load (Darcy liquid, laminar vapour); the 3D box pipe diverges with the cooling air at 270 K or colder (saturation below about 25 °C), not investigated",
 ]
 
 [[feature]]

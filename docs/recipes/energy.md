@@ -15,6 +15,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 208 | [Warm up a conjugate run with the flow held, or the warm-up history of a periodic flow](#cht-frozen-flow) |
 | 206 | [Put several fluids in one conjugate case (water and air in a heat exchanger)](#two-fluids) |
 | 396 | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](#heat-pipe) |
+| 396f | [Read the heat pipe report: thermal resistance, equivalent conductivity, uniformity and the heat transport limits](#heat-pipe-report) |
 | 379 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
@@ -2991,6 +2992,58 @@ Limits of this version: steady, laminar, no gravity, a saturated wick (no
 dry-out front), CPU, one process, no restart. Example:
 [gallery, heat pipe](../gallery/energy.md#heat-pipe). In 3D:
 [gallery, laptop heat pipe](../gallery/energy.md#laptop-heat-pipe).
+
+<a id="heat-pipe-report"></a>
+## 396f. Read the heat pipe report: thermal resistance, equivalent conductivity, uniformity and the heat transport limits
+
+*The entry takes its number with the batch pull request.* Every run with
+a `phase_change` interface writes the block `solves[].heat_pipe` of
+`result.json` (and `flow.json`) and the frame "Heat pipe" of the log
+(stage HP4, D403). Nothing has to be switched on; four keys of
+`phase_change` sharpen it:
+
+```toml
+[interfaces.wick-surface]
+regions = ["screen", "core"]
+phase_change = { pore_radius = 50e-6,
+                 evaporator = ["cpu", "gpu"],   # where Q enters (default: every boundary with heat in)
+                 condenser = ["condenser"] }    # where Q leaves (default: every boundary with heat out)
+# cross_section = 2.5e-5          # m², the pipe (default: volume / length along the axis)
+# vapour_cross_section = 1.1e-5   # m², the vapour space (default: its volume / its length)
+```
+
+Name `evaporator` and `condenser` when a case has other heated or cooled
+boundaries than the pipe's own (a heat sink, a housing), and give the
+sections when the pipe is part of a larger model (the defaults divide the
+volume of the whole case by its length along the pipe).
+
+```
+python3 -c "import json; h = json.load(open('output/heat_pipe/result.json'))['solves'][0]['heat_pipe'][0]; print(h['thermal_resistance'], h['equivalent_conductivity'], h['limiting'], h['limit_use'])"
+```
+
+What the block holds:
+
+- `heat_load` (Q, W), `heat_rejected`, `latent_share`;
+- `evaporator_temperature`, `condenser_temperature`: the area means of
+  the faces; `thermal_resistance` R_th = (T̄_e − T̄_c)/Q and its two ends
+  `evaporator_resistance` and `condenser_resistance`, split at the
+  saturation temperature (which end to improve: the wick and wall at the
+  chips, or the condenser and its cooling);
+- `effective_length` L_eff, `length`, `cross_section`,
+  `vapour_cross_section`, `equivalent_conductivity`
+  k_eq = Q L_eff/(A ΔT) (compare it with copper, 400 W/(m K));
+- `uniformity`: spreads of the evaporator, the condenser and the whole
+  outer wall, the standard deviation and the range of the wall;
+- `vapour_mach` and `weber`: the largest Mach number of the vapour and the
+  largest Weber number at the wick surface;
+- `limits`: `capillary`, `sonic`, `entrainment`, `viscous` (W), the
+  `limiting` one and `limit_use` = Q over it.
+
+Above the capillary limit the run warns with CHT005, above another limit
+with CHT006. A performance map (the limits over the operating
+temperature) is a sweep of the cooling: one run per air temperature with
+`--set boundary.condenser.energy.ambient_temperature=...`, as in the
+[gallery](../gallery/energy.md#heat-pipe-report).
 
 <a id="periodic-cht"></a>
 ## 379. Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid

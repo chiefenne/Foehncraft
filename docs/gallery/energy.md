@@ -16,6 +16,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 206 | [Water and oil in counterflow across a steel plate: two fluids in one conjugate case](#two-fluids) | 7 | `[regions.<name>] kind = "fluid"` with `material`, `temperature`, fluid parts, REG003–REG006 |
 | 396 | [Heat pipe: wall, wick and vapour with evaporation and condensation at the wick surface](#heat-pipe) | step 31 | `[interfaces.<name>] phase_change`, `porous.effective_conductivity`, variable density with several fluids |
 | 396b | [Laptop heat pipe: a flattened pipe in 3D with a two-layer wick, two chips and a fin stack](#laptop-heat-pipe) | step 31 | `[interfaces.<name>] phase_change` in 3D on a Gmsh mesh, two porous regions of one liquid |
+| 396f | [Heat pipe report: thermal resistance, equivalent conductivity, wall uniformity and the heat transport limits over the operating temperature](#heat-pipe-report) | step 31 | the `heat_pipe` block of `result.json` (HP4) |
 | 379 | [Two concentric pipes with an air gap, one periodic module: three fluids and three solids](#periodic-cht) | 7 | periodic pairs through solid regions, `[boundary.<name>.energy] periodic = "heat-flux"`, `bulk_temperature`, a `mass_flow` drive per fluid part |
 | 221 | [Start values per region and per fluid part: every domain of an exchanger starts on its own](#start-values) | 7 | `[regions.<name>.initial]`, `temperature = "inlet"`, the start pressure of every fluid part from its own boundaries, REG007–REG010, `flow.json` `start_values` |
 | 238 | [The conservation ledger as data: a heated cavity's mass, kinetic and thermal accounts](#ledger) | 7 | `result.json` `balance.last.ledger` and `pairs`, `Rates::book`, thermal account |
@@ -918,6 +919,97 @@ Recipe: [heat pipe](../recipes/energy.md#heat-pipe). Case files:
 `examples/applications/laptop_heat_pipe/case.toml`,
 `examples/cases/flow/heat_pipe_flat_3d.toml` (the box pipe, 4500 cells,
 15 s).
+
+<a id="heat-pipe-report"></a>
+## 396f. The heat pipe report: thermal resistance, equivalent conductivity, wall uniformity and the heat transport limits
+
+*The entry takes its number with the batch pull request.*
+
+<img src="../figures/gallery/heat_pipe_report_3d.png" alt="Three panels of the flat 3D heat pipe of 180 mm at 20 W. Top: the lower copper wall seen from below, coloured by temperature from 54 °C over the fin stack (the last 70 mm, dark) to 70 °C over the GPU (12.5 W, bright yellow) and 65 °C over the CPU (7.5 W, orange); the middle section at 58 °C. Middle: the vapour speed in the core next to the symmetry plane, rising over the chips to 26 m/s in the middle section and falling over the fin stack, Mach 0.059. Bottom: the wall temperature along the pipe, lower and upper wall, with two peaks over the chips, a plateau at the saturation temperature of 58.25 °C in the middle and 54 °C over the fin stack; a box gives Q = 20 W, R_th = 0.626 K/W (0.409 at the evaporator side, 0.217 at the condenser side), k_eq = 1.43·10⁴ W/(m K) and a wall spread of 17 K" width="1650" height="1290">
+
+<img src="../figures/gallery/heat_pipe_limits_map.png" alt="Heat transport limits of the same pipe over the saturation temperature it settles at, from six runs with the air of the fin stack at 12 to 87 °C (saturation 36 to 110 °C), on a logarithmic scale. The capillary limit (blue) rises from 53 W to 120 W and flattens above 95 °C; the entrainment limit (violet) rises from 62 to 227 W; the sonic limit (red) from 96 W to 1.9 kW; the viscous limit (orange) from 157 W steeply out of the picture. The load of 20 W is a dashed line well inside the green region where the pipe works; the capillary limit is the lowest at every temperature" width="1350" height="840">
+
+**The case.** The flat 3D pipe of `heat_pipe_flat_3d.toml` (gallery
+[396b](#laptop-heat-pipe), the box pipe): a copper pipe 180 mm long,
+10 mm wide (half solved) and 2.5 mm thick with a powder and a screen wick
+on all sides, a CPU of 15 W and a GPU of 25 W (7.5 and 12.5 W on the half
+model) and a fin stack on the last 70 mm. Nothing in the case changes:
+every run with a phase-change interface now ends with the heat pipe
+report (stage HP4, D403):
+
+```
+Heat pipe:
+
+Interface wick-surface  (evaporator gpu, cpu, condenser condenser)
+  Heat load, rejected              2.00E+01 W, 2.00E+01 W  (0.9996 as latent heat)
+  Evaporator, condenser            339.575 K, 327.048 K  (mean of the faces)
+  Thermal resistance               6.26E-01 K/W  (evaporator 4.09E-01, condenser 2.17E-01)
+  Equivalent conductivity          1.43E+04 W/(m K)  (L_eff 1.12E-01 m, A 1.25E-05 m²)
+  Wall temperature spread          17.054 K  (evaporator 7.930 K, condenser 1.812 K, std 3.384 K)
+  Vapour                           Mach 5.94E-02, Weber 6.81E-02 at the wick
+  Limits (W)                       capillary 9.13E+01, sonic 2.80E+02, entrainment 9.99E+01,
+                                   viscous 1.38E+03
+  Limiting                         capillary: load 0.219 of it
+```
+
+**What it says.** The 20 W cross the pipe at 12.5 K between the mean of
+the two chips and the mean of the fin stack: R_th = 0.626 K/W, and a
+copper bar of the same section would need k_eq = 1.4·10⁴ W/(m K), 36
+times copper, for that. Two thirds of R_th sit at the chips (0.409 K/W:
+the heat spreads through 0.25 mm of wall and 0.45 mm of wick into the
+evaporating surface over 30 mm of the length); the condenser side,
+0.217 K/W, is wick and wall again; the vapour itself costs almost
+nothing: the saturation temperature of its pressure varies by 0.31 K along
+the whole wick surface (267 Pa of vapour pressure drop). The wall is 17 K from its
+coldest to its hottest point, 7.9 K of it across the two chips. The vapour
+reaches Mach 0.06 and a Weber number of 0.07 at the screen: far from
+choking and from tearing liquid off the wick.
+
+**The limits.** The capillary limit (91 W) is the load at which the
+capillary pressure, now 22 % of 2σ/r, would reach the limit of the
+50 µm pores: the pressure drops of the Darcy flow in the wick and of the
+laminar vapour scale with the load, so one run gives it. The sonic limit
+(Levy: the vapour chokes at the end of the evaporator), the entrainment
+limit (Cotter) and the viscous limit (Busse: the vapour pressure falls to
+zero over the pipe, here from the resolved vapour pressure drop) follow
+from the saturation state and the vapour section. The map above is a
+sweep of the air temperature of the fin stack, one 13 s run each: a pipe
+that runs cold is limited sooner (the vapour is thin: from 110 to 36 °C
+the sonic limit falls 20-fold and the viscous limit 400-fold), while
+the capillary limit grows with the temperature as the liquid gets less
+viscous. At this load the pipe works everywhere on the map.
+
+**Checks.** On the flat slab (gallery [396](#heat-pipe)) the report is
+compared with hand calculations from the same run: the load 1 W to 10⁻⁹,
+L_eff = 75 mm and the sections exactly, R_th and k_eq from the means of
+the heat balance, the sonic and entrainment limits by their formulas
+within 0.2 %, the vapour Mach number between 1 and 1.15 times that of
+plane Poiseuille flow at the end of the evaporator (tests
+`heat_pipe_report_of_the_flat_slab`,
+`heat_pipe_report_in_3d_and_the_limit_warning`; the second also shrinks
+the vapour section by the key `vapour_cross_section` until the sonic and
+entrainment limits fall below the load and CHT006 appears).
+
+**What is open.** The correlations of the sonic and entrainment limits
+are one-dimensional textbook relations (the local Mach and Weber numbers
+of the resolved flow stand beside them). The capillary limit assumes that
+both pressure drops scale with the load, true for the Darcy flow of the
+liquid and the laminar vapour, not for the inertia of the vapour at high
+loads. With the air at 270 K or colder this case diverges within a few
+iterations on its coarse mesh (the vapour would be about seven times
+thinner and faster than at 58 °C); not investigated yet, so the map
+starts at 36 °C. No measured pipe yet.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/heat_pipe_flat_3d.toml --out output/hp3d
+for T in 285 300 315 330 345 360; do target/release/foehn flow examples/cases/flow/heat_pipe_flat_3d.toml --out output/hp3d_$T --set boundary.condenser.energy.ambient_temperature=$T.0; done
+pip install matplotlib h5py numpy
+python3 -m tools.plot.heat_pipe_report docs/figures/gallery output/hp3d output/hp3d_285 output/hp3d_300 output/hp3d_315 output/hp3d_330 output/hp3d_345 output/hp3d_360
+```
+
+Recipe: [heat pipe report](../recipes/energy.md#heat-pipe-report). Case
+file: `heat_pipe_flat_3d.toml`.
 
 <a id="periodic-cht"></a>
 ## 379. Two concentric pipes with an air gap, one periodic module: three fluids and three solids

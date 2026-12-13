@@ -1027,7 +1027,8 @@
     "the wick stays saturated: no dry-out front, no liquid saturation, no meniscus radius that follows the load; the capillary use against 2σ/r and the warning CHT005 are the only limit",
     "steady and laminar only, no gravity (no hydrostatic pressure in the capillary balance), no restart, CPU, one process",
     "the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop",
-    "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick, no sonic or entrainment limit"
+    "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick",
+    "HP4: the sonic and entrainment limits are one-dimensional correlations (Levy, Cotter); the capillary and viscous limits assume pressure drops that scale with the load (Darcy liquid, laminar vapour); the 3D box pipe diverges with the cooling air at 270 K or colder (saturation below about 25 °C), not investigated"
    ],
    "range": {}
   },
