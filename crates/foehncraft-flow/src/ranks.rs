@@ -196,6 +196,7 @@ impl Solver {
             },
             all_speed: fl.compressible_restart(),
             two_fluid: None,
+            les_dynamic: crate::les::restart_part(fl)?,
         })
     }
 
@@ -236,6 +237,7 @@ impl Solver {
         if let (Some(tr), Some((old, clock, _, _))) = (self.tr.as_mut(), &r.transient) {
             tr.restore(&mut self.fl, old, *clock)?;
         }
+        crate::les::restore(&mut self.fl, r.les_dynamic.as_ref());
         self.fl.iteration = r.iteration;
         if let Some(m) = &r.amg_matrix {
             self.fl.restore_amg(m, r.amg_setups)?;
@@ -2129,6 +2131,11 @@ impl OnRanks {
                 filter_width: m.cells(&l.filter_width)?,
                 mu_sgs_face: m.faces(&l.mu_sgs_face)?,
                 ratio: m.cells(&l.ratio)?,
+                coefficient: if l.coefficient.is_empty() {
+                    Vec::new()
+                } else {
+                    m.cells(&l.coefficient)?
+                },
             }));
         }
         // the output fields of the all-speed form (step 33, stage AS4d)

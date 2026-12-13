@@ -4709,8 +4709,30 @@ evidence = [
 gaps = [
   "the 32^3 runs reach the peak early (t 6.3 instead of 9) for sigma, Vreman and AMD; 64^3 sigma peaks at 0.0102 at t 5.5 and does not reproduce the DNS peak time; 128^3 waits for faster hardware",
   "the subgrid heat and scalar flux is a gradient diffusion at the turbulent Prandtl/Schmidt number of the scalar (0.85 default) with molecular walls; only smoke-checked (heat balance closes to 2e-9), no heated-channel check against DNS; species are still refused",
-  "no dynamic procedure; the models run in device kernels (LES6) but have not run on a GPU yet (no GPU in the cloud checks); the wall model brings nu_sgs to the host",
+  "the models run in device kernels (LES6) but have not run on a GPU yet (no GPU in the cloud checks); the wall model brings nu_sgs to the host; the dynamic procedure is the row les.dynamic",
   "checked on uniform hex meshes; on polyhedra only in the T-junction show case (no reference data)",
+]
+
+[[feature]]
+id = "les.dynamic"
+area = "Turbulence"
+title = "Dynamic procedure of the subgrid models: Germano identity with Lilly's least squares on a polyhedral test filter (step 37, item 7, P17)"
+switch = "[les.dynamic] averaging, homogeneous, filter_ratio, max_coefficient, lagrangian_theta; [les] model = \"smagorinsky\""
+decisions = ["D481"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/turb/sgs_dynamic.rs::the_coefficient_recovers_a_model_that_produced_the_stress", what = "a resolved stress made by the model itself gives back its coefficient through L:M/M:M; a linear field has the resolved stress of its gradient and a uniform gradient the M of the two filter widths" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/turb/sgs_dynamic.rs::the_filter_ratio_of_a_hexahedral_stencil_is_about_two", what = "the test-filter width from the second moment of the face-neighbour stencil is sqrt(1 + 24/7) = 2.10 times the cell width on hexahedra" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/turb/sgs_dynamic.rs::lagrangian_relaxation_and_upwind_are_bounded", what = "the Lagrangian relaxation and its implicit upwind transport stay between the old and new values for any Courant number" },
+  { kind = "reference-data", case = "les_taylor_green_dynamic", what = "Taylor-Green vortex at Re 1600 on 32^3 cells, Crank-Nicolson dt 0.05: dynamic Smagorinsky over the volume peaks at 0.01116 (-12 % of the DNS 0.0127, Brachet et al. 1983) at t 8.55 with C_s 0.11 to 0.13 found by the procedure (static constants 0.1 to 0.2); dynamic sigma with Lagrangian averages peaks at 0.01098 (-14 %) at t 6.80 with C from 0.10 to 1.76 at t 8 (mean 0.75, static 1.82); subgrid dissipation 2.7 and 2.9 times the numerical one at the peak", doc = "docs/gallery/les.md#les-dynamic" },
+  { kind = "reference-data", case = "les_channel_dynamic_re180", what = "channel at Re_tau 180 on 48 x 48 x 48 cells, rk3, dynamic Smagorinsky averaged over the planes y = const, statistics t 70 to 150: C_s falls to 0.002 at the wall cell without a damping function (0.09 to 0.105 in the core); Re_tau 172 (Dean 1978: 182, band 12 %), U+ = y+ within 1.4 % below y+ 3, U+ within 0.94 of the log law for 30 < y+ < 100 (band 2; static sigma on the same mesh 1.26), u_rms+ peak 2.88 at y+ 14, total stress within 0.011 u_tau^2 of its line", doc = "docs/gallery/les.md#les-dynamic" },
+  { kind = "contract", property = "bitwise", case = "les_taylor_green_dynamic", what = "a 16^3 vortex with each averaging (lagrangian sigma, volume Smagorinsky, planes WALE, local Vreman) on three ranks: 7 output files bitwise one rank; 6 steps against 3 + restart + 3 bitwise for lagrangian and volume, the Lagrangian averages in the restart file (without them the run differs)", doc = "docs/gallery/les.md#les-dynamic" },
+  { kind = "contract", property = "diagnostics", case = "les_taylor_green_dynamic", what = "[les.dynamic] with model none, planes without homogeneous directions or a filter ratio not above 1 is refused (LES001)", doc = "docs/cases/flow-keys.md#les-dynamic" },
+]
+gaps = [
+  "planes need cells that share their coordinates outside the homogeneous directions (structured meshes); on other meshes only lagrangian, volume or local",
+  "the test filter is one face-neighbour average (no second filter pass, no explicit filter of the resolved field); the Lagrangian average uses the time step of the run and one upwind sweep",
+  "not run on a GPU (device entries sgs_dyn_*, CPU-tested only); no dynamic Prandtl number for the subgrid heat flux; checked on uniform hexahedra and one graded channel, polyhedra only through the unit tests",
 ]
 
 [[feature]]

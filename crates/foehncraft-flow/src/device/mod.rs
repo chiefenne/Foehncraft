@@ -239,6 +239,53 @@ pub struct SgsOps {
     pub wall: Option<Buf>,
 }
 
+/// Inputs and outputs of the dynamic procedure of the subgrid models
+/// ([`FlowDevice::sgs_dyn_germano`], [`FlowDevice::sgs_dyn_average`],
+/// [`FlowDevice::sgs_dyn_cells`]; step 37, item 7).
+#[derive(Debug, Clone, Copy)]
+pub struct SgsDynOps {
+    /// Velocity gradients.
+    pub grad_u: [Buf3; 3],
+    /// Cell velocity.
+    pub u: Buf3,
+    /// The filter width Δ per cell.
+    pub delta: Buf,
+    /// The model (`foehncraft_kernels::turb::sgs::SIGMA` …).
+    pub model: u32,
+    /// The quantities of the test filter per cell (cell buffers).
+    pub q: [Buf; foehncraft_kernels::turb::sgs_dynamic::N],
+    /// A fixed (Δ̂/Δ)² where > 0; 0: from the stencil's second moment.
+    pub ratio2: f64,
+    /// L:M per cell.
+    pub lm: Buf,
+    /// M:M per cell.
+    pub mm: Buf,
+    /// The Lagrangian averages of the last step.
+    pub i_lm: Buf,
+    /// See `i_lm`.
+    pub i_mm: Buf,
+    /// The Lagrangian averages of this step (output).
+    pub i_lm_new: Buf,
+    /// See `i_lm_new`.
+    pub i_mm_new: Buf,
+    /// Face mass flux.
+    pub mass: Buf,
+    /// The time step.
+    pub dt: f64,
+    /// θ of the Lagrangian time scale.
+    pub theta: f64,
+    /// The averages of the last step are not set yet.
+    pub first: bool,
+    /// The static coefficient of the first step.
+    pub c0: f64,
+    /// The upper clip of the coefficient.
+    pub cmax: f64,
+    /// The coefficient per cell.
+    pub coef: Buf,
+    /// ν_sgs per cell (output of `sgs_dyn_cells`, with its halo on ranks).
+    pub nu: Buf,
+}
+
 /// Time terms of a momentum row.
 #[derive(Debug, Clone, Copy)]
 pub struct TimeTerms {
@@ -1423,6 +1470,19 @@ pub trait FlowDevice {
     /// μ + ρ_f ν_sgs,f on the interior faces, μ on the boundary faces and
     /// μ_w on the faces of the wall model (kernels `sgs_faces`).
     fn sgs_faces(&mut self, a: &SgsOps) -> Result<()>;
+    /// L:M and M:M per cell of the dynamic procedure (step 37, item 7):
+    /// the quantities of the test filter (kernels `sgs_dyn_inputs`, with
+    /// the halo on ranks), then the filter and the Germano identity
+    /// (`sgs_dyn_germano`).
+    fn sgs_dyn_germano(&mut self, a: &SgsDynOps) -> Result<()>;
+    /// The dynamic coefficient per cell from L:M and M:M: averaged over the
+    /// test-filter stencil (`sgs_dyn_local`), or along the path lines
+    /// (`lagrangian`: `sgs_dyn_lagrangian`, which also writes the averages
+    /// of this step).
+    fn sgs_dyn_average(&mut self, a: &SgsDynOps, lagrangian: bool) -> Result<()>;
+    /// ν_sgs per cell from the dynamic coefficient (`sgs_dyn_cells`); on
+    /// ranks with the halo filled.
+    fn sgs_dyn_cells(&mut self, a: &SgsDynOps) -> Result<()>;
     /// Momentum rows.
     fn momentum_rows(&mut self, a: &MomentumRowArgs) -> Result<()>;
     /// Spatial operator of the momentum equations with the coefficients

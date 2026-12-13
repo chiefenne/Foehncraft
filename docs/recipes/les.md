@@ -20,6 +20,7 @@ simulation (step 37; keys on the
 | 479l | [Take Runge–Kutta steps on a wall-resolved mesh](#les-imex) |
 | 479m | [Run an LES of a free jet fed by synthetic turbulence](#les-jet) |
 | 479n | [Run a periodic channel on ranks](#les-ranks-periodic) |
+| 479o | [Let the subgrid model find its own coefficient](#les-dynamic) |
 
 ---
 
@@ -657,3 +658,51 @@ rank_count = 3                  # or foehn flow case.toml --ranks 3, or mpirun -
   channel held at its mass flow and polyhedra periodic in x and z;
   `--figure PREFIX` draws the picture of the gallery. Case
   `les_channel_ranks.toml`.
+
+---
+
+<a id="les-dynamic"></a>
+## 479o. Let the subgrid model find its own coefficient
+
+**Add `[les.dynamic]` to an `[les]` case; pick the averaging that matches
+the directions in which the flow is homogeneous.**
+
+```toml
+[les]
+model = "smagorinsky"           # or sigma, wale, vreman, amd: the constant becomes a start value
+
+[les.dynamic]
+averaging = "planes"            # one coefficient per plane y = const of a channel
+homogeneous = ["x", "z"]        # the directions averaged over
+# max_coefficient = 0.1         # an upper clip of C (none by default)
+# filter_ratio = 2.0            # a fixed test-filter ratio instead of the stencil's own
+```
+
+- The averaging decides where the coefficient is constant: `volume` for
+  homogeneous turbulence (the Taylor–Green vortex, a periodic box),
+  `planes` with `homogeneous` for a channel or a boundary layer on a
+  structured mesh, `lagrangian` (default) for anything else: it averages
+  along the path lines of the resolved flow and needs no homogeneous
+  direction. `local` (the stencil only) is noisy; give it a
+  `max_coefficient`.
+- The coefficient multiplies the model operator: C = C_s² for Smagorinsky,
+  σ and WALE, C = c for Vreman and AMD. The field
+  `sgs_dynamic_coefficient` holds C; in the Taylor–Green vortex the
+  dynamic Smagorinsky model gives C_s 0.11 to 0.13 near the peak of the
+  dissipation ([479o](../gallery/les.md#les-dynamic)).
+- Planes need cells that share their coordinates outside the homogeneous
+  directions (to 1e-6 of the domain size): a generated or extruded mesh.
+  On an unstructured mesh take `lagrangian`.
+- The test filter uses the face neighbours; on polyhedra its width follows
+  from the stencil by itself, so no ratio needs setting. A periodic pair
+  counts as a neighbour.
+- On ranks and through a restart the coefficient is bitwise that of one
+  rank and of an uninterrupted run; the Lagrangian averages are in the
+  restart file. A restart without them (written before this item) starts
+  the averages again from the static constant.
+- `python3 tools/check/les_dynamic.py` runs the tests, the refusals, the
+  Taylor–Green vortex with dynamic Smagorinsky and dynamic σ, and the
+  rank and restart comparisons of all four averagings (about 8 minutes);
+  `--channel FOLDER` judges a finished `les_channel_dynamic_re180.toml`
+  run, `--figure PREFIX` draws the gallery pictures. Cases
+  `les_taylor_green_dynamic.toml`, `les_channel_dynamic_re180.toml`.

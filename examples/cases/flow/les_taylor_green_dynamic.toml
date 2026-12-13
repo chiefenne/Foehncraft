@@ -1,0 +1,85 @@
+# Viscous Taylor–Green vortex at Re = 1600 with the dynamic procedure of
+# the subgrid models (step 37, item 7 of the LES list):
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_taylor_green_dynamic.toml
+#
+# The vortex of les_taylor_green_re1600.toml (periodic box of side 2π,
+# ν = 1/1600, 32³ cells, kinetic-energy-preserving convection,
+# Crank–Nicolson) with the Smagorinsky model, whose coefficient C = C_s²
+# comes from the resolved field in every outer iteration (Germano,
+# Piomelli, Moin & Cabot 1991; Lilly 1992): the test filter is the mean
+# over each cell and its face neighbours (Δ̂/Δ ≈ 2.1 from its second
+# moment), and L:M and M:M are averaged over the whole box
+# (`averaging = "volume"`, one C for homogeneous turbulence). The field
+# `sgs_dynamic_coefficient` holds C. `averaging = "lagrangian"` (the
+# default) averages along the path lines and works on any mesh; the check
+# tools/check/les_dynamic.py runs both (dynamic σ with Lagrangian averages).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [6.283185307179586, 6.283185307179586, 6.283185307179586]
+cells = [32, 32, 32]
+
+[fluid]
+density = 1.0
+viscosity = 6.25e-4
+operating_pressure = 100000.0
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "periodic"
+partner = "ymax"
+[boundary.ymax]
+type = "periodic"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+
+[initial]
+velocity = ["sin(x)*cos(y)*cos(z)", "-cos(x)*sin(y)*cos(z)", "0"]
+pressure = "(cos(2*x)+cos(2*y))*(cos(2*z)+2)/16"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1e-7
+correctors = 2
+rhie_chow = "transient"
+
+[solver.pressure]
+tolerance = 1e-8
+
+[solver.momentum]
+tolerance = 1e-8
+scheme = "central"
+kinetic_energy_preserving = true
+
+[time]
+scheme = "crank-nicolson"
+time_step = 0.05
+end_time = 10.0
+
+[les]
+model = "smagorinsky"
+filter_width = "cube-root"
+
+[balance]
+every = 4
+
+[output]
+vtkhdf = true
+fields_every = 20
+derived = ["q-criterion", "vorticity"]
+wall_csv = false
+
+[les.dynamic]
+averaging = "volume"

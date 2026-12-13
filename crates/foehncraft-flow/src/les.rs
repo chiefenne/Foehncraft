@@ -3,9 +3,15 @@
 //!
 //! ```toml
 //! [les]
-//! model = "sigma"          # sigma (default) | wale | vreman | amd | none
+//! model = "sigma"          # sigma (default) | wale | vreman | amd | smagorinsky | none
 //! constant = 1.35          # optional: the published value of the model
 //! filter_width = "cube-root"   # cube-root (default) | max-extent | face-distance
+//!
+//! [les.dynamic]            # optional: the dynamic procedure (step 37, item 7)
+//! averaging = "lagrangian" # lagrangian (default) | volume | planes | local
+//! homogeneous = ["x", "z"] # planes: the directions averaged over
+//! filter_ratio = 2.0       # optional Δ̂/Δ; default from the stencil's second moment
+//! max_coefficient = 1.0    # optional upper clip of C (default none)
 //! ```
 //!
 //! Every outer iteration, after the gradients and before the momentum
@@ -38,6 +44,27 @@
 //! The kinetic-energy ledger (`balance.csv`, `result.json`) gets the
 //! column `subgrid_dissipation`: the part of the viscous dissipation of
 //! the discrete viscous operator that the subgrid viscosity makes.
+//!
+//! `[les.dynamic]` computes the coefficient C of ν = C Δ² 𝒟(g) of the
+//! model in every outer iteration from the resolved field (Germano et al.
+//! 1991, Lilly 1992; kernels [`foehncraft_kernels::turb::sgs_dynamic`]):
+//! the test filter is the volume mean over each cell and its face
+//! neighbours, Δ̂² = Δ² + 4 m with m the second moment of that stencil
+//! (α = Δ̂/Δ ≈ 2.1 on hexahedra), and C = ⟨L:M⟩/⟨M:M⟩ clipped to
+//! [0, `max_coefficient`] with ⟨·⟩
+//!
+//! - `lagrangian`: along the path lines (Meneveau, Lund & Cabot 1996), the
+//!   averages of the last step carried by one implicit upwind sweep and
+//!   relaxed over T = 1.5 Δ (I_LM I_MM)^{−1/8}; the first step starts from
+//!   the static constant; for any mesh and flow;
+//! - `volume`: one C for the whole fluid (homogeneous turbulence);
+//! - `planes`: over the cells that share their coordinates in the
+//!   directions not in `homogeneous` (a channel: `["x", "z"]`, the
+//!   planes y = const of Germano et al.);
+//! - `local`: over the test-filter stencil of each cell.
+//!
+//! The sums of `volume` and `planes` are exact, so ranks give the bits of
+//! one rank. The field `sgs_dynamic_coefficient` is C per cell.
 
 use crate::case::FlowCase;
 use crate::diag::{self, Diagnostic};
@@ -61,6 +88,8 @@ pub enum SgsModel {
     Vreman,
     /// Anisotropic minimum dissipation (Rozema et al. 2015), C = 0.3.
     Amd,
+    /// Smagorinsky, C = 0.17 (the classic model of the dynamic procedure).
+    Smagorinsky,
     /// No model (implicit LES).
     None,
 }
@@ -72,6 +101,7 @@ impl SgsModel {
             Self::Wale => Some(sgs::WALE),
             Self::Vreman => Some(sgs::VREMAN),
             Self::Amd => Some(sgs::AMD),
+            Self::Smagorinsky => Some(sgs::SMAGORINSKY),
             Self::None => None,
         }
     }
@@ -83,6 +113,7 @@ impl SgsModel {
             Self::Wale => "wale",
             Self::Vreman => "vreman",
             Self::Amd => "amd",
+            Self::Smagorinsky => "smagorinsky",
             Self::None => "none",
         }
     }
@@ -121,6 +152,49 @@ pub struct LesSection {
     /// `[les.wall_model]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wall_model: Option<crate::les_wall::WallModelSection>,
+    /// The dynamic procedure of the model's coefficient (step 37, item 7):
+    /// `[les.dynamic]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamic: Option<DynamicSection>,
+}
+
+/// How the dynamic procedure averages L:M and M:M.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DynamicAveraging {
+    /// Along the path lines (Meneveau, Lund & Cabot 1996).
+    #[default]
+    Lagrangian,
+    /// Over the whole fluid.
+    Volume,
+    /// Over the planes of the homogeneous directions.
+    Planes,
+    /// Over the test-filter stencil of each cell.
+    Local,
+}
+
+/// `[les.dynamic]`: the dynamic procedure of the subgrid model.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DynamicSection {
+    /// `lagrangian` (default), `volume`, `planes` or `local`.
+    #[serde(default)]
+    pub averaging: DynamicAveraging,
+    /// The directions that `planes` averages over (`["x", "z"]` for a
+    /// channel along x with walls at y = const).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub homogeneous: Vec<crate::homogeneous::Axis>,
+    /// Δ̂/Δ of the test filter (> 1); default: per cell from the second
+    /// moment of the stencil (about 2.1 on hexahedra).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter_ratio: Option<f64>,
+    /// The upper clip of the coefficient C (default: none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_coefficient: Option<f64>,
+    /// θ of the Lagrangian time scale T = θ Δ (I_LM I_MM)^{−1/8} (1.5,
+    /// Meneveau, Lund & Cabot 1996).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lagrangian_theta: Option<f64>,
 }
 
 fn bad(key: &str, msg: impl Into<String>) -> anyhow::Error {
@@ -172,6 +246,51 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             return Err(bad(
                 "les.constant",
                 "model = \"none\" has no constant: leave it out",
+            ));
+        }
+    }
+    if let Some(dy) = &c.dynamic {
+        if c.model == SgsModel::None {
+            return Err(bad(
+                "les.dynamic",
+                "the dynamic procedure needs a model (model = \"none\" has no coefficient)",
+            ));
+        }
+        if let Some(r) = dy.filter_ratio
+            && !(r > 1.0 && r.is_finite())
+        {
+            return Err(bad("les.dynamic.filter_ratio", "must be a number > 1"));
+        }
+        if let Some(v) = dy.max_coefficient
+            && !(v.is_finite() && v > 0.0)
+        {
+            return Err(bad("les.dynamic.max_coefficient", "must be a number > 0"));
+        }
+        if let Some(v) = dy.lagrangian_theta
+            && !(v > 0.0 && v.is_finite())
+        {
+            return Err(bad("les.dynamic.lagrangian_theta", "must be a number > 0"));
+        }
+        let planes = dy.averaging == DynamicAveraging::Planes;
+        if planes && dy.homogeneous.is_empty() {
+            return Err(bad(
+                "les.dynamic.homogeneous",
+                "averaging = \"planes\" needs the homogeneous directions, e.g. [\"x\", \"z\"]",
+            ));
+        }
+        if !planes && !dy.homogeneous.is_empty() {
+            return Err(bad(
+                "les.dynamic.homogeneous",
+                "only averaging = \"planes\" takes homogeneous directions",
+            ));
+        }
+        let mut h = dy.homogeneous.clone();
+        h.sort();
+        h.dedup();
+        if h.len() != dy.homogeneous.len() || h.len() > 2 {
+            return Err(bad(
+                "les.dynamic.homogeneous",
+                "one or two different directions (three: use averaging = \"volume\")",
             ));
         }
     }
@@ -239,20 +358,33 @@ pub struct LesFields {
     pub mu_sgs_face: Vec<f64>,
     /// ν_sgs/ν per cell.
     pub ratio: Vec<f64>,
+    /// The coefficient C of the dynamic procedure per cell (empty without
+    /// `[les.dynamic]`).
+    pub coefficient: Vec<f64>,
 }
 
 impl LesFields {
     /// The cell fields of the output, with their units.
     pub fn output(&self) -> Vec<(&'static str, &[f64])> {
-        vec![
+        let mut v = vec![
             ("nu_sgs", self.nu_sgs.as_slice()),
             ("filter_width", self.filter_width.as_slice()),
             ("sgs_viscosity_ratio", self.ratio.as_slice()),
-        ]
+        ];
+        if !self.coefficient.is_empty() {
+            v.push(("sgs_dynamic_coefficient", self.coefficient.as_slice()));
+        }
+        v
     }
 
     /// The units of [`Self::output`] for the field file.
-    pub const UNITS: &'static str = "; nu_sgs m2/s; filter_width m; sgs_viscosity_ratio 1";
+    pub fn units(&self) -> &'static str {
+        if self.coefficient.is_empty() {
+            "; nu_sgs m2/s; filter_width m; sgs_viscosity_ratio 1"
+        } else {
+            "; nu_sgs m2/s; filter_width m; sgs_viscosity_ratio 1; sgs_dynamic_coefficient 1"
+        }
+    }
 }
 
 /// The subgrid model of a flow solver.
@@ -277,6 +409,47 @@ pub struct Les {
     wall_mu: Vec<(usize, f64)>,
     /// The output fields are those of the last update.
     fields_current: bool,
+    /// The dynamic procedure (`[les.dynamic]`).
+    dynamic: Option<Dynamic>,
+}
+
+/// The state of the dynamic procedure.
+#[derive(Debug, Clone)]
+struct Dynamic {
+    averaging: DynamicAveraging,
+    /// The directions kept by `planes` (none for `volume`).
+    keep: Vec<usize>,
+    /// A fixed (Δ̂/Δ)², or 0.
+    ratio2: f64,
+    cmax: f64,
+    theta: f64,
+    /// The static coefficient of the model's constant.
+    c0: f64,
+    /// `volume` and `planes`: the group of every cell and their number.
+    groups: Option<(Vec<usize>, usize)>,
+    bufs: Option<DynBufs>,
+    /// The step of the last update.
+    step: Option<usize>,
+    /// The averages of this step (`i_lm_new`, `i_mm_new`) hold values.
+    have_new: bool,
+    /// The averages of the last step (`i_lm`, `i_mm`) hold values.
+    have_old: bool,
+    /// The Lagrangian averages of a restart file, uploaded at the first
+    /// update.
+    restart: Option<[Vec<f64>; 2]>,
+}
+
+/// The device buffers of the dynamic procedure.
+#[derive(Debug, Clone, Copy)]
+struct DynBufs {
+    q: [crate::device::Buf; foehncraft_kernels::turb::sgs_dynamic::N],
+    lm: crate::device::Buf,
+    mm: crate::device::Buf,
+    i_lm: crate::device::Buf,
+    i_mm: crate::device::Buf,
+    i_lm_new: crate::device::Buf,
+    i_mm_new: crate::device::Buf,
+    coef: crate::device::Buf,
 }
 
 /// The device buffers of the subgrid model.
@@ -344,7 +517,68 @@ impl Les {
             bufs: None,
             wall_mu: Vec::new(),
             fields_current: false,
+            dynamic: c.dynamic.as_ref().and_then(|dy| {
+                let model = kernel?;
+                let c0 = sgs::static_coefficient(
+                    model,
+                    c.constant.unwrap_or_else(|| sgs::default_constant(model)),
+                );
+                let keep = match dy.averaging {
+                    DynamicAveraging::Planes => (0..3)
+                        .filter(|&d| !dy.homogeneous.iter().any(|a| a.index() == d))
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                Some(Dynamic {
+                    averaging: dy.averaging,
+                    keep,
+                    ratio2: dy.filter_ratio.map_or(0.0, |r| r * r),
+                    cmax: dy.max_coefficient.unwrap_or(f64::INFINITY),
+                    theta: dy.lagrangian_theta.unwrap_or(1.5),
+                    c0,
+                    groups: None,
+                    bufs: None,
+                    step: None,
+                    have_new: false,
+                    have_old: false,
+                    restart: None,
+                })
+            }),
         }))
+    }
+
+    /// The Lagrangian averages I_LM, I_MM of the dynamic procedure per
+    /// cell for a restart file (`None` without them). Downloads.
+    pub fn dynamic_state(
+        &self,
+        dev: &mut dyn crate::device::FlowDevice,
+    ) -> Result<Option<[Vec<f64>; 2]>> {
+        let Some(d) = &self.dynamic else {
+            return Ok(None);
+        };
+        if d.averaging != DynamicAveraging::Lagrangian {
+            return Ok(None);
+        }
+        match (&d.bufs, &d.restart) {
+            (Some(b), _) if d.have_new => {
+                Ok(Some([dev.download(b.i_lm_new)?, dev.download(b.i_mm_new)?]))
+            }
+            (_, Some(r)) => Ok(Some(r.clone())),
+            _ => Ok(None),
+        }
+    }
+
+    /// Takes the Lagrangian averages of a restart file
+    /// ([`Self::dynamic_state`]) for the next update.
+    pub fn set_dynamic_state(&mut self, state: [Vec<f64>; 2]) {
+        if let Some(d) = self.dynamic.as_mut()
+            && d.averaging == DynamicAveraging::Lagrangian
+        {
+            d.restart = Some(state);
+            d.have_new = false;
+            d.have_old = false;
+            d.step = None;
+        }
     }
 
     /// The coupling of the energy equation and the passive scalars to the
@@ -666,7 +900,11 @@ pub fn update(fl: &mut crate::simplec::Flow, step: usize, dt: f64) -> Result<()>
         wall: b.wall,
     };
     if les.kernel.is_some() {
-        fl.dev.sgs_cells(&ops)?;
+        if les.dynamic.is_some() {
+            dynamic_update(fl, step, dt, b)?;
+        } else {
+            fl.dev.sgs_cells(&ops)?;
+        }
     }
     // the wall model (LES5): the wall-face viscosities, and the corrected
     // ν_sgs below the exchange points with tssc
@@ -743,6 +981,243 @@ pub fn update(fl: &mut crate::simplec::Flow, step: usize, dt: f64) -> Result<()>
     Ok(())
 }
 
+/// ν_sgs of the dynamic procedure into `b.nu` (with its halo on ranks).
+fn dynamic_update(fl: &mut crate::simplec::Flow, step: usize, dt: f64, b: Bufs) -> Result<()> {
+    use foehncraft_kernels::turb::sgs_dynamic::N;
+    let nc = fl.disc.n_cells;
+    let needs = fl
+        .les
+        .as_ref()
+        .and_then(|l| l.dynamic.as_ref())
+        .is_some_and(|d| d.bufs.is_none());
+    if needs {
+        let mut q = [crate::device::Buf::new(0); N];
+        for x in q.iter_mut() {
+            *x = fl.dev.alloc(nc)?;
+        }
+        let bufs = DynBufs {
+            q,
+            lm: fl.dev.alloc(nc)?,
+            mm: fl.dev.alloc(nc)?,
+            i_lm: fl.dev.alloc(nc)?,
+            i_mm: fl.dev.alloc(nc)?,
+            i_lm_new: fl.dev.alloc(nc)?,
+            i_mm_new: fl.dev.alloc(nc)?,
+            coef: fl.dev.alloc(nc)?,
+        };
+        if let Some(d) = fl.les.as_mut().and_then(|l| l.dynamic.as_mut()) {
+            d.bufs = Some(bufs);
+        }
+    }
+    // the averages of a restart file
+    let restart = fl
+        .les
+        .as_mut()
+        .and_then(|l| l.dynamic.as_mut())
+        .and_then(|d| d.restart.take());
+    let Some((les, d)) = fl
+        .les
+        .as_ref()
+        .and_then(|l| l.dynamic.as_ref().map(|d| (l, d)))
+    else {
+        return Ok(());
+    };
+    let Some(db) = d.bufs else {
+        return Ok(());
+    };
+    let model = les.kernel.unwrap_or(sgs::SIGMA);
+    let averaging = d.averaging;
+    let new_step = d.step != Some(step);
+    let (mut have_new, mut have_old) = (d.have_new, d.have_old);
+    if let Some([a, c]) = &restart {
+        anyhow::ensure!(
+            a.len() == nc && c.len() == nc,
+            "the Lagrangian averages of the restart file do not fit the mesh"
+        );
+        fl.dev.upload(db.i_lm_new, a)?;
+        fl.dev.upload(db.i_mm_new, c)?;
+        have_new = true;
+    }
+    if averaging == DynamicAveraging::Lagrangian && new_step && have_new {
+        // the averages of the step that ended are those of the last step
+        fl.dev.copy(db.i_lm_new, db.i_lm)?;
+        fl.dev.copy(db.i_mm_new, db.i_mm)?;
+        have_old = true;
+    }
+    let Some(d) = fl.les.as_ref().and_then(|l| l.dynamic.as_ref()) else {
+        return Ok(());
+    };
+    let ops = crate::device::SgsDynOps {
+        grad_u: fl.f.grad_u,
+        u: fl.f.u,
+        delta: b.delta,
+        model,
+        q: db.q,
+        ratio2: d.ratio2,
+        lm: db.lm,
+        mm: db.mm,
+        i_lm: db.i_lm,
+        i_mm: db.i_mm,
+        i_lm_new: db.i_lm_new,
+        i_mm_new: db.i_mm_new,
+        mass: fl.f.mass_flux,
+        dt,
+        theta: d.theta,
+        first: !have_old,
+        c0: d.c0,
+        cmax: d.cmax,
+        coef: db.coef,
+        nu: b.nu,
+    };
+    let (keep, cmax) = (d.keep.clone(), d.cmax);
+    fl.dev.sgs_dyn_germano(&ops)?;
+    match averaging {
+        DynamicAveraging::Lagrangian => {
+            fl.dev.sgs_dyn_average(&ops, true)?;
+            have_new = true;
+        }
+        DynamicAveraging::Local => fl.dev.sgs_dyn_average(&ops, false)?,
+        DynamicAveraging::Volume | DynamicAveraging::Planes => {
+            let groups = match fl
+                .les
+                .as_ref()
+                .and_then(|l| l.dynamic.as_ref())
+                .and_then(|d| d.groups.clone())
+            {
+                Some(g) => g,
+                None => {
+                    let g = plane_groups(&fl.disc, fl.dev.comm(), &keep);
+                    if let Some(d) = fl.les.as_mut().and_then(|l| l.dynamic.as_mut()) {
+                        d.groups = Some(g.clone());
+                    }
+                    g
+                }
+            };
+            let lm = fl.dev.download(ops.lm)?;
+            let mm = fl.dev.download(ops.mm)?;
+            let coef =
+                group_coefficients(&lm, &mm, &fl.disc.cell_volume, &groups, fl.dev.comm(), cmax);
+            fl.dev.upload(ops.coef, &coef)?;
+        }
+    }
+    fl.dev.sgs_dyn_cells(&ops)?;
+    if let Some(d) = fl.les.as_mut().and_then(|l| l.dynamic.as_mut()) {
+        d.step = Some(step);
+        d.have_new = have_new;
+        d.have_old = have_old;
+    }
+    Ok(())
+}
+
+/// The groups of the cells of `disc` for `volume` (`keep` empty: one
+/// group) and `planes` (the cells that share their coordinates along
+/// `keep`, equal to 10⁻⁶ of the largest extent of the whole mesh): the
+/// group of every own cell and the number of groups, numbered in ascending
+/// order of the coordinates, the same on every rank. Collective.
+fn plane_groups(
+    disc: &Discretisation,
+    comm: Option<foehncraft_mesh::decompose::SharedComm>,
+    keep: &[usize],
+) -> (Vec<usize>, usize) {
+    let nc = disc.n_cells;
+    if keep.is_empty() {
+        return (vec![0; nc], 1);
+    }
+    let x = |c: usize| {
+        [
+            disc.cell_centroid.x[c],
+            disc.cell_centroid.y[c],
+            disc.cell_centroid.z[c],
+        ]
+    };
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for c in 0..nc {
+        let p = x(c);
+        for d in 0..3 {
+            lo[d] = lo[d].min(p[d]);
+            hi[d] = hi[d].max(p[d]);
+        }
+    }
+    if let Some(cm) = &comm {
+        for d in 0..3 {
+            lo[d] = -cm.max(-lo[d]);
+            hi[d] = cm.max(hi[d]);
+        }
+    }
+    let ext = (0..3)
+        .map(|d| hi[d] - lo[d])
+        .fold(0.0f64, f64::max)
+        .max(1e-300);
+    let tol = 1e-6 * ext;
+    let key = |c: usize| -> Vec<i64> {
+        let p = x(c);
+        keep.iter()
+            .map(|&d| ((p[d] - lo[d]) / tol).round() as i64)
+            .collect()
+    };
+    let keys: Vec<Vec<i64>> = (0..nc).map(key).collect();
+    let mut all: std::collections::BTreeSet<Vec<i64>> = keys.iter().cloned().collect();
+    if let Some(cm) = &comm {
+        // the keys of every rank (integers below 2⁵³: exact as f64)
+        let flat: Vec<f64> = all.iter().flatten().map(|&k| k as f64).collect();
+        for part in cm.all_gather_vec_f64(&flat) {
+            for ch in part.chunks_exact(keep.len()) {
+                all.insert(ch.iter().map(|&v| v as i64).collect());
+            }
+        }
+    }
+    let index: std::collections::BTreeMap<&Vec<i64>, usize> =
+        all.iter().enumerate().map(|(i, k)| (k, i)).collect();
+    let groups = keys.iter().map(|k| index[k]).collect();
+    (groups, all.len())
+}
+
+/// The coefficient of every own cell from the exact volume-weighted sums
+/// of L:M and M:M over its group (over all ranks), clipped to [0, cmax].
+fn group_coefficients(
+    lm: &[f64],
+    mm: &[f64],
+    volume: &[f64],
+    groups: &(Vec<usize>, usize),
+    comm: Option<foehncraft_mesh::decompose::SharedComm>,
+    cmax: f64,
+) -> Vec<f64> {
+    use foehncraft_core::exact::ExactSum;
+    let (g, n) = groups;
+    let mut acc = vec![ExactSum::new(); 2 * n];
+    for (c, &k) in g.iter().enumerate() {
+        acc[2 * k].add(volume[c] * lm[c]);
+        acc[2 * k + 1].add(volume[c] * mm[c]);
+    }
+    let sums: Vec<f64> = match &comm {
+        Some(cm) => cm.sum_exact_many(&acc),
+        None => acc.iter().map(ExactSum::value).collect(),
+    };
+    let per: Vec<f64> = (0..*n)
+        .map(|k| {
+            foehncraft_kernels::turb::sgs_dynamic::coefficient(sums[2 * k], sums[2 * k + 1], cmax)
+        })
+        .collect();
+    g.iter().map(|&k| per[k]).collect()
+}
+
+/// The Lagrangian averages of the dynamic procedure for a restart file
+/// (`None` without them).
+pub fn restart_part(fl: &mut crate::simplec::Flow) -> Result<Option<[Vec<f64>; 2]>> {
+    match fl.les.as_ref() {
+        Some(l) => l.dynamic_state(fl.dev.as_mut()),
+        None => Ok(None),
+    }
+}
+
+/// Continues the Lagrangian averages of a restart file (a no-op without
+/// them or without the Lagrangian dynamic procedure).
+pub fn restore(fl: &mut crate::simplec::Flow, state: Option<&[Vec<f64>; 2]>) {
+    if let (Some(l), Some(s)) = (fl.les.as_mut(), state) {
+        l.set_dynamic_state(s.clone());
+    }
+}
+
 /// Brings the subgrid fields of the last update to the host
 /// (`Physics::les`, for the ledger and the output); called with every host
 /// copy of the fields ([`crate::simplec::Flow::state`]), so the GPU keeps
@@ -784,12 +1259,20 @@ pub fn refresh_fields(fl: &mut crate::simplec::Flow) -> Result<()> {
             if nul > 0.0 { nu[c] / nul } else { 0.0 }
         })
         .collect();
+    let coef_buf = les.dynamic.as_ref().and_then(|d| d.bufs).map(|b| b.coef);
+    let model = les.model.name();
+    let delta = les.delta.clone();
+    let coefficient = match coef_buf {
+        Some(cb) => fl.dev.download(cb)?,
+        None => Vec::new(),
+    };
     let fields = LesFields {
-        model: les.model.name(),
-        filter_width: les.delta.clone(),
+        model,
+        filter_width: delta,
         nu_sgs: nu,
         mu_sgs_face: mu_sgs,
         ratio,
+        coefficient,
     };
     fl.phys.les = Some(Arc::new(fields));
     if let Some(l) = fl.les.as_mut() {
@@ -813,5 +1296,43 @@ mod tests {
         assert_eq!(s.model, SgsModel::Wale);
         assert_eq!(s.constant, Some(0.5));
         assert!(toml::from_str::<LesSection>("modle = \"wale\"").is_err());
+    }
+
+    #[test]
+    fn dynamic_section_reads_with_defaults() {
+        let s: LesSection = toml::from_str("model = \"smagorinsky\"\n[dynamic]\n").unwrap();
+        assert_eq!(s.model, SgsModel::Smagorinsky);
+        let d = s.dynamic.unwrap();
+        assert_eq!(d.averaging, DynamicAveraging::Lagrangian);
+        assert!(d.homogeneous.is_empty() && d.filter_ratio.is_none());
+        let s: LesSection = toml::from_str(
+            "[dynamic]\naveraging = \"planes\"\nhomogeneous = [\"x\", \"z\"]\nfilter_ratio = 2.0",
+        )
+        .unwrap();
+        let d = s.dynamic.unwrap();
+        assert_eq!(d.averaging, DynamicAveraging::Planes);
+        assert_eq!(d.homogeneous.len(), 2);
+        assert!(toml::from_str::<LesSection>("[dynamic]\naveraging = \"global\"").is_err());
+        assert!(toml::from_str::<LesSection>("[dynamic]\nratio = 2.0").is_err());
+    }
+
+    #[test]
+    fn group_coefficients_are_exact_volume_means_clipped() {
+        // two groups: cells 0, 2 and cells 1, 3
+        let groups = (vec![0, 1, 0, 1], 2);
+        let lm = [1.0, -1.0, 3.0, -2.0];
+        let mm = [2.0, 1.0, 2.0, 1.0];
+        let v = [1.0, 1.0, 3.0, 1.0];
+        let c = group_coefficients(&lm, &mm, &v, &groups, None, f64::INFINITY);
+        // (1 + 9)/(2 + 6) = 1.25; the second group is negative: clipped
+        assert_eq!(c, vec![1.25, 0.0, 1.25, 0.0]);
+        let c = group_coefficients(&lm, &mm, &v, &groups, None, 1.0);
+        assert_eq!(c[0], 1.0);
+        // the order of the cells does not change the bits
+        let lm = [0.1, 0.2, 0.3, 1e-17];
+        let a = group_coefficients(&lm, &[1.0; 4], &[1.0; 4], &(vec![0; 4], 1), None, 9.0);
+        let r = [1e-17, 0.3, 0.2, 0.1];
+        let b = group_coefficients(&r, &[1.0; 4], &[1.0; 4], &(vec![0; 4], 1), None, 9.0);
+        assert_eq!(a[0].to_bits(), b[0].to_bits());
     }
 }

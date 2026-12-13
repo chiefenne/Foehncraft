@@ -58,6 +58,8 @@
 //!   last passed it to the flow);
 //! - the sprays (L12): `spray_state`, the bytes of the JSON state of the
 //!   parcels (their positions, the injector counters and the tallies);
+//! - the dynamic subgrid procedure of LES with Lagrangian averages (step
+//!   37, item 7): per cell `les_dynamic_lm` and `les_dynamic_mm`;
 //! - optional, for meshes that move (D91, L22): `point_id`,
 //!   `points_x|y|z` and the cell volumes of the time levels `volume_<k>`
 //!   (attribute `volume_levels`), the face swept volumes of the steps
@@ -130,6 +132,11 @@ pub struct Restart {
     /// The two-fluid model (L3, stage MP5a): the fields of the dispersed
     /// phases and what the liquid's fields do not give back.
     pub two_fluid: Option<TwoFluidRestart>,
+    /// The Lagrangian averages I_LM, I_MM per cell of the dynamic
+    /// subgrid procedure (step 37, item 7), datasets `les_dynamic_lm` and
+    /// `les_dynamic_mm`: the averages of the last step, so a run continues
+    /// bitwise.
+    pub les_dynamic: Option<[Vec<f64>; 2]>,
 }
 
 /// The two-fluid model of a run in a restart file (stage MP5a), written by
@@ -589,6 +596,10 @@ mod io {
                 if let Some(e) = geo.epoch {
                     attr(&g, "motion_epoch", &e)?;
                 }
+            }
+            if let Some([lm, mm]) = &r.les_dynamic {
+                ds(&g, "les_dynamic_lm", lm)?;
+                ds(&g, "les_dynamic_mm", mm)?;
             }
             if let Some(t) = &r.two_fluid {
                 g.new_dataset::<u8>()
@@ -1113,7 +1124,13 @@ mod io {
         } else {
             None
         };
+        let les_dynamic = if g.link_exists("les_dynamic_lm") {
+            Some([rd(&g, "les_dynamic_lm")?, rd(&g, "les_dynamic_mm")?])
+        } else {
+            None
+        };
         Ok(Restart {
+            les_dynamic,
             geometry,
             spray,
             cht,
@@ -1452,6 +1469,10 @@ impl Restart {
                     ]),
                 },
             };
+        }
+        if let Some([lm, mm]) = &mut self.les_dynamic {
+            *lm = m.cells(lm)?;
+            *mm = m.cells(mm)?;
         }
         if let Some(t) = &mut self.two_fluid {
             use anyhow::Context as _;

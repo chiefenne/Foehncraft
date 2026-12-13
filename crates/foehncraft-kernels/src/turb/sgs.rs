@@ -18,6 +18,10 @@
 //!   Verstappen, Phys. Fluids 27, 085107 (2015)), isotropic Δ:
 //!   ν = C Δ² max(0, −(g gᵀ):S)/(g:g). C = 0.3 for second-order schemes.
 //!
+//! - Smagorinsky (Lilly 1967 value): ν = (C Δ)² |S|, |S| = (2 S:S)^{1/2}.
+//!   C = 0.17. Not zero at walls or in pure shear: the classic baseline of
+//!   the dynamic procedure ([`super::sgs_dynamic`]).
+//!
 //! Every model returns ν ≥ 0 and 0 for a zero gradient.
 
 use super::invariants::{Tensor, contract, product, strain_rotation, trace};
@@ -31,6 +35,8 @@ pub const WALE: u32 = 1;
 pub const VREMAN: u32 = 2;
 /// The anisotropic minimum-dissipation model.
 pub const AMD: u32 = 3;
+/// The Smagorinsky model.
+pub const SMAGORINSKY: u32 = 4;
 
 /// The published constant of each model.
 pub const fn default_constant(model: u32) -> f64 {
@@ -38,8 +44,26 @@ pub const fn default_constant(model: u32) -> f64 {
         SIGMA => 1.35,
         WALE => 0.325,
         VREMAN => 0.07,
+        SMAGORINSKY => 0.17,
         _ => 0.3,
     }
+}
+
+/// The coefficient C of ν = C Δ² 𝒟(g) ([`operator`]) that the constant
+/// `c` of `model` gives: c² for σ, WALE and Smagorinsky, c for Vreman and
+/// AMD. The dynamic procedure computes this C.
+pub const fn static_coefficient(model: u32, c: f64) -> f64 {
+    match model {
+        VREMAN | AMD => c,
+        _ => c * c,
+    }
+}
+
+/// The model operator 𝒟(g) of ν = C Δ² 𝒟(g) (1/s): the model with C = 1
+/// and Δ = 1.
+#[inline(always)]
+pub fn operator<T: Real>(model: u32, g: &Tensor<T>) -> T {
+    eddy_viscosity(model, T::ONE, T::ONE, g)
 }
 
 #[inline(always)]
@@ -157,6 +181,10 @@ pub fn eddy_viscosity<T: Real>(model: u32, c: T, delta: T, g: &Tensor<T>) -> T {
                 - a[1][2] * a[1][2];
             c * d2 * (b / i1).max_of(T::ZERO).sqrt_of()
         }
+        SMAGORINSKY => {
+            let (s, _) = strain_rotation(g);
+            c * c * d2 * (T::from_f64(2.0) * contract(&s, &s)).sqrt_of()
+        }
         _ => {
             let (s, _) = strain_rotation(g);
             let a = product(g, &transpose(g));
@@ -200,12 +228,26 @@ mod tests {
         // Vreman and AMD are zero in pure shear (2D gradient)
         assert!(nu(VREMAN, shear).abs() < 1e-12);
         assert!(nu(AMD, shear).abs() < 1e-12);
+        // Smagorinsky does not: |S| = 1 in a shear of rate 1
+        assert!((nu(SMAGORINSKY, shear) - 0.17f64.powi(2)).abs() < 1e-15);
+        assert_eq!(nu(SMAGORINSKY, rot), 0.0);
+    }
+
+    #[test]
+    fn operator_times_the_static_coefficient_is_the_model() {
+        let g = [[0.3, 1.0, -0.2], [0.4, -0.5, 0.7], [-0.6, 0.1, 0.2]];
+        for m in [SIGMA, WALE, VREMAN, AMD, SMAGORINSKY] {
+            let c = default_constant(m);
+            let a = static_coefficient(m, c) * 0.3 * 0.3 * operator(m, &g);
+            let b = eddy_viscosity(m, c, 0.3, &g);
+            assert!((a - b).abs() <= 1e-14 * b.abs(), "model {m}: {a} {b}");
+        }
     }
 
     #[test]
     fn models_are_positive_in_a_three_dimensional_gradient() {
         let g = [[0.3, 1.0, -0.2], [0.4, -0.5, 0.7], [-0.6, 0.1, 0.2]];
-        for m in [SIGMA, WALE, VREMAN, AMD] {
+        for m in [SIGMA, WALE, VREMAN, AMD, SMAGORINSKY] {
             let v = nu(m, g);
             assert!(v >= 0.0 && v.is_finite(), "model {m}: {v}");
         }

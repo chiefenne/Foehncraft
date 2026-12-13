@@ -62,7 +62,15 @@ T-junction; the energy ledger put the source in the pressure part, the work
 of the least-squares pressure gradient on the cell velocities, not in the
 convection. With the Gauss pressure gradient, which the solver now sets for
 the kinetic-energy-preserving form on meshes with skewed faces, the
-T-junction runs without any linear upwind. Stage LES0 started on the
+T-junction runs without any linear upwind. **The dynamic procedure (P17)
+followed 2026-12-13** (item 7 of the remaining list): `[les.dynamic]`, the
+Germano identity with Lilly's least squares for every eddy-viscosity model
+and the new static Smagorinsky model, the test filter over the face
+neighbours of any polyhedron with its width from the stencil's second
+moment, and Lagrangian, volume, plane and local averaging, on ranks and
+through a restart bitwise ([gallery 479o](../gallery/les.md#les-dynamic)).
+The data-driven wall model of the same item waits for a model whose weights
+carry a licence (D168). Stage LES0 started on the
 maintainer's go of 2026-12-12; on 2026-12-12 the maintainer asked for the
 stages to be built one after the other in plan order. Method sources are the
 cited papers only (D201); other codes are not named.
@@ -98,10 +106,10 @@ is not KEP, and `central_blending` is one number for all faces.
 | Id | Question | Decision |
 |---|---|---|
 | D480 | Order | Pure LES first (LES0 to LES2), the hybrid RANS-LES (LES3) right after. |
-| D481 | Default subgrid model | **σ model** (Nicoud et al. 2011) by default; WALE as the option for comparison with industry runs; Vreman and the anisotropic minimum-dissipation model (AMD) as extras in the same equation-free slot (D175). The dynamic procedure stays P17. |
+| D481 | Default subgrid model | **σ model** (Nicoud et al. 2011) by default; WALE as the option for comparison with industry runs; Vreman and the anisotropic minimum-dissipation model (AMD) as extras in the same equation-free slot (D175). The dynamic procedure stays P17 (implemented 2026-12-13, `[les.dynamic]`, [gallery 479o](../gallery/les.md#les-dynamic)). |
 | D482 | Hybrid models | DDES and IDDES on SST (the IDDES wall-modelled branch included), the shear-layer-adapted filter width Δ_SLA against the grey area, and an own **shielded stress blend**: RANS and LES stresses blended by the published shielding, the explicit subgrid model (σ or WALE) in the LES region, a grey-area flag in the output. SAS is not built. |
 | D483 | Time integration | Crank–Nicolson with converged outer correctors first (energy-conserving). Explicit or IMEX Runge–Kutta projection (pseudo-symplectic and segregated schemes) follows in LES7 as a `time.scheme` option, judged by the ledger and the wall time. |
-| D484 | Wall-modelled LES | The equilibrium thin boundary-layer ODE with an exchange point above the first cell and time filtering of its input (against the log-layer mismatch), on the same kernel as the thermal wall function D173; **and** the total-shear-stress-conserved correction of the near-wall subgrid viscosity (Liu, Xu & Huang 2024) as an option (LES5). A data-driven wall model waits for a licence check (D168). |
+| D484 | Wall-modelled LES | The equilibrium thin boundary-layer ODE with an exchange point above the first cell and time filtering of its input (against the log-layer mismatch), on the same kernel as the thermal wall function D173; **and** the total-shear-stress-conserved correction of the near-wall subgrid viscosity (Liu, Xu & Huang 2024) as an option (LES5). A data-driven wall model waits for a licence check (D168). *Licence check 2026-12-13:* the building-block-flow wall model (Lozano-Durán & Bae, J. Fluid Mech. 2023, arXiv 2211.07879) and the general-purpose data-driven wall model (Ling, Hayat, Goc & Lozano-Durán, arXiv 2511.16511, 2025) are papers under CC BY 4.0, but neither publishes its trained weights, code or training data with a licence (no availability statement; the 2025 paper names datasets that cannot be released), so no model artefact can carry the SPDX identifier and source hash of D168. Not built; an own model would be trained on Foehncraft's own wall-resolved data (D106) later. |
 | D485 | Validation runs | Tracked cloud background runs of at most 2 h on coarse meshes (3D Taylor–Green 64³, channel Re_τ 180 on about 0.5 M cells); no hand-over to the maintainer; fine meshes wait for hardware. |
 | D486 | Start | Requirements page into the integration branch, then LES0. |
 | D487 | Numerics rules (LES0a implemented: `kep` and the transient Rhie–Chow form; a cell-velocity correction after Mahesh et al. was tested in the diagnosis and not needed: the loss sat in the steady-size smoothing of D27. D174 implemented 2026-12-13 with the wiggle sensor and the Gauss pressure gradient for `kep` on skewed meshes) | `kep` face scheme (arithmetic face mean, no gradient correction, no bounding); the blending becomes a per-face field (D174: `constant`, `mesh-quality`, `wiggle`; never Ducros); the filter width is a mesh field with the cube root of the cell volume as reference, the rational length scale (Trias et al. 2025), the largest cell extent and the Scotti correction as options; the numerical dissipation of convection, time stepping and pressure coupling and the subgrid dissipation are reported per run from the ledger. |
@@ -125,7 +133,7 @@ Q, instantaneous and mean velocity), case files, a recipe, the README
 | LES7 | Explicit or IMEX Runge–Kutta projection option | 3 to 5 h | against CN: ledger, spectra, wall time |
 | LES8 | Show cases: thermal mixing in a T-junction, a jet | 2 to 3 h and runs | gallery images |
 
-Later, without a size yet: dynamic procedure, one-equation k_sgs,
+Later, without a size yet (the dynamic procedure is built, 479o): one-equation k_sgs,
 data-driven wall model, zonal embedded LES with a volumetric synthetic
 source, LES of reacting flows with filtered flamelet tables, acoustic
 sources.
