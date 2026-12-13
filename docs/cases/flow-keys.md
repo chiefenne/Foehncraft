@@ -972,14 +972,41 @@ rank ([gallery 479b](../gallery/les.md#les-subgrid),
 
 | Key | Default | Meaning |
 |---|---|---|
-| `les.model` | `"sigma"` | `sigma` (Nicoud et al. 2011), `wale` (Nicoud & Ducros 1999), `vreman` (Vreman 2004), `amd` (Rozema et al. 2015), or `none` (implicit LES: no model, the same fields and ledger rows) |
-| `les.constant` | the published value | σ 1.35, WALE 0.325, Vreman 0.07, AMD 0.3; > 0; not with `none` |
+| `les.model` | `"sigma"` | `sigma` (Nicoud et al. 2011), `wale` (Nicoud & Ducros 1999), `vreman` (Vreman 2004), `amd` (Rozema et al. 2015), `smagorinsky` (ν = (C_s Δ)² \|S\|; not zero at walls: use it with `[les.dynamic]`), or `none` (implicit LES: no model, the same fields and ledger rows) |
+| `les.constant` | the published value | σ 1.35, WALE 0.325, Vreman 0.07, AMD 0.3, Smagorinsky 0.17; > 0; not with `none`; with `[les.dynamic]` only the start of the Lagrangian averages |
 | `les.filter_width` | `"cube-root"` | `cube-root` V^{1/3}, `max-extent` the largest face-normal distance δ_f = \|S_f\|/(d_f·n_f) of the cell (twice the centroid-to-face distance on a boundary), `face-distance` the area-weighted rms of the δ_f |
 
 Output: cell fields `nu_sgs` (m²/s), `filter_width` (m) and
 `sgs_viscosity_ratio` (ν_sgs/ν); the column `subgrid_dissipation` (W) of
 `balance.csv` and `result.json`, the part of the viscous dissipation that the
 subgrid viscosity makes.
+
+<a id="les-dynamic"></a>
+**The dynamic procedure: `[les.dynamic]`** (step 37, item 7). The
+coefficient C of ν_sgs = C Δ² 𝒟(∇u) of the model (C = c² for σ, WALE and
+Smagorinsky, c for Vreman and AMD) comes from the resolved field in every
+outer iteration (Runge–Kutta: every stage): the Germano identity with
+Lilly's least squares, C = ⟨L:M⟩/⟨M:M⟩ clipped to [0, `max_coefficient`].
+The test filter is the volume mean over each cell and its face neighbours
+(the periodic partners included); its width follows from the second
+moment m of that stencil, Δ̂² = Δ² + 4m (Δ̂/Δ ≈ 2.1 on hexahedra). On
+ranks every averaging gives the bits of one rank; the Lagrangian averages
+are in the restart file (`les_dynamic_lm`, `les_dynamic_mm`), so a run
+continues bitwise ([gallery 479o](../gallery/les.md#les-dynamic),
+[recipe 479o](../recipes/les.md#les-dynamic)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `les.dynamic.averaging` | `"lagrangian"` | `lagrangian`: along the path lines (Meneveau, Lund & Cabot 1996), the averages of the last step carried by one implicit upwind sweep and relaxed over T = θ Δ (I_LM I_MM)^{−1/8}; any mesh and flow; the first step starts from the static constant. `volume`: one C for the whole fluid (homogeneous turbulence). `planes`: one C per plane of cells that share their coordinates outside `homogeneous` (a channel). `local`: over the test-filter stencil of each cell |
+| `les.dynamic.homogeneous` | — | with `planes` only: one or two of `"x"`, `"y"`, `"z"`, the directions averaged over (a channel along x with walls at y = const: `["x", "z"]`) |
+| `les.dynamic.filter_ratio` | per cell from the stencil | a fixed Δ̂/Δ > 1 |
+| `les.dynamic.max_coefficient` | none | the upper clip of C (> 0) |
+| `les.dynamic.lagrangian_theta` | 1.5 | θ of the Lagrangian time scale (> 0) |
+
+Output: the cell field `sgs_dynamic_coefficient` (C). LES001 refuses
+`[les.dynamic]` with `model = "none"`, a `filter_ratio` not above 1, a
+clip or θ not above 0, and `planes` without one or two homogeneous
+directions.
 
 <a id="les-wall-model"></a>
 **Wall-modelled LES: `[les.wall_model]`** (step 37, LES5, D484). The wall

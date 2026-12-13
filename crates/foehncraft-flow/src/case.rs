@@ -3022,6 +3022,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         density: None,
         all_speed: fl.compressible_restart(),
         two_fluid: None,
+        les_dynamic: None,
     })
 }
 
@@ -6285,8 +6286,8 @@ pub(crate) fn write_fields(
             }
             None => "",
         },
-        if les.is_some() {
-            crate::les::LesFields::UNITS
+        if let Some(l) = &les {
+            l.units()
         } else if case.turbulence.hybrid.is_some() {
             "; les_region 1; hybrid_length m"
         } else {
