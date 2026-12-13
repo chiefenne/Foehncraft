@@ -4724,10 +4724,46 @@ evidence = [
   { kind = "contract", property = "diagnostics", case = "les_channel_wmles_re1000", what = "an exchange layer outside 1 to 20, a boundary that is not a wall, a negative time filter or the wall model on several ranks is refused (LES001)", doc = "docs/cases/flow-keys.md#les-wall-model" },
 ]
 gaps = [
-  "no thermal wall model (D172/D173): walls of a wall-modelled LES conduct heat molecularly, which is wrong on such meshes",
   "TSSC is our form after Liu, Xu & Huang (2024) (per-column running averages, a linear total stress), not their exact procedure",
   "the columns walk through opposite faces (hexahedra, prisms); not on several ranks or GPU; the filter and TSSC averages start again after a restart",
   "checked on the plane channel only; no separated flow",
+]
+
+[[feature]]
+id = "les.thermal-wall-model"
+area = "Turbulence"
+title = "Thermal wall model of wall-modelled LES: wall heat flux from the exchange point (D172/D173 on L41)"
+switch = "[les.wall_model] with [energy] or [scalars.<name>] wall_function (kader, jayatilleke, integrated, integrated-van-driest, none)"
+decisions = ["D172", "D173", "D484"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/les_wall.rs::the_heat_ratio_gives_the_flux_of_the_exchange_point", what = "the wall conductivity gives the flux h_e (T_w - T_e) of the exchange point to 1e-9 while the ratio is in its band, the equilibrium ratio on the wall law and on heat-flux walls, the band's ends and never a negative conductivity where the wall cell sits at or beyond the wall temperature" },
+  { kind = "consistency", case = "les_channel_wmles_heated_re1000", what = "heated channel at Re_tau 1000 (uniform source, both walls at 300 K, Pr 0.71, Kader at the exchange point): the walls take the heat of the source; without the thermal wall model about 40 % (molecular conduction at y+ 40)", doc = "docs/gallery/les.md#les-thermal-wall" },
+  { kind = "consistency", case = "les_channel_wmles_heated_pr7", what = "the same channel at Pr 7 with the integrated wall layer and kays-crawford-hp: the walls take the heat of the source", doc = "docs/gallery/les.md#les-thermal-wall" },
+]
+gaps = [
+  "constant properties across the wall layer (the variable-property integration of D173, H-2, is not built)",
+  "checked on the plane channel with a heat source only; no reference LES or DNS of a heated wall-modelled flow compared yet (TU Graz WMLES, H-3)",
+  "the wall conductivity carries the exchange-point flux only while T_w - T_P has the sign of T_w - T_e and the ratio stays within a factor 4 of the equilibrium profile's; one rank, as the wall model",
+]
+
+[[feature]]
+id = "thermal.integrated-wall-layer"
+area = "Turbulence"
+title = "Integrated thermal wall layer (D173, constant properties) and the high-Pr turbulent Prandtl number kays-crawford-hp (D172)"
+switch = "[energy] or [scalars.<name>] wall_function = integrated, integrated-van-driest; turbulent_prandtl_model = kays-crawford-hp, kays-crawford-hp-2016"
+decisions = ["D172", "D173"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/turb/wall_layer.rs::the_2019_form_reproduces_the_checked_numbers", what = "P-function 1.7, 54.5, 93.4, 182.5 and T+(100) 16.4, 61.3, 94.3, 170.1 at Pr 1, 10, 20, 50 (2019 form, kappa 0.40), and the low-Re P values, as the step 21 table (to its rounding)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/turb/wall_layer.rs::the_2016_form_reproduces_the_checked_numbers", what = "P 1.2, 59.2, 105.5 and T+(100) 17.5, 69.6, 111.3 at Pr 1, 10, 20 with van Driest's damping and the 2016 set; P 99.7 at Pr 20 with a constant Pr_t" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/turb/wall_layer.rs::the_quadrature_is_converged", what = "Simpson's rule on 64 intervals in ln(1 + y+) agrees with 4096 trapezoids to 2e-4 for Pr 0.01 to 200 and y+ 3 to 1e5" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/turb/thermal.rs::kays_crawford_hp_wall_values_and_core", what = "wall values 1.02, 1.68, 2.20, 3.42 (set 2019) and 1.00, 1.66, 2.30 (set 2016) as the specification; Pr_t,inf in the core; the series and the closed form meet" },
+  { kind = "reference-data", test = "crates/foehncraft-flow/tests/thermal.rs::integrated_wall_layer_meets_gnielinski_at_high_prandtl", what = "heated pipe Re 1e5 (k-epsilon, scalable, y+ 32): Nu +3.0, +2.0, +3.2 % against Gnielinski at Pr 0.71, 7, 50; at Pr 50 a constant Pr_t inside the layer gives +8.6 %", doc = "docs/gallery/les.md#les-thermal-wall" },
+]
+gaps = [
+  "constant properties across the wall layer: the variable-property integration (fixed-point sweeps), the wall-face property interface, the semi-local y+ and the k-based blending of D173 are not built; no check against the TU Graz pipe Nusselt numbers (H-1, H-2) yet",
+  "kays-crawford-hp without overrides of C and Pr_t,inf; the wall-profile closure is not built",
 ]
 
 [[feature]]

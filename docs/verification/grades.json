@@ -3469,10 +3469,37 @@
     "gaps written"
    ],
    "gaps": [
-    "no thermal wall model (D172/D173): walls of a wall-modelled LES conduct heat molecularly, which is wrong on such meshes",
     "TSSC is our form after Liu, Xu & Huang (2024) (per-column running averages, a linear total stress), not their exact procedure",
     "the columns walk through opposite faces (hexahedra, prisms); not on several ranks or GPU; the filter and TSSC averages start again after a restart",
     "checked on the plane channel only; no separated flow"
+   ],
+   "range": {}
+  },
+  {
+   "id": "les.thermal-wall-model",
+   "title": "Thermal wall model of wall-modelled LES: wall heat flux from the exchange point (D172/D173 on L41)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "constant properties across the wall layer (the variable-property integration of D173, H-2, is not built)",
+    "checked on the plane channel with a heat source only; no reference LES or DNS of a heated wall-modelled flow compared yet (TU Graz WMLES, H-3)",
+    "the wall conductivity carries the exchange-point flux only while T_w - T_P has the sign of T_w - T_e and the ratio stays within a factor 4 of the equilibrium profile's; one rank, as the wall model"
+   ],
+   "range": {}
+  },
+  {
+   "id": "thermal.integrated-wall-layer",
+   "title": "Integrated thermal wall layer (D173, constant properties) and the high-Pr turbulent Prandtl number kays-crawford-hp (D172)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "constant properties across the wall layer: the variable-property integration (fixed-point sweeps), the wall-face property interface, the semi-local y+ and the k-based blending of D173 are not built; no check against the TU Graz pipe Nusselt numbers (H-1, H-2) yet",
+    "kays-crawford-hp without overrides of C and Pr_t,inf; the wall-profile closure is not built"
    ],
    "range": {}
   },

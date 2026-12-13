@@ -4709,9 +4709,16 @@ impl Flow {
         crate::moisture::prepare(self, step)?;
         // the species and scalars the volume sources put in (BFB-4a)
         crate::sources::prepare(self)?;
+        let les_wall = self
+            .les
+            .as_ref()
+            .map(|l| l.wall_heat_faces())
+            .unwrap_or_default();
         let Some(sc) = self.scalars.as_mut() else {
             return Ok(());
         };
+        // the thermal wall model of wall-modelled LES (step 37)
+        sc.set_les_wall(les_wall);
         let link = crate::scalar::EnergyLink {
             grad_u: self.f.grad_u,
             mu_face: self.dev.face_viscosity(),

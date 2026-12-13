@@ -22,6 +22,8 @@
 //!   (σ, WALE, Vreman, AMD; step 37, LES1);
 //! - [`wall_model`]: the equilibrium wall model of wall-modelled LES (step
 //!   37, LES5);
+//! - [`wall_layer`]: the integrated thermal wall layer of D173 (the thermal
+//!   law `integrated` of the RANS wall functions and of the wall model);
 //! - [`eb`]: the elliptic-blending k-ε (D133) on the fields and solvers of
 //!   ζ-f.
 //!
@@ -36,6 +38,7 @@ pub mod sgs;
 pub mod sst;
 pub mod thermal;
 pub mod wall;
+pub mod wall_layer;
 pub mod wall_model;
 pub mod zeta_f;
 

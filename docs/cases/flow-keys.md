@@ -997,6 +997,21 @@ the wall cell. One rank only (LES001)
 
 The wall forces of `forces.csv` carry the modelled wall stress.
 
+The energy equation and the passive scalars take their wall flux from the
+same exchange point (the thermal wall model, D172/D173 on L41): with the
+u_τ of the wall stress and the scalar's `wall_function` (`kader`,
+`jayatilleke`, `integrated`, `integrated-van-driest`; `none` keeps the
+molecular conductivity), q_w = ρ c_p u_τ (T_w − T_e)/T⁺(h⁺), h⁺ = h u_τ/ν.
+It enters as the conductivity of the wall face, k_w = h_e d_n r,
+r = (T_w − T_e)/(T_w − T_P) held within a factor 4 of the ratio
+T⁺(h⁺)/T⁺(y⁺_P) of the equilibrium profile, so `heat.csv`, the wall values
+and the energy ledger carry the modelled flux; a heat-flux wall keeps its
+flux and gets the wall temperature of the equilibrium profile
+([gallery 479j](../gallery/les.md#les-thermal-wall),
+[recipe 479j](../recipes/les.md#les-thermal-wall)). For high Pr use
+`wall_function = "integrated"` with `turbulent_prandtl_model =
+"kays-crawford-hp"` (both keys of `[energy]` or `[scalars.<name>]`).
+
 <a id="les-hybrid"></a>
 **Hybrid RANS-LES: `[turbulence.hybrid]`** (step 37, LES3, D482). An option
 of k-ω SST: SST near walls, LES away from them; the destruction of k is

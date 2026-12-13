@@ -16,6 +16,7 @@ keys on the [key page](../cases/flow-keys.md#les-numerics)).
 | 479g | [Explicit Runge–Kutta steps against Crank–Nicolson](#les-time) | LES7 (D483) | `[time] scheme = "rk3"`, LES003; `tools/check/les_time.py` |
 | 479h | [Thermal mixing in a T-junction](#les-tjunction) | LES8 | the pieces of step 37 together on polyhedra: `[les]` with energy, `[[synthetic_inflow]]`, `scheme = "rk3"`, `[output.statistics]`; `tools/check/les_tjunction.py` |
 | 479i | [Kinetic-energy-preserving LES on polyhedra: where the energy came from](#les-blend) | D174 | `[solver.momentum] blending` (`constant`, `mesh-quality`, `wiggle`, `mesh-quality-wiggle`), `blending_upwind`, the Gauss pressure gradient for `kinetic_energy_preserving` on skewed meshes; `tools/check/les_blend.py` |
+| 479j | [The wall heat flux of a wall-modelled LES, also at high Pr](#les-thermal-wall) | D172, D173 | the heat flux of `[les.wall_model]` walls from the exchange point; `wall_function = "integrated"`, `"integrated-van-driest"`; `turbulent_prandtl_model = "kays-crawford-hp"`, `"kays-crawford-hp-2016"`; `tools/check/les_thermal_wall.py` |
 
 ---
 
@@ -356,10 +357,10 @@ short runs with and without TSSC, about 1 minute after the build);
 draws these pictures. Case
 [`les_channel_wmles_re1000.toml`](../cases/flow.md#transient-flow), recipe
 [479f](../recipes/les.md#les-wall-model), keys on the
-[key page](../cases/flow-keys.md#les-wall-model).
+[key page](../cases/flow-keys.md#les-wall-model). The wall heat flux of the same
+walls is in [479j](#les-thermal-wall).
 
-* **Not yet.** The thermal wall model (D172/D173: wall heat flux from the
-  temperature at the exchange point; walls conduct molecularly for now), a
+* **Not yet.** A
   check on a separated flow, columns on general meshes (they walk through
   opposite faces of hexahedra and prisms), the wall model on several ranks
   and GPU, the filter and TSSC averages kept in the restart file (they start
@@ -538,3 +539,87 @@ each pressure gradient; about 3 minutes after the build). Recipe
   transpose of the divergence), a mesh with poor faces to set the
   mesh-quality ramps on, a GPU run.
 
+---
+
+<a id="les-thermal-wall"></a>
+## 479j. The wall heat flux of a wall-modelled LES, also at high Pr
+
+<img src="../figures/gallery/les_wmles_heated_fields.png" alt="Four colour maps of the temperature in the heated wall-modelled channel LES at Pr 0.71, Re_tau 1000, walls at 300 K, on a shared colour scale per row. Left column with the thermal wall model, right column without it. Top row, a cross-section at constant z: with the model the fluid is about 316 K in the core and a cooler layer of 305 to 312 K hugs both walls, broken into turbulent bulges; without the model the whole section is hotter, about 320 to 322 K, and the colour reaches the walls almost unchanged. Bottom row, the plane parallel to the wall at the exchange point (y = 0.21 half-heights): with the model elongated cool and warm streaks between 310 and 318 K; without it the same streaks lie 4 to 5 K hotter." width="2400" height="1216">
+
+<img src="../figures/gallery/les_wmles_heated_profiles.png" alt="Three line charts. Left, the heat the walls take over the heat source against time for three runs: Pr 0.71 with the Kader law and Pr 7 with the integrated wall layer stay near 1 (0.95 to 1.07) from the start to t = 160; without a thermal wall model the ratio starts at 0.4 and creeps up to 0.53. Middle, T+ against y+ on a logarithmic axis at Pr 0.71: the Kader run lies on the dotted Kader law from the exchange point at y+ 210 up to y+ 600 and a little above it near the centre, the wall cell lies below; without the model T+ is 30 to 42, more than twice the law. Right, T+ at Pr 7: the run with the integrated layer and kays-crawford-hp meets the Kader law for Pr 7 near the centre (T+ about 55) and lies about 1.4 units below it at the exchange point." width="2560" height="768">
+
+The wall model of [479f](#les-wall-model) gives the wall stress from the
+velocity at the exchange point. The walls of the energy equation and the
+passive scalars used to conduct heat molecularly, with the temperature
+gradient across a wall cell that is 40 wall units tall. That carries only
+half the heat. Now the same walls take the heat flux from the exchange point
+too ([D172, D173](../requirements.md); [step 37](../requirements/step37-les-scale-resolving.md)):
+
+- q_w = ρ c_p u_τ (T_w − T_e)/T⁺(h⁺), with the u_τ of the wall stress, the
+  temperature T_e of the exchange cell at h⁺ and the scalar's own
+  `wall_function` (Kader by default). It enters as the conductivity of the
+  wall face, so `heat.csv`, the energy ledger and the wall values carry it,
+  on every backend, for temperature, heat-flux and convection walls.
+- `wall_function = "integrated"`: the wall layer of Steiner & Irrenfried
+  (2019) integrated from the wall, the mixing length with variable damping
+  for the velocity and dT⁺/dy⁺ = 1/(1/Pr + (ν_t/ν)/Pr_t) for the
+  temperature, with constant properties. At high Pr the conductive sublayer
+  is far thinner than any LES wall cell; its resistance sets T⁺.
+  `"integrated-van-driest"` takes van Driest's damping (A⁺ = 26).
+- `turbulent_prandtl_model = "kays-crawford-hp"`: the Kays–Crawford form
+  with the high-Pr constants of the same authors (set 2019; set 2016 as
+  `"kays-crawford-hp-2016"`); Pr_t rises towards the wall with Pr. It is the
+  closure inside the integrated layer and in the turbulent diffusivity of
+  the cells.
+
+The channel of 479f (Re_τ ≈ 1 000, 32 × 24 × 24 uniform cells, wall cell
+y⁺ ≈ 40, σ model, equilibrium wall model, exchange point in the third cell
+at y⁺ ≈ 210) with walls at 300 K and a uniform heat source of 50.8 W/m³, so
+that T_τ ≈ 1 K. In steady state the walls must take the whole source, Q δ
+per wall. Statistics from t = 80 to 160, about 40 to 50 minutes per run on
+one core:
+
+| Run | wall heat / Q δ | T⁺ against Kader, 150 < y⁺ < 600 |
+|---|---|---|
+| Pr 0.71, `kader` | 0.97 | within 6.2 % |
+| Pr 7, `integrated` + `kays-crawford-hp` | 1.02 | within 2.6 % |
+| Pr 0.71, no thermal wall model (`wall_function = "none"`) | 0.50, still rising | 2.4 times the law |
+
+With the model the walls take the source within 3 % from the first time
+units, and the temperature follows Kader's law above the exchange point.
+The wall cell itself lies below the law (T⁺ 9.2 against 11.8): it is
+under-resolved, as the velocity of 479f is, and the model reads only the
+exchange cell. Near the
+centre the Pr 0.71 profile lies up to 7 % above the law, the wake of a
+channel heated in its volume. Without the model the core heats up until the
+temperature gradient across the wall cell can carry the source; after 160
+time units it carries half, and T⁺ is more than twice the law.
+
+The same keys in RANS: the heated pipe at Re 10⁵ (k-ε, the test of
+[gallery 85](flow.md)) against Gnielinski's correlation:
+
+| Pr | Gnielinski Nu | `integrated` + `kays-crawford-hp` | `kader` | `integrated` with constant Pr_t |
+|---|---|---|---|---|
+| 0.71 | 180.2 | 185.6 (+3.0 %) | 182.6 (+1.3 %) | |
+| 7 | 599.1 | 610.9 (+2.0 %) | −1.6 % | |
+| 50 | 1 298.7 | 1 340.9 (+3.2 %) | −4.8 % | +8.6 % |
+
+At Pr 50 the rise of Pr_t at the wall takes the integrated layer from
++8.6 % to +3.2 %. The tables of the step 21 page (P-function and T⁺ at
+Pr 1 to 50, both parameter sets) are unit tests of the kernel.
+
+Run `python3 tools/check/les_thermal_wall.py` (the kernel tests, a refusal,
+the RANS pipe at three Prandtl numbers and short channel runs with each law
+and without a model; about 5 minutes with the build, 2 minutes after it);
+`--output KADER PR7 NONE` checks full runs against the bands (wall heat
+within 5 % of the source, T⁺ within 10 % of Kader) and `--figure PREFIX`
+draws these pictures. Cases
+[`les_channel_wmles_heated_re1000.toml`](../cases/flow.md#transient-flow)
+and [`les_channel_wmles_heated_pr7.toml`](../cases/flow.md#transient-flow),
+recipe [479j](../recipes/les.md#les-thermal-wall), keys on the
+[key page](../cases/flow-keys.md#les-wall-model).
+
+* **Not yet.** The variable-property integration of D173 (viscosity ratio
+  across the layer, H-2) and the high-Pr checks against the published DNS
+  numbers of the step 21 page; the thermal wall model on several ranks
+  (the wall model is one rank only); a heated LES at Pr above 7; a GPU run.

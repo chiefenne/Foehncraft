@@ -18,9 +18,14 @@ stop on statistics convergence, a grey-area case, the precursor mapping and
 the anisotropic DFSEM. **LES5 implemented 2026-12-13**: the equilibrium
 wall model with the exchange point, the time filter and our form of the
 total-shear-stress-conserved correction (`[les.wall_model]`,
-[gallery 479f](../gallery/les.md#les-wall-model)); the thermal wall model
-(D172 `kays-crawford-hp`, D173 `integrated`) and the heated channel are not
-built yet. **LES6 in part, 2026-12-13**: `[les]` on ranks, bitwise against
+[gallery 479f](../gallery/les.md#les-wall-model)). **The thermal wall
+model followed 2026-12-13**: the walls of the wall model take the heat flux
+of the energy equation and the passive scalars from the exchange point
+with each scalar's thermal law, among them D173 `integrated` (the wall
+layer integrated from the wall, constant properties) with D172
+`kays-crawford-hp`, also in RANS; the heated channel at Pr 0.71 and 7
+([gallery 479j](../gallery/les.md#les-thermal-wall)). Open there: the
+variable-property integration of D173 (H-2). **LES6 in part, 2026-12-13**: `[les]` on ranks, bitwise against
 one rank and through a restart, and the subgrid heat and scalar flux at the
 turbulent Prandtl number (energy and passive scalars); the GPU kernels, the
 wall model, the hybrid models and synthetic inflow on ranks are open.

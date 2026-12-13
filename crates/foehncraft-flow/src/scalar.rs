@@ -105,13 +105,19 @@ pub struct ScalarSection {
     #[serde(default = "default_prt")]
     pub turbulent_prandtl: f64,
     /// Model of the turbulent Prandtl number: `constant` (the number
-    /// above) or `kays-crawford` (Pr_t from ν_t/ν and Pr, Pr_t∞ = 0.85).
+    /// above), `kays-crawford` (Pr_t from ν_t/ν and Pr, Pr_t∞ = 0.85),
+    /// `kays-crawford-hp` (the high-Pr form of D172, set 2019, Pr_t∞ =
+    /// 0.85) or `kays-crawford-hp-2016` (its set 2016, Pr_t∞ = 0.9).
     #[serde(default)]
     pub turbulent_prandtl_model: PrandtlModel,
-    /// Thermal wall function at the walls of a turbulent flow: `kader`
-    /// (all y⁺ and any Pr; it reduces to the conduction law Pr y⁺ where
-    /// the wall is resolved), `jayatilleke` (log region, blended) or `none`
-    /// (the molecular diffusivity at the wall).
+    /// Thermal wall function at the walls of a turbulent flow and of the
+    /// LES wall model: `kader` (all y⁺ and any Pr; it reduces to the
+    /// conduction law Pr y⁺ where the wall is resolved), `jayatilleke` (log
+    /// region, blended), `integrated` (the wall layer of D173 integrated
+    /// from the wall with the `turbulent_prandtl_model` inside, for high
+    /// Pr with `kays-crawford-hp`), `integrated-van-driest` (the same with
+    /// van Driest's damping) or `none` (the molecular diffusivity at the
+    /// wall).
     #[serde(default)]
     pub wall_function: ThermalWallFunction,
 }
@@ -132,6 +138,39 @@ pub enum PrandtlModel {
     /// Kays & Crawford (1993): Pr_t falls from 2 Pr_t∞ at ν_t → 0 to
     /// Pr_t∞ in the turbulent core.
     KaysCrawford,
+    /// The modified Kays–Crawford model for high Pr (D172, set `2019` of
+    /// Steiner & Irrenfried): the wall value rises with Pr (1.02, 1.68,
+    /// 2.20 at Pr 1, 10, 20), Pr_t∞ = 0.85.
+    KaysCrawfordHp,
+    /// The set `2016` of the same model (Irrenfried & Steiner, constant
+    /// properties, Pr ≤ 20), Pr_t∞ = 0.9.
+    #[serde(rename = "kays-crawford-hp-2016")]
+    KaysCrawfordHp2016,
+}
+
+impl PrandtlModel {
+    /// The kernel code (`turb::thermal::PRT_*`).
+    pub(crate) fn code(self) -> u32 {
+        use foehncraft_kernels::turb::thermal as th;
+        match self {
+            Self::Constant => th::PRT_CONSTANT,
+            Self::KaysCrawford => th::PRT_KAYS_CRAWFORD,
+            Self::KaysCrawfordHp => th::PRT_KC_HP,
+            Self::KaysCrawfordHp2016 => th::PRT_KC_HP_2016,
+        }
+    }
+
+    /// The Pr_t of the log layer: `constant` the number of the case,
+    /// the closures their Pr_t∞.
+    pub(crate) fn log_layer(self, constant: f64) -> f64 {
+        use foehncraft_kernels::turb::thermal as th;
+        match self {
+            Self::Constant => constant,
+            Self::KaysCrawford => th::KC_PRT_INF,
+            Self::KaysCrawfordHp => th::KC_HP_2019.0,
+            Self::KaysCrawfordHp2016 => th::KC_HP_2016.0,
+        }
+    }
 }
 
 /// The thermal wall function of a scalar (D135).
@@ -145,8 +184,30 @@ pub enum ThermalWallFunction {
     Kader,
     /// Jayatilleke (1969), log region, blended to the conduction limit.
     Jayatilleke,
+    /// The wall layer integrated from the wall (D173, the 2019 form of
+    /// Steiner & Irrenfried with the variable damping), with the
+    /// `turbulent_prandtl_model` of the scalar inside the layer
+    /// (`kays-crawford-hp` for high Pr).
+    Integrated,
+    /// As `integrated` with van Driest's damping (A⁺ = 26, the 2016 form).
+    IntegratedVanDriest,
     /// No wall function: the molecular diffusivity at the wall.
     None,
+}
+
+impl ThermalWallFunction {
+    /// The kernel law (`turb::thermal`), with the Pr_t closure `prt` of
+    /// the scalar in the integrated forms.
+    pub(crate) fn law(self, prt: PrandtlModel) -> u32 {
+        use foehncraft_kernels::turb::thermal as th;
+        match self {
+            Self::Kader => th::KADER,
+            Self::Jayatilleke => th::JAYATILLEKE,
+            Self::Integrated => th::integrated_law(false, prt.code()),
+            Self::IntegratedVanDriest => th::integrated_law(true, prt.code()),
+            Self::None => th::NONE,
+        }
+    }
 }
 
 /// The faces and buffers of the flow a turbulent scalar couples to.
@@ -1386,6 +1447,9 @@ pub struct Scalars {
     /// The source buffer of a species with the explicit part of the
     /// mixture-averaged diffusion (stage H0) added.
     extra_su: Option<Buf>,
+    /// The wall faces of the LES wall model (step 37): their wall flux
+    /// comes from the exchange point ([`crate::les_wall`]).
+    les_wall: Vec<crate::les_wall::HeatFace>,
     /// The vapour and the mass a spray gives the gas (SP4, SP5), per
     /// spray cell, for the species equations.
     spray_species: Option<SpraySpecies>,
@@ -1710,23 +1774,12 @@ impl Scalars {
                     "[scalars.{name}] turbulent_prandtl is {}; it must be > 0",
                     s.turbulent_prandtl
                 );
-                use foehncraft_kernels::turb::thermal as th;
                 TurbField {
                     gamma0: put(&gam_face.iter().map(|g| rho * g).collect::<Vec<_>>())?,
                     fq: put(&vec![0.0; nb])?,
-                    law: match s.wall_function {
-                        ThermalWallFunction::Kader => th::KADER,
-                        ThermalWallFunction::Jayatilleke => th::JAYATILLEKE,
-                        ThermalWallFunction::None => th::NONE,
-                    },
-                    prt_model: match s.turbulent_prandtl_model {
-                        PrandtlModel::Constant => th::PRT_CONSTANT,
-                        PrandtlModel::KaysCrawford => th::PRT_KAYS_CRAWFORD,
-                    },
-                    prt: match s.turbulent_prandtl_model {
-                        PrandtlModel::Constant => s.turbulent_prandtl,
-                        PrandtlModel::KaysCrawford => th::KC_PRT_INF,
-                    },
+                    law: s.wall_function.law(s.turbulent_prandtl_model),
+                    prt_model: s.turbulent_prandtl_model.code(),
+                    prt: s.turbulent_prandtl_model.log_layer(s.turbulent_prandtl),
                     dn: dn.clone(),
                     gamma_turbulent: Vec::new(),
                 }
@@ -1881,6 +1934,7 @@ impl Scalars {
             eps_cell,
             species: None,
             extra_su: None,
+            les_wall: Vec::new(),
             spray_species: None,
             spray_bufs: BTreeMap::new(),
             fog_sink: None,
@@ -2282,6 +2336,7 @@ impl Scalars {
                 _ => None,
             };
             let extra_buf = self.extra_su;
+            let les_wall = &self.les_wall;
             let f = &mut self.fields[idx];
             let s = f.settings.clone();
             let alpha = if unrelaxed_species && species_ix.contains(&idx) {
@@ -2386,6 +2441,10 @@ impl Scalars {
                         bc_b: f.bc_b,
                         t_plus: None,
                     })?;
+                }
+                // the thermal wall model of wall-modelled LES (step 37)
+                if !les_wall.is_empty() && f.turb.law != thermal::NONE {
+                    les_wall_faces(dev, les_wall, f, mu_t)?;
                 }
             }
             if let Some(e) = f.energy.as_deref() {
@@ -4886,6 +4945,12 @@ impl Scalars {
         Ok(())
     }
 
+    /// Sets (non-empty) or clears the wall faces of the LES wall model
+    /// whose scalar wall flux comes from the exchange point (step 37).
+    pub(crate) fn set_les_wall(&mut self, faces: Vec<crate::les_wall::HeatFace>) {
+        self.les_wall = faces;
+    }
+
     /// Sets or clears the rows of the volume sources in the energy
     /// equation (step 35, BFB-4a).
     pub(crate) fn set_energy_volume(
@@ -5878,23 +5943,12 @@ impl Scalars {
         };
 
         let psi = put(&vec![1.0; nc])?;
-        use foehncraft_kernels::turb::thermal as th;
         let turb = TurbField {
             gamma0: put(&vec![k0; nf])?,
             fq: put(&vec![0.0; nb])?,
-            law: match sec.wall_function {
-                ThermalWallFunction::Kader => th::KADER,
-                ThermalWallFunction::Jayatilleke => th::JAYATILLEKE,
-                ThermalWallFunction::None => th::NONE,
-            },
-            prt_model: match sec.turbulent_prandtl_model {
-                PrandtlModel::Constant => th::PRT_CONSTANT,
-                PrandtlModel::KaysCrawford => th::PRT_KAYS_CRAWFORD,
-            },
-            prt: match sec.turbulent_prandtl_model {
-                PrandtlModel::Constant => sec.turbulent_prandtl,
-                PrandtlModel::KaysCrawford => th::KC_PRT_INF,
-            },
+            law: sec.wall_function.law(sec.turbulent_prandtl_model),
+            prt_model: sec.turbulent_prandtl_model.code(),
+            prt: sec.turbulent_prandtl_model.log_layer(sec.turbulent_prandtl),
             dn: dn.clone(),
             gamma_turbulent: Vec::new(),
         };
@@ -7067,6 +7121,73 @@ fn refresh_energy(
         e.heat = heat;
     }
     Ok(())
+}
+
+/// The wall conductivities of the LES wall model (step 37, D172/D173 on
+/// L41): on each of its wall faces k_w = μ (d_n/h) r h⁺/T⁺(h⁺) with the
+/// thermal law of the scalar and its μ per face `mu` (μ c_p for the energy
+/// equation), so that the wall flux is that of the exchange point
+/// ([`crate::les_wall::heat_ratio`]); b = q d_n/k_w on heat-flux faces,
+/// the equilibrium ratio on every wall that does not fix the value.
+fn les_wall_faces(
+    dev: &mut dyn FlowDevice,
+    faces: &[crate::les_wall::HeatFace],
+    f: &Field,
+    mu: Buf,
+) -> Result<()> {
+    let mut gamma = dev.download(f.gamma)?;
+    let phi = dev.download(f.phi)?;
+    let a = dev.download(f.bc_a)?;
+    let mut b = dev.download(f.bc_b)?;
+    let mu = dev.download(mu)?;
+    let g0 = dev.download(f.turb.gamma0)?;
+    let fq = dev.download(f.turb.fq)?;
+    let ni = gamma.len() - a.len();
+    let (law, prt) = (f.turb.law, f.turb.prt);
+    for hf in faces {
+        let fc = hf.face;
+        let Some(fb) = fc.checked_sub(ni).filter(|&fb| fb < a.len()) else {
+            continue;
+        };
+        let (Some(&p1), Some(&pe)) = (phi.get(hf.wall_cell), phi.get(hf.exchange_cell)) else {
+            continue;
+        };
+        if !(g0[fc] > 0.0 && mu[fc] > 0.0) {
+            continue;
+        }
+        let pr = mu[fc] / g0[fc];
+        // the wall's condition: a fixed value (its b is the wall value), a
+        // flux (b = q d_n/k_w), or a convection or radiation wall, whose a
+        // and b follow from k_w afterwards ([`convection_faces`])
+        let (fixed, flux) = match f.energy.as_deref().and_then(|e| e.conds.get(fb)) {
+            Some(ECond::Temperature(_)) => (true, false),
+            Some(ECond::Flux(_) | ECond::Zero) => (false, true),
+            Some(ECond::Convection(..)) => (false, false),
+            None => match f.rules.get(fb) {
+                Some(FaceRule::Value(_)) => (true, false),
+                _ => (false, a[fb] > 0.5),
+            },
+        };
+        let r = crate::les_wall::heat_ratio(
+            hf,
+            |y| thermal::t_plus(law, y, pr, prt),
+            b[fb],
+            p1,
+            pe,
+            !fixed,
+        );
+        let dn = f.turb.dn.get(fb).copied().unwrap_or(hf.y_wall);
+        let k = mu[fc] * dn / hf.h * r;
+        if !(k.is_finite() && k > 0.0) {
+            continue;
+        }
+        gamma[fc] = k;
+        if flux {
+            b[fb] = fq[fb] / k;
+        }
+    }
+    dev.upload(f.gamma, &gamma)?;
+    dev.upload(f.bc_b, &b)
 }
 
 /// The convection conditions h (T_amb - T_b) = k (T_b - T_P)/d_n with the

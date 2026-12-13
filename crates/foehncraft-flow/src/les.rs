@@ -355,6 +355,13 @@ impl Les {
         self.wall.as_ref().map(|w| w.summary())
     }
 
+    /// The wall faces of the wall model with their u_τ (empty without a
+    /// wall model or before its first update), for the thermal wall model
+    /// of the scalar equations.
+    pub fn wall_heat_faces(&self) -> Vec<crate::les_wall::HeatFace> {
+        self.wall.as_ref().map_or_else(Vec::new, |w| w.heat_faces())
+    }
+
     /// ν_sgs per cell from the velocity gradients `g[i]` (the gradient of
     /// u_i, per component of x).
     pub fn cell_viscosity(&self, g: &[[Vec<f64>; 3]; 3]) -> Vec<f64> {

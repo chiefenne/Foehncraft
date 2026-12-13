@@ -258,7 +258,7 @@ wall_treatment = "automatic"
 [energy]
 initial = 300.0
 turbulent_prandtl = 0.85       # c_p μ_t/Pr_t in the fluid
-wall_function = "kader"        # or "jayatilleke", or "none" (laminar k/y)
+wall_function = "kader"        # or "jayatilleke", "integrated" (D173, high Pr), or "none" (laminar k/y)
 ```
 
 **What happens at an interface.** The fluid side of a face between a

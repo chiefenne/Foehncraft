@@ -15,6 +15,7 @@ simulation (step 37; keys on the
 | 479g | [Take explicit Runge–Kutta steps instead of Crank–Nicolson](#les-time) |
 | 479h | [Run an LES of thermal mixing in a pipe junction](#les-tjunction) |
 | 479i | [Keep an LES on polyhedra stable without damping it everywhere](#les-blend) |
+| 479j | [Get the wall heat flux of a wall-modelled LES right, also at high Pr](#les-thermal-wall) |
 
 ---
 
@@ -227,9 +228,9 @@ exchange_layer = 3           # the exchange point in the third cell from the wal
   face lies within 45° of the normal.
 - The wall stress is in `forces.csv`; the velocity gradient at the wall of
   a wall-modelled run is not the wall stress.
-- The wall model runs on one rank only for now (LES001). Walls of a
-  wall-modelled LES with energy conduct heat molecularly: the thermal wall
-  model is not built yet, so wall heat fluxes are wrong on such meshes.
+- The wall model runs on one rank only for now (LES001). With energy or a
+  passive scalar the walls of the model also take their heat flux from the
+  exchange point ([479j](#les-thermal-wall)).
 - `python3 tools/check/les_wall_model.py` runs the kernel tests, two
   refusals and short channel runs, and with `--output` reads full runs.
 
@@ -371,4 +372,56 @@ blending_upwind = 0.2             # the largest linear-upwind share of a face
 - `constant` with `central_blending` below 1 is the old way: the same
   linear-upwind share on every face, which damps the resolved turbulence
   everywhere.
+
+---
+
+<a id="les-thermal-wall"></a>
+## 479j. Get the wall heat flux of a wall-modelled LES right, also at high Pr
+
+**Nothing to switch on: with `[les.wall_model]`, the energy equation and
+the passive scalars take the wall heat flux from the exchange point with
+their `wall_function`. For liquids and oils choose the integrated wall
+layer and the high-Pr turbulent Prandtl number.**
+
+```toml
+[fluid]
+specific_heat = 1000.0
+conductivity = 0.0071428571         # Pr = μ c_p/k = 7
+
+[energy]
+initial = 300.0
+wall_function = "integrated"        # D173: the wall layer integrated from the wall
+turbulent_prandtl_model = "kays-crawford-hp"   # D172: Pr_t rises at the wall with Pr
+# wall_function = "kader"           # default; fine at Pr ≈ 1
+# wall_function = "none"            # molecular conduction at the wall (no model)
+
+[les]
+model = "sigma"
+
+[les.wall_model]
+exchange_layer = 3
+
+[boundary.bottom.energy]
+temperature = 300.0                 # or heat_flux: the flux stays, the model
+                                    # gives the wall temperature
+```
+
+- The wall flux is q_w = ρ c_p u_τ (T_w − T_e)/T⁺(h⁺) with the u_τ of the
+  wall stress and the temperature T_e of the exchange cell; it is the
+  conductivity of the wall face, so `heat.csv`, the energy ledger and the
+  wall values carry it ([479j](../gallery/les.md#les-thermal-wall)).
+- At Pr 0.71 `kader` and `integrated` agree within a few per cent. At
+  Pr 7 and above the conductive sublayer is far thinner than the first cell
+  and its resistance (the P-function) dominates T⁺: use `integrated` with
+  `kays-crawford-hp` (set 2019; `kays-crawford-hp-2016` for the older set).
+  `integrated-van-driest` takes van Driest's damping instead of the
+  variable one.
+- The same keys work in RANS: `wall_function = "integrated"` on the heated
+  pipe at Re 10⁵ gives Nu within 3.2 % of Gnielinski at Pr 0.71, 7 and 50.
+- Properties are taken constant across the wall layer (the variable-property
+  form of D173 is not built yet); keep the exchange point in the log layer
+  as for the wall stress.
+- `python3 tools/check/les_thermal_wall.py` runs the kernel tests (the
+  step 21 tables), the RANS pipe at three Prandtl numbers and short heated
+  channel runs; with `--output` it reads full runs.
 

@@ -42,6 +42,19 @@
 //! U is the component along the mean tangential velocity at the exchange
 //! point, y the distance from the wall; the viscosity is held between 0 and
 //! the mixing-length value κ ⟨u_τ⟩ y.
+//!
+//! The energy equation and the passive scalars (the thermal wall model,
+//! D172/D173 on L41) take the wall flux from the same exchange point: with
+//! the u_τ of the wall stress, h⁺ = h u_τ/ν and the `wall_function` of the
+//! scalar (`kader`, `jayatilleke`, `integrated` …),
+//! q_w = h_e (T_w − T_e), h_e = ρ c_p u_τ/T⁺(h⁺, Pr). The flux enters the
+//! wall face of the wall cell as its conductivity, k_w = q_w d_n/(T_w − T_P)
+//! = h_e d_n r with r = (T_w − T_e)/(T_w − T_P), so that the face flux,
+//! the energy ledger and the wall values carry the modelled flux. r is held
+//! within a factor of [`HEAT_RATIO_BAND`] of the ratio of the equilibrium
+//! profile, T⁺(h⁺)/T⁺(y⁺_P), which it is where the resolved profile
+//! follows the wall law; a heat-flux wall takes the equilibrium ratio (its
+//! flux is given, the conductivity only gives its wall temperature).
 
 use crate::case::FlowCase;
 use crate::diag::{self, Diagnostic};
@@ -153,6 +166,73 @@ pub struct WallModel {
     step: Option<usize>,
     /// The u_τ of every column at the last outer iteration.
     pub u_tau: Vec<f64>,
+    /// The kinematic viscosity of the wall cell of every column at the
+    /// last outer iteration.
+    nu_w: Vec<f64>,
+}
+
+/// The ratio r of the thermal wall model is held within this factor of the
+/// ratio of the equilibrium profile (module documentation).
+pub const HEAT_RATIO_BAND: f64 = 4.0;
+
+/// One wall face of the wall model as the scalar equations see it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HeatFace {
+    /// The wall face (global face index).
+    pub face: usize,
+    /// The wall cell.
+    pub wall_cell: usize,
+    /// The cell of the exchange point.
+    pub exchange_cell: usize,
+    /// The distances of the wall cell and of the exchange point from the
+    /// wall (m).
+    pub y_wall: f64,
+    /// See [`Self::y_wall`].
+    pub h: f64,
+    /// u_τ of the wall stress (m/s).
+    pub u_tau: f64,
+    /// ν of the wall cell (m²/s).
+    pub nu: f64,
+}
+
+/// The conductivity factor r h⁺/T⁺(h⁺) of a wall face of the thermal wall
+/// model (the wall conductivity is k_w = μ c_p (d_n/y_e) r h⁺/T⁺(h⁺) with
+/// μ c_p the laminar value): `t_plus` the thermal law T⁺(y⁺) of the scalar,
+/// `wall`, `cell` and `exchange` the values of the scalar at the wall, in
+/// the wall cell and at the exchange point; `flux_wall`: a heat-flux wall
+/// (the equilibrium ratio).
+pub fn heat_ratio(
+    hf: &HeatFace,
+    t_plus: impl Fn(f64) -> f64,
+    wall: f64,
+    cell: f64,
+    exchange: f64,
+    flux_wall: bool,
+) -> f64 {
+    if !(hf.u_tau > 0.0 && hf.nu > 0.0 && hf.h > 0.0) {
+        return f64::NAN;
+    }
+    let hp = hf.h * hf.u_tau / hf.nu;
+    let yp = hf.y_wall * hf.u_tau / hf.nu;
+    let te = t_plus(hp);
+    let t1 = t_plus(yp);
+    if !(te > 0.0 && t1 > 0.0) {
+        return f64::NAN;
+    }
+    let model = te / t1;
+    let r = if flux_wall {
+        model
+    } else {
+        let r = (wall - exchange) / (wall - cell);
+        if r.is_finite() {
+            r.clamp(model / HEAT_RATIO_BAND, model * HEAT_RATIO_BAND)
+        } else if (wall - exchange).abs() > 0.0 {
+            model * HEAT_RATIO_BAND
+        } else {
+            model
+        }
+    };
+    r * hp / te
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -228,6 +308,7 @@ impl WallModel {
             section: section.clone(),
             state: vec![ColumnState::default(); n],
             u_tau: vec![0.0; n],
+            nu_w: vec![0.0; n],
             columns,
             step: None,
         })
@@ -300,6 +381,7 @@ impl WallModel {
             let nu_w = nu[c1];
             let ut = wm::friction_velocity(dot(ue, ue).sqrt(), h, nu_w, wm::KAPPA, wm::A_PLUS);
             self.u_tau[k] = ut;
+            self.nu_w[k] = nu_w;
             let u1 = rel(c1);
             let s1 = dot(u1, u1).sqrt();
             let dn = col.dist[0];
@@ -412,6 +494,28 @@ impl WallModel {
         out
     }
 
+    /// The wall faces with the u_τ of the last update, for the thermal
+    /// wall model of the scalar equations.
+    pub fn heat_faces(&self) -> Vec<HeatFace> {
+        let layer = self.section.exchange_layer;
+        self.columns
+            .iter()
+            .enumerate()
+            .map(|(k, c)| {
+                let l = layer.min(c.cells.len());
+                HeatFace {
+                    face: c.face,
+                    wall_cell: c.cells[0],
+                    exchange_cell: c.cells[l - 1],
+                    y_wall: c.dist[0],
+                    h: c.dist[l - 1],
+                    u_tau: self.u_tau[k],
+                    nu: self.nu_w[k],
+                }
+            })
+            .collect()
+    }
+
     /// The columns' wall faces.
     pub fn faces(&self) -> impl Iterator<Item = usize> + '_ {
         self.columns.iter().map(|c| c.face)
@@ -449,6 +553,58 @@ fn slope_top(dist: &[f64], u: &[f64], top: usize) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn face() -> HeatFace {
+        HeatFace {
+            face: 0,
+            wall_cell: 0,
+            exchange_cell: 2,
+            y_wall: 0.01,
+            h: 0.05,
+            u_tau: 0.05,
+            nu: 1e-5,
+        }
+    }
+
+    #[test]
+    fn the_heat_ratio_gives_the_flux_of_the_exchange_point() {
+        use foehncraft_kernels::turb::thermal;
+        let hf = face();
+        let law = |y: f64| thermal::kader(y, 0.71);
+        let (hp, yp) = (250.0, 50.0);
+        let te = law(hp);
+        // a profile on the wall law: the ratio is that of the law and the
+        // flux k_w (T_w − T_P)/d_n is h_e (T_w − T_e)
+        let (tw, q) = (400.0, 2.0);
+        let t1 = tw - q * law(yp);
+        let t3 = tw - q * te;
+        let f = heat_ratio(&hf, law, tw, t1, t3, false);
+        let r = f * te / hp;
+        assert!((r - te / law(yp)).abs() < 1e-12, "{r}");
+        assert!((f * (tw - t1) - hp * (tw - t3) / te).abs() < 1e-9 * hp);
+        // off the law: the flux of the exchange point while the ratio is in
+        // the band
+        let t1b = tw - 0.7 * q * law(yp);
+        let g = heat_ratio(&hf, law, tw, t1b, t3, false);
+        assert!((g * (tw - t1b) - hp * (tw - t3) / te).abs() < 1e-9 * hp);
+        // a wall cell at the wall temperature, or on the other side of it:
+        // the band's ends, never a negative conductivity
+        let m = te / law(yp);
+        let hi = heat_ratio(&hf, law, tw, tw, t3, false) * te / hp;
+        assert!((hi - m * HEAT_RATIO_BAND).abs() < 1e-12, "{hi}");
+        let lo = heat_ratio(&hf, law, tw, tw + 1.0, t3, false) * te / hp;
+        assert!((lo - m / HEAT_RATIO_BAND).abs() < 1e-12, "{lo}");
+        // no temperature difference at all: the equilibrium ratio
+        let eq = heat_ratio(&hf, law, tw, tw, tw, false) * te / hp;
+        assert!((eq - m).abs() < 1e-12);
+        // a heat-flux wall takes the equilibrium ratio
+        let fl = heat_ratio(&hf, law, tw, t1b, t3, true) * te / hp;
+        assert!((fl - m).abs() < 1e-12);
+        // no u_τ yet: not defined (the caller keeps the molecular value)
+        let mut z = hf;
+        z.u_tau = 0.0;
+        assert!(heat_ratio(&z, law, tw, t1, t3, false).is_nan());
+    }
 
     #[test]
     fn the_top_slope_is_exact_for_a_parabola() {

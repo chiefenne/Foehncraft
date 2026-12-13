@@ -104,10 +104,13 @@ pub struct EnergySection {
     /// turbulent conductivity is c_p μ_t/Pr_t.
     #[serde(default = "default_prt")]
     pub turbulent_prandtl: f64,
-    /// Model of Pr_t: `constant` or `kays-crawford`.
+    /// Model of Pr_t: `constant`, `kays-crawford`, `kays-crawford-hp`
+    /// (D172, set 2019) or `kays-crawford-hp-2016`.
     #[serde(default)]
     pub turbulent_prandtl_model: crate::scalar::PrandtlModel,
-    /// Thermal wall function at the walls of a turbulent flow (D135).
+    /// Thermal wall function at the walls of a turbulent flow and of the
+    /// LES wall model (D135): `kader`, `jayatilleke`, `integrated` (D173),
+    /// `integrated-van-driest` or `none`.
     #[serde(default)]
     pub wall_function: crate::scalar::ThermalWallFunction,
     /// Heat sources of single regions (stage 7d2), in addition to
