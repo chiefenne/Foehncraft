@@ -8,6 +8,7 @@ distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 |---|---|---|---|
 | 390d | [Fog where warm humid gas mixes with cold air](#fog-mixing) | C2, C4 | `[fog]` in a turbulent flow with the variable density: homogeneous nucleation (Girshick-Chiu, factor 1) on the mixing line of two unsaturated streams, QMOM moments, fog liquid as the species H2O(L), `fog.csv`, the realisable start set of the fog step, BDF1 |
 | 407x | [Fog on condensation nuclei](#fog-nuclei) | C5, C6 | `[[fog.nuclei]]`: soluble nuclei activated after κ-Köhler theory, droplets that grow with the water activity of their nucleus, the liquid carried once, nodes that shrink below their critical size fall back, the fog fields first order in time |
+| 407y | [Fog nucleating in the fluctuations of turbulent mixing](#fog-turbulence) | C7 | `[fog.turbulence]`: the mixture fraction of two streams and its variance (algebraic or transported), nucleation, the activation of nuclei and the growth of the droplets averaged over a presumed β-PDF, the state of each point on the mixing line through the cell mean |
 
 ---
 
@@ -117,9 +118,9 @@ non-wetting and a flat surface), wetting insoluble particles activate at
 their Kelvin size.
 
 **What this version does not do.** The activation of the nuclei and the
-nucleation see the cell mean of the saturation, not its fluctuations in
-the turbulent mixing layer (fog track C7, a presumed β-PDF over the
-mixture fraction). No coagulation, settling or wall deposition (C8), no
+nucleation see the cell mean of the saturation here; `[fog.turbulence]`
+averages them over the fluctuations of the mixing layer
+([407y](#fog-turbulence)). No coagulation, settling or wall deposition (C8), no
 nuclei scavenged by droplets. μ₃ counts the whole droplet, core included
 (at most about 10⁻³ of a newly activated droplet).
 
@@ -131,4 +132,87 @@ python3 -m tools.plot.fog_nuclei docs/figures/gallery output/fog_nuclei_plume
 ```
 
 Recipe: [407x](../recipes/fog.md#fog-nuclei). Cases:
+[case catalogue](../cases/flow.md).
+
+<a id="fog-turbulence"></a>
+## 407y. Fog nucleating in the fluctuations of turbulent mixing
+
+<img src="../figures/gallery/fog_pdf_plume.png" alt="The humid jet of 390d at 90 °C entering air at −5 °C from the left, mirrored about its axis: the upper half of each panel is the run at the cell mean, the lower half the run over a β-PDF of the mixture fraction. Segregation of the mixture fraction: near 1 (yellow) in a thin layer at the nozzle lip, below 0.1 (dark purple) everywhere else, with white contours of the mixture fraction 0.05, 0.14, 0.3 and 0.6. Nucleation rate: white in the upper half (the cell mean nucleates nowhere), a dashed band of orange and yellow cells up to 10¹⁵ per cm³ and second along the cold outer edge of the plume in the lower half. Fog liquid: up to about 12 g per kg in both halves, smooth with the cell mean, mottled and lower (6 to 9 g per kg) in the core of the β-PDF run. Droplets per cubic centimetre: grey 10⁴ to 10⁶ with the cell mean, yellow 10⁸ to 10¹⁰ over the PDF. Mean droplet diameter: yellow and orange 1 to 5 µm with the cell mean, purple and pink 0.04 to 0.7 µm over the PDF. History: the cell mean nucleates in a burst in the first steps and then hardly again, the β-PDF run keeps nucleating 10¹⁰ to 10¹⁴ droplets per second to the end; the vapour turned into fog scatters about 0.5 mg/s in both." width="1200" height="1750">
+
+Nucleation is a threshold: the classical rate rises like exp(−c/ln²S), from
+nothing at a saturation ratio of 3 to 10¹⁸ per cm³ and second at 8. A cell
+of a turbulent mixing layer is not one gas but a mixture of pockets of
+the two streams, and the RANS cell mean averages them before the rate is
+taken. `fog_pdf_plume.toml` is the plume of [390d](#fog-mixing) with
+`[fog.turbulence] model = "beta-pdf"`: the fog carries the mixture
+fraction ξ of the nozzle gas and its algebraic variance, and each cell
+averages the nucleation rate over a presumed β-PDF of ξ (32 points), the
+state at each ξ on the mixing line through the cell mean. The PDF decides
+how many droplets form; they grow and evaporate at the cell mean.
+
+**What the run shows.** With the cell mean the plume nucleates 7.6·10⁸
+droplets (in the 2° wedge) in a burst in its first 20 ms and then hardly
+again: its first fog keeps every cell below S ≈ 4, short of the rates that
+nucleate, and 1.3·10⁸ droplets of 1 to 5 µm (10⁴ to 10⁶ per cm³) fill the
+plume at 0.6 s. Over the PDF the cold edge of the mixing layer keeps
+nucleating to the end, 10¹⁴ droplets per second at 0.6 s: there a few per
+cent of jet gas (ξ = 0.002 to 0.03, −5 to 10 °C) leaves the cell mean
+barely supersaturated (S ≈ 1.01 to 2), where the rate at the cell mean is
+zero, while its pockets near the peak of the mixing line (S ≈ 8 at a
+seventh of jet gas) nucleate up to 10¹⁵ per cm³ and second. The fog then
+holds 1.7·10¹² droplets, about 10⁴ times as many, of 0.04 to 0.7 µm
+(10⁸ to 10¹⁰ per cm³), the numbers of homogeneous fog, with the same
+liquid (0.183 against 0.189 mg in the wedge). At the nozzle lip the gas is
+unmixed (segregation near 1, the PDF two peaks at the streams), and the
+PDF keeps it from nucleating as its mean state would. The first law
+closes to 1.2·10⁻⁵ in both runs, no cell is hotter than the jet, and the
+run takes 5.5 minutes against 4.6 with the cell mean.
+
+**How the closure was chosen.** Growth averaged over the PDF as well, with
+the droplets the same at every ξ (the uncorrelated closure of
+presumed-PDF models of precipitation), was built first and failed: a few
+cold pockets of high S drove the condensation of the whole cell, whose
+latent heat then warmed every point instead of the pockets. A closed cell
+at ξ = 0.35 condensed 27 g/kg in one step of 1 ms and ended 56 K above its
+saturation temperature; the plume had a patch near the nozzle 36 K hotter
+than the jet itself, with 44 g of liquid per kg. With growth at the cell
+mean the same closed cell settles at saturation within 3 K of the cell
+mean's temperature, with more than a hundred times the droplets. The
+droplets of the pockets join the fog at 1.05 times the critical radius of
+the cell mean, a/ln S̄, and only while that is below 0.1 µm (S̄ above about
+1.01): nearer saturation it diverges, and so did the water of each new
+droplet, which shrank the sub-steps without end in the cold edge (the
+capped cell steps fell from 28 747 to 1 820, the cell mean's run has 829).
+
+**What is checked.** The incomplete β-function meets its closed forms to
+10⁻¹³, the quadrature keeps the mass and the mean exactly and 95 % of the
+variance, and a peak of width 0.02 is integrated within 5 % with 32 bins.
+The points of a cell on the mixing line are the adiabatic mixtures of the
+streams (1·10⁻⁶ K, vapour to 10⁻¹²). On the warm flank of the mixing line
+the PDF nucleates more than 10³ times the cell mean, at the peak of the
+rate less. A turbulent duct of hot humid and cold air makes fog over the
+PDF with the algebraic and the transported variance and closes the first
+law to 2·10⁻⁴.
+
+**What this version does not do.** The droplets grow at the cell mean,
+not in their pockets (no moments conditioned on ξ), and a fogged cell
+near saturation nucleates no more. Two streams only, the conditional
+states on the mixing line through the cell mean, RANS only. No measured
+fog in turbulent mixing compared yet. The dense fog of the PDF run
+mottles the core of the plume from cell to cell (S 0.99 to 1.3, the fog
+liquid of neighbours 0.66 g/kg apart against 0.12 with the cell mean):
+10¹⁵ droplets per m³ relax in microseconds, and the fog's sources of a
+1 ms step lag the transport (the first-order split of C5), not the PDF.
+The plume of 390d itself no longer makes the 10¹² droplets its entry
+describes: since C5 the cell-mean run keeps its burst of 10⁸.
+
+```bash
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/fog_humid_plume.toml --out output/fog_humid_plume
+target/release/foehn flow examples/cases/flow/fog_pdf_plume.toml --out output/fog_pdf_plume
+pip install matplotlib h5py numpy
+python3 -m tools.plot.fog_turbulence_pdf docs/figures/gallery output/fog_humid_plume output/fog_pdf_plume
+```
+
+Recipe: [407y](../recipes/fog.md#fog-turbulence). Cases:
 [case catalogue](../cases/flow.md).

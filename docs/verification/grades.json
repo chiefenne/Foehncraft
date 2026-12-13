@@ -3576,9 +3576,26 @@
    ],
    "gaps": [
     "no measured fog on nuclei (droplet numbers, sizes, visibility of a plume) compared yet",
-    "activation and nucleation see the cell-mean saturation, not its turbulent fluctuations (fog track C7)",
+    "without [fog.turbulence] activation and nucleation see the cell-mean saturation; with it the PDF of the mixture fraction (fog.turbulence, C7)",
     "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets; no coagulation or deposition (C8)",
     "the moments keep the soft sink of 390d (f/dt), so an evaporating fog leaves a small remnant per step; an exact sink re-nucleated the quench duct (EQMOM or a positivity-preserving transport of the moments would cure both)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "fog.turbulence",
+   "title": "Fog in turbulent mixing: nucleation and activation over a presumed beta-PDF of the mixture fraction (C7, D488)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured fog in turbulent mixing compared yet (droplet numbers and sizes of a plume)",
+    "the droplets grow and evaporate at the cell mean, not in their pockets (no conditional moments); growth averaged over the PDF with droplets uncorrelated with the mixture fraction overheated cells and was dropped",
+    "the droplets of the pockets are kept only where the critical radius of the cell mean is below 0.1 um (S above about 1.01): a fogged cell near saturation nucleates no more, as with the cell mean",
+    "two streams only (one mixture fraction); the conditional states lie on the mixing line through the cell mean, so heat losses and the latent heat shift the whole line",
+    "RANS only (SST, k-epsilon and the like); with LES the sub-grid variance would replace the algebraic one"
    ],
    "range": {}
   },

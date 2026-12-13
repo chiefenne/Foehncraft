@@ -87,7 +87,7 @@ FLOW = {
         "les_taylor_green_3d_kep",
         "les_imex_channel_startup",
         # batch PR 392: fog
-        "fog_humid_plume", "fog_quench_duct", "fog_nuclei_plume",
+        "fog_humid_plume", "fog_quench_duct", "fog_nuclei_plume", "fog_pdf_plume",
         "species_binary_diffusion", "species_coaxial_jet", "flame_methane_air_jl4",
         "jet_flame_edm_wd2",
         # hydrogen chemistry base (stage H0)
