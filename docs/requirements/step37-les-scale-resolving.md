@@ -137,6 +137,8 @@ Later, without a size yet (the dynamic procedure is built, 479o): one-equation k
 data-driven wall model, zonal embedded LES with a volumetric synthetic
 source, LES of reacting flows with filtered flamelet tables, acoustic
 sources.
+LES with the volume-of-fluid and the Euler–Euler models is planned in
+[step 38](step38-les-multiphase.md) (D489 to D496, 2026-12-13).
 
 ## 4. Validation cases
 
