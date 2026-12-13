@@ -13,6 +13,7 @@ simulation (step 37; keys on the
 | 479e | [Feed turbulence into an LES through a velocity inlet](#les-inflow) |
 | 479f | [Run a wall-modelled LES on a mesh that does not resolve the wall layer](#les-wall-model) |
 | 479g | [Take explicit Runge–Kutta steps instead of Crank–Nicolson](#les-time) |
+| 479h | [Run an LES of thermal mixing in a pipe junction](#les-tjunction) |
 
 ---
 
@@ -272,4 +273,62 @@ time_step = 0.1              # Courant number about 0.45 on the 32³ vortex
   the bits of one rank.
 - `python3 tools/check/les_time.py` checks the order and a short vortex
   against Crank–Nicolson; `--full` runs the four vortex runs of the gallery.
+
+---
+
+<a id="les-tjunction"></a>
+## 479h. Run an LES of thermal mixing in a pipe junction
+
+**Put the pieces of step 37 together: polyhedra from a Gmsh mesh, the σ
+model with its subgrid heat flux, synthetic eddies on the inlet, the
+explicit step, and time statistics of the temperature.**
+
+```toml
+[mesh]
+file = "../../meshes/tjunction_les.msh"   # gmsh -3 examples/meshes/tjunction_les.geo
+polyhedral = true
+
+[energy]
+initial = 300.0
+
+[[synthetic_inflow]]
+boundary = "inlet_main"
+reynolds_stress = [0.000625, 0.000625, 0.000625, 0.0, 0.0, 0.0]   # 5 % of 0.5 m/s
+length_scale = 0.01
+
+[solver]
+algorithm = "piso"
+rhie_chow = "transient"
+[solver.momentum]
+scheme = "central"
+central_blending = 0.9       # 10 % linear upwind on polyhedra from tetrahedra
+
+[les]
+model = "sigma"              # its subgrid heat flux uses the turbulent Prandtl number 0.85
+
+[time]
+scheme = "rk3"
+time_step = 5.0e-4           # Courant number about 0.5 in the branch jet
+
+[output.statistics]
+start = 1.0                  # after one flow-through of the mixing zone
+```
+
+- `statistics.vtkhdf` holds `mean_temperature` and `rms_temperature`; the
+  rms near the wall downstream of the junction is the measure of thermal
+  fatigue ([479h](../gallery/les.md#les-tjunction)).
+- Size the step by the fastest stream in the smallest cells: the branch jet
+  at 1 m/s in cells of 1.25 mm here.
+- Keep 10 % linear upwind on polyhedra made from tetrahedra: with
+  `kinetic_energy_preserving = true` the velocity grew without bound within
+  0.15 s here, with rk3 and with Crank–Nicolson alike. The ledger shows what
+  the upwind part dissipates; the per-face blending field (D174) is the
+  planned cure.
+- Gmsh's own optimisation of the tetrahedra gives polyhedra the solver
+  takes; the Netgen optimisation left one face whose centre distance points
+  against its normal (GEN001). Without buoyancy the temperature is passive.
+  With `[gravity]` and a Boussinesq term the hot branch fluid would rise.
+- `python3 tools/check/les_tjunction.py` makes the mesh, runs 40 steps and
+  checks the heat balance; `--output DIR --figure PREFIX` reads the full
+  run (about 45 minutes on 4 cores).
 

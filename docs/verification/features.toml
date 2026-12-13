@@ -4612,9 +4612,10 @@ evidence = [
   { kind = "contract", property = "diagnostics", case = "les_taylor_green_3d_kep", what = "kinetic_energy_preserving with another scheme, and rhie_chow = transient in a steady run, are refused (CASE004)", doc = "docs/cases/flow-keys.md#les-numerics" },
 ]
 gaps = [
+  "the kinetic-energy-preserving face value is not stable on polyhedra made from Gmsh tetrahedra: the T-junction LES (LES8) grew without bound within 0.15 s with rk3 and with Crank-Nicolson; it runs with 10 % linear upwind (central_blending 0.9)",
   "no viscous check yet: Taylor-Green at Re 1600 against the spectral reference and decaying isotropic turbulence follow with the subgrid models (LES1)",
   "the pressure part of the ledger still falls only with the first power of the time step, and the case is on a uniform hex mesh: perturbed polyhedra are not run",
-  "not run on a GPU or on ranks (LES6)",
+  "not run on a GPU (ranks: bitwise with the LES rank case of LES6)",
 ]
 
 [[feature]]
@@ -4625,6 +4626,7 @@ switch = "[les] model, constant, filter_width"
 decisions = ["D481"]
 model = true
 evidence = [
+  { kind = "consistency", case = "les_tjunction_thermal_mixing", what = "thermal mixing in a T-junction (46 000 polyhedra, energy with the subgrid heat flux, synthetic inflow, rk3): the heat balance of every step closes to 1e-6 of the largest heat flow; the mean temperature stays between the inlet temperatures", doc = "docs/gallery/les.md#les-tjunction" },
   { kind = "reference-data", case = "les_taylor_green_re1600", what = "Taylor-Green vortex at Re 1600 on 32^3 cells: the peak dissipation rate of sigma, WALE, Vreman and AMD within 12 % of the DNS value 0.0127 (Brachet et al. 1983); the subgrid row of the ledger is 4 to 7 times the numerical one at the peak; without a model the subgrid row is zero and the peak 16 % low", doc = "docs/gallery/les.md#les-subgrid" },
   { kind = "exact", test = "crates/foehncraft-kernels/src/turb/sgs.rs::singular_values_of_a_diagonal_and_a_shear", what = "the closed-form singular values of the sigma model match an SVD; the models vanish where their definitions say (pure shear, solid rotation for sigma)" },
   { kind = "contract", property = "diagnostics", case = "les_taylor_green_re1600", what = "[les] in a steady case, with a RANS model, with regions, multiphase, all-speed or species is refused (LES001)", doc = "docs/cases/flow-keys.md#les-subgrid" },

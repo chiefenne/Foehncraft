@@ -14,6 +14,7 @@ keys on the [key page](../cases/flow-keys.md#les-numerics)).
 | 479e | [Synthetic turbulence at a velocity inlet](#les-inflow) | LES4 | `[[synthetic_inflow]]` (`reynolds_stress`, `length_scale`, `method` divergence-free, sem; `eddies`, `seed`), LES002; `tools/check/les_inflow.py` |
 | 479f | [Wall-modelled LES of a channel at Re_τ 1 000](#les-wall-model) | LES5 (D484) | `[les.wall_model]` (`boundaries`, `exchange_layer`, `time_filter`, `tssc`, `tssc_average`), LES001; `tools/check/les_wall_model.py` |
 | 479g | [Explicit Runge–Kutta steps against Crank–Nicolson](#les-time) | LES7 (D483) | `[time] scheme = "rk3"`, LES003; `tools/check/les_time.py` |
+| 479h | [Thermal mixing in a T-junction](#les-tjunction) | LES8 | the pieces of step 37 together on polyhedra: `[les]` with energy, `[[synthetic_inflow]]`, `scheme = "rk3"`, `[output.statistics]`; `tools/check/les_tjunction.py` |
 
 ---
 
@@ -418,4 +419,51 @@ study for both schemes and a short vortex against Crank–Nicolson, about
   meshes (their diffusion number limits the explicit step), time-dependent
   boundary values per stage, rk3 with RANS, multiphase or variable density,
   a step size from the diffusion number, a GPU measurement.
+
+---
+
+<a id="les-tjunction"></a>
+## 479h. Thermal mixing in a T-junction
+
+<img src="../figures/gallery/les_tjunction_thermal_mixing.png" alt="Three colour maps of the plane through the axes of a T-junction: a main pipe from left to right and a branch from the top at x = 0.2 m. Top, the instantaneous temperature: cold main flow (black, 300 K), the hot branch jet (yellow, 330 K) bends into the pipe along its lower half and breaks into warm puffs that fill the pipe downstream. Middle, the mean temperature: a smooth hot tongue along the lower half that spreads and cools to about 310 K at the outlet. Bottom, the rms of the temperature: two bands of 3 to 4.5 K along the edges of the jet from x = 0.3 to 0.5 m, the lower one close to the bottom wall, fading downstream." width="1920" height="1440">
+
+A hot branch flow mixing into a cold main pipe swings the wall temperature
+and can crack the pipe by thermal fatigue. This show case puts the pieces
+of step 37 together on an unstructured mesh: about 46 000 polyhedra made
+from Gmsh tetrahedra (`examples/meshes/tjunction_les.geo`), the σ model
+with its subgrid heat flux (`[energy]` with `[les]`), divergence-free
+synthetic eddies at 5 % intensity on the main inlet ([479e](#les-inflow)),
+the explicit Runge–Kutta step ([479g](#les-time)) at Δt = 0.5 ms (Courant
+number 0.49) and the time statistics of the temperature.
+
+Main pipe D = 0.1 m with fluid at 0.5 m/s and 300 K, branch d = 0.05 m from
+above with fluid at 1 m/s and 330 K, Re = 5 000 in both, Pr = 1, no
+buoyancy; 5 000 steps to t = 2.5 s, statistics from t = 1 s, 53 minutes on
+four cores. The branch jet bends into the lower half of the pipe and breaks
+up from x ≈ 0.35 m. The temperature swings most along both edges of the
+jet, with an rms up to 4.8 K. The lower band comes within a few
+millimetres of the bottom wall from x ≈ 0.4 to 0.55 m: that is where a pipe
+would see thermal fatigue. The
+heat balance of every step closes to 1.8 × 10⁻⁹ of the largest heat flow,
+and the mean temperature stays between the inlet temperatures. Over the
+statistics window the pipe still takes up 3.1 W (5 % of the 58.9 W the
+branch brings in): a longer window would settle it further.
+
+The kinetic-energy-preserving face value of [479a](#les-numerics) was not
+stable on these polyhedra: the velocity grew without bound within 0.15 s,
+with rk3 and with Crank–Nicolson alike. The case keeps 10 % linear upwind
+(`central_blending = 0.9`), whose dissipation the ledger shows. The
+per-face blending field (D174) is the planned cure.
+
+Run `python3 tools/check/les_tjunction.py` (makes the mesh with Gmsh, runs
+40 steps and checks the heat balance, about 1 minute after the build);
+`--output DIR --figure PREFIX` checks the full run and draws this picture.
+Case [`les_tjunction_thermal_mixing.toml`](../cases/flow.md#transient-flow),
+recipe [479h](../recipes/les.md#les-tjunction).
+
+* **Not yet.** A comparison with a measured T-junction (the published
+  benchmarks use other diameters and a hot main flow; their data need a
+  licence check), the wall temperature of a conjugate pipe wall (regions are
+  refused with `[les]`), buoyancy, the kinetic-energy-preserving form on
+  polyhedra, a mesh fine enough for the near-wall layer, the jet show case.
 

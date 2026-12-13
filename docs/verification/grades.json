@@ -3380,9 +3380,10 @@
     "gaps written"
    ],
    "gaps": [
+    "the kinetic-energy-preserving face value is not stable on polyhedra made from Gmsh tetrahedra: the T-junction LES (LES8) grew without bound within 0.15 s with rk3 and with Crank-Nicolson; it runs with 10 % linear upwind (central_blending 0.9)",
     "no viscous check yet: Taylor-Green at Re 1600 against the spectral reference and decaying isotropic turbulence follow with the subgrid models (LES1)",
     "the pressure part of the ledger still falls only with the first power of the time step, and the case is on a uniform hex mesh: perturbed polyhedra are not run",
-    "not run on a GPU or on ranks (LES6)"
+    "not run on a GPU (ranks: bitwise with the LES rank case of LES6)"
    ],
    "range": {}
   },

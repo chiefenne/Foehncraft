@@ -27,7 +27,10 @@ wall model, the hybrid models and synthetic inflow on ranks are open.
 **LES7 implemented 2026-12-13**: `[time] scheme = "rk3"`, the explicit
 third-order SSP Runge–Kutta step with a projection per stage, measured
 against Crank–Nicolson ([gallery 479g](../gallery/les.md#les-time)); the
-IMEX variant is open. Stage LES0 started on the
+IMEX variant is open. **LES8 in part, 2026-12-13**: the thermal-mixing
+T-junction ([gallery 479h](../gallery/les.md#les-tjunction)); the jet show
+case is open, and the kinetic-energy-preserving face value was not stable on
+the polyhedra of the T-junction (it runs with 10 % linear upwind). Stage LES0 started on the
 maintainer's go of 2026-12-12; on 2026-12-12 the maintainer asked for the
 stages to be built one after the other in plan order. Method sources are the
 cited papers only (D201); other codes are not named.

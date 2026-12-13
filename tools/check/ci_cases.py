@@ -148,6 +148,8 @@ FLOW = {
         "les_taylor_green_re1600",
         # the same vortex with the explicit Runge-Kutta step (step 37, LES7; under a minute)
         "les_taylor_green_rk3",
+        # thermal mixing in a T-junction (step 37, LES8): its mesh is made by Gmsh, not run in CI
+        "les_tjunction_thermal_mixing",
         # the channel LES at Re_tau 180 (step 37, LES2): its first 10 of 200 time units
         "les_channel_re180",
         # the channel at Re_tau 1000 with IDDES on SST (step 37, LES3): its first 10 of 160 time units
@@ -239,6 +241,12 @@ SLOW_TABLES = {
 NEEDS_SLOW_TABLE = {
     F + "swirl_burner_hydrogen_tud.toml": "tools/check/hydrogen_swirl_burner.py",
     F + "slot_flame_ammonia_hydrogen_cooled_wall.toml": "tools/check/flamelet_heat_loss.py",
+}
+
+# Flow cases whose mesh is not committed (too large) and is made by Gmsh in
+# the named check script: in a set, so that --check sees them, not run in CI.
+NEEDS_MESH = {
+    F + "les_tjunction_thermal_mixing.toml": "tools/check/les_tjunction.py",
 }
 
 # Files named *_injectors.toml are included by a case (D246), not run.
@@ -403,6 +411,9 @@ def run(name: str, foehn: str) -> int:
     for cmd, f in cases(name):
         if f in NEEDS_SLOW_TABLE:
             print(f"{cmd} {f}: not run here, its table is not built in CI ({NEEDS_SLOW_TABLE[f]} runs it)")
+            continue
+        if f in NEEDS_MESH:
+            print(f"{cmd} {f}: not run here, its mesh is made by Gmsh ({NEEDS_MESH[f]} runs it)")
             continue
         print(f"::group::{cmd} {f}", flush=True)
         start = time.monotonic()
