@@ -940,16 +940,21 @@ The log shows the first-cell y⁺ per wall, the largest ν_t/ν and the floor
 counts; `run.jsonl` adds the rows `turbulence` and `turbulence_floors`.
 
 <a id="les-numerics"></a>
-**Numerics for large-eddy simulation** (step 37, LES0a, D487). Two keys for
+**Numerics for large-eddy simulation** (step 37, LES0a, D487, D174). Keys for
 transient runs whose numerical dissipation must stay below the subgrid
-dissipation; both off by default, so no existing result changes
+dissipation; all off by default, so no existing result changes
 ([gallery 479a](../gallery/les.md#les-numerics),
 [recipe 479a](../recipes/les.md#les-numerics)).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `solver.momentum.kinetic_energy_preserving` | false | with `scheme = "central"` and `central_blending = 1`: the face value of convection is the arithmetic mean ½ (u_P + u_N), no gradient correction, no limiter, no bounding; the convective term is then skew-symmetric when the face fluxes are divergence free (CASE004 otherwise) |
+| `solver.momentum.kinetic_energy_preserving` | false | with `scheme = "central"`: the face value of convection is the arithmetic mean ½ (u_P + u_N), no gradient correction, no limiter, no bounding; the convective term is then skew-symmetric when the face fluxes are divergence free (CASE004 with another scheme). The share 1 − `central_blending` (per face with `blending`) is linear upwind. On a mesh with skewed faces (largest skewness above 0.01) `solver.remediation = "auto"` gives it the Gauss pressure gradient (a note in the log): the least-squares gradient lets the pressure do work on the cell velocities, which made a run on polyhedra from tetrahedra diverge (D174, [gallery 479i](../gallery/les.md#les-blend)) |
 | `solver.rhie_chow` | `"step-independent"` | `"transient"`: the old-level term of D27 is dropped, so the pressure smoothing and the kinetic energy it dissipates scale with the time step; transient runs only (CASE004 in a steady run) |
+| `solver.momentum.blending` | `"constant"` | with `scheme = "central"` (CASE004 otherwise): how the central fraction is spread over the interior faces (D174). `constant`: `central_blending` on every face (bitwise as before). `mesh-quality`: a linear-upwind share `blending_upwind` × r on faces of poor quality, r the larger of the ramps in skewness and non-orthogonality, fixed for the run. `wiggle`: the share `blending_upwind` × s where the velocity shows an odd–even pattern along the two cells of a face (s from 0 to 1, found anew in every momentum assembly). `mesh-quality-wiggle`: both. The log names the faces affected and the quality percentiles; the ledger's scheme part shows the dissipation the blend adds |
+| `solver.momentum.blending_upwind` | 0.2 | the share of the central fraction that a face of the worst quality or a full wiggle turns into linear upwind, 0 to 1 |
+| `solver.momentum.blending_skewness` | [0.2, 0.5] | `mesh-quality`: face skewness (D50) where the share starts and where it is full |
+| `solver.momentum.blending_non_orthogonality` | [30, 60] | `mesh-quality`: angle (degrees) between the face normal and the line through the two cell centroids where the share starts and where it is full |
+| `solver.momentum.wiggle_threshold` | 0.001 | `wiggle`: differences across a face below this fraction of the larger speed of its two cells are noise |
 
 <a id="les-subgrid"></a>
 **Large-eddy simulation: `[les]`** (step 37, LES1, D481). An equation-free

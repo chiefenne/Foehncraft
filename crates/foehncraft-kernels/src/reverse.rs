@@ -229,7 +229,13 @@ pub fn momentum_face_jacobian(
         },
         mom_kind: if interior { &[] } else { &kind },
         blend: c(inp.blend),
-        central: c(inp.central),
+        // the per-face blend (D174) is a constant of the face here
+        central: c(if inp.face_central.is_empty() || f >= t.n_interior {
+            inp.central
+        } else {
+            *inp.face_central.get(f)?
+        }),
+        face_central: &[],
         beta: c(inp.beta),
         nonorth: c(inp.nonorth),
         convection: c(inp.convection),

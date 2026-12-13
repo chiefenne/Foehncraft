@@ -15,6 +15,7 @@ keys on the [key page](../cases/flow-keys.md#les-numerics)).
 | 479f | [Wall-modelled LES of a channel at Re_τ 1 000](#les-wall-model) | LES5 (D484) | `[les.wall_model]` (`boundaries`, `exchange_layer`, `time_filter`, `tssc`, `tssc_average`), LES001; `tools/check/les_wall_model.py` |
 | 479g | [Explicit Runge–Kutta steps against Crank–Nicolson](#les-time) | LES7 (D483) | `[time] scheme = "rk3"`, LES003; `tools/check/les_time.py` |
 | 479h | [Thermal mixing in a T-junction](#les-tjunction) | LES8 | the pieces of step 37 together on polyhedra: `[les]` with energy, `[[synthetic_inflow]]`, `scheme = "rk3"`, `[output.statistics]`; `tools/check/les_tjunction.py` |
+| 479i | [Kinetic-energy-preserving LES on polyhedra: where the energy came from](#les-blend) | D174 | `[solver.momentum] blending` (`constant`, `mesh-quality`, `wiggle`, `mesh-quality-wiggle`), `blending_upwind`, the Gauss pressure gradient for `kinetic_energy_preserving` on skewed meshes; `tools/check/les_blend.py` |
 
 ---
 
@@ -466,4 +467,66 @@ recipe [479h](../recipes/les.md#les-tjunction).
   licence check), the wall temperature of a conjugate pipe wall (regions are
   refused with `[les]`), buoyancy, the kinetic-energy-preserving form on
   polyhedra, a mesh fine enough for the near-wall layer, the jet show case.
+
+<a id="les-blend"></a>
+## 479i. Kinetic-energy-preserving LES on polyhedra: where the energy came from
+
+<img src="../figures/gallery/les_kep_polyhedra_energy.png" alt="Two line charts over time for four LES runs of the T-junction on 46 000 polyhedra, all with the kinetic-energy-preserving convection. Left, the kinetic energy in the pipe: with the least-squares pressure gradient it leaves the chart at t = 0.1 s (the run diverges at step 414); with the Gauss gradient, and with the wiggle sensor on either gradient, it rises slowly from 1.8 to 2.1 mJ as the branch jet fills the pipe. Right, the pressure part of the numerical dissipation on a signed logarithmic axis: least squares falls below minus 100 mW, least squares with the wiggle sensor stays at about minus 0.2 mW, Gauss with the wiggle sensor at about minus 0.03 mW, and Gauss alone wanders around zero and turns positive, a small dissipation of about 0.1 mW." width="1920" height="736">
+
+FIELDS_IMAGE
+
+The kinetic-energy-preserving face value of [479a](#les-numerics) adds no
+numerical dissipation, so nothing hides an energy source in the
+discretisation: on the polyhedra of the T-junction ([479h](#les-tjunction))
+the run diverged at step 414. The plan was a per-face blend of the
+convection (D174), a little linear upwind on the faces that need it. The
+energy ledger pointed elsewhere. Of the negative numerical dissipation,
+about 90 % sat in its pressure part, the work the pressure does on the cell
+velocities beyond the work at the boundaries, and only about 10 % in the
+convection. The least-squares pressure gradient is the cause. The Gauss
+gradient, the face sum of the face pressures, is nearly the negative
+transpose of the face divergence, so the pressure does almost no work on
+divergence-free velocities. The least-squares gradient has no such
+relation, and on skewed faces its pressure work has either sign.
+
+| Run (KEP, rk3, Δt 0.5 ms) | pressure part / viscous dissipation, steps 80 to 100 | result |
+|---|---|---|
+| least-squares gradient | −0.98 | diverges at step 414 |
+| least squares, `blending = "mesh-quality"` | −0.98 | as without (2 200 of 306 000 faces touched; the mesh is good) |
+| least squares, `blending = "wiggle"` | −0.23 | stable to step 980; the convection's upwind share pays for the pressure's energy |
+| Gauss gradient | −0.03 | stable, no upwind: FULL_RUN |
+| Gauss, `blending = "wiggle"` | −0.06 | stable to step 1 000 |
+
+So the solver now gives `kinetic_energy_preserving = true` the Gauss
+pressure gradient on any mesh with skewed faces (largest face skewness above
+0.01) and says so in the log; hexahedral meshes, uniform or stretched, keep
+least squares and their results, and `solver.remediation = "off"` keeps the
+gradient as set. The per-face blend is built as planned for the cases that
+still need damping:
+
+- `blending = "wiggle"`: a linear-upwind share `blending_upwind` × s on the
+  faces where the velocity zigzags from cell to cell. Along the line between
+  the two cell centres the sensor compares the face difference u_N − u_P with
+  the differences beyond each cell, reconstructed from the cell gradients;
+  a sawtooth changes sign on both sides (s = 1), a straight line or a smooth
+  extremum does not (s = 0). It runs in every momentum assembly, as one
+  kernel for CPU and GPU. On the smooth inviscid Taylor–Green vortex it
+  leaves the energy loss unchanged.
+- `blending = "mesh-quality"`: a fixed share on faces whose skewness or
+  non-orthogonality passes a ramp. The log lists the quality percentiles of
+  the mesh so the ramps can be set; here 99 % of the faces are below
+  skewness 0.17 and 27°.
+- `mesh-quality-wiggle` combines both; `constant` is `central_blending` on
+  every face, bit for bit as before.
+
+Run `python3 tools/check/les_blend.py` (the sensor and quality tests, the
+Taylor–Green vortex with each blend, and 100 steps of the T-junction with
+each pressure gradient; about 3 minutes after the build). Recipe
+[479i](../recipes/les.md#les-blend), keys on the
+[key page](../cases/flow-keys.md#les-numerics).
+
+* **Not yet.** The blend for energy and passive scalars, the DES blending
+  of Travin et al., the ½-weights of the Gauss gradient (exactly the
+  transpose of the divergence), a mesh with poor faces to set the
+  mesh-quality ramps on, a GPU run.
 

@@ -36,8 +36,8 @@
 
 use crate::bc::BoundaryArrays;
 use crate::device::{
-    self, BoundaryArgs, Buf, Buf3, Eps2, FlowDevice, FluxArgs, Lsq, Mask, MomentumFaceArgs,
-    MomentumRowArgs, Setup, TimeTerms,
+    self, BlendFaceArgs, BoundaryArgs, Buf, Buf3, Eps2, FlowDevice, FluxArgs, Lsq, Mask,
+    MomentumFaceArgs, MomentumRowArgs, Setup, TimeTerms,
 };
 use anyhow::{Context as _, Result};
 use foehncraft_fv::amg::AmgSettings;
@@ -226,6 +226,16 @@ pub enum PisoCorrector {
     Simplec,
 }
 
+/// The change of `remedied` for the kinetic-energy-preserving convection
+/// (D174): the Gauss pressure gradient in place of least squares.
+pub const KEP_GAUSS: &str =
+    "solver.pressure_gradient: \"least-squares\" -> \"gauss\" (kinetic_energy_preserving)";
+
+/// The largest face skewness up to which the kinetic-energy-preserving
+/// convection keeps the least-squares pressure gradient (D174): meshes of
+/// hexahedra, uniform or stretched, have none.
+pub const KEP_SKEWNESS: f64 = 0.01;
+
 /// The cell-quality remediation of a run (D50): what the mesh check found
 /// and what was changed.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -246,6 +256,137 @@ pub struct RemediationReport {
     /// extrapolated pressure, [`wall_feedback`], is at least
     /// [`WALL_FEEDBACK_LIMIT`] there. Zero with the least-squares gradient.
     pub wall_cells: usize,
+}
+
+/// The per-face convection blend of the momentum equations (D174): the
+/// device buffers of its mesh-quality field and of the wiggle sensor's
+/// output.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FaceBlend {
+    /// The settings the buffers were made for.
+    key: FaceBlendKey,
+    /// The central fraction per face from the mesh quality (all faces).
+    quality: Option<Buf>,
+    /// The central fraction per face with the wiggle sensor.
+    field: Option<Buf>,
+}
+
+/// The settings a [`FaceBlend`] depends on (the schedule may change them).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct FaceBlendKey {
+    blending: Blending,
+    numbers: [u64; 6],
+}
+
+impl FaceBlendKey {
+    fn of(m: &MomentumSettings) -> Self {
+        Self {
+            blending: m.blending,
+            numbers: [
+                m.central_blending.to_bits(),
+                m.blending_upwind.to_bits(),
+                m.blending_skewness[0].to_bits(),
+                m.blending_skewness[1].to_bits(),
+                m.blending_non_orthogonality[0].to_bits(),
+                m.blending_non_orthogonality[1].to_bits(),
+            ],
+        }
+    }
+}
+
+/// Face non-orthogonality (degrees): the angle between the face area
+/// vector and the line from the owner centroid to the neighbour centroid;
+/// per interior face.
+pub fn face_non_orthogonality(d: &Discretisation) -> Vec<f64> {
+    let c = &d.cell_centroid;
+    let a = &d.face_area;
+    (0..d.n_interior)
+        .map(|f| {
+            let p = d.owner[f] as usize;
+            let xn = d.neighbour_centroid(f);
+            let dd = [xn[0] - c.x[p], xn[1] - c.y[p], xn[2] - c.z[p]];
+            let s = [a.x[f], a.y[f], a.z[f]];
+            let ds = dd[0] * s[0] + dd[1] * s[1] + dd[2] * s[2];
+            let nd = (dd[0] * dd[0] + dd[1] * dd[1] + dd[2] * dd[2]).sqrt();
+            let ns = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+            if nd * ns > 0.0 {
+                (ds / (nd * ns)).clamp(-1.0, 1.0).acos().to_degrees()
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
+/// The central fraction per face (all faces; boundary faces
+/// `central_blending`) of `blending = "mesh-quality"` (D174): the share
+/// `blending_upwind` r of `central_blending` becomes linear upwind, r the
+/// larger of the two ramps from 0 at the start to 1 at the full value of
+/// the face skewness and of the non-orthogonality.
+pub fn quality_central(d: &Discretisation, m: &MomentumSettings) -> Vec<f64> {
+    let ramp = |q: f64, [a, b]: [f64; 2]| ((q - a) / (b - a)).clamp(0.0, 1.0);
+    let skew = face_skewness(d);
+    let angle = face_non_orthogonality(d);
+    let mut v = vec![m.central_blending; d.n_faces];
+    for f in 0..d.n_interior {
+        let r =
+            ramp(skew[f], m.blending_skewness).max(ramp(angle[f], m.blending_non_orthogonality));
+        v[f] = m.central_blending * (1.0 - m.blending_upwind * r);
+    }
+    v
+}
+
+/// The log line of the per-face convection blend (D174): the faces with
+/// an upwind share, the mean and smallest central fraction, and the
+/// quality percentiles (50, 90, 99 %) that the ramps read; `None` with
+/// `blending = "constant"` or another scheme than `central`.
+pub fn blend_report(d: &Discretisation, m: &MomentumSettings) -> Option<String> {
+    if m.scheme != Scheme::Central || m.blending == Blending::Constant {
+        return None;
+    }
+    let pct = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        let at = |q: f64| {
+            v.get(((v.len() as f64 - 1.0) * q).round() as usize)
+                .copied()
+        };
+        format!(
+            "{:.3}/{:.3}/{:.3}",
+            at(0.5).unwrap_or(0.0),
+            at(0.9).unwrap_or(0.0),
+            at(0.99).unwrap_or(0.0)
+        )
+    };
+    let mut text = format!(
+        "Convection blend (D174): blending = \"{}\", central_blending {}, blending_upwind {}",
+        m.blending.name(),
+        m.central_blending,
+        m.blending_upwind
+    );
+    if m.blending.quality() {
+        let c = quality_central(d, m);
+        let c = &c[..d.n_interior];
+        let upwind = c.iter().filter(|&&x| x < m.central_blending).count();
+        let mean = c.iter().sum::<f64>() / c.len().max(1) as f64;
+        let least = c.iter().copied().fold(f64::INFINITY, f64::min);
+        text += &format!(
+            "; mesh-quality: {upwind} of {} interior faces with an upwind share, central \
+             fraction mean {mean:.4} and smallest {least:.4}; face skewness 50/90/99 % {} \
+             (ramp {:?}), non-orthogonality {} deg (ramp {:?})",
+            d.n_interior,
+            pct(face_skewness(d)),
+            m.blending_skewness,
+            pct(face_non_orthogonality(d)),
+            m.blending_non_orthogonality
+        );
+    }
+    if m.blending.wiggle() {
+        text += &format!(
+            "; wiggle sensor in every momentum assembly (threshold {})",
+            m.wiggle_threshold
+        );
+    }
+    Some(text)
 }
 
 /// Face skewness (D50, as the mesh quality report): the distance between
@@ -562,6 +703,51 @@ pub struct Settings {
     pub reduction_defaults: bool,
 }
 
+/// How the fraction of the central scheme is spread over the faces
+/// (`[solver.momentum] blending`, D174, step 37).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Blending {
+    /// `central_blending` on every face (results bitwise as before D174).
+    #[default]
+    Constant,
+    /// A linear-upwind share on faces of poor quality, fixed for the run:
+    /// `blending_upwind` times a ramp in the face skewness
+    /// (`blending_skewness`) or the non-orthogonality
+    /// (`blending_non_orthogonality`), whichever is larger.
+    MeshQuality,
+    /// A linear-upwind share only where the velocity shows an odd–even
+    /// (sawtooth) pattern along the cell pair of a face, found anew in
+    /// every momentum assembly (the wiggle sensor, kernels `blend_face`).
+    Wiggle,
+    /// Both: the wiggle sensor on top of the mesh-quality field.
+    MeshQualityWiggle,
+}
+
+impl Blending {
+    /// The mesh-quality field is part of the blend.
+    pub fn quality(self) -> bool {
+        matches!(self, Self::MeshQuality | Self::MeshQualityWiggle)
+    }
+
+    /// The wiggle sensor is part of the blend.
+    pub fn wiggle(self) -> bool {
+        matches!(self, Self::Wiggle | Self::MeshQualityWiggle)
+    }
+
+    /// The name of the case file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Constant => "constant",
+            Self::MeshQuality => "mesh-quality",
+            Self::Wiggle => "wiggle",
+            Self::MeshQualityWiggle => "mesh-quality-wiggle",
+        }
+    }
+}
+
 /// `[solver.momentum]`: the momentum equations (the velocity column of the
 /// "solution flags" of the log).
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -583,8 +769,26 @@ pub struct MomentumSettings {
     /// ½ (u_P + u_N) with no gradient correction, no limiter and no
     /// bounding, so the convective term is skew-symmetric on any mesh when
     /// the face mass fluxes are divergence-free. `central_blending` must be
-    /// 1 and `central_bounding` is not read.
+    /// 1 or less (the rest linear upwind) and `central_bounding` is not
+    /// read.
     pub kinetic_energy_preserving: bool,
+    /// `scheme = "central"`: how the central fraction is spread over the
+    /// interior faces (D174): `constant`, `mesh-quality`, `wiggle` or
+    /// `mesh-quality-wiggle`.
+    pub blending: Blending,
+    /// The share of the central fraction that a face of the worst quality
+    /// or a full wiggle turns into linear upwind (0 to 1).
+    pub blending_upwind: f64,
+    /// `mesh-quality`: the face skewness (D50) at which the upwind share
+    /// starts and at which it is full.
+    pub blending_skewness: [f64; 2],
+    /// `mesh-quality`: the non-orthogonality (degrees, the angle between
+    /// the face normal and the line through the two cell centroids) at
+    /// which the upwind share starts and at which it is full.
+    pub blending_non_orthogonality: [f64; 2],
+    /// `wiggle`: velocity differences across a face below this fraction of
+    /// the larger speed of its two cells are noise, not a wiggle.
+    pub wiggle_threshold: f64,
     /// Limiter of the velocity gradients.
     pub limiter: LimiterKind,
     /// Constant K of the limiter.
@@ -608,6 +812,11 @@ impl Default for MomentumSettings {
             central_blending: 1.0,
             central_bounding: 0.1,
             kinetic_energy_preserving: false,
+            blending: Blending::Constant,
+            blending_upwind: 0.2,
+            blending_skewness: [0.2, 0.5],
+            blending_non_orthogonality: [30.0, 60.0],
+            wiggle_threshold: 1e-3,
             limiter: LimiterKind::None,
             limiter_k: 5.0,
             relaxation: None,
@@ -758,7 +967,27 @@ impl Settings {
     pub fn remedied(&self, max_skewness: f64) -> (Self, Vec<String>) {
         let mut s = self.clone();
         let mut changes = Vec::new();
-        if self.remediation == Remediation::Off || max_skewness <= self.skewness_limit {
+        if self.remediation == Remediation::Off {
+            return (s, changes);
+        }
+        // the kinetic-energy-preserving convection (D174, D487) needs the
+        // Gauss pressure gradient on meshes with skewed faces (above
+        // KEP_SKEWNESS; hexahedral meshes, also stretched ones, keep least
+        // squares and their results): with ½-weights it is exactly the negative
+        // transpose of the face divergence (with the distance weights
+        // nearly), so the pressure does almost no spurious work on the
+        // cell velocities; the least-squares gradient is not, and on
+        // polyhedra from tetrahedra its pressure work fed the kinetic
+        // energy until the run diverged (LES8 T-junction, 2026-12-13)
+        if s.momentum.kinetic_energy_preserving
+            && s.momentum.scheme == Scheme::Central
+            && s.pressure_gradient == PressureGradient::LeastSquares
+            && max_skewness > KEP_SKEWNESS
+        {
+            s.pressure_gradient = PressureGradient::Gauss;
+            changes.push(KEP_GAUSS.into());
+        }
+        if max_skewness <= self.skewness_limit {
             return (s, changes);
         }
         if s.pressure_gradient == PressureGradient::LeastSquares {
@@ -890,12 +1119,39 @@ impl Settings {
             "[solver] rhie_chow = \"transient\" is for transient runs only"
         );
         crate::need!(
-            !self.momentum.kinetic_energy_preserving
-                || (self.momentum.scheme == Scheme::Central
-                    && self.momentum.central_blending == 1.0),
+            !self.momentum.kinetic_energy_preserving || self.momentum.scheme == Scheme::Central,
             CASE_RANGE,
-            "[solver.momentum] kinetic_energy_preserving needs scheme = \"central\" and \
-             central_blending = 1"
+            "[solver.momentum] kinetic_energy_preserving needs scheme = \"central\""
+        );
+        let m = &self.momentum;
+        crate::need!(
+            m.blending == Blending::Constant || m.scheme == Scheme::Central,
+            CASE_RANGE,
+            "[solver.momentum] blending = \"{}\" needs scheme = \"central\"",
+            m.blending.name()
+        );
+        crate::need!(
+            (0.0..=1.0).contains(&m.blending_upwind),
+            CASE_RANGE,
+            "[solver.momentum] blending_upwind must lie in [0, 1]"
+        );
+        crate::need!(
+            0.0 <= m.blending_skewness[0] && m.blending_skewness[0] < m.blending_skewness[1],
+            CASE_RANGE,
+            "[solver.momentum] blending_skewness = [start, full] needs 0 <= start < full"
+        );
+        crate::need!(
+            0.0 <= m.blending_non_orthogonality[0]
+                && m.blending_non_orthogonality[0] < m.blending_non_orthogonality[1]
+                && m.blending_non_orthogonality[1] <= 90.0,
+            CASE_RANGE,
+            "[solver.momentum] blending_non_orthogonality = [start, full] (degrees) needs \
+             0 <= start < full <= 90"
+        );
+        crate::need!(
+            m.wiggle_threshold >= 0.0,
+            CASE_RANGE,
+            "[solver.momentum] wiggle_threshold must be >= 0"
         );
         crate::need!(
             self.momentum.limiter != LimiterKind::Mlp,
@@ -1414,6 +1670,9 @@ pub struct Flow {
     /// The length of the automatic pseudo-time step (computed at its first
     /// use).
     pub(crate) pseudo_length: Option<f64>,
+    /// The per-face convection blend of the momentum equations (D174),
+    /// made at the first assembly that needs it.
+    pub(crate) face_blend: Option<FaceBlend>,
     /// The largest prescribed boundary speed for that step (computed at
     /// its first use, again after new boundary velocities).
     pub(crate) pseudo_speed: Option<f64>,
@@ -2098,6 +2357,7 @@ impl Flow {
             sweep_setups: 0,
             sweep: Default::default(),
             pseudo_length: None,
+            face_blend: None,
             pseudo_speed: None,
             frames: None,
             porous: None,
@@ -2968,9 +3228,83 @@ impl Flow {
         self.dev.residual_scale(f.u, w.rhs, w.diag, alpha)
     }
 
+    /// The per-face central fraction of the momentum convection (D174):
+    /// `None` for `blending = "constant"` (the single `central_blending`);
+    /// else the mesh-quality field, made once (again when its settings
+    /// change), and the wiggle sensor of the current velocity on top.
+    fn face_central(&mut self) -> Result<Option<Buf>> {
+        let m = &self.settings.momentum;
+        if m.scheme != Scheme::Central || m.blending == Blending::Constant {
+            return Ok(None);
+        }
+        let key = FaceBlendKey::of(m);
+        if self.face_blend.as_ref().is_none_or(|b| b.key != key) {
+            let old = self.face_blend.take();
+            let nf = self.disc.n_faces;
+            let reuse = |b: Option<Buf>, dev: &mut Box<dyn FlowDevice>| match b {
+                Some(b) => Ok(b),
+                None => dev.alloc(nf),
+            };
+            let (q_old, f_old) = old.map_or((None, None), |o| (o.quality, o.field));
+            let quality = if m.blending.quality() {
+                let values = quality_central(&self.disc, m);
+                let b = reuse(q_old, &mut self.dev)?;
+                self.dev.upload(b, &values)?;
+                Some(b)
+            } else {
+                None
+            };
+            let field = if m.blending.wiggle() {
+                Some(reuse(f_old, &mut self.dev)?)
+            } else {
+                None
+            };
+            self.face_blend = Some(FaceBlend {
+                key,
+                quality,
+                field,
+            });
+        }
+        let b = self.face_blend.as_ref().expect("made above");
+        match b.field {
+            Some(out) => {
+                let f = self.f;
+                self.dev.blend_faces(&BlendFaceArgs {
+                    u: f.u,
+                    grad_u: f.grad_u,
+                    base: b.quality,
+                    central: m.central_blending,
+                    upwind: m.blending_upwind,
+                    threshold: m.wiggle_threshold,
+                    out,
+                })?;
+                Ok(Some(out))
+            }
+            None => Ok(b.quality),
+        }
+    }
+
+    /// The per-face central fraction of the momentum convection now in use
+    /// (D174), on the host: `None` with `blending = "constant"` or before
+    /// the first assembly.
+    pub fn face_central_values(&mut self) -> Result<Option<Vec<f64>>> {
+        let Some(b) = &self.face_blend else {
+            return Ok(None);
+        };
+        match b.field.or(b.quality) {
+            Some(buf) => {
+                let mut v = self.dev.download(buf)?;
+                v.truncate(self.disc.n_interior);
+                Ok(Some(v))
+            }
+            None => Ok(None),
+        }
+    }
+
     /// The momentum face coefficients of the current fields convected by
     /// `conv` into `w.cp`, `w.cn`, `w.bf`.
     pub(crate) fn momentum_assembly_faces(&mut self, conv: Buf) -> Result<()> {
+        let face_central = self.face_central()?;
         let s = &self.settings;
         let (f, w) = (self.f, self.w);
         let uc = self.central_u.unwrap_or(f.u);
@@ -2991,6 +3325,7 @@ impl Flow {
             } else {
                 0.0
             },
+            face_central,
             // a negative β is the kinetic-energy-preserving face value
             // (the arithmetic mean, kernels `momentum_face`)
             beta: if s.momentum.kinetic_energy_preserving {
@@ -4469,3 +4804,138 @@ fn velocity_of_fluxes(mesh: &Mesh, geo: &Geometry, m: &[f64], phys: &Physics, nc
 /// Passes of the non-orthogonal correction of the potential-flow start
 /// (D52) after the first solve.
 const POTENTIAL_NONORTH_PASSES: usize = 4;
+
+#[cfg(test)]
+mod convection_blend {
+    //! The mesh-quality field of the per-face convection blend (D174).
+    use super::*;
+    use foehncraft_fv::problem::{Boundary, Problem};
+    use foehncraft_mesh::generate::{BoxSpec, Kind};
+
+    /// A box of perturbed tetrahedra (faces of every quality).
+    fn tets() -> Discretisation {
+        let spec = BoxSpec {
+            kind: Kind::Tet,
+            upper: [1.0, 1.0, 1.0],
+            cells: [5, 5, 5],
+            perturb: 0.25,
+            seed: 7,
+            ..Default::default()
+        };
+        let m = spec.generate().unwrap();
+        let g = Geometry::compute(&m);
+        let mut prob = Problem::default();
+        for p in &m.boundaries {
+            prob.boundary
+                .insert(p.name.clone(), Boundary::zero_gradient());
+        }
+        Discretisation::new(&m, &g, &prob).unwrap()
+    }
+
+    fn central(blending: Blending) -> MomentumSettings {
+        MomentumSettings {
+            scheme: Scheme::Central,
+            central_blending: 0.8,
+            blending,
+            blending_upwind: 0.5,
+            blending_skewness: [0.1, 0.3],
+            blending_non_orthogonality: [15.0, 40.0],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_mesh_quality_field_follows_the_two_ramps() {
+        let d = tets();
+        let m = central(Blending::MeshQuality);
+        let c = quality_central(&d, &m);
+        let skew = face_skewness(&d);
+        let angle = face_non_orthogonality(&d);
+        assert_eq!(c.len(), d.n_faces);
+        let ramp = |q: f64, [a, b]: [f64; 2]| ((q - a) / (b - a)).clamp(0.0, 1.0);
+        let (mut good, mut full, mut part) = (0, 0, 0);
+        for f in 0..d.n_interior {
+            let r = ramp(skew[f], m.blending_skewness)
+                .max(ramp(angle[f], m.blending_non_orthogonality));
+            assert!((c[f] - 0.8 * (1.0 - 0.5 * r)).abs() < 1e-15);
+            assert!((0.4..=0.8).contains(&c[f]));
+            match r {
+                0.0 => good += 1,
+                1.0 => full += 1,
+                _ => part += 1,
+            }
+        }
+        // the perturbed tetrahedra have faces of all three kinds
+        assert!(good > 0 && full > 0 && part > 0, "{good} {full} {part}");
+        // boundary faces keep the single fraction
+        assert!(c[d.n_interior..].iter().all(|&x| x == 0.8));
+    }
+
+    #[test]
+    fn hexahedra_keep_the_full_central_fraction() {
+        let spec = BoxSpec {
+            cells: [4, 3, 2],
+            ..Default::default()
+        };
+        let m = spec.generate().unwrap();
+        let g = Geometry::compute(&m);
+        let mut prob = Problem::default();
+        for p in &m.boundaries {
+            prob.boundary
+                .insert(p.name.clone(), Boundary::zero_gradient());
+        }
+        let d = Discretisation::new(&m, &g, &prob).unwrap();
+        let c = quality_central(&d, &central(Blending::MeshQuality));
+        assert!(c.iter().all(|&x| x == 0.8));
+        assert!(face_non_orthogonality(&d).iter().all(|&a| a < 1e-6));
+    }
+
+    #[test]
+    fn the_report_names_the_mode_and_counts_the_faces() {
+        let d = tets();
+        assert!(blend_report(&d, &central(Blending::Constant)).is_none());
+        let text = blend_report(&d, &central(Blending::MeshQualityWiggle)).unwrap();
+        assert!(
+            text.contains("mesh-quality-wiggle") && text.contains("interior faces"),
+            "{text}"
+        );
+        assert!(text.contains("wiggle sensor"), "{text}");
+        let text = blend_report(&d, &central(Blending::Wiggle)).unwrap();
+        assert!(!text.contains("interior faces"), "{text}");
+    }
+
+    #[test]
+    fn the_settings_refuse_blends_without_the_central_scheme() {
+        let mut s = Settings::default();
+        s.momentum.blending = Blending::Wiggle;
+        assert!(s.validate(true).is_err());
+        s.momentum.scheme = Scheme::Central;
+        assert!(s.validate(true).is_ok());
+        s.momentum.blending_skewness = [0.5, 0.2];
+        assert!(s.validate(true).is_err());
+        s.momentum.blending_skewness = [0.2, 0.5];
+        s.momentum.blending_upwind = 1.5;
+        assert!(s.validate(true).is_err());
+        // the remediation gives the kinetic-energy-preserving convection the
+        // Gauss pressure gradient on any mesh, unless it is off
+        // with skewed faces; hexahedra (no skewness) keep least squares
+        s.momentum.kinetic_energy_preserving = true;
+        let (r, changes) = s.remedied(0.2);
+        assert_eq!(r.pressure_gradient, PressureGradient::Gauss);
+        assert_eq!(changes, [KEP_GAUSS]);
+        assert!(s.remedied(0.0).1.is_empty());
+        s.remediation = Remediation::Off;
+        assert_eq!(
+            s.remedied(0.2).0.pressure_gradient,
+            PressureGradient::LeastSquares
+        );
+        s.remediation = Remediation::Auto;
+        s.momentum.kinetic_energy_preserving = false;
+        assert!(s.remedied(0.2).1.is_empty());
+        // kinetic-energy-preserving with a constant blend below 1 is allowed
+        s.momentum.blending_upwind = 0.2;
+        s.momentum.kinetic_energy_preserving = true;
+        s.momentum.central_blending = 0.9;
+        assert!(s.validate(true).is_ok());
+    }
+}

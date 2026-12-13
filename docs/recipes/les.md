@@ -14,6 +14,7 @@ simulation (step 37; keys on the
 | 479f | [Run a wall-modelled LES on a mesh that does not resolve the wall layer](#les-wall-model) |
 | 479g | [Take explicit Runge–Kutta steps instead of Crank–Nicolson](#les-time) |
 | 479h | [Run an LES of thermal mixing in a pipe junction](#les-tjunction) |
+| 479i | [Keep an LES on polyhedra stable without damping it everywhere](#les-blend) |
 
 ---
 
@@ -301,7 +302,7 @@ algorithm = "piso"
 rhie_chow = "transient"
 [solver.momentum]
 scheme = "central"
-central_blending = 0.9       # 10 % linear upwind on polyhedra from tetrahedra
+kinetic_energy_preserving = true   # the Gauss pressure gradient comes with it here (D174)
 
 [les]
 model = "sigma"              # its subgrid heat flux uses the turbulent Prandtl number 0.85
@@ -319,11 +320,10 @@ start = 1.0                  # after one flow-through of the mixing zone
   fatigue ([479h](../gallery/les.md#les-tjunction)).
 - Size the step by the fastest stream in the smallest cells: the branch jet
   at 1 m/s in cells of 1.25 mm here.
-- Keep 10 % linear upwind on polyhedra made from tetrahedra: with
-  `kinetic_energy_preserving = true` the velocity grew without bound within
-  0.15 s here, with rk3 and with Crank–Nicolson alike. The ledger shows what
-  the upwind part dissipates; the per-face blending field (D174) is the
-  planned cure.
+- The kinetic-energy-preserving convection runs on these polyhedra with the
+  Gauss pressure gradient, which the solver sets on a mesh with skewed faces
+  (a note in the log). With the least-squares gradient the run diverged at
+  step 414 ([479i](#les-blend)).
 - Gmsh's own optimisation of the tetrahedra gives polyhedra the solver
   takes; the Netgen optimisation left one face whose centre distance points
   against its normal (GEN001). Without buoyancy the temperature is passive.
@@ -331,4 +331,44 @@ start = 1.0                  # after one flow-through of the mixing zone
 - `python3 tools/check/les_tjunction.py` makes the mesh, runs 40 steps and
   checks the heat balance; `--output DIR --figure PREFIX` reads the full
   run (about 45 minutes on 4 cores).
+
+<a id="les-blend"></a>
+## 479i. Keep an LES on polyhedra stable without damping it everywhere
+
+**Run the kinetic-energy-preserving convection on an unstructured mesh, and
+add linear upwind only on the faces that need it.**
+
+```toml
+[solver]
+rhie_chow = "transient"
+# pressure_gradient = "gauss"     # set by the solver on skewed meshes (remediation = "auto")
+
+[solver.momentum]
+scheme = "central"
+kinetic_energy_preserving = true
+blending = "wiggle"               # or "mesh-quality", "mesh-quality-wiggle"; default "constant"
+blending_upwind = 0.2             # the largest linear-upwind share of a face
+# blending_skewness = [0.2, 0.5]           # mesh-quality ramps
+# blending_non_orthogonality = [30.0, 60.0]
+# wiggle_threshold = 1e-3
+```
+
+- Start with the pure form: on polyhedra from Gmsh tetrahedra (46 000 cells,
+  [479i](../gallery/les.md#les-blend)) the kinetic-energy-preserving
+  convection with the Gauss pressure gradient ran 5 000 steps without any
+  upwind. The log says when the solver switched the gradient; keep
+  `solver.remediation = "auto"`.
+- Read `pressure_dissipation` and `scheme_dissipation` in `balance.csv`.
+  Negative values feed kinetic energy. A pressure part that stays negative
+  and grows is the least-squares gradient on skewed faces; a negative scheme
+  part that grows calls for `blending = "wiggle"`.
+- `wiggle` turns a share of the central face value into linear upwind only
+  where the velocity zigzags from cell to cell, and leaves smooth regions
+  untouched (the Taylor–Green vortex loses the same energy as without it).
+  `mesh-quality` adds a fixed share on faces of poor quality; the log lists
+  the quality percentiles, so the ramps can be set where the poor faces are.
+  A good mesh (99 % of faces below skewness 0.17 here) gets almost none.
+- `constant` with `central_blending` below 1 is the old way: the same
+  linear-upwind share on every face, which damps the resolved turbulence
+  everywhere.
 

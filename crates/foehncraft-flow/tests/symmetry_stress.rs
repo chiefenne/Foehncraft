@@ -97,6 +97,7 @@ fn residual(mesh_toml: &str, symmetry: &[&str], g: [[f64; 3]; 3], transposed: f6
         mom_kind: &mom_kind,
         blend: 1.0,
         central: 0.0,
+        face_central: &[],
         beta: 0.0,
         nonorth: 1.0,
         convection: 0.0,

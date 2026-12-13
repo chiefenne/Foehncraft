@@ -2658,6 +2658,15 @@ pub(crate) fn report_remediation<F: FnMut(&str)>(
         ));
     }
     if r.skewed_faces == 0 {
+        // without poor faces the only change is the one of the
+        // kinetic-energy-preserving convection (D174): a note
+        if !r.changes.is_empty() {
+            lg.line(&format!(
+                "kinetic-energy-preserving convection (D174, solver.remediation = \"auto\"): {}; \
+                 the least-squares gradient lets the pressure work on the cell velocities",
+                r.changes.join(", ")
+            ));
+        }
         return None;
     }
     let m = format!(
@@ -3444,6 +3453,11 @@ pub fn run_steered(
                 simplec::skew_counts(&o.disc, &skew, lim);
         }
         let remediation = report_remediation(&fl, &mut lg, &mut rep.warnings);
+        // the numbers of the whole mesh where there are ranks
+        let whole = on.as_ref().map_or(&fl.disc, |o| &o.disc);
+        if let Some(text) = simplec::blend_report(whole, &fl.settings.momentum) {
+            lg.note(&text);
+        }
         if let Some(src) = momentum_source(&case, sgeo, smesh.n_cells, 0.0)? {
             fl.set_momentum_source(src)?;
         }

@@ -1678,6 +1678,11 @@ fn run_one<F: FnMut(&str)>(
             simplec::skew_counts(&o.disc, &skew, lim);
     }
     let remediation = crate::case::report_remediation(&fl, lg, warnings);
+    // the numbers of the whole mesh where there are ranks
+    let whole = on.as_ref().map_or(&fl.disc, |o| &o.disc);
+    if let Some(text) = simplec::blend_report(whole, &fl.settings.momentum) {
+        lg.note(&text);
+    }
     let nc = mesh.n_cells;
     if let Some(src) = crate::case::momentum_source(&case, sgeo, smesh.n_cells, time0.start_time)? {
         fl.set_momentum_source(src)?;

@@ -8,7 +8,7 @@ valid and are scheduled here). **LES0a implemented 2026-12-12** (`kinetic_energy
 **LES1 implemented 2026-12-13** with the filter widths and the subgrid row
 of the ledger of LES0b (`[les]`: σ, WALE, Vreman, AMD, none,
 [gallery 479b](../gallery/les.md#les-subgrid)); the per-face blending field
-(D174) is still open. **LES2 to LES4 implemented 2026-12-13**: statistics over
+(D174) followed after LES8. **LES2 to LES4 implemented 2026-12-13**: statistics over
 homogeneous directions with spectra and correlations
 ([gallery 479c](../gallery/les.md#les-statistics)), DDES, IDDES, Δ_SLA and
 the shielded-sigma blend on SST ([gallery 479d](../gallery/les.md#les-hybrid)),
@@ -29,8 +29,15 @@ third-order SSP Runge–Kutta step with a projection per stage, measured
 against Crank–Nicolson ([gallery 479g](../gallery/les.md#les-time)); the
 IMEX variant is open. **LES8 in part, 2026-12-13**: the thermal-mixing
 T-junction ([gallery 479h](../gallery/les.md#les-tjunction)); the jet show
-case is open, and the kinetic-energy-preserving face value was not stable on
-the polyhedra of the T-junction (it runs with 10 % linear upwind). Stage LES0 started on the
+case is open. **D174 implemented 2026-12-13**: the per-face blending field
+(`[solver.momentum] blending`: `constant`, `mesh-quality`, `wiggle`,
+`mesh-quality-wiggle`, [gallery 479i](../gallery/les.md#les-blend)). The
+kinetic-energy-preserving face value had diverged on the polyhedra of the
+T-junction; the energy ledger put the source in the pressure part, the work
+of the least-squares pressure gradient on the cell velocities, not in the
+convection. With the Gauss pressure gradient, which the solver now sets for
+the kinetic-energy-preserving form on meshes with skewed faces, the
+T-junction runs without any linear upwind. Stage LES0 started on the
 maintainer's go of 2026-12-12; on 2026-12-12 the maintainer asked for the
 stages to be built one after the other in plan order. Method sources are the
 cited papers only (D201); other codes are not named.
@@ -72,7 +79,7 @@ is not KEP, and `central_blending` is one number for all faces.
 | D484 | Wall-modelled LES | The equilibrium thin boundary-layer ODE with an exchange point above the first cell and time filtering of its input (against the log-layer mismatch), on the same kernel as the thermal wall function D173; **and** the total-shear-stress-conserved correction of the near-wall subgrid viscosity (Liu, Xu & Huang 2024) as an option (LES5). A data-driven wall model waits for a licence check (D168). |
 | D485 | Validation runs | Tracked cloud background runs of at most 2 h on coarse meshes (3D Taylor–Green 64³, channel Re_τ 180 on about 0.5 M cells); no hand-over to the maintainer; fine meshes wait for hardware. |
 | D486 | Start | Requirements page into the integration branch, then LES0. |
-| D487 | Numerics rules (LES0a implemented: `kep` and the transient Rhie–Chow form; a cell-velocity correction after Mahesh et al. was tested in the diagnosis and not needed: the loss sat in the steady-size smoothing of D27) | `kep` face scheme (arithmetic face mean, no gradient correction, no bounding); the blending becomes a per-face field (D174: `constant`, `mesh-quality`, `wiggle`; never Ducros); the filter width is a mesh field with the cube root of the cell volume as reference, the rational length scale (Trias et al. 2025), the largest cell extent and the Scotti correction as options; the numerical dissipation of convection, time stepping and pressure coupling and the subgrid dissipation are reported per run from the ledger. |
+| D487 | Numerics rules (LES0a implemented: `kep` and the transient Rhie–Chow form; a cell-velocity correction after Mahesh et al. was tested in the diagnosis and not needed: the loss sat in the steady-size smoothing of D27. D174 implemented 2026-12-13 with the wiggle sensor and the Gauss pressure gradient for `kep` on skewed meshes) | `kep` face scheme (arithmetic face mean, no gradient correction, no bounding); the blending becomes a per-face field (D174: `constant`, `mesh-quality`, `wiggle`; never Ducros); the filter width is a mesh field with the cube root of the cell volume as reference, the rational length scale (Trias et al. 2025), the largest cell extent and the Scotti correction as options; the numerical dissipation of convection, time stepping and pressure coupling and the subgrid dissipation are reported per run from the ledger. |
 
 ## 3. Stages
 

@@ -4612,10 +4612,30 @@ evidence = [
   { kind = "contract", property = "diagnostics", case = "les_taylor_green_3d_kep", what = "kinetic_energy_preserving with another scheme, and rhie_chow = transient in a steady run, are refused (CASE004)", doc = "docs/cases/flow-keys.md#les-numerics" },
 ]
 gaps = [
-  "the kinetic-energy-preserving face value is not stable on polyhedra made from Gmsh tetrahedra: the T-junction LES (LES8) grew without bound within 0.15 s with rk3 and with Crank-Nicolson; it runs with 10 % linear upwind (central_blending 0.9)",
   "no viscous check yet: Taylor-Green at Re 1600 against the spectral reference and decaying isotropic turbulence follow with the subgrid models (LES1)",
   "the pressure part of the ledger still falls only with the first power of the time step, and the case is on a uniform hex mesh: perturbed polyhedra are not run",
   "not run on a GPU (ranks: bitwise with the LES rank case of LES6)",
+]
+
+[[feature]]
+id = "les.blend"
+area = "Turbulence"
+title = "Per-face convection blend and kinetic-energy-preserving LES on polyhedra (D174)"
+switch = "[solver.momentum] blending, blending_upwind, blending_skewness, blending_non_orthogonality, wiggle_threshold"
+decisions = ["D174", "D487"]
+model = false
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/flow.rs::a_sawtooth_takes_the_full_upwind_share", what = "the wiggle sensor takes the full upwind share on an odd-even sawtooth, none on a straight line or a smooth extremum, part on a sawtooth over a line, none below the noise threshold" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/simplec.rs::the_mesh_quality_field_follows_the_two_ramps", what = "the mesh-quality field is the larger of the skewness and non-orthogonality ramps on perturbed tetrahedra, the full central fraction on hexahedra" },
+  { kind = "contract", property = "bitwise", case = "les_taylor_green_3d_kep", what = "the per-face field holding the constant fraction (blending_upwind 0) gives the history of blending = constant bit for bit; the wiggle sensor at full strength leaves the energy loss of the smooth inviscid vortex unchanged (tools/check/les_blend.py)", doc = "docs/gallery/les.md#les-blend" },
+  { kind = "consistency", case = "les_tjunction_thermal_mixing", what = "kinetic-energy-preserving LES on 46 000 polyhedra from Gmsh tetrahedra: with the least-squares pressure gradient the pressure part of the ledger feeds kinetic energy (about -1.0 times the viscous dissipation over steps 80 to 100) and the run diverges at step 414; with the Gauss gradient, set by the solver on skewed meshes, the pressure part stays near zero and the run goes to t = 2.5 s without linear upwind", doc = "docs/gallery/les.md#les-blend" },
+]
+gaps = [
+  "the T-junction has no reference data; the stability is shown by the energy ledger only",
+  "the mesh-quality mode alone does not cure the T-junction (its faces are good: 99 % below skewness 0.17); its ramps are defaults, not tuned on a case with poor faces",
+  "the Gauss gradient uses the distance weights, not the 1/2 weights that make it exactly the negative transpose of the face divergence",
+  "momentum only: scalars and energy keep their single central_blending; the DES blending of Travin et al. is not built",
+  "not run on a GPU (the sensor is a shared kernel, CPU-tested only)",
 ]
 
 [[feature]]
@@ -4637,7 +4657,7 @@ gaps = [
   "the 32^3 runs reach the peak early (t 6.3 instead of 9) for sigma, Vreman and AMD; 64^3 sigma peaks at 0.0102 at t 5.5 and does not reproduce the DNS peak time; 128^3 waits for faster hardware",
   "the subgrid heat and scalar flux is a gradient diffusion at the turbulent Prandtl/Schmidt number of the scalar (0.85 default) with molecular walls; only smoke-checked (heat balance closes to 2e-9), no heated-channel check against DNS; species are still refused",
   "no dynamic procedure; the models run on the host (one gradient download per outer iteration); not on a GPU (LES6 covers ranks)",
-  "uniform hex meshes only; the per-face blending field D174 is not built",
+  "checked on uniform hex meshes; on polyhedra only in the T-junction show case (no reference data)",
 ]
 
 [[feature]]

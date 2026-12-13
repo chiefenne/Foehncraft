@@ -11,8 +11,8 @@
 //! algorithms (output, restart) reach the host.
 
 use super::{
-    BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3, CurvatureOps, Eps2, FlowDevice, FluxArgs,
-    KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs, MomentumRowArgs, ScalarFaceArgs,
+    BlendFaceArgs, BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3, CurvatureOps, Eps2, FlowDevice,
+    FluxArgs, KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs, MomentumRowArgs, ScalarFaceArgs,
     ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SstCellOps, TurbFaceOps, TwoFluidBufs,
     TwoFluidOp, VertexStencil, VofBufs, VofOp, WallCellOps, WallFaceOps, WallStatic, ZetaFCellOps,
 };
@@ -1113,6 +1113,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         for g in &a.grad_u {
             ins.extend(g.all());
         }
+        ins.extend(a.face_central);
         check(&outs, &ins)?;
         let args = e::MomentumFaceArgs {
             m: self.m,
@@ -1124,6 +1125,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             ub: self.r3(a.ub),
             blend: a.blend,
             central: a.central,
+            face_central: a.face_central.map_or(Raw::EMPTY, |b| self.r(b)),
             beta: a.beta,
             nonorth: a.nonorth,
             convection: a.convection,
@@ -1134,6 +1136,26 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             bf: self.r3(a.bf),
         };
         self.go::<e::MomentumFaces>(self.nf, &args)
+    }
+
+    fn blend_faces(&mut self, a: &BlendFaceArgs) -> Result<()> {
+        let mut ins: Vec<Buf> = a.u.all().into_iter().collect();
+        for g in &a.grad_u {
+            ins.extend(g.all());
+        }
+        ins.extend(a.base);
+        check(&[a.out], &ins)?;
+        let args = e::BlendFaceArgs {
+            m: self.m,
+            u: self.r3(a.u),
+            grad_u: self.rg(&a.grad_u),
+            base: a.base.map_or(Raw::EMPTY, |b| self.r(b)),
+            central: a.central,
+            upwind: a.upwind,
+            threshold: a.threshold,
+            out: self.r(a.out),
+        };
+        self.go::<e::BlendFaces>(self.nf, &args)
     }
 
     fn momentum_rows(&mut self, a: &MomentumRowArgs) -> Result<()> {

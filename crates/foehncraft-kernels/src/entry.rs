@@ -1003,6 +1003,8 @@ pub struct MomentumFaceArgs {
     pub blend: f64,
     /// Fraction of the bounded central scheme.
     pub central: f64,
+    /// Per-face central fraction (D174); empty: `central`.
+    pub face_central: Raw<f64>,
     /// β of its bounding.
     pub beta: f64,
     /// 1 with the non-orthogonal correction.
@@ -1043,6 +1045,7 @@ impl Entry for MomentumFaces {
                 mom_kind: a.m.mom_kind.get(),
                 blend: a.blend,
                 central: a.central,
+                face_central: a.face_central.get(),
                 beta: a.beta,
                 nonorth: a.nonorth,
                 convection: a.convection,
@@ -1055,6 +1058,53 @@ impl Entry for MomentumFaces {
             *a.bf.x.out().add(f) = b[0];
             *a.bf.y.out().add(f) = b[1];
             *a.bf.z.out().add(f) = b[2];
+        }
+    }
+}
+
+/// Arguments of [`BlendFaces`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct BlendFaceArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// Cell velocity.
+    pub u: Raw3,
+    /// Velocity gradient.
+    pub grad_u: RawGrad,
+    /// Central fraction per face before the sensor; empty: `central`.
+    pub base: Raw<f64>,
+    /// Central fraction where `base` is empty.
+    pub central: f64,
+    /// Fraction a full wiggle takes off.
+    pub upwind: f64,
+    /// Noise threshold relative to the speed.
+    pub threshold: f64,
+    /// Output: central fraction per face.
+    pub out: Raw<f64>,
+}
+
+/// The wiggle sensor of the per-face convection blend (D174,
+/// [`k::blend_face`]).
+pub struct BlendFaces;
+impl Entry for BlendFaces {
+    type Args = BlendFaceArgs;
+    const NAME: &'static str = "blend_faces";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &BlendFaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let inp = k::BlendInputs {
+                topo: a.m.topo(),
+                geo: a.m.geo(),
+                u: a.u.v(),
+                grad: a.grad_u.v(),
+                base: a.base.get(),
+                central: a.central,
+                upwind: a.upwind,
+                threshold: a.threshold,
+            };
+            *a.out.out().add(f) = k::blend_face(f, &inp);
         }
     }
 }

@@ -45,6 +45,7 @@ entries! {
     flow_limiter => e::Limiter,
     flow_mass_flux => e::MassFlux,
     flow_momentum_faces => e::MomentumFaces,
+    flow_blend_faces => e::BlendFaces,
     flow_momentum_rows => e::MomentumRows,
     flow_momentum_operator => e::MomentumOperator,
     flow_residual_scale => e::ResidualScale,

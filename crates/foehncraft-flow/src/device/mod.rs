@@ -178,6 +178,9 @@ pub struct MomentumFaceArgs {
     pub blend: f64,
     /// Fraction of the bounded central scheme.
     pub central: f64,
+    /// The per-face central fraction (D174) in place of `central` on the
+    /// interior faces; `None`: `central` everywhere.
+    pub face_central: Option<Buf>,
     /// β of its bounding.
     pub beta: f64,
     /// 1 with the non-orthogonal correction.
@@ -194,6 +197,25 @@ pub struct MomentumFaceArgs {
     pub cn: Buf,
     /// Output b_f per component.
     pub bf: Buf3,
+}
+
+/// Inputs of [`FlowDevice::blend_faces`] (the wiggle sensor of D174).
+#[derive(Debug, Clone, Copy)]
+pub struct BlendFaceArgs {
+    /// Cell velocity.
+    pub u: Buf3,
+    /// Velocity gradients.
+    pub grad_u: [Buf3; 3],
+    /// Central fraction per face before the sensor; `None`: `central`.
+    pub base: Option<Buf>,
+    /// Central fraction where `base` is `None`.
+    pub central: f64,
+    /// Fraction of the central part a full wiggle takes off.
+    pub upwind: f64,
+    /// Noise threshold relative to the larger speed of the two cells.
+    pub threshold: f64,
+    /// Output: central fraction per face.
+    pub out: Buf,
 }
 
 /// Time terms of a momentum row.
@@ -1370,6 +1392,9 @@ pub trait FlowDevice {
     fn mass_flux(&mut self, a: &FluxArgs, out: Buf) -> Result<()>;
     /// Momentum face coefficients.
     fn momentum_faces(&mut self, a: &MomentumFaceArgs) -> Result<()>;
+    /// The per-face central fraction of the momentum convection with the
+    /// wiggle sensor (D174, kernels `blend_face`).
+    fn blend_faces(&mut self, a: &BlendFaceArgs) -> Result<()>;
     /// Momentum rows.
     fn momentum_rows(&mut self, a: &MomentumRowArgs) -> Result<()>;
     /// Spatial operator of the momentum equations with the coefficients

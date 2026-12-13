@@ -11,11 +11,13 @@
 # jet carries half the mass flow of the main pipe and bends into it. The
 # temperature is passive (no buoyancy; Pr = 1). The σ subgrid model with
 # its subgrid heat flux, divergence-free synthetic eddies at 5 % intensity
-# on the main inlet, central convection with 10 % linear upwind (the
-# kinetic-energy-preserving form grew without bound on these polyhedra
-# within 0.15 s, with rk3 and with Crank–Nicolson) and the explicit
-# Runge–Kutta step (Δt = 0.5 ms, Courant number about 0.5) on about 46 000
-# polyhedra. The time statistics from t = 1 s give the mean and the rms of
+# on the main inlet, the kinetic-energy-preserving convection (no linear
+# upwind) and the explicit Runge–Kutta step (Δt = 0.5 ms, Courant number
+# about 0.5) on about 46 000 polyhedra. On these skewed faces the solver
+# gives the kinetic-energy-preserving convection the Gauss pressure
+# gradient (D174, a note in the log): with the least-squares gradient the
+# pressure did work on the cell velocities and the run diverged at step
+# 414. The time statistics from t = 1 s give the mean and the rms of
 # the temperature, the measure of thermal fatigue of the pipe wall.
 # 5 000 steps, about 45 minutes on 4 cores; tools/check/les_tjunction.py
 # makes the mesh, checks the heat balance and draws the gallery pictures.
@@ -76,7 +78,7 @@ tolerance = 1e-6
 [solver.momentum]
 tolerance = 1e-8
 scheme = "central"
-central_blending = 0.9          # 10 % linear upwind: KEP is not stable on these polyhedra
+kinetic_energy_preserving = true   # with the Gauss pressure gradient (automatic here, D174)
 
 [les]
 model = "sigma"
