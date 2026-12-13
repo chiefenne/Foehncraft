@@ -955,8 +955,10 @@ dissipation; both off by default, so no existing result changes
 **Large-eddy simulation: `[les]`** (step 37, LES1, D481). An equation-free
 subgrid viscosity from the resolved velocity gradient and the filter width,
 added to the face viscosity of the momentum rows every outer iteration;
-transient laminar cases only, one rank, no regions, multiphase, all-speed
-form, energy, species or scalars yet (LES001)
+transient laminar cases only, no regions, multiphase, all-speed form or
+species yet (LES001). Energy and passive scalars get a subgrid flux
+ν_sgs/Pr_t with the `turbulent_prandtl` of the scalar (0.85 by default;
+walls conduct molecularly). Several ranks give the bits of one rank (LES6)
 ([gallery 479b](../gallery/les.md#les-subgrid),
 [recipe 479b](../recipes/les.md#les-subgrid)).
 
@@ -970,6 +972,25 @@ Output: cell fields `nu_sgs` (m²/s), `filter_width` (m) and
 `sgs_viscosity_ratio` (ν_sgs/ν); the column `subgrid_dissipation` (W) of
 `balance.csv` and `result.json`, the part of the viscous dissipation that the
 subgrid viscosity makes.
+
+<a id="les-wall-model"></a>
+**Wall-modelled LES: `[les.wall_model]`** (step 37, LES5, D484). The wall
+stress of the walls from the equilibrium wall model, U⁺(h⁺) = ∫ dy⁺/(1 +
+κ y⁺ D), D = (1 − e^{−y⁺/A})², κ 0.41, A 17, with the velocity of the
+exchange cell; it enters as the wall-face viscosity ρ u_τ² d_n/|u_t,P| of
+the wall cell. One rank only (LES001)
+([gallery 479f](../gallery/les.md#les-wall-model),
+[recipe 479f](../recipes/les.md#les-wall-model)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `les.wall_model.boundaries` | every wall | the walls of the model |
+| `les.wall_model.exchange_layer` | 3 | the cell layer of the exchange point along the wall normal (1 = the wall cell; the walk crosses the face opposite to the one it came through, on hex meshes) |
+| `les.wall_model.time_filter` | 0 | the time scale T (s) of the exponential filter of the exchange velocity, ε = Δt/T, once per step; 0: none |
+| `les.wall_model.tssc` | false | the total-shear-stress-conserved correction (after Liu, Xu & Huang 2024, in our form): ν_sgs of the cells up to the exchange layer set so that the time-averaged (ν + ν_sgs) dU/dy − ⟨u'v'⟩ runs linearly from the mean wall stress to the total stress of the cell above, held between 0 and κ⟨u_τ⟩y |
+| `les.wall_model.tssc_average` | 100 Δt | the time scale (s) of the running averages of the correction |
+
+The wall forces of `forces.csv` carry the modelled wall stress.
 
 <a id="les-hybrid"></a>
 **Hybrid RANS-LES: `[turbulence.hybrid]`** (step 37, LES3, D482). An option

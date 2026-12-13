@@ -8,14 +8,22 @@ valid and are scheduled here). **LES0a implemented 2026-12-12** (`kinetic_energy
 **LES1 implemented 2026-12-13** with the filter widths and the subgrid row
 of the ledger of LES0b (`[les]`: σ, WALE, Vreman, AMD, none,
 [gallery 479b](../gallery/les.md#les-subgrid)); the per-face blending field
-(D174) and the subgrid scalar flux are still open. **LES2 to LES4 implemented 2026-12-13**: statistics over
+(D174) is still open. **LES2 to LES4 implemented 2026-12-13**: statistics over
 homogeneous directions with spectra and correlations
 ([gallery 479c](../gallery/les.md#les-statistics)), DDES, IDDES, Δ_SLA and
 the shielded-sigma blend on SST ([gallery 479d](../gallery/les.md#les-hybrid)),
 synthetic inflow turbulence, divergence-free eddies and SEM
 ([gallery 479e](../gallery/les.md#les-inflow)). Open from these stages: the
 stop on statistics convergence, a grey-area case, the precursor mapping and
-the anisotropic DFSEM. Stage LES0 started on the
+the anisotropic DFSEM. **LES5 implemented 2026-12-13**: the equilibrium
+wall model with the exchange point, the time filter and our form of the
+total-shear-stress-conserved correction (`[les.wall_model]`,
+[gallery 479f](../gallery/les.md#les-wall-model)); the thermal wall model
+(D172 `kays-crawford-hp`, D173 `integrated`) and the heated channel are not
+built yet. **LES6 in part, 2026-12-13**: `[les]` on ranks, bitwise against
+one rank and through a restart, and the subgrid heat and scalar flux at the
+turbulent Prandtl number (energy and passive scalars); the GPU kernels, the
+wall model, the hybrid models and synthetic inflow on ranks are open. Stage LES0 started on the
 maintainer's go of 2026-12-12; on 2026-12-12 the maintainer asked for the
 stages to be built one after the other in plan order. Method sources are the
 cited papers only (D201); other codes are not named.

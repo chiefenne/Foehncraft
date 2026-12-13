@@ -3527,7 +3527,13 @@ impl Flow {
             let coupling = self
                 .turbulence
                 .as_ref()
-                .map(|t| t.scalar_coupling(self.dev.as_ref()));
+                .map(|t| t.scalar_coupling(self.dev.as_ref()))
+                // (large-eddy simulation: the subgrid flux, step 37)
+                .or_else(|| {
+                    self.les
+                        .as_ref()
+                        .and_then(|l| l.scalar_coupling(self.dev.as_ref()))
+                });
             // thermal radiation without solid regions (BFB-3a): the sources
             // of the running mean into the energy rows before the solve
             if let Some(mut r) = self.radiation.take() {

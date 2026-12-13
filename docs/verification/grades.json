@@ -3373,6 +3373,80 @@
    "range": {}
   },
   {
+   "id": "les.subgrid",
+   "title": "Large-eddy simulation with equation-free subgrid models: sigma, WALE, Vreman, AMD (LES1)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the 32^3 runs reach the peak early (t 6.3 instead of 9) for sigma, Vreman and AMD; 64^3 sigma peaks at 0.0102 at t 5.5 and does not reproduce the DNS peak time; 128^3 waits for faster hardware",
+    "the subgrid heat and scalar flux is a gradient diffusion at the turbulent Prandtl/Schmidt number of the scalar (0.85 default) with molecular walls; only smoke-checked (heat balance closes to 2e-9), no heated-channel check against DNS; species are still refused",
+    "no dynamic procedure; the models run on the host (one gradient download per outer iteration); not on a GPU (LES6 covers ranks)",
+    "uniform hex meshes only; the per-face blending field D174 is not built"
+   ],
+   "range": {}
+  },
+  {
+   "id": "les.statistics",
+   "title": "LES statistics over homogeneous directions: plane profiles, spectra and two-point correlations (LES2)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "band not met: U+ lies 1.5 to 2.24 above the log law between y+ 30 and 100 (band 2), the shift of a coarse LES with a 10 % low wall stress",
+    "homogeneous averaging needs equally spaced lines of cells (structured hex meshes); no stop on statistics convergence with a JSON verdict yet",
+    "the full channel run (81 min) is outside the cloud check budget: the check script runs t 0..6 and reads a full run with --output"
+   ],
+   "range": {}
+  },
+  {
+   "id": "les.hybrid",
+   "title": "Hybrid RANS-LES on k-omega SST: DDES, IDDES, shear-layer-adapted length, shielded-sigma stress blend (LES3)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "gaps written"
+   ],
+   "gaps": [
+    "Delta_SLA and shielded-sigma have smoke runs only: no free shear layer or backward-facing step against the grey area yet",
+    "Delta_SLA and the shielded blend are computed on the host every outer iteration; not on a GPU or on ranks (LES6)",
+    "no synthetic turbulence at a RANS-LES interface"
+   ],
+   "range": {}
+  },
+  {
+   "id": "les.synthetic-inflow",
+   "title": "Synthetic inflow turbulence at velocity inlets: divergence-free eddies and the synthetic-eddy method (LES4)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "the divergence-free method is our own vector-potential construction; the anisotropic DFSEM of Poletto, Craft & Revell (2013) is not built (its divergence-free property holds for isotropic stresses only in our form)",
+    "uniform Reynolds stresses and length scale over the inlet: no profiles from a table or a RANS solution yet",
+    "no check of the development length behind the inlet against a channel or boundary-layer reference; no mapping from a periodic precursor run; not on ranks or GPU"
+   ],
+   "range": {}
+  },
+  {
+   "id": "les.wall-model",
+   "title": "Wall-modelled LES: equilibrium wall model with an exchange point, time filter and total-shear-stress-conserved correction (LES5)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no thermal wall model (D172/D173): walls of a wall-modelled LES conduct heat molecularly, which is wrong on such meshes",
+    "TSSC is our form after Liu, Xu & Huang (2024) (per-column running averages, a linear total stress), not their exact procedure",
+    "the columns walk through opposite faces (hexahedra, prisms); not on several ranks or GPU; the filter and TSSC averages start again after a restart",
+    "checked on the plane channel only; no separated flow"
+   ],
+   "range": {}
+  },
+  {
    "id": "fog.qmom",
    "title": "Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)",
    "grade": "partial",

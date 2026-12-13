@@ -12,6 +12,7 @@ keys on the [key page](../cases/flow-keys.md#les-numerics)).
 | 479c | [A wall-resolved channel LES and its statistics over the homogeneous planes](#les-statistics) | LES2 | `[output.statistics] homogeneous`, `spectra`; `statistics_profile.csv`, `statistics_spectra_<axis>.csv`, `statistics_correlation_<axis>.csv`; `tools/check/les_statistics.py` |
 | 479d | [Hybrid RANS-LES of a channel at Re_τ 1 000: DDES and IDDES](#les-hybrid) | LES3 (D482) | `[turbulence.hybrid]` (`model` ddes, iddes, shielded-sigma; `length` max-extent, sla), fields `les_region`, `hybrid_length`; `tools/check/les_hybrid.py` |
 | 479e | [Synthetic turbulence at a velocity inlet](#les-inflow) | LES4 | `[[synthetic_inflow]]` (`reynolds_stress`, `length_scale`, `method` divergence-free, sem; `eddies`, `seed`), LES002; `tools/check/les_inflow.py` |
+| 479f | [Wall-modelled LES of a channel at Re_τ 1 000](#les-wall-model) | LES5 (D484) | `[les.wall_model]` (`boundaries`, `exchange_layer`, `time_filter`, `tssc`, `tssc_average`), LES001; `tools/check/les_wall_model.py` |
 
 ---
 
@@ -296,3 +297,67 @@ refusals, both methods; `--figure PREFIX` draws these pictures); case
   a table or a RANS solution), the mapping from a periodic precursor run, the
   anisotropic DFSEM, a check of the
   development length in a channel or boundary layer, ranks and GPU (LES6).
+
+---
+
+<a id="les-wall-model"></a>
+## 479f. Wall-modelled LES of a channel at Re_τ 1 000
+
+<img src="../figures/gallery/les_wmles_channel_fields.png" alt="Two colour maps of the streamwise velocity in the wall-modelled channel LES at Re_tau 1000. Top, the plane parallel to the wall at the exchange point (y = 0.21 half-heights): elongated streaks of fast and slow fluid along the flow. Bottom, a cross-section at constant z: slow fluid near both walls and large turbulent bulges of faster fluid in the core, on a coarse uniform mesh." width="1920" height="1472">
+
+<img src="../figures/gallery/les_wmles_channel_profiles.png" alt="Left, U+ against y+ on a logarithmic axis: the equilibrium wall model (blue, Re_tau 1016) and the wall model with the TSSC correction (green, Re_tau 1004) lie on or just below the log law 2.5 ln y+ + 5.5 from y+ 40 to 1000; without a wall model (red, Re_tau 623) the profile lies about 13 units above it. A dashed line marks the exchange point at y+ 210. Right, the resolved rms of u against y over the half-height for the three runs, from about 2.8 at the wall cell to 0.8 at the centre; the TSSC run dips to 1.6 at the exchange layer." width="1920" height="736">
+
+When the cells at the wall are hundreds of wall units tall, an LES cannot
+resolve the wall layer, and the velocity gradient at the wall gives far too
+low a wall stress. `[les.wall_model]` gives the wall stress from a wall
+model instead ([D484](../requirements/step37-les-scale-resolving.md#2-decisions)):
+
+- the equilibrium wall model: the mixing-length ODE of the stress-constant
+  layer with van Driest damping, U⁺(y⁺) = ∫ dy⁺ / (1 + κ y⁺ D),
+  D = (1 − e^(−y⁺/A))², κ = 0.41, A = 17, solved for u_τ by a safeguarded
+  Newton iteration on the velocity of a cell away from the wall;
+- the exchange point: the velocity is taken from the `exchange_layer`-th
+  cell of the column above each wall face (3 here), not from the wall cell,
+  against the log-layer mismatch of Kawai & Larsson (2012);
+- an optional exponential time filter of that velocity (`time_filter`, the
+  filter time) after Yang, Park & Moin (2017);
+- `tssc = true`: our form of the total-shear-stress-conserved correction of
+  Liu, Xu & Huang (2024). Running time averages per column give the total
+  stress, linear from the wall stress to the LES stress at the top of the
+  layer, and the subgrid viscosity below the exchange point is set so that
+  resolved plus modelled stress make it up.
+
+The wall stress enters as the viscosity of the wall face, so the momentum
+equation, the force report and the ledger see it without a special path.
+
+The channel at Re_τ ≈ 1 000 (Re_b = 40 000) on 32 × 24 × 24 uniform cells
+(Δx⁺ ≈ 200, Δy⁺ ≈ 85, Δz⁺ ≈ 130), σ model, statistics from t = 80 to 160
+(about 26 minutes per run on four cores). U⁺ uses the u_τ of the wall force:
+
+| Run | Re_τ (Dean 1 016) | U⁺ against the log law, 150 < y⁺ < 600 |
+|---|---|---|
+| equilibrium wall model | 1 016 (+0 %) | within 0.69 (mean −0.64) |
+| wall model + TSSC | 1 004 (−1 %) | within 0.69 (mean −0.44) |
+| no wall model | 623 (−39 %) | 12.9 above |
+
+Both wall-modelled runs hit Dean's wall stress and follow the log law. TSSC
+lifts the outer profile by 0.2 towards the log law; its resolved u_rms dips
+at the exchange layer, where the corrected subgrid viscosity damps the
+resolved motion. Without a wall model the same mesh misses the wall stress
+by 39 %, and the profile lies 13 units too high.
+
+Run `python3 tools/check/les_wall_model.py` (kernel tests, two refusals and
+short runs with and without TSSC, about 1 minute after the build);
+`--output WM_DIR TSSC_DIR NOWM_DIR` checks full runs against the bands
+(Re_τ within 15 % of Dean, U⁺ within 2 of the log law) and `--figure PREFIX`
+draws these pictures. Case
+[`les_channel_wmles_re1000.toml`](../cases/flow.md#transient-flow), recipe
+[479f](../recipes/les.md#les-wall-model), keys on the
+[key page](../cases/flow-keys.md#les-wall-model).
+
+* **Not yet.** The thermal wall model (D172/D173: wall heat flux from the
+  temperature at the exchange point; walls conduct molecularly for now), a
+  check on a separated flow, columns on general meshes (they walk through
+  opposite faces of hexahedra and prisms), the wall model on several ranks
+  and GPU, the filter and TSSC averages kept in the restart file (they start
+  again after a restart).

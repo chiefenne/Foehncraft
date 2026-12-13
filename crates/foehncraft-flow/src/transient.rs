@@ -839,6 +839,9 @@ impl Transient {
         }
         let ew = 1.0 - theta;
         if ew != 0.0 {
+            // the subgrid viscosity of uⁿ (LES): from the gradients of the
+            // end of the last step, so a restart continues bitwise
+            crate::les::update(fl, self.clock.step, dt)?;
             // R(uⁿ) with the old flux, gradients and boundary values
             let m = fl.relative_flux(f.mass_flux)?;
             fl.momentum_assembly_faces(m)?;

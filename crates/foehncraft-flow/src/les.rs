@@ -131,9 +131,6 @@ fn refused(case: &FlowCase) -> Option<&'static str> {
     if !case.turbulence.is_laminar() {
         return Some("a turbulence model (`[turbulence]`; hybrid RANS-LES comes in stage LES3)");
     }
-    if case.run.ranks.iter().any(|&r| r > 1) {
-        return Some("several ranks ([run] ranks; stage LES6)");
-    }
     if !case.regions.is_empty() {
         return Some("regions (conjugate heat transfer, several fluids, porous regions)");
     }
@@ -143,10 +140,8 @@ fn refused(case: &FlowCase) -> Option<&'static str> {
     if crate::compressible::wanted(case) {
         return Some("the all-speed form");
     }
-    if case.energy.is_some() || case.species.is_some() || !case.scalars.is_empty() {
-        return Some(
-            "energy, species or passive scalars (the subgrid scalar flux comes in a later stage)",
-        );
+    if case.species.is_some() {
+        return Some("species (their subgrid flux comes in a later stage)");
     }
     None
 }
@@ -185,6 +180,12 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         }
     }
     if let Some(w) = &c.wall_model {
+        if case.run.ranks.iter().any(|&r| r > 1) {
+            return Err(bad(
+                "les.wall_model",
+                "the wall model does not work with several ranks yet (its columns cross the parts)",
+            ));
+        }
         crate::les_wall::validate(case, w)?;
     }
     Ok(())
@@ -265,6 +266,14 @@ pub struct Les {
     constant: f64,
     delta: Vec<f64>,
     wall: Option<crate::les_wall::WallModel>,
+    /// A cell buffer for the halo values of ν_sgs on ranks (LES6).
+    halo: Option<crate::device::Buf>,
+    /// 1 on the wall faces (per boundary face): the scalars keep their
+    /// molecular diffusivity there.
+    wall_mask: Vec<f64>,
+    /// The device buffers of the scalar coupling: the laminar face
+    /// viscosity and the wall mask.
+    coupling: Option<(crate::device::Buf, crate::device::Buf)>,
 }
 
 impl Les {
@@ -278,6 +287,20 @@ impl Les {
             return Ok(None);
         };
         let kernel = c.model.kernel();
+        let ni = mesh.n_interior_faces();
+        let mut wall_mask = vec![0.0; d.n_faces - d.n_interior];
+        for b in &mesh.boundaries {
+            if matches!(
+                case.boundary.get(&b.name),
+                Some(crate::bc::BoundaryCondition::Wall { .. })
+            ) {
+                for f in b.range() {
+                    if let Some(m) = wall_mask.get_mut(f - ni) {
+                        *m = 1.0;
+                    }
+                }
+            }
+        }
         let wall = match &c.wall_model {
             Some(w) => {
                 let mut faces = Vec::new();
@@ -304,7 +327,27 @@ impl Les {
                 .unwrap_or_else(|| kernel.map_or(0.0, sgs::default_constant)),
             delta: filter_width(d, c.filter_width),
             wall,
+            halo: None,
+            wall_mask,
+            coupling: None,
         }))
+    }
+
+    /// The coupling of the energy equation and the passive scalars to the
+    /// subgrid viscosity: the subgrid flux ρ ν_sgs/Pr_sgs ∇φ with Pr_sgs
+    /// the `turbulent_prandtl` of the scalar (0.85 by default), walls
+    /// molecular. `None` before the first update.
+    pub(crate) fn scalar_coupling(
+        &self,
+        dev: &dyn crate::device::FlowDevice,
+    ) -> Option<crate::scalar::TurbCoupling> {
+        self.coupling.map(|(mu, wall)| crate::scalar::TurbCoupling {
+            mu,
+            mu_eff: dev.face_viscosity(),
+            wall,
+            y_plus: None,
+            y_floor: 0.0,
+        })
     }
 
     /// The wall model: wall faces and the shortest column.
@@ -371,6 +414,22 @@ pub fn update(fl: &mut crate::simplec::Flow, step: usize, dt: f64) -> Result<()>
             wall_mu = w.update(d, &u, &ub, &nul, &rho, &mut nu, step, dt);
         }
     }
+    // on ranks (LES6): the halo cells take the ν_sgs of their owners, so
+    // the face values are bitwise those of one rank
+    if fl.dev.comm().is_some() {
+        let b = match fl.les.as_ref().and_then(|l| l.halo) {
+            Some(b) => b,
+            None => {
+                let b = fl.dev.alloc(nu.len())?;
+                if let Some(l) = fl.les.as_mut() {
+                    l.halo = Some(b);
+                }
+                b
+            }
+        };
+        fl.dev.upload(b, &nu)?;
+        nu = fl.dev.download_with_halo(b)?;
+    }
     let d = &fl.disc;
     let (ni, nf) = (d.n_interior, d.n_faces);
     let mut mu_sgs = vec![0.0; nf];
@@ -387,6 +446,28 @@ pub fn update(fl: &mut crate::simplec::Flow, step: usize, dt: f64) -> Result<()>
     let mu: Vec<f64> = (0..nf).map(|f| fl.phys.mu_at(f) + mu_sgs[f]).collect();
     let target = fl.dev.face_viscosity();
     fl.dev.upload(target, &mu)?;
+    // the laminar face viscosity and the wall mask of the scalar coupling
+    let lam: Vec<f64> = (0..nf).map(|f| fl.phys.mu_at(f)).collect();
+    let (bl, _) = match fl.les.as_ref().and_then(|l| l.coupling) {
+        Some(c) => c,
+        None => {
+            let bl = fl.dev.alloc(nf)?;
+            let bw = fl.dev.alloc(nf - ni)?;
+            let mask = fl
+                .les
+                .as_ref()
+                .map(|l| l.wall_mask.clone())
+                .unwrap_or_default();
+            fl.dev.upload(bw, &mask)?;
+            if let Some(l) = fl.les.as_mut() {
+                l.coupling = Some((bl, bw));
+            }
+            (bl, bw)
+        }
+    };
+    fl.dev.upload(bl, &lam)?;
+    // the own cells (the halo entries only served the faces)
+    nu.truncate(fl.disc.n_cells);
     let ratio: Vec<f64> = (0..nu.len())
         .map(|c| {
             let nul = fl.phys.mu / fl.phys.rho_at(c);

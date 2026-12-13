@@ -11,6 +11,7 @@ simulation (step 37; keys on the
 | 479c | [Average an LES over its homogeneous directions](#les-statistics) |
 | 479d | [Run a hybrid RANS-LES on k-ω SST](#les-hybrid) |
 | 479e | [Feed turbulence into an LES through a velocity inlet](#les-inflow) |
+| 479f | [Run a wall-modelled LES on a mesh that does not resolve the wall layer](#les-wall-model) |
 
 ---
 
@@ -81,8 +82,10 @@ every = 4                    # balance.csv gets the column subgrid_dissipation
 ```
 
 - `[les]` needs a transient, laminar case (no `[turbulence]`; hybrid
-  RANS-LES comes with LES3), one rank, no regions, no multiphase model, no
-  all-speed form, and for now no energy, species or scalars (LES001).
+  RANS-LES is `[turbulence.hybrid]`), no regions, no multiphase model, no
+  all-speed form and for now no species (LES001). Energy and passive
+  scalars work, with a subgrid flux at their turbulent Prandtl number, and
+  several ranks give the same bits as one.
 - σ is the default: it vanishes at walls with the right y³ and in pure shear,
   so a wall-resolved LES needs no damping function. WALE is closest in time on
   the Taylor–Green vortex; Vreman and AMD are there for comparison.
@@ -191,3 +194,39 @@ seed = 2026
   ([479c](#les-statistics)).
 - `python3 tools/check/les_inflow.py` runs both methods and prints PASS or
   FAIL per step.
+
+---
+
+<a id="les-wall-model"></a>
+## 479f. Run a wall-modelled LES on a mesh that does not resolve the wall layer
+
+**Add `[les.wall_model]` to an LES whose first cells are far above the
+viscous sublayer; read the wall stress from the wall forces.**
+
+```toml
+[les]
+model = "sigma"
+
+[les.wall_model]
+exchange_layer = 3           # the exchange point in the third cell from the wall
+# boundaries = ["bottom"]    # default: every wall
+# time_filter = 0.5          # s: filter the exchange velocity
+# tssc = true                # total-shear-stress-conserved correction below it
+# tssc_average = 5.0         # s: time scale of its averages
+```
+
+- Size the cells for the outer layer: in a channel at Re_τ 1 000, 32 × 24 ×
+  24 uniform cells (Δx⁺ 200, Δy⁺ 85) give the wall stress of Dean's
+  correlation ([479f](../gallery/les.md#les-wall-model)). Keep the exchange
+  point in the log layer (y⁺ above about 50, y below about 0.3 δ).
+- The exchange layer is found by walking along the wall normal from cell to
+  cell; on hex meshes this is exact, on other cells the walk stops where no
+  face lies within 45° of the normal.
+- The wall stress is in `forces.csv`; the velocity gradient at the wall of
+  a wall-modelled run is not the wall stress.
+- The wall model runs on one rank only for now (LES001). Walls of a
+  wall-modelled LES with energy conduct heat molecularly: the thermal wall
+  model is not built yet, so wall heat fluxes are wrong on such meshes.
+- `python3 tools/check/les_wall_model.py` runs the kernel tests, two
+  refusals and short channel runs, and with `--output` reads full runs.
+

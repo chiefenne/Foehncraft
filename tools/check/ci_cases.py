@@ -150,6 +150,8 @@ FLOW = {
         "les_channel_re180",
         # the channel at Re_tau 1000 with IDDES on SST (step 37, LES3): its first 10 of 160 time units
         "les_channel_iddes_re1000",
+        # the wall-modelled channel at Re_tau 1000 (step 37, LES5): its first 10 of 160 time units
+        "les_channel_wmles_re1000",
         # synthetic turbulence at an inlet, divergence-free eddies (step 37, LES4; about one minute)
         "les_synthetic_inflow_box",
         # a shock rolls up a cylinder of hydrogen (step 33, stage AS7; eight minutes)
@@ -256,6 +258,7 @@ ARGS = {
     # the channel LES (LES2): 200 of its 4000 steps; the statistics start at t = 5
     F + "les_channel_re180.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
     F + "les_channel_iddes_re1000.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
+    F + "les_channel_wmles_re1000.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
     F + "spray_g_g1.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_g_g1_grid_aligned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_g_g1_grid_turned.toml": ["--set", "time.end_time=1e-4"],

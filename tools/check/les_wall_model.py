@@ -115,11 +115,16 @@ def short(name, extra):
 
 
 def summary(folder):
+    """The profile in wall units of the u_tau of the wall force (the
+    gradient at the wall of a wall-modelled run is not the wall stress)."""
     c = channel(folder, NU)
-    log = [x for x in c["profile"] if 150 < x["yp"] < 600]
-    off = max(abs(x["up"] - (2.5 * math.log(x["yp"]) + 5.5)) for x in log)
-    mean = sum(x["up"] - (2.5 * math.log(x["yp"]) + 5.5) for x in log) / len(log)
-    return c, off, mean, wall_re_tau(folder)
+    rt = wall_re_tau(folder)
+    ut = rt * NU
+    prof = [(x["y"] * ut / NU, x["up"] * c["u_tau"] / ut) for x in c["profile"]]
+    log = [(yp, up) for yp, up in prof if 150 < yp < 600]
+    off = max(abs(up - (2.5 * math.log(yp) + 5.5)) for yp, up in log)
+    mean = sum(up - (2.5 * math.log(yp) + 5.5) for yp, up in log) / len(log)
+    return c, off, mean, rt
 
 
 def bands(wm, tssc, nowm):
@@ -157,7 +162,7 @@ def figure(wm, tssc, nowm, prefix):
     yy = np.logspace(1, 3.1, 100)
     ax[0].semilogx(yy, 2.5 * np.log(yy) + 5.5, "k:", lw=1.4, label="2.5 ln y+ + 5.5")
     ax[0].axvline(2.5 * 2 / 24 * DEAN_RE_TAU, color="0.5", lw=0.8, ls="--")
-    ax[0].text(2.5 * 2 / 24 * DEAN_RE_TAU * 1.05, 6, "exchange point", fontsize=8, color="0.4")
+    ax[0].text(2.5 * 2 / 24 * DEAN_RE_TAU * 1.05, 27, "exchange point", fontsize=8, color="0.4")
     ax[0].set_xlabel("y+ (with u_tau of the wall force)")
     ax[0].set_ylabel("U+")
     ax[0].set_title(f"Mean velocity (Dean: Re_tau {DEAN_RE_TAU:.0f})")
@@ -175,7 +180,7 @@ def figure(wm, tssc, nowm, prefix):
     cents, data = read_cells(str(Path(wm) / "fields.vtkhdf"), ["velocity_x", "sgs_viscosity_ratio"])
     xa, za, g1, _ = plane(cents, data["velocity_x"], axis=1, at=0.21)
     xb, yb, g2, _ = plane(cents, data["velocity_x"], axis=2, at=1.3)
-    fig, ax = plt.subplots(2, 1, figsize=(12, 7.0), dpi=160)
+    fig, ax = plt.subplots(2, 1, figsize=(12, 9.2), dpi=160, gridspec_kw={"height_ratios": [math.pi, 2.0]}, constrained_layout=True)
     for a, (xx, yv, g, title, ylab) in zip(
         ax,
         (
@@ -189,7 +194,6 @@ def figure(wm, tssc, nowm, prefix):
         a.set_xlabel("x")
         a.set_ylabel(ylab)
         fig.colorbar(im, ax=a, shrink=0.85, pad=0.01)
-    fig.tight_layout()
     fig.savefig(f"{prefix}_fields.png")
     plt.close(fig)
 

@@ -91,8 +91,9 @@ def table(path):
                 names.append(m.group(1))
             elif line.startswith("#") or not line.strip():
                 continue
-            elif not names:
-                names = [c.strip() for c in line.split(",")]
+            elif not line.lstrip()[:1].isdigit() and line.lstrip()[:1] not in "-+.":
+                # a header line: the names, unless the preamble gave them
+                names = names or [c.strip() for c in line.split(",")]
             else:
                 rows.append(dict(zip(names, (float(v) for v in line.split(",")))))
     return rows
