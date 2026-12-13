@@ -841,12 +841,12 @@ the mass flow that evaporates; a run stops when the flow residuals are
 below the tolerance, `dTsat` below 10⁻⁶ K and `NetMass` below the
 tolerance.
 
-**What this version does not do.** The wick stays saturated: no dry-out
-front, no partly filled pores, no change of the meniscus radius with the
-load (the next stage; the capillary use above is its criterion). Steady
-and laminar only, no gravity (a pipe against gravity needs the hydrostatic
-pressure of the liquid in the capillary balance), no restart, CPU,
-one process. The pressure of the vapour acts on the saturation
+**What this version does not do.** Steady and laminar only, no restart,
+one process. The wick here stays saturated (its capillary use is far below
+1); a wick that cannot hold the liquid dries out ([396h](#heat-pipe-dryout)),
+and a pipe against gravity takes the hydrostatic head
+([396g](#heat-pipe-tilt)). The case runs on the GPU backend too (stage HP9;
+the GPU check passed on a Colab GPU). The pressure of the vapour acts on the saturation
 temperature through the energy solve of the next outer iteration (no
 relaxation needed here; `pressure_relaxation` is there for pipes whose
 vapour pressure drop is large against their temperature differences). No non-condensable
@@ -906,7 +906,7 @@ load, equal and opposite: the heat the liquid carries from one layer into
 the other is not listed per region yet. The correction for
 non-orthogonal faces is not applied at the faces of the phase-change
 interface (slightly skew at the half circles). The limits of the flat
-pipe above apply (saturated wick, steady, laminar, no gravity). The mass
+pipe above apply (steady, laminar, one process). The mass
 flux in the picture is ρ u_n of the vapour cell at the surface.
 
 ```

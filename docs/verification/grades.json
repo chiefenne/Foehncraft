@@ -1024,7 +1024,8 @@
    "gaps": [
     "no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh",
     "HP7 dry-out: one Brooks-Corey curve with textbook lambda = 2, not a measured p_c(s) of a screen or powder; the wick conductivity does not fall when it drains; no hysteresis between draining and wetting; steady only (the time to dry out is not resolved); the permeability floor shows in a strongly dried pipe (60 degrees: mean evaporator 88.5 / 90.8 / 92.2 C at floors 1e-3 / 1e-4 / 1e-5); a pipe whose evaporator dries completely converges slowly (90 degrees: not converged in 4000 iterations); no measured dry-out",
-    "steady and laminar only, no restart, CPU, one process",
+    "steady and laminar only, no restart, one process",
+    "HP9 GPU: tools/check/heat_pipe_gpu.py --gpu passed on a Colab GPU (maintainer's report, 2026-12-13), but its CPU-GPU differences and run times were not kept: no recorded numbers, no speed-up; the porous and interface rows go through host vectors once per outer iteration (a transfer per iteration, no device kernels)",
     "HP6: one reference density per closed part, the volume mean at the start; the head of a tilted pipe is checked against a hand calculation, not against a measured pipe at several tilts; the capillary limit with gravity assumes a head that does not change with the load and pressure drops that scale with it",
     "the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop",
     "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas; boiling in the wick is a limit (HP8), not modelled",
@@ -2322,7 +2323,7 @@
     "axes turned against the mesh axes are refused: the scalar Rhie-Chow factor cannot hold the tensor (a tensor factor is follow-up work)",
     "channels across the main flow (a block that closes the channel) converge slowly",
     "the drop at a jump of the resistance is second order, not exact (the pressure gradient sees the jump over one cell)",
-    "no scalars or turbulence in porous regions; one process, CPU only",
+    "no scalars or turbulence in porous regions; one process; the GPU backend since heat pipe stage HP9 (the sink added on the host once per outer iteration; the GPU check passed on a Colab GPU, numbers not kept)",
     "the kinetic-energy ledger does not book the work of the porous sink",
     "no measured reference case (a packed bed with the Ergun law, a honeycomb with a measured drop)"
    ],
