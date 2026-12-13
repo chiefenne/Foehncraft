@@ -185,12 +185,14 @@ with a temperature of its own (the two-temperature model, stage PM5 of the
 porous plan); regions of one temperature (`effective_conductivity`) and
 porous regions without the energy equation are accepted.
 
-Not yet: a run on a GPU (the cloud machines of this stage have none);
-`python3 tools/check/heat_pipe_gpu.py --gpu` runs the five heat pipe cases
-and two porous cases on the CPU and on the GPU and compares every cell
-field (10⁻³ of its range) and the numbers of the heat pipe report
-([`tools/notebooks/heat_pipe_gpu_colab.ipynb`](https://colab.research.google.com/github/chiefenne/Foehncraft/blob/main/tools/notebooks/heat_pipe_gpu_colab.ipynb) runs it on a Colab
-GPU). The
+Run on a GPU: `python3 tools/check/heat_pipe_gpu.py --gpu` runs the five
+heat pipe cases and two porous cases on the CPU and on the GPU and compares
+every cell field (10⁻³ of its range) and the numbers of the heat pipe
+report (R_th and the limits to 10⁻³, the temperatures to 0.02 K, the dry
+share to 0.5 %). The maintainer ran it on a Colab GPU on 2026-12-13
+([`tools/notebooks/heat_pipe_gpu_colab.ipynb`](https://colab.research.google.com/github/chiefenne/Foehncraft/blob/main/tools/notebooks/heat_pipe_gpu_colab.ipynb)) and
+reported every step passed; the printed differences and run times were
+not kept, so no CPU–GPU numbers or speed-up are quoted here. The
 transfer of the porous and interface rows per outer iteration costs time on
 large meshes; device kernels for them are later work.
 
@@ -283,8 +285,8 @@ two pressure drops are given separately.
 | HP6 | gravity and tilt: a reference density per closed fluid part, the hydrostatic head in the interface temperature and the capillary balance, the capillary limit with a head that does not scale (`heat_pipe_flat_3d_tilted`, gallery 396g) | implemented 2026-12-13 |
 | HP7 | dry-out: liquid saturation in the wick from the capillary pressure curve p_c(s) (Brooks–Corey), relative permeability (Burdine), faces that run dry stop evaporating, a dry-out front (`heat_pipe_flat_3d_dryout`, gallery 396h) | implemented 2026-12-13 |
 | HP8 | boiling limit: the superheat of the liquid at the heated wall against the nucleation superheat T_sat(p_l + 2σ/r_n) − T₀, locally from the resolved fields (`heat_pipe_flat_3d_boiling`, gallery 396i) | implemented 2026-12-13 |
-| HP9 | GPU: heat pipes, porous regions of one temperature and porous flow without the energy equation on the GPU backend (`[run] backend = "cuda"` or `"hip"`); a matrix with a temperature of its own stays PM5 | implemented 2026-12-13 (accepted and the same code on every device; not yet run on a GPU) |
-| Later | transient start-up, non-condensable gas, implicit pressure coupling, ranks, a run and a CPU–GPU comparison on a GPU (`tools/check/heat_pipe_gpu.py --gpu`) | not sized yet |
+| HP9 | GPU: heat pipes, porous regions of one temperature and porous flow without the energy equation on the GPU backend (`[run] backend = "cuda"` or `"hip"`); a matrix with a temperature of its own stays PM5 | implemented 2026-12-13 (GPU check passed on a Colab GPU, maintainer's report; numbers not kept) |
+| Later | transient start-up, non-condensable gas, implicit pressure coupling, ranks, recorded CPU–GPU differences and run times (`tools/check/heat_pipe_gpu.py --gpu`) | not sized yet |
 
 ## 6. Checks
 
@@ -314,8 +316,8 @@ two pressure drops are given separately.
   temperature pass the case checks and reach the device, a two-temperature
   store is refused with POR002, and the comparison of the GPU check passes
   against itself with the CPU in place of the GPU
-  (`tools/check/heat_pipe_gpu.py`); the CPU–GPU comparison itself
-  (`--gpu`) waits for a machine with a GPU;
+  (`tools/check/heat_pipe_gpu.py`); with `--gpu` on a Colab GPU every
+  CPU–GPU comparison passed (maintainer, 2026-12-13; numbers not kept);
 - open: a measured pipe (wall temperatures along the pipe at several
   loads), a level sweep.
 

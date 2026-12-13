@@ -845,8 +845,8 @@ tolerance.
 one process. The wick here stays saturated (its capillary use is far below
 1); a wick that cannot hold the liquid dries out ([396h](#heat-pipe-dryout)),
 and a pipe against gravity takes the hydrostatic head
-([396g](#heat-pipe-tilt)). The GPU backend accepts the case (stage HP9),
-not yet run on a GPU. The pressure of the vapour acts on the saturation
+([396g](#heat-pipe-tilt)). The case runs on the GPU backend too (stage HP9;
+the GPU check passed on a Colab GPU). The pressure of the vapour acts on the saturation
 temperature through the energy solve of the next outer iteration (no
 relaxation needed here; `pressure_relaxation` is there for pipes whose
 vapour pressure drop is large against their temperature differences). No non-condensable

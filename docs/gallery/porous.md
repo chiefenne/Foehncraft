@@ -53,7 +53,8 @@ factor is follow-up work. Channels across the main flow (a block that
 closes the channel) converge slowly. No scalars or turbulence in porous cases
 (POR002; energy came with [275](#porous-two-temperatures)), one process. The
 GPU backend accepts porous flow without the energy equation and regions of
-one temperature (stage HP9 of the heat pipes, not yet run on a GPU); a
+one temperature (stage HP9 of the heat pipes, its GPU check passed on a
+Colab GPU); a
 matrix with a temperature of its own runs on the CPU only (PM5). The
 kinetic-energy ledger does not book the work of the porous sink.
 

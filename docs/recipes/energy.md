@@ -2995,9 +2995,9 @@ cell zone per layer, from boxes of the generated mesh
 `cargo build --release -p foehncraft-cli --features cuda`, then
 `foehn flow case.toml --backend cuda` (or `[run] backend = "cuda"`; `hip`
 for AMD). The heat pipe report is the same; the porous and interface rows
-go through the device once per outer iteration (stage HP9, not yet run on
-a GPU: `python3 tools/check/heat_pipe_gpu.py --gpu` compares the two runs
-on a machine with one, [`tools/notebooks/heat_pipe_gpu_colab.ipynb`](https://colab.research.google.com/github/chiefenne/Foehncraft/blob/main/tools/notebooks/heat_pipe_gpu_colab.ipynb)
+go through the device once per outer iteration (stage HP9;
+`python3 tools/check/heat_pipe_gpu.py --gpu` compares the CPU and the GPU
+run on a machine with a GPU, [`tools/notebooks/heat_pipe_gpu_colab.ipynb`](https://colab.research.google.com/github/chiefenne/Foehncraft/blob/main/tools/notebooks/heat_pipe_gpu_colab.ipynb)
 on a Colab GPU).
 
 Limits of this version: steady, laminar, one process, no restart. Gravity:
