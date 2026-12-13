@@ -3488,7 +3488,7 @@
     "gaps written"
    ],
    "gaps": [
-    "Delta_SLA and shielded-sigma have smoke runs only: no free shear layer or backward-facing step against the grey area yet",
+    "shielded-sigma has smoke runs only, no separated flow; the grey-area case is one coarse mesh (3 to 9 times coarser than published DDES of steps, walls at y+ 2 to 7 with the automatic wall treatment), the modelled part of the shear stress is not in the statistics, and the full runs (about 1.5 h each) are not part of CI",
     "Delta_SLA and the shielded blend are computed on the host every outer iteration (on ranks bitwise since LES6); not on a GPU",
     "no synthetic turbulence at a RANS-LES interface"
    ],

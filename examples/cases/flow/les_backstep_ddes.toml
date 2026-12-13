@@ -1,0 +1,130 @@
+# The grey area of hybrid RANS-LES behind a backward-facing step (step 37,
+# gallery 479p): SST-DDES of the step of Driver & Seegmiller (1985),
+# Re_H = 36 000, with the LES length of DDES, `max-extent` (the largest
+# cell extent), against the shear-layer-adapted length `sla` of Shur,
+# Spalart, Strelets & Travin (2015):
+#
+#   foehn flow examples/cases/flow/les_backstep_ddes.toml
+#   foehn flow examples/cases/flow/les_backstep_ddes.toml --set turbulence.hybrid.length='"sla"'
+#
+# The attached boundary layer before the step stays RANS under the DDES
+# shield; the shear layer that leaves the step edge has to become
+# resolved turbulence. With Δ = max-extent its eddy viscosity is that of
+# a coarse LES on the spanwise cell size, and the Kelvin–Helmholtz roll-up
+# comes late (the grey area): the shear layer stays laminar-like and
+# the recirculation grows. Δ_SLA shrinks the length where the vorticity
+# is two-dimensional and the flow quasi-laminar.
+#
+# The domain starts at x = −4 H with the SST profile of the 2D precursor
+# (les_backstep_ddes_precursor.toml, table les_backstep_ddes_inflow.csv:
+# u, k and ω of a boundary layer of 1.5 H); the top at 9 H is a slip
+# wall, the span 2 H periodic. 110 × 72 × 16 cells less the step,
+# 116 480 cells: Δx 0.09 H at the step edge to 0.2 H at x = 10 H, Δz
+# 0.125 H, Δy 0.01 H on both sides of y = H, lower-wall cells of 0.005 H;
+# SST with its automatic wall treatment (y⁺ about 2 to 7 at the walls).
+# Crank–Nicolson with Δt = 0.075 H/U (Courant number about 0.8 on the
+# cells of the shear layer away from the edge) and four outer iterations
+# per step, statistics over z and time from t = 20 to 70 (50 H/U, as the
+# published DDES of steps average over 40 to 80 H/U).
+#
+# The cells at y = H run through the whole wake of a mesh like this one:
+# a first mesh with y⁺ ≈ 1 at the step top (Δy 0.001 H there, low-Re
+# wall) went unstable with max-extent once the shear layer rolled up, the
+# eddies crossing that sheet of cells at Courant numbers above 100.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [-4.0, 0.0, 0.0]
+upper = [30.0, 9.0, 2.0]
+cells = [110, 72, 16]
+segments = { x = [ { to = 0.0, cells = 20, ratio = 0.25 }, { to = 10.0, cells = 70, ratio = 2.5 }, { to = 30.0, cells = 20, ratio = 12.0 } ], y = [ { to = 0.5, cells = 16, ratio = 20.0 }, { to = 1.0, cells = 16, ratio = 0.144 }, { to = 9.0, cells = 40, ratio = 87.6 } ] }
+remove = [ { lower = [-4.0, 0.0, 0.0], upper = [0.0, 1.0, 2.0], name = "step" } ]
+
+[fluid]
+density = 1.0
+viscosity = 2.7777777777777777e-5
+operating_pressure = 100000.0
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[turbulence.hybrid]
+model = "ddes"
+length = "max-extent"
+
+[initial]
+# the mean flow of a step with a recirculation bubble, with spanwise
+# disturbances in the shear layer that the instability takes up
+velocity = [
+  "if(y > 1, 1.0, 0.6*(y/1.0)*(y/1.0) - 0.15*sin(3.14159*y)*if(x > 0, if(x < 7, 1, 0), 0)) + 0.1*sin(3.14159*z)*exp(-4*(y-1)^2)*if(x > 0, 1, 0)",
+  "0.05*cos(3.14159*z)*sin(1.5*x)*exp(-4*(y-1)^2)*if(x > 0, 1, 0)",
+  "0.05*sin(2*x)*cos(3.14159*z)*exp(-4*(y-1)^2)*if(x > 0, 1, 0)",
+]
+k = 1.0e-3
+omega = 0.36
+
+[boundary.xmin]
+type = "velocity-inlet"
+profile = "table"
+table = "les_backstep_ddes_inflow.csv"
+table_coordinate = "y"
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 100000.0
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymin]
+type = "wall"
+[boundary.step]
+type = "wall"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 4
+correctors = 2
+rhie_chow = "transient"
+[solver.pressure]
+tolerance = 1e-7
+[solver.momentum]
+tolerance = 1e-8
+scheme = "central"
+kinetic_energy_preserving = true
+# the shear layer leaves the step edge a few cells thick. On the first
+# mesh (cells of 0.001 H at the edge, Courant numbers up to 30) Δ_SLA
+# made its eddy viscosity almost zero there (Δ ≈ 0.005 H), and with two
+# outer iterations per step the velocity at the edge grew without bound
+# after about 50 steps, with or without the wiggle sensor and also with
+# half the time step; three outer iterations grew slowly, four stayed
+# bounded (outer_iterations above). The wiggle sensor (D174) turns up to
+# 20 % of the central fraction into linear upwind where an odd–even
+# pattern shows; both lengths run with the same numerics
+blending = "wiggle"
+blending_upwind = 0.2
+
+[time]
+scheme = "crank-nicolson"
+time_step = 0.075
+end_time = 70.0
+
+[balance]
+every = 25
+
+[output]
+vtkhdf = true
+wall_csv = false
+fields_times = [70.0]
+derived = ["q-criterion", "vorticity"]
+reference = { velocity = 1.0 }
+
+[output.statistics]
+start = 20.0
+homogeneous = ["z"]

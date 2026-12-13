@@ -20,6 +20,7 @@ simulation (step 37; keys on the
 | 479l | [Take Runge–Kutta steps on a wall-resolved mesh](#les-imex) |
 | 479m | [Run an LES of a free jet fed by synthetic turbulence](#les-jet) |
 | 479n | [Run a periodic channel on ranks](#les-ranks-periodic) |
+| 479p | [Let a DDES shear layer become turbulent early](#les-grey-area) |
 | 479o | [Let the subgrid model find its own coefficient](#les-dynamic) |
 
 ---
@@ -706,3 +707,62 @@ homogeneous = ["x", "z"]        # the directions averaged over
   `--channel FOLDER` judges a finished `les_channel_dynamic_re180.toml`
   run, `--figure PREFIX` draws the gallery pictures. Cases
   `les_taylor_green_dynamic.toml`, `les_channel_dynamic_re180.toml`.
+
+---
+
+<a id="les-grey-area"></a>
+## 479p. Let a DDES shear layer become turbulent early
+
+**Behind a step, an edge or a trailing edge, take the shear-layer-adapted
+length; feed the inlet from a 2D RANS run of the same model.**
+
+```toml
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"   # cells of 0.01 H at the step top, not y+ 1
+
+[turbulence.hybrid]
+model = "ddes"
+length = "sla"                 # instead of max-extent, the largest cell size
+
+[boundary.xmin]
+type = "velocity-inlet"
+profile = "table"              # u, k and ω per cell of the 2D SST run
+table = "les_backstep_ddes_inflow.csv"
+table_coordinate = "y"
+
+[solver]
+outer_iterations = 4           # two let the Δ_SLA shear layer diverge on a finer mesh
+
+[output.statistics]
+start = 20.0
+homogeneous = ["z"]            # means over the periodic span: a 2D mean field
+```
+
+- The shield of DDES keeps the attached boundary layer RANS; the shear
+  layer that leaves the edge has to make its own resolved turbulence. On
+  cells that are long along the span, `max-extent` gives it the eddy
+  viscosity of a coarse LES and the roll-up comes late (the grey area);
+  `sla` takes the cell extent normal to the vorticity and shrinks it where
+  the flow is still quasi-two-dimensional.
+- On a block mesh the cells of the step-top wall run through the whole
+  wake at y = H. With y⁺ ≈ 1 there (Δy 0.001 H) the eddies of the shear
+  layer cross that sheet at Courant numbers above 100: the `max-extent`
+  run went unstable once its shear layer rolled up. Cells of 0.01 H with
+  the automatic wall treatment of SST keep the Courant number at or below 5.
+- On that first mesh Δ_SLA also left the shear layer at the edge almost
+  without eddy viscosity (Δ ≈ 0.005 H, Courant numbers up to 30): with two
+  outer iterations per step the velocity there grew without bound after
+  about 50 steps (also with half the step and with the wiggle sensor),
+  three grew slowly, four stayed bounded. The case keeps four.
+- A table with the columns `u_n`, `k` and `omega` sets the turbulence of
+  the inlet face by face; one row per cell of the 2D run, at the cell
+  centroids, keeps the wall layer.
+- With `homogeneous = ["z"]`, `statistics_profile.csv` holds the span and
+  time means per line of cells (x, y): the mean wall shear behind the step
+  comes from its first row of cells.
+- `python3 tools/check/les_grey_area.py` runs the precursor, compares its
+  table with the committed one and runs a few steps with each length;
+  `--output MAX_DIR SLA_DIR` judges finished runs against the experiment
+  ([479p](../gallery/les.md#les-grey-area)). Cases
+  `les_backstep_ddes_precursor.toml`, `les_backstep_ddes.toml`.

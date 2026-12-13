@@ -171,6 +171,10 @@ FLOW = {
         # dynamic Smagorinsky model (about two minutes) and the channel with one
         # coefficient per plane (its first 10 of 150 time units)
         "les_taylor_green_dynamic", "les_channel_dynamic_re180",
+        # the grey area of DDES behind a backward-facing step (step 37): the 2D
+        # SST precursor of its inflow (half a minute) and the 3D DDES, its
+        # first 1 of 60 time units
+        "les_backstep_ddes_precursor", "les_backstep_ddes",
         # synthetic turbulence at an inlet, divergence-free eddies (step 37, LES4; about one minute)
         "les_synthetic_inflow_box",
         # the square jet with synthetic inflow (step 37, LES8): its first 0.01 of 0.45 s
@@ -291,6 +295,7 @@ ARGS = {
     F + "les_inflow_box_ranks.toml": ["--set", "time.end_time=2", "--set", "output.statistics.start=1"],
     F + "les_channel_ranks.toml": ["--set", "time.end_time=2", "--set", "output.statistics.start=1"],
     F + "les_channel_dynamic_re180.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
+    F + "les_backstep_ddes.toml": ["--set", "time.end_time=1", "--set", "output.statistics.start=0.5", "--set", "output.fields_times=[]"],
     F + "les_wmles_channel_inflow_ranks.toml": ["--set", "time.end_time=2", "--set", "output.statistics.start=1"],
     F + "les_square_jet.toml": ["--set", "time.end_time=0.01", "--set", "output.statistics.start=0.005", "--set", "output.fields_times=[]"],
     F + "spray_g_g1.toml": ["--set", "time.end_time=1e-4"],
