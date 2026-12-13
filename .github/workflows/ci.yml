@@ -128,12 +128,14 @@ jobs:
           linux='{"os":"ubuntu-latest","set":"linux-1"},{"os":"ubuntu-latest","set":"linux-2"},{"os":"ubuntu-latest","set":"linux-3"}'
           long='{"os":"ubuntu-latest","set":"long"}'
           quick='{"os":"macos-latest","set":"quick"},{"os":"windows-latest","set":"quick"}'
+          # macOS long-running jobs are skipped altogether (owner, 12-13):
+          # no macOS test, MPI or debug jobs; macOS keeps only its quick cases
           if [ "$EVENT" = "pull_request" ] && [ "$LABEL_FULL" != "true" ]; then
             tier=pr; profile=ci; gate=true; debug=false; warm=false
             debug_os='[]'
             if [ "$PLATFORM" = "true" ]; then
-              test_os='["ubuntu-latest","macos-latest","windows-latest"]'
-              mpi_os='["ubuntu-latest","macos-latest"]'
+              test_os='["ubuntu-latest","windows-latest"]'
+              mpi_os='["ubuntu-latest"]'
               cases="[$linux,$quick]"
             else
               test_os='["ubuntu-latest"]'
@@ -146,14 +148,14 @@ jobs:
             # when the dependencies changed
             tier=main; profile=ci; gate=false; debug=true; warm=$DEPS
             debug_os='["ubuntu-latest"]'
-            test_os='["ubuntu-latest","macos-latest","windows-latest"]'
-            mpi_os='["macos-latest"]'
+            test_os='["ubuntu-latest","windows-latest"]'
+            mpi_os='["ubuntu-latest"]'
             cases="[$long,$quick]"
           else
             tier=full; profile=release; gate=true; debug=true; warm=true
-            debug_os='["ubuntu-latest","macos-latest","windows-latest"]'
-            test_os='["ubuntu-latest","macos-latest","windows-latest"]'
-            mpi_os='["ubuntu-latest","macos-latest"]'
+            debug_os='["ubuntu-latest","windows-latest"]'
+            test_os='["ubuntu-latest","windows-latest"]'
+            mpi_os='["ubuntu-latest"]'
             cases="[$linux,$long,$quick]"
           fi
           full=false; [ "$tier" = "full" ] && full=true
@@ -225,7 +227,7 @@ jobs:
   # (about 9 minutes on Linux, the warm cache holds the dependencies); the
   # tests are about 30 CPU minutes, 8 minutes on one runner.
   test:
-    name: Test (${{ matrix.os }}, ${{ matrix.part }}/2)
+    name: Test (${{ matrix.os }}, ${{ matrix.part }}/${{ startsWith(matrix.os, 'macos') && 3 || 2 }})
     needs: plan
     if: needs.plan.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
@@ -233,7 +235,14 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.test_os) }}
-        part: [1, 2]
+        # macOS runs the tests in three parts: one part hit the 6 h job
+        # limit twice on 12-13 (PR #413); Linux and Windows keep two
+        part: [1, 2, 3]
+        exclude:
+          - os: ubuntu-latest
+            part: 3
+          - os: windows-latest
+            part: 3
     env:
       BUILD_PROFILE: ${{ needs.plan.outputs.profile }}
     steps:
@@ -252,6 +261,9 @@ jobs:
             sudo mkswap /swapfile && sudo swapon /swapfile
           fi
           free -m
+          # two compile jobs at a time: the shards lost their runner with
+          # the default (all cores) on 12-11, 12-12 and again on main a3851ab
+          echo "CARGO_BUILD_JOBS=2" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -263,12 +275,14 @@ jobs:
           tool: cargo-nextest
       # the debug-assertion run and the run without HDF5 and METIS are jobs
       # of their own (below), so that they run beside this one
-      - run: cargo nextest run --workspace --locked --cargo-profile "$BUILD_PROFILE" --no-fail-fast --partition count:${{ matrix.part }}/2
+      # macOS leaves the xtask dev tool out: its compile hung on the runner
+      # for 3 h on PR #413 (12-13), so the job hit the 6 h limit
+      - run: cargo nextest run --workspace ${{ startsWith(matrix.os, 'macos') && '--exclude xtask' || '' }} --locked --cargo-profile "$BUILD_PROFILE" --no-fail-fast --partition count:${{ matrix.part }}/${{ startsWith(matrix.os, 'macos') && 3 || 2 }}
       - if: matrix.part == 1
         run: cargo test --workspace --doc --locked --profile "$BUILD_PROFILE"
       - name: Slow tests (marked #[ignore]; nightly and manual runs)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: cargo nextest run --workspace --locked --cargo-profile "$BUILD_PROFILE" --no-fail-fast --run-ignored only --no-tests=pass --partition count:${{ matrix.part }}/2
+        run: cargo nextest run --workspace --locked --cargo-profile "$BUILD_PROFILE" --no-fail-fast --run-ignored only --no-tests=pass --partition count:${{ matrix.part }}/${{ startsWith(matrix.os, 'macos') && 3 || 2 }}
       # the tests of foehncraft-cli have already built the command line
       # (target/<profile>/foehn); `cargo run -p foehncraft-cli` would build
       # it a second time with other features
