@@ -73,6 +73,7 @@ pub mod handover;
 pub mod homogeneous;
 pub mod immersed;
 pub mod les;
+pub mod les_wall;
 pub mod limitations;
 pub mod limiter;
 pub mod live;

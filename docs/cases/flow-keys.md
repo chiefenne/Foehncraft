@@ -302,6 +302,8 @@ weighted with its time step ([recipe 110](../recipes/post-processing.md#transien
 | Output | Contents |
 |---|---|
 | `statistics.vtkhdf` | `mean_<f>` and `rms_<f>` of `velocity_x`, `velocity_y`, `velocity_z`, `pressure`, `k` (with a turbulence model) and every scalar; `covariance_velocity_xy`, `_yz`, `_xz`; `covariance_velocity_<c>_<scalar>` for c = x, y, z. Needs `[output] vtkhdf` and `fields = true` |
+| `statistics_profile.csv` | with `homogeneous` (LES2): the plane averages of the means, rms and covariances over the remaining coordinate; see [Statistics over homogeneous directions](#les-statistics) |
+| `statistics_spectra_<axis>.csv`, `statistics_correlation_<axis>.csv` | with `spectra = true`: energy spectra and two-point correlations along each homogeneous direction |
 | `statistics.csv` | per series (`probes.<name>.u`, `.v`, `.w`, `.p`, `coefficients.cd`, `.cl`): `mean`, `rms`, `min`, `max`, `half_width_95` (Student t of the batch means), `batch_correlation` r1, `verdict` |
 | `statistics_phase.csv` | with `phase_period`: `phase` (bin centre), `weight` (time in the bin, s) and the mean of every series in the bin |
 | `result.json` | `solves[].statistics`: window, samples, batches, the series and the field datasets |
@@ -968,3 +970,52 @@ Output: cell fields `nu_sgs` (m²/s), `filter_width` (m) and
 `sgs_viscosity_ratio` (ν_sgs/ν); the column `subgrid_dissipation` (W) of
 `balance.csv` and `result.json`, the part of the viscous dissipation that the
 subgrid viscosity makes.
+
+<a id="les-hybrid"></a>
+**Hybrid RANS-LES: `[turbulence.hybrid]`** (step 37, LES3, D482). An option
+of k-ω SST: SST near walls, LES away from them; the destruction of k is
+multiplied by l_RANS/l_hybrid, with l_RANS = √k/(β*ω) and l_hybrid the
+model's blend of l_RANS and C_DES Δ; transient
+cases on one rank only (LES001; another turbulence model: CASE_INCONSISTENT)
+([gallery 479d](../gallery/les.md#les-hybrid),
+[recipe 479d](../recipes/les.md#les-hybrid)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `turbulence.hybrid.model` | `"ddes"` | `ddes`: SST-DDES (Gritskevich, Garbaruk, Schütze & Menter 2012; C_d1 20, C_d2 3, C_DES 0.78 F1 + 0.61 (1 − F1)); `iddes`: improved DDES with the wall-modelled LES branch (Shur, Spalart, Strelets & Travin 2008; Δ = min(max(C_w d, C_w h_max, h_wn), h_max), f_dt, f_B, f_e); `shielded-sigma`: the DDES shield f_d blends the stresses, ν_t = (1 − f_d) ν_SST + f_d ν_σ, with the σ model of `[les]` in the LES region |
+| `turbulence.hybrid.length` | `"max-extent"` | the LES length Δ of `ddes` and `shielded-sigma`: `max-extent` the largest face-normal distance of the cell, `sla` the shear-layer-adapted length (Shur, Spalart, Strelets & Travin 2015: Δ̃_ω over the face centroids times F_KH of the vortex-tilting measure, between 0.1 and 1 for VTM 0.15 to 0.3); IDDES builds its own length |
+
+Output: cell fields `les_region` (1 − f_d, of IDDES 1 − f̃_d: 0 RANS, 1 LES)
+and `hybrid_length` (Δ, m).
+
+<a id="les-statistics"></a>
+**Statistics over homogeneous directions** (step 37, LES2): two keys of
+`[output.statistics]` for flows with directions of statistical homogeneity
+(channels, boundary layers, wakes). The cells must form lines of equal
+spacing along the homogeneous directions (structured hex meshes)
+([gallery 479c](../gallery/les.md#les-statistics),
+[recipe 479c](../recipes/les.md#les-statistics)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `output.statistics.homogeneous` | `[]` | the homogeneous directions, `"x"`, `"y"`, `"z"` (one or two): the time statistics are also averaged over the planes (or lines) of cells normal to the others into `statistics_profile.csv` (index the remaining coordinate; mean, rms and covariances about the plane-time mean) |
+| `output.statistics.spectra` | false | with `homogeneous`: one-sided energy spectra E_uu, E_vv, E_ww (m³/s²) over the wavenumber of each homogeneous direction (`statistics_spectra_<axis>.csv`) and the two-point correlations R_uu, R_vv, R_ww over the separation (`statistics_correlation_<axis>.csv`), averaged over the lines of cells and in time |
+
+<a id="les-inflow"></a>
+**Synthetic inflow turbulence: `[[synthetic_inflow]]`** (step 37, LES4). Fluctuations with set Reynolds stresses and eddy size on the faces of
+a velocity inlet, every time step, on top of the set velocity; eddies ride
+through a box around the inlet with its mean normal speed (Taylor's frozen
+turbulence) and are a function of the time alone, so a repeated step or a
+restart sees the same ones. Transient cases on one rank, a velocity inlet
+whose set values do not change in time (LES002)
+([gallery 479e](../gallery/les.md#les-inflow),
+[recipe 479e](../recipes/les.md#les-inflow)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `synthetic_inflow.boundary` | required | the velocity inlet |
+| `synthetic_inflow.reynolds_stress` | required | uu, vv, ww, uv, uw, vw (m²/s²), positive semi-definite; u' = a u* with the Cholesky factor a of the tensor |
+| `synthetic_inflow.length_scale` | required | the eddy size σ (m); take at least two cells |
+| `synthetic_inflow.method` | `"divergence-free"` | `divergence-free`: u* the curl of a vector potential of the eddies, φ = (1 − ρ²)² (our construction in the family of the divergence-free eddy methods); `sem`: the synthetic-eddy method of Jarrin, Benhamadouche, Laurence & Prosser (2006), tent shapes, not divergence free |
+| `synthetic_inflow.eddies` | V_B/σ³ | the least number of eddies in the box (the bounding box of the inlet widened by σ, 2σ thick) |
+| `synthetic_inflow.seed` | 2026 | the seed of the eddy positions and signs |

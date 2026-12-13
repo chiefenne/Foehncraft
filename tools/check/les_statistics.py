@@ -98,14 +98,15 @@ def table(path):
     return rows
 
 
-def channel(folder):
+def channel(folder, nu=NU):
     """The profiles of the channel in wall units, both halves averaged."""
+    NU = nu  # noqa: N806
     rows = table(Path(folder) / "statistics_profile.csv")
     half = {}
     for r in rows:
         y = r["y"]
         yw, sign = (y, 1.0) if y < 1.0 else (2.0 - y, -1.0)
-        key = round(yw, 8)
+        key = round(yw, 4)
         h = half.setdefault(key, {"y": yw, "n": 0, "u": 0.0, "uu": 0.0, "vv": 0.0, "ww": 0.0, "uv": 0.0})
         h["n"] += 1
         h["u"] += r["mean_velocity_x"]
@@ -140,9 +141,9 @@ def channel(folder):
                 "total": (NU * g - h["uv"]) / ut**2,
             }
         )
-    spectra = table(Path(folder) / "statistics_spectra_x.csv")
-    out["spectra_x"] = spectra
-    out["spectra_z"] = table(Path(folder) / "statistics_spectra_z.csv")
+    for axis in "xz":
+        path = Path(folder) / f"statistics_spectra_{axis}.csv"
+        out[f"spectra_{axis}"] = table(path) if path.exists() else []
     return out
 
 
@@ -167,8 +168,8 @@ def bands(folder):
     drop = max(e) / max(e[-1], 1e-300)
     checks.append((f"E_uu(k_x) falls by {drop:.0e}", drop >= 1e2))
     failed = [t for t, ok in checks if not ok]
-    note = "; ".join(t for t, _ in checks)
-    return not failed, ("FAILED: " + "; ".join(failed)) if failed else note
+    note = "; ".join(t if ok else f"NOT MET: {t}" for t, ok in checks)
+    return not failed, note
 
 
 def figure(folder, prefix):
@@ -217,15 +218,13 @@ def figure(folder, prefix):
     yplane = 15 * NU / c["u_tau"]
     xa, za, g1, _ = plane(cents, u, axis=1, at=yplane)
     xb, yb, g2, _ = plane(cents, data["sgs_viscosity_ratio"], axis=2, at=math.pi / 2)
-    fig = plt.figure(figsize=(14, 6.4), dpi=160)
-    a1 = fig.add_axes([0.05, 0.55, 0.85, 0.38])
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(12, 9.2), dpi=160, gridspec_kw={"height_ratios": [math.pi, 2.0]}, constrained_layout=True)
     im = a1.pcolormesh(xa, za, g1, cmap="RdYlBu_r", shading="gouraud")
     a1.set_aspect("equal")
     a1.set_title("streamwise velocity u at y+ ≈ 15: near-wall streaks", fontsize=10)
     a1.set_xlabel("x")
     a1.set_ylabel("z")
     fig.colorbar(im, ax=a1, shrink=0.9, pad=0.01)
-    a2 = fig.add_axes([0.05, 0.07, 0.85, 0.38])
     im = a2.pcolormesh(xb, yb, g2, cmap="viridis", shading="gouraud")
     a2.set_aspect("equal")
     a2.set_title("subgrid viscosity ν_sgs/ν on the plane z = π/2 (σ model, zero at the walls)", fontsize=10)

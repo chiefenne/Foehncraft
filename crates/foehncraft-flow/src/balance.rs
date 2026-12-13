@@ -328,10 +328,10 @@ pub fn rates(
         }
         // a periodic pair carries the face twice, once from each side
         *ph = if fc >= d.periodic { 0.5 * e } else { e };
-        if let Some(l) = les {
-            if mu > 0.0 {
-                phi_sgs[fc] = *ph * l.mu_sgs_face[fc] / mu;
-            }
+        if let Some(l) = les
+            && mu > 0.0
+        {
+            phi_sgs[fc] = *ph * l.mu_sgs_face[fc] / mu;
         }
     }
     let mut boundaries = Vec::with_capacity(mesh.boundaries.len());

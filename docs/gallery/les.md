@@ -1,13 +1,17 @@
 # Large-eddy simulation
 
-Part of the [Example gallery](../gallery.md): the numerics that scale-resolving
-simulation stands on (step 37, [stages LES0 to LES8](../requirements/step37-les-scale-resolving.md);
+Part of the [Example gallery](../gallery.md): large-eddy and hybrid RANS-LES
+simulation, from the low-dissipation numerics to subgrid models, statistics,
+hybrid models, inflow turbulence and wall models (step 37, [stages LES0 to LES8](../requirements/step37-les-scale-resolving.md);
 keys on the [key page](../cases/flow-keys.md#les-numerics)).
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
 | 479a | [Where the kinetic energy goes in an inviscid vortex](#les-numerics) | LES0a | `[solver.momentum] kinetic_energy_preserving`, `[solver] rhie_chow = "transient"`, the kinetic-energy ledger as the measure |
 | 479b | [Four subgrid models on the Taylor–Green vortex at Re 1 600](#les-subgrid) | LES1 (D481) | `[les]` (`model` sigma, wale, vreman, amd, none; `constant`; `filter_width` cube-root, max-extent, face-distance), fields `nu_sgs`, `filter_width`, `sgs_viscosity_ratio`, ledger column `subgrid_dissipation`, LES001, `tools/check/les_subgrid.py` |
+| 479c | [A wall-resolved channel LES and its statistics over the homogeneous planes](#les-statistics) | LES2 | `[output.statistics] homogeneous`, `spectra`; `statistics_profile.csv`, `statistics_spectra_<axis>.csv`, `statistics_correlation_<axis>.csv`; `tools/check/les_statistics.py` |
+| 479d | [Hybrid RANS-LES of a channel at Re_τ 1 000: DDES and IDDES](#les-hybrid) | LES3 (D482) | `[turbulence.hybrid]` (`model` ddes, iddes, shielded-sigma; `length` max-extent, sla), fields `les_region`, `hybrid_length`; `tools/check/les_hybrid.py` |
+| 479e | [Synthetic turbulence at a velocity inlet](#les-inflow) | LES4 | `[[synthetic_inflow]]` (`reynolds_stress`, `length_scale`, `method` divergence-free, sem; `eddies`, `seed`), LES002; `tools/check/les_inflow.py` |
 
 ---
 
@@ -55,7 +59,7 @@ terms of the ledger and the viscous Taylor–Green at Re 1 600 came with LES1
 <a id="les-subgrid"></a>
 ## 479b. Four subgrid models on the Taylor–Green vortex at Re 1 600
 
-<img src="../figures/gallery/les_taylor_green_vorticity.png" alt="Two colour maps of the plane z = pi of a 64 cubed Taylor-Green vortex at t = 10 with the sigma model. Left, the vorticity magnitude in a magma colour map: thin sheets and rolled-up filaments of high vorticity, up to about 15, wind through the plane. Right, the ratio of the subgrid to the molecular viscosity on a logarithmic scale: zero in the quiet regions, up to about 5 in the sheets where the resolved gradients are strongest." width="1920" height="672">
+<img src="../figures/gallery/les_channel_fields.png" alt="Two colour maps of the channel LES at Re_tau 180 with the sigma model. Top, the streamwise velocity on a wall-parallel plane at y+ about 15: long low-speed streaks in blue and high-speed streaks in red, stretched along x, about 100 wall units apart. Bottom, the ratio of the subgrid to the molecular viscosity on a cross-section through the channel: zero at both walls, patches up to about 2.5 in the outer layer where the resolved gradients are strongest." width="1920" height="1472">
 
 <img src="../figures/gallery/les_taylor_green_subgrid.png" alt="Left, the total dissipation rate minus dK/dt per unit volume against time for five 32 cubed runs: sigma, WALE, Vreman and AMD peak between 0.0112 and 0.0119, sigma, Vreman and AMD near t = 6.3 and WALE at t = 8.3; the run without a model peaks at 0.0106 at t = 8.6; a black star marks the DNS peak 0.0127 at t = 9. Right, a stacked area chart of the sigma run: the subgrid dissipation is the largest part, then the resolved viscous part, with a thin band of numerical dissipation on top." width="1840" height="704">
 
@@ -89,6 +93,11 @@ numerical part small.
 On 64³ cells with σ the subgrid share falls to 0.0044 of 0.0102 at t = 5.5
 (32³: 0.0068 of 0.0107), as the resolved field takes over.
 
+The field picture is the plane channel of [479c](#les-statistics) with
+the σ model: the subgrid viscosity vanishes at the walls by itself
+(ν_sgs ∝ y³) and reaches about 2.5 ν in the outer layer, so the
+wall-resolved LES needs no damping function.
+
 The filter width is a field of its own (`filter_width` in the output):
 `cube-root` V^{1/3} (default), `max-extent` the largest face-normal distance
 of the cell, or `face-distance` the area-weighted rms of the face-normal
@@ -108,5 +117,182 @@ about 3 minutes, the bands against the DNS peak); case
   between the gradients and the momentum rows: one download of the velocity
   gradient per outer iteration.
 * **Coarse.** 32³ is the coarsest LES of this case in the literature; the
-  64³ run of the field image shows the trend, a 128³ run waits for faster
-  hardware.
+  64³ run shows the trend, a 128³ run waits for faster hardware. The 64³ σ
+  run peaks at 0.0102 already at t = 5.5 and stays near 0.010 to t = 8: it
+  does not reproduce the DNS peak at t = 9.
+
+---
+
+<a id="les-statistics"></a>
+## 479c. A wall-resolved channel LES and its statistics over the homogeneous planes
+
+<img src="../figures/gallery/les_channel_fields.png" alt="Two colour maps of the channel LES at Re_tau 180 with the sigma model. Top, the streamwise velocity on a wall-parallel plane at y+ about 15: long low-speed streaks in blue and high-speed streaks in red, stretched along x. Bottom, the ratio of the subgrid to the molecular viscosity on a cross-section through the channel: zero at both walls, patches up to about 2.5 in the outer layer." width="1920" height="1472">
+
+<img src="../figures/gallery/les_channel_statistics.png" alt="Three charts of the channel LES. Left, U+ against y+ on a logarithmic axis: the points follow U+ = y+ below y+ 5 and lie 1.5 to 2.2 above the log law 2.5 ln y+ + 5.5 between y+ 30 and 160; Re_tau 163 against Dean's 182. Middle, the resolved rms of u, v, w and the Reynolds shear stress against y+: u_rms+ peaks at 3.16 near y+ 16, minus u'v'+ peaks at 0.65 near y+ 32. Right, the plane-averaged spectra of u along x and z on logarithmic axes, falling by more than five decades along x." width="2400" height="736">
+
+A plane channel between two walls is homogeneous in the streamwise and
+spanwise directions, so a statistic converges much faster when it is
+averaged over the planes y = const as well as in time. LES2 adds this to
+`[output.statistics]`: `homogeneous = ["x", "z"]` groups the cells into
+planes and writes the plane-time means, rms values and covariances over y
+into `statistics_profile.csv` (the moments are taken about the plane-time
+mean, not the mean of each cell). `spectra = true` adds the one-sided
+energy spectra E_uu, E_vv, E_ww over the wavenumber and the two-point
+correlations over the separation along each homogeneous direction, from a
+discrete Fourier transform of every line of cells, averaged over the lines
+and in time.
+
+The case is the classical wall-resolved LES of a channel at Re_τ ≈ 180
+(Re_b = 5 600): box 2π × 2 × π, 32 × 48 × 32 cells graded to the walls
+(first cell at y⁺ ≈ 0.8, Δx⁺ ≈ 36, Δz⁺ ≈ 18), the bulk velocity held by
+the mass flow of the periodic pair, the σ model, Crank–Nicolson with
+Δt = 0.05 and the low-dissipation numerics of [479a](#les-numerics). A
+start with streaks and streamwise vortices breaks down into turbulence by
+t ≈ 50; the statistics run from t = 100 to 200 (2 000 steps; the whole run
+took 81 minutes on four cores beside other runs).
+
+| Quantity | LES (32 × 48 × 32) | Reference | Band of the check |
+|---|---|---|---|
+| Re_τ from the wall gradient | 163 (−10 %) | 182 (Dean 1978) | 12 %: met |
+| U⁺ = y⁺ below y⁺ 3 | within 0.7 % | exact | 10 %: met |
+| U⁺ against 2.5 ln y⁺ + 5.5, 30 < y⁺ < 100 | 1.5 to 2.2 above | log law | 2: **not met** (2.24 at y⁺ 95) |
+| peak u_rms⁺ | 3.16 at y⁺ 16.5 | 2.6 at y⁺ ≈ 15 (DNS, Moser, Kim & Mansour 1999) | 2.2 to 3.6 at 8 < y⁺ < 30: met |
+| total stress ν dU/dy − ⟨u'v'⟩ against u_τ² (1 − y/δ) | within 0.018 u_τ² | exact for the mean | 0.10: met |
+| fall of E_uu(k_x) to the last wavenumber | 4·10⁵ | | 10²: met |
+
+The mean flow carries the known errors of a coarse LES: the wall stress is
+10 % low, the profile above the buffer layer is shifted up by about two
+units and the streamwise fluctuations are 20 % too strong (the streaks are
+too wide for 36 wall units along x). The total stress is the check of the
+statistics themselves: in a developed channel it must fall linearly from
+u_τ² at the wall to zero at the centre, and the resolved and viscous parts
+together do so within 2 %. The spanwise spectrum is flatter than the
+streamwise one: the streaks are long along x and narrow along z.
+
+Run `python3 tools/check/les_statistics.py` (a short run that writes all
+files, about 6 minutes with the unit tests); with `--output
+output/les_channel_re180` it checks a full run against the bands above and
+`--figure PREFIX` draws these pictures. Case
+[`les_channel_re180.toml`](../cases/flow.md#transient-flow), recipe
+[479c](../recipes/les.md#les-statistics), keys on the
+[key page](../cases/flow-keys.md#les-statistics).
+
+* **Not yet.** A stop on the convergence of the statistics with a JSON
+  verdict for agents, homogeneous averaging on unstructured meshes (the
+  cells must form equally spaced lines), Re_τ 395 and finer meshes (they
+  wait for faster hardware).
+
+---
+
+<a id="les-hybrid"></a>
+## 479d. Hybrid RANS-LES of a channel at Re_τ 1 000: DDES and IDDES
+
+<img src="../figures/gallery/les_hybrid_channel_fields.png" alt="Two colour maps of a cross-section through the IDDES channel at Re_tau 1000. Top, the streamwise velocity: a thin slow layer at each wall and large turbulent bulges of fast and slower fluid in the core. Bottom, the les_region field: dark blue (RANS) in a layer of about 0.15 to 0.3 half-heights at each wall with a wavy edge, yellow (LES) in the whole core." width="1920" height="1152">
+
+<img src="../figures/gallery/les_hybrid_channel_profiles.png" alt="Left, U+ against y+ on a logarithmic axis for IDDES (blue, Re_tau 965) and DDES (red, Re_tau 1021): both follow the near-wall profile; IDDES lies on the log law from y+ 100 and up to 0.9 above it further out, DDES 0.5 to 0.7 below it. Right, the resolved rms of u and the resolved shear stress against y over the half-height: IDDES has u_rms+ up to 2.4 and minus u'v'+ up to 0.67, DDES almost none (u_rms+ below 0.4, shear stress zero)." width="1920" height="736">
+
+On a mesh far too coarse for a wall-resolved LES, a hybrid model keeps a
+RANS model in the wall layer and resolves the turbulence away from it.
+`[turbulence.hybrid]` is an option of k-ω SST
+([D482](../requirements/step37-les-scale-resolving.md#2-decisions)): the
+destruction of k is multiplied by l_RANS/l_hybrid, with the hybrid length
+of SST-DDES (Gritskevich, Garbaruk, Schütze & Menter 2012) or of IDDES
+(Shur, Spalart, Strelets & Travin 2008, with its wall-modelled LES branch),
+or with `shielded-sigma`, our blend of the stresses
+ν_t = (1 − f_d) ν_SST + f_d ν_σ under the DDES shield f_d. `length = "sla"`
+takes the shear-layer-adapted length Δ_SLA of Shur et al. (2015) against
+the grey area of free shear layers. The field `les_region` shows where the
+model resolves (1) and where it is RANS (0).
+
+The channel at Re_τ ≈ 1 000 (Re_b = 40 000) on 32 × 48 × 24 cells
+(Δx⁺ ≈ 200, Δz⁺ ≈ 130, first cell at y⁺ ≈ 1), statistics from t = 80 to
+160 (66 minutes per run on two cores):
+
+| Model | Re_τ (Dean 1 016) | U⁺ against the log law, 50 < y⁺ < 500 | resolved −u'v'⁺, peak |
+|---|---|---|---|
+| IDDES | 965 (−5 %) | within 0.86 (mean +0.25) | 0.67 |
+| DDES | 1 021 (+0 %) | within 1.17 (mean −0.74) | 0.008 |
+
+IDDES does what it is for: the RANS layer ends at y ≈ 0.15 to 0.3 δ with a
+wavy edge, the outer layer is resolved and carries two thirds of the shear
+stress, and the mean profile follows the log law. DDES keeps the whole
+attached boundary layer shielded, as its shield is designed to do: the run
+is in effect a steady SST solution with almost no resolved turbulence. Its
+wall stress is then that of SST, which is good in a channel, but nothing is
+resolved. Use DDES for separated flows, and IDDES where attached boundary
+layers should be resolved.
+
+Run `python3 tools/check/les_hybrid.py` (kernel tests, two refusals and
+short runs of IDDES, DDES with Δ_SLA and shielded-sigma, about 3 minutes);
+`--output IDDES_DIR DDES_DIR` checks full runs against the bands (IDDES:
+Re_τ within 15 % of Dean, U⁺ within 2 of the log law) and `--figure PREFIX`
+draws these pictures. Case
+[`les_channel_iddes_re1000.toml`](../cases/flow.md#transient-flow), recipe
+[479d](../recipes/les.md#les-hybrid), keys on the
+[key page](../cases/flow-keys.md#les-hybrid).
+
+* **Not yet.** A free shear layer or a backward-facing step to show Δ_SLA
+  and shielded-sigma against the grey area (only smoke runs here), synthetic
+  turbulence at the RANS-LES interface of an inlet (LES4 has it at inlets of
+  a pure LES), ranks and GPU (LES6).
+
+---
+
+<a id="les-inflow"></a>
+## 479e. Synthetic turbulence at a velocity inlet
+
+<img src="../figures/gallery/les_synthetic_inflow_fields.png" alt="Two colour maps of the plane y = 0.47 of a box four units long and one wide, the inlet on the left. Top, the streamwise velocity in a red-yellow-blue map between 0.85 and 1.25: blobs of fast and slow fluid the size of the eddies near the inlet, stretched and fading towards the outlet. Bottom, the vorticity magnitude in a magma map: bright small structures up to 4 near the inlet, darker and coarser downstream." width="1920" height="992">
+
+<img src="../figures/gallery/les_synthetic_inflow_decay.png" alt="Left, the rms of the three velocity components against the distance from the inlet for the divergence-free eddies (blue) and the synthetic-eddy method (red): both start near the set 0.1 marked by a dash-dot line; the divergence-free rms falls quickly to 0.075 by x = 0.5 and to 0.04 at the outlet; the SEM streamwise rms first rises to 0.107 and then falls to 0.065. Right, the rms of the pressure falling linearly from the inlet to zero at the outlet: 1.0 Pa at the inlet with SEM, 0.28 Pa with the divergence-free eddies." width="1920" height="704">
+
+An LES with an inlet needs turbulence that enters through it; a steady
+profile would take many lengths to become turbulent. `[[synthetic_inflow]]`
+lays fluctuations u' on the faces of a velocity inlet every time step, on top
+of the set velocity ([stage LES4](../requirements/step37-les-scale-resolving.md)).
+They come from eddies of size σ that ride with the mean inflow speed through a
+box around the inlet plane; an eddy that leaves the box re-enters upstream at
+a new place with new signs. Positions and signs are a hash of the seed, the
+eddy and the number of its passages, so a step repeated by the time-step
+control and a restart see the same eddies. The Cholesky factor of the set
+Reynolds stresses shapes the field (Lund, Wu & Squires 1998).
+
+Two methods:
+
+- `sem`, the synthetic-eddy method of Jarrin, Benhamadouche, Laurence &
+  Prosser (2006): tent-shaped eddies with random signs per component. The
+  field has the set stresses but is not divergence free, so the pressure
+  answers it with a noise of its own.
+- `divergence-free` (default): the fluctuation is the curl of a vector
+  potential made of the same eddies, with the shape φ = (1 − ρ²)², scaled so
+  that ⟨u*²⟩ = 1. This is our construction in the family of the
+  divergence-free eddy methods; the anisotropic form of Poletto, Craft &
+  Revell (2013) is not built.
+
+The box (4 × 1 × 1, 64 × 16 × 16 cells, U = 1, ν = 10⁻⁴, σ model) takes
+uu = vv = ww = 0.01 (10 % intensity) with σ = 0.15. The statistics over the
+planes x = const (`homogeneous = ["y", "z"]`, t = 4 to 8) give:
+
+| Method | rms u, v, w at the first plane (set 0.1) | mean u there | rms u at x > 3.5 / at the inlet | rms p at the inlet |
+|---|---|---|---|---|
+| `divergence-free` | 0.099, 0.094, 0.093 | 1.002 | 0.40 | 0.28 Pa |
+| `sem` | 0.099, 0.090, 0.091 | 1.008 | 0.64 | 1.00 Pa |
+
+Both reach the set stresses at the inlet. The SEM field puts 3.6 times the
+pressure noise into the box. Its streamwise rms also first rises above the
+set value behind the inlet, while the pressure removes the divergent part.
+The divergence-free eddies lose a quarter of their energy within the first
+half unit: the eddies are only 2.4 cells across, so the σ model and the
+mesh take the smallest scales. The linear fall of the pressure rms to zero
+at the outlet is the whole column of fluid following the inflow rate, which
+fluctuates with the eddies.
+
+Run `python3 tools/check/les_inflow.py` (about 3 minutes: unit tests, two
+refusals, both methods; `--figure PREFIX` draws these pictures); case
+[`les_synthetic_inflow_box.toml`](../cases/flow.md#transient-flow), recipe
+[479e](../recipes/les.md#les-inflow), keys on the
+[key page](../cases/flow-keys.md#les-inflow).
+
+* **Not yet.** Profiles of the stresses and length scale over the inlet (from
+  a table or a RANS solution), the mapping from a periodic precursor run, the
+  anisotropic DFSEM, a check of the
+  development length in a channel or boundary layer, ranks and GPU (LES6).

@@ -4741,7 +4741,7 @@ pub fn attach_with(
     wall_distance: Option<Vec<f64>>,
 ) -> Result<()> {
     // the subgrid model of a large-eddy simulation (step 37, LES1)
-    fl.les = crate::les::Les::new(case, &fl.disc);
+    fl.les = crate::les::Les::new(case, &fl.disc, mesh)?;
     if case.turbulence.is_laminar() {
         return Ok(());
     }

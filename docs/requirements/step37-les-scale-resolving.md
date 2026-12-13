@@ -8,7 +8,14 @@ valid and are scheduled here). **LES0a implemented 2026-12-12** (`kinetic_energy
 **LES1 implemented 2026-12-13** with the filter widths and the subgrid row
 of the ledger of LES0b (`[les]`: σ, WALE, Vreman, AMD, none,
 [gallery 479b](../gallery/les.md#les-subgrid)); the per-face blending field
-(D174) and the subgrid scalar flux are still open. Stage LES0 started on the
+(D174) and the subgrid scalar flux are still open. **LES2 to LES4 implemented 2026-12-13**: statistics over
+homogeneous directions with spectra and correlations
+([gallery 479c](../gallery/les.md#les-statistics)), DDES, IDDES, Δ_SLA and
+the shielded-sigma blend on SST ([gallery 479d](../gallery/les.md#les-hybrid)),
+synthetic inflow turbulence, divergence-free eddies and SEM
+([gallery 479e](../gallery/les.md#les-inflow)). Open from these stages: the
+stop on statistics convergence, a grey-area case, the precursor mapping and
+the anisotropic DFSEM. Stage LES0 started on the
 maintainer's go of 2026-12-12; on 2026-12-12 the maintainer asked for the
 stages to be built one after the other in plan order. Method sources are the
 cited papers only (D201); other codes are not named.

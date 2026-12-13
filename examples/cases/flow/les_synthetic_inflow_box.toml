@@ -1,4 +1,4 @@
-# Synthetic turbulence at a velocity inlet (step 37, stage LES4, D485):
+# Synthetic turbulence at a velocity inlet (step 37, stage LES4):
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_synthetic_inflow_box.toml
 #

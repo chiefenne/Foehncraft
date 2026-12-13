@@ -90,9 +90,7 @@ pub fn cholesky(r: &[f64; 6]) -> Option<[[f64; 3]; 3]> {
     for i in 0..3 {
         for j in 0..=i {
             let mut s = m[i][j];
-            for k in 0..j {
-                s -= a[i][k] * a[j][k];
-            }
+            s -= (0..j).map(|k| a[i][k] * a[j][k]).sum::<f64>();
             if i == j {
                 if s < 0.0 {
                     return None;
@@ -561,11 +559,11 @@ mod tests {
                     want[k]
                 );
             }
-            for d in 0..3 {
+            for (d, md) in m.iter().enumerate() {
                 assert!(
-                    (m[d] / count).abs() < 0.02,
+                    (md / count).abs() < 0.02,
                     "{method:?} mean {d}: {}",
-                    m[d] / count
+                    md / count
                 );
             }
         }

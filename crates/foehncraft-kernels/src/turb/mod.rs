@@ -20,6 +20,8 @@
 //!   Δ_SLA (step 37, LES3);
 //! - [`sgs`]: the equation-free subgrid models of large-eddy simulation
 //!   (σ, WALE, Vreman, AMD; step 37, LES1);
+//! - [`wall_model`]: the equilibrium wall model of wall-modelled LES (step
+//!   37, LES5);
 //! - [`eb`]: the elliptic-blending k-ε (D133) on the fields and solvers of
 //!   ζ-f.
 //!
@@ -34,6 +36,7 @@ pub mod sgs;
 pub mod sst;
 pub mod thermal;
 pub mod wall;
+pub mod wall_model;
 pub mod zeta_f;
 
 use foehncraft_core::Real;

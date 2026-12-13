@@ -146,9 +146,9 @@ pub fn vortex_tilting<T: Real>(g: &Tensor<T>) -> T {
     let cn = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt_of();
     let o2 = om[0] * om[0] + om[1] * om[1] + om[2] * om[2];
     let mut ss = T::ZERO;
-    for a in 0..3 {
-        for b in 0..3 {
-            ss += s[a][b] * s[b][a];
+    for (a, row) in s.iter().enumerate() {
+        for (b, x) in row.iter().enumerate() {
+            ss += *x * s[b][a];
         }
     }
     let tr = s[0][0] + s[1][1] + s[2][2];

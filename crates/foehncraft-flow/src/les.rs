@@ -113,6 +113,10 @@ pub struct LesSection {
     /// `face-distance`.
     #[serde(default)]
     pub filter_width: FilterWidth,
+    /// The equilibrium wall model of wall-modelled LES (LES5):
+    /// `[les.wall_model]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall_model: Option<crate::les_wall::WallModelSection>,
 }
 
 fn bad(key: &str, msg: impl Into<String>) -> anyhow::Error {
@@ -180,6 +184,9 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             ));
         }
     }
+    if let Some(w) = &c.wall_model {
+        crate::les_wall::validate(case, w)?;
+    }
     Ok(())
 }
 
@@ -213,7 +220,7 @@ pub fn filter_width(d: &Discretisation, kind: FilterWidth) -> Vec<f64> {
             _ if sa > 0.0 => (sad / sa).sqrt(),
             _ => d.cell_volume[c].cbrt(),
         };
-        if !(*o > 0.0) {
+        if o.is_nan() || *o <= 0.0 {
             *o = d.cell_volume[c].cbrt();
         }
     }
@@ -229,7 +236,8 @@ pub struct LesFields {
     pub nu_sgs: Vec<f64>,
     /// Δ per cell (m).
     pub filter_width: Vec<f64>,
-    /// ρ_f ν_sgs,f per face (Pa s); zero on the boundary faces.
+    /// ρ_f ν_sgs,f per face (Pa s); zero on the boundary faces, μ_w − μ
+    /// on the walls of the wall model.
     pub mu_sgs_face: Vec<f64>,
     /// ν_sgs/ν per cell.
     pub ratio: Vec<f64>,
@@ -256,21 +264,52 @@ pub struct Les {
     kernel: Option<u32>,
     constant: f64,
     delta: Vec<f64>,
+    wall: Option<crate::les_wall::WallModel>,
 }
 
 impl Les {
     /// The model of `case` on the cells of `d` (`None` without `[les]`).
-    pub fn new(case: &FlowCase, d: &Discretisation) -> Option<Self> {
-        let c = case.les.as_ref()?;
+    pub fn new(
+        case: &FlowCase,
+        d: &Discretisation,
+        mesh: &foehncraft_mesh::Mesh,
+    ) -> Result<Option<Self>> {
+        let Some(c) = case.les.as_ref() else {
+            return Ok(None);
+        };
         let kernel = c.model.kernel();
-        Some(Self {
+        let wall = match &c.wall_model {
+            Some(w) => {
+                let mut faces = Vec::new();
+                for b in &mesh.boundaries {
+                    let wanted = w.boundaries.is_empty() || w.boundaries.contains(&b.name);
+                    if wanted
+                        && matches!(
+                            case.boundary.get(&b.name),
+                            Some(crate::bc::BoundaryCondition::Wall { .. })
+                        )
+                    {
+                        faces.extend(b.range());
+                    }
+                }
+                Some(crate::les_wall::WallModel::new(w, d, &faces)?)
+            }
+            None => None,
+        };
+        Ok(Some(Self {
             model: c.model,
             kernel,
             constant: c
                 .constant
                 .unwrap_or_else(|| kernel.map_or(0.0, sgs::default_constant)),
             delta: filter_width(d, c.filter_width),
-        })
+            wall,
+        }))
+    }
+
+    /// The wall model: wall faces and the shortest column.
+    pub fn wall_summary(&self) -> Option<(usize, usize)> {
+        self.wall.as_ref().map(|w| w.summary())
     }
 
     /// ν_sgs per cell from the velocity gradients `g[i]` (the gradient of
@@ -296,7 +335,7 @@ impl Les {
 /// Recomputes ν_sgs from the velocity gradient on the device and puts
 /// μ_lam + ρ ν_sgs into the face viscosity of the momentum rows; a no-op
 /// without `[les]`.
-pub fn update(fl: &mut crate::simplec::Flow) -> Result<()> {
+pub fn update(fl: &mut crate::simplec::Flow, step: usize, dt: f64) -> Result<()> {
     let Some(les) = fl.les.as_ref() else {
         return Ok(());
     };
@@ -307,7 +346,31 @@ pub fn update(fl: &mut crate::simplec::Flow) -> Result<()> {
         g[i][1] = fl.dev.download(b.y)?;
         g[i][2] = fl.dev.download(b.z)?;
     }
-    let nu = les.cell_viscosity(&g);
+    let mut nu = les.cell_viscosity(&g);
+    // the wall model (LES5): the wall-face viscosities, and the corrected
+    // ν_sgs below the exchange points with tssc
+    let mut wall_mu = Vec::new();
+    if fl.les.as_ref().is_some_and(|l| l.wall.is_some()) {
+        let fu = fl.f.u;
+        let fub = fl.f.ub;
+        let u = [
+            fl.dev.download(fu.x)?,
+            fl.dev.download(fu.y)?,
+            fl.dev.download(fu.z)?,
+        ];
+        let ub = [
+            fl.dev.download(fub.x)?,
+            fl.dev.download(fub.y)?,
+            fl.dev.download(fub.z)?,
+        ];
+        let n = nu.len();
+        let rho: Vec<f64> = (0..n).map(|c| fl.phys.rho_at(c)).collect();
+        let nul: Vec<f64> = (0..n).map(|c| fl.phys.mu / rho[c]).collect();
+        let d = &fl.disc;
+        if let Some(w) = fl.les.as_mut().and_then(|l| l.wall.as_mut()) {
+            wall_mu = w.update(d, &u, &ub, &nul, &rho, &mut nu, step, dt);
+        }
+    }
     let d = &fl.disc;
     let (ni, nf) = (d.n_interior, d.n_faces);
     let mut mu_sgs = vec![0.0; nf];
@@ -318,6 +381,9 @@ pub fn update(fl: &mut crate::simplec::Flow) -> Result<()> {
         let nn = nu.get(n).copied().unwrap_or(nu[p]);
         *m = fl.phys.rho_face_at(fc) * (w * nu[p] + (1.0 - w) * nn);
     }
+    for &(f, mu_w) in &wall_mu {
+        mu_sgs[f] = mu_w - fl.phys.mu_at(f);
+    }
     let mu: Vec<f64> = (0..nf).map(|f| fl.phys.mu_at(f) + mu_sgs[f]).collect();
     let target = fl.dev.face_viscosity();
     fl.dev.upload(target, &mu)?;
@@ -327,6 +393,9 @@ pub fn update(fl: &mut crate::simplec::Flow) -> Result<()> {
             if nul > 0.0 { nu[c] / nul } else { 0.0 }
         })
         .collect();
+    let Some(les) = fl.les.as_ref() else {
+        return Ok(());
+    };
     let fields = LesFields {
         model: les.model.name(),
         filter_width: les.delta.clone(),
