@@ -922,19 +922,30 @@ fn face_stats<'a>(faces: impl Iterator<Item = &'a (usize, f64, f64, f64)>) -> [f
     [ta.iter().exact_sum() / area, lo, hi, area]
 }
 
-/// The centroid of faces weighted with the magnitude of their heat.
-fn heat_centroid<'a>(
-    geo: &foehncraft_mesh::Geometry,
-    faces: impl Iterator<Item = &'a (usize, f64, f64, f64)>,
-) -> [f64; 3] {
+/// The centre of the heat of boundaries: the area centroid of each
+/// boundary, weighted with the magnitude of its net heat. For one heated
+/// and one cooled section this gives L_eff = L_a + (L_e + L_c)/2 whatever
+/// the distribution of the heat on each; of several chips it is the centre
+/// of their heat.
+fn heat_centre(geo: &foehncraft_mesh::Geometry, walls: &Walls, names: &[String]) -> [f64; 3] {
     let (mut w, mut x) = (Vec::new(), [Vec::new(), Vec::new(), Vec::new()]);
-    for &(f, _, q, area) in faces {
-        // a face without heat still counts by its area, so a boundary
-        // whose heat is spread evenly keeps its geometric centroid
-        let wf = q.abs().max(1e-300 * area);
-        w.push(wf);
+    for (_, _, faces) in walls.list.iter().filter(|(n, _, _)| names.contains(n)) {
+        let area: f64 = faces.iter().map(|f| f.3).exact_sum();
+        let q: f64 = faces.iter().map(|f| f.2).exact_sum();
+        if area <= 0.0 {
+            continue;
+        }
+        let c = [0, 1, 2].map(|d| {
+            faces
+                .iter()
+                .map(|f| f.3 * geo.face_centroid[f.0][d])
+                .exact_sum()
+                / area
+        });
+        let wb = q.abs().max(1e-300);
+        w.push(wb);
         for d in 0..3 {
-            x[d].push(wf * geo.face_centroid[f][d]);
+            x[d].push(wb * c[d]);
         }
     }
     let ws = w.iter().exact_sum();
@@ -998,8 +1009,8 @@ impl Interface {
             .sqrt();
         // the axis from the centre of the heat input to the centre of the
         // heat output, and the length of the pipe along it
-        let xe = heat_centroid(geo, walls.faces(&evaporator));
-        let xc = heat_centroid(geo, walls.faces(&condenser));
+        let xe = heat_centre(geo, walls, &evaporator);
+        let xc = heat_centre(geo, walls, &condenser);
         let d = [xc[0] - xe[0], xc[1] - xe[1], xc[2] - xe[2]];
         let l_eff = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
         let axis = if l_eff > 0.0 {

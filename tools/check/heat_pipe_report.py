@@ -150,7 +150,7 @@ def box(status, out, err):
     h = s["heat_pipe"][0]
     checks = [
         ("converged", s["converged"]),
-        ("load 20 W", abs(h["heat_load"] - 20.0) < 1e-6),
+        ("load 20 W", abs(h["heat_load"] - 20.0) < 1e-5),
         ("chips found", sorted(h["evaporator"]) == ["cpu", "gpu"]),
         ("latent", h["latent_share"] > 0.999),
         ("k_eq above copper", h["equivalent_conductivity"] > 5e3),

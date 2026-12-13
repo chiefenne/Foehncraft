@@ -87,7 +87,7 @@ the limit.
 | `heat_load`, `heat_rejected`, `latent_share` | Q into the evaporator (W, as the heat balance books it), the heat out of the condenser, the share of Q the vapour carries as latent heat |
 | `evaporator_temperature`, `condenser_temperature` | the area means T̄_e, T̄_c of the faces |
 | `thermal_resistance` | R_th = (T̄_e − T̄_c)/Q, split at the saturation temperature into `evaporator_resistance` (T̄_e − T_sat)/Q and `condenser_resistance` (T_sat − T̄_c)/Q |
-| `effective_length` | L_eff, the distance between the heat-weighted centres of the evaporator and the condenser faces (L_a + (L_e + L_c)/2 for one heated and one cooled section) |
+| `effective_length` | L_eff, the distance between the centres of the heat input and the heat output: the area centroid of each boundary, the boundaries weighted with their net heat (L_a + (L_e + L_c)/2 for one heated and one cooled section, the centre of the heat of several chips) |
 | `cross_section`, `vapour_cross_section` | A and A_v: the volume of the case and of the vapour region over their length along the axis evaporator → condenser, or the keys of the same name |
 | `equivalent_conductivity` | k_eq = Q L_eff / (A (T̄_e − T̄_c)): the conductivity of a solid bar that carries Q at the same ΔT |
 | `uniformity` | the spread (largest minus smallest temperature) of the evaporator faces, of the condenser faces and of the whole outer wall (the boundary faces of the solids that are no symmetry planes), the area-weighted standard deviation of the outer wall and its range |

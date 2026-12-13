@@ -329,7 +329,8 @@ fn heat_pipe_report_in_3d_and_the_limit_warning() {
     assert!(s.converged);
     let h = &s.heat_pipe[0];
     assert_eq!(h.evaporator, vec!["cpu".to_string(), "gpu".to_string()]);
-    assert!((h.heat_load - 20.0).abs() < 1e-6, "{}", h.heat_load);
+    // (the flux of the GPU is rounded in the case: 12.500002 W)
+    assert!((h.heat_load - 20.0).abs() < 1e-5, "{}", h.heat_load);
     assert!(h.latent_share > 0.999);
     // much better than copper, and the GPU end runs hottest
     assert!(
