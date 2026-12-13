@@ -19,6 +19,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 396f | [Heat pipe report: thermal resistance, equivalent conductivity, wall uniformity and the heat transport limits over the operating temperature](#heat-pipe-report) | step 31 | the `heat_pipe` block of `result.json` (HP4) |
 | 396g | [A heat pipe against gravity: the tilted laptop pipe, the hydrostatic head in the wick and the capillary limit over the tilt](#heat-pipe-tilt) | step 31 | `[gravity]` with a `phase_change` interface (HP6), `gravity_head`, `phase_<name>.csv` |
 | 396h | [A heat pipe that dries out: the tilted pipe with coarse pores, a drained wick and a hot CPU](#heat-pipe-dryout) | step 31 | `phase_change` `dry_out`, `pore_size_index`, `residual_saturation`, `saturation_relaxation`, `permeability_floor` (HP7), `dry_fraction`, `saturation_min`, the `saturation` field |
+| 396i | [The boiling limit of a heat pipe: the wall superheat under the chips against the superheat at which bubbles grow](#heat-pipe-boiling) | step 31 | `phase_change` `nucleation_radius` (HP8), `heat_pipe[].limits.boiling`, `boiling`, `nucleation_use` |
 | 379 | [Two concentric pipes with an air gap, one periodic module: three fluids and three solids](#periodic-cht) | 7 | periodic pairs through solid regions, `[boundary.<name>.energy] periodic = "heat-flux"`, `bulk_temperature`, a `mass_flow` drive per fluid part |
 | 221 | [Start values per region and per fluid part: every domain of an exchanger starts on its own](#start-values) | 7 | `[regions.<name>.initial]`, `temperature = "inlet"`, the start pressure of every fluid part from its own boundaries, REG007–REG010, `flow.json` `start_values` |
 | 238 | [The conservation ledger as data: a heated cavity's mass, kinetic and thermal accounts](#ledger) | 7 | `result.json` `balance.last.ledger` and `pairs`, `Rates::book`, thermal account |
@@ -1238,6 +1239,95 @@ python3 -m tools.plot.heat_pipe_dryout docs/figures/gallery output/wet output/dr
 
 Recipe: [let a heat pipe dry out](../recipes/energy.md#heat-pipe-dryout).
 Case file: `heat_pipe_flat_3d_dryout.toml`.
+
+<a id="heat-pipe-boiling"></a>
+## 396i. The boiling limit of a heat pipe: the wall superheat under the chips against the superheat at which bubbles grow
+
+*The entry takes its number with the batch pull request.*
+
+<img src="../figures/gallery/heat_pipe_boiling.png" alt="Two charts of the flat 3D heat pipe at 20 W. Left, on logarithmic axes: the heat transport limits over the radius of the vapour nuclei in the wall from 0.1 to 30 micrometres. The boiling limit (pink triangles) falls from 222 W at 0.1 µm through 159 W at 0.254 µm, 88 W at 1 µm, 47 W at 3 µm and 19 W at 10 µm to 7 W at 30 µm; it crosses the capillary limit (blue line, 91 W) and the entrainment limit (green, 100 W) near 1 µm and the 20 W load (dotted) near 10 µm. The sonic (orange, 280 W) and viscous (yellow, 1379 W) limits lie above. Right: the superheat of the lower copper wall over the saturation temperature 58.25 degrees Celsius along the pipe, with a bump of 7.5 K over the CPU and a peak of 12.2 K over the GPU, near zero along the adiabatic part and minus 4.7 K over the fin stack; dashed lines mark the superheat at which bubbles grow, 11.8 K for 10 µm nuclei, just under the GPU peak, and 4.3 K for 30 µm; a pink dot at the GPU peak marks the face that decides the limit" width="1800" height="750">
+
+**The case.** `heat_pipe_flat_3d_boiling.toml` is the flat 3D pipe of
+gallery [396f](#heat-pipe-report) (CPU 15 W, GPU 25 W, a fin stack; the
+half model carries 20 W) with large cavities in its copper wall: vapour
+nuclei of 10 µm instead of the default 0.254 µm.
+
+```toml
+[interfaces.wick-surface]
+regions = ["screen", "core"]
+phase_change = { pore_radius = 50e-6, nucleation_radius = 10e-6 }   # default 2.54e-7 m
+```
+
+**The model (stage HP8).** A bubble grows in the wick at the wall where
+the liquid is superheated enough for the nuclei in the cavities of the
+wall: p_sat(T_f) − p_l ≥ 2σ/r_n, that is a wall superheat T_f − T₀ of at
+least T_sat(p_l + 2σ/r_n) − T₀. The run takes every face between the wall
+(a solid cell) and a wet cell of the wick, the face temperature T_f from
+the two cell temperatures and their conductances, and the static pressure
+of the liquid in the wick cell (absolute: the vapour level at the wettest
+face, where the meniscus is flat, less the capillary pressure, with its
+head); T_sat comes from the steam tables. The superheat of the wall grows
+with the load, so the boiling limit is the load times the smallest ratio
+of the superheat at which bubbles grow to the superheat of the wall. The
+textbook limit (Chi 1976) uses the same criterion with conduction through
+a cylindrical wick and the Clausius–Clapeyron slope; here the resolved
+hot spot of the chip decides.
+
+```
+Heat pipe:
+
+Interface wick-surface  (evaporator gpu, cpu, condenser condenser)
+  ...
+  Limits (W)                       capillary 9.13E+01, sonic 2.80E+02, entrainment 9.99E+01,
+                                   viscous 1.38E+03, boiling 1.94E+01
+  Boiling                          wall superheat 12.16 K of 11.82 K for bubbles (2σ/r_n =
+                                   1.33E+04 Pa) at (41.25, 0.25, 0.36) mm; nucleation use 1.035
+  Limiting                         boiling: load 1.029 of it
+
+[W] CHT006: interface wick-surface: the heat load 2.000e1 W is above the boiling 1.944e1 W limit of
+    the pipe
+```
+
+**What it says.** The wall under the GPU, where the heat flux is highest,
+runs 12.2 K above the saturation temperature at 20 W, on the face between
+the copper and the powder at the middle of the width. Nuclei of 10 µm grow
+at 11.8 K: the pipe would boil in its wick at this load, and the boiling
+limit is 19.4 W. With the nuclei of a smooth wall (0.254 µm, 2σ/r_n =
+0.52 MPa) a bubble needs 96.6 K: the limit is 159 W, far above the
+capillary limit of 91 W. The left chart shows the course over the radius:
+the boiling limit takes over from the capillary limit at about 1 µm and
+falls below the load at about 10 µm. The radius changes nothing else:
+the temperatures, the wall superheat and every other limit are those of
+the pipe with a smooth wall. With dry-out (gallery
+[396h](#heat-pipe-dryout)) only the wet part of the wick counts: the
+dried pipe at 60° has a boiling limit of 117 W.
+
+**Checks.** Test `boiling_limit_from_the_wall_superheat`: the deciding
+face under the GPU on the wall of the powder, 2σ/r_n within 1 % of
+0.524 MPa, the limit equal to the load times the ratio of the two
+superheats, between 100 and 400 W with the default nuclei; with 20 µm
+nuclei the limit below the load, the nucleation use above 1, the
+limiting `boiling` and CHT006, the same wall superheat to 10⁻⁹;
+`nucleation_radius = 0` refused. The check script recomputes 2σ/r_n with
+the surface tension of water (IAPWS 1994) and the nucleation superheat
+with the saturation line of IAPWS-IF97 by hand (to 10⁻⁹ K).
+
+**What is open.** One nucleation radius for the whole wall (no
+distribution of cavity sizes, no wetting angle, no contact with the
+powder grains); the superheat is taken to grow in proportion to the load
+(conduction), the liquid pressure at the face as it is at the run's load;
+no measured boiling limit to compare with.
+
+```
+cargo build --release -p foehncraft-cli
+F=target/release/foehn; C=examples/cases/flow/heat_pipe_flat_3d.toml
+for r in 1e-7 2.54e-7 1e-6 3e-6 1e-5 3e-5; do $F flow $C --out output/r_$r --set interfaces.wick-surface.phase_change.nucleation_radius=$r; done
+pip install matplotlib h5py numpy
+python3 -m tools.plot.heat_pipe_boiling docs/figures/gallery output/r_1e-7 output/r_2.54e-7 output/r_1e-6 output/r_3e-6 output/r_1e-5 output/r_3e-5
+```
+
+Recipe: [check the boiling limit of a heat pipe](../recipes/energy.md#heat-pipe-boiling).
+Case file: `heat_pipe_flat_3d_boiling.toml`.
 
 <a id="periodic-cht"></a>
 ## 379. Two concentric pipes with an air gap, one periodic module: three fluids and three solids

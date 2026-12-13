@@ -842,6 +842,22 @@ pub fn heat_pipe(v: &[crate::phase::HeatPipe]) -> Frame {
             }
         }
         f.push_kv("  Limits (W)", parts.join(", "));
+        if let (Some(b), Some(u)) = (&h.boiling, h.nucleation_use) {
+            f.push_kv(
+                "  Boiling",
+                format!(
+                    "wall superheat {:.2} K of {:.2} K for bubbles (2σ/r_n = {} Pa) at \
+                     ({:.2}, {:.2}, {:.2}) mm; nucleation use {:.3}",
+                    b.wall_superheat,
+                    b.nucleation_superheat,
+                    sci3(b.nucleation_pressure),
+                    1e3 * b.at[0],
+                    1e3 * b.at[1],
+                    1e3 * b.at[2],
+                    u
+                ),
+            );
+        }
         f.push_kv(
             "  Limiting",
             if h.limit_use.is_finite() {

@@ -572,3 +572,71 @@ fn dry_out_keys_are_checked() {
         assert!(format!("{e:#}").contains(word), "{key}: {e:#}");
     }
 }
+
+/// The boiling limit (stage HP8): the superheat of the wall at the wick
+/// against the superheat at which vapour nuclei of radius r_n grow,
+/// T_sat(p_l + 2σ/r_n) − T₀. With the default nuclei (0.254 µm) the 3D
+/// pipe is far from boiling; with large cavities (20 µm) bubbles would grow
+/// at 20 W: the limit falls below the load and CHT006 warns. The radius
+/// only enters the report: the temperatures stay the same.
+#[test]
+fn boiling_limit_from_the_wall_superheat() {
+    let t = std::fs::read_to_string(cases().join("heat_pipe_flat_3d.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let r = run_text(&t, "boil3d");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    let h = &r.solves[0].heat_pipe[0];
+    let b = h.boiling.as_ref().expect("the boiling limit");
+    // under the GPU, on the wall of the powder
+    assert!((0.035..0.050).contains(&b.at[0]), "{b:?}");
+    assert!((b.at[1] - 0.25e-3).abs() < 1e-9, "{b:?}");
+    // 2σ/r_n with σ(T₀) of water, 0.0665 N/m: 0.524 MPa
+    assert!((b.nucleation_pressure / 5.24e5 - 1.0).abs() < 0.01, "{b:?}");
+    // the limit is the load times the ratio of the two superheats
+    let q = h.limits.boiling.unwrap();
+    let ratio = b.nucleation_superheat / b.wall_superheat;
+    assert!((q - h.heat_load * ratio).abs() < 1e-9 * q, "{q} {ratio}");
+    assert!((100.0..400.0).contains(&q), "{q}");
+    assert!(h.nucleation_use.unwrap() < 0.1, "{h:?}");
+    assert_eq!(h.limiting, "capillary");
+    assert!(r.warnings.iter().all(|w| w.code != "CHT006"));
+    // large cavities
+    let coarse = t.replace(
+        "phase_change = { pore_radius = 50e-6 }",
+        "phase_change = { pore_radius = 50e-6, nucleation_radius = 2e-5 }",
+    );
+    assert!(coarse.contains("nucleation_radius"));
+    let rc = run_text(&coarse, "boil3d_coarse");
+    let hc = &rc.solves[0].heat_pipe[0];
+    let bc = hc.boiling.as_ref().unwrap();
+    assert!(
+        (bc.wall_superheat - b.wall_superheat).abs() < 1e-9,
+        "{bc:?}"
+    );
+    assert!(hc.limits.boiling.unwrap() < hc.heat_load, "{hc:?}");
+    assert!(hc.nucleation_use.unwrap() > 1.0, "{hc:?}");
+    assert_eq!(hc.limiting, "boiling");
+    let w = rc
+        .warnings
+        .iter()
+        .find(|w| w.code == "CHT006")
+        .expect("CHT006");
+    assert!(w.message.contains("boiling"), "{}", w.message);
+    // the radius is checked
+    let bad = text().replace(
+        "phase_change = { pore_radius = 40e-6 }",
+        "phase_change = { pore_radius = 40e-6, nucleation_radius = 0.0 }",
+    );
+    let e = FlowCase::from_toml(&bad, &cases())
+        .and_then(|c| {
+            run(
+                &c,
+                "refused",
+                &std::env::temp_dir().join("foehncraft_hp_boil_keys"),
+                |_| {},
+            )
+        })
+        .expect_err("refused");
+    assert!(format!("{e:#}").contains("nucleation_radius"), "{e:#}");
+}
