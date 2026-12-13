@@ -336,9 +336,7 @@
    "gaps": [
     "one PISO corrector diverges on the stiff wall cells of the start-up channel (Crank–Nicolson does the same); keep correctors = 2",
     "with rhie_chow = \"transient\" the pressure smoothing scales with dt, as for every scheme; the old flux deviation decays with D^s = D^s_op + D, so a converged state carries a Rhie–Chow coefficient that grows with dt in stiff cells",
-    "no wall-resolved channel LES measured against rk3 or Crank–Nicolson yet; not checked on ranks or the GPU; no restart check; laminar and LES only",
-    "`les_imex_channel_startup` has no run in the verification manual or in CI",
-    "`les_imex_channel_startup` has no run in the verification manual or in CI"
+    "no wall-resolved channel LES measured against rk3 or Crank–Nicolson yet; not checked on ranks or the GPU; no restart check; laminar and LES only"
    ],
    "range": {}
   },
@@ -3470,10 +3468,10 @@
    "title": "Synthetic inflow turbulence at velocity inlets: divergence-free eddies and the synthetic-eddy method (LES4)",
    "grade": "partial",
    "why": [
-    "a model without reference data",
     "gaps written"
    ],
    "gaps": [
+    "the jet show case is judged against the far field of round jets (x/D > 30) in a box that ends at 20 D: decay and spreading 12 % slow; no measured square jet as the reference, no study of the inflow intensity or length scale; the full run is not part of CI (only the short run)",
     "the divergence-free method is our own vector-potential construction; the anisotropic DFSEM of Poletto, Craft & Revell (2013) is not built (its divergence-free property holds for isotropic stresses only in our form)",
     "uniform Reynolds stresses and length scale over the inlet: no profiles from a table or a RANS solution yet",
     "no check of the development length behind the inlet against a channel or boundary-layer reference; no mapping from a periodic precursor run; the fluctuations are computed on the host every step (on ranks since LES6), not on a GPU"

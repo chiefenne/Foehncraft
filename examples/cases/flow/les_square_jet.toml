@@ -1,0 +1,127 @@
+# Large-eddy simulation of a free square jet fed by synthetic turbulence
+# (step 37, show case LES8):
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_square_jet.toml --threads 4
+#
+# Air leaves a square duct of side D = 20 mm at U_j = 10 m/s (Re_D = 13 300)
+# into still air. The duct is one side long (x = −D to 0) and is cut out of
+# the generated hex box with `remove`: four boxes take the cells around it
+# away, so that the box face xmin is only the duct's inlet and the exposed
+# faces (the duct walls and the plate at x = 0 around the exit) form the
+# wall `nozzle`. Divergence-free synthetic eddies at 5 % intensity enter
+# with the inflow ([[synthetic_inflow]]); the sides and the end of the box
+# are openings at the ambient pressure, through which the jet entrains air
+# (backflow takes the total pressure). 70 × 34 × 34 cells less the cut-out,
+# about 75 000 hexahedra: D/10 across the jet core, graded outwards and
+# downstream to 20 D. The σ model, kinetic-energy-preserving convection
+# with the wiggle sensor of D174 and the explicit Runge–Kutta step at a
+# Courant number of about 0.5 at the exit (up to 1.1 summed over the faces).
+# Statistics from t = 0.15 s (the jet front has left the box by then).
+# About an hour on four cores; `tools/check/les_jet.py` checks a short run
+# and, with --output DIR, the centreline decay, the spreading and the
+# entrainment of the whole run against the self-similar round jet (Hussein,
+# Capp & George 1994; Panchapakesan & Lumley 1993; Ricou & Spalding 1961)
+# with the equivalent diameter D_e = 2D/√π.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [-0.02, -0.12, -0.12]
+upper = [0.4, 0.12, 0.12]
+cells = [70, 34, 34]
+segments.x = [
+  { to = 0.0, cells = 6, ratio = 0.6 },     # the duct, finer towards its exit
+  { to = 0.4, cells = 64, ratio = 8.0 },    # 2 mm at the exit to 13 mm at 20 D
+]
+segments.y = [
+  { to = -0.01, cells = 12, ratio = 0.1 },  # 20 mm at the side to 2 mm at the jet
+  { to = 0.01, cells = 10 },                 # the jet core, D/10
+  { to = 0.12, cells = 12, ratio = 10.0 },
+]
+segments.z = [
+  { to = -0.01, cells = 12, ratio = 0.1 },
+  { to = 0.01, cells = 10 },
+  { to = 0.12, cells = 12, ratio = 10.0 },
+]
+remove = [
+  { lower = [-0.02, -0.12, -0.12], upper = [0.0, -0.01, 0.12], name = "nozzle" },
+  { lower = [-0.02, 0.01, -0.12], upper = [0.0, 0.12, 0.12], name = "nozzle" },
+  { lower = [-0.02, -0.01, -0.12], upper = [0.0, 0.01, -0.01], name = "nozzle" },
+  { lower = [-0.02, -0.01, 0.01], upper = [0.0, 0.01, 0.12], name = "nozzle" },
+]
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+operating_pressure = 100000.0
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [10.0, 0.0, 0.0]
+[boundary.nozzle]
+type = "wall"
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 100000.0
+[boundary.ymin]
+type = "static-pressure-outlet"
+pressure = 100000.0
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 100000.0
+[boundary.zmin]
+type = "static-pressure-outlet"
+pressure = 100000.0
+[boundary.zmax]
+type = "static-pressure-outlet"
+pressure = 100000.0
+
+[[synthetic_inflow]]
+boundary = "xmin"
+reynolds_stress = [0.25, 0.25, 0.25, 0.0, 0.0, 0.0]   # 5 % of 10 m/s
+length_scale = 0.006                                    # three cells across the duct
+
+[initial]
+# the duct full, the box at rest
+velocity = ["if(x < 0, 10.0, 0.0)", "0", "0"]
+
+[solver]
+algorithm = "piso"
+correctors = 2
+rhie_chow = "transient"
+
+[solver.pressure]
+tolerance = 1e-6
+
+[solver.momentum]
+tolerance = 1e-8
+scheme = "central"
+kinetic_energy_preserving = true
+# the lip shear layer is a few cells thick: without a sensor the first
+# cells behind the lip zigzag along x (u up to 16 m/s); the wiggle sensor
+# (D174) turns up to 20 % of their face value into linear upwind there
+# and leaves the rest of the jet central
+blending = "wiggle"
+blending_upwind = 0.2
+
+[les]
+model = "sigma"
+
+[time]
+scheme = "rk3"
+time_step = 1.0e-4
+end_time = 0.45
+
+[balance]
+every = 50
+
+[output]
+vtkhdf = true
+wall_csv = false
+fields_times = [0.15, 0.3]
+derived = ["q-criterion", "vorticity"]
+
+[output.statistics]
+start = 0.15

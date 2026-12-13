@@ -19,6 +19,7 @@ keys on the [key page](../cases/flow-keys.md#les-numerics)).
 | 479j | [The wall heat flux of a wall-modelled LES, also at high Pr](#les-thermal-wall) | D172, D173 | the heat flux of `[les.wall_model]` walls from the exchange point; `wall_function = "integrated"`, `"integrated-van-driest"`; `turbulent_prandtl_model = "kays-crawford-hp"`, `"kays-crawford-hp-2016"`; `tools/check/les_thermal_wall.py` |
 | 479k | [LES on ranks, and the subgrid model as a device kernel](#les-ranks) | LES6 | `[run] rank_count` / `foehn flow --ranks N` with `[les]`, `[les.wall_model]`, `[[synthetic_inflow]]` and `[turbulence.hybrid]`; kernels `sgs_cells`, `sgs_faces`; `tools/check/les_ranks.py` |
 | 479l | [Runge–Kutta steps past the diffusion limit of a wall-resolved mesh](#les-imex) | LES7 (D483) | `[time] scheme = "rk3-imex"`; `tools/check/les_imex.py` |
+| 479m | [A free jet fed by synthetic turbulence](#les-jet) | LES8 | `[[synthetic_inflow]]` on a nozzle cut out of a generated box (`remove`), pressure openings for the entrained air, `blending = "wiggle"`, `[output.statistics]`; `tools/check/les_jet.py` |
 
 ---
 
@@ -471,7 +472,7 @@ recipe [479h](../recipes/les.md#les-tjunction).
   benchmarks use other diameters and a hot main flow; their data need a
   licence check), the wall temperature of a conjugate pipe wall (regions are
   refused with `[les]`), buoyancy, a mesh fine enough for the near-wall
-  layer, the jet show case.
+  layer. The jet show case is [479m](#les-jet).
 
 <a id="les-blend"></a>
 ## 479i. Kinetic-energy-preserving LES on polyhedra: where the energy came from
@@ -810,3 +811,58 @@ two `rk3` runs at its limit). Case
   of the other steps, not run here); a restart test (a restart continues to
   the last digit of the kinetic energy, as for `rk3` and Crank–Nicolson);
   RANS, multiphase and variable density, as for `rk3`.
+
+<a id="les-jet"></a>
+## 479m. A free jet fed by synthetic turbulence
+
+<img src="../figures/gallery/les_square_jet_fields.png" alt="Three colour maps of the plane z = 0 through a square jet that leaves a duct at the left (grey plate around the exit at x = 0) and runs to x = 40 cm. Top, the instantaneous speed: a yellow core of 10 m/s leaves the duct, its edges ripple from x = 5 cm and break into orange and purple puffs from x = 10 cm that spread to about 4 cm off the axis at x = 40 cm. Middle, the vorticity magnitude on a logarithmic scale: two bright thin shear layers start at the duct lips, thicken and merge into a broad cone of turbulence by x = 15 cm. Bottom, the rms of the axial velocity: two yellow bands of 2.5 m/s in the shear layers at x = 10 to 15 cm, a green cone of 1.5 m/s downstream, with the dashed half-velocity radius of the mean jet growing from 1 cm to 3.7 cm." width="1920" height="1824">
+
+<img src="../figures/gallery/les_square_jet_decay.png" alt="Two charts against x/D_e from 0 to 17.5. Left, the inverse centreline velocity U_j/U_c: 1 up to x/D_e 5, then rising on a straight line to 3 at 17.5; the fit over 8 to 16 has B = 6.59, slightly flatter than the dotted line B = 5.8 of Hussein et al. and the dashed line B = 6.06 of Panchapakesan and Lumley, which lie just above it. Right, the half-velocity radius r½/D_e: 0.5 up to x/D_e 3.5, then growing to 1.6 at 17.5; the fit over 8 to 16 has slope S = 0.085, between and close to the two reference lines S = 0.094 and 0.102." width="1920" height="736">
+
+The show case of synthetic inflow ([479e](#les-inflow)): air leaves a
+square duct of side D = 20 mm at U_j = 10 m/s (Re_D = 13 300) into still
+air. The duct, one side long, is cut out of a generated hex box with four
+`remove` boxes of one name, so that the box face upstream is the duct's
+inlet alone and the divergence-free synthetic eddies (5 % intensity,
+length scale 6 mm) feed the jet and not the ambient air. The sides and the
+end of the box are pressure openings, through which the jet draws in the
+air it entrains. About 75 000 hexahedra, D/10 across the jet, graded
+outwards and downstream to x = 20 D; the σ model, kinetic-energy-preserving
+convection, the explicit Runge–Kutta step at Δt = 0.1 ms (Courant number
+about 0.5 at the exit) and statistics over t = 0.15 to 0.45 s, after the
+start-up front has left the box: 4 500 steps, 56 minutes on four cores.
+
+The thin shear layers at the duct lips roll up, the core ends at 6.4 D
+(where the centreline velocity falls below 95 %) and the jet becomes
+self-similar downstream. Its mean is judged as a round jet with the
+equivalent diameter D_e = 2D/√π (the same exit area) over x/D_e = 8 to 16:
+
+| Quantity | LES | Reference (round jets) | Band |
+|---|---|---|---|
+| decay constant B of U_j/U_c = (x − x₀)/(B D_e) | 6.59 (x₀ = −0.7 D_e) | 5.8 (Hussein, Capp & George 1994), 6.06 (Panchapakesan & Lumley 1993) | 5.9 ± 25 % |
+| spreading rate S = dr½/dx | 0.085 | 0.094 (hot wire) to 0.102 (laser Doppler), Hussein et al. | 0.097 ± 25 % |
+| entrainment (D_e/ṁ₀) dṁ/dx | 0.314 | 0.32 (Ricou & Spalding 1961) | 0.32 ± 25 % |
+
+The jet decays and spreads about 12 % slower than the far field of round
+jets (x/D > 30), which is what a near field of 20 D on a mesh that grows to
+D/1.5 at its end gives; the entrainment, which sums the whole profile, is
+within 2 %. The axial mass flow is 4.3 times the exit flow at x/D_e = 13.3.
+
+With pure central convection the first cells behind the lips zigzag along x
+(the axial velocity reached 16 m/s, 60 % above U_j): the shear layer there
+is only two cells thick. The wiggle sensor of [479i](#les-blend)
+(`blending = "wiggle"`, up to 20 % linear upwind) cut the zigzag by 2 to 11
+times in a 300-step test and leaves the rest of the jet central.
+
+Run `python3 tools/check/les_jet.py` (checks the case and its mesh, runs 50
+steps and checks the mass balance of every step, the inflow and the Courant
+number, about 40 seconds after the build); `--output DIR` judges the whole
+run against the bands above and `--figure PREFIX` draws these pictures.
+Case [`les_square_jet.toml`](../cases/flow.md#transient-flow), recipe
+[479m](../recipes/les.md#les-jet).
+
+* **Not yet.** Measurements of a square jet as the reference (the
+  round-jet far field is the reference here); a box long enough for the far field (x/D > 30) and a
+  mesh fine enough for the lip boundary layer; the effect of the inflow
+  intensity and length scale on the core length; the jet on ranks or on
+  the GPU (the pieces run there, see [479k](#les-ranks), this case not).

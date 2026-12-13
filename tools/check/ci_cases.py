@@ -165,6 +165,8 @@ FLOW = {
         "les_wmles_channel_inflow_ranks",
         # synthetic turbulence at an inlet, divergence-free eddies (step 37, LES4; about one minute)
         "les_synthetic_inflow_box",
+        # the square jet with synthetic inflow (step 37, LES8): its first 0.01 of 0.45 s
+        "les_square_jet",
         # a shock rolls up a cylinder of hydrogen (step 33, stage AS7; eight minutes)
         "hydrogen_bubble_shock",
         # the transonic diffuser with k-ω SST (step 33, stage AS8, check V4; twelve minutes)
@@ -280,6 +282,7 @@ ARGS = {
     F + "les_channel_wmles_heated_pr7.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
     F + "les_inflow_box_ranks.toml": ["--set", "time.end_time=2", "--set", "output.statistics.start=1"],
     F + "les_wmles_channel_inflow_ranks.toml": ["--set", "time.end_time=2", "--set", "output.statistics.start=1"],
+    F + "les_square_jet.toml": ["--set", "time.end_time=0.01", "--set", "output.statistics.start=0.005", "--set", "output.fields_times=[]"],
     F + "spray_g_g1.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_g_g1_grid_aligned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_g_g1_grid_turned.toml": ["--set", "time.end_time=1e-4"],

@@ -18,6 +18,7 @@ simulation (step 37; keys on the
 | 479j | [Get the wall heat flux of a wall-modelled LES right, also at high Pr](#les-thermal-wall) |
 | 479k | [Run an LES on ranks](#les-ranks) |
 | 479l | [Take Runge–Kutta steps on a wall-resolved mesh](#les-imex) |
+| 479m | [Run an LES of a free jet fed by synthetic turbulence](#les-jet) |
 
 ---
 
@@ -527,3 +528,80 @@ time_step = 0.2              # 125 times the explicit diffusion limit at the wal
   the analytic series, the order studies and the Taylor–Green vortex
   against `rk3`; `--full` the vortex to t = 12. Case
   `les_imex_channel_startup.toml`.
+
+---
+
+<a id="les-jet"></a>
+## 479m. Run an LES of a free jet fed by synthetic turbulence
+
+**Cut the nozzle out of a generated box with `remove`, put the synthetic
+eddies on the nozzle's inlet and open the sides of the box at the ambient
+pressure, so that the jet can draw in air.**
+
+```toml
+[mesh.generate]
+type = "hex"
+lower = [-0.02, -0.12, -0.12]     # a duct of one side length upstream of x = 0
+upper = [0.4, 0.12, 0.12]         # 20 D downstream, 12 D across
+cells = [70, 34, 34]
+segments.y = [                    # D/10 across the jet, graded outwards
+  { to = -0.01, cells = 12, ratio = 0.1 },
+  { to = 0.01, cells = 10 },
+  { to = 0.12, cells = 12, ratio = 10.0 },
+]
+# segments.x and segments.z alike; four boxes take the cells around the duct
+remove = [
+  { lower = [-0.02, -0.12, -0.12], upper = [0.0, -0.01, 0.12], name = "nozzle" },
+  # ... three more around the duct, all named "nozzle"
+]
+
+[boundary.xmin]                   # now only the duct's inlet, D × D
+type = "velocity-inlet"
+velocity = [10.0, 0.0, 0.0]
+[boundary.nozzle]                 # the duct walls and the plate around the exit
+type = "wall"
+[boundary.ymin]                   # and ymax, zmin, zmax, xmax: openings
+type = "static-pressure-outlet"
+pressure = 100000.0               # absolute; inflow takes it as total pressure
+
+[[synthetic_inflow]]
+boundary = "xmin"
+reynolds_stress = [0.25, 0.25, 0.25, 0.0, 0.0, 0.0]   # 5 % of 10 m/s
+length_scale = 0.006                                    # three cells across the duct
+
+[solver.momentum]
+scheme = "central"
+kinetic_energy_preserving = true
+blending = "wiggle"               # damps the zigzag of the thin lip shear layer
+blending_upwind = 0.2
+
+[les]
+model = "sigma"
+
+[time]
+scheme = "rk3"
+time_step = 1.0e-4                # Courant number about 0.5 at the exit
+
+[output.statistics]
+start = 0.15                      # after the jet front has left the box
+```
+
+- Several `remove` boxes may share one name: the faces they expose form
+  one boundary. The box face that keeps only the duct's cells is the
+  inlet, so the synthetic eddies (which cover a whole velocity inlet) feed
+  the jet alone and not the ambient air.
+- Pressure outlets let the ambient air in where the jet entrains it
+  (`backflow = "total-pressure"`, the default): the sides must not be
+  walls or symmetry planes, which would starve the jet of entrained air.
+- The lip shear layer is only a few cells thick: without a sensor the
+  first cells behind the lip zigzag along x. The wiggle sensor of
+  [479i](#les-blend) adds linear upwind only where it sees the zigzag and
+  leaves the rest of the jet central.
+- Start with the duct full and the box at rest
+  (`velocity = ["if(x < 0, 10.0, 0.0)", "0", "0"]`); begin the statistics
+  once the jet front has left the box.
+- `python3 tools/check/les_jet.py` checks the case, a 50-step run (mass
+  balance, inflow, Courant number) and, with `--output DIR`, the mean jet
+  of the whole run against the self-similar round jet (centreline decay,
+  spreading, entrainment); case `les_square_jet.toml`, gallery
+  [479m](../gallery/les.md#les-jet).

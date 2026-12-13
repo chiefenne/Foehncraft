@@ -45,9 +45,11 @@ third-order SSP Runge–Kutta step with a projection per stage, measured
 against Crank–Nicolson ([gallery 479g](../gallery/les.md#les-time)); the
 IMEX variant `scheme = "rk3-imex"` (explicit convection, implicit compact
 diffusion, Spalart, Moser & Rogers 1991) followed the same day
-([gallery 479l](../gallery/les.md#les-imex)). **LES8 in part, 2026-12-13**: the thermal-mixing
-T-junction ([gallery 479h](../gallery/les.md#les-tjunction)); the jet show
-case is open. **D174 implemented 2026-12-13**: the per-face blending field
+([gallery 479l](../gallery/les.md#les-imex)). **LES8 implemented 2026-12-13**: the thermal-mixing
+T-junction ([gallery 479h](../gallery/les.md#les-tjunction)) and the free
+square jet fed by synthetic eddies ([gallery 479m](../gallery/les.md#les-jet):
+decay, spreading and entrainment within 12 %, 12 % and 2 % of the round
+jet). **D174 implemented 2026-12-13**: the per-face blending field
 (`[solver.momentum] blending`: `constant`, `mesh-quality`, `wiggle`,
 `mesh-quality-wiggle`, [gallery 479i](../gallery/les.md#les-blend)). The
 kinetic-energy-preserving face value had diverged on the polyhedra of the
