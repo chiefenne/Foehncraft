@@ -85,6 +85,7 @@
 
 pub mod adjoint;
 pub mod amg;
+pub mod beta_pdf;
 pub mod blas;
 pub mod boiling;
 pub mod breakup;

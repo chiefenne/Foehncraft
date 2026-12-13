@@ -6162,6 +6162,12 @@ pub(crate) fn write_fields(
             fields.push(CellField { name, values });
         }
     }
+    // the fields of the fog's turbulence–nucleation interaction (C7)
+    if let Some(r) = &fl.phys.fog_fields {
+        for (name, values) in r.iter() {
+            fields.push(CellField { name, values });
+        }
+    }
     // the fields of the wall boiling (MP4)
     if let Some(r) = &fl.phys.boiling_fields {
         for (name, values) in r.iter() {

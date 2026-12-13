@@ -650,6 +650,7 @@ burst); flow, energy and species keep BDF2.
 | `fog.max_sub_steps` | sub-steps of a cell's fog step at most (default 400); FOG002 when used up |
 | `fog.handover_radius` | radius (m) above which a quadrature node is handed over to spray parcels (fog track C3, D400; off by default) |
 | `fog.nuclei` | populations of condensation nuclei, `[[fog.nuclei]]` tables (C6, at most 4; [below](#fog-nuclei)) |
+| `fog.turbulence` | the turbulence–nucleation interaction, a presumed β-PDF of the two-stream mixture fraction (C7, D488; [below](#fog-turbulence)) |
 
 <a id="fog-nuclei"></a>
 **Condensation nuclei** (fog track C6, [recipe 407x](../recipes/fog.md#fog-nuclei)).
@@ -690,9 +691,77 @@ gas. Homogeneous nucleation runs alongside
 The kinetic prefactor of the heterogeneous rate is fixed at 10²⁹ m⁻² s⁻¹
 (Pruppacher and Klett 1997); the threshold it gives is insensitive to it.
 Not yet: the core volume in the moments (μ₃ is the whole droplet, the core
-is at most about 10⁻³ of a newly activated droplet), nuclei that are
-scavenged by droplets, and the activation in the fluctuations of a
-turbulent mixing layer (fog track C7).
+is at most about 10⁻³ of a newly activated droplet) and nuclei that are
+scavenged by droplets. The activation in the fluctuations of a turbulent
+mixing layer: `[fog.turbulence]` ([below](#fog-turbulence)).
+
+<a id="fog-turbulence"></a>
+**Turbulence–nucleation interaction** (fog track C7, D488,
+[recipe 407y](../recipes/fog.md#fog-turbulence)). The nucleation rate
+depends on the saturation ratio like exp(−c/ln²S), and in a turbulent
+mixing layer the saturation of the unmixed pockets on the mixing line can
+lie far above that of the cell mean, or below it at the peak. With
+`[fog.turbulence] model = "beta-pdf"` the fog carries the mixture
+fraction ξ of its two streams (`fog_mixture_fraction`: 1 in the gas of the
+`stream` boundaries, 0 in that of every other boundary with species and,
+by default, in the start gas) and its variance ξ''², algebraic by default,
+(ν_t/Sc_t)(k/ε)|∇ξ̃|² (the balance of production and dissipation with
+C_d = 2, as for the flamelet tables), or transported
+(`fog_mixture_variance`, production 2 (ν_t/Sc_t)|∇ξ̃|², dissipation
+C_d (ε/k) ξ''², 0 at the inlets), with the turbulent Schmidt number of
+`[species]`. Each cell's fog step then averages over a presumed β-PDF of
+the mean ξ̃ and the segregation s = ξ''²/(ξ̃(1 − ξ̃)), on `points` bins over
+ξ̃ ± 6σ (one point per bin at its conditional mean, the probability from
+the incomplete β-function, so the weights and the mean are exact). The
+state at a point ξ lies on the mixing line through the cell mean: every
+species moves by (ξ − ξ̃) times the difference of the streams (the vapour
+by that of the whole water), the mixture enthalpy likewise, the
+temperature follows from the enthalpy, and the fog liquid of the cell is
+taken the same at every ξ. So the PDF's mean is the cell mean, and what a
+cell holds beyond adiabatic mixing (latent heat, wall heat, fog) is held
+at every point. Averaged over the PDF are the nucleation rate and the
+activation of nuclei (the fraction of a population that stays free): the
+PDF decides how many droplets form. They grow and evaporate at the cell
+mean, and the step limits are those of the cell mean. Growth averaged over
+the PDF with the droplets the same at every ξ (the uncorrelated closure of
+presumed-PDF models of turbulent precipitation) let a few cold pockets of
+high S drive the condensation of the whole cell, because their latent heat
+warmed every point and not the pockets: a closed cell at ξ̃ = 0.35 condensed
+27 g/kg in one step of 1 ms and ended 56 K above its saturation
+temperature. A droplet born in a supersaturated pocket leaves its Kelvin
+barrier there within microseconds, far below the time the pocket takes to
+mix: new droplets join the fog at 1.05 times the larger of their critical
+radius and the radius a/ln S̄ that the saturation S̄ of the cell mean
+holds, while that radius is below 0.1 µm (S̄ above about 1.01; nearer
+saturation it diverges, and with it the water of each new droplet). A
+cell below that keeps none of its pockets' droplets, a sub-saturated one
+activates no nuclei (they would evaporate as their pockets mix out), and an
+unmixed cell (segregation near 1, the PDF two peaks at the streams)
+nucleates far less than its mean state would. A cell whose PDF is a delta
+(no variance, ξ̃ at 0 or
+1) takes the cell-mean step unchanged.
+
+| Key | Meaning |
+|---|---|
+| `model` | `mean` (the cell mean, default) or `beta-pdf` (needs a RANS model) |
+| `stream` | boundaries of stream 1 (mixture fraction 1); they carry the same gas at a constant temperature and constant mass fractions |
+| `ambient` | the boundary whose gas is stream 0 (default: the start gas, `[energy] initial` and `[species] initial`, which must then be constant) |
+| `variance` | `algebraic` (default) or `transported` |
+| `points` | bins of the PDF's quadrature, 8 to 128 (default 32) |
+| `diffusivity` | molecular diffusivity of ξ and its variance (m²/s, default 2·10⁻⁵) |
+| `initial` | ξ at the start (0 to 1, default 0) |
+
+The two streams must differ in temperature or water (FOG001 otherwise).
+The output gets the cell fields `fog_segregation`, `fog_pdf_saturation`
+(the saturation ratio averaged over the PDF), `fog_pdf_nucleation` (the
+nucleation rate over the PDF of the droplets the cell keeps, 1/(m³ s))
+and `fog_mean_nucleation` (the
+rate at the cell mean, for comparison), all at the start of the step;
+`fog.csv` gains `pdf_cells`, `max_pdf_saturation`, `pdf_nucleation_s` and
+`mean_nucleation_s`. Not yet: a third stream, a PDF of the
+temperature apart from ξ (wall cooling), a subgrid variance for LES, and
+droplets correlated with ξ (conditional moments, which would let them
+grow in their pockets).
 
 **Handover to parcels** (fog track C3, D400). With `fog.handover_radius`
 the fog is the Eulerian part of a hybrid: after each cell's fog step,
