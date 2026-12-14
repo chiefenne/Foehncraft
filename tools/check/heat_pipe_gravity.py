@@ -99,16 +99,6 @@ FILES = (
 )
 
 
-def tests(least):
-    def judge(status, out, err):
-        passed = sum(int(n) for n in re.findall(r"test result: \w+\. (\d+) passed", out))
-        failed = sum(int(n) for n in re.findall(r"test result: \w+\. \d+ passed; (\d+) failed", out))
-        ok = status == 0 and failed == 0 and passed >= least
-        return ok, f"{passed} passed, {failed} failed" + ("" if passed >= least else f" (expected at least {least})")
-
-    return judge
-
-
 CODES = ("CHT004", "CHT005", "CHT006", "REG006", "POR002")
 
 

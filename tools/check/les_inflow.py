@@ -23,7 +23,6 @@ of u at x > 3.5 below 0.7 of its inlet value) with no forcing behind the
 inlet.
 """
 
-import math
 import os
 import re
 import subprocess

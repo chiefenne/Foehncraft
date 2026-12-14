@@ -432,7 +432,6 @@ def channel_figure(folder, prefix):
     levels = np.unique(y)
     yw = np.minimum(levels, 2.0 - levels)
     co = np.array([data["sgs_dynamic_coefficient"][y == v].mean() for v in levels])
-    ratio = np.array([data["sgs_viscosity_ratio"][y == v].mean() for v in levels])
     yp = yw * c["u_tau"] / ls.NU
     half = levels < 1.0
     fig, ax = plt.subplots(1, 3, figsize=(16, 4.6), dpi=160, gridspec_kw={"width_ratios": [1, 1, 1.5]})

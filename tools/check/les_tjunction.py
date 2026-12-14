@@ -96,7 +96,6 @@ def short():
 
 
 def bands(folder):
-    import numpy as np
 
     rows = heat(folder)
     worst = max(abs(r["relative"]) for r in rows)
