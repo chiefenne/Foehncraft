@@ -135,6 +135,8 @@ impl Domain<'_> {
             "one wall per boundary"
         );
         let walls = self.face_walls(walls);
+        let kappa = self.with_cloud(kappa);
+        let kappa: &[f64] = &kappa;
         let Some(setup) = self.setup(temperature, kappa, &walls, s) else {
             return Ok(Traced {
                 quantum: 0.0,

@@ -107,17 +107,7 @@ impl Solver {
         wall_distance: Option<Vec<f64>>,
     ) -> Result<Self> {
         let phys = crate::case::physics(case)?;
-        let values = case.compiled_boundaries()?;
-        let turning = case.turning();
-        let t0 = case.time.map_or(0.0, |t| t.start_time);
-        let at = crate::bc::At {
-            analytic: case.analytic.as_ref(),
-            values: &values,
-            t: t0,
-            turning: &turning,
-            hydrostatic: crate::buoyancy::hydrostatic(case),
-        };
-        let arrays = crate::bc::arrays(mesh, geo, &case.boundary, phys.rho, at)?;
+        let arrays = boundary_arrays(case, mesh, geo)?;
         let mut disc = crate::simplec::discretisation(mesh, geo, &arrays)?;
         crate::immersed::wall_function_faces(case, mesh, geo, &mut disc.0)?;
         let phys = crate::case::physics_on(case, &phys, mesh, geo)?;
@@ -206,6 +196,7 @@ impl Solver {
             },
             all_speed: fl.compressible_restart(),
             two_fluid: None,
+            les_dynamic: crate::les::restart_part(fl)?,
         })
     }
 
@@ -246,6 +237,7 @@ impl Solver {
         if let (Some(tr), Some((old, clock, _, _))) = (self.tr.as_mut(), &r.transient) {
             tr.restore(&mut self.fl, old, *clock)?;
         }
+        crate::les::restore(&mut self.fl, r.les_dynamic.as_ref());
         self.fl.iteration = r.iteration;
         if let Some(m) = &r.amg_matrix {
             self.fl.restore_amg(m, r.amg_setups)?;
@@ -327,6 +319,25 @@ fn run(sv: &mut Solver, geo: &Geometry, n: usize, ids: &[u64], steps: usize) -> 
     Ok(s)
 }
 
+/// The boundary arrays of `case` on `mesh` at the start time.
+fn boundary_arrays(
+    case: &FlowCase,
+    mesh: &Mesh,
+    geo: &Geometry,
+) -> Result<crate::bc::BoundaryArrays> {
+    let phys = crate::case::physics(case)?;
+    let values = case.compiled_boundaries()?;
+    let turning = case.turning();
+    let at = crate::bc::At {
+        analytic: case.analytic.as_ref(),
+        values: &values,
+        t: case.time.map_or(0.0, |t| t.start_time),
+        turning: &turning,
+        hydrostatic: crate::buoyancy::hydrostatic(case),
+    };
+    crate::bc::arrays(mesh, geo, &case.boundary, phys.rho, at)
+}
+
 /// The solve on the undecomposed mesh (the one-rank reference): `steps`
 /// outer iterations, or time steps of a transient case.
 pub fn solve_one(
@@ -366,14 +377,40 @@ pub fn solve_part(
     });
     let target = Target {
         threads,
-        ranks: Some(Ranks::new(comm, &local, part)),
+        ranks: Some(Ranks::new(comm.clone(), &local, part)),
         ..Target::default()
     };
     // a parabolic inlet spans the whole boundary, not this rank's part
     let mut case = case.clone();
     crate::bc::global_profile_extents(&mut case.boundary, global);
     let mut sv = Solver::new(&case, &local.mesh, &geo, &target, d)?;
+    wall_model_on_part(&mut sv, &case, global, comm, part)?;
     run(&mut sv, &geo, n, &local.mesh.cell_id, steps)
+}
+
+/// The LES wall model of the solver of a rank's part: the columns of the
+/// whole mesh `global` (LES6); a no-op without one. Collective.
+fn wall_model_on_part(
+    sv: &mut Solver,
+    case: &FlowCase,
+    global: &Mesh,
+    comm: SharedComm,
+    part: &[u32],
+) -> Result<()> {
+    if case.les.as_ref().is_none_or(|l| l.wall_model.is_none()) {
+        return Ok(());
+    }
+    let gg = Geometry::compute(global);
+    let arrays = boundary_arrays(case, global, &gg)?;
+    let o = OnRanks::build(comm, global, &gg, arrays, part.to_vec(), false)?;
+    crate::les::wall_on_ranks(
+        &mut sv.fl,
+        case,
+        global,
+        &o.disc,
+        &o.local.cell_position,
+        &o.boundary_faces(),
+    )
 }
 
 /// `mine` (a rank's part) against `reference` (one rank), cell by cell.
@@ -521,6 +558,74 @@ pub fn check_cases() -> Result<Vec<CheckCase>> {
             iterations: 6,
         },
         CheckCase {
+            name: "channel, polyhedra, large-eddy simulation (sigma), Crank-Nicolson (LES6)",
+            case: with(
+                poly,
+                r#"algorithm = "piso"
+                outer_iterations = 2
+                [solver.momentum]
+                scheme = "central"
+                kinetic_energy_preserving = true"#,
+                "",
+                r#"[les]
+                model = "sigma"
+                [time]
+                scheme = "crank-nicolson"
+                time_step = 0.05
+                steps = 5"#,
+            )?,
+            iterations: 5,
+        },
+        CheckCase {
+            name: "channel, polyhedra, large-eddy simulation (sigma), explicit Runge-Kutta 3 (LES7)",
+            case: with(
+                poly,
+                r#"algorithm = "piso"
+                [solver.momentum]
+                scheme = "central"
+                kinetic_energy_preserving = true"#,
+                "",
+                r#"[les]
+                model = "sigma"
+                [time]
+                scheme = "rk3"
+                time_step = 0.02
+                steps = 5"#,
+            )?,
+            iterations: 5,
+        },
+        CheckCase {
+            // (no time filter and no TSSC here: their state is not in the
+            // restart file yet, and the restart test runs these cases;
+            // tools/check/les_ranks.py runs both on ranks)
+            name: "channel, polyhedra, wall-modelled LES with the thermal wall model (LES6)",
+            case: with(
+                poly,
+                r#"algorithm = "piso"
+                outer_iterations = 2
+                [solver.momentum]
+                scheme = "central"
+                kinetic_energy_preserving = true"#,
+                r#"specific_heat = 1000.0
+                conductivity = 20.0"#,
+                r#"[les]
+                model = "sigma"
+                [les.wall_model]
+                exchange_layer = 2
+                [energy]
+                initial = "300 + 10 * y"
+                [boundary.xmin.energy]
+                temperature = 300.0
+                [boundary.ymin.energy]
+                temperature = 320.0
+                [time]
+                scheme = "crank-nicolson"
+                time_step = 0.05
+                steps = 5"#,
+            )?,
+            iterations: 5,
+        },
+        CheckCase {
             name: "channel, polyhedra, passive scalar",
             case: with(
                 poly,
@@ -622,6 +727,53 @@ pub fn check_cases() -> Result<Vec<CheckCase>> {
             iterations: 8,
         },
         CheckCase {
+            name: "channel, polyhedra, hybrid RANS-LES (DDES, shear-layer-adapted length) (LES6)",
+            case: with(
+                poly,
+                r#"algorithm = "piso"
+                outer_iterations = 2
+                [solver.momentum]
+                scheme = "central""#,
+                "",
+                r#"[turbulence]
+                model = "k-omega-sst"
+                [turbulence.hybrid]
+                model = "ddes"
+                length = "sla"
+                [initial]
+                turbulence_intensity = 0.05
+                viscosity_ratio = 10.0
+                [time]
+                scheme = "crank-nicolson"
+                time_step = 0.05
+                steps = 4"#,
+            )?,
+            iterations: 4,
+        },
+        CheckCase {
+            name: "channel, polyhedra, hybrid RANS-LES (shielded sigma) (LES6)",
+            case: with(
+                poly,
+                r#"algorithm = "piso"
+                outer_iterations = 2
+                [solver.momentum]
+                scheme = "central""#,
+                "",
+                r#"[turbulence]
+                model = "k-omega-sst"
+                [turbulence.hybrid]
+                model = "shielded-sigma"
+                [initial]
+                turbulence_intensity = 0.05
+                viscosity_ratio = 10.0
+                [time]
+                scheme = "crank-nicolson"
+                time_step = 0.05
+                steps = 4"#,
+            )?,
+            iterations: 4,
+        },
+        CheckCase {
             name: "channel, mixed cells, k-epsilon, scalable wall functions",
             case: with(
                 mixed,
@@ -687,7 +839,102 @@ pub fn check_cases() -> Result<Vec<CheckCase>> {
             )?,
             iterations: 10,
         },
+        CheckCase {
+            name: "periodic channel, hexahedra, pressure-gradient driving, steady (W10)",
+            case: periodic(
+                "pressure_gradient = 0.08",
+                r#"max_iterations = 100
+                [solver.momentum]
+                limiter = "venkatakrishnan""#,
+                "",
+            )?,
+            iterations: 12,
+        },
+        CheckCase {
+            name: "periodic channel, hexahedra, mass-flow driving, transient, passive scalar (W10)",
+            case: periodic(
+                "mass_flow = 0.5",
+                r#"algorithm = "piso"
+                outer_iterations = 2"#,
+                r#"[scalars.dye]
+                diffusivity = 0.01
+                initial = "if(x < 1.0, 1.0, 0.0)"
+                [boundary.ymin.scalar.dye]
+                value = 0.0
+                [time]
+                scheme = "bdf2"
+                time_step = 0.05
+                steps = 6"#,
+            )?,
+            iterations: 6,
+        },
+        CheckCase {
+            name: "periodic channel, hexahedra, large-eddy simulation (sigma), explicit Runge-Kutta 3, mass flow (W10)",
+            case: periodic(
+                "mass_flow = 0.5",
+                r#"algorithm = "piso"
+                rhie_chow = "transient"
+                [solver.momentum]
+                scheme = "central"
+                kinetic_energy_preserving = true"#,
+                r#"[les]
+                model = "sigma"
+                [time]
+                scheme = "rk3"
+                time_step = 0.02
+                steps = 5"#,
+            )?,
+            iterations: 5,
+        },
     ])
+}
+
+/// A channel periodic in x (driven by `drive`) and z between two walls,
+/// on graded hexahedra, started from a profile with streaks and vortices,
+/// so that every rank's part of a decomposition meets periodic faces whose
+/// partners lie on other ranks (MPI step W10).
+fn periodic(drive: &str, solver: &str, extra: &str) -> Result<FlowCase> {
+    let text = format!(
+        r#"
+        case_format = "0.6"
+        [mesh.generate]
+        type = "hex"
+        dimension = 3
+        upper = [2.0, 1.0, 1.0]
+        cells = [8, 6, 5]
+        [mesh.generate.grading.y]
+        ratio = 3.0
+        symmetric = true
+        [fluid]
+        density = 1.0
+        viscosity = 0.02
+        [boundary.xmin]
+        type = "periodic"
+        partner = "xmax"
+        {drive}
+        [boundary.xmax]
+        type = "periodic"
+        [boundary.ymin]
+        type = "wall"
+        [boundary.ymax]
+        type = "wall"
+        [boundary.zmin]
+        type = "periodic"
+        partner = "zmax"
+        [boundary.zmax]
+        type = "periodic"
+        [initial]
+        velocity = [
+          "4*y*(1 - y) + 0.3*sin(3.1416*x)*cos(6.2832*z)*y*(1 - y)",
+          "0.1*sin(3.1416*x)*sin(6.2832*z)*(y*(1 - y))^2",
+          "0.2*cos(3.1416*x)*sin(6.2832*z)*y*(1 - y)",
+        ]
+        [solver]
+        {solver}
+        {extra}
+        "#
+    );
+    FlowCase::from_toml(&text, std::path::Path::new("."))
 }
 
 /// What `[run] ranks` found for one number of ranks.
@@ -1122,10 +1369,11 @@ pub fn restart_check(
         });
         let target = Target {
             threads: Some(1),
-            ranks: Some(Ranks::new(comm, &local, part)),
+            ranks: Some(Ranks::new(comm.clone(), &local, part)),
             ..Target::default()
         };
-        let sv = Solver::new(case, &local.mesh, &lg, &target, d)?;
+        let mut sv = Solver::new(case, &local.mesh, &lg, &target, d)?;
+        wall_model_on_part(&mut sv, case, &mesh, comm, part)?;
         Ok((sv, local, layout))
     };
 
@@ -1790,6 +2038,19 @@ impl OnRanks {
         (cells, faces)
     }
 
+    /// The boundary faces of this rank's part: (local, global) boundary
+    /// face index (from 0 at the first boundary face of each mesh).
+    pub fn boundary_faces(&self) -> Vec<(usize, usize)> {
+        let lm = &self.local.mesh;
+        let (lni, gni) = (lm.n_interior_faces(), self.layout.global_interior);
+        (lni..lm.n_faces())
+            .filter_map(|f| {
+                let g = *self.layout.faces.get(f)?;
+                (g >= gni).then(|| (f - lni, g - gni))
+            })
+            .collect()
+    }
+
     /// This rank writes the output (rank 0).
     pub fn lead(&self) -> bool {
         self.comm.rank() == 0
@@ -1861,6 +2122,21 @@ impl OnRanks {
         // the grid mass flux of a deforming mesh (stage MS0)
         if let Some(g) = &phys.grid_flux {
             phys.grid_flux = Some(std::sync::Arc::new(m.faces(g)?));
+        }
+        // the subgrid fields of a large-eddy simulation (step 37, LES6)
+        if let Some(l) = &phys.les {
+            phys.les = Some(std::sync::Arc::new(crate::les::LesFields {
+                model: l.model,
+                nu_sgs: m.cells(&l.nu_sgs)?,
+                filter_width: m.cells(&l.filter_width)?,
+                mu_sgs_face: m.faces(&l.mu_sgs_face)?,
+                ratio: m.cells(&l.ratio)?,
+                coefficient: if l.coefficient.is_empty() {
+                    Vec::new()
+                } else {
+                    m.cells(&l.coefficient)?
+                },
+            }));
         }
         // the output fields of the all-speed form (step 33, stage AS4d)
         if let Some(r) = &phys.all_speed_fields {
@@ -1982,15 +2258,81 @@ pub fn supported_run(case: &FlowCase) -> Result<()> {
 }
 
 /// Fails unless the mesh `mesh` of `case` can run on ranks: what
-/// [`supported_run`] cannot see without the mesh (several fluids with a
-/// turbulence model, whose summary reads per-cell viscosities).
+/// [`supported_run`] cannot see without the mesh (on periodic pairs, MPI
+/// step W10: the heat-flux mode, the vertex limiter across the pairs and
+/// several fluid parts; several fluids with a turbulence model, whose
+/// summary reads per-cell viscosities).
 pub(crate) fn supported_mesh(case: &FlowCase, mesh: &Mesh) -> Result<()> {
+    if mesh.periodic.as_ref().is_some_and(|p| !p.is_empty()) {
+        use crate::scalar::PeriodicMode;
+        use foehncraft_fv::solver::LimiterKind;
+        let heat_flux = case
+            .boundary_energy
+            .values()
+            .any(|t| t.periodic == Some(PeriodicMode::HeatFlux))
+            || case
+                .boundary_scalar
+                .values()
+                .flat_map(|m| m.values())
+                .any(|t| t.periodic == Some(PeriodicMode::HeatFlux));
+        let mlp = (!case.scalars.is_empty() && case.solver.scalar.limiter == LimiterKind::Mlp)
+            || (case.energy.is_some() && case.solver.energy.limiter == LimiterKind::Mlp);
+        let missing: Vec<&str> = [
+            (
+                heat_flux,
+                "a periodic pair in the heat-flux mode (`periodic = \"heat-flux\"`)",
+            ),
+            (
+                mlp,
+                "the vertex limiter (`limiter = \"mlp\"`) of scalars or energy on a mesh with \
+                 periodic pairs",
+            ),
+            (
+                fluid_parts(mesh) > 1,
+                "several fluid parts joined by periodic pairs",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(on, what)| on.then_some(what))
+        .collect();
+        anyhow::ensure!(
+            missing.is_empty(),
+            "this case does not run on ranks yet (MPI step W10): it has {} (run it on one \
+             rank; the solver's worker threads, `--threads`, still run in parallel)",
+            missing.join(", ")
+        );
+    }
     anyhow::ensure!(
         case.turbulence.is_laminar() || crate::fluids::zone_fluids(case, mesh).1.len() <= 1,
         "this case does not run on ranks yet (MPI step W7): it has several fluids with a \
          turbulence model"
     );
     Ok(())
+}
+
+/// The number of fluid parts of `mesh`: sets of cells joined through
+/// interior and periodic faces.
+fn fluid_parts(mesh: &Mesh) -> usize {
+    let n = mesh.n_cells;
+    let mut up: Vec<u32> = (0..n as u32).collect();
+    fn root(up: &mut [u32], mut c: u32) -> u32 {
+        while up[c as usize] != c {
+            let g = up[up[c as usize] as usize];
+            up[c as usize] = g;
+            c = g;
+        }
+        c
+    }
+    for f in 0..mesh.n_interior_faces() {
+        let (a, b) = (
+            root(&mut up, mesh.owner[f]),
+            root(&mut up, mesh.neighbour[f]),
+        );
+        if a != b {
+            up[a.max(b) as usize] = a.min(b);
+        }
+    }
+    (0..n as u32).filter(|&c| root(&mut up, c) == c).count()
 }
 
 /// The stop of rank 0 on every rank (`None` without ranks: `stop` as it

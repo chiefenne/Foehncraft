@@ -381,6 +381,53 @@ mod equilibrium_tests {
     }
 }
 
+/// The isotropically scattering grey slab (fog track C9): optical
+/// thickness `tau` = (κ + σ_s) L, albedo `omega` = σ_s/(κ + σ_s), the
+/// medium at the emissive power `e_gas` (σT⁴) and black plates at `e1`
+/// (τ = 0) and `e2` (τ = τ_L). The source function S = (1 − ω) E_gas +
+/// ω G/4 solves the integral equation
+/// S(τ) = (1 − ω) E_gas + ω/2 [E₁ E₂(τ) + E₂ E₂(τ_L − τ) + ∫ S(τ') E₁(|τ − τ'|) dτ']
+/// (Modest, *Radiative Heat Transfer*, 3rd ed., ch. 14); S is constant on
+/// each of `n` equal layers with the kernel integrated exactly over the
+/// layers (collocation at their centres, error O(1/n²)), and the result is
+/// extrapolated from `n` and 2`n` layers (Richardson). Returns the net
+/// radiative flux in +x (W/m²) at τ = 0 and at τ = τ_L.
+pub fn slab_scattering(tau: f64, omega: f64, e_gas: f64, e1: f64, e2: f64, n: usize) -> (f64, f64) {
+    let solve = |n: usize| -> (f64, f64) {
+        let h = tau / n as f64;
+        let edge = |j: usize| j as f64 * h;
+        let mid = |i: usize| (i as f64 + 0.5) * h;
+        let mut a = vec![0.0; n * n];
+        let mut b = vec![0.0; n];
+        for i in 0..n {
+            let ti = mid(i);
+            for j in 0..n {
+                let k = if i == j {
+                    2.0 * (1.0 - expint(2, 0.5 * h))
+                } else {
+                    (expint(2, (ti - edge(j)).abs()) - expint(2, (ti - edge(j + 1)).abs())).abs()
+                };
+                a[i * n + j] = -0.5 * omega * k;
+            }
+            a[i * n + i] += 1.0;
+            b[i] = (1.0 - omega) * e_gas
+                + 0.5 * omega * (e1 * expint(2, ti) + e2 * expint(2, tau - ti));
+        }
+        let sf = solve_dense(&mut a, &mut b, n);
+        // q(0) = 2 [E₁/2 − E₂ E₃(τ_L) − Σ S_j (E₃(a_j) − E₃(b_j))]
+        let mut q0 = 0.5 * e1 - e2 * expint(3, tau);
+        let mut ql = e1 * expint(3, tau) - 0.5 * e2;
+        for (j, &sj) in sf.iter().enumerate() {
+            q0 -= sj * (expint(3, edge(j)) - expint(3, edge(j + 1)));
+            ql += sj * (expint(3, tau - edge(j + 1)) - expint(3, tau - edge(j)));
+        }
+        (2.0 * q0, 2.0 * ql)
+    };
+    let (a0, al) = solve(n);
+    let (b0, bl) = solve(2 * n);
+    ((4.0 * b0 - a0) / 3.0, (4.0 * bl - al) / 3.0)
+}
+
 /// Solves the dense system `a x = b` (`a` row-major, `n × n`) by Gaussian
 /// elimination with partial pivoting; `a` and `b` are overwritten.
 fn solve_dense(a: &mut [f64], b: &mut [f64], n: usize) -> Vec<f64> {

@@ -105,7 +105,7 @@ use foehncraft_mesh::builder::MeshBuilder;
 use foehncraft_mesh::{Geometry, Mesh};
 use foehncraft_radiation::kdist_table::KdistTable;
 use foehncraft_radiation::wsgg::{self, GreyGas, Mixture, Model};
-use foehncraft_radiation::{Domain, SIGMA, Settings, Wall};
+use foehncraft_radiation::{Domain, Particles, SIGMA, Settings, Wall};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -461,6 +461,34 @@ pub struct RadiationSummary {
     /// The WSGG model and the source of its coefficients (RA2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spectral: Option<RadiationGas>,
+    /// The fog droplets in the radiation (C9), at the last call.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fog: Option<FogRadiation>,
+}
+
+/// The fog droplets of the last radiation call (C9, D497).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct FogRadiation {
+    /// `mie` or `geometric`.
+    pub model: String,
+    /// Whether the droplets scatter in the calls.
+    pub scattering: bool,
+    /// The largest absorption coefficient of a cell (1/m).
+    pub absorption_max: f64,
+    /// The largest scattering coefficient of a cell (1/m).
+    pub scattering_max: f64,
+    /// The asymmetry factor, mean weighted by σ_s V.
+    pub asymmetry_mean: f64,
+    /// The power the droplets emit, 4 κ_p σ T⁴ V summed (W).
+    pub emitted: f64,
+}
+
+/// The fog's optical coefficients per cell of the radiation mesh (C9).
+#[derive(Debug, Clone, Default)]
+struct FogCloud {
+    absorption: Vec<f64>,
+    scattering: Vec<f64>,
+    asymmetry: Vec<f64>,
 }
 
 /// One wall group of [`RadiationSummary`].
@@ -519,6 +547,10 @@ pub struct Coupling {
     /// The local composition of the WSGG gas (BFB-3c): the mixture per cell
     /// of the radiation mesh at the last call and its record.
     local: Option<(Vec<Mixture>, LocalComposition)>,
+    /// The fog's optics (C9) when its droplets join the radiation.
+    fog: Option<crate::fog::FogOpticsSetup>,
+    /// The fog's coefficients of the current call.
+    cloud: Option<FogCloud>,
     /// Per boundary face of the radiation mesh.
     faces: Vec<Face>,
     /// Names of the wall groups.
@@ -1251,6 +1283,13 @@ impl Coupling {
             wsgg,
             kdist,
             local: local_wanted.then(|| (Vec::new(), LocalComposition::default())),
+            fog: match &case.fog {
+                Some(f) if f.optics.as_ref().is_some_and(|o| o.radiation) => {
+                    Some(crate::fog::FogOpticsSetup::of(f)?)
+                }
+                _ => None,
+            },
+            cloud: None,
             faces,
             groups,
             solves: 0,
@@ -1310,7 +1349,23 @@ impl Coupling {
         bundles: u64,
         points: Option<&(Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<Vec<f64>>)>,
     ) -> Result<Tally> {
-        let dom = Domain::whole(&self.mesh, &self.geo);
+        let none: Vec<f64>;
+        let dom = match (&self.cloud, &self.fog) {
+            (Some(cl), Some(f)) => {
+                let sc: &[f64] = if f.cfg.scattering {
+                    &cl.scattering
+                } else {
+                    none = vec![0.0; cl.scattering.len()];
+                    &none
+                };
+                Domain::whole(&self.mesh, &self.geo).with_particles(Particles {
+                    absorption: &cl.absorption,
+                    scattering: sc,
+                    asymmetry: &cl.asymmetry,
+                })
+            }
+            _ => Domain::whole(&self.mesh, &self.geo),
+        };
         let nf = self.faces.len();
         // the wall of face f at its temperature times s
         let wall = |f: usize, s: f64| -> Wall {
@@ -1335,9 +1390,18 @@ impl Coupling {
             let window: Vec<f64> = (0..nf)
                 .map(|f| (1.0 - face.iter().map(|s| s[f]).sum::<f64>()).max(0.0))
                 .collect();
+            // with fog droplets (C9) the window of the cells carries their
+            // emission outside the g points, as the window of a WSGG gas
+            let cell_window: Vec<f64> = if self.cloud.is_some() {
+                (0..nc)
+                    .map(|c| (1.0 - share.iter().map(|s| s[c]).sum::<f64>()).max(0.0))
+                    .collect()
+            } else {
+                vec![0.0; nc]
+            };
             let mut gases = vec![GreyGas {
                 kappa: vec![0.0; nc],
-                cell_weight: vec![0.0; nc],
+                cell_weight: cell_window,
                 face_weight: window,
             }];
             for j in 0..kap.len() {
@@ -1422,6 +1486,41 @@ impl Coupling {
     /// The summary of the last call.
     pub fn summary(&self) -> &RadiationSummary {
         &self.summary
+    }
+
+    /// The radiation of the boundary `name` (a wall group or an opening;
+    /// step 35, BFB-6a, the coupled bed): the power its faces emit at the
+    /// temperatures of the last call, the running mean of the power they
+    /// absorb (with `conserve` at the scale of the last energy solve, as
+    /// `radiation_walls.csv` and the ledger), and their area. `None` before
+    /// the first call or when the radiation mesh has no such boundary.
+    pub(crate) fn group_powers(&self, name: &str) -> Option<(f64, f64, f64)> {
+        if self.calls == 0 {
+            return None;
+        }
+        let g = self.groups.iter().position(|n| n == name)? as u32;
+        let first = self.mesh.n_interior_faces();
+        let (mut em, mut ab, mut ar) = (Vec::new(), Vec::new(), Vec::new());
+        for (f, fc) in self.faces.iter().enumerate() {
+            if fc.group != g || matches!(fc.role, Role::Mirror) {
+                continue;
+            }
+            let a = self.geo.face_area[first + f];
+            ar.push((a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt());
+            ab.push(self.scale * self.mean_face[f]);
+            em.push(match fc.role {
+                Role::Open { t: 0.0, .. } => 0.0,
+                _ => self.emitted_face[f],
+            });
+        }
+        if ar.is_empty() {
+            return None;
+        }
+        Some((
+            em.iter().copied().exact_sum(),
+            ab.iter().copied().exact_sum(),
+            ar.iter().copied().exact_sum(),
+        ))
     }
 
     /// `radiation_walls.csv` (BFB-3): per boundary face of the radiation
@@ -1625,6 +1724,11 @@ impl Coupling {
             return Ok(());
         }
         let adaptive = self.section.max_interval > self.section.interval;
+        // the density of the radiating cells for the fog's moments (C9)
+        let rho_fog: Option<Vec<f64>> = self.fog.as_ref().map(|_| {
+            let ph = fe.physics();
+            self.cell.iter().map(|&c| ph.rho_at(c as usize)).collect()
+        });
         let Some(sc) = fe.scalars.as_mut() else {
             return Ok(());
         };
@@ -1711,6 +1815,70 @@ impl Coupling {
             },
             (None, None) => self.kappa.clone(),
         };
+        // the fog droplets (C9, D497): Planck-mean absorption, scattering
+        // and asymmetry of every radiating cell at its temperature; their
+        // absorption adds to every grey gas, so they emit 4 κ_p σ T⁴ times
+        // the sum of the emission weights of the grey gases (1 for a grey
+        // gas and a WSGG gas with its window)
+        let mut kap = kap;
+        self.cloud = None;
+        if let (Some(f), Some(rho)) = (&self.fog, &rho_fog) {
+            let nm = f.moments();
+            let mut phi: Vec<Vec<f64>> = Vec::with_capacity(nm);
+            for k in 0..nm {
+                phi.push(
+                    sc.field_values(dev, &crate::fog::moment_field(k))?
+                        .ok_or_else(|| anyhow!("the fog's moment fields"))?,
+                );
+            }
+            let yl = sc.field_values(dev, f.liquid_field())?;
+            let n = self.cell.len();
+            let mut cl = FogCloud {
+                absorption: vec![0.0; n],
+                scattering: vec![0.0; n],
+                asymmetry: vec![0.0; n],
+            };
+            for (c, &full) in self.cell.iter().enumerate() {
+                let mu = crate::fog::moments_per_volume(&phi, rho[c], full as usize);
+                let lwc = yl.as_ref().map(|y| rho[c] * y[full as usize].max(0.0));
+                let o = f.cell(&mu, t_sub[c], lwc);
+                cl.absorption[c] = o.cloud.absorption;
+                cl.scattering[c] = o.cloud.scattering;
+                cl.asymmetry[c] = o.cloud.asymmetry;
+            }
+            let weight_sum = |c: usize| -> f64 {
+                match (&points, &self.wsgg) {
+                    (Some((_, sh, _)), _) => sh.iter().map(|s| s[c]).sum::<f64>().max(1.0),
+                    (None, Some((m, x, _))) => match &self.local {
+                        Some((mixes, _)) => m.weights(&mixes[c], t_sub[c]).iter().sum(),
+                        None => m.weights(x, t_sub[c]).iter().sum(),
+                    },
+                    (None, None) => 1.0,
+                }
+            };
+            let mut rec = FogRadiation {
+                model: match f.cfg.model {
+                    crate::fog::OpticsModel::Mie => "mie".into(),
+                    crate::fog::OpticsModel::Geometric => "geometric".into(),
+                },
+                scattering: f.cfg.scattering,
+                ..Default::default()
+            };
+            let mut gw = (0.0, 0.0);
+            for c in 0..n {
+                let v = self.geo.cell_volume[c];
+                let w = weight_sum(c);
+                kap[c] += cl.absorption[c] * w;
+                rec.absorption_max = rec.absorption_max.max(cl.absorption[c]);
+                rec.scattering_max = rec.scattering_max.max(cl.scattering[c]);
+                gw.0 += cl.asymmetry[c] * cl.scattering[c] * v;
+                gw.1 += cl.scattering[c] * v;
+                rec.emitted += 4.0 * cl.absorption[c] * w * SIGMA * t_sub[c].powi(4) * v;
+            }
+            rec.asymmetry_mean = if gw.1 > 0.0 { gw.0 / gw.1 } else { 0.0 };
+            self.summary.fog = Some(rec);
+            self.cloud = Some(cl);
+        }
         let sfirst = self.mesh.n_interior_faces();
         let area = |f: usize| -> f64 {
             let a = self.geo.face_area[sfirst + f];
@@ -2037,6 +2205,7 @@ impl Coupling {
         };
         let closed = sol.closed && (self.calls == 1 || self.summary.ledger_closed);
         let elapsed = self.started.elapsed().as_secs_f64();
+        let fog_rec = self.summary.fog.take();
         self.summary = RadiationSummary {
             calls: self.calls,
             bundles: sol.bundles,
@@ -2123,7 +2292,9 @@ impl Coupling {
                         local: None,
                     })
                 }),
+            fog: None,
         };
+        self.summary.fog = fog_rec;
         Ok(())
     }
 }

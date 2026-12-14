@@ -110,7 +110,7 @@ Kapila / Saurel-type multi-equation models resolve shock-driven collapse and ero
 | V10 | **Winklhofer throttle** (diesel, 2D-like channel): mass flow vs Δp, pressure, velocity, vapour | measurement | Winklhofer et al., ILASS-Europe 2001; widely reused | CV4 | Choking flow rate is the key number. |
 | V11 | **ECN Spray C (cavitating) vs Spray D (non-cavitating)** nozzle flow, C_d, then spray | measurement | ecn.sandia.gov geometry (STL, CSV wireframe, CT); citation requested, no licence for redistribution: never ship the STL (as ID3) | CV4 | Spray C's measured hole diverges; use the axisymmetric CSV wireframe. |
 | V12 | ECN Spray A nozzle (convergent, k-factor): no cavitation expected | consistency | ECN | CV4 | Checks that the model stays quiet. |
-| V13 | Hord cryogenic ogives/hydrofoils in LN₂, LH₂: temperature depression | measurement | NASA CR-2156 (1973) and companion reports (NTRS, public) | CV3 + energy | Thermal effect; needs p_v(T) of N₂/H₂ (fits to add). |
+| V13 | Hord cryogenic ogives/hydrofoils in LN₂, LH₂: temperature depression | measurement | NASA CR-2242 (1973, ogives) and companion reports (NTRS, public) | CV3 + energy | Thermal effect; needs p_v(T) of N₂/H₂ (fits to add). |
 | V14 | Water expansion tube (double rarefaction → cavitation) | code-to-code/analytic | Saurel-type Riemann set-ups | CV3 | 1D, exact barotropic solution. |
 | V15 | PPTC propeller (SVA Potsdam, SMP'11/'15) | measurement | open workshop data, terms to check | CV6 | Rotating, 3D, hero candidate. |
 

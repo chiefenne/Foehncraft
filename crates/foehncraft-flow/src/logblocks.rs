@@ -717,6 +717,15 @@ pub fn phase_change(v: &[crate::phase::Summary]) -> Frame {
                 sci3(s.vapour_pressure_drop)
             ),
         );
+        if s.gravity_head > 0.0 {
+            f.push_kv(
+                "  Hydrostatic head",
+                format!(
+                    "{} Pa of the capillary pressure (gravity)",
+                    sci3(s.gravity_head)
+                ),
+            );
+        }
         match (s.capillary_limit, s.capillary_use) {
             (Some(l), Some(u)) => f.push_kv(
                 "  Capillary pressure",
@@ -725,7 +734,11 @@ pub fn phase_change(v: &[crate::phase::Summary]) -> Frame {
                     sci3(s.capillary_pressure),
                     sci3(l),
                     u,
-                    if u > 1.0 { ": THE WICK DRIES OUT" } else { "" }
+                    match (u > 1.0, s.dry_fraction.is_some()) {
+                        (true, true) => ": the wick drains",
+                        (true, false) => ": THE WICK DRIES OUT",
+                        _ => "",
+                    }
                 ),
             ),
             _ => f.push_kv(
@@ -736,6 +749,123 @@ pub fn phase_change(v: &[crate::phase::Summary]) -> Frame {
                 ),
             ),
         }
+        if let (Some(d), Some(m)) = (s.dry_fraction, s.saturation_min) {
+            f.push_kv(
+                "  Dry-out",
+                format!(
+                    "{:.1} % of the surface dry, lowest saturation {:.3}",
+                    100.0 * d,
+                    m
+                ),
+            );
+        }
+    }
+    f
+}
+
+/// The heat pipe report at the end of a run (HP4, D403).
+pub fn heat_pipe(v: &[crate::phase::HeatPipe]) -> Frame {
+    let mut f = Frame::new("Heat pipe").summary();
+    for (i, h) in v.iter().enumerate() {
+        if i > 0 {
+            f.push_rule();
+        }
+        f.push_text(format!(
+            "Interface {}  (evaporator {}, condenser {})",
+            h.interface,
+            h.evaporator.join(", "),
+            h.condenser.join(", ")
+        ));
+        f.push_kv(
+            "  Heat load, rejected",
+            format!(
+                "{} W, {} W  ({:.4} as latent heat)",
+                sci3(h.heat_load),
+                sci3(h.heat_rejected),
+                h.latent_share
+            ),
+        );
+        f.push_kv(
+            "  Evaporator, condenser",
+            format!(
+                "{:.3} K, {:.3} K  (mean of the faces)",
+                h.evaporator_temperature, h.condenser_temperature
+            ),
+        );
+        f.push_kv(
+            "  Thermal resistance",
+            format!(
+                "{} K/W  (evaporator {}, condenser {})",
+                sci3(h.thermal_resistance),
+                sci3(h.evaporator_resistance),
+                sci3(h.condenser_resistance)
+            ),
+        );
+        f.push_kv(
+            "  Equivalent conductivity",
+            format!(
+                "{} W/(m K)  (L_eff {} m, A {} m²)",
+                sci3(h.equivalent_conductivity),
+                sci3(h.effective_length),
+                sci3(h.cross_section)
+            ),
+        );
+        let u = &h.uniformity;
+        f.push_kv(
+            "  Wall temperature spread",
+            format!(
+                "{:.3} K  (evaporator {:.3} K, condenser {:.3} K, std {:.3} K)",
+                u.wall_spread, u.evaporator_spread, u.condenser_spread, u.wall_deviation
+            ),
+        );
+        f.push_kv(
+            "  Vapour",
+            format!(
+                "Mach {}{}",
+                sci3(h.vapour_mach),
+                h.weber
+                    .map(|w| format!(", Weber {} at the wick", sci3(w)))
+                    .unwrap_or_default()
+            ),
+        );
+        let l = &h.limits;
+        let mut parts = Vec::new();
+        for (n, v) in [
+            ("capillary", l.capillary),
+            ("sonic", Some(l.sonic)),
+            ("entrainment", l.entrainment),
+            ("viscous", l.viscous),
+            ("boiling", l.boiling),
+        ] {
+            if let Some(x) = v {
+                parts.push(format!("{n} {}", sci3(x)));
+            }
+        }
+        f.push_kv("  Limits (W)", parts.join(", "));
+        if let (Some(b), Some(u)) = (&h.boiling, h.nucleation_use) {
+            f.push_kv(
+                "  Boiling",
+                format!(
+                    "wall superheat {:.2} K of {:.2} K for bubbles (2σ/r_n = {} Pa) at \
+                     ({:.2}, {:.2}, {:.2}) mm; nucleation use {:.3}",
+                    b.wall_superheat,
+                    b.nucleation_superheat,
+                    sci3(b.nucleation_pressure),
+                    1e3 * b.at[0],
+                    1e3 * b.at[1],
+                    1e3 * b.at[2],
+                    u
+                ),
+            );
+        }
+        f.push_kv(
+            "  Limiting",
+            if h.limit_use.is_finite() {
+                format!("{}: load {:.3} of it", h.limiting, h.limit_use)
+            } else {
+                format!("{}: 0 W, the wick cannot lift the liquid", h.limiting)
+            },
+        );
     }
     f
 }

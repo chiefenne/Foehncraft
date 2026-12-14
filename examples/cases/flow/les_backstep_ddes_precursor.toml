@@ -1,0 +1,77 @@
+# The inflow of the grey-area case (les_backstep_ddes.toml, gallery 479p):
+# the backward-facing step of Driver & Seegmiller (1985) in 2D with k-ω
+# SST and its automatic wall treatment, the same model and the same y
+# distribution of cells as the RANS layer of the DDES.
+# The boundary layer grows from x = −110 H and is about 1.5 H thick at
+# x = −4 H, where the 3D case starts; the line `x-4` is its inflow table:
+#
+#   foehn flow examples/cases/flow/les_backstep_ddes_precursor.toml
+#   (tools/check/les_grey_area.py makes the table from OUT/line_x-4.csv:
+#   one row per cell at its centroid, and compares it with the committed one)
+#
+# The top at y = 9 H is a slip wall, as in the 3D case (the TMR case
+# backstep_validation.toml has a no-slip top; the reattachment differs by
+# about 1 %, see its header). Step height H = 1 m, inflow 1 m/s,
+# Re_H = 36 000. Under a minute.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [-110.0, 0.0, 0.0]
+upper = [50.0, 9.0, 0.1]
+cells = [136, 72, 1]
+segments = { x = [ { to = 0.0, cells = 56, ratio = 0.0113838 }, { to = 50.0, cells = 80, ratio = 19.4829 } ], y = [ { to = 0.5, cells = 16, ratio = 20.0 }, { to = 1.0, cells = 16, ratio = 0.144 }, { to = 9.0, cells = 40, ratio = 87.6 } ] }
+remove = [ { lower = [-110.0, 0.0, 0.0], upper = [0.0, 1.0, 0.1], name = "step" } ]
+
+[fluid]
+density = 1.0
+viscosity = 2.7777777777777777e-5
+operating_pressure = 100000.0
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+velocity = [1.0, 0.0, 0.0]
+k = 1.0e-3
+omega = 0.36
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+k = 1.5e-4
+omega = 0.54
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 100000.0
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymin]
+type = "wall"
+[boundary.step]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "coupled"
+tolerance = 1e-6
+max_iterations = 600
+log_every = 100
+
+[verification]
+require_convergence = false
+
+[output]
+vtkhdf = false
+wall_csv = true
+reference = { velocity = 1.0 }
+wall_crossings = [ { name = "xr", boundary = "ymin", from = [0.0, 0.0, 0.05], skip = 2.0 } ]
+lines = [
+  { name = "x-4", from = [-4.0, 1.0, 0.05], to = [-4.0, 9.0, 0.05], points = 16001 },
+]

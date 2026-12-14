@@ -332,9 +332,11 @@ pub struct RunSection {
     /// and the all-speed compressible form with its shock flux, ledger and
     /// restart since step 33 stage AS4d),
     /// k-ω SST and k-ε, statistics, the rotating zones of `[[mrf]]` and the
-    /// sliding mesh, in conformal stepping and by imprinting, and the
-    /// deforming mesh of `[mesh_motion]` (refused: a closed volume, the
-    /// time-saving loops of conjugate runs, what `[run] ranks` refuses).
+    /// sliding mesh, in conformal stepping and by imprinting, the deforming
+    /// mesh of `[mesh_motion]`, and large-eddy simulation with synthetic
+    /// inflow, the wall model and the hybrid RANS-LES models (step 37,
+    /// LES6) (refused: a closed volume, the time-saving loops of conjugate
+    /// runs, a mesh with periodic pairs, what `[run] ranks` refuses).
     #[serde(skip_serializing_if = "is_one")]
     pub rank_count: usize,
 }
@@ -971,6 +973,18 @@ pub struct FlowCase {
     /// `[circuits]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub circuits: Option<crate::water_walls::CircuitsSection>,
+    /// The reduced fluidized bed under the freeboard (step 35, BFB-6a):
+    /// `[bed]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bed: Option<crate::bed::BedCoupling>,
+    /// Large-eddy simulation with an equation-free subgrid model (step 37,
+    /// LES1): `[les]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub les: Option<crate::les::LesSection>,
+    /// Synthetic turbulence at velocity inlets (step 37, LES4):
+    /// `[[synthetic_inflow]]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub synthetic_inflow: Vec<crate::synthetic::SyntheticSection>,
     /// The energy equation of the fluid (stage 7a1): `[energy]`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub energy: Option<crate::energy::EnergySection>,
@@ -1285,6 +1299,9 @@ impl FlowCase {
             engine: _,
             compressible: _,
             circuits: _,
+            bed: _,
+            les: _,
+            synthetic_inflow: _,
         } = from;
         self.notes = notes.clone();
         self.boundary_scalar = boundary_scalar.clone();
@@ -1452,12 +1469,27 @@ impl FlowCase {
         if let Some(w) = c.circuits.as_mut() {
             w.resolve_paths(dir);
         }
+        if let Some(b) = c.bed.as_mut() {
+            b.resolve_paths(dir);
+        }
         crate::datum::resolve_paths(&mut c.datums, dir);
         crate::immersed::resolve_paths(&mut c.immersed, dir);
+        // the Mie table of the fog's optics (C9)
+        if let Some(o) = c.fog.as_mut().and_then(|f| f.optics.as_mut())
+            && !o.table.is_empty()
+        {
+            o.table = dir.join(&o.table).to_string_lossy().into_owned();
+        }
         if let Some(g) = c.radiation.as_mut().and_then(|r| r.gas.as_mut())
             && !g.table.is_empty()
         {
             g.table = dir.join(&g.table).to_string_lossy().into_owned();
+        }
+        // the Nusselt tables of porous regions (D273)
+        for r in c.regions.values_mut() {
+            if let Some(t) = r.porous.as_mut().and_then(|p| p.table.as_mut()) {
+                *t = dir.join(&*t).to_string_lossy().into_owned();
+            }
         }
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
@@ -1658,6 +1690,10 @@ impl FlowCase {
         crate::chemistry::flow::validate(self)?;
         crate::fog::validate(self)?;
         crate::water_walls::validate(self)?;
+        crate::bed::validate(self)?;
+        crate::les::validate(self)?;
+        crate::rk::validate(self)?;
+        crate::synthetic::validate(self)?;
         let (scalars, boundary_scalar) = crate::species::scalar_sections(self)?;
         crate::scalar::validate(
             &scalars,
@@ -2180,9 +2216,16 @@ pub struct Solve {
     /// The water and steam circuit behind the walls (SF7c) at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub circuits: Option<crate::water_walls::CircuitSummary>,
+    /// The reduced bed under the freeboard (BFB-6a) at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bed: Option<crate::bed::BedSummary>,
     /// The phase-change interfaces (heat pipes, D401) at the end.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub phase_change: Vec<crate::phase::Summary>,
+    /// The heat pipe report of each phase-change interface (HP4, D403):
+    /// thermal resistance, equivalent conductivity, uniformity, limits.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub heat_pipe: Vec<crate::phase::HeatPipe>,
     /// Thermal radiation of the gas regions (R1b) at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radiation: Option<crate::radiation::RadiationSummary>,
@@ -2627,6 +2670,15 @@ pub(crate) fn report_remediation<F: FnMut(&str)>(
         ));
     }
     if r.skewed_faces == 0 {
+        // without poor faces the only change is the one of the
+        // kinetic-energy-preserving convection (D174): a note
+        if !r.changes.is_empty() {
+            lg.line(&format!(
+                "kinetic-energy-preserving convection (D174, solver.remediation = \"auto\"): {}; \
+                 the least-squares gradient lets the pressure work on the cell velocities",
+                r.changes.join(", ")
+            ));
+        }
         return None;
     }
     let m = format!(
@@ -2980,6 +3032,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         density: None,
         all_speed: fl.compressible_restart(),
         two_fluid: None,
+        les_dynamic: None,
     })
 }
 
@@ -3413,6 +3466,11 @@ pub fn run_steered(
                 simplec::skew_counts(&o.disc, &skew, lim);
         }
         let remediation = report_remediation(&fl, &mut lg, &mut rep.warnings);
+        // the numbers of the whole mesh where there are ranks
+        let whole = on.as_ref().map_or(&fl.disc, |o| &o.disc);
+        if let Some(text) = simplec::blend_report(whole, &fl.settings.momentum) {
+            lg.note(&text);
+        }
         if let Some(src) = momentum_source(&case, sgeo, smesh.n_cells, 0.0)? {
             fl.set_momentum_source(src)?;
         }
@@ -3572,6 +3630,15 @@ pub fn run_steered(
         if let Some(w) = walls.as_mut() {
             w.start(&mut fl)?;
         }
+        // the reduced bed under the freeboard (step 35, BFB-6a): its start
+        // solve and its gas on the bed inlet before the first iteration
+        let mut bed = crate::bed::Bed::create(&case, &mesh, &geo, first)?;
+        if let Some(b) = bed.as_mut() {
+            b.start(&mut fl)?;
+            for n in b.take_notes() {
+                lg.warn(&n);
+            }
+        }
         // the phase-change interfaces (heat pipes, D401)
         let mut phase = crate::phase::Interfaces::create(&case, &mesh)?;
         crate::spray::device_warnings(&case, &mut lg, &mut rep.warnings);
@@ -3680,7 +3747,7 @@ pub fn run_steered(
             &head,
             table_cont,
         )?;
-        let mut bhead = balance::csv_head(false, !case.turning().is_empty());
+        let mut bhead = balance::csv_head(false, !case.turning().is_empty(), false);
         // the first-law summary of the domain (with the energy equation),
         // on the final row
         let first_law_cols = case.energy.is_some();
@@ -3780,6 +3847,13 @@ pub fn run_steered(
                 let next = fl.iteration() + 1;
                 w.before_iteration(&mut fl, next)?;
                 for n in w.take_notes() {
+                    lg.warn(&n);
+                }
+            }
+            if let Some(b) = bed.as_mut() {
+                let next = fl.iteration() + 1;
+                b.before_iteration(&mut fl, next)?;
+                for n in b.take_notes() {
                     lg.warn(&n);
                 }
             }
@@ -3920,6 +3994,14 @@ pub fn run_steered(
                 let settled = w.settled(&mut fl, it, done)?;
                 done = done && settled;
                 for n in w.take_notes() {
+                    lg.warn(&n);
+                }
+            }
+            // the coupling residual of the reduced bed (BFB-6a)
+            if let Some(b) = bed.as_mut() {
+                let settled = b.settled(&mut fl, it, done)?;
+                done = done && settled;
+                for n in b.take_notes() {
                     lg.warn(&n);
                 }
             }
@@ -4335,6 +4417,15 @@ pub fn run_steered(
             Some(ph) => ph.summaries(&mut fl)?,
             None => Vec::new(),
         };
+        let heat_pipe_final = match phase.as_ref() {
+            Some(ph) => ph.heat_pipes(&mut fl, &phase_final)?,
+            None => Vec::new(),
+        };
+        // the faces of each interface (phase_<name>.csv)
+        if let (Some(ph), true) = (phase.as_ref(), lead) {
+            ph.write_faces(&mut fl, out)?;
+            ph.saturation_field(&mut fl);
+        }
         let mut circuit_final = None;
         if let Some(w) = walls.as_mut() {
             let (wm, wg) = match &case.fluid_view {
@@ -4375,6 +4466,42 @@ pub fn run_steered(
                 lg.note("circuit files written (circuit.csv, circuit/)");
             }
             circuit_final = Some((sm, acc));
+        }
+        // the reduced bed at the converged flow (BFB-6a)
+        let mut bed_final = None;
+        if let Some(b) = bed.as_mut() {
+            let (sm, acc) = b.finish(&fl)?;
+            for n in b.take_notes() {
+                lg.warn(&n);
+            }
+            let tol = case.bed.as_ref().map_or(0.0, |c| c.tolerance);
+            for l in crate::bed::lines(&sm, tol) {
+                lg.line(&l);
+            }
+            if sm.report.limit != crate::fuel::bed::Limit::None {
+                rep.warnings.push(diag::Diagnostic::new(
+                    diag::FUEL_BED_LIMIT,
+                    sm.report.notes.first().cloned().unwrap_or_default(),
+                ));
+            }
+            if !sm.converged {
+                let d = diag::Diagnostic::new(
+                    diag::FUEL_BED_NOT_COUPLED,
+                    format!(
+                        "the coupling residual of the reduced bed is {:.3e}, above [bed] \
+                         tolerance {:.1e}: the bed is not converged with the flow",
+                        sm.residual, tol
+                    ),
+                );
+                lg.warn(&format!("{}: {}", d.code, d.message));
+                rep.warnings.push(d);
+                converged = false;
+            }
+            if li == last {
+                std::fs::write(out.join("bed.csv"), b.csv(name))?;
+                lg.note("bed file written (bed.csv)");
+            }
+            bed_final = Some((sm, acc));
         }
         {
             let wall = ts.elapsed().as_secs_f64();
@@ -4615,13 +4742,27 @@ pub fn run_steered(
             lg.frame(&crate::logblocks::phase_change(&phase_final));
             for s in &phase_final {
                 if let Some(u) = s.capillary_use.filter(|u| *u > 1.0) {
-                    let d = diag::Diagnostic::new(
-                        diag::CAPILLARY_LIMIT,
-                        format!(
+                    let message = match s.dry_fraction {
+                        Some(dry) => format!(
+                            "interface {}: the wick has to hold {:.3e} Pa, {:.2} times its entry pressure 2σ/r: it drains, and {:.1} % of its surface is dry (dry-out model)",
+                            s.interface,
+                            s.capillary_pressure,
+                            u,
+                            100.0 * dry
+                        ),
+                        None => format!(
                             "interface {}: the wick has to hold {:.3e} Pa, {:.2} times its capillary limit 2σ/r: it dries out at this load (the result assumes a wet wick)",
                             s.interface, s.capillary_pressure, u
                         ),
-                    );
+                    };
+                    let d = diag::Diagnostic::new(diag::CAPILLARY_LIMIT, message);
+                    lg.warn(&format!("{}: {}", d.code, d.message));
+                    rep.warnings.push(d);
+                }
+            }
+            lg.frame(&crate::logblocks::heat_pipe(&heat_pipe_final));
+            for h in &heat_pipe_final {
+                if let Some(d) = crate::phase::limit_warning(h) {
                     lg.warn(&format!("{}: {}", d.code, d.message));
                     rep.warnings.push(d);
                 }
@@ -4761,6 +4902,11 @@ pub fn run_steered(
             if circuit_final.is_some() {
                 crate::water_walls::Walls::pair_domain(&case, &mut a);
             }
+            // the radiation of the bed boundary: one side of the pair with
+            // the bed's account (BFB-6a)
+            if bed_final.is_some() {
+                crate::bed::Bed::pair_domain(&case, &mut a);
+            }
             summary.last.book(a);
             // the regions of a conjugate case
             for ra in balance::region_accounts(e, &sm.boundaries) {
@@ -4768,6 +4914,9 @@ pub fn run_steered(
             }
         }
         if let Some((_, acc)) = &circuit_final {
+            summary.last.book(acc.clone());
+        }
+        if let Some((_, acc)) = &bed_final {
             summary.last.book(acc.clone());
         }
         // the species and element accounts (SF1, D119)
@@ -4877,7 +5026,9 @@ pub fn run_steered(
             spray: None,
             spray_steady: spray_final.map(|x| x.0),
             circuits: circuit_final.map(|x| x.0),
+            bed: bed_final.map(|x| x.0),
             phase_change: phase_final,
+            heat_pipe: heat_pipe_final,
             radiation: crate::cht::radiation_summary(&fl),
             sources: source_reports,
             benchmark,
@@ -5962,8 +6113,11 @@ pub(crate) fn write_fields(
         },
     ];
     // gravity (stage 7b1): `pressure` is the reduced pressure p′, the
-    // static pressure p = p′ + ρ_ref g·(x − x_ref) beside it (D153)
-    let hydro = crate::buoyancy::hydrostatic(case);
+    // static pressure p = p′ + ρ_ref g·(x − x_ref) beside it (D153); with
+    // several fluids (a heat pipe, stage HP6) every fluid has a reference
+    // density of its own, which the run report uses: no field of one
+    // reference here
+    let hydro = crate::buoyancy::hydrostatic(case).filter(|_| !crate::fluids::several(case));
     let static_p: Vec<f64>;
     if let Some(h) = hydro {
         static_p = (0..mesh.n_cells)
@@ -6046,6 +6200,12 @@ pub(crate) fn write_fields(
             fields.push(CellField { name, values });
         }
     }
+    // the fields of the fog's turbulence–nucleation interaction (C7)
+    if let Some(r) = &fl.phys.fog_fields {
+        for (name, values) in r.iter() {
+            fields.push(CellField { name, values });
+        }
+    }
     // the fields of the wall boiling (MP4)
     if let Some(r) = &fl.phys.boiling_fields {
         for (name, values) in r.iter() {
@@ -6055,6 +6215,13 @@ pub(crate) fn write_fields(
     // the fields of the all-speed compressible form (step 33, stage AS3)
     if let Some(r) = &fl.phys.all_speed_fields {
         for (name, values) in r.iter() {
+            fields.push(CellField { name, values });
+        }
+    }
+    // the subgrid fields of a large-eddy simulation (step 37, LES1)
+    let les = fl.phys.les.clone();
+    if let Some(l) = &les {
+        for (name, values) in l.output() {
             fields.push(CellField { name, values });
         }
     }
@@ -6082,6 +6249,10 @@ pub(crate) fn write_fields(
             ("turbulence_wall_distance", &t.wall_distance),
             ("modified_pressure", &t.p_modified),
         ] {
+            fields.push(CellField { name, values });
+        }
+        // hybrid RANS-LES (step 37, LES3)
+        for (name, values) in &t.hybrid {
             fields.push(CellField { name, values });
         }
         if let Some(z) = &t.zeta {
@@ -6117,7 +6288,7 @@ pub(crate) fn write_fields(
         .collect();
     let name = case_name(case);
     let units = format!(
-        "{FIELD_UNITS}{}{}{}{}",
+        "{FIELD_UNITS}{}{}{}{}{}",
         if hydro.is_some() {
             "; static_pressure Pa"
         } else {
@@ -6157,6 +6328,13 @@ pub(crate) fn write_fields(
                 "; k m2/s2; omega 1/s; nu_t m2/s; turbulence_wall_distance m; modified_pressure Pa"
             }
             None => "",
+        },
+        if let Some(l) = &les {
+            l.units()
+        } else if case.turbulence.hybrid.is_some() {
+            "; les_region 1; hybrid_length m"
+        } else {
+            ""
         },
         crate::derived::Fields::units(&case.output.derived)
     );

@@ -98,13 +98,25 @@ pub struct Periodic {
     /// neighbour cell next to the face, x_N + s (−T on side `a`, +T on
     /// side `b`).
     pub shift: Vec<[f64; 3]>,
-    /// Per periodic face: the partner face (absolute index).
+    /// Per periodic face: the partner face (absolute index), or
+    /// [`Periodic::NO_PARTNER`] on a rank's part where the partner face
+    /// belongs to another rank (its owner, this face's neighbour, is a halo
+    /// cell; MPI step W10).
     pub partner: Vec<u32>,
     /// Per periodic face: its pair.
     pub pair: Vec<u32>,
 }
 
 impl Periodic {
+    /// The partner of a periodic face that lies on another rank.
+    pub const NO_PARTNER: u32 = u32::MAX;
+
+    /// The partner face of periodic face `f`, if it is on this partition.
+    pub fn partner_of(&self, f: usize) -> Option<usize> {
+        let q = self.partner[f - self.start];
+        (q != Self::NO_PARTNER).then_some(q as usize)
+    }
+
     /// Number of periodic faces.
     pub fn len(&self) -> usize {
         self.shift.len()
@@ -270,6 +282,19 @@ impl Mesh {
         Some(if p == c { n } else { p })
     }
 
+    /// The cell that face `f` couples to cell `c`: the cell across an inner
+    /// or processor face, the neighbour of a periodic face (the cell behind
+    /// its partner, which `c` owns); `None` for a boundary face. The matrix
+    /// row of `c` couples to it, so a halo must hold it (MPI step W10).
+    #[inline]
+    pub fn coupled(&self, f: usize, c: usize) -> Option<usize> {
+        if f >= self.n_interior_faces() {
+            return None;
+        }
+        let (p, n) = (self.owner[f] as usize, self.neighbour[f] as usize);
+        Some(if p == c { n } else { p })
+    }
+
     /// Boundary index of boundary face `f`.
     pub fn boundary_of(&self, f: usize) -> Option<usize> {
         self.boundaries.iter().position(|p| p.range().contains(&f))
@@ -423,7 +448,13 @@ impl Mesh {
             return Err("more inner cells than local cells".into());
         }
         if let Some(pd) = &self.periodic {
-            if pd.start != self.n_inner_faces || self.n_halo != 0 {
+            // a rank's part (MPI step W10) keeps its processor faces before
+            // the periodic faces; a whole mesh has none
+            let part = !self.face_flip.is_empty();
+            if pd.start < self.n_inner_faces
+                || pd.start > ni
+                || (!part && (pd.start != self.n_inner_faces || self.n_halo != 0))
+            {
                 return Err("periodic faces need a single partition after the inner faces".into());
             }
             let np = ni - pd.start;
@@ -432,6 +463,14 @@ impl Mesh {
             }
             for f in pd.start..ni {
                 let i = f - pd.start;
+                if pd.partner[i] == Periodic::NO_PARTNER {
+                    // the partner lies on the rank of the neighbour
+                    let n = self.neighbour[f] as usize;
+                    if !part || n < nc || n >= nt {
+                        return Err(format!("periodic face {f}: no partner"));
+                    }
+                    continue;
+                }
                 let q = pd.partner[i] as usize;
                 if q < pd.start || q >= ni || pd.partner[q - pd.start] as usize != f {
                     return Err(format!("periodic face {f}: partner {q} is not paired back"));

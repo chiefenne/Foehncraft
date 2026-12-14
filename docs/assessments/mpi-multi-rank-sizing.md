@@ -207,7 +207,7 @@ v1.0. Consequences for the plan, none of which is sized by this spike:
 
 | ID | Work | Basis | Agent time |
 | --- | --- | --- | --- |
-| W10 | Periodic faces in the decomposition (`decompose` refuses periodic meshes today; the affine map of D109 across a periodic pair that crosses a rank cut; the driving force of the periodic pipe as an exact global reduction) | Code read: one refusal in `decompose.rs`, the rest unknown | not sized yet |
+| W10 | Periodic faces in the decomposition (`decompose` refuses periodic meshes today; the affine map of D109 across a periodic pair that crosses a rank cut; the driving force of the periodic pipe as an exact global reduction) | **Done 2026-12-13** (gallery 479n): a periodic face goes to the rank of its owner, the cell behind its partner comes with the halo, the driving sums are exact over the ranks; the heat-flux mode of D109, the MLP limiter on periodic meshes and several fluid parts joined by pairs stay refused | done |
 | W11 | MRF zones (a source term in a cell zone, probably partition-local) | Not read in this spike | not sized yet |
 | W12 | Sliding interfaces: imprinting and the supermesh of D58 and the rotating zone across rank cuts, torque and flux sums exact | Not read in this spike | not sized yet |
 | W13 | CHT views per rank with halo plans and the two-constraint METIS partition (D159, D122), interface faces on rank cuts computed once | Plan exists in the stage 7 page, section 11 | not sized yet |

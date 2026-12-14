@@ -1367,8 +1367,8 @@ fn bubbles_collapse_above_the_vapour_pressure() {
         v.last().unwrap()
     );
     assert_eq!(*made.last().unwrap(), 0.0);
-    // the vapour mass at the start (IF97 at the pressure of the box) is
-    // what condensed and what left through the top
+    // the vapour mass at the start (saturated vapour at the temperature of
+    // the bubbles, CV2) is what condensed and what left through the top
     let rho_v = last_of(&dir, "density_vapour_max");
     let gone = last_of(&dir, "volume_out") * rho_v;
     let m0 = v0 * rho_v;
@@ -1430,16 +1430,39 @@ fn cavitation_refusals() {
     // a phase that is not in the case
     let phase = edit("phase = \"vapour\"", "phase = \"air\"");
     assert_eq!(refused(&phase), "CAV001");
-    // another liquid
+    // a liquid of the library whose vapour is not its saturated vapour
     let liquid = edit(
         "vapour_pressure = 2339.0",
         "vapour_pressure = { liquid = \"nitrogen\" }",
     );
     assert_eq!(refused(&liquid), "CAV001");
+    // a liquid that is not in the library (CV2b)
+    let unknown = edit(
+        "vapour_pressure = 2339.0",
+        "vapour_pressure = { liquid = \"mercury\" }",
+    );
+    assert_eq!(refused(&unknown), "CAV001");
+    // nitrogen with its saturated vapour at 293 K: above its critical point
+    let warm = liquid.replace("density = \"if97\"", "density = \"saturated\"");
+    assert_eq!(refused(&warm), "CAV003");
+    // the saturated vapour is the vapour of cavitation only
+    let liquid_sat = edit(
+        "liquid_conductivity = 0.6\n",
+        "liquid_conductivity = 0.6\nliquid_density = \"saturated\"\n",
+    );
+    assert_eq!(refused(&liquid_sat), "TWF001");
     // a largest size below the nuclei
     let size = edit("maximum_diameter = 5.0e-3", "maximum_diameter = 1.0e-6");
     assert_eq!(refused(&size), "CAV001");
     // above the critical pressure
     let crit = edit("vapour_pressure = 2339.0", "vapour_pressure = 3.0e7");
     assert_eq!(refused(&crit), "CAV003");
+    // a largest vapour fraction outside (0, 1) (CV2)
+    for m in ["1.0", "0.0"] {
+        let cap = edit(
+            "maximum_diameter = 5.0e-3",
+            &format!("maximum_diameter = 5.0e-3\nvapour_max = {m}"),
+        );
+        assert_eq!(refused(&cap), "CAV001");
+    }
 }

@@ -269,6 +269,12 @@ pub struct BedSection {
     pub measured: BedMeasured,
     /// Model parameters.
     pub assumed: BedAssumed,
+    /// The routes the heat of the bed leaves by (radiation to the
+    /// freeboard, immersed tubes, walls): read by the bed model `fuel.bed`
+    /// and the coupled bed of a flow case (BFB-6a); `fuel.surrogate`
+    /// ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heat: Option<super::bed::BedHeat>,
 }
 
 /// A surrogate case file: `[fuel]` and optionally `[bed]`.
@@ -389,6 +395,10 @@ pub struct BedStream {
     pub oxygen_to_char: f64,
     /// Oxygen taken by the volatiles burnt in the bed (mol/s).
     pub oxygen_to_volatiles: f64,
+    /// Oxygen that burning all of the combustible volatiles in the bed
+    /// would take (mol/s): the bed model's upper bound of
+    /// `volatiles_burnt` is (supplied − to char) over it.
+    pub oxygen_to_all_volatiles: f64,
     /// Oxygen supplied over that for the complete reaction of the fuel.
     pub bed_air_ratio: f64,
     /// Heat input of the fuel, ṁ LHV (W).
@@ -400,6 +410,16 @@ pub struct BedStream {
     pub heat_from_bed_share: f64,
     /// The lower heating value the gas carries out of the bed (W).
     pub heating_value_of_gas: f64,
+    /// The enthalpy flows of the bed balance (W, formation included,
+    /// 298.15 K reference): the fuel, ṁ_f h_fuel ...
+    pub enthalpy_fuel: f64,
+    /// ... the fluidising gas at its temperature ...
+    pub enthalpy_fluidising: f64,
+    /// ... the gas out at the bed temperature ...
+    pub enthalpy_gas: f64,
+    /// ... and the solid residue (ash, unburnt char) at it:
+    /// `heat_from_bed` = fuel + fluidising − gas − residue.
+    pub enthalpy_residue: f64,
     /// Unburnt char that leaves the bed as a solid (kg/s).
     pub char_unburnt: f64,
     /// Ash (kg/s).
@@ -1336,6 +1356,7 @@ fn bed_stream(
     // gas (with C or H, not CO2 or H2O) to CO2 and H2O
     let mut burnt = vec![0.0; mech.len()];
     let mut o2_vol = 0.0;
+    let mut o2_all = 0.0;
     for (k, v) in fuel_gas.iter().enumerate() {
         let (c, h, o) = (
             atoms(mech, "C", k),
@@ -1346,6 +1367,7 @@ fn bed_stream(
         if *v > 0.0 && need > 0.0 {
             burnt[k] = f_vol * mf * v;
             o2_vol += burnt[k] * need;
+            o2_all += mf * v * need;
         }
     }
     if o2_char + o2_vol > o2_in * (1.0 + 1e-12) {
@@ -1388,12 +1410,12 @@ fn bed_stream(
         .sum();
     let total: f64 = out.iter().sum();
     // the energy balance of the bed
-    let h_in = mf * h_fuel
-        + n_air
-            * xa.iter()
-                .zip(&mech.data)
-                .map(|(x, s)| x * h_molar(s, m.fluidising_temperature))
-                .sum::<f64>();
+    let h_fluid = n_air
+        * xa.iter()
+            .zip(&mech.data)
+            .map(|(x, s)| x * h_molar(s, m.fluidising_temperature))
+            .sum::<f64>();
+    let h_in = mf * h_fuel + h_fluid;
     let h_gas: f64 = out
         .iter()
         .zip(&mech.data)
@@ -1488,11 +1510,16 @@ fn bed_stream(
         oxygen_supplied: o2_in,
         oxygen_to_char: o2_char,
         oxygen_to_volatiles: o2_vol,
+        oxygen_to_all_volatiles: o2_all,
         bed_air_ratio,
         fuel_heat_input,
         heat_from_bed: q_bed,
         heat_from_bed_share: q_bed / fuel_heat_input,
         heating_value_of_gas: lhv_of(&out),
+        enthalpy_fuel: mf * h_fuel,
+        enthalpy_fluidising: h_fluid,
+        enthalpy_gas: h_gas,
+        enthalpy_residue: h_residue,
         char_unburnt,
         ash,
         closure,

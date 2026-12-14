@@ -58,6 +58,8 @@
 //!   last passed it to the flow);
 //! - the sprays (L12): `spray_state`, the bytes of the JSON state of the
 //!   parcels (their positions, the injector counters and the tallies);
+//! - the dynamic subgrid procedure of LES with Lagrangian averages (step
+//!   37, item 7): per cell `les_dynamic_lm` and `les_dynamic_mm`;
 //! - optional, for meshes that move (D91, L22): `point_id`,
 //!   `points_x|y|z` and the cell volumes of the time levels `volume_<k>`
 //!   (attribute `volume_levels`), the face swept volumes of the steps
@@ -130,6 +132,11 @@ pub struct Restart {
     /// The two-fluid model (L3, stage MP5a): the fields of the dispersed
     /// phases and what the liquid's fields do not give back.
     pub two_fluid: Option<TwoFluidRestart>,
+    /// The Lagrangian averages I_LM, I_MM per cell of the dynamic
+    /// subgrid procedure (step 37, item 7), datasets `les_dynamic_lm` and
+    /// `les_dynamic_mm`: the averages of the last step, so a run continues
+    /// bitwise.
+    pub les_dynamic: Option<[Vec<f64>; 2]>,
 }
 
 /// The two-fluid model of a run in a restart file (stage MP5a), written by
@@ -283,6 +290,12 @@ pub struct ChtRestart {
     /// The face viscosity μ(T) of the fluid view as the energy equation
     /// last passed it to the flow, when the viscosity follows T.
     pub viscosity: Option<Vec<f64>>,
+    /// The matrix temperature of porous regions per cell of the full mesh
+    /// (K; the gas temperature elsewhere), and its level before (D271,
+    /// porous plan PM3).
+    pub matrix: Option<Vec<f64>>,
+    /// See `matrix`.
+    pub matrix_old: Option<Vec<f64>>,
 }
 
 /// Point coordinates and cell volumes of the time levels (D91): optional
@@ -550,6 +563,12 @@ mod io {
                 if let Some(m) = &c.viscosity {
                     ds(&g, "cht_viscosity", m)?;
                 }
+                if let Some(m) = &c.matrix {
+                    ds(&g, "cht_matrix_temperature", m)?;
+                }
+                if let Some(m) = &c.matrix_old {
+                    ds(&g, "cht_matrix_temperature_old", m)?;
+                }
             }
             if let Some(b) = &r.spray {
                 g.new_dataset::<u8>()
@@ -577,6 +596,10 @@ mod io {
                 if let Some(e) = geo.epoch {
                     attr(&g, "motion_epoch", &e)?;
                 }
+            }
+            if let Some([lm, mm]) = &r.les_dynamic {
+                ds(&g, "les_dynamic_lm", lm)?;
+                ds(&g, "les_dynamic_mm", mm)?;
             }
             if let Some(t) = &r.two_fluid {
                 g.new_dataset::<u8>()
@@ -666,6 +689,8 @@ mod io {
             TimeScheme::Bdf1 => "bdf1",
             TimeScheme::Bdf2 => "bdf2",
             TimeScheme::CrankNicolson => "crank-nicolson",
+            TimeScheme::Rk3 => "rk3",
+            TimeScheme::Rk3Imex => "rk3-imex",
         }
     }
 
@@ -765,6 +790,7 @@ mod io {
             } else {
                 None
             },
+            hybrid: Vec::new(),
         }))
     }
 
@@ -864,6 +890,8 @@ mod io {
                 "bdf1" => TimeScheme::Bdf1,
                 "bdf2" => TimeScheme::Bdf2,
                 "crank-nicolson" => TimeScheme::CrankNicolson,
+                "rk3" => TimeScheme::Rk3,
+                "rk3-imex" => TimeScheme::Rk3Imex,
                 other => bail!("unknown time scheme `{other}` in the restart file"),
             };
             Some((
@@ -1077,6 +1105,16 @@ mod io {
                 } else {
                     None
                 },
+                matrix: if g.link_exists("cht_matrix_temperature") {
+                    Some(rd(&g, "cht_matrix_temperature")?)
+                } else {
+                    None
+                },
+                matrix_old: if g.link_exists("cht_matrix_temperature_old") {
+                    Some(rd(&g, "cht_matrix_temperature_old")?)
+                } else {
+                    None
+                },
             })
         } else {
             None
@@ -1086,7 +1124,13 @@ mod io {
         } else {
             None
         };
+        let les_dynamic = if g.link_exists("les_dynamic_lm") {
+            Some([rd(&g, "les_dynamic_lm")?, rd(&g, "les_dynamic_mm")?])
+        } else {
+            None
+        };
         Ok(Restart {
+            les_dynamic,
             geometry,
             spray,
             cht,
@@ -1331,6 +1375,12 @@ pub(crate) fn map_state(s: &State, m: &mut dyn FieldMap) -> Result<State> {
                     kept
                 },
                 fr1: opt(m, &t.fr1, cells)?,
+                // the output fields of the hybrid RANS-LES model (LES3)
+                hybrid: t
+                    .hybrid
+                    .iter()
+                    .map(|(name, v)| Ok((name.clone(), m.cells(v)?)))
+                    .collect::<Result<_>>()?,
             }),
         },
     })
@@ -1419,6 +1469,10 @@ impl Restart {
                     ]),
                 },
             };
+        }
+        if let Some([lm, mm]) = &mut self.les_dynamic {
+            *lm = m.cells(lm)?;
+            *mm = m.cells(mm)?;
         }
         if let Some(t) = &mut self.two_fluid {
             use anyhow::Context as _;

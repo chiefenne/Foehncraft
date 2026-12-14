@@ -84,6 +84,14 @@ pub enum TimeScheme {
     Bdf2,
     /// Crank–Nicolson, second order; the first step is BDF1.
     CrankNicolson,
+    /// Explicit three-stage strong-stability-preserving Runge–Kutta with
+    /// a projection per stage (step 37, LES7; [`crate::rk`]).
+    Rk3,
+    /// Three-stage implicit–explicit Runge–Kutta: the convection explicit
+    /// (Wray's third-order scheme), the diffusion implicit (Spalart, Moser
+    /// & Rogers 1991), a projection per stage; for wall-resolved meshes,
+    /// whose step the diffusion would limit (step 37, LES7; [`crate::rk`]).
+    Rk3Imex,
 }
 
 impl TimeScheme {
@@ -93,7 +101,16 @@ impl TimeScheme {
             Self::Bdf1 => "BDF1 (backward Euler)",
             Self::Bdf2 => "BDF2",
             Self::CrankNicolson => "Crank–Nicolson",
+            Self::Rk3 => "SSP Runge–Kutta 3 (explicit, projected stages)",
+            Self::Rk3Imex => {
+                "IMEX Runge–Kutta 3 (explicit convection, implicit diffusion, projected stages)"
+            }
         }
+    }
+
+    /// A Runge–Kutta step with projected stages ([`crate::rk`]).
+    pub fn is_runge_kutta(self) -> bool {
+        matches!(self, Self::Rk3 | Self::Rk3Imex)
     }
 }
 
@@ -233,6 +250,12 @@ pub struct Transient {
     e: Option<ErrorWork>,
     /// The sliding mesh (D182): how the old levels of the time terms move.
     content: Option<Content>,
+    /// The stage operators R₁, R₂, R₃ of the Runge–Kutta steps (LES7),
+    /// only with `scheme = "rk3"` or `"rk3-imex"`.
+    rk: Option<[Buf3; 3]>,
+    /// The diffusion D₁, D₂, D₃ of the stages and D^s of the whole
+    /// operator, only with `scheme = "rk3-imex"`.
+    imex: Option<([Buf3; 3], Buf)>,
 }
 
 /// The sliding mesh moves the cells of the rotor, so the time term of a
@@ -326,6 +349,16 @@ impl Transient {
             })
         };
         let (u_old, u_old2, r_old, ucorr, delta) = (c3()?, c3()?, c3()?, c3()?, c3()?);
+        let rk = if scheme.is_runge_kutta() {
+            Some([c3()?, c3()?, c3()?])
+        } else {
+            None
+        };
+        let imex = if scheme == TimeScheme::Rk3Imex {
+            Some(([c3()?, c3()?, c3()?], dev.alloc(nc)?))
+        } else {
+            None
+        };
         let l = Levels {
             u_old,
             u_old2,
@@ -360,6 +393,8 @@ impl Transient {
             l,
             e: None,
             content: None,
+            rk,
+            imex,
         })
     }
 
@@ -712,6 +747,11 @@ impl Transient {
         if fl.two_fluid.is_some() {
             return crate::twofluid::step(self, fl, dt);
         }
+        // the explicit Runge–Kutta step (LES7): its own stages
+        if let Some(r) = self.rk {
+            let imex = self.imex;
+            return self.rk_step(fl, dt, r, imex);
+        }
         let s = fl.settings.clone();
         let (l, w, f) = (self.l, fl.w, fl.f);
         let second = self.scheme != TimeScheme::Bdf1 && self.clock.levels >= 1;
@@ -839,6 +879,9 @@ impl Transient {
         }
         let ew = 1.0 - theta;
         if ew != 0.0 {
+            // the subgrid viscosity of uⁿ (LES): from the gradients of the
+            // end of the last step, so a restart continues bitwise
+            crate::les::update(fl, self.clock.step, dt)?;
             // R(uⁿ) with the old flux, gradients and boundary values
             let m = fl.relative_flux(f.mass_flux)?;
             fl.momentum_assembly_faces(m)?;
@@ -954,6 +997,8 @@ impl Transient {
             if !(k == 1 && extrapolate) {
                 fl.gradients()?;
             }
+            // the subgrid viscosity of the iterate (step 37, LES1)
+            crate::les::update(fl, self.clock.step, dt)?;
             fl.dev.sync()?;
             fl.timings.gradients += t.elapsed().as_secs_f64();
             if let Some(h) = hook.as_deref_mut() {
@@ -1122,6 +1167,260 @@ impl Transient {
         })
     }
 
+    /// One Runge–Kutta step of size `dt` ([`crate::rk`], LES7): three
+    /// projected stages of the momentum equation with the time term alone
+    /// in the matrix (explicit) or the time term and the diffusion
+    /// (`imex`: the stage diffusion D_j and a buffer for D^s), the scalars
+    /// after the last one.
+    fn rk_step(
+        &mut self,
+        fl: &mut Flow,
+        dt: f64,
+        r: [Buf3; 3],
+        imex: Option<([Buf3; 3], Buf)>,
+    ) -> Result<StepReport> {
+        let s = fl.settings.clone();
+        let (l, w) = (self.l, fl.w);
+        let alpha_p = s.alpha_p(true);
+        let t = Instant::now();
+        // old levels: uⁿ⁻¹ ← uⁿ ← u (the time term of every stage sees uⁿ)
+        if self.clock.levels >= 1 {
+            for (a, b) in l.u_old.all().into_iter().zip(l.u_old2.all()) {
+                fl.dev.copy(a, b)?;
+            }
+            fl.dev.copy(l.m_old, l.m_old2)?;
+        }
+        for (a, b) in fl.f.u.all().into_iter().zip(l.u_old.all()) {
+            fl.dev.copy(a, b)?;
+        }
+        fl.dev.copy(fl.f.mass_flux, l.m_old)?;
+        // the scalars take one backward-difference step after the last stage
+        let second = self.clock.levels >= 1;
+        let omega = if second { dt / self.clock.dt_prev } else { 1.0 };
+        let scalar_step = if fl.scalars.is_some() {
+            if let Some(sc) = fl.scalars.as_mut() {
+                sc.step_start(fl.dev.as_mut(), second, second.then_some(omega))?;
+            }
+            Some(crate::scalar::StepTime {
+                time: self.clock.time + dt,
+                dt,
+                a: crate::scalar::bdf(second, omega),
+            })
+        } else {
+            None
+        };
+        // Y = Xⁿ for every stage (a₀ = 1, a₁ = −1)
+        fl.dev.lincomb(l.y, 1.0, l.x_cur, 0.0, l.x_old)?;
+        fl.dev.sync()?;
+        fl.timings.momentum_assembly += t.elapsed().as_secs_f64();
+
+        let mut first = Residuals::default();
+        let mut last = Residuals::default();
+        self.outer_log.clear();
+        let rebuild_step = self.clock.step.is_multiple_of(s.amg_rebuild);
+        for stage in 0..3 {
+            // the weights of R_j (convection and diffusion) and of D_j
+            // (IMEX: the implicit minus the explicit weight), the stage
+            // time c and the weight θ of the stage's own diffusion
+            let (weights, dweights, c, theta) = match imex {
+                None => (
+                    crate::rk::ROWS[stage].0,
+                    [0.0; 3],
+                    crate::rk::ROWS[stage].1,
+                    0.0,
+                ),
+                Some(_) => {
+                    let (e, i) = (
+                        crate::rk::IMEX_EXPLICIT[stage],
+                        crate::rk::IMEX_IMPLICIT[stage],
+                    );
+                    let c = crate::rk::IMEX_C[stage];
+                    (
+                        e,
+                        [i[0] - e[0], i[1] - e[1], i[2] - e[2]],
+                        c,
+                        i[stage + 1] / c,
+                    )
+                }
+            };
+            fl.iteration += 1;
+            let mut res = Residuals {
+                iteration: fl.iteration,
+                ..Default::default()
+            };
+            let t = Instant::now();
+            // R_j of the stage's velocity, fluxes and subgrid viscosity
+            // (the first stage: the gradients of the end of the last step,
+            // so a restart continues bitwise)
+            if stage > 0 {
+                fl.update_boundaries()?;
+                fl.gradients()?;
+            }
+            crate::les::update(fl, self.clock.step, dt)?;
+            let m = fl.relative_flux(fl.f.mass_flux)?;
+            fl.momentum_assembly_faces(m)?;
+            fl.dev
+                .momentum_operator(w.cp, w.cn, w.bf, fl.f.u, r[stage])?;
+            if let Some((d, ds)) = imex {
+                // D^s of the whole operator (θ = 0, as rk3: the rows of
+                // these faces, whose right-hand side the θ rows below
+                // replace), then D_j of the stage value: the compact
+                // diffusion alone
+                fl.momentum_assembly_rows(1.0, 0.0, None)?;
+                fl.dev.copy(w.ds, ds)?;
+                fl.momentum_assembly_faces_diffusion(m)?;
+                fl.dev
+                    .momentum_operator(w.cp, w.cn, w.bf, fl.f.u, d[stage])?;
+            }
+            // Σ (a_sj / c) R_j (+ Σ (a^I_sj − a^E_sj)/c D_j) into the
+            // explicit buffer
+            for i in 0..3 {
+                let dst = l.r_old.all()[i];
+                fl.dev.fill(dst, 0.0)?;
+                for (j, &a) in weights.iter().enumerate().take(stage + 1) {
+                    if a != 0.0 {
+                        fl.dev.lincomb(dst, 1.0, dst, a / c, r[j].all()[i])?;
+                    }
+                }
+                if let Some((d, _)) = imex {
+                    for (j, &a) in dweights.iter().enumerate().take(stage + 1) {
+                        if a != 0.0 {
+                            fl.dev.lincomb(dst, 1.0, dst, a / c, d[j].all()[i])?;
+                        }
+                    }
+                }
+            }
+            fl.dev.sync()?;
+            fl.timings.gradients += t.elapsed().as_secs_f64();
+            let t = Instant::now();
+            let time = TimeTerms {
+                a: [1.0, 1.0, 0.0],
+                dt: c * dt,
+                inv_dt: None,
+                u_old: l.u_old,
+                u_old2: l.u_old2,
+                explicit: (1.0, l.r_old),
+            };
+            // θ = 0: the matrix is the time term alone; IMEX: the time
+            // term and θ D of the diffusion faces still in place. The flux
+            // takes γ_f = 1 − D̄/D̄^s of its old deviation; with D^s of the
+            // whole operator (as rk3) a stiff cell has D/D^s → 1/θ > 2 and
+            // |γ| > 1, which grows the deviation from step to step. D^s =
+            // D^s_op + D gives γ = D^s_op/(D^s_op + D) in (0, 1) on every
+            // cell: the backward-Euler decay of the deviation over the
+            // stage, the rk3 value 1 − c Δt D_op/ρV where the step is small
+            let scale = match imex {
+                None => fl.momentum_assembly(m, 1.0, 0.0, Some(time))?,
+                Some((_, ds)) => {
+                    let scale = fl.momentum_assembly_rows(1.0, theta, Some(time))?;
+                    fl.dev.lincomb(w.ds, 1.0, ds, 1.0, w.d)?;
+                    scale
+                }
+            };
+            fl.dev.sync()?;
+            fl.timings.momentum_assembly += t.elapsed().as_secs_f64();
+            let t = Instant::now();
+            fl.momentum_solve(scale, &mut res)?;
+            fl.dev.sync()?;
+            fl.timings.momentum_solve += t.elapsed().as_secs_f64();
+            let t = Instant::now();
+            let a = fl.flux_args(Some(w.d), w.zero_face, Some((w.ds, l.y, 1.0)));
+            fl.dev.mass_flux(&a, w.m)?;
+            fl.close_backflow(w.m)?;
+            res.continuity = fl.continuity(w.m)?;
+            fl.dev.sync()?;
+            fl.timings.pressure_assembly += t.elapsed().as_secs_f64();
+            for j in 1..=s.correctors {
+                let rebuild = rebuild_step && stage == 0 && j == 1;
+                res.pressure_iterations += fl.pressure_correction(w.m, rebuild)?;
+                let t = Instant::now();
+                fl.corrections(w.m, alpha_p)?;
+                if j < s.correctors {
+                    if j == 1 {
+                        for b in l.ucorr.all() {
+                            fl.dev.fill(b, 0.0)?;
+                        }
+                    }
+                    fl.dev.correct_velocity(w.dc, w.gpc, l.ucorr)?;
+                    let own = if s.simplec_corrector() { 1.0 } else { 0.0 };
+                    for i in 0..3 {
+                        let (x, dg, dl) = (l.ucorr.all()[i], w.diag.all()[i], l.delta.all()[i]);
+                        fl.dev.neighbour_correction(w.val, x, dg, dl, own)?;
+                    }
+                    for (u, d) in fl.f.u.all().into_iter().zip(l.delta.all()) {
+                        fl.dev.lincomb(u, 1.0, u, 1.0, d)?;
+                    }
+                    fl.dev.delta_flux(l.delta, l.dflux)?;
+                    fl.dev.lincomb(w.m, 1.0, w.mc, 1.0, l.dflux)?;
+                    for (d, u) in l.delta.all().into_iter().zip(l.ucorr.all()) {
+                        fl.dev.copy(d, u)?;
+                    }
+                } else {
+                    std::mem::swap(&mut fl.f.mass_flux, &mut fl.w.mc);
+                }
+                fl.dev.sync()?;
+                fl.timings.pressure_assembly += t.elapsed().as_secs_f64();
+            }
+            if stage == 2 && res.finite() {
+                fl.solve_scalars(scalar_step, &mut res)?;
+            }
+            if !res.finite() {
+                fl.diverged = Some(res.clone());
+                return Err(crate::diag::err(crate::diag::Diagnostic::new(
+                    crate::diag::RUN_DIVERGED,
+                    format!(
+                        "the solution diverged in stage {} of time step {} (t = {:.6e} s, \
+                         Δt = {dt:.3e} s, {}: the step may be above its {}; residuals \
+                         {:?}, continuity {:.3e})",
+                        stage + 1,
+                        self.clock.step + 1,
+                        self.clock.time + dt,
+                        if imex.is_some() {
+                            "IMEX Runge–Kutta"
+                        } else {
+                            "explicit Runge–Kutta"
+                        },
+                        if imex.is_some() {
+                            "Courant limit"
+                        } else {
+                            "Courant or diffusion limit"
+                        },
+                        res.momentum,
+                        res.continuity
+                    ),
+                )));
+            }
+            if stage == 0 {
+                first = res.clone();
+            } else {
+                first.pressure_iterations += res.pressure_iterations;
+            }
+            last = res.clone();
+            self.outer_log.push(res);
+        }
+        let t = Instant::now();
+        fl.dev.copy(self.l.x_cur, self.l.x_old)?;
+        self.finish_level(fl)?;
+        let cfl = self.courant(fl, dt)?;
+        fl.dev.sync()?;
+        fl.timings.gradients += t.elapsed().as_secs_f64();
+        self.clock.time += dt;
+        self.clock.step += 1;
+        self.clock.dt_prev2 = self.clock.dt_prev;
+        self.clock.dt_prev = dt;
+        self.clock.levels = (self.clock.levels + 1).min(2);
+        Ok(StepReport {
+            step: self.clock.step,
+            time: self.clock.time,
+            dt,
+            residuals: first,
+            last,
+            outer: 3,
+            cfl,
+            error: None,
+        })
+    }
+
     /// One step of size `dt` of the energy equation alone, with the flow
     /// held (the frozen-flow march, D118): velocity, pressure, mass flux
     /// and turbulence keep their values and their time levels, the
@@ -1144,13 +1443,17 @@ impl Transient {
     ) -> Result<StepReport> {
         ensure!(dt > 0.0 && dt.is_finite(), "time step {dt} must be > 0");
         ensure!(
-            fl.cht.is_some(),
-            "the energy-only step of the frozen flow needs a conjugate case"
+            fl.cht.is_some()
+                || fl
+                    .scalars
+                    .as_ref()
+                    .is_some_and(|s| s.porous_matrix().is_some()),
+            "the energy-only step of the frozen flow needs a conjugate case or a porous matrix"
         );
         let second = !restart && self.scheme != TimeScheme::Bdf1 && self.clock.levels >= 1;
         let omega = if second { dt / self.clock.dt_prev } else { 1.0 };
         let t = Instant::now();
-        let mut prev = match crate::cht::energy_fields(fl) {
+        let mut prev = match crate::cht::energy_fields_any(fl) {
             Some((sc, dev)) => {
                 sc.step_start(dev, self.clock.levels >= 1, second.then_some(omega))?;
                 sc.energy_temperature(dev)?
@@ -1173,7 +1476,13 @@ impl Transient {
                 iteration: fl.iteration,
                 ..Default::default()
             };
-            crate::cht::solve(fl, Some(step), &mut res)?;
+            if fl.cht.is_some() {
+                crate::cht::solve(fl, Some(step), &mut res)?;
+            } else {
+                // a porous matrix without solid regions: the energy
+                // equation of the flow itself, gas and matrix rows (PM3)
+                fl.solve_scalar_fields(Some(step), &mut res, None)?;
+            }
             if !res.finite() {
                 fl.diverged = Some(res.clone());
                 return Err(crate::diag::err(crate::diag::Diagnostic::new(
@@ -1187,7 +1496,7 @@ impl Transient {
                     ),
                 )));
             }
-            let now = match crate::cht::energy_fields(fl) {
+            let now = match crate::cht::energy_fields_any(fl) {
                 Some((sc, dev)) => sc.energy_temperature(dev)?,
                 None => Vec::new(),
             };

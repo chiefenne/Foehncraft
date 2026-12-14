@@ -229,6 +229,14 @@ the tables they are fitted to are not stored. Generators:
   E. W., McLinden, M. O., Friend, D. G.), https://webbook.nist.gov/chemistry/fluid/,
   1 K steps from the triple point region to T_c (URLs printed by
   `liquid_properties.py --urls`). The tests quote single table points.
+- Nitrogen and parahydrogen (step 36, CV2b, the cryogens of Hord's
+  cavitation tests): the saturation tables of the same NIST WebBook fluid
+  system, 0.5 K steps from the triple point to T_c (nitrogen, CAS 7727-37-9)
+  and 0.1 K steps (parahydrogen, NIST id B5000001); the surface tension of
+  parahydrogen takes the exponent 1.06 in place of 1.26 (the fit with 1.26
+  is not monotone). The saturated vapour density of both is computed from
+  the fits by Clausius–Clapeyron; the test quotes four table rows (82 and
+  88 K for nitrogen, 20 and 25 K for parahydrogen).
 - Iso-octane (not in the NIST fluid system): vapour pressure, Wagner 3-6
   form of McGarry, J. (1983), Ind. Eng. Chem. Process Des. Dev. 22, 313
   (T_c 543.96 K, p_c 2.56155 MPa), checked against the Antoine law of
@@ -708,6 +716,78 @@ Published reference values, quoted by the test
 - Source: I. Glassman, R. A. Yetter, *Combustion*, 4th ed., Academic Press
   (2008): 2400 K at 298 K and 1 atm (**to verify** the table against the
   book; the test band is ± 25 K).
+
+## 3q. Cavitation (step 36, CV2 and CV2b)
+
+### 3q.1 Void fractions in the Delft venturi (CV2)
+
+- Source: C. Poelma, *Data set containing void fractions in a cavitating
+  venturi*, 4TU.ResearchData (2020), doi:10.4121/uuid:d09a932c-15a3-476b-a0a9-0396097865b8
+  (**verified**, CC0). Reference: S. Jahangir, E. C. Wagner, R. F. Mudde,
+  C. Poelma (2019), Int. J. Multiphase Flow 120, 103085,
+  doi:10.1016/j.ijmultiphaseflow.2019.103085; geometry of S. Jahangir,
+  W. Hogendoorn, C. Poelma (2018), Int. J. Multiphase Flow 106, 34-45.
+- What is in the repository: the two profile files rewritten as one table,
+  `examples/studies/venturi_delft/data/jahangir2019_void.csv` (CC0 allows
+  it; the readme there says which station list belongs to which file).
+- Quantities used: the time-averaged void profiles at six stations for
+  σ = 1.0 and σ = 0.40, compared by `examples/studies/venturi_delft/compare.py`.
+
+### 3q.2 Hord's cryogenic ogives (CV2b, check V13)
+
+- Source: J. Hord, *Cavitation in liquid cryogens, III: Ogives*, NASA
+  CR-2242, National Bureau of Standards, Boulder (1973), NASA Technical
+  Reports Server 19730019421 (**verified**, 2026-12-12: public use
+  permitted). Measurements.
+- What is in the repository: three runs of liquid nitrogen on the 0.357-inch
+  ogive typed from table A-3b (SI units), 312B, 312C and 312D: free-stream
+  state, cavity length and the five wall pressures and temperatures with the
+  sensor positions of figure 3.10, in
+  `examples/studies/hord_ogive/data/hord1973_ogive_nitrogen.csv`; the body
+  and tunnel dimensions of figures 3.10, 3.13 and 3.15 in
+  `examples/meshes/hord_ogive.py`. No pages, figures or text of the report.
+
+### 3q.3 Correlation of the slot orifice (CV1)
+
+- W. H. Nurick (1976), *Orifice cavitation and its effect on spray mixing*,
+  J. Fluids Eng. 98, 681-687, doi:10.1115/1.3448452 (**verified**, the DOI
+  resolves to the ASME article): C_d = C_c √K, the contraction coefficient of a sharp slot about 0.61.
+
+## 3r. Optics of fog droplets (fog track C9, D497)
+
+### 3r.1 Refractive index of liquid water
+
+- Source: G. M. Hale, M. R. Querry (1973), *Optical constants of water in
+  the 200-nm to 200-µm wavelength region*, Appl. Opt. 12, 555-563,
+  doi:10.1364/AO.12.000555 (**verified**, the DOI resolves to the article),
+  liquid water at 25 °C. Measurements, taken from the copy in the
+  refractiveindex.info database (`main/H2O/Hale.yml`; the database is in
+  the public domain, CC0 1.0).
+- What is in the repository: the 169 rows (λ, n, k) from 0.2 to 200 µm as
+  the constant `WATER_HALE_QUERRY` in `crates/foehncraft-radiation/src/mie.rs`
+  (CC0 allows it). The built-in Mie table is computed from them.
+
+### 3r.2 Mie efficiencies of the unit test
+
+- The series of Lorenz-Mie theory as written by C. F. Bohren and
+  D. R. Huffman (1983), *Absorption and Scattering of Light by Small
+  Particles*, Wiley, appendix A (the analytic solution; our own code).
+- Reference values of the test `against_an_independent_code`: Q_ext, Q_sca
+  and g of six spheres (x = 1 to 100, real and absorbing indices)
+  printed by miepython 3.4.0 (S. Prahl, MIT licence), an independent
+  implementation of the same analytic series after Wiscombe's MIEV0; the
+  source was not read,
+  only the package called. These are values of an exact solution, not of
+  a flow solver (D201 does not apply).
+
+### 3r.3 Exact slab with isotropic scattering
+
+- The integral equation of the source function of a plane, grey, isotropically
+  scattering slab between black walls (M. F. Modest, *Radiative Heat
+  Transfer*, 3rd ed., Academic Press 2013, chapter 14), solved in
+  `crates/foehncraft-radiation/src/exact.rs` (`slab_scattering`) with exact
+  E-function integrals over piecewise-constant layers and Richardson
+  extrapolation; an analytic reference, no data.
 
 ## 4. Rules for adding an entry
 

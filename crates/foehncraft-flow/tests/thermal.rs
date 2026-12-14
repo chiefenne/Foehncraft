@@ -85,6 +85,53 @@ fn heated_pipe_meets_gnielinski() {
     assert!(nu < 0.8 * want, "without the wall function Nu is {nu}");
 }
 
+/// The integrated wall layer of D173 (`wall_function = "integrated"`) with
+/// the high-Pr turbulent Prandtl number of D172 (`kays-crawford-hp`) on the
+/// heated pipe at Re = 10⁵: Nu within 10 % of Gnielinski (valid for
+/// 0.5 < Pr < 2000) at Pr 0.71, 7 and 50 (measured 2026-12-13: +3.0, +2.0,
+/// +3.2 %); at Pr 50 the closure is closer to the correlation than a
+/// constant Pr_t inside the layer (+8.6 %).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn integrated_wall_layer_meets_gnielinski_at_high_prandtl() {
+    let base = text("pipe_heated_keps.toml");
+    let nu_pr = |pr: f64, model: &str| {
+        let t = base
+            .replace(
+                "diffusivity = 1.4084507042253522e-5   # ν/Pr, Pr = 0.71",
+                &format!("diffusivity = {:?}", 1e-5 / pr),
+            )
+            .replace(
+                "wall_function = \"kader\"",
+                &format!("wall_function = \"integrated\"\nturbulent_prandtl_model = \"{model}\""),
+            );
+        let name = format!("integrated_{pr}_{model}");
+        let r = run_case(&FlowCase::from_toml(&t, &cases()).unwrap(), &name);
+        assert!(r.failures.is_empty(), "{name}: {:?}", r.failures);
+        // nusselt() takes Pr 0.71: rescale the conductivity
+        nusselt(&r) * pr / 0.71
+    };
+    for pr in [0.71, 7.0, 50.0] {
+        let want = gnielinski(1e5, pr);
+        let nu = nu_pr(pr, "kays-crawford-hp");
+        eprintln!(
+            "heated pipe integrated, Pr {pr}: Nu {nu:.1} against {want:.1} ({:+.1} %)",
+            100.0 * (nu / want - 1.0)
+        );
+        assert!(
+            (nu / want - 1.0).abs() < 0.10,
+            "Pr {pr}: Nu {nu} against {want}"
+        );
+    }
+    let want = gnielinski(1e5, 50.0);
+    let constant = nu_pr(50.0, "constant");
+    let hp = nu_pr(50.0, "kays-crawford-hp");
+    assert!(
+        (hp / want - 1.0).abs() < (constant / want - 1.0).abs(),
+        "kays-crawford-hp {hp}, constant {constant}, Gnielinski {want}"
+    );
+}
+
 /// The keys are checked.
 #[test]
 fn bad_thermal_keys_are_refused() {

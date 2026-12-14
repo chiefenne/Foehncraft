@@ -42,13 +42,16 @@ FLOW = {
         "ubend_sst", "ubend_channel_profile",
         # moved from linux-3 to balance the sets (2026-11-26)
         "porous_storage_charge", "spray_evaporation", "porous_honeycomb_channel",
+        # the 3D honeycomb store (porous PM3): on 14 x 14 x 45 cells for 50 minutes (ARGS)
+        "porous_storage_stack_3d",
         "backstep_validation", "spray_cooling", "cht_heated_wall_periodic_accelerated",
         # batch PR 392: moist porous beds and spray condensation
         "porous_sugar_batch_bed", "porous_sugar_silo", "spray_condensation",
         # heat pipes (step 31)
         "heat_pipe_flat_slab", "heat_pipe_flat_slab_medium", "heat_pipe_flat_slab_fine",
         "porous_equilibrium_wick_wall",
-        "heat_pipe_flat_3d",
+        "heat_pipe_flat_3d", "heat_pipe_flat_3d_tilted", "heat_pipe_flat_3d_dryout",
+        "heat_pipe_flat_3d_boiling",
     ],
     "linux-2": [
         # evaporation (L3, MP2)
@@ -80,8 +83,12 @@ FLOW = {
         "furnace_staged_bed_sources",
     ],
     "linux-3": [
+        # LES numerics (step 37, LES0)
+        "les_taylor_green_3d_kep",
+        "les_imex_channel_startup",
         # batch PR 392: fog
-        "fog_humid_plume", "fog_quench_duct",
+        "fog_humid_plume", "fog_quench_duct", "fog_nuclei_plume", "fog_pdf_plume",
+        "fog_optics_duct",
         "species_binary_diffusion", "species_coaxial_jet", "flame_methane_air_jl4",
         "jet_flame_edm_wd2",
         # hydrogen chemistry base (stage H0)
@@ -117,8 +124,10 @@ FLOW = {
         "two_fluid_oil_water_settling",
         # the temperature of every phase, densities of p and T, flashing (MP5c)
         "two_fluid_heat_relaxation", "two_fluid_flashing_box", "two_fluid_expanding_column",
-        # cavitation: Rayleigh-Plesset growth and the bubble number density (step 36, CV1)
-        "two_fluid_cavitation_box", "two_fluid_cavitation_orifice",
+        # cavitation: Rayleigh-Plesset growth and the bubble number density (step 36, CV1);
+        # the Delft venturi (CV2); liquid nitrogen on Hord's ogive (CV2b)
+        "two_fluid_cavitation_box", "two_fluid_cavitation_orifice", "two_fluid_cavitation_venturi",
+        "two_fluid_cavitation_hord_ogive",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
         "engine_piston_bundle", "engine_piston_expression", "engine_piston_layer_events",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
@@ -138,6 +147,38 @@ FLOW = {
         "tmr_plate_sst_compressible",
     ],
     "long": [
+        # the Taylor-Green vortex at Re 1600 with the sigma model (step 37, LES1; three minutes)
+        "les_taylor_green_re1600",
+        # the same vortex with the explicit Runge-Kutta step (step 37, LES7; under a minute)
+        "les_taylor_green_rk3",
+        # thermal mixing in a T-junction (step 37, LES8): its mesh is made by Gmsh, not run in CI
+        "les_tjunction_thermal_mixing",
+        # the channel LES at Re_tau 180 (step 37, LES2): its first 10 of 150 time units
+        "les_channel_re180",
+        # the channel at Re_tau 1000 with IDDES on SST (step 37, LES3): its first 10 of 160 time units
+        "les_channel_iddes_re1000",
+        # the wall-modelled channel at Re_tau 1000 (step 37, LES5): its first 10 of 160 time units
+        "les_channel_wmles_re1000",
+        # the heated wall-modelled channel, thermal wall model at Pr 0.71
+        # (Kader) and Pr 7 (integrated, kays-crawford-hp): their first 10 of
+        # 160 time units each
+        "les_channel_wmles_heated_re1000", "les_channel_wmles_heated_pr7",
+        "les_inflow_box_ranks",
+        "les_wmles_channel_inflow_ranks",
+        # the periodic channel LES on three ranks (MPI step W10): its first 2 of 20 time units
+        "les_channel_ranks",
+        # the dynamic procedure (step 37, item 7): the Taylor-Green vortex with the
+        # dynamic Smagorinsky model (about two minutes) and the channel with one
+        # coefficient per plane (its first 10 of 150 time units)
+        "les_taylor_green_dynamic", "les_channel_dynamic_re180",
+        # the grey area of DDES behind a backward-facing step (step 37): the 2D
+        # SST precursor of its inflow (half a minute) and the 3D DDES, its
+        # first 1 of 60 time units
+        "les_backstep_ddes_precursor", "les_backstep_ddes",
+        # synthetic turbulence at an inlet, divergence-free eddies (step 37, LES4; about one minute)
+        "les_synthetic_inflow_box",
+        # the square jet with synthetic inflow (step 37, LES8): its first 0.01 of 0.45 s
+        "les_square_jet",
         # a shock rolls up a cylinder of hydrogen (step 33, stage AS7; eight minutes)
         "hydrogen_bubble_shock",
         # the transonic diffuser with k-ω SST (step 33, stage AS8, check V4; twelve minutes)
@@ -147,6 +188,9 @@ FLOW = {
         # the reacting staged furnace with radiation, WSGG of the local
         # composition (step 35, BFB-3; 4000 iterations, about ten minutes)
         "furnace_staged_reacting_radiation",
+        # the same furnace on a reduced bed at its preset temperature
+        # (step 35, BFB-6a; 4000 iterations, about five minutes)
+        "furnace_staged_bed_coupled",
         # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3);
         # wall boiling in the Bartolomei tube (MP4)
         "vof_dam_break", "vof_scriven", "vof_film_boiling",
@@ -180,6 +224,8 @@ FLOW = {
         "supersonic_hydrogen_burrows_kurkov",
         # the TU Delft hydrogen swirl burner (stage H5, D469)
         "swirl_burner_hydrogen_tud",
+        # flamelet tables with heat-loss levels (F1, F2): the cooled slot flames
+        "slot_flame_hydrogen_cooled_wall", "slot_flame_ammonia_hydrogen_cooled_wall",
         "immersed_stokes_sphere", "immersed_cut_stl_sphere_array", "spray_saturation_steady",
         "spray_breakup", "spray_brno", "spray_chamber_ecn", "motion_piston_cooled_walls", "spray_g_g1",
         "spray_g_g1_grid_aligned", "spray_g_g1_grid_turned",
@@ -204,11 +250,25 @@ LINUX = ("linux-1", "linux-2", "linux-3", "long")
 # D469) takes about 65 minutes on one core (35 species with Soret, ten
 # stretched flamelets). The stretched table of the slot flame (9 minutes)
 # is built in the long set with the others.
-SLOW_TABLES = {"examples/cases/chemistry/table_hydrogen_swirl_burner_konnov.toml"}
+# The table of the ammonia-hydrogen blend with heat-loss levels (stage F2)
+# takes about 31 minutes on one core (35 species, 30 burner flamelets).
+SLOW_TABLES = {
+    "examples/cases/chemistry/table_hydrogen_swirl_burner_konnov.toml",
+    "examples/cases/chemistry/table_ammonia_hydrogen_heat_loss_konnov.toml",
+}
 # Flow cases that read a table of SLOW_TABLES: in a set, so that --check
 # still sees every case, but not run in CI; the named check script builds
 # the table and runs them.
-NEEDS_SLOW_TABLE = {F + "swirl_burner_hydrogen_tud.toml": "tools/check/hydrogen_swirl_burner.py"}
+NEEDS_SLOW_TABLE = {
+    F + "swirl_burner_hydrogen_tud.toml": "tools/check/hydrogen_swirl_burner.py",
+    F + "slot_flame_ammonia_hydrogen_cooled_wall.toml": "tools/check/flamelet_heat_loss.py",
+}
+
+# Flow cases whose mesh is not committed (too large) and is made by Gmsh in
+# the named check script: in a set, so that --check sees them, not run in CI.
+NEEDS_MESH = {
+    F + "les_tjunction_thermal_mixing.toml": "tools/check/les_tjunction.py",
+}
 
 # Files named *_injectors.toml are included by a case (D246), not run.
 # Cases whose expected exit code is not 0: the steady cylinder that sheds is
@@ -226,6 +286,18 @@ ALLOWED_FAILURE = {
 # minutes on 4 threads) and the Spray A run (0.6 ms, about 30 minutes on 2
 # threads) run their first 0.1 ms there; the gallery has the whole runs.
 ARGS = {
+    # the channel LES (LES2): 200 of its 4000 steps; the statistics start at t = 5
+    F + "les_channel_re180.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
+    F + "les_channel_iddes_re1000.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
+    F + "les_channel_wmles_re1000.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
+    F + "les_channel_wmles_heated_re1000.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
+    F + "les_channel_wmles_heated_pr7.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
+    F + "les_inflow_box_ranks.toml": ["--set", "time.end_time=2", "--set", "output.statistics.start=1"],
+    F + "les_channel_ranks.toml": ["--set", "time.end_time=2", "--set", "output.statistics.start=1"],
+    F + "les_channel_dynamic_re180.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
+    F + "les_backstep_ddes.toml": ["--set", "time.end_time=1", "--set", "output.statistics.start=0.5", "--set", "output.fields_times=[]"],
+    F + "les_wmles_channel_inflow_ranks.toml": ["--set", "time.end_time=2", "--set", "output.statistics.start=1"],
+    F + "les_square_jet.toml": ["--set", "time.end_time=0.01", "--set", "output.statistics.start=0.005", "--set", "output.fields_times=[]"],
     F + "spray_g_g1.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_g_g1_grid_aligned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_g_g1_grid_turned.toml": ["--set", "time.end_time=1e-4"],
@@ -244,12 +316,16 @@ ARGS = {
     F + "jet_flame_hydrogen_nox_table.toml": ["--set", "solver.max_iterations=500"],
     # the turbulent lean hydrogen slot flame (H5): 300 of its 2000 iterations, about a minute
     F + "slot_flame_hydrogen_lean_table.toml": ["--set", "solver.max_iterations=300"],
+    # the lean hydrogen slot flame beside a cooled wall (F1): 300 of its 3000 iterations, about 30 s
+    F + "slot_flame_hydrogen_cooled_wall.toml": ["--set", "solver.max_iterations=300"],
     # the flashback tube (H7): 50 of its 600 steps (0.5 ms, the front starts to curve), about 2 minutes
     F + "flashback_hydrogen_tube_konnov.toml": ["--set", "time.steps=50"],
     # the Burrows-Kurkov combustor (H6): 40 of its 3000 iterations (four chemistry renewals), about a minute
     F + "supersonic_hydrogen_burrows_kurkov.toml": ["--set", "solver.max_iterations=40"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
+    # the 3D honeycomb store (PM3, 15 minutes on 31,904 cells): 14 x 14 x 45 cells, 50 minutes of charging, about 15 s
+    F + "porous_storage_stack_3d.toml": ["--set", "mesh.generate.cells=[14,14,45]", "--set", "time.end_time=3000"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
     F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],
     # film boiling (MP2): 1 s of boiling in the gallery, its first 0.04 s here
@@ -266,8 +342,12 @@ ARGS = {
     F + "bubbly_pipe_wang_jg04_bit.toml": ["--set", "time.steps=200"],
     # the expanding column (MP5c): 30 s in the gallery, the first 2 s here
     F + "two_fluid_expanding_column.toml": ["--set", "time.steps=200"],
-    # the cavitating slot (CV1): 4 ms in the gallery, the first 0.4 ms here
+    # the cavitating slot (CV1, CV2): 3 ms in the gallery, the first 0.2 ms here
     F + "two_fluid_cavitation_orifice.toml": ["--set", "time.steps=200"],
+    # the Delft venturi (CV2): 40 ms in the gallery, the first 1 ms here
+    F + "two_fluid_cavitation_venturi.toml": ["--set", "time.steps=200"],
+    # Hord's ogive in liquid nitrogen (CV2b): 6 ms in the gallery, the first 0.2 ms here
+    F + "two_fluid_cavitation_hord_ogive.toml": ["--set", "time.steps=100"],
     # wall boiling (MP4): 2 s of flow in the gallery, the first 0.1 s here
     F + "boiling_pipe_bartolomei_b5.toml": ["--set", "time.steps=200"],
     F + "boiling_pipe_bartolomei_b7.toml": ["--set", "time.steps=200"],
@@ -360,6 +440,9 @@ def run(name: str, foehn: str) -> int:
     for cmd, f in cases(name):
         if f in NEEDS_SLOW_TABLE:
             print(f"{cmd} {f}: not run here, its table is not built in CI ({NEEDS_SLOW_TABLE[f]} runs it)")
+            continue
+        if f in NEEDS_MESH:
+            print(f"{cmd} {f}: not run here, its mesh is made by Gmsh ({NEEDS_MESH[f]} runs it)")
             continue
         print(f"::group::{cmd} {f}", flush=True)
         start = time.monotonic()

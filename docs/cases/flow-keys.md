@@ -105,7 +105,7 @@ line (recipe 26).
 | `output.wall_probes` | none | wall probes `[[output.wall_probes]]` with `name`, `boundary`, `point`: wall shear stress, C_f (with `output.reference.velocity`), y⁺ and the wall value and flux of each passive scalar (the Nusselt number of a heated wall, 6g) at a point of a wall, in the report and the uncertainty table of a level sweep |
 | `output.wall_crossings` | none | wall crossings `[[output.wall_crossings]]` with `name`, `boundary`, `from`, `direction` (x), `kind` (`reattachment`: the wall shear along `direction` turns from negative to positive; `separation`: from positive to negative), `width` (only the faces within this distance of the line; default all), `skip` (leave out the faces closer than this to `from`, e.g. the corner vortices behind a step; default 0): the first such point after `from`, linear between the two face centroids, as the distance from `from` (the reattachment length of a step), in the report and with its GCI in a level sweep (6g) |
 | `output.coefficients` | none | force coefficients C = 2F/(ρU²A) of the sum over `boundaries`, with `velocity` U, `area` A, `drag_direction` (x), `lift_direction` (y) |
-| `output.derived` | none | derived fields in every `fields*.vtkhdf` (D72): `vorticity`, `q-criterion`, `lambda2`, `enstrophy`, `strain-rate`, `pressure-coefficient`, `total-pressure`, `relative-velocity`, `frame-velocity`, `turbomachinery`, `relative-total-pressure`, `rothalpy` (with a turning zone, D183), `wall-shear-stress`, `y-plus`, `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number` (with `[energy]`), `wall-distance`, `turbulence-features`, `turbulence-scales`, `reynolds-stress`, `wall-normal` (EB), `turbulence-wall` (with a turbulence model), `curvature-correction` (SST with `turbulence.curvature_correction`), `humidity` (with `[energy]` and the species `H2O`), `flashback` (with a wall and `[output.flashback]`, stage H7); see [Derived fields](#derived-fields-d72) |
+| `output.derived` | none | derived fields in every `fields*.vtkhdf` (D72): `vorticity`, `q-criterion`, `lambda2`, `enstrophy`, `strain-rate`, `pressure-coefficient`, `total-pressure`, `relative-velocity`, `frame-velocity`, `turbomachinery`, `relative-total-pressure`, `rothalpy` (with a turning zone, D183), `wall-shear-stress`, `y-plus`, `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number` (with `[energy]`), `wall-distance`, `turbulence-features`, `turbulence-scales`, `reynolds-stress`, `wall-normal` (EB), `turbulence-wall` (with a turbulence model), `curvature-correction` (SST with `turbulence.curvature_correction`), `humidity` (with `[energy]` and the species `H2O`), `fog-optics` (with `[fog]`, C9), `flashback` (with a wall and `[output.flashback]`, stage H7); see [Derived fields](#derived-fields-d72) |
 | `output.statistics` | none | transient: time means, RMS and covariances of the fields, probes and force coefficients from `start` (s), the batch-means confidence interval with `batches` (20) and the phase averages over `phase_period` (s) in `phase_bins` (24) bins, `tolerance` (10⁻³) of the verdict; `fields` (true) writes `statistics.vtkhdf` (D71); see [Statistics](#statistics-of-transient-runs-d71) |
 | `output.machines` | none | `[[output.machines]]` tables `name`, `rotor` (a turning zone; default: the only one), `inlet`, `outlet` (lists of boundaries) and `gravity` (9.80665 m/s²): volume flow, total pressure rise, head, hydraulic and total-to-static efficiency and Euler work between inlet and outlet (D184, [recipe 101](../recipes/flow.md#torque-power)) |
 | `mrf.walls`, `sliding.walls` | the walls inside the zone | the walls of the rotor, whose torque gives the shaft power −Ω·T (D184) |
@@ -118,7 +118,7 @@ Transient cases (stage 5):
 
 | Key | Default | Meaning |
 |---|---|---|
-| `time.scheme` | `"bdf2"` | `bdf1` (backward Euler), `bdf2` (variable steps) or `crank-nicolson`; the first step of BDF2 and Crank–Nicolson is a BDF1 step |
+| `time.scheme` | `"bdf2"` | `bdf1` (backward Euler), `bdf2` (variable steps), `crank-nicolson` or `rk3` (explicit, step 37, LES7: three projected stages of the third-order strong-stability-preserving Runge–Kutta scheme, the momentum matrix only the time term; laminar and LES runs with `algorithm = "piso"`, no RANS model, regions, multiphase, variable density, sprays, moving meshes, rotating frames, immersed bodies or convective outlets, LES003; the outer iterations are not used, the scalars take one BDF2 step after the last stage; [recipe 479g](../recipes/les.md#les-time)) or `rk3-imex` (the same with the convection in the explicit RK3 of Wray and the compact diffusion implicit in every stage, Spalart, Moser & Rogers 1991: the step is limited by the Courant number alone, for wall-resolved meshes; keep `correctors = 2`; [recipe 479l](../recipes/les.md#les-imex)); the first step of BDF2 and Crank–Nicolson is a BDF1 step |
 | `time.time_step` | required | Δt (s); with `adaptive` the first step |
 | `time.end_time`, `time.steps` | one of them required | end time (s), number of steps |
 | `time.start_time` | 0 | time of the initial fields (s) |
@@ -284,6 +284,7 @@ least-squares gradient of the solver), S = ½ (G + Gᵀ), Ω = ½ (G − Gᵀ),
 | `flashback` | `wall_velocity_gradient`, `flashback_margin`, on the boundary blocks | g_w = \|τ_w\|/μ_w, the velocity gradient of the flow at the wall (u_τ²/ν of the viscous sublayer under a wall function), and g_w/g_c against the critical gradient of `[output.flashback]`: a premixed flame runs upstream along the wall where the margin is below 1 (Lewis & von Elbe 1943; in a tube g_w = 8U/D, in a plane channel 6U/H); zero off walls; needs a wall and `[output.flashback]` | 1/s, - |
 | `curvature-correction` | `rotation_function` | f_r1 of the curvature correction of SST (D170): 1 in pure shear, above 1 where curvature or system rotation amplify the turbulence, below where they damp it, 1.25 where the vorticity vanishes; with `turbulence.curvature_correction` only | - |
 | `humidity` | `relative_humidity`, `saturation_ratio`, `dew_point`, `humidity_ratio` | water vapour in the gas from `Y_H2O`, T and the absolute pressure (operating pressure): p_v = X_v p with X_v the vapour mole fraction against the molar mass of the other species, S = p_v/p_sat(T) (IAPWS-95 auxiliary equation, over liquid; above 1 supersaturated, not capped), the relative humidity (= S), the dew point (p_sat(T_d) = p_v; NaN without vapour) and x = Y/(1 − Y); needs `[energy]` and the species `H2O` | -, -, K, kg/kg |
+| `fog-optics` | `fog_number_density`, `fog_liquid_content`, `fog_d32`, `fog_extinction`, `fog_visibility`, `fog_absorption`, `fog_scattering`, `fog_asymmetry` | the optics of the droplets of `[fog]` (fog track C9, D497) from the quadrature of their moments, the number scaled so that the droplets hold the conserved liquid ρ Y_l: the number, the liquid, the Sauter diameter 2 Σ w r³/Σ w r², the extinction β = Σ π r² Q_ext w of green light (0.50 to 0.60 µm), Koschmieder's visibility 3.912/β (at most `[fog.optics] clear_visibility`), and the Planck-mean absorption and scattering coefficients and asymmetry factor at the cell temperature that the radiation sees (needs `[fog]` and `[energy]`; `[fog.optics]`, or its defaults: the Mie table of liquid water or the geometric limit) | 1/m³, kg/m³, m, 1/m, m, 1/m, 1/m, - |
 
 The datasets are written in the order of this table, whatever the order of
 the list. `output.derived` and `output.reference` may change during a run.
@@ -302,6 +303,8 @@ weighted with its time step ([recipe 110](../recipes/post-processing.md#transien
 | Output | Contents |
 |---|---|
 | `statistics.vtkhdf` | `mean_<f>` and `rms_<f>` of `velocity_x`, `velocity_y`, `velocity_z`, `pressure`, `k` (with a turbulence model) and every scalar; `covariance_velocity_xy`, `_yz`, `_xz`; `covariance_velocity_<c>_<scalar>` for c = x, y, z. Needs `[output] vtkhdf` and `fields = true` |
+| `statistics_profile.csv` | with `homogeneous` (LES2): the plane averages of the means, rms and covariances over the remaining coordinate; see [Statistics over homogeneous directions](#les-statistics) |
+| `statistics_spectra_<axis>.csv`, `statistics_correlation_<axis>.csv` | with `spectra = true`: energy spectra and two-point correlations along each homogeneous direction |
 | `statistics.csv` | per series (`probes.<name>.u`, `.v`, `.w`, `.p`, `coefficients.cd`, `.cl`): `mean`, `rms`, `min`, `max`, `half_width_95` (Student t of the batch means), `batch_correlation` r1, `verdict` |
 | `statistics_phase.csv` | with `phase_period`: `phase` (bin centre), `weight` (time in the bin, s) and the mean of every series in the bin |
 | `result.json` | `solves[].statistics`: window, samples, batches, the series and the field datasets |
@@ -555,7 +558,10 @@ every output file (`properties_hash`, `materials_database`).
 | `regions.<name>.porous.solid_conductivity` | effective conductivity of the matrix (W/(m K)), one value or three along the axes; default (1 − ε) k_s, of a honeycomb (1 − ε) k_s along and (1 − √ε) k_s across the channels (D272) |
 | `regions.<name>.porous.effective_conductivity` | one temperature for fluid and matrix (D402): k_eff as a number (W/(m K)) or `{ model = "parallel" \| "series" \| "maxwell" \| "sintered" \| "halpin-tsai", shape }` from the conductivities of the fluid and of `solid`; not together with the keys of the two-temperature model |
 | `regions.<name>.porous.solid_initial` | start temperature of the matrix (K), a number or an expression of x, y, z (default: that of the gas) |
-| `regions.<name>.porous.honeycomb.nusselt` | Nu = h d_h / k_gas of the channels (default 2.98, laminar square duct at constant wall temperature) |
+| `regions.<name>.porous.honeycomb.nusselt` | Nu = h d_h / k_gas of the channels, fixed; left out: with `length` the mean Nu of the developing laminar flow over one brick per cell (D273, Muzychka & Yovanovich 2004), without it 2.98 (fully developed square duct, constant wall temperature) |
+| `regions.<name>.porous.honeycomb.development` | what restarts at each brick joint (with `length`, without `nusselt`): `"simultaneous"` (default, velocity and temperature profiles) or `"thermal"` (the temperature profile only) |
+| `regions.<name>.porous.table` | a TOML file (next to the case) with the mean Nusselt number of the channels: `reynolds` (rising), optional `temperature` (K, rising), `nusselt` (one row, or one row per temperature), `source`; linear in ln Re and T, held at the ends with warning POR004 (D273); needs `honeycomb` |
+| `regions.<name>.porous.storage` | `{ hot, cold }` (K): the storage outputs of the region (D275) in `storage.csv` and `result.json`: stored heat above `cold`, utilisation, depth and thickness of the thermocline along the first axis |
 | `regions.<name>.zones` | cell zones of the mesh (each zone in one region; unknown zones are REG002) |
 | `regions.<name>.material` | its material (default: that of `[fluid]`) |
 | `regions.<name>.axes` | the first two principal axes of an orthotropic conductivity or of the porous resistance in this region (porous: along the mesh axes for now, POR002), `[[..], [..]]` in the mesh frame (default: those of the material; one material oriented differently in every part) |
@@ -600,7 +606,10 @@ Fuchs–Sutugin transition regime); the vapour goes to the liquid as a
 reaction H2O → H2O(L), its heat in the energy equation and in the first
 law (row `reaction heat release`, the standard heat of condensation).
 The fog takes at most the supersaturated excess, which shares the vapour
-safely with a spray. History in `fog.csv`. Transient cases with
+safely with a spray. With `[[fog.nuclei]]` (fog track C6) the
+droplets also form on condensation nuclei: soluble ones are activated after
+κ-Köhler theory, insoluble ones after the heterogeneous rate of Fletcher
+([below](#fog-nuclei)). History in `fog.csv`. Transient cases with
 `[energy]`, `properties = "mixture"` and `[solver] outer_iterations` ≥ 2
 only (the mixture's h-form correction is deferred in the temperature:
 with the species solved before the energy equation one outer iteration
@@ -609,14 +618,27 @@ leaves 7·10⁻⁴ of the first law open in a fog box, 2 per step close it to
 
 Each moment is transported and limited on its own, so the moments of a
 cell need not stay a realisable set (for example μ₀ near zero with μ₁
-not, at the edge of a fog). The fog step starts from the nearest
-realisable set (no fog without droplets or liquid; node radii held
-between 0.1 nm and 50 µm), and the sinks of the moments (evaporating fog,
-the correction to a realisable set) sit on the diagonal, so they cannot
-drive a moment below zero. Use `[time] scheme = "bdf1"` for fog cases:
-BDF2 is not positivity preserving, and at the sharp edge of a nucleation
-front it undershoots the moments by up to a tenth of the fog (BDF1: below
-10⁻³; [recipe 390d](../recipes/fog.md#fog-mixing)).
+not, at the edge of a fog). The fog step (fog track C5) takes the liquid
+from the species `H2O(L)` alone: μ₃ is set to it (one node: the radius of
+the liquid over the number), so liquid and moments cannot drift apart.
+It then starts from the nearest realisable set (no fog without
+droplets or liquid; node radii held between 0.1 nm and 50 µm). A node
+that shrinks below its critical size leaves the fog at the end of the step
+(QMOM has no flux through r = 0): in a sub-saturated gas, a node that
+shrinks below the larger of the Köhler critical radius of the mean nucleus
+of its droplets, 1.05 times their mean core and 1 nm frees its nuclei
+again and gives its liquid back to the vapour (a growing node never
+leaves); `fog.csv` counts them in `removed_s`. The sinks of the nuclei
+fields sit on the diagonal with the rate that takes exactly the change of
+the step (a₀ f/((1 + f) Δt) for the part f with the leading BDF
+coefficient a₀), so a population cannot be activated twice. The moments
+keep the sink of 390d (f/Δt, at most the whole moment per step): it is
+softer, and the exact sink made the quench duct of 390d nucleate again
+where the fog had just evaporated. The fog fields (moments,
+nuclei, core and solute) are integrated to first order in time also in a
+BDF2 case: their sources are events (a burst of nucleation or activation)
+that BDF2 carries on as a trend (half as many droplets again after one
+burst); flow, energy and species keep BDF2.
 
 | Key | Meaning |
 |---|---|
@@ -628,6 +650,154 @@ front it undershoots the moments by up to a tenth of the fog (BDF1: below
 | `fog.diffusivity` | molecular diffusivity of the moments (m²/s, default 10⁻⁹) |
 | `fog.max_sub_steps` | sub-steps of a cell's fog step at most (default 400); FOG002 when used up |
 | `fog.handover_radius` | radius (m) above which a quadrature node is handed over to spray parcels (fog track C3, D400; off by default) |
+| `fog.nuclei` | populations of condensation nuclei, `[[fog.nuclei]]` tables (C6, at most 4; [below](#fog-nuclei)) |
+| `fog.turbulence` | the turbulence–nucleation interaction, a presumed β-PDF of the two-stream mixture fraction (C7, D488; [below](#fog-turbulence)) |
+| `fog.optics` | optics of the droplets (Lorenz-Mie), their visibility and their part in `[radiation]` (C9, D497; [below](#fog-optics)) |
+
+<a id="fog-nuclei"></a>
+**Condensation nuclei** (fog track C6, [recipe 407x](../recipes/fog.md#fog-nuclei)).
+Each `[[fog.nuclei]]` table is a population of particles in the gas with
+log-normal dry radii. Two scalars carry it: all its nuclei per kg
+(`fog_nuclei_<name>`) and those not yet activated (`fog_free_<name>`);
+the droplets carry the dry volume of their nuclei, Σ r_d³ (`fog_core`), and
+its hygroscopic part, Σ κ r_d³ (`fog_solute`), per kg. At every sub-step
+of a cell's fog step the free nuclei above the dry radius activated at the
+saturation S become droplets: soluble ones (κ > 0) above r_d = (4a³/(27 κ
+ln²S))^⅓ (κ-Köhler theory of Petters and Kreidenweis 2007, a = 2σ/(ρ_l
+R_v T)), born at 1.05 times their critical radius √(3κ r_d³/a);
+insoluble ones (κ = 0) above the radius where the heterogeneous rate of
+Fletcher (1958), with the homogeneous barrier times f(cos θ, R/r*)/2,
+reaches one event per particle and second, born at the larger of 1.05
+times their radius and of r*. The activated nuclei are the largest of a
+population (they activate first), so the free ones are the log-normal
+below the radius that holds their share. The water of the new droplets
+comes from the supersaturated excess. The droplets then grow with the
+water activity of κ-Köhler theory, (r³ − r_d³)/(r³ − r_d³ + κ r_d³), in
+the growth law (mean core and solute per droplet), and fall back to free
+nuclei when they shrink below the critical radius in a sub-saturated
+gas. Homogeneous nucleation runs alongside
+(`fog.nucleation = "none"` switches it off). `fog.csv` gains
+`activated_s` and `removed_s`.
+
+| Key | Meaning |
+|---|---|
+| `name` | name of the population: letters, digits, `_` (in the field names) |
+| `number` | nuclei per kg of gas at the start and in the gas of every inlet that gives its species |
+| `median_radius` | median dry radius (m, 1 nm to 10 µm) |
+| `spread` | geometric standard deviation of the dry radii (1 to 4, default 1.8; 1 is one size) |
+| `kappa` | hygroscopicity κ (0 to 2): sodium chloride about 1.28, ammonium sulphate 0.61, aged organic aerosol about 0.1; 0 for insoluble particles (soot, dust) |
+| `contact_angle` | contact angle of water on insoluble particles (degrees, 0 wets fully; needed with κ = 0, refused with κ > 0) |
+| `initial` | nuclei per kg at the start (default `number`) |
+| `boundary` | nuclei per kg in the gas entering through a boundary, by boundary name (default `number`) |
+
+The kinetic prefactor of the heterogeneous rate is fixed at 10²⁹ m⁻² s⁻¹
+(Pruppacher and Klett 1997); the threshold it gives is insensitive to it.
+Not yet: the core volume in the moments (μ₃ is the whole droplet, the core
+is at most about 10⁻³ of a newly activated droplet) and nuclei that are
+scavenged by droplets. The activation in the fluctuations of a turbulent
+mixing layer: `[fog.turbulence]` ([below](#fog-turbulence)).
+
+<a id="fog-turbulence"></a>
+**Turbulence–nucleation interaction** (fog track C7, D488,
+[recipe 407y](../recipes/fog.md#fog-turbulence)). The nucleation rate
+depends on the saturation ratio like exp(−c/ln²S), and in a turbulent
+mixing layer the saturation of the unmixed pockets on the mixing line can
+lie far above that of the cell mean, or below it at the peak. With
+`[fog.turbulence] model = "beta-pdf"` the fog carries the mixture
+fraction ξ of its two streams (`fog_mixture_fraction`: 1 in the gas of the
+`stream` boundaries, 0 in that of every other boundary with species and,
+by default, in the start gas) and its variance ξ''², algebraic by default,
+(ν_t/Sc_t)(k/ε)|∇ξ̃|² (the balance of production and dissipation with
+C_d = 2, as for the flamelet tables), or transported
+(`fog_mixture_variance`, production 2 (ν_t/Sc_t)|∇ξ̃|², dissipation
+C_d (ε/k) ξ''², 0 at the inlets), with the turbulent Schmidt number of
+`[species]`. Each cell's fog step then averages over a presumed β-PDF of
+the mean ξ̃ and the segregation s = ξ''²/(ξ̃(1 − ξ̃)), on `points` bins over
+ξ̃ ± 6σ (one point per bin at its conditional mean, the probability from
+the incomplete β-function, so the weights and the mean are exact). The
+state at a point ξ lies on the mixing line through the cell mean: every
+species moves by (ξ − ξ̃) times the difference of the streams (the vapour
+by that of the whole water), the mixture enthalpy likewise, the
+temperature follows from the enthalpy, and the fog liquid of the cell is
+taken the same at every ξ. So the PDF's mean is the cell mean, and what a
+cell holds beyond adiabatic mixing (latent heat, wall heat, fog) is held
+at every point. Averaged over the PDF are the nucleation rate and the
+activation of nuclei (the fraction of a population that stays free): the
+PDF decides how many droplets form. They grow and evaporate at the cell
+mean, and the step limits are those of the cell mean. Growth averaged over
+the PDF with the droplets the same at every ξ (the uncorrelated closure of
+presumed-PDF models of turbulent precipitation) let a few cold pockets of
+high S drive the condensation of the whole cell, because their latent heat
+warmed every point and not the pockets: a closed cell at ξ̃ = 0.35 condensed
+27 g/kg in one step of 1 ms and ended 56 K above its saturation
+temperature. A droplet born in a supersaturated pocket leaves its Kelvin
+barrier there within microseconds, far below the time the pocket takes to
+mix: new droplets join the fog at 1.05 times the larger of their critical
+radius and the radius a/ln S̄ that the saturation S̄ of the cell mean
+holds, while that radius is below 0.1 µm (S̄ above about 1.01; nearer
+saturation it diverges, and with it the water of each new droplet). A
+cell below that keeps none of its pockets' droplets, a sub-saturated one
+activates no nuclei (they would evaporate as their pockets mix out), and an
+unmixed cell (segregation near 1, the PDF two peaks at the streams)
+nucleates far less than its mean state would. A cell whose PDF is a delta
+(no variance, ξ̃ at 0 or
+1) takes the cell-mean step unchanged.
+
+| Key | Meaning |
+|---|---|
+| `model` | `mean` (the cell mean, default) or `beta-pdf` (needs a RANS model) |
+| `stream` | boundaries of stream 1 (mixture fraction 1); they carry the same gas at a constant temperature and constant mass fractions |
+| `ambient` | the boundary whose gas is stream 0 (default: the start gas, `[energy] initial` and `[species] initial`, which must then be constant) |
+| `variance` | `algebraic` (default) or `transported` |
+| `points` | bins of the PDF's quadrature, 8 to 128 (default 32) |
+| `diffusivity` | molecular diffusivity of ξ and its variance (m²/s, default 2·10⁻⁵) |
+| `initial` | ξ at the start (0 to 1, default 0) |
+
+The two streams must differ in temperature or water (FOG001 otherwise).
+The output gets the cell fields `fog_segregation`, `fog_pdf_saturation`
+(the saturation ratio averaged over the PDF), `fog_pdf_nucleation` (the
+nucleation rate over the PDF of the droplets the cell keeps, 1/(m³ s))
+and `fog_mean_nucleation` (the
+rate at the cell mean, for comparison), all at the start of the step;
+`fog.csv` gains `pdf_cells`, `max_pdf_saturation`, `pdf_nucleation_s` and
+`mean_nucleation_s`. Not yet: a third stream, a PDF of the
+temperature apart from ξ (wall cooling), a subgrid variance for LES, and
+droplets correlated with ξ (conditional moments, which would let them
+grow in their pockets).
+
+<a id="fog-optics"></a>
+**Optics of the fog and the fog in the radiation** (fog track C9, D497,
+[recipe 407z](../recipes/fog.md#fog-optics)). `[fog.optics]` gives the
+droplets the efficiencies of Lorenz-Mie theory from a table over radius
+and temperature: the Planck means of the absorption and scattering
+efficiencies and of the asymmetry factor (weighted by Q_sca B_λ) over 0.2
+to 200 µm at the radiation temperature, and the extinction efficiency of
+green light (0.50 to 0.60 µm). The built-in table is liquid water (the
+refractive index of Hale and Querry 1973; 81 radii from 1 nm to 100 µm,
+47 temperatures from 200 to 2500 K; below the first radius Q_abs ∝ r,
+Q_sca ∝ r⁴). A cell sums them over the quadrature nodes of its moments,
+with the number scaled so that the droplets hold the conserved fog liquid
+ρY_L (the moments of fog-front cells can drift far from it). With
+`[radiation]` the droplets' absorption κ_p = Σ π r² Q_abs n is added to
+every grey gas (grey, WSGG, FSCK and SLW tables), their scattering
+coefficient σ_p = Σ π r² Q_sca n scatters the Monte Carlo bundles after
+the Henyey-Greenstein phase function with the cell's asymmetry factor,
+and `result.json` gets `radiation.fog` (`model`, `scattering`,
+`absorption_max`, `scattering_max`, `asymmetry_mean`, `emitted`).
+Scattering runs on the CPU threads; a radiation `device` refuses it.
+
+| Key | Meaning |
+|---|---|
+| `model` | `mie` (default) or `geometric` (Q_abs = 1, no scattering, visible Q_ext = 2: large droplets) |
+| `table` | a Mie table of the tool `radiation.mie` (JSON, format `foehncraft-mie-table-1`, relative to the case); default the built-in table of water; not with `geometric` |
+| `radiation` | the droplets take part in `[radiation]` (default `true`; `false`: a transparent fog, for a reference run) |
+| `scattering` | the droplets scatter in the radiation (default `true`; `false`: absorption only) |
+| `clear_visibility` | visibility of fog-free gas, the cap of `fog_visibility` (m, > 0, default 10⁵) |
+
+FOG001 refuses a table with the geometric model, a table that cannot be
+read and a visibility ≤ 0. Not yet: spectral particle properties per grey
+gas or band, the Mie phase function, the parcels of `[spray]` in the
+radiation.
 
 **Handover to parcels** (fog track C3, D400). With `fog.handover_radius`
 the fog is the Eulerian part of a hybrid: after each cell's fog step,
@@ -703,6 +873,7 @@ steady or transient; a steady laminar case, a turbulence model without
 | `chemistry.table` | `interaction = "table"`: the header file of the flamelet table (`table.json` of `foehn chemistry table`), relative to the case file; `[species] names` must be the table's species |
 | `chemistry.mixture_fraction`, `.progress` | `interaction = "table"`: the `[scalars]` entries that carry Z and C (defaults `mixture_fraction`, `progress`); their diffusivities come from the table (λ/c_p for Z, ρD_C for C), with a turbulence model plus μ_t over their `turbulent_prandtl`; the segregations follow from the algebraic balance of the variances ([recipe hydrogen-flamelet-tables-h2](../recipes/species.md#hydrogen-flamelet-tables-h2)) |
 | `chemistry.transported` | `interaction = "table"` (stage H4): a species too slow to follow the flamelets, carried by a `[scalars]` entry of its own, `{ NO = "nitric_oxide" }`; the table must hold its production and destruction (`[table] transported_species`). The scalar's source is the table's production plus its destruction scaled by the ratio of the carried to the table's mass fraction, S = ω̃⁺/ρ̄ + (ω̃⁻/ρ̄) Y/Ỹ_table (Ihme & Pitsch 2008; the destruction implicit in Y), its diffusivity that of Z; its rows store ρY like those of Z and C. The field of the scalar is the carried mass fraction, `Y_<species>` the table's |
+| `chemistry.enthalpy_deficit` | `interaction = "table"` with a table that has heat-loss levels (`[table] heat_loss`, stage F1): the `[scalars]` entry that carries the enthalpy deficit ψ (J/kg, ≤ 0), the heat a unit of mass has given to the walls. Its source is the heat the walls of the energy equation take from each wall cell (the wall's boundary coefficients at the held temperature, linearised in ψ through dT/dψ = 1/c_p), its diffusivity λ/c_p; inlets give it 0. The cells read the table at the level η whose enthalpy lies ψ below the adiabatic one (exact: h is linear in η between the levels); past the last level the table is held there, and the log counts those cells. Field `heat_loss_level`; the chemistry line of the log gives the walls' heat and the range of levels. Without it a table with levels is read at η = 0, the same as a table without levels, bit for bit. CHM001 for a scalar that is Z, C or a transported species, or a table without levels |
 | `chemistry.karlovitz` | `interaction = "table"` with a premixed table that has a stretch axis (`[table] karlovitz`, stage H5): the Karlovitz number Ka = a δ_L/S_L the cells read it at. A number reads the whole flow at one stretch (a fixed-strain manifold); `"turbulent"` gives each cell the stretch of its turbulence by the intermittent turbulent net flame stretch model (ITNFS, Meneveau & Poinsot 1991), K_t = Γ_K ε/k, over S_L/δ_L of the unstretched flamelet at its mixture fraction; eddies smaller than about 0.4 δ_L do not strain the flame. Default Ka = 0 (the unstretched flamelets). The field `karlovitz` shows it. CHM001 without a stretch axis, with a diffusion table, or `"turbulent"` without a turbulence model |
 | `chemistry.progress_source` | `interaction = "table"`, premixed table and a turbulence model (stage H5): the source of the progress variable C. `"table"` (default) reads the flamelets' source; `"flame-speed"` takes the turbulent flame speed closure of Zimont (2000), ω̇_C = ρ_u S_T \|∇c̃\| (C_b − C_u), with c̃ the progress normalised between its fresh and burnt bounds at the cell's Z and ρ_u the density of the fresh mixture there. The heat of the closure is that of the flamelets' formation enthalpies per unit of C. The field `turbulent_flame_speed` shows S_T. CHM001 with a diffusion table or without a turbulence model |
 | `chemistry.turbulent_flame_speed.a`, `.laminar_speed` | `progress_source = "flame-speed"`: S_T = A u'^¾ S_L^½ α_u^−¼ l_t^¼ with u' = (2k/3)^½, l_t = 0.37 u'³/ε and α_u = λ/(ρ c_p) of the fresh mixture; `a` (default 0.52, Zimont 2000) and the laminar speed: `"unstretched"` (default, S_L of the unstretched flamelet at the cell's Z) or `"leading-point"` (the largest consumption speed of the stretched flamelets at that Z, S_L,max, Lipatnikov & Chomiak 2005; needs a stretch axis): a lean hydrogen flame burns faster when stretched, which S_L alone misses ([recipe hydrogen-lean-premixed-h5](../recipes/species.md#hydrogen-lean-premixed-h5)) |
@@ -872,3 +1043,160 @@ defaulted), TURB005 (no wall), TURB006 (a scheme the model does not allow),
 TURB007 (changed constants), TURB008 (ν_t capped).
 The log shows the first-cell y⁺ per wall, the largest ν_t/ν and the floor
 counts; `run.jsonl` adds the rows `turbulence` and `turbulence_floors`.
+
+<a id="les-numerics"></a>
+**Numerics for large-eddy simulation** (step 37, LES0a, D487, D174). Keys for
+transient runs whose numerical dissipation must stay below the subgrid
+dissipation; all off by default, so no existing result changes
+([gallery 479a](../gallery/les.md#les-numerics),
+[recipe 479a](../recipes/les.md#les-numerics)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `solver.momentum.kinetic_energy_preserving` | false | with `scheme = "central"`: the face value of convection is the arithmetic mean ½ (u_P + u_N), no gradient correction, no limiter, no bounding; the convective term is then skew-symmetric when the face fluxes are divergence free (CASE004 with another scheme). The share 1 − `central_blending` (per face with `blending`) is linear upwind. On a mesh with skewed faces (largest skewness above 0.01) `solver.remediation = "auto"` gives it the Gauss pressure gradient (a note in the log): the least-squares gradient lets the pressure do work on the cell velocities, which made a run on polyhedra from tetrahedra diverge (D174, [gallery 479i](../gallery/les.md#les-blend)) |
+| `solver.rhie_chow` | `"step-independent"` | `"transient"`: the old-level term of D27 is dropped, so the pressure smoothing and the kinetic energy it dissipates scale with the time step; transient runs only (CASE004 in a steady run) |
+| `solver.momentum.blending` | `"constant"` | with `scheme = "central"` (CASE004 otherwise): how the central fraction is spread over the interior faces (D174). `constant`: `central_blending` on every face (bitwise as before). `mesh-quality`: a linear-upwind share `blending_upwind` × r on faces of poor quality, r the larger of the ramps in skewness and non-orthogonality, fixed for the run. `wiggle`: the share `blending_upwind` × s where the velocity shows an odd–even pattern along the two cells of a face (s from 0 to 1, found anew in every momentum assembly). `mesh-quality-wiggle`: both. The log names the faces affected and the quality percentiles; the ledger's scheme part shows the dissipation the blend adds |
+| `solver.momentum.blending_upwind` | 0.2 | the share of the central fraction that a face of the worst quality or a full wiggle turns into linear upwind, 0 to 1 |
+| `solver.momentum.blending_skewness` | [0.2, 0.5] | `mesh-quality`: face skewness (D50) where the share starts and where it is full |
+| `solver.momentum.blending_non_orthogonality` | [30, 60] | `mesh-quality`: angle (degrees) between the face normal and the line through the two cell centroids where the share starts and where it is full |
+| `solver.momentum.wiggle_threshold` | 0.001 | `wiggle`: differences across a face below this fraction of the larger speed of its two cells are noise |
+
+<a id="les-subgrid"></a>
+**Large-eddy simulation: `[les]`** (step 37, LES1, D481). An equation-free
+subgrid viscosity from the resolved velocity gradient and the filter width,
+added to the face viscosity of the momentum rows every outer iteration;
+transient laminar cases only, no regions, multiphase, all-speed form or
+species yet (LES001). Energy and passive scalars get a subgrid flux
+ν_sgs/Pr_t with the `turbulent_prandtl` of the scalar (0.85 by default;
+walls conduct molecularly). The subgrid viscosity is computed in the
+device entries `sgs_cells` and `sgs_faces` (CPU and GPU). Several ranks
+give the bits of one rank, also in the output (LES6,
+[gallery 479k](../gallery/les.md#les-ranks)); periodic meshes run on one
+rank ([gallery 479b](../gallery/les.md#les-subgrid),
+[recipe 479b](../recipes/les.md#les-subgrid)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `les.model` | `"sigma"` | `sigma` (Nicoud et al. 2011), `wale` (Nicoud & Ducros 1999), `vreman` (Vreman 2004), `amd` (Rozema et al. 2015), `smagorinsky` (ν = (C_s Δ)² \|S\|; not zero at walls: use it with `[les.dynamic]`), or `none` (implicit LES: no model, the same fields and ledger rows) |
+| `les.constant` | the published value | σ 1.35, WALE 0.325, Vreman 0.07, AMD 0.3, Smagorinsky 0.17; > 0; not with `none`; with `[les.dynamic]` only the start of the Lagrangian averages |
+| `les.filter_width` | `"cube-root"` | `cube-root` V^{1/3}, `max-extent` the largest face-normal distance δ_f = \|S_f\|/(d_f·n_f) of the cell (twice the centroid-to-face distance on a boundary), `face-distance` the area-weighted rms of the δ_f |
+
+Output: cell fields `nu_sgs` (m²/s), `filter_width` (m) and
+`sgs_viscosity_ratio` (ν_sgs/ν); the column `subgrid_dissipation` (W) of
+`balance.csv` and `result.json`, the part of the viscous dissipation that the
+subgrid viscosity makes.
+
+<a id="les-dynamic"></a>
+**The dynamic procedure: `[les.dynamic]`** (step 37, item 7). The
+coefficient C of ν_sgs = C Δ² 𝒟(∇u) of the model (C = c² for σ, WALE and
+Smagorinsky, c for Vreman and AMD) comes from the resolved field in every
+outer iteration (Runge–Kutta: every stage): the Germano identity with
+Lilly's least squares, C = ⟨L:M⟩/⟨M:M⟩ clipped to [0, `max_coefficient`].
+The test filter is the volume mean over each cell and its face neighbours
+(the periodic partners included); its width follows from the second
+moment m of that stencil, Δ̂² = Δ² + 4m (Δ̂/Δ ≈ 2.1 on hexahedra). On
+ranks every averaging gives the bits of one rank; the Lagrangian averages
+are in the restart file (`les_dynamic_lm`, `les_dynamic_mm`), so a run
+continues bitwise ([gallery 479o](../gallery/les.md#les-dynamic),
+[recipe 479o](../recipes/les.md#les-dynamic)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `les.dynamic.averaging` | `"lagrangian"` | `lagrangian`: along the path lines (Meneveau, Lund & Cabot 1996), the averages of the last step carried by one implicit upwind sweep and relaxed over T = θ Δ (I_LM I_MM)^{−1/8}; any mesh and flow; the first step starts from the static constant. `volume`: one C for the whole fluid (homogeneous turbulence). `planes`: one C per plane of cells that share their coordinates outside `homogeneous` (a channel). `local`: over the test-filter stencil of each cell |
+| `les.dynamic.homogeneous` | — | with `planes` only: one or two of `"x"`, `"y"`, `"z"`, the directions averaged over (a channel along x with walls at y = const: `["x", "z"]`) |
+| `les.dynamic.filter_ratio` | per cell from the stencil | a fixed Δ̂/Δ > 1 |
+| `les.dynamic.max_coefficient` | none | the upper clip of C (> 0) |
+| `les.dynamic.lagrangian_theta` | 1.5 | θ of the Lagrangian time scale (> 0) |
+
+Output: the cell field `sgs_dynamic_coefficient` (C). LES001 refuses
+`[les.dynamic]` with `model = "none"`, a `filter_ratio` not above 1, a
+clip or θ not above 0, and `planes` without one or two homogeneous
+directions.
+
+<a id="les-wall-model"></a>
+**Wall-modelled LES: `[les.wall_model]`** (step 37, LES5, D484). The wall
+stress of the walls from the equilibrium wall model, U⁺(h⁺) = ∫ dy⁺/(1 +
+κ y⁺ D), D = (1 − e^{−y⁺/A})², κ 0.41, A 17, with the velocity of the
+exchange cell; it enters as the wall-face viscosity ρ u_τ² d_n/|u_t,P| of
+the wall cell. On ranks (`rank_count`, LES6) every rank updates the
+columns of all wall faces from the gathered cell values, so the result is
+bitwise that of one rank ([gallery 479k](../gallery/les.md#les-ranks));
+the `[run] ranks` check refuses it (LES001)
+([gallery 479f](../gallery/les.md#les-wall-model),
+[recipe 479f](../recipes/les.md#les-wall-model)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `les.wall_model.boundaries` | every wall | the walls of the model |
+| `les.wall_model.exchange_layer` | 3 | the cell layer of the exchange point along the wall normal (1 = the wall cell; the walk crosses the face opposite to the one it came through, on hex meshes) |
+| `les.wall_model.time_filter` | 0 | the time scale T (s) of the exponential filter of the exchange velocity, ε = Δt/T, once per step; 0: none |
+| `les.wall_model.tssc` | false | the total-shear-stress-conserved correction (after Liu, Xu & Huang 2024, in our form): ν_sgs of the cells up to the exchange layer set so that the time-averaged (ν + ν_sgs) dU/dy − ⟨u'v'⟩ runs linearly from the mean wall stress to the total stress of the cell above, held between 0 and κ⟨u_τ⟩y |
+| `les.wall_model.tssc_average` | 100 Δt | the time scale (s) of the running averages of the correction |
+
+The wall forces of `forces.csv` carry the modelled wall stress.
+
+The energy equation and the passive scalars take their wall flux from the
+same exchange point (the thermal wall model, D172/D173 on L41): with the
+u_τ of the wall stress and the scalar's `wall_function` (`kader`,
+`jayatilleke`, `integrated`, `integrated-van-driest`; `none` keeps the
+molecular conductivity), q_w = ρ c_p u_τ (T_w − T_e)/T⁺(h⁺), h⁺ = h u_τ/ν.
+It enters as the conductivity of the wall face, k_w = h_e d_n r,
+r = (T_w − T_e)/(T_w − T_P) held within a factor 4 of the ratio
+T⁺(h⁺)/T⁺(y⁺_P) of the equilibrium profile, so `heat.csv`, the wall values
+and the energy ledger carry the modelled flux; a heat-flux wall keeps its
+flux and gets the wall temperature of the equilibrium profile
+([gallery 479j](../gallery/les.md#les-thermal-wall),
+[recipe 479j](../recipes/les.md#les-thermal-wall)). For high Pr use
+`wall_function = "integrated"` with `turbulent_prandtl_model =
+"kays-crawford-hp"` (both keys of `[energy]` or `[scalars.<name>]`).
+
+<a id="les-hybrid"></a>
+**Hybrid RANS-LES: `[turbulence.hybrid]`** (step 37, LES3, D482). An option
+of k-ω SST: SST near walls, LES away from them; the destruction of k is
+multiplied by l_RANS/l_hybrid, with l_RANS = √k/(β*ω) and l_hybrid the
+model's blend of l_RANS and C_DES Δ; transient
+cases only (LES001; another turbulence model: CASE_INCONSISTENT); on ranks
+bitwise one rank (LES6)
+([gallery 479d](../gallery/les.md#les-hybrid),
+[recipe 479d](../recipes/les.md#les-hybrid)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `turbulence.hybrid.model` | `"ddes"` | `ddes`: SST-DDES (Gritskevich, Garbaruk, Schütze & Menter 2012; C_d1 20, C_d2 3, C_DES 0.78 F1 + 0.61 (1 − F1)); `iddes`: improved DDES with the wall-modelled LES branch (Shur, Spalart, Strelets & Travin 2008; Δ = min(max(C_w d, C_w h_max, h_wn), h_max), f_dt, f_B, f_e); `shielded-sigma`: the DDES shield f_d blends the stresses, ν_t = (1 − f_d) ν_SST + f_d ν_σ, with the σ model of `[les]` in the LES region |
+| `turbulence.hybrid.length` | `"max-extent"` | the LES length Δ of `ddes` and `shielded-sigma`: `max-extent` the largest face-normal distance of the cell, `sla` the shear-layer-adapted length (Shur, Spalart, Strelets & Travin 2015: Δ̃_ω over the face centroids times F_KH of the vortex-tilting measure, between 0.1 and 1 for VTM 0.15 to 0.3); IDDES builds its own length |
+
+Output: cell fields `les_region` (1 − f_d, of IDDES 1 − f̃_d: 0 RANS, 1 LES)
+and `hybrid_length` (Δ, m).
+
+<a id="les-statistics"></a>
+**Statistics over homogeneous directions** (step 37, LES2): two keys of
+`[output.statistics]` for flows with directions of statistical homogeneity
+(channels, boundary layers, wakes). The cells must form lines of equal
+spacing along the homogeneous directions (structured hex meshes)
+([gallery 479c](../gallery/les.md#les-statistics),
+[recipe 479c](../recipes/les.md#les-statistics)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `output.statistics.homogeneous` | `[]` | the homogeneous directions, `"x"`, `"y"`, `"z"` (one or two): the time statistics are also averaged over the planes (or lines) of cells normal to the others into `statistics_profile.csv` (index the remaining coordinate; mean, rms and covariances about the plane-time mean) |
+| `output.statistics.spectra` | false | with `homogeneous`: one-sided energy spectra E_uu, E_vv, E_ww (m³/s²) over the wavenumber of each homogeneous direction (`statistics_spectra_<axis>.csv`) and the two-point correlations R_uu, R_vv, R_ww over the separation (`statistics_correlation_<axis>.csv`), averaged over the lines of cells and in time |
+
+<a id="les-inflow"></a>
+**Synthetic inflow turbulence: `[[synthetic_inflow]]`** (step 37, LES4). Fluctuations with set Reynolds stresses and eddy size on the faces of
+a velocity inlet, every time step, on top of the set velocity; eddies ride
+through a box around the inlet with its mean normal speed (Taylor's frozen
+turbulence) and are a function of the time alone, so a repeated step or a
+restart sees the same ones. Transient cases, a velocity inlet whose set
+values do not change in time (LES002); on ranks (`run.rank_count`) every
+rank takes the eddies of the whole inlet, bitwise one rank (LES6)
+([gallery 479e](../gallery/les.md#les-inflow),
+[recipe 479e](../recipes/les.md#les-inflow)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `synthetic_inflow.boundary` | required | the velocity inlet |
+| `synthetic_inflow.reynolds_stress` | required | uu, vv, ww, uv, uw, vw (m²/s²), positive semi-definite; u' = a u* with the Cholesky factor a of the tensor |
+| `synthetic_inflow.length_scale` | required | the eddy size σ (m); take at least two cells |
+| `synthetic_inflow.method` | `"divergence-free"` | `divergence-free`: u* the curl of a vector potential of the eddies, φ = (1 − ρ²)² (our construction in the family of the divergence-free eddy methods); `sem`: the synthetic-eddy method of Jarrin, Benhamadouche, Laurence & Prosser (2006), tent shapes, not divergence free |
+| `synthetic_inflow.eddies` | V_B/σ³ | the least number of eddies in the box (the bounding box of the inlet widened by σ, 2σ thick) |
+| `synthetic_inflow.seed` | 2026 | the seed of the eddy positions and signs |

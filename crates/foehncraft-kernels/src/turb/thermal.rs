@@ -17,6 +17,18 @@
 //!   we?*, J. Heat Transfer 116, 284–295 (1994), the correlation of Kays &
 //!   Crawford: 1/Pr_t = 1/(2 Pr_t∞) + C Pe_t/√Pr_t∞
 //!   − (C Pe_t)² [1 − exp(−1/(C Pe_t √Pr_t∞))], Pe_t = (ν_t/ν) Pr.
+//! - [`kays_crawford_hp`]: the modified Kays–Crawford model of the TU Graz
+//!   group for high Prandtl numbers (D172, step 21 section 6.2):
+//!   Pr_t = {γ + C Pe_t a − (C Pe_t)² [1 − exp(−a/(C Pe_t))]}⁻¹,
+//!   a = √(2 (1/Pr_t,∞ − γ)), with the set `2019` (Steiner & Irrenfried,
+//!   Int. J. Heat Fluid Flow 2019, eqs. 9–11: γ = μ*/(Pr_t,∞ + 0.166
+//!   Pr^0.7), C 1.5, Pr_t,∞ 0.85) or `2016` (Irrenfried & Steiner 2016,
+//!   eq. 23: γ = 1/(Pr_t,∞ + Pr^0.88/10), C 0.8, Pr_t,∞ 0.9); the wall
+//!   value 1/γ rises with Pr as in the DNS (1.02, 1.68, 2.20 at Pr 1, 10,
+//!   20 for `2019`);
+//! - [`INTEGRATED`]: the wall layer of D173 integrated from the wall
+//!   ([`super::wall_layer`]), with the Pr_t closure of the scalar packed
+//!   into the law ([`integrated_law`]).
 //!
 //! The heat-transfer coefficient of a wall face is h_w = ρ c_p u*/T⁺ (for a
 //! passive scalar ρ u*/φ⁺); [`wall_conductance`] returns the face
@@ -34,11 +46,33 @@ pub const NONE: u32 = 0;
 pub const KADER: u32 = 1;
 /// See [`NONE`]: the log-region form of Jayatilleke.
 pub const JAYATILLEKE: u32 = 2;
+/// See [`NONE`]: the integrated wall layer of D173 with the variable
+/// damping (the 2019 form); bits 8 to 15 of the law carry its Pr_t closure
+/// ([`integrated_law`]).
+pub const INTEGRATED: u32 = 3;
+/// See [`INTEGRATED`]: with van Driest's damping (the 2016 form).
+pub const INTEGRATED_VAN_DRIEST: u32 = 4;
+
+/// The law code of the integrated wall layer with van Driest's damping
+/// (`van_driest`) or the variable one, and the Pr_t closure `prt_model`
+/// (a `PRT_*` code) in bits 8 to 15.
+pub const fn integrated_law(van_driest: bool, prt_model: u32) -> u32 {
+    (if van_driest {
+        INTEGRATED_VAN_DRIEST
+    } else {
+        INTEGRATED
+    }) | ((prt_model & 0xff) << 8)
+}
 
 /// The turbulent Prandtl number: a constant.
 pub const PRT_CONSTANT: u32 = 0;
 /// The turbulent Prandtl number: Kays & Crawford.
 pub const PRT_KAYS_CRAWFORD: u32 = 1;
+/// The turbulent Prandtl number: the modified Kays–Crawford model for high
+/// Pr, set `2019` (D172, the default set).
+pub const PRT_KC_HP: u32 = 2;
+/// See [`PRT_KC_HP`]: set `2016`.
+pub const PRT_KC_HP_2016: u32 = 3;
 
 /// Pr_t∞ and C of Kays & Crawford.
 pub const KC_PRT_INF: f64 = 0.85;
@@ -90,14 +124,23 @@ pub fn jayatilleke<T: Real>(yp: T, pr: T, prt: T) -> T {
     pr * yp * (-g).exp_of() + prt * (u + p) * exp_inv(g)
 }
 
-/// The wall function selected by `law` ([`KADER`], [`JAYATILLEKE`]); with
-/// [`NONE`] the conduction limit Pr y⁺.
+/// The wall function selected by `law` ([`KADER`], [`JAYATILLEKE`], the
+/// integrated wall layer of [`integrated_law`]); with [`NONE`] the
+/// conduction limit Pr y⁺.
 #[inline(always)]
 pub fn t_plus<T: Real>(law: u32, yp: T, pr: T, prt: T) -> T {
-    if law == KADER {
+    let base = law & 0xff;
+    if base == KADER {
         kader(yp, pr)
-    } else if law == JAYATILLEKE {
+    } else if base == JAYATILLEKE {
         jayatilleke(yp, pr, prt)
+    } else if base == INTEGRATED || base == INTEGRATED_VAN_DRIEST {
+        let damping = if base == INTEGRATED_VAN_DRIEST {
+            super::wall_layer::VAN_DRIEST
+        } else {
+            super::wall_layer::VARIABLE
+        };
+        super::wall_layer::t_plus(damping, (law >> 8) & 0xff, yp, pr, prt)
     } else {
         pr * yp
     }
@@ -122,11 +165,71 @@ pub fn kays_crawford<T: Real>(nut_over_nu: T, pr: T) -> T {
     T::ONE / inv
 }
 
+/// Pr_t,∞ and C of the set `2019` of [`kays_crawford_hp`].
+pub const KC_HP_2019: (f64, f64) = (0.85, 1.5);
+/// Pr_t,∞ and C of the set `2016` of [`kays_crawford_hp`].
+pub const KC_HP_2016: (f64, f64) = (0.9, 0.8);
+
+#[inline(always)]
+fn powf<T: Real>(x: T, e: f64) -> T {
+    (T::from_f64(e) * x.max_of(T::from_f64(1e-300)).ln_of()).exp_of()
+}
+
+/// The turbulent Prandtl number of the modified Kays–Crawford model for
+/// high Pr (D172): ν_t/ν, the Prandtl number `pr` (the wall value inside a
+/// wall layer, the local one in the field), the viscosity ratio `mu_star`
+/// of the set `2019` (1 in the field) and the set ([`PRT_KC_HP`] or
+/// [`PRT_KC_HP_2016`]). Where μ* makes γ larger than 1/Pr_t,∞, a = 0 and
+/// Pr_t = 1/γ.
+#[inline(always)]
+pub fn kays_crawford_hp<T: Real>(nut_over_nu: T, pr: T, mu_star: T, set: u32) -> T {
+    let ((prt_inf, c), gamma) = if set == PRT_KC_HP_2016 {
+        let (pi, c) = KC_HP_2016;
+        (
+            (pi, c),
+            T::ONE / (T::from_f64(pi) + powf(pr, 0.88) / T::from_f64(10.0)),
+        )
+    } else {
+        let (pi, c) = KC_HP_2019;
+        (
+            (pi, c),
+            mu_star / (T::from_f64(pi) + T::from_f64(0.166) * powf(pr, 0.7)),
+        )
+    };
+    let a2 = (T::from_f64(2.0) * (T::ONE / T::from_f64(prt_inf) - gamma)).max_of(T::ZERO);
+    let a = a2.sqrt_of();
+    let cp = T::from_f64(c) * (nut_over_nu * pr).max_of(T::ZERO);
+    if cp.to_f64() < 1e-12 {
+        return T::ONE / gamma;
+    }
+    let x = a / cp;
+    let inv = if x.to_f64() < 0.05 {
+        // C Pe a − (C Pe)² (1 − e^{−x}) by its series: no cancellation
+        // where C Pe is large
+        let half = T::from_f64(0.5);
+        gamma + half * a2 - a2 * a / (T::from_f64(6.0) * cp)
+            + a2 * a2 / (T::from_f64(24.0) * cp * cp)
+            - a2 * a2 * a / (T::from_f64(120.0) * cp * cp * cp)
+            + a2 * a2 * a2 / (T::from_f64(720.0) * cp * cp * cp * cp)
+    } else {
+        gamma + cp * a - cp * cp * (T::ONE - (-x).max_of(T::from_f64(-700.0)).exp_of())
+    };
+    T::ONE / inv
+}
+
 /// The turbulent Prandtl number of `model` ([`PRT_CONSTANT`]: `prt`).
 #[inline(always)]
 pub fn prandtl_t<T: Real>(model: u32, prt: T, nut_over_nu: T, pr: T) -> T {
+    prandtl_t_star(model, prt, nut_over_nu, pr, T::ONE)
+}
+
+/// [`prandtl_t`] with the viscosity ratio μ* of [`kays_crawford_hp`].
+#[inline(always)]
+pub fn prandtl_t_star<T: Real>(model: u32, prt: T, nut_over_nu: T, pr: T, mu_star: T) -> T {
     if model == PRT_KAYS_CRAWFORD {
         kays_crawford(nut_over_nu, pr)
+    } else if model == PRT_KC_HP || model == PRT_KC_HP_2016 {
+        kays_crawford_hp(nut_over_nu, pr, mu_star, model)
     } else {
         prt
     }
@@ -232,6 +335,70 @@ mod tests {
         ] {
             close(jayatilleke(yp, 0.71, 0.85), want);
         }
+    }
+
+    #[test]
+    fn kays_crawford_hp_wall_values_and_core() {
+        // step 21 section 6.2: wall values 1/γ with constant properties,
+        // 1.02, 1.68, 2.20, 3.42 (set 2019) and 1.00, 1.66, 2.30 (set 2016)
+        // for Pr 1, 10, 20 (50)
+        for (pr, want) in [(1.0, 1.02), (10.0, 1.68), (20.0, 2.20), (50.0, 3.42)] {
+            let w = kays_crawford_hp(0.0, pr, 1.0, PRT_KC_HP);
+            assert!((w - want).abs() < 0.006, "{pr}: {w}");
+        }
+        for (pr, want) in [(1.0, 1.00), (10.0, 1.66), (20.0, 2.30)] {
+            let w = kays_crawford_hp(0.0, pr, 1.0, PRT_KC_HP_2016);
+            assert!((w - want).abs() < 0.006, "{pr}: {w}");
+        }
+        // the turbulent core: Pr_t → Pr_t,∞, the series and the closed
+        // form meet where they switch
+        for (set, inf) in [(PRT_KC_HP, 0.85), (PRT_KC_HP_2016, 0.9)] {
+            for pr in [0.71, 7.0, 50.0] {
+                let v = kays_crawford_hp(1e7, pr, 1.0, set);
+                assert!((v - inf).abs() < 1e-6, "{set} {pr}: {v}");
+                let prev = kays_crawford_hp(1e-3, pr, 1.0, set);
+                assert!(v < prev, "falls from the wall value");
+            }
+        }
+        let a = (2.0f64 * (1.0 / 0.85 - 1.0 / (0.85 + 0.166))).sqrt();
+        let cp = a / 0.05;
+        let lo = kays_crawford_hp(cp / 1.5 * (1.0 - 1e-9), 1.0, 1.0, PRT_KC_HP);
+        let hi = kays_crawford_hp(cp / 1.5 * (1.0 + 1e-9), 1.0, 1.0, PRT_KC_HP);
+        assert!((lo - hi).abs() < 1e-10, "{lo} {hi}");
+        // μ* > 1 lowers the wall value; beyond 1/Pr_t,∞ the closure is 1/γ
+        assert!(
+            kays_crawford_hp(0.0, 20.0, 1.5, PRT_KC_HP)
+                < kays_crawford_hp(0.0, 20.0, 1.0, PRT_KC_HP)
+        );
+        let g = 3.0 / (0.85 + 0.166);
+        assert!((kays_crawford_hp(5.0, 1.0, 3.0, PRT_KC_HP) - 1.0 / g).abs() < 1e-12);
+        // the dispatch
+        close(
+            prandtl_t(PRT_KC_HP, 0.85, 3.0, 7.0),
+            kays_crawford_hp(3.0, 7.0, 1.0, PRT_KC_HP),
+        );
+        close(prandtl_t(PRT_CONSTANT, 0.9, 3.0, 7.0), 0.9);
+    }
+
+    #[test]
+    fn the_integrated_law_carries_its_closure() {
+        let law = integrated_law(false, PRT_KC_HP);
+        assert_eq!(law & 0xff, INTEGRATED);
+        let t = t_plus(law, 30.0, 7.0, 0.85);
+        let l = super::super::wall_layer::Layer::new(
+            super::super::wall_layer::VARIABLE,
+            PRT_KC_HP,
+            0.85,
+        );
+        close(t, super::super::wall_layer::profile(&l, 30.0, 7.0, 1.0).1);
+        // with a constant Pr_t and van Driest's damping
+        let vd = integrated_law(true, PRT_CONSTANT);
+        assert!(t_plus(vd, 30.0, 7.0, 0.85) != t);
+        // conductance: μ y⁺/T⁺, molecular at the wall
+        close(wall_conductance(law, 2.0, 30.0, 7.0, 0.85), 2.0 * 30.0 / t);
+        // near the wall all laws give Pr y⁺
+        let tw = t_plus(law, 0.05, 7.0, 0.85);
+        assert!((tw / 0.35 - 1.0).abs() < 1e-4, "{tw}");
     }
 
     #[test]

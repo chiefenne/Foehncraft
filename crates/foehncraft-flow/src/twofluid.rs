@@ -3304,6 +3304,9 @@ fn step_inner(
         if let Some(shift) = fl.reference_value(w.pc)? {
             fl.dev.subtract(w.pc, shift)?;
         }
+        // (CV2: the volume sources and the rate of cavitation that the
+        // pressure equation held, before the pressure moves)
+        heat::correct(fl, tf, w.pc, dt)?;
         fl.timings.pressure_solve += t.elapsed().as_secs_f64();
         // the corrections of all phases
         let t = Instant::now();

@@ -178,6 +178,9 @@ pub struct MomentumFaceArgs {
     pub blend: f64,
     /// Fraction of the bounded central scheme.
     pub central: f64,
+    /// The per-face central fraction (D174) in place of `central` on the
+    /// interior faces; `None`: `central` everywhere.
+    pub face_central: Option<Buf>,
     /// β of its bounding.
     pub beta: f64,
     /// 1 with the non-orthogonal correction.
@@ -194,6 +197,93 @@ pub struct MomentumFaceArgs {
     pub cn: Buf,
     /// Output b_f per component.
     pub bf: Buf3,
+}
+
+/// Inputs of [`FlowDevice::blend_faces`] (the wiggle sensor of D174).
+#[derive(Debug, Clone, Copy)]
+pub struct BlendFaceArgs {
+    /// Cell velocity.
+    pub u: Buf3,
+    /// Velocity gradients.
+    pub grad_u: [Buf3; 3],
+    /// Central fraction per face before the sensor; `None`: `central`.
+    pub base: Option<Buf>,
+    /// Central fraction where `base` is `None`.
+    pub central: f64,
+    /// Fraction of the central part a full wiggle takes off.
+    pub upwind: f64,
+    /// Noise threshold relative to the larger speed of the two cells.
+    pub threshold: f64,
+    /// Output: central fraction per face.
+    pub out: Buf,
+}
+
+/// Inputs and outputs of [`FlowDevice::sgs_cells`] and
+/// [`FlowDevice::sgs_faces`] (the subgrid model of LES, step 37, LES6).
+#[derive(Debug, Clone, Copy)]
+pub struct SgsOps {
+    /// Velocity gradients.
+    pub grad_u: [Buf3; 3],
+    /// The filter width Δ per cell.
+    pub delta: Buf,
+    /// The model (`foehncraft_kernels::turb::sgs::SIGMA` …).
+    pub model: u32,
+    /// The model constant.
+    pub constant: f64,
+    /// ν_sgs per cell: written by `sgs_cells` (with its halo on ranks),
+    /// read by `sgs_faces`.
+    pub nu: Buf,
+    /// The laminar viscosity per face.
+    pub mu: Buf,
+    /// μ_w of the wall model per boundary face (where > 0).
+    pub wall: Option<Buf>,
+}
+
+/// Inputs and outputs of the dynamic procedure of the subgrid models
+/// ([`FlowDevice::sgs_dyn_germano`], [`FlowDevice::sgs_dyn_average`],
+/// [`FlowDevice::sgs_dyn_cells`]; step 37, item 7).
+#[derive(Debug, Clone, Copy)]
+pub struct SgsDynOps {
+    /// Velocity gradients.
+    pub grad_u: [Buf3; 3],
+    /// Cell velocity.
+    pub u: Buf3,
+    /// The filter width Δ per cell.
+    pub delta: Buf,
+    /// The model (`foehncraft_kernels::turb::sgs::SIGMA` …).
+    pub model: u32,
+    /// The quantities of the test filter per cell (cell buffers).
+    pub q: [Buf; foehncraft_kernels::turb::sgs_dynamic::N],
+    /// A fixed (Δ̂/Δ)² where > 0; 0: from the stencil's second moment.
+    pub ratio2: f64,
+    /// L:M per cell.
+    pub lm: Buf,
+    /// M:M per cell.
+    pub mm: Buf,
+    /// The Lagrangian averages of the last step.
+    pub i_lm: Buf,
+    /// See `i_lm`.
+    pub i_mm: Buf,
+    /// The Lagrangian averages of this step (output).
+    pub i_lm_new: Buf,
+    /// See `i_lm_new`.
+    pub i_mm_new: Buf,
+    /// Face mass flux.
+    pub mass: Buf,
+    /// The time step.
+    pub dt: f64,
+    /// θ of the Lagrangian time scale.
+    pub theta: f64,
+    /// The averages of the last step are not set yet.
+    pub first: bool,
+    /// The static coefficient of the first step.
+    pub c0: f64,
+    /// The upper clip of the coefficient.
+    pub cmax: f64,
+    /// The coefficient per cell.
+    pub coef: Buf,
+    /// ν_sgs per cell (output of `sgs_dyn_cells`, with its halo on ranks).
+    pub nu: Buf,
 }
 
 /// Time terms of a momentum row.
@@ -437,6 +527,23 @@ pub struct SstCellOps {
     pub dw: Buf,
     /// Output: 1 where the ν_t cap acted.
     pub capped: Buf,
+    /// Hybrid RANS-LES (step 37, LES3), if any.
+    pub hybrid: Option<HybridOps>,
+}
+
+/// The hybrid RANS-LES part of [`SstCellOps`] (step 37, LES3).
+#[derive(Debug, Clone, Copy)]
+pub struct HybridOps {
+    /// `foehncraft_kernels::turb::hybrid::DDES` or `IDDES`.
+    pub mode: u32,
+    /// Δ of DDES per cell.
+    pub delta: Buf,
+    /// The largest extent per cell.
+    pub h_max: Buf,
+    /// The smallest extent per cell.
+    pub h_min: Buf,
+    /// Output: the LES-mode indicator per cell.
+    pub les: Buf,
 }
 
 /// Inputs and outputs of [`FlowDevice::curvature_cells`] (D170).
@@ -1030,6 +1137,10 @@ pub enum EnergyOp {
     /// the liquid, the temperatures `t_l`, `t_d` in place, from `cap_l`,
     /// `rho_l`, `u_l`, `cap_d`, `alpha_d`, `u_d`.
     Exchange,
+    /// Per cell: the volume source after the pressure correction `dp`,
+    /// `dalpha` −= α ψ p′/(ρ Δt) and `src` likewise, from `alpha`, `psi`,
+    /// `rho` (CV2).
+    Correct,
 }
 
 /// The buffers of [`FlowDevice::two_fluid_energy`]: those of the
@@ -1069,6 +1180,8 @@ pub struct EnergyBufs {
     pub cap_d: Vec<Buf>,
     pub alpha_d: Vec<Buf>,
     pub u_d: Vec<Buf3>,
+    /// The pressure correction p′ of the solver (`Correct`).
+    pub dp: Option<Buf>,
 }
 
 /// The operations of cavitation in the two-fluid model (step 36, CV1):
@@ -1089,6 +1202,10 @@ pub enum CavitationOp {
     /// `number_new` from `number`, the face flux `flux` and the boundary
     /// values `inflow`, over `dt` of the constants.
     Number,
+    /// Per cell: the rate after the pressure correction `dp` → `gamma`,
+    /// `dalpha`, the heat sources, and `src` by the change of the rate,
+    /// from the inputs of `Rate` (CV2).
+    Correct,
 }
 
 /// The buffers of [`FlowDevice::two_fluid_cavitation`]: those of the
@@ -1118,6 +1235,7 @@ pub struct CavitationBufs {
     pub qsp: Option<Buf>,
     pub qsu_l: Option<Buf>,
     pub qsp_l: Option<Buf>,
+    pub dp: Option<Buf>,
 }
 
 /// The constants of [`FlowDevice::two_fluid_cavitation`].
@@ -1342,6 +1460,29 @@ pub trait FlowDevice {
     fn mass_flux(&mut self, a: &FluxArgs, out: Buf) -> Result<()>;
     /// Momentum face coefficients.
     fn momentum_faces(&mut self, a: &MomentumFaceArgs) -> Result<()>;
+    /// The per-face central fraction of the momentum convection with the
+    /// wiggle sensor (D174, kernels `blend_face`).
+    fn blend_faces(&mut self, a: &BlendFaceArgs) -> Result<()>;
+    /// ν_sgs per cell of the subgrid model from the velocity gradient
+    /// (step 37, LES6, kernels `sgs_cells`); on ranks with the halo filled.
+    fn sgs_cells(&mut self, a: &SgsOps) -> Result<()>;
+    /// The face viscosity of a large-eddy simulation from ν_sgs:
+    /// μ + ρ_f ν_sgs,f on the interior faces, μ on the boundary faces and
+    /// μ_w on the faces of the wall model (kernels `sgs_faces`).
+    fn sgs_faces(&mut self, a: &SgsOps) -> Result<()>;
+    /// L:M and M:M per cell of the dynamic procedure (step 37, item 7):
+    /// the quantities of the test filter (kernels `sgs_dyn_inputs`, with
+    /// the halo on ranks), then the filter and the Germano identity
+    /// (`sgs_dyn_germano`).
+    fn sgs_dyn_germano(&mut self, a: &SgsDynOps) -> Result<()>;
+    /// The dynamic coefficient per cell from L:M and M:M: averaged over the
+    /// test-filter stencil (`sgs_dyn_local`), or along the path lines
+    /// (`lagrangian`: `sgs_dyn_lagrangian`, which also writes the averages
+    /// of this step).
+    fn sgs_dyn_average(&mut self, a: &SgsDynOps, lagrangian: bool) -> Result<()>;
+    /// ν_sgs per cell from the dynamic coefficient (`sgs_dyn_cells`); on
+    /// ranks with the halo filled.
+    fn sgs_dyn_cells(&mut self, a: &SgsDynOps) -> Result<()>;
     /// Momentum rows.
     fn momentum_rows(&mut self, a: &MomentumRowArgs) -> Result<()>;
     /// Spatial operator of the momentum equations with the coefficients

@@ -1010,6 +1010,7 @@ fn restart_part(
             .map(crate::density::Variable::restart_part),
         all_speed: fl.compressible_restart(),
         two_fluid: crate::twofluid::restart_part(fl)?,
+        les_dynamic: crate::les::restart_part(fl)?,
     })
 }
 
@@ -1678,6 +1679,11 @@ fn run_one<F: FnMut(&str)>(
             simplec::skew_counts(&o.disc, &skew, lim);
     }
     let remediation = crate::case::report_remediation(&fl, lg, warnings);
+    // the numbers of the whole mesh where there are ranks
+    let whole = on.as_ref().map_or(&fl.disc, |o| &o.disc);
+    if let Some(text) = simplec::blend_report(whole, &fl.settings.momentum) {
+        lg.note(&text);
+    }
     let nc = mesh.n_cells;
     if let Some(src) = crate::case::momentum_source(&case, sgeo, smesh.n_cells, time0.start_time)? {
         fl.set_momentum_source(src)?;
@@ -1733,6 +1739,17 @@ fn run_one<F: FnMut(&str)>(
             turning_distance.as_mut().map(|(_, d)| std::mem::take(d)),
         )?,
     }
+    // the LES wall model on ranks: the columns of the whole mesh (LES6)
+    if let Some(o) = &on {
+        crate::les::wall_on_ranks(
+            &mut fl,
+            &case,
+            mesh,
+            &o.disc,
+            &o.local.cell_position,
+            &o.boundary_faces(),
+        )?;
+    }
     // the model-correction fields (D104)
     crate::corrections::attach(&mut fl, &case, sgeo, smesh.n_cells)?;
     // gas bubbles by the two-fluid model (MP3), after the turbulence model
@@ -1763,6 +1780,31 @@ fn run_one<F: FnMut(&str)>(
         sl.install(&mut fl, &mut tr, on.as_ref())?;
     }
     let mut af = AnalyticFaces::new(&case, smesh, &ub0);
+    // synthetic turbulence at velocity inlets (step 37, LES4)
+    let analytic_moves = !af.faces.is_empty()
+        && case
+            .analytic_at(time0.start_time)
+            .is_some_and(|a| a.is_transient());
+    let tdep = tv.boundary || analytic_moves;
+    let mut sy = match &on {
+        // on ranks (LES6): the eddies of the whole inlet, the faces of the
+        // part
+        Some(o) => crate::synthetic::Faces::on_ranks(
+            &case,
+            mesh,
+            geo,
+            &o.arrays.ub,
+            &ub0,
+            &o.boundary_faces(),
+            tdep,
+        )?,
+        None => crate::synthetic::Faces::new(&case, smesh, sgeo, &ub0, tdep)?,
+    };
+    if let Some(sy) = &sy {
+        for (b, n) in sy.eddies() {
+            lg.line(&format!("synthetic inflow `{b}`: {n} eddies"));
+        }
+    }
     let mut dt = acc.as_ref().map_or(dt0, |a| a.dt);
     let mut restart_from = acc.as_mut().and_then(|a| a.restart_from.take());
     let mut start_values = acc
@@ -1818,6 +1860,9 @@ fn run_one<F: FnMut(&str)>(
         };
         af.update(&case, smesh, sgeo, &mut fl, clock.time)?;
         tv.update(&case, smesh, sgeo, &mut fl, clock.time)?;
+        if let Some(sy) = sy.as_mut() {
+            sy.update(&mut fl, clock.time)?;
+        }
         let repair = fl.finish_hand_over(&mut tr, &r, grid, repair_dt, &outflow, &boundary_flow)?;
         fl.iteration = r.iteration;
         if time0.adaptive {
@@ -1878,6 +1923,8 @@ fn run_one<F: FnMut(&str)>(
             fl.compressible_loaded(&r.state)?;
             // the dispersed phases of the two-fluid model (MP5a)
             crate::twofluid::restore(&mut fl, r.two_fluid.as_ref(), path)?;
+            // the Lagrangian averages of the dynamic subgrid procedure
+            crate::les::restore(&mut fl, r.les_dynamic.as_ref());
             // the mass of a closed volume, p₀ and the densities of the
             // levels (engine stage EN1; a file without them continues
             // from the density of its temperature)
@@ -1959,6 +2006,9 @@ fn run_one<F: FnMut(&str)>(
             fl.compressible_restore(r.all_speed.as_ref(), r.amg_setups, path, true)?;
             af.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
             tv.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
+            if let Some(sy) = sy.as_mut() {
+                sy.update(&mut fl, time0.start_time)?;
+            }
             tr.start(&mut fl)?;
             lg.note(&format!(
                 "start from the steady solution of {} (iteration {}) at t = {:.6e} s",
@@ -2035,6 +2085,9 @@ fn run_one<F: FnMut(&str)>(
         }
         af.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
         tv.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
+        if let Some(sy) = sy.as_mut() {
+            sy.update(&mut fl, time0.start_time)?;
+        }
         match &on {
             // computed on the whole mesh, each rank its cells (W5)
             Some(o) => {
@@ -2183,6 +2236,39 @@ fn run_one<F: FnMut(&str)>(
     } else {
         None
     };
+    // the thermal stores (D275, porous plan PM3): stored heat, utilisation,
+    // thermocline, and the heat transfer of the channels
+    let store_regions: Vec<String> = case
+        .regions
+        .iter()
+        .filter(|(_, r)| r.porous.as_ref().is_some_and(|p| p.storage.is_some()))
+        .map(|(n, _)| n.clone())
+        .collect();
+    let mut storage_csv = if last && case.energy.is_some() && !store_regions.is_empty() {
+        let mut head = String::from("step,time");
+        for r in &store_regions {
+            let _ = write!(
+                head,
+                ",{r}_stored_heat,{r}_utilisation,{r}_front,{r}_thickness,{r}_matrix_temperature,\
+                 {r}_gas_temperature,{r}_exchange,{r}_nusselt,{r}_reynolds"
+            );
+        }
+        Some(History::new(
+            out,
+            "storage.csv",
+            &crate::case::csv_preamble(
+                "storage",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                &head,
+            ),
+            &head,
+            cont,
+        )?)
+    } else {
+        None
+    };
     let mut heat_csv = if last && !heat_regions.is_empty() {
         let mut head = String::from("step,time,conduction,convection,source,storage");
         for r in &heat_regions {
@@ -2304,7 +2390,7 @@ fn run_one<F: FnMut(&str)>(
     // the conservation ledger (D88, D89, D90 part 4), booked every step
     // from the state at the start or the restart
     let nonorth = case.solver.nonorth_correction;
-    let mut bhead = balance::csv_head(true, !case.turning().is_empty());
+    let mut bhead = balance::csv_head(true, !case.turning().is_empty(), case.les.is_some());
     // the first-law summary of the domain on every row with a heat balance
     // (with the energy equation)
     let first_law_cols = case.energy.is_some();
@@ -2524,6 +2610,15 @@ fn run_one<F: FnMut(&str)>(
         }
         crate::statistics::FieldMoments::new(names, pairs, mesh.n_cells)
     });
+    // the spectra along the homogeneous directions (step 37, LES2)
+    let mut stat_spectra: Vec<crate::homogeneous::Spectra> = match stat_cfg.as_ref() {
+        Some(c) if c.spectra => c
+            .homogeneous
+            .iter()
+            .map(|&a| crate::homogeneous::Spectra::new(&geo.cell_centroid[..mesh.n_cells], a))
+            .collect::<Result<_>>()?,
+        _ => Vec::new(),
+    };
     let mut ledger = {
         let mut sol = out_sol!();
         // a state loaded on a deforming mesh (a restart from a file, the
@@ -2757,6 +2852,7 @@ fn run_one<F: FnMut(&str)>(
                 for f in [
                     &mut heat_csv,
                     &mut moisture_csv,
+                    &mut storage_csv,
                     &mut forces,
                     &mut probe_csv,
                 ]
@@ -2935,6 +3031,9 @@ fn run_one<F: FnMut(&str)>(
         let stepped = loop {
             af.update(&case, smesh, sgeo, &mut fl, t0 + h)?;
             tv.update(&case, smesh, sgeo, &mut fl, t0 + h)?;
+            if let Some(sy) = sy.as_mut() {
+                sy.update(&mut fl, t0 + h)?;
+            }
             fl.keep_valid()?;
             if let Some(fg) = fog.as_mut() {
                 fg.react(&mut fl, h, t0 + h)?;
@@ -2995,6 +3094,9 @@ fn run_one<F: FnMut(&str)>(
                 ));
                 af.update(&case, smesh, sgeo, &mut fl, t0)?;
                 tv.update(&case, smesh, sgeo, &mut fl, t0)?;
+                if let Some(sy) = sy.as_mut() {
+                    sy.update(&mut fl, t0)?;
+                }
                 tr.reject(&mut fl)?;
                 h = hn;
                 continue;
@@ -3107,6 +3209,9 @@ fn run_one<F: FnMut(&str)>(
                     f.flush()?;
                 }
                 if let Some(f) = moisture_csv.as_mut() {
+                    f.flush()?;
+                }
+                if let Some(f) = storage_csv.as_mut() {
                     f.flush()?;
                 }
                 if let Some(f) = two_fluid_csv.as_mut() {
@@ -3229,6 +3334,35 @@ fn run_one<F: FnMut(&str)>(
                     }
                 }
                 mc.row(&row);
+            }
+        }
+        if let Some(sc_csv) = storage_csv.as_mut()
+            && n.is_multiple_of(case.output.history_every)
+            && let Some((sc, dev)) = crate::cht::energy_fields_any(&mut fl)
+        {
+            let tg = sc.energy_temperature(dev)?;
+            if let Some(pm) = sc.porous_matrix() {
+                let rep = pm.report(&tg);
+                let mut row = format!("{n},{:e}", rp.time);
+                for r in &store_regions {
+                    if let Some(p) = rep.iter().find(|p| &p.region == r) {
+                        let st = p.storage.unwrap_or_default();
+                        let _ = write!(
+                            row,
+                            ",{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e}",
+                            st.stored_heat,
+                            st.utilisation,
+                            st.front,
+                            st.thickness,
+                            p.matrix_mean,
+                            p.gas_mean,
+                            p.exchange,
+                            p.nusselt_mean.unwrap_or(f64::NAN),
+                            p.reynolds_mean.unwrap_or(f64::NAN)
+                        );
+                    }
+                }
+                sc_csv.row(&row);
             }
         }
         if let Some(acc) = accel.as_mut() {
@@ -3473,6 +3607,9 @@ fn run_one<F: FnMut(&str)>(
                 }
                 m.add(h, &x);
             }
+            for sp in stat_spectra.iter_mut() {
+                sp.add(h, [&sol.u.x, &sol.u.y, &sol.u.z]);
+            }
             if let Some(ser) = stat_series.as_mut() {
                 let here = moving.then(|| probes.relocated(mesh, geo));
                 let pr = here.as_ref().unwrap_or(&probes);
@@ -3675,6 +3812,9 @@ fn run_one<F: FnMut(&str)>(
                 f.flush()?;
             }
             if let Some(f) = moisture_csv.as_mut() {
+                f.flush()?;
+            }
+            if let Some(f) = storage_csv.as_mut() {
                 f.flush()?;
             }
             if let Some(f) = two_fluid_csv.as_mut() {
@@ -4058,6 +4198,34 @@ fn run_one<F: FnMut(&str)>(
     }
     if let Some(f) = moisture_csv.as_mut() {
         f.flush()?;
+    }
+    if let Some(f) = storage_csv.as_mut() {
+        f.flush()?;
+    }
+    // a porous Nusselt table held at the end of its range (POR004)
+    if let Some(pm) = fl
+        .scalars
+        .as_ref()
+        .and_then(|s| s.porous_matrix())
+        .or_else(|| {
+            fl.cht
+                .as_deref()
+                .and_then(|c| c.fe.scalars.as_ref())
+                .and_then(|s| s.porous_matrix())
+        })
+        && pm.table_outside.0 > 0
+    {
+        let (o, a, lo, hi) = pm.table_outside;
+        let d = crate::diag::Diagnostic::new(
+            crate::diag::POROUS_TABLE_RANGE,
+            format!(
+                "porous Nusselt table: {o} of {a} cells outside its range at the end of the run \
+                 (channel Re met {lo:.3e} to {hi:.3e}); they took the value at the end of the \
+                 range"
+            ),
+        );
+        lg.warn(&format!("{}: {}", d.code, d.message));
+        warnings.push(d);
     }
     if let Some(f) = forces.as_mut() {
         f.flush()?;
@@ -4654,9 +4822,11 @@ fn run_one<F: FnMut(&str)>(
             s0,
             ser,
             stat_fields.as_ref(),
+            &stat_spectra,
             out,
             name,
             mesh,
+            geo,
             (tr.clock.step, tr.clock.time),
             lg,
             warnings,
@@ -4793,7 +4963,9 @@ fn run_one<F: FnMut(&str)>(
         spray: spray_summary,
         spray_steady: None,
         circuits: None,
+        bed: None,
         phase_change: Vec::new(),
+        heat_pipe: Vec::new(),
         radiation: crate::cht::radiation_summary(&fl),
         sources: source_reports,
         benchmark,

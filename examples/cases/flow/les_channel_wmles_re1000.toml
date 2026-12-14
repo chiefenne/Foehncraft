@@ -1,0 +1,90 @@
+# Wall-modelled large-eddy simulation of a plane channel at Re_tau ≈ 1000
+# (step 37, stage LES5, D484):
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_channel_wmles_re1000.toml
+#
+# Half height δ = 1, box 2π × 2 × π, U_b = 1 held by the mass flow, Re_b =
+# 40 000 (Re_tau ≈ 1016 by Dean's correlation). 32 × 24 × 24 cells, uniform:
+# Δx⁺ ≈ 200, Δy⁺ ≈ 85, Δz⁺ ≈ 130, so the wall layer is not resolved at
+# all. `[les.wall_model]` gives the wall stress from the equilibrium wall
+# model with the velocity of the third cell (y ≈ 0.21 δ, y⁺ ≈ 210); the σ
+# model works in the rest. `tools/check/les_wall_model.py` runs it also
+# with the total-shear-stress-conserved correction (`tssc = true`) and
+# without a wall model, and compares U⁺ with the log law and u_τ with
+# Dean's correlation. 3200 steps, about 20 minutes on 4 cores.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [0.0, 0.0, 0.0]
+upper = [6.283185307179586, 2.0, 3.141592653589793]
+cells = [32, 24, 24]
+
+[fluid]
+density = 1.0
+viscosity = 5.0e-5
+operating_pressure = 100000.0
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+mass_flow = 6.283185307179586       # U_b = 1 over the 2 × π section
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+
+[initial]
+# a bulk profile with streaks (in z) and streamwise vortices
+velocity = [
+  "1.2*(1 - (y-1)^8) + 0.35*(1 - (y-1)^2)*sin(4*z)*cos(x) + 0.1*sin(3*x)*sin(2*z)*(1-(y-1)^2)",
+  "0.15*(1 - (y-1)^2)^2*sin(x)*sin(2*z) + 0.05*sin(2*x)*cos(3*z)*(1-(y-1)^2)^2",
+  "0.25*(1 - (y-1)^2)*cos(4*z)*sin(x) - 0.1*(y-1)*cos(2*x)*sin(z)*(1-(y-1)^2)",
+]
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+correctors = 2
+rhie_chow = "transient"
+
+[solver.pressure]
+tolerance = 1e-7
+
+[solver.momentum]
+tolerance = 1e-8
+scheme = "central"
+kinetic_energy_preserving = true
+
+[les]
+model = "sigma"
+
+[les.wall_model]
+exchange_layer = 3          # the exchange point in the third cell from the wall
+
+[time]
+scheme = "crank-nicolson"
+time_step = 0.05
+end_time = 160.0
+
+[balance]
+every = 25
+
+[output]
+vtkhdf = true
+wall_csv = false
+derived = ["q-criterion", "vorticity"]
+
+[output.statistics]
+start = 80.0
+homogeneous = ["x", "z"]
+spectra = true

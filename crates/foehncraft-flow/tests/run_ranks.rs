@@ -918,3 +918,109 @@ fn deforming_mesh_restart_on_ranks_continues_bit_identically() {
     }
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// MPI step W10: a wall-resolved LES of a plane channel, periodic in x
+/// (the mass flow held) and in z, with the σ model, the explicit
+/// Runge–Kutta step and statistics with spectra over the homogeneous planes;
+/// the cuts of 2 and 3 ranks run through the periodic pairs.
+const PERIODIC_LES: &str = r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [3.0, 2.0, 1.5]
+cells = [12, 12, 8]
+[mesh.generate.grading.y]
+ratio = 4.0
+symmetric = true
+[fluid]
+density = 1.0
+viscosity = 5e-3
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+mass_flow = 3.0
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+[initial]
+velocity = ["1.5*y*(2-y) + 0.3*sin(4*z)*cos(2*x)*y*(2-y)", "0.1*sin(2*x)*sin(4*z)*y*y*(2-y)*(2-y)", "0.2*cos(4*z)*sin(2*x)*y*(2-y)"]
+[solver]
+algorithm = "piso"
+correctors = 2
+rhie_chow = "transient"
+[solver.momentum]
+scheme = "central"
+kinetic_energy_preserving = true
+[les]
+model = "sigma"
+[time]
+scheme = "rk3"
+time_step = 0.02
+steps = 8
+[balance]
+every = 2
+[output]
+fields_every = 4
+[output.statistics]
+start = 0.05
+homogeneous = ["x", "z"]
+spectra = true
+[run]
+restart_every = 4
+"#;
+
+#[test]
+fn periodic_les_channel_with_statistics_on_ranks_writes_the_files_of_one_rank() {
+    let files: &[&str] = &[
+        "history.csv",
+        "balance.csv",
+        "statistics_profile.csv",
+        "statistics_spectra_x.csv",
+        "statistics_spectra_z.csv",
+        "statistics_correlation_x.csv",
+        "statistics_correlation_z.csv",
+        #[cfg(feature = "hdf5")]
+        "fields.vtkhdf",
+        #[cfg(feature = "hdf5")]
+        "fields_000004.vtkhdf",
+        #[cfg(feature = "hdf5")]
+        "restart.h5",
+    ];
+    same_as_one_rank("periodic-les", PERIODIC_LES, files, &[2, 3]);
+}
+
+/// MPI step W10: a periodic pair in the heat-flux mode of D109 still runs
+/// on one rank only, and a run on ranks stops with a message before it
+/// starts.
+#[test]
+fn a_periodic_pair_in_the_heat_flux_mode_is_refused_on_ranks() {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/cases/flow/channel_heated_periodic.toml");
+    // one mesh (the sweep over levels does not run on ranks either)
+    let text = std::fs::read_to_string(&p)
+        .unwrap()
+        .replace("levels = [0, 1, 2]", "");
+    assert!(
+        text.contains("periodic = \"heat-flux\""),
+        "the case no longer uses the mode"
+    );
+    let mut case =
+        foehncraft_flow::case::FlowCase::from_toml(&text, &std::env::temp_dir()).unwrap();
+    case.run.rank_count = 2;
+    let dir = std::env::temp_dir().join(format!("foehn-w10-heat-flux-{}", std::process::id()));
+    let said = match engine::run(&case, "w10", &dir, &RunOptions::default(), |_| {}) {
+        Err(e) => format!("{e:#}"),
+        Ok(out) => format!("exit {} {:?}", out.exit_code(), out.summary.diagnostics),
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(said.contains("W10") && said.contains("heat-flux"), "{said}");
+}

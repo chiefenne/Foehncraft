@@ -116,3 +116,120 @@ fn decompositions_are_consistent() {
         }
     }
 }
+
+/// MPI step W10: a mesh with periodic pairs splits into parts in which
+/// every periodic face sits once, on the rank of its owner, with the cell
+/// behind its partner as neighbour (own or halo), the shift and side of the
+/// global face, and the partner where it is on the same rank; the halo
+/// delivers the cells behind the partners, and every own face and own and
+/// halo cell keeps the global geometry.
+#[test]
+fn periodic_meshes_decompose() {
+    use foehncraft_mesh::decompose::canonical_check;
+    use foehncraft_mesh::periodic::{PairSpec, pair};
+    let spec = |a: &str, b: &str| PairSpec {
+        a: a.into(),
+        b: b.into(),
+        translation: None,
+    };
+    for (kind, perturb) in [(Kind::Hex, 0.0), (Kind::Poly, 0.15), (Kind::Tet, 0.0)] {
+        let mut s = BoxSpec::new(kind, 3, [8, 6, 4]);
+        s.perturb = perturb;
+        s.periodic = [true, false, true];
+        let m = pair(
+            &s.generate().unwrap(),
+            &[spec("xmin", "xmax"), spec("zmin", "zmax")],
+        )
+        .unwrap();
+        let g = Geometry::compute(&m);
+        let per = m.periodic.as_ref().unwrap();
+        let at: std::collections::HashMap<u64, usize> = m
+            .face_id
+            .iter()
+            .enumerate()
+            .map(|(i, &id)| (id, i))
+            .collect();
+        for parts in [1usize, 2, 3, 5] {
+            let part = partition(&m, &g, parts, Method::Rcb).unwrap();
+            for layers in [1usize, 2] {
+                let name = format!("{} {parts} parts {layers} layers", kind.name());
+                let locals = decompose(&m, &part, parts, layers).unwrap();
+                let mut seen = vec![0u32; per.len()];
+                let mut cut = 0;
+                for l in &locals {
+                    let lm = &l.mesh;
+                    lm.validate()
+                        .unwrap_or_else(|e| panic!("{name}: rank {}: {e}", l.rank));
+                    let lp = lm.periodic.as_ref().expect("local periodic faces");
+                    assert_eq!(lp.pairs.len(), per.pairs.len(), "{name}");
+                    for f in lp.start..lm.n_interior_faces() {
+                        let gf = at[&lm.face_id[f]];
+                        assert!(m.is_periodic(gf), "{name}: face {f}");
+                        seen[gf - per.start] += 1;
+                        let (o, n) = (lm.owner[f] as usize, lm.neighbour[f] as usize);
+                        assert!(o < lm.n_cells, "{name}: owner of {f} not own");
+                        assert_eq!(lm.cell_id[o], m.cell_id[m.owner[gf] as usize], "{name}");
+                        assert_eq!(lm.cell_id[n], m.cell_id[m.neighbour[gf] as usize], "{name}");
+                        assert_eq!(lp.shift[f - lp.start], per.shift[gf - per.start], "{name}");
+                        assert_eq!(lp.side(f), per.side(gf), "{name}");
+                        assert_eq!(
+                            lp.pairs[lp.pair[f - lp.start] as usize].a,
+                            per.pairs[per.pair[gf - per.start] as usize].a,
+                            "{name}"
+                        );
+                        match lp.partner_of(f) {
+                            Some(q) => {
+                                assert_eq!(
+                                    lm.face_id[q],
+                                    m.face_id[per.partner[gf - per.start] as usize]
+                                );
+                                assert_eq!(lp.partner_of(q), Some(f), "{name}");
+                            }
+                            None => {
+                                assert!(n >= lm.n_cells, "{name}: partner missing");
+                                cut += 1;
+                            }
+                        }
+                    }
+                }
+                assert!(
+                    seen.iter().all(|&k| k == 1),
+                    "{name}: periodic faces not once"
+                );
+                if parts > 1 {
+                    assert!(cut > 0, "{name}: no pair crosses a cut");
+                }
+                // the halo holds the cells behind the partners
+                let plans: Vec<&HaloPlan> = locals.iter().map(|l| &l.halo).collect();
+                let mut fields: Vec<Vec<f64>> = locals
+                    .iter()
+                    .map(|l| {
+                        let mut v = vec![-1.0; l.mesh.cell_id.len()];
+                        for (x, &id) in v.iter_mut().zip(&l.mesh.cell_id[..l.mesh.n_cells]) {
+                            *x = id as f64;
+                        }
+                        v
+                    })
+                    .collect();
+                HaloPlan::exchange_all(&plans, &mut fields);
+                for (l, f) in locals.iter().zip(&fields) {
+                    for (c, &v) in f.iter().enumerate() {
+                        assert_eq!(
+                            v, l.mesh.cell_id[c] as f64,
+                            "{name}: rank {} cell {c}",
+                            l.rank
+                        );
+                    }
+                }
+                for r in canonical_check(&m, &g, &locals) {
+                    assert_eq!(
+                        (r.differing_faces, r.differing_cells),
+                        (0, 0),
+                        "{name}: rank {}",
+                        r.rank
+                    );
+                }
+            }
+        }
+    }
+}

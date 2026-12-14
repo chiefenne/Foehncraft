@@ -1,0 +1,97 @@
+# Thermal mixing in a T-junction: large-eddy simulation (step 37, stage
+# LES8, show case of D480 to D487):
+#
+#   gmsh -3 examples/meshes/tjunction_les.geo -setnumber h 0.005 -format msh41 \
+#       -o examples/meshes/tjunction_les.msh
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_tjunction_thermal_mixing.toml
+#
+# Main pipe D = 0.1 m (x = 0 to 0.8 m) with cold fluid at 0.5 m/s and
+# 300 K, a branch d = 0.05 m joining from above at x = 0.2 m with hot fluid
+# at 1 m/s and 330 K: Re = 5 000 in both pipes (ν = 10⁻⁵ m²/s), the branch
+# jet carries half the mass flow of the main pipe and bends into it. The
+# temperature is passive (no buoyancy; Pr = 1). The σ subgrid model with
+# its subgrid heat flux, divergence-free synthetic eddies at 5 % intensity
+# on the main inlet, the kinetic-energy-preserving convection (no linear
+# upwind) and the explicit Runge–Kutta step (Δt = 0.5 ms, Courant number
+# about 0.5) on about 46 000 polyhedra. On these skewed faces the solver
+# gives the kinetic-energy-preserving convection the Gauss pressure
+# gradient (D174, a note in the log): with the least-squares gradient the
+# pressure did work on the cell velocities and the run diverged at step
+# 414. The time statistics from t = 1 s give the mean and the rms of
+# the temperature, the measure of thermal fatigue of the pipe wall.
+# 5 000 steps, about 45 minutes on 4 cores; tools/check/les_tjunction.py
+# makes the mesh, checks the heat balance and draws the gallery pictures.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/tjunction_les.msh"
+polyhedral = true
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+viscosity = 1.0e-5
+specific_heat = 1000.0
+conductivity = 0.01
+temperature = 300.0
+operating_pressure = 100000.0
+
+[energy]
+initial = 300.0
+
+[boundary.inlet_main]
+type = "velocity-inlet"
+velocity = [0.5, 0.0, 0.0]
+[boundary.inlet_main.energy]
+temperature = 300.0
+
+[boundary.inlet_branch]
+type = "velocity-inlet"
+velocity = [0.0, -1.0, 0.0]
+[boundary.inlet_branch.energy]
+temperature = 330.0
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 100000.0
+
+[boundary.wall]
+type = "wall"
+
+[[synthetic_inflow]]
+boundary = "inlet_main"
+reynolds_stress = [0.000625, 0.000625, 0.000625, 0.0, 0.0, 0.0]
+length_scale = 0.01
+
+[initial]
+velocity = ["0.5", "0", "0"]
+
+[solver]
+algorithm = "piso"
+correctors = 2
+rhie_chow = "transient"
+
+[solver.pressure]
+tolerance = 1e-6
+
+[solver.momentum]
+tolerance = 1e-8
+scheme = "central"
+kinetic_energy_preserving = true   # with the Gauss pressure gradient (automatic here, D174)
+
+[les]
+model = "sigma"
+
+[time]
+scheme = "rk3"
+time_step = 5.0e-4
+end_time = 2.5
+
+[output]
+vtkhdf = true
+wall_csv = false
+derived = ["q-criterion", "vorticity"]
+
+[output.statistics]
+start = 1.0

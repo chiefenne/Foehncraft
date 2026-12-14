@@ -1,0 +1,95 @@
+# Large-eddy simulation on four ranks (step 37, LES6): synthetic
+# turbulence at a velocity inlet, the σ subgrid model, the output of the
+# subgrid fields and statistics, solved on four ranks:
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_inflow_box_ranks.toml
+#
+# The box of les_synthetic_inflow_box.toml (4 × 1 × 1, U = 1 at xmin, a
+# pressure outlet at xmax) with slip sides instead of periodic ones: the
+# decomposition does not split periodic pairs yet. `[run] rank_count = 4`
+# solves it on four ranks of a recursive coordinate bisection (threads of
+# this process, or the processes of `mpirun -n 4` with the `mpi` build);
+# every rank solves its part, the eddies of the synthetic inflow are those
+# of the whole inlet, and the output (fields with nu_sgs, balance with the
+# subgrid dissipation, statistics) is bitwise that of one rank
+# (`foehn flow ... --ranks 1`). ranks.vtkhdf holds the rank of every cell.
+# 64 × 16 × 16 cells, 400 steps, about two minutes.
+# `tools/check/les_ranks.py` compares one and four ranks.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [0.0, 0.0, 0.0]
+upper = [4.0, 1.0, 1.0]
+cells = [64, 16, 16]
+
+[fluid]
+density = 1.0
+viscosity = 1.0e-4
+operating_pressure = 100000.0
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 100000.0
+
+[boundary.ymin]
+type = "symmetry"
+
+[boundary.ymax]
+type = "symmetry"
+
+[boundary.zmin]
+type = "symmetry"
+
+[boundary.zmax]
+type = "symmetry"
+
+[[synthetic_inflow]]
+boundary = "xmin"
+reynolds_stress = [0.01, 0.01, 0.01, 0.0, 0.0, 0.0]
+length_scale = 0.15
+
+[initial]
+velocity = [1.0, 0.0, 0.0]
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+correctors = 2
+rhie_chow = "transient"
+
+[solver.pressure]
+tolerance = 1e-7
+
+[solver.momentum]
+tolerance = 1e-8
+scheme = "central"
+kinetic_energy_preserving = true
+
+[les]
+model = "sigma"
+
+[time]
+scheme = "crank-nicolson"
+time_step = 0.02
+end_time = 8.0
+
+[balance]
+every = 25
+
+[output]
+vtkhdf = true
+wall_csv = false
+derived = ["q-criterion", "vorticity"]
+
+[output.statistics]
+start = 4.0
+homogeneous = ["y", "z"]
+
+[run]
+rank_count = 4

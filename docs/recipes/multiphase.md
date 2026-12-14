@@ -12,6 +12,8 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 375c | [Give the bubbles their turbulence and every phase its own k](#two-fluid-phase-turbulence) |
 | 407b | [Give every phase its temperature, let gas expand and water flash](#two-fluid-energy) |
 | 407c | [Let a liquid cavitate (two-fluid model)](#two-fluid-cavitation) |
+| 407m | [Cavitate a venturi and compare the void with X-ray data](#two-fluid-cavitation-venturi) |
+| 407n | [Cavitate liquid nitrogen, and keep dense vapour clouds running](#two-fluid-cavitation-cryogen) |
 
 ---
 
@@ -457,6 +459,88 @@ Pressures are absolute (case format 0.7): the vapour pressure is compared with t
 **3. The time step.** The rate of a step integrates the bubble growth exactly, so a long step does not overshoot; the step is limited by the flow (the jet's Courant number) and by the vapour's sub-steps (`number_substeps` in `cavitation.csv` says how many the bubble number needed). Start a nozzle or orifice from rest with a ramped inflow (a `[tables]` ramp of a few ms): an impulsive start puts the whole liquid under tension at once.
 
 **4. Read the results.** Cell fields `vapour_fraction`, `bubble_number` (1/m³), `bubble_diameter` (m), `mass_transfer` (kg/(m³ s), positive where vapour is made) and `pressure_above_vapour` (Pa, p − p_v, negative where the liquid is in tension). `cavitation.csv` per step: `vapour_volume`, `vaporised` and `condensed` (kg/s) and their sums (kg), `pressure_above_vapour_min`, `bubbles`, `bubble_diameter_max`, `number_substeps`. The heat columns of `two_fluid.csv` include the latent heat.
+
+**5. What it leaves out.** Surface tension and viscosity in the growth speed (bubbles of micrometres in kPa of tension are right, the incubation of tiny nuclei is not), coalescence and shear break-up of the bubbles, cryogenic liquids (CV2b), rotating zones, ranks and the GPU. Sheet cavities with up to 99 % vapour per cell need the blending (recipe 407m).
+
+**6. Check it on your machine.** `python3 tools/check/two_fluid_cavitation.py` builds, runs the tests and the cases, compares old two-fluid cases and draws the pictures, one line per step (`--quick`: without the orifice runs, about a minute after the build).
+
+<a id="two-fluid-cavitation-venturi"></a>
+## 407m. Cavitate a venturi and compare the void with X-ray data
+
+A sheet cavity fills the cells behind the throat with vapour; in the two-fluid model the vapour there must become the continuous phase of its cells. `two_fluid_cavitation_venturi.toml` (step 36, CV2) sets this up for the converging-diverging nozzle of Jahangir et al. and compares the result with their X-ray void fractions.
+
+**1. The mesh.** `examples/meshes/venturi_delft.py` writes the axisymmetric nozzle as a wedge of 2° (pipe of 50 mm, cone of 18° to the throat of 50/3 mm, cone of 8° back; 270 × 40 cells, columns of 0.4 mm over the first 60 mm behind the throat, rows graded to 0.04 mm at the wall); the `.su2` file is committed. Its boundaries are `inlet`, `outlet` and `wall`; revolved by `[mesh] wedge`, the axis disappears and the sides are `zmin` and `zmax` (type `wedge`).
+
+**2. Cavitation with the blending.** On top of recipe 407c, the blending of the continuous phase (recipe 375b) lets a cell hold up to 99 % vapour; without it the rate stops at 90 % (a cell without liquid has no row of the liquid momentum). `vapour_max` sets another limit in (0, 1):
+
+```toml
+[two_fluid.blending]
+liquid_diameter = 1.0e-4      # m, the droplets where the vapour is continuous
+
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = 2339.0
+nuclei_density = 1.0e12
+nucleus_diameter = 2.0e-6
+maximum_diameter = 1.0e-4
+# vapour_max = 0.99           # default with blending (0.9 without)
+```
+
+The vapour phase keeps `density = "if97"` in `[two_fluid.energy.phase.vapour]`: with cavitation its bubbles hold saturated vapour at their temperature, ρ'' (T) of IF97 (0.0173 kg/m³ at 20 °C), whatever the pressure of the liquid around them, as in the Rayleigh–Plesset model.
+
+**3. Turbulence and the time step.** k-ω SST with the bubbles' sources (`[two_fluid.turbulence] bubble_induced = "ma2017"`, `dispersed = "liquid"`, recipe 375c). The inflow is ramped up over 5 ms; 5 µs keeps the Courant number of the throat jet near 0.7 (10 µs diverged after about 6 ms).
+
+**4. The cavitation number.** σ = (p_out − p_v)/(½ ρ u₀²) with the throat velocity u₀: the case is σ = 1.0 (the sheet with a re-entrant jet), outlet 93 301 Pa at 1.5 m/s in the pipe (13.5 m/s in the throat). σ = 0.40 (the bubbly shock) is `--set boundary.outlet.pressure=39808.0 --set initial.pressure=39808.0` with 1.5222 m/s at the inlet.
+
+**5. Compare with the measurement.** `python3 examples/studies/venturi_delft/compare.py OUT --from 0.01` averages `vapour_fraction` over the fields written after 10 ms and prints, at the six stations of the measurement, the cross-section mean ∫ α 2r dr/R² and the peak of the run and of the X-ray data, then the length of the sheet (the last station with a mean void above 0.02); `--sigma 0.4` takes the other data set, `--chart FILE` draws the profiles, `--json FILE` writes the numbers. `python3 -m tools.plot.two_fluid venturi OUT_DIR OUT 0.01` draws the maps (time-mean and last void, pressure above the vapour pressure, liquid speed) and the profiles. The data (CC0) and their notes are in `examples/studies/venturi_delft/data`.
+
+**6. What it leaves out.** A wedge cannot hold the three-dimensional break-up of the re-entrant jet; the mean over 10 to 20 ms holds about one cycle of the sheet (`--set time.steps=8000` for 40 ms); the outer iterations stay at their cap of 10 and the volume account of single steps reaches 5e-6, so a run can end with status 2 (failed-checks) on its own check of 1e-6; the strongest clouds (a slot at 8 kPa) still break the run after a few ms with k-ω SST (CV2b). Check: `python3 tools/check/two_fluid_cavitation.py --long`.
+
+<a id="two-fluid-cavitation-cryogen"></a>
+## 407n. Cavitate liquid nitrogen, and keep dense vapour clouds running
+
+A cryogen cavitates against its own heat: the vapour takes its latent heat from the liquid around it, the liquid cools, and its vapour pressure falls. `two_fluid_cavitation_hord_ogive.toml` (step 36, CV2b) runs liquid nitrogen past Hord's quarter-caliber ogive and compares the wall pressure and temperature of the cavity with his measurements.
+
+**1. A liquid of the library.** On top of recipe 407c, name the liquid instead of a vapour pressure. Its saturation curve, latent heat and saturated vapour density then follow the local liquid temperature (fits to the NIST WebBook tables in the liquid library: `water`, `n-heptane`, `n-dodecane`, `iso-octane`, `nitrogen`, `parahydrogen`):
+
+```toml
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = { liquid = "nitrogen" }     # 187.5 kPa and 191 kJ/kg at 83 K
+nuclei_density = 1.0e12
+nucleus_diameter = 2.0e-6
+maximum_diameter = 1.0e-4
+
+[two_fluid.energy]
+liquid_specific_heat = 2075.6                 # the liquid at 83 K
+liquid_conductivity = 0.1336
+initial_temperature = 83.0
+inflow_temperature = { inlet = 83.0 }
+
+[two_fluid.energy.phase.vapour]
+specific_heat = 1174.0
+conductivity = 0.00789
+density = "saturated"                         # rho''(T) of the library liquid: 7.4 kg/m3 at 82 K
+```
+
+`density = "saturated"` is only for the vapour of `[two_fluid.cavitation]` (TWF001 otherwise); a library liquid needs it and water needs `"if97"` or `"saturated"` (CAV001). The liquid temperature must stay between the triple point and the critical point of the liquid (CAV003: nitrogen 63.2 to 126.2 K, parahydrogen 13.8 to 32.9 K). The liquid's own density, viscosity, heat capacity and conductivity are those of `[fluid]` and `[two_fluid.energy]` at the inflow temperature.
+
+**2. The mesh.** `python3 examples/meshes/hord_ogive.py examples/meshes/hord_ogive.su2` writes the axisymmetric half plane of the 0.357-inch ogive in its tunnel (bore 1.160 in at the nose, 9.5 % blockage, widening to 1.351 in behind it): one block whose lines run along the body and along its normals, 15 440 cells, rows from 20 µm at the body, revolved by `[mesh] wedge = 2.0`. The `.su2` file is committed.
+
+**3. Start smoothly.** The inlet velocity is ramped up over 3 ms by a smoothstep table, 3 s² − 2 s³. A linear ramp over 1 ms ended with a jump of about 2 MPa in the pressure of the incompressible liquid, which drove the liquid behind the nose to −3 MPa and the run apart. The outlet pressure sets the inlet pressure; the report gives the inlet's 287.5 kPa, so the case sets the outlet higher by the recovery of the widening tunnel, 353.5 kPa, and the inlet probe is checked (for another run of the data file, shift the outlet by the difference of its P0). Steps of 1 µs: with 2 µs the vapour at the leading edge of the cavity ran away at 5.19 ms, while drops of 5 µm or a vapour cap of 0.95 broke at the same place.
+
+**4. Compare.** `python3 examples/studies/hord_ogive/compare.py OUT --from 0.005` averages the first cell row on the body over the fields after 5 ms and prints the inlet pressure and cavitation number of the run, the cavity length and the pressure and temperature at the five taps and thermocouples against run 312D; `--run 312B` or `312C` takes the other two runs of the data file, `--chart FILE` draws both along the body, `--json FILE` writes the numbers. `python3 -m tools.plot.two_fluid ogive OUT_DIR OUT 0.005` draws the maps and the chart.
+
+**5. Dense vapour clouds.** Where a cloud turns cells almost fully to vapour, the bubbly model breaks down (the liquid becomes a thin film around the bubbles): use the blending (recipe 375b), so that the vapour becomes the continuous phase above a fraction of 0.7, and give the liquid there a small drop size. In water vapour, whose density is 0.02 kg/m³, drops of 0.1 mm hold the vapour too loosely and it runs away under the pressure gradient; drops of 10 µm, the mist of a shredded sheet, keep the slot of 407c at 8 kPa running:
+
+```toml
+[two_fluid.blending]
+liquid_diameter = 1.0e-5          # m: the drops where the vapour is continuous
+```
+
+The ogive case takes 10 µm too: with 0.1 mm the vapour of its sheet ran away at 3.1 ms, although nitrogen vapour at 83 K is 400 times denser than water vapour at 20 °C.
+
+**6. The bubbly shock of the venturi.** `two_fluid_cavitation_venturi.toml` at σ = 0.40 (recipe 407m step 4): `--set boundary.outlet.pressure=39808.0 --set initial.pressure=39808.0 --set 'boundary.inlet.velocity=["1.5222 * ramp(t)", 0.0, 0.0]'`, then `compare.py OUT --sigma 0.4` and `python3 -m tools.plot.two_fluid venturi OUT_DIR OUT 0.01 0.4` (pictures `two_fluid_venturi_s040*.png`).
 
 **5. What it leaves out.** Surface tension and viscosity in the growth speed (bubbles of micrometres in kPa of tension are right, the incubation of tiny nuclei is not), coalescence and shear break-up of the bubbles, cryogenic liquids (CV2), sheet cavities above about 90 % vapour, rotating zones, ranks and the GPU.
 

@@ -1,0 +1,32 @@
+# A premixed flamelet table of ammonia-hydrogen blends with heat-loss
+# levels and the rates of NO (stages F1, F2): freely propagating flamelets
+# of 60 % NH3 and 40 % H2 (by volume) in air from phi 0.8 to 1.2 with the
+# Lund hydrogen-ammonia model (konnov-nh3, CC BY 4.0) and mixture-averaged
+# diffusion, progress variable C = Y_H2O, the production and destruction
+# of NO at every state (stage H4), every state at eight heat-loss levels.
+#
+#   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_ammonia_hydrogen_heat_loss_konnov.toml
+#
+# Ammonia carries its nitrogen into the flame: most of the NO of an
+# ammonia flame is fuel NO, made from the NH_i radicals, not the thermal
+# NO of hot air, and its rates depend on the temperature; a cooled wall
+# changes them (the heat-loss levels hold the rates of NO at every cooled
+# state). The stoichiometric flamelet burns at 0.281 m/s (measured about
+# 0.35 m/s for 40 % hydrogen; flamelet_ammonia_hydrogen_air_konnov.toml).
+# About 5 minutes on one core.
+
+[table]
+mechanism = "konnov-nh3"
+kind = "premixed"
+fuel = { NH3 = 0.6, H2 = 0.4 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+fuel_temperature = 298.0
+oxidiser_temperature = 298.0
+progress_variable = { H2O = 1.0 }
+equivalence_ratios = [0.8, 0.9, 1.0, 1.1, 1.2]
+width = 0.03
+transported_species = ["NO"]
+heat_loss = [0.0, 0.1, 0.2, 0.35, 0.5, 0.7, 0.85, 1.0]
+
+[table.check]
+fgm_flame_speed = 0.03

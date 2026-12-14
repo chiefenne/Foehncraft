@@ -608,7 +608,12 @@ y⁺ 32. Nu against Gnielinski (1976), 180.2:
 | `kader`, Pr_t = 0.85 (default) | 182.6 | +1.3 % |
 | `kader`, Kays–Crawford | 181.3 | +0.6 % |
 | `jayatilleke`, Pr_t = 0.85 | 188.7 | +4.7 % |
+| `integrated` (D173), `kays-crawford-hp` (D172) | 185.6 | +3.0 % |
 | `none` (molecular conduction at the wall) | 110.5 | −38.7 % |
+
+The integrated wall layer is meant for high Prandtl numbers: at Pr 7 and
+50 it gives +2.0 and +3.2 % against Gnielinski
+([gallery 479j](les.md#les-thermal-wall)).
 
 **Heated flat plate** (`plate_heated_keps.toml`): the plate of the TMR
 case at Re = 5·10⁶ per unit length, θ = 1 on the plate and 0 outside,

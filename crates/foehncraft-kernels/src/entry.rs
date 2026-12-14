@@ -1003,6 +1003,8 @@ pub struct MomentumFaceArgs {
     pub blend: f64,
     /// Fraction of the bounded central scheme.
     pub central: f64,
+    /// Per-face central fraction (D174); empty: `central`.
+    pub face_central: Raw<f64>,
     /// β of its bounding.
     pub beta: f64,
     /// 1 with the non-orthogonal correction.
@@ -1043,6 +1045,7 @@ impl Entry for MomentumFaces {
                 mom_kind: a.m.mom_kind.get(),
                 blend: a.blend,
                 central: a.central,
+                face_central: a.face_central.get(),
                 beta: a.beta,
                 nonorth: a.nonorth,
                 convection: a.convection,
@@ -1055,6 +1058,402 @@ impl Entry for MomentumFaces {
             *a.bf.x.out().add(f) = b[0];
             *a.bf.y.out().add(f) = b[1];
             *a.bf.z.out().add(f) = b[2];
+        }
+    }
+}
+
+/// Arguments of [`BlendFaces`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct BlendFaceArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// Cell velocity.
+    pub u: Raw3,
+    /// Velocity gradient.
+    pub grad_u: RawGrad,
+    /// Central fraction per face before the sensor; empty: `central`.
+    pub base: Raw<f64>,
+    /// Central fraction where `base` is empty.
+    pub central: f64,
+    /// Fraction a full wiggle takes off.
+    pub upwind: f64,
+    /// Noise threshold relative to the speed.
+    pub threshold: f64,
+    /// Output: central fraction per face.
+    pub out: Raw<f64>,
+}
+
+/// The wiggle sensor of the per-face convection blend (D174,
+/// [`k::blend_face`]).
+pub struct BlendFaces;
+impl Entry for BlendFaces {
+    type Args = BlendFaceArgs;
+    const NAME: &'static str = "blend_faces";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &BlendFaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let inp = k::BlendInputs {
+                topo: a.m.topo(),
+                geo: a.m.geo(),
+                u: a.u.v(),
+                grad: a.grad_u.v(),
+                base: a.base.get(),
+                central: a.central,
+                upwind: a.upwind,
+                threshold: a.threshold,
+            };
+            *a.out.out().add(f) = k::blend_face(f, &inp);
+        }
+    }
+}
+
+/// Arguments of [`SgsCells`] and [`SgsFaces`] (step 37, LES6).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct SgsArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// Velocity gradient.
+    pub grad_u: RawGrad,
+    /// The filter width Δ per cell.
+    pub delta: Raw<f64>,
+    /// The model constant.
+    pub constant: f64,
+    /// The model ([`crate::turb::sgs::SIGMA`] …).
+    pub model: u64,
+    /// ν_sgs per cell: the output of [`SgsCells`], an input of
+    /// [`SgsFaces`] (own and halo cells).
+    pub nu: Raw<f64>,
+    /// The laminar viscosity per face.
+    pub mu: Raw<f64>,
+    /// μ_w of the wall model per boundary face (used where > 0); empty:
+    /// no wall model.
+    pub wall: Raw<f64>,
+    /// Output of [`SgsFaces`]: μ + ρ_f ν_sgs,f per face.
+    pub out: Raw<f64>,
+}
+
+/// ν_sgs per cell from the resolved velocity gradient
+/// ([`crate::turb::sgs::eddy_viscosity`]).
+pub struct SgsCells;
+impl Entry for SgsCells {
+    type Args = SgsArgs;
+    const NAME: &'static str = "sgs_cells";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let g = a.grad_u.v();
+            let t = [g.x.at(c), g.y.at(c), g.z.at(c)];
+            *a.nu.out().add(c) = crate::turb::sgs::eddy_viscosity(
+                a.model as u32,
+                a.constant,
+                ld(a.delta.get(), c),
+                &t,
+            );
+        }
+    }
+}
+
+/// The face viscosity of a large-eddy simulation: μ_f + ρ_f (w ν_P +
+/// (1 − w) ν_N) on the interior faces, μ_f on the boundary faces, μ_w on
+/// the faces of the wall model.
+pub struct SgsFaces;
+impl Entry for SgsFaces {
+    type Args = SgsArgs;
+    const NAME: &'static str = "sgs_faces";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &SgsArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let ni = a.m.n_interior as usize;
+            let mu = ld(a.mu.get(), f);
+            let v = if f < ni {
+                let p = ld(a.m.owner.get(), f) as usize;
+                let n = ld(a.m.neighbour.get(), f) as usize;
+                let w = ld(a.m.weight.get(), f);
+                let nu = a.nu.get();
+                mu + ld(a.m.rho_face.get(), f) * (w * ld(nu, p) + (1.0 - w) * ld(nu, n))
+            } else {
+                let wm = if a.wall.len > 0 {
+                    ld(a.wall.get(), f - ni)
+                } else {
+                    0.0
+                };
+                if wm > 0.0 { wm } else { mu }
+            };
+            *a.out.out().add(f) = v;
+        }
+    }
+}
+
+/// Arguments of the entries of the dynamic procedure of the subgrid
+/// models (step 37, item 7; [`crate::turb::sgs_dynamic`]).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct SgsDynArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// Velocity gradient.
+    pub grad_u: RawGrad,
+    /// Cell velocity.
+    pub u: Raw3,
+    /// The filter width Δ per cell.
+    pub delta: Raw<f64>,
+    /// The model ([`crate::turb::sgs::SIGMA`] …).
+    pub model: u64,
+    /// The quantities of the test filter per cell (own and halo cells):
+    /// the output of [`SgsDynInputs`], an input of [`SgsDynGermano`].
+    pub q: [Raw<f64>; crate::turb::sgs_dynamic::N],
+    /// A fixed (Δ̂/Δ)² where > 0; 0: from the second moment of the stencil.
+    pub ratio2: f64,
+    /// L:M per cell (own and halo cells for [`SgsDynLocal`]).
+    pub lm: Raw<f64>,
+    /// M:M per cell.
+    pub mm: Raw<f64>,
+    /// The Lagrangian averages of the last step (own and halo cells).
+    pub i_lm: Raw<f64>,
+    /// See `i_lm`.
+    pub i_mm: Raw<f64>,
+    /// Output of [`SgsDynLagrangian`]: the averages of this step.
+    pub i_lm_new: Raw<f64>,
+    /// See `i_lm_new`.
+    pub i_mm_new: Raw<f64>,
+    /// Face mass flux (kg/s) out of the owner.
+    pub mass: Raw<f64>,
+    /// The time step (s).
+    pub dt: f64,
+    /// θ of the Lagrangian time scale.
+    pub theta: f64,
+    /// 1: the averages of the last step are not set yet; they start from
+    /// the static model, I_LM = c0 M:M, I_MM = M:M.
+    pub first: u64,
+    /// The static coefficient of the start (see `first`).
+    pub c0: f64,
+    /// The upper clip of the coefficient.
+    pub cmax: f64,
+    /// The coefficient C per cell: the output of [`SgsDynLocal`] and
+    /// [`SgsDynLagrangian`], an input of [`SgsDynCells`].
+    pub coef: Raw<f64>,
+    /// Output of [`SgsDynCells`]: ν_sgs per cell.
+    pub nu: Raw<f64>,
+}
+
+/// The other cell of the face entry `e` of a cell and its centroid (moved
+/// by the period across a periodic face); `None` on a boundary face.
+#[inline(always)]
+unsafe fn stencil_cell(m: &Mesh, e: u32) -> Option<(usize, [f64; 3])> {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let (f, is_nb) = crate::unpack_face(e);
+        if f >= m.n_interior as usize {
+            return None;
+        }
+        let n = if is_nb {
+            m.owner.read(f)
+        } else {
+            m.neighbour.read(f)
+        } as usize;
+        let x = fv::neighbour_centroid(f, n, &m.topo(), &m.cell_centroid.v(), &m.shift.v());
+        Some((n, x))
+    }
+}
+
+/// The quantities of the test filter of cell `c`
+/// ([`crate::turb::sgs_dynamic::inputs`]).
+pub struct SgsDynInputs;
+impl Entry for SgsDynInputs {
+    type Args = SgsDynArgs;
+    const NAME: &'static str = "sgs_dyn_inputs";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsDynArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let g = a.grad_u.v();
+            let t = [g.x.at(c), g.y.at(c), g.z.at(c)];
+            let q = crate::turb::sgs_dynamic::inputs(
+                a.model as u32,
+                a.delta.read(c),
+                a.u.v().at(c),
+                &t,
+            );
+            let mut k = 0;
+            while k < crate::turb::sgs_dynamic::N {
+                *a.q[k].out().add(c) = q[k];
+                k += 1;
+            }
+        }
+    }
+}
+
+/// The test filter of cell `c` (the volume-weighted mean over the cell and
+/// its face neighbours) and L:M, M:M of the Germano identity
+/// ([`crate::turb::sgs_dynamic::germano`]).
+pub struct SgsDynGermano;
+impl Entry for SgsDynGermano {
+    type Args = SgsDynArgs;
+    const NAME: &'static str = "sgs_dyn_germano";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsDynArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            use crate::turb::sgs_dynamic::{N, germano};
+            let vc = a.m.volume.read(c);
+            let xc = a.m.cell_centroid.v().at(c);
+            let mut q = [0.0f64; N];
+            let mut k = 0;
+            while k < N {
+                q[k] = vc * a.q[k].read(c);
+                k += 1;
+            }
+            // the weighted sums of the positions (relative to the cell) for
+            // the second moment
+            let (mut w, mut s1, mut s2) = (vc, [0.0f64; 3], 0.0f64);
+            let (lo, hi) = (
+                a.m.cell_ptr.read(c) as usize,
+                a.m.cell_ptr.read(c + 1) as usize,
+            );
+            let mut e = lo;
+            while e < hi {
+                if let Some((n, xn)) = stencil_cell(&a.m, a.m.cell_faces.read(e)) {
+                    let vn = a.m.volume.read(n);
+                    let mut k = 0;
+                    while k < N {
+                        q[k] += vn * a.q[k].read(n);
+                        k += 1;
+                    }
+                    let r = [xn[0] - xc[0], xn[1] - xc[1], xn[2] - xc[2]];
+                    w += vn;
+                    s1[0] += vn * r[0];
+                    s1[1] += vn * r[1];
+                    s1[2] += vn * r[2];
+                    s2 += vn * (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+                }
+                e += 1;
+            }
+            let inv = 1.0 / w;
+            let mut k = 0;
+            while k < N {
+                q[k] *= inv;
+                k += 1;
+            }
+            let d = a.delta.read(c);
+            let dh2 = if a.ratio2 > 0.0 {
+                a.ratio2 * d * d
+            } else {
+                // Δ̂² = Δ² + 4 m, m the second moment about the mean
+                let mean2 = (s1[0] * s1[0] + s1[1] * s1[1] + s1[2] * s1[2]) * inv * inv;
+                d * d + 4.0 * (s2 * inv - mean2).max(0.0)
+            };
+            let (lm, mm) = germano(a.model as u32, &q, dh2);
+            *a.lm.out().add(c) = lm;
+            *a.mm.out().add(c) = mm;
+        }
+    }
+}
+
+/// The coefficient of cell `c` from L:M and M:M averaged over the test
+/// filter stencil (volume-weighted), clipped to [0, cmax].
+pub struct SgsDynLocal;
+impl Entry for SgsDynLocal {
+    type Args = SgsDynArgs;
+    const NAME: &'static str = "sgs_dyn_local";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsDynArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let vc = a.m.volume.read(c);
+            let (mut lm, mut mm) = (vc * a.lm.read(c), vc * a.mm.read(c));
+            let (lo, hi) = (
+                a.m.cell_ptr.read(c) as usize,
+                a.m.cell_ptr.read(c + 1) as usize,
+            );
+            let mut e = lo;
+            while e < hi {
+                if let Some((n, _)) = stencil_cell(&a.m, a.m.cell_faces.read(e)) {
+                    let vn = a.m.volume.read(n);
+                    lm += vn * a.lm.read(n);
+                    mm += vn * a.mm.read(n);
+                }
+                e += 1;
+            }
+            *a.coef.out().add(c) = crate::turb::sgs_dynamic::coefficient(lm, mm, a.cmax);
+        }
+    }
+}
+
+/// The Lagrangian averages of cell `c` (Meneveau, Lund & Cabot 1996):
+/// the averages of the last step carried to the cell by one implicit
+/// upwind sweep, relaxed toward this step's L:M and M:M
+/// ([`crate::turb::sgs_dynamic::lagrangian`]), and the coefficient.
+pub struct SgsDynLagrangian;
+impl Entry for SgsDynLagrangian {
+    type Args = SgsDynArgs;
+    const NAME: &'static str = "sgs_dyn_lagrangian";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsDynArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            use crate::turb::sgs_dynamic::{coefficient, lagrangian, upwind};
+            let (lm, mm) = (a.lm.read(c), a.mm.read(c));
+            let (ilm, imm) = if a.first != 0 {
+                ((a.c0 * mm).max(0.0), mm)
+            } else {
+                let ni = a.m.n_interior as usize;
+                let (mut q, mut ql, mut qm) = (0.0, 0.0, 0.0);
+                let (lo, hi) = (
+                    a.m.cell_ptr.read(c) as usize,
+                    a.m.cell_ptr.read(c + 1) as usize,
+                );
+                let mut e = lo;
+                while e < hi {
+                    let (f, is_nb) = crate::unpack_face(a.m.cell_faces.read(e));
+                    if f < ni {
+                        // the volume flux into the cell
+                        let v = a.mass.read(f) / a.m.rho_face.read(f);
+                        let v = if is_nb { v } else { -v };
+                        if v > 0.0 {
+                            let n = if is_nb {
+                                a.m.owner.read(f)
+                            } else {
+                                a.m.neighbour.read(f)
+                            } as usize;
+                            q += v;
+                            ql += v * a.i_lm.read(n);
+                            qm += v * a.i_mm.read(n);
+                        }
+                    }
+                    e += 1;
+                }
+                let vol = a.m.volume.read(c);
+                let ilm = upwind(a.i_lm.read(c), q, ql, vol, a.dt);
+                let imm = upwind(a.i_mm.read(c), q, qm, vol, a.dt);
+                lagrangian(lm, mm, ilm, imm, a.delta.read(c), a.dt, a.theta)
+            };
+            *a.i_lm_new.out().add(c) = ilm;
+            *a.i_mm_new.out().add(c) = imm;
+            *a.coef.out().add(c) = coefficient(ilm, imm, a.cmax);
+        }
+    }
+}
+
+/// ν_sgs of cell `c` from the dynamic coefficient: C Δ² 𝒟(g)
+/// ([`crate::turb::sgs::operator`]), C clipped to [0, cmax].
+pub struct SgsDynCells;
+impl Entry for SgsDynCells {
+    type Args = SgsDynArgs;
+    const NAME: &'static str = "sgs_dyn_cells";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsDynArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let g = a.grad_u.v();
+            let t = [g.x.at(c), g.y.at(c), g.z.at(c)];
+            let d = a.delta.read(c);
+            let cf = a.coef.read(c).max(0.0).min(a.cmax);
+            *a.nu.out().add(c) = cf * d * d * crate::turb::sgs::operator(a.model as u32, &t);
         }
     }
 }
@@ -1908,6 +2307,17 @@ pub struct SstCellArgs {
     pub dw: Raw<f64>,
     /// Output 1 where the cap of ν_t/ν acted.
     pub capped: Raw<f64>,
+    /// Hybrid RANS-LES (step 37, LES3): [`crate::turb::hybrid::OFF`],
+    /// `DDES` or `IDDES`.
+    pub hyb_mode: u32,
+    /// Δ of DDES per cell (empty without a hybrid model).
+    pub hyb_delta: Raw<f64>,
+    /// The largest extent h_max per cell (IDDES).
+    pub hyb_hmax: Raw<f64>,
+    /// The smallest extent per cell (IDDES).
+    pub hyb_hmin: Raw<f64>,
+    /// Output: the LES-mode indicator per cell (empty: not written).
+    pub hyb_les: Raw<f64>,
 }
 
 /// The k-ω SST model per cell ([`crate::turb::sst::sst_cell`]).
@@ -1940,6 +2350,37 @@ impl Entry for SstCells {
                 },
             };
             let r = crate::turb::sst::sst_cell(&inp, &a.c, &a.o);
+            // hybrid RANS-LES: the destruction of k with l_hyb (LES3)
+            let fac = if a.hyb_mode != 0 && a.hyb_delta.len > 0 {
+                let hi = crate::turb::hybrid::HybridInputs {
+                    k: inp.k,
+                    w: inp.w,
+                    f1: r.f1,
+                    nu_t: r.nu_t,
+                    nu: inp.nu,
+                    d: inp.d,
+                    grad_u: inp.grad_u,
+                    delta: ld(a.hyb_delta.get(), c),
+                    h_max: if a.hyb_hmax.len > 0 {
+                        ld(a.hyb_hmax.get(), c)
+                    } else {
+                        ld(a.hyb_delta.get(), c)
+                    },
+                    h_min: if a.hyb_hmin.len > 0 {
+                        ld(a.hyb_hmin.get(), c)
+                    } else {
+                        ld(a.hyb_delta.get(), c)
+                    },
+                };
+                let (fac, les, _) =
+                    crate::turb::hybrid::destruction(a.hyb_mode, a.c.beta_star, &hi);
+                if a.hyb_les.len > 0 {
+                    *a.hyb_les.out().add(c) = les;
+                }
+                fac
+            } else {
+                1.0
+            };
             *a.nu_t.out().add(c) = r.nu_t;
             *a.f1.out().add(c) = r.f1;
             *a.pk.out().add(c) = r.pk;
@@ -1965,7 +2406,7 @@ impl Entry for SstCells {
                     r.su_k
                 };
                 *a.su_k.out().add(c) = su_k + ak.max(0.0);
-                *a.sp_k.out().add(c) = r.sp_k + ak.min(0.0) / k.max(1e-300);
+                *a.sp_k.out().add(c) = r.sp_k * fac + ak.min(0.0) / k.max(1e-300);
                 *a.su_w.out().add(c) = r.su_w + aw.max(0.0);
                 *a.sp_w.out().add(c) = r.sp_w + aw.min(0.0) / w.max(1e-300);
             }
@@ -4223,6 +4664,9 @@ pub struct TwoFluidEnergyArgs {
     pub alpha_d: [Raw<f64>; crate::twofluid::MAX_DISP],
     /// See `t_d`.
     pub u_d: [Raw3; crate::twofluid::MAX_DISP],
+    /// The pressure correction p′ of the solver per cell (Pa), into
+    /// [`TwoFluidEnergyCorrect`].
+    pub dp: Raw<f64>,
 }
 
 /// The density of the phase in cell `c` ([`crate::twofluid_energy::density`]).
@@ -4302,6 +4746,27 @@ impl Entry for TwoFluidEnergyStorage {
             let at = a.val.out().add(a.m.layout().pos(c, 0));
             let v = a.m.volume.read(c);
             *at += a.alpha.read(c).max(0.0) * a.psi.read(c) * v / (a.rho.read(c) * a.dt);
+        }
+    }
+}
+
+/// The volume source of the phase in cell `c` after the pressure
+/// correction p′ (`pc`): S − α ψ p′/(ρ Δt), the density linear in p′ as
+/// the storage on the diagonal held it, into `dalpha` and `src` (CV2: the
+/// fractions take the volume the corrected fluxes carry).
+pub struct TwoFluidEnergyCorrect;
+impl Entry for TwoFluidEnergyCorrect {
+    type Args = TwoFluidEnergyArgs;
+    const NAME: &'static str = "two_fluid_energy_correct";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidEnergyArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let v = a.m.volume.read(c);
+            let ds =
+                -a.alpha.read(c).max(0.0) * a.psi.read(c) * a.dp.read(c) / (a.rho.read(c) * a.dt);
+            *a.dalpha.out().add(c) = a.dalpha.read(c) + ds;
+            *a.src.out().add(c) = a.src.read(c) - v * ds;
         }
     }
 }
@@ -4520,6 +4985,9 @@ pub struct TwoFluidCavitationArgs {
     /// Out of [`TwoFluidCavitationNumber`]: the number density after the
     /// sub-step.
     pub number_new: Raw<f64>,
+    /// The pressure correction p′ of the solver per cell (Pa), into
+    /// [`TwoFluidCavitationCorrect`].
+    pub dp: Raw<f64>,
 }
 
 /// The rate of cavitation in cell `c` at the current pressure
@@ -4539,17 +5007,19 @@ impl Entry for TwoFluidCavitationRate {
             let (rv, rl) = (a.rho.read(c), a.rho_l.read(c));
             let alpha = a.alpha.read(c);
             let pv = cv::vapour_pressure(&a.cav, tl);
+            let alpha_l = a.alpha_l.read(c);
             let r = cv::rate(
                 &a.cav,
                 p,
                 pv,
                 alpha,
-                a.alpha_l.read(c),
+                alpha_l,
                 a.number.read(c),
                 rv,
                 rl,
                 a.dt,
             );
+            let r = cv::thermal_bound(&a.cav, r, p, tl, alpha_l, rl, a.liquid.cp, a.dt);
             let (ts, hfg) = cv::interface(&a.cav, tl, pv);
             // the vapour side of the interface: Nu_in k_g/d per area
             let hg = a.phase.nu_in * a.phase.k / r.d * r.area;
@@ -4562,6 +5032,54 @@ impl Entry for TwoFluidCavitationRate {
             *a.diag.out().add(c) = v * kappa * r.dgdp;
             *a.diam.out().add(c) = r.d;
             *a.src.out().add(c) = a.src.read(c) - v * r.gamma * kappa;
+            *a.qsu_l.out().add(c) = sul;
+            *a.qsp_l.out().add(c) = spl;
+            *a.qsu.out().add(c) = sug;
+            *a.qsp.out().add(c) = spg;
+        }
+    }
+}
+
+/// The rate of cell `c` after the pressure correction p′
+/// ([`crate::cavitation::corrected`]): Γ, Δt Γ/ρ_v, the continuity source
+/// and the heat sources of the rate that the pressure equation held, from
+/// the same inputs as [`TwoFluidCavitationRate`] (the pressure before the
+/// correction) and `pc`.
+pub struct TwoFluidCavitationCorrect;
+impl Entry for TwoFluidCavitationCorrect {
+    type Args = TwoFluidCavitationArgs;
+    const NAME: &'static str = "two_fluid_cavitation_correct";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidCavitationArgs) {
+        use crate::cavitation as cv;
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let p = a.p_base.read(c) + a.p.read(c);
+            let (tl, tg) = (a.t_l.read(c), a.t.read(c));
+            let (rv, rl) = (a.rho.read(c), a.rho_l.read(c));
+            let (alpha, alpha_l) = (a.alpha.read(c), a.alpha_l.read(c));
+            let pv = cv::vapour_pressure(&a.cav, tl);
+            let r = cv::rate(
+                &a.cav,
+                p,
+                pv,
+                alpha,
+                alpha_l,
+                a.number.read(c),
+                rv,
+                rl,
+                a.dt,
+            );
+            let r = cv::thermal_bound(&a.cav, r, p, tl, alpha_l, rl, a.liquid.cp, a.dt);
+            let g = cv::corrected(&a.cav, &r, a.dp.read(c), alpha, alpha_l, rv, a.dt);
+            let (ts, hfg) = cv::interface(&a.cav, tl, pv);
+            let hg = a.phase.nu_in * a.phase.k / r.d * r.area;
+            let (sul, spl, sug, spg) = cv::heat(g, ts, hfg, tl, tg, a.liquid.cp, a.phase.cp, hg);
+            let v = a.m.volume.read(c);
+            let kappa = 1.0 / rv - 1.0 / rl;
+            *a.gamma.out().add(c) = g;
+            *a.dalpha.out().add(c) = a.dt * g / rv;
+            *a.src.out().add(c) = a.src.read(c) - v * (g - r.gamma) * kappa;
             *a.qsu_l.out().add(c) = sul;
             *a.qsp_l.out().add(c) = spl;
             *a.qsu.out().add(c) = sug;
@@ -4695,7 +5213,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 85] = [
+pub const NAMES: [&str; 95] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -4781,6 +5299,16 @@ pub const NAMES: [&str; 85] = [
     TwoFluidCavitationDiagonal::NAME,
     TwoFluidCavitationSize::NAME,
     TwoFluidCavitationNumber::NAME,
+    TwoFluidCavitationCorrect::NAME,
+    TwoFluidEnergyCorrect::NAME,
+    BlendFaces::NAME,
+    SgsCells::NAME,
+    SgsFaces::NAME,
+    SgsDynInputs::NAME,
+    SgsDynGermano::NAME,
+    SgsDynLocal::NAME,
+    SgsDynLagrangian::NAME,
+    SgsDynCells::NAME,
 ];
 
 #[cfg(test)]
@@ -4836,10 +5364,269 @@ mod tests {
             size_of::<TwoFluidEnergyArgs>(),
             size_of::<TwoFluidCavitationArgs>(),
             size_of::<VofArgs>(),
+            size_of::<BlendFaceArgs>(),
+            size_of::<SgsArgs>(),
         ];
         for s in sizes {
             assert!(s + 8 <= 4096, "argument block of {s} bytes");
         }
+    }
+
+    /// The subgrid entries (LES6) give the kernel formula per cell and
+    /// the interpolated face viscosity, μ on a boundary face and μ_w where
+    /// the wall model sets one.
+    #[test]
+    fn subgrid_entries() {
+        use crate::turb::sgs;
+        let r = |v: &[f64]| Raw::<f64>::new(v.as_ptr() as u64, v.len());
+        let ru = |v: &[u32]| Raw::<u32>::new(v.as_ptr() as u64, v.len());
+        // two cells, the interior face 0 (owner 0, neighbour 1), the
+        // boundary face 1 of cell 1
+        let g = [
+            [[0.3, 1.2, -0.1], [0.2, -0.5, 0.4]],
+            [[0.1, 0.0, 0.7], [-0.3, 0.6, 0.2]],
+            [[-0.4, 0.5, 0.2], [0.1, -0.1, 0.3]],
+        ];
+        let comp = |i: usize, d: usize| [g[i][0][d], g[i][1][d]];
+        let gx: [[f64; 2]; 3] = [comp(0, 0), comp(0, 1), comp(0, 2)];
+        let gy: [[f64; 2]; 3] = [comp(1, 0), comp(1, 1), comp(1, 2)];
+        let gz: [[f64; 2]; 3] = [comp(2, 0), comp(2, 1), comp(2, 2)];
+        let r3 = |v: &[[f64; 2]; 3]| Raw3 {
+            x: r(&v[0]),
+            y: r(&v[1]),
+            z: r(&v[2]),
+        };
+        let (owner, neighbour) = ([0u32, 1], [1u32]);
+        let (weight, rho_face) = ([0.4, 1.0], [1.3, 1.1]);
+        let m = Mesh {
+            n_cells: 2,
+            n_faces: 2,
+            n_interior: 1,
+            owner: ru(&owner),
+            neighbour: ru(&neighbour),
+            weight: r(&weight),
+            rho_face: r(&rho_face),
+            ..Mesh::default()
+        };
+        let delta = [0.1, 0.2];
+        let mu = [1e-3, 2e-3];
+        let mut nu = [0.0; 2];
+        let mut out = [0.0; 2];
+        let mut a = SgsArgs {
+            m,
+            grad_u: RawGrad {
+                g: [r3(&gx), r3(&gy), r3(&gz)],
+            },
+            delta: r(&delta),
+            constant: 1.35,
+            model: u64::from(sgs::SIGMA),
+            nu: Raw::new(nu.as_mut_ptr() as u64, 2),
+            mu: r(&mu),
+            wall: Raw::EMPTY,
+            out: Raw::new(out.as_mut_ptr() as u64, 2),
+        };
+        for c in 0..2 {
+            // SAFETY: index c of arrays of length 2.
+            unsafe { SgsCells::run(c, &a) };
+            let t = [g[0][c], g[1][c], g[2][c]];
+            assert_eq!(nu[c], sgs::eddy_viscosity(sgs::SIGMA, 1.35, delta[c], &t));
+        }
+        assert!(nu[0] > 0.0 && nu[1] > 0.0);
+        for f in 0..2 {
+            // SAFETY: index f of arrays of length 2.
+            unsafe { SgsFaces::run(f, &a) };
+        }
+        assert_eq!(out[0], mu[0] + 1.3 * (0.4 * nu[0] + (1.0 - 0.4) * nu[1]));
+        assert_eq!(out[1], mu[1]);
+        let wall = [2.5];
+        a.wall = r(&wall);
+        // SAFETY: index 1 of arrays of length 2, the boundary face 0.
+        unsafe { SgsFaces::run(1, &a) };
+        assert_eq!(out[1], 2.5);
+    }
+
+    /// The entries of the dynamic procedure on three cells in a row
+    /// (0, 1, 2; faces 0 = (0, 1), 1 = (1, 2), boundary faces 2, 3): the
+    /// test filter of the middle cell is the mean of the three, its
+    /// Δ̂² = Δ² + 4 m with the second moment m = 2h²/3; the Lagrangian
+    /// start, the upwind sweep and ν = C Δ² 𝒟.
+    #[test]
+    fn dynamic_subgrid_entries() {
+        use crate::turb::{sgs, sgs_dynamic as dy};
+        let r = |v: &[f64]| Raw::<f64>::new(v.as_ptr() as u64, v.len());
+        let rm = |v: &mut [f64]| Raw::<f64>::new(v.as_mut_ptr() as u64, v.len());
+        let ru = |v: &[u32]| Raw::<u32>::new(v.as_ptr() as u64, v.len());
+        let h = 0.5;
+        // the velocity gradient per cell (rows ∇u_x, ∇u_y, ∇u_z)
+        let g: [[[f64; 3]; 3]; 3] = [
+            [[0.3, 1.2, -0.1], [0.2, -0.5, 0.4], [-0.4, 0.5, 0.2]],
+            [[0.1, 0.9, 0.7], [-0.3, 0.6, 0.2], [0.1, -0.1, 0.3]],
+            [[0.5, 0.2, 0.0], [0.4, -0.2, 0.1], [0.0, 0.3, -0.3]],
+        ];
+        let comp = |i: usize, d: usize| [g[0][i][d], g[1][i][d], g[2][i][d]];
+        let gr: [[[f64; 3]; 3]; 3] = [
+            [comp(0, 0), comp(0, 1), comp(0, 2)],
+            [comp(1, 0), comp(1, 1), comp(1, 2)],
+            [comp(2, 0), comp(2, 1), comp(2, 2)],
+        ];
+        let r3 = |v: &[[f64; 3]; 3]| Raw3 {
+            x: r(&v[0]),
+            y: r(&v[1]),
+            z: r(&v[2]),
+        };
+        let u = [[1.0, 1.1, 1.3], [0.2, -0.1, 0.05], [0.0, 0.4, -0.2]];
+        let xc = [[0.0, h, 2.0 * h], [0.0; 3], [0.0; 3]];
+        let (owner, neighbour) = ([0u32, 1, 0, 2], [1u32, 2]);
+        let cell_ptr = [0u32, 2, 4, 6];
+        let cell_faces = [
+            crate::pack_face(0, false),
+            crate::pack_face(2, false),
+            crate::pack_face(0, true),
+            crate::pack_face(1, false),
+            crate::pack_face(1, true),
+            crate::pack_face(3, false),
+        ];
+        let volume = [1.0; 3];
+        let rho_face = [1.0; 4];
+        // the volume flux 0.2 from cell 0 into cell 1, none on face 1
+        let mass = [0.2, 0.0, 0.0, 0.0];
+        let m = Mesh {
+            n_cells: 3,
+            n_faces: 4,
+            n_interior: 2,
+            periodic: 2,
+            owner: ru(&owner),
+            neighbour: ru(&neighbour),
+            cell_ptr: ru(&cell_ptr),
+            cell_faces: ru(&cell_faces),
+            volume: r(&volume),
+            rho_face: r(&rho_face),
+            cell_centroid: r3(&xc),
+            ..Mesh::default()
+        };
+        let delta = [h; 3];
+        let mut q = [[0.0f64; 3]; dy::N];
+        let mut out = [[0.0f64; 3]; 9];
+        let [lm, mm, ilm, imm, ilm_new, imm_new, coef, nu, _] = &mut out;
+        ilm.copy_from_slice(&[0.5, 0.01, 0.0]);
+        imm.copy_from_slice(&[1.0, 0.02, 0.0]);
+        let mut qr = [Raw::<f64>::EMPTY; dy::N];
+        for (k, x) in q.iter_mut().enumerate() {
+            qr[k] = rm(x);
+        }
+        let mut a = SgsDynArgs {
+            m,
+            grad_u: RawGrad {
+                g: [r3(&gr[0]), r3(&gr[1]), r3(&gr[2])],
+            },
+            u: r3(&u),
+            delta: r(&delta),
+            model: u64::from(sgs::SMAGORINSKY),
+            q: qr,
+            ratio2: 0.0,
+            lm: rm(lm),
+            mm: rm(mm),
+            i_lm: r(ilm),
+            i_mm: r(imm),
+            i_lm_new: rm(ilm_new),
+            i_mm_new: rm(imm_new),
+            mass: r(&mass),
+            dt: 0.1,
+            theta: 1.5,
+            first: 0,
+            c0: 0.0289,
+            cmax: f64::INFINITY,
+            coef: rm(coef),
+            nu: rm(nu),
+        };
+        for c in 0..3 {
+            // SAFETY: index c of arrays of length 3.
+            unsafe { SgsDynInputs::run(c, &a) };
+        }
+        // SAFETY: cell 1, its neighbours 0 and 2.
+        unsafe { SgsDynGermano::run(1, &a) };
+        let mut mean = [0.0; dy::N];
+        for c in 0..3 {
+            let v = dy::inputs(sgs::SMAGORINSKY, h, [u[0][c], u[1][c], u[2][c]], &g[c]);
+            for k in 0..dy::N {
+                mean[k] += v[k] / 3.0;
+            }
+        }
+        let (l, mmv) = dy::germano(sgs::SMAGORINSKY, &mean, h * h + 4.0 * (2.0 * h * h / 3.0));
+        assert!(
+            (lm[1] - l).abs() <= 1e-14 * l.abs().max(1e-30),
+            "{} {l}",
+            lm[1]
+        );
+        assert!((mm[1] - mmv).abs() <= 1e-14 * mmv, "{} {mmv}", mm[1]);
+        // a fixed ratio: Δ̂² = 4 Δ²
+        a.ratio2 = 4.0;
+        // SAFETY: as above.
+        unsafe { SgsDynGermano::run(1, &a) };
+        let (l2, _) = dy::germano(sgs::SMAGORINSKY, &mean, 4.0 * h * h);
+        assert!((lm[1] - l2).abs() <= 1e-14 * l2.abs().max(1e-30));
+        // the Lagrangian start: I_LM = c0 M:M, I_MM = M:M
+        lm[1] = 0.3;
+        mm[1] = 2.0;
+        a.first = 1;
+        // SAFETY: as above.
+        unsafe { SgsDynLagrangian::run(1, &a) };
+        assert_eq!((ilm_new[1], imm_new[1]), (0.0289 * 2.0, 2.0));
+        assert_eq!(coef[1], 0.0289);
+        // the upwind sweep: the volume flux 0.2 from cell 0, dt 0.1
+        a.first = 0;
+        // SAFETY: as above.
+        unsafe { SgsDynLagrangian::run(1, &a) };
+        let up_lm = dy::upwind(0.01, 0.2, 0.2 * 0.5, 1.0, 0.1);
+        let up_mm = dy::upwind(0.02, 0.2, 0.2 * 1.0, 1.0, 0.1);
+        let (el, em) = dy::lagrangian(0.3, 2.0, up_lm, up_mm, h, 0.1, 1.5);
+        assert_eq!((ilm_new[1], imm_new[1]), (el, em));
+        assert_eq!(coef[1], dy::coefficient(el, em, f64::INFINITY));
+        // the local average over the stencil
+        lm.copy_from_slice(&[0.1, 0.3, -0.1]);
+        mm.copy_from_slice(&[1.0, 2.0, 1.0]);
+        a.cmax = 0.05;
+        // SAFETY: as above.
+        unsafe { SgsDynLocal::run(1, &a) };
+        assert_eq!(coef[1], 0.05);
+        a.cmax = f64::INFINITY;
+        // SAFETY: as above.
+        unsafe { SgsDynLocal::run(1, &a) };
+        assert!((coef[1] - 0.3 / 4.0).abs() < 1e-15);
+        // ν = C Δ² 𝒟 with C clipped
+        coef.copy_from_slice(&[0.02, -1.0, 9.0]);
+        a.cmax = 0.04;
+        for c in 0..3 {
+            // SAFETY: index c of arrays of length 3.
+            unsafe { SgsDynCells::run(c, &a) };
+            let e = coef[c].clamp(0.0, 0.04) * h * h * sgs::operator(sgs::SMAGORINSKY, &g[c]);
+            assert_eq!(nu[c], e);
+        }
+        assert_eq!(nu[1], 0.0);
+    }
+
+    /// Every entry is in [`NAMES`]: the CUDA backend loads the entry
+    /// points by these names, so an entry left out fails only when a GPU
+    /// run launches it (D174's `blend_faces` was missing until LES6).
+    #[test]
+    fn every_entry_has_its_name() {
+        let src = include_str!("entry.rs");
+        let names = &src[src.find("pub const NAMES").unwrap()..];
+        let names = &names[..names.find("];").unwrap()];
+        let mut count = 0;
+        for line in src.lines() {
+            if let Some(rest) = line.strip_prefix("impl Entry for ") {
+                let entry = rest.trim_end_matches(" {").trim();
+                count += 1;
+                assert!(
+                    names
+                        .lines()
+                        .any(|l| l.trim().strip_suffix("::NAME,") == Some(entry)),
+                    "{entry} is not in NAMES"
+                );
+            }
+        }
+        assert_eq!(count, NAMES.len());
     }
 
     /// The layout the PTX entries see: 64-bit addresses and lengths, 8-byte
@@ -4911,7 +5698,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 85);
+        assert_eq!(NAMES.len(), 95);
         // the elliptic-blending helpers: out += |v|², out3 = s v
         let (vx, vy, vz) = ([1.0, 0.0], [2.0, -3.0], [2.0, 4.0]);
         let s = [0.5, -2.0];

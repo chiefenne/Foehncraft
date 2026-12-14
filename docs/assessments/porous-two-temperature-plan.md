@@ -254,6 +254,13 @@ exchange are pointwise kernels; the extended matrix uses the existing device
 path of the energy equation. Ranks and GPU come in PM5, after the serial
 stages (Q2).
 
+The GPU for porous flow without the energy equation and for regions of one
+temperature (`effective_conductivity`, D402) came early, with stage HP9 of
+the heat pipes (2026-12-13): the sink is added on the host to the device
+matrix once per outer iteration, the same code on every device. PM5 keeps
+the GPU for the two-temperature matrix (POR002 refuses it until then), the
+ranks, and device kernels for the sink.
+
 ## 10. Verification and validation (D278)
 
 Exact or analytic, no other solver:
@@ -332,6 +339,27 @@ account of its own in the heat balance. V3, V4 (Schumann, second order,
 housing (D274), variable density, frozen-flow march, CHT restart of the
 matrix (PM3); the benchmark against a segregated loop was not run, the
 monolithic system converges in one solve per outer iteration.
+
+**PM3 as built (407p, 2026-12-12).** The default heat transfer of a
+honeycomb with `length` is the mean Nusselt number of the developing
+laminar flow over one brick (Q1), per matrix row from the superficial mass
+flux along the channels (from the face mass fluxes of the energy mesh), the
+channel Reynolds number ρ u d_h/(ε μ) and the Prandtl number of the gas,
+by the asymptotic model of Muzychka & Yovanovich (2004): Lévêque and
+fully developed (2.98) blended, plus the flat-plate term of the developing
+velocity (`development = "simultaneous"`, default) or without it
+(`"thermal"`). The brick of section 2 at Re 430 takes about 4.0. A
+Nusselt table (`table`) gives Nu_m(Re[, T]); cells outside its range hold
+the end value and the run warns (POR004), because a refusal would stop
+every run whose stack starts at rest. The matrix conducts into solid
+regions (D274, porous–solid), the frozen-flow march (D118) runs with a
+porous matrix with or without solids, a conjugate restart carries the
+matrix, and `storage = { hot, cold }` gives the outputs of D275 in
+`storage.csv` and `result.json`. Not built in PM3: the friction table
+(PM4 with the pipeline), K_c/K_e as face jumps, a density that follows T
+beside a matrix with a temperature of its own, cycle efficiency of
+charge–discharge cycles. Gallery 407p: the 3D stack of Q4 (2 × 2 × 5
+bricks, refractory housing, two plenums with ducts).
 
 ## 13. Questions and answers
 

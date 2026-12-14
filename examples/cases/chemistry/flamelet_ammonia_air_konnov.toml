@@ -1,0 +1,29 @@
+# A freely propagating stoichiometric ammonia-air flame (stage F2): the
+# one-dimensional flamelet solver with the Lund hydrogen-ammonia model
+# (konnov-nh3, 35 species, 346 reactions, CC BY 4.0) and mixture-averaged
+# diffusion.
+#
+#   cargo run --release -p foehncraft-cli -- chemistry flamelet examples/cases/chemistry/flamelet_ammonia_air_konnov.toml
+#
+# 298 K, 1 atm, phi = 1. Measured: 6 to 7 cm/s at phi = 1 and about 7 cm/s
+# at the peak near phi = 1.1 (the measurements gathered in the review of
+# laminar burning velocities of ammonia flames, Energies 18 (2025) 6000,
+# CC BY: spherical flames, heat flux burners). The band below is the
+# measured range widened by 1 cm/s each side: ammonia burns about thirty
+# times slower than hydrogen, so its flame is thick (about 3 mm) and wide
+# domains are needed.
+
+[flamelet]
+mechanism = "konnov-nh3"
+kind = "free"
+pressure = 101325.0
+temperature = 298.0
+equivalence_ratio = 1.0
+fuel = { NH3 = 1.0 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+width = 0.06
+speed_guess = 0.07
+
+[flamelet.check]
+flame_speed = [0.05, 0.08]
+element_drift = 1e-6

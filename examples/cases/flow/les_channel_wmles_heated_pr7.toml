@@ -1,0 +1,106 @@
+# Wall-modelled large-eddy simulation of a heated plane channel at
+# Re_tau ≈ 1000 and Pr = 7 (step 37, the thermal wall model with the
+# integrated wall layer D173 and the high-Pr turbulent Prandtl number D172):
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_channel_wmles_heated_pr7.toml
+#
+# les_channel_wmles_heated_re1000.toml with a liquid-like Pr = 7 (k ten times
+# smaller). At high Pr the conductive sublayer is far thinner than the wall
+# cell (y⁺ ≈ 40 against y⁺ ≈ 4 at Pr 7), so molecular conduction at the
+# wall face carries about 17 % of the heat. The wall model integrates the
+# wall layer of Steiner & Irrenfried (2019) from the wall to the exchange
+# point (`wall_function = "integrated"`) with the modified Kays–Crawford
+# Pr_t (`turbulent_prandtl_model = "kays-crawford-hp"`, wall value 1.68 at
+# Pr 10). Q = 50.8 W/m³ gives T_τ = 1 K at Dean's u_τ, so T − T_w is T⁺;
+# its log layer is about 2.12 ln y⁺ + 40.9 (Kader). 3200 steps, about 30
+# minutes on one core.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [0.0, 0.0, 0.0]
+upper = [6.283185307179586, 2.0, 3.141592653589793]
+cells = [32, 24, 24]
+
+[fluid]
+density = 1.0
+viscosity = 5.0e-5
+specific_heat = 1000.0
+conductivity = 0.007142857142857143  # Pr = μ c_p/k = 7
+temperature = 300.0
+operating_pressure = 100000.0
+
+[energy]
+source = 50.8                       # W/m³: q_w = 50.8 W/m² per wall
+# the thermal law of the wall: Kader's T⁺ from the log layer (y⁺ ≈ 1000)
+initial = "300 + 2.12*log(1 + 1016*(1 - abs(y - 1))) + 40.91"
+wall_function = "integrated"
+turbulent_prandtl_model = "kays-crawford-hp"
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+mass_flow = 6.283185307179586       # U_b = 1 over the 2 × π section
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 300.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 300.0
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+
+[initial]
+# a bulk profile with streaks (in z) and streamwise vortices
+velocity = [
+  "1.2*(1 - (y-1)^8) + 0.35*(1 - (y-1)^2)*sin(4*z)*cos(x) + 0.1*sin(3*x)*sin(2*z)*(1-(y-1)^2)",
+  "0.15*(1 - (y-1)^2)^2*sin(x)*sin(2*z) + 0.05*sin(2*x)*cos(3*z)*(1-(y-1)^2)^2",
+  "0.25*(1 - (y-1)^2)*cos(4*z)*sin(x) - 0.1*(y-1)*cos(2*x)*sin(z)*(1-(y-1)^2)",
+]
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+correctors = 2
+rhie_chow = "transient"
+
+[solver.pressure]
+tolerance = 1e-7
+
+[solver.momentum]
+tolerance = 1e-8
+scheme = "central"
+kinetic_energy_preserving = true
+
+[les]
+model = "sigma"
+
+[les.wall_model]
+exchange_layer = 3          # the exchange point in the third cell from the wall
+
+[time]
+scheme = "crank-nicolson"
+time_step = 0.05
+end_time = 160.0
+
+[balance]
+every = 25
+
+[output]
+vtkhdf = true
+wall_csv = false
+derived = ["q-criterion", "vorticity"]
+
+[output.statistics]
+start = 80.0
+homogeneous = ["x", "z"]
+spectra = true

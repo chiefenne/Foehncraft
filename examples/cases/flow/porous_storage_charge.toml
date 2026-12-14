@@ -62,7 +62,9 @@ kind = "porous"
 zones = ["stack"]
 axes = [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]
 [regions.stack.porous]
-honeycomb = { channel = 6.9e-3, pitch = 13.6e-3, length = 0.15 }
+# nusselt = 2.98 keeps the fully developed value of gallery 275; left out,
+# `length` gives the developing flow per brick (D273, PM3; about 3.1 here)
+honeycomb = { channel = 6.9e-3, pitch = 13.6e-3, length = 0.15, nusselt = 2.98 }
 solid = "ceramic"
 source = "square channels of laminar duct flow, Shah & London 1978"
 

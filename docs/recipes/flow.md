@@ -719,7 +719,7 @@ Kader and Pr_t = 0.85.
 diffusivity = 1.4084507042253522e-5   # ν/Pr, Pr = 0.71
 turbulent_prandtl = 0.85              # constant model
 # turbulent_prandtl_model = "kays-crawford"   # raises Pr_t near walls, for low Pr
-wall_function = "kader"               # "jayatilleke" (log region) or "none"
+wall_function = "kader"               # "jayatilleke" (log region), "integrated" (D173, high Pr) or "none"
 
 [boundary.plate.scalar.theta]
 value = 1.0                           # or flux = q (K m/s: q_w/(ρ c_p))

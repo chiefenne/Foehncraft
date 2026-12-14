@@ -65,6 +65,16 @@ pub struct StatisticsSection {
     /// (√var + |mean|) is `sufficient` also when the batch means are
     /// correlated (0: the test of the batch means alone).
     pub tolerance: f64,
+    /// The homogeneous directions (step 37, LES2): the field moments are
+    /// also averaged over them into `statistics_profile.csv`, a profile
+    /// along the other directions (a channel: `["x", "z"]`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub homogeneous: Vec<crate::homogeneous::Axis>,
+    /// With `homogeneous`: the energy spectra and two-point correlations of
+    /// the velocity along each homogeneous direction
+    /// (`statistics_spectra_<axis>.csv`, `statistics_correlation_<axis>.csv`;
+    /// lines of equally spaced cells).
+    pub spectra: bool,
 }
 
 impl Default for StatisticsSection {
@@ -76,6 +86,8 @@ impl Default for StatisticsSection {
             phase_period: None,
             phase_bins: 24,
             tolerance: 1e-3,
+            homogeneous: Vec::new(),
+            spectra: false,
         }
     }
 }
@@ -111,6 +123,24 @@ impl StatisticsSection {
                 "[output.statistics] phase_bins must be at least 1"
             );
         }
+        let mut h = self.homogeneous.clone();
+        h.sort();
+        h.dedup();
+        crate::need!(
+            h.len() == self.homogeneous.len() && h.len() < 3,
+            CASE_RANGE,
+            "[output.statistics] homogeneous: one or two different directions of \"x\", \"y\", \"z\""
+        );
+        crate::need!(
+            !self.spectra || !h.is_empty(),
+            CASE_INCONSISTENT,
+            "[output.statistics] spectra = true needs the homogeneous directions (`homogeneous`)"
+        );
+        crate::need!(
+            h.is_empty() || self.fields,
+            CASE_INCONSISTENT,
+            "[output.statistics] homogeneous averages the field moments and needs fields = true"
+        );
         if let Some(s) = self.start {
             crate::need!(
                 s.is_finite(),
@@ -274,6 +304,12 @@ pub struct StatisticsSummary {
     /// The cell fields of `statistics.vtkhdf`, when written.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<String>,
+    /// The points of `statistics_profile.csv` (step 37, LES2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<usize>,
+    /// The directions of the spectra (step 37, LES2).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub spectra: Vec<String>,
 }
 
 /// The samples of the monitored series after the start of the averaging.
@@ -441,6 +477,8 @@ impl Series {
             batches,
             series,
             fields: Vec::new(),
+            profile: None,
+            spectra: Vec::new(),
         }
     }
 
@@ -484,9 +522,11 @@ pub(crate) fn finish<F: FnMut(&str)>(
     start: f64,
     series: &Series,
     fields: Option<&FieldMoments>,
+    spectra: &[crate::homogeneous::Spectra],
     out: &std::path::Path,
     name: &str,
     mesh: &foehncraft_mesh::Mesh,
+    geo: &foehncraft_mesh::Geometry,
     at: (usize, f64),
     lg: &mut crate::case::Log<F>,
     warnings: &mut Vec<crate::diag::Diagnostic>,
@@ -540,6 +580,56 @@ pub(crate) fn finish<F: FnMut(&str)>(
         );
         lg.warn(&format!("{}: {m}", crate::diag::STAT_WINDOW));
         warnings.push(crate::diag::Diagnostic::new(crate::diag::STAT_WINDOW, m));
+    }
+    // over the homogeneous directions (step 37, LES2)
+    if let Some(f) = fields.filter(|_| !cfg.homogeneous.is_empty()) {
+        let keep: Vec<usize> = (0..3)
+            .filter(|d| !cfg.homogeneous.iter().any(|a| a.index() == *d))
+            .collect();
+        let cent = &geo.cell_centroid[..mesh.n_cells];
+        let (group, coords) = crate::homogeneous::groups(cent, &keep);
+        let axes: Vec<&str> = keep.iter().map(|&d| ["x", "y", "z"][d]).collect();
+        let (head, rows) = crate::homogeneous::profile(
+            f,
+            &geo.cell_volume[..mesh.n_cells],
+            &group,
+            &coords,
+            &axes,
+        );
+        let mut text = pre("statistics_profile", &head);
+        for r in rows {
+            text.push_str(&r);
+            text.push('\n');
+        }
+        std::fs::write(out.join("statistics_profile.csv"), text)?;
+        sum.profile = Some(coords.len());
+        lg.note(&format!(
+            "profile over the homogeneous directions: {} points (statistics_profile.csv)",
+            coords.len()
+        ));
+    }
+    for sp in spectra {
+        let ((h1, r1), (h2, r2)) = sp.tables();
+        let a = sp.axis.name();
+        for (kind, head, rows) in [
+            ("statistics_spectra", h1, r1),
+            ("statistics_correlation", h2, r2),
+        ] {
+            let mut text = pre(kind, &head);
+            for r in rows {
+                text.push_str(&r);
+                text.push('\n');
+            }
+            std::fs::write(out.join(format!("{kind}_{a}.csv")), text)?;
+        }
+        sum.spectra.push(a.to_string());
+    }
+    if !spectra.is_empty() {
+        lg.note(&format!(
+            "spectra and two-point correlations along {} (statistics_spectra_*.csv, \
+             statistics_correlation_*.csv)",
+            sum.spectra.join(", ")
+        ));
     }
     if let Some(f) = fields {
         let data = f.datasets();

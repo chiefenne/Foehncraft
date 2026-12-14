@@ -36,6 +36,19 @@
 //! the mean free path λ of the gas. Negative rates (a sub-saturated gas, or
 //! the Kelvin term of a small droplet) evaporate the fog.
 //!
+//! **Nuclei** (stage C6). A droplet on a nucleus of dry radius r_d and
+//! hygroscopicity κ has the equilibrium saturation of κ-Köhler theory
+//! (Petters and Kreidenweis 2007), S_eq = exp(a/r) (r³ − r_d³)/(r³ −
+//! r_d³ + κ r_d³), which replaces exp(a/r) in the growth law ([`raoult`]); its
+//! critical point, in the dilute form, r_c = √(3κ r_d³/a), ln S_c =
+//! √(4a³/(27 κ r_d³)) ([`kohler_critical`]), so at S the nuclei above
+//! r_d = (4a³/(27 κ ln²S))^(1/3) are activated ([`kohler_dry_radius`]).
+//! Insoluble particles (κ = 0) of contact angle θ nucleate a droplet when
+//! the heterogeneous rate of Fletcher (1958), with the barrier of the
+//! homogeneous one times f(cos θ, R/r*)/2 ([`fletcher`]), reaches one
+//! event per particle and second ([`fletcher_dry_radius`]). The dry radii
+//! of a population are log-normal ([`LogNormal`]).
+//!
 //! **Moments.** The fog is the number density n(r) per unit volume; its
 //! moments μ_k = ∫ r^k n dr, k = 0 … 2N − 1, carry N quadrature nodes
 //! (Wheeler 1974; the quadrature method of moments of McGraw 1997). The
@@ -126,6 +139,13 @@ pub struct FogInput {
     pub model: u32,
     /// Factor on J (1: the theory).
     pub factor: f64,
+    /// Mean dry volume of the nucleus of a droplet, as r_d³ (m³ over
+    /// 4π/3; fog track C6): the insoluble and soluble core, which holds no
+    /// water. 0 for droplets of homogeneous nucleation.
+    pub core: f64,
+    /// Mean hygroscopic part of the nucleus of a droplet, κ r_d³ (m³ over
+    /// 4π/3; C6): the Raoult term of κ-Köhler theory. 0 without solute.
+    pub solute: f64,
 }
 
 /// The nucleation of [`nucleation`].
@@ -202,7 +222,239 @@ pub fn growth(i: &FogInput, r: f64) -> f64 {
     let f = fuchs_sutugin(i.lambda / r);
     // the Kelvin exponent of a cluster below a few molecules is huge: cap it
     let kelvin = (a / r).min(50.0).exp_of();
-    (s - kelvin) / ((fk + fd) / f) / r
+    (s - kelvin * raoult(r, i.core, i.solute)) / ((fk + fd) / f) / r
+}
+
+/// The Raoult factor of κ-Köhler theory (Petters and Kreidenweis 2007) of
+/// a droplet of radius `r` on a nucleus of dry volume `core` (r_d³) whose
+/// hygroscopic part is `solute` (κ r_d³): the water activity
+/// (r³ − r_d³)/(r³ − r_d³ + κ r_d³); 1 without a nucleus, 0 for a droplet
+/// no larger than its core (it can only take water up).
+#[inline]
+pub fn raoult(r: f64, core: f64, solute: f64) -> f64 {
+    if !(core > 0.0 || solute > 0.0) {
+        return 1.0;
+    }
+    let wet = (r * r * r - core).max(0.0);
+    if wet + solute > 0.0 {
+        wet / (wet + solute)
+    } else {
+        0.0
+    }
+}
+
+/// The critical point of κ-Köhler theory for a droplet with the Kelvin
+/// term `a` = 2σ/(ρ_l R_v T) (m) on a nucleus of hygroscopic part
+/// `solute` = κ r_d³ (m³), in the dilute form ln S_eq = a/r − κ r_d³/r³:
+/// the critical radius r_c = √(3 κ r_d³/a) and ln S_c = √(4a³/(27 κ r_d³)).
+/// Returns (r_c, ln S_c); (0, ∞) without solute.
+#[inline]
+pub fn kohler_critical(a: f64, solute: f64) -> (f64, f64) {
+    if !(solute > 0.0) || !(a > 0.0) {
+        return (0.0, f64::INFINITY);
+    }
+    (
+        (3.0 * solute / a).sqrt_of(),
+        (4.0 * a * a * a / (27.0 * solute)).sqrt_of(),
+    )
+}
+
+/// The smallest dry radius of the nuclei of hygroscopicity `kappa` that
+/// are activated at the saturation ratio `s` (κ-Köhler, the inverse of
+/// [`kohler_critical`]): r_d = (4a³/(27 κ ln² S))^(1/3); ∞ at S ≤ 1.
+#[inline]
+pub fn kohler_dry_radius(a: f64, kappa: f64, s: f64) -> f64 {
+    if !(s > 1.0) || !(kappa > 0.0) || !(a > 0.0) {
+        return f64::INFINITY;
+    }
+    let ln_s = s.ln_of();
+    cbrt(4.0 * a * a * a / (27.0 * kappa * ln_s * ln_s))
+}
+
+/// The Kelvin term a = 2σ/(ρ_l R_v T) (m) of the state `i`.
+#[inline]
+pub fn kelvin_length(i: &FogInput) -> f64 {
+    2.0 * i.sigma / (i.rho_l * (R / i.m_v) * i.t)
+}
+
+/// The fraction of the homogeneous barrier left by heterogeneous
+/// nucleation on a sphere (Fletcher 1958), f(m, x)/2 with m = cos θ of the
+/// contact angle θ and x = R/r* the radius of the particle over the
+/// critical radius:
+/// f = 1 + ((1 − m x)/g)³ + x³ (2 − 3φ + φ³) + 3 m x² (φ − 1),
+/// g = √(1 + x² − 2 m x), φ = (x − m)/g; 1 for a non-wetting particle
+/// (m = −1), 0 for a wetting one (m = 1), (2 + m)(1 − m)²/4 on a flat
+/// surface. The cancelling terms are written with φ − 1 =
+/// (m² − 1)/(g (x − m + g)) and 2 − 3φ + φ³ = (φ − 1)² (φ + 2).
+#[inline]
+pub fn fletcher(m: f64, x: f64) -> f64 {
+    let m = m.clamp(-1.0, 1.0);
+    let x = x.max(0.0);
+    if m >= 1.0 {
+        // a wetting particle: no barrier once it is larger than r* (the
+        // Kelvin limit), the homogeneous one below
+        return if x > 1.0 { 0.0 } else { 1.0 };
+    }
+    // m < 1: g > |x − m|, so g > 0 and x − m + g > 0
+    let g = (1.0 + x * x - 2.0 * m * x).sqrt_of();
+    let p1 = (m * m - 1.0) / (g * (x - m + g));
+    let phi = 1.0 + p1;
+    let u = (1.0 - m * x) / g;
+    let f = 1.0 + u * u * u + x * x * x * p1 * p1 * (phi + 2.0) + 3.0 * m * x * x * p1;
+    (0.5 * f).clamp(0.0, 1.0)
+}
+
+/// Kinetic prefactor of heterogeneous nucleation on a surface (1/(m² s)):
+/// the order of magnitude of the monomer flux times the adsorbed monomers
+/// (Pruppacher and Klett 1997, chapter 9). The threshold it gives is
+/// insensitive to it (the barrier enters through an exponential).
+pub const HETEROGENEOUS_PREFACTOR: f64 = 1e29;
+
+/// The smallest radius of insoluble particles with the contact angle cos
+/// `m` that nucleate a droplet at the state `i` within about a second
+/// (Fletcher 1958): 4π R² K exp(−ΔG*_hom f(m, R/r*)/(2kT)) ≥ 1/s, found
+/// by bisection in ln R between 1 nm and 100 µm. ∞ when none of them does
+/// (S ≤ 1 or the barrier too high), 0 when all do.
+pub fn fletcher_dry_radius(i: &FogInput, m: f64) -> f64 {
+    let s = if i.p_sat > 0.0 { i.p_v / i.p_sat } else { 0.0 };
+    if s <= 1.0 || i.sigma <= 0.0 {
+        return f64::INFINITY;
+    }
+    let kt = K_B * i.t;
+    let m1 = i.m_v / N_A;
+    let v1 = m1 / i.rho_l;
+    let s1 = cbrt(36.0 * core::f64::consts::PI) * cbrt(v1 * v1);
+    let theta = i.sigma * s1 / kt;
+    let ln_s = s.ln_of();
+    let barrier = 4.0 * theta * theta * theta / (27.0 * ln_s * ln_s);
+    let r_star = 2.0 * i.sigma * v1 / (kt * ln_s);
+    // ln of the nucleation events per particle and second at radius e^l
+    let excess = |l: f64| {
+        let r = l.exp_of();
+        (4.0 * core::f64::consts::PI * r * r * HETEROGENEOUS_PREFACTOR).ln_of()
+            - barrier * fletcher(m, r / r_star)
+    };
+    let (mut lo, mut hi) = ((1e-9f64).ln_of(), (1e-4f64).ln_of());
+    if excess(hi) < 0.0 {
+        return f64::INFINITY;
+    }
+    if excess(lo) >= 0.0 {
+        return 0.0;
+    }
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if excess(mid) >= 0.0 {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    hi.exp_of()
+}
+
+/// The error function after Abramowitz and Stegun (1964), 7.1.26
+/// (|error| < 1.5·10⁻⁷), with the in-house exp.
+#[inline]
+pub fn erf(x: f64) -> f64 {
+    let s = if x < 0.0 { -1.0 } else { 1.0 };
+    let x = x.abs();
+    let t = 1.0 / (1.0 + 0.327_591_1 * x);
+    let y = t
+        * (0.254_829_592
+            + t * (-0.284_496_736
+                + t * (1.421_413_741 + t * (-1.453_152_027 + t * 1.061_405_429))));
+    s * (1.0 - y * (-x * x).exp_of())
+}
+
+/// A log-normal number distribution of dry radii: median `r_g` (m) and
+/// geometric standard deviation `sigma_g` (≥ 1; 1 is one size).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LogNormal {
+    /// Median radius (m).
+    pub r_g: f64,
+    /// Geometric standard deviation (-).
+    pub sigma_g: f64,
+}
+
+impl LogNormal {
+    fn ln_sg(&self) -> f64 {
+        self.sigma_g.max(1.0).ln_of()
+    }
+
+    /// The fraction of the k-th moment below radius `r` (k = 0: number,
+    /// 3: volume): ½ erfc(−(ln(r/r_g) − k ln²σ)/(√2 ln σ)); a step at r_g
+    /// for one size.
+    pub fn below(&self, r: f64, k: usize) -> f64 {
+        if !(r > 0.0) {
+            return 0.0;
+        }
+        if r == f64::INFINITY {
+            return 1.0;
+        }
+        let ls = self.ln_sg();
+        let z = (r / self.r_g).ln_of();
+        if ls < 1e-9 {
+            return if z >= 0.0 { 1.0 } else { 0.0 };
+        }
+        let u = (z - k as f64 * ls * ls) / (core::f64::consts::SQRT_2 * ls);
+        0.5 * (1.0 + erf(u))
+    }
+
+    /// The mean r³ of all its particles: r_g³ exp(4.5 ln²σ).
+    pub fn mean_r3(&self) -> f64 {
+        let ls = self.ln_sg();
+        self.r_g * self.r_g * self.r_g * (4.5 * ls * ls).exp_of()
+    }
+
+    /// The radius below which the fraction `f` of the number lies (the
+    /// inverse of [`Self::below`] for k = 0, by bisection in ln r over
+    /// ±8 ln σ); r_g for one size.
+    pub fn radius_at(&self, f: f64) -> f64 {
+        let ls = self.ln_sg();
+        if ls < 1e-9 {
+            return self.r_g;
+        }
+        if f <= 0.0 {
+            return 0.0;
+        }
+        if f >= 1.0 {
+            return f64::INFINITY;
+        }
+        let l0 = self.r_g.ln_of();
+        let (mut lo, mut hi) = (l0 - 8.0 * ls, l0 + 8.0 * ls);
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if self.below(mid.exp_of(), 0) < f {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        (0.5 * (lo + hi)).exp_of()
+    }
+
+    /// The mean r³ of the particles with radii between `lo` and `hi`; for
+    /// a slice that holds no number, the cube of its geometric middle.
+    pub fn mean_r3_between(&self, lo: f64, hi: f64) -> f64 {
+        let ls = self.ln_sg();
+        if ls < 1e-9 {
+            return self.r_g * self.r_g * self.r_g;
+        }
+        let n = self.below(hi, 0) - self.below(lo, 0);
+        let v = self.below(hi, 3) - self.below(lo, 3);
+        if n > 1e-9 && v > 0.0 {
+            self.mean_r3() * v / n
+        } else {
+            let a = if lo > 0.0 { lo } else { hi.min(self.r_g) };
+            let b = if hi < f64::INFINITY {
+                hi
+            } else {
+                lo.max(self.r_g)
+            };
+            let r = (a * b).sqrt_of();
+            r * r * r
+        }
+    }
 }
 
 /// Most quadrature nodes.
@@ -409,6 +661,8 @@ mod tests {
             lambda: 68e-9,
             model: model::SELF_CONSISTENT,
             factor: 1.0,
+            core: 0.0,
+            solute: 0.0,
         }
     }
 
@@ -600,5 +854,162 @@ mod tests {
         let expect3 = nuc.j * (BIRTH_RADIUS * nuc.r_crit).powi(3) + 3.0 * 1e9 * 1e-12 * g;
         assert!((s[3] / expect3 - 1.0).abs() < 1e-12);
         assert!(g > 0.0);
+    }
+}
+
+#[cfg(test)]
+mod nuclei_tests {
+    use super::*;
+    use crate::evaporation::water;
+
+    fn air(t: f64, s: f64) -> FogInput {
+        let p_sat = water::saturation_pressure(t);
+        FogInput {
+            t,
+            p_v: s * p_sat,
+            p_sat,
+            sigma: water_surface_tension(t),
+            rho_l: 998.0,
+            m_v: water::MOLAR_MASS,
+            latent: 2.45e6,
+            k_g: 0.026,
+            diff: 2.5e-5,
+            lambda: 68e-9,
+            model: model::SELF_CONSISTENT,
+            factor: 1.0,
+            core: 0.0,
+            solute: 0.0,
+        }
+    }
+
+    #[test]
+    fn erf_meets_its_table() {
+        // Abramowitz and Stegun, table 7.1
+        for (x, e) in [
+            (0.0, 0.0),
+            (0.5, 0.520_499_877_8),
+            (1.0, 0.842_700_792_9),
+            (2.0, 0.995_322_265_0),
+        ] {
+            assert!((erf(x) - e).abs() < 2e-7, "{x}");
+            assert!((erf(-x) + e).abs() < 2e-7, "{x}");
+        }
+    }
+
+    #[test]
+    fn fletcher_has_its_limits() {
+        // no particle, or a non-wetting one: the homogeneous barrier
+        assert!((fletcher(0.5, 0.0) - 1.0).abs() < 1e-12);
+        assert!((fletcher(-1.0, 3.0) - 1.0).abs() < 1e-12);
+        // a flat surface: (2 + m)(1 − m)²/4
+        for m in [-0.5, 0.0, 0.5, 0.9] {
+            let flat = (2.0 + m) * (1.0 - m) * (1.0 - m) / 4.0;
+            assert!(
+                (fletcher(m, 1e6) - flat).abs() < 1e-5,
+                "{m}: {} {flat}",
+                fletcher(m, 1e6)
+            );
+        }
+        // a wetting particle: no barrier once larger than r*
+        assert_eq!(fletcher(1.0, 2.0), 0.0);
+        assert_eq!(fletcher(1.0, 0.5), 1.0);
+        // larger particles lower the barrier
+        let mut last = 1.0;
+        for x in [0.1, 0.5, 1.0, 2.0, 10.0] {
+            let f = fletcher(0.7, x);
+            assert!(f <= last + 1e-15 && f > 0.0);
+            last = f;
+        }
+    }
+
+    #[test]
+    fn kohler_critical_point_is_the_maximum_of_the_equilibrium_curve() {
+        let i = air(293.15, 1.0);
+        let a = kelvin_length(&i);
+        let (kappa, rd) = (0.6, 50e-9);
+        let core = rd * rd * rd;
+        let (rc, ln_sc) = kohler_critical(a, kappa * core);
+        // the maximum of ln S_eq(r) on a fine grid
+        let mut best = (0.0, -1.0);
+        let mut r = 1.2 * rd;
+        while r < 50.0 * rc {
+            let v = a / r + raoult(r, core, kappa * core).ln_of();
+            if v > best.1 {
+                best = (r, v);
+            }
+            r *= 1.0005;
+        }
+        assert!((best.1 / ln_sc - 1.0).abs() < 0.02, "{} {}", best.1, ln_sc);
+        assert!((best.0 / rc - 1.0).abs() < 0.05, "{} {}", best.0, rc);
+        // the inverse: the nuclei activated at S_c start at r_d
+        let r = kohler_dry_radius(a, kappa, ln_sc.exp_of());
+        assert!((r / rd - 1.0).abs() < 1e-9);
+        assert_eq!(kohler_dry_radius(a, kappa, 0.99), f64::INFINITY);
+    }
+
+    #[test]
+    fn an_activated_droplet_grows_and_a_haze_droplet_does_not() {
+        let i0 = air(293.15, 1.0);
+        let a = kelvin_length(&i0);
+        let (kappa, rd) = (0.6, 50e-9);
+        let core = rd * rd * rd;
+        let (rc, ln_sc) = kohler_critical(a, kappa * core);
+        let sc = ln_sc.exp_of();
+        // above S_c a droplet born at 1.05 r_c grows
+        let mut i = air(293.15, sc * 1.000_1);
+        i.core = core;
+        i.solute = kappa * core;
+        assert!(growth(&i, BIRTH_RADIUS * rc) > 0.0);
+        // in sub-saturated air a droplet on the nucleus shrinks to its haze
+        // radius and stops there: it never evaporates to its core
+        let mut i = air(293.15, 0.95);
+        i.core = core;
+        i.solute = kappa * core;
+        assert!(growth(&i, 5.0 * rd) < 0.0);
+        assert!(growth(&i, 1.01 * rd) > 0.0);
+        // the Raoult factor alone: 1 without a nucleus
+        assert_eq!(raoult(1e-7, 0.0, 0.0), 1.0);
+    }
+
+    #[test]
+    fn wetting_insoluble_particles_activate_at_their_kelvin_size() {
+        // a perfectly wetting particle (θ = 0) nucleates once it is larger
+        // than r*, i.e. at S = exp(a/R) (Kelvin)
+        let i = air(293.15, 1.01);
+        let a = kelvin_length(&i);
+        let r = fletcher_dry_radius(&i, 1.0);
+        let r_star = a / 1.01f64.ln();
+        assert!((r / r_star - 1.0).abs() < 1e-6, "{r:e} {r_star:e}");
+        // a contact angle of 30° needs larger particles at the same S
+        let r30 = fletcher_dry_radius(&i, 30f64.to_radians().cos());
+        assert!(r30 > r, "{r30:e}");
+        // none at S ≤ 1
+        assert_eq!(fletcher_dry_radius(&air(293.15, 1.0), 1.0), f64::INFINITY);
+    }
+
+    #[test]
+    fn log_normal_fractions_and_slices() {
+        let d = LogNormal {
+            r_g: 50e-9,
+            sigma_g: 1.8,
+        };
+        assert!((d.below(50e-9, 0) - 0.5).abs() < 1e-7);
+        let ls = 1.8f64.ln();
+        assert!((d.below(50e-9 * (3.0 * ls * ls).exp(), 3) - 0.5).abs() < 1e-7);
+        for f in [0.01, 0.3, 0.5, 0.9, 0.999] {
+            assert!((d.below(d.radius_at(f), 0) - f).abs() < 1e-9, "{f}");
+        }
+        let all = d.mean_r3_between(0.0, f64::INFINITY);
+        assert!((all / d.mean_r3() - 1.0).abs() < 1e-6);
+        // the upper half holds more volume per particle than the lower one
+        assert!(d.mean_r3_between(50e-9, f64::INFINITY) > d.mean_r3_between(0.0, 50e-9));
+        // one size
+        let one = LogNormal {
+            r_g: 1e-7,
+            sigma_g: 1.0,
+        };
+        assert_eq!(one.below(0.99e-7, 0), 0.0);
+        assert_eq!(one.below(1.0e-7, 0), 1.0);
+        assert_eq!(one.radius_at(0.3), 1e-7);
     }
 }

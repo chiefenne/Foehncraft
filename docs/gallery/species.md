@@ -16,11 +16,13 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | hydrogen-flashback-h7 | [Lean hydrogen flashes back along a cold wall: the critical gradient of Lewis and von Elbe against a flame with chemistry in every cell](#hydrogen-flashback-h7) | H7 (D436) | `[output] derived = ["flashback"]`, `[output.flashback]`, fields `wall_velocity_gradient`, `flashback_margin`, `foehn chemistry flamelet` (fresh-gas diffusivity, critical gradient) |
 | hydrogen-supersonic-h6 | [Supersonic hydrogen: the combustor of Burrows and Kurkov](#hydrogen-supersonic-h6) | H6 (D437) | `algorithm = "coupled"` with `[chemistry] interaction = "pasr"`, `total-pressure-inlet` of the fuel, `tools/check/supersonic_hydrogen.py` |
 | hydrogen-swirl-burner-h5 | [Swirl in an axisymmetric wedge: the TU Delft swirl burner on pure hydrogen](#hydrogen-swirl-burner-h5) | H5 (D469) | swirl in `type = "wedge"` planes, `[mesh] wedge` (a 2D file mesh revolved), analytic `taylor-couette` with `axis`, `swirling-outflow`, `tools/check/hydrogen_swirl_burner.py` |
+| flamelet-heat-loss-f1 | [Flames beside cooled walls: flamelet tables with heat-loss levels, and ammonia with hydrogen](#flamelet-heat-loss-f1) | F1, F2 (D360, D364) | `[table] heat_loss`, `burner_flux_ratios`, `floor_temperature`, `[chemistry] enthalpy_deficit`, field `heat_loss_level`, mechanism `konnov-nh3` with ammonia, `tools/check/flamelet_heat_loss.py` |
 | 351 | [A piloted turbulent jet flame with the eddy dissipation concept and model](#turbulent-flames) | SF3 | `[chemistry] interaction` (`edc`, `edm`), `[chemistry.edc]`, `[chemistry.edm]`, `update_every`, `relaxation`, fields `heat_release_rate`, `fine_structure_fraction`, `fine_structure_time` |
 | 406d | [A solid fuel as a gas: the surrogate of a generic refuse-derived fuel and the gas at the bed surface](#fuel-surrogate) | BFB-2a (D464) | `foehn fuel surrogate`, tool `fuel.surrogate`, `[fuel.measured]`, `[fuel.assumed] volatiles`, `ratios`, `[bed.measured]`, `[bed.assumed]`, `--toml` (FUE001) |
 | 406e | [Global mechanisms for the gas of a solid fuel against GRI-Mech 3.0](#fuel-gas-mechanisms) | BFB-2b (D461) | `foehn chemistry compare`, tool `chemistry.compare`, `[compare]`, `[compare.check]`; mechanisms `westbrook-dryer-oxy`, `jones-lindstedt-oxy`, `westbrook-dryer-oxy-h2` |
 | 406g | [A staged furnace burns the gas of a solid fuel](#furnace-reacting) | BFB-2c | the bed stream as a `mass-flow-inlet` with variable density, `[chemistry] interaction = "edm"` (and `edc`, `pasr`) over the fuel surrogate |
 | 406k | [One solid fuel particle dries, releases its volatiles and burns its char](#fuel-particle) | BFB-5 (D462) | `foehn fuel particle`, tool `fuel.particle`, kernel `solid_fuel`, `[particle]`, `[particle.drying]`, `[particle.devolatilisation]` (`rate`, `fractions`, `routes`), `[particle.char]`, `[gas]`, `[run.temperature]` (FUE002), `tools/check/fuel_particle_bfb5.py` |
+| 406o | [A reduced fluidized bed holds its preset temperature under a radiating freeboard](#bed-reduced) | BFB-6a (D463) | `foehn fuel bed`, tool `fuel.bed`, `[bed.heat]` (`surface_area`, `emissivity`, `incident_radiation`, `tubes`, `walls`, `other`), `[bed]` of a flow case (`file`, `boundary`, `every`, `tolerance`, `relaxation`), `bed.csv`, `result.json` `bed` (FUE003 to FUE005), `tools/check/bed_reduced_bfb6.py` |
 | 406t | [The reacting furnace radiates to its membrane walls](#furnace-radiation) | BFB-3 (D460) | `[radiation]` with `[radiation.gas] composition = "local"`, `emissivity`, `surroundings` of the bed and the openings, `conserve = true`, `radiation_walls.csv`, `tools/check/furnace_radiation.py` |
 | 406u | [Our own fit of the CO burnout to GRI-Mech 3.0](#fuel-gas-refit) | BFB-2d (D461) | mechanism `fuel-gas-gri-refit`, `tools/data/fuel_gas_refit.py`, `compare_fuel_gas_refit.toml` and its hold-out, `tools/check/fuel_gas_refit.py` |
 
@@ -1240,6 +1242,111 @@ images by `python3 -m tools.plot.swirl_burner_hydrogen`, check
 
 ---
 
+<a id="flamelet-heat-loss-f1"></a>
+## flamelet-heat-loss-f1. Flames beside cooled walls: flamelet tables with heat-loss levels, and ammonia with hydrogen
+
+<img src="../figures/gallery/slot_flame_ammonia_hydrogen_cooled.png" alt="A laminar slot flame of 60 % ammonia and 40 % hydrogen in air between two walls at 350 K, mirrored about its symmetry plane: the temperature falls from 2136 K in the burnt gas to the wall temperature in thin layers along both walls, the heat-loss level the cells read the table at rises towards the walls, and NO formed in the flame cools with the gas" width="800" height="1116">
+
+A flamelet table holds the states of flames that lose no heat. Next to a
+water-cooled liner the burnt gas does: it gives its heat to the wall, its
+temperature falls, its reactions slow down and the NO it makes freezes.
+Stage F1 gives the premixed tables a sixth axis, the heat-loss level η,
+and the flows a transported enthalpy deficit ψ that tells each cell how
+far down that axis it is. Stage F2 brings ammonia, the hydrogen carrier
+that brings its own nitrogen into the flame, to the flamelets and tables.
+
+**The levels.** At level η a state has given up the share η of the
+sensible enthalpy of its adiabatic node above a floor temperature (the
+colder stream by default): h = h_ad − η (h_ad − h(Y_ad, T_floor)). The
+states between come from burner-stabilised flamelets (van Oijen & de
+Goey 2000): flames anchored on a cooled burner at a fraction of their
+free mass flux ρ_u S_L lose heat to it, the more the lower the flux.
+Each equivalence ratio gets six of them, at 0.7, 0.45, 0.3, 0.2, 0.12 and
+0.07 of its own ρ_u S_L (`burner_flux_ratios`). At each progress c they
+sit at the level their own enthalpy gives, and the table is linear in η
+between them; past the coolest one (about η 0.3) the composition
+freezes, the enthalpy runs on to that of the frozen mixture at the floor
+temperature at η = 1, and the sources fade linearly to zero there, where
+a state is quenched. The first version kept the composition of every adiabatic
+node at all levels and took the rates of the mechanism at the cooled
+state: its hot radicals at low temperature made the source of C *rise*
+with the loss, about 40 times the adiabatic peak at the wall temperature.
+A table without `heat_loss` is the same as before; the η = 0 level of a
+table with levels is the table without them, bit for bit, and a flow
+reads both alike.
+
+<img src="../figures/gallery/flamelet_heat_loss_levels.png" alt="Four panels of the premixed table of the stoichiometric ammonia-hydrogen blend: temperature, source of the progress variable and production of NO over the normalised progress, one line per heat-loss level; the temperature falls with each level, and the two sources fall from peaks of about 180 and 53 kg per cubic metre and second to almost nothing by level 0.35; the fourth panel shows the laminar speeds of the ammonia and blend flamelets against measurements" width="800" height="608">
+
+**The deficit.** `[chemistry] enthalpy_deficit = "<scalar>"` carries ψ
+(J/kg, ≤ 0) with the diffusivity λ/c_p. Its source is the heat that the
+walls of the energy equation take from their cells: the walls' boundary
+coefficients at the temperature the table holds, linearised in ψ through
+dT/dψ = 1/c_p. A cell reads the table at the level whose enthalpy lies ψ
+below the adiabatic one; h is linear in η between the levels, so the
+inversion is exact. Field `heat_loss_level`; the chemistry line of the
+log gives the heat of the walls and the range of the levels.
+
+**The lean hydrogen flame beside a cooled wall**
+(`slot_flame_hydrogen_cooled_wall.toml`, konnov-h2, φ 0.5, laminar
+steady 2D, 9750 cells, 3000 iterations, about 5 minutes on four
+threads): a 6 mm slot at 1.5 m/s with a pilot of its own burnt gas up to a
+wall at 350 K, 30 mm long. The heat the table link gives ψ, −0.8799 W,
+is the conduction of the ledger through the two cooled walls, 0.8797 W
+(2e-4). The deficit leaving through the outlet, −0.7972 W, is the wall
+heat plus the heat conducted in across the inlets (+0.098 W) within
++2.0 % (band 5 %): ψ diffuses with λ/c_p, the ledger conducts the held
+temperature. The cells held by the table give −0.203 W (−5.0 % of the
+reaction heat 4.04 W, shown): the lean hydrogen table of mixture-averaged
+flamelets holds about −0.15 W with adiabatic walls already, since the
+adiabatic enthalpy of its nodes varies with c (hydrogen diffuses ahead
+of the heat) while the flow carries Z and C with one diffusivity. The burnt gas
+at the outlet runs from 1641 K at the axis to 395 K at the wall.
+
+**Ammonia.** The free flamelets of konnov-nh3 (mixture-averaged, 298 K,
+1 atm, φ 1): ammonia–air burns at 7.38 cm/s against the measured 6 to
+7 cm/s; 60 % ammonia with 40 % hydrogen (by volume) at 28.1 cm/s against
+about 35 cm/s (Ichikawa et al., as gathered in the review of laminar
+burning velocities of ammonia flames, *Energies* 18 (2025) 6000, CC BY):
+at the lower edge of its band of ±20 %; with Soret 26.9 cm/s.
+`table_ammonia_hydrogen_heat_loss_konnov.toml` builds the blend's table,
+φ 0.8 to 1.2 with the same eight levels and the production and
+destruction of NO (35 flamelets, 31 minutes on one core; a flame of C
+alone with it burns within 0.045 % of each free flamelet).
+
+**The blend beside a cooled wall** (top picture,
+`slot_flame_ammonia_hydrogen_cooled_wall.toml`, φ 1 at 1 m/s, pilot at
+2136 K, 3000 iterations, about 13 minutes on four threads): the cone
+stands on the pilot's edge and closes at 10 mm, the burnt gas cools
+along both walls to 411 K at the outlet (2102 K on the axis). The walls'
+heat in ψ, −1.3653 W, is the ledger's wall conduction 1.3648 W (4e-4);
+the deficit out, −1.2003 W, matches the walls plus the heat conducted in
+across the inlets (+0.207 W) within +3.7 % (band 5 %); the held cells
+give −0.074 W (−1.8 % of the reaction heat 4.12 W, shown). 194 cells of
+fresh gas (c < 5·10⁻⁴, below 311 K) next to the lip read the last level:
+there the levels span almost no enthalpy. NO: the stoichiometric blend
+makes fuel NO, about 1 % by mass in its burnt gas (11 000 ppm dry at the
+outlet, shown). Along the cooled walls the carried NO falls towards the
+1.3·10⁻³ of the coolest burner flamelets: the table's destruction at the
+cooled states is first order in NO, and those flames lost their heat
+before they made their NO. Cooled burnt gas of a real liner would keep
+more of it; NO near cold walls needs flamelets that cool after they
+burn (a gap below).
+
+**What it does not do yet.** The turbulent flame speed closure ignores
+the levels (it takes S_L of the adiabatic flamelets); radiation and the
+interfaces of conjugate heat transfer do not feed ψ yet, only walls of
+the energy equation; diffusion tables get only the frozen, faded levels
+(no non-adiabatic counterflow flamelets); no unsteady flamelets, no
+cross-diffusion of H; one mesh, laminar flames only, and the steady
+slot flames do not settle below their residual targets (LIM003).
+
+[Recipe flamelet-heat-loss-f1](../recipes/species.md#flamelet-heat-loss-f1),
+cases in the catalogue ([flow](../cases/flow.md), [chemistry](../cases/chemistry.md)),
+images by `python3 -m tools.plot.flamelet_heat_loss`, check
+`python3 tools/check/flamelet_heat_loss.py`.
+
+---
+
 <a id="turbulent-flames"></a>
 ## 351. A piloted turbulent jet flame with the eddy dissipation concept and model
 
@@ -1574,6 +1681,55 @@ python3 tools/check/fuel_particle_bfb5.py
 ```
 
 [Recipe 406k](../recipes/species.md#fuel-particle) · [↑ back to top](#species-and-reacting-flows)
+
+<a id="bed-reduced"></a>
+## 406o. A reduced fluidized bed holds its preset temperature under a radiating freeboard
+
+<img src="../figures/gallery/bed_reduced_balance.png" alt="Two panels. Left: bars of the energy balance of a generic fluidized bed held at 850 degrees Celsius, in megawatts into the bed, for the bed alone with 130 kilowatts per square metre of declared radiation and for the bed coupled to the furnace: the fuel minus 3.6 (its formation enthalpy is negative), the air plus 0.39, the gas out plus 3.4 alone and plus 3.6 coupled, the ash minus 0.05, the radiation plus 0.24 alone and minus 0.03 coupled, the walls minus 0.33; each set sums to zero. Right: the share of the volatiles burnt in the bed falls in a straight line from 0.31 at no incident radiation to zero near 430 kilowatts per square metre, where a shaded band marks the bed as too hot; the share of the heating value released in the bed runs parallel above it; a dotted line at 0.66 marks the upper bound the oxygen of the air sets; an orange point marks the coupled furnace at 86 kilowatts per square metre and a share of 0.246." width="800" height="369">
+
+The bed of a bubbling fluidized bed furnace as a reduced model (step 35, Level 3A, [BFB-6a](../requirements/step35-solid-fuels-fluidized-beds.md), D463): the freeboard by CFD, the bed by a 0D well-stirred model **at its preset temperature**, the practice of the published industrial method (the bed temperature is what the plant measures and controls). The bed converts its fuel as the surrogate does (gallery 406d): the moisture and the volatiles leave as gas, the declared share of the char burns in the bed to CO and CO₂, the ash leaves at the bed temperature. What is not declared is the share of the combustible volatiles that burns in the bed and its splash zone: the bed solves it so that its energy balance closes,
+
+  fuel + fluidising gas − gas out − ash = radiation to the freeboard + tubes + walls + other,
+
+with all enthalpies absolute (formation included). At a fixed temperature every flow is linear in the moles of the gas and the moles are affine in the share, so the solve is exact: the gas leaves at the preset temperature to the last bit and the balance closes to round-off. The share is bounded by the oxygen of the fluidising gas; a bed that cannot hold its temperature is reported as **too hot** (the char alone releases more than the routes take: the share is 0 and the report gives the surplus) or **oxygen-limited** (the share is at its bound and the report gives the shortfall), FUE004.
+
+| The generic bed: RDF 0.6 kg/s (LHV 16.3 MJ/kg as received), air 2.2 kg/s at 200 °C, 6 m² at 850 °C, walls 600 W/K to 300 °C | Result |
+|---|---|
+| alone, 130 kW/m² declared: volatiles burnt in the bed; heating value released in it | 0.214 of at most 0.661; 26.7 % |
+| balance, elements, surrogate heat against the routes | 4·10⁻¹⁷, 1·10⁻¹⁶, 3·10⁻¹⁷ of the 9.79 MW fuel heat (band 10⁻¹⁰) |
+| d(share)/d(incident radiation) against −ε A/(dQ_bed/df) over 0 to 200 kW/m² | to 10⁻¹⁵ (band 10⁻⁹): 0.072 less per 100 kW/m² |
+| 1 MW/m² incident; tubes of 10 kW/K in the bed | too hot by 3.44 MW; oxygen-limited at 0.661 |
+
+<img src="../figures/gallery/bed_coupled_furnace.png" alt="Four panels. Three colour maps of the generic staged furnace 6 metres wide and 20 metres high on the reduced bed: the temperature, about 850 degrees Celsius over the bed, a hot plume above 1500 degrees rising from the secondary air at 3 metres to about 14 metres and leaning to the left, cold air jets at 3 and 8 metres; the CO mass fraction, near 0.08 between the bed and the secondary air and burnt out above 12 metres; the O2 mass fraction, low in the plume and up to 0.2 in the air jets. Right: the share of the volatiles burnt in the bed at each bed solve every 20 iterations, the share that closes the bed and the relaxed share on the inlet, jumping from 0.214 to 0.26 at the first solves and settling between 0.243 and 0.247; the coupling residual on a logarithmic axis between one millionth and about one thousandth of the fuel heat input." width="800" height="454">
+
+`furnace_staged_bed_coupled.toml` stands the radiating furnace of gallery 406t on this bed (`[bed] file = "../fuel/bed_generic_rdf.toml"`). In 406t the bed burnt an assumed quarter of its volatiles and was a black opening at 850 °C. Here, every 20 outer iterations, the bed reads what the Monte Carlo radiation computes on its boundary (the emission of the black opening and the running mean of the power it absorbs, at the scale the ledger books), solves its balance and puts the composition of the relaxed share on the bed inlet; mass flow and temperature of the inlet stay. The run converges when the bed would be out of balance by less than `tolerance` of the fuel heat input with the radiation of the freeboard now.
+
+| Coupled furnace, EDM over `westbrook-dryer-oxy-h2`, local WSGG, 4000 iterations | Result |
+|---|---|
+| run | 5 min 20 s on 4 threads, 200 bed solves |
+| volatiles burnt in the bed; heating value released in it | 0.246 (406t assumed 0.25); 29.4 % |
+| radiation of the bed surface | emits 0.541 MW, absorbs 0.514 MW (86 kW/m² incident): 27 kW net to the freeboard |
+| coupling residual; bed account closure | 3.6·10⁻⁵ of the fuel heat (tolerance 10⁻³); 348 W, the same number |
+| bed radiation row against the freeboard's `thermal radiation` row of the bed boundary (pair 2902) | 2·10⁻¹¹ W |
+| first law of the freeboard | 4.8·10⁻⁴ (the EDM swing) |
+
+The bed books its own thermal account (region `bed`) next to the freeboard's: fuel, air, gas out, ash, walls, tubes and the radiation it exchanges, the last one an exchange pair with the freeboard. `result.json` `bed` carries the bed report at the end (its balance at the applied share, the radiation, the bounds) and every solve; `bed.csv` has one row per solve.
+
+Limitations:
+* **Preset temperature only.** The computed bed temperature (the second closure of D463: the bed temperature from the same balance with the shares declared) is next; with it a bed that is too hot or oxygen-limited finds its own temperature.
+* **One well-stirred zone.** No bubble and emulsion phases, no elutriation of char fines (BFB-6b); all fed char burns in the bed or leaves as bottom ash at the declared share; the particle kernel (BFB-5) sets only the char inventory of a steady bed, which this mode does not need.
+* **Steady, one rank, one fluid.** Transient beds, regions, ranks, multiphase and the all-speed form are refused (FUE003). The bed surface is one mass-flow inlet with a uniform composition.
+* **Generic numbers.** Fuel, bed and furnace are generic (D457); plant data stay internal (D468).
+
+```sh
+target/release/foehn fuel bed examples/cases/fuel/bed_generic_rdf.toml
+target/release/foehn fuel bed examples/cases/fuel/bed_generic_rdf.toml --incident 85700 --toml output/bed/fragment.toml
+target/release/foehn flow examples/cases/flow/furnace_staged_bed_coupled.toml --out output/bed_coupled
+python3 -m tools.plot.bed_reduced docs/figures/gallery target/release/foehn examples/cases/fuel/bed_generic_rdf.toml output/bed_coupled
+python3 tools/check/bed_reduced_bfb6.py
+```
+
+[Recipe 406o](../recipes/species.md#bed-reduced) · [↑ back to top](#species-and-reacting-flows)
 
 ---
 

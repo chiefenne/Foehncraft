@@ -15,6 +15,10 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 208 | [Warm up a conjugate run with the flow held, or the warm-up history of a periodic flow](#cht-frozen-flow) |
 | 206 | [Put several fluids in one conjugate case (water and air in a heat exchanger)](#two-fluids) |
 | 396 | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](#heat-pipe) |
+| 396f | [Read the heat pipe report: thermal resistance, equivalent conductivity, uniformity and the heat transport limits](#heat-pipe-report) |
+| 396g | [Tilt a heat pipe: gravity on the wick, the hydrostatic head and the capillary limit against gravity](#heat-pipe-tilt) |
+| 396h | [Let a heat pipe dry out: a drained wick, the dry share of the wick surface and the saturation field](#heat-pipe-dryout) |
+| 396i | [Check the boiling limit of a heat pipe: the nucleation radius, the wall superheat and the face that decides it](#heat-pipe-boiling) |
 | 379 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
@@ -258,7 +262,7 @@ wall_treatment = "automatic"
 [energy]
 initial = 300.0
 turbulent_prandtl = 0.85       # c_p μ_t/Pr_t in the fluid
-wall_function = "kader"        # or "jayatilleke", or "none" (laminar k/y)
+wall_function = "kader"        # or "jayatilleke", "integrated" (D173, high Pr), or "none" (laminar k/y)
 ```
 
 **What happens at an interface.** The fluid side of a face between a
@@ -2987,10 +2991,221 @@ cell zone per layer, from boxes of the generated mesh
 (`heat_pipe_flat_3d.toml`) or from Gmsh
 (`examples/applications/laptop_heat_pipe/mesh.py`).
 
-Limits of this version: steady, laminar, no gravity, a saturated wick (no
-dry-out front), CPU, one process, no restart. Example:
+**On a GPU.** Build foehn with the feature and choose the backend:
+`cargo build --release -p foehncraft-cli --features cuda`, then
+`foehn flow case.toml --backend cuda` (or `[run] backend = "cuda"`; `hip`
+for AMD). The heat pipe report is the same; the porous and interface rows
+go through the device once per outer iteration (stage HP9;
+`python3 tools/check/heat_pipe_gpu.py --gpu` compares the CPU and the GPU
+run on a machine with a GPU, [`tools/notebooks/heat_pipe_gpu_colab.ipynb`](https://colab.research.google.com/github/chiefenne/Foehncraft/blob/main/tools/notebooks/heat_pipe_gpu_colab.ipynb)
+on a Colab GPU).
+
+Limits of this version: steady, laminar, one process, no restart. Gravity:
+[396g](#heat-pipe-tilt); dry-out: [396h](#heat-pipe-dryout). Example:
 [gallery, heat pipe](../gallery/energy.md#heat-pipe). In 3D:
 [gallery, laptop heat pipe](../gallery/energy.md#laptop-heat-pipe).
+
+<a id="heat-pipe-report"></a>
+## 396f. Read the heat pipe report: thermal resistance, equivalent conductivity, uniformity and the heat transport limits
+
+*The entry takes its number with the batch pull request.* Every run with
+a `phase_change` interface writes the block `solves[].heat_pipe` of
+`result.json` (and `flow.json`) and the frame "Heat pipe" of the log
+(stage HP4, D403). Nothing has to be switched on; four keys of
+`phase_change` sharpen it:
+
+```toml
+[interfaces.wick-surface]
+regions = ["screen", "core"]
+phase_change = { pore_radius = 50e-6,
+                 evaporator = ["cpu", "gpu"],   # where Q enters (default: every boundary with heat in)
+                 condenser = ["condenser"] }    # where Q leaves (default: every boundary with heat out)
+# cross_section = 2.5e-5          # m², the pipe (default: volume / length along the axis)
+# vapour_cross_section = 1.1e-5   # m², the vapour space (default: its volume / its length)
+```
+
+Name `evaporator` and `condenser` when a case has other heated or cooled
+boundaries than the pipe's own (a heat sink, a housing), and give the
+sections when the pipe is part of a larger model (the defaults divide the
+volume of the whole case by its length along the pipe).
+
+```
+python3 -c "import json; h = json.load(open('output/heat_pipe/result.json'))['solves'][0]['heat_pipe'][0]; print(h['thermal_resistance'], h['equivalent_conductivity'], h['limiting'], h['limit_use'])"
+```
+
+What the block holds:
+
+- `heat_load` (Q, W), `heat_rejected`, `latent_share`;
+- `evaporator_temperature`, `condenser_temperature`: the area means of
+  the faces; `thermal_resistance` R_th = (T̄_e − T̄_c)/Q and its two ends
+  `evaporator_resistance` and `condenser_resistance`, split at the
+  saturation temperature (which end to improve: the wick and wall at the
+  chips, or the condenser and its cooling);
+- `effective_length` L_eff, `length`, `cross_section`,
+  `vapour_cross_section`, `equivalent_conductivity`
+  k_eq = Q L_eff/(A ΔT) (compare it with copper, 400 W/(m K));
+- `uniformity`: spreads of the evaporator, the condenser and the whole
+  outer wall, the standard deviation and the range of the wall;
+- `vapour_mach` and `weber`: the largest Mach number of the vapour and the
+  largest Weber number at the wick surface;
+- `limits`: `capillary`, `sonic`, `entrainment`, `viscous` (W), the
+  `limiting` one and `limit_use` = Q over it.
+
+Above the capillary limit the run warns with CHT005, above another limit
+with CHT006. A performance map (the limits over the operating
+temperature) is a sweep of the cooling: one run per air temperature with
+`--set boundary.condenser.energy.ambient_temperature=...`, as in the
+[gallery](../gallery/energy.md#heat-pipe-report).
+
+<a id="heat-pipe-tilt"></a>
+## 396g. Tilt a heat pipe: gravity on the wick, the hydrostatic head and the capillary limit against gravity
+
+*The entry takes its number with the batch pull request.* Add gravity to
+a case with a `phase_change` interface (stage HP6). The direction is that
+of the pipe in the device: the evaporator up makes the liquid climb.
+
+```toml
+[gravity]
+vector = [4.905, -8.4957, 0.0]   # 30° about z, the evaporator (x = 0) up
+
+[buoyancy]
+model = "variable-density"       # or none: then gravity enters only the interface
+```
+
+Each closed fluid part (the liquid in the wick, the vapour) takes its own
+reference density, the volume mean of its density at the start; nothing
+to set. The Boussinesq model is refused with several fluids (REG006: one
+density and one expansion coefficient cannot serve water and its vapour).
+
+What changes in the output:
+
+- `phase_change[].gravity_head`: the range of the hydrostatic part of
+  p_v − p_l along the interface (Pa), and the log line "Hydrostatic head";
+- `capillary_pressure` and `capillary_use` include it;
+  `vapour_pressure_drop` and `liquid_pressure_drop` stay the frictional
+  drops (ranges of the reduced pressures);
+- `heat_pipe[].limits.capillary`: the load at which friction (scaled) plus
+  head (not scaled) reaches 2σ/r; 0 when the head alone reaches it, and
+  then `limit_use` is `null` and the log says "the wick cannot lift the
+  liquid";
+- every run with an interface writes `phase_<name>.csv`, one row per face:
+  position, area, interface temperature, mass flux, static vapour and
+  liquid pressures, capillary pressure and head, for maps of the wick
+  surface.
+
+A tilt sweep is one run per angle:
+
+```
+F=target/release/foehn; C=examples/cases/flow/heat_pipe_flat_3d_tilted.toml
+for a in -30 0 30 60 90; do $F flow $C --out output/tilt_$a --set "gravity.vector=$(python3 -c "import math; a = math.radians($a); print([9.81*math.sin(a), -9.81*math.cos(a), 0.0])")"; done
+python3 -m tools.plot.heat_pipe_tilt output/tilt_pictures output/tilt_-30 output/tilt_0 output/tilt_30 output/tilt_60 output/tilt_90
+```
+
+Check the head by hand: (ρ_l − ρ_v) g L sin φ over the length L of the
+wick surface along the pipe (plus the thickness of the core times
+cos φ). See the [gallery](../gallery/energy.md#heat-pipe-tilt).
+
+<a id="heat-pipe-dryout"></a>
+## 396h. Let a heat pipe dry out: a drained wick, the dry share of the wick surface and the saturation field
+
+*The entry takes its number with the batch pull request.* A wick with a
+`pore_radius` dries out where it cannot hold the capillary pressure
+(stage HP7, on by default): above the entry pressure 2σ/r it drains
+(Brooks and Corey), its liquid permeability falls, and the part of the
+wick surface it no longer wets stops evaporating.
+
+```toml
+[interfaces.wick-surface]
+regions = ["screen", "core"]
+phase_change = { pore_radius = 100e-6 }   # the largest pores: the entry pressure 2σ/r
+# phase_change = { pore_radius = 100e-6, pore_size_index = 2.0, residual_saturation = 0.0,
+#                  saturation_relaxation = 0.1, permeability_floor = 1e-4 }
+# phase_change = { pore_radius = 100e-6, dry_out = false }   # keep the wick wet (warns CHT005)
+```
+
+- `pore_size_index` λ (default 2): the spread of the pore sizes; the
+  saturation s_e = (2σ/r / p_c)^λ above the entry pressure, the relative
+  permeability s_e^(3+2/λ). A larger λ means pores of nearly one size:
+  the wick empties over a smaller rise of the capillary pressure.
+- `residual_saturation` s_r (default 0): the liquid that stays in the
+  pores, s = s_r + (1 − s_r) s_e (reported, does not change the flow).
+- `saturation_relaxation` (default 0.1): under-relaxation of the
+  saturation per outer iteration; lower it if `dTsat` and `NetMass`
+  swing.
+- `permeability_floor` (default 10⁻⁴): the lowest relative permeability
+  of a drained cell; below it the wetted share of the face falls with
+  the permeability. Run a strongly dried pipe at 10⁻³ and 10⁻⁵ as well to
+  see what the floor does to your result.
+
+What comes out:
+
+- `phase_change[].dry_fraction` (the dry share of the interface area) and
+  `saturation_min` (the lowest saturation of the wick), the log line
+  "Dry-out";
+- a `wetness` column in `phase_<name>.csv` (the share of each face the
+  wick wets) and a `saturation` cell field in `fields.vtkhdf` (NaN
+  outside the wick);
+- CHT005 above the entry pressure says how much of the surface is dry.
+
+`pore_radius` is the radius of the largest pores (bubble point), so the
+classic capillary limit Q at 2σ/r is where the wick starts to drain. Below
+it nothing changes (the wick stays full, the result is the same bit for
+bit). Compare a run with `dry_out = false` to see what the dry patch costs
+in wall temperature:
+
+```
+F=target/release/foehn; C=examples/cases/flow/heat_pipe_flat_3d_dryout.toml
+$F flow $C --out output/dry
+$F flow $C --out output/wet --set interfaces.wick-surface.phase_change.dry_out=false
+python3 -m tools.plot.heat_pipe_dryout output/pictures output/wet output/dry
+```
+
+A pipe whose evaporator dries completely is a failed heat pipe: the run
+converges slowly (several thousand outer iterations) and the heated wall
+runs to temperatures the water properties of the dry wick were not made
+for. See the [gallery](../gallery/energy.md#heat-pipe-dryout).
+
+<a id="heat-pipe-boiling"></a>
+## 396i. Check the boiling limit of a heat pipe: the nucleation radius, the wall superheat and the face that decides it
+
+*The entry takes its number with the batch pull request.* Every run with
+a `phase_change` interface and a porous wick reports a boiling limit
+(stage HP8): bubbles grow in the wick at the wall where the wall
+superheat reaches T_sat(p_l + 2σ/r_n) − T₀. Give the radius of the vapour
+nuclei in the cavities of your wall:
+
+```toml
+phase_change = { pore_radius = 50e-6, nucleation_radius = 1e-6 }   # m; default 2.54e-7
+```
+
+The textbooks give 10⁻⁷ to 10⁻⁶ m for the walls of conventional heat
+pipes (Chi 1976; Faghri 2016); rough or machined walls have larger
+cavities and boil earlier. What comes out:
+
+- `heat_pipe[].limits.boiling` (W): the load times the smallest ratio of
+  the nucleation superheat to the wall superheat over the faces between
+  the wall and the wet wick;
+- `heat_pipe[].boiling`: that face (`at`, m), its `wall_temperature`,
+  the `liquid_pressure` of the wick cell (absolute), the
+  `nucleation_pressure` 2σ/r_n, and the two superheats
+  (`wall_superheat`, `nucleation_superheat`, K);
+- `heat_pipe[].nucleation_use`: the largest (p_sat(T_wall) − p_l)/(2σ/r_n)
+  of the faces; above 1 bubbles grow at this load;
+- the log line "Boiling", and CHT006 when the load is above the limit.
+
+Check the nucleation superheat by hand: σ of water at T₀ (IAPWS 1994),
+2σ/r_n, then T_sat(p_l + 2σ/r_n) from the steam tables, less T₀. The
+radius enters only the limit, so a sweep over r_n runs the same pipe:
+
+```
+F=target/release/foehn; C=examples/cases/flow/heat_pipe_flat_3d.toml
+for r in 1e-7 1e-6 1e-5; do $F flow $C --out output/r_$r --set interfaces.wick-surface.phase_change.nucleation_radius=$r; done
+python3 -m tools.plot.heat_pipe_boiling output/boiling output/r_1e-7 output/r_1e-6 output/r_1e-5
+```
+
+A dried part of the wick (s_e below 0.5, gallery 396h) does not count:
+there is no liquid to boil. See the
+[gallery](../gallery/energy.md#heat-pipe-boiling).
 
 <a id="periodic-cht"></a>
 ## 379. Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid

@@ -11,10 +11,11 @@
 //! algorithms (output, restart) reach the host.
 
 use super::{
-    BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3, CurvatureOps, Eps2, FlowDevice, FluxArgs,
-    KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs, MomentumRowArgs, ScalarFaceArgs,
-    ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SstCellOps, TurbFaceOps, TwoFluidBufs,
-    TwoFluidOp, VertexStencil, VofBufs, VofOp, WallCellOps, WallFaceOps, WallStatic, ZetaFCellOps,
+    BlendFaceArgs, BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3, CurvatureOps, Eps2, FlowDevice,
+    FluxArgs, KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs, MomentumRowArgs, ScalarFaceArgs,
+    ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsDynOps, SgsOps, SstCellOps, TurbFaceOps,
+    TwoFluidBufs, TwoFluidOp, VertexStencil, VofBufs, VofOp, WallCellOps, WallFaceOps, WallStatic,
+    ZetaFCellOps,
 };
 use anyhow::{Result, ensure};
 use foehncraft_core::repro::{BLOCK, combine_block_sums};
@@ -362,6 +363,48 @@ impl<E: Exec> KernelFlow<E> {
             x: self.r(b.x),
             y: self.r(b.y),
             z: self.r(b.z),
+        }
+    }
+
+    /// The argument block of the subgrid entries (no output face array).
+    fn sgs_args(&self, a: &SgsOps) -> e::SgsArgs {
+        e::SgsArgs {
+            m: self.m,
+            grad_u: self.rg(&a.grad_u),
+            delta: self.r(a.delta),
+            constant: a.constant,
+            model: u64::from(a.model),
+            nu: self.r(a.nu),
+            mu: self.r(a.mu),
+            wall: a.wall.map_or(Raw::EMPTY, |b| self.r(b)),
+            out: Raw::EMPTY,
+        }
+    }
+
+    /// The argument block of the entries of the dynamic procedure.
+    fn sgs_dyn_args(&self, a: &SgsDynOps) -> e::SgsDynArgs {
+        e::SgsDynArgs {
+            m: self.m,
+            grad_u: self.rg(&a.grad_u),
+            u: self.r3(a.u),
+            delta: self.r(a.delta),
+            model: u64::from(a.model),
+            q: a.q.map(|b| self.r(b)),
+            ratio2: a.ratio2,
+            lm: self.r(a.lm),
+            mm: self.r(a.mm),
+            i_lm: self.r(a.i_lm),
+            i_mm: self.r(a.i_mm),
+            i_lm_new: self.r(a.i_lm_new),
+            i_mm_new: self.r(a.i_mm_new),
+            mass: self.r(a.mass),
+            dt: a.dt,
+            theta: a.theta,
+            first: u64::from(a.first),
+            c0: a.c0,
+            cmax: a.cmax,
+            coef: self.r(a.coef),
+            nu: self.r(a.nu),
         }
     }
 
@@ -1113,6 +1156,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         for g in &a.grad_u {
             ins.extend(g.all());
         }
+        ins.extend(a.face_central);
         check(&outs, &ins)?;
         let args = e::MomentumFaceArgs {
             m: self.m,
@@ -1124,6 +1168,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             ub: self.r3(a.ub),
             blend: a.blend,
             central: a.central,
+            face_central: a.face_central.map_or(Raw::EMPTY, |b| self.r(b)),
             beta: a.beta,
             nonorth: a.nonorth,
             convection: a.convection,
@@ -1134,6 +1179,90 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             bf: self.r3(a.bf),
         };
         self.go::<e::MomentumFaces>(self.nf, &args)
+    }
+
+    fn sgs_cells(&mut self, a: &SgsOps) -> Result<()> {
+        let mut ins: Vec<Buf> = a.grad_u.iter().flat_map(|g| g.all()).collect();
+        ins.push(a.delta);
+        check(&[a.nu], &ins)?;
+        let args = self.sgs_args(a);
+        self.go::<e::SgsCells>(self.nc, &args)?;
+        // (ν_sgs is read at the faces)
+        self.x.exchange(&[a.nu])
+    }
+
+    fn sgs_dyn_germano(&mut self, a: &SgsDynOps) -> Result<()> {
+        let mut ins: Vec<Buf> = a.grad_u.iter().flat_map(|g| g.all()).collect();
+        ins.extend(a.u.all());
+        ins.push(a.delta);
+        check(&a.q, &ins)?;
+        let args = self.sgs_dyn_args(a);
+        self.go::<e::SgsDynInputs>(self.nc, &args)?;
+        // (the filter reads the neighbours)
+        self.x.exchange(&a.q)?;
+        let mut ins = a.q.to_vec();
+        ins.push(a.delta);
+        check(&[a.lm, a.mm], &ins)?;
+        self.go::<e::SgsDynGermano>(self.nc, &args)
+    }
+
+    fn sgs_dyn_average(&mut self, a: &SgsDynOps, lagrangian: bool) -> Result<()> {
+        let args = self.sgs_dyn_args(a);
+        if lagrangian {
+            // (the upwind sweep reads the neighbours' averages)
+            self.x.exchange(&[a.i_lm, a.i_mm])?;
+            check(
+                &[a.i_lm_new, a.i_mm_new, a.coef],
+                &[a.lm, a.mm, a.i_lm, a.i_mm, a.mass, a.delta],
+            )?;
+            self.go::<e::SgsDynLagrangian>(self.nc, &args)
+        } else {
+            self.x.exchange(&[a.lm, a.mm])?;
+            check(&[a.coef], &[a.lm, a.mm])?;
+            self.go::<e::SgsDynLocal>(self.nc, &args)
+        }
+    }
+
+    fn sgs_dyn_cells(&mut self, a: &SgsDynOps) -> Result<()> {
+        let mut ins: Vec<Buf> = a.grad_u.iter().flat_map(|g| g.all()).collect();
+        ins.push(a.delta);
+        ins.push(a.coef);
+        check(&[a.nu], &ins)?;
+        let args = self.sgs_dyn_args(a);
+        self.go::<e::SgsDynCells>(self.nc, &args)?;
+        self.x.exchange(&[a.nu])
+    }
+
+    fn sgs_faces(&mut self, a: &SgsOps) -> Result<()> {
+        let out = self.face_viscosity();
+        let mut ins = vec![a.nu, a.mu];
+        ins.extend(a.wall);
+        check(&[out], &ins)?;
+        let args = e::SgsArgs {
+            out: self.r(out),
+            ..self.sgs_args(a)
+        };
+        self.go::<e::SgsFaces>(self.nf, &args)
+    }
+
+    fn blend_faces(&mut self, a: &BlendFaceArgs) -> Result<()> {
+        let mut ins: Vec<Buf> = a.u.all().into_iter().collect();
+        for g in &a.grad_u {
+            ins.extend(g.all());
+        }
+        ins.extend(a.base);
+        check(&[a.out], &ins)?;
+        let args = e::BlendFaceArgs {
+            m: self.m,
+            u: self.r3(a.u),
+            grad_u: self.rg(&a.grad_u),
+            base: a.base.map_or(Raw::EMPTY, |b| self.r(b)),
+            central: a.central,
+            upwind: a.upwind,
+            threshold: a.threshold,
+            out: self.r(a.out),
+        };
+        self.go::<e::BlendFaces>(self.nf, &args)
     }
 
     fn momentum_rows(&mut self, a: &MomentumRowArgs) -> Result<()> {
@@ -1797,6 +1926,15 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     need(b.rho, "rho")?,
                 ],
             ),
+            O::Correct => (
+                vec![need(b.dalpha, "dalpha")?, need(b.src, "src")?],
+                vec![
+                    need(b.alpha, "alpha")?,
+                    need(b.psi, "psi")?,
+                    need(b.rho, "rho")?,
+                    need(b.dp, "dp")?,
+                ],
+            ),
             O::Capacity => (
                 vec![need(b.cap, "cap")?, need(b.su, "su")?, need(b.sp, "sp")?],
                 [need(b.alpha, "alpha")?, need(b.rho, "rho")?]
@@ -1898,6 +2036,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             cap_d: [Raw::EMPTY; MAX_DISP],
             alpha_d: [Raw::EMPTY; MAX_DISP],
             u_d: [Raw3::default(); MAX_DISP],
+            dp: o(b.dp),
         };
         for (i, c) in k.disp.iter().enumerate() {
             args.disp[i] = *c;
@@ -1921,6 +2060,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             O::Exchange => self.go::<e::TwoFluidEnergyExchange>(self.nc, &args),
             O::Change => self.go::<e::TwoFluidEnergyChange>(self.nc, &args),
             O::Storage => self.go::<e::TwoFluidEnergyStorage>(self.nc, &args),
+            O::Correct => self.go::<e::TwoFluidEnergyCorrect>(self.nc, &args),
         }
     }
 
@@ -1975,6 +2115,29 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     need(b.number, "number")?,
                 ],
             ),
+            O::Correct => (
+                vec![
+                    need(b.gamma, "gamma")?,
+                    need(b.dalpha, "dalpha")?,
+                    need(b.src, "src")?,
+                    need(b.qsu, "qsu")?,
+                    need(b.qsp, "qsp")?,
+                    need(b.qsu_l, "qsu_l")?,
+                    need(b.qsp_l, "qsp_l")?,
+                ],
+                vec![
+                    need(b.p, "p")?,
+                    need(b.p_base, "p_base")?,
+                    need(b.alpha, "alpha")?,
+                    need(b.alpha_l, "alpha_l")?,
+                    need(b.t, "t")?,
+                    need(b.t_l, "t_l")?,
+                    need(b.rho, "rho")?,
+                    need(b.rho_l, "rho_l")?,
+                    need(b.number, "number")?,
+                    need(b.dp, "dp")?,
+                ],
+            ),
         };
         check(&outs, &ins)?;
         let o = |x: Option<Buf>| x.map_or(Raw::EMPTY, |x| self.r(x));
@@ -2006,8 +2169,10 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             qsu_l: o(b.qsu_l),
             qsp_l: o(b.qsp_l),
             number_new: o(b.number_new),
+            dp: o(b.dp),
         };
         match op {
+            O::Correct => self.go::<e::TwoFluidCavitationCorrect>(self.nc, &args),
             O::Rate => self.go::<e::TwoFluidCavitationRate>(self.nc, &args),
             O::Diagonal => self.go::<e::TwoFluidCavitationDiagonal>(self.nc, &args),
             O::Size => self.go::<e::TwoFluidCavitationSize>(self.nc, &args),
@@ -2434,9 +2599,15 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         if let Some(x) = a.fr1 {
             ins.push(x);
         }
+        if let Some(h) = a.hybrid {
+            ins.extend([h.delta, h.h_max, h.h_min]);
+        }
         let mut outs = vec![a.nu_t, a.f1, a.pk, a.dk, a.dw, a.capped];
         if let Some(s) = a.sources {
             outs.extend(s);
+        }
+        if let Some(h) = a.hybrid {
+            outs.push(h.les);
         }
         check(&outs, &ins)?;
         let src = a.sources.map(|s| s.map(|b| self.r(b)));
@@ -2467,6 +2638,11 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             dk: self.r(a.dk),
             dw: self.r(a.dw),
             capped: self.r(a.capped),
+            hyb_mode: a.hybrid.map_or(0, |h| h.mode),
+            hyb_delta: a.hybrid.map_or(none, |h| self.r(h.delta)),
+            hyb_hmax: a.hybrid.map_or(none, |h| self.r(h.h_max)),
+            hyb_hmin: a.hybrid.map_or(none, |h| self.r(h.h_min)),
+            hyb_les: a.hybrid.map_or(none, |h| self.r(h.les)),
         };
         self.go::<e::SstCells>(self.nc, &args)?;
         // (ν_t and F1 are read at faces)

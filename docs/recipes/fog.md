@@ -7,6 +7,9 @@ grow in a supersaturated gas (`[fog]`; the keys are on the
 | # | Recipe |
 |---|---|
 | 390d | [Let fog form where humid gas meets cold air](#fog-mixing) |
+| 407x | [Let fog form on condensation nuclei](#fog-nuclei) |
+| 407y | [Let fog nucleate in the fluctuations of turbulent mixing](#fog-turbulence) |
+| 407z | [Let fog absorb and scatter thermal radiation, and see its visibility](#fog-optics) |
 
 ---
 
@@ -33,7 +36,7 @@ nodes = 2                        # 4 moments fog_m0 .. fog_m3
 max_sub_steps = 2000             # strong nucleation needs more than the default 400
 
 [time]
-scheme = "bdf1"                  # BDF2 undershoots the moments at nucleation fronts
+scheme = "bdf1"                  # the fog fields are first order in time anyway
 
 [solver]
 outer_iterations = 4             # at least 2 (FOG001): the mixture h-form correction is deferred
@@ -48,7 +51,8 @@ homogeneous nucleation needs a saturation ratio of about 4 or more near
 room temperature, which the mixing of an unsaturated warm humid stream
 with cold air reaches (90 °C, Y_H2O = 0.40 with −5 °C air: S ≈ 8); a
 cold spray in humid air does not (S ≈ 2 in the cell mean). `factor`
-scales the rate for a calibration, but cannot replace missing nuclei.
+scales the rate for a calibration, but cannot replace missing nuclei:
+for those use `[[fog.nuclei]]` ([407x](#fog-nuclei)).
 
 **Run and look.**
 
@@ -62,8 +66,181 @@ python3 -m tools.plot.fog_fields OUT_DIR output/fog_humid_plume output/fog_quenc
 (W), the droplets nucleated per second, the fog liquid and droplets in the
 domain, the largest saturation ratio, and the cells whose fog step used up
 `max_sub_steps` (FOG002 at the end of the run; more sub-steps or a
-shorter time step). The fields have `Y_H2O_L` (the fog liquid) and the
+shorter time step). Look at the first law of the run in `flow.md`: where
+much fog forms in a flow that is still filling, four outer iterations may
+not converge the step (a small duct of 40 % water lost 6·10⁻⁴ of its
+energy with four and 4·10⁻⁵ with ten, with the cell mean and with the
+β-PDF of [407y](#fog-turbulence) alike). The fields have `Y_H2O_L` (the fog liquid) and the
 moments; the mean diameter is d10 = 2 μ₁/μ₀ (the scaled fields give µm:
 `2 * fog_m1 / fog_m0`).
 
 Gallery: [390d](../gallery/fog.md#fog-mixing).
+
+---
+
+<a id="fog-nuclei"></a>
+## 407x. Let fog form on condensation nuclei
+
+**Add one `[[fog.nuclei]]` table per population of particles.** Give the
+nuclei per kg of gas, the median dry radius and spread of their sizes and
+their hygroscopicity κ; insoluble particles (κ = 0) take a contact angle
+instead. `number` holds at the start and at every inlet; `initial` and
+`boundary` set other values.
+
+```toml
+[fog]
+nodes = 2
+max_sub_steps = 2000
+
+[[fog.nuclei]]
+name = "sulphate"          # fields fog_nuclei_sulphate, fog_free_sulphate
+number = 3e8               # per kg of gas: the ambient air
+median_radius = 4e-8       # dry, m
+spread = 1.8               # geometric standard deviation
+kappa = 0.6                # ammonium sulphate; NaCl 1.28, aged organics 0.1
+boundary = { xmin = 2e9 }  # the exhaust brings more
+
+[[fog.nuclei]]
+name = "soot"
+number = 1e8
+median_radius = 3e-8
+kappa = 0.0                # insoluble
+contact_angle = 30.0       # degrees: Fletcher's heterogeneous nucleation
+```
+
+Typical numbers: clean marine air 10⁸, continental 10⁹, polluted air and
+exhausts 10¹⁰ particles per kg. Homogeneous nucleation still runs where
+the saturation is high enough (`fog.nucleation = "none"` switches it
+off). The droplets carry the dry volume of their nuclei (`fog_core`) and
+its hygroscopic part (`fog_solute`), so they grow along their Köhler curve
+and give their nuclei back when they shrink below the critical radius.
+
+**Run and look.**
+
+```bash
+target/release/foehn flow examples/cases/flow/fog_nuclei_plume.toml --out output/fog_nuclei_plume
+python3 -m tools.plot.fog_nuclei OUT_DIR output/fog_nuclei_plume
+```
+
+`fog.csv` has `activated_s` (nuclei activated per second) and `removed_s`
+(droplets that fell back or evaporated away per second) next to the
+homogeneous `nucleated_s`. The droplets per m³ are `fog_m0` × ρ × 10¹²,
+the free nuclei per kg `fog_free_<name>` × 10⁹.
+
+Gallery: [407x](../gallery/fog.md#fog-nuclei).
+
+---
+
+<a id="fog-turbulence"></a>
+## 407y. Let fog nucleate in the fluctuations of turbulent mixing
+
+**Add `[fog.turbulence]` with `model = "beta-pdf"` and name the inlet of
+the second stream.** The fog then carries the mixture fraction of its two
+streams and averages nucleation and the activation of nuclei over a
+presumed β-PDF of it (fog track C7); the droplets then grow and evaporate
+at the cell mean. It needs a RANS model; stream 0 is the start gas unless
+`ambient` names its inlet.
+
+```toml
+[turbulence]
+model = "k-omega-sst"
+
+[fog]
+nodes = 2
+max_sub_steps = 2000
+
+[fog.turbulence]
+model = "beta-pdf"          # "mean" (default): the cell mean
+stream = ["xmin"]           # the inlet(s) of stream 1: mixture fraction 1
+# ambient = "coflow"        # stream 0: the start gas by default
+variance = "algebraic"      # or "transported" (field fog_mixture_variance)
+points = 32                 # bins of the PDF, 8 to 128
+```
+
+Both streams need a constant temperature and constant mass fractions, and
+they must differ in temperature or water. Use it where fog forms by
+mixing (plumes, exhausts diluted with cold air, breath): the nucleation
+rate rises like exp(−c/ln²S), so the cold, moist pockets of a mixing layer
+nucleate where the cell mean does not, while an unmixed cell (two peaks
+at the streams) and a cell at the peak of the mixing line nucleate less
+than their mean state. The plume of 407y took about 1.2 times the run time
+of the cell mean (5.5 against 4.6 minutes; 32 points per mixing-layer cell
+and sub-step, and more sub-steps in the dense fog). Use the transported
+variance where the variance made in a shear layer is carried far
+downstream (a jet); the algebraic one is the balance of production and
+dissipation at each cell.
+
+**Run and look.**
+
+```bash
+target/release/foehn flow examples/cases/flow/fog_humid_plume.toml --out output/fog_humid_plume
+target/release/foehn flow examples/cases/flow/fog_pdf_plume.toml --out output/fog_pdf_plume
+python3 -m tools.plot.fog_turbulence_pdf OUT_DIR output/fog_humid_plume output/fog_pdf_plume
+python3 tools/check/fog_turbulence_pdf.py      # tests, both runs, the picture
+```
+
+The fields `fog_mixture_fraction`, `fog_segregation`,
+`fog_pdf_saturation`, `fog_pdf_nucleation` and `fog_mean_nucleation`
+(the rate at the cell mean of the same state) show where the PDF matters;
+`fog.csv` sums the two rates over the domain in `pdf_nucleation_s` and
+`mean_nucleation_s` and counts the cells on the PDF in `pdf_cells`.
+
+Gallery: [407y](../gallery/fog.md#fog-turbulence).
+
+<a id="fog-optics"></a>
+## 407z. Let fog absorb and scatter thermal radiation, and see its visibility
+
+**Add `[fog.optics]` to a case with `[fog]`.** The fog then has optical
+properties from Lorenz-Mie theory (fog track C9): the built-in table of
+liquid water (Hale & Querry 1973) gives the Planck-mean absorption and
+scattering efficiencies and the asymmetry factor per droplet radius and
+temperature, and each cell sums them over its QMOM nodes, with the number
+of droplets scaled to the conserved fog liquid.
+
+```toml
+[fog.optics]
+model = "mie"              # or "geometric": Q_abs = 1, no scattering, visible Q_ext = 2
+# table = "water_mie.json" # a table of the tool radiation.mie (default: built in)
+radiation = true           # the droplets take part in [radiation] (default true)
+scattering = true          # Henyey-Greenstein scattering in the Monte Carlo (default true)
+clear_visibility = 1e5     # m, the visibility of fog-free gas (cap)
+
+[output]
+derived = ["fog-optics"]   # number, liquid, d32, extinction, visibility, absorption, scattering, asymmetry
+```
+
+With `[radiation]` the droplets add their absorption to every grey gas
+(grey, WSGG, FSCK and SLW tables) and scatter the bundles; the
+`radiation` record of `result.json` gains `fog` (largest absorption and
+scattering coefficient, mean asymmetry, power the droplets emit). Use
+`radiation = false` for a reference run in which the fog is transparent,
+and the derived field alone where only the visibility matters (no
+`[radiation]` needed). Scattering needs the CPU threads; a radiation
+`device` refuses a scattering fog. Use `model = "geometric"` for large
+droplets only (above about 10 µm), where both limits hold.
+
+**Make a table of another liquid or other grids.** The tool
+`radiation.mie` writes a table (format `foehncraft-mie-table-1`) from a
+CSV of the complex refractive index (`wavelength_um,n,k`; `radii` are
+the smallest and largest radius in metres and the points per decade):
+
+```bash
+echo '{"output":"water_mie.json"}' | target/ci/foehn call radiation.mie --input -
+echo '{"output":"oil_mie.json","index":"oil_nk.csv","material":"oil","radii":[1e-8,1e-4,16]}' \
+  | target/ci/foehn call radiation.mie --input -
+```
+
+**Run and look.**
+
+```bash
+target/ci/foehn flow examples/cases/flow/fog_optics_duct.toml --out output/fog_optics_duct
+target/ci/foehn flow examples/cases/flow/fog_optics_duct.toml --out output/fog_optics_duct_off --set fog.optics.radiation=false
+python3 -m tools.plot.fog_optics OUT_DIR output/fog_optics_duct output/fog_optics_duct_off output/water_mie.json
+python3 tools/check/fog_optics.py      # tests, both runs, the tool, the pictures
+```
+
+The duct run takes about 1.5 minutes; the radiation with the fog about
+1.8 times the time of the transparent fog (28 against 16 s), more
+scattering means longer bundle paths.
+
+Gallery: [407z](../gallery/fog.md#fog-optics).

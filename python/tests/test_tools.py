@@ -187,6 +187,11 @@ def test_every_tool_through_call(tmp_path):
             "case": ROOT / "examples/cases/fuel/particle_generic_rdf.toml",
             "csv": tmp_path / "particle.csv",
         },
+        # the reduced bed at its preset temperature (step 35, BFB-6a)
+        "fuel.bed": {
+            "case": ROOT / "examples/cases/fuel/bed_generic_rdf.toml",
+            "toml": tmp_path / "bed_fragment.toml",
+        },
         # hydrogen flamelets and their table (stage H2)
         "chemistry.flamelet": {
             "case": ROOT / "examples/cases/chemistry/flamelet_hydrogen_air_konnov.toml",
@@ -195,6 +200,12 @@ def test_every_tool_through_call(tmp_path):
         "chemistry.table": {"case": table_case, "output": tmp_path / "table.json"},
         # the line-by-line reference of gas radiation (RA3), a tiny slab
         "radiation.lbl": {"case": lbl_case, "out": tmp_path / "lbl"},
+        # the Mie table of fog droplets (fog track C9), a few radii only
+        "radiation.mie": {
+            "output": tmp_path / "mie.json",
+            "radii": [1e-7, 1e-5, 4],
+            "temperatures": [280.0, 320.0, 20.0],
+        },
         # the motion bundle of engine stage EN0: the committed example bundle
         # moved through its cycle, and an example bundle written
         "motion.replay": {"bundle": ROOT / "examples/bundles/piston_box", "step": 30.0},
@@ -246,6 +257,7 @@ def test_every_tool_through_call(tmp_path):
     assert (tmp_path / "bed.toml").exists()
     assert results["fuel.particle"]["closure"]["mass"] < 1e-10
     assert results["fuel.particle"]["events"]["burnout"] is not None
+    assert abs(results["fuel.bed"]["imbalance_share"]) < 1e-10
     assert (tmp_path / "particle.csv").exists()
     assert len(results["chemistry.compare"]["states"]) == 1
 

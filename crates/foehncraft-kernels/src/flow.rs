@@ -184,8 +184,14 @@ pub struct MomentumInputs<'a, T> {
     /// Fraction of the bounded central scheme on interior faces (0: none;
     /// the rest takes the linear-upwind correction of `blend`).
     pub central: T,
+    /// The per-face fraction of the central scheme on interior faces
+    /// (D174, `blending = "mesh-quality"` or `"wiggle"`) in place of
+    /// `central`; empty: `central` on every face (`"constant"`). Boundary
+    /// faces always take `central`.
+    pub face_central: &'a [T],
     /// β of the normalised-variable bounding of the central value (0:
-    /// plain central), see [`crate::fv::central_weight`].
+    /// plain central), see [`crate::fv::central_weight`]. A negative β is
+    /// the kinetic-energy-preserving face value ½ (u_P + u_N) (LES0).
     pub beta: T,
     /// 1 with the non-orthogonal diffusion correction, 0 without.
     pub nonorth: T,
@@ -269,6 +275,11 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
             ];
             let rw = sub(xf, xw);
             let (up, un) = (inp.uc.at(p), inp.uc.at(n));
+            let central = if inp.face_central.is_empty() {
+                inp.central
+            } else {
+                ld(inp.face_central, f)
+            };
             let mut i = 0;
             while i < 3 {
                 let ho = if m >= T::ZERO {
@@ -281,7 +292,19 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
                     w * gp[i][1] + wn * gn[i][1],
                     w * gp[i][2] + wn * gn[i][2],
                 ];
-                let conv = if inp.central > T::ZERO {
+                let conv = if central > T::ZERO && inp.beta < T::ZERO {
+                    // kinetic-energy-preserving (LES): the arithmetic face
+                    // mean on top of implicit upwind, no gradient
+                    // correction, limiter or bounding; with divergence-free
+                    // fluxes Σ ṁ_f ½ (u_P + u_N)·u is skew-symmetric
+                    let (uu, _) = if m >= T::ZERO {
+                        (up[i], un[i])
+                    } else {
+                        (un[i], up[i])
+                    };
+                    let uf = half * (up[i] + un[i]);
+                    m * ((T::ONE - central) * inp.blend * ho + central * (uf - uu))
+                } else if central > T::ZERO {
                     let uc = w * up[i] + wn * un[i] + dot(gf, rw);
                     let (uu, ud, gu, d, psi_u) = if m >= T::ZERO {
                         (up[i], un[i], gp[i], sub(xc_n, xc_p), psi_p[i])
@@ -290,7 +313,7 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
                     };
                     let uc = crate::fv::bounded_between(uc, uu, ud, inp.beta);
                     let gam = psi_u * crate::fv::central_weight(ud - uu, dot(gu, d), inp.beta);
-                    m * ((T::ONE - inp.central) * inp.blend * ho + inp.central * gam * (uc - uu))
+                    m * ((T::ONE - central) * inp.blend * ho + central * gam * (uc - uu))
                 } else {
                     inp.blend * m * ho
                 };
@@ -376,6 +399,85 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
                 (mp + dd, T::ZERO, b)
             }
         }
+    }
+}
+
+/// Inputs of [`blend_face`].
+#[derive(Clone, Copy)]
+pub struct BlendInputs<'a, T> {
+    /// Connectivity.
+    pub topo: Topology<'a>,
+    /// Geometry.
+    pub geo: FaceGeometry<'a, T>,
+    /// Cell velocity.
+    pub u: Vec3<'a, T>,
+    /// Cell velocity gradient.
+    pub grad: VelocityGradient<'a, T>,
+    /// Central fraction per face before the sensor (the mesh-quality field
+    /// of D174); empty: `central` on every face.
+    pub base: &'a [T],
+    /// Central fraction where `base` is empty.
+    pub central: T,
+    /// Fraction of the central part that a full wiggle turns into linear
+    /// upwind (`blending_upwind`).
+    pub upwind: T,
+    /// Differences below this fraction of the larger velocity magnitude of
+    /// the two cells are noise, not a wiggle (`wiggle_threshold`).
+    pub threshold: T,
+}
+
+/// The central fraction of interior face `f` with the wiggle sensor of
+/// D174 (L39; after the odd–even detector of Mary & Sagaut 2002): along
+/// d = x_N − x_P the face difference Δ_f = u_N − u_P and the differences
+/// beyond the two cells, reconstructed from the cell gradients as
+/// Δ_P = 2 ∇u_P·d − Δ_f (u_P less the value at the mirror point of x_N)
+/// and Δ_N likewise. An odd–even (sawtooth) pattern changes sign on both
+/// sides: the ratios r_P = −Δ_P/Δ_f and r_N = −Δ_N/Δ_f are 1 for a pure
+/// sawtooth, −1 for a straight line and of mixed sign at a smooth extremum.
+/// The sensor s = clamp(min(r_P, r_N), 0, 1), the largest over the three
+/// components whose |Δ_f| exceeds `threshold` times the larger speed,
+/// takes the fraction `upwind` s of the central part off: the face value
+/// is `base` (1 − `upwind` s). Smooth fields (s = 0) keep `base` exactly.
+/// Boundary faces return `central` (their scheme reads that one).
+///
+/// # Safety
+/// `f` is a face of the topology and every array of `inp` is long enough
+/// for the indices it is read at.
+#[inline(always)]
+pub unsafe fn blend_face<T: Real>(f: usize, inp: &BlendInputs<T>) -> T {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let t = &inp.topo;
+        if f >= t.n_interior {
+            return inp.central;
+        }
+        let base = if inp.base.is_empty() {
+            inp.central
+        } else {
+            ld(inp.base, f)
+        };
+        let p = ld(t.owner, f) as usize;
+        let n = ld(t.neighbour, f) as usize;
+        let g = &inp.geo;
+        let xc_n = crate::fv::neighbour_centroid(f, n, t, &g.cell_centroid, &g.shift);
+        let d = sub(xc_n, g.cell_centroid.at(p));
+        let (up, un) = (inp.u.at(p), inp.u.at(n));
+        let (gp, gn) = (inp.grad.at(p), inp.grad.at(n));
+        let speed = dot(up, up).max_of(dot(un, un)).sqrt_of();
+        let two = T::from_f64(2.0);
+        let mut s = T::ZERO;
+        let mut i = 0;
+        while i < 3 {
+            let df = un[i] - up[i];
+            if df.abs() > inp.threshold * speed && df != T::ZERO {
+                let rp = (df - two * dot(gp[i], d)) / df;
+                let rn = (df - two * dot(gn[i], d)) / df;
+                let r = rp.min_of(rn).max_of(T::ZERO).min_of(T::ONE);
+                s = s.max_of(r);
+            }
+            i += 1;
+        }
+        base * (T::ONE - inp.upwind * s)
     }
 }
 
@@ -506,6 +608,9 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
             (inp.body_force[2] - gp[2]) * vol,
         ];
         let mut diag = T::ZERO;
+        // the face part of the diagonal without θ, for D^s of an explicit
+        // step (θ = 0, LES7), where θ a_P / θ has no value
+        let mut diag_face = T::ZERO;
         let mut sym = [T::ZERO; 3];
         let mut off = T::ZERO;
         let mut j = 1;
@@ -515,6 +620,7 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
             let bf = inp.bf.at(f);
             let th = inp.theta;
             if is_nb {
+                diag_face -= ld(inp.cn, f);
                 diag -= th * ld(inp.cn, f);
                 b[0] += th * bf[0];
                 b[1] += th * bf[1];
@@ -532,6 +638,7 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
                     sym[1] += th * (c * s[1] * s[1] / a2);
                     sym[2] += th * (c * s[2] * s[2] / a2);
                 } else {
+                    diag_face += ld(inp.cp, f);
                     diag += th * ld(inp.cp, f);
                 }
                 b[0] -= th * bf[0];
@@ -555,7 +662,14 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
         // operator (Crank–Nicolson: the steady state is then the SIMPLEC
         // one, and the face flux follows the same θ-scheme as the cells);
         // × θ is exact for θ = 1
-        let ds = vol / (diag / inp.alpha) * inp.theta;
+        // an explicit step (θ = 0, LES7): D^s of the face operator without
+        // θ, the limit of the θ-weighted form (with D^s = ∞, γ_f = α, the
+        // old difference of the start fields would never decay)
+        let ds = if inp.theta == T::ZERO {
+            vol / (diag_face / inp.alpha)
+        } else {
+            vol / (diag / inp.alpha) * inp.theta
+        };
         let mut src = [T::ZERO; 3];
         if inp.transient {
             // ρ_P a₀ / Δt in this order: a constant density gives the
@@ -1495,5 +1609,129 @@ pub unsafe fn boundary_constant<T: Real>(fb: usize, zero_gradient: &[T], value: 
         } else {
             ld(value, fb)
         }
+    }
+}
+
+#[cfg(test)]
+mod blend {
+    //! The wiggle sensor of the per-face convection blend (D174).
+    use super::*;
+
+    /// The central fraction of the one interior face between two cells at
+    /// x = 0 and x = 1 (plus a boundary face) for the x velocities `u` and
+    /// their x gradients `g`.
+    fn sensor(u: [f64; 2], g: [f64; 2], base: f64, threshold: f64) -> [f64; 2] {
+        let owner = [0u32, 1];
+        let neighbour = [1u32];
+        let topo = Topology {
+            owner: &owner,
+            neighbour: &neighbour,
+            cell_ptr: &[],
+            cell_faces: &[],
+            n_interior: 1,
+            periodic: 1,
+        };
+        let z2 = [0.0; 2];
+        let cx = [0.0, 1.0];
+        let s = [1.0, 1.0];
+        let empty: &[f64] = &[];
+        let geo = FaceGeometry {
+            area: Vec3 {
+                x: &s,
+                y: &z2,
+                z: &z2,
+            },
+            face_centroid: Vec3 {
+                x: &[0.5, 1.5],
+                y: &z2,
+                z: &z2,
+            },
+            cell_centroid: Vec3 {
+                x: &cx,
+                y: &z2,
+                z: &z2,
+            },
+            dgeo: &[1.0, 2.0],
+            k: Vec3 {
+                x: &z2,
+                y: &z2,
+                z: &z2,
+            },
+            weight: &[0.5, 1.0],
+            shift: Vec3 {
+                x: empty,
+                y: empty,
+                z: empty,
+            },
+        };
+        let base_field = [base, base];
+        let inp = BlendInputs {
+            topo,
+            geo,
+            u: Vec3 {
+                x: &u,
+                y: &z2,
+                z: &z2,
+            },
+            grad: VelocityGradient {
+                x: Vec3 {
+                    x: &g,
+                    y: &z2,
+                    z: &z2,
+                },
+                y: Vec3 {
+                    x: &z2,
+                    y: &z2,
+                    z: &z2,
+                },
+                z: Vec3 {
+                    x: &z2,
+                    y: &z2,
+                    z: &z2,
+                },
+            },
+            base: &base_field,
+            central: 0.7,
+            upwind: 0.25,
+            threshold,
+        };
+        // SAFETY: two cells, one interior and one boundary face; every
+        // array has an entry per cell or face.
+        unsafe { [blend_face(0, &inp), blend_face(1, &inp)] }
+    }
+
+    #[test]
+    fn a_sawtooth_takes_the_full_upwind_share() {
+        // u = (−1)^i: the central gradients vanish, both sides change sign
+        let [f, b] = sensor([1.0, -1.0], [0.0, 0.0], 0.9, 1e-3);
+        assert_eq!(f, 0.9 * (1.0 - 0.25));
+        // boundary faces keep the single central fraction
+        assert_eq!(b, 0.7);
+    }
+
+    #[test]
+    fn straight_lines_and_smooth_extrema_keep_the_base() {
+        // u = x: Δ_P = Δ_f = Δ_N, no sign change
+        assert_eq!(sensor([0.0, 1.0], [1.0, 1.0], 0.9, 1e-3)[0], 0.9);
+        // u = −(x − 0.3)², a maximum between the cells: one side only
+        assert_eq!(sensor([-0.09, -0.49], [0.6, -1.4], 0.9, 1e-3)[0], 0.9);
+    }
+
+    #[test]
+    fn a_partial_sawtooth_takes_part_and_noise_takes_none() {
+        // a sawtooth on top of a line, u = x + a (−1)^i with gradient 1:
+        // r = (Δ_f − 2)/Δ_f with Δ_f = 1 − 2a; a = 0.75 gives r = 5 → 1,
+        // a = 1/3 gives Δ_f = 1/3, r = −5 → 0
+        assert_eq!(sensor([0.75, 0.25], [1.0, 1.0], 1.0, 1e-3)[0], 0.75);
+        assert_eq!(
+            sensor([1.0 / 3.0, 2.0 / 3.0], [1.0, 1.0], 1.0, 1e-3)[0],
+            1.0
+        );
+        // u = 1 ± 10⁻⁴: below the threshold of 10⁻³ of the speed
+        assert_eq!(sensor([1.0001, 0.9999], [0.0, 0.0], 0.9, 1e-3)[0], 0.9);
+        assert_eq!(
+            sensor([1.0001, 0.9999], [0.0, 0.0], 0.9, 1e-5)[0],
+            0.9 * 0.75
+        );
     }
 }

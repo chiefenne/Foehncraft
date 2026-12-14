@@ -11,7 +11,8 @@ t = 1 - T/Tc and Tr = T/Tc:
     density          rho = rho_c (1 + sum a_k t^e_k), e = 0.35, 2/3, 1, 4/3, 5/3, 16/3
     specific heat    c_l = a + b/t + c t + d t^2
     latent heat      L = t^0.38 (a + b t + c t^2 + d t^3)                 (Watson)
-    surface tension  sigma = t^1.26 (a + b t + c t^2 + d t^3)
+    surface tension  sigma = t^e (a + b t + c t^2 + d t^3), e = 1.26 (1.06 for
+                     parahydrogen, whose surface tension falls nearly linearly)
     viscosity        ln mu = sum a_k Tr^e_k, e = 0, -1, -2, -3, -4, 1
 
 Density, latent heat and surface tension are fitted up to Tr = 0.98, the
@@ -29,13 +30,19 @@ import sys
 import numpy as np
 
 FLUIDS = {
-    # name: (NIST id, molar mass kg/mol, T low, T high)
-    "water": ("C7732185", 0.01801528, 273.16, 647.0),
-    "n-heptane": ("C142825", 0.100202, 182.6, 540.0),
-    "n-dodecane": ("C112403", 0.170335, 263.6, 658.0),
+    # name: (NIST id, molar mass kg/mol, T low, T high, T step)
+    "water": ("C7732185", 0.01801528, 273.16, 647.0, 1),
+    "n-heptane": ("C142825", 0.100202, 182.6, 540.0, 1),
+    "n-dodecane": ("C112403", 0.170335, 263.6, 658.0, 1),
     # not in the NIST fluid system: the table of isooctane_table.py
-    "iso-octane": (None, 0.11423, 265.0, 543.8),
+    "iso-octane": (None, 0.11423, 265.0, 543.8, 1),
+    # the cryogens of cavitation (step 36, CV2b): Hord's ogives
+    "nitrogen": ("C7727379", 0.0280134, 63.151, 126.15, 0.5),
+    "parahydrogen": ("B5000001", 0.00201588, 13.8033, 32.93, 0.1),
 }
+
+# the exponent e of the surface tension, 1.26 unless named here
+SIGMA_EXP = {"parahydrogen": 1.06}
 
 DENSITY_EXP = [0.35, 2 / 3, 1.0, 4 / 3, 5 / 3, 16 / 3]
 VISCOSITY_EXP = [0.0, -1.0, -2.0, -3.0, -4.0, 1.0]
@@ -43,7 +50,7 @@ R = 8.314462618
 
 URL = (
     "https://webbook.nist.gov/cgi/fluid.cgi?Action=Data&Wide=on&ID={id}&Type=SatT"
-    "&Digits=6&THigh={hi}&TLow={lo}&TInc=1&RefState=DEF&TUnit=K&PUnit=MPa"
+    "&Digits=6&THigh={hi}&TLow={lo}&TInc={inc}&RefState=DEF&TUnit=K&PUnit=MPa"
     "&DUnit=kg%2Fm3&HUnit=kJ%2Fkg&WUnit=m%2Fs&VisUnit=Pa*s&STUnit=N%2Fm"
 )
 
@@ -116,8 +123,10 @@ def fit(name, path):
     res["latent"] = c
     band(m, lat[m], f, "latent heat")
     m = (tr < 0.98) & np.isfinite(sig) & (sig > 0)
-    c, f = lsq([t[m] ** 1.26, t[m] ** 2.26, t[m] ** 3.26, t[m] ** 4.26], sig[m])
+    e = SIGMA_EXP.get(name, 1.26)
+    c, f = lsq([t[m] ** (e + k) for k in range(4)], sig[m])
     res["sigma"] = c
+    res["sigma_exp"] = e
     band(m, sig[m], f, "surface tension")
     m = (tr < 0.95) & np.isfinite(mu_l)
     c, f = lsq([tr[m] ** e for e in VISCOSITY_EXP], np.log(mu_l[m]), np.ones(m.sum()))
@@ -160,17 +169,19 @@ def rust(name, r, rep):
     out.append(f"    t_min: {float(r["t_min"])!r},")
     for k in ["psat", "density", "cp", "latent", "sigma", "viscosity"]:
         out.append(f"    {k}: [{f(r[k])}],")
+        if k == "sigma":
+            out.append(f"    sigma_exp: {r['sigma_exp']!r},")
     out.append("};")
     return "\n".join(out)
 
 
 def main(argv):
     if argv[1:] == ["--urls"]:
-        for n, (i, _, lo, hi) in FLUIDS.items():
+        for n, (i, _, lo, hi, inc) in FLUIDS.items():
             if i is None:
                 print(n, "python3 tools/data/isooctane_table.py DIR")
             else:
-                print(n, URL.format(id=i, lo=lo, hi=hi))
+                print(n, URL.format(id=i, lo=lo, hi=hi, inc=inc))
         return
     print("// Written by tools/data/liquid_properties.py from the NIST WebBook")
     print("// saturation tables (SRD 69) and, for iso-octane, isooctane_table.py;")

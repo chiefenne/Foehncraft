@@ -1,0 +1,155 @@
+# Cavitation in liquid nitrogen on Hord's quarter-caliber ogive (step 36,
+# stage CV2b, check V13): the thermal delay of a cryogen. The vapour made
+# on the nose takes its latent heat from the liquid, which cools by about
+# 1.6 K, so the vapour pressure inside the cavity falls from 187.5 kPa to
+# about 163 kPa: the cavity is shorter and its pressure lower than the
+# free stream's vapour pressure says.
+#
+# Run 312D of J. Hord, "Cavitation in liquid cryogens, III: Ogives", NASA
+# CR-2242 (1973), table A-3b (public on the NASA Technical Reports Server):
+# the 0.357-inch ogive in nitrogen at T0 = 83.00 K, V0 = 23.5 m/s, inlet
+# static pressure P0 = 28.75 N/cm², vapour pressure PV = 18.75 N/cm², cavity
+# 1.52 cm long, K = 0.46; the wall pressures and temperatures at the five
+# taps and thermocouples are in examples/studies/hord_ogive/data.
+#
+#   python3 examples/meshes/hord_ogive.py examples/meshes/hord_ogive.su2
+#   foehn flow examples/cases/flow/two_fluid_cavitation_hord_ogive.toml --out OUT
+#   python3 examples/studies/hord_ogive/compare.py OUT
+#
+# Liquid and vapour of nitrogen at 83 K (NIST WebBook): the vapour pressure,
+# the latent heat and the density of the saturated vapour follow the
+# temperature through the fits of the liquid library (`vapour_pressure = {
+# liquid = "nitrogen" }`, `density = "saturated"`); the liquid's density,
+# heat capacity and conductivity are those of 83 K.
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/hord_ogive.su2"
+wedge = 2.0
+
+[fluid]
+density = 779.75
+viscosity = 1.303e-4
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+pressure = 353500.0
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+[two_fluid]
+surface_tension = 0.00762
+lift = "none"
+wall_lubrication = "none"
+initial = 0.0
+
+[two_fluid.turbulence]
+bubble_induced = "ma2017"
+dispersed = "liquid"
+
+[two_fluid.blending]
+liquid_diameter = 1.0e-5          # drops of 10 µm where the vapour is continuous: with
+                                  # 0.1 mm the vapour of the sheet ran away at 3.1 ms (CV2b)
+
+[two_fluid.gas]
+name = "vapour"
+density = 8.22
+viscosity = 5.89e-6
+diameter = 1.0e-4
+
+[two_fluid.inflow.inlet]
+alpha = 0.0
+
+[two_fluid.energy]
+liquid_specific_heat = 2075.6
+liquid_conductivity = 0.1336
+initial_temperature = 83.0
+inflow_temperature = { inlet = 83.0 }
+
+[two_fluid.energy.phase.vapour]
+specific_heat = 1174.0
+conductivity = 0.00789
+density = "saturated"
+
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = { liquid = "nitrogen" }
+nuclei_density = 1.0e12
+nucleus_diameter = 2.0e-6
+maximum_diameter = 1.0e-4
+
+[tables.ramp]                     # a smooth start over 3 ms: 3 s² − 2 s³ (a linear ramp ends
+                                  # with a jump of 2 MPa in the inlet pressure, and the liquid
+                                  # behind the nose fell to −3 MPa before any vapour grew)
+x = [0.0000e+00, 3.7500e-04, 7.5000e-04, 1.1250e-03, 1.5000e-03, 1.8750e-03, 2.2500e-03, 2.6250e-03, 3.0000e-03]
+y = [0.000000, 0.042969, 0.156250, 0.316406, 0.500000, 0.683594, 0.843750, 0.957031, 1.000000]
+
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = ["23.5 * ramp(t)", 0.0, 0.0]
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+# The outlet pressure that puts the inlet near the report's P0 = 287.5 kPa
+# once the cavity has grown: the widened tunnel behind the body recovers
+# about 66 kPa (Hord's P5 is 336.5 kPa).
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 353500.0
+
+[boundary.ogive]
+type = "wall"
+
+[boundary.wall]
+type = "wall"
+
+[boundary.zmin]
+type = "wedge"
+
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-5
+log_every = 200
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-6                # with 2 µs the vapour at the leading edge of the
+                                  # cavity ran away at 5.19 ms (CV2b)
+steps = 6000                      # 6 ms: the start-up over 3 ms, then the cavity
+
+[output]
+fields_interval = 2.5e-4
+
+[[output.probes]]
+name = "inlet"                    # the inlet static pressure P0 of the report
+point = [-0.03, 0.01, 0.0]
+
+[[output.probes]]
+name = "p1"                       # pressure tap 1, 0.154 in behind the nose
+point = [0.003912, 0.004544, 0.0]
+
+[[output.probes]]
+name = "p2"
+point = [0.006452, 0.004544, 0.0]
+
+[[output.probes]]
+name = "p3"
+point = [0.010897, 0.004544, 0.0]
+
+[[output.probes]]
+name = "p4"
+point = [0.018517, 0.004544, 0.0]
+
+[[output.probes]]
+name = "p5"
+point = [0.028677, 0.004544, 0.0]
+
+[verification]
+require_convergence = false

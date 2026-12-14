@@ -458,6 +458,7 @@ fn momentum_inputs<'a, T: Real>(
         mom_kind: &fx.mom_kind,
         blend: T::ONE,
         central,
+        face_central: &[],
         beta: T::ZERO,
         nonorth: T::ONE,
         convection: T::ONE,
