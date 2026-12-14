@@ -200,6 +200,12 @@ def test_every_tool_through_call(tmp_path):
         "chemistry.table": {"case": table_case, "output": tmp_path / "table.json"},
         # the line-by-line reference of gas radiation (RA3), a tiny slab
         "radiation.lbl": {"case": lbl_case, "out": tmp_path / "lbl"},
+        # the Mie table of fog droplets (fog track C9), a few radii only
+        "radiation.mie": {
+            "output": tmp_path / "mie.json",
+            "radii": [1e-7, 1e-5, 4],
+            "temperatures": [280.0, 320.0, 20.0],
+        },
         # the motion bundle of engine stage EN0: the committed example bundle
         # moved through its cycle, and an example bundle written
         "motion.replay": {"bundle": ROOT / "examples/bundles/piston_box", "step": 30.0},
