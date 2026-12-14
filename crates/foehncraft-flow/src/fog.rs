@@ -41,7 +41,7 @@
 //! with the state at each ξ on the mixing line through the cell mean
 //! (`docs/cases/flow-keys.md`, "Turbulence–nucleation interaction"). The
 //! PDF decides how many droplets form; they grow and evaporate at the
-//! cell mean (see [`pdf_sources`]). The books are kept as before: the PDF
+//! cell mean (see `pdf_sources`). The books are kept as before: the PDF
 //! changes the rates of the step, not the way it is booked.
 
 // `!(x > 0.0)` is deliberate (a NaN is refused); the moment loops index
@@ -1779,6 +1779,7 @@ impl Fog {
     /// The fog step of one cell over `dt` from the mass fractions `y`
     /// (closed, all species), temperature `t`, density `rho` and moments
     /// `mu` (per m³).
+    #[allow(clippy::too_many_arguments)]
     fn cell_step(
         &self,
         y: &[f64],
