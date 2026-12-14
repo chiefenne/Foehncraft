@@ -38,42 +38,35 @@
 
 <table>
   <tr>
-    <td colspan="3"><a href="docs/gallery/energy.md#start-from-coarse"><img src="assets/readme/hero_afterburner_plume.jpg" alt="The exhaust plume of an afterburner nozzle at Mach 2 on a black background, coloured by the gas temperature on an inferno scale: the hot jet enters from the left, oblique shocks from the nozzle lip cross in a bright X near the exit and form a chain of diamonds, the core cools behind them and heats again in a bright red shock cell half way along, and the plume widens to the right into dark purple mixing layers" width="900" height="386"></a></td>
+    <td><a href="docs/gallery/energy.md#laptop-heat-pipe"><img src="assets/readme/hero_heat_pipe.jpg" alt="Cutaway of a flattened copper heat pipe above two chips and a fin stack: the far half shows the wick surface, red where water evaporates over the chips and blue where the vapour condenses over the fins; the near half shows the liquid pressure in the wick with white arrows of the liquid flowing back; stream lines of the vapour run from the chips to the cold end" width="900" height="506"></a></td>
   </tr>
   <tr>
-    <td colspan="3"><a href="docs/gallery/energy.md#laptop-heat-pipe"><img src="assets/readme/hero_heat_pipe.jpg" alt="Cutaway of a flattened copper heat pipe above two chips and a fin stack: the far half shows the wick surface, red where water evaporates over the chips and blue where the vapour condenses over the fins; the near half shows the liquid pressure in the wick with white arrows of the liquid flowing back; stream lines of the vapour run from the chips to the cold end" width="900" height="506"></a></td>
+    <td><a href="docs/gallery/sprays.md#spray-g"><img src="assets/readme/hero_spray_g_cutaway.jpg" alt="The eight plumes of the ECN Spray G gasoline injector in 3D at 0.4 ms, cut open along the plane of plumes 1 and 5 under the injector: drops as spheres coloured by their diameter, liquid blobs at the holes breaking up into clouds of small drops with larger drops at the plume heads; behind them the plane shows the fuel vapour on one side and the gas cooled by evaporation on the other, with labels and colour bars" width="900" height="506"></a></td>
   </tr>
   <tr>
-    <td colspan="3" align="center"><a href="docs/applications/heat-exchangers.md#shell-tube-hx"><img src="assets/readme/hero_hx_cutaway.jpg" alt="Stepped cutaway of the shell and tube exchanger: the air temperature around the tubes on the mid plane, 300 °C at the inlet nozzle, the water in the tubes near 20 °C and air stream lines winding round the baffles to the outlet at about 125 °C" width="446" height="251"></a> <a href="docs/gallery/multiphase.md#wall-boiling"><img src="assets/readme/hero_tube_boiling.jpg" alt="Illustration of the Bartolomei B-7 tube: water entering at 193 °C, the liquid speed on the axis plane, the liquid temperature on six sections up to saturation at 284 °C, steam bubbles appearing at the wall and filling the upper end, red arrows of the wall heat" width="446" height="251"></a></td>
+    <td><a href="docs/applications/heat-exchangers.md#shell-tube-hx"><img src="assets/readme/hero_hx_cutaway.jpg" alt="Stepped cutaway of the shell and tube exchanger: the air temperature around the tubes on the mid plane, 300 °C at the inlet nozzle, the water in the tubes near 20 °C and air stream lines winding round the baffles to the outlet at about 125 °C" width="900" height="506"></a></td>
   </tr>
   <tr>
-    <td colspan="3" align="center"><a href="docs/applications/rotating-machinery.md#stirred-tank"><img src="assets/readme/hero_stirred_tank.jpg" alt="Cutaway of the baffled stirred tank: turbulent kinetic energy and speed on the two faces of a wedge cut, the three-blade hydrofoil coloured by pressure and the tip vortex of each blade as a Q iso-surface" width="446" height="251"></a> <a href="docs/gallery/radiation.md#furnace-paths"><img src="assets/readme/hero_furnace_cutaway.jpg" alt="Cutaway of the box furnace at the flame plane: gas temperature of the flame, net radiative flux on the walls and the seven cooled tubes, and paths of Monte Carlo energy bundles fading as the gas absorbs them" width="446" height="251"></a></td>
+    <td><a href="docs/applications/process-engineering.md#sugar-dryer-cooler"><img src="docs/figures/applications/sugar_dryer_cooler_hero.jpg" alt="Cutaway of a fluid bed dryer-cooler for sugar 45 s after wet crystals were put in: red arrows bring hot air at 80 °C under the dryer bed and blue arrows cool air at 20 °C under the cooler bed; the dryer bed is coloured by the moisture of the crystals, dry below the drying front and wet above it, the cooler bed by the sugar temperature, and stream lines of the moist air rise into the two hoods" width="900" height="506"></a></td>
   </tr>
   <tr>
-    <td colspan="3"><a href="docs/applications/heat-exchangers.md#shell-tube-hx"><img src="assets/readme/heat_exchanger_renderings.webp" alt="Shell and tube heat exchanger on about a million cells, two views that alternate: the steel housing cut open with the tube bundle coloured by its temperature and air streamlines coloured by speed, then the housing as glass with the air winding around the baffles from the inlet to the outlet nozzle" width="900" height="563"></a></td>
+    <td><a href="docs/gallery/multiphase.md#wall-boiling"><img src="assets/readme/hero_tube_boiling.jpg" alt="Illustration of the Bartolomei B-7 tube: water entering at 193 °C, the liquid speed on the axis plane, the liquid temperature on six sections up to saturation at 284 °C, steam bubbles appearing at the wall and filling the upper end, red arrows of the wall heat" width="900" height="506"></a></td>
   </tr>
   <tr>
-    <td colspan="2"><a href="docs/gallery/sprays.md#spray-device-surface"><img src="assets/readme/hero_spray_g_flyby.webp" alt="Animation of all eight plumes of the ECN Spray G injector from 0 to 1.2 ms: the camera comes down beside the injector tip looking with the flow, the plumes open like petals around it, then the camera swings down and pulls back while the drops, spheres sized by their diameter and coloured by their speed from orange near the nozzle to dark blue, break up and spread into eight rounded clouds" width="576" height="324"></a></td>
-    <td><a href="docs/gallery/sprays.md#spray-g"><img src="assets/readme/hero_spray_g.jpg" alt="One plume of the ECN Spray G gasoline injector: the drops as spheres sized by their diameter, coloured from dark blue through light blue to orange, large near the nozzle at the top left and breaking up into a widening cloud of small drops that rolls up into a rounded head at the bottom right" width="324" height="324"></a></td>
-  </tr>
-  <tr>
-    <td colspan="3"><a href="docs/gallery/sprays.md#spray-g"><img src="assets/readme/hero_spray_g_cutaway.jpg" alt="The eight plumes of the ECN Spray G gasoline injector in 3D at 0.4 ms, cut open along the plane of plumes 1 and 5 under the injector: drops as spheres coloured by their diameter, liquid blobs at the holes breaking up into clouds of small drops with larger drops at the plume heads; behind them the plane shows the fuel vapour on one side and the gas cooled by evaporation on the other, with labels and colour bars" width="900" height="506"></a></td>
+    <td align="center"><a href="docs/gallery/sprays.md#spray-device-surface"><img src="assets/readme/hero_spray_g_flyby.webp" alt="Animation of all eight plumes of the ECN Spray G injector from 0 to 1.2 ms: the camera comes down beside the injector tip looking with the flow, the plumes open like petals around it, then the camera swings down and pulls back while the drops, spheres sized by their diameter and coloured by their speed from orange near the nozzle to dark blue, break up and spread into eight rounded clouds" width="560" height="315"></a></td>
   </tr>
 </table>
 
-<sub>Real results of Foehncraft, each linked to its entry: the plume of an
-afterburner nozzle at Mach 2 with its shock cells (all-speed compressible
-flow with k-ω SST on 171 400 cells, started from a coarser run, rendered
-with MurmelCraft); a flattened laptop
-heat pipe with evaporation, condensation and the liquid in the wick; a shell
-and tube heat exchanger cut open; water boiling in a heated tube against
-Bartolomei et al. (two-fluid model with wall boiling); the tip vortices of a
-stirred tank; Monte Carlo radiation in a box furnace cut open at the flame;
-the same heat exchanger with hot air, water and steel in one conjugate case; the
-eight plumes of the ECN Spray G gasoline injector under its drawn tip, from
-the first drops to 1.2 ms, and one plume up close (Lagrangian parcels with
-KH-ACT breakup and collisions, drops sized by their diameter and coloured by
-their speed).</sub>
+<sub>Real results of Foehncraft, each linked to its entry: a flattened
+laptop heat pipe cooling two chips, with evaporation, condensation and the
+liquid in the wick; the eight plumes of the ECN Spray G gasoline injector
+cut open at 0.4 ms, with the fuel vapour and the gas cooled by evaporation
+behind them; a shell and tube heat exchanger cut open; a fluid bed
+dryer-cooler for sugar in the first minute of a wet batch; water boiling
+in a heated tube against Bartolomei et al. (two-fluid model with wall
+boiling); and the eight Spray G plumes under the drawn injector tip from
+the first drops to 1.2 ms (Lagrangian parcels with KH-ACT breakup and
+collisions, drops sized by their diameter and coloured by their speed).</sub>
 
 ## From one sentence to a moving rotor
 
