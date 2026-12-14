@@ -1,0 +1,14 @@
+{
+  "cht-concentric-pipes-radiation/1362944/100/b100000": -9.335011508368116e-9,
+  "cht-concentric-pipes-radiation/340736/100/b100000": -6.032719037703401e-7,
+  "cht-concentric-pipes-radiation/85184/100/b100000": -0.000021252171556991302,
+  "cht-concentric-pipes/1362944/100": 1.4814113789031291,
+  "cht-concentric-pipes/340736/100": 0.7886987063071449,
+  "cht-concentric-pipes/85184/100": 0.41311090577966614,
+  "steady-sst-channel/101306/100": 3.0812555719938506,
+  "steady-sst-channel/1608714/100": 3.082048654597937,
+  "steady-sst-channel/390224/100": 3.0816647259611956,
+  "transient-cavity/1601613/20": 0.023949012769742345,
+  "transient-cavity/405224/20": 0.023772399413985214,
+  "transient-cavity/97336/20": 0.023376142928081402
+}

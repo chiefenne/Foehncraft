@@ -7,7 +7,7 @@
 
 use crate::case::FlowInput;
 use crate::{Action, Category, Ctx, Effects, Tool};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use foehncraft_bench::result::{
     BenchResult, CaseInfo, CodeInfo, FORMAT, FORMAT_VERSION, HardwareInfo, Metrics, Status,
 };
@@ -167,7 +167,8 @@ pub struct SuiteInput {
     /// `output/bench-suite`).
     #[serde(default)]
     pub out: Option<PathBuf>,
-    /// Reference table (default `benchmarks/references.json`).
+    /// Reference table (default `benchmarks/references.json`, or the table
+    /// built into the program when that file does not exist).
     #[serde(default)]
     pub references: Option<PathBuf>,
     /// Write the check values of this run into the reference table instead
@@ -186,7 +187,7 @@ pub struct SuiteRun {
     pub case: String,
     /// Cells of the mesh.
     pub cells: u64,
-    /// `ok`, `invalid`, `out_of_memory` or `failed`.
+    /// `ok`, `invalid`, `no_reference`, `out_of_memory` or `failed`.
     pub status: String,
     /// Million cell-iterations per second.
     pub mcell_iterations_per_s: Option<f64>,
@@ -211,11 +212,53 @@ pub struct Suite;
 
 type Refs = BTreeMap<String, f64>;
 
-fn read_refs(p: &Path) -> Refs {
-    std::fs::read_to_string(p)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+/// The reference table of the repository, built in so that an installed
+/// program has it without the source tree.
+const BUILT_IN_REFS: &str = include_str!("../../../benchmarks/references.json");
+
+/// The reference table of a run. A missing default table falls back to the
+/// built-in one; a missing table that was asked for by name is an error,
+/// unless this run records it. A table that cannot be read is always an error.
+fn read_refs(a: &SuiteInput) -> Result<Refs> {
+    let p = refs_path(a);
+    let text = match std::fs::read_to_string(&p) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if a.record_reference {
+                return Ok(Refs::new());
+            }
+            if a.references.is_some() {
+                anyhow::bail!(
+                    "reference table {} not found (record_reference writes one)",
+                    p.display()
+                );
+            }
+            BUILT_IN_REFS.to_owned()
+        }
+        Err(e) => return Err(e).with_context(|| format!("reference table {}", p.display())),
+    };
+    serde_json::from_str(&text).with_context(|| format!("reference table {}", p.display()))
+}
+
+/// Compares a check value with its reference: the status and the note.
+fn judge(key: &str, value: f64, reference: Option<f64>, tol: f64) -> (Status, Option<String>) {
+    let Some(rf) = reference else {
+        return (
+            Status::NoReference,
+            Some(format!("no reference for {key}: not ranked")),
+        );
+    };
+    let rel = (value - rf).abs() / rf.abs().max(1e-300);
+    if rel <= tol {
+        (Status::Ok, None)
+    } else {
+        (
+            Status::Invalid,
+            Some(format!(
+                "check value {value:e} differs from the reference {rf:e} by {rel:.1e} (tolerance {tol:.1e})"
+            )),
+        )
+    }
 }
 
 fn out_dir(a: &SuiteInput) -> PathBuf {
@@ -268,7 +311,7 @@ impl Tool for Suite {
         let out = out_dir(&a);
         ctx.roots.check_write(&out)?;
         let rpath = refs_path(&a);
-        let mut refs = read_refs(&rpath);
+        let mut refs = read_refs(&a)?;
         let tol = a.tolerance.unwrap_or(1e-6);
         let backend = a.backend.clone().unwrap_or_else(|| "cpu".into());
         let sizes = a.sizes.clone().unwrap_or_else(|| LADDER.to_vec());
@@ -396,20 +439,14 @@ impl Tool for Suite {
                                             refs.insert(key, ke);
                                             r.metrics.check_reference = Some(ke);
                                             r.metrics.status = Status::Ok;
-                                        } else if let Some(&rf) = refs.get(&key) {
-                                            r.metrics.check_reference = Some(rf);
-                                            let rel = (ke - rf).abs() / rf.abs().max(1e-300);
-                                            r.metrics.status = if rel <= tol {
-                                                Status::Ok
-                                            } else {
-                                                Status::Invalid
-                                            };
                                         } else {
-                                            r.metrics.check_reference = Some(ke);
-                                            r.metrics.status = Status::Failed;
-                                            r.metrics.note = Some(format!(
-                                                "no reference for {key}: run with record_reference on the reference machine"
-                                            ));
+                                            let rf = refs.get(&key).copied();
+                                            r.metrics.check_reference = rf;
+                                            (r.metrics.status, r.metrics.note) =
+                                                judge(&key, ke, rf, tol);
+                                            if let Some(n) = &r.metrics.note {
+                                                ctx.line(n);
+                                            }
                                         }
                                     }
                                     _ => {
@@ -423,7 +460,14 @@ impl Tool for Suite {
                         }
                     }
                     r.derive();
-                    let status = format!("{:?}", r.metrics.status);
+                    let status = match r.metrics.status {
+                        Status::Ok => "ok",
+                        Status::Invalid => "invalid",
+                        Status::NoReference => "no_reference",
+                        Status::OutOfMemory => "out_of_memory",
+                        Status::Failed => "failed",
+                    }
+                    .to_owned();
                     std::fs::create_dir_all(&out)?;
                     let file = out.join(format!("bench-{name}.json"));
                     let wrote = r.validate().map(|()| std::fs::write(&file, r.to_json()));
@@ -444,7 +488,7 @@ impl Tool for Suite {
                     runs.push(SuiteRun {
                         case: case.id.into(),
                         cells: r.case.cells,
-                        status: status.to_lowercase(),
+                        status,
                         mcell_iterations_per_s: r.metrics.mcell_iterations_per_s,
                         file,
                     });
@@ -569,5 +613,58 @@ fn check_value(case: &SuiteCase, solves: &[serde_json::Value]) -> (&'static str,
             "first_law_e_radiation",
             f["e_radiation"].as_f64().filter(|v| *v != 0.0),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Installed programs have no `benchmarks/` folder: the built-in table
+    /// must hold a run of every case with its default iteration count.
+    #[test]
+    fn built_in_references_cover_every_case() {
+        let refs: Refs = serde_json::from_str(BUILT_IN_REFS).unwrap();
+        for c in &CASES {
+            let start = format!("{}/", c.id);
+            let end = match c.radiation_interval {
+                Some(_) => format!("/{}/b100000", c.default_steps),
+                None => format!("/{}", c.default_steps),
+            };
+            assert!(
+                refs.keys()
+                    .any(|k| k.starts_with(&start) && k.ends_with(&end)),
+                "no reference for {}",
+                c.id
+            );
+        }
+        assert!(refs.values().all(|v| v.is_finite() && *v != 0.0));
+    }
+
+    #[test]
+    fn a_missing_reference_is_not_a_failure() {
+        let (s, note) = judge("k", 1.0, None, 1e-6);
+        assert_eq!(s, Status::NoReference);
+        assert!(note.unwrap().contains("no reference for k"));
+        assert_eq!(judge("k", 1.0, Some(1.0), 1e-6).0, Status::Ok);
+        assert_eq!(judge("k", 1.0, Some(1.1), 1e-6).0, Status::Invalid);
+    }
+
+    #[test]
+    fn a_named_table_must_exist_and_parse() {
+        let dir = std::env::temp_dir().join(format!("foehn-suite-refs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut a = SuiteInput {
+            references: Some(dir.join("missing.json")),
+            ..Default::default()
+        };
+        assert!(read_refs(&a).unwrap_err().to_string().contains("not found"));
+        a.record_reference = true;
+        assert!(read_refs(&a).unwrap().is_empty());
+        let bad = dir.join("bad.json");
+        std::fs::write(&bad, "{").unwrap();
+        a.references = Some(bad);
+        assert!(read_refs(&a).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

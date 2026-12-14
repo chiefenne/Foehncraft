@@ -158,8 +158,9 @@ foehn bench suite --backend cuda --gpu-memory-gib 16 --gpu-memory-type HBM2e   #
 
 Each run prints its size and writes `output/bench-suite/bench-<case>-<cells>.json`.
 A run is only ranked when its kinetic energy matches `benchmarks/references.json`
-(same cells and iteration count as the default; a smoke test with other counts
-has no reference). To add your results to the table, copy the files into
+(built into `foehn`; same cells and iteration count as the default). A smoke
+test with other counts, or a size without a reference, gets the status
+`no_reference`: it is timed but not ranked. To add your results to the table, copy the files into
 `benchmarks/results/` and open a pull request; check them first with
 `python -m tools.bench.results_table --validate output/bench-suite/*.json`.
 The reference machine records the references once with `--record-reference`.
