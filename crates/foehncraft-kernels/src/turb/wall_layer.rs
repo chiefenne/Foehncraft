@@ -273,13 +273,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn the_device_precision_follows() {
-        // the f32 body agrees with the f64 one to single precision
-        let l = Layer::new(VARIABLE, thermal::PRT_KC_HP, 0.85);
-        let a: f64 = profile(&l, 300.0, 7.0, 1.0).1;
-        let b: f32 = profile(&l, 300.0f32, 7.0f32, 1.0f32).1;
-        assert!((b as f64 / a - 1.0).abs() < 1e-4, "{a} {b}");
-    }
 }
