@@ -38,35 +38,35 @@
 
 <table>
   <tr>
-    <td><a href="docs/gallery/sprays.md#spray-g"><img src="assets/readme/hero_spray_g_cutaway.jpg" alt="The eight plumes of the ECN Spray G gasoline injector in 3D at 0.4 ms, cut open along the plane of plumes 1 and 5 under the injector: drops as spheres coloured by their diameter, liquid blobs at the holes breaking up into clouds of small drops with larger drops at the plume heads; behind them the plane shows the fuel vapour on one side and the gas cooled by evaporation on the other, with labels and colour bars" width="900" height="506"></a></td>
+    <td><a href="docs/gallery/energy.md#laptop-heat-pipe"><img src="assets/readme/hero_heat_pipe.jpg" alt="Cutaway of a flattened copper heat pipe above two chips and a fin stack: the far half shows the wick surface, red where water evaporates over the chips and blue where the vapour condenses over the fins; the near half shows the liquid pressure in the wick with white arrows of the liquid flowing back; stream lines of the vapour run from the chips to the cold end" width="900" height="506"></a></td>
   </tr>
   <tr>
-    <td><a href="docs/gallery/multiphase.md#wall-boiling"><img src="assets/readme/hero_tube_boiling.jpg" alt="Illustration of the Bartolomei B-7 tube: water entering at 193 °C, the liquid speed on the axis plane, the liquid temperature on six sections up to saturation at 284 °C, steam bubbles appearing at the wall and filling the upper end, red arrows of the wall heat" width="900" height="506"></a></td>
+    <td><a href="docs/gallery/sprays.md#spray-g"><img src="assets/readme/hero_spray_g_cutaway.jpg" alt="The eight plumes of the ECN Spray G gasoline injector in 3D at 0.4 ms, cut open along the plane of plumes 1 and 5 under the injector: drops as spheres coloured by their diameter, liquid blobs at the holes breaking up into clouds of small drops with larger drops at the plume heads; behind them the plane shows the fuel vapour on one side and the gas cooled by evaporation on the other, with labels and colour bars" width="900" height="506"></a></td>
   </tr>
   <tr>
     <td><a href="docs/applications/heat-exchangers.md#shell-tube-hx"><img src="assets/readme/hero_hx_cutaway.jpg" alt="Stepped cutaway of the shell and tube exchanger: the air temperature around the tubes on the mid plane, 300 °C at the inlet nozzle, the water in the tubes near 20 °C and air stream lines winding round the baffles to the outlet at about 125 °C" width="900" height="506"></a></td>
   </tr>
   <tr>
-    <td><a href="docs/gallery/energy.md#laptop-heat-pipe"><img src="assets/readme/hero_heat_pipe.jpg" alt="Cutaway of a flattened copper heat pipe above two chips and a fin stack: the far half shows the wick surface, red where water evaporates over the chips and blue where the vapour condenses over the fins; the near half shows the liquid pressure in the wick with white arrows of the liquid flowing back; stream lines of the vapour run from the chips to the cold end" width="900" height="506"></a></td>
+    <td><a href="docs/applications/process-engineering.md#sugar-dryer-cooler"><img src="docs/figures/applications/sugar_dryer_cooler_hero.jpg" alt="Cutaway of a fluid bed dryer-cooler for sugar 45 s after wet crystals were put in: red arrows bring hot air at 80 °C under the dryer bed and blue arrows cool air at 20 °C under the cooler bed; the dryer bed is coloured by the moisture of the crystals, dry below the drying front and wet above it, the cooler bed by the sugar temperature, and stream lines of the moist air rise into the two hoods" width="900" height="506"></a></td>
   </tr>
   <tr>
-    <td><a href="docs/applications/process-engineering.md#sugar-dryer-cooler"><img src="docs/figures/applications/sugar_dryer_cooler_hero.jpg" alt="Cutaway of a fluid bed dryer-cooler for sugar 45 s after wet crystals were put in: red arrows bring hot air at 80 °C under the dryer bed and blue arrows cool air at 20 °C under the cooler bed; the dryer bed is coloured by the moisture of the crystals, dry below the drying front and wet above it, the cooler bed by the sugar temperature, and stream lines of the moist air rise into the two hoods" width="900" height="506"></a></td>
+    <td><a href="docs/gallery/multiphase.md#wall-boiling"><img src="assets/readme/hero_tube_boiling.jpg" alt="Illustration of the Bartolomei B-7 tube: water entering at 193 °C, the liquid speed on the axis plane, the liquid temperature on six sections up to saturation at 284 °C, steam bubbles appearing at the wall and filling the upper end, red arrows of the wall heat" width="900" height="506"></a></td>
   </tr>
   <tr>
     <td><a href="docs/gallery/sprays.md#spray-device-surface"><img src="assets/readme/hero_spray_g_flyby.webp" alt="Animation of all eight plumes of the ECN Spray G injector from 0 to 1.2 ms: the camera comes down beside the injector tip looking with the flow, the plumes open like petals around it, then the camera swings down and pulls back while the drops, spheres sized by their diameter and coloured by their speed from orange near the nozzle to dark blue, break up and spread into eight rounded clouds" width="900" height="506"></a></td>
   </tr>
 </table>
 
-<sub>Real results of Foehncraft, each linked to its entry: the eight plumes
-of the ECN Spray G gasoline injector cut open at 0.4 ms, with the fuel
-vapour and the gas cooled by evaporation behind them; water boiling in a
-heated tube against Bartolomei et al. (two-fluid model with wall boiling);
-a shell and tube heat exchanger cut open; a flattened laptop heat pipe with
-evaporation, condensation and the liquid in the wick; a fluid bed
-dryer-cooler for sugar in the first minute of a wet batch; and the eight
-Spray G plumes under the drawn injector tip from the first drops to 1.2 ms
-(Lagrangian parcels with KH-ACT breakup and collisions, drops sized by
-their diameter and coloured by their speed).</sub>
+<sub>Real results of Foehncraft, each linked to its entry: a flattened
+laptop heat pipe cooling two chips, with evaporation, condensation and the
+liquid in the wick; the eight plumes of the ECN Spray G gasoline injector
+cut open at 0.4 ms, with the fuel vapour and the gas cooled by evaporation
+behind them; a shell and tube heat exchanger cut open; a fluid bed
+dryer-cooler for sugar in the first minute of a wet batch; water boiling
+in a heated tube against Bartolomei et al. (two-fluid model with wall
+boiling); and the eight Spray G plumes under the drawn injector tip from
+the first drops to 1.2 ms (Lagrangian parcels with KH-ACT breakup and
+collisions, drops sized by their diameter and coloured by their speed).</sub>
 
 ## From one sentence to a moving rotor
 
