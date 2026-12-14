@@ -16,20 +16,20 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [GPU runs](recipes/gpu.md) | scalar operators, pressure solver and flow cases on an NVIDIA GPU (also a free Colab T4) | 14, 16, 24 |
 | [Incompressible flow](recipes/flow.md) | Couette, Poiseuille, cavity and cylinder runs, boundary conditions, transient runs, time-step control, the coupled algorithm, heat transfer in turbulent flow, rotating machinery, the T-junction mixing study | 18, 19, 20, 21, 23, 28, 78, 80, 81, 83, 85, 86, 87, 94, 95, 96, 98, 99, 100, 101, 102, 225, 103, 196 |
 | [Passive scalars and the wall distance](recipes/scalars.md) | passive scalars with their boundary conditions, bounds, exact solutions, the Nusselt number of a heated channel, the wall distance | 63, 211 |
-| [Energy equation and heat transfer](recipes/energy.md) | the temperature of a flow: properties of T, thermal wall conditions, viscous heating, the heat balance, solid regions and conjugate heat transfer, laminar, turbulent and transient, thermal acceleration, the cycle loop and the frozen-flow march, several fluids, start values per region, buoyancy and variable density | 154, 156, 158, 159, 160, 180, 190, 202, 208, 206, 186, 195, 397c, 397d, 397e, 397g, 397h, 397i, 397j, 397k, 397l, 397m, 397n, 403a, 403b, 403d, 403g, 403h, 272, 221, 396, 379, 238, 387c, 387d, 387e, 406h, 346 |
+| [Energy equation and heat transfer](recipes/energy.md) | the temperature of a flow: properties of T, thermal wall conditions, viscous heating, the heat balance, solid regions and conjugate heat transfer, laminar, turbulent and transient, thermal acceleration, the cycle loop and the frozen-flow march, several fluids, start values per region, buoyancy and variable density | 154, 156, 158, 159, 160, 180, 190, 202, 208, 206, 186, 195, 397c, 397d, 397e, 397g, 397h, 397i, 397j, 397k, 397l, 397m, 397n, 403a, 403b, 403d, 403g, 403h, 272, 221, 396, 396f, 396g, 396h, 396i, 379, 238, 387c, 387d, 387e, 406h, 346 |
 | [Thermal radiation](recipes/radiation.md) | the radiation of a prescribed temperature field by Monte Carlo bundles: walls, noise, threads, ranks and the GPU, the checks against exact solutions | 259, 281, 380, 384, 384a, 383, 385, 386, 387, 387a, 387f, 393c, 406r, 406s, 406t |
 | [Turbulence models](recipes/turbulence.md) | RANS turbulence models: the model, the wall treatment by the mesh, inlet turbulence, roughness, the near-wall checks, curvature correction and QCR on any mesh, the internal flows of D45 (pipe, diffuser, U-bend) | 68, 71, 73, 74, 88, 89, 90, 113, 115, 141, 140, 194, 193, 199, 197, 388b, 388d, 204 |
 | [Boundary conditions](recipes/boundary-conditions.md) | slip walls, wedges for axisymmetric flow, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute or gauge pressure values (D239) | 29, 67, 220 |
 | [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d |
-| [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275 |
-| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c |
+| [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275, 407p |
+| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308 |
 | [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307 |
-| [Large-eddy simulation](recipes/les.md) | low-dissipation transient flow: `kinetic_energy_preserving`, `rhie_chow = "transient"`, reading the numerical dissipation from the ledger | 479a |
-| [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406u |
-| [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d |
+| [Large-eddy simulation](recipes/les.md) | low-dissipation transient flow: `kinetic_energy_preserving`, `rhie_chow = "transient"`, reading the numerical dissipation from the ledger | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p |
+| [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406u |
+| [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d, 407x, 407y, 407z |
 | [Expressions and materials](recipes/properties.md) | values as expressions of x, y, z and t, constants and tables, wall mass flux, the material database, regions | 31, 32, 277 |
 | [Python](recipes/python.md) | the `foehncraft` package: cases, expressions, runs with callbacks, results, materials, studies | 33, 388a, 388c |
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
@@ -256,6 +256,10 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="sugar-flash-dryer"></a>396c | [Dry wet solid particles: sugar crystals in a flash dryer](recipes/sprays.md#sugar-flash-dryer) | [Lagrangian sprays](recipes/sprays.md) |
 | <a id="sugar-spray-dryer"></a>396d | [Spray dry a sugar solution: shrinking shells and sticky wall deposits](recipes/sprays.md#sugar-spray-dryer) | [Lagrangian sprays](recipes/sprays.md) |
 | <a id="sugar-dryer-cooler-recipe"></a>396e | [Run the sugar dryer-cooler and draw its cutaway](recipes/applications.md#sugar-dryer-cooler-recipe) | [Engineering gallery](recipes/applications.md) |
+| <a id="heat-pipe-report"></a>396f | [Read the heat pipe report: thermal resistance, equivalent conductivity, uniformity and the heat transport limits](recipes/energy.md#heat-pipe-report) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="heat-pipe-tilt"></a>396g | [Tilt a heat pipe: gravity on the wick, the hydrostatic head and the capillary limit against gravity](recipes/energy.md#heat-pipe-tilt) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="heat-pipe-dryout"></a>396h | [Let a heat pipe dry out: a drained wick, the dry share of the wick surface and the saturation field](recipes/energy.md#heat-pipe-dryout) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="heat-pipe-boiling"></a>396i | [Check the boiling limit of a heat pipe: the nucleation radius, the wall superheat and the face that decides it](recipes/energy.md#heat-pipe-boiling) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="all-speed-compressible"></a>397c | [Let the density of a gas follow the local pressure: sound waves and a gas that stores an inflow (all-speed compressible form)](recipes/energy.md#all-speed-compressible) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="all-speed-coupled"></a>397d | [Run a steady compressible flow with the coupled algorithm (a gas with a large pressure ratio at low speed)](recipes/energy.md#all-speed-coupled) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="all-speed-total-energy"></a>397e | [Let compression heat a gas: what the total energy of the all-speed form does, and how to check it](recipes/energy.md#all-speed-total-energy) | [Energy equation and heat transfer](recipes/energy.md) |
@@ -278,12 +282,35 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="furnace-reacting"></a>406g | [Burn the gas of a solid fuel in a staged furnace](recipes/species.md#furnace-reacting) | [Species and reacting flows](recipes/species.md) |
 | <a id="volume-sources"></a>406h | [Put mass, species, heat and momentum into a part of the domain, and book every part of it](recipes/energy.md#volume-sources) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="fuel-particle"></a>406k | [Follow one solid fuel particle as it dries, releases its volatiles and burns its char](recipes/species.md#fuel-particle) | [Species and reacting flows](recipes/species.md) |
+| <a id="bed-reduced"></a>406o | [Hold a fluidized bed at its preset temperature and couple it to the freeboard](recipes/species.md#bed-reduced) | [Species and reacting flows](recipes/species.md) |
 | <a id="radiation-single-fluid"></a>406r | [Let the gas of a case without solid regions radiate: walls with their emissivity and thermal condition](recipes/radiation.md#radiation-single-fluid) | [Thermal radiation](recipes/radiation.md) |
 | <a id="radiation-local-wsgg"></a>406s | [Let WSGG follow the local H₂O and CO₂ of every cell](recipes/radiation.md#radiation-local-wsgg) | [Thermal radiation](recipes/radiation.md) |
 | <a id="furnace-radiation"></a>406t | [Let a reacting furnace radiate to its walls](recipes/radiation.md#furnace-radiation) | [Thermal radiation](recipes/radiation.md) |
 | <a id="fuel-gas-refit"></a>406u | [Use our CO burnout fit, or fit a global mechanism to a detailed one](recipes/species.md#fuel-gas-refit) | [Species and reacting flows](recipes/species.md) |
 | <a id="two-fluid-energy"></a>407b | [Give every phase its temperature, let gas expand and water flash](recipes/multiphase.md#two-fluid-energy) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="two-fluid-cavitation"></a>407c | [Let a liquid cavitate (two-fluid model)](recipes/multiphase.md#two-fluid-cavitation) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
+| <a id="two-fluid-cavitation-venturi"></a>407m | [Cavitate a venturi and compare the void with X-ray data](recipes/multiphase.md#two-fluid-cavitation-venturi) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
+| <a id="two-fluid-cavitation-cryogen"></a>407n | [Cavitate liquid nitrogen, and keep dense vapour clouds running](recipes/multiphase.md#two-fluid-cavitation-cryogen) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
+| <a id="porous-storage-3d"></a>407p | [Charge a honeycomb heat store: developing flow per brick, storage outputs, housing, frozen flow](recipes/porous.md#porous-storage-3d) | [Porous regions](recipes/porous.md) |
+| <a id="fog-nuclei"></a>407x | [Let fog form on condensation nuclei](recipes/fog.md#fog-nuclei) | [Fog in the gas](recipes/fog.md) |
+| <a id="fog-turbulence"></a>407y | [Let fog nucleate in the fluctuations of turbulent mixing](recipes/fog.md#fog-turbulence) | [Fog in the gas](recipes/fog.md) |
+| <a id="fog-optics"></a>407z | [Let fog absorb and scatter thermal radiation, and see its visibility](recipes/fog.md#fog-optics) | [Fog in the gas](recipes/fog.md) |
+| <a id="les-numerics"></a>479a | [Run a transient flow with low numerical dissipation](recipes/les.md#les-numerics) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-subgrid"></a>479b | [Run a large-eddy simulation with a subgrid model](recipes/les.md#les-subgrid) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-statistics"></a>479c | [Average an LES over its homogeneous directions](recipes/les.md#les-statistics) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-hybrid"></a>479d | [Run a hybrid RANS-LES on k-ω SST](recipes/les.md#les-hybrid) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-inflow"></a>479e | [Feed turbulence into an LES through a velocity inlet](recipes/les.md#les-inflow) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-wall-model"></a>479f | [Run a wall-modelled LES on a mesh that does not resolve the wall layer](recipes/les.md#les-wall-model) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-time"></a>479g | [Take explicit Runge–Kutta steps instead of Crank–Nicolson](recipes/les.md#les-time) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-tjunction"></a>479h | [Run an LES of thermal mixing in a pipe junction](recipes/les.md#les-tjunction) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-blend"></a>479i | [Keep an LES on polyhedra stable without damping it everywhere](recipes/les.md#les-blend) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-thermal-wall"></a>479j | [Get the wall heat flux of a wall-modelled LES right, also at high Pr](recipes/les.md#les-thermal-wall) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-ranks"></a>479k | [Run an LES on ranks](recipes/les.md#les-ranks) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-imex"></a>479l | [Take Runge–Kutta steps on a wall-resolved mesh](recipes/les.md#les-imex) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-jet"></a>479m | [Run an LES of a free jet fed by synthetic turbulence](recipes/les.md#les-jet) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-ranks-periodic"></a>479n | [Run a periodic channel on ranks](recipes/les.md#les-ranks-periodic) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-dynamic"></a>479o | [Let the subgrid model find its own coefficient](recipes/les.md#les-dynamic) | [Large-eddy simulation](recipes/les.md) |
+| <a id="les-grey-area"></a>479p | [Let a DDES shear layer become turbulent early](recipes/les.md#les-grey-area) | [Large-eddy simulation](recipes/les.md) |
 
 ## Adding a feature
 

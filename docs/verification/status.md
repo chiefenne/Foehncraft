@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**234 features: 51 verified, 182 partial, 1 unverified.**
+**254 features: 51 verified, 202 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -53,6 +53,8 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Time stepping | [BDF1 (backward Euler)](#time-bdf1) | verified |
 | Time stepping | [BDF2](#time-bdf2) | verified |
 | Time stepping | [Crank–Nicolson](#time-crank-nicolson) | verified |
+| Time stepping | [Explicit SSP Runge–Kutta 3 with a projection per stage (LES7)](#time-rk3) | partial |
+| Time stepping | [IMEX Runge–Kutta 3: explicit convection, implicit diffusion (LES7)](#time-rk3-imex) | partial |
 | Time stepping | [Time step from the time-integration error](#time-error-controlled-step) | partial |
 | Time stepping | [Potential-flow start](#time-potential-start) | partial |
 | Boundary conditions | [Velocity inlet (constant, analytic, parabolic)](#bc-velocity-inlet) | verified |
@@ -133,6 +135,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Flow models | [Start of a steady case from the converged fields of a run on another mesh, by the conservative overlap transfer of the engine hand-over (stage AS9b)](#compressible-start_from) | partial |
 | Flow models | [Porous regions with a direction-dependent Darcy-Forchheimer resistance (D270, PM1)](#porous-darcy-forchheimer) | partial |
 | Flow models | [Gas and matrix temperatures in porous regions, monolithic (D271, D272, PM2)](#porous-two-temperatures) | partial |
+| Flow models | [Honeycomb thermal stores: developing flow per brick, Nusselt tables, storage outputs, frozen-flow march, housing contact (D273 to D275, PM3)](#porous-storage-pm3) | partial |
 | Flow models | [Species transport of an ideal-gas mixture with mixture properties (L2, steam furnace SF1)](#species-transport) | partial |
 | Flow models | [Gas-phase chemistry: mechanisms, stiff 0D reactor and chemical equilibrium (L2, steam furnace SF2a)](#chemistry-reactor) | partial |
 | Flow models | [Gas-phase chemistry in the cells of a transient laminar flow with heat release, the 1D premixed flame (L2, steam furnace SF2b)](#chemistry-flow) | partial |
@@ -142,6 +145,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Flow models | [Turbulent flames: eddy dissipation concept with the stiff integrator in the fine structures, eddy dissipation model as fallback, steady and transient RANS (L2, steam furnace SF3)](#chemistry-turbulent) | partial |
 | Flow models | [Solid fuels as an equivalent gas: element- and energy-closing volatile split, the gas at the surface of a bed at a preset temperature (step 35, BFB-2a)](#fuel-surrogate) | partial |
 | Flow models | [One solid fuel particle: drying, devolatilisation (single, parallel, competing), char oxidation and gasification on the shared no_std kernel solid_fuel (step 35, BFB-5)](#fuel-particle) | partial |
+| Flow models | [Reduced fluidized bed at its preset temperature, alone and coupled to the radiating freeboard of a steady flow (step 35, Level 3A, BFB-6a)](#fuel-bed) | partial |
 | Flow models | [Global mechanisms for fuel gas (Andersen 2009 refits) and their comparison with a detailed reference over a matrix of 0D reactors (step 35, BFB-2b)](#chemistry-compare) | partial |
 | Flow models | [Our own fit of the CO burnout of a one-way global mechanism for fuel gas to GRI-Mech 3.0 in 0D: fuel-gas-gri-refit (step 35, BFB-2d)](#chemistry-fuel_gas_refit) | partial |
 | Flow models | [A staged furnace burning the gas of a solid fuel above a preset bed: eddy dissipation model over one-way global steps, mean age and exposure (step 35, BFB-2c)](#chemistry-furnace_staged) | partial |
@@ -152,6 +156,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Flow models | [Boundary layer flashback: the wall velocity gradient and its margin to the critical gradient of Lewis and von Elbe, and a lean hydrogen flame in a cold tube with chemistry in every cell (stage H7)](#chemistry-boundary_layer_flashback) | partial |
 | Flow models | [Supersonic hydrogen reacting flow on the all-speed solver: the combustor of Burrows and Kurkov with k-omega SST and the partially stirred reactor against its measured exit profiles (stage H6)](#chemistry-supersonic_hydrogen) | partial |
 | Flow models | [A hydrogen swirl burner as an axisymmetric wedge: the TU Delft partially premixed swirl burner with k-omega SST and the stretched premixed table against its PIV, OH-PLIF and NO (stage H5 part 2)](#chemistry-hydrogen_swirl_burner) | partial |
+| Flow models | [Flamelet tables with heat-loss levels from burner-stabilised flamelets and the enthalpy deficit of cooled walls; ammonia and ammonia-hydrogen flamelets and tables (stages F1, F2)](#chemistry-flamelet_heat_loss) | partial |
 | Radiation | [Thermal radiation in cases without solid regions: the flow's own mesh, each wall's net flux in its own thermal condition (BFB-3a, D460)](#radiation-single_fluid) | partial |
 | Radiation | [Weighted sum of grey gases of the local H2O and CO2 of every cell, from the species fields (BFB-3c)](#radiation-wsgg_local) | partial |
 | Radiation | [Line-by-line reference of gas radiation: Voigt spectra from HITRAN/HITEMP or synthetic lines, the exact slab, spectral Monte Carlo in slabs and boxes (RA3, part 1)](#radiation-lbl) | partial |
@@ -159,6 +164,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Radiation | [SLW model and ALBDF tables from line-by-line spectra (RA4 groundwork)](#radiation-slw) | partial |
 | Radiation | [FSCK and SLW look-up tables from line-by-line spectra (RA4, part 1)](#radiation-kdist_tables) | partial |
 | Radiation | [A reacting furnace radiates to its walls: Monte Carlo radiation with local WSGG beside reacting flows, membrane walls and black openings, an energy-conserving coupling and a per-face wall table (step 35, BFB-3)](#radiation-reacting_furnace) | partial |
+| Radiation | [Scattering particles in the Monte Carlo radiation: Henyey-Greenstein, absorption added to every grey gas (C9, D497)](#radiation-scattering) | partial |
 | Buoyancy | [Gravity and the Boussinesq buoyancy (balanced force)](#buoyancy-boussinesq) | partial |
 | Buoyancy | [Reduced and static pressure at pressure boundaries](#buoyancy-pressure-kind) | verified |
 | Buoyancy | [Low-Mach variable density ρ(T, p₀)](#buoyancy-variable-density) | partial |
@@ -208,6 +214,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Backends and interfaces | [Turbulent, heated and transient runs on ranks with the output of one rank (MPI step W7 part 2)](#parallel-run-ranks-physics) | partial |
 | Backends and interfaces | [Rotating zones (MRF), the sliding mesh (conformal stepping and imprinting) and closed domains on ranks with the output of one rank (MPI step W7, turning zones)](#parallel-run-ranks-turning) | partial |
 | Backends and interfaces | [Species, the variable density and statistics on ranks with the output of one rank (MPI step W7)](#parallel-run-ranks-species) | partial |
+| Backends and interfaces | [Meshes with periodic pairs on ranks with the output of one rank (MPI step W10)](#parallel-run-ranks-periodic) | partial |
 | Sprays | [Lagrangian spray parcels, one way (L12, SP1)](#sprays-one-way) | partial |
 | Sprays | [Datums, liquid flow through them and droplet statistics (SP1b)](#sprays-datums-statistics) | partial |
 | Sprays | [Two-way momentum coupling of the sprays (SP2a, D247 to D252)](#sprays-two-way-momentum) | partial |
@@ -254,10 +261,23 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [Blending of the continuous phase in the two-fluid model: every phase continuous by its own fraction, drag of every pair of phases, N x N drag solve per cell, forces of bubbles faded with the liquid's weight, hydrostatic rows of walls across gravity (L3, MP5e)](#multiphase-two-fluid-blending) | partial |
 | Multiphase | [Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)](#multiphase-two-fluid-phase-turbulence) | partial |
 | Multiphase | [Full enthalpy of every phase in the two-fluid model: a temperature per phase, heat exchange between the phases (Ranz-Marshall in series with an inside Nusselt number), density as constant, ideal gas or IF97 at the local pressure with the compressibility in the fractions and the pressure equation, flashing and condensation of water at the local saturation temperature (L3, MP5c)](#multiphase-two-fluid-energy) | partial |
-| Multiphase | [Cavitation in the two-fluid model: vapour bubbles of IF97 steam that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size (step 36, CV1)](#multiphase-two-fluid-cavitation) | partial |
+| Multiphase | [Cavitation in the two-fluid model: vapour bubbles that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size; the rate and volume sources corrected after the pressure solve, saturated vapour in the bubbles, sheet cavities up to 99 % vapour with the blending, the Delft venturi against X-ray void fractions; water and the liquids of the library (nitrogen, parahydrogen) with a thermal bound of the rate, dense clouds carried by small drops (step 36, CV1, CV2, CV2b)](#multiphase-two-fluid-cavitation) | partial |
 | Multiphase | [Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)](#multiphase-wall-boiling) | partial |
 | Multiphase | [Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)](#fog-qmom) | partial |
+| Multiphase | [Fog on condensation nuclei: kappa-Koehler and Fletcher activation, liquid carried once (C5, C6)](#fog-nuclei) | partial |
+| Multiphase | [Fog in turbulent mixing: nucleation and activation over a presumed beta-PDF of the mixture fraction (C7, D488)](#fog-turbulence) | partial |
+| Multiphase | [Fog optics and the fog in the thermal radiation: Lorenz-Mie table of water, visibility, droplets that absorb and scatter (C9, D497)](#fog-optics) | partial |
 | Multiphase | [Fog droplets above a radius handed over to spray parcels (C3, D400)](#fog-handover) | partial |
+| Turbulence | [Numerics for large-eddy simulation: kinetic-energy-preserving convection and the transient Rhie-Chow form (LES0a)](#les-numerics) | partial |
+| Turbulence | [Per-face convection blend and kinetic-energy-preserving LES on polyhedra (D174)](#les-blend) | partial |
+| Turbulence | [Large-eddy simulation with equation-free subgrid models: sigma, WALE, Vreman, AMD (LES1)](#les-subgrid) | partial |
+| Turbulence | [Dynamic procedure of the subgrid models: Germano identity with Lilly's least squares on a polyhedral test filter (step 37, item 7, P17)](#les-dynamic) | partial |
+| Turbulence | [LES statistics over homogeneous directions: plane profiles, spectra and two-point correlations (LES2)](#les-statistics) | partial |
+| Turbulence | [Hybrid RANS-LES on k-omega SST: DDES, IDDES, shear-layer-adapted length, shielded-sigma stress blend (LES3)](#les-hybrid) | partial |
+| Turbulence | [Synthetic inflow turbulence at velocity inlets: divergence-free eddies and the synthetic-eddy method (LES4)](#les-synthetic-inflow) | partial |
+| Turbulence | [Wall-modelled LES: equilibrium wall model with an exchange point, time filter and total-shear-stress-conserved correction (LES5)](#les-wall-model) | partial |
+| Turbulence | [Thermal wall model of wall-modelled LES: wall heat flux from the exchange point (D172/D173 on L41)](#les-thermal-wall-model) | partial |
+| Turbulence | [Integrated thermal wall layer (D173, constant properties) and the high-Pr turbulent Prandtl number kays-crawford-hp (D172)](#thermal-integrated-wall-layer) | partial |
 | Lagrangian sprays | [Wet solid parcels: sugar crystals and sugar-solution droplets drying in hot air, stickiness and wall deposits (sugar drying variant A)](#spray-wet_solid) | partial |
 
 ## Meshes
@@ -681,6 +701,42 @@ Notes:
 
 - exact: [`taylor_green_cn`](../../examples/cases/flow/taylor_green_cn.toml): second order in time with plain PISO (manual: observed order in time (finest pair) 1.8 – 2.3)
 - consistency: [`restart_crank_nicolson_outer`](../../crates/foehncraft-flow/tests/stage5.rs): restart with outer correctors continues bitwise
+
+<a id="time-rk3"></a>
+
+### Explicit SSP Runge–Kutta 3 with a projection per stage (LES7)
+
+**partial** (gaps written) · id `time.rk3` · switch `time.scheme = "rk3"` · decisions D483
+
+- exact: [`the_butcher_table_is_third_order`](../../crates/foehncraft-flow/src/rk.rs): the Butcher table meets the four order conditions of a third-order scheme
+- exact: [`les_taylor_green_rk3`](../../examples/cases/flow/les_taylor_green_rk3.toml): advected decaying shear wave (no pressure): the kinetic-energy error at t = 2 falls with order 3.0 for dt 0.2 to 0.025 (Crank–Nicolson 2.0), tools/check/les_time.py (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-time))
+- reference-data: [`les_taylor_green_rk3`](../../examples/cases/flow/les_taylor_green_rk3.toml): Taylor–Green vortex Re 1600, 32^3, sigma model: peak dissipation 0.01186 at dt 0.05 (Crank–Nicolson 0.01190), 0.0124 at dt 0.1, 0.0127 at dt 0.2, against the DNS 0.0127; 1.7 times (dt 0.05) and 3.3 times (dt 0.1) faster than Crank–Nicolson at dt 0.05 (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-time))
+- contract (bitwise): [`flow_on_ranks_is_bitwise_one_rank`](../../crates/foehncraft-flow/tests/ranks.rs): an rk3 LES of a polyhedral channel on two and four ranks is bitwise the one-rank run
+- contract (diagnostics): [`les_taylor_green_rk3`](../../examples/cases/flow/les_taylor_green_rk3.toml): rk3 with a RANS model, regions, multiphase, variable density, sprays, moving meshes, rotating frames, immersed bodies, convective outlets, SIMPLE/coupled or error_tolerance is refused (LES003) (passes in CI (set long), not yet in the manual) ([results](../cases/flow-keys.md))
+
+Gaps:
+
+- with rhie_chow = "transient" the pressure smoothing scales with dt, so quantities like the kinetic energy of a vortex converge at first order in dt for every scheme; the third order holds for the time step itself (shown without pressure)
+- time-dependent boundary values are those of the end of the step in all stages; no restart check of an rk3 run yet; laminar and LES only, not with RANS, multiphase or variable density
+- no adaptive step from the diffusion number (rk3-imex removes that limit); GPU not measured
+
+<a id="time-rk3-imex"></a>
+
+### IMEX Runge–Kutta 3: explicit convection, implicit diffusion (LES7)
+
+**partial** (gaps written) · id `time.rk3-imex` · switch `time.scheme = "rk3-imex"` · decisions D483
+
+- exact: [`the_imex_tables_are_those_of_the_low_storage_scheme`](../../crates/foehncraft-flow/src/rk.rs): the explicit table meets the third-order conditions, the implicit one sum b = 1 and sum b c = 1/2, both have the stage times c, and the low-storage form of Spalart, Moser & Rogers (1991) gives the same tables
+- exact: [`les_imex_channel_startup`](../../examples/cases/flow/les_imex_channel_startup.toml): suddenly forced plane channel, first cell 0.0048 high: rk3-imex at dt 0.4 to 0.05 (250 to 31 times the explicit diffusion limit; rk3 runs at dt 0.0015 and diverges at 0.0017) within 0.08 % of the analytic Fourier series at t = 20 (the spatial error), order 2.0 in dt against dt 0.00625; tools/check/les_imex.py (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/les.md#les-imex))
+- exact: recorded run (advected shear wave of tools/check/les_imex.py, 32 x 32 periodic, dt 0.2 to 0.00625): advected decaying shear wave (no pressure, nu k/U = 0.01): order 3.0 for dt 0.2 to 0.025, the order of the explicit convection ([results](../gallery/les.md#les-imex))
+- reference-data: [`les_taylor_green_rk3`](../../examples/cases/flow/les_taylor_green_rk3.toml): Taylor–Green vortex Re 1600, 32^3, sigma model: kinetic energy at t = 2 within 0.01 % of rk3 at the same step (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-imex))
+- contract (diagnostics): [`les_imex_channel_startup`](../../examples/cases/flow/les_imex_channel_startup.toml): rk3-imex with a RANS model and the other refusals of rk3 is refused (LES003) (passes in CI (set linux-3), not yet in the manual) ([results](../cases/flow-keys.md))
+
+Gaps:
+
+- one PISO corrector diverges on the stiff wall cells of the start-up channel (Crank–Nicolson does the same); keep correctors = 2
+- with rhie_chow = "transient" the pressure smoothing scales with dt, as for every scheme; the old flux deviation decays with D^s = D^s_op + D, so a converged state carries a Rhie–Chow coefficient that grows with dt in stiff cells
+- no wall-resolved channel LES measured against rk3 or Crank–Nicolson yet; not checked on ranks or the GPU; no restart check; laminar and LES only
 
 <a id="time-error-controlled-step"></a>
 
@@ -1567,7 +1623,7 @@ Gaps:
 
 - V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; no thin-wall run: thin walls between fluids come with MF-D)
 - V7.34 (closed parts with their own reference and p₀) and V7.35 (tube-and-fin cell) not built yet (MF-B, MF-D)
-- variable density, gravity, rotating zones and passive scalars refused with several fluids (REG006)
+- variable density (outside a heat pipe), gravity (outside a heat pipe, and Boussinesq in one), rotating zones and passive scalars refused with several fluids (REG006)
 - one turbulence model for all fluids (models per region: MF-C)
 - the shell and tube exchanger (application 203) is a demonstration: one mesh, the water-side heat flows swing by a few percent (C3), constant fluid properties, no comparison with a tube-bank correlation
 
@@ -1575,7 +1631,7 @@ Gaps:
 
 ### Heat pipes: phase-change interface between a wick and its vapour (D401, D403)
 
-**partial** (no exact or manufactured solution; a model without reference data; gaps written) · id `cht.heat-pipe` · switch `[interfaces.<name>] phase_change` · decisions D401, D403
+**partial** (a model without reference data; gaps written) · id `cht.heat-pipe` · switch `[interfaces.<name>] phase_change` · decisions D401, D403
 
 - consistency: [`heat_pipe_flat_slab`](../../examples/cases/flow/heat_pipe_flat_slab.toml), [`flat_heat_pipe_carries_the_heat_as_latent_heat`](../../crates/foehncraft-flow/tests/heat_pipe.rs): a flat heat pipe (wall, sintered wick with water, vapour) at 1 W: evaporation equals condensation, the cooled wall takes the load to 1e-6 (measured 1e-8), more than 99.9 % of the heat as latent heat, the liquid pressure drop within 2 % of Darcy's law by hand (3115 against 3120 Pa), the vapour pressure drop near plane Poiseuille flow (14.5 against 12.4 Pa plus inertia), capillary use 0.92 ([results](../gallery/energy.md#heat-pipe))
 - consistency: [`heat_pipe_flat_slab_medium`](../../examples/cases/flow/heat_pipe_flat_slab_medium.toml): the same pipe on 200 x 36 cells: saturation at 322.388 K (coarse 322.389), vapour pressure drop 13.4 Pa (coarse 14.5), capillary use 0.920, the cooled wall takes the load (passes in CI (set linux-1), not yet in the manual) ([results](../gallery/energy.md#heat-pipe))
@@ -1584,14 +1640,26 @@ Gaps:
 - consistency: [`fixed_saturation_temperature_gives_the_level_of_a_flux_cooled_pipe`](../../crates/foehncraft-flow/tests/heat_pipe.rs): a pipe cooled by a given heat flux runs at the given `saturation_temperature` (325 K), and is refused without it (THM002)
 - consistency: [`kinetic_resistance_warms_the_evaporator`](../../crates/foehncraft-flow/tests/heat_pipe.rs): an accommodation coefficient of 0.03 (Schrage) warms the heated wall (324.42 against 322.63 K) at the same heat balance
 - consistency: [`vapour_side_first_is_refused`](../../crates/foehncraft-flow/tests/heat_pipe.rs): CHT004 when the vapour region is named first
+- consistency: [`heat_pipe_flat_slab`](../../examples/cases/flow/heat_pipe_flat_slab.toml), [`heat_pipe_report_of_the_flat_slab`](../../crates/foehncraft-flow/tests/heat_pipe.rs): HP4 heat pipe report against hand calculations from the same run: Q = 1 W to 1e-9, L_eff = 75 mm, A = 1.8 mm², A_v = 1 mm² exactly, R_th and k_eq (1.0e5 W/(m K)) from the face means of the heat balance, the sonic (Levy) and entrainment (Cotter) limits by their formulas within 0.2 %, viscous and capillary limits from the resolved drops, vapour Mach 1 to 1.15 times plane Poiseuille flow at the end of the evaporator ([results](../gallery/energy.md#heat-pipe-report))
+- consistency: [`heat_pipe_flat_3d`](../../examples/cases/flow/heat_pipe_flat_3d.toml), [`heat_pipe_report_in_3d_and_the_limit_warning`](../../crates/foehncraft-flow/tests/heat_pipe.rs): HP4 in 3D: evaporator and condenser named or found from the sign of the heat give the same report (Q = 20 W, R_th 0.626 K/W, k_eq 1.4e4 W/(m K), capillary limit 91 W); a vapour section of 0.01 mm² puts the sonic and entrainment limits below the load and warns CHT006; an unknown boundary is refused (CHT004) ([results](../gallery/energy.md#heat-pipe-report))
+- consistency: [`heat_pipe_flat_3d_tilted`](../../examples/cases/flow/heat_pipe_flat_3d_tilted.toml), [`tilted_heat_pipe_lifts_the_water_against_gravity`](../../crates/foehncraft-flow/tests/heat_pipe.rs): HP6: the 3D pipe tilted by 30 degrees with the chips up: the hydrostatic head along the wick surface within 1 % of (rho_l - rho_v) g.dx by hand (869 Pa), the capillary use rises by it within 5 %, the capillary limit within 5 % of the 1D estimate Q (2 sigma/r - head) / dp_friction of the flat pipe; with the chips down the limit rises; a wick of 2 sigma/r below the head gives a capillary limit of 0 and CHT005 ([results](../gallery/energy.md#heat-pipe-tilt))
+- exact: [`capillary_scale_of_friction_and_head`](../../crates/foehncraft-flow/tests/heat_pipe.rs): HP6: the load factor of the capillary limit with a head that does not scale, on hand-made face values (along, against, above the limit, no friction)
+- consistency: [`heat_pipe_flat_3d_dryout`](../../examples/cases/flow/heat_pipe_flat_3d_dryout.toml), [`wick_dries_out_where_it_cannot_hold_the_liquid`](../../crates/foehncraft-flow/tests/heat_pipe.rs): HP7: the 3D pipe at 60 degrees with the chips up and 100 um pores (classic capillary limit 0 W) with and without dry-out: 22.5 % of the wick surface dry (test: 15 to 35 %), saturation down to 0.03, heat in equal to heat out within 1e-3, more than 99 % latent, the evaporator 24 K hotter (test: more than 10 K) and the condenser within 0.5 K, R_th 1.85 against 0.63 K/W, CHT005 says the wick drains; below the capillary limit the wick stays full (dry share 0, saturation 1) ([results](../gallery/energy.md#heat-pipe-dryout))
+- consistency: [`heat_pipe_flat_3d_boiling`](../../examples/cases/flow/heat_pipe_flat_3d_boiling.toml), [`boiling_limit_from_the_wall_superheat`](../../crates/foehncraft-flow/tests/heat_pipe.rs): HP8: the boiling limit of the 3D pipe decided under the GPU on the wall of the powder; 2 sigma/r_n within 1 % of 0.524 MPa (sigma of water by IAPWS 1994; check script exact), the nucleation superheat T_sat(p_l + 2 sigma/r_n) - T0 against IAPWS-IF97 by hand to 1e-9 K (check script), the limit equal to the load times the ratio of the two superheats; 159 W with 0.254 um nuclei, 19.4 W with 10 um (case), below the load with 20 um (test: nucleation use above 1, limiting boiling, CHT006, the same wall superheat to 1e-9) ([results](../gallery/energy.md#heat-pipe-boiling))
+- consistency: [`heat_pipe_is_not_refused_on_the_gpu`](../../crates/foehncraft-flow/tests/heat_pipe.rs): HP9: the slab heat pipe on the cuda backend passes the case checks (a build without the feature refuses at the device, not with POR002); a store with a matrix of its own temperature stays POR002
+- consistency: [`dry_out_keys_are_checked`](../../crates/foehncraft-flow/tests/heat_pipe.rs): HP7: dry_out without pore_radius, residual_saturation 1, pore_size_index 0, saturation_relaxation 0 and permeability_floor 0 are refused before the run
 
 Gaps:
 
 - no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh
-- the wick stays saturated: no dry-out front, no liquid saturation, no meniscus radius that follows the load; the capillary use against 2σ/r and the warning CHT005 are the only limit
-- steady and laminar only, no gravity (no hydrostatic pressure in the capillary balance), no restart, CPU, one process
+- HP7 dry-out: one Brooks-Corey curve with textbook lambda = 2, not a measured p_c(s) of a screen or powder; the wick conductivity does not fall when it drains; no hysteresis between draining and wetting; steady only (the time to dry out is not resolved); the permeability floor shows in a strongly dried pipe (60 degrees: mean evaporator 88.5 / 90.8 / 92.2 C at floors 1e-3 / 1e-4 / 1e-5); a pipe whose evaporator dries completely converges slowly (90 degrees: not converged in 4000 iterations); no measured dry-out
+- steady and laminar only, no restart, one process
+- HP9 GPU: tools/check/heat_pipe_gpu.py --gpu passed on a Colab GPU (maintainer's report, 2026-12-13), but its CPU-GPU differences and run times were not kept: no recorded numbers, no speed-up; the porous and interface rows go through host vectors once per outer iteration (a transfer per iteration, no device kernels)
+- HP6: one reference density per closed part, the volume mean at the start; the head of a tilted pipe is checked against a hand calculation, not against a measured pipe at several tilts; the capillary limit with gravity assumes a head that does not change with the load and pressure drops that scale with it
 - the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop
-- no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick, no sonic or entrainment limit
+- no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas; boiling in the wick is a limit (HP8), not modelled
+- HP8 boiling limit: one nucleation radius for the whole wall (no cavity size distribution, no wetting angle), the wall superheat taken to grow in proportion to the load, the liquid pressure at the face as at the run's load; no measured boiling limit
+- HP4: the sonic and entrainment limits are one-dimensional correlations (Levy, Cotter); the capillary and viscous limits assume pressure drops that scale with the load (Darcy liquid, laminar vapour); the 3D box pipe diverges with the cooling air at 270 K or colder (saturation below about 25 °C), not investigated
 
 <a id="cht-periodic"></a>
 
@@ -2123,7 +2191,7 @@ Gaps:
 - axes turned against the mesh axes are refused: the scalar Rhie-Chow factor cannot hold the tensor (a tensor factor is follow-up work)
 - channels across the main flow (a block that closes the channel) converge slowly
 - the drop at a jump of the resistance is second order, not exact (the pressure gradient sees the jump over one cell)
-- no scalars or turbulence in porous regions; one process, CPU only
+- no scalars or turbulence in porous regions; one process; the GPU backend since heat pipe stage HP9 (the sink added on the host once per outer iteration; the GPU check passed on a Colab GPU, numbers not kept)
 - the kinetic-energy ledger does not book the work of the porous sink
 - no measured reference case (a packed bed with the Ergun law, a honeycomb with a measured drop)
 
@@ -2142,13 +2210,35 @@ Gaps:
 
 Gaps:
 
-- the matrix is adiabatic at the faces of the region: no contact with a housing or a neighbouring solid (D274, PM3)
-- constant gas properties: no density that follows T in porous cases (POR002); no cycle-averaged or accelerated energy modes, no frozen-flow march (PM3)
+- constant gas properties: no density that follows T in porous cases (POR002); no cycle-averaged or accelerated energy modes
 - the extended system is solved on the host (BiCGStab, Jacobi), one process, CPU only (PM5)
-- no radiation in the channels (R1b); the Nusselt number is the fully developed one, the developing flow per brick is PM3 (D273)
-- a CHT restart does not carry the matrix temperature (a flow restart does)
+- no radiation in the channels (R1b, PM4)
 - no measured reference case (a packed bed or a honeycomb store with measured temperatures)
 - in porous_storage_charge the plenum swirl does not converge within 10 outer iterations at Courant 2400 (the stack flow is uniform within 1 %)
+
+<a id="porous-storage-pm3"></a>
+
+### Honeycomb thermal stores: developing flow per brick, Nusselt tables, storage outputs, frozen-flow march, housing contact (D273 to D275, PM3)
+
+**partial** (a model without reference data; gaps written) · id `porous.storage-pm3` · switch `[regions.<name>.porous] honeycomb.length, table, storage; [energy.frozen_flow] with a porous matrix` · decisions D273, D274, D275
+
+- exact: [`the_developing_nusselt_number_has_its_limits`](../../crates/foehncraft-flow/tests/porous_pm3.rs): the mean Nusselt number of the developing flow: 2.98 for long bricks, the Leveque term for short ones, falling with x*, 3.8 to 4.3 for the brick of the plan
+- exact: [`the_honeycomb_takes_the_developing_flow_per_brick`](../../crates/foehncraft-flow/tests/porous_pm3.rs): a duct of honeycomb bricks at two speeds: the channel Re from the face mass fluxes and Nu of every cell equal to the correlation to 1e-6 (simultaneous and thermal development)
+- exact: [`a_nusselt_table_is_interpolated_and_its_range_is_reported`](../../crates/foehncraft-flow/tests/porous_pm3.rs): a Nusselt table linear in ln Re and T within 0.05; a table above the channel Re holds its end value and warns POR004; contradicting keys give POR001
+- exact: [`the_storage_outputs_follow_schumanns_bed`](../../crates/foehncraft-flow/tests/porous_pm3.rs): Schumann's bed with storage = { hot, cold }: the thermocline depth within 0.02 m and the utilisation within 0.01 of the exact solution, the stored heat equal to the utilisation times the capacity
+- exact: [`the_frozen_flow_march_carries_a_porous_matrix`](../../crates/foehncraft-flow/tests/porous_pm3.rs): the frozen-flow march of Schumann's bed: with the step of the flow equal to the coupled run within 1e-3 K (its first frozen step is BDF1), with four times the step the exact utilisation within 1 %
+- consistency: [`the_matrix_conducts_into_a_solid_housing`](../../crates/foehncraft-flow/tests/porous_pm3.rs): a warm matrix beside a cold steel housing: the matrix heats the housing through the contact, its own balance (gas heat plus solid heat against storage) and the run's heat balance close
+- contract (equivalence): [`a_conjugate_restart_carries_the_matrix`](../../crates/foehncraft-flow/tests/porous_pm3.rs): a conjugate porous run continued from restart.h5 ends with the matrix of the run without it (1e-9)
+- consistency: [`porous_storage_stack_3d`](../../examples/cases/flow/porous_storage_stack_3d.toml): a 3D store of 2 x 2 x 5 bricks in a refractory housing charged at 873 K: flat thermocline, heat balance closed, storage.csv (passes in CI (set linux-1), not yet in the manual) ([results](../gallery/porous.md#porous-storage-3d))
+
+Gaps:
+
+- the developing-flow correlation (Muzychka & Yovanovich 2004) is a model of the series solutions within a few per cent; no resolved unit-channel table yet (PM4)
+- a friction table f_app(Re) is not read: the resistance of the channels stays that of D270 (PM4)
+- the thermocline thickness is zero while the hot end is below 90 %, and ends at the cold end of the stack while the 10 % level has left it (a lower bound then)
+- a restart of a porous run without solids in a frozen phase starts the march again from coupled steps (the state of the march is stored for conjugate cases only)
+- the housing's own region balance does not list the heat from the matrix (the run's balance and the matrix account do)
+- no measured reference case of a honeycomb store
 
 <a id="species-transport"></a>
 
@@ -2367,8 +2457,28 @@ Gaps:
 - no Stefan flow (blowing) correction of heat and mass transfer during drying and devolatilisation
 - one char of pure carbon (no char H and O), no tar, no fragmentation; S and HCl leave as species the global mechanisms do not carry
 - the kinetic constants of the examples are generic; no comparison with a measured TGA or drop-tube test of a real fuel (D468)
-- the gas is frozen: the bed model (BFB-6) and the fuel parcels (BFB-7) do not call the kernel yet; the kernel ran on the CPU only (no GPU build checked)
+- the gas is frozen: the fuel parcels (BFB-7) do not call the kernel yet, and the preset-temperature bed (BFB-6a) does not need it; the kernel ran on the CPU only (no GPU build checked)
 - the Python binding is tested only where the native module is built (python/tests/test_tools.py)
+
+<a id="fuel-bed"></a>
+
+### Reduced fluidized bed at its preset temperature, alone and coupled to the radiating freeboard of a steady flow (step 35, Level 3A, BFB-6a)
+
+**partial** (gaps written) · id `fuel.bed` · switch `foehn fuel bed ([fuel], [bed], [bed.heat]); tool fuel.bed; [bed] of a flow case (file, boundary, every, tolerance, relaxation)` · decisions D463, D457, D468, D92, D119
+
+- exact: [`the_preset_bed_closes_its_balance_at_its_temperature`](../../crates/foehncraft-flow/src/fuel/bed.rs): the bed at its preset temperature: share inside its bounds, balance to 1e-12 of the fuel heat, gas at the preset temperature exactly, elements to 1e-12, the surrogate's heat from the bed = the routes' heat to 1e-9
+- exact: [`more_incident_radiation_burns_less_in_the_bed_linearly`](../../crates/foehncraft-flow/src/fuel/bed.rs): the share against the incident radiation: slope -eps A/(dQ_bed/df) to 1e-9
+- contract (diagnostics): [`the_bounds_are_reported`](../../crates/foehncraft-flow/src/fuel/bed.rs): too hot (f = 0, surplus > 0) and oxygen-limited (f = f_max, shortfall < 0) are reported (FUE004)
+- exact: recorded run (tools/check/bed_reduced_bfb6.py, the generic RDF bed through the CLI (12-12)): balance 4e-17, elements 1e-16, surrogate heat 3e-17 of the fuel heat (band 1e-10); gas at the preset temperature exactly; d f/dG to 1e-15 over 0-200 kW/m2 (band 1e-9); f_max = (O2 in - O2 to char)/O2 all volatiles to 1e-12 with no O2 left; fuel.surrogate at the solved share gives the routes' heat to 3e-17 ([results](../gallery/species.md#bed-reduced))
+- consistency: [`furnace_staged_bed_coupled`](../../examples/cases/flow/furnace_staged_bed_coupled.toml): the radiating BFB-3 furnace on the bed, EDM, local WSGG, 4000 iterations in 5 min 20 s on 4 threads: 200 bed solves, share 0.246 (BFB-3 assumed 0.25), 86 kW/m2 incident, coupling residual 3.6e-5 of the fuel heat (tolerance 1e-3), bed account closes to the same 348 W, bed radiation row paired with the freeboard's thermal radiation row of the bed boundary to 2e-11 W, first law 4.8e-4 (passes in CI (set long), not yet in the manual)
+
+Gaps:
+
+- preset temperature only: the computed bed temperature (D463 (b)) is not built
+- one well-stirred zone: no bubble and emulsion phases, no elutriation of char fines (BFB-6b); the char share burnt in the bed is declared
+- no comparison with published 0D bed results (Costa et al. 2018 type, class C) or plant data (D468, internal)
+- steady and one rank only: transient beds, regions, ranks, multiphase and the all-speed form are refused (FUE003); one bed inlet with a uniform composition
+- the coupled run was checked on the generic 2D furnace only; the EDM furnace swings by about 2 % and the plume between the opposed slots is bistable, so the share moves within 0.243-0.247 over the run
 
 <a id="chemistry-compare"></a>
 
@@ -2561,6 +2671,31 @@ Gaps:
 - adiabatic table and walls: the NO (8.9 ppm against 6.28) is an upper bound, not a test of the NO model; the four fuel holes are one slot of their area; one mesh; no precessing vortex core or thermoacoustics in a steady axisymmetric run; the methane-hydrogen sweep of the data set is not run
 - the table takes about 65 minutes and is not built in CI; the burner runs only in its check script
 
+<a id="chemistry-flamelet_heat_loss"></a>
+
+### Flamelet tables with heat-loss levels from burner-stabilised flamelets and the enthalpy deficit of cooled walls; ammonia and ammonia-hydrogen flamelets and tables (stages F1, F2)
+
+**partial** (gaps written) · id `chemistry.flamelet_heat_loss` · switch `[table] heat_loss, burner_flux_ratios, floor_temperature; [chemistry] enthalpy_deficit` · decisions D360, D364, D435
+
+- exact: [`heat_loss_levels_blend_burner_states_and_fade`](../../crates/foehncraft-flow/src/chemistry/table.rs): level 0 is the adiabatic node bit for bit, a burner state sits at the level of its own enthalpy with its temperature to 1e-3 K, the sources are linear in eta between the states and fade linearly to zero at eta = 1 past the coolest one, the enthalpy of every level is h_ad - eta (h_ad - h(Y, T_floor)) to 1e-12, eta = 1 reaches the floor temperature
+- exact: [`heat_loss_level_inverts_the_enthalpy`](../../crates/foehncraft-flow/src/chemistry/table.rs): the level read for an enthalpy deficit inverts the table's enthalpy exactly between the levels, clamps past the last one and counts it, and a gain reads eta = 0
+- contract (diagnostics): [`heat_loss_keys_are_checked`](../../crates/foehncraft-flow/src/chemistry/table.rs): levels that do not start at 0 or ascend to at most 1, burner flux ratios without levels or outside (0, 1) or not descending, and a floor below 100 K end in CHM001
+- reference-data: recorded run (foehn chemistry flamelet examples/cases/chemistry/flamelet_ammonia_air_konnov.toml): the stoichiometric ammonia-air flame of konnov-nh3, mixture-averaged, 298 K, 1 atm: 7.38 cm/s against the measured 6 to 7 cm/s (review Energies 18 (2025) 6000, CC BY; band 5 to 8 cm/s); judged by its [flamelet.check] and tools/check/flamelet_heat_loss.py ([results](../gallery/species.md#flamelet-heat-loss-f1))
+- reference-data: recorded run (foehn chemistry flamelet examples/cases/chemistry/flamelet_ammonia_hydrogen_air_konnov.toml): 60 % ammonia and 40 % hydrogen in air at phi 1: 28.1 cm/s against about 35 cm/s (Ichikawa et al. as quoted in the same review; band +-20 %, at its lower edge) ([results](../gallery/species.md#flamelet-heat-loss-f1))
+- consistency: recorded run (foehn chemistry table examples/cases/chemistry/table_hydrogen_heat_loss_konnov.toml): the lean hydrogen table with eight levels: every burner flamelet colder than the one of the next higher flux (phi 0.5: 1644 K free, 1248 K at 0.07 rho_u S_L), the largest source of C and heat release fall from each level to the next and vanish at eta = 1, the eta = 0 level equals the table built without levels bit for bit; judged by tools/check/flamelet_heat_loss.py ([results](../cases/chemistry.md#table-cases))
+- consistency: [`slot_flame_hydrogen_cooled_wall`](../../examples/cases/flow/slot_flame_hydrogen_cooled_wall.toml): the laminar lean hydrogen slot flame beside a wall at 350 K, 3000 iterations: the heat the table link gives the deficit (-0.8799 W) equals the ledger's conduction through the cooled walls (0.8797 W) within 1e-3 (2e-4), the deficit out through the outlet (-0.7972 W) equals the walls plus the heat conducted across the inlets within 5 % (+2.0 %), the burnt gas at the wall end of the outlet 1246 K below the axis (band 100 K); reading the same table without the deficit gives the same outlet as the adiabatic table; shown: held cells -5.0 % of the reaction heat (about -4 % with adiabatic walls); judged by tools/check/flamelet_heat_loss.py (passes in CI (set long), not yet in the manual)
+- consistency: [`slot_flame_ammonia_hydrogen_cooled_wall`](../../examples/cases/flow/slot_flame_ammonia_hydrogen_cooled_wall.toml): the slot flame of the 60/40 ammonia-hydrogen blend at phi 1 beside walls at 350 K with the konnov-nh3 table with levels and NO, 3000 iterations: the walls' heat in the deficit (-1.3653 W) equals the ledger's wall conduction (1.3648 W) within 1e-3 (4e-4), the deficit out (-1.2003 W) equals the walls plus the inlets' conduction within 5 % (+3.7 %), the outlet 411 K at the wall against 2102 K on the axis (band 100 K); shown: held cells -1.8 %, fuel NO about 11 000 ppm dry at the outlet; judged by tools/check/flamelet_heat_loss.py (passes in CI (set long), not yet in the manual)
+
+Gaps:
+
+- the deficit diffuses with lambda/c_p while the ledger conducts the temperature the table holds: the two closures of the first law differ by a few per cent (+2.0 % of the wall heat in the hydrogen flame); the 5 % band was set after the first run with burner flamelets (0.2 % with the first, frozen-composition levels, whose rates rose with the loss and were dropped)
+- the held cells are shown, not judged: a table of mixture-averaged flamelets holds heat with adiabatic walls already (the adiabatic enthalpy of its nodes varies with c, the flow carries Z and C with one diffusivity; about -4 % of the reaction heat in the lean hydrogen flame), so the share due to the levels is not separated; a first draft judged 5 % and the hydrogen flame met it at -3.6 % to -5.0 % depending on the run
+- NO near the cooled walls falls towards the 1.3e-3 of the coolest burner flamelets: the table's destruction at the cooled states is first order in NO and those flames lost their heat before they made their NO; burnt gas that cools after it burns would keep more (needs flamelets that cool after the flame, or an NO step that freezes below a temperature)
+- the burner flamelets reach about eta 0.3; past them the composition is frozen and the sources fade linearly to zero at eta = 1, a model of quenching, not a flamelet
+- the turbulent flame speed closure ignores the levels; radiation and the interfaces of conjugate heat transfer do not feed the deficit; diffusion tables get only the frozen, faded levels
+- the 60/40 ammonia-hydrogen flamelet is 20 % below the measured speed (konnov-nh3, mixture-averaged); no measured comparison of the cooled flames (model demonstrations); laminar, one mesh; the steady slot flames stall above their residual targets (LIM003)
+- the ammonia-hydrogen table takes 31 minutes and is not built in CI; its slot flame runs only in the check script
+
 ## Radiation
 
 <a id="radiation-single_fluid"></a>
@@ -2705,6 +2840,25 @@ Gaps:
 - the EDC reference is not part of the check (52 min for 3000 iterations) and not steady: with conserve its exit temperature wanders between 1010 and 1068 °C over about 1000 iterations, its fine-structure reactor fails in 25 to 76 of 3840 cells per renewal (CHM004), and at iteration 3000 the energy equation takes 6.55 MW from the reactions against the 6.93 MW of the last renewal (0.3 % apart after 2000 iterations; cause not found yet)
 - no soot, no particle radiation; grey walls; bed a black opening at a preset temperature
 - not on ranks (chemistry, gravity and radiation refused)
+
+<a id="radiation-scattering"></a>
+
+### Scattering particles in the Monte Carlo radiation: Henyey-Greenstein, absorption added to every grey gas (C9, D497)
+
+**partial** (a model without reference data; gaps written) · id `radiation.scattering` · switch `radiation Domain::with_particles (from [fog.optics])`
+
+- exact: [`scattering_slab_against_the_exact_solution`](../../crates/foehncraft-radiation/tests/scattering.rs): plane slab between black walls with isotropic scattering, seven cases (purely scattering up to optical thickness 4, absorbing, emitting) against the exact integral-equation solution, within three standard deviations
+- exact: [`henyey_greenstein_has_its_mean_cosine`](../../crates/foehncraft-kernels/src/radiation.rs): the sampled Henyey-Greenstein directions have the mean cosine g (to 2e-3) and stay unit vectors; g = 0 is isotropic
+- consistency: [`forward_scattering_transmits_more`](../../crates/foehncraft-radiation/tests/scattering.rs): forward scattering (g = 0.8) transmits more than isotropic and within 8 % of the isotropic slab of sigma (1 - g)
+- contract (bitwise): [`scattering_on_ranks_is_bitwise_one_rank`](../../crates/foehncraft-radiation/tests/scattering.rs): a scattering slab on 2, 3 and 4 ranks gives the bits of one rank
+- contract (bitwise): [`a_cloud_without_scattering_is_the_old_call`](../../crates/foehncraft-radiation/tests/scattering.rs): a cloud that only absorbs gives the bits of the same absorption in the gas; no particles, the old call
+- contract (diagnostics): [`a_device_refuses_scattering`](../../crates/foehncraft-radiation/tests/scattering.rs): a GPU device refuses a scattering cloud with an error instead of ignoring the scattering
+
+Gaps:
+
+- CPU threads only: the GPU bundle transport does not scatter yet
+- grey particles: one absorption and scattering coefficient per cell for all grey gases
+- anisotropic scattering checked against the scaled isotropic slab only (no exact anisotropic reference)
 
 ## Buoyancy
 
@@ -3405,6 +3559,9 @@ Gaps:
 - the scalar summary stops with an error on ranks for orthotropic solids, porous matrices, heat-flux periodic pairs and sprays (all refused before the run by the rules above)
 - Crank-Nicolson and PISO without outer iterations are not tested on ranks in this step (the solver on ranks is, W5)
 - MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code
+- found in LES6: without turbulence_intensity/viscosity_ratio (or k with omega) in [initial], the start values of k and omega are the mean of the first inlet's faces of each rank's own part, so a run on ranks differs from one rank (a rank without inlet faces takes 1 % intensity); the tests set the start values
+- found and fixed in LES6: the floors of k and omega came from the largest inlet k of each rank's own part, so transient k-omega runs on ranks left the one-rank result where omega reached its floor (the earlier tests were steady or never reached the floor); the reference is now the largest over all ranks, and the LES6 hybrid cases of the rank test cover it
+- periodic meshes on ranks: parallel.run-ranks-periodic (MPI step W10)
 
 Contracts: `bitwise`.
 
@@ -3454,6 +3611,26 @@ Gaps:
 - a transient run on a variable density in an open domain reports RUN007 on one rank and on ranks (the mass check of the verification books no storage, a stage 7c gap); the files agree byte for byte
 - a vertex bound of the MLP limiter that is -0 on one rank and +0 on another may take either sign (f64 min of equal zeros); not seen in the tests
 - MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code
+
+Contracts: `bitwise`.
+
+<a id="parallel-run-ranks-periodic"></a>
+
+### Meshes with periodic pairs on ranks with the output of one rank (MPI step W10)
+
+**partial** (gaps written) · id `parallel.run-ranks-periodic` · switch `[run] rank_count, foehn flow --ranks N, mpirun -n N foehn flow; on meshes with type = "periodic" boundaries (pressure-gradient or mass-flow driving)` · decisions D29, D84, D93
+
+- contract (bitwise): [`periodic_meshes_decompose`](../../crates/foehncraft-mesh/tests/decompose.rs): hexahedra, polyhedra perturbed by 15 % and tetrahedra periodic in x and z, cut into 1, 2, 3 and 5 parts with 1 and 2 halo layers: every periodic face once, on the rank of its owner, its shift, side and pair kept, its partner on the same rank or its neighbour a halo cell, at least one pair across a cut, the halo exchange of global ids, and the canonical geometry of every part bitwise that of the whole mesh (no face or cell differs)
+- contract (bitwise): [`flow_on_ranks_is_bitwise_one_rank`](../../crates/foehncraft-flow/tests/ranks.rs): three periodic channels among the check cases of the solver on 1 to 4 ranks: steady with a pressure gradient, transient PISO with the mass flow held and a passive scalar, and an LES (σ model, Runge-Kutta 3, mass flow); velocity, pressure, gradients, scalars and residuals bitwise one rank
+- contract (bitwise): [`periodic_les_channel_with_statistics_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): the run of a periodic LES channel with statistics and spectra over x and z on 2 and 3 ranks: history, ledger, statistics_profile, the spectra and correlations, field and restart files byte for byte one rank, the step rows of run.jsonl and the result solves equal
+- contract (bitwise): [`les_channel_ranks`](../../examples/cases/flow/les_channel_ranks.toml): the Re_tau 180 channel (32 x 48 x 32, σ model, Runge-Kutta 3) on 2, 3 and 4 ranks to t = 1 by tools/check/ranks_periodic.py, every output file compared with --ranks 1; the laminar periodic channel on perturbed hexahedra, polyhedra periodic in x and z, and the Taylor-Green vortex (tools/check/les_ranks.py) alike (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-ranks-periodic))
+- contract (bitwise): [`a_periodic_pair_in_the_heat_flux_mode_is_refused_on_ranks`](../../crates/foehncraft-flow/tests/run_ranks.rs): a periodic pair in the heat-flux mode of D109 stops with a message before a run on ranks
+
+Gaps:
+
+- refused on ranks: a periodic pair in the heat-flux mode (D109; its jump and bulk temperature are host sums over the pair), the vertex limiter (mlp) of scalars or energy on a periodic mesh (the vertex twins across the pairs), and several fluid parts joined by periodic pairs (conjugate periodic modules)
+- MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code
+- the mass flow held by the driving force is now summed exactly at the start, which changed the last bits of mass-flow-driven periodic runs on one rank once (as W2 did for the other sums)
 
 Contracts: `bitwise`.
 
@@ -4595,28 +4772,40 @@ Gaps:
 
 <a id="multiphase-two-fluid-cavitation"></a>
 
-### Cavitation in the two-fluid model: vapour bubbles of IF97 steam that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size (step 36, CV1)
+### Cavitation in the two-fluid model: vapour bubbles that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size; the rate and volume sources corrected after the pressure solve, saturated vapour in the bubbles, sheet cavities up to 99 % vapour with the blending, the Delft venturi against X-ray void fractions; water and the liquids of the library (nitrogen, parahydrogen) with a thermal bound of the rate, dense clouds carried by small drops (step 36, CV1, CV2, CV2b)
 
-**partial** (a model without reference data; gaps written) · id `multiphase.two-fluid-cavitation` · switch `[two_fluid.cavitation]` · decisions D470, D471, D473
+**partial** (gaps written) · id `multiphase.two-fluid-cavitation` · switch `[two_fluid.cavitation]` · decisions D470, D471, D472, D473, D476
 
 - exact: [`rate_is_the_rayleigh_plesset_speed`](../../crates/foehncraft-kernels/src/cavitation.rs): for a short step the rate is rho_v n pi d^2 Rdot with Rdot = sqrt(2/3 |p_v - p|/rho_l), growth and collapse; its pressure derivative equals the finite difference to 1e-5
 - exact: [`steps_follow_the_bubble_exactly`](../../crates/foehncraft-kernels/src/cavitation.rs): steps of any length follow a growing bubble on d = d0 + 2 Rdot t and a collapsing one to zero
-- exact: [`bounds_of_one_step`](../../crates/foehncraft-kernels/src/cavitation.rs): one step makes vapour up to 0.9 of the cell at most and condenses down to the floor at most, with no pressure derivative where a bound acts
-- exact: [`heat_of_the_mass_transfer_is_kept`](../../crates/foehncraft-kernels/src/cavitation.rs): the heat sources of liquid and vapour equal the latent part of the vapour made
-- exact: [`bubbles_grow_at_the_rayleigh_plesset_speed`](../../crates/foehncraft-flow/tests/twofluid.rs): a box opened at 1000 Pa: the bubble diameter of every step on the growth at the run's pressure to 1e-3 (found 4.3e-4) and on the line of the outlet pressure to 2e-3 (found 1.3e-3); heat ledger to 1e-6
+- exact: [`bounds_of_one_step`](../../crates/foehncraft-kernels/src/cavitation.rs): one step makes vapour up to 0.9 of the cell at most (0.99 with the blending) and condenses down to the floor at most, with no pressure derivative where a bound acts
+- exact: [`rate_after_the_pressure_correction`](../../crates/foehncraft-kernels/src/cavitation.rs): the rate corrected with the pressure correction (the chord through p_v): zero for a correction to p_v, the rate of the new pressure for a 1 % correction to 0.6 %, within the bounds of the step for any correction
+- exact: [`bubbles_of_cavitation_hold_saturated_vapour`](../../crates/foehncraft-kernels/src/twofluid_energy.rs): the density of the cavitation bubbles equals the IF97 vapour density at p_sat(T) at 280 to 450 K for any pressure, with no compressibility
+- exact: [`subcooled_vapour_is_an_ideal_gas_from_saturation`](../../crates/foehncraft-kernels/src/twofluid_energy.rs): IF97 vapour above its saturation pressure is the ideal gas from the saturation state, continuous at p_sat
+- exact: [`heat_of_the_mass_transfer_is_kept`](../../crates/foehncraft-kernels/src/cavitation.rs): the heat sources of liquid and vapour equal the latent part of the vapour made, also with the interface at the liquid temperature, where the vapour's exchange is implicit in the liquid temperature (CV2b)
+- exact: [`latent_heat_stops_at_the_saturation_temperature`](../../crates/foehncraft-kernels/src/cavitation.rs): CV2b: where the latent heat of one step would take the liquid past the saturation temperature of its pressure, the rate takes it exactly to T_s(p) (nitrogen, growth and condensation) with the bound's slope C_l/(h_fg dt dp_s/dT); water at 20 C with half its volume liquid and a constant vapour pressure are untouched
+- exact: [`vapour_pressure_of_a_cryogen`](../../crates/foehncraft-kernels/src/cavitation.rs): CV2b: p_v(83 K) of nitrogen of the library 187.5 kPa within 3e-3 (Hord's table), h_fg 191.4 kJ/kg within 5e-3, the fits' lowest temperature below the triple point
+- reference-data: [`cryogens_on_their_saturation_line`](../../crates/foehncraft-kernels/src/liquids.rs): CV2b: nitrogen at 82 and 88 K and parahydrogen at 20 and 25 K against the NIST WebBook saturation tables: p_s within 1.5e-3, liquid density within 3e-4, saturated vapour density (Clausius-Clapeyron from the fits) within 8e-3; T_s(p) the inverse, dp_s/dT the difference quotient, normal boiling points 77.355 and 20.271 K
+- exact: [`bubbles_of_a_cryogen_hold_its_saturated_vapour`](../../crates/foehncraft-kernels/src/twofluid_energy.rs): CV2b: density = saturated gives the bubbles of nitrogen 7.4237 and 12.770 kg/m3 at 82 and 88 K within 8e-3, with no compressibility
+- exact: [`bubbles_grow_at_the_rayleigh_plesset_speed`](../../crates/foehncraft-flow/tests/twofluid.rs): a box opened at 1000 Pa: the bubble diameter of every step on the growth at the run's pressure to 1e-3 (found 4.3e-4) and on the line of the outlet pressure to 2e-3 (found 1.3e-3); heat ledger to 3e-3 (found 1.0e-3, first order in the step)
 - exact: [`bubbles_collapse_above_the_vapour_pressure`](../../crates/foehncraft-flow/tests/twofluid.rs): bubbles of 1.24 mm at 5000 Pa shrink at the Rayleigh-Plesset speed (first step to 2e-3) and are gone; the mass condensed plus the vapour that left through the outlet is the vapour there to 1e-2
 - exact: [`restart_continues_cavitation`](../../crates/foehncraft-flow/tests/twofluid.rs): 50 + 50 steps of the box from restart.h5 against 100 in one: vapour, bubbles and size to 1e-12
-- contract (diagnostics): [`cavitation_refusals`](../../crates/foehncraft-flow/tests/twofluid.rs): CAV002 without [two_fluid.energy] and with phase_change; CAV001 for a vapour that is not IF97, a phase not in the case, another liquid, a largest size below the nuclei; CAV003 above the critical pressure
+- contract (diagnostics): [`cavitation_refusals`](../../crates/foehncraft-flow/tests/twofluid.rs): CAV002 without [two_fluid.energy] and with phase_change; CAV001 for a vapour that is not IF97, a phase not in the case, a library liquid without density = saturated, an unknown liquid, a largest size below the nuclei, vapour_max outside (0, 1); CAV003 above the critical pressure and for a library liquid outside its triple to critical point; TWF001 for density = saturated on the liquid
 - exact: [`two_fluid_cavitation_box`](../../examples/cases/flow/two_fluid_cavitation_box.toml): the Rayleigh-Plesset growth after a pressure step to 4.3e-4, 1.88 mm after 1 ms (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-cavitation))
-- consistency: [`two_fluid_cavitation_orifice`](../../examples/cases/flow/two_fluid_cavitation_orifice.toml): with outlets at 12 and 8 kPa the upstream pressure stays the same to 0.24 % (choked), C_d/sqrt(K) 0.649 against 0.611 for a sharp slot (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-cavitation))
+- consistency: [`two_fluid_cavitation_orifice`](../../examples/cases/flow/two_fluid_cavitation_orifice.toml): CV2b, drops of 10 um where the vapour is continuous: outlets at 12 kPa (3 ms), 8 kPa (4 ms, broke at 2.8 ms before) and 20 kPa (3 ms) give the upstream pressure 51.8, 51.6 and 51.8 kPa (choked to 0.3 %), C_d/sqrt(K) 0.643, 0.644, 0.643 against 0.611 for a sharp slot; volume account of the runs 1e-9 to 7e-9; every check of the runs passed (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-cavitation-cryogen))
+- reference-data: [`two_fluid_cavitation_venturi`](../../examples/cases/flow/two_fluid_cavitation_venturi.toml): Jahangir et al. 2019 X-ray void at sigma 1.0, time mean over 10 to 20 ms: cross-section means 0.037, 0.007, 0.033, 0.040, 0.028, 0.016 against 0.086, 0.090, 0.070, 0.045, 0.027, 0.017 measured at x/L 0.068 to 0.445; the sheet (mean void above 0.02) ends at x/L 0.37 as measured (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-cavitation-venturi))
+- reference-data: [`two_fluid_cavitation_venturi`](../../examples/cases/flow/two_fluid_cavitation_venturi.toml): CV2b, sigma 0.40 (outlet 39.8 kPa), time mean over 10 to 20 ms against the X-ray void of Jahangir et al. 2019: vapour to the last station x/L 0.898 as measured, cross-section means within 0.08 of the measurement (0.288 against 0.210 at x/L 0.086, 0.147 against 0.146 at 0.735), the void in a sheet along the wall where the measured void is spread; the sheet still grows at 20 ms (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-cavitation-cryogen))
+- reference-data: [`two_fluid_cavitation_hord_ogive`](../../examples/cases/flow/two_fluid_cavitation_hord_ogive.toml): CV2b, Hord 1973 NASA CR-2242 run 312D, liquid nitrogen at 83 K on the quarter-caliber ogive, mean of 5 to 6 ms: inlet 289.6 kPa (287.5), cavity 1.86 cm (1.52), wall pressure 174.1, 174.6, 177.3, 216.7, 331.7 kPa against 162.7, 166.2, 173.1, 228.2, 336.5, liquid temperature 82.33, 82.41, 82.54, 82.93, 82.84 K against 81.40, 81.69, 82.35, 82.66, 82.68; liquid under the cavity 0.67 K colder (1.60), cavity 13.4 kPa below the free-stream vapour pressure (24.8) (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-cavitation-cryogen))
 
 Gaps:
 
-- water only (IAPWS-IF97); Hord's cryogenic ogive (V13) moved to CV2 for want of cryogen properties; the growth speed has inertia only (no surface tension, viscosity or wall acceleration)
-- at most 90 % vapour per cell: sheet cavities need the blending of the continuous phase (CV2); the nuclei are not consumed and bubbles change number only by break-up at the largest size
-- the slot orifice is plane and checked for choking with the contraction of a sharp slot, not against Nurick's measured round orifices; no measured case yet (CV2); turbulence of the phases with cavitation not checked; transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU
-- once vapour forms the outer iterations stop at their cap of 10 (continuity about 2e-4): the orifice's volume account of the last step is 4.9e-4 at 12 kPa and 7.5e-3 at 8 kPa against the run's 1e-6 (judged to 2e-2 by the check tool)
-- dense vapour clouds break runs: the slot at 8 kPa diverges at 2.77 ms in the vapour of the slot (checked to 2.5 ms), at 20 kPa at 2 ms in the outlet corner (liquid fraction 1e-32, SST strain lost)
+- water (IAPWS-IF97) and the library liquids; for a library liquid only the vapour pressure, latent heat and saturated vapour density follow the temperature (the liquid's density, viscosity, heat capacity and conductivity are the case's constants); parahydrogen has no case yet; the growth speed has inertia only (no surface tension, viscosity or wall acceleration)
+- the nuclei are not consumed and bubbles change number only by break-up at the largest size
+- the slot orifice is plane and checked for choking with the contraction of a sharp slot, not against Nurick's measured round orifices; Rouse-McNown (V4) and NACA 66 (V7) deferred by the maintainer (2026-12-12: figures of a bulletin not reachable here; raw listings under a no-commercial-reproduction note); transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU
+- dense vapour clouds need small drops: with drops of 0.1 mm in the vapour-continuous cells the vapour of a dense cloud runs away (the slot at 8 kPa breaks at 2.3 ms with k-omega SST and 3.8 ms laminar at 1 us steps); the drop size where the vapour is continuous is a case setting (10 um in the slot), not a model of the break-up of the sheet
+- the collapse heat ledger is off by 6 %: the share of vapour volume that leaves through an open boundary while liquid enters (the boundary faces of the fraction transport, MP5a), not the cavitation
+- the Delft venturi at sigma 0.40 (bubbly shock) runs 20 ms and its sheet is still growing: cross-section means 0.288, 0.282, 0.258, 0.218, 0.147, 0.063 against 0.210, 0.252, 0.214, 0.158, 0.146, 0.099 measured at x/L 0.086 to 0.898 are those of a growing sheet, not of the shedding cycle (some 100 ms needed); last-step volume account 4.5e-5
+- the Delft venturi is a 2 degree wedge at sigma 1.0, averaged over 10 ms (about one cycle): near the throat the time-mean void is less than half the measured (0.007 against 0.090 at x/L 0.14, a thin sheet) and the shed clouds lie in a band at r/R 0.8 where the measured void is flat; the outer iterations stay at their cap of 10 there and the volume account of single steps reaches 5e-6 (the 20 ms run ends with RUN007, status 2)
 
 <a id="multiphase-wall-boiling"></a>
 
@@ -4660,6 +4849,79 @@ Gaps:
 
 - no measured fog (droplet size, liquid content) of a plume or duct compared yet; the cases show the behaviour and the balances
 
+<a id="fog-nuclei"></a>
+
+### Fog on condensation nuclei: kappa-Koehler and Fletcher activation, liquid carried once (C5, C6)
+
+**partial** (a model without reference data; gaps written) · id `fog.nuclei` · switch `[[fog.nuclei]] name, number, median_radius, spread, kappa, contact_angle, initial, boundary`
+
+- consistency: [`nuclei_activate_at_a_small_supersaturation_with_exact_books`](../../crates/foehncraft-flow/tests/fog.rs): a closed box at S = 1.0185 activates 99.8 % of its 1.1e5 nuclei in the first step (the log-normal above the activation radius), no homogeneous nucleation, droplets of about 3 um, first law to 1e-10, with BDF1 and BDF2 (no BDF2 overshoot of the burst)
+- contract (diagnostics): [`the_reader_refuses_broken_nuclei`](../../crates/foehncraft-flow/tests/fog.rs): broken [[fog.nuclei]] tables are refused (FOG001)
+- exact: [`kohler_critical_point_is_the_maximum_of_the_equilibrium_curve`](../../crates/foehncraft-kernels/src/nucleation.rs): the critical point of kappa-Koehler theory is the maximum of the equilibrium curve (2 % in ln S_c, the dilute form) and its inverse gives the dry radius to 1e-9
+- exact: [`fletcher_has_its_limits`](../../crates/foehncraft-kernels/src/nucleation.rs): Fletcher's factor is 1 without a particle and for a non-wetting one, (2 + m)(1 - m)^2/4 on a flat surface (1e-5), 0 and 1 for a wetting particle above and below r*
+- exact: [`wetting_insoluble_particles_activate_at_their_kelvin_size`](../../crates/foehncraft-kernels/src/nucleation.rs): wetting insoluble particles activate at the Kelvin size r* (1e-6); a contact angle of 30 degrees needs larger ones
+- exact: [`erf_meets_its_table`](../../crates/foehncraft-kernels/src/nucleation.rs): erf meets Abramowitz and Stegun table 7.1 to 2e-7
+- consistency: [`an_activated_droplet_grows_and_a_haze_droplet_does_not`](../../crates/foehncraft-kernels/src/nucleation.rs): a droplet born at 1.05 r_c above S_c grows; in sub-saturated air a droplet on its nucleus shrinks to its haze radius and never below its core
+- consistency: [`an_implicit_sink_takes_exactly_its_part`](../../crates/foehncraft-flow/src/fog.rs): the implicit sink of a nuclei field takes exactly the part of the step (BDF1 and BDF2 coefficients, 1e-8)
+- consistency: [`falling_droplets_free_their_nuclei_and_never_outnumber_them`](../../crates/foehncraft-flow/src/fog.rs): droplets that fall back free their nuclei in proportion to the populations, a handover takes them away, activated nuclei never outnumber the droplets
+- consistency: [`fog_nuclei_plume`](../../examples/cases/flow/fog_nuclei_plume.toml): exhaust at 40 C, 95 % into air at 0 C, 90 %: S up to 1.9, no homogeneous nucleation, about 1e3 droplets per cm3 of 2 to 10 um on the nuclei (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/fog.md#fog-nuclei))
+
+Gaps:
+
+- no measured fog on nuclei (droplet numbers, sizes, visibility of a plume) compared yet
+- without [fog.turbulence] activation and nucleation see the cell-mean saturation; with it the PDF of the mixture fraction (fog.turbulence, C7)
+- mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets; no coagulation or deposition (C8)
+- the moments keep the soft sink of 390d (f/dt), so an evaporating fog leaves a small remnant per step; an exact sink re-nucleated the quench duct (EQMOM or a positivity-preserving transport of the moments would cure both)
+
+<a id="fog-turbulence"></a>
+
+### Fog in turbulent mixing: nucleation and activation over a presumed beta-PDF of the mixture fraction (C7, D488)
+
+**partial** (a model without reference data; gaps written) · id `fog.turbulence` · switch `[fog.turbulence] model, stream, ambient, variance, points, diffusivity, initial`
+
+- exact: [`ln_gamma_meets_its_table`](../../crates/foehncraft-kernels/src/beta_pdf.rs): ln Gamma meets its table to 1e-12 (1, 2, 1/2, 5, 10.5, 0.1)
+- exact: [`incomplete_beta_meets_its_closed_forms`](../../crates/foehncraft-kernels/src/beta_pdf.rs): the incomplete beta function meets I_x(1,1) = x, I_x(a,1) = x^a, I_x(1,b) = 1 - (1-x)^b and its symmetry to 1e-13, also for a narrow PDF (a = b = 2e4)
+- exact: [`the_quadrature_keeps_mass_mean_and_nearly_the_variance`](../../crates/foehncraft-kernels/src/beta_pdf.rs): the binned quadrature keeps the mass to 1e-12 and the mean to 1e-10, at least 95 % of the variance, all points in [0, 1]
+- exact: [`the_quadrature_has_its_limits`](../../crates/foehncraft-kernels/src/beta_pdf.rs): no variance or a mean at the edge gives one point at the mean, full segregation the two deltas of the streams
+- consistency: [`a_sharp_peak_is_integrated_like_by_a_fine_quadrature`](../../crates/foehncraft-kernels/src/beta_pdf.rs): a peak of width 0.02 (a nucleation rate on the mixing line) integrated with 32 bins within 5 % and 128 bins within 1 % of a direct integral on 20000 intervals
+- consistency: [`the_points_of_the_pdf_lie_on_the_mixing_line`](../../crates/foehncraft-flow/src/fog.rs): a cell on the mixing line of the streams: each point of its PDF is the adiabatic mixture at its mixture fraction (temperature to 1e-6 K, vapour to 1e-12), the weights sum to 1 and keep the mean vapour; no variance, no PDF
+- consistency: [`the_pdf_nucleates_on_the_flank_and_less_at_the_peak`](../../crates/foehncraft-flow/src/fog.rs): at the peak of the rate on the mixing line the PDF nucleates less than the cell mean; on the flank, where the cell mean is too warm to nucleate, it nucleates more than 1e3 times the cell mean
+- consistency: [`a_closed_cell_on_the_pdf_settles_at_saturation_with_more_droplets`](../../crates/foehncraft-flow/src/fog.rs): a closed cell at a third of jet fluid, half segregated, five steps of 1 ms: with the PDF and with the cell mean it settles at S = 0.9 to 1.1 within 3 K of the same temperature and never hotter (growth averaged over the PDF had overheated it by 56 K), the PDF nucleates more than 100 times the droplets
+- consistency: [`the_beta_pdf_fog_mixes_two_streams_with_closed_books`](../../crates/foehncraft-flow/tests/fog.rs): a turbulent duct of hot humid and cold air, algebraic and transported variance: the mixing layer integrates over the PDF, nucleates and makes fog, the first law of the run closes to 2e-4
+- contract (diagnostics): [`the_reader_refuses_a_broken_fog_turbulence_table`](../../crates/foehncraft-flow/tests/fog.rs): broken [fog.turbulence] tables are refused (FOG001): laminar, no or unknown stream boundaries, streams without a constant state, equal streams, points or initial out of range
+- consistency: [`fog_pdf_plume`](../../examples/cases/flow/fog_pdf_plume.toml): the humid plume of 390d with the beta-PDF: nucleation keeps going in the mixing layer where the cell mean stops after the first steps (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/fog.md#fog-turbulence))
+
+Gaps:
+
+- no measured fog in turbulent mixing compared yet (droplet numbers and sizes of a plume)
+- the droplets grow and evaporate at the cell mean, not in their pockets (no conditional moments); growth averaged over the PDF with droplets uncorrelated with the mixture fraction overheated cells and was dropped
+- the droplets of the pockets are kept only where the critical radius of the cell mean is below 0.1 um (S above about 1.01): a fogged cell near saturation nucleates no more, as with the cell mean
+- two streams only (one mixture fraction); the conditional states lie on the mixing line through the cell mean, so heat losses and the latent heat shift the whole line
+- RANS only (SST, k-epsilon and the like); with LES the sub-grid variance would replace the algebraic one
+
+<a id="fog-optics"></a>
+
+### Fog optics and the fog in the thermal radiation: Lorenz-Mie table of water, visibility, droplets that absorb and scatter (C9, D497)
+
+**partial** (a model without reference data; gaps written) · id `fog.optics` · switch `[fog.optics] model, table, radiation, scattering, clear_visibility; derived field fog-optics; tool radiation.mie`
+
+- exact: [`against_an_independent_code`](../../crates/foehncraft-radiation/src/mie.rs): Q_ext, Q_sca and g of six spheres (x = 1 to 100, real and absorbing indices) meet an independent implementation of the Mie series (miepython 3.4.0) to 1e-6
+- exact: [`rayleigh_limit_and_energy`](../../crates/foehncraft-radiation/src/mie.rs): a small sphere meets the Rayleigh laws of absorption and scattering to 1e-3; Q_ext = Q_sca + Q_abs
+- exact: [`large_spheres_extinguish_twice_their_area`](../../crates/foehncraft-radiation/src/mie.rs): large spheres approach Q_ext = 2 from above within 2.5 x^(-2/3) (the edge term)
+- consistency: [`water_index_interpolates_the_table`](../../crates/foehncraft-radiation/src/mie.rs): the refractive index of water meets the rows of Hale and Querry 1973 and interpolates between them
+- consistency: [`optics_of_a_monodisperse_fog`](../../crates/foehncraft-flow/src/fog.rs): a monodisperse fog of 1e8 droplets/m3 at 5 um: Sauter diameter exact, green Q_ext near 2, Planck-mean Q_abs, Q_sca and g in their bands, the geometric limits, the cloud scaled with the fog liquid, no fog no cloud
+- consistency: [`fog_droplets_absorb_and_scatter_thermal_radiation`](../../crates/foehncraft-flow/tests/fog.rs): a fog box beside a wall at 400 K: the droplets absorb and scatter, the fog takes net power from the radiation, the ledger closes; with radiation = false the gas is transparent
+- contract (diagnostics): [`the_reader_refuses_broken_fog_optics`](../../crates/foehncraft-flow/tests/fog.rs): broken [fog.optics] tables are refused (FOG001): a table with the geometric model, a missing table, a clear-air visibility of 0
+- consistency: [`fog_optics_duct`](../../examples/cases/flow/fog_optics_duct.toml): the quench duct under a ceiling at 200 C: the fog absorbs (kappa up to 1.8 1/m, visibility down to 17 cm) and shields the floor by 12 % against the transparent fog (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/fog.md#fog-optics))
+
+Gaps:
+
+- no measured fog visibility or infrared transmission compared yet
+- grey droplets: Planck means at the cell temperature, not spectral properties per grey gas or band of a non-grey gas model
+- the Henyey-Greenstein phase function with the Mie asymmetry factor, not the Mie phase function
+- the number of droplets is scaled to the conserved liquid because the QMOM moments of fog-front cells drift from it (up to 200 times); the sizes still come from the drifted moments
+- water only by default (other liquids through a table of the tool radiation.mie); the droplets of spray parcels do not radiate
+
 <a id="fog-handover"></a>
 
 ### Fog droplets above a radius handed over to spray parcels (C3, D400)
@@ -4677,6 +4939,189 @@ Gaps:
 
 - one parcel per cell and node: the handed-over droplets of a node share one diameter
 - no measured fog-to-droplet data compared; the tests check the books and the robustness of the handover
+
+## Turbulence
+
+<a id="les-numerics"></a>
+
+### Numerics for large-eddy simulation: kinetic-energy-preserving convection and the transient Rhie-Chow form (LES0a)
+
+**partial** (gaps written) · id `les.numerics` · switch `[solver.momentum] kinetic_energy_preserving, [solver] rhie_chow` · decisions D487
+
+- exact: [`les_taylor_green_3d_kep`](../../examples/cases/flow/les_taylor_green_3d_kep.toml): the inviscid 3D Taylor-Green vortex keeps its kinetic energy, so the ledger's numerical dissipation is the whole loss: the scheme part of the kinetic-energy-preserving face value is 54 times below bounded central and 210 times below linear upwind (24^3 cells, Crank-Nicolson); with the transient Rhie-Chow form the pressure part falls 6.6 times and then 1.9 times when the step is halved (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/les.md#les-numerics))
+- contract (diagnostics): [`les_taylor_green_3d_kep`](../../examples/cases/flow/les_taylor_green_3d_kep.toml): kinetic_energy_preserving with another scheme, and rhie_chow = transient in a steady run, are refused (CASE004) (passes in CI (set linux-3), not yet in the manual) ([results](../cases/flow-keys.md#les-numerics))
+
+Gaps:
+
+- no viscous check yet: Taylor-Green at Re 1600 against the spectral reference and decaying isotropic turbulence follow with the subgrid models (LES1)
+- the pressure part of the ledger still falls only with the first power of the time step, and the case is on a uniform hex mesh: perturbed polyhedra are not run
+- not run on a GPU (ranks: bitwise with the LES rank case of LES6)
+
+<a id="les-blend"></a>
+
+### Per-face convection blend and kinetic-energy-preserving LES on polyhedra (D174)
+
+**partial** (gaps written) · id `les.blend` · switch `[solver.momentum] blending, blending_upwind, blending_skewness, blending_non_orthogonality, wiggle_threshold` · decisions D174, D487
+
+- exact: [`a_sawtooth_takes_the_full_upwind_share`](../../crates/foehncraft-kernels/src/flow.rs): the wiggle sensor takes the full upwind share on an odd-even sawtooth, none on a straight line or a smooth extremum, part on a sawtooth over a line, none below the noise threshold
+- exact: [`the_mesh_quality_field_follows_the_two_ramps`](../../crates/foehncraft-flow/src/simplec.rs): the mesh-quality field is the larger of the skewness and non-orthogonality ramps on perturbed tetrahedra, the full central fraction on hexahedra
+- contract (bitwise): [`les_taylor_green_3d_kep`](../../examples/cases/flow/les_taylor_green_3d_kep.toml): the per-face field holding the constant fraction (blending_upwind 0) gives the history of blending = constant bit for bit; the wiggle sensor at full strength leaves the energy loss of the smooth inviscid vortex unchanged (tools/check/les_blend.py) (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/les.md#les-blend))
+- consistency: [`les_tjunction_thermal_mixing`](../../examples/cases/flow/les_tjunction_thermal_mixing.toml): kinetic-energy-preserving LES on 46 000 polyhedra from Gmsh tetrahedra: with the least-squares pressure gradient the pressure part of the ledger feeds kinetic energy (about -1.0 times the viscous dissipation over steps 80 to 100) and the run diverges at step 414; with the Gauss gradient, set by the solver on skewed meshes, the pressure part stays near zero and the run goes to t = 2.5 s without linear upwind (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-blend))
+
+Gaps:
+
+- the T-junction has no reference data; the stability is shown by the energy ledger only
+- the mesh-quality mode alone does not cure the T-junction (its faces are good: 99 % below skewness 0.17); its ramps are defaults, not tuned on a case with poor faces
+- the Gauss gradient uses the distance weights, not the 1/2 weights that make it exactly the negative transpose of the face divergence
+- momentum only: scalars and energy keep their single central_blending; the DES blending of Travin et al. is not built
+- not run on a GPU (the sensor is a shared kernel, CPU-tested only)
+
+<a id="les-subgrid"></a>
+
+### Large-eddy simulation with equation-free subgrid models: sigma, WALE, Vreman, AMD (LES1)
+
+**partial** (gaps written) · id `les.subgrid` · switch `[les] model, constant, filter_width` · decisions D481
+
+- consistency: [`les_tjunction_thermal_mixing`](../../examples/cases/flow/les_tjunction_thermal_mixing.toml): thermal mixing in a T-junction (46 000 polyhedra, energy with the subgrid heat flux, synthetic inflow, rk3): the heat balance of every step closes to 1e-6 of the largest heat flow; the mean temperature stays between the inlet temperatures (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-tjunction))
+- reference-data: [`les_taylor_green_re1600`](../../examples/cases/flow/les_taylor_green_re1600.toml): Taylor-Green vortex at Re 1600 on 32^3 cells: the peak dissipation rate of sigma, WALE, Vreman and AMD within 12 % of the DNS value 0.0127 (Brachet et al. 1983); the subgrid row of the ledger is 4 to 7 times the numerical one at the peak; without a model the subgrid row is zero and the peak 16 % low (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-subgrid))
+- exact: [`singular_values_of_a_diagonal_and_a_shear`](../../crates/foehncraft-kernels/src/turb/sgs.rs): the closed-form singular values of the sigma model match an SVD; the models vanish where their definitions say (pure shear, solid rotation for sigma)
+- contract (diagnostics): [`les_taylor_green_re1600`](../../examples/cases/flow/les_taylor_green_re1600.toml): [les] in a steady case, with a RANS model, with regions, multiphase, all-speed or species is refused (LES001) (passes in CI (set long), not yet in the manual) ([results](../cases/flow-keys.md#les-subgrid))
+- contract (bitwise): [`flow_on_ranks_is_bitwise_one_rank`](../../crates/foehncraft-flow/tests/ranks.rs): a sigma LES of a polyhedral channel with Crank-Nicolson on two and four ranks is bitwise the one-rank run (LES6); the subgrid viscosity of the halo cells comes through the halo exchange
+- contract (bitwise): [`restart_written_on_four_ranks_continues_on_two`](../../crates/foehncraft-flow/tests/ranks.rs): the subgrid viscosity is computed again at the start of each step, before the explicit Crank-Nicolson operator, so a restart continues bitwise (LES6)
+- exact: [`subgrid_entries`](../../crates/foehncraft-kernels/src/entry.rs): the device entries sgs_cells and sgs_faces (LES6, one body for CPU and GPU) give the kernel formula per cell, the interpolated face viscosity, mu on a boundary face and mu_w where the wall model sets one; on the CPU the Taylor-Green and polyhedral runs are bitwise those of the former host path
+- contract (bitwise): [`les_inflow_box_ranks`](../../examples/cases/flow/les_inflow_box_ranks.toml): foehn flow --ranks 1 to 4 (run on ranks, W7): every table, field file (nu_sgs, filter_width, sgs_viscosity_ratio) and the restart file bitwise one rank for the sigma model on polyhedra and with synthetic inflow; before LES6 the output of an LES on ranks stopped with an index error (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-ranks))
+
+Gaps:
+
+- the 32^3 runs reach the peak early (t 6.3 instead of 9) for sigma, Vreman and AMD; 64^3 sigma peaks at 0.0102 at t 5.5 and does not reproduce the DNS peak time; 128^3 waits for faster hardware
+- the subgrid heat and scalar flux is a gradient diffusion at the turbulent Prandtl/Schmidt number of the scalar (0.85 default) with molecular walls; only smoke-checked (heat balance closes to 2e-9), no heated-channel check against DNS; species are still refused
+- the models run in device kernels (LES6) but have not run on a GPU yet (no GPU in the cloud checks); the wall model brings nu_sgs to the host; the dynamic procedure is the row les.dynamic
+- checked on uniform hex meshes; on polyhedra only in the T-junction show case (no reference data)
+
+<a id="les-dynamic"></a>
+
+### Dynamic procedure of the subgrid models: Germano identity with Lilly's least squares on a polyhedral test filter (step 37, item 7, P17)
+
+**partial** (gaps written) · id `les.dynamic` · switch `[les.dynamic] averaging, homogeneous, filter_ratio, max_coefficient, lagrangian_theta; [les] model = "smagorinsky"` · decisions D481
+
+- exact: [`the_coefficient_recovers_a_model_that_produced_the_stress`](../../crates/foehncraft-kernels/src/turb/sgs_dynamic.rs): a resolved stress made by the model itself gives back its coefficient through L:M/M:M; a linear field has the resolved stress of its gradient and a uniform gradient the M of the two filter widths
+- exact: [`the_filter_ratio_of_a_hexahedral_stencil_is_about_two`](../../crates/foehncraft-kernels/src/turb/sgs_dynamic.rs): the test-filter width from the second moment of the face-neighbour stencil is sqrt(1 + 24/7) = 2.10 times the cell width on hexahedra
+- exact: [`lagrangian_relaxation_and_upwind_are_bounded`](../../crates/foehncraft-kernels/src/turb/sgs_dynamic.rs): the Lagrangian relaxation and its implicit upwind transport stay between the old and new values for any Courant number
+- reference-data: [`les_taylor_green_dynamic`](../../examples/cases/flow/les_taylor_green_dynamic.toml): Taylor-Green vortex at Re 1600 on 32^3 cells, Crank-Nicolson dt 0.05: dynamic Smagorinsky over the volume peaks at 0.01116 (-12 % of the DNS 0.0127, Brachet et al. 1983) at t 8.55 with C_s 0.11 to 0.13 found by the procedure (static constants 0.1 to 0.2); dynamic sigma with Lagrangian averages peaks at 0.01098 (-14 %) at t 6.80 with C from 0.10 to 1.76 at t 8 (mean 0.75, static 1.82); subgrid dissipation 2.7 and 2.9 times the numerical one at the peak (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-dynamic))
+- reference-data: [`les_channel_dynamic_re180`](../../examples/cases/flow/les_channel_dynamic_re180.toml): channel at Re_tau 180 on 48 x 48 x 48 cells, rk3, dynamic Smagorinsky averaged over the planes y = const, statistics t 70 to 150: C_s falls to 0.002 at the wall cell without a damping function (0.09 to 0.105 in the core); Re_tau 172 (Dean 1978: 182, band 12 %), U+ = y+ within 1.4 % below y+ 3, U+ within 0.94 of the log law for 30 < y+ < 100 (band 2; static sigma on the same mesh 1.26), u_rms+ peak 2.88 at y+ 14, total stress within 0.011 u_tau^2 of its line (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-dynamic))
+- contract (bitwise): [`les_taylor_green_dynamic`](../../examples/cases/flow/les_taylor_green_dynamic.toml): a 16^3 vortex with each averaging (lagrangian sigma, volume Smagorinsky, planes WALE, local Vreman) on three ranks: 7 output files bitwise one rank; 6 steps against 3 + restart + 3 bitwise for lagrangian and volume, the Lagrangian averages in the restart file (without them the run differs) (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-dynamic))
+- contract (diagnostics): [`les_taylor_green_dynamic`](../../examples/cases/flow/les_taylor_green_dynamic.toml): [les.dynamic] with model none, planes without homogeneous directions or a filter ratio not above 1 is refused (LES001) (passes in CI (set long), not yet in the manual) ([results](../cases/flow-keys.md#les-dynamic))
+
+Gaps:
+
+- planes need cells that share their coordinates outside the homogeneous directions (structured meshes); on other meshes only lagrangian, volume or local
+- the test filter is one face-neighbour average (no second filter pass, no explicit filter of the resolved field); the Lagrangian average uses the time step of the run and one upwind sweep
+- not run on a GPU (device entries sgs_dyn_*, CPU-tested only); no dynamic Prandtl number for the subgrid heat flux; checked on uniform hexahedra and one graded channel, polyhedra only through the unit tests
+
+<a id="les-statistics"></a>
+
+### LES statistics over homogeneous directions: plane profiles, spectra and two-point correlations (LES2)
+
+**partial** (gaps written) · id `les.statistics` · switch `[output.statistics] homogeneous, spectra`
+
+- exact: [`a_single_mode_has_its_energy_at_its_wavenumber`](../../crates/foehncraft-flow/src/homogeneous.rs): the spectra of a single Fourier mode put its energy at its wavenumber
+- reference-data: [`les_channel_re180`](../../examples/cases/flow/les_channel_re180.toml): wall-resolved channel LES at Re_tau 180 (48 x 48 x 48, sigma model, rk3, statistics t 70 to 150): Re_tau 170 from the wall gradient (Dean 1978: 182, band 12 %), U+ = y+ within 1.2 % below y+ 3, U+ within 1.26 of the log law for 30 < y+ < 100 (band 2), peak u_rms+ 2.87 at y+ 14 (DNS 2.6, band 2.2 to 3.6), total stress within 0.025 u_tau^2 of 1 - y/delta, E_uu(k_x) falls by 9e5; on 32 x 48 x 32 cells the profile lay 2.24 above the log law with Crank-Nicolson (band missed) and 1.91 with rk3 and the window t 70 to 150 (just inside; Re_tau 163 and 165) (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-statistics))
+
+Gaps:
+
+- U+ still lies 1.0 to 1.26 above the log law and Re_tau is 7 % low (u_rms+ peak 10 % above the DNS): the 48 x 48 x 48 mesh is still coarse along x; no finer mesh or Re_tau 395 yet
+- homogeneous averaging needs equally spaced lines of cells (structured hex meshes); no stop on statistics convergence with a JSON verdict yet
+- the full channel run (86 min on 2 cores) is outside the cloud check budget: the check script runs t 0..6 and reads a full run with --output
+
+<a id="les-hybrid"></a>
+
+### Hybrid RANS-LES on k-omega SST: DDES, IDDES, shear-layer-adapted length, shielded-sigma stress blend (LES3)
+
+**partial** (no exact or manufactured solution; gaps written) · id `les.hybrid` · switch `[turbulence.hybrid] model, length` · decisions D482
+
+- reference-data: [`les_channel_iddes_re1000`](../../examples/cases/flow/les_channel_iddes_re1000.toml): channel at Re_tau 1000 on 32 x 48 x 24 cells: IDDES Re_tau 965 (Dean 1978: 1016, band 15 %), U+ within 0.86 of the log law for 50 < y+ < 500 (band 2), the outer layer resolved (resolved -u'v'+ up to 0.67); DDES stays shielded (steady SST in effect, Re_tau 1021, no resolved turbulence) (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-hybrid))
+- consistency: [`ddes_shields_the_boundary_layer_and_switches_far_from_walls`](../../crates/foehncraft-kernels/src/turb/hybrid.rs): DDES keeps the RANS length inside the shield and switches to C_DES Delta far from walls; IDDES is LES far from walls with its own length; the vortex-tilting measure is zero in a plane shear layer
+- contract (diagnostics): [`les_channel_iddes_re1000`](../../examples/cases/flow/les_channel_iddes_re1000.toml): [turbulence.hybrid] in a steady case is refused (LES001), with another turbulence model (CASE_INCONSISTENT) (passes in CI (set long), not yet in the manual) ([results](../cases/flow-keys.md#les-hybrid))
+- contract (bitwise): [`flow_on_ranks_is_bitwise_one_rank`](../../crates/foehncraft-flow/tests/ranks.rs): DDES with the shear-layer-adapted length and shielded sigma on polyhedra, 1 to 4 ranks, bitwise one rank (LES6): the vortex-tilting measure of the halo cells comes from their owners; tools/check/les_ranks.py also runs IDDES and compares every output file of foehn flow --ranks N ([results](../gallery/les.md#les-ranks))
+- reference-data: [`les_backstep_ddes`](../../examples/cases/flow/les_backstep_ddes.toml): grey area: backward-facing step of Driver & Seegmiller (1985), Re_H 36 000, SST-DDES on 116 480 cells, inflow from the 2D SST precursor les_backstep_ddes_precursor (x_r/H 6.53), statistics over z and t = 20 to 70: length sla x_r/H 6.00 (-4 % of 6.26, band 10 %), resolved -1000 u'v'/U^2 at x/H 1 peaks at 7.2 (measured 7.05, band >= half), C_f rms 1.4e-4 for x/H <= 12; max-extent reported without band: x_r/H 7.47 (+19 %), 3.5 at x/H 1 (delayed roll-up); the two halves of the window give 6.18/5.61 (sla) and 7.07/7.86 (max-extent); tools/check/les_grey_area.py --output judges the runs, the short check runs the precursor against its committed inflow table and four steps of each length (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-grey-area))
+- reference-data: [`les_backstep_ddes_precursor`](../../examples/cases/flow/les_backstep_ddes_precursor.toml): the inflow of the grey-area case: the 2D step with SST and its automatic wall treatment on the y distribution of the DDES mesh, x_r/H 6.53 (+4 % of 6.26, band 10 %); its line at x = -4 H gives the committed table les_backstep_ddes_inflow.csv again to 1e-6 (tools/check/les_grey_area.py) (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-grey-area))
+
+Gaps:
+
+- shielded-sigma has smoke runs only, no separated flow; the grey-area case is one coarse mesh (3 to 9 times coarser than published DDES of steps, walls at y+ 2 to 7 with the automatic wall treatment), the modelled part of the shear stress is not in the statistics, and the full runs (about 1.5 h each) are not part of CI
+- Delta_SLA and the shielded blend are computed on the host every outer iteration (on ranks bitwise since LES6); not on a GPU
+- no synthetic turbulence at a RANS-LES interface
+
+<a id="les-synthetic-inflow"></a>
+
+### Synthetic inflow turbulence at velocity inlets: divergence-free eddies and the synthetic-eddy method (LES4)
+
+**partial** (gaps written) · id `les.synthetic-inflow` · switch `[[synthetic_inflow]] boundary, reynolds_stress, length_scale, method, eddies, seed`
+
+- exact: [`the_stresses_are_the_set_ones`](../../crates/foehncraft-flow/src/synthetic.rs): sampled over 4000 steps, the fluctuations of both methods reproduce the set Reynolds stresses (uu, vv, ww, uv) within 12 % and have zero mean
+- consistency: [`les_synthetic_inflow_box`](../../examples/cases/flow/les_synthetic_inflow_box.toml): box with a velocity inlet at 10 % intensity: the rms of each component at the first plane 0.093 to 0.099 against the set 0.1, the mean velocity within 0.2 % (divergence-free) and 0.8 % (SEM); the turbulence decays downstream; the SEM fluctuations make 3.6 times the inlet pressure noise of the divergence-free eddies (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-inflow))
+- contract (diagnostics): [`les_synthetic_inflow_box`](../../examples/cases/flow/les_synthetic_inflow_box.toml): a steady case, the solver check of [run] ranks, a boundary that is not a velocity inlet, time-dependent inlet values, a non-realizable stress tensor or a length scale <= 0 are refused (LES002) (passes in CI (set long), not yet in the manual) ([results](../cases/flow-keys.md#les-inflow))
+- contract (bitwise): [`les_inflow_box_ranks`](../../examples/cases/flow/les_inflow_box_ranks.toml): the box with synthetic inflow on 4 ranks (LES6): every rank takes the eddies of the whole inlet from the whole mesh, so the inlet faces of its part get the velocity of one rank; every table, field and statistics file and the restart file bitwise one rank (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-ranks))
+- reference-data: [`les_square_jet`](../../examples/cases/flow/les_square_jet.toml): LES8 show case: square jet Re_D 13 300 from a duct fed by divergence-free eddies at 5 %, 75 000 hexahedra, sigma model, rk3, 4 500 steps (56 min on 4 cores); judged as a round jet with D_e = 2D/sqrt(pi) over x/D_e 8 to 16: decay constant B 6.59 (+12 % of 5.9; Hussein, Capp & George 1994 5.8, Panchapakesan & Lumley 1993 6.06), spreading rate 0.085 (-12 % of 0.097; Hussein et al. 0.094 to 0.102), entrainment 0.314 (-2 % of 0.32, Ricou & Spalding 1961), all within the 25 % band of tools/check/les_jet.py --output; the short check (50 steps: mass balance 2e-16, inflow within 0.4 % of rho U_j D^2) runs in the cloud (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-jet))
+
+Gaps:
+
+- the jet show case is judged against the far field of round jets (x/D > 30) in a box that ends at 20 D: decay and spreading 12 % slow; no measured square jet as the reference, no study of the inflow intensity or length scale; the full run is not part of CI (only the short run)
+- the divergence-free method is our own vector-potential construction; the anisotropic DFSEM of Poletto, Craft & Revell (2013) is not built (its divergence-free property holds for isotropic stresses only in our form)
+- uniform Reynolds stresses and length scale over the inlet: no profiles from a table or a RANS solution yet
+- no check of the development length behind the inlet against a channel or boundary-layer reference; no mapping from a periodic precursor run; the fluctuations are computed on the host every step (on ranks since LES6), not on a GPU
+
+<a id="les-wall-model"></a>
+
+### Wall-modelled LES: equilibrium wall model with an exchange point, time filter and total-shear-stress-conserved correction (LES5)
+
+**partial** (gaps written) · id `les.wall-model` · switch `[les.wall_model] boundaries, exchange_layer, time_filter, tssc, tssc_average` · decisions D484
+
+- exact: [`the_wall_stress_reproduces_the_profile`](../../crates/foehncraft-kernels/src/turb/wall_model.rs): the wall-model profile gives U+ = y+ at the wall and the log slope 1/kappa far out; u_tau from U at the exchange point reproduces the profile it came from
+- reference-data: [`les_channel_wmles_re1000`](../../examples/cases/flow/les_channel_wmles_re1000.toml): channel at Re_tau 1000 on 32 x 24 x 24 uniform cells (dy+ 85): Re_tau 1016 with the wall model and 1004 with TSSC against Dean's 1016; U+ within 0.69 of the log law for 150 < y+ < 600; without a wall model Re_tau 623 and U+ 12.9 too high (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-wall-model))
+- contract (diagnostics): [`les_channel_wmles_re1000`](../../examples/cases/flow/les_channel_wmles_re1000.toml): an exchange layer outside 1 to 20, a boundary that is not a wall, a negative time filter or the wall model in the [run] ranks check is refused (LES001) (passes in CI (set long), not yet in the manual) ([results](../cases/flow-keys.md#les-wall-model))
+- contract (bitwise): [`flow_on_ranks_is_bitwise_one_rank`](../../crates/foehncraft-flow/tests/ranks.rs): LES6: the wall model and the thermal wall model on a polyhedral channel, 1 to 4 ranks: fields, gradients and residuals bitwise one rank (every rank updates the columns of all wall faces from gathered cell values); restart_written_on_four_ranks_continues_on_two continues it bitwise
+- contract (bitwise): [`les_wmles_channel_inflow_ranks`](../../examples/cases/flow/les_wmles_channel_inflow_ranks.toml): LES6: tools/check/les_ranks.py runs a box whose cuts run parallel to the walls (columns of exchange layer 5 with TSSC cross them) on 2, 3 and 4 ranks: history, balance, heat, wall tables, field files and restart byte for byte one rank (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-ranks))
+
+Gaps:
+
+- TSSC is our form after Liu, Xu & Huang (2024) (per-column running averages, a linear total stress), not their exact procedure
+- the columns walk through opposite faces (hexahedra, prisms); computed on the host (on ranks every rank updates all columns), not on the GPU; the filter and TSSC averages start again after a restart (one rank and ranks); on ranks not with a sliding or deforming mesh (stops with a message after the first rebuild)
+- checked on the plane channel only; no separated flow
+
+<a id="les-thermal-wall-model"></a>
+
+### Thermal wall model of wall-modelled LES: wall heat flux from the exchange point (D172/D173 on L41)
+
+**partial** (a model without reference data; gaps written) · id `les.thermal-wall-model` · switch `[les.wall_model] with [energy] or [scalars.<name>] wall_function (kader, jayatilleke, integrated, integrated-van-driest, none)` · decisions D172, D173, D484
+
+- exact: [`the_heat_ratio_gives_the_flux_of_the_exchange_point`](../../crates/foehncraft-flow/src/les_wall.rs): the wall conductivity gives the flux h_e (T_w - T_e) of the exchange point to 1e-9 while the ratio is in its band, the equilibrium ratio on the wall law and on heat-flux walls, the band's ends and never a negative conductivity where the wall cell sits at or beyond the wall temperature
+- consistency: [`les_channel_wmles_heated_re1000`](../../examples/cases/flow/les_channel_wmles_heated_re1000.toml): heated channel at Re_tau 1000 (uniform source, both walls at 300 K, Pr 0.71, Kader at the exchange point): the walls take the heat of the source; without the thermal wall model about 40 % (molecular conduction at y+ 40) (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-thermal-wall))
+- consistency: [`les_channel_wmles_heated_pr7`](../../examples/cases/flow/les_channel_wmles_heated_pr7.toml): the same channel at Pr 7 with the integrated wall layer and kays-crawford-hp: the walls take the heat of the source (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-thermal-wall))
+
+Gaps:
+
+- constant properties across the wall layer (the variable-property integration of D173, H-2, is not built)
+- checked on the plane channel with a heat source only; no reference LES or DNS of a heated wall-modelled flow compared yet (TU Graz WMLES, H-3)
+- the wall conductivity carries the exchange-point flux only while T_w - T_P has the sign of T_w - T_e and the ratio stays within a factor 4 of the equilibrium profile's
+- LES6 show case (heated channel entrance, Re_b 40 000, les_wmles_channel_inflow_ranks): where the heated layer is thinner than the exchange height the exchange point sees the core temperature, so the wall flux stays flat along the entrance (St 3.2e-3, 17 % above Gnielinski's developed-channel value); no band
+
+<a id="thermal-integrated-wall-layer"></a>
+
+### Integrated thermal wall layer (D173, constant properties) and the high-Pr turbulent Prandtl number kays-crawford-hp (D172)
+
+**partial** (gaps written) · id `thermal.integrated-wall-layer` · switch `[energy] or [scalars.<name>] wall_function = integrated, integrated-van-driest; turbulent_prandtl_model = kays-crawford-hp, kays-crawford-hp-2016` · decisions D172, D173
+
+- exact: [`the_2019_form_reproduces_the_checked_numbers`](../../crates/foehncraft-kernels/src/turb/wall_layer.rs): P-function 1.7, 54.5, 93.4, 182.5 and T+(100) 16.4, 61.3, 94.3, 170.1 at Pr 1, 10, 20, 50 (2019 form, kappa 0.40), and the low-Re P values, as the step 21 table (to its rounding)
+- exact: [`the_2016_form_reproduces_the_checked_numbers`](../../crates/foehncraft-kernels/src/turb/wall_layer.rs): P 1.2, 59.2, 105.5 and T+(100) 17.5, 69.6, 111.3 at Pr 1, 10, 20 with van Driest's damping and the 2016 set; P 99.7 at Pr 20 with a constant Pr_t
+- exact: [`the_quadrature_is_converged`](../../crates/foehncraft-kernels/src/turb/wall_layer.rs): Simpson's rule on 64 intervals in ln(1 + y+) agrees with 4096 trapezoids to 2e-4 for Pr 0.01 to 200 and y+ 3 to 1e5
+- exact: [`kays_crawford_hp_wall_values_and_core`](../../crates/foehncraft-kernels/src/turb/thermal.rs): wall values 1.02, 1.68, 2.20, 3.42 (set 2019) and 1.00, 1.66, 2.30 (set 2016) as the specification; Pr_t,inf in the core; the series and the closed form meet
+- reference-data: [`integrated_wall_layer_meets_gnielinski_at_high_prandtl`](../../crates/foehncraft-flow/tests/thermal.rs): heated pipe Re 1e5 (k-epsilon, scalable, y+ 32): Nu +3.0, +2.0, +3.2 % against Gnielinski at Pr 0.71, 7, 50; at Pr 50 a constant Pr_t inside the layer gives +8.6 % ([results](../gallery/les.md#les-thermal-wall))
+
+Gaps:
+
+- constant properties across the wall layer: the variable-property integration (fixed-point sweeps), the wall-face property interface, the semi-local y+ and the k-based blending of D173 are not built; no check against the TU Graz pipe Nusselt numbers (H-1, H-2) yet
+- kays-crawford-hp without overrides of C and Pr_t,inf; the wall-profile closure is not built
 
 ## Lagrangian sprays
 
