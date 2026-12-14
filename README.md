@@ -10,8 +10,8 @@
 
 ---
 
-> **Status: release 2.1.0.** Incompressible, low-Mach and all-speed compressible flow, laminar and
-> RANS, the energy equation, conjugate heat transfer with several fluids and
+> **Status: release 2.2.0.** Incompressible, low-Mach and all-speed compressible flow, laminar,
+> RANS and large-eddy simulation (LES, hybrid RANS–LES), the energy equation, conjugate heat transfer with several fluids and
 > solids, buoyancy and rotating machinery, on CPUs and GPUs and on
 > several MPI ranks, with the first multiphysics modules: Lagrangian sprays,
 > species and laminar and turbulent reacting flows (hydrogen flames, solid fuel furnaces), fog in the gas, heat pipes, water and steam with boiler circuits,
