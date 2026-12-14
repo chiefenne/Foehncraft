@@ -53,7 +53,7 @@
     <td><a href="docs/gallery/multiphase.md#wall-boiling"><img src="assets/readme/hero_tube_boiling.jpg" alt="Illustration of the Bartolomei B-7 tube: water entering at 193 °C, the liquid speed on the axis plane, the liquid temperature on six sections up to saturation at 284 °C, steam bubbles appearing at the wall and filling the upper end, red arrows of the wall heat" width="900" height="506"></a></td>
   </tr>
   <tr>
-    <td><a href="docs/gallery/sprays.md#spray-device-surface"><img src="assets/readme/hero_spray_g_flyby.webp" alt="Animation of all eight plumes of the ECN Spray G injector from 0 to 1.2 ms: the camera comes down beside the injector tip looking with the flow, the plumes open like petals around it, then the camera swings down and pulls back while the drops, spheres sized by their diameter and coloured by their speed from orange near the nozzle to dark blue, break up and spread into eight rounded clouds" width="900" height="506"></a></td>
+    <td align="center"><a href="docs/gallery/sprays.md#spray-device-surface"><img src="assets/readme/hero_spray_g_flyby.webp" alt="Animation of all eight plumes of the ECN Spray G injector from 0 to 1.2 ms: the camera comes down beside the injector tip looking with the flow, the plumes open like petals around it, then the camera swings down and pulls back while the drops, spheres sized by their diameter and coloured by their speed from orange near the nozzle to dark blue, break up and spread into eight rounded clouds" width="560" height="315"></a></td>
   </tr>
 </table>
 
