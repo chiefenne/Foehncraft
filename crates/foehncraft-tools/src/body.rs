@@ -245,17 +245,12 @@ impl Tool for SpringCurve {
         let l = read_case(&a.case, ctx)?;
         let sec = match &a.body {
             None => &l.case.bodies[0],
-            Some(n) => l
-                .case
-                .bodies
-                .iter()
-                .find(|b| b.name == *n)
-                .ok_or_else(|| {
-                    diag::err(Diagnostic::new(
-                        codes::BODY,
-                        format!("no body `{n}` in the case"),
-                    ))
-                })?,
+            Some(n) => l.case.bodies.iter().find(|b| b.name == *n).ok_or_else(|| {
+                diag::err(Diagnostic::new(
+                    codes::BODY,
+                    format!("no body `{n}` in the case"),
+                ))
+            })?,
         };
         let comp = compiler(&l.env);
         let b = Body::build(sec, &comp).map_err(diagnostic)?;
@@ -338,7 +333,11 @@ mod tests {
         let off = r.result["bodies"][0]["first_lift_off"].as_f64().unwrap();
         // preload 1.5e4 N on 0.05 m², ramp 1e7 Pa/s: 0.03 s
         assert!((off - 0.03).abs() < 1e-12, "{off}");
-        let c = call("body.spring_curve", json!({"case": case, "points": 5}), &mut ctx);
+        let c = call(
+            "body.spring_curve",
+            json!({"case": case, "points": 5}),
+            &mut ctx,
+        );
         assert_eq!(c.status, "finished", "{:?}", c.diagnostics);
         assert_eq!(c.result["preload"].as_f64().unwrap(), 1.5e4);
     }

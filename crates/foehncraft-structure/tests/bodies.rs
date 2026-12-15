@@ -46,7 +46,7 @@ fn advance_to(b: &mut Body, t: f64, dt: f64) -> Vec<foehncraft_structure::body::
 #[test]
 fn free_spring_mass_oscillates_as_cosine() {
     // equilibrium at 0.5 by a constant load; released at 0.3
-    let (m, k) = (2.0, 1.0e4);
+    let (m, k) = (2.0f64, 1.0e4f64);
     let mut b = body(
         r#"
 name = "m"
@@ -60,7 +60,7 @@ type = "linear"
 k = 1.0e4
 "#,
     );
-    let w = (k / m as f64).sqrt();
+    let w = (k / m).sqrt();
     let period = 2.0 * std::f64::consts::PI / w;
     let dt = period / 400.0; // RK4: about 1e-9 of the amplitude per period
     let mut worst: f64 = 0.0;
@@ -148,7 +148,11 @@ preload = 500.0
     let ev = advance_to(&mut b, 0.05, 1e-4);
     let t0 = p / (r * a);
     let off = ev.iter().find(|e| e.kind == "lift-off").expect("lift-off");
-    assert!((off.time - t0).abs() < 1e-12, "lift-off {} vs {t0}", off.time);
+    assert!(
+        (off.time - t0).abs() < 1e-12,
+        "lift-off {} vs {t0}",
+        off.time
+    );
     let w = (k / m).sqrt();
     let tau = 0.05 - t0;
     let exact = r * a / k * (tau - (w * tau).sin() / w);
@@ -156,6 +160,15 @@ preload = 500.0
     // RK4 at the default sub-step (about 280 per period): 1e-8
     assert!(err < 1e-8 * exact, "lift {} vs {exact}", b.state.lift);
     assert_eq!(b.state.mode, Mode::Free);
+    // with guide friction the plate lifts off when the force passes the
+    // preload plus the friction: (500 + 100) / (2e6 * 0.01) = 0.03 s
+    let mut sec = sec.clone();
+    sec.springs
+        .push(toml::from_str("name = \"guide\"\ntype = \"friction\"\nforce = 100.0").unwrap());
+    let mut b = Body::build(&sec, &ramp).expect("body");
+    let ev = advance_to(&mut b, 0.05, 1e-4);
+    let off = ev.iter().find(|e| e.kind == "lift-off").expect("lift-off");
+    assert!((off.time - 0.03).abs() < 1e-12, "lift-off {}", off.time);
 }
 
 #[test]
@@ -174,7 +187,12 @@ start = { lift = 0.05 }
     let ev = advance_to(&mut b, 0.2, 1e-3);
     let hit = ev.iter().find(|e| e.kind == "seat-impact").expect("impact");
     let v0 = (2.0 * 9.81 * 0.05f64).sqrt();
-    assert!((hit.velocity + v0).abs() < 1e-9, "{} vs {}", hit.velocity, -v0);
+    assert!(
+        (hit.velocity + v0).abs() < 1e-9,
+        "{} vs {}",
+        hit.velocity,
+        -v0
+    );
     assert!((hit.time - (2.0 * 0.05 / 9.81f64).sqrt()).abs() < 1e-10);
     // the second impact comes at 0.202 s; the apex after it is e^4 h
     let mut apex: f64 = 0.0;
@@ -240,7 +258,11 @@ force = 50.0
     assert_eq!(b.state.mode, Mode::Stuck);
     let w = (1.0e4f64).sqrt();
     let t_stick = 3.0 * std::f64::consts::PI / w;
-    assert!((stick.time - t_stick).abs() < 1e-9, "{} vs {t_stick}", stick.time);
+    assert!(
+        (stick.time - t_stick).abs() < 1e-9,
+        "{} vs {t_stick}",
+        stick.time
+    );
     assert!(b.state.ledger.defect(b.kinetic()).abs() < 1e-8);
 }
 
@@ -329,7 +351,10 @@ parallel = [{ series = ["a", "b"] }, "c"]
     // series 1/(1/1e4 + 1/3e4) = 7500 N/m; c touches after 0.1 m
     assert!((b.law.spring(0.05) / (7500.0 * 0.05) - 1.0).abs() < 1e-12);
     let f = b.law.spring(0.3);
-    assert!((f / (7500.0 * 0.3 + 2.0e3 * 0.2) - 1.0).abs() < 1e-12, "{f}");
+    assert!(
+        (f / (7500.0 * 0.3 + 2.0e3 * 0.2) - 1.0).abs() < 1e-12,
+        "{f}"
+    );
 }
 
 #[test]
@@ -421,7 +446,10 @@ solid_length = 0.03
 "#,
     );
     assert!((b.stop - 0.03).abs() < 1e-15);
-    assert!((b.law.spring(0.0) - 200.0).abs() < 1e-12, "preload k (lf - li)");
+    assert!(
+        (b.law.spring(0.0) - 200.0).abs() < 1e-12,
+        "preload k (lf - li)"
+    );
 }
 
 #[test]
@@ -468,7 +496,11 @@ gravity = [0.0, -9.81, 0.0]
 "#,
     );
     let f = b.forces(&no_flow);
-    assert!((f.gravity + 2.0 * 9.81 * 0.1).abs() < 1e-12, "{}", f.gravity);
+    assert!(
+        (f.gravity + 2.0 * 9.81 * 0.1).abs() < 1e-12,
+        "{}",
+        f.gravity
+    );
 }
 
 #[test]
@@ -501,11 +533,26 @@ damping = 2.0
 "#
         )
     };
-    let full = run::run(&Case::from_toml(&text(0.04)).unwrap(), &no_expressions, None).unwrap();
-    let half = run::run(&Case::from_toml(&text(0.02)).unwrap(), &no_expressions, None).unwrap();
+    let full = run::run(
+        &Case::from_toml(&text(0.04)).unwrap(),
+        &no_expressions,
+        None,
+    )
+    .unwrap();
+    let half = run::run(
+        &Case::from_toml(&text(0.02)).unwrap(),
+        &no_expressions,
+        None,
+    )
+    .unwrap();
     let json = serde_json::to_string(&half.restart()).unwrap();
     let r: run::Restart = serde_json::from_str(&json).unwrap();
-    let rest = run::run(&Case::from_toml(&text(0.04)).unwrap(), &no_expressions, Some(&r)).unwrap();
+    let rest = run::run(
+        &Case::from_toml(&text(0.04)).unwrap(),
+        &no_expressions,
+        Some(&r),
+    )
+    .unwrap();
     let (a, b) = (&full.bodies[0].state, &rest.bodies[0].state);
     assert_eq!(a.lift.to_bits(), b.lift.to_bits());
     assert_eq!(a.velocity.to_bits(), b.velocity.to_bits());
@@ -576,4 +623,31 @@ force = [10.0, 5.0]
 "#,
     );
     assert!(e.message.contains("must not decrease"), "{}", e.message);
+}
+
+#[test]
+fn the_work_ledger_closes_through_impacts_springs_and_friction() {
+    // the gallery's pulse on the relief plate: pop-off, the conical spring
+    // touches, the plate strikes the stop, falls back and reseats
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/cases/body/relief_plate_pulse.toml"
+    ))
+    .expect("case");
+    let case = Case::from_toml(&text).expect("case");
+    let pulse = |_: &str, _: &str| -> Result<ForceFn, Error> {
+        Ok(Arc::new(|_, _, t: f64| {
+            6.0e5 * (t / 0.03) * (1.0 - t / 0.03).exp()
+        }))
+    };
+    let out = run::run(&case, &pulse, None).expect("run");
+    let (b, h) = (&out.bodies[0], &out.histories[0]);
+    assert!(
+        h.ledger_defect < 1e-8,
+        "relative ledger defect {:e}",
+        h.ledger_defect
+    );
+    assert!(h.events.iter().any(|e| e.kind == "stop-impact"));
+    assert_eq!(b.state.mode, Mode::Seated);
+    assert!(b.state.ledger.impact > 0.0 && b.state.ledger.friction < 0.0);
 }

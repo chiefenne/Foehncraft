@@ -189,7 +189,12 @@ impl Ledger {
     pub fn defect(&self, kinetic: f64) -> f64 {
         kinetic
             - self.kinetic_start
-            - (self.load + self.gravity + self.spring + self.damper + self.expression + self.friction)
+            - (self.load
+                + self.gravity
+                + self.spring
+                + self.damper
+                + self.expression
+                + self.friction)
             + self.impact
     }
 }
@@ -250,10 +255,7 @@ pub struct Forces {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Kind {
     Translation,
-    Rotation {
-        axis: [f64; 3],
-        arm: [f64; 3],
-    },
+    Rotation { axis: [f64; 3], arm: [f64; 3] },
 }
 
 /// A compiled body.
@@ -378,10 +380,7 @@ impl Body {
                 (Kind::Rotation { axis, arm }, j, m)
             }
             o => {
-                return Err(bad(
-                    &key,
-                    format!("motion `{o}`: translation or rotation"),
-                ));
+                return Err(bad(&key, format!("motion `{o}`: translation or rotation")));
             }
         };
         if !(inertia.is_finite() && inertia > 0.0) || !(mass.is_finite() && mass >= 0.0) {
@@ -404,7 +403,10 @@ impl Body {
         if let Some(l) = sec.latch_lift
             && !(l > seat && l <= stop_given)
         {
-            return Err(bad(&key, "`latch_lift` must lie above the seat, at most the stop"));
+            return Err(bad(
+                &key,
+                "`latch_lift` must lie above the seat, at most the stop",
+            ));
         }
         let law = SpringLaw::build(&key, &sec.springs, sec.spring_law.as_ref(), compile)?;
         // The spring law's lift is measured from the seat.
@@ -453,7 +455,15 @@ impl Body {
             time: 0.0,
             lift: lift0,
             velocity: sec.start.velocity,
-            mode: Mode::Free,
+            mode: if sec.start.velocity != 0.0 {
+                Mode::Free
+            } else if lift0 == seat {
+                Mode::Seated
+            } else if lift0 == stop {
+                Mode::AtStop
+            } else {
+                Mode::Free
+            },
             latched: false,
             impacts: 0,
             ledger: Ledger {
@@ -522,7 +532,8 @@ impl Body {
         let load = self.case_load(t, x, v) + ext(t, x, v);
         let gravity = self.gravity_at(x);
         let friction = -sign * law.friction;
-        let acc = (load + gravity - law.spring - law.damper - law.expression + friction) / self.inertia;
+        let acc =
+            (load + gravity - law.spring - law.damper - law.expression + friction) / self.inertia;
         Forces {
             load,
             gravity,
@@ -634,7 +645,7 @@ impl Body {
     /// Advances the body by `dt` under the flow's force `ext(t, x, v)` (zero
     /// without a flow) and appends its events.
     pub fn advance(&mut self, dt: f64, ext: &Ext<'_>, events: &mut Vec<Event>) {
-        if !(dt > 0.0) {
+        if dt.is_nan() || dt <= 0.0 {
             return;
         }
         let n = (dt / self.max_step).ceil().max(1.0) as usize;
@@ -859,8 +870,9 @@ impl Body {
         let fr = self.friction_total();
         let leaves = |n: f64| -> bool {
             match mode {
-                Mode::Seated => n > 0.0,
-                Mode::AtStop => n < 0.0,
+                // the guide friction holds a resting body too
+                Mode::Seated => n > fr,
+                Mode::AtStop => n < -fr,
                 Mode::Stuck => n.abs() > fr,
                 Mode::Free => true,
             }
@@ -921,12 +933,7 @@ fn damping(n: &spring::Node) -> f64 {
     }
 }
 
-fn load_fn(
-    key: &str,
-    l: &LoadKeys,
-    kind: Kind,
-    compile: &Compiler<'_>,
-) -> Result<ForceFn, Error> {
+fn load_fn(key: &str, l: &LoadKeys, kind: Kind, compile: &Compiler<'_>) -> Result<ForceFn, Error> {
     let expr = |name: &str, v: &Option<spring::ForceKey>| -> Result<Option<ForceFn>, Error> {
         match v {
             None => Ok(None),
@@ -934,9 +941,7 @@ fn load_fn(
                 let x = *x;
                 Ok(Some(std::sync::Arc::new(move |_, _, _| x)))
             }
-            Some(spring::ForceKey::Text(s)) => {
-                Ok(Some(compile(&format!("{key}.load.{name}"), s)?))
-            }
+            Some(spring::ForceKey::Text(s)) => Ok(Some(compile(&format!("{key}.load.{name}"), s)?)),
             Some(spring::ForceKey::List(_)) => Err(bad(
                 &format!("{key}.load.{name}"),
                 "a number or an expression of x, v, t",
@@ -959,7 +964,10 @@ fn load_fn(
             ));
         }
         (None, _, _, _) => {
-            return Err(bad(&format!("{key}.load"), "`area` and `arm` go with `pressure`"));
+            return Err(bad(
+                &format!("{key}.load"),
+                "`area` and `arm` go with `pressure`",
+            ));
         }
     };
     Ok(std::sync::Arc::new(move |x, v, t| {
@@ -970,7 +978,10 @@ fn load_fn(
 
 /// A compiler that refuses every expression (for cases without them).
 pub fn no_expressions(key: &str, _: &str) -> Result<ForceFn, Error> {
-    Err(bad(key, "expressions need the solver's expression compiler"))
+    Err(bad(
+        key,
+        "expressions need the solver's expression compiler",
+    ))
 }
 
 pub mod run;

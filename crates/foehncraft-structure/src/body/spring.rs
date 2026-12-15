@@ -473,7 +473,10 @@ impl Node {
             Node::Elastic {
                 law, gap, block, ..
             } => {
-                if s < *gap {
+                // an element with a gap touches only after it; one without
+                // keeps its preload below the seat too (the integrator's
+                // trial stages may step there)
+                if *gap > 0.0 && s < *gap {
                     0.0
                 } else {
                     let d = s - gap;
@@ -668,10 +671,10 @@ impl SpringLaw {
     }
 }
 
-fn build_node<'e>(
+fn build_node(
     key: &str,
     law: &Law,
-    by_name: &BTreeMap<&str, &'e ElementSection>,
+    by_name: &BTreeMap<&str, &ElementSection>,
     used: &mut BTreeMap<String, ()>,
     compile: &Compiler<'_>,
     top: bool,
@@ -828,10 +831,7 @@ fn element(
                 }
                 (None, None, None) => 0.0,
                 _ => {
-                    return Err(bad(
-                        key,
-                        "`free_length` and `installed_length` go together",
-                    ));
+                    return Err(bad(key, "`free_length` and `installed_length` go together"));
                 }
             };
             Elastic::Linear { k, p }
@@ -840,16 +840,12 @@ fn element(
             let rates = e.rates.clone().unwrap_or_default();
             let knees = e.knees.clone().unwrap_or_default();
             if rates.is_empty() || rates.len() != knees.len() + 1 {
-                return Err(bad(
-                    key,
-                    "needs `rates` with one entry more than `knees`",
-                ));
+                return Err(bad(key, "needs `rates` with one entry more than `knees`"));
             }
             if rates.iter().any(|r| !(r.is_finite() && *r > 0.0)) {
                 return Err(bad(key, "every rate must be positive"));
             }
-            if knees.windows(2).any(|w| w[1] <= w[0]) || knees.first().is_some_and(|k| *k <= 0.0)
-            {
+            if knees.windows(2).any(|w| w[1] <= w[0]) || knees.first().is_some_and(|k| *k <= 0.0) {
                 return Err(bad(key, "`knees` must be positive and increasing"));
             }
             Elastic::Progressive {

@@ -1,6 +1,6 @@
 # Moving meshes and solids
 
-Part of the [Recipes](../recipes.md): move the mesh in time, and later move solids with the fluid (L22, L52, L53). The keys are on the [key page](../keys.md) (`mesh_motion.*`).
+Part of the [Recipes](../recipes.md): move the mesh in time, and later move solids with the fluid (L22, L52, L53). The keys are on the [key page](../keys.md) (`mesh_motion.*`); the keys of a body case are on [its case page](../cases/bodies.md).
 
 | # | Recipe |
 |---|---|
@@ -8,6 +8,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 307 | [Run a deforming mesh on ranks and continue it from a restart file](#deforming-mesh-ranks) |
 | engine-motion-bundle | [Move the mesh with a motion bundle of the mesher, and replay a bundle without flow](#engine-motion-bundle) |
 | engine-epoch-handover | [Run through the events of a motion bundle: the hand-over between epoch meshes](#engine-epoch-handover) |
+| 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
 
 ---
 
@@ -336,3 +337,104 @@ python3 tools/check/engine_epoch_handover.py
 ```
 
 Gallery: [engine-epoch-handover](../gallery/moving-solids.md#engine-epoch-handover).
+
+---
+
+<a id="relief-valve-body"></a>
+## 417. Put a body on a spring law and run it under a load, without flow
+
+**Write a body case.** A body case has `[run]` (end time and the outer
+step), one or more `[[bodies]]` and optional `[constants]` and
+`[tables]` for the expressions. Lifts are measured from the seat; the
+spring elements of `[[bodies.springs]]` push the body back to the seat:
+
+```toml
+[run]
+end_time = 0.15
+step = 1.0e-4                # outer step (the flow step from RV2 on)
+
+[constants]
+p_max = 6.0e5
+
+[[bodies]]
+name = "relief_plate"
+mass = 4.0
+lift = [0.0, 0.06]           # seat, stop
+restitution = 0.3            # impacts on seat (and stop, or stop_restitution)
+# latch_lift = 0.03          # stays at or above it once passed
+
+[bodies.load]                # the case load; the flow adds its own from RV2 on
+pressure = "p_max * (t / 0.03) * exp(1 - t / 0.03)"
+area = 0.05
+
+[[bodies.springs]]
+name = "main"
+type = "linear"
+k = 2.0e5
+preload = 1.5e4              # or free_length + installed_length (+ solid_length)
+
+[[bodies.springs]]
+name = "cone"
+type = "conical"
+wire = 0.012
+diameters = [0.06, 0.12]
+coils = 5
+shear_modulus = 79.3e9
+pitch_gap = 0.01             # or free_length + solid_length
+gap = 0.02                   # touches after 2 cm
+
+[[bodies.springs]]
+name = "guide"
+type = "friction"
+force = 80.0
+```
+
+Without `[bodies.spring_law]` all elements act in parallel. A law nests
+lists: `parallel = [{ series = ["soft", "hard"] }, "cone", "damper"]`.
+Dampers, friction and expressions sit in the parallel law, not in a
+series stack. A hinged flap takes `motion = "rotation"`, `axis` (the
+hinge axis), `inertia`, and for gravity `hinge`, `center_of_mass` and
+`mass`; its lifts are angles and its springs torsional.
+
+**Look at the spring law first:**
+
+```sh
+foehn body spring-curve examples/cases/body/spring_library.toml --points 21 --csv output/curve.csv
+```
+
+It prints lift, force and stiffness from the seat to the stop, the
+preload and the lift at which the springs are solid (the stop is the
+smaller of the given stop and that block).
+
+**Run it:**
+
+```sh
+foehn body run examples/cases/body/relief_plate_pulse.toml --out output/relief_plate_pulse
+```
+
+The output folder holds `<body>.csv` (time, lift, velocity, acceleration,
+every force, the mode `free`, `seated`, `at-stop` or `stuck`, the impacts,
+the kinetic energy, the works and the ledger defect), `result.json`
+(first lift-off, first stop impact, maximum lift and speed, the ledger,
+every event) and `restart.json`. Continue a run to a later `end_time`
+bit for bit:
+
+```sh
+foehn body run case.toml --restart output/relief_plate_pulse/restart.json --out output/continued
+```
+
+The same through the registry and MCP: `foehn call body.run --input
+examples/cases/tools/body_pop_off.json` and `body.spring_curve`.
+
+**Sub-steps.** The default sub-step resolves the stiffest part of the
+spring law with 100 steps per period and the damping; set `max_step` for
+a fast load. Events are located inside the sub-step, so the result does
+not depend on the output step.
+
+**Check the whole feature with one command:**
+
+```sh
+python3 tools/check/relief_valve_body.py
+```
+
+Gallery: [417](../gallery/moving-solids.md#relief-valve-body).

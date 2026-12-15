@@ -8,6 +8,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 307 | [A breathing channel on three ranks, continued from a restart file](#deforming-mesh-ranks) | MS0 part 2 (D91, D93) | `[run] rank_count`, restart files of a moving mesh, GPU check |
 | engine-motion-bundle | [A motion bundle moves the mesh: a piston on a crank, and the mesher's valve replayed](#engine-motion-bundle) | EN0 (L55, D404, D405) | `[mesh_motion] bundle`, `[engine]`, `foehn motion replay`, `foehn motion example` |
 | engine-epoch-handover | [A run changes its mesh five times: the hand-over at the events of a motion bundle](#engine-epoch-handover) | EN1 (L55, D404) | transfer files of a bundle, `events.csv`, `foehn motion example --layers`, restart and ranks across events |
+| 417 | [A relief plate on a spring law pops off at its preload, strikes the stop and reseats](#relief-valve-body) | RV1 (L52, MS2 core, D288) | `[[bodies]]`, `[[bodies.springs]]` (linear, progressive, conical, table, expression, damper, friction), `[bodies.spring_law]` series/parallel, `foehn body run`, `foehn body spring-curve`, tools `body.run`, `body.spring_curve`, `tools/check/relief_valve_body.py` |
 
 ---
 
@@ -422,3 +423,100 @@ python3 -m tools.plot.engine_epoch_handover docs/figures/gallery output/handover
 ```
 
 Recipe: [engine-epoch-handover](../recipes/moving-solids.md#engine-epoch-handover). Case file: `examples/cases/flow/engine_piston_layer_events.toml`; bundle `examples/bundles/piston_box_layers`.
+
+---
+
+<a id="relief-valve-body"></a>
+## 417. A relief plate on a spring law pops off at its preload, strikes the stop and reseats
+
+<img src="../figures/gallery/relief_valve_body.png" alt="Three panels. Left: the lift of a relief plate over 150 ms under a pressure pulse that rises to 6 bar in 30 ms, the line coloured by the velocity from minus 7 to plus 7 metres per second; the plate stays on its seat until 7.0 ms, shoots up at up to 7 m/s, strikes the stop at 60 mm at 20 ms, rides near the stop while the pressure load and the spring force, drawn in red and blue on a second axis, stay near 28 to 30 kN, falls back from 40 ms as the load decays and lands on the seat at 82 ms with a few small bounces. Middle: two spring laws against the lift: the plate's linear main spring from 15 kN with the conical spring that touches at 20 mm and stiffens until its coils are solid at 70 mm, and the spring library case with a soft and a hard spring in series, a progressive spring, a monotone table and a cubic expression, rising from 0.3 to 37 kN over 50 mm; dashed, the stiffnesses on a logarithmic axis. Right: the lift under a pressure ramp against the exact solution: the plate leaves the seat at exactly 30 ms and the computed and exact curves lie on each other, maximum error 2.6e-12 m." width="800" height="249">
+
+A body with one degree of freedom (a plate that lifts along an axis, or a
+flap that turns about a hinge) moves between its seat and its stop under
+the forces on it:
+
+m x″ = F_load(x, v, t) + F_gravity − F_spring(x) − c v − F_expr(x, v, t) − F_friction
+
+This is the core of the bodies moved by the flow (L52, stage MS2 of the
+[moving solids plan](../assessments/moving-solids-reed-valves-plan.md)) and
+the first stage of the hydrogen relief valve case (RV1). The load comes
+from the case here (`[bodies.load]`: a force or a pressure times an area,
+expressions of x, v and t); from RV2 on the flow adds the pressure and
+shear on the plate's faces.
+
+The spring law is built in the case file from named elements
+(`[[bodies.springs]]`) and combined in `[bodies.spring_law]`, in parallel
+(forces add) and in series (deflections add), nested to any depth:
+`linear` (stiffness with a preload, or free and installed length, and the
+solid length as a block), `progressive` (rates between knees), `conical`
+(an analytic conical spring whose coils close one after another from the
+large end, so the stiffness rises until every coil is solid; continuous
+coil model after Wahl, *Mechanical Springs*, 1963), `table` (measured
+points, linear or monotone cubic after Fritsch and Carlson 1980),
+`expression` (any F(x, v, t)), `damper` (viscous) and `friction`
+(Coulomb, with sticking). Every elastic element takes a `gap` after which
+it touches and a `block` deflection at which it is solid; the body's stop
+is the smaller of its given stop and the block of its springs.
+`foehn body spring-curve` prints the law before any run (middle panel).
+
+The body is integrated by the classical Runge–Kutta method in sub-steps
+of the outer step (100 per period of the stiffest part of the law by
+default). Every event is located inside its sub-step by bisection: an
+impact on the seat or the stop (the velocity is reversed and scaled by the
+restitution coefficient; the body comes to rest when the rebound is
+negligible), the lift-off from the seat (when the opening force passes
+the preload plus the guide friction), the turn of the velocity under
+friction (stick or slip), and a latch that holds the body open once it
+passed `latch_lift`. A work ledger integrates the work of every force and
+books the impact losses; it closes the kinetic energy to round-off.
+
+`relief_plate_pulse.toml` is the gallery case (left panel): a 4 kg plate
+on a 0.05 m² opening, a linear main spring with 15 kN preload (3 bar
+opening pressure), a conical spring that touches after 20 mm, a damper
+and friction in the guide, under a pulse p(t) = p_max (t/t_peak) e^(1 −
+t/t_peak) with 6 bar at 30 ms. The plate pops off at 7.01 ms, when the
+pressure force passes the preload and the guide friction, strikes the
+stop at 6.4 m/s, rides near it while the pressure is high, falls back as
+it decays and reseats at 82 ms after 15 impacts. `relief_plate_pop_off.toml`
+is the exact check (right panel): under a ramp of 10 MPa/s the plate
+leaves the seat at t₀ = P/(r A) = 30 ms, to 10⁻¹² s, and then follows
+x(τ) = (r A/k)(τ − sin ωτ/ω) to 2.6·10⁻¹² m until the conical spring
+touches.
+
+<img src="../figures/gallery/relief_valve_ledger.png" alt="Two panels of the pulse run over 150 ms. Left: the work of the load rising to 1500 J and falling to 250 J as the plate closes, the work of the springs mirroring it down to minus 1300 J and back to zero, the damper taking about 140 J, the friction a few joules, the impact losses about 80 J drawn negative, and the kinetic energy a small bump near 20 ms. Right: the defect of the ledger, the kinetic energy minus all works plus the losses, on a logarithmic axis: zero until the lift-off, then about 1e-6 J, relative 6.5e-10." width="800" height="259">
+
+The analytic tests (`crates/foehncraft-structure/tests/bodies.rs`) check
+the free and the damped oscillator against their closed forms, the pop-off
+time and lift with and without friction, impact times, speeds and apexes,
+Coulomb friction (the amplitude falls by 2F_c/k per half cycle and the
+body sticks where |k(x − x_e)| ≤ F_c), the cylindrical and conical spring
+closed forms, series and parallel stiffnesses, tables, the latch, a bitwise
+restart and the closed ledger.
+
+**Limits of stage RV1.** No flow yet: the load is given by the case; the
+fluid force, the mesh motion with a rigid zone and the closure gap come
+with RV2. The body is integrated explicitly with event location instead
+of the generalised-α of D288, which is exact for stick-slip and impacts;
+an added-mass stabiliser for bodies in liquids is not there yet. The
+conical spring is the continuous-coil model without the stress (Wahl)
+correction or coil surge. A series stack holds elastic elements only.
+D288's effective spring mass, linear state-space block, FMI and
+WebAssembly user models are later stages.
+
+Reproduce (each run takes well under a second):
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn body run examples/cases/body/relief_plate_pulse.toml --out output/relief_plate_pulse
+target/release/foehn body run examples/cases/body/relief_plate_pop_off.toml --out output/relief_plate_pop_off
+target/release/foehn body spring-curve examples/cases/body/spring_library.toml
+python3 -m tools.plot.relief_valve_body docs/figures/gallery target/release/foehn output/relief-valve-pictures
+```
+
+or check the whole feature with one command:
+
+```sh
+python3 tools/check/relief_valve_body.py
+```
+
+Recipe: [417](../recipes/moving-solids.md#relief-valve-body).

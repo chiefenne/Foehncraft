@@ -596,6 +596,25 @@ validated range, one mesh only, …) in its report and its JSON result.
   temperature mapping by linear fields mapped exactly and a free body
   that stays stress-free ([gallery 308](gallery/structure.md#heat-sink-hot)).
   The two-way coupling with the flow (FSI) is the rest of MS6.
+- **Bodies moved by forces, with a spring library (L52, MS2 core, relief
+  valve stage RV1, D288).** A rigid body with one degree of freedom, a
+  plate that lifts along an axis or a flap that turns about a hinge,
+  between a seat and a stop: impacts with restitution coefficients, a
+  latch that holds it open, gravity, and a spring law built in the case
+  file from named elements (linear with preload or lengths and block
+  length, progressive, an analytic conical spring whose coils close one
+  after another, measured tables with monotone cubic interpolation,
+  expressions of lift, velocity and time, viscous dampers, Coulomb
+  friction that sticks), combined in series and in parallel to any depth.
+  Runge–Kutta sub-steps with every event (impact, lift-off, stick, slip)
+  located inside its sub-step, a work ledger that closes the kinetic
+  energy, CSV histories, bitwise restart; run without flow by the tools
+  `body.run` and `body.spring_curve` (`foehn body run`, `foehn body
+  spring-curve`). Checked against the free and damped oscillator, the
+  pop-off at the preload under a pressure ramp (to 10⁻¹² s), impacts,
+  Coulomb stick-slip and the closed forms of conical springs
+  ([gallery 417](gallery/moving-solids.md#relief-valve-body)). The flow's
+  force, the mesh motion and the closure gap follow with RV2.
 - **Rotating machinery.** The moving reference frame (steady and transient
   frozen rotor), the sliding mesh by conformal stepping and by imprinting
   the interface in every step, several rotors at their own speeds,

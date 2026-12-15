@@ -28,6 +28,7 @@ The catalogue is split by physics; each page has its own table of contents.
 | [Water and steam circuits (`examples/cases/circuits/`)](cases/circuits.md) | one-dimensional water and steam tube circuits of a boiler (SF7b): parallel tubes, a heated riser, an evaporator tube, a drum loop with natural circulation, the water sides of the walls coupled to a flow (SF7c); circuit keys |
 | [Radiation reference cases (`examples/cases/radiation/`)](cases/radiation.md) | the line-by-line reference of gas radiation (RA3): spectra, the exact slab, spectral Monte Carlo in slabs and boxes; line-by-line keys |
 | [Structural cases (`examples/cases/structure/`)](cases/structure.md) | the linear structural solver (L53, MS5): beams, shells, quadratic solids from Gmsh, clamp springs, contact with a seat and a stop, transient and thermal, static and modal analyses; structural keys |
+| [Bodies moved by forces (`examples/cases/body/`)](cases/bodies.md) | bodies with one degree of freedom on a spring law, run without flow (RV1, MS2 core): pop-off of a relief plate, a pressure pulse, the spring library; body keys |
 | [Tool inputs (`examples/cases/tools/`)](cases/tools.md) | JSON inputs of `foehn call`, one per tool of the registry (D196) |
 | [Engineering gallery (`examples/applications/`)](cases/applications.md) | the industrial and laboratory application cases: stirred tanks, the shell and tube heat exchanger |
 | [Benchmarks (`examples/cases/bench/`)](cases/benchmarks.md) | gate G1, the kernel benchmark; benchmark keys |

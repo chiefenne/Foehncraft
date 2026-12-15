@@ -171,7 +171,14 @@ impl History {
         self.max_lift = self.max_lift.max(s.lift);
         self.max_speed = self.max_speed.max(s.velocity.abs());
         let w = [
-            l.load, l.gravity, l.spring, l.damper, l.expression, l.friction, l.impact, ke,
+            l.load,
+            l.gravity,
+            l.spring,
+            l.damper,
+            l.expression,
+            l.friction,
+            l.impact,
+            ke,
         ]
         .iter()
         .fold(0.0f64, |a, v| a.max(v.abs()));
@@ -311,7 +318,7 @@ pub fn run(
             let step = t_new - b.state.time;
             b.advance(step, &no_flow, &mut h.events);
             b.state.time = t_new;
-            if steps % case.run.output_every == 0 {
+            if steps.is_multiple_of(case.run.output_every) {
                 h.row(b);
             }
         }
