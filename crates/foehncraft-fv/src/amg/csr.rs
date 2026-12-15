@@ -86,6 +86,8 @@ impl Csr {
     /// Diagonal entries (zero where a row has none).
     pub fn diagonal(&self) -> Vec<f64> {
         (0..self.n_rows)
+            .into_par_iter()
+            .with_min_len(4096)
             .map(|i| self.row(i).find(|&(c, _)| c == i).map_or(0.0, |e| e.1))
             .collect()
     }
@@ -241,37 +243,49 @@ impl Csr {
             return f64::INFINITY;
         }
         let t = self.transpose();
-        let scale = self.val.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+        // (maxima do not depend on the order of their terms: rows in
+        // parallel give the bits of the sequential loop)
+        let scale = self
+            .val
+            .par_iter()
+            .with_min_len(4096)
+            .map(|v| v.abs())
+            .reduce(|| 0.0f64, f64::max);
         if scale == 0.0 {
             return 0.0;
         }
-        let mut d = 0.0f64;
-        for i in 0..self.n_rows {
-            // both rows have ascending columns: merge
-            let (mut a, mut b) = (self.row(i).peekable(), t.row(i).peekable());
-            loop {
-                match (a.peek().copied(), b.peek().copied()) {
-                    (None, None) => break,
-                    (Some((ca, va)), Some((cb, vb))) if ca == cb => {
-                        d = d.max((va - vb).abs());
-                        a.next();
-                        b.next();
-                    }
-                    (Some((ca, va)), Some((cb, _))) if ca < cb => {
-                        d = d.max(va.abs());
-                        a.next();
-                    }
-                    (Some((_, va)), None) => {
-                        d = d.max(va.abs());
-                        a.next();
-                    }
-                    (_, Some((_, vb))) => {
-                        d = d.max(vb.abs());
-                        b.next();
+        let d = (0..self.n_rows)
+            .into_par_iter()
+            .with_min_len(4096)
+            .map(|i| {
+                let mut d = 0.0f64;
+                // both rows have ascending columns: merge
+                let (mut a, mut b) = (self.row(i).peekable(), t.row(i).peekable());
+                loop {
+                    match (a.peek().copied(), b.peek().copied()) {
+                        (None, None) => break,
+                        (Some((ca, va)), Some((cb, vb))) if ca == cb => {
+                            d = d.max((va - vb).abs());
+                            a.next();
+                            b.next();
+                        }
+                        (Some((ca, va)), Some((cb, _))) if ca < cb => {
+                            d = d.max(va.abs());
+                            a.next();
+                        }
+                        (Some((_, va)), None) => {
+                            d = d.max(va.abs());
+                            a.next();
+                        }
+                        (_, Some((_, vb))) => {
+                            d = d.max(vb.abs());
+                            b.next();
+                        }
                     }
                 }
-            }
-        }
+                d
+            })
+            .reduce(|| 0.0f64, f64::max);
         d / scale
     }
 }
@@ -363,14 +377,27 @@ impl<T: Real> SellMatrix<T> {
         }
         let mut col = vec![0u32; total];
         let mut val = vec![T::ZERO; total];
-        for r in 0..n {
-            let s = r / CHUNK;
-            for (j, (c, v)) in a.row(r).enumerate() {
-                let k = slice_ptr[s] as usize + j * CHUNK + r % CHUNK;
-                col[k] = c as u32;
-                val[k] = T::from_f64(v);
-            }
+        // one block of CHUNK slots holds entry j of the rows of one slice:
+        // the blocks are filled in parallel, each slot by one block
+        let mut block_slice = Vec::with_capacity(total / CHUNK);
+        for (s, &len) in slice_len.iter().enumerate() {
+            block_slice.extend(std::iter::repeat_n(s as u32, len as usize));
         }
+        col.par_chunks_mut(CHUNK)
+            .zip(val.par_chunks_mut(CHUNK))
+            .enumerate()
+            .with_min_len(64)
+            .for_each(|(b, (cb, vb))| {
+                let s = block_slice[b] as usize;
+                let j = b - slice_ptr[s] as usize / CHUNK;
+                for (o, r) in (s * CHUNK..((s + 1) * CHUNK).min(n)).enumerate() {
+                    let k = a.row_ptr[r] + j;
+                    if k < a.row_ptr[r + 1] {
+                        cb[o] = a.col[k];
+                        vb[o] = T::from_f64(a.val[k]);
+                    }
+                }
+            });
         Self {
             n_rows: n,
             n_cols: a.n_cols,
@@ -408,6 +435,38 @@ impl<T: Real> SellMatrix<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sliced-ELL conversion in parallel blocks gives the slots of the
+    /// sequential loop of 2.2.0 (rows of different lengths, a partial last
+    /// slice, empty rows).
+    #[test]
+    fn sell_from_csr_matches_the_sequential_fill() {
+        let n = 3 * CHUNK + 7;
+        let rows: Vec<Vec<(u32, f64)>> = (0..n)
+            .map(|i| {
+                (0..(i * 7) % 5)
+                    .map(|k| (((i + 11 * k) % n) as u32, 0.1 + (i * 3 + k) as f64))
+                    .collect()
+            })
+            .collect();
+        let a = Csr::from_rows(n, rows);
+        let got = SellMatrix::<f32>::from_csr(&a);
+        let mut col = vec![0u32; got.col.len()];
+        let mut val = vec![0.0f32; got.val.len()];
+        for r in 0..n {
+            let s = r / CHUNK;
+            for (j, (c, v)) in a.row(r).enumerate() {
+                let k = got.slice_ptr[s] as usize + j * CHUNK + r % CHUNK;
+                col[k] = c as u32;
+                val[k] = v as f32;
+            }
+        }
+        assert_eq!(got.col, col);
+        assert_eq!(
+            got.val.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            val.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+    }
 
     fn lap1d(n: usize) -> Csr {
         let rows = (0..n)

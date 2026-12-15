@@ -352,23 +352,20 @@ fn drop_small(a: &Csr, tol: f64) -> Csr {
         return a.clone();
     }
     let diag = a.diagonal();
-    let mut out = Csr {
-        n_rows: a.n_rows,
-        n_cols: a.n_cols,
-        row_ptr: vec![0],
-        ..Csr::default()
-    };
-    for (i, d) in diag.iter().enumerate() {
-        let lim = tol * d.abs();
-        for (j, v) in a.row(i) {
-            if j == i || v.abs() > lim {
-                out.col.push(j as u32);
-                out.val.push(v);
+    Csr::build_rows(
+        a.n_rows,
+        a.n_cols,
+        || (),
+        |_, i, col, val| {
+            let lim = tol * diag[i].abs();
+            for (j, v) in a.row(i) {
+                if j == i || v.abs() > lim {
+                    col.push(j as u32);
+                    val.push(v);
+                }
             }
-        }
-        out.row_ptr.push(out.col.len());
-    }
-    out
+        },
+    )
 }
 
 /// Dense inverse of a general matrix (row-major) by Gauss–Jordan

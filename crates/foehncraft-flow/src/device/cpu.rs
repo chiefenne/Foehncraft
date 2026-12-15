@@ -476,7 +476,9 @@ impl Exec for CpuExec {
 
     fn amg_setup(&mut self, val: Buf, s: &AmgSettings, symmetric_part: bool) -> Result<()> {
         self.be.set_matrix(self.bufs[val.0 as usize].slice())?;
-        linear::setup_amg_with(self.be.as_mut(), s, symmetric_part).map(|_| ())
+        // the host setup on the threads of this executor (`--threads`)
+        linear::setup_amg_using(self.be.as_mut(), s, symmetric_part, None, Some(&self.pool))
+            .map(|_| ())
     }
 
     fn amg_slot(&mut self, slot: usize) -> Result<()> {
@@ -485,7 +487,7 @@ impl Exec for CpuExec {
 
     fn reduction_setup(&mut self, val: Buf, s: &ReductionSettings) -> Result<()> {
         self.be.set_matrix(self.bufs[val.0 as usize].slice())?;
-        linear::setup_reduction(self.be.as_mut(), s).map(|_| ())
+        linear::setup_reduction_using(self.be.as_mut(), s, None, Some(&self.pool)).map(|_| ())
     }
 
     fn cycles(&mut self, val: Buf, rhs: Buf, x: Buf, cycles: usize) -> Result<()> {

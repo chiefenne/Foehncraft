@@ -6,6 +6,8 @@
 use super::csr::Csr;
 use super::{Aggregation, AmgSettings, Precision, Smoother};
 use anyhow::{Result, bail, ensure};
+use foehncraft_core::exact::ExactSum;
+use foehncraft_parallel::repro::EXACT_CHUNK;
 use rayon::prelude::*;
 use serde::Serialize;
 use std::time::Instant;
@@ -86,28 +88,47 @@ fn start_vector(n: usize) -> Vec<f64> {
 /// itself when the quotient is not positive).
 pub fn lambda_max(a: &Csr, diag: &[f64], iters: usize) -> f64 {
     let n = a.n_rows;
+    // (a maximum does not depend on the order of its terms)
     let gersh = (0..n)
+        .into_par_iter()
+        .with_min_len(4096)
         .map(|i| a.row(i).map(|(_, v)| v.abs()).sum::<f64>() / diag[i].abs())
-        .fold(0.0f64, f64::max);
+        .reduce(|| 0.0f64, f64::max);
     let mut x = start_vector(n);
     let mut lam = 0.0;
     for _ in 0..iters {
         let ax = a.spmv(&x);
-        let xax = dot(&x, &ax);
-        let xdx = {
-            let mut s = foehncraft_core::exact::ExactSum::new();
-            for (a, d) in x.iter().zip(diag) {
-                s.add(a * a * d);
-            }
-            s.value()
-        };
+        let xax = foehncraft_parallel::repro::par_exact_dot(&x, &ax);
+        // exact sums: the chunk accumulators merge exactly, so the result
+        // is that of the sequential sum for any number of threads
+        let xdx = x
+            .par_chunks(EXACT_CHUNK)
+            .zip(diag.par_chunks(EXACT_CHUNK))
+            .map(|(xs, ds)| {
+                let mut s = ExactSum::new();
+                for (a, d) in xs.iter().zip(ds) {
+                    s.add(a * a * d);
+                }
+                s
+            })
+            .reduce(ExactSum::new, |mut a, b| {
+                a.merge(&b);
+                a
+            })
+            .value();
         lam = xax / xdx;
-        let mut y: Vec<f64> = ax.iter().zip(diag).map(|(v, d)| v / d).collect();
+        let mut y: Vec<f64> = ax
+            .par_iter()
+            .with_min_len(4096)
+            .zip(diag)
+            .map(|(v, d)| v / d)
+            .collect();
+        // a plain sum in index order (not exact): kept sequential
         let nrm = y.iter().map(|v| v * v).sum::<f64>().sqrt();
         if nrm == 0.0 {
             break;
         }
-        y.iter_mut().for_each(|v| *v /= nrm);
+        y.par_iter_mut().with_min_len(4096).for_each(|v| *v /= nrm);
         x = y;
     }
     let lam = if lam > 0.0 && lam.is_finite() {
@@ -118,68 +139,75 @@ pub fn lambda_max(a: &Csr, diag: &[f64], iters: usize) -> f64 {
     lam.max(f64::MIN_POSITIVE)
 }
 
-/// Strong neighbours of every row: j ≠ i with |a_ij| ≥ θ √(|a_ii a_jj|).
-fn strength(a: &Csr, diag: &[f64], theta: f64) -> Vec<Vec<(u32, f64)>> {
-    (0..a.n_rows)
-        .into_par_iter()
-        .with_min_len(4096)
-        .map(|i| {
-            a.row(i)
-                .filter(|&(j, v)| {
-                    j != i && v != 0.0 && v.abs() >= theta * (diag[i] * diag[j]).abs().sqrt()
-                })
-                .map(|(j, v)| (j as u32, v.abs()))
-                .collect()
-        })
-        .collect()
+/// Strong neighbours of every row: j ≠ i with |a_ij| ≥ θ √(|a_ii a_jj|),
+/// as a matrix of the values |a_ij| (columns ascending).
+fn strength(a: &Csr, diag: &[f64], theta: f64) -> Csr {
+    Csr::build_rows(
+        a.n_rows,
+        a.n_cols,
+        || (),
+        |_, i, col, val| {
+            for (j, v) in a.row(i) {
+                if j != i && v != 0.0 && v.abs() >= theta * (diag[i] * diag[j]).abs().sqrt() {
+                    col.push(j as u32);
+                    val.push(v.abs());
+                }
+            }
+        },
+    )
+}
+
+/// Whether row `i` of a strength matrix is empty.
+fn no_strong(strong: &Csr, i: usize) -> bool {
+    strong.row_ptr[i] == strong.row_ptr[i + 1]
 }
 
 /// Three-phase greedy aggregation (Vaněk, Mandel, Brezina 1996) in row
 /// order. Returns the aggregate of every node (`NONE` for isolated nodes)
 /// and the number of aggregates.
-pub fn aggregate(strong: &[Vec<(u32, f64)>]) -> (Vec<u32>, usize) {
-    let n = strong.len();
+pub fn aggregate(strong: &Csr) -> (Vec<u32>, usize) {
+    let n = strong.n_rows;
     let mut agg = vec![NONE; n];
     let mut k = 0u32;
     // phase 1: whole untouched neighbourhoods
     for i in 0..n {
-        if strong[i].is_empty() || agg[i] != NONE {
+        if no_strong(strong, i) || agg[i] != NONE {
             continue;
         }
-        if strong[i].iter().all(|&(j, _)| agg[j as usize] == NONE) {
+        if strong.row(i).all(|(j, _)| agg[j] == NONE) {
             agg[i] = k;
-            for &(j, _) in &strong[i] {
-                agg[j as usize] = k;
+            for (j, _) in strong.row(i) {
+                agg[j] = k;
             }
             k += 1;
         }
     }
     // phase 2: join the strongest neighbour aggregated in phase 1
     let phase1 = agg.clone();
-    for i in 0..n {
-        if agg[i] != NONE || strong[i].is_empty() {
+    for (i, slot) in agg.iter_mut().enumerate() {
+        if *slot != NONE || no_strong(strong, i) {
             continue;
         }
         let mut best: Option<(f64, u32)> = None;
-        for &(j, s) in &strong[i] {
-            let a = phase1[j as usize];
+        for (j, s) in strong.row(i) {
+            let a = phase1[j];
             if a != NONE && best.is_none_or(|(bs, _)| s > bs) {
                 best = Some((s, a));
             }
         }
         if let Some((_, a)) = best {
-            agg[i] = a;
+            *slot = a;
         }
     }
     // phase 3: the rest with their unaggregated strong neighbours
     for i in 0..n {
-        if agg[i] != NONE || strong[i].is_empty() {
+        if agg[i] != NONE || no_strong(strong, i) {
             continue;
         }
         agg[i] = k;
-        for &(j, _) in &strong[i] {
-            if agg[j as usize] == NONE {
-                agg[j as usize] = k;
+        for (j, _) in strong.row(i) {
+            if agg[j] == NONE {
+                agg[j] = k;
             }
         }
         k += 1;
@@ -196,17 +224,18 @@ fn tentative(agg: &[u32], n_agg: usize) -> Csr {
             size[a as usize] += 1;
         }
     }
-    let rows = agg
-        .iter()
-        .map(|&a| {
-            if a == NONE {
-                Vec::new()
-            } else {
-                vec![(a, 1.0 / (size[a as usize] as f64).sqrt())]
+    Csr::build_rows(
+        agg.len(),
+        n_agg,
+        || (),
+        |_, i, col, val| {
+            let a = agg[i];
+            if a != NONE {
+                col.push(a);
+                val.push(1.0 / (size[a as usize] as f64).sqrt());
             }
-        })
-        .collect();
-    Csr::from_rows(n_agg, rows)
+        },
+    )
 }
 
 /// Filtered matrix A_F: strong off-diagonals kept, weak ones lumped onto the
@@ -216,14 +245,15 @@ fn tentative(agg: &[u32], n_agg: usize) -> Csr {
 /// with a zero or negative sum (next to the large diagonal of a reference
 /// cell, say) gave D_F⁻¹ = ∞ in the prolongator smoothing and a hierarchy of
 /// NaN.
-fn filtered(a: &Csr, strong: &[Vec<(u32, f64)>]) -> Csr {
-    let rows = (0..a.n_rows)
-        .into_par_iter()
-        .with_min_len(4096)
-        .map(|i| {
+fn filtered(a: &Csr, strong: &Csr) -> Csr {
+    Csr::build_rows(
+        a.n_rows,
+        a.n_cols,
+        || (),
+        |_, i, col, val| {
             let (mut own, mut lumped) = (0.0, 0.0);
-            let mut r = Vec::new();
-            let mut s = strong[i].iter().map(|e| e.0 as usize).peekable();
+            let start = col.len();
+            let mut s = strong.row(i).map(|e| e.0).peekable();
             for (j, v) in a.row(i) {
                 while s.peek().is_some_and(|&sj| sj < j) {
                     s.next();
@@ -231,7 +261,8 @@ fn filtered(a: &Csr, strong: &[Vec<(u32, f64)>]) -> Csr {
                 if j == i {
                     own += v;
                 } else if s.peek() == Some(&j) {
-                    r.push((j as u32, v));
+                    col.push(j as u32);
+                    val.push(v);
                 } else {
                     lumped += v;
                 }
@@ -241,30 +272,57 @@ fn filtered(a: &Csr, strong: &[Vec<(u32, f64)>]) -> Csr {
             } else {
                 own
             };
-            r.push((i as u32, diag));
-            r
-        })
-        .collect();
-    Csr::from_rows(a.n_cols, rows)
+            // the diagonal at its place among the ascending columns
+            let at = start + col[start..].partition_point(|&c| (c as usize) < i);
+            col.insert(at, i as u32);
+            val.insert(at, diag);
+        },
+    )
 }
 
-/// Smoothed prolongator (I − ω D_F⁻¹ A_F) P_tent.
+/// Smoothed prolongator (I − ω D_F⁻¹ A_F) P_tent: row i is the entry of
+/// P_tent plus −ω/d_i times row i of A_F P_tent, the entry of P_tent first
+/// where both have the column.
 fn smooth_prolongator(af: &Csr, pt: &Csr, weight: f64, iters: usize) -> Csr {
     let d = af.diagonal();
     let lam = lambda_max(af, &d, iters);
     let omega = weight / lam;
     let ap = af.matmul(pt);
-    let rows = (0..pt.n_rows)
-        .into_par_iter()
-        .with_min_len(4096)
-        .map(|i| {
-            let mut r: Vec<(u32, f64)> = pt.row(i).map(|(c, v)| (c as u32, v)).collect();
+    Csr::build_rows(
+        pt.n_rows,
+        pt.n_cols,
+        || (),
+        |_, i, col, val| {
             let s = omega / d[i];
-            r.extend(ap.row(i).map(|(c, v)| (c as u32, -s * v)));
-            r
-        })
-        .collect();
-    Csr::from_rows(pt.n_cols, rows)
+            let mut t = pt.row(i).peekable();
+            for (c, v) in ap.row(i) {
+                while let Some(&(tc, tv)) = t.peek() {
+                    if tc < c {
+                        col.push(tc as u32);
+                        val.push(tv);
+                        t.next();
+                    } else {
+                        break;
+                    }
+                }
+                match t.peek() {
+                    Some(&(tc, tv)) if tc == c => {
+                        col.push(c as u32);
+                        val.push(tv + -s * v);
+                        t.next();
+                    }
+                    _ => {
+                        col.push(c as u32);
+                        val.push(-s * v);
+                    }
+                }
+            }
+            for (tc, tv) in t {
+                col.push(tc as u32);
+                val.push(tv);
+            }
+        },
+    )
 }
 
 /// Smoother coefficients of a level.
@@ -535,6 +593,316 @@ pub(crate) mod tests {
         Csr::from_rows(m * m, rows)
     }
 
+    /// The setup of release 2.2.0 (rows as `Vec`s, sequential exact sums),
+    /// kept here as the reference: the faster setup must give bitwise the
+    /// same hierarchy (A0 of the GPU multigrid setup plan).
+    mod reference {
+        use super::super::*;
+
+        fn strength(a: &Csr, diag: &[f64], theta: f64) -> Vec<Vec<(u32, f64)>> {
+            (0..a.n_rows)
+                .map(|i| {
+                    a.row(i)
+                        .filter(|&(j, v)| {
+                            j != i
+                                && v != 0.0
+                                && v.abs() >= theta * (diag[i] * diag[j]).abs().sqrt()
+                        })
+                        .map(|(j, v)| (j as u32, v.abs()))
+                        .collect()
+                })
+                .collect()
+        }
+
+        fn aggregate(strong: &[Vec<(u32, f64)>]) -> (Vec<u32>, usize) {
+            let n = strong.len();
+            let mut agg = vec![NONE; n];
+            let mut k = 0u32;
+            for i in 0..n {
+                if strong[i].is_empty() || agg[i] != NONE {
+                    continue;
+                }
+                if strong[i].iter().all(|&(j, _)| agg[j as usize] == NONE) {
+                    agg[i] = k;
+                    for &(j, _) in &strong[i] {
+                        agg[j as usize] = k;
+                    }
+                    k += 1;
+                }
+            }
+            let phase1 = agg.clone();
+            for i in 0..n {
+                if agg[i] != NONE || strong[i].is_empty() {
+                    continue;
+                }
+                let mut best: Option<(f64, u32)> = None;
+                for &(j, s) in &strong[i] {
+                    let a = phase1[j as usize];
+                    if a != NONE && best.is_none_or(|(bs, _)| s > bs) {
+                        best = Some((s, a));
+                    }
+                }
+                if let Some((_, a)) = best {
+                    agg[i] = a;
+                }
+            }
+            for i in 0..n {
+                if agg[i] != NONE || strong[i].is_empty() {
+                    continue;
+                }
+                agg[i] = k;
+                for &(j, _) in &strong[i] {
+                    if agg[j as usize] == NONE {
+                        agg[j as usize] = k;
+                    }
+                }
+                k += 1;
+            }
+            (agg, k as usize)
+        }
+
+        fn tentative(agg: &[u32], n_agg: usize) -> Csr {
+            let mut size = vec![0usize; n_agg];
+            for &a in agg {
+                if a != NONE {
+                    size[a as usize] += 1;
+                }
+            }
+            let rows = agg
+                .iter()
+                .map(|&a| {
+                    if a == NONE {
+                        Vec::new()
+                    } else {
+                        vec![(a, 1.0 / (size[a as usize] as f64).sqrt())]
+                    }
+                })
+                .collect();
+            Csr::from_rows(n_agg, rows)
+        }
+
+        fn filtered(a: &Csr, strong: &[Vec<(u32, f64)>]) -> Csr {
+            let rows = (0..a.n_rows)
+                .map(|i| {
+                    let (mut own, mut lumped) = (0.0, 0.0);
+                    let mut r = Vec::new();
+                    let mut s = strong[i].iter().map(|e| e.0 as usize).peekable();
+                    for (j, v) in a.row(i) {
+                        while s.peek().is_some_and(|&sj| sj < j) {
+                            s.next();
+                        }
+                        if j == i {
+                            own += v;
+                        } else if s.peek() == Some(&j) {
+                            r.push((j as u32, v));
+                        } else {
+                            lumped += v;
+                        }
+                    }
+                    let diag = if own + lumped > 0.0 {
+                        own + lumped
+                    } else {
+                        own
+                    };
+                    r.push((i as u32, diag));
+                    r
+                })
+                .collect();
+            Csr::from_rows(a.n_cols, rows)
+        }
+
+        fn lambda_max(a: &Csr, diag: &[f64], iters: usize) -> f64 {
+            let n = a.n_rows;
+            let gersh = (0..n)
+                .map(|i| a.row(i).map(|(_, v)| v.abs()).sum::<f64>() / diag[i].abs())
+                .fold(0.0f64, f64::max);
+            let mut x = start_vector(n);
+            let mut lam = 0.0;
+            for _ in 0..iters {
+                let ax = a.spmv(&x);
+                let xax = foehncraft_core::exact::exact_dot(&x, &ax);
+                let xdx = {
+                    let mut s = ExactSum::new();
+                    for (a, d) in x.iter().zip(diag) {
+                        s.add(a * a * d);
+                    }
+                    s.value()
+                };
+                lam = xax / xdx;
+                let mut y: Vec<f64> = ax.iter().zip(diag).map(|(v, d)| v / d).collect();
+                let nrm = y.iter().map(|v| v * v).sum::<f64>().sqrt();
+                if nrm == 0.0 {
+                    break;
+                }
+                y.iter_mut().for_each(|v| *v /= nrm);
+                x = y;
+            }
+            let lam = if lam > 0.0 && lam.is_finite() {
+                lam.min(gersh)
+            } else {
+                gersh
+            };
+            lam.max(f64::MIN_POSITIVE)
+        }
+
+        fn smooth_prolongator(af: &Csr, pt: &Csr, weight: f64, iters: usize) -> Csr {
+            let d = af.diagonal();
+            let lam = lambda_max(af, &d, iters);
+            let omega = weight / lam;
+            let ap = af.matmul(pt);
+            let rows = (0..pt.n_rows)
+                .map(|i| {
+                    let mut r: Vec<(u32, f64)> = pt.row(i).map(|(c, v)| (c as u32, v)).collect();
+                    let s = omega / d[i];
+                    r.extend(ap.row(i).map(|(c, v)| (c as u32, -s * v)));
+                    r
+                })
+                .collect();
+            Csr::from_rows(pt.n_cols, rows)
+        }
+
+        /// The levels (A, P, R, D⁻¹, steps) and the coarsest matrix of the
+        /// 2.2.0 setup.
+        pub(super) fn build(a: Csr, s: &AmgSettings) -> (Vec<Level>, Csr) {
+            let mut levels = Vec::new();
+            let mut cur = a;
+            let mut theta = s.strength;
+            while cur.n_rows > s.max_coarse && levels.len() + 1 < s.max_levels {
+                let diag = cur.diagonal();
+                let strong = strength(&cur, &diag, theta);
+                let (agg, n_agg) = aggregate(&strong);
+                if n_agg == 0 || n_agg as f64 > 0.9 * cur.n_rows as f64 {
+                    break;
+                }
+                let pt = tentative(&agg, n_agg);
+                let p = match s.aggregation {
+                    Aggregation::Plain => pt,
+                    Aggregation::Smoothed => smooth_prolongator(
+                        &filtered(&cur, &strong),
+                        &pt,
+                        s.prolongation_weight,
+                        s.power_iterations,
+                    ),
+                };
+                let r = p.transpose();
+                let coarse = r.matmul(&cur.matmul(&p));
+                let lambda = lambda_max(&cur, &diag, s.power_iterations);
+                levels.push(Level {
+                    dinv: diag.iter().map(|d| 1.0 / d).collect(),
+                    steps: smoother_steps(s, lambda),
+                    lambda_max: lambda,
+                    a: cur,
+                    p,
+                    r,
+                });
+                cur = coarse;
+                theta *= 0.5;
+            }
+            (levels, cur)
+        }
+    }
+
+    /// A 3D seven-point operator on m³ cells with face coefficients that
+    /// vary by a hash of the face (so that strength and aggregation see
+    /// uneven couplings), symmetric positive definite.
+    fn varying3d(m: usize) -> Csr {
+        let id = |i: usize, j: usize, k: usize| (i * m + j) * m + k;
+        let coef = |a: usize, b: usize| {
+            let mut z = ((a.min(b) * 7919 + a.max(b)) as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z ^= z >> 27;
+            0.05 + (z >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let rows = (0..m * m * m)
+            .map(|c| {
+                let (i, j, k) = (c / (m * m), (c / m) % m, c % m);
+                let mut nb = Vec::new();
+                if i > 0 {
+                    nb.push(id(i - 1, j, k));
+                }
+                if i + 1 < m {
+                    nb.push(id(i + 1, j, k));
+                }
+                if j > 0 {
+                    nb.push(id(i, j - 1, k));
+                }
+                if j + 1 < m {
+                    nb.push(id(i, j + 1, k));
+                }
+                if k > 0 {
+                    nb.push(id(i, j, k - 1));
+                }
+                if k + 1 < m {
+                    nb.push(id(i, j, k + 1));
+                }
+                let mut d = 1e-3;
+                let mut r: Vec<(u32, f64)> = nb
+                    .into_iter()
+                    .map(|o| {
+                        let w = coef(c, o);
+                        d += w;
+                        (o as u32, -w)
+                    })
+                    .collect();
+                r.push((c as u32, d));
+                r
+            })
+            .collect();
+        Csr::from_rows(m * m * m, rows)
+    }
+
+    fn same_bits(a: &Csr, b: &Csr, what: &str) {
+        assert_eq!((a.n_rows, a.n_cols), (b.n_rows, b.n_cols), "{what}: shape");
+        assert_eq!(a.row_ptr, b.row_ptr, "{what}: row pointers");
+        assert_eq!(a.col, b.col, "{what}: columns");
+        let bits = |m: &Csr| m.val.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(a), bits(b), "{what}: values");
+    }
+
+    /// The faster setup (flat row builders, parallel exact sums in λ_max)
+    /// gives bitwise the hierarchy of the 2.2.0 setup, on any number of
+    /// threads (D31).
+    #[test]
+    fn hierarchy_is_bitwise_the_reference() {
+        let cases = [
+            ("lap2d", lap2d(70), AmgSettings::default()),
+            ("varying3d", varying3d(26), AmgSettings::default()),
+            (
+                "varying3d plain",
+                varying3d(22),
+                AmgSettings {
+                    aggregation: Aggregation::Plain,
+                    ..AmgSettings::default()
+                },
+            ),
+        ];
+        for (name, a, s) in cases {
+            let (want, coarse) = reference::build(a.clone(), &s);
+            for threads in [1, 3] {
+                let pool = rayon::ThreadPoolBuilder::new()
+                    .num_threads(threads)
+                    .build()
+                    .unwrap();
+                let h = pool.install(|| build_on(a.clone(), &s)).unwrap();
+                assert_eq!(h.levels.len(), want.len(), "{name}: levels");
+                for (l, (g, w)) in h.levels.iter().zip(&want).enumerate() {
+                    same_bits(&g.a, &w.a, &format!("{name} level {l} A"));
+                    same_bits(&g.p, &w.p, &format!("{name} level {l} P"));
+                    same_bits(&g.r, &w.r, &format!("{name} level {l} R"));
+                    assert_eq!(
+                        g.lambda_max.to_bits(),
+                        w.lambda_max.to_bits(),
+                        "{name} level {l} λ"
+                    );
+                    assert_eq!(g.steps, w.steps, "{name} level {l} steps");
+                    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                    assert_eq!(bits(&g.dinv), bits(&w.dinv), "{name} level {l} D⁻¹");
+                }
+                assert_eq!(h.coarse_n, coarse.n_rows, "{name}: coarsest size");
+            }
+        }
+    }
+
     #[test]
     fn aggregation_covers_all_connected_nodes() {
         let a = lap2d(20);
@@ -558,7 +926,7 @@ pub(crate) mod tests {
             ],
         );
         let strong = strength(&a, &a.diagonal(), 0.25);
-        assert!(strong.iter().all(Vec::is_empty), "all weak");
+        assert_eq!(strong.nnz(), 0, "all weak");
         let af = filtered(&a, &strong);
         assert!(
             af.diagonal().iter().all(|&d| d > 0.0),
