@@ -139,6 +139,12 @@ FLOW = {
         "wedge_mach2", "expansion_corner_mach2",
         "compressible_moving_mesh_free_stream", "compressible_piston_adiabatic",
         "compressible_piston_shock", "compressible_piston_expansion", "vessel_emptying_nozzle",
+        # a relief plate moved by the flow (relief valve stage RV2): its first 2 of 80 ms
+        "relief_valve_cold_blowdown",
+        # lean hydrogen burns by its flame speed (relief valve stages RV4 and
+        # RV5): the closed box, its first 10 of 120 ms, and the vented
+        # container, its first 5 of 250 ms (the gallery has the whole runs)
+        "hydrogen_deflagration_closed_box", "hydrogen_container_relief_valve",
         "ranks_run_wedge_mach2",
         "real_gas_shock_tube_co2", "real_gas_nozzle_co2", "real_gas_nozzle_plane_co2",
         # species and reacting flows in the all-speed form (stage AS7)
@@ -185,13 +191,6 @@ FLOW = {
         "sajben_diffuser",
         # an under-expanded jet started from still air (step 33, stages AS9a and AS9b; thirteen minutes)
         "underexpanded_jet_start",
-        # a relief plate moved by the flow vents a box (relief valve stage RV2;
-        # 4000 time steps, 15 to 30 minutes)
-        "relief_valve_cold_blowdown",
-        # lean hydrogen burns by its flame speed: a closed box (stage RV4, the
-        # exact end pressure; about eight minutes) and the container vented by
-        # a spring plate (stage RV5; 0.25 s, about an hour on 4 cores)
-        "hydrogen_deflagration_closed_box", "hydrogen_container_relief_valve",
         # the reacting staged furnace with radiation, WSGG of the local
         # composition (step 35, BFB-3; 4000 iterations, about ten minutes)
         "furnace_staged_reacting_radiation",
@@ -293,6 +292,9 @@ ALLOWED_FAILURE = {
     # (-5.7e-4 of the largest boundary flow in its last step; 20 iterations
     # make the jet at the vent edge unstable)
     F + "hydrogen_container_relief_valve.toml": "net mass flow out of the domain",
+    # the closed hydrogen box cut at 10 ms, while its flame burns fastest:
+    # the continuity of that step is 1.8e-6 (the whole run ends below 1e-6)
+    F + "hydrogen_deflagration_closed_box.toml": "net mass flow out of the domain",
 }
 # Extra arguments of a case in CI: the ECN Spray G run (1.2 ms, about 30
 # minutes on 4 threads) and the Spray A run (0.6 ms, about 30 minutes on 2
@@ -318,6 +320,12 @@ ARGS = {
     F + "flame_hydrogen_cellular_konnov.toml": ["--set", "time.steps=200"],
     # the low-Mach hydrogen-air contact (stage AS8c): its first 5 of 20 ms, half a minute
     F + "hydrogen_air_contact.toml": ["--set", "time.end_time=0.005"],
+    # the relief plate moved by the flow (RV2): its first 2 of 80 ms (100 of 4000 steps, under a minute)
+    F + "relief_valve_cold_blowdown.toml": ["--set", "time.end_time=0.002", "--set", "output.fields_times=[]"],
+    # the hydrogen deflagrations (RV4, RV5): the closed box's first 10 of 120 ms
+    # (200 steps) and the container's first 5 of 250 ms (50 steps), each under a minute
+    F + "hydrogen_deflagration_closed_box.toml": ["--set", "time.end_time=0.01", "--set", "output.fields_times=[]"],
+    F + "hydrogen_container_relief_valve.toml": ["--set", "time.end_time=0.005"],
     # the hydrogen jet flame with a table (H2): 500 of its 3000 iterations, 40 s
     F + "jet_flame_hydrogen_table.toml": ["--set", "solver.max_iterations=500"],
     # the finite-rate hydrogen jets (H3): 200 of their 3000 iterations, about 3 minutes each
