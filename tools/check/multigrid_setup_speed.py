@@ -25,12 +25,13 @@ scalars" in the run report, so its line shows that row too. A run on two
 ranks and a run on one thread must give the same bits as well.
 
 With `--gpu` it finds the GPU, builds the PTX kernels and both binaries
-with the `cuda` feature, runs the three cases on the CPU and on the GPU
-with both, and checks that the GPU runs of the new binary give the bits
-of its CPU runs (cavity and cylinder, D31; the heat pipe keeps GPU block
-sums, so it is compared with the reference GPU run only). The time per
-cell and iteration on the GPU is printed against the A0 target of the
-plan; a target missed is noted, not failed, but a binary slower than the
+with the `cuda` feature, and runs the three cases on the CPU and on the
+GPU with both. The GPU keeps its block sums, so a GPU run agrees with the
+CPU to rounding, not bit for bit (D31 since MPI step W2); but the
+hierarchy is still built on the host, so the GPU run of the new binary
+must give the bits of the GPU run of the reference. The time per cell
+and iteration on the GPU is printed against the A0 target of the plan; a
+target missed is noted, not failed, but a binary slower than the
 reference by more than SLOWER fails.
 
 `--threads N` sets the CPU threads (default: all, at most 16). `--only
@@ -223,7 +224,7 @@ def main():
         if not step("PTX kernels for the GPU", [sys.executable, "gpu/ptx-kernels/build.py", f"sm_{SM}"],
                     exit_ok("kernels built"), always=True):
             return finish()
-    have = subprocess.run([sys.executable, "-c", "import h5py, numpy"], capture_output=True).returncode == 0
+    have = subprocess.run([sys.executable, "-c", "import h5py, numpy"], capture_output=True, check=False).returncode == 0
     step("python modules h5py, numpy",
          [sys.executable, "-c", "import h5py, numpy"] if have else
          [sys.executable, "-m", "pip", "install", "--user", "h5py", "numpy"],
@@ -258,12 +259,12 @@ def main():
              exit_ok("heat_pipe_L1.msh written"), cwd=HP_DIR, always=True)
     hp_extra = ["--max-iterations", "60", "--set", "verification.require_convergence=false"]
     cases = (
-        ("cavity", REPO / "examples/cases/flow/cavity_poly3d_gpu.toml", [], True),
-        ("cylinder", REPO / "examples/cases/flow/cylinder_re100_gpu.toml", [], True),
-        ("heat_pipe", HP_DIR / "case.toml", hp_extra, False),
+        ("cavity", REPO / "examples/cases/flow/cavity_poly3d_gpu.toml", []),
+        ("cylinder", REPO / "examples/cases/flow/cylinder_re100_gpu.toml", []),
+        ("heat_pipe", HP_DIR / "case.toml", hp_extra),
     )
     backends = (("cpu", "cpu"), ("gpu", "cuda")) if gpu else (("cpu", "cpu"),)
-    for key, case, extra, bitwise in cases:
+    for key, case, extra in cases:
         for label, backend in backends:
             where = WORK / key / label
             step(f"{key} {label.upper()}: reference",
@@ -273,8 +274,6 @@ def main():
                 cmd, _ = same_bits(where / "reference", where / "new")
                 step(f"{key} {label.upper()}: same bits, faster", cmd,
                      faster(f"{key}-{label}-ref", f"{key}-{label}-new", key, gpu=label == "gpu"))
-        if gpu and bitwise:
-            step(f"{key}: GPU = CPU bit for bit", *same_bits(WORK / key / "cpu" / "new", WORK / key / "gpu" / "new"))
 
     # the threads of the setup are the run's own (--threads) and the ranks
     # replicate it: neither may change a bit

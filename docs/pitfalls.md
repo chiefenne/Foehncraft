@@ -262,6 +262,12 @@ time written down before that fix (2026-11-18) is too long; compare only
 timings taken after it, on a quiet machine. Profile with `strace -c -f` and
 `valgrind --tool=callgrind`.
 
+Up to #416 the host setup of the multigrid hierarchies ran on rayon's
+global pool (every core) and not in the run's own pool of `--threads`
+threads, so the setup time of a run did not change with `--threads`.
+Compare setup times only from runs after #416, and put any new parallel
+host work of a run inside its pool (`pool.install`).
+
 <a id="counts"></a>
 ## Iteration counts in tests
 

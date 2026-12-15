@@ -8,6 +8,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 16 | [Run the pressure solver on an NVIDIA GPU against hypre](#poisson-gpu) (also: free Colab T4) |
 | 24 | [Run a flow case on an NVIDIA GPU and compare it with the CPU](#flow-gpu) (also: free Colab T4) |
 | amd-gpu | [Run on an AMD GPU (HIP): build, check, compare with the CPU](#amd-gpu) |
+| 416 | [Check the multigrid setup against main: same bits, setup time](#multigrid-setup-check) |
 
 ---
 
@@ -194,5 +195,41 @@ of recipe 24 and the G1 gate have run on an AMD GPU. Keys: `run.backend`
 (`cpu`, `cuda`, `hip`), `run.ptx`. A build without the `hip` feature, or a
 machine without the HIP runtime, stops with a message instead of running
 on the CPU.
+
+[↑ back to top](#gpu-runs)
+
+---
+
+<a id="multigrid-setup-check"></a>
+## 416. Check the multigrid setup against main: same bits, setup time
+
+A change to the multigrid setup must leave every hierarchy, and so every
+result, bit for bit as it was, unless the change says otherwise
+(D498). One command builds this checkout and a reference (by default the
+commit where the branch leaves `origin/main`) in a worktree below
+`target/`, runs the multigrid unit tests, and runs the cavity of 970 k
+polyhedra, the cylinder at Re 100 and the laptop heat pipe (60
+iterations) with both binaries:
+
+```
+python3 tools/check/multigrid_setup_speed.py                  # CPU, any machine
+python3 tools/check/multigrid_setup_speed.py --gpu            # also on the NVIDIA GPU
+python3 tools/check/multigrid_setup_speed.py --reference v2.2.0 --threads 16
+python3 tools/check/multigrid_setup_speed.py --only cylinder  # the builds, then the chosen steps
+```
+
+Each case prints the time per cell and iteration and the seconds of
+multigrid setup of both binaries, and passes when every output file is
+bitwise equal (`tools/check/compare_runs.py --across-versions`) and the
+new binary is not slower than the reference by more than 10 %. A run on
+one thread and a run on two ranks must give the same bits too. On the GPU
+the runs of the two binaries are compared with each other (the GPU keeps
+block sums, so it agrees with the CPU to rounding, D31), and the time per
+cell is printed against the stage targets of D498. The output of every
+step is in `target/multigrid-setup-check/`.
+
+To see the setup time of a single run, read the row "Multigrid setup" of
+the run report (the energy equation's reduction multigrid is booked under
+"Passive scalars"); `--threads` now sets the threads of the setup too.
 
 [↑ back to top](#gpu-runs)

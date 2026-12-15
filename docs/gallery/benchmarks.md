@@ -9,6 +9,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 7 | [G1 on polyhedral and tetrahedral meshes](#g1-stage1) | 1 | G1 rerun on stage-1 meshes, natural and shuffled order |
 | 16 | [The flow loop on a GPU](#gpu-flow) | 5 | single-source flow kernels, CPU = GPU bitwise, time per cell on a Tesla T4 |
 | 393b | [The benchmark suite and its results table](#bench-suite) | 7 | whole-solver timing on a size ladder, check value, results from many machines |
+| 416 | [A faster multigrid setup with the same bits](#multigrid-setup-a0) | 22 | host setup in parallel, hierarchy bit for bit that of 2.2.0, step A0 towards the setup on the GPU |
 
 ---
 
@@ -181,5 +182,44 @@ results of every machine that was sent in are in the generated table
 [Benchmark results](../benchmarks/results.md); send yours by pull request
 (recipe 393b). The plan covers CPU, GPU and operating systems; sprays, reacting
 flows and rotating zones are later tiers.
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+---
+
+<a id="multigrid-setup-a0"></a>
+## 416. A faster multigrid setup with the same bits
+
+<img src="../figures/gallery/multigrid_setup_a0.svg" alt="Seconds of multigrid setup in three runs, 2.2.0 against stage A0: cavity 7.99 to 5.63 s, cylinder 4.16 to 1.98 s, heat pipe 5.98 to 4.71 s" width="720" height="360">
+
+On the GPU the multigrid hierarchies are still built on the host: on an
+RTX 2080 the setup took 68 % of the cavity run of 970 k polyhedra and
+38 % of the cylinder run (2.2.0, against 16 CPU threads). Stage A0 of the
+GPU multigrid setup plan (D498 in the [requirements](../requirements.md)) makes the host
+setup faster without changing one bit of what it builds: the eigenvalue
+estimate of the Chebyshev smoother runs in parallel with exact dot
+products (the sums do not depend on the thread count), the strength
+graph, the tentative, filtered and smoothed prolongators and the dropped
+coarse matrices of the reduction multigrid are built as flat rows in
+parallel, and the SELL-C-σ copy of each level is filled in parallel. The
+aggregation stays the serial greedy pass of 2.2.0, so the aggregates are
+the same. The setup now runs on the run's own threads (`--threads`); it
+used every core before. The GPU backends build the host matrix from the
+values they already downloaded (one copy from the device fewer).
+
+The chart is the "Multigrid setup" row of the run reports on 4 threads of
+a shared cloud machine; every output file of the new runs is bit for bit
+that of 2.2.0 (`compare_runs --across-versions`). For the heat pipe, the
+energy equation's reduction multigrid is rebuilt in every iteration and
+booked under "Passive scalars" (48.4 s → 46.2 s); stage A (keep the
+structure, refresh the values) is the step for it.
+
+| | |
+|---|---|
+| Cases | `flow/cavity_poly3d_gpu.toml` (30 iterations), `flow/cylinder_re100_gpu.toml` (200 steps), `examples/applications/laptop_heat_pipe/case.toml` (level 1, 60 iterations) |
+| Time per cell and iteration | cavity 1518 → 1398 ns, cylinder 4938 → 4575 ns, heat pipe 11936 → 11651 ns (CPU, 4 threads) |
+| Machine | Intel Xeon, 4 virtual cores (shared cloud machine), 2026-12-15 |
+| Check | `python3 tools/check/multigrid_setup_speed.py` (`--gpu` with an NVIDIA GPU), [recipe 416](../recipes/gpu.md#multigrid-setup-check) |
+| Chart | `python3 tools/bench/multigrid_setup_chart.py` |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
