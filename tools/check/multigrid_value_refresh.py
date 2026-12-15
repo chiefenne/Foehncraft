@@ -228,7 +228,8 @@ def converged_judge(full_key, key, outdir):
         ok &= dr <= RESISTANCE
         return ok, (f"{ref['iterations']} -> {got['iterations']} outer iterations, R_th {ref['resistance']:.4f} -> "
                     f"{got['resistance']:.4f} K/W ({100 * dr:.2f} %); setup {ref['setup']:.1f} -> "
-                    f"{got['setup']:.1f} s ({got['refreshed']} of {got['setups']} refreshed)")
+                    f"{got['setup']:.1f} s ({got['refreshed']} of {got['setups']} refreshed), "
+                    f"{ref['ns']} -> {got['ns']} ns/cell")
 
     return judge
 

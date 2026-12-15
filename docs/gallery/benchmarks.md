@@ -266,12 +266,21 @@ the coupled solver's pressure in the heat pipe needs about 16 % more
 (3124 → 3624 over 60 iterations: its kept aggregates fit the changing
 pressure block less well), its energy BiCGStab the same (549 → 554).
 
+Run to convergence, the heat pipe needs the same 405 outer iterations and
+gives the same thermal resistance with both settings, and its setup drops
+from 142 to 96 s; but on 4 CPU threads the extra inner iterations
+(pressure +16 %, energy +9 %) cost more than that, and the whole run took
+11 % longer (one run each on a shared machine). On a GPU an inner
+iteration is cheap and the setup still runs on the host, so the balance
+differs there; the maintainer's GPU run decides whether `values` becomes
+the default, and for which equations.
+
 | | |
 |---|---|
 | Cases | `flow/cavity_poly3d_gpu.toml` (30 iterations), `flow/cylinder_re100_gpu.toml` (200 steps), `examples/applications/laptop_heat_pipe/case.toml` (level 1, 60 iterations) |
 | Refreshes | cavity 2 of 3 setups, cylinder 19 of 20, heat pipe 62 of 77 (pressure, momentum sweeps, energy) |
 | Time per cell and iteration | cavity 1769 → 1404 ns, cylinder 5555 → 5433 ns, heat pipe 13312 → 12213 ns (CPU, 4 threads, profile `ci`, one run each on a shared machine) |
-| Heat pipe to convergence | HP_CONVERGED |
+| Heat pipe to convergence | 405 → 405 outer iterations, R_th 0.68892 K/W with both; setup 142.1 → 96.4 s (442 of 457 setups refreshed), but 10301 → 11431 ns per cell (pressure CG 19054 → 22154, energy BiCGStab 3431 → 3747 inner iterations) |
 | Machine | Intel Xeon, 4 virtual cores (shared cloud machine), 2026-12-15 |
 | Check | `python3 tools/check/multigrid_value_refresh.py` (`--gpu` with an NVIDIA GPU), [recipe 418](../recipes/gpu.md#multigrid-refresh-check) |
 | Chart | `python3 tools/bench/multigrid_refresh_chart.py` |

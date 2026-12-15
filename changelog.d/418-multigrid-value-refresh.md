@@ -11,8 +11,12 @@
   the cavity of 970 k polyhedra, 1.82 times less on the cylinder and 1.48
   times less on the laptop heat pipe, whose energy setups are now booked
   in the "Multigrid setup" row (before: "Passive scalars"); the report
-  says how many setups were refreshes. With `values` results agree with a
-  full setup to the solver tolerance, and a restart does not continue bit
-  for bit. Check: `python3 tools/check/multigrid_value_refresh.py`
+  says how many setups were refreshes. Run to convergence, the heat pipe
+  needs the same 405 outer iterations and gives the same thermal
+  resistance, but the coupled solver's pressure needs about 16 % more CG
+  iterations with the kept aggregates, so on 4 CPU threads that run took
+  11 % longer as a whole; the GPU run decides the default. With `values`
+  results agree with a full setup to the solver tolerance, and a restart
+  does not continue bit for bit. Check: `python3 tools/check/multigrid_value_refresh.py`
   (`--gpu`, which now, like `multigrid_setup_speed.py`, names the GPU
   that CUDA_VISIBLE_DEVICES selects). Gallery 418, recipe 418, D498.
