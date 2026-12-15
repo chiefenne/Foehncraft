@@ -640,6 +640,20 @@ Found with the deforming mesh of stage MS0 (#296):
   starts overwrote level n. The density keeps (ρⁿ, p₀ⁿ) aside and the step
   starts from them.
 
+Found with the relief plate moved by the flow (RV2, #419):
+- **Nodes of a wall along the motion must not slide.** The first morphing
+  let the nodes of every boundary parallel to the plate's axis slide along
+  it. The short side walls of the vent under the plate (50 mm, five
+  cells) then carried their inner nodes up past the fixed corner at the
+  seat land, and the run stopped at 15 ms and 27 mm lift with GEN001 (a
+  face whose cell centres no longer straddle it). Only symmetry-like
+  planes (the side planes of a 2D case) let their nodes slide; walls and
+  outlets hold them. The morphing benchmark checks every face, not only
+  the cell volumes: the volumes stayed positive.
+- **An anisotropic Laplacian did not help.** Softer edges along the axis
+  (to let columns of cells stretch) folded faces at a smaller lift than
+  the isotropic harmonic weights on the same mesh; it was dropped.
+
 <a id="high-pressure-equilibrium"></a>
 ## High-pressure phase equilibrium
 

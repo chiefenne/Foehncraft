@@ -9,6 +9,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | engine-motion-bundle | [A motion bundle moves the mesh: a piston on a crank, and the mesher's valve replayed](#engine-motion-bundle) | EN0 (L55, D404, D405) | `[mesh_motion] bundle`, `[engine]`, `foehn motion replay`, `foehn motion example` |
 | engine-epoch-handover | [A run changes its mesh five times: the hand-over at the events of a motion bundle](#engine-epoch-handover) | EN1 (L55, D404) | transfer files of a bundle, `events.csv`, `foehn motion example --layers`, restart and ranks across events |
 | 417 | [A relief plate on a spring law pops off at its preload, strikes the stop and reseats](#relief-valve-body) | RV1 (L52, MS2 core, D288) | `[[bodies]]`, `[[bodies.springs]]` (linear, progressive, conical, table, expression, damper, friction), `[bodies.spring_law]` series/parallel, `foehn body run`, `foehn body spring-curve`, tools `body.run`, `body.springcurve`, `tools/check/relief_valve_body.py` |
+| 419 | [The gas of a box lifts a relief plate off its seat, the mesh follows, the seal closes again](#relief-valve-flow) | RV2 (L52, MS1 and MS3 in part, D286 to D288) | `[[bodies]] boundary` in a flow case, `[mesh_motion] body`, `morphing`, `rigid`, `[[mesh_motion.seal]]`, `body_<name>.csv`, MOV010, MOV011, `tools/check/relief_valve_flow.py` |
 
 ---
 
@@ -520,3 +521,117 @@ python3 tools/check/relief_valve_body.py
 ```
 
 Recipe: [417](../recipes/moving-solids.md#relief-valve-body).
+
+---
+
+<a id="relief-valve-flow"></a>
+## 419. The gas of a box lifts a relief plate off its seat, the mesh follows, the seal closes again
+
+<img src="../figures/gallery/relief_valve_flow_speed.png" alt="Three panels of the speed of the gas around a relief valve in a 2D section, the roof of the box and the plate drawn in grey, speed from 0 (blue) to 240 m/s (red). At 4 ms the plate has lifted 4 mm and thin jets leave the gap at both ends. At 12 ms, at a lift of 22 mm, the gas accelerates through the vent and under the plate to about 200 m/s and leaves as two wall jets along the roof at about 150 m/s. At 30 ms the plate is back near its seat, 1 mm up, and only the remains of the wall jets move along the roof." width="800" height="633">
+
+The body of [417](#relief-valve-body) in a flow: a 2D box of air at
+1.8 bar (1.6 m × 0.8 m) with a vent of 0.4 m in its roof, closed by a
+plate 0.6 m wide that rests 1 mm above two seat lands. The plate
+(20 kg per metre, a linear spring of 500 kN/m per metre with a preload of
+25 kN per metre) opens when the pressure on the 0.5 m between the seal
+lines passes 1.513 bar, the set pressure. The gas pushes on the plate's
+wall faces (pressure and shear, as the `force` monitor sums them); the
+body of RV1 takes that force with its spring law, seat, stop and
+impacts; the mesh follows the plate. This is stage RV2 of the hydrogen
+relief valve plan and the cold smoke test RV3, before the box is filled
+with a burning hydrogen mixture.
+
+**Coupling.** Explicit and staggered: a time step first moves the body
+from tⁿ to tⁿ⁺¹ with the force of the converged flow of tⁿ (the body's own
+sub-steps locate its events inside the step), then moves the mesh to the
+new lift and solves the flow on it. A plate much heavier than the gas it
+pushes is stable that way. The added mass of the fluid is estimated
+before the run (ρ π r² per metre for a plate of half-width r): a body
+lighter than it is refused (MOV010), one lighter than three times it is
+warned about (MOV011); here 0.3 kg per metre against 20.
+
+**Morphing with a rigid zone (MS1).** Every node moves by (x − x_seat) w a,
+with the weight w ∈ [0, 1] computed once before the run: 1 on the body
+and within `rigid` of it (5 mm here), 0 on every other boundary but the
+symmetry planes, whose nodes slide along the axis. Three methods are
+built and compared on this mesh (6 480 cells) with the plate at its
+40 mm stop, 41 times the gap of the mesh file:
+
+| `morphing` | smallest volume ratio | largest non-orthogonality | largest aspect ratio | first folded face | weights |
+|---|---|---|---|---|---|
+| (mesh file) | 1 | 0° | 91.7 | | |
+| `harmonic` (default): Laplace equation on the mesh edges, k = 1/length | 0.40 | 73.9° | 90.8 | at 60 mm | 0.08 s |
+| `distance`: smoothstep of the distances to the fixed walls and to the body | 0.47 | 73.5° | 91.7 | at 80 mm | 0.01 s |
+| `idw`: inverse distance weighting, exponent 3 | 0.52 | 71.5° | 100.0 | at 80 mm | 0.03 s |
+
+The cells in the gap stretch to 56 times their height. On this 2D mesh
+the explicit methods keep the cells a little better; the harmonic weights
+need no search over the boundary nodes and stay cheap on a large 3D mesh,
+so they are the default. A first version let the nodes of every boundary
+along the axis slide: the 50 mm side walls of the vent then carried their
+nodes past the fixed corner of the seat land and the run stopped at
+27 mm with GEN001, so walls now hold their nodes. Longer travel needs
+cell layers (MS1b).
+
+**The seal (MS3).** `[[mesh_motion.seal]]` names a line of interior faces
+across the gap on each seat land. While the plate sits on its seat these
+faces carry no mass flux and the cells on their two sides leave each
+other out of their least-squares gradients (the weights of the rest
+corrected by Sherman–Morrison, so a linear field keeps its exact
+gradient): the gas under the plate keeps the pressure of the box and the
+opening force is exact, 39.34 kN per metre at the start. The seal opens
+with the lift-off and closes when the plate is back on its seat.
+
+<img src="../figures/gallery/relief_valve_flow_history.png" alt="Three panels over 80 ms. Top: the lift of the plate in the flow run rises to 27.4 mm at 17 ms, falls back to the seat at 28.8 ms, lifts again to 7 mm at 40 ms and then barely leaves the seat; dashed, the own 0D model with the plate free reaches the 40 mm stop at 13 ms and seats at 24 ms. Middle: the box pressure from 1.80 bar to 1.52 bar, inside the shaded band of the 0D model driven by the lift of the run with discharge coefficients 0.6 to 1.0, near its upper edge after 30 ms. Bottom: the force of the flow on the plate falls from 39 kN per metre to about 28 kN while the spring force rises to 39 kN at the largest lift; a short peak of the flow force as the plate lands, then both near 25 kN per metre while the plate simmers on its seat." width="800" height="840">
+
+**The run.** The plate leaves its seat in the first step, rises to
+27.4 mm at 17 ms and strikes the seat again at 28.8 ms at 2.8 m/s. It
+never reaches its 40 mm stop: with the plate open the pressure under it
+falls from the box pressure over the vent to the ambient one at the
+edges of the lands, so the gas pushes with 28 to 32 kN per metre, not
+with the (p_box − p_out) · 0.5 m = 33 to 39 kN per metre of a closed
+plate. An own 0D model with the full box pressure on the plate (dashed,
+`tools/plot/relief_valve_0d.py`) strikes the stop at 13 ms. The gas
+cushion under the landing plate gives a short peak of the force before
+the impact. After that the box is only a little above the set pressure;
+the plate lifts twice more, 7 mm at 40 ms and 1 mm at 64 ms, and then
+simmers on its seat with small bounces (21 impacts), the seal closing and opening, and
+the box ends at 1.521 bar, 0.5 % above the set pressure, as a relief
+valve that has done its work. The same 0D model, driven by the lift of
+the run instead of its own plate, gives a band for the box pressure
+with discharge coefficients of the curtain from 0.6 to 1.0: the run
+stays inside it (an effective coefficient of 0.64 to 0.72, the range of
+a sharp-edged orifice). The mass of every step closes to 2 · 10⁻⁶ (the
+outer tolerance is 10⁻⁶), the work ledger of the plate to 1.6 · 10⁻¹⁰ J.
+
+<img src="../figures/gallery/relief_valve_flow_pressure.png" alt="The gauge pressure across the valve at 12 ms, lift 22.3 mm, from minus 12 to plus 78 kPa: the box below the roof at about 70 kPa (dark red), a sharp fall at the two upper corners of the vent where the gas turns into the gap, about 10 kPa (cyan) in the gap over the seat lands and near ambient above the plate, with small low-pressure spots at the outer edges of the plate where the jets separate." width="800" height="278">
+
+**Limits of stage RV2.** A demonstration, not validated against
+measurements (the case is a smoke test; the hydrogen case is a hero
+case, maintainer's card 9). One body that translates, on one rank and
+the CPU; morphing only (cell layering for long lifts is MS1b, hinged
+bodies later); the coupling is explicit, with no iteration inside the
+step and no added-mass stabiliser, so liquids and light bodies wait for
+MS2. The seal is a set of faces switched to walls; heat still conducts
+across them and there is no leak flow. The flow force jitters by about
+±2 kN per metre while the plate simmers (the coarse mesh in the 1 mm
+gap and the acoustic Courant number of 23 of the 20 µs step); the
+plate's motion does not show it. The body's ledger is its own; it does
+not join the flow's energy ledger yet.
+
+Reproduce (about 4 000 time steps, 25 to 45 minutes on 4 cores):
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/relief_valve_cold_blowdown.toml --out output/relief_valve_cold_blowdown
+python3 -m tools.plot.relief_valve_flow docs/figures/gallery output/relief_valve_cold_blowdown
+python3 tools/plot/relief_valve_0d.py --lift output/relief_valve_cold_blowdown/body_relief_plate.csv
+```
+
+or check the whole feature with one command:
+
+```sh
+python3 tools/check/relief_valve_flow.py
+```
+
+Recipe: [419](../recipes/moving-solids.md#relief-valve-flow).

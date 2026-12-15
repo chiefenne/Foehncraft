@@ -133,9 +133,9 @@ fn case2_isothermal_enclosure() {
         check_ledger(&sol);
         let scale = 4.0 * SIGMA * t.powi(4);
         let (mut z2, mut rel) = (0.0, 0.0);
-        for c in 0..m.n_cells {
+        for (c, k) in kappa.iter().enumerate().take(m.n_cells) {
             z2 += (sol.source[c] / sol.source_error[c]).powi(2);
-            rel += sol.source[c].abs() / (scale * kappa[c]);
+            rel += sol.source[c].abs() / (scale * k);
         }
         let n = m.n_cells as f64;
         eprintln!(

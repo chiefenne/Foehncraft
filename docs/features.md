@@ -613,8 +613,25 @@ validated range, one mesh only, …) in its report and its JSON result.
   spring-curve`). Checked against the free and damped oscillator, the
   pop-off at the preload under a pressure ramp (to 10⁻¹² s), impacts,
   Coulomb stick-slip and the closed forms of conical springs
-  ([gallery 417](gallery/moving-solids.md#relief-valve-body)). The flow's
-  force, the mesh motion and the closure gap follow with RV2.
+  ([gallery 417](gallery/moving-solids.md#relief-valve-body)).
+- **A body moved by the flow (L52, relief valve stage RV2, MS1 and MS3 in
+  part, D286 to D288).** The same body in a flow case: `[[bodies]]
+  boundary` names its wall, `[mesh_motion] body` lets it move the mesh.
+  The pressure and shear of the gas on its faces drive it (explicit
+  coupling: the force of the step before; a body lighter than the fluid it
+  moves is refused, MOV010, and warned about below three times it,
+  MOV011). The mesh follows by morphing with a rigid zone: weights of the
+  Laplace equation on the mesh edges (`harmonic`), a distance blend or
+  inverse distance weighting, computed once; the nodes of walls and
+  outlets hold still, those of symmetry planes slide; the three compared
+  on the blowdown mesh. `[[mesh_motion.seal]]` makes interior faces walls
+  while the body sits on its seat (no flux, the cells across left out of
+  each other's gradients), opened by the lift-off. `body_<name>.csv`, the
+  body's summary in `result.json`, events in the log, bitwise restart with
+  the body's state; one body that translates, one rank, the CPU. The
+  cold blowdown of a box through a relief plate is checked against an own
+  0D model ([gallery 419](gallery/moving-solids.md#relief-valve-flow)); a
+  demonstration, not validated against measurements.
 - **Rotating machinery.** The moving reference frame (steady and transient
   frozen rotor), the sliding mesh by conformal stepping and by imprinting
   the interface in every step, several rotors at their own speeds,

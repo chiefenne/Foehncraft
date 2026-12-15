@@ -9,6 +9,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | engine-motion-bundle | [Move the mesh with a motion bundle of the mesher, and replay a bundle without flow](#engine-motion-bundle) |
 | engine-epoch-handover | [Run through the events of a motion bundle: the hand-over between epoch meshes](#engine-epoch-handover) |
 | 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
+| 419 | [Let the flow move a body on its spring: morphing, seal and the plate's force](#relief-valve-flow) |
 
 ---
 
@@ -438,3 +439,90 @@ python3 tools/check/relief_valve_body.py
 ```
 
 Gallery: [417](../gallery/moving-solids.md#relief-valve-body).
+
+---
+
+<a id="relief-valve-flow"></a>
+## 419. Let the flow move a body on its spring: morphing, seal and the plate's force
+
+**Put the body in the flow case.** The `[[bodies]]` section is the one of
+a body case ([recipe 417](#relief-valve-body)), with `boundary`, the wall
+of the mesh that is the body, and without `[bodies.load]` (the flow is the
+load; a case load still adds to it). `[mesh_motion] body` names it; the
+mesh file holds the body on its seat:
+
+```toml
+[[bodies]]
+name = "relief_plate"
+boundary = "plate"           # the wall of the mesh that is the body
+axis = [0.0, 1.0, 0.0]       # it lifts along y
+mass = 20.0                  # kg; per metre of depth in a 2D case
+lift = [0.0, 0.04]           # seat, stop (m)
+restitution = 0.3
+
+[[bodies.springs]]
+name = "main"
+type = "linear"
+k = 5.0e5
+preload = 2.5e4
+
+[mesh_motion]
+body = "relief_plate"
+morphing = "harmonic"        # or "distance", "idw"
+rigid = 0.005                # m: nodes this close to the body move with it
+
+[[mesh_motion.seal]]         # interior faces that are walls while the body is seated
+lower = [0.5499, 0.85, -1.0]
+upper = [0.5501, 0.851, 1.0]
+[[mesh_motion.seal]]
+lower = [1.0499, 0.85, -1.0]
+upper = [1.0501, 0.851, 1.0]
+```
+
+**Mesh the gap.** Give the gap between the body and its seat at least two
+cells across, and make the seal a line of faces across the gap: each
+`[[mesh_motion.seal]]` box catches the interior faces whose centroid lies
+in it (in 2D one box on each side of the vent, in 3D a ring of faces).
+The gas inside the seal starts at the pressure of the box. While the body
+sits on its seat (not latched) those faces carry no flow and the cells on
+their two sides do not see each other in their gradients, as at a wall;
+the seal opens with the lift-off. Keep `pressure_gradient` at its default
+(least squares): the seal refuses the Gauss gradient.
+
+**Choose the morphing.** The nodes of every boundary but the body and the
+symmetry planes hold still; those of the symmetry planes along the axis
+(the side planes of a 2D case) slide. `harmonic` (Laplace equation on the
+mesh edges) is the default and scales to large meshes; `distance` and
+`idw` are explicit. The gallery entry compares them on the blowdown mesh
+at the stop: none folds a face there, harmonic folds the first face at a
+lift 60 times the gap, the other two at 80. For a longer travel the mesh
+needs cell layers (stage MS1b). A run stops with GEN001 when a face folds.
+
+**Run it** like any time-dependent flow; the body adds `body_<name>.csv`
+(time, lift, velocity, acceleration, the flow force, the spring force,
+the mode and whether the seal is closed) and its summary in
+`result.json` (`solves[0].transient.mesh_motion.body`: lift, largest lift,
+events, impacts, ledger, seal faces); the log names every event:
+
+```sh
+foehn flow examples/cases/flow/relief_valve_cold_blowdown.toml --out output/relief_valve_cold_blowdown
+```
+
+**Time step and mass.** The coupling is explicit: the body moves with the
+force of the step before. That is stable for a body much heavier than the
+fluid it pushes; the case is refused (MOV010) when the added mass of the
+fluid (ρ π r² per metre for a plate of half-width r in 2D) is larger than
+the body and warned about (MOV011) above a third of it. Resolve the
+fastest motion of the body with the time step: the plate of the
+blowdown moves at most a few millimetres per hundred steps.
+
+**Limits of this version.** One body that translates, one rank, the
+CPU; a restart continues bit for bit with the body's state in the file.
+
+**Check the whole feature with one command:**
+
+```sh
+python3 tools/check/relief_valve_flow.py
+```
+
+Gallery: [419](../gallery/moving-solids.md#relief-valve-flow).

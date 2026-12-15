@@ -149,7 +149,7 @@ pub struct MeshMotionSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle: Option<PathBuf>,
     /// The `[[bodies]]` entry whose motion the mesh follows (relief valve
-    /// stage RV2, [`crate::valve`]): the body is moved by the flow, and
+    /// stage RV2, `docs/cases/bodies.md`): the body is moved by the flow, and
     /// the nodes follow it by morphing with a rigid zone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
@@ -607,10 +607,14 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         return crate::valve::validate(case);
     };
     let fail = |msg: String| -> Result<()> { Err(config_error(msg, "mesh_motion")) };
-    let given = [m.displacement.is_some(), m.bundle.is_some(), m.body.is_some()]
-        .iter()
-        .filter(|&&g| g)
-        .count();
+    let given = [
+        m.displacement.is_some(),
+        m.bundle.is_some(),
+        m.body.is_some(),
+    ]
+    .iter()
+    .filter(|&&g| g)
+    .count();
     if given > 1 {
         return fail(
             "[mesh_motion] has more than one of `displacement`, `bundle` and `body`: the nodes \

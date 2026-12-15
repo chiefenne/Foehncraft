@@ -4317,6 +4317,31 @@ gaps = [
 ]
 
 [[feature]]
+id = "structure.body_flow"
+area = "Structures"
+title = "A body on its spring law moved by the flow, with mesh morphing and a seal (relief valve stage RV2, MS1, MS3)"
+switch = "[[bodies]] boundary with [mesh_motion] body, morphing, rigid, [[mesh_motion.seal]] in a flow case"
+decisions = ["D286", "D287", "D288"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/valve.rs::sealed_gradients_stay_exact_for_linear_fields", what = "least-squares weights without the cell across each seal face (Sherman-Morrison) give the exact gradient of a linear field in every cell, to 1e-8; the dropped entries are zero" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/valve.rs::morphing_weights_are_bounded_and_keep_cells_positive", what = "harmonic, distance and inverse-distance weights: 1 on the body, 0 on the fixed boundaries, in [0, 1]; no folded face and positive volumes with the plate at its 40 mm stop" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/valve.rs::morphing_benchmark_at_full_lift", what = "morphing benchmark on the blowdown mesh at the stop: smallest volume ratio, largest non-orthogonality, first lift with a folded face for the three methods" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/relief_valve.rs::plate_lifts_off_with_its_net_force", what = "the plate leaves its seat in the first step with the acceleration of (p_box - p_out) 0.5 m minus the preload: lift after 10 steps between 0.7 and 1.0 of 1/2 a t^2" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/relief_valve.rs::closed_seal_holds_the_box", what = "a preload above the pressure force: the plate stays seated and the closed seal lets no gas out (below 1e-9 kg/s)" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/relief_valve.rs::moving_body_restart_continues_bit_identically", what = "a run continued from its restart file (with the body's state) ends bit for bit as the run without a stop" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/relief_valve.rs::moving_body_settings_are_checked", what = "MOV010 for an unknown body, a seal box with no face, the Gauss gradient with a seal, a body lighter than the fluid it moves" },
+  { kind = "consistency", case = "relief_valve_cold_blowdown", what = "cold blowdown of a 1.8 bar box through the plate, 80 ms: force at the seat (p_box - p_out) 0.5 m exact, lift-off in the first step, largest lift 27.4 mm, seat strike at 28.8 ms, the box ends 0.5 % above the set pressure; box pressure inside the band of an own 0D model driven by the lift of the run (discharge coefficient 0.6 to 1.0) from 10 ms on; mass of every step to 2e-6, body ledger 1.6e-10 J (tools/check/relief_valve_flow.py)", doc = "docs/gallery/moving-solids.md#relief-valve-flow" },
+]
+gaps = [
+  "a demonstration, not validated: no measurement of a spring relief valve is compared (owner decision, RV card 9); the 0D band is an own model with a range of discharge coefficients",
+  "explicit staggered coupling: the body moves with the flow force of the step before; no coupling inside the step (Aitken, IQN-ILS) and no added-mass stabiliser, so liquids and light bodies are refused (MOV010)",
+  "morphing only: one body that translates; cell layering for long lifts (MS1b), immersed moving bodies (MS1c) and hinged bodies in the flow not yet",
+  "one rank and the CPU only",
+  "the seal is a set of interior faces switched to walls while the body is seated; heat still conducts across them; no minimum gap with a leak flow",
+  "the body's work ledger is its own; it does not join the flow's mechanical-energy account (D119) yet",
+]
+
+[[feature]]
 id = "multiphase.vof"
 area = "Multiphase"
 title = "Two fluids by the volume of fluid: THINC, CICSAM, balanced gravity and surface tension (L3, MP1, D293)"

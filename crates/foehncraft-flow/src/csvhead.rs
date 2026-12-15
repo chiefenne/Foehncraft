@@ -1318,7 +1318,12 @@ const BODY: &[Rule] = &[
         "body",
     ),
     ("spring_force", "N", "Force of the spring law", "body"),
-    ("mode", "", "How the body is held (free, seated, at-stop, stuck)", "body"),
+    (
+        "mode",
+        "",
+        "How the body is held (free, seated, at-stop, stuck)",
+        "body",
+    ),
     ("sealed", "-", "Seal closed (1) or open (0)", "body"),
 ];
 

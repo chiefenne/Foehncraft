@@ -60,18 +60,18 @@
 //! (the seat) and w_n ∈ [0, 1] the weight of the node, computed once
 //! before the run. Nodes of the body's faces and nodes within `rigid` of
 //! them (and closer to the body than to a fixed boundary) take w = 1 and
-//! move rigidly; nodes of a boundary that would sweep a volume when moved
-//! along a (a face with a normal that is not perpendicular to a, other
-//! than the body's) take w = 0; nodes of boundaries along a (a symmetry
-//! plane, the side of a channel) slide along them. The other nodes take
-//! the weight of the method:
+//! move rigidly; nodes of the other boundaries take w = 0, but those of
+//! symmetry planes, slip walls and wedges along a (the side planes of a
+//! 2D case), which slide along them. A wall along a holds its nodes too:
+//! sliding, the nodes of a short wall (the side of the vent under a plate)
+//! would pass its fixed end and fold its faces. The other nodes take the
+//! weight of the method:
 //!
-//! - `harmonic` (default): the discrete Laplace equation on the edges of
-//!   the faces, Σ_j k_ij (w_i − w_j) = 0 with k_ij = 1/|x_i − x_j|, solved
-//!   with a conjugate gradient method; short edges are stiff, so small
-//!   cells keep their shape and the large ones take the stretch (harmonic
-//!   coordinates of computer graphics, Joshi et al. 2007, on the mesh
-//!   graph);
+//! - `harmonic` (default): the discrete Laplace equation on the edges of the faces,
+//!   Σ_j k_ij (w_i − w_j) = 0 with k_ij = 1/|x_i − x_j|, solved with a
+//!   conjugate gradient method; short edges are stiff, so small cells keep
+//!   their shape and the large ones take the stretch (harmonic coordinates
+//!   of computer graphics, Joshi et al. 2007, on the mesh graph);
 //! - `distance`: w = s(d_f / (d_f + d_b)) with d_b the distance to the
 //!   rigid zone, d_f that to the fixed nodes and s the smoothstep 3s² −
 //!   2s³ (explicit blending of the classical morphing tools);
@@ -173,13 +173,14 @@ fn config(msg: impl Into<String>, key: &str) -> anyhow::Error {
 fn compiler(env: &Env) -> impl Fn(&str, &str) -> Result<ForceFn, foehncraft_structure::Error> + '_ {
     let env = env.with_fields(vec!["v".into()]);
     move |key: &str, src: &str| {
-        let p = expr::compile(src, &env, Vars::X.with(Vars::T).with(Vars::FIELDS), key)
-            .map_err(|e| {
+        let p = expr::compile(src, &env, Vars::X.with(Vars::T).with(Vars::FIELDS), key).map_err(
+            |e| {
                 foehncraft_structure::Error::new(
                     foehncraft_structure::codes::BODY,
                     format!("{key}: {e:#}"),
                 )
-            })?;
+            },
+        )?;
         let p = Arc::new(p);
         let f: ForceFn = Arc::new(move |x, v, t| p.eval_vars(&[x, 0.0, 0.0, t, v]));
         Ok(f)
@@ -211,9 +212,11 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                 "bodies",
             ));
         }
-        if case.mesh_motion.as_ref().is_some_and(|m| {
-            !m.seal.is_empty() || m.morphing.is_some() || m.rigid.is_some()
-        }) {
+        if case
+            .mesh_motion
+            .as_ref()
+            .is_some_and(|m| !m.seal.is_empty() || m.morphing.is_some() || m.rigid.is_some())
+        {
             return Err(config(
                 "[mesh_motion]: `morphing`, `rigid` and `seal` go with `body`",
                 "mesh_motion",
@@ -270,11 +273,16 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             "mesh_motion.rigid",
         ));
     }
-    if case
-        .mesh_motion
-        .as_ref()
-        .is_some_and(|m| m.seal.iter().any(|s| (0..3).any(|k| !(s.lower[k] <= s.upper[k]))))
-    {
+    if case.mesh_motion.as_ref().is_some_and(|m| {
+        m.seal.iter().any(|s| {
+            (0..3).any(|k| {
+                !matches!(
+                    s.lower[k].partial_cmp(&s.upper[k]),
+                    Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+                )
+            })
+        })
+    }) {
         return Err(config(
             "[mesh_motion.seal]: `lower` must not lie above `upper` in any direction",
             "mesh_motion.seal",
@@ -294,7 +302,10 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             "run.backend",
         ));
     }
-    if case.mesh_motion.as_ref().is_some_and(|m| !m.seal.is_empty())
+    if case
+        .mesh_motion
+        .as_ref()
+        .is_some_and(|m| !m.seal.is_empty())
         && case.solver.pressure_gradient == crate::simplec::PressureGradient::Gauss
     {
         return Err(config(
@@ -361,9 +372,15 @@ fn distances(points: &[[f64; 3]], to: &[usize]) -> Vec<f64> {
         .collect()
 }
 
-fn roles(mesh: &Mesh, geo: &Geometry, body_faces: &[usize], axis: [f64; 3], rigid: f64) -> Roles {
+fn roles(
+    mesh: &Mesh,
+    geo: &Geometry,
+    body_faces: &[usize],
+    axis: [f64; 3],
+    rigid: f64,
+    slide: &[String],
+) -> Roles {
     let np = mesh.points.len();
-    let ni = mesh.n_interior_faces();
     let mut on_body = vec![false; np];
     for &f in body_faces {
         for &n in mesh.face(f) {
@@ -371,16 +388,27 @@ fn roles(mesh: &Mesh, geo: &Geometry, body_faces: &[usize], axis: [f64; 3], rigi
         }
     }
     let is_body: std::collections::HashSet<usize> = body_faces.iter().copied().collect();
+    // the nodes of every boundary other than the body hold still, but
+    // those of the symmetry-like planes along the axis (the side planes of
+    // a 2D case): they slide. A wall along the axis holds its nodes too:
+    // sliding, the nodes of a short wall (the side of a vent) would pass
+    // its fixed end and fold its faces.
     let mut fixed = vec![false; np];
-    for f in ni..mesh.n_faces() {
-        if is_body.contains(&f) {
-            continue;
-        }
-        let (n, _) = geo.normal_area(f);
-        let along = (n[0] * axis[0] + n[1] * axis[1] + n[2] * axis[2]).abs();
-        if along > 1e-6 {
-            for &p in mesh.face(f) {
-                fixed[p as usize] = true;
+    for p in &mesh.boundaries {
+        let slides = slide.contains(&p.name);
+        for f in p.range() {
+            if is_body.contains(&f) {
+                continue;
+            }
+            if slides {
+                let (n, _) = geo.normal_area(f);
+                let along = (n[0] * axis[0] + n[1] * axis[1] + n[2] * axis[2]).abs();
+                if along <= 1e-6 {
+                    continue;
+                }
+            }
+            for &q in mesh.face(f) {
+                fixed[q as usize] = true;
             }
         }
     }
@@ -502,9 +530,9 @@ fn harmonic(mesh: &Mesh, role: &[Role], start: &[f64]) -> Result<Vec<f64>> {
         }
         apply(&p, &mut ap);
         let pap: f64 = p.iter().zip(&ap).map(|(a, b)| a * b).exact_sum();
-        if !(pap > 0.0) {
+        if pap.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
             anyhow::bail!(
-                "[mesh_motion] morphing = \"harmonic\": a part of the mesh touches neither the \
+                "[mesh_motion] morphing: a part of the mesh touches neither the \
                  body nor a fixed boundary"
             );
         }
@@ -533,9 +561,10 @@ pub fn weights(
     body_faces: &[usize],
     axis: [f64; 3],
     rigid: f64,
+    slide: &[String],
     method: Morphing,
 ) -> Result<Vec<f64>> {
-    let r = roles(mesh, geo, body_faces, axis, rigid);
+    let r = roles(mesh, geo, body_faces, axis, rigid, slide);
     let np = mesh.points.len();
     let start: Vec<f64> = r
         .role
@@ -610,7 +639,8 @@ pub fn drop_from_least_squares(
                 continue;
             }
             let (lo, hi) = (disc.cell_ptr[c] as usize, disc.cell_ptr[c + 1] as usize);
-            let Some(j) = (lo..hi).find(|&e| foehncraft_kernels::unpack_face(disc.cell_faces[e]).0 == f)
+            let Some(j) =
+                (lo..hi).find(|&e| foehncraft_kernels::unpack_face(disc.cell_faces[e]).0 == f)
             else {
                 anyhow::bail!("seal face {f} is not a face of cell {c}");
             };
@@ -644,6 +674,16 @@ pub fn drop_from_least_squares(
         }
     }
     Ok(())
+}
+
+/// The boundaries of `case` whose nodes slide along the body's axis:
+/// the symmetry-like planes (symmetry, slip walls, wedges).
+pub fn slide_boundaries(case: &FlowCase) -> Vec<String> {
+    case.boundary
+        .iter()
+        .filter(|(_, b)| b.is_symmetry_like())
+        .map(|(n, _)| n.clone())
+        .collect()
 }
 
 /// A body that moves the mesh (stage RV2).
@@ -730,7 +770,15 @@ impl Driven {
         let axis = body.axis;
         let method = m.morphing.unwrap_or_default();
         let rigid = m.rigid.unwrap_or(0.0);
-        let weight = weights(mesh, geo, &faces, axis, rigid, method)?;
+        let weight = weights(
+            mesh,
+            geo,
+            &faces,
+            axis,
+            rigid,
+            &slide_boundaries(case),
+            method,
+        )?;
         let ni = mesh.n_interior_faces();
         let mut seal = Vec::new();
         for (i, s) in m.seal.iter().enumerate() {
@@ -739,7 +787,9 @@ impl Driven {
             seal.extend((0..ni).filter(|&f| inside(geo.face_centroid[f])));
             if seal.len() == before {
                 return Err(config(
-                    format!("[[mesh_motion.seal]] {i}: no interior face has its centroid in the box"),
+                    format!(
+                        "[[mesh_motion.seal]] {i}: no interior face has its centroid in the box"
+                    ),
                     "mesh_motion.seal",
                 ));
             }
@@ -957,8 +1007,12 @@ impl Driven {
 
     /// Takes the body's state from a restart file.
     pub fn restore(&mut self, bytes: &[u8]) -> Result<()> {
-        let v: serde_json::Value = serde_json::from_slice(bytes)
-            .map_err(|e| config(format!("restart file: the body state is no JSON: {e}"), "run.restart"))?;
+        let v: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| {
+            config(
+                format!("restart file: the body state is no JSON: {e}"),
+                "run.restart",
+            )
+        })?;
         if v.get("name").and_then(|n| n.as_str()) != Some(self.body.name.as_str()) {
             return Err(config(
                 format!(
@@ -986,16 +1040,24 @@ pub fn mode_name(m: Mode) -> &'static str {
     }
 }
 
-/// The quality of `mesh` moved by `weight` along `axis` by `shift`: the
-/// smallest cell volume ratio to the mesh file, the largest
-/// non-orthogonality (degrees) and the largest aspect ratio (the morphing
-/// benchmark of stage MS1).
-pub fn moved_quality(
-    mesh: &Mesh,
-    weight: &[f64],
-    axis: [f64; 3],
-    shift: f64,
-) -> (f64, f64, f64) {
+/// The quality of a mesh moved by the morphing (the benchmark of stage
+/// MS1).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct MovedQuality {
+    /// Smallest ratio of a cell volume to its volume in the mesh file.
+    pub volume_ratio: f64,
+    /// Largest non-orthogonality (degrees).
+    pub non_orthogonality: f64,
+    /// Largest aspect ratio.
+    pub aspect_ratio: f64,
+    /// Faces whose cell centres no longer lie on the two sides of the face
+    /// (a boundary face: its cell centre not behind it); the solver refuses
+    /// such a mesh.
+    pub folded_faces: usize,
+}
+
+/// The quality of `mesh` moved by `weight` along `axis` by `shift`.
+pub fn moved_quality(mesh: &Mesh, weight: &[f64], axis: [f64; 3], shift: f64) -> MovedQuality {
     let geo0 = Geometry::compute(mesh);
     let mut m = mesh.clone();
     for (x, w) in m.points.iter_mut().zip(weight) {
@@ -1004,11 +1066,29 @@ pub fn moved_quality(
         }
     }
     let geo = Geometry::compute(&m);
-    let ratio = (0..m.n_cells)
+    let volume_ratio = (0..m.n_cells)
         .map(|c| geo.cell_volume[c] / geo0.cell_volume[c])
         .fold(f64::INFINITY, f64::min);
+    let ni = m.n_interior_faces();
+    let folded_faces = (0..m.n_faces())
+        .filter(|&f| {
+            let p = geo.cell_centroid[m.owner[f] as usize];
+            let x = if f < ni {
+                geo.cell_centroid[m.neighbour[f] as usize]
+            } else {
+                geo.face_centroid[f]
+            };
+            let s = geo.face_area[f];
+            (x[0] - p[0]) * s[0] + (x[1] - p[1]) * s[1] + (x[2] - p[2]) * s[2] <= 0.0
+        })
+        .count();
     let (q, _) = foehncraft_mesh::quality::QualityReport::compute(&m, &geo);
-    (ratio, q.non_orthogonality.max, q.aspect_ratio.max)
+    MovedQuality {
+        volume_ratio,
+        non_orthogonality: q.non_orthogonality.max,
+        aspect_ratio: q.aspect_ratio.max,
+        folded_faces,
+    }
 }
 
 /// Takes the faces `faces` of a closed seal out of the least-squares
@@ -1029,7 +1109,8 @@ mod tests {
     use super::*;
 
     fn blowdown() -> FlowCase {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/flow");
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/flow");
         let text = std::fs::read_to_string(dir.join("relief_valve_cold_blowdown.toml")).unwrap();
         FlowCase::from_toml(&text, &dir).unwrap()
     }
@@ -1043,10 +1124,20 @@ mod tests {
         let (mesh, geo, _) = crate::case::mesh_for(&case, None).unwrap();
         let faces = boundary_faces(&mesh, "plate").unwrap();
         let axis = [0.0, 1.0, 0.0];
-        let r = roles(&mesh, &geo, &faces, axis, 0.005);
+        let slide = slide_boundaries(&case);
+        let r = roles(&mesh, &geo, &faces, axis, 0.005, &slide);
         assert!(!r.body_nodes.is_empty() && !r.fixed_nodes.is_empty());
         for m in Morphing::ALL {
-            let w = weights(&mesh, &geo, &faces, axis, 0.005, m).unwrap();
+            let w = weights(
+                &mesh,
+                &geo,
+                &faces,
+                axis,
+                0.005,
+                &slide_boundaries(&case),
+                m,
+            )
+            .unwrap();
             for &i in &r.body_nodes {
                 assert_eq!(w[i], 1.0, "{}: body node {i}", m.name());
             }
@@ -1058,8 +1149,53 @@ mod tests {
                 "{}: a weight outside [0, 1]",
                 m.name()
             );
-            let (ratio, _, _) = moved_quality(&mesh, &w, axis, 0.04);
-            assert!(ratio > 0.0, "{}: a cell turned over at the stop ({ratio})", m.name());
+            let q = moved_quality(&mesh, &w, axis, 0.04);
+            assert!(
+                q.volume_ratio > 0.0 && q.folded_faces == 0,
+                "{}: a cell turned over at the stop ({q:?})",
+                m.name()
+            );
+        }
+    }
+
+    /// The benchmark of the morphing methods (graphics rule of the
+    /// project): the mesh of the blowdown case with the plate at its stop,
+    /// 40 mm up from a 1 mm gap, and the first lift (in steps of 10 mm, up
+    /// to 100 mm) at which a face folds. Prints one `BENCH` line per method
+    /// (the check script reads them); the default method keeps every face
+    /// and a tenth of every cell volume at the stop.
+    #[test]
+    fn morphing_benchmark_at_full_lift() {
+        let case = blowdown();
+        let (mesh, geo, _) = crate::case::mesh_for(&case, None).unwrap();
+        let faces = boundary_faces(&mesh, "plate").unwrap();
+        let axis = [0.0, 1.0, 0.0];
+        let slide = slide_boundaries(&case);
+        let q0 = moved_quality(&mesh, &vec![0.0; mesh.points.len()], axis, 0.0);
+        println!(
+            "BENCH mesh-file ratio 1.0000 nonorth {:.2} aspect {:.1} folds-at none seconds 0.000",
+            q0.non_orthogonality, q0.aspect_ratio
+        );
+        for m in Morphing::ALL {
+            let t = std::time::Instant::now();
+            let w = weights(&mesh, &geo, &faces, axis, 0.005, &slide, m).unwrap();
+            let secs = t.elapsed().as_secs_f64();
+            let q = moved_quality(&mesh, &w, axis, 0.04);
+            let folds = (1..=10)
+                .map(|i| 0.01 * f64::from(i))
+                .find(|&s| moved_quality(&mesh, &w, axis, s).folded_faces > 0)
+                .map_or("none".to_string(), |s| format!("{:.0}mm", s * 1e3));
+            println!(
+                "BENCH {} ratio {:.4} nonorth {:.2} aspect {:.1} folds-at {folds} seconds {secs:.3}",
+                m.name(),
+                q.volume_ratio,
+                q.non_orthogonality,
+                q.aspect_ratio
+            );
+            if m == Morphing::default() {
+                assert_eq!(q.folded_faces, 0, "{}: folded faces at the stop", m.name());
+                assert!(q.volume_ratio > 0.1, "{}: {q:?}", m.name());
+            }
         }
     }
 

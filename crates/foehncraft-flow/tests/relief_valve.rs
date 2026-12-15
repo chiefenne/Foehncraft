@@ -83,11 +83,7 @@ fn plate_lifts_off_with_its_net_force() {
         "lift {} against {ideal}",
         b.lift
     );
-    assert!(
-        b.events.iter().any(|e| e.1 == "lift-off"),
-        "{:?}",
-        b.events
-    );
+    assert!(b.events.iter().any(|e| e.1 == "lift-off"), "{:?}", b.events);
     assert_eq!(b.seal_faces, 4);
 }
 
@@ -126,8 +122,8 @@ fn moving_body_settings_are_checked() {
         ),
         (
             "seal_misses",
-            "lower = [0.5499, 0.85, -1.0]",
-            "lower = [5.0, 5.0, -1.0]",
+            "lower = [0.5499, 0.85, -1.0]\nupper = [0.5501, 0.851, 1.0]",
+            "lower = [5.0, 5.0, -1.0]\nupper = [5.1, 5.1, 1.0]",
             "no interior face",
         ),
         (
@@ -173,7 +169,8 @@ fn moving_body_restart_continues_bit_identically() {
     );
     let rep = run(&parse(&cont), "valve", &db, |_| {}).unwrap();
     assert!(
-        std::fs::read(da.join("restart.h5")).unwrap() == std::fs::read(db.join("restart.h5")).unwrap(),
+        std::fs::read(da.join("restart.h5")).unwrap()
+            == std::fs::read(db.join("restart.h5")).unwrap(),
         "restart.h5 of the continued run differs"
     );
     let (a, b) = (body(&full), body(&rep));

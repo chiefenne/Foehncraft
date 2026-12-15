@@ -185,6 +185,9 @@ FLOW = {
         "sajben_diffuser",
         # an under-expanded jet started from still air (step 33, stages AS9a and AS9b; thirteen minutes)
         "underexpanded_jet_start",
+        # a relief plate moved by the flow vents a box (relief valve stage RV2;
+        # 4000 time steps, 15 to 30 minutes)
+        "relief_valve_cold_blowdown",
         # the reacting staged furnace with radiation, WSGG of the local
         # composition (step 35, BFB-3; 4000 iterations, about ten minutes)
         "furnace_staged_reacting_radiation",

@@ -3186,6 +3186,23 @@
    "range": {}
   },
   {
+   "id": "structure.body_flow",
+   "title": "A body on its spring law moved by the flow, with mesh morphing and a seal (relief valve stage RV2, MS1, MS3)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "a demonstration, not validated: no measurement of a spring relief valve is compared (owner decision, RV card 9); the 0D band is an own model with a range of discharge coefficients",
+    "explicit staggered coupling: the body moves with the flow force of the step before; no coupling inside the step (Aitken, IQN-ILS) and no added-mass stabiliser, so liquids and light bodies are refused (MOV010)",
+    "morphing only: one body that translates; cell layering for long lifts (MS1b), immersed moving bodies (MS1c) and hinged bodies in the flow not yet",
+    "one rank and the CPU only",
+    "the seal is a set of interior faces switched to walls while the body is seated; heat still conducts across them; no minimum gap with a leak flow",
+    "the body's work ledger is its own; it does not join the flow's mechanical-energy account (D119) yet"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.vof",
    "title": "Two fluids by the volume of fluid: THINC, CICSAM, balanced gravity and surface tension (L3, MP1, D293)",
    "grade": "partial",

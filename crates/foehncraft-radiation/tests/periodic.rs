@@ -229,15 +229,15 @@ fn grey_gas_in_radiative_equilibrium_between_periodic_sides() {
         };
         let sol = d.solve(&t, &vec![kappa; m.n_cells], &w, &s).unwrap();
         check_ledger(&sol);
-        for c in 0..m.n_cells {
+        for (c, e) in eb.iter_mut().enumerate().take(m.n_cells) {
             let absorbed = sol.absorbed[c] as f64 * sol.quantum;
-            eb[c] = absorbed / (4.0 * kappa * g.cell_volume[c]);
+            *e = absorbed / (4.0 * kappa * g.cell_volume[c]);
         }
         if call >= calls - keep {
             let (p, _, a) = net_power(&m, &g, &sol, "xmax");
             q_mean += p / a / keep as f64;
-            for c in 0..m.n_cells {
-                eb_mean[c] += eb[c] / keep as f64;
+            for (mean, e) in eb_mean.iter_mut().zip(&eb).take(m.n_cells) {
+                *mean += e / keep as f64;
             }
         }
     }
@@ -254,10 +254,10 @@ fn grey_gas_in_radiative_equilibrium_between_periodic_sides() {
     for i in 0..n {
         let exact: f64 = phi[i * per..(i + 1) * per].iter().sum::<f64>() / per as f64;
         let (mut s, mut k) = (0.0, 0);
-        for c in 0..m.n_cells {
+        for (c, mean) in eb_mean.iter().enumerate().take(m.n_cells) {
             let x = g.cell_centroid[c][0];
             if x > i as f64 * l / n as f64 && x < (i + 1) as f64 * l / n as f64 {
-                s += (eb_mean[c] - e2) / (e1 - e2);
+                s += (mean - e2) / (e1 - e2);
                 k += 1;
             }
         }
