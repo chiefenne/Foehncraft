@@ -44,6 +44,7 @@ case's `[constants]` and `[tables]`.
 | `expression`: `force` | F(x, v, t) |
 | `damper`: `damping` | F = c v |
 | `friction`: `force` | Coulomb friction force; the body sticks while the other forces stay below it, on the seat too |
+| `mass`, `mass_share` | elastic elements: the spring's own mass (kg; per metre depth in 2D) and the share of it that moves with the body (0 to 1; default 1/3 by Rayleigh's method for coils that deflect evenly; a `conical` spring computes its own share from its coils, about 0.42 for a 2:1 cone on its large end). The body is accelerated by `mass` plus the moving shares, and half of the springs' weight rests on it under `gravity` (a real mass-spring-damper, RV4). Not for elements with a `gap` (they are not attached until they touch), not inside a series stack, not on a hinged body |
 | `[bodies.spring_law]` | `parallel = [...]` or `series = [...]` of element names and nested lists; default all elements in parallel; a series stack holds elastic elements only |
 
 Errors are `BOD001` with the key named (`foehn diag codes`).

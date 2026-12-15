@@ -141,6 +141,10 @@ FLOW = {
         "compressible_piston_shock", "compressible_piston_expansion", "vessel_emptying_nozzle",
         # a relief plate moved by the flow (relief valve stage RV2): its first 2 of 80 ms
         "relief_valve_cold_blowdown",
+        # lean hydrogen burns by its flame speed (relief valve stages RV4 and
+        # RV5): the closed box, its first 10 of 120 ms, and the vented
+        # container, its first 5 of 250 ms (the gallery has the whole runs)
+        "hydrogen_deflagration_closed_box", "hydrogen_container_relief_valve",
         "ranks_run_wedge_mach2",
         "real_gas_shock_tube_co2", "real_gas_nozzle_co2", "real_gas_nozzle_plane_co2",
         # species and reacting flows in the all-speed form (stage AS7)
@@ -283,6 +287,14 @@ EXPECTED_EXIT = {F + "cylinder_steady_diagnosis.toml": 3}
 # 3000 of the gallery run); any other failed check still fails the step.
 ALLOWED_FAILURE = {
     F + "supersonic_hydrogen_burrows_kurkov.toml": "net mass flow out of the domain",
+    # the vented hydrogen container (relief valve stage RV5): 10 outer
+    # iterations per step do not converge the continuity of every step
+    # (-5.7e-4 of the largest boundary flow in its last step; 20 iterations
+    # make the jet at the vent edge unstable)
+    F + "hydrogen_container_relief_valve.toml": "net mass flow out of the domain",
+    # the closed hydrogen box cut at 10 ms, while its flame burns fastest:
+    # the continuity of that step is 1.8e-6 (the whole run ends below 1e-6)
+    F + "hydrogen_deflagration_closed_box.toml": "net mass flow out of the domain",
 }
 # Extra arguments of a case in CI: the ECN Spray G run (1.2 ms, about 30
 # minutes on 4 threads) and the Spray A run (0.6 ms, about 30 minutes on 2
@@ -310,6 +322,10 @@ ARGS = {
     F + "hydrogen_air_contact.toml": ["--set", "time.end_time=0.005"],
     # the relief plate moved by the flow (RV2): its first 2 of 80 ms (100 of 4000 steps, under a minute)
     F + "relief_valve_cold_blowdown.toml": ["--set", "time.end_time=0.002", "--set", "output.fields_times=[]"],
+    # the hydrogen deflagrations (RV4, RV5): the closed box's first 10 of 120 ms
+    # (200 steps) and the container's first 5 of 250 ms (50 steps), each under a minute
+    F + "hydrogen_deflagration_closed_box.toml": ["--set", "time.end_time=0.01", "--set", "output.fields_times=[]"],
+    F + "hydrogen_container_relief_valve.toml": ["--set", "time.end_time=0.005"],
     # the hydrogen jet flame with a table (H2): 500 of its 3000 iterations, 40 s
     F + "jet_flame_hydrogen_table.toml": ["--set", "solver.max_iterations=500"],
     # the finite-rate hydrogen jets (H3): 200 of their 3000 iterations, about 3 minutes each

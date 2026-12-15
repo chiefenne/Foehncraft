@@ -150,6 +150,9 @@ pub enum Interaction {
     Table,
     /// The partially stirred reactor (stage H3, D361).
     Pasr,
+    /// A premixed hydrogen deflagration by its burning speed (relief
+    /// valve plan, stage RV4): `[chemistry.deflagration]`.
+    FlameSpeed,
 }
 
 impl Interaction {
@@ -161,6 +164,7 @@ impl Interaction {
             Self::Edm => "edm",
             Self::Table => "table",
             Self::Pasr => "pasr",
+            Self::FlameSpeed => "flame-speed",
         }
     }
 }

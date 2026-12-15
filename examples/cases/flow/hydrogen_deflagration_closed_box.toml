@@ -1,0 +1,144 @@
+# A lean hydrogen deflagration in a closed box (relief valve plan, stage
+# RV4): the flame-speed closure in the all-speed form.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/hydrogen_deflagration_closed_box.toml
+#   python3 -m tools.plot.deflagration_vessel_exact runs/hydrogen_deflagration_closed_box
+#
+# A closed, rigid, adiabatic 1 m x 1 m box (2D) holds 20 vol% hydrogen in
+# air at 300 K and 1 bar. A burnt kernel of 5 cm radius at (0.3 m,
+# 0.35 m) ignites it. The flame is far thinner than the 2 cm cells, so it burns by
+# its speed (`interaction = "flame-speed"`): the one step H2 + 1/2 O2 ->
+# H2O at the rate rho_u S |grad c| (Y_F,u - Y_F,b), S the laminar speed of
+# the fresh gas (which the rising pressure heats and compresses) times the
+# leading-point factor of lean hydrogen and the Darrieus-Landau wrinkling
+# of a growing flame. The model constants are tuned values: this case
+# checks the code (the end state), not the physics of the flame.
+#
+# The check: the box keeps its mass, volume and internal energy, so once
+# all the hydrogen has burnt the mean pressure is the adiabatic isochoric
+# complete combustion pressure (AICC) of the mixture with the solver's
+# species data: `tools/plot/deflagration_vessel_exact.py` computes it
+# (6.65 bar, 2237 K) and compares.
+
+case_format = "0.7"
+
+[constants]
+p0 = 1.0e5
+t0 = 300.0
+# 20 vol% H2 in air (21 % O2, 79 % N2)
+y_H2 = 0.017168
+y_O2 = 0.228915
+y_H2O = 0.0
+# the burnt kernel: all the hydrogen turned to water
+yb_H2O = 0.153418
+yb_O2 = 0.092653
+tb = 1900.0
+
+# the burnt kernel in the start fields below: 1 inside, 0 outside, a 1 cm
+# wide edge, 0.5*(1 - tanh((r - 0.05)/0.01)) with r the distance from the
+# ignition point (0.3, 0.35)
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 1.0, 0.02]
+cells = [50, 50, 1]
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas; the mixture of species replaces its molar mass, c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[energy]
+initial = "t0 + (tb - t0)*(0.5*(1 - tanh((sqrt((x - 0.3)^2 + (y - 0.35)^2) - 0.05)/0.01)))"
+density = "compressible"
+
+[species]
+names = ["H2", "O2", "H2O", "N2"]
+initial = { mass_fractions = { H2 = "y_H2*(1 - 0.5*(1 - tanh((sqrt((x - 0.3)^2 + (y - 0.35)^2) - 0.05)/0.01)))", O2 = "y_O2 + (yb_O2 - y_O2)*(0.5*(1 - tanh((sqrt((x - 0.3)^2 + (y - 0.35)^2) - 0.05)/0.01)))", H2O = "yb_H2O*(0.5*(1 - tanh((sqrt((x - 0.3)^2 + (y - 0.35)^2) - 0.05)/0.01)))" } }
+
+[chemistry]
+mechanism = "hydrogen-global-1"
+interaction = "flame-speed"
+
+[chemistry.deflagration]
+laminar_speed = 1.0          # m/s, 20 vol% H2-air at 300 K, 1 bar (measured: 0.8 to 1.1)
+leading_point = 1.5          # lean hydrogen burns faster than its flat flame
+wrinkling = { ignition = [0.3, 0.35, 0.01], radius = 0.1 }
+
+[initial]
+pressure = "p0"
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 5.0e-5
+end_time = 0.12
+
+[solver]
+outer_iterations = 10
+outer_tolerance = 1e-8
+
+# the species and the temperature jump across the flame front: face
+# values bounded by their two cells (no new extrema) with the
+# Barth-Jespersen limiter, else linear upwind undershoots the fuel of the
+# burnt gas below zero and a closed box ends 1.3 % above the exact
+# pressure
+[solver.scalar]
+limiter = "barth-jespersen"
+bounded = true
+
+[solver.energy]
+limiter = "barth-jespersen"
+bounded = true
+
+[verification]
+require_convergence = false
+
+[[output.probes]]
+name = "centre"
+point = [0.5, 0.5, 0.01]
+
+[[output.probes]]
+name = "far"
+point = [0.95, 0.95, 0.01]
+
+[[output.probes]]
+name = "corner"
+point = [0.05, 0.05, 0.01]
+
+[output]
+wall_csv = false
+fields_times = [0.02, 0.035, 0.05, 0.065, 0.08]

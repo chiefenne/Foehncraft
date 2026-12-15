@@ -25,6 +25,7 @@ mod buoyancy;
 mod cht;
 mod compressible;
 mod curvature;
+mod deflagration;
 mod derived;
 mod energy;
 mod engine_bundle;

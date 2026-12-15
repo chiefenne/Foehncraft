@@ -1,0 +1,22 @@
+description: |-
+  One global step of hydrogen in air, H2 + 0.5 O2 => H2O, with the forward
+  rate of the hydrogen step of Jones & Lindstedt (1988), Combust. Flame 73,
+  233-249, written one-way. Meant for interaction = "flame-speed" (relief
+  valve plan, stage RV4), where the burning speed sets the rate and the
+  mechanism gives only the species and their data: H2, O2, H2O and N2
+  (the closure). The species data come from the built-in species
+  database (GRI-Mech 3.0 thermo and transport). Written for Foehncraft.
+
+units: {length: m, time: s, quantity: kmol, activation-energy: cal/mol}
+
+phases:
+- name: hydrogen-global-1
+  thermo: ideal-gas
+  elements: [O, H, N]
+  species: [H2, O2, H2O, N2]
+  kinetics: gas
+
+reactions:
+- equation: H2 + 0.5 O2 => H2O
+  rate-constant: {A: 6.8e+15, b: -1.0, Ea: 40000.0}
+  orders: {H2: 0.25, O2: 1.5}

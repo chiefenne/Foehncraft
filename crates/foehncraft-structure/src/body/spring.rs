@@ -123,6 +123,15 @@ pub struct ElementSection {
     /// Viscous damping coefficient (N·s/m).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damping: Option<f64>,
+    /// Mass of an elastic element (kg; per metre depth in 2D). A share of
+    /// it moves with the body (see `mass_share`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass: Option<f64>,
+    /// The share of `mass` that counts as moving with the body (default:
+    /// 1/3, Rayleigh's share of a spring whose coils deflect evenly; a
+    /// conical spring computes its own from its coils).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass_share: Option<f64>,
 }
 
 impl ElementSection {
@@ -151,7 +160,9 @@ impl ElementSection {
             deflection,
             force,
             interpolation,
-            damping
+            damping,
+            mass,
+            mass_share
         );
         v
     }
@@ -217,6 +228,32 @@ impl Conical {
         let rs = (g / (c * f)).cbrt();
         let rc = rs.clamp(r1, r2);
         n / (r2 - r1) * (c * f * (rc.powi(4) - r1.powi(4)) / 4.0 + g * (r2 - rc))
+    }
+
+    /// The share of the spring's mass that moves with its end, with the
+    /// large end on the fixed base: a coil at radius R deflects in
+    /// proportion to R³ and weighs in proportion to R, so the coil at
+    /// position s (0 at the base) moves u(s)/x = ∫₀ˢ R³ / ∫₀ⁿ R³ of the end
+    /// and the share is ∫ R (u/x)² ds / ∫ R ds (Rayleigh's method with the
+    /// static deflection shape; 1/3 for a cylindrical spring).
+    pub fn mass_share(&self) -> f64 {
+        let m = 400;
+        let r = |s: f64| self.r2 + (self.r1 - self.r2) * s;
+        let mut cum = vec![0.0; m + 1];
+        for i in 0..m {
+            let a = r((i as f64) / m as f64);
+            let b = r((i as f64 + 1.0) / m as f64);
+            cum[i + 1] = cum[i] + 0.5 * (a.powi(3) + b.powi(3));
+        }
+        let total = cum[m];
+        let (mut num, mut den) = (0.0, 0.0);
+        for i in 0..m {
+            let rm = r((i as f64 + 0.5) / m as f64);
+            let u = 0.5 * (cum[i] + cum[i + 1]) / total;
+            num += rm * u * u;
+            den += rm;
+        }
+        num / den
     }
 
     /// The force at which every coil is solid.
@@ -404,6 +441,10 @@ pub enum Node {
         gap: f64,
         /// Deflection at block (from the installed state).
         block: Option<f64>,
+        /// Mass of the element (kg).
+        mass: f64,
+        /// The share of it that moves with the body.
+        share: f64,
     },
     /// A viscous damper.
     Damper {
@@ -525,6 +566,19 @@ impl Node {
             }
             Node::Series(v) => v.iter().map(|n| n.deflection(f)).sum(),
             _ => 0.0,
+        }
+    }
+
+    /// The moving mass of the elastic elements: Σ share · mass, and
+    /// Σ mass (their weight, of which half rests on the body).
+    pub fn masses(&self) -> (f64, f64) {
+        match self {
+            Node::Elastic { mass, share, .. } => (share * mass, *mass),
+            Node::Parallel(v) | Node::Series(v) => v
+                .iter()
+                .map(Node::masses)
+                .fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1)),
+            _ => (0.0, 0.0),
         }
     }
 
@@ -657,6 +711,12 @@ impl SpringLaw {
         self.root.block()
     }
 
+    /// The effective moving mass of the springs (Σ share · mass) and their
+    /// whole mass (kg).
+    pub fn masses(&self) -> (f64, f64) {
+        self.root.masses()
+    }
+
     /// True when the law has an expression element (its energy is not a
     /// potential).
     pub fn has_expression(&self) -> bool {
@@ -762,8 +822,18 @@ fn element(
             "free_length",
             "installed_length",
             "solid_length",
+            "mass",
+            "mass_share",
         ],
-        "progressive" => &["gap", "block", "rates", "knees", "preload"],
+        "progressive" => &[
+            "gap",
+            "block",
+            "rates",
+            "knees",
+            "preload",
+            "mass",
+            "mass_share",
+        ],
         "conical" => &[
             "gap",
             "block",
@@ -775,8 +845,18 @@ fn element(
             "free_length",
             "solid_length",
             "installed",
+            "mass",
+            "mass_share",
         ],
-        "table" => &["gap", "block", "deflection", "force", "interpolation"],
+        "table" => &[
+            "gap",
+            "block",
+            "deflection",
+            "force",
+            "interpolation",
+            "mass",
+            "mass_share",
+        ],
         "expression" => &["force"],
         "damper" => &["damping"],
         "friction" => &["force"],
@@ -972,10 +1052,46 @@ fn element(
         },
         _ => None,
     };
+    let mass = non_negative(key, "mass", e.mass)?;
+    let share = match e.mass_share {
+        Some(v) if v.is_finite() && (0.0..=1.0).contains(&v) => {
+            if e.mass.is_none() {
+                return Err(bad(key, "`mass_share` needs `mass`"));
+            }
+            v
+        }
+        Some(v) => return Err(bad(key, format!("`mass_share` = {v} must lie in [0, 1]"))),
+        None => match &law {
+            Elastic::Conical(c) => c.mass_share(),
+            _ => RAYLEIGH_SHARE,
+        },
+    };
+    if mass > 0.0 && gap > 0.0 {
+        return Err(bad(
+            key,
+            "a spring with a `gap` does not move with the body until it touches; its `mass` \
+             cannot count (leave `mass` out, or give the moving part's mass in the body's `mass`)",
+        ));
+    }
+    if mass > 0.0 && !top {
+        return Err(bad(
+            key,
+            "`mass` of an element of a series stack is not supported: the members move by \
+             different amounts (give the stack's effective mass in the body's `mass`)",
+        ));
+    }
     Ok(Node::Elastic {
         name,
         law,
         gap,
         block,
+        mass,
+        share,
     })
 }
+
+/// The share of a spring's mass that moves with its end when the coils
+/// deflect evenly along it (Rayleigh: the speed of a coil grows linearly
+/// from the fixed end, so the kinetic energy is that of a third of the
+/// mass at the end speed).
+pub const RAYLEIGH_SHARE: f64 = 1.0 / 3.0;

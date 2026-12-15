@@ -634,6 +634,21 @@ validated range, one mesh only, …) in its report and its JSON result.
   cold blowdown of a box through a relief plate is checked against an own
   0D model ([gallery 419](gallery/moving-solids.md#relief-valve-flow)); a
   demonstration, not validated against measurements.
+- **A real mass-spring-damper and a vented hydrogen deflagration
+  (relief valve stages RV4 and RV5).** A spring element takes its own
+  mass; the body moves with its mass plus the moving share of its
+  springs (1/3 by Rayleigh, a conical spring's share from its coils) and
+  carries half their weight. `[chemistry] interaction = "flame-speed"`
+  burns a premixed hydrogen mixture on cells far coarser than its flame:
+  the one step H2 + ½ O2 → H2O at the rate ρ_u S |∇c| (Y_F,u − Y_F,b) of
+  the burning speed S of the fresh gas (heated and compressed by the
+  pressure rise, with the leading-point factor of lean hydrogen and a
+  Darrieus–Landau wrinkling that grows with the flame, or Zimont's
+  turbulent speed). A closed box ends at the exact adiabatic isochoric
+  complete combustion pressure; a 2D 20 ft container section vents its
+  deflagration through a spring relief plate in the roof
+  ([gallery 421](gallery/moving-solids.md#relief-valve-deflagration)); a
+  demonstration, not validated.
 - **Rotating machinery.** The moving reference frame (steady and transient
   frozen rotor), the sliding mesh by conformal stepping and by imprinting
   the interface in every step, several rotors at their own speeds,

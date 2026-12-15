@@ -26,6 +26,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::manual_clamp)]
 
 pub mod compare;
+pub mod deflagration;
 pub mod device;
 pub mod edc;
 pub mod equilibrium;

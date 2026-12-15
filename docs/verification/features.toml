@@ -3323,6 +3323,31 @@ gaps = [
 ]
 
 [[feature]]
+id = "chemistry.flame_speed"
+area = "Flow models"
+title = "Premixed lean hydrogen that burns by its flame speed on the all-speed form, vented by a spring relief plate (relief valve stages RV4, RV5)"
+switch = "[chemistry] interaction = \"flame-speed\", [chemistry.deflagration], mechanism hydrogen-global-1"
+decisions = ["D288"]
+model = true
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/deflagration.rs::the_elements_give_the_fresh_and_the_burnt_state", what = "the fresh and burnt fuel and the progress variable from the element fractions of H2, O2 and H2O, lean and rich" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/deflagration.rs::the_burning_speed_follows_pressure_wrinkling_and_turbulence", what = "S_L(p, T_u) with the adiabatic fresh-gas temperature, the leading-point and Darrieus-Landau factors, the larger of the laminar and Zimont speeds" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/deflagration.rs::a_closed_box_starts_at_its_given_pressure_and_burns_at_the_front", what = "a start pressure given as an expression holds in a closed all-speed volume; the kernel burns at its front, the fuel stays above -1e-4" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/deflagration.rs::deflagration_keys_are_checked", what = "the deflagration keys only with flame-speed, positive speeds, a leading-point factor of at least 1, the species H2, O2 and H2O" },
+  { kind = "exact", case = "hydrogen_deflagration_closed_box", what = "20 vol% hydrogen in a closed 1 m box: the end pressure 6.646 bar against the adiabatic isochoric complete combustion 6.649 bar (-0.05 %) from the start fields (tools/plot/deflagration_vessel_exact.py); mass to 1e-12; fuel never below -1e-12 with bounded species transport", doc = "docs/gallery/moving-solids.md#relief-valve-deflagration" },
+  { kind = "consistency", case = "hydrogen_container_relief_valve", what = "the vented container: the plate lifts at 64 ms at 9.8 kPa over the outside against 10.3 kPa of its preload and weights over the sealed area, reaches its stop, the peak overpressure 96 kPa stays far below the closed container (5.6 bar); run mass account 1.7e-7, body ledger 2e-12 (tools/check/relief_valve_deflagration.py)", doc = "docs/gallery/moving-solids.md#relief-valve-deflagration" },
+]
+gaps = [
+  "a demonstration, not a validated vented deflagration: no measured overpressure is compared (owner decision, RV card 9); the leading-point factor and the wrinkling are set values",
+  "one global step H2 + 1/2 O2 -> H2O; the burnt state is complete combustion, no dissociation (about 2240 K at 20 vol%)",
+  "the flame is 2 to 3 cells thick on the mesh; the burning speed is not corrected for the resolved wrinkling and a 2D flame grows differently from a 3D one",
+  "no detonation and no transition to detonation (RV6, RV7 deferred by the owner)",
+  "the vented container converges its outer iterations only partly at 10 per step: continuity of the last step -5.7e-4 of the largest boundary flow (RUN007, accepted in CI), first-law balance of the run 2.3 %; 20 iterations made the jet at the vent edge unstable",
+  "harmonic morphing folds the mesh past about 22 cm of lift: the container's stop is at 15 cm (cell layering MS1b)",
+  "linear upwind species transport needs bounded faces (barth-jespersen, bounded = true) or it undershoots the fuel of the burnt gas (+1.3 % on the closed-box pressure)",
+]
+
+[[feature]]
 id = "chemistry.turbulent"
 area = "Flow models"
 title = "Turbulent flames: eddy dissipation concept with the stiff integrator in the fine structures, eddy dissipation model as fallback, steady and transient RANS (L2, steam furnace SF3)"
@@ -4325,11 +4350,15 @@ evidence = [
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-structure/tests/bodies.rs::broken_spring_laws_are_refused_with_a_code", what = "BOD001 for a damper in a series stack, a key of another element type, an element not defined, a table whose force decreases" },
   { kind = "consistency", test = "crates/foehncraft-structure/tests/bodies.rs::the_latch_keeps_the_body_open", what = "the latch catches the plate and holds it above its lift after the load is gone" },
   { kind = "consistency", test = "crates/foehncraft-tools/src/body.rs::the_pop_off_case_runs_through_the_tool", what = "the catalogue case through the registry: lift-off at 0.03 s within 1e-12, CSV and restart written, spring curve with the preload" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/bodies.rs::the_spring_mass_slows_the_oscillation_by_rayleighs_third", what = "a 2 kg plate on a 6 kg spring: moving mass 2 + 6/3 = 4 kg, gravity on 2 + 6/2 = 5 kg, the exact cosine within 1e-8 m" },
+  { kind = "consistency", test = "crates/foehncraft-structure/tests/bodies.rs::a_conical_spring_on_its_large_end_moves_more_of_its_mass_than_a_cylindrical_one", what = "the moving share of a conical spring from its coil deflection and coil mass: 1/3 in the cylindrical limit, between 1/3 and 1/2 for a 2:1 cone on its large end; a given mass_share replaces it" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-structure/tests/bodies.rs::spring_masses_that_cannot_move_with_the_body_are_refused", what = "BOD001 for a spring mass with a gap, in a series stack, on a hinged body, a share outside [0, 1] or without a mass" },
 ]
 gaps = [
   "no flow coupling yet: the load is given by the case (force, pressure times area); the fluid force, the mesh motion and the closure gap come with RV2 (MS1, MS3)",
   "explicit Runge-Kutta in sub-steps with event location instead of the generalised-alpha of D288; no added-mass stabiliser (needed with liquids, RV2 and later)",
-  "no effective spring mass, no linear state-space block, no FMI or WebAssembly user models (D288 MS2b, MS2c)",
+  "the spring mass is a constant effective share (Rayleigh's 1/3, a cone from its coil law); no surge modes of the coils, no spring mass on hinged bodies, in series stacks or on springs with a gap",
+  "no linear state-space block, no FMI or WebAssembly user models (D288 MS2b, MS2c)",
   "the conical spring is the continuous-coil model (coils close one after another along a linear radius); no Wahl stress correction, no pitch-angle term, no coil inertia (surge)",
   "a series stack holds only elastic elements and takes the smallest member preload as its preload",
   "the ledger is a work account of the body alone; it joins the flow's mechanical-energy account (D119) with RV2",
