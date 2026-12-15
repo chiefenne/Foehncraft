@@ -556,6 +556,7 @@ Notes:
 - manufactured: [`poisson_amg_poly_box`](../../examples/cases/scalar/poisson_amg_poly_box.toml): second order of a manufactured Poisson problem solved with AMG (manual: observed order (finest pair) 1.8 – 2.2)
 - consistency: [`same_converged_result_as_hypre`](../../crates/foehncraft-fv/tests/stage3.rs): the converged result of hypre
 - consistency: [`mixed_precision_gives_the_float64_result`](../../crates/foehncraft-fv/tests/stage3.rs): mixed precision gives the double-precision result
+- consistency: [`hierarchy_is_bitwise_the_reference`](../../crates/foehncraft-fv/src/amg/setup.rs): the parallel setup of D498 A0 builds bit for bit the hierarchy of the 2.2.0 setup, on 1 and 3 threads
 
 <a id="linear-reduction-multigrid"></a>
 
