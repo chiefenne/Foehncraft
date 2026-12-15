@@ -145,7 +145,8 @@ pub struct Restart {
     /// multigrid_refresh = "values"`, D498), datasets `multigrid_<d>_<s>_*`
     /// per device `d` (0 the flow, 1 the energy of a conjugate case) and
     /// slot `s`; empty without refreshes. Dropped when the fields are
-    /// mapped (another cell order, ranks).
+    /// mapped to another cell order; ranks keep them (every rank sets up
+    /// the hierarchy of the gathered matrix, in the global order).
     pub multigrid: MultigridSeeds,
 }
 

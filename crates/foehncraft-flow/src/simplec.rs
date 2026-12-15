@@ -686,8 +686,8 @@ pub struct Settings {
     /// the pattern or of more than 5 % of the strong connections. The two
     /// agree to the solver tolerance, not bit for bit. A restart file keeps
     /// the matrix of each slot's last full setup, so a restart continues
-    /// bit for bit on one rank; with ranks or a mapped restart the
-    /// structure is rebuilt.
+    /// bit for bit, on one rank or on ranks; a restart mapped to another
+    /// cell order rebuilds the structure.
     pub multigrid_refresh: MultigridRefresh,
     /// Log a line every N outer iterations or time steps.
     pub log_every: usize,

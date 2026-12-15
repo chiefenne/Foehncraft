@@ -720,9 +720,10 @@ impl Session {
                 ),
             )));
         };
+        // the refresh plans before any hierarchy is replayed (D498)
+        self.fl.restore_multigrid_seeds(&s.multigrid)?;
         self.fl.load(&s.state)?;
         self.fl.iteration = s.iteration;
-        self.fl.restore_multigrid_seeds(&s.multigrid)?;
         match &s.amg_matrix {
             Some(m) => self.fl.restore_amg(m, s.amg_setups)?,
             None => {

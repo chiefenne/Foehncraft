@@ -254,8 +254,8 @@ preconditioner differs from that of a full setup, so the two agree to the
 solver tolerance, not bit for bit. A refresh depends only on the last
 full setup of its slot and the new matrix, so the restart file keeps the
 matrix and settings of each slot's last full setup, and a restart
-continues bit for bit (on one rank; ranks and a restart mapped to
-another cell order rebuild the structure). The refreshes are the same on
+continues bit for bit, on one rank or on ranks (a restart mapped to
+another cell order rebuilds the structure). The refreshes are the same on
 any number of threads and on every backend: the host computes them
 (D31).
 

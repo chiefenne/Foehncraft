@@ -259,8 +259,8 @@ momentum sweeps of the coupled solver, transient runs that set up the
 pressure hierarchy every few steps. Results agree with a full setup to the
 solver tolerance, not bit for bit. A restart continues bit for bit: the
 restart file keeps the matrix and settings of each slot's last full setup
-(on one rank; with ranks or a restart mapped to another cell order the
-structure is rebuilt).
+(on one rank or on ranks; a restart mapped to another cell order rebuilds
+the structure).
 
 One command checks it against main:
 

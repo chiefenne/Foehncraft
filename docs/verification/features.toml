@@ -313,7 +313,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-fv/src/amg/csr.rs::products_on_known_patterns_match_the_full_products", what = "products on known patterns and the transpose by a map are bitwise the full products, on 1 and 3 threads" },
 ]
 gaps = [
-  "a restart on ranks, or mapped to another cell order, rebuilds the structure (not bit for bit with values); one rank continues bit for bit",
+  "a restart mapped to another cell order rebuilds the structure (not bit for bit with values); one rank and ranks continue bit for bit",
   "the coupled solver's pressure needs about 16 % more CG iterations and the energy about 9 % more BiCGStab iterations with the kept structure (laptop heat pipe to convergence: same 405 outer iterations and thermal resistance, setup 1.6x shorter, the whole CPU run about even)",
 ]
 notes = ["a change of the preconditioner, not of the discrete equations: checked by giving the same converged result"]

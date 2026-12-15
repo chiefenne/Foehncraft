@@ -209,10 +209,11 @@ impl Snapshot {
 
     /// Makes this level the current one of `fl` and `tr`.
     pub fn restore(&self, fl: &mut Flow, tr: &mut Transient) -> Result<()> {
+        // the refresh plans before any hierarchy is replayed (D498)
+        fl.restore_multigrid_seeds(&self.multigrid)?;
         fl.load(&self.state)?;
         tr.restore(fl, &self.old, self.clock)?;
         fl.iteration = self.iteration;
-        fl.restore_multigrid_seeds(&self.multigrid)?;
         match &self.amg_matrix {
             Some(m) => fl.restore_amg(m, self.amg_setups)?,
             None => fl.amg_setups = self.amg_setups,

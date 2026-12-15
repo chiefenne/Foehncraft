@@ -218,9 +218,10 @@ impl Solver {
                 "steady"
             }
         );
-        self.fl.load(&r.state)?;
-        // the refresh plans before any hierarchy is replayed (D498)
+        // the refresh plans before any hierarchy is replayed (D498; the
+        // turbulence state replays its own in `load`)
         self.fl.restore_multigrid_seeds(&r.multigrid)?;
+        self.fl.load(&r.state)?;
         // the all-speed form (step 33, stage AS4d), in the order of a run
         // that continues ([`crate::unsteady`], [`crate::case`])
         if self.fl.compressible.is_some() {
@@ -1674,25 +1675,35 @@ impl Layout {
     /// The restart of the whole run from this rank's part `r`, in the
     /// global order (the content of the one-rank file). Collective; every
     /// rank receives it.
-    pub fn gather(&self, r: crate::restart::Restart) -> Result<crate::restart::Restart> {
+    pub fn gather(&self, mut r: crate::restart::Restart) -> Result<crate::restart::Restart> {
         local_only(&r)?;
-        r.map_fields(
+        // the refresh plans are those of the one-rank run already: every
+        // rank sets up the hierarchy of the gathered matrix (D498)
+        let multigrid = std::mem::take(&mut r.multigrid);
+        let mut r = r.map_fields(
             &mut Gather(self),
             &self.global_cell_id,
             &self.global_face_id,
-        )
+        )?;
+        r.multigrid = multigrid;
+        Ok(r)
     }
 
     /// This rank's part of `r`, a restart of the whole mesh (any cell and
     /// face order: it is put into the global order by identity first).
     pub fn scatter(&self, r: crate::restart::Restart) -> Result<crate::restart::Restart> {
         local_only(&r)?;
-        let (r, _) = r.to_local(
+        let (mut r, _) = r.to_local(
             &self.global_cell_id,
             &self.global_face_id,
             self.global_interior,
         )?;
-        r.map_fields(&mut Scatter(self), &self.cell_id, &self.face_id)
+        // the refresh plans in the global order (the one-rank run's) are
+        // every rank's; another order dropped them above
+        let multigrid = std::mem::take(&mut r.multigrid);
+        let mut r = r.map_fields(&mut Scatter(self), &self.cell_id, &self.face_id)?;
+        r.multigrid = multigrid;
+        Ok(r)
     }
 
     /// Whether this rank and all others agree that `ok`.

@@ -269,7 +269,14 @@ fn coupled_restart_continues_bit_identically() {
         let ra = run(&full, "full", &da, |_| {}).unwrap();
         assert!(ra.failures.is_empty(), "{:?}", ra.failures);
         let from = da.join(format!("restart_{at:06}.h5"));
-        let kept = restart::read(&from).unwrap().sweep;
+        let file = restart::read(&from).unwrap();
+        // the refresh plans of `values`, the default (D498): what lets the
+        // continued run refresh the hierarchies as the full run does
+        assert!(
+            !file.multigrid.flow.is_empty(),
+            "the restart file keeps no refresh plan"
+        );
+        let kept = file.sweep;
         assert!(kept.slot[0].is_some() && kept.slot[0] == kept.slot[1]);
         assert!(kept.slot[2].is_none(), "the third component takes no sweep");
         assert!(kept.matrix[kept.slot[0].unwrap()].is_some());
