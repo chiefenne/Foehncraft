@@ -1,0 +1,235 @@
+# A lean hydrogen deflagration in a 20 ft container vented by a spring
+# relief plate in its roof (relief valve plan, stage RV5, the 2D hero).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/hydrogen_container_relief_valve.toml
+#   python3 -m tools.plot.relief_valve_deflagration output/hydrogen_container_relief_valve
+#
+# 2D side section, per metre of depth. Inside: 6.0 m x 2.4 m, 20 vol%
+# hydrogen in air at 300 K and 1 bar (a leak that filled the container).
+# The roof (10 cm) has a vent of 1.0 m in its middle; on it rests a steel
+# plate of 1.4 m x 3 cm with a gap of 1 mm in the mesh, sealed at
+# x = 2.4 m and 3.6 m (1.2 m of plate carry the pressure of the
+# container). Above the roof: still air at 1 bar, open to the sides and
+# to the top.
+#
+# The plate is a real mass-spring-damper: 30 kg per metre of its own, a
+# linear spring of 9 kg per metre of which a third moves with the plate
+# (Rayleigh), a damper, gravity, a stop at 25 cm and restitution 0.3. The
+# spring's preload of 12 kN per metre plus the weight opens it at about
+# 0.1 bar over the outside.
+#
+# A burnt kernel of 10 cm at (1.0 m, 1.2 m) ignites the mixture. The
+# flame burns by its speed (`interaction = "flame-speed"`, stage RV4):
+# the laminar speed of the fresh gas, which the pressure rise heats and
+# compresses, times the leading-point factor of lean hydrogen and the
+# Darrieus-Landau wrinkling of a flame that grows from the ignition point.
+# The burnt gas pushes the fresh mixture through the vent; the plate pops
+# off, the jet of fresh gas and then the flame leave through the curtain
+# under the plate and the fire burns on outside.
+#
+# This is a demonstration (hero), not a validated vented deflagration:
+# the flame model constants are tuned values, a 2D flame accelerates
+# differently from a 3D one, and the container walls are rigid.
+
+case_format = "0.7"
+
+[constants]
+p0 = 1.0e5
+t0 = 300.0
+# 20 vol% H2 in air (21 % O2, 79 % N2), and air outside
+y_H2 = 0.017168
+y_O2 = 0.228915
+y_O2_air = 0.232909
+# the burnt kernel: all the hydrogen turned to water
+yb_H2O = 0.153418
+yb_O2 = 0.092653
+tb = 1900.0
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [0.0, 0.0, 0.0]
+upper = [6.0, 5.5, 0.02]
+cells = [108, 83, 1]
+remove = [
+  { lower = [0.0, 2.4, -1.0], upper = [2.5, 2.5, 1.0], name = "roof" },
+  { lower = [3.5, 2.4, -1.0], upper = [6.0, 2.5, 1.0], name = "roof" },
+  { lower = [2.3, 2.501, -1.0], upper = [3.7, 2.531, 1.0], name = "plate" },
+]
+split = [
+  { boundary = "xmin", axis = "y", at = 2.5, name = "open_left" },
+  { boundary = "xmax", axis = "y", at = 2.5, name = "open_right" },
+]
+
+[[mesh.generate.segments.x]]
+to = 2.3
+cells = 30
+ratio = 0.4
+[[mesh.generate.segments.x]]
+to = 2.5
+cells = 8
+[[mesh.generate.segments.x]]
+to = 3.5
+cells = 32
+[[mesh.generate.segments.x]]
+to = 3.7
+cells = 8
+[[mesh.generate.segments.x]]
+to = 6.0
+cells = 30
+ratio = 2.5
+
+[[mesh.generate.segments.y]]
+to = 2.4
+cells = 40
+ratio = 0.5
+[[mesh.generate.segments.y]]
+to = 2.5
+cells = 4
+[[mesh.generate.segments.y]]
+to = 2.501
+cells = 2
+[[mesh.generate.segments.y]]
+to = 2.531
+cells = 2
+[[mesh.generate.segments.y]]
+to = 5.5
+cells = 35
+ratio = 6.0
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas; the mixture of species replaces its molar mass, c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+pressure = "p0"
+
+# the kernel: 1 inside, 0 outside, a 2 cm wide edge,
+# 0.5*(1 - tanh((r - 0.1)/0.02)) with r the distance from (1.0, 1.2)
+[energy]
+initial = "t0 + (tb - t0)*0.5*(1 - tanh((sqrt((x - 1.0)^2 + (y - 1.2)^2) - 0.1)/0.02))"
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[species]
+names = ["H2", "O2", "H2O", "N2"]
+initial = { mass_fractions = { H2 = "if(y < 2.45, y_H2*(1 - 0.5*(1 - tanh((sqrt((x - 1.0)^2 + (y - 1.2)^2) - 0.1)/0.02))), 0)", O2 = "if(y < 2.45, y_O2 + (yb_O2 - y_O2)*0.5*(1 - tanh((sqrt((x - 1.0)^2 + (y - 1.2)^2) - 0.1)/0.02)), y_O2_air)", H2O = "if(y < 2.45, yb_H2O*0.5*(1 - tanh((sqrt((x - 1.0)^2 + (y - 1.2)^2) - 0.1)/0.02)), 0)" } }
+
+[chemistry]
+mechanism = "hydrogen-global-1"
+interaction = "flame-speed"
+
+[chemistry.deflagration]
+laminar_speed = 1.0          # m/s, 20 vol% H2-air at 300 K, 1 bar (measured: 0.8 to 1.1)
+leading_point = 1.5          # lean hydrogen burns faster than its flat flame
+wrinkling = { ignition = [1.0, 1.2, 0.01], radius = 0.1 }
+
+[[bodies]]
+name = "relief_plate"
+boundary = "plate"
+axis = [0.0, 1.0, 0.0]
+mass = 30.0                  # kg per metre of depth: the plate
+lift = [0.0, 0.25]           # seat, stop (m)
+restitution = 0.3
+gravity = [0.0, -9.81, 0.0]
+
+[[bodies.springs]]
+name = "main"
+type = "linear"
+k = 6.0e4                    # N/m per metre
+preload = 1.2e4              # N per metre at the seat
+mass = 9.0                   # kg per metre: a third moves with the plate
+
+[[bodies.springs]]
+name = "damper"
+type = "damper"
+damping = 1500.0             # N s/m per metre
+
+[mesh_motion]
+body = "relief_plate"
+morphing = "harmonic"
+rigid = 0.01
+
+[[mesh_motion.seal]]
+lower = [2.3999, 2.5, -1.0]
+upper = [2.4001, 2.501, 1.0]
+[[mesh_motion.seal]]
+lower = [3.5999, 2.5, -1.0]
+upper = [3.6001, 2.501, 1.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.roof]
+type = "wall"
+[boundary.roof.energy]
+heat_flux = 0.0
+[boundary.plate]
+type = "wall"
+[boundary.plate.energy]
+heat_flux = 0.0
+[boundary.open_left]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.open_right]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 5e-5
+end_time = 0.25
+
+[solver]
+outer_iterations = 10
+outer_tolerance = 1e-6
+
+[solver.momentum]
+relaxation = 0.7
+
+[[output.probes]]
+name = "container"
+point = [5.5, 0.3, 0.01]
+
+[[monitor]]
+name = "vent_flow"
+quantity = "mass_flow"
+boundaries = ["open_left", "open_right", "ymax"]
+
+[output]
+wall_csv = false
+fields_every = 100

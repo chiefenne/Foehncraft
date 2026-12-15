@@ -267,8 +267,11 @@ pub struct Body {
     pub boundary: Option<String>,
     /// Unit axis.
     pub axis: [f64; 3],
-    /// Mass or moment of inertia.
+    /// Mass or moment of inertia that is accelerated: the body's own plus
+    /// the moving share of its springs' mass.
     pub inertia: f64,
+    /// The moving share of the springs' mass (kg), included in `inertia`.
+    pub spring_mass: f64,
     /// Seat.
     pub seat: f64,
     /// Stop (the smaller of the given stop and the block of the springs).
@@ -409,6 +412,20 @@ impl Body {
             ));
         }
         let law = SpringLaw::build(&key, &sec.springs, sec.spring_law.as_ref(), compile)?;
+        // the springs' own mass: a share moves with the body (a real
+        // mass-spring-damper), half their weight rests on it
+        let (spring_mass, spring_weight) = law.masses();
+        let (inertia, mass) = match kind {
+            _ if spring_weight == 0.0 => (inertia, mass),
+            Kind::Translation => (inertia + spring_mass, mass + 0.5 * spring_weight),
+            Kind::Rotation { .. } => {
+                return Err(bad(
+                    &key,
+                    "a spring `mass` on a hinged body is not supported (its share depends on \
+                     the lever arm): add it to `inertia`",
+                ));
+            }
+        };
         // The spring law's lift is measured from the seat.
         let stop = match law.block() {
             Some(b) => stop_given.min(seat + b),
@@ -433,6 +450,7 @@ impl Body {
             boundary: sec.boundary.clone(),
             axis,
             inertia,
+            spring_mass,
             seat,
             stop,
             stop_given,

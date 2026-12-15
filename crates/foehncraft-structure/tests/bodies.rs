@@ -651,3 +651,105 @@ fn the_work_ledger_closes_through_impacts_springs_and_friction() {
     assert_eq!(b.state.mode, Mode::Seated);
     assert!(b.state.ledger.impact > 0.0 && b.state.ledger.friction < 0.0);
 }
+
+#[test]
+fn the_spring_mass_slows_the_oscillation_by_rayleighs_third() {
+    // a 2 kg plate on a 6 kg spring: m_eff = 2 + 6/3 = 4 kg
+    let k = 1.0e4f64;
+    let mut b = body(
+        r#"
+name = "m"
+mass = 2.0
+lift = [0.0, 1.0]
+start = { lift = 0.3 }
+load = { force = 5000.0 }
+gravity = [0.0, -9.81, 0.0]
+[[springs]]
+name = "s"
+type = "linear"
+k = 1.0e4
+mass = 6.0
+"#,
+    );
+    assert!((b.inertia - 4.0).abs() < 1e-12, "inertia {}", b.inertia);
+    assert!((b.spring_mass - 2.0).abs() < 1e-12);
+    // gravity: the plate and half of the spring's weight
+    let x_eq = (5000.0 - (2.0 + 3.0) * 9.81) / k;
+    let w = (k / 4.0).sqrt();
+    let period = 2.0 * std::f64::consts::PI / w;
+    let dt = period / 400.0;
+    let mut worst: f64 = 0.0;
+    let mut n = 0u64;
+    while b.state.time < 2.0 * period {
+        n += 1;
+        let target = n as f64 * dt;
+        let step = target - b.state.time;
+        b.advance(step, &no_flow, &mut Vec::new());
+        b.state.time = target;
+        let exact = x_eq - (x_eq - 0.3) * (w * target).cos();
+        worst = worst.max((b.state.lift - exact).abs());
+    }
+    assert!(worst < 1e-8, "lift error {worst:e}");
+}
+
+#[test]
+fn a_conical_spring_on_its_large_end_moves_more_of_its_mass_than_a_cylindrical_one() {
+    use foehncraft_structure::body::spring::Conical;
+    let cyl = Conical {
+        r1: 0.05,
+        r2: 0.05,
+        n: 5.0,
+        g: 0.005,
+        c: 1.0,
+        s0: 0.0,
+    };
+    assert!(
+        (cyl.mass_share() - 1.0 / 3.0).abs() < 1e-4,
+        "{}",
+        cyl.mass_share()
+    );
+    let cone = Conical {
+        r1: 0.03,
+        ..cyl.clone()
+    };
+    // the large coils near the fixed base deflect most: the coils above
+    // them already move with much of the end's speed
+    let s = cone.mass_share();
+    assert!(s > 1.0 / 3.0 && s < 0.5, "share {s}");
+    // a given share wins
+    let b = body(
+        r#"
+name = "m"
+mass = 1.0
+lift = [0.0, 0.1]
+[[springs]]
+name = "s"
+type = "conical"
+wire = 0.008
+diameters = [0.06, 0.12]
+coils = 5
+shear_modulus = 79.3e9
+pitch_gap = 0.006
+mass = 0.9
+mass_share = 0.5
+"#,
+    );
+    assert!((b.inertia - 1.45).abs() < 1e-12);
+}
+
+#[test]
+fn spring_masses_that_cannot_move_with_the_body_are_refused() {
+    for text in [
+        // a gap: the spring is not attached yet
+        "name = \"m\"\nmass = 1.0\nlift = [0.0, 0.1]\n[[springs]]\nname = \"s\"\ntype = \"linear\"\nk = 1e4\ngap = 0.01\nmass = 0.5\n",
+        // share outside [0, 1]
+        "name = \"m\"\nmass = 1.0\nlift = [0.0, 0.1]\n[[springs]]\nname = \"s\"\ntype = \"linear\"\nk = 1e4\nmass = 0.5\nmass_share = 1.5\n",
+        // a share without a mass
+        "name = \"m\"\nmass = 1.0\nlift = [0.0, 0.1]\n[[springs]]\nname = \"s\"\ntype = \"linear\"\nk = 1e4\nmass_share = 0.5\n",
+        // a hinged body
+        "name = \"m\"\nmotion = \"rotation\"\ninertia = 1.0\nhinge = [0.0, 0.0, 0.0]\naxis = [0.0, 0.0, 1.0]\nlift = [0.0, 0.5]\n[[springs]]\nname = \"s\"\ntype = \"linear\"\nk = 1e4\nmass = 0.5\n",
+    ] {
+        let e = body_err(text);
+        assert_eq!(e.code, codes::BODY, "{e}");
+    }
+}

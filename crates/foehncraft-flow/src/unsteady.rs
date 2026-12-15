@@ -2079,7 +2079,11 @@ fn run_one<F: FnMut(&str)>(
                     geo,
                     case.initial.uniform_velocity(),
                     p[0],
-                    reference_cell.is_some(),
+                    // the all-speed form takes its start pressure as given
+                    // (a closed volume keeps the mass of that field); a
+                    // start pressure expression was dropped there before
+                    // (stage RV4)
+                    reference_cell.is_some() && !crate::compressible::wanted(&case),
                 )
             })
             .transpose()?

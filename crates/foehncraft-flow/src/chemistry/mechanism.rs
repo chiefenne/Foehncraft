@@ -65,6 +65,11 @@ pub const BUILT_IN: &[(&str, &str, &str)] = &[
         include_str!("../../data/mechanisms/fuel-gas-gri-refit.yaml"),
     ),
     (
+        "hydrogen-global-1",
+        "One global hydrogen step H2 + 0.5 O2 => H2O (H2, O2, H2O, N2) for the deflagration of interaction = \"flame-speed\" (relief valve plan, RV4)",
+        include_str!("../../data/mechanisms/hydrogen-global-1.yaml"),
+    ),
+    (
         "konnov-h2",
         "Hydrogen-oxygen part of the Lund NH3 model of Padhi & Konnov (2026, CC BY 4.0): 11 species, 39 reactions",
         include_str!("../../data/mechanisms/konnov-h2.yaml"),

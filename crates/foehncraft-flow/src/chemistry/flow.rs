@@ -186,6 +186,11 @@ pub struct ChemistrySection {
     /// The turbulent flame speed closure (stage H5).
     #[serde(default)]
     pub turbulent_flame_speed: super::premixed::TurbulentFlameSpeedSection,
+    /// `interaction = "flame-speed"` (relief valve plan, stage RV4): the
+    /// burning speed of a premixed hydrogen deflagration on a mesh coarser
+    /// than the flame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflagration: Option<super::deflagration::DeflagrationSection>,
 }
 
 /// The reactor passes of a time step with balanced splitting when the
@@ -483,6 +488,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             ));
         }
         (Interaction::Table, _) => table_checks(case, ch)?,
+        (Interaction::FlameSpeed, _) => deflagration_checks(case, ch, sp)?,
         (Interaction::Edc | Interaction::Edm | Interaction::Pasr, true) => {
             return Err(unsupported(
                 "chemistry.interaction",
@@ -516,6 +522,12 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             "in a steady laminar case: a laminar flame runs in a transient case (a time step \
              splits transport and chemistry); steady reacting flows take a turbulence model \
              and interaction = \"edc\", \"pasr\" or \"edm\"",
+        ));
+    }
+    if ch.interaction != Interaction::FlameSpeed && ch.deflagration.is_some() {
+        return Err(bad(
+            "chemistry.deflagration",
+            "belongs to interaction = \"flame-speed\"",
         ));
     }
     ch.edc.check()?;
@@ -664,6 +676,40 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
 /// The checks of `interaction = "table"` (stage H2c).
 /// The stretch of the cells and the turbulent flame speed closure
 /// (stage H5) against the case and the table.
+/// The checks of `interaction = "flame-speed"` (stage RV4).
+fn deflagration_checks(
+    case: &crate::case::FlowCase,
+    ch: &ChemistrySection,
+    sp: &crate::species::SpeciesSection,
+) -> Result<()> {
+    let Some(d) = &ch.deflagration else {
+        return Err(bad(
+            "chemistry.deflagration",
+            "interaction = \"flame-speed\" needs [chemistry.deflagration] with the \
+             `laminar_speed` of the fresh mixture",
+        ));
+    };
+    d.check()?;
+    if case.time.is_none() {
+        return Err(unsupported(
+            "chemistry.interaction",
+            "\"flame-speed\" in a steady case: a deflagration runs in a transient case",
+        ));
+    }
+    let names = crate::species::Resolved::of(sp)?.names;
+    for s in ["H2", "O2", "H2O"] {
+        if !names.iter().any(|n| n == s) {
+            return Err(bad(
+                "chemistry.interaction",
+                format!(
+                    "\"flame-speed\" burns hydrogen, H2 + 1/2 O2 -> H2O: `{s}` must be a species of [species]"
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn premixed_checks(
     case: &crate::case::FlowCase,
     ch: &ChemistrySection,
@@ -911,6 +957,8 @@ pub struct Chemistry {
     /// `interaction = "table"` (stage H2c): the flamelet table of the
     /// cells.
     table: Option<Box<super::table_flow::TableLink>>,
+    /// `interaction = "flame-speed"` (stage RV4): the deflagration model.
+    deflagration: Option<super::deflagration::Deflagration>,
 }
 
 /// Balanced splitting: the share of the forced cell steps that may fall
@@ -1030,8 +1078,10 @@ impl Chemistry {
         // the eddy dissipation model runs on the CPU threads (no stiff
         // integration)
         let gpu = if case.run.backend == "cpu"
-            || matches!(ch.interaction, Interaction::Edm | Interaction::Table)
-        {
+            || matches!(
+                ch.interaction,
+                Interaction::Edm | Interaction::Table | Interaction::FlameSpeed
+            ) {
             None
         } else {
             Some(super::device::create_gpu(
@@ -1118,6 +1168,24 @@ impl Chemistry {
             },
             forced: 0,
             table,
+            deflagration: match (&ch.deflagration, ch.interaction) {
+                (Some(d), Interaction::FlameSpeed) => {
+                    let at = |s: &str| names.iter().position(|n| n == s).context("species");
+                    let cond = case.fluid.conditions();
+                    Some(super::deflagration::Deflagration {
+                        sec: d.clone(),
+                        t0: d.fresh_temperature.unwrap_or(cond.temperature),
+                        p0: d.fresh_pressure.unwrap_or(match &case.initial.pressure {
+                            crate::expr::Scalar::Number(v) if *v > 0.0 => *v,
+                            _ => cond.pressure,
+                        }),
+                        fuel: at("H2")?,
+                        oxygen: at("O2")?,
+                        water: at("H2O")?,
+                    })
+                }
+                _ => None,
+            },
         }))
     }
 
@@ -1180,6 +1248,7 @@ impl Chemistry {
             return self.react_table(fl, Some(dt), time);
         }
         if self.interaction != Interaction::Laminar {
+            // (the deflagration of stage RV4 also takes this path)
             return self.react_turbulent(fl, Some(dt), time);
         }
         self.react_laminar(fl, dt, time, false)
@@ -1334,11 +1403,15 @@ impl Chemistry {
         let sc = fl.scalars.as_ref().context("scalars")?;
         let link = sc.species().context("species")?;
         let t = sc.temperature(fl.dev.as_mut())?.context("energy")?;
-        let (k, eps) = fl
-            .turbulence
-            .as_ref()
-            .context("turbulence")?
-            .k_and_epsilon(fl.dev.as_mut())?;
+        let (k, eps) = match fl.turbulence.as_ref() {
+            Some(tm) => tm.k_and_epsilon(fl.dev.as_mut())?,
+            // a laminar deflagration (stage RV4)
+            None if self.interaction == Interaction::FlameSpeed => {
+                let nc = self.volume.len();
+                (vec![0.0; nc], vec![0.0; nc])
+            }
+            None => anyhow::bail!("turbulence"),
+        };
         let n = self.mech.len();
         let nflow = link.res.names.len();
         let transported = nflow - 1;
@@ -1672,6 +1745,85 @@ impl Chemistry {
                         },
                     )
                     .collect()
+            }
+            Interaction::FlameSpeed => {
+                let dm = self
+                    .deflagration
+                    .as_ref()
+                    .context("[chemistry.deflagration]")?;
+                let dt = dt.context("a deflagration runs in a transient case")?;
+                let (jf, jo, jw) = (dm.fuel, dm.oxygen, dm.water);
+                let mw: Vec<f64> = h_flow.iter().map(|s| s.molar_mass).collect();
+                let cvals: Vec<f64> = (0..nc)
+                    .map(|c| super::deflagration::progress(y[jf][c], y[jo][c], y[jw][c]))
+                    .collect();
+                let grad = super::table_flow::gradient(&fl.disc, &cvals);
+                let cc = &fl.disc.cell_centroid;
+                let p_of = |c: usize| p_cell.as_deref().map_or(p, |pc| pc[c]);
+                let mut speed = vec![0.0; nc];
+                let mut progress_field = cvals.clone();
+                let out: Vec<CellOut> = (0..nc)
+                    .into_par_iter()
+                    .map(|c| {
+                        let (fu, ou, fb) =
+                            super::deflagration::fresh_and_burnt(y[jf][c], y[jo][c], y[jw][c]);
+                        let g = grad[c];
+                        let gn = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+                        let room = y[jf][c].max(0.0) - fb;
+                        if fu - fb <= 1e-9 || gn <= 0.0 || room <= 0.0 {
+                            return (CellOut::default(), 0.0);
+                        }
+                        // Σ Y/M of the fresh gas: the other species as
+                        // they are, the fuel and the oxygen fresh
+                        let mut inv_m = fu / mw[jf] + ou / mw[jo];
+                        for j in 0..nflow {
+                            if j != jf && j != jo && j != jw {
+                                inv_m += y[j][c].max(0.0) / mw[j];
+                            }
+                        }
+                        let xi = dm.wrinkling([cc.x[c], cc.y[c], cc.z[c]]);
+                        let (sb, rho_u, _) = dm.speed(p_of(c), inv_m, xi, k[c], eps[c]);
+                        // kg of fuel per m³ and s, at most half of what
+                        // the cell holds above its burnt state within the
+                        // step: the source is held over the step while the
+                        // transport moves fuel too, and a cell that burnt
+                        // all of it overdrew its fuel below zero (2 % of
+                        // the fuel of a closed box, +1.8 % on its end
+                        // pressure)
+                        let w = (rho_u * sb * gn * (fu - fb))
+                            .min(super::deflagration::STEP_SHARE * rho[c] * room / dt);
+                        if !(w.is_finite() && w > 0.0) {
+                            return (CellOut::default(), sb);
+                        }
+                        let rf = w / rho[c];
+                        let mut su = vec![0.0; nflow];
+                        su[jf] = -rf;
+                        su[jo] = -rf * 0.5 * mw[jo] / mw[jf];
+                        su[jw] = rf * mw[jw] / mw[jf];
+                        let dh: f64 = (0..nflow).map(|j| -h_of(j, c) * su[j]).exact_sum();
+                        (
+                            CellOut {
+                                su,
+                                heat: dh,
+                                ..CellOut::default()
+                            },
+                            sb,
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(c, (o, sb))| {
+                        speed[c] = sb;
+                        o
+                    })
+                    .collect();
+                progress_field
+                    .iter_mut()
+                    .for_each(|v| *v = v.clamp(0.0, 1.0));
+                fields.push(("burning_speed".into(), speed));
+                fields.push(("reaction_progress".into(), progress_field));
+                out
             }
             Interaction::Laminar | Interaction::Table => {
                 unreachable!("laminar flames take react_laminar, tables react_table")
