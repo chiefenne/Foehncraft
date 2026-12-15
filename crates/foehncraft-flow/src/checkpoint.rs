@@ -190,6 +190,7 @@ pub struct Snapshot {
     iteration: usize,
     amg_setups: usize,
     amg_matrix: Option<Vec<f64>>,
+    multigrid: crate::restart::MultigridSeeds,
 }
 
 impl Snapshot {
@@ -202,6 +203,7 @@ impl Snapshot {
             iteration: fl.iteration(),
             amg_setups: fl.amg_setups,
             amg_matrix: fl.amg_matrix.clone(),
+            multigrid: fl.multigrid_seeds(),
         })
     }
 
@@ -210,6 +212,7 @@ impl Snapshot {
         fl.load(&self.state)?;
         tr.restore(fl, &self.old, self.clock)?;
         fl.iteration = self.iteration;
+        fl.restore_multigrid_seeds(&self.multigrid)?;
         match &self.amg_matrix {
             Some(m) => fl.restore_amg(m, self.amg_setups)?,
             None => fl.amg_setups = self.amg_setups,
@@ -227,6 +230,7 @@ impl Snapshot {
             + s.grad_u.iter().map(soa).sum::<usize>()
             + self.old.bytes()
             + 8 * self.amg_matrix.as_ref().map_or(0, Vec::len)
+            + self.multigrid.bytes()
     }
 }
 

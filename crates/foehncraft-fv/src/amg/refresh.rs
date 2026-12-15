@@ -10,7 +10,7 @@
 //! refresh keeps that structure and recomputes only the values: the
 //! filtered matrix and the prolongator, the restriction, the Galerkin
 //! products on their known patterns, the λ_max estimates (warm-started from
-//! the last power vector) and the coarsest inverse. The aggregation, the
+//! the vectors of the full setup) and the coarsest inverse. The aggregation, the
 //! splitting and every symbolic product are skipped.
 //!
 //! A [`Plan`] holds what a refresh needs. A setup refreshes when the plan
@@ -34,12 +34,19 @@ use super::csr::Csr;
 use super::reduction::{self, RdLevel, ReductionSettings};
 use super::setup::{self, Hierarchy, SaLevel};
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 
 /// What a refresh keeps of the last full setup of a multigrid slot.
+///
+/// A refresh depends only on the plan and the new matrix, never on the
+/// refreshes before it; a setup of the very matrix of the full setup is
+/// that full setup again. So the matrix of the full setup and its settings
+/// ([`Plan::seed`]) rebuild the plan exactly ([`Plan::from_seed`]), and a
+/// restarted run continues bit for bit.
 #[derive(Debug, Clone)]
 pub struct Plan {
     kind: Kind,
-    /// Pattern of the fine matrix.
+    /// The matrix of the full setup.
     fine: Csr,
     /// Full setups made into this plan's slot.
     pub full: usize,
@@ -53,6 +60,61 @@ enum Kind {
     Reduction(ReductionSettings, Vec<RdLevel>),
 }
 
+/// What rebuilds a [`Plan`]: the settings and the matrix of its full
+/// setup (for the restart file).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Seed {
+    /// Smoothed or plain aggregation.
+    Aggregation(AmgSettings),
+    /// Reduction multigrid.
+    Reduction(ReductionSettings),
+}
+
+/// The seed of the plan of one multigrid slot of a device (restart files
+/// and snapshots of a run).
+#[derive(Debug, Clone)]
+pub struct SlotSeed {
+    /// The slot.
+    pub slot: usize,
+    /// The settings of the full setup.
+    pub seed: Seed,
+    /// The matrix of the full setup.
+    pub matrix: Csr,
+}
+
+impl Plan {
+    /// The settings and the matrix of the full setup.
+    pub fn seed(&self) -> (Seed, &Csr) {
+        let seed = match &self.kind {
+            Kind::Aggregation(s, _) => Seed::Aggregation(s.clone()),
+            Kind::Reduction(s, _) => Seed::Reduction(s.clone()),
+        };
+        (seed, &self.fine)
+    }
+
+    /// The plan of the full setup of `a` with `seed`'s settings (the
+    /// hierarchy itself is dropped).
+    pub fn from_seed(seed: &Seed, a: Csr) -> Result<Plan> {
+        let mut plan = None;
+        match seed {
+            Seed::Aggregation(s) => aggregation(a, s, &mut plan)?,
+            Seed::Reduction(s) => reduction(a, s, &mut plan)?,
+        };
+        plan.ok_or_else(|| anyhow::anyhow!("no multigrid plan"))
+    }
+}
+
+/// The plan fits `a` for a refresh: same pattern, other values.
+fn refreshes(p: &Plan, a: &Csr) -> bool {
+    p.fine.same_pattern(a)
+        && !p
+            .fine
+            .val
+            .iter()
+            .zip(&a.val)
+            .all(|(x, y)| x.to_bits() == y.to_bits())
+}
+
 /// The smoothed-aggregation hierarchy of `a` (symmetric): a refresh of
 /// `plan` when it fits, otherwise a full setup that replaces it. Returns
 /// the hierarchy and whether it was refreshed.
@@ -60,8 +122,8 @@ pub fn aggregation(a: Csr, s: &AmgSettings, plan: &mut Option<Plan>) -> Result<(
     setup::small_on_one_thread(a.n_rows, move || {
         let mut a = a;
         if let Some(p) = plan.as_mut()
-            && p.fine.same_pattern(&a)
-            && let Kind::Aggregation(ps, levels) = &mut p.kind
+            && refreshes(p, &a)
+            && let Kind::Aggregation(ps, levels) = &p.kind
             && ps == s
         {
             match setup::refresh_on(a, s, levels)? {
@@ -73,7 +135,7 @@ pub fn aggregation(a: Csr, s: &AmgSettings, plan: &mut Option<Plan>) -> Result<(
             }
         }
         let full = plan.as_ref().map_or(0, |p| p.full);
-        let fine = a.pattern();
+        let fine = a.clone();
         let mut levels = Vec::new();
         let h = setup::build_on(a, s, Some(&mut levels))?;
         *plan = Some(Plan {
@@ -96,7 +158,7 @@ pub fn reduction(
 ) -> Result<(Hierarchy, bool)> {
     let mut a = a;
     if let Some(p) = plan.as_mut()
-        && p.fine.same_pattern(&a)
+        && refreshes(p, &a)
         && let Kind::Reduction(ps, levels) = &p.kind
         && ps == s
     {
@@ -109,7 +171,7 @@ pub fn reduction(
         }
     }
     let full = plan.as_ref().map_or(0, |p| p.full);
-    let fine = a.pattern();
+    let fine = a.clone();
     let mut levels = Vec::new();
     let h = reduction::build_on(a, s, Some(&mut levels))?;
     *plan = Some(Plan {
@@ -226,13 +288,21 @@ mod tests {
         }
     }
 
-    /// The first setup of a slot is the full setup; a second setup of the
-    /// same matrix refreshes it and keeps its structure. Plain aggregation
-    /// and the reduction multigrid give bitwise the full setup (but for
-    /// the λ_max estimates); smoothed aggregation the same structure and a
-    /// cycle as good.
+    /// The matrix times 1 + 1e-9: other values, the same strong
+    /// connections.
+    fn nudged(a: &Csr) -> Csr {
+        let mut b = a.clone();
+        b.val.iter_mut().for_each(|v| *v *= 1.0 + 1e-9);
+        b
+    }
+
+    /// A setup of the very matrix of the full setup is that full setup,
+    /// bit for bit; a matrix with other values refreshes and keeps the
+    /// structure (bitwise P and R for plain aggregation and the reduction
+    /// multigrid), with λ_max close to that of the full setup and as many
+    /// CG iterations.
     #[test]
-    fn unchanged_matrix_refreshes_to_the_full_setup() {
+    fn same_matrix_is_the_full_setup_other_values_refresh() {
         for (name, a, s) in [
             ("lap2d plain", lap2d(70), plain()),
             ("varying3d plain", varying3d(22), plain()),
@@ -245,25 +315,31 @@ mod tests {
             assert!(!refreshed, "{name}: first setup");
             same_hierarchy(&first, &full, true, &format!("{name} first"));
             let (again, refreshed) = aggregation(a.clone(), &s, &mut plan).unwrap();
-            assert!(refreshed, "{name}: second setup refreshes");
+            assert!(!refreshed, "{name}: the same matrix is a full setup");
+            same_hierarchy(&again, &full, true, &format!("{name} again"));
+            let b = nudged(&a);
+            let full_b = setup::build_on(b.clone(), &s, None).unwrap();
+            let (h, refreshed) = aggregation(b.clone(), &s, &mut plan).unwrap();
+            assert!(refreshed, "{name}: other values refresh");
             let p = plan.as_ref().unwrap();
-            assert_eq!((p.full, p.refreshes), (1, 1), "{name}: counts");
+            assert_eq!((p.full, p.refreshes), (2, 1), "{name}: counts");
+            same_structure(&h, &full_b, name);
             if s.aggregation == Aggregation::Plain {
-                same_hierarchy(&again, &full, false, name);
-            } else {
-                same_structure(&again, &full, name);
+                for (l, (x, y)) in h.levels.iter().zip(&full_b.levels).enumerate() {
+                    same_bits(&x.p, &y.p, &format!("{name} level {l} P"));
+                }
             }
-            for (l, (x, y)) in again.levels.iter().zip(&full.levels).enumerate() {
+            for (l, (x, y)) in h.levels.iter().zip(&full_b.levels).enumerate() {
                 // warm-started power iterations continue towards λ_max
                 let rel = x.lambda_max / y.lambda_max - 1.0;
                 assert!(
-                    (-1e-12..0.05).contains(&rel),
+                    (-1e-6..0.05).contains(&rel),
                     "{name} level {l}: λ {} vs {}",
                     x.lambda_max,
                     y.lambda_max
                 );
             }
-            let (fr, fa) = (pcg(&a, &full), pcg(&a, &again));
+            let (fr, fa) = (pcg(&b, &full_b), pcg(&b, &h));
             assert!(fa <= fr + 1, "{name}: {fa} vs {fr} iterations");
         }
         let a = rotation(48, 20.0, 0.5);
@@ -273,9 +349,49 @@ mod tests {
         let (first, refreshed) = reduction(a.clone(), &s, &mut plan).unwrap();
         assert!(!refreshed);
         same_hierarchy(&first, &full, true, "reduction first");
-        let (again, refreshed) = reduction(a, &s, &mut plan).unwrap();
-        assert!(refreshed, "reduction: second setup refreshes");
-        same_hierarchy(&again, &full, true, "reduction");
+        let (again, refreshed) = reduction(a.clone(), &s, &mut plan).unwrap();
+        assert!(!refreshed, "reduction: the same matrix is a full setup");
+        same_hierarchy(&again, &full, true, "reduction again");
+        let (h, refreshed) = reduction(nudged(&a), &s, &mut plan).unwrap();
+        assert!(refreshed, "reduction: other values refresh");
+        same_structure(&h, &full, "reduction");
+    }
+
+    /// A refresh depends only on the full setup and the new matrix: after
+    /// other refreshes, and from a plan rebuilt from its seed (a restart),
+    /// it gives the same bits.
+    #[test]
+    fn refresh_has_no_history_and_its_seed_rebuilds_it() {
+        let check = |name: &str, a: Csr, rd: Option<ReductionSettings>| {
+            let setup = |m: Csr, plan: &mut Option<Plan>| match &rd {
+                Some(s) => reduction(m, s, plan).unwrap(),
+                None => aggregation(m, &smoothed(), plan).unwrap(),
+            };
+            let b = scaled(&a);
+            let mut plan = None;
+            setup(a.clone(), &mut plan);
+            let (direct, refreshed) = setup(b.clone(), &mut plan);
+            assert!(refreshed, "{name}");
+            setup(nudged(&a), &mut plan);
+            let (later, _) = setup(b.clone(), &mut plan);
+            same_hierarchy(
+                &later,
+                &direct,
+                true,
+                &format!("{name} after another refresh"),
+            );
+            let (seed, fine) = plan.as_ref().unwrap().seed();
+            let mut rebuilt = Some(Plan::from_seed(&seed, fine.clone()).unwrap());
+            let (restarted, refreshed) = setup(b, &mut rebuilt);
+            assert!(refreshed, "{name}: rebuilt plan refreshes");
+            same_hierarchy(&restarted, &direct, true, &format!("{name} from the seed"));
+        };
+        check("varying3d smoothed", varying3d(22), None);
+        check(
+            "reduction",
+            rotation(40, 20.0, 0.5),
+            Some(ReductionSettings::default()),
+        );
     }
 
     /// New values on the same structure: the refresh keeps the structure

@@ -1011,6 +1011,7 @@ fn restart_part(
         all_speed: fl.compressible_restart(),
         two_fluid: crate::twofluid::restart_part(fl)?,
         les_dynamic: crate::les::restart_part(fl)?,
+        multigrid: fl.multigrid_seeds(),
     })
 }
 
@@ -1935,6 +1936,8 @@ fn run_one<F: FnMut(&str)>(
                 ));
             }
             fl.load(&r.state)?;
+            // the refresh plans before any hierarchy is replayed (D498)
+            fl.restore_multigrid_seeds(&r.multigrid)?;
             fl.compressible_loaded(&r.state)?;
             // the dispersed phases of the two-fluid model (MP5a)
             crate::twofluid::restore(&mut fl, r.two_fluid.as_ref(), path)?;

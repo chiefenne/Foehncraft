@@ -23,7 +23,7 @@ pub mod kernel;
 
 use crate::bc::BoundaryArrays;
 use anyhow::Result;
-use foehncraft_fv::amg::{AmgSettings, ReductionSettings};
+use foehncraft_fv::amg::{AmgSettings, ReductionSettings, SlotSeed};
 use foehncraft_fv::disc::{Discretisation, Soa3};
 use foehncraft_fv::solver::Preconditioner;
 
@@ -1637,13 +1637,20 @@ pub trait FlowDevice {
     /// `[solver] multigrid_refresh`: with `values` a setup of a slot whose
     /// matrix kept its pattern refreshes the values of the slot's last
     /// hierarchy and keeps its structure (D498, [`foehncraft_fv::amg::refresh`]);
-    /// without, every setup is a full one (the default; results as before).
+    /// without (`full`), every setup is a full one (results as before).
     fn set_multigrid_refresh(&mut self, values: bool);
     /// Seconds of all multigrid setups so far (every slot, refreshes
     /// included), for the run report.
     fn multigrid_setup_seconds(&self) -> f64;
     /// Full setups and refreshes so far (every slot).
     fn multigrid_setup_counts(&self) -> (usize, usize);
+    /// The seeds of the refresh plans of the slots (none without
+    /// `values`): what a restart file or a snapshot keeps so that the run
+    /// continues bit for bit.
+    fn multigrid_seeds(&self) -> Vec<SlotSeed>;
+    /// Makes the plans of `seeds` the refresh plans of their slots and
+    /// drops the others (nothing without `values`).
+    fn restore_multigrid_seeds(&mut self, seeds: &[SlotSeed]) -> Result<()>;
     /// Setup of the reduction multigrid (D179) on the matrix `val`, which
     /// need not be symmetric (a momentum matrix: slots 5 to 7), in slot
     /// `slot`, which becomes the active one.

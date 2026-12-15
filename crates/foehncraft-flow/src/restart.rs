@@ -60,6 +60,10 @@
 //!   parcels (their positions, the injector counters and the tallies);
 //! - the dynamic subgrid procedure of LES with Lagrangian averages (step
 //!   37, item 7): per cell `les_dynamic_lm` and `les_dynamic_mm`;
+//! - with `[solver] multigrid_refresh = "values"` (D498) the refresh plans
+//!   of the multigrid slots: `multigrid_seeds` (the bytes of a JSON list of
+//!   [device, slot, columns, settings]) and per entry the matrix of the
+//!   last full setup, `multigrid_<device>_<slot>_ptr|col|val`;
 //! - optional, for meshes that move (D91, L22): `point_id`,
 //!   `points_x|y|z` and the cell volumes of the time levels `volume_<k>`
 //!   (attribute `volume_levels`), the face swept volumes of the steps
@@ -137,6 +141,35 @@ pub struct Restart {
     /// `les_dynamic_mm`: the averages of the last step, so a run continues
     /// bitwise.
     pub les_dynamic: Option<[Vec<f64>; 2]>,
+    /// The refresh plans of the multigrid slots (`[solver]
+    /// multigrid_refresh = "values"`, D498), datasets `multigrid_<d>_<s>_*`
+    /// per device `d` (0 the flow, 1 the energy of a conjugate case) and
+    /// slot `s`; empty without refreshes. Dropped when the fields are
+    /// mapped (another cell order, ranks).
+    pub multigrid: MultigridSeeds,
+}
+
+/// The refresh plans of the multigrid slots of a run: per slot the
+/// settings and the matrix of its last full setup
+/// ([`foehncraft_fv::amg::SlotSeed`]). A refresh depends on nothing else,
+/// so a restart that puts them back continues bit for bit.
+#[derive(Debug, Clone, Default)]
+pub struct MultigridSeeds {
+    /// The slots of the flow device.
+    pub flow: Vec<foehncraft_fv::amg::SlotSeed>,
+    /// The slots of the energy device of a conjugate case.
+    pub energy: Vec<foehncraft_fv::amg::SlotSeed>,
+}
+
+impl MultigridSeeds {
+    /// Bytes held (for the memory estimate of snapshots).
+    pub fn bytes(&self) -> usize {
+        let a = |s: &foehncraft_fv::amg::SlotSeed| {
+            let m = &s.matrix;
+            8 * (m.row_ptr.len() + m.val.len()) + 4 * m.col.len()
+        };
+        self.flow.iter().chain(&self.energy).map(a).sum()
+    }
 }
 
 /// The two-fluid model of a run in a restart file (stage MP5a), written by
@@ -382,6 +415,68 @@ mod io {
             .to_owned())
     }
 
+    /// The refresh plans of the multigrid slots (D498).
+    fn write_seeds(g: &h5::File, m: &MultigridSeeds) -> Result<()> {
+        let mut list = Vec::new();
+        for (d, seeds) in [&m.flow, &m.energy].into_iter().enumerate() {
+            for s in seeds {
+                let a = &s.matrix;
+                let n = format!("multigrid_{d}_{}", s.slot);
+                let ptr: Vec<u64> = a.row_ptr.iter().map(|&x| x as u64).collect();
+                let col: Vec<u64> = a.col.iter().map(|&x| u64::from(x)).collect();
+                ds_u64(g, &format!("{n}_ptr"), &ptr)?;
+                ds_u64(g, &format!("{n}_col"), &col)?;
+                ds(g, &format!("{n}_val"), &a.val)?;
+                list.push((d, s.slot, a.n_cols, s.seed.clone()));
+            }
+        }
+        if !list.is_empty() {
+            let b = serde_json::to_vec(&list)?;
+            g.new_dataset::<u8>()
+                .shape([b.len()])
+                .create("multigrid_seeds")?
+                .write_raw(&b)?;
+        }
+        Ok(())
+    }
+
+    fn read_seeds(g: &h5::File) -> Result<MultigridSeeds> {
+        let mut m = MultigridSeeds::default();
+        if !g.link_exists("multigrid_seeds") {
+            return Ok(m);
+        }
+        let b = g.dataset("multigrid_seeds")?.read_raw::<u8>()?;
+        let list: Vec<(usize, usize, usize, foehncraft_fv::amg::Seed)> =
+            serde_json::from_slice(&b).context("restart file: `multigrid_seeds`")?;
+        for (d, slot, n_cols, seed) in list {
+            let n = format!("multigrid_{d}_{slot}");
+            let u = |x: &str| -> Result<Vec<u64>> {
+                Ok(g.dataset(&format!("{n}_{x}"))
+                    .with_context(|| format!("restart file: dataset `{n}_{x}`"))?
+                    .read_raw::<u64>()?)
+            };
+            let row_ptr: Vec<usize> = u("ptr")?.into_iter().map(|x| x as usize).collect();
+            let col = u("col")?
+                .into_iter()
+                .map(u32::try_from)
+                .collect::<Result<Vec<u32>, _>>()?;
+            let matrix = foehncraft_fv::amg::Csr {
+                n_rows: row_ptr.len().saturating_sub(1),
+                n_cols,
+                row_ptr,
+                col,
+                val: rd(g, &format!("{n}_val"))?,
+            };
+            let s = foehncraft_fv::amg::SlotSeed { slot, seed, matrix };
+            match d {
+                0 => m.flow.push(s),
+                1 => m.energy.push(s),
+                _ => anyhow::bail!("restart file: `multigrid_seeds` names device {d}"),
+            }
+        }
+        Ok(m)
+    }
+
     fn put3(g: &h5::File, name: &str, v: &Soa3) -> Result<()> {
         ds(g, &format!("{name}x"), &v.x)?;
         ds(g, &format!("{name}y"), &v.y)?;
@@ -611,6 +706,7 @@ mod io {
                 ds(&g, "les_dynamic_lm", lm)?;
                 ds(&g, "les_dynamic_mm", mm)?;
             }
+            write_seeds(&g, &r.multigrid)?;
             if let Some(t) = &r.two_fluid {
                 g.new_dataset::<u8>()
                     .shape([t.state.len()])
@@ -1145,6 +1241,7 @@ mod io {
             None
         };
         Ok(Restart {
+            multigrid: read_seeds(&g)?,
             les_dynamic,
             geometry,
             spray,
@@ -1546,6 +1643,8 @@ impl Restart {
                 .collect::<Result<_>>()?;
         }
         self.amg_matrix = opt_matrix(m, &self.amg_matrix)?;
+        // plans of another cell order are rebuilt by the run
+        self.multigrid = MultigridSeeds::default();
         // the momentum hierarchies (D179): `matrix` per hierarchy, `slot`
         // the hierarchy of each velocity component
         let mut sweep = crate::coupled::SweepState::default();

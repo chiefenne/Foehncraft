@@ -197,6 +197,7 @@ impl Solver {
             all_speed: fl.compressible_restart(),
             two_fluid: None,
             les_dynamic: crate::les::restart_part(fl)?,
+            multigrid: fl.multigrid_seeds(),
         })
     }
 
@@ -218,6 +219,8 @@ impl Solver {
             }
         );
         self.fl.load(&r.state)?;
+        // the refresh plans before any hierarchy is replayed (D498)
+        self.fl.restore_multigrid_seeds(&r.multigrid)?;
         // the all-speed form (step 33, stage AS4d), in the order of a run
         // that continues ([`crate::unsteady`], [`crate::case`])
         if self.fl.compressible.is_some() {

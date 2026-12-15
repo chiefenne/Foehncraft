@@ -678,14 +678,16 @@ pub struct Settings {
     /// N time steps (transient).
     pub amg_rebuild: usize,
     /// What a setup of a multigrid hierarchy does when its matrix keeps its
-    /// pattern (D498): `full` (default) builds the hierarchy anew from the
-    /// matrix; `values` keeps the structure of the last full setup (strong
-    /// connections, aggregates or C/F splitting, patterns) and refreshes
-    /// its values, which costs a fraction of a full setup. A full setup
-    /// still follows a change of the pattern or of more than 5 % of the
-    /// strong connections. The preconditioner then differs from that of a
-    /// full setup, so results agree to the solver tolerance, not bit for
-    /// bit; a restart does not continue bit for bit with `values`.
+    /// pattern (D498): `values` (default) keeps the structure of the last
+    /// full setup (strong connections, aggregates or C/F splitting,
+    /// patterns) and refreshes its values, which costs a fraction of a full
+    /// setup; `full` builds every hierarchy anew from its matrix (the
+    /// results of runs before 2.3). A full setup still follows a change of
+    /// the pattern or of more than 5 % of the strong connections. The two
+    /// agree to the solver tolerance, not bit for bit. A restart file keeps
+    /// the matrix of each slot's last full setup, so a restart continues
+    /// bit for bit on one rank; with ranks or a mapped restart the
+    /// structure is rebuilt.
     pub multigrid_refresh: MultigridRefresh,
     /// Log a line every N outer iterations or time steps.
     pub log_every: usize,
@@ -720,10 +722,10 @@ pub struct Settings {
 #[serde(rename_all = "kebab-case")]
 pub enum MultigridRefresh {
     /// Every setup builds the hierarchy anew (results as before D498).
-    #[default]
     Full,
     /// A setup on a matrix of the same pattern keeps the structure of the
-    /// last full setup and refreshes the values.
+    /// last full setup and refreshes the values (the default).
+    #[default]
     Values,
 }
 
@@ -910,7 +912,7 @@ impl Default for Settings {
             max_iterations: 2000,
             tolerance: 1e-8,
             amg_rebuild: 10,
-            multigrid_refresh: MultigridRefresh::Full,
+            multigrid_refresh: MultigridRefresh::Values,
             log_every: 10,
             correctors: 2,
             corrector: PisoCorrector::Auto,
@@ -3963,10 +3965,6 @@ impl Flow {
         self.scalars = Some(s);
     }
 
-    /// The seconds since `t` without the multigrid setups made since the
-    /// device counted `before` seconds of them; those go to the row
-    /// "Multigrid setup" of the run report (the energy, scalar and
-    /// turbulence hierarchies, D498).
     /// Seconds of multigrid setup so far, on this flow's device and on the
     /// device of the energy view of a conjugate case.
     pub(crate) fn multigrid_seconds(&self) -> f64 {
@@ -3988,6 +3986,33 @@ impl Flow {
         (f + cf, r + cr)
     }
 
+    /// The refresh plans of the multigrid slots on both devices (empty
+    /// without `[solver] multigrid_refresh = "values"`): what a restart
+    /// file and a snapshot keep, so that a run continues bit for bit.
+    pub fn multigrid_seeds(&self) -> crate::restart::MultigridSeeds {
+        crate::restart::MultigridSeeds {
+            flow: self.dev.multigrid_seeds(),
+            energy: self
+                .cht
+                .as_ref()
+                .map_or_else(Vec::new, |c| c.fe.dev.multigrid_seeds()),
+        }
+    }
+
+    /// Puts back the refresh plans of [`Flow::multigrid_seeds`], before the
+    /// hierarchies are replayed from their matrices.
+    pub fn restore_multigrid_seeds(&mut self, s: &crate::restart::MultigridSeeds) -> Result<()> {
+        self.dev.restore_multigrid_seeds(&s.flow)?;
+        if let Some(c) = self.cht.as_mut() {
+            c.fe.dev.restore_multigrid_seeds(&s.energy)?;
+        }
+        Ok(())
+    }
+
+    /// The seconds since `t` without the multigrid setups made since the
+    /// device counted `before` seconds of them; those go to the row
+    /// "Multigrid setup" of the run report (the energy, scalar and
+    /// turbulence hierarchies, D498).
     pub(crate) fn setups_since(&mut self, before: f64, t: Instant) -> f64 {
         let setups = self.multigrid_seconds() - before;
         self.timings.amg_setup += setups;

@@ -151,6 +151,7 @@ struct Snapshot {
     iteration: usize,
     amg_setups: usize,
     amg_matrix: Option<Vec<f64>>,
+    multigrid: crate::restart::MultigridSeeds,
     sweep: crate::coupled::SweepState,
     transient: Option<(OldLevels, Clock)>,
     bytes: usize,
@@ -684,6 +685,8 @@ impl Session {
         let bytes = 8 * (nc * 4 + nf * 2 + 9 * nc + 4 * nc)
             + transient.as_ref().map_or(0, |(o, _)| o.bytes())
             + 8 * self.fl.amg_matrix.as_ref().map_or(0, Vec::len);
+        let multigrid = self.fl.multigrid_seeds();
+        let bytes = bytes + multigrid.bytes();
         self.snapshots.insert(
             name.to_string(),
             Snapshot {
@@ -691,6 +694,7 @@ impl Session {
                 iteration: self.fl.iteration(),
                 amg_setups: self.fl.amg_setups,
                 amg_matrix: self.fl.amg_matrix.clone(),
+                multigrid,
                 sweep: self.fl.sweep.clone(),
                 transient,
                 bytes,
@@ -718,6 +722,7 @@ impl Session {
         };
         self.fl.load(&s.state)?;
         self.fl.iteration = s.iteration;
+        self.fl.restore_multigrid_seeds(&s.multigrid)?;
         match &s.amg_matrix {
             Some(m) => self.fl.restore_amg(m, s.amg_setups)?,
             None => {

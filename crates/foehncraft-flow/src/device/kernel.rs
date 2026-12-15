@@ -19,7 +19,7 @@ use super::{
 };
 use anyhow::{Result, ensure};
 use foehncraft_core::repro::{BLOCK, combine_block_sums};
-use foehncraft_fv::amg::{AmgSettings, Plan, ReductionSettings};
+use foehncraft_fv::amg::{AmgSettings, Plan, ReductionSettings, SlotSeed};
 use foehncraft_fv::solver::Preconditioner;
 use foehncraft_kernels::entry::{self as e, Entry, Mesh, Raw, Raw3, RawGrad};
 use foehncraft_kernels::flow as k;
@@ -2557,6 +2557,38 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
 
     fn multigrid_setup_counts(&self) -> (usize, usize) {
         (self.multigrid.full, self.multigrid.refreshed)
+    }
+
+    fn multigrid_seeds(&self) -> Vec<SlotSeed> {
+        if !self.multigrid.refresh {
+            return Vec::new();
+        }
+        let plans = self.multigrid.plans.iter().enumerate();
+        plans
+            .filter_map(|(slot, p)| {
+                let (seed, matrix) = p.as_ref()?.seed();
+                Some(SlotSeed {
+                    slot,
+                    seed,
+                    matrix: matrix.clone(),
+                })
+            })
+            .collect()
+    }
+
+    fn restore_multigrid_seeds(&mut self, seeds: &[SlotSeed]) -> Result<()> {
+        if !self.multigrid.refresh {
+            return Ok(());
+        }
+        let plans = &mut self.multigrid.plans;
+        plans.clear();
+        for s in seeds {
+            if plans.len() <= s.slot {
+                plans.resize_with(s.slot + 1, || None);
+            }
+            plans[s.slot] = Some(Plan::from_seed(&s.seed, s.matrix.clone())?);
+        }
+        Ok(())
     }
 
     fn multigrid_cycles(&mut self, val: Buf, rhs: Buf, x: Buf, cycles: usize) -> Result<()> {

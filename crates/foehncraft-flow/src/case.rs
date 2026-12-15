@@ -3040,6 +3040,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         all_speed: fl.compressible_restart(),
         two_fluid: None,
         les_dynamic: None,
+        multigrid: fl.multigrid_seeds(),
     })
 }
 
@@ -3529,6 +3530,8 @@ pub fn run_steered(
             fl.compressible_loaded(&r.state)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), &path)?;
             fl.iteration = r.iteration;
+            // the refresh plans before the hierarchies are replayed (D498)
+            fl.restore_multigrid_seeds(&r.multigrid)?;
             if let Some(m) = &r.amg_matrix {
                 fl.restore_amg(m, r.amg_setups)?;
             }
