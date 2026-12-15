@@ -17,7 +17,7 @@
 //! was made with the same settings for a matrix of the same pattern, and
 //! falls back to a full setup (which makes a new plan) when the pattern
 //! changed (a moving or imprinted mesh), when the strong connections of a
-//! level changed by more than [`setup::STRUCTURE_DRIFT`] of their number,
+//! level drifted by more than 5 % of their number from the last full setup,
 //! or when a refreshed level fails a check of the full setup. Refreshes
 //! are deterministic and give the same bits for any number of threads and
 //! on any backend (the host computes them, D31). A refresh of an unchanged

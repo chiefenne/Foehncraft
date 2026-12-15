@@ -682,7 +682,7 @@ pub struct Settings {
     /// matrix; `values` keeps the structure of the last full setup (strong
     /// connections, aggregates or C/F splitting, patterns) and refreshes
     /// its values, which costs a fraction of a full setup. A full setup
-    /// still follows a change of the pattern or of more than 1 % of the
+    /// still follows a change of the pattern or of more than 5 % of the
     /// strong connections. The preconditioner then differs from that of a
     /// full setup, so results agree to the solver tolerance, not bit for
     /// bit; a restart does not continue bit for bit with `values`.

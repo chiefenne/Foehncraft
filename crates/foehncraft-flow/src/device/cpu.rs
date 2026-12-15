@@ -505,8 +505,7 @@ impl Exec for CpuExec {
         plan: Option<&mut Option<Plan>>,
     ) -> Result<()> {
         self.be.set_matrix(self.bufs[val.0 as usize].slice())?;
-        linear::setup_reduction_using(self.be.as_mut(), s, None, Some(&self.pool), plan)
-            .map(|_| ())
+        linear::setup_reduction_using(self.be.as_mut(), s, None, Some(&self.pool), plan).map(|_| ())
     }
 
     fn cycles(&mut self, val: Buf, rhs: Buf, x: Buf, cycles: usize) -> Result<()> {

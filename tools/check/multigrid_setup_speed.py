@@ -183,9 +183,13 @@ def gpu_found(status, out, err):
     global SM
     if status != 0:
         return False, "no NVIDIA GPU or driver: " + last_line(err or out)
-    name, cc = (x.strip() for x in out.strip().splitlines()[0].split(",")[:2])
+    sys.path.insert(0, str(REPO))
+    from tools.check.gpu_selected import selected
+
+    name, cc, note = selected(out)
     SM = cc.replace(".", "")
-    return int(SM) >= 70, f"{name}, compute capability {cc}" + ("" if int(SM) >= 70 else " (7.0 or newer needed)")
+    ok = int(SM) >= 70
+    return ok, f"{name}, compute capability {cc} ({note})" + ("" if ok else "; 7.0 or newer needed")
 
 
 def git(*args):
@@ -214,7 +218,7 @@ def main():
     feats = ["--features", "cuda"] if gpu else []
 
     if gpu:
-        query = ["nvidia-smi", "--query-gpu=name,compute_cap", "--format=csv,noheader"]
+        query = ["nvidia-smi", "--query-gpu=index,uuid,name,compute_cap", "--format=csv,noheader"]
         if not step("GPU found", query, gpu_found, always=True):
             return finish()
         sys.path.insert(0, str(REPO))
