@@ -10,6 +10,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | engine-epoch-handover | [Run through the events of a motion bundle: the hand-over between epoch meshes](#engine-epoch-handover) |
 | 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
 | 419 | [Let the flow move a body on its spring: morphing, seal and the plate's force](#relief-valve-flow) |
+| 421 | [Burn hydrogen in a vented container: the flame-speed deflagration and a plate with its spring's mass](#relief-valve-deflagration) |
 
 ---
 
@@ -526,3 +527,124 @@ python3 tools/check/relief_valve_flow.py
 ```
 
 Gallery: [419](../gallery/moving-solids.md#relief-valve-flow).
+
+---
+
+<a id="relief-valve-deflagration"></a>
+## 421. Burn hydrogen in a vented container: the flame-speed deflagration and a plate with its spring's mass
+
+**Give the spring its mass.** A real spring moves with the plate: its
+coils near the plate move almost as fast as the plate, those at the base
+not at all. Give an elastic element its `mass`; the body is accelerated
+by its own `mass` plus `mass_share` of each spring's mass (default 1/3,
+Rayleigh's share for coils that deflect evenly; a `conical` spring
+computes its own share from its coils, with the large end on the base).
+Half of the springs' weight rests on the body under `gravity`:
+
+```toml
+[[bodies]]
+name = "relief_plate"
+boundary = "plate"
+axis = [0.0, 1.0, 0.0]
+mass = 30.0                  # kg per metre: the plate
+lift = [0.0, 0.15]          # harmonic morphing folds the mesh past about 22 cm
+restitution = 0.3
+gravity = [0.0, -9.81, 0.0]
+
+[[bodies.springs]]
+name = "main"
+type = "linear"
+k = 6.0e4
+preload = 1.2e4
+mass = 9.0                   # kg per metre: 3 kg of it moves with the plate
+# mass_share = 0.3           # to give the share yourself (0 to 1)
+
+[[bodies.springs]]
+name = "damper"
+type = "damper"
+damping = 1500.0
+```
+
+A spring with a `gap` takes no mass (it is not attached until it
+touches), nor does a member of a series stack or a spring on a hinged
+body: put such a mass into the body's `mass` or `inertia` yourself.
+`foehn body run` shows the result without flow: the period of the plate
+on its spring is 2π √((m + s m_spring)/k).
+
+**Burn the hydrogen by its speed.** A container meshed in centimetres
+cannot resolve a hydrogen flame (0.4 mm thick). Use the species of the
+global step, the mechanism `hydrogen-global-1` and `interaction =
+"flame-speed"` with the laminar burning speed of the fresh mixture:
+
+```toml
+[species]
+names = ["H2", "O2", "H2O", "N2"]
+
+[chemistry]
+mechanism = "hydrogen-global-1"
+interaction = "flame-speed"
+
+[chemistry.deflagration]
+laminar_speed = 1.0          # m/s of the fresh mixture at its start state
+leading_point = 1.5          # lean hydrogen: faster than its flat flame
+wrinkling = { ignition = [1.0, 1.2, 0.01], radius = 0.1 }
+```
+
+The fresh gas, compressed by the rising pressure, burns faster
+(`temperature_exponent`, `pressure_exponent`, `fresh_gamma`); with a
+turbulence model Zimont's turbulent speed takes over where it is larger.
+The fields `burning_speed` and `reaction_progress` show the front.
+Ignite with a burnt kernel in the start fields: products of complete
+combustion at about the flame temperature in a small circle, with a
+smooth edge of one or two cells (`tanh` of the distance), at the
+pressure of the rest.
+
+Keep the species and the temperature bounded across the front: linear
+upwind with the default Venkatakrishnan limiter undershoots the fuel of
+the burnt gas below zero, and the flame then burns more fuel than the
+mixture holds (+1.3 % on the end pressure of the closed box):
+
+```toml
+[solver.scalar]
+limiter = "barth-jespersen"
+bounded = true
+
+[solver.energy]
+limiter = "barth-jespersen"
+bounded = true
+```
+
+**Check the closed box first.** A closed box keeps its energy: once the
+hydrogen has burnt its pressure is the adiabatic isochoric complete
+combustion pressure, which `tools/plot/deflagration_vessel_exact.py`
+computes from the start fields of the case:
+
+```sh
+foehn flow examples/cases/flow/hydrogen_deflagration_closed_box.toml --out output/hydrogen_deflagration_closed_box
+python3 -m tools.plot.deflagration_vessel_exact output/hydrogen_deflagration_closed_box
+```
+
+**Then vent it.** The container case puts the plate of the cold blowdown
+([recipe 419](#relief-valve-flow)) over a roof vent and an open region
+of still air above the roof:
+
+```sh
+foehn flow examples/cases/flow/hydrogen_container_relief_valve.toml --out output/hydrogen_container_relief_valve
+python3 -m tools.plot.relief_valve_deflagration valve docs/figures/gallery output/hydrogen_container_relief_valve
+```
+
+`body_relief_plate.csv` holds the lift and the forces, `probes.csv` the
+container pressure, the `fields_<step>.vtkhdf` files the animation.
+
+**Limits.** The flame model constants are tuned values; a 2D flame
+accelerates differently from a 3D one; no detonation or transition to
+detonation (stages RV6 and RV7); the container walls are rigid. The case
+is a demonstration, not a validated vented deflagration.
+
+**Check the whole feature with one command:**
+
+```sh
+python3 tools/check/relief_valve_deflagration.py
+```
+
+Gallery: [421](../gallery/moving-solids.md#relief-valve-deflagration).

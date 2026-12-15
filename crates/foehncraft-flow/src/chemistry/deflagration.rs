@@ -144,7 +144,7 @@ impl DeflagrationSection {
         let bad = |k: &str, m: &str| {
             Err(super::mechanism::bad(
                 format!("chemistry.deflagration.{k}"),
-                m.to_string(),
+                format!("`chemistry.deflagration.{k}` {m}"),
             ))
         };
         if !(self.laminar_speed.is_finite() && self.laminar_speed > 0.0) {

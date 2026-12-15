@@ -2501,6 +2501,25 @@
    "range": {}
   },
   {
+   "id": "chemistry.flame_speed",
+   "title": "Premixed lean hydrogen that burns by its flame speed on the all-speed form, vented by a spring relief plate (relief valve stages RV4, RV5)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "a demonstration, not a validated vented deflagration: no measured overpressure is compared (owner decision, RV card 9); the leading-point factor and the wrinkling are set values",
+    "one global step H2 + 1/2 O2 -> H2O; the burnt state is complete combustion, no dissociation (about 2240 K at 20 vol%)",
+    "the flame is 2 to 3 cells thick on the mesh; the burning speed is not corrected for the resolved wrinkling and a 2D flame grows differently from a 3D one",
+    "no detonation and no transition to detonation (RV6, RV7 deferred by the owner)",
+    "the vented container converges its outer iterations only partly at 10 per step: continuity of the last step -5.7e-4 of the largest boundary flow (RUN007, accepted in CI), first-law balance of the run 2.3 %; 20 iterations made the jet at the vent edge unstable",
+    "harmonic morphing folds the mesh past about 22 cm of lift: the container's stop is at 15 cm (cell layering MS1b)",
+    "linear upwind species transport needs bounded faces (barth-jespersen, bounded = true) or it undershoots the fuel of the burnt gas (+1.3 % on the closed-box pressure)"
+   ],
+   "range": {}
+  },
+  {
    "id": "chemistry.turbulent",
    "title": "Turbulent flames: eddy dissipation concept with the stiff integrator in the fine structures, eddy dissipation model as fallback, steady and transient RANS (L2, steam furnace SF3)",
    "grade": "partial",
@@ -3193,7 +3212,8 @@
    "gaps": [
     "no flow coupling yet: the load is given by the case (force, pressure times area); the fluid force, the mesh motion and the closure gap come with RV2 (MS1, MS3)",
     "explicit Runge-Kutta in sub-steps with event location instead of the generalised-alpha of D288; no added-mass stabiliser (needed with liquids, RV2 and later)",
-    "no effective spring mass, no linear state-space block, no FMI or WebAssembly user models (D288 MS2b, MS2c)",
+    "the spring mass is a constant effective share (Rayleigh's 1/3, a cone from its coil law); no surge modes of the coils, no spring mass on hinged bodies, in series stacks or on springs with a gap",
+    "no linear state-space block, no FMI or WebAssembly user models (D288 MS2b, MS2c)",
     "the conical spring is the continuous-coil model (coils close one after another along a linear radius); no Wahl stress correction, no pitch-angle term, no coil inertia (surge)",
     "a series stack holds only elastic elements and takes the smallest member preload as its preload",
     "the ledger is a work account of the body alone; it joins the flow's mechanical-energy account (D119) with RV2"

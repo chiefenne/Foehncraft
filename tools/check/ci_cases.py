@@ -188,6 +188,10 @@ FLOW = {
         # a relief plate moved by the flow vents a box (relief valve stage RV2;
         # 4000 time steps, 15 to 30 minutes)
         "relief_valve_cold_blowdown",
+        # lean hydrogen burns by its flame speed: a closed box (stage RV4, the
+        # exact end pressure; about eight minutes) and the container vented by
+        # a spring plate (stage RV5; 0.25 s, about an hour on 4 cores)
+        "hydrogen_deflagration_closed_box", "hydrogen_container_relief_valve",
         # the reacting staged furnace with radiation, WSGG of the local
         # composition (step 35, BFB-3; 4000 iterations, about ten minutes)
         "furnace_staged_reacting_radiation",
@@ -284,6 +288,11 @@ EXPECTED_EXIT = {F + "cylinder_steady_diagnosis.toml": 3}
 # 3000 of the gallery run); any other failed check still fails the step.
 ALLOWED_FAILURE = {
     F + "supersonic_hydrogen_burrows_kurkov.toml": "net mass flow out of the domain",
+    # the vented hydrogen container (relief valve stage RV5): 10 outer
+    # iterations per step do not converge the continuity of every step
+    # (-5.7e-4 of the largest boundary flow in its last step; 20 iterations
+    # make the jet at the vent edge unstable)
+    F + "hydrogen_container_relief_valve.toml": "net mass flow out of the domain",
 }
 # Extra arguments of a case in CI: the ECN Spray G run (1.2 ms, about 30
 # minutes on 4 threads) and the Spray A run (0.6 ms, about 30 minutes on 2

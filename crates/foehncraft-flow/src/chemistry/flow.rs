@@ -92,11 +92,14 @@ pub struct ChemistrySection {
     /// The turbulence–chemistry interaction (SF3): `"laminar"` (the rates
     /// of the mean state; laminar flows only), `"edc"` (eddy dissipation
     /// concept), `"edm"` (eddy dissipation model, global mechanisms),
-    /// `"pasr"` (partially stirred reactor, stage H3) or
+    /// `"pasr"` (partially stirred reactor, stage H3),
     /// `"table"` (a flamelet table, stage H2: the flow transports the
     /// mixture fraction and the progress variable, the table gives the
     /// temperature, species, density and the source of the progress
-    /// variable; laminar or with a turbulence model).
+    /// variable; laminar or with a turbulence model) or `"flame-speed"`
+    /// (a premixed hydrogen flame that burns by its speed, stage RV4,
+    /// keys `[chemistry.deflagration]`; laminar or with a turbulence
+    /// model).
     #[serde(default)]
     pub interaction: Interaction,
     /// The constants of the eddy dissipation concept.
@@ -959,6 +962,12 @@ pub struct Chemistry {
     table: Option<Box<super::table_flow::TableLink>>,
     /// `interaction = "flame-speed"` (stage RV4): the deflagration model.
     deflagration: Option<super::deflagration::Deflagration>,
+    /// The fuel source of the last outer iteration (kg/kg/s per cell):
+    /// the flame-speed source follows every outer iteration, and the
+    /// fuel a cell holds without it is its iterate plus this.
+    flame_rf: Vec<f64>,
+    /// True at the first outer iteration of a step.
+    flame_first: bool,
 }
 
 /// Balanced splitting: the share of the forced cell steps that may fall
@@ -1186,6 +1195,8 @@ impl Chemistry {
                 }
                 _ => None,
             },
+            flame_rf: Vec::new(),
+            flame_first: true,
         }))
     }
 
@@ -1247,6 +1258,7 @@ impl Chemistry {
         if self.table.is_some() {
             return self.react_table(fl, Some(dt), time);
         }
+        self.flame_first = true;
         if self.interaction != Interaction::Laminar {
             // (the deflagration of stage RV4 also takes this path)
             return self.react_turbulent(fl, Some(dt), time);
@@ -1762,6 +1774,10 @@ impl Chemistry {
                 let p_of = |c: usize| p_cell.as_deref().map_or(p, |pc| pc[c]);
                 let mut speed = vec![0.0; nc];
                 let mut progress_field = cvals.clone();
+                if self.flame_first || self.flame_rf.len() != nc {
+                    self.flame_rf = vec![0.0; nc];
+                }
+                let rf_prev = &self.flame_rf;
                 let out: Vec<CellOut> = (0..nc)
                     .into_par_iter()
                     .map(|c| {
@@ -1769,7 +1785,7 @@ impl Chemistry {
                             super::deflagration::fresh_and_burnt(y[jf][c], y[jo][c], y[jw][c]);
                         let g = grad[c];
                         let gn = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
-                        let room = y[jf][c].max(0.0) - fb;
+                        let room = (y[jf][c] + rf_prev[c] * dt).max(0.0) - fb;
                         if fu - fb <= 1e-9 || gn <= 0.0 || room <= 0.0 {
                             return (CellOut::default(), 0.0);
                         }
@@ -1817,6 +1833,10 @@ impl Chemistry {
                         speed[c] = sb;
                         o
                     })
+                    .collect();
+                self.flame_rf = out
+                    .iter()
+                    .map(|o| if o.su.is_empty() { 0.0 } else { -o.su[jf] })
                     .collect();
                 progress_field
                     .iter_mut()
@@ -2401,6 +2421,12 @@ impl OuterHook for Step<'_> {
         }
         if k == 1 {
             self.chem.react(fl, self.dt, self.time)?;
+        } else if self.chem.deflagration.is_some() {
+            // the flame source follows the fuel of every outer iteration:
+            // held over the step it overdrew cells that the expansion
+            // flow filled with burnt gas
+            self.chem.flame_first = false;
+            self.chem.react_turbulent(fl, Some(self.dt), self.time)?;
         } else {
             self.chem.react_again(fl, self.dt, self.time, k)?;
         }

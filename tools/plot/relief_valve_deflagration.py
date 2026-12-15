@@ -44,7 +44,7 @@ P_OUT = 101325.0
 GREY = "#9a9a9a"
 #: the container's roof on both sides of the vent and the plate (seated)
 ROOF = [((0.0, 2.5), (2.4, 2.5)), ((3.5, 6.0), (2.4, 2.5))]
-PLATE_X, PLATE_Y = (2.3, 3.7), (2.501, 2.531)
+PLATE_X, PLATE_Y = (2.3, 3.7), (2.503, 2.533)
 
 
 def table(path):
@@ -139,7 +139,7 @@ def box(out, run):
                label=f"exact end, complete combustion: {p_exact / 1e5:.3f} bar")
     ax.set_xlabel("time (ms)")
     ax.set_ylabel("pressure (bar)")
-    ax.legend(fontsize=8, loc="lower right")
+    ax.legend(fontsize=8, loc="center right")
     fig.suptitle("Lean hydrogen (20 vol%) burns in a closed 1 m box: flame-speed closure on 2 cm cells",
                  fontsize=10)
     path = os.path.join(out, "hydrogen_deflagration_box.png")
@@ -187,7 +187,7 @@ def valve(out, run):
     print(p)
 
     # 2: the temperature at four times
-    picks = [nearest(snaps, f * snaps[-1][0]) for f in (0.3, 0.55, 0.75, 1.0)]
+    picks = [nearest(snaps, f * snaps[-1][0]) for f in (0.3, 0.42, 0.6, 1.0)]
     fig, axes = plt.subplots(1, 4, figsize=(15.0, 4.6), constrained_layout=True)
     for ax, (t, path) in zip(axes, picks):
         pc = draw(ax, path, "temperature", tnorm, cmap="inferno", window=window)

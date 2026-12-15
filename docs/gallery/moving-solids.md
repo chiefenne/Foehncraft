@@ -10,6 +10,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | engine-epoch-handover | [A run changes its mesh five times: the hand-over at the events of a motion bundle](#engine-epoch-handover) | EN1 (L55, D404) | transfer files of a bundle, `events.csv`, `foehn motion example --layers`, restart and ranks across events |
 | 417 | [A relief plate on a spring law pops off at its preload, strikes the stop and reseats](#relief-valve-body) | RV1 (L52, MS2 core, D288) | `[[bodies]]`, `[[bodies.springs]]` (linear, progressive, conical, table, expression, damper, friction), `[bodies.spring_law]` series/parallel, `foehn body run`, `foehn body spring-curve`, tools `body.run`, `body.springcurve`, `tools/check/relief_valve_body.py` |
 | 419 | [The gas of a box lifts a relief plate off its seat, the mesh follows, the seal closes again](#relief-valve-flow) | RV2 (L52, MS1 and MS3 in part, D286 to D288) | `[[bodies]] boundary` in a flow case, `[mesh_motion] body`, `morphing`, `rigid`, `[[mesh_motion.seal]]`, `body_<name>.csv`, MOV010, MOV011, `tools/check/relief_valve_flow.py` |
+| 421 | [Lean hydrogen burns in a container and blows a spring plate off its roof vent](#relief-valve-deflagration) | RV4, RV5 (L52, D288) | `[chemistry] interaction = "flame-speed"`, `[chemistry.deflagration]`, mechanism `hydrogen-global-1`, `[[bodies.springs]] mass`, `mass_share`, `tools/check/relief_valve_deflagration.py` |
 
 ---
 
@@ -635,3 +636,97 @@ python3 tools/check/relief_valve_flow.py
 ```
 
 Recipe: [419](../recipes/moving-solids.md#relief-valve-flow).
+
+---
+
+<a id="relief-valve-deflagration"></a>
+## 421. Lean hydrogen burns in a container and blows a spring plate off its roof vent
+
+<img src="../figures/gallery/relief_valve_deflagration_frames.png" alt="Four panels of the temperature in a 2D section of a container 6 m wide and 2.4 m high with a roof vent of 1 m closed by a relief plate, the roof and plate drawn in grey, temperature from 280 K (black) to 2600 K (yellow). At 75 ms a burnt ball of about 1 m sits low on the left of the container and the plate is still seated. At 105 ms the ball has grown to the vent, the plate has lifted 102 mm and burnt gas leaves under its left edge. At 148 ms the plate is on its stop at 150 mm, the burnt gas fills the left two thirds of the container and leaves as two hot wall jets along the roof that roll up at the edges of the open region above. At 248 ms burnt gas at about 1900 K fills the container except a strip of fresh mixture on the right; warm plumes of about 900 K rise above the roof." width="800" height="245">
+
+Stages RV4 and RV5 of the hydrogen relief valve plan:
+lean hydrogen (20 vol% in air) burns in a container and the pressure of
+its burnt gas opens the spring relief plate of [419](#relief-valve-flow)
+in the roof. A 2D section of a container 6 m wide and 2.4 m high, with a
+roof vent of 1 m; above the roof still air at 1.013 bar, open to the
+sides and the top. The container starts at 1 bar and 300 K; a burnt
+kernel of 10 cm on the lower left ignites it.
+
+**The flame burns by its speed** (`interaction = "flame-speed"`, stage
+RV4). A mesh of 8 cm cells cannot carry a hydrogen flame 0.4 mm thick:
+the reaction rate is ρ_u S |∇c| (Y_F,u − Y_F,b), with the progress
+variable c from the element fractions of H2, O2 and H2O, and the speed S
+the laminar burning speed of the fresh gas, which the pressure rise
+compresses and heats (S_L ∝ (T_u/T_0)^1.54 (1 + 0.43 ln(p/p_0))), times
+the leading-point factor of lean hydrogen and the Darrieus–Landau
+wrinkling of a flame that grows from its ignition point ((r/R_0)^1/3, at
+most 3); with a turbulence model Zimont's turbulent speed takes over
+where it is larger. The heat is the enthalpy of the one global step
+H2 + ½ O2 → H2O. Checked first in a closed 1 m box: once the hydrogen has
+burnt the box holds 6.646 bar against 6.649 bar of the adiabatic
+isochoric complete combustion of its start fields (−0.05 %):
+
+<img src="../figures/gallery/hydrogen_deflagration_box.png" alt="Left three panels: the temperature of a closed 1 m box of lean hydrogen ignited at (0.3 m, 0.35 m): a burnt disc of about 0.4 m at 20 ms, a rounded square of 0.7 m at 35 ms, and at 50 ms burnt gas at about 2200 K fills almost the whole box, the hottest gas near the ignition point where it burnt first and was compressed most. Right: the pressure of the box at its centre and in its far corner, on top of each other, from 1 bar to 6.65 bar in 70 ms, flat from there, on the dashed line of the exact end pressure of complete combustion, 6.649 bar." width="800" height="293">
+
+**The plate is a mass-spring-damper with the spring's mass.** 30 kg per
+metre of plate on a linear spring of 60 kN/m with a preload of 12 kN per
+metre, a damper of 1500 N s/m, gravity and a stop at 150 mm. The spring
+weighs 9 kg per metre; a third of it, Rayleigh's share for coils that
+deflect evenly, moves with the plate (33 kg of moving mass), half its
+weight rests on the plate. The plate opens at 10.3 kPa over the outside
+(preload and weights over the 1.2 m inside the seal lines): it lifts at
+64 ms at 9.8 kPa, accelerates to 13 m/s and strikes its stop at 110 ms,
+rebounds a few times (restitution 0.3) and stays there. The container
+pressure goes on rising while the flame grows, to 96 kPa over the
+outside at 172 ms, and falls to 63 kPa by 250 ms; a closed container
+would reach 5.6 bar over.
+
+<img src="../figures/gallery/relief_valve_deflagration_history.png" alt="Three panels over 250 ms. Top: the container overpressure rises slowly from minus 1.3 kPa to 10 kPa at 65 ms, then faster to 60 kPa at 110 ms and to a peak of 96 kPa at 172 ms, and falls to 63 kPa at 250 ms. Middle: the plate lift stays at zero until about 65 ms, creeps for 15 ms, then rises steeply to the 150 mm stop at 110 ms, dips once after the impact and stays on the stop. Bottom: the force of the flow on the plate per metre crosses the spring force of 12 kN at 65 ms, rises with a jump to 72 kN at the stop impact and to 105 kN at 170 ms and falls to 70 kN; the spring force rises from 12 to 21 kN as the plate lifts and stays at 21 kN." width="800" height="840">
+
+The burnt gas leaves through the curtain under the plate in two hot wall
+jets at up to Mach 0.8 along the roof:
+
+<img src="../figures/gallery/relief_valve_deflagration_fields.png" alt="Four panels at 115 ms, plate lift 150 mm. Temperature: a burnt region of about 2000 K fills the left half of the container and reaches through the vent; a burnt tongue curls out over the roof on the left. Gauge pressure, from minus 8 to plus 68 kPa: the container uniform at about 60 kPa (red), a sharp fall across the two curtains of the vent, near zero above the roof with a weak positive bulge on the left where the jet stagnates. Water mass fraction, 0 to 0.16: the same burnt region at 0.15. Mach number, 0 to 0.8: the gas accelerates through the curtains and runs along the roof in two wall jets at Mach 0.6 to 0.8 out to both open sides." width="800" height="727">
+
+And as an animation, the temperature with the lift as an inset:
+
+<img src="../figures/gallery/relief_valve_deflagration.gif" alt="Animation over 250 ms of the temperature in the container section: the burnt ball grows from the lower left, the plate lifts, burnt gas leaves along the roof in two jets and warm plumes rise above it, while the inset curve of the plate lift rises to its stop and stays there." width="512" height="512">
+
+The mass account of the whole run closes to 1.7 · 10⁻⁷, the work ledger
+of the plate to 2 · 10⁻¹² of the spring's work.
+
+**Limits of stages RV4 and RV5.** A demonstration (hero case), not a
+validated vented deflagration: no measured overpressure is compared
+(maintainer's card 9); the leading-point factor and the wrinkling are
+set values, and a 2D flame grows differently from a 3D one. One global
+step, complete combustion (about 2240 K at 20 vol%). The species and
+the temperature need bounded transport across the front
+(`barth-jespersen`, `bounded = true`): with the default limiter the fuel
+of the burnt gas undershoots below zero and the closed box ends 1.3 %
+too high. Ten outer iterations per step do not converge every step: the
+continuity of the last step is −5.7 · 10⁻⁴ of the largest boundary flow
+(its only failed end check, accepted in CI), and the first-law balance
+of the run closes to 2.3 %. Harmonic morphing folds the mesh past about
+22 cm of lift, so the stop is at 15 cm (cell layering is MS1b). No
+detonation and no transition to detonation (RV6, RV7, deferred); rigid
+container walls; explicit coupling of the plate as in [419](#relief-valve-flow).
+
+Reproduce (the box about 8 minutes, the container about 70 minutes on 4
+cores):
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/hydrogen_deflagration_closed_box.toml --out output/hydrogen_deflagration_closed_box
+python3 -m tools.plot.deflagration_vessel_exact output/hydrogen_deflagration_closed_box
+target/release/foehn flow examples/cases/flow/hydrogen_container_relief_valve.toml --out output/hydrogen_container_relief_valve
+python3 -m tools.plot.relief_valve_deflagration box docs/figures/gallery output/hydrogen_deflagration_closed_box
+python3 -m tools.plot.relief_valve_deflagration valve docs/figures/gallery output/hydrogen_container_relief_valve
+```
+
+or check the whole feature with one command:
+
+```sh
+python3 tools/check/relief_valve_deflagration.py
+```
+
+Recipe: [421](../recipes/moving-solids.md#relief-valve-deflagration).
