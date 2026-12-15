@@ -139,6 +139,8 @@ FLOW = {
         "wedge_mach2", "expansion_corner_mach2",
         "compressible_moving_mesh_free_stream", "compressible_piston_adiabatic",
         "compressible_piston_shock", "compressible_piston_expansion", "vessel_emptying_nozzle",
+        # a relief plate moved by the flow (relief valve stage RV2): its first 2 of 80 ms
+        "relief_valve_cold_blowdown",
         "ranks_run_wedge_mach2",
         "real_gas_shock_tube_co2", "real_gas_nozzle_co2", "real_gas_nozzle_plane_co2",
         # species and reacting flows in the all-speed form (stage AS7)
@@ -185,9 +187,6 @@ FLOW = {
         "sajben_diffuser",
         # an under-expanded jet started from still air (step 33, stages AS9a and AS9b; thirteen minutes)
         "underexpanded_jet_start",
-        # a relief plate moved by the flow vents a box (relief valve stage RV2;
-        # 4000 time steps, 15 to 30 minutes)
-        "relief_valve_cold_blowdown",
         # the reacting staged furnace with radiation, WSGG of the local
         # composition (step 35, BFB-3; 4000 iterations, about ten minutes)
         "furnace_staged_reacting_radiation",
@@ -309,6 +308,8 @@ ARGS = {
     F + "flame_hydrogen_cellular_konnov.toml": ["--set", "time.steps=200"],
     # the low-Mach hydrogen-air contact (stage AS8c): its first 5 of 20 ms, half a minute
     F + "hydrogen_air_contact.toml": ["--set", "time.end_time=0.005"],
+    # the relief plate moved by the flow (RV2): its first 2 of 80 ms (100 of 4000 steps, under a minute)
+    F + "relief_valve_cold_blowdown.toml": ["--set", "time.end_time=0.002", "--set", "output.fields_times=[]"],
     # the hydrogen jet flame with a table (H2): 500 of its 3000 iterations, 40 s
     F + "jet_flame_hydrogen_table.toml": ["--set", "solver.max_iterations=500"],
     # the finite-rate hydrogen jets (H3): 200 of their 3000 iterations, about 3 minutes each
