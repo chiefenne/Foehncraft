@@ -1,6 +1,6 @@
 # Bodies moved by forces (`examples/cases/body/`)
 
-Part of the [Case catalogue](../cases.md): bodies with one degree of freedom (a plate that lifts along an axis, a flap that turns about a hinge) on a spring law, run without flow by `foehn body run` (tool `body.run`); `foehn body spring-curve` (tool `body.springcurve`) prints a body's spring law (relief valve stage RV1, the core of MS2 of the [moving solids plan](../assessments/moving-solids-reed-valves-plan.md), D288). From RV2 on the same `[[bodies]]` keys go into a flow case and the flow adds its force.
+Part of the [Case catalogue](../cases.md): bodies with one degree of freedom (a plate that lifts along an axis, a flap that turns about a hinge) on a spring law, run without flow by `foehn body run` (tool `body.run`); `foehn body spring-curve` (tool `body.springcurve`) prints a body's spring law (relief valve stage RV1, the core of MS2 of the [moving solids plan](../assessments/moving-solids-reed-valves-plan.md), D288). From RV2 on the same `[[bodies]]` keys go into a flow case and the flow adds its force ([a body in a flow case](#body-in-a-flow-case)).
 
 | Case | What it is | Discussed in |
 |---|---|---|
@@ -22,7 +22,7 @@ case's `[constants]` and `[tables]`.
 | `[run] end_time`, `step` | end time and the outer step (s); the body sub-steps inside each step |
 | `[run] output_every` | a CSV row every so many steps (default 1) |
 | `[[bodies]] name` | name of the body; its history is `<name>.csv` |
-| `[[bodies]] boundary` | the wall boundary that moves with the body (used by the flow from RV2 on) |
+| `[[bodies]] boundary` | the wall boundary that moves with the body (used by a flow case, RV2) |
 | `[[bodies]] motion` | `translation` (default) or `rotation` |
 | `[[bodies]] axis` | direction of opening (default `[0, 1, 0]`), or the hinge axis (the angle opens right-handed about it) |
 | `[[bodies]] mass` | mass (kg; per metre depth in 2D); for a rotating body the mass of the gravity moment |
@@ -47,3 +47,30 @@ case's `[constants]` and `[tables]`.
 | `[bodies.spring_law]` | `parallel = [...]` or `series = [...]` of element names and nested lists; default all elements in parallel; a series stack holds elastic elements only |
 
 Errors are `BOD001` with the key named (`foehn diag codes`).
+
+<a id="body-in-a-flow-case"></a>
+## A body in a flow case (RV2)
+
+The same `[[bodies]]` keys go into a flow case; the flow adds the force of
+the gas on the faces of the body's `boundary` (the pressure relative to
+the operating pressure and the shear) to its load, and the body moves the
+mesh. The flow case `flow/relief_valve_cold_blowdown.toml` is listed in
+the [flow catalogue](flow.md#deforming-meshes)
+([gallery 419](../gallery/moving-solids.md#relief-valve-flow),
+[recipe 419](../recipes/moving-solids.md#relief-valve-flow)).
+
+| Key | Meaning |
+|---|---|
+| `[[bodies]] boundary` | the wall of the mesh that is the body (must be a wall of the case); the mesh file holds the body on its seat |
+| `[mesh_motion] body` | the name of the body that moves the mesh (one body that translates, in this version) |
+| `[mesh_motion] morphing` | how the nodes between the body and the fixed boundaries follow it: `harmonic` (default, Laplace equation on the mesh edges), `distance` (smoothstep of the distances to the fixed boundaries and the body) or `idw` (inverse distance weighting) |
+| `[mesh_motion] rigid` | nodes this close to the body (m), and closer to it than to a fixed boundary, move with it (default 0) |
+| `[[mesh_motion.seal]] lower`, `upper` | a box (m): the interior faces with their centroid in it are walls while the body sits on its seat (not latched); several boxes make the seal |
+
+The nodes of every boundary but the body and the symmetry-like planes
+(symmetry, slip walls, wedges) hold still; those of the symmetry-like
+planes along the axis slide. Errors are `MOV010` (more than one body, a
+body that turns, a boundary that is not a wall, a seal box with no face,
+a seal with the Gauss pressure gradient, several ranks or a GPU, a body
+lighter than the fluid it moves); `MOV011` warns when the added mass of
+the fluid is more than a third of the body.

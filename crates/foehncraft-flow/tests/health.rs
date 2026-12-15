@@ -291,12 +291,14 @@ fn restart_geometry_round_trip() {
         swept: vec![vec![0.25; r.face_id.len()]],
         volume_ratio: Some([0.5, 2.0]),
         epoch: Some(3),
+        body: Some(b"{\"name\":\"plate\"}".to_vec()),
     };
     r.geometry = Some(g.clone());
     let f = d.join("geometry.h5");
     restart::write(&f, &r).unwrap();
     let back = restart::read(&f).unwrap().geometry.unwrap();
     assert_eq!(back.point_id, g.point_id);
+    assert_eq!(back.body, g.body);
     assert_eq!(back.points.y, g.points.y);
     assert_eq!(back.volumes, g.volumes);
     assert_eq!(back.swept, g.swept);

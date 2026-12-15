@@ -1735,6 +1735,10 @@ pub struct Flow {
     /// The host copy of the least-squares weights of the pressure (the
     /// balanced force of gravity applies the same operator, D154).
     pub(crate) lsq_p: foehncraft_fv::disc::Soa3,
+    /// The interior faces that are walls now: the seal of a body that
+    /// rests on its seat (relief valve stage RV2, [`crate::valve`]). Their
+    /// mass flux and pressure-correction coefficient are zero.
+    pub(crate) sealed: Vec<usize>,
     /// The balanced-force arrays of the Boussinesq buoyancy (stage 7b1).
     pub buoyancy: Option<Box<crate::buoyancy::Balanced>>,
     /// The Brinkman penalisation of immersed bodies (L13 stage 1, D226).
@@ -2408,6 +2412,7 @@ impl Flow {
             volume_mass: None,
             volume_momentum: None,
             lsq_p,
+            sealed: Vec::new(),
             buoyancy: None,
             immersed: None,
             buoyancy_source: None,
@@ -3486,6 +3491,23 @@ impl Flow {
         Ok(())
     }
 
+    /// Zeroes the pressure-correction coefficients `cf` and the predicted
+    /// fluxes `m` on the faces of a closed seal (relief valve stage RV2):
+    /// the corrected flux there is then zero to round-off.
+    pub(crate) fn seal_faces(&mut self, cf: Buf, m: Buf) -> Result<()> {
+        if self.sealed.is_empty() {
+            return Ok(());
+        }
+        for b in [cf, m] {
+            let mut v = self.dev.download(b)?;
+            for &f in &self.sealed {
+                v[f] = 0.0;
+            }
+            self.dev.upload(b, &v)?;
+        }
+        Ok(())
+    }
+
     /// Continuity residual of the fluxes `m`.
     pub(crate) fn continuity(&mut self, m: Buf) -> Result<f64> {
         let w = self.w;
@@ -3560,6 +3582,9 @@ impl Flow {
         // the all-speed form (step 33, stage AS3): no coefficient on the
         // faces with a supersonic outflow
         self.compressible_open_faces(w.cf)?;
+        // a closed valve (stage RV2): no coefficient and no flux on the
+        // faces of its seal
+        self.seal_faces(w.cf, m)?;
         match self.vof.as_deref() {
             // two incompressible phases (L3): the continuity of the volume,
             // Σ ṁ_f/ρ_f = 0, with the coefficients c_f/ρ_f

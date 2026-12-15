@@ -688,8 +688,8 @@ mod tests {
         assert_eq!(h.name, "1");
         let d = combo(pos, &[(-1.0, h.exit)]);
         assert!(dot(d, d).sqrt() < 2.01e-6, "{d:?}");
-        for k in 0..3 {
-            assert!((h.direction[k] - dir[k]).abs() < 1e-8);
+        for (a, b) in h.direction.iter().zip(&dir) {
+            assert!((a - b).abs() < 1e-8);
         }
         // the 2 µm into the sector, normal to the plume plane
         let nrm = [
@@ -713,8 +713,8 @@ mod tests {
             // hole 1 turned by k·45° about x
             let d0 = hs[0].direction;
             let want = [d0[0], c * d0[1] - s * d0[2], s * d0[1] + c * d0[2]];
-            for i in 0..3 {
-                assert!((h.direction[i] - want[i]).abs() < 1e-14);
+            for (a, b) in h.direction.iter().zip(&want) {
+                assert!((a - b).abs() < 1e-14);
             }
         }
     }

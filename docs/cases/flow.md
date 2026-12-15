@@ -580,7 +580,10 @@ slide in their plane. `[mesh_motion] bundle` with `[engine]` takes the mesh
 and the motion from a motion bundle of the mesher instead (L55, D405, stage
 EN0): the nodes follow the bodies of the bundle by their weights. At the
 events of a bundle with several epochs the solution is handed over to the
-mesh of the next epoch (stage EN1; `events.csv`). The keys are on the [key page](../keys.md)
+mesh of the next epoch (stage EN1; `events.csv`). `[mesh_motion] body` lets a
+body of `[[bodies]]` that the flow moves move the mesh by morphing, with a
+seal while it is seated (relief valve stage RV2;
+[body keys](bodies.md#body-in-a-flow-case)). The keys are on the [key page](../keys.md)
 (`mesh_motion.*`); `history.csv` gets a column `volume`, `result.json` the
 block `transient.mesh_motion`.
 
@@ -593,6 +596,7 @@ block `transient.mesh_motion`.
 | `flow/motion_free_stream.toml` | generated hex 2D, 20 × 10 cells perturbed by 20 %, inner nodes swinging by up to 3 cm | check MS0.1: a uniform flow of 1 m/s stays uniform on the moving mesh to 1.3·10⁻¹⁵ m/s, the space conservation law closes to 10⁻¹⁵ (tests/mesh_motion.rs: also tet and poly meshes, BDF1 and Crank–Nicolson) | [gallery 296](../gallery/moving-solids.md#deforming-mesh), [recipe 296](../recipes/moving-solids.md#deforming-mesh) |
 | `flow/motion_piston_adiabatic.toml` | generated hex 2D, 10 × 20 cells, compressed evenly to a quarter | check MS0.2: a piston compresses a closed gas volume with adiabatic walls by a crank (ratio 4, 1 s): p₀ = 705.03 kPa at the top dead centre (isentrope 705.50 kPa), 101.323 kPa after the period; error second order in Δt, mass to 10⁻¹⁵ | [gallery 296](../gallery/moving-solids.md#deforming-mesh), [recipe 296](../recipes/moving-solids.md#deforming-mesh) |
 | `flow/motion_piston_cooled_walls.toml` | generated hex 2D, 40 × 80 cells | the same piston with all walls at 300 K: thermal boundary layers, p₀ = 572 kPa at the top dead centre and 90.4 kPa after the period (an open p–V loop), heat book closed every step; 30 s | [gallery 296](../gallery/moving-solids.md#deforming-mesh) |
+| `flow/relief_valve_cold_blowdown.toml` | generated hex 2D, 100 × 69 cells less the roof and the plate (6 480 cells), a 1 mm gap of two cells under the plate | relief valve stage RV2: a 1.8 bar box of air vents through a 0.4 m roof vent closed by a relief plate (20 kg/m, 500 kN/m, preload 25 kN/m) that the flow moves; harmonic morphing with a 5 mm rigid zone, a seal of four faces; all-speed hybrid flux, BDF2, 4 000 steps of 20 µs: lift-off in the first step, 27.4 mm at 17 ms, seat strike at 28.8 ms, the box ends 0.5 % above the set pressure 1.513 bar; box pressure inside the band of the own 0D model (`tools/plot/relief_valve_0d.py`); 25 to 45 minutes on 4 cores (CI set `long`) | [gallery 419](../gallery/moving-solids.md#relief-valve-flow), [recipe 419](../recipes/moving-solids.md#relief-valve-flow) |
 
 ## Species
 

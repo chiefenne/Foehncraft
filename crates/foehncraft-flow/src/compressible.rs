@@ -4555,6 +4555,10 @@ impl Flow {
         // (a flux of the last iteration is gone)
         sh.flux.clear();
         sh.flux.resize(ni, 0.0);
+        // a closed seal (relief valve stage RV2) carries no shock flux
+        for &f in &self.sealed {
+            sh.k[f] = 0.0;
+        }
         if sh.faces == 0 || sh.jump_rho.len() != ni {
             return Ok(());
         }

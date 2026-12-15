@@ -1043,6 +1043,7 @@ fn new_flow(
     fl: &Flow,
     tr: &Transient,
     wall_distance: Option<Vec<f64>>,
+    sealed: &[usize],
 ) -> Result<(Flow, Transient, f64)> {
     let phys = crate::case::physics(case)?;
     let phys = crate::case::physics_on(case, &phys, mesh, geo)?;
@@ -1063,6 +1064,7 @@ fn new_flow(
     )?;
     let mut disc = simplec::discretisation(mesh, geo, &arrays)?;
     crate::immersed::wall_function_faces(case, mesh, geo, &mut disc.0)?;
+    crate::valve::seal_discretisation(&mut disc, sealed)?;
     let mut nfl = Flow::on(
         disc,
         arrays,
@@ -1072,6 +1074,7 @@ fn new_flow(
         reference_cell,
         target,
     )?;
+    nfl.sealed = sealed.to_vec();
     if let Some(src) = crate::case::momentum_source(case, geo, mesh.n_cells, t)? {
         nfl.set_momentum_source(src)?;
     }
@@ -1107,6 +1110,7 @@ fn rebuild_flow(
     fl: &mut Flow,
     tr: &Transient,
     wall_distance: Option<Vec<f64>>,
+    sealed: &[usize],
 ) -> Result<(Flow, Transient)> {
     let (mut nfl, mut ntr, rho) = new_flow(
         case,
@@ -1118,6 +1122,7 @@ fn rebuild_flow(
         fl,
         tr,
         wall_distance,
+        sealed,
     )?;
     let state = fl.state()?;
     let old = tr.old_levels(fl)?;
@@ -1174,6 +1179,7 @@ fn rebuild_on_ranks(
         fl,
         tr,
         wall_distance.map(|d| no.own(&d)),
+        &[],
     )?;
     // the state and the old levels of the whole mesh (collective)
     let mut r = restart_part(fl, tr, &o.local.mesh, "", 0.0, None, None)?;
@@ -1242,6 +1248,7 @@ fn rebuild_deformed_on_ranks(
         fl,
         tr,
         wall_distance,
+        &[],
     )?;
     let state = fl.state()?;
     let old = tr.old_levels(fl)?;
@@ -1620,6 +1627,13 @@ fn run_one<F: FnMut(&str)>(
     let ub0 = arrays.ub.clone();
     let mut disc = simplec::discretisation(smesh, sgeo, &arrays)?;
     crate::immersed::wall_function_faces(&case, smesh, sgeo, &mut disc.0)?;
+    // a closed valve (relief valve stage RV2): its seal faces are walls
+    let sealed0: Vec<usize> = deform
+        .as_ref()
+        .and_then(|d| d.driven())
+        .map(|b| b.sealed_faces().to_vec())
+        .unwrap_or_default();
+    crate::valve::seal_discretisation(&mut disc, &sealed0)?;
     let operators = crate::operators::report(
         &case,
         mesh,
@@ -1671,6 +1685,7 @@ fn run_one<F: FnMut(&str)>(
         reference_cell,
         &target,
     )?;
+    fl.sealed = sealed0;
     if let Some(o) = &on {
         // the numbers of the whole mesh, not of this rank's part
         let skew = simplec::face_skewness(&o.disc);
@@ -2385,6 +2400,37 @@ fn run_one<F: FnMut(&str)>(
     } else {
         None
     };
+    // a body that moves the mesh (relief valve stage RV2): its row per step
+    let mut body_csv = match deform.as_ref().and_then(|d| d.driven()) {
+        Some(b) => {
+            if let Some(d) = b.mass_note() {
+                lg.warn(&format!("{}: {}", d.code, d.message));
+                warnings.push(d);
+            }
+            // the first step moves the body with the force of the start
+            // state (a restart brings back the force it stopped with)
+            if b.force.get() == 0.0 {
+                let sol = out_sol!();
+                b.force
+                    .set(b.flow_force(&sol, geo, mesh.n_interior_faces()));
+            }
+            let head = crate::valve::Driven::csv_head();
+            Some(History::new(
+                out,
+                &format!("body_{}.csv", b.body.name),
+                &crate::case::csv_preamble(
+                    "body",
+                    name,
+                    crate::csvhead::Solve::Transient,
+                    None,
+                    head,
+                ),
+                head,
+                cont,
+            )?)
+        }
+        None => None,
+    };
     // benchmark histories
     let (mut bt, mut bcd, mut bcl, mut bdp) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     // the conservation ledger (D88, D89, D90 part 4), booked every step
@@ -2943,6 +2989,7 @@ fn run_one<F: FnMut(&str)>(
                     &mut fl,
                     &tr,
                     d,
+                    &[],
                 )?,
                 Some(o) => {
                     let (no, nfl, ntr) = rebuild_on_ranks(
@@ -2971,6 +3018,22 @@ fn run_one<F: FnMut(&str)>(
         // D91 (stage MS0): the deforming mesh at the end of the step, the
         // solver built on it, the grid of the step attached
         if let Some(d) = deform.as_mut() {
+            // relief valve stage RV2: the body first, under the force of
+            // the flow of the step before; the nodes follow it
+            for e in d.drive(t0 + h) {
+                lg.note(&format!(
+                    "body {}: {} at t = {:.6e} s, lift {:.4e} m, velocity {:.4e} m/s",
+                    d.driven().map_or("", |b| b.body.name.as_str()),
+                    e.kind,
+                    e.time,
+                    e.lift,
+                    e.velocity
+                ));
+            }
+            let sealed: Vec<usize> = d
+                .driven()
+                .map(|b| b.sealed_faces().to_vec())
+                .unwrap_or_default();
             let grid = d.advance(t0 + h)?;
             gcl_worst = gcl_worst.max(d.closure(&grid));
             let (nfl, ntr, grid) = match on.as_ref() {
@@ -2986,6 +3049,7 @@ fn run_one<F: FnMut(&str)>(
                         &mut fl,
                         &tr,
                         None,
+                        &sealed,
                     )?;
                     (nfl, ntr, grid)
                 }
@@ -3654,6 +3718,18 @@ fn run_one<F: FnMut(&str)>(
                 steer.stop_for(crate::diag::BAL_MASS_STEP, format!("stopped: {m}"));
             }
         }
+        // relief valve stage RV2: the force of this step's flow on the body
+        // drives the next step
+        if deform.as_ref().is_some_and(|d| d.driven().is_some()) {
+            let sol = out_sol!();
+            if let Some(b) = deform.as_ref().and_then(|d| d.driven()) {
+                b.force
+                    .set(b.flow_force(&sol, geo, mesh.n_interior_faces()));
+                if let Some(c) = body_csv.as_mut() {
+                    c.row(&b.csv_row(n));
+                }
+            }
+        }
         if let Some(m) = &user_mons {
             let every = case.monitors_cadence.every;
             let [_, sm, _] = schedules(&case);
@@ -3827,6 +3903,9 @@ fn run_one<F: FnMut(&str)>(
                 f.flush()?;
             }
             if let Some(f) = probe_csv.as_mut() {
+                f.flush()?;
+            }
+            if let Some(f) = body_csv.as_mut() {
                 f.flush()?;
             }
             if let Some(r) = reports.as_mut() {
@@ -4231,6 +4310,9 @@ fn run_one<F: FnMut(&str)>(
         f.flush()?;
     }
     if let Some(f) = probe_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(f) = body_csv.as_mut() {
         f.flush()?;
     }
     let secs = secs_before + ts.elapsed().as_secs_f64();
@@ -4958,6 +5040,7 @@ fn run_one<F: FnMut(&str)>(
                 device: d.crank().map(|c| c.1),
                 epoch: d.event_time().and_then(|_| d.epoch()),
                 events: std::mem::take(&mut carry.events),
+                body: d.driven().map(crate::valve::Driven::summary),
             }),
         }),
         datums: datum_summary,

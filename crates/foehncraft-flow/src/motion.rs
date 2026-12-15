@@ -148,6 +148,24 @@ pub struct MeshMotionSection {
     /// their weights, and `[engine]` turns time into the crank angle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle: Option<PathBuf>,
+    /// The `[[bodies]]` entry whose motion the mesh follows (relief valve
+    /// stage RV2, `docs/cases/bodies.md`): the body is moved by the flow, and
+    /// the nodes follow it by morphing with a rigid zone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    /// With `body`: how the nodes between the body and the fixed
+    /// boundaries follow it (`harmonic`, default; `distance`; `idw`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub morphing: Option<crate::valve::Morphing>,
+    /// With `body`: nodes closer than this to the body's faces (and closer
+    /// to it than to a fixed boundary) move rigidly with it (m, default 0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rigid: Option<f64>,
+    /// With `body`: the interior faces that are walls while the body rests
+    /// on its seat (stage MS3), by boxes in the coordinates of the mesh
+    /// file (`[[mesh_motion.seal]]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seal: Vec<crate::valve::SealSection>,
 }
 
 /// `[engine]`: the speed of the engine whose cycle a motion bundle holds
@@ -203,6 +221,10 @@ pub struct MotionSummary {
     /// one record per event; the rows of `events.csv`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<crate::handover::EventRecord>,
+    /// With a body that moves the mesh (relief valve stage RV2): its lift,
+    /// force, events and ledger at the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<crate::valve::DrivenSummary>,
 }
 
 /// The time-step coefficients and the swept volumes of the step that a
@@ -453,6 +475,9 @@ enum Source {
     Expression([Value; 3]),
     /// A motion bundle (`[mesh_motion] bundle`, engine stage EN0).
     Bundle(Box<BundleSource>),
+    /// A body moved by the flow (`[mesh_motion] body`, relief valve stage
+    /// RV2).
+    Body(Box<crate::valve::Driven>),
 }
 
 /// The motion bundle of a run: its epoch on the motion device.
@@ -578,25 +603,31 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         ));
     }
     let Some(m) = &case.mesh_motion else {
-        return Ok(());
+        // [[bodies]] in a flow case need [mesh_motion] body
+        return crate::valve::validate(case);
     };
     let fail = |msg: String| -> Result<()> { Err(config_error(msg, "mesh_motion")) };
-    match (&m.displacement, &m.bundle) {
-        (Some(_), Some(_)) => {
-            return fail(
-                "[mesh_motion] has `displacement` and `bundle`: the nodes move by expressions or \
-                 by a motion bundle, not both"
-                    .into(),
-            );
-        }
-        (None, None) => {
-            return fail(
-                "[mesh_motion] needs `displacement` (expressions of x, y, z, t) or `bundle` (the \
-                 directory of a motion bundle)"
-                    .into(),
-            );
-        }
-        _ => {}
+    let given = [
+        m.displacement.is_some(),
+        m.bundle.is_some(),
+        m.body.is_some(),
+    ]
+    .iter()
+    .filter(|&&g| g)
+    .count();
+    if given > 1 {
+        return fail(
+            "[mesh_motion] has more than one of `displacement`, `bundle` and `body`: the nodes \
+             move by expressions, by a motion bundle or with a body, one of them"
+                .into(),
+        );
+    }
+    if given == 0 {
+        return fail(
+            "[mesh_motion] needs `displacement` (expressions of x, y, z, t), `bundle` (the \
+             directory of a motion bundle) or `body` (a [[bodies]] entry moved by the flow)"
+                .into(),
+        );
     }
     if case.time.is_none() {
         return fail(
@@ -636,6 +667,7 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         let env = case.env()?;
         vector_value(d, &env, Vars::ALL, "mesh_motion.displacement")?;
     }
+    crate::valve::validate(case)?;
     if m.bundle.is_some() {
         engine_of(case)?;
         let mesh = &case.mesh;
@@ -701,8 +733,8 @@ impl Deforming {
                 }
             }
         }
-        let source = match &m.displacement {
-            Some(d) => {
+        let source = match (&m.displacement, &m.body) {
+            (Some(d), _) => {
                 let env = case.env()?;
                 Source::Expression(vector_value(
                     d,
@@ -711,7 +743,13 @@ impl Deforming {
                     "mesh_motion.displacement",
                 )?)
             }
-            None => Source::Bundle(Box::new(BundleSource::new(case, mesh, &walls, epoch, t0)?)),
+            (None, Some(_)) => {
+                let geo = Geometry::compute(mesh);
+                Source::Body(Box::new(crate::valve::Driven::build(case, mesh, &geo, t0)?))
+            }
+            (None, None) => {
+                Source::Bundle(Box::new(BundleSource::new(case, mesh, &walls, epoch, t0)?))
+            }
         };
         let open = mesh.boundaries.iter().any(|p| {
             case.boundary
@@ -744,18 +782,23 @@ impl Deforming {
     /// from the position before.
     fn place(&mut self, t: f64, sweep: bool) -> Result<Vec<f64>> {
         match &mut self.source {
-            Source::Expression(d) => {
-                let new: Vec<[f64; 3]> = self
-                    .base
-                    .iter()
-                    .map(|&x| {
-                        [
-                            x[0] + d[0].at(x, t),
-                            x[1] + d[1].at(x, t),
-                            x[2] + d[2].at(x, t),
-                        ]
-                    })
-                    .collect();
+            Source::Expression(_) | Source::Body(_) => {
+                let new: Vec<[f64; 3]> = match &self.source {
+                    Source::Expression(d) => self
+                        .base
+                        .iter()
+                        .map(|&x| {
+                            [
+                                x[0] + d[0].at(x, t),
+                                x[1] + d[1].at(x, t),
+                                x[2] + d[2].at(x, t),
+                            ]
+                        })
+                        .collect(),
+                    // the body is at the time `t` already (Deforming::drive)
+                    Source::Body(b) => b.points(&self.base),
+                    Source::Bundle(_) => unreachable!("matched above"),
+                };
                 let old = std::mem::take(&mut self.mesh.points);
                 let swept = if sweep {
                     (0..self.mesh.n_faces())
@@ -785,6 +828,17 @@ impl Deforming {
     pub fn describe(&self) -> String {
         match &self.source {
             Source::Expression(_) => "the nodes move by [mesh_motion] displacement".to_string(),
+            Source::Body(b) => format!(
+                "the nodes follow the body `{}` moved by the flow (relief valve stage RV2): {} \
+                 morphing, {} nodes in its rigid zone, {} seal faces; added mass of the fluid \
+                 about {:.3e} kg against {:.3e} kg",
+                b.body.name,
+                b.method.name(),
+                b.weight.iter().filter(|&&w| w == 1.0).count(),
+                b.seal_faces().len(),
+                b.added_mass,
+                b.body.inertia
+            ),
             Source::Bundle(b) => {
                 let ix = &b.bundle.index;
                 let bodies = ix
@@ -814,7 +868,7 @@ impl Deforming {
     /// (degrees) and the name of the motion device.
     pub fn crank(&self) -> Option<(f64, String)> {
         match &self.source {
-            Source::Expression(_) => None,
+            Source::Expression(_) | Source::Body(_) => None,
             Source::Bundle(b) => Some((b.engine.theta(self.time), b.device.name().to_string())),
         }
     }
@@ -822,7 +876,7 @@ impl Deforming {
     /// With a motion bundle: the epoch whose mesh this is.
     pub fn epoch(&self) -> Option<usize> {
         match &self.source {
-            Source::Expression(_) => None,
+            Source::Expression(_) | Source::Body(_) => None,
             Source::Bundle(b) => Some(b.epoch),
         }
     }
@@ -830,7 +884,7 @@ impl Deforming {
     /// With a motion bundle: the bundle.
     pub fn bundle(&self) -> Option<&Bundle> {
         match &self.source {
-            Source::Expression(_) => None,
+            Source::Expression(_) | Source::Body(_) => None,
             Source::Bundle(b) => Some(&b.bundle),
         }
     }
@@ -861,7 +915,7 @@ impl Deforming {
     /// epoch mesh (engine stage EN1).
     pub fn event_time(&self) -> Option<f64> {
         match &self.source {
-            Source::Expression(_) => None,
+            Source::Expression(_) | Source::Body(_) => None,
             Source::Bundle(b) => b
                 .limit
                 .map(|l| (l - b.engine.start_angle) / b.engine.rate()),
@@ -875,7 +929,7 @@ impl Deforming {
     /// `dt` without a bundle).
     pub fn step_back(&self, t: f64, dt: f64) -> f64 {
         match &self.source {
-            Source::Expression(_) => dt,
+            Source::Expression(_) | Source::Body(_) => dt,
             Source::Bundle(b) => {
                 let e = &b.bundle.index.epochs[b.epoch];
                 let theta = b.engine.theta(t);
@@ -916,6 +970,17 @@ impl Deforming {
                 Source::Expression(_) => (
                     "the displacement of [mesh_motion] folds the mesh there".to_string(),
                     "mesh_motion.displacement",
+                ),
+                Source::Body(b) => (
+                    format!(
+                        "the body `{}` at the lift {:.6e} m folds the mesh there with {} \
+                         morphing: widen the rigid zone, take another method or give the mesh \
+                         room along the lift",
+                        b.body.name,
+                        b.body.state.lift,
+                        b.method.name()
+                    ),
+                    "mesh_motion.body",
                 ),
                 Source::Bundle(b) => (
                     format!(
@@ -996,6 +1061,20 @@ impl Deforming {
                             0.0
                         } else {
                             dd / (area * h * h)
+                        }
+                    })
+                    .collect()
+            }
+            Source::Body(b) => {
+                let body: std::collections::HashSet<usize> = b.faces.iter().copied().collect();
+                let acc = b.acceleration();
+                walls
+                    .iter()
+                    .map(|&(f, n, _)| {
+                        if body.contains(&f) {
+                            acc * (n[0] * b.axis[0] + n[1] * b.axis[1] + n[2] * b.axis[2])
+                        } else {
+                            0.0
                         }
                     })
                     .collect()
@@ -1084,6 +1163,15 @@ impl Deforming {
         // the surfaces of the bodies of a bundle move with their body
         let wall_given = match &self.source {
             Source::Expression(_) => Vec::new(),
+            // the faces of the body move with it, also those along its axis
+            Source::Body(b) => {
+                let body: std::collections::HashSet<usize> = b.faces.iter().copied().collect();
+                let v = b.velocity();
+                walls
+                    .iter()
+                    .map(|&(f, ..)| if body.contains(&f) { v } else { [0.0; 3] })
+                    .collect()
+            }
             Source::Bundle(b) => {
                 let v = b.velocities(b.engine.theta(t1));
                 b.wall_body
@@ -1135,6 +1223,10 @@ impl Deforming {
             swept,
             volume_ratio: Some([self.volume_ratio.0, self.volume_ratio.1]),
             epoch: self.epoch().map(|e| e as u64),
+            body: match &self.source {
+                Source::Body(b) => Some(b.restart_bytes()),
+                _ => None,
+            },
         }
     }
 
@@ -1163,6 +1255,19 @@ impl Deforming {
         // the nodes where the motion has them at the restart time
         if let Source::Bundle(b) = &mut self.source {
             b.rebase(t);
+        }
+        // a body that moves the mesh: its state of the file first
+        if let Source::Body(b) = &mut self.source {
+            match r.geometry.as_ref().and_then(|g| g.body.as_deref()) {
+                Some(bytes) => b.restore(bytes)?,
+                None => {
+                    return Err(fail(
+                        "the restart file holds no state of the body that moves the mesh \
+                         ([mesh_motion] body): it was not written by a run with that body"
+                            .into(),
+                    ));
+                }
+            }
         }
         self.place(t, false)?;
         let Some(g) = &r.geometry else {
@@ -1209,7 +1314,7 @@ impl Deforming {
         }
         // expressions: the nodes of the file, bit for bit; a bundle keeps
         // the nodes of its device, from which the next step sweeps
-        if matches!(self.source, Source::Expression(_)) {
+        if matches!(self.source, Source::Expression(_) | Source::Body(_)) {
             self.mesh.points = points;
             self.geo = Geometry::compute(&self.mesh);
         }
@@ -1222,6 +1327,24 @@ impl Deforming {
         }
         self.time = t;
         Ok(None)
+    }
+
+    /// The body that moves the mesh (relief valve stage RV2), if any.
+    pub fn driven(&self) -> Option<&crate::valve::Driven> {
+        match &self.source {
+            Source::Body(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    /// Advances the body that moves the mesh to `t1` under the flow force
+    /// of the last step (before [`advance`](Self::advance) moves the
+    /// nodes there); returns its events. Nothing without a body.
+    pub fn drive(&mut self, t1: f64) -> Vec<foehncraft_structure::body::Event> {
+        match &mut self.source {
+            Source::Body(b) => b.drive(t1),
+            _ => Vec::new(),
+        }
     }
 
     /// The total volume of the current mesh (m³).

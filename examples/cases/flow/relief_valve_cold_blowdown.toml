@@ -1,0 +1,202 @@
+# A pressurised box blows down through a spring-loaded relief plate
+# (relief valve stage RV2, the cold smoke test of RV3): the plate is a body
+# of [[bodies]] moved by the force of the flow, the mesh follows it by
+# harmonic morphing with a rigid zone, and while the plate rests on its
+# seat the faces of the seal in the gap are walls.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/relief_valve_cold_blowdown.toml
+#
+# 2D, per metre of depth. A box of 1.6 m x 0.8 m (air at 1.8 bar, 300 K)
+# under a roof of 5 cm with a vent of 0.4 m in its middle; over the vent a
+# plate of 0.6 m x 2 cm rests on the roof (the seat lands of 0.1 m on both
+# sides) with a gap of 1 mm in the mesh. Above the roof: still air at
+# 1 bar, open to the sides and to the top. The seal: the gap faces at
+# x = 0.55 m and x = 1.05 m, in the middle of the seat lands, so the inner
+# half of each land carries the pressure of the box when the plate is shut.
+#
+# The plate: 20 kg per metre, a linear spring with a preload of 25 kN per
+# metre (it opens at 0.5 bar over the outside: 0.5 bar on the 0.5 m
+# inside the seal) and 5e5 N/m per metre, a stop at 4 cm, restitution 0.3
+# on seat and stop. At 1.8 bar the plate lifts off at once, the box blows
+# down through the two curtains under the plate, and when the force on the
+# plate falls below the spring force the plate shuts again: the seal closes
+# and the box keeps the rest of its pressure.
+#
+# This is a demonstration of the coupling (a smoke test), not a validated
+# valve: tools/check/relief_valve_flow.py compares it with an own 0D model
+# of the box and the valve (isentropic box, orifice flow through the
+# curtain, the same body) in a wide band.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [0.0, 0.0, 0.0]
+upper = [1.6, 1.6, 0.01]
+cells = [100, 69, 1]
+remove = [
+  { lower = [0.0, 0.8, -1.0], upper = [0.6, 0.85, 1.0], name = "roof" },
+  { lower = [1.0, 0.8, -1.0], upper = [1.6, 0.85, 1.0], name = "roof" },
+  { lower = [0.5, 0.851, -1.0], upper = [1.1, 0.871, 1.0], name = "plate" },
+]
+split = [
+  { boundary = "xmin", axis = "y", at = 0.85, name = "open_left" },
+  { boundary = "xmax", axis = "y", at = 0.85, name = "open_right" },
+]
+
+[[mesh.generate.segments.x]]
+to = 0.5
+cells = 20
+ratio = 0.25
+[[mesh.generate.segments.x]]
+to = 0.6
+cells = 10
+[[mesh.generate.segments.x]]
+to = 1.0
+cells = 40
+[[mesh.generate.segments.x]]
+to = 1.1
+cells = 10
+[[mesh.generate.segments.x]]
+to = 1.6
+cells = 20
+ratio = 4.0
+
+[[mesh.generate.segments.y]]
+to = 0.8
+cells = 30
+ratio = 0.3
+[[mesh.generate.segments.y]]
+to = 0.85
+cells = 5
+[[mesh.generate.segments.y]]
+to = 0.851
+cells = 2
+[[mesh.generate.segments.y]]
+to = 0.871
+cells = 2
+[[mesh.generate.segments.y]]
+to = 1.6
+cells = 30
+ratio = 6.0
+
+[constants]
+p_box = 1.8e5      # Pa, absolute
+p_out = 101325.0   # Pa
+
+[materials.air]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air, constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.026
+viscosity = 1.8e-5
+
+[fluid]
+material = "air"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+# the box and the gap inside the seal at 1.8 bar, the rest at 1 bar
+[initial]
+pressure = "if(y < 0.85 or (y < 0.8515 and x > 0.55 and x < 1.05), p_box, p_out)"
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[[bodies]]
+name = "relief_plate"
+boundary = "plate"
+axis = [0.0, 1.0, 0.0]
+mass = 20.0                  # kg per metre of depth
+lift = [0.0, 0.04]           # seat, stop (m)
+restitution = 0.3
+
+[[bodies.springs]]
+name = "main"
+type = "linear"
+k = 5.0e5                    # N/m per metre
+preload = 2.5e4              # N per metre at the seat
+
+[mesh_motion]
+body = "relief_plate"
+morphing = "harmonic"
+rigid = 0.005
+
+[[mesh_motion.seal]]
+lower = [0.5499, 0.85, -1.0]
+upper = [0.5501, 0.851, 1.0]
+[[mesh_motion.seal]]
+lower = [1.0499, 0.85, -1.0]
+upper = [1.0501, 0.851, 1.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.roof]
+type = "wall"
+[boundary.roof.energy]
+heat_flux = 0.0
+[boundary.plate]
+type = "wall"
+[boundary.plate.energy]
+heat_flux = 0.0
+[boundary.open_left]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.open_right]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 2e-5
+end_time = 0.08
+
+[solver]
+outer_iterations = 30
+outer_tolerance = 1e-6
+
+[solver.momentum]
+relaxation = 0.7
+
+[[output.probes]]
+name = "box"
+point = [0.3, 0.4, 0.005]
+
+[[monitor]]
+name = "vent_flow"
+quantity = "mass_flow"
+boundaries = ["open_left", "open_right", "ymax"]
+
+[output]
+wall_csv = false
+fields_times = [0.004, 0.012, 0.03]

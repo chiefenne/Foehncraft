@@ -61,6 +61,7 @@ pub const UNITS: &[&str] = &[
     "rad/s",
     "1/m",
     "m³/s²",
+    "m/s²",
 ];
 
 /// How the run that writes a table advances.
@@ -1303,6 +1304,29 @@ const CYCLE_FACES: &[Rule] = &[
     ),
 ];
 
+/// `body_<name>.csv`: a body that moves the mesh (relief valve stage RV2).
+const BODY: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    ("lift", "m", "Lift of the body", "body"),
+    ("velocity", "m/s", "Velocity of the body", "body"),
+    ("acceleration", "m/s²", "Acceleration of the body", "body"),
+    (
+        "flow_force",
+        "N",
+        "Force of the flow on the body (per metre of depth in 2D)",
+        "body",
+    ),
+    ("spring_force", "N", "Force of the spring law", "body"),
+    (
+        "mode",
+        "",
+        "How the body is held (free, seated, at-stop, stuck)",
+        "body",
+    ),
+    ("sealed", "-", "Seal closed (1) or open (0)", "body"),
+];
+
 const EVENTS: &[Rule] = &[
     ("event", "", "Event in the bundle", "index"),
     INDEX_STEP,
@@ -1461,6 +1485,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "cycle_coupling" => vec![CYCLE_COUPLING],
         "cycle_faces" => vec![CYCLE_FACES],
         "events" => vec![EVENTS],
+        "body" => vec![BODY],
         "circuit" => vec![CIRCUIT],
         "topology" => vec![TOPOLOGY],
         "monitors" => vec![MONITORS],
@@ -1497,6 +1522,7 @@ pub const KINDS: &[&str] = &[
     "cycle_coupling",
     "cycle_faces",
     "events",
+    "body",
     "circuit",
     "topology",
     "monitors",

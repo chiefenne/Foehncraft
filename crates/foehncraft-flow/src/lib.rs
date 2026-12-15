@@ -123,6 +123,7 @@ pub mod turbulence;
 pub mod twofluid;
 pub mod uncertainty;
 pub mod unsteady;
+pub mod valve;
 pub mod vof;
 pub mod water_walls;
 pub mod wedge_swirl;

@@ -30,6 +30,7 @@ foehncraft-particles.workspace = true
 foehncraft-circuits.workspace = true
 foehncraft-opt.workspace = true
 foehncraft-radiation.workspace = true
+foehncraft-structure.workspace = true
 foehncraft-parallel.workspace = true
 rayon.workspace = true
 serde.workspace = true

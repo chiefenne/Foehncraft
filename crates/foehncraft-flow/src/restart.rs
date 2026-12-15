@@ -322,6 +322,10 @@ pub struct RestartGeometry {
     /// `motion_epoch`, engine stage EN1); `None` without a bundle and in
     /// files of one epoch written before.
     pub epoch: Option<u64>,
+    /// The state of a body that moves the mesh (dataset `motion_body`, the
+    /// JSON of [`crate::valve::Driven::restart_bytes`]; relief valve stage
+    /// RV2); `None` without one.
+    pub body: Option<Vec<u8>>,
 }
 
 #[cfg(feature = "hdf5")]
@@ -595,6 +599,12 @@ mod io {
                 }
                 if let Some(e) = geo.epoch {
                     attr(&g, "motion_epoch", &e)?;
+                }
+                if let Some(b) = &geo.body {
+                    g.new_dataset::<u8>()
+                        .shape([b.len()])
+                        .create("motion_body")?
+                        .write_raw(b)?;
                 }
             }
             if let Some([lm, mm]) = &r.les_dynamic {
@@ -966,6 +976,11 @@ mod io {
                 },
                 epoch: if g.attr("motion_epoch").is_ok() {
                     Some(rattr(&g, "motion_epoch")?)
+                } else {
+                    None
+                },
+                body: if g.link_exists("motion_body") {
+                    Some(g.dataset("motion_body")?.read_raw::<u8>()?)
                 } else {
                     None
                 },
