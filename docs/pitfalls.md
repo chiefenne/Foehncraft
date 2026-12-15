@@ -47,6 +47,7 @@ instead.
 - [Laminar flames: accounts, balanced splitting and periodic sides](#laminar-flames)
 - [Turbulent jet flames in a slow coflow](#jet-flames-coflow)
 - [Volume sources and species next to a turbulent inlet](#volume-sources)
+- [Premixed flames by their speed on coarse meshes](#flame-speed)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2000,3 +2001,29 @@ From the fixes of the cellular hydrogen flame (stage H1, 2026-12-09).
   the cause. Test transient sources at constant density (the mass of
   every step then closes to 10⁻¹⁶).
 
+<a id="flame-speed"></a>
+## Premixed flames by their speed on coarse meshes
+
+Relief valve stages RV4 and RV5 (PR #421).
+
+- **Bound the species across the front.** A flame two cells thick is a
+  jump of the fuel from its fresh value to zero. Linear upwind with the
+  default Venkatakrishnan limiter undershoots it: the burnt gas held fuel
+  down to −5·10⁻⁴, the flame burnt it, and the closed box ended 1.3 %
+  above the exact complete-combustion pressure while every element and
+  the energy still closed. Use `limiter = "barth-jespersen"` and
+  `bounded = true` in `[solver.scalar]` and `[solver.energy]`. Clamping the
+  source did not help (half the cell's fuel per step: +1.5 %), nor did a
+  source that follows every outer iteration on its own.
+- **Check a closed box against complete combustion from the start
+  fields, not the nominal mixture.** A smooth kernel edge changes the
+  fuel in the box; `tools/plot/deflagration_vessel_exact.py` integrates
+  the start cells. And give an all-speed closed volume its start pressure
+  as an expression only after #421: before, the solver replaced it with
+  the operating pressure (+1.3 % on the reference).
+- **Morphing folds long lifts.** Harmonic morphing of the container mesh
+  folded a face at 23 cm of plate lift (GEN001); the stop is at 15 cm.
+  Long strokes need cell layering (MS1b).
+- **More outer iterations are not always better.** Twenty instead of ten
+  per step drove the temperature of a cell at the vent edge negative
+  (CMP003) when continued from the vented run's restart.
