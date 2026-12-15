@@ -87,6 +87,13 @@ fn start_vector(n: usize) -> Vec<f64> {
 /// capped by the Gershgorin bound max_i Σ_j |a_ij| / a_ii (and the bound
 /// itself when the quotient is not positive).
 pub fn lambda_max(a: &Csr, diag: &[f64], iters: usize) -> f64 {
+    lambda_max_from(a, diag, iters, start_vector(a.n_rows)).0
+}
+
+/// [`lambda_max`] from the start vector `x` (the last vector of an earlier
+/// estimate, when a refresh warm-starts it); returns the estimate and the
+/// last vector of the power iteration.
+fn lambda_max_from(a: &Csr, diag: &[f64], iters: usize, x: Vec<f64>) -> (f64, Vec<f64>) {
     let n = a.n_rows;
     // (a maximum does not depend on the order of its terms)
     let gersh = (0..n)
@@ -94,7 +101,7 @@ pub fn lambda_max(a: &Csr, diag: &[f64], iters: usize) -> f64 {
         .with_min_len(4096)
         .map(|i| a.row(i).map(|(_, v)| v.abs()).sum::<f64>() / diag[i].abs())
         .reduce(|| 0.0f64, f64::max);
-    let mut x = start_vector(n);
+    let mut x = x;
     let mut lam = 0.0;
     for _ in 0..iters {
         let ax = a.spmv(&x);
@@ -136,7 +143,7 @@ pub fn lambda_max(a: &Csr, diag: &[f64], iters: usize) -> f64 {
     } else {
         gersh
     };
-    lam.max(f64::MIN_POSITIVE)
+    (lam.max(f64::MIN_POSITIVE), x)
 }
 
 /// Strong neighbours of every row: j ≠ i with |a_ij| ≥ θ √(|a_ii a_jj|),
@@ -253,7 +260,11 @@ fn filtered(a: &Csr, strong: &Csr) -> Csr {
         |_, i, col, val| {
             let (mut own, mut lumped) = (0.0, 0.0);
             let start = col.len();
-            let mut s = strong.row(i).map(|e| e.0).peekable();
+            // (the pattern of `strong` only: a refresh keeps it without values)
+            let mut s = strong.col[strong.row_ptr[i]..strong.row_ptr[i + 1]]
+                .iter()
+                .map(|&c| c as usize)
+                .peekable();
             for (j, v) in a.row(i) {
                 while s.peek().is_some_and(|&sj| sj < j) {
                     s.next();
@@ -283,12 +294,30 @@ fn filtered(a: &Csr, strong: &Csr) -> Csr {
 /// Smoothed prolongator (I − ω D_F⁻¹ A_F) P_tent: row i is the entry of
 /// P_tent plus −ω/d_i times row i of A_F P_tent, the entry of P_tent first
 /// where both have the column.
+#[cfg(test)]
 fn smooth_prolongator(af: &Csr, pt: &Csr, weight: f64, iters: usize) -> Csr {
+    smooth_prolongator_from(af, pt, weight, iters, start_vector(af.n_rows), None).0
+}
+
+/// [`smooth_prolongator`] with the start vector of its λ_max estimate and,
+/// when known, the pattern of A_F P_tent; returns P, A_F P_tent and the last
+/// vector of the estimate.
+fn smooth_prolongator_from(
+    af: &Csr,
+    pt: &Csr,
+    weight: f64,
+    iters: usize,
+    x: Vec<f64>,
+    ap_pattern: Option<&Csr>,
+) -> (Csr, Csr, Vec<f64>) {
     let d = af.diagonal();
-    let lam = lambda_max(af, &d, iters);
+    let (lam, x) = lambda_max_from(af, &d, iters, x);
     let omega = weight / lam;
-    let ap = af.matmul(pt);
-    Csr::build_rows(
+    let ap = match ap_pattern {
+        Some(pat) => af.matmul_on(pt, pat),
+        None => af.matmul(pt),
+    };
+    let p = Csr::build_rows(
         pt.n_rows,
         pt.n_cols,
         || (),
@@ -322,7 +351,8 @@ fn smooth_prolongator(af: &Csr, pt: &Csr, weight: f64, iters: usize) -> Csr {
                 val.push(tv);
             }
         },
-    )
+    );
+    (p, ap, x)
 }
 
 /// Smoother coefficients of a level.
@@ -458,8 +488,9 @@ fn axpy(c: f64, x: &[f64], y: &mut [f64]) {
 /// threads, D31).
 const SERIAL_ROWS: usize = 20_000;
 
-/// Builds the hierarchy of the symmetric matrix `a`.
-pub fn build(a: Csr, s: &AmgSettings) -> Result<Hierarchy> {
+/// Runs `f` on a thread pool of one thread of its own when the matrix has
+/// fewer than [`SERIAL_ROWS`] rows (and the caller's pool has more).
+pub(crate) fn small_on_one_thread<T: Send>(rows: usize, f: impl FnOnce() -> T + Send) -> T {
     thread_local! {
         // one helper thread per calling thread (parallel callers do not
         // queue behind each other)
@@ -468,16 +499,96 @@ pub fn build(a: Csr, s: &AmgSettings) -> Result<Hierarchy> {
             .build()
             .ok();
     }
-    if a.n_rows < SERIAL_ROWS && rayon::current_num_threads() > 1 {
+    if rows < SERIAL_ROWS && rayon::current_num_threads() > 1 {
         return ONE.with(|one| match one {
-            Some(pool) => pool.install(|| build_on(a, s)),
-            None => build_on(a, s),
+            Some(pool) => pool.install(f),
+            None => f(),
         });
     }
-    build_on(a, s)
+    f()
 }
 
-fn build_on(a: Csr, s: &AmgSettings) -> Result<Hierarchy> {
+/// Builds the hierarchy of the symmetric matrix `a`.
+pub fn build(a: Csr, s: &AmgSettings) -> Result<Hierarchy> {
+    small_on_one_thread(a.n_rows, || build_on(a, s, None))
+}
+
+/// What a refresh keeps of one level of a smoothed-aggregation hierarchy
+/// (stage A of the GPU multigrid setup plan, D498): the strong connections
+/// and the aggregates (as the tentative prolongator), the patterns of every
+/// product, and the last vectors of the two power iterations.
+#[derive(Debug, Clone)]
+pub(crate) struct SaLevel {
+    /// Pattern of the strong connections.
+    strong: Csr,
+    /// The tentative prolongator (with its values: it depends on the
+    /// aggregates only).
+    pt: Csr,
+    /// Pattern of A_F P_tent (`None`: plain aggregation).
+    apt: Option<Csr>,
+    /// Pattern of Pᵀ and, for each of its entries, the entry of P.
+    r: Csr,
+    r_map: Vec<u32>,
+    /// Patterns of A P and of Pᵀ (A P).
+    ap: Csr,
+    rap: Csr,
+    /// Last vectors of the λ_max estimates of D_F⁻¹A_F and D⁻¹A.
+    x_f: Vec<f64>,
+    x_a: Vec<f64>,
+}
+
+/// Power iterations of a refresh: they start from the vector of the last
+/// estimate, close to the dominant eigenvector already.
+pub(crate) const REFRESH_POWER_ITERATIONS: usize = 5;
+
+/// A refresh is abandoned for a full setup when the strong connections of
+/// a level differ from those of the last full setup by more than this
+/// fraction of their number. The drift is counted against the last full
+/// setup, so small changes add up until they force one. A few per cent
+/// come from entries near the strength threshold alone (1 % on the second
+/// level of an unchanged matrix, from the warm-started λ_max of smoothed
+/// aggregation; 2.4 % after a ±20 % symmetric scaling); aggregates of a
+/// few per cent stale cost little.
+pub(crate) const STRUCTURE_DRIFT: f64 = 0.05;
+
+/// The number of entries in which two patterns differ (in one and not the
+/// other), over the entries of `old`.
+pub(crate) fn drift(new: &Csr, old: &Csr) -> f64 {
+    let changed: usize = (0..old.n_rows)
+        .into_par_iter()
+        .with_min_len(4096)
+        .map(|i| {
+            let a = &new.col[new.row_ptr[i]..new.row_ptr[i + 1]];
+            let b = &old.col[old.row_ptr[i]..old.row_ptr[i + 1]];
+            let (mut x, mut y, mut d) = (0, 0, 0);
+            while x < a.len() && y < b.len() {
+                match a[x].cmp(&b[y]) {
+                    std::cmp::Ordering::Equal => {
+                        x += 1;
+                        y += 1;
+                    }
+                    std::cmp::Ordering::Less => {
+                        d += 1;
+                        x += 1;
+                    }
+                    std::cmp::Ordering::Greater => {
+                        d += 1;
+                        y += 1;
+                    }
+                }
+            }
+            d + (a.len() - x) + (b.len() - y)
+        })
+        .sum();
+    changed as f64 / old.nnz().max(1) as f64
+}
+
+/// The full setup; with `plan` it also keeps what a refresh needs.
+pub(crate) fn build_on(
+    a: Csr,
+    s: &AmgSettings,
+    mut plan: Option<&mut Vec<SaLevel>>,
+) -> Result<Hierarchy> {
     s.validate()?;
     let t0 = Instant::now();
     ensure!(
@@ -506,18 +617,43 @@ fn build_on(a: Csr, s: &AmgSettings) -> Result<Hierarchy> {
             break;
         }
         let pt = tentative(&agg, n_agg);
-        let p = match s.aggregation {
-            Aggregation::Plain => pt,
-            Aggregation::Smoothed => smooth_prolongator(
-                &filtered(&cur, &strong),
-                &pt,
-                s.prolongation_weight,
-                s.power_iterations,
-            ),
+        let keep = plan.is_some();
+        let (p, pt, apt, x_f) = match s.aggregation {
+            Aggregation::Plain => (pt.clone(), keep.then_some(pt), None, Vec::new()),
+            Aggregation::Smoothed => {
+                let (p, apt, x_f) = smooth_prolongator_from(
+                    &filtered(&cur, &strong),
+                    &pt,
+                    s.prolongation_weight,
+                    s.power_iterations,
+                    start_vector(cur.n_rows),
+                    None,
+                );
+                (p, keep.then_some(pt), keep.then(|| apt.pattern()), x_f)
+            }
         };
-        let r = p.transpose();
-        let coarse = r.matmul(&cur.matmul(&p));
-        let lambda = lambda_max(&cur, &diag, s.power_iterations);
+        let (r, r_map) = if keep {
+            p.transpose_with_map()
+        } else {
+            (p.transpose(), Vec::new())
+        };
+        let ap = cur.matmul(&p);
+        let coarse = r.matmul(&ap);
+        let (lambda, x_a) =
+            lambda_max_from(&cur, &diag, s.power_iterations, start_vector(cur.n_rows));
+        if let (Some(plan), Some(pt)) = (plan.as_deref_mut(), pt) {
+            plan.push(SaLevel {
+                strong: strong.pattern(),
+                pt,
+                apt,
+                r: r.pattern(),
+                r_map,
+                ap: ap.pattern(),
+                rap: coarse.pattern(),
+                x_f,
+                x_a,
+            });
+        }
         levels.push(Level {
             dinv: diag.iter().map(|d| 1.0 / d).collect(),
             steps: smoother_steps(s, lambda),
@@ -536,12 +672,93 @@ fn build_on(a: Csr, s: &AmgSettings) -> Result<Hierarchy> {
         cur.n_rows
     );
     let coarse_inv = dense_spd_inverse_with(&cur, s.scaled_pivots)?;
-    let tb = match s.precision {
+    Ok(finish(levels, cur, coarse_inv, s.precision, t0))
+}
+
+/// The refresh of a hierarchy built by [`build_on`] with `plan`, for a
+/// matrix of the same pattern: the strong connections, the aggregates and
+/// the patterns of every product are kept; the filtered matrix, the
+/// prolongator, the restriction, the coarse operators, the λ_max estimates
+/// (warm-started) and the coarsest inverse are computed from the new
+/// values. `Err` with the fine matrix when a full setup is needed
+/// instead: the strong connections of a level have changed by more than [`STRUCTURE_DRIFT`],
+/// a diagonal entry is not positive, or the coarsest level is not
+/// positive definite. Same bits for any number of threads (D31).
+pub(crate) fn refresh_on(
+    a: Csr,
+    s: &AmgSettings,
+    plan: &mut [SaLevel],
+) -> Result<std::result::Result<Hierarchy, Csr>> {
+    let t0 = Instant::now();
+    let iters = REFRESH_POWER_ITERATIONS.min(s.power_iterations);
+    let mut levels = Vec::with_capacity(plan.len());
+    let mut cur = a;
+    let mut theta = s.strength;
+    for pl in plan.iter_mut() {
+        let diag = cur.diagonal();
+        if !diag.iter().all(|&d| d > 0.0)
+            || drift(&strength(&cur, &diag, theta), &pl.strong) > STRUCTURE_DRIFT
+        {
+            return Ok(Err(give_back(levels, cur)));
+        }
+        let p = match &pl.apt {
+            None => pl.pt.clone(),
+            Some(apt) => {
+                let (p, _, x) = smooth_prolongator_from(
+                    &filtered(&cur, &pl.strong),
+                    &pl.pt,
+                    s.prolongation_weight,
+                    iters,
+                    std::mem::take(&mut pl.x_f),
+                    Some(apt),
+                );
+                pl.x_f = x;
+                p
+            }
+        };
+        let r = Csr::gathered(&pl.r, &p.val, &pl.r_map);
+        let ap = cur.matmul_on(&p, &pl.ap);
+        let coarse = r.matmul_on(&ap, &pl.rap);
+        let (lambda, x) = lambda_max_from(&cur, &diag, iters, std::mem::take(&mut pl.x_a));
+        pl.x_a = x;
+        levels.push(Level {
+            dinv: diag.iter().map(|d| 1.0 / d).collect(),
+            steps: smoother_steps(s, lambda),
+            lambda_max: lambda,
+            a: cur,
+            p,
+            r,
+        });
+        cur = coarse;
+        theta *= 0.5;
+    }
+    let Ok(coarse_inv) = dense_spd_inverse_with(&cur, s.scaled_pivots) else {
+        return Ok(Err(give_back(levels, cur)));
+    };
+    Ok(Ok(finish(levels, cur, coarse_inv, s.precision, t0)))
+}
+
+/// The fine matrix of an abandoned refresh, for the full setup: the
+/// operator of the first level, or `cur` when no level was made.
+pub(crate) fn give_back(levels: Vec<Level>, cur: Csr) -> Csr {
+    levels.into_iter().next().map_or(cur, |l| l.a)
+}
+
+/// The hierarchy of `levels` and the coarsest operator `cur` with its
+/// inverse, with its sizes and complexities.
+pub(crate) fn finish(
+    levels: Vec<Level>,
+    cur: Csr,
+    coarse_inv: Vec<f64>,
+    precision: Precision,
+    t0: Instant,
+) -> Hierarchy {
+    let tb = match precision {
         Precision::Mixed => 4,
         Precision::Double => 8,
     };
     let mut info = HierarchyInfo {
-        precision: s.precision.name().into(),
+        precision: precision.name().into(),
         ..HierarchyInfo::default()
     };
     for l in &levels {
@@ -555,13 +772,13 @@ fn build_on(a: Csr, s: &AmgSettings) -> Result<Hierarchy> {
     info.grid_complexity = info.rows.iter().sum::<usize>() as f64 / info.rows[0] as f64;
     info.operator_complexity = info.nnz.iter().sum::<usize>() as f64 / info.nnz[0] as f64;
     info.setup_seconds = t0.elapsed().as_secs_f64();
-    Ok(Hierarchy {
+    Hierarchy {
         levels,
         coarse_n: cur.n_rows,
         coarse_inv,
-        precision: s.precision,
+        precision,
         info,
-    })
+    }
 }
 
 #[cfg(test)]
@@ -805,7 +1022,7 @@ pub(crate) mod tests {
     /// A 3D seven-point operator on m³ cells with face coefficients that
     /// vary by a hash of the face (so that strength and aggregation see
     /// uneven couplings), symmetric positive definite.
-    fn varying3d(m: usize) -> Csr {
+    pub(crate) fn varying3d(m: usize) -> Csr {
         let id = |i: usize, j: usize, k: usize| (i * m + j) * m + k;
         let coef = |a: usize, b: usize| {
             let mut z = ((a.min(b) * 7919 + a.max(b)) as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -851,7 +1068,7 @@ pub(crate) mod tests {
         Csr::from_rows(m * m * m, rows)
     }
 
-    fn same_bits(a: &Csr, b: &Csr, what: &str) {
+    pub(crate) fn same_bits(a: &Csr, b: &Csr, what: &str) {
         assert_eq!((a.n_rows, a.n_cols), (b.n_rows, b.n_cols), "{what}: shape");
         assert_eq!(a.row_ptr, b.row_ptr, "{what}: row pointers");
         assert_eq!(a.col, b.col, "{what}: columns");
@@ -883,7 +1100,7 @@ pub(crate) mod tests {
                     .num_threads(threads)
                     .build()
                     .unwrap();
-                let h = pool.install(|| build_on(a.clone(), &s)).unwrap();
+                let h = pool.install(|| build_on(a.clone(), &s, None)).unwrap();
                 assert_eq!(h.levels.len(), want.len(), "{name}: levels");
                 for (l, (g, w)) in h.levels.iter().zip(&want).enumerate() {
                     same_bits(&g.a, &w.a, &format!("{name} level {l} A"));

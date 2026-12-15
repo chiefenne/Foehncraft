@@ -890,6 +890,13 @@ pub fn run_time(t: &crate::simplec::Timings, cells: usize, iterations: usize, un
         rows.push(("Passive scalars", t.scalars));
     }
     time_rows(&mut f, &rows, total);
+    let (full, refreshed) = t.multigrid_counts;
+    if refreshed > 0 {
+        f.push_kv(
+            "  of which refreshes",
+            format!("{refreshed} of {} setups", full + refreshed),
+        );
+    }
     f.push_rule();
     f.push_kv("Total", format!("{total:>10.2} s"));
     f.push_kv(

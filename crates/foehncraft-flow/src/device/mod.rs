@@ -1634,6 +1634,16 @@ pub trait FlowDevice {
     /// Makes multigrid slot `slot` the active one (back to 0 after a
     /// turbulence solve).
     fn amg_select(&mut self, slot: usize) -> Result<()>;
+    /// `[solver] multigrid_refresh`: with `values` a setup of a slot whose
+    /// matrix kept its pattern refreshes the values of the slot's last
+    /// hierarchy and keeps its structure (D498, [`foehncraft_fv::amg::refresh`]);
+    /// without, every setup is a full one (the default; results as before).
+    fn set_multigrid_refresh(&mut self, values: bool);
+    /// Seconds of all multigrid setups so far (every slot, refreshes
+    /// included), for the run report.
+    fn multigrid_setup_seconds(&self) -> f64;
+    /// Full setups and refreshes so far (every slot).
+    fn multigrid_setup_counts(&self) -> (usize, usize);
     /// Setup of the reduction multigrid (D179) on the matrix `val`, which
     /// need not be symmetric (a momentum matrix: slots 5 to 7), in slot
     /// `slot`, which becomes the active one.

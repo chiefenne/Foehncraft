@@ -10,6 +10,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 16 | [The flow loop on a GPU](#gpu-flow) | 5 | single-source flow kernels, CPU = GPU bitwise, time per cell on a Tesla T4 |
 | 393b | [The benchmark suite and its results table](#bench-suite) | 7 | whole-solver timing on a size ladder, check value, results from many machines |
 | 416 | [A faster multigrid setup with the same bits](#multigrid-setup-a0) | 22 | host setup in parallel, hierarchy bit for bit that of 2.2.0, step A0 towards the setup on the GPU |
+| 418 | [Keep the structure, refresh the values: multigrid setup stage A](#multigrid-refresh-a) | 22 | `[solver] multigrid_refresh = "values"`: aggregates, splitting and product patterns kept, values recomputed; off by default |
 
 ---
 
@@ -221,5 +222,70 @@ structure, refresh the values) is the step for it.
 | Machine | Intel Xeon, 4 virtual cores (shared cloud machine), 2026-12-15 |
 | Check | `python3 tools/check/multigrid_setup_speed.py` (`--gpu` with an NVIDIA GPU), [recipe 416](../recipes/gpu.md#multigrid-setup-check) |
 | Chart | `python3 tools/bench/multigrid_setup_chart.py` |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+---
+
+<a id="multigrid-refresh-a"></a>
+## 418. Keep the structure, refresh the values: multigrid setup stage A
+
+<img src="../figures/gallery/multigrid_refresh_a.svg" alt="Seconds of multigrid setup in three runs, full setup against value refresh: cavity 5.84 to 4.11 s, cylinder 2.29 to 1.26 s, heat pipe 25.59 to 17.25 s" width="720" height="360">
+
+A full multigrid setup decides the structure of a hierarchy from the
+values of the matrix (the strong connections, the aggregates or the C/F
+splitting, the patterns of the prolongator, the restriction and the coarse
+operators) and then computes its values. From one outer iteration or time
+step to the next the matrix keeps its pattern and its values change a
+little, so stage A of the GPU multigrid setup plan (D498 in the
+[requirements](../requirements.md)) keeps the structure and recomputes
+only the values: the filtered matrix and the smoothed prolongator, the
+restriction gathered from it, the Galerkin products on their known
+patterns, the λ_max estimates of the smoother (power iterations started
+from the last vector) and the coarsest inverse. The aggregation, the
+splitting and every symbolic product are skipped. A full setup still
+follows when the pattern changes, when the strong connections of a level
+have drifted by more than 5 % from the last full setup, or when the
+coarsest level fails its check.
+
+The key is `[solver] multigrid_refresh = "values"`; the default `"full"`
+gives bit for bit what main gives. With `values` the preconditioner
+differs from that of a full setup, so the results agree to the solver
+tolerance, not bit for bit, and a restart does not continue bit for bit
+(the refresh keeps no matrix of the last full setup in the restart file
+yet). The refreshes are the same on any number of threads and on every
+backend: the host computes them (D31).
+
+The chart is the "Multigrid setup" row of the run reports on 4 threads
+of a shared cloud machine; the row now also holds the setups of the
+energy equation of a conjugate case (before, they were booked under
+"Passive scalars"), and the line below it says how many setups were
+refreshes. The pressure CG of the cavity and the cylinder needs fewer
+inner iterations with the refreshed hierarchies (136 → 131, 8439 → 8055);
+the coupled solver's pressure in the heat pipe needs about 16 % more
+(3124 → 3624 over 60 iterations: its kept aggregates fit the changing
+pressure block less well), its energy BiCGStab the same (549 → 554).
+
+Run to convergence, the heat pipe needs the same 405 outer iterations and
+gives the same thermal resistance with both settings, and its setup drops
+from 142 to 96 s (138 to 84 s in a second pair of runs); but the extra
+inner iterations (pressure +16 %, energy +9 %) eat most of that on 4 CPU
+threads: the whole run took 11 % longer in one pair and 5 % less in the
+other. The shared cloud machine scatters by that much (the cavity's setup
+gave 5.32 → 5.55 s in a second pair), so on the CPU the two settings are
+about even for this case. On a GPU an inner iteration is cheap and the
+setup still runs on the host, so the balance differs there; the
+maintainer's GPU run decides whether `values` becomes the default, and
+for which equations.
+
+| | |
+|---|---|
+| Cases | `flow/cavity_poly3d_gpu.toml` (30 iterations), `flow/cylinder_re100_gpu.toml` (200 steps), `examples/applications/laptop_heat_pipe/case.toml` (level 1, 60 iterations) |
+| Refreshes | cavity 2 of 3 setups, cylinder 19 of 20, heat pipe 62 of 77 (pressure, momentum sweeps, energy) |
+| Time per cell and iteration | cavity 1769 → 1404 ns, cylinder 5555 → 5433 ns, heat pipe 13312 → 12213 ns (CPU, 4 threads, profile `ci`, one run each on a shared machine) |
+| Heat pipe to convergence | 405 → 405 outer iterations, R_th 0.68892 K/W with both; setup 142.1 → 96.4 s and 137.6 → 83.8 s (442 of 457 setups refreshed); 10301 → 11431 and 9848 → 9314 ns per cell (pressure CG 19054 → 22154, energy BiCGStab 3431 → 3747 inner iterations) |
+| Machine | Intel Xeon, 4 virtual cores (shared cloud machine), 2026-12-15 |
+| Check | `python3 tools/check/multigrid_value_refresh.py` (`--gpu` with an NVIDIA GPU), [recipe 418](../recipes/gpu.md#multigrid-refresh-check) |
+| Chart | `python3 tools/bench/multigrid_refresh_chart.py` |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

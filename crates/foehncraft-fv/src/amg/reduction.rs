@@ -44,7 +44,7 @@
 
 use super::Precision;
 use super::csr::{Csr, RowAccumulator};
-use super::setup::{Hierarchy, HierarchyInfo, Level};
+use super::setup::{Hierarchy, Level};
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -368,6 +368,109 @@ fn drop_small(a: &Csr, tol: f64) -> Csr {
     )
 }
 
+/// The F points of each C point (rows: C points in their order) that enter
+/// the restriction: the C–F entries with |a_cf| ≥ θ max_{k≠c} |a_ck| (the
+/// selection of [`restriction`], kept by a refresh).
+fn included(a: &Csr, coarse: &[bool], theta: f64) -> Graph {
+    let c_points: Vec<usize> = (0..a.n_rows).filter(|&i| coarse[i]).collect();
+    let g = Csr::build_rows(
+        c_points.len(),
+        a.n_rows,
+        || (),
+        |_, r, col, _| {
+            let c = c_points[r];
+            let m = largest_neighbour(a, c);
+            col.extend(
+                a.row(c)
+                    .filter(|&(f, s)| f != c && !coarse[f] && s != 0.0 && s.abs() >= theta * m)
+                    .map(|(f, _)| f as u32),
+            );
+        },
+    );
+    Graph {
+        ptr: g.row_ptr,
+        idx: g.col,
+    }
+}
+
+/// The restriction of [`restriction`] with a given selection of the C–F
+/// entries (`inc`, from [`included`]): the same sums in the same order.
+fn restriction_on(a: &Csr, diag: &[f64], coarse: &[bool], inc: &Graph) -> Csr {
+    let c_points: Vec<usize> = (0..a.n_rows).filter(|&i| coarse[i]).collect();
+    Csr::build_rows(
+        c_points.len(),
+        a.n_rows,
+        || RowAccumulator::new(a.n_rows),
+        |acc, r, col, val| {
+            let c = c_points[r];
+            acc.add(c as u32, 1.0);
+            let mut sel = inc.row(r).iter().map(|&f| f as usize).peekable();
+            for (f, s) in a.row(c) {
+                while sel.peek().is_some_and(|&x| x < f) {
+                    sel.next();
+                }
+                if sel.peek() != Some(&f) {
+                    continue;
+                }
+                let df = diag[f];
+                acc.add(f as u32, -2.0 * s / df);
+                for (g, v) in a.row(f) {
+                    if !coarse[g] {
+                        acc.add(g as u32, s * v / (df * diag[g]));
+                    }
+                }
+            }
+            acc.drain_sorted(col, val);
+        },
+    )
+}
+
+/// [`drop_small`] and the indices of the entries it keeps.
+fn drop_small_kept(a: &Csr, tol: f64) -> (Csr, Vec<u32>) {
+    let kept = drop_small(a, tol);
+    let diag = a.diagonal();
+    let keep: Vec<u32> = (0..a.n_rows)
+        .flat_map(|i| {
+            let lim = tol * diag[i].abs();
+            (a.row_ptr[i]..a.row_ptr[i + 1])
+                .filter(move |&k| tol <= 0.0 || a.col[k] as usize == i || a.val[k].abs() > lim)
+        })
+        .map(|k| k as u32)
+        .collect();
+    (kept, keep)
+}
+
+/// What a refresh keeps of one level of a reduction hierarchy (stage A of
+/// the GPU multigrid setup plan, D498): the strong dependencies, the C/F
+/// splitting, the selection of the restriction and the patterns of the
+/// products and of the dropped coarse operator.
+#[derive(Debug, Clone)]
+pub(crate) struct RdLevel {
+    strong: Graph,
+    coarse: Vec<bool>,
+    cidx: Vec<u32>,
+    nc: usize,
+    inc: Graph,
+    ap: Csr,
+    rap: Csr,
+    /// The pattern of the dropped coarse operator and the entries of R A P
+    /// it keeps.
+    kept: Csr,
+    keep: Vec<u32>,
+}
+
+/// The entries in which two graphs differ, over the entries of `old`.
+fn graph_drift(new: &Graph, old: &Graph) -> f64 {
+    let as_csr = |g: &Graph| Csr {
+        n_rows: g.len(),
+        n_cols: 0,
+        row_ptr: g.ptr.clone(),
+        col: g.idx.clone(),
+        val: Vec::new(),
+    };
+    super::setup::drift(&as_csr(new), &as_csr(old))
+}
+
 /// Dense inverse of a general matrix (row-major) by Gauss–Jordan
 /// elimination with partial pivoting; fails when a pivot vanishes.
 pub fn dense_inverse(a: &Csr) -> Result<Vec<f64>> {
@@ -427,6 +530,15 @@ pub fn dense_inverse(a: &Csr) -> Result<Vec<f64>> {
 /// Builds the reduction hierarchy of the matrix `a` (square, with a
 /// non-zero diagonal; it need not be symmetric).
 pub fn build(a: Csr, s: &ReductionSettings) -> Result<Hierarchy> {
+    build_on(a, s, None)
+}
+
+/// The full setup; with `plan` it also keeps what a refresh needs.
+pub(crate) fn build_on(
+    a: Csr,
+    s: &ReductionSettings,
+    mut plan: Option<&mut Vec<RdLevel>>,
+) -> Result<Hierarchy> {
     s.validate()?;
     let t0 = Instant::now();
     ensure!(
@@ -464,7 +576,26 @@ pub fn build(a: Csr, s: &ReductionSettings) -> Result<Hierarchy> {
         }
         let p = interpolation(&cur, &diag, &st, &coarse, &cidx, nc);
         let r = restriction(&cur, &diag, &coarse, s.restriction_strength);
-        let ac = drop_small(&r.matmul(&cur.matmul(&p)), s.drop_tolerance);
+        let ac = match plan.as_deref_mut() {
+            None => drop_small(&r.matmul(&cur.matmul(&p)), s.drop_tolerance),
+            Some(plan) => {
+                let ap = cur.matmul(&p);
+                let rap = r.matmul(&ap);
+                let (ac, keep) = drop_small_kept(&rap, s.drop_tolerance);
+                plan.push(RdLevel {
+                    inc: included(&cur, &coarse, s.restriction_strength),
+                    strong: st,
+                    coarse: coarse.clone(),
+                    cidx,
+                    nc,
+                    ap: ap.pattern(),
+                    rap: rap.pattern(),
+                    kept: ac.pattern(),
+                    keep,
+                });
+                ac
+            }
+        };
         levels.push(Level {
             // relaxation on the F points only
             dinv: (0..n)
@@ -485,32 +616,69 @@ pub fn build(a: Csr, s: &ReductionSettings) -> Result<Hierarchy> {
         cur.n_rows
     );
     let coarse_inv = dense_inverse(&cur)?;
-    let tb = match s.precision {
-        Precision::Mixed => 4,
-        Precision::Double => 8,
-    };
-    let mut info = HierarchyInfo {
-        precision: s.precision.name().into(),
-        ..HierarchyInfo::default()
-    };
-    for l in &levels {
-        info.rows.push(l.a.n_rows);
-        info.nnz.push(l.a.nnz());
-        info.bytes += (l.a.nnz() + l.p.nnz() + l.r.nnz()) * (tb + 4) + l.a.n_rows * tb;
-    }
-    info.rows.push(cur.n_rows);
-    info.nnz.push(cur.nnz());
-    info.bytes += cur.n_rows * cur.n_rows * tb;
-    info.grid_complexity = info.rows.iter().sum::<usize>() as f64 / info.rows[0] as f64;
-    info.operator_complexity = info.nnz.iter().sum::<usize>() as f64 / info.nnz[0] as f64;
-    info.setup_seconds = t0.elapsed().as_secs_f64();
-    Ok(Hierarchy {
+    Ok(super::setup::finish(
         levels,
-        coarse_n: cur.n_rows,
+        cur,
         coarse_inv,
-        precision: s.precision,
-        info,
-    })
+        s.precision,
+        t0,
+    ))
+}
+
+/// The refresh of a hierarchy built by [`build_on`] with `plan`, for a
+/// matrix of the same pattern: the strong dependencies, the splitting, the
+/// selection of the restriction and the patterns of the products and of
+/// the dropped coarse operators are kept (an entry that would now be
+/// dropped stays, at its small value); the interpolation, the restriction,
+/// the coarse operators and the coarsest inverse come from the new values.
+/// `Err` with the fine matrix when a full setup is needed instead: the strong dependencies or
+/// the selection of the restriction of a level have changed by more than
+/// [`super::setup::STRUCTURE_DRIFT`], a diagonal entry is zero, or the
+/// coarsest level is singular. Same bits for any number of threads (D31).
+pub(crate) fn refresh_on(
+    a: Csr,
+    s: &ReductionSettings,
+    plan: &[RdLevel],
+) -> Result<std::result::Result<Hierarchy, Csr>> {
+    let limit = super::setup::STRUCTURE_DRIFT;
+    let t0 = Instant::now();
+    let mut levels = Vec::with_capacity(plan.len());
+    let mut cur = a;
+    for pl in plan {
+        let n = cur.n_rows;
+        let diag = cur.diagonal();
+        if !diag.iter().all(|&d| d != 0.0 && d.is_finite())
+            || graph_drift(&strong(&cur, s.strength), &pl.strong) > limit
+            || graph_drift(&included(&cur, &pl.coarse, s.restriction_strength), &pl.inc) > limit
+        {
+            return Ok(Err(super::setup::give_back(levels, cur)));
+        }
+        let p = interpolation(&cur, &diag, &pl.strong, &pl.coarse, &pl.cidx, pl.nc);
+        let r = restriction_on(&cur, &diag, &pl.coarse, &pl.inc);
+        let ap = cur.matmul_on(&p, &pl.ap);
+        let ac = r.matmul_on(&ap, &pl.rap).kept(&pl.kept, &pl.keep);
+        levels.push(Level {
+            dinv: (0..n)
+                .map(|i| if pl.coarse[i] { 0.0 } else { 1.0 / diag[i] })
+                .collect(),
+            steps: vec![(0.0, 1.0)],
+            lambda_max: 1.0,
+            a: cur,
+            p,
+            r,
+        });
+        cur = ac;
+    }
+    let Ok(coarse_inv) = dense_inverse(&cur) else {
+        return Ok(Err(super::setup::give_back(levels, cur)));
+    };
+    Ok(Ok(super::setup::finish(
+        levels,
+        cur,
+        coarse_inv,
+        s.precision,
+        t0,
+    )))
 }
 
 /// One V-cycle z = M⁻¹ r of a hierarchy on the host in float64, the cycle
@@ -554,14 +722,14 @@ pub fn host_cycle(h: &Hierarchy, r: &[f64]) -> Vec<f64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Upwind convection–diffusion on an m × m grid of unit cells with the
     /// velocity field of a solid-body rotation around the centre, scaled so
     /// that the cell Péclet number is `peclet` at the rim, plus `shift` on
     /// the diagonal (a pseudo-time term). Dirichlet boundaries.
-    fn rotation(m: usize, peclet: f64, shift: f64) -> Csr {
+    pub(crate) fn rotation(m: usize, peclet: f64, shift: f64) -> Csr {
         let id = |i: usize, j: usize| (i * m + j) as u32;
         let c = 0.5 * (m as f64 - 1.0);
         let rows = (0..m * m)
@@ -594,7 +762,7 @@ mod tests {
     }
 
     /// ‖b − A x‖ after `cycles` stationary cycles, relative to ‖b‖.
-    fn reduction(a: &Csr, h: &Hierarchy, cycles: usize) -> f64 {
+    pub(crate) fn reduction(a: &Csr, h: &Hierarchy, cycles: usize) -> f64 {
         let n = a.n_rows;
         let b: Vec<f64> = (0..n).map(|i| 1.0 + ((i * 7919) % 13) as f64).collect();
         let norm = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();

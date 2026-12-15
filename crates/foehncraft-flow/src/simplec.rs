@@ -677,6 +677,16 @@ pub struct Settings {
     /// Rebuild the multigrid hierarchy every N outer iterations (steady) or
     /// N time steps (transient).
     pub amg_rebuild: usize,
+    /// What a setup of a multigrid hierarchy does when its matrix keeps its
+    /// pattern (D498): `full` (default) builds the hierarchy anew from the
+    /// matrix; `values` keeps the structure of the last full setup (strong
+    /// connections, aggregates or C/F splitting, patterns) and refreshes
+    /// its values, which costs a fraction of a full setup. A full setup
+    /// still follows a change of the pattern or of more than 5 % of the
+    /// strong connections. The preconditioner then differs from that of a
+    /// full setup, so results agree to the solver tolerance, not bit for
+    /// bit; a restart does not continue bit for bit with `values`.
+    pub multigrid_refresh: MultigridRefresh,
     /// Log a line every N outer iterations or time steps.
     pub log_every: usize,
     /// PISO: pressure corrections per outer iteration.
@@ -701,6 +711,20 @@ pub struct Settings {
     #[serde(skip)]
     #[schemars(skip)]
     pub reduction_defaults: bool,
+}
+
+/// `[solver] multigrid_refresh` (D498).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum MultigridRefresh {
+    /// Every setup builds the hierarchy anew (results as before D498).
+    #[default]
+    Full,
+    /// A setup on a matrix of the same pattern keeps the structure of the
+    /// last full setup and refreshes the values.
+    Values,
 }
 
 /// How the fraction of the central scheme is spread over the faces
@@ -886,6 +910,7 @@ impl Default for Settings {
             max_iterations: 2000,
             tolerance: 1e-8,
             amg_rebuild: 10,
+            multigrid_refresh: MultigridRefresh::Full,
             log_every: 10,
             correctors: 2,
             corrector: PisoCorrector::Auto,
@@ -1454,6 +1479,9 @@ pub struct Timings {
     pub scalars: f64,
     /// Turbulence model (all its phases).
     pub turbulence: f64,
+    /// Full multigrid setups and refreshes (D498), for the run report.
+    #[serde(skip)]
+    pub multigrid_counts: (usize, usize),
 }
 
 impl Timings {
@@ -2036,6 +2064,7 @@ impl Flow {
             },
             &target.ptx,
         )?;
+        dev.set_multigrid_refresh(settings.multigrid_refresh == MultigridRefresh::Values);
         // a density per cell and face (D194: several fluids; 7c sets its
         // own after the energy equation)
         if let Some(r) = &phys.rho_var {
@@ -3885,11 +3914,11 @@ impl Flow {
         let Some(t) = self.turbulence.as_mut() else {
             return Ok(());
         };
-        let tm = Instant::now();
+        let (tm, setups) = (Instant::now(), self.dev.multigrid_setup_seconds());
         let f = self.f;
         res.turbulence = t.solve(self.dev.as_mut(), f.u, gub, conv, f.grad_p, &self.bc, step)?;
         self.dev.sync()?;
-        self.timings.turbulence += tm.elapsed().as_secs_f64();
+        self.timings.turbulence += self.setups_since(setups, tm);
         if !res.finite() {
             self.diverged = Some(res.clone());
             return Err(crate::diag::err(crate::diag::Diagnostic::new(
@@ -3909,6 +3938,37 @@ impl Flow {
         self.scalars = Some(s);
     }
 
+    /// The seconds since `t` without the multigrid setups made since the
+    /// device counted `before` seconds of them; those go to the row
+    /// "Multigrid setup" of the run report (the energy, scalar and
+    /// turbulence hierarchies, D498).
+    /// Seconds of multigrid setup so far, on this flow's device and on the
+    /// device of the energy view of a conjugate case.
+    pub(crate) fn multigrid_seconds(&self) -> f64 {
+        self.dev.multigrid_setup_seconds()
+            + self
+                .cht
+                .as_ref()
+                .map_or(0.0, |c| c.fe.dev.multigrid_setup_seconds())
+    }
+
+    /// (full setups, refreshes) of the multigrid hierarchies so far, on
+    /// both devices as [`Flow::multigrid_seconds`].
+    pub(crate) fn multigrid_counts(&self) -> (usize, usize) {
+        let (f, r) = self.dev.multigrid_setup_counts();
+        let (cf, cr) = self
+            .cht
+            .as_ref()
+            .map_or((0, 0), |c| c.fe.dev.multigrid_setup_counts());
+        (f + cf, r + cr)
+    }
+
+    pub(crate) fn setups_since(&mut self, before: f64, t: Instant) -> f64 {
+        let setups = self.multigrid_seconds() - before;
+        self.timings.amg_setup += setups;
+        t.elapsed().as_secs_f64() - setups
+    }
+
     /// The passive scalars, if the case has any.
     pub fn scalars(&self) -> Option<&crate::scalar::Scalars> {
         self.scalars.as_ref()
@@ -3924,9 +3984,9 @@ impl Flow {
     ) -> Result<()> {
         self.solve_turbulence(step, res)?;
         if self.cht.is_some() {
-            let t = Instant::now();
+            let (t, setups) = (Instant::now(), self.multigrid_seconds());
             crate::cht::solve(self, step, res)?;
-            self.timings.scalars += t.elapsed().as_secs_f64();
+            self.timings.scalars += self.setups_since(setups, t);
         } else {
             let coupling = self
                 .turbulence
@@ -4740,7 +4800,7 @@ impl Flow {
         if self.scalars.is_none() {
             return Ok(());
         }
-        let t = Instant::now();
+        let (t, setups) = (Instant::now(), self.multigrid_seconds());
         let cells = &self.disc.cell_centroid;
         let xs: Vec<[f64; 3]> = if step.is_some() {
             (0..self.disc.n_cells)
@@ -4809,7 +4869,7 @@ impl Flow {
         self.upload_species_viscosity()?;
         crate::moisture::finish(self, step)?;
         self.dev.sync()?;
-        self.timings.scalars += t.elapsed().as_secs_f64();
+        self.timings.scalars += self.setups_since(setups, t);
         if !res.finite() {
             self.diverged = Some(res.clone());
             return Err(crate::diag::err(crate::diag::Diagnostic::new(

@@ -1452,7 +1452,7 @@ impl Transient {
         );
         let second = !restart && self.scheme != TimeScheme::Bdf1 && self.clock.levels >= 1;
         let omega = if second { dt / self.clock.dt_prev } else { 1.0 };
-        let t = Instant::now();
+        let (t, setups) = (Instant::now(), fl.multigrid_seconds());
         let mut prev = match crate::cht::energy_fields_any(fl) {
             Some((sc, dev)) => {
                 sc.step_start(dev, self.clock.levels >= 1, second.then_some(omega))?;
@@ -1520,7 +1520,7 @@ impl Transient {
             }
         }
         fl.dev.sync()?;
-        fl.timings.scalars += t.elapsed().as_secs_f64();
+        fl.timings.scalars += fl.setups_since(setups, t);
         let cfl = self.courant(fl, dt)?;
         self.clock.time += dt;
         self.clock.step += 1;

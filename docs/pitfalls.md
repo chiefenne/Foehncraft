@@ -268,6 +268,18 @@ threads, so the setup time of a run did not change with `--threads`.
 Compare setup times only from runs after #416, and put any new parallel
 host work of a run inside its pool (`pool.install`).
 
+Up to #418 the setups of the energy equation of a conjugate case (its own
+device, the energy view) were booked under "Passive scalars", not under
+"Multigrid setup"; compare the two rows only from runs after #418.
+
+The coupled solver applies its pressure multigrid inside FGMRES: one
+outer iteration solves the pressure several times, with 1 to 50 inner
+iterations each. A guard that judges a refreshed hierarchy (#418) by the
+inner iterations of one solve against one solve before it never fires
+there and would fire at random elsewhere; judge a refresh by the inner
+iterations summed over the run, or by the outer iterations to
+convergence.
+
 <a id="counts"></a>
 ## Iteration counts in tests
 

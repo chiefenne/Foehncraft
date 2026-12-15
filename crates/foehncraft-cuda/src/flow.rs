@@ -288,23 +288,34 @@ impl Exec for CudaExec {
         Ok((it, r0))
     }
 
-    fn amg_setup(&mut self, val: Buf, s: &AmgSettings, symmetric_part: bool) -> Result<()> {
+    fn amg_setup(
+        &mut self,
+        val: Buf,
+        s: &AmgSettings,
+        symmetric_part: bool,
+        plan: Option<&mut Option<foehncraft_fv::amg::Plan>>,
+    ) -> Result<()> {
         let host = self.download(val)?;
         self.be.set_matrix(&host)?;
         // the CSR from the values just downloaded (no second download)
         let a = host_csr(&self.be, &host)?;
-        linear::setup_amg_using(&mut self.be, s, symmetric_part, Some(a), None).map(|_| ())
+        linear::setup_amg_using(&mut self.be, s, symmetric_part, Some(a), None, plan).map(|_| ())
     }
 
     fn amg_slot(&mut self, slot: usize) -> Result<()> {
         self.be.amg_slot(slot)
     }
 
-    fn reduction_setup(&mut self, val: Buf, s: &ReductionSettings) -> Result<()> {
+    fn reduction_setup(
+        &mut self,
+        val: Buf,
+        s: &ReductionSettings,
+        plan: Option<&mut Option<foehncraft_fv::amg::Plan>>,
+    ) -> Result<()> {
         let host = self.download(val)?;
         self.be.set_matrix(&host)?;
         let a = host_csr(&self.be, &host)?;
-        linear::setup_reduction_using(&mut self.be, s, Some(a), None).map(|_| ())
+        linear::setup_reduction_using(&mut self.be, s, Some(a), None, plan).map(|_| ())
     }
 
     fn cycles(&mut self, val: Buf, rhs: Buf, x: Buf, cycles: usize) -> Result<()> {

@@ -11,7 +11,7 @@ use super::kernel::{Exec, KernelFlow};
 use super::{Buf, Setup};
 use anyhow::{Result, ensure};
 use foehncraft_core::exact::{ExactSum, max_total, min_total};
-use foehncraft_fv::amg::{AmgSettings, ReductionSettings};
+use foehncraft_fv::amg::{AmgSettings, Plan, ReductionSettings};
 use foehncraft_fv::backend::{Backend, V};
 use foehncraft_fv::solver::{self as linear, Preconditioner};
 use foehncraft_kernels::entry::{Entry, Raw};
@@ -474,20 +474,38 @@ impl Exec for CpuExec {
         Ok((it, r0))
     }
 
-    fn amg_setup(&mut self, val: Buf, s: &AmgSettings, symmetric_part: bool) -> Result<()> {
+    fn amg_setup(
+        &mut self,
+        val: Buf,
+        s: &AmgSettings,
+        symmetric_part: bool,
+        plan: Option<&mut Option<Plan>>,
+    ) -> Result<()> {
         self.be.set_matrix(self.bufs[val.0 as usize].slice())?;
         // the host setup on the threads of this executor (`--threads`)
-        linear::setup_amg_using(self.be.as_mut(), s, symmetric_part, None, Some(&self.pool))
-            .map(|_| ())
+        linear::setup_amg_using(
+            self.be.as_mut(),
+            s,
+            symmetric_part,
+            None,
+            Some(&self.pool),
+            plan,
+        )
+        .map(|_| ())
     }
 
     fn amg_slot(&mut self, slot: usize) -> Result<()> {
         self.be.amg_slot(slot)
     }
 
-    fn reduction_setup(&mut self, val: Buf, s: &ReductionSettings) -> Result<()> {
+    fn reduction_setup(
+        &mut self,
+        val: Buf,
+        s: &ReductionSettings,
+        plan: Option<&mut Option<Plan>>,
+    ) -> Result<()> {
         self.be.set_matrix(self.bufs[val.0 as usize].slice())?;
-        linear::setup_reduction_using(self.be.as_mut(), s, None, Some(&self.pool)).map(|_| ())
+        linear::setup_reduction_using(self.be.as_mut(), s, None, Some(&self.pool), plan).map(|_| ())
     }
 
     fn cycles(&mut self, val: Buf, rhs: Buf, x: Buf, cycles: usize) -> Result<()> {

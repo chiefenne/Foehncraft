@@ -4604,6 +4604,7 @@ fn run_one<F: FnMut(&str)>(
         &run_balance,
         true,
     ));
+    fl.timings.multigrid_counts = fl.multigrid_counts();
     lg.frame(&crate::logblocks::run_time(
         &fl.timings,
         nc,
