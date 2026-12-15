@@ -200,7 +200,7 @@ def box_band(status, out, err):
         v = [float(x["box_p"]) for x in probes if abs(float(x["time"]) - t) <= half]
         return sum(v) / len(v)
 
-    worst, notes = 0.0, []
+    notes = []
     inside = True
     for t in (0.01, 0.02, 0.04, 0.06, 0.079):
         p, a, c = probe(t), at(hi, t), at(lo, t)
