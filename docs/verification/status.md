@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**257 features: 51 verified, 205 partial, 1 unverified.**
+**258 features: 51 verified, 206 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -143,6 +143,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Flow models | [Hydrogen and ammonia chemistry of the Lund model with pressure-dependent (PLOG) rates (stage H0)](#chemistry-hydrogen) | partial |
 | Flow models | [Balanced splitting of transport and chemistry in a laminar flame: the reactor of each cell forced by the transport rate, in two passes per step (D438)](#chemistry-balanced_splitting) | partial |
 | Flow models | [Mixture-averaged species diffusion with the thermal diffusion of H and H2 (stage H0)](#species-mixture_averaged) | partial |
+| Flow models | [Premixed lean hydrogen that burns by its flame speed on the all-speed form, vented by a spring relief plate (relief valve stages RV4, RV5)](#chemistry-flame_speed) | partial |
 | Flow models | [Turbulent flames: eddy dissipation concept with the stiff integrator in the fine structures, eddy dissipation model as fallback, steady and transient RANS (L2, steam furnace SF3)](#chemistry-turbulent) | partial |
 | Flow models | [Solid fuels as an equivalent gas: element- and energy-closing volatile split, the gas at the surface of a bed at a preset temperature (step 35, BFB-2a)](#fuel-surrogate) | partial |
 | Flow models | [One solid fuel particle: drying, devolatilisation (single, parallel, competing), char oxidation and gasification on the shared no_std kernel solid_fuel (step 35, BFB-5)](#fuel-particle) | partial |
@@ -2409,6 +2410,29 @@ Gaps:
 - no polar corrections of the binary coefficients (H2O pairs, the Stockmayer potential of the TRANSPORT package) and no Dufour effect
 - not coupled to spray evaporation (refused) and checked on 1D laminar flames only; the pure-species conductivity stays the Eucken mean of SF1
 
+<a id="chemistry-flame_speed"></a>
+
+### Premixed lean hydrogen that burns by its flame speed on the all-speed form, vented by a spring relief plate (relief valve stages RV4, RV5)
+
+**partial** (a model without reference data; gaps written) · id `chemistry.flame_speed` · switch `[chemistry] interaction = "flame-speed", [chemistry.deflagration], mechanism hydrogen-global-1` · decisions D288
+
+- consistency: [`the_elements_give_the_fresh_and_the_burnt_state`](../../crates/foehncraft-flow/src/chemistry/deflagration.rs): the fresh and burnt fuel and the progress variable from the element fractions of H2, O2 and H2O, lean and rich
+- consistency: [`the_burning_speed_follows_pressure_wrinkling_and_turbulence`](../../crates/foehncraft-flow/src/chemistry/deflagration.rs): S_L(p, T_u) with the adiabatic fresh-gas temperature, the leading-point and Darrieus-Landau factors, the larger of the laminar and Zimont speeds
+- consistency: [`a_closed_box_starts_at_its_given_pressure_and_burns_at_the_front`](../../crates/foehncraft-flow/tests/deflagration.rs): a start pressure given as an expression holds in a closed all-speed volume; the kernel burns at its front, the fuel stays above -1e-4
+- contract (diagnostics): [`deflagration_keys_are_checked`](../../crates/foehncraft-flow/tests/deflagration.rs): the deflagration keys only with flame-speed, positive speeds, a leading-point factor of at least 1, the species H2, O2 and H2O
+- exact: [`hydrogen_deflagration_closed_box`](../../examples/cases/flow/hydrogen_deflagration_closed_box.toml): 20 vol% hydrogen in a closed 1 m box: the end pressure 6.646 bar against the adiabatic isochoric complete combustion 6.649 bar (-0.05 %) from the start fields (tools/plot/deflagration_vessel_exact.py); mass to 1e-12; fuel never below -1e-12 with bounded species transport (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/moving-solids.md#relief-valve-deflagration))
+- consistency: [`hydrogen_container_relief_valve`](../../examples/cases/flow/hydrogen_container_relief_valve.toml): the vented container: the plate lifts at 64 ms at 9.8 kPa over the outside against 10.3 kPa of its preload and weights over the sealed area, reaches its stop, the peak overpressure 96 kPa stays far below the closed container (5.6 bar); run mass account 1.7e-7, body ledger 2e-12 (tools/check/relief_valve_deflagration.py) (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/moving-solids.md#relief-valve-deflagration))
+
+Gaps:
+
+- a demonstration, not a validated vented deflagration: no measured overpressure is compared (owner decision, RV card 9); the leading-point factor and the wrinkling are set values
+- one global step H2 + 1/2 O2 -> H2O; the burnt state is complete combustion, no dissociation (about 2240 K at 20 vol%)
+- the flame is 2 to 3 cells thick on the mesh; the burning speed is not corrected for the resolved wrinkling and a 2D flame grows differently from a 3D one
+- no detonation and no transition to detonation (RV6, RV7 deferred by the owner)
+- the vented container converges its outer iterations only partly at 10 per step: continuity of the last step -5.7e-4 of the largest boundary flow (RUN007, accepted in CI), first-law balance of the run 2.3 %; 20 iterations made the jet at the vent edge unstable
+- harmonic morphing folds the mesh past about 22 cm of lift: the container's stop is at 15 cm (cell layering MS1b)
+- linear upwind species transport needs bounded faces (barth-jespersen, bounded = true) or it undershoots the fuel of the burnt gas (+1.3 % on the closed-box pressure)
+
 <a id="chemistry-turbulent"></a>
 
 ### Turbulent flames: eddy dissipation concept with the stiff integrator in the fine structures, eddy dissipation model as fallback, steady and transient RANS (L2, steam furnace SF3)
@@ -4503,12 +4527,16 @@ Gaps:
 - contract (diagnostics): [`broken_spring_laws_are_refused_with_a_code`](../../crates/foehncraft-structure/tests/bodies.rs): BOD001 for a damper in a series stack, a key of another element type, an element not defined, a table whose force decreases
 - consistency: [`the_latch_keeps_the_body_open`](../../crates/foehncraft-structure/tests/bodies.rs): the latch catches the plate and holds it above its lift after the load is gone
 - consistency: [`the_pop_off_case_runs_through_the_tool`](../../crates/foehncraft-tools/src/body.rs): the catalogue case through the registry: lift-off at 0.03 s within 1e-12, CSV and restart written, spring curve with the preload
+- exact: [`the_spring_mass_slows_the_oscillation_by_rayleighs_third`](../../crates/foehncraft-structure/tests/bodies.rs): a 2 kg plate on a 6 kg spring: moving mass 2 + 6/3 = 4 kg, gravity on 2 + 6/2 = 5 kg, the exact cosine within 1e-8 m
+- consistency: [`a_conical_spring_on_its_large_end_moves_more_of_its_mass_than_a_cylindrical_one`](../../crates/foehncraft-structure/tests/bodies.rs): the moving share of a conical spring from its coil deflection and coil mass: 1/3 in the cylindrical limit, between 1/3 and 1/2 for a 2:1 cone on its large end; a given mass_share replaces it
+- contract (diagnostics): [`spring_masses_that_cannot_move_with_the_body_are_refused`](../../crates/foehncraft-structure/tests/bodies.rs): BOD001 for a spring mass with a gap, in a series stack, on a hinged body, a share outside [0, 1] or without a mass
 
 Gaps:
 
 - no flow coupling yet: the load is given by the case (force, pressure times area); the fluid force, the mesh motion and the closure gap come with RV2 (MS1, MS3)
 - explicit Runge-Kutta in sub-steps with event location instead of the generalised-alpha of D288; no added-mass stabiliser (needed with liquids, RV2 and later)
-- no effective spring mass, no linear state-space block, no FMI or WebAssembly user models (D288 MS2b, MS2c)
+- the spring mass is a constant effective share (Rayleigh's 1/3, a cone from its coil law); no surge modes of the coils, no spring mass on hinged bodies, in series stacks or on springs with a gap
+- no linear state-space block, no FMI or WebAssembly user models (D288 MS2b, MS2c)
 - the conical spring is the continuous-coil model (coils close one after another along a linear radius); no Wahl stress correction, no pitch-angle term, no coil inertia (surge)
 - a series stack holds only elastic elements and takes the smallest member preload as its preload
 - the ledger is a work account of the body alone; it joins the flow's mechanical-energy account (D119) with RV2
