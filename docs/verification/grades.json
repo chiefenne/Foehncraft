@@ -228,6 +228,21 @@
    "range": {}
   },
   {
+   "id": "linear.multigrid-refresh",
+   "title": "Multigrid value refresh: keep the structure of a hierarchy, recompute its values (D498 stage A)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "gaps written"
+   ],
+   "gaps": [
+    "off by default: the default flips after the maintainer's GPU run of tools/check/multigrid_value_refresh.py --gpu",
+    "a restart with values does not continue bit for bit: the restart file keeps no matrix of the last full setup",
+    "the coupled solver's pressure needs about 16 % more CG iterations with the kept aggregates (laptop heat pipe, 60 iterations)"
+   ],
+   "range": {}
+  },
+  {
    "id": "linear.bicgstab",
    "title": "BiCGStab",
    "grade": "partial",

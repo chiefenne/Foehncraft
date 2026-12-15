@@ -9,6 +9,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 24 | [Run a flow case on an NVIDIA GPU and compare it with the CPU](#flow-gpu) (also: free Colab T4) |
 | amd-gpu | [Run on an AMD GPU (HIP): build, check, compare with the CPU](#amd-gpu) |
 | 416 | [Check the multigrid setup against main: same bits, setup time](#multigrid-setup-check) |
+| 418 | [Refresh the multigrid values instead of a full setup, and check it](#multigrid-refresh-check) |
 
 ---
 
@@ -229,7 +230,55 @@ cell is printed against the stage targets of D498. The output of every
 step is in `target/multigrid-setup-check/`.
 
 To see the setup time of a single run, read the row "Multigrid setup" of
-the run report (the energy equation's reduction multigrid is booked under
-"Passive scalars"); `--threads` now sets the threads of the setup too.
+the run report (since #418 it holds the setups of the energy equation of
+a conjugate case too; before, they were booked under "Passive
+scalars"); `--threads` now sets the threads of the setup too.
+
+[↑ back to top](#gpu-runs)
+
+---
+
+<a id="multigrid-refresh-check"></a>
+## 418. Refresh the multigrid values instead of a full setup, and check it
+
+A run whose matrices keep their pattern can keep the structure of its
+multigrid hierarchies and refresh only their values (D498 stage A,
+[gallery 418](../gallery/benchmarks.md#multigrid-refresh-a)):
+
+```toml
+[solver]
+multigrid_refresh = "values"   # default "full": bit for bit as before
+```
+
+or `--set solver.multigrid_refresh=values` on the command line. The run
+report's "Multigrid setup" row then has a line "of which refreshes: N of
+M setups". It pays most where a hierarchy is set up often: the reduction
+multigrid of an energy equation (set up in every outer iteration), the
+momentum sweeps of the coupled solver, transient runs that set up the
+pressure hierarchy every few steps. Results agree with a full setup to the
+solver tolerance, not bit for bit; a restart with `values` does not
+continue bit for bit.
+
+One command checks it against main:
+
+```
+python3 tools/check/multigrid_value_refresh.py                  # CPU, any machine
+CUDA_VISIBLE_DEVICES=GPU-... python3 tools/check/multigrid_value_refresh.py --gpu   # also on an NVIDIA GPU (UUID from nvidia-smi -L)
+python3 tools/check/multigrid_value_refresh.py --only heat      # the builds, then the chosen steps
+```
+
+It builds this checkout and a reference (the commit where the branch
+leaves `origin/main`, or `--reference REV`), runs the multigrid unit
+tests, and runs the cavity, the cylinder and the laptop heat pipe three
+times: the reference, this checkout with the default (which must give the
+reference's bits), and this checkout with `values`. The `values` line
+prints the refreshes, the setup seconds, the time per cell and the inner
+iterations against the default run (at most 25 % more). The heat pipe
+then runs to convergence with both settings: the outer iterations must
+agree to 10 % and the thermal resistance to 0.5 %. A `values` run on one
+thread must give the bits of the run on all threads. With `--gpu` the
+first step names the GPU that CUDA_VISIBLE_DEVICES selects, and the GPU
+lines print the stage A targets of D498. The output of every step is in
+`target/multigrid-refresh-check/`.
 
 [↑ back to top](#gpu-runs)

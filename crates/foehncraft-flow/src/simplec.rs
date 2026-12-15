@@ -3942,8 +3942,29 @@ impl Flow {
     /// device counted `before` seconds of them; those go to the row
     /// "Multigrid setup" of the run report (the energy, scalar and
     /// turbulence hierarchies, D498).
+    /// Seconds of multigrid setup so far, on this flow's device and on the
+    /// device of the energy view of a conjugate case.
+    pub(crate) fn multigrid_seconds(&self) -> f64 {
+        self.dev.multigrid_setup_seconds()
+            + self
+                .cht
+                .as_ref()
+                .map_or(0.0, |c| c.fe.dev.multigrid_setup_seconds())
+    }
+
+    /// (full setups, refreshes) of the multigrid hierarchies so far, on
+    /// both devices as [`Flow::multigrid_seconds`].
+    pub(crate) fn multigrid_counts(&self) -> (usize, usize) {
+        let (f, r) = self.dev.multigrid_setup_counts();
+        let (cf, cr) = self
+            .cht
+            .as_ref()
+            .map_or((0, 0), |c| c.fe.dev.multigrid_setup_counts());
+        (f + cf, r + cr)
+    }
+
     pub(crate) fn setups_since(&mut self, before: f64, t: Instant) -> f64 {
-        let setups = self.dev.multigrid_setup_seconds() - before;
+        let setups = self.multigrid_seconds() - before;
         self.timings.amg_setup += setups;
         t.elapsed().as_secs_f64() - setups
     }
@@ -3963,7 +3984,7 @@ impl Flow {
     ) -> Result<()> {
         self.solve_turbulence(step, res)?;
         if self.cht.is_some() {
-            let (t, setups) = (Instant::now(), self.dev.multigrid_setup_seconds());
+            let (t, setups) = (Instant::now(), self.multigrid_seconds());
             crate::cht::solve(self, step, res)?;
             self.timings.scalars += self.setups_since(setups, t);
         } else {
@@ -4779,7 +4800,7 @@ impl Flow {
         if self.scalars.is_none() {
             return Ok(());
         }
-        let (t, setups) = (Instant::now(), self.dev.multigrid_setup_seconds());
+        let (t, setups) = (Instant::now(), self.multigrid_seconds());
         let cells = &self.disc.cell_centroid;
         let xs: Vec<[f64; 3]> = if step.is_some() {
             (0..self.disc.n_cells)

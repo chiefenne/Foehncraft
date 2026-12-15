@@ -299,6 +299,25 @@ evidence = [
 notes = ["a solver of the discrete equations: it is checked by giving the same converged result, so consistency is its natural evidence"]
 
 [[feature]]
+id = "linear.multigrid-refresh"
+area = "Linear solvers"
+title = "Multigrid value refresh: keep the structure of a hierarchy, recompute its values (D498 stage A)"
+switch = 'solver.multigrid_refresh = "values"'
+decisions = ["D498"]
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-fv/src/amg/refresh.rs::unchanged_matrix_refreshes_to_the_full_setup", what = "a refresh of an unchanged matrix keeps the structure of the full setup, bit for bit for plain aggregation and the reduction multigrid (but the λ_max estimates), and its preconditioned CG needs as many iterations" },
+  { kind = "consistency", test = "crates/foehncraft-fv/src/amg/refresh.rs::refresh_of_new_values_converges_like_a_full_setup", what = "new values on the same structure: the same bits on 1 and 3 threads, CG iterations within 10 % of a full setup of the new matrix" },
+  { kind = "consistency", test = "crates/foehncraft-fv/src/amg/refresh.rs::changed_structure_falls_back_to_a_full_setup", what = "a new pattern, new settings or drifted strong connections give bitwise the full setup of the new matrix" },
+  { kind = "consistency", test = "crates/foehncraft-fv/src/amg/csr.rs::products_on_known_patterns_match_the_full_products", what = "products on known patterns and the transpose by a map are bitwise the full products, on 1 and 3 threads" },
+]
+gaps = [
+  "off by default: the default flips after the maintainer's GPU run of tools/check/multigrid_value_refresh.py --gpu",
+  "a restart with values does not continue bit for bit: the restart file keeps no matrix of the last full setup",
+  "the coupled solver's pressure needs about 16 % more CG iterations with the kept aggregates (laptop heat pipe, 60 iterations)",
+]
+notes = ["a change of the preconditioner, not of the discrete equations: checked by giving the same converged result"]
+
+[[feature]]
 id = "linear.bicgstab"
 area = "Linear solvers"
 title = "BiCGStab"
