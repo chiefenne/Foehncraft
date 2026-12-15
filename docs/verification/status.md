@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**254 features: 51 verified, 202 partial, 1 unverified.**
+**255 features: 51 verified, 203 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -249,6 +249,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Structures | [Thermal strain loads on beams and shells from a temperature change and a difference across the thickness (L53, MS5 part 3)](#structure-thermal) | partial |
 | Structures | [Quadratic solids: ten-node tetrahedra and twenty-node hexahedra from a second-order Gmsh file or a block (L53, MS5 part 3b)](#structure-solids) | partial |
 | Structures | [Unilateral contact with rigid seats and stops: exact in statics, penalty at the end of each generalised-α step (L53, MS5 part 4)](#structure-contact) | partial |
+| Structures | [Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)](#structure-body) | partial |
 | Structures | [Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)](#structure-temperature-field) | partial |
 | Moving meshes and solids | [Deforming meshes with a prescribed node displacement, and the piston (stage MS0)](#mesh-deforming) | partial |
 | Moving meshes and solids | [Mesh motion from a motion bundle of the mesher, and the replay of a bundle without flow (engine stage EN0)](#engine-motion-bundle) | partial |
@@ -4459,6 +4460,35 @@ Gaps:
 - impacts are elastic: no coefficient of restitution; generalised-α with ρ∞ < 1 damps the high frequencies an impact excites, and the penalty contact of a shell node lasts far less than a step
 - an impact is not resolved in time: no step cut at contact changes (plan 5.4) and no energy-conserving contact scheme; the energy of the reed example decays but is not checked against a balance
 - the active-set loop refactors the matrix whenever the set changes (1990 factorisations in 2400 steps of the example)
+
+<a id="structure-body"></a>
+
+### Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)
+
+**partial** (gaps written) · id `structure.body` · switch `body.run and body.springcurve with [[bodies]], [[bodies.springs]], [bodies.spring_law]` · decisions D288
+
+- exact: [`free_spring_mass_oscillates_as_cosine`](../../crates/foehncraft-structure/tests/bodies.rs): spring-mass under a constant load: x = x_e - A cos(w t) over two periods within 1e-8 m (RK4, 400 steps per period); ledger defect below 1e-8
+- exact: [`damped_oscillation_matches_the_exact_decay`](../../crates/foehncraft-structure/tests/bodies.rs): viscous damper, zeta = 0.1: the exact damped response within 1e-9 m over 0.1 s
+- exact: [`pops_off_when_the_pressure_force_passes_the_preload`](../../crates/foehncraft-structure/tests/bodies.rs): pressure ramp: lift-off at t0 = P/(r A) within 1e-12 s, then (r A/k)(tau - sin(w tau)/w) within 1e-8 relative; with guide friction at (P + F_c)/(r A)
+- exact: [`impact_rebounds_with_the_restitution`](../../crates/foehncraft-structure/tests/bodies.rs): drop under gravity: impact time sqrt(2h/g) within 1e-10 s, impact speed within 1e-9, apex after two bounces e^4 h within 1e-6 m
+- exact: [`coulomb_friction_loses_two_friction_strokes_per_half_cycle_and_sticks`](../../crates/foehncraft-structure/tests/bodies.rs): Coulomb friction: the amplitude falls by 2 F_c/k per half cycle and the body sticks at 0.495 m after 3 pi/w, within 1e-9
+- exact: [`cylindrical_and_conical_springs_follow_the_closed_forms`](../../crates/foehncraft-structure/tests/bodies.rs): conical spring: cylindrical limit k = G d^4/(8 D^3 n) within 1e-12, conical before the first coil closes 16 F n (R1+R2)(R1^2+R2^2)/(G d^4) within 1e-10, solid at n g with g G d^4/(64 R1^3)
+- exact: [`series_and_parallel_laws_combine_stiffnesses`](../../crates/foehncraft-structure/tests/bodies.rs): series k1 k2/(k1+k2), parallel sum, an element with a gap: within 1e-12
+- exact: [`table_progressive_and_expression_springs_agree_with_their_laws`](../../crates/foehncraft-structure/tests/bodies.rs): progressive and linear table agree to 1e-9; the monotone cubic table passes its points and does not decrease; an expression spring
+- consistency: [`the_work_ledger_closes_through_impacts_springs_and_friction`](../../crates/foehncraft-structure/tests/bodies.rs): the gallery pulse (pop-off, conical spring, stop impacts, reseating): kinetic energy = works - impact losses within 1e-8 of the largest work
+- contract (bitwise): [`a_restart_continues_bit_for_bit`](../../crates/foehncraft-structure/tests/bodies.rs): a run continued from restart.json ends bit for bit as the run without a stop (impacts, friction, damper)
+- contract (diagnostics): [`broken_spring_laws_are_refused_with_a_code`](../../crates/foehncraft-structure/tests/bodies.rs): BOD001 for a damper in a series stack, a key of another element type, an element not defined, a table whose force decreases
+- consistency: [`the_latch_keeps_the_body_open`](../../crates/foehncraft-structure/tests/bodies.rs): the latch catches the plate and holds it above its lift after the load is gone
+- consistency: [`the_pop_off_case_runs_through_the_tool`](../../crates/foehncraft-tools/src/body.rs): the catalogue case through the registry: lift-off at 0.03 s within 1e-12, CSV and restart written, spring curve with the preload
+
+Gaps:
+
+- no flow coupling yet: the load is given by the case (force, pressure times area); the fluid force, the mesh motion and the closure gap come with RV2 (MS1, MS3)
+- explicit Runge-Kutta in sub-steps with event location instead of the generalised-alpha of D288; no added-mass stabiliser (needed with liquids, RV2 and later)
+- no effective spring mass, no linear state-space block, no FMI or WebAssembly user models (D288 MS2b, MS2c)
+- the conical spring is the continuous-coil model (coils close one after another along a linear radius); no Wahl stress correction, no pitch-angle term, no coil inertia (surge)
+- a series stack holds only elastic elements and takes the smallest member preload as its preload
+- the ledger is a work account of the body alone; it joins the flow's mechanical-energy account (D119) with RV2
 
 <a id="structure-temperature-field"></a>
 
