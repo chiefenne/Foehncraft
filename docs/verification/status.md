@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**255 features: 51 verified, 203 partial, 1 unverified.**
+**256 features: 51 verified, 204 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -44,6 +44,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Numerics | [Reproducible (gather-based) assembly](#numerics-reproducible) | partial |
 | Linear solvers | [Aggregation multigrid with CG for the pressure (mixed precision)](#linear-amg-pressure) | verified |
 | Linear solvers | [Reduction multigrid for momentum and turbulence](#linear-reduction-multigrid) | partial |
+| Linear solvers | [Multigrid value refresh: keep the structure of a hierarchy, recompute its values (D498 stage A)](#linear-multigrid-refresh) | partial |
 | Linear solvers | [BiCGStab](#linear-bicgstab) | partial |
 | Pressure–velocity coupling | [SIMPLEC and SIMPLE, steady](#coupling-simplec) | verified |
 | Pressure–velocity coupling | [Coupled pressure–velocity algorithm with pseudo-time steps](#coupling-coupled) | partial |
@@ -572,6 +573,27 @@ Notes:
 Notes:
 
 - a solver of the discrete equations: it is checked by giving the same converged result, so consistency is its natural evidence
+
+<a id="linear-multigrid-refresh"></a>
+
+### Multigrid value refresh: keep the structure of a hierarchy, recompute its values (D498 stage A)
+
+**partial** (no exact or manufactured solution; gaps written) · id `linear.multigrid-refresh` · switch `solver.multigrid_refresh = "values"` · decisions D498
+
+- consistency: [`unchanged_matrix_refreshes_to_the_full_setup`](../../crates/foehncraft-fv/src/amg/refresh.rs): a refresh of an unchanged matrix keeps the structure of the full setup, bit for bit for plain aggregation and the reduction multigrid (but the λ_max estimates), and its preconditioned CG needs as many iterations
+- consistency: [`refresh_of_new_values_converges_like_a_full_setup`](../../crates/foehncraft-fv/src/amg/refresh.rs): new values on the same structure: the same bits on 1 and 3 threads, CG iterations within 10 % of a full setup of the new matrix
+- consistency: [`changed_structure_falls_back_to_a_full_setup`](../../crates/foehncraft-fv/src/amg/refresh.rs): a new pattern, new settings or drifted strong connections give bitwise the full setup of the new matrix
+- consistency: [`products_on_known_patterns_match_the_full_products`](../../crates/foehncraft-fv/src/amg/csr.rs): products on known patterns and the transpose by a map are bitwise the full products, on 1 and 3 threads
+
+Gaps:
+
+- off by default: the default flips after the maintainer's GPU run of tools/check/multigrid_value_refresh.py --gpu
+- a restart with values does not continue bit for bit: the restart file keeps no matrix of the last full setup
+- the coupled solver's pressure needs about 16 % more CG iterations and the energy about 9 % more BiCGStab iterations with the kept structure (laptop heat pipe to convergence: same 405 outer iterations and thermal resistance, setup 1.6x shorter, the whole CPU run about even)
+
+Notes:
+
+- a change of the preconditioner, not of the discrete equations: checked by giving the same converged result
 
 <a id="linear-bicgstab"></a>
 
