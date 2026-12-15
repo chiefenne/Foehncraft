@@ -150,6 +150,13 @@ enum Command {
         #[command(subcommand)]
         fuel: FuelCmd,
     },
+    /// Bodies with one degree of freedom moved by forces (relief valve
+    /// stage RV1): run a body case without flow, or print the spring law
+    /// of a body.
+    Body {
+        #[command(subcommand)]
+        body: BodyCmd,
+    },
     /// Motion bundles of moving meshes (engine stage EN0): replay a bundle
     /// without flow, or write an example bundle.
     Motion {
@@ -374,6 +381,44 @@ struct CompareArgs {
     /// Comparison case file (TOML with `[compare]`).
     case: PathBuf,
     /// CSV file of the results (default: output/(case name)/compare.csv).
+    #[arg(long)]
+    csv: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum BodyCmd {
+    /// Run the bodies of a body case (`[run]`, `[[bodies]]`) under their
+    /// case loads, without flow: lift, velocity, forces, events and the
+    /// work ledger to `<body>.csv`, `result.json` and `restart.json`.
+    Run(BodyRunArgs),
+    /// Print the spring law of a body (force and stiffness from the seat
+    /// to the stop, preload, block lift) before any run.
+    SpringCurve(SpringCurveArgs),
+}
+
+#[derive(clap::Args)]
+struct BodyRunArgs {
+    /// Body case file (TOML).
+    case: PathBuf,
+    /// Output directory (default: output/(case name)).
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Continue from this restart file of an earlier run.
+    #[arg(long)]
+    restart: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct SpringCurveArgs {
+    /// Case file with `[[bodies]]` (TOML).
+    case: PathBuf,
+    /// The body (default: the first).
+    #[arg(long)]
+    body: Option<String>,
+    /// Number of points from the seat to the stop.
+    #[arg(long, default_value_t = 41)]
+    points: usize,
+    /// Write the curve as CSV to this file.
     #[arg(long)]
     csv: Option<PathBuf>,
 }
@@ -852,6 +897,7 @@ fn main() {
         Command::Post { .. } => "post",
         Command::Motion { .. } => "motion",
         Command::Fuel { .. } => "fuel",
+        Command::Body { .. } => "body",
         Command::Chemistry { .. } => "chemistry",
         Command::Diag { .. } => "diag",
         Command::Expression(_) => "expression",
@@ -912,6 +958,27 @@ fn main() {
         Command::Motion {
             motion: MotionCmd::Example(a),
         } => motion_example(a, out),
+        Command::Body {
+            body: BodyCmd::Run(a),
+        } => typed::<tools::body::Run>(
+            tools::body::RunInput {
+                case: a.case,
+                out: a.out,
+                restart: a.restart,
+            },
+            out,
+        ),
+        Command::Body {
+            body: BodyCmd::SpringCurve(a),
+        } => typed::<tools::body::SpringCurve>(
+            tools::body::CurveInput {
+                case: a.case,
+                body: a.body,
+                points: a.points,
+                csv: a.csv,
+            },
+            out,
+        ),
         Command::Fuel {
             fuel: FuelCmd::Particle(a),
         } => typed::<tools::fuel::Particle>(

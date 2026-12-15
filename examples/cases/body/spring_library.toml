@@ -1,0 +1,55 @@
+# Every element of the spring library in one law (relief valve stage RV1),
+# for `foehn body spring-curve`: a soft and a hard linear spring in series
+# (the soft one goes solid after 15 mm, then only the hard one deflects),
+# in parallel with a progressive spring, a measured table that touches
+# after 30 mm, and an expression spring with a cubic hardening term.
+#
+#   foehn body spring-curve examples/cases/body/spring_library.toml --csv curve.csv
+
+[run]
+end_time = 0.01
+step = 1.0e-4
+
+[constants]
+k_cubic = 2.0e8             # N/m³
+
+[[bodies]]
+name = "valve"
+mass = 1.0
+lift = [0.0, 0.05]
+
+[[bodies.springs]]
+name = "soft"
+type = "linear"
+k = 2.0e4
+preload = 300.0
+block = 0.015               # solid after 15 mm of its own deflection
+
+[[bodies.springs]]
+name = "hard"
+type = "linear"
+k = 1.5e5
+preload = 300.0
+
+[[bodies.springs]]
+name = "progressive"
+type = "progressive"
+preload = 0.0
+rates = [5.0e3, 2.0e4]
+knees = [0.025]
+
+[[bodies.springs]]
+name = "bump_stop"
+type = "table"
+deflection = [0.0, 0.005, 0.01, 0.02]
+force = [0.0, 400.0, 1500.0, 6000.0]
+interpolation = "monotone-cubic"
+gap = 0.03
+
+[[bodies.springs]]
+name = "hardening"
+type = "expression"
+force = "k_cubic * x^3"
+
+[bodies.spring_law]
+parallel = [{ series = ["soft", "hard"] }, "progressive", "bump_stop", "hardening"]
