@@ -3169,6 +3169,23 @@
    "range": {}
   },
   {
+   "id": "structure.body",
+   "title": "Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no flow coupling yet: the load is given by the case (force, pressure times area); the fluid force, the mesh motion and the closure gap come with RV2 (MS1, MS3)",
+    "explicit Runge-Kutta in sub-steps with event location instead of the generalised-alpha of D288; no added-mass stabiliser (needed with liquids, RV2 and later)",
+    "no effective spring mass, no linear state-space block, no FMI or WebAssembly user models (D288 MS2b, MS2c)",
+    "the conical spring is the continuous-coil model (coils close one after another along a linear radius); no Wahl stress correction, no pitch-angle term, no coil inertia (surge)",
+    "a series stack holds only elastic elements and takes the smallest member preload as its preload",
+    "the ledger is a work account of the body alone; it joins the flow's mechanical-energy account (D119) with RV2"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.vof",
    "title": "Two fluids by the volume of fluid: THINC, CICSAM, balanced gravity and surface tension (L3, MP1, D293)",
    "grade": "partial",

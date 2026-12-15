@@ -1,0 +1,49 @@
+# Bodies moved by forces (`examples/cases/body/`)
+
+Part of the [Case catalogue](../cases.md): bodies with one degree of freedom (a plate that lifts along an axis, a flap that turns about a hinge) on a spring law, run without flow by `foehn body run` (tool `body.run`); `foehn body spring-curve` (tool `body.springcurve`) prints a body's spring law (relief valve stage RV1, the core of MS2 of the [moving solids plan](../assessments/moving-solids-reed-valves-plan.md), D288). From RV2 on the same `[[bodies]]` keys go into a flow case and the flow adds its force.
+
+| Case | What it is | Discussed in |
+|---|---|---|
+| `relief_plate_pop_off.toml` | a 4 kg relief plate, 15 kN preload, under a pressure ramp: lift-off at exactly P/(r A) = 30 ms, then the exact lift until the conical spring touches | [gallery 417](../gallery/moving-solids.md#relief-valve-body) |
+| `relief_plate_pulse.toml` | the same plate under a 6 bar pressure pulse with damper and guide friction: pop-off, conical spring, stop impacts, reseating; the closed work ledger | [gallery 417](../gallery/moving-solids.md#relief-valve-body), [recipe 417](../recipes/moving-solids.md#relief-valve-body) |
+| `spring_library.toml` | every element type in one law: a soft and a hard spring in series (the soft one goes solid), a progressive spring, a monotone cubic table with a gap, a cubic expression | [gallery 417](../gallery/moving-solids.md#relief-valve-body), [recipe 417](../recipes/moving-solids.md#relief-valve-body) |
+
+<a id="body-case-file-keys"></a>
+## Body case-file keys
+
+SI units. For a hinged body (`motion = "rotation"`) lifts are angles
+(rad), forces moments (N·m) and stiffnesses N·m/rad. Expressions (D53) use
+`x` (the lift from the seat), `v` (the velocity), `t` (the time) and the
+case's `[constants]` and `[tables]`.
+
+| Key | Meaning |
+|---|---|
+| `[run] name` | name of the case (default: the file name) |
+| `[run] end_time`, `step` | end time and the outer step (s); the body sub-steps inside each step |
+| `[run] output_every` | a CSV row every so many steps (default 1) |
+| `[[bodies]] name` | name of the body; its history is `<name>.csv` |
+| `[[bodies]] boundary` | the wall boundary that moves with the body (used by the flow from RV2 on) |
+| `[[bodies]] motion` | `translation` (default) or `rotation` |
+| `[[bodies]] axis` | direction of opening (default `[0, 1, 0]`), or the hinge axis (the angle opens right-handed about it) |
+| `[[bodies]] mass` | mass (kg; per metre depth in 2D); for a rotating body the mass of the gravity moment |
+| `[[bodies]] inertia`, `hinge`, `center_of_mass` | rotation: moment of inertia about the hinge, a point on the hinge, the centre of mass at the seat |
+| `[[bodies]] lift` | `[seat, stop]` |
+| `[[bodies]] restitution`, `stop_restitution` | restitution coefficients of the impacts on the seat and on the stop (0 to 1; default 0, the stop takes the seat's) |
+| `[[bodies]] latch_lift` | once the body passes this lift it stays at or above it (a catch; impact on it with restitution 0) |
+| `[[bodies]] gravity` | gravity vector (default none) |
+| `[[bodies]] max_step` | largest sub-step (default: 100 per period of the stiffest part of the spring law, and half of m/c) |
+| `[[bodies]] start` | `{ lift, velocity }` (default: at rest on the seat) |
+| `[bodies.load] force` | a force (number or expression of x, v, t) |
+| `[bodies.load] pressure`, `area`, `arm` | a pressure difference (expression) on an area; on a rotating body times the lever `arm` |
+| `[[bodies.springs]] name`, `type` | a named element: `linear`, `progressive`, `conical`, `table`, `expression`, `damper` or `friction` |
+| `gap`, `block` | elastic elements: the lift after which the element touches (body's parallel law only), the deflection at which it is solid (a hard stop) |
+| `linear`: `k`, `preload` or `free_length` + `installed_length`, `solid_length` | F = P + k s; P = k (free − installed); block = installed − solid |
+| `progressive`: `rates`, `knees`, `preload` | piecewise linear: `rates[i]` up to `knees[i]` (one rate more than knees) |
+| `conical`: `wire`, `diameters`, `coils`, `shear_modulus`, `pitch_gap` or `free_length` + `solid_length`, `installed` | analytic conical spring: wire diameter, the mean coil diameters at the two ends, active coils, G, the clearance per coil, the deflection when installed; its coils close from the large end on, solid at `coils * pitch_gap` |
+| `table`: `deflection`, `force`, `interpolation` | measured points; the force must not decrease; `linear` (default) or `monotone-cubic`, linear beyond the ends |
+| `expression`: `force` | F(x, v, t) |
+| `damper`: `damping` | F = c v |
+| `friction`: `force` | Coulomb friction force; the body sticks while the other forces stay below it, on the seat too |
+| `[bodies.spring_law]` | `parallel = [...]` or `series = [...]` of element names and nested lists; default all elements in parallel; a series stack holds elastic elements only |
+
+Errors are `BOD001` with the key named (`foehn diag codes`).

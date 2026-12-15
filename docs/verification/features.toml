@@ -4287,6 +4287,36 @@ gaps = [
 ]
 
 [[feature]]
+id = "structure.body"
+area = "Structures"
+title = "Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)"
+switch = "body.run and body.springcurve with [[bodies]], [[bodies.springs]], [bodies.spring_law]"
+decisions = ["D288"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-structure/tests/bodies.rs::free_spring_mass_oscillates_as_cosine", what = "spring-mass under a constant load: x = x_e - A cos(w t) over two periods within 1e-8 m (RK4, 400 steps per period); ledger defect below 1e-8" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/bodies.rs::damped_oscillation_matches_the_exact_decay", what = "viscous damper, zeta = 0.1: the exact damped response within 1e-9 m over 0.1 s" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/bodies.rs::pops_off_when_the_pressure_force_passes_the_preload", what = "pressure ramp: lift-off at t0 = P/(r A) within 1e-12 s, then (r A/k)(tau - sin(w tau)/w) within 1e-8 relative; with guide friction at (P + F_c)/(r A)" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/bodies.rs::impact_rebounds_with_the_restitution", what = "drop under gravity: impact time sqrt(2h/g) within 1e-10 s, impact speed within 1e-9, apex after two bounces e^4 h within 1e-6 m" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/bodies.rs::coulomb_friction_loses_two_friction_strokes_per_half_cycle_and_sticks", what = "Coulomb friction: the amplitude falls by 2 F_c/k per half cycle and the body sticks at 0.495 m after 3 pi/w, within 1e-9" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/bodies.rs::cylindrical_and_conical_springs_follow_the_closed_forms", what = "conical spring: cylindrical limit k = G d^4/(8 D^3 n) within 1e-12, conical before the first coil closes 16 F n (R1+R2)(R1^2+R2^2)/(G d^4) within 1e-10, solid at n g with g G d^4/(64 R1^3)" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/bodies.rs::series_and_parallel_laws_combine_stiffnesses", what = "series k1 k2/(k1+k2), parallel sum, an element with a gap: within 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/bodies.rs::table_progressive_and_expression_springs_agree_with_their_laws", what = "progressive and linear table agree to 1e-9; the monotone cubic table passes its points and does not decrease; an expression spring" },
+  { kind = "consistency", test = "crates/foehncraft-structure/tests/bodies.rs::the_work_ledger_closes_through_impacts_springs_and_friction", what = "the gallery pulse (pop-off, conical spring, stop impacts, reseating): kinetic energy = works - impact losses within 1e-8 of the largest work" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-structure/tests/bodies.rs::a_restart_continues_bit_for_bit", what = "a run continued from restart.json ends bit for bit as the run without a stop (impacts, friction, damper)" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-structure/tests/bodies.rs::broken_spring_laws_are_refused_with_a_code", what = "BOD001 for a damper in a series stack, a key of another element type, an element not defined, a table whose force decreases" },
+  { kind = "consistency", test = "crates/foehncraft-structure/tests/bodies.rs::the_latch_keeps_the_body_open", what = "the latch catches the plate and holds it above its lift after the load is gone" },
+  { kind = "consistency", test = "crates/foehncraft-tools/src/body.rs::the_pop_off_case_runs_through_the_tool", what = "the catalogue case through the registry: lift-off at 0.03 s within 1e-12, CSV and restart written, spring curve with the preload" },
+]
+gaps = [
+  "no flow coupling yet: the load is given by the case (force, pressure times area); the fluid force, the mesh motion and the closure gap come with RV2 (MS1, MS3)",
+  "explicit Runge-Kutta in sub-steps with event location instead of the generalised-alpha of D288; no added-mass stabiliser (needed with liquids, RV2 and later)",
+  "no effective spring mass, no linear state-space block, no FMI or WebAssembly user models (D288 MS2b, MS2c)",
+  "the conical spring is the continuous-coil model (coils close one after another along a linear radius); no Wahl stress correction, no pitch-angle term, no coil inertia (surge)",
+  "a series stack holds only elastic elements and takes the smallest member preload as its preload",
+  "the ledger is a work account of the body alone; it joins the flow's mechanical-energy account (D119) with RV2",
+]
+
+[[feature]]
 id = "multiphase.vof"
 area = "Multiphase"
 title = "Two fluids by the volume of fluid: THINC, CICSAM, balanced gravity and surface tension (L3, MP1, D293)"

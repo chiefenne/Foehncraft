@@ -1,0 +1,58 @@
+# Relief plate under a deflagration-like pressure pulse (relief valve stage
+# RV1, the gallery case): the pressure difference over the plate rises to
+# 6 bar in 30 ms and decays, p(t) = p_max (t/t_peak) exp(1 - t/t_peak).
+# The plate pops off at the 3 bar preload, the conical spring touches after
+# 2 cm and stiffens as its coils close from the large end on, the plate
+# strikes the stop, falls back as the pressure decays and reseats with a
+# few bounces. A viscous damper and Coulomb friction in the guide take
+# energy out; the work ledger in the CSV closes the kinetic energy.
+#
+#   foehn body run examples/cases/body/relief_plate_pulse.toml
+
+[run]
+name = "relief_plate_pulse"
+end_time = 0.15
+step = 1.0e-4
+
+[constants]
+p_max = 6.0e5               # Pa
+t_peak = 0.03               # s
+
+[[bodies]]
+name = "relief_plate"
+boundary = "plate"
+axis = [0.0, 1.0, 0.0]
+mass = 4.0
+lift = [0.0, 0.06]
+restitution = 0.3
+stop_restitution = 0.2
+
+[bodies.load]
+pressure = "p_max * (t / t_peak) * exp(1 - t / t_peak)"
+area = 0.05
+
+[[bodies.springs]]
+name = "main"
+type = "linear"
+k = 2.0e5
+preload = 1.5e4
+
+[[bodies.springs]]
+name = "cone"
+type = "conical"
+wire = 0.012
+diameters = [0.06, 0.12]
+coils = 5
+shear_modulus = 79.3e9
+pitch_gap = 0.01
+gap = 0.02
+
+[[bodies.springs]]
+name = "guide_damping"
+type = "damper"
+damping = 300.0             # N s/m
+
+[[bodies.springs]]
+name = "guide_friction"
+type = "friction"
+force = 80.0                # N

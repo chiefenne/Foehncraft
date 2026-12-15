@@ -355,11 +355,11 @@ pub fn step(
             cache.factorisations += 1;
         }
         let mut r = rhs.to_vec();
-        for p in 0..np {
+        for (p, &on) in active.iter().enumerate().take(np) {
             // α_f λ_n, and (1 − α_f)(−k g) at a = 0 on the active pairs;
             // the part in a is in the matrix
             let mut f0 = af * cache.last[p];
-            if active[p] {
+            if on {
                 f0 -= (1.0 - af) * c.k * c.gap(p, u0);
             }
             if f0 != 0.0 {

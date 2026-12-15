@@ -1,0 +1,46 @@
+# Relief plate pop-off under a pressure ramp (relief valve stage RV1): a
+# 4 kg plate on a 0.05 m² opening, held by a linear main spring with a
+# preload of 15 kN (opening pressure 3 bar over ambient) and a conical
+# spring that touches after 2 cm of lift. The pressure difference rises at
+# 10 MPa/s, so the plate lifts off exactly when the pressure force passes
+# the preload, at t0 = 1.5e4 / (1e7 * 0.05) = 0.03 s, and then follows
+# x(tau) = (r A / k)(tau - sin(w tau)/w) until the conical spring touches.
+#
+#   foehn body run examples/cases/body/relief_plate_pop_off.toml
+#   foehn body spring-curve examples/cases/body/relief_plate_pop_off.toml
+
+[run]
+name = "relief_plate_pop_off"
+end_time = 0.05
+step = 1.0e-4
+
+[[bodies]]
+name = "relief_plate"
+boundary = "plate"          # wall faces that move with the plate (RV2)
+axis = [0.0, 1.0, 0.0]
+mass = 4.0
+lift = [0.0, 0.08]          # seat, stop (m)
+restitution = 0.3
+
+[bodies.load]
+pressure = "1.0e7 * t"      # Pa over ambient, an expression of x, v, t
+area = 0.05                 # m²
+
+[[bodies.springs]]
+name = "main"
+type = "linear"
+k = 2.0e5                   # N/m
+preload = 1.5e4             # N at the seat
+
+[[bodies.springs]]
+name = "cone"
+type = "conical"
+wire = 0.012
+diameters = [0.06, 0.12]    # mean coil diameters at the two ends
+coils = 5
+shear_modulus = 79.3e9
+pitch_gap = 0.01            # clearance per coil
+gap = 0.02                  # touches after 2 cm lift
+
+[bodies.spring_law]
+parallel = ["main", "cone"]

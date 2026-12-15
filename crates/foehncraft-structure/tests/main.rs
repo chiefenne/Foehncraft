@@ -13,6 +13,7 @@
 //! checks it in CI).
 
 mod beams;
+mod bodies;
 mod contact;
 mod dynamics;
 mod mapping;

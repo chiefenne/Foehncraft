@@ -24,6 +24,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 pub mod approval;
+pub mod body;
 pub mod case;
 pub mod chemistry;
 pub mod circuits;
@@ -83,6 +84,9 @@ pub enum Category {
     Structure,
     /// The water and steam tube circuits (SF7b).
     Circuits,
+    /// Bodies with one degree of freedom moved by forces, and their
+    /// spring laws (RV1).
+    Body,
     /// Gas-phase chemistry: reactors and equilibrium (SF2).
     Chemistry,
     /// Journals of tool calls and their replay (D197).
@@ -119,6 +123,7 @@ impl Category {
             Self::Study => "study",
             Self::Structure => "structure",
             Self::Circuits => "circuits",
+            Self::Body => "body",
             Self::Chemistry => "chemistry",
             Self::Journal => "journal",
             Self::Spray => "spray",
@@ -453,6 +458,8 @@ pub fn registry() -> Vec<Entry> {
         entry::<structure::Run>(),
         entry::<structure::FitClamp>(),
         entry::<circuits::Run>(),
+        entry::<body::Run>(),
+        entry::<body::SpringCurve>(),
         entry::<study::Scalar>(),
         entry::<study::Poisson>(),
         entry::<study::G1>(),
