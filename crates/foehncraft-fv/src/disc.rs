@@ -18,6 +18,7 @@ use anyhow::{Result, bail, ensure};
 use foehncraft_kernels::unpack_face;
 use foehncraft_mesh::geometry::{dot, norm, scale, sub};
 use foehncraft_mesh::{Geometry, Mesh};
+use rayon::prelude::*;
 
 /// Slice height of the sliced-ELL matrix: the warp width of NVIDIA GPUs.
 pub const CHUNK: usize = 32;
@@ -484,7 +485,11 @@ impl Discretisation {
     /// interior face of the cell.
     pub fn matrix_csr(&self, val: &[f64]) -> crate::amg::Csr {
         let s = &self.sell;
+        // rows in parallel (collected in order; `from_rows` sorts and sums
+        // each row alone, so the result is that of the sequential loop)
         let rows = (0..self.n_cells)
+            .into_par_iter()
+            .with_min_len(4096)
             .map(|c| {
                 let lo = self.cell_ptr[c] as usize;
                 let hi = self.cell_ptr[c + 1] as usize;

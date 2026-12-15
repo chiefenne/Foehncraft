@@ -352,14 +352,38 @@ pub fn setup_amg_with(
     s: &AmgSettings,
     symmetric_part: bool,
 ) -> anyhow::Result<HierarchyInfo> {
+    setup_amg_using(be, s, symmetric_part, None, None)
+}
+
+/// As [`setup_amg_with`], with the matrix as CSR when the caller has it
+/// already (`a`, the matrix the backend holds: a GPU device has the values
+/// on the host after its download, so they are not fetched a second time)
+/// and the thread pool of the caller for the host setup (`pool`; `None`:
+/// the global pool). The hierarchy is the same for any pool (D31).
+pub fn setup_amg_using(
+    be: &mut dyn Backend,
+    s: &AmgSettings,
+    symmetric_part: bool,
+    a: Option<amg::Csr>,
+    pool: Option<&rayon::ThreadPool>,
+) -> anyhow::Result<HierarchyInfo> {
     let t = Instant::now();
-    let a = be.amg_matrix()?;
-    let a = if symmetric_part {
-        a.symmetric_part()
-    } else {
-        a
+    let a = match a {
+        Some(a) => a,
+        None => be.amg_matrix()?,
     };
-    let mut h = amg::build(a, s)?;
+    let build = || {
+        let a = if symmetric_part {
+            a.symmetric_part()
+        } else {
+            a
+        };
+        amg::build(a, s)
+    };
+    let mut h = match pool {
+        Some(p) => p.install(build)?,
+        None => build()?,
+    };
     be.amg_load(&h)?;
     be.sync()?;
     h.info.setup_seconds = t.elapsed().as_secs_f64();
@@ -373,9 +397,27 @@ pub fn setup_reduction(
     be: &mut dyn Backend,
     s: &ReductionSettings,
 ) -> anyhow::Result<HierarchyInfo> {
+    setup_reduction_using(be, s, None, None)
+}
+
+/// As [`setup_reduction`], with the matrix and the thread pool of the caller
+/// (see [`setup_amg_using`]).
+pub fn setup_reduction_using(
+    be: &mut dyn Backend,
+    s: &ReductionSettings,
+    a: Option<amg::Csr>,
+    pool: Option<&rayon::ThreadPool>,
+) -> anyhow::Result<HierarchyInfo> {
     let t = Instant::now();
-    let a = be.amg_matrix()?;
-    let mut h = amg::reduction::build(a, s)?;
+    let a = match a {
+        Some(a) => a,
+        None => be.amg_matrix()?,
+    };
+    let build = || amg::reduction::build(a, s);
+    let mut h = match pool {
+        Some(p) => p.install(build)?,
+        None => build()?,
+    };
     be.amg_load(&h)?;
     be.sync()?;
     h.info.setup_seconds = t.elapsed().as_secs_f64();

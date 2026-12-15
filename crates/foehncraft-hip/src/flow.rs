@@ -281,7 +281,9 @@ impl Exec for HipExec {
     fn amg_setup(&mut self, val: Buf, s: &AmgSettings, symmetric_part: bool) -> Result<()> {
         let host = self.download(val)?;
         self.be.set_matrix(&host)?;
-        linear::setup_amg_with(&mut self.be, s, symmetric_part).map(|_| ())
+        // the CSR from the values just downloaded (no second download)
+        let a = host_csr(&self.be, &host)?;
+        linear::setup_amg_using(&mut self.be, s, symmetric_part, Some(a), None).map(|_| ())
     }
 
     fn amg_slot(&mut self, slot: usize) -> Result<()> {
@@ -291,7 +293,8 @@ impl Exec for HipExec {
     fn reduction_setup(&mut self, val: Buf, s: &ReductionSettings) -> Result<()> {
         let host = self.download(val)?;
         self.be.set_matrix(&host)?;
-        linear::setup_reduction(&mut self.be, s).map(|_| ())
+        let a = host_csr(&self.be, &host)?;
+        linear::setup_reduction_using(&mut self.be, s, Some(a), None).map(|_| ())
     }
 
     fn cycles(&mut self, val: Buf, rhs: Buf, x: Buf, cycles: usize) -> Result<()> {
@@ -317,4 +320,12 @@ impl Exec for HipExec {
 /// A flow device on GPU 0 (registered as `cuda` by [`crate::register`]).
 pub fn create(s: &Setup, ptx: &Path) -> Result<Box<dyn FlowDevice>> {
     Ok(Box::new(KernelFlow::new(HipExec::new(s, 0, ptx)?, s)?))
+}
+
+/// The matrix of the backend as CSR from its values `val` on the host
+/// (what `Backend::amg_matrix` returns, without downloading them again).
+fn host_csr(be: &dyn Backend, val: &[f64]) -> Result<foehncraft_fv::amg::Csr> {
+    be.discretisation()
+        .map(|d| d.matrix_csr(val))
+        .context("backend without host discretisation")
 }

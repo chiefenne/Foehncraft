@@ -282,6 +282,7 @@ evidence = [
   { kind = "manufactured", case = "poisson_amg_poly_box", what = "second order of a manufactured Poisson problem solved with AMG" },
   { kind = "consistency", test = "crates/foehncraft-fv/tests/stage3.rs::same_converged_result_as_hypre", what = "the converged result of hypre" },
   { kind = "consistency", test = "crates/foehncraft-fv/tests/stage3.rs::mixed_precision_gives_the_float64_result", what = "mixed precision gives the double-precision result" },
+  { kind = "consistency", test = "crates/foehncraft-fv/src/amg/setup.rs::hierarchy_is_bitwise_the_reference", what = "the parallel setup of D498 A0 builds bit for bit the hierarchy of the 2.2.0 setup, on 1 and 3 threads" },
 ]
 
 [[feature]]
