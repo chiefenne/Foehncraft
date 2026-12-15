@@ -247,17 +247,20 @@ multigrid hierarchies and refresh only their values (D498 stage A,
 
 ```toml
 [solver]
-multigrid_refresh = "values"   # default "full": bit for bit as before
+multigrid_refresh = "values"   # the default since #422; "full": bit for bit as 2.2
 ```
 
-or `--set solver.multigrid_refresh=values` on the command line. The run
+or `--set solver.multigrid_refresh=full` on the command line for the old
+behaviour. The run
 report's "Multigrid setup" row then has a line "of which refreshes: N of
 M setups". It pays most where a hierarchy is set up often: the reduction
 multigrid of an energy equation (set up in every outer iteration), the
 momentum sweeps of the coupled solver, transient runs that set up the
 pressure hierarchy every few steps. Results agree with a full setup to the
-solver tolerance, not bit for bit; a restart with `values` does not
-continue bit for bit.
+solver tolerance, not bit for bit. A restart continues bit for bit: the
+restart file keeps the matrix and settings of each slot's last full setup
+(on one rank; with ranks or a restart mapped to another cell order the
+structure is rebuilt).
 
 One command checks it against main:
 
@@ -270,10 +273,10 @@ python3 tools/check/multigrid_value_refresh.py --only heat      # the builds, th
 It builds this checkout and a reference (the commit where the branch
 leaves `origin/main`, or `--reference REV`), runs the multigrid unit
 tests, and runs the cavity, the cylinder and the laptop heat pipe three
-times: the reference, this checkout with the default (which must give the
+times: the reference, this checkout with `full` (which must give the
 reference's bits), and this checkout with `values`. The `values` line
 prints the refreshes, the setup seconds, the time per cell and the inner
-iterations against the default run (at most 25 % more). The heat pipe
+iterations against the `full` run (at most 25 % more). The heat pipe
 then runs to convergence with both settings: the outer iterations must
 agree to 10 % and the thermal resistance to 0.5 %. A `values` run on one
 thread must give the bits of the run on all threads. With `--gpu` the

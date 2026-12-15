@@ -10,7 +10,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 16 | [The flow loop on a GPU](#gpu-flow) | 5 | single-source flow kernels, CPU = GPU bitwise, time per cell on a Tesla T4 |
 | 393b | [The benchmark suite and its results table](#bench-suite) | 7 | whole-solver timing on a size ladder, check value, results from many machines |
 | 416 | [A faster multigrid setup with the same bits](#multigrid-setup-a0) | 22 | host setup in parallel, hierarchy bit for bit that of 2.2.0, step A0 towards the setup on the GPU |
-| 418 | [Keep the structure, refresh the values: multigrid setup stage A](#multigrid-refresh-a) | 22 | `[solver] multigrid_refresh = "values"`: aggregates, splitting and product patterns kept, values recomputed; off by default |
+| 418 | [Keep the structure, refresh the values: multigrid setup stage A](#multigrid-refresh-a) | 22 | `[solver] multigrid_refresh = "values"`: aggregates, splitting and product patterns kept, values recomputed; the default since #422 |
 
 ---
 
@@ -242,19 +242,22 @@ little, so stage A of the GPU multigrid setup plan (D498 in the
 only the values: the filtered matrix and the smoothed prolongator, the
 restriction gathered from it, the Galerkin products on their known
 patterns, the λ_max estimates of the smoother (power iterations started
-from the last vector) and the coarsest inverse. The aggregation, the
+from the vectors of the full setup) and the coarsest inverse. The aggregation, the
 splitting and every symbolic product are skipped. A full setup still
 follows when the pattern changes, when the strong connections of a level
 have drifted by more than 5 % from the last full setup, or when the
 coarsest level fails its check.
 
-The key is `[solver] multigrid_refresh = "values"`; the default `"full"`
-gives bit for bit what main gives. With `values` the preconditioner
-differs from that of a full setup, so the results agree to the solver
-tolerance, not bit for bit, and a restart does not continue bit for bit
-(the refresh keeps no matrix of the last full setup in the restart file
-yet). The refreshes are the same on any number of threads and on every
-backend: the host computes them (D31).
+The key is `[solver] multigrid_refresh`, `"values"` by default since
+#422; `"full"` gives bit for bit the results of 2.2. With `values` the
+preconditioner differs from that of a full setup, so the two agree to the
+solver tolerance, not bit for bit. A refresh depends only on the last
+full setup of its slot and the new matrix, so the restart file keeps the
+matrix and settings of each slot's last full setup, and a restart
+continues bit for bit (on one rank; ranks and a restart mapped to
+another cell order rebuild the structure). The refreshes are the same on
+any number of threads and on every backend: the host computes them
+(D31).
 
 The chart is the "Multigrid setup" row of the run reports on 4 threads
 of a shared cloud machine; the row now also holds the setups of the
@@ -274,9 +277,10 @@ threads: the whole run took 11 % longer in one pair and 5 % less in the
 other. The shared cloud machine scatters by that much (the cavity's setup
 gave 5.32 → 5.55 s in a second pair), so on the CPU the two settings are
 about even for this case. On a GPU an inner iteration is cheap and the
-setup still runs on the host, so the balance differs there; the
-maintainer's GPU run decides whether `values` becomes the default, and
-for which equations.
+setup still runs on the host, so the balance differs there: on an RTX
+2080 the heat pipe to convergence ran 32 % faster per cell (setup 159 →
+85 s, the same 405 outer iterations), the cylinder 16 % and the cavity
+5 %. That run made `values` the default (#422).
 
 | | |
 |---|---|
@@ -284,7 +288,8 @@ for which equations.
 | Refreshes | cavity 2 of 3 setups, cylinder 19 of 20, heat pipe 62 of 77 (pressure, momentum sweeps, energy) |
 | Time per cell and iteration | cavity 1769 → 1404 ns, cylinder 5555 → 5433 ns, heat pipe 13312 → 12213 ns (CPU, 4 threads, profile `ci`, one run each on a shared machine) |
 | Heat pipe to convergence | 405 → 405 outer iterations, R_th 0.68892 K/W with both; setup 142.1 → 96.4 s and 137.6 → 83.8 s (442 of 457 setups refreshed); 10301 → 11431 and 9848 → 9314 ns per cell (pressure CG 19054 → 22154, energy BiCGStab 3431 → 3747 inner iterations) |
-| Machine | Intel Xeon, 4 virtual cores (shared cloud machine), 2026-12-15 |
+| GPU, RTX 2080 (`--gpu`, 16 host threads) | ns per cell and iteration full → values: cavity 294 → 280, cylinder 726 → 607, heat pipe 60 iterations 4469 → 3349, heat pipe to convergence 4263 → 2907 (405 → 405 outer iterations, setup 159 → 85 s); CPU with `full` bit for bit the reference; ALL 37 STEPS PASSED |
+| Machine | Intel Xeon, 4 virtual cores (shared cloud machine), 2026-12-15; GPU: AMD Threadripper 2950X with an NVIDIA RTX 2080 (maintainer), 2026-12-15 |
 | Check | `python3 tools/check/multigrid_value_refresh.py` (`--gpu` with an NVIDIA GPU), [recipe 418](../recipes/gpu.md#multigrid-refresh-check) |
 | Chart | `python3 tools/bench/multigrid_refresh_chart.py` |
 

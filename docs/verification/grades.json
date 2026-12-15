@@ -236,8 +236,7 @@
     "gaps written"
    ],
    "gaps": [
-    "off by default: the default flips after the maintainer's GPU run of tools/check/multigrid_value_refresh.py --gpu",
-    "a restart with values does not continue bit for bit: the restart file keeps no matrix of the last full setup",
+    "a restart on ranks, or mapped to another cell order, rebuilds the structure (not bit for bit with values); one rank continues bit for bit",
     "the coupled solver's pressure needs about 16 % more CG iterations and the energy about 9 % more BiCGStab iterations with the kept structure (laptop heat pipe to convergence: same 405 outer iterations and thermal resistance, setup 1.6x shorter, the whole CPU run about even)"
    ],
    "range": {}
