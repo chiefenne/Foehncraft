@@ -609,7 +609,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   Runge–Kutta sub-steps with every event (impact, lift-off, stick, slip)
   located inside its sub-step, a work ledger that closes the kinetic
   energy, CSV histories, bitwise restart; run without flow by the tools
-  `body.run` and `body.spring_curve` (`foehn body run`, `foehn body
+  `body.run` and `body.springcurve` (`foehn body run`, `foehn body
   spring-curve`). Checked against the free and damped oscillator, the
   pop-off at the preload under a pressure ramp (to 10⁻¹² s), impacts,
   Coulomb stick-slip and the closed forms of conical springs

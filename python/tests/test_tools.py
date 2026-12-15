@@ -172,7 +172,7 @@ def test_every_tool_through_call(tmp_path):
             "case": ROOT / "examples/cases/body/relief_plate_pop_off.toml",
             "out": tmp_path / "body",
         },
-        "body.spring_curve": {
+        "body.springcurve": {
             "case": ROOT / "examples/cases/body/spring_library.toml",
             "points": 11,
         },
@@ -257,7 +257,7 @@ def test_every_tool_through_call(tmp_path):
     assert abs(results["structure.fitclamp"]["frequency"] - 150.0) < 1e-3
     assert results["circuits.run"]["format"] == "foehncraft.circuit-result"
     assert abs(results["body.run"]["bodies"][0]["first_lift_off"] - 0.03) < 1e-12
-    assert results["body.spring_curve"]["preload"] == 300.0
+    assert results["body.springcurve"]["preload"] == 300.0
     assert results["motion.replay"]["passed"]
     assert len(results["motion.replay"]["report"]["checks"]) == 13
     assert (tmp_path / "bundle" / "motion.json").exists()

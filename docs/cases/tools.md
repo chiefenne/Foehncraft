@@ -26,7 +26,7 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `circuits_evaporator.json` | `circuits.run` | the once-through evaporator tube at 7 MPa into `output/evaporator_tube` ([gallery 312](../gallery/circuits.md#water-steam-circuits)) |
 | `circuits_drum_loop.json` | `circuits.run` | the natural circulation loop of a drum boiler into `output/drum_natural_circulation` ([gallery 312](../gallery/circuits.md#water-steam-circuits)) |
 | `body_pop_off.json` | `body.run` | the relief plate under a pressure ramp into `output/relief_plate_pop_off`: lift-off at the preload, 30 ms ([gallery 417](../gallery/moving-solids.md#relief-valve-body)) |
-| `body_spring_curve.json` | `body.spring_curve` | the spring law of the spring library case at 21 points ([gallery 417](../gallery/moving-solids.md#relief-valve-body)) |
+| `body_spring_curve.json` | `body.springcurve` | the spring law of the spring library case at 21 points ([gallery 417](../gallery/moving-solids.md#relief-valve-body)) |
 | `lbl_synthetic_slab.json` | `radiation.lbl` | the line-by-line slab of synthetic gas into `output/lbl_synthetic_slab` ([gallery 383](../gallery/radiation.md#line-by-line)) |
 | `lbl_synthetic_fsck_wsgg.json` | `radiation.lbl` | the slab exact, with FSCK and with our own WSGG fit, k-distribution tables, into `output/lbl_synthetic_fsck_wsgg` ([gallery 385](../gallery/radiation.md#fsck-wsgg)) |
 | `lbl_synthetic_slw.json` | `radiation.lbl` | the slab exact, with FSCK and with SLW, the SLW convergence and ALBDF tables, into `output/lbl_synthetic_slw` ([gallery 386](../gallery/radiation.md#slw-albdf)) |

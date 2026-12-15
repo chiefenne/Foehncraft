@@ -1,4 +1,4 @@
-//! `body.run` and `body.spring_curve`: bodies with one degree of freedom
+//! `body.run` and `body.springcurve`: bodies with one degree of freedom
 //! moved by forces and their spring laws (relief valve stage RV1, MS2
 //! core; crate `foehncraft-structure`, module `body`).
 
@@ -182,7 +182,7 @@ fn default_points() -> usize {
     41
 }
 
-/// Input of `body.spring_curve`.
+/// Input of `body.springcurve`.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CurveInput {
@@ -210,7 +210,7 @@ pub struct CurvePoint {
     pub stiffness: f64,
 }
 
-/// Output of `body.spring_curve`.
+/// Output of `body.springcurve`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct CurveOutput {
     /// The body.
@@ -229,11 +229,11 @@ pub struct CurveOutput {
     pub start_load: f64,
 }
 
-/// `body.spring_curve`.
+/// `body.springcurve`.
 pub struct SpringCurve;
 
 impl Tool for SpringCurve {
-    const ID: &'static str = "body.spring_curve";
+    const ID: &'static str = "body.springcurve";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "Print the spring law of a body of a case before any run: elastic force and stiffness from the seat to the stop, the preload and the block (solid) lift; optionally as CSV.";
     const CATEGORY: Category = Category::Body;
@@ -334,7 +334,7 @@ mod tests {
         // preload 1.5e4 N on 0.05 m², ramp 1e7 Pa/s: 0.03 s
         assert!((off - 0.03).abs() < 1e-12, "{off}");
         let c = call(
-            "body.spring_curve",
+            "body.springcurve",
             json!({"case": case, "points": 5}),
             &mut ctx,
         );

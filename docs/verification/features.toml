@@ -4289,7 +4289,7 @@ gaps = [
 id = "structure.body"
 area = "Structures"
 title = "Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)"
-switch = "body.run and body.spring_curve with [[bodies]], [[bodies.springs]], [bodies.spring_law]"
+switch = "body.run and body.springcurve with [[bodies]], [[bodies.springs]], [bodies.spring_law]"
 decisions = ["D288"]
 evidence = [
   { kind = "exact", test = "crates/foehncraft-structure/tests/bodies.rs::free_spring_mass_oscillates_as_cosine", what = "spring-mass under a constant load: x = x_e - A cos(w t) over two periods within 1e-8 m (RK4, 400 steps per period); ledger defect below 1e-8" },

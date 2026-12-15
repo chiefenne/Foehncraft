@@ -424,7 +424,7 @@ foehn body run case.toml --restart output/relief_plate_pulse/restart.json --out 
 ```
 
 The same through the registry and MCP: `foehn call body.run --input
-examples/cases/tools/body_pop_off.json` and `body.spring_curve`.
+examples/cases/tools/body_pop_off.json` and `body.springcurve`.
 
 **Sub-steps.** The default sub-step resolves the stiffest part of the
 spring law with 100 steps per period and the damping; set `max_step` for

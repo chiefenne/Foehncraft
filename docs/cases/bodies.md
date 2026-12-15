@@ -1,6 +1,6 @@
 # Bodies moved by forces (`examples/cases/body/`)
 
-Part of the [Case catalogue](../cases.md): bodies with one degree of freedom (a plate that lifts along an axis, a flap that turns about a hinge) on a spring law, run without flow by `foehn body run` (tool `body.run`); `foehn body spring-curve` (tool `body.spring_curve`) prints a body's spring law (relief valve stage RV1, the core of MS2 of the [moving solids plan](../assessments/moving-solids-reed-valves-plan.md), D288). From RV2 on the same `[[bodies]]` keys go into a flow case and the flow adds its force.
+Part of the [Case catalogue](../cases.md): bodies with one degree of freedom (a plate that lifts along an axis, a flap that turns about a hinge) on a spring law, run without flow by `foehn body run` (tool `body.run`); `foehn body spring-curve` (tool `body.springcurve`) prints a body's spring law (relief valve stage RV1, the core of MS2 of the [moving solids plan](../assessments/moving-solids-reed-valves-plan.md), D288). From RV2 on the same `[[bodies]]` keys go into a flow case and the flow adds its force.
 
 | Case | What it is | Discussed in |
 |---|---|---|
