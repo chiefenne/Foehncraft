@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**256 features: 51 verified, 204 partial, 1 unverified.**
+**257 features: 51 verified, 205 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -251,6 +251,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Structures | [Quadratic solids: ten-node tetrahedra and twenty-node hexahedra from a second-order Gmsh file or a block (L53, MS5 part 3b)](#structure-solids) | partial |
 | Structures | [Unilateral contact with rigid seats and stops: exact in statics, penalty at the end of each generalised-α step (L53, MS5 part 4)](#structure-contact) | partial |
 | Structures | [Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)](#structure-body) | partial |
+| Structures | [A body on its spring law moved by the flow, with mesh morphing and a seal (relief valve stage RV2, MS1, MS3)](#structure-body_flow) | partial |
 | Structures | [Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)](#structure-temperature-field) | partial |
 | Moving meshes and solids | [Deforming meshes with a prescribed node displacement, and the piston (stage MS0)](#mesh-deforming) | partial |
 | Moving meshes and solids | [Mesh motion from a motion bundle of the mesher, and the replay of a bundle without flow (engine stage EN0)](#engine-motion-bundle) | partial |
@@ -4511,6 +4512,30 @@ Gaps:
 - the conical spring is the continuous-coil model (coils close one after another along a linear radius); no Wahl stress correction, no pitch-angle term, no coil inertia (surge)
 - a series stack holds only elastic elements and takes the smallest member preload as its preload
 - the ledger is a work account of the body alone; it joins the flow's mechanical-energy account (D119) with RV2
+
+<a id="structure-body_flow"></a>
+
+### A body on its spring law moved by the flow, with mesh morphing and a seal (relief valve stage RV2, MS1, MS3)
+
+**partial** (gaps written) · id `structure.body_flow` · switch `[[bodies]] boundary with [mesh_motion] body, morphing, rigid, [[mesh_motion.seal]] in a flow case` · decisions D286, D287, D288
+
+- exact: [`sealed_gradients_stay_exact_for_linear_fields`](../../crates/foehncraft-flow/src/valve.rs): least-squares weights without the cell across each seal face (Sherman-Morrison) give the exact gradient of a linear field in every cell, to 1e-8; the dropped entries are zero
+- consistency: [`morphing_weights_are_bounded_and_keep_cells_positive`](../../crates/foehncraft-flow/src/valve.rs): harmonic, distance and inverse-distance weights: 1 on the body, 0 on the fixed boundaries, in [0, 1]; no folded face and positive volumes with the plate at its 40 mm stop
+- consistency: [`morphing_benchmark_at_full_lift`](../../crates/foehncraft-flow/src/valve.rs): morphing benchmark on the blowdown mesh at the stop: smallest volume ratio, largest non-orthogonality, first lift with a folded face for the three methods
+- exact: [`plate_lifts_off_with_its_net_force`](../../crates/foehncraft-flow/tests/relief_valve.rs): the plate leaves its seat in the first step with the acceleration of (p_box - p_out) 0.5 m minus the preload: lift after 10 steps between 0.7 and 1.0 of 1/2 a t^2
+- consistency: [`closed_seal_holds_the_box`](../../crates/foehncraft-flow/tests/relief_valve.rs): a preload above the pressure force: the plate stays seated and the closed seal lets no gas out (below 1e-9 kg/s)
+- contract (bitwise): [`moving_body_restart_continues_bit_identically`](../../crates/foehncraft-flow/tests/relief_valve.rs): a run continued from its restart file (with the body's state) ends bit for bit as the run without a stop
+- contract (diagnostics): [`moving_body_settings_are_checked`](../../crates/foehncraft-flow/tests/relief_valve.rs): MOV010 for an unknown body, a seal box with no face, the Gauss gradient with a seal, a body lighter than the fluid it moves
+- consistency: [`relief_valve_cold_blowdown`](../../examples/cases/flow/relief_valve_cold_blowdown.toml): cold blowdown of a 1.8 bar box through the plate, 80 ms: force at the seat (p_box - p_out) 0.5 m exact, lift-off in the first step, largest lift 27.4 mm, seat strike at 28.8 ms, the box ends 0.5 % above the set pressure; box pressure inside the band of an own 0D model driven by the lift of the run (discharge coefficient 0.6 to 1.0) from 10 ms on; mass of every step to 2e-6, body ledger 1.6e-10 J (tools/check/relief_valve_flow.py) (passes in CI (set long), not yet in the manual) ([results](../gallery/moving-solids.md#relief-valve-flow))
+
+Gaps:
+
+- a demonstration, not validated: no measurement of a spring relief valve is compared (owner decision, RV card 9); the 0D band is an own model with a range of discharge coefficients
+- explicit staggered coupling: the body moves with the flow force of the step before; no coupling inside the step (Aitken, IQN-ILS) and no added-mass stabiliser, so liquids and light bodies are refused (MOV010)
+- morphing only: one body that translates; cell layering for long lifts (MS1b), immersed moving bodies (MS1c) and hinged bodies in the flow not yet
+- one rank and the CPU only
+- the seal is a set of interior faces switched to walls while the body is seated; heat still conducts across them; no minimum gap with a leak flow
+- the body's work ledger is its own; it does not join the flow's mechanical-energy account (D119) yet
 
 <a id="structure-temperature-field"></a>
 
