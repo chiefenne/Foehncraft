@@ -352,20 +352,23 @@ pub fn setup_amg_with(
     s: &AmgSettings,
     symmetric_part: bool,
 ) -> anyhow::Result<HierarchyInfo> {
-    setup_amg_using(be, s, symmetric_part, None, None)
+    setup_amg_using(be, s, symmetric_part, None, None, None)
 }
 
 /// As [`setup_amg_with`], with the matrix as CSR when the caller has it
 /// already (`a`, the matrix the backend holds: a GPU device has the values
 /// on the host after its download, so they are not fetched a second time)
 /// and the thread pool of the caller for the host setup (`pool`; `None`:
-/// the global pool). The hierarchy is the same for any pool (D31).
+/// the global pool). The hierarchy is the same for any pool (D31). With
+/// `plan` the hierarchy is a refresh of the plan's when it fits (D498,
+/// [`amg::refresh`]); otherwise a full setup makes a new plan.
 pub fn setup_amg_using(
     be: &mut dyn Backend,
     s: &AmgSettings,
     symmetric_part: bool,
     a: Option<amg::Csr>,
     pool: Option<&rayon::ThreadPool>,
+    plan: Option<&mut Option<amg::Plan>>,
 ) -> anyhow::Result<HierarchyInfo> {
     let t = Instant::now();
     let a = match a {
@@ -378,7 +381,10 @@ pub fn setup_amg_using(
         } else {
             a
         };
-        amg::build(a, s)
+        match plan {
+            Some(plan) => amg::refresh::aggregation(a, s, plan).map(|h| h.0),
+            None => amg::build(a, s),
+        }
     };
     let mut h = match pool {
         Some(p) => p.install(build)?,
@@ -397,23 +403,27 @@ pub fn setup_reduction(
     be: &mut dyn Backend,
     s: &ReductionSettings,
 ) -> anyhow::Result<HierarchyInfo> {
-    setup_reduction_using(be, s, None, None)
+    setup_reduction_using(be, s, None, None, None)
 }
 
 /// As [`setup_reduction`], with the matrix and the thread pool of the caller
-/// (see [`setup_amg_using`]).
+/// and the refresh `plan` (see [`setup_amg_using`]).
 pub fn setup_reduction_using(
     be: &mut dyn Backend,
     s: &ReductionSettings,
     a: Option<amg::Csr>,
     pool: Option<&rayon::ThreadPool>,
+    plan: Option<&mut Option<amg::Plan>>,
 ) -> anyhow::Result<HierarchyInfo> {
     let t = Instant::now();
     let a = match a {
         Some(a) => a,
         None => be.amg_matrix()?,
     };
-    let build = || amg::reduction::build(a, s);
+    let build = || match plan {
+        Some(plan) => amg::refresh::reduction(a, s, plan).map(|h| h.0),
+        None => amg::reduction::build(a, s),
+    };
     let mut h = match pool {
         Some(p) => p.install(build)?,
         None => build()?,

@@ -237,6 +237,149 @@ impl Csr {
         out
     }
 
+    /// The pattern of the matrix (row starts and columns) without its
+    /// values, as a refresh of the multigrid keeps it.
+    pub fn pattern(&self) -> Csr {
+        Csr {
+            n_rows: self.n_rows,
+            n_cols: self.n_cols,
+            row_ptr: self.row_ptr.clone(),
+            col: self.col.clone(),
+            val: Vec::new(),
+        }
+    }
+
+    /// Whether `other` has the same rows, columns and entries (values
+    /// aside).
+    pub fn same_pattern(&self, other: &Csr) -> bool {
+        self.n_rows == other.n_rows
+            && self.n_cols == other.n_cols
+            && self.row_ptr == other.row_ptr
+            && self.col == other.col
+    }
+
+    /// The product self · b on a known `pattern`, the one of
+    /// `self.matmul(b)` for these patterns: the same terms summed in the
+    /// same order as [`Csr::matmul`] (the first term of an entry starts
+    /// it), so the result is bitwise that of `matmul`; only the symbolic
+    /// part (finding and sorting the columns of each row) is saved.
+    pub fn matmul_on(&self, b: &Csr, pattern: &Csr) -> Csr {
+        assert_eq!(self.n_cols, b.n_rows, "matmul_on: inner dimensions");
+        assert_eq!(
+            self.n_rows, pattern.n_rows,
+            "matmul_on: rows of the pattern"
+        );
+        let mut val = vec![0.0; pattern.nnz()];
+        const BLOCK: usize = 512;
+        // the values of each block of rows, split off in row order
+        let mut parts: Vec<(usize, &mut [f64])> = Vec::new();
+        let mut rest: &mut [f64] = &mut val;
+        let mut lo = 0;
+        while lo < self.n_rows {
+            let hi = (lo + BLOCK).min(self.n_rows);
+            let (head, tail) = rest.split_at_mut(pattern.row_ptr[hi] - pattern.row_ptr[lo]);
+            parts.push((lo, head));
+            rest = tail;
+            lo = hi;
+        }
+        parts.into_par_iter().for_each_init(
+            || (vec![u32::MAX; b.n_cols], Vec::<bool>::new()),
+            |(pos, seen), (lo, out)| {
+                let hi = (lo + BLOCK).min(self.n_rows);
+                let base = pattern.row_ptr[lo];
+                for i in lo..hi {
+                    let (s, e) = (pattern.row_ptr[i], pattern.row_ptr[i + 1]);
+                    for (k, &c) in pattern.col[s..e].iter().enumerate() {
+                        pos[c as usize] = k as u32;
+                    }
+                    seen.clear();
+                    seen.resize(e - s, false);
+                    let row = &mut out[s - base..e - base];
+                    for (k, a) in self.row(i) {
+                        for (j, v) in b.row(k) {
+                            let p = pos[j] as usize;
+                            if seen[p] {
+                                row[p] += a * v;
+                            } else {
+                                row[p] = a * v;
+                                seen[p] = true;
+                            }
+                        }
+                    }
+                    for &c in &pattern.col[s..e] {
+                        pos[c as usize] = u32::MAX;
+                    }
+                }
+            },
+        );
+        Csr {
+            n_rows: pattern.n_rows,
+            n_cols: pattern.n_cols,
+            row_ptr: pattern.row_ptr.clone(),
+            col: pattern.col.clone(),
+            val,
+        }
+    }
+
+    /// The transpose (as [`Csr::transpose`]) and, for each of its entries,
+    /// the index of the entry of `self` it came from.
+    pub fn transpose_with_map(&self) -> (Csr, Vec<u32>) {
+        let mut count = vec![0usize; self.n_cols + 1];
+        for &c in &self.col {
+            count[c as usize + 1] += 1;
+        }
+        for i in 0..self.n_cols {
+            count[i + 1] += count[i];
+        }
+        let row_ptr = count.clone();
+        let mut next = count;
+        let mut col = vec![0u32; self.nnz()];
+        let mut val = vec![0.0; self.nnz()];
+        let mut map = vec![0u32; self.nnz()];
+        for i in 0..self.n_rows {
+            for k in self.row_ptr[i]..self.row_ptr[i + 1] {
+                let c = self.col[k] as usize;
+                let t = next[c];
+                col[t] = i as u32;
+                val[t] = self.val[k];
+                map[t] = k as u32;
+                next[c] += 1;
+            }
+        }
+        (
+            Csr {
+                n_rows: self.n_cols,
+                n_cols: self.n_rows,
+                row_ptr,
+                col,
+                val,
+            },
+            map,
+        )
+    }
+
+    /// A matrix of the given `pattern` whose entry k is `src[map[k]]` (the
+    /// transpose of a matrix of a known pattern by its map, in parallel).
+    pub fn gathered(pattern: &Csr, src: &[f64], map: &[u32]) -> Csr {
+        Csr {
+            n_rows: pattern.n_rows,
+            n_cols: pattern.n_cols,
+            row_ptr: pattern.row_ptr.clone(),
+            col: pattern.col.clone(),
+            val: map
+                .par_iter()
+                .with_min_len(4096)
+                .map(|&k| src[k as usize])
+                .collect(),
+        }
+    }
+
+    /// The entries `keep` (indices into `self`, ascending) as a matrix of
+    /// the pattern `pattern` (a frozen drop of small entries).
+    pub fn kept(&self, pattern: &Csr, keep: &[u32]) -> Csr {
+        Csr::gathered(pattern, &self.val, keep)
+    }
+
     /// Largest |a_ij − a_ji| relative to the largest |a_ij|.
     pub fn asymmetry(&self) -> f64 {
         if self.n_rows != self.n_cols {
@@ -435,6 +578,48 @@ impl<T: Real> SellMatrix<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A product on a known pattern (stage A refresh) gives bitwise the
+    /// product of `matmul`, on 1 and 3 threads; a transpose with its map
+    /// gives bitwise `transpose`, and its map gathers it again.
+    #[test]
+    fn products_on_known_patterns_match_the_full_products() {
+        let n = 3 * 512 + 37;
+        let rows = |seed: usize, cols: usize| -> Vec<Vec<(u32, f64)>> {
+            (0..n)
+                .map(|i| {
+                    let mut r: Vec<(u32, f64)> = (0..1 + (i * seed) % 6)
+                        .map(|k| {
+                            (
+                                ((i * 31 + k * 97 * seed) % cols) as u32,
+                                0.3 + ((i + k) % 7) as f64 / 7.0,
+                            )
+                        })
+                        .collect();
+                    r.sort_by_key(|e| e.0);
+                    r.dedup_by_key(|e| e.0);
+                    r
+                })
+                .collect()
+        };
+        let a = Csr::from_rows(n, rows(3, n));
+        let p = Csr::from_rows(n / 3, rows(5, n / 3));
+        let want = a.matmul(&p);
+        for threads in [1, 3] {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .unwrap();
+            let got = pool.install(|| a.matmul_on(&p, &want.pattern()));
+            assert_eq!(got.row_ptr, want.row_ptr);
+            assert_eq!(got.col, want.col);
+            let bits = |m: &Csr| m.val.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&got), bits(&want), "{threads} threads");
+        }
+        let (r, map) = p.transpose_with_map();
+        assert_eq!(r, p.transpose());
+        assert_eq!(Csr::gathered(&r.pattern(), &p.val, &map), r);
+    }
 
     /// The sliced-ELL conversion in parallel blocks gives the slots of the
     /// sequential loop of 2.2.0 (rows of different lengths, a partial last

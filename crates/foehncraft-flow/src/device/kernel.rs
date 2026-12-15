@@ -19,7 +19,7 @@ use super::{
 };
 use anyhow::{Result, ensure};
 use foehncraft_core::repro::{BLOCK, combine_block_sums};
-use foehncraft_fv::amg::{AmgSettings, ReductionSettings};
+use foehncraft_fv::amg::{AmgSettings, Plan, ReductionSettings};
 use foehncraft_fv::solver::Preconditioner;
 use foehncraft_kernels::entry::{self as e, Entry, Mesh, Raw, Raw3, RawGrad};
 use foehncraft_kernels::flow as k;
@@ -95,13 +95,26 @@ pub trait Exec {
         max_iter: usize,
     ) -> Result<(usize, f64)>;
     /// Multigrid setup on the matrix `val` into the active slot (with
-    /// `symmetric_part` from ½(A + Aᵀ)).
-    fn amg_setup(&mut self, val: Buf, s: &AmgSettings, symmetric_part: bool) -> Result<()>;
+    /// `symmetric_part` from ½(A + Aᵀ)); with `plan` a refresh of it when
+    /// it fits (D498).
+    fn amg_setup(
+        &mut self,
+        val: Buf,
+        s: &AmgSettings,
+        symmetric_part: bool,
+        plan: Option<&mut Option<Plan>>,
+    ) -> Result<()>;
     /// Makes multigrid slot `slot` the active one.
     fn amg_slot(&mut self, slot: usize) -> Result<()>;
     /// Setup of the reduction multigrid (D179) on the matrix `val`, which
-    /// need not be symmetric, into the active slot.
-    fn reduction_setup(&mut self, val: Buf, s: &ReductionSettings) -> Result<()>;
+    /// need not be symmetric, into the active slot; with `plan` a refresh
+    /// of it when it fits (D498).
+    fn reduction_setup(
+        &mut self,
+        val: Buf,
+        s: &ReductionSettings,
+        plan: Option<&mut Option<Plan>>,
+    ) -> Result<()>;
     /// x = `cycles` multigrid cycles of the active slot on `val` x = `rhs`
     /// from x = 0 (see [`FlowDevice::multigrid_cycles`]).
     fn cycles(&mut self, val: Buf, rhs: Buf, x: Buf, cycles: usize) -> Result<()>;
@@ -167,6 +180,50 @@ pub struct KernelFlow<E: Exec> {
     two_fluid_inflow: Raw<u32>,
     /// The heated wall slots of the boiling (MP4).
     boil_slots: Option<BoilSlots>,
+    /// The multigrid setups of the run, refreshes included.
+    multigrid: MultigridSetups,
+}
+
+/// The multigrid slots of a flow device: the active one, the refresh plan
+/// of each slot (with `[solver] multigrid_refresh = "values"`, D498) and
+/// the time and counts of the setups.
+#[derive(Debug, Default)]
+struct MultigridSetups {
+    refresh: bool,
+    slot: usize,
+    plans: Vec<Option<Plan>>,
+    seconds: f64,
+    full: usize,
+    refreshed: usize,
+}
+
+impl MultigridSetups {
+    /// The plan of the active slot when refreshes are on.
+    fn plan(&mut self) -> Option<&mut Option<Plan>> {
+        if !self.refresh {
+            return None;
+        }
+        if self.plans.len() <= self.slot {
+            self.plans.resize_with(self.slot + 1, || None);
+        }
+        Some(&mut self.plans[self.slot])
+    }
+
+    /// Books a setup of the active slot that took `seconds`.
+    fn book(&mut self, seconds: f64) {
+        self.seconds += seconds;
+        let refreshed = self
+            .plans
+            .get(self.slot)
+            .and_then(Option::as_ref)
+            .is_some_and(|p| p.refreshes > 0 && self.refresh);
+        // a refresh raises the plan's count; a full setup resets it
+        if refreshed {
+            self.refreshed += 1;
+        } else {
+            self.full += 1;
+        }
+    }
 }
 
 /// The vertices a rank shares with other ranks (on their processor faces)
@@ -338,6 +395,7 @@ impl<E: Exec> KernelFlow<E> {
             two_fluid_inflow: Raw::EMPTY,
             boil_slots: None,
             body: None,
+            multigrid: MultigridSetups::default(),
             lsq_u,
             lsq_p,
             rho: s.rho,
@@ -2453,7 +2511,11 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
     }
 
     fn amg_setup(&mut self, val: Buf, s: &AmgSettings) -> Result<()> {
-        self.x.amg_setup(val, s, false)
+        let t = std::time::Instant::now();
+        let plan = self.multigrid.plan();
+        let r = self.x.amg_setup(val, s, false, plan);
+        self.multigrid.book(t.elapsed().as_secs_f64());
+        r
     }
 
     fn amg_setup_slot(
@@ -2463,17 +2525,38 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         s: &AmgSettings,
         symmetric_part: bool,
     ) -> Result<()> {
-        self.x.amg_slot(slot)?;
-        self.x.amg_setup(val, s, symmetric_part)
+        self.amg_select(slot)?;
+        let t = std::time::Instant::now();
+        let plan = self.multigrid.plan();
+        let r = self.x.amg_setup(val, s, symmetric_part, plan);
+        self.multigrid.book(t.elapsed().as_secs_f64());
+        r
     }
 
     fn amg_select(&mut self, slot: usize) -> Result<()> {
+        self.multigrid.slot = slot;
         self.x.amg_slot(slot)
     }
 
     fn reduction_setup_slot(&mut self, slot: usize, val: Buf, s: &ReductionSettings) -> Result<()> {
-        self.x.amg_slot(slot)?;
-        self.x.reduction_setup(val, s)
+        self.amg_select(slot)?;
+        let t = std::time::Instant::now();
+        let plan = self.multigrid.plan();
+        let r = self.x.reduction_setup(val, s, plan);
+        self.multigrid.book(t.elapsed().as_secs_f64());
+        r
+    }
+
+    fn set_multigrid_refresh(&mut self, values: bool) {
+        self.multigrid.refresh = values;
+    }
+
+    fn multigrid_setup_seconds(&self) -> f64 {
+        self.multigrid.seconds
+    }
+
+    fn multigrid_setup_counts(&self) -> (usize, usize) {
+        (self.multigrid.full, self.multigrid.refreshed)
     }
 
     fn multigrid_cycles(&mut self, val: Buf, rhs: Buf, x: Buf, cycles: usize) -> Result<()> {

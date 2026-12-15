@@ -4788,6 +4788,7 @@ pub fn run_steered(
             &bal,
             false,
         ));
+        fl.timings.multigrid_counts = fl.dev.multigrid_setup_counts();
         lg.frame(&crate::logblocks::run_time(
             &fl.timings,
             nc,

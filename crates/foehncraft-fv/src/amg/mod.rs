@@ -43,10 +43,12 @@ pub mod csr;
 pub mod cycle;
 pub mod dist;
 pub mod reduction;
+pub mod refresh;
 pub mod setup;
 
 pub use csr::{Csr, SellMatrix};
 pub use reduction::ReductionSettings;
+pub use refresh::Plan;
 pub use setup::{Hierarchy, HierarchyInfo, build};
 
 use serde::{Deserialize, Serialize};
