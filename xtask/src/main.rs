@@ -75,6 +75,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "foehncraft-opt",
             // thermal radiation in the energy equation (R1b)
             "foehncraft-radiation",
+            // bodies moved by the flow, which move the mesh (RV2)
+            "foehncraft-structure",
         ],
     ),
     (

@@ -1090,6 +1090,12 @@ pub struct FlowCase {
     /// holds (engine stage EN0, L55): the `[engine]` table.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<crate::motion::EngineSection>,
+    /// Bodies moved by the flow that move the mesh (relief valve stage
+    /// RV2; the keys of stage RV1, `docs/cases/bodies.md`): the
+    /// `[[bodies]]` tables, named in `[mesh_motion] body`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(with = "Vec<serde_json::Value>")]
+    pub bodies: Vec<foehncraft_structure::body::BodySection>,
     /// The settings of the all-speed compressible form (step 33; with
     /// `[energy] density = "compressible"`): the `[compressible]` table.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1297,6 +1303,7 @@ impl FlowCase {
             sliding: _,
             mesh_motion: _,
             engine: _,
+            bodies: _,
             compressible: _,
             circuits: _,
             bed: _,

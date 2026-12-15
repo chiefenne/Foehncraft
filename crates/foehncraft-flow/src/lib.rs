@@ -122,6 +122,7 @@ pub mod transient;
 pub mod turbulence;
 pub mod twofluid;
 pub mod uncertainty;
+pub mod valve;
 pub mod unsteady;
 pub mod vof;
 pub mod water_walls;
