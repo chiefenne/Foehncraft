@@ -1,0 +1,179 @@
+//! The multigrid refresh on a device (D498 stage B): the arrays of a plan
+//! uploaded to a device ([`foehncraft_fv::amg::Plan::upload`]), the fine
+//! matrix gathered from the slots of the assembly, and the refresh by the
+//! kernel entries give bitwise the hierarchy of the host refresh, for
+//! smoothed aggregation (of the matrix and of its symmetric part) and the
+//! reduction multigrid. The device here is the host (`HostDevice`); a GPU
+//! executor runs the same entries (`tools/check/gpu_multigrid_refresh.py`).
+
+use foehncraft_fv::Discretisation;
+use foehncraft_fv::amg::device::{FineSlots, MgDevice};
+use foehncraft_fv::amg::{AmgSettings, Csr, Hierarchy, ReductionSettings, refresh};
+use foehncraft_fv::backend::cpu::{CpuBackend, HostDevice};
+use foehncraft_fv::backend::{Backend, FaceSettings, V};
+use foehncraft_fv::verify::*;
+use foehncraft_mesh::generate::Kind;
+
+/// The assembled convection–diffusion matrix (slots of the sliced ELL) of
+/// the manufactured problem at cell Péclet number `peclet` (0: diffusion
+/// only, symmetric).
+fn assembled(kind: Kind, refine: u32, peclet: f64) -> (Discretisation, Vec<f64>) {
+    let (m, g) = test_mesh(kind, 3, 4, refine, 0.15).unwrap();
+    let mut p = mms_problem(3);
+    let speed = p.velocity.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let h = 1.0 / (4 << refine) as f64;
+    if peclet == 0.0 {
+        p.velocity = [0.0; 3];
+        p.diffusivity = 1.0;
+    } else {
+        p.diffusivity = speed * h / peclet;
+    }
+    let d = Discretisation::new(&m, &g, &p).unwrap();
+    let mut be = CpuBackend::new(d.clone(), None).unwrap();
+    be.upload(V::Phi, &vec![0.0; be.n_cells()]).unwrap();
+    be.gradient().unwrap();
+    be.faces(FaceSettings {
+        blend: 0.0,
+        central: 0.0,
+        beta: 0.0,
+        nonorth: false,
+        nonorth_limit: -1.0,
+    })
+    .unwrap();
+    be.assemble(1.0).unwrap();
+    let val = be.matrix_values().unwrap();
+    (d, val)
+}
+
+/// Other values on the same pattern: S A S with s_i = 1 + 0.05 sin(i),
+/// which keeps the strong connections of smoothed aggregation.
+fn changed(d: &Discretisation, val: &[f64]) -> Vec<f64> {
+    let s = |i: usize| 1.0 + 0.05 * (i as f64).sin();
+    let mut v = val.to_vec();
+    for c in 0..d.n_cells {
+        let lo = d.cell_ptr[c] as usize;
+        let hi = d.cell_ptr[c + 1] as usize;
+        let len = 1 + d.cell_faces[lo..hi]
+            .iter()
+            .filter(|&&e| foehncraft_kernels::unpack_face(e).0 < d.n_interior)
+            .count();
+        for j in 0..len {
+            let q = d.sell.pos(c, j);
+            v[q] *= s(c) * s(d.sell.col[q] as usize);
+        }
+    }
+    v
+}
+
+fn bits(v: &[f64]) -> Vec<u64> {
+    v.iter().map(|x| x.to_bits()).collect()
+}
+
+fn same(x: &Csr, y: &Csr, what: &str) {
+    assert!(x.same_pattern(y), "{what}: pattern");
+    assert_eq!(bits(&x.val), bits(&y.val), "{what}: values");
+}
+
+fn same_hierarchy(g: &Hierarchy, w: &Hierarchy, what: &str) {
+    assert_eq!(g.levels.len(), w.levels.len(), "{what}: levels");
+    for (l, (x, y)) in g.levels.iter().zip(&w.levels).enumerate() {
+        same(&x.a, &y.a, &format!("{what} level {l} A"));
+        same(&x.p, &y.p, &format!("{what} level {l} P"));
+        same(&x.r, &y.r, &format!("{what} level {l} R"));
+        assert_eq!(bits(&x.dinv), bits(&y.dinv), "{what} level {l} D⁻¹");
+        assert_eq!(
+            x.lambda_max.to_bits(),
+            y.lambda_max.to_bits(),
+            "{what} level {l} λ"
+        );
+        assert_eq!(x.steps, y.steps, "{what} level {l} steps");
+    }
+    assert_eq!(g.coarse_n, w.coarse_n, "{what}: coarsest size");
+    assert_eq!(bits(&g.coarse_inv), bits(&w.coarse_inv), "{what}: inverse");
+}
+
+enum Kindly {
+    Aggregation(AmgSettings, bool),
+    Reduction(ReductionSettings),
+}
+
+fn check(name: &str, d: &Discretisation, val: &[f64], how: Kindly) {
+    let fine = |v: &[f64], sym: bool| {
+        let a = d.matrix_csr(v);
+        if sym { a.symmetric_part() } else { a }
+    };
+    let new = changed(d, val);
+    let (sym, setup): (
+        bool,
+        Box<dyn Fn(Csr, &mut Option<refresh::Plan>) -> (Hierarchy, bool)>,
+    ) = match how {
+        Kindly::Aggregation(s, sym) => (
+            sym,
+            Box::new(move |a, p| refresh::aggregation(a, &s, p).unwrap()),
+        ),
+        Kindly::Reduction(s) => (
+            false,
+            Box::new(move |a, p| refresh::reduction(a, &s, p).unwrap()),
+        ),
+    };
+    let mut plan = None;
+    let (_, refreshed) = setup(fine(val, sym), &mut plan);
+    assert!(!refreshed, "{name}: first setup");
+    let mut device_plan = plan.clone().unwrap();
+    // the host refresh of stage A's interface
+    let (host, refreshed) = setup(fine(&new, sym), &mut plan);
+    assert!(refreshed, "{name}: the host refreshes");
+    // the same on a device from the slots of the assembly
+    let mut dev = HostDevice::default();
+    let slots = FineSlots::new(d, sym).unwrap();
+    let dp = device_plan.upload(&mut dev, &slots).unwrap();
+    let src = dev.mg_f64(&new).unwrap();
+    let out = device_plan
+        .refresh_on_device(&mut dev, &dp, src)
+        .unwrap()
+        .unwrap_or_else(|| panic!("{name}: the device refreshes"));
+    assert_eq!(out.levels.len(), host.levels.len(), "{name}: levels");
+    let got = device_plan.download(&mut dev, out).unwrap();
+    same_hierarchy(&got, &host, name);
+    // the matrix of the full setup itself: a full setup, not a refresh
+    let src = dev.mg_f64(val).unwrap();
+    assert!(
+        device_plan
+            .refresh_on_device(&mut dev, &dp, src)
+            .unwrap()
+            .is_none(),
+        "{name}: the full setup's matrix"
+    );
+    eprintln!(
+        "{name}: {} cells, {} levels, plan {} kB",
+        d.n_cells,
+        host.levels.len(),
+        device_plan.bytes() / 1024
+    );
+}
+
+#[test]
+fn device_refresh_is_the_host_refresh() {
+    for kind in [Kind::Hex, Kind::Poly] {
+        let (d, val) = assembled(kind, 2, 0.0);
+        check(
+            &format!("{} smoothed", kind.name()),
+            &d,
+            &val,
+            Kindly::Aggregation(AmgSettings::default(), false),
+        );
+        let (d, val) = assembled(kind, 2, 20.0);
+        check(
+            &format!("{} smoothed, symmetric part", kind.name()),
+            &d,
+            &val,
+            Kindly::Aggregation(AmgSettings::default(), true),
+        );
+        check(
+            &format!("{} reduction", kind.name()),
+            &d,
+            &val,
+            Kindly::Reduction(ReductionSettings::default()),
+        );
+    }
+}

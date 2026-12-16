@@ -151,3 +151,71 @@ pub unsafe fn convert<S: Real, T: Real>(i: usize, src: &[S]) -> T {
     // SAFETY: guaranteed by the caller.
     T::from_f64(unsafe { ld(src, i) }.to_f64())
 }
+
+/// Arguments of [`SellFillF32`] and [`SellFillF64`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct SellFillArgs<T> {
+    /// Values in float64 (a CSR matrix or a vector).
+    pub src: crate::entry::Raw<f64>,
+    /// The entry of `src` of each slot ([`crate::amg_refresh::NONE`]:
+    /// padding, value 0; [`crate::entry::Raw::EMPTY`]: slot k takes entry k).
+    pub map: crate::entry::Raw<u32>,
+    /// The slots in the precision of the hierarchy.
+    pub dst: crate::entry::Raw<T>,
+}
+
+// SAFETY: the argument blocks hold plain addresses; sharing them between
+// threads is what a launch does.
+unsafe impl<T> Send for SellFillArgs<T> {}
+// SAFETY: as above.
+unsafe impl<T> Sync for SellFillArgs<T> {}
+
+/// Slot `k` of a matrix or vector of the hierarchy from its float64 values,
+/// rounded to nearest (the refreshed values into the stored hierarchy,
+/// D498 stage B; the rounding of `SellMatrix::from_csr`).
+///
+/// # Safety
+/// `k < a.dst.len`; `map` empty or as long as `dst`; every mapped entry
+/// inside `src`.
+#[inline(always)]
+pub unsafe fn sell_fill<T: Real>(k: usize, a: &SellFillArgs<T>) {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let v = if a.map.len == 0 {
+            T::from_f64(ld(a.src.get(), k))
+        } else {
+            let m = ld(a.map.get(), k);
+            if m == crate::amg_refresh::NONE {
+                T::ZERO
+            } else {
+                T::from_f64(ld(a.src.get(), m as usize))
+            }
+        };
+        *a.dst.out().add(k) = v;
+    }
+}
+
+/// [`sell_fill`] into a float32 hierarchy (PTX entry `mgr_sell_fill_f32`).
+pub struct SellFillF32;
+impl crate::entry::Entry for SellFillF32 {
+    type Args = SellFillArgs<f32>;
+    const NAME: &'static str = "sell_fill_f32";
+    #[inline(always)]
+    unsafe fn run(k: usize, a: &Self::Args) {
+        // SAFETY: guaranteed by the caller.
+        unsafe { sell_fill(k, a) }
+    }
+}
+
+/// [`sell_fill`] into a float64 hierarchy (PTX entry `mgr_sell_fill_f64`).
+pub struct SellFillF64;
+impl crate::entry::Entry for SellFillF64 {
+    type Args = SellFillArgs<f64>;
+    const NAME: &'static str = "sell_fill_f64";
+    #[inline(always)]
+    unsafe fn run(k: usize, a: &Self::Args) {
+        // SAFETY: guaranteed by the caller.
+        unsafe { sell_fill(k, a) }
+    }
+}

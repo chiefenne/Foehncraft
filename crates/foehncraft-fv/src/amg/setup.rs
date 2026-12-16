@@ -356,7 +356,7 @@ fn smooth_prolongator_from(
 }
 
 /// Smoother coefficients of a level.
-fn smoother_steps(s: &AmgSettings, lambda: f64) -> Vec<(f64, f64)> {
+pub(crate) fn smoother_steps(s: &AmgSettings, lambda: f64) -> Vec<(f64, f64)> {
     match s.smoother {
         Smoother::Jacobi => vec![(0.0, s.jacobi_weight / lambda); s.degree],
         Smoother::Chebyshev => {
@@ -520,23 +520,23 @@ pub fn build(a: Csr, s: &AmgSettings) -> Result<Hierarchy> {
 #[derive(Debug, Clone)]
 pub(crate) struct SaLevel {
     /// Pattern of the strong connections.
-    strong: Csr,
+    pub(crate) strong: Csr,
     /// The tentative prolongator (with its values: it depends on the
     /// aggregates only).
-    pt: Csr,
+    pub(crate) pt: Csr,
     /// Pattern of A_F P_tent (`None`: plain aggregation).
-    apt: Option<Csr>,
+    pub(crate) apt: Option<Csr>,
     /// Pattern of Pᵀ and, for each of its entries, the entry of P.
-    r: Csr,
-    r_map: Vec<u32>,
+    pub(crate) r: Csr,
+    pub(crate) r_map: Vec<u32>,
     /// Patterns of A P and of Pᵀ (A P).
-    ap: Csr,
-    rap: Csr,
+    pub(crate) ap: Csr,
+    pub(crate) rap: Csr,
     /// Vectors of the λ_max estimates of D_F⁻¹A_F and D⁻¹A of the full
     /// setup; every refresh starts from them (a refresh depends only on the
     /// full setup and its matrix, so a restart can rebuild it).
-    x_f: Vec<f64>,
-    x_a: Vec<f64>,
+    pub(crate) x_f: Vec<f64>,
+    pub(crate) x_a: Vec<f64>,
 }
 
 /// Power iterations of a refresh: they start from the vector of the full
@@ -552,38 +552,6 @@ pub(crate) const REFRESH_POWER_ITERATIONS: usize = 5;
 /// aggregation; 2.4 % after a ±20 % symmetric scaling); aggregates of a
 /// few per cent stale cost little.
 pub(crate) const STRUCTURE_DRIFT: f64 = 0.05;
-
-/// The number of entries in which two patterns differ (in one and not the
-/// other), over the entries of `old`.
-pub(crate) fn drift(new: &Csr, old: &Csr) -> f64 {
-    let changed: usize = (0..old.n_rows)
-        .into_par_iter()
-        .with_min_len(4096)
-        .map(|i| {
-            let a = &new.col[new.row_ptr[i]..new.row_ptr[i + 1]];
-            let b = &old.col[old.row_ptr[i]..old.row_ptr[i + 1]];
-            let (mut x, mut y, mut d) = (0, 0, 0);
-            while x < a.len() && y < b.len() {
-                match a[x].cmp(&b[y]) {
-                    std::cmp::Ordering::Equal => {
-                        x += 1;
-                        y += 1;
-                    }
-                    std::cmp::Ordering::Less => {
-                        d += 1;
-                        x += 1;
-                    }
-                    std::cmp::Ordering::Greater => {
-                        d += 1;
-                        y += 1;
-                    }
-                }
-            }
-            d + (a.len() - x) + (b.len() - y)
-        })
-        .sum();
-    changed as f64 / old.nnz().max(1) as f64
-}
 
 /// The full setup; with `plan` it also keeps what a refresh needs.
 pub(crate) fn build_on(
@@ -675,73 +643,6 @@ pub(crate) fn build_on(
     );
     let coarse_inv = dense_spd_inverse_with(&cur, s.scaled_pivots)?;
     Ok(finish(levels, cur, coarse_inv, s.precision, t0))
-}
-
-/// The refresh of a hierarchy built by [`build_on`] with `plan`, for a
-/// matrix of the same pattern: the strong connections, the aggregates and
-/// the patterns of every product are kept; the filtered matrix, the
-/// prolongator, the restriction, the coarse operators, the λ_max estimates
-/// (warm-started) and the coarsest inverse are computed from the new
-/// values. `Err` with the fine matrix when a full setup is needed
-/// instead: the strong connections of a level have changed by more than [`STRUCTURE_DRIFT`],
-/// a diagonal entry is not positive, or the coarsest level is not
-/// positive definite. Same bits for any number of threads (D31).
-pub(crate) fn refresh_on(
-    a: Csr,
-    s: &AmgSettings,
-    plan: &[SaLevel],
-) -> Result<std::result::Result<Hierarchy, Csr>> {
-    let t0 = Instant::now();
-    let iters = REFRESH_POWER_ITERATIONS.min(s.power_iterations);
-    let mut levels = Vec::with_capacity(plan.len());
-    let mut cur = a;
-    let mut theta = s.strength;
-    for pl in plan {
-        let diag = cur.diagonal();
-        if !diag.iter().all(|&d| d > 0.0)
-            || drift(&strength(&cur, &diag, theta), &pl.strong) > STRUCTURE_DRIFT
-        {
-            return Ok(Err(give_back(levels, cur)));
-        }
-        let p = match &pl.apt {
-            None => pl.pt.clone(),
-            Some(apt) => {
-                smooth_prolongator_from(
-                    &filtered(&cur, &pl.strong),
-                    &pl.pt,
-                    s.prolongation_weight,
-                    iters,
-                    pl.x_f.clone(),
-                    Some(apt),
-                )
-                .0
-            }
-        };
-        let r = Csr::gathered(&pl.r, &p.val, &pl.r_map);
-        let ap = cur.matmul_on(&p, &pl.ap);
-        let coarse = r.matmul_on(&ap, &pl.rap);
-        let (lambda, _) = lambda_max_from(&cur, &diag, iters, pl.x_a.clone());
-        levels.push(Level {
-            dinv: diag.iter().map(|d| 1.0 / d).collect(),
-            steps: smoother_steps(s, lambda),
-            lambda_max: lambda,
-            a: cur,
-            p,
-            r,
-        });
-        cur = coarse;
-        theta *= 0.5;
-    }
-    let Ok(coarse_inv) = dense_spd_inverse_with(&cur, s.scaled_pivots) else {
-        return Ok(Err(give_back(levels, cur)));
-    };
-    Ok(Ok(finish(levels, cur, coarse_inv, s.precision, t0)))
-}
-
-/// The fine matrix of an abandoned refresh, for the full setup: the
-/// operator of the first level, or `cur` when no level was made.
-pub(crate) fn give_back(levels: Vec<Level>, cur: Csr) -> Csr {
-    levels.into_iter().next().map_or(cur, |l| l.a)
 }
 
 /// The hierarchy of `levels` and the coarsest operator `cur` with its
