@@ -319,6 +319,23 @@ gaps = [
 notes = ["a change of the preconditioner, not of the discrete equations: checked by giving the same converged result"]
 
 [[feature]]
+id = "linear.multigrid-refresh-kernels"
+area = "Linear solvers"
+title = "Multigrid value refresh on kernel entries: on the GPU the matrix stays on the device (D498 stage B)"
+switch = 'solver.multigrid_refresh = "values" with --backend cuda or hip'
+decisions = ["D498"]
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-fv/tests/multigrid_device_refresh.rs::device_refresh_is_the_host_refresh", what = "the device path (fine values gathered from the assembly slots, plan uploaded, refresh on the entries, hierarchy read back) gives bitwise the host refresh, for smoothed aggregation, its symmetric part and reduction on hex and polyhedral meshes; the full setup's own matrix gives no refresh" },
+  { kind = "consistency", test = "crates/foehncraft-fv/src/amg/refresh.rs::refresh_has_no_history_and_its_seed_rebuilds_it", what = "the refresh on the entries depends only on the plan and the new matrix; the plan rebuilt from its seed refreshes to the same bits" },
+  { kind = "consistency", test = "crates/foehncraft-fv/src/amg/refresh.rs::refresh_of_new_values_converges_like_a_full_setup", what = "the same bits on 1 and 3 threads (block sums of fixed size), CG iterations within 10 % of a full setup" },
+]
+gaps = [
+  "the GPU path (CUDA) is checked only by the maintainer's run of tools/check/gpu_multigrid_refresh.py --gpu (device and host refresh give the same files bit for bit); CI has no GPU, and the HIP path is built and its code objects pass R10 but no AMD GPU has run it",
+  "the λ_max power iterations sum in fixed blocks instead of exactly, so values runs differ from 2.2 at rounding; full still gives the bits of 2.2",
+]
+notes = ["a change of where the preconditioner is built, not of the discrete equations: checked by giving the bits of the host refresh"]
+
+[[feature]]
 id = "linear.bicgstab"
 area = "Linear solvers"
 title = "BiCGStab"

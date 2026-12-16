@@ -1024,6 +1024,29 @@ impl crate::amg::device::MgDevice for HostDevice {
         Ok(())
     }
 
+    fn mg_product(
+        &mut self,
+        n: usize,
+        a: &foehncraft_kernels::amg_refresh::ProductArgs,
+    ) -> anyhow::Result<()> {
+        use foehncraft_kernels::amg_refresh::{NONE, product_row_with};
+        const CHUNK: usize = 512;
+        // SAFETY: the column array of B is an array of this device.
+        let cols = unsafe { a.b.col.get() };
+        let n_cols = cols.iter().max().map_or(0, |&c| c as usize + 1);
+        (0..n.div_ceil(CHUNK)).into_par_iter().for_each_init(
+            || vec![NONE; n_cols],
+            |pos, ch| {
+                for i in ch * CHUNK..((ch + 1) * CHUNK).min(n) {
+                    // SAFETY: i < n; the arguments as for the entry
+                    // `Product`; `pos` has an entry for every column of B.
+                    unsafe { product_row_with(i, a, pos) }
+                }
+            },
+        );
+        Ok(())
+    }
+
     fn mg_zeros(&mut self, n: usize) -> anyhow::Result<foehncraft_kernels::entry::Raw<f64>> {
         let b = vec![0.0; n].into_boxed_slice();
         let r = foehncraft_kernels::entry::Raw::new(b.as_ptr() as u64, n);

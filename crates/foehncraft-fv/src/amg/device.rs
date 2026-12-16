@@ -39,6 +39,12 @@ pub trait MgDevice {
     fn mg_read(&mut self, r: Raw<f64>) -> Result<Vec<f64>>;
     /// Writes the values of an array.
     fn mg_write(&mut self, r: Raw<f64>, v: &[f64]) -> Result<()>;
+    /// The product entry [`k::Product`] for the rows `0..n`; a host may
+    /// find the columns by a position map instead of a search
+    /// ([`k::product_row_with`], the same bits).
+    fn mg_product(&mut self, n: usize, a: &k::ProductArgs) -> Result<()> {
+        self.mg_launch::<k::Product>(n, a)
+    }
 }
 
 /// A pattern in compressed rows with `u32` row starts.
@@ -1051,7 +1057,7 @@ pub(crate) fn refresh<D: MgDevice>(
                     )?;
                     let lam_f = lambda(dev, blocks, &m.af, af_val, d_f, iters, m.x_f, l.work)?;
                     let apt_val = sized(m.apt_val, m.apt.nnz);
-                    dev.mg_launch::<k::Product>(
+                    dev.mg_product(
                         n,
                         &k::ProductArgs {
                             a: m.af.pat,
@@ -1198,7 +1204,7 @@ fn galerkin<D: MgDevice>(
     r_val: Raw<f64>,
 ) -> Result<()> {
     let ap_val = sized(l.ap_val, l.ap.nnz);
-    dev.mg_launch::<k::Product>(
+    dev.mg_product(
         l.a.rows,
         &k::ProductArgs {
             a: l.a.pat,
@@ -1210,7 +1216,7 @@ fn galerkin<D: MgDevice>(
         },
     )?;
     if l.r.rows > 0 {
-        dev.mg_launch::<k::Product>(
+        dev.mg_product(
             l.r.rows,
             &k::ProductArgs {
                 a: l.r.pat,

@@ -62,6 +62,31 @@ pub struct Plan {
     pub full: usize,
     /// Refreshes since the last full setup.
     pub refreshes: usize,
+    /// The arrays of the refresh on the host, made at the first refresh
+    /// and kept (every refresh writes them anew before it reads them).
+    host: HostArrays,
+}
+
+/// The device plan of the host refresh on its own device. A clone of a
+/// plan starts without one (its arrays live at the addresses of the
+/// original).
+#[derive(Default)]
+struct HostArrays(Option<Box<(HostDevice, DevicePlan)>>);
+
+impl Clone for HostArrays {
+    fn clone(&self) -> Self {
+        Self(None)
+    }
+}
+
+impl std::fmt::Debug for HostArrays {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "HostArrays(made)"
+        } else {
+            "HostArrays(none)"
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -136,7 +161,7 @@ pub fn aggregation(a: Csr, s: &AmgSettings, plan: &mut Option<Plan>) -> Result<(
             && let Kind::Aggregation(ps, flat) = &p.kind
             && ps == s
         {
-            match host_refresh(a, flat, Settings::Aggregation(s), s.precision)? {
+            match host_refresh(a, flat, &mut p.host, Settings::Aggregation(s), s.precision)? {
                 Ok(h) => {
                     p.refreshes += 1;
                     return Ok((h, true));
@@ -155,6 +180,7 @@ pub fn aggregation(a: Csr, s: &AmgSettings, plan: &mut Option<Plan>) -> Result<(
             fine,
             full: full + 1,
             refreshes: 0,
+            host: HostArrays::default(),
         });
         Ok((h, false))
     })
@@ -174,7 +200,7 @@ pub fn reduction(
         && let Kind::Reduction(ps, flat) = &p.kind
         && ps == s
     {
-        match host_refresh(a, flat, Settings::Reduction(s), s.precision)? {
+        match host_refresh(a, flat, &mut p.host, Settings::Reduction(s), s.precision)? {
             Ok(h) => {
                 p.refreshes += 1;
                 return Ok((h, true));
@@ -193,6 +219,7 @@ pub fn reduction(
         fine,
         full: full + 1,
         refreshes: 0,
+        host: HostArrays::default(),
     });
     Ok((h, false))
 }
@@ -203,16 +230,21 @@ pub fn reduction(
 fn host_refresh(
     a: Csr,
     flat: &Flat,
+    host: &mut HostArrays,
     s: Settings,
     precision: super::Precision,
 ) -> Result<std::result::Result<Hierarchy, Csr>> {
     let t0 = Instant::now();
-    let mut dev = HostDevice::default();
-    let dp = DevicePlan::new(&mut dev, flat, None)?;
+    if host.0.is_none() {
+        let mut dev = HostDevice::default();
+        let dp = DevicePlan::new(&mut dev, flat, None)?;
+        host.0 = Some(Box::new((dev, dp)));
+    }
+    let (dev, dp) = &mut **host.0.as_mut().expect("made above");
     dev.mg_write(dp.fine(), &a.val)?;
-    match device::refresh(&mut dev, &dp, s)? {
+    match device::refresh(dev, dp, s)? {
         None => Ok(Err(a)),
-        Some(out) => Ok(Ok(device::hierarchy(&mut dev, flat, out, precision, t0)?)),
+        Some(out) => Ok(Ok(device::hierarchy(dev, flat, out, precision, t0)?)),
     }
 }
 

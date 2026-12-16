@@ -60,6 +60,37 @@ unsafe fn find(col: &[u32], lo: usize, hi: usize, j: u32) -> u32 {
     NONE
 }
 
+/// The first index `l` in `from..hi` with `col[l] >= j` (`hi` when there
+/// is none), by a galloping search from `from`: cheap when the columns
+/// searched for ascend, as those of a row of the right factor of a product
+/// do.
+///
+/// # Safety
+/// `from <= hi <= col.len()`, `col[from..hi]` ascending.
+#[inline(always)]
+unsafe fn gallop(col: &[u32], from: usize, hi: usize, j: u32) -> usize {
+    let mut step = 1;
+    let mut l = from;
+    // SAFETY: every index read is below hi (guaranteed by the caller).
+    unsafe {
+        while l + step <= hi && ld(col, l + step - 1) < j {
+            l += step;
+            step *= 2;
+        }
+        // col[l - 1] < j (or l == from); col[l + step - 1] >= j or past hi
+        let mut h = if l + step - 1 < hi { l + step - 1 } else { hi };
+        while l < h {
+            let m = l + (h - l) / 2;
+            if ld(col, m) < j {
+                l = m + 1;
+            } else {
+                h = m;
+            }
+        }
+    }
+    l
+}
+
 /// The bounds of row `i` of a pattern.
 ///
 /// # Safety
@@ -643,17 +674,68 @@ impl Entry for Product {
             while k < ahi {
                 let av = ld(aval, k);
                 let (blo, bhi) = bounds(bptr, ld(acol, k) as usize);
+                // the columns of a row of B ascend: search on from the last
+                let mut from = lo;
                 let mut p = blo;
                 while p < bhi {
-                    let at = find(ccol, lo, hi, ld(bcol, p));
-                    if at != NONE {
-                        let t = at as usize;
+                    let j = ld(bcol, p);
+                    let t = gallop(ccol, from, hi, j);
+                    if t < hi && ld(ccol, t) == j {
                         *out.add(t) += av * ld(bval, p);
+                        from = t + 1;
+                    } else {
+                        from = t;
                     }
                     p += 1;
                 }
                 k += 1;
             }
+        }
+    }
+}
+
+/// Row `i` of [`Product`] on a host, the column of each entry of the row
+/// of C found in `pos` (the position of every column of C in the row, or
+/// [`NONE`]; all [`NONE`] on entry and on return) instead of by a search:
+/// the same terms in the same order, so the same bits. `pos` has an entry
+/// for every column of B.
+///
+/// # Safety
+/// As [`Product`].
+#[inline]
+pub unsafe fn product_row_with(i: usize, a: &ProductArgs, pos: &mut [u32]) {
+    // SAFETY: guaranteed by the caller, as for `Product`.
+    unsafe {
+        let (lo, hi) = bounds(a.c.ptr.get(), i);
+        let ccol = a.c.col.get();
+        let out = a.out.out();
+        let mut q = lo;
+        while q < hi {
+            *out.add(q) = -0.0;
+            pos[ld(ccol, q) as usize] = q as u32;
+            q += 1;
+        }
+        let (alo, ahi) = bounds(a.a.ptr.get(), i);
+        let (acol, aval) = (a.a.col.get(), a.a_val.get());
+        let (bptr, bcol, bval) = (a.b.ptr.get(), a.b.col.get(), a.b_val.get());
+        let mut k = alo;
+        while k < ahi {
+            let av = ld(aval, k);
+            let (blo, bhi) = bounds(bptr, ld(acol, k) as usize);
+            let mut p = blo;
+            while p < bhi {
+                let t = pos[ld(bcol, p) as usize];
+                if t != NONE {
+                    *out.add(t as usize) += av * ld(bval, p);
+                }
+                p += 1;
+            }
+            k += 1;
+        }
+        let mut q = lo;
+        while q < hi {
+            pos[ld(ccol, q) as usize] = NONE;
+            q += 1;
         }
     }
 }

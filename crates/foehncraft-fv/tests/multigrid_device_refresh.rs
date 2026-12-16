@@ -177,3 +177,50 @@ fn device_refresh_is_the_host_refresh() {
         );
     }
 }
+
+/// The product entry as a GPU runs it (columns found by a galloping
+/// search in the row of the product) gives the bits of the host's product
+/// (columns found in a position map), on the Galerkin products of a real
+/// hierarchy: A P and R (A P).
+#[test]
+fn product_entry_is_the_host_product() {
+    use foehncraft_kernels::amg_refresh::{Pattern, ProductArgs};
+    let (d, val) = assembled(Kind::Poly, 2, 0.0);
+    let h = foehncraft_fv::amg::build(d.matrix_csr(&val), &AmgSettings::default()).unwrap();
+    let mut dev = HostDevice::default();
+    let upload = |dev: &mut HostDevice, m: &Csr| {
+        let ptr: Vec<u32> = m.row_ptr.iter().map(|&p| p as u32).collect();
+        let pat = Pattern {
+            ptr: dev.mg_u32(&ptr).unwrap(),
+            col: dev.mg_u32(&m.col).unwrap(),
+        };
+        (pat, dev.mg_f64(&m.val).unwrap())
+    };
+    let mut terms = 0;
+    for l in &h.levels {
+        for (a, b) in [(&l.a, &l.p), (&l.r, &l.a.matmul(&l.p))] {
+            let c = a.matmul(b);
+            let (ap, av) = upload(&mut dev, a);
+            let (bp, bv) = upload(&mut dev, b);
+            let (cp, _) = upload(&mut dev, &c);
+            let args = |out| ProductArgs {
+                a: ap,
+                a_val: av,
+                b: bp,
+                b_val: bv,
+                c: cp,
+                out,
+            };
+            let x = dev.mg_zeros(c.nnz()).unwrap();
+            let y = dev.mg_zeros(c.nnz()).unwrap();
+            dev.mg_launch::<foehncraft_kernels::amg_refresh::Product>(c.n_rows, &args(x))
+                .unwrap();
+            dev.mg_product(c.n_rows, &args(y)).unwrap();
+            let (x, y) = (dev.mg_read(x).unwrap(), dev.mg_read(y).unwrap());
+            assert_eq!(bits(&x), bits(&y), "product of {} rows", c.n_rows);
+            assert_eq!(bits(&y), bits(&c.val), "the host's matmul");
+            terms += c.nnz();
+        }
+    }
+    assert!(terms > 0);
+}
