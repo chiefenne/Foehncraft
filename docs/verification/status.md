@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**260 features: 51 verified, 208 partial, 1 unverified.**
+**261 features: 51 verified, 209 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -45,6 +45,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Linear solvers | [Aggregation multigrid with CG for the pressure (mixed precision)](#linear-amg-pressure) | verified |
 | Linear solvers | [Reduction multigrid for momentum and turbulence](#linear-reduction-multigrid) | partial |
 | Linear solvers | [Multigrid value refresh: keep the structure of a hierarchy, recompute its values (D498 stage A)](#linear-multigrid-refresh) | partial |
+| Linear solvers | [Multigrid value refresh on kernel entries: on the GPU the matrix stays on the device (D498 stage B)](#linear-multigrid-refresh-kernels) | partial |
 | Linear solvers | [BiCGStab](#linear-bicgstab) | partial |
 | Pressure–velocity coupling | [SIMPLEC and SIMPLE, steady](#coupling-simplec) | verified |
 | Pressure–velocity coupling | [Coupled pressure–velocity algorithm with pseudo-time steps](#coupling-coupled) | partial |
@@ -599,6 +600,25 @@ Gaps:
 Notes:
 
 - a change of the preconditioner, not of the discrete equations: checked by giving the same converged result
+
+<a id="linear-multigrid-refresh-kernels"></a>
+
+### Multigrid value refresh on kernel entries: on the GPU the matrix stays on the device (D498 stage B)
+
+**partial** (no exact or manufactured solution; gaps written) · id `linear.multigrid-refresh-kernels` · switch `solver.multigrid_refresh = "values" with --backend cuda or hip` · decisions D498
+
+- consistency: [`device_refresh_is_the_host_refresh`](../../crates/foehncraft-fv/tests/multigrid_device_refresh.rs): the device path (fine values gathered from the assembly slots, plan uploaded, refresh on the entries, hierarchy read back) gives bitwise the host refresh, for smoothed aggregation, its symmetric part and reduction on hex and polyhedral meshes; the full setup's own matrix gives no refresh
+- consistency: [`refresh_has_no_history_and_its_seed_rebuilds_it`](../../crates/foehncraft-fv/src/amg/refresh.rs): the refresh on the entries depends only on the plan and the new matrix; the plan rebuilt from its seed refreshes to the same bits
+- consistency: [`refresh_of_new_values_converges_like_a_full_setup`](../../crates/foehncraft-fv/src/amg/refresh.rs): the same bits on 1 and 3 threads (block sums of fixed size), CG iterations within 10 % of a full setup
+
+Gaps:
+
+- the GPU path (CUDA) is checked only by the maintainer's run of tools/check/gpu_multigrid_refresh.py --gpu (device and host refresh give the same files bit for bit); CI has no GPU, and the HIP path is built and its code objects pass R10 but no AMD GPU has run it
+- the λ_max power iterations sum in fixed blocks instead of exactly, so values runs differ from 2.2 at rounding; full still gives the bits of 2.2
+
+Notes:
+
+- a change of where the preconditioner is built, not of the discrete equations: checked by giving the bits of the host refresh
 
 <a id="linear-bicgstab"></a>
 
