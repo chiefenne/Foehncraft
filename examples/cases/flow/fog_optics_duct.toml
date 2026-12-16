@@ -129,7 +129,11 @@ end_time = 0.4
 [solver]
 tolerance = 1e-6
 max_iterations = 300
-outer_iterations = 4
+# the density follows the temperature and the vapour: with 4 outer
+# iterations a step kept a mass imbalance of 3e-6 on average (above the
+# 1e-6 the run checks at its last step in 9 of 10 steps); 8 bring it to
+# 6e-8 (largest 5e-7 over the last 100 steps)
+outer_iterations = 8
 
 [solver.scalar]
 limiter = "mlp"

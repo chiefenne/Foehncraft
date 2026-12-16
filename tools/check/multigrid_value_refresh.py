@@ -1,6 +1,6 @@
 """One command that checks stage A of the GPU multigrid setup plan: the
 value refresh of a multigrid hierarchy, `[solver] multigrid_refresh =
-"values"` (D498), which is off by default.
+"values"` (D498), the default since #422.
 
     python3 tools/check/multigrid_value_refresh.py           # any machine
     python3 tools/check/multigrid_value_refresh.py --gpu     # a machine with an NVIDIA GPU
@@ -13,7 +13,8 @@ where this branch leaves origin/main; `--reference REV` takes another, for
 example `v2.2.0`) in a worktree below target/, runs the multigrid unit
 tests (a refresh keeps the structure of the full setup, gives the same
 bits on 1 and 3 threads, falls back to a full setup when the strong
-connections drift, and its preconditioned CG needs as many iterations),
+connections drift, has no history so that its seed rebuilds it, and its
+preconditioned CG needs as many iterations),
 and runs three cases:
 
 - cavity_poly3d_gpu.toml (970 k cells, SIMPLEC, 30 iterations),
@@ -22,9 +23,9 @@ and runs three cases:
   127 k fluid cells, coupled, conjugate, 60 iterations; its energy
   hierarchy is set up on every outer iteration).
 
-For each case: the reference, this checkout with the default (`full`,
-which must give the reference's bits: the default stays what main gives),
-and this checkout with `values`. The `values` line prints how many setups
+For each case: the reference, this checkout with `full` (which must give
+the bits of a reference from before #422: `full` stays what 2.2 gives),
+and this checkout with `values` (the default). The `values` line prints how many setups
 were refreshes, the multigrid setup seconds (for the heat pipe the energy
 setups are in the same row now), the time per cell and iteration, and the
 inner iterations of the multigrid-preconditioned solves (pressure CG;
@@ -33,7 +34,9 @@ the energy BiCGSTAB of the heat pipe) summed over the run against those of
 the coupled solver's pressure cost the heat pipe about 16 %; the cavity
 and the cylinder need fewer). The heat pipe also runs
 to convergence with both settings: the outer iterations must agree to 10 %
-and the thermal resistance to 0.5 %. A refresh is the same on any number
+and the thermal resistance to 0.5 %. A restart with `values` must
+continue bit for bit (the conjugate heated wall from iteration 40 of 80,
+the cylinder from step 20 of 40; tools/check/restart_continues.py). A refresh is the same on any number
 of threads: the cylinder over 40 steps with `values` on one thread must
 give the bits of the run on all threads.
 
@@ -77,6 +80,7 @@ RESISTANCE = 0.005
 # foehncraft/assessments/gpu-multigrid-setup-plan.md)
 GPU_TARGET = {"cavity": 230, "cylinder": 650, "heat_pipe": 2600}
 VALUES = ["--set", "solver.multigrid_refresh=values"]
+FULL = ["--set", "solver.multigrid_refresh=full"]
 
 results = []
 only = []
@@ -255,7 +259,7 @@ def main():
     threads = int(sys.argv[sys.argv.index("--threads") + 1]) if "--threads" in sys.argv else min(os.cpu_count() or 1, 16)
     gpu = "--gpu" in sys.argv
     WORK.mkdir(parents=True, exist_ok=True)
-    print("Multigrid value refresh, stage A: default unchanged, `values` refreshes and converges as fast"
+    print("Multigrid value refresh, stage A: `full` unchanged, `values` refreshes and converges as fast"
           + (" - with this machine's GPU" if gpu else ""))
 
     if "--reference" in sys.argv:
@@ -304,7 +308,7 @@ def main():
         return finish()
 
     step("multigrid unit tests", ["cargo", "test", "--locked", "--profile", profile, "-p", "foehncraft-fv",
-                                  "--lib", "amg"], tests(23))
+                                  "--lib", "amg"], tests(24))
 
     mesh = HP_DIR / "heat_pipe_L1.msh"
     if not mesh.exists():
@@ -323,9 +327,9 @@ def main():
             tag = f"{key} {label.upper()}"
             step(f"{tag}: reference", *flow(f"{key}-{label}-ref", ref_bin, case, where / "reference", extra,
                                              threads, backend))
-            if step(f"{tag}: full (default)", *flow(f"{key}-{label}-full", new_bin, case, where / "full", extra,
-                                                     threads, backend)):
-                step(f"{tag}: default = reference bit for bit", *compare(where / "reference", where / "full"))
+            if step(f"{tag}: full", *flow(f"{key}-{label}-full", new_bin, case, where / "full", extra + FULL,
+                                           threads, backend)):
+                step(f"{tag}: full = reference bit for bit", *compare(where / "reference", where / "full"))
                 command, _ = flow(f"{key}-{label}-values", new_bin, case, where / "values", extra + VALUES,
                                   threads, backend)
                 step(f"{tag}: values", command,
@@ -337,11 +341,24 @@ def main():
     conv = ["--max-iterations", "1500"]
     where = WORK / "heat_pipe_converged" / label
     if step(f"heat pipe converged {label.upper()}: full",
-            *flow("hpc-full", new_bin, HP_DIR / "case.toml", where / "full", conv, threads, backend)):
+            *flow("hpc-full", new_bin, HP_DIR / "case.toml", where / "full", conv + FULL, threads, backend)):
         command, _ = flow("hpc-values", new_bin, HP_DIR / "case.toml", where / "values", conv + VALUES, threads,
                           backend)
         step(f"heat pipe converged {label.upper()}: values", command,
              converged_judge("hpc-full", "hpc-values", where / "values"))
+
+    # a restart with values continues bit for bit (the restart file keeps
+    # each slot's last full setup): a steady conjugate run (flow and energy
+    # devices) and a transient run
+    for name, case, at, more in (
+        # (the heat pipe's variable density does not restart a steady run yet)
+        ("heated wall", REPO / "examples/cases/flow/cht_heated_wall.toml", 40,
+         ["solver.max_iterations=80", "verification.require_convergence=false"]),
+        ("cylinder", REPO / "examples/cases/flow/cylinder_re100_gpu.toml", 20, ["time.steps=40"]),
+    ):
+        command = [sys.executable, "-m", "tools.check.restart_continues", str(new_bin), str(case), str(at),
+                   str(WORK / "restart" / name.replace(" ", "_")), *more, f"run.threads={threads}"]
+        step(f"{name}: restart with values continues bit for bit", command, exit_ok("same restart and fields"))
 
     # a refresh gives the same bits on any number of threads
     cyl = REPO / "examples/cases/flow/cylinder_re100_gpu.toml"

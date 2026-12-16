@@ -3040,6 +3040,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         all_speed: fl.compressible_restart(),
         two_fluid: None,
         les_dynamic: None,
+        multigrid: fl.multigrid_seeds(),
     })
 }
 
@@ -3525,6 +3526,9 @@ pub fn run_steered(
                     path.display()
                 );
             }
+            // the refresh plans before any hierarchy is replayed (D498;
+            // the turbulence state replays its own in `load`)
+            fl.restore_multigrid_seeds(&r.multigrid)?;
             fl.load(&r.state)?;
             fl.compressible_loaded(&r.state)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), &path)?;

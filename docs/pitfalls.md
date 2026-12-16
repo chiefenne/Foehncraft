@@ -281,6 +281,15 @@ there and would fire at random elsewhere; judge a refresh by the inner
 iterations summed over the run, or by the outer iterations to
 convergence.
 
+A cache that a run carries from one setup to the next (the refresh plan
+of #418 warm-started each λ_max from the last refresh's vector) makes a
+restart drift unless the restart file holds all of it. Make such state
+depend only on what is cheap to store (since #422 a refresh starts from
+the vectors of the last full setup, and the settings and matrix of that
+full setup rebuild the plan), then store that in the restart file and in
+every in-memory snapshot (session, adjoint checkpoints) next to the
+multigrid matrices.
+
 <a id="counts"></a>
 ## Iteration counts in tests
 

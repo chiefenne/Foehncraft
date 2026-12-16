@@ -1,6 +1,7 @@
 """One command that checks stage A0 of the GPU multigrid setup plan: a
 faster setup on the host that builds the same hierarchy, so every result
-stays bit for bit what main gives.
+stays bit for bit what main gives (with `[solver] multigrid_refresh =
+"full"` since #422, whose default `values` keeps the structure).
 
     python3 tools/check/multigrid_setup_speed.py           # any machine
     python3 tools/check/multigrid_setup_speed.py --gpu     # a machine with an NVIDIA GPU
@@ -274,7 +275,8 @@ def main():
             step(f"{key} {label.upper()}: reference",
                  *flow(f"{key}-{label}-ref", ref_bin, case, where / "reference", extra, threads, backend))
             if step(f"{key} {label.upper()}: this checkout",
-                    *flow(f"{key}-{label}-new", new_bin, case, where / "new", extra, threads, backend)):
+                    *flow(f"{key}-{label}-new", new_bin, case, where / "new",
+                          extra + ["--set", "solver.multigrid_refresh=full"], threads, backend)):
                 cmd, _ = same_bits(where / "reference", where / "new")
                 step(f"{key} {label.upper()}: same bits, faster", cmd,
                      faster(f"{key}-{label}-ref", f"{key}-{label}-new", key, gpu=label == "gpu"))

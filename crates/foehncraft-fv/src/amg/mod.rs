@@ -48,7 +48,7 @@ pub mod setup;
 
 pub use csr::{Csr, SellMatrix};
 pub use reduction::ReductionSettings;
-pub use refresh::Plan;
+pub use refresh::{Plan, Seed, SlotSeed};
 pub use setup::{Hierarchy, HierarchyInfo, build};
 
 use serde::{Deserialize, Serialize};

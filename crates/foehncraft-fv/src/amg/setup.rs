@@ -532,13 +532,15 @@ pub(crate) struct SaLevel {
     /// Patterns of A P and of Pᵀ (A P).
     ap: Csr,
     rap: Csr,
-    /// Last vectors of the λ_max estimates of D_F⁻¹A_F and D⁻¹A.
+    /// Vectors of the λ_max estimates of D_F⁻¹A_F and D⁻¹A of the full
+    /// setup; every refresh starts from them (a refresh depends only on the
+    /// full setup and its matrix, so a restart can rebuild it).
     x_f: Vec<f64>,
     x_a: Vec<f64>,
 }
 
-/// Power iterations of a refresh: they start from the vector of the last
-/// estimate, close to the dominant eigenvector already.
+/// Power iterations of a refresh: they start from the vector of the full
+/// setup's estimate, close to the dominant eigenvector already.
 pub(crate) const REFRESH_POWER_ITERATIONS: usize = 5;
 
 /// A refresh is abandoned for a full setup when the strong connections of
@@ -687,14 +689,14 @@ pub(crate) fn build_on(
 pub(crate) fn refresh_on(
     a: Csr,
     s: &AmgSettings,
-    plan: &mut [SaLevel],
+    plan: &[SaLevel],
 ) -> Result<std::result::Result<Hierarchy, Csr>> {
     let t0 = Instant::now();
     let iters = REFRESH_POWER_ITERATIONS.min(s.power_iterations);
     let mut levels = Vec::with_capacity(plan.len());
     let mut cur = a;
     let mut theta = s.strength;
-    for pl in plan.iter_mut() {
+    for pl in plan {
         let diag = cur.diagonal();
         if !diag.iter().all(|&d| d > 0.0)
             || drift(&strength(&cur, &diag, theta), &pl.strong) > STRUCTURE_DRIFT
@@ -704,23 +706,21 @@ pub(crate) fn refresh_on(
         let p = match &pl.apt {
             None => pl.pt.clone(),
             Some(apt) => {
-                let (p, _, x) = smooth_prolongator_from(
+                smooth_prolongator_from(
                     &filtered(&cur, &pl.strong),
                     &pl.pt,
                     s.prolongation_weight,
                     iters,
-                    std::mem::take(&mut pl.x_f),
+                    pl.x_f.clone(),
                     Some(apt),
-                );
-                pl.x_f = x;
-                p
+                )
+                .0
             }
         };
         let r = Csr::gathered(&pl.r, &p.val, &pl.r_map);
         let ap = cur.matmul_on(&p, &pl.ap);
         let coarse = r.matmul_on(&ap, &pl.rap);
-        let (lambda, x) = lambda_max_from(&cur, &diag, iters, std::mem::take(&mut pl.x_a));
-        pl.x_a = x;
+        let (lambda, _) = lambda_max_from(&cur, &diag, iters, pl.x_a.clone());
         levels.push(Level {
             dinv: diag.iter().map(|d| 1.0 / d).collect(),
             steps: smoother_steps(s, lambda),
