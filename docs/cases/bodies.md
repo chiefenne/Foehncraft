@@ -66,6 +66,7 @@ the [flow catalogue](flow.md#deforming-meshes)
 | `[mesh_motion] body` | the name of the body that moves the mesh (one body that translates, in this version) |
 | `[mesh_motion] morphing` | how the nodes between the body and the fixed boundaries follow it: `harmonic` (default, Laplace equation on the mesh edges), `distance` (smoothstep of the distances to the fixed boundaries and the body) or `idw` (inverse distance weighting) |
 | `[mesh_motion] rigid` | nodes this close to the body (m), and closer to it than to a fixed boundary, move with it (default 0) |
+| `[[mesh_motion.pin]] lower`, `upper` | a box (m) in the mesh-file coordinates: the nodes in it never move (morphing weight 0, fixed for the rigid zone). A box across the vent plane makes thin gap layers stretch evenly over the vent too; several boxes allowed |
 | `[[mesh_motion.seal]] lower`, `upper` | a box (m): the interior faces with their centroid in it are walls while the body sits on its seat (not latched); several boxes make the seal |
 
 The nodes of every boundary but the body and the symmetry-like planes

@@ -166,6 +166,10 @@ pub struct MeshMotionSection {
     /// file (`[[mesh_motion.seal]]`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seal: Vec<crate::valve::SealSection>,
+    /// With `body`: boxes of nodes that never move (weight 0), in the
+    /// coordinates of the mesh file (`[[mesh_motion.pin]]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pin: Vec<crate::valve::PinSection>,
 }
 
 /// `[engine]`: the speed of the engine whose cycle a motion bundle holds

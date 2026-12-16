@@ -177,6 +177,12 @@ body = "relief_plate"
 morphing = "harmonic"
 rigid = 0.0                  # 0.01 m was wider than the gap (3 mm): its layers moved with the plate
 
+# The vent plane (y = 2.5 across the opening) stays put: the gap layers
+# above it then stretch evenly with the lift instead of staying thin.
+[[mesh_motion.pin]]
+lower = [2.5, 2.4999, -1.0]
+upper = [3.5, 2.5001, 1.0]
+
 [[mesh_motion.seal]]
 lower = [2.3999, 2.5, -1.0]
 upper = [2.4001, 2.503, 1.0]

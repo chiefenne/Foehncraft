@@ -163,6 +163,19 @@ pub struct SealSection {
     pub upper: [f64; 3],
 }
 
+/// `[[mesh_motion.pin]]`: the nodes whose coordinates in the mesh file lie
+/// in the box `lower`..`upper` (m) never move: their morphing weight is 0
+/// and they count as fixed for the rigid zone. A box across the vent plane
+/// makes the thin layers of a gap stretch evenly over the vent as well.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PinSection {
+    /// Lower corner of the box (m).
+    pub lower: [f64; 3],
+    /// Upper corner of the box (m).
+    pub upper: [f64; 3],
+}
+
 fn config(msg: impl Into<String>, key: &str) -> anyhow::Error {
     diag::err(Diagnostic::new(diag::MOTION_BODY, msg.into()).key(key))
 }
@@ -288,6 +301,21 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             "mesh_motion.seal",
         ));
     }
+    if case.mesh_motion.as_ref().is_some_and(|m| {
+        m.pin.iter().any(|s| {
+            (0..3).any(|k| {
+                !matches!(
+                    s.lower[k].partial_cmp(&s.upper[k]),
+                    Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+                )
+            })
+        })
+    }) {
+        return Err(config(
+            "[mesh_motion.pin]: `lower` must not lie above `upper` in any direction",
+            "mesh_motion.pin",
+        ));
+    }
     if case.run.rank_count > 1 {
         return Err(config(
             "[mesh_motion] body: a body that moves the mesh runs on one rank in this version \
@@ -379,6 +407,7 @@ fn roles(
     axis: [f64; 3],
     rigid: f64,
     slide: &[String],
+    pins: &[PinSection],
 ) -> Roles {
     let np = mesh.points.len();
     let mut on_body = vec![false; np];
@@ -410,6 +439,15 @@ fn roles(
             for &q in mesh.face(f) {
                 fixed[q as usize] = true;
             }
+        }
+    }
+    for (i, x) in mesh.points.iter().enumerate() {
+        if !on_body[i]
+            && pins
+                .iter()
+                .any(|p| (0..3).all(|k| x[k] >= p.lower[k] && x[k] <= p.upper[k]))
+        {
+            fixed[i] = true;
         }
     }
     let body_nodes: Vec<usize> = (0..np).filter(|&i| on_body[i]).collect();
@@ -555,6 +593,7 @@ fn harmonic(mesh: &Mesh, role: &[Role], start: &[f64]) -> Result<Vec<f64>> {
 /// The morphing weight of every node of `mesh` (stage MS1): 1 on the body
 /// and in its rigid zone, 0 on the boundaries that must not move along
 /// `axis`, the method's weight elsewhere.
+#[allow(clippy::too_many_arguments)]
 pub fn weights(
     mesh: &Mesh,
     geo: &Geometry,
@@ -562,9 +601,10 @@ pub fn weights(
     axis: [f64; 3],
     rigid: f64,
     slide: &[String],
+    pins: &[PinSection],
     method: Morphing,
 ) -> Result<Vec<f64>> {
-    let r = roles(mesh, geo, body_faces, axis, rigid, slide);
+    let r = roles(mesh, geo, body_faces, axis, rigid, slide, pins);
     let np = mesh.points.len();
     let start: Vec<f64> = r
         .role
@@ -777,6 +817,7 @@ impl Driven {
             axis,
             rigid,
             &slide_boundaries(case),
+            &m.pin,
             method,
         )?;
         let ni = mesh.n_interior_faces();
@@ -1125,7 +1166,7 @@ mod tests {
         let faces = boundary_faces(&mesh, "plate").unwrap();
         let axis = [0.0, 1.0, 0.0];
         let slide = slide_boundaries(&case);
-        let r = roles(&mesh, &geo, &faces, axis, 0.005, &slide);
+        let r = roles(&mesh, &geo, &faces, axis, 0.005, &slide, &[]);
         assert!(!r.body_nodes.is_empty() && !r.fixed_nodes.is_empty());
         for m in Morphing::ALL {
             let w = weights(
@@ -1135,6 +1176,7 @@ mod tests {
                 axis,
                 0.005,
                 &slide_boundaries(&case),
+                &[],
                 m,
             )
             .unwrap();
@@ -1178,7 +1220,7 @@ mod tests {
         );
         for m in Morphing::ALL {
             let t = std::time::Instant::now();
-            let w = weights(&mesh, &geo, &faces, axis, 0.005, &slide, m).unwrap();
+            let w = weights(&mesh, &geo, &faces, axis, 0.005, &slide, &[], m).unwrap();
             let secs = t.elapsed().as_secs_f64();
             let q = moved_quality(&mesh, &w, axis, 0.04);
             let folds = (1..=10)
