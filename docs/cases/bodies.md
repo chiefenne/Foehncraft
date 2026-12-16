@@ -67,12 +67,18 @@ the [flow catalogue](flow.md#deforming-meshes)
 | `[mesh_motion] morphing` | how the nodes between the body and the fixed boundaries follow it: `harmonic` (default, Laplace equation on the mesh edges), `distance` (smoothstep of the distances to the fixed boundaries and the body) or `idw` (inverse distance weighting) |
 | `[mesh_motion] rigid` | nodes this close to the body (m), and closer to it than to a fixed boundary, move with it (default 0) |
 | `[[mesh_motion.pin]] lower`, `upper` | a box (m) in the mesh-file coordinates: the nodes in it never move (morphing weight 0, fixed for the rigid zone). A box across the vent plane makes thin gap layers stretch evenly over the vent too; several boxes allowed |
+| `[mesh_motion] grid` | `morph` (default): the mesh of the case morphs (`morphing`, `rigid`, `pin`); `block`: the mesh is the block grid of `[mesh.block]` ([meshes](meshes.md#mesh-case-file-keys)), one topology for the whole run, no remeshing: every step the nodes follow the transfinite interpolation (TFI) of the topology from the last smoothed grid, and the variational smoother (Garanzha et al. 2021, KoflCraft's crate `block-smoother`) runs again every `smooth_lift` of lift, or at once when a cell corner of the moved grid has a sine below 0.05 |
+| `[mesh_motion] smooth_lift` | lift (m) between two smoothings of the block grid, default 5e-4; 0: at every change of the lift |
+| `[mesh_motion] slide` | the nodes of the roof's top, the vent's side walls and the plate's underside slide along those walls (default `true`); the walls keep their physical velocity, the seal lines stay where the TFI puts them |
 | `[[mesh_motion.seal]] lower`, `upper` | a box (m): the interior faces with their centroid in it are walls while the body sits on its seat (not latched); several boxes make the seal |
 
 The nodes of every boundary but the body and the symmetry-like planes
 (symmetry, slip walls, wedges) hold still; those of the symmetry-like
 planes along the axis slide. Errors are `MOV010` (more than one body, a
 body that turns, a boundary that is not a wall, a seal box with no face,
-a seal with the Gauss pressure gradient, several ranks or a GPU, a body
-lighter than the fluid it moves); `MOV011` warns when the added mass of
-the fluid is more than a third of the body.
+several ranks or a GPU, a body lighter than the fluid it moves, a block
+grid motion without `[mesh.block]` or with morphing keys); `MOV011` warns
+when the added mass of the fluid is more than a third of the body;
+`MOV002` stops a block grid that folds even after the smoother. The
+closed seal is out of both pressure gradients, least squares and Gauss
+(the cell-quality remediation switches to Gauss on skewed faces).

@@ -19,6 +19,7 @@
 
 use crate::Geometry;
 use crate::annulus::AnnulusSpec;
+use crate::block::BlockSpec;
 use crate::cylinder::CylinderSpec;
 use crate::decompose::{
     CanonicalRank, HaloPlan, ReductionValue, canonical_check, decompose, reduction_check,
@@ -97,6 +98,11 @@ pub struct MeshSection {
     /// z axis, a rotor and a stator with an interface of cylinders, discs and
     /// cones (D186).
     pub revolved: Option<RevolvedSpec>,
+    /// Built-in block grid of a plane section from KoflCraft's
+    /// `block-smoother` (`valve-section`, the relief valve; relief valve
+    /// block-mesh stage BV2), one cell layer in z.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub block: Option<BlockSpec>,
     /// Convert a tetrahedral mesh into polyhedra (the dual mesh, one cell
     /// per node).
     pub polyhedral: bool,
@@ -121,6 +127,7 @@ impl Default for MeshSection {
             cylinder: None,
             annulus: None,
             revolved: None,
+            block: None,
             polyhedral: false,
             renumber: Ordering::None,
             seed: 2026,
@@ -294,11 +301,12 @@ pub fn build_mesh(case: &MeshSection) -> Result<(Mesh, String, Vec<String>)> {
         case.cylinder.is_some(),
         case.annulus.is_some(),
         case.revolved.is_some(),
+        case.block.is_some(),
     ];
     if given.iter().filter(|&&g| g).count() > 1 {
         bail!(
-            "[mesh]: give one of `file`, `[mesh.generate]`, `[mesh.cylinder]`, `[mesh.annulus]` and \
-             `[mesh.revolved]`"
+            "[mesh]: give one of `file`, `[mesh.generate]`, `[mesh.cylinder]`, `[mesh.annulus]`, \
+             `[mesh.revolved]` and `[mesh.block]`"
         );
     }
     if let Some(spec) = &case.cylinder {
@@ -309,6 +317,13 @@ pub fn build_mesh(case: &MeshSection) -> Result<(Mesh, String, Vec<String>)> {
         return Ok((mesh, spec.describe(), Vec::new()));
     }
     if let Some(spec) = &case.annulus {
+        let mut mesh = spec.generate().map_err(anyhow::Error::msg)?;
+        for (old, new) in &case.boundaries {
+            mesh.rename_boundary(old, new).map_err(anyhow::Error::msg)?;
+        }
+        return Ok((mesh, spec.describe(), Vec::new()));
+    }
+    if let Some(spec) = &case.block {
         let mut mesh = spec.generate().map_err(anyhow::Error::msg)?;
         for (old, new) in &case.boundaries {
             mesh.rename_boundary(old, new).map_err(anyhow::Error::msg)?;
@@ -326,8 +341,8 @@ pub fn build_mesh(case: &MeshSection) -> Result<(Mesh, String, Vec<String>)> {
         (Some(_), Some(_)) => bail!("[mesh]: give either `file` or `[mesh.generate]`, not both"),
         (None, None) => {
             bail!(
-                "[mesh]: give `file`, a `[mesh.generate]`, a `[mesh.cylinder]`, a `[mesh.annulus]` or \
-                 a `[mesh.revolved]` table"
+                "[mesh]: give `file`, a `[mesh.generate]`, a `[mesh.cylinder]`, a `[mesh.annulus]`, \
+                 a `[mesh.revolved]` or a `[mesh.block]` table"
             )
         }
         (Some(f), None) => {

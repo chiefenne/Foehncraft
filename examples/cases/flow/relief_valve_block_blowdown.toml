@@ -1,0 +1,176 @@
+# Cold blowdown of the container relief valve on the block grid (relief
+# valve block-mesh plan, stage BV3): the short companion of
+# hydrogen_container_relief_valve_block.toml, without a flame.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/relief_valve_block_blowdown.toml
+#
+# The container of the hero case (6.0 m x 2.4 m, roof vent 1.0 m, plate
+# 1.4 m x 3 cm on a 3 mm gap, sealed 1.2 m apart) holds air at 1.25 bar,
+# outside 1.013 bar. The pressure under the plate (1.2 m) overcomes the
+# spring's preload of 12 kN per metre at once: the plate pops off and
+# lifts by about 10 cm in 30 ms, the air leaves through the curtain under
+# it. On the way the block grid follows the plate with one topology: the
+# TFI every step and the variational smoother each time the lift has
+# moved 0.5 mm, about 200 times; the roof top, the vent's side walls and
+# the plate's underside slide.
+#
+# The check script tools/check/relief_valve_block_mesh.py runs the first
+# 25 ms and checks the grid (no fold, smoothings, sliding walls, seal),
+# the lift and the mass balance.
+
+case_format = "0.7"
+
+# The block grid of the valve section (KoflCraft's block-smoother,
+# template valve-section, the defaults of the container): 20 blocks,
+# 9,672 cells, one layer of 2 cm in z.
+[mesh.block]
+template = "valve-section"
+depth = 0.02
+corner = 5e-4                # cells at the four gap corners (m)
+gap_cell = 2.5e-4            # cells across the gap at roof and plate (m)
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air, constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[constants]
+p_box = 1.25e5     # Pa, absolute: the container after a slow pressure rise
+p_out = 101325.0   # Pa
+
+# inside: the container, the vent and the gap up to the seal lines
+[initial]
+pressure = "if(y < 2.5 or (y < 2.5035 and x > 2.4 and x < 3.6), p_box, p_out)"
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[[bodies]]
+name = "relief_plate"
+boundary = "plate"
+axis = [0.0, 1.0, 0.0]
+mass = 30.0                  # kg per metre of depth: the plate
+lift = [0.0, 0.15]           # seat, stop (m)
+restitution = 0.3
+gravity = [0.0, -9.81, 0.0]
+
+[[bodies.springs]]
+name = "main"
+type = "linear"
+k = 6.0e4                    # N/m per metre
+preload = 1.2e4              # N per metre at the seat
+mass = 9.0                   # kg per metre: a third moves with the plate
+
+[[bodies.springs]]
+name = "damper"
+type = "damper"
+damping = 1500.0             # N s/m per metre
+
+[mesh_motion]
+body = "relief_plate"
+grid = "block"               # the block grid of [mesh.block], one topology, no remeshing
+smooth_lift = 5e-4           # the smoother runs each time the lift has moved 0.5 mm
+slide = true                 # roof top, vent sides and plate underside slide
+
+[[mesh_motion.seal]]
+lower = [2.3999, 2.5, -1.0]
+upper = [2.4001, 2.503, 1.0]
+[[mesh_motion.seal]]
+lower = [3.5999, 2.5, -1.0]
+upper = [3.6001, 2.503, 1.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.roof]
+type = "wall"
+[boundary.roof.energy]
+heat_flux = 0.0
+[boundary.plate]
+type = "wall"
+[boundary.plate.energy]
+heat_flux = 0.0
+[boundary.open_left]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.open_right]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 2e-5             # as the cold blowdown on the morphing mesh (RV2): Courant
+                             # numbers of a few in the 0.5 mm corner cells, implicit
+end_time = 0.03
+
+[solver]
+outer_iterations = 20
+outer_tolerance = 1e-6
+
+[solver.momentum]
+relaxation = 0.7
+
+[solver.energy]
+limiter = "barth-jespersen"
+bounded = true
+
+[[output.probes]]
+name = "container"
+point = [5.5, 0.3, 0.01]
+
+[[monitor]]
+name = "vent_flow"
+quantity = "mass_flow"
+boundaries = ["open_left", "open_right", "ymax"]
+
+[run]
+restart_times = [0.01]
+
+# Where a run goes wrong: the lowest pressure, the fastest cell and the
+# largest mass imbalance of a cell, each with the cell it sits in.
+[log]
+columns = [
+  "time.simulated", "time.dt", "time.courant",
+  "residual.momentum", "residual.continuity", "time.outer", "linear.pressure",
+  "min.pressure", "max.pressure", "max.velocity_magnitude",
+  "max.mass_imbalance", "min.mass_imbalance",
+]
+
+[output]
+wall_csv = false
+fields_interval = 0.001

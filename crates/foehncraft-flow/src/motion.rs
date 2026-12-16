@@ -170,6 +170,21 @@ pub struct MeshMotionSection {
     /// coordinates of the mesh file (`[[mesh_motion.pin]]`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pin: Vec<crate::valve::PinSection>,
+    /// With `body`: how the nodes follow it: `morph` (default; `morphing`,
+    /// `rigid`, `pin`) or `block`: the block grid of `[mesh.block]` with
+    /// one topology for the whole run, the TFI every step and the
+    /// variational smoother every `smooth_lift` (relief valve block-mesh
+    /// stage BV2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<crate::valve_block::GridMotion>,
+    /// With `grid = "block"`: the lift between two runs of the smoother
+    /// (m, default 5e-4; 0: at every change of the lift).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smooth_lift: Option<f64>,
+    /// With `grid = "block"`: the nodes of the roof top, the vent's side
+    /// walls and the plate's underside slide along them (default true).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slide: Option<bool>,
 }
 
 /// `[engine]`: the speed of the engine whose cycle a motion bundle holds
@@ -679,7 +694,8 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             || mesh.generate.is_some()
             || mesh.cylinder.is_some()
             || mesh.annulus.is_some()
-            || mesh.revolved.is_some();
+            || mesh.revolved.is_some()
+            || mesh.block.is_some();
         if source
             || mesh.polyhedral
             || mesh.scale != 1.0
@@ -785,6 +801,9 @@ impl Deforming {
     /// geometry there; with `sweep` returns the volumes the faces swept
     /// from the position before.
     fn place(&mut self, t: f64, sweep: bool) -> Result<Vec<f64>> {
+        if let Source::Body(b) = &mut self.source {
+            b.follow()?;
+        }
         match &mut self.source {
             Source::Expression(_) | Source::Body(_) => {
                 let new: Vec<[f64; 3]> = match &self.source {
@@ -799,7 +818,8 @@ impl Deforming {
                             ]
                         })
                         .collect(),
-                    // the body is at the time `t` already (Deforming::drive)
+                    // the body is at the time `t` already (Deforming::drive);
+                    // its block grid followed it above
                     Source::Body(b) => b.points(&self.base),
                     Source::Bundle(_) => unreachable!("matched above"),
                 };
@@ -832,17 +852,28 @@ impl Deforming {
     pub fn describe(&self) -> String {
         match &self.source {
             Source::Expression(_) => "the nodes move by [mesh_motion] displacement".to_string(),
-            Source::Body(b) => format!(
-                "the nodes follow the body `{}` moved by the flow (relief valve stage RV2): {} \
-                 morphing, {} nodes in its rigid zone, {} seal faces; added mass of the fluid \
-                 about {:.3e} kg against {:.3e} kg",
-                b.body.name,
-                b.method.name(),
-                b.weight.iter().filter(|&&w| w == 1.0).count(),
-                b.seal_faces().len(),
-                b.added_mass,
-                b.body.inertia
-            ),
+            Source::Body(b) => match &b.block {
+                Some(g) => format!(
+                    "the nodes follow the body `{}` moved by the flow: {}; {} seal faces; added \
+                     mass of the fluid about {:.3e} kg against {:.3e} kg",
+                    b.body.name,
+                    g.describe(),
+                    b.seal_faces().len(),
+                    b.added_mass,
+                    b.body.inertia
+                ),
+                None => format!(
+                    "the nodes follow the body `{}` moved by the flow (relief valve stage RV2): {} \
+                     morphing, {} nodes in its rigid zone, {} seal faces; added mass of the fluid \
+                     about {:.3e} kg against {:.3e} kg",
+                    b.body.name,
+                    b.method.name(),
+                    b.weight.iter().filter(|&&w| w == 1.0).count(),
+                    b.seal_faces().len(),
+                    b.added_mass,
+                    b.body.inertia
+                ),
+            },
             Source::Bundle(b) => {
                 let ix = &b.bundle.index;
                 let bodies = ix

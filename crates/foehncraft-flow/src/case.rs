@@ -2857,7 +2857,7 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
 }
 
 pub(crate) fn dimension(case: &FlowCase) -> u8 {
-    if case.mesh.cylinder.is_some() {
+    if case.mesh.cylinder.is_some() || case.mesh.block.is_some() {
         return 2;
     }
     if let Some(a) = &case.mesh.annulus {

@@ -22,6 +22,7 @@ hdf5 = ["foehncraft-fv/hdf5", "foehncraft-mesh/hdf5", "foehncraft-particles/hdf5
 mpi = ["foehncraft-parallel/mpi", "foehncraft-mesh/mpi", "foehncraft-fv/mpi"]
 
 [dependencies]
+block-smoother.workspace = true
 foehncraft-core.workspace = true
 foehncraft-kernels.workspace = true
 foehncraft-mesh.workspace = true

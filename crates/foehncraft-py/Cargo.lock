@@ -71,6 +71,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "block-smoother"
+version = "0.1.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=31031017c3612552a3b1413c9773b3a3c7afdcf7#31031017c3612552a3b1413c9773b3a3c7afdcf7"
+
+[[package]]
 name = "cc"
 version = "1.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -220,6 +225,7 @@ version = "2.2.0"
 dependencies = [
  "anyhow",
  "blake3",
+ "block-smoother",
  "foehncraft-circuits",
  "foehncraft-core",
  "foehncraft-fv",
@@ -268,6 +274,7 @@ name = "foehncraft-mesh"
 version = "2.2.0"
 dependencies = [
  "anyhow",
+ "block-smoother",
  "foehncraft-core",
  "foehncraft-kernels",
  "foehncraft-parallel",

@@ -1,0 +1,220 @@
+# The container relief valve of hydrogen_container_relief_valve.toml on
+# a block grid (relief valve block-mesh plan, stages BV0-BV3): the same
+# container, flame, plate, spring and seal, but the mesh is the block grid
+# of KoflCraft's block-smoother and it follows the plate with one fixed
+# topology for the whole run, no remeshing.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/hydrogen_container_relief_valve_block.toml
+#   python3 -m tools.plot.relief_valve_deflagration output/hydrogen_container_relief_valve_block
+#
+# The grid (docs/cases/bodies.md, the block grid of a body):
+# - 0.5 mm cells at the four corners of the gap that the flow turns
+#   around: the two inlet corners (the roof's corners at the vent) and the
+#   two outlet corners (the plate's lower corners); 0.25 mm across the
+#   3 mm gap at roof and plate; the cells grow geometrically from there;
+# - the thin rows of the gap fan out left and right of the plate (to
+#   0.3 m and 0.8 m above the roof at the far boundary), so they do not run
+#   along the whole roof as in the tensor mesh of the morphing case;
+# - every step the plate's block vertices move with the lift and the grid
+#   follows by the TFI of the topology; each time the lift has moved
+#   0.5 mm the variational smoother (Garanzha et al. 2021) runs, warm
+#   started, and keeps every cell corner valid with the cell sizes of the
+#   topology;
+# - the roof top, the vent's side walls and the plate's underside slide:
+#   their nodes move along them, the walls keep their physical velocity.
+#
+# This is a demonstration (hero), not a validated vented deflagration (see
+# the morphing case for the model and its limits).
+
+case_format = "0.7"
+
+[constants]
+p0 = 1.0e5
+t0 = 300.0
+# 20 vol% H2 in air (21 % O2, 79 % N2), and air outside
+y_H2 = 0.017168
+y_O2 = 0.228915
+y_O2_air = 0.232909
+# the burnt kernel: all the hydrogen turned to water
+yb_H2O = 0.153418
+yb_O2 = 0.092653
+tb = 1900.0
+
+# The block grid of the valve section (KoflCraft's block-smoother,
+# template valve-section, the defaults of the container): 20 blocks,
+# 9,672 cells, one layer of 2 cm in z.
+[mesh.block]
+template = "valve-section"
+depth = 0.02
+corner = 5e-4                # cells at the four gap corners (m)
+gap_cell = 2.5e-4            # cells across the gap at roof and plate (m)
+cells_height = 60            # 4 cm over the container height, as the morphing hero (72 x 60)
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas; the mixture of species replaces its molar mass, c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+pressure = "p0"
+
+# the kernel: 1 inside, 0 outside, a 2 cm wide edge,
+# 0.5*(1 - tanh((r - 0.1)/0.02)) with r the distance from (1.0, 1.2)
+[energy]
+initial = "t0 + (tb - t0)*0.5*(1 - tanh((sqrt((x - 1.0)^2 + (y - 1.2)^2) - 0.1)/0.02))"
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[species]
+names = ["H2", "O2", "H2O", "N2"]
+initial = { mass_fractions = { H2 = "if(y < 2.45, y_H2*(1 - 0.5*(1 - tanh((sqrt((x - 1.0)^2 + (y - 1.2)^2) - 0.1)/0.02))), 0)", O2 = "if(y < 2.45, y_O2 + (yb_O2 - y_O2)*0.5*(1 - tanh((sqrt((x - 1.0)^2 + (y - 1.2)^2) - 0.1)/0.02)), y_O2_air)", H2O = "if(y < 2.45, yb_H2O*0.5*(1 - tanh((sqrt((x - 1.0)^2 + (y - 1.2)^2) - 0.1)/0.02)), 0)" } }
+
+[chemistry]
+mechanism = "hydrogen-global-1"
+interaction = "flame-speed"
+
+[chemistry.deflagration]
+laminar_speed = 1.0          # m/s, 20 vol% H2-air at 300 K, 1 bar (measured: 0.8 to 1.1)
+leading_point = 1.5          # lean hydrogen burns faster than its flat flame
+wrinkling = { ignition = [1.0, 1.2, 0.01], radius = 0.1 }
+
+[[bodies]]
+name = "relief_plate"
+boundary = "plate"
+axis = [0.0, 1.0, 0.0]
+mass = 30.0                  # kg per metre of depth: the plate
+lift = [0.0, 0.15]           # seat, stop (m)
+restitution = 0.3
+gravity = [0.0, -9.81, 0.0]
+
+[[bodies.springs]]
+name = "main"
+type = "linear"
+k = 6.0e4                    # N/m per metre
+preload = 1.2e4              # N per metre at the seat
+mass = 9.0                   # kg per metre: a third moves with the plate
+
+[[bodies.springs]]
+name = "damper"
+type = "damper"
+damping = 1500.0             # N s/m per metre
+
+[mesh_motion]
+body = "relief_plate"
+grid = "block"               # the block grid of [mesh.block], one topology, no remeshing
+smooth_lift = 5e-4           # the smoother runs each time the lift has moved 0.5 mm
+slide = true                 # roof top, vent sides and plate underside slide
+
+[[mesh_motion.seal]]
+lower = [2.3999, 2.5, -1.0]
+upper = [2.4001, 2.503, 1.0]
+[[mesh_motion.seal]]
+lower = [3.5999, 2.5, -1.0]
+upper = [3.6001, 2.503, 1.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.roof]
+type = "wall"
+[boundary.roof.energy]
+heat_flux = 0.0
+[boundary.plate]
+type = "wall"
+[boundary.plate.energy]
+heat_flux = 0.0
+[boundary.open_left]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.open_right]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 1e-4
+end_time = 0.25
+adaptive = true              # the jet under the opening plate needs shorter steps
+max_cfl = 0.8
+max_time_step = 1e-4
+min_time_step = 1e-7         # the corner cells are 0.5 mm: the steps after the lift-off are short
+max_growth = 1.1
+
+[solver]
+outer_iterations = 10
+outer_tolerance = 1e-6
+
+[solver.momentum]
+relaxation = 0.7
+
+# the species and the temperature jump across the flame front: face
+# values bounded by their two cells (no new extrema) with the
+# Barth-Jespersen limiter, else linear upwind undershoots the fuel of the
+# burnt gas below zero and a closed box ends 1.3 % above the exact
+# pressure
+[solver.scalar]
+limiter = "barth-jespersen"
+bounded = true
+
+[solver.energy]
+limiter = "barth-jespersen"
+bounded = true
+
+[[output.probes]]
+name = "container"
+point = [5.5, 0.3, 0.01]
+
+[[monitor]]
+name = "vent_flow"
+quantity = "mass_flow"
+boundaries = ["open_left", "open_right", "ymax"]
+
+[run]
+restart_times = [0.06]
+
+# Where a run goes wrong: the lowest pressure, the fastest cell and the
+# largest mass imbalance of a cell, each with the cell it sits in.
+[log]
+columns = [
+  "time.simulated", "time.dt", "time.courant",
+  "residual.momentum", "residual.continuity", "time.outer", "linear.pressure",
+  "min.pressure", "max.pressure", "max.velocity_magnitude",
+  "max.mass_imbalance", "min.mass_imbalance",
+]
+
+[output]
+wall_csv = false
+fields_interval = 0.0025

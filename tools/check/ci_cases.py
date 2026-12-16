@@ -145,6 +145,10 @@ FLOW = {
         # RV5): the closed box, its first 10 of 120 ms, and the vented
         # container, its first 5 of 250 ms (the gallery has the whole runs)
         "hydrogen_deflagration_closed_box", "hydrogen_container_relief_valve",
+        # the relief plate on the block grid (stages BV2, BV3): the blowdown's
+        # first 2 of 30 ms (it lifts, the smoother runs) and the hydrogen
+        # container's first 5 of 250 ms
+        "relief_valve_block_blowdown", "hydrogen_container_relief_valve_block",
         "ranks_run_wedge_mach2",
         "real_gas_shock_tube_co2", "real_gas_nozzle_co2", "real_gas_nozzle_plane_co2",
         # species and reacting flows in the all-speed form (stage AS7)
@@ -292,6 +296,8 @@ ALLOWED_FAILURE = {
     # (-5.7e-4 of the largest boundary flow in its last step; 20 iterations
     # make the jet at the vent edge unstable)
     F + "hydrogen_container_relief_valve.toml": "net mass flow out of the domain",
+    # the same container on the block grid (BV3): -8.4e-6 in its last step at 20 ms
+    F + "hydrogen_container_relief_valve_block.toml": "net mass flow out of the domain",
     # the closed hydrogen box cut at 10 ms, while its flame burns fastest:
     # the continuity of that step is 1.8e-6 (the whole run ends below 1e-6)
     F + "hydrogen_deflagration_closed_box.toml": "net mass flow out of the domain",
@@ -326,6 +332,10 @@ ARGS = {
     # (200 steps) and the container's first 5 of 250 ms (50 steps), each under a minute
     F + "hydrogen_deflagration_closed_box.toml": ["--set", "time.end_time=0.01", "--set", "output.fields_times=[]"],
     F + "hydrogen_container_relief_valve.toml": ["--set", "time.end_time=0.005"],
+    # the relief plate on the block grid (BV3): the blowdown's first 2 of 30 ms
+    # (100 steps) and the container's first 5 of 250 ms (50 steps)
+    F + "relief_valve_block_blowdown.toml": ["--set", "time.end_time=0.002", "--set", "run.restart_times=[]"],
+    F + "hydrogen_container_relief_valve_block.toml": ["--set", "time.end_time=0.005", "--set", "run.restart_times=[]"],
     # the hydrogen jet flame with a table (H2): 500 of its 3000 iterations, 40 s
     F + "jet_flame_hydrogen_table.toml": ["--set", "solver.max_iterations=500"],
     # the finite-rate hydrogen jets (H3): 200 of their 3000 iterations, about 3 minutes each

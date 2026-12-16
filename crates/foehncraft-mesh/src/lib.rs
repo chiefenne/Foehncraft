@@ -31,6 +31,7 @@
 //! - [`vtkhdf`]: VTKHDF output (D41), with the feature `hdf5`.
 
 pub mod annulus;
+pub mod block;
 pub mod builder;
 pub mod case;
 pub mod case_format;
