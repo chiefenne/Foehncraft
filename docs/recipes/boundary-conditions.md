@@ -180,6 +180,47 @@ the pair unchanged.
 
 ---
 
+<a id="periodic-sector"></a>
+## 425. Compute one sector of a part that repeats round an axis
+
+**When.** The part repeats itself round an axis (n blades, n nozzles, n
+tubes in a ring) and the flow does as well: mesh one sector of 360°/n and
+make its two cut planes a turned periodic pair. Give the turn on one of
+the two sides, from that side to its partner:
+
+```toml
+[boundary.cut_a]
+type = "periodic"
+partner = "cut_b"
+rotation_angle = 72.0             # 360/5, right-handed about the axis
+rotation_axis = [0.0, 0.0, 1.0]   # any length
+rotation_origin = [0.0, 0.0, 0.0] # any point on the axis
+[boundary.cut_b]
+type = "periodic"
+```
+
+The two cut planes must carry the same faces, `cut_b` being `cut_a`
+turned (a mesher that meshes one plane and turns it, such as KoflCraft's
+sector blocking, gives this; so does `[mesh.generate] wedge` with
+`dimension = 3`, whose sides are `zmin` and `zmax` about the x axis). If
+the turn has the wrong sense the check names the first face without a
+partner: give the negative angle, or the turn on the other side. The
+sector needs at least two cells in the angle.
+
+```
+target/release/foehn flow examples/cases/flow/taylor_couette_sector.toml --check
+target/release/foehn flow examples/cases/flow/taylor_couette_sector.toml
+grep "turned by" output/taylor_couette_sector/flow.log
+```
+
+Runs steady laminar incompressible flow and passive scalars on the CPU; a turned pair takes no driving (`mass_flow`,
+`pressure_gradient`): drive the flow by inlets, outlets or moving walls.
+Other models are refused with BC030, naming what the case has.
+
+[↑ back to top](#boundary-conditions-of-the-flow-solver)
+
+---
+
 <a id="absolute-pressure"></a>
 ## 220. Give pressures as absolute values, or keep gauge values
 

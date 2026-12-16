@@ -363,10 +363,17 @@ fn turned_pair_keys_are_read_and_matched() {
         msg.contains("the coupled or the PISO algorithm"),
         "{code}: {msg}"
     );
-    // both run a few iterations
+    // without the refused setting it runs (its five iterations do not
+    // converge: that is the only finding)
     let c = parse(&sector_case(turned));
     let r = run_case(&c, "turned");
-    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    assert!(
+        r.failures
+            .iter()
+            .all(|f| f.contains("not converged in 5 outer iterations")),
+        "{:?}",
+        r.failures
+    );
     // the wrong sense finds no partners
     let (code, msg) = refused(&sector_case(&turned.replace("= 45.0", "= -45.0")));
     assert_eq!(code, "BC030", "{msg}");

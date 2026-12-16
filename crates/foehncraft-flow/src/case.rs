@@ -2879,8 +2879,8 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
                 diag::Diagnostic::new(
                     diag::BC_PERIODIC,
                     format!(
-                        "the turned periodic pair `{}`–`{}` runs with steady incompressible flow \
-                         (laminar or RANS) and passive scalars on the CPU; this case has {what} \
+                        "the turned periodic pair `{}`–`{}` runs with steady laminar \
+                         incompressible flow and passive scalars on the CPU; this case has {what} \
                          (not in this version)",
                         p.a, p.b
                     ),
@@ -2896,8 +2896,9 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
 /// What a case with a turned periodic pair (the sides of a sector, D29)
 /// has that the turned pair does not run with yet, or `None`. The solver
 /// turns the neighbour's velocity, velocity gradient, pressure gradient and
-/// scalar gradients across the pair in the face kernels of steady
-/// incompressible flow; the rest is refused by name.
+/// scalar gradients across the pair in the face kernels of steady laminar
+/// incompressible flow; the rest is refused by name until a case checks
+/// it.
 fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
     use crate::simplec::Algorithm;
     let alg = case.solver.algorithm;
@@ -2909,6 +2910,8 @@ fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
         "a GPU backend"
     } else if case.run.rank_count > 1 {
         "ranks"
+    } else if !case.turbulence.is_laminar() {
+        "a turbulence model"
     } else if case.energy.is_some() || !case.boundary_energy.is_empty() {
         "`[energy]`"
     } else if !case.regions.is_empty() {

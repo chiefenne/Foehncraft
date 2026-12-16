@@ -98,6 +98,8 @@ FLOW = {
         "cavity_re100_poly3d", "cavity_re100_tet3d", "pipe_wedge", "poiseuille_expression",
         # swirl in axisymmetric wedges (stage H5, D469)
         "rotating_pipe_wedge", "taylor_couette_wedge", "swirling_outflow_wedge",
+        # turned periodic pairs (sectors, D29)
+        "taylor_couette_sector",
         "taylor_green_expression", "channel_ramp", "scalar_front_bdf2", "scalar_oblique_step_mlp",
         "poiseuille_periodic", "pipe_heated_periodic",
         "pipe_rough_keps", "backstep_zeta_f0_coupled",         "pipe_heated_keps", "plate_heated_keps", "jet_pipe_profile", "taylor_couette_mrf",

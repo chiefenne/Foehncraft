@@ -506,7 +506,7 @@
    ],
    "gaps": [
     "the turned image differences the swirl over the wedge angle: an error of order θ² of the hoop terms, 1e-3 of the swirl at 5°",
-    "a sector of several cells in the angle with swirl is refused (needs rotationally periodic sides)",
+    "a sector of several cells in the angle with swirl is refused: run it with turned periodic sides (bc.periodic_turned)",
     "the curvature correction and the QCR of SST are refused with swirl: the gradients of S_ij and of the QCR stress take a zero normal gradient at the wedge planes, where the tensor turns with the angle",
     "the terms are added on the host: a GPU run copies the velocity, its gradient and the momentum rows each outer iteration"
    ],
@@ -518,6 +518,20 @@
    "grade": "verified",
    "why": [],
    "gaps": [],
+   "range": {}
+  },
+  {
+   "id": "bc.periodic_turned",
+   "title": "Turned periodic pairs: the sides of a sector",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "steady laminar incompressible flow and passive scalars on the CPU only: turbulence models, transient runs, PISO and the coupled solver, energy, rotating zones (MRF, sliding), ranks and the GPU backends are refused until a case checks them (the shared kernels carry the turn on the GPU too, but no GPU run checked it)",
+    "the limiters of the velocity take the smallest of the neighbour's three component limiters across a turned face, and the wiggle sensor of the per-face blend compares unturned components",
+    "a turned pair takes no driving (mass flow or pressure gradient)"
+   ],
    "range": {}
   },
   {
