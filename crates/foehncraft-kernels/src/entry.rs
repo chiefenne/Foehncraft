@@ -5684,6 +5684,8 @@ mod tests {
                 + 3 * 16
                 // body (VOF, D-weighted Rhie–Chow)
                 + 48
+                // turn (rotated periodic pairs)
+                + 16
         );
     }
 
