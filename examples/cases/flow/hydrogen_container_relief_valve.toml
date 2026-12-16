@@ -12,6 +12,23 @@
 # container). Above the roof: still air at 1 bar, open to the sides and
 # to the top.
 #
+# The gap holds six cells of 0.5 mm (it held two): with the plate at its
+# 15 cm stop each of them is stretched to about 25 mm over the seat
+# lands, a cell as wide as it is tall. Above and below the gap the cell
+# heights grow by at most 3.4 times from one layer to the next: 10 cells
+# from 1.7 mm to 28 mm in the neck of the vent (2.4 m to 2.5 m), 5 cells
+# from 1.6 mm to 13 mm in the thickness of the plate. The mesh is a
+# tensor product, so these layers run along the whole roof, also outside
+# the plate and over the vent. `rigid = 0` (below) lets all of them take
+# part in the morphing.
+#
+# Along x the cells are 8 to 10 mm over the seat lands and 8 mm at the
+# edges of the vent (the first mesh had 33 mm there: a cell 66 times as
+# long as the 0.5 mm gap layers), growing to 50 mm in the vent and to
+# 0.5 m far from it: 132 x 74 cells less the roof and the plate. The
+# mesh generator is a tensor product, so this is the local refinement it
+# offers; the cells are not split.
+#
 # The plate is a real mass-spring-damper: 30 kg per metre of its own, a
 # linear spring of 9 kg per metre of which a third moves with the plate
 # (Rayleigh), a damper, gravity, a stop at 15 cm and restitution 0.3. The
@@ -50,7 +67,7 @@ type = "hex"
 dimension = 2
 lower = [0.0, 0.0, 0.0]
 upper = [6.0, 5.5, 0.02]
-cells = [72, 60, 1]
+cells = [132, 74, 1]
 remove = [
   { lower = [0.0, 2.4, -1.0], upper = [2.5, 2.5, 1.0], name = "roof" },
   { lower = [3.5, 2.4, -1.0], upper = [6.0, 2.5, 1.0], name = "roof" },
@@ -62,22 +79,34 @@ split = [
 ]
 
 [[mesh.generate.segments.x]]
+to = 2.0
+cells = 14
+ratio = 0.2
+[[mesh.generate.segments.x]]
 to = 2.3
-cells = 20
-ratio = 0.4
+cells = 12
 [[mesh.generate.segments.x]]
 to = 2.5
-cells = 6
+cells = 20
+[[mesh.generate.segments.x]]
+to = 2.6
+cells = 12
+[[mesh.generate.segments.x]]
+to = 3.4
+cells = 16
 [[mesh.generate.segments.x]]
 to = 3.5
-cells = 20
+cells = 12
 [[mesh.generate.segments.x]]
 to = 3.7
-cells = 6
+cells = 20
+[[mesh.generate.segments.x]]
+to = 4.0
+cells = 12
 [[mesh.generate.segments.x]]
 to = 6.0
-cells = 20
-ratio = 2.5
+cells = 14
+ratio = 5.0
 
 [[mesh.generate.segments.y]]
 to = 2.4
@@ -85,13 +114,15 @@ cells = 28
 ratio = 0.5
 [[mesh.generate.segments.y]]
 to = 2.5
-cells = 3
+cells = 10
+ratio = 0.06                 # 28 mm at the bottom, 1.7 mm under the gap
 [[mesh.generate.segments.y]]
 to = 2.503
-cells = 2
+cells = 6                    # the gap: 0.5 mm each
 [[mesh.generate.segments.y]]
 to = 2.533
-cells = 2
+cells = 5
+ratio = 8.0                  # the thickness of the plate: 1.6 mm to 13 mm
 [[mesh.generate.segments.y]]
 to = 5.5
 cells = 25
@@ -144,7 +175,7 @@ name = "relief_plate"
 boundary = "plate"
 axis = [0.0, 1.0, 0.0]
 mass = 30.0                  # kg per metre of depth: the plate
-lift = [0.0, 0.15]           # seat, stop (m): harmonic morphing folds the mesh past about 22 cm
+lift = [0.0, 0.15]           # seat, stop (m): harmonic morphing folded the mesh past about 22 cm
 restitution = 0.3
 gravity = [0.0, -9.81, 0.0]
 
@@ -163,7 +194,13 @@ damping = 1500.0             # N s/m per metre
 [mesh_motion]
 body = "relief_plate"
 morphing = "harmonic"
-rigid = 0.01
+rigid = 0.0                  # 0.01 m was wider than the gap (3 mm): its layers moved with the plate
+
+# The vent plane (y = 2.5 across the opening) stays put: the gap layers
+# above it then stretch evenly with the lift instead of staying thin.
+[[mesh_motion.pin]]
+lower = [2.5, 2.4999, -1.0]
+upper = [3.5, 2.5001, 1.0]
 
 [[mesh_motion.seal]]
 lower = [2.3999, 2.5, -1.0]
@@ -216,7 +253,7 @@ end_time = 0.25
 adaptive = true              # the jet under the opening plate needs shorter steps
 max_cfl = 0.8
 max_time_step = 1e-4
-min_time_step = 1e-6
+min_time_step = 1e-7           # the gap cells are 0.5 mm: the first steps after the lift-off are short
 max_growth = 1.1
 
 [solver]
@@ -250,6 +287,16 @@ boundaries = ["open_left", "open_right", "ymax"]
 
 [run]
 restart_times = [0.06]
+
+# Where a run goes wrong: the lowest pressure, the fastest cell and the
+# largest mass imbalance of a cell, each with the cell it sits in.
+[log]
+columns = [
+  "time.simulated", "time.dt", "time.courant",
+  "residual.momentum", "residual.continuity", "time.outer", "linear.pressure",
+  "min.pressure", "max.pressure", "max.velocity_magnitude",
+  "max.mass_imbalance", "min.mass_imbalance",
+]
 
 [output]
 wall_csv = false

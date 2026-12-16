@@ -11,6 +11,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 417 | [A relief plate on a spring law pops off at its preload, strikes the stop and reseats](#relief-valve-body) | RV1 (L52, MS2 core, D288) | `[[bodies]]`, `[[bodies.springs]]` (linear, progressive, conical, table, expression, damper, friction), `[bodies.spring_law]` series/parallel, `foehn body run`, `foehn body spring-curve`, tools `body.run`, `body.springcurve`, `tools/check/relief_valve_body.py` |
 | 419 | [The gas of a box lifts a relief plate off its seat, the mesh follows, the seal closes again](#relief-valve-flow) | RV2 (L52, MS1 and MS3 in part, D286 to D288) | `[[bodies]] boundary` in a flow case, `[mesh_motion] body`, `morphing`, `rigid`, `[[mesh_motion.seal]]`, `body_<name>.csv`, MOV010, MOV011, `tools/check/relief_valve_flow.py` |
 | 421 | [Lean hydrogen burns in a container and blows a spring plate off its roof vent](#relief-valve-deflagration) | RV4, RV5 (L52, D288) | `[chemistry] interaction = "flame-speed"`, `[chemistry.deflagration]`, mechanism `hydrogen-global-1`, `[[bodies.springs]] mass`, `mass_share`, `tools/check/relief_valve_deflagration.py` |
+| 424 | [A relief plate lifts on a block grid of one topology that a variational smoother keeps valid during the run](#relief-valve-block-mesh) | BV2, BV3 (L52, D286) | `[mesh.block]`, `[mesh_motion] grid = "block"`, `smooth_lift`, `slide`, KoflCraft crate `block-smoother`, `tools/check/relief_valve_block_mesh.py` |
 
 ---
 
@@ -730,3 +731,99 @@ python3 tools/check/relief_valve_deflagration.py
 ```
 
 Recipe: [421](../recipes/moving-solids.md#relief-valve-deflagration).
+
+<a id="relief-valve-block-mesh"></a>
+## 424. A relief plate lifts on a block grid of one topology that a variational smoother keeps valid during the run
+
+<img src="../figures/gallery/relief_valve_block_grid.png" alt="Six panels of a quadrilateral grid around the roof vent of a container section, the roof in light grey and the relief plate in dark grey. Top row, the region from x 2 to 4 m and y 2.15 to 2.85 m at 1 ms (lift 0.2 mm), 15 ms (lift 24.9 mm) and 29 ms (lift 64.1 mm): the grid lines run smoothly from the container through the vent and around the plate; dense fans of lines meet at the vent's corners and at the plate's edges, and as the plate rises the rows under it open up evenly with no folded or flattened cells. Bottom row, the right gap from the vent corner at x 3.5 m to the plate edge at 3.7 m, stretched in y: at the seat the 3 mm gap holds 8 rows of cells, crowded at both walls, with dense columns at both corners; at 25 mm and 64 mm of lift the same rows and columns have spread evenly over the open gap, the columns at the two corners still fine and straight." width="800" height="405">
+
+Stages BV2 and BV3 of the relief valve block-mesh plan: the relief plate
+of [421](#relief-valve-deflagration) on a block grid of KoflCraft's block
+mesher instead of a morphed mesh. The mesh is one fixed topology for the
+whole run, with no remeshing: `[mesh.block]` builds the 2D block grid of
+KoflCraft's shared crate `block-smoother` (template `valve-section`:
+20 blocks, mirrored about the vent's middle), with graded conforming
+cells of 0.5 mm at the four critical corners of the gap, the two where
+the gas enters it at the vent and the two where it leaves at the plate's
+edge, and 0.25 mm across the gap at its walls.
+
+**The grid follows the plate in two ways.** Every step the nodes move to
+the grid of the last smoothing, shifted by the change of the transfinite
+interpolation (TFI) of the topology since that lift. Each time the lift
+has moved 0.5 mm (`smooth_lift`), the variational smoother of Garanzha
+et al. (2021, "Foldover-free maps in 50 lines of code"; L-BFGS with an
+ε continuation) runs again, warm-started from the moved grid with the
+TFI grid of the new lift as its target. The corners keep their small
+cells and every cell corner stays valid. A guard smooths at once when a
+corner of the moved grid gets poor (sine below 0.05). The roof top, the
+vent's side walls and the plate's underside **slide**: their nodes move
+along the wall, so those faces sweep no volume and the walls keep their
+physical velocity (zero, or the plate's own). The seal lines stay where
+the TFI puts them, so the closed seal is always the same 16 interior
+faces.
+
+**Cold blowdown** (`relief_valve_block_blowdown.toml`): the container
+of 421 holds air at 1.25 bar against 1.013 bar outside, with the same
+plate, spring and damper. The pressure under the plate beats the preload
+at once. The plate lifts off in the first step and rises to 66.7 mm in
+30 ms, still opening (the stop is at 150 mm). On the way the smoother ran
+127 times, for 45 s in all against 29 minutes of flow solution on 2
+threads. The guard never had to step in, and the smallest corner sine of
+the whole run is 0.50, the value of the grid at rest. The air leaves
+through the curtain under the plate in two wall jets at up to 250 m/s
+(Mach 0.76):
+
+<img src="../figures/gallery/relief_valve_block_fields.png" alt="Two panels at 29 ms, plate lift 64 mm, the grid drawn faintly on top. Left, speed from 0 (blue) to 190 m/s (red): the air in the container is nearly still, accelerates through the two curtains between the vent edges and the plate, and runs along the roof top in two thin red wall jets out to both sides, where they lift off the roof into coarser cells. Right, gauge pressure from minus 20 to plus 20 kPa: the container and the vent uniformly red at about 20 kPa, a sharp drop across the two curtains, small blue pockets of suction just outside them at the plate's edges, and near zero above the roof." width="800" height="286">
+
+<img src="../figures/gallery/relief_valve_block_history.png" alt="The plate lift over 30 ms rises smoothly from zero, curving up in the first 10 ms and then almost straight to 67 mm. The container gauge pressure stays at 23.7 kPa until about 8 ms, while the pressure wave crosses the container, and then falls with small acoustic ripples to 20.5 kPa at 30 ms." width="600" height="320">
+
+The mass account of each step closes to 8.4 · 10⁻⁸ and the plate's work
+ledger to 1.6 · 10⁻¹⁵ of the spring's work. The continuity of the last
+step is −1.1 · 10⁻⁶ of the largest boundary flow, just above the 10⁻⁶ of
+the end check (the step's outer iterations stop at 20).
+
+**Hydrogen container** (`hydrogen_container_relief_valve_block.toml`):
+the case of 421 on the block grid, with 60 cells over the container
+height as on the morphing mesh (12 672 cells). Its first 20 ms (the plate
+lifts off at about 64 ms) ran in 6 minutes on 2 threads. The flame grows
+from its ignition point, the plate stays on its seat, and the closed seal
+holds:
+
+<img src="../figures/gallery/relief_valve_block_hero.png" alt="Three panels of the hydrogen container at 18 ms, plate seated. Left, the temperature from 280 K (black) to 2600 K (yellow): a small burnt kernel of about 30 cm at about 2000 K low on the left of the dark container. Middle, gauge pressure from minus 0.3 to plus 0.5 kPa: weak acoustic waves, blue and cyan in the container, red and yellow in the open air above the roof. Right, the Mach number in the right gap from the vent corner to the plate edge, stretched in y, scale 0 to 0.05: uniformly blue, the gas at rest on both sides of the seal line." width="800" height="260">
+
+The first run of this case found a bug in the seal of stage RV2. On
+skewed faces the cell-quality remediation switches the pressure gradient
+from least squares to Gauss (`LIM006`), and the block grid has 6 such
+faces. The Gauss weights still saw the pressure across the closed seal,
+so the 1.3 kPa between the container and the outside drove a jet of
+Mach 1.2 along the closed gap. The Gauss gradient now leaves the seal
+faces out as the least squares do (`gauss_weights_sealed`, test
+`gauss_gradient_drops_the_closed_seal`), and the gap is at rest.
+
+**Limits of stages BV2 and BV3.** One template (`valve-section`) and one
+topology, 2D, one body that translates, one rank and the CPU, as for
+[419](#relief-valve-flow). The corner cells keep their 0.5 mm at every
+lift, so an adaptive step at Courant 0.8 gets short after the lift-off:
+the blowdown runs a fixed 20 µs step at Courant numbers of about 10 in
+those cells. The full hydrogen run (250 ms) is not part of the check.
+The smoother runs on the CPU between steps and is not yet threaded. A
+demonstration, not validated against a measurement (RV card 9).
+
+Reproduce (the blowdown about 30 minutes, the hydrogen container's
+first 20 ms about 6 minutes, on 2 threads each):
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/relief_valve_block_blowdown.toml --out output/relief_valve_block_blowdown
+target/release/foehn flow examples/cases/flow/hydrogen_container_relief_valve_block.toml --out output/hydrogen_container_relief_valve_block --set time.end_time=0.02 --set 'run.restart_times=[]'
+python3 -m tools.plot.relief_valve_block_mesh blowdown docs/figures/gallery output/relief_valve_block_blowdown
+python3 -m tools.plot.relief_valve_block_mesh hero docs/figures/gallery output/hydrogen_container_relief_valve_block
+```
+
+or check the whole feature with one command:
+
+```sh
+python3 tools/check/relief_valve_block_mesh.py
+```
+
+Recipe: [424](../recipes/moving-solids.md#relief-valve-block-mesh).

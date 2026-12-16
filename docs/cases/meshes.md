@@ -28,8 +28,8 @@ options override the file (`foehn mesh --help`).
 
 ## Mesh case-file keys
 
-Every key is optional; a case needs either `mesh.file` or a
-`[mesh.generate]` table. Paths are relative to the case file.
+Every key is optional; a case needs `mesh.file`, a `[mesh.generate]`
+table or a `[mesh.block]` table. Paths are relative to the case file.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -53,6 +53,15 @@ Every key is optional; a case needs either `mesh.file` or a
 | `mesh.generate.grid_angle` | none | turn the cell lines of a hex box by this angle (degrees) in the x–y plane (D337): uniform cells of the spacings `(upper − lower)/cells` along and across the turned direction, cut by the box sides (cut pieces under 0.3 of a cell join a neighbour, so two cells can share more than one face); with `wedge` the turned grid is revolved into the sector. Hex only, without grading, segments, refine, perturb, split, remove or zones; for the grid orientation test of a jet ([gallery 338](../gallery/sprays.md#spray-g-grid)) |
 | `mesh.generate.remove` | none | boxes cut out of the hex, tet or mixed mesh, `[{ lower = [...], upper = [...], name = "step" }]`: the cells inside are removed and the exposed faces form the boundary `name` (z ignored in 2D; a backward-facing step, gallery 74); not with `poly` |
 | `mesh.generate.seed` | 2026 | seed of the perturbation (counter-based, the same on every machine) |
+| `[mesh.block]` | – | a 2D block grid of KoflCraft's shared crate `block-smoother` (relief valve block grid, BV2), extruded into one cell layer in z; instead of `mesh.file` and `[mesh.generate]`. Boundaries `ymin`, `xmin`, `xmax`, `roof`, `plate`, `open_left`, `open_right`, `ymax`, `zmin`, `zmax` |
+| `mesh.block.template` | `"valve-section"` | the topology: `valve-section`, the section of a container with a relief plate on a vent in its roof, 20 blocks, mirrored about the vent's middle, graded conforming cells at the four gap corners (two inlet, two outlet corners) |
+| `mesh.block.depth` | 0.02 | thickness of the cell layer in z (m) |
+| `mesh.block.smooth` | `true` | smooth the grid at rest with the variational smoother (Garanzha et al. 2021); off: the transfinite interpolation (TFI) grid |
+| `mesh.block.width`, `height`, `roof`, `vent`, `top` | 6.0, 2.4, 0.1, 1.0, 5.5 | container width and inside height, roof thickness, vent width, height of the section's top (m) |
+| `mesh.block.plate_width`, `plate_thickness`, `gap`, `seal` | 1.4, 0.03, 0.003, 1.2 | plate width and thickness, gap between roof and plate at rest, distance between the two seal lines (m) |
+| `mesh.block.corner`, `gap_cell`, `neck_corner`, `plate_corner` | 5e-4, 2.5e-4, 3e-3, 2e-3 | cell length at the four gap corners, cell height across the gap at its walls, cell length at the roof's lower vent corners and at the plate's upper corners (m) |
+| `mesh.block.fan_gap`, `fan_side`, `fan_floor`, `fan_top` | 0.3, 0.5, 0.8, 0.6 | how far the rows of the gap and of the plate side open up at the far boundary, and the columns of the vent at the floor and of the plate edge at the top (m) |
+| `mesh.block.cells_container`, `cells_half_vent`, `cells_height`, `cells_neck`, `cells_gap`, `cells_land`, `cells_outside`, `cells_plate_side`, `cells_above`, `cells_half_plate` | 30, 20, 30, 16, 8, 16, 40, 12, 30, 20 | cells of the edges (left of the vent, half the vent, container height, roof in the vent, across the gap, one seat land piece, roof outside the plate, plate side, above the plate, half the plate's top) |
 | `partition.parts` | 1 | number of parts (1: no decomposition) |
 | `partition.method` | `"metis"` | `metis` or `rcb` (recursive coordinate bisection) |
 | `partition.halo_layers` | 1 | halo depth |

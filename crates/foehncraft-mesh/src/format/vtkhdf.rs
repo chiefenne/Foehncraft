@@ -568,8 +568,11 @@ fn cell_order(original: &[i64], n: usize) -> Vec<usize> {
     }
 }
 
-/// The names of the cell arrays (`CellData/<name>`) of a VTKHDF file,
-/// sorted, without the ghost and id arrays.
+/// The names of the cell arrays (`CellData/<name>`) of a VTKHDF file with
+/// one value per cell, sorted, without the ghost and id arrays. Arrays of
+/// several components per cell (the vector `velocity` that the solver
+/// writes for ParaView beside `velocity_x`, `_y`, `_z`) are left out: their
+/// components are arrays of their own.
 pub fn cell_field_names(path: &Path) -> Result<Vec<String>, String> {
     let grid = open_grid(path)?.grid;
     let Ok(cd) = grid.g.group("CellData") else {
@@ -585,6 +588,7 @@ pub fn cell_field_names(path: &Path) -> Result<Vec<String>, String> {
                 "vtkGhostType" | "OriginalCellIds" | "GlobalCellIds"
             )
         })
+        .filter(|m| cd.dataset(m).is_ok_and(|d| d.ndim() == 1))
         .collect();
     v.sort();
     Ok(v)

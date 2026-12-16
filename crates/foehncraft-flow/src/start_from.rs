@@ -194,6 +194,7 @@ fn old_mesh_of(case: &FlowCase, from: &StartFrom) -> Result<(Mesh, Geometry)> {
     old.mesh.cylinder = None;
     old.mesh.annulus = None;
     old.mesh.revolved = None;
+    old.mesh.block = None;
     old.initial.from = None;
     let (m, g, _) = crate::case::mesh_for(&old, None)
         .map_err(|e| fail(format!("the old mesh {}: {e:#}", from.mesh.display())))?;

@@ -628,7 +628,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   outlets hold still, those of symmetry planes slide; the three compared
   on the blowdown mesh. `[[mesh_motion.seal]]` makes interior faces walls
   while the body sits on its seat (no flux, the cells across left out of
-  each other's gradients), opened by the lift-off. `body_<name>.csv`, the
+  each other's least-squares and Gauss gradients), opened by the lift-off. `body_<name>.csv`, the
   body's summary in `result.json`, events in the log, bitwise restart with
   the body's state; one body that translates, one rank, the CPU. The
   cold blowdown of a box through a relief plate is checked against an own
@@ -649,6 +649,18 @@ validated range, one mesh only, …) in its report and its JSON result.
   deflagration through a spring relief plate in the roof
   ([gallery 421](gallery/moving-solids.md#relief-valve-deflagration)); a
   demonstration, not validated.
+- **The relief valve on a block grid (relief valve block-mesh stages BV2
+  and BV3).** `[mesh.block]` builds the block grid of KoflCraft's shared
+  crate `block-smoother` (a container section with a relief plate on a
+  roof vent, graded conforming cells of 0.5 mm at the four gap corners);
+  `[mesh_motion] grid = "block"` keeps its one topology for the whole
+  run, without remeshing: the transfinite interpolation every step, the
+  variational smoother (Garanzha et al. 2021) every `smooth_lift` of lift
+  or when a corner gets poor, the roof top, vent sides and plate
+  underside sliding with their physical wall velocity; bitwise restart
+  with the smoothed grid. A cold blowdown and the hydrogen container run
+  on it ([gallery 424](gallery/moving-solids.md#relief-valve-block-mesh));
+  one rank, the CPU, this one topology.
 - **Rotating machinery.** The moving reference frame (steady and transient
   frozen rotor), the sliding mesh by conformal stepping and by imprinting
   the interface in every step, several rotors at their own speeds,

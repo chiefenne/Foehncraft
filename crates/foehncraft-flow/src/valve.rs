@@ -163,6 +163,19 @@ pub struct SealSection {
     pub upper: [f64; 3],
 }
 
+/// `[[mesh_motion.pin]]`: the nodes whose coordinates in the mesh file lie
+/// in the box `lower`..`upper` (m) never move: their morphing weight is 0
+/// and they count as fixed for the rigid zone. A box across the vent plane
+/// makes the thin layers of a gap stretch evenly over the vent as well.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PinSection {
+    /// Lower corner of the box (m).
+    pub lower: [f64; 3],
+    /// Upper corner of the box (m).
+    pub upper: [f64; 3],
+}
+
 fn config(msg: impl Into<String>, key: &str) -> anyhow::Error {
     diag::err(Diagnostic::new(diag::MOTION_BODY, msg.into()).key(key))
 }
@@ -212,13 +225,17 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                 "bodies",
             ));
         }
-        if case
-            .mesh_motion
-            .as_ref()
-            .is_some_and(|m| !m.seal.is_empty() || m.morphing.is_some() || m.rigid.is_some())
-        {
+        if case.mesh_motion.as_ref().is_some_and(|m| {
+            !m.seal.is_empty()
+                || m.morphing.is_some()
+                || m.rigid.is_some()
+                || m.grid.is_some()
+                || m.smooth_lift.is_some()
+                || m.slide.is_some()
+        }) {
             return Err(config(
-                "[mesh_motion]: `morphing`, `rigid` and `seal` go with `body`",
+                "[mesh_motion]: `morphing`, `rigid`, `seal`, `grid`, `smooth_lift` and `slide` \
+                 go with `body`",
                 "mesh_motion",
             ));
         }
@@ -288,6 +305,53 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             "mesh_motion.seal",
         ));
     }
+    if case.mesh_motion.as_ref().is_some_and(|m| {
+        m.pin.iter().any(|s| {
+            (0..3).any(|k| {
+                !matches!(
+                    s.lower[k].partial_cmp(&s.upper[k]),
+                    Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+                )
+            })
+        })
+    }) {
+        return Err(config(
+            "[mesh_motion.pin]: `lower` must not lie above `upper` in any direction",
+            "mesh_motion.pin",
+        ));
+    }
+    if let Some(m) = &case.mesh_motion {
+        let block = m.grid == Some(crate::valve_block::GridMotion::Block);
+        if block {
+            if case.mesh.block.is_none() {
+                return Err(config(
+                    "[mesh_motion] grid = \"block\" moves the block grid of [mesh.block]: the \
+                     case needs a [mesh.block] table",
+                    "mesh_motion.grid",
+                ));
+            }
+            if m.morphing.is_some() || m.rigid.is_some() || !m.pin.is_empty() {
+                return Err(config(
+                    "[mesh_motion] grid = \"block\": `morphing`, `rigid` and `pin` belong to the \
+                     morphing grid; the block grid follows the plate by its topology",
+                    "mesh_motion.grid",
+                ));
+            }
+            if let Some(l) = m.smooth_lift
+                && !(l.is_finite() && l >= 0.0)
+            {
+                return Err(config(
+                    format!("[mesh_motion] smooth_lift = {l}: a lift of zero or more (m)"),
+                    "mesh_motion.smooth_lift",
+                ));
+            }
+        } else if m.smooth_lift.is_some() || m.slide.is_some() {
+            return Err(config(
+                "[mesh_motion]: `smooth_lift` and `slide` go with grid = \"block\"",
+                "mesh_motion.grid",
+            ));
+        }
+    }
     if case.run.rank_count > 1 {
         return Err(config(
             "[mesh_motion] body: a body that moves the mesh runs on one rank in this version \
@@ -302,18 +366,8 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             "run.backend",
         ));
     }
-    if case
-        .mesh_motion
-        .as_ref()
-        .is_some_and(|m| !m.seal.is_empty())
-        && case.solver.pressure_gradient == crate::simplec::PressureGradient::Gauss
-    {
-        return Err(config(
-            "[mesh_motion.seal] takes the faces of the seal out of the least-squares gradients: \
-             it does not work with [solver] pressure_gradient = \"gauss\"",
-            "solver.pressure_gradient",
-        ));
-    }
+    // the Gauss pressure gradient leaves the faces of a closed seal out as
+    // the least squares do (`simplec::gauss_weights_sealed`)
     // the expressions of the body compile
     let env = case.env()?;
     let comp = compiler(&env);
@@ -379,6 +433,7 @@ fn roles(
     axis: [f64; 3],
     rigid: f64,
     slide: &[String],
+    pins: &[PinSection],
 ) -> Roles {
     let np = mesh.points.len();
     let mut on_body = vec![false; np];
@@ -410,6 +465,15 @@ fn roles(
             for &q in mesh.face(f) {
                 fixed[q as usize] = true;
             }
+        }
+    }
+    for (i, x) in mesh.points.iter().enumerate() {
+        if !on_body[i]
+            && pins
+                .iter()
+                .any(|p| (0..3).all(|k| x[k] >= p.lower[k] && x[k] <= p.upper[k]))
+        {
+            fixed[i] = true;
         }
     }
     let body_nodes: Vec<usize> = (0..np).filter(|&i| on_body[i]).collect();
@@ -555,6 +619,7 @@ fn harmonic(mesh: &Mesh, role: &[Role], start: &[f64]) -> Result<Vec<f64>> {
 /// The morphing weight of every node of `mesh` (stage MS1): 1 on the body
 /// and in its rigid zone, 0 on the boundaries that must not move along
 /// `axis`, the method's weight elsewhere.
+#[allow(clippy::too_many_arguments)]
 pub fn weights(
     mesh: &Mesh,
     geo: &Geometry,
@@ -562,9 +627,10 @@ pub fn weights(
     axis: [f64; 3],
     rigid: f64,
     slide: &[String],
+    pins: &[PinSection],
     method: Morphing,
 ) -> Result<Vec<f64>> {
-    let r = roles(mesh, geo, body_faces, axis, rigid, slide);
+    let r = roles(mesh, geo, body_faces, axis, rigid, slide, pins);
     let np = mesh.points.len();
     let start: Vec<f64> = r
         .role
@@ -714,6 +780,9 @@ pub struct Driven {
     pub lift_max: f64,
     /// The estimated added mass of the fluid (kg, per metre in 2D).
     pub added_mass: f64,
+    /// The block grid that follows the body (`[mesh_motion] grid =
+    /// "block"`); without it the nodes follow by `weight`.
+    pub block: Option<crate::valve_block::BlockMotion>,
 }
 
 /// What `result.json` reports of a body that moved the mesh.
@@ -741,6 +810,10 @@ pub struct DrivenSummary {
     pub ledger_defect: f64,
     /// Interior faces of the seal.
     pub seal_faces: usize,
+    /// The block grid (`[mesh_motion] grid = "block"`): its smoothings and
+    /// quality.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<crate::valve_block::BlockSummary>,
 }
 
 impl Driven {
@@ -770,15 +843,32 @@ impl Driven {
         let axis = body.axis;
         let method = m.morphing.unwrap_or_default();
         let rigid = m.rigid.unwrap_or(0.0);
-        let weight = weights(
-            mesh,
-            geo,
-            &faces,
-            axis,
-            rigid,
-            &slide_boundaries(case),
-            method,
-        )?;
+        let block = if m.grid == Some(crate::valve_block::GridMotion::Block) {
+            Some(crate::valve_block::BlockMotion::build(case, mesh)?)
+        } else {
+            None
+        };
+        let weight = if block.is_some() {
+            // the nodes of the body move with it, the block grid moves the rest
+            let mut w = vec![0.0; mesh.points.len()];
+            for &f in &faces {
+                for &n in mesh.face(f) {
+                    w[n as usize] = 1.0;
+                }
+            }
+            w
+        } else {
+            weights(
+                mesh,
+                geo,
+                &faces,
+                axis,
+                rigid,
+                &slide_boundaries(case),
+                &m.pin,
+                method,
+            )?
+        };
         let ni = mesh.n_interior_faces();
         let mut seal = Vec::new();
         for (i, s) in m.seal.iter().enumerate() {
@@ -849,6 +939,7 @@ impl Driven {
             force: Cell::new(0.0),
             events: Vec::new(),
             added_mass,
+            block,
         })
     }
 
@@ -873,8 +964,20 @@ impl Driven {
         self.body.state.lift - self.lift0
     }
 
+    /// Moves the block grid (if any) to the body's lift now.
+    pub fn follow(&mut self) -> Result<()> {
+        let shift = self.shift();
+        match &mut self.block {
+            Some(b) => b.follow(shift),
+            None => Ok(()),
+        }
+    }
+
     /// The nodes of the mesh file `base` moved with the body.
     pub fn points(&self, base: &[[f64; 3]]) -> Vec<[f64; 3]> {
+        if let Some(b) = &self.block {
+            return b.points(base);
+        }
         let s = self.shift();
         base.iter()
             .zip(&self.weight)
@@ -977,7 +1080,11 @@ impl Driven {
         let s = &self.body.state;
         DrivenSummary {
             name: self.body.name.clone(),
-            morphing: self.method.name().into(),
+            morphing: if self.block.is_some() {
+                "block".into()
+            } else {
+                self.method.name().into()
+            },
             lift: s.lift,
             lift_max: self.lift_max,
             velocity: s.velocity,
@@ -991,6 +1098,7 @@ impl Driven {
                 .collect(),
             ledger_defect: s.ledger.defect(self.body.kinetic()),
             seal_faces: self.seal.len(),
+            block: self.block.as_ref().map(|b| b.summary().clone()),
         }
     }
 
@@ -1001,6 +1109,7 @@ impl Driven {
             "state": self.body.state,
             "force": self.force.get(),
             "lift_max": self.lift_max,
+            "block": self.block.as_ref().map(|b| b.restart_value()),
         }))
         .unwrap_or_default()
     }
@@ -1026,6 +1135,16 @@ impl Driven {
             .map_err(|e| config(format!("restart file: body state: {e}"), "run.restart"))?;
         self.force.set(v["force"].as_f64().unwrap_or(0.0));
         self.lift_max = v["lift_max"].as_f64().unwrap_or(self.body.state.lift);
+        if let Some(b) = &mut self.block {
+            if v["block"].is_null() {
+                return Err(config(
+                    "restart file: no state of the block grid ([mesh_motion] grid = \"block\"): \
+                     it was written by a run with the morphing grid",
+                    "run.restart",
+                ));
+            }
+            b.restore(&v["block"])?;
+        }
         Ok(())
     }
 }
@@ -1125,7 +1244,7 @@ mod tests {
         let faces = boundary_faces(&mesh, "plate").unwrap();
         let axis = [0.0, 1.0, 0.0];
         let slide = slide_boundaries(&case);
-        let r = roles(&mesh, &geo, &faces, axis, 0.005, &slide);
+        let r = roles(&mesh, &geo, &faces, axis, 0.005, &slide, &[]);
         assert!(!r.body_nodes.is_empty() && !r.fixed_nodes.is_empty());
         for m in Morphing::ALL {
             let w = weights(
@@ -1135,6 +1254,7 @@ mod tests {
                 axis,
                 0.005,
                 &slide_boundaries(&case),
+                &[],
                 m,
             )
             .unwrap();
@@ -1178,7 +1298,7 @@ mod tests {
         );
         for m in Morphing::ALL {
             let t = std::time::Instant::now();
-            let w = weights(&mesh, &geo, &faces, axis, 0.005, &slide, m).unwrap();
+            let w = weights(&mesh, &geo, &faces, axis, 0.005, &slide, &[], m).unwrap();
             let secs = t.elapsed().as_secs_f64();
             let q = moved_quality(&mesh, &w, axis, 0.04);
             let folds = (1..=10)
@@ -1243,5 +1363,36 @@ mod tests {
             }
         }
         assert_eq!(touched, 2 * seal.len(), "both cells of every seal face");
+    }
+
+    /// Invariant: the Gauss pressure gradient (the cell-quality
+    /// remediation's) drops exactly the closed seal faces, as the least
+    /// squares do, and keeps every other face; a seal face that stayed in
+    /// it pushed a Mach 1.2 jet along a closed seal.
+    #[test]
+    fn gauss_gradient_drops_the_closed_seal() {
+        let case = blowdown();
+        let (mesh, geo, _) = crate::case::mesh_for(&case, None).unwrap();
+        let driven = Driven::build(&case, &mesh, &geo, 0.0).unwrap();
+        let seal = driven.seal_faces().to_vec();
+        let disc = crate::simplec::disc_with(&mesh, &geo, &Default::default()).unwrap();
+        let mut lsq = disc.lsq.clone();
+        drop_from_least_squares(&disc, &mut lsq, &seal).unwrap();
+        let full = crate::simplec::gauss_weights(&disc);
+        let sealed = crate::simplec::gauss_weights_sealed(&disc, &lsq);
+        let mut dropped = 0;
+        for e in 0..disc.cell_faces.len() {
+            let (f, _) = foehncraft_kernels::unpack_face(disc.cell_faces[e]);
+            let w = [sealed.x[e], sealed.y[e], sealed.z[e]];
+            if seal.contains(&f) {
+                assert_eq!(w, [0.0; 3]);
+                dropped += 1;
+            } else {
+                assert_eq!(w, [full.x[e], full.y[e], full.z[e]], "face {f}");
+            }
+        }
+        assert_eq!(dropped, 2 * seal.len());
+        let none = crate::simplec::gauss_weights_sealed(&disc, &disc.lsq);
+        assert_eq!(none.x, full.x);
     }
 }

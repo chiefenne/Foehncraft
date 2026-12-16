@@ -506,6 +506,27 @@ pub fn gauss_weights(d: &Discretisation) -> Soa3 {
     out
 }
 
+/// The Gauss weights of `d` ([`gauss_weights`]) without the interior faces
+/// that a closed seal took out of the least-squares weights `lsq_p`
+/// ([`crate::valve::drop_from_least_squares`] leaves their entries exactly
+/// zero; an interior face that the fit keeps never has a zero weight): the
+/// face value there is the cell's own, as at a wall, so the pressure
+/// across a closed relief valve seal does not push the cells beside it.
+/// Without this the Gauss gradient that the cell-quality remediation
+/// (D50) switches to saw the pressure across the seal and drove a jet of
+/// Mach 1.2 along a closed seal (relief valve block grid, BV3).
+pub fn gauss_weights_sealed(d: &Discretisation, lsq_p: &Soa3) -> Soa3 {
+    let mut out = gauss_weights(d);
+    let ni = d.n_interior;
+    for k in 0..d.cell_faces.len() {
+        let (f, _) = foehncraft_kernels::unpack_face(d.cell_faces[k]);
+        if f < ni && lsq_p.x[k] == 0.0 && lsq_p.y[k] == 0.0 && lsq_p.z[k] == 0.0 {
+            out.set(k, [0.0; 3]);
+        }
+    }
+    out
+}
+
 /// The feedback of the extrapolated boundary pressure on the Gauss pressure
 /// gradient (D478), per cell. With the boundary value
 /// p_b = p_P + ∇p_P·r_b of the last iteration (`PB_EXTRAPOLATE`: walls,
@@ -2033,7 +2054,7 @@ impl Flow {
                 *a = if strong { 1.0 } else { 0.0 };
             }
             remediation.wall_cells = rho.iter().filter(|&&r| r >= WALL_FEEDBACK_LIMIT).count();
-            gauss_weights(&disc)
+            gauss_weights_sealed(&disc, &lsq_p)
         } else {
             lsq_p
         };
