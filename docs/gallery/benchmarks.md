@@ -349,7 +349,8 @@ script passed all 26 steps in the cloud.
 | CPU, 4 threads | setup #422 → B: cavity 4.10 → 4.53 s, cylinder 1.08 → 0.97 s, heat pipe 14.48 → 13.67 s; time per cell and iteration 1384 → 1378, 4145 → 4153, 10195 → 10370 ns (one run each on a shared machine); inner iterations equal (pressure 131, 8041, 3616; energy 555) |
 | Heat pipe to convergence | 405 → 405 outer iterations, R_th 0.6889 K/W with both; setup 92.1 → 69.9 s (442 of 457 setups refreshed), 10254 → 9503 ns per cell and iteration |
 | Bit for bit | 1 and all threads, 1, 2 and 3 ranks; restarts of a conjugate case and the cylinder; device path = host path (unit test on the host device; on the GPU in the `--gpu` check) |
-| GPU, RTX 2080 | waits for the maintainer's `--gpu` run; targets of D498 B: cavity 200, cylinder 600, heat pipe 1900 ns per cell and iteration |
+| GPU, RTX 2080 (`--gpu`, 16 host threads), #422 → B | ns per cell and iteration, setup per run: cavity 278 → 290 (setup 4.04 → 4.38 s), cylinder 627 → 558 (1.95 → 0.55 s), heat pipe 60 iterations 3423 → 2796 (16.6 → 12.1 s), heat pipe to convergence 2879 → 2188 (setup 85.3 → 52.1 s, 405 → 405 outer iterations, same thermal resistance); the device refresh and the same refresh on the host have identical inner iteration counts |
+| Targets of D498 B | cavity 200 (not met: 290), cylinder 600 (met: 558), heat pipe 1900 (not met: 2796, 2188 to convergence); the cavity setup is the full setup on the host, a refresh saves little there |
 | Machine | Intel Xeon, 4 virtual cores (shared cloud machine), 2026-12-16 |
 | Check | `python3 tools/check/gpu_multigrid_refresh.py` (`--gpu` with an NVIDIA GPU), [recipe 423](../recipes/gpu.md#gpu-multigrid-refresh-check) |
 | Chart | `python3 tools/bench/multigrid_refresh_kernels_chart.py` |
