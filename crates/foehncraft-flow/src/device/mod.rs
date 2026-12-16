@@ -1642,8 +1642,9 @@ pub trait FlowDevice {
     /// Seconds of all multigrid setups so far (every slot, refreshes
     /// included), for the run report.
     fn multigrid_setup_seconds(&self) -> f64;
-    /// Full setups and refreshes so far (every slot).
-    fn multigrid_setup_counts(&self) -> (usize, usize);
+    /// Full setups, refreshes and refreshes made on a GPU without a
+    /// download of the matrix (D498 stage B) so far (every slot).
+    fn multigrid_setup_counts(&self) -> (usize, usize, usize);
     /// The seeds of the refresh plans of the slots (none without
     /// `values`): what a restart file or a snapshot keeps so that the run
     /// continues bit for bit.

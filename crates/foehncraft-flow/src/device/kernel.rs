@@ -106,6 +106,11 @@ pub trait Exec {
     ) -> Result<()>;
     /// Makes multigrid slot `slot` the active one.
     fn amg_slot(&mut self, slot: usize) -> Result<()>;
+    /// Multigrid refreshes made on the device without a download of the
+    /// matrix (D498 stage B; GPU executors).
+    fn multigrid_device_refreshes(&self) -> usize {
+        0
+    }
     /// Setup of the reduction multigrid (D179) on the matrix `val`, which
     /// need not be symmetric, into the active slot; with `plan` a refresh
     /// of it when it fits (D498).
@@ -2555,8 +2560,12 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         self.multigrid.seconds
     }
 
-    fn multigrid_setup_counts(&self) -> (usize, usize) {
-        (self.multigrid.full, self.multigrid.refreshed)
+    fn multigrid_setup_counts(&self) -> (usize, usize, usize) {
+        (
+            self.multigrid.full,
+            self.multigrid.refreshed,
+            self.x.multigrid_device_refreshes(),
+        )
     }
 
     fn multigrid_seeds(&self) -> Vec<SlotSeed> {

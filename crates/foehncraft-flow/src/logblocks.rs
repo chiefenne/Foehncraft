@@ -890,11 +890,16 @@ pub fn run_time(t: &crate::simplec::Timings, cells: usize, iterations: usize, un
         rows.push(("Passive scalars", t.scalars));
     }
     time_rows(&mut f, &rows, total);
-    let (full, refreshed) = t.multigrid_counts;
+    let (full, refreshed, on_device) = t.multigrid_counts;
     if refreshed > 0 {
+        let device = if on_device > 0 {
+            format!(" ({on_device} on the device)")
+        } else {
+            String::new()
+        };
         f.push_kv(
             "  of which refreshes",
-            format!("{refreshed} of {} setups", full + refreshed),
+            format!("{refreshed} of {} setups{device}", full + refreshed),
         );
     }
     f.push_rule();

@@ -1481,9 +1481,10 @@ pub struct Timings {
     pub scalars: f64,
     /// Turbulence model (all its phases).
     pub turbulence: f64,
-    /// Full multigrid setups and refreshes (D498), for the run report.
+    /// Full multigrid setups, refreshes and refreshes on the GPU without a
+    /// matrix download (D498), for the run report.
     #[serde(skip)]
-    pub multigrid_counts: (usize, usize),
+    pub multigrid_counts: (usize, usize, usize),
 }
 
 impl Timings {
@@ -3975,15 +3976,15 @@ impl Flow {
                 .map_or(0.0, |c| c.fe.dev.multigrid_setup_seconds())
     }
 
-    /// (full setups, refreshes) of the multigrid hierarchies so far, on
-    /// both devices as [`Flow::multigrid_seconds`].
-    pub(crate) fn multigrid_counts(&self) -> (usize, usize) {
-        let (f, r) = self.dev.multigrid_setup_counts();
-        let (cf, cr) = self
+    /// (full setups, refreshes, refreshes on the GPU) of the multigrid
+    /// hierarchies so far, on both devices as [`Flow::multigrid_seconds`].
+    pub(crate) fn multigrid_counts(&self) -> (usize, usize, usize) {
+        let (f, r, g) = self.dev.multigrid_setup_counts();
+        let (cf, cr, cg) = self
             .cht
             .as_ref()
-            .map_or((0, 0), |c| c.fe.dev.multigrid_setup_counts());
-        (f + cf, r + cr)
+            .map_or((0, 0, 0), |c| c.fe.dev.multigrid_setup_counts());
+        (f + cf, r + cr, g + cg)
     }
 
     /// The refresh plans of the multigrid slots on both devices (empty

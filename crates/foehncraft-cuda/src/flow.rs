@@ -11,10 +11,13 @@
 //!
 //! The linear solves run on the GPU backend of `foehncraft-fv`
 //! (`crate::fv::CudaBackend`) with device-to-device copies of the matrix,
-//! right-hand side and solution; the multigrid setup is built on the host
-//! from a download of the matrix (only when the hierarchy is rebuilt).
+//! right-hand side and solution. A full multigrid setup is built on the
+//! host from a download of the matrix; a refresh of its values (D498 stage
+//! B, `[solver] multigrid_refresh = "values"`) runs on the GPU by the
+//! entries `mgr_*` of `foehncraft_kernels::amg_refresh` and fills the stored
+//! hierarchy in place: the matrix stays on the device.
 
-use crate::fv::CudaBackend;
+use crate::fv::{CudaBackend, Refill};
 use anyhow::{Context as _, Result, ensure};
 use cudarc::driver::{
     CudaContext, CudaFunction, CudaSlice, CudaStream, DevicePtr, DeviceRepr, LaunchConfig,
@@ -23,7 +26,8 @@ use cudarc::driver::{
 use cudarc::nvrtc::Ptx;
 use foehncraft_flow::device::kernel::{Exec, KernelFlow};
 use foehncraft_flow::device::{Buf, FlowDevice, Setup};
-use foehncraft_fv::amg::{AmgSettings, ReductionSettings};
+use foehncraft_fv::amg::device::{FineSlots, MgDevice};
+use foehncraft_fv::amg::{AmgSettings, Plan, ReductionSettings};
 use foehncraft_fv::backend::{Backend, V};
 use foehncraft_fv::solver::{self as linear, Preconditioner};
 use foehncraft_kernels::entry::{self as e, Entry, Mesh, Raw};
@@ -64,6 +68,49 @@ pub struct CudaExec {
     /// The matrix layout for the Jacobi diagonal of a device matrix.
     layout: Mesh,
     be: CudaBackend,
+    /// The multigrid refresh on the device (D498 stage B).
+    mg: Refresh,
+}
+
+/// Device arrays of the multigrid refresh.
+#[derive(Default)]
+struct Store {
+    f64s: Vec<CudaSlice<f64>>,
+    u32s: Vec<CudaSlice<u32>>,
+}
+
+/// The arrays of the refresh plan of one hierarchy slot.
+struct SlotPlan {
+    /// The plan they were made from ([`Plan::id`]) and whether from the
+    /// symmetric part of the matrix.
+    id: u64,
+    symmetric: bool,
+    dp: foehncraft_fv::amg::device::DevicePlan,
+    /// Sliced-ELL slot maps of A, P and R of every level.
+    maps: Vec<[Raw<u32>; 3]>,
+    store: Store,
+}
+
+/// The multigrid refresh of an executor: the entries, the arrays of the
+/// plan of each slot, the plan whose hierarchy each slot of the backend
+/// holds, the slots of the fine matrix in the assembly.
+#[derive(Default)]
+struct Refresh {
+    f: HashMap<&'static str, CudaFunction>,
+    /// Where new arrays go.
+    new: Store,
+    slots: HashMap<usize, SlotPlan>,
+    installed: HashMap<usize, u64>,
+    fine: [Option<Arc<FineSlots>>; 2],
+    /// Refreshes made on the device.
+    done: usize,
+}
+
+/// The kind of a multigrid setup.
+#[derive(Clone, Copy)]
+enum Which<'a> {
+    Aggregation(&'a AmgSettings, bool),
+    Reduction(&'a ReductionSettings),
 }
 
 impl CudaExec {
@@ -93,6 +140,19 @@ impl CudaExec {
                 })?,
             );
         }
+        let mut mg = Refresh::default();
+        let fills = ["sell_fill_f32", "sell_fill_f64"];
+        for name in foehncraft_kernels::amg_refresh::NAMES.into_iter().chain(fills) {
+            let entry = format!("mgr_{name}");
+            mg.f.insert(
+                name,
+                module.load_function(&entry).with_context(|| {
+                    format!(
+                        "entry point {entry} (rebuild the PTX module with python3 gpu/ptx-kernels/build.py)"
+                    )
+                })?,
+            );
+        }
         let stream = be.stream().clone();
         let mut x = Self {
             ctx,
@@ -103,6 +163,7 @@ impl CudaExec {
             statics: Vec::new(),
             layout: Mesh::default(),
             be,
+            mg,
         };
         x.layout.n_cells = s.disc.n_cells as u64;
         x.layout.chunk = s.disc.sell.chunk as u64;
@@ -163,6 +224,202 @@ impl CudaExec {
         };
         let nc = self.layout.n_cells as usize;
         self.launch::<e::DiagonalInverse>(nc, &a)
+    }
+}
+
+impl CudaExec {
+    /// The slots of the fine matrix in the assembly (`symmetric`: of its
+    /// symmetric part), made once.
+    fn fine_slots(&mut self, symmetric: bool) -> Result<Arc<FineSlots>> {
+        let i = symmetric as usize;
+        if self.mg.fine[i].is_none() {
+            let d = self
+                .be
+                .discretisation()
+                .context("backend without host discretisation")?;
+            self.mg.fine[i] = Some(Arc::new(FineSlots::new(d, symmetric)?));
+        }
+        Ok(self.mg.fine[i].clone().expect("made above"))
+    }
+
+    /// The refresh of the active slot's hierarchy on the device from the
+    /// matrix `val` (D498 stage B); false when the host must set it up (no
+    /// plan, a plan of another matrix or kind, or a full setup due).
+    fn refresh_on_device(&mut self, val: Buf, w: Which, plan: &mut Option<Plan>) -> Result<bool> {
+        let Some(p) = plan.as_mut() else {
+            return Ok(false);
+        };
+        let symmetric = matches!(w, Which::Aggregation(_, true));
+        let fine = self.fine_slots(symmetric)?;
+        let fits = match w {
+            Which::Aggregation(s, _) => p.fits_aggregation(&fine, s),
+            Which::Reduction(s) => p.fits_reduction(&fine, s),
+        };
+        if !fits {
+            return Ok(false);
+        }
+        let slot = self.be.active_slot();
+        let current = self
+            .mg
+            .slots
+            .get(&slot)
+            .is_some_and(|sp| sp.id == p.id() && sp.symmetric == symmetric);
+        if !current {
+            // the arrays of the last plan of this slot go first
+            self.mg.slots.remove(&slot);
+            self.mg.new = Store::default();
+            let dp = p.upload(self, &fine)?;
+            let mut maps = Vec::new();
+            for m in p.sell_maps() {
+                maps.push([
+                    self.mg_u32(&m[0])?,
+                    self.mg_u32(&m[1])?,
+                    self.mg_u32(&m[2])?,
+                ]);
+            }
+            let store = std::mem::take(&mut self.mg.new);
+            self.mg.slots.insert(
+                slot,
+                SlotPlan {
+                    id: p.id(),
+                    symmetric,
+                    dp,
+                    maps,
+                    store,
+                },
+            );
+        }
+        let sp = self.mg.slots.remove(&slot).expect("inserted above");
+        let src = self.raws[val.index()];
+        let out = p.refresh_on_device(self, &sp.dp, src);
+        let maps = sp.maps.clone();
+        self.mg.slots.insert(slot, sp);
+        let Some(out) = out? else {
+            return Ok(false);
+        };
+        // the matrix of the solvers, as the host path sets it
+        self.set_matrix(val)?;
+        let levels: Vec<Refill> = out
+            .levels
+            .iter()
+            .zip(&maps)
+            .map(|(l, m)| Refill {
+                vals: [l.a, l.p, l.r],
+                maps: *m,
+                dinv: l.dinv,
+                steps: l.steps.clone(),
+            })
+            .collect();
+        let held = self.mg.installed.get(&slot) == Some(&p.id());
+        if !(held && self.be.amg_refill(&levels, &out.coarse_inv)?) {
+            // the backend holds no hierarchy of this plan (after a restart):
+            // once through the host
+            let h = p.download(self, out)?;
+            self.be.amg_load(&h)?;
+            self.mg.installed.insert(slot, p.id());
+        }
+        self.mg.done += 1;
+        Ok(true)
+    }
+
+    /// After a setup on the host: the backend's hierarchy of the active
+    /// slot is one of `plan`'s.
+    fn hold(&mut self, plan: &Option<Plan>) {
+        let slot = self.be.active_slot();
+        match plan {
+            Some(p) => self.mg.installed.insert(slot, p.id()),
+            None => self.mg.installed.remove(&slot),
+        };
+    }
+
+    /// The device array that holds `r`, and the offset of `r` in it.
+    fn holder(&self, r: Raw<f64>) -> Option<(&CudaSlice<f64>, usize)> {
+        let stores = std::iter::once(&self.mg.new).chain(self.mg.slots.values().map(|s| &s.store));
+        for st in stores {
+            for b in &st.f64s {
+                let lo = self.ptr(b);
+                if r.ptr >= lo && r.ptr + 8 * r.len <= lo + 8 * b.len() as u64 {
+                    return Some((b, ((r.ptr - lo) / 8) as usize));
+                }
+            }
+        }
+        None
+    }
+}
+
+impl MgDevice for CudaExec {
+    fn mg_launch<K: Entry>(&mut self, n: usize, a: &K::Args) -> Result<()> {
+        let f = self
+            .mg
+            .f
+            .get(K::NAME)
+            .with_context(|| format!("no entry point mgr_{}", K::NAME))?;
+        let n64 = n as u64;
+        let arg = Arg(*a);
+        let mut l = self.stream.launch_builder(f);
+        l.arg(&n64).arg(&arg);
+        // SAFETY: mgr_<NAME> takes (u64, K::Args); the refresh driver builds
+        // the argument block from arrays of this executor sized for n.
+        unsafe { l.launch(cfg(n)) }?;
+        Ok(())
+    }
+
+    fn mg_zeros(&mut self, n: usize) -> Result<Raw<f64>> {
+        let b = self.stream.alloc_zeros::<f64>(n.max(1))?;
+        let r = Raw::new(self.ptr(&b), n);
+        self.mg.new.f64s.push(b);
+        Ok(r)
+    }
+
+    fn mg_f64(&mut self, v: &[f64]) -> Result<Raw<f64>> {
+        let r = self.mg_zeros(v.len())?;
+        if !v.is_empty() {
+            let s = self.stream.clone();
+            let b = self.mg.new.f64s.last_mut().expect("allocated above");
+            s.memcpy_htod(v, b)?;
+        }
+        Ok(r)
+    }
+
+    fn mg_u32(&mut self, v: &[u32]) -> Result<Raw<u32>> {
+        if v.is_empty() {
+            return Ok(Raw::EMPTY);
+        }
+        let b = self.stream.clone_htod(v)?;
+        let r = Raw::new(self.ptr(&b), v.len());
+        self.mg.new.u32s.push(b);
+        Ok(r)
+    }
+
+    fn mg_read(&mut self, r: Raw<f64>) -> Result<Vec<f64>> {
+        if r.len == 0 {
+            return Ok(Vec::new());
+        }
+        let (b, at) = self
+            .holder(r)
+            .context("multigrid refresh: not an array of this executor")?;
+        Ok(self.stream.clone_dtoh(&b.slice(at..at + r.len as usize))?)
+    }
+
+    fn mg_write(&mut self, r: Raw<f64>, v: &[f64]) -> Result<()> {
+        ensure!(v.len() == r.len as usize, "multigrid refresh: write of {} values into {}", v.len(), r.len);
+        if v.is_empty() {
+            return Ok(());
+        }
+        let s = self.stream.clone();
+        let stores = std::iter::once(&mut self.mg.new)
+            .chain(self.mg.slots.values_mut().map(|sp| &mut sp.store));
+        for st in stores {
+            for b in &mut st.f64s {
+                let lo = b.device_ptr(&s).0;
+                if r.ptr >= lo && r.ptr + 8 * r.len <= lo + 8 * b.len() as u64 {
+                    let at = ((r.ptr - lo) / 8) as usize;
+                    s.memcpy_htod(v, &mut b.slice_mut(at..at + v.len()))?;
+                    return Ok(());
+                }
+            }
+        }
+        anyhow::bail!("multigrid refresh: not an array of this executor")
     }
 }
 
@@ -295,11 +552,23 @@ impl Exec for CudaExec {
         symmetric_part: bool,
         plan: Option<&mut Option<foehncraft_fv::amg::Plan>>,
     ) -> Result<()> {
+        let Some(plan) = plan else {
+            let host = self.download(val)?;
+            self.be.set_matrix(&host)?;
+            // the CSR from the values just downloaded (no second download)
+            let a = host_csr(&self.be, &host)?;
+            return linear::setup_amg_using(&mut self.be, s, symmetric_part, Some(a), None, None)
+                .map(|_| ());
+        };
+        if self.refresh_on_device(val, Which::Aggregation(s, symmetric_part), plan)? {
+            return Ok(());
+        }
         let host = self.download(val)?;
         self.be.set_matrix(&host)?;
-        // the CSR from the values just downloaded (no second download)
         let a = host_csr(&self.be, &host)?;
-        linear::setup_amg_using(&mut self.be, s, symmetric_part, Some(a), None, plan).map(|_| ())
+        linear::setup_amg_using(&mut self.be, s, symmetric_part, Some(a), None, Some(&mut *plan))?;
+        self.hold(plan);
+        Ok(())
     }
 
     fn amg_slot(&mut self, slot: usize) -> Result<()> {
@@ -312,10 +581,25 @@ impl Exec for CudaExec {
         s: &ReductionSettings,
         plan: Option<&mut Option<foehncraft_fv::amg::Plan>>,
     ) -> Result<()> {
+        let Some(plan) = plan else {
+            let host = self.download(val)?;
+            self.be.set_matrix(&host)?;
+            let a = host_csr(&self.be, &host)?;
+            return linear::setup_reduction_using(&mut self.be, s, Some(a), None, None).map(|_| ());
+        };
+        if self.refresh_on_device(val, Which::Reduction(s), plan)? {
+            return Ok(());
+        }
         let host = self.download(val)?;
         self.be.set_matrix(&host)?;
         let a = host_csr(&self.be, &host)?;
-        linear::setup_reduction_using(&mut self.be, s, Some(a), None, plan).map(|_| ())
+        linear::setup_reduction_using(&mut self.be, s, Some(a), None, Some(&mut *plan))?;
+        self.hold(plan);
+        Ok(())
+    }
+
+    fn multigrid_device_refreshes(&self) -> usize {
+        self.mg.done
     }
 
     fn cycles(&mut self, val: Buf, rhs: Buf, x: Buf, cycles: usize) -> Result<()> {
