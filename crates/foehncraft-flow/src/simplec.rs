@@ -3560,9 +3560,9 @@ impl Flow {
                     let r = |i: usize, jj: usize| d.turn[o + 3 * i + jj];
                     for i in 0..3 {
                         let mut ru = 0.0;
-                        for jj in 0..3 {
+                        for (jj, uj) in u.iter().enumerate() {
                             rows[i * n + c].push(((jj * n + col) as u32, a * r(i, jj)));
-                            ru += r(i, jj) * u[jj][col];
+                            ru += r(i, jj) * uj[col];
                         }
                         // the deferred c_N (R u_N − u_N) of the row back
                         b[i * n + c] += a * (ru - u[i][col]);
@@ -3590,8 +3590,7 @@ impl Flow {
             res.momentum[i] = r0 / scale;
         }
         let dg = a.diagonal();
-        let (it, _) =
-            crate::porous_energy::bicgstab(&a, &dg, &b, &mut x, tol, 3 * max);
+        let (it, _) = crate::porous_energy::bicgstab(&a, &dg, &b, &mut x, tol, 3 * max);
         for i in 0..3 {
             res.momentum_iterations[i] = it;
             let mut ui = u[i].clone();
