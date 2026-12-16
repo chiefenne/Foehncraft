@@ -20,8 +20,9 @@
 //! | `time.simulated`, `.dt`, `.courant`, `.outer`, `.error` | transient runs |
 //! | `time.elapsed`, `time.per_iteration` | wall-clock seconds |
 //!
-//! `<q>` is `velocity_x`, `velocity_y`, `velocity_z`, `velocity_magnitude`
-//! or `pressure`. One formatter turns these into the table of the console
+//! `<q>` is `velocity_x`, `velocity_y`, `velocity_z`, `velocity_magnitude`,
+//! `pressure`, `mass_imbalance` (the net mass flow out of a cell, kg/s) or
+//! `k` (the turbulence kinetic energy; a dash without a turbulence model). One formatter turns these into the table of the console
 //! and `flow.log` and into the `columns` and `table_row` rows of `run.jsonl`,
 //! so a GUI shows what the terminal shows. Evaluating a column only reads
 //! the fields; no result changes with the choice of columns.
@@ -50,15 +51,23 @@ pub enum Quantity {
     Umag,
     /// `pressure`.
     P,
+    /// `mass_imbalance`: the net mass flow out of a cell, ∑ ṁ_f (kg/s),
+    /// of the last iteration (zero when continuity holds in the cell).
+    MassImb,
+    /// `k`: the turbulence kinetic energy (m²/s²; a dash without a
+    /// turbulence model).
+    K,
 }
 
 impl Quantity {
-    const ALL: [(&'static str, Quantity); 5] = [
+    const ALL: [(&'static str, Quantity); 7] = [
         ("velocity_x", Quantity::Ux),
         ("velocity_y", Quantity::Uy),
         ("velocity_z", Quantity::Uz),
         ("velocity_magnitude", Quantity::Umag),
         ("pressure", Quantity::P),
+        ("mass_imbalance", Quantity::MassImb),
+        ("k", Quantity::K),
     ];
 
     fn parse(s: &str) -> Option<Self> {
@@ -73,11 +82,18 @@ impl Quantity {
             Self::Uz => "Uz",
             Self::Umag => "U",
             Self::P => "P",
+            Self::MassImb => "dm",
+            Self::K => "k",
         }
     }
 
     fn unit(self) -> &'static str {
-        if self == Self::P { "Pa" } else { "m/s" }
+        match self {
+            Self::P => "Pa",
+            Self::MassImb => "kg/s",
+            Self::K => "m2/s2",
+            _ => "m/s",
+        }
     }
 
     fn of(self, u: [f64; 3], p: f64) -> f64 {
@@ -87,7 +103,30 @@ impl Quantity {
             Self::Uz => u[2],
             Self::Umag => (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt(),
             Self::P => p,
+            // per-cell fields: see `cell_field`
+            Self::MassImb | Self::K => f64::NAN,
         }
+    }
+}
+
+/// The per-cell values of the quantities that are not a function of the
+/// velocity and the pressure of the cell alone (`mass_imbalance`, `k`).
+fn cell_field(sol: &Solution, q: Quantity, owner: &[u32], neighbour: &[u32]) -> Option<Vec<f64>> {
+    match q {
+        Quantity::MassImb => {
+            let n = sol.p.len();
+            let mut v = vec![0.0; n];
+            for (f, &o) in owner.iter().enumerate() {
+                let m = sol.mass_flux[f];
+                v[o as usize] += m;
+                if let Some(&nb) = neighbour.get(f) {
+                    v[nb as usize] -= m;
+                }
+            }
+            Some(v)
+        }
+        Quantity::K => sol.state.turbulence.as_ref().map(|t| t.k.to_vec()),
+        _ => None,
     }
 }
 
@@ -519,6 +558,9 @@ pub struct Columns {
     transient: bool,
     probes: Option<crate::monitor::Probes>,
     boundaries: Vec<(String, Range<usize>)>,
+    /// The owner and neighbour cells of the faces (`mass_imbalance`).
+    owner: Vec<u32>,
+    neighbour: Vec<u32>,
     start: Instant,
     last: Option<(Instant, usize)>,
 }
@@ -662,6 +704,8 @@ impl Columns {
             transient,
             probes,
             boundaries,
+            owner: mesh.owner.clone(),
+            neighbour: mesh.neighbour.clone(),
             start: Instant::now(),
             last: None,
         })
@@ -786,14 +830,21 @@ impl Columns {
                     out.push(v.map_or_else(dash, num));
                 }
                 Spec::Cell(c, q) => {
-                    let v = ctx.sol.map(|s| q.of(s.u.get(*c), s.p[*c]));
+                    let v = ctx.sol.and_then(|s| match q {
+                        Quantity::MassImb | Quantity::K => {
+                            cell_field(s, *q, &self.owner, &self.neighbour).map(|f| f[*c])
+                        }
+                        _ => Some(q.of(s.u.get(*c), s.p[*c])),
+                    });
                     out.push(v.map_or_else(dash, num));
                 }
                 Spec::Min(q) | Spec::Max(q) => {
                     let max = matches!(s, Spec::Max(_));
                     match ctx.sol {
                         Some(sol) => {
-                            let (v, c) = extreme(sol, *q, max, geo.cell_volume.len());
+                            let field = cell_field(sol, *q, &self.owner, &self.neighbour);
+                            let (v, c) =
+                                extreme(sol, *q, max, geo.cell_volume.len(), field.as_deref());
                             out.push(num(v));
                             out.push(Entry {
                                 text: c.to_string(),
@@ -890,10 +941,19 @@ fn json_num(v: f64) -> Value {
 
 /// Extreme of a quantity over the cells and the first cell it occurs in
 /// (NaN cells are skipped; all NaN gives NaN in cell 0).
-fn extreme(sol: &Solution, q: Quantity, max: bool, n: usize) -> (f64, usize) {
+fn extreme(
+    sol: &Solution,
+    q: Quantity,
+    max: bool,
+    n: usize,
+    field: Option<&[f64]>,
+) -> (f64, usize) {
     let mut best = (f64::NAN, 0usize);
     for c in 0..n {
-        let v = q.of(sol.u.get(c), sol.p[c]);
+        let v = match field {
+            Some(f) => f[c],
+            None => q.of(sol.u.get(c), sol.p[c]),
+        };
         if v.is_nan() {
             continue;
         }

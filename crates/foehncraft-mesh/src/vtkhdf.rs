@@ -979,6 +979,21 @@ fn write_internal(
         .iter()
         .map(|f| dataset::<f64>(&cd, f.name, tc))
         .collect::<Result<Vec<_>>>()?;
+    // `velocity_x`, `_y` and `_z` together also give the 3-component array
+    // `velocity`: ParaView then offers the vector, its magnitude and the
+    // glyphs, which it does not do for three separate scalars
+    let vel: Option<[usize; 3]> = {
+        let at = |n: &str| fields.iter().position(|f| f.name == n);
+        match (at("velocity_x"), at("velocity_y"), at("velocity_z")) {
+            (Some(x), Some(y), Some(z)) if !fields.iter().any(|f| f.name == "velocity") => {
+                Some([x, y, z])
+            }
+            _ => None,
+        }
+    };
+    let vel_ds = vel
+        .map(|_| dataset2::<f64>(&cd, "velocity", tc, 3))
+        .transpose()?;
     let zone = if fields.iter().any(|f| f.name == "zone") {
         None
     } else {
@@ -1084,6 +1099,14 @@ fn write_internal(
                     (lo.min(x), hi.max(x))
                 });
             range.extend(if lo <= hi { [lo, hi] } else { [f64::NAN; 2] });
+        }
+        if let (Some(d), Some(ix)) = (&vel_ds, vel) {
+            let v: Vec<f64> = part
+                .cells
+                .iter()
+                .flat_map(|&c| ix.map(|k| fields[k].values[c as usize]))
+                .collect();
+            put2(d, at_c, &v, 3)?;
         }
         if let Some(d) = &zone {
             let v: Vec<u32> = part
