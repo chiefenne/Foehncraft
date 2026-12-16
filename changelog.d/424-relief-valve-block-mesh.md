@@ -22,3 +22,7 @@
   `MOV010` no longer refuses the Gauss gradient with a seal.
 - **Relief valve gap mesh and log columns (relief valve plan).** Flow: new `[[mesh_motion.pin]]` key (box of nodes that never move) for the morphing of a body in a flow; the container relief valve case pins its vent plane and uses a six-cell gap with graded layers and `rigid = 0`.
   Flow: `[log] columns` takes `mass_imbalance` (net mass flow out of a cell) and `k` with `min.` and `max.` (value and cell). The VTKHDF result files carry the 3-component array `velocity` next to `velocity_x`, `_y`, `_z` and `speed`, so ParaView shows the vector and its magnitude.
+- **Fix: the training-data export with the velocity vector.** The field
+  list of a VTKHDF file (`post.dataset`, start-from fields, corrections)
+  skips arrays of several components per cell, such as the new
+  3-component `velocity`; their `_x`, `_y`, `_z` arrays stay.
