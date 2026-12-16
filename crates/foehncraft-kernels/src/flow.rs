@@ -271,6 +271,14 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
                 }
                 None => inp.psi.at(n),
             };
+            // and the owner's, so that the limiters commute with the turn
+            let psi_p = match &turn {
+                Some(_) => {
+                    let m = psi_p[0].min_of(psi_p[1]).min_of(psi_p[2]);
+                    [m, m, m]
+                }
+                None => psi_p,
+            };
             let w = ld(g.weight, f);
             let wn = T::ONE - w;
             // skewness: x_f − x_m, x_m the midpoint of P–N, where the
@@ -675,7 +683,14 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
                 b[2] -= th * bf[2];
                 if f < t.n_interior {
                     let a = th * ld(inp.cn, f);
-                    off += a;
+                    // a cell that is its own turned neighbour (the wedge
+                    // cell of a sector at its axis): its slot couples the
+                    // cell with itself, no neighbour of the SIMPLEC sum
+                    // (with it a_P − Σ a_nb would come near zero)
+                    let own = ld(t.neighbour, f) as usize == c && !t.turn.is_empty();
+                    if !own {
+                        off += a;
+                    }
                     *out.val.add(inp.layout.pos(c, j)) = a;
                     j += 1;
                 }
@@ -923,11 +938,16 @@ pub unsafe fn face_mass_flux<T: Real>(f: usize, inp: &FluxInputs<T>) -> T {
                 ];
                 uf[i] = if inp.bounded {
                     let (sp, sn) = (inp.psi.at(p), inp.psi.at(n));
-                    let sn = if turn.is_some() {
-                        let m = sn[0].min_of(sn[1]).min_of(sn[2]);
-                        [m, m, m]
+                    // across a turned pair the limiters of both cells are
+                    // the same for the three components (the smallest), so
+                    // that they commute with the turn and the fluxes of the
+                    // two faces of the pair stay equal and opposite
+                    let (sp, sn) = if turn.is_some() {
+                        let a = sp[0].min_of(sp[1]).min_of(sp[2]);
+                        let b = sn[0].min_of(sn[1]).min_of(sn[2]);
+                        ([a, a, a], [b, b, b])
                     } else {
-                        sn
+                        (sp, sn)
                     };
                     let rn = sub(xf, xn);
                     w * (up[i] + sp[i] * dot(gp[i], rp)) + wn * (un[i] + sn[i] * dot(gn[i], rn))

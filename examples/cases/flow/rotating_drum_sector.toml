@@ -1,0 +1,81 @@
+# Laminar flow in a closed drum turning about its axis, computed as a
+# sector of 45 degrees that reaches the axis, its two sides a turned
+# periodic pair (D29).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/rotating_drum_sector.toml
+#
+# A drum of radius 0.10 m turns at 2.5 rad/s about the x axis; the fluid
+# inside turns with it as a solid body, u_theta = w r, with the pressure
+# of dp/dr = rho u_theta^2 / r (the Taylor-Couette solution with no inner
+# cylinder). Symmetry planes close the two ends in x.
+#
+# The cells next to the axis are wedges with an edge on it, and the
+# coefficients across the angle outweigh those along the radius there:
+# the solver takes the turn across the pair implicitly (the three
+# velocity components in one system), and a cell that touches both sides
+# (one cell across the angle at the axis) is its own turned neighbour.
+# The sweep over three refinement levels checks the order.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [0.0, 0.0, 0.0]      # lower[1] = 0: the sector reaches the axis
+upper = [0.01, 0.10, 1.0]
+cells = [2, 16, 6]
+wedge = 45.0                 # a sector of 45 degrees about the x axis
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+viscosity = 5e-4
+pressure_values = "gauge"
+
+[constants]
+spin = 2.5
+
+[flow]
+convection = true
+
+[boundary.ymax]
+type = "wall"
+velocity = [0.0, "-spin * z", "spin * y"]
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "symmetry"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+rotation_angle = 45.0        # degrees, right-handed about the axis
+rotation_axis = [1.0, 0.0, 0.0]
+rotation_origin = [0.0, 0.0, 0.0]
+[boundary.zmax]
+type = "periodic"
+
+[solver]
+tolerance = 1e-10
+max_iterations = 3000
+
+[solver.momentum]
+relaxation = 0.98
+
+[analytic]
+type = "taylor-couette"
+inner_radius = 0.0
+outer_radius = 0.10
+inner_omega = 0.0
+outer_omega = 2.5
+axis = [1.0, 0.0, 0.0]
+
+[verification]
+levels = [0, 1, 2]
+expected_order = [1.8, 3.0]
+require_convergence = true
+
+[output]
+vtkhdf = false
+wall_csv = false

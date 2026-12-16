@@ -565,6 +565,42 @@ pub unsafe fn venkat_limiter<T: Real>(
 ) -> T {
     // SAFETY: guaranteed by the caller.
     unsafe {
+        venkat_limiter_component(
+            c,
+            topo,
+            phi,
+            bc,
+            grad,
+            cell_centroid,
+            face_centroid,
+            eps2,
+            None,
+        )
+    }
+}
+
+/// [`venkat_limiter`] of component `i` of the vector `vector` (`phi` is
+/// that component): across a turned periodic face (D29) the bound takes
+/// the neighbour's vector turned into the frame of the face, (R u_N)_i.
+/// With `None` it is [`venkat_limiter`].
+///
+/// # Safety
+/// As [`venkat_limiter`]; `vector` has an entry for every cell.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn venkat_limiter_component<T: Real>(
+    c: usize,
+    topo: &Topology,
+    phi: &[T],
+    bc: &Boundary<T>,
+    grad: &Vec3<T>,
+    cell_centroid: &Vec3<T>,
+    face_centroid: &Vec3<T>,
+    eps2: &[T],
+    vector: Option<(&Vec3<T>, usize)>,
+) -> T {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
         let pc = ld(phi, c);
         let lo = ld(topo.cell_ptr, c) as usize;
         let hi = ld(topo.cell_ptr, c + 1) as usize;
@@ -578,7 +614,10 @@ pub unsafe fn venkat_limiter<T: Real>(
                 } else {
                     ld(topo.neighbour, f)
                 };
-                bc.across(f, topo, ld(phi, other as usize))
+                match (vector, turn_of::<T>(f, topo)) {
+                    (Some((u, i)), Some(r)) if !is_nb => dot(r[i], u.at(other as usize)),
+                    _ => bc.across(f, topo, ld(phi, other as usize)),
+                }
             } else {
                 bc.value(f - topo.n_interior, pc)
             };

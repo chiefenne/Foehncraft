@@ -786,6 +786,12 @@ pub struct LimiterArgs {
     pub grad: Raw3,
     /// ε² per cell or one value.
     pub eps2: Raw<f64>,
+    /// The velocity whose component `component` `phi` is (empty: a
+    /// scalar): across turned periodic faces the bounds take the turned
+    /// neighbour vector (D29).
+    pub vector: Raw3,
+    /// Component of `vector`.
+    pub component: u64,
     /// Output ψ.
     pub out: Raw<f64>,
 }
@@ -804,7 +810,8 @@ impl Entry for Limiter {
                 b: a.bc_b.get(),
                 jump: a.jump.get(),
             };
-            *a.out.out().add(c) = fv::venkat_limiter(
+            let u = a.vector.v();
+            *a.out.out().add(c) = fv::venkat_limiter_component(
                 c,
                 &a.m.topo(),
                 a.phi.get(),
@@ -813,6 +820,7 @@ impl Entry for Limiter {
                 &a.m.cell_centroid.v(),
                 &a.m.face_centroid.v(),
                 a.eps2.get(),
+                (!u.x.is_empty()).then_some((&u, a.component as usize)),
             );
         }
     }

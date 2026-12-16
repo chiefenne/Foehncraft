@@ -431,3 +431,42 @@ fn taylor_couette_sector_with_a_turned_pair_is_second_order() {
     let order = (e[0] / e[1]).log2();
     assert!(order > 1.8, "order {order}");
 }
+
+/// A sector that reaches its axis (D29): the solid-body rotation in a
+/// turning drum converges to the exact solution at second order, with the
+/// turn across the pair taken implicitly (taken explicitly, the iteration
+/// diverged near the axis).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn rotating_drum_sector_reaches_the_axis() {
+    let t = text("rotating_drum_sector.toml").replace("levels = [0, 1, 2]", "levels = [0, 1]");
+    let r = run_case(&parse(&t), "drum");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    let e: Vec<f64> = r
+        .solves
+        .iter()
+        .map(|s| s.errors.as_ref().unwrap().l2)
+        .collect();
+    // 7.7e-4 and 1.3e-4
+    assert!(e[0] < 1e-3 && e[1] < 2e-4, "{e:?}");
+    let order = (e[0] / e[1]).log2();
+    assert!(order > 1.8, "order {order}");
+}
+
+/// One cell across the angle of a sector to the axis: every cell is its
+/// own turned neighbour, and the run converges (the error is that of one
+/// cell for 45 degrees).
+#[test]
+fn a_cell_that_is_its_own_turned_neighbour_runs() {
+    let t = text("rotating_drum_sector.toml")
+        .replace("cells = [2, 16, 6]", "cells = [2, 8, 1]")
+        .replace("levels = [0, 1, 2]", "levels = [0]")
+        .replace("max_iterations = 3000", "max_iterations = 1500")
+        .replace("tolerance = 1e-10", "tolerance = 1e-8")
+        .replace("relaxation = 0.98", "relaxation = 0.7");
+    let r = run_case(&parse(&t), "drum_axis_cell");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    // 5.2e-2
+    let e = r.solves[0].errors.as_ref().unwrap().l2;
+    assert!(e < 8e-2, "{e}");
+}

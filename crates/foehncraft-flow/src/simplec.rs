@@ -3228,7 +3228,7 @@ impl Flow {
                 LimiterKind::BarthJespersen => Eps2::Single(-1.0),
                 _ => Eps2::PerCell,
             };
-            self.dev.limiter(u, ub, f.grad_u[i], eps2, psi)?;
+            self.dev.limiter(f.u, i, ub, f.grad_u[i], eps2, psi)?;
         }
         Ok(())
     }
@@ -3486,6 +3486,9 @@ impl Flow {
     /// Step 4 (solve): the three momentum components; residuals over
     /// `scale` and iterations into `res`.
     pub(crate) fn momentum_solve(&mut self, scale: f64, res: &mut Residuals) -> Result<()> {
+        if !self.disc.turn.is_empty() {
+            return self.momentum_solve_turned(scale, res);
+        }
         let (f, w) = (self.f, self.w);
         let sym = self.per_component_diagonal();
         let s = &self.settings;
@@ -3506,6 +3509,94 @@ impl Flow {
             )?;
             res.momentum[i] = r0 / scale;
             res.momentum_iterations[i] = it;
+        }
+        Ok(())
+    }
+
+    /// The momentum solve of a mesh with turned periodic pairs (D29): the
+    /// three components in one system, so that the turn across a pair is
+    /// implicit. The rows of [`k::momentum_row`] couple u_N per component
+    /// and defer the turned rest c_N (R u_N − u_N); here the slot of a turned
+    /// face couples c_N R_ij u_N,j and the deferred rest goes back into the
+    /// right-hand side. Taken explicitly, the turn makes the iteration
+    /// unstable where the coefficients across the angle outweigh those
+    /// along the radius (near the axis of a sector), and a cell that is its
+    /// own turned neighbour (the wedge cell at the axis) would see its own
+    /// turn wholly explicit. One rank, on the host (turned pairs run on
+    /// the CPU only).
+    fn momentum_solve_turned(&mut self, scale: f64, res: &mut Residuals) -> Result<()> {
+        let (f, w) = (self.f, self.w);
+        let s = &self.settings;
+        let (tol, max) = (s.momentum_tol(self.transient), s.momentum.max_iter);
+        let d = &self.disc;
+        let n = d.n_cells;
+        let val = self.dev.download(w.val)?;
+        let mut diag = Vec::with_capacity(3);
+        let mut rhs = Vec::with_capacity(3);
+        let mut u = Vec::with_capacity(3);
+        for i in 0..3 {
+            diag.push(self.dev.download(w.diag.all()[i])?);
+            rhs.push(self.dev.download(w.rhs.all()[i])?);
+            u.push(self.dev.download(f.u.all()[i])?);
+        }
+        let mut b = vec![0.0; 3 * n];
+        let mut rows: Vec<Vec<(u32, f64)>> = vec![Vec::new(); 3 * n];
+        for c in 0..n {
+            for i in 0..3 {
+                b[i * n + c] = rhs[i][c];
+                rows[i * n + c].push(((i * n + c) as u32, diag[i][c]));
+            }
+            let mut j = 1;
+            for k in d.cell_ptr[c] as usize..d.cell_ptr[c + 1] as usize {
+                let (fc, is_nb) = foehncraft_kernels::unpack_face(d.cell_faces[k]);
+                if fc >= d.n_interior {
+                    continue;
+                }
+                let pos = d.sell.pos(c, j);
+                j += 1;
+                let (a, col) = (val[pos], d.sell.col[pos] as usize);
+                if !is_nb && fc >= d.periodic {
+                    let o = 9 * (fc - d.periodic);
+                    let r = |i: usize, jj: usize| d.turn[o + 3 * i + jj];
+                    for i in 0..3 {
+                        let mut ru = 0.0;
+                        for jj in 0..3 {
+                            rows[i * n + c].push(((jj * n + col) as u32, a * r(i, jj)));
+                            ru += r(i, jj) * u[jj][col];
+                        }
+                        // the deferred c_N (R u_N − u_N) of the row back
+                        b[i * n + c] += a * (ru - u[i][col]);
+                    }
+                } else {
+                    for i in 0..3 {
+                        rows[i * n + c].push(((i * n + col) as u32, a));
+                    }
+                }
+            }
+        }
+        let a = foehncraft_fv::amg::Csr::from_rows(3 * n, rows);
+        let mut x = Vec::with_capacity(3 * n);
+        for ui in &u {
+            x.extend_from_slice(&ui[..n]);
+        }
+        // the initial residual of each component, as the separate solves
+        // report it
+        let ax = a.spmv(&x);
+        for i in 0..3 {
+            let r0: f64 = (i * n..(i + 1) * n)
+                .map(|q| (b[q] - ax[q]).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            res.momentum[i] = r0 / scale;
+        }
+        let dg = a.diagonal();
+        let (it, _) =
+            crate::porous_energy::bicgstab(&a, &dg, &b, &mut x, tol, 3 * max);
+        for i in 0..3 {
+            res.momentum_iterations[i] = it;
+            let mut ui = u[i].clone();
+            ui[..n].copy_from_slice(&x[i * n..(i + 1) * n]);
+            self.dev.upload(f.u.all()[i], &ui)?;
         }
         Ok(())
     }

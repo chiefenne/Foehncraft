@@ -1391,7 +1391,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 
 /// BiCGStab with Jacobi on the host (deterministic: sequential sums), to
 /// ‖r‖ ≤ `tol` ‖r₀‖. Returns the iterations and ‖r₀‖.
-fn bicgstab(
+pub(crate) fn bicgstab(
     a: &foehncraft_fv::amg::Csr,
     d: &[f64],
     b: &[f64],
