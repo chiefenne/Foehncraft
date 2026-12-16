@@ -582,15 +582,16 @@ Notes:
 
 **partial** (no exact or manufactured solution; gaps written) · id `linear.multigrid-refresh` · switch `solver.multigrid_refresh = "values"` · decisions D498
 
-- consistency: [`unchanged_matrix_refreshes_to_the_full_setup`](../../crates/foehncraft-fv/src/amg/refresh.rs): a refresh of an unchanged matrix keeps the structure of the full setup, bit for bit for plain aggregation and the reduction multigrid (but the λ_max estimates), and its preconditioned CG needs as many iterations
+- consistency: [`same_matrix_is_the_full_setup_other_values_refresh`](../../crates/foehncraft-fv/src/amg/refresh.rs): a setup on the matrix of the full setup is that full setup bit for bit; a matrix of nearly the same values refreshes, keeps the structure and its preconditioned CG needs as many iterations
+- consistency: [`refresh_has_no_history_and_its_seed_rebuilds_it`](../../crates/foehncraft-fv/src/amg/refresh.rs): a refresh depends only on the last full setup and the new matrix, and the plan rebuilt from its seed (settings and matrix of the full setup) refreshes to the same bits
+- consistency: [`coupled_restart_continues_bit_identically`](../../crates/foehncraft-flow/tests/coupled.rs): with values (the default) the restart file keeps the refresh plans and a coupled run continues bit for bit; so do the other restart tests of the flow crate
 - consistency: [`refresh_of_new_values_converges_like_a_full_setup`](../../crates/foehncraft-fv/src/amg/refresh.rs): new values on the same structure: the same bits on 1 and 3 threads, CG iterations within 10 % of a full setup of the new matrix
 - consistency: [`changed_structure_falls_back_to_a_full_setup`](../../crates/foehncraft-fv/src/amg/refresh.rs): a new pattern, new settings or drifted strong connections give bitwise the full setup of the new matrix
 - consistency: [`products_on_known_patterns_match_the_full_products`](../../crates/foehncraft-fv/src/amg/csr.rs): products on known patterns and the transpose by a map are bitwise the full products, on 1 and 3 threads
 
 Gaps:
 
-- off by default: the default flips after the maintainer's GPU run of tools/check/multigrid_value_refresh.py --gpu
-- a restart with values does not continue bit for bit: the restart file keeps no matrix of the last full setup
+- a restart mapped to another cell order rebuilds the structure (not bit for bit with values); one rank and ranks continue bit for bit
 - the coupled solver's pressure needs about 16 % more CG iterations and the energy about 9 % more BiCGStab iterations with the kept structure (laptop heat pipe to convergence: same 405 outer iterations and thermal resistance, setup 1.6x shorter, the whole CPU run about even)
 
 Notes:
