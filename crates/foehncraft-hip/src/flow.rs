@@ -102,6 +102,10 @@ struct Refresh {
     fine: [Option<Arc<FineSlots>>; 2],
     /// Refreshes made on the device.
     done: usize,
+    /// Refresh on the host instead (`FOEHNCRAFT_MULTIGRID_REFRESH_ON_HOST`
+    /// set: the check that both give the same bits,
+    /// tools/check/gpu_multigrid_refresh.py).
+    on_host: bool,
 }
 
 /// The kind of a multigrid setup.
@@ -110,7 +114,6 @@ enum Which<'a> {
     Aggregation(&'a AmgSettings, bool),
     Reduction(&'a ReductionSettings),
 }
-
 
 impl HipExec {
     /// An executor on GPU `ordinal` with the PTX module at `ptx`.
@@ -132,9 +135,15 @@ impl HipExec {
                 })?,
             );
         }
-        let mut mg = Refresh::default();
+        let mut mg = Refresh {
+            on_host: std::env::var_os("FOEHNCRAFT_MULTIGRID_REFRESH_ON_HOST").is_some(),
+            ..Refresh::default()
+        };
         let fills = ["sell_fill_f32", "sell_fill_f64"];
-        for name in foehncraft_kernels::amg_refresh::NAMES.into_iter().chain(fills) {
+        for name in foehncraft_kernels::amg_refresh::NAMES
+            .into_iter()
+            .chain(fills)
+        {
             let entry = format!("mgr_{name}");
             mg.f.insert(
                 name,
@@ -238,7 +247,7 @@ impl HipExec {
     /// matrix `val` (D498 stage B); false when the host must set it up (no
     /// plan, a plan of another matrix or kind, or a full setup due).
     fn refresh_on_device(&mut self, val: Buf, w: Which, plan: &mut Option<Plan>) -> Result<bool> {
-        let Some(p) = plan.as_mut() else {
+        let Some(p) = plan.as_mut().filter(|_| !self.mg.on_host) else {
             return Ok(false);
         };
         let symmetric = matches!(w, Which::Aggregation(_, true));
@@ -390,11 +399,16 @@ impl MgDevice for HipExec {
         let (b, at) = self
             .holder(r)
             .context("multigrid refresh: not an array of this executor")?;
-        Ok(self.stream.clone_dtoh(&b.slice(at..at + r.len as usize))?)
+        self.stream.clone_dtoh(&b.slice(at..at + r.len as usize))
     }
 
     fn mg_write(&mut self, r: Raw<f64>, v: &[f64]) -> Result<()> {
-        ensure!(v.len() == r.len as usize, "multigrid refresh: write of {} values into {}", v.len(), r.len);
+        ensure!(
+            v.len() == r.len as usize,
+            "multigrid refresh: write of {} values into {}",
+            v.len(),
+            r.len
+        );
         if v.is_empty() {
             return Ok(());
         }
@@ -557,7 +571,14 @@ impl Exec for HipExec {
         let host = self.download(val)?;
         self.be.set_matrix(&host)?;
         let a = host_csr(&self.be, &host)?;
-        linear::setup_amg_using(&mut self.be, s, symmetric_part, Some(a), None, Some(&mut *plan))?;
+        linear::setup_amg_using(
+            &mut self.be,
+            s,
+            symmetric_part,
+            Some(a),
+            None,
+            Some(&mut *plan),
+        )?;
         self.hold(plan);
         Ok(())
     }

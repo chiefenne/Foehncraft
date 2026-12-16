@@ -82,7 +82,7 @@ pub struct GatherArgs {
     pub out: Raw<f64>,
 }
 
-/// out[k] = src[map[k]]: a permutation or a selection (the restriction as
+/// `out[k] = src[map[k]]`: a permutation or a selection (the restriction as
 /// the transpose of the prolongator, the kept entries of a dropped coarse
 /// operator).
 pub struct Gather;
@@ -217,7 +217,7 @@ pub struct RowArgs {
     pub out: Raw<f64>,
 }
 
-/// out[i] = a_ii (0 without a diagonal entry).
+/// `out[i] = a_ii` (0 without a diagonal entry).
 pub struct Diagonal;
 impl Entry for Diagonal {
     type Args = RowArgs;
@@ -237,7 +237,7 @@ impl Entry for Diagonal {
     }
 }
 
-/// out[i] = (A x)_i, the terms in column order.
+/// `out[i] = (A x)_i`, the terms in column order.
 pub struct Spmv;
 impl Entry for Spmv {
     type Args = RowArgs;
@@ -260,7 +260,7 @@ impl Entry for Spmv {
     }
 }
 
-/// out[i] = Σ_j |a_ij| / |x_i| (the Gershgorin bound of D⁻¹A with x = d).
+/// `out[i] = Σ_j |a_ij| / |x_i|` (the Gershgorin bound of D⁻¹A with x = d).
 pub struct Gershgorin;
 impl Entry for Gershgorin {
     type Args = RowArgs;
@@ -296,7 +296,7 @@ pub struct VecArgs {
     pub out: Raw<f64>,
 }
 
-/// out[i] = x[i] / y[i].
+/// `out[i] = x[i] / y[i]`.
 pub struct Quotient;
 impl Entry for Quotient {
     type Args = VecArgs;
@@ -308,7 +308,7 @@ impl Entry for Quotient {
     }
 }
 
-/// out[i] = x[i] / s.
+/// `out[i] = x[i] / s`.
 pub struct Divide;
 impl Entry for Divide {
     type Args = VecArgs;
@@ -320,7 +320,7 @@ impl Entry for Divide {
     }
 }
 
-/// out[i] = 1 / x[i], or 0 where y[i] ≠ 0 (y empty: no such rows): the
+/// `out[i] = 1 / x[i]`, or 0 where `y[i] ≠ 0` (y empty: no such rows): the
 /// inverse diagonal of a level, zero on the C points of a reduction level.
 pub struct Inverse;
 impl Entry for Inverse {

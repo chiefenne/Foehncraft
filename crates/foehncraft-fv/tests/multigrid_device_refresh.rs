@@ -97,16 +97,16 @@ enum Kindly {
     Reduction(ReductionSettings),
 }
 
+/// A setup with a plan: the hierarchy and whether it was a refresh.
+type Setup = dyn Fn(Csr, &mut Option<refresh::Plan>) -> (Hierarchy, bool);
+
 fn check(name: &str, d: &Discretisation, val: &[f64], how: Kindly) {
     let fine = |v: &[f64], sym: bool| {
         let a = d.matrix_csr(v);
         if sym { a.symmetric_part() } else { a }
     };
     let new = changed(d, val);
-    let (sym, setup): (
-        bool,
-        Box<dyn Fn(Csr, &mut Option<refresh::Plan>) -> (Hierarchy, bool)>,
-    ) = match how {
+    let (sym, setup): (bool, Box<Setup>) = match how {
         Kindly::Aggregation(s, sym) => (
             sym,
             Box::new(move |a, p| refresh::aggregation(a, &s, p).unwrap()),

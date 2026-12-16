@@ -1,14 +1,14 @@
 //! The value refresh of a multigrid hierarchy written once over a device
 //! (stage B of the GPU multigrid setup plan, D498).
 //!
-//! A [`Flat`] is what a refresh keeps of the last full setup, in the form
+//! A `Flat` is what a refresh keeps of the last full setup, in the form
 //! the kernel entries read: every pattern in compressed rows with `u32`
 //! row starts, the strong connections as flags per matrix entry, the index
 //! maps of the prolongator and the restriction, the warm-start vectors of
 //! the λ_max estimates. A [`DevicePlan`] holds a flat plan and the value
 //! arrays of a refresh on an [`MgDevice`]: the host loops of the CPU
 //! backend ([`crate::backend::cpu::HostDevice`]) or a GPU executor, which
-//! keeps it from one refresh to the next. [`refresh`] runs the entries of
+//! keeps it from one refresh to the next. `refresh` runs the entries of
 //! `foehncraft_kernels::amg_refresh` level by level; only scalars come back
 //! (block sums of the checks and of the power iterations) and the coarsest
 //! matrix, whose inverse is computed on the host. Host and GPU run the same
@@ -621,6 +621,10 @@ struct DevLevel {
     rd: Option<DevRd>,
 }
 
+/// The slot lists of the fine matrix on a device: `ptr` and `slots` of the
+/// matrix and of its mirror (the symmetric part).
+type SlotRaws = (Raw<u32>, Raw<u32>, Raw<u32>, Raw<u32>);
+
 /// The arrays of a refresh on a device: the flat plan and the values.
 #[derive(Debug, Clone)]
 pub struct DevicePlan {
@@ -633,7 +637,7 @@ pub struct DevicePlan {
     coarse_pat: Pat,
     blocks: Raw<f64>,
     /// The slots of the fine matrix in the assembly (GPU executors).
-    slots: Option<(Raw<u32>, Raw<u32>, Raw<u32>, Raw<u32>)>,
+    slots: Option<SlotRaws>,
     /// The fine matrix of the full setup (GPU executors: whether a new
     /// matrix is that one).
     reference: Option<Raw<f64>>,
