@@ -64,6 +64,7 @@ import csv
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -106,6 +107,10 @@ def step(name, command, judge, env=None, cwd=REPO, always=False):
         return True
     number = len(results) + 1
     print(f"  ...  {name}", end="\r", flush=True)
+    if "--out" in command:
+        # a run starts from an empty folder: files of an earlier run (a divergence report, say)
+        # would end up in this run's file list and make two equal runs differ
+        shutil.rmtree(command[command.index("--out") + 1], ignore_errors=True)
     try:
         status, out, err, seconds = run(command, env, cwd)
     except FileNotFoundError as problem:
