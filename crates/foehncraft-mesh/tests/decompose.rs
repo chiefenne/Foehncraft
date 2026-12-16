@@ -131,6 +131,7 @@ fn periodic_meshes_decompose() {
         a: a.into(),
         b: b.into(),
         translation: None,
+        rotation: None,
     };
     for (kind, perturb) in [(Kind::Hex, 0.0), (Kind::Poly, 0.15), (Kind::Tet, 0.0)] {
         let mut s = BoxSpec::new(kind, 3, [8, 6, 4]);

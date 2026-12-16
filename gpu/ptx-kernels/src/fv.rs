@@ -35,6 +35,7 @@ unsafe fn topo<'a>(
             cell_faces: sl(cell_faces, ne),
             n_interior: ni,
             periodic: ni,
+            turn: &[],
         }
     }
 }
@@ -208,6 +209,7 @@ pub unsafe extern "gpu-kernel" fn fv_faces(
                 cell_faces: &[],
                 n_interior: ni,
                 periodic: ni,
+                turn: &[],
             },
             bc: Boundary {
                 a: sl(bc_a, nf - ni),

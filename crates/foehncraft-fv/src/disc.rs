@@ -171,6 +171,10 @@ pub struct Discretisation {
     pub shift: Soa3,
     /// Partner face per periodic face.
     pub partner: Vec<u32>,
+    /// Rotation matrix per periodic face of a turned pair, nine entries
+    /// each, row by row (`foehncraft_mesh::Periodic::turn`); empty when no
+    /// pair is turned.
+    pub turn: Vec<f64>,
 }
 
 /// Inverse of a symmetric 3×3 matrix by the adjugate, `None` when it is
@@ -449,6 +453,16 @@ impl Discretisation {
                 .as_ref()
                 .map(|p| p.partner.clone())
                 .unwrap_or_default(),
+            turn: mesh
+                .periodic
+                .as_ref()
+                .map(|p| {
+                    p.turn
+                        .iter()
+                        .flat_map(|r| r.iter().flatten().copied())
+                        .collect()
+                })
+                .unwrap_or_default(),
         })
     }
 
@@ -477,6 +491,7 @@ impl Discretisation {
             cell_faces: &self.cell_faces,
             n_interior: self.n_interior,
             periodic: self.periodic,
+            turn: &self.turn,
         }
     }
 

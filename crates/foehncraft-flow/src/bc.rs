@@ -887,7 +887,8 @@ pub enum BoundaryCondition {
     Symmetry,
     /// One of the two side planes of an axisymmetric wedge mesh (D3).
     Wedge,
-    /// Translational periodic pair (D29, D109 (1)).
+    /// Periodic pair (D29, D109 (1)): translated, or turned about an axis
+    /// (the sides of a sector).
     Periodic {
         /// The partner boundary.
         #[serde(default)]
@@ -906,6 +907,20 @@ pub enum BoundaryCondition {
         /// the difference of the area-weighted face centroids.
         #[serde(default)]
         translation: Option<[f64; 3]>,
+        /// Turn from this boundary to its partner (degrees, right-handed
+        /// about `rotation_axis`), for the two sides of a sector: the
+        /// partner is this boundary turned, x_partner = R (x − x₀) + x₀.
+        /// Excludes `translation`; give it on one side of the pair.
+        #[serde(default)]
+        rotation_angle: Option<f64>,
+        /// Direction of the axis of `rotation_angle` (any length; default
+        /// z).
+        #[serde(default)]
+        rotation_axis: Option<[f64; 3]>,
+        /// A point x₀ on the axis of `rotation_angle` (m; default the
+        /// origin).
+        #[serde(default)]
+        rotation_origin: Option<[f64; 3]>,
     },
 }
 
@@ -1823,6 +1838,7 @@ pub fn periodic_pairs(bcs: &BTreeMap<String, BoundaryCondition>) -> Result<Vec<P
         partner: Option<&'a str>,
         drive: Drive,
         translation: Option<[f64; 3]>,
+        rotation: Option<foehncraft_mesh::periodic::Rotation>,
     }
     let mut sides: BTreeMap<&str, Side> = BTreeMap::new();
     for (name, bc) in bcs {
@@ -1831,8 +1847,35 @@ pub fn periodic_pairs(bcs: &BTreeMap<String, BoundaryCondition>) -> Result<Vec<P
             mass_flow,
             pressure_gradient,
             translation,
+            rotation_angle,
+            rotation_axis,
+            rotation_origin,
         } = bc
         {
+            let rotation = match rotation_angle {
+                Some(a) => Some(
+                    foehncraft_mesh::periodic::Rotation::new(
+                        rotation_origin.unwrap_or([0.0; 3]),
+                        rotation_axis.unwrap_or([0.0, 0.0, 1.0]),
+                        *a,
+                    )
+                    .map_err(|e| err(name, e))?,
+                ),
+                None if rotation_axis.is_some() || rotation_origin.is_some() => {
+                    return Err(err(
+                        name,
+                        "`rotation_axis` and `rotation_origin` need `rotation_angle` (degrees)"
+                            .into(),
+                    ));
+                }
+                None => None,
+            };
+            if rotation.is_some() && translation.is_some() {
+                return Err(err(
+                    name,
+                    "give `translation` or `rotation_angle`, not both".into(),
+                ));
+            }
             let drive = match (mass_flow, pressure_gradient) {
                 (Some(_), Some(_)) => {
                     return Err(err(
@@ -1855,6 +1898,7 @@ pub fn periodic_pairs(bcs: &BTreeMap<String, BoundaryCondition>) -> Result<Vec<P
                     partner: partner.as_deref(),
                     drive,
                     translation: *translation,
+                    rotation,
                 },
             );
         }
@@ -1933,20 +1977,51 @@ pub fn periodic_pairs(bcs: &BTreeMap<String, BoundaryCondition>) -> Result<Vec<P
                 format!("`translation` is given on both `{name}` and `{partner}`: give it on one"),
             ));
         }
-        // side a: the one with the driving (else with the translation,
-        // else this one, the first in name order)
-        let swap = o.drive != Drive::None || (s.drive == Drive::None && o.translation.is_some());
+        let (sr, or) = (s.rotation.is_some(), o.rotation.is_some());
+        if sr && or {
+            return Err(err(
+                name,
+                format!(
+                    "`rotation_angle` is given on both `{name}` and `{partner}`: give it on one"
+                ),
+            ));
+        }
+        if (sr && o.translation.is_some()) || (or && s.translation.is_some()) {
+            return Err(err(
+                name,
+                format!(
+                    "the pair `{name}`–`{partner}` has a translation on one side and a rotation \
+                     on the other: give one of them, on one side"
+                ),
+            ));
+        }
+        if (sr || or) && (s.drive != Drive::None || o.drive != Drive::None) {
+            return Err(err(
+                name,
+                format!(
+                    "the turned pair `{name}`–`{partner}` cannot take `mass_flow` or \
+                     `pressure_gradient` (they drive the flow along a translation); drive a \
+                     sector through its inlets and outlets"
+                ),
+            ));
+        }
+        // side a: the one with the driving (else with the translation or
+        // the rotation, else this one, the first in name order)
+        let swap =
+            o.drive != Drive::None || (s.drive == Drive::None && (o.translation.is_some() || or));
         let (a, b, sa, sb) = if swap {
             (partner, name, o, s)
         } else {
             (name, partner, s, o)
         };
         let translation = sa.translation.or(sb.translation.map(|t| t.map(|v| -v)));
+        let rotation = sa.rotation.or(sb.rotation.map(|r| r.inverse()));
         out.push(PeriodicCase {
             spec: foehncraft_mesh::periodic::PairSpec {
                 a: a.to_string(),
                 b: b.to_string(),
                 translation,
+                rotation,
             },
             drive: sa.drive,
         });
@@ -2026,7 +2101,12 @@ pub fn check<'a>(
         // an inlet or an outlet, such as the sides of a channel)
         let driven =
             pairs.iter().any(|p| p.drive != Drive::None) || bcs.values().any(|b| b.is_open());
-        for pc in pairs.iter().filter(|p| p.drive == Drive::None && !driven) {
+        // (a turned pair, the sides of a sector, carries the swirl of its
+        // walls round the axis: no driving through it is expected)
+        for pc in pairs
+            .iter()
+            .filter(|p| p.drive == Drive::None && !driven && p.spec.rotation.is_none())
+        {
             push(
                 Level::Warning,
                 diag::BC_PERIODIC_UNDRIVEN,
@@ -2815,7 +2895,12 @@ pub fn arrays<'a>(
             let l = norm(t);
             a.drives.push(PeriodicDrive {
                 drive,
-                direction: [t[0] / l, t[1] / l, t[2] / l],
+                // (a turned pair has no translation and takes no driving)
+                direction: if l > 0.0 {
+                    [t[0] / l, t[1] / l, t[2] / l]
+                } else {
+                    [0.0; 3]
+                },
                 b_faces: pair.b_faces.clone(),
             });
         }

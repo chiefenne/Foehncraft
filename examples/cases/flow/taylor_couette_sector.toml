@@ -1,0 +1,94 @@
+# Laminar Taylor-Couette flow in a 45 degree sector whose two sides are a
+# turned periodic pair (D29).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/taylor_couette_sector.toml
+#
+# The gap between a cylinder of radius 0.05 m turning at 10 rad/s about the
+# x axis and a fixed outer cylinder of radius 0.10 m, as a sector of 45
+# degrees (six cells in the angle) with symmetry planes at both ends in x.
+# Re = w r1 (r2 - r1) / nu = 50. The exact solution is u_theta = A r + B/r
+# with the pressure of dp/dr = rho u_theta^2 / r.
+#
+# The swirl leaves the sector through `zmax` and comes back through `zmin`
+# turned by 45 degrees: the solver turns the velocity, the velocity
+# gradient and the pressure gradient of the cell across the pair into the
+# frame of the face. Without the turn the swirl would enter `zmin` pointing
+# 45 degrees off the circle. The sweep over three refinement levels checks
+# the order.
+#
+# A passive scalar between the cylinders (1 at the inner one, 0 at the
+# outer one) checks the turned scalar gradients: it is carried round the
+# axis and conducts radially, theta = ln(r/r2)/ln(r1/r2).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [0.0, 0.05, 0.0]
+upper = [0.01, 0.10, 1.0]
+cells = [2, 16, 6]
+wedge = 45.0           # a sector of 45 degrees about the x axis
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+viscosity = 5e-4
+pressure_values = "gauge"
+
+[constants]
+spin = 10.0
+
+[flow]
+convection = true
+
+[scalars.theta]
+diffusivity = 1e-3
+exact = "log(sqrt(y^2 + z^2) / 0.10) / log(0.05 / 0.10)"
+
+[boundary.ymin]
+type = "wall"
+velocity = [0.0, "-spin * z", "spin * y"]
+[boundary.ymin.scalar.theta]
+value = 1.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.scalar.theta]
+value = 0.0
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "symmetry"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+rotation_angle = 45.0      # degrees, right-handed about the axis
+rotation_axis = [1.0, 0.0, 0.0]
+rotation_origin = [0.0, 0.0, 0.0]
+[boundary.zmax]
+type = "periodic"
+
+[solver]
+tolerance = 1e-10
+max_iterations = 3000
+
+[solver.momentum]
+relaxation = 0.98
+
+[analytic]
+type = "taylor-couette"
+inner_radius = 0.05
+outer_radius = 0.10
+inner_omega = 10.0
+axis = [1.0, 0.0, 0.0]
+
+[verification]
+levels = [0, 1, 2]
+expected_order = [1.8, 2.6]
+require_convergence = true
+
+[output]
+vtkhdf = false
+wall_csv = false

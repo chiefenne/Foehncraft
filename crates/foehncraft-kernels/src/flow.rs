@@ -253,10 +253,24 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
         let mut b = [T::ZERO; 3];
         if f < t.n_interior {
             let n = ld(t.neighbour, f) as usize;
-            let gn = inp.grad.at(n);
+            // across a turned periodic face (D29) the neighbour's velocity
+            // and gradient turned into the frame of the face
+            let turn = crate::fv::turn_of::<T>(f, t);
+            let gn = match &turn {
+                Some(r) => crate::fv::turn_tensor(r, inp.grad.at(n)),
+                None => inp.grad.at(n),
+            };
             let xc_n = crate::fv::neighbour_centroid(f, n, t, &g.cell_centroid, &g.shift);
             let rn = sub(xf, xc_n);
-            let psi_n = inp.psi.at(n);
+            let psi_n = match &turn {
+                // the components mix: the smallest limiter of the three
+                Some(_) => {
+                    let q = inp.psi.at(n);
+                    let m = q[0].min_of(q[1]).min_of(q[2]);
+                    [m, m, m]
+                }
+                None => inp.psi.at(n),
+            };
             let w = ld(g.weight, f);
             let wn = T::ONE - w;
             // skewness: x_f − x_m, x_m the midpoint of P–N, where the
@@ -275,6 +289,10 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
             ];
             let rw = sub(xf, xw);
             let (up, un) = (inp.uc.at(p), inp.uc.at(n));
+            let un = match &turn {
+                Some(r) => crate::fv::turn_vector(r, un),
+                None => un,
+            };
             let central = if inp.face_central.is_empty() {
                 inp.central
             } else {
@@ -337,6 +355,17 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
                         jj += 1;
                     }
                     b[i] -= mu * t;
+                    i += 1;
+                }
+            }
+            if let Some(r) = &turn {
+                // the implicit part takes u_N per component; the turned
+                // rest c_N (R u_N − u_N) is deferred
+                let u0 = inp.u.at(n);
+                let ut = crate::fv::turn_vector(r, u0);
+                let mut i = 0;
+                while i < 3 {
+                    b[i] += (mm - dd) * (ut[i] - u0[i]);
                     i += 1;
                 }
             }
@@ -865,8 +894,15 @@ pub unsafe fn face_mass_flux<T: Real>(f: usize, inp: &FluxInputs<T>) -> T {
         if f < t.n_interior {
             let n = ld(t.neighbour, f) as usize;
             let xn = crate::fv::neighbour_centroid(f, n, t, &g.cell_centroid, &g.shift);
-            let un = inp.u.at(n);
-            let gn = inp.grad.at(n);
+            // turned into the frame of a turned periodic face (D29)
+            let turn = crate::fv::turn_of::<T>(f, t);
+            let (un, gn) = match &turn {
+                Some(r) => (
+                    crate::fv::turn_vector(r, inp.u.at(n)),
+                    crate::fv::turn_tensor(r, inp.grad.at(n)),
+                ),
+                None => (inp.u.at(n), inp.grad.at(n)),
+            };
             let w = ld(g.weight, f);
             let wn = T::ONE - w;
             // linear interpolation to the point x_w of the line P–N, then
@@ -887,6 +923,12 @@ pub unsafe fn face_mass_flux<T: Real>(f: usize, inp: &FluxInputs<T>) -> T {
                 ];
                 uf[i] = if inp.bounded {
                     let (sp, sn) = (inp.psi.at(p), inp.psi.at(n));
+                    let sn = if turn.is_some() {
+                        let m = sn[0].min_of(sn[1]).min_of(sn[2]);
+                        [m, m, m]
+                    } else {
+                        sn
+                    };
                     let rn = sub(xf, xn);
                     w * (up[i] + sp[i] * dot(gp[i], rp)) + wn * (un[i] + sn[i] * dot(gn[i], rn))
                 } else {
@@ -894,7 +936,10 @@ pub unsafe fn face_mass_flux<T: Real>(f: usize, inp: &FluxInputs<T>) -> T {
                 };
                 i += 1;
             }
-            let gpn = inp.grad_p.at(n);
+            let gpn = match &turn {
+                Some(r) => crate::fv::turn_vector(r, inp.grad_p.at(n)),
+                None => inp.grad_p.at(n),
+            };
             let gpf = [
                 w * gpp[0] + wn * gpn[0],
                 w * gpp[1] + wn * gpn[1],
@@ -907,6 +952,10 @@ pub unsafe fn face_mass_flux<T: Real>(f: usize, inp: &FluxInputs<T>) -> T {
             } else {
                 // D-weighted: (w D_P (∇p − B)_P + (1 − w) D_N (∇p − B)_N)/D̄
                 let (bp, bn) = (inp.body.at(p), inp.body.at(n));
+                let bn = match &turn {
+                    Some(r) => crate::fv::turn_vector(r, bn),
+                    None => bn,
+                };
                 // (the plain interpolated flux has D = 0: the weights w)
                 let (dp, dn, df) = if df > T::ZERO {
                     (w * ld(inp.d, p), wn * ld(inp.d, n), df)
@@ -1355,6 +1404,8 @@ pub unsafe fn momentum_operator<T: Real>(c: usize, inp: &OperatorInputs<T>) -> [
                 } else {
                     ld(t.neighbour, f) as usize
                 };
+                // (on a turned periodic face, D29, `bf` holds the turned
+                // rest c_N (R u_N − u_N) of the velocity it was built with)
                 let uo = inp.u.at(o);
                 while i < 3 {
                     if is_nb {
@@ -1487,7 +1538,10 @@ pub unsafe fn delta_flux<T: Real>(
         let dp = delta.at(p);
         if f < topo.n_interior {
             let n = ld(topo.neighbour, f) as usize;
-            let dn = delta.at(n);
+            let dn = match crate::fv::turn_of::<T>(f, topo) {
+                Some(r) => crate::fv::turn_vector(&r, delta.at(n)),
+                None => delta.at(n),
+            };
             let w = ld(geo.weight, f);
             let wn = T::ONE - w;
             let df = [
@@ -1630,6 +1684,7 @@ mod blend {
             cell_faces: &[],
             n_interior: 1,
             periodic: 1,
+            turn: &[],
         };
         let z2 = [0.0; 2];
         let cx = [0.0, 1.0];

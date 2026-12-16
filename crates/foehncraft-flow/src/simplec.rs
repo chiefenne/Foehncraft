@@ -3180,11 +3180,7 @@ impl Flow {
         let f = self.f;
         // (swirl in a wedge: the turned image on the wedge planes, D469)
         let gub = self.gradient_ub();
-        for i in 0..3 {
-            let (u, ub) = (f.u.all()[i], gub.all()[i]);
-            self.dev
-                .gradient(Lsq::Velocity, u, Mask::Velocity, ub, f.grad_u[i])?;
-        }
+        self.dev.velocity_gradient(f.u, gub, f.grad_u)?;
         self.dev
             .gradient(Lsq::Pressure, f.p, Mask::Pressure, f.pb, f.grad_p)?;
         if let Some(v) = self.vof.as_deref() {

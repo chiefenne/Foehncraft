@@ -673,6 +673,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   axisymmetric wedges (also with swirl, D469, and revolved from a 2D file
   mesh by `[mesh] wedge`), periodic pairs driven by a mass flow or a pressure
   gradient or, beside an inlet and an outlet, as the sides of a channel,
+  turned periodic pairs for one sector of a part that repeats round an
+  axis (`rotation_angle`, D29: steady laminar flow and passive scalars,
+  second order on Taylor–Couette flow in 45°, [gallery
+  425](gallery/boundary-conditions.md#periodic-sector)),
   inlet profiles from tables, backflow handling, convective
   outlets. Pressure values are absolute static pressures (case format
   0.7, gauge optional): every fluid part takes its operating pressure

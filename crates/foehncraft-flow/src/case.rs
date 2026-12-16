@@ -2840,20 +2840,107 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
         let pd = mesh.periodic.as_ref().expect("paired");
         for p in &pd.pairs {
             let t = p.translation;
-            let _ = write!(
-                desc,
-                "; periodic {}–{} ({} face pairs, translation ({:.6e}, {:.6e}, {:.6e}) m)",
-                p.a,
-                p.b,
-                p.a_faces.len(),
-                t[0],
-                t[1],
-                t[2]
-            );
+            match &p.rotation {
+                Some(r) => {
+                    let _ = write!(
+                        desc,
+                        "; periodic {}–{} ({} face pairs, turned by {}° about the axis \
+                         ({:.6e}, {:.6e}, {:.6e}) through ({:.6e}, {:.6e}, {:.6e}) m)",
+                        p.a,
+                        p.b,
+                        p.a_faces.len(),
+                        r.angle_deg,
+                        r.axis[0],
+                        r.axis[1],
+                        r.axis[2],
+                        r.origin[0],
+                        r.origin[1],
+                        r.origin[2]
+                    );
+                }
+                None => {
+                    let _ = write!(
+                        desc,
+                        "; periodic {}–{} ({} face pairs, translation ({:.6e}, {:.6e}, {:.6e}) m)",
+                        p.a,
+                        p.b,
+                        p.a_faces.len(),
+                        t[0],
+                        t[1],
+                        t[2]
+                    );
+                }
+            }
+        }
+        if let Some(p) = pd.pairs.iter().find(|p| p.rotation.is_some())
+            && let Some(what) = turned_pair_unsupported(case)
+        {
+            return Err(diag::err(
+                diag::Diagnostic::new(
+                    diag::BC_PERIODIC,
+                    format!(
+                        "the turned periodic pair `{}`–`{}` runs with steady laminar \
+                         incompressible flow and passive scalars on the CPU; this case has {what} \
+                         (not in this version)",
+                        p.a, p.b
+                    ),
+                )
+                .key(format!("boundary.{}", p.a)),
+            ));
         }
     }
     let geo = Geometry::compute(&mesh);
     Ok((mesh, geo, desc))
+}
+
+/// What a case with a turned periodic pair (the sides of a sector, D29)
+/// has that the turned pair does not run with yet, or `None`. The solver
+/// turns the neighbour's velocity, velocity gradient, pressure gradient and
+/// scalar gradients across the pair in the face kernels of steady laminar
+/// incompressible flow; the rest is refused by name until a case checks
+/// it.
+fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
+    use crate::simplec::Algorithm;
+    let alg = case.solver.algorithm;
+    Some(if case.time.is_some() {
+        "a `[time]` table (a transient run)"
+    } else if matches!(alg, Some(Algorithm::Coupled | Algorithm::Piso)) {
+        "the coupled or the PISO algorithm"
+    } else if case.run.backend != "cpu" {
+        "a GPU backend"
+    } else if case.run.rank_count > 1 {
+        "ranks"
+    } else if !case.turbulence.is_laminar() {
+        "a turbulence model"
+    } else if case.energy.is_some() || !case.boundary_energy.is_empty() {
+        "`[energy]`"
+    } else if !case.regions.is_empty() {
+        "solid regions"
+    } else if case.les.is_some() {
+        "large-eddy simulation"
+    } else if !case.vof.phase.is_empty() {
+        "`[vof]`"
+    } else if !case.two_fluid.is_empty() {
+        "`[two_fluid]`"
+    } else if !case.spray.is_empty() {
+        "a spray"
+    } else if case.species.is_some() || case.chemistry.is_some() {
+        "species or chemistry"
+    } else if case.radiation.is_some() {
+        "radiation"
+    } else if case.gravity.is_some() {
+        "gravity"
+    } else if !case.immersed.is_empty() {
+        "immersed bodies"
+    } else if !case.mrf.is_empty() || !case.sliding.is_empty() {
+        "rotating zones or sliding interfaces"
+    } else if case.mesh_motion.is_some() || case.engine.is_some() || !case.bodies.is_empty() {
+        "a moving mesh"
+    } else if case.fog.is_some() || case.circuits.is_some() || case.bed.is_some() {
+        "fog, circuits or a bed"
+    } else {
+        return None;
+    })
 }
 
 pub(crate) fn dimension(case: &FlowCase) -> u8 {
@@ -5475,6 +5562,8 @@ pub(crate) fn error_norms(
         per.pairs
             .iter()
             .zip(&fl.periodic_force)
+            // (a turned pair takes no driving)
+            .filter(|(pair, _)| pair.rotation.is_none())
             .map(|(pair, &b)| {
                 let l = norm(pair.translation);
                 (pair.translation.map(|t| t / l), b)

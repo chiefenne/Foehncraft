@@ -175,6 +175,62 @@ python3 -m tools.plot.periodic_chart docs/figures/gallery/periodic.svg \
 
 ---
 
+<a id="periodic-sector"></a>
+## 425. A sector with turned periodic sides: Taylor–Couette flow in 45°
+
+<img src="../figures/gallery/periodic_sector.png" alt="Left: the cross-section of a 45 degree sector of the gap between two cylinders, coloured by the swirl speed from 0.5 m/s at the turning inner cylinder to zero at the outer one, with the velocity vectors of the cells next to the two periodic sides zmin and zmax. Right: the relative L2 errors of the velocity and of a passive scalar against the exact solutions on three meshes, falling at second order with the turned pair and stalling at 9 to 12 percent (velocity) when the turn is switched off" width="1210" height="484">
+
+**One sector instead of the whole ring.** A machine that repeats itself
+round an axis (a fan, a pump, a burner with eight nozzles, a tube bundle
+in a ring) needs only one sector, with its two cut planes as a periodic
+pair that is turned instead of translated. `taylor_couette_sector.toml`
+is the gap between a cylinder turning at 10 rad/s and a fixed one, as a
+45° sector about the x axis:
+
+```toml
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+rotation_angle = 45.0             # degrees, right-handed about the axis
+rotation_axis = [1.0, 0.0, 0.0]   # default [0, 0, 1]
+rotation_origin = [0.0, 0.0, 0.0] # a point on the axis, default the origin
+[boundary.zmax]
+type = "periodic"
+```
+
+The faces of `zmin` turned by 45° about the axis land on those of `zmax`
+and are matched face for face (within 10⁻⁶ of the face size). The swirl
+that leaves the sector through `zmax` comes back through `zmin` turned:
+across the pair the solver sees the neighbour's velocity, its velocity
+gradient and its pressure gradient turned into the frame of the face
+(R u_N, R ∇u_N Rᵀ, R ∇p_N), in the momentum fluxes, the Rhie–Chow face
+flux, the least-squares gradients and the scalar fluxes. The velocity
+couples to its neighbour per component in the matrix and the turned rest
+c_N (R u_N − u_N) is a deferred source, exact at convergence.
+
+Against the exact solution u_θ = A r + B/r the velocity error falls from
+7.3·10⁻³ to 1.5·10⁻³ and 3.2·10⁻⁴ on 192, 1 536 and 12 288 cells (order
+2.30 and 2.22; the 1° wedge `taylor_couette_wedge` has 6.8·10⁻³ on the
+coarse mesh), and a passive scalar held at 1 and 0 on the cylinders,
+θ = ln(r/r₂)/ln(r₁/r₂), at order 2.00 and 2.00. Switched off (the
+neighbour's vectors taken as across a translated pair) the swirl enters
+`zmin` 45° off the circle and the velocity error stays at 9 to 12 %: the
+dashed lines of the right panel, measured once that way.
+
+Steady laminar incompressible flow and passive scalars, on the CPU. A turned pair takes no `mass_flow` or `pressure_gradient`; the rest
+(a turbulence model, a transient run, energy, rotating zones, ranks, a
+GPU, …) is refused by
+name with BC030 until it is checked.
+
+```
+target/release/foehn flow examples/cases/flow/taylor_couette_sector.toml --out output/sector --set output.vtkhdf=true
+python3 -m tools.plot.periodic_sector output/sector docs/figures/gallery/periodic_sector.png
+```
+
+[↑ back to top](#boundary-conditions-of-the-flow-solver)
+
+---
+
 <a id="absolute-pressure"></a>
 ## 220. Absolute pressures: two fluids at 1 bar and 1.5 bar
 
