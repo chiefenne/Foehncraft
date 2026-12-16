@@ -55,6 +55,10 @@ particle_step
 radiation_transport
 chemistry_react
 motion_nodes motion_faces motion_cells
+mgr_gather mgr_fine_gather mgr_block_differ mgr_diagonal mgr_spmv mgr_gershgorin
+mgr_quotient mgr_divide mgr_inverse mgr_block_sum mgr_block_max mgr_sa_check
+mgr_rd_check mgr_filtered mgr_product mgr_sa_prolongator mgr_rd_interpolation
+mgr_rd_restriction mgr_sell_fill_f32 mgr_sell_fill_f64
 """.split()
 
 

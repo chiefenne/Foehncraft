@@ -10,6 +10,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | amd-gpu | [Run on an AMD GPU (HIP): build, check, compare with the CPU](#amd-gpu) |
 | 416 | [Check the multigrid setup against main: same bits, setup time](#multigrid-setup-check) |
 | 418 | [Refresh the multigrid values instead of a full setup, and check it](#multigrid-refresh-check) |
+| 423 | [Check the multigrid refresh on the GPU: device = host, time per cell](#gpu-multigrid-refresh-check) |
 
 ---
 
@@ -285,5 +286,54 @@ on all threads. With `--gpu` the
 first step names the GPU that CUDA_VISIBLE_DEVICES selects, and the GPU
 lines print the stage A targets of D498. The output of every step is in
 `target/multigrid-refresh-check/`.
+
+[↑ back to top](#gpu-runs)
+
+---
+
+<a id="gpu-multigrid-refresh-check"></a>
+## 423. Check the multigrid refresh on the GPU: device = host, time per cell
+
+Since #423 the value refresh of a multigrid hierarchy (`[solver]
+multigrid_refresh = "values"`, the default) runs on kernel entries that
+the CPU runs on the host and a GPU on the device (D498 stage B,
+[gallery 423](../gallery/benchmarks.md#gpu-multigrid-refresh)). Nothing
+changes in a case file: a run on `--backend cuda` or `hip` refreshes on
+the GPU, and the run report says so:
+
+```
+  * Multigrid setup            ... s
+      of which refreshes: 19 of 20 setups (19 on the device)
+```
+
+A full setup (the first one, a new pattern, drifted strong connections)
+still runs on the host. To compare, `FOEHNCRAFT_MULTIGRID_REFRESH_ON_HOST=1`
+makes a GPU run refresh on the host instead; both give the same bits.
+
+One command checks it against main:
+
+```
+python3 tools/check/gpu_multigrid_refresh.py                  # CPU, any machine
+CUDA_VISIBLE_DEVICES=GPU-... python3 tools/check/gpu_multigrid_refresh.py --gpu   # also on an NVIDIA GPU (UUID from nvidia-smi -L)
+python3 tools/check/gpu_multigrid_refresh.py --only cylinder  # the builds, then the chosen steps
+```
+
+It builds the PTX and AMD kernels and runs the R10 checks on them (no
+fused multiply-adds, IEEE division), builds this checkout and a reference
+(the commit where the branch leaves `origin/main`, or `--reference REV`),
+runs the multigrid unit tests, the device-equals-host test and the ranks
+test, and runs the cavity, the cylinder and the laptop heat pipe with the
+reference and with this checkout: setup seconds, time per cell and inner
+iterations (at most 10 % more than the reference). With `--gpu` each case
+also runs on the GPU three times: the reference (refresh on the host),
+this checkout (every refresh must be counted "on the device") and this
+checkout with the refresh on the host, whose files must be the same bit
+for bit; the device line prints the stage B target of D498 (RTX 2080:
+cavity 200, cylinder 600, heat pipe 1900 ns per cell and iteration). The
+heat pipe then runs to convergence (outer iterations within 10 %, thermal
+resistance within 0.5 %), a restart must continue bit for bit, and the
+cylinder must give the same bits on one and all threads and on one, two
+and three ranks. The output of every step is in
+`target/gpu-multigrid-refresh-check/`.
 
 [↑ back to top](#gpu-runs)

@@ -11,6 +11,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 393b | [The benchmark suite and its results table](#bench-suite) | 7 | whole-solver timing on a size ladder, check value, results from many machines |
 | 416 | [A faster multigrid setup with the same bits](#multigrid-setup-a0) | 22 | host setup in parallel, hierarchy bit for bit that of 2.2.0, step A0 towards the setup on the GPU |
 | 418 | [Keep the structure, refresh the values: multigrid setup stage A](#multigrid-refresh-a) | 22 | `[solver] multigrid_refresh = "values"`: aggregates, splitting and product patterns kept, values recomputed; the default since #422 |
+| 423 | [The multigrid refresh on kernel entries: the matrix stays on the GPU](#gpu-multigrid-refresh) | 22 | the value refresh as single-source kernels on CPU, CUDA and HIP; device refresh = host refresh bit for bit, step B towards the setup on the GPU |
 
 ---
 
@@ -292,5 +293,66 @@ setup still runs on the host, so the balance differs there: on an RTX
 | Machine | Intel Xeon, 4 virtual cores (shared cloud machine), 2026-12-15; GPU: AMD Threadripper 2950X with an NVIDIA RTX 2080 (maintainer), 2026-12-15 |
 | Check | `python3 tools/check/multigrid_value_refresh.py` (`--gpu` with an NVIDIA GPU), [recipe 418](../recipes/gpu.md#multigrid-refresh-check) |
 | Chart | `python3 tools/bench/multigrid_refresh_chart.py` |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+---
+
+<a id="gpu-multigrid-refresh"></a>
+## 423. The multigrid refresh on kernel entries: the matrix stays on the GPU
+
+<img src="../figures/gallery/multigrid_refresh_kernels.svg" alt="Seconds of multigrid setup in three runs on the CPU, host refresh of #422 against the kernel entries: cavity 4.10 to 4.53 s, cylinder 1.08 to 0.97 s, heat pipe 14.48 to 13.67 s" width="720" height="360">
+
+Stage A ([418](#multigrid-refresh-a)) keeps the structure of a multigrid
+hierarchy and refreshes only its values, but on a GPU it still did that on
+the host: the matrix went down, the hierarchy came back up. Stage B of the
+GPU multigrid setup plan (D498 in the [requirements](../requirements.md))
+writes the refresh as 18 single-source kernel entries
+(`foehncraft_kernels::amg_refresh`): the filtered matrix, the smoothed
+prolongator and the Galerkin products as row gathers on the patterns of
+the last full setup (each column found by a galloping search in its row,
+no lists of triple products), the strength checks that send a drifted
+level back to a full setup, the Gershgorin bound and the power iterations
+of λ_max with sums in fixed blocks of 256. The CPU runs the bodies on the
+host in parallel loops; CUDA and HIP run them as entries `mgr_*` of the
+PTX module and the AMD code objects. A GPU run uploads the plan of each
+hierarchy slot once after its full setup, gathers the fine values from the
+assembled matrix on the device and fills the stored hierarchy in place
+(entries `mgr_sell_fill_f32/f64`, into the precision of the cycle); only
+the drift counts, the block sums and the coarsest matrix (at most a few
+hundred rows, inverted on the host) leave the device. The full setup stays
+on the host.
+
+The refresh on the device gives the bits of the same refresh on the host:
+the check runs each GPU case once more with
+`FOEHNCRAFT_MULTIGRID_REFRESH_ON_HOST=1` and compares the files. Against
+#422 the λ_max dot products now sum in blocks instead of exactly, so
+`values` runs differ from #422 at rounding; the inner iterations of the
+three cases below came out the same. `full` still gives the bits of 2.2.
+
+On the CPU the refresh first ran 2 to 3 times slower than stage A's host
+code: the product entry searched every column in its row. The host now
+finds the columns in a position map (the same terms in the same order, so
+the same bits; a test checks the entry against it) and keeps the arrays of
+its plan between refreshes; a refresh of 262 k cells now takes 0.37 s
+(reduction, #422 0.48 s) and 0.12 s (aggregation, 0.19 s). The chart is
+the "Multigrid setup" row of whole runs: the cavity (one full setup and
+two refreshes) pays once for building the host arrays; the cylinder and
+the heat pipe, which refresh often, gain. Run to convergence, the heat
+pipe needs the same 405 outer iterations, gives the same thermal
+resistance and spends 24 % less time in the multigrid setup. The check
+script passed all 26 steps in the cloud.
+
+| | |
+|---|---|
+| Cases | `flow/cavity_poly3d_gpu.toml` (30 iterations), `flow/cylinder_re100_gpu.toml` (200 steps), `examples/applications/laptop_heat_pipe/case.toml` (level 1, 60 iterations) |
+| CPU, 4 threads | setup #422 → B: cavity 4.10 → 4.53 s, cylinder 1.08 → 0.97 s, heat pipe 14.48 → 13.67 s; time per cell and iteration 1384 → 1378, 4145 → 4153, 10195 → 10370 ns (one run each on a shared machine); inner iterations equal (pressure 131, 8041, 3616; energy 555) |
+| Heat pipe to convergence | 405 → 405 outer iterations, R_th 0.6889 K/W with both; setup 92.1 → 69.9 s (442 of 457 setups refreshed), 10254 → 9503 ns per cell and iteration |
+| Bit for bit | 1 and all threads, 1, 2 and 3 ranks; restarts of a conjugate case and the cylinder; device path = host path (unit test on the host device; on the GPU in the `--gpu` check) |
+| GPU, RTX 2080 (`--gpu`, 16 host threads), #422 → B | ns per cell and iteration, setup per run: cavity 278 → 290 (setup 4.04 → 4.38 s), cylinder 627 → 558 (1.95 → 0.55 s), heat pipe 60 iterations 3423 → 2796 (16.6 → 12.1 s), heat pipe to convergence 2879 → 2188 (setup 85.3 → 52.1 s, 405 → 405 outer iterations, same thermal resistance); the device refresh and the same refresh on the host have identical inner iteration counts |
+| Targets of D498 B | cavity 200 (not met: 290), cylinder 600 (met: 558), heat pipe 1900 (not met: 2796, 2188 to convergence); the cavity setup is the full setup on the host, a refresh saves little there |
+| Machine | Intel Xeon, 4 virtual cores (shared cloud machine), 2026-12-16 |
+| Check | `python3 tools/check/gpu_multigrid_refresh.py` (`--gpu` with an NVIDIA GPU), [recipe 423](../recipes/gpu.md#gpu-multigrid-refresh-check) |
+| Chart | `python3 tools/bench/multigrid_refresh_kernels_chart.py` |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

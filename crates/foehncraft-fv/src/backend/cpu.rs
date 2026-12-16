@@ -989,3 +989,121 @@ pub fn diagonal_inverse(d: &Discretisation, val: &[f64]) -> Vec<f64> {
         .map(|c| 1.0 / val[d.sell.pos(c, 0)])
         .collect()
 }
+
+/// The host as a device of the multigrid refresh (D498 stage B): arrays in
+/// host memory, the entries of `foehncraft_kernels::amg_refresh` run in
+/// parallel loops on the current thread pool. Every index is written by
+/// one body, so the result does not depend on the threads (D31) and is
+/// that of a GPU executor running the same entries.
+#[derive(Debug, Default)]
+pub struct HostDevice {
+    f64s: Vec<Box<[f64]>>,
+    u32s: Vec<Box<[u32]>>,
+}
+
+impl crate::amg::device::MgDevice for HostDevice {
+    fn mg_launch<K: foehncraft_kernels::entry::Entry>(
+        &mut self,
+        n: usize,
+        a: &K::Args,
+    ) -> anyhow::Result<()> {
+        const CHUNK: usize = 512;
+        let task = |ch: usize| {
+            for i in ch * CHUNK..((ch + 1) * CHUNK).min(n) {
+                // SAFETY: i < n; the refresh driver builds the argument
+                // block from arrays of this device sized for the launch,
+                // with outputs distinct from inputs.
+                unsafe { K::run(i, a) }
+            }
+        };
+        if n <= CHUNK {
+            (0..n.div_ceil(CHUNK)).for_each(task);
+        } else {
+            (0..n.div_ceil(CHUNK)).into_par_iter().for_each(task);
+        }
+        Ok(())
+    }
+
+    fn mg_product(
+        &mut self,
+        n: usize,
+        a: &foehncraft_kernels::amg_refresh::ProductArgs,
+    ) -> anyhow::Result<()> {
+        use foehncraft_kernels::amg_refresh::{NONE, product_row_with};
+        const CHUNK: usize = 512;
+        // SAFETY: the column array of B is an array of this device.
+        let cols = unsafe { a.b.col.get() };
+        let n_cols = cols.iter().max().map_or(0, |&c| c as usize + 1);
+        (0..n.div_ceil(CHUNK)).into_par_iter().for_each_init(
+            || vec![NONE; n_cols],
+            |pos, ch| {
+                for i in ch * CHUNK..((ch + 1) * CHUNK).min(n) {
+                    // SAFETY: i < n; the arguments as for the entry
+                    // `Product`; `pos` has an entry for every column of B.
+                    unsafe { product_row_with(i, a, pos) }
+                }
+            },
+        );
+        Ok(())
+    }
+
+    fn mg_zeros(&mut self, n: usize) -> anyhow::Result<foehncraft_kernels::entry::Raw<f64>> {
+        let b = vec![0.0; n].into_boxed_slice();
+        let r = foehncraft_kernels::entry::Raw::new(b.as_ptr() as u64, n);
+        self.f64s.push(b);
+        Ok(r)
+    }
+
+    fn mg_f64(&mut self, v: &[f64]) -> anyhow::Result<foehncraft_kernels::entry::Raw<f64>> {
+        let b: Box<[f64]> = v.into();
+        let r = foehncraft_kernels::entry::Raw::new(b.as_ptr() as u64, v.len());
+        self.f64s.push(b);
+        Ok(r)
+    }
+
+    fn mg_u32(&mut self, v: &[u32]) -> anyhow::Result<foehncraft_kernels::entry::Raw<u32>> {
+        let b: Box<[u32]> = v.into();
+        let r = foehncraft_kernels::entry::Raw::new(b.as_ptr() as u64, v.len());
+        self.u32s.push(b);
+        Ok(r)
+    }
+
+    fn mg_read(&mut self, r: foehncraft_kernels::entry::Raw<f64>) -> anyhow::Result<Vec<f64>> {
+        anyhow::ensure!(
+            self.owns(r),
+            "multigrid refresh: not an array of this device"
+        );
+        // SAFETY: `r` lies inside an array of this device (checked above),
+        // which no launch writes now.
+        Ok(unsafe { r.get() }.to_vec())
+    }
+
+    fn mg_write(
+        &mut self,
+        r: foehncraft_kernels::entry::Raw<f64>,
+        v: &[f64],
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.owns(r) && v.len() == r.len as usize,
+            "multigrid refresh: not an array of this device"
+        );
+        if !v.is_empty() {
+            // SAFETY: `r` lies inside an array of this device (checked
+            // above) and holds v.len() entries; nothing else uses it now.
+            unsafe { std::slice::from_raw_parts_mut(r.out(), v.len()) }.copy_from_slice(v);
+        }
+        Ok(())
+    }
+}
+
+impl HostDevice {
+    /// Whether `r` lies inside one of the float64 arrays of this device.
+    fn owns(&self, r: foehncraft_kernels::entry::Raw<f64>) -> bool {
+        r.len == 0
+            || self.f64s.iter().any(|b| {
+                let lo = b.as_ptr() as u64;
+                let hi = lo + 8 * b.len() as u64;
+                r.ptr >= lo && r.ptr + 8 * r.len <= hi
+            })
+    }
+}

@@ -35,6 +35,9 @@
 //!   Jacobians, gathered over the inverse stencil (L17 stage A0, D221);
 //! - [`amg`]: the smoothers, transfers and coarse solve of the algebraic
 //!   multigrid V-cycle (stage 3), generic over float32 and float64;
+//! - [`amg_refresh`]: the value refresh of a multigrid hierarchy on the
+//!   structure of its last full setup (D498 stage B): filtered matrix,
+//!   prolongators, restriction, Galerkin products on known patterns, λ_max;
 //! - [`walk`]: the straight walk of a particle or a radiation bundle
 //!   through the cells (D47, D257), resumable on another rank;
 //! - [`radiation`]: Monte Carlo radiation (step 29): Owen-scrambled Sobol
@@ -85,6 +88,7 @@
 
 pub mod adjoint;
 pub mod amg;
+pub mod amg_refresh;
 pub mod beta_pdf;
 pub mod blas;
 pub mod boiling;

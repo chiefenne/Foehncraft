@@ -12,8 +12,8 @@
 
 use anyhow::Context as _;
 use cudarc::driver::{
-    CudaContext, CudaFunction, CudaModule, CudaSlice, CudaStream, DeviceRepr, LaunchConfig,
-    PushKernelArg, ValidAsZeroBits,
+    CudaContext, CudaFunction, CudaModule, CudaSlice, CudaStream, DevicePtr, DeviceRepr,
+    LaunchConfig, PushKernelArg, ValidAsZeroBits,
 };
 use cudarc::nvrtc::Ptx;
 use foehncraft_core::Real;
@@ -299,6 +299,118 @@ macro_rules! with_amg {
             None => anyhow::bail!("no multigrid hierarchy loaded"),
         }
     };
+}
+
+/// One level of a hierarchy refreshed on the device (D498 stage B), for
+/// [`CudaBackend::amg_refill`]: the float64 values of A, P and R on the
+/// patterns of the plan, their sliced-ELL slot maps, the inverse diagonal
+/// and the smoother steps.
+pub(crate) struct Refill {
+    pub(crate) vals: [foehncraft_kernels::entry::Raw<f64>; 3],
+    pub(crate) maps: [foehncraft_kernels::entry::Raw<u32>; 3],
+    pub(crate) dinv: foehncraft_kernels::entry::Raw<f64>,
+    pub(crate) steps: Vec<(f64, f64)>,
+}
+
+/// The argument block of `mgr_sell_fill_*` as a kernel parameter.
+#[repr(transparent)]
+struct FillArg<A>(A);
+// SAFETY: a #[repr(C)] struct of addresses and lengths; the PTX entry takes
+// it by value with the same layout (one definition in foehncraft-kernels).
+unsafe impl<A: Copy> DeviceRepr for FillArg<A> {}
+
+/// The slots `dst` of the stored hierarchy from float64 values (`map`:
+/// the entry of each slot; empty: slot k takes entry k), rounded to the
+/// precision of the hierarchy on the device.
+fn fill<T: DevReal>(
+    s: &Arc<CudaStream>,
+    f: &CudaFunction,
+    src: foehncraft_kernels::entry::Raw<f64>,
+    map: foehncraft_kernels::entry::Raw<u32>,
+    dst: &mut CudaSlice<T>,
+) -> anyhow::Result<()> {
+    let n = dst.len();
+    if n == 0 {
+        return Ok(());
+    }
+    let args = foehncraft_kernels::amg::SellFillArgs::<T> {
+        src,
+        map,
+        dst: foehncraft_kernels::entry::Raw::new(dst.device_ptr(s).0, n),
+    };
+    let n64 = n as u64;
+    let arg = FillArg(args);
+    let mut l = s.launch_builder(f);
+    l.arg(&n64).arg(&arg);
+    // SAFETY: mgr_sell_fill_<T> takes (u64, SellFillArgs<T>); dst holds n
+    // slots, the map (when given) n entries inside src.
+    unsafe { l.launch(cfg(n)) }?;
+    Ok(())
+}
+
+impl<T: DevReal> DevAmg<T> {
+    /// The values of a refresh into this hierarchy, in place; false when
+    /// its levels or sizes do not fit (it was built from another plan).
+    fn refill(
+        &mut self,
+        s: &Arc<CudaStream>,
+        module: &Arc<CudaModule>,
+        levels: &[Refill],
+        coarse_inv: &[f64],
+    ) -> anyhow::Result<bool> {
+        let n = self.coarse_n as usize;
+        let fits = levels.len() == self.levels.len()
+            && coarse_inv.len() == n * n
+            && self.levels.iter().zip(levels).all(|(l, r)| {
+                l.a.val.len() == r.maps[0].len as usize
+                    && l.p.val.len() == r.maps[1].len as usize
+                    && l.r.val.len() == r.maps[2].len as usize
+                    && l.dinv.len() == r.dinv.len as usize
+            });
+        if !fits {
+            return Ok(false);
+        }
+        let name = format!("mgr_sell_fill_{}", T::NAME);
+        let f = module
+            .load_function(&name)
+            .with_context(|| format!("entry point {name} (rebuild the PTX module)"))?;
+        let none = foehncraft_kernels::entry::Raw::EMPTY;
+        for (l, r) in self.levels.iter_mut().zip(levels) {
+            fill(s, &f, r.vals[0], r.maps[0], &mut l.a.val)?;
+            fill(s, &f, r.vals[1], r.maps[1], &mut l.p.val)?;
+            fill(s, &f, r.vals[2], r.maps[2], &mut l.r.val)?;
+            fill(s, &f, r.dinv, none, &mut l.dinv)?;
+            l.steps.clone_from(&r.steps);
+        }
+        if n > 0 {
+            let cv: Vec<T> = coarse_inv.iter().map(|&x| T::from_f64(x)).collect();
+            s.memcpy_htod(&cv, &mut self.coarse_inv)?;
+        }
+        Ok(true)
+    }
+}
+
+impl CudaBackend {
+    /// The values of a refresh on the device into the hierarchy of the
+    /// active slot, in place (D498 stage B); false when there is none or it
+    /// does not fit.
+    pub(crate) fn amg_refill(
+        &mut self,
+        levels: &[Refill],
+        coarse_inv: &[f64],
+    ) -> anyhow::Result<bool> {
+        let (s, m) = (self.stream.clone(), self.module.clone());
+        match self.amg.as_mut() {
+            Some(AmgGpu::F32(a)) => a.refill(&s, &m, levels, coarse_inv),
+            Some(AmgGpu::F64(a)) => a.refill(&s, &m, levels, coarse_inv),
+            None => Ok(false),
+        }
+    }
+
+    /// The active hierarchy slot.
+    pub(crate) fn active_slot(&self) -> usize {
+        self.slot
+    }
 }
 
 fn cfg(n: usize) -> LaunchConfig {

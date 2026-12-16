@@ -393,38 +393,6 @@ fn included(a: &Csr, coarse: &[bool], theta: f64) -> Graph {
     }
 }
 
-/// The restriction of [`restriction`] with a given selection of the C–F
-/// entries (`inc`, from [`included`]): the same sums in the same order.
-fn restriction_on(a: &Csr, diag: &[f64], coarse: &[bool], inc: &Graph) -> Csr {
-    let c_points: Vec<usize> = (0..a.n_rows).filter(|&i| coarse[i]).collect();
-    Csr::build_rows(
-        c_points.len(),
-        a.n_rows,
-        || RowAccumulator::new(a.n_rows),
-        |acc, r, col, val| {
-            let c = c_points[r];
-            acc.add(c as u32, 1.0);
-            let mut sel = inc.row(r).iter().map(|&f| f as usize).peekable();
-            for (f, s) in a.row(c) {
-                while sel.peek().is_some_and(|&x| x < f) {
-                    sel.next();
-                }
-                if sel.peek() != Some(&f) {
-                    continue;
-                }
-                let df = diag[f];
-                acc.add(f as u32, -2.0 * s / df);
-                for (g, v) in a.row(f) {
-                    if !coarse[g] {
-                        acc.add(g as u32, s * v / (df * diag[g]));
-                    }
-                }
-            }
-            acc.drain_sorted(col, val);
-        },
-    )
-}
-
 /// [`drop_small`] and the indices of the entries it keeps.
 fn drop_small_kept(a: &Csr, tol: f64) -> (Csr, Vec<u32>) {
     let kept = drop_small(a, tol);
@@ -446,29 +414,15 @@ fn drop_small_kept(a: &Csr, tol: f64) -> (Csr, Vec<u32>) {
 /// products and of the dropped coarse operator.
 #[derive(Debug, Clone)]
 pub(crate) struct RdLevel {
-    strong: Graph,
-    coarse: Vec<bool>,
-    cidx: Vec<u32>,
-    nc: usize,
-    inc: Graph,
-    ap: Csr,
-    rap: Csr,
+    pub(crate) strong: Graph,
+    pub(crate) coarse: Vec<bool>,
+    pub(crate) inc: Graph,
+    pub(crate) ap: Csr,
+    pub(crate) rap: Csr,
     /// The pattern of the dropped coarse operator and the entries of R A P
     /// it keeps.
-    kept: Csr,
-    keep: Vec<u32>,
-}
-
-/// The entries in which two graphs differ, over the entries of `old`.
-fn graph_drift(new: &Graph, old: &Graph) -> f64 {
-    let as_csr = |g: &Graph| Csr {
-        n_rows: g.len(),
-        n_cols: 0,
-        row_ptr: g.ptr.clone(),
-        col: g.idx.clone(),
-        val: Vec::new(),
-    };
-    super::setup::drift(&as_csr(new), &as_csr(old))
+    pub(crate) kept: Csr,
+    pub(crate) keep: Vec<u32>,
 }
 
 /// Dense inverse of a general matrix (row-major) by Gauss–Jordan
@@ -586,8 +540,6 @@ pub(crate) fn build_on(
                     inc: included(&cur, &coarse, s.restriction_strength),
                     strong: st,
                     coarse: coarse.clone(),
-                    cidx,
-                    nc,
                     ap: ap.pattern(),
                     rap: rap.pattern(),
                     kept: ac.pattern(),
@@ -623,62 +575,6 @@ pub(crate) fn build_on(
         s.precision,
         t0,
     ))
-}
-
-/// The refresh of a hierarchy built by [`build_on`] with `plan`, for a
-/// matrix of the same pattern: the strong dependencies, the splitting, the
-/// selection of the restriction and the patterns of the products and of
-/// the dropped coarse operators are kept (an entry that would now be
-/// dropped stays, at its small value); the interpolation, the restriction,
-/// the coarse operators and the coarsest inverse come from the new values.
-/// `Err` with the fine matrix when a full setup is needed instead: the strong dependencies or
-/// the selection of the restriction of a level have changed by more than
-/// [`super::setup::STRUCTURE_DRIFT`], a diagonal entry is zero, or the
-/// coarsest level is singular. Same bits for any number of threads (D31).
-pub(crate) fn refresh_on(
-    a: Csr,
-    s: &ReductionSettings,
-    plan: &[RdLevel],
-) -> Result<std::result::Result<Hierarchy, Csr>> {
-    let limit = super::setup::STRUCTURE_DRIFT;
-    let t0 = Instant::now();
-    let mut levels = Vec::with_capacity(plan.len());
-    let mut cur = a;
-    for pl in plan {
-        let n = cur.n_rows;
-        let diag = cur.diagonal();
-        if !diag.iter().all(|&d| d != 0.0 && d.is_finite())
-            || graph_drift(&strong(&cur, s.strength), &pl.strong) > limit
-            || graph_drift(&included(&cur, &pl.coarse, s.restriction_strength), &pl.inc) > limit
-        {
-            return Ok(Err(super::setup::give_back(levels, cur)));
-        }
-        let p = interpolation(&cur, &diag, &pl.strong, &pl.coarse, &pl.cidx, pl.nc);
-        let r = restriction_on(&cur, &diag, &pl.coarse, &pl.inc);
-        let ap = cur.matmul_on(&p, &pl.ap);
-        let ac = r.matmul_on(&ap, &pl.rap).kept(&pl.kept, &pl.keep);
-        levels.push(Level {
-            dinv: (0..n)
-                .map(|i| if pl.coarse[i] { 0.0 } else { 1.0 / diag[i] })
-                .collect(),
-            steps: vec![(0.0, 1.0)],
-            lambda_max: 1.0,
-            a: cur,
-            p,
-            r,
-        });
-        cur = ac;
-    }
-    let Ok(coarse_inv) = dense_inverse(&cur) else {
-        return Ok(Err(super::setup::give_back(levels, cur)));
-    };
-    Ok(Ok(super::setup::finish(
-        levels,
-        cur,
-        coarse_inv,
-        s.precision,
-        t0,
-    )))
 }
 
 /// One V-cycle z = M⁻¹ r of a hierarchy on the host in float64, the cycle

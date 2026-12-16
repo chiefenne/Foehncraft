@@ -258,3 +258,50 @@ amg_entries!(
     amg_to_f64,
     amg_from_f64,
 );
+
+// Stage B of D498: the value refresh of a hierarchy on the structure of its
+// last full setup, the entries of `foehncraft_kernels::amg_refresh` (float64)
+// and the rounding of the refreshed values into the stored hierarchy
+// (`mgr_sell_fill_f32`, `mgr_sell_fill_f64`). Host side:
+// `crates/foehncraft-cuda/src/flow.rs` (`MgDevice` of the executor).
+
+use foehncraft_kernels::amg_refresh as r;
+use foehncraft_kernels::entry::Entry;
+
+macro_rules! refresh_entries {
+    ($($name:ident => $op:ty),* $(,)?) => {$(
+        #[unsafe(no_mangle)]
+        pub unsafe extern "gpu-kernel" fn $name(n: u64, a: <$op as Entry>::Args) {
+            let i = tid();
+            if (i as u64) < n {
+                // SAFETY: i < n; the refresh driver (`foehncraft_fv::amg::device`)
+                // builds every array of `a` for the plan's patterns and keeps
+                // outputs distinct from inputs.
+                unsafe { <$op as Entry>::run(i, &a) }
+            }
+        }
+    )*};
+}
+
+refresh_entries! {
+    mgr_gather => r::Gather,
+    mgr_fine_gather => r::FineGather,
+    mgr_block_differ => r::BlockDiffer,
+    mgr_diagonal => r::Diagonal,
+    mgr_spmv => r::Spmv,
+    mgr_gershgorin => r::Gershgorin,
+    mgr_quotient => r::Quotient,
+    mgr_divide => r::Divide,
+    mgr_inverse => r::Inverse,
+    mgr_block_sum => r::BlockSum,
+    mgr_block_max => r::BlockMax,
+    mgr_sa_check => r::SaCheck,
+    mgr_rd_check => r::RdCheck,
+    mgr_filtered => r::Filtered,
+    mgr_product => r::Product,
+    mgr_sa_prolongator => r::SaProlongator,
+    mgr_rd_interpolation => r::RdInterpolation,
+    mgr_rd_restriction => r::RdRestriction,
+    mgr_sell_fill_f32 => amg::SellFillF32,
+    mgr_sell_fill_f64 => amg::SellFillF64,
+}

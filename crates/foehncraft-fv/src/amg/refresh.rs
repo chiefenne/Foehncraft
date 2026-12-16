@@ -31,10 +31,18 @@
 
 use super::AmgSettings;
 use super::csr::Csr;
-use super::reduction::{self, RdLevel, ReductionSettings};
-use super::setup::{self, Hierarchy, SaLevel};
+use super::device::{self, DevicePlan, Flat, MgDevice, Settings};
+use super::reduction::{self, ReductionSettings};
+use super::setup::{self, Hierarchy};
+use crate::backend::cpu::HostDevice;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
+/// Numbers the plans of a process (a device keeps the arrays of the plan
+/// it holds by this number).
+static PLANS: AtomicU64 = AtomicU64::new(1);
 
 /// What a refresh keeps of the last full setup of a multigrid slot.
 ///
@@ -46,18 +54,45 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone)]
 pub struct Plan {
     kind: Kind,
+    /// The number of the full setup this plan was made from.
+    id: u64,
     /// The matrix of the full setup.
     fine: Csr,
     /// Full setups made into this plan's slot.
     pub full: usize,
     /// Refreshes since the last full setup.
     pub refreshes: usize,
+    /// The arrays of the refresh on the host, made at the first refresh
+    /// and kept (every refresh writes them anew before it reads them).
+    host: HostArrays,
+}
+
+/// The device plan of the host refresh on its own device. A clone of a
+/// plan starts without one (its arrays live at the addresses of the
+/// original).
+#[derive(Default)]
+struct HostArrays(Option<Box<(HostDevice, DevicePlan)>>);
+
+impl Clone for HostArrays {
+    fn clone(&self) -> Self {
+        Self(None)
+    }
+}
+
+impl std::fmt::Debug for HostArrays {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "HostArrays(made)"
+        } else {
+            "HostArrays(none)"
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
 enum Kind {
-    Aggregation(AmgSettings, Vec<SaLevel>),
-    Reduction(ReductionSettings, Vec<RdLevel>),
+    Aggregation(AmgSettings, Flat),
+    Reduction(ReductionSettings, Flat),
 }
 
 /// What rebuilds a [`Plan`]: the settings and the matrix of its full
@@ -123,10 +158,10 @@ pub fn aggregation(a: Csr, s: &AmgSettings, plan: &mut Option<Plan>) -> Result<(
         let mut a = a;
         if let Some(p) = plan.as_mut()
             && refreshes(p, &a)
-            && let Kind::Aggregation(ps, levels) = &p.kind
+            && let Kind::Aggregation(ps, flat) = &p.kind
             && ps == s
         {
-            match setup::refresh_on(a, s, levels)? {
+            match host_refresh(a, flat, &mut p.host, Settings::Aggregation(s), s.precision)? {
                 Ok(h) => {
                     p.refreshes += 1;
                     return Ok((h, true));
@@ -138,11 +173,14 @@ pub fn aggregation(a: Csr, s: &AmgSettings, plan: &mut Option<Plan>) -> Result<(
         let fine = a.clone();
         let mut levels = Vec::new();
         let h = setup::build_on(a, s, Some(&mut levels))?;
+        let flat = Flat::aggregation(&fine, levels, &h, s)?;
         *plan = Some(Plan {
-            kind: Kind::Aggregation(s.clone(), levels),
+            kind: Kind::Aggregation(s.clone(), flat),
+            id: PLANS.fetch_add(1, Ordering::Relaxed),
             fine,
             full: full + 1,
             refreshes: 0,
+            host: HostArrays::default(),
         });
         Ok((h, false))
     })
@@ -159,10 +197,10 @@ pub fn reduction(
     let mut a = a;
     if let Some(p) = plan.as_mut()
         && refreshes(p, &a)
-        && let Kind::Reduction(ps, levels) = &p.kind
+        && let Kind::Reduction(ps, flat) = &p.kind
         && ps == s
     {
-        match reduction::refresh_on(a, s, levels)? {
+        match host_refresh(a, flat, &mut p.host, Settings::Reduction(s), s.precision)? {
             Ok(h) => {
                 p.refreshes += 1;
                 return Ok((h, true));
@@ -174,13 +212,119 @@ pub fn reduction(
     let fine = a.clone();
     let mut levels = Vec::new();
     let h = reduction::build_on(a, s, Some(&mut levels))?;
+    let flat = Flat::reduction(&fine, levels, &h, s)?;
     *plan = Some(Plan {
-        kind: Kind::Reduction(s.clone(), levels),
+        kind: Kind::Reduction(s.clone(), flat),
+        id: PLANS.fetch_add(1, Ordering::Relaxed),
         fine,
         full: full + 1,
         refreshes: 0,
+        host: HostArrays::default(),
     });
     Ok((h, false))
+}
+
+/// The refresh of `flat` for the matrix `a` on the host, by the entries
+/// that a GPU runs too (D498 stage B); `Err(a)` when a full setup is
+/// needed instead.
+fn host_refresh(
+    a: Csr,
+    flat: &Flat,
+    host: &mut HostArrays,
+    s: Settings,
+    precision: super::Precision,
+) -> Result<std::result::Result<Hierarchy, Csr>> {
+    let t0 = Instant::now();
+    if host.0.is_none() {
+        let mut dev = HostDevice::default();
+        let dp = DevicePlan::new(&mut dev, flat, None)?;
+        host.0 = Some(Box::new((dev, dp)));
+    }
+    let (dev, dp) = &mut **host.0.as_mut().expect("made above");
+    dev.mg_write(dp.fine(), &a.val)?;
+    match device::refresh(dev, dp, s)? {
+        None => Ok(Err(a)),
+        Some(out) => Ok(Ok(device::hierarchy(dev, flat, out, precision, t0)?)),
+    }
+}
+
+impl Plan {
+    /// The number of the full setup of this plan: a device that holds the
+    /// arrays of a plan ([`Plan::upload`]) keeps them while it is the same.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    fn flat(&self) -> (&Flat, Settings<'_>, super::Precision) {
+        match &self.kind {
+            Kind::Aggregation(s, f) => (f, Settings::Aggregation(s), s.precision),
+            Kind::Reduction(s, f) => (f, Settings::Reduction(s), s.precision),
+        }
+    }
+
+    /// The arrays of a refresh of this plan on `dev` from the assembled
+    /// matrix with the slots `slots` (D498 stage B); an error when the plan
+    /// does not fit that matrix.
+    pub fn upload<D: MgDevice>(
+        &self,
+        dev: &mut D,
+        slots: &device::FineSlots,
+    ) -> Result<DevicePlan> {
+        DevicePlan::new(dev, self.flat().0, Some((slots, &self.fine.val)))
+    }
+
+    /// Whether the plan fits the fine matrix of `slots` and was made with
+    /// these settings (smoothed aggregation).
+    pub fn fits_aggregation(&self, slots: &device::FineSlots, s: &AmgSettings) -> bool {
+        matches!(&self.kind, Kind::Aggregation(ps, f) if ps == s && f.fits(slots.ptr(), slots.col()))
+    }
+
+    /// As [`Plan::fits_aggregation`] for the reduction multigrid.
+    pub fn fits_reduction(&self, slots: &device::FineSlots, s: &ReductionSettings) -> bool {
+        matches!(&self.kind, Kind::Reduction(ps, f) if ps == s && f.fits(slots.ptr(), slots.col()))
+    }
+
+    /// The refresh on `dev` of the assembled matrix `src` (its sliced-ELL
+    /// slots) with the arrays `dp` of this plan: the refreshed values stay
+    /// on the device. `None` when a full setup is due (the matrix is that of
+    /// the full setup, or the refresh is ruled out; the host then decides
+    /// the same, with the same entries).
+    pub fn refresh_on_device<D: MgDevice>(
+        &mut self,
+        dev: &mut D,
+        dp: &DevicePlan,
+        src: foehncraft_kernels::entry::Raw<f64>,
+    ) -> Result<Option<device::DeviceRefresh>> {
+        if !device::load_fine(dev, dp, src)? || device::same_as_full(dev, dp)? != Some(false) {
+            return Ok(None);
+        }
+        let out = device::refresh(dev, dp, self.flat().1)?;
+        if out.is_some() {
+            self.refreshes += 1;
+        }
+        Ok(out)
+    }
+
+    /// The refreshed hierarchy of `out` on the host (tests, and backends
+    /// that store the hierarchy themselves).
+    pub fn download<D: MgDevice>(
+        &self,
+        dev: &mut D,
+        out: device::DeviceRefresh,
+    ) -> Result<Hierarchy> {
+        let (flat, _, precision) = self.flat();
+        device::hierarchy(dev, flat, out, precision, Instant::now())
+    }
+
+    /// The sliced-ELL slot maps of A, P and R of every level.
+    pub fn sell_maps(&self) -> Vec<[Vec<u32>; 3]> {
+        self.flat().0.sell_maps()
+    }
+
+    /// Bytes of the index arrays of the plan.
+    pub fn bytes(&self) -> usize {
+        self.flat().0.bytes()
+    }
 }
 
 #[cfg(test)]

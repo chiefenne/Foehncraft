@@ -242,6 +242,20 @@
    "range": {}
   },
   {
+   "id": "linear.multigrid-refresh-kernels",
+   "title": "Multigrid value refresh on kernel entries: on the GPU the matrix stays on the device (D498 stage B)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "gaps written"
+   ],
+   "gaps": [
+    "the GPU path (CUDA) is checked only by the maintainer's run of tools/check/gpu_multigrid_refresh.py --gpu (device and host refresh give the same files bit for bit); CI has no GPU, and the HIP path is built and its code objects pass R10 but no AMD GPU has run it",
+    "the λ_max power iterations sum in fixed blocks instead of exactly, so values runs differ from 2.2 at rounding; full still gives the bits of 2.2"
+   ],
+   "range": {}
+  },
+  {
    "id": "linear.bicgstab",
    "title": "BiCGStab",
    "grade": "partial",
