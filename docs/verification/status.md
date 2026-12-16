@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**258 features: 51 verified, 206 partial, 1 unverified.**
+**259 features: 51 verified, 207 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -253,6 +253,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Structures | [Unilateral contact with rigid seats and stops: exact in statics, penalty at the end of each generalised-α step (L53, MS5 part 4)](#structure-contact) | partial |
 | Structures | [Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)](#structure-body) | partial |
 | Structures | [A body on its spring law moved by the flow, with mesh morphing and a seal (relief valve stage RV2, MS1, MS3)](#structure-body_flow) | partial |
+| Structures | [A relief plate moved by the flow on a block grid of one topology, smoothed during the run, with sliding walls (relief valve block-mesh stages BV2, BV3)](#structure-body_flow_block) | partial |
 | Structures | [Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)](#structure-temperature-field) | partial |
 | Moving meshes and solids | [Deforming meshes with a prescribed node displacement, and the piston (stage MS0)](#mesh-deforming) | partial |
 | Moving meshes and solids | [Mesh motion from a motion bundle of the mesher, and the replay of a bundle without flow (engine stage EN0)](#engine-motion-bundle) | partial |
@@ -4554,7 +4555,8 @@ Gaps:
 - exact: [`plate_lifts_off_with_its_net_force`](../../crates/foehncraft-flow/tests/relief_valve.rs): the plate leaves its seat in the first step with the acceleration of (p_box - p_out) 0.5 m minus the preload: lift after 10 steps between 0.7 and 1.0 of 1/2 a t^2
 - consistency: [`closed_seal_holds_the_box`](../../crates/foehncraft-flow/tests/relief_valve.rs): a preload above the pressure force: the plate stays seated and the closed seal lets no gas out (below 1e-9 kg/s)
 - contract (bitwise): [`moving_body_restart_continues_bit_identically`](../../crates/foehncraft-flow/tests/relief_valve.rs): a run continued from its restart file (with the body's state) ends bit for bit as the run without a stop
-- contract (diagnostics): [`moving_body_settings_are_checked`](../../crates/foehncraft-flow/tests/relief_valve.rs): MOV010 for an unknown body, a seal box with no face, the Gauss gradient with a seal, a body lighter than the fluid it moves
+- contract (diagnostics): [`moving_body_settings_are_checked`](../../crates/foehncraft-flow/tests/relief_valve.rs): MOV010 for an unknown body, a seal box with no face, a block grid motion without [mesh.block], a body lighter than the fluid it moves
+- consistency: [`gauss_gradient_drops_the_closed_seal`](../../crates/foehncraft-flow/src/valve.rs): the Gauss pressure gradient (the cell-quality remediation) leaves exactly the closed seal faces out and keeps every other face
 - consistency: [`relief_valve_cold_blowdown`](../../examples/cases/flow/relief_valve_cold_blowdown.toml): cold blowdown of a 1.8 bar box through the plate, 80 ms: force at the seat (p_box - p_out) 0.5 m exact, lift-off in the first step, largest lift 27.4 mm, seat strike at 28.8 ms, the box ends 0.5 % above the set pressure; box pressure inside the band of an own 0D model driven by the lift of the run (discharge coefficient 0.6 to 1.0) from 10 ms on; mass of every step to 2e-6, body ledger 1.6e-10 J (tools/check/relief_valve_flow.py) (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/moving-solids.md#relief-valve-flow))
 
 Gaps:
@@ -4565,6 +4567,27 @@ Gaps:
 - one rank and the CPU only
 - the seal is a set of interior faces switched to walls while the body is seated; heat still conducts across them; no minimum gap with a leak flow
 - the body's work ledger is its own; it does not join the flow's mechanical-energy account (D119) yet
+
+<a id="structure-body_flow_block"></a>
+
+### A relief plate moved by the flow on a block grid of one topology, smoothed during the run, with sliding walls (relief valve block-mesh stages BV2, BV3)
+
+**partial** (no exact or manufactured solution; gaps written) · id `structure.body_flow_block` · switch `[mesh.block] with [mesh_motion] grid = "block", smooth_lift, slide` · decisions D286
+
+- consistency: [`valve_section_extrudes_into_a_valid_mesh`](../../crates/foehncraft-mesh/src/block.rs): the valve section's block grid extrudes into a valid mesh: positive volumes, the area of the section exact, every boundary named
+- consistency: [`follows_the_lift_smooths_on_schedule_and_slides`](../../crates/foehncraft-flow/src/valve_block.rs): below smooth_lift the grid follows by the TFI only, at it the smoother runs; no fold (corner sine above 0.3 at 20 mm); the nodes of the fixed walls stay on their wall lines to 1e-9 m; both layers keep the same xy
+- contract (bitwise): [`restart_continues_bit_for_bit`](../../crates/foehncraft-flow/src/valve_block.rs): a block motion restored from its restart state moves the nodes bit for bit as the one that ran on
+- contract (diagnostics): [`another_mesh_is_refused`](../../crates/foehncraft-flow/src/valve_block.rs): a mesh that is not the block grid of [mesh.block] is refused (MOV010)
+- consistency: [`relief_valve_block_blowdown`](../../examples/cases/flow/relief_valve_block_blowdown.toml): cold blowdown from 1.25 bar, 30 ms: lift-off in the first step, 66.7 mm, 127 smoothings, the guard never needed, smallest corner sine 0.50 over the run, Mach 0.76, mass of every step to 8.4e-8, body ledger 1.6e-15 (tools/check/relief_valve_block_mesh.py) (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/moving-solids.md#relief-valve-block-mesh))
+- consistency: [`hydrogen_container_relief_valve_block`](../../examples/cases/flow/hydrogen_container_relief_valve_block.toml): the hydrogen container's first 20 ms: plate seated, the closed seal holds with the Gauss gradient of the remediation (Mach below 0.05 in the gap; 1.2 before the seal fix), mass of every step to 5.8e-6 (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/moving-solids.md#relief-valve-block-mesh))
+
+Gaps:
+
+- a demonstration, not validated against a measurement (RV card 9)
+- one template (valve-section) and one topology, 2D, one body that translates, one rank and the CPU
+- the corner cells keep 0.5 mm at every lift: an adaptive step at Courant 0.8 gets short after the lift-off; the blowdown runs a fixed 20 microsecond step
+- the full 250 ms hydrogen run on the block grid is not part of the check (the owner's run)
+- the blowdown's last step continuity is -1.1e-6 of the largest boundary flow, just above the 1e-6 of the end check (20 outer iterations)
 
 <a id="structure-temperature-field"></a>
 
