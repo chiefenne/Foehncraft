@@ -190,6 +190,7 @@ pub fn momentum_face_jacobian(
         cell_faces: &[],
         n_interior: usize::from(interior),
         periodic: usize::from(interior),
+        turn: &[],
     };
 
     let empty: &[D] = &[];

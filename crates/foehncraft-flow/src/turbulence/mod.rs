@@ -63,7 +63,7 @@ pub mod wall;
 
 use crate::bc::{BoundaryArrays, BoundaryCondition};
 use crate::device::{
-    Buf, Buf3, Eps2, FlowDevice, Lsq, Mask, ScalarFaceArgs, ScalarRowArgs, ScalarTime, SstCellOps,
+    Buf, Buf3, Eps2, FlowDevice, ScalarFaceArgs, ScalarRowArgs, ScalarTime, SstCellOps,
     TurbFaceOps, WallCellOps, WallFaceOps,
 };
 use crate::device::{CurvatureOps, KepsCellOps, ZetaFCellOps};
@@ -3488,10 +3488,7 @@ impl Turbulence {
 
     /// The velocity gradient of `u` with the boundary values `ub`.
     fn velocity_gradient(&self, dev: &mut dyn FlowDevice, u: Buf3, ub: Buf3) -> Result<()> {
-        for ((ui, bi), g) in u.all().into_iter().zip(ub.all()).zip(self.gu) {
-            dev.gradient(Lsq::Velocity, ui, Mask::Velocity, bi, g)?;
-        }
-        Ok(())
+        dev.velocity_gradient(u, ub, self.gu)
     }
 
     /// The face viscosity of the start (before the first iteration and after

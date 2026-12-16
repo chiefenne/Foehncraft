@@ -85,6 +85,88 @@ pub struct Topology<'a> {
     /// with the partner face's cell as neighbour; `n_interior` without
     /// periodic faces.
     pub periodic: usize,
+    /// The turn of each periodic face of a turned pair (the sides of a
+    /// sector, D29): nine entries per periodic face, the rotation matrix R
+    /// row by row that turns a vector of the neighbour cell into the frame
+    /// of the face (v seen across = R v_N); empty when no pair is turned.
+    pub turn: &'a [f64],
+}
+
+/// The rotation matrix of periodic face `f` of a turned pair, `None` on
+/// every other face (and on all faces when no pair is turned).
+///
+/// # Safety
+/// `f` is a face of `topo`; with `turn` given it has nine entries per
+/// periodic face.
+#[inline(always)]
+pub unsafe fn turn_of<T: Real>(f: usize, topo: &Topology) -> Option<[[T; 3]; 3]> {
+    if topo.turn.is_empty() || f < topo.periodic || f >= topo.n_interior {
+        return None;
+    }
+    let o = 9 * (f - topo.periodic);
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let e = |k: usize| T::from_f64(ld(topo.turn, o + k));
+        Some([[e(0), e(1), e(2)], [e(3), e(4), e(5)], [e(6), e(7), e(8)]])
+    }
+}
+
+/// The vector `v` turned by `r`, r v.
+#[inline(always)]
+pub fn turn_vector<T: Real>(r: &[[T; 3]; 3], v: [T; 3]) -> [T; 3] {
+    [dot(r[0], v), dot(r[1], v), dot(r[2], v)]
+}
+
+/// The gradient `g` of a vector field (g\[i\] = ∇v_i) turned by `r`:
+/// R g Rᵀ, the gradient of the turned field at the turned place.
+#[inline(always)]
+pub fn turn_tensor<T: Real>(r: &[[T; 3]; 3], g: [[T; 3]; 3]) -> [[T; 3]; 3] {
+    // a = R g, then a Rᵀ: (a Rᵀ)_ij = a_i · R_j
+    let a = [
+        [
+            r[0][0] * g[0][0] + r[0][1] * g[1][0] + r[0][2] * g[2][0],
+            r[0][0] * g[0][1] + r[0][1] * g[1][1] + r[0][2] * g[2][1],
+            r[0][0] * g[0][2] + r[0][1] * g[1][2] + r[0][2] * g[2][2],
+        ],
+        [
+            r[1][0] * g[0][0] + r[1][1] * g[1][0] + r[1][2] * g[2][0],
+            r[1][0] * g[0][1] + r[1][1] * g[1][1] + r[1][2] * g[2][1],
+            r[1][0] * g[0][2] + r[1][1] * g[1][2] + r[1][2] * g[2][2],
+        ],
+        [
+            r[2][0] * g[0][0] + r[2][1] * g[1][0] + r[2][2] * g[2][0],
+            r[2][0] * g[0][1] + r[2][1] * g[1][1] + r[2][2] * g[2][1],
+            r[2][0] * g[0][2] + r[2][1] * g[1][2] + r[2][2] * g[2][2],
+        ],
+    ];
+    [
+        [dot(a[0], r[0]), dot(a[0], r[1]), dot(a[0], r[2])],
+        [dot(a[1], r[0]), dot(a[1], r[1]), dot(a[1], r[2])],
+        [dot(a[2], r[0]), dot(a[2], r[1]), dot(a[2], r[2])],
+    ]
+}
+
+/// Component `i` of the velocity `u` of the neighbour across interior face
+/// `f`, as the face sees it: turned on a turned periodic face.
+///
+/// # Safety
+/// As [`turn_of`]; `n` is inside the three slices of `u`.
+#[inline(always)]
+pub unsafe fn across_component<T: Real>(
+    f: usize,
+    n: usize,
+    topo: &Topology,
+    u: &Vec3<T>,
+    i: usize,
+) -> T {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let v = u.at(n);
+        match turn_of::<T>(f, topo) {
+            Some(r) => dot(r[i], v),
+            None => v[i],
+        }
+    }
 }
 
 #[inline(always)]
@@ -201,6 +283,49 @@ pub unsafe fn lsq_gradient<T: Real>(
             g[0] += wk[0] * d;
             g[1] += wk[1] * d;
             g[2] += wk[2] * d;
+            k += 1;
+        }
+        g
+    }
+}
+
+/// [`lsq_gradient`] of component `i` of the vector field `u` (= `phi`):
+/// across a turned periodic face the neighbour value is component `i` of
+/// the turned vector R u_N (D29); elsewhere as [`lsq_gradient`].
+///
+/// # Safety
+/// As [`lsq_gradient`] and [`across_component`].
+#[inline(always)]
+pub unsafe fn lsq_gradient_component<T: Real>(
+    c: usize,
+    topo: &Topology,
+    w: &Vec3<T>,
+    u: &Vec3<T>,
+    i: usize,
+    phi: &[T],
+    bc: &Boundary<T>,
+) -> [T; 3] {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let mut g = lsq_gradient(c, topo, w, phi, bc);
+        if topo.turn.is_empty() {
+            return g;
+        }
+        // the turned periodic faces: the turned value in place of the
+        // plain one (a periodic face is listed by its owner only)
+        let lo = ld(topo.cell_ptr, c) as usize;
+        let hi = ld(topo.cell_ptr, c + 1) as usize;
+        let mut k = lo;
+        while k < hi {
+            let (f, is_nb) = unpack_face(ld(topo.cell_faces, k));
+            if !is_nb && f >= topo.periodic && f < topo.n_interior {
+                let n = ld(topo.neighbour, f) as usize;
+                let d = across_component(f, n, topo, u, i) - ld(phi, n);
+                let wk = w.at(k);
+                g[0] += wk[0] * d;
+                g[1] += wk[1] * d;
+                g[2] += wk[2] * d;
+            }
             k += 1;
         }
         g
@@ -637,6 +762,12 @@ pub unsafe fn face_coefficients<T: Real>(f: usize, inp: &FaceInputs<T>) -> (T, T
         if f < t.n_interior {
             let n = ld(t.neighbour, f) as usize;
             let gn = inp.grad.at(n);
+            // (the gradient of the neighbour of a turned periodic face in
+            // the frame of the face, D29)
+            let gn = match turn_of::<T>(f, t) {
+                Some(r) => turn_vector(&r, gn),
+                None => gn,
+            };
             let xn = neighbour_centroid(f, n, t, &inp.cell_centroid, &inp.shift);
             let phi_n = inp.bc.across(f, t, ld(inp.phi, n));
             // linear-upwind deferred correction ṁ (φ_f − φ_U)

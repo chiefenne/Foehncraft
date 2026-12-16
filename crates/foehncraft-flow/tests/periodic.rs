@@ -341,23 +341,32 @@ fn sector_case(pair: &str) -> String {
 
 /// The keys of a turned pair (`rotation_angle`, `rotation_axis`,
 /// `rotation_origin`) are read and checked, and the sides of a sector are
-/// matched; until the solver turns vectors across a pair the run is
-/// refused with BC030, which names the matched pair.
+/// matched: either side may carry the turn (the other one the opposite
+/// turn); a turn of the wrong sense finds no partners, and what the turned
+/// pair does not run with yet is refused by name (BC030).
 #[test]
 fn turned_pair_keys_are_read_and_matched() {
     let turned = "[boundary.zmin]\ntype = \"periodic\"\npartner = \"zmax\"\n\
                   rotation_angle = 45.0\nrotation_axis = [2.0, 0.0, 0.0]\n\
                   [boundary.zmax]\ntype = \"periodic\"\n";
-    let (code, msg) = refused(&sector_case(turned));
+    let coupled = |t: String| t.replace("[solver]\n", "[solver]\nalgorithm = \"coupled\"\n");
+    let (code, msg) = refused(&coupled(sector_case(turned)));
     assert_eq!(code, "BC030", "{msg}");
-    assert!(msg.contains("matches (16 face pairs)"), "{msg}");
+    assert!(msg.contains("the coupled or the PISO algorithm"), "{msg}");
     // the turn given on the other side, in the opposite sense
-    let (code, msg) = refused(&sector_case(
+    let (code, msg) = refused(&coupled(sector_case(
         "[boundary.zmin]\ntype = \"periodic\"\n\
          [boundary.zmax]\ntype = \"periodic\"\npartner = \"zmin\"\n\
          rotation_angle = -45.0\nrotation_axis = [1.0, 0.0, 0.0]\n",
-    ));
-    assert!(msg.contains("matches (16 face pairs)"), "{code}: {msg}");
+    )));
+    assert!(
+        msg.contains("the coupled or the PISO algorithm"),
+        "{code}: {msg}"
+    );
+    // both run a few iterations
+    let c = parse(&sector_case(turned));
+    let r = run_case(&c, "turned");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
     // the wrong sense finds no partners
     let (code, msg) = refused(&sector_case(&turned.replace("= 45.0", "= -45.0")));
     assert_eq!(code, "BC030", "{msg}");
@@ -373,10 +382,16 @@ fn turned_pair_keys_are_read_and_matched() {
             "on both",
         ),
         (
-            turned.replace("rotation_angle", "translation = [0.0, 0.0, 1.0]\nrotation_angle"),
+            turned.replace(
+                "rotation_angle",
+                "translation = [0.0, 0.0, 1.0]\nrotation_angle",
+            ),
             "not both",
         ),
-        (turned.replace("rotation_angle = 45.0\n", ""), "need `rotation_angle`"),
+        (
+            turned.replace("rotation_angle = 45.0\n", ""),
+            "need `rotation_angle`",
+        ),
         (
             turned.replace("rotation_angle", "mass_flow = 0.1\nrotation_angle"),
             "cannot take `mass_flow`",
@@ -387,4 +402,25 @@ fn turned_pair_keys_are_read_and_matched() {
         assert_eq!(code, "BC030", "{msg}");
         assert!(msg.contains(says), "{says}: {msg}");
     }
+}
+
+/// Laminar Taylor–Couette flow in a 45° sector whose sides are a turned
+/// periodic pair (`taylor_couette_sector.toml`, two of its three meshes):
+/// the swirl and a passive scalar cross the pair turned, the velocity and
+/// the scalar converge to the exact solutions at second order.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn taylor_couette_sector_with_a_turned_pair_is_second_order() {
+    let t = text("taylor_couette_sector.toml").replace("levels = [0, 1, 2]", "levels = [0, 1]");
+    let r = run_case(&parse(&t), "sector");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    let e: Vec<f64> = r
+        .solves
+        .iter()
+        .map(|s| s.errors.as_ref().unwrap().l2)
+        .collect();
+    // 7.3e-3 and 1.5e-3 (the 1° wedge on the same radial cells: 6.8e-3)
+    assert!(e[0] < 8e-3 && e[1] < 1.7e-3, "{e:?}");
+    let order = (e[0] / e[1]).log2();
+    assert!(order > 1.8, "order {order}");
 }

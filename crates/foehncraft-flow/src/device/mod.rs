@@ -1413,6 +1413,11 @@ pub trait FlowDevice {
     /// `zero_gradient` (one of [`Lsq`]'s masks, by `mask`) is 1 the owner
     /// value is used instead.
     fn gradient(&mut self, w: Lsq, phi: Buf, mask: Mask, value: Buf, out: Buf3) -> Result<()>;
+    /// The least-squares gradients of the three components of the velocity
+    /// `u` with boundary values `ub` (as [`FlowDevice::gradient`] with
+    /// [`Lsq::Velocity`] and [`Mask::Velocity`] per component), the
+    /// neighbour of a turned periodic face (D29) seen turned.
+    fn velocity_gradient(&mut self, u: Buf3, ub: Buf3, out: [Buf3; 3]) -> Result<()>;
     /// Venkatakrishnan limiter of the velocity component `phi` with its
     /// gradient and boundary values.
     fn limiter(&mut self, phi: Buf, value: Buf, grad: Buf3, eps2: Eps2, out: Buf) -> Result<()>;

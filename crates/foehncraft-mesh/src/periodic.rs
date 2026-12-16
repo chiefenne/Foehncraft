@@ -276,9 +276,9 @@ pub fn pair_with_order(mesh: &Mesh, specs: &[PairSpec]) -> Result<(Mesh, Vec<usi
                          conformal turned copies",
                         r.angle_deg, r.axis, r.origin
                     ),
-                    None => format!(
-                        "translation {t:?}; the faces must be conformal translated copies"
-                    ),
+                    None => {
+                        format!("translation {t:?}; the faces must be conformal translated copies")
+                    }
                 };
                 return Err(format!(
                     "periodic pair `{}`–`{}`: face {} at {:?} has no partner at {:?} ({how})",

@@ -278,6 +278,7 @@ impl<E: Exec> KernelFlow<E> {
             x.upload(b, v)?;
             Ok(x.raw(b))
         };
+        let turn = f64s(&d.turn)?;
         let dgeo = f64s(&d.dgeo)?;
         let weight = f64s(&d.weight)?;
         let volume = f64s(&d.cell_volume)?;
@@ -345,6 +346,7 @@ impl<E: Exec> KernelFlow<E> {
             beta: x.raw(beta),
             periodic: d.periodic as u64,
             shift,
+            turn,
             jump_offset: Raw::EMPTY,
             pb_offset: Raw::EMPTY,
             mass_source: Raw::EMPTY,
@@ -950,10 +952,36 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             bc_a: self.r(self.mask(mask)),
             bc_b: self.r(self.scratch),
             jump: Raw::EMPTY,
+            vector: Raw3::default(),
+            component: 0,
             out: self.r3(out),
         };
         self.go::<e::Gradient>(self.nc, &args)?;
         self.x.exchange(&out.all())
+    }
+
+    fn velocity_gradient(&mut self, u: Buf3, ub: Buf3, out: [Buf3; 3]) -> Result<()> {
+        for (i, (ui, bi)) in u.all().into_iter().zip(ub.all()).enumerate() {
+            let o = out[i];
+            let mut ins = vec![bi];
+            ins.extend(u.all());
+            check(&o.all(), &ins)?;
+            self.constants(Mask::Velocity, bi)?;
+            let args = e::GradientArgs {
+                m: self.m,
+                w: self.lsq_u,
+                phi: self.r(ui),
+                bc_a: self.r(self.mask(Mask::Velocity)),
+                bc_b: self.r(self.scratch),
+                jump: Raw::EMPTY,
+                vector: self.r3(u),
+                component: i as u64,
+                out: self.r3(o),
+            };
+            self.go::<e::Gradient>(self.nc, &args)?;
+            self.x.exchange(&o.all())?;
+        }
+        Ok(())
     }
 
     fn limiter(&mut self, phi: Buf, value: Buf, grad: Buf3, eps2: Eps2, out: Buf) -> Result<()> {
@@ -996,6 +1024,8 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             bc_a: self.r(bc_a),
             bc_b: self.r(bc_b),
             jump: jump.map_or(Raw::EMPTY, |b| self.r(b)),
+            vector: Raw3::default(),
+            component: 0,
             out: self.r3(out),
         };
         self.go::<e::Gradient>(self.nc, &args)?;

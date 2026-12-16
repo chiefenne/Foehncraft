@@ -236,6 +236,9 @@ pub struct Mesh {
     pub periodic: u64,
     /// Shift of the neighbour centroid per periodic face.
     pub shift: Raw3,
+    /// Rotation matrix per periodic face of a turned pair, nine entries
+    /// each ([`fv::Topology::turn`]); empty when no pair is turned.
+    pub turn: Raw<f64>,
     /// The balanced-force offset q_f of the face pressure jump per face
     /// (D154, stage 7b1): the Rhie–Chow jump becomes (p_N − p_P) −
     /// ∇p̄_f·d − q_f; empty without gravity (the plain jump bit for bit).
@@ -277,6 +280,7 @@ impl Mesh {
                 cell_faces: self.cell_faces.get(),
                 n_interior: self.n_interior as usize,
                 periodic: self.periodic as usize,
+                turn: self.turn.get(),
             }
         }
     }
@@ -720,6 +724,12 @@ pub struct GradientArgs {
     pub bc_b: Raw<f64>,
     /// Jump per periodic face (empty: plain periodic).
     pub jump: Raw<f64>,
+    /// The vector field whose component `component` is `phi`, for the
+    /// turned periodic faces (D29, [`fv::lsq_gradient_component`]); empty
+    /// for a scalar.
+    pub vector: Raw3,
+    /// The component of `vector` that `phi` is.
+    pub component: u64,
     /// Output gradient.
     pub out: Raw3,
 }
@@ -738,7 +748,19 @@ impl Entry for Gradient {
                 b: a.bc_b.get(),
                 jump: a.jump.get(),
             };
-            let g = fv::lsq_gradient(c, &a.m.topo(), &a.w.v(), a.phi.get(), &bc);
+            let g = if a.vector.x.len == 0 {
+                fv::lsq_gradient(c, &a.m.topo(), &a.w.v(), a.phi.get(), &bc)
+            } else {
+                fv::lsq_gradient_component(
+                    c,
+                    &a.m.topo(),
+                    &a.w.v(),
+                    &a.vector.v(),
+                    a.component as usize,
+                    a.phi.get(),
+                    &bc,
+                )
+            };
             *a.out.x.out().add(c) = g[0];
             *a.out.y.out().add(c) = g[1];
             *a.out.z.out().add(c) = g[2];

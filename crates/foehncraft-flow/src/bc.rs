@@ -2007,8 +2007,8 @@ pub fn periodic_pairs(bcs: &BTreeMap<String, BoundaryCondition>) -> Result<Vec<P
         }
         // side a: the one with the driving (else with the translation or
         // the rotation, else this one, the first in name order)
-        let swap = o.drive != Drive::None
-            || (s.drive == Drive::None && (o.translation.is_some() || or));
+        let swap =
+            o.drive != Drive::None || (s.drive == Drive::None && (o.translation.is_some() || or));
         let (a, b, sa, sb) = if swap {
             (partner, name, o, s)
         } else {
@@ -2101,7 +2101,12 @@ pub fn check<'a>(
         // an inlet or an outlet, such as the sides of a channel)
         let driven =
             pairs.iter().any(|p| p.drive != Drive::None) || bcs.values().any(|b| b.is_open());
-        for pc in pairs.iter().filter(|p| p.drive == Drive::None && !driven) {
+        // (a turned pair, the sides of a sector, carries the swirl of its
+        // walls round the axis: no driving through it is expected)
+        for pc in pairs
+            .iter()
+            .filter(|p| p.drive == Drive::None && !driven && p.spec.rotation.is_none())
+        {
             push(
                 Level::Warning,
                 diag::BC_PERIODIC_UNDRIVEN,
@@ -2890,7 +2895,12 @@ pub fn arrays<'a>(
             let l = norm(t);
             a.drives.push(PeriodicDrive {
                 drive,
-                direction: [t[0] / l, t[1] / l, t[2] / l],
+                // (a turned pair has no translation and takes no driving)
+                direction: if l > 0.0 {
+                    [t[0] / l, t[1] / l, t[2] / l]
+                } else {
+                    [0.0; 3]
+                },
                 b_faces: pair.b_faces.clone(),
             });
         }
