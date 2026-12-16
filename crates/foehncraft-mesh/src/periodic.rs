@@ -346,15 +346,9 @@ pub fn pair_with_order(mesh: &Mesh, specs: &[PairSpec]) -> Result<(Mesh, Vec<usi
                 }
             }
             _ => {
-                for _ in 0..n {
-                    shift.push(t.map(|v| -v));
-                }
-                for _ in 0..n {
-                    shift.push(*t);
-                }
-                for _ in 0..2 * n {
-                    turns.push(IDENTITY);
-                }
+                shift.extend(std::iter::repeat_n(t.map(|v| -v), n));
+                shift.extend(std::iter::repeat_n(*t, n));
+                turns.extend(std::iter::repeat_n(IDENTITY, 2 * n));
             }
         }
         for i in 0..n {
