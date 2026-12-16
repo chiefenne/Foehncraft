@@ -1237,7 +1237,11 @@ impl Coupling {
                     .map(|&k| foehncraft_mesh::periodic::PairSpec {
                         a: per.pairs[k].a.clone(),
                         b: per.pairs[k].b.clone(),
-                        translation: Some(per.pairs[k].translation),
+                        translation: per.pairs[k]
+                            .rotation
+                            .is_none()
+                            .then_some(per.pairs[k].translation),
+                        rotation: per.pairs[k].rotation,
                     })
                     .collect();
                 let (m, ord) = foehncraft_mesh::periodic::pair_with_order(&sub, &specs)

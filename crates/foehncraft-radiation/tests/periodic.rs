@@ -19,6 +19,7 @@ fn pairs(m: &Mesh, names: &[(&str, &str)]) -> Mesh {
             a: a.to_string(),
             b: b.to_string(),
             translation: None,
+            rotation: None,
         })
         .collect();
     pair(m, &specs).unwrap()

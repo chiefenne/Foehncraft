@@ -33,7 +33,7 @@
 //! which gives the matrix rows the order of a well-numbered mesh.
 //!
 //! **Periodic faces** (D29, D109 (1); [`crate::periodic`]). On a single
-//! partition the faces of translational periodic boundary pairs take the
+//! partition the faces of periodic boundary pairs (translated or turned) take the
 //! place of the processor faces: `n_inner_faces..n_interior_faces()`. Each
 //! side keeps its own face (its nodes, area and centroid stay those of the
 //! boundary face), owned by its cell and listed only in that cell's face
@@ -78,8 +78,11 @@ pub struct PeriodicPair {
     pub a: String,
     /// Name of the partner boundary.
     pub b: String,
-    /// Translation T from `a` to `b` (m).
+    /// Translation T from `a` to `b` (m); zero on a turned pair.
     pub translation: [f64; 3],
+    /// The turn from `a` to `b` of a turned pair (the sides of a sector),
+    /// `None` on a translated pair.
+    pub rotation: Option<crate::periodic::Rotation>,
     /// The faces of side `a` (consecutive periodic faces).
     pub a_faces: std::ops::Range<usize>,
     /// The faces of side `b`, in the order of their partners on side `a`.
@@ -98,6 +101,12 @@ pub struct Periodic {
     /// neighbour cell next to the face, x_N + s (−T on side `a`, +T on
     /// side `b`).
     pub shift: Vec<[f64; 3]>,
+    /// Per periodic face: the rotation matrix that turns a vector of the
+    /// neighbour cell (a velocity, a gradient) into the frame of the face,
+    /// v seen across = R v_N (R⁻¹ of the pair's turn on side `a`, R on side
+    /// `b`, the identity on translated pairs); empty when no pair is
+    /// turned.
+    pub turn: Vec<[[f64; 3]; 3]>,
     /// Per periodic face: the partner face (absolute index), or
     /// [`Periodic::NO_PARTNER`] on a rank's part where the partner face
     /// belongs to another rank (its owner, this face's neighbour, is a halo
@@ -134,6 +143,11 @@ impl Periodic {
         let i = f - self.start;
         let pr = &self.pairs[self.pair[i] as usize];
         if pr.a_faces.contains(&f) { -1.0 } else { 1.0 }
+    }
+
+    /// True when a pair is turned (the sides of a sector).
+    pub fn is_turned(&self) -> bool {
+        self.pairs.iter().any(|p| p.rotation.is_some())
     }
 
     /// The pair of boundary `name`, if it is one of the sides.
@@ -458,7 +472,11 @@ impl Mesh {
                 return Err("periodic faces need a single partition after the inner faces".into());
             }
             let np = ni - pd.start;
-            if pd.shift.len() != np || pd.partner.len() != np || pd.pair.len() != np {
+            if pd.shift.len() != np
+                || pd.partner.len() != np
+                || pd.pair.len() != np
+                || !(pd.turn.is_empty() || pd.turn.len() == np)
+            {
                 return Err("periodic arrays have the wrong length".into());
             }
             for f in pd.start..ni {

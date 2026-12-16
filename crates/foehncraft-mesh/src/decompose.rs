@@ -420,6 +420,9 @@ fn local_periodic(
     for &i in &paired {
         let g = faces[i].4 as usize - pstart;
         out.shift.push(per.shift[g]);
+        if !per.turn.is_empty() {
+            out.turn.push(per.turn[g]);
+        }
         out.pair.push(per.pair[g]);
         out.partner.push(
             at.get(&per.partner[g])
@@ -437,6 +440,7 @@ fn local_periodic(
             a: pr.a.clone(),
             b: pr.b.clone(),
             translation: pr.translation,
+            rotation: pr.rotation,
             a_faces: side(2 * k as u32),
             b_faces: side(2 * k as u32 + 1),
         });

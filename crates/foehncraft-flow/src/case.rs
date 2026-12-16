@@ -2840,16 +2840,52 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
         let pd = mesh.periodic.as_ref().expect("paired");
         for p in &pd.pairs {
             let t = p.translation;
-            let _ = write!(
-                desc,
-                "; periodic {}–{} ({} face pairs, translation ({:.6e}, {:.6e}, {:.6e}) m)",
-                p.a,
-                p.b,
-                p.a_faces.len(),
-                t[0],
-                t[1],
-                t[2]
-            );
+            match &p.rotation {
+                Some(r) => {
+                    let _ = write!(
+                        desc,
+                        "; periodic {}–{} ({} face pairs, turned by {}° about the axis \
+                         ({:.6e}, {:.6e}, {:.6e}) through ({:.6e}, {:.6e}, {:.6e}) m)",
+                        p.a,
+                        p.b,
+                        p.a_faces.len(),
+                        r.angle_deg,
+                        r.axis[0],
+                        r.axis[1],
+                        r.axis[2],
+                        r.origin[0],
+                        r.origin[1],
+                        r.origin[2]
+                    );
+                }
+                None => {
+                    let _ = write!(
+                        desc,
+                        "; periodic {}–{} ({} face pairs, translation ({:.6e}, {:.6e}, {:.6e}) m)",
+                        p.a,
+                        p.b,
+                        p.a_faces.len(),
+                        t[0],
+                        t[1],
+                        t[2]
+                    );
+                }
+            }
+        }
+        if let Some(p) = pd.pairs.iter().find(|p| p.rotation.is_some()) {
+            // the faces are matched; the solver turns the vectors across
+            // the pair in the next step (not in this version)
+            return Err(diag::err(diag::Diagnostic::new(
+                diag::BC_PERIODIC,
+                format!(
+                    "the turned periodic pair `{}`–`{}` matches ({} face pairs), but this \
+                     version solves translated pairs only: the solver does not yet turn \
+                     velocities and gradients across a pair",
+                    p.a,
+                    p.b,
+                    p.a_faces.len()
+                ),
+            )));
         }
     }
     let geo = Geometry::compute(&mesh);
