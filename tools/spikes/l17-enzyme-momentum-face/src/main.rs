@@ -44,7 +44,7 @@ pub fn face(g: &Geo, x: &[f64; 26], y: &mut [f64; 5]) {
     let w = [g.w];
     let e: &[f64] = &[];
     let inp = MomentumInputs {
-        topo: Topology { owner: &owner, neighbour: &nb, cell_ptr: &[], cell_faces: &[], n_interior: 1, periodic: 1 },
+        topo: Topology { owner: &owner, neighbour: &nb, cell_ptr: &[], cell_faces: &[], n_interior: 1, periodic: 1, turn: &[] },
         geo: FaceGeometry {
             area: v(&a0, &a1, &a2),
             face_centroid: v(&f0, &f1, &f2),
@@ -112,7 +112,7 @@ fn main() {
     let (m, mu, dgeo, w) = ([x[0]], [x[1]], [g.dgeo], [g.w]);
     let e: &[f64] = &[];
     let inp = MomentumInputs {
-        topo: Topology { owner: &owner, neighbour: &nb, cell_ptr: &[], cell_faces: &[], n_interior: 1, periodic: 1 },
+        topo: Topology { owner: &owner, neighbour: &nb, cell_ptr: &[], cell_faces: &[], n_interior: 1, periodic: 1, turn: &[] },
         geo: FaceGeometry { area: v(&a0, &a1, &a2), face_centroid: v(&f0, &f1, &f2), cell_centroid: v(&g.cc[0], &g.cc[1], &g.cc[2]), dgeo: &dgeo, k: v(&k0, &k1, &k2), weight: &w, shift: v(e, e, e) },
         mass_flux: &m, mu: &mu, u: v(&ux, &uy, &uz), uc: v(&ux, &uy, &uz),
         grad: VelocityGradient { x: v(&gr[0], &gr[1], &gr[2]), y: v(&gr[3], &gr[4], &gr[5]), z: v(&gr[6], &gr[7], &gr[8]) },
