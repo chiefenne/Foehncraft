@@ -242,8 +242,8 @@ impl Flat {
                         }),
                     );
                     // the entries of the filtered matrix in matrix order
-                    for i in 0..a.rows() {
-                        let mut t = af.ptr[i] as usize;
+                    for (i, &start) in af.ptr[..a.rows()].iter().enumerate() {
+                        let mut t = start as usize;
                         for q in a.range(i) {
                             let j = a.col[q] as usize;
                             if j == i {
