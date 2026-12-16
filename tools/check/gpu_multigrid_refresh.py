@@ -251,7 +251,13 @@ def compare(a, b, what="bitwise equal", across=True):
     """compare_runs of two run folders."""
     command = [sys.executable, "-m", "tools.check.compare_runs", *(["--across-versions"] if across else []),
                str(a), str(b)]
-    return command, (lambda status, out, err: (status == 0, what if status == 0 else last_line(out or err)))
+    def judge(status, out, err):
+        if status == 0:
+            return True, what
+        # the first difference names the file and the dataset, the last line counts them
+        first = next((x.strip() for x in (out or "").splitlines() if x.startswith("  ")), "")
+        return False, (first + "; " if first else "") + last_line(out or err)
+    return command, judge
 
 
 def same_line(status, out, err):

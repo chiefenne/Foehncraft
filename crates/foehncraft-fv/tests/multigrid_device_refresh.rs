@@ -12,7 +12,35 @@ use foehncraft_fv::amg::{AmgSettings, Csr, Hierarchy, ReductionSettings, refresh
 use foehncraft_fv::backend::cpu::{CpuBackend, HostDevice};
 use foehncraft_fv::backend::{Backend, FaceSettings, V};
 use foehncraft_fv::verify::*;
+use foehncraft_kernels::entry::{Entry, Raw};
 use foehncraft_mesh::generate::Kind;
+
+/// The host device with the product entry as a GPU runs it (the columns
+/// found by a galloping search, not a position map): the whole refresh as
+/// the GPU computes it.
+#[derive(Default)]
+struct AsGpu(HostDevice);
+
+impl MgDevice for AsGpu {
+    fn mg_launch<K: Entry>(&mut self, n: usize, a: &K::Args) -> anyhow::Result<()> {
+        self.0.mg_launch::<K>(n, a)
+    }
+    fn mg_zeros(&mut self, n: usize) -> anyhow::Result<Raw<f64>> {
+        self.0.mg_zeros(n)
+    }
+    fn mg_f64(&mut self, v: &[f64]) -> anyhow::Result<Raw<f64>> {
+        self.0.mg_f64(v)
+    }
+    fn mg_u32(&mut self, v: &[u32]) -> anyhow::Result<Raw<u32>> {
+        self.0.mg_u32(v)
+    }
+    fn mg_read(&mut self, r: Raw<f64>) -> anyhow::Result<Vec<f64>> {
+        self.0.mg_read(r)
+    }
+    fn mg_write(&mut self, r: Raw<f64>, v: &[f64]) -> anyhow::Result<()> {
+        self.0.mg_write(r, v)
+    }
+}
 
 /// The assembled convection–diffusion matrix (slots of the sliced ELL) of
 /// the manufactured problem at cell Péclet number `peclet` (0: diffusion
@@ -120,6 +148,7 @@ fn check(name: &str, d: &Discretisation, val: &[f64], how: Kindly) {
     let (_, refreshed) = setup(fine(val, sym), &mut plan);
     assert!(!refreshed, "{name}: first setup");
     let mut device_plan = plan.clone().unwrap();
+    let plan_before = device_plan.clone();
     // the host refresh of stage A's interface
     let (host, refreshed) = setup(fine(&new, sym), &mut plan);
     assert!(refreshed, "{name}: the host refreshes");
@@ -135,6 +164,17 @@ fn check(name: &str, d: &Discretisation, val: &[f64], how: Kindly) {
     assert_eq!(out.levels.len(), host.levels.len(), "{name}: levels");
     let got = device_plan.download(&mut dev, out).unwrap();
     same_hierarchy(&got, &host, name);
+    // the same with the product entry of a GPU
+    let mut gpu = AsGpu::default();
+    let mut gpu_plan = plan_before.clone();
+    let gdp = gpu_plan.upload(&mut gpu, &slots).unwrap();
+    let src = gpu.mg_f64(&new).unwrap();
+    let out = gpu_plan
+        .refresh_on_device(&mut gpu, &gdp, src)
+        .unwrap()
+        .unwrap_or_else(|| panic!("{name}: the device refreshes with the product entry"));
+    let got = gpu_plan.download(&mut gpu, out).unwrap();
+    same_hierarchy(&got, &host, &format!("{name}, product entry"));
     // the matrix of the full setup itself: a full setup, not a refresh
     let src = dev.mg_f64(val).unwrap();
     assert!(
