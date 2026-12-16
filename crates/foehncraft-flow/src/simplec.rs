@@ -3582,12 +3582,12 @@ impl Flow {
         // the initial residual of each component, as the separate solves
         // report it
         let ax = a.spmv(&x);
-        for i in 0..3 {
+        for (i, m) in res.momentum.iter_mut().enumerate() {
             let r0: f64 = (i * n..(i + 1) * n)
                 .map(|q| (b[q] - ax[q]).powi(2))
                 .sum::<f64>()
                 .sqrt();
-            res.momentum[i] = r0 / scale;
+            *m = r0 / scale;
         }
         let dg = a.diagonal();
         let (it, _) = crate::porous_energy::bicgstab(&a, &dg, &b, &mut x, tol, 3 * max);
