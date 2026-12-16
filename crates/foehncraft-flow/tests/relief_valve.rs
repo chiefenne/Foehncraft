@@ -127,10 +127,10 @@ fn moving_body_settings_are_checked() {
             "no interior face",
         ),
         (
-            "gauss",
-            "[solver]\n",
-            "[solver]\npressure_gradient = \"gauss\"\n",
-            "least-squares",
+            "block_without_grid",
+            "body = \"relief_plate\"",
+            "body = \"relief_plate\"\ngrid = \"block\"",
+            "needs a [mesh.block] table",
         ),
     ] {
         assert!(base.contains(from), "{name}: `{from}` not in the case");

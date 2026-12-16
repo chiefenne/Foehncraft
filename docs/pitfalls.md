@@ -676,6 +676,19 @@ Found with the relief plate moved by the flow (RV2, #419):
   (to let columns of cells stretch) folded faces at a smaller lift than
   the isotropic harmonic weights on the same mesh; it was dropped.
 
+Found with the plate on the block grid (BV2, BV3, #424):
+- **A closed seal must leave every gradient, also the remediation's.**
+  The seal took its faces out of the least-squares weights, but on a mesh
+  with skewed faces the cell-quality remediation (D50) switches the
+  pressure gradient to Gauss after the case checks, and the Gauss weights
+  were built from the whole mesh. The 1.3 kPa across the closed seal then
+  drove a Mach 1.2 jet along a closed 3 mm gap. Anything that removes
+  faces from the discretisation must reach every operator built later.
+- **Small corner cells stay small.** A block grid whose topology is fixed
+  keeps its 0.5 mm corner cells at every lift (morphing stretches them),
+  so a Courant limit of 0.8 makes the steps after the lift-off very short;
+  the implicit solver ran the blowdown at Courant numbers near 10.
+
 <a id="high-pressure-equilibrium"></a>
 ## High-pressure phase equilibrium
 

@@ -11,6 +11,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
 | 419 | [Let the flow move a body on its spring: morphing, seal and the plate's force](#relief-valve-flow) |
 | 421 | [Burn hydrogen in a vented container: the flame-speed deflagration and a plate with its spring's mass](#relief-valve-deflagration) |
+| 424 | [Move a relief plate on a block grid: one topology, the smoother during the run, sliding walls](#relief-valve-block-mesh) |
 
 ---
 
@@ -648,3 +649,76 @@ python3 tools/check/relief_valve_deflagration.py
 ```
 
 Gallery: [421](../gallery/moving-solids.md#relief-valve-deflagration).
+
+<a id="relief-valve-block-mesh"></a>
+## 424. Move a relief plate on a block grid: one topology, the smoother during the run, sliding walls
+
+**Take the block grid as the mesh.** Instead of a mesh file or
+`[mesh.generate]`, `[mesh.block]` builds the 2D block grid of KoflCraft's
+crate `block-smoother` and extrudes it into one layer. The template
+`valve-section` is a container section with a relief plate on a vent in
+its roof, refined at the four gap corners (the two where the gas enters
+the gap at the vent, the two where it leaves at the plate edge); every
+size and cell count has a default (the keys are on the
+[mesh case page](../cases/meshes.md#mesh-case-file-keys)):
+
+```toml
+[mesh.block]
+template = "valve-section"
+depth = 0.02                 # one layer in z (m)
+corner = 5e-4                # cells at the four gap corners (m)
+gap_cell = 2.5e-4            # cells across the gap at roof and plate (m)
+cells_height = 60            # cells over the container height
+```
+
+The boundaries are `ymin`, `xmin`, `xmax` (container), `roof`, `plate`,
+`open_left`, `open_right`, `ymax` (the open air above) and `zmin`,
+`zmax`. Check the grid before a run: `foehn flow CASE --check` prints the
+cell count.
+
+**Let the grid follow the plate.** The body and its springs are those of
+[recipe 421](#relief-valve-deflagration); `grid = "block"` replaces the
+morphing keys (`morphing`, `rigid` and `pin` are refused with it):
+
+```toml
+[mesh_motion]
+body = "relief_plate"
+grid = "block"               # one topology for the whole run, no remeshing
+smooth_lift = 5e-4           # the smoother runs each 0.5 mm of lift (0: every change)
+slide = true                 # roof top, vent sides, plate underside slide
+
+[[mesh_motion.seal]]         # the two seal lines (x = 2.4 m and 3.6 m) across the gap
+lower = [2.3999, 2.5, -1.0]
+upper = [2.4001, 2.503, 1.0]
+[[mesh_motion.seal]]
+lower = [3.5999, 2.5, -1.0]
+upper = [3.6001, 2.503, 1.0]
+```
+
+Every step the nodes go to the grid of the last smoothing moved by the
+change of the transfinite interpolation since its lift (cheap, a few
+milliseconds). Each time the lift has moved `smooth_lift` the variational
+smoother runs, warm-started from that grid (about 1 s on 10 000 cells);
+it also runs at once when a cell corner of the moved grid gets poor
+(sine below 0.05). The log line of the deforming mesh names the grid,
+and `result.json` (`transient.mesh_motion.body.block`) counts the
+smoothings, their seconds, the guard's calls and the smallest corner
+sine of the run. A grid that folds even after the smoother stops the run
+with `MOV002`.
+
+**Mind the time step.** The corner cells keep their 0.5 mm at every lift
+(that is the point of the refinement), so a Courant limit of 0.8 makes
+the steps after the lift-off short. The cold blowdown runs a fixed 20 µs
+step (Courant numbers of about 10 in the corner cells, implicit);
+the hydrogen case keeps the adaptive step of the morphing hero.
+
+**Run and check:**
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/relief_valve_block_blowdown.toml --out output/relief_valve_block_blowdown
+python3 -m tools.plot.relief_valve_block_mesh blowdown docs/figures/gallery output/relief_valve_block_blowdown
+python3 tools/check/relief_valve_block_mesh.py
+```
+
+Gallery: [424](../gallery/moving-solids.md#relief-valve-block-mesh).

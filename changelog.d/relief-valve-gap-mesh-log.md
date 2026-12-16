@@ -1,1 +1,0 @@
-- Flow: `[log] columns` takes `mass_imbalance` (net mass flow out of a cell) and `k` with `min.` and `max.` (value and cell). The VTKHDF result files carry the 3-component array `velocity` next to `velocity_x`, `_y`, `_z` and `speed`, so ParaView shows the vector and its magnitude.

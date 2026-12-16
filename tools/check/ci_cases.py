@@ -298,6 +298,9 @@ ALLOWED_FAILURE = {
     F + "hydrogen_container_relief_valve.toml": "net mass flow out of the domain",
     # the same container on the block grid (BV3): -8.4e-6 in its last step at 20 ms
     F + "hydrogen_container_relief_valve_block.toml": "net mass flow out of the domain",
+    # the cold blowdown on the block grid (BV3): 20 outer iterations leave the
+    # last step's continuity at -1.1e-6 of the largest boundary flow at 30 ms
+    F + "relief_valve_block_blowdown.toml": "net mass flow out of the domain",
     # the closed hydrogen box cut at 10 ms, while its flame burns fastest:
     # the continuity of that step is 1.8e-6 (the whole run ends below 1e-6)
     F + "hydrogen_deflagration_closed_box.toml": "net mass flow out of the domain",

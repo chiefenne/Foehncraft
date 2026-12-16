@@ -42,7 +42,8 @@ tb = 1900.0
 
 # The block grid of the valve section (KoflCraft's block-smoother,
 # template valve-section, the defaults of the container): 20 blocks,
-# 9,672 cells, one layer of 2 cm in z.
+# 60 cells over the container height (4 cm, as the morphing hero):
+# 12,672 cells, one layer of 2 cm in z.
 [mesh.block]
 template = "valve-section"
 depth = 0.02

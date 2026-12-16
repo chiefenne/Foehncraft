@@ -1,1 +1,0 @@
-- Flow: new `[[mesh_motion.pin]]` key (box of nodes that never move) for the morphing of a body in a flow; the container relief valve case pins its vent plane and uses a six-cell gap with graded layers and `rigid = 0`.

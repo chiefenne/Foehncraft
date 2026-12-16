@@ -3237,6 +3237,23 @@
    "range": {}
   },
   {
+   "id": "structure.body_flow_block",
+   "title": "A relief plate moved by the flow on a block grid of one topology, smoothed during the run, with sliding walls (relief valve block-mesh stages BV2, BV3)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "gaps written"
+   ],
+   "gaps": [
+    "a demonstration, not validated against a measurement (RV card 9)",
+    "one template (valve-section) and one topology, 2D, one body that translates, one rank and the CPU",
+    "the corner cells keep 0.5 mm at every lift: an adaptive step at Courant 0.8 gets short after the lift-off; the blowdown runs a fixed 20 microsecond step",
+    "the full 250 ms hydrogen run on the block grid is not part of the check (the owner's run)",
+    "the blowdown's last step continuity is -1.1e-6 of the largest boundary flow, just above the 1e-6 of the end check (20 outer iterations)"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.vof",
    "title": "Two fluids by the volume of fluid: THINC, CICSAM, balanced gravity and surface tension (L3, MP1, D293)",
    "grade": "partial",
