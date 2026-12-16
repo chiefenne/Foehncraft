@@ -290,12 +290,12 @@ impl HipExec {
                 },
             );
         }
-        let sp = self.mg.slots.remove(&slot).expect("inserted above");
+        // the plan's arrays stay in the slot's store while the refresh
+        // reads them (the store is where mg_read finds them)
+        let sp = &self.mg.slots[&slot];
+        let (dp, maps) = (sp.dp.clone(), sp.maps.clone());
         let src = self.raws[val.index()];
-        let out = p.refresh_on_device(self, &sp.dp, src);
-        let maps = sp.maps.clone();
-        self.mg.slots.insert(slot, sp);
-        let Some(out) = out? else {
+        let Some(out) = p.refresh_on_device(self, &dp, src)? else {
             return Ok(false);
         };
         // the matrix of the solvers, as the host path sets it
