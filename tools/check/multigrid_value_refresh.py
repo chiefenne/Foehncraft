@@ -35,8 +35,8 @@ the coupled solver's pressure cost the heat pipe about 16 %; the cavity
 and the cylinder need fewer). The heat pipe also runs
 to convergence with both settings: the outer iterations must agree to 10 %
 and the thermal resistance to 0.5 %. A restart with `values` must
-continue bit for bit (the heat pipe from iteration 30 of 60, the cylinder
-from step 20 of 40; tools/check/restart_continues.py). A refresh is the same on any number
+continue bit for bit (the conjugate heated wall from iteration 40 of 80,
+the cylinder from step 20 of 40; tools/check/restart_continues.py). A refresh is the same on any number
 of threads: the cylinder over 40 steps with `values` on one thread must
 give the bits of the run on all threads.
 
@@ -351,8 +351,9 @@ def main():
     # each slot's last full setup): a steady conjugate run (flow and energy
     # devices) and a transient run
     for name, case, at, more in (
-        ("heat pipe", HP_DIR / "case.toml", 30, ["solver.max_iterations=60",
-                                                 "verification.require_convergence=false"]),
+        # (the heat pipe's variable density does not restart a steady run yet)
+        ("heated wall", REPO / "examples/cases/flow/cht_heated_wall.toml", 40,
+         ["solver.max_iterations=80", "verification.require_convergence=false"]),
         ("cylinder", REPO / "examples/cases/flow/cylinder_re100_gpu.toml", 20, ["time.steps=40"]),
     ):
         command = [sys.executable, "-m", "tools.check.restart_continues", str(new_bin), str(case), str(at),

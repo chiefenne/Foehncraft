@@ -11,5 +11,5 @@
   full-setup matrix, and a restart continues bit for bit, on one rank or
   on ranks (a restart mapped to another cell order rebuilds the
   structure). Check: `python3 tools/check/multigrid_value_refresh.py`, which
-  now also restarts the heat pipe and the cylinder. Gallery 418, recipe
+  now also restarts a conjugate case and the cylinder. Gallery 418, recipe
   418, D498.

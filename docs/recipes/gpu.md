@@ -278,8 +278,10 @@ reference's bits), and this checkout with `values`. The `values` line
 prints the refreshes, the setup seconds, the time per cell and the inner
 iterations against the `full` run (at most 25 % more). The heat pipe
 then runs to convergence with both settings: the outer iterations must
-agree to 10 % and the thermal resistance to 0.5 %. A `values` run on one
-thread must give the bits of the run on all threads. With `--gpu` the
+agree to 10 % and the thermal resistance to 0.5 %. A restart with
+`values` must continue bit for bit (a conjugate heated wall and the
+cylinder), and a `values` run on one thread must give the bits of the run
+on all threads. With `--gpu` the
 first step names the GPU that CUDA_VISIBLE_DEVICES selects, and the GPU
 lines print the stage A targets of D498. The output of every step is in
 `target/multigrid-refresh-check/`.
