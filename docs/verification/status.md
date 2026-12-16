@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**259 features: 51 verified, 207 partial, 1 unverified.**
+**260 features: 51 verified, 208 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -72,6 +72,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Boundary conditions | [Axisymmetric wedges](#bc-wedge) | verified |
 | Boundary conditions | [Swirl in axisymmetric wedges (turned image of the wedge planes, centrifugal and Coriolis terms)](#bc-wedge-swirl) | partial |
 | Boundary conditions | [Periodic pairs driven by a mass flow or a pressure gradient](#bc-periodic) | verified |
+| Boundary conditions | [Turned periodic pairs: the sides of a sector](#bc-periodic_turned) | partial |
 | Turbulence models | [k-ω SST (2003)](#turbulence-sst) | partial |
 | Turbulence models | [Standard k-ε](#turbulence-k-epsilon) | partial |
 | Turbulence models | [Realizable k-ε](#turbulence-realizable-k-epsilon) | partial |
@@ -949,7 +950,7 @@ Gaps:
 Gaps:
 
 - the turned image differences the swirl over the wedge angle: an error of order θ² of the hoop terms, 1e-3 of the swirl at 5°
-- a sector of several cells in the angle with swirl is refused (needs rotationally periodic sides)
+- a sector of several cells in the angle with swirl is refused: run it with turned periodic sides (bc.periodic_turned)
 - the curvature correction and the QCR of SST are refused with swirl: the gradients of S_ij and of the QCR stress take a zero normal gradient at the wedge planes, where the tensor turns with the angle
 - the terms are added on the host: a GPU run copies the velocity, its gradient and the momentum rows each outer iteration
 
@@ -962,6 +963,23 @@ Gaps:
 - exact: [`poiseuille_periodic`](../../examples/cases/flow/poiseuille_periodic.toml): periodic Poiseuille flow, second order (manual: observed order in space (finest pair) 1.8 – 2.2) ([results](stage6.md#periodic-boundaries-part-6p))
 - exact: [`periodic_poiseuille_equals_the_open_channel`](../../crates/foehncraft-flow/tests/periodic.rs): equals the open channel
 - consistency: [`periodic_restart_continues_bit_identically`](../../crates/foehncraft-flow/tests/periodic.rs): restart continues bitwise
+
+<a id="bc-periodic_turned"></a>
+
+### Turned periodic pairs: the sides of a sector
+
+**partial** (gaps written) · id `bc.periodic_turned` · switch `type = "periodic", rotation_angle = <degrees>` · decisions D29
+
+- exact: [`taylor_couette_sector`](../../examples/cases/flow/taylor_couette_sector.toml): laminar Taylor–Couette flow in a 45° sector with a turned pair: velocity order 2.30 and 2.22 (7.3e-3, 1.5e-3, 3.2e-4), a passive scalar ln(r) order 2.00 and 2.00; without the turn the velocity error stalls at 9 to 12 % (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/boundary-conditions.md#periodic-sector))
+- exact: [`taylor_couette_sector_with_a_turned_pair_is_second_order`](../../crates/foehncraft-flow/tests/periodic.rs): two meshes of the sector, second order
+- consistency: [`pairs_the_sides_of_a_sector`](../../crates/foehncraft-mesh/src/periodic.rs): 45° and 72° sectors, also about a slanted axis through an off-origin point: every face finds its turned partner, the turn takes the partner's area vector to minus the face's, the shifted neighbour is the turned centroid
+- contract (diagnostics): [`turned_pair_keys_are_read_and_matched`](../../crates/foehncraft-flow/tests/periodic.rs): the turn on either side, a wrong sense, a turn on both sides, a turn with a translation, an axis without an angle, a driving and an angle that is no turn are refused with BC030; unsupported models are refused by name
+
+Gaps:
+
+- steady laminar incompressible flow and passive scalars on the CPU only: turbulence models, transient runs, PISO and the coupled solver, energy, rotating zones (MRF, sliding), ranks and the GPU backends are refused until a case checks them (the shared kernels carry the turn on the GPU too, but no GPU run checked it)
+- the limiters of the velocity take the smallest of the neighbour's three component limiters across a turned face, and the wiggle sensor of the per-face blend compares unturned components
+- a turned pair takes no driving (mass flow or pressure gradient)
 
 ## Turbulence models
 
