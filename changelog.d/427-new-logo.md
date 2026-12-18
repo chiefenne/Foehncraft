@@ -1,0 +1,1 @@
+- **New FoehnCraft logo**: an engraved peregrine falcon head with -∇p on the wing (`assets/logo/foehncraft.png`, 512 px; master `assets/logo/foehncraft-1024.png`). The old `assets/logo/foehncraft.svg` is gone.
