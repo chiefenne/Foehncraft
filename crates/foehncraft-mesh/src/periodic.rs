@@ -411,7 +411,7 @@ pub fn pair_with_order(mesh: &Mesh, specs: &[PairSpec]) -> Result<(Mesh, Vec<usi
     for i in 0..n_interior - ni {
         let q = partner[i] as usize;
         let n = m.owner[q];
-        if n == m.owner[ni + i] {
+        if n == m.owner[ni + i] && turns.is_empty() {
             let pr = &pairs[pair_of[i] as usize];
             return Err(format!(
                 "periodic pair `{}`–`{}`: a cell touches both sides; the mesh needs at least \
@@ -566,6 +566,50 @@ mod tests {
             let e = pair(&m, &[turned("zmin", "zmax", r.inverse())]).unwrap_err();
             assert!(e.contains("turned copies"), "{e}");
         }
+    }
+
+    #[test]
+    fn a_sector_to_the_axis_pairs_a_cell_with_itself() {
+        // one cell across 45 degrees, down to the axis: every cell touches
+        // both sides and is its own turned neighbour (the wedge cells at
+        // the axis of a blocked sector are)
+        let m = BoxSpec {
+            lower: [0.0, 0.0, 0.0],
+            upper: [1.0, 1.0, 1.0],
+            wedge: Some(45.0),
+            ..BoxSpec::new(Kind::Hex, 3, [2, 3, 1])
+        }
+        .generate()
+        .unwrap();
+        let r = Rotation::new([0.0; 3], [1.0, 0.0, 0.0], 45.0).unwrap();
+        let p = pair(&m, &[turned("zmin", "zmax", r)]).unwrap();
+        p.validate().unwrap();
+        let pd = p.periodic.as_ref().unwrap();
+        let g = Geometry::compute(&p);
+        let mut own = 0;
+        for f in pd.start..p.n_interior_faces() {
+            let i = f - pd.start;
+            if p.neighbour[f] == p.owner[f] {
+                own += 1;
+                // the neighbour is the cell itself, turned across the face
+                let o = p.owner[f] as usize;
+                let xn = add(g.cell_centroid[o], pd.shift[i]);
+                assert!(dot(sub(xn, g.cell_centroid[o]), g.face_area[f]) > 0.0);
+            }
+        }
+        assert_eq!(own, pd.len());
+    }
+
+    #[test]
+    fn a_translated_pair_needs_two_cells_across() {
+        let m = BoxSpec {
+            periodic: [true, false, false],
+            ..BoxSpec::new(Kind::Hex, 3, [1, 2, 2])
+        }
+        .generate()
+        .unwrap();
+        let e = pair(&m, &[spec("xmin", "xmax")]).unwrap_err();
+        assert!(e.contains("two cells across"), "{e}");
     }
 
     #[test]

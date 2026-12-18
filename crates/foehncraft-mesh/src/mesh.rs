@@ -493,7 +493,11 @@ impl Mesh {
                 if q < pd.start || q >= ni || pd.partner[q - pd.start] as usize != f {
                     return Err(format!("periodic face {f}: partner {q} is not paired back"));
                 }
-                if self.neighbour[f] != self.owner[q] || self.owner[f] == self.neighbour[f] {
+                // a cell may be its own neighbour across a turned pair
+                // only (the wedge cell of a sector at its axis)
+                if self.neighbour[f] != self.owner[q]
+                    || (self.owner[f] == self.neighbour[f] && pd.turn.is_empty())
+                {
                     return Err(format!("periodic face {f}: wrong neighbour"));
                 }
             }

@@ -6,7 +6,9 @@ gallery 425).
 It builds foehn and the tests, runs the matching tests of the mesh crate,
 the periodic tests of the flow crate, the Taylor–Couette sector on three
 meshes (judged against the exact solutions: velocity and scalar order in
-1.8 to 2.6, finest velocity error below 4e-4) and draws its picture
+1.8 to 2.6, finest velocity error below 4e-4), the rotating drum sector
+that reaches the axis on three meshes (velocity order in 1.8 to 3.0,
+finest error below 5e-5, gallery 426) and draws the picture
 (needs `pip install matplotlib h5py numpy`). Prints one line per step:
 PASS or FAIL, the step, the numbers and the seconds, and ends with
 "ALL N STEPS PASSED". Logs and results: target/rotated-periodic-check/.
@@ -25,6 +27,7 @@ REPO = Path(__file__).resolve().parents[2]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
 WORK = TARGET / "rotated-periodic-check"
 CASE = "examples/cases/flow/taylor_couette_sector.toml"
+DRUM = "examples/cases/flow/rotating_drum_sector.toml"
 
 profile = sys.argv[sys.argv.index("--profile") + 1] if "--profile" in sys.argv else "release"
 only = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else None
@@ -83,6 +86,19 @@ def sector(done, _):
     return ok, f"u {ev[-1]:.2e}, orders u {ov[0]:.2f} {ov[1]:.2f}, theta {os_[0]:.2f} {os_[1]:.2f}"
 
 
+def drum(done, _):
+    try:
+        r = json.load(open(WORK / "drum" / "result.json"))
+        ev = [s["errors"]["l2"] for s in r["solves"]]
+    except (OSError, KeyError, ValueError) as e:
+        return False, f"no result ({e})"
+    import math
+
+    ov = [math.log(ev[i] / ev[i + 1], 2) for i in range(len(ev) - 1)]
+    ok = done.returncode == 0 and all(1.8 <= o <= 3.0 for o in ov) and ev[-1] < 5e-5
+    return ok, f"u {ev[-1]:.2e}, orders u {ov[0]:.2f} {ov[1]:.2f}"
+
+
 def picture(done, _):
     png = WORK / "periodic_sector.png"
     ok = done.returncode == 0 and png.exists()
@@ -96,12 +112,14 @@ def main():
         print("\nFAILED: 1 of 1 steps (the build); nothing else ran")
         return 1
     mesh = ["cargo", "test"] + cargo + ["-p", "foehncraft-mesh", "--lib", "periodic::"]
-    step("mesh: turned face matching", mesh, tests(6))
+    step("mesh: turned face matching", mesh, tests(8))
     flow = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow", "--test", "flow2", "periodic::"]
-    step("flow: periodic tests", flow, tests(8))
+    step("flow: periodic tests", flow, tests(9))
     foehn = TARGET / folder / ("foehn.exe" if os.name == "nt" else "foehn")
     run = [str(foehn), "flow", CASE, "--out", str(WORK / "sector"), "--set", "output.vtkhdf=true"]
     step("case: Taylor-Couette 45 deg sector", run, sector)
+    run = [str(foehn), "flow", DRUM, "--out", str(WORK / "drum")]
+    step("case: drum sector to the axis", run, drum)
     plot = [sys.executable, "-m", "tools.plot.periodic_sector", str(WORK / "sector"),
             str(WORK / "periodic_sector.png")]
     step("picture", plot, picture)

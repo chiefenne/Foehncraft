@@ -677,7 +677,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   turned periodic pairs for one sector of a part that repeats round an
   axis (`rotation_angle`, D29: steady laminar flow and passive scalars,
   second order on Taylor–Couette flow in 45°, [gallery
-  425](gallery/boundary-conditions.md#periodic-sector)),
+  425](gallery/boundary-conditions.md#periodic-sector); also a sector
+  that reaches its axis, with the turn across the pair implicit,
+  [gallery 426](gallery/boundary-conditions.md#periodic-sector-axis)),
   inlet profiles from tables, backflow handling, convective
   outlets. Pressure values are absolute static pressures (case format
   0.7, gauge optional): every fluid part takes its operating pressure

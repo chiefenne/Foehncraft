@@ -48,6 +48,7 @@ instead.
 - [Turbulent jet flames in a slow coflow](#jet-flames-coflow)
 - [Volume sources and species next to a turbulent inlet](#volume-sources)
 - [Premixed flames by their speed on coarse meshes](#flame-speed)
+- [Turned periodic pairs near an axis](#turned-periodic-axis)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2049,3 +2050,24 @@ Relief valve stages RV4 and RV5 (PR #421).
 - **More outer iterations are not always better.** Twenty instead of ten
   per step drove the temperature of a cell at the vent edge negative
   (CMP003) when continued from the vented run's restart.
+
+<a id="turned-periodic-axis"></a>
+## Turned periodic pairs near an axis
+
+- **Do not defer the turn of a turned periodic pair.** Coupling u_N per
+  component in the matrix and deferring c_N (R u_N − u_N) is exact at
+  convergence and fine on a ring sector (Taylor–Couette between 0.05 and
+  0.10 m), but it diverges where the coefficients across the angle
+  outweigh those along the radius: a sector to the axis, and a ring
+  sector down to r = 0.5 mm, both diverged within 30 iterations, Stokes
+  flow too. The deferred part acts on the near-null mode of the angular
+  loop with a gain of about cot(θ/2). The three components are solved in
+  one system instead (#426).
+- **Make the limiters commute with the turn.** Per-component limiters on
+  the two sides of a turned face give the two faces of a pair different
+  fluxes (R(ψ ⊙ v) ≠ ψ ⊙ R v): the continuity residual stalls. Take one
+  limiter for the three components on a turned face, and turn the
+  neighbour velocity in the limiter's bounds.
+- **A generated sector to the axis switches the mesh remediation on**
+  (its wedge cells have skewness 1.9): test turned pairs with the
+  remediated schemes, not only the plain ones.

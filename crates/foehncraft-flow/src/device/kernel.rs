@@ -989,7 +989,16 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         Ok(())
     }
 
-    fn limiter(&mut self, phi: Buf, value: Buf, grad: Buf3, eps2: Eps2, out: Buf) -> Result<()> {
+    fn limiter(
+        &mut self,
+        u: Buf3,
+        component: usize,
+        value: Buf,
+        grad: Buf3,
+        eps2: Eps2,
+        out: Buf,
+    ) -> Result<()> {
+        let phi = u.all()[component];
         let mut ins = vec![phi, value];
         ins.extend(grad.all());
         check(&[out], &ins)?;
@@ -1003,6 +1012,8 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             jump: Raw::EMPTY,
             grad: self.r3(grad),
             eps2: e2,
+            vector: self.r3(u),
+            component: component as u64,
             out: self.r(out),
         };
         self.go::<e::Limiter>(self.nc, &args)?;
@@ -1060,6 +1071,8 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             jump: jump.map_or(Raw::EMPTY, |b| self.r(b)),
             grad: self.r3(grad),
             eps2: e2,
+            vector: Raw3::default(),
+            component: 0,
             out: self.r(out),
         };
         self.go::<e::Limiter>(self.nc, &args)?;

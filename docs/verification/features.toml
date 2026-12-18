@@ -696,11 +696,17 @@ evidence = [
   { kind = "exact", case = "taylor_couette_sector", what = "laminar Taylor–Couette flow in a 45° sector with a turned pair: velocity order 2.30 and 2.22 (7.3e-3, 1.5e-3, 3.2e-4), a passive scalar ln(r) order 2.00 and 2.00; without the turn the velocity error stalls at 9 to 12 %", doc = "docs/gallery/boundary-conditions.md#periodic-sector" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/periodic.rs::taylor_couette_sector_with_a_turned_pair_is_second_order", what = "two meshes of the sector, second order" },
   { kind = "consistency", test = "crates/foehncraft-mesh/src/periodic.rs::pairs_the_sides_of_a_sector", what = "45° and 72° sectors, also about a slanted axis through an off-origin point: every face finds its turned partner, the turn takes the partner's area vector to minus the face's, the shifted neighbour is the turned centroid" },
+  { kind = "exact", case = "rotating_drum_sector", what = "solid-body rotation in a turning drum as a 45° sector that reaches the axis: velocity order 2.57 and 2.06 (7.7e-4, 1.3e-4, 3.1e-5); with the turn taken explicitly the run diverged near the axis", doc = "docs/cases/flow.md" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/periodic.rs::rotating_drum_sector_reaches_the_axis", what = "two meshes of the drum sector, second order" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/periodic.rs::a_cell_that_is_its_own_turned_neighbour_runs", what = "one cell across the angle down to the axis: every cell is its own turned neighbour, the run converges" },
+  { kind = "consistency", test = "crates/foehncraft-mesh/src/periodic.rs::a_sector_to_the_axis_pairs_a_cell_with_itself", what = "a cell touching both sides of a turned pair is paired with itself, its turned image across the face" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/periodic.rs::turned_pair_keys_are_read_and_matched", what = "the turn on either side, a wrong sense, a turn on both sides, a turn with a translation, an axis without an angle, a driving and an angle that is no turn are refused with BC030; unsupported models are refused by name" },
 ]
 gaps = [
   "steady laminar incompressible flow and passive scalars on the CPU only: turbulence models, transient runs, PISO and the coupled solver, energy, rotating zones (MRF, sliding), ranks and the GPU backends are refused until a case checks them (the shared kernels carry the turn on the GPU too, but no GPU run checked it)",
-  "the limiters of the velocity take the smallest of the neighbour's three component limiters across a turned face, and the wiggle sensor of the per-face blend compares unturned components",
+  "the limiters of the velocity take the smallest of the three component limiters on both sides of a turned face, the multi-dimensional (MLP) limiter and the wiggle sensor of the per-face blend compare unturned components",
+  "with turned pairs the three velocity components are solved in one system on the host (BiCGStab with Jacobi), which costs more than three separate solves on large meshes",
+  "a mesh with one cell across the whole angle needs a momentum relaxation below 0.98 when it is coarse along the radius (0.7 converges)",
   "a turned pair takes no driving (mass flow or pressure gradient)",
 ]
 

@@ -543,7 +543,9 @@
    ],
    "gaps": [
     "steady laminar incompressible flow and passive scalars on the CPU only: turbulence models, transient runs, PISO and the coupled solver, energy, rotating zones (MRF, sliding), ranks and the GPU backends are refused until a case checks them (the shared kernels carry the turn on the GPU too, but no GPU run checked it)",
-    "the limiters of the velocity take the smallest of the neighbour's three component limiters across a turned face, and the wiggle sensor of the per-face blend compares unturned components",
+    "the limiters of the velocity take the smallest of the three component limiters on both sides of a turned face, the multi-dimensional (MLP) limiter and the wiggle sensor of the per-face blend compare unturned components",
+    "with turned pairs the three velocity components are solved in one system on the host (BiCGStab with Jacobi), which costs more than three separate solves on large meshes",
+    "a mesh with one cell across the whole angle needs a momentum relaxation below 0.98 when it is coarse along the radius (0.7 converges)",
     "a turned pair takes no driving (mass flow or pressure gradient)"
    ],
    "range": {}

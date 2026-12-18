@@ -204,9 +204,11 @@ that leaves the sector through `zmax` comes back through `zmin` turned:
 across the pair the solver sees the neighbour's velocity, its velocity
 gradient and its pressure gradient turned into the frame of the face
 (R u_N, R ∇u_N Rᵀ, R ∇p_N), in the momentum fluxes, the Rhie–Chow face
-flux, the least-squares gradients and the scalar fluxes. The velocity
-couples to its neighbour per component in the matrix and the turned rest
-c_N (R u_N − u_N) is a deferred source, exact at convergence.
+flux, the least-squares gradients and the scalar fluxes. The three
+velocity components are solved in one system, so that the neighbour's
+turned velocity R u_N couples in the matrix (since #426; before, the
+turned rest c_N (R u_N − u_N) was a deferred source, which diverged near
+an axis, [gallery 426](#periodic-sector-axis)).
 
 Against the exact solution u_θ = A r + B/r the velocity error falls from
 7.3·10⁻³ to 1.5·10⁻³ and 3.2·10⁻⁴ on 192, 1 536 and 12 288 cells (order
@@ -225,6 +227,47 @@ name with BC030 until it is checked.
 ```
 target/release/foehn flow examples/cases/flow/taylor_couette_sector.toml --out output/sector --set output.vtkhdf=true
 python3 -m tools.plot.periodic_sector output/sector docs/figures/gallery/periodic_sector.png
+```
+
+[↑ back to top](#boundary-conditions-of-the-flow-solver)
+
+---
+
+<a id="periodic-sector-axis"></a>
+## 426. A sector that reaches its axis: a turning drum in 45°
+
+<img src="../figures/gallery/periodic_drum.png" alt="Left: the cross-section of a 45 degree sector of a drum of radius 100 mm, from the axis to the drum wall, coloured by the swirl speed from zero at the axis to 0.25 m/s at the wall, with the velocity vectors of the cells next to the two periodic sides zmin and zmax and the 45 degree turn between them. Right: the relative L2 error of the velocity against the solid-body rotation on three meshes, from 7.7e-4 to 3.1e-5, falling at second order" width="1210" height="484">
+
+**A sector down to the axis.** A bowl, a stirred vessel, the hub region
+of a wheel: the sector of many parts reaches the axis of the turn. Next
+to the axis the cells are thin wedges whose coefficients across the angle
+far outweigh those along the radius, and a cell at the axis may touch
+both cut planes, so that it is its own neighbour across the pair (the
+corner cell of a blocked sector always is). `rotating_drum_sector.toml`
+is a drum of radius 0.10 m turning at 2.5 rad/s about the x axis, as a
+45° sector from the axis to the wall (`lower[1] = 0` with `wedge = 45`
+and `dimension = 3`), with the same turned pair as entry 425.
+
+**The turn implicit.** Across a turned pair the solver now takes the
+three velocity components in one system, so that the turned neighbour
+velocity R u_N couples in the matrix. With the turn as a deferred source
+the iteration diverged in the twentieth outer iteration here: near the
+axis the source outweighs what anchors the velocity along the radius. A
+cell that is its own turned neighbour couples with itself turned, and the
+velocity limiter and the bounded face velocity (which the automatic mesh
+remediation switches on at the wedge cells) take the turned neighbour
+velocity, so that the two faces of a pair carry equal and opposite
+fluxes.
+
+Against the solid-body rotation u_θ = ω r the velocity error falls from
+7.7·10⁻⁴ to 1.3·10⁻⁴ and 3.1·10⁻⁵ on 192, 1 536 and 12 288 cells
+(order 2.57 and 2.06). With one cell across the whole 45° (every cell its
+own neighbour) the run converges too; on a mesh that is also coarse along
+the radius it needs a momentum relaxation of 0.7 instead of 0.98.
+
+```
+target/release/foehn flow examples/cases/flow/rotating_drum_sector.toml --out output/drum --set output.vtkhdf=true
+python3 -m tools.plot.periodic_drum output/drum docs/figures/gallery/periodic_drum.png
 ```
 
 [↑ back to top](#boundary-conditions-of-the-flow-solver)

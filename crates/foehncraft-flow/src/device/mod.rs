@@ -1418,9 +1418,18 @@ pub trait FlowDevice {
     /// [`Lsq::Velocity`] and [`Mask::Velocity`] per component), the
     /// neighbour of a turned periodic face (D29) seen turned.
     fn velocity_gradient(&mut self, u: Buf3, ub: Buf3, out: [Buf3; 3]) -> Result<()>;
-    /// Venkatakrishnan limiter of the velocity component `phi` with its
-    /// gradient and boundary values.
-    fn limiter(&mut self, phi: Buf, value: Buf, grad: Buf3, eps2: Eps2, out: Buf) -> Result<()>;
+    /// Venkatakrishnan limiter of component `component` of the velocity
+    /// `u` with its gradient and boundary values; across a turned periodic
+    /// face (D29) the bounds take the neighbour's velocity turned.
+    fn limiter(
+        &mut self,
+        u: Buf3,
+        component: usize,
+        value: Buf,
+        grad: Buf3,
+        eps2: Eps2,
+        out: Buf,
+    ) -> Result<()>;
     /// Least-squares gradient of a scalar with its own weights `w` (one
     /// entry per cell-face entry) and boundary coefficients φ_f = a φ_P + b.
     /// `jump`: the jump per periodic face (D109 (1); `None`: plain

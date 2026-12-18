@@ -204,8 +204,9 @@ turned (a mesher that meshes one plane and turns it, such as KoflCraft's
 sector blocking, gives this; so does `[mesh.generate] wedge` with
 `dimension = 3`, whose sides are `zmin` and `zmax` about the x axis). If
 the turn has the wrong sense the check names the first face without a
-partner: give the negative angle, or the turn on the other side. The
-sector needs at least two cells in the angle.
+partner: give the negative angle, or the turn on the other side. A sector
+may reach its axis, where a cell may touch both sides ([recipe
+426](#periodic-sector-axis)).
 
 ```
 target/release/foehn flow examples/cases/flow/taylor_couette_sector.toml --check
@@ -216,6 +217,31 @@ grep "turned by" output/taylor_couette_sector/flow.log
 Runs steady laminar incompressible flow and passive scalars on the CPU; a turned pair takes no driving (`mass_flow`,
 `pressure_gradient`): drive the flow by inlets, outlets or moving walls.
 Other models are refused with BC030, naming what the case has.
+
+[↑ back to top](#boundary-conditions-of-the-flow-solver)
+
+---
+
+<a id="periodic-sector-axis"></a>
+## 426. Compute a sector that reaches its axis
+
+**When.** The sector of the part runs down to the axis of the turn (a
+bowl, a stirred vessel, the hub of a wheel). Set up the turned pair as in
+recipe 425; nothing else is needed. The cells at the axis may touch both
+cut planes (a blocked sector has such a corner cell): FoehnCraft pairs
+such a cell with itself, turned, and solves the three velocity components
+together so that the turn stays stable next to the axis.
+
+```
+target/release/foehn flow examples/cases/flow/rotating_drum_sector.toml --check
+target/release/foehn flow examples/cases/flow/rotating_drum_sector.toml
+```
+
+If a coarse mesh with one cell across the whole angle stalls, lower the
+momentum relaxation (`--set solver.momentum.relaxation=0.7`). The limits
+of recipe 425 hold (steady laminar flow and passive scalars on the CPU, no
+driving on the pair). Check of both entries:
+`python3 tools/check/rotated_periodic.py`.
 
 [↑ back to top](#boundary-conditions-of-the-flow-solver)
 
