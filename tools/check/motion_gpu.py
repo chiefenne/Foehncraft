@@ -72,6 +72,7 @@ SM = "70"
 GPU_NAME = "none (dry run on the CPU)"
 summary = {}
 seconds_of = {}
+ran = set()  # the names of the steps that ran in this invocation (not skipped by --only)
 
 
 def run(command, env=None, cwd=REPO):
@@ -86,6 +87,7 @@ def step(name, command, judge, env=None, cwd=REPO, always=False):
     if only and not always and not any(word in name.lower() for word in only):
         return True
     number = len(results) + 1
+    ran.add(name)
     print(f"  ...  {name}", end="\r", flush=True)
     if "--out" in command:
         # a run starts from an empty folder (files of an earlier run would end up in the file lists)
@@ -355,8 +357,11 @@ def main():
         if a and b:
             command, judge = same_body(where / "cpu", where / side)
             step(f"{case}: CPU = {side.upper()} to rounding", command, judge)
-            summary[case] = {be: body_summary(where / be, seconds_of.get(f"{case}: {be.upper()}", 0.0))
-                             for be in ("cpu", side)}
+            # the chart needs the seconds of both runs: only from runs made in this invocation
+            # (a run skipped by --only would write zero seconds over a good summary)
+            if f"{case}: CPU" in ran and f"{case}: {side.upper()}" in ran:
+                summary[case] = {be: body_summary(where / be, seconds_of[f"{case}: {be.upper()}"])
+                                 for be in ("cpu", side)}
     if summary:
         out = WORK / "valve_summary.json"
         out.write_text(json.dumps({"backend": side, "gpu": GPU_NAME, "cases": summary}, separators=(",", ":")))
