@@ -1075,6 +1075,19 @@ struct CellOut {
     failed: bool,
 }
 
+/// Whether the reactions of `interaction` are evaluated on the CPU threads
+/// also when the flow runs on a GPU: the eddy dissipation model, the
+/// flamelet tables and the flame-speed closure have no stiff integration
+/// (no GPU kernel); they take the fields of the step from the device and
+/// give their sources back, with the absolute pressure of every cell in
+/// the all-speed form.
+pub fn on_host(interaction: Interaction) -> bool {
+    matches!(
+        interaction,
+        Interaction::Edm | Interaction::Table | Interaction::FlameSpeed
+    )
+}
+
 impl Chemistry {
     /// The chemistry of `case`, if it has `[chemistry]`; `volume` are the
     /// cell volumes.
@@ -1086,11 +1099,7 @@ impl Chemistry {
         let mech = Mechanism::load(&ch.mechanism, None)?;
         // the eddy dissipation model runs on the CPU threads (no stiff
         // integration)
-        let gpu = if case.run.backend == "cpu"
-            || matches!(
-                ch.interaction,
-                Interaction::Edm | Interaction::Table | Interaction::FlameSpeed
-            ) {
+        let gpu = if case.run.backend == "cpu" || on_host(ch.interaction) {
             None
         } else {
             Some(super::device::create_gpu(

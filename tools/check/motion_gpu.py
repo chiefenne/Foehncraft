@@ -27,9 +27,14 @@ The CPU sums exactly and a GPU keeps its block sums, so the two runs agree to
 rounding: each line gives the largest difference of a cell field of the
 last field file relative to the range of the field (at most 1e-9 for the
 incompressible cases, 1e-6 for the all-speed ones: a number is printed
-either way). The last step records today's limit: a body that moves the
-mesh is refused on a GPU (MOV010, stage RV2); it passes while the refusal is
-there and will be turned round when the valve path is built.
+either way). Then the relief valve (stage RV2g, hybrid: the body, the
+morphing or the smoother and the geometry on the host, the flow on the
+device): the cold blowdown on the morphing mesh (10 ms), the blowdown on
+the block grid with its smoother (5 ms) and the first 5 ms of the hydrogen
+hero (the flame-speed closure on the CPU threads, the plate seated); the
+lift of the GPU run must agree with the CPU run to 2e-3 relative (the valve is
+sensitive, see LIMIT_BODY_LIFT; the fields are printed), and each line gives the seconds of the
+mesh motion (the host part).
 
 `--only WORDS` runs the builds and then only the steps whose name contains
 one of the words (comma separated). `--profile NAME` builds with another
@@ -64,6 +69,10 @@ LIMIT_ALL_SPEED = 1e-6
 results = []
 only = []
 SM = "70"
+GPU_NAME = "none (dry run on the CPU)"
+summary = {}
+seconds_of = {}
+ran_steps = set()  # the names of the steps that ran in this invocation (not skipped by --only)
 
 
 def run(command, env=None, cwd=REPO):
@@ -78,6 +87,7 @@ def step(name, command, judge, env=None, cwd=REPO, always=False):
     if only and not always and not any(word in name.lower() for word in only):
         return True
     number = len(results) + 1
+    ran_steps.add(name)
     print(f"  ...  {name}", end="\r", flush=True)
     if "--out" in command:
         # a run starts from an empty folder (files of an earlier run would end up in the file lists)
@@ -93,6 +103,7 @@ def step(name, command, judge, env=None, cwd=REPO, always=False):
     except (KeyError, IndexError, TypeError, ValueError, OSError, AttributeError, ZeroDivisionError) as problem:
         passed, note = False, f"unexpected output ({type(problem).__name__}: {problem})"
     results.append((name, passed, log))
+    seconds_of[name] = seconds
     mark = "PASS" if passed else "FAIL"
     tail = "" if passed else f"   -> {log.relative_to(REPO) if log.is_relative_to(REPO) else log}"
     print(f"{mark}  {name:<46} {note}  [{seconds:.0f} s]{tail}", flush=True)
@@ -118,7 +129,9 @@ def gpu_found(status, out, err):
     global SM
     if status != 0:
         return False, "no NVIDIA GPU or driver: " + last_line(err or out)
+    global GPU_NAME
     name, cc, note = selected(out)
+    GPU_NAME = name
     SM = cc.replace(".", "")
     ok = int(SM) >= 70
     return ok, f"{name}, compute capability {cc} ({note})" + ("" if ok else "; 7.0 or newer needed")
@@ -126,6 +139,12 @@ def gpu_found(status, out, err):
 
 def solve(folder):
     return json.loads((Path(folder) / "result.json").read_text())["solves"][-1]
+
+
+def solve_timed(folder):
+    """The last solve of the full report (`flow.json`): with its timings, which `result.json`
+    leaves out."""
+    return json.loads((Path(folder) / "flow.json").read_text())["solves"][-1]
 
 
 def physics(case, folder):
@@ -187,12 +206,76 @@ def continued(unbroken, restarted):
     return [sys.executable, "-c", "pass"], judge
 
 
-def refused(status, out, err):
-    text = out + err
-    # the message of the refusal (code MOV010 in the case report): the plain error line has no code
-    ok = status != 0 and "runs on the CPU in this version" in text
-    return ok, ("refused: a body that moves the mesh runs on the CPU in this version (RV2)" if ok else
-                "NOT refused: update this check, the body may run on the GPU now")
+# the valve cases, shortened: the plate lifts off at once in both blowdowns; the hero's
+# first 5 ms burn with the flame-speed closure (on the CPU threads) while the plate is seated
+VALVES = (
+    ("relief_valve_cold_blowdown", ["--set", "time.end_time=0.01", "--set", "output.fields_times=[]"]),
+    ("relief_valve_block_blowdown", ["--set", "time.end_time=0.005", "--set", "run.restart_times=[]"]),
+    ("hydrogen_container_relief_valve_block", ["--set", "time.end_time=0.005", "--set", "run.restart_times=[]"]),
+)
+# a body run: its lift against the CPU's, relative. The body follows the force of the flow, and
+# the valve is sensitive: a change of the spring preload by 1e-12 (relative) moves the 10 ms lift
+# of the cold blowdown on the CPU alone by about 1e-3 (measured 12-19), so the rounding of the
+# GPU sums reaches the lift at that size. The fields of a body run are printed, not gated: a
+# small shift of the plate moves the flow in the vent region by the whole range there.
+LIMIT_BODY_LIFT = 2e-3
+
+
+def body_rows(folder):
+    """The rows of the body's csv file of a run (step, time, lift, ...)."""
+    path = next(Path(folder).glob("body_*.csv"))
+    return [line.split(",") for line in path.read_text().splitlines() if line and not line.startswith(("#", "step"))]
+
+
+def body_ran(folder):
+    """A run with a body: its lift at the end, the host seconds of the mesh motion."""
+    def judge(status, out, err):
+        # exit 2: the run ended but a case check failed (the hydrogen container's first 5 ms
+        # end with the net flow out of the domain of the start, as in CI, ALLOWED_FAILURE RUN007)
+        if status not in (0, 2) or not (Path(folder) / "result.json").is_file():
+            return False, last_line(err or out)
+        s = solve_timed(folder)
+        m = s["transient"]["mesh_motion"]
+        body = m.get("body") or {}
+        lift = float(body_rows(folder)[-1][2])
+        note = f"lift {1e3 * lift:.4f} mm, closure {m['closure_max']:.1e}, mesh motion {m.get('host_seconds', 0.0):.1f} s"
+        if body.get("events") is not None:
+            note += f", {len(body['events'])} events"
+        if status == 2:
+            note += " (a case check failed, as in CI)"
+        return m["closure_max"] < 1e-12, note
+
+    return judge
+
+
+def body_summary(folder, seconds, points=40):
+    """The lift history (at most `points` rows), the run seconds and the seconds of the mesh
+    motion of a body run, for the gallery chart (tools/plot/relief_valve_gpu.py)."""
+    rows = body_rows(folder)
+    every = max(1, len(rows) // points)
+    pick = rows[::every] + ([rows[-1]] if (len(rows) - 1) % every else [])
+    tr = solve_timed(folder)["transient"]
+    return {
+        "time": [float(r[1]) for r in pick],
+        "lift": [float(r[2]) for r in pick],
+        "steps": len(rows),
+        "seconds": round(seconds, 2),
+        "motion_seconds": round(float(tr["mesh_motion"].get("host_seconds", 0.0)), 2),
+        "ns_per_cell_step": round(float(tr.get("ns_per_cell_step") or 0.0)),
+    }
+
+
+def same_body(a, b):
+    """Lift of two body runs against `LIMIT_BODY_LIFT`; the fields are printed."""
+    def judge(status, out, err):
+        d, name = largest(fields(Path(a)), fields(Path(b)))
+        la, lb = float(body_rows(a)[-1][2]), float(body_rows(b)[-1][2])
+        dl = abs(la - lb) / max(abs(la), 1e-6)
+        ok = dl <= LIMIT_BODY_LIFT
+        return ok, (f"lift {dl:.1e} (limit {LIMIT_BODY_LIFT:.0e}), fields {d:.1e} of the range "
+                    f"({name}, printed only)")
+
+    return [sys.executable, "-c", "pass"], judge
 
 
 def modules_or_venv():
@@ -264,10 +347,25 @@ def main():
             command, judge = continued(where / side, where / "continued")
             step(f"{case}: continued = unbroken ({side.upper()})", command, judge)
 
-    # today's limit: a body that moves the mesh is refused on the GPU
-    if not cpu_only:
-        step("valve body on the GPU is refused (today)",
-             flow_command(binary, "relief_valve_cold_blowdown", WORK / "valve-refused", "cuda"), refused)
+    # bodies moved by the flow that move the mesh (relief valve stage RV2g): the body, the
+    # morphing or the smoother and the geometry on the host, the flow on the device
+    for case, extra in VALVES:
+        where = WORK / case
+        a = step(f"{case}: CPU", flow_command(binary, case, where / "cpu", "cpu", extra), body_ran(where / "cpu"))
+        b = step(f"{case}: {side.upper()}", flow_command(binary, case, where / side, side, extra),
+                 body_ran(where / side))
+        if a and b:
+            command, judge = same_body(where / "cpu", where / side)
+            step(f"{case}: CPU = {side.upper()} to rounding", command, judge)
+            # the chart needs the seconds of both runs: only from runs made in this invocation
+            # (a run skipped by --only would write zero seconds over a good summary)
+            if f"{case}: CPU" in ran_steps and f"{case}: {side.upper()}" in ran_steps:
+                summary[case] = {be: body_summary(where / be, seconds_of[f"{case}: {be.upper()}"])
+                                 for be in ("cpu", side)}
+    if summary:
+        out = WORK / "valve_summary.json"
+        out.write_text(json.dumps({"backend": side, "gpu": GPU_NAME, "cases": summary}, separators=(",", ":")))
+        print(f"      valve summary for the gallery chart: {out.relative_to(REPO) if out.is_relative_to(REPO) else out}")
     return finish()
 
 

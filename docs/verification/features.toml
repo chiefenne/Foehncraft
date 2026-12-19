@@ -1897,12 +1897,12 @@ evidence = [
   { kind = "exact", case = "sound_pulse_hydrogen_air", what = "a pulse of 100 Pa in stoichiometric hydrogen and air runs at the speed of sound of the composition, 408.78 m/s (check V12): velocity error 1.2·10⁻³ against d'Alembert's solution (air 1.0·10⁻³); at the speed of air 0.26", doc = "docs/gallery/energy.md#all-speed-species" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::sound_pulse_in_hydrogen_and_air_runs_at_its_speed", what = "the pulse at the speed of the mixture to 3·10⁻³; at the speed of air far off" },
   { kind = "consistency", case = "hydrogen_bubble_shock", what = "a shock of Mach 1.22 in air rolls up a cylinder of hydrogen (the shock–bubble problem of Haas & Sturtevant 1987 with hydrogen): mass fractions within [0, 1] to 10⁻⁹, no warning; at 0.3 ms 7 of the 72 cells with 5 to 20 % of hydrogen by volume next to a pure gas are hotter than every pure gas within three cells, by at most 0.7 K (up to 31.6 K before section 9.14); no exact solution", doc = "docs/gallery/energy.md#all-speed-species" },
-  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::species_settings_are_checked", what = "properties = \"fluid\", mixture_enthalpy = false and [chemistry] on a GPU backend are refused with CMP001 and their key, a species mixture with a cubic equation of state with SPE001" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::species_settings_are_checked", what = "properties = \"fluid\", mixture_enthalpy = false and a stiff [chemistry] reactor on a GPU backend are refused with CMP001 and their key, a species mixture with a cubic equation of state with SPE001" },
 ]
 gaps = [
   "a contact of two gases of different temperatures moved at 100 m/s keeps wiggles of about ±2 % in velocity (hydrogen at 300 K, air at 560 K; ±0.2 % at one temperature): the part of the temperature, which one gas with the same density ratio shows as well (step page section 9.16)",
   "the contact of the two-gas tube is smeared over about five cells (the middle of the hydrogen mass fraction 2.7 cells behind the exact place, of its mole fraction 1.8 cells ahead)",
-  "the chemistry at the local pressure runs on the CPU only ([chemistry] with a GPU backend is refused, CMP001); sprays and fog and mixtures of real gases are refused; species with a turbulence model (allowed since stage AS8) have no check yet",
+  "the stiff reactor at the local pressure runs on the CPU only (a stiff [chemistry] reactor with a GPU backend is refused, CMP001; flame-speed, edm and table run on the CPU threads beside a GPU flow); sprays and fog and mixtures of real gases are refused; species with a turbulence model (allowed since stage AS8) have no check yet",
   "a reaction faster than the time step needs BDF1: with BDF2 the closed vessel ended 159 K too hot, 9 % above its pressure",
   "molecular diffusion with Schmidt or Lewis numbers per species only: mixture-averaged diffusion coefficients come with the hydrogen stage H0 (D432)",
   "on a deforming mesh the species rows store ρY non-conservatively (not exactly conservative where the density changes fast), and the face density stays interpolated; rotating frames keep the interpolated face density too",
@@ -4420,6 +4420,8 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/relief_valve.rs::closed_seal_holds_the_box", what = "a preload above the pressure force: the plate stays seated and the closed seal lets no gas out (below 1e-9 kg/s)" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/relief_valve.rs::moving_body_restart_continues_bit_identically", what = "a run continued from its restart file (with the body's state) ends bit for bit as the run without a stop" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/relief_valve.rs::moving_body_settings_are_checked", what = "MOV010 for an unknown body, a seal box with no face, a block grid motion without [mesh.block], a body lighter than the fluid it moves" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/valve.rs::a_moving_body_runs_on_a_gpu_backend", what = "a body that moves the mesh passes the checks with [run] backend = cuda (stage RV2g), also the hydrogen hero with the flame-speed closure in the all-speed form; a stiff reactor of the all-speed form on a GPU stays refused" },
+  { kind = "consistency", run = "tools/check/motion_gpu.py on a GPU (RTX 2080, 12-19): the valve steps", what = "the valve on a GPU (RV2g) against its CPU run: cold blowdown on the morphing mesh, 10 ms, lift 17.9454 mm on the CPU and 17.9399 mm on the GPU (relative 3.1e-4, gate 2e-3); block blowdown, 5 ms, 4.0831 and 4.0829 mm (5.1e-5); hydrogen container, 5 ms, seated on both (Mach to 2e-11 of the range); the fields are printed, not gated", doc = "docs/gallery/moving-solids.md#relief-valve-gpu" },
   { kind = "consistency", test = "crates/foehncraft-flow/src/valve.rs::gauss_gradient_drops_the_closed_seal", what = "the Gauss pressure gradient (the cell-quality remediation) leaves exactly the closed seal faces out and keeps every other face" },
   { kind = "consistency", case = "relief_valve_cold_blowdown", what = "cold blowdown of a 1.8 bar box through the plate, 80 ms: force at the seat (p_box - p_out) 0.5 m exact, lift-off in the first step, largest lift 27.4 mm, seat strike at 28.8 ms, the box ends 0.5 % above the set pressure; box pressure inside the band of an own 0D model driven by the lift of the run (discharge coefficient 0.6 to 1.0) from 10 ms on; mass of every step to 2e-6, body ledger 1.6e-10 J (tools/check/relief_valve_flow.py)", doc = "docs/gallery/moving-solids.md#relief-valve-flow" },
 ]
@@ -4427,7 +4429,8 @@ gaps = [
   "a demonstration, not validated: no measurement of a spring relief valve is compared (owner decision, RV card 9); the 0D band is an own model with a range of discharge coefficients",
   "explicit staggered coupling: the body moves with the flow force of the step before; no coupling inside the step (Aitken, IQN-ILS) and no added-mass stabiliser, so liquids and light bodies are refused (MOV010)",
   "morphing only: one body that translates; cell layering for long lifts (MS1b), immersed moving bodies (MS1c) and hinged bodies in the flow not yet",
-  "one rank and the CPU only",
+  "one rank; on a GPU the hybrid of stage RV2g: the body, the morphing, the geometry and the rebuild of the solver stay on the host every step (transient.mesh_motion.host_seconds in flow.json); a device rebuild is a later stage",
+  "the GPU check gates the valve lift at 2e-3 relative and prints the field differences: the valve is sensitive, a change of the spring preload by 1e-12 moves the 10 ms lift on the CPU alone by about 1e-3, so the rounding of the GPU sums can move the path of the plate; at 6 900 cells the GPU is no faster than one CPU thread (1.02e5 ns per cell step on the GPU against 1.07e5 on the CPU), and the host part of the mesh motion is larger on the GPU (38 s against 9 s)",
   "the seal is a set of interior faces switched to walls while the body is seated; heat still conducts across them; no minimum gap with a leak flow",
   "the body's work ledger is its own; it does not join the flow's mechanical-energy account (D119) yet",
 ]
@@ -4448,7 +4451,7 @@ evidence = [
 ]
 gaps = [
   "a demonstration, not validated against a measurement (RV card 9)",
-  "one template (valve-section) and one topology, 2D, one body that translates, one rank and the CPU",
+  "one template (valve-section) and one topology, 2D, one body that translates, one rank; on a GPU the smoother runs on the host (RV2g)",
   "the corner cells keep 0.5 mm at every lift: an adaptive step at Courant 0.8 gets short after the lift-off; the blowdown runs a fixed 20 microsecond step",
   "the full 250 ms hydrogen run on the block grid is not part of the check (the owner's run)",
   "the blowdown's last step continuity is -1.1e-6 of the largest boundary flow, just above the 1e-6 of the end check (20 outer iterations)",

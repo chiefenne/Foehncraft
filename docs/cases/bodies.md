@@ -76,8 +76,10 @@ The nodes of every boundary but the body and the symmetry-like planes
 (symmetry, slip walls, wedges) hold still; those of the symmetry-like
 planes along the axis slide. Errors are `MOV010` (more than one body, a
 body that turns, a boundary that is not a wall, a seal box with no face,
-several ranks or a GPU, a body lighter than the fluid it moves, a block
-grid motion without `[mesh.block]` or with morphing keys); `MOV011` warns
+several ranks, a body lighter than the fluid it moves, a block grid
+motion without `[mesh.block]` or with morphing keys); a GPU backend runs
+the flow on the device and keeps the body, the mesh motion and the
+geometry on the host (stage RV2g, [recipe 430](../recipes/moving-solids.md#relief-valve-gpu)); `MOV011` warns
 when the added mass of the fluid is more than a third of the body;
 `MOV002` stops a block grid that folds even after the smoother. The
 closed seal is out of both pressure gradients, least squares and Gauss

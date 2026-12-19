@@ -1031,11 +1031,20 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                  h_s(T, Y); remove the key",
                 "energy.mixture_enthalpy",
             ))
-        } else if case.chemistry.is_some() && case.run.backend != "cpu" {
+        } else if case.run.backend != "cpu"
+            && case
+                .chemistry
+                .as_ref()
+                .is_some_and(|ch| !crate::chemistry::flow::on_host(ch.interaction))
+        {
+            // (the interactions without a stiff integration run on the CPU
+            // threads with the pressure of every cell: the flame-speed
+            // closure of the relief valve, relief valve stage RV2g)
             Some((
-                "[chemistry] on a GPU backend yet: the reactor of a cell takes the local \
-                 pressure, which the GPU kernel of the chemistry does not have; run with \
-                 [run] backend = \"cpu\"",
+                "[chemistry] with a stiff reactor on a GPU backend yet: the reactor of a cell \
+                 takes the local pressure, which the GPU kernel of the chemistry does not have; \
+                 run with [run] backend = \"cpu\" (interaction = \"flame-speed\", \"edm\" \
+                 and \"table\" run on a GPU)",
                 "run.backend",
             ))
         } else if crate::spray::parcels(case) || case.fog.is_some() {
