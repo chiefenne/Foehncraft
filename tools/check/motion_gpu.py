@@ -138,6 +138,12 @@ def solve(folder):
     return json.loads((Path(folder) / "result.json").read_text())["solves"][-1]
 
 
+def solve_timed(folder):
+    """The last solve of the full report (`flow.json`): with its timings, which `result.json`
+    leaves out."""
+    return json.loads((Path(folder) / "flow.json").read_text())["solves"][-1]
+
+
 def physics(case, folder):
     """The physics check of a case on the GPU: (ok, text)."""
     import numpy as np
@@ -222,11 +228,11 @@ def body_ran(folder):
         # end with the net flow out of the domain of the start, as in CI, ALLOWED_FAILURE RUN007)
         if status not in (0, 2) or not (Path(folder) / "result.json").is_file():
             return False, last_line(err or out)
-        s = solve(folder)
+        s = solve_timed(folder)
         m = s["transient"]["mesh_motion"]
         body = m.get("body") or {}
         lift = float(body_rows(folder)[-1][2])
-        note = f"lift {1e3 * lift:.4f} mm, closure {m['closure_max']:.1e}, mesh motion {m.get('seconds', 0.0):.1f} s"
+        note = f"lift {1e3 * lift:.4f} mm, closure {m['closure_max']:.1e}, mesh motion {m.get('host_seconds', 0.0):.1f} s"
         if body.get("events") is not None:
             note += f", {len(body['events'])} events"
         if status == 2:
@@ -242,13 +248,13 @@ def body_summary(folder, seconds, points=40):
     rows = body_rows(folder)
     every = max(1, len(rows) // points)
     pick = rows[::every] + ([rows[-1]] if (len(rows) - 1) % every else [])
-    tr = solve(folder)["transient"]
+    tr = solve_timed(folder)["transient"]
     return {
         "time": [float(r[1]) for r in pick],
         "lift": [float(r[2]) for r in pick],
         "steps": len(rows),
         "seconds": round(seconds, 2),
-        "motion_seconds": round(float(tr["mesh_motion"].get("seconds", 0.0)), 2),
+        "motion_seconds": round(float(tr["mesh_motion"].get("host_seconds", 0.0)), 2),
         "ns_per_cell_step": round(float(tr.get("ns_per_cell_step") or 0.0)),
     }
 

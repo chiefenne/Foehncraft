@@ -121,7 +121,7 @@
 //! the solution of the step brought back to the host. The CPU sums
 //! exactly and the GPU keeps its block sums, so the two runs agree to
 //! rounding; `tools/check/motion_gpu.py` compares them. The time of the
-//! host part is the `seconds` of the mesh motion in `result.json`.
+//! host part is `transient.mesh_motion.host_seconds` in `flow.json`.
 
 use crate::case::FlowCase;
 use crate::diag::{self, Diagnostic};

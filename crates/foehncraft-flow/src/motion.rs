@@ -228,9 +228,10 @@ pub struct MotionSummary {
     /// The wall time (s) of moving the mesh and rebuilding the solver on it
     /// over the run: the body, the morphing or the smoother, the geometry
     /// and the new discretisation, on the host also when the flow runs on
-    /// a GPU (relief valve stage RV2g).
+    /// a GPU (relief valve stage RV2g). A timing: in `flow.json`, left out
+    /// of `result.json`.
     #[serde(default)]
-    pub seconds: f64,
+    pub host_seconds: f64,
     /// With a motion bundle: the crank angle at the end (degrees).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crank_angle: Option<f64>,

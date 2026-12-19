@@ -1914,6 +1914,8 @@ const TIMING_KEYS: &[&str] = &[
     "ns_per_cell_iteration",
     "ns_per_cell_step",
     "device",
+    // the wall time of the mesh motion (relief valve stage RV2g)
+    "host_seconds",
 ];
 
 fn strip_timings(v: &mut serde_json::Value) {

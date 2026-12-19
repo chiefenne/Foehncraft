@@ -756,8 +756,8 @@ cell (`edm` and `table` as well); a stiff reactor (`laminar`, `pasr`,
 `edc`) in the all-speed form is refused on a GPU (`CMP001`). One rank
 only (`MOV010` for more).
 
-**See where the time goes.** `result.json` has
-`transient.mesh_motion.seconds`, the wall time of moving the mesh and
+**See where the time goes.** `flow.json` has
+`transient.mesh_motion.host_seconds`, the wall time of moving the mesh and
 rebuilding the solver on it (the host part); the rest of the run is the
 flow. When it is a large share, the step is limited by the host: a
 shorter `smooth_lift` costs more smoother calls, a longer one fewer.

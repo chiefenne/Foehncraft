@@ -5051,7 +5051,7 @@ fn run_one<F: FnMut(&str)>(
                 volume_ratio_min: d.volume_ratio.0,
                 volume_ratio_max: d.volume_ratio.1,
                 closure_max: gcl_worst,
-                seconds: motion_secs,
+                host_seconds: motion_secs,
                 crank_angle: d.crank().map(|c| c.0),
                 device: d.crank().map(|c| c.1),
                 epoch: d.event_time().and_then(|_| d.epoch()),

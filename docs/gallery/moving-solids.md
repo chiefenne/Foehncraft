@@ -865,8 +865,8 @@ compares them on GPU_NAME_TEXT:
 
 GPU_TABLE
 
-**Where the time goes.** `result.json` gives the seconds of the mesh
-motion (`transient.mesh_motion.seconds`): the body, the morphing or the
+**Where the time goes.** `flow.json` gives the seconds of the mesh
+motion (`transient.mesh_motion.host_seconds`): the body, the morphing or the
 smoother, the geometry and the rebuild of the solver, the host part of a
 step on a GPU. GPU_TIME_TEXT
 
