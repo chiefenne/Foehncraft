@@ -835,7 +835,7 @@ Recipe: [424](../recipes/moving-solids.md#relief-valve-block-mesh).
 <a id="relief-valve-gpu"></a>
 ## 430. The relief valve runs on a GPU: the flow on the device, the body and the mesh motion on the host
 
-<img src="../figures/gallery/relief_valve_gpu.png" alt="GPU_ALT" width="GPU_W" height="GPU_H">
+<img src="../figures/gallery/relief_valve_gpu.png" alt="Left: the lift of the plate against time, the CPU as lines and the GPU as circles, for the cold blowdown on the morphing mesh (up to 17.9 mm at 10 ms) and the blowdown on the block grid (up to 4.1 mm at 5 ms); the two runs lie on each other. Right: the seconds of each run, split into the mesh motion on the host (orange) and the flow (green); on the GPU the host part is larger." width="1100" height="440">
 
 Stage RV2g, the hybrid first step of the relief valve on a GPU
 (maintainer's card "hybrid first, full device later"): a body that moves
@@ -861,14 +861,20 @@ stays on the CPU.
 
 **CPU and GPU agree.** The CPU sums exactly and a GPU keeps its block
 sums, so the runs agree to rounding. `tools/check/motion_gpu.py`
-compares them on GPU_NAME_TEXT:
+compares them on an NVIDIA GeForce RTX 2080 (compute capability 7.5):
 
-GPU_TABLE
+| Case | Lift on the CPU | Lift on the GPU | Relative difference of the lift | Fields (printed, not gated) |
+| --- | --- | --- | --- | --- |
+| cold blowdown on the morphing mesh, 10 ms | 17.9454 mm | 17.9399 mm | 3.1e-4 | velocity_x differs by the whole range (1.0) at some cells |
+| blowdown on the block grid with the smoother, 5 ms | 4.0831 mm | 4.0829 mm | 5.1e-5 | entropy differs by 0.91 of the range |
+| hydrogen container, 5 ms (the plate stays seated) | 0 mm | 0 mm | 0 | Mach number differs by 2e-11 of the range |
+
+The check gates the lift at 2e-3 relative; the lift agrees far inside it. The fields are printed, not gated: the valve is sensitive, and on the CPU alone a change of the spring preload by one part in 10^12 moved the lift at 10 ms by about 1e-3, so the rounding of the GPU sums is enough to change the plate's path in time.
 
 **Where the time goes.** `flow.json` gives the seconds of the mesh
 motion (`transient.mesh_motion.host_seconds`): the body, the morphing or the
 smoother, the geometry and the rebuild of the solver, the host part of a
-step on a GPU. GPU_TIME_TEXT
+step on a GPU. The cold blowdown (10 ms, 500 steps, 6,900 cells) takes 346 s on the CPU and 351 s on the GPU here, about 1.07e5 and 1.02e5 ns per cell and step: at this size the GPU gains little. The block blowdown takes 307 s on the CPU and 215 s on the GPU (about 1.26e5 and 0.87e5 ns), and the hydrogen container 61 s and 50 s (0.91e5 and 0.72e5 ns, 12,672 cells). The host part of the mesh motion is 9 s of the cold blowdown on the CPU and 38 s on the GPU, 15 s and 31 s for the block grid, 4 s and 7 s for the hydrogen container: that is the cost of the rebuild each step, which the later full-device stage removes.
 
 **Limits of stage RV2g.** The host part is done again every step,
 including the setup of the solver on the moved mesh; moving the geometry
