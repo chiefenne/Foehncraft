@@ -20,8 +20,10 @@ fn case(file: &str, iterations: usize, threads: usize) -> FlowCase {
 }
 
 fn run_case(c: &FlowCase, name: &str) -> FlowReport {
-    let dir =
-        std::env::temp_dir().join(format!("foehncraft_transfers_{name}_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "foehncraft_transfers_{name}_{}",
+        std::process::id()
+    ));
     let rep = run(c, name, &dir, |_| {}).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     rep
@@ -29,8 +31,14 @@ fn run_case(c: &FlowCase, name: &str) -> FlowReport {
 
 fn copies(r: &FlowReport) -> (u64, u64) {
     let b = &r.solves[0].timings.host_transfers;
-    let n = b.values().map(|t| t.total.downloads + t.total.uploads).sum();
-    let bytes = b.values().map(|t| t.total.bytes_down + t.total.bytes_up).sum();
+    let n = b
+        .values()
+        .map(|t| t.total.downloads + t.total.uploads)
+        .sum();
+    let bytes = b
+        .values()
+        .map(|t| t.total.bytes_down + t.total.bytes_up)
+        .sum();
     (n, bytes)
 }
 
@@ -76,13 +84,12 @@ fn transfers_are_booked_by_source_file() {
         book.keys().collect::<Vec<_>>()
     );
     let (na, ba) = copies(&a);
-    assert_eq!(
-        (na, ba),
-        copies(&b),
-        "the book depends on the thread count"
-    );
+    assert_eq!((na, ba), copies(&b), "the book depends on the thread count");
     let (nc, bc) = copies(&c);
     let (ia, ic) = (a.solves[0].iterations, c.solves[0].iterations);
     assert!(ic > ia, "{ia} and {ic} iterations");
-    assert!(nc > na && bc > ba, "{na} -> {nc} copies, {ba} -> {bc} bytes");
+    assert!(
+        nc > na && bc > ba,
+        "{na} -> {nc} copies, {ba} -> {bc} bytes"
+    );
 }
