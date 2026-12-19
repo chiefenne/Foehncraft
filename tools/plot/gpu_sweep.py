@@ -29,7 +29,8 @@ PALETTE = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd", "#8c564b", "#e
 
 def read(path):
     """The summary JSON of the check, or the table it prints (a pasted terminal output)."""
-    text = open(path).read()
+    with open(path) as f:
+        text = f.read()
     if path.endswith(".json"):
         return json.loads(text)
     gpu, rows = "GPU", []

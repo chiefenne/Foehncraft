@@ -247,7 +247,7 @@ def ran(folder):
     def judge(status, out, err):
         if status not in (0, 2) or not (Path(folder) / "flow.json").is_file():
             return False, last_line(err or out)
-        ns, cells, (secs, mb, copies, top), _ = profile(folder)
+        ns, cells, (_, mb, copies, top), _ = profile(folder)
         note = f"{cells} cells, {ns:.0f} ns, transfers {copies} ({mb:.1f} MB, top {top})"
         return True, note + (" (a case check failed)" if status == 2 else "")
 
