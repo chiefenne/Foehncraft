@@ -786,6 +786,15 @@ validated range, one mesh only, …) in its report and its JSON result.
   with the CPU to rounding (bitwise until the exact CPU sums of W2; the
   GPU keeps block sums until v1.1); the Python package `foehncraft` that builds, runs and
   studies cases; the grid convergence index of every mesh sweep.
+- **Host transfers and the GPU sweep (GPU plan G0).** Every copy between
+  the flow device and the host is booked by the source file and line that
+  asked for it: `flow.json` (`timings.host_transfers`) and a "Host
+  transfers" line in the run-time table. The counts and bytes are the same
+  on every device, so a CPU run shows where a GPU run goes through the
+  host. `tools/check/gpu_sweep.py` runs 32 models on the CPU and on a GPU
+  (fields compared, speed-up, host share) and four meshes of 10⁵ to 10⁶
+  cells ([gallery 431](gallery/benchmarks.md#gpu-sweep),
+  [recipe 431](recipes/gpu.md#gpu-sweep)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched

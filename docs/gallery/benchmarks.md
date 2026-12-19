@@ -12,6 +12,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 416 | [A faster multigrid setup with the same bits](#multigrid-setup-a0) | 22 | host setup in parallel, hierarchy bit for bit that of 2.2.0, step A0 towards the setup on the GPU |
 | 418 | [Keep the structure, refresh the values: multigrid setup stage A](#multigrid-refresh-a) | 22 | `[solver] multigrid_refresh = "values"`: aggregates, splitting and product patterns kept, values recomputed; the default since #422 |
 | 423 | [The multigrid refresh on kernel entries: the matrix stays on the GPU](#gpu-multigrid-refresh) | 22 | the value refresh as single-source kernels on CPU, CUDA and HIP; device refresh = host refresh bit for bit, step B towards the setup on the GPU |
+| 431 | [Where a GPU run goes through the host: the parity and profile sweep](#gpu-sweep) | GPU plan G0 | host transfers booked by source line in every run; 32 models on CPU and GPU in one check |
 
 ---
 
@@ -356,3 +357,57 @@ script passed all 26 steps in the cloud.
 | Chart | `python3 tools/bench/multigrid_refresh_kernels_chart.py` |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+---
+
+<a id="gpu-sweep"></a>
+## 431. Where a GPU run goes through the host: the parity and profile sweep
+
+<img src="../figures/gallery/gpu_sweep.png" alt="Cell fields copied between device and host per iteration for 32 models, from 0.6 for the steady core loop to about 200 for the all-speed form and over 1000 for fog and chemistry, coloured by the source file that copies most" width="682" height="1091">
+
+The first item of the all-GPU plan (G0) measures before it moves work. A
+GPU run keeps fields and matrices on the device, but some models still
+download a field, work on it on the host and upload it again every
+iteration. Every such copy is now booked by the source file and line that
+asked for it (`timings.host_transfers` in `flow.json`, "Host transfers" in
+the run-time table). The same code path runs on every device, so a CPU run
+gives the counts and bytes of a GPU run; only the seconds differ.
+
+The chart is the dry run of the sweep on the CPU: 32 models, each
+shortened to a few hundred iterations or a few dozen steps, and the
+number of whole cell fields (one value per cell) that cross between device
+and host per iteration or step. What it shows:
+
+- The steady core loop, RANS, MRF and the immersed bodies copy less than
+  one field per iteration (a multigrid matrix at each setup): they stay on
+  the device.
+- Every transient run copies 30 to 90 fields per step through
+  `Flow::state` (`simplec.rs`), the host copy of the whole state that the
+  step outputs and checks take: one fix there helps LES, VOF, sliding
+  meshes, sprays and the two-fluid model at once.
+- Energy, CHT, species and the heat pipe copy 45 to 185 fields per
+  iteration: the conjugate coupling copies the velocity gradients into the
+  energy device (`cht.rs`), the scalar path downloads face values and
+  uploads the diffusivities of the mixture (`scalar.rs`).
+- The all-speed form copies about 210 fields per iteration
+  (`compressible.rs`: the face densities and the compressible terms).
+- The wedge check of the axisymmetric two-fluid cases downloads the
+  boundary velocities every iteration even without swirl
+  (`wedge_swirl.rs`), the largest single item of three two-fluid cases.
+- Fog and chemistry copy the species of every cell for the host kernels
+  (over 1 000 fields per step).
+
+On a GPU the sweep also compares the fields of every model with the CPU
+run, gives the speed-up and the share of the run spent in copies, and runs
+four meshes of 10⁵ to 10⁶ cells; the second panel of the chart follows
+from the maintainer's run on an RTX 2080.
+
+| | |
+|---|---|
+| Cases | 32 flow cases of the catalogue (table in [recipe 431](../recipes/gpu.md#gpu-sweep)), shortened by `--set`; sizes: `cavity_poly3d_gpu`, `cht_heated_wall` at 240k, `les_taylor_green_re1600` at 262k, `cavity_re100_compressible` at 262k |
+| Dry run | CPU, both sides on the CPU: all 98 steps passed, the two runs of every model bitwise equal (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-19) |
+| Check | `python3 tools/check/gpu_sweep.py` (`--cpu-only` without a GPU), [recipe 431](../recipes/gpu.md#gpu-sweep) |
+| Chart | `python3 -m tools.plot.gpu_sweep docs/figures/gallery target/gpu-sweep/sweep_summary.json` |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+

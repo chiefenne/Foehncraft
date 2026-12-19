@@ -14,7 +14,7 @@ fn cases() -> PathBuf {
 fn case(file: &str, iterations: usize, threads: usize) -> FlowCase {
     let text = std::fs::read_to_string(cases().join(file)).unwrap();
     let mut c = FlowCase::from_toml(&text, &cases()).unwrap();
-    c.solver.max_iterations = Some(iterations);
+    c.solver.max_iterations = iterations;
     c.run.threads = Some(threads);
     c
 }
@@ -29,8 +29,8 @@ fn run_case(c: &FlowCase, name: &str) -> FlowReport {
 
 fn copies(r: &FlowReport) -> (u64, u64) {
     let b = &r.solves[0].timings.host_transfers;
-    let n = b.values().map(|t| t.downloads + t.uploads).sum();
-    let bytes = b.values().map(|t| t.bytes_down + t.bytes_up).sum();
+    let n = b.values().map(|t| t.total.downloads + t.total.uploads).sum();
+    let bytes = b.values().map(|t| t.total.bytes_down + t.total.bytes_up).sum();
     (n, bytes)
 }
 
@@ -49,9 +49,24 @@ fn transfers_are_booked_by_source_file() {
             file.starts_with("foehncraft-") && file.ends_with(".rs"),
             "key {file}"
         );
-        assert_eq!(t.bytes_down % 8, 0, "{file}");
-        assert_eq!(t.bytes_up % 8, 0, "{file}");
-        assert!(t.seconds >= 0.0, "{file}");
+        assert_eq!(t.total.bytes_down % 8, 0, "{file}");
+        assert_eq!(t.total.bytes_up % 8, 0, "{file}");
+        assert!(t.total.seconds >= 0.0, "{file}");
+        // the lines add up to the file
+        let mut sum = foehncraft_flow::device::TransferRow::default();
+        for r in t.lines.values() {
+            sum.add(r);
+        }
+        assert_eq!(
+            (sum.downloads, sum.uploads, sum.bytes_down, sum.bytes_up),
+            (
+                t.total.downloads,
+                t.total.uploads,
+                t.total.bytes_down,
+                t.total.bytes_up
+            ),
+            "{file}"
+        );
     }
     // the sink of the porous region goes through the host once per outer
     // iteration (heat pipe stage HP9): its file is in the book

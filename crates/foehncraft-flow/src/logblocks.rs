@@ -909,7 +909,7 @@ pub fn run_time(t: &crate::simplec::Timings, cells: usize, iterations: usize, un
         let mut top: Vec<(&str, f64)> = t
             .host_transfers
             .iter()
-            .map(|(k, r)| (*k, (r.bytes_down + r.bytes_up) as f64))
+            .map(|(k, r)| (*k, (r.total.bytes_down + r.total.bytes_up) as f64))
             .collect();
         top.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
         f.push_kv(

@@ -1348,9 +1348,30 @@ impl TransferRow {
     }
 }
 
+/// The host transfers of one source file: their sum and the rows of each
+/// line that asked for them.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct FileTransfers {
+    /// The sum of the lines.
+    #[serde(flatten)]
+    pub total: TransferRow,
+    /// The rows by line.
+    pub lines: std::collections::BTreeMap<u32, TransferRow>,
+}
+
+impl FileTransfers {
+    /// Adds the rows of another file book.
+    pub fn add(&mut self, o: &FileTransfers) {
+        self.total.add(&o.total);
+        for (l, r) in &o.lines {
+            self.lines.entry(*l).or_default().add(r);
+        }
+    }
+}
+
 /// Host transfers by the source file that asked for them (the part after
-/// `crates/`, such as `foehncraft-flow/src/spray.rs`).
-pub type TransferBook = std::collections::BTreeMap<&'static str, TransferRow>;
+/// `crates/`, such as `foehncraft-flow/src/spray.rs`), with the lines.
+pub type TransferBook = std::collections::BTreeMap<&'static str, FileTransfers>;
 
 /// Adds the rows of `from` to `into`.
 pub fn merge_transfers(into: &mut TransferBook, from: &TransferBook) {
@@ -1363,7 +1384,7 @@ pub fn merge_transfers(into: &mut TransferBook, from: &TransferBook) {
 pub fn transfer_total(book: &TransferBook) -> TransferRow {
     let mut t = TransferRow::default();
     for r in book.values() {
-        t.add(r);
+        t.add(&r.total);
     }
     t
 }

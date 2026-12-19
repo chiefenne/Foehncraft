@@ -11,6 +11,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 416 | [Check the multigrid setup against main: same bits, setup time](#multigrid-setup-check) |
 | 418 | [Refresh the multigrid values instead of a full setup, and check it](#multigrid-refresh-check) |
 | 423 | [Check the multigrid refresh on the GPU: device = host, time per cell](#gpu-multigrid-refresh-check) |
+| 431 | [Find where a run goes through the host, and sweep every model on CPU and GPU](#gpu-sweep) |
 
 ---
 
@@ -337,3 +338,58 @@ and three ranks. The output of every step is in
 `target/gpu-multigrid-refresh-check/`.
 
 [↑ back to top](#gpu-runs)
+
+---
+
+<a id="gpu-sweep"></a>
+## 431. Find where a run goes through the host, and sweep every model on CPU and GPU
+
+Every run books the copies between the flow device and the host by the
+source file and line that asked for them (GPU plan G0,
+[gallery 431](../gallery/benchmarks.md#gpu-sweep)). Nothing changes in a
+case file. The run-time table of the log ends with a summary:
+
+```
+  * Host transfers             11980 down, 3990 up, 2950.8 MB, 1.20 s
+      of which: scalar.rs: 2650.1 MB
+```
+
+and `flow.json` has the whole book under `solves[].timings.host_transfers`:
+per file the downloads, uploads, bytes down and up, the seconds of the
+copies and the same per line (`lines`). The counts and bytes are the same
+on the CPU and on a GPU (the same code path), so a CPU run already shows
+which model would go through the host in a GPU run; the seconds are those
+of the device that ran. To list the lines that copy the most:
+
+```
+python3 - <<'PY'
+import json
+s = json.load(open("out/flow.json"))["solves"][-1]["timings"]["host_transfers"]
+rows = [(f"{k}:{l}", (r["bytes_down"] + r["bytes_up"]) / 1e6) for k, f in s.items() for l, r in f["lines"].items()]
+for name, mb in sorted(rows, key=lambda x: -x[1])[:10]:
+    print(f"{mb:10.1f} MB  {name}")
+PY
+```
+
+One command runs 32 models on the CPU and on an NVIDIA GPU and compares
+them (one rank; select one GPU of several by its UUID from `nvidia-smi -L`):
+
+```
+CUDA_VISIBLE_DEVICES=GPU-... python3 tools/check/gpu_sweep.py
+python3 tools/check/gpu_sweep.py --cpu-only --no-sizes   # any machine: the transfer map without a GPU
+python3 tools/check/gpu_sweep.py --only les,vof          # the builds, then the chosen steps
+python3 -m tools.plot.gpu_sweep docs/figures/gallery target/gpu-sweep/sweep_summary.json
+```
+
+It builds the PTX kernels (R10 check) and foehn with `cuda`, runs each
+model of the audit (the core loop, RANS, LES with its add-ons, energy,
+CHT, IF97, porous, heat pipe, coupled radiation, MRF, sliding, swirl,
+immersed, all-speed, species, chemistry, VOF, two-fluid, cavitation,
+boiling, fog, sprays) shortened to a few hundred iterations or a few dozen
+steps, compares the fields of the two runs relative to their range, and
+gives per model the speed-up, the share of the GPU run spent in copies and
+the line that copies the most. Four large meshes (970k polyhedra, CHT
+240k, LES 262k, all-speed 262k) follow unless `--no-sizes`. The table goes
+to `target/gpu-sweep/sweep_table.md`, the numbers to
+`target/gpu-sweep/sweep_summary.json`.
+

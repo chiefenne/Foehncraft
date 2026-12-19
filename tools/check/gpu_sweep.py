@@ -194,8 +194,9 @@ def gpu_found(status, out, err):
 
 
 def flow_command(binary, case, outdir, backend, extra=()):
+    # (every run writes its field file: some cases switch it off)
     return [str(binary), "flow", str(CASES / f"{case}.toml"), "--backend", backend, "--ranks", "1",
-            "--out", str(outdir), *extra]
+            "--out", str(outdir), "--set", "output.vtkhdf=true", *extra]
 
 
 def profile(folder):
@@ -208,8 +209,37 @@ def profile(folder):
     secs = sum(r["seconds"] for r in book.values())
     mb = sum(r["bytes_down"] + r["bytes_up"] for r in book.values()) / 1e6
     copies = sum(r["downloads"] + r["uploads"] for r in book.values())
-    top = max(book.items(), key=lambda kv: kv[1]["bytes_down"] + kv[1]["bytes_up"], default=("-", None))[0]
-    return ns, int(s.get("cells") or 0), (secs, mb, copies, top.rsplit("/", 1)[-1]), book
+    # the line that moves the most bytes, as file:line
+    lines = [(f"{k.rsplit('/', 1)[-1]}:{line}", r["bytes_down"] + r["bytes_up"])
+             for k, f in book.items() for line, r in (f.get("lines") or {}).items()]
+    top = max(lines, key=lambda x: x[1], default=("-", 0))[0]
+    return ns, int(s.get("cells") or 0), (secs, mb, copies, top), book
+
+
+def iterations_of(folder):
+    """The steps of a transient run, else the outer iterations, of the last solve."""
+    s = json.loads((Path(folder) / "flow.json").read_text())["solves"][-1]
+    return int((s.get("transient") or {}).get("steps") or s.get("iterations") or 0)
+
+
+def state(folder):
+    """The cell fields to compare: those of the last field file, or, for a case that writes
+    none, the cell arrays of its end restart file (the multigrid arrays left out)."""
+    import h5py
+    import numpy as np
+
+    folder = Path(folder)
+    if (folder / "fields.vtkhdf").is_file():
+        return fields(folder)
+    out = {}
+    with h5py.File(folder / "restart.h5", "r") as f:
+        n = f["cell_id"].shape[0]
+        for k in f:
+            d = f[k]
+            if (isinstance(d, h5py.Dataset) and d.dtype.kind == "f" and d.shape == (n,)
+                    and not k.startswith(("multigrid", "amg"))):
+                out[k] = np.asarray(d[()], dtype=float)
+    return out
 
 
 def ran(folder):
@@ -227,24 +257,31 @@ def ran(folder):
 def compared(model, case, a, b, limit, side):
     """CPU against GPU: the field difference against `limit`, the profile of both runs."""
     def judge(status, out, err):
-        d, name = largest(fields(Path(a)), fields(Path(b)))
+        d, name = largest(state(a), state(b))
         ns_a, cells, _, _ = profile(a)
         ns_b, _, (secs, mb, copies, top), book = profile(b)
         wall = seconds_of.get(f"{model}: {side.upper()}", 0.0)
         share = secs / wall if wall > 0 else 0.0
         speed = ns_a / ns_b if ns_b > 0 else 0.0
+        its = iterations_of(b)
+        # whole cell fields (one f64 per cell) copied per iteration or step
+        per = mb * 1e6 / 8.0 / (cells * its) if cells and its else 0.0
         rows.append({
             "model": model, "case": case, "cells": cells, "ns_cpu": round(ns_a), "ns_gpu": round(ns_b),
             "speed_up": round(speed, 2), "difference": d, "field": name, "limit": limit,
             "transfer_seconds": round(secs, 3), "transfer_share": round(share, 4),
             "transfer_mb": round(mb, 2), "copies": copies, "top_file": top,
-            "files": {k: {"mb": round((r["bytes_down"] + r["bytes_up"]) / 1e6, 3), "s": round(r["seconds"], 4)}
+            "iterations": its, "fields_per_iteration": round(per, 2),
+            "files": {k: {"mb": round((r["bytes_down"] + r["bytes_up"]) / 1e6, 3), "s": round(r["seconds"], 4),
+                          "lines": dict(sorted(((line, round((x["bytes_down"] + x["bytes_up"]) / 1e6, 3))
+                                               for line, x in (r.get("lines") or {}).items()),
+                                              key=lambda kv: -kv[1])[:5])}
                       for k, r in sorted(book.items())},
         })
         ok = limit is None or d <= limit
         gate = "printed only" if limit is None else f"limit {limit:.0e}"
-        return ok, (f"{d:.1e} of the range ({name}, {gate}); {speed:.2f}x, transfers {100 * share:.1f} % "
-                    f"of the run, {mb:.1f} MB, top {top}")
+        return ok, (f"{d:.1e} of the range ({name or 'all fields'}, {gate}); {speed:.2f}x, transfers "
+                    f"{100 * share:.1f} % of the run, {per:.1f} fields per iteration, top {top}")
 
     return [sys.executable, "-c", "pass"], judge
 
@@ -271,21 +308,22 @@ def modules_or_venv():
 def pair(binary, model, case, extra, limit, side, sized=False):
     where = WORK / ("sizes" if sized else "parity") / case
     a = step(f"{model}: CPU", flow_command(binary, case, where / "cpu", "cpu", extra), ran(where / "cpu"))
-    b = step(f"{model}: {side.upper()}", flow_command(binary, case, where / side, side, extra), ran(where / side))
+    # (the folder of the second run is "gpu" also in a dry run on the CPU)
+    b = step(f"{model}: {side.upper()}", flow_command(binary, case, where / "gpu", side, extra), ran(where / "gpu"))
     if a and b:
-        command, judge = compared(model, case, where / "cpu", where / side, limit, side)
+        command, judge = compared(model, case, where / "cpu", where / "gpu", limit, side)
         step(f"{model}: CPU = {side.upper()}", command, judge)
 
 
 def table(side):
     lines = [f"# GPU sweep ({GPU_NAME}, backend {side})", "",
-             "| Model | Case | Cells | CPU ns | GPU ns | Speed-up | CPU-GPU difference | Transfers (share of run) | MB | Top file |",
+             "| Model | Case | Cells | CPU ns | GPU ns | Speed-up | CPU-GPU difference | Transfers (share of run) | Fields copied per iteration | Top line |",
              "|---|---|---:|---:|---:|---:|---|---:|---:|---|"]
     for r in rows:
         gate = "printed" if r["limit"] is None else f"≤ {r['limit']:.0e}"
         lines.append(f"| {r['model']} | {r['case']} | {r['cells']} | {r['ns_cpu']} | {r['ns_gpu']} | "
                      f"{r['speed_up']:.2f}x | {r['difference']:.1e} ({gate}) | {100 * r['transfer_share']:.1f} % | "
-                     f"{r['transfer_mb']:.1f} | {r['top_file']} |")
+                     f"{r['fields_per_iteration']:.1f} | {r['top_file']} |")
     return "\n".join(lines) + "\n"
 
 

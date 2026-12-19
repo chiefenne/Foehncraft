@@ -200,16 +200,21 @@ impl<E: Exec> KernelFlow<E> {
         n: usize,
         t: std::time::Instant,
     ) {
-        let r = self.transfers.entry(super::transfer_key(loc)).or_default();
         let bytes = (n * std::mem::size_of::<f64>()) as u64;
+        let mut row = super::TransferRow {
+            seconds: t.elapsed().as_secs_f64(),
+            ..Default::default()
+        };
         if down {
-            r.downloads += 1;
-            r.bytes_down += bytes;
+            row.downloads = 1;
+            row.bytes_down = bytes;
         } else {
-            r.uploads += 1;
-            r.bytes_up += bytes;
+            row.uploads = 1;
+            row.bytes_up = bytes;
         }
-        r.seconds += t.elapsed().as_secs_f64();
+        let f = self.transfers.entry(super::transfer_key(loc)).or_default();
+        f.total.add(&row);
+        f.lines.entry(loc.line()).or_default().add(&row);
     }
 }
 
