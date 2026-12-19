@@ -194,7 +194,28 @@ def refused(status, out, err):
                 "NOT refused with MOV010: update this check, the body may run on the GPU now")
 
 
+def modules_or_venv():
+    """h5py and numpy for the comparisons: where they are missing and pip refuses to install
+    into the system Python (Debian, Ubuntu: externally managed), make a virtual environment
+    below target/ and start this script again with its Python."""
+    if subprocess.run([sys.executable, "-c", "import h5py, numpy"], capture_output=True, check=False).returncode == 0:
+        return
+    venv = WORK / "venv"
+    python = venv / "bin" / "python"
+    print(f"h5py or numpy missing: making the virtual environment {venv.relative_to(REPO) if venv.is_relative_to(REPO) else venv}",
+          flush=True)
+    WORK.mkdir(parents=True, exist_ok=True)
+    for command in ([sys.executable, "-m", "venv", str(venv)], [str(python), "-m", "pip", "install", "-q", "h5py", "numpy"]):
+        done = subprocess.run(command, capture_output=True, text=True, check=False)
+        if done.returncode != 0:
+            print(f"FAIL  python modules h5py, numpy    {last_line(done.stderr or done.stdout)}\n"
+                  "      (on Debian or Ubuntu: sudo apt install python3-venv, or python3-h5py python3-numpy)")
+            sys.exit(1)
+    os.execv(str(python), [str(python), *sys.argv])
+
+
 def main():
+    modules_or_venv()
     if "--only" in sys.argv:
         only.extend(w.strip().lower() for w in sys.argv[sys.argv.index("--only") + 1].split(",") if w.strip())
     profile = sys.argv[sys.argv.index("--profile") + 1] if "--profile" in sys.argv else "ci"
@@ -211,11 +232,8 @@ def main():
         if step("PTX kernels", [sys.executable, "gpu/ptx-kernels/build.py", f"sm_{SM}"],
                 exit_ok(f"built for sm_{SM}"), always=True):
             step("R10 PTX check", [sys.executable, "-m", "tools.check.kernels"], kernels_ok, always=True)
-    have = subprocess.run([sys.executable, "-c", "import h5py, numpy"], capture_output=True, check=False).returncode == 0
-    step("python modules h5py, numpy",
-         [sys.executable, "-c", "import h5py, numpy"] if have else
-         [sys.executable, "-m", "pip", "install", "--user", "h5py", "numpy"],
-         exit_ok("present" if have else "installed with pip --user"), always=True)
+    step("python modules h5py, numpy", [sys.executable, "-c", "import h5py, numpy"],
+         exit_ok("present"), always=True)
     if not step("build foehn" + ("" if cpu_only else " with cuda"),
                 ["cargo", "build", "--locked", "--profile", profile, "-p", "foehncraft-cli", *feats],
                 exit_ok(f"{binary.relative_to(REPO) if binary.is_relative_to(REPO) else binary}"), always=True):
