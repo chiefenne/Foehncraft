@@ -3,14 +3,15 @@ through the host, and what the GPU gains.
 
     pip install matplotlib
     python3 -m tools.plot.gpu_sweep OUT_DIR target/gpu-sweep/sweep_summary.json
+    python3 -m tools.plot.gpu_sweep OUT_DIR sweep_table.md   # the table the check prints
 
 The summary is written by `python3 tools/check/gpu_sweep.py` (on a machine
 with an NVIDIA GPU, or with --cpu-only anywhere). Draws OUT_DIR/gpu_sweep.png:
 left, per model, the whole cell fields (one value per cell) copied between
 the device and the host per iteration or step, coloured by the source file
 that moves the most (the same on CPU and GPU); right, from a GPU run only,
-the speed-up of the GPU over the CPU per model, the bar split by the share
-of the GPU run spent in the copies.
+the speed-up of the GPU over the CPU per model (log, red below 1), with
+the share of the GPU run spent in the copies.
 """
 
 import json
@@ -26,12 +27,33 @@ PALETTE = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd", "#8c564b", "#e
            "#17becf", "#bcbd22", "#7f7f7f"]
 
 
+def read(path):
+    """The summary JSON of the check, or the table it prints (a pasted terminal output)."""
+    text = open(path).read()
+    if path.endswith(".json"):
+        return json.loads(text)
+    gpu, rows = "GPU", []
+    for line in text.splitlines():
+        if line.startswith("# GPU sweep ("):
+            gpu = line[len("# GPU sweep ("):].rsplit(", backend", 1)[0]
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) != 10 or not cells[2].isdigit():
+            continue
+        diff = cells[6].split(" ")[0]
+        rows.append({"model": cells[0], "case": cells[1], "cells": int(cells[2]), "ns_cpu": int(cells[3]),
+                     "ns_gpu": int(cells[4]), "speed_up": float(cells[5].rstrip("x")),
+                     "difference": float(diff), "limit": None if "printed" in cells[6] else 1.0,
+                     "transfer_share": float(cells[7].rstrip(" %")) / 100.0,
+                     "fields_per_iteration": float(cells[8]), "top_file": cells[9]})
+    backend = "cpu" if gpu.startswith("none") else "cuda"
+    return {"backend": backend, "gpu": gpu, "rows": rows}
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     out, path = sys.argv[1], sys.argv[2]
-    with open(path) as f:
-        data = json.load(f)
+    data = read(path)
     rows = [r for r in data["rows"] if not r["model"].startswith("size:")]
     sizes = [r for r in data["rows"] if r["model"].startswith("size:")]
     gpu_run = data["backend"] != "cpu"
@@ -61,17 +83,17 @@ def main():
         bx = axes[0][1]
         shown = rows + sizes
         y2 = range(len(shown))
-        speed = [r["speed_up"] for r in shown]
-        copy = [r["speed_up"] * r["transfer_share"] for r in shown]
-        bx.barh(list(y2), speed, color="#2ca02c", label="speed-up of the GPU run")
-        bx.barh(list(y2), copy, color="#ff7f0e", label="part spent in copies")
+        speed = [max(r["speed_up"], 1e-2) for r in shown]
+        bx.barh(list(y2), speed, color=["#2ca02c" if v >= 1 else "#d62728" for v in speed])
+        for i, r in zip(y2, shown):
+            bx.text(speed[i] * 1.05, i, f"{100 * r['transfer_share']:.0f} % copies", va="center", fontsize=6)
         bx.axvline(1.0, color="black", lw=0.8)
+        bx.set_xscale("log")
         bx.set_yticks(list(y2))
         bx.set_yticklabels([r["model"] for r in shown], fontsize=7)
-        bx.set_xlabel("CPU time / GPU time per cell and iteration")
+        bx.set_xlabel("speed-up: CPU time / GPU time per cell and iteration (log)")
         bx.set_title(f"GPU against CPU ({data.get('gpu', 'GPU')})", fontsize=10)
         bx.grid(axis="x", alpha=0.3)
-        bx.legend(fontsize=7, loc="lower right")
 
     fig.tight_layout()
     os.makedirs(out, exist_ok=True)

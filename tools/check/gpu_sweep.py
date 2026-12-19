@@ -362,7 +362,9 @@ def main():
         (WORK / "sweep_summary.json").write_text(json.dumps(
             {"backend": side, "gpu": GPU_NAME, "rows": rows}, indent=1))
         (WORK / "sweep_table.md").write_text(table(side))
-        print(f"      table: {(WORK / 'sweep_table.md').relative_to(REPO) if WORK.is_relative_to(REPO) else WORK}")
+        # the table on the terminal too: pasting the output is enough for the chart
+        # (`python3 -m tools.plot.gpu_sweep OUT table.md` reads it)
+        print("\n" + table(side))
     return finish(side)
 
 
