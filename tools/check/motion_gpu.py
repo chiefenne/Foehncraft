@@ -189,9 +189,10 @@ def continued(unbroken, restarted):
 
 def refused(status, out, err):
     text = out + err
-    ok = status != 0 and "MOV010" in text
-    return ok, ("refused with MOV010 (stage RV2): the next stage turns this round" if ok else
-                "NOT refused with MOV010: update this check, the body may run on the GPU now")
+    # the message of the refusal (code MOV010 in the case report): the plain error line has no code
+    ok = status != 0 and "runs on the CPU in this version" in text
+    return ok, ("refused: a body that moves the mesh runs on the CPU in this version (RV2)" if ok else
+                "NOT refused: update this check, the body may run on the GPU now")
 
 
 def modules_or_venv():
