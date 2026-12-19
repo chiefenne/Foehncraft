@@ -1,0 +1,1 @@
+- **Deforming mesh on a GPU, one check command**: `python3 tools/check/motion_gpu.py` runs the moving-mesh cases on the CPU and the GPU, compares the fields, continues a restart on the GPU and records that a valve body is still refused on a GPU (MOV010). First step of the GPU path of moving-mesh bodies.
