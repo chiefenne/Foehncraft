@@ -68,6 +68,9 @@ LIMIT_ALL_SPEED = 1e-6
 results = []
 only = []
 SM = "70"
+GPU_NAME = "none (dry run on the CPU)"
+summary = {}
+seconds_of = {}
 
 
 def run(command, env=None, cwd=REPO):
@@ -97,6 +100,7 @@ def step(name, command, judge, env=None, cwd=REPO, always=False):
     except (KeyError, IndexError, TypeError, ValueError, OSError, AttributeError, ZeroDivisionError) as problem:
         passed, note = False, f"unexpected output ({type(problem).__name__}: {problem})"
     results.append((name, passed, log))
+    seconds_of[name] = seconds
     mark = "PASS" if passed else "FAIL"
     tail = "" if passed else f"   -> {log.relative_to(REPO) if log.is_relative_to(REPO) else log}"
     print(f"{mark}  {name:<46} {note}  [{seconds:.0f} s]{tail}", flush=True)
@@ -122,7 +126,9 @@ def gpu_found(status, out, err):
     global SM
     if status != 0:
         return False, "no NVIDIA GPU or driver: " + last_line(err or out)
+    global GPU_NAME
     name, cc, note = selected(out)
+    GPU_NAME = name
     SM = cc.replace(".", "")
     ok = int(SM) >= 70
     return ok, f"{name}, compute capability {cc} ({note})" + ("" if ok else "; 7.0 or newer needed")
@@ -226,6 +232,23 @@ def body_ran(folder):
     return judge
 
 
+def body_summary(folder, seconds, points=40):
+    """The lift history (at most `points` rows), the run seconds and the seconds of the mesh
+    motion of a body run, for the gallery chart (tools/plot/relief_valve_gpu.py)."""
+    rows = body_rows(folder)
+    every = max(1, len(rows) // points)
+    pick = rows[::every] + ([rows[-1]] if (len(rows) - 1) % every else [])
+    tr = solve(folder)["transient"]
+    return {
+        "time": [float(r[1]) for r in pick],
+        "lift": [float(r[2]) for r in pick],
+        "steps": len(rows),
+        "seconds": round(seconds, 2),
+        "motion_seconds": round(float(tr["mesh_motion"].get("seconds", 0.0)), 2),
+        "ns_per_cell_step": round(float(tr.get("ns_per_cell_step") or 0.0)),
+    }
+
+
 def same_body(a, b):
     """Fields and lift of two body runs against `LIMIT_BODY`."""
     def judge(status, out, err):
@@ -317,6 +340,12 @@ def main():
         if a and b:
             command, judge = same_body(where / "cpu", where / side)
             step(f"{case}: CPU = {side.upper()} to rounding", command, judge)
+            summary[case] = {be: body_summary(where / be, seconds_of.get(f"{case}: {be.upper()}", 0.0))
+                             for be in ("cpu", side)}
+    if summary:
+        out = WORK / "valve_summary.json"
+        out.write_text(json.dumps({"backend": side, "gpu": GPU_NAME, "cases": summary}, separators=(",", ":")))
+        print(f"      valve summary for the gallery chart: {out.relative_to(REPO) if out.is_relative_to(REPO) else out}")
     return finish()
 
 

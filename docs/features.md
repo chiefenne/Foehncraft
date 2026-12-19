@@ -631,7 +631,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   while the body sits on its seat (no flux, the cells across left out of
   each other's least-squares and Gauss gradients), opened by the lift-off. `body_<name>.csv`, the
   body's summary in `result.json`, events in the log, bitwise restart with
-  the body's state; one body that translates, one rank, the CPU. The
+  the body's state; one body that translates, one rank, on the CPU or a
+  GPU (stage RV2g, hybrid: the body, the morphing and the geometry on the
+  host, the flow on the device;
+  [gallery 430](gallery/moving-solids.md#relief-valve-gpu)). The
   cold blowdown of a box through a relief plate is checked against an own
   0D model ([gallery 419](gallery/moving-solids.md#relief-valve-flow)); a
   demonstration, not validated against measurements.
@@ -661,7 +664,8 @@ validated range, one mesh only, …) in its report and its JSON result.
   underside sliding with their physical wall velocity; bitwise restart
   with the smoothed grid. A cold blowdown and the hydrogen container run
   on it ([gallery 424](gallery/moving-solids.md#relief-valve-block-mesh));
-  one rank, the CPU, this one topology.
+  one rank, this one topology; on a GPU the smoother stays on the host
+  (stage RV2g).
 - **Rotating machinery.** The moving reference frame (steady and transient
   frozen rotor), the sliding mesh by conformal stepping and by imprinting
   the interface in every step, several rotors at their own speeds,

@@ -12,6 +12,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 419 | [Let the flow move a body on its spring: morphing, seal and the plate's force](#relief-valve-flow) |
 | 421 | [Burn hydrogen in a vented container: the flame-speed deflagration and a plate with its spring's mass](#relief-valve-deflagration) |
 | 424 | [Move a relief plate on a block grid: one topology, the smoother during the run, sliding walls](#relief-valve-block-mesh) |
+| 430 | [Run a body that moves the mesh on a GPU, and see where the time goes](#relief-valve-gpu) |
 
 ---
 
@@ -722,3 +723,51 @@ python3 tools/check/relief_valve_block_mesh.py
 ```
 
 Gallery: [424](../gallery/moving-solids.md#relief-valve-block-mesh).
+
+---
+
+<a id="relief-valve-gpu"></a>
+## 430. Run a body that moves the mesh on a GPU, and see where the time goes
+
+**Build with the GPU backend** and the kernels for your GPU (compute
+capability 7.0 or newer; `sm_75` for an RTX 2080):
+
+```sh
+python3 gpu/ptx-kernels/build.py sm_75
+cargo build --release -p foehncraft-cli --features cuda
+```
+
+**Run the case on the GPU.** Any relief valve case of
+[419](#relief-valve-flow), [421](#relief-valve-deflagration) and
+[424](#relief-valve-block-mesh) runs with `--backend cuda` (or
+`[run] backend = "cuda"`); on a machine with several GPUs pick one by its
+UUID (`nvidia-smi -L`):
+
+```sh
+CUDA_VISIBLE_DEVICES=GPU-... target/release/foehn flow \
+  examples/cases/flow/hydrogen_container_relief_valve_block.toml --backend cuda \
+  --out output/hydrogen_container_relief_valve_block_gpu
+```
+
+The flow runs on the device; the body, the morphing or the block
+smoother and the geometry stay on the host. The flame-speed closure of
+the hydrogen cases runs on the CPU threads with the pressure of every
+cell (`edm` and `table` as well); a stiff reactor (`laminar`, `pasr`,
+`edc`) in the all-speed form is refused on a GPU (`CMP001`). One rank
+only (`MOV010` for more).
+
+**See where the time goes.** `result.json` has
+`transient.mesh_motion.seconds`, the wall time of moving the mesh and
+rebuilding the solver on it (the host part); the rest of the run is the
+flow. When it is a large share, the step is limited by the host: a
+shorter `smooth_lift` costs more smoother calls, a longer one fewer.
+
+**Check CPU = GPU** for the moving-mesh cases and the three valve cases
+with one command; it also writes the summary for the chart:
+
+```sh
+CUDA_VISIBLE_DEVICES=GPU-... python3 tools/check/motion_gpu.py
+python3 -m tools.plot.relief_valve_gpu docs/figures/gallery target/motion-gpu-check/valve_summary.json
+```
+
+Gallery: [430](../gallery/moving-solids.md#relief-valve-gpu).

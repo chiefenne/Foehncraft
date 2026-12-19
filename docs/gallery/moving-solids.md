@@ -12,6 +12,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 419 | [The gas of a box lifts a relief plate off its seat, the mesh follows, the seal closes again](#relief-valve-flow) | RV2 (L52, MS1 and MS3 in part, D286 to D288) | `[[bodies]] boundary` in a flow case, `[mesh_motion] body`, `morphing`, `rigid`, `[[mesh_motion.seal]]`, `body_<name>.csv`, MOV010, MOV011, `tools/check/relief_valve_flow.py` |
 | 421 | [Lean hydrogen burns in a container and blows a spring plate off its roof vent](#relief-valve-deflagration) | RV4, RV5 (L52, D288) | `[chemistry] interaction = "flame-speed"`, `[chemistry.deflagration]`, mechanism `hydrogen-global-1`, `[[bodies.springs]] mass`, `mass_share`, `tools/check/relief_valve_deflagration.py` |
 | 424 | [A relief plate lifts on a block grid of one topology that a variational smoother keeps valid during the run](#relief-valve-block-mesh) | BV2, BV3 (L52, D286) | `[mesh.block]`, `[mesh_motion] grid = "block"`, `smooth_lift`, `slide`, KoflCraft crate `block-smoother`, `tools/check/relief_valve_block_mesh.py` |
+| 430 | [The relief valve runs on a GPU: the flow on the device, the body and the mesh motion on the host](#relief-valve-gpu) | RV2g (L52, D286) | `[run] backend = "cuda"` with `[mesh_motion] body`, `tools/check/motion_gpu.py` |
 
 ---
 
@@ -610,8 +611,8 @@ outer tolerance is 10⁻⁶), the work ledger of the plate to 1.6 · 10⁻¹⁰ 
 
 **Limits of stage RV2.** A demonstration, not validated against
 measurements (the case is a smoke test; the hydrogen case is a hero
-case, maintainer's card 9). One body that translates, on one rank and
-the CPU; morphing only (cell layering for long lifts is MS1b, hinged
+case, maintainer's card 9). One body that translates, on one rank (on
+a GPU since [430](#relief-valve-gpu)); morphing only (cell layering for long lifts is MS1b, hinged
 bodies later); the coupling is explicit, with no iteration inside the
 step and no added-mass stabiliser, so liquids and light bodies wait for
 MS2. The seal is a set of faces switched to walls; heat still conducts
@@ -801,7 +802,8 @@ faces out as the least squares do (`gauss_weights_sealed`, test
 `gauss_gradient_drops_the_closed_seal`), and the gap is at rest.
 
 **Limits of stages BV2 and BV3.** One template (`valve-section`) and one
-topology, 2D, one body that translates, one rank and the CPU, as for
+topology, 2D, one body that translates, one rank (a GPU since
+[430](#relief-valve-gpu)), as for
 [419](#relief-valve-flow). The corner cells keep their 0.5 mm at every
 lift, so an adaptive step at Courant 0.8 gets short after the lift-off:
 the blowdown runs a fixed 20 µs step at Courant numbers of about 10 in
@@ -827,3 +829,59 @@ python3 tools/check/relief_valve_block_mesh.py
 ```
 
 Recipe: [424](../recipes/moving-solids.md#relief-valve-block-mesh).
+
+---
+
+<a id="relief-valve-gpu"></a>
+## 430. The relief valve runs on a GPU: the flow on the device, the body and the mesh motion on the host
+
+<img src="../figures/gallery/relief_valve_gpu.png" alt="GPU_ALT" width="GPU_W" height="GPU_H">
+
+Stage RV2g, the hybrid first step of the relief valve on a GPU
+(maintainer's card "hybrid first, full device later"): a body that moves
+the mesh runs with `[run] backend = "cuda"` (or `"hip"`). Every step the
+body advances under the force of the step before, the mesh follows it
+(morphing with a rigid zone, or the block grid with its smoother), the
+geometry and the discretisation are built on the host and go up with the
+solver rebuilt on the moved mesh, as for every deforming mesh (stage
+MS0); the outer iterations of the flow then run on the device. The seal
+needs nothing of its own: the least-squares and Gauss weights without the
+closed faces are part of the discretisation that goes up, and the
+pressure-correction coefficients and predicted fluxes of those faces are
+zeroed in the device buffers each outer iteration. The force on the plate
+comes from the solution of the step brought back to the host.
+
+The hydrogen container needs one more piece: in the all-speed form a
+GPU refused every `[chemistry]`, because the stiff reactor kernel on the
+device has no per-cell pressure. The flame-speed closure of the hero has
+no stiff integration; it runs on the CPU threads with the fields of the
+step and the absolute pressure of every cell, so it now runs with a GPU
+flow too (as do `edm` and `table`); a stiff reactor in the all-speed form
+stays on the CPU.
+
+**CPU and GPU agree.** The CPU sums exactly and a GPU keeps its block
+sums, so the runs agree to rounding. `tools/check/motion_gpu.py`
+compares them on GPU_NAME_TEXT:
+
+GPU_TABLE
+
+**Where the time goes.** `result.json` gives the seconds of the mesh
+motion (`transient.mesh_motion.seconds`): the body, the morphing or the
+smoother, the geometry and the rebuild of the solver, the host part of a
+step on a GPU. GPU_TIME_TEXT
+
+**Limits of stage RV2g.** The host part is done again every step,
+including the setup of the solver on the moved mesh; moving the geometry
+and the rebuild to the device (the refill kernels of #423 are the start)
+is the later full-device stage. One rank, as before. A stiff reactor in
+the all-speed form stays on the CPU.
+
+Reproduce (on a machine with an NVIDIA GPU of compute capability 7.0 or
+newer; select one GPU of several by its UUID):
+
+```sh
+CUDA_VISIBLE_DEVICES=GPU-... python3 tools/check/motion_gpu.py
+python3 -m tools.plot.relief_valve_gpu docs/figures/gallery target/motion-gpu-check/valve_summary.json
+```
+
+Recipe: [430](../recipes/moving-solids.md#relief-valve-gpu).

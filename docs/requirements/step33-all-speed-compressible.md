@@ -1753,8 +1753,11 @@ D437, starts from this stage). Sprays and fog stay refused.
 - **Chemistry at the local pressure.** The reactor of each cell runs at
   the absolute pressure of that cell (`react_cpu_at`), not at the
   operating pressure: a closed vessel that burns rises to 2.3 bar. CPU
-  only; the GPU kernel of the chemistry has one pressure, so
-  `[chemistry]` with a GPU backend is refused (CMP001).
+  only; the GPU kernel of the chemistry has one pressure, so a stiff
+  reactor (`laminar`, `pasr`, `edc`) with a GPU backend is refused
+  (CMP001). The interactions without a stiff integration (`flame-speed`,
+  `edm`, `table`) run on the CPU threads with the pressure of every cell
+  also when the flow runs on a GPU (relief valve stage RV2g, PR #430).
 - **Refused (CMP001), with the key in the message:**
   `species.properties = "fluid"` (γ and h would not follow the
   composition), `energy.mixture_enthalpy = false`, `run.backend` other
