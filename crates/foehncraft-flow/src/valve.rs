@@ -104,8 +104,24 @@
 //! # Limits (RV2)
 //!
 //! One body that translates (a hinged body moves the mesh later), on one
-//! rank and the CPU; morphing only (cell layering for long lifts is stage
-//! MS1b); the restart file holds the body's state.
+//! rank; morphing only (cell layering for long lifts is stage MS1b); the
+//! restart file holds the body's state.
+//!
+//! # On a GPU (stage RV2g, hybrid)
+//!
+//! With `[run] backend = "cuda"` or `"hip"` the flow of every step runs on
+//! the device; the body, the morphing or the smoother of the block grid,
+//! the geometry of the moved mesh and the discretisation built on it stay
+//! on the host and go up once a step with the solver rebuilt on the moved
+//! mesh (as for every deforming mesh, stage MS0). The seal is the same on
+//! both: the least-squares and Gauss weights of the closed faces are part
+//! of the discretisation that goes up, and the pressure-correction
+//! coefficients and predicted fluxes of those faces are zeroed in the
+//! device buffers each outer iteration. The force on the body comes from
+//! the solution of the step brought back to the host. The CPU sums
+//! exactly and the GPU keeps its block sums, so the two runs agree to
+//! rounding; `tools/check/motion_gpu.py` compares them. The time of the
+//! host part is the `seconds` of the mesh motion in `result.json`.
 
 use crate::case::FlowCase;
 use crate::diag::{self, Diagnostic};
@@ -357,13 +373,6 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             "[mesh_motion] body: a body that moves the mesh runs on one rank in this version \
              (stage RV2)",
             "run.rank_count",
-        ));
-    }
-    if case.run.backend != "cpu" {
-        return Err(config(
-            "[mesh_motion] body: a body that moves the mesh runs on the CPU in this version \
-             (stage RV2)",
-            "run.backend",
         ));
     }
     // the Gauss pressure gradient leaves the faces of a closed seal out as
@@ -1394,5 +1403,33 @@ mod tests {
         assert_eq!(dropped, 2 * seal.len());
         let none = crate::simplec::gauss_weights_sealed(&disc, &disc.lsq);
         assert_eq!(none.x, full.x);
+    }
+
+    /// A body that moves the mesh runs on a GPU backend (stage RV2g): the
+    /// checks before the run accept it, also with the flame-speed closure
+    /// of the all-speed form, which runs on the CPU threads; a stiff
+    /// reactor of the all-speed form on a GPU stays refused (CMP001).
+    #[test]
+    fn a_moving_body_runs_on_a_gpu_backend() {
+        let mut cold = blowdown();
+        cold.run.backend = "cuda".into();
+        validate(&cold).unwrap();
+        crate::compressible::validate(&cold).unwrap();
+
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/flow");
+        let text = std::fs::read_to_string(dir.join("hydrogen_container_relief_valve_block.toml"))
+            .unwrap();
+        let mut hero = FlowCase::from_toml(&text, &dir).unwrap();
+        hero.run.backend = "cuda".into();
+        validate(&hero).unwrap();
+        crate::compressible::validate(&hero).unwrap();
+
+        let ch = hero.chemistry.as_mut().unwrap();
+        ch.interaction = crate::chemistry::edc::Interaction::Laminar;
+        let e = crate::compressible::validate(&hero)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("stiff reactor on a GPU"), "{e}");
     }
 }

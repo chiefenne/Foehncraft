@@ -366,6 +366,7 @@ struct Acc {
     sums: (usize, usize, usize),
     rejected: usize,
     gcl_worst: f64,
+    motion_secs: f64,
     first_cfl: Option<f64>,
     heat_run: balance::AccountSum,
     heat_t_prev: f64,
@@ -2751,6 +2752,9 @@ fn run_one<F: FnMut(&str)>(
     let mass_start_before = acc.as_ref().and_then(|a| a.mass_start);
     // the largest closure of the space conservation law of a step (MS0)
     let mut gcl_worst = acc.as_ref().map_or(0.0_f64, |a| a.gcl_worst);
+    // the wall time of the mesh motion and the rebuild of the solver on the
+    // moved mesh (on a GPU the host part of a step, relief valve stage RV2g)
+    let mut motion_secs = acc.as_ref().map_or(0.0_f64, |a| a.motion_secs);
     let mut last_rep = acc
         .as_mut()
         .map(|a| std::mem::take(&mut a.last_rep))
@@ -2949,6 +2953,7 @@ fn run_one<F: FnMut(&str)>(
                     sums: (outer_sum, cg_sum, nsteps),
                     rejected,
                     gcl_worst,
+                    motion_secs,
                     first_cfl,
                     heat_run: std::mem::take(&mut heat_run),
                     heat_t_prev,
@@ -3026,6 +3031,7 @@ fn run_one<F: FnMut(&str)>(
         // D91 (stage MS0): the deforming mesh at the end of the step, the
         // solver built on it, the grid of the step attached
         if let Some(d) = deform.as_mut() {
+            let motion_clock = Instant::now();
             // relief valve stage RV2: the body first, under the force of
             // the flow of the step before; the nodes follow it
             for e in d.drive(t0 + h) {
@@ -3083,6 +3089,7 @@ fn run_one<F: FnMut(&str)>(
             fl = nfl;
             tr = ntr;
             fl.attach_grid(grid)?;
+            motion_secs += motion_clock.elapsed().as_secs_f64();
         }
         let (mesh, geo) = current(&work, &deform, mesh0, geo0);
         let (smesh, sgeo) = match &on {
@@ -5044,6 +5051,7 @@ fn run_one<F: FnMut(&str)>(
                 volume_ratio_min: d.volume_ratio.0,
                 volume_ratio_max: d.volume_ratio.1,
                 closure_max: gcl_worst,
+                seconds: motion_secs,
                 crank_angle: d.crank().map(|c| c.0),
                 device: d.crank().map(|c| c.1),
                 epoch: d.event_time().and_then(|_| d.epoch()),

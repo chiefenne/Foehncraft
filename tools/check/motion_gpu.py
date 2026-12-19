@@ -27,9 +27,13 @@ The CPU sums exactly and a GPU keeps its block sums, so the two runs agree to
 rounding: each line gives the largest difference of a cell field of the
 last field file relative to the range of the field (at most 1e-9 for the
 incompressible cases, 1e-6 for the all-speed ones: a number is printed
-either way). The last step records today's limit: a body that moves the
-mesh is refused on a GPU (MOV010, stage RV2); it passes while the refusal is
-there and will be turned round when the valve path is built.
+either way). Then the relief valve (stage RV2g, hybrid: the body, the
+morphing or the smoother and the geometry on the host, the flow on the
+device): the cold blowdown on the morphing mesh (10 ms), the blowdown on
+the block grid with its smoother (5 ms) and the first 5 ms of the hydrogen
+hero (the flame-speed closure on the CPU threads, the plate seated); the
+fields and the lift of the GPU run must agree with the CPU run to 1e-6, and
+each line gives the seconds of the mesh motion (the host part).
 
 `--only WORDS` runs the builds and then only the steps whose name contains
 one of the words (comma separated). `--profile NAME` builds with another
@@ -187,12 +191,51 @@ def continued(unbroken, restarted):
     return [sys.executable, "-c", "pass"], judge
 
 
-def refused(status, out, err):
-    text = out + err
-    # the message of the refusal (code MOV010 in the case report): the plain error line has no code
-    ok = status != 0 and "runs on the CPU in this version" in text
-    return ok, ("refused: a body that moves the mesh runs on the CPU in this version (RV2)" if ok else
-                "NOT refused: update this check, the body may run on the GPU now")
+# the valve cases, shortened: the plate lifts off at once in both blowdowns; the hero's
+# first 5 ms burn with the flame-speed closure (on the CPU threads) while the plate is seated
+VALVES = (
+    ("relief_valve_cold_blowdown", ["--set", "time.end_time=0.01", "--set", "output.fields_times=[]"]),
+    ("relief_valve_block_blowdown", ["--set", "time.end_time=0.005", "--set", "run.restart_times=[]"]),
+    ("hydrogen_container_relief_valve_block", ["--set", "time.end_time=0.005", "--set", "run.restart_times=[]"]),
+)
+# a body run: its fields and its lift against the CPU's (the body follows the force of the
+# flow, so the rounding of the sums reaches the lift)
+LIMIT_BODY = 1e-6
+
+
+def body_rows(folder):
+    """The rows of the body's csv file of a run (step, time, lift, ...)."""
+    path = next(Path(folder).glob("body_*.csv"))
+    return [line.split(",") for line in path.read_text().splitlines() if line and not line.startswith(("#", "step"))]
+
+
+def body_ran(folder):
+    """A run with a body: its lift at the end, the host seconds of the mesh motion."""
+    def judge(status, out, err):
+        if status != 0:
+            return False, last_line(err or out)
+        s = solve(folder)
+        m = s["transient"]["mesh_motion"]
+        body = m.get("body") or {}
+        lift = float(body_rows(folder)[-1][2])
+        note = f"lift {1e3 * lift:.4f} mm, closure {m['closure_max']:.1e}, mesh motion {m.get('seconds', 0.0):.1f} s"
+        if body.get("events") is not None:
+            note += f", {len(body['events'])} events"
+        return m["closure_max"] < 1e-12, note
+
+    return judge
+
+
+def same_body(a, b):
+    """Fields and lift of two body runs against `LIMIT_BODY`."""
+    def judge(status, out, err):
+        d, name = largest(fields(Path(a)), fields(Path(b)))
+        la, lb = float(body_rows(a)[-1][2]), float(body_rows(b)[-1][2])
+        dl = abs(la - lb) / max(abs(la), 1e-6)
+        ok = d <= LIMIT_BODY and dl <= LIMIT_BODY
+        return ok, f"fields {d:.1e} of the range ({name}), lift {dl:.1e}, limit {LIMIT_BODY:.0e}"
+
+    return [sys.executable, "-c", "pass"], judge
 
 
 def modules_or_venv():
@@ -264,10 +307,16 @@ def main():
             command, judge = continued(where / side, where / "continued")
             step(f"{case}: continued = unbroken ({side.upper()})", command, judge)
 
-    # today's limit: a body that moves the mesh is refused on the GPU
-    if not cpu_only:
-        step("valve body on the GPU is refused (today)",
-             flow_command(binary, "relief_valve_cold_blowdown", WORK / "valve-refused", "cuda"), refused)
+    # bodies moved by the flow that move the mesh (relief valve stage RV2g): the body, the
+    # morphing or the smoother and the geometry on the host, the flow on the device
+    for case, extra in VALVES:
+        where = WORK / case
+        a = step(f"{case}: CPU", flow_command(binary, case, where / "cpu", "cpu", extra), body_ran(where / "cpu"))
+        b = step(f"{case}: {side.upper()}", flow_command(binary, case, where / side, side, extra),
+                 body_ran(where / side))
+        if a and b:
+            command, judge = same_body(where / "cpu", where / side)
+            step(f"{case}: CPU = {side.upper()} to rounding", command, judge)
     return finish()
 
 
