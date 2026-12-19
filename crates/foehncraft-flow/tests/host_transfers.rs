@@ -1,0 +1,73 @@
+//! GPU plan G0: the copies between the flow device and the host are booked
+//! by the source file that asked for them (`timings.host_transfers` in
+//! `flow.json`, "Host transfers" in the run-time table). The same code path
+//! runs on every device, so a CPU run gives the counts and bytes of a GPU
+//! run; these tests check the book on the CPU device.
+
+use foehncraft_flow::case::{FlowCase, FlowReport, run};
+use std::path::{Path, PathBuf};
+
+fn cases() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/flow")
+}
+
+fn case(file: &str, iterations: usize, threads: usize) -> FlowCase {
+    let text = std::fs::read_to_string(cases().join(file)).unwrap();
+    let mut c = FlowCase::from_toml(&text, &cases()).unwrap();
+    c.solver.max_iterations = Some(iterations);
+    c.run.threads = Some(threads);
+    c
+}
+
+fn run_case(c: &FlowCase, name: &str) -> FlowReport {
+    let dir =
+        std::env::temp_dir().join(format!("foehncraft_transfers_{name}_{}", std::process::id()));
+    let rep = run(c, name, &dir, |_| {}).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    rep
+}
+
+fn copies(r: &FlowReport) -> (u64, u64) {
+    let b = &r.solves[0].timings.host_transfers;
+    let n = b.values().map(|t| t.downloads + t.uploads).sum();
+    let bytes = b.values().map(|t| t.bytes_down + t.bytes_up).sum();
+    (n, bytes)
+}
+
+/// The book names source files of the crates, counts whole f64 values, and
+/// its counts and bytes do not depend on the thread count; more iterations
+/// book more copies.
+#[test]
+fn transfers_are_booked_by_source_file() {
+    let a = run_case(&case("porous_darcy_block.toml", 20, 1), "one");
+    let b = run_case(&case("porous_darcy_block.toml", 20, 3), "three");
+    let c = run_case(&case("porous_darcy_block.toml", 40, 1), "longer");
+    let book = &a.solves[0].timings.host_transfers;
+    assert!(!book.is_empty(), "no transfers booked");
+    for (file, t) in book {
+        assert!(
+            file.starts_with("foehncraft-") && file.ends_with(".rs"),
+            "key {file}"
+        );
+        assert_eq!(t.bytes_down % 8, 0, "{file}");
+        assert_eq!(t.bytes_up % 8, 0, "{file}");
+        assert!(t.seconds >= 0.0, "{file}");
+    }
+    // the sink of the porous region goes through the host once per outer
+    // iteration (heat pipe stage HP9): its file is in the book
+    assert!(
+        book.keys().any(|k| k.ends_with("porous.rs")),
+        "porous.rs not in {:?}",
+        book.keys().collect::<Vec<_>>()
+    );
+    let (na, ba) = copies(&a);
+    assert_eq!(
+        (na, ba),
+        copies(&b),
+        "the book depends on the thread count"
+    );
+    let (nc, bc) = copies(&c);
+    let (ia, ic) = (a.solves[0].iterations, c.solves[0].iterations);
+    assert!(ic > ia, "{ia} and {ic} iterations");
+    assert!(nc > na && bc > ba, "{na} -> {nc} copies, {ba} -> {bc} bytes");
+}

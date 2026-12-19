@@ -187,6 +187,30 @@ pub struct KernelFlow<E: Exec> {
     boil_slots: Option<BoilSlots>,
     /// The multigrid setups of the run, refreshes included.
     multigrid: MultigridSetups,
+    /// The host transfers since the last `take_transfers` (GPU plan G0).
+    transfers: super::TransferBook,
+}
+
+impl<E: Exec> KernelFlow<E> {
+    /// Books one transfer of `n` values for the caller `loc`.
+    fn book(
+        &mut self,
+        loc: &'static std::panic::Location<'static>,
+        down: bool,
+        n: usize,
+        t: std::time::Instant,
+    ) {
+        let r = self.transfers.entry(super::transfer_key(loc)).or_default();
+        let bytes = (n * std::mem::size_of::<f64>()) as u64;
+        if down {
+            r.downloads += 1;
+            r.bytes_down += bytes;
+        } else {
+            r.uploads += 1;
+            r.bytes_up += bytes;
+        }
+        r.seconds += t.elapsed().as_secs_f64();
+    }
 }
 
 /// The multigrid slots of a flow device: the active one, the refresh plan
@@ -403,6 +427,7 @@ impl<E: Exec> KernelFlow<E> {
             boil_slots: None,
             body: None,
             multigrid: MultigridSetups::default(),
+            transfers: Default::default(),
             lsq_u,
             lsq_p,
             rho: s.rho,
@@ -693,18 +718,34 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         self.x.alloc(n)
     }
 
+    #[track_caller]
     fn upload(&mut self, b: Buf, v: &[f64]) -> Result<()> {
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
         // the executor checks the length (on ranks a cell buffer takes the
         // own cells or the own and halo cells)
-        self.x.upload(b, v)
+        self.x.upload(b, v)?;
+        self.book(loc, false, v.len(), t);
+        Ok(())
     }
 
+    #[track_caller]
     fn download(&mut self, b: Buf) -> Result<Vec<f64>> {
-        self.x.download(b)
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        let v = self.x.download(b)?;
+        self.book(loc, true, v.len(), t);
+        Ok(v)
     }
 
+    #[track_caller]
     fn download_with_halo(&mut self, b: Buf) -> Result<Vec<f64>> {
-        self.x.download_with_halo(b)
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        let v = self.x.download_with_halo(b)?;
+        self.book(loc, true, v.len(), t);
+        Ok(v)
+    }
+
+    fn take_transfers(&mut self) -> super::TransferBook {
+        std::mem::take(&mut self.transfers)
     }
 
     fn comm(&self) -> Option<foehncraft_mesh::decompose::SharedComm> {
@@ -887,8 +928,12 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         ))
     }
 
+    #[track_caller]
     fn value(&mut self, b: Buf, i: usize) -> Result<f64> {
-        self.x.value(b, i)
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        let v = self.x.value(b, i)?;
+        self.book(loc, true, 1, t);
+        Ok(v)
     }
 
     fn subtract(&mut self, b: Buf, s: f64) -> Result<()> {

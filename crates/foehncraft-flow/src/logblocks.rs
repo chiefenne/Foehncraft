@@ -902,6 +902,31 @@ pub fn run_time(t: &crate::simplec::Timings, cells: usize, iterations: usize, un
             format!("{refreshed} of {} setups{device}", full + refreshed),
         );
     }
+    // the copies between the device and the host (GPU plan G0): the same
+    // counts on every device, the seconds of the device that ran
+    let tr = crate::device::transfer_total(&t.host_transfers);
+    if tr.downloads + tr.uploads > 0 {
+        let mut top: Vec<(&str, f64)> = t
+            .host_transfers
+            .iter()
+            .map(|(k, r)| (*k, (r.bytes_down + r.bytes_up) as f64))
+            .collect();
+        top.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
+        f.push_kv(
+            "Host transfers",
+            format!(
+                "{} down, {} up, {:.1} MB, {:.2} s",
+                tr.downloads,
+                tr.uploads,
+                (tr.bytes_down + tr.bytes_up) as f64 / 1e6,
+                tr.seconds
+            ),
+        );
+        for (k, b) in top.iter().take(3) {
+            let name = k.rsplit('/').next().unwrap_or(k);
+            f.push_kv("  of which", format!("{name}: {:.1} MB", b / 1e6));
+        }
+    }
     f.push_rule();
     f.push_kv("Total", format!("{total:>10.2} s"));
     f.push_kv(
