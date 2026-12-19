@@ -218,7 +218,9 @@ def body_rows(folder):
 def body_ran(folder):
     """A run with a body: its lift at the end, the host seconds of the mesh motion."""
     def judge(status, out, err):
-        if status != 0:
+        # exit 2: the run ended but a case check failed (the hydrogen container's first 5 ms
+        # end with the net flow out of the domain of the start, as in CI, ALLOWED_FAILURE RUN007)
+        if status not in (0, 2) or not (Path(folder) / "result.json").is_file():
             return False, last_line(err or out)
         s = solve(folder)
         m = s["transient"]["mesh_motion"]
@@ -227,6 +229,8 @@ def body_ran(folder):
         note = f"lift {1e3 * lift:.4f} mm, closure {m['closure_max']:.1e}, mesh motion {m.get('seconds', 0.0):.1f} s"
         if body.get("events") is not None:
             note += f", {len(body['events'])} events"
+        if status == 2:
+            note += " (a case check failed, as in CI)"
         return m["closure_max"] < 1e-12, note
 
     return judge

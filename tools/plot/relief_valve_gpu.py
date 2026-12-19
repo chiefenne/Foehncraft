@@ -39,7 +39,7 @@ def main():
         data = json.load(f)
     side, cases = data["backend"], data["cases"]
     gpu = data.get("gpu", side)
-    fig, (ax, bx) = plt.subplots(1, 2, figsize=(10, 3.6), gridspec_kw={"width_ratios": [1.1, 1]})
+    fig, (ax, bx) = plt.subplots(1, 2, figsize=(10, 4.0), gridspec_kw={"width_ratios": [1.1, 1]})
     for case, colour in COLOUR.items():
         if case not in cases:
             continue
@@ -70,7 +70,7 @@ def main():
     bx.invert_yaxis()
     bx.set_xlabel("seconds of the run")
     bx.set_title(f"Where the time goes ({gpu})", fontsize=10)
-    bx.legend(fontsize=7, loc="lower right")
+    bx.legend(fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2, frameon=False)
     bx.grid(axis="x", alpha=0.3)
     fig.tight_layout()
     os.makedirs(out, exist_ok=True)
