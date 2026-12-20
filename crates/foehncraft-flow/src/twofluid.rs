@@ -1435,7 +1435,10 @@ impl TwoFluid {
             );
         }
         let h = dt / n as f64;
-        let fl_host = dev.download(self.flux)?;
+        // the outflow of α through the boundary faces: only those cross to
+        // the host (GPU plan G1a)
+        let boundary: Vec<u32> = (ni as u32..fl.disc.n_faces as u32).collect();
+        let fl_host = dev.gather(self.flux, &boundary)?;
         let mut clip = 0.0;
         dev.copy(alpha, self.alpha_n)?;
         for _ in 0..n {
@@ -1468,10 +1471,9 @@ impl TwoFluid {
             dev.copy(self.alpha_new, alpha)?;
             let c = dev.download(self.clipped)?;
             clip += c.iter().copied().exact_sum();
-            let af = dev.download(alpha_f)?;
-            *out += (ni..fl_host.len())
-                .map(|f| fl_host[f] * af[f] * h)
-                .exact_sum();
+            // the boundary faces only (GPU plan G1a)
+            let af = dev.gather(alpha_f, &boundary)?;
+            *out += fl_host.iter().zip(&af).map(|(m, a)| m * a * h).exact_sum();
         }
         Ok((n, clip))
     }
