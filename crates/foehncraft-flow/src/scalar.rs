@@ -1028,6 +1028,29 @@ struct EnergyField {
     /// mass fractions of the species fields `phi` (replaces
     /// `reaction_heat` in the energy rows).
     reaction_linear: Option<ReactionLinear>,
+    /// What the refresh keeps on the device between its calls (GPU plan
+    /// G2, [`light_refresh`]).
+    kept: KeptRefresh,
+}
+
+/// The arrays of the energy refresh that stay on the device between its
+/// calls (GPU plan G2): where the properties do not follow the
+/// temperature, c_p per face and the face conductivity are the same in
+/// every refresh, so they are uploaded only when they change, and the heat
+/// capacity flux ṁ c_p (and μ c_p of a turbulence model) is a product on
+/// the device.
+#[derive(Debug, Clone, Default)]
+struct KeptRefresh {
+    /// c_p per face on the device (allocated by the first light refresh),
+    /// with the values it holds.
+    cp_face: Option<(Buf, Vec<f64>)>,
+    /// The face conductivity that `gamma0` holds (the light refresh
+    /// copies it to `gamma` on the device; empty: unknown).
+    gamma0: Vec<f64>,
+    /// ρ c_p per cell that the capacity buffer holds (empty: unknown).
+    cap: Vec<f64>,
+    /// The last refresh took the light path: `cp_face` is current.
+    light: bool,
 }
 
 /// The heat release q = A + Σ_j B_j Y_j of a steady turbulent flame (SF3).
@@ -2411,13 +2434,25 @@ impl Scalars {
                 energy_jumps(dev, e, conv, jump_b)?;
                 if let Some(tc) = turb {
                     // the turbulent conductivity c_p μ_t/Pr_t and the
-                    // Prandtl number μ c_p/k of the thermal law
-                    let mu = dev.download(tc.mu)?;
-                    let me = dev.download(tc.mu_eff)?;
-                    let a: Vec<f64> = mu.iter().zip(&e.cp_face).map(|(m, c)| m * c).collect();
-                    let b: Vec<f64> = me.iter().zip(&e.cp_face).map(|(m, c)| m * c).collect();
-                    dev.upload(e.mu_cp, &a)?;
-                    dev.upload(e.mu_eff_cp, &b)?;
+                    // Prandtl number μ c_p/k of the thermal law (after a
+                    // light refresh the products on the device, GPU plan
+                    // G2)
+                    match e.kept.cp_face.as_ref().filter(|_| e.kept.light) {
+                        Some(&(cpf, _)) => {
+                            dev.product(e.mu_cp, 1.0, tc.mu, cpf)?;
+                            dev.product(e.mu_eff_cp, 1.0, tc.mu_eff, cpf)?;
+                        }
+                        None => {
+                            let mu = dev.download(tc.mu)?;
+                            let me = dev.download(tc.mu_eff)?;
+                            let a: Vec<f64> =
+                                mu.iter().zip(&e.cp_face).map(|(m, c)| m * c).collect();
+                            let b: Vec<f64> =
+                                me.iter().zip(&e.cp_face).map(|(m, c)| m * c).collect();
+                            dev.upload(e.mu_cp, &a)?;
+                            dev.upload(e.mu_eff_cp, &b)?;
+                        }
+                    }
                     mus = Some((e.mu_cp, e.mu_eff_cp));
                 }
             }
@@ -4798,6 +4833,15 @@ impl Scalars {
             .with_context(|| format!("no transported scalar `{name}`"))?;
         dev.upload(f.turb.gamma0, g)?;
         dev.upload(f.gamma, g)?;
+        // (what the light energy refresh kept in gamma0 is gone, GPU G2)
+        if let Some(e) = self
+            .fields
+            .iter_mut()
+            .find(|f| f.name == name)
+            .and_then(|f| f.energy.as_deref_mut())
+        {
+            e.kept.gamma0.clear();
+        }
         Ok(())
     }
 
@@ -6126,6 +6170,7 @@ impl Scalars {
             mats,
             mat_cell,
             regions,
+            kept: KeptRefresh::default(),
         };
         let mut energy = energy;
         energy.periodic = energy_periodic(dev, mesh, geo, case, &energy, &energy.conds)?;
@@ -6456,6 +6501,32 @@ fn energy_levels(
     dev.upload(phi, &t)
 }
 
+/// The energy refresh needs neither T nor ṁ on the host but at the
+/// outflow faces (GPU plan G2): one rank, one material whose c_p and k do
+/// not follow the temperature (a μ(T) reads T, but not ṁ), h_s of a constant c_p, no
+/// conjugate regions, orthotropic solids, porous matrices, species mixture,
+/// real gas, convection walls or volume sources. The properties, the heat
+/// capacity, the conditions and the source are then those of the host
+/// loop, bit for bit, and ṁ c_p is a product on the device.
+fn light_refresh(dev: &dyn FlowDevice, e: &EnergyField) -> bool {
+    let fixed = |c: &crate::materials::Curve| !e.dependent || c.is_constant();
+    dev.comm().is_none()
+        && e.mats.len() == 1
+        && e.mats
+            .iter()
+            .all(|m| m.aniso.is_none() && fixed(&m.cp) && fixed(&m.k))
+        && e.h.iter().all(|h| h.is_constant())
+        && e.cond.is_none()
+        && e.porous.is_none()
+        && e.normals.is_empty()
+        && e.iface.is_none()
+        && e.mixture.is_none()
+        && e.mix_h.is_none()
+        && e.capacity_ratio.is_none()
+        && e.volume_heat.is_none()
+        && !e.conds.iter().any(|c| matches!(c, ECond::Convection(..)))
+}
+
 /// The energy refresh before a solve (stage 7a1): c_p, k (and μ) from the
 /// current temperature per cell and face, the heat capacity ρ c_p per
 /// cell, the heat capacity flux ṁ c_p per face, the face conductivity, the
@@ -6479,15 +6550,46 @@ fn refresh_energy(
     link: Option<EnergyLink>,
     step: Option<(StepTime, Buf, Buf)>,
 ) -> Result<()> {
-    // (on ranks with the halo cells, which faces read; MPI step W5)
-    let tv = dev.download_with_halo(phi)?;
-    let a_old = dev.download(bc_a)?;
-    let b_old = dev.download(bc_b)?;
     let nc = e.volume.len();
     let nf = e.owner.len();
     let ni = e.neighbour.len();
     let nb = nf - ni;
-    let m = dev.download(mass_flux)?;
+    // (GPU plan G2) where nothing of the refresh reads T or ṁ but the
+    // outflow faces, only their values cross: the arrays hold them there
+    // and zero elsewhere, which no property reads (they do not follow T)
+    let light = light_refresh(dev, e);
+    e.kept.light = light;
+    // (a μ(T) of the faces reads T of every face: the light refresh takes
+    // T and the boundary coefficients then, ṁ still only at the outflows)
+    let face_t = light && e.dependent && e.mats.iter().any(|m| m.mu.is_some());
+    let (tv, a_old, b_old, m) = if light {
+        let (mut tv, mut m) = (vec![0.0; nc], vec![0.0; nf]);
+        let (mut a_old, mut b_old) = (vec![0.0; nb], vec![0.0; nb]);
+        if face_t {
+            tv = dev.download(phi)?;
+            a_old = dev.download(bc_a)?;
+            b_old = dev.download(bc_b)?;
+        }
+        if !e.outflow.is_empty() {
+            let faces: Vec<u32> = e.outflow.iter().map(|(fb, _)| (ni + fb) as u32).collect();
+            let cells: Vec<u32> = faces.iter().map(|&f| e.owner[f as usize]).collect();
+            let mo = dev.gather(mass_flux, &faces)?;
+            let to = dev.gather(phi, &cells)?;
+            for ((&f, &c), (x, y)) in faces.iter().zip(&cells).zip(mo.into_iter().zip(to)) {
+                m[f as usize] = x;
+                tv[c as usize] = y;
+            }
+        }
+        (tv, a_old, b_old, m)
+    } else {
+        // (on ranks with the halo cells, which faces read; MPI step W5)
+        (
+            dev.download_with_halo(phi)?,
+            dev.download(bc_a)?,
+            dev.download(bc_b)?,
+            dev.download(mass_flux)?,
+        )
+    };
     // the heat transfer of porous matrices that follows the flow (D273)
     if let Some(pm) = e.porous.as_deref_mut() {
         pm.set_flow(&m, &tv);
@@ -6695,9 +6797,33 @@ fn refresh_energy(
         .map(|c| e.cell_rho(c) * e.inertia[mc(c) as usize])
         .collect();
     let cap: Vec<f64> = e.cp_cell.iter().zip(&rho).map(|(c, r)| r * c).collect();
-    dev.upload(e.capacity, &cap)?;
-    let cf: Vec<f64> = m.iter().zip(&e.cp_face).map(|(m, c)| m * c).collect();
-    dev.upload(e.cflux, &cf)?;
+    // (the capacity buffer is written here only: an unchanged ρ c_p stays)
+    if !light || e.kept.cap != cap {
+        dev.upload(e.capacity, &cap)?;
+        e.kept.cap = if light { cap.clone() } else { Vec::new() };
+    }
+    // the heat capacity flux ṁ c_p (the light refresh: on the device, the
+    // same product of each face)
+    let cf: Vec<f64> = if light {
+        let cpf = match e.kept.cp_face.take() {
+            Some((b, v)) if v == e.cp_face => (b, v),
+            kept => {
+                let b = match kept {
+                    Some((b, _)) => b,
+                    None => dev.alloc(nf)?,
+                };
+                dev.upload(b, &e.cp_face)?;
+                (b, e.cp_face.clone())
+            }
+        };
+        dev.product(e.cflux, 1.0, mass_flux, cpf.0)?;
+        e.kept.cp_face = Some(cpf);
+        Vec::new()
+    } else {
+        let cf: Vec<f64> = m.iter().zip(&e.cp_face).map(|(m, c)| m * c).collect();
+        dev.upload(e.cflux, &cf)?;
+        cf
+    };
     // the solid phase of the cycle loop (D204): the fluid–solid faces with
     // a Robin condition carry no conduction in the matrix
     let robin = e
@@ -6714,8 +6840,20 @@ fn refresh_energy(
             (kf, cd.robin_sources())
         });
     let kf = robin.as_ref().map_or(&e.k_face, |r| &r.0);
-    dev.upload(gamma, kf)?;
-    dev.upload(gamma0, kf)?;
+    if light {
+        // gamma0 is written by the refresh only (a turbulence model adds
+        // to gamma): an unchanged conductivity stays, and gamma takes it
+        // on the device
+        if e.kept.gamma0 != *kf {
+            dev.upload(gamma0, kf)?;
+            e.kept.gamma0 = kf.clone();
+        }
+        dev.copy(gamma0, gamma)?;
+    } else {
+        dev.upload(gamma, kf)?;
+        dev.upload(gamma0, kf)?;
+        e.kept.gamma0.clear();
+    }
     // μ(T) for the next momentum solve (the laminar viscosity of a
     // turbulence model, which adds μ_t to it)
     // (D194: per face the μ(T) of its fluid; a fluid whose viscosity does
