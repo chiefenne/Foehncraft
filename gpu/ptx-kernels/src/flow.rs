@@ -69,6 +69,7 @@ entries! {
     flow_all_speed_fluxes => e::AllSpeedFluxes,
     flow_all_speed_faces => e::AllSpeedFaces,
     flow_all_speed_momentum => e::AllSpeedMomentum,
+    flow_all_speed_density => e::AllSpeedDensity,
     flow_correct_fluxes => e::CorrectFluxes,
     flow_correct_velocity => e::CorrectVelocity,
     flow_neighbour_correction => e::NeighbourCorrection,

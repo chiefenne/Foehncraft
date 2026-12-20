@@ -696,6 +696,32 @@ impl<E: Exec> KernelFlow<E> {
         Ok(0.0)
     }
 
+    /// The largest entry of `r` (its first `r.len` values) by a block
+    /// reduction (GPU plan G1b, G1c).
+    fn all_speed_largest(&mut self, r: Raw<f64>) -> Result<f64> {
+        if let Some((_, hi)) = self.x.exact_min_max(r) {
+            return Ok(hi);
+        }
+        let n = r.len as usize;
+        let nbk = n.div_ceil(BLOCK);
+        let (mut o1, mut o2) = (self.r(self.blocks), self.r(self.blocks2));
+        o1.len = nbk as u64;
+        o2.len = nbk as u64;
+        self.go::<e::BlockMinMax>(
+            nbk,
+            &e::BlockArgs {
+                x: r,
+                out: o1,
+                out2: o2,
+            },
+        )?;
+        let maxs = self.x.download(self.blocks2)?;
+        Ok(maxs[..nbk]
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max))
+    }
+
     fn not_on_ranks(&self, what: &str) -> Result<()> {
         ensure!(
             !self.x.on_ranks(),
@@ -1849,28 +1875,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                 // ratios beyond the own cells are left out)
                 let mut r = self.r(ratio);
                 r.len = self.nc as u64;
-                let largest = match self.x.exact_min_max(r) {
-                    Some((_, hi)) => hi,
-                    None => {
-                        let nbk = self.nc.div_ceil(BLOCK);
-                        let (mut o1, mut o2) = (self.r(self.blocks), self.r(self.blocks2));
-                        o1.len = nbk as u64;
-                        o2.len = nbk as u64;
-                        self.go::<e::BlockMinMax>(
-                            nbk,
-                            &e::BlockArgs {
-                                x: r,
-                                out: o1,
-                                out2: o2,
-                            },
-                        )?;
-                        let maxs = self.x.download(self.blocks2)?;
-                        maxs[..nbk]
-                            .iter()
-                            .copied()
-                            .fold(f64::NEG_INFINITY, f64::max)
-                    }
-                };
+                let largest = self.all_speed_largest(r)?;
                 Ok(0.0f64.max(largest))
             }
             AllSpeedOp::Fluxes {
@@ -1934,6 +1939,98 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                 check(&[b], &[flux])?;
                 let ni = self.nf - self.nb;
                 self.all_speed_faces(a::FACES_SHOCK_MEMORY, ni, flux, None, Some(flux), s, b)
+            }
+            AllSpeedOp::FacesAdd { only, x, out } | AllSpeedOp::FacesSubtract { only, x, out } => {
+                let mut ins = vec![x];
+                ins.extend(only);
+                check(&[out], &ins)?;
+                let ni = self.nf - self.nb;
+                ensure!(
+                    [out]
+                        .iter()
+                        .chain(&ins)
+                        .all(|b| self.r(*b).len as usize >= ni),
+                    "flow device: the face operation needs arrays of {ni} interior faces"
+                );
+                let kind = if matches!(op, AllSpeedOp::FacesAdd { .. }) {
+                    a::FACES_ADD
+                } else {
+                    a::FACES_SUBTRACT
+                };
+                let args = e::AllSpeedFaceArgs {
+                    m: self.m,
+                    op: kind,
+                    open: Raw::EMPTY,
+                    shock_k: o(self, only),
+                    x: self.r(x),
+                    s: 0.0,
+                    out: self.r(out),
+                };
+                self.go::<e::AllSpeedFaces>(ni, &args)?;
+                Ok(0.0)
+            }
+            AllSpeedOp::BoundaryTemperature {
+                a: ca,
+                b: cb,
+                t,
+                out,
+            } => {
+                check(&[out], &[ca, cb, t])?;
+                ensure!(
+                    [ca, cb, out]
+                        .iter()
+                        .all(|b| self.r(*b).len as usize >= self.nb)
+                        && self.r(t).len as usize >= self.nc,
+                    "flow device: the boundary temperature needs {} boundary faces and {} cells",
+                    self.nb,
+                    self.nc
+                );
+                let args = e::AllSpeedDensityArgs {
+                    m: self.m,
+                    op: a::DENSITY_BOUNDARY_TEMPERATURE,
+                    a: self.r(ca),
+                    b: self.r(cb),
+                    x: self.r(t),
+                    flux: Raw::EMPTY,
+                    limit: 0.0,
+                    out: self.r(out),
+                };
+                self.go::<e::AllSpeedDensity>(self.nb, &args)?;
+                Ok(0.0)
+            }
+            AllSpeedOp::Mach {
+                flux,
+                sound,
+                limit,
+                out,
+            } => {
+                let rho_face = self.rho_face_buf;
+                check(&[out], &[flux, sound, rho_face])?;
+                let ni = self.nf - self.nb;
+                if ni == 0 {
+                    return Ok(0.0);
+                }
+                ensure!(
+                    self.r(out).len as usize >= ni
+                        && self.r(flux).len as usize >= self.nf
+                        && self.r(sound).len as usize >= self.nc,
+                    "flow device: the Mach test needs {ni} interior faces and {} cells",
+                    self.nc
+                );
+                let args = e::AllSpeedDensityArgs {
+                    m: self.m,
+                    op: a::DENSITY_MACH,
+                    a: Raw::EMPTY,
+                    b: Raw::EMPTY,
+                    x: self.r(sound),
+                    flux: self.r(flux),
+                    limit,
+                    out: self.r(out),
+                };
+                self.go::<e::AllSpeedDensity>(ni, &args)?;
+                let mut r = self.r(out);
+                r.len = ni as u64;
+                self.all_speed_largest(r)
             }
             AllSpeedOp::Momentum {
                 a0,

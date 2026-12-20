@@ -4203,6 +4203,11 @@ impl Flow {
     /// T_b of the energy equation, the face of the full mesh in a
     /// conjugate case (the fluid cell's temperature at an interface).
     pub(crate) fn fluid_boundary_temperature(&mut self, t: &[f64]) -> Result<Vec<f64>> {
+        // (one rank, a mesh at rest, no conjugate regions: T_b computed on
+        // the device, GPU plan G1c)
+        if let Some(tb) = self.all_speed_boundary_temperature()? {
+            return Ok(tb);
+        }
         let ni = self.disc.n_interior;
         let nb = self.disc.n_faces - ni;
         let owner = |fb: usize| self.disc.owner[ni + fb] as usize;
@@ -4241,6 +4246,7 @@ impl Flow {
         let Some(t) = self.fluid_temperature_with_halo()? else {
             return Ok(());
         };
+        self.keep_refresh_pressure(None);
         // the positivity of a steady all-speed run (step 33, stage AS9a,
         // D451): falls of p and T cut to `[solver.limits]`
         let t = self.positivity_fields(t)?;
@@ -4296,15 +4302,25 @@ impl Flow {
             }
         }
         // the all-speed form above Mach 0.9 (step 33, stage AS3): the
-        // density of those faces is upwind-biased
-        let upwind = self.compressible_face_density()?;
+        // density of those faces is upwind-biased (on one rank and a mesh
+        // at rest the densities go to the device first and the Mach numbers
+        // are tested there, GPU plan G1c)
+        let early = self.face_density_test_on_device();
+        if early {
+            let d = self.density.as_deref().expect("density");
+            self.dev.set_density(&d.rho, &d.rho_face)?;
+        }
+        let upwind = self.compressible_face_density(early)?;
         self.compressible_mass_inlets()?;
         self.density_mass_inlets()?;
         let d = self.density.as_deref_mut().expect("density");
+        let upload = !early || upwind.is_some();
         if let Some(rf) = upwind {
             d.rho_face = rf;
         }
-        self.dev.set_density(&d.rho, &d.rho_face)?;
+        if upload {
+            self.dev.set_density(&d.rho, &d.rho_face)?;
+        }
         self.phys.rho_var = Some(std::sync::Arc::new((d.rho.clone(), d.rho_face.clone())));
         let (mut src, dp) = match self.density_time {
             Some((a, dt)) => (

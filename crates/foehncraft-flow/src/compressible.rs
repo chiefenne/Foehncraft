@@ -1661,7 +1661,12 @@ impl Flow {
         let Some(p_op) = self.compressible.as_deref().map(|s| s.p_op) else {
             return Ok(None);
         };
-        let p = self.dev.download_with_halo(self.f.p)?;
+        // (the pressure the positivity of this refresh downloaded, one
+        // rank, GPU plan G1c)
+        let p = match self.kept_refresh_pressure() {
+            Some(p) => p,
+            None => self.dev.download_with_halo(self.f.p)?,
+        };
         let pb = self.dev.download(self.f.pb)?;
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         // the cells out of range (stage AS9a): the lowest pressure that is
@@ -3688,9 +3693,37 @@ impl Flow {
     /// the pressure equation loses its diagonal dominance there and
     /// shocks wiggle. `None` when no face is that fast: the densities
     /// stay those of stage 7c, bit for bit.
-    pub(crate) fn compressible_face_density(&mut self) -> Result<Option<Vec<f64>>> {
+    ///
+    /// With `on_device` (one rank, a mesh at rest, the cell and face
+    /// densities of this refresh on the device already, GPU plan G1c) the
+    /// Mach numbers are tested on the device first: a flow without such a
+    /// face downloads no mass flux.
+    pub(crate) fn compressible_face_density(
+        &mut self,
+        on_device: bool,
+    ) -> Result<Option<Vec<f64>>> {
         if self.compressible.is_none() || self.density.is_none() {
             return Ok(None);
+        }
+        if on_device {
+            let (Some(st), Some(den)) = (self.compressible.as_deref(), self.density.as_deref())
+            else {
+                return Ok(None);
+            };
+            let (nc, nf) = (self.disc.n_cells, self.disc.n_faces);
+            let rho = &den.rho;
+            if st.gamma.len() < rho.len() || den.rho_face.len() < nf {
+                return Ok(None);
+            }
+            let sound: Vec<f64> = (0..nc)
+                .map(|c| (st.gamma[c] * st.p_abs[c] / rho[c]).sqrt())
+                .collect();
+            if !self.all_speed_mach_any(&sound, UPWIND_MACH)? {
+                if let Some(st) = self.compressible.as_deref_mut() {
+                    (st.upwind_faces, st.limited_faces) = (0, 0);
+                }
+                return Ok(None);
+            }
         }
         let mut m = self.dev.download(self.f.mass_flux)?;
         let (Some(st), Some(den)) = (self.compressible.as_deref(), self.density.as_deref()) else {
@@ -4482,8 +4515,19 @@ impl Flow {
             u.push(self.dev.download_with_halo(c)?);
         }
         let w = self.w;
-        let mut cp = self.dev.download(w.cp)?;
-        let mut cn = self.dev.download(w.cn)?;
+        // (one rank, a mesh at rest: the coefficients stay on the device and
+        // take k ρ̄ there, GPU plan G1c)
+        let on_device = self.all_speed_on_device();
+        let (mut cp, mut cn) = if on_device {
+            (Vec::new(), Vec::new())
+        } else {
+            (self.dev.download(w.cp)?, self.dev.download(w.cn)?)
+        };
+        let mut kr = if on_device {
+            vec![0.0; self.disc.n_interior]
+        } else {
+            Vec::new()
+        };
         let (Some(st), Some(den)) = (self.compressible.as_deref_mut(), self.density.as_deref())
         else {
             return Ok(());
@@ -4604,8 +4648,12 @@ impl Flow {
             sh.kappa[f] = kappa;
             faces += usize::from(o < nc);
             let r = 0.5 * (rho[o] + rho[n]);
-            cp[f] += k * r;
-            cn[f] -= k * r;
+            if on_device {
+                kr[f] = k * r;
+            } else {
+                cp[f] += k * r;
+                cn[f] -= k * r;
+            }
         }
         // (of all ranks, so that every rank takes the same way through
         // the shock flux of this iteration)
@@ -4618,8 +4666,10 @@ impl Flow {
         if faces > 0 {
             sh.jump_rho
                 .extend((0..ni).map(|f| rho[d.owner[f] as usize] - rho[d.neighbour[f] as usize]));
-            self.dev.upload(w.cp, &cp)?;
-            self.dev.upload(w.cn, &cn)?;
+            if !on_device || !self.all_speed_shock_coefficients(&kr)? {
+                self.dev.upload(w.cp, &cp)?;
+                self.dev.upload(w.cn, &cn)?;
+            }
         }
         Ok(())
     }
