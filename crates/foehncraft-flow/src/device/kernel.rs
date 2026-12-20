@@ -2032,6 +2032,76 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                 r.len = ni as u64;
                 self.all_speed_largest(r)
             }
+            AllSpeedOp::Energy {
+                stage,
+                second,
+                limiter,
+                eps2,
+                b,
+            } => {
+                let (nc, nf, ni) = (self.nc, self.nf, self.nf - self.nb);
+                let mut ins = vec![b.mu, b.flux];
+                ins.extend(b.u.all());
+                ins.extend(b.ub.all());
+                for g in &b.grad_u {
+                    ins.extend(g.all());
+                }
+                let outs: Vec<Buf> = match stage {
+                    a::ENERGY_KINETIC => vec![b.kc],
+                    a::ENERGY_RECONSTRUCT => {
+                        ins.push(b.kc);
+                        vec![b.grad.x, b.grad.y, b.grad.z, b.phi]
+                    }
+                    a::ENERGY_FACES => {
+                        ins.extend([b.kc, b.grad.x, b.grad.y, b.grad.z, b.phi]);
+                        vec![b.out, b.into, b.parts]
+                    }
+                    _ => {
+                        ins.extend([b.out, b.into]);
+                        vec![b.q]
+                    }
+                };
+                check(&outs, &ins)?;
+                let len = |x: Buf| self.r(x).len as usize;
+                let mut cells = vec![b.kc, b.phi, b.q];
+                cells.extend(b.grad.all());
+                cells.extend(b.u.all());
+                for g in &b.grad_u {
+                    cells.extend(g.all());
+                }
+                ensure!(
+                    cells.iter().all(|&x| len(x) >= nc)
+                        && [b.mu, b.flux, b.out].iter().all(|&x| len(x) >= nf)
+                        && len(b.into) >= ni
+                        && len(b.parts) >= 2 * self.nb
+                        && b.ub.all().iter().all(|&x| len(x) >= self.nb),
+                    "flow device: the energy source needs arrays of {nc} cells and {nf} faces"
+                );
+                let args = e::AllSpeedEnergyArgs {
+                    m: self.m,
+                    op: stage,
+                    u: self.r3(b.u),
+                    ub: self.r3(b.ub),
+                    g: self.rg(&b.grad_u),
+                    mu: self.r(b.mu),
+                    flux: self.r(b.flux),
+                    kc: self.r(b.kc),
+                    grad: self.r3(b.grad),
+                    phi: self.r(b.phi),
+                    second: u64::from(second),
+                    limiter,
+                    eps2,
+                    out: self.r(b.out),
+                    into: self.r(b.into),
+                    parts: self.r(b.parts),
+                    q: self.r(b.q),
+                };
+                let n = if stage == a::ENERGY_FACES { nf } else { nc };
+                if n > 0 {
+                    self.go::<e::AllSpeedEnergy>(n, &args)?;
+                }
+                Ok(0.0)
+            }
             AllSpeedOp::Momentum {
                 a0,
                 dt,

@@ -3070,31 +3070,78 @@ impl Flow {
         if self.compressible.is_none() || self.density.is_none() {
             return Ok(None);
         }
+        // the face loop on the device (GPU plan G1d): only its sum per
+        // cell, its ledger parts per boundary face and, where the time
+        // terms, the step per cell or the shock flux need them, K, p and T
+        // cross to the host
+        let on_dev = self.energy_source_on_device();
+        let need = self.density_time.is_some()
+            || self
+                .compressible
+                .as_deref()
+                .and_then(|st| st.shock.as_ref())
+                .is_some_and(|sh| sh.faces != 0);
+        let faces = if on_dev {
+            let phi = self.scalars.as_ref().and_then(|s| s.energy_phi());
+            if phi.is_none() {
+                return Ok(None);
+            }
+            let kinetic =
+                need || (self.density_time.is_none() && self.local_step_kinetic().is_some());
+            self.energy_source_faces(conv, kinetic)?
+        } else {
+            None
+        };
         // (with the halo: the shock flux of a face between two ranks,
         // stage AS4d)
-        let Some(t) = self.fluid_temperature_with_halo()? else {
-            return Ok(None);
+        let t = match (&faces, self.scalars.as_ref().and_then(|s| s.energy_phi())) {
+            (Some(_), Some(phi)) if need => self.dev.download_with_halo(phi)?,
+            (Some(_), _) => Vec::new(),
+            (None, _) => match self.fluid_temperature_with_halo()? {
+                Some(t) => t,
+                None => return Ok(None),
+            },
         };
         let (nc, ni, nf) = (self.disc.n_cells, self.disc.n_interior, self.disc.n_faces);
-        let m = self.dev.download(conv)?;
-        let p = self.dev.download_with_halo(self.f.p)?;
-        let pb = self.dev.download(self.f.pb)?;
-        let mu = self.dev.download(self.dev.face_viscosity())?;
+        let host = faces.is_none();
+        let none = || Ok::<Vec<f64>, anyhow::Error>(Vec::new());
+        let m = if host {
+            self.dev.download(conv)?
+        } else {
+            none()?
+        };
+        let p = if host || need {
+            self.dev.download_with_halo(self.f.p)?
+        } else {
+            none()?
+        };
+        let pb = if host {
+            self.dev.download(self.f.pb)?
+        } else {
+            none()?
+        };
+        let mu = if host {
+            self.dev.download(self.dev.face_viscosity())?
+        } else {
+            none()?
+        };
         let (fu, fb, fg) = (self.f.u, self.f.ub, self.f.grad_u);
         let mut u = Vec::with_capacity(3);
         let mut ub = Vec::with_capacity(3);
-        for (c, b) in fu.all().into_iter().zip(fb.all()) {
-            u.push(self.dev.download_with_halo(c)?);
-            ub.push(self.dev.download(b)?);
-        }
         // g[i][j] = ∂u_i/∂x_j
         let mut g = Vec::with_capacity(3);
-        for b in fg {
-            g.push([
-                self.dev.download_with_halo(b.x)?,
-                self.dev.download_with_halo(b.y)?,
-                self.dev.download_with_halo(b.z)?,
-            ]);
+        if host {
+            for (c, b) in fu.all().into_iter().zip(fb.all()) {
+                u.push(self.dev.download_with_halo(c)?);
+                ub.push(self.dev.download(b)?);
+            }
+            for b in fg {
+                g.push([
+                    self.dev.download_with_halo(b.x)?,
+                    self.dev.download_with_halo(b.y)?,
+                    self.dev.download_with_halo(b.z)?,
+                ]);
+            }
         }
         // a real gas (stage AS4b): the temperature of the boundary faces
         // (the departure of the enthalpy of an inflow)
@@ -3135,7 +3182,6 @@ impl Flow {
             .as_ref()
             .map(|h| Gas::new(den, h, link, y_old.as_ref()));
         let d = &self.disc;
-        let kin = |c: usize| 0.5 * (u[0][c] * u[0][c] + u[1][c] * u[1][c] + u[2][c] * u[2][c]);
         // the kinetic energy on the faces takes the scheme of the enthalpy
         // (stage AS3): with the linear-upwind scheme of the energy equation
         // the limited linear reconstruction of the upwind cell, so that the
@@ -3143,8 +3189,18 @@ impl Flow {
         // uniform total enthalpy stays uniform to second order; with the
         // upwind scheme the value of the upwind cell
         let second = self.settings.energy.scheme != Scheme::Upwind;
-        let kc: Vec<f64> = (0..u[0].len()).map(kin).collect();
-        let recon = if second {
+        let (mut faces, kc) = match faces {
+            Some(mut x) => {
+                let kc = x.kc.take().unwrap_or_default();
+                (Some(x), kc)
+            }
+            None => {
+                let kin =
+                    |c: usize| 0.5 * (u[0][c] * u[0][c] + u[1][c] * u[1][c] + u[2][c] * u[2][c]);
+                (None, (0..u[0].len()).map(kin).collect::<Vec<f64>>())
+            }
+        };
+        let recon = if second && host {
             let kf: Vec<f64> = (0..nf)
                 .map(|f| {
                     if f < ni {
@@ -3250,7 +3306,12 @@ impl Flow {
             foehncraft_core::exact::ExactSum::new(),
         );
         let (xc, sf) = (&d.cell_centroid, &d.face_area);
-        for f in 0..nf {
+        if let Some(x) = faces.as_mut() {
+            q = std::mem::take(&mut x.q);
+            parts.viscous_work = std::mem::take(&mut x.viscous_work);
+            parts.kinetic_flow = std::mem::take(&mut x.kinetic_flow);
+        }
+        for f in (0..nf).filter(|_| host) {
             let o = d.owner[f] as usize;
             let s = [sf.x[f], sf.y[f], sf.z[f]];
             if f < ni {
@@ -3331,7 +3392,9 @@ impl Flow {
                 }
             }
         }
-        add_by_cell(d, &mut q, &out, &into);
+        if host {
+            add_by_cell(d, &mut q, &out, &into);
+        }
         // the time terms: V ∂p/∂t − ρ V ∂K/∂t and the products of the
         // changes of ρ and of h + K over the levels
         if let (Some((a, dt)), Some(l), Some(old), Some(h), Some(t_old)) = (
@@ -3367,7 +3430,7 @@ impl Flow {
             match moving {
                 None => {
                     for c in 0..nc {
-                        let k0 = kin(c);
+                        let k0 = kc[c];
                         let h0 = hr(c, t[c]);
                         let mut dp = a[0] * p[c];
                         let mut dk = a[0] * k0;
@@ -3418,7 +3481,7 @@ impl Flow {
                     // levels are ρ^i V^i.
                     let v_old = g.old_volumes();
                     for c in 0..nc {
-                        let k0 = kin(c);
+                        let k0 = kc[c];
                         let h0 = hr(c, t[c]);
                         let mass = den.rho[c] * d.cell_volume[c];
                         let mut dpv = 0.0;

@@ -11,7 +11,7 @@
 //! run gives the same numbers bit for bit on the CPU as before and on the
 //! GPU as on the CPU (D31). Every output is written by one index.
 
-use crate::entry::{Entry, Mesh, Raw};
+use crate::entry::{Entry, Mesh, Raw, Raw3, RawGrad};
 use crate::fv::Topology;
 use crate::{ld, unpack_face};
 
@@ -415,6 +415,306 @@ impl Entry for AllSpeedDensity {
     }
 }
 
+/// [`AllSpeedEnergy`] (G1d): the kinetic energy K = ½|u|² per cell
+/// (`kc`, one index per cell).
+pub const ENERGY_KINETIC: u64 = 0;
+/// [`AllSpeedEnergy`] (G1d): the limited linear reconstruction of K per
+/// cell (`grad`, `phi`, one index per cell): the Green–Gauss gradient with
+/// the face values of K (interpolated, the boundary velocity on a boundary
+/// face) and the limiter of the neighbourhood bounds with `eps2`.
+pub const ENERGY_RECONSTRUCT: u64 = 1;
+/// [`AllSpeedEnergy`] (G1d): what face f gives its owner (`out`) and its
+/// neighbour (`into`): the viscous work and the kinetic energy carried by
+/// the flux; on a boundary face also the parts of the ledger (`parts`:
+/// the viscous work, then −ṁ K_f, per boundary face). One index per face.
+pub const ENERGY_FACES: u64 = 2;
+/// [`AllSpeedEnergy`] (G1d): q of cell c, the parts of its faces added in
+/// the order of its faces (`q`, one index per cell).
+pub const ENERGY_CELLS: u64 = 3;
+
+/// [`AllSpeedEnergy`]: no limiter (ψ = 1).
+pub const LIMIT_NONE: u64 = 0;
+/// [`AllSpeedEnergy`]: Venkatakrishnan's function.
+pub const LIMIT_VENKATAKRISHNAN: u64 = 1;
+/// [`AllSpeedEnergy`]: Barth–Jespersen's function.
+pub const LIMIT_BARTH_JESPERSEN: u64 = 2;
+
+/// Arguments of [`AllSpeedEnergy`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AllSpeedEnergyArgs {
+    /// Mesh (connectivity, geometry, periodic shifts).
+    pub m: Mesh,
+    /// Which operation (`ENERGY_*`).
+    pub op: u64,
+    /// The velocity per cell.
+    pub u: Raw3,
+    /// The velocity per boundary face.
+    pub ub: Raw3,
+    /// The velocity gradient per cell, `g.g[i]` = ∇u_i.
+    pub g: RawGrad,
+    /// The viscosity per face.
+    pub mu: Raw<f64>,
+    /// The convecting mass flux per face.
+    pub flux: Raw<f64>,
+    /// K per cell.
+    pub kc: Raw<f64>,
+    /// The gradient of K per cell.
+    pub grad: Raw3,
+    /// The limiter of K per cell.
+    pub phi: Raw<f64>,
+    /// 1: the reconstruction of the linear-upwind energy scheme; 0: the
+    /// value of the upwind cell.
+    pub second: u64,
+    /// Which limiter (`LIMIT_*`).
+    pub limiter: u64,
+    /// ε² of Venkatakrishnan's function.
+    pub eps2: f64,
+    /// What a face gives its owner, per face.
+    pub out: Raw<f64>,
+    /// What an interior face gives its neighbour.
+    pub into: Raw<f64>,
+    /// The ledger parts per boundary face: viscous work (first n_b), then
+    /// −ṁ K_f (next n_b).
+    pub parts: Raw<f64>,
+    /// The source per cell (W, before the division by the volume).
+    pub q: Raw<f64>,
+}
+
+/// K of face `f` seen from cell `c` (the reconstruction of the cell).
+///
+/// # Safety
+/// The arrays of `a` cover `c` and `f`.
+#[inline(always)]
+unsafe fn k_at(a: &AllSpeedEnergyArgs, c: usize, f: usize) -> f64 {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let kc = ld(a.kc.get(), c);
+        if a.second == 0 {
+            return kc;
+        }
+        let (xc, xf, g) = (a.m.cell_centroid.v(), a.m.face_centroid.v(), a.grad.v());
+        let gc = g.at(c);
+        let (pc, pf) = (xc.at(c), xf.at(f));
+        let slope = gc[0] * (pf[0] - pc[0]) + gc[1] * (pf[1] - pc[1]) + gc[2] * (pf[2] - pc[2]);
+        kc + ld(a.phi.get(), c) * slope
+    }
+}
+
+/// The face value of K for the gradient: interpolated on an interior face,
+/// that of the boundary velocity on a boundary face.
+///
+/// # Safety
+/// The arrays of `a` cover `f` and its cells.
+#[inline(always)]
+unsafe fn k_face(a: &AllSpeedEnergyArgs, f: usize) -> f64 {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let ni = a.m.n_interior as usize;
+        let kc = a.kc.get();
+        if f < ni {
+            let w = ld(a.m.weight.get(), f);
+            let (o, n) = (
+                ld(a.m.owner.get(), f) as usize,
+                ld(a.m.neighbour.get(), f) as usize,
+            );
+            w * ld(kc, o) + (1.0 - w) * ld(kc, n)
+        } else {
+            let b = f - ni;
+            let v = a.ub.v().at(b);
+            0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+        }
+    }
+}
+
+/// The face loop of the source of the total energy of the all-speed form
+/// (GPU plan G1d, `compressible.rs`, `total_energy_source`): the kinetic
+/// energy, its limited reconstruction, the viscous work and the kinetic
+/// energy carried by the flux per face, and their sum per cell in the
+/// order of its faces.
+pub struct AllSpeedEnergy;
+impl Entry for AllSpeedEnergy {
+    type Args = AllSpeedEnergyArgs;
+    const NAME: &'static str = "all_speed_energy";
+    #[inline(always)]
+    unsafe fn run(i: usize, a: &AllSpeedEnergyArgs) {
+        // SAFETY: guaranteed by the caller: i is a cell (KINETIC,
+        // RECONSTRUCT, CELLS) or a face (FACES) of the arrays; every output
+        // entry is written by its own index only.
+        unsafe {
+            let topo: Topology = a.m.topo();
+            let ni = topo.n_interior;
+            match a.op {
+                ENERGY_KINETIC => {
+                    let u = a.u.v().at(i);
+                    *a.kc.out().add(i) = 0.5 * (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+                }
+                ENERGY_RECONSTRUCT => {
+                    let c = i;
+                    let kc = a.kc.get();
+                    let area = a.m.area.v();
+                    let (lo_k, hi_k) = (
+                        ld(topo.cell_ptr, c) as usize,
+                        ld(topo.cell_ptr, c + 1) as usize,
+                    );
+                    let mut grad = [0.0; 3];
+                    let own = ld(kc, c);
+                    let (mut lo, mut hi) = (own, own);
+                    let mut k = lo_k;
+                    while k < hi_k {
+                        let (f, is_nb) = unpack_face(ld(topo.cell_faces, k));
+                        k += 1;
+                        let vf = k_face(a, f);
+                        let s = area.at(f);
+                        for (gi, si) in grad.iter_mut().zip(s) {
+                            if is_nb {
+                                *gi -= vf * si;
+                            } else {
+                                *gi += vf * si;
+                            }
+                        }
+                        let other = if f >= ni {
+                            vf
+                        } else if is_nb {
+                            ld(kc, ld(topo.owner, f) as usize)
+                        } else {
+                            ld(kc, ld(topo.neighbour, f) as usize)
+                        };
+                        lo = lo.min(other);
+                        hi = hi.max(other);
+                    }
+                    let v = ld(a.m.volume.get(), c);
+                    for gi in grad.iter_mut() {
+                        *gi /= v;
+                    }
+                    *a.grad.x.out().add(c) = grad[0];
+                    *a.grad.y.out().add(c) = grad[1];
+                    *a.grad.z.out().add(c) = grad[2];
+                    let mut phi = 1.0_f64;
+                    if a.limiter != LIMIT_NONE {
+                        let (xc, xf) = (a.m.cell_centroid.v(), a.m.face_centroid.v());
+                        let pc = xc.at(c);
+                        let mut k = lo_k;
+                        while k < hi_k {
+                            let (f, _) = unpack_face(ld(topo.cell_faces, k));
+                            k += 1;
+                            let pf = xf.at(f);
+                            let dminus = grad[0] * (pf[0] - pc[0])
+                                + grad[1] * (pf[1] - pc[1])
+                                + grad[2] * (pf[2] - pc[2]);
+                            if dminus == 0.0 {
+                                continue;
+                            }
+                            let dplus = if dminus > 0.0 { hi - own } else { lo - own };
+                            let psi = if a.limiter == LIMIT_VENKATAKRISHNAN {
+                                crate::fv::venkat_psi(dplus, dminus, a.eps2)
+                            } else {
+                                crate::fv::barth_jespersen_psi(dplus, dminus)
+                            };
+                            phi = phi.min(psi);
+                        }
+                    }
+                    *a.phi.out().add(c) = phi;
+                }
+                ENERGY_FACES => {
+                    let f = i;
+                    let (kc, m, mu) = (a.kc.get(), ld(a.flux.get(), f), ld(a.mu.get(), f));
+                    let u = a.u.v();
+                    let s = a.m.area.v().at(f);
+                    let o = ld(topo.owner, f) as usize;
+                    if f < ni {
+                        let n = ld(topo.neighbour, f) as usize;
+                        let w = ld(a.m.weight.get(), f);
+                        let (ko, kn) = (ld(kc, o), ld(kc, n));
+                        let kf = if m >= 0.0 {
+                            k_at(a, o, f)
+                        } else {
+                            k_at(a, n, f)
+                        };
+                        let xc = a.m.cell_centroid.v();
+                        let (po, pn) = (xc.at(o), xc.at(n));
+                        let mut dx = [pn[0] - po[0], pn[1] - po[1], pn[2] - po[2]];
+                        let periodic = a.m.periodic as usize;
+                        if f >= periodic {
+                            let sh = a.m.shift.v().at(f - periodic);
+                            dx[0] += sh[0];
+                            dx[1] += sh[1];
+                            dx[2] += sh[2];
+                        }
+                        let d2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
+                        let (uo, un) = (u.at(o), u.at(n));
+                        let mut gf = [[0.0; 3]; 3];
+                        let mut uf = [0.0; 3];
+                        for i in 0..3 {
+                            let gi = a.g.g[i].v();
+                            let (go, gn) = (gi.at(o), gi.at(n));
+                            uf[i] = w * uo[i] + (1.0 - w) * un[i];
+                            let mut along = 0.0;
+                            for j in 0..3 {
+                                gf[i][j] = w * go[j] + (1.0 - w) * gn[j];
+                                along += gf[i][j] * dx[j];
+                            }
+                            let corr = (un[i] - uo[i] - along) / d2;
+                            for j in 0..3 {
+                                gf[i][j] += corr * dx[j];
+                            }
+                        }
+                        let div = gf[0][0] + gf[1][1] + gf[2][2];
+                        let mut work = 0.0;
+                        for i in 0..3 {
+                            let mut traction = -2.0 / 3.0 * div * s[i];
+                            for j in 0..3 {
+                                traction += (gf[i][j] + gf[j][i]) * s[j];
+                            }
+                            work += mu * traction * uf[i];
+                        }
+                        *a.out.out().add(f) = work - m * (kf - ko);
+                        *a.into.out().add(f) = -work + m * (kf - kn);
+                    } else {
+                        let b = f - ni;
+                        let nb = a.m.n_faces as usize - ni;
+                        let vb = a.ub.v().at(b);
+                        let ko = ld(kc, o);
+                        let kf = if m >= 0.0 {
+                            k_at(a, o, f)
+                        } else {
+                            0.5 * (vb[0] * vb[0] + vb[1] * vb[1] + vb[2] * vb[2])
+                        };
+                        let s2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
+                        let uo = u.at(o);
+                        let du = [vb[0] - uo[0], vb[1] - uo[1], vb[2] - uo[2]];
+                        let dn = (du[0] * s[0] + du[1] * s[1] + du[2] * s[2]) / s2;
+                        let dgeo = ld(a.m.dgeo.get(), f);
+                        let mut work = 0.0;
+                        for i in 0..3 {
+                            work += mu * dgeo * (du[i] - dn * s[i]) * vb[i];
+                        }
+                        *a.out.out().add(f) = work - m * (kf - ko);
+                        *a.parts.out().add(b) = work;
+                        *a.parts.out().add(nb + b) = -m * kf;
+                    }
+                }
+                _ => {
+                    let c = i;
+                    let (out, into) = (a.out.get(), a.into.get());
+                    let (lo_k, hi_k) = (
+                        ld(topo.cell_ptr, c) as usize,
+                        ld(topo.cell_ptr, c + 1) as usize,
+                    );
+                    let mut q = 0.0;
+                    let mut k = lo_k;
+                    while k < hi_k {
+                        let (f, is_nb) = unpack_face(ld(topo.cell_faces, k));
+                        k += 1;
+                        q += if is_nb { ld(into, f) } else { ld(out, f) };
+                    }
+                    *a.q.out().add(c) = q;
+                }
+            }
+        }
+    }
+}
+
 /// √x on every target (no_std), correctly rounded as the host's.
 #[inline(always)]
 fn sqrt(x: f64) -> f64 {
@@ -558,5 +858,141 @@ mod tests {
         // (a face left out keeps the sign of its zero)
         assert!(cp[1] == 0.0 && cp[1].is_sign_negative());
         assert!(cn[1] == 0.0 && cn[1].is_sign_negative());
+    }
+
+    #[test]
+    fn energy_source_faces() {
+        // two cells, one interior face (0) and two boundary faces (1, 2);
+        // cell 0 lists faces 0 and 1, cell 1 faces 0 (as neighbour) and 2
+        let owner: [u32; 3] = [0, 0, 1];
+        let neighbour: [u32; 1] = [1];
+        let cell_ptr: [u32; 3] = [0, 2, 4];
+        let cell_faces: [u32; 4] = [
+            crate::pack_face(0, false),
+            crate::pack_face(1, false),
+            crate::pack_face(0, true),
+            crate::pack_face(2, false),
+        ];
+        let weight = [0.5];
+        let (ax, ay, az) = ([1.0, -1.0, 1.0], [0.0; 3], [0.0; 3]);
+        let (cx, cy, cz) = ([0.5, 1.5], [0.5, 0.5], [0.5, 0.5]);
+        let (fx, fy, fz) = ([1.0, 0.0, 2.0], [0.5; 3], [0.5; 3]);
+        let volume = [1.0, 1.0];
+        let dgeo = [1.0, 2.0, 2.0];
+        let m = Mesh {
+            n_cells: 2,
+            n_faces: 3,
+            n_interior: 1,
+            periodic: 1,
+            owner: Raw::new(owner.as_ptr() as u64, 3),
+            neighbour: Raw::new(neighbour.as_ptr() as u64, 1),
+            cell_ptr: Raw::new(cell_ptr.as_ptr() as u64, 3),
+            cell_faces: Raw::new(cell_faces.as_ptr() as u64, 4),
+            weight: r(&weight),
+            area: Raw3 {
+                x: r(&ax),
+                y: r(&ay),
+                z: r(&az),
+            },
+            cell_centroid: Raw3 {
+                x: r(&cx),
+                y: r(&cy),
+                z: r(&cz),
+            },
+            face_centroid: Raw3 {
+                x: r(&fx),
+                y: r(&fy),
+                z: r(&fz),
+            },
+            volume: r(&volume),
+            dgeo: r(&dgeo),
+            ..Mesh::default()
+        };
+        let (ux, uy, uz) = ([2.0, 4.0], [1.0, 0.0], [0.0, 0.0]);
+        let (bx, by, bz) = ([0.0, 0.0], [0.0, 3.0], [0.0, 0.0]);
+        let zero = [0.0, 0.0];
+        let z3 = Raw3 {
+            x: r(&zero),
+            y: r(&zero),
+            z: r(&zero),
+        };
+        let (mu, flux) = ([0.0, 0.5, 0.5], [3.0, -1.0, 2.0]);
+        let mut kc = vec![0.0; 2];
+        let (mut gx, mut gy, mut gz, mut phi) =
+            (vec![0.0; 2], vec![0.0; 2], vec![0.0; 2], vec![0.0; 2]);
+        let (mut out, mut into, mut parts, mut q) =
+            (vec![0.0; 3], vec![0.0; 1], vec![0.0; 4], vec![0.0; 2]);
+        let mut a = AllSpeedEnergyArgs {
+            m,
+            op: ENERGY_KINETIC,
+            u: Raw3 {
+                x: r(&ux),
+                y: r(&uy),
+                z: r(&uz),
+            },
+            ub: Raw3 {
+                x: r(&bx),
+                y: r(&by),
+                z: r(&bz),
+            },
+            g: RawGrad { g: [z3, z3, z3] },
+            mu: r(&mu),
+            flux: r(&flux),
+            kc: w(&mut kc),
+            grad: Raw3 {
+                x: w(&mut gx),
+                y: w(&mut gy),
+                z: w(&mut gz),
+            },
+            phi: w(&mut phi),
+            second: 0,
+            limiter: LIMIT_NONE,
+            eps2: 0.0,
+            out: w(&mut out),
+            into: w(&mut into),
+            parts: w(&mut parts),
+            q: w(&mut q),
+        };
+        let go = |a: &AllSpeedEnergyArgs, n: usize| {
+            for i in 0..n {
+                // SAFETY: n cells or faces of the arrays above.
+                unsafe { AllSpeedEnergy::run(i, a) };
+            }
+        };
+        go(&a, 2);
+        assert_eq!(kc, [2.5, 8.0]);
+        // first order: K of the upwind cell, the boundary K of an inflow
+        a.op = ENERGY_FACES;
+        go(&a, 3);
+        // interior: the viscous work is zero (mu 0); out = -m (K_o - K_o)
+        assert_eq!(out[0], 0.0);
+        assert_eq!(into[0], 3.0 * (2.5 - 8.0));
+        // face 1 (inflow, m < 0): K_f = 0; du = (-2, -1, 0), normal x:
+        // tangential (0, -1, 0), work = 0.5 * 2 * (-1) * 0 = 0
+        assert_eq!(out[1], -(-1.0) * (0.0 - 2.5));
+        assert_eq!(parts[2], -(-1.0) * 0.0);
+        // face 2 (outflow): K_f = K_1; du = (-4, 3, 0), tangential (0, 3, 0),
+        // work = 0.5 * 2 * 3 * 3 = 9
+        assert_eq!(parts[1], 9.0);
+        assert_eq!(out[2], 9.0 - 2.0 * (8.0 - 8.0));
+        assert_eq!(parts[3], -2.0 * 8.0);
+        a.op = ENERGY_CELLS;
+        go(&a, 2);
+        assert_eq!(q, [out[0] + out[1], into[0] + out[2]]);
+        // second order: the Green-Gauss gradient of K with its face values
+        // ((2.5 + 8)/2 inside, 0 and 4.5 on the boundary faces), unlimited
+        a.second = 1;
+        a.op = ENERGY_RECONSTRUCT;
+        go(&a, 2);
+        assert_eq!(gx, [5.25 * 1.0 + 0.0 * -1.0, -5.25 + 4.5]);
+        assert_eq!(phi, [1.0, 1.0]);
+        // Barth-Jespersen keeps K of the faces inside the neighbours
+        a.limiter = LIMIT_BARTH_JESPERSEN;
+        go(&a, 2);
+        assert!(phi.iter().all(|&p| (0.0..=1.0).contains(&p)));
+        a.op = ENERGY_FACES;
+        go(&a, 3);
+        // the owner's reconstruction at face 0: K_0 + phi_0 g_0 (0.5)
+        assert_eq!(out[0], -3.0 * (2.5 + phi[0] * gx[0] * 0.5 - 2.5));
     }
 }

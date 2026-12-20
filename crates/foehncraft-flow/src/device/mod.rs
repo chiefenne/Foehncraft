@@ -1418,6 +1418,52 @@ pub enum AllSpeedOp {
         /// Output per interior face.
         out: Buf,
     },
+    /// One stage of the face loop of the source of the total energy (GPU
+    /// plan G1d): `stage` is one of `ENERGY_*` of
+    /// [`foehncraft_kernels::allspeed`].
+    Energy {
+        /// The stage (`ENERGY_KINETIC`, `ENERGY_RECONSTRUCT`,
+        /// `ENERGY_FACES`, `ENERGY_CELLS`).
+        stage: u64,
+        /// The reconstruction of the linear-upwind energy scheme (else the
+        /// value of the upwind cell).
+        second: bool,
+        /// The limiter (`LIMIT_*`).
+        limiter: u64,
+        /// ε² of Venkatakrishnan's function.
+        eps2: f64,
+        /// The arrays.
+        b: AllSpeedEnergyBufs,
+    },
+}
+
+/// The arrays of [`AllSpeedOp::Energy`] (GPU plan G1d).
+#[derive(Debug, Clone, Copy)]
+pub struct AllSpeedEnergyBufs {
+    /// The velocity per cell.
+    pub u: Buf3,
+    /// The velocity per boundary face.
+    pub ub: Buf3,
+    /// The velocity gradient per cell (∇u_x, ∇u_y, ∇u_z).
+    pub grad_u: [Buf3; 3],
+    /// The viscosity per face.
+    pub mu: Buf,
+    /// The convecting mass flux per face.
+    pub flux: Buf,
+    /// K = ½|u|² per cell.
+    pub kc: Buf,
+    /// The gradient of K per cell.
+    pub grad: Buf3,
+    /// The limiter of K per cell.
+    pub phi: Buf,
+    /// What a face gives its owner, per face.
+    pub out: Buf,
+    /// What an interior face gives its neighbour.
+    pub into: Buf,
+    /// The ledger parts per boundary face (2 n_b).
+    pub parts: Buf,
+    /// The source per cell (W).
+    pub q: Buf,
 }
 
 /// The device buffers that the momentum, flux and pressure operations read
