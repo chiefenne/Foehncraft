@@ -4083,9 +4083,16 @@ impl Scalars {
         };
         let e = f.energy.as_deref().expect("energy");
         let ni = e.neighbour.len();
-        let t = dev.download(f.phi)?;
         let a = dev.download(f.bc_a)?;
         let b = dev.download(f.bc_b)?;
+        // the temperature of the boundary cells alone where they are fewer
+        // than the cells (GPU plan G1b)
+        let owners: Vec<u32> = e.owner[ni..].to_vec();
+        if owners.len() < e.volume.len() {
+            let t = dev.gather(f.phi, &owners)?;
+            return Ok(Some((0..a.len()).map(|fb| a[fb] * t[fb] + b[fb]).collect()));
+        }
+        let t = dev.download(f.phi)?;
         Ok(Some(
             (0..a.len())
                 .map(|fb| a[fb] * t[e.owner[ni + fb] as usize] + b[fb])

@@ -5,6 +5,10 @@
 //!   limiter, face flux coefficients, row assembly;
 //! - [`flow`]: the incompressible flow solver (stage 4): momentum faces and
 //!   rows, Rhie–Chow mass flux, pressure correction, boundary values;
+//! - [`allspeed`]: the terms of the all-speed compressible form in the
+//!   pressure correction (step 33, GPU plan G1b): compressibility rows,
+//!   density part of the flux correction, supersonic outflow faces, shock
+//!   flux, momentum after the density refresh;
 //! - [`scalar`]: the rows of the generic scalar transport equation
 //!   (stage 6, D116): bounded form, point-implicit sources, bounded BDF2;
 //! - [`turb`]: the turbulence models (stage 6): invariants and the D166
@@ -87,6 +91,7 @@
 #![no_std]
 
 pub mod adjoint;
+pub mod allspeed;
 pub mod amg;
 pub mod amg_refresh;
 pub mod beta_pdf;

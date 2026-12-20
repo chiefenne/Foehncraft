@@ -1268,6 +1268,112 @@ pub struct EnergyConsts {
     pub pc: Option<usize>,
 }
 
+/// The storage term of [`AllSpeedOp::Rows`].
+#[derive(Debug, Clone, Copy)]
+pub enum AllSpeedStorage {
+    /// None (a steady run without the step per cell).
+    None,
+    /// s ψ V of a time step with s = a₀/Δt.
+    Step(f64),
+    /// ψ V/Δτ_P of the step per cell of a steady run (stage AS9a): the
+    /// buffer of 1/Δτ_P per cell.
+    Local(Buf),
+}
+
+/// One operation of the all-speed form in the pressure correction on the
+/// device (step 33, GPU plan G1b), for one rank: each replaces a host loop
+/// over downloaded arrays of `compressible.rs` with the same arithmetic.
+#[derive(Debug, Clone, Copy)]
+pub enum AllSpeedOp {
+    /// The compressibility terms of the pressure-correction rows added to
+    /// `val` for the predicted fluxes `flux`, with ψ/ρ per cell `inv_p`, the
+    /// shock flux k per interior face and the supersonic outflow flags per
+    /// boundary face; the dominance ratio of each row goes to `ratio` (one
+    /// per cell), and the operation returns the largest.
+    Rows {
+        /// The predicted mass flux per face.
+        flux: Buf,
+        /// ψ/ρ per cell.
+        inv_p: Buf,
+        /// The storage term.
+        storage: AllSpeedStorage,
+        /// k of the shock flux per interior face.
+        shock_k: Option<Buf>,
+        /// 1 per boundary face with a supersonic outflow.
+        open: Option<Buf>,
+        /// The matrix, updated in place.
+        val: Buf,
+        /// Output per cell.
+        ratio: Buf,
+    },
+    /// The density part of the flux correction added to `mc` (and the
+    /// shock part to `shock_flux`).
+    Fluxes {
+        /// The predicted mass flux of the rows per face.
+        flux: Buf,
+        /// ψ/ρ per cell.
+        inv_p: Buf,
+        /// The pressure correction per cell.
+        pc: Buf,
+        /// k of the shock flux per interior face, with the shock flux per
+        /// interior face that takes its part.
+        shock: Option<(Buf, Buf)>,
+        /// 1 per boundary face with a supersonic outflow.
+        open: Option<Buf>,
+        /// The corrected mass flux, updated in place.
+        mc: Buf,
+    },
+    /// Zero coefficient `cf` (per face) on the supersonic outflow faces.
+    OpenCoefficient {
+        /// 1 per boundary face with a supersonic outflow.
+        open: Buf,
+        /// Face coefficients, updated in place.
+        cf: Buf,
+    },
+    /// `out` (per boundary face) = `pc` of the cell on the supersonic
+    /// outflow faces, 0 elsewhere.
+    OpenCorrection {
+        /// 1 per boundary face with a supersonic outflow.
+        open: Buf,
+        /// The pressure correction per cell.
+        pc: Buf,
+        /// Output per boundary face.
+        out: Buf,
+    },
+    /// `m` += `flux` on the interior faces whose k is not zero.
+    ShockAdd {
+        /// k of the shock flux per interior face.
+        k: Buf,
+        /// The shock flux per interior face.
+        flux: Buf,
+        /// The mass flux, updated in place.
+        m: Buf,
+    },
+    /// `b` −= `s` `flux` on the interior faces.
+    ShockMemory {
+        /// The shock flux per interior face.
+        flux: Buf,
+        /// Factor.
+        s: f64,
+        /// Face values, updated in place.
+        b: Buf,
+    },
+    /// u /= 1 + a₀ D^C/Δt (ρ − `before`) (stage AS4c), ρ the cell density
+    /// of the device.
+    Momentum {
+        /// a₀ of the time scheme.
+        a0: f64,
+        /// Δt.
+        dt: f64,
+        /// D^C per cell.
+        dc: Buf,
+        /// ρ per cell before the density refresh.
+        before: Buf,
+        /// The velocity, scaled in place.
+        u: Buf3,
+    },
+}
+
 /// The device buffers that the momentum, flux and pressure operations read
 /// as the properties of the fluid; a two-fluid case (MP3) copies the
 /// arrays of one phase into them before that phase's operations.
@@ -1645,6 +1751,10 @@ pub trait FlowDevice {
     fn set_body_force(&mut self, b: &[Vec<f64>; 3]) -> Result<()>;
     /// One volume-of-fluid operation (L3, stage MP1).
     fn vof(&mut self, op: VofOp, b: &VofBufs) -> Result<()>;
+    /// One operation of the all-speed form in the pressure correction
+    /// (GPU plan G1b; one rank): the largest dominance ratio for
+    /// [`AllSpeedOp::Rows`], 0 otherwise.
+    fn all_speed(&mut self, op: AllSpeedOp) -> Result<f64>;
     /// Uploads the inflow flags (1 per boundary face of an inflow) of the
     /// two-fluid face arrays (MP3).
     fn two_fluid_inflow(&mut self, inflow: &[u32]) -> Result<()>;

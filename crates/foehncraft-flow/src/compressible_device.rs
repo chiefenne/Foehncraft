@@ -1,0 +1,367 @@
+//! The all-speed terms of the pressure correction on the device (GPU plan
+//! G1b): the arrays they need on the device and when they are copied.
+//!
+//! On one rank and on a mesh at rest the compressibility terms of the
+//! pressure-correction rows, the density part of the flux correction, the
+//! supersonic outflow faces, the mass part of the shock flux and the
+//! momentum after the density refresh of a time step run as kernel entries
+//! (`foehncraft_kernels::allspeed`) on the arrays of the device, with the
+//! arithmetic of the host loops they replace: the same numbers bit for bit
+//! on the CPU, and the GPU the same as the CPU. Before, each pressure
+//! matrix crossed to the host and back, and so did the corrected fluxes,
+//! the velocity and the face values of the shock flux.
+//!
+//! The host keeps what it computes (ψ/ρ per cell at the density refresh,
+//! k of the shock flux per outer iteration, the supersonic outflow faces
+//! per boundary update); a device copy of each is made when a device
+//! operation first needs it after it changed. On several ranks and on a
+//! deforming mesh the host loops stay (their halo and relative fluxes).
+
+use super::State;
+use crate::device::{AllSpeedOp, AllSpeedStorage, Buf};
+use crate::simplec::Flow;
+use anyhow::Result;
+
+/// The device arrays of the all-speed terms on one rank.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct DeviceBufs {
+    /// ψ/ρ per cell.
+    inv_p: Buf,
+    /// The predicted fluxes of the last rows per face.
+    flux: Buf,
+    /// The dominance ratio per cell of the last rows.
+    ratio: Buf,
+    /// k of the shock flux per interior face.
+    shock_k: Buf,
+    /// The shock flux per interior face.
+    shock_flux: Buf,
+    /// 1 per boundary face with a supersonic outflow.
+    open: Buf,
+    /// The cell density before the density refresh of a correction.
+    before: Buf,
+}
+
+/// Which device copies hold the values of the host.
+#[derive(Debug, Clone, Default)]
+pub(super) struct DeviceSync {
+    /// The arrays, allocated at their first use.
+    pub(super) bufs: Option<DeviceBufs>,
+    /// `inv_p` holds the host's ψ/ρ.
+    pub(super) inv_p: bool,
+    /// The last rows ran on the device, so `flux` holds their fluxes.
+    pub(super) rows: bool,
+    /// `shock_k` holds the host's k.
+    pub(super) shock_k: bool,
+    /// `shock_flux` holds the host's shock flux.
+    pub(super) shock_flux: bool,
+    /// The supersonic outflow faces that `open` holds.
+    pub(super) open: Option<Vec<usize>>,
+}
+
+impl State {
+    /// The host changed ψ/ρ (a density refresh).
+    pub(super) fn inv_p_changed(&mut self) {
+        self.device.inv_p = false;
+    }
+}
+
+impl Flow {
+    /// The all-speed terms of the pressure correction run on the device:
+    /// one rank, a mesh at rest.
+    pub(crate) fn all_speed_on_device(&self) -> bool {
+        self.compressible.is_some() && self.dev.comm().is_none() && self.grid.is_none()
+    }
+
+    /// The device arrays (allocated at the first call).
+    fn all_speed_bufs(&mut self) -> Result<DeviceBufs> {
+        if let Some(b) = self.compressible.as_deref().and_then(|st| st.device.bufs) {
+            return Ok(b);
+        }
+        let d = &self.disc;
+        let (nc, nf, ni) = (d.n_cells, d.n_faces, d.n_interior);
+        let nb = nf - ni;
+        let b = DeviceBufs {
+            inv_p: self.dev.alloc(nc)?,
+            flux: self.dev.alloc(nf)?,
+            ratio: self.dev.alloc(nc)?,
+            shock_k: self.dev.alloc(ni.max(1))?,
+            shock_flux: self.dev.alloc(ni.max(1))?,
+            open: self.dev.alloc(nb.max(1))?,
+            before: self.dev.alloc(nc)?,
+        };
+        if let Some(st) = self.compressible.as_deref_mut() {
+            st.device.bufs = Some(b);
+        }
+        Ok(b)
+    }
+
+    /// ψ/ρ per cell on the device, copied when the host changed it.
+    fn all_speed_inv_p(&mut self) -> Result<Buf> {
+        let b = self.all_speed_bufs()?;
+        let nc = self.disc.n_cells;
+        if let Some(st) = self.compressible.as_deref_mut()
+            && !st.device.inv_p
+        {
+            anyhow::ensure!(
+                st.inv_p.len() >= nc,
+                "all-speed form: ψ/ρ of {} cells before the first density refresh",
+                st.inv_p.len()
+            );
+            self.dev.upload(b.inv_p, &st.inv_p[..nc])?;
+            st.device.inv_p = true;
+        }
+        Ok(b.inv_p)
+    }
+
+    /// k of the shock flux per interior face on the device, when the host
+    /// rows would take it (`None` without the shock flux).
+    fn all_speed_shock_k(&mut self) -> Result<Option<Buf>> {
+        let ni = self.disc.n_interior;
+        let b = self.all_speed_bufs()?;
+        let Some(st) = self.compressible.as_deref_mut() else {
+            return Ok(None);
+        };
+        let Some(sh) = st.shock.as_ref().filter(|sh| sh.k.len() == ni && ni > 0) else {
+            return Ok(None);
+        };
+        if !st.device.shock_k {
+            self.dev.upload(b.shock_k, &sh.k)?;
+            st.device.shock_k = true;
+        }
+        Ok(Some(b.shock_k))
+    }
+
+    /// The shock flux per interior face on the device (`None` when the host
+    /// holds no flux of every interior face).
+    fn all_speed_shock_flux(&mut self) -> Result<Option<Buf>> {
+        let ni = self.disc.n_interior;
+        let b = self.all_speed_bufs()?;
+        let Some(st) = self.compressible.as_deref_mut() else {
+            return Ok(None);
+        };
+        let Some(sh) = st.shock.as_ref().filter(|sh| sh.flux.len() == ni && ni > 0) else {
+            return Ok(None);
+        };
+        if !st.device.shock_flux {
+            self.dev.upload(b.shock_flux, &sh.flux)?;
+            st.device.shock_flux = true;
+        }
+        Ok(Some(b.shock_flux))
+    }
+
+    /// The flags of the supersonic outflow faces on the device (`None`
+    /// without such faces).
+    fn all_speed_open(&mut self) -> Result<Option<Buf>> {
+        let b = self.all_speed_bufs()?;
+        let nb = self.disc.n_faces - self.disc.n_interior;
+        let Some(st) = self.compressible.as_deref_mut() else {
+            return Ok(None);
+        };
+        if st.open.is_empty() {
+            return Ok(None);
+        }
+        if st.device.open.as_ref() != Some(&st.open) {
+            let mut v = vec![0.0; nb.max(1)];
+            for &fb in &st.open {
+                v[fb] = 1.0;
+            }
+            self.dev.upload(b.open, &v)?;
+            st.device.open = Some(st.open.clone());
+        }
+        Ok(Some(b.open))
+    }
+
+    /// The rows add the outflow faces of a cell in the order of its faces,
+    /// the host loop in the order of the list: the same sum while no cell
+    /// has two such faces (else the host loop takes the rows).
+    fn all_speed_open_rows_ok(&self) -> bool {
+        let Some(st) = self.compressible.as_deref() else {
+            return false;
+        };
+        let d = &self.disc;
+        let mut owners: Vec<u32> = st
+            .open
+            .iter()
+            .map(|&fb| d.owner[d.n_interior + fb])
+            .collect();
+        owners.sort_unstable();
+        owners.windows(2).all(|w| w[0] != w[1])
+    }
+
+    /// [`Flow::compressible_rows_in`] on the device: the compressibility
+    /// terms added to `pval` for the predicted fluxes `m`; `false` when the
+    /// host loop has to take them.
+    pub(super) fn all_speed_rows_device(
+        &mut self,
+        pval: crate::device::Buf,
+        m: Buf,
+    ) -> Result<bool> {
+        if !self.all_speed_on_device() || !self.all_speed_open_rows_ok() {
+            if let Some(st) = self.compressible.as_deref_mut() {
+                st.device.rows = false;
+            }
+            return Ok(false);
+        }
+        let storage = match self.density_time {
+            Some((a, dt)) => AllSpeedStorage::Step(a[0] / dt),
+            None => match self.local_step_storage_buf() {
+                Some(l) => AllSpeedStorage::Local(l),
+                None => AllSpeedStorage::None,
+            },
+        };
+        let inv_p = self.all_speed_inv_p()?;
+        let shock_k = self.all_speed_shock_k()?;
+        let open = self.all_speed_open()?;
+        let b = self.all_speed_bufs()?;
+        let dominance = self.dev.all_speed(AllSpeedOp::Rows {
+            flux: m,
+            inv_p,
+            storage,
+            shock_k,
+            open,
+            val: pval,
+            ratio: b.ratio,
+        })?;
+        self.dev.copy(m, b.flux)?;
+        if let Some(st) = self.compressible.as_deref_mut() {
+            st.flux.clear();
+            st.relative = None;
+            st.dominance = dominance;
+            st.device.rows = true;
+        }
+        Ok(true)
+    }
+
+    /// [`Flow::compressible_fluxes_of`] on the device, after rows on the
+    /// device; `false` when the host loop has to take it.
+    pub(super) fn all_speed_fluxes_device(&mut self, dp: Buf) -> Result<bool> {
+        if !self.all_speed_on_device()
+            || !self
+                .compressible
+                .as_deref()
+                .is_some_and(|st| st.device.rows)
+        {
+            return Ok(false);
+        }
+        let inv_p = self.all_speed_inv_p()?;
+        let shock = match self.all_speed_shock_k()? {
+            Some(k) => match self.all_speed_shock_flux()? {
+                Some(f) => Some((k, f)),
+                // (the host's shock flux is not of every interior face:
+                // the host loop)
+                None => return Ok(false),
+            },
+            None => None,
+        };
+        let open = self.all_speed_open()?;
+        let b = self.all_speed_bufs()?;
+        self.dev.all_speed(AllSpeedOp::Fluxes {
+            flux: b.flux,
+            inv_p,
+            pc: dp,
+            shock,
+            open,
+            mc: self.w.mc,
+        })?;
+        // the host keeps the shock flux of the faces (restart, step back)
+        if let Some((_, f)) = shock {
+            let v = self.dev.download(f)?;
+            if let Some(sh) = self
+                .compressible
+                .as_deref_mut()
+                .and_then(|st| st.shock.as_mut())
+            {
+                sh.flux = v[..self.disc.n_interior].to_vec();
+            }
+        }
+        Ok(true)
+    }
+
+    /// [`Flow::compressible_open_faces`] on the device.
+    pub(super) fn all_speed_open_faces_device(&mut self, cf: Buf) -> Result<bool> {
+        if !self.all_speed_on_device() {
+            return Ok(false);
+        }
+        if let Some(open) = self.all_speed_open()? {
+            self.dev
+                .all_speed(AllSpeedOp::OpenCoefficient { open, cf })?;
+        }
+        Ok(true)
+    }
+
+    /// [`Flow::compressible_open_correction`] on the device.
+    pub(super) fn all_speed_open_correction_device(&mut self, set: bool) -> Result<bool> {
+        if !self.all_speed_on_device() {
+            return Ok(false);
+        }
+        let out = self.w.zero_boundary;
+        match self.all_speed_open()? {
+            Some(open) if set => {
+                self.dev.all_speed(AllSpeedOp::OpenCorrection {
+                    open,
+                    pc: self.w.pc,
+                    out,
+                })?;
+            }
+            _ => self.dev.fill(out, 0.0)?,
+        }
+        Ok(true)
+    }
+
+    /// The mass part of the shock flux (the host's per interior face) added
+    /// to `m` on the device.
+    pub(super) fn all_speed_shock_add_device(&mut self, m: Buf) -> Result<bool> {
+        if !self.all_speed_on_device() {
+            return Ok(false);
+        }
+        let (Some(k), Some(flux)) = (self.all_speed_shock_k()?, self.all_speed_shock_flux()?)
+        else {
+            return Ok(false);
+        };
+        self.dev.all_speed(AllSpeedOp::ShockAdd { k, flux, m })?;
+        Ok(true)
+    }
+
+    /// `b` −= `factor` × the shock flux on the device.
+    pub(super) fn all_speed_shock_memory_device(&mut self, b: Buf, factor: f64) -> Result<bool> {
+        if !self.all_speed_on_device() {
+            return Ok(false);
+        }
+        let Some(flux) = self.all_speed_shock_flux()? else {
+            return Ok(false);
+        };
+        self.dev
+            .all_speed(AllSpeedOp::ShockMemory { flux, s: factor, b })?;
+        Ok(true)
+    }
+
+    /// The cell density before a density refresh, kept on the device
+    /// (`None`: the host keeps it).
+    pub(super) fn all_speed_density_before(&mut self) -> Result<Option<Buf>> {
+        if !self.all_speed_on_device() {
+            return Ok(None);
+        }
+        let b = self.all_speed_bufs()?;
+        let rho = self.dev.material_bufs().rho;
+        self.dev.copy(rho, b.before)?;
+        Ok(Some(b.before))
+    }
+
+    /// [`Flow::compressible_momentum`] on the device with the density
+    /// `before` of [`Flow::all_speed_density_before`].
+    pub(super) fn all_speed_momentum_device(
+        &mut self,
+        before: Buf,
+        a0: f64,
+        dt: f64,
+    ) -> Result<()> {
+        self.dev.all_speed(AllSpeedOp::Momentum {
+            a0,
+            dt,
+            dc: self.w.dc,
+            before,
+            u: self.f.u,
+        })?;
+        Ok(())
+    }
+}

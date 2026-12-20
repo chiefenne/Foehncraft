@@ -562,6 +562,15 @@ impl Flow {
             .map(|ls| ls.host.as_slice())
     }
 
+    /// The device buffer behind [`Flow::local_step_storage`] (the same
+    /// values; GPU plan G1b), or `None` without the step per cell.
+    pub(crate) fn local_step_storage_buf(&self) -> Option<Buf> {
+        self.local
+            .as_deref()
+            .filter(|ls| !ls.host.is_empty() && self.local_step_on())
+            .and_then(|ls| ls.bufs.map(|b| b.0))
+    }
+
     /// The buffer of 1/Δτ_P per cell for the turbulence equations, if the
     /// step per cell is on: the convective share Σ_f |u·S|/(Co V) alone
     /// (they take min(Δτ_P, c_T T)).

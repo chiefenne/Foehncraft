@@ -229,6 +229,9 @@ use crate::mixture_gas::Gas;
 use crate::simplec::{Algorithm, Flow};
 use anyhow::Result;
 use foehncraft_fv::disc::Discretisation;
+
+#[path = "compressible_device.rs"]
+mod device;
 use foehncraft_fv::solver::{Preconditioner, Scheme};
 use foehncraft_kernels::flow::{PB_OUTLET, PB_TOTAL};
 use foehncraft_kernels::unpack_face;
@@ -355,6 +358,9 @@ pub struct State {
     /// goes on past its limit (stage AS5: a restarted BiCGStab may end a
     /// round with a larger residual); allocated at the first such solve.
     best: Option<Buf>,
+    /// The device copies of the all-speed terms on one rank (GPU plan
+    /// G1b).
+    device: device::DeviceSync,
 }
 
 /// What the source of the total energy of one outer iteration
@@ -425,6 +431,8 @@ impl State {
         self.relative = None;
         self.scratch = fresh.scratch;
         self.best = None;
+        // (the device arrays belong to the solver of the old mesh)
+        self.device = device::DeviceSync::default();
     }
 }
 
@@ -434,6 +442,17 @@ impl State {
 /// (stage AS4b) the ratio c_p/c_p^ig per cell (with the halo) for the
 /// heat capacity of the energy matrix.
 pub(crate) type EnergySource = (Vec<f64>, Option<Vec<f64>>, Option<Vec<f64>>);
+
+/// The cell density before the density refresh of a pressure correction
+/// ([`crate::simplec::Flow::compressible_momentum_density`]): on the host,
+/// or on the device (GPU plan G1b).
+#[derive(Debug)]
+pub(crate) enum DensityBefore {
+    /// A host copy.
+    Host(Vec<f64>),
+    /// A device copy.
+    Device(Buf),
+}
 
 /// The shock flux of the hybrid form (stage AS3b, D414): the dissipative
 /// part of the central scheme of Kurganov & Tadmor (2000) on the faces of
@@ -1796,6 +1815,7 @@ impl Flow {
             }
             if let Some(st) = self.compressible.as_deref_mut() {
                 st.inv_p = inv_p;
+                st.inv_p_changed();
                 st.pressure_range = (lo, hi);
                 st.gamma = gamma;
                 st.p_abs = p.iter().map(|&g| p_op + g).collect();
@@ -1822,6 +1842,7 @@ impl Flow {
             .collect();
         if let Some(st) = self.compressible.as_deref_mut() {
             st.inv_p = inv_p;
+            st.inv_p_changed();
             st.pressure_range = (lo, hi);
             st.gamma = gamma;
             st.p_abs = p.iter().map(|&g| p_op + g).collect();
@@ -1960,6 +1981,7 @@ impl Flow {
             && let Some(saved) = sh.saved.take()
         {
             sh.flux = saved;
+            st.device.shock_flux = false;
         }
         if st.edges.iter().any(|e| e.saved.is_some()) {
             let mut pb = self.dev.download(self.f.pb)?;
@@ -2148,6 +2170,7 @@ impl Flow {
         if let Some(sh) = st.shock.as_mut() {
             if let Some(v) = &r.shock_flux {
                 sh.flux = interior(v);
+                st.device.shock_flux = false;
             }
             if steady && !start {
                 if let Some(v) = &r.shock_kappa {
@@ -2282,21 +2305,54 @@ impl Flow {
         {
             return Ok(());
         }
-        let Some(t) = self.fluid_temperature()? else {
+        // the loop below reads the cells and faces of these boundaries
+        // alone: only their values cross to the host (GPU plan G1b; the
+        // whole fields before), in place in arrays of the full length
+        let (cells, faces) = {
+            let d = &self.disc;
+            let ni = d.n_interior;
+            let mut cells = Vec::new();
+            let mut faces = Vec::new();
+            for e in &st.edges {
+                if matches!(e.kind, EdgeKind::VelocityInlet { .. }) {
+                    continue;
+                }
+                for fb in e.faces.clone() {
+                    cells.push(d.owner[ni + fb]);
+                    faces.push((ni + fb) as u32);
+                }
+            }
+            (cells, faces)
+        };
+        let Some(t_at) = self.fluid_temperature_at(&cells)? else {
             return Ok(());
         };
+        let (nc, nf) = (self.disc.n_cells, self.disc.n_faces);
+        let spread = |n: usize, idx: &[u32], v: Vec<f64>| {
+            let mut full = vec![f64::NAN; n];
+            for (&i, x) in idx.iter().zip(v) {
+                full[i as usize] = x;
+            }
+            full
+        };
+        let t = spread(nc, &cells, t_at);
         let f = self.f;
         let mut pb = self.dev.download(f.pb)?;
-        let p = self.dev.download(f.p)?;
-        let m = self.dev.download(f.mass_flux)?;
-        let mut get = |b: crate::device::Buf3| -> Result<[Vec<f64>; 3]> {
+        let p = spread(nc, &cells, self.dev.gather(f.p, &cells)?);
+        let m = spread(nf, &faces, self.dev.gather(f.mass_flux, &faces)?);
+        let mut at_cells = |b: crate::device::Buf3| -> Result<[Vec<f64>; 3]> {
             Ok([
-                self.dev.download(b.x)?,
-                self.dev.download(b.y)?,
-                self.dev.download(b.z)?,
+                spread(nc, &cells, self.dev.gather(b.x, &cells)?),
+                spread(nc, &cells, self.dev.gather(b.y, &cells)?),
+                spread(nc, &cells, self.dev.gather(b.z, &cells)?),
             ])
         };
-        let (u, gp, mut ub) = (get(f.u)?, get(f.grad_p)?, get(f.ub)?);
+        let (u, gp) = (at_cells(f.u)?, at_cells(f.grad_p)?);
+        let mut ub = [
+            self.dev.download(f.ub.x)?,
+            self.dev.download(f.ub.y)?,
+            self.dev.download(f.ub.z)?,
+        ];
         let dt = self.density_time.map(|(_, dt)| dt);
         let (Some(st), Some(den)) = (self.compressible.as_deref_mut(), self.density.as_deref())
         else {
@@ -2898,12 +2954,19 @@ impl Flow {
     /// supersonic outflow (stage AS3): zero, since the pressure of such a
     /// face follows its cell (p′_b = p′_P) instead of being given.
     pub(crate) fn compressible_open_faces(&mut self, cf: Buf) -> Result<()> {
+        if self
+            .compressible
+            .as_deref()
+            .is_none_or(|st| st.open.is_empty())
+        {
+            return Ok(());
+        }
+        if self.all_speed_open_faces_device(cf)? {
+            return Ok(());
+        }
         let Some(st) = self.compressible.as_deref() else {
             return Ok(());
         };
-        if st.open.is_empty() {
-            return Ok(());
-        }
         let ni = self.disc.n_interior;
         let mut c = self.dev.download(cf)?;
         for &fb in &st.open {
@@ -2916,12 +2979,19 @@ impl Flow {
     /// pressure correction: p′ of the cell on the faces with a supersonic
     /// outflow (`set`), or zero everywhere again.
     pub(crate) fn compressible_open_correction(&mut self, set: bool) -> Result<()> {
+        if self
+            .compressible
+            .as_deref()
+            .is_none_or(|st| st.open.is_empty())
+        {
+            return Ok(());
+        }
+        if self.all_speed_open_correction_device(set)? {
+            return Ok(());
+        }
         let Some(st) = self.compressible.as_deref() else {
             return Ok(());
         };
-        if st.open.is_empty() {
-            return Ok(());
-        }
         let ni = self.disc.n_interior;
         let mut v = vec![0.0; self.disc.n_faces - ni];
         if set {
@@ -3536,10 +3606,18 @@ impl Flow {
     /// The cell densities before the density refresh of a pressure
     /// correction, for [`Flow::compressible_momentum`] (`None` outside a
     /// time step of the all-speed form).
-    pub(crate) fn compressible_momentum_density(&self) -> Option<Vec<f64>> {
-        self.compressible.as_ref()?;
-        self.density_time?;
-        Some(self.density.as_deref()?.rho.clone())
+    pub(crate) fn compressible_momentum_density(&mut self) -> Result<Option<DensityBefore>> {
+        if self.compressible.is_none() || self.density_time.is_none() || self.density.is_none() {
+            return Ok(None);
+        }
+        // (one rank, a mesh at rest: a copy on the device, GPU plan G1b)
+        if let Some(b) = self.all_speed_density_before()? {
+            return Ok(Some(DensityBefore::Device(b)));
+        }
+        Ok(self
+            .density
+            .as_deref()
+            .map(|d| DensityBefore::Host(d.rho.clone())))
     }
 
     /// In a time step (stage AS4c): the pressure correction has changed
@@ -3559,9 +3637,13 @@ impl Flow {
     /// next pressure correction answers the temperature, and above a Mach
     /// number of 1.1 the outer iterations of a small time step grow (by a
     /// factor 2.3 each at Mach 2).
-    pub(crate) fn compressible_momentum(&mut self, before: Option<Vec<f64>>) -> Result<()> {
+    pub(crate) fn compressible_momentum(&mut self, before: Option<DensityBefore>) -> Result<()> {
         let (Some(before), Some((a, dt))) = (before, self.density_time) else {
             return Ok(());
+        };
+        let before = match before {
+            DensityBefore::Device(b) => return self.all_speed_momentum_device(b, a[0], dt),
+            DensityBefore::Host(v) => v,
         };
         let Some(den) = self.density.as_deref() else {
             return Ok(());
@@ -3706,6 +3788,13 @@ impl Flow {
     /// block of its preconditioner).
     pub(crate) fn compressible_rows_in(&mut self, pval: Buf, m: Buf) -> Result<bool> {
         // the all-speed form always has the variable density of stage 7c
+        if self.compressible.is_none() || self.density.is_none() {
+            return Ok(false);
+        }
+        // (one rank, a mesh at rest: on the device, GPU plan G1b)
+        if self.all_speed_rows_device(pval, m)? {
+            return Ok(true);
+        }
         let (Some(st), Some(den)) = (self.compressible.as_deref(), self.density.as_deref()) else {
             return Ok(false);
         };
@@ -4173,6 +4262,13 @@ impl Flow {
     /// [`Flow::compressible_fluxes`] with the pressure increment `dp` (the
     /// increment δp of the coupled system).
     pub(crate) fn compressible_fluxes_of(&mut self, dp: Buf) -> Result<()> {
+        if self.compressible.is_none() || self.density.is_none() {
+            return Ok(());
+        }
+        // (after rows on the device: on the device, GPU plan G1b)
+        if self.all_speed_fluxes_device(dp)? {
+            return Ok(());
+        }
         let (Some(st), Some(den)) = (self.compressible.as_deref_mut(), self.density.as_deref())
         else {
             return Ok(());
@@ -4209,6 +4305,7 @@ impl Flow {
                 *corrected += more;
                 *flux += more;
             }
+            st.device.shock_flux = false;
         }
         // the faces with a supersonic outflow (stage AS3)
         for &fb in &st.open {
@@ -4403,6 +4500,7 @@ impl Flow {
         let Some(sh) = st.shock.as_mut() else {
             return Ok(());
         };
+        st.device.shock_k = false;
         sh.k.clear();
         sh.k.resize(ni, 0.0);
         let previous = std::mem::take(&mut sh.kappa);
@@ -4411,6 +4509,7 @@ impl Flow {
         let fresh = std::mem::replace(&mut sh.fresh, false);
         if sh.flux.len() != ni {
             sh.flux = vec![0.0; ni];
+            st.device.shock_flux = false;
         }
         // the pressure switch of the cells: zero for a pressure that is
         // linear along a line of cells. Every cell sums over its faces in
@@ -4540,6 +4639,17 @@ impl Flow {
         if !sh.flux.iter().any(|&x| x != 0.0) {
             return Ok(());
         }
+        // (one rank, a mesh at rest: on the device, GPU plan G1b)
+        if self.all_speed_shock_memory_device(b, factor)? {
+            return Ok(());
+        }
+        let Some(sh) = self
+            .compressible
+            .as_deref()
+            .and_then(|st| st.shock.as_ref())
+        else {
+            return Ok(());
+        };
         let mut v = self.dev.download(b)?;
         for (x, d) in v.iter_mut().zip(&sh.flux) {
             *x -= factor * d;
@@ -4550,11 +4660,10 @@ impl Flow {
     /// Adds the mass part k_f (ρ_P − ρ_N) of the shock flux to the
     /// predicted fluxes `m` of the outer iteration.
     pub(crate) fn compressible_shock_flux(&mut self, m: Buf) -> Result<()> {
-        let Some(sh) = self
-            .compressible
-            .as_deref_mut()
-            .and_then(|st| st.shock.as_mut())
-        else {
+        let Some(st) = self.compressible.as_deref_mut() else {
+            return Ok(());
+        };
+        let Some(sh) = st.shock.as_mut() else {
             return Ok(());
         };
         let ni = self.disc.n_interior;
@@ -4564,13 +4673,42 @@ impl Flow {
         // (a flux of the last iteration is gone)
         sh.flux.clear();
         sh.flux.resize(ni, 0.0);
+        st.device.shock_flux = false;
         // a closed seal (relief valve stage RV2) carries no shock flux
         for &f in &self.sealed {
             sh.k[f] = 0.0;
         }
+        if !self.sealed.is_empty() {
+            st.device.shock_k = false;
+        }
         if sh.faces == 0 || sh.jump_rho.len() != ni {
             return Ok(());
         }
+        // (one rank, a mesh at rest: the flux of the faces on the host, the
+        // sum on the device, GPU plan G1b)
+        if self.all_speed_on_device() {
+            if let Some(sh) = self
+                .compressible
+                .as_deref_mut()
+                .and_then(|st| st.shock.as_mut())
+            {
+                for (flux, (&k, &jump)) in sh.flux.iter_mut().zip(sh.k.iter().zip(&sh.jump_rho)) {
+                    if k != 0.0 {
+                        *flux = k * jump;
+                    }
+                }
+            }
+            if self.all_speed_shock_add_device(m)? {
+                return Ok(());
+            }
+        }
+        let Some(sh) = self
+            .compressible
+            .as_deref_mut()
+            .and_then(|st| st.shock.as_mut())
+        else {
+            return Ok(());
+        };
         let mut v = self.dev.download(m)?;
         let faces = v.iter_mut().zip(sh.flux.iter_mut());
         for ((x, flux), (&k, &jump)) in faces.zip(sh.k.iter().zip(&sh.jump_rho)) {

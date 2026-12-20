@@ -3831,7 +3831,7 @@ impl Flow {
             // the density of the new pressure (in a time step with the
             // temperature of the isentrope); a steady closed domain keeps
             // its mass
-            let before = self.compressible_momentum_density();
+            let before = self.compressible_momentum_density()?;
             self.compressible_temperature(alpha_p)?;
             self.refresh_density()?;
             self.compressible_closed_level()?;
@@ -4832,6 +4832,22 @@ impl Flow {
         match self.scalars.as_ref().and_then(|s| s.energy_phi()) {
             Some(phi) if self.cht.is_none() => Ok(Some(self.dev.download_with_halo(phi)?)),
             _ => self.fluid_temperature(),
+        }
+    }
+
+    /// [`Flow::fluid_temperature`] of the cells `cells` alone, in their
+    /// order: only these values cross to the host (GPU plan G1b).
+    pub(crate) fn fluid_temperature_at(&mut self, cells: &[u32]) -> Result<Option<Vec<f64>>> {
+        if let Some(c) = self.cht.as_deref_mut() {
+            let Some(phi) = c.fe.scalars.as_ref().and_then(|s| s.energy_phi()) else {
+                return Ok(None);
+            };
+            let idx: Vec<u32> = cells.iter().map(|&i| c.view.cell[i as usize]).collect();
+            return Ok(Some(c.fe.dev.gather(phi, &idx)?));
+        }
+        match self.scalars.as_ref().and_then(|s| s.energy_phi()) {
+            Some(phi) => Ok(Some(self.dev.gather(phi, cells)?)),
+            None => Ok(None),
         }
     }
 

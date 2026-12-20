@@ -14,6 +14,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 423 | [The multigrid refresh on kernel entries: the matrix stays on the GPU](#gpu-multigrid-refresh) | 22 | the value refresh as single-source kernels on CPU, CUDA and HIP; device refresh = host refresh bit for bit, step B towards the setup on the GPU |
 | 431 | [Where a GPU run goes through the host: the parity and profile sweep](#gpu-sweep) | GPU plan G0 | host transfers booked by source line in every run; 32 models on CPU and GPU in one check |
 | 434 | [Fewer host copies: gather on the device, one state copy per step](#gpu-g1a) | GPU plan G1a | the first fixes from the sweep: up to 4x fewer copies, results bit for bit the same |
+| 435 | [The all-speed pressure terms on the device](#gpu-g1b) | GPU plan G1b | rows, compressibility fluxes, outflow and shock terms of each pressure correction as kernel entries: 11 to 28 % fewer copies, results bit for bit the same |
 
 ---
 
@@ -468,5 +469,54 @@ moves the all-speed terms to the device next.
 | Cases | the 32 models of the sweep ([recipe 431](../recipes/gpu.md#gpu-sweep)) |
 | Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes`: all 98 steps passed; every model bitwise the same as before (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_sweep.py`, [recipe 434](../recipes/gpu.md#gpu-g1a-check) |
 | Chart | `python3 -m tools.plot.gpu_sweep docs/figures/gallery target/gpu-sweep/sweep_summary.json --before BEFORE` (BEFORE: an earlier summary or a printed table) |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+<a id="gpu-g1b"></a>
+## 435. The all-speed pressure terms on the device
+
+<img src="../figures/gallery/gpu_g1b_all_speed_copies.png" alt="Cell fields copied between device and host per iteration or step for the six all-speed models of the sweep, before and after: wedge 212.8 to 155.3, nozzle 209.7 to 175.3, Sajben diffuser 183.5 to 155.4, sound burst 621.9 to 447.8, Sod 6917.5 to 5135.3, hydrogen-air shock tube 8282.9 to 7343.3" width="800" height="384">
+
+The sweep of [431](#gpu-sweep) found the all-speed solver to be the
+model that goes through the host the most: about 210 cell fields per
+iteration, 18.5 % of a GPU run at 262k cells. Every pressure correction
+built its compressibility terms on the host from fields it downloaded
+(GPU plan G1b). These terms now run as four kernel entries on the same
+device as the pressure matrix:
+
+- **`all_speed_rows`**: the rows of the pressure matrix: the upwind
+  ψ = ρ/p fluxes of each face, the storage of the time step or the local
+  pseudo-time step, the shock terms and the supersonic outflow faces,
+  with the diagonal dominance of the rows (a block reduction).
+- **`all_speed_fluxes`**: the compressibility part of the face fluxes
+  after each correction, with the shock flux.
+- **`all_speed_faces`**: the open outflow faces in the coefficients and
+  the correction, the shock fluxes and their memory over the correctors.
+- **`all_speed_momentum`**: the density factor of the momentum after a
+  density change.
+
+The boundaries of an all-speed run read only the cells and faces of their
+edges, and the boundary temperature of the energy equation only its
+boundary cells (a device gather, as in [434](#gpu-g1a)). The kernels do
+the arithmetic of the host loops in the same order, so the fields are
+the same bit for bit: 49 cases (all 37 all-speed cases of the catalogue,
+variable-density, conjugate, species and heat-pipe cases) compared array
+by array with the run before the change. The isentropic temperature
+update stays on the host: the power function of the kernels differs from
+the host's in the last bit.
+
+The chart compares the six all-speed models of the sweep with the build
+before (G1a): 11 to 28 % fewer copies per iteration (per time step for
+the shock tubes and the sound burst, each with many inner iterations).
+The rest moves in later steps: the density refresh with the face
+density (the largest line now), the total-energy source, the switches of
+the shock faces and one download of the shock flux per corrector. Runs
+on several ranks and on moving meshes keep the host loops.
+
+| | |
+|---|---|
+| Cases | the six all-speed models of the sweep ([recipe 435](../recipes/gpu.md#gpu-g1b-check)): `wedge_mach2`, `nozzle_shock`, `shock_tube_sod`, `hydrogen_shock_tube`, `sound_burst_box`, `sajben_diffuser`; 49 cases in the bitwise comparison |
+| Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed`: all 20 steps passed, before and after; test `host_transfers.rs::all_speed_pressure_terms_stay_on_the_device` (82 cell fields per iteration from the all-speed files on the wedge, 137 before) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_sweep.py --only all-speed` |
+| Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1a build) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

@@ -802,6 +802,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   boundary faces) and one host copy of the state per transient step; up
   to 4x fewer copies, results bit for bit the same
   ([gallery 434](gallery/benchmarks.md#gpu-g1a)).
+  All-speed terms on the device (GPU plan G1b): the rows of the pressure
+  matrix, the compressibility fluxes, the supersonic outflow faces, the
+  shock terms and the momentum density factor of each pressure
+  correction run as kernel entries; the boundaries read only their edge
+  cells and faces. 11 to 28 % fewer copies on all-speed runs, results
+  bit for bit the same; ranks and moving meshes keep the host loops
+  ([gallery 435](gallery/benchmarks.md#gpu-g1b)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched

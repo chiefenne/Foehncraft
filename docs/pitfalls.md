@@ -50,6 +50,7 @@ instead.
 - [Premixed flames by their speed on coarse meshes](#flame-speed)
 - [Turned periodic pairs near an axis](#turned-periodic-axis)
 - [CI caches and case sets](#ci-caches-case-sets)
+- [Moving host loops onto the device bit for bit](#host-loops-to-device)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2097,3 +2098,26 @@ Found in the CI review of 2026-12-20 (#433):
   pool of `tools/check/ci_cases.py` (`linux` or `long`) and let `deal()`
   place it; refresh `tools/check/ci_case_times.json` with `--record-times`
   when cases were added or got slower.
+
+<a id="host-loops-to-device"></a>
+## Moving host loops onto the device bit for bit
+
+Found in GPU plan G1b (the all-speed terms as kernel entries, #435):
+
+- **Keep the order of every sum.** A kernel gives the bits of the host
+  loop only when it adds in the same order: the faces of a cell in the
+  order of the host loop, the open boundary faces after the interior
+  ones, the upwind side chosen by the same sign test. Compare all arrays
+  of the field and restart files with the run before, not the residuals.
+- **The kernels' power function is not the host's.** `core::math::pow` in
+  the kernel crate differs from `f64::powf` in the last bit; the
+  isentropic temperature update stays on the host for that reason. `sqrt`
+  is correctly rounded on both sides and safe to move.
+- **NaN in a maximum.** The host takes `0.0.max(ratio)`, which drops a
+  NaN; a block reduction keeps it. Set NaN ratios to 0 in the kernel.
+- **One build folder for two worktrees serves the old binary.** A
+  worktree built with the main checkout's `CARGO_TARGET_DIR` shares the
+  fingerprints of the workspace crates: the next build in the main
+  checkout reports nothing to do and keeps the worktree's `foehn`. Give a
+  baseline worktree its own target folder, or `cargo clean -p` the
+  changed crates, and check a before/after run on one model first.

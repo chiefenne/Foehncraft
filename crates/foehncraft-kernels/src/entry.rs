@@ -24,6 +24,11 @@ use crate::fv::{self, Boundary, SellLayout, Topology, Vec3};
 use crate::{blas, ld};
 use core::marker::PhantomData;
 
+pub use crate::allspeed::{
+    AllSpeedFaceArgs, AllSpeedFaces, AllSpeedFluxArgs, AllSpeedFluxes, AllSpeedMomentum,
+    AllSpeedMomentumArgs, AllSpeedRowArgs, AllSpeedRows,
+};
+
 /// A device array: address and length. The address is that of host memory
 /// for the CPU loops and of GPU memory for the PTX entries.
 #[repr(C)]
@@ -5270,7 +5275,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 96] = [
+pub const NAMES: [&str; 100] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -5304,6 +5309,10 @@ pub const NAMES: [&str; 96] = [
     PressureFaces::NAME,
     CloseBackflow::NAME,
     PressureRows::NAME,
+    AllSpeedRows::NAME,
+    AllSpeedFluxes::NAME,
+    AllSpeedFaces::NAME,
+    AllSpeedMomentum::NAME,
     CorrectFluxes::NAME,
     CorrectVelocity::NAME,
     NeighbourCorrection::NAME,
@@ -5672,7 +5681,8 @@ mod tests {
         let names = &src[src.find("pub const NAMES").unwrap()..];
         let names = &names[..names.find("];").unwrap()];
         let mut count = 0;
-        for line in src.lines() {
+        // (the entries of the all-speed form live in their own module, G1b)
+        for line in src.lines().chain(include_str!("allspeed.rs").lines()) {
             if let Some(rest) = line.strip_prefix("impl Entry for ") {
                 let entry = rest.trim_end_matches(" {").trim();
                 count += 1;
@@ -5758,7 +5768,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 96);
+        assert_eq!(NAMES.len(), 100);
         // out[k] = src[map[k]] (GPU plan G1a)
         let src = [10.0, 11.0, 12.0, 13.0];
         let map = [3u32, 0, 2];
