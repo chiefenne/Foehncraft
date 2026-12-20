@@ -3460,6 +3460,7 @@ Gaps:
 - contract (bitwise): [`transfers_are_booked_by_source_file`](../../crates/foehncraft-flow/tests/host_transfers.rs): the copies and bytes of the book do not depend on the thread count; every key is a source file of the crates, every byte count a whole number of f64 values; the porous sink books its round trip under porous.rs; more iterations book more copies
 - contract (schema): [`transfers_are_booked_by_source_file`](../../crates/foehncraft-flow/tests/host_transfers.rs): the book is a map from the source file to downloads, uploads, bytes down, bytes up and seconds in the timings of each solve
 - consistency: [`a_periodic_plane_copies_only_its_faces`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G1a: the bulk temperature of a periodic heat-flux pair picks its values on the device, fewer than four cell fields per iteration cross to the host from scalar.rs (eleven whole fields before)
+- consistency: [`all_speed_pressure_terms_stay_on_the_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G1b: the all-speed terms of each pressure correction run on the device and the boundaries gather their edges; the all-speed files copy fewer than 100 cell fields per outer iteration on the Mach 2 wedge (137 before)
 
 Gaps:
 
@@ -3467,6 +3468,7 @@ Gaps:
 - a GPU run of the noise-floor gate itself is still to come
 - HIP (AMD) sweep never run: no hardware
 - G1a (device gather, one state copy per step, #434) checked on the CPU only (copies counted, fields bitwise as before); no GPU timing of it yet
+- G1b (all-speed pressure terms on the device, #435) checked on the CPU only (49 cases bitwise as before); no GPU timing of it yet; still on the host per iteration: density refresh and face density, total-energy source, shock-face switches, isentropic temperature update (kernel pow differs from the host in the last bit), the shock-flux download per corrector; ranks and moving meshes keep all host loops
 
 Notes:
 
