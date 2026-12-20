@@ -3652,6 +3652,10 @@ fn run_one<F: FnMut(&str)>(
                 };
             }
         }
+        // the host copy of the fields taken for the balance serves the
+        // monitors and the field output of the same step too: nothing between
+        // them changes the flow (GPU plan G1a: one copy per step, not two)
+        let mut kept_state: Option<crate::simplec::State> = None;
         let bal = {
             let sol = out_sol!();
             let r = balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth);
@@ -3670,7 +3674,11 @@ fn run_one<F: FnMut(&str)>(
             }
             // the tolerance may change during the run (D40)
             ledger.tolerance = case.balance.tolerance_energy;
-            ledger.step(r, n, rp.time)
+            let step = ledger.step(r, n, rp.time);
+            if on.is_none() {
+                kept_state = Some(sol.state);
+            }
+            step
         };
         if let Some(s0) = stat_start
             && rp.time - 0.5 * h >= s0
@@ -4006,7 +4014,14 @@ fn run_one<F: FnMut(&str)>(
             _ => None,
         };
         if at_monitor || fields_now {
-            let sol = out_sol!();
+            let sol = match kept_state.take() {
+                Some(state) => Solution {
+                    state,
+                    disc: &fl.disc,
+                    phys: fl.physics(),
+                },
+                None => out_sol!(),
+            };
             if at_monitor {
                 let boundaries = boundary_summaries(&sol, mesh, geo, &case);
                 let mut row = format!("{n},{:e}", rp.time);
