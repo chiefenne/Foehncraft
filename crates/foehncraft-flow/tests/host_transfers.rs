@@ -93,3 +93,24 @@ fn transfers_are_booked_by_source_file() {
         "{na} -> {nc} copies, {ba} -> {bc} bytes"
     );
 }
+
+/// GPU plan G1a: the bulk temperature of a periodic heat-flux pair picks
+/// the values of its plane on the device (`gather`), so the scalar path
+/// copies a few values per iteration, not whole fields: less than one cell
+/// field per iteration in all.
+#[test]
+fn a_periodic_plane_copies_only_its_faces() {
+    let r = run_case(&case("channel_heated_periodic.toml", 20, 1), "periodic");
+    let its = r.solves[0].iterations as u64;
+    let book = &r.solves[0].timings.host_transfers;
+    let scalar = book
+        .iter()
+        .find(|(k, _)| k.ends_with("scalar.rs"))
+        .map(|(_, t)| t.total.bytes_down + t.total.bytes_up)
+        .unwrap_or(0);
+    let cells = r.solves[0].cells as u64;
+    assert!(
+        scalar < 8 * cells * its,
+        "scalar.rs copied {scalar} bytes in {its} iterations of {cells} cells"
+    );
+}
