@@ -797,6 +797,11 @@ validated range, one mesh only, …) in its report and its JSON result.
   (LES, 262k), all-speed 1.8x with 18.5 % of the run in copies
   ([gallery 431](gallery/benchmarks.md#gpu-sweep),
   [recipe 431](recipes/gpu.md#gpu-sweep)).
+  First fixes (GPU plan G1a): a device gather for the few values a run
+  needs of a field (periodic heat-flux planes, wedge inlets, two-fluid
+  boundary faces) and one host copy of the state per transient step; up
+  to 4x fewer copies, results bit for bit the same
+  ([gallery 434](gallery/benchmarks.md#gpu-g1a)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched

@@ -189,6 +189,16 @@ pub struct KernelFlow<E: Exec> {
     multigrid: MultigridSetups,
     /// The host transfers since the last `take_transfers` (GPU plan G0).
     transfers: super::TransferBook,
+    /// The index lists of `gather` with their device copies (GPU plan G1a).
+    picks: Vec<PickSlot>,
+}
+
+/// One index list of `gather` on the device: the indices, their device
+/// copy and the output buffer.
+struct PickSlot {
+    idx: Vec<u32>,
+    map: Raw<u32>,
+    out: Buf,
 }
 
 impl<E: Exec> KernelFlow<E> {
@@ -433,6 +443,7 @@ impl<E: Exec> KernelFlow<E> {
             body: None,
             multigrid: MultigridSetups::default(),
             transfers: Default::default(),
+            picks: Vec::new(),
             lsq_u,
             lsq_p,
             rho: s.rho,
@@ -964,6 +975,40 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
         let v = self.x.value(b, i)?;
         self.book(loc, true, 1, t);
+        Ok(v)
+    }
+
+    /// The values at `idx` picked on the device and copied alone (GPU plan
+    /// G1a): the index list is uploaded once (kept, like the mesh arrays)
+    /// and found again by its contents at the next call.
+    #[track_caller]
+    fn gather(&mut self, b: Buf, idx: &[u32]) -> Result<Vec<f64>> {
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        if idx.is_empty() {
+            return Ok(Vec::new());
+        }
+        let slot = match self.picks.iter().position(|p| p.idx == idx) {
+            Some(s) => s,
+            None => {
+                let map = self.x.alloc_u32(idx)?;
+                let out = self.x.alloc_plain(idx.len())?;
+                self.picks.push(PickSlot {
+                    idx: idx.to_vec(),
+                    map,
+                    out,
+                });
+                self.picks.len() - 1
+            }
+        };
+        let (map, out) = (self.picks[slot].map, self.picks[slot].out);
+        let a = e::PickArgs {
+            src: self.r(b),
+            map,
+            out: self.r(out),
+        };
+        self.x.launch::<e::Pick>(idx.len(), &a)?;
+        let v = self.x.download(out)?;
+        self.book(loc, true, v.len(), t);
         Ok(v)
     }
 
