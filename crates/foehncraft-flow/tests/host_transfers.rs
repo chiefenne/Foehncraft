@@ -114,3 +114,27 @@ fn a_periodic_plane_copies_only_its_faces() {
         "scalar.rs copied {scalar} bytes in {its} iterations of {cells} cells"
     );
 }
+
+/// GPU plan G1b: the all-speed terms of each pressure correction (rows of
+/// the pressure matrix, compressibility fluxes, supersonic outflow faces,
+/// shock terms, momentum density factor) run on the device, and the
+/// boundaries gather only their edges, so the all-speed files copy fewer
+/// cell fields per outer iteration (main before G1b: 137 on this wedge).
+#[test]
+fn all_speed_pressure_terms_stay_on_the_device() {
+    let r = run_case(&case("wedge_mach2.toml", 20, 1), "wedge");
+    let its = r.solves[0].iterations as u64;
+    let cells = r.solves[0].cells as u64;
+    let book = &r.solves[0].timings.host_transfers;
+    let bytes: u64 = book
+        .iter()
+        .filter(|(k, _)| k.contains("compressible"))
+        .map(|(_, t)| t.total.bytes_down + t.total.bytes_up)
+        .sum();
+    let fields = bytes as f64 / (8 * cells * its) as f64;
+    eprintln!("compressible files: {fields:.1} cell fields per iteration");
+    assert!(
+        fields < 100.0,
+        "all-speed files copied {fields:.1} cell fields per iteration ({its} iterations, {cells} cells)"
+    );
+}

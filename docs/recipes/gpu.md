@@ -13,6 +13,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 423 | [Check the multigrid refresh on the GPU: device = host, time per cell](#gpu-multigrid-refresh-check) |
 | 431 | [Find where a run goes through the host, and sweep every model on CPU and GPU](#gpu-sweep) |
 | 434 | [Compare the host copies before and after a change](#gpu-g1a-check) |
+| 435 | [Check the all-speed solver on the GPU: same bits, fewer copies](#gpu-g1b-check) |
 
 ---
 
@@ -418,3 +419,37 @@ changed by more than 5 %. The table the sweep prints on a GPU (pasted
 into a `.md` file) serves as `--before` too. The fields of each model
 before and after can be compared with `tools/check/gpu_same.py`; a change
 that only moves copies keeps them bit for bit.
+
+[↑ back to top](#gpu-runs)
+
+<a id="gpu-g1b-check"></a>
+## 435. Check the all-speed solver on the GPU: same bits, fewer copies
+
+The all-speed terms of each pressure correction run on the device
+([gallery 435](../gallery/benchmarks.md#gpu-g1b)). On a machine with an
+NVIDIA GPU, one command builds with CUDA, runs the six all-speed models
+of the sweep (wedge, nozzle, Sod, hydrogen-air shock tube, sound burst,
+Sajben diffuser) on the CPU and on the GPU, compares the fields and
+prints the copies per iteration and the speed-up:
+
+```
+python3 tools/check/gpu_sweep.py --only all-speed
+```
+
+It ends with `ALL N STEPS PASSED`; the table goes to
+`target/gpu-sweep/sweep_table.md`. Without `--no-sizes` it also runs the
+two all-speed size rows (cavity at 262k cells, sound burst at 246k) for
+the speed-up where the GPU is full.
+
+Without a GPU, the copies before and after a change come from two CPU dry
+runs; `--binary` runs a `foehn` built from the commit before:
+
+```
+python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed --binary /path/to/old/foehn
+cp target/gpu-sweep/sweep_summary.json before.json
+python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed
+python3 -m tools.plot.gpu_sweep /tmp/chart target/gpu-sweep/sweep_summary.json --before before.json
+```
+
+Runs on several ranks and on moving meshes keep the host loops of the
+all-speed terms; their copies do not change.

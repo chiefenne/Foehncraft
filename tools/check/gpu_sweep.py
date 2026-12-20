@@ -38,7 +38,10 @@ The table of all runs goes to target/gpu-sweep/sweep_table.md and
 target/gpu-sweep/sweep_summary.json (for the gallery chart,
 `python3 -m tools.plot.gpu_sweep`). `--only WORDS` runs the builds and then
 only the steps whose name contains one of the words (comma separated).
-`--profile NAME` builds with another cargo profile (default `ci`). One line
+`--profile NAME` builds with another cargo profile (default `ci`).
+`--binary PATH` runs a foehn built elsewhere instead of building one, for
+example one of the commit before a change: with --cpu-only its copies are
+the "before" of `python3 -m tools.plot.gpu_sweep ... --before`. One line
 per step: PASS or FAIL with the numbers; the output of each step is kept in
 target/gpu-sweep/NN-step.log. The last line says whether every step passed;
 the exit status is 0 only then. It writes only below target/.
@@ -393,6 +396,7 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     print("GPU parity and profile sweep (G0)" + (" - dry run on the CPU" if cpu_only else ""))
     binary = TARGET / profile_name / "foehn"
+    given = sys.argv[sys.argv.index("--binary") + 1] if "--binary" in sys.argv else None
 
     if not cpu_only:
         if not step("GPU found", QUERY, gpu_found, always=True):
@@ -402,7 +406,11 @@ def main():
             step("R10 PTX check", [sys.executable, "-m", "tools.check.kernels"], exit_ok("R10 holds"), always=True)
     step("python modules h5py, numpy", [sys.executable, "-c", "import h5py, numpy"],
          exit_ok("present"), always=True)
-    if not step("build foehn" + ("" if cpu_only else " with cuda"),
+    if given:
+        binary = Path(given).resolve()
+        if not step("foehn given", [str(binary), "--version"], exit_ok(str(binary)), always=True):
+            return finish(side)
+    elif not step("build foehn" + ("" if cpu_only else " with cuda"),
                 ["cargo", "build", "--locked", "--profile", profile_name, "-p", "foehncraft-cli", *feats],
                 exit_ok(f"{binary.relative_to(REPO) if binary.is_relative_to(REPO) else binary}"), always=True):
         return finish(side)
