@@ -23,7 +23,7 @@ run, and writes
 DOCS defaults to `docs`. Regenerate it for every release and after a
 change of a scheme, from a run of all catalogue sets:
 
-    for s in linux-1 linux-2 linux-3 long; do python3 -m tools.check.ci_cases $s target/release/foehn; done
+    for s in linux long; do python3 -m tools.check.ci_cases $s target/release/foehn; done
     python3 tools/release/verification_manual.py output
 
 The output depends only on the reports (no dates, no timings), so the
