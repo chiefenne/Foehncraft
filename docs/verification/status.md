@@ -3468,7 +3468,7 @@ Gaps:
 - a GPU run of the noise-floor gate itself is still to come
 - HIP (AMD) sweep never run: no hardware
 - G1a (device gather, one state copy per step, #434) checked on the CPU only (copies counted, fields bitwise as before); no GPU timing of it yet
-- G1b (all-speed pressure terms on the device, #435) checked on the CPU only (49 cases bitwise as before); no GPU timing of it yet; still on the host per iteration: density refresh and face density, total-energy source, shock-face switches, isentropic temperature update (kernel pow differs from the host in the last bit), the shock-flux download per corrector; ranks and moving meshes keep all host loops
+- G1b (all-speed pressure terms on the device, #435): 49 cases bitwise as before on the CPU; GPU run on a Quadro RTX 4000 (2026-12-20) 29 of 29 steps, 1.9x at 262k cells, copies still 10 to 17 % of the GPU run; still on the host per iteration: density refresh and face density, total-energy source, shock-face switches, isentropic temperature update (kernel pow differs from the host in the last bit), the shock-flux download per corrector; ranks and moving meshes keep all host loops
 
 Notes:
 
