@@ -242,14 +242,20 @@ impl Flow {
         }
         let mut on = self.frames.is_some();
         if !on && !ws.fixed.is_empty() {
+            // only the faces with a prescribed velocity (GPU plan G1a: the
+            // whole boundary velocity crossed to the host every iteration)
+            let idx: Vec<u32> = ws.fixed.iter().map(|&(fb, _)| fb as u32).collect();
             let ub: Vec<Vec<f64>> = self
                 .f
                 .ub_set
                 .all()
                 .into_iter()
-                .map(|b| self.dev.download(b))
+                .map(|b| self.dev.gather(b, &idx))
                 .collect::<Result<_>>()?;
-            on = has_swirl(&ub, ws.fixed.iter().copied());
+            on = has_swirl(
+                &ub,
+                ws.fixed.iter().enumerate().map(|(k, &(_, et))| (k, et)),
+            );
         }
         if !on && !ws.started {
             let u: Vec<Vec<f64>> = self
