@@ -18,7 +18,7 @@
 //! deforming mesh the host loops stay (their halo and relative fluxes).
 
 use super::State;
-use crate::device::{AllSpeedOp, AllSpeedStorage, Buf};
+use crate::device::{AllSpeedEnergyBufs, AllSpeedOp, AllSpeedStorage, Buf, Buf3};
 use crate::simplec::Flow;
 use anyhow::Result;
 
@@ -69,6 +69,22 @@ pub(super) struct DeviceSync {
     /// downloaded (and wrote back where it cut it), for the pressure
     /// factor of the same refresh (G1c).
     pub(super) pressure: Option<Vec<f64>>,
+    /// The arrays of the face loop of the energy source (G1d), allocated
+    /// at its first use: K, its gradient and limiter, the face parts, the
+    /// ledger parts and the source per cell.
+    pub(super) energy: Option<EnergyBufs>,
+}
+
+/// The device arrays of the face loop of the energy source (G1d).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct EnergyBufs {
+    kc: Buf,
+    grad: Buf3,
+    phi: Buf,
+    out: Buf,
+    into: Buf,
+    parts: Buf,
+    q: Buf,
 }
 
 impl State {
@@ -481,4 +497,141 @@ impl Flow {
         }
         Ok(true)
     }
+}
+
+/// The face loop of the source of the total energy on the device (GPU
+/// plan G1d).
+impl Flow {
+    /// The face loop of the energy source runs on the device: one rank, a
+    /// mesh at rest, no conjugate regions, no real gas (its departure of
+    /// the enthalpy stays on the host).
+    pub(crate) fn energy_source_on_device(&self) -> bool {
+        self.all_speed_on_device()
+            && self.cht.is_none()
+            && self.density.as_deref().is_some_and(|d| d.cubic().is_none())
+    }
+
+    fn energy_bufs(&mut self) -> Result<EnergyBufs> {
+        if let Some(b) = self.compressible.as_deref().and_then(|st| st.device.energy) {
+            return Ok(b);
+        }
+        let d = &self.disc;
+        let (nc, nf, ni) = (d.n_cells, d.n_faces, d.n_interior);
+        let nb = nf - ni;
+        let b = EnergyBufs {
+            kc: self.dev.alloc(nc)?,
+            grad: Buf3 {
+                x: self.dev.alloc(nc)?,
+                y: self.dev.alloc(nc)?,
+                z: self.dev.alloc(nc)?,
+            },
+            phi: self.dev.alloc(nc)?,
+            out: self.dev.alloc(nf.max(1))?,
+            into: self.dev.alloc(ni.max(1))?,
+            parts: self.dev.alloc((2 * nb).max(1))?,
+            q: self.dev.alloc(nc)?,
+        };
+        if let Some(st) = self.compressible.as_deref_mut() {
+            st.device.energy = Some(b);
+        }
+        Ok(b)
+    }
+
+    /// The parts of the faces of the energy source on the device, with the
+    /// convecting mass fluxes `conv`: the sum per cell of the viscous work
+    /// and of the kinetic energy carried by the flux (W), the viscous work
+    /// and −ṁ K_f per boundary face, and K per cell when `kinetic` (each
+    /// the bits of the host loop). Only these cross to the host; `None`
+    /// where the host takes the loop.
+    pub(crate) fn energy_source_faces(
+        &mut self,
+        conv: Buf,
+        kinetic: bool,
+    ) -> Result<Option<EnergyFaces>> {
+        use foehncraft_kernels::allspeed as a;
+        if !self.energy_source_on_device() {
+            return Ok(None);
+        }
+        let Some(limiter) = self.compressible.as_deref().map(|st| st.limiter) else {
+            return Ok(None);
+        };
+        let second = self.settings.energy.scheme != foehncraft_fv::solver::Scheme::Upwind;
+        let e = self.energy_bufs()?;
+        let b = AllSpeedEnergyBufs {
+            u: self.f.u,
+            ub: self.f.ub,
+            grad_u: self.f.grad_u,
+            mu: self.dev.face_viscosity(),
+            flux: conv,
+            kc: e.kc,
+            grad: e.grad,
+            phi: e.phi,
+            out: e.out,
+            into: e.into,
+            parts: e.parts,
+            q: e.q,
+        };
+        let code = match limiter {
+            super::Limiter::None => a::LIMIT_NONE,
+            super::Limiter::Venkatakrishnan => a::LIMIT_VENKATAKRISHNAN,
+            super::Limiter::BarthJespersen => a::LIMIT_BARTH_JESPERSEN,
+        };
+        let op = |stage: u64, eps2: f64| AllSpeedOp::Energy {
+            stage,
+            second,
+            limiter: code,
+            eps2,
+            b,
+        };
+        self.dev.all_speed(op(a::ENERGY_KINETIC, 0.0))?;
+        if second {
+            // ε of Venkatakrishnan's function from the domain range of K
+            // (a block reduction: only the two values cross)
+            let eps2 = if code == a::LIMIT_VENKATAKRISHNAN {
+                let (lo, hi) = self.dev.min_max(e.kc)?;
+                (super::LIMITER_K * (hi - lo)).powi(2)
+            } else {
+                0.0
+            };
+            self.dev.all_speed(op(a::ENERGY_RECONSTRUCT, eps2))?;
+        }
+        self.dev.all_speed(op(a::ENERGY_FACES, 0.0))?;
+        self.dev.all_speed(op(a::ENERGY_CELLS, 0.0))?;
+        let nc = self.disc.n_cells;
+        let nb = self.disc.n_faces - self.disc.n_interior;
+        let mut q = self.dev.download(e.q)?;
+        q.truncate(nc);
+        let mut parts = if nb > 0 {
+            self.dev.download(e.parts)?
+        } else {
+            Vec::new()
+        };
+        parts.truncate(2 * nb);
+        let kinetic_flow = parts.split_off(nb.min(parts.len()));
+        let kc = if kinetic {
+            let mut k = self.dev.download(e.kc)?;
+            k.truncate(nc);
+            Some(k)
+        } else {
+            None
+        };
+        Ok(Some(EnergyFaces {
+            q,
+            viscous_work: parts,
+            kinetic_flow,
+            kc,
+        }))
+    }
+}
+
+/// What [`Flow::energy_source_faces`] brings to the host.
+pub(crate) struct EnergyFaces {
+    /// The parts of the faces per cell (W).
+    pub(crate) q: Vec<f64>,
+    /// The viscous work per boundary face (W).
+    pub(crate) viscous_work: Vec<f64>,
+    /// −ṁ K_f per boundary face (W).
+    pub(crate) kinetic_flow: Vec<f64>,
+    /// K per cell (when asked).
+    pub(crate) kc: Option<Vec<f64>>,
 }

@@ -164,3 +164,30 @@ fn all_speed_density_refresh_stays_on_the_device() {
         "the all-speed cavity copied {fields:.1} cell fields per iteration ({its} iterations, {cells} cells)"
     );
 }
+
+/// GPU plan G1d: the face loop of the total-energy source (kinetic energy,
+/// its reconstruction, viscous work, the sum per cell) runs on the device,
+/// so only the source per cell and its ledger parts cross to the host, not
+/// the velocity, its gradients, the pressure and the fluxes: the subsonic
+/// all-speed cavity copies fewer cell fields per outer iteration (main
+/// before G1d: 88.0 on this cavity in 20 iterations, 62.8 after).
+#[test]
+fn all_speed_energy_source_stays_on_the_device() {
+    let r = run_case(
+        &case("cavity_re100_compressible.toml", 20, 1),
+        "cavity_energy_source",
+    );
+    let its = r.solves[0].iterations as u64;
+    let cells = r.solves[0].cells as u64;
+    let book = &r.solves[0].timings.host_transfers;
+    let bytes: u64 = book
+        .values()
+        .map(|t| t.total.bytes_down + t.total.bytes_up)
+        .sum();
+    let fields = bytes as f64 / (8 * cells * its) as f64;
+    eprintln!("all files: {fields:.1} cell fields per iteration");
+    assert!(
+        fields < 70.0,
+        "the all-speed cavity copied {fields:.1} cell fields per iteration ({its} iterations, {cells} cells)"
+    );
+}

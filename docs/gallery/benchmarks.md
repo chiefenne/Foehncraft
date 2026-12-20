@@ -16,6 +16,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 434 | [Fewer host copies: gather on the device, one state copy per step](#gpu-g1a) | GPU plan G1a | the first fixes from the sweep: up to 4x fewer copies, results bit for bit the same |
 | 435 | [The all-speed pressure terms on the device](#gpu-g1b) | GPU plan G1b | rows, compressibility fluxes, outflow and shock terms of each pressure correction as kernel entries: 11 to 28 % fewer copies, results bit for bit the same |
 | 438 | [The all-speed density refresh on the device](#gpu-g1c) | GPU plan G1c | boundary temperature and Mach test of the face density on the device, pressure once per refresh, shock coefficients added on the device: 7 to 31 % fewer copies, results bit for bit the same |
+| 440 | [The all-speed total-energy source on the device](#gpu-g1d) | GPU plan G1d | kinetic energy, its reconstruction, viscous work and their sum per cell as one kernel entry: 3 to 30 % fewer copies, results bit for bit the same |
 
 ---
 
@@ -591,5 +592,69 @@ and on moving meshes keep all host loops.
 | Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed`: all 20 steps passed, before and after; test `host_transfers.rs::all_speed_density_refresh_stays_on_the_device` (cavity: 88.0 cell fields per iteration, 109.6 before) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_sweep.py --only all-speed` |
 | GPU run | NVIDIA GeForce RTX 2080 against the CPU of the same machine, Linux, 2026-12-20, `python3 tools/check/gpu_before_after.py --before 7f71302~1 --only all-speed` (both sweeps on that card): all 13 steps passed, both sweeps 29 of 29. Speed-up before → after: cavity 262k 1.90x → 2.04x (copies 17.4 → 14.1 % of the GPU run), sound burst 246k 1.39x → 1.51x (15.2 → 14.4 %), sound burst 15k 1.66x → 2.05x, Sajben 5.48x → 5.59x, wedge 1.00x → 1.09x, Sod 0.18x → 0.19x, hydrogen-air 0.32x → 0.33x, nozzle 0.05x → 0.06x |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1b build) |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+<a id="gpu-g1d"></a>
+## 440. The all-speed total-energy source on the device
+
+<img src="../figures/gallery/gpu_g1d_energy_source_copies.png" alt="Cell fields copied between device and host per iteration or step for the six all-speed models of the sweep, before and after G1d: hydrogen-air shock tube 5787.5 to 5370.7, Sod 3556.9 to 2871.9, sound burst 386.6 to 320.3, nozzle 162.8 to 131.8, Sajben diffuser 133.2 to 108.1, wedge 115.9 to 93.7" width="800" height="384">
+
+After [438](#gpu-g1c) the largest piece of the copies of an all-speed run
+was the source of the energy equation that makes its residual the one of
+the conservative total energy (`compressible.rs`,
+`total_energy_source`, about 28 % of the copies of the subsonic cavity).
+Every outer iteration it downloaded the velocity, its nine gradients, the
+pressure, the boundary velocity and pressure, the mass flux and the face
+viscosity, to compute on the host per face the kinetic energy carried by
+the flux (with the limited linear reconstruction of the energy scheme)
+and the work of the viscous stress (GPU plan G1d). On one rank, a mesh
+at rest, without conjugate regions and with an ideal gas or a mixture,
+that face loop now runs on the device as the new kernel entry
+**`all_speed_energy`** in four stages:
+
+- **Kinetic energy** K = ½|u|² per cell.
+- **Reconstruction** of K per cell: the Green–Gauss gradient with the face
+  values of K and the limiter of the energy scheme (Venkatakrishnan with
+  the domain scale from a block minimum and maximum of K, Barth–Jespersen
+  or none).
+- **Faces**: per face the viscous work (the interpolated velocity
+  gradient with the compact correction along the line of the centroids,
+  periodic shifts included) and ṁ (K_f − K_P) from the upwind
+  reconstruction; on a boundary face also the ledger parts (viscous work
+  and −ṁ K_f).
+- **Cells**: the parts of the faces of each cell added in the order of its
+  faces, as the host did.
+
+Only the source per cell and the two ledger arrays of the boundary faces
+cross to the host. The time terms of a time step, the pseudo-time storage
+of the step per cell and the energy part of the shock flux stay on the
+host for now; for them K, p and T come down, and only when they are
+needed (a steady run without shock faces takes none of them).
+
+The kernel does the arithmetic of the host loop in the same order, so the
+fields stay the same bit for bit: 49 cases (all 37 all-speed cases of the
+catalogue and 12 low-Mach variable-density, species, reacting, fog and
+moving-piston cases) compared array by array with the build before the
+change. The chart compares the six all-speed models of the sweep with
+that build: 7 to 19 % fewer copies per iteration (per time step for the
+shock tubes and the sound burst). Over the 49 cases the all-speed runs
+that take the device path copy 3 to 30 % less; the subsonic cavity copies
+58.8 instead of 84.0 cell fields per iteration (−30 %).
+
+Still on the host per iteration: the time terms and the shock part of the
+energy source (they need h_s(T, Y) of the gas on the device, G2), the
+energy equation's own assembly (G2), the shock-face switches, the
+isentropic temperature update and the host reconstruction of fast faces.
+Runs on several ranks, on moving meshes, with conjugate regions and with
+a real gas (Peng–Robinson) keep the host loop of the energy source; their
+copies do not change.
+
+| | |
+|---|---|
+| Cases | the six all-speed models of the sweep ([recipe 440](../recipes/gpu.md#gpu-g1d-check)): `wedge_mach2`, `nozzle_shock`, `shock_tube_sod`, `hydrogen_shock_tube`, `sound_burst_box`, `sajben_diffuser`; 49 cases in the bitwise comparison |
+| Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed`: all 20 steps passed, before and after; kernel test `allspeed::tests::energy_source_faces`; test `host_transfers.rs::all_speed_energy_source_stays_on_the_device` (cavity: 62.8 cell fields per iteration in 20 iterations, 88.0 before, bound 70) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only all-speed` |
+| GPU run | to come (owner's machine, same card before and after) |
+| Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1c build) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
