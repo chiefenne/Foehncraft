@@ -15,6 +15,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 434 | [Compare the host copies before and after a change](#gpu-g1a-check) |
 | 435 | [Check the all-speed solver on the GPU: same bits, fewer copies](#gpu-g1b-check) |
 | 438 | [Compare a GPU run before and after a change on one card](#gpu-g1c-check) |
+| 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
 
 ---
 
@@ -481,3 +482,33 @@ It ends with `ALL N STEPS PASSED`; the chart and both tables go to
 of both builds (the counts are those of a GPU run, only the seconds
 differ). Runs on several ranks and on moving meshes keep the host loops
 of the density refresh.
+
+[↑ back to top](#gpu-runs)
+
+<a id="gpu-g1d-check"></a>
+## 440. Check the total-energy source on the GPU: same bits, fewer copies
+
+The face loop of the total-energy source of the all-speed solver runs on
+the device ([gallery 440](../gallery/benchmarks.md#gpu-g1d)). Two checks,
+on any machine:
+
+```
+cargo test --release -p foehncraft-kernels --lib allspeed
+cargo test --release -p foehncraft-flow --test flow2 host_transfers
+```
+
+The first runs the kernel stages on a two-cell mesh against the hand
+values; the second counts the copies of the subsonic all-speed cavity
+(below 70 cell fields per outer iteration; 84 before G1d). On a machine
+with an NVIDIA GPU, one card, the sweep before and after the change
+([recipe 438](#gpu-g1c-check)):
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only all-speed
+```
+
+It ends with `ALL N STEPS PASSED`. A run on several ranks, on a moving
+mesh, with conjugate regions or with a real gas keeps the host loop of the
+energy source.

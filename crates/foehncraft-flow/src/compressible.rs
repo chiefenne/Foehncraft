@@ -3104,26 +3104,25 @@ impl Flow {
         };
         let (nc, ni, nf) = (self.disc.n_cells, self.disc.n_interior, self.disc.n_faces);
         let host = faces.is_none();
-        let none = || Ok::<Vec<f64>, anyhow::Error>(Vec::new());
         let m = if host {
             self.dev.download(conv)?
         } else {
-            none()?
+            Vec::new()
         };
         let p = if host || need {
             self.dev.download_with_halo(self.f.p)?
         } else {
-            none()?
+            Vec::new()
         };
         let pb = if host {
             self.dev.download(self.f.pb)?
         } else {
-            none()?
+            Vec::new()
         };
         let mu = if host {
             self.dev.download(self.dev.face_viscosity())?
         } else {
-            none()?
+            Vec::new()
         };
         let (fu, fb, fg) = (self.f.u, self.f.ub, self.f.grad_u);
         let mut u = Vec::with_capacity(3);

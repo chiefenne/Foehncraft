@@ -984,7 +984,7 @@ mod tests {
         a.second = 1;
         a.op = ENERGY_RECONSTRUCT;
         go(&a, 2);
-        assert_eq!(gx, [5.25 * 1.0 + 0.0 * -1.0, -5.25 + 4.5]);
+        assert_eq!(gx, [5.25 - 0.0, -5.25 + 4.5]);
         assert_eq!(phi, [1.0, 1.0]);
         // Barth-Jespersen keeps K of the faces inside the neighbours
         a.limiter = LIMIT_BARTH_JESPERSEN;
