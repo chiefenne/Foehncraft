@@ -11,11 +11,11 @@
 //! algorithms (output, restart) reach the host.
 
 use super::{
-    BlendFaceArgs, BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3, CurvatureOps, Eps2, FlowDevice,
-    FluxArgs, KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs, MomentumRowArgs, ScalarFaceArgs,
-    ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsDynOps, SgsOps, SstCellOps, TurbFaceOps,
-    TwoFluidBufs, TwoFluidOp, VertexStencil, VofBufs, VofOp, WallCellOps, WallFaceOps, WallStatic,
-    ZetaFCellOps,
+    AllSpeedOp, AllSpeedStorage, BlendFaceArgs, BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3,
+    CurvatureOps, Eps2, FlowDevice, FluxArgs, KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs,
+    MomentumRowArgs, ScalarFaceArgs, ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsDynOps,
+    SgsOps, SstCellOps, TurbFaceOps, TwoFluidBufs, TwoFluidOp, VertexStencil, VofBufs, VofOp,
+    WallCellOps, WallFaceOps, WallStatic, ZetaFCellOps,
 };
 use anyhow::{Result, ensure};
 use foehncraft_core::repro::{BLOCK, combine_block_sums};
@@ -659,6 +659,32 @@ impl<E: Exec> KernelFlow<E> {
     }
 
     /// Fails on ranks: the operation does not run there yet.
+    /// One launch of the face operations of the all-speed form (GPU plan
+    /// G1b) over `n` faces.
+    #[allow(clippy::too_many_arguments)]
+    fn all_speed_faces(
+        &mut self,
+        op: u64,
+        n: usize,
+        open: Buf,
+        shock_k: Option<Buf>,
+        x: Option<Buf>,
+        s: f64,
+        out: Buf,
+    ) -> Result<f64> {
+        let args = e::AllSpeedFaceArgs {
+            m: self.m,
+            op,
+            open: self.r(open),
+            shock_k: shock_k.map_or(Raw::EMPTY, |b| self.r(b)),
+            x: x.map_or(Raw::EMPTY, |b| self.r(b)),
+            s,
+            out: self.r(out),
+        };
+        self.go::<e::AllSpeedFaces>(n, &args)?;
+        Ok(0.0)
+    }
+
     fn not_on_ranks(&self, what: &str) -> Result<()> {
         ensure!(
             !self.x.on_ranks(),
@@ -1724,6 +1750,165 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     "alpha, kappa, gnorm, out",
                 )?;
                 self.go::<e::VofTension>(self.nf, &args)
+            }
+        }
+    }
+
+    fn all_speed(&mut self, op: AllSpeedOp) -> Result<f64> {
+        use foehncraft_kernels::allspeed as a;
+        self.not_on_ranks("the all-speed form on the device")?;
+        let o = |s: &Self, x: Option<Buf>| x.map_or(Raw::EMPTY, |x| s.r(x));
+        match op {
+            AllSpeedOp::Rows {
+                flux,
+                inv_p,
+                storage,
+                shock_k,
+                open,
+                val,
+                ratio,
+            } => {
+                let local = match storage {
+                    AllSpeedStorage::Local(l) => Some(l),
+                    _ => None,
+                };
+                let ins: Vec<Buf> = [Some(flux), Some(inv_p), shock_k, open, local]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                check(&[val, ratio], &ins)?;
+                ensure!(
+                    self.r(ratio).len as usize >= self.nc,
+                    "flow device: the dominance ratios need {} cells",
+                    self.nc
+                );
+                let (kind, s) = match storage {
+                    AllSpeedStorage::None => (a::STORAGE_NONE, 0.0),
+                    AllSpeedStorage::Step(s) => (a::STORAGE_STEP, s),
+                    AllSpeedStorage::Local(_) => (a::STORAGE_LOCAL, 0.0),
+                };
+                let args = e::AllSpeedRowArgs {
+                    m: self.m,
+                    flux: self.r(flux),
+                    inv_p: self.r(inv_p),
+                    storage: kind,
+                    s,
+                    local: o(self, local),
+                    shock_k: o(self, shock_k),
+                    open: o(self, open),
+                    val: self.r(val),
+                    ratio: self.r(ratio),
+                };
+                self.go::<e::AllSpeedRows>(self.nc, &args)?;
+                // (the host loop took max(0, ratio) over the rows; the
+                // ratios beyond the own cells are left out)
+                let mut r = self.r(ratio);
+                r.len = self.nc as u64;
+                let largest = match self.x.exact_min_max(r) {
+                    Some((_, hi)) => hi,
+                    None => {
+                        let nbk = self.nc.div_ceil(BLOCK);
+                        let (mut o1, mut o2) = (self.r(self.blocks), self.r(self.blocks2));
+                        o1.len = nbk as u64;
+                        o2.len = nbk as u64;
+                        self.go::<e::BlockMinMax>(
+                            nbk,
+                            &e::BlockArgs {
+                                x: r,
+                                out: o1,
+                                out2: o2,
+                            },
+                        )?;
+                        let maxs = self.x.download(self.blocks2)?;
+                        maxs[..nbk]
+                            .iter()
+                            .copied()
+                            .fold(f64::NEG_INFINITY, f64::max)
+                    }
+                };
+                Ok(0.0f64.max(largest))
+            }
+            AllSpeedOp::Fluxes {
+                flux,
+                inv_p,
+                pc,
+                shock,
+                open,
+                mc,
+            } => {
+                let mut outs = vec![mc];
+                outs.extend(shock.map(|s| s.1));
+                let ins: Vec<Buf> = [Some(flux), Some(inv_p), Some(pc), shock.map(|s| s.0), open]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                check(&outs, &ins)?;
+                let args = e::AllSpeedFluxArgs {
+                    m: self.m,
+                    flux: self.r(flux),
+                    inv_p: self.r(inv_p),
+                    pc: self.r(pc),
+                    shock_k: o(self, shock.map(|s| s.0)),
+                    open: o(self, open),
+                    mc: self.r(mc),
+                    shock_flux: o(self, shock.map(|s| s.1)),
+                };
+                self.go::<e::AllSpeedFluxes>(self.nf, &args)?;
+                Ok(0.0)
+            }
+            AllSpeedOp::OpenCoefficient { open, cf } => {
+                check(&[cf], &[open])?;
+                self.all_speed_faces(
+                    a::FACES_OPEN_COEFFICIENT,
+                    self.nb,
+                    open,
+                    None,
+                    None,
+                    0.0,
+                    cf,
+                )
+            }
+            AllSpeedOp::OpenCorrection { open, pc, out } => {
+                check(&[out], &[open, pc])?;
+                self.all_speed_faces(
+                    a::FACES_OPEN_CORRECTION,
+                    self.nb,
+                    open,
+                    None,
+                    Some(pc),
+                    0.0,
+                    out,
+                )
+            }
+            AllSpeedOp::ShockAdd { k, flux, m } => {
+                check(&[m], &[k, flux])?;
+                let ni = self.nf - self.nb;
+                self.all_speed_faces(a::FACES_SHOCK_ADD, ni, k, Some(k), Some(flux), 0.0, m)
+            }
+            AllSpeedOp::ShockMemory { flux, s, b } => {
+                check(&[b], &[flux])?;
+                let ni = self.nf - self.nb;
+                self.all_speed_faces(a::FACES_SHOCK_MEMORY, ni, flux, None, Some(flux), s, b)
+            }
+            AllSpeedOp::Momentum {
+                a0,
+                dt,
+                dc,
+                before,
+                u,
+            } => {
+                let rho = self.rho_buf;
+                check(&u.all(), &[dc, before, rho])?;
+                let args = e::AllSpeedMomentumArgs {
+                    a0,
+                    dt,
+                    dc: self.r(dc),
+                    rho: self.r(rho),
+                    before: self.r(before),
+                    u: [self.r(u.x), self.r(u.y), self.r(u.z)],
+                };
+                self.go::<e::AllSpeedMomentum>(self.nc, &args)?;
+                Ok(0.0)
             }
         }
     }
