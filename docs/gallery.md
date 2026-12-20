@@ -12,7 +12,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 
 | Page | What it covers | Examples |
 |---|---|---|
-| [Kernel benchmarks and GPU runs](gallery/benchmarks.md) | gate G1 on CPUs and GPUs, on box, polyhedral and tetrahedral meshes, and the flow loop on a GPU | 1, 2, 7, 16, 393b, 416, 418, 423, 431, 434, 435 |
+| [Kernel benchmarks and GPU runs](gallery/benchmarks.md) | gate G1 on CPUs and GPUs, on box, polyhedral and tetrahedral meshes, and the flow loop on a GPU | 1, 2, 7, 16, 393b, 416, 418, 423, 431, 434, 435, 438 |
 | [Meshes](gallery/meshes.md) | the built-in test mesher in 2D and 3D, partitioning, the Gmsh, SU2, OpenFOAM, CGNS, Fluent `.msh` and VTK readers, flow on poor Gmsh meshes with remediation, the operator exactness check, the canonical local mesh and exact reductions over ranks | 3, 4, 5, 6, 26, 127, 129, 134, 138, 189, 200, 219, 230, 231, 234, 244, 262, 279, 290, 301, 303, 304, 305 |
 | [Scalar transport and the pressure solver](gallery/scalar-pressure.md) | convection–diffusion order of accuracy, convection schemes and limiters, the pressure multigrid | 8, 9, 10, 11 |
 | [Incompressible flow](gallery/flow.md) | steady and transient laminar verification and benchmarks (cavity, Poiseuille, Taylor–Green, cylinder, time-step control), the coupled algorithm and its multigrids, heat transfer in turbulent flow, rotating machinery (moving reference frame, sliding mesh, stirred vessels, several rotors) and the T-junction mixing study | 12, 13, 14, 15, 20, 78, 80, 81, 83, 85, 86, 87, 94, 95, 96, 98, 99, 100, 101, 102, 225, 103, 196 |
@@ -297,6 +297,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="gpu-sweep"></a>431 | [Where a GPU run goes through the host: the parity and profile sweep](gallery/benchmarks.md#gpu-sweep) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
 | <a id="gpu-g1a"></a>434 | [Fewer host copies: gather on the device, one state copy per step](gallery/benchmarks.md#gpu-g1a) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
 | <a id="gpu-g1b"></a>435 | [The all-speed pressure terms on the device](gallery/benchmarks.md#gpu-g1b) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
+| <a id="gpu-g1c"></a>438 | [The all-speed density refresh on the device](gallery/benchmarks.md#gpu-g1c) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
 | <a id="les-numerics"></a>479a | [Where the kinetic energy goes in an inviscid vortex](gallery/les.md#les-numerics) | [Large-eddy simulation](gallery/les.md) |
 | <a id="les-subgrid"></a>479b | [Four subgrid models on the Taylor–Green vortex at Re 1 600](gallery/les.md#les-subgrid) | [Large-eddy simulation](gallery/les.md) |
 | <a id="les-statistics"></a>479c | [A wall-resolved channel LES and its statistics over the homogeneous planes](gallery/les.md#les-statistics) | [Large-eddy simulation](gallery/les.md) |

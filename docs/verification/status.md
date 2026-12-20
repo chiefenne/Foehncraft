@@ -3461,6 +3461,7 @@ Gaps:
 - contract (schema): [`transfers_are_booked_by_source_file`](../../crates/foehncraft-flow/tests/host_transfers.rs): the book is a map from the source file to downloads, uploads, bytes down, bytes up and seconds in the timings of each solve
 - consistency: [`a_periodic_plane_copies_only_its_faces`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G1a: the bulk temperature of a periodic heat-flux pair picks its values on the device, fewer than four cell fields per iteration cross to the host from scalar.rs (eleven whole fields before)
 - consistency: [`all_speed_pressure_terms_stay_on_the_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G1b: the all-speed terms of each pressure correction run on the device and the boundaries gather their edges; the all-speed files copy fewer than 100 cell fields per outer iteration on the Mach 2 wedge (137 before)
+- consistency: [`all_speed_density_refresh_stays_on_the_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G1c: the density refresh of the all-speed form takes the boundary temperature and the Mach test of its face densities from the device and the pressure once; the subsonic all-speed cavity copies fewer than 95 cell fields per outer iteration (109.6 before, 88.0 after)
 
 Gaps:
 
@@ -3468,7 +3469,8 @@ Gaps:
 - a GPU run of the noise-floor gate itself is still to come
 - HIP (AMD) sweep never run: no hardware
 - G1a (device gather, one state copy per step, #434) checked on the CPU only (copies counted, fields bitwise as before); no GPU timing of it yet
-- G1b (all-speed pressure terms on the device, #435): 49 cases bitwise as before on the CPU; GPU run on a Quadro RTX 4000 (2026-12-20) 29 of 29 steps, 1.9x at 262k cells, copies still 10 to 17 % of the GPU run; still on the host per iteration: density refresh and face density, total-energy source, shock-face switches, isentropic temperature update (kernel pow differs from the host in the last bit), the shock-flux download per corrector; ranks and moving meshes keep all host loops
+- G1b (all-speed pressure terms on the device, #435): 49 cases bitwise as before on the CPU; GPU run on a Quadro RTX 4000 (2026-12-20) 29 of 29 steps, 1.9x at 262k cells, copies still 10 to 17 % of the GPU run; ranks and moving meshes keep all host loops
+- G1c (all-speed density refresh on the device, #438): 49 cases bitwise as before on the CPU, 7 to 31 % fewer copies in the CPU dry run; no GPU timing of it yet; still on the host per iteration: the total-energy source (about 28 % of the copies of the subsonic cavity, G1d), the energy assembly, the shock-face switches (one velocity download), the isentropic temperature update (kernel pow differs from the host in the last bit), the host reconstruction of faces above Mach 0.9
 
 Notes:
 
