@@ -1370,13 +1370,14 @@ impl FileTransfers {
 }
 
 /// Host transfers by the source file that asked for them (the part after
-/// `crates/`, such as `foehncraft-flow/src/spray.rs`), with the lines.
-pub type TransferBook = std::collections::BTreeMap<&'static str, FileTransfers>;
+/// `crates/`, such as `foehncraft-flow/src/spray.rs`, with `/` on every
+/// system), with the lines.
+pub type TransferBook = std::collections::BTreeMap<std::borrow::Cow<'static, str>, FileTransfers>;
 
 /// Adds the rows of `from` to `into`.
 pub fn merge_transfers(into: &mut TransferBook, from: &TransferBook) {
     for (k, r) in from {
-        into.entry(k).or_default().add(r);
+        into.entry(k.clone()).or_default().add(r);
     }
 }
 
@@ -1389,12 +1390,37 @@ pub fn transfer_total(book: &TransferBook) -> TransferRow {
     t
 }
 
-/// The book key of a caller: its path after `crates/` (or the whole path).
-pub fn transfer_key(loc: &'static std::panic::Location<'static>) -> &'static str {
-    let f = loc.file();
-    match f.find("crates/") {
+/// The book key of a caller: its path after `crates/` (or the whole path),
+/// with `/` as the separator also where the compiler wrote `\\` (Windows).
+pub fn transfer_key(loc: &'static std::panic::Location<'static>) -> std::borrow::Cow<'static, str> {
+    key_of_path(loc.file())
+}
+
+fn key_of_path(f: &'static str) -> std::borrow::Cow<'static, str> {
+    let tail = match f.find("crates/").or_else(|| f.find("crates\\")) {
         Some(i) => &f[i + "crates/".len()..],
         None => f,
+    };
+    if tail.contains('\\') {
+        std::borrow::Cow::Owned(tail.replace('\\', "/"))
+    } else {
+        std::borrow::Cow::Borrowed(tail)
+    }
+}
+
+#[cfg(test)]
+mod transfer_key_tests {
+    #[test]
+    fn keys_use_slashes_on_every_system() {
+        assert_eq!(
+            super::key_of_path("crates/foehncraft-flow/src/porous.rs"),
+            "foehncraft-flow/src/porous.rs"
+        );
+        assert_eq!(
+            super::key_of_path("crates\\foehncraft-flow\\src\\porous.rs"),
+            "foehncraft-flow/src/porous.rs"
+        );
+        assert_eq!(super::key_of_path("src/lib.rs"), "src/lib.rs");
     }
 }
 
