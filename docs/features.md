@@ -816,7 +816,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   pressure once per refresh, the shock-flux coefficients added on the
   device. 7 to 31 % fewer copies on the all-speed models of the sweep,
   results bit for bit the same; the total-energy source stays on the
-  host for now ([gallery 438](gallery/benchmarks.md#gpu-g1c)).
+  host for now. RTX 2080, same card before and after: the 262k cavity
+  1.90x to 2.04x, copies 17.4 to 14.1 % of the GPU run
+  ([gallery 438](gallery/benchmarks.md#gpu-g1c)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched
