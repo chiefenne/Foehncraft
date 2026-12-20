@@ -349,9 +349,9 @@ impl Entry for AllSpeedMomentum {
 }
 
 /// [`AllSpeedDensity`]: the temperature of the boundary faces,
-/// `out`[b] = `a`[b] `x`[owner] + `b`[b] (one index per boundary face).
+/// `out[b] = a[b] x[owner] + b[b]` (one index per boundary face).
 pub const DENSITY_BOUNDARY_TEMPERATURE: u64 = 0;
-/// [`AllSpeedDensity`]: the Mach test of the face densities, `out`[f] = 1
+/// [`AllSpeedDensity`]: the Mach test of the face densities, `out[f]` = 1
 /// where M = |ṁ|/(ρ_f |S| c̄) of interior face f is above `limit`, 0
 /// elsewhere (also where M is not a number), with c̄ the interpolated speed
 /// of sound `x` per cell (one index per interior face).

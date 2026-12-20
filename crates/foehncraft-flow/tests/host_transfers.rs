@@ -138,3 +138,29 @@ fn all_speed_pressure_terms_stay_on_the_device() {
         "all-speed files copied {fields:.1} cell fields per iteration ({its} iterations, {cells} cells)"
     );
 }
+
+/// GPU plan G1c: the density refresh of the all-speed form takes the
+/// boundary temperature and the Mach test of its face densities from the
+/// device, and T and p cross once per refresh, so a subsonic all-speed run
+/// copies fewer cell fields per outer iteration (main before G1c: 109.6 on
+/// this cavity, 88.0 after).
+#[test]
+fn all_speed_density_refresh_stays_on_the_device() {
+    let r = run_case(
+        &case("cavity_re100_compressible.toml", 20, 1),
+        "cavity_all_speed",
+    );
+    let its = r.solves[0].iterations as u64;
+    let cells = r.solves[0].cells as u64;
+    let book = &r.solves[0].timings.host_transfers;
+    let bytes: u64 = book
+        .values()
+        .map(|t| t.total.bytes_down + t.total.bytes_up)
+        .sum();
+    let fields = bytes as f64 / (8 * cells * its) as f64;
+    eprintln!("all files: {fields:.1} cell fields per iteration");
+    assert!(
+        fields < 95.0,
+        "the all-speed cavity copied {fields:.1} cell fields per iteration ({its} iterations, {cells} cells)"
+    );
+}

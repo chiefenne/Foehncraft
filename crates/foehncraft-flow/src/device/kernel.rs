@@ -1946,7 +1946,10 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                 check(&[out], &ins)?;
                 let ni = self.nf - self.nb;
                 ensure!(
-                    [out].iter().chain(&ins).all(|b| self.r(*b).len as usize >= ni),
+                    [out]
+                        .iter()
+                        .chain(&ins)
+                        .all(|b| self.r(*b).len as usize >= ni),
                     "flow device: the face operation needs arrays of {ni} interior faces"
                 );
                 let kind = if matches!(op, AllSpeedOp::FacesAdd { .. }) {
@@ -1966,10 +1969,17 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                 self.go::<e::AllSpeedFaces>(ni, &args)?;
                 Ok(0.0)
             }
-            AllSpeedOp::BoundaryTemperature { a: ca, b: cb, t, out } => {
+            AllSpeedOp::BoundaryTemperature {
+                a: ca,
+                b: cb,
+                t,
+                out,
+            } => {
                 check(&[out], &[ca, cb, t])?;
                 ensure!(
-                    [ca, cb, out].iter().all(|b| self.r(*b).len as usize >= self.nb)
+                    [ca, cb, out]
+                        .iter()
+                        .all(|b| self.r(*b).len as usize >= self.nb)
                         && self.r(t).len as usize >= self.nc,
                     "flow device: the boundary temperature needs {} boundary faces and {} cells",
                     self.nb,

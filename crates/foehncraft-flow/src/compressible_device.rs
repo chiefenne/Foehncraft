@@ -420,11 +420,7 @@ impl Flow {
         if !self.all_speed_on_device() || self.cht.is_some() {
             return Ok(None);
         }
-        let Some((t, a, bb)) = self
-            .scalars
-            .as_ref()
-            .and_then(|s| s.energy_boundary_bufs())
-        else {
+        let Some((t, a, bb)) = self.scalars.as_ref().and_then(|s| s.energy_boundary_bufs()) else {
             return Ok(None);
         };
         let nb = self.disc.n_faces - self.disc.n_interior;
@@ -486,4 +482,3 @@ impl Flow {
         Ok(true)
     }
 }
-

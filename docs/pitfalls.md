@@ -2121,3 +2121,13 @@ Found in GPU plan G1b (the all-speed terms as kernel entries, #435):
   checkout reports nothing to do and keeps the worktree's `foehn`. Give a
   baseline worktree its own target folder, or `cargo clean -p` the
   changed crates, and check a before/after run on one model first.
+- **The top line is not the top function.** The sweep names the source
+  line that moves the most bytes; a function that copies many arrays a
+  little each (the all-speed density refresh: T twice, p twice, both
+  energy boundary coefficients, the mass flux, up to three times per
+  outer iteration) can outweigh it several times. Group the lines of
+  `timings.host_transfers` by function before choosing what to move
+  (G1c, #438: the top line was 12 % of the copies, its function 45 %).
+- **A zero added is not always nothing.** Adding a zero-padded array
+  turns a `-0.0` coefficient into `+0.0`. Keep a host loop's
+  condition (only the faces it touches) in the kernel instead of padding.

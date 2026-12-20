@@ -15,6 +15,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 431 | [Where a GPU run goes through the host: the parity and profile sweep](#gpu-sweep) | GPU plan G0 | host transfers booked by source line in every run; 32 models on CPU and GPU in one check |
 | 434 | [Fewer host copies: gather on the device, one state copy per step](#gpu-g1a) | GPU plan G1a | the first fixes from the sweep: up to 4x fewer copies, results bit for bit the same |
 | 435 | [The all-speed pressure terms on the device](#gpu-g1b) | GPU plan G1b | rows, compressibility fluxes, outflow and shock terms of each pressure correction as kernel entries: 11 to 28 % fewer copies, results bit for bit the same |
+| 438 | [The all-speed density refresh on the device](#gpu-g1c) | GPU plan G1c | boundary temperature and Mach test of the face density on the device, pressure once per refresh, shock coefficients added on the device: 7 to 31 % fewer copies, results bit for bit the same |
 
 ---
 
@@ -532,5 +533,63 @@ range of the entropy, printed only).
 | Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed`: all 20 steps passed, before and after; test `host_transfers.rs::all_speed_pressure_terms_stay_on_the_device` (82 cell fields per iteration from the all-speed files on the wedge, 137 before) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_sweep.py --only all-speed` |
 | GPU run | NVIDIA Quadro RTX 4000 (compute capability 7.5) against the CPU of the same machine, Linux, 2026-12-20, `python3 tools/check/gpu_sweep.py --only all-speed`: all 29 steps passed; speed-up wedge 1.01x, nozzle 0.05x, Sod 0.17x, hydrogen-air 0.31x, sound burst 1.70x, Sajben 5.50x, cavity 262k 1.90x, sound burst 246k 1.39x; copies 3 to 17 % of the GPU run |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1a build) |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+<a id="gpu-g1c"></a>
+## 438. The all-speed density refresh on the device
+
+<img src="../figures/gallery/gpu_g1c_density_refresh_copies.png" alt="Cell fields copied between device and host per iteration or step for the six all-speed models of the sweep, before and after G1c: hydrogen-air shock tube 7343.3 to 5787.5, Sod 5135.3 to 3556.9, sound burst 447.8 to 386.6, nozzle 175.3 to 162.8, Sajben diffuser 155.4 to 133.2, wedge 155.3 to 115.9" width="800" height="384">
+
+After [435](#gpu-g1b) the largest line of the copies of an all-speed run
+was the download of the mass flux for the face density
+(`compressible.rs`, the sweep's top line). Grouped by function, that line
+is about 12 % of the copies of a subsonic all-speed cavity; the density
+refresh around it is about 45 %: it runs up to three times per outer
+iteration and each time downloaded the temperature twice, the pressure
+twice, both coefficient arrays of the energy boundary conditions and the
+mass flux, and uploaded the densities (GPU plan G1c). On one rank and a
+mesh at rest it now takes from the device only what the host needs:
+
+- **Boundary temperature on the device**: T_b = a T_P + b of the energy
+  equation (the boundary densities) is computed by the new kernel entry
+  **`all_speed_density`**; only T_b crosses, not a, b and T.
+- **Mach test on the device**: the densities of the refresh go to the
+  device first, and the same entry tests every interior face for
+  M = |ṁ|/(ρ_f |S| c̄) above 0.9 with a block maximum. A flow without such a
+  face downloads no mass flux; a flow with them keeps the host
+  reconstruction of the upwind-biased face density (its densities cross
+  either way) and skips the test while it has such faces.
+- **The pressure once**: the pressure the positivity of a steady run
+  downloads serves the pressure factor of the same refresh.
+- **Shock coefficients on the device**: the shock-flux parts of the face
+  coefficients, k ρ̄ in the continuity and k in the energy and mass
+  fraction rows, are added on the device (`all_speed_faces`, add and
+  subtract): one upload of k per iteration instead of downloading and
+  uploading both coefficient arrays at each assembly.
+
+The kernels do the arithmetic of the host loops, so the fields stay the
+same bit for bit: 49 cases (all 37 all-speed cases of the catalogue and 12
+low-Mach variable-density, species, reacting, fog and moving-piston cases)
+compared array by array with the build before the change. The chart
+compares the six all-speed models of the sweep with that build: 7 to 31 %
+fewer copies per iteration (per time step for the shock tubes and the
+sound burst). The subsonic cavity of the size row copies 88.0 instead of
+109.6 cell fields per iteration (−20 %).
+
+Still on the host per iteration: the total-energy source (about 28 % of
+the copies of the cavity: velocity, gradients, pressure and fluxes for
+the kinetic energy and the viscous work; next step G1d), the energy
+equation's own assembly (G2), the shock-face switches themselves (the
+velocity is downloaded once per iteration), the isentropic temperature
+update and the host reconstruction of fast faces. Runs on several ranks
+and on moving meshes keep all host loops.
+
+| | |
+|---|---|
+| Cases | the six all-speed models of the sweep ([recipe 438](../recipes/gpu.md#gpu-g1c-check)): `wedge_mach2`, `nozzle_shock`, `shock_tube_sod`, `hydrogen_shock_tube`, `sound_burst_box`, `sajben_diffuser`; 49 cases in the bitwise comparison |
+| Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed`: all 20 steps passed, before and after; test `host_transfers.rs::all_speed_density_refresh_stays_on_the_device` (cavity: 88.0 cell fields per iteration, 109.6 before) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_sweep.py --only all-speed` |
+| GPU run | to come (owner's machine, same card before and after) |
+| Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1b build) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

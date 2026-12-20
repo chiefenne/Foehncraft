@@ -14,6 +14,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 431 | [Find where a run goes through the host, and sweep every model on CPU and GPU](#gpu-sweep) |
 | 434 | [Compare the host copies before and after a change](#gpu-g1a-check) |
 | 435 | [Check the all-speed solver on the GPU: same bits, fewer copies](#gpu-g1b-check) |
+| 438 | [Compare a GPU run before and after a change on one card](#gpu-g1c-check) |
 
 ---
 
@@ -453,3 +454,34 @@ python3 -m tools.plot.gpu_sweep /tmp/chart target/gpu-sweep/sweep_summary.json -
 
 Runs on several ranks and on moving meshes keep the host loops of the
 all-speed terms; their copies do not change.
+
+[↑ back to top](#gpu-runs)
+
+<a id="gpu-g1c-check"></a>
+## 438. Compare a GPU run before and after a change on one card
+
+The density refresh of the all-speed solver runs on the device
+([gallery 438](../gallery/benchmarks.md#gpu-g1c)). A before/after timing
+means something only on one card: on a machine with several GPUs, pick
+one by its UUID (`nvidia-smi -L`) for both runs. The check below builds
+the commit before the change and the change itself, runs the all-speed
+models of the sweep with both on the same GPU, and prints the copies and
+the speed-up of each:
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+git fetch origin && git switch --detach <commit before>
+python3 tools/check/gpu_sweep.py --only all-speed
+cp target/gpu-sweep/sweep_summary.json /tmp/before.json
+git switch <branch of the change>
+python3 tools/check/gpu_sweep.py --only all-speed
+python3 -m tools.plot.gpu_sweep /tmp/chart target/gpu-sweep/sweep_summary.json --before /tmp/before.json
+```
+
+Each sweep ends with `ALL N STEPS PASSED`; the first step names the GPU
+it used. Without a GPU, `--cpu-only --binary /path/to/old/foehn` gives
+the copies of the old build (the counts are those of a GPU run, only the
+seconds differ). Runs on several ranks and on moving meshes keep the host
+loops of the density refresh.
+

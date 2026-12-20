@@ -811,6 +811,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   Quadro RTX 4000: 5.5x on the Sajben diffuser (29k cells), 1.9x on the
   262k cavity, copies still 10 to 17 % of the GPU run
   ([gallery 435](gallery/benchmarks.md#gpu-g1b)).
+  The density refresh on the device (GPU plan G1c): the boundary
+  temperature and the Mach test of the face density on the device, the
+  pressure once per refresh, the shock-flux coefficients added on the
+  device. 7 to 31 % fewer copies on the all-speed models of the sweep,
+  results bit for bit the same; the total-energy source stays on the
+  host for now ([gallery 438](gallery/benchmarks.md#gpu-g1c)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched
