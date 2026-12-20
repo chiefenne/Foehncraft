@@ -261,15 +261,17 @@ jobs:
       # within reach of the disk instead of killing the job
       - if: startsWith(matrix.os, 'ubuntu')
         run: |
-          # the runner image may already have a swap file mounted (12-12
-          # run 48971368564 failed on fallocate "Text file busy"): reuse it
-          if swapon --show=NAME --noheadings | grep -q .; then
-            echo "swap already active"
-          else
-            sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile
-            sudo mkswap /swapfile && sudo swapon /swapfile
-          fi
+          # the runner image has a swap file of its own, but only 3 GB
+          # (12-20; /swapfile is in use, so fallocate on it failed with
+          # "Text file busy" on 12-12). Add 8 GB at a path of our own beside
+          # it: with the image's 3 GB alone, both halves lost their runner
+          # while compiling the release-profile test programs (nightlies
+          # 12-17 to 12-20, PR #433)
+          sudo fallocate -l 8G /swapfile-ci && sudo chmod 600 /swapfile-ci
+          sudo mkswap /swapfile-ci && sudo swapon /swapfile-ci
+          swapon --show
           free -m
+          df -h /
           # two compile jobs at a time: the shards lost their runner with
           # the default (all cores) on 12-11, 12-12 and again on main a3851ab.
           # Set after rust-cache: the cache key hashes every CARGO_* variable,

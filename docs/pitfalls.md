@@ -2084,6 +2084,13 @@ Found in the CI review of 2026-12-20 (#433):
   differed from the one warm-ci-cache saves, and it printed "No cache
   found" on every pull request for weeks. Compare the "Cache Key" lines of
   two jobs that should share a cache.
+- **Check the swap a runner really has.** The Linux test job added an
+  8 GB swap file only when no swap was active, but the runner image
+  ships its own 3 GB file, so the job ran with 3 GB: both halves lost
+  their runner ("The runner has received a shutdown signal") while
+  compiling the release-profile test programs, in every nightly from
+  12-17. Read the `Swap:` line of `free -m` in the job log; the job now
+  adds 8 GB at `/swapfile-ci` beside the image's file.
 - **Do not hand-balance the case sets.** The three PR sets were balanced
   to 8 minutes each on 11-26; by 12-19 linux-3 took 70 minutes and the two
   others 12, because every new case was appended to it. Put a new case in a
