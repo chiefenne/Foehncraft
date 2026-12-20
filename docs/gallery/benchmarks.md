@@ -589,7 +589,7 @@ and on moving meshes keep all host loops.
 |---|---|
 | Cases | the six all-speed models of the sweep ([recipe 438](../recipes/gpu.md#gpu-g1c-check)): `wedge_mach2`, `nozzle_shock`, `shock_tube_sod`, `hydrogen_shock_tube`, `sound_burst_box`, `sajben_diffuser`; 49 cases in the bitwise comparison |
 | Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed`: all 20 steps passed, before and after; test `host_transfers.rs::all_speed_density_refresh_stays_on_the_device` (cavity: 88.0 cell fields per iteration, 109.6 before) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_sweep.py --only all-speed` |
-| GPU run | to come (owner's machine, same card before and after) |
+| GPU run | NVIDIA GeForce RTX 2080 against the CPU of the same machine, Linux, 2026-12-20, `python3 tools/check/gpu_before_after.py --before 7f71302~1 --only all-speed` (both sweeps on that card): all 13 steps passed, both sweeps 29 of 29. Speed-up before → after: cavity 262k 1.90x → 2.04x (copies 17.4 → 14.1 % of the GPU run), sound burst 246k 1.39x → 1.51x (15.2 → 14.4 %), sound burst 15k 1.66x → 2.05x, Sajben 5.48x → 5.59x, wedge 1.00x → 1.09x, Sod 0.18x → 0.19x, hydrogen-air 0.32x → 0.33x, nozzle 0.05x → 0.06x |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1b build) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
