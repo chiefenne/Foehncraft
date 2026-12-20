@@ -823,7 +823,8 @@ validated range, one mesh only, …) in its report and its JSON result.
   its limited reconstruction, viscous work and their sum per cell as one
   kernel entry; only the source per cell crosses. 3 to 30 % fewer copies
   on the all-speed cases, results bit for bit the same; its time terms and
-  shock part stay on the host for now
+  shock part stay on the host for now. RTX 2080, same card before and
+  after: the 262k cavity 2.08x to 2.74x, sound burst 2.05x to 2.60x
   ([gallery 440](gallery/benchmarks.md#gpu-g1d)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
