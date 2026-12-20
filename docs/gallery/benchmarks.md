@@ -513,10 +513,24 @@ density (the largest line now), the total-energy source, the switches of
 the shock faces and one download of the shock flux per corrector. Runs
 on several ranks and on moving meshes keep the host loops.
 
+On the maintainer's Quadro RTX 4000 (after the merge) all 29 steps of
+the all-speed sweep pass. The GPU gains where the mesh fills it: 5.5x on
+the Sajben diffuser (29k cells), 1.9x on the steady cavity at 262k cells
+(1.8x before on an RTX 2080, another card), 1.7x on the sound burst at
+15k and 1.4x at 246k cells. The copies still take 10 to 17 % of the GPU
+run, nearly all from the face density of the density refresh, which is
+the next step. Meshes of a few hundred cells (Sod, hydrogen-air tube,
+nozzle) stay faster on the CPU (0.05 to 0.3x): kernel launches cost
+more than the work, as for every model of the sweep on such meshes. CPU and GPU agree to rounding (1e-14 to 1e-16 of the range) on
+the shock tubes and the sound burst; the steady shock cases differ as
+the sweep expects where the shock-flux switch flips (wedge 0.087 of the
+range of the entropy, printed only).
+
 | | |
 |---|---|
 | Cases | the six all-speed models of the sweep ([recipe 435](../recipes/gpu.md#gpu-g1b-check)): `wedge_mach2`, `nozzle_shock`, `shock_tube_sod`, `hydrogen_shock_tube`, `sound_burst_box`, `sajben_diffuser`; 49 cases in the bitwise comparison |
 | Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed`: all 20 steps passed, before and after; test `host_transfers.rs::all_speed_pressure_terms_stay_on_the_device` (82 cell fields per iteration from the all-speed files on the wedge, 137 before) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_sweep.py --only all-speed` |
+| GPU run | NVIDIA Quadro RTX 4000 (compute capability 7.5) against the CPU of the same machine, Linux, 2026-12-20, `python3 tools/check/gpu_sweep.py --only all-speed`: all 29 steps passed; speed-up wedge 1.01x, nozzle 0.05x, Sod 0.17x, hydrogen-air 0.31x, sound burst 1.70x, Sajben 5.50x, cavity 262k 1.90x, sound burst 246k 1.39x; copies 3 to 17 % of the GPU run |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1a build) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

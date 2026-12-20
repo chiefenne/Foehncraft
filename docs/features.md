@@ -807,7 +807,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   shock terms and the momentum density factor of each pressure
   correction run as kernel entries; the boundaries read only their edge
   cells and faces. 11 to 28 % fewer copies on all-speed runs, results
-  bit for bit the same; ranks and moving meshes keep the host loops
+  bit for bit the same; ranks and moving meshes keep the host loops.
+  Quadro RTX 4000: 5.5x on the Sajben diffuser (29k cells), 1.9x on the
+  262k cavity, copies still 10 to 17 % of the GPU run
   ([gallery 435](gallery/benchmarks.md#gpu-g1b)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
