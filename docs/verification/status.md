@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**261 features: 51 verified, 209 partial, 1 unverified.**
+**262 features: 52 verified, 209 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -203,6 +203,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Runs and results | [Grid convergence index of every mesh sweep](#run-gci) | verified |
 | Backends and interfaces | [Flow loop on NVIDIA GPUs](#backend-cuda) | partial |
 | Backends and interfaces | [Flow loop on AMD GPUs (HIP)](#backend-hip) | partial |
+| Backends and interfaces | [Host transfers of the flow device by source file, and the GPU parity and profile sweep (GPU plan G0)](#backend-host-transfers) | verified |
 | Backends and interfaces | [Python package foehncraft (cases, runs, studies)](#interface-python) | verified |
 | Backends and interfaces | [Run contract of the command line (exit codes, JSON, schema)](#interface-cli-contract) | verified |
 | Backends and interfaces | [Tool registry (foehn call, foehn commands, typed schemas)](#interface-tool-registry) | verified |
@@ -3449,6 +3450,21 @@ Gaps:
 
 - no run on an AMD GPU yet: the parity runs of backend.cuda (stage 2, 3, 5 and 6 cases) and gate G1 against the HIPRTC reference are still to do (L16)
 - `mms_poly_amd_gpu` has no run in the verification manual or in CI
+
+<a id="backend-host-transfers"></a>
+
+### Host transfers of the flow device by source file, and the GPU parity and profile sweep (GPU plan G0)
+
+**verified** · id `backend.host-transfers` · switch `flow.json timings.host_transfers; python3 tools/check/gpu_sweep.py` · decisions D60, D498
+
+- contract (bitwise): [`transfers_are_booked_by_source_file`](../../crates/foehncraft-flow/tests/host_transfers.rs): the copies and bytes of the book do not depend on the thread count; every key is a source file of the crates, every byte count a whole number of f64 values; the porous sink books its round trip under porous.rs; more iterations book more copies
+- contract (schema): [`transfers_are_booked_by_source_file`](../../crates/foehncraft-flow/tests/host_transfers.rs): the book is a map from the source file to downloads, uploads, bytes down, bytes up and seconds in the timings of each solve
+
+Notes:
+
+- a measurement of where a run goes through the host, not of the discrete equations; the GPU numbers come from the maintainer's run of tools/check/gpu_sweep.py, the counts and bytes are the same on the CPU
+
+Contracts: `bitwise`, `schema`.
 
 <a id="interface-python"></a>
 

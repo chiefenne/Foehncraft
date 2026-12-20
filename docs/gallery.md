@@ -12,7 +12,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 
 | Page | What it covers | Examples |
 |---|---|---|
-| [Kernel benchmarks and GPU runs](gallery/benchmarks.md) | gate G1 on CPUs and GPUs, on box, polyhedral and tetrahedral meshes, and the flow loop on a GPU | 1, 2, 7, 16, 393b, 416, 418, 423 |
+| [Kernel benchmarks and GPU runs](gallery/benchmarks.md) | gate G1 on CPUs and GPUs, on box, polyhedral and tetrahedral meshes, and the flow loop on a GPU | 1, 2, 7, 16, 393b, 416, 418, 423, 431 |
 | [Meshes](gallery/meshes.md) | the built-in test mesher in 2D and 3D, partitioning, the Gmsh, SU2, OpenFOAM, CGNS, Fluent `.msh` and VTK readers, flow on poor Gmsh meshes with remediation, the operator exactness check, the canonical local mesh and exact reductions over ranks | 3, 4, 5, 6, 26, 127, 129, 134, 138, 189, 200, 219, 230, 231, 234, 244, 262, 279, 290, 301, 303, 304, 305 |
 | [Scalar transport and the pressure solver](gallery/scalar-pressure.md) | convection–diffusion order of accuracy, convection schemes and limiters, the pressure multigrid | 8, 9, 10, 11 |
 | [Incompressible flow](gallery/flow.md) | steady and transient laminar verification and benchmarks (cavity, Poiseuille, Taylor–Green, cylinder, time-step control), the coupled algorithm and its multigrids, heat transfer in turbulent flow, rotating machinery (moving reference frame, sliding mesh, stirred vessels, several rotors) and the T-junction mixing study | 12, 13, 14, 15, 20, 78, 80, 81, 83, 85, 86, 87, 94, 95, 96, 98, 99, 100, 101, 102, 225, 103, 196 |
@@ -294,6 +294,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="periodic-sector"></a>425 | [A sector with turned periodic sides: Taylor–Couette flow in 45°](gallery/boundary-conditions.md#periodic-sector) | [Boundary conditions](gallery/boundary-conditions.md) |
 | <a id="periodic-sector-axis"></a>426 | [A sector that reaches its axis: a turning drum in 45°](gallery/boundary-conditions.md#periodic-sector-axis) | [Boundary conditions](gallery/boundary-conditions.md) |
 | <a id="relief-valve-gpu"></a>430 | [The relief valve runs on a GPU: the flow on the device, the body and the mesh motion on the host](gallery/moving-solids.md#relief-valve-gpu) | [Moving meshes and solids](gallery/moving-solids.md) |
+| <a id="gpu-sweep"></a>431 | [Where a GPU run goes through the host: the parity and profile sweep](gallery/benchmarks.md#gpu-sweep) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
 | <a id="les-numerics"></a>479a | [Where the kinetic energy goes in an inviscid vortex](gallery/les.md#les-numerics) | [Large-eddy simulation](gallery/les.md) |
 | <a id="les-subgrid"></a>479b | [Four subgrid models on the Taylor–Green vortex at Re 1 600](gallery/les.md#les-subgrid) | [Large-eddy simulation](gallery/les.md) |
 | <a id="les-statistics"></a>479c | [A wall-resolved channel LES and its statistics over the homogeneous planes](gallery/les.md#les-statistics) | [Large-eddy simulation](gallery/les.md) |
