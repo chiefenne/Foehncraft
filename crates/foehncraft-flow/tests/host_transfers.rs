@@ -170,7 +170,7 @@ fn all_speed_density_refresh_stays_on_the_device() {
 /// so only the source per cell and its ledger parts cross to the host, not
 /// the velocity, its gradients, the pressure and the fluxes: the subsonic
 /// all-speed cavity copies fewer cell fields per outer iteration (main
-/// before G1d: 84 on this cavity, about 59 after).
+/// before G1d: 88.0 on this cavity in 20 iterations, 62.8 after).
 #[test]
 fn all_speed_energy_source_stays_on_the_device() {
     let r = run_case(

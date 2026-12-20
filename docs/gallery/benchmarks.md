@@ -653,7 +653,7 @@ copies do not change.
 | | |
 |---|---|
 | Cases | the six all-speed models of the sweep ([recipe 440](../recipes/gpu.md#gpu-g1d-check)): `wedge_mach2`, `nozzle_shock`, `shock_tube_sod`, `hydrogen_shock_tube`, `sound_burst_box`, `sajben_diffuser`; 49 cases in the bitwise comparison |
-| Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed`: all 20 steps passed, before and after; kernel test `allspeed::tests::energy_source_faces`; test `host_transfers.rs::all_speed_energy_source_stays_on_the_device` (cavity below 70 cell fields per iteration) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only all-speed` |
+| Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed`: all 20 steps passed, before and after; kernel test `allspeed::tests::energy_source_faces`; test `host_transfers.rs::all_speed_energy_source_stays_on_the_device` (cavity: 62.8 cell fields per iteration in 20 iterations, 88.0 before, bound 70) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only all-speed` |
 | GPU run | to come (owner's machine, same card before and after) |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1c build) |
 

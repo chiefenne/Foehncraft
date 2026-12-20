@@ -499,7 +499,7 @@ cargo test --release -p foehncraft-flow --test flow2 host_transfers
 
 The first runs the kernel stages on a two-cell mesh against the hand
 values; the second counts the copies of the subsonic all-speed cavity
-(below 70 cell fields per outer iteration; 84 before G1d). On a machine
+(below 70 cell fields per outer iteration in 20 iterations: 62.8, 88.0 before G1d). On a machine
 with an NVIDIA GPU, one card, the sweep before and after the change
 ([recipe 438](#gpu-g1c-check)):
 
