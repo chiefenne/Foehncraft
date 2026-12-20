@@ -793,7 +793,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   on every device, so a CPU run shows where a GPU run goes through the
   host. `tools/check/gpu_sweep.py` runs 32 models on the CPU and on a GPU
   (fields compared, speed-up, host share) and four meshes of 10⁵ to 10⁶
-  cells ([gallery 431](gallery/benchmarks.md#gpu-sweep),
+  cells; on an RTX 2080 against 16 threads: 2.7x (core, 970k) to 7.4x
+  (LES, 262k), all-speed 1.8x with 18.5 % of the run in copies
+  ([gallery 431](gallery/benchmarks.md#gpu-sweep),
   [recipe 431](recipes/gpu.md#gpu-sweep)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
