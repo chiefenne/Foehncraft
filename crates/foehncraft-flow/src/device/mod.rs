@@ -1372,6 +1372,52 @@ pub enum AllSpeedOp {
         /// The velocity, scaled in place.
         u: Buf3,
     },
+    /// `out` += `x` on the interior faces (GPU plan G1c), on those whose
+    /// `only` is not zero when it is given.
+    FacesAdd {
+        /// Selects the faces (none: all interior faces).
+        only: Option<Buf>,
+        /// Values per interior face.
+        x: Buf,
+        /// Face values, updated in place.
+        out: Buf,
+    },
+    /// `out` −= `x` on the interior faces (GPU plan G1c), on those whose
+    /// `only` is not zero when it is given.
+    FacesSubtract {
+        /// Selects the faces (none: all interior faces).
+        only: Option<Buf>,
+        /// Values per interior face.
+        x: Buf,
+        /// Face values, updated in place.
+        out: Buf,
+    },
+    /// The temperature per boundary face, `out` = `a` T_P + `b` with `t` per
+    /// cell (GPU plan G1c).
+    BoundaryTemperature {
+        /// a per boundary face.
+        a: Buf,
+        /// b per boundary face.
+        b: Buf,
+        /// T per cell.
+        t: Buf,
+        /// Output per boundary face.
+        out: Buf,
+    },
+    /// The Mach test of the face densities (GPU plan G1c): 1 in `out` (per
+    /// interior face) where |ṁ|/(ρ_f |S| c̄) is above `limit`, ρ_f the face
+    /// density of the device and c̄ the interpolated `sound` per cell; the
+    /// operation returns the largest (0 or 1).
+    Mach {
+        /// The mass flux per face.
+        flux: Buf,
+        /// The speed of sound per cell.
+        sound: Buf,
+        /// The Mach number of the test.
+        limit: f64,
+        /// Output per interior face.
+        out: Buf,
+    },
 }
 
 /// The device buffers that the momentum, flux and pressure operations read

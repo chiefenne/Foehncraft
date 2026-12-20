@@ -39,6 +39,15 @@ pub(super) struct DeviceBufs {
     open: Buf,
     /// The cell density before the density refresh of a correction.
     before: Buf,
+    /// The speed of sound per cell of the Mach test (G1c).
+    sound: Buf,
+    /// The flags of the Mach test per interior face (G1c).
+    mach: Buf,
+    /// The temperature per boundary face (G1c).
+    tb: Buf,
+    /// k ρ̄ of the shock flux per interior face, the mass part of its
+    /// coefficients (G1c).
+    shock_kr: Buf,
 }
 
 /// Which device copies hold the values of the host.
@@ -56,6 +65,10 @@ pub(super) struct DeviceSync {
     pub(super) shock_flux: bool,
     /// The supersonic outflow faces that `open` holds.
     pub(super) open: Option<Vec<usize>>,
+    /// The pressure per cell that the positivity of this density refresh
+    /// downloaded (and wrote back where it cut it), for the pressure
+    /// factor of the same refresh (G1c).
+    pub(super) pressure: Option<Vec<f64>>,
 }
 
 impl State {
@@ -88,6 +101,10 @@ impl Flow {
             shock_flux: self.dev.alloc(ni.max(1))?,
             open: self.dev.alloc(nb.max(1))?,
             before: self.dev.alloc(nc)?,
+            sound: self.dev.alloc(nc)?,
+            mach: self.dev.alloc(ni.max(1))?,
+            tb: self.dev.alloc(nb.max(1))?,
+            shock_kr: self.dev.alloc(ni.max(1))?,
         };
         if let Some(st) = self.compressible.as_deref_mut() {
             st.device.bufs = Some(b);
@@ -365,3 +382,108 @@ impl Flow {
         Ok(())
     }
 }
+
+/// The density refresh of the all-speed form on the device (GPU plan G1c).
+impl Flow {
+    /// The density refresh tests its face densities on the device: one
+    /// rank, a mesh at rest, no face above the Mach number of the
+    /// upwind-biased face density at the last refresh (a run with such
+    /// faces downloads the mass flux for the reconstruction anyway).
+    pub(crate) fn face_density_test_on_device(&self) -> bool {
+        self.all_speed_on_device()
+            && self
+                .compressible
+                .as_deref()
+                .is_some_and(|st| st.upwind_faces == 0)
+    }
+
+    /// Whether a face is above the Mach number `limit` (on the device, with
+    /// the face densities of the device and the speed of sound `sound` per
+    /// cell): only the answer crosses to the host, not the mass flux.
+    pub(super) fn all_speed_mach_any(&mut self, sound: &[f64], limit: f64) -> Result<bool> {
+        let b = self.all_speed_bufs()?;
+        self.dev.upload(b.sound, sound)?;
+        let largest = self.dev.all_speed(AllSpeedOp::Mach {
+            flux: self.f.mass_flux,
+            sound: b.sound,
+            limit,
+            out: b.mach,
+        })?;
+        Ok(largest > 0.0)
+    }
+
+    /// The temperature per boundary face of the energy equation,
+    /// T_b = a T_P + b, computed on the device (one rank, a mesh at rest,
+    /// no conjugate regions): only T_b crosses to the host, not a, b and T
+    /// (`None` where the host takes it).
+    pub(crate) fn all_speed_boundary_temperature(&mut self) -> Result<Option<Vec<f64>>> {
+        if !self.all_speed_on_device() || self.cht.is_some() {
+            return Ok(None);
+        }
+        let Some((t, a, bb)) = self
+            .scalars
+            .as_ref()
+            .and_then(|s| s.energy_boundary_bufs())
+        else {
+            return Ok(None);
+        };
+        let nb = self.disc.n_faces - self.disc.n_interior;
+        if nb == 0 {
+            return Ok(Some(Vec::new()));
+        }
+        let b = self.all_speed_bufs()?;
+        self.dev.all_speed(AllSpeedOp::BoundaryTemperature {
+            a,
+            b: bb,
+            t,
+            out: b.tb,
+        })?;
+        let mut v = self.dev.download(b.tb)?;
+        v.truncate(nb);
+        Ok(Some(v))
+    }
+
+    /// Keeps the pressure per cell that the positivity downloaded, for the
+    /// pressure factor of the same density refresh (one rank).
+    pub(crate) fn keep_refresh_pressure(&mut self, p: Option<Vec<f64>>) {
+        if let Some(st) = self.compressible.as_deref_mut() {
+            st.device.pressure = p.filter(|_| self.dev.comm().is_none());
+        }
+    }
+
+    /// The pressure that [`Flow::keep_refresh_pressure`] kept (taken).
+    pub(super) fn kept_refresh_pressure(&mut self) -> Option<Vec<f64>> {
+        self.compressible
+            .as_deref_mut()
+            .and_then(|st| st.device.pressure.take())
+    }
+
+    /// The mass part of the shock flux in the face coefficients on the
+    /// device: `w.cp` += k ρ̄ and `w.cn` −= k ρ̄ on the faces whose `kr`
+    /// is not zero (the arithmetic of the host loop); `false` where the
+    /// host takes it.
+    pub(super) fn all_speed_shock_coefficients(&mut self, kr: &[f64]) -> Result<bool> {
+        let ni = self.disc.n_interior;
+        if !self.all_speed_on_device() || kr.len() != ni || ni == 0 {
+            return Ok(false);
+        }
+        let b = self.all_speed_bufs()?;
+        self.dev.upload(b.shock_kr, kr)?;
+        for op in [
+            AllSpeedOp::FacesAdd {
+                only: Some(b.shock_kr),
+                x: b.shock_kr,
+                out: self.w.cp,
+            },
+            AllSpeedOp::FacesSubtract {
+                only: Some(b.shock_kr),
+                x: b.shock_kr,
+                out: self.w.cn,
+            },
+        ] {
+            self.dev.all_speed(op)?;
+        }
+        Ok(true)
+    }
+}
+

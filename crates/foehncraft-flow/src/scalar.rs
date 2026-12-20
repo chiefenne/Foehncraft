@@ -1472,6 +1472,11 @@ pub struct Scalars {
     /// of the shock flux of each mass fraction, implicit in the species
     /// rows (empty: no shock face).
     shock_mass: Option<Vec<f64>>,
+    /// The device copies of the shock-flux coefficients of the energy
+    /// equation (0) and of the mass fractions (1), GPU plan G1c.
+    shock_slots: [ShockSlot; 2],
+    /// The interior faces of the mesh.
+    n_interior: usize,
     /// A variable density in a time step (stage AS7 for the all-speed form,
     /// stage AS8c for the low-Mach forms): per own cell (ρ_k − ρ)/(ρ Δt)
     /// (1/s) of the density levels k = n, n − 1, with which the species
@@ -1941,6 +1946,8 @@ impl Scalars {
             volume_species: None,
             gamma_used: BTreeMap::new(),
             shock_mass: None,
+            shock_slots: Default::default(),
+            n_interior: ni,
             species_storage: None,
             conservative: Vec::new(),
             unrelaxed_species: false,
@@ -2549,26 +2556,14 @@ impl Scalars {
                     .as_ref()
                     .filter(|_| f.energy.is_none() && species_ix.contains(&idx))
                 {
-                    let mut cp = dev.download(w_cp)?;
-                    let mut cn = dev.download(w_cn)?;
-                    for ((p, n), k) in cp.iter_mut().zip(cn.iter_mut()).zip(k) {
-                        *p += k;
-                        *n -= k;
-                    }
-                    dev.upload(w_cp, &cp)?;
-                    dev.upload(w_cn, &cn)?;
+                    let ni = self.n_interior;
+                    shock_coefficients(dev, &mut self.shock_slots[1], k, ni, w_cp, w_cn)?;
                 }
                 // the shock flux of the all-speed form (stage AS3b): its
                 // temperature part k ρ̄ c̄_p (T_P − T_N) out of the owner
                 if let Some(k) = f.energy.as_deref().and_then(|e| e.shock_faces.as_ref()) {
-                    let mut cp = dev.download(w_cp)?;
-                    let mut cn = dev.download(w_cn)?;
-                    for ((p, n), k) in cp.iter_mut().zip(cn.iter_mut()).zip(k) {
-                        *p += k;
-                        *n -= k;
-                    }
-                    dev.upload(w_cp, &cp)?;
-                    dev.upload(w_cn, &cn)?;
+                    let ni = self.n_interior;
+                    shock_coefficients(dev, &mut self.shock_slots[0], k, ni, w_cp, w_cn)?;
                 }
                 let time = match (step, f.old) {
                     (Some(st), Some((o1, o2, _))) => Some(ScalarTime {
@@ -4071,6 +4066,15 @@ impl Scalars {
             .unwrap_or_default()
     }
 
+    /// The device arrays of T_b = a T_P + b of the energy equation: T per
+    /// cell, a and b per boundary face (GPU plan G1c).
+    pub(crate) fn energy_boundary_bufs(&self) -> Option<(Buf, Buf, Buf)> {
+        self.fields
+            .iter()
+            .find(|f| f.energy.is_some())
+            .map(|f| (f.phi, f.bc_a, f.bc_b))
+    }
+
     /// The temperature per boundary face of the energy equation, T_b = a
     /// T_P + b with the boundary coefficients of the last refresh (stage
     /// 7c: the density of the boundary faces).
@@ -4161,6 +4165,7 @@ impl Scalars {
         if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
             e.shock_faces = v;
         }
+        self.shock_slots[0].fresh = false;
     }
 
     /// Sets the coefficients k ρ̄ (kg/s) per interior face of the mass
@@ -4168,6 +4173,7 @@ impl Scalars {
     /// AS7): they act in the next species solves.
     pub fn set_shock_mass(&mut self, v: Option<Vec<f64>>) {
         self.shock_mass = v;
+        self.shock_slots[1].fresh = false;
     }
 
     /// Sets (ρ_k − ρ)/(ρ Δt) per own cell of the density levels n and
@@ -8786,4 +8792,62 @@ pub(crate) fn species_sensible(d: &foehncraft_kernels::species::Species, t: f64)
 fn species_sensible_zero(d: &foehncraft_kernels::species::Species) -> f64 {
     let t0 = 298.15;
     foehncraft_kernels::species::R / d.molar_mass * t0 * d.h_over_rt(t0)
+}
+
+/// A device copy of shock-flux coefficients per interior face (GPU plan
+/// G1c), uploaded once after each change.
+#[derive(Debug, Clone, Copy, Default)]
+struct ShockSlot {
+    /// The device array (allocated at its first use).
+    buf: Option<Buf>,
+    /// The array holds the current coefficients.
+    fresh: bool,
+}
+
+/// The implicit part of a shock flux, k (φ_P − φ_N), in the face
+/// coefficients: `cp` += k and `cn` −= k per interior face. On one rank on
+/// the device (GPU plan G1c, with the arithmetic of the host loop: the
+/// same bits), on ranks and for coefficients of another mesh on the host.
+fn shock_coefficients(
+    dev: &mut dyn FlowDevice,
+    slot: &mut ShockSlot,
+    k: &[f64],
+    ni: usize,
+    cp: Buf,
+    cn: Buf,
+) -> Result<()> {
+    use crate::device::AllSpeedOp;
+    if dev.comm().is_none() && k.len() == ni && ni > 0 {
+        let b = match slot.buf {
+            Some(b) => b,
+            None => {
+                let b = dev.alloc(ni)?;
+                slot.buf = Some(b);
+                b
+            }
+        };
+        if !slot.fresh {
+            dev.upload(b, k)?;
+            slot.fresh = true;
+        }
+        dev.all_speed(AllSpeedOp::FacesAdd {
+            only: None,
+            x: b,
+            out: cp,
+        })?;
+        dev.all_speed(AllSpeedOp::FacesSubtract {
+            only: None,
+            x: b,
+            out: cn,
+        })?;
+        return Ok(());
+    }
+    let mut p = dev.download(cp)?;
+    let mut n = dev.download(cn)?;
+    for ((p, n), k) in p.iter_mut().zip(n.iter_mut()).zip(k) {
+        *p += k;
+        *n -= k;
+    }
+    dev.upload(cp, &p)?;
+    dev.upload(cn, &n)
 }

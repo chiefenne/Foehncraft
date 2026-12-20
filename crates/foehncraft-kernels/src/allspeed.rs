@@ -2,7 +2,9 @@
 //! correction, on the device (GPU plan G1b): the compressibility terms of
 //! the pressure-correction rows, the density part of the flux correction,
 //! the faces with a supersonic outflow, the mass part of the shock flux and
-//! the momentum of a time step after the density refresh.
+//! the momentum of a time step after the density refresh; and (GPU plan
+//! G1c) the boundary temperature and the Mach test of the density refresh
+//! and the shock-flux parts of the face coefficients.
 //!
 //! Each body does, for its index, the arithmetic of the host loop it
 //! replaces (`foehncraft-flow`, `compressible.rs`) in the same order, so a
@@ -222,6 +224,13 @@ pub const FACES_SHOCK_ADD: u64 = 2;
 /// [`AllSpeedFaces`]: the shock flux taken out of a Rhie–Chow difference,
 /// `out` −= `s` `x` on the interior faces.
 pub const FACES_SHOCK_MEMORY: u64 = 3;
+/// [`AllSpeedFaces`] (G1c): `out` += `x` on the interior faces (on those
+/// whose `shock_k` is not zero when `shock_k` is given): the shock-flux
+/// parts of the face coefficients.
+pub const FACES_ADD: u64 = 4;
+/// [`AllSpeedFaces`] (G1c): `out` −= `x` on the interior faces (on those
+/// whose `shock_k` is not zero when `shock_k` is given).
+pub const FACES_SUBTRACT: u64 = 5;
 
 /// Arguments of [`AllSpeedFaces`].
 #[repr(C)]
@@ -276,6 +285,17 @@ impl Entry for AllSpeedFaces {
                         *a.out.out().add(i) = a.out.read(i) + ld(a.x.get(), i);
                     }
                 }
+                FACES_ADD | FACES_SUBTRACT => {
+                    let only = a.shock_k.get();
+                    if only.is_empty() || ld(only, i) != 0.0 {
+                        let x = ld(a.x.get(), i);
+                        *a.out.out().add(i) = if a.op == FACES_ADD {
+                            a.out.read(i) + x
+                        } else {
+                            a.out.read(i) - x
+                        };
+                    }
+                }
                 _ => {
                     *a.out.out().add(i) = a.out.read(i) - a.s * ld(a.x.get(), i);
                 }
@@ -326,6 +346,79 @@ impl Entry for AllSpeedMomentum {
             }
         }
     }
+}
+
+/// [`AllSpeedDensity`]: the temperature of the boundary faces,
+/// `out`[b] = `a`[b] `x`[owner] + `b`[b] (one index per boundary face).
+pub const DENSITY_BOUNDARY_TEMPERATURE: u64 = 0;
+/// [`AllSpeedDensity`]: the Mach test of the face densities, `out`[f] = 1
+/// where M = |ṁ|/(ρ_f |S| c̄) of interior face f is above `limit`, 0
+/// elsewhere (also where M is not a number), with c̄ the interpolated speed
+/// of sound `x` per cell (one index per interior face).
+pub const DENSITY_MACH: u64 = 1;
+
+/// Arguments of [`AllSpeedDensity`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AllSpeedDensityArgs {
+    /// Mesh (connectivity, face areas, weights, the face density ρ_f).
+    pub m: Mesh,
+    /// Which operation (`DENSITY_*`).
+    pub op: u64,
+    /// a of T_b = a T_P + b per boundary face.
+    pub a: Raw<f64>,
+    /// b of T_b = a T_P + b per boundary face.
+    pub b: Raw<f64>,
+    /// The values per cell: T, or the speed of sound.
+    pub x: Raw<f64>,
+    /// The mass flux per face.
+    pub flux: Raw<f64>,
+    /// The Mach number of the test.
+    pub limit: f64,
+    /// Output (see the operations).
+    pub out: Raw<f64>,
+}
+
+/// The parts of the density refresh of the all-speed form that took whole
+/// arrays to the host (GPU plan G1c): the temperature of the boundary
+/// faces (the boundary densities) and the test whether a face is fast
+/// enough for the upwind-biased face density (stage AS3).
+pub struct AllSpeedDensity;
+impl Entry for AllSpeedDensity {
+    type Args = AllSpeedDensityArgs;
+    const NAME: &'static str = "all_speed_density";
+    #[inline(always)]
+    unsafe fn run(i: usize, a: &AllSpeedDensityArgs) {
+        // SAFETY: guaranteed by the caller: i is a boundary face (the first
+        // operation) or an interior face (the second) of the arrays; out[i]
+        // is written by index i only.
+        unsafe {
+            let ni = a.m.n_interior as usize;
+            let x = a.x.get();
+            if a.op == DENSITY_BOUNDARY_TEMPERATURE {
+                let o = ld(a.m.owner.get(), ni + i) as usize;
+                *a.out.out().add(i) = ld(a.a.get(), i) * ld(x, o) + ld(a.b.get(), i);
+                return;
+            }
+            let (o, n) = (
+                ld(a.m.owner.get(), i) as usize,
+                ld(a.m.neighbour.get(), i) as usize,
+            );
+            let w = ld(a.m.weight.get(), i);
+            let c = w * ld(x, o) + (1.0 - w) * ld(x, n);
+            let s = a.m.area.v().at(i);
+            let area = sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+            let m = ld(a.flux.get(), i);
+            let mach = m.abs() / (ld(a.m.rho_face.get(), i) * area * c);
+            *a.out.out().add(i) = if mach > a.limit { 1.0 } else { 0.0 };
+        }
+    }
+}
+
+/// √x on every target (no_std), correctly rounded as the host's.
+#[inline(always)]
+fn sqrt(x: f64) -> f64 {
+    foehncraft_core::math::sqrt(x)
 }
 
 #[cfg(test)]
@@ -381,5 +474,89 @@ mod tests {
             unsafe { AllSpeedFaces::run(f, &a) };
         }
         assert_eq!(out, [10.0 - 0.25 * 1.0, 20.0 - 0.25 * -2.0]);
+    }
+
+    #[test]
+    fn density_refresh_parts() {
+        // two cells, one interior face (0) and two boundary faces (1, 2)
+        let owner: [u32; 3] = [0, 0, 1];
+        let neighbour: [u32; 1] = [1];
+        let weight = [0.25];
+        let (ax, ay, az) = ([3.0, 1.0, 1.0], [4.0, 0.0, 0.0], [0.0, 0.0, 0.0]);
+        let rho_face = [1.5, 1.0, 1.0];
+        let m = Mesh {
+            n_cells: 2,
+            n_faces: 3,
+            n_interior: 1,
+            owner: Raw::new(owner.as_ptr() as u64, 3),
+            neighbour: Raw::new(neighbour.as_ptr() as u64, 1),
+            weight: r(&weight),
+            area: crate::entry::Raw3 {
+                x: r(&ax),
+                y: r(&ay),
+                z: r(&az),
+            },
+            rho_face: r(&rho_face),
+            ..Mesh::default()
+        };
+        // the boundary temperature a T_P + b
+        let (ca, cb, t) = ([0.5, 1.0], [10.0, 0.0], [300.0, 400.0]);
+        let mut out = vec![0.0; 2];
+        let mut a = AllSpeedDensityArgs {
+            m,
+            op: DENSITY_BOUNDARY_TEMPERATURE,
+            a: r(&ca),
+            b: r(&cb),
+            x: r(&t),
+            flux: Raw::EMPTY,
+            limit: 0.0,
+            out: w(&mut out),
+        };
+        for fb in 0..2 {
+            // SAFETY: two boundary faces.
+            unsafe { AllSpeedDensity::run(fb, &a) };
+        }
+        assert_eq!(out, [0.5 * 300.0 + 10.0, 400.0]);
+        // the Mach test: |m| / (rho_f |S| c), |S| = 5, c = 0.25 c_o + 0.75 c_n
+        let sound = [300.0, 340.0];
+        let c = 0.25 * 300.0 + 0.75 * 340.0;
+        for (flux, expect) in [(0.85 * 1.5 * 5.0 * c, 0.0), (0.95 * 1.5 * 5.0 * c, 1.0)] {
+            let fl = [-flux, 0.0, 0.0];
+            let mut out = vec![7.0];
+            a.op = DENSITY_MACH;
+            a.x = r(&sound);
+            a.flux = r(&fl);
+            a.limit = 0.9;
+            a.out = w(&mut out);
+            // SAFETY: one interior face.
+            unsafe { AllSpeedDensity::run(0, &a) };
+            assert_eq!(out, [expect]);
+        }
+        // the shock coefficients: out += x, out -= x (only where `shock_k` is
+        // not zero when it is given)
+        let x = [2.0, 0.0];
+        let only = [1.0, 0.0];
+        let mut cp: Vec<f64> = vec![1.0, -0.0];
+        let mut cn: Vec<f64> = vec![1.0, -0.0];
+        for (op, out) in [(FACES_ADD, &mut cp), (FACES_SUBTRACT, &mut cn)] {
+            let a = AllSpeedFaceArgs {
+                m: Mesh::default(),
+                op,
+                open: Raw::EMPTY,
+                shock_k: r(&only),
+                x: r(&x),
+                s: 0.0,
+                out: w(out),
+            };
+            for f in 0..2 {
+                // SAFETY: two interior faces.
+                unsafe { AllSpeedFaces::run(f, &a) };
+            }
+        }
+        assert_eq!(cp[0], 3.0);
+        assert_eq!(cn[0], -1.0);
+        // (a face left out keeps the sign of its zero)
+        assert!(cp[1] == 0.0 && cp[1].is_sign_negative());
+        assert!(cn[1] == 0.0 && cn[1].is_sign_negative());
     }
 }

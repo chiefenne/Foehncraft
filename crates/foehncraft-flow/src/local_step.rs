@@ -755,11 +755,20 @@ impl Flow {
         if let Some(comm) = self.dev.comm() {
             changed = comm.max(f64::from(u8::from(changed))) > 0.0;
         }
+        let one_rank = self.dev.comm().is_none();
         if !changed {
+            // (the pressure factor of this refresh takes the same values,
+            // one rank, GPU plan G1c)
+            self.keep_refresh_pressure(Some(p));
             return Ok(t);
         }
         self.dev.upload(p_buf, &p[..nc.min(p.len())])?;
         self.dev.upload(phi, &tc)?;
+        if one_rank && p.len() == nc && tc.len() == t.len() {
+            // (one rank: the device holds what was uploaded, no halo)
+            self.keep_refresh_pressure(Some(p));
+            return Ok(tc);
+        }
         self.dev.download_with_halo(phi)
     }
 
