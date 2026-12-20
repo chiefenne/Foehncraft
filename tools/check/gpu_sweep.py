@@ -18,7 +18,11 @@ shortened to a few hundred iterations or a few dozen steps, and judges:
 - CPU = GPU to rounding: the largest difference of a cell field of the last
   field file relative to the range of the field, against the limit of the
   case (the CPU sums exactly and a GPU keeps its block sums; cases whose
-  shock-flux switch flips print the number only, see LIMIT_PRINTED).
+  shock-flux switch flips print the number only, see LIMIT_PRINTED);
+- for the sensitive cases of SENSITIVE (unconverged or chaotic within the
+  shortened run) the CPU runs a third time with one input one bit larger:
+  CPU = GPU passes while the GPU difference stays within NOISE_FACTOR times
+  that CPU difference (the noise floor of the case), or below the limit.
 
 Each GPU line also gives the profile of the run from `flow.json`: ns per
 cell and iteration (or step) on the CPU and the GPU, the speed-up, and the
@@ -41,12 +45,14 @@ the exit status is 0 only then. It writes only below target/.
 """
 
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -67,6 +73,24 @@ LIMIT_TRANSIENT = 1e-4
 # the all-speed shock flux switches per cell: where it flips, CPU and GPU differ as much as two
 # CPU runs with inputs one bit apart (stage AS5); the number is printed, not gated
 LIMIT_PRINTED = None
+
+# cases where the shortened run is unconverged or chaotic, so two CPU runs with one input one
+# bit apart differ by about as much as CPU and GPU (owner RTX 2080 sweep, 12-20: all ten
+# CPU-GPU differences between 0.2 and 2.5 times that noise floor): the input that is bumped
+SENSITIVE = {
+    "channel_sst": "fluid.viscosity",
+    "channel_heated_periodic": "fluid.viscosity",
+    "steam_heated_duct": "energy.initial",
+    "swirling_outflow_wedge": "fluid.viscosity",
+    "two_fluid_column": "time.time_step",
+    "bubbly_pipe_air_steam": "time.time_step",
+    "two_fluid_flashing_box": "time.time_step",
+    "two_fluid_cavitation_venturi": "time.time_step",
+    "boiling_pipe_bartolomei_b5": "time.time_step",
+    "fog_humid_plume": "time.time_step",
+}
+# a GPU difference up to this many times the noise floor is rounding; a device fault is larger
+NOISE_FACTOR = 5.0
 
 
 def steps(n):
@@ -254,10 +278,21 @@ def ran(folder):
     return judge
 
 
-def compared(model, case, a, b, limit, side):
-    """CPU against GPU: the field difference against `limit`, the profile of both runs."""
+def one_bit_off(case):
+    """`--set key=value` with the SENSITIVE input of the case one bit larger."""
+    key = SENSITIVE[case]
+    value = tomllib.loads((CASES / f"{case}.toml").read_text())
+    for part in key.split("."):
+        value = value[part]
+    return ["--set", f"{key}={math.nextafter(float(value), math.inf)!r}"]
+
+
+def compared(model, case, a, b, limit, side, noise_run=None):
+    """CPU against GPU: the field difference against `limit` (or the noise floor of a sensitive
+    case: CPU against CPU with one input one bit off), the profile of both runs."""
     def judge(status, out, err):
         d, name = largest(state(a), state(b))
+        noise = largest(state(a), state(noise_run))[0] if noise_run else None
         ns_a, cells, _, _ = profile(a)
         ns_b, _, (secs, mb, copies, top), book = profile(b)
         wall = seconds_of.get(f"{model}: {side.upper()}", 0.0)
@@ -268,7 +303,7 @@ def compared(model, case, a, b, limit, side):
         per = mb * 1e6 / 8.0 / (cells * its) if cells and its else 0.0
         rows.append({
             "model": model, "case": case, "cells": cells, "ns_cpu": round(ns_a), "ns_gpu": round(ns_b),
-            "speed_up": round(speed, 2), "difference": d, "field": name, "limit": limit,
+            "speed_up": round(speed, 2), "difference": d, "field": name, "limit": limit, "noise": noise,
             "transfer_seconds": round(secs, 3), "transfer_share": round(share, 4),
             "transfer_mb": round(mb, 2), "copies": copies, "top_file": top,
             "iterations": its, "fields_per_iteration": round(per, 2),
@@ -278,8 +313,12 @@ def compared(model, case, a, b, limit, side):
                                               key=lambda kv: -kv[1])[:5])}
                       for k, r in sorted(book.items())},
         })
-        ok = limit is None or d <= limit
-        gate = "printed only" if limit is None else f"limit {limit:.0e}"
+        if noise is not None:
+            ok = d <= max(limit, NOISE_FACTOR * noise)
+            gate = f"noise floor {noise:.1e}, {d / noise if noise > 0 else math.inf:.1f}x"
+        else:
+            ok = limit is None or d <= limit
+            gate = "printed only" if limit is None else f"limit {limit:.0e}"
         return ok, (f"{d:.1e} of the range ({name or 'all fields'}, {gate}); {speed:.2f}x, transfers "
                     f"{100 * share:.1f} % of the run, {per:.1f} fields per iteration, top {top}")
 
@@ -310,8 +349,14 @@ def pair(binary, model, case, extra, limit, side, sized=False):
     a = step(f"{model}: CPU", flow_command(binary, case, where / "cpu", "cpu", extra), ran(where / "cpu"))
     # (the folder of the second run is "gpu" also in a dry run on the CPU)
     b = step(f"{model}: {side.upper()}", flow_command(binary, case, where / "gpu", side, extra), ran(where / "gpu"))
+    noise = None
+    if a and b and case in SENSITIVE and not sized:
+        # the noise floor of a sensitive case: the CPU again, one input one bit off
+        if step(f"{model}: CPU, one bit off", flow_command(binary, case, where / "noise", "cpu",
+                                                           extra + one_bit_off(case)), ran(where / "noise")):
+            noise = where / "noise"
     if a and b:
-        command, judge = compared(model, case, where / "cpu", where / "gpu", limit, side)
+        command, judge = compared(model, case, where / "cpu", where / "gpu", limit, side, noise)
         step(f"{model}: CPU = {side.upper()}", command, judge)
 
 
@@ -320,7 +365,10 @@ def table(side):
              "| Model | Case | Cells | CPU ns | GPU ns | Speed-up | CPU-GPU difference | Transfers (share of run) | Fields copied per iteration | Top line |",
              "|---|---|---:|---:|---:|---:|---|---:|---:|---|"]
     for r in rows:
-        gate = "printed" if r["limit"] is None else f"≤ {r['limit']:.0e}"
+        if r.get("noise") is not None:
+            gate = f"noise {r['noise']:.1e}"
+        else:
+            gate = "printed" if r["limit"] is None else f"≤ {r['limit']:.0e}"
         lines.append(f"| {r['model']} | {r['case']} | {r['cells']} | {r['ns_cpu']} | {r['ns_gpu']} | "
                      f"{r['speed_up']:.2f}x | {r['difference']:.1e} ({gate}) | {100 * r['transfer_share']:.1f} % | "
                      f"{r['fields_per_iteration']:.1f} | {r['top_file']} |")

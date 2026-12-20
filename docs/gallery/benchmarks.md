@@ -363,7 +363,7 @@ script passed all 26 steps in the cloud.
 <a id="gpu-sweep"></a>
 ## 431. Where a GPU run goes through the host: the parity and profile sweep
 
-<img src="../figures/gallery/gpu_sweep.png" alt="Cell fields copied between device and host per iteration for 32 models, from 0.6 for the steady core loop to about 200 for the all-speed form and over 1000 for fog and chemistry, coloured by the source file that copies most" width="682" height="1091">
+<img src="../figures/gallery/gpu_sweep.png" alt="Left: cell fields copied between device and host per iteration for 32 models, from 0.6 for the steady core loop to about 200 for the all-speed form and over 1000 for fog and chemistry. Right: speed-up of an RTX 2080 over 16 CPU threads, up to 10x for LES and immersed bodies and 2 to 7x on meshes of 240k to 970k cells, below 1 for cases of a few hundred cells" width="800" height="640">
 
 The first item of the all-GPU plan (G0) measures before it moves work. A
 GPU run keeps fields and matrices on the device, but some models still
@@ -373,7 +373,7 @@ asked for it (`timings.host_transfers` in `flow.json`, "Host transfers" in
 the run-time table). The same code path runs on every device, so a CPU run
 gives the counts and bytes of a GPU run; only the seconds differ.
 
-The chart is the dry run of the sweep on the CPU: 32 models, each
+The left panel is the transfer map (the same on every device): 32 models, each
 shortened to a few hundred iterations or a few dozen steps, and the
 number of whole cell fields (one value per cell) that cross between device
 and host per iteration or step. What it shows:
@@ -397,17 +397,33 @@ and host per iteration or step. What it shows:
 - Fog and chemistry copy the species of every cell for the host kernels
   (over 1 000 fields per step).
 
-On a GPU the sweep also compares the fields of every model with the CPU
-run, gives the speed-up and the share of the run spent in copies, and runs
-four meshes of 10⁵ to 10⁶ cells; the second panel of the chart follows
-from the maintainer's run on an RTX 2080.
+The right panel is the maintainer's run on an NVIDIA RTX 2080 against
+16 threads of a Threadripper 2950X (2026-12-20): the speed-up per cell
+and iteration, and the share of the GPU run spent in the copies.
 
-| | |
-|---|---|
+- On the four large meshes the GPU pays on every path: the core loop
+  2.7x at 970k polyhedra, CHT 4.4x at 240k (8 % of the run in copies),
+  LES 7.4x at 262k, the all-speed form 1.8x at 262k with 18.5 % of the run
+  in copies, the largest host share and the first item of plan G1.
+- On the catalogue meshes LES gains 4.7 to 10.6x, the immersed cylinder
+  8.1x, the two-fluid pipes and the venturi 1.4 to 4.5x, VOF 3.2x.
+- Cases of a few hundred cells or fewer (nozzle 120 cells, flame 200,
+  flashing box 4, IF97 duct 400, SST channel 192) run 2 to 20 times
+  slower on the GPU: launch latency, not host copies. Below about
+  20 000 cells the CPU is the right device.
+- CPU = GPU: 22 models agree within their limit. Ten others (the SST
+  channel, periodic heat transfer, IF97, the swirl wedge, the five
+  two-fluid cases and fog) differ by 4e-6 to 0.75 of the range, because
+  the shortened runs are unconverged or chaotic there: two CPU runs with
+  one input one bit apart differ by 0.4 to 4.5 times as much. The sweep
+  now runs that one-bit-off CPU run for these cases and passes CPU = GPU
+  within five times this noise floor.
+
 | Cases | 32 flow cases of the catalogue (table in [recipe 431](../recipes/gpu.md#gpu-sweep)), shortened by `--set`; sizes: `cavity_poly3d_gpu`, `cht_heated_wall` at 240k, `les_taylor_green_re1600` at 262k, `cavity_re100_compressible` at 262k |
+| GPU run | NVIDIA GeForce RTX 2080 (compute capability 7.5) against 16 threads, Linux, 2026-12-20: 103 of 113 steps passed; the 10 failed CPU = GPU steps are the sensitive cases above (one-bit-off CPU runs in the cloud, 2026-12-20: noise floors 2.5e-6 to 2.1 of the range) |
 | Dry run | CPU, both sides on the CPU: all 98 steps passed, the two runs of every model bitwise equal (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-19) |
 | Check | `python3 tools/check/gpu_sweep.py` (`--cpu-only` without a GPU), [recipe 431](../recipes/gpu.md#gpu-sweep) |
-| Chart | `python3 -m tools.plot.gpu_sweep docs/figures/gallery target/gpu-sweep/sweep_summary.json` |
+| Chart | `python3 -m tools.plot.gpu_sweep docs/figures/gallery target/gpu-sweep/sweep_summary.json` (or the table the check prints, pasted into a `.md` file) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
 
