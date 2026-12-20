@@ -49,6 +49,7 @@ instead.
 - [Volume sources and species next to a turbulent inlet](#volume-sources)
 - [Premixed flames by their speed on coarse meshes](#flame-speed)
 - [Turned periodic pairs near an axis](#turned-periodic-axis)
+- [CI caches and case sets](#ci-caches-case-sets)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2071,3 +2072,28 @@ Relief valve stages RV4 and RV5 (PR #421).
 - **A generated sector to the axis switches the mesh remediation on**
   (its wedge cells have skewness 1.9): test turned pairs with the
   remediated schemes, not only the plain ones.
+
+<a id="ci-caches-case-sets"></a>
+## CI caches and case sets
+
+Found in the CI review of 2026-12-20 (#433):
+- **Set `CARGO_*` variables only after the rust-cache step.**
+  Swatinem/rust-cache hashes every environment variable that starts with
+  `CARGO` or `RUST` into its cache key. The Linux test job wrote
+  `CARGO_BUILD_JOBS=2` to `GITHUB_ENV` before the cache step, so its key
+  differed from the one warm-ci-cache saves, and it printed "No cache
+  found" on every pull request for weeks. Compare the "Cache Key" lines of
+  two jobs that should share a cache.
+- **Check the swap a runner really has.** The Linux test job added an
+  8 GB swap file only when no swap was active, but the runner image
+  ships its own 3 GB file, so the job ran with 3 GB: both halves lost
+  their runner ("The runner has received a shutdown signal") while
+  compiling the release-profile test programs, in every nightly from
+  12-17. Read the `Swap:` line of `free -m` in the job log; the job now
+  adds 8 GB at `/swapfile-ci` beside the image's file.
+- **Do not hand-balance the case sets.** The three PR sets were balanced
+  to 8 minutes each on 11-26; by 12-19 linux-3 took 70 minutes and the two
+  others 12, because every new case was appended to it. Put a new case in a
+  pool of `tools/check/ci_cases.py` (`linux` or `long`) and let `deal()`
+  place it; refresh `tools/check/ci_case_times.json` with `--record-times`
+  when cases were added or got slower.

@@ -2,26 +2,40 @@
 its own results and exits non-zero on failure).
 
     python -m tools.check.ci_cases SET [FOEHN]   run the set; FOEHN defaults to target/release/foehn
-    python -m tools.check.ci_cases --check       every flow case file is in exactly one Linux set
+    python -m tools.check.ci_cases --check       every flow case file is in exactly one Linux pool;
+                                                 prints the minutes of each CI part
     python -m tools.check.ci_cases --list SET    print the commands and case files of the set
+    python -m tools.check.ci_cases --record-times FILE...
+                                                 update tools/check/ci_case_times.json from CI logs
+                                                 or the ci_case_times-<part>.json files of a run
 
-Sets (times are the Linux CI runner, PR run of 2026-11-26; the sets are
-balanced on these times, keep them within a minute of each other):
-  linux-1  mesh, scalar, poisson, the 3D cavities, porous
-           storage, sprays                                  about 8 min
-  linux-2  cylinder Re 20, cavity Re 1000, Poiseuille,
-           ranks, immersed walls                            about 8 min
-  linux-3  Taylor-Green, transient cavity, the rest, and the
-           chemistry reactors                               about 8 min
-  long     cylinder Re 100 (long and short channels, statistics) and the
-           cylinder Re 20 on three meshes                   main, nightly and full-ci only
+Pools (every flow case is in exactly one of `linux` and `long`) and the CI
+jobs they are dealt over:
+  linux    mesh, scalar, poisson, the flows and the chemistry flamelets,
+           reactors and comparisons: every pull request, as the parts
+           linux-1, linux-2, linux-3 (about 31 minutes each, 2026-12-19)
+  long     the long and the reacting flows, the flamelet tables first:
+           main, nightly and full-ci, as long-1 to long-4 (about 70 minutes
+           each, 2026-12-19)
   quick    macOS and Windows: mesh, scalar, poisson and the quick flows
+
+The parts are not hand-kept lists: `deal()` hands the steps of a pool out
+to its parts by their measured times on the Linux runner
+(tools/check/ci_case_times.json), the longest first, each to the part with
+the least time so far. A step without a time counts DEFAULT_SECONDS, so a
+new case goes to the lightest part. Steps that read the output of another
+step of the pool (a flow reading its flamelet table) stay in one part, in
+pool order. Refresh the times after cases were added or got slower:
+download the logs of the case jobs (or their case-reports artifacts) and run
+`--record-times` on them.
 
 Run from the repository root. Each case writes output/<case>/.
 """
 
 from __future__ import annotations
 
+import json
+import re
 import subprocess
 import sys
 import time
@@ -31,7 +45,8 @@ ROOT = Path(__file__).resolve().parents[2]
 F = "examples/cases/flow/"
 
 FLOW = {
-    "linux-1": [
+    # the pull-request pool: dealt over the jobs linux-1, linux-2, linux-3
+    "linux": [
         "cavity_re100", "cavity_re100_columns", "cavity_re100_energy", "cavity_re100_log_steps", "cavity_re100_schedule", "monitors_taylor_couette", "cavity_re1000_poly3d", "couette_hex",
         "couette_mixed", "couette_poly", "couette_tet", "channel_slip", "poiseuille_table",
         "couette_derived", "couette_viscosity", "couette_transpiration", "poiseuille_water",
@@ -40,7 +55,6 @@ FLOW = {
         "channel_eb", "channel_rotating_sst", "square_duct_qcr", "pipe_turbulent_sst",
         "tjunction_mixing", "diffuser_sst", "diffuser_sst_corrected", "diffuser_channel_profile",
         "ubend_sst", "ubend_channel_profile",
-        # moved from linux-3 to balance the sets (2026-11-26)
         "porous_storage_charge", "spray_evaporation", "porous_honeycomb_channel",
         # the 3D honeycomb store (porous PM3): on 14 x 14 x 45 cells for 50 minutes (ARGS)
         "porous_storage_stack_3d",
@@ -52,8 +66,6 @@ FLOW = {
         "porous_equilibrium_wick_wall",
         "heat_pipe_flat_3d", "heat_pipe_flat_3d_tilted", "heat_pipe_flat_3d_dryout",
         "heat_pipe_flat_3d_boiling",
-    ],
-    "linux-2": [
         # evaporation (L3, MP2)
         "vof_sucking",
         "cylinder_re20", "cavity_re1000", "taylor_green_cfl10", "poiseuille_tet",
@@ -67,7 +79,6 @@ FLOW = {
         "immersed_mms",
         "immersed_cut_cylinder_re20", "immersed_cut_cylinder_cht",
         "ranks_water_if97_channel",
-        # moved from linux-3 to balance the sets (2026-11-26)
         "channel_heated_periodic", "spray_two_way",
         # residence time and exposure scalars of a staged furnace freeboard
         # (step 35, BFB-1; 3000 iterations, about two minutes)
@@ -81,8 +92,6 @@ FLOW = {
         # splash zone (3000 iterations, about four minutes)
         "duct_volume_sources", "duct_volume_sources_momentum",
         "furnace_staged_bed_sources",
-    ],
-    "linux-3": [
         # LES numerics (step 37, LES0)
         "les_taylor_green_3d_kep",
         "les_imex_channel_startup",
@@ -158,6 +167,7 @@ FLOW = {
         # turbulence in the all-speed form (stage AS8)
         "tmr_plate_sst_compressible",
     ],
+    # main, nightly and full-ci: dealt over the jobs long-1 to long-4
     "long": [
         # the Taylor-Green vortex at Re 1600 with the sigma model (step 37, LES1; three minutes)
         "les_taylor_green_re1600",
@@ -257,7 +267,15 @@ FLOW = {
         "taylor_couette_imprint", "immersed_cut_cylinder_cht",
     ],
 }
-LINUX = ("linux-1", "linux-2", "linux-3", "long")
+# The pools that hold every flow case once, and the CI parts of each.
+LINUX = ("linux", "long")
+PARTS = {"linux": 3, "long": 4}
+# Seconds of each step on the Linux runner (`ci` profile), key = case file.
+TIMES = ROOT / "tools" / "check" / "ci_case_times.json"
+# A step without a measured time (a new case): the mean of the measured
+# flow cases (62 s; the median is 13 s), so that a new case does not look
+# free while it waits for its first measurement.
+DEFAULT_SECONDS = 60
 # Tables not built in CI: the table of the TU Delft swirl burner (stage H5,
 # D469) takes about 65 minutes on one core (35 species with Soret, ten
 # stretched flamelets). The stretched table of the slot flame (9 minutes)
@@ -412,22 +430,20 @@ def _base() -> list[tuple[str, str]]:
     )
 
 
-def cases(name: str) -> list[tuple[str, str]]:
-    """The (command, case file) pairs of a set."""
-    if name not in FLOW:
-        raise SystemExit(f"unknown set '{name}' (sets: {', '.join(FLOW)})")
+def _pool(name: str) -> list[tuple[str, str]]:
+    """The (command, case file) pairs of a pool, in run order."""
     flow = [("flow", F + c + ".toml") for c in FLOW[name]]
     chem = _files("examples/cases/chemistry/*.toml")
     kind = {f: Path(f).name.split("_")[0] for f in chem}
     if name == "long":
-        # The flamelet tables of stage H2 first, in the set of the flows that
-        # read them from output/<table case>/ (each set runs on a runner of
-        # its own).
+        # The flamelet tables of stage H2 first: the flows that read them
+        # from output/<table case>/ run after them, in the same part
+        # (deal() keeps them together).
         tables = [
             ("chemistry table", f) for f in chem if kind[f] == "table" and f not in SLOW_TABLES
         ]
         flow = tables + flow
-    if name == "linux-3":
+    if name == "linux":
         # The one-dimensional flamelets of H2 and the 0D reactors of stage
         # SF2 (each checks its own `[flamelet.check]` or `[reactor.check]`).
         flamelets = [("chemistry flamelet", f) for f in chem if kind[f] == "flamelet"]
@@ -435,25 +451,148 @@ def cases(name: str) -> list[tuple[str, str]]:
         # the mechanism matrix of step 35, BFB-2b (216 reactors, about 20 s)
         compares = [("chemistry compare", f) for f in chem if kind[f] == "compare"]
         flow = flow + flamelets + reactors + compares
-    return _base() + flow if name in ("linux-1", "quick") else flow
+    return _base() + flow if name in ("linux", "quick") else flow
+
+
+def _set_names() -> list[str]:
+    return [*FLOW, *(f"{p}-{k}" for p, n in PARTS.items() for k in range(1, n + 1))]
+
+
+def cases(name: str) -> list[tuple[str, str]]:
+    """The (command, case file) pairs of a set: a whole pool (`linux`,
+    `long`, `quick`) or one CI part of a pool (`linux-2`, `long-4`)."""
+    if name in FLOW:
+        return _pool(name)
+    pool, _, k = name.rpartition("-")
+    if pool in PARTS and k.isdigit() and 1 <= int(k) <= PARTS[pool]:
+        return deal(pool)[int(k) - 1]
+    raise SystemExit(f"unknown set '{name}' (sets: {', '.join(_set_names())})")
+
+
+def load_times() -> dict[str, int]:
+    """Measured seconds per case file (tools/check/ci_case_times.json)."""
+    if not TIMES.is_file():
+        return {}
+    return {f: int(t) for f, t in json.loads(TIMES.read_text(encoding="utf-8"))["seconds"].items()}
+
+
+def seconds(f: str, times: dict[str, int]) -> int:
+    """The time a step is dealt with: measured, else DEFAULT_SECONDS; a step
+    that is not run in CI (its table or mesh is made elsewhere) counts 0."""
+    if f in NEEDS_SLOW_TABLE or f in NEEDS_MESH:
+        return 0
+    return times.get(f, DEFAULT_SECONDS)
+
+
+_OUTPUT_REF = re.compile(r"""["'](?:\.\./)*output/([A-Za-z0-9_\-]+)""")
+
+
+def _groups(steps: list[tuple[str, str]]) -> list[list[int]]:
+    """Indices of the steps that must run in one part: a step whose case
+    file reads output/<name>/ of another step of the pool (a flow reading a
+    flamelet table) is grouped with it. Groups in pool order."""
+    stem = {Path(f).stem: i for i, (_, f) in enumerate(steps)}
+    parent = list(range(len(steps)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, (_, f) in enumerate(steps):
+        for ref in _OUTPUT_REF.findall((ROOT / f).read_text(encoding="utf-8", errors="ignore")):
+            j = stem.get(ref)
+            if j is not None and j != i:
+                parent[root(i)] = root(j)
+    groups: dict[int, list[int]] = {}
+    for i in range(len(steps)):
+        groups.setdefault(root(i), []).append(i)
+    return sorted(groups.values(), key=lambda g: g[0])
+
+
+def deal(pool: str, times: dict[str, int] | None = None) -> list[list[tuple[str, str]]]:
+    """The steps of a pool dealt out to its CI parts: groups of steps by
+    their time, the longest first, each to the part with the least time so
+    far (ties: the lower part number); in each part the steps keep their
+    pool order. Deterministic for the same pool and times."""
+    steps = _pool(pool)
+    times = load_times() if times is None else times
+    groups = _groups(steps)
+    cost = [sum(seconds(steps[i][1], times) for i in g) for g in groups]
+    load = [0] * PARTS[pool]
+    member: list[list[int]] = [[] for _ in load]
+    for gi in sorted(range(len(groups)), key=lambda gi: (-cost[gi], groups[gi][0])):
+        k = load.index(min(load))
+        load[k] += cost[gi]
+        member[k] += groups[gi]
+    return [[steps[i] for i in sorted(m)] for m in member]
 
 
 def check() -> int:
-    """A new flow case that is in no set would silently never run: refuse it."""
+    """A new flow case that is in no pool would silently never run: refuse
+    it. Prints the minutes of each CI part (measured times)."""
     assigned = [f for s in LINUX for c, f in cases(s) if c == "flow"]
     dupes = sorted({f for f in assigned if assigned.count(f) > 1})
     missing = sorted(set(_files(F + "*.toml")) - set(assigned))
     absent = sorted(f for f in set(assigned) | {f for _, f in cases("quick")} if not (ROOT / f).is_file())
     if dupes:
-        print("in more than one set: " + " ".join(dupes), file=sys.stderr)
+        print("in more than one pool: " + " ".join(dupes), file=sys.stderr)
     if missing:
-        print("in no set (add to tools/check/ci_cases.py): " + " ".join(missing), file=sys.stderr)
+        print("in no pool (add to tools/check/ci_cases.py): " + " ".join(missing), file=sys.stderr)
     if absent:
         print("listed but missing: " + " ".join(absent), file=sys.stderr)
-    if dupes or missing or absent:
+    # every part of a pool has its CI job, and no job names a part that
+    # does not exist (a part without a job would silently never run)
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    jobs = set(re.findall(r'"set":"((?:%s)-\d+)"' % "|".join(PARTS), workflow))
+    parts = {f"{p}-{k}" for p, n in PARTS.items() for k in range(1, n + 1)}
+    if jobs != parts:
+        print(
+            "ci.yml case jobs do not match PARTS of tools/check/ci_cases.py: "
+            f"without a job {sorted(parts - jobs)}, unknown {sorted(jobs - parts)}",
+            file=sys.stderr,
+        )
+    if dupes or missing or absent or jobs != parts:
         return 1
-    print("every flow case is in exactly one Linux set")
+    print("every flow case is in exactly one Linux pool; every part has its CI job")
+    times = load_times()
+    for pool in PARTS:
+        parts = deal(pool, times)
+        minutes = ", ".join(
+            f"{pool}-{k} {sum(seconds(f, times) for _, f in part) / 60:.1f}" for k, part in enumerate(parts, 1)
+        )
+        new = sum(1 for _, f in _pool(pool) if seconds(f, times) == DEFAULT_SECONDS and f not in times)
+        print(f"{pool}: {minutes} min" + (f" ({new} steps without a measured time)" if new else ""))
     return 0
+
+
+_TIME_LINE = re.compile(r"(?:^|\s)(?:flow|chemistry \w+|mesh|scalar|poisson) (\S+\.toml): (\d+) s\s*$")
+
+
+def record_times(paths: list[str]) -> int:
+    """Merge measured step times into TIMES: from CI logs (the lines
+    "<command> <case file>: N s" that run() prints) or from the
+    ci_case_times-<set>.json files run() writes. Entries of case files that
+    no longer exist are dropped."""
+    times = load_times()
+    found = 0
+    for path in paths:
+        text = Path(path).read_text(encoding="utf-8", errors="ignore")
+        if path.endswith(".json"):
+            new = {f: int(t) for f, t in json.loads(text)["seconds"].items()}
+        else:
+            new = {m.group(1): int(m.group(2)) for m in map(_TIME_LINE.search, text.splitlines()) if m}
+        times.update(new)
+        found += len(new)
+        print(f"{path}: {len(new)} step times")
+    times = {f: t for f, t in sorted(times.items()) if (ROOT / f).is_file()}
+    TIMES.write_text(
+        json.dumps({"unit": "s", "runner": "GitHub ubuntu-latest, ci profile", "seconds": times}, indent=1) + "\n",
+        encoding="utf-8",
+    )
+    print(f"{TIMES.relative_to(ROOT)}: {len(times)} step times ({found} read)")
+    return 0 if found else 1
 
 
 def _only_failure(output: str, allowed: str) -> bool:
@@ -472,6 +611,7 @@ def _only_failure(output: str, allowed: str) -> bool:
 
 def run(name: str, foehn: str) -> int:
     status = 0
+    measured: dict[str, int] = {}
     for cmd, f in cases(name):
         if f in NEEDS_SLOW_TABLE:
             print(f"{cmd} {f}: not run here, its table is not built in CI ({NEEDS_SLOW_TABLE[f]} runs it)")
@@ -496,7 +636,15 @@ def run(name: str, foehn: str) -> int:
             print(f"::error::{cmd} {f} failed (exit code {code})", flush=True)
             status = 1
         print("::endgroup::")
-        print(f"{cmd} {f}: {int(time.monotonic() - start)} s", flush=True)
+        measured[f] = int(time.monotonic() - start)
+        print(f"{cmd} {f}: {measured[f]} s", flush=True)
+    # the times of this run, for --record-times (CI uploads them with the
+    # case reports)
+    out = ROOT / "output"
+    out.mkdir(exist_ok=True)
+    (out / f"ci_case_times-{name}.json").write_text(
+        json.dumps({"set": name, "seconds": measured}, indent=1) + "\n", encoding="utf-8"
+    )
     return status
 
 
@@ -506,6 +654,8 @@ def main(argv: list[str]) -> int:
         return 0 if argv else 2
     if argv[0] == "--check":
         return check()
+    if argv[0] == "--record-times":
+        return record_times(argv[1:])
     if argv[0] == "--list":
         for cmd, f in cases(argv[1]):
             print(cmd, f, *ARGS.get(f, []))

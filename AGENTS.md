@@ -217,5 +217,9 @@ cargo update -w --manifest-path crates/foehncraft-py/Cargo.toml
 ```
 
 Flow cases of a CI set run with
-`python -m tools.check.ci_cases <set> target/ci/foehn`; the long sets run
-on main and in the nightly run.
+`python -m tools.check.ci_cases <set> target/ci/foehn`. A new flow case goes
+into the pool `linux` (every pull request) or `long` (main, nightly,
+`full-ci`) of `FLOW` in `tools/check/ci_cases.py`; the script deals each
+pool over its CI jobs (`linux-1..3`, `long-1..4`) by the measured times in
+`tools/check/ci_case_times.json`, so never assign a case to a job by hand.
+After adding slow cases, refresh the times with `--record-times` (recipe 5).
