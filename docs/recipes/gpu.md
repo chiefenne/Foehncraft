@@ -16,6 +16,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 435 | [Check the all-speed solver on the GPU: same bits, fewer copies](#gpu-g1b-check) |
 | 438 | [Compare a GPU run before and after a change on one card](#gpu-g1c-check) |
 | 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
+| 442 | [Check the energy assembly on the GPU: same bits, fewer copies](#gpu-g2-check) |
 
 ---
 
@@ -512,3 +513,35 @@ python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only all-spe
 It ends with `ALL N STEPS PASSED`. A run on several ranks, on a moving
 mesh, with conjugate regions or with a real gas keeps the host loop of the
 energy source.
+
+[↑ back to top](#gpu-runs)
+
+<a id="gpu-g2-check"></a>
+## 442. Check the energy assembly on the GPU: same bits, fewer copies
+
+The refresh of the energy equation keeps the mass flux, the temperature
+and the face conductivity on the device when the gas has a c_p and a
+conductivity that do not follow the temperature
+([gallery 442](../gallery/benchmarks.md#gpu-g2)). On any machine:
+
+```
+cargo test --release -p foehncraft-flow --test flow2 host_transfers
+```
+
+counts the copies of the subsonic all-speed cavity: its energy module
+(`scalar.rs`) copies below 12 cell fields per outer iteration in 20
+iterations (about 30 before G2). On a machine with an NVIDIA GPU, one card,
+the sweep before and after the change ([recipe 438](#gpu-g1c-check)), with
+the energy models as well:
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only all-speed,energy
+```
+
+It ends with `ALL N STEPS PASSED`; without matplotlib the chart step prints
+`SKIP` and the numbers are in the two tables. A run on several ranks, with
+conjugate regions, porous matrices, a species mixture, a real gas,
+convection walls or properties that follow T keeps the host loop of the
+energy assembly.

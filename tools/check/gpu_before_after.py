@@ -18,9 +18,11 @@ two worktrees serves the old binary). `--only WORDS` (default `all-speed`) and
 One line per step: PASS or FAIL, the step, its numbers and seconds; the last
 line says whether every step passed (exit status 0 only then). The chart goes
 to target/gpu-before-after/gpu_sweep_before_after.png, the two tables next to
-it. It writes only below target/.
+it; without matplotlib the chart step prints SKIP and is not counted. It
+writes only below target/.
 """
 
+import importlib.util
 import json
 import os
 import shutil
@@ -119,12 +121,18 @@ def main():
              f"speed-up {o['speed_up']:.2f}x -> {r['speed_up']:.2f}x, "
              f"copies {100 * o['transfer_share']:.1f} -> {100 * r['transfer_share']:.1f} % of the run", 0)
 
-    start = time.time()
-    done, _ = run([sys.executable, "-m", "tools.plot.gpu_sweep", str(WORK), str(WORK / "after.json"),
-                   "--before", str(WORK / "before.json")])
-    line(done.returncode == 0, "chart", str(WORK / "gpu_sweep_before_after.png")
-         if done.returncode == 0 else (done.stderr.strip().splitlines() or ["no output"])[-1][:100],
-         time.time() - start)
+    # the chart needs matplotlib: without it the step is skipped (not
+    # counted), the two tables carry the numbers
+    if importlib.util.find_spec("matplotlib") is None:
+        print(f"SKIP  {'chart':34s} matplotlib is not installed (pip install matplotlib); "
+              "the numbers are in the tables  [0 s]", flush=True)
+    else:
+        start = time.time()
+        done, _ = run([sys.executable, "-m", "tools.plot.gpu_sweep", str(WORK), str(WORK / "after.json"),
+                       "--before", str(WORK / "before.json")])
+        line(done.returncode == 0, "chart", str(WORK / "gpu_sweep_before_after.png")
+             if done.returncode == 0 else (done.stderr.strip().splitlines() or ["no output"])[-1][:100],
+             time.time() - start)
     run(["git", "worktree", "remove", "--force", str(TREE)])
     return finish()
 
