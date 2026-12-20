@@ -4,6 +4,7 @@ through the host, and what the GPU gains.
     pip install matplotlib
     python3 -m tools.plot.gpu_sweep OUT_DIR target/gpu-sweep/sweep_summary.json
     python3 -m tools.plot.gpu_sweep OUT_DIR sweep_table.md   # the table the check prints
+    python3 -m tools.plot.gpu_sweep OUT_DIR after.json --before before.md
 
 The summary is written by `python3 tools/check/gpu_sweep.py` (on a machine
 with an NVIDIA GPU, or with --cpu-only anywhere). Draws OUT_DIR/gpu_sweep.png:
@@ -11,7 +12,10 @@ left, per model, the whole cell fields (one value per cell) copied between
 the device and the host per iteration or step, coloured by the source file
 that moves the most (the same on CPU and GPU); right, from a GPU run only,
 the speed-up of the GPU over the CPU per model (log, red below 1), with
-the share of the GPU run spent in the copies.
+the share of the GPU run spent in the copies. With --before, draws
+OUT_DIR/gpu_sweep_before_after.png instead: the fields copied per iteration
+of every model that changed by more than 5 %, before and after a change
+(the counts are the same on every device, so a CPU dry run serves).
 """
 
 import json
@@ -50,7 +54,48 @@ def read(path):
     return {"backend": backend, "gpu": gpu, "rows": rows}
 
 
+def before_after(out, before, after):
+    """Fields copied per iteration before and after, for the models that changed."""
+    old = {r["case"]: r for r in before["rows"]}
+    rows = [(old[r["case"]], r) for r in after["rows"]
+            if r["case"] in old and not r["model"].startswith("size:")
+            and abs(r["fields_per_iteration"] - old[r["case"]]["fields_per_iteration"])
+            > 0.05 * max(old[r["case"]]["fields_per_iteration"], 1e-9)]
+    if not rows:
+        sys.exit("no model changed by more than 5 %")
+    rows.sort(key=lambda p: p[0]["fields_per_iteration"])
+    fig, ax = plt.subplots(figsize=(7.4, 0.36 * len(rows) + 1.4))
+    y = list(range(len(rows)))
+    h = 0.4
+    ax.barh([i + h / 2 for i in y], [max(b["fields_per_iteration"], 1e-3) for b, _ in rows], h,
+            color="#9e9e9e", label="before")
+    ax.barh([i - h / 2 for i in y], [max(a["fields_per_iteration"], 1e-3) for _, a in rows], h,
+            color="#1f77b4", label="after")
+    for i, (b, a) in zip(y, rows):
+        ax.text(max(a["fields_per_iteration"], 1e-3) * 1.08, i - h / 2,
+                f"{b['fields_per_iteration']:.1f} -> {a['fields_per_iteration']:.1f}", va="center", fontsize=6)
+    ax.set_yticks(y)
+    ax.set_yticklabels([a["model"] for _, a in rows], fontsize=7)
+    ax.set_xscale("log")
+    ax.set_xlabel("cell fields copied device <-> host per iteration or step (log)")
+    ax.set_title("Host copies before and after", fontsize=10)
+    ax.grid(axis="x", alpha=0.3)
+    ax.legend(fontsize=7, loc="lower right")
+    fig.tight_layout()
+    os.makedirs(out, exist_ok=True)
+    target = os.path.join(out, "gpu_sweep_before_after.png")
+    fig.savefig(target, dpi=110)
+    print(target)
+
+
 def main():
+    if "--before" in sys.argv:
+        i = sys.argv.index("--before")
+        before = read(sys.argv[i + 1])
+        del sys.argv[i:i + 2]
+        if len(sys.argv) != 3:
+            sys.exit(__doc__)
+        return before_after(sys.argv[1], before, read(sys.argv[2]))
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     out, path = sys.argv[1], sys.argv[2]

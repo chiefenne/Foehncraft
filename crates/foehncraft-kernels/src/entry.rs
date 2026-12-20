@@ -551,6 +551,33 @@ impl Entry for ScaleEntry {
     }
 }
 
+/// Arguments of [`Pick`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PickArgs {
+    /// Source values.
+    pub src: Raw<f64>,
+    /// Source index of each output value.
+    pub map: Raw<u32>,
+    /// Output values.
+    pub out: Raw<f64>,
+}
+
+/// out\[k\] = src\[map\[k\]\]: a few values of a buffer (the faces of a
+/// periodic plane, the inlet faces of a wedge) copied to the host without
+/// the whole buffer (GPU plan G1a).
+pub struct Pick;
+impl Entry for Pick {
+    type Args = PickArgs;
+    const NAME: &'static str = "pick";
+    #[inline(always)]
+    unsafe fn run(k: usize, a: &PickArgs) {
+        // SAFETY: guaranteed by the caller: k < out.len() == map.len(),
+        // every mapped index inside src.
+        unsafe { *a.out.out().add(k) = ld(a.src.get(), ld(a.map.get(), k) as usize) }
+    }
+}
+
 /// Arguments of the block reductions.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -5243,7 +5270,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 95] = [
+pub const NAMES: [&str; 96] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -5256,6 +5283,7 @@ pub const NAMES: [&str; 95] = [
     Fill::NAME,
     Subtract::NAME,
     ScaleEntry::NAME,
+    Pick::NAME,
     BlockSumSq::NAME,
     BlockDot::NAME,
     BlockMinMax::NAME,
@@ -5730,7 +5758,21 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 95);
+        assert_eq!(NAMES.len(), 96);
+        // out[k] = src[map[k]] (GPU plan G1a)
+        let src = [10.0, 11.0, 12.0, 13.0];
+        let map = [3u32, 0, 2];
+        let mut picked = [0.0; 3];
+        let a = PickArgs {
+            src: r(&src),
+            map: Raw::new(map.as_ptr() as u64, 3),
+            out: Raw::new(picked.as_mut_ptr() as u64, 3),
+        };
+        for k in 0..3 {
+            // SAFETY: index k of arrays of length 3, mapped indices inside src.
+            unsafe { Pick::run(k, &a) };
+        }
+        assert_eq!(picked, [13.0, 10.0, 12.0]);
         // the elliptic-blending helpers: out += |v|², out3 = s v
         let (vx, vy, vz) = ([1.0, 0.0], [2.0, -3.0], [2.0, 4.0]);
         let s = [0.5, -2.0];

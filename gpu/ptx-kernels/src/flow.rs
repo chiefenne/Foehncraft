@@ -36,6 +36,7 @@ entries! {
     flow_fill => e::Fill,
     flow_subtract => e::Subtract,
     flow_scale_entry => e::ScaleEntry,
+    flow_pick => e::Pick,
     flow_block_sum_sq => e::BlockSumSq,
     flow_block_dot => e::BlockDot,
     flow_block_min_max => e::BlockMinMax,

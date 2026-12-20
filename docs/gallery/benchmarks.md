@@ -13,6 +13,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 418 | [Keep the structure, refresh the values: multigrid setup stage A](#multigrid-refresh-a) | 22 | `[solver] multigrid_refresh = "values"`: aggregates, splitting and product patterns kept, values recomputed; the default since #422 |
 | 423 | [The multigrid refresh on kernel entries: the matrix stays on the GPU](#gpu-multigrid-refresh) | 22 | the value refresh as single-source kernels on CPU, CUDA and HIP; device refresh = host refresh bit for bit, step B towards the setup on the GPU |
 | 431 | [Where a GPU run goes through the host: the parity and profile sweep](#gpu-sweep) | GPU plan G0 | host transfers booked by source line in every run; 32 models on CPU and GPU in one check |
+| 434 | [Fewer host copies: gather on the device, one state copy per step](#gpu-g1a) | GPU plan G1a | the first fixes from the sweep: up to 4x fewer copies, results bit for bit the same |
 
 ---
 
@@ -427,3 +428,45 @@ and iteration, and the share of the GPU run spent in the copies.
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
 
+<a id="gpu-g1a"></a>
+## 434. Fewer host copies: gather on the device, one state copy per step
+
+<img src="../figures/gallery/gpu_sweep_before_after.png" alt="Cell fields copied between device and host per iteration or step for 14 models before and after: periodic heat transfer 12.7 to 0.8, transient PISO 68.7 to 37.4, LES 75 to 42, the two-fluid pipes 300 to 460 down to 110 to 120" width="800" height="696">
+
+The first fixes chosen from the sweep of [431](#gpu-sweep) (GPU plan
+G1a). Three changes, each found by the line it books in
+`timings.host_transfers`:
+
+- **Gather on the device.** A run that needs a few values of a field (the
+  cells and faces of a periodic heat-flux plane for the bulk
+  temperature, the inlet faces of a wedge for the swirl check, the
+  boundary faces of the two-fluid outflow) used to copy the whole field
+  and pick the values on the host. A new kernel entry `pick` copies only
+  them. The index lists go to the device once.
+- **One host copy of the state per step.** A transient run took the host
+  copy of all fields twice per step, once for the conservation ledger and
+  once for the monitors and the field output. Nothing changes the flow
+  between the two, so the second one now reuses the first.
+- **The two-fluid outflow of α** reads the boundary faces of the flux
+  and the face fraction, not all faces.
+
+Each of the 32 models of the sweep gives the same fields bit for bit as
+before (CPU dry run, compared with the run before the change). The chart
+shows the models whose copies changed by more than 5 %: periodic heat
+transfer drops from 12.7 to 0.8 fields per iteration, the core transient
+loop, LES and sliding meshes by about 30 to 45 %, the two-fluid pipes
+(before, counted on the maintainer's RTX 2080) by 2.5 to 4 times.
+
+What is left is larger work. The per-step ledger still copies the state
+once a step, and the all-speed terms (about 210 fields per iteration),
+the conjugate coupling (the velocity gradients into the energy device),
+the species properties and the swirl terms still run on the host. G1b
+moves the all-speed terms to the device next.
+
+| | |
+|---|---|
+| Cases | the 32 models of the sweep ([recipe 431](../recipes/gpu.md#gpu-sweep)) |
+| Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes`: all 98 steps passed; every model bitwise the same as before (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_sweep.py`, [recipe 434](../recipes/gpu.md#gpu-g1a-check) |
+| Chart | `python3 -m tools.plot.gpu_sweep docs/figures/gallery target/gpu-sweep/sweep_summary.json --before BEFORE` (BEFORE: an earlier summary or a printed table) |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)

@@ -12,6 +12,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 418 | [Refresh the multigrid values instead of a full setup, and check it](#multigrid-refresh-check) |
 | 423 | [Check the multigrid refresh on the GPU: device = host, time per cell](#gpu-multigrid-refresh-check) |
 | 431 | [Find where a run goes through the host, and sweep every model on CPU and GPU](#gpu-sweep) |
+| 434 | [Compare the host copies before and after a change](#gpu-g1a-check) |
 
 ---
 
@@ -396,3 +397,24 @@ the line that copies the most. Four large meshes (970k polyhedra, CHT
 to `target/gpu-sweep/sweep_table.md`, the numbers to
 `target/gpu-sweep/sweep_summary.json`.
 
+<a id="gpu-g1a-check"></a>
+## 434. Compare the host copies before and after a change
+
+The counts and bytes of the host copies are the same on every device, so
+a CPU dry run of the sweep shows what a change saves
+([gallery 434](../gallery/benchmarks.md#gpu-g1a)). Keep the summary of
+the run before the change, run again, and draw both:
+
+```
+python3 tools/check/gpu_sweep.py --cpu-only --no-sizes
+cp target/gpu-sweep/sweep_summary.json before.json
+# ... the change, then:
+python3 tools/check/gpu_sweep.py --cpu-only --no-sizes
+python3 -m tools.plot.gpu_sweep docs/figures/gallery target/gpu-sweep/sweep_summary.json --before before.json
+```
+
+The chart `gpu_sweep_before_after.png` shows each model whose copies
+changed by more than 5 %. The table the sweep prints on a GPU (pasted
+into a `.md` file) serves as `--before` too. The fields of each model
+before and after can be compared with `tools/check/gpu_same.py`; a change
+that only moves copies keeps them bit for bit.
