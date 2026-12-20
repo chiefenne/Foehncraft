@@ -17,6 +17,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 435 | [The all-speed pressure terms on the device](#gpu-g1b) | GPU plan G1b | rows, compressibility fluxes, outflow and shock terms of each pressure correction as kernel entries: 11 to 28 % fewer copies, results bit for bit the same |
 | 438 | [The all-speed density refresh on the device](#gpu-g1c) | GPU plan G1c | boundary temperature and Mach test of the face density on the device, pressure once per refresh, shock coefficients added on the device: 7 to 31 % fewer copies, results bit for bit the same |
 | 440 | [The all-speed total-energy source on the device](#gpu-g1d) | GPU plan G1d | kinetic energy, its reconstruction, viscous work and their sum per cell as one kernel entry: 3 to 30 % fewer copies, results bit for bit the same |
+| 442 | [The energy assembly on the device](#gpu-g2) | GPU plan G2 | ṁ c_p and μ c_p as device products, the face conductivity kept on the device: 5 to 51 % fewer copies, results bit for bit the same |
 
 ---
 
@@ -656,5 +657,69 @@ copies do not change.
 | Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed`: all 20 steps passed, before and after; kernel test `allspeed::tests::energy_source_faces`; test `host_transfers.rs::all_speed_energy_source_stays_on_the_device` (cavity: 62.8 cell fields per iteration in 20 iterations, 88.0 before, bound 70) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only all-speed` |
 | GPU run | RTX 2080 (gryz01), same card before and after, 2026-12-20: both sweeps 29 of 29 steps, all 12 comparison steps PASS. The 262k all-speed cavity 2.08x to 2.74x, copies 14.1 to 13.5 % of the run (82.7 to 57.7 cell fields per iteration); sound burst 2.05x to 2.60x; Sajben diffuser 5.73x to 6.26x; wedge 0.99x to 1.05x; the two shock tubes and the nozzle (a few hundred to a few thousand cells) stay below 1x as before. The 246k transient case 1.49x to 1.70x with the copies share 14.0 to 15.4 % (fewer copies, faster run, so the share of a shorter run grows) |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1c build) |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+<a id="gpu-g2"></a>
+## 442. The energy assembly on the device
+
+<img src="../figures/gallery/gpu_g2_energy_assembly_copies.png" alt="Cell fields copied between device and host per iteration or step, before and after G2: Sod shock tube 2871.9 to 2162.7, sound burst 320.3 to 257.3, nozzle 131.8 to 102.8, Sajben diffuser 108.1 to 76.0, wedge 93.7 to 72.5, natural convection 45.0 to 22.9" width="800" height="384">
+
+After [440](#gpu-g1d) the largest piece of the copies of an all-speed run
+was the energy equation's own assembly before each solve (`scalar.rs`,
+`refresh_energy`): 50 % of the copies of the subsonic cavity, 36 % of the
+Sod shock tube, 27 % of the sound burst (copies grouped by the function
+that asks for them). Every outer iteration it downloaded the mass flux,
+the temperature and the old boundary coefficients, computed c_p, k and the
+heat capacity on the host and uploaded the heat capacity flux ṁ c_p, the
+face conductivity twice, ρ c_p, the boundary coefficients and the source;
+a turbulence model added a download of μ and μ_eff and an upload of μ c_p
+and μ_eff c_p.
+
+Where the properties do not follow the temperature (GPU plan G2: one
+rank, one material whose c_p and conductivity are constants, h_s of a
+constant c_p, no conjugate regions, porous matrices, species mixture, real
+gas, convection walls or volume sources; every all-speed case with an
+ideal gas, natural convection and the variable-density cases with a
+single gas), nothing of the assembly needs T or ṁ on the host but the
+outflow faces:
+
+- **ṁ c_p and μ c_p** are products on the device (`product` with c_p per
+  face kept on the device: the same multiplication per face as the host).
+- **Face conductivity**: uploaded only when it changes; the conductivity
+  without the turbulent part (`gamma0`) stays on the device and is copied
+  to the diffusivity there in each refresh.
+- **ρ c_p**: uploaded only when it changes (a gas whose density follows
+  the pressure still uploads it each iteration).
+- **Outflow faces** gather their flux and the temperature of their cell
+  (a few values) for the backflow condition.
+- A viscosity that follows T (Sutherland: Sajben diffuser, under-expanded
+  jet) still takes T and the boundary coefficients, not the mass flux.
+
+The results stay the same bit for bit: 53 cases (all 37 all-speed cases,
+the 12 low-Mach cases of [440](#gpu-g1d), natural convection and three
+conjugate cases) compared array by array with the build before the
+change, with the same exit status. Over those cases the runs that take
+the light path copy 5 to 51 % less (cavity −36 %, Sajben −29 %, Mach 2
+wedge −22 %, Sod −24 %, SST flat plate −42 %, natural convection −48 %);
+mixtures, real gases and conjugate cases copy as before. The chart
+compares the models of the sweep that changed by more than 5 %.
+
+Still on the host per iteration: ρ c_p of a compressible gas and the
+source per cell (one cell field each), the time terms and the shock part
+of the total-energy source (the energy ledger takes exact sums of their
+per-cell parts on the host, so moving them saves copies only together
+with an exact sum on the device), the pressure factor and the boundary
+temperature of the density refresh, the boundary conditions of
+supersonic runs. Species mixtures (h_s(T, Y) and the mixture properties),
+real gases, conjugate cases and properties that follow T keep the host
+loop of the assembly.
+
+| | |
+|---|---|
+| Cases | the sweep models of the chart ([recipe 442](../recipes/gpu.md#gpu-g2-check)): `shock_tube_sod`, `sound_burst_box`, `nozzle_shock`, `sajben_diffuser`, `wedge_mach2`, `natural_convection_cavity_ra1e5`; 53 cases in the bitwise comparison (80 iterations or 12 steps, one thread) |
+| Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed,energy`: all 34 steps passed, before (`--binary` of main ab2ecbf) and after; test `host_transfers.rs::energy_assembly_stays_on_the_device` (cavity, 20 iterations: the energy module copies 11.2 cell fields per iteration, about 30 before, bound 12; all files 41.9, 62.8 before) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only all-speed,energy` |
+| GPU run | to come (owner's machine, same card before and after) |
+| Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1d build) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

@@ -191,3 +191,30 @@ fn all_speed_energy_source_stays_on_the_device() {
         "the all-speed cavity copied {fields:.1} cell fields per iteration ({its} iterations, {cells} cells)"
     );
 }
+
+/// GPU plan G2: the energy assembly of a gas whose c_p and k do not follow
+/// the temperature copies only ρ c_p, the source and the boundary
+/// coefficients (ṁ c_p is a product on the device, the face conductivity
+/// stays): the energy module (`scalar.rs`) of the all-speed cavity copied
+/// about 30 cell fields per iteration before, 8 after.
+#[test]
+fn energy_assembly_stays_on_the_device() {
+    let r = run_case(
+        &case("cavity_re100_compressible.toml", 20, 1),
+        "cavity_energy_assembly",
+    );
+    let its = r.solves[0].iterations as u64;
+    let cells = r.solves[0].cells as u64;
+    let book = &r.solves[0].timings.host_transfers;
+    let bytes: u64 = book
+        .iter()
+        .filter(|(file, _)| file.ends_with("scalar.rs"))
+        .map(|(_, t)| t.total.bytes_down + t.total.bytes_up)
+        .sum();
+    let fields = bytes as f64 / (8 * cells * its) as f64;
+    eprintln!("scalar.rs: {fields:.1} cell fields per iteration");
+    assert!(
+        fields < 12.0,
+        "the energy module of the all-speed cavity copied {fields:.1} cell fields per iteration ({its} iterations, {cells} cells)"
+    );
+}
