@@ -654,7 +654,7 @@ copies do not change.
 |---|---|
 | Cases | the six all-speed models of the sweep ([recipe 440](../recipes/gpu.md#gpu-g1d-check)): `wedge_mach2`, `nozzle_shock`, `shock_tube_sod`, `hydrogen_shock_tube`, `sound_burst_box`, `sajben_diffuser`; 49 cases in the bitwise comparison |
 | Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed`: all 20 steps passed, before and after; kernel test `allspeed::tests::energy_source_faces`; test `host_transfers.rs::all_speed_energy_source_stays_on_the_device` (cavity: 62.8 cell fields per iteration in 20 iterations, 88.0 before, bound 70) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only all-speed` |
-| GPU run | to come (owner's machine, same card before and after) |
+| GPU run | RTX 2080 (gryz01), same card before and after, 2026-12-20: both sweeps 29 of 29 steps, all 12 comparison steps PASS. The 262k all-speed cavity 2.08x to 2.74x, copies 14.1 to 13.5 % of the run (82.7 to 57.7 cell fields per iteration); sound burst 2.05x to 2.60x; Sajben diffuser 5.73x to 6.26x; wedge 0.99x to 1.05x; the two shock tubes and the nozzle (a few hundred to a few thousand cells) stay below 1x as before. The 246k transient case 1.49x to 1.70x with the copies share 14.0 to 15.4 % (fewer copies, faster run, so the share of a shorter run grows) |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1c build) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
