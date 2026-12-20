@@ -1,0 +1,1 @@
+- **G1b on the GPU**: the all-speed sweep on a Quadro RTX 4000 passes all 29 steps; 5.5x on the Sajben diffuser (29k cells), 1.9x on the 262k cavity; the copies still take 10 to 17 % of the GPU run. Gallery 435.
