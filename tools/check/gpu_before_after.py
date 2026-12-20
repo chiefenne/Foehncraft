@@ -94,7 +94,6 @@ def main():
     now, _ = run(["git", "rev-parse", "--short", "HEAD"])
     print(f"      after: the current checkout {now.stdout.strip()}")
 
-    summary = Path("target/gpu-sweep/sweep_summary.json")
     env_before = {"CARGO_TARGET_DIR": str(WORK / "before-target")}
     if sweep("sweep before (build + runs)", TREE, extra, env_before, WORK / "before.log"):
         shutil.copy(WORK / "before-target" / "gpu-sweep" / "sweep_summary.json", WORK / "before.json")
