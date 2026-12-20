@@ -463,25 +463,21 @@ all-speed terms; their copies do not change.
 The density refresh of the all-speed solver runs on the device
 ([gallery 438](../gallery/benchmarks.md#gpu-g1c)). A before/after timing
 means something only on one card: on a machine with several GPUs, pick
-one by its UUID (`nvidia-smi -L`) for both runs. The check below builds
-the commit before the change and the change itself, runs the all-speed
-models of the sweep with both on the same GPU, and prints the copies and
-the speed-up of each:
+one by its UUID (`nvidia-smi -L`) for both runs. One command checks out
+the commit before the change in a worktree below `target/` (with its own
+build folder), runs the sweep there and on the current checkout on the
+same GPU, and prints per model the copies, the speed-up and the share of
+the copies, before and after:
 
 ```
 nvidia-smi -L
 export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
-git fetch origin && git switch --detach <commit before>
-python3 tools/check/gpu_sweep.py --only all-speed
-cp target/gpu-sweep/sweep_summary.json /tmp/before.json
-git switch <branch of the change>
-python3 tools/check/gpu_sweep.py --only all-speed
-python3 -m tools.plot.gpu_sweep /tmp/chart target/gpu-sweep/sweep_summary.json --before /tmp/before.json
+python3 tools/check/gpu_before_after.py --before <commit before> --only all-speed
 ```
 
-Each sweep ends with `ALL N STEPS PASSED`; the first step names the GPU
-it used. Without a GPU, `--cpu-only --binary /path/to/old/foehn` gives
-the copies of the old build (the counts are those of a GPU run, only the
-seconds differ). Runs on several ranks and on moving meshes keep the host
-loops of the density refresh.
-
+For a merged change, the commit before is its parent (`<merge commit>~1`).
+It ends with `ALL N STEPS PASSED`; the chart and both tables go to
+`target/gpu-before-after/`. Without a GPU, `--cpu-only` gives the copies
+of both builds (the counts are those of a GPU run, only the seconds
+differ). Runs on several ranks and on moving meshes keep the host loops
+of the density refresh.
