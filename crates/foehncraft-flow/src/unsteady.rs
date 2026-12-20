@@ -1298,6 +1298,8 @@ fn take_over(
     nfl.iteration = fl.iteration;
     // (the multigrid setups restart with the new matrix: run_one adds up the
     // setups of the solvers it replaces)
+    // (the host transfers of the replaced device go on, GPU plan G0)
+    fl.book_transfers();
     nfl.timings = fl.timings.clone();
     Ok(())
 }
@@ -4701,6 +4703,7 @@ fn run_one<F: FnMut(&str)>(
         &run_balance,
         true,
     ));
+    crate::simplec::book_transfers(fl.dev.as_mut(), fl.cht.as_deref_mut(), &mut fl.timings);
     fl.timings.multigrid_counts = fl.multigrid_counts();
     lg.frame(&crate::logblocks::run_time(
         &fl.timings,

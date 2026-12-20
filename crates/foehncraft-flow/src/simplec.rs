@@ -1483,6 +1483,22 @@ impl Residuals {
     }
 }
 
+/// Moves the host transfers of `dev` (and of the energy device of `cht`)
+/// into `timings` (GPU plan G0); field by field, for callers that hold
+/// other parts of the flow borrowed.
+pub(crate) fn book_transfers(
+    dev: &mut dyn crate::device::FlowDevice,
+    cht: Option<&mut crate::cht::Cht>,
+    timings: &mut Timings,
+) {
+    let t = dev.take_transfers();
+    crate::device::merge_transfers(&mut timings.host_transfers, &t);
+    if let Some(c) = cht {
+        let t = c.fe.dev.take_transfers();
+        crate::device::merge_transfers(&mut timings.host_transfers, &t);
+    }
+}
+
 /// Wall-clock seconds per phase (R6).
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Timings {
@@ -1506,6 +1522,10 @@ pub struct Timings {
     /// matrix download (D498), for the run report.
     #[serde(skip)]
     pub multigrid_counts: (usize, usize, usize),
+    /// Copies between the device and the host by the source file that
+    /// asked for them (GPU plan G0): the same counts and bytes on the CPU
+    /// and on a GPU, the seconds of the copies on the device that ran.
+    pub host_transfers: crate::device::TransferBook,
 }
 
 impl Timings {
@@ -4085,6 +4105,16 @@ impl Flow {
 
     /// (full setups, refreshes, refreshes on the GPU) of the multigrid
     /// hierarchies so far, on both devices as [`Flow::multigrid_seconds`].
+    /// Moves the host transfers booked by the flow device (and the energy
+    /// device of a conjugate case) into the timings (GPU plan G0).
+    pub(crate) fn book_transfers(&mut self) {
+        book_transfers(
+            self.dev.as_mut(),
+            self.cht.as_deref_mut(),
+            &mut self.timings,
+        );
+    }
+
     pub(crate) fn multigrid_counts(&self) -> (usize, usize, usize) {
         let (f, r, g) = self.dev.multigrid_setup_counts();
         let (cf, cr, cg) = self

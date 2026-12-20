@@ -4886,6 +4886,7 @@ pub fn run_steered(
             &bal,
             false,
         ));
+        crate::simplec::book_transfers(fl.dev.as_mut(), fl.cht.as_deref_mut(), &mut fl.timings);
         fl.timings.multigrid_counts = fl.multigrid_counts();
         lg.frame(&crate::logblocks::run_time(
             &fl.timings,

@@ -2463,6 +2463,20 @@ gaps = [
 ]
 
 [[feature]]
+id = "backend.host-transfers"
+area = "Backends and interfaces"
+title = "Host transfers of the flow device by source file, and the GPU parity and profile sweep (GPU plan G0)"
+switch = "flow.json timings.host_transfers; python3 tools/check/gpu_sweep.py"
+decisions = ["D60", "D498"]
+infrastructure = true
+contracts = ["bitwise", "schema"]
+evidence = [
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/host_transfers.rs::transfers_are_booked_by_source_file", what = "the copies and bytes of the book do not depend on the thread count; every key is a source file of the crates, every byte count a whole number of f64 values; the porous sink books its round trip under porous.rs; more iterations book more copies" },
+  { kind = "contract", property = "schema", test = "crates/foehncraft-flow/tests/host_transfers.rs::transfers_are_booked_by_source_file", what = "the book is a map from the source file to downloads, uploads, bytes down, bytes up and seconds in the timings of each solve" },
+]
+notes = ["a measurement of where a run goes through the host, not of the discrete equations; the GPU numbers come from the maintainer's run of tools/check/gpu_sweep.py, the counts and bytes are the same on the CPU"]
+
+[[feature]]
 id = "interface.python"
 area = "Backends and interfaces"
 title = "Python package foehncraft (cases, runs, studies)"

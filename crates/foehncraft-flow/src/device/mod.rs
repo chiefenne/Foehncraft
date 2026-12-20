@@ -1320,6 +1320,84 @@ pub struct VofBufs {
     pub out3: Option<Buf3>,
 }
 
+/// The host transfers of one source file (GPU plan G0): how often and how
+/// many bytes went down to the host and up to the device, and the seconds
+/// of the copies themselves (not of the host work between them).
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
+pub struct TransferRow {
+    /// Downloads (whole buffers, gathers and single values).
+    pub downloads: u64,
+    /// Uploads.
+    pub uploads: u64,
+    /// Bytes to the host.
+    pub bytes_down: u64,
+    /// Bytes to the device.
+    pub bytes_up: u64,
+    /// Seconds of the copies.
+    pub seconds: f64,
+}
+
+impl TransferRow {
+    /// Adds another row.
+    pub fn add(&mut self, o: &TransferRow) {
+        self.downloads += o.downloads;
+        self.uploads += o.uploads;
+        self.bytes_down += o.bytes_down;
+        self.bytes_up += o.bytes_up;
+        self.seconds += o.seconds;
+    }
+}
+
+/// The host transfers of one source file: their sum and the rows of each
+/// line that asked for them.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct FileTransfers {
+    /// The sum of the lines.
+    #[serde(flatten)]
+    pub total: TransferRow,
+    /// The rows by line.
+    pub lines: std::collections::BTreeMap<u32, TransferRow>,
+}
+
+impl FileTransfers {
+    /// Adds the rows of another file book.
+    pub fn add(&mut self, o: &FileTransfers) {
+        self.total.add(&o.total);
+        for (l, r) in &o.lines {
+            self.lines.entry(*l).or_default().add(r);
+        }
+    }
+}
+
+/// Host transfers by the source file that asked for them (the part after
+/// `crates/`, such as `foehncraft-flow/src/spray.rs`), with the lines.
+pub type TransferBook = std::collections::BTreeMap<&'static str, FileTransfers>;
+
+/// Adds the rows of `from` to `into`.
+pub fn merge_transfers(into: &mut TransferBook, from: &TransferBook) {
+    for (k, r) in from {
+        into.entry(k).or_default().add(r);
+    }
+}
+
+/// The sum of all rows.
+pub fn transfer_total(book: &TransferBook) -> TransferRow {
+    let mut t = TransferRow::default();
+    for r in book.values() {
+        t.add(&r.total);
+    }
+    t
+}
+
+/// The book key of a caller: its path after `crates/` (or the whole path).
+pub fn transfer_key(loc: &'static std::panic::Location<'static>) -> &'static str {
+    let f = loc.file();
+    match f.find("crates/") {
+        Some(i) => &f[i + "crates/".len()..],
+        None => f,
+    }
+}
+
 /// The operations of the flow algorithms. Buffers are created by
 /// [`alloc`](FlowDevice::alloc); an output buffer is never one of the
 /// inputs of the same operation unless the operation says so.
@@ -1332,13 +1410,23 @@ pub trait FlowDevice {
     /// A new buffer of `n` zeros.
     fn alloc(&mut self, n: usize) -> Result<Buf>;
     /// Copies host values into a buffer.
+    #[track_caller]
     fn upload(&mut self, b: Buf, v: &[f64]) -> Result<()>;
     /// Copies a buffer to the host.
+    #[track_caller]
     fn download(&mut self, b: Buf) -> Result<Vec<f64>>;
     /// Copies a buffer to the host with the halo entries of a cell buffer
     /// on ranks (MPI step W5; otherwise as [`download`](Self::download)).
+    #[track_caller]
     fn download_with_halo(&mut self, b: Buf) -> Result<Vec<f64>> {
         self.download(b)
+    }
+    /// The host transfers booked since the last call, by the source file
+    /// that asked for them, and a fresh book (GPU plan G0). The same code
+    /// path runs on every device, so a CPU run gives the counts and bytes
+    /// of a GPU run; only the seconds differ.
+    fn take_transfers(&mut self) -> TransferBook {
+        TransferBook::new()
     }
     /// The communicator of the ranks when this device is one rank of
     /// several (MPI step W5): host decisions are reduced over it.
@@ -1383,9 +1471,11 @@ pub trait FlowDevice {
     /// Minimum and maximum.
     fn min_max(&mut self, x: Buf) -> Result<(f64, f64)>;
     /// One value.
+    #[track_caller]
     fn value(&mut self, b: Buf, i: usize) -> Result<f64>;
     /// The values at the indices `idx` (a few, such as the cells next to
     /// a periodic plane).
+    #[track_caller]
     fn gather(&mut self, b: Buf, idx: &[u32]) -> Result<Vec<f64>> {
         let v = self.download(b)?;
         Ok(idx.iter().map(|&i| v[i as usize]).collect())

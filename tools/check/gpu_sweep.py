@@ -1,0 +1,381 @@
+"""One command for the GPU parity and profile sweep (GPU plan G0): every model
+that has device kernels but no GPU run, and every model that goes through the
+host inside a GPU run, CPU against GPU, with the host transfers of each run.
+
+    python3 tools/check/gpu_sweep.py              # a machine with an NVIDIA GPU
+    python3 tools/check/gpu_sweep.py --cpu-only   # any machine: a dry run, the
+                                                  # "GPU" runs use the CPU too
+    python3 tools/check/gpu_sweep.py --no-sizes   # without the large meshes
+
+On a machine with several GPUs select one by its UUID (`nvidia-smi -L`):
+CUDA_VISIBLE_DEVICES=GPU-... ; the first step names the GPU it uses.
+
+It builds the kernels (R10 check) and foehn with the `cuda` feature, then
+runs each case of PARITY twice on one rank, on the CPU and on the GPU,
+shortened to a few hundred iterations or a few dozen steps, and judges:
+
+- the run ended (exit 0, or 2 where a case check of the shortened run fails);
+- CPU = GPU to rounding: the largest difference of a cell field of the last
+  field file relative to the range of the field, against the limit of the
+  case (the CPU sums exactly and a GPU keeps its block sums; cases whose
+  shock-flux switch flips print the number only, see LIMIT_PRINTED).
+
+Each GPU line also gives the profile of the run from `flow.json`: ns per
+cell and iteration (or step) on the CPU and the GPU, the speed-up, and the
+host transfers (`timings.host_transfers`: copies between the device and the
+host by the source file that asked for them; the same counts on both
+devices, the seconds of the device that ran) with their share of the GPU
+run and the file that moves the most bytes.
+
+SIZES (skipped with --no-sizes) runs four models on meshes of 10^5 to 10^6
+cells, where the GPU is full, for the speed-up of each path.
+
+The table of all runs goes to target/gpu-sweep/sweep_table.md and
+target/gpu-sweep/sweep_summary.json (for the gallery chart,
+`python3 -m tools.plot.gpu_sweep`). `--only WORDS` runs the builds and then
+only the steps whose name contains one of the words (comma separated).
+`--profile NAME` builds with another cargo profile (default `ci`). One line
+per step: PASS or FAIL with the numbers; the output of each step is kept in
+target/gpu-sweep/NN-step.log. The last line says whether every step passed;
+the exit status is 0 only then. It writes only below target/.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+from tools.check.gpu_same import fields, largest  # noqa: E402
+from tools.check.gpu_selected import QUERY, selected  # noqa: E402
+
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
+WORK = TARGET / "gpu-sweep"
+CASES = REPO / "examples" / "cases" / "flow"
+
+# largest CPU-GPU difference of a field relative to its range: steady runs of a few hundred
+# iterations and transient runs of a few dozen steps stay far below it; a run above it is a
+# fault of a device path (or a sensitive flow, which the line then names)
+LIMIT = 1e-6
+# transient multiphase, scale-resolving and reacting runs: rounding grows with the steps
+LIMIT_TRANSIENT = 1e-4
+# the all-speed shock flux switches per cell: where it flips, CPU and GPU differ as much as two
+# CPU runs with inputs one bit apart (stage AS5); the number is printed, not gated
+LIMIT_PRINTED = None
+
+
+def steps(n):
+    return ["--set", f"time.steps={n}"]
+
+
+def until(t):
+    return ["--set", f"time.end_time={t}", "--set", "output.fields_times=[]"]
+
+
+def iterations(n):
+    return ["--set", f"solver.max_iterations={n}"]
+
+
+# (model of the audit table, case, extra arguments, limit)
+PARITY = (
+    ("core: steady SIMPLEC", "cavity_re100", (), LIMIT),
+    ("core: transient PISO", "cylinder_re100_short", until(0.025), LIMIT),
+    ("RANS: k-omega SST", "channel_sst", iterations(500), LIMIT),
+    ("LES: sigma model, KEP", "les_taylor_green_re1600", until(1.0), LIMIT_TRANSIENT),
+    ("LES: dynamic procedure", "les_taylor_green_dynamic", until(1.0), LIMIT_TRANSIENT),
+    ("LES: RK3 scheme", "les_taylor_green_rk3", until(1.0), LIMIT_TRANSIENT),
+    ("LES: IDDES hybrid", "les_channel_iddes_re1000", until(1.0), LIMIT_TRANSIENT),
+    ("LES: synthetic inflow", "les_synthetic_inflow_box", until(0.4), LIMIT_TRANSIENT),
+    ("LES: wall model", "les_channel_wmles_re1000", until(1.0), LIMIT_TRANSIENT),
+    ("energy: natural convection", "natural_convection_cavity_ra1e5", iterations(500), LIMIT),
+    ("energy: CHT", "cht_heated_wall", iterations(500), LIMIT),
+    ("energy: periodic heat transfer", "channel_heated_periodic", iterations(500), LIMIT),
+    ("energy: water IF97", "steam_heated_duct", iterations(500), LIMIT),
+    ("porous: one temperature", "porous_darcy_block", iterations(500), LIMIT),
+    ("heat pipe: slab", "heat_pipe_flat_slab", iterations(300), LIMIT),
+    ("radiation: coupled CHT", "cht_concentric_pipes_radiation_periodic", iterations(200), LIMIT),
+    ("rotating: MRF", "taylor_couette_mrf", iterations(500), LIMIT),
+    ("rotating: sliding mesh", "taylor_couette_sliding", steps(20), LIMIT_TRANSIENT),
+    ("rotating: swirl in a wedge", "swirling_outflow_wedge", iterations(500), LIMIT),
+    ("immersed: Brinkman cylinder", "immersed_cylinder_re20", iterations(500), LIMIT),
+    ("all-speed: wedge Mach 2", "wedge_mach2", iterations(500), LIMIT_PRINTED),
+    ("all-speed: nozzle shock", "nozzle_shock", iterations(500), LIMIT_PRINTED),
+    ("species: coaxial jet", "species_coaxial_jet", iterations(500), LIMIT),
+    ("chemistry: laminar flame (JL4)", "flame_methane_air_jl4", steps(40), LIMIT_TRANSIENT),
+    ("VOF: dam break", "vof_dam_break", steps(80), LIMIT_TRANSIENT),
+    ("two-fluid: bubble column", "two_fluid_column", steps(40), LIMIT_TRANSIENT),
+    ("two-fluid: bubbly pipe", "bubbly_pipe_air_steam", steps(40), LIMIT_TRANSIENT),
+    ("two-fluid: flashing", "two_fluid_flashing_box", steps(40), LIMIT_TRANSIENT),
+    ("cavitation: venturi", "two_fluid_cavitation_venturi", steps(40), LIMIT_TRANSIENT),
+    ("boiling: Bartolomei pipe", "boiling_pipe_bartolomei_b5", steps(40), LIMIT_TRANSIENT),
+    ("fog: humid plume", "fog_humid_plume", until(0.04), LIMIT_TRANSIENT),
+    ("sprays: parcels in a duct", "spray_duct", until(0.1), LIMIT_TRANSIENT),
+)
+
+# (path of the audit, case, extra arguments): meshes where one GPU is full
+SIZES = (
+    ("size: core, 970k polyhedra", "cavity_poly3d_gpu", ()),
+    ("size: energy CHT, 240k", "cht_heated_wall",
+     ("--set", "mesh.generate.cells=[800,300,1]", *iterations(100))),
+    ("size: LES, 262k", "les_taylor_green_re1600",
+     ("--set", "mesh.generate.cells=[64,64,64]", *until(0.5))),
+    ("size: all-speed, 262k", "cavity_re100_compressible",
+     ("--set", "mesh.generate.cells=[512,512,1]", *iterations(100))),
+)
+
+results = []
+only = []
+SM = "70"
+GPU_NAME = "none (dry run on the CPU)"
+seconds_of = {}
+rows = []
+
+
+def run(command, env=None, cwd=REPO):
+    start = time.time()
+    full = dict(os.environ, **(env or {}))
+    done = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False, env=full)
+    return done.returncode, done.stdout, done.stderr, time.time() - start
+
+
+def step(name, command, judge, env=None, cwd=REPO, always=False):
+    """Run a command, let `judge(status, stdout, stderr)` say (passed, note), print one line."""
+    if only and not always and not any(word in name.lower() for word in only):
+        return None
+    number = len(results) + 1
+    print(f"  ...  {name}", end="\r", flush=True)
+    if "--out" in command:
+        # a run starts from an empty folder (files of an earlier run would end up in the file lists)
+        shutil.rmtree(command[command.index("--out") + 1], ignore_errors=True)
+    try:
+        status, out, err, seconds = run(command, env, cwd)
+    except FileNotFoundError as problem:
+        status, out, err, seconds = 127, "", str(problem), 0.0
+    log = WORK / f"{number:02d}-{re.sub('[^a-z0-9]+', '-', name.lower()).strip('-')}.log"
+    log.write_text("$ " + " ".join(map(str, command)) + f"\n[exit {status}]\n--- stdout\n{out}\n--- stderr\n{err}\n")
+    seconds_of[name] = seconds
+    try:
+        passed, note = judge(status, out, err)
+    except (KeyError, IndexError, TypeError, ValueError, OSError, AttributeError, ZeroDivisionError,
+            StopIteration) as problem:
+        passed, note = False, f"unexpected output ({type(problem).__name__}: {problem})"
+    results.append((name, passed, log))
+    mark = "PASS" if passed else "FAIL"
+    tail = "" if passed else f"   -> {log.relative_to(REPO) if log.is_relative_to(REPO) else log}"
+    print(f"{mark}  {name:<52} {note}  [{seconds:.0f} s]{tail}", flush=True)
+    return passed
+
+
+def last_line(text):
+    return ((text.strip().splitlines() or ["no output"])[-1])[:110]
+
+
+def exit_ok(what):
+    def judge(status, out, err):
+        return status == 0, what if status == 0 else last_line(err or out)
+
+    return judge
+
+
+def gpu_found(status, out, err):
+    global SM, GPU_NAME
+    if status != 0:
+        return False, "no NVIDIA GPU or driver: " + last_line(err or out)
+    name, cc, note = selected(out)
+    GPU_NAME = name
+    SM = cc.replace(".", "")
+    ok = int(SM) >= 70
+    return ok, f"{name}, compute capability {cc} ({note})" + ("" if ok else "; 7.0 or newer needed")
+
+
+def flow_command(binary, case, outdir, backend, extra=()):
+    # (every run writes its field file: some cases switch it off)
+    return [str(binary), "flow", str(CASES / f"{case}.toml"), "--backend", backend, "--ranks", "1",
+            "--out", str(outdir), "--set", "output.vtkhdf=true", *extra]
+
+
+def profile(folder):
+    """ns per cell and iteration (or step), cells, and the host transfers of a run's last solve:
+    (ns, cells, transfers) with transfers = (seconds, MB, copies, largest file)."""
+    s = json.loads((Path(folder) / "flow.json").read_text())["solves"][-1]
+    tr = s.get("transient") or {}
+    ns = float(tr.get("ns_per_cell_step") or s.get("ns_per_cell_iteration") or 0.0)
+    book = (s.get("timings") or {}).get("host_transfers") or {}
+    secs = sum(r["seconds"] for r in book.values())
+    mb = sum(r["bytes_down"] + r["bytes_up"] for r in book.values()) / 1e6
+    copies = sum(r["downloads"] + r["uploads"] for r in book.values())
+    # the line that moves the most bytes, as file:line
+    lines = [(f"{k.rsplit('/', 1)[-1]}:{line}", r["bytes_down"] + r["bytes_up"])
+             for k, f in book.items() for line, r in (f.get("lines") or {}).items()]
+    top = max(lines, key=lambda x: x[1], default=("-", 0))[0]
+    return ns, int(s.get("cells") or 0), (secs, mb, copies, top), book
+
+
+def iterations_of(folder):
+    """The steps of a transient run, else the outer iterations, of the last solve."""
+    s = json.loads((Path(folder) / "flow.json").read_text())["solves"][-1]
+    return int((s.get("transient") or {}).get("steps") or s.get("iterations") or 0)
+
+
+def state(folder):
+    """The cell fields to compare: those of the last field file, or, for a case that writes
+    none, the cell arrays of its end restart file (the multigrid arrays left out)."""
+    import h5py
+    import numpy as np
+
+    folder = Path(folder)
+    if (folder / "fields.vtkhdf").is_file():
+        return fields(folder)
+    out = {}
+    with h5py.File(folder / "restart.h5", "r") as f:
+        n = f["cell_id"].shape[0]
+        for k in f:
+            d = f[k]
+            if (isinstance(d, h5py.Dataset) and d.dtype.kind == "f" and d.shape == (n,)
+                    and not k.startswith(("multigrid", "amg"))):
+                out[k] = np.asarray(d[()], dtype=float)
+    return out
+
+
+def ran(folder):
+    """A run that wrote its result (exit 2: a case check of the shortened run failed)."""
+    def judge(status, out, err):
+        if status not in (0, 2) or not (Path(folder) / "flow.json").is_file():
+            return False, last_line(err or out)
+        ns, cells, (_, mb, copies, top), _ = profile(folder)
+        note = f"{cells} cells, {ns:.0f} ns, transfers {copies} ({mb:.1f} MB, top {top})"
+        return True, note + (" (a case check failed)" if status == 2 else "")
+
+    return judge
+
+
+def compared(model, case, a, b, limit, side):
+    """CPU against GPU: the field difference against `limit`, the profile of both runs."""
+    def judge(status, out, err):
+        d, name = largest(state(a), state(b))
+        ns_a, cells, _, _ = profile(a)
+        ns_b, _, (secs, mb, copies, top), book = profile(b)
+        wall = seconds_of.get(f"{model}: {side.upper()}", 0.0)
+        share = secs / wall if wall > 0 else 0.0
+        speed = ns_a / ns_b if ns_b > 0 else 0.0
+        its = iterations_of(b)
+        # whole cell fields (one f64 per cell) copied per iteration or step
+        per = mb * 1e6 / 8.0 / (cells * its) if cells and its else 0.0
+        rows.append({
+            "model": model, "case": case, "cells": cells, "ns_cpu": round(ns_a), "ns_gpu": round(ns_b),
+            "speed_up": round(speed, 2), "difference": d, "field": name, "limit": limit,
+            "transfer_seconds": round(secs, 3), "transfer_share": round(share, 4),
+            "transfer_mb": round(mb, 2), "copies": copies, "top_file": top,
+            "iterations": its, "fields_per_iteration": round(per, 2),
+            "files": {k: {"mb": round((r["bytes_down"] + r["bytes_up"]) / 1e6, 3), "s": round(r["seconds"], 4),
+                          "lines": dict(sorted(((line, round((x["bytes_down"] + x["bytes_up"]) / 1e6, 3))
+                                               for line, x in (r.get("lines") or {}).items()),
+                                              key=lambda kv: -kv[1])[:5])}
+                      for k, r in sorted(book.items())},
+        })
+        ok = limit is None or d <= limit
+        gate = "printed only" if limit is None else f"limit {limit:.0e}"
+        return ok, (f"{d:.1e} of the range ({name or 'all fields'}, {gate}); {speed:.2f}x, transfers "
+                    f"{100 * share:.1f} % of the run, {per:.1f} fields per iteration, top {top}")
+
+    return [sys.executable, "-c", "pass"], judge
+
+
+def modules_or_venv():
+    """h5py and numpy for the comparisons: where they are missing and pip refuses to install
+    into the system Python (Debian, Ubuntu: externally managed), make a virtual environment
+    below target/ and start this script again with its Python."""
+    if subprocess.run([sys.executable, "-c", "import h5py, numpy"], capture_output=True, check=False).returncode == 0:
+        return
+    venv = WORK / "venv"
+    python = venv / "bin" / "python"
+    print(f"h5py or numpy missing: making the virtual environment {venv}", flush=True)
+    WORK.mkdir(parents=True, exist_ok=True)
+    for command in ([sys.executable, "-m", "venv", str(venv)], [str(python), "-m", "pip", "install", "-q", "h5py", "numpy"]):
+        done = subprocess.run(command, capture_output=True, text=True, check=False)
+        if done.returncode != 0:
+            print(f"FAIL  python modules h5py, numpy    {last_line(done.stderr or done.stdout)}\n"
+                  "      (on Debian or Ubuntu: sudo apt install python3-venv, or python3-h5py python3-numpy)")
+            sys.exit(1)
+    os.execv(str(python), [str(python), *sys.argv])
+
+
+def pair(binary, model, case, extra, limit, side, sized=False):
+    where = WORK / ("sizes" if sized else "parity") / case
+    a = step(f"{model}: CPU", flow_command(binary, case, where / "cpu", "cpu", extra), ran(where / "cpu"))
+    # (the folder of the second run is "gpu" also in a dry run on the CPU)
+    b = step(f"{model}: {side.upper()}", flow_command(binary, case, where / "gpu", side, extra), ran(where / "gpu"))
+    if a and b:
+        command, judge = compared(model, case, where / "cpu", where / "gpu", limit, side)
+        step(f"{model}: CPU = {side.upper()}", command, judge)
+
+
+def table(side):
+    lines = [f"# GPU sweep ({GPU_NAME}, backend {side})", "",
+             "| Model | Case | Cells | CPU ns | GPU ns | Speed-up | CPU-GPU difference | Transfers (share of run) | Fields copied per iteration | Top line |",
+             "|---|---|---:|---:|---:|---:|---|---:|---:|---|"]
+    for r in rows:
+        gate = "printed" if r["limit"] is None else f"≤ {r['limit']:.0e}"
+        lines.append(f"| {r['model']} | {r['case']} | {r['cells']} | {r['ns_cpu']} | {r['ns_gpu']} | "
+                     f"{r['speed_up']:.2f}x | {r['difference']:.1e} ({gate}) | {100 * r['transfer_share']:.1f} % | "
+                     f"{r['fields_per_iteration']:.1f} | {r['top_file']} |")
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    modules_or_venv()
+    if "--only" in sys.argv:
+        only.extend(w.strip().lower() for w in sys.argv[sys.argv.index("--only") + 1].split(",") if w.strip())
+    profile_name = sys.argv[sys.argv.index("--profile") + 1] if "--profile" in sys.argv else "ci"
+    cpu_only = "--cpu-only" in sys.argv
+    side = "cpu" if cpu_only else "cuda"
+    feats = [] if cpu_only else ["--features", "cuda"]
+    WORK.mkdir(parents=True, exist_ok=True)
+    print("GPU parity and profile sweep (G0)" + (" - dry run on the CPU" if cpu_only else ""))
+    binary = TARGET / profile_name / "foehn"
+
+    if not cpu_only:
+        if not step("GPU found", QUERY, gpu_found, always=True):
+            return finish(side)
+        if step("PTX kernels", [sys.executable, "gpu/ptx-kernels/build.py", f"sm_{SM}"],
+                exit_ok(f"built for sm_{SM}"), always=True):
+            step("R10 PTX check", [sys.executable, "-m", "tools.check.kernels"], exit_ok("R10 holds"), always=True)
+    step("python modules h5py, numpy", [sys.executable, "-c", "import h5py, numpy"],
+         exit_ok("present"), always=True)
+    if not step("build foehn" + ("" if cpu_only else " with cuda"),
+                ["cargo", "build", "--locked", "--profile", profile_name, "-p", "foehncraft-cli", *feats],
+                exit_ok(f"{binary.relative_to(REPO) if binary.is_relative_to(REPO) else binary}"), always=True):
+        return finish(side)
+
+    for model, case, extra, limit in PARITY:
+        pair(binary, model, case, list(extra), limit, side)
+    if "--no-sizes" not in sys.argv:
+        for model, case, extra in SIZES:
+            pair(binary, model, case, list(extra), LIMIT_PRINTED, side, sized=True)
+
+    if rows:
+        (WORK / "sweep_summary.json").write_text(json.dumps(
+            {"backend": side, "gpu": GPU_NAME, "rows": rows}, indent=1))
+        (WORK / "sweep_table.md").write_text(table(side))
+        # the table on the terminal too: pasting the output is enough for the chart
+        # (`python3 -m tools.plot.gpu_sweep OUT table.md` reads it)
+        print("\n" + table(side))
+    return finish(side)
+
+
+def finish(side):
+    failed = [name for name, ok, _ in results if not ok]
+    if failed:
+        print(f"{len(failed)} OF {len(results)} STEPS FAILED: " + ", ".join(failed))
+        return 1
+    print(f"ALL {len(results)} STEPS PASSED" + (" (only the chosen steps)" if only else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1952,6 +1952,14 @@
    "range": {}
   },
   {
+   "id": "backend.host-transfers",
+   "title": "Host transfers of the flow device by source file, and the GPU parity and profile sweep (GPU plan G0)",
+   "grade": "verified",
+   "why": [],
+   "gaps": [],
+   "range": {}
+  },
+  {
    "id": "interface.python",
    "title": "Python package foehncraft (cases, runs, studies)",
    "grade": "verified",
