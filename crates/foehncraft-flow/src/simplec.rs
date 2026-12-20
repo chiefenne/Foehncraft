@@ -4835,6 +4835,22 @@ impl Flow {
         }
     }
 
+    /// [`Flow::fluid_temperature`] of the cells `cells` alone, in their
+    /// order: only these values cross to the host (GPU plan G1b).
+    pub(crate) fn fluid_temperature_at(&mut self, cells: &[u32]) -> Result<Option<Vec<f64>>> {
+        if let Some(c) = self.cht.as_deref_mut() {
+            let Some(phi) = c.fe.scalars.as_ref().and_then(|s| s.energy_phi()) else {
+                return Ok(None);
+            };
+            let idx: Vec<u32> = cells.iter().map(|&i| c.view.cell[i as usize]).collect();
+            return Ok(Some(c.fe.dev.gather(phi, &idx)?));
+        }
+        match self.scalars.as_ref().and_then(|s| s.energy_phi()) {
+            Some(phi) => Ok(Some(self.dev.gather(phi, cells)?)),
+            None => Ok(None),
+        }
+    }
+
     /// The fluid temperature per cell of the flow's cells: that of its own
     /// energy equation, or in a conjugate case of the energy view's.
     pub fn fluid_temperature(&mut self) -> Result<Option<Vec<f64>>> {

@@ -2305,21 +2305,54 @@ impl Flow {
         {
             return Ok(());
         }
-        let Some(t) = self.fluid_temperature()? else {
+        // the loop below reads the cells and faces of these boundaries
+        // alone: only their values cross to the host (GPU plan G1b; the
+        // whole fields before), in place in arrays of the full length
+        let (cells, faces) = {
+            let d = &self.disc;
+            let ni = d.n_interior;
+            let mut cells = Vec::new();
+            let mut faces = Vec::new();
+            for e in &st.edges {
+                if matches!(e.kind, EdgeKind::VelocityInlet { .. }) {
+                    continue;
+                }
+                for fb in e.faces.clone() {
+                    cells.push(d.owner[ni + fb]);
+                    faces.push((ni + fb) as u32);
+                }
+            }
+            (cells, faces)
+        };
+        let Some(t_at) = self.fluid_temperature_at(&cells)? else {
             return Ok(());
         };
+        let (nc, nf) = (self.disc.n_cells, self.disc.n_faces);
+        let spread = |n: usize, idx: &[u32], v: Vec<f64>| {
+            let mut full = vec![f64::NAN; n];
+            for (&i, x) in idx.iter().zip(v) {
+                full[i as usize] = x;
+            }
+            full
+        };
+        let t = spread(nc, &cells, t_at);
         let f = self.f;
         let mut pb = self.dev.download(f.pb)?;
-        let p = self.dev.download(f.p)?;
-        let m = self.dev.download(f.mass_flux)?;
-        let mut get = |b: crate::device::Buf3| -> Result<[Vec<f64>; 3]> {
+        let p = spread(nc, &cells, self.dev.gather(f.p, &cells)?);
+        let m = spread(nf, &faces, self.dev.gather(f.mass_flux, &faces)?);
+        let mut at_cells = |b: crate::device::Buf3| -> Result<[Vec<f64>; 3]> {
             Ok([
-                self.dev.download(b.x)?,
-                self.dev.download(b.y)?,
-                self.dev.download(b.z)?,
+                spread(nc, &cells, self.dev.gather(b.x, &cells)?),
+                spread(nc, &cells, self.dev.gather(b.y, &cells)?),
+                spread(nc, &cells, self.dev.gather(b.z, &cells)?),
             ])
         };
-        let (u, gp, mut ub) = (get(f.u)?, get(f.grad_p)?, get(f.ub)?);
+        let (u, gp) = (at_cells(f.u)?, at_cells(f.grad_p)?);
+        let mut ub = [
+            self.dev.download(f.ub.x)?,
+            self.dev.download(f.ub.y)?,
+            self.dev.download(f.ub.z)?,
+        ];
         let dt = self.density_time.map(|(_, dt)| dt);
         let (Some(st), Some(den)) = (self.compressible.as_deref_mut(), self.density.as_deref())
         else {

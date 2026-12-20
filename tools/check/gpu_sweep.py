@@ -31,7 +31,7 @@ host by the source file that asked for them; the same counts on both
 devices, the seconds of the device that ran) with their share of the GPU
 run and the file that moves the most bytes.
 
-SIZES (skipped with --no-sizes) runs four models on meshes of 10^5 to 10^6
+SIZES (skipped with --no-sizes) runs five models on meshes of 10^5 to 10^6
 cells, where the GPU is full, for the speed-up of each path.
 
 The table of all runs goes to target/gpu-sweep/sweep_table.md and
@@ -129,6 +129,11 @@ PARITY = (
     ("immersed: Brinkman cylinder", "immersed_cylinder_re20", iterations(500), LIMIT),
     ("all-speed: wedge Mach 2", "wedge_mach2", iterations(500), LIMIT_PRINTED),
     ("all-speed: nozzle shock", "nozzle_shock", iterations(500), LIMIT_PRINTED),
+    # (G1b: the all-speed terms of the pressure correction on the device)
+    ("all-speed: Sod shock tube", "shock_tube_sod", steps(40), LIMIT_PRINTED),
+    ("all-speed: hydrogen-air shock tube", "hydrogen_shock_tube", steps(40), LIMIT_PRINTED),
+    ("all-speed: sound burst in a box", "sound_burst_box", steps(20), LIMIT_TRANSIENT),
+    ("all-speed: Sajben diffuser, SST", "sajben_diffuser", iterations(300), LIMIT_PRINTED),
     ("species: coaxial jet", "species_coaxial_jet", iterations(500), LIMIT),
     ("chemistry: laminar flame (JL4)", "flame_methane_air_jl4", steps(40), LIMIT_TRANSIENT),
     ("VOF: dam break", "vof_dam_break", steps(80), LIMIT_TRANSIENT),
@@ -150,6 +155,8 @@ SIZES = (
      ("--set", "mesh.generate.cells=[64,64,64]", *until(0.5))),
     ("size: all-speed, 262k", "cavity_re100_compressible",
      ("--set", "mesh.generate.cells=[512,512,1]", *iterations(100))),
+    ("size: all-speed transient, 246k", "sound_burst_box",
+     ("--set", "mesh.generate.cells=[640,384,1]", "--set", "time.time_step=1.25e-6", *steps(10))),
 )
 
 results = []
