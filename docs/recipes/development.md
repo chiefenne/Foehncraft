@@ -47,9 +47,7 @@ cargo test -p foehncraft-mesh --no-default-features      # without HDF5 and METI
 cargo test -p foehncraft-fv --no-default-features
 python3 gpu/ptx-kernels/build.py && python3 -m tools.check.kernels     # PTX, and R10: no atomics, no f32, no FMA
 cargo build --profile ci -p foehncraft-cli
-for s in linux-1 linux-2 linux-3; do                    # add "long" for the cylinder at Re 100
-  python3 -m tools.check.ci_cases "$s" target/ci/foehn || break
-done
+python3 -m tools.check.ci_cases linux target/ci/foehn   # every PR case; "long" for the long ones, "linux-2" for one CI part
 pip install -r tools/requirements-ci.txt
 python3 -m tools.check.vtkhdf output/*/mesh.vtkhdf output/*/fields.vtkhdf output/*/*/fields.vtkhdf
 ```
@@ -70,7 +68,7 @@ only 5 macOS jobs at once per account):
   `assets/` or `LICENSE` change.
 - **Main** (every push to main whose change is not docs-only): what the
   gate did not run: tests and quick cases on macOS and Windows, MPI on
-  macOS, the long cases (cylinder at Re 100) and the tests with debug
+  macOS, the long cases (in four jobs) and the tests with debug
   assertions on Linux (a job of its own, profile `ci-debug`: debug
   assertions and overflow checks at opt-level 1). A newer merge cancels the older main run; with squash merges the
   newer commit contains the older one. When `Cargo.lock` or the toolchain
@@ -93,8 +91,28 @@ build; the tests take about 30 CPU minutes. The job without HDF5 and METIS
 runs its three crates in one nextest pool too. Locally
 `cargo test --workspace --profile ci` runs the same tests;
 `cargo nextest run --workspace --cargo-profile ci` runs them as CI does.
-The three Linux case sets are balanced on their run times (about 8 minutes
-each, `tools/check/ci_cases.py`).
+The case catalogue has two Linux pools in `tools/check/ci_cases.py`:
+`linux` (every pull request, in the three jobs `linux-1` to `linux-3`) and
+`long` (main, nightly, full tier, in the four jobs `long-1` to `long-4`).
+A new case goes into one of the two pools; nobody picks its job. The script
+deals the steps of a pool out to its jobs by their measured times on the
+Linux runner (`tools/check/ci_case_times.json`): the longest first, each to
+the job with the least time so far, and a case without a time counts one
+minute. A flow that reads the output of another step (a flamelet table)
+runs in the same job, after it. `python3 -m tools.check.ci_cases --check`
+prints the minutes of each job (2026-12-19: about 31 minutes per PR job,
+69 per long job) and fails when a job of `ci.yml` and the parts of the
+script disagree. When cases were added or got slower, refresh the times
+from the logs of the case jobs, or from the `ci_case_times-<part>.json`
+files in their `case-reports` artifacts:
+
+```
+python3 -m tools.check.ci_cases --record-times logs/*.txt   # or case-reports-*/ci_case_times-*.json
+```
+
+The Linux test job sets `CARGO_BUILD_JOBS=2` (memory) only after the
+rust-cache step: the cache key includes every `CARGO_*` variable, so with it
+set earlier the job never found the cache that main writes.
 
 The MPI job builds all its example programs in one `cargo build` with the
 `ci` profile, so that the crates are compiled once with one feature set.
