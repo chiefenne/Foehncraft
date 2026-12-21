@@ -567,8 +567,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   closes exactly. Checked against the exact solution of a plane slab with
   isotropic scattering between black walls (seven cases, optical
   thickness up to 4, within three standard deviations), bitwise the same
-  on 1 to 4 ranks, bitwise the old call without particles; CPU threads
-  only. The fog droplets of `[fog.optics]` are its first user
+  on 1 to 4 ranks, bitwise the old call without particles; on a device the
+  bits of the CPU threads (GPU plan G5). The fog droplets of `[fog.optics]`
+  are its first user
   ([gallery 407z](gallery/fog.md#fog-optics)).
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element
   solver for reed valves and other parts the flow moves (L53):
@@ -833,6 +834,18 @@ validated range, one mesh only, …) in its report and its JSON result.
   properties that follow T keep the host loop. RTX 2080, same card before
   and after: the 262k cavity 2.73x to 2.80x, copies 13.8 to 10.1 % of the
   GPU run ([gallery 442](gallery/benchmarks.md#gpu-g2)).
+  Coupled radiation on the device (GPU plan G5): with a GPU backend the
+  radiation coupling keeps one device for its radiation mesh and moves the
+  Monte Carlo bundles of every call on it, for grey gases, the weighted
+  sum of grey gases, FSCK and SLW tables and the scattering fog, in
+  conjugate cases and on the flow's own mesh; before, a GPU run moved them
+  on the CPU threads and a device refused scattering. `[radiation] device`
+  chooses `auto`, `cpu` or `cpu-device-path` (the data path of the GPU on
+  the CPU threads); `result.json` → `radiation.device` books launches,
+  seconds and bytes. The tallies are whole quanta, so seven cases give
+  the bits of the run on the threads; the emission of the bundles stays
+  on the host (4 to 15 % of a call in the CPU dry run). No GPU timing yet
+  ([gallery 447](gallery/benchmarks.md#gpu-g5)).
   The LES add-ons on the device (GPU plan G6): the shear-layer-adapted
   length and the shielded blend of the hybrid RANS-LES models, the
   fluctuations of a synthetic inflow (both methods) and the wall model
