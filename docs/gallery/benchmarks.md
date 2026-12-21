@@ -20,6 +20,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 442 | [The energy assembly on the device](#gpu-g2) | GPU plan G2 | ṁ c_p and μ c_p as device products, the face conductivity kept on the device: 5 to 51 % fewer copies, results bit for bit the same |
 | 449 | [The LES add-ons on the device](#gpu-g6) | GPU plan G6 | hybrid length and blend, synthetic inflow and wall model as kernel entries, the thermal wall model by gather and scatter: wall model 50.5 to 29.6 fields per step, shielded σ 112.4 to 42.2, results bit for bit the same |
 | 445 | [The chemistry of the cells on the GPU: a pressure and a forcing per cell](#gpu-g7) | GPU plan G7 | the stiff reactor of the all-speed form and balanced splitting run on the GPU (CMP001 and CHM003 lifted), one kernel body with the CPU; the flamelet table stays on the host by measurement |
+| 451 | [The copies of a spray run: gas for the parcels, values at spray cells](#gpu-g8) | GPU plan G8 | the parcel passes take velocity, gradients and turbulence only, lag and closing step gather the spray cells, the source rows are scattered: 44 to 79 % fewer copies, results bit for bit the same; the share of a run spent in the parcel passes in the run-time table |
 
 ---
 
@@ -854,5 +855,95 @@ Not in G7: the state of the reacting cells still goes from the flow's
 device through the host to the chemistry's device each step (a second
 CUDA context; one device for both is the next saving for big mechanisms),
 and a block of threads per cell for mechanisms with many species.
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+<a id="gpu-g8"></a>
+## 451. The copies of a spray run: gas for the parcels, values at spray cells
+
+<img src="../figures/gallery/gpu_g8_spray_copies.png" alt="Cell fields copied between device and host per time step, before and after: evaporating spray 2380.7 to 1052.5, ECN Spray G 972.5 to 489.2, two-way heat 819.6 to 232.0, two-way momentum 470.1 to 97.1, KH-RT breakup 313.1 to 75.7" width="800" height="346">
+
+The parcels of a spray are tracked on the host on every backend: on a GPU
+the gas goes to the host for each parcel pass and the sources of the drops
+come back. The sweep of [431](#gpu-sweep) had one spray model (one-way
+parcels in a duct), and the run-time table did not show the time of the
+parcels at all. Measured first (GPU plan G8, 15 spray and fog cases,
+30 to 60 steps, CPU dry run):
+
+- A spray with two-way coupling copied 330 to 2700 whole cell fields per
+  time step, where a plain transient run copies about 30. About half of
+  it was the whole host state of the flow (velocity, pressure, both
+  gradients, fluxes, boundary values), built twice per parcel pass and
+  once more per step without a reader; the momentum sources downloaded
+  twelve fields and uploaded nine per assembly to change the rows of the
+  few cells that hold drops.
+- The parcel passes take 2 to 55 % of the wall time of a CPU run (ECN
+  chamber 55 %, heptane evaporation 42 %, evaporating spray 23 %, two-way
+  jet 11 to 19 %, Spray G in its first 20 steps 2 %). On a GPU, where the
+  flow is several times faster, this share grows accordingly: it is the
+  part of a spray run a GPU does not speed up yet.
+
+This step takes the copies (the parcels themselves stay on the host, see
+below):
+
+- **Gas for the passes**: velocity, its gradient and the two turbulence
+  variables only (the mass flux when a vapour inflow needs it); no
+  pressure, pressure gradient or boundary values. One download per pass.
+- **Coupling lag and closing step** read velocity, temperature and vapour
+  fraction at the cells that hold sources (`gather_many`: an index list
+  and the packed values cross, not the fields).
+- **Momentum, species and turbulence rows** of the spray: the device
+  copies or clears the source buffers, the host gathers the rows of the
+  spray cells, applies the same arithmetic and scatters them back
+  (`scatter_many`). Two new kernel entries, `pick_at` and `put_at`, with
+  index lists in reusable buffers (the lists change every pass, so they
+  are not cached like those of `gather`).
+- **Run-time table**: four spray rows (gas for the parcels, parcel passes,
+  sources and lag, closing step and output), so the host share of a spray
+  run can be read from every `flow.json` and log.
+
+The results stay the same bit for bit: 15 cases (one-way, two-way
+momentum and heat, dispersion, evaporation, condensation, breakup,
+distortion, ECN Spray A chamber and Spray G, heptane, both dryers, the
+device injector, the fog plume) compared array by array with the build
+before the change. The copies per step (the five models of the chart
+from the sweep, the others from the comparison runs):
+
+| Case | Before | After |
+|---|---:|---:|
+| `spray_two_way` (momentum) | 470 | 97 |
+| `spray_breakup` (KH-RT) | 313 | 76 |
+| `spray_dispersion` | 358 | 89 |
+| `spray_cooling` (heat) | 820 | 232 |
+| `spray_a_distortion` | 501 | 190 |
+| `spray_heptane_evaporation` | 894 | 360 |
+| `spray_g_g1` (ECN Spray G) | 973 | 489 |
+| `spray_chamber_ecn` | 1496 | 645 |
+| `spray_evaporation` | 2381 | 1053 |
+| `spray_condensation` | 2678 | 1487 |
+| `spray_sugar_flash_dryer` | 1423 | 760 |
+| `spray_duct`, `spray_multihole_device` (one-way) | 107, 51 | the same |
+
+What an evaporating spray still copies is no longer the spray: the
+mixture properties of the species and energy equations (`scalar.rs`:
+mixture density, diffusivities, h_s(T, Y) and the species fluxes) are
+computed on the host in every run with species; the fog plume without a
+single parcel copies 1645 fields per step. Of the spray itself remain the
+gas per pass (12 to 16 fields), the mass source of evaporation and whole
+temperature and vapour fields for the heat and mass exchange.
+
+Not in this step: the parcels on the device. Tracking, drag, heat and
+evaporation, breakup, wall interaction and collisions of each pass run on
+the CPU threads beside the GPU flow; their kernels are single source
+(`walk`, `particle`, `evaporation`, `breakup`, `distortion`,
+`wet_particle`), the pass that strings them together with its records,
+children and exact sums per cell is not a device entry yet.
+
+| | |
+|---|---|
+| Cases | the sweep models of the chart ([recipe 451](../recipes/gpu.md#gpu-g8-check)): `spray_two_way`, `spray_cooling`, `spray_evaporation`, `spray_breakup`, `spray_g_g1` (40 or 20 steps), two models with many parcels per cell that were added after the chart (`spray_chamber_ecn`: 1618 to 702 fields per step, 45 % of the CPU run in the parcel passes; `spray_a_distortion`: 442 to 173, 18 %) and two sizes (`spray_two_way` at 288k cells, `spray_breakup` at 205k); 15 cases in the bitwise comparison (30 to 60 steps) |
+| Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only sprays`: all steps passed, before (`--binary` of main 8ca5f38) and after; test `host_transfers.rs::a_two_way_spray_copies_the_gas_of_its_parcels_only` (two-way jet, 20 steps: 100.1 cell fields per step over all files, bound 150; 37.9 from the spray module, bound 60); the six sweep runs bit for bit those of the main build (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only sprays` |
+| GPU run | not yet: the numbers above are CPU dry runs (the counts are the same on every device). The sweep prints, per spray model, the share of the GPU run spent in the parcel passes on the host |
+| Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the build before the change) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

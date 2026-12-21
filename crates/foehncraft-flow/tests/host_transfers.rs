@@ -355,3 +355,48 @@ fn synthetic_inflow_copies_only_its_inlet() {
         "the synthetic inflow copied {fields:.3} cell fields per step"
     );
 }
+
+/// GPU plan G8: a two-way coupled spray reads the gas for its parcel
+/// passes as the few fields the parcels see (velocity, its gradient, k and
+/// ω), the coupling lag and the closing step gather the gas at the spray
+/// cells, and the momentum sources go to their rows on the device. Before,
+/// every pass copied the whole host state twice and every momentum
+/// assembly moved 21 whole fields: 468 cell fields per time step on this
+/// room, 98 after.
+#[test]
+fn a_two_way_spray_copies_the_gas_of_its_parcels_only() {
+    let mut c = case("spray_two_way.toml", 0, 1);
+    c.time.as_mut().unwrap().steps = Some(20);
+    let r = run_case(&c, "spray_two_way");
+    let steps = r.solves[0].transient.as_ref().unwrap().steps as u64;
+    let cells = r.solves[0].cells as u64;
+    let book = &r.solves[0].timings.host_transfers;
+    let per_step = |bytes: u64| bytes as f64 / (8 * cells * steps) as f64;
+    let all = per_step(
+        book.values()
+            .map(|t| t.total.bytes_down + t.total.bytes_up)
+            .sum(),
+    );
+    let spray = per_step(
+        book.iter()
+            .filter(|(file, _)| file.ends_with("spray.rs"))
+            .map(|(_, t)| t.total.bytes_down + t.total.bytes_up)
+            .sum(),
+    );
+    eprintln!("all files: {all:.1} cell fields per step, spray.rs: {spray:.1}");
+    assert_eq!(steps, 20);
+    assert!(
+        all < 150.0,
+        "the two-way spray copied {all:.1} cell fields per step ({steps} steps, {cells} cells)"
+    );
+    // the passes: 12 fields of the velocity and its gradient and the two of
+    // the turbulence model per pass, at most 3 passes per step, and the
+    // values of the spray cells
+    assert!(
+        spray < 60.0,
+        "spray.rs copied {spray:.1} cell fields per step"
+    );
+    // the spray rows of the run-time table: the parcel passes were timed
+    let s = r.solves[0].timings.spray;
+    assert!(s.parcels > 0.0 && s.gas > 0.0 && s.closing > 0.0, "{s:?}");
+}

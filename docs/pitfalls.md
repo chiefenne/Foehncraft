@@ -2149,3 +2149,23 @@ Found in GPU plan G1b (the all-speed terms as kernel entries, #435):
   buffer and fall back to the full upload when another part of the
   solver has uploaded in between (`Flow::ub_uploads`), and after every
   rebuild of the solver.
+
+Found in GPU plan G8 (the copies of a spray run, #451):
+
+- **A whole host state for one field.** `Flow::state()` downloads every
+  field of the flow with its gradients and boundary values (several
+  dozen cell fields); a reader that needs the velocity at a few cells, or a state
+  that is built "for later" and dropped, costs as much as the rest of the
+  step. Half of the copies of a two-way spray were three such states per
+  pass and step. Download the fields a reader uses, or gather its cells.
+- **`gather` keeps its index lists.** The device `gather` (G1a) caches the
+  uploaded index list by content, which is right for the fixed faces of a
+  boundary and a leak for a list that changes every call (the cells that
+  hold drops). For those use `gather_many` and `scatter_many`: one index
+  buffer reused by size, several fields per call, and a whole-field copy
+  when the list is longer than half the field.
+- **A share of a small run is not the share of a large one.** The parcel
+  passes take 19 % of the two-way jet at 4500 cells and 0.2 % at 288k
+  cells with the same injector: the parcels do not grow with the mesh.
+  Judge a host part by parcels per cell of the cases that matter (an
+  engine spray chamber: 55 %), not by one case.

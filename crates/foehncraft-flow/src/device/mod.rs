@@ -1781,6 +1781,33 @@ pub trait FlowDevice {
         }
         self.upload(b, &all)
     }
+    /// The values of each of `bufs` at the indices `idx`, a list that may
+    /// change with every call (the cells of a spray, GPU plan G8): one
+    /// result per buffer, in the order of `idx`. Unlike
+    /// [`gather`](Self::gather) the list is not kept on the device.
+    #[track_caller]
+    fn gather_many(&mut self, bufs: &[Buf], idx: &[u32]) -> Result<Vec<Vec<f64>>> {
+        let mut out = Vec::with_capacity(bufs.len());
+        for &b in bufs {
+            let v = self.download(b)?;
+            out.push(idx.iter().map(|&i| v[i as usize]).collect());
+        }
+        Ok(out)
+    }
+    /// Entry `idx[k]` of `bufs[i]` = `values[i][k]`, the reverse of
+    /// [`gather_many`](Self::gather_many); the indices are distinct and
+    /// the other entries keep their values.
+    #[track_caller]
+    fn scatter_many(&mut self, bufs: &[Buf], idx: &[u32], values: &[Vec<f64>]) -> Result<()> {
+        for (&b, x) in bufs.iter().zip(values) {
+            let mut v = self.download(b)?;
+            for (&i, &xi) in idx.iter().zip(x) {
+                v[i as usize] = xi;
+            }
+            self.upload(b, &v)?;
+        }
+        Ok(())
+    }
     /// b −= s.
     fn subtract(&mut self, b: Buf, s: f64) -> Result<()>;
     /// `b[i] *= s`.
