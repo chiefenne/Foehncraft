@@ -22,6 +22,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 449 | [Check the LES add-ons on the GPU: same bits, fewer copies](#gpu-g6-check) |
 | 445 | [Run stiff chemistry on the GPU: all-speed reactors and balanced splitting](#gpu-g7-check) |
 | 451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](#gpu-g8-check) |
+| 455 | [Check the parcel kernel of a spray: same bits as the host tracker, the parcels on the device](#gpu-g8-parcels-check) |
 
 ---
 
@@ -742,5 +743,65 @@ sweep runs with the sweep script of the current checkout, so models added
 to the sweep later are measured before the change too. Evaporating sprays
 still copy several hundred fields per step through the mixture properties
 of the species and energy equations, as every run with species does.
+
+[↑ back to top](#gpu-runs)
+
+<a id="gpu-g8-parcels-check"></a>
+
+## 455. Check the parcel kernel of a spray: same bits as the host tracker, the parcels on the device
+
+The parcels of a spray with sphere drag, without evaporation, breakup,
+dispersion, wet solids or datum surfaces are tracked by a single-source
+kernel that runs as an entry of the flow device
+([gallery 455](../gallery/benchmarks.md#gpu-g8-parcels)); every other
+spray, and every parcel the kernel gives back, takes the tracker of the
+host. Whether a run used it is in its run-time table (`foehn log`) and in
+`timings.spray` of `flow.json`:
+
+```
+parcel tracks by the kernel: 87840 of 87840 (87840 on the flow device)
+```
+
+`tracks` counts a parcel in a pass, `kernel_tracks` those the kernel
+followed, `device_tracks` those that ran as an entry of the flow device
+(the gas stayed there). To run a case with the host tracker only, for a
+comparison, set `FOEHN_HOST_PARCELS=1` in the environment: the fields are
+the same bit for bit.
+
+The kernel against the host tracker, parcel by parcel (hexahedral,
+tetrahedral and polyhedral cells, one-way and two-way, with and without
+heat exchange; no bit may differ):
+
+```
+cargo test --release -p foehncraft-particles --test kernel_tracker -- --nocapture
+```
+
+The copies and the device tracks of a one-way and a two-way spray:
+
+```
+cargo test --release -p foehncraft-flow --test flow2 host_transfers
+```
+
+The spray models of the sweep as a dry run on any machine; the second
+table has the share of parcel tracks on the device per model:
+
+```
+python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only sprays
+```
+
+On a machine with an NVIDIA GPU, one card, before and after the change
+with the two spray sizes ([recipe 438](#gpu-g1c-check)):
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only sprays
+```
+
+It ends with `ALL N STEPS PASSED`. A row whose parcels moved to the
+device sends packed parcel results where gas fields came to the host
+before; on a small mesh with many parcels these can be more numbers, so
+such a row passes when its copies are fewer or take no larger share of
+the run.
 
 [↑ back to top](#gpu-runs)

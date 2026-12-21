@@ -23,6 +23,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 449 | [The LES add-ons on the device](#gpu-g6) | GPU plan G6 | hybrid length and blend, synthetic inflow and wall model as kernel entries, the thermal wall model by gather and scatter: wall model 50.5 to 29.6 fields per step, shielded σ 112.4 to 42.2, results bit for bit the same |
 | 445 | [The chemistry of the cells on the GPU: a pressure and a forcing per cell](#gpu-g7) | GPU plan G7 | the stiff reactor of the all-speed form and balanced splitting run on the GPU (CMP001 and CHM003 lifted), one kernel body with the CPU; the flamelet table stays on the host by measurement |
 | 451 | [The copies of a spray run: gas for the parcels, values at spray cells](#gpu-g8) | GPU plan G8 | the parcel passes take velocity, gradients and turbulence only, lag and closing step gather the spray cells, the source rows are scattered: 44 to 79 % fewer copies, results bit for bit the same; the share of a run spent in the parcel passes in the run-time table |
+| 455 | [The parcels of a spray tracked by a kernel on the flow device](#gpu-g8-parcels) | GPU plan G8 | the parcel passes of sprays with sphere drag and heat exchange run as a kernel entry where the gas is: no gas field comes to the host for them, a one-way step builds no host state; 288k-cell jet 109 to 73 copied fields per step, results bit for bit the same |
 
 ---
 
@@ -1078,5 +1079,83 @@ children and exact sums per cell is not a device entry yet.
 | Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only sprays`: all steps passed, before (`--binary` of main 8ca5f38) and after; test `host_transfers.rs::a_two_way_spray_copies_the_gas_of_its_parcels_only` (two-way jet, 20 steps: 100.1 cell fields per step over all files, bound 150; 37.9 from the spray module, bound 60); the six sweep runs bit for bit those of the main build (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only sprays` |
 | GPU run | not yet: the numbers above are CPU dry runs (the counts are the same on every device). The sweep prints, per spray model, the share of the GPU run spent in the parcel passes on the host |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the build before the change) |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+<a id="gpu-g8-parcels"></a>
+
+## 455. The parcels of a spray tracked by a kernel on the flow device
+
+<img src="../figures/gallery/gpu_g8_parcel_kernel.png" alt="Cell fields copied between device and host per time step, before and after: two-way jet at 288,000 cells 108.7 to 73.2, one-way parcels in a duct 106.5 to 68.0, two-way jet at 4500 cells 97.1 to 85.4" width="800" height="267">
+
+After [451](#gpu-g8) the parcels of a spray still ran on the CPU threads
+beside a GPU flow, and each parcel pass fetched the gas they see (12 to
+16 cell fields). A pass is a pure function per parcel (D247): the parcel,
+the frozen gas and the mesh go in, the parcel at the end of the step and
+its exchange records come out. This step makes that function a
+single-source kernel (`foehncraft_kernels::parcel_track`) and runs it as
+an entry of the flow device, one thread per parcel on a GPU, where the
+velocity and its gradient already are.
+
+- **What the kernel covers (stage 1)**: sphere drag, gravity, the heat
+  exchange of a drop that does not evaporate, the sub-steps limited by
+  Courant number and Reynolds change, the walk from face to face on
+  hexahedral, tetrahedral and polyhedral cells, stick, escape, rebound
+  and mirror boundaries, and the exchange records of the two-way
+  coupling. Evaporation, breakup, distortion drag, turbulent dispersion,
+  wet solids, collisions and datum surfaces are not covered yet: a spray
+  with one of them takes the tracker of the host for all its parcels, as
+  before.
+- **Coverage is never a matter of correctness**: the kernel reports a
+  parcel it cannot finish (a start point outside the cells it knows, a
+  walk that leaves the mesh), and the unchanged tracker of the host
+  follows that parcel from its start. The CPU pass calls the same kernel
+  body, so a CPU run takes the path of a GPU run.
+- **Same bits**: the kernel mirrors the host tracker operation by
+  operation. 167,400 parcel tracks on three kinds of cells, one-way and
+  two-way, with and without heat, agree with the host tracker in every
+  bit; 15 spray and fog cases agree with the build before array by array.
+- **A pass on the device**: the packed parcels go up (18 numbers each),
+  their results come back (28 numbers and 11 per exchange record). The
+  first launch gives every parcel the records that 19 of 20 parcels of
+  the last pass needed; the few that crossed more cells run once more
+  with four times the room. The temperature is read from the buffer of
+  the energy equation; c_p and k go up when they change. When no parcel
+  is given back, no gas field comes to the host: the frozen velocity,
+  temperature and turbulence of the sources are gathered at the spray
+  cells, and the step of a one-way spray builds no host state.
+
+| Case (CPU dry run) | Cells | Copied cell fields per step, before | After | Parcel tracks on the device |
+|---|---:|---:|---:|---:|
+| `spray_two_way`, 288k size | 288,000 | 108.7 | 73.2 | 100 % |
+| `spray_duct` (one-way) | 1600 | 106.5 | 68.0 | 100 % |
+| `spray_multihole_device` (one-way, 30 steps) | 9600 | 50.5 | 32.4 | 100 % |
+| `spray_two_way` | 4500 | 97.1 | 85.4 | 100 % |
+| `spray_cooling` (heat) | 2000 | 232.0 | 223.2 | 100 % |
+
+On a mesh of a few thousand cells with several hundred parcels the packed
+results are about as many numbers as the gas fields were (the two small
+two-way cases: 98 to 98 and 232 to 238 fields per step over 60 steps, a
+little fewer over the 40 steps of the sweep); on the mesh sizes a GPU is
+used for they are a small part, and the 288k jet copies a third less.
+What a GPU gains beyond the copies is the tracking itself, which no
+longer waits on the CPU threads: that needs the GPU run below. The spray
+rows of the run-time table (`timings.spray`) now count the parcel tracks,
+those the kernel followed and those that ran on the flow device.
+
+Not covered yet, in the order planned: turbulent dispersion (needs a
+normal deviate that is the same on every device), heat and mass exchange
+of evaporating drops, breakup with child parcels, the per-cell sums of
+the sources on the device (then the records stay there too), collisions.
+The sprays where the parcels take most of the run (ECN Spray A chamber:
+50 % of a CPU run) evaporate and break up, so they still take the host
+tracker; this step is the frame they will move into.
+
+| | |
+|---|---|
+| Cases | `spray_duct`, `spray_multihole_device`, `spray_two_way`, `spray_cooling` (covered; the sweep models with 40 steps) and `spray_two_way` at 288k cells; 15 cases in the bitwise comparison (30 to 60 steps), eleven of which keep the host tracker |
+| Check | `cargo test --release -p foehncraft-particles --test kernel_tracker` (both trackers on every parcel, bit for bit); `host_transfers.rs::the_parcels_of_a_covered_spray_move_on_the_flow_device` (all tracks on the device; one-way: no host state for the spray; two-way jet: 20 fields per step from the spray module, 38 before); `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only sprays`: all steps passed; 15 cases bit for bit those of the build before (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). [Recipe 455](../recipes/gpu.md#gpu-g8-parcels-check) |
+| GPU run | not yet: the kernel entry is compiled for CUDA and HIP by CI, but it has not run on a GPU. `python3 tools/check/gpu_before_after.py --before <commit before> --only sprays` compares the fields of a GPU run with the CPU run and prints, per spray model, the share of parcel tracks on the device |
+| Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (the three rows that changed by more than 5 %) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

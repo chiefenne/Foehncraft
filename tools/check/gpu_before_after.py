@@ -121,11 +121,18 @@ def main():
         if o is None:
             continue
         fewer = r["fields_per_iteration"] <= o["fields_per_iteration"] * 1.001
+        # parcels that moved to the device (G8) send their packed results instead of the gas
+        # fields coming to the host: on a small mesh with many parcels these are more numbers,
+        # so such a row is judged by the time the copies take
+        moved = r.get("parcels_on_device", 0.0) > o.get("parcels_on_device", 0.0)
+        if moved and not fewer:
+            fewer = r["transfer_share"] <= o["transfer_share"] + 0.02
         line(fewer, f"copies: {r['model'][:26]}",
              f"{o['fields_per_iteration']:.1f} -> {r['fields_per_iteration']:.1f} fields/iteration, "
              f"speed-up {o['speed_up']:.2f}x -> {r['speed_up']:.2f}x, "
              f"copies {100 * o['transfer_share']:.1f} -> {100 * r['transfer_share']:.1f} % of the run"
-             + (f", parcel passes on the host {100 * r['parcel_share']:.1f} % of the run"
+             + (f", parcel passes {100 * r['parcel_share']:.1f} % of the run, "
+                f"{100 * r.get('parcels_on_device', 0.0):.0f} % of the parcel tracks on the device"
                 if r.get("spray_share") else ""), 0)
 
     # the chart needs matplotlib: without it the step is skipped (not

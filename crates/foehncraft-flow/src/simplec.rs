@@ -1549,6 +1549,14 @@ pub struct SprayTimings {
     /// The closing step and the commit of the pass (collisions, tallies),
     /// the row of `spray.csv` and the parcel files.
     pub closing: f64,
+    /// Parcel tracks of all passes (a parcel in a pass, children counted).
+    pub tracks: u64,
+    /// Of them, those the single-source tracking kernel followed (the
+    /// path of a GPU; the others take the general tracker of the host).
+    pub kernel_tracks: u64,
+    /// Of those, the tracks that ran as an entry of the flow device, with
+    /// the gas where the flow keeps it (no gas field copied to the host).
+    pub device_tracks: u64,
 }
 
 impl SprayTimings {

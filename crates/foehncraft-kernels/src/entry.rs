@@ -33,6 +33,7 @@ pub use crate::les::{
     HybridArgs, HybridBlend, HybridLength, HybridTilting, SyntheticArgs, SyntheticInflow,
     WallModelArgs, WallModelCells, WallModelColumns,
 };
+pub use crate::parcel_track::{ParcelTrack, ParcelTrackArgs};
 
 /// A device array: address and length. The address is that of host memory
 /// for the CPU loops and of GPU memory for the PTX entries.
@@ -5345,7 +5346,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 111] = [
+pub const NAMES: [&str; 112] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -5457,6 +5458,7 @@ pub const NAMES: [&str; 111] = [
     SyntheticInflow::NAME,
     WallModelColumns::NAME,
     WallModelCells::NAME,
+    ParcelTrack::NAME,
 ];
 
 #[cfg(test)]
@@ -5765,12 +5767,13 @@ mod tests {
         let names = &src[src.find("pub const NAMES").unwrap()..];
         let names = &names[..names.find("];").unwrap()];
         let mut count = 0;
-        // (the entries of the all-speed form and of the LES add-ons live in
-        // their own modules, G1b and G6)
+        // (the entries of the all-speed form, of the LES add-ons and of the
+        // parcel tracker live in their own modules, G1b, G6 and G8)
         for line in src
             .lines()
             .chain(include_str!("allspeed.rs").lines())
             .chain(include_str!("les.rs").lines())
+            .chain(include_str!("parcel_track.rs").lines())
         {
             if let Some(rest) = line.strip_prefix("impl Entry for ") {
                 let entry = rest.trim_end_matches(" {").trim();
@@ -5857,7 +5860,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 111);
+        assert_eq!(NAMES.len(), 112);
         // out[k] = src[map[k]] (GPU plan G1a)
         let src = [10.0, 11.0, 12.0, 13.0];
         let map = [3u32, 0, 2];
