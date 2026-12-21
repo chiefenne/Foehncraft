@@ -116,9 +116,11 @@ fn a_wsgg_gas_on_the_device_path_is_the_run_on_the_threads() {
 /// is not the default, and refuses another word.
 #[test]
 fn the_reader_takes_the_device_key() {
+    // a Windows checkout has CRLF line ends; the edits are written with \n
     let text =
         std::fs::read_to_string(cases().join("cht_concentric_pipes_radiation_periodic.toml"))
-            .unwrap();
+            .unwrap()
+            .replace("\r\n", "\n");
     let with = |device: &str| {
         text.replacen(
             "[radiation]\n",
