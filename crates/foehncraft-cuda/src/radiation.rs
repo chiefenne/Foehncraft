@@ -175,6 +175,8 @@ impl Transport for CudaRadiation {
         let normal = up(&s, &flat(md.normal))?;
         let partner = up(&s, md.partner)?;
         let shift = up(&s, &flat(md.shift))?;
+        let sigma = up(&s, md.sigma)?;
+        let asymmetry = up(&s, md.asymmetry)?;
         let bundles = up(&s, words)?;
         let cell = zeros(&s, batches * nc)?;
         let incident = zeros(&s, batches * nb)?;
@@ -198,6 +200,8 @@ impl Transport for CudaRadiation {
             incident: incident.raw,
             absorbed: absorbed.raw,
             ledger: ledger.raw,
+            sigma: sigma.raw,
+            asymmetry: asymmetry.raw,
             ..self.mesh
         };
         if n > 0 {

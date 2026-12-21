@@ -26,6 +26,7 @@ mod periodic;
 mod porous;
 mod porous_pm3;
 mod quality;
+mod radiation_device;
 mod radiation_local_wsgg;
 mod radiation_single_fluid;
 mod run_ranks;

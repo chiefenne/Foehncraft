@@ -401,8 +401,8 @@ impl<'a> Domain<'a> {
         }
     }
 
-    /// The particle cloud `p` in the medium of every call (C9). Scattering
-    /// runs on the CPU threads only: a device refuses a cloud that scatters.
+    /// The particle cloud `p` in the medium of every call (C9); a device
+    /// scatters the bundles as the CPU threads do (GPU plan G5).
     pub fn with_particles(mut self, p: Particles<'a>) -> Self {
         let n = self.mesh.n_cells;
         assert_eq!(
@@ -474,6 +474,25 @@ impl<'a> Domain<'a> {
         self.on_device(gpu)
     }
 
+    /// A GPU device for the mesh of this domain on the backend `name`
+    /// (`cuda`, `hip`; `None`: the first registered one), device `ordinal`,
+    /// with the kernel module `ptx`. The device holds its own copy of the
+    /// mesh, so it may outlive the domain: a coupling makes it once and
+    /// lends it to the domain of each call (`on_device` with
+    /// [`crate::Lent`]). Not on ranks.
+    pub fn gpu_device(
+        &self,
+        name: Option<&str>,
+        ordinal: usize,
+        ptx: &std::path::Path,
+    ) -> anyhow::Result<Box<dyn Transport>> {
+        anyhow::ensure!(
+            self.link.is_none(),
+            "radiation on a device runs on one rank (GPU with ranks comes in version 1.1)"
+        );
+        crate::device::gpu_device(name, &self.locator.walk_mesh(), ordinal, ptx)
+    }
+
     /// The name of the device that moves the bundles (`cpu` for the CPU
     /// threads).
     pub fn device_name(&self) -> String {
@@ -535,11 +554,6 @@ impl<'a> Domain<'a> {
         assert_eq!(kappa.len(), nc, "one absorption coefficient per own cell");
         assert_eq!(walls.len(), nb, "one wall per boundary face");
         assert!(s.batches >= 2, "at least two batches");
-        anyhow::ensure!(
-            self.device.is_none() || !self.scatters(),
-            "scattering particles (fog, C9) run on the CPU threads: the GPU path of the radiation \
-             does not scatter yet"
-        );
         let kappa = self.with_cloud(kappa);
         let kappa: &[f64] = &kappa;
         let comm = self.comm();
