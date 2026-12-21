@@ -1885,13 +1885,21 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                 shock,
                 open,
                 mc,
+                carried,
             } => {
                 let mut outs = vec![mc];
                 outs.extend(shock.map(|s| s.1));
-                let ins: Vec<Buf> = [Some(flux), Some(inv_p), Some(pc), shock.map(|s| s.0), open]
-                    .into_iter()
-                    .flatten()
-                    .collect();
+                let ins: Vec<Buf> = [
+                    Some(flux),
+                    Some(inv_p),
+                    Some(pc),
+                    shock.map(|s| s.0),
+                    open,
+                    carried,
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
                 check(&outs, &ins)?;
                 let args = e::AllSpeedFluxArgs {
                     m: self.m,
@@ -1902,6 +1910,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     open: o(self, open),
                     mc: self.r(mc),
                     shock_flux: o(self, shock.map(|s| s.1)),
+                    carried: o(self, carried),
                 };
                 self.go::<e::AllSpeedFluxes>(self.nf, &args)?;
                 Ok(0.0)

@@ -4362,8 +4362,16 @@ impl Flow {
                 let net = crate::motion::Grid::cell_sum(&self.disc, &m);
                 src = Some(rate.iter().zip(&net).map(|(r, n)| r - n).collect());
                 ledger_rate = Some(rate);
-                if let Some((flux, _)) = g.flux {
-                    self.dev.upload(flux, &m)?;
+                match (g.flux, g.rate_buf) {
+                    // (one rank: Ḟ_f ρ_f on the device, the bits of `m`, with
+                    // the face densities the device holds since this
+                    // refresh, GPU plan G3)
+                    (Some((flux, _)), Some(r)) if g.rate.len() == self.disc.n_faces => {
+                        let rho_face = self.dev.material_bufs().rho_face;
+                        self.dev.product(flux, 1.0, r, rho_face)?;
+                    }
+                    (Some((flux, _)), _) => self.dev.upload(flux, &m)?,
+                    _ => {}
                 }
                 self.phys.grid_flux = Some(std::sync::Arc::new(m));
                 Some(g.old_densities(vol, [&o[0], &o[1]]))

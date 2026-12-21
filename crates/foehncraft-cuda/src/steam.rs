@@ -6,8 +6,7 @@
 //! `foehncraft_kernels::steam::state_outputs` on the CPU.
 
 use anyhow::{Context, Result, ensure};
-use cudarc::driver::{CudaContext, DevicePtr, DeviceRepr, LaunchConfig, PushKernelArg};
-use cudarc::nvrtc::Ptx;
+use cudarc::driver::{DevicePtr, DeviceRepr, LaunchConfig, PushKernelArg};
 use foehncraft_kernels::entry::Raw;
 use foehncraft_kernels::steam::{Input, OUT_WORDS, StateArgs};
 use std::path::Path;
@@ -41,10 +40,7 @@ pub fn states(ordinal: usize, ptx: &Path, input: Input, a: &[f64], b: &[f64]) ->
     if n == 0 {
         return Ok(Vec::new());
     }
-    let ctx = CudaContext::new(ordinal).context("CUDA device (is the NVIDIA driver installed?)")?;
-    let module = ctx
-        .load_module(Ptx::from_src(std::fs::read_to_string(ptx)?))
-        .context("loading the PTX module")?;
+    let (ctx, module) = crate::module(ordinal, ptx)?;
     let f = module
         .load_function("steam_state")
         .context("entry point steam_state (rebuild the PTX module)")?;

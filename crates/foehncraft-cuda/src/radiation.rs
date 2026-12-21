@@ -11,7 +11,6 @@ use cudarc::driver::{
     CudaContext, CudaFunction, CudaSlice, CudaStream, DevicePtr, DeviceRepr, LaunchConfig,
     PushKernelArg, ValidAsZeroBits,
 };
-use cudarc::nvrtc::Ptx;
 use foehncraft_kernels::entry::Raw;
 use foehncraft_kernels::radiation::{BUNDLE_WORDS, Medium, TransportArgs};
 use foehncraft_kernels::walk::WalkMesh;
@@ -88,11 +87,7 @@ impl CudaRadiation {
             "PTX module `{}` not found; build it with python3 gpu/ptx-kernels/build.py",
             ptx.display()
         );
-        let ctx =
-            CudaContext::new(ordinal).context("CUDA device (is the NVIDIA driver installed?)")?;
-        let module = ctx
-            .load_module(Ptx::from_src(std::fs::read_to_string(ptx)?))
-            .context("loading the PTX module")?;
+        let (ctx, module) = crate::module(ordinal, ptx)?;
         let f = module
             .load_function("radiation_transport")
             .context("entry point radiation_transport (rebuild the PTX module)")?;

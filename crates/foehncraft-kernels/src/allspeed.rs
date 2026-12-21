@@ -162,10 +162,15 @@ pub struct AllSpeedFluxArgs {
     /// The shock flux per interior face, updated in place with its part
     /// k (ρ′_P − ρ′_N) (with `shock_k`).
     pub shock_flux: Raw<f64>,
+    /// The flux whose direction picks the upwind cell of an interior face
+    /// (GPU plan G3: on a deforming mesh the flux of the rows relative to
+    /// the moving faces, as in the host loop); empty: `flux` itself.
+    pub carried: Raw<f64>,
 }
 
 /// The density part of the flux correction of face `f` (stage AS1): ṁ*
-/// (ψ/ρ)_u p′_u from the upwind cell u of ṁ*; the part
+/// (ψ/ρ)_u p′_u from the upwind cell u of ṁ* (of the flux relative to the
+/// face on a deforming mesh, stage AS4); the part
 /// k (ρ_P ψ_P p′_P − ρ_N ψ_N p′_N) of the shock flux (stage AS3b) on an
 /// interior face; ṁ* (ψ/ρ)_P p′_P on a face with a supersonic outflow
 /// (stage AS3).
@@ -185,7 +190,13 @@ impl Entry for AllSpeedFluxes {
             let o = ld(topo.owner, f) as usize;
             if f < ni {
                 let n = ld(topo.neighbour, f) as usize;
-                let u = if m >= 0.0 { o } else { n };
+                let carried = a.carried.get();
+                let c = if carried.is_empty() {
+                    m
+                } else {
+                    ld(carried, f)
+                };
+                let u = if c >= 0.0 { o } else { n };
                 let mut corrected = a.mc.read(f);
                 corrected += m * ld(inv_p, u) * ld(pc, u);
                 let shock = a.shock_k.get();

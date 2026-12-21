@@ -31,7 +31,7 @@ host by the source file that asked for them; the same counts on both
 devices, the seconds of the device that ran) with their share of the GPU
 run and the file that moves the most bytes.
 
-SIZES (skipped with --no-sizes) runs five models on meshes of 10^5 to 10^6
+SIZES (skipped with --no-sizes) runs six models on meshes of 10^5 to 10^6
 cells, where the GPU is full, for the speed-up of each path.
 
 The table of all runs goes to target/gpu-sweep/sweep_table.md and
@@ -147,6 +147,11 @@ PARITY = (
     ("boiling: Bartolomei pipe", "boiling_pipe_bartolomei_b5", steps(40), LIMIT_TRANSIENT),
     ("fog: humid plume", "fog_humid_plume", until(0.04), LIMIT_TRANSIENT),
     ("sprays: parcels in a duct", "spray_duct", until(0.1), LIMIT_TRANSIENT),
+    # GPU plan G3: deforming meshes (the solver is built again on the moved mesh in every step)
+    ("moving mesh: piston, low Mach", "motion_piston_adiabatic", steps(40), LIMIT),
+    ("moving mesh: piston, all-speed", "compressible_piston_adiabatic", steps(40), LIMIT),
+    ("moving mesh: engine piston bundle", "engine_piston_bundle", steps(40), LIMIT),
+    ("moving mesh: relief valve", "relief_valve_cold_blowdown", steps(40), LIMIT_PRINTED),
 )
 
 # (path of the audit, case, extra arguments): meshes where one GPU is full
@@ -160,6 +165,8 @@ SIZES = (
      ("--set", "mesh.generate.cells=[512,512,1]", *iterations(100))),
     ("size: all-speed transient, 246k", "sound_burst_box",
      ("--set", "mesh.generate.cells=[640,384,1]", "--set", "time.time_step=1.25e-6", *steps(10))),
+    ("size: moving mesh, all-speed piston, 250k", "compressible_piston_adiabatic",
+     ("--set", "mesh.generate.cells=[250,1000,1]", *steps(5))),
 )
 
 results = []

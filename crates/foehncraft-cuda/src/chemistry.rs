@@ -13,7 +13,6 @@ use cudarc::driver::{
     CudaContext, CudaFunction, CudaSlice, CudaStream, DevicePtr, DeviceRepr, LaunchConfig,
     PushKernelArg, ValidAsZeroBits,
 };
-use cudarc::nvrtc::Ptx;
 use foehncraft_flow::chemistry::device::Device;
 use foehncraft_kernels::chemistry::{
     Efficiency, Plog, Program, ReactArgs, Reaction, Settings, Stats, Term, work_len,
@@ -88,11 +87,7 @@ impl CudaChemistry {
             "PTX module `{}` not found; build it with python3 gpu/ptx-kernels/build.py",
             ptx.display()
         );
-        let ctx =
-            CudaContext::new(ordinal).context("CUDA device (is the NVIDIA driver installed?)")?;
-        let module = ctx
-            .load_module(Ptx::from_src(std::fs::read_to_string(ptx)?))
-            .context("loading the PTX module")?;
+        let (ctx, module) = crate::module(ordinal, ptx)?;
         let f = module
             .load_function("chemistry_react")
             .context("entry point chemistry_react (rebuild the PTX module)")?;
