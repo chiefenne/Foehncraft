@@ -51,6 +51,7 @@ instead.
 - [Turned periodic pairs near an axis](#turned-periodic-axis)
 - [CI caches and case sets](#ci-caches-case-sets)
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
+- [Cavitation runs: the sheet onset and the cavity pressure](#cavitation-runs)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2192,3 +2193,32 @@ Found in GPU plan G8 (the copies of a spray run, #451):
   cells with the same injector: the parcels do not grow with the mesh.
   Judge a host part by parcels per cell of the cases that matter (an
   engine spray chamber: 55 %), not by one case.
+
+
+<a id="cavitation-runs"></a>
+## Cavitation runs: the sheet onset and the cavity pressure
+
+- **The first steps of a sheet are the hardest of a cavitation run.**
+  Vapour fills cells within a few steps next to a steep pressure rise; the
+  outer iterations of such a step stall at their cap and the next step
+  diverges (Hord's ogive: 312B, 312C, hydrogen, the mesh twice as fine).
+  From a restart a few steps before the failure, a momentum relaxation of
+  0.85 (or 0.7) passed; 30 outer iterations, 500 pressure iterations and,
+  on the fine mesh, half the time step did not. Switch it on with
+  `[[schedule]]` just before the sheet forms: from the start, 0.85 cost
+  2.5 times the outer iterations of the gentle start-up (0.7 took every
+  step to the cap), in the cavity it saves some.
+- **A restart file written at a divergence is not a state to continue
+  from.** It held the failed step (α sub-steps of `usize::MAX`, GEN001 on
+  the first step). Give long runs `run.restart_interval` or
+  `run.restart_times` before the expected trouble.
+- **The outlet of a cavitating body sets the closure, not the inlet
+  pressure.** With the inlet velocity given, the inlet pressure follows the
+  cavity pressure (the vapour pressure of the cooled liquid): 8 kPa less at
+  the outlet gave 0.4 kPa less at the inlet and a 1 mm longer cavity. Do
+  not tune the outlet to match a measured upstream pressure.
+- **A run continued into its own output folder rewrites `run.jsonl` and
+  the CSV files.** The times of the earlier fields are then only in
+  `series.json`; scripts that map steps to times read it first
+  (`examples/studies/hord_ogive/compare.py`).
+
