@@ -214,3 +214,37 @@ fn a_dry_bed_takes_up_vapour() {
         "condensation heats the matrix: {p:?}"
     );
 }
+
+/// The batch bed of the gallery (air in and out through the faces of the
+/// layer), its first 40 s: the water the bed gives the gas stands in the
+/// mass account as the `bed moisture` source, so the mass of the run
+/// closes (before, the 1.9 g of a whole batch stood there as imbalance,
+/// BAL002).
+#[test]
+fn the_batch_bed_books_its_vapour_in_the_mass_account() {
+    let text = std::fs::read_to_string(cases().join("porous_sugar_batch_bed.toml"))
+        .unwrap()
+        .replace("end_time = 300.0", "end_time = 40.0")
+        .replace("fields_times = [20.0, 45.0, 70.0]", "fields_times = []");
+    let rep = run_case(&text, "batch");
+    let b = rep.solves[0].balance.as_ref().expect("a balance");
+    let run = b.run.as_ref().expect("the balance of the run");
+    let mass = run
+        .accounts
+        .iter()
+        .find(|a| a.quantity == "mass" && a.terms.iter().any(|t| t.name == "bed moisture"))
+        .expect("a bed moisture row in the mass account");
+    let given: f64 = mass
+        .terms
+        .iter()
+        .filter(|t| t.name == "bed moisture")
+        .map(|t| t.value)
+        .sum();
+    // about 0.11 g per kg of sugar and second over 40 s, 0.19 kg of sugar
+    assert!(given > 5e-4 && given < 1.2e-3, "bed moisture {given} kg");
+    assert!(
+        run.mass.relative.abs() < 1e-6,
+        "mass of the run: {:?}",
+        run.mass
+    );
+}

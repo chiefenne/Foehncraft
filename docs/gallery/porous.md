@@ -115,10 +115,12 @@ the stack faces and the fully developed Nu = 2.98 (`nusselt = 2.98`); the
 contact with a housing, the developing flow per brick and the frozen-flow
 march came with PM3 ([407p](#porous-storage-3d)). Gas properties are
 constant (no density that follows T in porous cases, POR002), no radiation
-in the channels (R1b), no cycle-averaged or accelerated energy modes. The extended system is solved on the host, one process. In the
-store the swirl in the upper plenum does not converge within the 10 outer
-iterations of a step at a Courant number of 2 400; the stack flow is not
-affected.
+in the channels (R1b), no cycle-averaged or accelerated energy modes. The extended system is solved on the host, one process. The store
+runs its flow with steps of 0.5 s until it has settled (30 s) and then
+holds it while the temperatures march with steps of 30 s
+(`[energy.frozen_flow]`): run fully coupled at 30 s (Courant number
+2 400) the swirl in the upper plenum did not converge within a step and
+wandered by up to 0.27 m/s, with the same thermocline within 0.1 K.
 
 **What is checked.** V3: a closed box of gas and matrix relaxes to the
 exact discrete decay, heat kept to 10⁻⁹. V4: Schumann's bed on 25, 50 and
@@ -249,7 +251,8 @@ of the [drying assessment](../assessments/sugar-drying-granular-assessment.md)).
 
 `porous_sugar_batch_bed.toml` is the air side of a dryer in the
 one-phase form: a fixed layer of 0.2 m of sugar with 1 % moisture at
-50 °C, air at 80 °C through it at 0.3 m/s. The drying curve (`moisture.csv`)
+50 °C, air at 80 °C through it at 0.3 m/s, in through the bottom face of
+the layer and out through its top. The drying curve (`moisture.csv`)
 has the two periods of a classic Krischer plot: a constant rate while the
 film lasts, set by how much water the air can carry, and a falling rate
 at the end. A drying front runs up the layer, and the layer is dry after
@@ -263,8 +266,8 @@ the energy matrix, implicit in the matrix temperature. The new moisture
 is eliminated locally in the rate (Y_s(Xⁿ⁺¹) linearised in X), so a fine
 bed, where the gas reaches equilibrium within 10⁻⁴ s, runs with steps of
 a minute. The gas receives the vapour, its mass and its heat on the
-channels of an evaporating spray, booked as `bed moisture` in the species
-and heat ledgers and the first-law summary, where every bed also has a block of its own
+channels of an evaporating spray, booked as `bed moisture` in the mass,
+species and heat ledgers and the first-law summary, where every bed also has a block of its own
 (the heat from the gas and the latent heat against the storage of the
 matrix). `result.json` carries the
 dryer figures: evaporation (kg/h), latent heat, the heat the air gives
@@ -286,7 +289,12 @@ that state. The vapour in the gas of the bed is stored with ρ, not ε ρ.
 A plenum of free gas below a bed of this resistance (μ/K ≈ 4·10⁴ Pa s/m²,
 10⁶ times the storage of the gas at a step of a minute) breaks down the
 pressure solver, with or without moisture, so the silo takes its air
-through the floor of the bed.
+through the floor of the bed. Where the pressure solve holds, the jump of
+the resistance across one face still sets false velocities in the free
+cells next to the bed (their pressure gradient takes in the kink of the
+pressure): 24 to 34 m/s at 0.3 m/s in an earlier batch bed with a plenum
+and a freeboard. So both cases let the air in and out through the faces
+of the bed.
 
 **What is checked.** A closed box of moist matrix and humid air reaches
 the sorption equilibrium of the GAB isotherm: the gas holds Y_s(X, T_s)

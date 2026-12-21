@@ -2690,6 +2690,7 @@ fn run_one<F: FnMut(&str)>(
             sol.phys.grid_flux = Some(std::sync::Arc::new(g));
         }
         let mut r = balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth);
+        crate::moisture::book_mass(&mut r, &fl);
         if let Some(sp) = spray.as_ref().filter(|s| s.config().coupling.two_way()) {
             let gm = crate::spray::gas_momentum(&sol, &geo.cell_volume);
             crate::spray::book(
@@ -3696,6 +3697,7 @@ fn run_one<F: FnMut(&str)>(
             let sol = out_sol!();
             let r = balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth);
             let mut r = r;
+            crate::moisture::book_mass(&mut r, &fl);
             if let Some(sp) = spray.as_ref().filter(|s| s.config().coupling.two_way()) {
                 let gm = crate::spray::gas_momentum(&sol, &geo.cell_volume);
                 crate::spray::book(

@@ -3196,7 +3196,6 @@ gaps = [
   "the extended system is solved on the host (BiCGStab, Jacobi), one process (ranks: PM5); on a GPU backend since GPU plan G9 (#444) as a hybrid, the energy rows down and the gas temperature up every outer iteration, run on a Quadro RTX 4000 (2026-12-21): Schumann 1e-10 of the range, the 70k-cell 3D store 2.86x; the store and the sugar bed agree in the temperatures within the CPU noise floor only (their clear-gas flow is unconverged in a step: two CPU runs one time-step bit apart differ in the velocity by 0.42 and 0.53 of its range; the sugar bed's freeboard reaches 25 m/s and negative mass fractions on the CPU alone)",
   "no radiation in the channels (R1b, PM4)",
   "no measured reference case (a packed bed or a honeycomb store with measured temperatures)",
-  "in porous_storage_charge the plenum swirl does not converge within 10 outer iterations at Courant 2400 (the stack flow is uniform within 1 %)",
 ]
 
 [[feature]]

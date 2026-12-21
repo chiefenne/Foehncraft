@@ -507,6 +507,33 @@ pub(crate) fn prepare(
     fl.set_spray_mass(Some(rows.mass))
 }
 
+/// The mass the moist matrices give the gas, as the `bed moisture` source
+/// of the mass account of the step: the rows of the continuity of the last
+/// outer iteration (kg/s, condensation negative). Without it the vapour of
+/// a drying bed stood in the mass ledger as an imbalance (BAL001, BAL002).
+pub(crate) fn book_mass(r: &mut crate::balance::Rates, fl: &crate::simplec::Flow) {
+    use crate::balance::{Account, StepRule, Term, TermKind, names};
+    use foehncraft_core::exact::ExactSumIter as _;
+    let moist = fl
+        .scalars
+        .as_ref()
+        .and_then(|sc| sc.porous_matrix())
+        .is_some_and(|pm| pm.moisture.is_some());
+    if !moist {
+        return;
+    }
+    // (booked from the first state on, zero before the first rows, so the
+    // accounts of the run keep one shape)
+    let rate = fl
+        .spray_mass
+        .as_ref()
+        .map_or(0.0, |rows| rows.iter().map(|r| r.1).exact_sum());
+    let mut m = Account::new(names::MASS, "kg");
+    m.terms
+        .push(Term::volume("bed moisture", TermKind::Source, rate).rule(StepRule::End));
+    r.book(m);
+}
+
 /// After the scalar solves of an outer iteration: the vapour the gas
 /// received with the new mass fraction, and in a time step the moisture
 /// that follows from it.
