@@ -377,8 +377,8 @@ grows at the saturation temperature by conduction (the Kelvin and Knudsen
 terms as published); with air at small supersaturation it meets Mason's law
 within 5 % (the 3.6 % left is the Stefan flow Mason neglects); Kantrowitz
 lowers the steam rate by its factor. A closed box of steam at 330 K and
-0.52 bar (S ≈ 3) in the all-speed form condenses to saturation with the
-first law of its last step closed to 10⁻⁶, and the all-speed form refuses the
+0.52 bar (S ≈ 3) in the all-speed form condenses back to the Kelvin
+equilibrium of its droplets with the first law of its last step closed to 10⁻⁶, and the all-speed form refuses the
 parcel handover of the fog.
 
 **What this version does not do.** Steam is an ideal gas with constant

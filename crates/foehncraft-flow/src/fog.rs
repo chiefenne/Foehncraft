@@ -3010,6 +3010,7 @@ require_convergence = false
             fog.cell_step(
                 &y,
                 t,
+                fog.p0,
                 rho,
                 [0.0; 2 * nk::MAX_NODES],
                 Nuclei::default(),
@@ -3068,7 +3069,7 @@ require_convergence = false
                 } else {
                     None
                 };
-                let o = fog.cell_step(&y, t, rho, mu, Nuclei::default(), 1e-3, pc.as_ref());
+                let o = fog.cell_step(&y, t, fog.p0, rho, mu, Nuclei::default(), 1e-3, pc.as_ref());
                 assert_eq!(o.pdf, use_pdf);
                 y[fog.iv] += o.dyv;
                 y[fog.il] -= o.dyv;

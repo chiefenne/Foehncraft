@@ -904,9 +904,17 @@ fn supersaturated_steam_condenses_to_saturation_in_the_all_speed_form() {
         "liquid {liquid} kg of {gas} kg"
     );
     assert!(number > 1e6, "droplets {number}");
-    // back near saturation: from S = 3 at the start
+    // from S = 3 at the start back to the Kelvin equilibrium of its
+    // droplets, S = exp(a/r) with a = 2σ/(ρ_l R_v T) ≈ 8.2e-10 m near 350 K
+    // and r the radius of the mean droplet (about 3.5 nm with the factor
+    // 1e10 on the rate: S ≈ 1.26, not 1)
     assert!(rows[0][col("max_saturation")] > 2.9, "{:?}", rows[0]);
-    assert!(smax > 0.98 && smax < 1.1, "saturation ratio {smax}");
+    let r = (3.0 * liquid / (4.0 * std::f64::consts::PI * 980.0 * number)).cbrt();
+    let s_eq = (8.2e-10 / r).exp();
+    assert!(
+        smax > 0.9 * s_eq && smax < 1.1 * s_eq,
+        "saturation ratio {smax}, Kelvin equilibrium {s_eq} at r = {r} m"
+    );
     // the run's whole first law (J), the latent heat in its row
     let md = std::fs::read_to_string(o.join("flow.md")).unwrap();
     let rel: f64 = md
