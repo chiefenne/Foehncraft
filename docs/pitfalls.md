@@ -2160,6 +2160,12 @@ Found in GPU plan G1b (the all-speed terms as kernel entries, #435):
   buffer and fall back to the full upload when another part of the
   solver has uploaded in between (`Flow::ub_uploads`), and after every
   rebuild of the solver.
+- **A test that edits a case file as text must not match across lines.**
+  A Windows checkout has CRLF line ends, so a search string with `\n` in
+  it (a section header with its line breaks) is not found there, and the
+  Windows tests run only on main. Match within one line, or set the field
+  of the parsed case (G6: `les_wall_model_stays_on_the_device` failed on
+  main for this, fixed forward).
 - **"At rest only" may hide one formula.** The device path of G1b-G2
   was refused on any moving mesh, which kept the valve and the pistons on
   the host loops (1,800 copies per step on the valve); the only
