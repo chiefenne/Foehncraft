@@ -2233,7 +2233,7 @@ Found in GPU plan G8, second part (the parcels on the flow device, #455):
   mesh a GPU is used for it is a small part. Say which, with the mesh
   size.
 
-Found in GPU plan G8, stage 2 (turbulent dispersion in the parcel kernel, #@@N@@):
+Found in GPU plan G8, stage 2 (turbulent dispersion in the parcel kernel, #460):
 
 - **Random numbers of a kernel: draw them on the host when the bits must
   stay.** The eddies of the dispersion need standard normal numbers. A

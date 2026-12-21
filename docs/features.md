@@ -879,7 +879,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   kernel covers the eddy-lifetime dispersion; the eddies are entered on
   the device from k and ω or ε, with normal numbers the host draws, so
   the bits stay (dispersion case at 162k cells: 87 to 63 copied fields
-  per step) ([gallery @@N@@](gallery/benchmarks.md#gpu-g8-dispersion)).
+  per step) ([gallery 460](gallery/benchmarks.md#gpu-g8-dispersion)).
   Moving meshes on the device (GPU plan G3): on a deforming mesh (one
   rank) the all-speed terms take the device path of a mesh at rest, with
   the flux relative to the moving faces and the grid mass flux formed on

@@ -23,7 +23,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 445 | [Run stiff chemistry on the GPU: all-speed reactors and balanced splitting](#gpu-g7-check) |
 | 451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](#gpu-g8-check) |
 | 455 | [Check the parcel kernel of a spray: same bits as the host tracker, the parcels on the device](#gpu-g8-parcels-check) |
-| @@N@@ | [Check the dispersion of the parcels in the kernel: same bits, the eddies on the device](#gpu-g8-dispersion-check) |
+| 460 | [Check the dispersion of the parcels in the kernel: same bits, the eddies on the device](#gpu-g8-dispersion-check) |
 
 ---
 
@@ -809,12 +809,12 @@ the run.
 
 <a id="gpu-g8-dispersion-check"></a>
 
-## @@N@@. Check the dispersion of the parcels in the kernel: same bits, the eddies on the device
+## 460. Check the dispersion of the parcels in the kernel: same bits, the eddies on the device
 
 A spray with `dispersion = "eddy-lifetime"` and sphere drag (no
 evaporation, breakup, wet solids or datum surfaces) is tracked by the
 kernel on the flow device, eddies included
-([gallery @@N@@](../gallery/benchmarks.md#gpu-g8-dispersion)). The run-time
+([gallery 460](../gallery/benchmarks.md#gpu-g8-dispersion)). The run-time
 table of `spray_dispersion` shows it:
 
 ```
