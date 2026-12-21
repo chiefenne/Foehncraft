@@ -33,20 +33,29 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DATA = HERE / "data" / "hord1973_ogive_nitrogen.csv"
+# the measured runs and the density (kg/m³) of the liquid of their case:
+# nitrogen at 83 K, parahydrogen at 21.33 K (NIST WebBook)
+DATA = {
+    HERE / "data" / "hord1973_ogive_nitrogen.csv": 779.75,
+    HERE / "data" / "hord1973_ogive_parahydrogen.csv": 69.578,
+}
 INCH = 0.0254
 D = 0.357 * INCH
 RB = 0.5 * D
 RN = 0.25 * D
-RHO_L = 779.75  # kg/m³, the liquid of the case at 83 K
 
 
-def read_data(run: str) -> list[dict]:
-    rows = [r for r in csv.DictReader(DATA.open()) if r["run"] == run]
-    if not rows:
-        runs = sorted({r["run"] for r in csv.DictReader(DATA.open())})
-        sys.exit(f"no run {run} in {DATA.name}; the runs are {', '.join(runs)}")
-    return rows
+def read_data(run: str) -> tuple[list[dict], float]:
+    """The five stations of a measured run and the liquid density of its
+    case."""
+    runs = []
+    for path, rho in DATA.items():
+        table = list(csv.DictReader(path.open()))
+        rows = [r for r in table if r["run"] == run]
+        if rows:
+            return rows, rho
+        runs += sorted({r["run"] for r in table})
+    sys.exit(f"no run {run} in the data; the runs are {', '.join(runs)}")
 
 
 def times(run: Path) -> dict[int, float]:
@@ -165,7 +174,7 @@ def main() -> None:
     run = args[0]
     start = float(opt("--from", 0.005))
     which = opt("--run", "312D")
-    data = read_data(which)
+    data, rho_l = read_data(which)
     v0 = float(data[0]["V0_m_s"])
     p0 = float(data[0]["P0_N_cm2"]) * 1e4
     pv = float(data[0]["PV_N_cm2"]) * 1e4
@@ -175,7 +184,7 @@ def main() -> None:
     p_in = probe_mean(run, "inlet", start)
     print(f"run {which}: fields {t0 * 1e3:.2f} to {t1 * 1e3:.2f} ms ({n})")
     if p_in is not None:
-        k_run = (p_in - pv) / (0.5 * RHO_L * v0**2)
+        k_run = (p_in - pv) / (0.5 * rho_l * v0**2)
         print(
             f"inlet pressure {p_in / 1e3:.1f} kPa (measured P0 {p0 / 1e3:.1f}), "
             f"K {k_run:.3f} (measured {float(data[0]['K']):.2f})"
