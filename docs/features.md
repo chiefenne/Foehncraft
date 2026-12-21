@@ -830,8 +830,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   k do not follow T, ṁ c_p and μ c_p are products on the device and the
   face conductivity stays there; 5 to 51 % fewer copies, results bit for
   bit the same; species mixtures, real gases, conjugate cases and
-  properties that follow T keep the host loop
-  ([gallery 442](gallery/benchmarks.md#gpu-g2)).
+  properties that follow T keep the host loop. RTX 2080, same card before
+  and after: the 262k cavity 2.73x to 2.80x, copies 13.8 to 10.1 % of the
+  GPU run ([gallery 442](gallery/benchmarks.md#gpu-g2)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched

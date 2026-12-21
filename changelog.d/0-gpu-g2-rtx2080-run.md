@@ -1,0 +1,1 @@
+- **G2 on an RTX 2080 (same card before and after)**: the 262k all-speed cavity runs 2.73x to 2.80x faster than the CPU (copies 57.7 to 36.7 cell fields per iteration, 13.8 to 10.1 % of the GPU run), the Sajben diffuser 6.32x to 6.43x, natural convection 3.41x to 3.48x; all 18 steps pass, both sweeps 46 of 46. Gallery 442.
