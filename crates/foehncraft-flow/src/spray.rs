@@ -1242,7 +1242,7 @@ pub fn csv_row(
 /// Ends the pass `begun` of the step ([`foehncraft_particles::Spray::pass_begin`])
 /// and commits it, books the row of `spray.csv` and writes the parcel file
 /// when it is due. `tracked` is the result of the tracking kernel on the
-/// device ([`device_pass`]); the parcels it does not hold or gave back
+/// device (`device_pass`); the parcels it does not hold or gave back
 /// move in the gas of the solution `sol`, which may be left out when there
 /// are none (GPU plan G8). Returns the parcels lost in this step and
 /// the parcel file written.

@@ -303,7 +303,7 @@ fn the_parcels_of_a_covered_spray_move_on_the_flow_device() {
     let spray = fields(&r, "spray.rs");
     eprintln!("two way: {s:?}, spray.rs {spray:.1} fields per step");
     // the packed parcels and their results, the values at the spray cells
-    // (22 measured; 38 with the gas fields of every pass)
+    // (20 measured; 38 with the gas fields of every pass)
     assert!(spray < 32.0, "spray.rs copied {spray:.1} fields per step");
     assert!(s.tracks > 0, "{s:?}");
     assert_eq!((s.kernel_tracks, s.device_tracks), (s.tracks, s.tracks));
