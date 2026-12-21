@@ -587,7 +587,7 @@ It builds the kernels and foehn, runs the tests of the feature, then runs
 seven cases (grey walls with a periodic gap, WSGG, an FSCK table, the
 controlled march of the honeycomb, the walls of the mesh, local WSGG with
 species, the scattering fog) and two meshes of about 260 000 cells with
-two million bundles per call, each three times: on the CPU, on the GPU
+one million bundles per call, each three times: on the CPU, on the GPU
 with the bundles on the CPU threads (what a GPU run did before), and on
 the GPU with the bundles on the device. Per case it prints
 
