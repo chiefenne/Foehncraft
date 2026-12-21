@@ -4204,6 +4204,25 @@ impl Turbulence {
         ))
     }
 
+    /// The device buffers of k and of ω or ε, and whether the second is ε
+    /// (the parcels of a spray read them where they are, GPU plan G8).
+    pub(crate) fn k_and_second_bufs(&self) -> (crate::device::Buf, crate::device::Buf, bool) {
+        (self.k.phi, self.w.phi, self.eps)
+    }
+
+    /// As [`k_and_second`](Self::k_and_second) at the cells `cells` alone,
+    /// in their order.
+    pub(crate) fn k_and_second_at(
+        &self,
+        dev: &mut dyn FlowDevice,
+        cells: &[u32],
+    ) -> Result<(Vec<f64>, Vec<f64>, bool)> {
+        let mut v = dev.gather_many(&[self.k.phi, self.w.phi], cells)?;
+        let second = v.pop().unwrap_or_default();
+        let k = v.pop().unwrap_or_default();
+        Ok((k, second, self.eps))
+    }
+
     pub(crate) fn state(
         &self,
         dev: &mut dyn FlowDevice,

@@ -481,6 +481,136 @@ pub fn dense_inverse(a: &Csr) -> Result<Vec<f64>> {
     Ok(inv)
 }
 
+/// The checks of a full setup on its fine matrix.
+pub(crate) fn check_fine(a: &Csr, s: &ReductionSettings) -> Result<()> {
+    s.validate()?;
+    ensure!(
+        a.n_rows == a.n_cols && a.n_rows > 0,
+        "multigrid: square matrix needed"
+    );
+    Ok(())
+}
+
+/// The structure of one level of a full setup from the values of its
+/// operator `cur`, without the values of P, R and the Galerkin product
+/// (stage C of the GPU multigrid setup plan, D498: a device computes them
+/// on these patterns): the strong dependencies, the C/F splitting and the
+/// selection of the restriction of [`build_on`], and the patterns of its
+/// products. The dropped coarse operator depends on the values of R A P:
+/// `kept` and `keep` hold all of R A P here ([`drop_small_kept`] decides
+/// them once the values are known). Returns the kept level and the
+/// patterns of P and R; `None` when the coarsening stops here (`level`:
+/// the number of levels above).
+pub(crate) fn structure(
+    cur: &Csr,
+    s: &ReductionSettings,
+    level: usize,
+) -> Result<Option<(RdLevel, Csr, Csr)>> {
+    let n = cur.n_rows;
+    let diag = cur.diagonal();
+    ensure!(
+        diag.iter().all(|&d| d != 0.0 && d.is_finite()),
+        "multigrid of a transport matrix: a diagonal entry is zero or not finite on \
+         level {level}"
+    );
+    let st = strong(cur, s.strength);
+    let mut coarse = split(&st);
+    if !coarse.iter().any(|&c| c) {
+        coarse[0] = true;
+    }
+    let mut cidx = vec![u32::MAX; n];
+    let mut nc = 0usize;
+    for i in 0..n {
+        if coarse[i] {
+            cidx[i] = nc as u32;
+            nc += 1;
+        }
+    }
+    if nc as f64 > 0.9 * n as f64 {
+        return Ok(None);
+    }
+    // P: a C point its own column, an F point its strong C neighbours
+    let p = Csr::build_rows(
+        n,
+        nc,
+        || (),
+        |_, i, col, _| {
+            if coarse[i] {
+                col.push(cidx[i]);
+                return;
+            }
+            let mut s = st.row(i).iter().map(|&j| j as usize).peekable();
+            for &j in &cur.col[cur.row_ptr[i]..cur.row_ptr[i + 1]] {
+                let j = j as usize;
+                if j == i {
+                    continue;
+                }
+                while s.peek().is_some_and(|&sj| sj < j) {
+                    s.next();
+                }
+                if s.peek() == Some(&j) && coarse[j] {
+                    col.push(cidx[j]);
+                }
+            }
+        },
+    );
+    let inc = included(cur, &coarse, s.restriction_strength);
+    // R: a C point, its included F points and their F neighbours
+    let c_points: Vec<usize> = (0..n).filter(|&i| coarse[i]).collect();
+    let r = Csr::build_rows(
+        c_points.len(),
+        n,
+        || (vec![false; n], Vec::<u32>::new()),
+        |(seen, cols), row, col, _| {
+            let c = c_points[row];
+            let mut add = |j: usize| {
+                if !seen[j] {
+                    seen[j] = true;
+                    cols.push(j as u32);
+                }
+            };
+            add(c);
+            for &f in inc.row(row) {
+                let f = f as usize;
+                add(f);
+                for &g in &cur.col[cur.row_ptr[f]..cur.row_ptr[f + 1]] {
+                    if !coarse[g as usize] {
+                        add(g as usize);
+                    }
+                }
+            }
+            for &j in cols.iter() {
+                seen[j as usize] = false;
+            }
+            cols.sort_unstable();
+            col.extend_from_slice(cols);
+            cols.clear();
+        },
+    );
+    let ap = cur.matmul_pattern(&p);
+    let rap = r.matmul_pattern(&ap);
+    let keep = (0..rap.nnz() as u32).collect();
+    Ok(Some((
+        RdLevel {
+            strong: st,
+            coarse,
+            inc,
+            ap,
+            kept: rap.clone(),
+            rap,
+            keep,
+        },
+        p,
+        r,
+    )))
+}
+
+/// The dropped coarse operator of R A P (its values `rap`) and the entries
+/// it keeps, as [`build_on`] drops them.
+pub(crate) fn dropped(rap: &Csr, s: &ReductionSettings) -> (Csr, Vec<u32>) {
+    drop_small_kept(rap, s.drop_tolerance)
+}
+
 /// Builds the reduction hierarchy of the matrix `a` (square, with a
 /// non-zero diagonal; it need not be symmetric).
 pub fn build(a: Csr, s: &ReductionSettings) -> Result<Hierarchy> {

@@ -898,11 +898,13 @@ pub fn validate(case: &FlowCase) -> Result<()> {
     if !any(case) {
         return Ok(());
     }
-    // not in this version (porous plan: two temperatures PM2, ranks and GPU
-    // PM5; regions of one temperature run on the GPU since the heat pipe
-    // stage HP9: their resistance and the interface rows go through the
-    // device as host vectors once per outer iteration, the same code on
-    // every device)
+    // not in this version (porous plan: ranks PM5). Regions of one
+    // temperature run on the GPU since the heat pipe stage HP9 (their
+    // resistance and the interface rows go through the device as host
+    // vectors once per outer iteration), a matrix with a temperature of its
+    // own since GPU plan G9: the device assembles the gas rows and the
+    // extended system is solved on the host from the device's buffers, the
+    // same code on every device)
     let unsupported = if case.energy.as_ref().is_some_and(|e| e.cycle.is_some()) {
         Some("the cycle-averaged loop of [energy.cycle]")
     } else if case
@@ -928,17 +930,6 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         Some("a turbulence model")
     } else if !case.mrf.is_empty() || !case.sliding.is_empty() {
         Some("a rotating zone")
-    } else if !matches!(case.run.backend.as_str(), "" | "cpu")
-        && case.energy.is_some()
-        && case.regions.values().any(|r| {
-            r.kind == RegionKind::Porous && r.porous.as_ref().is_some_and(|p| !p.equilibrium())
-        })
-    {
-        Some(
-            "the GPU and a matrix with a temperature of its own (stage PM5 of the porous plan; \
-             regions of one temperature, effective_conductivity, and regions without the \
-             energy equation run on the GPU)",
-        )
     } else {
         None
     };

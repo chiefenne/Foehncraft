@@ -1522,6 +1522,9 @@ pub struct Timings {
     /// matrix download (D498), for the run report.
     #[serde(skip)]
     pub multigrid_counts: (usize, usize, usize),
+    /// The setups of each multigrid slot, on the flow device and on the
+    /// energy device of a conjugate case (D498 stage C).
+    pub multigrid_slots: Vec<crate::device::MultigridSlot>,
     /// Copies between the device and the host by the source file that
     /// asked for them (GPU plan G0): the same counts and bytes on the CPU
     /// and on a GPU, the seconds of the copies on the device that ran.
@@ -1549,6 +1552,14 @@ pub struct SprayTimings {
     /// The closing step and the commit of the pass (collisions, tallies),
     /// the row of `spray.csv` and the parcel files.
     pub closing: f64,
+    /// Parcel tracks of all passes (a parcel in a pass, children counted).
+    pub tracks: u64,
+    /// Of them, those the single-source tracking kernel followed (the
+    /// path of a GPU; the others take the general tracker of the host).
+    pub kernel_tracks: u64,
+    /// Of those, the tracks that ran as an entry of the flow device, with
+    /// the gas where the flow keeps it (no gas field copied to the host).
+    pub device_tracks: u64,
 }
 
 impl SprayTimings {
@@ -3601,8 +3612,10 @@ impl Flow {
     /// unstable where the coefficients across the angle outweigh those
     /// along the radius (near the axis of a sector), and a cell that is its
     /// own turned neighbour (the wedge cell at the axis) would see its own
-    /// turn wholly explicit. One rank, on the host (turned pairs run on
-    /// the CPU only).
+    /// turn wholly explicit. One rank, on the host; on a GPU backend the
+    /// rows come from the device and the velocity goes back to it (GPU
+    /// plan G9: per outer iteration the matrix values and three diagonals,
+    /// right-hand sides and velocity components down, the velocity up).
     fn momentum_solve_turned(&mut self, scale: f64, res: &mut Residuals) -> Result<()> {
         let (f, w) = (self.f, self.w);
         let s = &self.settings;
@@ -4180,6 +4193,19 @@ impl Flow {
             .as_ref()
             .map_or((0, 0, 0), |c| c.fe.dev.multigrid_setup_counts());
         (f + cf, r + cr, g + cg)
+    }
+
+    /// The setups of each multigrid slot on both devices
+    /// ([`Flow::multigrid_counts`]), the energy device's marked.
+    pub(crate) fn multigrid_slots(&self) -> Vec<crate::device::MultigridSlot> {
+        let mut v = self.dev.multigrid_slots();
+        if let Some(c) = self.cht.as_ref() {
+            v.extend(c.fe.dev.multigrid_slots().into_iter().map(|mut b| {
+                b.energy = true;
+                b
+            }));
+        }
+        v
     }
 
     /// The refresh plans of the multigrid slots on both devices (empty

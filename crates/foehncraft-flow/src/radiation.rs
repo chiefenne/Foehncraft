@@ -94,8 +94,27 @@
 //! mean, plus the linearised change of the emission since the last call)
 //! as a volume row.
 //!
+//! **Device (GPU plan G5).** With `[run] backend = "cuda"` or `"hip"` the
+//! bundles of every call move on that GPU (`[radiation] device = "auto"`,
+//! the default): the coupling makes one device for its radiation mesh
+//! (`foehncraft_radiation::Domain::gpu_device`, the mesh uploaded once)
+//! and lends it to every call, the grey gases of a WSGG gas and the g
+//! points of a table included, and the scattering fog droplets (C9). The
+//! bundles are emitted and transported on the device: a launch sends the
+//! records of its emitters (40 bytes each), the shapes they start from are
+//! on the device with the mesh. The emission is the kernel body of the CPU
+//! threads and the tallies are whole numbers of quanta, so a call gives
+//! the bits of the CPU threads and a run does not depend on where its
+//! bundles moved. `FOEHN_HOST_EMISSION=1` in the environment emits the
+//! bundles on the host as before and sends their records (184 bytes per
+//! bundle): the reference of a timing.
+//! `device = "cpu"` keeps the bundles on the CPU threads beside a GPU
+//! flow; `"cpu-device-path"` runs the data path of the GPU on the CPU
+//! threads (the check without a GPU). The summary names the device and
+//! books its launches, its time and the bytes copied to and from it.
+//!
 //! Not in this version: ranks, moving and sliding meshes, a second phase,
-//! scattering, non-grey walls.
+//! non-grey walls.
 
 use crate::case::FlowCase;
 use crate::materials::RegionKind;
@@ -105,10 +124,13 @@ use foehncraft_mesh::builder::MeshBuilder;
 use foehncraft_mesh::{Geometry, Mesh};
 use foehncraft_radiation::kdist_table::KdistTable;
 use foehncraft_radiation::wsgg::{self, GreyGas, Mixture, Model};
-use foehncraft_radiation::{Domain, Particles, SIGMA, Settings, Wall};
+use foehncraft_radiation::{
+    CpuDevicePath, Domain, HostEmission, Lent, Metered, Particles, SIGMA, Settings, Wall,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::sync::Mutex;
 use std::time::Instant;
 
 /// The boundary of the radiation mesh between a radiating gas and the
@@ -194,6 +216,43 @@ pub struct RadiationSection {
     /// gas is grey with the `absorption_coefficient` of its material.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gas: Option<GasSection>,
+    /// Where the bundles of the calls move (GPU plan G5): `auto` (the
+    /// default) on the GPU of `[run] backend` when that is `cuda` or `hip`
+    /// and on the CPU threads when it is `cpu`; `cpu` on the CPU threads
+    /// also beside a GPU flow; `cpu-device-path` runs the data path of the
+    /// GPU on the CPU threads (a check without a GPU). The tallies are whole
+    /// numbers of quanta, so every choice gives the same bits.
+    #[serde(skip_serializing_if = "BundleDevice::is_auto")]
+    pub device: BundleDevice,
+}
+
+/// Where the bundles of the radiation calls move (`[radiation] device`).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum BundleDevice {
+    /// The GPU of `[run] backend` (`cuda`, `hip`), the CPU threads with
+    /// `backend = "cpu"`.
+    #[default]
+    Auto,
+    /// The CPU threads, also beside a GPU flow.
+    Cpu,
+    /// The data path of the GPU on the CPU threads: flat emitter records
+    /// in, integer tallies out.
+    CpuDevicePath,
+}
+
+impl BundleDevice {
+    fn is_auto(&self) -> bool {
+        *self == Self::Auto
+    }
+}
+
+/// Whether `FOEHN_HOST_EMISSION` asks for the bundles of a device to be
+/// emitted on the host (the reference of a timing; the bits are the same).
+fn host_emission() -> bool {
+    std::env::var_os("FOEHN_HOST_EMISSION").is_some_and(|v| !v.is_empty() && v != "0")
 }
 
 /// The spectral model of a radiating gas.
@@ -387,6 +446,7 @@ impl Default for RadiationSection {
             emissivity: BTreeMap::new(),
             surroundings: BTreeMap::new(),
             gas: None,
+            device: BundleDevice::Auto,
         }
     }
 }
@@ -464,6 +524,32 @@ pub struct RadiationSummary {
     /// The fog droplets in the radiation (C9), at the last call.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fog: Option<FogRadiation>,
+    /// The device that moved the bundles when not the CPU threads (GPU plan
+    /// G5), with the book of its launches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<RadiationDevice>,
+}
+
+/// The device of the radiation calls and what its launches cost (GPU plan
+/// G5). `seconds` is part of the summary's `seconds`; the rest of those is
+/// the host's part of a call (the emitters, the sums).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct RadiationDevice {
+    /// `cuda`, `hip` or `cpu-device-path`.
+    pub name: String,
+    /// Launches of the run (a call makes one per 2²⁰ bundles and grey gas).
+    pub launches: u64,
+    /// Bundles the device moved.
+    pub bundles: u64,
+    /// Wall-clock time of the launches with their copies (s).
+    pub seconds: f64,
+    /// Bytes copied to the device: the emitter records (40 bytes each),
+    /// the medium of each launch and once the shapes the bundles start
+    /// from; with `FOEHN_HOST_EMISSION=1` the bundle records (184 bytes
+    /// each) instead of emitters and shapes.
+    pub bytes_up: u64,
+    /// Bytes copied from the device: the integer tallies of each launch.
+    pub bytes_down: u64,
 }
 
 /// The fog droplets of the last radiation call (C9, D497).
@@ -551,6 +637,9 @@ pub struct Coupling {
     fog: Option<crate::fog::FogOpticsSetup>,
     /// The fog's coefficients of the current call.
     cloud: Option<FogCloud>,
+    /// The device that moves the bundles, if not the CPU threads (G5): made
+    /// once for the radiation mesh, lent to every call.
+    device: Option<Mutex<Metered>>,
     /// Per boundary face of the radiation mesh.
     faces: Vec<Face>,
     /// Names of the wall groups.
@@ -1278,6 +1367,25 @@ impl Coupling {
         let n_cells = sub.n_cells;
         let nb = faces.len();
         let next_bundles = sec.bundles;
+        // the device of the bundles (G5): the GPU of the flow, or the CPU
+        // threads
+        let backend = case.run.backend.as_str();
+        let device = match sec.device {
+            BundleDevice::Cpu => None,
+            BundleDevice::CpuDevicePath => Some(Metered::new(Box::new(CpuDevicePath))),
+            BundleDevice::Auto if backend == "cuda" || backend == "hip" => Some(Metered::new(
+                Domain::whole(&sub, &geo)
+                    .gpu_device(Some(backend), 0, &case.run.ptx)
+                    .map_err(|e| {
+                        err(format!(
+                            "[radiation] device = \"auto\" with [run] backend = \"{backend}\": \
+                             {e:#} (device = \"cpu\" keeps the bundles on the CPU threads)"
+                        ))
+                    })?,
+            )),
+            BundleDevice::Auto => None,
+        }
+        .map(Mutex::new);
         Ok(Some(Self {
             section: sec,
             mesh: sub,
@@ -1294,6 +1402,7 @@ impl Coupling {
                 _ => None,
             },
             cloud: None,
+            device,
             faces,
             groups,
             solves: 0,
@@ -1354,6 +1463,13 @@ impl Coupling {
         points: Option<&(Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<Vec<f64>>)>,
     ) -> Result<Tally> {
         let none: Vec<f64>;
+        let mut lent = match &self.device {
+            Some(d) => Some(
+                d.lock()
+                    .map_err(|_| anyhow!("the radiation device is poisoned"))?,
+            ),
+            None => None,
+        };
         let dom = match (&self.cloud, &self.fog) {
             (Some(cl), Some(f)) => {
                 let sc: &[f64] = if f.cfg.scattering {
@@ -1369,6 +1485,13 @@ impl Coupling {
                 })
             }
             _ => Domain::whole(&self.mesh, &self.geo),
+        };
+        let dom = match lent.as_deref_mut() {
+            Some(device) if host_emission() => {
+                dom.on_device(Box::new(HostEmission(Lent(device))))?
+            }
+            Some(device) => dom.on_device(Box::new(Lent(device)))?,
+            None => dom,
         };
         let nf = self.faces.len();
         // the wall of face f at its temperature times s
@@ -2297,6 +2420,17 @@ impl Coupling {
                     })
                 }),
             fog: None,
+            device: self.device.as_ref().and_then(|d| {
+                let d = d.lock().ok()?;
+                Some(RadiationDevice {
+                    name: foehncraft_radiation::Transport::name(&*d).to_string(),
+                    launches: d.used.launches,
+                    bundles: d.used.bundles,
+                    seconds: d.used.seconds,
+                    bytes_up: d.used.bytes_up,
+                    bytes_down: d.used.bytes_down,
+                })
+            }),
         };
         self.summary.fog = fog_rec;
         Ok(())

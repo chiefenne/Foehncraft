@@ -18,10 +18,16 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 438 | [The all-speed density refresh on the device](#gpu-g1c) | GPU plan G1c | boundary temperature and Mach test of the face density on the device, pressure once per refresh, shock coefficients added on the device: 7 to 31 % fewer copies, results bit for bit the same |
 | 440 | [The all-speed total-energy source on the device](#gpu-g1d) | GPU plan G1d | kinetic energy, its reconstruction, viscous work and their sum per cell as one kernel entry: 3 to 30 % fewer copies, results bit for bit the same |
 | 442 | [The energy assembly on the device](#gpu-g2) | GPU plan G2 | ṁ c_p and μ c_p as device products, the face conductivity kept on the device: 5 to 51 % fewer copies, results bit for bit the same |
+| 448 | [The multigrid full setup on the GPU, kept structure](#gpu-multigrid-staged) | 22 | the host finds the structure of each level, the device computes its values; partial rebuilds below a drifted level; the CPU keeps the bits of main |
+| 457 | [Bundles emitted on the device](#gpu-g5-emission) | GPU plan G5 | a radiation launch sends the records of its emitters (40 bytes each) and the device emits and moves their bundles; the host part of a call drops from 4 to 24 % to 0 to 6 %, the upload per call from 2 to 42 MB to 0 to 4 MB |
+| 444 | [A porous matrix of its own temperature and turned periodic pairs on the GPU](#gpu-g9) | GPU plan G9 | two refusals lifted (POR002, BC030): both run as hybrids, the host solve reads its rows from the device |
+| 447 | [Coupled radiation on the device](#gpu-g5) | GPU plan G5 | the Monte Carlo bundles of every radiation call of a flow on the GPU of the flow, scattering particles included; `[radiation] device`, `result.json` `radiation.device`; results bit for bit the same |
 | 446 | [Moving meshes on the device: the all-speed terms and no kernel reload](#gpu-g3) | GPU plan G3 | the all-speed device path on a deforming mesh with the relative flux formed on the device, the kernel module loaded once per run: 8 to 59 % fewer copies on moving meshes, results bit for bit the same |
 | 449 | [The LES add-ons on the device](#gpu-g6) | GPU plan G6 | hybrid length and blend, synthetic inflow and wall model as kernel entries, the thermal wall model by gather and scatter: wall model 50.5 to 29.6 fields per step, shielded σ 112.4 to 42.2, results bit for bit the same |
 | 445 | [The chemistry of the cells on the GPU: a pressure and a forcing per cell](#gpu-g7) | GPU plan G7 | the stiff reactor of the all-speed form and balanced splitting run on the GPU (CMP001 and CHM003 lifted), one kernel body with the CPU; the flamelet table stays on the host by measurement |
 | 451 | [The copies of a spray run: gas for the parcels, values at spray cells](#gpu-g8) | GPU plan G8 | the parcel passes take velocity, gradients and turbulence only, lag and closing step gather the spray cells, the source rows are scattered: 44 to 79 % fewer copies, results bit for bit the same; the share of a run spent in the parcel passes in the run-time table |
+| 460 | [Turbulent dispersion of the parcels in the kernel on the flow device](#gpu-g8-dispersion) | GPU plan G8 | the eddies of the eddy-lifetime dispersion are entered in the tracking kernel from k and ω on the device, with normal numbers the host draws: a dispersed spray tracks all its parcels on the flow device, 162k-cell duct 87 to 63 copied fields per step, results bit for bit the same |
+| 455 | [The parcels of a spray tracked by a kernel on the flow device](#gpu-g8-parcels) | GPU plan G8 | the parcel passes of sprays with sphere drag and heat exchange run as a kernel entry where the gas is: no gas field comes to the host for them, a one-way step builds no host state; 288k-cell jet 109 to 73 copied fields per step, results bit for bit the same |
 
 ---
 
@@ -728,6 +734,234 @@ loop of the assembly.
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
 
+---
+
+<a id="gpu-multigrid-staged"></a>
+## 448. The multigrid full setup on the GPU, kept structure
+
+<img src="../figures/gallery/multigrid_staged_setup.svg" alt="One full setup of the cavity pressure hierarchy, 970 k rows: the host setup of stage B takes 2.30 s, all on the host; the staged setup of stage C takes 2.44 s by the host loops, of which 0.96 s structure, 0.24 s pattern uploads and 0.59 s fine check, coarsest inverse and copy stay on the host and 0.65 s of values move to the device on a GPU" width="720" height="300">
+
+Stage B ([423](#gpu-multigrid-refresh)) moved the value refresh of a
+multigrid hierarchy to the GPU but left every full setup on the host, and
+three things kept it from its targets: the cavity (30 iterations) spends
+about half a host full setup per run, the GPU timer of the setup did not
+wait for the queue (so the heat pipe's setup time also held queued
+kernels), and the heat pipe's momentum never refreshed (level 0 drifts by
+about 0.5 %, level 2 by 6 % against the 5 % limit), so each of its setups
+was a full one on the host.
+
+Stage C of the GPU multigrid setup plan (D498 in the
+[requirements](../requirements.md)), in the kept-structure form the
+maintainer chose, splits a full setup on a GPU executor. Per level the
+host finds the structure: the strong connections, the greedy aggregates
+(or the C/F split of the reduction multigrid) and the symbolic patterns of
+P, R and R A P. The device then computes the values with the refresh
+entries of stage B in a fresh mode: the filtered matrix, the smoothed
+prolongator, the Galerkin product and the λ_max power iterations from the
+start vector, all iterations. Only the next operator comes back for the
+structure of the next level. A refresh that drifts on a coarse level l
+keeps levels 0 to l − 1 and rebuilds only from A_l down (a partial
+rebuild); restart files keep the partial rebuilds with the seeds, so a
+restart replays them exactly. The aggregation is the same greedy one, so
+a staged hierarchy is the host one up to rounding: same aggregates and
+patterns, values within 10⁻⁹ in the tests. Nothing changes on the CPU,
+whose runs keep the bits of main.
+
+The index maps of each level are now built in parallel and the patterns
+are moved, not copied: the host structure of the cavity's finest level
+went from 1.43 s to 0.87 s (4 threads). The chart splits one full setup
+of the cavity pressure as the host loops run it: on a GPU the values move
+to the device, about 1.8 s stays on the host against 2.3 s of the host
+setup. That is a gain per full setup, not the cavity target: the greedy
+aggregation and the symbolic products stay on the host by design, and a
+device aggregation (MIS-2) was the other form of stage C, which changes
+the hierarchy on the CPU too.
+
+The kernel flow now waits for the GPU queue before it times a setup, and
+the run report and `flow.json` (`timings.multigrid_slots`) give the setup
+seconds per equation, full setups and refreshes apart:
+
+```
+  * Multigrid setup                   14.66 s
+  *   pressure                        1.33 s: 3 full 0.80 s, 6 refreshed 0.52 s
+  *   momentum x                      0.96 s: 4 full 0.96 s, 0 refreshed 0.00 s
+  *   energy                          9.82 s: 4 full 1.90 s, 56 refreshed 7.92 s
+```
+
+| | |
+|---|---|
+| Cases | `flow/cavity_poly3d_gpu.toml` (30 iterations), `flow/cylinder_re100_gpu.toml` (200 steps), `examples/applications/laptop_heat_pipe/case.toml` (level 1, 60 iterations and to convergence) |
+| Bit for bit | CPU runs of the heat pipe (60 iterations) the same as main; staged setup and partial rebuild on a device = the same on the host loops (`multigrid_device_refresh.rs::staged_setup_on_a_device_is_the_host_one`); a staged plan rebuilt from its seed (with partial rebuilds) gives the same bits; any thread count |
+| Host setup, cavity pressure | host setup 2.30 s; staged by the host loops 2.44 s: structure 0.96 s, pattern uploads 0.24 s, values 0.65 s, fine check, coarsest inverse and copy 0.59 s (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21) |
+| Heat pipe on the CPU, setup per equation | 60 iterations, 4 threads: energy 9.82 s (4 full, 56 refreshed), pressure 1.33 s (3 full, 6 refreshed), momentum x and y 0.96 and 0.91 s (4 full each, no refresh: the coarse levels drift) |
+| GPU, Tesla T4 (Google Colab, 2 host threads), main → C | maintainer's run 2026-12-21, `--gpu --no-cpu`, all 31 steps passed. ns per cell and iteration, setup per run: cavity 587 → 489 (setup 10.44 → 7.61 s), cylinder 727 → 710 (0.76 → 0.65 s), heat pipe 60 iterations 4737 → 3847 (22.1 → 15.4 s; momentum 2 full setups and 2 partial rebuilds instead of 4 full setups), heat pipe to convergence 3376 → 3222 (setup 80.6 → 74.8 s, 405 → 405 outer iterations, R_th 0.6889 K/W with both); inner iterations within 2 %; device = host loops bit for bit in all three cases; restarts of the heated wall and the cylinder on the GPU bit for bit; RTX 2080 targets not judged on a T4 |
+| Stage D (Nsight, heat pipe on the T4) | copies take about 1.8 s of the roughly 30 s run (0.95 s up, 0.81 s down); the 14.7 s inside the downloads is the host waiting for queued kernels: about 450 downloads per iteration are sync points around the host loops (phase change, wick, conjugate coupling, energy properties), so D means moving those loops to the device |
+| Targets of D498 | cavity 200, cylinder 600, heat pipe 1900 ns per cell and iteration; stage D heat pipe 1300 |
+| Check | `python3 tools/check/gpu_multigrid_staged.py` (`--gpu` with an NVIDIA GPU), [recipe 448](../recipes/gpu.md#gpu-multigrid-staged-check) |
+| Chart | `python3 tools/bench/multigrid_staged_setup_chart.py` |
+<a id="gpu-g5-emission"></a>
+## 457. Bundles emitted on the device
+
+<img src="../figures/gallery/gpu_g5_emission_on_device.png" alt="Bar chart of the time of the radiation calls per bundle for seven cases, three bars each: bundles on the CPU threads, on the device with the bundles emitted on the host, and on the device with the bundles emitted on the device (dry run on the CPU threads). The orange host part of a call shrinks from 4 to 24 percent to 0 to 6 percent, the megabytes sent per call from 18, 39, 10, 2, 39, 42 and 8 to 0.0, 2.4, 3.2, 0.1, 2.4, 4.4 and 0.4" width="1000" height="720">
+
+The second part of coupled radiation on the device ([447](#gpu-g5)). There
+the host still emitted every bundle (its position in a tetrahedron of the
+cell or a fan triangle of the wall face, its direction, its batch) and
+sent it to the device as a record of 184 bytes: 2 to 42 MB per call, and
+the one part of a call a GPU could not shorten.
+
+Now a launch sends the records of its **emitters**, 40 bytes each (the
+identity, the cell and face, the quanta, the number of bundles and the
+index of the first one), and the kernel emits bundle `i` itself: it finds
+its emitter by bisection, draws the point from the emitter's scrambled
+Sobol sequences and walks it to its end. The shapes the bundles start
+from (the tetrahedra of the cells and the fan triangles of the boundary
+faces with their cumulative fractions) belong to the mesh and go to the
+device once, with the first launch. The emission is one kernel body
+(`foehncraft_kernels::radiation::emit`), the one the CPU threads call, so
+a run still gives **the same bits** wherever its bundles are emitted and
+moved.
+
+`FOEHN_HOST_EMISSION=1` in the environment emits on the host as before
+(the reference of a timing; no case key, the bits are the same). The check
+runs every case that way too, which gives the before and after of this
+entry in one table:
+
+| Case | Host part of a call: emitted on host | on device | MB up per call: before | after |
+|---|---:|---:|---:|---:|
+| grey walls, periodic gap, 176 cells | 13.1 % | 0.0 % | 18.4 | 0.0 |
+| WSGG gas, 4 000 cells | 5.0 % | 0.8 % | 39.0 | 2.4 |
+| FSCK table, 1 600 cells | 16.0 % | 5.4 % | 10.2 | 3.2 |
+| controlled bundles, march, 2 160 cells | 24.0 % | 5.8 % | 2.3 | 0.1 |
+| walls of the mesh, 4 000 cells | 4.9 % | 1.0 % | 39.0 | 2.4 |
+| local WSGG, species, 8 000 cells | 4.3 % | 1.6 % | 41.9 | 4.4 |
+| scattering fog, 3 200 cells | 13.7 % | 3.1 % | 7.7 | 0.4 |
+
+This is the dry run on the CPU (`cpu-device-path`), where the emission
+costs the same threads either way, so the time of a call barely moves
+(0.95 to 1.19 times, within the noise of a shared machine); what changes
+is where the work is done. On a GPU the launches are much shorter, and
+the host part and the upload are what is left of a call: the same command
+on a machine with a GPU measures it. No GPU number is in this entry yet.
+
+What is left on the host in a call: the emitters (the emitted power of
+every cell and face and their bundle counts), the set-up of a WSGG mixture
+or a table look-up, the sums of the tallies, and the walk mesh and shapes
+that every call builds again from the mesh.
+
+| | |
+|---|---|
+| Cases | the seven cases of [447](#gpu-g5), each also with `FOEHN_HOST_EMISSION=1` |
+| Check | `python3 tools/check/gpu_radiation.py --cpu-only --no-sizes`: all steps passed, 7 of 7 cases the same bits on the threads, on the device path and on the device path with the bundles emitted on the host (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21); tests `cases.rs::case4_ledger_and_threads` (emitter launches, host emission and pseudo-random points against the threads, the exact byte book: 40 bytes per emitter, the shapes once), `radiation.rs::a_launch_finds_the_emitter_of_every_bundle`, `scattering.rs::a_device_scatters_as_the_threads`, `radiation_device.rs`; the PTX module builds with the emission in the entry and passes the R10 check (the integer atomics stay in the entry) |
+| GPU run | not yet: `python3 tools/check/gpu_radiation.py` on a machine with an NVIDIA GPU ([recipe 457](../recipes/gpu.md#gpu-g5-emission-check)) |
+| Chart | `python3 -m tools.plot.gpu_radiation docs/figures/gallery target/gpu-radiation/radiation_summary.json` (the file is `gpu_radiation_calls.png`) |
+<a id="gpu-g9"></a>
+## 444. A porous matrix of its own temperature and turned periodic pairs on the GPU
+
+<img src="../figures/gallery/gpu_g9_host_copies.png" alt="Cell fields copied between device and host per outer iteration, by the source file that asks: Schumann bed 93.7, honeycomb store 97.6, moist sugar bed 217.3 (porous matrix of its own temperature), Taylor-Couette sector 19.8 and drum sector 19.7 (turned periodic pairs)" width="800" height="415">
+
+Two models were refused on a GPU backend although their code is the code
+of every device (GPU plan G9, the niche refusals of the
+[coverage audit](../verification/status.md)):
+
+- **A porous matrix with a temperature of its own** (stages PM2/PM3 of
+  the porous plan, was POR002 with a GPU backend). The device assembles the
+  gas rows of the energy equation as for any case; the matrix rows are
+  added to them and the extended system is solved with BiCGStab on the
+  host, reading the matrix values, the right-hand side, the diagonal and
+  the gas temperature from the device and writing the gas temperature
+  back.
+- **Turned periodic pairs**, the sides of a sector (D29, was BC030 with a
+  GPU backend). The face kernels that turn the neighbour's velocity, its
+  gradient and the pressure gradient into the frame of the face are
+  device kernels already; the three velocity components are solved in one
+  system on the host from the momentum rows on the device, and the
+  velocity goes back.
+
+G9 lifts both refusals; they run on one rank as hybrids. The chart shows
+what that costs in copies, from the CPU dry run (the copies are booked by
+source file as on a GPU, [431](#gpu-sweep)): the extended system of the
+porous matrix (`porous_energy.rs`) copies about 8 to 9 cell fields per
+outer iteration and the turned momentum solve (`simplec.rs`) about 20. In
+the porous cases most of the copies are not G9's own: the energy assembly
+keeps its host loop with porous regions (`scalar.rs`, see
+[442](#gpu-g2)) and the porous sink of the flow goes through the host once
+per outer iteration (`porous.rs`, heat pipe stage HP9). On the RTX 4000 the 70k-cell 3D store ran 2.86x
+and a 49k-cell sector 1.68x faster than the CPU; small cases are slower; the porous assembly and sink on
+the device would be the next step if a large two-temperature case needs
+it. Ranks stay refused for both (PM5, G10).
+
+| | |
+|---|---|
+| Cases | `porous_schumann`, `porous_storage_charge`, `porous_sugar_batch_bed` (two temperatures), `taylor_couette_sector`, `rotating_drum_sector` (turned pairs, level 1 of their sweep) ([recipe 444](../recipes/gpu.md#gpu-g9-check)) |
+| Check | `python3 tools/check/gpu_niche_g9.py`: the seven cases of the check reach the device on the `cuda` backend (no case code), the judges of the GPU steps run CPU against CPU with difference 0, tests `periodic.rs::turned_pair_is_not_refused_on_the_gpu` and `heat_pipe.rs::heat_pipe_is_not_refused_on_the_gpu` (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21) |
+| GPU run | Quadro RTX 4000 (gryz01) against the CPU of the same machine, 2026-12-21, `python3 tools/check/gpu_niche_g9.py --gpu`: Taylor-Couette sector 5e-12 of the range, drum sector 9e-13, Schumann bed 1e-10; 49k-cell sector, 200 iterations, 40.5 s CPU / 24.1 s GPU (1.68x, fields 5e-5); 70k-cell 3D store, 20 steps, 81.2 s / 28.4 s (2.86x, 2e-13). The honeycomb store and the sugar bed differ in the velocity by 0.4 and 0.7 of its range, as much as two CPU runs whose time step is one bit apart (0.42 and 0.53): their clear-gas flow is unconverged within the outer iterations of a step; they are judged on the two temperatures against five times that noise floor. Small cases are slower on the GPU (Schumann, 100 cells: 2.9 s CPU, 80 s GPU) |
+| Chart | `python3 -m tools.plot.gpu_niche_g9 OUT RUN_DIR ...` (the run folders of the five cases on the CPU) |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+<a id="gpu-g5"></a>
+## 447. Coupled radiation on the device
+
+<img src="../figures/gallery/gpu_g5_radiation_calls.png" alt="Bar chart of the time of the radiation calls per bundle for seven cases, each with the bundles on the CPU threads and on the device data path (dry run on the CPU threads): concentric pipes 2.9 against 2.6 microseconds, WSGG flue gas 9.1 against 8.6, FSCK duct 6.4 against 4.8, honeycomb march 2.4 against 2.3, walls of the mesh 12.2 against 9.6, local WSGG 15.6 against 12.3, scattering fog 3.7 against 3.5; the host part of a call on the device is a short orange piece of 4 to 15 percent, the megabytes copied per call 2 to 42 up and 0 to 13 down" width="1000" height="594">
+
+Radiation is a large cost of a run once it is on (83 to 96 % of the five
+shortened steady runs below, with a call of 100 000 or 200 000 bundles
+every 10 iterations),
+and until now a GPU run did not help: the Monte Carlo transport had a GPU
+entry ([259](radiation.md#furnace)), but only for single radiation
+calls. Inside a flow the bundles moved on the CPU threads beside the GPU
+flow, and a device refused a cloud that scatters.
+
+With `[run] backend = "cuda"` or `"hip"` the radiation coupling now keeps
+one device for its radiation mesh (GPU plan G5): the walk mesh is uploaded
+once, and every call lends the device to its bundles — a grey gas, each
+grey gas of the weighted sum of grey gases, each g point of an FSCK or SLW
+table, in a conjugate case or on the flow's own mesh. The scattering
+coefficient and the asymmetry factor of a particle cloud are part of the
+argument block of the transport kernel, so the fog droplets
+([407z](fog.md#fog-optics)) scatter on the device as on the threads.
+
+```toml
+[run]
+backend = "cuda"
+
+[radiation]
+regions = ["fluid"]
+device = "auto"        # the default: the GPU of the flow; "cpu": the CPU threads beside it;
+                       # "cpu-device-path": the data path of the GPU on the CPU threads
+```
+
+In this first part a call emitted its bundles on the host (emitters,
+positions and directions from the scrambled Sobol points), sent them to
+the device as flat records of 23 words, and read the integer tallies back;
+since [457](#gpu-g5-emission) the device emits them itself. The tallies are whole
+numbers of quanta, added with integer atomics, so their sums do not depend
+on the order: a run gives **the same bits** wherever its bundles moved.
+`result.json` → `radiation.device` names the device and books its
+launches, its seconds and the bytes copied to and from it; the rest of
+`radiation.seconds` is the host part of the calls.
+
+The chart is the dry run of the check on the CPU (`cpu-device-path`: the
+same records and tallies, the kernel body on the CPU threads). Seven
+cases, each run twice, give the same bits in every cell field, the same
+iterations and the same wall powers. The host part of a call is 4 to 15 %
+(32 % in the honeycomb march with its small calls), which is the part a
+GPU could not shorten: [457](#gpu-g5-emission) emits the bundles on the
+device. The data path alone is 6 to 33 % faster than the thread path on
+the CPU (records sorted by emitter). What the GPU gains is measured by the
+same command on a machine with a GPU; no GPU number is in this entry yet.
+
+Not on the device: ranks (the coupling runs on one rank), the set-up of a
+call (emitters, the mixtures of a local WSGG
+gas, the table look-ups) and the energy rows the call feeds.
+
+| | |
+|---|---|
+| Cases | `cht_concentric_pipes_radiation_periodic` (grey walls, periodic wrap), `cht_flue_gas_channel_wsgg` (WSGG), `cht_flue_gas_duct_fsck` (FSCK table), `cht_honeycomb_channel_radiation` (controlled bundles, transient march), `radiation_flue_gas_channel_walls` (walls of the mesh), `radiation_staged_channel_local_wsgg` (local WSGG with species), `fog_optics_duct` (scattering fog); shortened to 60 to 200 iterations or 20 steps |
+| Check | `python3 tools/check/gpu_radiation.py --cpu-only --no-sizes`: all steps passed, 7 of 7 cases the same bits (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21); tests `radiation_device.rs` (concentric pipes and WSGG channel: the report of the run on the device path equals that on the threads, the book counts every bundle), `fog.rs::fog_scatters_on_the_device_path`, `scattering.rs::a_device_scatters_as_the_threads`; the PTX module builds with the scattering arguments and passes the R10 check |
+| GPU run | not yet: `python3 tools/check/gpu_radiation.py` on a machine with an NVIDIA GPU ([recipe 447](../recipes/gpu.md#gpu-g5-check)) |
+| Chart | `python3 -m tools.plot.gpu_radiation docs/figures/gallery target/gpu-radiation/radiation_summary.json` |
 <a id="gpu-g3"></a>
 ## 446. Moving meshes on the device: the all-speed terms and no kernel reload
 
@@ -1016,5 +1250,146 @@ children and exact sums per cell is not a device entry yet.
 | Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only sprays`: all steps passed, before (`--binary` of main 8ca5f38) and after; test `host_transfers.rs::a_two_way_spray_copies_the_gas_of_its_parcels_only` (two-way jet, 20 steps: 100.1 cell fields per step over all files, bound 150; 37.9 from the spray module, bound 60); the six sweep runs bit for bit those of the main build (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only sprays` |
 | GPU run | not yet: the numbers above are CPU dry runs (the counts are the same on every device). The sweep prints, per spray model, the share of the GPU run spent in the parcel passes on the host |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the build before the change) |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+<a id="gpu-g8-parcels"></a>
+
+## 455. The parcels of a spray tracked by a kernel on the flow device
+
+<img src="../figures/gallery/gpu_g8_parcel_kernel.png" alt="Cell fields copied between device and host per time step, before and after: two-way jet at 288,000 cells 108.7 to 73.2, one-way parcels in a duct 106.5 to 68.0, two-way jet at 4500 cells 97.1 to 85.4" width="800" height="267">
+
+After [451](#gpu-g8) the parcels of a spray still ran on the CPU threads
+beside a GPU flow, and each parcel pass fetched the gas they see (12 to
+16 cell fields). A pass is a pure function per parcel (D247): the parcel,
+the frozen gas and the mesh go in, the parcel at the end of the step and
+its exchange records come out. This step makes that function a
+single-source kernel (`foehncraft_kernels::parcel_track`) and runs it as
+an entry of the flow device, one thread per parcel on a GPU, where the
+velocity and its gradient already are.
+
+- **What the kernel covers (stage 1)**: sphere drag, gravity, the heat
+  exchange of a drop that does not evaporate, the sub-steps limited by
+  Courant number and Reynolds change, the walk from face to face on
+  hexahedral, tetrahedral and polyhedral cells, stick, escape, rebound
+  and mirror boundaries, and the exchange records of the two-way
+  coupling. Evaporation, breakup, distortion drag, turbulent dispersion,
+  wet solids, collisions and datum surfaces are not covered yet: a spray
+  with one of them takes the tracker of the host for all its parcels, as
+  before.
+- **Coverage is never a matter of correctness**: the kernel reports a
+  parcel it cannot finish (a start point outside the cells it knows, a
+  walk that leaves the mesh), and the unchanged tracker of the host
+  follows that parcel from its start. The CPU pass calls the same kernel
+  body, so a CPU run takes the path of a GPU run.
+- **Same bits**: the kernel mirrors the host tracker operation by
+  operation. 167,400 parcel tracks on three kinds of cells, one-way and
+  two-way, with and without heat, agree with the host tracker in every
+  bit; 15 spray and fog cases agree with the build before array by array.
+- **A pass on the device**: the packed parcels go up (18 numbers each),
+  their results come back (28 numbers and 11 per exchange record). The
+  first launch gives every parcel the records that 19 of 20 parcels of
+  the last pass needed; the few that crossed more cells run once more
+  with four times the room. The temperature is read from the buffer of
+  the energy equation; c_p and k go up when they change. When no parcel
+  is given back, no gas field comes to the host: the frozen velocity,
+  temperature and turbulence of the sources are gathered at the spray
+  cells, and the step of a one-way spray builds no host state.
+
+| Case (CPU dry run) | Cells | Copied cell fields per step, before | After | Parcel tracks on the device |
+|---|---:|---:|---:|---:|
+| `spray_two_way`, 288k size | 288,000 | 108.7 | 73.2 | 100 % |
+| `spray_duct` (one-way) | 1600 | 106.5 | 68.0 | 100 % |
+| `spray_multihole_device` (one-way, 30 steps) | 9600 | 50.5 | 32.4 | 100 % |
+| `spray_two_way` | 4500 | 97.1 | 85.4 | 100 % |
+| `spray_cooling` (heat) | 2000 | 232.0 | 223.2 | 100 % |
+
+On a mesh of a few thousand cells with several hundred parcels the packed
+results are about as many numbers as the gas fields were (the two small
+two-way cases: 98 to 98 and 232 to 238 fields per step over 60 steps, a
+little fewer over the 40 steps of the sweep); on the mesh sizes a GPU is
+used for they are a small part, and the 288k jet copies a third less.
+What a GPU gains beyond the copies is the tracking itself, which no
+longer waits on the CPU threads: that needs the GPU run below. The spray
+rows of the run-time table (`timings.spray`) now count the parcel tracks,
+those the kernel followed and those that ran on the flow device.
+
+Not covered in this step, in the order planned: turbulent dispersion
+(covered since [460](#gpu-g8-dispersion)), heat and mass exchange of
+evaporating drops, breakup with child parcels, the per-cell sums of
+the sources on the device (then the records stay there too), collisions.
+The sprays where the parcels take most of the run (ECN Spray A chamber:
+50 % of a CPU run) evaporate and break up, so they still take the host
+tracker; this step is the frame they will move into.
+
+| | |
+|---|---|
+| Cases | `spray_duct`, `spray_multihole_device`, `spray_two_way`, `spray_cooling` (covered; the sweep models with 40 steps) and `spray_two_way` at 288k cells; 15 cases in the bitwise comparison (30 to 60 steps), eleven of which keep the host tracker |
+| Check | `cargo test --release -p foehncraft-particles --test kernel_tracker` (both trackers on every parcel, bit for bit); `host_transfers.rs::the_parcels_of_a_covered_spray_move_on_the_flow_device` (all tracks on the device; one-way: no host state for the spray; two-way jet: 20 fields per step from the spray module, 38 before); `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only sprays`: all steps passed; 15 cases bit for bit those of the build before (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). [Recipe 455](../recipes/gpu.md#gpu-g8-parcels-check) |
+| GPU run | not yet: the kernel entry is compiled for CUDA and HIP by CI, but it has not run on a GPU. `python3 tools/check/gpu_before_after.py --before <commit before> --only sprays` compares the fields of a GPU run with the CPU run and prints, per spray model, the share of parcel tracks on the device |
+| Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (the three rows that changed by more than 5 %) |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+<a id="gpu-g8-dispersion"></a>
+
+## 460. Turbulent dispersion of the parcels in the kernel on the flow device
+
+<img src="../figures/gallery/gpu_g8_parcel_dispersion.png" alt="Cell fields copied between device and host per time step, before and after: the dispersion case at 4500 cells 87.5 to 78.8, at 162,000 cells 87.3 to 62.9" width="800" height="229">
+
+The tracking kernel of [455](#gpu-g8-parcels) left out the turbulent
+dispersion, so a spray with `dispersion = "eddy-lifetime"` kept the
+tracker of the host and fetched the gas for every pass. This stage puts
+the eddies into the kernel.
+
+- **What an eddy needs**: a parcel in a turbulent cell sees the mean gas
+  velocity plus a fluctuation σ z, σ² = 2k/3, with three standard normal
+  numbers z per eddy, for the interaction time of Gosman and Ioannides
+  (the eddy lifetime, or the time the drop needs to cross the eddy). k
+  and ω or ε are buffers of the turbulence model on the device; the
+  kernel reads them there.
+- **The random numbers come from the host**: the host tracker draws z
+  from a keyed generator (parcel identity, eddy count) with a logarithm
+  and a cosine of the standard library. Formed on a device these would
+  differ in the last bit, and with them every dispersed spray. So the
+  host draws the numbers of the next eddies of each parcel and packs
+  them behind the parcel (three per eddy); the kernel only multiplies
+  them with σ. The bits of a run stay, on every device.
+- **How many eddies**: the first launch gives every parcel the eddies
+  that 19 of 20 parcels of the last pass entered, and one more. A parcel
+  that enters more reports it and runs once more with four times as
+  many, up to the 33 a pass allows (D243: the 33rd lasts to the end of
+  the pass). The same rounds give it more exchange records.
+- **Same bits**: 167,400 parcel tracks with dispersion on hexahedral,
+  tetrahedral and polyhedral cells (1.9 million eddies; eddies that
+  outlive a step and eddies a hundred times shorter, a slab without
+  turbulence, planar and in space, one-way and two-way) agree with the
+  host tracker in every bit; 15 spray and fog cases agree with the build
+  before array by array.
+
+| Case (CPU dry run) | Cells | Copied cell fields per step, before | After | Parcel tracks on the device |
+|---|---:|---:|---:|---:|
+| `spray_dispersion`, 162k size (30 steps) | 162,000 | 87.3 | 62.9 | 100 % |
+| `spray_dispersion` (40 steps) | 4500 | 87.5 | 78.8 | 100 % |
+
+At 162k cells the spray module copies 2.9 cell fields per step where it
+copied 23.8 (40 steps); what is left of the run's copies is the flow
+solver's own. On the 4500-cell case with several hundred parcels the
+packed parcels are again about as many numbers as the gas fields were
+(over 60 steps 88.7 to 88.2), as in 455. The parcel passes of that small
+case take about a fifth more CPU time than with the host tracker (0.28 to
+0.34 s of a 3 s run): one parcel in twenty runs twice. On a GPU the
+passes no longer wait on the CPU threads; that needs the GPU run below.
+
+Still on the host tracker: sprays with evaporation, breakup, distortion
+drag, wet solids or datum surfaces (next: the heat and mass exchange of
+evaporating drops).
+
+| | |
+|---|---|
+| Cases | `spray_dispersion` (two-way, SST k-ω, planar; the sweep model with 40 steps) and at 162k cells (`mesh.generate.cells=[900,180,1]`, 30 steps); 15 cases in the bitwise comparison |
+| Check | `cargo test --release -p foehncraft-particles --test kernel_tracker` (both trackers on every parcel, with and without dispersion, bit for bit); `host_transfers.rs::the_parcels_of_a_covered_spray_move_on_the_flow_device` (dispersion: all tracks on the device, 12 fields per step from the spray module, 28 before); `python3 tools/check/gpu_sweep.py --cpu-only --only dispersion`: all steps passed with the build before and after (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). [Recipe 460](../recipes/gpu.md#gpu-g8-dispersion-check) |
+| GPU run | not yet: the kernel entry is compiled for CUDA and HIP by CI, but it has not run on a GPU. `python3 tools/check/gpu_before_after.py --before <commit before> --only sprays` |
+| Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

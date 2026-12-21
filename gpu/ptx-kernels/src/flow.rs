@@ -40,6 +40,7 @@ entries! {
     flow_put => e::Put,
     flow_pick_at => e::PickAt,
     flow_put_at => e::PutAt,
+    flow_parcel_track => e::ParcelTrack,
     flow_block_sum_sq => e::BlockSumSq,
     flow_block_dot => e::BlockDot,
     flow_block_min_max => e::BlockMinMax,

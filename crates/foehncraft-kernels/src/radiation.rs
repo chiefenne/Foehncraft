@@ -46,7 +46,7 @@
 use crate::entry::Raw;
 use crate::walk::{Walk, WalkEnd, WalkMesh, fan_edge, locate, walk};
 use foehncraft_core::math::{cos, exp, floor, ln, sin, sqrt};
-use foehncraft_core::rng::{keyed, stream};
+use foehncraft_core::rng::{keyed, stream, uniform_keyed};
 
 /// Sobol direction numbers of one dimension (Bratley–Fox recurrence).
 const fn directions(s: u32, a: u32, m: [u32; 3]) -> [u32; 32] {
@@ -697,6 +697,204 @@ pub fn transport_words<T: Tally>(
     transport(m, md, &mut b, call, tally)
 }
 
+/// Where the bundles of the emitters start (GPU plan G5): the tetrahedra
+/// of the cells and the fan triangles of the boundary faces with their
+/// cumulative fractions. They belong to the mesh, so a device holds them
+/// beside its walk mesh.
+#[derive(Clone, Copy, Debug)]
+pub struct Shapes<'a> {
+    /// Tetrahedron offsets of each local cell.
+    pub tet_ptr: &'a [u32],
+    /// Face and fan edge of each tetrahedron.
+    pub tet: &'a [[u32; 2]],
+    /// Cumulative volume fraction of each tetrahedron in its cell.
+    pub tet_cdf: &'a [f64],
+    /// Fan-triangle offsets of each boundary face.
+    pub tri_ptr: &'a [u32],
+    /// Cumulative area fraction of each fan triangle in its face.
+    pub tri_cdf: &'a [f64],
+    /// Unit normal into the domain of each boundary face.
+    pub normal: &'a [[f64; 3]],
+    /// First boundary face.
+    pub first: usize,
+    /// Length of a ray segment, longer than any chord of the domain.
+    pub reach: f64,
+}
+
+/// What every bundle of a call shares at its emission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Emission {
+    /// Number of the call.
+    pub call: u64,
+    /// Batches of the statistical error estimate.
+    pub batches: u32,
+    /// Keyed pseudo-random points instead of the scrambled Sobol points.
+    pub random: bool,
+}
+
+/// Words of an emitter in the flat records of a launch that emits on the
+/// device ([`emitter_words`]).
+pub const EMITTER_WORDS: usize = 5;
+
+/// An emitter as words: its global identity, its cell with its boundary
+/// face in the upper half (`u32::MAX` for a cell), its quanta, its bundles
+/// and the index of its first bundle in the launch.
+#[inline(always)]
+pub fn emitter_words(
+    id: u64,
+    cell: u32,
+    face: u32,
+    quanta: i64,
+    bundles: u32,
+    first: u64,
+) -> [u64; EMITTER_WORDS] {
+    [
+        id,
+        u64::from(cell) | (u64::from(face) << 32),
+        quanta as u64,
+        u64::from(bundles),
+        first,
+    ]
+}
+
+/// Quanta of bundle `k` of an emitter with `quanta` in `bundles` bundles:
+/// the quanta shared out, the rest one by one to the first bundles.
+#[inline(always)]
+pub fn weight(quanta: i64, bundles: u32, k: u32) -> i64 {
+    let n = bundles as i64;
+    quanta / n + ((k as i64) < quanta % n) as i64
+}
+
+/// The first index whose cumulative fraction exceeds `u` (the last one if
+/// none does).
+#[inline(always)]
+fn pick(cdf: &[f64], u: f64) -> usize {
+    let mut i = 0;
+    while i + 1 < cdf.len() && u >= cdf[i] {
+        i += 1;
+    }
+    i
+}
+
+/// Bundle `k` of the emitter `id` (a cell, or the boundary face `face` of
+/// the cell; `face == u32::MAX`: the cell) with `w` quanta: position and
+/// direction from two scrambled Sobol sequences of the emitter (D107 (2)),
+/// or from keyed pseudo-random numbers. One body for the CPU threads and
+/// the device.
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+pub fn emit(
+    sh: &Shapes<'_>,
+    wm: &WalkMesh<'_>,
+    id: u64,
+    cell: u32,
+    face: u32,
+    k: u32,
+    w: i64,
+    em: &Emission,
+) -> Bundle {
+    let (u, v) = if em.random {
+        let r =
+            |d: u64| uniform_keyed([stream::RADIATION, id, (em.call << 32) | k as u64, 0x100 | d]);
+        ([r(0), r(1), r(2), r(3)], [r(4), r(5), r(6), r(7)])
+    } else {
+        (
+            owen_sobol4(k, sobol_seed(id, em.call, 1)),
+            owen_sobol4(k, sobol_seed(id, em.call, 2)),
+        )
+    };
+    let c = cell as usize;
+    let (x, face, edge, dir) = if face == u32::MAX {
+        let (lo, hi) = (sh.tet_ptr[c] as usize, sh.tet_ptr[c + 1] as usize);
+        let i = lo + pick(&sh.tet_cdf[lo..hi], u[0]);
+        let [face, edge] = sh.tet[i];
+        let t = wm.tet(c, face as usize, edge as usize);
+        let x = point_in_tet(&t, [u[1], u[2], u[3]]);
+        (x, face, edge, isotropic([v[0], v[1]]))
+    } else {
+        let f = face as usize;
+        let face = sh.first + f;
+        let (lo, hi) = (sh.tri_ptr[f] as usize, sh.tri_ptr[f + 1] as usize);
+        let cdf = &sh.tri_cdf[lo..hi];
+        let edge = pick(cdf, u[0]);
+        // the rest of the first number within the chosen triangle is
+        // the first coordinate in it, so that position and direction
+        // are one stratified point of four dimensions
+        let lo = if edge == 0 { 0.0 } else { cdf[edge - 1] };
+        let a = ((u[0] - lo) / (cdf[edge] - lo)).clamp(0.0, 1.0);
+        let t = wm.tet(c, face, edge);
+        // the outer triangle (fan point, p, q) of the tetrahedron
+        let x = point_in_triangle(t[1], t[2], t[3], [a, u[1]]);
+        (
+            x,
+            face as u32,
+            edge as u32,
+            cosine_about(sh.normal[f], [u[2], u[3]]),
+        )
+    };
+    let target = [
+        x[0] + sh.reach * dir[0],
+        x[1] + sh.reach * dir[1],
+        x[2] + sh.reach * dir[2],
+    ];
+    let batch = (keyed([stream::RADIATION, id, (em.call << 32) | k as u64, 0xff])
+        % em.batches as u64) as u32;
+    Bundle {
+        walk: Walk::new(x, cell, face, edge, target),
+        w,
+        w0: w,
+        emitter: id,
+        index: k,
+        event: 0,
+        batch,
+        depth: -1.0,
+    }
+}
+
+/// The emitter of bundle `i` of a launch among the records `emitters`
+/// ([`emitter_words`], sorted by their first bundle, the first one 0): the
+/// last one whose first bundle is not after `i`, by bisection.
+#[inline(always)]
+pub fn emitter_at(emitters: &[u64], i: usize) -> usize {
+    let (mut lo, mut hi) = (0, emitters.len() / EMITTER_WORDS);
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if emitters[mid * EMITTER_WORDS + 4] as usize <= i {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// Bundle `i` of a launch from the emitter records `emitters` (`i` is
+/// below the number of bundles of the launch): bundle `i − first` of its
+/// emitter ([`emitter_at`]).
+#[inline(always)]
+pub fn emit_at(
+    sh: &Shapes<'_>,
+    wm: &WalkMesh<'_>,
+    emitters: &[u64],
+    i: usize,
+    em: &Emission,
+) -> Bundle {
+    let lo = emitter_at(emitters, i);
+    let e = &emitters[lo * EMITTER_WORDS..(lo + 1) * EMITTER_WORDS];
+    let k = (i as u64 - e[4]) as u32;
+    let (quanta, bundles) = (e[2] as i64, e[3] as u32);
+    emit(
+        sh,
+        wm,
+        e[0],
+        e[1] as u32,
+        (e[1] >> 32) as u32,
+        k,
+        weight(quanta, bundles, k),
+        em,
+    )
+}
+
 /// Argument block of the PTX entry `radiation_transport`
 /// (`gpu/ptx-kernels/src/radiation.rs`), one GPU thread per bundle: the
 /// walk mesh, the medium, the bundles and the integer tallies, as device
@@ -766,6 +964,29 @@ pub struct TransportArgs {
     pub absorbed: Raw<u64>,
     /// Escaped, roulette and lost quanta.
     pub ledger: Raw<u64>,
+    /// Scattering coefficient per cell (C9), empty: the medium does not
+    /// scatter.
+    pub sigma: Raw<f64>,
+    /// Asymmetry factor per cell (C9), empty: isotropic scattering.
+    pub asymmetry: Raw<f64>,
+    /// Emitter records of the launch ([`emitter_words`]), `n_bundles`
+    /// bundles in all: the bundles are emitted on the device (GPU plan G5).
+    /// Empty: the bundles come as records in `bundles`.
+    pub emitters: Raw<u64>,
+    /// Tetrahedron offsets of each cell ([`Shapes`]).
+    pub tet_ptr: Raw<u32>,
+    /// Face and fan edge of each tetrahedron.
+    pub tet: Raw<[u32; 2]>,
+    /// Cumulative volume fractions of the tetrahedra.
+    pub tet_cdf: Raw<f64>,
+    /// Fan-triangle offsets of each boundary face.
+    pub tri_ptr: Raw<u32>,
+    /// Cumulative area fractions of the fan triangles.
+    pub tri_cdf: Raw<f64>,
+    /// Batches of the statistical error estimate (emission on the device).
+    pub batches: u64,
+    /// Not zero: keyed pseudo-random points instead of Sobol points.
+    pub random: u64,
 }
 
 /// Moves bundle `i` of the argument block (the body of the PTX entry).
@@ -773,8 +994,10 @@ pub struct TransportArgs {
 /// # Safety
 /// The addresses of `a` hold the arrays of one walk mesh and medium (as
 /// for [`WalkMesh`] and [`Medium`], `wall` with valid [`WallKind`] values)
-/// and `n_bundles` records; `i < n_bundles`. The tallies are written only
-/// through `tally`.
+/// and `n_bundles` records, or the emitter records of `n_bundles` bundles
+/// with the shapes of the mesh; `i < n_bundles`. The tallies are written
+/// only through `tally`.
+#[inline(always)]
 pub unsafe fn transport_entry<T: Tally>(i: usize, a: &TransportArgs, tally: &T) -> Fate {
     // SAFETY: guaranteed by the caller; WallKind is repr(u8) and the host
     // writes only its values into `wall`.
@@ -804,16 +1027,38 @@ pub unsafe fn transport_entry<T: Tally>(i: usize, a: &TransportArgs, tally: &T) 
             wall,
             emissivity: a.emissivity.get(),
             normal: a.normal.get(),
-            // the device path does not scatter (C9: the host refuses it)
-            sigma: &[],
-            asymmetry: &[],
+            sigma: a.sigma.get(),
+            asymmetry: a.asymmetry.get(),
             first_boundary: a.first_boundary as usize,
             reach: a.reach,
             max_steps: a.max_steps as u32,
             partner: a.partner.get(),
             shift: a.shift.get(),
         };
-        transport_words(&m, &md, a.bundles.get(), i, a.call, tally)
+        // one call of the transport for both kinds of launch: it stays
+        // inlined in the entry (R10 admits the integer atomics only there)
+        let mut b = if a.emitters.len == 0 {
+            let words = a.bundles.get();
+            Bundle::from_words(&words[i * BUNDLE_WORDS..(i + 1) * BUNDLE_WORDS])
+        } else {
+            let sh = Shapes {
+                tet_ptr: a.tet_ptr.get(),
+                tet: a.tet.get(),
+                tet_cdf: a.tet_cdf.get(),
+                tri_ptr: a.tri_ptr.get(),
+                tri_cdf: a.tri_cdf.get(),
+                normal: md.normal,
+                first: md.first_boundary,
+                reach: md.reach,
+            };
+            let em = Emission {
+                call: a.call,
+                batches: a.batches as u32,
+                random: a.random != 0,
+            };
+            emit_at(&sh, &m, a.emitters.get(), i, &em)
+        };
+        transport(&m, &md, &mut b, a.call, tally)
     }
 }
 
@@ -896,6 +1141,45 @@ mod tests {
                 assert!(sum.iter().all(|s| (s / n as f64).abs() < 2e-3), "{sum:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_launch_finds_the_emitter_of_every_bundle() {
+        // emitters with 3, 1, 5, 1 and 2 bundles: their first bundles 0, 3, 4, 9, 10
+        let counts = [3u32, 1, 5, 1, 2];
+        let quanta = [10i64, 7, 5, 1, 1_000_003];
+        let mut records = Vec::new();
+        let mut first = 0u64;
+        for (e, (&n, &q)) in counts.iter().zip(&quanta).enumerate() {
+            records.extend(emitter_words(
+                100 + e as u64,
+                e as u32,
+                u32::MAX,
+                q,
+                n,
+                first,
+            ));
+            first += u64::from(n);
+        }
+        let mut i = 0;
+        for (e, (&n, &q)) in counts.iter().zip(&quanta).enumerate() {
+            let mut sum = 0;
+            for k in 0..n {
+                assert_eq!(emitter_at(&records, i), e, "bundle {i}");
+                assert_eq!(i as u64 - records[e * EMITTER_WORDS + 4], u64::from(k));
+                let w = weight(q, n, k);
+                assert!(w >= 1 && w - q / i64::from(n) <= 1);
+                sum += w;
+                i += 1;
+            }
+            assert_eq!(sum, q, "the bundles of emitter {e} carry its quanta");
+        }
+        assert_eq!(i as u64, first);
+        // cell and face of a record
+        let w = emitter_words(7, 11, 13, 5, 2, 0);
+        assert_eq!((w[1] as u32, (w[1] >> 32) as u32), (11, 13));
+        // one emitter alone
+        assert_eq!(emitter_at(&w, 1), 0);
     }
 
     #[test]

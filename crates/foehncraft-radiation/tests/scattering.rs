@@ -10,7 +10,9 @@ use foehncraft_mesh::partition::{Method, partition};
 use foehncraft_mesh::{Geometry, Mesh};
 use foehncraft_parallel::{Communicator, ThreadComm};
 use foehncraft_radiation::exact::slab_scattering;
-use foehncraft_radiation::{Domain, Particles, SIGMA, Settings, Solution, Wall};
+use foehncraft_radiation::{
+    CpuDevicePath, Domain, HostEmission, Lent, Metered, Particles, SIGMA, Settings, Solution, Wall,
+};
 
 fn slab(n: usize, perturb: f64) -> Mesh {
     let mut s = BoxSpec::new(Kind::Hex, 3, [n, 2, 2]);
@@ -258,27 +260,66 @@ fn scattering_on_ranks_is_bitwise_one_rank() {
     }
 }
 
-/// The GPU path does not scatter: a device refuses a scattering cloud.
+/// A device scatters as the CPU threads do (GPU plan G5): the device data
+/// path gives the bits of the threads for an isotropic and a forward
+/// scattering cloud that also absorbs, with the gas and the plate emitting,
+/// in one launch and in several.
 #[test]
-fn a_device_refuses_scattering() {
-    let m = slab(4, 0.0);
+fn a_device_scatters_as_the_threads() {
+    let m = slab(8, 0.2);
     let geo = Geometry::compute(&m);
     let n = m.n_cells;
-    let zero = vec![0.0; n];
-    let one = vec![1.0; n];
-    let r = Domain::whole(&m, &geo)
-        .on_device(Box::new(foehncraft_radiation::CpuDevicePath))
-        .unwrap()
-        .with_particles(Particles {
-            absorption: &zero,
-            scattering: &one,
-            asymmetry: &[],
-        })
-        .solve(
-            &vec![1000.0; n],
-            &one,
-            &walls(&m, 0.0),
-            &Settings::default(),
+    let absorb = vec![0.3; n];
+    let scatter = vec![1.5; n];
+    for (g, launch) in [(0.0, 1u64 << 20), (0.8, 4096)] {
+        let asym = vec![g; n];
+        let cloud = Particles {
+            absorption: &absorb,
+            scattering: &scatter,
+            asymmetry: &asym,
+        };
+        let s = Settings {
+            bundles: 30_000,
+            launch,
+            ..Settings::default()
+        };
+        let (t, kappa, w) = (vec![900.0; n], vec![0.2; n], walls(&m, 1000.0));
+        let threads = Domain::whole(&m, &geo)
+            .with_particles(cloud)
+            .solve(&t, &kappa, &w, &s)
+            .unwrap();
+        check_ledger(&threads);
+        let mut book = Metered::new(Box::new(CpuDevicePath));
+        let device = Domain::whole(&m, &geo)
+            .with_particles(cloud)
+            .on_device(Box::new(HostEmission(Lent(&mut book))))
+            .unwrap()
+            .solve(&t, &kappa, &w, &s)
+            .unwrap();
+        assert_eq!(threads, device, "g = {g}");
+        // and with the bundles emitted on the device
+        let emitting = Domain::whole(&m, &geo)
+            .with_particles(cloud)
+            .on_device(Box::new(CpuDevicePath))
+            .unwrap()
+            .solve(&t, &kappa, &w, &s)
+            .unwrap();
+        assert_eq!(threads, emitting, "g = {g}, emitted on the device");
+        // the book of the lent device with the bundles emitted on the
+        // host: every bundle once, its record and the medium up, the
+        // tallies down
+        let u = book.used;
+        assert_eq!(u.bundles as i64, device.bundles);
+        assert!(u.launches >= device.bundles as u64 / launch, "{u:?}");
+        let nb = device.wall_absorbed.len() as u64;
+        assert_eq!(
+            u.bytes_down,
+            u.launches * 8 * (u64::from(s.batches) * (n as u64 + 2 * nb) + 3)
         );
-    assert!(r.is_err());
+        // records, and per launch κ, σ, g per cell and ε, kind, normal per face
+        assert_eq!(
+            u.bytes_up,
+            u.bundles * 184 + u.launches * (3 * 8 * n as u64 + (8 + 1 + 24) * nb)
+        );
+    }
 }

@@ -44,6 +44,61 @@ impl Buf {
     }
 }
 
+/// A parcel pass for the tracking kernel on the device (GPU plan G8): the
+/// mesh of the walk, the gas of the flow and the packed parcels.
+pub struct ParcelJob<'a> {
+    /// The mesh arrays of the tracker.
+    pub mesh: &'a foehncraft_kernels::parcel_track::TrackMesh<'a>,
+    /// Cell centroids.
+    pub centroid: &'a [[f64; 3]],
+    /// A number that changes whenever an array of `mesh` or `centroid`
+    /// changes: the device keeps its copies while it stays.
+    pub stamp: u64,
+    /// The gas velocity and its gradient on the device.
+    pub u: Buf3,
+    /// See `u`.
+    pub grad_u: [Buf3; 3],
+    /// Gas density per cell, where it varies.
+    pub rho: Option<&'a [f64]>,
+    /// The constant gas density.
+    pub rho0: f64,
+    /// Gas viscosity.
+    pub mu: f64,
+    /// The gas of the heat exchange, with an energy equation.
+    pub heat: Option<ParcelHeat<'a>>,
+    /// The turbulence of the gas on the device, for the dispersion of the
+    /// parcels: k, ω or ε, and whether the second is ε.
+    pub turbulence: Option<(Buf, Buf, bool)>,
+    /// The constants of the pass.
+    pub cfg: foehncraft_kernels::parcel_track::TrackConfig,
+    /// The parcels, `Shape::input` numbers of `shape` each.
+    pub input: &'a [f64],
+    /// Exchange records per parcel in the result, and eddies per parcel
+    /// with their normal numbers in `input`.
+    pub shape: foehncraft_kernels::parcel_track::Shape,
+}
+
+/// The gas of the heat exchange of a parcel pass ([`ParcelJob`]).
+#[derive(Clone, Copy)]
+pub struct ParcelHeat<'a> {
+    /// Temperature per cell: a buffer of the device, or host values.
+    pub t: ParcelTemperature<'a>,
+    /// Specific heat per cell; the device keeps its copy while the values
+    /// stay.
+    pub cp: &'a [f64],
+    /// Thermal conductivity per cell, as `cp`.
+    pub k: &'a [f64],
+}
+
+/// Where the gas temperature of a parcel pass is.
+#[derive(Clone, Copy)]
+pub enum ParcelTemperature<'a> {
+    /// In a buffer of the device (the variable of the energy equation).
+    Device(Buf),
+    /// On the host.
+    Host(&'a [f64]),
+}
+
 /// Three buffers, one per component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Buf3 {
@@ -1588,6 +1643,40 @@ pub struct VofBufs {
     pub out3: Option<Buf3>,
 }
 
+/// The setups of one multigrid slot of a run (D498 stage C): slot 0 the
+/// pressure, 1-4 the turbulence equations, 5-7 the momentum components of
+/// the coupled algorithm, 8 a scalar or the energy; on the energy device of
+/// a conjugate case (`energy`) the energy.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct MultigridSlot {
+    /// The slot.
+    pub slot: usize,
+    /// Whether the slot is on the energy device of a conjugate case.
+    pub energy: bool,
+    /// Full setups.
+    pub full: usize,
+    /// Refreshes (with the partial rebuilds of stage C).
+    pub refreshed: usize,
+    /// Seconds of the full setups.
+    pub full_seconds: f64,
+    /// Seconds of the refreshes.
+    pub refresh_seconds: f64,
+}
+
+impl MultigridSlot {
+    /// The equation of the slot, for the run report.
+    pub fn name(&self) -> String {
+        match self.slot {
+            _ if self.energy => "energy".to_string(),
+            0 => "pressure".to_string(),
+            1..=4 => format!("turbulence {}", self.slot),
+            5..=7 => ["momentum x", "momentum y", "momentum z"][self.slot - 5].to_string(),
+            8 => "scalar or energy".to_string(),
+            s => format!("slot {s}"),
+        }
+    }
+}
+
 /// The host transfers of one source file (GPU plan G0): how often and how
 /// many bytes went down to the host and up to the device, and the seconds
 /// of the copies themselves (not of the host work between them).
@@ -1773,6 +1862,14 @@ pub trait FlowDevice {
     fn gather(&mut self, b: Buf, idx: &[u32]) -> Result<Vec<f64>> {
         let v = self.download(b)?;
         Ok(idx.iter().map(|&i| v[i as usize]).collect())
+    }
+    /// Tracks the parcels of a pass on the device with the single-source
+    /// tracking kernel (GPU plan G8, `foehncraft_kernels::parcel_track`):
+    /// the packed results of `job.input`, or `None` where the device does
+    /// not track parcels (the caller then tracks them on the host).
+    #[track_caller]
+    fn track_parcels(&mut self, _job: &ParcelJob<'_>) -> Result<Option<Vec<f64>>> {
+        Ok(None)
     }
     /// Sets the values at the indices `idx` (distinct; a few, such as the
     /// wall faces of a wall model) to `v`, the rest of the buffer stays
@@ -2134,6 +2231,8 @@ pub trait FlowDevice {
     /// Full setups, refreshes and refreshes made on a GPU without a
     /// download of the matrix (D498 stage B) so far (every slot).
     fn multigrid_setup_counts(&self) -> (usize, usize, usize);
+    /// The setups of each multigrid slot so far, with their seconds.
+    fn multigrid_slots(&self) -> Vec<MultigridSlot>;
     /// The seeds of the refresh plans of the slots (none without
     /// `values`): what a restart file or a snapshot keeps so that the run
     /// continues bit for bit.

@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**262 features: 51 verified, 210 partial, 1 unverified.**
+**263 features: 51 verified, 211 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -46,6 +46,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Linear solvers | [Reduction multigrid for momentum and turbulence](#linear-reduction-multigrid) | partial |
 | Linear solvers | [Multigrid value refresh: keep the structure of a hierarchy, recompute its values (D498 stage A)](#linear-multigrid-refresh) | partial |
 | Linear solvers | [Multigrid value refresh on kernel entries: on the GPU the matrix stays on the device (D498 stage B)](#linear-multigrid-refresh-kernels) | partial |
+| Linear solvers | [Multigrid full setup on the GPU, kept structure: values on the device, partial rebuilds (D498 stage C)](#linear-multigrid-staged-setup) | partial |
 | Linear solvers | [BiCGStab](#linear-bicgstab) | partial |
 | Pressure–velocity coupling | [SIMPLEC and SIMPLE, steady](#coupling-simplec) | verified |
 | Pressure–velocity coupling | [Coupled pressure–velocity algorithm with pseudo-time steps](#coupling-coupled) | partial |
@@ -621,6 +622,26 @@ Notes:
 
 - a change of where the preconditioner is built, not of the discrete equations: checked by giving the bits of the host refresh
 
+<a id="linear-multigrid-staged-setup"></a>
+
+### Multigrid full setup on the GPU, kept structure: values on the device, partial rebuilds (D498 stage C)
+
+**partial** (no exact or manufactured solution; gaps written) · id `linear.multigrid-staged-setup` · switch `--backend cuda or hip (FOEHNCRAFT_MULTIGRID_SETUP_ON_HOST=1 restores stage B)` · decisions D498
+
+- consistency: [`staged_full_setup_is_the_full_setup`](../../crates/foehncraft-fv/src/amg/refresh.rs): a staged full setup gives the structure of the host setup and its values and λ_max within 1e-9 relative, for smoothed and plain aggregation and the reduction multigrid; its seed replays it bit for bit
+- consistency: [`staged_full_setup_on_any_threads`](../../crates/foehncraft-fv/src/amg/refresh.rs): the same bits on any thread count
+- consistency: [`partial_rebuild_keeps_the_levels_above`](../../crates/foehncraft-fv/src/amg/refresh.rs): a refresh that drifts below the finest level keeps the levels above and rebuilds the rest; the seed with its partial rebuilds replays it
+- consistency: [`staged_setup_on_a_device_is_the_host_one`](../../crates/foehncraft-fv/tests/multigrid_device_refresh.rs): staged setup and refresh or partial rebuild through the device path give bitwise the same on the host loops
+
+Gaps:
+
+- the GPU path (CUDA) is checked only by the maintainer's run of tools/check/gpu_multigrid_staged.py --gpu (Colab Tesla T4 2026-12-21: all 31 steps passed, device = host loops bit for bit, GPU restarts bit for bit); CI has no GPU, no RTX 2080 run yet, and the HIP path is built but no AMD GPU has run it
+- the structure (strength, greedy aggregation, symbolic products) stays on the host: the cavity target of 200 ns per cell and iteration needs a device aggregation, which changes the CPU hierarchy
+
+Notes:
+
+- a change of where the preconditioner is built, not of the discrete equations: CPU runs keep the bits of main
+
 <a id="linear-bicgstab"></a>
 
 ### BiCGStab
@@ -999,12 +1020,13 @@ Gaps:
 - consistency: [`a_cell_that_is_its_own_turned_neighbour_runs`](../../crates/foehncraft-flow/tests/periodic.rs): one cell across the angle down to the axis: every cell is its own turned neighbour, the run converges
 - consistency: [`a_sector_to_the_axis_pairs_a_cell_with_itself`](../../crates/foehncraft-mesh/src/periodic.rs): a cell touching both sides of a turned pair is paired with itself, its turned image across the face
 - contract (diagnostics): [`turned_pair_keys_are_read_and_matched`](../../crates/foehncraft-flow/tests/periodic.rs): the turn on either side, a wrong sense, a turn on both sides, a turn with a translation, an axis without an angle, a driving and an angle that is no turn are refused with BC030; unsupported models are refused by name
+- contract (diagnostics): [`turned_pair_is_not_refused_on_the_gpu`](../../crates/foehncraft-flow/tests/periodic.rs): GPU plan G9: a turned pair on the cuda backend passes the case checks (not BC030) and reaches the device
 
 Gaps:
 
-- steady laminar incompressible flow and passive scalars on the CPU only: turbulence models, transient runs, PISO and the coupled solver, energy, rotating zones (MRF, sliding), ranks and the GPU backends are refused until a case checks them (the shared kernels carry the turn on the GPU too, but no GPU run checked it)
+- steady laminar incompressible flow and passive scalars on one rank: turbulence models, transient runs, PISO and the coupled solver, energy, rotating zones (MRF, sliding) and ranks are refused until a case checks them; the GPU backends run it since GPU plan G9 (#444; the shared kernels carry the turn, the coupled momentum solve reads its rows from the device), run on a Quadro RTX 4000 (2026-12-21, tools/check/gpu_niche_g9.py --gpu): the sectors agree with the CPU to 5e-12 of the range, a 49k-cell sector 1.68x
 - the limiters of the velocity take the smallest of the three component limiters on both sides of a turned face, the multi-dimensional (MLP) limiter and the wiggle sensor of the per-face blend compare unturned components
-- with turned pairs the three velocity components are solved in one system on the host (BiCGStab with Jacobi), which costs more than three separate solves on large meshes
+- with turned pairs the three velocity components are solved in one system on the host (BiCGStab with Jacobi), which costs more than three separate solves on large meshes; on a GPU this is a hybrid (the momentum rows down and the velocity up every outer iteration)
 - a mesh with one cell across the whole angle needs a momentum relaxation below 0.98 when it is coarse along the radius (0.7 converges)
 - a turned pair takes no driving (mass flow or pressure gradient)
 
@@ -1770,12 +1792,17 @@ Gaps:
 - exact: [`slab_with_conduction_and_radiation_matches_the_exact_solution`](../../crates/foehncraft-flow/tests/cht_periodic.rs): RA1: grey slab κL = 1 with conduction, N = 0.1, black walls, with the cost control on (error 0.005, max_interval 100): heat flux −0.15 % and its radiative part at the hot wall +0.5 % from our own exact solution (exact radiative flux of 400 layers with Newton's method, foehncraft_radiation::exact::slab_conduction_radiation), 17 calls and 1·10⁵ bundles in all ([results](../gallery/radiation.md#radiation-honeycomb))
 - exact: [`exact_limits`](../../crates/foehncraft-radiation/src/exact.rs): the own slab solution in its exact limits: radiative equilibrium (N = 0) to 2·10⁻⁴ of the integral equation, the linear profile (N → ∞), conduction plus 1 − θ₂⁴ (τ → 0), Rosseland diffusion (τ = 200) to 2 %
 - consistency: [`cht_honeycomb_channel_radiation`](../../examples/cases/flow/cht_honeycomb_channel_radiation.toml): RA1: a honeycomb store quarter channel charged for 20 minutes (frozen-flow march), transparent air between ceramic walls, openings black at 1073 K and 300 K: the heat balance of every step closes to 10⁻¹², 248 radiation calls with 2.5 million bundles; against the same case on a fixed dense schedule (own reference, 193 times the bundles) the controlled run agrees to 1.3 K in the outlet air and 2.2 K in the ceramic, radiation itself moving them by up to 20 K and 25 K (passes in CI (set linux), not yet in the manual) ([results](../gallery/radiation.md#radiation-honeycomb))
+- contract (bitwise): [`cht_concentric_pipes_radiation_periodic`](../../examples/cases/flow/cht_concentric_pipes_radiation_periodic.toml), [`concentric_pipes_on_the_device_path_are_the_run_on_the_threads`](../../crates/foehncraft-flow/tests/radiation_device.rs): GPU plan G5: the coupling lends one device to every call ([radiation] device); with the CPU device data path (same argument block as the PTX entry) the run gives the bits of the run with the bundles on the threads, one launch per call; tools/check/gpu_radiation.py repeats it for seven coupled cases (grey, WSGG, FSCK table, transient honeycomb, local WSGG, fog) and on a GPU ([results](../gallery/benchmarks.md#gpu-g5))
+- contract (bitwise): [`cht_flue_gas_channel_wsgg`](../../examples/cases/flow/cht_flue_gas_channel_wsgg.toml), [`a_wsgg_gas_on_the_device_path_is_the_run_on_the_threads`](../../crates/foehncraft-flow/tests/radiation_device.rs): GPU plan G5: a WSGG flue gas on the device path gives the bits of the threads, one launch per grey gas and call
+- contract (bitwise): [`case4_ledger_and_threads`](../../crates/foehncraft-radiation/tests/cases.rs): GPU plan G5, emission on the device: a mixed case (emitting gas, grey and black walls, an opening) through the device data path with the bundles emitted by the kernel from the records of their emitters, in several launches, with Sobol and with pseudo-random points, and with the bundles emitted on the host: all the bits of the CPU threads; the byte book is exact (40 bytes per emitter, the shapes of the mesh once, 184 bytes per bundle with the emission on the host) ([results](../gallery/benchmarks.md#gpu-g5-emission))
+- exact: [`a_launch_finds_the_emitter_of_every_bundle`](../../crates/foehncraft-kernels/src/radiation.rs): the bisection of a launch finds the emitter and the index of every bundle; the bundles of an emitter carry exactly its quanta
+- contract (diagnostics): [`the_reader_takes_the_device_key`](../../crates/foehncraft-flow/tests/radiation_device.rs): [radiation] device reads auto, cpu and cpu-device-path, refuses other names and is echoed only when it is not the default
 
 Gaps:
 
 - a case without solid regions radiates through radiation.single_fluid (BFB-3a)
 - grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)
-- one rank, CPU threads: the GPU transport is not wired into the coupling
+- one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host, and no run of the coupling on GPU hardware is recorded yet (the maintainer's run of tools/check/gpu_radiation.py)
 - no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)
 - the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))
 - transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case
@@ -1820,7 +1847,7 @@ Gaps:
 - rank-correlated FSCK and SLW with one reference state: multi-scale FSCK (one g per bundle) and SLW-1 are not built yet
 - no comparison with the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify)
 - no soot, no scattering
-- one rank, CPU threads (as cht.radiation)
+- one rank; the bundles on the device as in cht.radiation (GPU plan G5)
 
 <a id="cht-turbulent"></a>
 
@@ -2284,7 +2311,7 @@ Gaps:
 Gaps:
 
 - constant gas properties: no density that follows T in porous cases (POR002); no cycle-averaged or accelerated energy modes
-- the extended system is solved on the host (BiCGStab, Jacobi), one process, CPU only (PM5)
+- the extended system is solved on the host (BiCGStab, Jacobi), one process (ranks: PM5); on a GPU backend since GPU plan G9 (#444) as a hybrid, the energy rows down and the gas temperature up every outer iteration, run on a Quadro RTX 4000 (2026-12-21): Schumann 1e-10 of the range, the 70k-cell 3D store 2.86x; the store and the sugar bed agree in the temperatures within the CPU noise floor only (their clear-gas flow is unconverged in a step: two CPU runs one time-step bit apart differ in the velocity by 0.42 and 0.53 of its range; the sugar bed's freeboard reaches 25 m/s and negative mass fractions on the CPU alone)
 - no radiation in the channels (R1b, PM4)
 - no measured reference case (a packed bed or a honeycomb store with measured temperatures)
 - in porous_storage_charge the plenum swirl does not converge within 10 outer iterations at Courant 2400 (the stack flow is uniform within 1 %)
@@ -2948,11 +2975,12 @@ Gaps:
 - consistency: [`forward_scattering_transmits_more`](../../crates/foehncraft-radiation/tests/scattering.rs): forward scattering (g = 0.8) transmits more than isotropic and within 8 % of the isotropic slab of sigma (1 - g)
 - contract (bitwise): [`scattering_on_ranks_is_bitwise_one_rank`](../../crates/foehncraft-radiation/tests/scattering.rs): a scattering slab on 2, 3 and 4 ranks gives the bits of one rank
 - contract (bitwise): [`a_cloud_without_scattering_is_the_old_call`](../../crates/foehncraft-radiation/tests/scattering.rs): a cloud that only absorbs gives the bits of the same absorption in the gas; no particles, the old call
-- contract (diagnostics): [`a_device_refuses_scattering`](../../crates/foehncraft-radiation/tests/scattering.rs): a GPU device refuses a scattering cloud with an error instead of ignoring the scattering
+- contract (bitwise): [`a_device_scatters_as_the_threads`](../../crates/foehncraft-radiation/tests/scattering.rs): GPU plan G5: a scattering slab (isotropic and g = 0.8) through the device data path (argument block of the PTX entry radiation_transport with the scattering coefficient and the asymmetry factor) gives the bits of the CPU threads; the bytes up and down of the device book are exact
+- contract (bitwise): [`fog_scatters_on_the_device_path`](../../crates/foehncraft-flow/tests/fog.rs): GPU plan G5: the coupled fog box with scattering droplets and [radiation] device = "cpu-device-path" gives the bits of the run on the threads ([results](../gallery/benchmarks.md#gpu-g5))
 
 Gaps:
 
-- CPU threads only: the GPU bundle transport does not scatter yet
+- on a device the bits of the threads are checked through the CPU device data path; no run on GPU hardware yet (the maintainer's run of tools/check/gpu_radiation.py)
 - grey particles: one absorption and scattering coefficient per cell for all grey gases
 - anisotropic scattering checked against the scaled isotropic slab only (no exact anisotropic reference)
 
@@ -3469,6 +3497,8 @@ Gaps:
 - consistency: [`hybrid_length_and_blend_stay_on_the_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G6: Delta_SLA and the shielded blend of the sigma model are kernels; the hybrid module copies fewer than 5 cell fields per step in 10 steps (its lengths once at the start: 3.0; 74.3 before)
 - consistency: [`synthetic_inflow_copies_only_its_inlet`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G6: after its first step a synthetic inflow sends its eddies to the device and takes back the velocity of its inlet faces (fewer than 0.2 cell fields per step); the boundary velocity of the whole mesh is not uploaded every step
 - consistency: [`a_two_way_spray_copies_the_gas_of_its_parcels_only`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G8, first part: a two-way spray takes velocity, gradients and turbulence for its parcel passes, gathers the cells that hold sources for lag and closing step and scatters its source rows; the two-way jet copies fewer than 150 cell fields per step in 20 steps (about 470 before), fewer than 60 from the spray module; the run-time book has the seconds of the parcel passes
+- consistency: [`the_parcels_of_a_covered_spray_move_on_the_flow_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G8, second part: the parcels of a one-way and of a two-way coupled spray with sphere drag all run as the tracking kernel entry of the flow device (CPU device); the one-way step builds no host state for them (fewer than 45 cell fields per step from the flow module), the two-way jet copies fewer than 32 cell fields per step from the spray module (20 measured, 38 with the gas fields of every pass); stage 2 (#460): the spray with eddy-lifetime dispersion tracks all its parcels on the device too and copies fewer than 20 cell fields per step from the spray module (12 measured, 28 before)
+- consistency: [`the_kernel_gives_the_bits_of_the_general_tracker`](../../crates/foehncraft-particles/tests/kernel_tracker.rs): the single-source tracking kernel and the host tracker give the same parcel, fate, exchange records and books in every bit: hexahedral, tetrahedral and polyhedral cells, one-way and two-way, with and without heat exchange, rebound, mirror, stick and escape boundaries (more than 20,000 parcel tracks, fewer than 5 % given back); stage 2 (#460): the same with eddy-lifetime dispersion, eddies that outlive a step and eddies a hundred times shorter, a slab without turbulence, planar and in space (more than 20,000 tracks, more than 10,000 eddies, parcels held at the limit of 32 eddies per pass)
 
 Gaps:
 
@@ -3482,6 +3512,8 @@ Gaps:
 - G2 (energy assembly on the device for gases whose c_p and k do not follow T, #442): 53 cases bitwise as before on the CPU, 5 to 51 % fewer copies in the CPU dry run; RTX 2080 run 2026-12-21 (same card before and after, gpu_before_after.py) 18 of 18 steps, cavity 262k 2.73x to 2.80x, copies 13.8 to 10.1 % of the GPU run, Sajben 6.32x to 6.43x; species mixtures, real gases, conjugate cases, porous matrices, convection walls and properties that follow T keep the host loop; the time terms and the shock part of the total-energy source stay on the host (their ledger needs exact sums of per-cell parts on the host, so moving them saves copies only with an exact sum on the device)
 - G8, first part (the copies of a spray run, #451): 15 spray and fog cases bitwise as before on the CPU, 44 to 79 % fewer copies per step in the CPU dry run; no GPU run yet; the parcels (tracking, drag, heat, evaporation, breakup, wall interaction, collisions) run on the CPU threads beside a GPU flow, 2 to 55 % of a CPU run and more of a GPU run; the gas for each pass (12 to 16 cell fields), the evaporation mass source and whole temperature and vapour fields still cross; the mixture properties of species and energy (several hundred to 1600 cell fields per step in every run with species) are not a spray matter and stay on the host
 - G6 (LES add-ons on the device, #449: hybrid length and blend, synthetic inflow, wall model, thermal wall model by gather and scatter): 13 runs bitwise as before on the CPU (single rank and ranks), wall model 50.5 to 29.6 cell fields per step, heated 119.8 to 60.3, DDES with Delta_SLA 72.8 to 42.2, shielded sigma 112.4 to 42.2; the PTX module builds with the new entries; no GPU run of it yet; the wall model on several ranks, TSSC where two columns share a cell, the first update of a synthetic inflow and deforming meshes keep the host loop
+- G8, second part (the parcel tracking kernel on the flow device, #455): sprays with sphere drag and heat exchange only; 15 cases bitwise as before on the CPU, the kernel entry has never run on a GPU; evaporation, breakup, distortion drag, wet solids, datums and collisions keep the host tracker (so do the sprays where the parcels take most of a run); the eddy-lifetime dispersion is in the kernel since #460 (15 cases bitwise as before, 162k dispersion case 87 to 63 copied fields per step, no GPU run), its normal numbers are drawn on the host and sent with every parcel; the exchange records of every pass still come to the host (28 numbers and 11 per record and parcel), with heat exchange and gas properties that follow the temperature one temperature field per pass too; ranks and moving meshes keep the host tracker
+- G9 (porous matrix of its own temperature and turned periodic pairs on a GPU backend, #444): the two refusals lifted, both hybrids (their host solves read the rows from the device and write the solution back once per outer iteration); Quadro RTX 4000 run 2026-12-21 (tools/check/gpu_niche_g9.py --gpu): sectors and Schumann within rounding, 70k store 2.86x, 49k sector 1.68x; the store and the sugar bed only within the CPU noise floor of their temperatures (unconverged clear-gas flow)
 
 Notes:
 
@@ -3846,7 +3878,7 @@ Gaps:
 - point-source limit: no correction of the self-disturbance and no kernel smoothing; liquid volume fraction and parcels per cell are reported only
 - the slip-wall normal viscous stress is not booked on the gas momentum account (it is the boundary force)
 - PISO only; not with solid regions, the frozen-flow march, rotating zones or periodic boundaries (SPR003); one process
-- in a GPU run the parcel passes run on the CPU threads beside the flow (GPU plan G8, first part, #451: the gas of each pass, 12 to 16 cell fields, crosses to the host, the source rows are scattered to their cells); no GPU run of a two-way spray yet, the copies are counted in a CPU dry run
+- in a GPU run the parcel passes run on the CPU threads beside the flow, except for sprays with sphere drag without evaporation, breakup, dispersion, wet solids or datums, whose parcels a kernel entry of the flow device tracks (GPU plan G8, #451 and #455: for the others the gas of each pass, 12 to 16 cell fields, crosses to the host; the source rows are scattered to their cells); no GPU run of a two-way spray yet, the copies are counted in a CPU dry run
 - `spray_two_way_injectors` has no run in the verification manual or in CI
 
 <a id="sprays-two-way-heat"></a>
@@ -5016,6 +5048,8 @@ Gaps:
 - reference-data: [`two_fluid_cavitation_venturi`](../../examples/cases/flow/two_fluid_cavitation_venturi.toml): Jahangir et al. 2019 X-ray void at sigma 1.0, time mean over 10 to 20 ms: cross-section means 0.037, 0.007, 0.033, 0.040, 0.028, 0.016 against 0.086, 0.090, 0.070, 0.045, 0.027, 0.017 measured at x/L 0.068 to 0.445; the sheet (mean void above 0.02) ends at x/L 0.37 as measured (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-cavitation-venturi))
 - reference-data: [`two_fluid_cavitation_venturi`](../../examples/cases/flow/two_fluid_cavitation_venturi.toml): CV2b, sigma 0.40 (outlet 39.8 kPa), time mean over 10 to 20 ms against the X-ray void of Jahangir et al. 2019: vapour to the last station x/L 0.898 as measured, cross-section means within 0.08 of the measurement (0.288 against 0.210 at x/L 0.086, 0.147 against 0.146 at 0.735), the void in a sheet along the wall where the measured void is spread; the sheet still grows at 20 ms (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-cavitation-cryogen))
 - reference-data: [`two_fluid_cavitation_hord_ogive`](../../examples/cases/flow/two_fluid_cavitation_hord_ogive.toml): CV2b, Hord 1973 NASA CR-2242 run 312D, liquid nitrogen at 83 K on the quarter-caliber ogive, mean of 5 to 6 ms: inlet 289.6 kPa (287.5), cavity 1.86 cm (1.52), wall pressure 174.1, 174.6, 177.3, 216.7, 331.7 kPa against 162.7, 166.2, 173.1, 228.2, 336.5, liquid temperature 82.33, 82.41, 82.54, 82.93, 82.84 K against 81.40, 81.69, 82.35, 82.66, 82.68; liquid under the cavity 0.67 K colder (1.60), cavity 13.4 kPa below the free-stream vapour pressure (24.8) (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-cavitation-cryogen))
+- reference-data: [`two_fluid_cavitation_hord_ogive_hydrogen`](../../examples/cases/flow/two_fluid_cavitation_hord_ogive_hydrogen.toml): CV3, Hord 1973 NASA CR-2242 run 349B, liquid parahydrogen at 21.33 K and 63.9 m/s on the quarter-caliber ogive, mean of 1.85 to 2.22 ms: inlet 198.3 kPa (190.5), cavity 2.12 cm (1.52), wall temperature 20.84, 20.84, 21.01, 21.33, 21.24 K against 20.84, 20.74, 21.20, 21.35, 21.29 (0.49 K of cooling at the first thermocouple, as measured), wall pressure 117.0, 117.4, 121.3, 129.3, 217.1 kPa against 96.7, 102.2, 119.0, 199.5, 217.2 (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-cavitation-thermal))
+- reference-data: [`two_fluid_cavitation_hord_ogive`](../../examples/cases/flow/two_fluid_cavitation_hord_ogive.toml): CV3, Hord runs 312B and 312C with a momentum relaxation from the sheet onset (both diverged there before), mean of 5 to 6 ms: cavity 2.10 cm (2.29) and 2.21 cm (3.05), first thermocouple 82.27 K (81.47) and 82.22 K (80.92); 312D with the relaxation as without it to 0.2 kPa; a mesh twice as fine changes the wall temperature by 0.01 to 0.04 K at equal times (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-cavitation-thermal))
 
 Gaps:
 
@@ -5023,6 +5057,8 @@ Gaps:
 - the nuclei are not consumed and bubbles change number only by break-up at the largest size
 - the slot orifice is plane and checked for choking with the contraction of a sharp slot, not against Nurick's measured round orifices; Rouse-McNown (V4) and NACA 66 (V7) deferred by the maintainer (2026-12-12: figures of a bulletin not reachable here; raw listings under a no-commercial-reproduction note); transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU
 - dense vapour clouds need small drops: with drops of 0.1 mm in the vapour-continuous cells the vapour of a dense cloud runs away (the slot at 8 kPa breaks at 2.3 ms with k-omega SST and 3.8 ms laminar at 1 us steps); the drop size where the vapour is continuous is a case setting (10 um in the slot), not a model of the break-up of the sheet
+- the thermal delay of liquid nitrogen on Hord's ogive is about half of the measured in runs 312B, 312C and 312D (the liquid at the first thermocouple 0.67 to 0.79 K colder than the free stream against 1.5 to 2.1 K): the cell-mean liquid at the cavity surface cools less than the thin layer that gives the vapour its heat; turbulent heat diffusion and the mesh resolution (twice the cells) are ruled out (CV3)
+- Hord's hydrogen wall pressures under the cavity lie 15 to 23 kPa below the vapour pressure of his own wall temperatures; the model's cavity sits at p_v(T_l) and follows the temperatures (CV3)
 - the collapse heat ledger is off by 6 %: the share of vapour volume that leaves through an open boundary while liquid enters (the boundary faces of the fraction transport, MP5a), not the cavitation
 - the Delft venturi at sigma 0.40 (bubbly shock) runs 20 ms and its sheet is still growing: cross-section means 0.288, 0.282, 0.258, 0.218, 0.147, 0.063 against 0.210, 0.252, 0.214, 0.158, 0.146, 0.099 measured at x/L 0.086 to 0.898 are those of a growing sheet, not of the shedding cycle (some 100 ms needed); last-step volume account 4.5e-5
 - the Delft venturi is a 2 degree wedge at sigma 1.0, averaged over 10 ms (about one cycle): near the throat the time-mean void is less than half the measured (0.007 against 0.090 at x/L 0.14, a thin sheet) and the shed clouds lie in a band at r/R 0.8 where the measured void is flat; the outer iterations stay at their cap of 10 there and the volume account of single steps reaches 5e-6 (the 20 ms run ends with RUN007, status 2)

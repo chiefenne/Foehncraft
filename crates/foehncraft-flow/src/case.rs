@@ -2880,8 +2880,8 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
                     diag::BC_PERIODIC,
                     format!(
                         "the turned periodic pair `{}`–`{}` runs with steady laminar \
-                         incompressible flow and passive scalars on the CPU; this case has {what} \
-                         (not in this version)",
+                         incompressible flow and passive scalars on one rank (CPU or GPU); this \
+                         case has {what} (not in this version)",
                         p.a, p.b
                     ),
                 )
@@ -2898,7 +2898,9 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
 /// turns the neighbour's velocity, velocity gradient, pressure gradient and
 /// scalar gradients across the pair in the face kernels of steady laminar
 /// incompressible flow; the rest is refused by name until a case checks
-/// it.
+/// it. The face kernels are the device kernels of every backend and the
+/// coupled momentum solve of the pair goes through the device's buffers,
+/// so a GPU backend runs it (GPU plan G9).
 fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
     use crate::simplec::Algorithm;
     let alg = case.solver.algorithm;
@@ -2906,8 +2908,6 @@ fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
         "a `[time]` table (a transient run)"
     } else if matches!(alg, Some(Algorithm::Coupled | Algorithm::Piso)) {
         "the coupled or the PISO algorithm"
-    } else if case.run.backend != "cpu" {
-        "a GPU backend"
     } else if case.run.rank_count > 1 {
         "ranks"
     } else if !case.turbulence.is_laminar() {
@@ -4888,6 +4888,7 @@ pub fn run_steered(
         ));
         crate::simplec::book_transfers(fl.dev.as_mut(), fl.cht.as_deref_mut(), &mut fl.timings);
         fl.timings.multigrid_counts = fl.multigrid_counts();
+        fl.timings.multigrid_slots = fl.multigrid_slots();
         lg.frame(&crate::logblocks::run_time(
             &fl.timings,
             nc,
