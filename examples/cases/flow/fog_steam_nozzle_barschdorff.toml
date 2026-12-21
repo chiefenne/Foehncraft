@@ -1,0 +1,116 @@
+# Wet steam: spontaneous condensation of pure steam in a supersonic
+# circular-arc nozzle (fog track C10, the steam benchmark after the
+# humid-air nozzle). Superheated steam expands through the throat, stays
+# dry far past saturation (the Wilson point lies some 35 K below the
+# saturation temperature), nucleates in a burst and the latent heat of
+# the growing droplets lifts the pressure in a "condensation shock"
+# downstream of the throat.
+#
+#   python3 examples/meshes/arc_nozzle.py examples/meshes/arc_nozzle_barschdorff.su2 --throat 0.06 --radius 0.584 --height 0.18 --length 0.55 --nx 160 --ny 10   (committed)
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fog_steam_nozzle_barschdorff.toml
+#
+# Geometry and inlet state of the nozzle of the ITSM rig (University of
+# Stuttgart) built after Barschdorff (1971), as published open access in
+# Int. J. Turbomach. Propuls. Power 8 (2023) 40: 550 mm long, inlet and
+# outlet 180 mm high, throat 60 mm, wall arcs of radius 584 mm; total
+# pressure 783.9 mbar, total temperature 107.4 °C (380.55 K, also the
+# classical Barschdorff case). Measured there at 107.4 °C: the first
+# droplets at x ≈ 45 mm behind the throat, a Sauter diameter of about
+# 0.07 µm and some 10¹⁷ droplets per m³.
+#
+# Pure steam: the mixture has only H2O and its liquid H2O(L), so the fog
+# takes the steam's own pressure as the vapour pressure, the droplets grow
+# by conduction at the saturation temperature over their curved surface
+# (Young/Gyarmathy, [fog] growth = "auto") and the classical rate takes
+# Kantrowitz's non-isothermal correction ([fog] non_isothermal unset: on
+# in a pure vapour). Steam is an ideal gas here: below 0.8 bar and above
+# 330 K its compressibility factor differs from 1 by under 1 %. Slip walls
+# (the boundary layers of the 100 mm wide channel are left out), the
+# upper half, 160 × 10 cells. The outlet is supersonic. The run starts at
+# rest, 4 ms in steps of 4 µs (two flow-throughs after the start), BDF1,
+# 8 outer iterations per step.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/arc_nozzle_barschdorff.su2"
+thickness = 0.01
+
+[materials.steam]
+kind = "gas"
+description = "start values of steam as an ideal gas; the mixture replaces c_p, k and mu"
+molar_mass = 0.018015
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 2000.0
+conductivity = 0.025
+viscosity = 1.25e-5
+
+[fluid]
+material = "steam"
+temperature = 380.55
+operating_pressure = 78390.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = [20.0, 0.0, 0.0]
+
+[energy]
+initial = 380.55
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[species]
+names = ["H2O(L)", "H2O"]
+initial = { mass_fractions = { "H2O(L)" = 0.0 } }
+diffusion = "schmidt"
+schmidt = 0.7
+properties = "mixture"
+
+[fog]
+nucleation = "classical"
+nodes = 2
+liquid_density = 980.0
+max_sub_steps = 2000
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 78390.0
+total_temperature = 380.55
+[boundary.inlet.species]
+mass_fractions = { "H2O(L)" = 0.0 }
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 3000.0
+[boundary.wall]
+type = "slip-wall"
+[boundary.axis]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 4e-6
+end_time = 4e-3
+
+[solver]
+outer_iterations = 8
+outer_tolerance = 1e-7
+
+[verification]
+require_convergence = false
+
+[[output.lines]]
+name = "axis"
+from = [-0.27328, 0.0005, 0.005]
+to = [0.27328, 0.0005, 0.005]
+points = 160
+
+[output]
+wall_csv = false

@@ -97,6 +97,43 @@ pub mod water {
             + A[5] * th3 * th3 * th * s;
         P_CRITICAL * (T_CRITICAL / t * sum).exp_of()
     }
+
+    /// Saturation temperature of water (K) at `p` (Pa): the inverse of
+    /// [`saturation_pressure`] by Newton's method on ln p (fog track C10),
+    /// started from the Clausius–Clapeyron line through 373.124 K at
+    /// 101 325 Pa; to 10⁻¹⁰ K within a few iterations from 1 Pa to p_c.
+    /// At and above p_c it returns T_c, at p ≤ 0 it returns 0.
+    #[inline]
+    pub fn saturation_temperature(p: f64) -> f64 {
+        if !(p > 0.0) {
+            return 0.0;
+        }
+        if p >= P_CRITICAL {
+            return T_CRITICAL;
+        }
+        let lp = p.ln_of();
+        // ln p ≈ ln p₁ − (L M/R)(1/T − 1/T₁), L M/R ≈ 4900 K
+        let mut t = 1.0 / (1.0 / 373.124 - (lp - 101_325.0_f64.ln_of()) / 4900.0);
+        t = t.clamp(150.0, T_CRITICAL - 1e-6);
+        let mut i = 0;
+        while i < 30 {
+            let f = saturation_pressure(t).ln_of() - lp;
+            // d ln p/dT by a central difference (the series is smooth)
+            let h = 1e-4;
+            let d = (saturation_pressure(t + h).ln_of() - saturation_pressure(t - h).ln_of())
+                / (2.0 * h);
+            if !(d > 0.0) {
+                break;
+            }
+            let step = f / d;
+            t = (t - step).clamp(100.0, T_CRITICAL - 1e-9);
+            if step.abs() < 1e-10 {
+                break;
+            }
+            i += 1;
+        }
+        t
+    }
 }
 
 /// The state of one droplet and the gas for the evaporation step.

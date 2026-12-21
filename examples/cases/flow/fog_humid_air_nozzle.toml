@@ -1,0 +1,106 @@
+# Fog in a supersonic nozzle of humid air (fog track C10): the expansion
+# cools the air so fast that its water vapour supersaturates far beyond
+# what a fog at low Mach sees, nucleates homogeneously in a thin zone
+# behind the throat and the latent heat lifts the pressure and the
+# temperature there (a "condensation shock", though the flow stays
+# supersonic). The fog runs in the all-speed form: each cell's fog step
+# takes its local pressure, the droplets grow after the droplet-
+# temperature law (Stefan flow through the air) and the latent heat goes
+# into the total energy.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fog_humid_air_nozzle.toml
+#
+# The plane nozzle of nozzle_plane.toml (A/A* = 1 + 2.2 (x/l − 1.5)²,
+# l = 0.1 m, throat 4 mm, upper half, 180 × 16 cells). Humid air from
+# rest at 98.9 kPa and 297 K with 68 % relative humidity (Y_H2O =
+# 0.01287), the inlet state of the humid-air nozzle cases of the
+# Silesian University of Technology; this nozzle is longer, so it expands
+# slower. The outlet is supersonic (10 kPa is below the exit pressure
+# of the expansion). The run starts from rest, the starting shock leaves
+# the nozzle within 1 ms; 2.5 ms in steps of 1.5 µs, BDF1 (the fog
+# fields take BDF1), 12 outer iterations per step.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/nozzle_plane_fog.su2"
+thickness = 0.01
+
+[materials.gas]
+kind = "gas"
+description = "start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 297.0
+operating_pressure = 98900.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = [20.0, 0.0, 0.0]
+
+[energy]
+initial = 297.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[species]
+names = ["H2O", "H2O(L)", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.01287, O2 = 0.2300 } }
+diffusion = "schmidt"
+schmidt = 0.7
+properties = "mixture"
+
+[fog]
+nucleation = "self-consistent"
+nodes = 2
+max_sub_steps = 2000
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 98900.0
+total_temperature = 297.0
+[boundary.inlet.species]
+mass_fractions = { H2O = 0.01287, O2 = 0.2300 }
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 10000.0
+[boundary.wall]
+type = "slip-wall"
+[boundary.axis]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 2.5e-6
+end_time = 2.5e-3
+
+[solver]
+outer_iterations = 8
+outer_tolerance = 1e-7
+
+[verification]
+require_convergence = false
+
+[[output.lines]]
+name = "axis"
+from = [0.0008333, 0.00005, 0.005]
+to = [0.2991667, 0.00005, 0.005]
+points = 180
+
+[output]
+wall_csv = false
+derived = ["humidity"]

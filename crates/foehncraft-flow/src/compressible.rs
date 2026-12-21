@@ -1066,8 +1066,19 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                  and \"table\" run on a GPU)",
                 "run.backend",
             ))
-        } else if crate::spray::parcels(case) || case.fog.is_some() {
-            Some(("sprays and fog yet (a later stage)", "spray"))
+        } else if crate::spray::parcels(case) {
+            Some(("sprays yet (a later stage)", "spray"))
+        } else if case
+            .fog
+            .as_ref()
+            .is_some_and(|f| f.handover_radius.is_some())
+        {
+            // the fog itself runs in the all-speed form (fog track C10)
+            Some((
+                "the handover of fog droplets to parcels ([fog] handover_radius) yet: the \
+                 parcels do not run in the all-speed form",
+                "fog.handover_radius",
+            ))
         } else if !case.vof.is_empty() || !case.two_fluid.is_empty() {
             Some((
                 "the volume of fluid or the two-fluid model (they stay on the incompressible form)",
