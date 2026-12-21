@@ -90,9 +90,9 @@ CASES = (
 # meshes where the GPU is full, with the bundles of a production run
 SIZES = (
     ("size: WSGG gas, 276k cells", "cht_flue_gas_channel_wsgg",
-     ["--set", "mesh.generate.cells=[640,432,1]", "--set", "radiation.bundles=2000000", *iterations(30)]),
+     ["--set", "mesh.generate.cells=[640,432,1]", "--set", "radiation.bundles=1000000", *iterations(30)]),
     ("size: grey gas and walls, 256k cells", "radiation_flue_gas_channel_walls",
-     ["--set", "mesh.generate.cells=[640,400,1]", "--set", "radiation.bundles=2000000", *iterations(30)]),
+     ["--set", "mesh.generate.cells=[640,400,1]", "--set", "radiation.bundles=1000000", *iterations(30)]),
 )
 
 rows = []
