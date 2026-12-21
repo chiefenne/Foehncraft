@@ -17,6 +17,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 438 | [Compare a GPU run before and after a change on one card](#gpu-g1c-check) |
 | 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
 | 442 | [Check the energy assembly on the GPU: same bits, fewer copies](#gpu-g2-check) |
+| 449 | [Check the LES add-ons on the GPU: same bits, fewer copies](#gpu-g6-check) |
 | 445 | [Run stiff chemistry on the GPU: all-speed reactors and balanced splitting](#gpu-g7-check) |
 | 451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](#gpu-g8-check) |
 
@@ -548,6 +549,46 @@ conjugate regions, porous matrices, a species mixture, a real gas,
 convection walls or properties that follow T keeps the host loop of the
 energy assembly.
 
+[↑ back to top](#gpu-runs)
+
+<a id="gpu-g6-check"></a>
+## 449. Check the LES add-ons on the GPU: same bits, fewer copies
+
+The shear-layer-adapted length and the shielded blend of the hybrid
+RANS-LES models, the fluctuations of a synthetic inflow and the wall model
+of an LES run as kernel entries on the device
+([gallery 449](../gallery/benchmarks.md#gpu-g6)). On any machine:
+
+```
+cargo test --release -p foehncraft-flow --test flow2 host_transfers
+```
+
+counts the copies of four short runs: the wall model of the channel at
+Re_τ 1000 (its modules copy below 3 cell fields per step in 20 steps, 22.3
+before; with the time filter and TSSC too), the heated channel (energy
+module below 40, 69.2 before), the shielded σ blend with Δ_SLA (hybrid
+module below 5 in 10 steps, 74.3 before) and the synthetic inflow (below
+0.2). The kernels themselves have unit tests against hand values:
+
+```
+cargo test -p foehncraft-kernels les
+```
+
+On a machine with an NVIDIA GPU, one card, the LES rows of the sweep before
+and after the change ([recipe 438](#gpu-g1c-check)):
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only les: --no-sizes
+```
+
+It ends with `ALL N STEPS PASSED`. Both sweeps run the rows of the sweep
+script of the current checkout (rows such as `les_channel_iddes_re1000@ddes-sla`
+are a case with other settings, so the commit before has them too). The
+wall model on several ranks, TSSC on a mesh where two wall columns share a
+cell, the first update of a synthetic inflow and a deforming mesh keep the
+host loop.
 <a id="gpu-g7-check"></a>
 ## 445. Run stiff chemistry on the GPU: all-speed reactors and balanced splitting
 
