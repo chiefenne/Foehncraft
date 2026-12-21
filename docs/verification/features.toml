@@ -348,7 +348,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-fv/tests/multigrid_device_refresh.rs::staged_setup_on_a_device_is_the_host_one", what = "staged setup and refresh or partial rebuild through the device path give bitwise the same on the host loops" },
 ]
 gaps = [
-  "the GPU path (CUDA) is checked only by the maintainer's run of tools/check/gpu_multigrid_staged.py --gpu; CI has no GPU, and the HIP path is built but no AMD GPU has run it",
+  "the GPU path (CUDA) is checked only by the maintainer's run of tools/check/gpu_multigrid_staged.py --gpu (Colab Tesla T4 2026-12-21: all 31 steps passed, device = host loops bit for bit, GPU restarts bit for bit); CI has no GPU, no RTX 2080 run yet, and the HIP path is built but no AMD GPU has run it",
   "the structure (strength, greedy aggregation, symbolic products) stays on the host: the cavity target of 200 ns per cell and iteration needs a device aggregation, which changes the CPU hierarchy",
 ]
 notes = ["a change of where the preconditioner is built, not of the discrete equations: CPU runs keep the bits of main"]
