@@ -223,8 +223,8 @@ fn energy_assembly_stays_on_the_device() {
 /// correction, the energy source and the density refresh take the device
 /// path of a mesh at rest, with the flux relative to the moving faces and
 /// the grid mass flux formed on the device: the all-speed files of the
-/// adiabatic piston copied 127.8 cell fields per outer iteration on main
-/// before G3 (100 steps), 44.9 after.
+/// adiabatic piston copied 128.0 cell fields per outer iteration in 30
+/// steps on main before G3, 45.1 after.
 #[test]
 fn all_speed_moving_mesh_stays_on_the_device() {
     let text = std::fs::read_to_string(cases().join("compressible_piston_adiabatic.toml")).unwrap();

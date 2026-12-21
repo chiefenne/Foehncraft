@@ -833,6 +833,14 @@ validated range, one mesh only, …) in its report and its JSON result.
   properties that follow T keep the host loop. RTX 2080, same card before
   and after: the 262k cavity 2.73x to 2.80x, copies 13.8 to 10.1 % of the
   GPU run ([gallery 442](gallery/benchmarks.md#gpu-g2)).
+  Moving meshes on the device (GPU plan G3): on a deforming mesh (one
+  rank) the all-speed terms take the device path of a mesh at rest, with
+  the flux relative to the moving faces and the grid mass flux formed on
+  the device, and a GPU loads its kernel module once per run instead of in
+  every rebuild; 8 to 59 % fewer copies on the moving-mesh rows of the
+  sweep, results bit for bit the same. The discretisation and multigrid
+  setup of each moved mesh stay on the host
+  ([gallery 446](gallery/benchmarks.md#gpu-g3)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched
