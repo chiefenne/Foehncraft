@@ -287,6 +287,28 @@ pub fn locate(m: &WalkMesh<'_>, cell: usize, x: [f64; 3]) -> Option<(u32, u32)> 
     best.map(|b| (b.1, b.2))
 }
 
+/// The tetrahedron (face, edge) of local cell `cell` that holds `x`, with
+/// the relative tolerance of the tracker of `foehncraft_mesh::locate`
+/// (every inner side at least −10⁻¹² of the volume): the first one in the
+/// order of the faces of the cell and of the edges of each face. `None`
+/// when no tetrahedron of the cell holds the point.
+pub fn position_in(m: &WalkMesh<'_>, cell: usize, x: [f64; 3]) -> Option<(u32, u32)> {
+    let cf = m.cell_ptr[cell] as usize..m.cell_ptr[cell + 1] as usize;
+    for &entry in &m.cell_faces[cf] {
+        let (g, _) = unpack_face(entry);
+        for e in 0..m.face(g).len() {
+            let t = m.tet(cell, g, e);
+            let s = sides(&t, x);
+            let vol = inner(t[1], t[2], t[3], t[0]).abs();
+            let tol = -1e-12 * vol;
+            if s[0] >= tol && s[1] >= tol && s[2] >= tol && s[3] >= tol {
+                return Some((g as u32, e as u32));
+            }
+        }
+    }
+    None
+}
+
 impl WalkMesh<'_> {
     /// Nodes of face `f`.
     #[inline(always)]

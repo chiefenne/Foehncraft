@@ -95,6 +95,120 @@ pub(crate) fn create_gpu(
     }
 }
 
+/// A GPU device for the walk mesh `m` on the backend `name` (`cuda`, `hip`;
+/// `None`: the first registered one), device `ordinal`, with the kernel
+/// module `ptx`. The device holds its own copy of the mesh, so it outlives
+/// the domain it was made from: a coupling makes it once and lends it to
+/// the domain of each call ([`Lent`], [`crate::Domain::gpu_device`]).
+pub(crate) fn gpu_device(
+    name: Option<&str>,
+    m: &WalkMesh<'_>,
+    ordinal: usize,
+    ptx: &Path,
+) -> anyhow::Result<Box<dyn Transport>> {
+    create_gpu(name, m, ordinal, ptx)
+}
+
+/// What the launches of a device cost ([`Metered`]): the time on the device
+/// with its copies, and the bytes that went to it (the medium and the
+/// bundle records) and came back (the integer tallies).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct DeviceUse {
+    /// Launches.
+    pub launches: u64,
+    /// Bundles of the launches.
+    pub bundles: u64,
+    /// Wall-clock time of the launches with their copies (s).
+    pub seconds: f64,
+    /// Bytes copied to the device.
+    pub bytes_up: u64,
+    /// Bytes copied from the device.
+    pub bytes_down: u64,
+}
+
+/// A device with a book of its use (GPU plan G5): every launch adds its
+/// time and its copies to [`Metered::used`]. The bytes are those of the
+/// data path, so [`CpuDevicePath`] books what a GPU copies.
+pub struct Metered {
+    device: Box<dyn Transport>,
+    /// The use so far.
+    pub used: DeviceUse,
+}
+
+impl Metered {
+    /// `device` with an empty book.
+    pub fn new(device: Box<dyn Transport>) -> Self {
+        Self {
+            device,
+            used: DeviceUse::default(),
+        }
+    }
+}
+
+impl std::fmt::Debug for Metered {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Metered")
+            .field("device", &self.device.name())
+            .field("used", &self.used)
+            .finish()
+    }
+}
+
+impl Transport for Metered {
+    fn name(&self) -> &str {
+        self.device.name()
+    }
+
+    fn run(
+        &mut self,
+        m: &WalkMesh<'_>,
+        md: &Medium<'_>,
+        words: &[u64],
+        call: u64,
+        batches: usize,
+    ) -> anyhow::Result<DeviceTallies> {
+        let start = std::time::Instant::now();
+        let t = self.device.run(m, md, words, call, batches)?;
+        let u = &mut self.used;
+        u.launches += 1;
+        u.bundles += (words.len() / BUNDLE_WORDS) as u64;
+        u.seconds += start.elapsed().as_secs_f64();
+        u.bytes_up += (8
+            * (words.len()
+                + md.kappa.len()
+                + md.emissivity.len()
+                + 3 * md.normal.len()
+                + md.sigma.len()
+                + md.asymmetry.len()
+                + 3 * md.shift.len())
+            + md.wall.len()
+            + 4 * md.partner.len()) as u64;
+        u.bytes_down += (8 * (t.cell.len() + t.incident.len() + t.absorbed.len() + 3)) as u64;
+        Ok(t)
+    }
+}
+
+/// A device on loan for the calls of one [`crate::Domain`]: the owner keeps
+/// the device (and its copy of the mesh on a GPU) over many domains.
+pub struct Lent<'a>(pub &'a mut dyn Transport);
+
+impl Transport for Lent<'_> {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+
+    fn run(
+        &mut self,
+        m: &WalkMesh<'_>,
+        md: &Medium<'_>,
+        words: &[u64],
+        call: u64,
+        batches: usize,
+    ) -> anyhow::Result<DeviceTallies> {
+        self.0.run(m, md, words, call, batches)
+    }
+}
+
 /// The device data path on the CPU threads: flat records in, the kernel
 /// body of the PTX entry per record, integer tallies out. It checks the
 /// path of the GPU without a GPU.

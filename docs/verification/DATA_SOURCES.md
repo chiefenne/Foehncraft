@@ -745,7 +745,10 @@ Published reference values, quoted by the test
   sensor positions of figure 3.10, in
   `examples/studies/hord_ogive/data/hord1973_ogive_nitrogen.csv`; the body
   and tunnel dimensions of figures 3.10, 3.13 and 3.15 in
-  `examples/meshes/hord_ogive.py`. No pages, figures or text of the report.
+  `examples/meshes/hord_ogive.py`. Run 349B of liquid parahydrogen on the
+  same ogive typed from table A-4b (SI units) in
+  `examples/studies/hord_ogive/data/hord1973_ogive_parahydrogen.csv` (CV3).
+  No pages, figures or text of the report.
 
 ### 3q.3 Correlation of the slot orifice (CV1)
 

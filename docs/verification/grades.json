@@ -1118,7 +1118,7 @@
    "gaps": [
     "a case without solid regions radiates through radiation.single_fluid (BFB-3a)",
     "grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)",
-    "one rank, CPU threads: the GPU transport is not wired into the coupling",
+    "one rank; with a GPU backend the bundles walk on the device ([radiation] device, GPU plan G5) but are still emitted and summed on the host, and no run of the coupling on GPU hardware is recorded yet (the maintainer's run of tools/check/gpu_radiation.py)",
     "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)",
     "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))",
     "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case",
@@ -1247,7 +1247,7 @@
     "rank-correlated FSCK and SLW with one reference state: multi-scale FSCK (one g per bundle) and SLW-1 are not built yet",
     "no comparison with the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify)",
     "no soot, no scattering",
-    "one rank, CPU threads (as cht.radiation)"
+    "one rank; the bundles on the device as in cht.radiation (GPU plan G5)"
    ],
    "range": {}
   },
@@ -1969,6 +1969,7 @@
     "G2 (energy assembly on the device for gases whose c_p and k do not follow T, #442): 53 cases bitwise as before on the CPU, 5 to 51 % fewer copies in the CPU dry run; RTX 2080 run 2026-12-21 (same card before and after, gpu_before_after.py) 18 of 18 steps, cavity 262k 2.73x to 2.80x, copies 13.8 to 10.1 % of the GPU run, Sajben 6.32x to 6.43x; species mixtures, real gases, conjugate cases, porous matrices, convection walls and properties that follow T keep the host loop; the time terms and the shock part of the total-energy source stay on the host (their ledger needs exact sums of per-cell parts on the host, so moving them saves copies only with an exact sum on the device)",
     "G8, first part (the copies of a spray run, #451): 15 spray and fog cases bitwise as before on the CPU, 44 to 79 % fewer copies per step in the CPU dry run; no GPU run yet; the parcels (tracking, drag, heat, evaporation, breakup, wall interaction, collisions) run on the CPU threads beside a GPU flow, 2 to 55 % of a CPU run and more of a GPU run; the gas for each pass (12 to 16 cell fields), the evaporation mass source and whole temperature and vapour fields still cross; the mixture properties of species and energy (several hundred to 1600 cell fields per step in every run with species) are not a spray matter and stay on the host",
     "G6 (LES add-ons on the device, #449: hybrid length and blend, synthetic inflow, wall model, thermal wall model by gather and scatter): 13 runs bitwise as before on the CPU (single rank and ranks), wall model 50.5 to 29.6 cell fields per step, heated 119.8 to 60.3, DDES with Delta_SLA 72.8 to 42.2, shielded sigma 112.4 to 42.2; the PTX module builds with the new entries; no GPU run of it yet; the wall model on several ranks, TSSC where two columns share a cell, the first update of a synthetic inflow and deforming meshes keep the host loop",
+    "G8, second part (the parcel tracking kernel on the flow device, #455): sprays with sphere drag and heat exchange only; 15 cases bitwise as before on the CPU, the kernel entry has never run on a GPU; evaporation, breakup, distortion drag, dispersion, wet solids, datums and collisions keep the host tracker (so do the sprays where the parcels take most of a run); the exchange records of every pass still come to the host (28 numbers and 11 per record and parcel), with heat exchange and gas properties that follow the temperature one temperature field per pass too; ranks and moving meshes keep the host tracker",
     "G9 (porous matrix of its own temperature and turned periodic pairs on a GPU backend, #444): the two refusals lifted, both hybrids (their host solves read the rows from the device and write the solution back once per outer iteration); Quadro RTX 4000 run 2026-12-21 (tools/check/gpu_niche_g9.py --gpu): sectors and Schumann within rounding, 70k store 2.86x, 49k sector 1.68x; the store and the sugar bed only within the CPU noise floor of their temperatures (unconverged clear-gas flow)"
    ],
    "range": {}
@@ -2114,7 +2115,7 @@
     "point-source limit: no correction of the self-disturbance and no kernel smoothing; liquid volume fraction and parcels per cell are reported only",
     "the slip-wall normal viscous stress is not booked on the gas momentum account (it is the boundary force)",
     "PISO only; not with solid regions, the frozen-flow march, rotating zones or periodic boundaries (SPR003); one process",
-    "in a GPU run the parcel passes run on the CPU threads beside the flow (GPU plan G8, first part, #451: the gas of each pass, 12 to 16 cell fields, crosses to the host, the source rows are scattered to their cells); no GPU run of a two-way spray yet, the copies are counted in a CPU dry run",
+    "in a GPU run the parcel passes run on the CPU threads beside the flow, except for sprays with sphere drag without evaporation, breakup, dispersion, wet solids or datums, whose parcels a kernel entry of the flow device tracks (GPU plan G8, #451 and #455: for the others the gas of each pass, 12 to 16 cell fields, crosses to the host; the source rows are scattered to their cells); no GPU run of a two-way spray yet, the copies are counted in a CPU dry run",
     "`spray_two_way_injectors` has no run in the verification manual or in CI"
    ],
    "range": {}
@@ -3145,7 +3146,7 @@
    ],
    "gaps": [
     "the motion device has CUDA and HIP launchers and kernel entries that compile, but no run on a GPU yet (check: foehn motion replay DIR --backend cuda --check-host)",
-    "the flow solver rebuilds its operators and the AMG setup on the host every step, as for [mesh_motion] displacement; the device geometry of the bundle serves the node motion, the swept volumes and the replay so far",
+    "the flow solver rebuilds its operators and the AMG setup on the host every step, as for [mesh_motion] displacement (the flow terms of the step run on the device, the all-speed terms too since GPU plan G3, and a GPU loads its kernels once per run); the device geometry of the bundle serves the node motion, the swept volumes and the replay so far",
     "min_clearance and max_boundary_deviation of the certificate are the mesher's numbers: the replay does not compute them again",
     "the mesher's own bundles are not in this repository: the agreement with them is a recorded run, the tests use the fixtures of foehn motion example",
     "refused with MOV001 as for every deforming mesh: turning zones, regions, sprays, immersed bodies, periodic boundaries, level sweeps",
@@ -3284,7 +3285,7 @@
     "a demonstration, not validated: no measurement of a spring relief valve is compared (owner decision, RV card 9); the 0D band is an own model with a range of discharge coefficients",
     "explicit staggered coupling: the body moves with the flow force of the step before; no coupling inside the step (Aitken, IQN-ILS) and no added-mass stabiliser, so liquids and light bodies are refused (MOV010)",
     "morphing only: one body that translates; cell layering for long lifts (MS1b), immersed moving bodies (MS1c) and hinged bodies in the flow not yet",
-    "one rank; on a GPU the hybrid of stage RV2g: the body, the morphing, the geometry and the rebuild of the solver stay on the host every step (transient.mesh_motion.host_seconds in flow.json); a device rebuild is a later stage",
+    "one rank; on a GPU the body, the morphing, the geometry and the rebuild of the solver stay on the host every step (transient.mesh_motion.host_seconds in flow.json); since GPU plan G3 the all-speed terms of the step run on the device as on a mesh at rest and the rebuild no longer loads the kernels again; the discretisation and the multigrid setup on the device are a later stage",
     "the GPU check gates the valve lift at 2e-3 relative and prints the field differences: the valve is sensitive, a change of the spring preload by 1e-12 moves the 10 ms lift on the CPU alone by about 1e-3, so the rounding of the GPU sums can move the path of the plate; at 6 900 cells the GPU is no faster than one CPU thread (1.02e5 ns per cell step on the GPU against 1.07e5 on the CPU), and the host part of the mesh motion is larger on the GPU (38 s against 9 s)",
     "the seal is a set of interior faces switched to walls while the body is seated; heat still conducts across them; no minimum gap with a leak flow",
     "the body's work ledger is its own; it does not join the flow's mechanical-energy account (D119) yet"
@@ -3455,6 +3456,8 @@
     "the nuclei are not consumed and bubbles change number only by break-up at the largest size",
     "the slot orifice is plane and checked for choking with the contraction of a sharp slot, not against Nurick's measured round orifices; Rouse-McNown (V4) and NACA 66 (V7) deferred by the maintainer (2026-12-12: figures of a bulletin not reachable here; raw listings under a no-commercial-reproduction note); transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU",
     "dense vapour clouds need small drops: with drops of 0.1 mm in the vapour-continuous cells the vapour of a dense cloud runs away (the slot at 8 kPa breaks at 2.3 ms with k-omega SST and 3.8 ms laminar at 1 us steps); the drop size where the vapour is continuous is a case setting (10 um in the slot), not a model of the break-up of the sheet",
+    "the thermal delay of liquid nitrogen on Hord's ogive is about half of the measured in runs 312B, 312C and 312D (the liquid at the first thermocouple 0.67 to 0.79 K colder than the free stream against 1.5 to 2.1 K): the cell-mean liquid at the cavity surface cools less than the thin layer that gives the vapour its heat; turbulent heat diffusion and the mesh resolution (twice the cells) are ruled out (CV3)",
+    "Hord's hydrogen wall pressures under the cavity lie 15 to 23 kPa below the vapour pressure of his own wall temperatures; the model's cavity sits at p_v(T_l) and follows the temperatures (CV3)",
     "the collapse heat ledger is off by 6 %: the share of vapour volume that leaves through an open boundary while liquid enters (the boundary faces of the fraction transport, MP5a), not the cavitation",
     "the Delft venturi at sigma 0.40 (bubbly shock) runs 20 ms and its sheet is still growing: cross-section means 0.288, 0.282, 0.258, 0.218, 0.147, 0.063 against 0.210, 0.252, 0.214, 0.158, 0.146, 0.099 measured at x/L 0.086 to 0.898 are those of a growing sheet, not of the shedding cycle (some 100 ms needed); last-step volume account 4.5e-5",
     "the Delft venturi is a 2 degree wedge at sigma 1.0, averaged over 10 ms (about one cycle): near the throat the time-mean void is less than half the measured (0.007 against 0.090 at x/L 0.14, a thin sheet) and the shed clouds lie in a band at r/R 0.8 where the measured void is flat; the outer iterations stay at their cap of 10 there and the volume account of single steps reaches 5e-6 (the 20 ms run ends with RUN007, status 2)"
@@ -3764,7 +3767,7 @@
     "gaps written"
    ],
    "gaps": [
-    "CPU threads only: the GPU bundle transport does not scatter yet",
+    "on a device the bits of the threads are checked through the CPU device data path; no run on GPU hardware yet (the maintainer's run of tools/check/gpu_radiation.py)",
     "grey particles: one absorption and scattering coefficient per cell for all grey gases",
     "anisotropic scattering checked against the scaled isotropic slab only (no exact anisotropic reference)"
    ],

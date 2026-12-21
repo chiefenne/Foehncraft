@@ -282,6 +282,10 @@ pub struct Grid {
     /// The device buffers of the grid mass flux ρ_f Ḟ_f and of the
     /// relative flux.
     pub(crate) flux: Option<(Buf, Buf)>,
+    /// The volume rates Ḟ_f on the device (one rank, uploaded once per
+    /// step; GPU plan G3): the grid mass flux ρ_f Ḟ_f of a density refresh
+    /// and the relative flux of its Mach test are formed there.
+    pub(crate) rate_buf: Option<Buf>,
 }
 
 impl Grid {
@@ -341,6 +345,7 @@ impl Grid {
             accelerating: self.accelerating,
             rate: Vec::new(),
             flux: None,
+            rate_buf: None,
         }
     }
 
@@ -1252,6 +1257,7 @@ impl Deforming {
             wall_accel,
             rate: Vec::new(),
             flux: None,
+            rate_buf: None,
         };
         self.vol_prev = vol_now;
         self.swept_prev = swept;
@@ -1629,6 +1635,10 @@ impl Flow {
         let conv = self.dev.alloc(nf)?;
         self.dev.upload(flux, &vec![0.0; nf])?;
         g.flux = Some((flux, conv));
+        // (one rank: the volume rates of each step on the device, G3)
+        if self.dev.comm().is_none() {
+            g.rate_buf = Some(self.dev.alloc(nf)?);
+        }
         self.grid = Some(Box::new(g));
         self.wall_rows()
     }
@@ -1687,6 +1697,11 @@ impl Flow {
             return Ok(());
         };
         g.set_step(a, dt);
+        if let Some(r) = g.rate_buf
+            && g.rate.len() == self.disc.n_faces
+        {
+            self.dev.upload(r, &g.rate)?;
+        }
         let ub = self.bc.ub.clone();
         self.set_boundary_velocity(&ub)?;
         if self.density.is_none() {

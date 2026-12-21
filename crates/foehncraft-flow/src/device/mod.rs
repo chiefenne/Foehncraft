@@ -44,6 +44,57 @@ impl Buf {
     }
 }
 
+/// A parcel pass for the tracking kernel on the device (GPU plan G8): the
+/// mesh of the walk, the gas of the flow and the packed parcels.
+pub struct ParcelJob<'a> {
+    /// The mesh arrays of the tracker.
+    pub mesh: &'a foehncraft_kernels::parcel_track::TrackMesh<'a>,
+    /// Cell centroids.
+    pub centroid: &'a [[f64; 3]],
+    /// A number that changes whenever an array of `mesh` or `centroid`
+    /// changes: the device keeps its copies while it stays.
+    pub stamp: u64,
+    /// The gas velocity and its gradient on the device.
+    pub u: Buf3,
+    /// See `u`.
+    pub grad_u: [Buf3; 3],
+    /// Gas density per cell, where it varies.
+    pub rho: Option<&'a [f64]>,
+    /// The constant gas density.
+    pub rho0: f64,
+    /// Gas viscosity.
+    pub mu: f64,
+    /// The gas of the heat exchange, with an energy equation.
+    pub heat: Option<ParcelHeat<'a>>,
+    /// The constants of the pass.
+    pub cfg: foehncraft_kernels::parcel_track::TrackConfig,
+    /// The parcels, `parcel_track::IN` numbers each.
+    pub input: &'a [f64],
+    /// Exchange records per parcel.
+    pub records: usize,
+}
+
+/// The gas of the heat exchange of a parcel pass ([`ParcelJob`]).
+#[derive(Clone, Copy)]
+pub struct ParcelHeat<'a> {
+    /// Temperature per cell: a buffer of the device, or host values.
+    pub t: ParcelTemperature<'a>,
+    /// Specific heat per cell; the device keeps its copy while the values
+    /// stay.
+    pub cp: &'a [f64],
+    /// Thermal conductivity per cell, as `cp`.
+    pub k: &'a [f64],
+}
+
+/// Where the gas temperature of a parcel pass is.
+#[derive(Clone, Copy)]
+pub enum ParcelTemperature<'a> {
+    /// In a buffer of the device (the variable of the energy equation).
+    Device(Buf),
+    /// On the host.
+    Host(&'a [f64]),
+}
+
 /// Three buffers, one per component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Buf3 {
@@ -1388,6 +1439,10 @@ pub enum AllSpeedOp {
         open: Option<Buf>,
         /// The corrected mass flux, updated in place.
         mc: Buf,
+        /// The flux whose direction picks the upwind cell of an interior
+        /// face (a deforming mesh: the relative flux of the rows, GPU plan
+        /// G3); `None`: `flux`.
+        carried: Option<Buf>,
     },
     /// Zero coefficient `cf` (per face) on the supersonic outflow faces.
     OpenCoefficient {
@@ -1769,6 +1824,14 @@ pub trait FlowDevice {
     fn gather(&mut self, b: Buf, idx: &[u32]) -> Result<Vec<f64>> {
         let v = self.download(b)?;
         Ok(idx.iter().map(|&i| v[i as usize]).collect())
+    }
+    /// Tracks the parcels of a pass on the device with the single-source
+    /// tracking kernel (GPU plan G8, `foehncraft_kernels::parcel_track`):
+    /// the packed results of `job.input`, or `None` where the device does
+    /// not track parcels (the caller then tracks them on the host).
+    #[track_caller]
+    fn track_parcels(&mut self, _job: &ParcelJob<'_>) -> Result<Option<Vec<f64>>> {
+        Ok(None)
     }
     /// Sets the values at the indices `idx` (distinct; a few, such as the
     /// wall faces of a wall model) to `v`, the rest of the buffer stays

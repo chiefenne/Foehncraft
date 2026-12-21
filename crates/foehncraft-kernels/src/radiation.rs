@@ -766,6 +766,11 @@ pub struct TransportArgs {
     pub absorbed: Raw<u64>,
     /// Escaped, roulette and lost quanta.
     pub ledger: Raw<u64>,
+    /// Scattering coefficient per cell (C9), empty: the medium does not
+    /// scatter.
+    pub sigma: Raw<f64>,
+    /// Asymmetry factor per cell (C9), empty: isotropic scattering.
+    pub asymmetry: Raw<f64>,
 }
 
 /// Moves bundle `i` of the argument block (the body of the PTX entry).
@@ -804,9 +809,8 @@ pub unsafe fn transport_entry<T: Tally>(i: usize, a: &TransportArgs, tally: &T) 
             wall,
             emissivity: a.emissivity.get(),
             normal: a.normal.get(),
-            // the device path does not scatter (C9: the host refuses it)
-            sigma: &[],
-            asymmetry: &[],
+            sigma: a.sigma.get(),
+            asymmetry: a.asymmetry.get(),
             first_boundary: a.first_boundary as usize,
             reach: a.reach,
             max_steps: a.max_steps as u32,
