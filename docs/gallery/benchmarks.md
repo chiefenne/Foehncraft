@@ -719,7 +719,7 @@ loop of the assembly.
 |---|---|
 | Cases | the sweep models of the chart ([recipe 442](../recipes/gpu.md#gpu-g2-check)): `shock_tube_sod`, `sound_burst_box`, `nozzle_shock`, `sajben_diffuser`, `wedge_mach2`, `natural_convection_cavity_ra1e5`; 53 cases in the bitwise comparison (80 iterations or 12 steps, one thread) |
 | Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed,energy`: all 34 steps passed, before (`--binary` of main ab2ecbf) and after; test `host_transfers.rs::energy_assembly_stays_on_the_device` (cavity, 20 iterations: the energy module copies 11.2 cell fields per iteration, about 30 before, bound 12; all files 41.9, 62.8 before) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only all-speed,energy` |
-| GPU run | to come (owner's machine, same card before and after) |
+| GPU run | RTX 2080 (gryz01) against the CPU of the same machine, same card before and after, 2026-12-21, `python3 tools/check/gpu_before_after.py --before 07b1372~1 --only all-speed,energy`: both sweeps 46 of 46 steps, all 18 steps passed. The 262k all-speed cavity 2.73x to 2.80x, copies 13.8 to 10.1 % of the run (57.7 to 36.7 cell fields per iteration); the 246k transient case 1.73x to 1.77x (15.3 to 13.5 %); Sajben diffuser 6.32x to 6.43x (7.6 to 6.1 %); sound burst 2.56x to 2.63x; natural convection 3.41x to 3.48x (45.0 to 22.9 fields per iteration); wedge 1.06x to 1.09x; CHT, IF97 and the hydrogen-air tube copy as before |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1d build) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
