@@ -287,8 +287,7 @@ diameter, a green Q_ext near 2 and a liquid-scaled cloud.
 
 **What this version does not do.** Grey droplets: the Planck mean at the
 cell temperature, not a spectral cloud per gray gas or band, and the
-Henyey-Greenstein phase function, not the Mie phase function. Scattering
-runs on the CPU threads only (a GPU device refuses it). Water only; the
+Henyey-Greenstein phase function, not the Mie phase function. Water only; the
 droplets of `[spray]` parcels do not yet radiate. No measured fog
 visibility or transmission compared yet.
 

@@ -9,10 +9,8 @@
 
 use anyhow::{Context, Result, ensure};
 use cudarc::driver::{
-    CudaContext, CudaFunction, CudaSlice, CudaStream, DevicePtr, DeviceRepr, LaunchConfig,
-    PushKernelArg,
+    CudaFunction, CudaSlice, CudaStream, DevicePtr, DeviceRepr, LaunchConfig, PushKernelArg,
 };
-use cudarc::nvrtc::Ptx;
 use foehncraft_flow::motion_device::{MotionDevice, Moved, Setup};
 use foehncraft_fv::disc::Soa3;
 use foehncraft_kernels::entry::{Raw, Raw3};
@@ -133,11 +131,7 @@ impl CudaMotion {
             "PTX module `{}` not found; build it with python3 gpu/ptx-kernels/build.py",
             ptx.display()
         );
-        let ctx =
-            CudaContext::new(ordinal).context("CUDA device (is the NVIDIA driver installed?)")?;
-        let module = ctx
-            .load_module(Ptx::from_src(std::fs::read_to_string(ptx)?))
-            .context("loading the PTX module")?;
+        let (ctx, module) = crate::module(ordinal, ptx)?;
         let load = |name: &str| {
             module
                 .load_function(name)

@@ -52,6 +52,7 @@ instead.
 - [Turned periodic pairs near an axis](#turned-periodic-axis)
 - [CI caches and case sets](#ci-caches-case-sets)
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
+- [Cavitation runs: the sheet onset and the cavity pressure](#cavitation-runs)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -1181,6 +1182,16 @@ Found with the circuits behind the walls (SF7c, #356):
   10⁻⁸ of the temperature span; the honeycomb channel of gallery 384 pays
   that in solves, not in radiation calls (the controller calls only when
   the emission moved).
+- **Compare the bundles on a device with the same flow, not with a CPU
+  run.** The transport gives the same bits on the threads and on a device
+  (whole quanta, integer atomics), but a flow on a GPU differs from the
+  flow on the CPU in the last bits of its temperatures, and that flips
+  the whole-number bundle counts of single emitters: the two runs then
+  differ by the Monte Carlo noise, not by rounding. The check of GPU plan
+  G5 (`tools/check/gpu_radiation.py`) therefore runs each case twice on
+  the same backend, with `[radiation] device = "cpu"` and with the
+  device, and asks for the same bits there; against the CPU run it only
+  reports.
 
 ## Line-by-line spectra (RA3)
 
@@ -2180,6 +2191,25 @@ Found in GPU plan G1b (the all-speed terms as kernel entries, #435):
   buffer and fall back to the full upload when another part of the
   solver has uploaded in between (`Flow::ub_uploads`), and after every
   rebuild of the solver.
+- **A test that edits a case file as text must not match across lines.**
+  A Windows checkout has CRLF line ends, so a search string with `\n` in
+  it (a section header with its line breaks) is not found there, and the
+  Windows tests run only on main. Match within one line, or set the field
+  of the parsed case (G6: `les_wall_model_stays_on_the_device` failed on
+  main for this, fixed forward).
+- **"At rest only" may hide one formula.** The device path of G1b-G2
+  was refused on any moving mesh, which kept the valve and the pistons on
+  the host loops (1,800 copies per step on the valve); the only
+  difference was the relative flux ṁ − ρ_f Ḟ_f, which the device forms
+  bit for bit as 1·ṁ + (−1)·(ρ_f Ḟ_f) (G3, #446). Form it in an array of
+  its own: `Flow::grid_relative` writes the convecting-flux work array that
+  a caller may still hold. A product `a·x·y` with a = 1 gives the host's
+  `x * y` (and `y * x`) exactly.
+- **A backend made per step must not load its kernels per step.** A
+  deforming mesh builds the flow device again in every step; each CUDA
+  backend read and JIT-compiled the PTX file on creation, twice per step.
+  Load a module once per process and GPU (`foehncraft_cuda::module`,
+  `foehncraft_hip::hip::load_kernels`).
 
 Found in GPU plan G8 (the copies of a spray run, #451):
 
@@ -2200,3 +2230,32 @@ Found in GPU plan G8 (the copies of a spray run, #451):
   cells with the same injector: the parcels do not grow with the mesh.
   Judge a host part by parcels per cell of the cases that matter (an
   engine spray chamber: 55 %), not by one case.
+
+
+<a id="cavitation-runs"></a>
+## Cavitation runs: the sheet onset and the cavity pressure
+
+- **The first steps of a sheet are the hardest of a cavitation run.**
+  Vapour fills cells within a few steps next to a steep pressure rise; the
+  outer iterations of such a step stall at their cap and the next step
+  diverges (Hord's ogive: 312B, 312C, hydrogen, the mesh twice as fine).
+  From a restart a few steps before the failure, a momentum relaxation of
+  0.85 (or 0.7) passed; 30 outer iterations, 500 pressure iterations and,
+  on the fine mesh, half the time step did not. Switch it on with
+  `[[schedule]]` just before the sheet forms: from the start, 0.85 cost
+  2.5 times the outer iterations of the gentle start-up (0.7 took every
+  step to the cap), in the cavity it saves some.
+- **A restart file written at a divergence is not a state to continue
+  from.** It held the failed step (α sub-steps of `usize::MAX`, GEN001 on
+  the first step). Give long runs `run.restart_interval` or
+  `run.restart_times` before the expected trouble.
+- **The outlet of a cavitating body sets the closure, not the inlet
+  pressure.** With the inlet velocity given, the inlet pressure follows the
+  cavity pressure (the vapour pressure of the cooled liquid): 8 kPa less at
+  the outlet gave 0.4 kPa less at the inlet and a 1 mm longer cavity. Do
+  not tune the outlet to match a measured upstream pressure.
+- **A run continued into its own output folder rewrites `run.jsonl` and
+  the CSV files.** The times of the earlier fields are then only in
+  `series.json`; scripts that map steps to times read it first
+  (`examples/studies/hord_ogive/compare.py`).
+

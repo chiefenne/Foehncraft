@@ -775,6 +775,42 @@ fn fog_droplets_absorb_and_scatter_thermal_radiation() {
     assert_eq!(rad.gas, 0.0, "a transparent gas without the fog");
 }
 
+/// The scattering fog on a device (GPU plan G5): with the bundles on the
+/// device data path the run gives the bits of the run on the CPU threads,
+/// the droplets scattering in both.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only")]
+fn fog_scatters_on_the_device_path() {
+    use foehncraft_flow::radiation::BundleDevice;
+    let run_box = |device: BundleDevice| {
+        let mut case = FlowCase::from_toml(&radiating_box(true), &dir()).unwrap();
+        case.radiation.as_mut().unwrap().device = device;
+        let o = out(&format!("radiating_{device:?}"));
+        run(&case, "fog_radiation", &o, |_| {}).unwrap()
+    };
+    let threads = run_box(BundleDevice::Cpu);
+    let device = run_box(BundleDevice::CpuDevicePath);
+    let numbers = |r: &foehncraft_flow::case::FlowReport| {
+        let mut rad = r.solves[0].radiation.clone().expect("a radiation summary");
+        assert!(rad.fog.as_ref().unwrap().scattering_max > 0.0);
+        rad.seconds = 0.0;
+        rad.share = 0.0;
+        let book = rad.device.take();
+        (
+            serde_json::to_string(&rad).unwrap(),
+            serde_json::to_string(&r.solves[0].scalars).unwrap(),
+            book,
+        )
+    };
+    let (a, b) = (numbers(&threads), numbers(&device));
+    assert_eq!(a.0, b.0);
+    assert_eq!(a.1, b.1);
+    assert!(a.2.is_none());
+    let book = b.2.expect("the book of the device");
+    assert_eq!(book.name, "cpu-device-path");
+    assert!(book.bundles > 0 && book.launches > 0);
+}
+
 #[test]
 fn the_reader_refuses_broken_fog_optics() {
     let refused = |text: &str| -> String {

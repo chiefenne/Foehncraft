@@ -17,6 +17,8 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 438 | [Compare a GPU run before and after a change on one card](#gpu-g1c-check) |
 | 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
 | 442 | [Check the energy assembly on the GPU: same bits, fewer copies](#gpu-g2-check) |
+| 447 | [Run coupled radiation on the GPU, and check it: same bits, time of the calls](#gpu-g5-check) |
+| 446 | [Check a moving mesh on the GPU: same bits, fewer copies, no kernel reload](#gpu-g3-check) |
 | 449 | [Check the LES add-ons on the GPU: same bits, fewer copies](#gpu-g6-check) |
 | 445 | [Run stiff chemistry on the GPU: all-speed reactors and balanced splitting](#gpu-g7-check) |
 | 451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](#gpu-g8-check) |
@@ -551,6 +553,73 @@ energy assembly.
 
 [↑ back to top](#gpu-runs)
 
+<a id="gpu-g5-check"></a>
+## 447. Run coupled radiation on the GPU, and check it: same bits, time of the calls
+
+A flow case with `[radiation]` moves its Monte Carlo bundles on the GPU of
+the flow ([gallery 447](../gallery/benchmarks.md#gpu-g5)); nothing in the
+case file changes:
+
+```
+target/release/foehn flow examples/cases/flow/cht_flue_gas_channel_wsgg.toml --backend cuda
+```
+
+`[radiation] device` chooses where the bundles move: `auto` (the default)
+follows `[run] backend`, `cpu` keeps them on the CPU threads beside a GPU
+flow, `cpu-device-path` runs the data path of the GPU on the CPU threads.
+Every choice gives the same bits, so two runs can be compared file by
+file. `result.json` → `radiation.device` gives the name of the device, its
+launches and bundles, its `seconds` (part of `radiation.seconds`; the rest
+is the host part of the calls) and `bytes_up`, `bytes_down`.
+
+The check, one command. On any machine (a dry run: the device data path on
+the CPU threads, no speed judged):
+
+```
+python3 tools/check/gpu_radiation.py --cpu-only --no-sizes
+```
+
+On a machine with an NVIDIA GPU:
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # one card
+python3 tools/check/gpu_radiation.py
+```
+
+It builds the kernels and foehn, runs the tests of the feature, then runs
+seven cases (grey walls with a periodic gap, WSGG, an FSCK table, the
+controlled march of the honeycomb, the walls of the mesh, local WSGG with
+species, the scattering fog) and two meshes of about 260 000 cells with
+one million bundles per call, each three times: on the CPU, on the GPU
+with the bundles on the CPU threads (what a GPU run did before), and on
+the GPU with the bundles on the device. Per case it prints
+
+- `same bits`: the two GPU runs agree in every bit of every cell field,
+  in the iterations and in the radiation numbers (the gate);
+- `calls`: the seconds of the radiation calls on the threads and on the
+  device, the speed-up, the share of a call that is the device and the
+  megabytes copied per call; on the two large meshes the calls must not be
+  slower on the device.
+
+It ends with `ALL N STEPS PASSED`; the table is in
+`target/gpu-radiation/radiation_table.md`, and
+`python3 -m tools.plot.gpu_radiation OUT target/gpu-radiation/radiation_summary.json`
+draws the chart of the gallery entry. `--only WORDS` runs chosen steps,
+`--no-tests` leaves the Rust tests out. The CPU run and a GPU run of these
+cases differ by more than rounding (one bundle more or less of an emitter
+changes the sample), so that difference is of the size of the Monte Carlo
+noise and only printed.
+<a id="gpu-g3-check"></a>
+## 446. Check a moving mesh on the GPU: same bits, fewer copies, no kernel reload
+
+On a deforming mesh (pistons, engine bundles, the relief valve) the
+all-speed terms of the pressure correction, the energy source and the
+density refresh run on the device as on a mesh at rest, and a GPU loads its
+kernel module once per run instead of in every step
+([gallery 446](../gallery/benchmarks.md#gpu-g3)). On any machine:
+[↑ back to top](#gpu-runs)
+
 <a id="gpu-g6-check"></a>
 ## 449. Check the LES add-ons on the GPU: same bits, fewer copies
 
@@ -563,6 +632,11 @@ of an LES run as kernel entries on the device
 cargo test --release -p foehncraft-flow --test flow2 host_transfers
 ```
 
+counts the copies of the all-speed piston: its all-speed files
+(`compressible*.rs`) copy below 70 cell fields per outer iteration in 30
+steps (128.0 before G3, 45.1 after). On a machine with an NVIDIA GPU, one
+card, the sweep before and after the change ([recipe 438](#gpu-g1c-check))
+with the moving-mesh rows and the 250k moving piston:
 counts the copies of four short runs: the wall model of the channel at
 Re_τ 1000 (its modules copy below 3 cell fields per step in 20 steps, 22.3
 before; with the time filter and TSSC too), the heated channel (energy
@@ -580,6 +654,14 @@ and after the change ([recipe 438](#gpu-g1c-check)):
 ```
 nvidia-smi -L
 export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only moving
+```
+
+It ends with `ALL N STEPS PASSED`; without matplotlib the chart step prints
+`SKIP` and the numbers are in the two tables. The relief valve line prints
+its CPU-GPU difference without a limit (the plate's path is sensitive to
+rounding, [gallery 430](../gallery/moving-solids.md#relief-valve-gpu)). A
+moving mesh on several ranks keeps the host loops of the all-speed terms.
 python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only les: --no-sizes
 ```
 
