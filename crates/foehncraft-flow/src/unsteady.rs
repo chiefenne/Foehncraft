@@ -3548,6 +3548,7 @@ fn run_one<F: FnMut(&str)>(
             csv.row(&row);
         }
         if let (Some(sp), Some(csv)) = (spray.as_mut(), spray_csv.as_mut()) {
+            let spray_clock = std::time::Instant::now();
             let sol = out_sol!();
             let (lost, file) = match spray_passes.take() {
                 Some(done) => {
@@ -3555,6 +3556,7 @@ fn run_one<F: FnMut(&str)>(
                     let (lost, file, c) = crate::spray::step_coupled(
                         &case, sp, &mut fl, done, mesh, geo, &loc, n, out, name, csv,
                     )?;
+                    fl.timings.spray.closing += spray_clock.elapsed().as_secs_f64();
                     spray_coupling
                         .get_or_insert_with(Default::default)
                         .add(&c, h);
@@ -3602,7 +3604,11 @@ fn run_one<F: FnMut(&str)>(
                         )?,
                         _ => None,
                     };
-                    crate::spray::step(
+                    let mut seconds = crate::simplec::SprayTimings {
+                        gas: spray_clock.elapsed().as_secs_f64(),
+                        ..Default::default()
+                    };
+                    let r = crate::spray::step(
                         &case,
                         sp,
                         &sol,
@@ -3617,7 +3623,13 @@ fn run_one<F: FnMut(&str)>(
                         csv,
                         heat.as_ref(),
                         vapour.as_ref(),
-                    )?
+                        &mut seconds,
+                    )?;
+                    drop(sol);
+                    fl.timings.spray.gas += seconds.gas;
+                    fl.timings.spray.parcels += seconds.parcels;
+                    fl.timings.spray.closing += seconds.closing;
+                    r
                 }
             };
             if let (Some(f), Some(se)) = (file, series.as_mut()) {

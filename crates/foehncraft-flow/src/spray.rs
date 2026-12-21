@@ -1088,6 +1088,7 @@ pub fn step(
     csv: &mut crate::monitor::History,
     heat: Option<&GasHeat>,
     vapour: Option<&GasVapour>,
+    seconds: &mut crate::simplec::SprayTimings,
 ) -> Result<(u64, Option<std::path::PathBuf>)> {
     let env = foehncraft_particles::Env { mesh, geo, loc };
     let lost0 = sp.tally.lost_parcels;
@@ -1097,7 +1098,12 @@ pub fn step(
         heat,
         vapour,
     };
-    sp.advance(&env, &gas, t_end - h, h)?;
+    // (as `Spray::advance`: the pass, then its commit)
+    let clock = std::time::Instant::now();
+    let pass = sp.pass(&env, &gas, t_end - h, h)?;
+    seconds.parcels += clock.elapsed().as_secs_f64();
+    let clock = std::time::Instant::now();
+    sp.commit(&env, pass, None);
     if let Some(v) = vapour {
         sp.set_vapour_penetration(&v.y, &geo.cell_centroid);
     }
@@ -1107,6 +1113,7 @@ pub fn step(
     if every > 0 && n.is_multiple_of(every) {
         file = write_parcels(sp, out, name, n)?;
     }
+    seconds.closing += clock.elapsed().as_secs_f64();
     Ok((sp.tally.lost_parcels - lost0, file))
 }
 
@@ -2004,8 +2011,12 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         if self.passes >= self.limit {
             // the sources of the last pass stay (the flow iterates on); the
             // vapour's follow the gas (SP5)
-            return self.vapour_rows(fl);
+            let clock = std::time::Instant::now();
+            let r = self.vapour_rows(fl);
+            fl.timings.spray.sources += clock.elapsed().as_secs_f64();
+            return r;
         }
+        let clock = std::time::Instant::now();
         let heat = GasHeat::of(fl)?;
         let vap = match &self.vapour {
             Some(l) => GasVapour::of(fl, l, heat.as_ref())?,
@@ -2022,7 +2033,11 @@ impl crate::transient::OuterHook for TwoWay<'_> {
             heat: heat.as_ref(),
             vapour: vap.as_ref(),
         };
+        let seconds_gas = clock.elapsed().as_secs_f64();
+        let clock = std::time::Instant::now();
         let mut pass = self.sp.pass(&self.env, &gas, self.t0, self.dt)?;
+        let seconds_parcels = clock.elapsed().as_secs_f64();
+        let clock = std::time::Instant::now();
         if vap.is_some() {
             // the saturation limiter (D253): the gas of a cell and what
             // flows in over the step
@@ -2058,6 +2073,8 @@ impl crate::transient::OuterHook for TwoWay<'_> {
             .then(|| turbulence_sources(&pass.sources, &sol, &self.geo.cell_volume, self.dt))
             .flatten();
         drop(sol);
+        fl.timings.spray.gas += seconds_gas;
+        fl.timings.spray.parcels += seconds_parcels;
         if let (Some((sk, sw)), Some(t)) = (turb, fl.turbulence.as_mut()) {
             t.set_added_sources(fl.dev.as_mut(), &sk, &sw)?;
         }
@@ -2105,10 +2122,23 @@ impl crate::transient::OuterHook for TwoWay<'_> {
             ystar,
         });
         self.passes += 1;
-        self.vapour_rows(fl)
+        let r = self.vapour_rows(fl);
+        fl.timings.spray.sources += clock.elapsed().as_secs_f64();
+        r
     }
 
     fn after_solve(&mut self, fl: &mut crate::simplec::Flow, _k: usize) -> Result<bool> {
+        let clock = std::time::Instant::now();
+        let r = self.lag_after_solve(fl);
+        fl.timings.spray.sources += clock.elapsed().as_secs_f64();
+        r
+    }
+}
+
+impl TwoWay<'_> {
+    /// The coupling lag after the solves of an outer iteration, and
+    /// whether the passes go on (D252).
+    fn lag_after_solve(&mut self, fl: &mut crate::simplec::Flow) -> Result<bool> {
         if self.pass.is_none() {
             return Ok(false);
         }
