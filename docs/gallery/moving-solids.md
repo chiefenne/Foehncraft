@@ -925,7 +925,7 @@ it.
 |---|---|
 | work of the piston, row `work on the moving wall` | 0.30022 J |
 | (p₂V₂ − p₁V₁)/(γ − 1) of the isentrope, γ = 1.39983 | 0.30033 J (4·10⁻⁴) |
-| internal energy stored, enthalpy − Δ(p₀V) | equal to the work to 10⁻⁶ |
+| internal energy stored, enthalpy − Δ(p₀V) | equal to the work to 6·10⁻⁹ |
 | work on the side walls (nodes slide) and the floor | 0 (below 10⁻¹² of the piston) |
 | balance of the run | 1.5·10⁻¹⁰ J (the kinetic energy's numerical dissipation) |
 

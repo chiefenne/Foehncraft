@@ -127,7 +127,7 @@ pub struct FirstLaw {
     pub conservative: bool,
     /// The low-Mach form of a closed volume in a time step: the thermal
     /// part is the internal energy U = H − p₀V, and the work of p₀ on the
-    /// moving walls is in E_work ([`internal_rows`]).
+    /// moving walls is in E_work.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub internal_energy: bool,
 }
