@@ -888,6 +888,14 @@ validated range, one mesh only, …) in its report and its JSON result.
   sweep, results bit for bit the same. The discretisation and multigrid
   setup of each moved mesh stay on the host
   ([gallery 446](gallery/benchmarks.md#gpu-g3)).
+  Two niche refusals lifted (GPU plan G9): a porous matrix with a
+  temperature of its own (stage PM2/PM3, was POR002) and turned periodic
+  pairs (the sides of a sector, was BC030) run on a GPU backend as
+  hybrids: the device assembles the rows, the extended gas and matrix
+  system or the coupled momentum system of the pair is solved on the host
+  and the solution goes back each outer iteration. Quadro RTX 4000: a
+  70k-cell store 2.86x, a 49k-cell sector 1.68x, fields within rounding
+  ([gallery 444](gallery/benchmarks.md#gpu-g9)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched
