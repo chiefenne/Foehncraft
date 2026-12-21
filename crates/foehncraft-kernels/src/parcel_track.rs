@@ -36,6 +36,9 @@ pub mod status {
     pub const DONE: u32 = 0;
     /// Not covered: the host tracks the parcel from its start.
     pub const REDO: u32 = 1;
+    /// The parcel needs more exchange records than it was given: a pass
+    /// with more records follows it, or the host as after [`REDO`].
+    pub const FULL: u32 = 2;
 }
 
 /// The fate of a parcel at the end of a pass.
@@ -299,8 +302,8 @@ fn first_face(m: &TrackMesh<'_>, start: (u32, u32, u32), x: [f64; 3], target: [f
 /// Tracks parcel `p` for the time `time` of a pass through the frozen gas
 /// `gas(cell, x)` (module documentation). `records` takes the exchanges of
 /// the sub-steps with two-way coupling; a parcel that needs more of them
-/// than it holds is reported as [`status::REDO`]. On `REDO` the contents of
-/// `p` and `records` are not meaningful.
+/// than it holds is reported as [`status::FULL`]. On `FULL` and
+/// [`status::REDO`] the contents of `p` and `records` are not meaningful.
 pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint>(
     m: &TrackMesh<'_>,
     gas: G,
@@ -322,6 +325,10 @@ pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint>(
     };
     let redo = |mut out: Tracked| {
         out.status = status::REDO;
+        out
+    };
+    let full = |mut out: Tracked| {
+        out.status = status::FULL;
         out
     };
     let mut left = time;
@@ -463,7 +470,7 @@ pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint>(
             match ff {
                 First::Reached(cell) => {
                     let Some(tp1) = book(&mut out, records, sub, s.v, s.tau) else {
-                        return redo(out);
+                        return full(out);
                     };
                     p.temp = tp1;
                     relax(p, sub, s.tau);
@@ -483,7 +490,7 @@ pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint>(
                     let tf = time_at_fraction(&input, s.dx, lambda, sub);
                     let sf = step(tf);
                     let Some(tp1) = book(&mut out, records, tf, sf.v, sf.tau) else {
-                        return redo(out);
+                        return full(out);
                     };
                     p.temp = tp1;
                     relax(p, tf, sf.tau);
@@ -498,7 +505,7 @@ pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint>(
                     let tf = time_at_fraction(&input, s.dx, lambda, sub);
                     let sf = step(tf);
                     let Some(tp1) = book(&mut out, records, tf, sf.v, sf.tau) else {
-                        return redo(out);
+                        return full(out);
                     };
                     p.temp = tp1;
                     relax(p, tf, sf.tau);
@@ -521,7 +528,7 @@ pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint>(
         match walk(&m.walk, &mut w, m.step_limit, |_, _, _| true) {
             WalkEnd::Reached => {
                 let Some(tp1) = book(&mut out, records, sub, s.v, s.tau) else {
-                    return redo(out);
+                    return full(out);
                 };
                 p.temp = tp1;
                 relax(p, sub, s.tau);
@@ -535,7 +542,7 @@ pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint>(
                 let thit = w.lambda * sub;
                 let sh = step(thit);
                 let Some(tp1) = book(&mut out, records, thit, sh.v, sh.tau) else {
-                    return redo(out);
+                    return full(out);
                 };
                 p.temp = tp1;
                 relax(p, thit, sh.tau);

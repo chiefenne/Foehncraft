@@ -82,6 +82,12 @@ pub trait Exec {
     }
     /// Runs the body of `K` for the indices `0..n` (n > 0).
     fn launch<K: Entry>(&mut self, n: usize, a: &K::Args) -> Result<()>;
+    /// As [`launch`](Exec::launch) for a body that does much work per
+    /// index (a parcel of a spray through a pass, not a cell): the CPU
+    /// shares out a few indices per task. Same values.
+    fn launch_heavy<K: Entry>(&mut self, n: usize, a: &K::Args) -> Result<()> {
+        self.launch::<K>(n, a)
+    }
     /// Solves `val` x = `rhs` (see [`FlowDevice::solve`]).
     #[allow(clippy::too_many_arguments)]
     fn solve(
@@ -1317,7 +1323,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             records: records as u32,
             two_way: u32::from(job.cfg.two_way),
         };
-        self.x.launch::<e::ParcelTrack>(n, &a)?;
+        self.x.launch_heavy::<e::ParcelTrack>(n, &a)?;
         let mut out = self.x.download(bo)?;
         out.truncate(n * stride);
         self.book(loc, true, n * stride, t);

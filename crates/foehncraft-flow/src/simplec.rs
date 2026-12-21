@@ -1554,6 +1554,9 @@ pub struct SprayTimings {
     /// Of them, those the single-source tracking kernel followed (the
     /// path of a GPU; the others take the general tracker of the host).
     pub kernel_tracks: u64,
+    /// Of those, the tracks that ran as an entry of the flow device, with
+    /// the gas where the flow keeps it (no gas field copied to the host).
+    pub device_tracks: u64,
 }
 
 impl SprayTimings {

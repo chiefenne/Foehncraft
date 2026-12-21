@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 
 mod fast;
 mod steady;
-pub use fast::RECORDS as KERNEL_RECORDS;
+pub use fast::{Begun, FastMesh, RECORDS as KERNEL_RECORDS, Tracks};
 pub use steady::{MomentumFlows, StreamBooks, StreamPass, Streams};
 
 /// The gas at a point: what the parcel step needs.
@@ -776,6 +776,9 @@ pub struct Spray {
     /// The mesh arrays of the tracking kernel (`spray/fast.rs`), kept
     /// while the mesh does not change.
     fast: std::sync::Mutex<Option<std::sync::Arc<fast::FastMesh>>>,
+    /// Exchange records per parcel for the next pass of the tracking
+    /// kernel on a device ([`Begun::records`]).
+    fast_records: std::sync::atomic::AtomicUsize,
 }
 
 /// What `state()` writes and `restore()` reads (restart, D42).
@@ -1059,6 +1062,7 @@ impl Spray {
                 .map(|w| w.tables())
                 .unwrap_or_default(),
             fast: std::sync::Mutex::new(None),
+            fast_records: std::sync::atomic::AtomicUsize::new(fast::FIRST_RECORDS),
             cfg: cfg.clone(),
             rules,
             boundary_names: env.mesh.boundaries.iter().map(|b| b.name.clone()).collect(),
@@ -1662,6 +1666,12 @@ impl Spray {
                 self.track(env, gas, p, time, t1, TrackOpts::default())
             })
             .collect();
+        Ok(self.pass_of(release, tracked, t1, dt))
+    }
+
+    /// The pass of the tracked parcels `tracked` of a step that ends at
+    /// `t1`.
+    fn pass_of(&self, release: Release, tracked: Vec<Outcome>, t1: f64, dt: f64) -> Pass {
         // a parcel's children follow it (SP6): the order depends on the
         // parcels alone, not on the threads
         let mut outcomes = Vec::with_capacity(tracked.len());
@@ -1677,13 +1687,13 @@ impl Spray {
         } else {
             CellSources::default()
         };
-        Ok(Pass {
+        Pass {
             release,
             outcomes,
             sources,
             t1,
             dt,
-        })
+        }
     }
 
     /// Commits pass `pass` (D250, D252): the closing step, when `du` gives

@@ -5,14 +5,20 @@
 //! kernel is the body a GPU runs with one thread per parcel; here the CPU
 //! threads run it, so a CPU run takes the path of a GPU run.
 
-use super::{Eddy, Env, Fate, Gas, One, Outcome, Spray};
+use super::{Eddy, Env, Fate, Gas, One, Outcome, Pass, Release, Spray, TrackOpts};
 use crate::config::{BoundaryMode, DragLaw};
 use crate::coupling::Record;
+use anyhow::{Result, bail};
 use foehncraft_kernels::parcel_track::{
-    self as pt, Exchange, GasPoint, Parcel, TrackConfig, TrackMesh, fate, rule, status,
+    self as pt, Exchange, GasPoint, Parcel, TrackConfig, TrackMesh, Tracked, fate, rule, status,
 };
 use foehncraft_mesh::locate::step_limit;
+use rayon::prelude::*;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Records per parcel of the first pass on a device.
+pub(super) const FIRST_RECORDS: usize = 4;
 
 /// Exchange records of one parcel in a pass that the kernel holds; a
 /// parcel with more sub-steps goes to the general tracker.
@@ -20,12 +26,117 @@ pub const RECORDS: usize = 16;
 
 /// What the kernel reads of the mesh beside the walk arrays, kept between
 /// passes while the mesh does not change.
-pub(super) struct FastMesh {
+pub struct FastMesh {
     /// The cell volumes the sizes were computed from.
     volumes: Vec<f64>,
+    /// A sum over the bits of the mesh points.
+    points: u64,
     cell_h: Vec<f64>,
     face_rule: Vec<u8>,
     face_restitution: Vec<[f64; 2]>,
+    stamp: u64,
+}
+
+/// The stamps given out so far ([`FastMesh::stamp`]).
+static STAMPS: AtomicU64 = AtomicU64::new(0);
+
+/// A sum over the bits of `points` that a moved point changes.
+fn point_sum(points: &[[f64; 3]]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for p in points {
+        for x in p {
+            h = (h ^ x.to_bits()).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    h
+}
+
+impl FastMesh {
+    /// The arrays of the kernel on the mesh of `env` (the mesh these
+    /// arrays were built for).
+    pub fn mesh<'a>(&'a self, env: &Env<'a>) -> TrackMesh<'a> {
+        TrackMesh {
+            walk: env.loc.walk_mesh(),
+            cell_h: &self.cell_h,
+            face_area: &env.geo.face_area,
+            face_rule: &self.face_rule,
+            face_restitution: &self.face_restitution,
+            step_limit: step_limit(env.mesh.n_cells),
+        }
+    }
+
+    /// A number no other set of arrays of this process has: a device keeps
+    /// its copy of the mesh while the stamp stays.
+    pub fn stamp(&self) -> u64 {
+        self.stamp
+    }
+}
+
+/// A pass that has begun ([`Spray::pass_begin`]): the parcels released in
+/// the step and the parcels of the pass packed for the tracking kernel.
+pub struct Begun {
+    release: Release,
+    t1: f64,
+    dt: f64,
+    /// `parcel_track::IN` numbers per parcel; empty when the kernel does
+    /// not cover the spray.
+    input: Vec<f64>,
+    records: usize,
+}
+
+impl Begun {
+    /// The parcels of the pass packed for the kernel (`parcel_track::IN`
+    /// numbers each), when the kernel covers the spray and the pass has
+    /// parcels.
+    pub fn input(&self) -> Option<&[f64]> {
+        (!self.input.is_empty()).then_some(&self.input[..])
+    }
+
+    /// Exchange records per parcel a device should hold in this pass: none
+    /// one way, else two more than the most a parcel of the last pass
+    /// used (a parcel with more is reported, see [`Tracks::full`]).
+    pub fn records(&self) -> usize {
+        self.records
+    }
+}
+
+/// The packed result of a device for [`Begun::input`]:
+/// `parcel_track::OUT` + `records` × `parcel_track::EX` numbers per parcel.
+pub struct Tracks {
+    /// The numbers.
+    pub out: Vec<f64>,
+    /// Exchange records per parcel.
+    pub records: usize,
+}
+
+impl Tracks {
+    fn stride(&self) -> usize {
+        pt::OUT + self.records * pt::EX
+    }
+
+    fn count(&self, status: u32) -> usize {
+        self.out
+            .chunks_exact(self.stride())
+            .filter(|a| a[0] as u32 == status)
+            .count()
+    }
+
+    /// Parcels that needed more records than `records`: with fewer than
+    /// [`RECORDS`], the device runs the pass again with [`RECORDS`].
+    pub fn full(&self) -> usize {
+        self.count(status::FULL)
+    }
+
+    /// Parcels the kernel followed to the end of the pass.
+    pub fn done(&self) -> usize {
+        self.count(status::DONE)
+    }
+
+    /// Parcels the kernel did not finish: the general tracker follows
+    /// them and needs the gas on the host.
+    pub fn given_back(&self) -> usize {
+        self.out.len() / self.stride() - self.done()
+    }
 }
 
 impl Spray {
@@ -46,10 +157,12 @@ impl Spray {
 
     /// The mesh arrays of the kernel for `env`, rebuilt when the cell
     /// volumes or the number of faces changed.
-    pub(super) fn fast_mesh(&self, env: &Env) -> Arc<FastMesh> {
+    pub fn fast_mesh(&self, env: &Env) -> Arc<FastMesh> {
         let mut kept = self.fast.lock().unwrap_or_else(|e| e.into_inner());
+        let points = point_sum(env.loc.walk_mesh().points);
         if let Some(f) = kept.as_ref()
             && f.face_rule.len() == env.mesh.n_faces()
+            && f.points == points
             && f.volumes == env.geo.cell_volume
         {
             return f.clone();
@@ -75,16 +188,18 @@ impl Spray {
         }
         let f = Arc::new(FastMesh {
             volumes: env.geo.cell_volume.clone(),
+            points,
             cell_h: env.geo.cell_volume.iter().map(|v| v.cbrt()).collect(),
             face_rule,
             face_restitution,
+            stamp: STAMPS.fetch_add(1, Ordering::Relaxed) + 1,
         });
         *kept = Some(f.clone());
         f
     }
 
     /// The constants of a pass for the kernel.
-    pub(super) fn track_config(&self) -> TrackConfig {
+    pub fn track_config(&self) -> TrackConfig {
         TrackConfig {
             gravity: self.gravity,
             rho_l: self.cfg.liquid.density,
@@ -104,28 +219,11 @@ impl Spray {
         fm: &FastMesh,
         cfg: &TrackConfig,
         gas: &dyn Gas,
-        mut p: One,
+        p: One,
         time: f64,
     ) -> Option<Outcome> {
-        let mesh = TrackMesh {
-            walk: env.loc.walk_mesh(),
-            cell_h: &fm.cell_h,
-            face_area: &env.geo.face_area,
-            face_rule: &fm.face_rule,
-            face_restitution: &fm.face_restitution,
-            step_limit: step_limit(env.mesh.n_cells),
-        };
-        let mut q = Parcel {
-            x: p.x,
-            v: p.v,
-            d: p.d,
-            count: p.count,
-            temp: p.temp,
-            cell: p.cell as u32,
-            eddy_u: p.eddy.u,
-            eddy_v: p.eddy.v,
-            eddy_left: p.eddy.left,
-        };
+        let mesh = fm.mesh(env);
+        let mut q = kernel_parcel(&p);
         let mut ex = [Exchange::default(); RECORDS];
         let at = |cell: u32, x: [f64; 3]| {
             let g = gas.at(cell as usize, x);
@@ -142,6 +240,18 @@ impl Spray {
         if t.status != status::DONE {
             return None;
         }
+        Some(self.outcome_of(p, &t, &q, ex[..t.records as usize].iter().copied()))
+    }
+
+    /// The outcome of parcel `p` that the kernel followed to the state `q`
+    /// with the result `t` and the exchange records `ex`.
+    fn outcome_of(
+        &self,
+        mut p: One,
+        t: &Tracked,
+        q: &Parcel,
+        ex: impl Iterator<Item = Exchange>,
+    ) -> Outcome {
         p.x = q.x;
         p.v = q.v;
         p.temp = q.temp;
@@ -153,8 +263,7 @@ impl Spray {
             n: p.eddy.n,
         };
         p.face = None;
-        let mut records: Vec<Record> = ex[..t.records as usize]
-            .iter()
+        let mut records: Vec<Record> = ex
             .map(|e| Record {
                 cell: e.cell,
                 id: p.id,
@@ -178,7 +287,7 @@ impl Spray {
         let c_end = self.c_one(&p);
         crate::coupling::cap_vapour_slopes(&mut records, m_end);
         crate::coupling::set_slopes(&mut records, m_end, c_end);
-        Some(Outcome {
+        Outcome {
             p,
             fate: match t.fate {
                 fate::STUCK => Fate::Stuck(t.face as usize),
@@ -203,7 +312,118 @@ impl Spray {
             act_kids: 0,
             held_eddies: 0,
             kernel: true,
+        }
+    }
+
+    /// Begins a pass from `t0` over `dt` for a device that runs the
+    /// tracking kernel (GPU plan G8): the release of the step and, when
+    /// the kernel covers the spray ([`Spray::kernel_tracks`]), the parcels
+    /// packed for it. [`Spray::pass_end`] makes the pass of the result.
+    pub fn pass_begin(&self, env: &Env, t0: f64, dt: f64) -> Result<Begun> {
+        let t1 = t0 + dt;
+        let release = self.release(env, t1)?;
+        let n_old = self.parcels.len();
+        let n = n_old + release.fresh.len();
+        let mut input = Vec::new();
+        if self.kernel_tracks() {
+            input = vec![0.0; n * pt::IN];
+            input
+                .par_chunks_exact_mut(pt::IN)
+                .enumerate()
+                .for_each(|(i, a)| {
+                    let (p, time) = self.parcel_of(&release, i, t1, dt);
+                    pt::pack_in(&kernel_parcel(&p), time, a);
+                });
+        }
+        let records = if self.cfg.coupling.two_way() {
+            self.fast_records.load(Ordering::Relaxed).clamp(2, RECORDS)
+        } else {
+            0
+        };
+        Ok(Begun {
+            release,
+            t1,
+            dt,
+            input,
+            records,
         })
+    }
+
+    /// Parcel `i` of a pass that ends at `t1` (the parcels in the flow,
+    /// then those of `release`) and the time it moves.
+    fn parcel_of(&self, release: &Release, i: usize, t1: f64, dt: f64) -> (One, f64) {
+        let n_old = self.parcels.len();
+        let (p, time) = if i < n_old {
+            (self.parcels.get(i), dt)
+        } else {
+            let p = release.fresh[i - n_old];
+            (p, t1 - p.born)
+        };
+        (p, time.max(0.0))
+    }
+
+    /// Ends the pass `begun`. `out` is the packed result of a device for
+    /// [`Begun::input`]; without it the pass runs here as [`Spray::pass`]
+    /// does. `gas` follows the parcels the kernel did not finish: it may
+    /// be left out only when [`Tracks::given_back`] of `out` is zero.
+    pub fn pass_end(
+        &self,
+        env: &Env,
+        begun: Begun,
+        out: Option<&Tracks>,
+        gas: Option<&dyn Gas>,
+    ) -> Result<Pass> {
+        let Begun {
+            release,
+            t1,
+            dt,
+            input,
+            ..
+        } = begun;
+        let n = self.parcels.len() + release.fresh.len();
+        if let Some(o) = out {
+            if o.out.len() != n * o.stride() {
+                bail!(
+                    "pass_end: {} numbers of the device for {n} parcels, {} expected",
+                    o.out.len(),
+                    n * o.stride()
+                );
+            }
+            // the records of the next pass: two more than the most of this
+            let most = o
+                .out
+                .par_chunks_exact(o.stride())
+                .map(|a| a[12] as usize)
+                .max()
+                .unwrap_or(0);
+            self.fast_records.store(most + 2, Ordering::Relaxed);
+        }
+        let kernel = (out.is_none() && !input.is_empty())
+            .then(|| (self.fast_mesh(env), self.track_config()));
+        let tracked: Vec<Outcome> = (0..n)
+            .into_par_iter()
+            .map(|i| {
+                let (p, time) = self.parcel_of(&release, i, t1, dt);
+                if let Some(o) = out {
+                    let a = &o.out[i * o.stride()..(i + 1) * o.stride()];
+                    let (t, q) = pt::unpack_out(a, p.d, p.count);
+                    if t.status == status::DONE {
+                        let ex = (0..t.records as usize).map(|k| pt::unpack_record(a, k));
+                        return Ok(self.outcome_of(p, &t, &q, ex));
+                    }
+                }
+                let Some(gas) = gas else {
+                    bail!("pass_end: a parcel for the general tracker, but no gas on the host");
+                };
+                if let Some((fm, cfg)) = &kernel
+                    && let Some(o) = self.track_fast(env, fm, cfg, gas, p, time)
+                {
+                    return Ok(o);
+                }
+                Ok(self.track(env, gas, p, time, t1, TrackOpts::default()))
+            })
+            .collect::<Result<_>>()?;
+        Ok(self.pass_of(release, tracked, t1, dt))
     }
 
     /// For tests: tracks every parcel of a pass from `t0` over `dt` with
@@ -217,7 +437,7 @@ impl Spray {
         gas: &dyn Gas,
         t0: f64,
         dt: f64,
-    ) -> anyhow::Result<[usize; 3]> {
+    ) -> Result<[usize; 3]> {
         let t1 = t0 + dt;
         let release = self.release(env, t1)?;
         let fm = self.fast_mesh(env);
@@ -232,7 +452,7 @@ impl Spray {
                 (p, t1 - p.born)
             };
             let time = time.max(0.0);
-            let host = self.track(env, gas, p, time, t1, super::TrackOpts::default());
+            let host = self.track(env, gas, p, time, t1, TrackOpts::default());
             match self.track_fast(env, &fm, &cfg, gas, p, time) {
                 Some(k) => {
                     counts[0] += 1;
@@ -302,4 +522,19 @@ fn same_bits(a: &Outcome, b: &Outcome) -> bool {
         && b.hits.is_empty()
         && b.kids.is_empty()
         && (b.rt_breakups, b.kids_shed, b.act_kids, b.held_eddies) == (0, 0, 0, 0)
+}
+
+/// Parcel `p` as the kernel carries it.
+fn kernel_parcel(p: &One) -> Parcel {
+    Parcel {
+        x: p.x,
+        v: p.v,
+        d: p.d,
+        count: p.count,
+        temp: p.temp,
+        cell: p.cell as u32,
+        eddy_u: p.eddy.u,
+        eddy_v: p.eddy.v,
+        eddy_left: p.eddy.left,
+    }
 }
