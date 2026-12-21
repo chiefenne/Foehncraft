@@ -44,6 +44,37 @@ impl Buf {
     }
 }
 
+/// A parcel pass for the tracking kernel on the device (GPU plan G8): the
+/// mesh of the walk, the gas of the flow and the packed parcels.
+pub struct ParcelJob<'a> {
+    /// The mesh arrays of the tracker.
+    pub mesh: &'a foehncraft_kernels::parcel_track::TrackMesh<'a>,
+    /// Cell centroids.
+    pub centroid: &'a [[f64; 3]],
+    /// A number that changes whenever an array of `mesh` or `centroid`
+    /// changes: the device keeps its copies while it stays.
+    pub stamp: u64,
+    /// The gas velocity and its gradient on the device.
+    pub u: Buf3,
+    /// See `u`.
+    pub grad_u: [Buf3; 3],
+    /// Gas density per cell, where it varies.
+    pub rho: Option<&'a [f64]>,
+    /// The constant gas density.
+    pub rho0: f64,
+    /// Gas viscosity.
+    pub mu: f64,
+    /// Temperature, specific heat and conductivity of the gas per cell,
+    /// with heat exchange.
+    pub heat: Option<[&'a [f64]; 3]>,
+    /// The constants of the pass.
+    pub cfg: foehncraft_kernels::parcel_track::TrackConfig,
+    /// The parcels, `parcel_track::IN` numbers each.
+    pub input: &'a [f64],
+    /// Exchange records per parcel.
+    pub records: usize,
+}
+
 /// Three buffers, one per component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Buf3 {
@@ -1703,6 +1734,14 @@ pub trait FlowDevice {
     fn gather(&mut self, b: Buf, idx: &[u32]) -> Result<Vec<f64>> {
         let v = self.download(b)?;
         Ok(idx.iter().map(|&i| v[i as usize]).collect())
+    }
+    /// Tracks the parcels of a pass on the device with the single-source
+    /// tracking kernel (GPU plan G8, `foehncraft_kernels::parcel_track`):
+    /// the packed results of `job.input`, or `None` where the device does
+    /// not track parcels (the caller then tracks them on the host).
+    #[track_caller]
+    fn track_parcels(&mut self, _job: &ParcelJob<'_>) -> Result<Option<Vec<f64>>> {
+        Ok(None)
     }
     /// The values of each of `bufs` at the indices `idx`, a list that may
     /// change with every call (the cells of a spray, GPU plan G8): one

@@ -25,6 +25,7 @@
 //! one-way track (the host searches the mesh for the target), and more
 //! records than the capacity.
 
+use crate::entry::{Entry, Raw, Raw3, RawGrad};
 use crate::particle::{HeatInput, ParcelInput, heat_step, parcel_step_drag};
 use crate::walk::{Walk, WalkEnd, WalkMesh, position_in, walk};
 use foehncraft_core::Real;
@@ -632,6 +633,399 @@ fn hit_boundary(
                 *xk -= eps * nk;
             }
             false
+        }
+    }
+}
+
+/// Numbers of one parcel that go to a device for a pass ([`pack_in`]).
+pub const IN: usize = 18;
+/// Numbers of one parcel that come back, before its records
+/// ([`pack_out`]).
+pub const OUT: usize = 28;
+/// Numbers of one exchange record.
+pub const EX: usize = 11;
+/// Most exchange records per parcel a device entry holds.
+pub const MAX_RECORDS: usize = 16;
+
+/// Parcel `p` and the time of its pass as [`IN`] numbers.
+#[inline]
+pub fn pack_in(p: &Parcel, time: f64, a: &mut [f64]) {
+    a[0..3].copy_from_slice(&p.x);
+    a[3..6].copy_from_slice(&p.v);
+    a[6] = p.d;
+    a[7] = p.count;
+    a[8] = p.temp;
+    a[9] = f64::from(p.cell);
+    a[10..13].copy_from_slice(&p.eddy_u);
+    a[13..16].copy_from_slice(&p.eddy_v);
+    a[16] = p.eddy_left;
+    a[17] = time;
+}
+
+/// The reverse of [`pack_in`].
+#[inline]
+pub fn unpack_in(a: &[f64]) -> (Parcel, f64) {
+    (
+        Parcel {
+            x: [a[0], a[1], a[2]],
+            v: [a[3], a[4], a[5]],
+            d: a[6],
+            count: a[7],
+            temp: a[8],
+            cell: a[9] as u32,
+            eddy_u: [a[10], a[11], a[12]],
+            eddy_v: [a[13], a[14], a[15]],
+            eddy_left: a[16],
+        },
+        a[17],
+    )
+}
+
+/// The result `t` of a pass for a parcel, its state `p` at the end and its
+/// records `ex` as [`OUT`] + `ex.len()` × [`EX`] numbers.
+#[inline]
+pub fn pack_out(t: &Tracked, p: &Parcel, ex: &[Exchange], a: &mut [f64]) {
+    a[0] = f64::from(t.status);
+    a[1] = f64::from(t.fate);
+    a[2] = f64::from(t.face);
+    a[3] = t.rebounds as f64;
+    a[4] = t.substeps as f64;
+    a[5..8].copy_from_slice(&t.weight);
+    a[8..11].copy_from_slice(&t.walls);
+    a[11] = t.used;
+    a[12] = f64::from(t.records);
+    a[13..16].copy_from_slice(&p.x);
+    a[16..19].copy_from_slice(&p.v);
+    a[19] = p.temp;
+    a[20] = f64::from(p.cell);
+    a[21..24].copy_from_slice(&p.eddy_u);
+    a[24..27].copy_from_slice(&p.eddy_v);
+    a[27] = p.eddy_left;
+    for (k, e) in ex.iter().enumerate() {
+        let r = &mut a[OUT + k * EX..OUT + (k + 1) * EX];
+        r[0] = f64::from(e.cell);
+        r[1] = f64::from(e.sub);
+        r[2..5].copy_from_slice(&e.impulse);
+        r[5] = e.dt;
+        r[6] = e.decay;
+        r[7] = e.heat;
+        r[8] = e.heat_decay;
+        r[9] = e.liquid_h;
+        r[10] = e.turb;
+    }
+}
+
+/// The reverse of [`pack_out`] for a parcel that went in with the diameter
+/// `d` and the droplet count `count`: the result, the parcel at the end;
+/// record `k` of the parcel is [`unpack_record`] of the same numbers.
+#[inline]
+pub fn unpack_out(a: &[f64], d: f64, count: f64) -> (Tracked, Parcel) {
+    (
+        Tracked {
+            status: a[0] as u32,
+            fate: a[1] as u32,
+            face: a[2] as u32,
+            rebounds: a[3] as u64,
+            substeps: a[4] as u64,
+            weight: [a[5], a[6], a[7]],
+            walls: [a[8], a[9], a[10]],
+            used: a[11],
+            records: a[12] as u32,
+        },
+        Parcel {
+            x: [a[13], a[14], a[15]],
+            v: [a[16], a[17], a[18]],
+            d,
+            count,
+            temp: a[19],
+            cell: a[20] as u32,
+            eddy_u: [a[21], a[22], a[23]],
+            eddy_v: [a[24], a[25], a[26]],
+            eddy_left: a[27],
+        },
+    )
+}
+
+/// Record `k` of the numbers of [`pack_out`].
+#[inline]
+pub fn unpack_record(a: &[f64], k: usize) -> Exchange {
+    let r = &a[OUT + k * EX..OUT + (k + 1) * EX];
+    Exchange {
+        cell: r[0] as u32,
+        sub: r[1] as u32,
+        impulse: [r[2], r[3], r[4]],
+        dt: r[5],
+        decay: r[6],
+        heat: r[7],
+        heat_decay: r[8],
+        liquid_h: r[9],
+        turb: r[10],
+    }
+}
+
+/// The gas of a flow at a parcel in cell `cell` at `x`: the velocity of
+/// the cell with its gradient, the other values of the cell (the sampling
+/// of the flow solver, `FlowGas::at`).
+#[derive(Clone, Copy)]
+pub struct CellGas<'a> {
+    /// Cell centroids.
+    pub centroid: &'a [[f64; 3]],
+    /// Velocity per component.
+    pub u: [&'a [f64]; 3],
+    /// Gradient of each velocity component, per direction.
+    pub grad_u: [[&'a [f64]; 3]; 3],
+    /// Density per cell; empty: `rho0` everywhere.
+    pub rho: &'a [f64],
+    /// The constant density.
+    pub rho0: f64,
+    /// Viscosity (Pa s).
+    pub mu: f64,
+    /// Temperature per cell; empty: no heat exchange.
+    pub t: &'a [f64],
+    /// Specific heat per cell (with `t`).
+    pub cp: &'a [f64],
+    /// Thermal conductivity per cell (with `t`).
+    pub k: &'a [f64],
+}
+
+impl CellGas<'_> {
+    /// The gas at `x` in cell `cell`.
+    #[inline]
+    pub fn at(&self, cell: u32, x: [f64; 3]) -> GasPoint {
+        let c = cell as usize;
+        let xc = self.centroid[c];
+        let d = [x[0] - xc[0], x[1] - xc[1], x[2] - xc[2]];
+        let mut u = [self.u[0][c], self.u[1][c], self.u[2][c]];
+        for (i, ui) in u.iter_mut().enumerate() {
+            let g = [
+                self.grad_u[i][0][c],
+                self.grad_u[i][1][c],
+                self.grad_u[i][2][c],
+            ];
+            *ui += g[0] * d[0] + g[1] * d[1] + g[2] * d[2];
+        }
+        let heat = !self.t.is_empty();
+        GasPoint {
+            u,
+            rho: if self.rho.is_empty() {
+                self.rho0
+            } else {
+                self.rho[c]
+            },
+            mu: self.mu,
+            t: if heat { self.t[c] } else { f64::NAN },
+            cp: if heat { self.cp[c] } else { 1006.0 },
+            k: if heat { self.k[c] } else { 0.0 },
+        }
+    }
+}
+
+/// Arguments of [`ParcelTrack`]: the mesh of the walk, the gas of the
+/// flow, the constants of the pass and the packed parcels.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ParcelTrackArgs {
+    /// Node coordinates, three per node.
+    pub points: Raw<f64>,
+    /// Apex of each cell, three per cell.
+    pub apex: Raw<f64>,
+    /// Fan point of each face, three per face.
+    pub fan: Raw<f64>,
+    /// Plane of each face, four per face; empty: no plane walk.
+    pub plane: Raw<f64>,
+    /// Cell centroids, three per cell.
+    pub centroid: Raw<f64>,
+    /// Size of each cell.
+    pub cell_h: Raw<f64>,
+    /// Area vector of each face, three per face.
+    pub face_area: Raw<f64>,
+    /// Restitution of each face, two per face.
+    pub face_restitution: Raw<f64>,
+    /// Start of the node list of each face.
+    pub face_ptr: Raw<u32>,
+    /// Nodes of the faces.
+    pub face_nodes: Raw<u32>,
+    /// Owner of each face.
+    pub owner: Raw<u32>,
+    /// Neighbour of each interior face.
+    pub neighbour: Raw<u32>,
+    /// Start of the face list of each cell.
+    pub cell_ptr: Raw<u32>,
+    /// Faces of the cells, packed with their orientation.
+    pub cell_faces: Raw<u32>,
+    /// One byte per cell, four to a word in memory order: 1 where the walk
+    /// crosses the cell by planes; empty: no plane walk.
+    pub convex: Raw<u32>,
+    /// One byte per face, four to a word in memory order: its rule.
+    pub face_rule: Raw<u32>,
+    /// Gas velocity.
+    pub u: Raw3,
+    /// Its gradient.
+    pub grad_u: RawGrad,
+    /// Gas density per cell; empty: `rho0`.
+    pub rho: Raw<f64>,
+    /// Gas temperature per cell; empty: no heat exchange.
+    pub t: Raw<f64>,
+    /// Specific heat of the gas per cell (with `t`).
+    pub cp: Raw<f64>,
+    /// Conductivity of the gas per cell (with `t`).
+    pub k: Raw<f64>,
+    /// The parcels, [`IN`] numbers each.
+    pub input: Raw<f64>,
+    /// The results, [`OUT`] + `records` × [`EX`] numbers each.
+    pub output: Raw<f64>,
+    /// The constant gas density.
+    pub rho0: f64,
+    /// Gas viscosity.
+    pub mu: f64,
+    /// Gravity.
+    pub gravity: [f64; 3],
+    /// Liquid density.
+    pub rho_l: f64,
+    /// Liquid specific heat.
+    pub cp_l: f64,
+    /// Largest relative change of the Reynolds number in a sub-step.
+    pub max_reynolds_change: f64,
+    /// Largest displacement of a sub-step over the cell size.
+    pub max_courant: f64,
+    /// Most sub-steps of a parcel.
+    pub max_substeps: u64,
+    /// Number of cells.
+    pub n_cells: u64,
+    /// Number of faces.
+    pub n_faces: u64,
+    /// First periodic face.
+    pub periodic_start: u64,
+    /// Step limit of a walk.
+    pub step_limit: u32,
+    /// Records per parcel, at most [`MAX_RECORDS`].
+    pub records: u32,
+    /// 1: two-way coupling.
+    pub two_way: u32,
+}
+
+// SAFETY: the block holds plain addresses and numbers; sharing it between
+// threads is what a launch does.
+unsafe impl Send for ParcelTrackArgs {}
+// SAFETY: see above.
+unsafe impl Sync for ParcelTrackArgs {}
+
+/// The pass of parcel `i` ([`track`]): reads its [`IN`] numbers, writes its
+/// [`OUT`] numbers and its records. One thread per parcel; each writes its
+/// own stretch of the output.
+pub struct ParcelTrack;
+impl Entry for ParcelTrack {
+    type Args = ParcelTrackArgs;
+    const NAME: &'static str = "parcel_track";
+    #[inline(always)]
+    unsafe fn run(i: usize, a: &ParcelTrackArgs) {
+        /// `n` arrays of `N` numbers at `r`.
+        ///
+        /// # Safety
+        /// `r` holds at least `n * N` numbers.
+        #[inline(always)]
+        unsafe fn rows<'a, const N: usize>(r: Raw<f64>, n: usize) -> &'a [[f64; N]] {
+            if r.len == 0 {
+                &[]
+            } else {
+                // SAFETY: guaranteed by the caller; an array of N numbers
+                // has the layout of N numbers.
+                unsafe { core::slice::from_raw_parts(r.ptr as usize as *const [f64; N], n) }
+            }
+        }
+        /// `n` bytes at `r`.
+        ///
+        /// # Safety
+        /// `r` holds at least `n` bytes.
+        #[inline(always)]
+        unsafe fn bytes<'a>(r: Raw<u32>, n: usize) -> &'a [u8] {
+            if r.len == 0 {
+                &[]
+            } else {
+                // SAFETY: guaranteed by the caller; bytes need no alignment.
+                unsafe { core::slice::from_raw_parts(r.ptr as usize as *const u8, n) }
+            }
+        }
+        let (nc, nf) = (a.n_cells as usize, a.n_faces as usize);
+        let records = (a.records as usize).min(MAX_RECORDS);
+        let stride = OUT + records * EX;
+        // SAFETY: guaranteed by the caller: the arrays have the lengths
+        // their fields name (per node, face or cell), i is below the
+        // number of parcels of `input` and `output`, and no other thread
+        // writes the stretch of parcel i.
+        unsafe {
+            let mesh = TrackMesh {
+                walk: WalkMesh {
+                    points: rows::<3>(a.points, a.points.len as usize / 3),
+                    face_ptr: a.face_ptr.get(),
+                    face_nodes: a.face_nodes.get(),
+                    owner: a.owner.get(),
+                    neighbour: a.neighbour.get(),
+                    cell_ptr: a.cell_ptr.get(),
+                    cell_faces: a.cell_faces.get(),
+                    apex: rows::<3>(a.apex, nc),
+                    fan: rows::<3>(a.fan, nf),
+                    n_cells: nc,
+                    periodic_start: a.periodic_start as usize,
+                    plane: rows::<4>(a.plane, nf),
+                    convex: bytes(a.convex, nc),
+                },
+                cell_h: a.cell_h.get(),
+                face_area: rows::<3>(a.face_area, nf),
+                face_rule: bytes(a.face_rule, nf),
+                face_restitution: rows::<2>(a.face_restitution, nf),
+                step_limit: a.step_limit,
+            };
+            let gas = CellGas {
+                centroid: rows::<3>(a.centroid, nc),
+                u: [a.u.x.get(), a.u.y.get(), a.u.z.get()],
+                grad_u: [
+                    [
+                        a.grad_u.g[0].x.get(),
+                        a.grad_u.g[0].y.get(),
+                        a.grad_u.g[0].z.get(),
+                    ],
+                    [
+                        a.grad_u.g[1].x.get(),
+                        a.grad_u.g[1].y.get(),
+                        a.grad_u.g[1].z.get(),
+                    ],
+                    [
+                        a.grad_u.g[2].x.get(),
+                        a.grad_u.g[2].y.get(),
+                        a.grad_u.g[2].z.get(),
+                    ],
+                ],
+                rho: a.rho.get(),
+                rho0: a.rho0,
+                mu: a.mu,
+                t: a.t.get(),
+                cp: a.cp.get(),
+                k: a.k.get(),
+            };
+            let cfg = TrackConfig {
+                gravity: a.gravity,
+                rho_l: a.rho_l,
+                cp_l: a.cp_l,
+                two_way: a.two_way != 0,
+                max_reynolds_change: a.max_reynolds_change,
+                max_courant: a.max_courant,
+                max_substeps: a.max_substeps,
+            };
+            let input =
+                core::slice::from_raw_parts((a.input.ptr as usize as *const f64).add(i * IN), IN);
+            let (mut p, time) = unpack_in(input);
+            let mut ex = [Exchange::default(); MAX_RECORDS];
+            let t = track(
+                &mesh,
+                |c, x| gas.at(c, x),
+                &cfg,
+                &mut p,
+                time,
+                &mut ex[..records],
+            );
+            let out = core::slice::from_raw_parts_mut(a.output.out().add(i * stride), stride);
+            pack_out(&t, &p, &ex[..records], out);
         }
     }
 }

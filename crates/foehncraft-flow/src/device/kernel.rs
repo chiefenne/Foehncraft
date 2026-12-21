@@ -196,6 +196,32 @@ pub struct KernelFlow<E: Exec> {
     /// list of any length takes the buffer of the next power of two): those
     /// of the index lists and those of the packed values.
     sparse_scratch: [std::collections::BTreeMap<usize, Buf>; 2],
+    /// The mesh of the parcel tracker on the device (GPU plan G8), with the
+    /// stamp of the host arrays it was copied from.
+    parcel_mesh: Option<(u64, ParcelMesh)>,
+}
+
+/// The device copies of the arrays of a parcel pass that do not change
+/// between passes, and the cell buffers of the gas values the host gives.
+struct ParcelMesh {
+    points: Buf,
+    apex: Buf,
+    fan: Buf,
+    plane: Option<Buf>,
+    centroid: Buf,
+    cell_h: Buf,
+    face_area: Buf,
+    face_restitution: Buf,
+    face_ptr: Raw<u32>,
+    face_nodes: Raw<u32>,
+    owner: Raw<u32>,
+    neighbour: Raw<u32>,
+    cell_ptr: Raw<u32>,
+    cell_faces: Raw<u32>,
+    convex: Raw<u32>,
+    face_rule: Raw<u32>,
+    /// Density, temperature, specific heat, conductivity per cell.
+    gas: [Buf; 4],
 }
 
 /// One index list of `gather` on the device: the indices, their device
@@ -483,6 +509,7 @@ impl<E: Exec> KernelFlow<E> {
             transfers: Default::default(),
             picks: Vec::new(),
             sparse_scratch: Default::default(),
+            parcel_mesh: None,
             lsq_u,
             lsq_p,
             rho: s.rho,
@@ -1119,6 +1146,182 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         Ok((0..bufs.len())
             .map(|k| v[k * n..(k + 1) * n].to_vec())
             .collect())
+    }
+
+    /// The parcels of a pass on the device (GPU plan G8): the mesh of the
+    /// walk goes up once, each pass the packed parcels (and the gas values
+    /// the host computes) go up and the packed results come down; velocity
+    /// and gradient are read where they are. Not on ranks, and not after
+    /// the mesh arrays changed (a moving mesh): the host tracks then.
+    #[track_caller]
+    fn track_parcels(&mut self, job: &super::ParcelJob<'_>) -> Result<Option<Vec<f64>>> {
+        use foehncraft_kernels::parcel_track as pt;
+        let loc = std::panic::Location::caller();
+        if self.x.on_ranks() {
+            return Ok(None);
+        }
+        let n = job.input.len() / pt::IN;
+        let records = job.records.min(pt::MAX_RECORDS);
+        let stride = pt::OUT + records * pt::EX;
+        if n == 0 {
+            return Ok(Some(Vec::new()));
+        }
+        let (nc, nf) = (job.mesh.cell_h.len(), job.mesh.face_area.len());
+        ensure!(
+            nc == self.nc && job.centroid.len() == nc && job.mesh.face_rule.len() == nf,
+            "track_parcels: the arrays of the tracker do not fit the mesh"
+        );
+        match &self.parcel_mesh {
+            Some((stamp, _)) if *stamp == job.stamp => {}
+            // the device arrays are kept for the run: a mesh that changes
+            // keeps the host tracker
+            Some(_) => return Ok(None),
+            None => {
+                let t = std::time::Instant::now();
+                let mut up = 0;
+                let w = &job.mesh.walk;
+                let mut plain = |x: &mut E, v: &[f64]| -> Result<Buf> {
+                    let b = x.alloc_plain(v.len().max(1))?;
+                    if !v.is_empty() {
+                        x.upload(b, v)?;
+                    }
+                    up += v.len();
+                    Ok(b)
+                };
+                // one byte per entry, four to a word in memory order
+                let words = |v: &[u8]| -> Vec<u32> {
+                    v.chunks(4)
+                        .map(|c| {
+                            let mut b = [0u8; 4];
+                            b[..c.len()].copy_from_slice(c);
+                            u32::from_ne_bytes(b)
+                        })
+                        .collect()
+                };
+                let points = plain(&mut self.x, w.points.as_flattened())?;
+                let apex = plain(&mut self.x, w.apex.as_flattened())?;
+                let fan = plain(&mut self.x, w.fan.as_flattened())?;
+                let plane = if w.plane.is_empty() {
+                    None
+                } else {
+                    Some(plain(&mut self.x, w.plane.as_flattened())?)
+                };
+                let centroid = plain(&mut self.x, job.centroid.as_flattened())?;
+                let cell_h = plain(&mut self.x, job.mesh.cell_h)?;
+                let face_area = plain(&mut self.x, job.mesh.face_area.as_flattened())?;
+                let face_restitution =
+                    plain(&mut self.x, job.mesh.face_restitution.as_flattened())?;
+                let gas = [
+                    self.x.alloc_plain(nc)?,
+                    self.x.alloc_plain(nc)?,
+                    self.x.alloc_plain(nc)?,
+                    self.x.alloc_plain(nc)?,
+                ];
+                let pm = ParcelMesh {
+                    points,
+                    apex,
+                    fan,
+                    plane,
+                    centroid,
+                    cell_h,
+                    face_area,
+                    face_restitution,
+                    face_ptr: self.x.alloc_u32(w.face_ptr)?,
+                    face_nodes: self.x.alloc_u32(w.face_nodes)?,
+                    owner: self.x.alloc_u32(w.owner)?,
+                    neighbour: self.x.alloc_u32(w.neighbour)?,
+                    cell_ptr: self.x.alloc_u32(w.cell_ptr)?,
+                    cell_faces: self.x.alloc_u32(w.cell_faces)?,
+                    convex: if w.convex.is_empty() {
+                        Raw::EMPTY
+                    } else {
+                        self.x.alloc_u32(&words(w.convex))?
+                    },
+                    face_rule: self.x.alloc_u32(&words(job.mesh.face_rule))?,
+                    gas,
+                };
+                self.book(loc, false, up, t);
+                self.parcel_mesh = Some((job.stamp, pm));
+            }
+        }
+        let t = std::time::Instant::now();
+        let mut up = 0;
+        let ((bi, ci), (bo, _)) = self.scratch_pair(n * pt::IN, n * stride)?;
+        let mut packed = vec![0.0; ci];
+        packed[..job.input.len()].copy_from_slice(job.input);
+        self.x.upload(bi, &packed)?;
+        up += ci;
+        let pm = &self.parcel_mesh.as_ref().expect("set above").1;
+        let gas = pm.gas;
+        if let Some(rho) = job.rho {
+            self.x.upload(gas[0], rho)?;
+            up += rho.len();
+        }
+        if let Some(h) = job.heat {
+            for (b, v) in gas[1..].iter().zip(h) {
+                self.x.upload(*b, v)?;
+                up += v.len();
+            }
+        }
+        self.book(loc, false, up, t);
+        let t = std::time::Instant::now();
+        let pm = &self.parcel_mesh.as_ref().expect("set above").1;
+        let heat = |b: Buf| {
+            if job.heat.is_some() {
+                self.r(b)
+            } else {
+                Raw::EMPTY
+            }
+        };
+        let a = pt::ParcelTrackArgs {
+            points: self.r(pm.points),
+            apex: self.r(pm.apex),
+            fan: self.r(pm.fan),
+            plane: pm.plane.map_or(Raw::EMPTY, |b| self.r(b)),
+            centroid: self.r(pm.centroid),
+            cell_h: self.r(pm.cell_h),
+            face_area: self.r(pm.face_area),
+            face_restitution: self.r(pm.face_restitution),
+            face_ptr: pm.face_ptr,
+            face_nodes: pm.face_nodes,
+            owner: pm.owner,
+            neighbour: pm.neighbour,
+            cell_ptr: pm.cell_ptr,
+            cell_faces: pm.cell_faces,
+            convex: pm.convex,
+            face_rule: pm.face_rule,
+            u: self.r3(job.u),
+            grad_u: self.rg(&job.grad_u),
+            rho: if job.rho.is_some() {
+                self.r(pm.gas[0])
+            } else {
+                Raw::EMPTY
+            },
+            t: heat(pm.gas[1]),
+            cp: heat(pm.gas[2]),
+            k: heat(pm.gas[3]),
+            input: self.r(bi),
+            output: self.r(bo),
+            rho0: job.rho0,
+            mu: job.mu,
+            gravity: job.cfg.gravity,
+            rho_l: job.cfg.rho_l,
+            cp_l: job.cfg.cp_l,
+            max_reynolds_change: job.cfg.max_reynolds_change,
+            max_courant: job.cfg.max_courant,
+            max_substeps: job.cfg.max_substeps,
+            n_cells: nc as u64,
+            n_faces: nf as u64,
+            periodic_start: job.mesh.walk.periodic_start as u64,
+            step_limit: job.mesh.step_limit,
+            records: records as u32,
+            two_way: u32::from(job.cfg.two_way),
+        };
+        self.x.launch::<e::ParcelTrack>(n, &a)?;
+        let mut out = self.x.download(bo)?;
+        out.truncate(n * stride);
+        self.book(loc, true, n * stride, t);
+        Ok(Some(out))
     }
 
     /// The reverse of `gather_many` (GPU plan G8): the index list and the
