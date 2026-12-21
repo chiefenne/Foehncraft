@@ -22,7 +22,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Boundary conditions](recipes/boundary-conditions.md) | slip walls, wedges for axisymmetric flow, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute or gauge pressure values (D239) | 29, 67, 425, 426, 220 |
 | [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d |
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275, 407p |
-| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n |
+| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308 |
 | [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
@@ -317,6 +317,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="gpu-g6-check"></a>449 | [Check the LES add-ons on the GPU: same bits, fewer copies](recipes/gpu.md#gpu-g6-check) | [GPU runs](recipes/gpu.md) |
 | <a id="gpu-g8-check"></a>451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](recipes/gpu.md#gpu-g8-check) | [GPU runs](recipes/gpu.md) |
 | <a id="piston-first-law"></a>453 | [Read the work of a piston and the internal energy in the first law of a closed gas](recipes/moving-solids.md#piston-first-law) | [Moving meshes and solids](recipes/moving-solids.md) |
+| <a id="two-fluid-cavitation-thermal"></a>454 | [Cavitate liquid hydrogen, and set up a cryogenic cavity run](recipes/multiphase.md#two-fluid-cavitation-thermal) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="les-numerics"></a>479a | [Run a transient flow with low numerical dissipation](recipes/les.md#les-numerics) | [Large-eddy simulation](recipes/les.md) |
 | <a id="les-subgrid"></a>479b | [Run a large-eddy simulation with a subgrid model](recipes/les.md#les-subgrid) | [Large-eddy simulation](recipes/les.md) |
 | <a id="les-statistics"></a>479c | [Average an LES over its homogeneous directions](recipes/les.md#les-statistics) | [Large-eddy simulation](recipes/les.md) |
