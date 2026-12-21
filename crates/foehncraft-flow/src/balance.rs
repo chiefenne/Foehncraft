@@ -888,6 +888,13 @@ pub mod names {
     /// Of the source of the total energy of a real gas, per boundary: the
     /// departure of the enthalpy the flow carries in.
     pub const DEPARTURE_FLOW: &str = "real-gas enthalpy departure convected";
+    /// The low-Mach form of a closed volume, part of the heat sources: the
+    /// pressure work V dp₀/dt ([`crate::scalar::CompressionWork`]). The
+    /// first-law summary takes it apart into the work on the moving walls
+    /// (rows [`WALL_WORK`], parts per boundary) and the storage of p₀ V.
+    pub const COMPRESSION: &str = "of the heat sources: pressure work V dp₀/dt";
+    /// Of the pressure work V dp₀/dt: d(p₀V)/dt of the gas.
+    pub const P0_STORAGE: &str = "of the pressure work: storage of p₀ V";
     /// The heat release of the reactions of a reacting flow (SF2b/SF3).
     pub const REACTION_HEAT: &str = "reaction heat release";
     /// Thermal radiation absorbed less emitted (R1b) as a volume row.
@@ -1249,6 +1256,26 @@ pub fn thermal_account(
                     a.terms.push(part(name, Some(&b.boundary), v));
                 }
             }
+        }
+    }
+    // the low-Mach form of a closed volume: what the pressure work
+    // V dp₀/dt in the heat sources is made of, as parts (the first-law
+    // summary reads the account as that of the internal energy with them)
+    if let Some(c) = &e.compression {
+        let part = |name: &str, boundary: Option<&str>, value: f64| Term {
+            name: name.into(),
+            kind: TermKind::Part,
+            boundary: boundary.map(Into::into),
+            pair: None,
+            rule: StepRule::Trapezoid,
+            value,
+        };
+        a.terms.push(part(names::COMPRESSION, None, c.power));
+        a.terms
+            .push(part(names::P0_STORAGE, None, c.pressure_storage));
+        for b in &c.boundaries {
+            a.terms
+                .push(part(names::WALL_WORK, Some(&b.boundary), b.work));
         }
     }
     if let Some(q) = e.reaction_energy_rows {

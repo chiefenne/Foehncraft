@@ -28,7 +28,13 @@ fn parse(text: &str) -> FlowCase {
 }
 
 fn run_case(case: &FlowCase, name: &str) -> FlowReport {
-    let dir = std::env::temp_dir().join(format!("foehncraft_motion_{name}_{}", std::process::id()));
+    // (tests run the same case at once: each run has its own folder)
+    static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let k = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "foehncraft_motion_{name}_{}_{k}",
+        std::process::id()
+    ));
     let rep = run(case, name, &dir, |_| {}).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     rep
@@ -157,6 +163,102 @@ fn piston_compression_keeps_p_v_gamma() {
     let (p, e, _) = piston(0.01, 1.0);
     assert!((e / P_OP - 1.0).abs() < 1e-12);
     assert!((p / e - 1.0).abs() < 1e-4, "p₀ {p} after the period");
+}
+
+/// The first law of the L22 piston: the low-Mach form books the work of
+/// p₀ on the piston as its own row `work on the moving wall`, and the
+/// content of the closed volume is its internal energy U = H − p₀V. Over
+/// the compression to a quarter of the volume the piston does
+/// (p₂V₂ − p₁V₁)/(γ − 1) = 0.3003 J on the gas, which the gas stores as
+/// internal energy; in every step and over the run the table closes as
+/// the heat balance does, the side walls (whose nodes slide) and the
+/// floor do no work, and over the whole period the work returns to zero
+/// with the time error of p₀.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn piston_work_is_the_change_of_internal_energy() {
+    use foehncraft_flow::first_law::Group;
+    let gamma = CP / (CP - R_GAS);
+    let (p, exact, rep) = piston(0.01, 0.5);
+    let s = &rep.solves[0];
+    let b = s.balance.as_ref().unwrap();
+    let run = &b.first_law_run[0];
+    assert!(run.internal_energy && run.region == "domain" && run.unit == "J");
+    let work: Vec<_> = run
+        .rows
+        .iter()
+        .filter(|r| r.name == "work on the moving wall")
+        .collect();
+    let top = work
+        .iter()
+        .find(|r| r.boundary.as_deref() == Some("ymax"))
+        .expect("no work on the piston");
+    assert_eq!(top.group, Group::Work);
+    for r in &work {
+        if r.boundary.as_deref() != Some("ymax") {
+            assert!(
+                r.value.abs() < 1e-12 * top.value,
+                "work on {:?}: {}",
+                r.boundary,
+                r.value
+            );
+        }
+    }
+    // the exact work of the isentrope, and that of the p₀ the run reached
+    let w_exact = P_OP * V0 * ((exact / P_OP) * 0.25 - 1.0) / (gamma - 1.0);
+    let w_run = (p * V0 * 0.25 - P_OP * V0) / (gamma - 1.0);
+    assert!((w_exact - 0.30033).abs() < 1e-4, "exact work {w_exact}");
+    // (the rows of the run are the rates of its steps times Δt: the BDF2
+    // differences of the content add up to its change only up to a part
+    // of the change of the first and the last step, here 10⁻³)
+    assert!(
+        (run.e_work / w_run - 1.0).abs() < 2e-3,
+        "work {} J against (p₂V₂ − p₁V₁)/(γ − 1) = {w_run} J",
+        run.e_work
+    );
+    assert!(
+        (run.e_work / w_exact - 1.0).abs() < 1e-3,
+        "work {} J against the isentrope {w_exact} J",
+        run.e_work
+    );
+    // an adiabatic closed gas: the work is the change of U, the kinetic
+    // energy of the slow compression is a small part of it
+    assert!(
+        run.e_in < 1e-9 * w_exact && run.e_out < 1e-9 * w_exact,
+        "crossing {} J, {} J: {:#?}",
+        run.e_in,
+        run.e_out,
+        run.rows
+    );
+    // (the only source is the viscous dissipation the kinetic energy loses,
+    // 1.6·10⁻⁹ J without `viscous_heating`)
+    assert!(
+        run.e_source.abs() < 1e-7 * run.e_work,
+        "sources {}",
+        run.e_source
+    );
+    assert!(run.relative.abs() < 1e-8, "run balance {}", run.relative);
+    let row = |n: &str| run.rows.iter().find(|r| r.name == n).unwrap().value;
+    let u = row("enthalpy") + row("pressure, −p₀ V");
+    assert!((u / run.e_work - 1.0).abs() < 1e-6, "ΔU {u} J, work {} J", run.e_work);
+    // every step
+    let last = &b.first_law[0];
+    assert!(last.internal_energy, "the last step has no table of U");
+    let tr = s.transient.as_ref().unwrap();
+    assert!(tr.heat_relative_max.unwrap() < 1e-8);
+    // the whole period: what the piston did it takes back
+    let (_, _, rep) = piston(0.01, 1.0);
+    let run = &rep.solves[0].balance.as_ref().unwrap().first_law_run[0];
+    assert!(
+        run.e_work.abs() < 1e-3 * w_exact,
+        "work over the period {} J",
+        run.e_work
+    );
+    assert!(
+        run.balance.abs() < 1e-8 * w_exact,
+        "period balance {} J",
+        run.balance
+    );
 }
 
 /// The gas at a wall that accelerates (D154, crate::buoyancy "Walls that

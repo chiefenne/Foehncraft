@@ -125,6 +125,11 @@ pub struct FirstLaw {
     /// the temperature equation alone (module documentation).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub conservative: bool,
+    /// The low-Mach form of a closed volume in a time step: the thermal
+    /// part is the internal energy U = H − p₀V, and the work of p₀ on the
+    /// moving walls is in E_work ([`internal_rows`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub internal_energy: bool,
 }
 
 impl FirstLaw {
@@ -262,8 +267,10 @@ pub fn domain(b: &Balance, unit: &str, viscous_heating: bool) -> FirstLaw {
         },
         unit,
     );
-    if let Some(a) = thermal {
-        thermal_rows(&mut fl, a);
+    match thermal {
+        Some(a) if a.term(names::COMPRESSION, None).is_some() => internal_rows(&mut fl, a),
+        Some(a) => thermal_rows(&mut fl, a),
+        None => {}
     }
     if let Some(a) = kinetic {
         for t in &a.terms {
@@ -318,7 +325,69 @@ pub fn domain(b: &Balance, unit: &str, viscous_heating: bool) -> FirstLaw {
         );
         fl.numerical_dissipation = b.kinetic_energy.numerical_dissipation;
     }
-    fl.close()
+    let mut fl = fl.close();
+    // the internal energy of a closed volume: its storage is the
+    // difference of two larger rows, the enthalpy and p₀V (a gas
+    // compressed by a piston stores γ/(γ − 1) times its work as enthalpy),
+    // so the balance is measured against the largest of them as well
+    if fl.internal_energy {
+        let largest = fl
+            .rows
+            .iter()
+            .filter(|r| r.group == Group::Storage)
+            .fold(fl.scale, |m, r| m.max(r.value.abs()));
+        if largest > fl.scale {
+            fl.scale = largest;
+            fl.relative = fl.balance / largest;
+        }
+    }
+    fl
+}
+
+/// The thermal rows of the low-Mach form of a closed volume in a time step
+/// (the account `a` holds the parts of [`crate::scalar::CompressionWork`]):
+/// the first law of the internal energy U = H − p₀V,
+///
+/// * E_source: the heat sources less the pressure work V dp₀/dt (listed
+///   inside);
+/// * E_work: the work of p₀ on every moving wall, −p₀ dV_b/dt with the
+///   weights of the time scheme (row `work on the moving wall`);
+/// * dE/dt: the enthalpy and −p₀V.
+///
+/// The rows only regroup the heat balance in enthalpy, since
+/// V dp₀/dt = d(p₀V)/dt + Σ_b W_b, so the balance is that of the heat
+/// balance plus the round-off of the space conservation law of the mesh.
+/// The open boundaries of the low-Mach form carry enthalpy, so the work
+/// of p₀ there is in their enthalpy rows.
+fn internal_rows(fl: &mut FirstLaw, a: &Account) {
+    fl.internal_energy = true;
+    let part = |n: &str| a.value(n, None);
+    for t in &a.terms {
+        match (t.kind, t.name.as_str(), t.boundary.as_deref()) {
+            (TermKind::Part, names::P0_STORAGE, None) => {}
+            (TermKind::Part, names::WALL_WORK, Some(bn)) => {
+                fl.push(Group::Work, &t.name, Some(bn), t.value)
+            }
+            (TermKind::Part | TermKind::Internal, ..) => {
+                fl.push(Group::Internal, &t.name, t.boundary.as_deref(), t.value)
+            }
+            (_, names::HEAT_SOURCES, None) => fl.push(
+                Group::Source,
+                &t.name,
+                None,
+                t.value - part(names::COMPRESSION),
+            ),
+            (_, _, Some(bn)) => fl.crossing(&t.name, bn, t.value),
+            (_, _, None) => fl.push(Group::Source, &t.name, None, t.value),
+        }
+    }
+    fl.push(Group::Storage, "enthalpy", None, a.storage.unwrap_or(0.0));
+    fl.push(
+        Group::Storage,
+        "pressure, −p₀ V",
+        None,
+        -part(names::P0_STORAGE),
+    );
 }
 
 /// The summary of the domain of the all-speed form (step 33, stage AS4):
@@ -570,12 +639,16 @@ pub fn csv_fields(f: Option<&FirstLaw>) -> String {
 /// What the summary of the all-speed form balances.
 const TOTAL_CONSERVATIVE: &str = "total energy, enthalpy + kinetic − p V";
 
+/// What the summary of a closed volume of the low-Mach form balances.
+const TOTAL_INTERNAL: &str = "total energy, internal (enthalpy − p₀ V) + kinetic";
+
 /// The log frame of a summary. With `rows` false only the totals and the
 /// balance (`[log] detail = "summary"`).
 pub fn frame(title: &str, f: &FirstLaw, rows: bool) -> crate::console::Frame {
     use crate::console::sci;
     let what = match f.energy.as_str() {
         "total" if f.conservative => TOTAL_CONSERVATIVE,
+        "total" if f.internal_energy => TOTAL_INTERNAL,
         "total" => "total energy, thermal + kinetic",
         "thermal" => "thermal energy",
         _ => "kinetic energy (no energy equation)",
@@ -649,6 +722,7 @@ pub fn markdown(fs: &[FirstLaw]) -> String {
         let u = f.unit.as_str();
         let what = match f.energy.as_str() {
             "total" if f.conservative => TOTAL_CONSERVATIVE,
+            "total" if f.internal_energy => TOTAL_INTERNAL,
             "total" => "total energy, thermal + kinetic",
             "thermal" => "thermal energy",
             _ => "kinetic energy",
@@ -829,6 +903,61 @@ mod tests {
         let flow = row(names::DEPARTURE_FLOW);
         assert_eq!(flow.boundary.as_deref(), Some("inlet"));
         assert_eq!(flow.value, 3.0);
+    }
+
+    /// A closed volume of the low-Mach form compressed by a piston: the
+    /// heat sources hold V dp₀/dt = 35 W; 2 W of them are a heater. The
+    /// work of p₀ on the piston, 10 W, and d(p₀V)/dt = 25 W make up the
+    /// 33 W of pressure work, so the summary of the internal energy has
+    /// the heater as E_source, the piston as E_work and U = H − p₀V as
+    /// the content, and closes as the heat balance does.
+    #[test]
+    fn closed_low_mach_volume_lists_the_work_on_the_piston() {
+        use crate::scalar::{CompressionWork, WallWork};
+        let mut e = crate::scalar::EnergyBalance {
+            source: 35.0,
+            compression: Some(CompressionWork {
+                power: 33.0,
+                pressure_storage: 25.0,
+                boundaries: vec![WallWork {
+                    boundary: "piston".into(),
+                    work: 8.0,
+                }],
+            }),
+            ..Default::default()
+        };
+        e.storage = Some(35.0);
+        let b = Balance {
+            accounts: vec![crate::balance::thermal_account(&e, &[])],
+            ..Default::default()
+        };
+        let f = domain(&b, "W", false);
+        assert!(f.internal_energy && !f.conservative);
+        assert_eq!(f.energy, "total");
+        assert_eq!((f.e_in, f.e_out), (0.0, 0.0));
+        assert_eq!(f.e_source, 2.0);
+        assert_eq!(f.e_work, 8.0);
+        assert_eq!(f.storage, 10.0);
+        assert_eq!(f.balance, 0.0);
+        let row = |n: &str| f.rows.iter().find(|r| r.name == n).unwrap();
+        let work = row(names::WALL_WORK);
+        assert_eq!(work.group, Group::Work);
+        assert_eq!(work.boundary.as_deref(), Some("piston"));
+        assert_eq!(row("enthalpy").value, 35.0);
+        assert_eq!(row("pressure, −p₀ V").value, -25.0);
+        assert_eq!(row(names::COMPRESSION).group, Group::Internal);
+        // measured against the largest row of the content
+        assert_eq!(f.scale, 35.0);
+        assert!(markdown(std::slice::from_ref(&f)).contains(TOTAL_INTERNAL));
+        // without the parts the summary stays that of the enthalpy
+        e.compression = None;
+        let b = Balance {
+            accounts: vec![crate::balance::thermal_account(&e, &[])],
+            ..Default::default()
+        };
+        let f = domain(&b, "W", false);
+        assert!(!f.internal_energy);
+        assert_eq!((f.e_source, f.e_work, f.storage), (35.0, 0.0, 35.0));
     }
 
     #[test]
