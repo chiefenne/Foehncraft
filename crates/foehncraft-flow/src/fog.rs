@@ -1834,7 +1834,6 @@ impl Fog {
     /// (closed, all species), temperature `t`, density `rho` and moments
     /// `mu` (per m³).
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     fn cell_step(
         &self,
         y: &[f64],
