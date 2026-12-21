@@ -60,6 +60,8 @@ host round trips are); its summary goes to
 target/gpu-multigrid-staged-check/nsys/, the step is noted SKIP (not
 counted) without nsys.
 
+`--no-cpu` leaves out the CPU runs of the three cases (they only show
+that the CPU path is unchanged; for a short GPU run, as on Colab).
 `--threads N` sets the CPU threads (default: all, at most 16). `--only
 WORDS` runs the builds and then only the steps whose name contains one of
 the words (comma separated). `--profile NAME` builds with another cargo
@@ -337,6 +339,7 @@ def main():
     profile = sys.argv[sys.argv.index("--profile") + 1] if "--profile" in sys.argv else "ci"
     threads = int(sys.argv[sys.argv.index("--threads") + 1]) if "--threads" in sys.argv else min(os.cpu_count() or 1, 16)
     gpu = "--gpu" in sys.argv
+    cpu_cases = "--no-cpu" not in sys.argv
     WORK.mkdir(parents=True, exist_ok=True)
     print("Multigrid full setup on the GPU, stage C (kept structure): values on the device, partial rebuilds"
           + (" - with this machine's GPU" if gpu else ""))
@@ -401,7 +404,7 @@ def main():
     )
     for key, case, extra, bitwise in cases:
         where = WORK / key
-        if step(f"{key} CPU: reference", flow_command(ref_bin, case, where / "cpu-reference", extra, threads, "cpu"),
+        if cpu_cases and step(f"{key} CPU: reference", flow_command(ref_bin, case, where / "cpu-reference", extra, threads, "cpu"),
                 plain(f"{key}-cpu-ref", where / "cpu-reference")):
             if step(f"{key} CPU: this checkout",
                     flow_command(new_bin, case, where / "cpu", extra, threads, "cpu"),

@@ -580,6 +580,12 @@ export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for every run
 python3 tools/check/gpu_multigrid_staged.py --gpu
 ```
 
+Without a GPU of your own: open
+[`tools/notebooks/gpu_multigrid_staged_colab.ipynb`](https://colab.research.google.com/github/chiefenne/Foehncraft/blob/main/tools/notebooks/gpu_multigrid_staged_colab.ipynb)
+in Google Colab, choose a T4 runtime and run all cells (about 60 to 90
+minutes); it runs the check with `--gpu --no-cpu` (`--no-cpu` leaves out
+the CPU runs of the three cases).
+
 It builds the kernels (R10), this checkout and the commit where the branch
 leaves main, runs the multigrid tests, then the cavity, the cylinder and
 the heat pipe (60 iterations) on the CPU (cylinder and heat pipe must be
