@@ -79,8 +79,14 @@ def before_after(out, before, after):
                 f"{b['fields_per_iteration']:.1f} -> {a['fields_per_iteration']:.1f}", va="center", fontsize=6)
     ax.set_yticks(y)
     ax.set_yticklabels([a["model"] for _, a in rows], fontsize=7)
-    ax.set_xscale("log")
-    ax.set_xlabel("cell fields copied device <-> host per iteration or step (log)")
+    # values within one decade: bars from zero, so their lengths compare; else a log axis
+    values = [max(r["fields_per_iteration"], 1e-3) for pair in rows for r in pair]
+    if max(values) < 10 * min(values):
+        ax.set_xlim(0, 1.15 * max(values))
+        ax.set_xlabel("cell fields copied device <-> host per iteration or step")
+    else:
+        ax.set_xscale("log")
+        ax.set_xlabel("cell fields copied device <-> host per iteration or step (log)")
     ax.set_title("Host copies before and after", fontsize=10)
     ax.grid(axis="x", alpha=0.3)
     ax.legend(fontsize=7, loc="lower right")
