@@ -534,8 +534,7 @@ impl Gas for FlowGas<'_> {
             let g = self.fields.grad_u[i].get(cell);
             *ui += g[0] * d[0] + g[1] * d[1] + g[2] * d[2];
         }
-        let mut g =
-            GasState::isothermal(u, self.fields.phys.rho_at(cell), self.fields.phys.mu);
+        let mut g = GasState::isothermal(u, self.fields.phys.rho_at(cell), self.fields.phys.mu);
         if let Some(h) = self.heat {
             g.t = h.t[cell];
             g.cp = h.cp[cell];
@@ -1629,14 +1628,13 @@ impl crate::simplec::Flow {
         cells.sort_unstable();
         cells.dedup();
         let (f, w) = (self.f, self.w);
-        let bufs: Vec<Buf> = f
-            .u
-            .all()
-            .into_iter()
-            .chain(w.diag.all())
-            .chain(w.rhs.all())
-            .chain([w.d, w.ds, w.dc])
-            .collect();
+        let bufs: Vec<Buf> =
+            f.u.all()
+                .into_iter()
+                .chain(w.diag.all())
+                .chain(w.rhs.all())
+                .chain([w.d, w.ds, w.dc])
+                .collect();
         let mut at = self.dev.gather_many(&bufs, &cells)?;
         let vol = &self.disc.cell_volume;
         {
@@ -1663,8 +1661,7 @@ impl crate::simplec::Flow {
                     }
                     for i in 0..3 {
                         diag[i][k] += b / alpha;
-                        rhs[i][k] +=
-                            src.e[j][i] + b * src.ustar[j][i] + (b / alpha - b) * u[i][k];
+                        rhs[i][k] += src.e[j][i] + b * src.ustar[j][i] + (b / alpha - b) * u[i][k];
                     }
                     let add = b / (alpha * vol[c]);
                     d[k] = 1.0 / (1.0 / d[k] + add);
@@ -2005,10 +2002,7 @@ impl TwoWay<'_> {
         let src = &fr.pass.sources;
         // the vapour and the temperature of the spray cells alone (GPU
         // plan G8), in the order of the cells of the sources
-        let bufs: Vec<Buf> = [Some(yb), sc.energy_phi()]
-            .into_iter()
-            .flatten()
-            .collect();
+        let bufs: Vec<Buf> = [Some(yb), sc.energy_phi()].into_iter().flatten().collect();
         let mut at = fl.dev.gather_many(&bufs, &src.cells)?;
         let t = if bufs.len() == 2 {
             at.pop().unwrap_or_default()
@@ -2175,12 +2169,7 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         let turb = (self.sp.config().coupling.turbulence
             == foehncraft_particles::TurbulenceCoupling::DispersionWork)
             .then(|| {
-                turbulence_sources(
-                    &pass.sources,
-                    &pg.fields(),
-                    &self.geo.cell_volume,
-                    self.dt,
-                )
+                turbulence_sources(&pass.sources, &pg.fields(), &self.geo.cell_volume, self.dt)
             })
             .flatten();
         drop(pg);

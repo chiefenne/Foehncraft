@@ -5275,15 +5275,17 @@ impl Scalars {
         let mut cells: Vec<u32> = rows
             .iter()
             .map(|r| r.0)
-            .chain(self.spray_species.iter().flat_map(|s| s.rows.iter().map(|r| r.0)))
+            .chain(
+                self.spray_species
+                    .iter()
+                    .flat_map(|s| s.rows.iter().map(|r| r.0)),
+            )
             .collect();
         cells.sort_unstable();
         cells.dedup();
         let t = dev.gather_many(&[f.phi], &cells)?.pop().unwrap_or_default();
         Ok(self.energy_vapour_rows_total_by(&|c| {
-            cells
-                .binary_search(&(c as u32))
-                .map_or(f64::NAN, |j| t[j])
+            cells.binary_search(&(c as u32)).map_or(f64::NAN, |j| t[j])
         }))
     }
 
