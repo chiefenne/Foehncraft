@@ -256,6 +256,20 @@
    "range": {}
   },
   {
+   "id": "linear.multigrid-staged-setup",
+   "title": "Multigrid full setup on the GPU, kept structure: values on the device, partial rebuilds (D498 stage C)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "gaps written"
+   ],
+   "gaps": [
+    "the GPU path (CUDA) is checked only by the maintainer's run of tools/check/gpu_multigrid_staged.py --gpu; CI has no GPU, and the HIP path is built but no AMD GPU has run it",
+    "the structure (strength, greedy aggregation, symbolic products) stays on the host: the cavity target of 200 ns per cell and iteration needs a device aggregation, which changes the CPU hierarchy"
+   ],
+   "range": {}
+  },
+  {
    "id": "linear.bicgstab",
    "title": "BiCGStab",
    "grade": "partial",

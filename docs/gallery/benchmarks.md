@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 438 | [The all-speed density refresh on the device](#gpu-g1c) | GPU plan G1c | boundary temperature and Mach test of the face density on the device, pressure once per refresh, shock coefficients added on the device: 7 to 31 % fewer copies, results bit for bit the same |
 | 440 | [The all-speed total-energy source on the device](#gpu-g1d) | GPU plan G1d | kinetic energy, its reconstruction, viscous work and their sum per cell as one kernel entry: 3 to 30 % fewer copies, results bit for bit the same |
 | 442 | [The energy assembly on the device](#gpu-g2) | GPU plan G2 | ṁ c_p and μ c_p as device products, the face conductivity kept on the device: 5 to 51 % fewer copies, results bit for bit the same |
+| 448 | [The multigrid full setup on the GPU, kept structure](#gpu-multigrid-staged) | 22 | the host finds the structure of each level, the device computes its values; partial rebuilds below a drifted level; the CPU keeps the bits of main |
 
 ---
 
@@ -721,5 +722,72 @@ loop of the assembly.
 | Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed,energy`: all 34 steps passed, before (`--binary` of main ab2ecbf) and after; test `host_transfers.rs::energy_assembly_stays_on_the_device` (cavity, 20 iterations: the energy module copies 11.2 cell fields per iteration, about 30 before, bound 12; all files 41.9, 62.8 before) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only all-speed,energy` |
 | GPU run | RTX 2080 (gryz01) against the CPU of the same machine, same card before and after, 2026-12-21, `python3 tools/check/gpu_before_after.py --before 07b1372~1 --only all-speed,energy`: both sweeps 46 of 46 steps, all 18 steps passed. The 262k all-speed cavity 2.73x to 2.80x, copies 13.8 to 10.1 % of the run (57.7 to 36.7 cell fields per iteration); the 246k transient case 1.73x to 1.77x (15.3 to 13.5 %); Sajben diffuser 6.32x to 6.43x (7.6 to 6.1 %); sound burst 2.56x to 2.63x; natural convection 3.41x to 3.48x (45.0 to 22.9 fields per iteration); wedge 1.06x to 1.09x; CHT, IF97 and the hydrogen-air tube copy as before |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1d build) |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+---
+
+<a id="gpu-multigrid-staged"></a>
+## 448. The multigrid full setup on the GPU, kept structure
+
+<img src="../figures/gallery/multigrid_staged_setup.svg" alt="One full setup of the cavity pressure hierarchy, 970 k rows: the host setup of stage B takes 2.30 s, all on the host; the staged setup of stage C takes 2.44 s by the host loops, of which 0.96 s structure, 0.24 s pattern uploads and 0.59 s fine check, coarsest inverse and copy stay on the host and 0.65 s of values move to the device on a GPU" width="720" height="300">
+
+Stage B ([423](#gpu-multigrid-refresh)) moved the value refresh of a
+multigrid hierarchy to the GPU but left every full setup on the host, and
+three things kept it from its targets: the cavity (30 iterations) spends
+about half a host full setup per run, the GPU timer of the setup did not
+wait for the queue (so the heat pipe's setup time also held queued
+kernels), and the heat pipe's momentum never refreshed (level 0 drifts by
+about 0.5 %, level 2 by 6 % against the 5 % limit), so each of its setups
+was a full one on the host.
+
+Stage C of the GPU multigrid setup plan (D498 in the
+[requirements](../requirements.md)), in the kept-structure form the
+maintainer chose, splits a full setup on a GPU executor. Per level the
+host finds the structure: the strong connections, the greedy aggregates
+(or the C/F split of the reduction multigrid) and the symbolic patterns of
+P, R and R A P. The device then computes the values with the refresh
+entries of stage B in a fresh mode: the filtered matrix, the smoothed
+prolongator, the Galerkin product and the λ_max power iterations from the
+start vector, all iterations. Only the next operator comes back for the
+structure of the next level. A refresh that drifts on a coarse level l
+keeps levels 0 to l − 1 and rebuilds only from A_l down (a partial
+rebuild); restart files keep the partial rebuilds with the seeds, so a
+restart replays them exactly. The aggregation is the same greedy one, so
+a staged hierarchy is the host one up to rounding: same aggregates and
+patterns, values within 10⁻⁹ in the tests. Nothing changes on the CPU,
+whose runs keep the bits of main.
+
+The index maps of each level are now built in parallel and the patterns
+are moved, not copied: the host structure of the cavity's finest level
+went from 1.43 s to 0.87 s (4 threads). The chart splits one full setup
+of the cavity pressure as the host loops run it: on a GPU the values move
+to the device, about 1.8 s stays on the host against 2.3 s of the host
+setup. That is a gain per full setup, not the cavity target: the greedy
+aggregation and the symbolic products stay on the host by design, and a
+device aggregation (MIS-2) was the other form of stage C, which changes
+the hierarchy on the CPU too.
+
+The kernel flow now waits for the GPU queue before it times a setup, and
+the run report and `flow.json` (`timings.multigrid_slots`) give the setup
+seconds per equation, full setups and refreshes apart:
+
+```
+  * Multigrid setup                   14.66 s
+  *   pressure                        1.33 s: 3 full 0.80 s, 6 refreshed 0.52 s
+  *   momentum x                      0.96 s: 4 full 0.96 s, 0 refreshed 0.00 s
+  *   energy                          9.82 s: 4 full 1.90 s, 56 refreshed 7.92 s
+```
+
+| | |
+|---|---|
+| Cases | `flow/cavity_poly3d_gpu.toml` (30 iterations), `flow/cylinder_re100_gpu.toml` (200 steps), `examples/applications/laptop_heat_pipe/case.toml` (level 1, 60 iterations and to convergence) |
+| Bit for bit | CPU runs of the heat pipe (60 iterations) the same as main; staged setup and partial rebuild on a device = the same on the host loops (`multigrid_device_refresh.rs::staged_setup_on_a_device_is_the_host_one`); a staged plan rebuilt from its seed (with partial rebuilds) gives the same bits; any thread count |
+| Host setup, cavity pressure | host setup 2.30 s; staged by the host loops 2.44 s: structure 0.96 s, pattern uploads 0.24 s, values 0.65 s, fine check, coarsest inverse and copy 0.59 s (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21) |
+| Heat pipe on the CPU, setup per equation | 60 iterations, 4 threads: energy 9.82 s (4 full, 56 refreshed), pressure 1.33 s (3 full, 6 refreshed), momentum x and y 0.96 and 0.91 s (4 full each, no refresh: the coarse levels drift) |
+| GPU | waits for the maintainer's run of the check on an RTX 2080 |
+| Targets of D498 | cavity 200, cylinder 600, heat pipe 1900 ns per cell and iteration; stage D heat pipe 1300 |
+| Check | `python3 tools/check/gpu_multigrid_staged.py` (`--gpu` with an NVIDIA GPU), [recipe 448](../recipes/gpu.md#gpu-multigrid-staged-check) |
+| Chart | `python3 tools/bench/multigrid_staged_setup_chart.py` |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

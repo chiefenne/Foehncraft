@@ -336,6 +336,24 @@ gaps = [
 notes = ["a change of where the preconditioner is built, not of the discrete equations: checked by giving the bits of the host refresh"]
 
 [[feature]]
+id = "linear.multigrid-staged-setup"
+area = "Linear solvers"
+title = "Multigrid full setup on the GPU, kept structure: values on the device, partial rebuilds (D498 stage C)"
+switch = "--backend cuda or hip (FOEHNCRAFT_MULTIGRID_SETUP_ON_HOST=1 restores stage B)"
+decisions = ["D498"]
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-fv/src/amg/refresh.rs::staged_full_setup_is_the_full_setup", what = "a staged full setup gives the structure of the host setup and its values and λ_max within 1e-9 relative, for smoothed and plain aggregation and the reduction multigrid; its seed replays it bit for bit" },
+  { kind = "consistency", test = "crates/foehncraft-fv/src/amg/refresh.rs::staged_full_setup_on_any_threads", what = "the same bits on any thread count" },
+  { kind = "consistency", test = "crates/foehncraft-fv/src/amg/refresh.rs::partial_rebuild_keeps_the_levels_above", what = "a refresh that drifts below the finest level keeps the levels above and rebuilds the rest; the seed with its partial rebuilds replays it" },
+  { kind = "consistency", test = "crates/foehncraft-fv/tests/multigrid_device_refresh.rs::staged_setup_on_a_device_is_the_host_one", what = "staged setup and refresh or partial rebuild through the device path give bitwise the same on the host loops" },
+]
+gaps = [
+  "the GPU path (CUDA) is checked only by the maintainer's run of tools/check/gpu_multigrid_staged.py --gpu; CI has no GPU, and the HIP path is built but no AMD GPU has run it",
+  "the structure (strength, greedy aggregation, symbolic products) stays on the host: the cavity target of 200 ns per cell and iteration needs a device aggregation, which changes the CPU hierarchy",
+]
+notes = ["a change of where the preconditioner is built, not of the discrete equations: CPU runs keep the bits of main"]
+
+[[feature]]
 id = "linear.bicgstab"
 area = "Linear solvers"
 title = "BiCGStab"

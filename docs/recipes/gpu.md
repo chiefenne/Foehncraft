@@ -17,6 +17,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 438 | [Compare a GPU run before and after a change on one card](#gpu-g1c-check) |
 | 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
 | 442 | [Check the energy assembly on the GPU: same bits, fewer copies](#gpu-g2-check) |
+| 448 | [Check the multigrid full setup on the GPU: before and after, device = host](#gpu-multigrid-staged-check) |
 
 ---
 
@@ -545,3 +546,52 @@ It ends with `ALL N STEPS PASSED`; without matplotlib the chart step prints
 conjugate regions, porous matrices, a species mixture, a real gas,
 convection walls or properties that follow T keeps the host loop of the
 energy assembly.
+
+[↑ back to top](#gpu-runs)
+
+---
+
+<a id="gpu-multigrid-staged-check"></a>
+## 448. Check the multigrid full setup on the GPU: before and after, device = host
+
+Since #448 a full multigrid setup on `--backend cuda` or `hip` runs
+staged (D498 stage C,
+[gallery 448](../gallery/benchmarks.md#gpu-multigrid-staged)): the host
+finds the structure of each level, the device computes its values, and a
+refresh that drifts on a coarse level rebuilds only the levels below it.
+Nothing changes in a case file or on the CPU. Two environment variables
+switch it for a comparison:
+
+| Variable | Effect on a GPU run |
+|---|---|
+| `FOEHNCRAFT_MULTIGRID_SETUP_ON_HOST=1` | full setups on the host as in stage B (no partial rebuilds) |
+| `FOEHNCRAFT_MULTIGRID_REFRESH_ON_HOST=1` | the same staged setups and refreshes, run by the host loops: same bits as the device |
+
+The run report gives the setup seconds per equation (the same numbers are
+in `flow.json` under `timings.multigrid_slots`).
+
+The whole check, on a Linux machine with an NVIDIA GPU (on several GPUs
+pick one by its UUID):
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for every run
+python3 tools/check/gpu_multigrid_staged.py --gpu
+```
+
+It builds the kernels (R10), this checkout and the commit where the branch
+leaves main, runs the multigrid tests, then the cavity, the cylinder and
+the heat pipe (60 iterations) on the CPU (cylinder and heat pipe must be
+bit for bit those of main) and four times on the GPU: before (main),
+after (staged), stage B setups in this binary, and the staged setups by
+the host loops, which must give the files of the device run bit for bit.
+The "after" line prints the setup seconds and ns per cell before and
+after, the inner iterations (at most 10 % more), the setup per equation
+and the targets. The heat pipe also runs to convergence (outer iterations
+within 10 %, thermal resistance within 0.5 %), two restarts on the GPU
+must continue bit for bit, and with Nsight Systems installed (`nsys`) the
+heat pipe runs once under it for stage D (summary in
+`target/gpu-multigrid-staged-check/nsys/`, otherwise noted `SKIP`). It
+ends with `ALL N STEPS PASSED`; `--only WORDS` reruns chosen steps.
+
+[↑ back to top](#gpu-runs)
