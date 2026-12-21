@@ -227,6 +227,21 @@ def on_device(case, folder, backend, settings=(), timing=False):
     return command, judge
 
 
+def same_checkout(status, out, err):
+    """`foehn --json info` names the commit of this checkout: a check of
+    another branch in the same folder (a second terminal) rebuilds
+    target/ci/foehn and checks out its own sources under this run."""
+    if status != 0:
+        return False, last_line(err or out)
+    built = json.loads(out)["commit"]
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True,
+                          check=False).stdout.strip()
+    ok = built.split("-")[0] == head
+    return ok, (f"foehn built from {head[:10]}" if ok else
+                f"foehn built from {built[:10]}, the checkout is {head[:10]}: another check ran in this "
+                "folder; run this check alone")
+
+
 def gpu_found(status, out, err):
     """The GPU of `nvidia-smi` (compute capability 7.0 or newer for the single-source kernels)."""
     global SM
@@ -258,10 +273,14 @@ def gpu_main(profile):
     if not step("build foehn with CUDA", ["cargo", "build", "--locked", "--profile", profile, "-p", "foehncraft-cli",
                                           "--features", "cuda"], exit_ok("foehn built with the cuda feature")):
         return
+    info = [FOEHN, "--json", "info"]
+    if not step("foehn of this checkout", info, same_checkout):
+        return
     for case, what, settings in GPU_CASES:
         step(f"GPU: {what}", *on_device(case, f"gpu/{case}", "cuda", settings))
     for case, what, settings in TIMED:
         step(f"GPU timing: {what}", *on_device(case, f"timed/{case}", "cuda", settings, timing=True))
+    step("foehn still of this checkout", info, same_checkout)
 
 
 def main():
