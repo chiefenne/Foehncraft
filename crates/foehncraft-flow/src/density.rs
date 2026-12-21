@@ -553,6 +553,11 @@ impl Variable {
         d / dt
     }
 
+    /// p₀ of the old time levels n and n − 1 (Pa).
+    pub fn p0_old(&self) -> [f64; 2] {
+        self.p0_old
+    }
+
     /// Takes the cell volumes and face weights of a moved mesh (a
     /// deforming mesh, stage MS0: same cells and faces) and recomputes the
     /// densities from the temperatures `t` and `tb`; the mass of a closed

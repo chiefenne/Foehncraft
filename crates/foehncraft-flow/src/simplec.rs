@@ -1526,6 +1526,40 @@ pub struct Timings {
     /// asked for them (GPU plan G0): the same counts and bytes on the CPU
     /// and on a GPU, the seconds of the copies on the device that ran.
     pub host_transfers: crate::device::TransferBook,
+    /// The sprays (GPU plan G8): the parts of a run with Lagrangian
+    /// parcels; absent without parcels.
+    #[serde(skip_serializing_if = "SprayTimings::is_zero")]
+    pub spray: SprayTimings,
+}
+
+/// Wall-clock seconds of the sprays per part (GPU plan G8). The parcels
+/// are tracked on the host, also in a GPU run: these rows are the host
+/// share of a spray run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct SprayTimings {
+    /// The gas the parcels see: the fields copied from the device and the
+    /// properties per cell.
+    pub gas: f64,
+    /// The parcel passes: release, tracking, breakup, evaporation, the
+    /// sorted per-cell sums.
+    pub parcels: f64,
+    /// The sources of a two-way coupled spray into the rows of the gas,
+    /// and the coupling lag after the solves.
+    pub sources: f64,
+    /// The closing step and the commit of the pass (collisions, tallies),
+    /// the row of `spray.csv` and the parcel files.
+    pub closing: f64,
+}
+
+impl SprayTimings {
+    /// Total seconds.
+    pub fn total(&self) -> f64 {
+        self.gas + self.parcels + self.sources + self.closing
+    }
+
+    fn is_zero(&self) -> bool {
+        self.total() == 0.0
+    }
 }
 
 impl Timings {
@@ -1539,6 +1573,7 @@ impl Timings {
             + self.amg_setup
             + self.scalars
             + self.turbulence
+            + self.spray.total()
     }
 }
 
@@ -1724,6 +1759,13 @@ pub struct Flow {
     pub(crate) turbulence: Option<crate::turbulence::Turbulence>,
     /// The subgrid model of a large-eddy simulation (step 37, LES1).
     pub(crate) les: Option<crate::les::Les>,
+    /// The number of uploads of the whole set boundary velocity
+    /// ([`Flow::set_boundary_velocity`]).
+    pub(crate) ub_uploads: u64,
+    /// The inlets of the synthetic inflow on the device (GPU plan G6):
+    /// their slots, and `ub_uploads` when the device last held the host's
+    /// set boundary velocity with their fluctuations.
+    pub(crate) synthetic: Option<(Vec<usize>, u64)>,
     /// The driving of the periodic pairs (D29), one per pair.
     pub(crate) periodic: Vec<PeriodicDriving>,
     /// Host copies of the cell masks of the periodic drivings that act on
@@ -2435,6 +2477,8 @@ impl Flow {
             radiation: None,
             turbulence: None,
             les: None,
+            ub_uploads: 0,
+            synthetic: None,
             periodic,
             part_masks,
             unit_flux,
@@ -3107,6 +3151,17 @@ impl Flow {
     /// New prescribed boundary velocity (time-dependent conditions); faces
     /// with another update rule ignore it.
     pub fn set_boundary_velocity(&mut self, ub: &[Vec<f64>; 3]) -> Result<()> {
+        self.boundary_velocity(ub, true)
+    }
+
+    /// As [`Self::set_boundary_velocity`] for values that the device holds
+    /// already (the kernel of the synthetic inflow wrote its inlet faces,
+    /// GPU plan G6): the host's side of it, without the upload.
+    pub(crate) fn boundary_velocity_on_device(&mut self, ub: &[Vec<f64>; 3]) -> Result<()> {
+        self.boundary_velocity(ub, false)
+    }
+
+    fn boundary_velocity(&mut self, ub: &[Vec<f64>; 3], upload: bool) -> Result<()> {
         // the all-speed form (step 33, stage AS3): the mass flux density
         // of its mass-flow inlets
         self.compressible_inlet_values(ub);
@@ -3122,10 +3177,13 @@ impl Flow {
             .as_deref()
             .map(|g| g.wall_velocities(self.disc.n_interior, ub));
         let ub = moved.as_ref().unwrap_or(ub);
-        let s = self.f.ub_set;
-        self.dev.upload(s.x, &ub[0])?;
-        self.dev.upload(s.y, &ub[1])?;
-        self.dev.upload(s.z, &ub[2])?;
+        if upload {
+            let s = self.f.ub_set;
+            self.dev.upload(s.x, &ub[0])?;
+            self.dev.upload(s.y, &ub[1])?;
+            self.dev.upload(s.z, &ub[2])?;
+            self.ub_uploads += 1;
+        }
         if let Some(cv) = self.conv {
             let q = fixed_outflow(&self.disc, &self.bc, ub, &self.phys);
             self.conv = Some(Convective { q_other: q, ..cv });

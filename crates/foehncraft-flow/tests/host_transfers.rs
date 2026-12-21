@@ -218,3 +218,185 @@ fn energy_assembly_stays_on_the_device() {
         "the energy module of the all-speed cavity copied {fields:.1} cell fields per iteration ({its} iterations, {cells} cells)"
     );
 }
+
+/// A transient case of the examples with text replaced, run for `steps`
+/// time steps.
+fn stepped(file: &str, edits: &[(&str, &str)], steps: usize) -> FlowCase {
+    let mut text = std::fs::read_to_string(cases().join(file)).unwrap();
+    for (old, new) in edits {
+        assert!(text.contains(old), "{file}: no `{old}`");
+        text = text.replace(old, new);
+    }
+    let mut c = FlowCase::from_toml(&text, &cases()).unwrap();
+    let t = c.time.as_mut().unwrap();
+    t.end_time = None;
+    t.steps = Some(steps);
+    c.run.threads = Some(2);
+    c
+}
+
+/// Whole cell fields per time step that the source files ending in one of
+/// `files` copied between the device and the host.
+fn fields_per_step(r: &FlowReport, files: &[&str]) -> f64 {
+    let s = &r.solves[0];
+    let steps = s.transient.as_ref().unwrap().steps as u64;
+    let bytes: u64 = s
+        .timings
+        .host_transfers
+        .iter()
+        .filter(|(file, _)| files.iter().any(|f| file.ends_with(f)))
+        .map(|(_, t)| t.total.bytes_down + t.total.bytes_up)
+        .sum();
+    bytes as f64 / (8 * s.cells as u64 * steps) as f64
+}
+
+/// GPU plan G6: the wall model of an LES runs per wall face on the device
+/// (the velocity at the exchange cells, the friction velocity and the
+/// corrected subgrid viscosity stay there), so its module no longer copies
+/// the velocity and the subgrid viscosity every step: 22.3 cell fields per
+/// step on this channel before (20 steps), 1.3 after (the setup).
+#[test]
+fn les_wall_model_stays_on_the_device() {
+    let r = run_case(
+        &stepped("les_channel_wmles_re1000.toml", &[], 20),
+        "wall_model",
+    );
+    let fields = fields_per_step(&r, &["/les.rs", "/les_wall.rs"]);
+    eprintln!("les.rs + les_wall.rs: {fields:.2} cell fields per step");
+    assert!(
+        fields < 3.0,
+        "the wall model copied {fields:.2} cell fields per step"
+    );
+    // with the time filter and the stress correction too
+    let r = run_case(
+        &stepped(
+            "les_channel_wmles_re1000.toml",
+            &[(
+                "\n[les.wall_model]\n",
+                "\n[les.wall_model]\ntime_filter = 0.5\ntssc = true\ntssc_average = 0.25\n",
+            )],
+            20,
+        ),
+        "wall_model_tssc",
+    );
+    let fields = fields_per_step(&r, &["/les.rs", "/les_wall.rs"]);
+    assert!(
+        fields < 3.0,
+        "the filtered, corrected wall model copied {fields:.2} cell fields per step"
+    );
+}
+
+/// GPU plan G6: the thermal wall model reads and writes only the wall
+/// faces and their cells (gathered and scattered by index) instead of whole
+/// fields: the energy module of the heated channel copied 69.2 cell fields
+/// per step before, 30.4 after.
+#[test]
+fn les_thermal_wall_model_copies_only_wall_faces() {
+    let r = run_case(
+        &stepped("les_channel_wmles_heated_re1000.toml", &[], 20),
+        "wall_model_heated",
+    );
+    let fields = fields_per_step(&r, &["/scalar.rs"]);
+    eprintln!("scalar.rs: {fields:.1} cell fields per step");
+    assert!(
+        fields < 40.0,
+        "the energy module of the heated channel copied {fields:.1} cell fields per step"
+    );
+}
+
+/// GPU plan G6: the shear-layer-adapted length Δ_SLA and the shielded blend
+/// of the σ model with the RANS eddy viscosity are kernels: the hybrid
+/// module copies its lengths once at the start (3.0 cell fields per step in
+/// 10 steps) instead of the velocity gradient and the eddy viscosity every
+/// step (74.3 before).
+#[test]
+fn hybrid_length_and_blend_stay_on_the_device() {
+    let r = run_case(
+        &stepped(
+            "les_channel_iddes_re1000.toml",
+            &[(
+                "model = \"iddes\"",
+                "model = \"shielded-sigma\"\nlength = \"sla\"",
+            )],
+            10,
+        ),
+        "hybrid_shielded",
+    );
+    let fields = fields_per_step(&r, &["/hybrid.rs"]);
+    eprintln!("hybrid.rs: {fields:.1} cell fields per step");
+    assert!(
+        fields < 5.0,
+        "the hybrid module copied {fields:.1} cell fields per step"
+    );
+}
+
+/// GPU plan G6: after its first step a synthetic inflow sends its eddies
+/// to the device and takes back the velocity of its inlet faces; the
+/// boundary velocity of the whole mesh is no longer uploaded every step.
+#[test]
+fn synthetic_inflow_copies_only_its_inlet() {
+    let r = run_case(
+        &stepped("les_synthetic_inflow_box.toml", &[], 20),
+        "synthetic_inflow",
+    );
+    let s = &r.solves[0];
+    let steps = s.transient.as_ref().unwrap().steps as u64;
+    let (file, t) = s
+        .timings
+        .host_transfers
+        .iter()
+        .find(|(file, _)| file.ends_with("/synthetic.rs"))
+        .expect("no copies of the synthetic inflow in the book");
+    assert!(t.total.uploads >= steps - 1, "{file}: {:?}", t.total);
+    let fields = fields_per_step(&r, &["/synthetic.rs"]);
+    eprintln!("synthetic.rs: {fields:.3} cell fields per step");
+    assert!(
+        fields < 0.2,
+        "the synthetic inflow copied {fields:.3} cell fields per step"
+    );
+}
+
+/// GPU plan G8: a two-way coupled spray reads the gas for its parcel
+/// passes as the few fields the parcels see (velocity, its gradient, k and
+/// ω), the coupling lag and the closing step gather the gas at the spray
+/// cells, and the momentum sources go to their rows on the device. Before,
+/// every pass copied the whole host state twice and every momentum
+/// assembly moved 21 whole fields: 468 cell fields per time step on this
+/// room, 98 after.
+#[test]
+fn a_two_way_spray_copies_the_gas_of_its_parcels_only() {
+    let mut c = case("spray_two_way.toml", 0, 1);
+    c.time.as_mut().unwrap().steps = Some(20);
+    let r = run_case(&c, "spray_two_way");
+    let steps = r.solves[0].transient.as_ref().unwrap().steps as u64;
+    let cells = r.solves[0].cells as u64;
+    let book = &r.solves[0].timings.host_transfers;
+    let per_step = |bytes: u64| bytes as f64 / (8 * cells * steps) as f64;
+    let all = per_step(
+        book.values()
+            .map(|t| t.total.bytes_down + t.total.bytes_up)
+            .sum(),
+    );
+    let spray = per_step(
+        book.iter()
+            .filter(|(file, _)| file.ends_with("spray.rs"))
+            .map(|(_, t)| t.total.bytes_down + t.total.bytes_up)
+            .sum(),
+    );
+    eprintln!("all files: {all:.1} cell fields per step, spray.rs: {spray:.1}");
+    assert_eq!(steps, 20);
+    assert!(
+        all < 150.0,
+        "the two-way spray copied {all:.1} cell fields per step ({steps} steps, {cells} cells)"
+    );
+    // the passes: 12 fields of the velocity and its gradient and the two of
+    // the turbulence model per pass, at most 3 passes per step, and the
+    // values of the spray cells
+    assert!(
+        spray < 60.0,
+        "spray.rs copied {spray:.1} cell fields per step"
+    );
+    // the spray rows of the run-time table: the parcel passes were timed
+    let s = r.solves[0].timings.spray;
+    assert!(s.parcels > 0.0 && s.gas > 0.0 && s.closing > 0.0, "{s:?}");
+}
