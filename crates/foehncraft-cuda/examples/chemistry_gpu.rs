@@ -6,6 +6,10 @@
 //! global mechanism of Jones & Lindstedt. A second row of each mechanism
 //! gives every cell its own interval (the fine-structure residence times
 //! τ* of the eddy dissipation concept, SF3: 10 µs to 1 ms over the row).
+//! Two more rows (G7) give every cell its own pressure (0.5 to 4 bar, the
+//! reactor of the all-speed form) and a constant forcing (the transport
+//! rate of balanced splitting: a tenth of each cell's own start rate,
+//! reversed).
 //!
 //! ```text
 //! python3 gpu/ptx-kernels/build.py
@@ -16,7 +20,8 @@
 //! differs from its CPU result.
 
 use foehncraft_flow::chemistry::Mechanism;
-use foehncraft_flow::chemistry::device::react_cpu;
+use foehncraft_flow::chemistry::device::{Launch, react_cpu_launch};
+use foehncraft_kernels::chemistry as kc;
 use foehncraft_kernels::chemistry::{Settings, Stats};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -61,50 +66,70 @@ fn main() {
     let taus: Vec<f64> = (0..cells)
         .map(|c| 1e-5 * 100f64.powf(c as f64 / (cells - 1) as f64))
         .collect();
-    for (name, per_cell) in [
-        ("gri30", false),
-        ("jones-lindstedt-4", false),
-        ("gri30", true),
-        ("jones-lindstedt-4", true),
-    ] {
-        let dt_cell = per_cell.then_some(&taus[..]);
+    // the pressure of each cell, 0.5 to 4 bar (the all-speed form, G7)
+    let pressures: Vec<f64> = (0..cells)
+        .map(|c| 0.5e5 * 8f64.powf(c as f64 / (cells - 1) as f64))
+        .collect();
+    for name in ["gri30", "jones-lindstedt-4"] {
         let m = Mechanism::load(name, None).expect("mechanism");
         let prog = m.program();
         let start = states(&m, cells);
-        let mut cpu = start.clone();
-        let mut st_cpu = vec![Stats::default(); cells];
-        let t0 = Instant::now();
-        react_cpu(&prog, p, dt, dt_cell, tmin, &set, &mut cpu, &mut st_cpu);
-        let t_cpu = t0.elapsed().as_secs_f64();
-        let mut gpu = start.clone();
-        let mut st_gpu = vec![Stats::default(); cells];
-        let mut dev = foehncraft_flow::chemistry::device::create_gpu("cuda", &prog, 0, &ptx)
-            .expect("GPU device");
-        let t0 = Instant::now();
-        dev.react(p, dt, dt_cell, tmin, &set, &mut gpu, &mut st_gpu)
-            .expect("GPU launch");
-        let t_gpu = t0.elapsed().as_secs_f64();
-        let same = cpu
-            .iter()
-            .zip(&gpu)
-            .all(|(a, b)| a.to_bits() == b.to_bits())
-            && st_cpu == st_gpu;
-        if !same {
-            let worst = cpu
+        let nz = m.len() + 1;
+        // a tenth of the reactor rate at the start, reversed (cold cells 0)
+        let forcing: Vec<f64> = start
+            .chunks(nz)
+            .flat_map(|z| {
+                let mut f = vec![0.0; nz];
+                let mut work = vec![0.0; kc::rhs_work_len(nz - 1)];
+                if z[nz - 1] >= tmin && kc::reactor_rhs(&prog, p, z, &mut f, None, &mut work) {
+                    f.iter_mut().for_each(|v| *v *= -0.1);
+                } else {
+                    f.fill(0.0);
+                }
+                f
+            })
+            .collect();
+        for mode in ["Δt", "τ* per cell", "p per cell", "forcing"] {
+            let l = Launch {
+                dt_cell: (mode == "τ* per cell").then_some(&taus[..]),
+                p_cell: (mode == "p per cell").then_some(&pressures[..]),
+                forcing: (mode == "forcing").then_some(&forcing[..]),
+                ..Launch::new(p, dt, tmin, &set)
+            };
+            let mut cpu = start.clone();
+            let mut st_cpu = vec![Stats::default(); cells];
+            let t0 = Instant::now();
+            react_cpu_launch(&prog, &l, &mut cpu, &mut st_cpu);
+            let t_cpu = t0.elapsed().as_secs_f64();
+            let mut gpu = start.clone();
+            let mut st_gpu = vec![Stats::default(); cells];
+            let mut dev = foehncraft_flow::chemistry::device::create_gpu("cuda", &prog, 0, &ptx)
+                .expect("GPU device");
+            let t0 = Instant::now();
+            dev.react(&l, &mut gpu, &mut st_gpu).expect("GPU launch");
+            let t_gpu = t0.elapsed().as_secs_f64();
+            let same = cpu
                 .iter()
                 .zip(&gpu)
-                .map(|(a, b)| (a - b).abs())
-                .fold(0.0, f64::max);
-            eprintln!("{name}: the GPU differs from the CPU (largest difference {worst:e})");
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+                && st_cpu == st_gpu;
+            if !same {
+                let worst = cpu
+                    .iter()
+                    .zip(&gpu)
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0, f64::max);
+                eprintln!("{name}: the GPU differs from the CPU (largest difference {worst:e})");
+            }
+            ok &= same;
+            println!(
+                "| {name} | {} | {cells} | {:.1} | {:.1} | {} |",
+                mode,
+                1e6 * t_cpu / cells as f64,
+                1e6 * t_gpu / cells as f64,
+                if same { "yes" } else { "**no**" }
+            );
         }
-        ok &= same;
-        println!(
-            "| {name} | {} | {cells} | {:.1} | {:.1} | {} |",
-            if per_cell { "τ* per cell" } else { "Δt" },
-            1e6 * t_cpu / cells as f64,
-            1e6 * t_gpu / cells as f64,
-            if same { "yes" } else { "**no**" }
-        );
     }
     if !ok {
         std::process::exit(1);

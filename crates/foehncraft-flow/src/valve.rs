@@ -1407,8 +1407,8 @@ mod tests {
 
     /// A body that moves the mesh runs on a GPU backend (stage RV2g): the
     /// checks before the run accept it, also with the flame-speed closure
-    /// of the all-speed form, which runs on the CPU threads; a stiff
-    /// reactor of the all-speed form on a GPU stays refused (CMP001).
+    /// of the all-speed form, which runs on the CPU threads, and with a
+    /// stiff reactor at the pressure of each cell on the GPU (G7).
     #[test]
     fn a_moving_body_runs_on_a_gpu_backend() {
         let mut cold = blowdown();
@@ -1427,9 +1427,6 @@ mod tests {
 
         let ch = hero.chemistry.as_mut().unwrap();
         ch.interaction = crate::chemistry::edc::Interaction::Laminar;
-        let e = crate::compressible::validate(&hero)
-            .unwrap_err()
-            .to_string();
-        assert!(e.contains("stiff reactor on a GPU"), "{e}");
+        crate::compressible::validate(&hero).unwrap();
     }
 }
