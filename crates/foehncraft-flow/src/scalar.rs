@@ -907,6 +907,11 @@ struct EnergyField {
     /// (W/m³, SF2b/SF3), empty without reactions: the first-law summary
     /// lists it as its own row.
     reaction_cell: Vec<f64>,
+    /// Of `heat`, the pressure work of a closed volume of the last
+    /// refresh: dp₀/dt (Pa/s) and Σ V dp₀/dt over the fluid cells (W);
+    /// zero without it. The first-law summary takes it apart into the work
+    /// on the moving walls and the storage of p₀ V.
+    compression: (f64, f64),
     /// Cell centroids (the source expression).
     cells: Vec<[f64; 3]>,
     /// μ(T) per face of the last refresh, if the viscosity follows T.
@@ -3373,6 +3378,14 @@ impl Scalars {
         only: Option<&[bool]>,
     ) -> Result<Option<Vec<RegionHeat>>> {
         self.energy_storage_of_on(dev, only, None)
+    }
+
+    /// The pressure work of a closed volume in the heat sources of the
+    /// last refresh: dp₀/dt (Pa/s) and Σ V dp₀/dt over the fluid cells
+    /// (W); `None` without it.
+    fn energy_compression(&self) -> Option<(f64, f64)> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        (e.compression.0 != 0.0).then_some(e.compression)
     }
 
     /// The heat release of the reactions per cell (W, of
@@ -6282,6 +6295,7 @@ impl Scalars {
             phase_carry: None,
             reaction_heat: None,
             reaction_cell: Vec::new(),
+            compression: (0.0, 0.0),
             radiation_heat: None,
             radiation_out: Vec::new(),
             radiation_walls: Vec::new(),
@@ -7123,12 +7137,16 @@ fn refresh_energy(
         }
         e.reaction_cell = reaction;
         // the pressure work dp₀/dt of a closed volume (stage 7c)
+        e.compression = (0.0, 0.0);
         if let Some(v) = e.var_rho.as_ref().filter(|v| v.pressure_work != 0.0) {
-            for (h, r) in heat.iter_mut().zip(&v.rho) {
+            let mut vol = Vec::with_capacity(nc);
+            for ((h, r), dv) in heat.iter_mut().zip(&v.rho).zip(&e.volume) {
                 if !r.is_nan() {
                     *h += v.pressure_work;
+                    vol.push(*dv);
                 }
             }
+            e.compression = (v.pressure_work, v.pressure_work * vol.iter().exact_sum());
         }
         // the all-speed form (step 33): pressure change, kinetic energy
         // and the work of the viscous stress, from the flow
@@ -7404,12 +7422,20 @@ fn refresh_energy(
 /// equation), so that the wall flux is that of the exchange point
 /// ([`crate::les_wall::heat_ratio`]); b = q d_n/k_w on heat-flux faces,
 /// the equilibrium ratio on every wall that does not fix the value.
+///
+/// On one rank only the values of the wall faces and of their wall and
+/// exchange cells cross to the host and the new conductivities go back to
+/// their faces alone (`gather` and `scatter`, GPU plan G6); the arithmetic
+/// per face is that of the loop over whole fields, which the ranks keep.
 fn les_wall_faces(
     dev: &mut dyn FlowDevice,
     heat: &crate::les::WallHeat,
     f: &Field,
     mu: Buf,
 ) -> Result<()> {
+    if heat.gather.is_none() {
+        return les_wall_faces_picked(dev, heat, f, mu);
+    }
     let mut gamma = dev.download(f.gamma)?;
     let phi = dev.download(f.phi)?;
     // on ranks (LES6) the exchange cells are column cells of any part
@@ -7473,6 +7499,70 @@ fn les_wall_faces(
     }
     dev.upload(f.gamma, &gamma)?;
     dev.upload(f.bc_b, &b)
+}
+
+/// [`les_wall_faces`] on one rank, with the values of the wall faces alone.
+fn les_wall_faces_picked(
+    dev: &mut dyn FlowDevice,
+    heat: &crate::les::WallHeat,
+    f: &Field,
+    mu: Buf,
+) -> Result<()> {
+    let (ni, nb) = heat.sizes;
+    // the wall faces of the mesh (every one, on one rank)
+    let faces: Vec<&crate::les_wall::HeatFace> = heat
+        .faces
+        .iter()
+        .filter(|hf| hf.face.checked_sub(ni).is_some_and(|fb| fb < nb))
+        .collect();
+    let list = |of: &dyn Fn(&crate::les_wall::HeatFace) -> usize| -> Vec<u32> {
+        faces.iter().map(|hf| of(hf) as u32).collect()
+    };
+    let (fcs, fbs) = (list(&|hf| hf.face), list(&|hf| hf.face - ni));
+    let mut gamma = dev.gather(f.gamma, &fcs)?;
+    let p1 = dev.gather(f.phi, &list(&|hf| hf.wall_cell))?;
+    let pe = dev.gather(f.phi, &list(&|hf| hf.exchange_cell))?;
+    let a = dev.gather(f.bc_a, &fbs)?;
+    let mut b = dev.gather(f.bc_b, &fbs)?;
+    let mu = dev.gather(mu, &fcs)?;
+    let g0 = dev.gather(f.turb.gamma0, &fcs)?;
+    let fq = dev.gather(f.turb.fq, &fbs)?;
+    let (law, prt) = (f.turb.law, f.turb.prt);
+    for (i, hf) in faces.iter().enumerate() {
+        let fb = hf.face - ni;
+        if !(g0[i] > 0.0 && mu[i] > 0.0) {
+            continue;
+        }
+        let pr = mu[i] / g0[i];
+        let (fixed, flux) = match f.energy.as_deref().and_then(|e| e.conds.get(fb)) {
+            Some(ECond::Temperature(_)) => (true, false),
+            Some(ECond::Flux(_) | ECond::Zero) => (false, true),
+            Some(ECond::Convection(..)) => (false, false),
+            None => match f.rules.get(fb) {
+                Some(FaceRule::Value(_)) => (true, false),
+                _ => (false, a[i] > 0.5),
+            },
+        };
+        let r = crate::les_wall::heat_ratio(
+            hf,
+            |y| thermal::t_plus(law, y, pr, prt),
+            b[i],
+            p1[i],
+            pe[i],
+            !fixed,
+        );
+        let dn = f.turb.dn.get(fb).copied().unwrap_or(hf.y_wall);
+        let k = mu[i] * dn / hf.h * r;
+        if !(k.is_finite() && k > 0.0) {
+            continue;
+        }
+        gamma[i] = k;
+        if flux {
+            b[i] = fq[i] / k;
+        }
+    }
+    dev.scatter(f.gamma, &fcs, &gamma)?;
+    dev.scatter(f.bc_b, &fbs, &b)
 }
 
 /// The convection conditions h (T_amb - T_b) = k (T_b - T_P)/d_n with the
@@ -8127,6 +8217,12 @@ pub struct EnergyBalance {
     /// heat balance reads as the first law of the total energy.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_energy: Option<TotalEnergyBalance>,
+    /// The low-Mach form of a closed volume in a time step (one rank):
+    /// what the pressure work V dp₀/dt, a part of `source`, is made of.
+    /// With it the heat balance reads as the first law of the internal
+    /// energy, with the work of the moving walls.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compression: Option<CompressionWork>,
     /// conduction + convection + source − storage (W): zero in a
     /// converged steady run and in every converged time step.
     pub imbalance: f64,
@@ -8180,6 +8276,99 @@ pub struct TotalEnergyBalance {
     /// The boundaries with a part that is not zero.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub boundaries: Vec<TotalEnergyBoundary>,
+}
+
+/// The pressure work V dp₀/dt of a closed volume of the low-Mach form in
+/// the heat balance, taken apart (W, a time step with the coefficients
+/// (a₀, −a₁, −a₂) and Δt of the step; one rank). With p₀ and V of the
+/// levels n+1, n, n−1 and δV_bᵏ the volume a boundary sweeps in the step
+/// to level k,
+///
+/// ```text
+/// V dp₀/dt = d(p₀V)/dt + Σ_b W_b ,
+/// d(p₀V)/dt = (a₀ p₀ⁿ⁺¹ Vⁿ⁺¹ − a₁ p₀ⁿ Vⁿ − a₂ p₀ⁿ⁻¹ Vⁿ⁻¹)/Δt ,
+/// W_b = −((a₁ p₀ⁿ + a₂ p₀ⁿ⁻¹) δV_bⁿ⁺¹ + a₂ p₀ⁿ⁻¹ δV_bⁿ)/Δt ,
+/// ```
+///
+/// exact for the discrete equations wherever the swept volumes add up to
+/// the change of the volume (the space conservation law of the deforming
+/// mesh). W_b is the work of p₀ on the moving wall b, −p₀ dV_b/dt with the
+/// pressures of the old levels that the time scheme weighs; with a
+/// constant p₀ it is −p₀ Ḟ_b. So the heat balance in enthalpy, whose
+/// heat sources hold V dp₀/dt, reads as the first law of the internal
+/// energy U = H − p₀V of the gas: dU/dt = heat + Σ_b W_b.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct CompressionWork {
+    /// Σ V dp₀/dt over the fluid cells, the part of the heat sources.
+    pub power: f64,
+    /// d(p₀V)/dt of the gas with the weights of the time scheme.
+    pub pressure_storage: f64,
+    /// The boundaries whose faces sweep a volume.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub boundaries: Vec<WallWork>,
+}
+
+/// The work of p₀ on one moving boundary (W, into the gas).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct WallWork {
+    /// The boundary.
+    pub boundary: String,
+    /// W_b of [`CompressionWork`].
+    pub work: f64,
+}
+
+impl CompressionWork {
+    /// The parts of the pressure work `power` (W) of the gas of the cells
+    /// `vol` (the fluid cells; all cells of the mesh) with dp₀/dt `dp` of
+    /// the heat sources, the old levels of p₀ `p_old` (n, n−1), the
+    /// coefficients `a` and the step `dt`; `grid` the deforming mesh, if
+    /// any (its swept volumes and old cell volumes).
+    pub(crate) fn of(
+        (dp, power): (f64, f64),
+        p_old: [f64; 2],
+        (a, dt): ([f64; 3], f64),
+        vol: &[f64],
+        grid: Option<&crate::motion::Grid>,
+        mesh: &Mesh,
+    ) -> Self {
+        // p₀ of the new level as the heat sources had it
+        let p_new = (dp * dt + a[1] * p_old[0] + a[2] * p_old[1]) / a[0];
+        let v_new = vol.iter().exact_sum();
+        let (v_n, v_n1) = match grid {
+            Some(g) => {
+                let [o1, o2] = g.old_volumes();
+                (
+                    o1[..vol.len()].iter().exact_sum(),
+                    o2[..vol.len()].iter().exact_sum(),
+                )
+            }
+            None => (v_new, v_new),
+        };
+        let mut terms = vec![a[0] * p_new * v_new, -a[1] * p_old[0] * v_n];
+        if a[2] != 0.0 {
+            terms.push(-a[2] * p_old[1] * v_n1);
+        }
+        let pressure_storage = terms.iter().exact_sum() / dt;
+        let mut boundaries = Vec::new();
+        if let Some(g) = grid {
+            let w = g.pressure_work(a, dt, p_old);
+            for b in &mesh.boundaries {
+                let r = b.start..b.start + b.len;
+                if w.len() < r.end || w[r.clone()].iter().all(|x| *x == 0.0) {
+                    continue;
+                }
+                boundaries.push(WallWork {
+                    boundary: b.name.clone(),
+                    work: w[r].iter().exact_sum(),
+                });
+            }
+        }
+        Self {
+            power,
+            pressure_storage,
+            boundaries,
+        }
+    }
 }
 
 /// The parts of [`TotalEnergyBalance`] of one boundary (W, into the gas).
@@ -8381,6 +8570,25 @@ pub(crate) fn summaries_on(
             None => TotalEnergyBalance::of(p, mesh),
         },
         None => None,
+    };
+    // the low-Mach form of a closed volume in a time step (one rank): the
+    // pressure work V dp₀/dt of the heat sources, taken apart into the
+    // work on the moving walls and the storage of p₀ V
+    let compression = match (
+        sc.energy_compression(),
+        fl.density.as_deref(),
+        fl.density_time,
+        g.is_none() && fl.compressible.is_none(),
+    ) {
+        (Some(c), Some(d), Some(at), true) => Some(CompressionWork::of(
+            c,
+            d.p0_old(),
+            at,
+            &fl.disc.cell_volume[..fl.disc.n_cells],
+            fl.grid.as_deref(),
+            mesh,
+        )),
+        _ => None,
     };
     let mut reaction = sc.energy_reaction_cells();
     // a reacting mixture: the heat release at the standard state, which
@@ -8798,6 +9006,7 @@ pub(crate) fn summaries_on(
                 bal.regions = std::mem::take(&mut by_region);
             }
             bal.total_energy = total_energy.clone();
+            bal.compression = compression.clone();
             bal.clone()
         });
         // the two sides of each periodic pair: the face value interpolated

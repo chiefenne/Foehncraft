@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 438 | [The all-speed density refresh on the device](#gpu-g1c) | GPU plan G1c | boundary temperature and Mach test of the face density on the device, pressure once per refresh, shock coefficients added on the device: 7 to 31 % fewer copies, results bit for bit the same |
 | 440 | [The all-speed total-energy source on the device](#gpu-g1d) | GPU plan G1d | kinetic energy, its reconstruction, viscous work and their sum per cell as one kernel entry: 3 to 30 % fewer copies, results bit for bit the same |
 | 442 | [The energy assembly on the device](#gpu-g2) | GPU plan G2 | ṁ c_p and μ c_p as device products, the face conductivity kept on the device: 5 to 51 % fewer copies, results bit for bit the same |
+| 449 | [The LES add-ons on the device](#gpu-g6) | GPU plan G6 | hybrid length and blend, synthetic inflow and wall model as kernel entries, the thermal wall model by gather and scatter: wall model 50.5 to 29.6 fields per step, shielded σ 112.4 to 42.2, results bit for bit the same |
 | 445 | [The chemistry of the cells on the GPU: a pressure and a forcing per cell](#gpu-g7) | GPU plan G7 | the stiff reactor of the all-speed form and balanced splitting run on the GPU (CMP001 and CHM003 lifted), one kernel body with the CPU; the flamelet table stays on the host by measurement |
 | 451 | [The copies of a spray run: gas for the parcels, values at spray cells](#gpu-g8) | GPU plan G8 | the parcel passes take velocity, gradients and turbulence only, lag and closing step gather the spray cells, the source rows are scattered: 44 to 79 % fewer copies, results bit for bit the same; the share of a run spent in the parcel passes in the run-time table |
 | 455 | [The parcels of a spray tracked by a kernel on the flow device](#gpu-g8-parcels) | GPU plan G8 | the parcel passes of sprays with sphere drag and heat exchange run as a kernel entry where the gas is: no gas field comes to the host for them, a one-way step builds no host state; 288k-cell jet 109 to 73 copied fields per step, results bit for bit the same |
@@ -727,6 +728,80 @@ loop of the assembly.
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
 
+<a id="gpu-g6"></a>
+## 449. The LES add-ons on the device
+
+<img src="../figures/gallery/gpu_g6_les_addons_copies.png" alt="Cell fields copied between device and host per step, before and after G6: heated wall model 119.8 to 60.3, shielded sigma blend 112.4 to 42.2, DDES with the shear-layer length 72.8 to 42.2, wall model with filter and TSSC 50.5 to 29.6, wall model 50.5 to 29.6" width="800" height="346">
+
+The subgrid models of an LES have been kernel entries since LES6, but
+three add-ons of a scale-resolving run still went through the host every
+step ([audit of 2026-12-19](../verification/status.md), rows `les.hybrid`,
+`les.synthetic-inflow`, `les.wall-model`): the hybrid module downloaded
+the nine components of the velocity gradient for the shear-layer-adapted
+length and the eddy viscosity for the shielded blend; the synthetic
+inflow summed its eddies per inlet face on the host and uploaded the
+boundary velocity of the whole mesh; the wall model downloaded the
+velocity, its boundary values and the subgrid viscosity, walked its
+columns on the host and uploaded the wall viscosity and the corrected
+subgrid viscosity. On the owner's RTX 2080 (2026-12-20) the wall-modelled
+channel reached 1.55 times the CPU where the other LES rows reached 4.7 to
+10.6.
+
+GPU plan G6 moves the three loops into kernel entries (one body for the
+CPU, NVIDIA and AMD, `crates/foehncraft-kernels/src/les.rs`):
+
+- **Hybrid RANS-LES** (`hybrid_tilting`, `hybrid_length`, `hybrid_blend`):
+  the vortex-tilting measure per cell, its mean over the face neighbours,
+  F_KH and Δ_SLA = F_KH · (largest distance of the face centroids turned
+  by the vorticity direction) / √3, and the shielded blend
+  ν_t = f_d ν_σ + (1 − f_d) ν_RANS. The lengths of the mesh go up once at
+  the start; nothing crosses per step.
+- **Synthetic inflow** (`synthetic_inflow`): per inlet face the sum over
+  the eddies (tent functions of SEM, or the curl of the vector potential
+  of the divergence-free method), the Cholesky factor of the Reynolds
+  stresses and U + a u′ written into the boundary velocity on the device.
+  The eddies move and are redrawn on the host (6 values each go up); the
+  inlet faces come back for the host's copy of the boundary values. The
+  boundary velocity of the whole mesh is no longer uploaded every step.
+- **Wall model** (`wall_model_columns`, `wall_model_cells`): per wall face
+  the velocity at the exchange cell, the time filter, u_τ of the
+  equilibrium wall law, μ_w, and for TSSC the running averages and the
+  corrected subgrid viscosity of the cells below the exchange point. The
+  filter state and the averages live on the device; the density and the
+  viscosity of the columns go up when they change.
+- **Thermal wall model**: reads the diffusivity, the scalar at the wall
+  and exchange cells and the boundary coefficients of its wall faces by
+  index and writes them back by index (new entry `put`,
+  `FlowDevice::scatter`) instead of whole fields.
+
+The results stay the same bit for bit on the CPU: 13 short runs compared
+array by array with the build before the change, with the same exit
+status (the wall model plain, with the time filter, with TSSC, heated and
+on 4 ranks; the synthetic inflow with both methods and on 4 ranks; IDDES,
+DDES with Δ_SLA, shielded σ with both lengths, DDES with Δ_SLA on 3
+ranks). The chart shows the rows of the sweep that changed by more than
+5 %: the modules of the wall model copy 1.3 cell fields per step instead
+of 22.3, the hybrid module its lengths once instead of 30 to 70 fields
+every step. The synthetic inflow copies as many bytes as before on this
+small box (29.4 fields per step: the eddies up and the inlet faces back
+weigh about what the boundary upload did); its gain is the loop over
+faces × eddies on the device.
+
+Still on the host: the wall model on several ranks (its columns cross
+rank borders; every rank updates all columns) and TSSC on a mesh where
+two columns share a cell; columns deeper than 24 cells; the first update
+of a synthetic inflow, and every update on a deforming mesh or after
+another part of the solver has uploaded the boundary velocity; the
+thermal wall model on ranks. What remains per step in these runs is the
+state copy of the transient ledger and monitors (`simplec.rs`, about 27
+fields), which is not an LES add-on.
+
+| | |
+|---|---|
+| Cases | `les_channel_wmles_re1000` (plain and with `time_filter`, `tssc`), `les_channel_wmles_heated_re1000`, `les_channel_iddes_re1000` (IDDES and with `model = "ddes"` or `"shielded-sigma"`, `length = "sla"`), `les_synthetic_inflow_box` (both methods); on ranks `les_wmles_channel_inflow_ranks`, `les_inflow_box_ranks` ([recipe 449](../recipes/gpu.md#gpu-g6-check)) |
+| Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only les:`: all 35 steps passed, before (`--binary` of main 8ca5f38) and after; kernel tests `cargo test -p foehncraft-kernels les` (3 passed); the PTX module builds with the 7 new entries and passes the R10 check (`python3 gpu/ptx-kernels/build.py`, `python3 -m tools.check.kernels`) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only les: --no-sizes` |
+| GPU run | to come (owner's machine, same card before and after) |
+| Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of main) |
 <a id="gpu-g7"></a>
 ## 445. The chemistry of the cells on the GPU: a pressure and a forcing per cell
 

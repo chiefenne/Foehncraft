@@ -2131,6 +2131,24 @@ Found in GPU plan G1b (the all-speed terms as kernel entries, #435):
 - **A zero added is not always nothing.** Adding a zero-padded array
   turns a `-0.0` coefficient into `+0.0`. Keep a host loop's
   condition (only the faces it touches) in the kernel instead of padding.
+- **`#[track_caller]` goes on the trait method too.** The book of the host
+  copies names the caller of a `FlowDevice` method. The attribute on the
+  implementation alone is not enough for a call through `dyn FlowDevice`:
+  the copy is then booked at the line of the implementation
+  (`device/kernel.rs`). Put it on the declaration in the trait as well
+  (G6, #449: the new methods of the wall model were booked there first).
+- **A sum of an empty range is −0.0.** `Iterator::sum` of `f64` starts
+  from −0.0, a kernel loop written with `let mut s = 0.0` from +0.0; a
+  sum whose terms are all −0.0 then differs in the sign bit. Start the
+  kernel's sum from −0.0 where the host uses `sum()` (G6: the average of
+  the vortex-tilting measure over a cell and its neighbours).
+- **State that lives on the device needs its own "is it current".** A
+  kernel that writes a few faces of a device buffer (the synthetic inflow
+  writes the inlet faces of the boundary velocity) relies on the rest of
+  the buffer being the host's last upload. Count the uploads of that
+  buffer and fall back to the full upload when another part of the
+  solver has uploaded in between (`Flow::ub_uploads`), and after every
+  rebuild of the solver.
 
 Found in GPU plan G8 (the copies of a spray run, #451):
 

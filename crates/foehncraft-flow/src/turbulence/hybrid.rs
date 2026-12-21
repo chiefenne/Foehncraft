@@ -28,8 +28,10 @@
 //! with Δ̃_ω = (1/√3) max_{f,f'} |l_f − l_f'|, l_f = n_ω × (x_f − x_P) over
 //! the face centroids f of the cell (the vertices in the paper), and
 //! ⟨VTM⟩ the mean of the vortex-tilting measure over the cell and its face
-//! neighbours. Δ_SLA is recomputed on the host every outer iteration from
-//! the velocity gradient.
+//! neighbours. Δ_SLA is recomputed every outer iteration from the velocity
+//! gradient, on the device (kernels `hybrid_tilting` and `hybrid_length`,
+//! GPU plan G6), as is the stress blend of `shielded-sigma`
+//! (`hybrid_blend`): no field goes through the host.
 //!
 //! Output fields: `les_region` (1 − f_d, or 1 − f̃_d of IDDES: 0 RANS, 1
 //! LES) and `hybrid_length` (Δ).
@@ -87,15 +89,6 @@ pub(crate) struct HybridDev {
     h_max: Buf,
     h_min: Buf,
     les: Buf,
-    /// h_max per cell (host).
-    h_max_host: Vec<f64>,
-    /// The face centroids of each cell relative to its centroid (SLA).
-    rel: Vec<Vec<[f64; 3]>>,
-    /// The face neighbours of each cell (SLA; on ranks also halo cells).
-    neighbours: Vec<Vec<usize>>,
-    /// The vortex-tilting measure per cell, for its halo values on ranks
-    /// (SLA, LES6).
-    vtm: Option<Buf>,
 }
 
 /// The largest and smallest face-normal distance of every cell.
@@ -143,41 +136,12 @@ impl HybridDev {
         let h_max = alloc(dev, &hi)?;
         let h_min = alloc(dev, &lo)?;
         let les = alloc(dev, &vec![0.0; nc])?;
-        let (mut rel, mut neighbours) = (Vec::new(), Vec::new());
-        if section.length == HybridLength::Sla && section.model != HybridModel::Iddes {
-            rel = vec![Vec::new(); nc];
-            neighbours = vec![Vec::new(); nc];
-            for c in 0..nc {
-                let (a, b) = (d.cell_ptr[c] as usize, d.cell_ptr[c + 1] as usize);
-                let xc = d.cell_centroid.get(c);
-                for &fc in &d.cell_faces[a..b] {
-                    let fc = foehncraft_kernels::unpack_face(fc).0;
-                    let xf = d.face_centroid.get(fc);
-                    rel[c].push([xf[0] - xc[0], xf[1] - xc[1], xf[2] - xc[2]]);
-                    if fc < d.n_interior {
-                        // (on ranks a neighbour may be a halo cell, whose
-                        // measure comes from its owner)
-                        let (p, n) = (d.owner[fc] as usize, d.neighbour[fc] as usize);
-                        neighbours[c].push(if p == c { n } else { p });
-                    }
-                }
-            }
-        }
-        let vtm = if dev.comm().is_some() && !rel.is_empty() {
-            Some(dev.alloc(nc)?)
-        } else {
-            None
-        };
         Ok(Self {
             section: section.clone(),
             delta,
             h_max,
             h_min,
             les,
-            h_max_host: hi,
-            rel,
-            neighbours,
-            vtm,
         })
     }
 
@@ -195,93 +159,23 @@ impl HybridDev {
         }
     }
 
-    fn gradient(dev: &mut dyn FlowDevice, gu: [Buf3; 3]) -> Result<Vec<[[f64; 3]; 3]>> {
-        let mut g: [[Vec<f64>; 3]; 3] = Default::default();
-        for (i, b) in gu.iter().enumerate() {
-            g[i][0] = dev.download(b.x)?;
-            g[i][1] = dev.download(b.y)?;
-            g[i][2] = dev.download(b.z)?;
-        }
-        let n = g[0][0].len();
-        Ok((0..n)
-            .map(|c| {
-                [
-                    [g[0][0][c], g[0][1][c], g[0][2][c]],
-                    [g[1][0][c], g[1][1][c], g[1][2][c]],
-                    [g[2][0][c], g[2][1][c], g[2][2][c]],
-                ]
-            })
-            .collect())
-    }
-
-    /// Δ_SLA from the velocity gradient `gu` (a no-op for the other
-    /// lengths).
+    /// Δ_SLA from the velocity gradient `gu` on the device (a no-op for
+    /// the other lengths).
     pub(crate) fn update(&self, dev: &mut dyn FlowDevice, gu: [Buf3; 3]) -> Result<()> {
-        if self.rel.is_empty() {
+        if self.section.length != HybridLength::Sla || self.section.model == HybridModel::Iddes {
             return Ok(());
         }
-        let g = Self::gradient(dev, gu)?;
-        let nc = self.rel.len();
-        let mut vtm: Vec<f64> = g.iter().take(nc).map(kh::vortex_tilting).collect();
-        // on ranks (LES6): the halo cells take the measure of their owners,
-        // so the neighbour means are bitwise those of one rank
-        if let Some(b) = self.vtm {
-            dev.upload(b, &vtm)?;
-            vtm = dev.download_with_halo(b)?;
-        }
-        let inv3 = 1.0 / 3f64.sqrt();
-        let delta: Vec<f64> = (0..nc)
-            .map(|c| {
-                let t = &g[c];
-                let om = [t[2][1] - t[1][2], t[0][2] - t[2][0], t[1][0] - t[0][1]];
-                let on = (om[0] * om[0] + om[1] * om[1] + om[2] * om[2]).sqrt();
-                if on <= 1e-300 {
-                    return self.h_max_host[c];
-                }
-                let n = [om[0] / on, om[1] / on, om[2] / on];
-                let l: Vec<[f64; 3]> = self.rel[c]
-                    .iter()
-                    .map(|r| {
-                        [
-                            n[1] * r[2] - n[2] * r[1],
-                            n[2] * r[0] - n[0] * r[2],
-                            n[0] * r[1] - n[1] * r[0],
-                        ]
-                    })
-                    .collect();
-                let mut mx = 0.0f64;
-                for (i, a) in l.iter().enumerate() {
-                    for b in &l[i + 1..] {
-                        let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-                        mx = mx.max((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt());
-                    }
-                }
-                let nb = &self.neighbours[c];
-                let mean =
-                    (vtm[c] + nb.iter().map(|&o| vtm[o]).sum::<f64>()) / (1 + nb.len()) as f64;
-                let d = inv3 * mx * kh::kelvin_helmholtz(mean);
-                if d > 0.0 { d } else { self.h_max_host[c] }
-            })
-            .collect();
-        dev.upload(self.delta, &delta)
+        dev.hybrid_length(gu, self.h_max, self.delta)
     }
 
-    /// The stress blend of `shielded-sigma`: ν_t ← (1 − f_d) ν_t + f_d ν_σ
-    /// (a no-op for DDES and IDDES).
+    /// The stress blend of `shielded-sigma` on the device: ν_t ← (1 − f_d)
+    /// ν_t + f_d ν_σ (a no-op for DDES and IDDES).
     pub(crate) fn blend(&self, dev: &mut dyn FlowDevice, gu: [Buf3; 3], nu_t: Buf) -> Result<()> {
         if self.section.model != HybridModel::ShieldedSigma {
             return Ok(());
         }
-        let g = Self::gradient(dev, gu)?;
-        let les = dev.download(self.les)?;
-        let delta = dev.download(self.delta)?;
-        let mut nt = dev.download(nu_t)?;
         let c_sigma = sgs::default_constant(sgs::SIGMA);
-        for (c, v) in nt.iter_mut().enumerate().take(les.len()) {
-            let ns = sgs::eddy_viscosity(sgs::SIGMA, c_sigma, delta[c], &g[c]);
-            *v = (1.0 - les[c]) * *v + les[c] * ns;
-        }
-        dev.upload(nu_t, &nt)
+        dev.hybrid_blend(gu, self.les, self.delta, c_sigma, nu_t)
     }
 
     /// The output fields `les_region` and `hybrid_length`.

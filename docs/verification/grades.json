@@ -1968,6 +1968,7 @@
     "G1d (all-speed total-energy source face loop on the device, #440): 49 cases bitwise as before on the CPU, 3 to 30 % fewer copies in the CPU dry run; GPU run on an RTX 2080 (2026-12-20) 29 of 29 steps both builds, 262k cavity 2.08x to 2.74x; its time terms and shock part stay on the host (K, p and T cross when they are needed); ranks, moving meshes, conjugate cases and real gases keep its host loop",
     "G2 (energy assembly on the device for gases whose c_p and k do not follow T, #442): 53 cases bitwise as before on the CPU, 5 to 51 % fewer copies in the CPU dry run; RTX 2080 run 2026-12-21 (same card before and after, gpu_before_after.py) 18 of 18 steps, cavity 262k 2.73x to 2.80x, copies 13.8 to 10.1 % of the GPU run, Sajben 6.32x to 6.43x; species mixtures, real gases, conjugate cases, porous matrices, convection walls and properties that follow T keep the host loop; the time terms and the shock part of the total-energy source stay on the host (their ledger needs exact sums of per-cell parts on the host, so moving them saves copies only with an exact sum on the device)",
     "G8, first part (the copies of a spray run, #451): 15 spray and fog cases bitwise as before on the CPU, 44 to 79 % fewer copies per step in the CPU dry run; no GPU run yet; the parcels (tracking, drag, heat, evaporation, breakup, wall interaction, collisions) run on the CPU threads beside a GPU flow, 2 to 55 % of a CPU run and more of a GPU run; the gas for each pass (12 to 16 cell fields), the evaporation mass source and whole temperature and vapour fields still cross; the mixture properties of species and energy (several hundred to 1600 cell fields per step in every run with species) are not a spray matter and stay on the host",
+    "G6 (LES add-ons on the device, #449: hybrid length and blend, synthetic inflow, wall model, thermal wall model by gather and scatter): 13 runs bitwise as before on the CPU (single rank and ranks), wall model 50.5 to 29.6 cell fields per step, heated 119.8 to 60.3, DDES with Delta_SLA 72.8 to 42.2, shielded sigma 112.4 to 42.2; the PTX module builds with the new entries; no GPU run of it yet; the wall model on several ranks, TSSC where two columns share a cell, the first update of a synthetic inflow and deforming meshes keep the host loop",
     "G8, second part (the parcel tracking kernel on the flow device, #455): sprays with sphere drag and heat exchange only; 15 cases bitwise as before on the CPU, the kernel entry has never run on a GPU; evaporation, breakup, distortion drag, dispersion, wet solids, datums and collisions keep the host tracker (so do the sprays where the parcels take most of a run); the exchange records of every pass still come to the host (28 numbers and 11 per record and parcel), with heat exchange and gas properties that follow the temperature one temperature field per pass too; ranks and moving meshes keep the host tracker"
    ],
    "range": {}
@@ -3129,6 +3130,7 @@
     "the closed-volume piston (variable density, stage 7c) neither restarts nor runs on ranks: the variable density has no restart yet",
     "turbulence models and passive scalars run on the moving mesh but are not checked against a reference; the GPU backend has a Colab check (tools/notebooks/motion_colab.ipynb) that has not been run on a GPU yet",
     "the cooled piston has no reference data (no heat-transfer correlation compared yet)",
+    "the work of p₀ on the moving walls (first law of the internal energy, PR 453) is booked for a closed volume of the low-Mach form on one rank; on ranks the summary keeps the enthalpy form with V dp₀/dt inside the heat sources, and an open domain on a deforming mesh carries the work of p₀ in the enthalpy of its open boundaries (no wall row)",
     "walls that accelerate: a volume-of-fluid case and a two-fluid case keep the zero normal pressure gradient at such a wall (their pressure force is built another way, D293, D352); the centripetal part at a curved wall that turns in its own surface is not included; the Gauss pressure gradient extrapolates the wall pressure with the cell gradient and has no such row",
     "over a closed cycle of the piston box (one revolution, 200 steps, 12 layers) the kinetic-energy book reports BAL003 at 1.3 % of the small net work (-1.3e-6 J; 0.8 % with half the time step, 0.5 % with twice the layers)"
    ],
@@ -3584,7 +3586,7 @@
    "gaps": [
     "the 32^3 runs reach the peak early (t 6.3 instead of 9) for sigma, Vreman and AMD; 64^3 sigma peaks at 0.0102 at t 5.5 and does not reproduce the DNS peak time; 128^3 waits for faster hardware",
     "the subgrid heat and scalar flux is a gradient diffusion at the turbulent Prandtl/Schmidt number of the scalar (0.85 default) with molecular walls; only smoke-checked (heat balance closes to 2e-9), no heated-channel check against DNS; species are still refused",
-    "the models run in device kernels (LES6) but have not run on a GPU yet (no GPU in the cloud checks); the wall model brings nu_sgs to the host; the dynamic procedure is the row les.dynamic",
+    "the models run in device kernels (LES6) but have not run on a GPU yet (no GPU in the cloud checks); the wall model brings nu_sgs to the host only on several ranks (GPU plan G6, #449); the dynamic procedure is the row les.dynamic",
     "checked on uniform hex meshes; on polyhedra only in the T-junction show case (no reference data)"
    ],
    "range": {}
@@ -3622,12 +3624,11 @@
    "title": "Hybrid RANS-LES on k-omega SST: DDES, IDDES, shear-layer-adapted length, shielded-sigma stress blend (LES3)",
    "grade": "partial",
    "why": [
-    "no exact or manufactured solution",
     "gaps written"
    ],
    "gaps": [
     "shielded-sigma has smoke runs only, no separated flow; the grey-area case is one coarse mesh (3 to 9 times coarser than published DDES of steps, walls at y+ 2 to 7 with the automatic wall treatment), the modelled part of the shear stress is not in the statistics, and the full runs (about 1.5 h each) are not part of CI",
-    "Delta_SLA and the shielded blend are computed on the host every outer iteration (on ranks bitwise since LES6); not on a GPU",
+    "Delta_SLA and the shielded blend are kernel entries since GPU plan G6 (#449; bitwise the host loop on the CPU, one rank and ranks); the GPU run of these entries is still to come",
     "no synthetic turbulence at a RANS-LES interface"
    ],
    "range": {}
@@ -3643,7 +3644,7 @@
     "the jet show case is judged against the far field of round jets (x/D > 30) in a box that ends at 20 D: decay and spreading 12 % slow; no measured square jet as the reference, no study of the inflow intensity or length scale; the full run is not part of CI (only the short run)",
     "the divergence-free method is our own vector-potential construction; the anisotropic DFSEM of Poletto, Craft & Revell (2013) is not built (its divergence-free property holds for isotropic stresses only in our form)",
     "uniform Reynolds stresses and length scale over the inlet: no profiles from a table or a RANS solution yet",
-    "no check of the development length behind the inlet against a channel or boundary-layer reference; no mapping from a periodic precursor run; the fluctuations are computed on the host every step (on ranks since LES6), not on a GPU"
+    "no check of the development length behind the inlet against a channel or boundary-layer reference; no mapping from a periodic precursor run; the fluctuations are summed per inlet face in a kernel entry since GPU plan G6 (#449; the eddies move and are redrawn on the host, the first update and deforming meshes use the host loop); the GPU run of the entry is still to come"
    ],
    "range": {}
   },
@@ -3656,7 +3657,7 @@
    ],
    "gaps": [
     "TSSC is our form after Liu, Xu & Huang (2024) (per-column running averages, a linear total stress), not their exact procedure",
-    "the columns walk through opposite faces (hexahedra, prisms); computed on the host (on ranks every rank updates all columns), not on the GPU; the filter and TSSC averages start again after a restart (one rank and ranks); on ranks not with a sliding or deforming mesh (stops with a message after the first rebuild)",
+    "the columns walk through opposite faces (hexahedra, prisms); on one rank a kernel entry per wall face since GPU plan G6 (#449; columns of at most 24 cells, TSSC only where no cell belongs to two columns; the GPU run is still to come), on ranks computed on the host (every rank updates all columns); the filter and TSSC averages start again after a restart (one rank and ranks); on ranks not with a sliding or deforming mesh (stops with a message after the first rebuild)",
     "checked on the plane channel only; no separated flow"
    ],
    "range": {}

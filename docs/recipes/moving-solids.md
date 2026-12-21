@@ -13,6 +13,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 421 | [Burn hydrogen in a vented container: the flame-speed deflagration and a plate with its spring's mass](#relief-valve-deflagration) |
 | 424 | [Move a relief plate on a block grid: one topology, the smoother during the run, sliding walls](#relief-valve-block-mesh) |
 | 430 | [Run a body that moves the mesh on a GPU, and see where the time goes](#relief-valve-gpu) |
+| 453 | [Read the work of a piston and the internal energy in the first law of a closed gas](#piston-first-law) |
 
 ---
 
@@ -771,3 +772,69 @@ python3 -m tools.plot.relief_valve_gpu docs/figures/gallery target/motion-gpu-ch
 ```
 
 Gallery: [430](../gallery/moving-solids.md#relief-valve-gpu).
+
+---
+
+<a id="piston-first-law"></a>
+## 453. Read the work of a piston and the internal energy in the first law of a closed gas
+
+**Nothing to switch on.** A transient case with the low-Mach closed volume
+(`[energy] density = "variable"`, `thermodynamic_pressure =
+"closed-volume"`, the pressure work on by default) gets the table of the
+internal energy in every time step, with or without `[mesh_motion]`:
+
+```toml
+[energy]
+initial = 300.0
+density = "variable"
+thermodynamic_pressure = "closed-volume"
+
+[output]
+history_every = 1     # every step a row of balance.csv; the run table sums the steps
+```
+
+**What the table says.** The log, `flow.md` and `result.json`
+(`solves[].balance.first_law`, a step in W, and `first_law_run`, the run
+in J) hold for the domain:
+
+| Group | Rows |
+|---|---|
+| E_in, E_out | conduction and enthalpy through the boundaries, kinetic energy convected |
+| E_source | `heat sources` (q''' of the case, without V dp₀/dt), reactions, radiation |
+| E_work | `work on the moving wall` per moving boundary (the work of p₀), `pressure work` (of the kinetic energy) |
+| dE/dt | `enthalpy`, `pressure, −p₀ V`, `kinetic energy` |
+| inside | `of the heat sources: pressure work V dp₀/dt` (what the energy equation holds) |
+
+The table is marked `internal_energy = true`. The parts are exact for
+the time scheme: the work of a boundary is computed from the volumes its
+faces sweep and from p₀ of the old levels, so the table closes like the
+heat balance. A wall that only slides in its plane does no work.
+
+**Check the work against a closed form.** For a slow adiabatic compression
+of an ideal gas the run's E_work is (p₂V₂ − p₁V₁)/(γ − 1). One command
+runs the piston of [recipe 296](#deforming-mesh) and judges it:
+
+```sh
+python3 tools/check/piston_first_law.py
+```
+
+or read the table of a run yourself:
+
+```python
+import json
+s = json.load(open("output/adiabatic/result.json"))["solves"][0]
+run = s["balance"]["first_law_run"][0]
+work = sum(r["value"] for r in run["rows"] if r["name"] == "work on the moving wall")
+print(run["internal_energy"], work, run["storage"], run["balance"])
+```
+
+**Where it does not apply.** The all-speed form (`density =
+"compressible"`) has its own table of the total energy, with the same row
+name ([recipe 397j](energy.md#all-speed-moving-mesh)). An open domain on a
+deforming mesh keeps the enthalpy table: there the work of p₀ is part of
+the enthalpy that the open boundaries carry. On ranks the closed volume
+keeps the enthalpy table too, with V dp₀/dt inside `heat sources`. In
+`balance.csv` the columns `E_source`, `E_work` and `dE_dt` of a closed
+volume follow this table.
+
+Gallery: [453](../gallery/moving-solids.md#piston-first-law).
