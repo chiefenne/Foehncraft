@@ -382,6 +382,8 @@ struct MultigridSetups {
     seconds: f64,
     full: usize,
     refreshed: usize,
+    /// Per slot: the setups and their seconds (D498 stage C).
+    slots: Vec<super::MultigridSlot>,
 }
 
 impl MultigridSetups {
@@ -409,6 +411,24 @@ impl MultigridSetups {
             self.refreshed += 1;
         } else {
             self.full += 1;
+        }
+        let at = match self.slots.iter().position(|b| b.slot == self.slot) {
+            Some(at) => at,
+            None => {
+                self.slots.push(super::MultigridSlot {
+                    slot: self.slot,
+                    ..Default::default()
+                });
+                self.slots.len() - 1
+            }
+        };
+        let b = &mut self.slots[at];
+        if refreshed {
+            b.refreshed += 1;
+            b.refresh_seconds += seconds;
+        } else {
+            b.full += 1;
+            b.full_seconds += seconds;
         }
     }
 }
@@ -1257,9 +1277,12 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         if self.x.on_ranks() {
             return Ok(None);
         }
-        let n = job.input.len() / pt::IN;
-        let records = job.records.min(pt::MAX_RECORDS);
-        let stride = pt::OUT + records * pt::EX;
+        let shape = pt::Shape {
+            records: job.shape.records.min(pt::MAX_RECORDS),
+            eddies: job.shape.eddies,
+        };
+        let n = job.input.len() / shape.input();
+        let stride = shape.output();
         if n == 0 {
             return Ok(Some(Vec::new()));
         }
@@ -1349,7 +1372,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         }
         let t = std::time::Instant::now();
         let mut up = 0;
-        let ((bi, ci), (bo, _)) = self.scratch_pair(n * pt::IN, n * stride)?;
+        let ((bi, ci), (bo, _)) = self.scratch_pair(n * shape.input(), n * stride)?;
         let mut packed = vec![0.0; ci];
         packed[..job.input.len()].copy_from_slice(job.input);
         self.x.upload(bi, &packed)?;
@@ -1418,6 +1441,8 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             t: t_raw,
             cp: heat(pm.gas[2]),
             k: heat(pm.gas[3]),
+            tke: job.turbulence.map_or(Raw::EMPTY, |t| self.r(t.0)),
+            second: job.turbulence.map_or(Raw::EMPTY, |t| self.r(t.1)),
             input: self.r(bi),
             output: self.r(bo),
             rho0: job.rho0,
@@ -1428,12 +1453,15 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             max_reynolds_change: job.cfg.max_reynolds_change,
             max_courant: job.cfg.max_courant,
             max_substeps: job.cfg.max_substeps,
+            max_eddies: job.cfg.max_eddies,
             n_cells: nc as u64,
             n_faces: nf as u64,
             periodic_start: job.mesh.walk.periodic_start as u64,
             step_limit: job.mesh.step_limit,
-            records: records as u32,
+            records: shape.records as u32,
             two_way: u32::from(job.cfg.two_way),
+            eddies: shape.eddies as u32,
+            epsilon: u32::from(job.turbulence.is_some_and(|t| t.2)),
         };
         self.x.launch_heavy::<e::ParcelTrack>(n, &a)?;
         // (the time of the kernel is not a copy)
@@ -3798,6 +3826,9 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
     }
 
     fn amg_setup(&mut self, val: Buf, s: &AmgSettings) -> Result<()> {
+        // the work queued before is not the setup's (on a GPU the first
+        // read of the setup would wait for it and book it here)
+        self.x.sync()?;
         let t = std::time::Instant::now();
         let plan = self.multigrid.plan();
         let r = self.x.amg_setup(val, s, false, plan);
@@ -3813,6 +3844,9 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         symmetric_part: bool,
     ) -> Result<()> {
         self.amg_select(slot)?;
+        // the work queued before is not the setup's (on a GPU the first
+        // read of the setup would wait for it and book it here)
+        self.x.sync()?;
         let t = std::time::Instant::now();
         let plan = self.multigrid.plan();
         let r = self.x.amg_setup(val, s, symmetric_part, plan);
@@ -3827,6 +3861,9 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
 
     fn reduction_setup_slot(&mut self, slot: usize, val: Buf, s: &ReductionSettings) -> Result<()> {
         self.amg_select(slot)?;
+        // the work queued before is not the setup's (on a GPU the first
+        // read of the setup would wait for it and book it here)
+        self.x.sync()?;
         let t = std::time::Instant::now();
         let plan = self.multigrid.plan();
         let r = self.x.reduction_setup(val, s, plan);
@@ -3840,6 +3877,12 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
 
     fn multigrid_setup_seconds(&self) -> f64 {
         self.multigrid.seconds
+    }
+
+    fn multigrid_slots(&self) -> Vec<super::MultigridSlot> {
+        let mut v = self.multigrid.slots.clone();
+        v.sort_by_key(|b| b.slot);
+        v
     }
 
     fn multigrid_setup_counts(&self) -> (usize, usize, usize) {
@@ -3857,11 +3900,13 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         let plans = self.multigrid.plans.iter().enumerate();
         plans
             .filter_map(|(slot, p)| {
-                let (seed, matrix) = p.as_ref()?.seed();
+                let p = p.as_ref()?;
+                let (seed, matrix) = p.seed();
                 Some(SlotSeed {
                     slot,
                     seed,
                     matrix: matrix.clone(),
+                    partials: p.partials().to_vec(),
                 })
             })
             .collect()
@@ -3877,7 +3922,11 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             if plans.len() <= s.slot {
                 plans.resize_with(s.slot + 1, || None);
             }
-            plans[s.slot] = Some(Plan::from_seed(&s.seed, s.matrix.clone())?);
+            plans[s.slot] = Some(Plan::from_seed_with(
+                &s.seed,
+                s.matrix.clone(),
+                &s.partials,
+            )?);
         }
         Ok(())
     }

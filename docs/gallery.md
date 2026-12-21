@@ -12,7 +12,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 
 | Page | What it covers | Examples |
 |---|---|---|
-| [Kernel benchmarks and GPU runs](gallery/benchmarks.md) | gate G1 on CPUs and GPUs, on box, polyhedral and tetrahedral meshes, and the flow loop on a GPU | 1, 2, 7, 16, 393b, 416, 418, 423, 431, 434, 435, 438, 440, 442, 444, 447, 446, 449, 445, 451, 455 |
+| [Kernel benchmarks and GPU runs](gallery/benchmarks.md) | gate G1 on CPUs and GPUs, on box, polyhedral and tetrahedral meshes, and the flow loop on a GPU | 1, 2, 7, 16, 393b, 416, 418, 423, 431, 434, 435, 438, 440, 442, 448, 457, 444, 447, 446, 449, 445, 451, 455, 460 |
 | [Meshes](gallery/meshes.md) | the built-in test mesher in 2D and 3D, partitioning, the Gmsh, SU2, OpenFOAM, CGNS, Fluent `.msh` and VTK readers, flow on poor Gmsh meshes with remediation, the operator exactness check, the canonical local mesh and exact reductions over ranks | 3, 4, 5, 6, 26, 127, 129, 134, 138, 189, 200, 219, 230, 231, 234, 244, 262, 279, 290, 301, 303, 304, 305 |
 | [Scalar transport and the pressure solver](gallery/scalar-pressure.md) | convection–diffusion order of accuracy, convection schemes and limiters, the pressure multigrid | 8, 9, 10, 11 |
 | [Incompressible flow](gallery/flow.md) | steady and transient laminar verification and benchmarks (cavity, Poiseuille, Taylor–Green, cylinder, time-step control), the coupled algorithm and its multigrids, heat transfer in turbulent flow, rotating machinery (moving reference frame, sliding mesh, stirred vessels, several rotors) and the T-junction mixing study | 12, 13, 14, 15, 20, 78, 80, 81, 83, 85, 86, 87, 94, 95, 96, 98, 99, 100, 101, 102, 225, 103, 196 |
@@ -29,7 +29,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Moving meshes and solids](gallery/moving-solids.md) | meshes whose nodes move in time: the deforming mesh with swept volumes, a piston compressing a closed gas volume, free-stream preservation (stage MS0, L22) | 296, 307, 417, 419, 421, 424, 430, 453 |
 | [Large-eddy simulation](gallery/les.md) | the numerics of scale-resolving simulation: kinetic-energy-preserving convection, the transient Rhie–Chow form, the ledger as the measure of numerical dissipation | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p |
 | [Species and reacting flows](gallery/species.md) | species transport of ideal-gas mixtures on the variable density: mixture properties from kinetic theory, the closure species, the element ledger (steam furnace path, SF1) | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406t, 406u |
-| [Fog in the gas](gallery/fog.md) | water droplets that nucleate and grow in a supersaturated gas, carried by the moments of their sizes (QMOM): fog where warm humid gas mixes with cold air | 390d, 407x, 407y, 407z |
+| [Fog in the gas](gallery/fog.md) | water droplets that nucleate and grow in a supersaturated gas, carried by the moments of their sizes (QMOM): fog where warm humid gas mixes with cold air | 390d, 407x, 407y, 407z, 450 |
 | [Water and steam circuits](gallery/circuits.md) | one-dimensional water and steam tube circuits of a boiler on IAPWS-IF97: flow boiling in an evaporator tube, the natural circulation of a drum loop, two-phase pressure drop, wall temperatures and the CHF margin (steam furnace path, SF7b); the circuit behind the walls of a 3D flow, coupled implicitly (SF7c) | 312, 356 |
 | [Expressions and materials](gallery/properties.md) | boundary values, body forces and viscosities as expressions, the material database, regions, walls with a mass flux | 23, 277 |
 | [Python](gallery/python.md) | cases built, run and studied from Python: expressions with Python operators, callbacks, study tables | 24, 388a, 388c |
@@ -304,11 +304,15 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="gpu-g7"></a>445 | [The chemistry of the cells on the GPU: a pressure and a forcing per cell](gallery/benchmarks.md#gpu-g7) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
 | <a id="gpu-g3"></a>446 | [Moving meshes on the device: the all-speed terms and no kernel reload](gallery/benchmarks.md#gpu-g3) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
 | <a id="gpu-g5"></a>447 | [Coupled radiation on the device](gallery/benchmarks.md#gpu-g5) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
+| <a id="gpu-multigrid-staged"></a>448 | [The multigrid full setup on the GPU, kept structure](gallery/benchmarks.md#gpu-multigrid-staged) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
 | <a id="gpu-g6"></a>449 | [The LES add-ons on the device](gallery/benchmarks.md#gpu-g6) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
+| <a id="fog-compressible"></a>450 | [Wet steam and humid air condensing in a supersonic nozzle](gallery/fog.md#fog-compressible) | [Fog in the gas](gallery/fog.md) |
 | <a id="gpu-g8"></a>451 | [The copies of a spray run: gas for the parcels, values at spray cells](gallery/benchmarks.md#gpu-g8) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
 | <a id="piston-first-law"></a>453 | [The work of a piston in the first law of a closed gas: internal energy, heat to the walls and the open p–V loop](gallery/moving-solids.md#piston-first-law) | [Moving meshes and solids](gallery/moving-solids.md) |
 | <a id="two-fluid-cavitation-thermal"></a>454 | [Thermal cavitation in liquid hydrogen and nitrogen on Hord's ogive](gallery/multiphase.md#two-fluid-cavitation-thermal) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="gpu-g8-parcels"></a>455 | [The parcels of a spray tracked by a kernel on the flow device](gallery/benchmarks.md#gpu-g8-parcels) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
+| <a id="gpu-g5-emission"></a>457 | [Bundles emitted on the device](gallery/benchmarks.md#gpu-g5-emission) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
+| <a id="gpu-g8-dispersion"></a>460 | [Turbulent dispersion of the parcels in the kernel on the flow device](gallery/benchmarks.md#gpu-g8-dispersion) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
 | <a id="les-numerics"></a>479a | [Where the kinetic energy goes in an inviscid vortex](gallery/les.md#les-numerics) | [Large-eddy simulation](gallery/les.md) |
 | <a id="les-subgrid"></a>479b | [Four subgrid models on the Taylor–Green vortex at Re 1 600](gallery/les.md#les-subgrid) | [Large-eddy simulation](gallery/les.md) |
 | <a id="les-statistics"></a>479c | [A wall-resolved channel LES and its statistics over the homogeneous planes](gallery/les.md#les-statistics) | [Large-eddy simulation](gallery/les.md) |

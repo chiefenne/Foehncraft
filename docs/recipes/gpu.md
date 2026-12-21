@@ -17,6 +17,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 438 | [Compare a GPU run before and after a change on one card](#gpu-g1c-check) |
 | 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
 | 442 | [Check the energy assembly on the GPU: same bits, fewer copies](#gpu-g2-check) |
+| 448 | [Check the multigrid full setup on the GPU: before and after, device = host](#gpu-multigrid-staged-check) |
 | 457 | [Compare the emission of the radiation bundles on the device and on the host](#gpu-g5-emission-check) |
 | 444 | [Run a porous matrix of its own temperature or a turned periodic pair on the GPU](#gpu-g9-check) |
 | 447 | [Run coupled radiation on the GPU, and check it: same bits, time of the calls](#gpu-g5-check) |
@@ -25,6 +26,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 445 | [Run stiff chemistry on the GPU: all-speed reactors and balanced splitting](#gpu-g7-check) |
 | 451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](#gpu-g8-check) |
 | 455 | [Check the parcel kernel of a spray: same bits as the host tracker, the parcels on the device](#gpu-g8-parcels-check) |
+| 460 | [Check the dispersion of the parcels in the kernel: same bits, the eddies on the device](#gpu-g8-dispersion-check) |
 
 ---
 
@@ -554,6 +556,58 @@ conjugate regions, porous matrices, a species mixture, a real gas,
 convection walls or properties that follow T keeps the host loop of the
 energy assembly.
 
+[↑ back to top](#gpu-runs)
+
+---
+
+<a id="gpu-multigrid-staged-check"></a>
+## 448. Check the multigrid full setup on the GPU: before and after, device = host
+
+Since #448 a full multigrid setup on `--backend cuda` or `hip` runs
+staged (D498 stage C,
+[gallery 448](../gallery/benchmarks.md#gpu-multigrid-staged)): the host
+finds the structure of each level, the device computes its values, and a
+refresh that drifts on a coarse level rebuilds only the levels below it.
+Nothing changes in a case file or on the CPU. Two environment variables
+switch it for a comparison:
+
+| Variable | Effect on a GPU run |
+|---|---|
+| `FOEHNCRAFT_MULTIGRID_SETUP_ON_HOST=1` | full setups on the host as in stage B (no partial rebuilds) |
+| `FOEHNCRAFT_MULTIGRID_REFRESH_ON_HOST=1` | the same staged setups and refreshes, run by the host loops: same bits as the device |
+
+The run report gives the setup seconds per equation (the same numbers are
+in `flow.json` under `timings.multigrid_slots`).
+
+The whole check, on a Linux machine with an NVIDIA GPU (on several GPUs
+pick one by its UUID):
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for every run
+python3 tools/check/gpu_multigrid_staged.py --gpu
+```
+
+Without a GPU of your own: open
+[`tools/notebooks/gpu_multigrid_staged_colab.ipynb`](https://colab.research.google.com/github/chiefenne/Foehncraft/blob/main/tools/notebooks/gpu_multigrid_staged_colab.ipynb)
+in Google Colab, choose a T4 runtime and run all cells (about 60 to 90
+minutes); it runs the check with `--gpu --no-cpu` (`--no-cpu` leaves out
+the CPU runs of the three cases).
+
+It builds the kernels (R10), this checkout and the commit where the branch
+leaves main, runs the multigrid tests, then the cavity, the cylinder and
+the heat pipe (60 iterations) on the CPU (cylinder and heat pipe must be
+bit for bit those of main) and four times on the GPU: before (main),
+after (staged), stage B setups in this binary, and the staged setups by
+the host loops, which must give the files of the device run bit for bit.
+The "after" line prints the setup seconds and ns per cell before and
+after, the inner iterations (at most 10 % more), the setup per equation
+and the targets. The heat pipe also runs to convergence (outer iterations
+within 10 %, thermal resistance within 0.5 %), two restarts on the GPU
+must continue bit for bit, and with Nsight Systems installed (`nsys`) the
+heat pipe runs once under it for stage D (summary in
+`target/gpu-multigrid-staged-check/nsys/`, otherwise noted `SKIP`). It
+ends with `ALL N STEPS PASSED`; `--only WORDS` reruns chosen steps.
 <a id="gpu-g9-check"></a>
 ## 444. Run a porous matrix of its own temperature or a turned periodic pair on the GPU
 
@@ -866,5 +920,58 @@ device sends packed parcel results where gas fields came to the host
 before; on a small mesh with many parcels these can be more numbers, so
 such a row passes when its copies are fewer or take no larger share of
 the run.
+
+[↑ back to top](#gpu-runs)
+
+<a id="gpu-g8-dispersion-check"></a>
+
+## 460. Check the dispersion of the parcels in the kernel: same bits, the eddies on the device
+
+A spray with `dispersion = "eddy-lifetime"` and sphere drag (no
+evaporation, breakup, wet solids or datum surfaces) is tracked by the
+kernel on the flow device, eddies included
+([gallery 460](../gallery/benchmarks.md#gpu-g8-dispersion)). The run-time
+table of `spray_dispersion` shows it:
+
+```
+foehn flow examples/cases/flow/spray_dispersion.toml --set time.steps=60
+parcel tracks by the kernel: 56742 of 56742 (56742 on the flow device)
+```
+
+The host draws the normal numbers of the eddies and sends them with the
+parcels, so the fields are those of the host tracker bit for bit; compare
+with `FOEHN_HOST_PARCELS=1` in the environment
+(`python3 -m tools.check.compare_runs A B`).
+
+The kernel against the host tracker, parcel by parcel, with and without
+dispersion (the last line counts the tracks, the eddies and the eddies
+held at the limit of a pass):
+
+```
+cargo test --release -p foehncraft-particles --test kernel_tracker -- --nocapture
+```
+
+The copies and the device tracks of the dispersion case (its third
+part):
+
+```
+cargo test --release -p foehncraft-flow --test flow2 host_transfers
+```
+
+The dispersion rows of the sweep as a dry run on any machine (the model
+at 4500 cells and the size row at 162k cells):
+
+```
+python3 tools/check/gpu_sweep.py --cpu-only --only dispersion
+```
+
+On a machine with an NVIDIA GPU, one card, before and after
+([recipe 455](#gpu-g8-parcels-check)):
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only sprays
+```
 
 [↑ back to top](#gpu-runs)

@@ -165,9 +165,10 @@ pub struct MultigridSeeds {
 impl MultigridSeeds {
     /// Bytes held (for the memory estimate of snapshots).
     pub fn bytes(&self) -> usize {
+        let csr =
+            |m: &foehncraft_fv::amg::Csr| 8 * (m.row_ptr.len() + m.val.len()) + 4 * m.col.len();
         let a = |s: &foehncraft_fv::amg::SlotSeed| {
-            let m = &s.matrix;
-            8 * (m.row_ptr.len() + m.val.len()) + 4 * m.col.len()
+            csr(&s.matrix) + s.partials.iter().map(|p| csr(&p.1)).sum::<usize>()
         };
         self.flow.iter().chain(&self.energy).map(a).sum()
     }
@@ -416,29 +417,67 @@ mod io {
             .to_owned())
     }
 
-    /// The refresh plans of the multigrid slots (D498).
+    /// The refresh plans of the multigrid slots (D498): per slot the matrix
+    /// of the full setup (`multigrid_<d>_<slot>_ptr/col/val`) and the
+    /// settings (`multigrid_seeds`, a JSON list); for a plan set up in
+    /// stages also the operators of its partial rebuilds
+    /// (`multigrid_<d>_<slot>_p<k>_*`, listed with their levels in
+    /// `multigrid_partials`).
     fn write_seeds(g: &h5::File, m: &MultigridSeeds) -> Result<()> {
         let mut list = Vec::new();
+        let mut partials = Vec::new();
         for (d, seeds) in [&m.flow, &m.energy].into_iter().enumerate() {
             for s in seeds {
                 let a = &s.matrix;
                 let n = format!("multigrid_{d}_{}", s.slot);
-                let ptr: Vec<u64> = a.row_ptr.iter().map(|&x| x as u64).collect();
-                let col: Vec<u64> = a.col.iter().map(|&x| u64::from(x)).collect();
-                ds_u64(g, &format!("{n}_ptr"), &ptr)?;
-                ds_u64(g, &format!("{n}_col"), &col)?;
-                ds(g, &format!("{n}_val"), &a.val)?;
+                put_csr(g, &n, a)?;
                 list.push((d, s.slot, a.n_cols, s.seed.clone()));
+                for (k, (level, a_l)) in s.partials.iter().enumerate() {
+                    put_csr(g, &format!("{n}_p{k}"), a_l)?;
+                    partials.push((d, s.slot, k, *level, a_l.n_cols));
+                }
             }
         }
-        if !list.is_empty() {
-            let b = serde_json::to_vec(&list)?;
-            g.new_dataset::<u8>()
-                .shape([b.len()])
-                .create("multigrid_seeds")?
-                .write_raw(&b)?;
+        for (name, b) in [
+            ("multigrid_seeds", serde_json::to_vec(&list)?),
+            ("multigrid_partials", serde_json::to_vec(&partials)?),
+        ] {
+            if (name == "multigrid_seeds" && !list.is_empty()) || !partials.is_empty() {
+                g.new_dataset::<u8>()
+                    .shape([b.len()])
+                    .create(name)?
+                    .write_raw(&b)?;
+            }
         }
         Ok(())
+    }
+
+    fn put_csr(g: &h5::File, n: &str, a: &foehncraft_fv::amg::Csr) -> Result<()> {
+        let ptr: Vec<u64> = a.row_ptr.iter().map(|&x| x as u64).collect();
+        let col: Vec<u64> = a.col.iter().map(|&x| u64::from(x)).collect();
+        ds_u64(g, &format!("{n}_ptr"), &ptr)?;
+        ds_u64(g, &format!("{n}_col"), &col)?;
+        ds(g, &format!("{n}_val"), &a.val)
+    }
+
+    fn get_csr(g: &h5::File, n: &str, n_cols: usize) -> Result<foehncraft_fv::amg::Csr> {
+        let u = |x: &str| -> Result<Vec<u64>> {
+            Ok(g.dataset(&format!("{n}_{x}"))
+                .with_context(|| format!("restart file: dataset `{n}_{x}`"))?
+                .read_raw::<u64>()?)
+        };
+        let row_ptr: Vec<usize> = u("ptr")?.into_iter().map(|x| x as usize).collect();
+        let col = u("col")?
+            .into_iter()
+            .map(u32::try_from)
+            .collect::<Result<Vec<u32>, _>>()?;
+        Ok(foehncraft_fv::amg::Csr {
+            n_rows: row_ptr.len().saturating_sub(1),
+            n_cols,
+            row_ptr,
+            col,
+            val: rd(g, &format!("{n}_val"))?,
+        })
     }
 
     fn read_seeds(g: &h5::File) -> Result<MultigridSeeds> {
@@ -449,26 +488,26 @@ mod io {
         let b = g.dataset("multigrid_seeds")?.read_raw::<u8>()?;
         let list: Vec<(usize, usize, usize, foehncraft_fv::amg::Seed)> =
             serde_json::from_slice(&b).context("restart file: `multigrid_seeds`")?;
+        let partials: Vec<(usize, usize, usize, usize, usize)> =
+            if g.link_exists("multigrid_partials") {
+                let b = g.dataset("multigrid_partials")?.read_raw::<u8>()?;
+                serde_json::from_slice(&b).context("restart file: `multigrid_partials`")?
+            } else {
+                Vec::new()
+            };
         for (d, slot, n_cols, seed) in list {
             let n = format!("multigrid_{d}_{slot}");
-            let u = |x: &str| -> Result<Vec<u64>> {
-                Ok(g.dataset(&format!("{n}_{x}"))
-                    .with_context(|| format!("restart file: dataset `{n}_{x}`"))?
-                    .read_raw::<u64>()?)
+            let matrix = get_csr(g, &n, n_cols)?;
+            let mut parts = Vec::new();
+            for &(_, _, k, level, nc) in partials.iter().filter(|p| p.0 == d && p.1 == slot) {
+                parts.push((level, get_csr(g, &format!("{n}_p{k}"), nc)?));
+            }
+            let s = foehncraft_fv::amg::SlotSeed {
+                slot,
+                seed,
+                matrix,
+                partials: parts,
             };
-            let row_ptr: Vec<usize> = u("ptr")?.into_iter().map(|x| x as usize).collect();
-            let col = u("col")?
-                .into_iter()
-                .map(u32::try_from)
-                .collect::<Result<Vec<u32>, _>>()?;
-            let matrix = foehncraft_fv::amg::Csr {
-                n_rows: row_ptr.len().saturating_sub(1),
-                n_cols,
-                row_ptr,
-                col,
-                val: rd(g, &format!("{n}_val"))?,
-            };
-            let s = foehncraft_fv::amg::SlotSeed { slot, seed, matrix };
             match d {
                 0 => m.flow.push(s),
                 1 => m.energy.push(s),

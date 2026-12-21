@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**262 features: 51 verified, 210 partial, 1 unverified.**
+**263 features: 51 verified, 211 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -46,6 +46,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Linear solvers | [Reduction multigrid for momentum and turbulence](#linear-reduction-multigrid) | partial |
 | Linear solvers | [Multigrid value refresh: keep the structure of a hierarchy, recompute its values (D498 stage A)](#linear-multigrid-refresh) | partial |
 | Linear solvers | [Multigrid value refresh on kernel entries: on the GPU the matrix stays on the device (D498 stage B)](#linear-multigrid-refresh-kernels) | partial |
+| Linear solvers | [Multigrid full setup on the GPU, kept structure: values on the device, partial rebuilds (D498 stage C)](#linear-multigrid-staged-setup) | partial |
 | Linear solvers | [BiCGStab](#linear-bicgstab) | partial |
 | Pressure–velocity coupling | [SIMPLEC and SIMPLE, steady](#coupling-simplec) | verified |
 | Pressure–velocity coupling | [Coupled pressure–velocity algorithm with pseudo-time steps](#coupling-coupled) | partial |
@@ -620,6 +621,26 @@ Gaps:
 Notes:
 
 - a change of where the preconditioner is built, not of the discrete equations: checked by giving the bits of the host refresh
+
+<a id="linear-multigrid-staged-setup"></a>
+
+### Multigrid full setup on the GPU, kept structure: values on the device, partial rebuilds (D498 stage C)
+
+**partial** (no exact or manufactured solution; gaps written) · id `linear.multigrid-staged-setup` · switch `--backend cuda or hip (FOEHNCRAFT_MULTIGRID_SETUP_ON_HOST=1 restores stage B)` · decisions D498
+
+- consistency: [`staged_full_setup_is_the_full_setup`](../../crates/foehncraft-fv/src/amg/refresh.rs): a staged full setup gives the structure of the host setup and its values and λ_max within 1e-9 relative, for smoothed and plain aggregation and the reduction multigrid; its seed replays it bit for bit
+- consistency: [`staged_full_setup_on_any_threads`](../../crates/foehncraft-fv/src/amg/refresh.rs): the same bits on any thread count
+- consistency: [`partial_rebuild_keeps_the_levels_above`](../../crates/foehncraft-fv/src/amg/refresh.rs): a refresh that drifts below the finest level keeps the levels above and rebuilds the rest; the seed with its partial rebuilds replays it
+- consistency: [`staged_setup_on_a_device_is_the_host_one`](../../crates/foehncraft-fv/tests/multigrid_device_refresh.rs): staged setup and refresh or partial rebuild through the device path give bitwise the same on the host loops
+
+Gaps:
+
+- the GPU path (CUDA) is checked only by the maintainer's run of tools/check/gpu_multigrid_staged.py --gpu (Colab Tesla T4 2026-12-21: all 31 steps passed, device = host loops bit for bit, GPU restarts bit for bit); CI has no GPU, no RTX 2080 run yet, and the HIP path is built but no AMD GPU has run it
+- the structure (strength, greedy aggregation, symbolic products) stays on the host: the cavity target of 200 ns per cell and iteration needs a device aggregation, which changes the CPU hierarchy
+
+Notes:
+
+- a change of where the preconditioner is built, not of the discrete equations: CPU runs keep the bits of main
 
 <a id="linear-bicgstab"></a>
 
@@ -1773,13 +1794,15 @@ Gaps:
 - consistency: [`cht_honeycomb_channel_radiation`](../../examples/cases/flow/cht_honeycomb_channel_radiation.toml): RA1: a honeycomb store quarter channel charged for 20 minutes (frozen-flow march), transparent air between ceramic walls, openings black at 1073 K and 300 K: the heat balance of every step closes to 10⁻¹², 248 radiation calls with 2.5 million bundles; against the same case on a fixed dense schedule (own reference, 193 times the bundles) the controlled run agrees to 1.3 K in the outlet air and 2.2 K in the ceramic, radiation itself moving them by up to 20 K and 25 K (passes in CI (set linux), not yet in the manual) ([results](../gallery/radiation.md#radiation-honeycomb))
 - contract (bitwise): [`cht_concentric_pipes_radiation_periodic`](../../examples/cases/flow/cht_concentric_pipes_radiation_periodic.toml), [`concentric_pipes_on_the_device_path_are_the_run_on_the_threads`](../../crates/foehncraft-flow/tests/radiation_device.rs): GPU plan G5: the coupling lends one device to every call ([radiation] device); with the CPU device data path (same argument block as the PTX entry) the run gives the bits of the run with the bundles on the threads, one launch per call; tools/check/gpu_radiation.py repeats it for seven coupled cases (grey, WSGG, FSCK table, transient honeycomb, local WSGG, fog) and on a GPU ([results](../gallery/benchmarks.md#gpu-g5))
 - contract (bitwise): [`cht_flue_gas_channel_wsgg`](../../examples/cases/flow/cht_flue_gas_channel_wsgg.toml), [`a_wsgg_gas_on_the_device_path_is_the_run_on_the_threads`](../../crates/foehncraft-flow/tests/radiation_device.rs): GPU plan G5: a WSGG flue gas on the device path gives the bits of the threads, one launch per grey gas and call
+- contract (bitwise): [`case4_ledger_and_threads`](../../crates/foehncraft-radiation/tests/cases.rs): GPU plan G5, emission on the device: a mixed case (emitting gas, grey and black walls, an opening) through the device data path with the bundles emitted by the kernel from the records of their emitters, in several launches, with Sobol and with pseudo-random points, and with the bundles emitted on the host: all the bits of the CPU threads; the byte book is exact (40 bytes per emitter, the shapes of the mesh once, 184 bytes per bundle with the emission on the host) ([results](../gallery/benchmarks.md#gpu-g5-emission))
+- exact: [`a_launch_finds_the_emitter_of_every_bundle`](../../crates/foehncraft-kernels/src/radiation.rs): the bisection of a launch finds the emitter and the index of every bundle; the bundles of an emitter carry exactly its quanta
 - contract (diagnostics): [`the_reader_takes_the_device_key`](../../crates/foehncraft-flow/tests/radiation_device.rs): [radiation] device reads auto, cpu and cpu-device-path, refuses other names and is echoed only when it is not the default
 
 Gaps:
 
 - a case without solid regions radiates through radiation.single_fluid (BFB-3a)
 - grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)
-- one rank; with a GPU backend the bundles walk on the device ([radiation] device, GPU plan G5) but are still emitted and summed on the host, and no run of the coupling on GPU hardware is recorded yet (the maintainer's run of tools/check/gpu_radiation.py)
+- one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host, and no run of the coupling on GPU hardware is recorded yet (the maintainer's run of tools/check/gpu_radiation.py)
 - no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)
 - the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))
 - transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case
@@ -3474,8 +3497,8 @@ Gaps:
 - consistency: [`hybrid_length_and_blend_stay_on_the_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G6: Delta_SLA and the shielded blend of the sigma model are kernels; the hybrid module copies fewer than 5 cell fields per step in 10 steps (its lengths once at the start: 3.0; 74.3 before)
 - consistency: [`synthetic_inflow_copies_only_its_inlet`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G6: after its first step a synthetic inflow sends its eddies to the device and takes back the velocity of its inlet faces (fewer than 0.2 cell fields per step); the boundary velocity of the whole mesh is not uploaded every step
 - consistency: [`a_two_way_spray_copies_the_gas_of_its_parcels_only`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G8, first part: a two-way spray takes velocity, gradients and turbulence for its parcel passes, gathers the cells that hold sources for lag and closing step and scatters its source rows; the two-way jet copies fewer than 150 cell fields per step in 20 steps (about 470 before), fewer than 60 from the spray module; the run-time book has the seconds of the parcel passes
-- consistency: [`the_parcels_of_a_covered_spray_move_on_the_flow_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G8, second part: the parcels of a one-way and of a two-way coupled spray with sphere drag all run as the tracking kernel entry of the flow device (CPU device); the one-way step builds no host state for them (fewer than 45 cell fields per step from the flow module), the two-way jet copies fewer than 32 cell fields per step from the spray module (20 measured, 38 with the gas fields of every pass)
-- consistency: [`the_kernel_gives_the_bits_of_the_general_tracker`](../../crates/foehncraft-particles/tests/kernel_tracker.rs): the single-source tracking kernel and the host tracker give the same parcel, fate, exchange records and books in every bit: hexahedral, tetrahedral and polyhedral cells, one-way and two-way, with and without heat exchange, rebound, mirror, stick and escape boundaries (more than 20,000 parcel tracks, fewer than 5 % given back)
+- consistency: [`the_parcels_of_a_covered_spray_move_on_the_flow_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G8, second part: the parcels of a one-way and of a two-way coupled spray with sphere drag all run as the tracking kernel entry of the flow device (CPU device); the one-way step builds no host state for them (fewer than 45 cell fields per step from the flow module), the two-way jet copies fewer than 32 cell fields per step from the spray module (20 measured, 38 with the gas fields of every pass); stage 2 (#460): the spray with eddy-lifetime dispersion tracks all its parcels on the device too and copies fewer than 20 cell fields per step from the spray module (12 measured, 28 before)
+- consistency: [`the_kernel_gives_the_bits_of_the_general_tracker`](../../crates/foehncraft-particles/tests/kernel_tracker.rs): the single-source tracking kernel and the host tracker give the same parcel, fate, exchange records and books in every bit: hexahedral, tetrahedral and polyhedral cells, one-way and two-way, with and without heat exchange, rebound, mirror, stick and escape boundaries (more than 20,000 parcel tracks, fewer than 5 % given back); stage 2 (#460): the same with eddy-lifetime dispersion, eddies that outlive a step and eddies a hundred times shorter, a slab without turbulence, planar and in space (more than 20,000 tracks, more than 10,000 eddies, parcels held at the limit of 32 eddies per pass)
 
 Gaps:
 
@@ -3489,7 +3512,7 @@ Gaps:
 - G2 (energy assembly on the device for gases whose c_p and k do not follow T, #442): 53 cases bitwise as before on the CPU, 5 to 51 % fewer copies in the CPU dry run; RTX 2080 run 2026-12-21 (same card before and after, gpu_before_after.py) 18 of 18 steps, cavity 262k 2.73x to 2.80x, copies 13.8 to 10.1 % of the GPU run, Sajben 6.32x to 6.43x; species mixtures, real gases, conjugate cases, porous matrices, convection walls and properties that follow T keep the host loop; the time terms and the shock part of the total-energy source stay on the host (their ledger needs exact sums of per-cell parts on the host, so moving them saves copies only with an exact sum on the device)
 - G8, first part (the copies of a spray run, #451): 15 spray and fog cases bitwise as before on the CPU, 44 to 79 % fewer copies per step in the CPU dry run; no GPU run yet; the parcels (tracking, drag, heat, evaporation, breakup, wall interaction, collisions) run on the CPU threads beside a GPU flow, 2 to 55 % of a CPU run and more of a GPU run; the gas for each pass (12 to 16 cell fields), the evaporation mass source and whole temperature and vapour fields still cross; the mixture properties of species and energy (several hundred to 1600 cell fields per step in every run with species) are not a spray matter and stay on the host
 - G6 (LES add-ons on the device, #449: hybrid length and blend, synthetic inflow, wall model, thermal wall model by gather and scatter): 13 runs bitwise as before on the CPU (single rank and ranks), wall model 50.5 to 29.6 cell fields per step, heated 119.8 to 60.3, DDES with Delta_SLA 72.8 to 42.2, shielded sigma 112.4 to 42.2; the PTX module builds with the new entries; no GPU run of it yet; the wall model on several ranks, TSSC where two columns share a cell, the first update of a synthetic inflow and deforming meshes keep the host loop
-- G8, second part (the parcel tracking kernel on the flow device, #455): sprays with sphere drag and heat exchange only; 15 cases bitwise as before on the CPU, the kernel entry has never run on a GPU; evaporation, breakup, distortion drag, dispersion, wet solids, datums and collisions keep the host tracker (so do the sprays where the parcels take most of a run); the exchange records of every pass still come to the host (28 numbers and 11 per record and parcel), with heat exchange and gas properties that follow the temperature one temperature field per pass too; ranks and moving meshes keep the host tracker
+- G8, second part (the parcel tracking kernel on the flow device, #455): sprays with sphere drag and heat exchange only; 15 cases bitwise as before on the CPU, the kernel entry has never run on a GPU; evaporation, breakup, distortion drag, wet solids, datums and collisions keep the host tracker (so do the sprays where the parcels take most of a run); the eddy-lifetime dispersion is in the kernel since #460 (15 cases bitwise as before, 162k dispersion case 87 to 63 copied fields per step, no GPU run), its normal numbers are drawn on the host and sent with every parcel; the exchange records of every pass still come to the host (28 numbers and 11 per record and parcel), with heat exchange and gas properties that follow the temperature one temperature field per pass too; ranks and moving meshes keep the host tracker
 - G9 (porous matrix of its own temperature and turned periodic pairs on a GPU backend, #444): the two refusals lifted, both hybrids (their host solves read the rows from the device and write the solution back once per outer iteration); Quadro RTX 4000 run 2026-12-21 (tools/check/gpu_niche_g9.py --gpu): sectors and Schumann within rounding, 70k store 2.86x, 49k sector 1.68x; the store and the sugar bed only within the CPU noise floor of their temperatures (unconverged clear-gas flow)
 
 Notes:

@@ -65,6 +65,14 @@ pub struct Plan {
     /// The arrays of the refresh on the host, made at the first refresh
     /// and kept (every refresh writes them anew before it reads them).
     host: HostArrays,
+    /// Made by the full setup of stage C (D498, [`staged`]): structure on
+    /// the host, values by the entries of the refresh; a level that drifts
+    /// is then set up anew from its operator, the levels above kept.
+    staged: bool,
+    /// The partial rebuilds since the full setup (staged plans): the level
+    /// and its operator, which rebuild the plan exactly with the matrix of
+    /// the full setup; levels ascending.
+    partials: Vec<(usize, Csr)>,
 }
 
 /// The device plan of the host refresh on its own device. A clone of a
@@ -103,6 +111,20 @@ pub enum Seed {
     Aggregation(AmgSettings),
     /// Reduction multigrid.
     Reduction(ReductionSettings),
+    /// Smoothed or plain aggregation set up in stages ([`staged`]).
+    AggregationStaged(AmgSettings),
+    /// Reduction multigrid set up in stages ([`staged`]).
+    ReductionStaged(ReductionSettings),
+}
+
+impl Seed {
+    /// The settings of a refresh.
+    fn settings(&self) -> Settings<'_> {
+        match self {
+            Seed::Aggregation(s) | Seed::AggregationStaged(s) => Settings::Aggregation(s),
+            Seed::Reduction(s) | Seed::ReductionStaged(s) => Settings::Reduction(s),
+        }
+    }
 }
 
 /// The seed of the plan of one multigrid slot of a device (restart files
@@ -115,27 +137,74 @@ pub struct SlotSeed {
     pub seed: Seed,
     /// The matrix of the full setup.
     pub matrix: Csr,
+    /// The partial rebuilds of a staged plan: level and operator.
+    pub partials: Vec<(usize, Csr)>,
 }
 
 impl Plan {
     /// The settings and the matrix of the full setup.
     pub fn seed(&self) -> (Seed, &Csr) {
-        let seed = match &self.kind {
-            Kind::Aggregation(s, _) => Seed::Aggregation(s.clone()),
-            Kind::Reduction(s, _) => Seed::Reduction(s.clone()),
+        let seed = match (&self.kind, self.staged) {
+            (Kind::Aggregation(s, _), false) => Seed::Aggregation(s.clone()),
+            (Kind::Reduction(s, _), false) => Seed::Reduction(s.clone()),
+            (Kind::Aggregation(s, _), true) => Seed::AggregationStaged(s.clone()),
+            (Kind::Reduction(s, _), true) => Seed::ReductionStaged(s.clone()),
         };
         (seed, &self.fine)
+    }
+
+    /// The partial rebuilds since the full setup (level and operator).
+    pub fn partials(&self) -> &[(usize, Csr)] {
+        &self.partials
     }
 
     /// The plan of the full setup of `a` with `seed`'s settings (the
     /// hierarchy itself is dropped).
     pub fn from_seed(seed: &Seed, a: Csr) -> Result<Plan> {
+        Plan::from_seed_with(seed, a, &[])
+    }
+
+    /// [`Plan::from_seed`] followed by the partial rebuilds `partials`.
+    pub fn from_seed_with(seed: &Seed, a: Csr, partials: &[(usize, Csr)]) -> Result<Plan> {
         let mut plan = None;
         match seed {
             Seed::Aggregation(s) => aggregation(a, s, &mut plan)?,
             Seed::Reduction(s) => reduction(a, s, &mut plan)?,
+            Seed::AggregationStaged(_) | Seed::ReductionStaged(_) => staged(a, seed, &mut plan)?,
         };
-        plan.ok_or_else(|| anyhow::anyhow!("no multigrid plan"))
+        let mut p = plan.ok_or_else(|| anyhow::anyhow!("no multigrid plan"))?;
+        for (l, a_l) in partials {
+            anyhow::ensure!(
+                p.staged,
+                "multigrid seed: partial rebuilds of a plan of one stage"
+            );
+            p.host_arrays()?;
+            let (s, flat, host) = p.split();
+            let (dev, dp) = &mut **host.0.as_mut().expect("made above");
+            device::rebuild_from(dev, flat, dp, *l, a_l.clone(), s, Vec::new())?;
+            p.partials.push((*l, a_l.clone()));
+        }
+        Ok(p)
+    }
+
+    /// The arrays of the refresh on the host, made when missing.
+    fn host_arrays(&mut self) -> Result<(&mut HostDevice, &mut DevicePlan)> {
+        if self.host.0.is_none() {
+            let mut dev = HostDevice::default();
+            let dp = DevicePlan::new(&mut dev, self.flat().0, None)?;
+            self.host.0 = Some(Box::new((dev, dp)));
+        }
+        let (dev, dp) = &mut **self.host.0.as_mut().expect("made above");
+        Ok((dev, dp))
+    }
+
+    /// Records a partial rebuild from level `l` with the operator `a_l`:
+    /// those of the levels below are replaced; the plan gets a new number.
+    fn rebuilt(&mut self, l: usize, a_l: Csr) {
+        self.partials.retain(|(k, _)| *k < l);
+        self.partials.push((l, a_l));
+        self.id = PLANS.fetch_add(1, Ordering::Relaxed);
+        self.refreshes += 1;
     }
 }
 
@@ -181,6 +250,8 @@ pub fn aggregation(a: Csr, s: &AmgSettings, plan: &mut Option<Plan>) -> Result<(
             full: full + 1,
             refreshes: 0,
             host: HostArrays::default(),
+            staged: false,
+            partials: Vec::new(),
         });
         Ok((h, false))
     })
@@ -220,8 +291,68 @@ pub fn reduction(
         full: full + 1,
         refreshes: 0,
         host: HostArrays::default(),
+        staged: false,
+        partials: Vec::new(),
     });
     Ok((h, false))
+}
+
+/// The hierarchy of `a` set up in stages (stage C of D498), as a GPU
+/// executor makes it, here on the host (the same entries, so the same
+/// bits): a refresh of a staged `plan` when it fits, with a partial rebuild
+/// from a level that drifted; otherwise the full setup of
+/// `device::full_setup`. `seed` gives the kind and the settings. Returns
+/// the hierarchy and whether it was a refresh (or a partial rebuild).
+pub fn staged(a: Csr, seed: &Seed, plan: &mut Option<Plan>) -> Result<(Hierarchy, bool)> {
+    let s = seed.settings();
+    let precision = match s {
+        Settings::Aggregation(st) => st.precision,
+        Settings::Reduction(rs) => rs.precision,
+    };
+    let rows = a.n_rows;
+    setup::small_on_one_thread(rows, move || {
+        let t0 = Instant::now();
+        if let Some(p) = plan.as_mut()
+            && p.staged
+            && refreshes(p, &a)
+            && p.settings_are(s)
+        {
+            let (dev, dp) = p.host_arrays()?;
+            dev.mg_write(dp.fine(), &a.val)?;
+            match device::refresh_from(dev, dp, s)? {
+                device::Refreshed::All(out) => {
+                    p.refreshes += 1;
+                    let (_, flat, host) = p.split();
+                    let (dev, _) = &mut **host.0.as_mut().expect("made above");
+                    return Ok((device::hierarchy(dev, flat, out, precision, t0)?, true));
+                }
+                device::Refreshed::Upto(upto) if !upto.is_empty() => {
+                    let l = upto.len();
+                    let (s, flat, host) = p.split();
+                    let (dev, dp) = &mut **host.0.as_mut().expect("made above");
+                    let a_l = device::operator(dev, flat, dp, l)?;
+                    if let Ok(out) = device::rebuild_from(dev, flat, dp, l, a_l.clone(), s, upto) {
+                        let h = device::hierarchy(dev, flat, out, precision, t0)?;
+                        p.rebuilt(l, a_l);
+                        return Ok((h, true));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let full = plan.as_ref().map_or(0, |p| p.full);
+        let mut dev = HostDevice::default();
+        let (flat, dp, out) = device::full_setup(&mut dev, &a, s, None)?;
+        let h = device::hierarchy(&mut dev, &flat, out, precision, t0)?;
+        *plan = Some(Plan::made(
+            seed,
+            flat,
+            a,
+            full + 1,
+            HostArrays(Some(Box::new((dev, dp)))),
+        ));
+        Ok((h, false))
+    })
 }
 
 /// The refresh of `flat` for the matrix `a` on the host, by the entries
@@ -259,6 +390,106 @@ impl Plan {
         match &self.kind {
             Kind::Aggregation(s, f) => (f, Settings::Aggregation(s), s.precision),
             Kind::Reduction(s, f) => (f, Settings::Reduction(s), s.precision),
+        }
+    }
+
+    /// The settings, the flat plan and the host arrays, borrowed apart.
+    fn split(&mut self) -> (Settings<'_>, &mut Flat, &mut HostArrays) {
+        let Plan { kind, host, .. } = self;
+        match kind {
+            Kind::Aggregation(s, f) => (Settings::Aggregation(s), f, host),
+            Kind::Reduction(s, f) => (Settings::Reduction(s), f, host),
+        }
+    }
+
+    /// Whether the plan was made with the settings `s`.
+    fn settings_are(&self, s: Settings) -> bool {
+        match (&self.kind, s) {
+            (Kind::Aggregation(ps, _), Settings::Aggregation(q)) => ps == q,
+            (Kind::Reduction(ps, _), Settings::Reduction(q)) => ps == q,
+            _ => false,
+        }
+    }
+
+    /// A staged plan of the full setup of `fine` (`full`: its number).
+    fn made(seed: &Seed, flat: Flat, fine: Csr, full: usize, host: HostArrays) -> Plan {
+        let kind = match seed {
+            Seed::Aggregation(s) | Seed::AggregationStaged(s) => Kind::Aggregation(s.clone(), flat),
+            Seed::Reduction(s) | Seed::ReductionStaged(s) => Kind::Reduction(s.clone(), flat),
+        };
+        Plan {
+            kind,
+            id: PLANS.fetch_add(1, Ordering::Relaxed),
+            fine,
+            full,
+            refreshes: 0,
+            host,
+            staged: true,
+            partials: Vec::new(),
+        }
+    }
+
+    /// The full setup of stage C of D498 on `dev` (`device::full_setup`):
+    /// the plan (whose seed kind and settings `seed` gives; `before`: the
+    /// plan it replaces), its arrays on `dev` for refreshes from the
+    /// assembled matrix with the slots `slots`, and the values of the
+    /// hierarchy.
+    pub fn staged_on<D: MgDevice>(
+        dev: &mut D,
+        a: Csr,
+        seed: &Seed,
+        slots: &device::FineSlots,
+        before: Option<&Plan>,
+    ) -> Result<(Plan, DevicePlan, device::DeviceRefresh)> {
+        let (flat, dp, out) = device::full_setup(dev, &a, seed.settings(), Some(slots))?;
+        let full = before.map_or(0, |p| p.full) + 1;
+        Ok((
+            Plan::made(seed, flat, a, full, HostArrays::default()),
+            dp,
+            out,
+        ))
+    }
+
+    /// Whether the plan was set up in stages.
+    pub fn is_staged(&self) -> bool {
+        self.staged
+    }
+
+    /// As [`Plan::refresh_on_device`]; for a staged plan whose refresh
+    /// stops at a drifted level below the finest, the levels from there
+    /// are set up anew (`device::rebuild_from`) in `dp`, and the plan
+    /// gets a new number. Returns the values and whether the plan was
+    /// rebuilt in part.
+    pub fn refresh_or_rebuild<D: MgDevice>(
+        &mut self,
+        dev: &mut D,
+        dp: &mut DevicePlan,
+        src: foehncraft_kernels::entry::Raw<f64>,
+    ) -> Result<Option<(device::DeviceRefresh, bool)>> {
+        if !device::load_fine(dev, dp, src)? || device::same_as_full(dev, dp)? != Some(false) {
+            return Ok(None);
+        }
+        let staged = self.staged;
+        let (s, flat, _) = self.split();
+        match device::refresh_from(dev, dp, s)? {
+            device::Refreshed::All(out) => {
+                self.refreshes += 1;
+                Ok(Some((out, false)))
+            }
+            device::Refreshed::Upto(upto) if staged && !upto.is_empty() => {
+                let l = upto.len();
+                let a_l = device::operator(dev, flat, dp, l)?;
+                match device::rebuild_from(dev, flat, dp, l, a_l.clone(), s, upto) {
+                    Ok(out) => {
+                        self.rebuilt(l, a_l);
+                        // the host arrays were of the plan before
+                        self.host = HostArrays::default();
+                        Ok(Some((out, true)))
+                    }
+                    Err(_) => Ok(None),
+                }
+            }
+            _ => Ok(None),
         }
     }
 
@@ -319,6 +550,11 @@ impl Plan {
     /// The sliced-ELL slot maps of A, P and R of every level.
     pub fn sell_maps(&self) -> Vec<[Vec<u32>; 3]> {
         self.flat().0.sell_maps()
+    }
+
+    /// The sliced-ELL slot maps of the levels from `l` on.
+    pub fn sell_maps_from(&self, l: usize) -> Vec<[Vec<u32>; 3]> {
+        self.flat().0.sell_maps_from(l)
     }
 
     /// Bytes of the index arrays of the plan.
@@ -668,5 +904,207 @@ mod tests {
             true,
             "reduction",
         );
+    }
+
+    /// Same structure, values close: the staged full setup (stage C of
+    /// D498) against the host's full setup of the same matrix.
+    fn close_hierarchy(g: &Hierarchy, w: &Hierarchy, what: &str) {
+        same_structure(g, w, what);
+        for (l, (x, y)) in g.levels.iter().zip(&w.levels).enumerate() {
+            for (m, (u, v)) in [(&x.a, &y.a), (&x.p, &y.p), (&x.r, &y.r)]
+                .into_iter()
+                .enumerate()
+            {
+                let scale = v.val.iter().fold(0.0f64, |s, z| s.max(z.abs()));
+                let worst = u
+                    .val
+                    .iter()
+                    .zip(&v.val)
+                    .fold(0.0f64, |s, (p, q)| s.max((p - q).abs()));
+                assert!(
+                    worst <= 1e-9 * scale,
+                    "{what} level {l} matrix {m}: differs by {worst:.3e} of {scale:.3e}"
+                );
+            }
+            let rel = x.lambda_max / y.lambda_max - 1.0;
+            assert!(rel.abs() < 1e-9, "{what} level {l}: λ {rel:.3e}");
+        }
+    }
+
+    /// The staged full setup has the structure of the host's full setup
+    /// and values equal to rounding, for smoothed and plain aggregation and
+    /// the reduction multigrid; a staged plan refreshes like a plan of one
+    /// stage, and its seed rebuilds it bit for bit.
+    #[test]
+    fn staged_full_setup_is_the_full_setup() {
+        for (name, a, seed) in [
+            (
+                "lap2d smoothed",
+                lap2d(70),
+                Seed::AggregationStaged(smoothed()),
+            ),
+            (
+                "varying3d smoothed",
+                varying3d(24),
+                Seed::AggregationStaged(smoothed()),
+            ),
+            (
+                "varying3d plain",
+                varying3d(22),
+                Seed::AggregationStaged(plain()),
+            ),
+            (
+                "reduction",
+                rotation(48, 20.0, 0.5),
+                Seed::ReductionStaged(ReductionSettings::default()),
+            ),
+        ] {
+            let full = match &seed {
+                Seed::AggregationStaged(s) => setup::build_on(a.clone(), s, None).unwrap(),
+                Seed::ReductionStaged(s) => reduction::build_on(a.clone(), s, None).unwrap(),
+                _ => unreachable!(),
+            };
+            let mut plan = None;
+            let (h, refreshed) = staged(a.clone(), &seed, &mut plan).unwrap();
+            assert!(!refreshed, "{name}: first setup");
+            close_hierarchy(&h, &full, name);
+            assert!(plan.as_ref().unwrap().is_staged());
+            // the same matrix again: a full setup, the same bits
+            let (again, refreshed) = staged(a.clone(), &seed, &mut plan).unwrap();
+            assert!(!refreshed, "{name}: the same matrix");
+            same_hierarchy(&again, &h, true, &format!("{name} again"));
+            // other values refresh; the seed rebuilds the plan
+            let b = scaled(&a);
+            let (direct, refreshed) = staged(b.clone(), &seed, &mut plan).unwrap();
+            assert!(refreshed, "{name}: refresh");
+            same_structure(&direct, &h, name);
+            let (sd, fine) = plan.as_ref().unwrap().seed();
+            assert_eq!(sd, seed, "{name}: seed kind");
+            let mut rebuilt = Some(Plan::from_seed(&sd, fine.clone()).unwrap());
+            let (restarted, refreshed) = staged(b, &seed, &mut rebuilt).unwrap();
+            assert!(refreshed, "{name}: rebuilt plan refreshes");
+            same_hierarchy(&restarted, &direct, true, &format!("{name} from the seed"));
+        }
+    }
+
+    /// The staged full setup on 1 and 3 threads gives the same bits.
+    #[test]
+    fn staged_full_setup_on_any_threads() {
+        let pools: Vec<_> = [1, 3]
+            .into_iter()
+            .map(|n| {
+                rayon::ThreadPoolBuilder::new()
+                    .num_threads(n)
+                    .build()
+                    .unwrap()
+            })
+            .collect();
+        for (name, a, seed) in [
+            (
+                "varying3d smoothed",
+                varying3d(24),
+                Seed::AggregationStaged(smoothed()),
+            ),
+            (
+                "reduction",
+                rotation(48, 20.0, 0.5),
+                Seed::ReductionStaged(ReductionSettings::default()),
+            ),
+        ] {
+            let got: Vec<_> = pools
+                .iter()
+                .map(|pool| pool.install(|| staged(a.clone(), &seed, &mut None).unwrap().0))
+                .collect();
+            same_hierarchy(&got[0], &got[1], true, &format!("{name} 1 vs 3 threads"));
+        }
+    }
+
+    /// A partial rebuild from level 1 sets the levels below up as the
+    /// staged full setup of the operator of level 1 does (with the
+    /// threshold of that level), keeps level 0, and is replayed bit for bit
+    /// from the seed and the recorded operator.
+    #[test]
+    fn partial_rebuild_keeps_the_levels_above() {
+        let few = AmgSettings {
+            max_coarse: 8,
+            ..smoothed()
+        };
+        let rfew = ReductionSettings {
+            max_coarse: 8,
+            ..ReductionSettings::default()
+        };
+        for (name, a, seed, b) in [
+            (
+                "varying3d smoothed",
+                varying3d(26),
+                Seed::AggregationStaged(few),
+                scaled(&varying3d(26)),
+            ),
+            (
+                "reduction",
+                rotation(56, 20.0, 0.5),
+                Seed::ReductionStaged(rfew),
+                rotation(56, 20.0, 0.6),
+            ),
+        ] {
+            let mut plan = None;
+            let (h0, _) = staged(a.clone(), &seed, &mut plan).unwrap();
+            assert!(h0.levels.len() >= 3, "{name}: {} levels", h0.levels.len());
+            let mut p = plan.unwrap();
+            let precision = match seed.settings() {
+                Settings::Aggregation(st) => st.precision,
+                Settings::Reduction(rs) => rs.precision,
+            };
+            // a refresh of b, stopped after level 0, then a rebuild from 1
+            p.host_arrays().unwrap();
+            let (s, flat, host) = p.split();
+            let (dev, dp) = &mut **host.0.as_mut().unwrap();
+            dev.mg_write(dp.fine(), &b.val).unwrap();
+            let upto = match device::refresh_from(dev, dp, s).unwrap() {
+                device::Refreshed::All(out) => out.levels[..1].to_vec(),
+                device::Refreshed::Upto(v) if !v.is_empty() => v[..1].to_vec(),
+                _ => panic!("{name}: the refresh stops at level 0"),
+            };
+            let a1 = device::operator(dev, flat, dp, 1).unwrap();
+            let out = device::rebuild_from(dev, flat, dp, 1, a1.clone(), s, upto).unwrap();
+            let h = device::hierarchy(dev, flat, out, precision, Instant::now()).unwrap();
+            p.rebuilt(1, a1.clone());
+            // levels 1.. as the staged full setup of A_1
+            let sub_seed = match &seed {
+                Seed::AggregationStaged(st) => {
+                    let mut st = st.clone();
+                    st.strength *= 0.5;
+                    st.max_levels -= 1;
+                    Seed::AggregationStaged(st)
+                }
+                Seed::ReductionStaged(rs) => {
+                    let mut rs = rs.clone();
+                    rs.max_levels -= 1;
+                    Seed::ReductionStaged(rs)
+                }
+                _ => unreachable!(),
+            };
+            let (sub, _) = staged(a1.clone(), &sub_seed, &mut None).unwrap();
+            assert_eq!(h.levels.len(), sub.levels.len() + 1, "{name}: levels");
+            for (l, (x, y)) in h.levels[1..].iter().zip(&sub.levels).enumerate() {
+                same_bits(&x.a, &y.a, &format!("{name} level {} A", l + 1));
+                same_bits(&x.p, &y.p, &format!("{name} level {} P", l + 1));
+                same_bits(&x.r, &y.r, &format!("{name} level {} R", l + 1));
+            }
+            assert_eq!(
+                bits(&h.coarse_inv),
+                bits(&sub.coarse_inv),
+                "{name}: inverse"
+            );
+            // the seed and the recorded partial rebuild give the same plan
+            let c = nudged(&b);
+            let (sd, fine) = p.seed();
+            let mut replayed = Some(Plan::from_seed_with(&sd, fine.clone(), p.partials()).unwrap());
+            let mut live = Some(p);
+            let (x, rx) = staged(c.clone(), &seed, &mut live).unwrap();
+            let (y, ry) = staged(c, &seed, &mut replayed).unwrap();
+            assert!(rx && ry, "{name}: both refresh");
+            same_hierarchy(&x, &y, true, &format!("{name} replayed"));
+        }
     }
 }

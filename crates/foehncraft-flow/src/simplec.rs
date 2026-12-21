@@ -1522,6 +1522,9 @@ pub struct Timings {
     /// matrix download (D498), for the run report.
     #[serde(skip)]
     pub multigrid_counts: (usize, usize, usize),
+    /// The setups of each multigrid slot, on the flow device and on the
+    /// energy device of a conjugate case (D498 stage C).
+    pub multigrid_slots: Vec<crate::device::MultigridSlot>,
     /// Copies between the device and the host by the source file that
     /// asked for them (GPU plan G0): the same counts and bytes on the CPU
     /// and on a GPU, the seconds of the copies on the device that ran.
@@ -4190,6 +4193,19 @@ impl Flow {
             .as_ref()
             .map_or((0, 0, 0), |c| c.fe.dev.multigrid_setup_counts());
         (f + cf, r + cr, g + cg)
+    }
+
+    /// The setups of each multigrid slot on both devices
+    /// ([`Flow::multigrid_counts`]), the energy device's marked.
+    pub(crate) fn multigrid_slots(&self) -> Vec<crate::device::MultigridSlot> {
+        let mut v = self.dev.multigrid_slots();
+        if let Some(c) = self.cht.as_ref() {
+            v.extend(c.fe.dev.multigrid_slots().into_iter().map(|mut b| {
+                b.energy = true;
+                b
+            }));
+        }
+        v
     }
 
     /// The refresh plans of the multigrid slots on both devices (empty

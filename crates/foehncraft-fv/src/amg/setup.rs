@@ -645,6 +645,126 @@ pub(crate) fn build_on(
     Ok(finish(levels, cur, coarse_inv, s.precision, t0))
 }
 
+/// The checks of a full setup on its fine matrix (symmetry).
+pub(crate) fn check_fine(a: &Csr, s: &AmgSettings) -> Result<()> {
+    s.validate()?;
+    ensure!(
+        a.n_rows == a.n_cols && a.n_rows > 0,
+        "AMG: square matrix needed"
+    );
+    let asym = a.asymmetry();
+    ensure!(
+        asym <= 1e-10,
+        "AMG with CG needs a symmetric matrix (relative asymmetry {asym:.2e}); \
+         use `linear_solver = \"bicgstab\"` for convection"
+    );
+    Ok(())
+}
+
+/// The structure of one level of a full setup from the values of its
+/// operator `cur`, without the values of P, R and the Galerkin product
+/// (stage C of the GPU multigrid setup plan, D498: a device computes them
+/// on these patterns). The same strong connections, aggregates and
+/// tentative prolongator as [`build_on`], and the patterns its products
+/// have. Returns the kept level and the pattern of P; `None` when the
+/// coarsening stops here (`level`: the number of levels above).
+pub(crate) fn structure(
+    cur: &Csr,
+    s: &AmgSettings,
+    theta: f64,
+    level: usize,
+) -> Result<Option<(SaLevel, Csr)>> {
+    let diag = cur.diagonal();
+    ensure!(
+        diag.iter().all(|&d| d > 0.0),
+        "AMG: a diagonal entry is not positive on level {level}"
+    );
+    let strong = strength(cur, &diag, theta);
+    let (agg, n_agg) = aggregate(&strong);
+    if n_agg == 0 || n_agg as f64 > 0.9 * cur.n_rows as f64 {
+        return Ok(None);
+    }
+    let pt = tentative(&agg, n_agg);
+    let n = cur.n_rows;
+    let (p, apt, x_f) = match s.aggregation {
+        Aggregation::Plain => (pt.pattern(), None, Vec::new()),
+        Aggregation::Smoothed => {
+            // the filtered matrix keeps the strong entries and the diagonal
+            let af = Csr::build_rows(
+                n,
+                n,
+                || (),
+                |_, i, col, _| {
+                    let row = &strong.col[strong.row_ptr[i]..strong.row_ptr[i + 1]];
+                    let at = row.partition_point(|&c| (c as usize) < i);
+                    col.extend_from_slice(&row[..at]);
+                    col.push(i as u32);
+                    col.extend_from_slice(&row[at..]);
+                },
+            );
+            let apt = af.matmul_pattern(&pt);
+            // P = P_tent − ω D_F⁻¹ A_F P_tent: the union of both patterns
+            let p = Csr::build_rows(
+                n,
+                n_agg,
+                || (),
+                |_, i, col, _| {
+                    let a = &apt.col[apt.row_ptr[i]..apt.row_ptr[i + 1]];
+                    let t = &pt.col[pt.row_ptr[i]..pt.row_ptr[i + 1]];
+                    let (mut x, mut y) = (0, 0);
+                    while x < a.len() || y < t.len() {
+                        let c = match (a.get(x), t.get(y)) {
+                            (Some(&u), Some(&v)) if u == v => {
+                                x += 1;
+                                y += 1;
+                                u
+                            }
+                            (Some(&u), Some(&v)) if u < v => {
+                                x += 1;
+                                u
+                            }
+                            (Some(_), Some(&v)) => {
+                                y += 1;
+                                v
+                            }
+                            (Some(&u), None) => {
+                                x += 1;
+                                u
+                            }
+                            (None, Some(&v)) => {
+                                y += 1;
+                                v
+                            }
+                            (None, None) => break,
+                        };
+                        col.push(c);
+                    }
+                },
+            );
+            (p, Some(apt), start_vector(n))
+        }
+    };
+    let mut p = p;
+    p.val = Vec::new();
+    let (r, r_map) = p.transpose_pattern_with_map();
+    let ap = cur.matmul_pattern(&p);
+    let rap = r.matmul_pattern(&ap);
+    Ok(Some((
+        SaLevel {
+            strong: strong.pattern(),
+            pt,
+            apt,
+            r,
+            r_map,
+            ap,
+            rap,
+            x_f,
+            x_a: start_vector(n),
+        },
+        p,
+    )))
+}
+
 /// The hierarchy of `levels` and the coarsest operator `cur` with its
 /// inverse, with its sizes and complexities.
 pub(crate) fn finish(

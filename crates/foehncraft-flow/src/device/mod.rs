@@ -66,12 +66,16 @@ pub struct ParcelJob<'a> {
     pub mu: f64,
     /// The gas of the heat exchange, with an energy equation.
     pub heat: Option<ParcelHeat<'a>>,
+    /// The turbulence of the gas on the device, for the dispersion of the
+    /// parcels: k, ω or ε, and whether the second is ε.
+    pub turbulence: Option<(Buf, Buf, bool)>,
     /// The constants of the pass.
     pub cfg: foehncraft_kernels::parcel_track::TrackConfig,
-    /// The parcels, `parcel_track::IN` numbers each.
+    /// The parcels, `Shape::input` numbers of `shape` each.
     pub input: &'a [f64],
-    /// Exchange records per parcel.
-    pub records: usize,
+    /// Exchange records per parcel in the result, and eddies per parcel
+    /// with their normal numbers in `input`.
+    pub shape: foehncraft_kernels::parcel_track::Shape,
 }
 
 /// The gas of the heat exchange of a parcel pass ([`ParcelJob`]).
@@ -1639,6 +1643,40 @@ pub struct VofBufs {
     pub out3: Option<Buf3>,
 }
 
+/// The setups of one multigrid slot of a run (D498 stage C): slot 0 the
+/// pressure, 1-4 the turbulence equations, 5-7 the momentum components of
+/// the coupled algorithm, 8 a scalar or the energy; on the energy device of
+/// a conjugate case (`energy`) the energy.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct MultigridSlot {
+    /// The slot.
+    pub slot: usize,
+    /// Whether the slot is on the energy device of a conjugate case.
+    pub energy: bool,
+    /// Full setups.
+    pub full: usize,
+    /// Refreshes (with the partial rebuilds of stage C).
+    pub refreshed: usize,
+    /// Seconds of the full setups.
+    pub full_seconds: f64,
+    /// Seconds of the refreshes.
+    pub refresh_seconds: f64,
+}
+
+impl MultigridSlot {
+    /// The equation of the slot, for the run report.
+    pub fn name(&self) -> String {
+        match self.slot {
+            _ if self.energy => "energy".to_string(),
+            0 => "pressure".to_string(),
+            1..=4 => format!("turbulence {}", self.slot),
+            5..=7 => ["momentum x", "momentum y", "momentum z"][self.slot - 5].to_string(),
+            8 => "scalar or energy".to_string(),
+            s => format!("slot {s}"),
+        }
+    }
+}
+
 /// The host transfers of one source file (GPU plan G0): how often and how
 /// many bytes went down to the host and up to the device, and the seconds
 /// of the copies themselves (not of the host work between them).
@@ -2193,6 +2231,8 @@ pub trait FlowDevice {
     /// Full setups, refreshes and refreshes made on a GPU without a
     /// download of the matrix (D498 stage B) so far (every slot).
     fn multigrid_setup_counts(&self) -> (usize, usize, usize);
+    /// The setups of each multigrid slot so far, with their seconds.
+    fn multigrid_slots(&self) -> Vec<MultigridSlot>;
     /// The seeds of the refresh plans of the slots (none without
     /// `values`): what a restart file or a snapshot keeps so that the run
     /// continues bit for bit.
