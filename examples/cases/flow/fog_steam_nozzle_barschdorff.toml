@@ -26,11 +26,33 @@
 # in a pure vapour). Steam is an ideal gas here: below 0.8 bar and above
 # 330 K its compressibility factor differs from 1 by under 1 %. Slip walls
 # (the boundary layers of the 100 mm wide channel are left out), the
-# upper half, 160 × 10 cells. The outlet is supersonic. The run starts at
-# rest, 4 ms in steps of 4 µs (two flow-throughs after the start), BDF1,
-# 8 outer iterations per step.
+# upper half, 160 × 10 cells.
+#
+# Start: a supersonic nozzle marched in time from rest blows up at the
+# outlet corner, so the run starts at rest with the outlet back pressure
+# ramped down from 0.98 p0 to 0.57 p0 over 1.5 ms (the table below), as a
+# tunnel starts: the flow chokes, the supersonic part grows behind the
+# throat and a normal shock settles near x = 0.2 m, past the condensation
+# zone. 4 ms in steps of 4 µs (two flow-throughs after the ramp), BDF1,
+# 12 outer iterations per step (8 left the continuity of the last step
+# at 2e-6, above the run check). About 15 min on 2 cores.
+#
+# Result (gallery 450): first droplets on the axis at 43 mm (measured
+# 45 mm), up to 36 K of subcooling, a pressure rise of 0.09 p0 over the
+# frozen run (`--set fog.nucleation=none`); at 100 mm 1.5e16 droplets per
+# m³ (measured ~1e17) of d32 0.097 µm (measured ~0.07 µm), 4 % wetness.
 
 case_format = "0.7"
+
+[constants]
+p0 = 78390.0
+t0 = 380.55
+
+# the back pressure falls from 0.98 p0 to its end value: the nozzle starts
+# as a tunnel does, the supersonic part and its condensation grow as it falls
+[tables.back_pressure]
+x = [0.0, 0.0015]
+y = [76822.2, 45000.0]
 
 [mesh]
 file = "../../meshes/arc_nozzle_barschdorff.su2"
@@ -54,10 +76,11 @@ operating_pressure = 78390.0
 convection = true
 
 [initial]
-velocity = [20.0, 0.0, 0.0]
+velocity = [0.0, 0.0, 0.0]
+pressure = "p0"
 
 [energy]
-initial = 380.55
+initial = "t0"
 density = "compressible"
 
 [compressible]
@@ -84,7 +107,7 @@ total_temperature = 380.55
 mass_fractions = { "H2O(L)" = 0.0 }
 [boundary.outlet]
 type = "static-pressure-outlet"
-pressure = 3000.0
+pressure = "back_pressure(t)"
 [boundary.wall]
 type = "slip-wall"
 [boundary.axis]
@@ -100,7 +123,7 @@ time_step = 4e-6
 end_time = 4e-3
 
 [solver]
-outer_iterations = 8
+outer_iterations = 12
 outer_tolerance = 1e-7
 
 [verification]

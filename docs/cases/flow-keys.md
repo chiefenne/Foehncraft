@@ -653,6 +653,8 @@ burst); flow, energy and species keep BDF2.
 | `fog.nuclei` | populations of condensation nuclei, `[[fog.nuclei]]` tables (C6, at most 4; [below](#fog-nuclei)) |
 | `fog.turbulence` | the turbulence–nucleation interaction, a presumed β-PDF of the two-stream mixture fraction (C7, D488; [below](#fog-turbulence)) |
 | `fog.optics` | optics of the droplets (Lorenz-Mie), their visibility and their part in `[radiation]` (C9, D497; [below](#fog-optics)) |
+| `fog.growth` | the growth law of the droplets (C10, [below](#fog-compressible)): `auto` (default: `droplet-temperature` in the all-speed form and in a pure vapour, `mason` otherwise), `mason` (the droplet temperature linearised, C1–C9) or `droplet-temperature` (solved per droplet: Young/Gyarmathy in a pure vapour, Stefan flow through a carrier gas) |
+| `fog.non_isothermal` | the non-isothermal correction of Kantrowitz (1951) of the nucleation rate, J/(1 + φ) (C10; unset: on in a pure vapour, off with a carrier gas) |
 
 <a id="fog-nuclei"></a>
 **Condensation nuclei** (fog track C6, [recipe 407x](../recipes/fog.md#fog-nuclei)).
@@ -833,6 +835,36 @@ and step: a fine mesh with a low threshold makes many parcels.
 A closed domain cannot give up the mass: with a constant density the sink
 goes into the continuity defect, and a closed volume (`thermodynamic_pressure
 = "closed-volume"`) holds its mass fixed; give a handover case an opening.
+
+<a id="fog-compressible"></a>
+**Compressible fog and wet steam** (fog track C10, [recipe 450](../recipes/fog.md#fog-compressible)).
+`[fog]` runs in the all-speed form (`[energy] density = "compressible"`):
+the fog step of a cell takes its local absolute pressure p_op + p for the
+vapour pressure, the diffusivity and the mean free path, and the latent
+heat goes into the total energy like the heat of a reaction. A mixture of
+the vapour and the fog liquid alone (`names = ["H2O(L)", "H2O"]`) is a pure
+vapour: the vapour pressure is the pressure, and the supersaturated excess
+is the liquid whose latent heat lifts the gas to the saturation
+temperature of the pressure, c_p (T_s(p) − T)/L. The derived field
+`humidity` takes the local pressure as well.
+
+At the supersaturations of a nozzle (S of 3 to 10, 30 to 40 K below the
+saturation temperature) Mason's linearisation of the droplet temperature
+grows the droplets too fast. `growth = "droplet-temperature"` (the default
+there) solves it per droplet. In a pure vapour the droplet sits at the
+saturation temperature of the vapour pressure over its curved surface,
+p_sat(T_d) e^(a/r) = p_v, and grows by conduction, ρ_l L dr/dt = k (T_d −
+T)/(r (1 + 3.18 Kn)) with Gyarmathy's Kn = l̄/(2r), l̄ = 1.5 μ √(R T)/p
+(Young 1982). With a carrier gas the mass flux has Stefan flow, ρ_l dr/dt =
+f(Kn) D p M_v/(R T̄ r) ln((p − p_vs)/(p − p_v)), balanced against the
+conduction of its heat (Fuchs–Sutugin for both; T_d by the Illinois
+method). In a pure vapour the rate takes the non-isothermal correction of
+Kantrowitz, J/(1 + φ) with φ = 2(γ − 1)/(γ + 1) (L/(R_v T))(L/(R_v T) − ½),
+about 60 for steam near 330 K; `non_isothermal` switches it. Steam is an
+ideal gas of the species data (below 1 bar its compressibility factor
+differs from 1 by under 1 %; a real-gas steam for turbine pressures is a
+later stage). Not with `handover_radius` (the parcels do not run in the
+all-speed form, CMP001).
 
 <a id="chemistry"></a>
 **Chemistry in the cells** (steam furnace stage SF2b, [recipe 298](../recipes/species.md#reacting-flow-cells)).

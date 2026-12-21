@@ -43,6 +43,7 @@ instead.
 - [Pressure solves of the all-speed form](#all-speed-pressure-solves)
 - [Species mixtures in the all-speed form](#all-speed-species)
 - [Turbulence in the all-speed form](#all-speed-turbulence)
+- [Fog in supersonic nozzles (time-marched from rest)](#all-speed-fog-nozzles)
 - [HDF5 files and started programs](#hdf5-lock)
 - [Laminar flames: accounts, balanced splitting and periodic sides](#laminar-flames)
 - [Turbulent jet flames in a slow coflow](#jet-flames-coflow)
@@ -1821,6 +1822,36 @@ jet on meshes of 171 400 and 381 500 cells.
 - **A steady check by the shock positions, not the residuals.** The
   coarse plume at 3000 outer iterations had residuals of 10⁻⁴ and looked
   converged; its shock cells behind x = 0.86 m moved on for another 2000.
+
+<a id="all-speed-fog-nozzles"></a>
+## Fog in supersonic nozzles (time-marched from rest)
+
+Found in fog stage C10 (2026-12-21, gallery 450): wet steam in the
+Barschdorff nozzle and humid air in a slender plane nozzle, transient
+(the fog step needs time steps).
+
+- **A supersonic nozzle marched from rest at its design back pressure
+  blows up** at the outlet corner within the first steps (negative
+  pressure or temperature, CMP003), with or without fog, also with one
+  ideal gas. Neither an isentropic start field (it makes the whole
+  divergent part nucleate at once) nor a non-reflecting outlet (its
+  pressure relaxes too slowly) helps. What works: start at rest, ramp the
+  outlet back pressure by a table in t from about 0.98 p0 to an end value
+  that keeps a normal shock inside the divergent part, as a tunnel starts.
+- **Do not add the fog to a converged dry supersonic run** (a restart):
+  the vapour of the frozen field is 30 K or more below its saturation
+  temperature everywhere behind the throat and nucleates in every cell at
+  once; humid air blew up. Let the condensation grow with the flow.
+- **Do not expand too far before the shock.** In humid air a back
+  pressure of 0.45 p0 cooled the gas to 140 K, where S reached 5·10⁴ and
+  the run broke down. With 0.76 p0 the supersonic pocket grows slowly
+  and its shock stops converging at about 2.45 ms (Mach 1.5 to 1.9 ahead
+  of it), with and without fog, on the 120 × 8 mesh: open; the case
+  stops at 2.25 ms.
+- **Outer iterations.** With 8 outer iterations per step the continuity of
+  the last step stayed at 2·10⁻⁶ to 2·10⁻⁵ of the largest boundary flow,
+  above the run check of 10⁻⁶; 12 pass. Test such a change on a restart of
+  the end state for 10 steps instead of the whole run.
 
 <a id="hdf5-lock"></a>
 

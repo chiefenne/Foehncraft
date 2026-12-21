@@ -105,7 +105,7 @@ pub mod water {
     /// At and above p_c it returns T_c, at p ≤ 0 it returns 0.
     #[inline]
     pub fn saturation_temperature(p: f64) -> f64 {
-        if !(p > 0.0) {
+        if p.is_nan() || p <= 0.0 {
             return 0.0;
         }
         if p >= P_CRITICAL {
@@ -122,7 +122,7 @@ pub mod water {
             let h = 1e-4;
             let d = (saturation_pressure(t + h).ln_of() - saturation_pressure(t - h).ln_of())
                 / (2.0 * h);
-            if !(d > 0.0) {
+            if d.is_nan() || d <= 0.0 {
                 break;
             }
             let step = f / d;
