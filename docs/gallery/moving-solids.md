@@ -13,6 +13,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 421 | [Lean hydrogen burns in a container and blows a spring plate off its roof vent](#relief-valve-deflagration) | RV4, RV5 (L52, D288) | `[chemistry] interaction = "flame-speed"`, `[chemistry.deflagration]`, mechanism `hydrogen-global-1`, `[[bodies.springs]] mass`, `mass_share`, `tools/check/relief_valve_deflagration.py` |
 | 424 | [A relief plate lifts on a block grid of one topology that a variational smoother keeps valid during the run](#relief-valve-block-mesh) | BV2, BV3 (L52, D286) | `[mesh.block]`, `[mesh_motion] grid = "block"`, `smooth_lift`, `slide`, KoflCraft crate `block-smoother`, `tools/check/relief_valve_block_mesh.py` |
 | 430 | [The relief valve runs on a GPU: the flow on the device, the body and the mesh motion on the host](#relief-valve-gpu) | RV2g (L52, D286) | `[run] backend = "cuda"` with `[mesh_motion] body`, `tools/check/motion_gpu.py` |
+| 453 | [The work of a piston in the first law of a closed gas: internal energy, heat to the walls and the open p–V loop](#piston-first-law) | L22, D88, D119 | first-law rows `work on the moving wall`, `pressure, −p₀ V`, `enthalpy` of the low-Mach closed volume, `tools/check/piston_first_law.py` |
 
 ---
 
@@ -857,7 +858,7 @@ device has no per-cell pressure. The flame-speed closure of the hero has
 no stiff integration; it runs on the CPU threads with the fields of the
 step and the absolute pressure of every cell, so it now runs with a GPU
 flow too (as do `edm` and `table`); a stiff reactor in the all-speed form
-stays on the CPU.
+runs on the GPU since GPU plan G7 ([gallery 445](benchmarks.md#gpu-g7)).
 
 **CPU and GPU agree.** The CPU sums exactly and a GPU keeps its block
 sums, so the runs agree to rounding. `tools/check/motion_gpu.py`
@@ -874,7 +875,7 @@ The check gates the lift at 2e-3 relative; the lift agrees far inside it. The fi
 **Where the time goes.** `flow.json` gives the seconds of the mesh
 motion (`transient.mesh_motion.host_seconds`): the body, the morphing or the
 smoother, the geometry and the rebuild of the solver, the host part of a
-step on a GPU. The cold blowdown (10 ms, 500 steps, 6,900 cells) takes 346 s on the CPU and 351 s on the GPU here, about 1.07e5 and 1.02e5 ns per cell and step: at this size the GPU gains little. The block blowdown takes 307 s on the CPU and 215 s on the GPU (about 1.26e5 and 0.87e5 ns), and the hydrogen container 61 s and 50 s (0.91e5 and 0.72e5 ns, 12,672 cells). The host part of the mesh motion is 9 s of the cold blowdown on the CPU and 38 s on the GPU, 15 s and 31 s for the block grid, 4 s and 7 s for the hydrogen container: that is the cost of the rebuild each step, which the later full-device stage removes.
+step on a GPU. The cold blowdown (10 ms, 500 steps, 6,900 cells) takes 344 s on the CPU and 332 s on the GPU here, about 1.0e5 and 0.96e5 ns per cell and step: at this size the GPU gains little. The block blowdown takes 306 s on the CPU and 210 s on the GPU (about 1.25e5 and 0.86e5 ns), and the hydrogen container 61 s and 50 s (0.90e5 and 0.74e5 ns, 12,672 cells). The host part of the mesh motion is 9.5 s of the cold blowdown on the CPU and 43.2 s on the GPU, 15.4 s and 31.3 s for the block grid, 4.2 s and 7.2 s for the hydrogen container: that is the cost of the rebuild each step (on the GPU every rebuild loads the kernel module again, which the module cache of the G3 stage (PR 446) removes; the later full-device stage removes the rest). The same check also passes the free-stream, channel and piston cases on the GPU: closure 1e-15, CPU and GPU agree to 1e-12 of the range or better, and a continued GPU run equals the unbroken run bit for bit.
 
 **Limits of stage RV2g.** The host part is done again every step,
 including the setup of the solver on the moved mesh; moving the geometry
@@ -891,3 +892,81 @@ python3 -m tools.plot.relief_valve_gpu docs/figures/gallery target/motion-gpu-ch
 ```
 
 Recipe: [430](../recipes/moving-solids.md#relief-valve-gpu).
+
+---
+
+<a id="piston-first-law"></a>
+## 453. The work of a piston in the first law of a closed gas: internal energy, heat to the walls and the open p–V loop
+
+<img src="../figures/gallery/piston_first_law.png" alt="Three panels. Left: the temperature of the cylinder with walls at 300 K at the top dead centre, a rectangle 2 cm wide and 1 cm high on a rainbow scale: a uniform red core near 490 K, orange and yellow layers and a thin dark blue rim at 300 K along all four walls; the layer under the piston at the top is wavy, with two dips of the warm core. Middle: the adiabatic cylinder, power in mW over one period of 1 s: a thick light orange curve, the work on the moving wall, rises from zero to 1130 mW at 0.38 s, falls through zero at the top dead centre at 0.5 s to −1130 mW at 0.62 s and returns to zero; a dashed black curve, the change of the energy of the gas, lies exactly on it; a box gives the run: work −1.27e-4 J, heat −1.4e-17 J, ΔE −1.27e-4 J, balance 1.5e-10 J. Right: the cylinder with walls at 300 K: the orange work rises to 1010 mW at 0.37 s and falls to −900 mW at 0.62 s; a blue curve, the heat from the walls, falls to −440 mW at 0.43 s, crosses zero at 0.6 s and rises to +160 mW at 0.8 s; the dashed black change of the energy of the gas is the sum of the two, 640 mW at 0.35 s and −900 mW at 0.6 s; the box gives work +0.0334 J, heat −0.0769 J, ΔE −0.0435 J, balance 1.1e-10 J." width="800" height="245">
+
+The piston of [gallery 296](#deforming-mesh) compresses a closed gas of the
+low-Mach form (the closed volume of stage 7c), so the only thing that heats
+the gas is the pressure work V dp₀/dt in its energy equation. In the first
+law this term used to sit inside `heat sources`, and the work of the piston
+did not show. Now every time step takes it apart, exactly for the discrete
+time scheme:
+
+V dp₀/dt = d(p₀V)/dt + Σ_b W_b,  W_b = −((a₁ p₀ⁿ + a₂ p₀ⁿ⁻¹) δV_bⁿ⁺¹ + a₂ p₀ⁿ⁻¹ δV_bⁿ)/Δt.
+
+Here δV_b is the volume the faces of boundary b sweep in a step, and
+(a₀, −a₁, −a₂) are the coefficients of BDF2. With a constant p₀, W_b is
+−p₀ Ḟ_b, the familiar −p dV/dt. The domain table then becomes the first law
+of the internal energy U = H − p₀V plus the kinetic energy. E_work holds a
+row `work on the moving wall` per moving boundary, the content is
+`enthalpy` + `pressure, −p₀ V` + `kinetic energy`, and V dp₀/dt is listed
+inside. The table closes as the heat balance does, since it only regroups
+it.
+
+**Adiabatic walls, compressed by four (check in the test).**
+`motion_piston_adiabatic.toml` to the top dead centre (50 steps):
+
+| | value |
+|---|---|
+| work of the piston, row `work on the moving wall` | 0.30022 J |
+| (p₂V₂ − p₁V₁)/(γ − 1) of the isentrope, γ = 1.39983 | 0.30033 J (4·10⁻⁴) |
+| internal energy stored, enthalpy − Δ(p₀V) | equal to the work to 6·10⁻⁹ |
+| work on the side walls (nodes slide) and the floor | 0 (below 10⁻¹² of the piston) |
+| balance of the run | 1.5·10⁻¹⁰ J (the kinetic energy's numerical dissipation) |
+
+Over the whole period the piston takes back what it did, to −1.27·10⁻⁴ J
+(4·10⁻⁴ of the compression work). That remainder is not a ledger error: a
+run table adds the BDF2 rates of its steps, which telescope to the change of
+the content only up to a part of the change of the first and last step. The
+change of the gas has the same −1.27·10⁻⁴ J.
+
+**Walls at 300 K (`motion_piston_cooled_walls.toml`, 40 × 80 cells).** The
+compressed gas is hotter than the walls and loses heat to them; in the
+expansion it ends up colder and takes heat back, as the right-hand panel
+shows. Over the period the piston does a net work of +0.0334 J on the gas
+(the area of the open p–V loop of gallery 296). The walls take 0.0769 J and
+the gas ends 0.0435 J lower (at 90 kPa instead of 101 kPa), so
+ΔU = Q_wall + W_piston closes to 1.1·10⁻¹⁰ J. Of the heat, the floor takes
+0.0290 J, the piston 0.0191 J and each side wall 0.0144 J.
+
+Without `[mesh_motion]`, a closed box that is heated gets the same table
+with no wall rows: its heat becomes internal energy (Q = ΔU) instead of
+enthalpy. What does not change: the all-speed form keeps its own table of
+the total energy, with the same row name ([gallery
+397j](energy.md#all-speed-moving-mesh)). An open domain on a deforming mesh
+keeps the enthalpy table, because the work of p₀ there is in the enthalpy
+of the open boundaries. On ranks the closed volume keeps the enthalpy table,
+with V dp₀/dt inside `heat sources`.
+
+Reproduce (the two cases take about a minute):
+
+```sh
+python3 tools/check/piston_first_law.py
+```
+
+or by hand:
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/motion_piston_adiabatic.toml --out output/adiabatic --set output.history_every=1
+target/release/foehn flow examples/cases/flow/motion_piston_cooled_walls.toml --out output/cooled --set output.history_every=1
+pip install matplotlib h5py numpy
+python3 -m tools.plot.piston_first_law docs/figures/gallery output/adiabatic output/cooled
+```
+
+Recipe: [453](../recipes/moving-solids.md#piston-first-law). Case files: `examples/cases/flow/motion_piston_adiabatic.toml`, `motion_piston_cooled_walls.toml`.

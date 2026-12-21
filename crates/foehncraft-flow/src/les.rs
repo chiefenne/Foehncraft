@@ -405,8 +405,13 @@ pub struct Les {
     wall_mask: Vec<f64>,
     /// The device buffers (allocated at the first update).
     bufs: Option<Bufs>,
-    /// The wall faces of the wall model with their μ_w of the last update.
+    /// The wall faces of the wall model with their μ_w of the last update
+    /// (of the host loop; the columns on the device keep μ_w there).
     wall_mu: Vec<(usize, f64)>,
+    /// The last update of the wall model ran on the device (GPU plan G6).
+    wall_on_device: bool,
+    /// The interior and the boundary faces of the mesh.
+    sizes: (usize, usize),
     /// The output fields are those of the last update.
     fields_current: bool,
     /// The dynamic procedure (`[les.dynamic]`).
@@ -516,6 +521,8 @@ impl Les {
             wall_mask,
             bufs: None,
             wall_mu: Vec::new(),
+            wall_on_device: false,
+            sizes: (d.n_interior, d.n_faces - d.n_interior),
             fields_current: false,
             dynamic: c.dynamic.as_ref().and_then(|dy| {
                 let model = kernel?;
@@ -615,6 +622,7 @@ impl Les {
             return WallHeat {
                 faces: w.heat_faces(),
                 gather: None,
+                sizes: self.sizes,
             };
         };
         let all = w.heat_faces();
@@ -639,6 +647,7 @@ impl Les {
         WallHeat {
             faces,
             gather: Some(r.cells.clone()),
+            sizes: self.sizes,
         }
     }
 
@@ -751,6 +760,8 @@ pub struct WallHeat {
     /// On ranks: the values of the column cells, from their owners; the
     /// exchange cells of `faces` are positions in that list. Collective.
     pub gather: Option<Gather>,
+    /// The interior and the boundary faces of the mesh (one rank).
+    pub sizes: (usize, usize),
 }
 
 impl WallHeat {
@@ -835,9 +846,11 @@ pub(crate) fn wall_on_ranks(
 /// Recomputes ν_sgs from the velocity gradient on the device and puts
 /// μ_lam + ρ ν_sgs into the face viscosity of the momentum rows (kernels
 /// `sgs_cells` and `sgs_faces`, one body for CPU and GPU, LES6); a no-op
-/// without `[les]`. With the wall model, ν_sgs comes to the host for the
-/// wall stress (and the TSSC correction below the exchange points) and
-/// goes back with the μ_w of the wall faces.
+/// without `[les]`. The wall model runs on the device too (kernels
+/// `wall_model_columns` and `wall_model_cells`, GPU plan G6). On ranks, and
+/// with TSSC when columns share cells, ν_sgs and the velocity come to the
+/// host for the wall stress (and the TSSC correction below the exchange
+/// points) and go back with the μ_w of the wall faces.
 pub fn update(fl: &mut crate::simplec::Flow, step: usize, dt: f64) -> Result<()> {
     let Some(les) = fl.les.as_ref() else {
         return Ok(());
@@ -907,8 +920,37 @@ pub fn update(fl: &mut crate::simplec::Flow, step: usize, dt: f64) -> Result<()>
         }
     }
     // the wall model (LES5): the wall-face viscosities, and the corrected
-    // ν_sgs below the exchange points with tssc
-    if has_wall {
+    // ν_sgs below the exchange points with tssc. On one rank the columns
+    // run on the device (GPU plan G6): no field comes to the host.
+    let on_device = has_wall
+        && b.wall.is_some()
+        && fl.les.as_ref().is_some_and(|l| {
+            l.wall_ranks.is_none() && l.wall.as_ref().is_some_and(|w| w.runs_on_device())
+        });
+    if on_device {
+        let (u, ub) = (fl.f.u, fl.f.ub);
+        // (the thermal wall model of the scalars reads u_τ)
+        let friction = fl.scalars.is_some();
+        let phys = &fl.phys;
+        if let (Some(l), Some(bw)) = (fl.les.as_mut(), b.wall) {
+            if let Some(w) = l.wall.as_mut() {
+                w.update_on_device(
+                    fl.dev.as_mut(),
+                    ni,
+                    u,
+                    ub,
+                    b.nu,
+                    bw,
+                    &|c| phys.rho_at(c),
+                    phys.mu,
+                    step,
+                    dt,
+                    friction,
+                )?;
+            }
+            l.wall_on_device = true;
+        }
+    } else if has_wall {
         let mut nu = fl.dev.download(b.nu)?;
         let fu = fl.f.u;
         let fub = fl.f.ub;
@@ -972,6 +1014,7 @@ pub fn update(fl: &mut crate::simplec::Flow, step: usize, dt: f64) -> Result<()>
         }
         if let Some(l) = fl.les.as_mut() {
             l.wall_mu = wall_mu;
+            l.wall_on_device = false;
         }
     }
     fl.dev.sgs_faces(&ops)?;
@@ -1235,6 +1278,18 @@ pub fn refresh_fields(fl: &mut crate::simplec::Flow) -> Result<()> {
     }
     // with the halo on ranks, so the face values are those of one rank
     let mut nu = fl.dev.download_with_halo(b.nu)?;
+    // μ_w of the columns on the device (GPU plan G6): the wall faces alone
+    if let (true, Some(bw), Some(w)) = (les.wall_on_device, b.wall, les.wall.as_ref()) {
+        let faces: Vec<usize> = w.faces().collect();
+        let idx: Vec<u32> = faces
+            .iter()
+            .map(|f| (f - fl.disc.n_interior) as u32)
+            .collect();
+        let mu_w = fl.dev.gather(bw, &idx)?;
+        if let Some(l) = fl.les.as_mut() {
+            l.wall_mu = faces.into_iter().zip(mu_w).collect();
+        }
+    }
     let Some(les) = fl.les.as_ref() else {
         return Ok(());
     };
