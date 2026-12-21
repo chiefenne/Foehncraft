@@ -525,6 +525,82 @@ impl GasHeat {
     }
 }
 
+/// The gas of the heat exchange for a parcel pass (GPU plan G8): for the
+/// tracking kernel on the device the buffer of the temperature with the
+/// properties of the cells, when these do not follow the temperature (no
+/// copy of a field); else, and for the parcels of the general tracker,
+/// the host copy [`GasHeat`].
+pub(crate) struct PassHeat {
+    at_rest: Option<(crate::device::Buf, Vec<f64>, Vec<f64>)>,
+    host: Option<GasHeat>,
+}
+
+impl PassHeat {
+    /// The gas of `fl` for a pass of `sp`; `device` says that the pass
+    /// may run on the device of the flow.
+    pub(crate) fn of(
+        fl: &mut crate::simplec::Flow,
+        sp: &foehncraft_particles::Spray,
+        device: bool,
+    ) -> Result<Self> {
+        let nc = fl.disc.n_cells;
+        let at_rest = (device && sp.kernel_tracks())
+            .then(|| fl.scalars.as_ref().and_then(|sc| sc.energy_gas_at_rest()))
+            .flatten()
+            .filter(|(_, cp, _)| cp.len() == nc);
+        let host = match at_rest {
+            Some(_) => None,
+            None => GasHeat::of(fl)?,
+        };
+        Ok(Self { at_rest, host })
+    }
+
+    /// The gas for the device.
+    pub(crate) fn job(&self) -> Option<crate::device::ParcelHeat<'_>> {
+        use crate::device::{ParcelHeat, ParcelTemperature};
+        match (&self.at_rest, &self.host) {
+            (Some((t, cp, k)), _) => Some(ParcelHeat {
+                t: ParcelTemperature::Device(*t),
+                cp,
+                k,
+            }),
+            (None, Some(h)) => Some(ParcelHeat {
+                t: ParcelTemperature::Host(&h.t),
+                cp: &h.cp,
+                k: &h.k,
+            }),
+            (None, None) => None,
+        }
+    }
+
+    /// Fetches the host copy, if the pass has none yet.
+    pub(crate) fn fetch(&mut self, fl: &mut crate::simplec::Flow) -> Result<()> {
+        if self.host.is_none() {
+            self.host = GasHeat::of(fl)?;
+        }
+        Ok(())
+    }
+
+    /// The host copy.
+    pub(crate) fn host(&self) -> Option<&GasHeat> {
+        self.host.as_ref()
+    }
+
+    /// The gas temperature at `cells`, in their order; `None` without an
+    /// energy equation.
+    pub(crate) fn at(
+        &self,
+        fl: &mut crate::simplec::Flow,
+        cells: &[u32],
+    ) -> Result<Option<Vec<f64>>> {
+        Ok(match (&self.host, &self.at_rest) {
+            (Some(h), _) => Some(cells.iter().map(|&c| h.t[c as usize]).collect()),
+            (None, Some((t, ..))) => fl.dev.gather_many(&[*t], cells)?.pop(),
+            (None, None) => None,
+        })
+    }
+}
+
 impl Gas for FlowGas<'_> {
     fn at(&self, cell: usize, x: [f64; 3]) -> GasState {
         let c = self.geo.cell_centroid[cell];
@@ -2142,7 +2218,7 @@ pub(crate) fn device_pass(
     fl: &mut crate::simplec::Flow,
     sp: &foehncraft_particles::Spray,
     env: &foehncraft_particles::Env,
-    heat: Option<&GasHeat>,
+    heat: Option<crate::device::ParcelHeat<'_>>,
     begun: &foehncraft_particles::spray::Begun,
 ) -> Result<Option<foehncraft_particles::spray::Tracks>> {
     use foehncraft_particles::spray::{KERNEL_RECORDS, Tracks};
@@ -2164,7 +2240,7 @@ pub(crate) fn device_pass(
         rho: rho.as_ref().map(|r| &r.0[..]),
         rho0,
         mu,
-        heat: heat.map(|h| [&h.t[..], &h.cp[..], &h.k[..]]),
+        heat,
         cfg: sp.track_config(),
         input,
         records: begun.records(),
@@ -2219,9 +2295,9 @@ impl crate::transient::OuterHook for TwoWay<'_> {
             return r;
         }
         let clock = std::time::Instant::now();
-        let heat = GasHeat::of(fl)?;
+        let mut heat = PassHeat::of(fl, self.sp, self.vapour.is_none())?;
         let vap = match &self.vapour {
-            Some(l) => GasVapour::of(fl, l, heat.as_ref())?,
+            Some(l) => GasVapour::of(fl, l, heat.host())?,
             None => None,
         };
         let seconds_heat = clock.elapsed().as_secs_f64();
@@ -2230,7 +2306,7 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         let clock = std::time::Instant::now();
         let begun = self.sp.pass_begin(&self.env, self.t0, self.dt)?;
         let out = if vap.is_none() {
-            device_pass(fl, self.sp, &self.env, heat.as_ref(), &begun)?
+            device_pass(fl, self.sp, &self.env, heat.job(), &begun)?
         } else {
             None
         };
@@ -2240,6 +2316,7 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         // the inflow of the saturation limiter
         let clock = std::time::Instant::now();
         let pg = if out.as_ref().is_none_or(|o| o.given_back() > 0) {
+            heat.fetch(fl)?;
             Some(PassGas::of(fl, vap.is_some())?)
         } else {
             None
@@ -2247,7 +2324,7 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         let gas = pg.as_ref().map(|pg| FlowGas {
             fields: pg.fields(),
             geo: self.geo,
-            heat: heat.as_ref(),
+            heat: heat.host(),
             vapour: vap.as_ref(),
         });
         let seconds_gas = seconds_heat + clock.elapsed().as_secs_f64();
@@ -2335,13 +2412,14 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         fl.spray_momentum = Some(src);
         // the heat of the pass (SP2b): S = Q − G (T − T*), Q = heat / Δt,
         // G = heat slope / Δt
-        let tstar: Vec<f64> = match &heat {
-            Some(h) => {
-                let ts: Vec<f64> = cells.iter().map(|&c| h.t[c as usize]).collect();
+        let tstar: Vec<f64> = match heat.at(fl, &cells)? {
+            Some(ts) => {
                 if self.passes == 0 {
                     self.t_old = cells.iter().copied().zip(ts.iter().copied()).collect();
                 }
-                add_missing(&mut self.t_old, &cells, &|c| h.t[c as usize]);
+                add_missing(&mut self.t_old, &cells, &|c| {
+                    cells.binary_search(&c).map_or(0.0, |j| ts[j])
+                });
                 let s = &pass.sources;
                 let rows: Vec<(u32, f64, f64)> = cells
                     .iter()

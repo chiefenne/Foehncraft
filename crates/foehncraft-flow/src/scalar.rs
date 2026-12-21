@@ -5392,6 +5392,31 @@ impl Scalars {
         Ok(Some((t, cp, k)))
     }
 
+    /// The buffer of the temperature of the energy equation and, when
+    /// the gas properties do not follow the temperature, c_p and the mean
+    /// conductivity per cell as [`energy_gas`](Self::energy_gas) gives
+    /// them (GPU plan G8): what a parcel pass on the device reads, without
+    /// a copy of the temperature. `None` without an energy equation or
+    /// with properties of the temperature.
+    pub(crate) fn energy_gas_at_rest(&self) -> Option<(Buf, Vec<f64>, Vec<f64>)> {
+        let f = self.fields.iter().find(|f| f.energy.is_some())?;
+        let e = f.energy.as_deref()?;
+        if e.dependent {
+            return None;
+        }
+        let (mut cp, mut k) = (
+            Vec::with_capacity(e.mat_cell.len()),
+            Vec::with_capacity(e.mat_cell.len()),
+        );
+        for &m in e.mat_cell.iter() {
+            let mat = &e.mats[m as usize];
+            let kt = mat.tensor(mat.t_ref);
+            cp.push(mat.cp.at(mat.t_ref));
+            k.push((kt[0][0] + kt[1][1] + kt[2][2]) / 3.0);
+        }
+        Some((f.phi, cp, k))
+    }
+
     /// Sets or clears the heat added to cells (W per cell, D204).
     pub(crate) fn set_energy_extra_heat(&mut self, x: Option<Vec<f64>>) {
         if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {

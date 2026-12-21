@@ -205,6 +205,9 @@ pub struct KernelFlow<E: Exec> {
     /// The mesh of the parcel tracker on the device (GPU plan G8), with the
     /// stamp of the host arrays it was copied from.
     parcel_mesh: Option<(u64, ParcelMesh)>,
+    /// A sum over the bits of the gas properties of the last parcel pass
+    /// with heat exchange (their copies on the device are these).
+    parcel_props: Option<u64>,
 }
 
 /// The device copies of the arrays of a parcel pass that do not change
@@ -516,6 +519,7 @@ impl<E: Exec> KernelFlow<E> {
             picks: Vec::new(),
             sparse_scratch: Default::default(),
             parcel_mesh: None,
+            parcel_props: None,
             lsq_u,
             lsq_p,
             rho: s.rho,
@@ -1173,10 +1177,16 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             return Ok(Some(Vec::new()));
         }
         let (nc, nf) = (job.mesh.cell_h.len(), job.mesh.face_area.len());
-        ensure!(
-            nc == self.nc && job.centroid.len() == nc && job.mesh.face_rule.len() == nf,
-            "track_parcels: the arrays of the tracker do not fit the mesh"
-        );
+        if nc != self.nc
+            || job.centroid.len() != nc
+            || job.mesh.face_rule.len() != nf
+            || job
+                .heat
+                .is_some_and(|h| h.cp.len() != nc || h.k.len() != nc)
+        {
+            // the parcels move on another mesh than the flow of this device
+            return Ok(None);
+        }
         match &self.parcel_mesh {
             Some((stamp, _)) if *stamp == job.stamp => {}
             // the device arrays are kept for the run: a mesh that changes
@@ -1263,10 +1273,26 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             self.x.upload(gas[0], rho)?;
             up += rho.len();
         }
+        let mut t_raw = Raw::EMPTY;
         if let Some(h) = job.heat {
-            for (b, v) in gas[1..].iter().zip(h) {
-                self.x.upload(*b, v)?;
-                up += v.len();
+            match h.t {
+                super::ParcelTemperature::Device(b) => t_raw = self.r(b),
+                super::ParcelTemperature::Host(v) => {
+                    self.x.upload(gas[1], v)?;
+                    up += v.len();
+                    t_raw = self.r(gas[1]);
+                }
+            }
+            // the properties go up when a value changed
+            let mut sum = 0xcbf2_9ce4_8422_2325u64;
+            for x in h.cp.iter().chain(h.k) {
+                sum = (sum ^ x.to_bits()).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            if self.parcel_props != Some(sum) {
+                self.x.upload(gas[2], h.cp)?;
+                self.x.upload(gas[3], h.k)?;
+                up += 2 * nc;
+                self.parcel_props = Some(sum);
             }
         }
         self.book(loc, false, up, t);
@@ -1303,7 +1329,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             } else {
                 Raw::EMPTY
             },
-            t: heat(pm.gas[1]),
+            t: t_raw,
             cp: heat(pm.gas[2]),
             k: heat(pm.gas[3]),
             input: self.r(bi),

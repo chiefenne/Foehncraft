@@ -64,15 +64,35 @@ pub struct ParcelJob<'a> {
     pub rho0: f64,
     /// Gas viscosity.
     pub mu: f64,
-    /// Temperature, specific heat and conductivity of the gas per cell,
-    /// with heat exchange.
-    pub heat: Option<[&'a [f64]; 3]>,
+    /// The gas of the heat exchange, with an energy equation.
+    pub heat: Option<ParcelHeat<'a>>,
     /// The constants of the pass.
     pub cfg: foehncraft_kernels::parcel_track::TrackConfig,
     /// The parcels, `parcel_track::IN` numbers each.
     pub input: &'a [f64],
     /// Exchange records per parcel.
     pub records: usize,
+}
+
+/// The gas of the heat exchange of a parcel pass ([`ParcelJob`]).
+#[derive(Clone, Copy)]
+pub struct ParcelHeat<'a> {
+    /// Temperature per cell: a buffer of the device, or host values.
+    pub t: ParcelTemperature<'a>,
+    /// Specific heat per cell; the device keeps its copy while the values
+    /// stay.
+    pub cp: &'a [f64],
+    /// Thermal conductivity per cell, as `cp`.
+    pub k: &'a [f64],
+}
+
+/// Where the gas temperature of a parcel pass is.
+#[derive(Clone, Copy)]
+pub enum ParcelTemperature<'a> {
+    /// In a buffer of the device (the variable of the energy equation).
+    Device(Buf),
+    /// On the host.
+    Host(&'a [f64]),
 }
 
 /// Three buffers, one per component.

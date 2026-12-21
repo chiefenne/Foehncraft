@@ -3586,12 +3586,10 @@ fn run_one<F: FnMut(&str)>(
                     (lost, file)
                 }
                 None => {
-                    let heat = match fl.scalars.as_ref() {
-                        Some(sc) => sc
-                            .energy_gas(fl.dev.as_mut())?
-                            .map(|(t, cp, k)| crate::spray::GasHeat { t, cp, k }),
-                        None => None,
-                    };
+                    // the vapour the parcels evaporate into (SP4)
+                    let link = crate::spray::VapourLink::of(&case);
+                    let on_device = on.is_none() && link.is_none();
+                    let mut heat = crate::spray::PassHeat::of(&mut fl, sp, on_device)?;
                     let mut seconds = crate::simplec::SprayTimings {
                         gas: spray_clock.elapsed().as_secs_f64(),
                         ..Default::default()
@@ -3599,7 +3597,6 @@ fn run_one<F: FnMut(&str)>(
                     // the parcels the tracking kernel covers move on the
                     // device of the flow, where the gas is: a step whose
                     // parcels all do needs no host state (GPU plan G8)
-                    let link = crate::spray::VapourLink::of(&case);
                     let pass_clock = std::time::Instant::now();
                     let env = foehncraft_particles::Env {
                         mesh,
@@ -3607,19 +3604,19 @@ fn run_one<F: FnMut(&str)>(
                         loc: &loc,
                     };
                     let begun = sp.pass_begin(&env, rp.time - h, h)?;
-                    let tracked = if on.is_none() && link.is_none() {
-                        crate::spray::device_pass(&mut fl, sp, &env, heat.as_ref(), &begun)?
+                    let tracked = if on_device {
+                        crate::spray::device_pass(&mut fl, sp, &env, heat.job(), &begun)?
                     } else {
                         None
                     };
                     seconds.parcels += pass_clock.elapsed().as_secs_f64();
                     let gas_clock = std::time::Instant::now();
                     let sol = if tracked.as_ref().is_none_or(|o| o.given_back() > 0) {
+                        heat.fetch(&mut fl)?;
                         Some(out_sol!())
                     } else {
                         None
                     };
-                    // the vapour the parcels evaporate into (SP4)
                     let vapour = match (link, fl.scalars.as_ref(), sol.as_ref()) {
                         (Some(l), Some(sc), Some(sol)) => crate::spray::GasVapour::from_parts(
                             sc,
@@ -3627,7 +3624,7 @@ fn run_one<F: FnMut(&str)>(
                             &sol.phys,
                             fl.density.as_deref(),
                             &l,
-                            heat.as_ref(),
+                            heat.host(),
                         )?,
                         _ => None,
                     };
@@ -3645,7 +3642,7 @@ fn run_one<F: FnMut(&str)>(
                         out,
                         name,
                         csv,
-                        heat.as_ref(),
+                        heat.host(),
                         vapour.as_ref(),
                         &mut seconds,
                     )?;
