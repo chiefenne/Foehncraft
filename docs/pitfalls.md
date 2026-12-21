@@ -1180,6 +1180,16 @@ Found with the circuits behind the walls (SF7c, #356):
   10⁻⁸ of the temperature span; the honeycomb channel of gallery 384 pays
   that in solves, not in radiation calls (the controller calls only when
   the emission moved).
+- **Compare the bundles on a device with the same flow, not with a CPU
+  run.** The transport gives the same bits on the threads and on a device
+  (whole quanta, integer atomics), but a flow on a GPU differs from the
+  flow on the CPU in the last bits of its temperatures, and that flips
+  the whole-number bundle counts of single emitters: the two runs then
+  differ by the Monte Carlo noise, not by rounding. The check of GPU plan
+  G5 (`tools/check/gpu_radiation.py`) therefore runs each case twice on
+  the same backend, with `[radiation] device = "cpu"` and with the
+  device, and asks for the same bits there; against the CPU run it only
+  reports.
 
 ## Line-by-line spectra (RA3)
 
