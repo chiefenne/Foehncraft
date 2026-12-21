@@ -10,28 +10,86 @@ use foehncraft_kernels::chemistry::{self as kc, Program, Settings, Stats};
 use rayon::prelude::*;
 use std::path::Path;
 
+/// What a launch of the reactors integrates: the pressure, the interval
+/// and the forcing of the cells (each either one value for all or one per
+/// cell), the settings and the cold limit.
+#[derive(Debug, Clone, Copy)]
+pub struct Launch<'a> {
+    /// The pressure (Pa) of every cell when `p_cell` is `None`.
+    pub p: f64,
+    /// The pressure of each cell (Pa): the all-speed form (step 33, stage
+    /// AS7), whose density follows the local pressure.
+    pub p_cell: Option<&'a [f64]>,
+    /// The time step (s) of every cell when `dt_cell` is `None`.
+    pub dt: f64,
+    /// The interval of each cell (s): the residence time of the fine
+    /// structures of the eddy dissipation concept (SF3).
+    pub dt_cell: Option<&'a [f64]>,
+    /// A constant rate added to the reactor of each cell, species + 1
+    /// values per cell, cell-major: the balanced splitting of a laminar
+    /// flame (D438).
+    pub forcing: Option<&'a [f64]>,
+    /// Cells colder than this (K) do not react.
+    pub min_temperature: f64,
+    /// The integrator settings.
+    pub set: Settings,
+}
+
+impl<'a> Launch<'a> {
+    /// Every cell at `p` over `dt`, alone.
+    pub fn new(p: f64, dt: f64, min_temperature: f64, set: &Settings) -> Self {
+        Self {
+            p,
+            p_cell: None,
+            dt,
+            dt_cell: None,
+            forcing: None,
+            min_temperature,
+            set: *set,
+        }
+    }
+
+    /// The pressure of cell `c`.
+    fn p_of(&self, c: usize) -> f64 {
+        self.p_cell
+            .map_or(self.p, |pc| pc.get(c).copied().unwrap_or(f64::NAN))
+    }
+}
+
 /// A device that integrates the reactors of many cells over one time step.
 pub trait Device: Send {
     /// Name of the device (`cuda`).
     fn name(&self) -> &str;
 
     /// Integrates every cell of `state` (species + 1 values per cell: the
-    /// mass fractions, then the temperature) at the pressure `p` over `dt`
-    /// (or over its own interval `dt_cell[c]`, the residence time of the
-    /// fine structures of the eddy dissipation concept, SF3) with the
+    /// mass fractions, then the temperature) as `l` says, with the
     /// mechanism the device was created with; writes the statistics of
-    /// each cell into `stats`.
-    #[allow(clippy::too_many_arguments)]
-    fn react(
-        &mut self,
-        p: f64,
-        dt: f64,
-        dt_cell: Option<&[f64]>,
-        min_temperature: f64,
-        set: &Settings,
-        state: &mut [f64],
-        stats: &mut [Stats],
-    ) -> Result<()>;
+    /// each cell into `stats`. The CPU threads ([`react_cpu_launch`]) give
+    /// the same bits.
+    fn react(&mut self, l: &Launch<'_>, state: &mut [f64], stats: &mut [Stats]) -> Result<()>;
+}
+
+/// The sizes of the per-cell arrays of `l` against `cells` cells of `nz`
+/// values (the GPU backends check before a launch).
+pub fn check_launch(l: &Launch<'_>, nz: usize, state: &[f64], cells: usize) -> Result<()> {
+    anyhow::ensure!(
+        state.len() == cells * nz,
+        "chemistry launch: {} states for {cells} cells of {nz} values",
+        state.len()
+    );
+    for (what, len, want) in [
+        ("intervals", l.dt_cell.map(<[f64]>::len), cells),
+        ("pressures", l.p_cell.map(<[f64]>::len), cells),
+        ("forcing values", l.forcing.map(<[f64]>::len), cells * nz),
+    ] {
+        if let Some(len) = len {
+            anyhow::ensure!(
+                len == want,
+                "chemistry launch: {len} {what} for {cells} cells (want {want})"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Builds a GPU device for a mechanism on device `ordinal` from the kernel
@@ -80,7 +138,40 @@ pub fn create_gpu(
 }
 
 /// The CPU threads: each cell on its own (any number of threads gives the
-/// same bits); `dt_cell` as in [`Device::react`].
+/// same bits), as `l` says; the one kernel body of the GPU entry
+/// `chemistry_react`.
+pub fn react_cpu_launch(
+    prog: &Program<'_>,
+    l: &Launch<'_>,
+    state: &mut [f64],
+    stats: &mut [Stats],
+) {
+    let n = prog.n();
+    let nz = n + 1;
+    state
+        .par_chunks_mut(nz)
+        .zip(stats.par_iter_mut())
+        .enumerate()
+        .for_each_init(
+            || vec![0.0; kc::work_len(n)],
+            |work, (c, (z, st))| {
+                let d = l.dt_cell.map_or(l.dt, |d| d[c]);
+                let f = l.forcing.map(|f| &f[c * nz..(c + 1) * nz]);
+                *st = kc::react_cell_forced(
+                    prog,
+                    l.p_of(c),
+                    z,
+                    d,
+                    &l.set,
+                    l.min_temperature,
+                    f,
+                    work,
+                );
+            },
+        );
+}
+
+/// The CPU threads, every cell at `p`; `dt_cell` as in [`Launch`].
 #[allow(clippy::too_many_arguments)]
 pub fn react_cpu(
     prog: &Program<'_>,
@@ -92,7 +183,11 @@ pub fn react_cpu(
     state: &mut [f64],
     stats: &mut [Stats],
 ) {
-    react_cells(prog, |_| p, dt, dt_cell, min_temperature, set, state, stats);
+    let l = Launch {
+        dt_cell,
+        ..Launch::new(p, dt, min_temperature, set)
+    };
+    react_cpu_launch(prog, &l, state, stats);
 }
 
 /// [`react_cpu`] with the pressure `p_cell[c]` (Pa) of each cell: the
@@ -109,42 +204,12 @@ pub fn react_cpu_at(
     state: &mut [f64],
     stats: &mut [Stats],
 ) {
-    react_cells(
-        prog,
-        |c| p_cell.get(c).copied().unwrap_or(f64::NAN),
-        dt,
+    let l = Launch {
+        p_cell: Some(p_cell),
         dt_cell,
-        min_temperature,
-        set,
-        state,
-        stats,
-    );
-}
-
-/// The cells on the CPU threads with the pressure `p(c)` of cell `c`.
-#[allow(clippy::too_many_arguments)]
-fn react_cells(
-    prog: &Program<'_>,
-    p: impl Fn(usize) -> f64 + Sync,
-    dt: f64,
-    dt_cell: Option<&[f64]>,
-    min_temperature: f64,
-    set: &Settings,
-    state: &mut [f64],
-    stats: &mut [Stats],
-) {
-    let n = prog.n();
-    state
-        .par_chunks_mut(n + 1)
-        .zip(stats.par_iter_mut())
-        .enumerate()
-        .for_each_init(
-            || vec![0.0; kc::work_len(n)],
-            |work, (c, (z, st))| {
-                let d = dt_cell.map_or(dt, |d| d[c]);
-                *st = kc::react_cell(prog, p(c), z, d, set, min_temperature, work);
-            },
-        );
+        ..Launch::new(f64::NAN, dt, min_temperature, set)
+    };
+    react_cpu_launch(prog, &l, state, stats);
 }
 
 /// The CPU threads with a constant forcing per cell (balanced splitting):
@@ -161,15 +226,9 @@ pub fn react_cpu_forced(
     state: &mut [f64],
     stats: &mut [Stats],
 ) {
-    let n = prog.n();
-    state
-        .par_chunks_mut(n + 1)
-        .zip(forcing.par_chunks(n + 1))
-        .zip(stats.par_iter_mut())
-        .for_each_init(
-            || vec![0.0; kc::work_len(n)],
-            |work, ((z, f), st)| {
-                *st = kc::react_cell_forced(prog, p, z, dt, set, min_temperature, Some(f), work);
-            },
-        );
+    let l = Launch {
+        forcing: Some(forcing),
+        ..Launch::new(p, dt, min_temperature, set)
+    };
+    react_cpu_launch(prog, &l, state, stats);
 }
