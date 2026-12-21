@@ -20,7 +20,9 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod fast;
 mod steady;
+pub use fast::RECORDS as KERNEL_RECORDS;
 pub use steady::{MomentumFlows, StreamBooks, StreamPass, Streams};
 
 /// The gas at a point: what the parcel step needs.
@@ -472,6 +474,9 @@ struct Outcome {
     /// Eddies held to the end of the step because the parcel had entered
     /// [`MAX_EDDIES_PER_STEP`] in it.
     held_eddies: u64,
+    /// Tracked by the single-source kernel (`spray/fast.rs`), not by
+    /// [`Spray::track`].
+    kernel: bool,
 }
 
 /// The most eddies a parcel enters in one time step (transient passes;
@@ -705,6 +710,15 @@ impl Pass {
     pub fn substeps(&self) -> u64 {
         self.outcomes.iter().map(|o| o.substeps).sum()
     }
+
+    /// Parcels of the pass that the single-source tracking kernel followed
+    /// (GPU plan G8), and all parcels of the pass.
+    pub fn kernel_parcels(&self) -> (u64, u64) {
+        (
+            self.outcomes.iter().filter(|o| o.kernel).count() as u64,
+            self.outcomes.len() as u64,
+        )
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -759,6 +773,9 @@ pub struct Spray {
     ecn_mirrors: Vec<Vec<(String, MirrorPlane)>>,
     /// The tables of `[spray.wet_solid]` in the kernel's form.
     wet_tables: crate::config::WetTables,
+    /// The mesh arrays of the tracking kernel (`spray/fast.rs`), kept
+    /// while the mesh does not change.
+    fast: std::sync::Mutex<Option<std::sync::Arc<fast::FastMesh>>>,
 }
 
 /// What `state()` writes and `restore()` reads (restart, D42).
@@ -1041,6 +1058,7 @@ impl Spray {
                 .as_ref()
                 .map(|w| w.tables())
                 .unwrap_or_default(),
+            fast: std::sync::Mutex::new(None),
             cfg: cfg.clone(),
             rules,
             boundary_names: env.mesh.boundaries.iter().map(|b| b.name.clone()).collect(),
@@ -1621,6 +1639,11 @@ impl Spray {
         let release = self.release(env, t1)?;
         let n_old = self.parcels.len();
         let fresh = &release.fresh;
+        // the parcels the single-source kernel covers take it (GPU plan
+        // G8); it gives the bits of `track`, which follows the others
+        let kernel = self
+            .kernel_tracks()
+            .then(|| (self.fast_mesh(env), self.track_config()));
         let tracked: Vec<Outcome> = (0..n_old + fresh.len())
             .into_par_iter()
             .map(|i| {
@@ -1630,7 +1653,13 @@ impl Spray {
                     let p = fresh[i - n_old];
                     (p, t1 - p.born)
                 };
-                self.track(env, gas, p, time.max(0.0), t1, TrackOpts::default())
+                let time = time.max(0.0);
+                if let Some((fm, cfg)) = &kernel
+                    && let Some(o) = self.track_fast(env, fm, cfg, gas, p, time)
+                {
+                    return o;
+                }
+                self.track(env, gas, p, time, t1, TrackOpts::default())
             })
             .collect();
         // a parcel's children follow it (SP6): the order depends on the
@@ -3231,6 +3260,7 @@ impl Spray {
             kids_shed,
             act_kids: counts[1],
             held_eddies,
+            kernel: false,
         }
     }
 
