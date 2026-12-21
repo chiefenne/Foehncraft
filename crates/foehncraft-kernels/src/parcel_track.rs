@@ -17,16 +17,21 @@
 //! Courant number, Reynolds number change), tracking to the first face
 //! (two-way coupling) or to the target (one-way), stick, escape, rebound
 //! and mirror boundaries, and the exchange records of the two-way coupling
-//! (D249) up to the capacity the caller gives. Not covered, decided by the
-//! caller for the whole pass: turbulent dispersion, evaporation, breakup
-//! and distortion, wet solids, datums, steady streams. Not covered,
+//! (D249) up to the capacity the caller gives. Stage 2: the turbulent
+//! dispersion by eddies with a lifetime (D243, D330); the standard normal
+//! numbers of the eddies a parcel may enter come from the caller, which
+//! draws them as the general tracker does, so no random number, logarithm
+//! or cosine is formed here. Not covered, decided by the caller for the
+//! whole pass: evaporation, breakup and distortion, wet solids, datums,
+//! steady streams. Not covered,
 //! reported per parcel as `REDO`: a start point that no tetrahedron of the
 //! parcel's cell holds, a walk that ends at a processor face or fails on a
-//! one-way track (the host searches the mesh for the target), and more
-//! records than the capacity.
+//! one-way track (the host searches the mesh for the target); as `FULL`
+//! more records than the capacity, as `EDDIES` more eddies than normal
+//! numbers.
 
 use crate::entry::{Entry, Raw, Raw3, RawGrad};
-use crate::particle::{HeatInput, ParcelInput, heat_step, parcel_step_drag};
+use crate::particle::{HeatInput, ParcelInput, eddy_times, heat_step, parcel_step_drag};
 use crate::walk::{Walk, WalkEnd, WalkMesh, position_in, walk};
 use foehncraft_core::Real;
 
@@ -39,6 +44,10 @@ pub mod status {
     /// The parcel needs more exchange records than it was given: a pass
     /// with more records follows it, or the host as after [`REDO`].
     pub const FULL: u32 = 2;
+    /// The parcel entered more eddies than it was given normal numbers
+    /// for: a pass with more of them follows it, or the host as after
+    /// [`REDO`].
+    pub const EDDIES: u32 = 3;
 }
 
 /// The fate of a parcel at the end of a pass.
@@ -103,6 +112,10 @@ pub struct GasPoint {
     pub cp: f64,
     /// Thermal conductivity (W/(m K)); zero: no heat exchange.
     pub k: f64,
+    /// Turbulent kinetic energy (m²/s²); zero: no turbulence here.
+    pub tke: f64,
+    /// Its dissipation rate (m²/s³).
+    pub eps: f64,
 }
 
 impl GasPoint {
@@ -130,6 +143,12 @@ pub struct TrackConfig {
     pub max_courant: f64,
     /// Most sub-steps of a parcel in a pass.
     pub max_substeps: u64,
+    /// Turbulent dispersion by eddies with a lifetime (D243): the parcel
+    /// sees the gas velocity of its cell plus the fluctuation of its eddy.
+    pub dispersion: bool,
+    /// Most eddies a parcel enters in a pass; the next one lasts to the
+    /// end of the pass.
+    pub max_eddies: u64,
 }
 
 /// A parcel: what the pass reads and changes.
@@ -204,6 +223,10 @@ pub struct Tracked {
     pub used: f64,
     /// Records written.
     pub records: u32,
+    /// Eddies the parcel entered.
+    pub eddies: u32,
+    /// Eddies held to the end of the pass ([`TrackConfig::max_eddies`]).
+    pub held_eddies: u32,
 }
 
 #[inline(always)]
@@ -339,14 +362,20 @@ impl Records for Packed<'_> {
 /// the sub-steps with two-way coupling; a parcel that needs more of them
 /// than it holds is reported as [`status::FULL`]. On `FULL` and
 /// [`status::REDO`] the contents of `p` and `records` are not meaningful.
-pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint, R: Records + ?Sized>(
+pub fn track<G, Z, R>(
     m: &TrackMesh<'_>,
     gas: G,
+    normals: Z,
     c: &TrackConfig,
     p: &mut Parcel,
     time: f64,
     records: &mut R,
-) -> Tracked {
+) -> Tracked
+where
+    G: Fn(u32, [f64; 3]) -> GasPoint,
+    Z: Fn(u32) -> Option<[f64; 3]>,
+    R: Records + ?Sized,
+{
     let mut out = Tracked {
         status: status::DONE,
         fate: fate::ACTIVE,
@@ -357,6 +386,8 @@ pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint, R: Records + ?Sized>(
         walls: [0.0; 3],
         used: 0.0,
         records: 0,
+        eddies: 0,
+        held_eddies: 0,
     };
     let redo = |mut out: Tracked| {
         out.status = status::REDO;
@@ -386,12 +417,32 @@ pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint, R: Records + ?Sized>(
             out.fate = fate::LOST;
             break;
         }
-        let gs = gas(p.cell, p.x);
+        let mut gs = gas(p.cell, p.x);
         let h = m.cell_h[p.cell as usize];
-        // no turbulence for the parcel: it sees the mean gas
-        p.eddy_u = [0.0; 3];
-        p.eddy_v = [0.0; 3];
-        p.eddy_left = 0.0;
+        if c.dispersion && gs.tke > 0.0 && gs.eps > 0.0 {
+            // an eddy whose rest is below what the step time can resolve
+            // is over (else its sub-steps would not advance)
+            if p.eddy_left <= tiny {
+                let Some(z) = normals(out.eddies) else {
+                    out.status = status::EDDIES;
+                    return out;
+                };
+                new_eddy(c, p, &gs, rho_p, z);
+                out.eddies += 1;
+                if u64::from(out.eddies) > c.max_eddies {
+                    p.eddy_left = left;
+                    out.held_eddies += 1;
+                }
+            }
+            for k in 0..3 {
+                gs.u[k] += p.eddy_u[k];
+            }
+        } else {
+            // no turbulence here: the parcel sees the mean gas
+            p.eddy_u = [0.0; 3];
+            p.eddy_v = [0.0; 3];
+            p.eddy_left = 0.0;
+        }
         let input = ParcelInput {
             v: p.v,
             u: gs.u,
@@ -404,6 +455,10 @@ pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint, R: Records + ?Sized>(
         };
         let step = |dt: f64| parcel_step_drag(&ParcelInput { dt, ..input }, 1.0);
         let mut sub = left;
+        // a sub-step ends at the end of the eddy (D251)
+        if c.dispersion && p.eddy_left > 0.0 && p.eddy_left < sub {
+            sub = p.eddy_left;
+        }
         let mut s = step(sub);
         let len = norm(s.dx);
         if len > c.max_courant * h {
@@ -604,6 +659,33 @@ pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint, R: Records + ?Sized>(
     out
 }
 
+/// Puts the parcel into a new eddy (eddy-lifetime model, D243): the
+/// fluctuation σ z with σ² = 2k/3 and the standard normal numbers `z` of
+/// the eddy, for the interaction time of Gosman and Ioannides (1983).
+#[inline(always)]
+fn new_eddy(c: &TrackConfig, p: &mut Parcel, gs: &GasPoint, rho_p: f64, z: [f64; 3]) {
+    let sigma = (2.0 / 3.0 * gs.tke).sqrt_of();
+    let u = [sigma * z[0], sigma * z[1], sigma * z[2]];
+    let ug = [gs.u[0] + u[0], gs.u[1] + u[1], gs.u[2] + u[2]];
+    let s = parcel_step_drag(
+        &ParcelInput {
+            v: p.v,
+            u: ug,
+            rho_g: gs.rho,
+            mu_g: gs.mu,
+            d: p.d,
+            rho_p,
+            g: c.gravity,
+            dt: 0.0,
+        },
+        1.0,
+    );
+    let slip = norm([ug[0] - p.v[0], ug[1] - p.v[1], ug[2] - p.v[2]]);
+    p.eddy_u = u;
+    p.eddy_v = [0.0; 3];
+    p.eddy_left = eddy_times(gs.tke, gs.eps, s.tau, slip).interaction;
+}
+
 /// The response of a parcel to its eddy over a sub-step of length `dt`
 /// with the relaxation time `tau` (D330).
 #[inline(always)]
@@ -690,6 +772,44 @@ pub const OUT: usize = 28;
 pub const EX: usize = 11;
 /// Most exchange records per parcel a device entry is asked for.
 pub const MAX_RECORDS: usize = 1 << 12;
+/// Numbers that follow the [`OUT`] numbers of a parcel with dispersion:
+/// the eddies it entered and those held to the end of the pass.
+pub const OUT_EDDIES: usize = 2;
+
+/// The layout of the packed numbers of one launch: the exchange records
+/// per parcel in the result and the eddies each parcel brings its normal
+/// numbers for (zero: no dispersion).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shape {
+    /// Exchange records per parcel.
+    pub records: usize,
+    /// Eddies per parcel with their three standard normal numbers.
+    pub eddies: usize,
+}
+
+impl Shape {
+    /// Numbers of one parcel that go in: [`IN`] and three per eddy.
+    #[inline(always)]
+    pub fn input(&self) -> usize {
+        IN + 3 * self.eddies
+    }
+
+    /// Numbers of one parcel that come back before its records.
+    #[inline(always)]
+    pub fn head(&self) -> usize {
+        if self.eddies > 0 {
+            OUT + OUT_EDDIES
+        } else {
+            OUT
+        }
+    }
+
+    /// Numbers of one parcel that come back.
+    #[inline(always)]
+    pub fn output(&self) -> usize {
+        self.head() + self.records * EX
+    }
+}
 
 /// Parcel `p` and the time of its pass as [`IN`] numbers.
 #[inline]
@@ -725,10 +845,11 @@ pub fn unpack_in(a: &[f64]) -> (Parcel, f64) {
     )
 }
 
-/// The result `t` of a pass for a parcel, its state `p` at the end and its
-/// records `ex` as [`OUT`] + `ex.len()` × [`EX`] numbers.
+/// The result `t` of a pass for a parcel and its state `p` at the end as
+/// the [`Shape::head`] numbers `a` (the records follow them,
+/// [`pack_record`]).
 #[inline]
-pub fn pack_out(t: &Tracked, p: &Parcel, ex: &[Exchange], a: &mut [f64]) {
+pub fn pack_out(t: &Tracked, p: &Parcel, a: &mut [f64]) {
     a[0] = f64::from(t.status);
     a[1] = f64::from(t.fate);
     a[2] = f64::from(t.face);
@@ -745,8 +866,9 @@ pub fn pack_out(t: &Tracked, p: &Parcel, ex: &[Exchange], a: &mut [f64]) {
     a[21..24].copy_from_slice(&p.eddy_u);
     a[24..27].copy_from_slice(&p.eddy_v);
     a[27] = p.eddy_left;
-    for (k, e) in ex.iter().enumerate() {
-        pack_record(e, &mut a[OUT + k * EX..OUT + (k + 1) * EX]);
+    if a.len() >= OUT + OUT_EDDIES {
+        a[OUT] = f64::from(t.eddies);
+        a[OUT + 1] = f64::from(t.held_eddies);
     }
 }
 
@@ -765,10 +887,16 @@ pub fn pack_record(e: &Exchange, r: &mut [f64]) {
 }
 
 /// The reverse of [`pack_out`] for a parcel that went in with the diameter
-/// `d` and the droplet count `count`: the result, the parcel at the end;
-/// record `k` of the parcel is [`unpack_record`] of the same numbers.
+/// `d` and the droplet count `count`, from the numbers `a` of the parcel
+/// with the layout `shape`: the result, the parcel at the end; record `k`
+/// of the parcel is [`unpack_record`] of the same numbers.
 #[inline]
-pub fn unpack_out(a: &[f64], d: f64, count: f64) -> (Tracked, Parcel) {
+pub fn unpack_out(a: &[f64], shape: Shape, d: f64, count: f64) -> (Tracked, Parcel) {
+    let (eddies, held_eddies) = if shape.eddies > 0 {
+        (a[OUT] as u32, a[OUT + 1] as u32)
+    } else {
+        (0, 0)
+    };
     (
         Tracked {
             status: a[0] as u32,
@@ -780,6 +908,8 @@ pub fn unpack_out(a: &[f64], d: f64, count: f64) -> (Tracked, Parcel) {
             walls: [a[8], a[9], a[10]],
             used: a[11],
             records: a[12] as u32,
+            eddies,
+            held_eddies,
         },
         Parcel {
             x: [a[13], a[14], a[15]],
@@ -795,10 +925,11 @@ pub fn unpack_out(a: &[f64], d: f64, count: f64) -> (Tracked, Parcel) {
     )
 }
 
-/// Record `k` of the numbers of [`pack_out`].
+/// Record `k` of the numbers `a` of a parcel with the layout `shape`.
 #[inline]
-pub fn unpack_record(a: &[f64], k: usize) -> Exchange {
-    let r = &a[OUT + k * EX..OUT + (k + 1) * EX];
+pub fn unpack_record(a: &[f64], shape: Shape, k: usize) -> Exchange {
+    let h = shape.head();
+    let r = &a[h + k * EX..h + (k + 1) * EX];
     Exchange {
         cell: r[0] as u32,
         sub: r[1] as u32,
@@ -835,6 +966,12 @@ pub struct CellGas<'a> {
     pub cp: &'a [f64],
     /// Thermal conductivity per cell (with `t`).
     pub k: &'a [f64],
+    /// Turbulent kinetic energy per cell; empty: no turbulence.
+    pub tke: &'a [f64],
+    /// ε or ω per cell (with `tke`).
+    pub second: &'a [f64],
+    /// True when `second` is ε (the k-ε family); else ε = 0.09 k ω.
+    pub epsilon: bool,
 }
 
 impl CellGas<'_> {
@@ -854,6 +991,19 @@ impl CellGas<'_> {
             *ui += g[0] * d[0] + g[1] * d[1] + g[2] * d[2];
         }
         let heat = !self.t.is_empty();
+        // the turbulence of the cell for the dispersion (D243)
+        let (tke, eps) = if self.tke.is_empty() {
+            (0.0, 0.0)
+        } else {
+            let tke = self.tke[c].max(0.0);
+            let eps = if self.epsilon {
+                self.second[c]
+            } else {
+                0.09 * tke * self.second[c]
+            }
+            .max(0.0);
+            (tke, eps)
+        };
         GasPoint {
             u,
             rho: if self.rho.is_empty() {
@@ -865,6 +1015,8 @@ impl CellGas<'_> {
             t: if heat { self.t[c] } else { f64::NAN },
             cp: if heat { self.cp[c] } else { 1006.0 },
             k: if heat { self.k[c] } else { 0.0 },
+            tke,
+            eps,
         }
     }
 }
@@ -919,9 +1071,13 @@ pub struct ParcelTrackArgs {
     pub cp: Raw<f64>,
     /// Conductivity of the gas per cell (with `t`).
     pub k: Raw<f64>,
-    /// The parcels, [`IN`] numbers each.
+    /// Turbulent kinetic energy per cell; empty: no turbulence.
+    pub tke: Raw<f64>,
+    /// ε or ω per cell (with `tke`).
+    pub second: Raw<f64>,
+    /// The parcels, [`Shape::input`] numbers each.
     pub input: Raw<f64>,
-    /// The results, [`OUT`] + `records` × [`EX`] numbers each.
+    /// The results, [`Shape::output`] numbers each.
     pub output: Raw<f64>,
     /// The constant gas density.
     pub rho0: f64,
@@ -939,6 +1095,8 @@ pub struct ParcelTrackArgs {
     pub max_courant: f64,
     /// Most sub-steps of a parcel.
     pub max_substeps: u64,
+    /// Most eddies a parcel enters in a pass.
+    pub max_eddies: u64,
     /// Number of cells.
     pub n_cells: u64,
     /// Number of faces.
@@ -951,6 +1109,11 @@ pub struct ParcelTrackArgs {
     pub records: u32,
     /// 1: two-way coupling.
     pub two_way: u32,
+    /// Eddies each parcel brings its normal numbers for; zero: no
+    /// turbulent dispersion.
+    pub eddies: u32,
+    /// 1: `second` is ε.
+    pub epsilon: u32,
 }
 
 // SAFETY: the block holds plain addresses and numbers; sharing it between
@@ -996,8 +1159,11 @@ impl Entry for ParcelTrack {
             }
         }
         let (nc, nf) = (a.n_cells as usize, a.n_faces as usize);
-        let records = (a.records as usize).min(MAX_RECORDS);
-        let stride = OUT + records * EX;
+        let shape = Shape {
+            records: (a.records as usize).min(MAX_RECORDS),
+            eddies: a.eddies as usize,
+        };
+        let (stride_in, stride, head) = (shape.input(), shape.output(), shape.head());
         // SAFETY: guaranteed by the caller: the arrays have the lengths
         // their fields name (per node, face or cell), i is below the
         // number of parcels of `input` and `output`, and no other thread
@@ -1051,6 +1217,9 @@ impl Entry for ParcelTrack {
                 t: a.t.get(),
                 cp: a.cp.get(),
                 k: a.k.get(),
+                tke: a.tke.get(),
+                second: a.second.get(),
+                epsilon: a.epsilon != 0,
             };
             let cfg = TrackConfig {
                 gravity: a.gravity,
@@ -1060,22 +1229,32 @@ impl Entry for ParcelTrack {
                 max_reynolds_change: a.max_reynolds_change,
                 max_courant: a.max_courant,
                 max_substeps: a.max_substeps,
+                dispersion: shape.eddies > 0,
+                max_eddies: a.max_eddies,
             };
-            let input =
-                core::slice::from_raw_parts((a.input.ptr as usize as *const f64).add(i * IN), IN);
+            let input = core::slice::from_raw_parts(
+                (a.input.ptr as usize as *const f64).add(i * stride_in),
+                stride_in,
+            );
+            let (input, z) = input.split_at(IN);
             let (mut p, time) = unpack_in(input);
             let out = core::slice::from_raw_parts_mut(a.output.out().add(i * stride), stride);
             // the records go straight to their place behind the head
-            let (head, tail) = out.split_at_mut(OUT);
+            let (head, tail) = out.split_at_mut(head);
             let t = track(
                 &mesh,
                 |c, x| gas.at(c, x),
+                // the normal numbers of eddy j of the pass, drawn by the host
+                |j| {
+                    let j = 3 * j as usize;
+                    (j + 3 <= z.len()).then(|| [z[j], z[j + 1], z[j + 2]])
+                },
                 &cfg,
                 &mut p,
                 time,
                 &mut Packed(tail),
             );
-            pack_out(&t, &p, &[], head);
+            pack_out(&t, &p, head);
         }
     }
 }

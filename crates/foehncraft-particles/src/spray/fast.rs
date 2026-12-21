@@ -9,8 +9,10 @@ use super::{Eddy, Env, Fate, Gas, One, Outcome, Pass, Release, Spray, TrackOpts}
 use crate::config::{BoundaryMode, DragLaw};
 use crate::coupling::Record;
 use anyhow::{Result, bail};
+use foehncraft_core::rng::stream;
 use foehncraft_kernels::parcel_track::{
-    self as pt, Exchange, GasPoint, Parcel, TrackConfig, TrackMesh, Tracked, fate, rule, status,
+    self as pt, Exchange, GasPoint, Parcel, Shape, TrackConfig, TrackMesh, Tracked, fate, rule,
+    status,
 };
 use foehncraft_mesh::locate::step_limit;
 use rayon::prelude::*;
@@ -19,6 +21,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Records per parcel of the first pass on a device.
 pub(super) const FIRST_RECORDS: usize = 4;
+
+/// Eddies per parcel of the first pass on a device (turbulent dispersion).
+pub(super) const FIRST_EDDIES: usize = 2;
+
+/// The standard normal numbers of eddy `n` of parcel `id`: those
+/// `Spray::new_eddy` draws (stream `SPRAY_DISPERSION`, keyed by the parcel
+/// and its eddy count), zero for the z component of a planar case.
+fn eddy_normals(planar: bool, id: u64, n: u64) -> [f64; 3] {
+    let mut z = [0.0; 3];
+    let comps = if planar { 2 } else { 3 };
+    for (k, zk) in z.iter_mut().enumerate().take(comps) {
+        *zk = super::normal([stream::SPRAY_DISPERSION, id, n, 2 * k as u64]);
+    }
+    z
+}
 
 /// Exchange records of one parcel in a pass that the kernel holds; a
 /// parcel with more sub-steps goes to the general tracker.
@@ -78,18 +95,25 @@ pub struct Begun {
     release: Release,
     t1: f64,
     dt: f64,
-    /// `parcel_track::IN` numbers per parcel; empty when the kernel does
-    /// not cover the spray.
+    /// The numbers of the first round per parcel (`Shape::input` of
+    /// `first`); empty when the kernel does not cover the spray.
     input: Vec<f64>,
-    /// Records per parcel of the first round on a device.
-    records: usize,
+    /// Records and eddies per parcel of the first round on a device.
+    first: Shape,
     /// Most records a parcel can leave (one per sub-step).
     most_records: usize,
+    /// Most eddies a parcel is given normal numbers for.
+    most_eddies: usize,
+    /// The identity of each parcel and the eddies it had entered before
+    /// the pass (the keys of its normal numbers).
+    keys: Vec<[u64; 2]>,
+    /// A planar case: the eddies have no z component.
+    planar: bool,
 }
 
 impl Begun {
-    /// The parcels of the pass packed for the kernel (`parcel_track::IN`
-    /// numbers each), when the kernel covers the spray and the pass has
+    /// The parcels of the pass packed for the kernel (the numbers of the
+    /// first round), when the kernel covers the spray and the pass has
     /// parcels.
     pub fn input(&self) -> Option<&[f64]> {
         (!self.input.is_empty()).then_some(&self.input[..])
@@ -97,9 +121,10 @@ impl Begun {
 
     /// The next round of the pass for a device, given the results
     /// `tracks` of the rounds before: first all parcels with the records
-    /// most parcels of the last pass needed (none one way), then the
-    /// parcels that needed more ([`status::FULL`]) with four times the
-    /// records, until none is left. `None`: nothing more to run.
+    /// (none one way) and the eddies (none without dispersion) most
+    /// parcels of the last pass needed, then the parcels that needed more
+    /// ([`status::FULL`], [`status::EDDIES`]) with four times as many,
+    /// until none is left. `None`: nothing more to run.
     pub fn round(&self, tracks: &Tracks) -> Option<Round<'_>> {
         if self.input.is_empty() {
             return None;
@@ -107,46 +132,83 @@ impl Begun {
         let Some(last) = tracks.parts.last() else {
             return Some(Round {
                 input: std::borrow::Cow::Borrowed(&self.input),
-                records: self.records,
+                shape: self.first,
                 parcels: None,
             });
         };
-        if last.records >= self.most_records {
-            return None;
-        }
-        let full: Vec<u32> = (0..tracks.at.len())
-            .filter(|&i| tracks.of(i).0[0] as u32 == status::FULL)
+        let was = last.shape;
+        let more_records = was.records < self.most_records;
+        let more_eddies = was.eddies > 0 && was.eddies < self.most_eddies;
+        let (mut any_full, mut any_eddies) = (false, false);
+        let again: Vec<u32> = (0..tracks.at.len())
+            .filter(|&i| match tracks.of(i).0[0] as u32 {
+                status::FULL if more_records => {
+                    any_full = true;
+                    true
+                }
+                status::EDDIES if more_eddies => {
+                    any_eddies = true;
+                    true
+                }
+                _ => false,
+            })
             .map(|i| i as u32)
             .collect();
-        if full.is_empty() {
+        if again.is_empty() {
             return None;
         }
-        let mut input = Vec::with_capacity(full.len() * pt::IN);
-        for &i in &full {
+        let shape = Shape {
+            records: if any_full {
+                (was.records * 4).min(self.most_records)
+            } else {
+                was.records
+            },
+            eddies: if any_eddies {
+                (was.eddies * 4).min(self.most_eddies)
+            } else {
+                was.eddies
+            },
+        };
+        let from = self.first.input();
+        let mut input = Vec::with_capacity(again.len() * shape.input());
+        for &i in &again {
             let i = i as usize;
-            input.extend_from_slice(&self.input[i * pt::IN..(i + 1) * pt::IN]);
+            input.extend_from_slice(&self.input[i * from..i * from + pt::IN]);
+            self.normals(i, shape.eddies, &mut input);
         }
         Some(Round {
             input: std::borrow::Cow::Owned(input),
-            records: (last.records * 4).min(self.most_records),
-            parcels: Some(full),
+            shape,
+            parcels: Some(again),
         })
+    }
+
+    /// Appends the normal numbers of the next `eddies` eddies of parcel
+    /// `i` of the pass to `to`.
+    fn normals(&self, i: usize, eddies: usize, to: &mut Vec<f64>) {
+        if eddies == 0 {
+            return;
+        }
+        let [id, n] = self.keys[i];
+        for j in 1..=eddies as u64 {
+            to.extend_from_slice(&eddy_normals(self.planar, id, n + j));
+        }
     }
 }
 
 /// One launch of the tracking kernel on a device ([`Begun::round`]).
 pub struct Round<'a> {
-    /// The packed parcels, `parcel_track::IN` numbers each.
+    /// The packed parcels, `Shape::input` numbers of `shape` each.
     pub input: std::borrow::Cow<'a, [f64]>,
-    /// Exchange records per parcel in the result.
-    pub records: usize,
+    /// Exchange records per parcel in the result, and eddies per parcel
+    /// with their normal numbers in `input`.
+    pub shape: Shape,
     /// The parcels of the round in the pass; `None`: all.
     parcels: Option<Vec<u32>>,
 }
 
 /// The packed results of a device for the parcels of a pass, round by
-/// round: `parcel_track::OUT` + records × `parcel_track::EX` numbers per
-/// parcel of a round.
+/// round: `Shape::output` numbers per parcel of a round.
 #[derive(Default)]
 pub struct Tracks {
     parts: Vec<Part>,
@@ -156,14 +218,14 @@ pub struct Tracks {
 
 struct Part {
     out: Vec<f64>,
-    records: usize,
+    shape: Shape,
 }
 
 impl Tracks {
     /// Takes the result `out` of `round`.
     pub fn add(&mut self, round: &Round, out: Vec<f64>) -> Result<()> {
-        let n = round.input.len() / pt::IN;
-        let stride = pt::OUT + round.records * pt::EX;
+        let n = round.input.len() / round.shape.input();
+        let stride = round.shape.output();
         if out.len() != n * stride {
             bail!(
                 "{} numbers of the device for {n} parcels, {} expected",
@@ -182,7 +244,7 @@ impl Tracks {
         }
         self.parts.push(Part {
             out,
-            records: round.records,
+            shape: round.shape,
         });
         Ok(())
     }
@@ -197,13 +259,13 @@ impl Tracks {
         self.parts.len()
     }
 
-    /// The numbers of parcel `i` (its last result).
-    fn of(&self, i: usize) -> (&[f64], usize) {
+    /// The numbers of parcel `i` (its last result) and their layout.
+    fn of(&self, i: usize) -> (&[f64], Shape) {
         let (part, k) = self.at[i];
         let p = &self.parts[part as usize];
-        let stride = pt::OUT + p.records * pt::EX;
+        let stride = p.shape.output();
         let k = k as usize;
-        (&p.out[k * stride..(k + 1) * stride], p.records)
+        (&p.out[k * stride..(k + 1) * stride], p.shape)
     }
 
     /// Parcels the kernel followed to the end of the pass.
@@ -222,8 +284,9 @@ impl Tracks {
 
 impl Spray {
     /// True when the kernel covers the parcels of this spray (the models
-    /// of stage 1): the sphere drag law, no dispersion, evaporation,
-    /// breakup, distortion, wet solids or datums. `FOEHN_HOST_PARCELS` in
+    /// of stages 1 and 2): the sphere drag law, with or without turbulent
+    /// dispersion, no evaporation, breakup, distortion, wet solids or
+    /// datums. `FOEHN_HOST_PARCELS` in
     /// the environment switches the kernel off (the general tracker for
     /// every parcel, for comparisons).
     pub fn kernel_tracks(&self) -> bool {
@@ -231,7 +294,6 @@ impl Spray {
             && self.datums.is_empty()
             && !self.cfg.breakup.needs_properties()
             && self.cfg.breakup.drag == DragLaw::Sphere
-            && self.cfg.dispersion != crate::config::Dispersion::EddyLifetime
             && !self.evaporates()
             && std::env::var_os("FOEHN_HOST_PARCELS").is_none()
     }
@@ -289,7 +351,14 @@ impl Spray {
             max_reynolds_change: self.cfg.coupling.max_reynolds_change,
             max_courant: self.cfg.max_courant,
             max_substeps: self.cfg.max_substeps as u64,
+            dispersion: self.disperses(),
+            max_eddies: super::MAX_EDDIES_PER_STEP,
         }
+    }
+
+    /// True with the eddy-lifetime dispersion (D243).
+    fn disperses(&self) -> bool {
+        self.cfg.dispersion == crate::config::Dispersion::EddyLifetime
     }
 
     /// Parcel `p` over `time` of a pass with the kernel: its outcome, or
@@ -315,9 +384,13 @@ impl Spray {
                 t: g.t,
                 cp: g.cp,
                 k: g.k,
+                tke: g.tke,
+                eps: g.eps,
             }
         };
-        let t = pt::track(&mesh, at, cfg, &mut q, time, &mut ex[..]);
+        // the normal numbers of the eddies, as `Spray::new_eddy` draws them
+        let z = |j: u32| Some(eddy_normals(self.planar, p.id, p.eddy.n + 1 + u64::from(j)));
+        let t = pt::track(&mesh, at, z, cfg, &mut q, time, &mut ex[..]);
         if t.status != status::DONE {
             return None;
         }
@@ -341,7 +414,7 @@ impl Spray {
             u: q.eddy_u,
             v: q.eddy_v,
             left: q.eddy_left,
-            n: p.eddy.n,
+            n: p.eddy.n + u64::from(t.eddies),
         };
         p.face = None;
         let mut records: Vec<Record> = ex
@@ -391,7 +464,7 @@ impl Spray {
             rt_breakups: 0,
             kids_shed: 0,
             act_kids: 0,
-            held_eddies: 0,
+            held_eddies: u64::from(t.held_eddies),
             kernel: true,
         }
     }
@@ -405,17 +478,6 @@ impl Spray {
         let release = self.release(env, t1)?;
         let n_old = self.parcels.len();
         let n = n_old + release.fresh.len();
-        let mut input = Vec::new();
-        if self.kernel_tracks() {
-            input = vec![0.0; n * pt::IN];
-            input
-                .par_chunks_exact_mut(pt::IN)
-                .enumerate()
-                .for_each(|(i, a)| {
-                    let (p, time) = self.parcel_of(&release, i, t1, dt);
-                    pt::pack_in(&kernel_parcel(&p), time, a);
-                });
-        }
         let most_records = (self.cfg.max_substeps + 1).min(pt::MAX_RECORDS);
         let records = if self.cfg.coupling.two_way() {
             self.fast_records
@@ -424,13 +486,48 @@ impl Spray {
         } else {
             0
         };
+        // one eddy more than the limit of a pass: the one held to its end
+        let most_eddies = super::MAX_EDDIES_PER_STEP as usize + 1;
+        let first = Shape {
+            records,
+            eddies: if self.disperses() {
+                self.fast_eddies
+                    .load(Ordering::Relaxed)
+                    .clamp(1, most_eddies)
+            } else {
+                0
+            },
+        };
+        let (mut input, mut keys) = (Vec::new(), Vec::new());
+        if self.kernel_tracks() {
+            let stride = first.input();
+            input = vec![0.0; n * stride];
+            keys = vec![[0; 2]; n];
+            let planar = self.planar;
+            input
+                .par_chunks_exact_mut(stride)
+                .zip(keys.par_iter_mut())
+                .enumerate()
+                .for_each(|(i, (a, key))| {
+                    let (p, time) = self.parcel_of(&release, i, t1, dt);
+                    let (head, z) = a.split_at_mut(pt::IN);
+                    pt::pack_in(&kernel_parcel(&p), time, head);
+                    for (j, zj) in z.chunks_exact_mut(3).enumerate() {
+                        zj.copy_from_slice(&eddy_normals(planar, p.id, p.eddy.n + 1 + j as u64));
+                    }
+                    *key = [p.id, p.eddy.n];
+                });
+        }
         Ok(Begun {
             release,
             t1,
             dt,
             input,
-            records,
+            first,
             most_records: if records == 0 { 0 } else { most_records },
+            most_eddies,
+            keys,
+            planar: self.planar,
         })
     }
 
@@ -473,13 +570,24 @@ impl Spray {
                     o.at.len()
                 );
             }
-            // the records of the first round of the next pass: what 19 of
-            // 20 parcels of this pass needed, and one more
-            let mut used: Vec<u32> = (0..n).map(|i| o.of(i).0[12] as u32).collect();
-            if !used.is_empty() {
-                let k = (used.len() * 19 / 20).min(used.len() - 1);
-                let (_, v, _) = used.select_nth_unstable(k);
-                self.fast_records.store(*v as usize + 1, Ordering::Relaxed);
+            // the records and the eddies of the first round of the next
+            // pass: what 19 of 20 parcels of this pass needed, and one more
+            let most = |mut used: Vec<u32>| {
+                let k = (used.len() * 19 / 20).min(used.len().saturating_sub(1));
+                (!used.is_empty()).then(|| *used.select_nth_unstable(k).1 as usize + 1)
+            };
+            if let Some(v) = most((0..n).map(|i| o.of(i).0[12] as u32).collect()) {
+                self.fast_records.store(v, Ordering::Relaxed);
+            }
+            if self.disperses()
+                && let Some(v) = most(
+                    (0..n)
+                        .filter(|&i| o.of(i).1.eddies > 0)
+                        .map(|i| o.of(i).0[pt::OUT] as u32)
+                        .collect(),
+                )
+            {
+                self.fast_eddies.store(v, Ordering::Relaxed);
             }
         }
         let kernel = (out.is_none() && !input.is_empty())
@@ -489,10 +597,10 @@ impl Spray {
             .map(|i| {
                 let (p, time) = self.parcel_of(&release, i, t1, dt);
                 if let Some(o) = out {
-                    let (a, _) = o.of(i);
-                    let (t, q) = pt::unpack_out(a, p.d, p.count);
+                    let (a, shape) = o.of(i);
+                    let (t, q) = pt::unpack_out(a, shape, p.d, p.count);
                     if t.status == status::DONE {
-                        let ex = (0..t.records as usize).map(|k| pt::unpack_record(a, k));
+                        let ex = (0..t.records as usize).map(|k| pt::unpack_record(a, shape, k));
                         return Ok(self.outcome_of(p, &t, &q, ex));
                     }
                 }
@@ -605,7 +713,8 @@ fn same_bits(a: &Outcome, b: &Outcome) -> bool {
         && b.cross.is_empty()
         && b.hits.is_empty()
         && b.kids.is_empty()
-        && (b.rt_breakups, b.kids_shed, b.act_kids, b.held_eddies) == (0, 0, 0, 0)
+        && (b.rt_breakups, b.kids_shed, b.act_kids) == (0, 0, 0)
+        && a.held_eddies == b.held_eddies
 }
 
 /// Parcel `p` as the kernel carries it.

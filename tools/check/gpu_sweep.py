@@ -165,6 +165,8 @@ PARITY = (
     # (G8: the two-way coupled sprays, whose parcel passes run inside the time step)
     ("sprays: two-way momentum", "spray_two_way", steps(40), LIMIT_TRANSIENT),
     ("sprays: two-way heat", "spray_cooling", steps(40), LIMIT_TRANSIENT),
+    # (G8, stage 2: the eddies of the turbulent dispersion are drawn in the tracking kernel)
+    ("sprays: turbulent dispersion", "spray_dispersion", steps(40), LIMIT_TRANSIENT),
     ("sprays: evaporation", "spray_evaporation", steps(40), LIMIT_TRANSIENT),
     ("sprays: breakup KH-RT", "spray_breakup", steps(20), LIMIT_TRANSIENT),
     ("sprays: ECN Spray G", "spray_g_g1", steps(20), LIMIT_TRANSIENT),

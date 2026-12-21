@@ -66,12 +66,16 @@ pub struct ParcelJob<'a> {
     pub mu: f64,
     /// The gas of the heat exchange, with an energy equation.
     pub heat: Option<ParcelHeat<'a>>,
+    /// The turbulence of the gas on the device, for the dispersion of the
+    /// parcels: k, ω or ε, and whether the second is ε.
+    pub turbulence: Option<(Buf, Buf, bool)>,
     /// The constants of the pass.
     pub cfg: foehncraft_kernels::parcel_track::TrackConfig,
-    /// The parcels, `parcel_track::IN` numbers each.
+    /// The parcels, `Shape::input` numbers of `shape` each.
     pub input: &'a [f64],
-    /// Exchange records per parcel.
-    pub records: usize,
+    /// Exchange records per parcel in the result, and eddies per parcel
+    /// with their normal numbers in `input`.
+    pub shape: foehncraft_kernels::parcel_track::Shape,
 }
 
 /// The gas of the heat exchange of a parcel pass ([`ParcelJob`]).
