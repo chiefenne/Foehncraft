@@ -846,6 +846,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   the bits of the run on the threads; the emission of the bundles stays
   on the host (4 to 15 % of a call in the CPU dry run). No GPU timing yet
   ([gallery 447](gallery/benchmarks.md#gpu-g5)).
+  Stiff chemistry on the GPU (GPU plan G7): the reactor kernel takes a
+  pressure and a forcing per cell, so the stiff reactor of the all-speed
+  form (was CMP001) and balanced splitting (was CHM003) run on a GPU,
+  bitwise with the CPU threads; flamelet tables stay on the host (their
+  lookup is 8 % of the copies of a table flame, the species mixture 61 %)
+  ([gallery 445](gallery/benchmarks.md#gpu-g7)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched

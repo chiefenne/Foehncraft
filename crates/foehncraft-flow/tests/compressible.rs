@@ -4506,8 +4506,9 @@ fn real_gas_on_ranks_writes_the_files_of_one_rank() {
 
 /// Stage AS7: what the all-speed form refuses with species. The mixture
 /// properties and the enthalpy of the mixture are needed (γ, R/M and h_s
-/// follow the composition), a real gas takes one gas only, and the
-/// reactor of a GPU runs at one pressure.
+/// follow the composition), and a real
+/// gas takes one gas only; the stiff reactor of a GPU takes the pressure
+/// of each cell (G7).
 #[test]
 fn species_settings_are_checked() {
     let t = text("sound_pulse_hydrogen_air.toml");
@@ -4537,11 +4538,10 @@ fn species_settings_are_checked() {
     let (code, msg) = refused(&real);
     assert_eq!(code, diag::SPECIES, "{msg}");
     assert!(msg.contains("ideal-gas"), "{msg}");
-    // the chemistry of a GPU reactor takes one pressure for all cells
+    // the stiff reactor of a GPU takes the pressure of each cell (G7)
     let v = text("hydrogen_closed_vessel.toml");
-    let (code, msg) = refused(&format!("{v}\n[run]\nbackend = \"cuda\"\n"));
-    assert_eq!(code, diag::CMP_UNSUPPORTED, "{msg}");
-    assert!(msg.contains("backend"), "{msg}");
+    let gpu = parse(&format!("{v}\n[run]\nbackend = \"cuda\"\n"));
+    foehncraft_flow::compressible::validate(&gpu).unwrap();
     // the same species without chemistry run on a GPU (stage AS5)
     let gpu = parse(&format!("{t}\n[run]\nbackend = \"cuda\"\n"));
     foehncraft_flow::compressible::validate(&gpu).unwrap();

@@ -19,6 +19,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 440 | [The all-speed total-energy source on the device](#gpu-g1d) | GPU plan G1d | kinetic energy, its reconstruction, viscous work and their sum per cell as one kernel entry: 3 to 30 % fewer copies, results bit for bit the same |
 | 442 | [The energy assembly on the device](#gpu-g2) | GPU plan G2 | ṁ c_p and μ c_p as device products, the face conductivity kept on the device: 5 to 51 % fewer copies, results bit for bit the same |
 | 447 | [Coupled radiation on the device](#gpu-g5) | GPU plan G5 | the Monte Carlo bundles of every radiation call of a flow on the GPU of the flow, scattering particles included; `[radiation] device`, `result.json` `radiation.device`; results bit for bit the same |
+| 445 | [The chemistry of the cells on the GPU: a pressure and a forcing per cell](#gpu-g7) | GPU plan G7 | the stiff reactor of the all-speed form and balanced splitting run on the GPU (CMP001 and CHM003 lifted), one kernel body with the CPU; the flamelet table stays on the host by measurement |
 
 ---
 
@@ -786,5 +787,59 @@ gas, the table look-ups) and the energy rows the call feeds.
 | Check | `python3 tools/check/gpu_radiation.py --cpu-only --no-sizes`: all steps passed, 7 of 7 cases the same bits (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21); tests `radiation_device.rs` (concentric pipes and WSGG channel: the report of the run on the device path equals that on the threads, the book counts every bundle), `fog.rs::fog_scatters_on_the_device_path`, `scattering.rs::a_device_scatters_as_the_threads`; the PTX module builds with the scattering arguments and passes the R10 check |
 | GPU run | not yet: `python3 tools/check/gpu_radiation.py` on a machine with an NVIDIA GPU ([recipe 447](../recipes/gpu.md#gpu-g5-check)) |
 | Chart | `python3 -m tools.plot.gpu_radiation docs/figures/gallery target/gpu-radiation/radiation_summary.json` |
+<a id="gpu-g7"></a>
+## 445. The chemistry of the cells on the GPU: a pressure and a forcing per cell
+
+<img src="../figures/gallery/gpu_g7_table_copies.png" alt="Cell fields copied per outer iteration in a turbulent hydrogen jet flame with a flamelet table (8250 cells), by function: refresh_species 142.6, solver 64.2, species_face_molar 46.4, species_face_flux 44.1, species_turbulent_gamma 40.2, refresh_energy 33.2, set_reaction_with 21.0, set_field_gamma 16.8; the table and its sources 8 %, the species mixture 61 % of 463 fields per iteration" width="800" height="384">
+
+The GPU had a stiff reactor since SF2b ([gallery 16](#gpu-flow) and the
+reacting-flow cells of [species](species.md#reacting-flow-cells)): the PTX
+entry `chemistry_react` runs the kernel body of the CPU threads, one GPU
+thread per cell, bitwise with the CPU. It took one pressure for all
+cells and no forcing, so two kinds of case were refused on a GPU:
+
+- **the stiff reactor of the all-speed form** (`interaction = "laminar"`,
+  `"pasr"` or `"edc"` with `[energy] density = "compressible"`), whose
+  cells react at their own pressure: CMP001;
+- **balanced splitting** (`[chemistry] splitting = "balanced"`, D438),
+  whose reactor of each cell carries the transport rate of the cell:
+  CHM003.
+
+GPU plan G7 gives the argument block of the entry a pressure per cell and
+a forcing per cell (species + 1 values), each empty when not used, and
+calls the one body `react_cell_forced` with them. The CPU threads take the
+same path (`device::Launch`, `react_cpu_launch`), so the reactors give the
+same bits on the GPU as on the CPU, also at a pressure per cell and with a
+forcing; the kernel test `the_entry_gives_the_bits_of_the_cell_body`
+checks the entry against the body with both. Both refusals are gone: the
+closed hydrogen vessel, the supersonic hydrogen combustor of Burrows and
+Kurkov (PaSR), the planar lean hydrogen flame and the flame in a cold tube
+(both balanced) pass every case check on `cuda` and `hip`. The cells whose
+forced reactor fails or overdraws a species still take the reactor alone
+on the CPU threads (a few cells per step).
+
+**The flamelet table stays on the host, by measurement.** The plan listed
+a table lookup on the device. A CPU run of the turbulent hydrogen jet flame
+with a table (`jet_flame_hydrogen_table`, 40 iterations; the copies are
+booked by source line, GPU plan G0, and are the same on every device)
+copies 463 cell fields per outer iteration. The lookup itself downloads
+one (Z and C), and the sources and diffusivities it sets add 38: 8 % of
+the copies, while the species mixture that every species case carries
+(mixture properties, face composition, turbulent diffusivities) is 61 %.
+A lookup on the device (variances from gradients, the stretch axis, the
+heat-loss levels) would save at most that 8 %; the species mixture
+assembly is the item that pays, and it is shared with every species case.
+
+| | |
+|---|---|
+| Cases | `hydrogen_closed_vessel`, `supersonic_hydrogen_burrows_kurkov`, `flame_hydrogen_air_phi04_konnov`, `flashback_hydrogen_tube_konnov` (refused on a GPU before); `jet_flame_hydrogen_table` for the chart |
+| Check | `python3 tools/check/chemistry_gpu.py` ([recipe 445](../recipes/gpu.md#gpu-g7-check)): the kernel entry, the case checks, the four cases accepted on `cuda`, the judges against themselves (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). On a GPU: `python3 tools/check/chemistry_gpu.py --gpu`: the example `chemistry_gpu` (4096 methane-air cells, GRI-Mech 3.0 and Jones-Lindstedt, one interval, an interval per cell, a pressure per cell, a forcing: 8 rows bitwise) and the four cases on CPU and GPU |
+| GPU run | waits for the maintainer's gryz01 run |
+| Chart | `python3 -m tools.plot.gpu_g7_table_copies OUT target/g7-table/flow.json` after `foehn flow examples/cases/flow/jet_flame_hydrogen_table.toml --backend cpu --ranks 1 --out target/g7-table --set solver.max_iterations=40` (table from `foehn chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_konnov.toml`, 11 s) |
+
+Not in G7: the state of the reacting cells still goes from the flow's
+device through the host to the chemistry's device each step (a second
+CUDA context; one device for both is the next saving for big mechanisms),
+and a block of threads per cell for mechanisms with many species.
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

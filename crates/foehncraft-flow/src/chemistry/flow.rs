@@ -580,16 +580,6 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                  interactions keep the reactions of each step on their own",
             ));
         }
-        if case.run.backend != "cpu" {
-            return Err(unsupported(
-                "chemistry.splitting",
-                format!(
-                    "\"balanced\" runs on the CPU threads; [run] backend = \"{}\" integrates \
-                     the reactors without the transport rate (take splitting = \"lie\" there)",
-                    case.run.backend
-                ),
-            ));
-        }
         if crate::compressible::wanted(case) {
             return Err(unsupported(
                 "chemistry.splitting",
@@ -1546,29 +1536,18 @@ impl Chemistry {
                 let start = state.clone();
                 let mut stats = vec![kc::Stats::default(); nc];
                 let set = self.settings;
-                match (self.gpu.as_mut(), p_cell.as_deref()) {
-                    // the all-speed form (step 33, stage AS7): every cell at
-                    // its own pressure
-                    (_, Some(pc)) => super::device::react_cpu_at(
+                // the all-speed form (step 33, stage AS7): every cell at
+                // its own pressure, on the GPU too (G7)
+                let l = super::device::Launch {
+                    p_cell: p_cell.as_deref(),
+                    dt_cell: Some(&taus),
+                    ..super::device::Launch::new(p, 0.0, tmin, &set)
+                };
+                match self.gpu.as_mut() {
+                    Some(g) => g.react(&l, &mut state, &mut stats)?,
+                    None => super::device::react_cpu_launch(
                         &self.mech.program(),
-                        pc,
-                        0.0,
-                        Some(&taus),
-                        tmin,
-                        &set,
-                        &mut state,
-                        &mut stats,
-                    ),
-                    (Some(g), None) => {
-                        g.react(p, 0.0, Some(&taus), tmin, &set, &mut state, &mut stats)?
-                    }
-                    (None, None) => super::device::react_cpu(
-                        &self.mech.program(),
-                        p,
-                        0.0,
-                        Some(&taus),
-                        tmin,
-                        &set,
+                        &l,
                         &mut state,
                         &mut stats,
                     ),
@@ -2088,23 +2067,21 @@ impl Chemistry {
                 );
             forcing = Some(c);
         }
-        match (self.gpu.as_mut(), p_cell.as_deref(), forcing.as_deref()) {
-            // the all-speed form (step 33, stage AS7): every cell at its
-            // own pressure (balanced splitting is refused there, CHM003)
-            (_, Some(pc), _) => {
-                super::device::react_cpu_at(&prog, pc, dt, None, tmin, &set, &mut state, &mut stats)
-            }
-            (Some(g), None, _) => g.react(p, dt, None, tmin, &set, &mut state, &mut stats)?,
-            (None, None, Some(f)) => {
-                if counted && self.forced_step == 0 {
-                    self.forced_step = nc as u64;
-                    self.forced += nc as u64;
-                }
-                super::device::react_cpu_forced(&prog, p, dt, tmin, &set, f, &mut state, &mut stats)
-            }
-            (None, None, None) => {
-                super::device::react_cpu(&prog, p, dt, None, tmin, &set, &mut state, &mut stats)
-            }
+        // the all-speed form (step 33, stage AS7): every cell at its own
+        // pressure (balanced splitting is refused there, CHM003); the GPU
+        // takes the pressure of each cell and the forcing too (G7)
+        if forcing.is_some() && counted && self.forced_step == 0 {
+            self.forced_step = nc as u64;
+            self.forced += nc as u64;
+        }
+        let l = super::device::Launch {
+            p_cell: p_cell.as_deref(),
+            forcing: forcing.as_deref(),
+            ..super::device::Launch::new(p, dt, tmin, &set)
+        };
+        match self.gpu.as_mut() {
+            Some(g) => g.react(&l, &mut state, &mut stats)?,
+            None => super::device::react_cpu_launch(&prog, &l, &mut state, &mut stats),
         }
         // the state each reactor started from: that of the flow where it
         // was forced, with Y ≥ 0 where it ran alone (the kernel clips there)
@@ -2523,7 +2500,8 @@ mod tests {
         let inlet = case.replace("inlet = \"xmin\"", "inlet = \"xmax\"");
         assert_ne!(inlet, case);
         assert_eq!(code(&inlet).as_deref(), Some("CHM001"));
-        // balanced splitting: laminar flames on the CPU threads
+        // balanced splitting: laminar flames, on the CPU threads and on a
+        // GPU (G7)
         let balanced = with("splitting = \"balanced\"");
         assert_eq!(code(&balanced), None);
         let balanced_edc = format!(
@@ -2532,7 +2510,7 @@ mod tests {
         );
         assert_eq!(code(&balanced_edc).as_deref(), Some("CHM003"));
         let balanced_gpu = format!("{balanced}\n[run]\nbackend = \"cuda\"\n");
-        assert_eq!(code(&balanced_gpu).as_deref(), Some("CHM003"));
+        assert_eq!(code(&balanced_gpu), None);
         // the all-speed form reacts each cell at its own pressure and has
         // no forced reactor
         let all_speed = |text: &str| {
