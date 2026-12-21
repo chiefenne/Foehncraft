@@ -3630,6 +3630,8 @@ fn run_one<F: FnMut(&str)>(
                     fl.timings.spray.gas += seconds.gas;
                     fl.timings.spray.parcels += seconds.parcels;
                     fl.timings.spray.closing += seconds.closing;
+                    fl.timings.spray.tracks += seconds.tracks;
+                    fl.timings.spray.kernel_tracks += seconds.kernel_tracks;
                     r
                 }
             };

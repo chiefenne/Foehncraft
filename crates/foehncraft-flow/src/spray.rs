@@ -1197,6 +1197,9 @@ pub fn step(
     let clock = std::time::Instant::now();
     let pass = sp.pass(&env, &gas, t_end - h, h)?;
     seconds.parcels += clock.elapsed().as_secs_f64();
+    let (kernel, all) = pass.kernel_parcels();
+    seconds.kernel_tracks += kernel;
+    seconds.tracks += all;
     let clock = std::time::Instant::now();
     sp.commit(&env, pass, None);
     if let Some(v) = vapour {
@@ -2137,6 +2140,7 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         let clock = std::time::Instant::now();
         let mut pass = self.sp.pass(&self.env, &gas, self.t0, self.dt)?;
         let seconds_parcels = clock.elapsed().as_secs_f64();
+        let (kernel_tracks, tracks) = pass.kernel_parcels();
         let clock = std::time::Instant::now();
         if vap.is_some() {
             // the saturation limiter (D253): the gas of a cell and what
@@ -2175,6 +2179,8 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         drop(pg);
         fl.timings.spray.gas += seconds_gas;
         fl.timings.spray.parcels += seconds_parcels;
+        fl.timings.spray.kernel_tracks += kernel_tracks;
+        fl.timings.spray.tracks += tracks;
         if let (Some((sk, sw)), Some(t)) = (turb, fl.turbulence.as_mut()) {
             t.set_added_rows(fl.dev.as_mut(), &cells, sk, sw)?;
         }

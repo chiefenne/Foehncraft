@@ -897,6 +897,14 @@ pub fn run_time(t: &crate::simplec::Timings, cells: usize, iterations: usize, un
         rows.push(("Spray: closing step, output", t.spray.closing));
     }
     time_rows(&mut f, &rows, total);
+    if t.spray.tracks > 0 {
+        // the parcels the single-source tracking kernel followed (GPU plan
+        // G8): the path of a GPU; the others took the general tracker
+        f.push_kv(
+            "  parcel tracks by the kernel",
+            format!("{} of {}", t.spray.kernel_tracks, t.spray.tracks),
+        );
+    }
     let (full, refreshed, on_device) = t.multigrid_counts;
     if refreshed > 0 {
         let device = if on_device > 0 {
