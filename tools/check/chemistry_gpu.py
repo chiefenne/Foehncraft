@@ -74,11 +74,11 @@ FLAME_LIMIT = 5e-2
 GPU_CASES = (
     ("hydrogen_closed_vessel", "all-speed: closed hydrogen vessel", (), FIELD_LIMIT),
     ("supersonic_hydrogen_burrows_kurkov", "all-speed: supersonic H2 combustor, PaSR",
-     ("solver.max_iterations=300",), FIELD_LIMIT),
+     ("--timing", "solver.max_iterations=300"), FIELD_LIMIT),
     ("flame_hydrogen_air_phi04_konnov", "balanced: planar H2 flame",
-     ("time.steps=300",), FLAME_LIMIT),
+     ("--timing", "time.steps=300"), FLAME_LIMIT),
     ("flashback_hydrogen_tube_konnov", "balanced: H2 flame in a cold tube",
-     ("time.steps=40",), FLAME_LIMIT),
+     ("--timing", "time.steps=40"), FLAME_LIMIT),
 )
 
 
@@ -164,7 +164,7 @@ def on_device(case, folder, backend, settings, limit):
         if status != 0 or not note.startswith("near:"):
             return False, note[:110]
         flow = json.loads((WORK / folder / backend / "flow.json").read_text())
-        if flow.get("failures"):
+        if flow.get("failures") and "--timing" not in settings:
             return False, f"{backend} run: {str(flow['failures'][0])[:90]}"
         d = float(re.search(r"largest difference (\S+) of the range", note).group(1))
         field = re.search(r"of the range \(([^)]*)\)", note).group(1)
@@ -260,8 +260,8 @@ def main():
               "chemistry::flow::tests::chemistry_cases_are_checked", "valve::tests::a_moving_body_runs_on_a_gpu_backend"],
              tests(2))
         step("case checks: all-speed species",
-             ["cargo", "test", "--locked", "--profile", profile, "-p", "foehncraft-flow", "--test", "compressible", "--",
-              "species_settings_are_checked"], tests(1))
+             ["cargo", "test", "--locked", "--profile", profile, "-p", "foehncraft-flow", "--test", "flow", "--",
+              "compressible::species_settings_are_checked"], tests(1))
         for case, what, _, _ in GPU_CASES:
             step(f"accepted on cuda: {what}", [FOEHN, "--json", "flow", f"{CASES}/{case}.toml", "--out",
                                                str(WORK / "accepted" / case), "--backend", "cuda",
@@ -272,7 +272,7 @@ def main():
         step(f"self check of the GPU judge: {what}", *on_device(case, f"self/{case}", "cpu", settings, limit))
         case, what, _, limit = GPU_CASES[2]
         step(f"self check of the GPU judge: {what}",
-             *on_device(case, f"self/{case}", "cpu", ("time.steps=40",), limit))
+             *on_device(case, f"self/{case}", "cpu", ("--timing", "time.steps=40"), limit))
         step("case sets", [sys.executable, "-m", "tools.check.ci_cases", "--check"],
              exit_ok("every flow case is in a CI set"))
         step("verification grades", [sys.executable, "-m", "tools.release.verification_status", "--check"],

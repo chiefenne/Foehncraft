@@ -487,7 +487,7 @@ that stands; the planar flame continued from a restart at 12 ms stays
 within 0.1 % of the run without one over the next 25 steps).
 
 **What this version does not do.** Laminar flames only (since GPU plan G7
-the forced reactor runs on the GPU too, [gallery 444](benchmarks.md#gpu-g7)), and the low-Mach density only (the
+the forced reactor runs on the GPU too, [gallery 445](benchmarks.md#gpu-g7)), and the low-Mach density only (the
 all-speed form reacts each cell at its own pressure without the forcing);
 a restarted run is not bitwise the run without the restart (its first step
 estimates the transport); the forcing is constant over the step, so a

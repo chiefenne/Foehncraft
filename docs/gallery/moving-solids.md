@@ -857,7 +857,7 @@ device has no per-cell pressure. The flame-speed closure of the hero has
 no stiff integration; it runs on the CPU threads with the fields of the
 step and the absolute pressure of every cell, so it now runs with a GPU
 flow too (as do `edm` and `table`); a stiff reactor in the all-speed form
-runs on the GPU since GPU plan G7 ([gallery 444](benchmarks.md#gpu-g7)).
+runs on the GPU since GPU plan G7 ([gallery 445](benchmarks.md#gpu-g7)).
 
 **CPU and GPU agree.** The CPU sums exactly and a GPU keeps its block
 sums, so the runs agree to rounding. `tools/check/motion_gpu.py`
