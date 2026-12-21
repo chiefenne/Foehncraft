@@ -2233,6 +2233,25 @@ Found in GPU plan G8, second part (the parcels on the flow device, #455):
   mesh a GPU is used for it is a small part. Say which, with the mesh
   size.
 
+Found in GPU plan G8, stage 2 (turbulent dispersion in the parcel kernel, #460):
+
+- **Random numbers of a kernel: draw them on the host when the bits must
+  stay.** The eddies of the dispersion need standard normal numbers. A
+  keyed integer generator is the same on every device, but the logarithm
+  and the cosine of Box and Muller are not: the host tracker uses those
+  of the standard library, the kernels their own, a GPU a third. Moving
+  the draw into the kernel would have changed every dispersed spray in
+  the last bit and made CPU and GPU runs differ. The host draws the
+  numbers of the next eddies of each parcel (three per eddy) and sends
+  them with the parcel; the kernel multiplies. When a count is not known
+  in advance (eddies per pass, exchange records), give most parcels what
+  the last pass needed and run the few that need more once again; do not
+  size the launch by the worst parcel.
+- **Time a change on a quiet machine.** The parcel time of the dispersion
+  case looked 2.8 times higher with the kernel, measured while a build
+  ran on the same four cores; alone it was 1.2 times. Never quote a time
+  taken beside another job.
+
 <a id="cavitation-runs"></a>
 ## Cavitation runs: the sheet onset and the cavity pressure
 
