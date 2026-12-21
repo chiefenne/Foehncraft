@@ -833,6 +833,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   properties that follow T keep the host loop. RTX 2080, same card before
   and after: the 262k cavity 2.73x to 2.80x, copies 13.8 to 10.1 % of the
   GPU run ([gallery 442](gallery/benchmarks.md#gpu-g2)).
+  Stiff chemistry on the GPU (GPU plan G7): the reactor kernel takes a
+  pressure and a forcing per cell, so the stiff reactor of the all-speed
+  form (was CMP001) and balanced splitting (was CHM003) run on a GPU,
+  bitwise with the CPU threads; flamelet tables stay on the host (their
+  lookup is 8 % of the copies of a table flame, the species mixture 61 %)
+  ([gallery 445](gallery/benchmarks.md#gpu-g7)).
   Two niche refusals lifted (GPU plan G9): a porous matrix with a
   temperature of its own (stage PM2/PM3, was POR002) and turned periodic
   pairs (the sides of a sector, was BC030) run on a GPU backend as

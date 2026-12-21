@@ -1123,8 +1123,17 @@ pub struct ReactArgs {
     pub plogs: Raw<Plog>,
     /// The integrator settings.
     pub settings: Settings,
-    /// The pressure (Pa).
+    /// The pressure (Pa), that of every cell when `pressure_cell` is
+    /// empty.
     pub pressure: f64,
+    /// The pressure of each cell of the launch (Pa), when the cells have
+    /// their own (the all-speed form, step 33, stage AS7: the density
+    /// follows the local pressure, G7); empty: `pressure`.
+    pub pressure_cell: Raw<f64>,
+    /// A constant rate added to the reactor of each cell, `n_cells` ×
+    /// (species + 1) (the balanced splitting of a laminar flame, D438,
+    /// G7); empty: the reactor alone.
+    pub forcing: Raw<f64>,
     /// The time step (s), the interval of every cell when `dt_cell` is
     /// empty.
     pub dt: f64,
@@ -1169,7 +1178,17 @@ pub unsafe fn react_entry(i: usize, a: &ReactArgs) {
         } else {
             a.dt_cell.read(i)
         };
-        let st = react_cell(&prog, a.pressure, z, dt, &a.settings, a.min_temperature, w);
+        let p = if a.pressure_cell.len == 0 {
+            a.pressure
+        } else {
+            a.pressure_cell.read(i)
+        };
+        let forcing = if a.forcing.len == 0 {
+            None
+        } else {
+            Some(&a.forcing.get()[i * nz..(i + 1) * nz])
+        };
+        let st = react_cell_forced(&prog, p, z, dt, &a.settings, a.min_temperature, forcing, w);
         *a.stats.out().add(i) = st;
     }
 }
@@ -1557,6 +1576,8 @@ mod tests {
             plogs: Raw::EMPTY,
             settings: set,
             pressure: p,
+            pressure_cell: Raw::EMPTY,
+            forcing: Raw::EMPTY,
             dt,
             dt_cell: Raw::EMPTY,
             min_temperature: tmin,
@@ -1616,5 +1637,68 @@ mod tests {
         // the hot cells reacted over their own intervals, the cold ones not
         assert!(st_rows[3].steps > 0 && rows[3 * nz] < start[3 * nz]);
         assert_eq!(rows[nz..2 * nz], start[nz..2 * nz]);
+        // each cell its own pressure and a forcing (G7: the all-speed form
+        // and balanced splitting on a GPU): the bits of the forced body at
+        // that pressure
+        let ps: [f64; 6] = core::array::from_fn(|c| 0.5e5 * (1 + c) as f64);
+        let mut forcing = [0.0; 18];
+        for c in 0..nc {
+            forcing[c * nz..(c + 1) * nz].copy_from_slice(&[-2.0 * c as f64, 2.0 * c as f64, 0.0]);
+        }
+        let mut body = start;
+        let st_body: [Stats; 6] = core::array::from_fn(|c| {
+            react_cell_forced(
+                &prog,
+                ps[c],
+                &mut body[c * nz..(c + 1) * nz],
+                dt,
+                &set,
+                tmin,
+                Some(&forcing[c * nz..(c + 1) * nz]),
+                &mut work,
+            )
+        });
+        let mut rows = start;
+        let mut st_rows = [Stats::default(); 6];
+        let a = ReactArgs {
+            dt,
+            dt_cell: Raw::EMPTY,
+            pressure: f64::NAN,
+            pressure_cell: Raw::new(ps.as_ptr() as u64, nc),
+            forcing: Raw::new(forcing.as_ptr() as u64, nc * nz),
+            state: raw(&mut rows),
+            stats: Raw::new(st_rows.as_mut_ptr() as u64, nc),
+            ..a
+        };
+        for i in 0..nc {
+            // SAFETY: the arrays have nc rows; one index at a time.
+            unsafe { react_entry(i, &a) };
+        }
+        assert!(
+            body.iter()
+                .zip(&rows)
+                .all(|(x, y)| x.to_bits() == y.to_bits())
+        );
+        assert_eq!(st_body, st_rows);
+        // the forcing changed the hot cells against the reactor alone
+        assert!(st_rows[4].steps > 0);
+        assert_ne!(rows[4 * nz + 2].to_bits(), st_body_alone(&prog, &start, 4));
+    }
+
+    /// The temperature (bits) of cell `c` of `start` after the reactor
+    /// alone at 2.5 bar over 1 ms (the comparison of the forced entry).
+    fn st_body_alone(prog: &Program, start: &[f64], c: usize) -> u64 {
+        let mut z = [start[c * 3], start[c * 3 + 1], start[c * 3 + 2]];
+        let mut work = [0.0; work_len(2)];
+        react_cell(
+            prog,
+            2.5e5,
+            &mut z,
+            1e-3,
+            &Settings::default(),
+            850.0,
+            &mut work,
+        );
+        z[2].to_bits()
     }
 }
