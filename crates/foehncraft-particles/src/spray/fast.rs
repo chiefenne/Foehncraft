@@ -39,7 +39,7 @@ fn eddy_normals(planar: bool, id: u64, n: u64) -> [f64; 3] {
 
 /// Exchange records of one parcel in a pass that the kernel holds; a
 /// parcel with more sub-steps goes to the general tracker.
-pub const RECORDS: usize = 16;
+pub const RECORDS: usize = 64;
 
 /// What the kernel reads of the mesh beside the walk arrays, kept between
 /// passes while the mesh does not change.
@@ -168,6 +168,7 @@ impl Begun {
             } else {
                 was.eddies
             },
+            vapour: was.vapour,
         };
         let from = self.first.input();
         let mut input = Vec::with_capacity(again.len() * shape.input());
@@ -284,9 +285,9 @@ impl Tracks {
 
 impl Spray {
     /// True when the kernel covers the parcels of this spray (the models
-    /// of stages 1 and 2): the sphere drag law, with or without turbulent
-    /// dispersion, no evaporation, breakup, distortion, wet solids or
-    /// datums. `FOEHN_HOST_PARCELS` in
+    /// of stages 1 to 3): the sphere drag law, with or without turbulent
+    /// dispersion and evaporation ([`Spray::kernel_evaporation`]), no
+    /// breakup, distortion, wet solids or datums. `FOEHN_HOST_PARCELS` in
     /// the environment switches the kernel off (the general tracker for
     /// every parcel, for comparisons).
     pub fn kernel_tracks(&self) -> bool {
@@ -294,8 +295,53 @@ impl Spray {
             && self.datums.is_empty()
             && !self.cfg.breakup.needs_properties()
             && self.cfg.breakup.drag == DragLaw::Sphere
-            && !self.evaporates()
+            && (!self.evaporates() || self.kernel_evaporation().is_some())
             && std::env::var_os("FOEHN_HOST_PARCELS").is_none()
+    }
+
+    /// The evaporation of the drops as the kernel takes it (stage 3):
+    /// Raoult's law at the surface with the vapour pressure of water or of
+    /// a library liquid, the gas properties of the film by the 1/3 rule
+    /// with at most `FILM_GASES` gases or those of the gas at the drop.
+    /// `None` without evaporation, with the Peng-Robinson surface, a film
+    /// of more gases or a library liquid the kernels do not know.
+    pub fn kernel_evaporation(&self) -> Option<pt::Evaporation> {
+        use crate::config::Saturation;
+        if !self.evaporates() || self.surface.is_some() || self.dense.is_some() {
+            return None;
+        }
+        let v = self.vapour.as_ref()?;
+        let (ev, l) = (&self.cfg.evaporation, &self.cfg.liquid);
+        let liquid = match l.saturation {
+            Saturation::Water => pt::WATER_LAW,
+            Saturation::Library => {
+                foehncraft_kernels::liquids::index_of(l.library.as_deref()?)?
+            }
+        };
+        let film = if self.film_rule() {
+            self.film_gases.len()
+        } else {
+            0
+        };
+        if film > pt::FILM_GASES {
+            return None;
+        }
+        let mut gases = [v.species; pt::FILM_GASES];
+        let mut carrier = [0.0; pt::FILM_GASES];
+        gases[..film].copy_from_slice(&self.film_gases[..film]);
+        carrier[..film].copy_from_slice(&self.film_y[..film]);
+        Some(pt::Evaporation {
+            model: ev.code(),
+            max_mass_change: ev.max_mass_change,
+            max_temperature_change: ev.max_temperature_change,
+            min_diameter: ev.min_diameter,
+            latent: l.latent_heat,
+            latent_t: l.latent_heat_temperature,
+            liquid,
+            gases,
+            carrier,
+            film: film as u32,
+        })
     }
 
     /// The mesh arrays of the kernel for `env`, rebuilt when the cell
@@ -353,6 +399,7 @@ impl Spray {
             max_substeps: self.cfg.max_substeps as u64,
             dispersion: self.disperses(),
             max_eddies: super::MAX_EDDIES_PER_STEP,
+            evaporation: self.kernel_evaporation(),
         }
     }
 
@@ -386,6 +433,10 @@ impl Spray {
                 k: g.k,
                 tke: g.tke,
                 eps: g.eps,
+                y_v: g.y_v,
+                p0: g.p0,
+                m_gas: g.m_gas,
+                diff: g.diff,
             }
         };
         // the normal numbers of the eddies, as `Spray::new_eddy` draws them
@@ -408,6 +459,7 @@ impl Spray {
     ) -> Outcome {
         p.x = q.x;
         p.v = q.v;
+        p.d = q.d;
         p.temp = q.temp;
         p.cell = q.cell as usize;
         p.eddy = Eddy {
@@ -429,12 +481,12 @@ impl Spray {
                 heat: e.heat,
                 heat_slope: 0.0,
                 heat_decay: e.heat_decay,
-                vapour: 0.0,
-                vapour_slope: 0.0,
-                vapour_y: 0.0,
+                vapour: e.vapour,
+                vapour_slope: e.vapour_slope,
+                vapour_y: e.vapour_y,
                 liquid_h: e.liquid_h,
                 turb: e.turb,
-                latent: 0.0,
+                latent: e.latent,
             })
             .collect();
         let m_end = self.m_one(&p);
@@ -458,7 +510,7 @@ impl Spray {
             walls: t.walls,
             hits: Vec::new(),
             used: t.used,
-            vapour: 0.0,
+            vapour: t.vapour,
             path: Vec::new(),
             kids: Vec::new(),
             rt_breakups: 0,
@@ -497,6 +549,7 @@ impl Spray {
             } else {
                 0
             },
+            vapour: self.evaporates(),
         };
         let (mut input, mut keys) = (Vec::new(), Vec::new());
         if self.kernel_tracks() {
