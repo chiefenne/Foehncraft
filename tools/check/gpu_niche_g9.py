@@ -123,7 +123,9 @@ def run(command):
 
 def step(name, command, judge):
     """Run a command, let `judge(status, stdout, stderr)` say (passed, note), print one line."""
-    if only and results and not any(word in name.lower() for word in only):
+    # (the kernels and the build always run: the checkout check needs foehn of this commit)
+    always = name.startswith(("PTX kernels", "build foehn"))
+    if only and results and not always and not any(word in name.lower() for word in only):
         return True
     number = len(results) + 1
     print(f"  ...  {name}", end="\r", flush=True)
@@ -237,10 +239,10 @@ def noise_floor(case, folder, settings):
     for change in settings:
         command += ["--set", change]
     subprocess.run(command, cwd=REPO, capture_output=True, text=True, check=False)
-    return largest(only(fields(WORK / folder / "cpu")), only(fields(out)))[0]
+    return largest(judged(fields(WORK / folder / "cpu")), judged(fields(out)))[0]
 
 
-def only(f):
+def judged(f):
     """The fields of JUDGED."""
     return {k: v for k, v in f.items() if k in JUDGED}
 
@@ -271,7 +273,7 @@ def on_device(case, folder, backend, settings=(), timing=False):
             sys.path.insert(0, str(REPO))
             from tools.check.gpu_same import fields, largest
 
-            t, field = largest(only(fields(WORK / folder / "cpu")), only(fields(WORK / folder / backend)))
+            t, field = largest(judged(fields(WORK / folder / "cpu")), judged(fields(WORK / folder / backend)))
             noise = noise_floor(case, folder, settings)
             return t <= max(GPU_LIMIT, NOISE_FACTOR * noise), (
                 f"{field} {t:.0e}, noise floor {noise:.0e} ({t / noise if noise > 0 else float('inf'):.1f}x); "
