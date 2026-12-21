@@ -18,7 +18,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 438 | [The all-speed density refresh on the device](#gpu-g1c) | GPU plan G1c | boundary temperature and Mach test of the face density on the device, pressure once per refresh, shock coefficients added on the device: 7 to 31 % fewer copies, results bit for bit the same |
 | 440 | [The all-speed total-energy source on the device](#gpu-g1d) | GPU plan G1d | kinetic energy, its reconstruction, viscous work and their sum per cell as one kernel entry: 3 to 30 % fewer copies, results bit for bit the same |
 | 442 | [The energy assembly on the device](#gpu-g2) | GPU plan G2 | ṁ c_p and μ c_p as device products, the face conductivity kept on the device: 5 to 51 % fewer copies, results bit for bit the same |
-| @N@ | [Bundles emitted on the device](#gpu-g5-emission) | GPU plan G5 | a radiation launch sends the records of its emitters (40 bytes each) and the device emits and moves their bundles; the host part of a call drops from 4 to 24 % to 0 to 6 %, the upload per call from 2 to 42 MB to 0 to 4 MB |
+| 457 | [Bundles emitted on the device](#gpu-g5-emission) | GPU plan G5 | a radiation launch sends the records of its emitters (40 bytes each) and the device emits and moves their bundles; the host part of a call drops from 4 to 24 % to 0 to 6 %, the upload per call from 2 to 42 MB to 0 to 4 MB |
 | 447 | [Coupled radiation on the device](#gpu-g5) | GPU plan G5 | the Monte Carlo bundles of every radiation call of a flow on the GPU of the flow, scattering particles included; `[radiation] device`, `result.json` `radiation.device`; results bit for bit the same |
 | 446 | [Moving meshes on the device: the all-speed terms and no kernel reload](#gpu-g3) | GPU plan G3 | the all-speed device path on a deforming mesh with the relative flux formed on the device, the kernel module loaded once per run: 8 to 59 % fewer copies on moving meshes, results bit for bit the same |
 | 449 | [The LES add-ons on the device](#gpu-g6) | GPU plan G6 | hybrid length and blend, synthetic inflow and wall model as kernel entries, the thermal wall model by gather and scatter: wall model 50.5 to 29.6 fields per step, shielded σ 112.4 to 42.2, results bit for bit the same |
@@ -731,7 +731,7 @@ loop of the assembly.
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
 
 <a id="gpu-g5-emission"></a>
-## @N@. Bundles emitted on the device
+## 457. Bundles emitted on the device
 
 <img src="../figures/gallery/gpu_g5_emission_on_device.png" alt="Bar chart of the time of the radiation calls per bundle for seven cases, three bars each: bundles on the CPU threads, on the device with the bundles emitted on the host, and on the device with the bundles emitted on the device (dry run on the CPU threads). The orange host part of a call shrinks from 4 to 24 percent to 0 to 6 percent, the megabytes sent per call from 18, 39, 10, 2, 39, 42 and 8 to 0.0, 2.4, 3.2, 0.1, 2.4, 4.4 and 0.4" width="1000" height="720">
 
@@ -784,7 +784,7 @@ that every call builds again from the mesh.
 |---|---|
 | Cases | the seven cases of [447](#gpu-g5), each also with `FOEHN_HOST_EMISSION=1` |
 | Check | `python3 tools/check/gpu_radiation.py --cpu-only --no-sizes`: all steps passed, 7 of 7 cases the same bits on the threads, on the device path and on the device path with the bundles emitted on the host (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21); tests `cases.rs::case4_ledger_and_threads` (emitter launches, host emission and pseudo-random points against the threads, the exact byte book: 40 bytes per emitter, the shapes once), `radiation.rs::a_launch_finds_the_emitter_of_every_bundle`, `scattering.rs::a_device_scatters_as_the_threads`, `radiation_device.rs`; the PTX module builds with the emission in the entry and passes the R10 check (the integer atomics stay in the entry) |
-| GPU run | not yet: `python3 tools/check/gpu_radiation.py` on a machine with an NVIDIA GPU ([recipe @N@](../recipes/gpu.md#gpu-g5-emission-check)) |
+| GPU run | not yet: `python3 tools/check/gpu_radiation.py` on a machine with an NVIDIA GPU ([recipe 457](../recipes/gpu.md#gpu-g5-emission-check)) |
 | Chart | `python3 -m tools.plot.gpu_radiation docs/figures/gallery target/gpu-radiation/radiation_summary.json` (the file is `gpu_radiation_calls.png`) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
@@ -824,7 +824,7 @@ device = "auto"        # the default: the GPU of the flow; "cpu": the CPU thread
 In this first part a call emitted its bundles on the host (emitters,
 positions and directions from the scrambled Sobol points), sent them to
 the device as flat records of 23 words, and read the integer tallies back;
-since [@N@](#gpu-g5-emission) the device emits them itself. The tallies are whole
+since [457](#gpu-g5-emission) the device emits them itself. The tallies are whole
 numbers of quanta, added with integer atomics, so their sums do not depend
 on the order: a run gives **the same bits** wherever its bundles moved.
 `result.json` → `radiation.device` names the device and books its
@@ -836,7 +836,7 @@ same records and tallies, the kernel body on the CPU threads). Seven
 cases, each run twice, give the same bits in every cell field, the same
 iterations and the same wall powers. The host part of a call is 4 to 15 %
 (32 % in the honeycomb march with its small calls), which is the part a
-GPU could not shorten: [@N@](#gpu-g5-emission) emits the bundles on the
+GPU could not shorten: [457](#gpu-g5-emission) emits the bundles on the
 device. The data path alone is 6 to 33 % faster than the thread path on
 the CPU (records sorted by emitter). What the GPU gains is measured by the
 same command on a machine with a GPU; no GPU number is in this entry yet.

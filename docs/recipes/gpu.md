@@ -17,7 +17,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 438 | [Compare a GPU run before and after a change on one card](#gpu-g1c-check) |
 | 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
 | 442 | [Check the energy assembly on the GPU: same bits, fewer copies](#gpu-g2-check) |
-| @N@ | [Compare the emission of the radiation bundles on the device and on the host](#gpu-g5-emission-check) |
+| 457 | [Compare the emission of the radiation bundles on the device and on the host](#gpu-g5-emission-check) |
 | 447 | [Run coupled radiation on the GPU, and check it: same bits, time of the calls](#gpu-g5-check) |
 | 446 | [Check a moving mesh on the GPU: same bits, fewer copies, no kernel reload](#gpu-g3-check) |
 | 449 | [Check the LES add-ons on the GPU: same bits, fewer copies](#gpu-g6-check) |
@@ -555,12 +555,12 @@ energy assembly.
 [↑ back to top](#gpu-runs)
 
 <a id="gpu-g5-emission-check"></a>
-## @N@. Compare the emission of the radiation bundles on the device and on the host
+## 457. Compare the emission of the radiation bundles on the device and on the host
 
 With a device (`[radiation] device`, [recipe 447](#gpu-g5-check)) the
 bundles of a radiation call are emitted on the device: a launch sends the
 records of its emitters and the kernel emits and moves their bundles
-([gallery @N@](../gallery/benchmarks.md#gpu-g5-emission)). To time a run
+([gallery 457](../gallery/benchmarks.md#gpu-g5-emission)). To time a run
 against the emission on the host, set `FOEHN_HOST_EMISSION=1`; the bits of
 the run do not change:
 
@@ -621,7 +621,7 @@ species, the scattering fog) and two meshes of about 260 000 cells with
 one million bundles per call, each four times: on the CPU, on the GPU
 with the bundles on the CPU threads (what a GPU run did before), on the
 GPU with the bundles on the device, and the same with the bundles emitted
-on the host ([recipe @N@](#gpu-g5-emission-check)). Per case it prints
+on the host ([recipe 457](#gpu-g5-emission-check)). Per case it prints
 
 - `same bits`: the GPU runs agree in every bit of every cell field,
   in the iterations and in the radiation numbers (the gate);
