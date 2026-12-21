@@ -10,7 +10,9 @@ use foehncraft_parallel::{Communicator, ThreadComm};
 use foehncraft_radiation::exact::{
     cube_wall_flux_mean, parallel_rectangles, slab_source, slab_wall_flux,
 };
-use foehncraft_radiation::{CpuDevicePath, Domain, Points, SIGMA, Settings, Solution, Wall};
+use foehncraft_radiation::{
+    CpuDevicePath, Domain, HostEmission, Lent, Metered, Points, SIGMA, Settings, Solution, Wall,
+};
 
 fn mesh(kind: Kind, n: [usize; 3], upper: [f64; 3], perturb: f64) -> Mesh {
     let mut s = BoxSpec::new(kind, 3, n);
@@ -435,15 +437,84 @@ fn case4_ledger_and_threads() {
     for threads in [2, 4] {
         assert_eq!(run(threads), one, "{threads} threads");
     }
-    // the data path of the GPU (flat records, the body of the PTX entry,
-    // tallies per launch) on the CPU gives bitwise the same, also when the
-    // bundles go in several launches
-    let device = Domain::whole(&m, &g)
-        .on_device(Box::new(CpuDevicePath))
-        .unwrap();
-    assert_eq!(device.device_name(), "cpu-device-path");
+    // the data path of the GPU (the records of the emitters in, the body
+    // of the PTX entry that emits and moves each bundle, tallies per
+    // launch) on the CPU gives bitwise the same, also when the bundles go
+    // in several launches
     let launches = Settings { launch: 5000, ..s };
-    assert_eq!(device.solve(&t, &kappa, &w, &launches).unwrap(), one);
+    let mut book = Metered::new(Box::new(CpuDevicePath));
+    {
+        let device = Domain::whole(&m, &g)
+            .on_device(Box::new(Lent(&mut book)))
+            .unwrap();
+        assert_eq!(device.device_name(), "cpu-device-path");
+        assert_eq!(device.solve(&t, &kappa, &w, &launches).unwrap(), one);
+    }
+    // its book: 40 bytes per emitter and the shapes of the mesh once (two
+    // offsets, and face, edge and fraction per tetrahedron, a fraction per
+    // fan triangle), per launch κ per cell and ε, kind, normal per face
+    let (n, nb) = (m.n_cells as u64, one.wall_emitted.len() as u64);
+    let emitters = one
+        .emitted
+        .iter()
+        .chain(&one.wall_emitted)
+        .filter(|&&q| q != 0)
+        .count() as u64;
+    let tets: u64 = (0..m.n_cells)
+        .flat_map(|c| m.cell_face_iter(c))
+        .map(|(f, _)| m.face(f).len() as u64)
+        .sum();
+    let tris: u64 = (m.n_interior_faces()..m.n_faces())
+        .map(|f| m.face(f).len() as u64)
+        .sum();
+    let shapes = 4 * (n + 1 + nb + 1) + 8 * (2 * tets + tris);
+    let medium = 8 * n + (8 + 1 + 24) * nb;
+    let u = book.used;
+    assert_eq!(u.bundles as i64, one.bundles);
+    assert!(u.launches > 1, "{u:?}");
+    assert_eq!(u.bytes_up, 40 * emitters + shapes + u.launches * medium);
+    // a second call on the same device sends no shapes again
+    {
+        let device = Domain::whole(&m, &g)
+            .on_device(Box::new(Lent(&mut book)))
+            .unwrap();
+        assert_eq!(device.solve(&t, &kappa, &w, &launches).unwrap(), one);
+    }
+    assert_eq!(
+        book.used.bytes_up - u.bytes_up,
+        40 * emitters + u.launches * medium
+    );
+    // the bundles emitted on the host and sent as records (184 bytes
+    // each), as before the emission moved to the device: the same bits
+    let mut host = Metered::new(Box::new(CpuDevicePath));
+    {
+        let device = Domain::whole(&m, &g)
+            .on_device(Box::new(HostEmission(Lent(&mut host))))
+            .unwrap();
+        assert_eq!(device.solve(&t, &kappa, &w, &launches).unwrap(), one);
+    }
+    assert_eq!(host.used.launches, u.launches);
+    assert_eq!(
+        host.used.bytes_up,
+        184 * host.used.bundles + u.launches * medium
+    );
+    assert_eq!(host.used.bytes_down, u.bytes_down);
+    // pseudo-random points: other bundles, the same on the device
+    let random = Settings {
+        points: Points::Random,
+        ..launches
+    };
+    let on_threads = Domain::whole(&m, &g)
+        .solve(&t, &kappa, &w, &random)
+        .unwrap();
+    check_ledger(&on_threads);
+    assert_ne!(on_threads.absorbed, one.absorbed);
+    let on_device = Domain::whole(&m, &g)
+        .on_device(Box::new(CpuDevicePath))
+        .unwrap()
+        .solve(&t, &kappa, &w, &random)
+        .unwrap();
+    assert_eq!(on_device, on_threads);
     // another call number gives other bundles
     let other = Domain::whole(&m, &g)
         .solve(&t, &kappa, &w, &Settings { call: 1, ..s })

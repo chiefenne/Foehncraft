@@ -843,9 +843,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   chooses `auto`, `cpu` or `cpu-device-path` (the data path of the GPU on
   the CPU threads); `result.json` → `radiation.device` books launches,
   seconds and bytes. The tallies are whole quanta, so seven cases give
-  the bits of the run on the threads; the emission of the bundles stays
-  on the host (4 to 15 % of a call in the CPU dry run). No GPU timing yet
-  ([gallery 447](gallery/benchmarks.md#gpu-g5)).
+  the bits of the run on the threads. The device emits the bundles too:
+  a launch sends the records of its emitters (40 bytes each, not 184 per
+  bundle), which takes the host part of a call from 4 to 24 % to 0 to
+  6 % in the CPU dry run. No GPU timing yet
+  ([gallery 447](gallery/benchmarks.md#gpu-g5),
+  [@N@](gallery/benchmarks.md#gpu-g5-emission)).
   The LES add-ons on the device (GPU plan G6): the shear-layer-adapted
   length and the shielded blend of the hybrid RANS-LES models, the
   fluctuations of a synthetic inflow (both methods) and the wall model
