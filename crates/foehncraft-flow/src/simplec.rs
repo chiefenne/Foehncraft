@@ -1549,6 +1549,14 @@ pub struct SprayTimings {
     /// The closing step and the commit of the pass (collisions, tallies),
     /// the row of `spray.csv` and the parcel files.
     pub closing: f64,
+    /// Parcel tracks of all passes (a parcel in a pass, children counted).
+    pub tracks: u64,
+    /// Of them, those the single-source tracking kernel followed (the
+    /// path of a GPU; the others take the general tracker of the host).
+    pub kernel_tracks: u64,
+    /// Of those, the tracks that ran as an entry of the flow device, with
+    /// the gas where the flow keeps it (no gas field copied to the host).
+    pub device_tracks: u64,
 }
 
 impl SprayTimings {
@@ -3601,8 +3609,10 @@ impl Flow {
     /// unstable where the coefficients across the angle outweigh those
     /// along the radius (near the axis of a sector), and a cell that is its
     /// own turned neighbour (the wedge cell at the axis) would see its own
-    /// turn wholly explicit. One rank, on the host (turned pairs run on
-    /// the CPU only).
+    /// turn wholly explicit. One rank, on the host; on a GPU backend the
+    /// rows come from the device and the velocity goes back to it (GPU
+    /// plan G9: per outer iteration the matrix values and three diagonals,
+    /// right-hand sides and velocity components down, the velocity up).
     fn momentum_solve_turned(&mut self, scale: f64, res: &mut Residuals) -> Result<()> {
         let (f, w) = (self.f, self.w);
         let s = &self.settings;

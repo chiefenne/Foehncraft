@@ -56,11 +56,14 @@ def read(path):
 
 def before_after(out, before, after):
     """Fields copied per iteration before and after, for the models that changed."""
-    old = {r["case"]: r for r in before["rows"]}
-    rows = [(old[r["case"]], r) for r in after["rows"]
-            if r["case"] in old and not r["model"].startswith("size:")
-            and abs(r["fields_per_iteration"] - old[r["case"]]["fields_per_iteration"])
-            > 0.05 * max(old[r["case"]]["fields_per_iteration"], 1e-9)]
+    # (a case at another size is another row: the key is the case with its cells)
+    def key(r):
+        return r["case"], r.get("cells")
+    old = {key(r): r for r in before["rows"]}
+    rows = [(old[key(r)], r) for r in after["rows"]
+            if key(r) in old
+            and abs(r["fields_per_iteration"] - old[key(r)]["fields_per_iteration"])
+            > 0.05 * max(old[key(r)]["fields_per_iteration"], 1e-9)]
     if not rows:
         sys.exit("no model changed by more than 5 %")
     rows.sort(key=lambda p: p[0]["fields_per_iteration"])
@@ -72,7 +75,7 @@ def before_after(out, before, after):
     ax.barh([i - h / 2 for i in y], [max(a["fields_per_iteration"], 1e-3) for _, a in rows], h,
             color="#1f77b4", label="after")
     for i, (b, a) in zip(y, rows):
-        ax.text(max(a["fields_per_iteration"], 1e-3) * 1.08, i - h / 2,
+        ax.text(max(a["fields_per_iteration"], 1e-3) * 1.02, i - h / 2,
                 f"{b['fields_per_iteration']:.1f} -> {a['fields_per_iteration']:.1f}", va="center", fontsize=6)
     ax.set_yticks(y)
     ax.set_yticklabels([a["model"] for _, a in rows], fontsize=7)

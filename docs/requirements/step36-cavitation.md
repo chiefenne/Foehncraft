@@ -25,7 +25,14 @@ liquid under the cavity 0.67 K colder, Hord 1.60 K; cavity 1.86 cm, Hord
 1.52 cm: the thermal delay in sign, about half its size); V5 at σ = 0.40 run for
 20 ms (the sheet still grows). V4 and V7 deferred by the maintainer
 (2026-12-12): figures of a bulletin this machine cannot fetch; raw
-listings under a no-commercial-reproduction note. The assessment (model families, what the
+listings under a no-commercial-reproduction note. **CV3 implemented
+2026-12-21** ([gallery 454](../gallery/multiphase.md#two-fluid-cavitation-thermal)):
+liquid parahydrogen on the ogive (run 349B) gets the wall temperatures
+right (0.49 K of cooling at the first thermocouple, as measured); the
+nitrogen runs 312B, 312C and 312D run through with a momentum relaxation
+switched on where the sheet forms, and cool the wall by about half of
+Hord's; turbulent heat diffusion is ruled out, the cause is the cell-mean
+liquid at the cavity surface. The assessment (model families, what the
 code has, data, risks) is the [cavitation assessment](../assessments/cavitation-model.md);
 its sections 1 to 9 are the first draft (mixture transport on the volume of
 fluid as the lead), sections 10 and 11 the decisions that stand.
@@ -117,6 +124,7 @@ fit).
 | CV1 | `[two_fluid.cavitation]`: rate, number density, Γ implicit in the pressure rows, on the MP5c phase states; checks V1 (pressure-step box), V3 (Nurick) (**implemented 2026-12-11**; V13 moved to CV2) | MP4, MP5, MP5c | 5 to 7 h | 2 to 3 h |
 | CV2 | V4 (Rouse–McNown), V5 (Delft venturi), V7 (NACA 66) with the MP5b turbulence, blending for sheet cavities, cryogen properties and V13 (Hord); gallery, cases, recipes (**implemented 2026-12-12**: consistent volume account, saturated vapour, blending to 99 %, V5 at σ = 1.0; V4, V7, V13 and the divergence of dense clouds moved to CV2b) | CV1, MP5b | 1 to 2 h | 3 to 5 h |
 | CV2b | Dense vapour clouds (the slot at 8 kPa diverges with k-ω SST after about 3 ms, laminar it runs on: the turbulence in the cloud), V4 (Rouse–McNown, data digitised from the figures), V7 (NACA 66), cryogen properties and V13 (Hord) (**implemented 2026-12-12**: dense clouds run with drops of 10 µm, laminar broke too; nitrogen and parahydrogen, `density = "saturated"`, thermal bound of the rate; V13 run: liquid 0.67 K colder under the cavity, Hord 1.60 K; V5 at σ = 0.40 run 20 ms; V4 and V7 deferred by the maintainer) | CV2 | about 2 h | about 3 h |
+| CV3 | Thermal cavitation done properly: the nitrogen gap of V13, runs 312B and 312C, a parahydrogen case (Hord's run 349B) (**implemented 2026-12-21**, [gallery 454](../gallery/multiphase.md#two-fluid-cavitation-thermal): hydrogen wall temperatures as measured; every run passes the sheet onset with a momentum relaxation scheduled there; nitrogen's delay about half of Hord's in all three runs, cause the cell-mean liquid at the cavity surface, a model of that layer needs its own card) | CV2b | about 1 h | about 5 h |
 | CV4 | Nozzle hand-over file, injector table reader; V10 (Winklhofer), V11 and V12 (ECN Spray C, A) | CV1, CV2, SP6, step 28 | 1.5 to 2 h | 2 to 4 h |
 | MP6, MP5f | Size groups; rotating zones, ranks, GPU | MP plan | not sized yet | not sized yet |
 | CV6 | Erosion indicators (collapse pressure and energy) | CV2 | not sized yet | not sized yet |
@@ -132,7 +140,7 @@ runs after MP5c; long runs are tracked background tasks.
 |---|---|---|---|---|
 | V1 | Box with a pressure step: α_v(t) against the ODE of the rate | exact | analytic | CV1 |
 | V3 | Sharp-edged orifice: discharge coefficient C_c √((p_in − p_v)/(p_in − p_out)) | correlation | Nurick 1976 | CV1 |
-| V13 | Cryogenic ogive: temperature depression in the cavity | measurement | Hord, NASA CR-2242 (1973, ogives; CR-2156 is the hydrofoil report) | CV2b (moved from CV1: needs cryogen properties) |
+| V13 | Cryogenic ogive: temperature depression in the cavity | measurement | Hord, NASA CR-2242 (1973, ogives; CR-2156 is the hydrofoil report) | CV2b, CV3 (runs 312B, 312C, hydrogen 349B) (moved from CV1: needs cryogen properties) |
 | V4 | Hemispherical head form, pressure coefficient at several cavitation numbers | measurement | Rouse and McNown 1948 | deferred 2026-12-12 (source not reachable here) |
 | V5 | Axisymmetric venturi, re-entrant jet and bubbly shock, void fraction by X-ray tomography | measurement | Jahangir et al. 2018, 2019; 4TU data sets (the void fraction set is CC0; the licence of the nozzle set is still to read) | CV2 |
 | V7 | NACA 66 hydrofoil, pressure under a sheet cavity | measurement | Shen and Dimotakis 1989 | deferred 2026-12-12 (raw listings, no-commercial-reproduction note) |

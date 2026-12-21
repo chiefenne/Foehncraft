@@ -222,7 +222,10 @@ fn energy_assembly_stays_on_the_device() {
 /// A transient case of the examples with text replaced, run for `steps`
 /// time steps.
 fn stepped(file: &str, edits: &[(&str, &str)], steps: usize) -> FlowCase {
-    let mut text = std::fs::read_to_string(cases().join(file)).unwrap();
+    // A Windows checkout has CRLF line ends; the edits are written with \n.
+    let mut text = std::fs::read_to_string(cases().join(file))
+        .unwrap()
+        .replace("\r\n", "\n");
     for (old, new) in edits {
         assert!(text.contains(old), "{file}: no `{old}`");
         text = text.replace(old, new);
@@ -267,18 +270,15 @@ fn les_wall_model_stays_on_the_device() {
         fields < 3.0,
         "the wall model copied {fields:.2} cell fields per step"
     );
-    // with the time filter and the stress correction too
-    let r = run_case(
-        &stepped(
-            "les_channel_wmles_re1000.toml",
-            &[(
-                "\n[les.wall_model]\n",
-                "\n[les.wall_model]\ntime_filter = 0.5\ntssc = true\ntssc_average = 0.25\n",
-            )],
-            20,
-        ),
-        "wall_model_tssc",
-    );
+    // with the time filter and the stress correction too (set in the case
+    // itself: a text edit across lines would depend on the line ends of
+    // the checkout)
+    let mut c = stepped("les_channel_wmles_re1000.toml", &[], 20);
+    let w = c.les.as_mut().unwrap().wall_model.as_mut().unwrap();
+    w.time_filter = 0.5;
+    w.tssc = true;
+    w.tssc_average = Some(0.25);
+    let r = run_case(&c, "wall_model_tssc");
     let fields = fields_per_step(&r, &["/les.rs", "/les_wall.rs"]);
     assert!(
         fields < 3.0,
@@ -399,6 +399,54 @@ fn a_two_way_spray_copies_the_gas_of_its_parcels_only() {
     // the spray rows of the run-time table: the parcel passes were timed
     let s = r.solves[0].timings.spray;
     assert!(s.parcels > 0.0 && s.gas > 0.0 && s.closing > 0.0, "{s:?}");
+}
+
+/// GPU plan G8, second part: the parcels of a spray that the tracking
+/// kernel covers (sphere drag, no dispersion, evaporation or breakup) move
+/// as an entry of the flow device, where the gas velocity and its gradient
+/// are. A pass sends the packed parcels and takes their results; no field
+/// of the gas comes to the host for them, and a one-way spray step needs
+/// no host state.
+#[test]
+fn the_parcels_of_a_covered_spray_move_on_the_flow_device() {
+    let fields = |r: &FlowReport, file: &str| {
+        let s = &r.solves[0];
+        let steps = s.transient.as_ref().unwrap().steps as u64;
+        s.timings
+            .host_transfers
+            .iter()
+            .filter(|(f, _)| f.ends_with(file))
+            .map(|(_, t)| t.total.bytes_down + t.total.bytes_up)
+            .sum::<u64>() as f64
+            / (8 * s.cells as u64 * steps) as f64
+    };
+    // one way: the step copied the whole host state for the parcels
+    // (simplec.rs 65 fields per step, 34 without)
+    let mut c = case("spray_duct.toml", 0, 1);
+    c.time.as_mut().unwrap().steps = Some(20);
+    let r = run_case(&c, "spray_duct_device");
+    let s = r.solves[0].timings.spray;
+    let state = fields(&r, "simplec.rs");
+    eprintln!("one way: {s:?}, simplec.rs {state:.1} fields per step");
+    assert!(s.tracks > 0, "{s:?}");
+    assert_eq!((s.kernel_tracks, s.device_tracks), (s.tracks, s.tracks));
+    assert!(state < 45.0, "the host state: {state:.1} fields per step");
+    // two way: every pass copied the velocity, its gradient and the two
+    // turbulence fields (14 fields, three passes per step)
+    let mut c = case("spray_two_way.toml", 0, 1);
+    c.time.as_mut().unwrap().steps = Some(20);
+    let r = run_case(&c, "spray_two_way_device");
+    let s = r.solves[0].timings.spray;
+    let spray = fields(&r, "spray.rs");
+    eprintln!("two way: {s:?}, spray.rs {spray:.1} fields per step");
+    // the packed parcels and their results, the values at the spray cells
+    // (20 measured; 38 with the gas fields of every pass)
+    assert!(spray < 32.0, "spray.rs copied {spray:.1} fields per step");
+    assert!(s.tracks > 0, "{s:?}");
+    assert_eq!((s.kernel_tracks, s.device_tracks), (s.tracks, s.tracks));
+    // the gas for the parcels is no longer fetched: the timer of the gas
+    // sees the heat of the energy equation alone, and this case has none
+    assert!(s.gas < 0.2 * s.parcels, "{s:?}");
 }
 
 /// GPU plan G3: on a deforming mesh the all-speed terms of the pressure

@@ -1,9 +1,12 @@
-"""Cavitation in liquid nitrogen on Hord's ogive (step 36, stage CV2b,
-check V13): the time-averaged wall pressure and temperature of the
-two-fluid model against run 312D of Hord (1973).
+"""Cavitation in liquid nitrogen and hydrogen on Hord's ogive (step 36,
+stages CV2b and CV3, check V13): the time-averaged wall pressure and
+temperature of the two-fluid model against runs 312B, 312C, 312D
+(nitrogen) and 349B (hydrogen) of Hord (1973).
 
     foehn flow examples/cases/flow/two_fluid_cavitation_hord_ogive.toml --out OUT
     python3 examples/studies/hord_ogive/compare.py OUT [--run 312D] [--from 0.005] [--chart FILE] [--json FILE]
+    foehn flow examples/cases/flow/two_fluid_cavitation_hord_ogive_hydrogen.toml --out OUT
+    python3 examples/studies/hord_ogive/compare.py OUT --run 349B --from 0.00185
 
 OUT may name several run folders separated by commas, a run and its
 continuations from `restart.h5`, in the order of time; where two hold a
@@ -33,25 +36,39 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DATA = HERE / "data" / "hord1973_ogive_nitrogen.csv"
+# the measured runs and the density (kg/m³) of the liquid of their case:
+# nitrogen at 83 K, parahydrogen at 21.33 K (NIST WebBook)
+DATA = {
+    HERE / "data" / "hord1973_ogive_nitrogen.csv": 779.75,
+    HERE / "data" / "hord1973_ogive_parahydrogen.csv": 69.578,
+}
 INCH = 0.0254
 D = 0.357 * INCH
 RB = 0.5 * D
 RN = 0.25 * D
-RHO_L = 779.75  # kg/m³, the liquid of the case at 83 K
 
 
-def read_data(run: str) -> list[dict]:
-    rows = [r for r in csv.DictReader(DATA.open()) if r["run"] == run]
-    if not rows:
-        runs = sorted({r["run"] for r in csv.DictReader(DATA.open())})
-        sys.exit(f"no run {run} in {DATA.name}; the runs are {', '.join(runs)}")
-    return rows
+def read_data(run: str) -> tuple[list[dict], float]:
+    """The five stations of a measured run and the liquid density of its
+    case."""
+    runs = []
+    for path, rho in DATA.items():
+        table = list(csv.DictReader(path.open()))
+        rows = [r for r in table if r["run"] == run]
+        if rows:
+            return rows, rho
+        runs += sorted({r["run"] for r in table})
+    sys.exit(f"no run {run} in the data; the runs are {', '.join(runs)}")
 
 
 def times(run: Path) -> dict[int, float]:
-    """The simulated time of each step of the run (from run.jsonl)."""
+    """The simulated time of each step of the run (from series.json, which
+    a continuation into the same folder extends, and run.jsonl)."""
     out = {}
+    series = run / "series.json"
+    if series.exists():
+        for entry in json.loads(series.read_text()).get("entries", []):
+            out[int(entry["step"])] = float(entry["time"])
     path = run / "run.jsonl"
     if path.exists():
         for line in path.read_text().splitlines():
@@ -165,7 +182,7 @@ def main() -> None:
     run = args[0]
     start = float(opt("--from", 0.005))
     which = opt("--run", "312D")
-    data = read_data(which)
+    data, rho_l = read_data(which)
     v0 = float(data[0]["V0_m_s"])
     p0 = float(data[0]["P0_N_cm2"]) * 1e4
     pv = float(data[0]["PV_N_cm2"]) * 1e4
@@ -175,7 +192,7 @@ def main() -> None:
     p_in = probe_mean(run, "inlet", start)
     print(f"run {which}: fields {t0 * 1e3:.2f} to {t1 * 1e3:.2f} ms ({n})")
     if p_in is not None:
-        k_run = (p_in - pv) / (0.5 * RHO_L * v0**2)
+        k_run = (p_in - pv) / (0.5 * rho_l * v0**2)
         print(
             f"inlet pressure {p_in / 1e3:.1f} kPa (measured P0 {p0 / 1e3:.1f}), "
             f"K {k_run:.3f} (measured {float(data[0]['K']):.2f})"
@@ -234,8 +251,10 @@ def main() -> None:
         ax2.set_ylabel("temperature (K)")
         ax2.legend(fontsize=8, loc="lower right")
         ax2.grid(alpha=0.3)
-        fig.suptitle(f"Liquid nitrogen on the 0.357-inch ogive, run {which}")
+        liquid = "Liquid parahydrogen" if float(data[0]["T0_K"]) < 40.0 else "Liquid nitrogen"
+        fig.suptitle(f"{liquid} on the 0.357-inch ogive, run {which}")
         fig.tight_layout()
+        Path(chart).parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(chart, dpi=100)
         print(f"chart: {chart}")
     js = opt("--json", None)

@@ -17,7 +17,11 @@
 //! large h a is. The device assembles the energy rows as for any case;
 //! this module takes the matrix as CSR, adds the matrix rows and solves
 //! the extended system with BiCGStab and Jacobi on the host (one process,
-//! serial in this stage; ranks and the GPU in PM5). The storage of the
+//! serial in this stage; ranks in PM5). On a GPU backend the same code
+//! reads the energy rows from the device and writes the gas temperature
+//! back (GPU plan G9): per outer iteration the matrix values, the
+//! right-hand side, the diagonal and the temperature down, the temperature
+//! up. The storage of the
 //! matrix is conservative in its enthalpy h_s(T) (D150): linearised at the
 //! current T_s, exact at convergence.
 //!
