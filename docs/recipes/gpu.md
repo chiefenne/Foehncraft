@@ -26,7 +26,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](#gpu-g8-check) |
 | 455 | [Check the parcel kernel of a spray: same bits as the host tracker, the parcels on the device](#gpu-g8-parcels-check) |
 | 460 | [Check the dispersion of the parcels in the kernel: same bits, the eddies on the device](#gpu-g8-dispersion-check) |
-| @@N@@ | [Check evaporating drops in the parcel kernel: same bits, the tracks on the device](#gpu-g8-evaporation-check) |
+| 461 | [Check evaporating drops in the parcel kernel: same bits, the tracks on the device](#gpu-g8-evaporation-check) |
 
 ---
 
@@ -926,11 +926,11 @@ python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only sprays
 
 <a id="gpu-g8-evaporation-check"></a>
 
-## @@N@@. Check evaporating drops in the parcel kernel: same bits, the tracks on the device
+## 461. Check evaporating drops in the parcel kernel: same bits, the tracks on the device
 
 A spray with `[spray.evaporation]` and sphere drag is tracked by the
 kernel on the flow device, the heat and mass exchange of its drops
-included ([gallery @@N@@](../gallery/benchmarks.md#gpu-g8-evaporation)):
+included ([gallery 461](../gallery/benchmarks.md#gpu-g8-evaporation)):
 water or a library liquid, both evaporation models, the film by the 1/3
 rule with at most six carrier gases. The Peng-Robinson surface, the
 real-fluid film, breakup, wet solids and datum surfaces keep the tracker

@@ -26,7 +26,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 445 | [The chemistry of the cells on the GPU: a pressure and a forcing per cell](#gpu-g7) | GPU plan G7 | the stiff reactor of the all-speed form and balanced splitting run on the GPU (CMP001 and CHM003 lifted), one kernel body with the CPU; the flamelet table stays on the host by measurement |
 | 451 | [The copies of a spray run: gas for the parcels, values at spray cells](#gpu-g8) | GPU plan G8 | the parcel passes take velocity, gradients and turbulence only, lag and closing step gather the spray cells, the source rows are scattered: 44 to 79 % fewer copies, results bit for bit the same; the share of a run spent in the parcel passes in the run-time table |
 | 460 | [Turbulent dispersion of the parcels in the kernel on the flow device](#gpu-g8-dispersion) | GPU plan G8 | the eddies of the eddy-lifetime dispersion are entered in the tracking kernel from k and ω on the device, with normal numbers the host draws: a dispersed spray tracks all its parcels on the flow device, 162k-cell duct 87 to 63 copied fields per step, results bit for bit the same |
-| @@N@@ | [Evaporating drops in the parcel kernel on the flow device](#gpu-g8-evaporation) | GPU plan G8 | the d² law, the film by the 1/3 rule and the vapour records of evaporating and condensing drops run in the tracking kernel: all parcel tracks of four evaporating sprays on the flow device, bit for bit the same; a parcel that runs out of room goes on where it stood; 162k-cell duct 1147 to 1063 copied fields per step |
+| 461 | [Evaporating drops in the parcel kernel on the flow device](#gpu-g8-evaporation) | GPU plan G8 | the d² law, the film by the 1/3 rule and the vapour records of evaporating and condensing drops run in the tracking kernel: all parcel tracks of four evaporating sprays on the flow device, bit for bit the same; a parcel that runs out of room goes on where it stood; 162k-cell duct 1147 to 1063 copied fields per step |
 | 455 | [The parcels of a spray tracked by a kernel on the flow device](#gpu-g8-parcels) | GPU plan G8 | the parcel passes of sprays with sphere drag and heat exchange run as a kernel entry where the gas is: no gas field comes to the host for them, a one-way step builds no host state; 288k-cell jet 109 to 73 copied fields per step, results bit for bit the same |
 
 ---
@@ -1251,7 +1251,7 @@ those the kernel followed and those that ran on the flow device.
 
 Not covered in this step, in the order planned: turbulent dispersion
 (covered since [460](#gpu-g8-dispersion)), heat and mass exchange of
-evaporating drops (covered since [@@N@@](#gpu-g8-evaporation)), breakup
+evaporating drops (covered since [461](#gpu-g8-evaporation)), breakup
 with child parcels, the per-cell sums of
 the sources on the device (then the records stay there too), collisions.
 The sprays where the parcels take most of the run (ECN Spray A chamber:
@@ -1318,7 +1318,7 @@ case take about a fifth more CPU time than with the host tracker (0.28 to
 passes no longer wait on the CPU threads; that needs the GPU run below.
 
 Still on the host tracker: sprays with evaporation (covered since
-[@@N@@](#gpu-g8-evaporation)), breakup, distortion drag, wet solids or
+[461](#gpu-g8-evaporation)), breakup, distortion drag, wet solids or
 datum surfaces.
 
 | | |
@@ -1332,7 +1332,7 @@ datum surfaces.
 
 <a id="gpu-g8-evaporation"></a>
 
-## @@N@@. Evaporating drops in the parcel kernel on the flow device
+## 461. Evaporating drops in the parcel kernel on the flow device
 
 <img src="../figures/gallery/gpu_g8_parcel_evaporation.png" alt="Cell fields copied between device and host per time step, before and after: the evaporation case at 162,000 cells 1146.8 to 1062.7, the heptane case at 2000 cells 372.6 to 515.2" width="800" height="229">
 
@@ -1415,7 +1415,7 @@ this stage).
 | | |
 |---|---|
 | Cases | `spray_evaporation` (water, two-way, with the saturation limiter), `spray_condensation`, `spray_heptane_evaporation` (library liquid), `spray_chamber_ecn`; the 162k size row (`mesh.generate.cells=[900,180,1]`, 10 steps); 15 cases in the bitwise comparison |
-| Check | `cargo test --release -p foehncraft-particles --test kernel_tracker` (both trackers on every parcel, in one go and in rounds with little room, bit for bit); `host_transfers.rs::the_parcels_of_a_covered_spray_move_on_the_flow_device` (evaporation: all tracks on the device); `python3 tools/check/gpu_sweep.py --cpu-only --only evaporation`: all steps passed with the build before and after (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). [Recipe @@N@@](../recipes/gpu.md#gpu-g8-evaporation-check) |
+| Check | `cargo test --release -p foehncraft-particles --test kernel_tracker` (both trackers on every parcel, in one go and in rounds with little room, bit for bit); `host_transfers.rs::the_parcels_of_a_covered_spray_move_on_the_flow_device` (evaporation: all tracks on the device); `python3 tools/check/gpu_sweep.py --cpu-only --only evaporation`: all steps passed with the build before and after (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). [Recipe 461](../recipes/gpu.md#gpu-g8-evaporation-check) |
 | GPU run | not yet: the kernel entry is compiled for CUDA and HIP by CI, but it has not run on a GPU. `python3 tools/check/gpu_before_after.py --before <commit before> --only sprays` |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` |
 

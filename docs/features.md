@@ -893,7 +893,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   the sums of the sources stay on the host (162k-cell duct: 1147 to 1063
   copied fields per step, the spray module 122 to 54; small cases with
   as many parcels as cells copy more)
-  ([gallery @@N@@](gallery/benchmarks.md#gpu-g8-evaporation)).
+  ([gallery 461](gallery/benchmarks.md#gpu-g8-evaporation)).
   Moving meshes on the device (GPU plan G3): on a deforming mesh (one
   rank) the all-speed terms take the device path of a mesh at rest, with
   the flux relative to the moving faces and the grid mass flux formed on

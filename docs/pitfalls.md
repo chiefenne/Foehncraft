@@ -2252,7 +2252,7 @@ Found in GPU plan G8, stage 2 (turbulent dispersion in the parcel kernel, #460):
   ran on the same four cores; alone it was 1.2 times. Never quote a time
   taken beside another job.
 
-Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #@@N@@):
+Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
 
 - **A kernel item that runs out of room goes on, it does not start
   again.** Stages 1 and 2 gave a parcel that needed more exchange
