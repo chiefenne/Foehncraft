@@ -835,16 +835,48 @@ pub fn code_objects(path: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// Loads the first code object for `path` (see [`code_objects`]) that the
-/// GPU accepts; returns the module and the file it came from.
+/// GPU accepts; returns the module and the file it came from. A module is
+/// loaded once per process and GPU (GPU plan G3: a backend made again, as
+/// the flow device of a moving mesh in every step, takes the loaded one);
+/// code objects rebuilt while the process runs (other size or time) are
+/// loaded anew.
 pub fn load_kernels(ctx: &Arc<HipContext>, path: &Path) -> Result<(Arc<HipModule>, PathBuf)> {
+    type Key = (c_int, Vec<(PathBuf, u64, Option<std::time::SystemTime>)>);
+    static LOADED: std::sync::Mutex<Vec<(Key, Arc<HipModule>, PathBuf)>> =
+        std::sync::Mutex::new(Vec::new());
+    let files = code_objects(path)?;
+    let key: Key = (
+        ctx.ordinal,
+        files
+            .iter()
+            .map(|p| {
+                let m = std::fs::metadata(p).ok();
+                (
+                    p.clone(),
+                    m.as_ref().map_or(0, |m| m.len()),
+                    m.and_then(|m| m.modified().ok()),
+                )
+            })
+            .collect(),
+    );
+    let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, m, p)) = loaded.iter().find(|l| l.0 == key) {
+        if let Ok(mut a) = ctx.arch.lock() {
+            *a = arch_of(p);
+        }
+        return Ok((m.clone(), p.clone()));
+    }
     let mut errors = Vec::new();
-    for p in code_objects(path)? {
+    for p in files {
         let image = std::fs::read(&p).with_context(|| format!("reading {}", p.display()))?;
         match ctx.load_module(&image) {
             Ok(m) => {
                 if let Ok(mut a) = ctx.arch.lock() {
                     *a = arch_of(&p);
                 }
+                // (a rebuilt file replaces the module of the old one)
+                loaded.retain(|l| !(l.0.0 == key.0 && l.2 == p));
+                loaded.push((key, m.clone(), p.clone()));
                 return Ok((m, p));
             }
             Err(e) => errors.push(format!("{}: {e:#}", p.display())),

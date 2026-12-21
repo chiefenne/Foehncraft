@@ -18,7 +18,10 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
 | 442 | [Check the energy assembly on the GPU: same bits, fewer copies](#gpu-g2-check) |
 | 447 | [Run coupled radiation on the GPU, and check it: same bits, time of the calls](#gpu-g5-check) |
+| 446 | [Check a moving mesh on the GPU: same bits, fewer copies, no kernel reload](#gpu-g3-check) |
+| 449 | [Check the LES add-ons on the GPU: same bits, fewer copies](#gpu-g6-check) |
 | 445 | [Run stiff chemistry on the GPU: all-speed reactors and balanced splitting](#gpu-g7-check) |
+| 451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](#gpu-g8-check) |
 
 ---
 
@@ -607,6 +610,67 @@ draws the chart of the gallery entry. `--only WORDS` runs chosen steps,
 cases differ by more than rounding (one bundle more or less of an emitter
 changes the sample), so that difference is of the size of the Monte Carlo
 noise and only printed.
+<a id="gpu-g3-check"></a>
+## 446. Check a moving mesh on the GPU: same bits, fewer copies, no kernel reload
+
+On a deforming mesh (pistons, engine bundles, the relief valve) the
+all-speed terms of the pressure correction, the energy source and the
+density refresh run on the device as on a mesh at rest, and a GPU loads its
+kernel module once per run instead of in every step
+([gallery 446](../gallery/benchmarks.md#gpu-g3)). On any machine:
+[↑ back to top](#gpu-runs)
+
+<a id="gpu-g6-check"></a>
+## 449. Check the LES add-ons on the GPU: same bits, fewer copies
+
+The shear-layer-adapted length and the shielded blend of the hybrid
+RANS-LES models, the fluctuations of a synthetic inflow and the wall model
+of an LES run as kernel entries on the device
+([gallery 449](../gallery/benchmarks.md#gpu-g6)). On any machine:
+
+```
+cargo test --release -p foehncraft-flow --test flow2 host_transfers
+```
+
+counts the copies of the all-speed piston: its all-speed files
+(`compressible*.rs`) copy below 70 cell fields per outer iteration in 30
+steps (128.0 before G3, 45.1 after). On a machine with an NVIDIA GPU, one
+card, the sweep before and after the change ([recipe 438](#gpu-g1c-check))
+with the moving-mesh rows and the 250k moving piston:
+counts the copies of four short runs: the wall model of the channel at
+Re_τ 1000 (its modules copy below 3 cell fields per step in 20 steps, 22.3
+before; with the time filter and TSSC too), the heated channel (energy
+module below 40, 69.2 before), the shielded σ blend with Δ_SLA (hybrid
+module below 5 in 10 steps, 74.3 before) and the synthetic inflow (below
+0.2). The kernels themselves have unit tests against hand values:
+
+```
+cargo test -p foehncraft-kernels les
+```
+
+On a machine with an NVIDIA GPU, one card, the LES rows of the sweep before
+and after the change ([recipe 438](#gpu-g1c-check)):
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only moving
+```
+
+It ends with `ALL N STEPS PASSED`; without matplotlib the chart step prints
+`SKIP` and the numbers are in the two tables. The relief valve line prints
+its CPU-GPU difference without a limit (the plate's path is sensitive to
+rounding, [gallery 430](../gallery/moving-solids.md#relief-valve-gpu)). A
+moving mesh on several ranks keeps the host loops of the all-speed terms.
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only les: --no-sizes
+```
+
+It ends with `ALL N STEPS PASSED`. Both sweeps run the rows of the sweep
+script of the current checkout (rows such as `les_channel_iddes_re1000@ddes-sla`
+are a case with other settings, so the commit before has them too). The
+wall model on several ranks, TSSC on a mesh where two wall columns share a
+cell, the first update of a synthetic inflow and a deforming mesh keep the
+host loop.
 <a id="gpu-g7-check"></a>
 ## 445. Run stiff chemistry on the GPU: all-speed reactors and balanced splitting
 
@@ -635,5 +699,48 @@ python3 tools/check/chemistry_gpu.py --gpu    # gryz01
 Both end with `ALL N STEPS PASSED`. `interaction = "table"`, `"edm"` and
 `"flame-speed"` have no stiff integration and run on the CPU threads beside
 a GPU flow, as before.
+
+[↑ back to top](#gpu-runs)
+
+<a id="gpu-g8-check"></a>
+## 451. Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels
+
+The parcels of a spray are tracked on the host on every backend; the gas
+they see and the sources they leave cross between the device and the host
+([gallery 451](../gallery/benchmarks.md#gpu-g8)). The run-time table of a
+run with `[spray]` (`foehn log`, or `timings.spray` in `flow.json`) has
+four rows for it: gas for the parcels, parcel passes (host), sources and
+lag, closing step and output. On any machine:
+
+```
+cargo test --release -p foehncraft-flow --test flow2 host_transfers
+```
+
+counts the copies of the two-way jet (`spray_two_way`, 20 steps): below
+150 cell fields per step over all files (about 470 before; 100 measured),
+below 60 from the spray module (38 measured). The spray models of the
+sweep as a dry run:
+
+```
+python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only sprays
+```
+
+On a machine with an NVIDIA GPU, one card, the sweep before and after the
+change ([recipe 438](#gpu-g1c-check)), with the two sizes (288k and 205k
+cells):
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only sprays
+```
+
+It ends with `ALL N STEPS PASSED`. Each GPU line of a spray model and a
+second table give the share of the run spent in the parcel passes on the
+host: the part of a spray run the GPU does not speed up. The "before"
+sweep runs with the sweep script of the current checkout, so models added
+to the sweep later are measured before the change too. Evaporating sprays
+still copy several hundred fields per step through the mixture properties
+of the species and energy equations, as every run with species does.
 
 [↑ back to top](#gpu-runs)

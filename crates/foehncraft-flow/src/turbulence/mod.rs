@@ -2870,6 +2870,27 @@ impl Turbulence {
         Ok(())
     }
 
+    /// As [`Self::set_added_sources`] for sources at the cells `cells`
+    /// alone (distinct; the work of the eddies of a spray, D330) and zero
+    /// elsewhere: the values go to their cells on the device (GPU plan G8).
+    pub(crate) fn set_added_rows(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        cells: &[u32],
+        sk: Vec<f64>,
+        sw: Vec<f64>,
+    ) -> Result<()> {
+        let (a, b) = match self.added {
+            Some(x) => x,
+            None => (dev.alloc(self.nc)?, dev.alloc(self.nc)?),
+        };
+        dev.fill(a, 0.0)?;
+        dev.fill(b, 0.0)?;
+        dev.scatter_many(&[a, b], cells, &[sk, sw])?;
+        self.added = Some((a, b));
+        Ok(())
+    }
+
     /// Sets k and ω (verification and tests).
     pub fn set_fields(&mut self, dev: &mut dyn FlowDevice, k: &[f64], w: &[f64]) -> Result<()> {
         dev.upload(self.k.phi, k)?;
@@ -4166,6 +4187,21 @@ impl Turbulence {
             }
         }
         Ok((k, e))
+    }
+
+    /// k and the second variable per cell as the host state holds them
+    /// (ω of SST, ε of the k-ε family), and whether the second is ε: the
+    /// turbulence the parcels of a spray read (GPU plan G8), without the
+    /// rest of [`state`](Self::state).
+    pub(crate) fn k_and_second(
+        &self,
+        dev: &mut dyn FlowDevice,
+    ) -> Result<(Vec<f64>, Vec<f64>, bool)> {
+        Ok((
+            dev.download(self.k.phi)?,
+            dev.download(self.w.phi)?,
+            self.eps,
+        ))
     }
 
     pub(crate) fn state(

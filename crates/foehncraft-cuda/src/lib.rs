@@ -54,6 +54,56 @@ pub(crate) fn driver() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The context of GPU `ordinal` and the PTX module at `ptx`, loaded once
+/// per process (GPU plan G3): a backend made again, as the flow device of a
+/// moving mesh in every step, takes the loaded module instead of reading
+/// and JIT-compiling the PTX file again. The context is the primary context
+/// of the GPU, which every `CudaContext::new` of the process shares
+/// anyway. A PTX file rebuilt while the process runs (other size or time)
+/// is loaded anew.
+#[cfg(feature = "cuda")]
+pub(crate) fn module(
+    ordinal: usize,
+    ptx: &std::path::Path,
+) -> anyhow::Result<(
+    std::sync::Arc<cudarc::driver::CudaContext>,
+    std::sync::Arc<cudarc::driver::CudaModule>,
+)> {
+    use anyhow::Context as _;
+    use std::sync::{Arc, Mutex};
+    type Loaded = (
+        (
+            usize,
+            std::path::PathBuf,
+            u64,
+            Option<std::time::SystemTime>,
+        ),
+        Arc<cudarc::driver::CudaContext>,
+        Arc<cudarc::driver::CudaModule>,
+    );
+    static LOADED: Mutex<Vec<Loaded>> = Mutex::new(Vec::new());
+    let meta = std::fs::metadata(ptx).with_context(|| format!("PTX module `{}`", ptx.display()))?;
+    let key = (
+        ordinal,
+        ptx.canonicalize().unwrap_or_else(|_| ptx.to_path_buf()),
+        meta.len(),
+        meta.modified().ok(),
+    );
+    let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, ctx, module)) = loaded.iter().find(|l| l.0 == key) {
+        return Ok((ctx.clone(), module.clone()));
+    }
+    let ctx = cudarc::driver::CudaContext::new(ordinal)
+        .context("CUDA device (is the NVIDIA driver installed?)")?;
+    let module = ctx
+        .load_module(cudarc::nvrtc::Ptx::from_src(std::fs::read_to_string(ptx)?))
+        .context("loading the PTX module")?;
+    // (a rebuilt file replaces the module of the old one)
+    loaded.retain(|l| (l.0.0, &l.0.1) != (key.0, &key.1));
+    loaded.push((key, ctx.clone(), module.clone()));
+    Ok((ctx, module))
+}
+
 /// Registers the GPU backends of this build with the solver crates (`cuda`
 /// for the flow loop, the scalar operators, the radiation and the
 /// chemistry, `cuda-reference` and `cuda-rust` for G1). Without the `cuda`

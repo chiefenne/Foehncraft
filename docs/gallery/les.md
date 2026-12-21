@@ -747,9 +747,11 @@ MPI step W10: [479n](#les-ranks-periodic).
 
 * **Not yet.** A run on a GPU
   (the entries are in the PTX module, not run in the cloud); the hybrid
-  length, the synthetic eddies and the wall model are computed on the host
-  (the wall model on every rank for all wall faces, which costs little next
-  to the cells); the wall model on ranks of a sliding or deforming mesh
+  length, the synthetic eddies and the wall model were computed on the host
+  (kernel entries since GPU plan G6,
+  [449](benchmarks.md#gpu-g6); the wall model on ranks still on the host,
+  on every rank for all wall faces, which costs little next to the
+  cells); the wall model on ranks of a sliding or deforming mesh
   (stops with a message); the `[run] ranks` check of a case with the wall
   model (refused; use `rank_count`). The state of the wall model (time
   filter, TSSC averages) is not in the restart file, on one rank or on
