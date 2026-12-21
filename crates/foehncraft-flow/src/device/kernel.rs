@@ -14,8 +14,8 @@ use super::{
     AllSpeedOp, AllSpeedStorage, BlendFaceArgs, BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3,
     CurvatureOps, Eps2, FlowDevice, FluxArgs, KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs,
     MomentumRowArgs, ScalarFaceArgs, ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsDynOps,
-    SgsOps, SstCellOps, TurbFaceOps, TwoFluidBufs, TwoFluidOp, VertexStencil, VofBufs, VofOp,
-    WallCellOps, WallFaceOps, WallStatic, ZetaFCellOps,
+    SgsOps, SstCellOps, SyntheticInlet, TurbFaceOps, TwoFluidBufs, TwoFluidOp, VertexStencil,
+    VofBufs, VofOp, WallCellOps, WallColumns, WallFaceOps, WallModelOps, WallStatic, ZetaFCellOps,
 };
 use anyhow::{Result, ensure};
 use foehncraft_core::repro::{BLOCK, combine_block_sums};
@@ -191,6 +191,57 @@ pub struct KernelFlow<E: Exec> {
     transfers: super::TransferBook,
     /// The index lists of `gather` with their device copies (GPU plan G1a).
     picks: Vec<PickSlot>,
+    /// The vortex-tilting measure of the hybrid RANS-LES length (GPU plan
+    /// G6), allocated by the first `hybrid_length`.
+    tilting: Option<Buf>,
+    /// The inlets of the synthetic inflow (GPU plan G6).
+    synthetic: Vec<SyntheticSlot>,
+    /// The columns of the LES wall model (GPU plan G6).
+    wall_model: Option<WallModelSlot>,
+}
+
+/// One inlet of the synthetic inflow on the device.
+struct SyntheticSlot {
+    /// Inlet faces (0: this part has none of them).
+    n: usize,
+    eddies: usize,
+    x: Buf3,
+    base: Buf3,
+    map: Raw<u32>,
+    eddy: Buf,
+    out: Buf3,
+    method: u64,
+    sigma: f64,
+    a: [f64; 6],
+}
+
+/// The columns of the LES wall model on the device: static arrays and the
+/// state of the time filter and of the TSSC averages.
+struct WallModelSlot {
+    columns: usize,
+    slots: usize,
+    face: Raw<u32>,
+    ptr: Raw<u32>,
+    cells: Raw<u32>,
+    dist: Buf,
+    normal: Buf3,
+    rho: Buf,
+    nu: Buf,
+    filtered: Buf3,
+    u_tau: Buf,
+    /// TSSC: mean velocity, mean products, mean ν_sgs (per slot), mean
+    /// u_τ² and u_τ (per column), the corrected ν_sgs (per slot).
+    tssc: Option<WallTssc>,
+}
+
+#[derive(Clone, Copy)]
+struct WallTssc {
+    mean: Buf3,
+    product: [Buf; 6],
+    nu_mean: Buf,
+    tau: Buf,
+    u_tau_mean: Buf,
+    corrected: Buf,
 }
 
 /// One index list of `gather` on the device: the indices, their device
@@ -202,6 +253,25 @@ struct PickSlot {
 }
 
 impl<E: Exec> KernelFlow<E> {
+    /// The device copy of the index list `idx` and its buffer of
+    /// `idx.len()` values (`gather`, `scatter`).
+    fn pick_slot(&mut self, idx: &[u32]) -> Result<(Raw<u32>, Buf)> {
+        let slot = match self.picks.iter().position(|p| p.idx == idx) {
+            Some(s) => s,
+            None => {
+                let map = self.x.alloc_u32(idx)?;
+                let out = self.x.alloc_plain(idx.len())?;
+                self.picks.push(PickSlot {
+                    idx: idx.to_vec(),
+                    map,
+                    out,
+                });
+                self.picks.len() - 1
+            }
+        };
+        Ok((self.picks[slot].map, self.picks[slot].out))
+    }
+
     /// Books one transfer of `n` values for the caller `loc`.
     fn book(
         &mut self,
@@ -444,6 +514,9 @@ impl<E: Exec> KernelFlow<E> {
             multigrid: MultigridSetups::default(),
             transfers: Default::default(),
             picks: Vec::new(),
+            tilting: None,
+            synthetic: Vec::new(),
+            wall_model: None,
             lsq_u,
             lsq_p,
             rho: s.rho,
@@ -1013,20 +1086,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         if idx.is_empty() {
             return Ok(Vec::new());
         }
-        let slot = match self.picks.iter().position(|p| p.idx == idx) {
-            Some(s) => s,
-            None => {
-                let map = self.x.alloc_u32(idx)?;
-                let out = self.x.alloc_plain(idx.len())?;
-                self.picks.push(PickSlot {
-                    idx: idx.to_vec(),
-                    map,
-                    out,
-                });
-                self.picks.len() - 1
-            }
-        };
-        let (map, out) = (self.picks[slot].map, self.picks[slot].out);
+        let (map, out) = self.pick_slot(idx)?;
         let a = e::PickArgs {
             src: self.r(b),
             map,
@@ -1036,6 +1096,33 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         let v = self.x.download(out)?;
         self.book(loc, true, v.len(), t);
         Ok(v)
+    }
+
+    /// The values `v` put at `idx` on the device (GPU plan G6): they go up
+    /// alone, into the buffer of the index list.
+    #[track_caller]
+    fn scatter(&mut self, b: Buf, idx: &[u32], v: &[f64]) -> Result<()> {
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        ensure!(
+            idx.len() == v.len(),
+            "flow device: {} values for {} indices",
+            v.len(),
+            idx.len()
+        );
+        if idx.is_empty() {
+            return Ok(());
+        }
+        let (map, staged) = self.pick_slot(idx)?;
+        check(&[b], &[staged])?;
+        self.x.upload(staged, v)?;
+        let a = e::PickArgs {
+            src: self.r(staged),
+            map,
+            out: self.r(b),
+        };
+        self.x.launch::<e::Put>(idx.len(), &a)?;
+        self.book(loc, false, v.len(), t);
+        Ok(())
     }
 
     fn subtract(&mut self, b: Buf, s: f64) -> Result<()> {
@@ -1484,6 +1571,332 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         let args = self.sgs_dyn_args(a);
         self.go::<e::SgsDynCells>(self.nc, &args)?;
         self.x.exchange(&[a.nu])
+    }
+
+    fn hybrid_length(&mut self, grad_u: [Buf3; 3], h_max: Buf, delta: Buf) -> Result<()> {
+        let vtm = match self.tilting {
+            Some(b) => b,
+            None => {
+                let b = self.x.alloc(self.nc)?;
+                self.tilting = Some(b);
+                b
+            }
+        };
+        let mut ins: Vec<Buf> = grad_u.iter().flat_map(|g| g.all()).collect();
+        check(&[vtm], &ins)?;
+        ins.extend([vtm, h_max]);
+        check(&[delta], &ins)?;
+        let none = Raw::EMPTY;
+        let args = e::HybridArgs {
+            m: self.m,
+            grad_u: self.rg(&grad_u),
+            vtm: self.r(vtm),
+            h_max: self.r(h_max),
+            delta: self.r(delta),
+            les: none,
+            constant: 0.0,
+            nu_t: none,
+        };
+        self.go::<e::HybridTilting>(self.nc, &args)?;
+        // (the mean of the measure reads the face neighbours)
+        self.x.exchange(&[vtm])?;
+        self.go::<e::HybridLength>(self.nc, &args)?;
+        self.x.exchange(&[delta])
+    }
+
+    fn hybrid_blend(
+        &mut self,
+        grad_u: [Buf3; 3],
+        les: Buf,
+        delta: Buf,
+        constant: f64,
+        nu_t: Buf,
+    ) -> Result<()> {
+        let mut ins: Vec<Buf> = grad_u.iter().flat_map(|g| g.all()).collect();
+        ins.extend([les, delta]);
+        check(&[nu_t], &ins)?;
+        let none = Raw::EMPTY;
+        let args = e::HybridArgs {
+            m: self.m,
+            grad_u: self.rg(&grad_u),
+            vtm: none,
+            h_max: none,
+            delta: self.r(delta),
+            les: self.r(les),
+            constant,
+            nu_t: self.r(nu_t),
+        };
+        self.go::<e::HybridBlend>(self.nc, &args)?;
+        self.x.exchange(&[nu_t])
+    }
+
+    fn synthetic_setup(&mut self, s: &SyntheticInlet) -> Result<usize> {
+        let n = s.faces.len();
+        ensure!(
+            s.x.iter().chain(s.base).all(|v| v.len() == n)
+                && s.faces.iter().all(|&f| (f as usize) < self.nb)
+                && s.eddies > 0,
+            "flow device: inconsistent synthetic inflow"
+        );
+        let none = Buf3 {
+            x: Buf::new(0),
+            y: Buf::new(0),
+            z: Buf::new(0),
+        };
+        let mut slot = SyntheticSlot {
+            n,
+            eddies: s.eddies,
+            x: none,
+            base: none,
+            map: Raw::EMPTY,
+            eddy: Buf::new(0),
+            out: none,
+            method: if s.divergence_free {
+                foehncraft_kernels::les::SYNTHETIC_DIVERGENCE_FREE
+            } else {
+                foehncraft_kernels::les::SYNTHETIC_SEM
+            },
+            sigma: s.sigma,
+            a: s.a,
+        };
+        // (on ranks a part may hold none of the inlet faces)
+        if n > 0 {
+            let three = |x: &mut E, v: Option<&[Vec<f64>; 3]>| -> Result<Buf3> {
+                let b = Buf3 {
+                    x: x.alloc_plain(n)?,
+                    y: x.alloc_plain(n)?,
+                    z: x.alloc_plain(n)?,
+                };
+                if let Some(v) = v {
+                    x.upload(b.x, &v[0])?;
+                    x.upload(b.y, &v[1])?;
+                    x.upload(b.z, &v[2])?;
+                }
+                Ok(b)
+            };
+            slot.x = three(&mut self.x, Some(s.x))?;
+            slot.base = three(&mut self.x, Some(s.base))?;
+            slot.out = three(&mut self.x, None)?;
+            slot.map = self.x.alloc_u32(s.faces)?;
+            slot.eddy = self.x.alloc_plain(6 * s.eddies)?;
+        }
+        self.synthetic.push(slot);
+        Ok(self.synthetic.len() - 1)
+    }
+
+    #[track_caller]
+    fn synthetic_inflow(
+        &mut self,
+        slot: usize,
+        eddies: &[f64],
+        c: f64,
+        ub: Buf3,
+    ) -> Result<[Vec<f64>; 3]> {
+        let loc = std::panic::Location::caller();
+        let Some(s) = self.synthetic.get(slot) else {
+            anyhow::bail!("flow device: no synthetic inflow {slot}");
+        };
+        ensure!(
+            eddies.len() == 6 * s.eddies,
+            "flow device: {} numbers for {} eddies",
+            eddies.len(),
+            s.eddies
+        );
+        if s.n == 0 {
+            return Ok(Default::default());
+        }
+        let (n, eddy, out) = (s.n, s.eddy, s.out);
+        let args = e::SyntheticArgs {
+            x: self.r3(s.x),
+            base: self.r3(s.base),
+            map: s.map,
+            eddies: self.r(eddy),
+            n_eddies: s.eddies as u64,
+            method: s.method,
+            sigma: s.sigma,
+            c,
+            a: s.a,
+            ub: self.r3(ub),
+            out: self.r3(out),
+        };
+        let t = std::time::Instant::now();
+        self.x.upload(eddy, eddies)?;
+        self.book(loc, false, eddies.len(), t);
+        self.go::<e::SyntheticInflow>(n, &args)?;
+        let mut v: [Vec<f64>; 3] = Default::default();
+        for (v, b) in v.iter_mut().zip(out.all()) {
+            let t = std::time::Instant::now();
+            *v = self.x.download(b)?;
+            self.book(loc, true, v.len(), t);
+        }
+        Ok(v)
+    }
+
+    fn wall_model_setup(&mut self, c: &WallColumns) -> Result<()> {
+        let columns = c.face.len();
+        let slots = c.cells.len();
+        let depth = foehncraft_kernels::les::WALL_MAX_DEPTH as u32;
+        ensure!(
+            columns > 0
+                && c.ptr.len() == columns + 1
+                && c.ptr[0] == 0
+                && c.ptr[columns] as usize == slots
+                && c.ptr
+                    .windows(2)
+                    .all(|w| w[1] > w[0] && w[1] - w[0] <= depth)
+                && c.dist.len() == slots
+                && c.normal.iter().all(|v| v.len() == columns)
+                && c.face.iter().all(|&f| (f as usize) < self.nb)
+                && c.cells.iter().all(|&x| (x as usize) < self.nc),
+            "flow device: inconsistent columns of the wall model"
+        );
+        let x = &mut self.x;
+        let plain = |x: &mut E, n: usize| x.alloc_plain(n);
+        let three = |x: &mut E, n: usize| -> Result<Buf3> {
+            Ok(Buf3 {
+                x: x.alloc_plain(n)?,
+                y: x.alloc_plain(n)?,
+                z: x.alloc_plain(n)?,
+            })
+        };
+        let dist = plain(x, slots)?;
+        x.upload(dist, c.dist)?;
+        let normal = three(x, columns)?;
+        x.upload(normal.x, &c.normal[0])?;
+        x.upload(normal.y, &c.normal[1])?;
+        x.upload(normal.z, &c.normal[2])?;
+        let tssc = if c.tssc {
+            let mut product = [Buf::new(0); 6];
+            for b in &mut product {
+                *b = plain(x, slots)?;
+            }
+            Some(WallTssc {
+                mean: three(x, slots)?,
+                product,
+                nu_mean: plain(x, slots)?,
+                tau: plain(x, columns)?,
+                u_tau_mean: plain(x, columns)?,
+                corrected: plain(x, slots)?,
+            })
+        } else {
+            None
+        };
+        self.wall_model = Some(WallModelSlot {
+            columns,
+            slots,
+            face: x.alloc_u32(c.face)?,
+            ptr: x.alloc_u32(c.ptr)?,
+            cells: x.alloc_u32(c.cells)?,
+            dist,
+            normal,
+            rho: plain(x, slots)?,
+            nu: plain(x, slots)?,
+            filtered: three(x, columns)?,
+            u_tau: plain(x, columns)?,
+            tssc,
+        });
+        Ok(())
+    }
+
+    #[track_caller]
+    fn wall_model_properties(&mut self, rho: &[f64], nu: &[f64]) -> Result<()> {
+        let loc = std::panic::Location::caller();
+        let Some(w) = &self.wall_model else {
+            anyhow::bail!("flow device: the wall model is not set up");
+        };
+        ensure!(
+            rho.len() == w.slots && nu.len() == w.slots,
+            "flow device: the wall model has {} slots",
+            w.slots
+        );
+        for (b, v) in [(w.rho, rho), (w.nu, nu)] {
+            let t = std::time::Instant::now();
+            self.x.upload(b, v)?;
+            self.book(loc, false, v.len(), t);
+        }
+        Ok(())
+    }
+
+    fn wall_model(&mut self, a: &WallModelOps) -> Result<()> {
+        use foehncraft_kernels::les as kl;
+        let Some(w) = &self.wall_model else {
+            anyhow::bail!("flow device: the wall model is not set up");
+        };
+        ensure!(
+            a.layer >= 1 && (a.tssc.is_none() || w.tssc.is_some()),
+            "flow device: the wall model was set up without TSSC"
+        );
+        let mut ins: Vec<Buf> = a.u.all().into_iter().chain(a.ub.all()).collect();
+        ins.extend([w.dist, w.rho, w.nu]);
+        check(&[a.wall, a.nu_sgs], &ins)?;
+        let mut flags = 0;
+        if a.new_step {
+            flags |= kl::WALL_NEW_STEP;
+        }
+        if let Some((_, start)) = a.filter {
+            flags |= kl::WALL_FILTER;
+            if start {
+                flags |= kl::WALL_FILTER_START;
+            }
+        }
+        let settled = a.tssc.is_some_and(|(_, s)| s);
+        if a.tssc.is_some() {
+            flags |= kl::WALL_TSSC;
+            if settled {
+                flags |= kl::WALL_SETTLED;
+            }
+        }
+        let none = Raw::EMPTY;
+        let none3 = Raw3 {
+            x: none,
+            y: none,
+            z: none,
+        };
+        let t = w.tssc.filter(|_| a.tssc.is_some());
+        let args = e::WallModelArgs {
+            u: self.r3(a.u),
+            ub: self.r3(a.ub),
+            nu_sgs: self.r(a.nu_sgs),
+            face: w.face,
+            ptr: w.ptr,
+            cells: w.cells,
+            dist: self.r(w.dist),
+            normal: self.r3(w.normal),
+            rho: self.r(w.rho),
+            nu: self.r(w.nu),
+            layer: a.layer as u64,
+            flags,
+            filter_e: a.filter.map_or(0.0, |(e, _)| e),
+            average_e: a.tssc.map_or(0.0, |(e, _)| e),
+            filtered: self.r3(w.filtered),
+            u_tau: self.r(w.u_tau),
+            wall: self.r(a.wall),
+            mean: t.map_or(none3, |t| self.r3(t.mean)),
+            product: t.map_or([none; 6], |t| t.product.map(|b| self.r(b))),
+            nu_mean: t.map_or(none, |t| self.r(t.nu_mean)),
+            tau: t.map_or(none, |t| self.r(t.tau)),
+            u_tau_mean: t.map_or(none, |t| self.r(t.u_tau_mean)),
+            corrected: t.map_or(none, |t| self.r(t.corrected)),
+        };
+        let (columns, slots) = (w.columns, w.slots);
+        self.go::<e::WallModelColumns>(columns, &args)?;
+        if settled {
+            self.go::<e::WallModelCells>(slots, &args)?;
+            // (ν_sgs is read at the faces)
+            self.x.exchange(&[a.nu_sgs])?;
+        }
+        Ok(())
+    }
+
+    #[track_caller]
+    fn wall_model_friction(&mut self) -> Result<Vec<f64>> {
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        let Some(w) = &self.wall_model else {
+            anyhow::bail!("flow device: the wall model is not set up");
+        };
+        let v = self.x.download(w.u_tau)?;
+        self.book(loc, true, v.len(), t);
+        Ok(v)
     }
 
     fn sgs_faces(&mut self, a: &SgsOps) -> Result<()> {

@@ -12,7 +12,9 @@ CUDA_VISIBLE_DEVICES=GPU-... ; both sweeps then run on that card, and each names
 the GPU it used. REF is any commit, branch or tag (for a merged change, its
 parent: `<merge commit>~1`). The commit before is checked out in a worktree
 below target/ with its own build folder (docs/pitfalls.md: one build folder for
-two worktrees serves the old binary). `--only WORDS` (default `all-speed`) and
+two worktrees serves the old binary). Both sweeps run the rows of the sweep
+script of this checkout (it is copied into the worktree), so rows added with a
+change have their "before" too. `--only WORDS` (default `all-speed`) and
 `--no-sizes` go to both sweeps.
 
 One line per step: PASS or FAIL, the step, its numbers and seconds; the last
@@ -96,6 +98,9 @@ def main():
     now, _ = run(["git", "rev-parse", "--short", "HEAD"])
     print(f"      after: the current checkout {now.stdout.strip()}")
 
+    # both sweeps run the rows of this checkout: its sweep script goes into the worktree
+    # (rows added with a change are settings of cases the commit before already has)
+    shutil.copy(REPO / "tools" / "check" / "gpu_sweep.py", TREE / "tools" / "check" / "gpu_sweep.py")
     env_before = {"CARGO_TARGET_DIR": str(WORK / "before-target")}
     if sweep("sweep before (build + runs)", TREE, extra, env_before, WORK / "before.log"):
         shutil.copy(WORK / "before-target" / "gpu-sweep" / "sweep_summary.json", WORK / "before.json")

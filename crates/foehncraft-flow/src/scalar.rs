@@ -7280,12 +7280,20 @@ fn refresh_energy(
 /// equation), so that the wall flux is that of the exchange point
 /// ([`crate::les_wall::heat_ratio`]); b = q d_n/k_w on heat-flux faces,
 /// the equilibrium ratio on every wall that does not fix the value.
+///
+/// On one rank only the values of the wall faces and of their wall and
+/// exchange cells cross to the host and the new conductivities go back to
+/// their faces alone (`gather` and `scatter`, GPU plan G6); the arithmetic
+/// per face is that of the loop over whole fields, which the ranks keep.
 fn les_wall_faces(
     dev: &mut dyn FlowDevice,
     heat: &crate::les::WallHeat,
     f: &Field,
     mu: Buf,
 ) -> Result<()> {
+    if heat.gather.is_none() {
+        return les_wall_faces_picked(dev, heat, f, mu);
+    }
     let mut gamma = dev.download(f.gamma)?;
     let phi = dev.download(f.phi)?;
     // on ranks (LES6) the exchange cells are column cells of any part
@@ -7349,6 +7357,70 @@ fn les_wall_faces(
     }
     dev.upload(f.gamma, &gamma)?;
     dev.upload(f.bc_b, &b)
+}
+
+/// [`les_wall_faces`] on one rank, with the values of the wall faces alone.
+fn les_wall_faces_picked(
+    dev: &mut dyn FlowDevice,
+    heat: &crate::les::WallHeat,
+    f: &Field,
+    mu: Buf,
+) -> Result<()> {
+    let (ni, nb) = heat.sizes;
+    // the wall faces of the mesh (every one, on one rank)
+    let faces: Vec<&crate::les_wall::HeatFace> = heat
+        .faces
+        .iter()
+        .filter(|hf| hf.face.checked_sub(ni).is_some_and(|fb| fb < nb))
+        .collect();
+    let list = |of: &dyn Fn(&crate::les_wall::HeatFace) -> usize| -> Vec<u32> {
+        faces.iter().map(|hf| of(hf) as u32).collect()
+    };
+    let (fcs, fbs) = (list(&|hf| hf.face), list(&|hf| hf.face - ni));
+    let mut gamma = dev.gather(f.gamma, &fcs)?;
+    let p1 = dev.gather(f.phi, &list(&|hf| hf.wall_cell))?;
+    let pe = dev.gather(f.phi, &list(&|hf| hf.exchange_cell))?;
+    let a = dev.gather(f.bc_a, &fbs)?;
+    let mut b = dev.gather(f.bc_b, &fbs)?;
+    let mu = dev.gather(mu, &fcs)?;
+    let g0 = dev.gather(f.turb.gamma0, &fcs)?;
+    let fq = dev.gather(f.turb.fq, &fbs)?;
+    let (law, prt) = (f.turb.law, f.turb.prt);
+    for (i, hf) in faces.iter().enumerate() {
+        let fb = hf.face - ni;
+        if !(g0[i] > 0.0 && mu[i] > 0.0) {
+            continue;
+        }
+        let pr = mu[i] / g0[i];
+        let (fixed, flux) = match f.energy.as_deref().and_then(|e| e.conds.get(fb)) {
+            Some(ECond::Temperature(_)) => (true, false),
+            Some(ECond::Flux(_) | ECond::Zero) => (false, true),
+            Some(ECond::Convection(..)) => (false, false),
+            None => match f.rules.get(fb) {
+                Some(FaceRule::Value(_)) => (true, false),
+                _ => (false, a[i] > 0.5),
+            },
+        };
+        let r = crate::les_wall::heat_ratio(
+            hf,
+            |y| thermal::t_plus(law, y, pr, prt),
+            b[i],
+            p1[i],
+            pe[i],
+            !fixed,
+        );
+        let dn = f.turb.dn.get(fb).copied().unwrap_or(hf.y_wall);
+        let k = mu[i] * dn / hf.h * r;
+        if !(k.is_finite() && k > 0.0) {
+            continue;
+        }
+        gamma[i] = k;
+        if flux {
+            b[i] = fq[i] / k;
+        }
+    }
+    dev.scatter(f.gamma, &fcs, &gamma)?;
+    dev.scatter(f.bc_b, &fbs, &b)
 }
 
 /// The convection conditions h (T_amb - T_b) = k (T_b - T_P)/d_n with the

@@ -119,6 +119,18 @@ PARITY = (
     ("LES: IDDES hybrid", "les_channel_iddes_re1000", until(1.0), LIMIT_TRANSIENT),
     ("LES: synthetic inflow", "les_synthetic_inflow_box", until(0.4), LIMIT_TRANSIENT),
     ("LES: wall model", "les_channel_wmles_re1000", until(1.0), LIMIT_TRANSIENT),
+    # (G6: the LES add-ons on the device; `case@variant` is a case with other settings)
+    ("LES: wall model, filter + TSSC", "les_channel_wmles_re1000@tssc",
+     until(1.0) + ["--set", "les.wall_model.time_filter=0.5", "--set", "les.wall_model.tssc=true",
+                   "--set", "les.wall_model.tssc_average=0.25"], LIMIT_TRANSIENT),
+    ("LES: wall model, heated", "les_channel_wmles_heated_re1000", until(1.0), LIMIT_TRANSIENT),
+    ("LES: DDES, shear-layer length", "les_channel_iddes_re1000@ddes-sla",
+     until(1.0) + ["--set", 'turbulence.hybrid.model="ddes"', "--set", 'turbulence.hybrid.length="sla"'],
+     LIMIT_TRANSIENT),
+    ("LES: shielded sigma blend", "les_channel_iddes_re1000@shielded-sigma",
+     until(1.0) + ["--set", 'turbulence.hybrid.model="shielded-sigma"',
+                   "--set", 'turbulence.hybrid.length="sla"'], LIMIT_TRANSIENT),
+    ("LES: synthetic eddy method", "les_synthetic_inflow_box@sem", until(0.4), LIMIT_TRANSIENT),
     ("energy: natural convection", "natural_convection_cavity_ra1e5", iterations(500), LIMIT),
     ("energy: CHT", "cht_heated_wall", iterations(500), LIMIT),
     ("energy: periodic heat transfer", "channel_heated_periodic", iterations(500), LIMIT),
@@ -148,6 +160,12 @@ PARITY = (
     ("fog: humid plume", "fog_humid_plume", until(0.04), LIMIT_TRANSIENT),
     ("sprays: parcels in a duct", "spray_duct", until(0.1), LIMIT_TRANSIENT),
 )
+
+# variants that `--set` cannot reach (a key in an array of tables): text replaced in a copy
+# of the case below the work folder
+VARIANTS = {
+    "les_synthetic_inflow_box@sem": ("length_scale = 0.15", 'length_scale = 0.15\nmethod = "sem"'),
+}
 
 # (path of the audit, case, extra arguments): meshes where one GPU is full
 SIZES = (
@@ -227,9 +245,25 @@ def gpu_found(status, out, err):
     return ok, f"{name}, compute capability {cc} ({note})" + ("" if ok else "; 7.0 or newer needed")
 
 
+def case_file(case):
+    """The file of a case; of `case@variant` the case itself (its settings come with `--set`)
+    or, for one of VARIANTS, a copy with the text replaced."""
+    source = CASES / f"{case.split('@')[0]}.toml"
+    if case not in VARIANTS:
+        return source
+    old, new = VARIANTS[case]
+    text = source.read_text()
+    if old not in text:
+        raise SystemExit(f"{source.name}: no `{old}` for the variant {case}")
+    copy = WORK / "variants" / f"{case.replace('@', '_')}.toml"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_text(text.replace(old, new))
+    return copy
+
+
 def flow_command(binary, case, outdir, backend, extra=()):
     # (every run writes its field file: some cases switch it off)
-    return [str(binary), "flow", str(CASES / f"{case}.toml"), "--backend", backend, "--ranks", "1",
+    return [str(binary), "flow", str(case_file(case)), "--backend", backend, "--ranks", "1",
             "--out", str(outdir), "--set", "output.vtkhdf=true", *extra]
 
 
@@ -291,7 +325,7 @@ def ran(folder):
 def one_bit_off(case):
     """`--set key=value` with the SENSITIVE input of the case one bit larger."""
     key = SENSITIVE[case]
-    value = tomllib.loads((CASES / f"{case}.toml").read_text())
+    value = tomllib.loads(case_file(case).read_text())
     for part in key.split("."):
         value = value[part]
     return ["--set", f"{key}={math.nextafter(float(value), math.inf)!r}"]
