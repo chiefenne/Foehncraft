@@ -2149,6 +2149,19 @@ Found in GPU plan G1b (the all-speed terms as kernel entries, #435):
   buffer and fall back to the full upload when another part of the
   solver has uploaded in between (`Flow::ub_uploads`), and after every
   rebuild of the solver.
+- **"At rest only" may hide one formula.** The device path of G1b-G2
+  was refused on any moving mesh, which kept the valve and the pistons on
+  the host loops (1,800 copies per step on the valve); the only
+  difference was the relative flux ṁ − ρ_f Ḟ_f, which the device forms
+  bit for bit as 1·ṁ + (−1)·(ρ_f Ḟ_f) (G3, #446). Form it in an array of
+  its own: `Flow::grid_relative` writes the convecting-flux work array that
+  a caller may still hold. A product `a·x·y` with a = 1 gives the host's
+  `x * y` (and `y * x`) exactly.
+- **A backend made per step must not load its kernels per step.** A
+  deforming mesh builds the flow device again in every step; each CUDA
+  backend read and JIT-compiled the PTX file on creation, twice per step.
+  Load a module once per process and GPU (`foehncraft_cuda::module`,
+  `foehncraft_hip::hip::load_kernels`).
 
 Found in GPU plan G8 (the copies of a spray run, #451):
 

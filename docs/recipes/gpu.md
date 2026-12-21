@@ -17,6 +17,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 438 | [Compare a GPU run before and after a change on one card](#gpu-g1c-check) |
 | 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
 | 442 | [Check the energy assembly on the GPU: same bits, fewer copies](#gpu-g2-check) |
+| 446 | [Check a moving mesh on the GPU: same bits, fewer copies, no kernel reload](#gpu-g3-check) |
 | 449 | [Check the LES add-ons on the GPU: same bits, fewer copies](#gpu-g6-check) |
 | 445 | [Run stiff chemistry on the GPU: all-speed reactors and balanced splitting](#gpu-g7-check) |
 | 451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](#gpu-g8-check) |
@@ -550,6 +551,14 @@ conjugate regions, porous matrices, a species mixture, a real gas,
 convection walls or properties that follow T keeps the host loop of the
 energy assembly.
 
+<a id="gpu-g3-check"></a>
+## 446. Check a moving mesh on the GPU: same bits, fewer copies, no kernel reload
+
+On a deforming mesh (pistons, engine bundles, the relief valve) the
+all-speed terms of the pressure correction, the energy source and the
+density refresh run on the device as on a mesh at rest, and a GPU loads its
+kernel module once per run instead of in every step
+([gallery 446](../gallery/benchmarks.md#gpu-g3)). On any machine:
 [↑ back to top](#gpu-runs)
 
 <a id="gpu-g6-check"></a>
@@ -564,6 +573,11 @@ of an LES run as kernel entries on the device
 cargo test --release -p foehncraft-flow --test flow2 host_transfers
 ```
 
+counts the copies of the all-speed piston: its all-speed files
+(`compressible*.rs`) copy below 70 cell fields per outer iteration in 30
+steps (128.0 before G3, 45.1 after). On a machine with an NVIDIA GPU, one
+card, the sweep before and after the change ([recipe 438](#gpu-g1c-check))
+with the moving-mesh rows and the 250k moving piston:
 counts the copies of four short runs: the wall model of the channel at
 Re_τ 1000 (its modules copy below 3 cell fields per step in 20 steps, 22.3
 before; with the time filter and TSSC too), the heated channel (energy
@@ -581,6 +595,14 @@ and after the change ([recipe 438](#gpu-g1c-check)):
 ```
 nvidia-smi -L
 export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only moving
+```
+
+It ends with `ALL N STEPS PASSED`; without matplotlib the chart step prints
+`SKIP` and the numbers are in the two tables. The relief valve line prints
+its CPU-GPU difference without a limit (the plate's path is sensitive to
+rounding, [gallery 430](../gallery/moving-solids.md#relief-valve-gpu)). A
+moving mesh on several ranks keeps the host loops of the all-speed terms.
 python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only les: --no-sizes
 ```
 

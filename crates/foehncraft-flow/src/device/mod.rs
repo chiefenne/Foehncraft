@@ -1439,6 +1439,10 @@ pub enum AllSpeedOp {
         open: Option<Buf>,
         /// The corrected mass flux, updated in place.
         mc: Buf,
+        /// The flux whose direction picks the upwind cell of an interior
+        /// face (a deforming mesh: the relative flux of the rows, GPU plan
+        /// G3); `None`: `flux`.
+        carried: Option<Buf>,
     },
     /// Zero coefficient `cf` (per face) on the supersonic outflow faces.
     OpenCoefficient {
