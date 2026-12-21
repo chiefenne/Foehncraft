@@ -12,8 +12,8 @@ use crate::hip::{
     DeviceRepr, HipContext, HipFunction, HipSlice, HipStream, LaunchConfig, PushKernelArg,
     ValidAsZeroBits,
 };
-use anyhow::{Context, Result, ensure};
-use foehncraft_flow::chemistry::device::Device;
+use anyhow::{Context, Result};
+use foehncraft_flow::chemistry::device::{Device, Launch, check_launch};
 use foehncraft_kernels::chemistry::{
     Efficiency, Plog, Program, ReactArgs, Reaction, Settings, Stats, Term, work_len,
 };
@@ -102,6 +102,8 @@ impl HipChemistry {
             plogs: plogs.raw,
             settings: Settings::default(),
             pressure: 0.0,
+            pressure_cell: Raw::EMPTY,
+            forcing: Raw::EMPTY,
             dt: 0.0,
             dt_cell: Raw::EMPTY,
             min_temperature: 0.0,
@@ -136,30 +138,10 @@ impl Device for HipChemistry {
         "hip"
     }
 
-    fn react(
-        &mut self,
-        p: f64,
-        dt: f64,
-        dt_cell: Option<&[f64]>,
-        min_temperature: f64,
-        set: &Settings,
-        state: &mut [f64],
-        stats: &mut [Stats],
-    ) -> Result<()> {
+    fn react(&mut self, l: &Launch<'_>, state: &mut [f64], stats: &mut [Stats]) -> Result<()> {
         let nz = self.n + 1;
-        ensure!(
-            dt_cell.is_none_or(|d| d.len() == stats.len()),
-            "chemistry launch: intervals for {} cells, {} cells",
-            dt_cell.map_or(0, <[f64]>::len),
-            stats.len()
-        );
+        check_launch(l, nz, state, stats.len())?;
         let wl = work_len(self.n);
-        ensure!(
-            state.len() == stats.len() * nz,
-            "chemistry launch: {} states for {} cells of {nz} values",
-            state.len(),
-            stats.len()
-        );
         let batch = (WORK_BYTES / (8 * wl)).max(1);
         let s = self.stream.clone();
         for (b, (zs, ss)) in state
@@ -170,18 +152,26 @@ impl Device for HipChemistry {
             let m = ss.len();
             let z = up(&s, zs)?;
             // the interval of each cell of the batch (SF3), if they differ
-            let ds = up(
+            let cells = b * batch..b * batch + m;
+            let ds = up(&s, l.dt_cell.map_or(&[][..], |d| &d[cells.clone()]))?;
+            // the pressure of each cell of the batch (the all-speed form,
+            // G7) and the forcing of balanced splitting (G7), if given
+            let ps = up(&s, l.p_cell.map_or(&[][..], |p| &p[cells.clone()]))?;
+            let fs = up(
                 &s,
-                dt_cell.map_or(&[][..], |d| &d[b * batch..b * batch + m]),
+                l.forcing
+                    .map_or(&[][..], |f| &f[cells.start * nz..cells.end * nz]),
             )?;
             let work = s.alloc_zeros::<f64>(m * wl)?;
             let st = up(&s, ss)?;
             let a = ReactArgs {
-                settings: *set,
-                pressure: p,
-                dt,
+                settings: l.set,
+                pressure: l.p,
+                pressure_cell: ps.raw,
+                forcing: fs.raw,
+                dt: l.dt,
                 dt_cell: ds.raw,
-                min_temperature,
+                min_temperature: l.min_temperature,
                 n_cells: m as u64,
                 state: z.raw,
                 work: Raw::new(work.device_ptr(&s).0, m * wl),
@@ -194,13 +184,13 @@ impl Device for HipChemistry {
                 shared_mem_bytes: 0,
             };
             let arg = Arg(a);
-            let mut l = s.launch_builder(&self.f);
-            l.arg(&arg);
+            let mut lb = s.launch_builder(&self.f);
+            lb.arg(&arg);
             // SAFETY: chemistry_react takes (ReactArgs); every address in
             // it is a device buffer of this launch or of the uploaded
             // mechanism, alive until after the synchronisation, sized for
             // m cells.
-            unsafe { l.launch(cfg) }?;
+            unsafe { lb.launch(cfg) }?;
             s.synchronize()?;
             let back = s.clone_dtoh(&z.buf)?;
             for (d, b) in zs.iter_mut().zip(back) {
@@ -212,6 +202,8 @@ impl Device for HipChemistry {
             }
             drop(work);
             drop(ds);
+            drop(ps);
+            drop(fs);
         }
         Ok(())
     }
