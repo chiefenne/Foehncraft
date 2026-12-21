@@ -267,18 +267,15 @@ fn les_wall_model_stays_on_the_device() {
         fields < 3.0,
         "the wall model copied {fields:.2} cell fields per step"
     );
-    // with the time filter and the stress correction too
-    let r = run_case(
-        &stepped(
-            "les_channel_wmles_re1000.toml",
-            &[(
-                "\n[les.wall_model]\n",
-                "\n[les.wall_model]\ntime_filter = 0.5\ntssc = true\ntssc_average = 0.25\n",
-            )],
-            20,
-        ),
-        "wall_model_tssc",
-    );
+    // with the time filter and the stress correction too (set in the case
+    // itself: a text edit across lines would depend on the line ends of
+    // the checkout)
+    let mut c = stepped("les_channel_wmles_re1000.toml", &[], 20);
+    let w = c.les.as_mut().unwrap().wall_model.as_mut().unwrap();
+    w.time_filter = 0.5;
+    w.tssc = true;
+    w.tssc_average = Some(0.25);
+    let r = run_case(&c, "wall_model_tssc");
     let fields = fields_per_step(&r, &["/les.rs", "/les_wall.rs"]);
     assert!(
         fields < 3.0,
