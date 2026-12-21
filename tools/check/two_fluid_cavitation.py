@@ -1,11 +1,12 @@
 """One command that checks cavitation in the two-fluid model (step 36,
-stages CV1, CV2 and CV2b) on this machine: the vapour as a dispersed phase
+stages CV1, CV2, CV2b and CV3) on this machine: the vapour as a dispersed phase
 of saturated vapour whose bubbles grow and collapse at the speed of
 Rayleigh and Plesset, with a transported bubble number density and the
 latent heat from the liquid; the volume of the rate that the pressure
 equation held (CV2), the slot orifice at three downstream pressures with
 the dense cloud of 8 kPa carried by the blending (CV2b), and the cryogens
-of the liquid library (nitrogen and parahydrogen, CV2b).
+of the liquid library (nitrogen and parahydrogen, CV2b) with the thermal
+delay on Hord's ogive in nitrogen and hydrogen (CV3).
 
     python3 tools/check/two_fluid_cavitation.py
 
@@ -29,6 +30,9 @@ the three orifice runs (five to eight minutes each on one core) and the
 pictures. `--long` adds the Delft venturi (20 ms, about two hours on one
 core) and its comparison with the X-ray void fractions, and Hord's ogive
 in liquid nitrogen (6 ms at 1 µs, about 45 minutes) against run 312D.
+`--cryogens` adds the nitrogen runs 312B and 312C (about 45 minutes each)
+and the hydrogen run 349B (2.2 ms at 0.185 µs, about an hour) against
+Hord's measurements.
 
 The numbers are judged against exact results (the growth of Rayleigh and
 Plesset, the heat ledger, the vapour mass, the volume account of every
@@ -387,32 +391,64 @@ def venturi_profiles():
     return judge
 
 
-def ogive_wall():
-    """Hord's ogive in liquid nitrogen against run 312D: the thermal delay
-    of a cryogen. Judged on what the measurement shows plainly: the liquid
-    at the wall of the cavity is colder than the free stream (Hord: 1.6 K
-    at the first thermocouple), and the wall pressure in the cavity lies
-    below the free stream's vapour pressure (Hord: 24.8 kPa below at the
-    first tap). The numbers at the five stations are printed."""
+def ogive_wall(run="312D", t0=83.0, pv=187_500.0, name="ogive"):
+    """Hord's ogive against a measured run (312B, 312C, 312D in liquid
+    nitrogen, 349B in parahydrogen): the thermal delay of a cryogen. Judged
+    on what the measurement shows plainly: the liquid at the wall of the
+    cavity is colder than the free stream (Hord: 1.5 to 1.6 K at the first
+    thermocouple in nitrogen, 0.5 K in hydrogen), and the wall pressure in
+    the cavity lies below the free stream's vapour pressure. The numbers at
+    the five stations are printed."""
 
     def judge(status, out, err):
         if "ModuleNotFoundError" in err:
             return False, "a Python module is missing: pip install matplotlib h5py numpy"
         if status != 0:
             return False, last_line(err)
-        js = json.loads((WORK / "ogive.json").read_text())
+        js = json.loads((WORK / f"{name}.json").read_text())
         st = js["stations"]
-        pv = 187_500.0
-        cool = 83.0 - st[0]["t_run"]
+        cool = t0 - st[0]["t_run"]
+        cool_m = t0 - st[0]["t_measured"]
         below = pv - st[0]["p_run"]
         ok, missed = all_of([("liquid cooled in the cavity", cool > 0.3), ("cavity below the free-stream p_v", below > 0.0)])
         rows = ", ".join(f"{o['p_run'] / 1e3:.1f}/{o['p_measured'] / 1e3:.1f} kPa {o['t_run']:.2f}/{o['t_measured']:.2f} K" for o in st)
         return ok, (
-            f"inlet {js['inlet_pressure'] / 1e3:.1f} kPa (K {js['cavitation_number']:.3f}, measured 0.46), "
-            f"cavity {100 * js['cavity_length']:.2f} cm (1.52); run/measured at the stations: {rows}{missed}"
+            f"{run}: inlet {js['inlet_pressure'] / 1e3:.1f} kPa (K {js['cavitation_number']:.3f}), "
+            f"cavity {100 * js['cavity_length']:.2f} cm, wall cooled {cool:.2f} K (measured {cool_m:.2f}); "
+            f"run/measured at the stations: {rows}{missed}"
         )
 
     return judge
+
+
+def ran_to(out_dir, end):
+    """A run reached `end` seconds (status 0, or 2 for a failed check of
+    the run) with vapour in the domain."""
+
+    def judge(status, out, err):
+        if status not in (0, 2) or not (Path(out_dir) / "result.json").exists():
+            raise ValueError(last_line(err))
+        csv = Path(out_dir) / "cavitation.csv"
+        t = column(csv, "time")
+        vapour = column(csv, "vapour_volume")
+        tl = column(Path(out_dir) / "two_fluid.csv", "liquid_temperature_min")
+        ok, missed = all_of([(f"{1e3 * end:.2f} ms", t[-1] > end - 1e-5), ("vapour", vapour[-1] > 0.0)])
+        return ok, f"to {1e3 * t[-1]:.2f} ms, vapour {vapour[-1]:.2e} m3 (2 deg wedge), coldest liquid {min(tl):.3f} K{missed}"
+
+    return judge
+
+
+# The nitrogen runs 312B and 312C of Hord (CV3): the 312D case with the
+# inlet speed, the inlet temperature and an outlet pressure that puts the
+# mean inlet pressure of the developed cavity at the measured P0.
+NITROGEN_RUNS = {
+    "312B": ["--set", 'boundary.inlet.velocity=["25.4 * ramp(t)", 0.0, 0.0]',
+             "--set", "boundary.outlet.pressure=369100", "--set", "initial.pressure=369100"],
+    "312C": ["--set", 'boundary.inlet.velocity=["24.7 * ramp(t)", 0.0, 0.0]',
+             "--set", "boundary.outlet.pressure=349600", "--set", "initial.pressure=349600",
+             "--set", "two_fluid.energy.initial_temperature=83.01",
+             "--set", "two_fluid.energy.inflow_temperature={ inlet = 83.01 }"],
+}
 
 
 def pictures(names):
@@ -531,6 +567,36 @@ def main():
                  "--json", out("ogive.json"), "--chart", str(WORK / "pictures" / "two_fluid_hord_ogive_wall.png")],
                 ogive_wall(),
                 needs=["ogive"],
+            )
+        if "--cryogens" in sys.argv:
+            for run, sets in NITROGEN_RUNS.items():
+                name = f"ogive_{run.lower()}"
+                step(
+                    f"Hord's ogive, nitrogen run {run} (6 ms)",
+                    [FOEHN, "flow", CASES + "two_fluid_cavitation_hord_ogive.toml", "--out", out(name)] + sets,
+                    ran_to(out(name), 0.00575),
+                    fresh=[name],
+                )
+                step(
+                    f"ogive wall against Hord's run {run}",
+                    [sys.executable, "examples/studies/hord_ogive/compare.py", out(name), "--run", run,
+                     "--from", "0.005", "--json", out(f"{name}.json")],
+                    ogive_wall(run, 83.0, 187_500.0, name),
+                    needs=[name],
+                )
+            step(
+                "Hord's ogive in parahydrogen, run 349B (2.2 ms)",
+                [FOEHN, "flow", CASES + "two_fluid_cavitation_hord_ogive_hydrogen.toml", "--out", out("ogive_349b")],
+                ran_to(out("ogive_349b"), 0.0022),
+                fresh=["ogive_349b"],
+            )
+            step(
+                "ogive wall against Hord's run 349B",
+                [sys.executable, "examples/studies/hord_ogive/compare.py", out("ogive_349b"), "--run", "349B",
+                 "--from", "0.00185", "--json", out("ogive_349b.json"),
+                 "--chart", str(WORK / "pictures" / "two_fluid_hord_ogive_349b_wall.png")],
+                ogive_wall("349B", 21.33, 136_900.0, "ogive_349b"),
+                needs=["ogive_349b"],
             )
     failed = [name for name, passed, _ in results if not passed]
     print()

@@ -107,7 +107,10 @@ from examples/studies/hord_ogive/compare.py.
 
     python3 examples/meshes/hord_ogive.py examples/meshes/hord_ogive.su2
     target/release/foehn flow examples/cases/flow/two_fluid_cavitation_hord_ogive.toml --out output/two_fluid_cavitation/ogive
-    python3 -m tools.plot.two_fluid ogive OUT_DIR output/two_fluid_cavitation/ogive [FROM_SECONDS]
+    python3 -m tools.plot.two_fluid ogive OUT_DIR output/two_fluid_cavitation/ogive [FROM_SECONDS] [RUN]
+
+RUN is the measured run (312D by default; 312B, 312C in nitrogen, 349B in
+parahydrogen with examples/cases/flow/two_fluid_cavitation_hord_ogive_hydrogen.toml).
 
 With SIGMA 0.4 (the bubbly shock, CV2b: the outlet at 39808 Pa) the
 pictures are two_fluid_venturi_s040.png and _s040_profiles.png, over the
@@ -856,10 +859,12 @@ def study(name, folder, file):
     return mod
 
 
-def ogive(out_dir, run, start):
-    """Hord's ogive in liquid nitrogen: maps around the nose and the cavity
-    (mirrored about the axis) and the wall pressure and temperature against
-    run 312D, from examples/studies/hord_ogive/compare.py."""
+def ogive(out_dir, run, start, which="312D"):
+    """Hord's ogive in liquid nitrogen or parahydrogen: maps around the
+    nose and the cavity (mirrored about the axis) and the wall pressure and
+    temperature against the measured run `which` (312B, 312C, 312D, 349B),
+    from examples/studies/hord_ogive/compare.py. Run 312D keeps the names
+    two_fluid_hord_ogive.png and _wall.png, the others add the run."""
     hc = study("hord_compare", "studies/hord_ogive", "compare.py")
     hm = study("hord_mesh", "meshes", "hord_ogive.py")
     files = hc.field_files(run, start)
@@ -871,7 +876,11 @@ def ogive(out_dir, run, start):
     mean_alpha, mean_t = acc / len(files)
     last = vals
     t0, t1 = files[0][0], files[-1][0]
-    t_inflow = 83.0
+    data, _ = hc.read_data(which)
+    t_inflow = float(data[0]["T0_K"])
+    v_inflow = float(data[0]["V0_m_s"])
+    liquid = "parahydrogen" if t_inflow < 40.0 else "nitrogen"
+    tag = "" if which == "312D" else f"_{which.lower()}"
     speed = np.sqrt(last[3] ** 2 + last[4] ** 2 + last[5] ** 2)
     sel = (x > -4e-3) & (x < 40e-3) & (r < 9e-3)
     xs, rs = x[sel] * 1e3, r[sel] * 1e3
@@ -882,9 +891,9 @@ def ogive(out_dir, run, start):
         axes,
         [
             (mean_alpha[sel], "vapour fraction", f"time-mean vapour fraction ({len(files)} fields, {1e3 * t0:.2f} to {1e3 * t1:.2f} ms)", 0.0, 1.0),
-            (mean_t[sel] - t_inflow, "T_l − T₀ (K)", "time-mean liquid temperature below the inflow's 83 K: the vapour takes its latent heat", None, 0.0),
+            (mean_t[sel] - t_inflow, "T_l − T₀ (K)", f"time-mean liquid temperature below the inflow's {t_inflow:.2f} K: the vapour takes its latent heat", None, 0.0),
             (last[2][sel] / 1e3, "p − p_v (kPa)", f"pressure above the vapour pressure of the local liquid at {1e3 * t1:.2f} ms", -20.0, None),
-            (speed[sel], "liquid speed (m/s)", f"liquid speed at {1e3 * t1:.2f} ms (23.5 m/s at the inlet)", 0.0, None),
+            (speed[sel], "liquid speed (m/s)", f"liquid speed at {1e3 * t1:.2f} ms ({v_inflow:.1f} m/s at the inlet)", 0.0, None),
         ],
     ):
         m = ax.tripcolor(np.concatenate([xs, xs]), np.concatenate([rs, -rs]), np.concatenate([v, v]),
@@ -897,20 +906,25 @@ def ogive(out_dir, run, start):
         ax.set_ylabel("r (mm)")
         ax.set_title(title, fontsize=10)
         fig.colorbar(m, ax=ax, pad=0.01, label=label)
-    axes[-1].set_xlabel("x (mm) from the nose of the 9.07 mm ogive")
+    axes[-1].set_xlabel(f"x (mm) from the nose of the 9.07 mm ogive, liquid {liquid}, run {which}")
     fig.tight_layout()
-    out = os.path.join(out_dir, "two_fluid_hord_ogive.png")
+    out = os.path.join(out_dir, f"two_fluid_hord_ogive{tag}.png")
     fig.savefig(out, dpi=110, bbox_inches="tight")
     print(f"wrote {out}")
-    out = os.path.join(out_dir, "two_fluid_hord_ogive_wall.png")
-    sys.argv = ["compare.py", run, "--from", str(start), "--chart", out]
+    out = os.path.join(out_dir, f"two_fluid_hord_ogive{tag}_wall.png")
+    sys.argv = ["compare.py", run, "--run", which, "--from", str(start), "--chart", out]
     hc.main()
 
 
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "ogive":
         os.makedirs(sys.argv[2], exist_ok=True)
-        ogive(sys.argv[2], sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 0.005)
+        ogive(
+            sys.argv[2],
+            sys.argv[3],
+            float(sys.argv[4]) if len(sys.argv) > 4 else 0.005,
+            sys.argv[5] if len(sys.argv) > 5 else "312D",
+        )
     elif len(sys.argv) >= 4 and sys.argv[1] == "pipe":
         os.makedirs(sys.argv[2], exist_ok=True)
         pipe(sys.argv[2], sys.argv[3])

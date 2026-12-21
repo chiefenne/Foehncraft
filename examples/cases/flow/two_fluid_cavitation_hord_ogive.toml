@@ -124,6 +124,12 @@ time_step = 1.0e-6                # with 2 µs the vapour at the leading edge of
                                   # cavity ran away at 5.19 ms (CV2b)
 steps = 6000                      # 6 ms: the start-up over 3 ms, then the cavity
 
+[[schedule]]                      # under-relax the momentum once the sheet forms: without it
+at_time = 2.5e-3                    # the outer iterations of a step at the sheet onset stalled
+set = { solver.momentum.relaxation = 0.85 }   # and the next step diverged (runs 312B and
+                                  # 312C, CV3); from the start it would cost 2.5 times the
+                                  # outer iterations while the flow is still gentle
+
 [output]
 fields_interval = 2.5e-4
 

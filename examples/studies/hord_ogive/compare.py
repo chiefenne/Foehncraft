@@ -1,9 +1,12 @@
-"""Cavitation in liquid nitrogen on Hord's ogive (step 36, stage CV2b,
-check V13): the time-averaged wall pressure and temperature of the
-two-fluid model against run 312D of Hord (1973).
+"""Cavitation in liquid nitrogen and hydrogen on Hord's ogive (step 36,
+stages CV2b and CV3, check V13): the time-averaged wall pressure and
+temperature of the two-fluid model against runs 312B, 312C, 312D
+(nitrogen) and 349B (hydrogen) of Hord (1973).
 
     foehn flow examples/cases/flow/two_fluid_cavitation_hord_ogive.toml --out OUT
     python3 examples/studies/hord_ogive/compare.py OUT [--run 312D] [--from 0.005] [--chart FILE] [--json FILE]
+    foehn flow examples/cases/flow/two_fluid_cavitation_hord_ogive_hydrogen.toml --out OUT
+    python3 examples/studies/hord_ogive/compare.py OUT --run 349B --from 0.00185
 
 OUT may name several run folders separated by commas, a run and its
 continuations from `restart.h5`, in the order of time; where two hold a
@@ -243,8 +246,10 @@ def main() -> None:
         ax2.set_ylabel("temperature (K)")
         ax2.legend(fontsize=8, loc="lower right")
         ax2.grid(alpha=0.3)
-        fig.suptitle(f"Liquid nitrogen on the 0.357-inch ogive, run {which}")
+        liquid = "Liquid parahydrogen" if float(data[0]["T0_K"]) < 40.0 else "Liquid nitrogen"
+        fig.suptitle(f"{liquid} on the 0.357-inch ogive, run {which}")
         fig.tight_layout()
+        Path(chart).parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(chart, dpi=100)
         print(f"chart: {chart}")
     js = opt("--json", None)
