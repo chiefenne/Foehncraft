@@ -176,6 +176,28 @@ pub struct WallModel {
     /// The kinematic viscosity of the wall cell of every column at the
     /// last outer iteration.
     nu_w: Vec<f64>,
+    /// The columns on the device (GPU plan G6), from the first
+    /// [`WallModel::update_on_device`].
+    device: Option<OnDevice>,
+    /// See [`WallModel::runs_on_device`].
+    device_fit: bool,
+}
+
+/// The host's side of the columns on the device: the state of the time
+/// filter and of the averages lives in device buffers, the host keeps what
+/// every column shares.
+#[derive(Debug, Clone, Default)]
+struct OnDevice {
+    /// The first slot of each column and the cell of each slot.
+    ptr: Vec<u32>,
+    cells: Vec<u32>,
+    /// The density and the kinematic viscosity per slot as uploaded.
+    rho: Vec<f64>,
+    nu: Vec<f64>,
+    /// An update has run (the time filter has its start value).
+    started: bool,
+    /// The averaged time of TSSC (s), the same for every column.
+    time: f64,
 }
 
 /// The ratio r of the thermal wall model is held within this factor of the
@@ -316,9 +338,138 @@ impl WallModel {
             state: vec![ColumnState::default(); n],
             u_tau: vec![0.0; n],
             nu_w: vec![0.0; n],
+            device_fit: Self::fits_device(section, &columns),
             columns,
             step: None,
+            device: None,
         })
+    }
+
+    /// The columns can run in the kernels `wall_model_columns` and
+    /// `wall_model_cells` (GPU plan G6): always without TSSC; with TSSC
+    /// when no cell is in two columns, since the correction of one column
+    /// would otherwise be read and overwritten by the next one in the order
+    /// of the host loop (columns at an edge between two walls), which a
+    /// loop on the device does not keep.
+    pub fn runs_on_device(&self) -> bool {
+        self.device_fit
+    }
+
+    fn fits_device(section: &WallModelSection, columns: &[Column]) -> bool {
+        let deep = columns
+            .iter()
+            .any(|c| c.cells.len() > foehncraft_kernels::les::WALL_MAX_DEPTH);
+        if deep {
+            return false;
+        }
+        if !section.tssc {
+            return true;
+        }
+        let mut cells: Vec<usize> = columns
+            .iter()
+            .flat_map(|c| c.cells.iter().copied())
+            .collect();
+        let n = cells.len();
+        cells.sort_unstable();
+        cells.dedup();
+        cells.len() == n
+    }
+
+    /// [`Self::update`] on the device (GPU plan G6): the wall-face
+    /// viscosities into `wall` (per boundary face) and, with `tssc`, the
+    /// corrected ν_sgs into `nu_sgs`, from the device's velocity `u` and
+    /// boundary velocity `ub`, without a copy of a field. `rho` gives the
+    /// density of a cell, `mu` is the laminar viscosity; the density and
+    /// the kinematic viscosity of the column cells go up when they change.
+    /// `friction` brings u_τ of the columns to the host (one number per
+    /// wall face, for the thermal wall model).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn update_on_device(
+        &mut self,
+        dev: &mut dyn crate::device::FlowDevice,
+        n_interior: usize,
+        u: crate::device::Buf3,
+        ub: crate::device::Buf3,
+        nu_sgs: crate::device::Buf,
+        wall: crate::device::Buf,
+        rho: &dyn Fn(usize) -> f64,
+        mu: f64,
+        step: usize,
+        dt: f64,
+        friction: bool,
+    ) -> Result<()> {
+        if self.device.is_none() {
+            let mut ptr = vec![0u32];
+            let (mut cells, mut dist) = (Vec::new(), Vec::new());
+            let mut normal: [Vec<f64>; 3] = Default::default();
+            let mut face = Vec::with_capacity(self.columns.len());
+            for c in &self.columns {
+                face.push((c.face - n_interior) as u32);
+                cells.extend(c.cells.iter().map(|&x| x as u32));
+                dist.extend(&c.dist);
+                ptr.push(cells.len() as u32);
+                for (n, x) in normal.iter_mut().zip(c.normal) {
+                    n.push(x);
+                }
+            }
+            dev.wall_model_setup(&crate::device::WallColumns {
+                face: &face,
+                ptr: &ptr,
+                cells: &cells,
+                dist: &dist,
+                normal: &normal,
+                tssc: self.section.tssc,
+            })?;
+            self.device = Some(OnDevice {
+                ptr,
+                cells,
+                ..Default::default()
+            });
+        }
+        let new_step = self.step != Some(step);
+        self.step = Some(step);
+        let Some(d) = self.device.as_mut() else {
+            return Ok(());
+        };
+        let rho_slot: Vec<f64> = d.cells.iter().map(|&c| rho(c as usize)).collect();
+        let nu_slot: Vec<f64> = rho_slot.iter().map(|r| mu / r).collect();
+        if rho_slot != d.rho || nu_slot != d.nu {
+            dev.wall_model_properties(&rho_slot, &nu_slot)?;
+            d.rho = rho_slot;
+            d.nu = nu_slot;
+        }
+        for (w, p) in self.nu_w.iter_mut().zip(&d.ptr) {
+            *w = d.nu[*p as usize];
+        }
+        let filter = (self.section.time_filter > 0.0)
+            .then(|| ((dt / self.section.time_filter).min(1.0), !d.started));
+        let tssc = self.section.tssc.then(|| {
+            let t_avg = self.section.tssc_average.unwrap_or(100.0 * dt);
+            let e = if d.time == 0.0 {
+                1.0
+            } else {
+                (dt / t_avg).min(1.0)
+            };
+            if new_step {
+                d.time += dt;
+            }
+            (e, d.time >= t_avg)
+        });
+        d.started = true;
+        dev.wall_model(&crate::device::WallModelOps {
+            u,
+            ub,
+            nu_sgs,
+            wall,
+            layer: self.section.exchange_layer,
+            new_step,
+            filter,
+            tssc,
+        })?;
+        if friction {
+            self.u_tau = dev.wall_model_friction()?;
+        }
+        Ok(())
     }
 
     /// The number of wall faces and the shortest column (layers).

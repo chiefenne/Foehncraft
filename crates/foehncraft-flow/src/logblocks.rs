@@ -889,6 +889,13 @@ pub fn run_time(t: &crate::simplec::Timings, cells: usize, iterations: usize, un
     if t.scalars > 0.0 {
         rows.push(("Passive scalars", t.scalars));
     }
+    // the sprays (GPU plan G8): the parcels are tracked on the host
+    if t.spray.total() > 0.0 {
+        rows.push(("Spray: gas for the parcels", t.spray.gas));
+        rows.push(("Spray: parcel passes (host)", t.spray.parcels));
+        rows.push(("Spray: sources and lag", t.spray.sources));
+        rows.push(("Spray: closing step, output", t.spray.closing));
+    }
     time_rows(&mut f, &rows, total);
     let (full, refreshed, on_device) = t.multigrid_counts;
     if refreshed > 0 {

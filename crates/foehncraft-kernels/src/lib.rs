@@ -109,6 +109,7 @@ pub mod face;
 pub mod flow;
 pub mod fv;
 pub mod humid;
+pub mod les;
 pub mod liquids;
 pub mod motion;
 pub mod nucleation;

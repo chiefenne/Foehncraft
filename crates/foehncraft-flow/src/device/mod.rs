@@ -239,6 +239,72 @@ pub struct SgsOps {
     pub wall: Option<Buf>,
 }
 
+/// The inlet faces of one synthetic inflow ([`FlowDevice::synthetic_setup`];
+/// step 37, LES4, GPU plan G6).
+#[derive(Debug, Clone, Copy)]
+pub struct SyntheticInlet<'a> {
+    /// The boundary face (face − interior faces) of each inlet face.
+    pub faces: &'a [u32],
+    /// The centroid of each inlet face.
+    pub x: &'a [Vec<f64>; 3],
+    /// The set velocity of each inlet face.
+    pub base: &'a [Vec<f64>; 3],
+    /// The curl of a vector potential (`false`: the tent functions of the
+    /// synthetic-eddy method).
+    pub divergence_free: bool,
+    /// The eddy size σ.
+    pub sigma: f64,
+    /// The number of eddies.
+    pub eddies: usize,
+    /// The Cholesky factor of the Reynolds stresses: a₀₀, a₁₀, a₁₁, a₂₀,
+    /// a₂₁, a₂₂.
+    pub a: [f64; 6],
+}
+
+/// The columns of the wall model of a large-eddy simulation
+/// ([`FlowDevice::wall_model_setup`]; step 37, LES5, GPU plan G6): per
+/// column the wall face and the cells along the wall normal; a slot is one
+/// cell of one column.
+#[derive(Debug, Clone, Copy)]
+pub struct WallColumns<'a> {
+    /// The boundary face (face − interior faces) of each column.
+    pub face: &'a [u32],
+    /// The first slot of each column (columns + 1 entries).
+    pub ptr: &'a [u32],
+    /// The cell of each slot.
+    pub cells: &'a [u32],
+    /// The wall distance of each slot.
+    pub dist: &'a [f64],
+    /// The unit normal of each column, into the fluid.
+    pub normal: &'a [Vec<f64>; 3],
+    /// The total-shear-stress-conserved correction is on (its averages get
+    /// their buffers).
+    pub tssc: bool,
+}
+
+/// One update of the wall model ([`FlowDevice::wall_model`]).
+#[derive(Debug, Clone, Copy)]
+pub struct WallModelOps {
+    /// Cell velocity.
+    pub u: Buf3,
+    /// Boundary velocity.
+    pub ub: Buf3,
+    /// ν_sgs per cell (corrected below the exchange points with TSSC).
+    pub nu_sgs: Buf,
+    /// Output: μ_w per boundary face, written at the wall faces of the
+    /// columns.
+    pub wall: Buf,
+    /// The cell layer of the exchange point, from 1.
+    pub layer: usize,
+    /// The first update of a time step.
+    pub new_step: bool,
+    /// The time filter of the exchange velocity: ε = min(Δt/T, 1) and
+    /// whether this is the first update of the run.
+    pub filter: Option<(f64, bool)>,
+    /// TSSC: ε of the running averages and whether they are settled.
+    pub tssc: Option<(f64, bool)>,
+}
+
 /// Inputs and outputs of the dynamic procedure of the subgrid models
 /// ([`FlowDevice::sgs_dyn_germano`], [`FlowDevice::sgs_dyn_average`],
 /// [`FlowDevice::sgs_dyn_cells`]; step 37, item 7).
@@ -1708,6 +1774,44 @@ pub trait FlowDevice {
         let v = self.download(b)?;
         Ok(idx.iter().map(|&i| v[i as usize]).collect())
     }
+    /// Sets the values at the indices `idx` (distinct; a few, such as the
+    /// wall faces of a wall model) to `v`, the rest of the buffer stays
+    /// (GPU plan G6). On ranks the entries of this rank: no halo follows.
+    #[track_caller]
+    fn scatter(&mut self, b: Buf, idx: &[u32], v: &[f64]) -> Result<()> {
+        let mut all = self.download(b)?;
+        for (&i, &x) in idx.iter().zip(v) {
+            all[i as usize] = x;
+        }
+        self.upload(b, &all)
+    }
+    /// The values of each of `bufs` at the indices `idx`, a list that may
+    /// change with every call (the cells of a spray, GPU plan G8): one
+    /// result per buffer, in the order of `idx`. Unlike
+    /// [`gather`](Self::gather) the list is not kept on the device.
+    #[track_caller]
+    fn gather_many(&mut self, bufs: &[Buf], idx: &[u32]) -> Result<Vec<Vec<f64>>> {
+        let mut out = Vec::with_capacity(bufs.len());
+        for &b in bufs {
+            let v = self.download(b)?;
+            out.push(idx.iter().map(|&i| v[i as usize]).collect());
+        }
+        Ok(out)
+    }
+    /// Entry `idx[k]` of `bufs[i]` = `values[i][k]`, the reverse of
+    /// [`gather_many`](Self::gather_many); the indices are distinct and
+    /// the other entries keep their values.
+    #[track_caller]
+    fn scatter_many(&mut self, bufs: &[Buf], idx: &[u32], values: &[Vec<f64>]) -> Result<()> {
+        for (&b, x) in bufs.iter().zip(values) {
+            let mut v = self.download(b)?;
+            for (&i, &xi) in idx.iter().zip(x) {
+                v[i as usize] = xi;
+            }
+            self.upload(b, &v)?;
+        }
+        Ok(())
+    }
     /// b −= s.
     fn subtract(&mut self, b: Buf, s: f64) -> Result<()>;
     /// `b[i] *= s`.
@@ -1815,6 +1919,55 @@ pub trait FlowDevice {
     /// ν_sgs per cell from the dynamic coefficient (`sgs_dyn_cells`); on
     /// ranks with the halo filled.
     fn sgs_dyn_cells(&mut self, a: &SgsDynOps) -> Result<()>;
+    /// The shear-layer-adapted length Δ_SLA of the hybrid RANS-LES models
+    /// per cell into `delta` from the velocity gradient (step 37, LES3;
+    /// kernels `hybrid_tilting` and `hybrid_length`, GPU plan G6); `h_max`
+    /// is the length where the vorticity vanishes. On ranks with the halo
+    /// filled.
+    fn hybrid_length(&mut self, grad_u: [Buf3; 3], h_max: Buf, delta: Buf) -> Result<()>;
+    /// The stress blend of `shielded-sigma`, ν_t ← (1 − f_d) ν_t + f_d ν_σ
+    /// with the σ model of the constant `constant` on the length `delta`
+    /// (kernels `hybrid_blend`); `les` is f_d per cell.
+    fn hybrid_blend(
+        &mut self,
+        grad_u: [Buf3; 3],
+        les: Buf,
+        delta: Buf,
+        constant: f64,
+        nu_t: Buf,
+    ) -> Result<()>;
+    /// Keeps the inlet faces of a synthetic inflow on the device and
+    /// returns their slot (step 37, LES4, GPU plan G6).
+    fn synthetic_setup(&mut self, s: &SyntheticInlet) -> Result<usize>;
+    /// U + u' of the inlet faces of slot `slot` into the set boundary
+    /// velocity `ub` (kernels `synthetic_inflow`): `eddies` holds the
+    /// eddies of the time step (six numbers each: centre and signs), `c`
+    /// the norm of u* over √N. Uploads the eddies and returns the new
+    /// values of the inlet faces for the host's copy of the boundary
+    /// values.
+    #[track_caller]
+    fn synthetic_inflow(
+        &mut self,
+        slot: usize,
+        eddies: &[f64],
+        c: f64,
+        ub: Buf3,
+    ) -> Result<[Vec<f64>; 3]>;
+    /// Keeps the columns of the wall model on the device (step 37, LES5,
+    /// GPU plan G6).
+    fn wall_model_setup(&mut self, c: &WallColumns) -> Result<()>;
+    /// The density and the kinematic laminar viscosity of the cell of each
+    /// slot of the wall model (uploaded when they change).
+    #[track_caller]
+    fn wall_model_properties(&mut self, rho: &[f64], nu: &[f64]) -> Result<()>;
+    /// The wall stress of every column of the wall model (kernels
+    /// `wall_model_columns`), with TSSC also the corrected ν_sgs of the
+    /// cells below the exchange points (`wall_model_cells`).
+    fn wall_model(&mut self, a: &WallModelOps) -> Result<()>;
+    /// u_τ per column of the last [`Self::wall_model`] (a download of one
+    /// number per wall face).
+    #[track_caller]
+    fn wall_model_friction(&mut self) -> Result<Vec<f64>>;
     /// Momentum rows.
     fn momentum_rows(&mut self, a: &MomentumRowArgs) -> Result<()>;
     /// Spatial operator of the momentum equations with the coefficients

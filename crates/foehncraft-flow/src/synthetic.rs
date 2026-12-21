@@ -351,11 +351,27 @@ impl Inlet {
             .collect()
     }
 
-    /// The fluctuation u' at every inlet face at time `t`.
+    /// The norm of u* over √N: ⟨u*²⟩ = 1 with SEM √(V_B/σ³); the vector
+    /// potential c² = V_B/((2/3) 4π σ ∫₀¹ φ'² ρ² dρ), ∫ = 128/315.
+    fn norm(&self) -> f64 {
+        let sig = self.section.length_scale;
+        let inv = 1.0 / (self.n as f64).sqrt();
+        let c_sem = (self.volume / (sig * sig * sig)).sqrt();
+        let c_df =
+            (self.volume / (2.0 / 3.0 * 4.0 * std::f64::consts::PI * sig * 128.0 / 315.0)).sqrt();
+        let c = match self.section.method {
+            SyntheticMethod::Sem => c_sem,
+            SyntheticMethod::DivergenceFree => c_df,
+        };
+        c * inv
+    }
+
+    /// The fluctuation u' at every inlet face at time `t` (on the host: the
+    /// first update of a run and the checks; the time steps run the same
+    /// arithmetic in the kernel `synthetic_inflow`, GPU plan G6).
     pub fn fluctuations(&self, t: f64) -> Vec<[f64; 3]> {
         let sig = self.section.length_scale;
         let eddies = self.eddies(t);
-        let inv = 1.0 / (self.n as f64).sqrt();
         let tent = |xi: f64| {
             let a = xi.abs();
             if a < 1.0 {
@@ -364,11 +380,7 @@ impl Inlet {
                 0.0
             }
         };
-        // ⟨u*²⟩ = 1: SEM √(V_B/σ³); the vector potential
-        // c² = V_B/((2/3) 4π σ ∫₀¹ φ'² ρ² dρ), ∫ = 128/315
-        let c_sem = (self.volume / (sig * sig * sig)).sqrt();
-        let c_df =
-            (self.volume / (2.0 / 3.0 * 4.0 * std::f64::consts::PI * sig * 128.0 / 315.0)).sqrt();
+        let c = self.norm();
         self.faces
             .iter()
             .map(|(_, x)| {
@@ -398,10 +410,6 @@ impl Inlet {
                         }
                     }
                 }
-                let c = match self.section.method {
-                    SyntheticMethod::Sem => c_sem,
-                    SyntheticMethod::DivergenceFree => c_df,
-                } * inv;
                 let us = [us[0] * c, us[1] * c, us[2] * c];
                 let a = &self.a;
                 [
@@ -411,6 +419,60 @@ impl Inlet {
                 ]
             })
             .collect()
+    }
+
+    /// The inlet faces on the device (GPU plan G6); returns their slot.
+    fn on_device(&self, dev: &mut dyn crate::device::FlowDevice) -> Result<usize> {
+        let faces: Vec<u32> = self.faces.iter().map(|(fb, _)| *fb as u32).collect();
+        let part = |v: &dyn Fn(usize) -> [f64; 3]| -> [Vec<f64>; 3] {
+            let mut out: [Vec<f64>; 3] = Default::default();
+            for k in 0..self.faces.len() {
+                let p = v(k);
+                for d in 0..3 {
+                    out[d].push(p[d]);
+                }
+            }
+            out
+        };
+        let x = part(&|k| self.faces[k].1);
+        let base = part(&|k| self.base[k]);
+        let a = &self.a;
+        dev.synthetic_setup(&crate::device::SyntheticInlet {
+            faces: &faces,
+            x: &x,
+            base: &base,
+            divergence_free: self.section.method == SyntheticMethod::DivergenceFree,
+            sigma: self.section.length_scale,
+            eddies: self.n,
+            a: [a[0][0], a[1][0], a[1][1], a[2][0], a[2][1], a[2][2]],
+        })
+    }
+
+    /// U + u'(t) of the inlet faces computed on the device (slot `slot`)
+    /// and written into its set boundary velocity `set`; the same values
+    /// into the host copy `ub`.
+    fn apply_on_device(
+        &self,
+        dev: &mut dyn crate::device::FlowDevice,
+        slot: usize,
+        set: crate::device::Buf3,
+        ub: &mut [Vec<f64>; 3],
+        t: f64,
+    ) -> Result<()> {
+        let mut eddies = Vec::with_capacity(6 * self.n);
+        for (x, e) in self.eddies(t) {
+            eddies.extend(x);
+            eddies.extend(e);
+        }
+        let v = dev.synthetic_inflow(slot, &eddies, self.norm(), set)?;
+        for (k, (fb, _)) in self.faces.iter().enumerate() {
+            for (u, v) in ub.iter_mut().zip(&v) {
+                if let (Some(u), Some(v)) = (u.get_mut(*fb), v.get(k)) {
+                    *u = *v;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Writes U + u'(t) into the boundary velocity `ub`.
@@ -512,12 +574,42 @@ impl Faces {
             .collect()
     }
 
-    /// Sets U + u'(t) on the inlet faces.
+    /// Sets U + u'(t) on the inlet faces. The first update of a flow
+    /// solver uploads the whole set boundary velocity; after it the
+    /// fluctuations are summed on the device (kernel `synthetic_inflow`,
+    /// GPU plan G6), which writes the inlet faces alone: the eddies go up,
+    /// the new values of the inlet faces come back for the host's copy.
+    /// Whenever something else has set the boundary velocity in between,
+    /// and on a deforming mesh (whose walls take the grid velocity of the
+    /// step), the whole array is uploaded as before.
     pub fn update(&mut self, fl: &mut crate::simplec::Flow, t: f64) -> Result<()> {
-        for i in &self.inlets {
-            i.apply(&mut self.ub, t);
+        let slots = match &fl.synthetic {
+            Some((slots, uploads)) if *uploads == fl.ub_uploads && fl.grid.is_none() => {
+                Some(slots.clone())
+            }
+            _ => None,
+        };
+        let Some(slots) = slots else {
+            for i in &self.inlets {
+                i.apply(&mut self.ub, t);
+            }
+            fl.set_boundary_velocity(&self.ub)?;
+            let slots = match fl.synthetic.take() {
+                Some((slots, _)) => slots,
+                None => self
+                    .inlets
+                    .iter()
+                    .map(|i| i.on_device(fl.dev.as_mut()))
+                    .collect::<Result<Vec<_>>>()?,
+            };
+            fl.synthetic = Some((slots, fl.ub_uploads));
+            return Ok(());
+        };
+        let set = fl.f.ub_set;
+        for (i, slot) in self.inlets.iter().zip(slots) {
+            i.apply_on_device(fl.dev.as_mut(), slot, set, &mut self.ub, t)?;
         }
-        fl.set_boundary_velocity(&self.ub)
+        fl.boundary_velocity_on_device(&self.ub)
     }
 }
 
