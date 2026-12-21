@@ -1296,7 +1296,6 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             }
         }
         self.book(loc, false, up, t);
-        let t = std::time::Instant::now();
         let pm = &self.parcel_mesh.as_ref().expect("set above").1;
         let heat = |b: Buf| {
             if job.heat.is_some() {
@@ -1350,6 +1349,8 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             two_way: u32::from(job.cfg.two_way),
         };
         self.x.launch_heavy::<e::ParcelTrack>(n, &a)?;
+        // (the time of the kernel is not a copy)
+        let t = std::time::Instant::now();
         let mut out = self.x.download(bo)?;
         out.truncate(n * stride);
         self.book(loc, true, n * stride, t);

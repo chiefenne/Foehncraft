@@ -300,10 +300,11 @@ fn the_parcels_of_a_covered_spray_move_on_the_flow_device() {
     c.time.as_mut().unwrap().steps = Some(20);
     let r = run_case(&c, "spray_two_way_device");
     let s = r.solves[0].timings.spray;
-    eprintln!(
-        "two way: {s:?}, spray.rs {:.1} fields per step",
-        fields(&r, "spray.rs")
-    );
+    let spray = fields(&r, "spray.rs");
+    eprintln!("two way: {s:?}, spray.rs {spray:.1} fields per step");
+    // the packed parcels and their results, the values at the spray cells
+    // (22 measured; 38 with the gas fields of every pass)
+    assert!(spray < 32.0, "spray.rs copied {spray:.1} fields per step");
     assert!(s.tracks > 0, "{s:?}");
     assert_eq!((s.kernel_tracks, s.device_tracks), (s.tracks, s.tracks));
     // the gas for the parcels is no longer fetched: the timer of the gas

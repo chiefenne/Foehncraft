@@ -40,7 +40,8 @@ target/gpu-sweep/sweep_summary.json (for the gallery chart,
 only the steps whose name contains one of the words (comma separated).
 `--profile NAME` builds with another cargo profile (default `ci`).
 For the sprays (G8) each GPU line and a second table give the share of
-the run spent in the parcel passes, which run on the host on every device.
+the run spent in the parcel passes and the share of the parcel tracks that
+ran as a kernel entry of the flow device (the others run on the host).
 `--binary PATH` runs a foehn built elsewhere instead of building one, for
 example one of the commit before a change: with --cpu-only its copies are
 the "before" of `python3 -m tools.plot.gpu_sweep ... --before`. One line
@@ -249,11 +250,15 @@ def flow_command(binary, case, outdir, backend, extra=()):
 
 
 def spray_seconds(folder):
-    """The seconds of the spray rows of the run-time table of a run's last solve (G8): the
-    parcel passes, which run on the host also in a GPU run, and all four rows together."""
+    """The spray rows of the run-time table of a run's last solve (G8): the seconds of the parcel
+    passes and of all four rows together, and the share of the parcel tracks that ran as a
+    kernel entry of the flow device (the others are tracked on the host on every device)."""
     s = json.loads((Path(folder) / "flow.json").read_text())["solves"][-1]
     t = (s.get("timings") or {}).get("spray") or {}
-    return float(t.get("parcels") or 0.0), float(sum(t.values()))
+    seconds = sum(float(t.get(k) or 0.0) for k in ("gas", "parcels", "sources", "closing"))
+    tracks = float(t.get("tracks") or 0.0)
+    device = float(t.get("device_tracks") or 0.0) / tracks if tracks > 0 else 0.0
+    return float(t.get("parcels") or 0.0), seconds, device
 
 
 def profile(folder):
@@ -335,7 +340,7 @@ def compared(model, case, a, b, limit, side, noise_run=None):
         # whole cell fields (one f64 per cell) copied per iteration or step
         per = mb * 1e6 / 8.0 / (cells * its) if cells and its else 0.0
         # the parcels of a spray on the host (G8): their share of the run
-        parcels, spray = spray_seconds(b)
+        parcels, spray, on_device = spray_seconds(b)
         rows.append({
             "model": model, "case": case, "cells": cells, "ns_cpu": round(ns_a), "ns_gpu": round(ns_b),
             "speed_up": round(speed, 2), "difference": d, "field": name, "limit": limit, "noise": noise,
@@ -344,6 +349,7 @@ def compared(model, case, a, b, limit, side, noise_run=None):
             "iterations": its, "fields_per_iteration": round(per, 2),
             "parcel_share": round(parcels / wall, 4) if wall > 0 else 0.0,
             "spray_share": round(spray / wall, 4) if wall > 0 else 0.0,
+            "parcels_on_device": round(on_device, 4),
             "files": {k: {"mb": round((r["bytes_down"] + r["bytes_up"]) / 1e6, 3), "s": round(r["seconds"], 4),
                           "lines": dict(sorted(((line, round((x["bytes_down"] + x["bytes_up"]) / 1e6, 3))
                                                for line, x in (r.get("lines") or {}).items()),
@@ -356,7 +362,8 @@ def compared(model, case, a, b, limit, side, noise_run=None):
         else:
             ok = limit is None or d <= limit
             gate = "printed only" if limit is None else f"limit {limit:.0e}"
-        host = f", parcel passes on the host {100 * parcels / wall:.1f} % of the run" if spray > 0 and wall > 0 else ""
+        host = (f", parcel passes {100 * parcels / wall:.1f} % of the run, {100 * on_device:.0f} % of the parcel tracks "
+                f"on the device" if spray > 0 and wall > 0 else "")
         return ok, (f"{d:.1e} of the range ({name or 'all fields'}, {gate}); {speed:.2f}x, transfers "
                     f"{100 * share:.1f} % of the run, {per:.1f} fields per iteration, top {top}{host}")
 
@@ -413,9 +420,11 @@ def table(side):
     # the sprays (G8): what stays on the host in the GPU run
     sprays = [r for r in rows if r.get("spray_share")]
     if sprays:
-        lines += ["", "| Spray model | Cells | Parcel passes on the host (share of run) | All spray rows (share of run) |",
-                  "|---|---:|---:|---:|"]
-        lines += [f"| {r['model']} | {r['cells']} | {100 * r['parcel_share']:.1f} % | {100 * r['spray_share']:.1f} % |"
+        lines += ["", "| Spray model | Cells | Parcel passes (share of run) | All spray rows (share of run) | "
+                  "Parcel tracks on the device |",
+                  "|---|---:|---:|---:|---:|"]
+        lines += [f"| {r['model']} | {r['cells']} | {100 * r['parcel_share']:.1f} % | {100 * r['spray_share']:.1f} % | "
+                  f"{100 * r.get('parcels_on_device', 0.0):.0f} % |"
                   for r in sprays]
     return "\n".join(lines) + "\n"
 
