@@ -23,6 +23,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 445 | [Run stiff chemistry on the GPU: all-speed reactors and balanced splitting](#gpu-g7-check) |
 | 451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](#gpu-g8-check) |
 | 455 | [Check the parcel kernel of a spray: same bits as the host tracker, the parcels on the device](#gpu-g8-parcels-check) |
+| @@N@@ | [Check the dispersion of the parcels in the kernel: same bits, the eddies on the device](#gpu-g8-dispersion-check) |
 
 ---
 
@@ -803,5 +804,58 @@ device sends packed parcel results where gas fields came to the host
 before; on a small mesh with many parcels these can be more numbers, so
 such a row passes when its copies are fewer or take no larger share of
 the run.
+
+[↑ back to top](#gpu-runs)
+
+<a id="gpu-g8-dispersion-check"></a>
+
+## @@N@@. Check the dispersion of the parcels in the kernel: same bits, the eddies on the device
+
+A spray with `dispersion = "eddy-lifetime"` and sphere drag (no
+evaporation, breakup, wet solids or datum surfaces) is tracked by the
+kernel on the flow device, eddies included
+([gallery @@N@@](../gallery/benchmarks.md#gpu-g8-dispersion)). The run-time
+table of `spray_dispersion` shows it:
+
+```
+foehn flow examples/cases/flow/spray_dispersion.toml --set time.steps=60
+parcel tracks by the kernel: 56742 of 56742 (56742 on the flow device)
+```
+
+The host draws the normal numbers of the eddies and sends them with the
+parcels, so the fields are those of the host tracker bit for bit; compare
+with `FOEHN_HOST_PARCELS=1` in the environment
+(`python3 -m tools.check.compare_runs A B`).
+
+The kernel against the host tracker, parcel by parcel, with and without
+dispersion (the last line counts the tracks, the eddies and the eddies
+held at the limit of a pass):
+
+```
+cargo test --release -p foehncraft-particles --test kernel_tracker -- --nocapture
+```
+
+The copies and the device tracks of the dispersion case (its third
+part):
+
+```
+cargo test --release -p foehncraft-flow --test flow2 host_transfers
+```
+
+The dispersion rows of the sweep as a dry run on any machine (the model
+at 4500 cells and the size row at 162k cells):
+
+```
+python3 tools/check/gpu_sweep.py --cpu-only --only dispersion
+```
+
+On a machine with an NVIDIA GPU, one card, before and after
+([recipe 455](#gpu-g8-parcels-check)):
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only sprays
+```
 
 [↑ back to top](#gpu-runs)
