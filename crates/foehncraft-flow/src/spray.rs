@@ -2071,9 +2071,8 @@ impl TwoWay<'_> {
 /// unit mass (m²/s³; m²/s⁴ for ε, 1/s² for ω) from the work of the parcels'
 /// eddies of a pass (D330, KIVA-II Eqs. 7, 8 and C-4): S_k = W / (ρ V Δt);
 /// ε gets c_s (ε/k) S_k with c_s = 1.5, ω of SST the same source written
-/// with ε = β* k ω, (c_s − 1)(ω/k) S_k. One value per cell, zero off the
-/// spray; `None`
-/// without a turbulence model.
+/// with ε = β* k ω, (c_s − 1)(ω/k) S_k. One value per cell of the sources,
+/// in their order (zero off the spray); `None` without a turbulence model.
 pub(crate) fn turbulence_sources(
     src: &foehncraft_particles::CellSources,
     gas: &GasFields,
@@ -2082,17 +2081,17 @@ pub(crate) fn turbulence_sources(
 ) -> Option<(Vec<f64>, Vec<f64>)> {
     const C_S: f64 = 1.5;
     let (tk, second, epsilon) = gas.turbulence?;
-    let n = tk.len();
+    let n = src.cells.len();
     let (mut sk, mut sw) = (vec![0.0; n], vec![0.0; n]);
-    for (&c, &w) in src.cells.iter().zip(&src.turb) {
+    for (j, (&c, &w)) in src.cells.iter().zip(&src.turb).enumerate() {
         let c = c as usize;
         let s = w / (gas.phys.rho_at(c) * vol[c] * dt);
         if !s.is_finite() {
             continue;
         }
         let k = tk[c].max(1e-300);
-        sk[c] = s;
-        sw[c] = if epsilon { C_S } else { C_S - 1.0 } * second[c].max(0.0) / k * s;
+        sk[j] = s;
+        sw[j] = if epsilon { C_S } else { C_S - 1.0 } * second[c].max(0.0) / k * s;
     }
     Some((sk, sw))
 }
@@ -2188,7 +2187,7 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         fl.timings.spray.gas += seconds_gas;
         fl.timings.spray.parcels += seconds_parcels;
         if let (Some((sk, sw)), Some(t)) = (turb, fl.turbulence.as_mut()) {
-            t.set_added_sources(fl.dev.as_mut(), &sk, &sw)?;
+            t.set_added_rows(fl.dev.as_mut(), &cells, sk, sw)?;
         }
         fl.spray_momentum = Some(src);
         // the heat of the pass (SP2b): S = Q − G (T − T*), Q = heat / Δt,

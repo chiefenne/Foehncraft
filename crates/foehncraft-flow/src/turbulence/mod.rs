@@ -2870,6 +2870,27 @@ impl Turbulence {
         Ok(())
     }
 
+    /// As [`Self::set_added_sources`] for sources at the cells `cells`
+    /// alone (distinct; the work of the eddies of a spray, D330) and zero
+    /// elsewhere: the values go to their cells on the device (GPU plan G8).
+    pub(crate) fn set_added_rows(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        cells: &[u32],
+        sk: Vec<f64>,
+        sw: Vec<f64>,
+    ) -> Result<()> {
+        let (a, b) = match self.added {
+            Some(x) => x,
+            None => (dev.alloc(self.nc)?, dev.alloc(self.nc)?),
+        };
+        dev.fill(a, 0.0)?;
+        dev.fill(b, 0.0)?;
+        dev.scatter_many(&[a, b], cells, &[sk, sw])?;
+        self.added = Some((a, b));
+        Ok(())
+    }
+
     /// Sets k and ω (verification and tests).
     pub fn set_fields(&mut self, dev: &mut dyn FlowDevice, k: &[f64], w: &[f64]) -> Result<()> {
         dev.upload(self.k.phi, k)?;
