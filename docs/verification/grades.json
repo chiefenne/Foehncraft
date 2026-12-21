@@ -1118,7 +1118,7 @@
    "gaps": [
     "a case without solid regions radiates through radiation.single_fluid (BFB-3a)",
     "grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)",
-    "one rank, CPU threads: the GPU transport is not wired into the coupling",
+    "one rank; with a GPU backend the bundles walk on the device ([radiation] device, GPU plan G5) but are still emitted and summed on the host, and no run of the coupling on GPU hardware is recorded yet (the maintainer's run of tools/check/gpu_radiation.py)",
     "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)",
     "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))",
     "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case",
@@ -1247,7 +1247,7 @@
     "rank-correlated FSCK and SLW with one reference state: multi-scale FSCK (one g per bundle) and SLW-1 are not built yet",
     "no comparison with the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify)",
     "no soot, no scattering",
-    "one rank, CPU threads (as cht.radiation)"
+    "one rank; the bundles on the device as in cht.radiation (GPU plan G5)"
    ],
    "range": {}
   },
@@ -3760,7 +3760,7 @@
     "gaps written"
    ],
    "gaps": [
-    "CPU threads only: the GPU bundle transport does not scatter yet",
+    "on a device the bits of the threads are checked through the CPU device data path; no run on GPU hardware yet (the maintainer's run of tools/check/gpu_radiation.py)",
     "grey particles: one absorption and scattering coefficient per cell for all grey gases",
     "anisotropic scattering checked against the scaled isotropic slab only (no exact anisotropic reference)"
    ],

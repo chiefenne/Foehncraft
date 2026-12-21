@@ -45,7 +45,8 @@ The table goes to target/gpu-radiation/radiation_table.md and
 radiation_summary.json (for the gallery chart, `python3 -m
 tools.plot.gpu_radiation`). `--only WORDS` runs the builds and then only the
 steps whose name contains one of the words (comma separated); `--profile NAME`
-builds with another cargo profile (default `ci`). One line per step: PASS or
+builds with another cargo profile (default `ci`); `--binary PATH` runs a foehn
+built elsewhere instead of building one. One line per step: PASS or
 FAIL with the numbers; the output of each step is kept in
 target/gpu-radiation/NN-step.log. The last line says whether every step passed;
 the exit status is 0 only then. It writes only below target/.
@@ -237,7 +238,12 @@ def main():
                        sweep.exit_ok("R10 holds"), always=True)
     sweep.step("python modules h5py, numpy", [sys.executable, "-c", "import h5py, numpy"],
                sweep.exit_ok("present"), always=True)
-    if not sweep.step("build foehn" + ("" if cpu_only else " with cuda"),
+    given = sys.argv[sys.argv.index("--binary") + 1] if "--binary" in sys.argv else None
+    if given:
+        binary = Path(given).resolve()
+        if not sweep.step("foehn given", [str(binary), "--version"], sweep.exit_ok(str(binary)), always=True):
+            return sweep.finish(side)
+    elif not sweep.step("build foehn" + ("" if cpu_only else " with cuda"),
                       ["cargo", "build", "--locked", "--profile", profile_name, "-p", "foehncraft-cli", *feats],
                       sweep.exit_ok(f"{binary.relative_to(REPO) if binary.is_relative_to(REPO) else binary}"),
                       always=True):
