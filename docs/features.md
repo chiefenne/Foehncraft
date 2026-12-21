@@ -845,8 +845,15 @@ validated range, one mesh only, …) in its report and its JSON result.
   the cells that hold sources, and the source rows are scattered to those
   cells: 44 to 79 % fewer copies per step, results bit for bit the same;
   the run-time table shows the time of the parcel passes (2 to 55 % of a
-  CPU run). Tracking, evaporation, breakup and collisions on the device
-  are the next part ([gallery 451](gallery/benchmarks.md#gpu-g8)).
+  CPU run) ([gallery 451](gallery/benchmarks.md#gpu-g8)). Second part:
+  the parcels of sprays with sphere drag and heat exchange (no
+  evaporation, breakup, dispersion, wet solids or datums) are tracked by
+  a single-source kernel that runs as an entry of the flow device, with
+  the bits of the host tracker; no gas field comes to the host for their
+  passes, a one-way step builds no host state (288k-cell jet: 109 to 73
+  copied fields per step). Other sprays, and parcels the kernel gives
+  back, keep the host tracker; not run on a GPU yet
+  ([gallery 455](gallery/benchmarks.md#gpu-g8-parcels)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched

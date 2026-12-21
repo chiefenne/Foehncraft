@@ -2176,9 +2176,11 @@ Found in GPU plan G8, second part (the parcels on the flow device, #455):
   caller).
 - **Count the seconds of a copy, not of the work before it.** A timer
   started before the kernel launch booked the tracking itself as a host
-  transfer (15 % of the run where the copy was 0.2 %).
+  transfer (15 % of the run where the copies were under 1 %).
 - **Fewer fields is not always fewer numbers.** The packed results of the
   parcels (28 numbers and 11 per exchange record) replace the 14 gas
   fields of a pass. On a mesh of a few thousand cells with hundreds of
-  parcels that is about as many numbers as before; on a mesh a GPU is used
-  for it is a small part. Say which, with the mesh size.
+  parcels that is about as many numbers as before (sized by the parcel
+  with the most records it was more: 98 to 108 fields per step); on a
+  mesh a GPU is used for it is a small part. Say which, with the mesh
+  size.
