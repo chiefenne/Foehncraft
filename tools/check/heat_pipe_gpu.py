@@ -11,8 +11,8 @@ that docs/interfaces.md lists the codes as diag.rs has them, and then asks
 foehn for the GPU: the heat pipe cases and the porous cases of one
 temperature or without the energy equation must pass every case check and
 reach the device (on a machine without a GPU it then says that libcuda was
-not found), while a store whose matrix has a temperature of its own must
-still be refused with POR002 (stage PM5 of the porous plan). The steps of `--gpu` then run against themselves with the CPU
+not found), and so must a store whose matrix has a temperature of its own
+(accepted since GPU plan G9, checked by tools/check/gpu_niche_g9.py). The steps of `--gpu` then run against themselves with the CPU
 in place of the GPU (every difference must be 0), so their judges are
 checked on a machine without a GPU too.
 
@@ -177,14 +177,6 @@ def reaches_device(status, out, err):
     return True, "case accepted; the device says: " + text[:70]
 
 
-def refused_por002(status, out, err):
-    """The store with a matrix of its own temperature stays refused (PM5)."""
-    found = diagnostics(out)
-    hit = [m for c, m in found if c == "POR002"]
-    ok = status != 0 and bool(hit) and "matrix" in hit[0]
-    return ok, ("POR002: " + hit[0][:100]) if hit else (found[0][1][:110] if found else last_line(err or out))
-
-
 # --- the CPU and the GPU run of a case ----------------------------------------------------------
 
 def place(data, path):
@@ -323,9 +315,9 @@ def main():
         for case, what in GPU_CASES:
             step(f"accepted on cuda: {what}", [FOEHN, "--json", "flow", f"{CASES}/{case}.toml", "--out",
                                                str(WORK / "accepted" / case), "--backend", "cuda"], reaches_device)
-        step("refused on cuda: two-temperature store",
+        step("accepted on cuda: two-temperature store",
              [FOEHN, "--json", "flow", f"{CASES}/porous_storage_charge.toml", "--out", str(WORK / "refused"), "--backend",
-              "cuda"], refused_por002)
+              "cuda"], reaches_device)
         for case, what in GPU_CASES[:2]:
             step(f"self check of the GPU judge: {what}", *on_device(case, f"self/{case}", "cpu"))
         step("case sets", [sys.executable, "-m", "tools.check.ci_cases", "--check"],

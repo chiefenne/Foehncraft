@@ -646,8 +646,9 @@ fn boiling_limit_from_the_wall_superheat() {
 /// porous terms and the interface rows go through the device as host
 /// vectors, the same code on every device. A build without the `cuda`
 /// feature refuses at the device, not with POR002; a build with it on a
-/// machine with a GPU runs. A matrix with a temperature of its own stays
-/// refused (POR002, stage PM5 of the porous plan).
+/// machine with a GPU runs. A matrix with a temperature of its own passes
+/// too since GPU plan G9 (its extended system is solved on the host from
+/// the device's buffers).
 #[test]
 fn heat_pipe_is_not_refused_on_the_gpu() {
     let on_gpu = |t: String, name: &str| {
@@ -669,7 +670,8 @@ fn heat_pipe_is_not_refused_on_the_gpu() {
     let store = std::fs::read_to_string(cases().join("porous_storage_charge.toml"))
         .unwrap()
         .replace("\r\n", "\n");
-    let e = on_gpu(store, "gpu_store").expect_err("a matrix of its own temperature");
-    assert_eq!(diag::of_error(&e).code.to_string(), "POR002", "{e:#}");
-    assert!(format!("{e:#}").contains("matrix"), "{e:#}");
+    if let Err(e) = on_gpu(store, "gpu_store") {
+        assert_ne!(diag::of_error(&e).code.to_string(), "POR002", "{e:#}");
+        assert!(format!("{e:#}").to_lowercase().contains("cuda"), "{e:#}");
+    }
 }

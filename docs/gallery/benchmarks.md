@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 438 | [The all-speed density refresh on the device](#gpu-g1c) | GPU plan G1c | boundary temperature and Mach test of the face density on the device, pressure once per refresh, shock coefficients added on the device: 7 to 31 % fewer copies, results bit for bit the same |
 | 440 | [The all-speed total-energy source on the device](#gpu-g1d) | GPU plan G1d | kinetic energy, its reconstruction, viscous work and their sum per cell as one kernel entry: 3 to 30 % fewer copies, results bit for bit the same |
 | 442 | [The energy assembly on the device](#gpu-g2) | GPU plan G2 | ṁ c_p and μ c_p as device products, the face conductivity kept on the device: 5 to 51 % fewer copies, results bit for bit the same |
+| 444 | [A porous matrix of its own temperature and turned periodic pairs on the GPU](#gpu-g9) | GPU plan G9 | two refusals lifted (POR002, BC030): both run as hybrids, the host solve reads its rows from the device |
 | 447 | [Coupled radiation on the device](#gpu-g5) | GPU plan G5 | the Monte Carlo bundles of every radiation call of a flow on the GPU of the flow, scattering particles included; `[radiation] device`, `result.json` `radiation.device`; results bit for bit the same |
 | 446 | [Moving meshes on the device: the all-speed terms and no kernel reload](#gpu-g3) | GPU plan G3 | the all-speed device path on a deforming mesh with the relative flux formed on the device, the kernel module loaded once per run: 8 to 59 % fewer copies on moving meshes, results bit for bit the same |
 | 449 | [The LES add-ons on the device](#gpu-g6) | GPU plan G6 | hybrid length and blend, synthetic inflow and wall model as kernel entries, the thermal wall model by gather and scatter: wall model 50.5 to 29.6 fields per step, shielded σ 112.4 to 42.2, results bit for bit the same |
@@ -727,6 +728,51 @@ loop of the assembly.
 | Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only all-speed,energy`: all 34 steps passed, before (`--binary` of main ab2ecbf) and after; test `host_transfers.rs::energy_assembly_stays_on_the_device` (cavity, 20 iterations: the energy module copies 11.2 cell fields per iteration, about 30 before, bound 12; all files 41.9, 62.8 before) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-20). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only all-speed,energy` |
 | GPU run | RTX 2080 (gryz01) against the CPU of the same machine, same card before and after, 2026-12-21, `python3 tools/check/gpu_before_after.py --before 07b1372~1 --only all-speed,energy`: both sweeps 46 of 46 steps, all 18 steps passed. The 262k all-speed cavity 2.73x to 2.80x, copies 13.8 to 10.1 % of the run (57.7 to 36.7 cell fields per iteration); the 246k transient case 1.73x to 1.77x (15.3 to 13.5 %); Sajben diffuser 6.32x to 6.43x (7.6 to 6.1 %); sound burst 2.56x to 2.63x; natural convection 3.41x to 3.48x (45.0 to 22.9 fields per iteration); wedge 1.06x to 1.09x; CHT, IF97 and the hydrogen-air tube copy as before |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of the G1d build) |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+<a id="gpu-g9"></a>
+## 444. A porous matrix of its own temperature and turned periodic pairs on the GPU
+
+<img src="../figures/gallery/gpu_g9_host_copies.png" alt="Cell fields copied between device and host per outer iteration, by the source file that asks: Schumann bed 93.7, honeycomb store 97.6, moist sugar bed 217.3 (porous matrix of its own temperature), Taylor-Couette sector 19.8 and drum sector 19.7 (turned periodic pairs)" width="800" height="415">
+
+Two models were refused on a GPU backend although their code is the code
+of every device (GPU plan G9, the niche refusals of the
+[coverage audit](../verification/status.md)):
+
+- **A porous matrix with a temperature of its own** (stages PM2/PM3 of
+  the porous plan, was POR002 with a GPU backend). The device assembles the
+  gas rows of the energy equation as for any case; the matrix rows are
+  added to them and the extended system is solved with BiCGStab on the
+  host, reading the matrix values, the right-hand side, the diagonal and
+  the gas temperature from the device and writing the gas temperature
+  back.
+- **Turned periodic pairs**, the sides of a sector (D29, was BC030 with a
+  GPU backend). The face kernels that turn the neighbour's velocity, its
+  gradient and the pressure gradient into the frame of the face are
+  device kernels already; the three velocity components are solved in one
+  system on the host from the momentum rows on the device, and the
+  velocity goes back.
+
+G9 lifts both refusals; they run on one rank as hybrids. The chart shows
+what that costs in copies, from the CPU dry run (the copies are booked by
+source file as on a GPU, [431](#gpu-sweep)): the extended system of the
+porous matrix (`porous_energy.rs`) copies about 8 to 9 cell fields per
+outer iteration and the turned momentum solve (`simplec.rs`) about 20. In
+the porous cases most of the copies are not G9's own: the energy assembly
+keeps its host loop with porous regions (`scalar.rs`, see
+[442](#gpu-g2)) and the porous sink of the flow goes through the host once
+per outer iteration (`porous.rs`, heat pipe stage HP9). On the RTX 4000 the 70k-cell 3D store ran 2.86x
+and a 49k-cell sector 1.68x faster than the CPU; small cases are slower; the porous assembly and sink on
+the device would be the next step if a large two-temperature case needs
+it. Ranks stay refused for both (PM5, G10).
+
+| | |
+|---|---|
+| Cases | `porous_schumann`, `porous_storage_charge`, `porous_sugar_batch_bed` (two temperatures), `taylor_couette_sector`, `rotating_drum_sector` (turned pairs, level 1 of their sweep) ([recipe 444](../recipes/gpu.md#gpu-g9-check)) |
+| Check | `python3 tools/check/gpu_niche_g9.py`: the seven cases of the check reach the device on the `cuda` backend (no case code), the judges of the GPU steps run CPU against CPU with difference 0, tests `periodic.rs::turned_pair_is_not_refused_on_the_gpu` and `heat_pipe.rs::heat_pipe_is_not_refused_on_the_gpu` (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21) |
+| GPU run | Quadro RTX 4000 (gryz01) against the CPU of the same machine, 2026-12-21, `python3 tools/check/gpu_niche_g9.py --gpu`: Taylor-Couette sector 5e-12 of the range, drum sector 9e-13, Schumann bed 1e-10; 49k-cell sector, 200 iterations, 40.5 s CPU / 24.1 s GPU (1.68x, fields 5e-5); 70k-cell 3D store, 20 steps, 81.2 s / 28.4 s (2.86x, 2e-13). The honeycomb store and the sugar bed differ in the velocity by 0.4 and 0.7 of its range, as much as two CPU runs whose time step is one bit apart (0.42 and 0.53): their clear-gas flow is unconverged within the outer iterations of a step; they are judged on the two temperatures against five times that noise floor. Small cases are slower on the GPU (Schumann, 100 cells: 2.9 s CPU, 80 s GPU) |
+| Chart | `python3 -m tools.plot.gpu_niche_g9 OUT RUN_DIR ...` (the run folders of the five cases on the CPU) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
 
