@@ -2252,6 +2252,38 @@ Found in GPU plan G8, stage 2 (turbulent dispersion in the parcel kernel, #460):
   ran on the same four cores; alone it was 1.2 times. Never quote a time
   taken beside another job.
 
+Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #@@N@@):
+
+- **A kernel item that runs out of room goes on, it does not start
+  again.** Stages 1 and 2 gave a parcel that needed more exchange
+  records than its launch had room for a second launch from its start
+  with four times the room. With evaporating drops (several sub-steps
+  per cell) that was a fifth of the work twice, and room for 19 of 20
+  parcels was three times what a pass filled: the CPU run of the ECN
+  chamber took 40 % longer in its parcel passes and copied twice the
+  fields. Now the kernel returns the parcel as it stood at the start of
+  the sub-step that found no room, with the few numbers a later launch
+  needs to continue (time left, the walk's tetrahedron, the sums so
+  far); room for three of four parcels is enough. A restart is only
+  right when the item's work is small against the launch.
+- **Check what a default switches on before saying what a kernel
+  covers.** The film of an evaporating drop is `one-third` by default,
+  with the carrier gases of `[species]`. A first kernel without the
+  film rule covered no case of the catalogue; the test with the film
+  off passed all the same.
+- **A host step that reads the whole field decides the copies, not the
+  kernel.** With every parcel on the device the saturation limiter
+  (D253) still needs temperature, vapour and face fluxes of the whole
+  mesh on the host. Skipping the host gas because "no parcel came back"
+  changed the vapour of two cases (the limiter was silently off): give
+  such a step exactly the fields it reads, and compare the cases that
+  use it bit for bit.
+- **Count packed items against the mesh they replace.** On a 2000-cell
+  case with 1600 parcels, 15 numbers per sub-step and parcel are more
+  than the 14 gas fields the host tracker fetched: the copies of the
+  small cases rise while those of the 162k mesh fall. Quote both, with
+  the cell and parcel counts.
+
 <a id="cavitation-runs"></a>
 ## Cavitation runs: the sheet onset and the cavity pressure
 
