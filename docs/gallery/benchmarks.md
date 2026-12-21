@@ -759,8 +759,8 @@ outer iteration and the turned momentum solve (`simplec.rs`) about 20. In
 the porous cases most of the copies are not G9's own: the energy assembly
 keeps its host loop with porous regions (`scalar.rs`, see
 [442](#gpu-g2)) and the porous sink of the flow goes through the host once
-per outer iteration (`porous.rs`, heat pipe stage HP9). Expect a GPU to
-pay for these cases only on large meshes; the porous assembly and sink on
+per outer iteration (`porous.rs`, heat pipe stage HP9). On the RTX 4000 the 70k-cell 3D store ran 2.86x
+and a 49k-cell sector 1.68x faster than the CPU; small cases are slower; the porous assembly and sink on
 the device would be the next step if a large two-temperature case needs
 it. Ranks stay refused for both (PM5, G10).
 
@@ -768,7 +768,7 @@ it. Ranks stay refused for both (PM5, G10).
 |---|---|
 | Cases | `porous_schumann`, `porous_storage_charge`, `porous_sugar_batch_bed` (two temperatures), `taylor_couette_sector`, `rotating_drum_sector` (turned pairs, level 1 of their sweep) ([recipe 444](../recipes/gpu.md#gpu-g9-check)) |
 | Check | `python3 tools/check/gpu_niche_g9.py`: the seven cases of the check reach the device on the `cuda` backend (no case code), the judges of the GPU steps run CPU against CPU with difference 0, tests `periodic.rs::turned_pair_is_not_refused_on_the_gpu` and `heat_pipe.rs::heat_pipe_is_not_refused_on_the_gpu` (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21) |
-| GPU run | not yet: `python3 tools/check/gpu_niche_g9.py --gpu` compares the five cases on the CPU and the GPU (every cell field within 1e-3 of its range) and times a 49k-cell sector and the 70k-cell 3D store |
+| GPU run | Quadro RTX 4000 (gryz01) against the CPU of the same machine, 2026-12-21, `python3 tools/check/gpu_niche_g9.py --gpu`: Taylor-Couette sector 5e-12 of the range, drum sector 9e-13, Schumann bed 1e-10; 49k-cell sector, 200 iterations, 40.5 s CPU / 24.1 s GPU (1.68x, fields 5e-5); 70k-cell 3D store, 20 steps, 81.2 s / 28.4 s (2.86x, 2e-13). The honeycomb store and the sugar bed differ in the velocity by 0.4 and 0.7 of its range, as much as two CPU runs whose time step is one bit apart (0.42 and 0.53): their clear-gas flow is unconverged within the outer iterations of a step; they are judged on the two temperatures against five times that noise floor. Small cases are slower on the GPU (Schumann, 100 cells: 2.9 s CPU, 80 s GPU) |
 | Chart | `python3 -m tools.plot.gpu_niche_g9 OUT RUN_DIR ...` (the run folders of the five cases on the CPU) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

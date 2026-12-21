@@ -28,7 +28,9 @@ and foehn with the `cuda` feature (installing Rust where there is none, as on
 Colab), runs every case of `GPU_CASES` on the CPU and on the GPU
 (`tools/check/gpu_same.py`; every cell field must agree to `GPU_LIMIT` of its
 range: the GPU keeps its block sums, so the runs agree to rounding, not bit
-for bit), and times two larger cases (`TIMED`, a set number of iterations:
+for bit; a case of `SENSITIVE`, whose flow is unconverged, against
+`NOISE_FACTOR` times the difference of two CPU runs one input bit apart),
+and times two larger cases (`TIMED`, a set number of iterations:
 the seconds of both runs are printed, not judged).
 
 One line per step: PASS or FAIL, the numbers that matter and the seconds.
@@ -73,6 +75,22 @@ GPU_CASES = (
     ("taylor_couette_sector", "Taylor-Couette sector, turned pair", ONE_LEVEL),
     ("rotating_drum_sector", "drum sector to the axis, turned pair", ONE_LEVEL),
 )
+
+# transient porous cases whose clear-gas flow is unconverged within its
+# outer iterations (the plenum swirl of the store, a features.toml gap; the
+# sugar bed's plenum and freeboard): two CPU runs with the time step one bit
+# apart differ in the velocity by 0.42 (store) and 0.53 (sugar bed) of its
+# range and in the species of the sugar bed by more than their range, as
+# much as CPU and GPU. Those runs are judged on the two temperatures, which
+# G9 solves (CPU noise 7e-4 and 4e-3 of the range), against NOISE_FACTOR
+# times their noise floor; the input that is bumped (as gpu_sweep.py, G0)
+SENSITIVE = {
+    "porous_storage_charge": "time.time_step",
+    "porous_sugar_batch_bed": "time.time_step",
+}
+JUDGED = ("temperature", "matrix_temperature")
+# a GPU difference up to this many times the noise floor is rounding
+NOISE_FACTOR = 5.0
 
 # (case, what, settings): larger meshes for the seconds, a set number of
 # iterations or steps (gpu_same --timing: a run counts when it wrote its
@@ -200,6 +218,33 @@ def reaches_device(status, out, err):
 
 # --- the CPU and the GPU run of a case ----------------------------------------------------------
 
+def noise_floor(case, folder, settings):
+    """The largest field difference of two CPU runs of a sensitive case with
+    its SENSITIVE input one bit larger in the second (`gpu_same` measures)."""
+    import math
+    import tomllib
+
+    sys.path.insert(0, str(REPO))
+    from tools.check.gpu_same import fields, largest
+
+    key = SENSITIVE[case]
+    value = tomllib.loads((REPO / CASES / f"{case}.toml").read_text())
+    for part in key.split("."):
+        value = value[part]
+    out = WORK / folder / "noise"
+    command = [FOEHN, "flow", f"{CASES}/{case}.toml", "--out", str(out), "--backend", "cpu", "--ranks", "1",
+               "--set", f"{key}={math.nextafter(float(value), math.inf)!r}"]
+    for change in settings:
+        command += ["--set", change]
+    subprocess.run(command, cwd=REPO, capture_output=True, text=True, check=False)
+    return largest(only(fields(WORK / folder / "cpu")), only(fields(out)))[0]
+
+
+def only(f):
+    """The fields of JUDGED."""
+    return {k: v for k, v in f.items() if k in JUDGED}
+
+
 def on_device(case, folder, backend, settings=(), timing=False):
     """A step that runs a case on the CPU and on `backend` (`gpu_same`)."""
     command = [sys.executable, "-m", "tools.check.gpu_same", FOEHN, f"{CASES}/{case}.toml", str(WORK / folder),
@@ -213,7 +258,7 @@ def on_device(case, folder, backend, settings=(), timing=False):
         if flow["failures"] and not timing:
             return False, f"{backend} run: {str(flow['failures'][0])[:90]}"
         d = float(re.search(r"largest difference (\S+) of the range \(([^)]*)\)", note).group(1))
-        field = re.search(r"of the range \(([^)]*)\)", note).group(1)
+        field = field_all = re.search(r"of the range \(([^)]*)\)", note).group(1)
         cpu, dev = re.search(r"cpu (\S+) s, \w+ (\S+) s", note).groups()
         what = f"fields {d:.0e} ({field}); cpu {cpu} s, {backend} {dev} s"
         if backend == "cpu":
@@ -222,6 +267,15 @@ def on_device(case, folder, backend, settings=(), timing=False):
         if timing:
             speed = float(cpu) / max(float(dev), 1e-9)
             return d <= GPU_LIMIT, what + f" ({speed:.2f}x)"
+        if case in SENSITIVE:
+            sys.path.insert(0, str(REPO))
+            from tools.check.gpu_same import fields, largest
+
+            t, field = largest(only(fields(WORK / folder / "cpu")), only(fields(WORK / folder / backend)))
+            noise = noise_floor(case, folder, settings)
+            return t <= max(GPU_LIMIT, NOISE_FACTOR * noise), (
+                f"{field} {t:.0e}, noise floor {noise:.0e} ({t / noise if noise > 0 else float('inf'):.1f}x); "
+                f"all fields {d:.0e} ({field_all}); cpu {cpu} s, {backend} {dev} s")
         return d <= GPU_LIMIT, what
 
     return command, judge

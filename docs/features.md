@@ -861,7 +861,8 @@ validated range, one mesh only, …) in its report and its JSON result.
   pairs (the sides of a sector, was BC030) run on a GPU backend as
   hybrids: the device assembles the rows, the extended gas and matrix
   system or the coupled momentum system of the pair is solved on the host
-  and the solution goes back each outer iteration. Not yet run on a GPU
+  and the solution goes back each outer iteration. Quadro RTX 4000: a
+  70k-cell store 2.86x, a 49k-cell sector 1.68x, fields within rounding
   ([gallery 444](gallery/benchmarks.md#gpu-g9)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
