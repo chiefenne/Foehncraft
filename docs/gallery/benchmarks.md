@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 438 | [The all-speed density refresh on the device](#gpu-g1c) | GPU plan G1c | boundary temperature and Mach test of the face density on the device, pressure once per refresh, shock coefficients added on the device: 7 to 31 % fewer copies, results bit for bit the same |
 | 440 | [The all-speed total-energy source on the device](#gpu-g1d) | GPU plan G1d | kinetic energy, its reconstruction, viscous work and their sum per cell as one kernel entry: 3 to 30 % fewer copies, results bit for bit the same |
 | 442 | [The energy assembly on the device](#gpu-g2) | GPU plan G2 | ṁ c_p and μ c_p as device products, the face conductivity kept on the device: 5 to 51 % fewer copies, results bit for bit the same |
+| 447 | [Coupled radiation on the device](#gpu-g5) | GPU plan G5 | the Monte Carlo bundles of every radiation call of a flow on the GPU of the flow, scattering particles included; `[radiation] device`, `result.json` `radiation.device`; results bit for bit the same |
 | 446 | [Moving meshes on the device: the all-speed terms and no kernel reload](#gpu-g3) | GPU plan G3 | the all-speed device path on a deforming mesh with the relative flux formed on the device, the kernel module loaded once per run: 8 to 59 % fewer copies on moving meshes, results bit for bit the same |
 | 449 | [The LES add-ons on the device](#gpu-g6) | GPU plan G6 | hybrid length and blend, synthetic inflow and wall model as kernel entries, the thermal wall model by gather and scatter: wall model 50.5 to 29.6 fields per step, shielded σ 112.4 to 42.2, results bit for bit the same |
 | 445 | [The chemistry of the cells on the GPU: a pressure and a forcing per cell](#gpu-g7) | GPU plan G7 | the stiff reactor of the all-speed form and balanced splitting run on the GPU (CMP001 and CHM003 lifted), one kernel body with the CPU; the flamelet table stays on the host by measurement |
@@ -729,6 +730,67 @@ loop of the assembly.
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
 
+<a id="gpu-g5"></a>
+## 447. Coupled radiation on the device
+
+<img src="../figures/gallery/gpu_g5_radiation_calls.png" alt="Bar chart of the time of the radiation calls per bundle for seven cases, each with the bundles on the CPU threads and on the device data path (dry run on the CPU threads): concentric pipes 2.9 against 2.6 microseconds, WSGG flue gas 9.1 against 8.6, FSCK duct 6.4 against 4.8, honeycomb march 2.4 against 2.3, walls of the mesh 12.2 against 9.6, local WSGG 15.6 against 12.3, scattering fog 3.7 against 3.5; the host part of a call on the device is a short orange piece of 4 to 15 percent, the megabytes copied per call 2 to 42 up and 0 to 13 down" width="1000" height="594">
+
+Radiation is a large cost of a run once it is on (83 to 96 % of the five
+shortened steady runs below, with a call of 100 000 or 200 000 bundles
+every 10 iterations),
+and until now a GPU run did not help: the Monte Carlo transport had a GPU
+entry ([259](radiation.md#furnace)), but only for single radiation
+calls. Inside a flow the bundles moved on the CPU threads beside the GPU
+flow, and a device refused a cloud that scatters.
+
+With `[run] backend = "cuda"` or `"hip"` the radiation coupling now keeps
+one device for its radiation mesh (GPU plan G5): the walk mesh is uploaded
+once, and every call lends the device to its bundles — a grey gas, each
+grey gas of the weighted sum of grey gases, each g point of an FSCK or SLW
+table, in a conjugate case or on the flow's own mesh. The scattering
+coefficient and the asymmetry factor of a particle cloud are part of the
+argument block of the transport kernel, so the fog droplets
+([407z](fog.md#fog-optics)) scatter on the device as on the threads.
+
+```toml
+[run]
+backend = "cuda"
+
+[radiation]
+regions = ["fluid"]
+device = "auto"        # the default: the GPU of the flow; "cpu": the CPU threads beside it;
+                       # "cpu-device-path": the data path of the GPU on the CPU threads
+```
+
+A call emits its bundles on the host (emitters, positions and directions
+from the scrambled Sobol points), sends them to the device as flat records
+of 23 words, and reads the integer tallies back. The tallies are whole
+numbers of quanta, added with integer atomics, so their sums do not depend
+on the order: a run gives **the same bits** wherever its bundles moved.
+`result.json` → `radiation.device` names the device and books its
+launches, its seconds and the bytes copied to and from it; the rest of
+`radiation.seconds` is the host part of the calls.
+
+The chart is the dry run of the check on the CPU (`cpu-device-path`: the
+same records and tallies, the kernel body on the CPU threads). Seven
+cases, each run twice, give the same bits in every cell field, the same
+iterations and the same wall powers. The host part of a call is 4 to 15 %
+(32 % in the honeycomb march with its small calls), which is the part a
+GPU cannot shorten yet: emitting the bundles on the device is the next
+step. The data path alone is 6 to 33 % faster than the thread path on
+the CPU (records sorted by emitter). What the GPU gains is measured by the
+same command on a machine with a GPU; no GPU number is in this entry yet.
+
+Not on the device: ranks (the coupling runs on one rank), the emission of
+the bundles, the set-up of a call (emitters, the mixtures of a local WSGG
+gas, the table look-ups) and the energy rows the call feeds.
+
+| | |
+|---|---|
+| Cases | `cht_concentric_pipes_radiation_periodic` (grey walls, periodic wrap), `cht_flue_gas_channel_wsgg` (WSGG), `cht_flue_gas_duct_fsck` (FSCK table), `cht_honeycomb_channel_radiation` (controlled bundles, transient march), `radiation_flue_gas_channel_walls` (walls of the mesh), `radiation_staged_channel_local_wsgg` (local WSGG with species), `fog_optics_duct` (scattering fog); shortened to 60 to 200 iterations or 20 steps |
+| Check | `python3 tools/check/gpu_radiation.py --cpu-only --no-sizes`: all steps passed, 7 of 7 cases the same bits (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21); tests `radiation_device.rs` (concentric pipes and WSGG channel: the report of the run on the device path equals that on the threads, the book counts every bundle), `fog.rs::fog_scatters_on_the_device_path`, `scattering.rs::a_device_scatters_as_the_threads`; the PTX module builds with the scattering arguments and passes the R10 check |
+| GPU run | not yet: `python3 tools/check/gpu_radiation.py` on a machine with an NVIDIA GPU ([recipe 447](../recipes/gpu.md#gpu-g5-check)) |
+| Chart | `python3 -m tools.plot.gpu_radiation docs/figures/gallery target/gpu-radiation/radiation_summary.json` |
 <a id="gpu-g3"></a>
 ## 446. Moving meshes on the device: the all-speed terms and no kernel reload
 

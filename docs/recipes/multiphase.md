@@ -14,6 +14,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 407c | [Let a liquid cavitate (two-fluid model)](#two-fluid-cavitation) |
 | 407m | [Cavitate a venturi and compare the void with X-ray data](#two-fluid-cavitation-venturi) |
 | 407n | [Cavitate liquid nitrogen, and keep dense vapour clouds running](#two-fluid-cavitation-cryogen) |
+| 454 | [Cavitate liquid hydrogen, and set up a cryogenic cavity run](#two-fluid-cavitation-thermal) |
 
 ---
 
@@ -460,9 +461,9 @@ Pressures are absolute (case format 0.7): the vapour pressure is compared with t
 
 **4. Read the results.** Cell fields `vapour_fraction`, `bubble_number` (1/m³), `bubble_diameter` (m), `mass_transfer` (kg/(m³ s), positive where vapour is made) and `pressure_above_vapour` (Pa, p − p_v, negative where the liquid is in tension). `cavitation.csv` per step: `vapour_volume`, `vaporised` and `condensed` (kg/s) and their sums (kg), `pressure_above_vapour_min`, `bubbles`, `bubble_diameter_max`, `number_substeps`. The heat columns of `two_fluid.csv` include the latent heat.
 
-**5. What it leaves out.** Surface tension and viscosity in the growth speed (bubbles of micrometres in kPa of tension are right, the incubation of tiny nuclei is not), coalescence and shear break-up of the bubbles, cryogenic liquids (CV2b), rotating zones, ranks and the GPU. Sheet cavities with up to 99 % vapour per cell need the blending (recipe 407m).
+**7. What it leaves out.** Surface tension and viscosity in the growth speed (bubbles of micrometres in kPa of tension are right, the incubation of tiny nuclei is not), coalescence and shear break-up of the bubbles, cryogenic liquids (CV2b), rotating zones, ranks and the GPU. Sheet cavities with up to 99 % vapour per cell need the blending (recipe 407m).
 
-**6. Check it on your machine.** `python3 tools/check/two_fluid_cavitation.py` builds, runs the tests and the cases, compares old two-fluid cases and draws the pictures, one line per step (`--quick`: without the orifice runs, about a minute after the build).
+**8. Check it on your machine.** `python3 tools/check/two_fluid_cavitation.py` builds, runs the tests and the cases, compares old two-fluid cases and draws the pictures, one line per step (`--quick`: without the orifice runs, about a minute after the build).
 
 <a id="two-fluid-cavitation-venturi"></a>
 ## 407m. Cavitate a venturi and compare the void with X-ray data
@@ -545,3 +546,49 @@ The ogive case takes 10 µm too: with 0.1 mm the vapour of its sheet ran away at
 **5. What it leaves out.** Surface tension and viscosity in the growth speed (bubbles of micrometres in kPa of tension are right, the incubation of tiny nuclei is not), coalescence and shear break-up of the bubbles, cryogenic liquids (CV2), sheet cavities above about 90 % vapour, rotating zones, ranks and the GPU.
 
 **6. Check it on your machine.** `python3 tools/check/two_fluid_cavitation.py` builds, runs the tests and the cases, compares old two-fluid cases and draws the pictures, one line per step (`--quick`: without the orifice runs, about a minute after the build).
+
+<a id="two-fluid-cavitation-thermal"></a>
+## 454. Cavitate liquid hydrogen, and set up a cryogenic cavity run
+
+Recipe 407n runs liquid nitrogen past Hord's ogive. `two_fluid_cavitation_hord_ogive_hydrogen.toml` (step 36, CV3) runs liquid parahydrogen past the same body (Hord's run 349B), and the nitrogen case now runs all three of Hord's nitrogen runs. This recipe is about what changes from one cryogen or one run to the next.
+
+**1. The liquid's own properties.** The library gives the cavitation its saturation line (`vapour_pressure = { liquid = "parahydrogen" }`, `density = "saturated"`); the liquid's density, viscosity, heat capacity and conductivity, and the vapour's heat capacity and conductivity, are constants of the case. Take them from the saturated liquid and vapour at the inflow temperature (NIST WebBook):
+
+```toml
+[fluid]
+density = 69.578                  # saturated parahydrogen at 21.33 K
+viscosity = 1.2385e-5
+
+[two_fluid]
+surface_tension = 0.0017592
+
+[two_fluid.energy]
+liquid_specific_heat = 10399.0
+liquid_conductivity = 0.1012
+initial_temperature = 21.33
+inflow_temperature = { inlet = 21.33 }
+
+[two_fluid.energy.phase.vapour]
+specific_heat = 12513.0
+conductivity = 0.017962
+density = "saturated"
+```
+
+**2. Scale the start and the step with the speed.** Hydrogen flows at 63.9 m/s where nitrogen flows at 23.5 m/s, so the ramp of the inlet (3 ms in nitrogen), the time step (1 µs) and the run are scaled by 23.5/63.9: the start over 1.1 ms, `end_time = 2.22e-3`. Steps of 0.37 µs diverged at the first steps of the sheet (1.08 ms); the case takes 0.185 µs. Give the end as `end_time`, not as a number of steps: a `[[schedule]]` entry or a restart time lands a step on its time and adds a step.
+
+**3. Relax the momentum once the sheet forms.** The first steps of the sheet are the hardest of the run: vapour fills cells within a few steps next to the steep pressure rise of the nose. Without help the outer iterations of such a step stall at their cap and the next one diverges (312B at 5.78 ms, 312C at 2.79 ms, hydrogen at an outlet of 226 kPa at 1.04 ms, the mesh twice as fine at 2.89 ms even with half the step). Both cases switch on a momentum relaxation just before the sheet forms:
+
+```toml
+[[schedule]]
+at_time = 2.5e-3                  # nitrogen; 0.9e-3 in hydrogen
+set = { solver.momentum.relaxation = 0.85 }
+```
+
+From the start it would cost 2.5 times the outer iterations while the flow is still gentle (a fixed 0.7 took every step to the cap of 10 outer iterations, three times the cost); in the cavity it costs none (6.5 outer iterations per step against 7.5 without it). 30 outer iterations or 500 pressure iterations did not help.
+
+**4. The outlet sets where the cavity closes, not the inlet pressure.** With the inlet velocity given, the inlet pressure follows the cavity pressure, which is the vapour pressure of the cooled liquid: lowering the outlet of 312C by 8 kPa lowered the inlet by 0.4 kPa and made the cavity 1 mm longer; in hydrogen 234 and 226 kPa at the outlet gave 198.7 and 198.3 kPa at the inlet. So the cavitation number of a run cannot be set to the report's through the outlet; the run's own K comes out of the gap between the free stream and the cavity, about 0.53 dynamic heads in nitrogen (Hord 0.55 to 0.58). Set the outlet to the report's last wall tap behind the cavity and read the inlet from the probe.
+
+**5. Other runs and the comparison.** `compare.py OUT --run 349B --from 0.00185` compares with the hydrogen run, `--run 312B` and `--run 312C` with the other nitrogen runs (the inlet velocity, temperature and outlet of each are in `NITROGEN_RUNS` of `tools/check/two_fluid_cavitation.py`). `python3 -m tools.plot.two_fluid ogive OUT_DIR OUT FROM RUN` draws the maps and the wall chart of any run (`two_fluid_hord_ogive_<run>.png`; 312D keeps the names without the run). A run continued from its `restart.h5` into the same folder keeps the times of its earlier fields in `series.json`, and `compare.py` reads them from there.
+
+**6. What it leaves out.** The thermal delay in nitrogen is about half of Hord's (gallery 454): the cell-mean liquid of the two-fluid model cools less than the thin layer at the cavity surface that gives the vapour its heat, and a mesh twice as fine changes the wall temperature by hundredths of a kelvin. Hord's hydrogen wall pressures under the cavity lie below the vapour pressure of his own wall temperatures; a model whose cavity sits at p_v(T_l) follows the temperatures, not those pressures. Check: `python3 tools/check/two_fluid_cavitation.py --cryogens` (312B, 312C and 349B, about two and a half hours on one core).
+

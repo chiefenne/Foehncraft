@@ -784,7 +784,7 @@ coefficient σ_p = Σ π r² Q_sca n scatters the Monte Carlo bundles after
 the Henyey-Greenstein phase function with the cell's asymmetry factor,
 and `result.json` gets `radiation.fog` (`model`, `scattering`,
 `absorption_max`, `scattering_max`, `asymmetry_mean`, `emitted`).
-Scattering runs on the CPU threads; a radiation `device` refuses it.
+The droplets scatter on the CPU threads and on a GPU alike (`[radiation] device`, GPU plan G5).
 
 | Key | Meaning |
 |---|---|

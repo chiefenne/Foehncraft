@@ -1770,12 +1770,15 @@ Gaps:
 - exact: [`slab_with_conduction_and_radiation_matches_the_exact_solution`](../../crates/foehncraft-flow/tests/cht_periodic.rs): RA1: grey slab κL = 1 with conduction, N = 0.1, black walls, with the cost control on (error 0.005, max_interval 100): heat flux −0.15 % and its radiative part at the hot wall +0.5 % from our own exact solution (exact radiative flux of 400 layers with Newton's method, foehncraft_radiation::exact::slab_conduction_radiation), 17 calls and 1·10⁵ bundles in all ([results](../gallery/radiation.md#radiation-honeycomb))
 - exact: [`exact_limits`](../../crates/foehncraft-radiation/src/exact.rs): the own slab solution in its exact limits: radiative equilibrium (N = 0) to 2·10⁻⁴ of the integral equation, the linear profile (N → ∞), conduction plus 1 − θ₂⁴ (τ → 0), Rosseland diffusion (τ = 200) to 2 %
 - consistency: [`cht_honeycomb_channel_radiation`](../../examples/cases/flow/cht_honeycomb_channel_radiation.toml): RA1: a honeycomb store quarter channel charged for 20 minutes (frozen-flow march), transparent air between ceramic walls, openings black at 1073 K and 300 K: the heat balance of every step closes to 10⁻¹², 248 radiation calls with 2.5 million bundles; against the same case on a fixed dense schedule (own reference, 193 times the bundles) the controlled run agrees to 1.3 K in the outlet air and 2.2 K in the ceramic, radiation itself moving them by up to 20 K and 25 K (passes in CI (set linux), not yet in the manual) ([results](../gallery/radiation.md#radiation-honeycomb))
+- contract (bitwise): [`cht_concentric_pipes_radiation_periodic`](../../examples/cases/flow/cht_concentric_pipes_radiation_periodic.toml), [`concentric_pipes_on_the_device_path_are_the_run_on_the_threads`](../../crates/foehncraft-flow/tests/radiation_device.rs): GPU plan G5: the coupling lends one device to every call ([radiation] device); with the CPU device data path (same argument block as the PTX entry) the run gives the bits of the run with the bundles on the threads, one launch per call; tools/check/gpu_radiation.py repeats it for seven coupled cases (grey, WSGG, FSCK table, transient honeycomb, local WSGG, fog) and on a GPU ([results](../gallery/benchmarks.md#gpu-g5))
+- contract (bitwise): [`cht_flue_gas_channel_wsgg`](../../examples/cases/flow/cht_flue_gas_channel_wsgg.toml), [`a_wsgg_gas_on_the_device_path_is_the_run_on_the_threads`](../../crates/foehncraft-flow/tests/radiation_device.rs): GPU plan G5: a WSGG flue gas on the device path gives the bits of the threads, one launch per grey gas and call
+- contract (diagnostics): [`the_reader_takes_the_device_key`](../../crates/foehncraft-flow/tests/radiation_device.rs): [radiation] device reads auto, cpu and cpu-device-path, refuses other names and is echoed only when it is not the default
 
 Gaps:
 
 - a case without solid regions radiates through radiation.single_fluid (BFB-3a)
 - grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)
-- one rank, CPU threads: the GPU transport is not wired into the coupling
+- one rank; with a GPU backend the bundles walk on the device ([radiation] device, GPU plan G5) but are still emitted and summed on the host, and no run of the coupling on GPU hardware is recorded yet (the maintainer's run of tools/check/gpu_radiation.py)
 - no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)
 - the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))
 - transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case
@@ -1820,7 +1823,7 @@ Gaps:
 - rank-correlated FSCK and SLW with one reference state: multi-scale FSCK (one g per bundle) and SLW-1 are not built yet
 - no comparison with the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify)
 - no soot, no scattering
-- one rank, CPU threads (as cht.radiation)
+- one rank; the bundles on the device as in cht.radiation (GPU plan G5)
 
 <a id="cht-turbulent"></a>
 
@@ -2948,11 +2951,12 @@ Gaps:
 - consistency: [`forward_scattering_transmits_more`](../../crates/foehncraft-radiation/tests/scattering.rs): forward scattering (g = 0.8) transmits more than isotropic and within 8 % of the isotropic slab of sigma (1 - g)
 - contract (bitwise): [`scattering_on_ranks_is_bitwise_one_rank`](../../crates/foehncraft-radiation/tests/scattering.rs): a scattering slab on 2, 3 and 4 ranks gives the bits of one rank
 - contract (bitwise): [`a_cloud_without_scattering_is_the_old_call`](../../crates/foehncraft-radiation/tests/scattering.rs): a cloud that only absorbs gives the bits of the same absorption in the gas; no particles, the old call
-- contract (diagnostics): [`a_device_refuses_scattering`](../../crates/foehncraft-radiation/tests/scattering.rs): a GPU device refuses a scattering cloud with an error instead of ignoring the scattering
+- contract (bitwise): [`a_device_scatters_as_the_threads`](../../crates/foehncraft-radiation/tests/scattering.rs): GPU plan G5: a scattering slab (isotropic and g = 0.8) through the device data path (argument block of the PTX entry radiation_transport with the scattering coefficient and the asymmetry factor) gives the bits of the CPU threads; the bytes up and down of the device book are exact
+- contract (bitwise): [`fog_scatters_on_the_device_path`](../../crates/foehncraft-flow/tests/fog.rs): GPU plan G5: the coupled fog box with scattering droplets and [radiation] device = "cpu-device-path" gives the bits of the run on the threads ([results](../gallery/benchmarks.md#gpu-g5))
 
 Gaps:
 
-- CPU threads only: the GPU bundle transport does not scatter yet
+- on a device the bits of the threads are checked through the CPU device data path; no run on GPU hardware yet (the maintainer's run of tools/check/gpu_radiation.py)
 - grey particles: one absorption and scattering coefficient per cell for all grey gases
 - anisotropic scattering checked against the scaled isotropic slab only (no exact anisotropic reference)
 
