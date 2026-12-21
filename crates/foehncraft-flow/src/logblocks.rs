@@ -921,6 +921,22 @@ pub fn run_time(t: &crate::simplec::Timings, cells: usize, iterations: usize, un
             format!("{refreshed} of {} setups{device}", full + refreshed),
         );
     }
+    // the setups per equation (D498 stage C): where the setup time goes
+    if t.multigrid_slots.len() > 1 {
+        for b in &t.multigrid_slots {
+            f.push_kv(
+                &format!("  {}", b.name()),
+                format!(
+                    "{:.2} s: {} full {:.2} s, {} refreshed {:.2} s",
+                    b.full_seconds + b.refresh_seconds,
+                    b.full,
+                    b.full_seconds,
+                    b.refreshed,
+                    b.refresh_seconds
+                ),
+            );
+        }
+    }
     // the copies between the device and the host (GPU plan G0): the same
     // counts on every device, the seconds of the device that ran
     let tr = crate::device::transfer_total(&t.host_transfers);

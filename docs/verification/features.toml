@@ -336,6 +336,24 @@ gaps = [
 notes = ["a change of where the preconditioner is built, not of the discrete equations: checked by giving the bits of the host refresh"]
 
 [[feature]]
+id = "linear.multigrid-staged-setup"
+area = "Linear solvers"
+title = "Multigrid full setup on the GPU, kept structure: values on the device, partial rebuilds (D498 stage C)"
+switch = "--backend cuda or hip (FOEHNCRAFT_MULTIGRID_SETUP_ON_HOST=1 restores stage B)"
+decisions = ["D498"]
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-fv/src/amg/refresh.rs::staged_full_setup_is_the_full_setup", what = "a staged full setup gives the structure of the host setup and its values and λ_max within 1e-9 relative, for smoothed and plain aggregation and the reduction multigrid; its seed replays it bit for bit" },
+  { kind = "consistency", test = "crates/foehncraft-fv/src/amg/refresh.rs::staged_full_setup_on_any_threads", what = "the same bits on any thread count" },
+  { kind = "consistency", test = "crates/foehncraft-fv/src/amg/refresh.rs::partial_rebuild_keeps_the_levels_above", what = "a refresh that drifts below the finest level keeps the levels above and rebuilds the rest; the seed with its partial rebuilds replays it" },
+  { kind = "consistency", test = "crates/foehncraft-fv/tests/multigrid_device_refresh.rs::staged_setup_on_a_device_is_the_host_one", what = "staged setup and refresh or partial rebuild through the device path give bitwise the same on the host loops" },
+]
+gaps = [
+  "the GPU path (CUDA) is checked only by the maintainer's run of tools/check/gpu_multigrid_staged.py --gpu (Colab Tesla T4 2026-12-21: all 31 steps passed, device = host loops bit for bit, GPU restarts bit for bit); CI has no GPU, no RTX 2080 run yet, and the HIP path is built but no AMD GPU has run it",
+  "the structure (strength, greedy aggregation, symbolic products) stays on the host: the cavity target of 200 ns per cell and iteration needs a device aggregation, which changes the CPU hierarchy",
+]
+notes = ["a change of where the preconditioner is built, not of the discrete equations: CPU runs keep the bits of main"]
+
+[[feature]]
 id = "linear.bicgstab"
 area = "Linear solvers"
 title = "BiCGStab"
@@ -3179,7 +3197,6 @@ gaps = [
   "the extended system is solved on the host (BiCGStab, Jacobi), one process (ranks: PM5); on a GPU backend since GPU plan G9 (#444) as a hybrid, the energy rows down and the gas temperature up every outer iteration, run on a Quadro RTX 4000 (2026-12-21): Schumann 1e-10 of the range, the 70k-cell 3D store 2.86x; the store and the sugar bed agree in the temperatures within the CPU noise floor only (their clear-gas flow is unconverged in a step: two CPU runs one time-step bit apart differ in the velocity by 0.42 and 0.53 of its range; the sugar bed's freeboard reaches 25 m/s and negative mass fractions on the CPU alone)",
   "no radiation in the channels (R1b, PM4)",
   "no measured reference case (a packed bed or a honeycomb store with measured temperatures)",
-  "in porous_storage_charge the plenum swirl does not converge within 10 outer iterations at Courant 2400 (the stack flow is uniform within 1 %)",
 ]
 
 [[feature]]

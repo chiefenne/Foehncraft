@@ -61,7 +61,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   turbulence, BiCGStab; the multigrid setup can keep the structure of a
   hierarchy and refresh only its values (`[solver] multigrid_refresh =
   "values"`, the default; `"full"` as before, D498); on a GPU the refresh
-  runs as kernels and the matrix stays on the device.
+  runs as kernels and the matrix stays on the device, and a full setup
+  computes its values on the device too (the host keeps the structure;
+  partial rebuilds below a drifted level).
 - **Turbulence (RANS).** k-ω SST (2003), standard and realizable k-ε,
   k-ε-ζ-f (Hanjalić, Popovac & Hadžiabdić 2004), k-ε-ζ-f₀ (Popovac 2023)
   and the elliptic-blending k-ε; wall treatments `low-re`, `automatic`,

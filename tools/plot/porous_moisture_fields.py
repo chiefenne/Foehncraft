@@ -157,8 +157,7 @@ def batch_figure(out, run, region="layer", times_s=(20.0, 45.0, 70.0)):
     colors = ["#2b6cb0", "#d69e2e", "#c53030"]
     for path, tt, col in zip(paths, times_s, colors):
         y, x = axis_profile(path, 0.025, "matrix_moisture")
-        bed = (y > 0.1) & (y < 0.3)
-        a3.plot(x[bed] * 100.0, y[bed] * 100.0, color=col, lw=1.6, label=f"{tt:g} s")
+        a3.plot(x * 100.0, y * 100.0, color=col, lw=1.6, label=f"{tt:g} s")
     a3.set_xlabel("moisture of the sugar (%)")
     a3.set_ylabel("height in the layer (cm)")
     a3.legend(fontsize=8.5)

@@ -7,8 +7,9 @@
 #
 # A layer of 0.2 m of sugar crystals (0.6 mm, ε = 0.4) on a distributor,
 # 1 % moisture as it leaves the centrifuges, at 50 °C. Air at 80 °C with
-# 1 % water vapour (by moles) flows up through it at 0.3 m/s (superficial)
-# and leaves through a freeboard of 0.2 m. Resistance by Ergun (1952);
+# 1 % water vapour (by moles) flows up through it at 0.3 m/s (superficial).
+# The air enters through the bottom face of the layer (the distributor)
+# and leaves through its top face. Resistance by Ergun (1952);
 # a = 6000 m²/m³ and h = 270 W/(m² K) (Nu ≈ 6 at Re ≈ 12, Wakao and Kaguei
 # 1982); mass transfer by the heat-mass analogy.
 #
@@ -26,18 +27,28 @@
 # they are mixed, so the whole bed dries together; that needs the parcels
 # of variants A and B. Laminar: porous regions take no turbulence model yet
 # (POR002).
+#
+# Why no plenum and no freeboard of free air: across the one face where
+# the resistance jumps from μ/K ≈ 4·10⁴ Pa s/m² to zero, the cell pressure
+# gradient of the free cells takes in the kink of the pressure, and with
+# no resistance to hold them those cells ran at 24 to 34 m/s (0.3 m/s is
+# right), with a cross flow of up to 5 m/s, chaotic from step to step
+# (two runs one bit apart in Δt differed by more than the field range).
+# The face mass fluxes stayed right, so the drying curve did not change
+# (same mean moisture to 10⁻⁵ with and without them); in a column of
+# plug flow the plenum and freeboard carry nothing else. Best practice
+# for a fine bed (docs/recipes/porous.md#porous-moisture): let the air
+# enter and leave through the faces of the bed.
 
 case_format = "0.6"
 
 [mesh.generate]
 type = "hex"
 dimension = 2
-upper = [0.1, 0.5, 0.01]
-cells = [2, 100, 1]
+upper = [0.1, 0.2, 0.01]
+cells = [2, 40, 1]
 zones = [
-  { name = "plenum", lower = [0.0, 0.0, 0.0], upper = [0.1, 0.1, 0.01] },
-  { name = "layer", lower = [0.0, 0.1, 0.0], upper = [0.1, 0.3, 0.01] },
-  { name = "freeboard", lower = [0.0, 0.3, 0.0], upper = [0.1, 0.5, 0.01] },
+  { name = "layer", lower = [0.0, 0.0, 0.0], upper = [0.1, 0.2, 0.01] },
 ]
 
 [materials.sugar]
@@ -127,4 +138,4 @@ require_convergence = false
 [output]
 wall_csv = false
 fields_times = [20.0, 45.0, 70.0]
-lines = [{ name = "axis", from = [0.05, 0.0025, 0.005], to = [0.05, 0.4975, 0.005], points = 100 }]
+lines = [{ name = "axis", from = [0.05, 0.0025, 0.005], to = [0.05, 0.1975, 0.005], points = 40 }]

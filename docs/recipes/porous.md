@@ -274,6 +274,8 @@ holds far more water than its gas. Moisture is not supported together with
 sprays or solid regions (POR003), and porous cases stay laminar, CPU only,
 one process (POR002).
 A plenum of free gas next to a fine bed (μ/K above about 10⁹ m⁻², 10⁶
-times the gas storage at the step) breaks down the pressure solver; let
-the air enter through the face of the bed, as the silo case does.
+times the gas storage at the step) breaks down the pressure solver, and where it holds the free cells next
+to the bed take false velocities from the kink of the pressure (24 to
+34 m/s at 0.3 m/s); let the air enter and leave through the faces of the
+bed, as the silo and the batch cases do.
 
