@@ -3098,7 +3098,9 @@ impl Flow {
         } else {
             Vec::new()
         };
-        let pb = if host {
+        // (a deforming mesh: the pressure work of the moving boundary faces
+        // in the time terms takes it too, GPU plan G3)
+        let pb = if host || (need && self.grid.is_some()) {
             self.dev.download(self.f.pb)?
         } else {
             Vec::new()

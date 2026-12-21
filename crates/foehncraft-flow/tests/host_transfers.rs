@@ -400,3 +400,37 @@ fn a_two_way_spray_copies_the_gas_of_its_parcels_only() {
     let s = r.solves[0].timings.spray;
     assert!(s.parcels > 0.0 && s.gas > 0.0 && s.closing > 0.0, "{s:?}");
 }
+
+/// GPU plan G3: on a deforming mesh the all-speed terms of the pressure
+/// correction, the energy source and the density refresh take the device
+/// path of a mesh at rest, with the flux relative to the moving faces and
+/// the grid mass flux formed on the device: the all-speed files of the
+/// adiabatic piston copied 128.0 cell fields per outer iteration in 30
+/// steps on main before G3, 45.1 after.
+#[test]
+fn all_speed_moving_mesh_stays_on_the_device() {
+    let text = std::fs::read_to_string(cases().join("compressible_piston_adiabatic.toml")).unwrap();
+    let mut c = FlowCase::from_toml(&text, &cases()).unwrap();
+    c.run.threads = Some(1);
+    if let Some(t) = c.time.as_mut() {
+        t.end_time = Some(30.0 * t.time_step);
+    }
+    let r = run_case(&c, "piston_all_speed");
+    let s = &r.solves[0];
+    let tr = s.transient.as_ref().expect("a transient run");
+    let outer = (tr.outer_mean * tr.steps as f64).round().max(1.0);
+    let cells = s.cells as f64;
+    let bytes: u64 = s
+        .timings
+        .host_transfers
+        .iter()
+        .filter(|(k, _)| k.contains("compressible"))
+        .map(|(_, t)| t.total.bytes_down + t.total.bytes_up)
+        .sum();
+    let fields = bytes as f64 / (8.0 * cells * outer);
+    eprintln!("compressible files: {fields:.1} cell fields per outer iteration");
+    assert!(
+        fields < 70.0,
+        "the all-speed piston copied {fields:.1} cell fields per outer iteration ({outer} outer iterations, {cells} cells)"
+    );
+}

@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 438 | [The all-speed density refresh on the device](#gpu-g1c) | GPU plan G1c | boundary temperature and Mach test of the face density on the device, pressure once per refresh, shock coefficients added on the device: 7 to 31 % fewer copies, results bit for bit the same |
 | 440 | [The all-speed total-energy source on the device](#gpu-g1d) | GPU plan G1d | kinetic energy, its reconstruction, viscous work and their sum per cell as one kernel entry: 3 to 30 % fewer copies, results bit for bit the same |
 | 442 | [The energy assembly on the device](#gpu-g2) | GPU plan G2 | ṁ c_p and μ c_p as device products, the face conductivity kept on the device: 5 to 51 % fewer copies, results bit for bit the same |
+| 446 | [Moving meshes on the device: the all-speed terms and no kernel reload](#gpu-g3) | GPU plan G3 | the all-speed device path on a deforming mesh with the relative flux formed on the device, the kernel module loaded once per run: 8 to 59 % fewer copies on moving meshes, results bit for bit the same |
 | 449 | [The LES add-ons on the device](#gpu-g6) | GPU plan G6 | hybrid length and blend, synthetic inflow and wall model as kernel entries, the thermal wall model by gather and scatter: wall model 50.5 to 29.6 fields per step, shielded σ 112.4 to 42.2, results bit for bit the same |
 | 445 | [The chemistry of the cells on the GPU: a pressure and a forcing per cell](#gpu-g7) | GPU plan G7 | the stiff reactor of the all-speed form and balanced splitting run on the GPU (CMP001 and CHM003 lifted), one kernel body with the CPU; the flamelet table stays on the host by measurement |
 | 451 | [The copies of a spray run: gas for the parcels, values at spray cells](#gpu-g8) | GPU plan G8 | the parcel passes take velocity, gradients and turbulence only, lag and closing step gather the spray cells, the source rows are scattered: 44 to 79 % fewer copies, results bit for bit the same; the share of a run spent in the parcel passes in the run-time table |
@@ -727,6 +728,76 @@ loop of the assembly.
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
 
+<a id="gpu-g3"></a>
+## 446. Moving meshes on the device: the all-speed terms and no kernel reload
+
+<img src="../figures/gallery/gpu_g3_moving_mesh_copies.png" alt="Cell fields copied between device and host per step, before and after G3: relief valve 4654.7 to 2253.7, all-speed piston 3426.7 to 1421.9, low-Mach piston 636.8 to 583.4, engine piston bundle 412.7 to 373.4" width="814" height="312">
+
+A deforming mesh (pistons, the engine motion bundles, the relief valve of
+[430](moving-solids.md#relief-valve-gpu)) builds the flow solver again on
+the moved mesh in every step. On a GPU two things made it slow
+(GPU plan G3, measured on main before the change):
+
+- **The all-speed terms went through the host on any moving mesh.** The
+  device path of [435](#gpu-g1b) to [442](#gpu-g2) (pressure rows, flux
+  correction, density refresh, energy source) ran only on a mesh at rest,
+  because the host loops take the flux relative to the moving faces,
+  ṁ − ρ_f Ḟ_f. On the relief valve (6,480 cells, 100 steps) that was about
+  1,800 copies per step, 13 GB down over the 100 steps.
+- **Every rebuild loaded the kernels again.** The new flow device opened a
+  CUDA context and read and JIT-compiled the PTX file, twice per step (the
+  flow executor and the scalar operators), which fits the host part of the
+  mesh motion of 38 s on the GPU against 9 s on the CPU in 430.
+
+What changed:
+
+- **The relative flux on the device.** The rows take 1·ṁ + (−1)·ρ_f Ḟ_f
+  formed from the grid mass flux the device already holds, the same
+  operation as the host's ṁ − ρ_f Ḟ_f bit for bit; the flux correction
+  takes its upwind cell from it (a new optional argument `carried` of the
+  kernel entry `all_speed_fluxes`). The pressure work of the moving
+  boundary faces in the time terms of the energy source reads the boundary
+  pressures; the face loop stays on the device.
+- **The grid mass flux of a density refresh** is a device product of the
+  volume rates Ḟ_f (uploaded once per step) and the face densities the
+  device holds since that refresh, instead of an upload per refresh; the
+  Mach test of the face densities takes the relative flux formed the same
+  way.
+- **One kernel module per run.** The CUDA backends (flow, scalar
+  operators, motion, radiation, chemistry, steam) take the module from a
+  process-wide cache keyed by the GPU and the PTX file (its size and time:
+  a rebuilt file is loaded anew); the HIP backends do the same with their
+  code objects.
+
+The results stay the same bit for bit: 26 cases compared array by array
+with the build before the change, with the same exit status (every
+moving-mesh case: the three valves on their own and the hydrogen valve on
+the block grid, the pistons, the engine bundle, expression and layer
+events, the free streams, the breathing channel on ranks; the sliding and
+imprinting rotors; the all-speed cases at rest). The only difference is
+the smoother's own time in the body record of the block valve's restart
+file, a wall-clock number that differs between any two runs. Over the
+moving-mesh rows of the sweep the copies fall by 8 to 59 % (relief valve
+−52 %, all-speed piston −59 %, low-Mach piston −8 %, engine bundle −10 %);
+the host-transfer test counts the all-speed files of the piston at 45.1
+cell fields per outer iteration in 30 steps, 128.0 before.
+
+Still on the host in every step of a moving mesh: the node motion of a
+body (the motion device serves the bundles), the discretisation of the
+moved mesh and the full multigrid setup of the new solver, and the copy of
+the state into it. The multigrid could keep its hierarchy and refresh its
+values across a move (as `multigrid_refresh = "values"` does at rest), but
+that changes the numbers, so it is not done here. The density refresh
+still reads the temperature, the pressure and the boundary temperature
+once per refresh, as at rest. On several ranks a moving mesh keeps the
+host loops.
+
+| | |
+|---|---|
+| Cases | the moving-mesh rows of the sweep ([recipe 446](../recipes/gpu.md#gpu-g3-check)): `motion_piston_adiabatic`, `compressible_piston_adiabatic`, `engine_piston_bundle`, `relief_valve_cold_blowdown` (40 steps each), and the 250k moving piston of SIZES; 26 cases in the bitwise comparison (full CI cases, the valves shortened to 5 ms and 20 ms, one thread) |
+| Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only moving`: all 14 steps passed, before (`--binary` of main 8ca5f38) and after; test `host_transfers.rs::all_speed_moving_mesh_stays_on_the_device` (piston, 30 steps: 45.1 cell fields per outer iteration in the all-speed files, 128.0 before, bound 70) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only moving` |
+| GPU run | not run yet: the owner's run on gryz01 (`gpu_before_after.py --before <merge commit>~1 --only moving`, [recipe 446](../recipes/gpu.md#gpu-g3-check)) fills this line in a docs pull request, as for 442 |
+| Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of main 8ca5f38) |
 <a id="gpu-g6"></a>
 ## 449. The LES add-ons on the device
 

@@ -14,13 +14,19 @@
 //! The host keeps what it computes (ψ/ρ per cell at the density refresh,
 //! k of the shock flux per outer iteration, the supersonic outflow faces
 //! per boundary update); a device copy of each is made when a device
-//! operation first needs it after it changed. On several ranks and on a
-//! deforming mesh the host loops stay (their halo and relative fluxes).
+//! operation first needs it after it changed. On several ranks the host
+//! loops stay (their halo).
+//!
+//! A deforming mesh (GPU plan G3) takes the same path: the rows and the
+//! upwind cell of the flux correction take the flux relative to the moving
+//! faces, ṁ − ρ_f Ḟ_f, which the device forms from the grid mass flux it
+//! holds (1·ṁ + (−1)·ρ_f Ḟ_f as [`Flow::grid_relative`] forms it, the bits
+//! of the host's ṁ − ρ_f Ḟ_f), as the host loops take it (stage AS4).
 
 use super::State;
 use crate::device::{AllSpeedEnergyBufs, AllSpeedOp, AllSpeedStorage, Buf, Buf3};
 use crate::simplec::Flow;
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 
 /// The device arrays of the all-speed terms on one rank.
 #[derive(Debug, Clone, Copy)]
@@ -39,6 +45,14 @@ pub(super) struct DeviceBufs {
     open: Buf,
     /// The cell density before the density refresh of a correction.
     before: Buf,
+    /// On a deforming mesh: the flux of the last rows relative to the
+    /// moving faces, whose direction picks the upwind cell of the flux
+    /// correction (G3).
+    carried: Buf,
+    /// On a deforming mesh: the grid mass flux and the relative flux of
+    /// the Mach test of a density refresh (G3).
+    test_grid: Buf,
+    test_relative: Buf,
     /// The speed of sound per cell of the Mach test (G1c).
     sound: Buf,
     /// The flags of the Mach test per interior face (G1c).
@@ -96,9 +110,9 @@ impl State {
 
 impl Flow {
     /// The all-speed terms of the pressure correction run on the device:
-    /// one rank, a mesh at rest.
+    /// one rank (a mesh at rest or deforming, G3).
     pub(crate) fn all_speed_on_device(&self) -> bool {
-        self.compressible.is_some() && self.dev.comm().is_none() && self.grid.is_none()
+        self.compressible.is_some() && self.dev.comm().is_none()
     }
 
     /// The device arrays (allocated at the first call).
@@ -117,6 +131,9 @@ impl Flow {
             shock_flux: self.dev.alloc(ni.max(1))?,
             open: self.dev.alloc(nb.max(1))?,
             before: self.dev.alloc(nc)?,
+            carried: self.dev.alloc(nf)?,
+            test_grid: self.dev.alloc(nf)?,
+            test_relative: self.dev.alloc(nf)?,
             sound: self.dev.alloc(nc)?,
             mach: self.dev.alloc(ni.max(1))?,
             tb: self.dev.alloc(nb.max(1))?,
@@ -246,8 +263,18 @@ impl Flow {
         let shock_k = self.all_speed_shock_k()?;
         let open = self.all_speed_open()?;
         let b = self.all_speed_bufs()?;
+        // a deforming mesh: the rows take the flux relative to the moving
+        // faces, 1·ṁ + (−1)·ρ_f Ḟ_f as in `Flow::grid_relative` (in an own
+        // array: the convecting flux of a caller stays)
+        let carried = match self.grid.as_deref().and_then(|g| g.flux) {
+            Some((grid_flux, _)) => {
+                self.dev.lincomb(b.carried, 1.0, m, -1.0, grid_flux)?;
+                b.carried
+            }
+            None => m,
+        };
         let dominance = self.dev.all_speed(AllSpeedOp::Rows {
-            flux: m,
+            flux: carried,
             inv_p,
             storage,
             shock_k,
@@ -288,6 +315,7 @@ impl Flow {
         };
         let open = self.all_speed_open()?;
         let b = self.all_speed_bufs()?;
+        let carried = self.grid.as_deref().and_then(|g| g.flux).map(|_| b.carried);
         self.dev.all_speed(AllSpeedOp::Fluxes {
             flux: b.flux,
             inv_p,
@@ -295,6 +323,7 @@ impl Flow {
             shock,
             open,
             mc: self.w.mc,
+            carried,
         })?;
         // the host keeps the shock flux of the faces (restart, step back)
         if let Some((_, f)) = shock {
@@ -404,9 +433,15 @@ impl Flow {
     /// The density refresh tests its face densities on the device: one
     /// rank, a mesh at rest, no face above the Mach number of the
     /// upwind-biased face density at the last refresh (a run with such
-    /// faces downloads the mass flux for the reconstruction anyway).
+    /// faces downloads the mass flux for the reconstruction anyway). On a
+    /// deforming mesh the test takes the flux relative to the faces, with
+    /// the face densities of this refresh (G3).
     pub(crate) fn face_density_test_on_device(&self) -> bool {
         self.all_speed_on_device()
+            && self
+                .grid
+                .as_deref()
+                .is_none_or(|g| g.rate_buf.is_some() || g.rate.is_empty())
             && self
                 .compressible
                 .as_deref()
@@ -419,8 +454,24 @@ impl Flow {
     pub(super) fn all_speed_mach_any(&mut self, sound: &[f64], limit: f64) -> Result<bool> {
         let b = self.all_speed_bufs()?;
         self.dev.upload(b.sound, sound)?;
+        // a deforming mesh (stage AS4): the flux relative to the moving
+        // faces, ṁ − ρ_f Ḟ_f with the face densities of this refresh on the
+        // device (1·ṁ + (−1)·(1·Ḟ_f)·ρ_f: the bits of the host's ṁ − ρ_f Ḟ_f;
+        // the absolute flux before the volume rates of a step, as there)
+        let nf = self.disc.n_faces;
+        let flux = match self.grid.as_deref() {
+            Some(g) if g.rate.len() == nf => {
+                let r = g.rate_buf.context("the volume rates on the device")?;
+                let rho_face = self.dev.material_bufs().rho_face;
+                self.dev.product(b.test_grid, 1.0, r, rho_face)?;
+                self.dev
+                    .lincomb(b.test_relative, 1.0, self.f.mass_flux, -1.0, b.test_grid)?;
+                b.test_relative
+            }
+            _ => self.f.mass_flux,
+        };
         let largest = self.dev.all_speed(AllSpeedOp::Mach {
-            flux: self.f.mass_flux,
+            flux,
             sound: b.sound,
             limit,
             out: b.mach,

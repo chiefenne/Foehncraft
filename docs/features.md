@@ -856,6 +856,14 @@ validated range, one mesh only, …) in its report and its JSON result.
   the run-time table shows the time of the parcel passes (2 to 55 % of a
   CPU run). Tracking, evaporation, breakup and collisions on the device
   are the next part ([gallery 451](gallery/benchmarks.md#gpu-g8)).
+  Moving meshes on the device (GPU plan G3): on a deforming mesh (one
+  rank) the all-speed terms take the device path of a mesh at rest, with
+  the flux relative to the moving faces and the grid mass flux formed on
+  the device, and a GPU loads its kernel module once per run instead of in
+  every rebuild; 8 to 59 % fewer copies on the moving-mesh rows of the
+  sweep, results bit for bit the same. The discretisation and multigrid
+  setup of each moved mesh stay on the host
+  ([gallery 446](gallery/benchmarks.md#gpu-g3)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched
