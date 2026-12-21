@@ -833,6 +833,15 @@ validated range, one mesh only, …) in its report and its JSON result.
   properties that follow T keep the host loop. RTX 2080, same card before
   and after: the 262k cavity 2.73x to 2.80x, copies 13.8 to 10.1 % of the
   GPU run ([gallery 442](gallery/benchmarks.md#gpu-g2)).
+  The LES add-ons on the device (GPU plan G6): the shear-layer-adapted
+  length and the shielded blend of the hybrid RANS-LES models, the
+  fluctuations of a synthetic inflow (both methods) and the wall model
+  (exchange layer, time filter, wall law, TSSC) are kernel entries; the
+  thermal wall model reads and writes only its wall faces. Wall model
+  50.5 to 29.6 cell fields copied per step, heated 119.8 to 60.3, DDES
+  with Δ_SLA 72.8 to 42.2, shielded σ 112.4 to 42.2, results bit for bit
+  the same; the wall model on several ranks keeps the host loop
+  ([gallery 449](gallery/benchmarks.md#gpu-g6)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched
