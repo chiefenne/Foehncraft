@@ -26,7 +26,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308 |
 | [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
-| [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 417, 419, 421, 424, 430 |
+| [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 417, 419, 421, 424, 430, 453 |
 | [Large-eddy simulation](recipes/les.md) | low-dissipation transient flow: `kinetic_energy_preserving`, `rhie_chow = "transient"`, reading the numerical dissipation from the ledger | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p |
 | [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406u |
 | [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d, 407x, 407y, 407z |
@@ -313,6 +313,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="gpu-g2-check"></a>442 | [Check the energy assembly on the GPU: same bits, fewer copies](recipes/gpu.md#gpu-g2-check) | [GPU runs](recipes/gpu.md) |
 | <a id="gpu-g7-check"></a>445 | [Run stiff chemistry on the GPU: all-speed reactors and balanced splitting](recipes/gpu.md#gpu-g7-check) | [GPU runs](recipes/gpu.md) |
 | <a id="gpu-g8-check"></a>451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](recipes/gpu.md#gpu-g8-check) | [GPU runs](recipes/gpu.md) |
+| <a id="piston-first-law"></a>453 | [Read the work of a piston and the internal energy in the first law of a closed gas](recipes/moving-solids.md#piston-first-law) | [Moving meshes and solids](recipes/moving-solids.md) |
 | <a id="les-numerics"></a>479a | [Run a transient flow with low numerical dissipation](recipes/les.md#les-numerics) | [Large-eddy simulation](recipes/les.md) |
 | <a id="les-subgrid"></a>479b | [Run a large-eddy simulation with a subgrid model](recipes/les.md#les-subgrid) | [Large-eddy simulation](recipes/les.md) |
 | <a id="les-statistics"></a>479c | [Average an LES over its homogeneous directions](recipes/les.md#les-statistics) | [Large-eddy simulation](recipes/les.md) |
