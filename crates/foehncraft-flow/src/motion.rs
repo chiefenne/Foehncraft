@@ -359,6 +359,27 @@ impl Grid {
             .collect();
     }
 
+    /// The work of a pressure on every face that sweeps a volume (W, into
+    /// the domain on a boundary face), with the coefficients `a` (a₀, −a₁,
+    /// −a₂), the step `dt` and the pressure `p_old` of the levels n and
+    /// n−1: −((a₁ pⁿ + a₂ pⁿ⁻¹) δV_fⁿ⁺¹ + a₂ pⁿ⁻¹ δV_fⁿ)/Δt, the part of
+    /// V dp/dt − d(pV)/dt that face f gives
+    /// ([`crate::scalar::CompressionWork`]). With a constant p it is
+    /// −p Ḟ_f.
+    pub fn pressure_work(&self, a: [f64; 3], dt: f64, p_old: [f64; 2]) -> Vec<f64> {
+        let two = a[2] != 0.0 && !self.swept[1].is_empty();
+        let now = a[1] * p_old[0] + a[2] * p_old[1];
+        (0..self.swept[0].len())
+            .map(|f| {
+                let mut w = now * self.swept[0][f];
+                if two {
+                    w += a[2] * p_old[1] * self.swept[1][f];
+                }
+                -w / dt
+            })
+            .collect()
+    }
+
     /// The densities ρᵏ Vᵏ/Vⁿ⁺¹ of the old levels k = n, n−1 that the time
     /// terms of the rows (volume Vⁿ⁺¹ = `vol`) take, from the old cell
     /// densities `rho_old` (level n, n−1).

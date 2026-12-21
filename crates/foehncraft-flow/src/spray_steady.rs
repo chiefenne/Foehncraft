@@ -264,7 +264,7 @@ impl SteadySpray {
                 phys: fl.physics(),
             };
             let gas = FlowGas {
-                sol: &sol,
+                fields: crate::spray::GasFields::of(&sol),
                 geo: env.geo,
                 heat: heat.as_ref(),
                 vapour: vap.as_ref(),
@@ -421,7 +421,7 @@ impl SteadySpray {
         if self.vapour.is_none() || pass.sources.vapour.len() != pass.sources.cells.len() {
             return (0, 0.0);
         }
-        let inflow = crate::spray::Inflow::of(sol, gas, geo);
+        let inflow = crate::spray::Inflow::of(sol.disc, &sol.state.mass_flux, gas, geo);
         let f =
             crate::spray::limiter_factors(&self.sp, &pass.sources, gas, geo, &inflow, 1.0, &|_| {
                 0.0
@@ -603,7 +603,7 @@ impl SteadySpray {
         it: usize,
     ) -> Result<(SteadySummary, StreamPass)> {
         let gas = FlowGas {
-            sol,
+            fields: crate::spray::GasFields::of(sol),
             geo: env.geo,
             heat,
             vapour,

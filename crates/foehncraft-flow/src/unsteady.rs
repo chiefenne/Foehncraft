@@ -3548,13 +3548,15 @@ fn run_one<F: FnMut(&str)>(
             csv.row(&row);
         }
         if let (Some(sp), Some(csv)) = (spray.as_mut(), spray_csv.as_mut()) {
-            let sol = out_sol!();
+            let spray_clock = std::time::Instant::now();
             let (lost, file) = match spray_passes.take() {
+                // (the closing step reads the gas at the spray cells from
+                // the device, GPU plan G8: no host state)
                 Some(done) => {
-                    drop(sol);
                     let (lost, file, c) = crate::spray::step_coupled(
                         &case, sp, &mut fl, done, mesh, geo, &loc, n, out, name, csv,
                     )?;
+                    fl.timings.spray.closing += spray_clock.elapsed().as_secs_f64();
                     spray_coupling
                         .get_or_insert_with(Default::default)
                         .add(&c, h);
@@ -3584,6 +3586,7 @@ fn run_one<F: FnMut(&str)>(
                     (lost, file)
                 }
                 None => {
+                    let sol = out_sol!();
                     let heat = match fl.scalars.as_ref() {
                         Some(sc) => sc
                             .energy_gas(fl.dev.as_mut())?
@@ -3602,7 +3605,11 @@ fn run_one<F: FnMut(&str)>(
                         )?,
                         _ => None,
                     };
-                    crate::spray::step(
+                    let mut seconds = crate::simplec::SprayTimings {
+                        gas: spray_clock.elapsed().as_secs_f64(),
+                        ..Default::default()
+                    };
+                    let r = crate::spray::step(
                         &case,
                         sp,
                         &sol,
@@ -3617,7 +3624,13 @@ fn run_one<F: FnMut(&str)>(
                         csv,
                         heat.as_ref(),
                         vapour.as_ref(),
-                    )?
+                        &mut seconds,
+                    )?;
+                    drop(sol);
+                    fl.timings.spray.gas += seconds.gas;
+                    fl.timings.spray.parcels += seconds.parcels;
+                    fl.timings.spray.closing += seconds.closing;
+                    r
                 }
             };
             if let (Some(f), Some(se)) = (file, series.as_mut()) {
