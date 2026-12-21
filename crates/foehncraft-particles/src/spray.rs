@@ -779,6 +779,9 @@ pub struct Spray {
     /// Exchange records per parcel for the next pass of the tracking
     /// kernel on a device ([`Begun::records`]).
     fast_records: std::sync::atomic::AtomicUsize,
+    /// Eddies per parcel of the first round of the next pass on a device
+    /// (turbulent dispersion).
+    fast_eddies: std::sync::atomic::AtomicUsize,
 }
 
 /// What `state()` writes and `restore()` reads (restart, D42).
@@ -1063,6 +1066,7 @@ impl Spray {
                 .unwrap_or_default(),
             fast: std::sync::Mutex::new(None),
             fast_records: std::sync::atomic::AtomicUsize::new(fast::FIRST_RECORDS),
+            fast_eddies: std::sync::atomic::AtomicUsize::new(fast::FIRST_EDDIES),
             cfg: cfg.clone(),
             rules,
             boundary_names: env.mesh.boundaries.iter().map(|b| b.name.clone()).collect(),

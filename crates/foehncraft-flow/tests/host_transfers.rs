@@ -447,6 +447,19 @@ fn the_parcels_of_a_covered_spray_move_on_the_flow_device() {
     // the gas for the parcels is no longer fetched: the timer of the gas
     // sees the heat of the energy equation alone, and this case has none
     assert!(s.gas < 0.2 * s.parcels, "{s:?}");
+    // with turbulent dispersion (stage 2): the eddies are drawn on the
+    // device from k and ω where they are, with the normal numbers the host
+    // sends with each parcel; every pass copied 14 gas fields before
+    let mut c = case("spray_dispersion.toml", 0, 1);
+    c.time.as_mut().unwrap().steps = Some(20);
+    let r = run_case(&c, "spray_dispersion_device");
+    let s = r.solves[0].timings.spray;
+    let spray = fields(&r, "spray.rs");
+    eprintln!("dispersion: {s:?}, spray.rs {spray:.1} fields per step");
+    assert!(s.tracks > 0, "{s:?}");
+    assert_eq!((s.kernel_tracks, s.device_tracks), (s.tracks, s.tracks));
+    // (12 measured; 28 with the gas fields of every pass)
+    assert!(spray < 20.0, "spray.rs copied {spray:.1} fields per step");
 }
 
 /// GPU plan G3: on a deforming mesh the all-speed terms of the pressure

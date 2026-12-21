@@ -874,13 +874,17 @@ validated range, one mesh only, …) in its report and its JSON result.
   the run-time table shows the time of the parcel passes (2 to 55 % of a
   CPU run) ([gallery 451](gallery/benchmarks.md#gpu-g8)). Second part:
   the parcels of sprays with sphere drag and heat exchange (no
-  evaporation, breakup, dispersion, wet solids or datums) are tracked by
+  evaporation, breakup, wet solids or datums) are tracked by
   a single-source kernel that runs as an entry of the flow device, with
   the bits of the host tracker; no gas field comes to the host for their
   passes, a one-way step builds no host state (288k-cell jet: 109 to 73
   copied fields per step). Other sprays, and parcels the kernel gives
   back, keep the host tracker; not run on a GPU yet
-  ([gallery 455](gallery/benchmarks.md#gpu-g8-parcels)).
+  ([gallery 455](gallery/benchmarks.md#gpu-g8-parcels)). Stage 2: the
+  kernel covers the eddy-lifetime dispersion; the eddies are entered on
+  the device from k and ω or ε, with normal numbers the host draws, so
+  the bits stay (dispersion case at 162k cells: 87 to 63 copied fields
+  per step) ([gallery 460](gallery/benchmarks.md#gpu-g8-dispersion)).
   Moving meshes on the device (GPU plan G3): on a deforming mesh (one
   rank) the all-speed terms take the device path of a mesh at rest, with
   the flux relative to the moving faces and the grid mass flux formed on

@@ -1277,9 +1277,12 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         if self.x.on_ranks() {
             return Ok(None);
         }
-        let n = job.input.len() / pt::IN;
-        let records = job.records.min(pt::MAX_RECORDS);
-        let stride = pt::OUT + records * pt::EX;
+        let shape = pt::Shape {
+            records: job.shape.records.min(pt::MAX_RECORDS),
+            eddies: job.shape.eddies,
+        };
+        let n = job.input.len() / shape.input();
+        let stride = shape.output();
         if n == 0 {
             return Ok(Some(Vec::new()));
         }
@@ -1369,7 +1372,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         }
         let t = std::time::Instant::now();
         let mut up = 0;
-        let ((bi, ci), (bo, _)) = self.scratch_pair(n * pt::IN, n * stride)?;
+        let ((bi, ci), (bo, _)) = self.scratch_pair(n * shape.input(), n * stride)?;
         let mut packed = vec![0.0; ci];
         packed[..job.input.len()].copy_from_slice(job.input);
         self.x.upload(bi, &packed)?;
@@ -1438,6 +1441,8 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             t: t_raw,
             cp: heat(pm.gas[2]),
             k: heat(pm.gas[3]),
+            tke: job.turbulence.map_or(Raw::EMPTY, |t| self.r(t.0)),
+            second: job.turbulence.map_or(Raw::EMPTY, |t| self.r(t.1)),
             input: self.r(bi),
             output: self.r(bo),
             rho0: job.rho0,
@@ -1448,12 +1453,15 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             max_reynolds_change: job.cfg.max_reynolds_change,
             max_courant: job.cfg.max_courant,
             max_substeps: job.cfg.max_substeps,
+            max_eddies: job.cfg.max_eddies,
             n_cells: nc as u64,
             n_faces: nf as u64,
             periodic_start: job.mesh.walk.periodic_start as u64,
             step_limit: job.mesh.step_limit,
-            records: records as u32,
+            records: shape.records as u32,
             two_way: u32::from(job.cfg.two_way),
+            eddies: shape.eddies as u32,
+            epsilon: u32::from(job.turbulence.is_some_and(|t| t.2)),
         };
         self.x.launch_heavy::<e::ParcelTrack>(n, &a)?;
         // (the time of the kernel is not a copy)

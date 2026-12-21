@@ -2228,8 +2228,11 @@ pub(crate) fn device_pass(
     let phys = &fl.phys;
     let (rho, rho0, mu) = (phys.rho_var.clone(), phys.rho, phys.mu);
     let f = fl.f;
+    // the turbulence the eddies of the dispersion are drawn from (D243)
+    let turbulence = fl.turbulence.as_ref().map(|t| t.k_and_second_bufs());
     // all parcels first; then those with more sub-steps than their
-    // records held, with more room, until none is left
+    // records held or more eddies than they had numbers for, with more
+    // room, until none is left
     while let Some(round) = begun.round(&tracks) {
         let job = crate::device::ParcelJob {
             mesh: &mesh,
@@ -2241,9 +2244,10 @@ pub(crate) fn device_pass(
             rho0,
             mu,
             heat,
+            turbulence,
             cfg: sp.track_config(),
             input: &round.input,
-            records: round.records,
+            shape: round.shape,
         };
         match fl.dev.track_parcels(&job)? {
             Some(out) => tracks.add(&round, out)?,
