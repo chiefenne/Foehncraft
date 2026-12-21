@@ -155,6 +155,9 @@ PARITY = (
     ("sprays: evaporation", "spray_evaporation", steps(40), LIMIT_TRANSIENT),
     ("sprays: breakup KH-RT", "spray_breakup", steps(20), LIMIT_TRANSIENT),
     ("sprays: ECN Spray G", "spray_g_g1", steps(20), LIMIT_TRANSIENT),
+    # (many parcels per cell: the parcel passes on the host are the larger part of the run)
+    ("sprays: ECN Spray A chamber", "spray_chamber_ecn", steps(30), LIMIT_TRANSIENT),
+    ("sprays: Spray A distortion", "spray_a_distortion", steps(20), LIMIT_TRANSIENT),
 )
 
 # (path of the audit, case, extra arguments): meshes where one GPU is full
