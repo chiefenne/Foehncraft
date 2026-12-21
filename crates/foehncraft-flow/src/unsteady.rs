@@ -3549,10 +3549,10 @@ fn run_one<F: FnMut(&str)>(
         }
         if let (Some(sp), Some(csv)) = (spray.as_mut(), spray_csv.as_mut()) {
             let spray_clock = std::time::Instant::now();
-            let sol = out_sol!();
             let (lost, file) = match spray_passes.take() {
+                // (the closing step reads the gas at the spray cells from
+                // the device, GPU plan G8: no host state)
                 Some(done) => {
-                    drop(sol);
                     let (lost, file, c) = crate::spray::step_coupled(
                         &case, sp, &mut fl, done, mesh, geo, &loc, n, out, name, csv,
                     )?;
@@ -3586,6 +3586,7 @@ fn run_one<F: FnMut(&str)>(
                     (lost, file)
                 }
                 None => {
+                    let sol = out_sol!();
                     let heat = match fl.scalars.as_ref() {
                         Some(sc) => sc
                             .energy_gas(fl.dev.as_mut())?

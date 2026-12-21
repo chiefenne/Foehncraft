@@ -4168,6 +4168,21 @@ impl Turbulence {
         Ok((k, e))
     }
 
+    /// k and the second variable per cell as the host state holds them
+    /// (ω of SST, ε of the k-ε family), and whether the second is ε: the
+    /// turbulence the parcels of a spray read (GPU plan G8), without the
+    /// rest of [`state`](Self::state).
+    pub(crate) fn k_and_second(
+        &self,
+        dev: &mut dyn FlowDevice,
+    ) -> Result<(Vec<f64>, Vec<f64>, bool)> {
+        Ok((
+            dev.download(self.k.phi)?,
+            dev.download(self.w.phi)?,
+            self.eps,
+        ))
+    }
+
     pub(crate) fn state(
         &self,
         dev: &mut dyn FlowDevice,
