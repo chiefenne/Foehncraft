@@ -53,7 +53,6 @@ the exit status is 0 only then. It writes only below target/.
 """
 
 import json
-import os
 import sys
 from pathlib import Path
 
