@@ -842,6 +842,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   with Δ_SLA 72.8 to 42.2, shielded σ 112.4 to 42.2, results bit for bit
   the same; the wall model on several ranks keeps the host loop
   ([gallery 449](gallery/benchmarks.md#gpu-g6)).
+  Stiff chemistry on the GPU (GPU plan G7): the reactor kernel takes a
+  pressure and a forcing per cell, so the stiff reactor of the all-speed
+  form (was CMP001) and balanced splitting (was CHM003) run on a GPU,
+  bitwise with the CPU threads; flamelet tables stay on the host (their
+  lookup is 8 % of the copies of a table flame, the species mixture 61 %)
+  ([gallery 445](gallery/benchmarks.md#gpu-g7)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched

@@ -18,6 +18,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
 | 442 | [Check the energy assembly on the GPU: same bits, fewer copies](#gpu-g2-check) |
 | 449 | [Check the LES add-ons on the GPU: same bits, fewer copies](#gpu-g6-check) |
+| 445 | [Run stiff chemistry on the GPU: all-speed reactors and balanced splitting](#gpu-g7-check) |
 
 ---
 
@@ -587,3 +588,33 @@ are a case with other settings, so the commit before has them too). The
 wall model on several ranks, TSSC on a mesh where two wall columns share a
 cell, the first update of a synthetic inflow and a deforming mesh keep the
 host loop.
+<a id="gpu-g7-check"></a>
+## 445. Run stiff chemistry on the GPU: all-speed reactors and balanced splitting
+
+A stiff reactor of the all-speed form and balanced splitting run on a GPU
+since GPU plan G7 ([gallery 445](../gallery/benchmarks.md#gpu-g7)); set
+the backend as for any case:
+
+```
+python3 gpu/ptx-kernels/build.py
+cargo build --release -p foehncraft-cli --features cuda
+target/release/foehn flow examples/cases/flow/flame_hydrogen_air_phi04_konnov.toml --backend cuda
+```
+
+The reactors give the bits of the CPU threads; the flow of a GPU keeps its
+block sums, so a whole run agrees with the CPU to rounding. On any machine
+the check runs the kernel test, the case checks and asks for the GPU with
+the four cases that were refused before; on a machine with an NVIDIA GPU
+it runs the example `chemistry_gpu` (8 rows bitwise) and the cases on CPU
+and GPU:
+
+```
+python3 tools/check/chemistry_gpu.py          # any machine
+python3 tools/check/chemistry_gpu.py --gpu    # gryz01
+```
+
+Both end with `ALL N STEPS PASSED`. `interaction = "table"`, `"edm"` and
+`"flame-speed"` have no stiff integration and run on the CPU threads beside
+a GPU flow, as before.
+
+[↑ back to top](#gpu-runs)
