@@ -833,6 +833,14 @@ validated range, one mesh only, …) in its report and its JSON result.
   properties that follow T keep the host loop. RTX 2080, same card before
   and after: the 262k cavity 2.73x to 2.80x, copies 13.8 to 10.1 % of the
   GPU run ([gallery 442](gallery/benchmarks.md#gpu-g2)).
+  Sprays in a GPU run (GPU plan G8, first part): the parcels are tracked
+  on the CPU threads beside the GPU flow; the passes take velocity, its
+  gradient and the turbulence variables only, lag and closing step gather
+  the cells that hold sources, and the source rows are scattered to those
+  cells: 44 to 79 % fewer copies per step, results bit for bit the same;
+  the run-time table shows the time of the parcel passes (2 to 55 % of a
+  CPU run). Tracking, evaporation, breakup and collisions on the device
+  are the next part ([gallery 451](gallery/benchmarks.md#gpu-g8)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched
