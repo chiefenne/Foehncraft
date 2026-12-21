@@ -237,7 +237,7 @@ struct ParcelMesh {
     convex: Raw<u32>,
     face_rule: Raw<u32>,
     /// Density, temperature, specific heat, conductivity per cell.
-    gas: [Buf; 4],
+    gas: [Buf; 6],
 }
 
 /// One inlet of the synthetic inflow on the device.
@@ -1260,7 +1260,13 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         let shape = pt::Shape {
             records: job.shape.records.min(pt::MAX_RECORDS),
             eddies: job.shape.eddies,
+            vapour: job.shape.vapour,
+            resume: job.shape.resume,
         };
+        ensure!(
+            shape.vapour == job.cfg.evaporation.is_some(),
+            "track_parcels: the layout of the parcels and the evaporation of the pass differ"
+        );
         let n = job.input.len() / shape.input();
         let stride = shape.output();
         if n == 0 {
@@ -1273,6 +1279,9 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             || job
                 .heat
                 .is_some_and(|h| h.cp.len() != nc || h.k.len() != nc)
+            || job
+                .vapour
+                .is_some_and(|v| v.m_gas.len() != nc || v.diff.len() != nc)
         {
             // the parcels move on another mesh than the flow of this device
             return Ok(None);
@@ -1317,7 +1326,11 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                 let face_area = plain(&mut self.x, job.mesh.face_area.as_flattened())?;
                 let face_restitution =
                     plain(&mut self.x, job.mesh.face_restitution.as_flattened())?;
+                // density, temperature, c_p, k, and for drops that
+                // evaporate the molar mass of the gas and the diffusivity
                 let gas = [
+                    self.x.alloc_plain(nc)?,
+                    self.x.alloc_plain(nc)?,
                     self.x.alloc_plain(nc)?,
                     self.x.alloc_plain(nc)?,
                     self.x.alloc_plain(nc)?,
@@ -1359,7 +1372,12 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         up += ci;
         let pm = &self.parcel_mesh.as_ref().expect("set above").1;
         let gas = pm.gas;
-        if let Some(rho) = job.rho {
+        // the gas of a pass is frozen: the parcels that go on in a later
+        // round of the pass read what went up for its first round
+        let first = !shape.resume;
+        if let Some(rho) = job.rho
+            && first
+        {
             self.x.upload(gas[0], rho)?;
             up += rho.len();
         }
@@ -1368,25 +1386,39 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             match h.t {
                 super::ParcelTemperature::Device(b) => t_raw = self.r(b),
                 super::ParcelTemperature::Host(v) => {
-                    self.x.upload(gas[1], v)?;
-                    up += v.len();
+                    if first {
+                        self.x.upload(gas[1], v)?;
+                        up += v.len();
+                    }
                     t_raw = self.r(gas[1]);
                 }
             }
             // the properties go up when a value changed
             let mut sum = 0xcbf2_9ce4_8422_2325u64;
-            for x in h.cp.iter().chain(h.k) {
-                sum = (sum ^ x.to_bits()).wrapping_mul(0x0000_0100_0000_01b3);
+            if first {
+                for x in h.cp.iter().chain(h.k) {
+                    sum = (sum ^ x.to_bits()).wrapping_mul(0x0000_0100_0000_01b3);
+                }
             }
-            if self.parcel_props != Some(sum) {
+            if first && self.parcel_props != Some(sum) {
                 self.x.upload(gas[2], h.cp)?;
                 self.x.upload(gas[3], h.k)?;
                 up += 2 * nc;
                 self.parcel_props = Some(sum);
             }
         }
+        // the vapour: its fraction is read where the species equation
+        // keeps it; what the host makes of it goes up with every pass
+        if let Some(v) = job.vapour
+            && first
+        {
+            self.x.upload(gas[4], v.m_gas)?;
+            self.x.upload(gas[5], v.diff)?;
+            up += 2 * nc;
+        }
         self.book(loc, false, up, t);
         let pm = &self.parcel_mesh.as_ref().expect("set above").1;
+        let ev = job.cfg.evaporation.unwrap_or(pt::Evaporation::NONE);
         let heat = |b: Buf| {
             if job.heat.is_some() {
                 self.r(b)
@@ -1423,6 +1455,9 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             k: heat(pm.gas[3]),
             tke: job.turbulence.map_or(Raw::EMPTY, |t| self.r(t.0)),
             second: job.turbulence.map_or(Raw::EMPTY, |t| self.r(t.1)),
+            y: job.vapour.map_or(Raw::EMPTY, |v| self.r(v.y)),
+            m_gas: job.vapour.map_or(Raw::EMPTY, |_| self.r(pm.gas[4])),
+            diff: job.vapour.map_or(Raw::EMPTY, |_| self.r(pm.gas[5])),
             input: self.r(bi),
             output: self.r(bo),
             rho0: job.rho0,
@@ -1434,6 +1469,14 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             max_courant: job.cfg.max_courant,
             max_substeps: job.cfg.max_substeps,
             max_eddies: job.cfg.max_eddies,
+            p0: job.vapour.map_or(101_325.0, |v| v.p0),
+            max_mass_change: ev.max_mass_change,
+            max_temperature_change: ev.max_temperature_change,
+            min_diameter: ev.min_diameter,
+            latent: ev.latent,
+            latent_t: ev.latent_t,
+            gases: ev.gases,
+            carrier: ev.carrier,
             n_cells: nc as u64,
             n_faces: nf as u64,
             periodic_start: job.mesh.walk.periodic_start as u64,
@@ -1442,6 +1485,10 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             two_way: u32::from(job.cfg.two_way),
             eddies: shape.eddies as u32,
             epsilon: u32::from(job.turbulence.is_some_and(|t| t.2)),
+            evaporation: ev.model,
+            liquid: ev.liquid,
+            film: ev.film,
+            resume: u32::from(shape.resume),
         };
         self.x.launch_heavy::<e::ParcelTrack>(n, &a)?;
         // (the time of the kernel is not a copy)

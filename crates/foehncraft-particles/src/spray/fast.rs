@@ -37,9 +37,21 @@ fn eddy_normals(planar: bool, id: u64, n: u64) -> [f64; 3] {
     z
 }
 
-/// Exchange records of one parcel in a pass that the kernel holds; a
-/// parcel with more sub-steps goes to the general tracker.
+/// Exchange records of one parcel in a pass that the kernel holds on the
+/// host; a parcel with more sub-steps goes to the general tracker.
 pub const RECORDS: usize = 64;
+
+/// The share of the parcels of a pass (a fraction) whose records and
+/// eddies the first round of the next pass has room for.
+const FIRST_SHARE: (usize, usize) = (3, 4);
+
+/// The room for records and eddies of a round over that of the round
+/// before, for the parcels that go on.
+const MORE_ROOM: usize = 2;
+
+/// Most rounds of a pass on a device; the general tracker follows the
+/// parcels that are not at their end then.
+const MOST_ROUNDS: usize = 24;
 
 /// What the kernel reads of the mesh beside the walk arrays, kept between
 /// passes while the mesh does not change.
@@ -122,9 +134,10 @@ impl Begun {
     /// The next round of the pass for a device, given the results
     /// `tracks` of the rounds before: first all parcels with the records
     /// (none one way) and the eddies (none without dispersion) most
-    /// parcels of the last pass needed, then the parcels that needed more
-    /// ([`status::FULL`], [`status::EDDIES`]) with four times as many,
-    /// until none is left. `None`: nothing more to run.
+    /// parcels of the last pass needed; then the parcels that ran out of
+    /// room ([`status::FULL`], [`status::EDDIES`]) go on from where they
+    /// stand with more room, until none is left. `None`: nothing more to
+    /// run.
     pub fn round(&self, tracks: &Tracks) -> Option<Round<'_>> {
         if self.input.is_empty() {
             return None;
@@ -136,17 +149,19 @@ impl Begun {
                 parcels: None,
             });
         };
+        if tracks.parts.len() >= MOST_ROUNDS {
+            // (the general tracker follows what is left)
+            return None;
+        }
         let was = last.shape;
-        let more_records = was.records < self.most_records;
-        let more_eddies = was.eddies > 0 && was.eddies < self.most_eddies;
         let (mut any_full, mut any_eddies) = (false, false);
         let again: Vec<u32> = (0..tracks.at.len())
             .filter(|&i| match tracks.of(i).0[0] as u32 {
-                status::FULL if more_records => {
+                status::FULL => {
                     any_full = true;
                     true
                 }
-                status::EDDIES if more_eddies => {
+                status::EDDIES => {
                     any_eddies = true;
                     true
                 }
@@ -159,41 +174,45 @@ impl Begun {
         }
         let shape = Shape {
             records: if any_full {
-                (was.records * 4).min(self.most_records)
+                (was.records * MORE_ROOM).min(self.most_records)
             } else {
                 was.records
             },
             eddies: if any_eddies {
-                (was.eddies * 4).min(self.most_eddies)
+                (was.eddies * MORE_ROOM).min(self.most_eddies)
             } else {
                 was.eddies
             },
             vapour: was.vapour,
+            resume: true,
         };
         let from = self.first.input();
-        let mut input = Vec::with_capacity(again.len() * shape.input());
-        for &i in &again {
-            let i = i as usize;
-            input.extend_from_slice(&self.input[i * from..i * from + pt::IN]);
-            self.normals(i, shape.eddies, &mut input);
-        }
+        let stride = shape.input();
+        let mut input = vec![0.0; again.len() * stride];
+        input
+            .par_chunks_exact_mut(stride)
+            .zip(&again)
+            .for_each(|(a, &i)| {
+                let i = i as usize;
+                // the parcel as it went in: its diameter, its droplets and
+                // the time of its pass
+                let first = &self.input[i * from..i * from + pt::IN];
+                let (out, sh) = tracks.of(i);
+                let (t, q) = pt::unpack_out(out, sh, first[6], first[7]);
+                let (head, z) = a.split_at_mut(shape.normals_at());
+                pt::pack_in(&q, first[17], &mut head[..pt::IN]);
+                pt::pack_resume(&t, &mut head[pt::IN..]);
+                let [id, n] = self.keys[i];
+                for (j, zj) in z.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                    let eddy = n + u64::from(t.eddies) + 1 + j as u64;
+                    zj.copy_from_slice(&eddy_normals(self.planar, id, eddy));
+                }
+            });
         Some(Round {
             input: std::borrow::Cow::Owned(input),
             shape,
             parcels: Some(again),
         })
-    }
-
-    /// Appends the normal numbers of the next `eddies` eddies of parcel
-    /// `i` of the pass to `to`.
-    fn normals(&self, i: usize, eddies: usize, to: &mut Vec<f64>) {
-        if eddies == 0 {
-            return;
-        }
-        let [id, n] = self.keys[i];
-        for j in 1..=eddies as u64 {
-            to.extend_from_slice(&eddy_normals(self.planar, id, n + j));
-        }
     }
 }
 
@@ -220,6 +239,9 @@ pub struct Tracks {
 struct Part {
     out: Vec<f64>,
     shape: Shape,
+    /// Round and place in it of the result each parcel of this round
+    /// went on from; empty for the first round.
+    before: Vec<(u32, u32)>,
 }
 
 impl Tracks {
@@ -235,10 +257,13 @@ impl Tracks {
             );
         }
         let part = self.parts.len() as u32;
+        let mut before = Vec::new();
         match &round.parcels {
             None => self.at = (0..n as u32).map(|k| (part, k)).collect(),
             Some(list) => {
+                before.reserve(list.len());
                 for (k, &i) in list.iter().enumerate() {
+                    before.push(self.at[i as usize]);
                     self.at[i as usize] = (part, k as u32);
                 }
             }
@@ -246,6 +271,7 @@ impl Tracks {
         self.parts.push(Part {
             out,
             shape: round.shape,
+            before,
         });
         Ok(())
     }
@@ -262,11 +288,50 @@ impl Tracks {
 
     /// The numbers of parcel `i` (its last result) and their layout.
     fn of(&self, i: usize) -> (&[f64], Shape) {
-        let (part, k) = self.at[i];
-        let p = &self.parts[part as usize];
+        self.result(self.at[i])
+    }
+
+    /// The numbers of the result at `at` (round, place) and their layout.
+    fn result(&self, at: (u32, u32)) -> (&[f64], Shape) {
+        let p = &self.parts[at.0 as usize];
         let stride = p.shape.output();
-        let k = k as usize;
+        let k = at.1 as usize;
         (&p.out[k * stride..(k + 1) * stride], p.shape)
+    }
+
+    /// The results of parcel `i`, round by round (one, or the stretches
+    /// of a parcel that went on with more room).
+    fn stretches(&self, i: usize) -> Vec<(u32, u32)> {
+        let mut at = self.at[i];
+        let mut all = vec![at];
+        while let Some(&b) = self.parts[at.0 as usize].before.get(at.1 as usize) {
+            all.push(b);
+            at = b;
+        }
+        all.reverse();
+        all
+    }
+
+    /// The exchange records of parcel `i` over all its rounds, in the
+    /// order of its sub-steps.
+    fn exchanges(&self, i: usize) -> Vec<Exchange> {
+        let mut ex = Vec::new();
+        for at in self.stretches(i) {
+            let (a, shape) = self.result(at);
+            ex.extend((0..a[12] as usize).map(|k| pt::unpack_record(a, shape, k)));
+        }
+        ex
+    }
+
+    /// The exchange records parcel `i` left over all its rounds.
+    fn records(&self, i: usize) -> u32 {
+        let mut at = self.at[i];
+        let mut n = self.result(at).0[12] as u32;
+        while let Some(&b) = self.parts[at.0 as usize].before.get(at.1 as usize) {
+            n += self.result(b).0[12] as u32;
+            at = b;
+        }
+        n
     }
 
     /// Parcels the kernel followed to the end of the pass.
@@ -314,9 +379,7 @@ impl Spray {
         let (ev, l) = (&self.cfg.evaporation, &self.cfg.liquid);
         let liquid = match l.saturation {
             Saturation::Water => pt::WATER_LAW,
-            Saturation::Library => {
-                foehncraft_kernels::liquids::index_of(l.library.as_deref()?)?
-            }
+            Saturation::Library => foehncraft_kernels::liquids::index_of(l.library.as_deref()?)?,
         };
         let film = if self.film_rule() {
             self.film_gases.len()
@@ -422,26 +485,10 @@ impl Spray {
         let mesh = fm.mesh(env);
         let mut q = kernel_parcel(&p);
         let mut ex = [Exchange::default(); RECORDS];
-        let at = |cell: u32, x: [f64; 3]| {
-            let g = gas.at(cell as usize, x);
-            GasPoint {
-                u: g.u,
-                rho: g.rho,
-                mu: g.mu,
-                t: g.t,
-                cp: g.cp,
-                k: g.k,
-                tke: g.tke,
-                eps: g.eps,
-                y_v: g.y_v,
-                p0: g.p0,
-                m_gas: g.m_gas,
-                diff: g.diff,
-            }
-        };
+        let at = |cell: u32, x: [f64; 3]| gas_point(gas, cell, x);
         // the normal numbers of the eddies, as `Spray::new_eddy` draws them
         let z = |j: u32| Some(eddy_normals(self.planar, p.id, p.eddy.n + 1 + u64::from(j)));
-        let t = pt::track(&mesh, at, z, cfg, &mut q, time, &mut ex[..]);
+        let t = pt::track(&mesh, at, z, cfg, &mut q, time, &mut ex[..], None);
         if t.status != status::DONE {
             return None;
         }
@@ -550,6 +597,7 @@ impl Spray {
                 0
             },
             vapour: self.evaporates(),
+            resume: false,
         };
         let (mut input, mut keys) = (Vec::new(), Vec::new());
         if self.kernel_tracks() {
@@ -597,6 +645,24 @@ impl Spray {
         (p, time.max(0.0))
     }
 
+    /// The outcome of parcel `i` of a pass, which went in as `p`, from the
+    /// results `o` of a device; `None` when the kernel did not follow it
+    /// to its end.
+    fn device_outcome(&self, o: &Tracks, i: usize, p: One) -> Option<Outcome> {
+        let (a, shape) = o.of(i);
+        let (t, q) = pt::unpack_out(a, shape, p.d, p.count);
+        if t.status != status::DONE {
+            return None;
+        }
+        Some(if shape.resume {
+            // the records of the rounds before come first
+            self.outcome_of(p, &t, &q, o.exchanges(i).into_iter())
+        } else {
+            let ex = (0..t.records as usize).map(|k| pt::unpack_record(a, shape, k));
+            self.outcome_of(p, &t, &q, ex)
+        })
+    }
+
     /// Ends the pass `begun`. `out` is the packed result of a device for
     /// [`Begun::input`]; without it the pass runs here as [`Spray::pass`]
     /// does. `gas` follows the parcels the kernel did not finish: it may
@@ -624,12 +690,15 @@ impl Spray {
                 );
             }
             // the records and the eddies of the first round of the next
-            // pass: what 19 of 20 parcels of this pass needed, and one more
+            // pass: what three of four parcels of this pass needed, and
+            // one more (the others go on in a second round; room for
+            // every parcel would be several times what the pass fills)
             let most = |mut used: Vec<u32>| {
-                let k = (used.len() * 19 / 20).min(used.len().saturating_sub(1));
+                let k =
+                    (used.len() * FIRST_SHARE.0 / FIRST_SHARE.1).min(used.len().saturating_sub(1));
                 (!used.is_empty()).then(|| *used.select_nth_unstable(k).1 as usize + 1)
             };
-            if let Some(v) = most((0..n).map(|i| o.of(i).0[12] as u32).collect()) {
+            if let Some(v) = most((0..n).map(|i| o.records(i)).collect()) {
                 self.fast_records.store(v, Ordering::Relaxed);
             }
             if self.disperses()
@@ -649,13 +718,10 @@ impl Spray {
             .into_par_iter()
             .map(|i| {
                 let (p, time) = self.parcel_of(&release, i, t1, dt);
-                if let Some(o) = out {
-                    let (a, shape) = o.of(i);
-                    let (t, q) = pt::unpack_out(a, shape, p.d, p.count);
-                    if t.status == status::DONE {
-                        let ex = (0..t.records as usize).map(|k| pt::unpack_record(a, shape, k));
-                        return Ok(self.outcome_of(p, &t, &q, ex));
-                    }
+                if let Some(o) = out
+                    && let Some(k) = self.device_outcome(o, i, p)
+                {
+                    return Ok(k);
                 }
                 let Some(gas) = gas else {
                     bail!("pass_end: a parcel for the general tracker, but no gas on the host");
@@ -709,6 +775,76 @@ impl Spray {
             }
         }
         Ok(counts)
+    }
+
+    /// For tests: the pass from `t0` over `dt` as a device runs it, in
+    /// rounds of packed parcels ([`Begun::round`]) that start with room
+    /// for `room` records and eddies per parcel, with the gas of the host;
+    /// every parcel also with the general tracker. Returns the parcels the
+    /// rounds finished, those given back, those whose two outcomes differ
+    /// in any bit (must be none), and the rounds.
+    #[doc(hidden)]
+    pub fn kernel_rounds_check(
+        &self,
+        env: &Env,
+        gas: &dyn Gas,
+        (t0, dt): (f64, f64),
+        room: [usize; 2],
+    ) -> Result<[usize; 4]> {
+        self.fast_records.store(room[0], Ordering::Relaxed);
+        self.fast_eddies.store(room[1], Ordering::Relaxed);
+        let begun = self.pass_begin(env, t0, dt)?;
+        let fm = self.fast_mesh(env);
+        let mesh = fm.mesh(env);
+        let cfg = self.track_config();
+        let at = |cell: u32, x: [f64; 3]| gas_point(gas, cell, x);
+        let mut tracks = Tracks::default();
+        while let Some(round) = begun.round(&tracks) {
+            let (si, so) = (round.shape.input(), round.shape.output());
+            let mut out = vec![0.0; round.input.len() / si * so];
+            for (a, o) in round.input.chunks_exact(si).zip(out.chunks_exact_mut(so)) {
+                pt::track_packed(&mesh, at, &cfg, round.shape, a, o);
+            }
+            tracks.add(&round, out)?;
+        }
+        let mut counts = [0, 0, 0, tracks.rounds()];
+        let t1 = t0 + dt;
+        for i in 0..self.parcels.len() + begun.release.fresh.len() {
+            let (p, time) = self.parcel_of(&begun.release, i, t1, dt);
+            let host = self.track(env, gas, p, time, t1, TrackOpts::default());
+            match (!tracks.is_empty())
+                .then(|| self.device_outcome(&tracks, i, p))
+                .flatten()
+            {
+                Some(k) => {
+                    counts[0] += 1;
+                    if !same_bits(&k, &host) {
+                        counts[2] += 1;
+                    }
+                }
+                None => counts[1] += 1,
+            }
+        }
+        Ok(counts)
+    }
+}
+
+/// The gas of the host at a parcel as the kernel takes it.
+fn gas_point(gas: &dyn Gas, cell: u32, x: [f64; 3]) -> GasPoint {
+    let g = gas.at(cell as usize, x);
+    GasPoint {
+        u: g.u,
+        rho: g.rho,
+        mu: g.mu,
+        t: g.t,
+        cp: g.cp,
+        k: g.k,
+        tke: g.tke,
+        eps: g.eps,
+        y_v: g.y_v,
+        p0: g.p0,
+        m_gas: g.m_gas,
+        diff: g.diff,
     }
 }
 

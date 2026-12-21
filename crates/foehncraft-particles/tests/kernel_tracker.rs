@@ -63,6 +63,8 @@ fn the_kernel_gives_the_bits_of_the_general_tracker() {
     let mut finished = [0; 2];
     let mut given_back = [0; 2];
     let (mut eddies, mut held) = (0, 0);
+    // passes checked in rounds, their rounds, the most rounds of a pass
+    let mut rounds = [0usize; 3];
     let variants = [
         (false, false, false, false),
         (true, false, false, false),
@@ -140,6 +142,21 @@ fn the_kernel_gives_the_bits_of_the_general_tracker() {
                 );
                 finished[usize::from(turbulent)] += done;
                 given_back[usize::from(turbulent)] += redo;
+                // the rounds of a device with little room: the parcels go
+                // on where a round ended, with the same bits
+                if n % 2 == 0 {
+                    let room = [2 + n % 3, 1 + n % 2];
+                    let [done2, _, differ, r] =
+                        sp.kernel_rounds_check(&env, &gas, (t0, dt), room).unwrap();
+                    assert_eq!(
+                        differ, 0,
+                        "{kind:?} two-way {two_way} heat {heat} dispersion {turbulent} planar                          {planar} step {n}: {differ} of {done2} parcels differ after {r} rounds"
+                    );
+                    assert!(done2 >= done, "{done2} parcels in rounds, {done} in one go");
+                    rounds[0] += 1;
+                    rounds[1] += r;
+                    rounds[2] = rounds[2].max(r);
+                }
                 let pass = sp.pass(&env, &gas, t0, dt).unwrap();
                 let (k, all) = pass.kernel_parcels();
                 assert_eq!((k as usize, all as usize), (done, done + redo));
@@ -158,9 +175,12 @@ fn the_kernel_gives_the_bits_of_the_general_tracker() {
     }
     println!(
         "kernel: {} parcel tracks finished, {} given back; with dispersion {} and {}, \
-         {eddies} eddies of the parcels in the flow, {held} held",
-        finished[0], given_back[0], finished[1], given_back[1]
+         {eddies} eddies of the parcels in the flow, {held} held; {} passes in {} rounds, \
+         at most {}",
+        finished[0], given_back[0], finished[1], given_back[1], rounds[0], rounds[1], rounds[2]
     );
+    // parcels went on in later rounds
+    assert!(rounds[1] > 2 * rounds[0] && rounds[2] > 3, "{rounds:?}");
     assert!(finished[0] > 20_000, "{finished:?} parcels tracked");
     // the kernel gives back only the parcels with more sub-steps than it
     // holds records, or a walk the general tracker has to search for
@@ -235,6 +255,7 @@ fn the_kernel_gives_the_bits_of_evaporating_drops() {
     ];
     let (mut finished, mut given_back) = (0, 0);
     let (mut gone, mut grown, mut evaporated) = (0, 0, 0.0);
+    let mut rounds = [0usize; 3];
     for kind in [Kind::Hex, Kind::Tet, Kind::Poly] {
         for (two_way, abramzon, film, library, turbulent) in variants {
             let mut s = BoxSpec::new(kind, 3, [5, 5, 5]);
@@ -279,11 +300,7 @@ fn the_kernel_gives_the_bits_of_evaporating_drops() {
             } else {
                 EvaporationModel::RanzMarshall
             };
-            cfg.evaporation.film = if film {
-                Film::OneThird
-            } else {
-                Film::FarField
-            };
+            cfg.evaporation.film = if film { Film::OneThird } else { Film::FarField };
             if two_way {
                 cfg.coupling.mode = CouplingMode::TwoWay;
             }
@@ -313,9 +330,27 @@ fn the_kernel_gives_the_bits_of_evaporating_drops() {
             for n in 0..30 {
                 let t0 = n as f64 * dt;
                 let [done, redo, differ] = sp.kernel_tracker_check(&env, &gas, t0, dt).unwrap();
-                assert_eq!(differ, 0, "{what} step {n}: {differ} of {done} parcels differ");
+                assert_eq!(
+                    differ, 0,
+                    "{what} step {n}: {differ} of {done} parcels differ"
+                );
                 finished += done;
                 given_back += redo;
+                // the rounds of a device with little room (the drops go on
+                // with their diameter and their vapour)
+                if n % 2 == 0 {
+                    let room = [2 + n % 3, 1 + n % 2];
+                    let [done2, _, differ, r] =
+                        sp.kernel_rounds_check(&env, &gas, (t0, dt), room).unwrap();
+                    assert_eq!(
+                        differ, 0,
+                        "{what} step {n}: {differ} of {done2} parcels differ after {r} rounds"
+                    );
+                    assert!(done2 >= done, "{done2} parcels in rounds, {done} in one go");
+                    rounds[0] += 1;
+                    rounds[1] += r;
+                    rounds[2] = rounds[2].max(r);
+                }
                 let pass = sp.pass(&env, &gas, t0, dt).unwrap();
                 let (k, all) = pass.kernel_parcels();
                 assert_eq!((k as usize, all as usize), (done, done + redo));
@@ -329,13 +364,19 @@ fn the_kernel_gives_the_bits_of_evaporating_drops() {
     }
     println!(
         "kernel, evaporating drops: {finished} parcel tracks finished, {given_back} given back; \
-         {gone} parcels evaporated completely, {grown} grew, {evaporated:.3e} kg vapour"
+         {gone} parcels evaporated completely, {grown} grew, {evaporated:.3e} kg vapour; \
+         {} passes in {} rounds, at most {}",
+        rounds[0], rounds[1], rounds[2]
     );
+    assert!(rounds[1] > 2 * rounds[0] && rounds[2] > 3, "{rounds:?}");
     assert!(finished > 20_000, "{finished} parcels tracked");
     assert!(
         given_back * 20 < finished,
         "{given_back} of {finished} parcel tracks given back"
     );
     // drops that vanish, drops that take up vapour, and vapour in the sum
-    assert!(gone > 100 && grown > 0 && evaporated > 0.0, "{gone} {grown} {evaporated}");
+    assert!(
+        gone > 100 && grown > 0 && evaporated > 0.0,
+        "{gone} {grown} {evaporated}"
+    );
 }

@@ -21,14 +21,21 @@
 //! dispersion by eddies with a lifetime (D243, D330); the standard normal
 //! numbers of the eddies a parcel may enter come from the caller, which
 //! draws them as the general tracker does, so no random number, logarithm
-//! or cosine is formed here. Not covered, decided by the caller for the
-//! whole pass: evaporation, breakup and distortion, wet solids, datums,
-//! steady streams. Not covered,
-//! reported per parcel as `REDO`: a start point that no tetrahedron of the
-//! parcel's cell holds, a walk that ends at a processor face or fails on a
-//! one-way track (the host searches the mesh for the target); as `FULL`
-//! more records than the capacity, as `EDDIES` more eddies than normal
-//! numbers.
+//! or cosine is formed here. Stage 3: drops that evaporate or take up
+//! vapour ([`Evaporation`]: the d² law of SP5 with the vapour pressure of
+//! water or a library liquid and the film properties of the 1/3 rule).
+//! Not covered, decided by the caller for the whole pass: the
+//! Peng-Robinson surface, breakup and distortion, wet solids, datums,
+//! steady streams. Not covered, reported per parcel as `REDO`: a start
+//! point that no tetrahedron of the parcel's cell holds, a walk that ends
+//! at a processor face or fails on a one-way track (the host searches the
+//! mesh for the target).
+//!
+//! A parcel that needs more records than the caller gave room for
+//! (`FULL`) or more eddies than normal numbers (`EDDIES`) stops at the
+//! start of the sub-step that ran out: a next launch goes on from there
+//! with new room ([`pack_resume`]), so no sub-step is computed twice and
+//! the bits stay those of a parcel followed in one go.
 
 use crate::entry::{Entry, Raw, Raw3, RawGrad};
 use crate::evaporation::{self as evap, EvapInput, EvapStep};
@@ -43,12 +50,13 @@ pub mod status {
     pub const DONE: u32 = 0;
     /// Not covered: the host tracks the parcel from its start.
     pub const REDO: u32 = 1;
-    /// The parcel needs more exchange records than it was given: a pass
-    /// with more records follows it, or the host as after [`REDO`].
+    /// The parcel needs more exchange records than it was given: it
+    /// stands at the start of the sub-step that found no room, and a
+    /// launch with new room goes on from there ([`super::track`] with `from`),
+    /// or the host tracks it as after [`REDO`].
     pub const FULL: u32 = 2;
     /// The parcel entered more eddies than it was given normal numbers
-    /// for: a pass with more of them follows it, or the host as after
-    /// [`REDO`].
+    /// for: as [`FULL`], with the numbers of its next eddies.
     pub const EDDIES: u32 = 3;
 }
 
@@ -183,6 +191,33 @@ pub const FILM_GASES: usize = 7;
 pub const WATER_LAW: u32 = u32::MAX;
 
 impl Evaporation {
+    /// No evaporation: what the argument block of a pass carries then
+    /// (model zero).
+    pub const NONE: Self = {
+        let gas = Species {
+            molar_mass: 0.0,
+            t_range: [0.0; 3],
+            low: [0.0; 7],
+            high: [0.0; 7],
+            well_depth: 0.0,
+            diameter: 0.0,
+            dipole: 0.0,
+            geometry: 0,
+        };
+        Self {
+            model: 0,
+            max_mass_change: 0.0,
+            max_temperature_change: 0.0,
+            min_diameter: 0.0,
+            latent: 0.0,
+            latent_t: 0.0,
+            liquid: WATER_LAW,
+            gases: [gas; FILM_GASES],
+            carrier: [0.0; FILM_GASES],
+            film: 0,
+        }
+    };
+
     /// Saturation pressure of the liquid at `t` (Pa).
     #[inline(always)]
     pub fn saturation_pressure(&self, t: f64) -> f64 {
@@ -410,6 +445,24 @@ pub struct Tracked {
     pub held_eddies: u32,
     /// Liquid of the parcel that became vapour (kg).
     pub vapour: f64,
+    /// Time of the pass still ahead of the parcel (s); with
+    /// [`status::FULL`] and [`status::EDDIES`] at the start of the
+    /// sub-step that goes on.
+    pub left: f64,
+    /// The time ahead at the start of the sub-step before (the time of
+    /// the eddy is spent with it).
+    pub last_left: f64,
+    /// The cell, face and edge of the walk's tetrahedron when the last
+    /// sub-step ended on an interior face; `u32::MAX`: none.
+    pub on: [u32; 3],
+}
+
+/// The parcel `p` and its result back at the start `snap` of the sub-step
+/// that ran out of room, with `status`.
+#[inline(always)]
+fn paused(p: &mut Parcel, snap: &(Parcel, Tracked), status: u32) -> Tracked {
+    *p = snap.0;
+    Tracked { status, ..snap.1 }
 }
 
 #[inline(always)]
@@ -544,8 +597,15 @@ impl Records for Packed<'_> {
 /// Tracks parcel `p` for the time `time` of a pass through the frozen gas
 /// `gas(cell, x)` (module documentation). `records` takes the exchanges of
 /// the sub-steps with two-way coupling; a parcel that needs more of them
-/// than it holds is reported as [`status::FULL`]. On `FULL` and
-/// [`status::REDO`] the contents of `p` and `records` are not meaningful.
+/// than it holds is reported as [`status::FULL`], one that enters more
+/// eddies than `normals` has numbers for as [`status::EDDIES`]: `p` and
+/// the result then stand at the start of the sub-step that ran out, with
+/// the records of the sub-steps before it, and a call with that result as
+/// `from`, that `p`, the same `time`, new room for records and the
+/// numbers of the next eddies (`normals(0)` for eddy [`Tracked::eddies`])
+/// goes on as if the room had never ended. On [`status::REDO`] the
+/// contents of `p` and `records` are not meaningful.
+#[allow(clippy::too_many_arguments)]
 pub fn track<G, Z, R>(
     m: &TrackMesh<'_>,
     gas: G,
@@ -554,41 +614,62 @@ pub fn track<G, Z, R>(
     p: &mut Parcel,
     time: f64,
     records: &mut R,
+    from: Option<&Tracked>,
 ) -> Tracked
 where
     G: Fn(u32, [f64; 3]) -> GasPoint,
     Z: Fn(u32) -> Option<[f64; 3]>,
     R: Records + ?Sized,
 {
-    let mut out = Tracked {
-        status: status::DONE,
-        fate: fate::ACTIVE,
-        face: u32::MAX,
-        rebounds: 0,
-        substeps: 0,
-        weight: [0.0; 3],
-        walls: [0.0; 3],
-        used: 0.0,
-        records: 0,
-        eddies: 0,
-        held_eddies: 0,
-        vapour: 0.0,
+    let mut out = match from {
+        // the sums of the launches before go on; the records are those of
+        // this launch
+        Some(t) => Tracked {
+            status: status::DONE,
+            records: 0,
+            ..*t
+        },
+        None => Tracked {
+            status: status::DONE,
+            fate: fate::ACTIVE,
+            face: u32::MAX,
+            rebounds: 0,
+            substeps: 0,
+            weight: [0.0; 3],
+            walls: [0.0; 3],
+            used: 0.0,
+            records: 0,
+            eddies: 0,
+            held_eddies: 0,
+            vapour: 0.0,
+            left: time,
+            last_left: time,
+            on: [u32::MAX; 3],
+        },
     };
     let redo = |mut out: Tracked| {
         out.status = status::REDO;
         out
     };
-    let full = |mut out: Tracked| {
-        out.status = status::FULL;
-        out
-    };
-    let mut left = time;
+    // the eddies the parcel had entered before this launch: `normals`
+    // counts from there
+    let first_eddy = out.eddies;
+    let mut left = out.left;
     let tiny = 1e-14 * time.max(1e-300);
-    let mut last_left = left;
+    let mut last_left = out.last_left;
     // the walk's tetrahedron when the last sub-step ended on an interior
     // face: (cell, face, edge)
-    let mut on: Option<(u32, u32, u32)> = None;
+    let mut on: Option<(u32, u32, u32)> =
+        (out.on[0] != u32::MAX).then_some((out.on[0], out.on[1], out.on[2]));
     while left > tiny {
+        // where a launch with more room goes on, if this one runs out
+        out.left = left;
+        out.last_left = last_left;
+        out.on = match on {
+            Some((cell, face, edge)) => [cell, face, edge],
+            None => [u32::MAX; 3],
+        };
+        let snap = (*p, out);
         if p.d <= 0.0 {
             out.fate = fate::EVAPORATED;
             break;
@@ -608,9 +689,8 @@ where
             // an eddy whose rest is below what the step time can resolve
             // is over (else its sub-steps would not advance)
             if p.eddy_left <= tiny {
-                let Some(z) = normals(out.eddies) else {
-                    out.status = status::EDDIES;
-                    return out;
+                let Some(z) = normals(out.eddies - first_eddy) else {
+                    return paused(p, &snap, status::EDDIES);
                 };
                 new_eddy(c, p, &gs, rho_p, z);
                 out.eddies += 1;
@@ -844,7 +924,7 @@ where
             match ff {
                 First::Reached(cell) => {
                     let Some((tp1, d1)) = book(&mut out, records, sub, s.v, s.tau) else {
-                        return full(out);
+                        return paused(p, &snap, status::FULL);
                     };
                     p.temp = tp1;
                     p.d = d1;
@@ -865,7 +945,7 @@ where
                     let tf = time_at_fraction(&input, s.dx, lambda, sub);
                     let sf = step(tf);
                     let Some((tp1, d1)) = book(&mut out, records, tf, sf.v, sf.tau) else {
-                        return full(out);
+                        return paused(p, &snap, status::FULL);
                     };
                     p.temp = tp1;
                     p.d = d1;
@@ -881,7 +961,7 @@ where
                     let tf = time_at_fraction(&input, s.dx, lambda, sub);
                     let sf = step(tf);
                     let Some((tp1, d1)) = book(&mut out, records, tf, sf.v, sf.tau) else {
-                        return full(out);
+                        return paused(p, &snap, status::FULL);
                     };
                     p.temp = tp1;
                     p.d = d1;
@@ -905,7 +985,7 @@ where
         match walk(&m.walk, &mut w, m.step_limit, |_, _, _| true) {
             WalkEnd::Reached => {
                 let Some((tp1, d1)) = book(&mut out, records, sub, s.v, s.tau) else {
-                    return full(out);
+                    return paused(p, &snap, status::FULL);
                 };
                 p.temp = tp1;
                 p.d = d1;
@@ -920,7 +1000,7 @@ where
                 let thit = w.lambda * sub;
                 let sh = step(thit);
                 let Some((tp1, d1)) = book(&mut out, records, thit, sh.v, sh.tau) else {
-                    return full(out);
+                    return paused(p, &snap, status::FULL);
                 };
                 p.temp = tp1;
                 p.d = d1;
@@ -943,6 +1023,7 @@ where
         out.fate = fate::EVAPORATED;
     }
     out.used = time - left.max(0.0);
+    out.left = left;
     out
 }
 
@@ -1054,7 +1135,10 @@ fn hit_boundary(
 pub const IN: usize = 18;
 /// Numbers of one parcel that come back, before its records
 /// ([`pack_out`]).
-pub const OUT: usize = 28;
+pub const OUT: usize = 33;
+/// Numbers that follow the [`IN`] numbers of a parcel that goes on where
+/// a launch before ran out of room ([`pack_resume`]).
+pub const RESUME: usize = 16;
 /// Numbers of one exchange record.
 pub const EX: usize = 11;
 /// Numbers that follow the [`EX`] numbers of a record of a spray that
@@ -1072,7 +1156,8 @@ pub const OUT_VAPOUR: usize = 2;
 
 /// The layout of the packed numbers of one launch: the exchange records
 /// per parcel in the result, the eddies each parcel brings its normal
-/// numbers for (zero: no dispersion) and whether the drops evaporate.
+/// numbers for (zero: no dispersion), whether the drops evaporate and
+/// whether the parcels go on from a launch before.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shape {
     /// Exchange records per parcel.
@@ -1081,13 +1166,23 @@ pub struct Shape {
     pub eddies: usize,
     /// The drops evaporate: the diameter and the vapour come back.
     pub vapour: bool,
+    /// The parcels go on where a launch before ran out of room: their
+    /// [`RESUME`] numbers follow the [`IN`] numbers.
+    pub resume: bool,
 }
 
 impl Shape {
-    /// Numbers of one parcel that go in: [`IN`] and three per eddy.
+    /// Numbers of one parcel that go in: [`IN`], [`RESUME`] for parcels
+    /// that go on, and three per eddy.
     #[inline(always)]
     pub fn input(&self) -> usize {
-        IN + 3 * self.eddies
+        self.normals_at() + 3 * self.eddies
+    }
+
+    /// Where the normal numbers of the eddies of a parcel start.
+    #[inline(always)]
+    pub fn normals_at(&self) -> usize {
+        IN + if self.resume { RESUME } else { 0 }
     }
 
     /// Numbers of one parcel that come back before its records.
@@ -1174,6 +1269,11 @@ pub fn pack_out(t: &Tracked, p: &Parcel, shape: Shape, a: &mut [f64]) {
     a[21..24].copy_from_slice(&p.eddy_u);
     a[24..27].copy_from_slice(&p.eddy_v);
     a[27] = p.eddy_left;
+    a[28] = t.left;
+    a[29] = t.last_left;
+    for k in 0..3 {
+        a[30 + k] = f64::from(t.on[k]);
+    }
     if shape.eddies > 0 {
         a[OUT] = f64::from(t.eddies);
         a[OUT + 1] = f64::from(t.held_eddies);
@@ -1183,6 +1283,84 @@ pub fn pack_out(t: &Tracked, p: &Parcel, shape: Shape, a: &mut [f64]) {
         a[v] = p.d;
         a[v + 1] = t.vapour;
     }
+}
+
+/// What a parcel that ran out of room ([`status::FULL`],
+/// [`status::EDDIES`]) brings to the launch that goes on, from its result
+/// `t`, as [`RESUME`] numbers: the time ahead, the tetrahedron of the
+/// walk and the sums so far.
+#[inline]
+pub fn pack_resume(t: &Tracked, a: &mut [f64]) {
+    a[0] = t.left;
+    a[1] = t.last_left;
+    for k in 0..3 {
+        a[2 + k] = f64::from(t.on[k]);
+    }
+    a[5] = t.rebounds as f64;
+    a[6] = t.substeps as f64;
+    a[7..10].copy_from_slice(&t.weight);
+    a[10..13].copy_from_slice(&t.walls);
+    a[13] = f64::from(t.eddies);
+    a[14] = f64::from(t.held_eddies);
+    a[15] = t.vapour;
+}
+
+/// The reverse of [`pack_resume`]: the `from` of [`track`].
+#[inline]
+pub fn unpack_resume(a: &[f64]) -> Tracked {
+    Tracked {
+        status: status::DONE,
+        fate: fate::ACTIVE,
+        face: u32::MAX,
+        rebounds: a[5] as u64,
+        substeps: a[6] as u64,
+        weight: [a[7], a[8], a[9]],
+        walls: [a[10], a[11], a[12]],
+        used: 0.0,
+        records: 0,
+        eddies: a[13] as u32,
+        held_eddies: a[14] as u32,
+        vapour: a[15],
+        left: a[0],
+        last_left: a[1],
+        on: [a[2] as u32, a[3] as u32, a[4] as u32],
+    }
+}
+
+/// The pass of one parcel from its packed numbers `input`
+/// ([`Shape::input`] of `shape`) to its packed result `out`
+/// ([`Shape::output`]): [`track`] with the records straight at their place
+/// behind the head. What a device runs per parcel.
+#[inline(always)]
+pub fn track_packed<G>(
+    m: &TrackMesh<'_>,
+    gas: G,
+    c: &TrackConfig,
+    shape: Shape,
+    input: &[f64],
+    out: &mut [f64],
+) where
+    G: Fn(u32, [f64; 3]) -> GasPoint,
+{
+    let (a, z) = input.split_at(shape.normals_at());
+    let (mut p, time) = unpack_in(a);
+    let from = shape.resume.then(|| unpack_resume(&a[IN..]));
+    let (head, tail) = out.split_at_mut(shape.head());
+    let t = track(
+        m,
+        gas,
+        // the normal numbers of the next eddies, drawn by the host
+        |j| {
+            let j = 3 * j as usize;
+            (j + 3 <= z.len()).then(|| [z[j], z[j + 1], z[j + 2]])
+        },
+        c,
+        &mut p,
+        time,
+        &mut Packed(tail, shape.record()),
+        from.as_ref(),
+    );
+    pack_out(&t, &p, shape, head);
 }
 
 /// Exchange record `e` as the [`Shape::record`] numbers `r`: [`EX`], or
@@ -1238,6 +1416,9 @@ pub fn unpack_out(a: &[f64], shape: Shape, d: f64, count: f64) -> (Tracked, Parc
             eddies,
             held_eddies,
             vapour,
+            left: a[28],
+            last_left: a[29],
+            on: [a[30] as u32, a[31] as u32, a[32] as u32],
         },
         Parcel {
             x: [a[13], a[14], a[15]],
@@ -1497,6 +1678,8 @@ pub struct ParcelTrackArgs {
     pub liquid: u32,
     /// Gases of the film ([`Evaporation::film`]).
     pub film: u32,
+    /// 1: the parcels go on from a launch before ([`Shape::resume`]).
+    pub resume: u32,
 }
 
 // SAFETY: the block holds plain addresses and numbers; sharing it between
@@ -1546,8 +1729,9 @@ impl Entry for ParcelTrack {
             records: (a.records as usize).min(MAX_RECORDS),
             eddies: a.eddies as usize,
             vapour: a.evaporation != 0,
+            resume: a.resume != 0,
         };
-        let (stride_in, stride, head) = (shape.input(), shape.output(), shape.head());
+        let (stride_in, stride) = (shape.input(), shape.output());
         // SAFETY: guaranteed by the caller: the arrays have the lengths
         // their fields name (per node, face or cell), i is below the
         // number of parcels of `input` and `output`, and no other thread
@@ -1636,25 +1820,114 @@ impl Entry for ParcelTrack {
                 (a.input.ptr as usize as *const f64).add(i * stride_in),
                 stride_in,
             );
-            let (input, z) = input.split_at(IN);
-            let (mut p, time) = unpack_in(input);
             let out = core::slice::from_raw_parts_mut(a.output.out().add(i * stride), stride);
-            // the records go straight to their place behind the head
-            let (head, tail) = out.split_at_mut(head);
-            let t = track(
-                &mesh,
-                |c, x| gas.at(c, x),
-                // the normal numbers of eddy j of the pass, drawn by the host
-                |j| {
-                    let j = 3 * j as usize;
-                    (j + 3 <= z.len()).then(|| [z[j], z[j + 1], z[j + 2]])
-                },
-                &cfg,
-                &mut p,
-                time,
-                &mut Packed(tail, shape.record()),
-            );
+            track_packed(&mesh, |c, x| gas.at(c, x), &cfg, shape, input, out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_argument_block_fits_a_kernel_launch() {
+        // CUDA passes the block by value: at most 4096 bytes of arguments
+        // with the count before it
+        assert!(
+            core::mem::size_of::<ParcelTrackArgs>() + 8 <= 4096,
+            "{} bytes",
+            core::mem::size_of::<ParcelTrackArgs>()
+        );
+    }
+
+    #[test]
+    fn the_packed_numbers_of_a_drop_that_evaporates_come_back() {
+        for (eddies, vapour) in [(0, false), (3, false), (0, true), (2, true)] {
+            let shape = Shape {
+                records: 2,
+                eddies,
+                vapour,
+                resume: false,
+            };
+            let p = Parcel {
+                x: [0.1, 0.2, 0.3],
+                v: [1.0, 2.0, 3.0],
+                d: 2e-5,
+                count: 40.0,
+                temp: 321.0,
+                cell: 7,
+                eddy_u: [0.4, 0.5, 0.6],
+                eddy_v: [0.04, 0.05, 0.06],
+                eddy_left: 1e-3,
+            };
+            let t = Tracked {
+                status: status::DONE,
+                fate: fate::ACTIVE,
+                face: u32::MAX,
+                rebounds: 1,
+                substeps: 5,
+                weight: [0.0, 0.0, -1e-9],
+                walls: [1e-9, 0.0, 0.0],
+                used: 0.01,
+                records: 2,
+                eddies: if eddies > 0 { 3 } else { 0 },
+                held_eddies: u32::from(eddies > 0),
+                vapour: if vapour { 3e-12 } else { 0.0 },
+                left: 0.004,
+                last_left: 0.006,
+                on: [7, 31, 2],
+            };
+            let e = Exchange {
+                cell: 7,
+                sub: 2,
+                impulse: [1e-9, 2e-9, 3e-9],
+                dt: 1e-3,
+                decay: 0.5,
+                heat: -1e-6,
+                heat_decay: 0.25,
+                liquid_h: 1.3e6,
+                turb: 1e-12,
+                vapour: if vapour { 1e-12 } else { 0.0 },
+                vapour_slope: if vapour { 1e-10 } else { 0.0 },
+                vapour_y: if vapour { 0.02 } else { 0.0 },
+                latent: if vapour { 2e-6 } else { 0.0 },
+            };
+            let mut a = [0.0; 80];
+            let a = &mut a[..shape.output()];
+            let (head, tail) = a.split_at_mut(shape.head());
             pack_out(&t, &p, shape, head);
+            let mut r = Packed(tail, shape.record());
+            assert_eq!(r.room(), 2);
+            r.put(1, e);
+            // a drop that does not evaporate comes back with the diameter
+            // it went in with
+            let (t1, p1) = unpack_out(a, shape, p.d, p.count);
+            assert_eq!(
+                (t1.records, t1.eddies, t1.held_eddies),
+                (2, t.eddies, t.held_eddies)
+            );
+            assert_eq!(t1.vapour, t.vapour);
+            assert_eq!(
+                (p1.d, p1.temp, p1.cell, p1.eddy_left),
+                (p.d, 321.0, 7, 1e-3)
+            );
+            assert_eq!(unpack_record(a, shape, 1), e);
+            assert_eq!(unpack_record(a, shape, 0), Exchange::default());
+            // what the launch that goes on reads of the result
+            assert_eq!((t1.left, t1.last_left, t1.on), (0.004, 0.006, [7, 31, 2]));
+            let mut r = [0.0; RESUME];
+            pack_resume(&t1, &mut r);
+            let t2 = unpack_resume(&r);
+            assert_eq!(
+                (t2.left, t2.last_left, t2.on, t2.rebounds, t2.substeps),
+                (0.004, 0.006, [7, 31, 2], 1, 5)
+            );
+            assert_eq!((t2.weight, t2.walls), (t.weight, t.walls));
+            assert_eq!(
+                (t2.eddies, t2.held_eddies, t2.vapour, t2.records),
+                (t.eddies, t.held_eddies, t.vapour, 0)
+            );
         }
     }
 }

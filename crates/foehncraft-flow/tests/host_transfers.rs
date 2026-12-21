@@ -460,6 +460,23 @@ fn the_parcels_of_a_covered_spray_move_on_the_flow_device() {
     assert_eq!((s.kernel_tracks, s.device_tracks), (s.tracks, s.tracks));
     // (12 measured; 28 with the gas fields of every pass)
     assert!(spray < 20.0, "spray.rs copied {spray:.1} fields per step");
+    // drops that evaporate (stage 3): the d² law, the film by the 1/3 rule
+    // and the vapour records in the kernel; the parcels read the vapour
+    // fraction and the temperature where the equations keep them. The
+    // saturation limiter still reads temperature, vapour and face fluxes
+    // on the host, and the packed parcels of this small mesh are about as
+    // many numbers as the gas fields the host tracker fetched: the copies
+    // of the spray module stay what they were (120 fields per step before,
+    // with every track on the host; 123 after)
+    let mut c = case("spray_evaporation.toml", 0, 1);
+    c.time.as_mut().unwrap().steps = Some(20);
+    let r = run_case(&c, "spray_evaporation_device");
+    let s = r.solves[0].timings.spray;
+    let spray = fields(&r, "spray.rs");
+    eprintln!("evaporation: {s:?}, spray.rs {spray:.1} fields per step");
+    assert!(s.tracks > 0, "{s:?}");
+    assert_eq!((s.kernel_tracks, s.device_tracks), (s.tracks, s.tracks));
+    assert!(spray < 160.0, "spray.rs copied {spray:.1} fields per step");
 }
 
 /// GPU plan G3: on a deforming mesh the all-speed terms of the pressure

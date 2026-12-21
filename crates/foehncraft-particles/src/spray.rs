@@ -2887,7 +2887,9 @@ impl Spray {
                     }
                     Some(e) => {
                         // the weight of the shrinking droplet, ∫ m(t) dt
-                        let mi = foehncraft_kernels::parcel_track::mass_integral(mass, p.d, e.d, e.k, dt);
+                        let mi = foehncraft_kernels::parcel_track::mass_integral(
+                            mass, p.d, e.d, e.k, dt,
+                        );
                         let m1 = mass_of(e.d, p.count, rho_p);
                         for k in 0..3 {
                             let w = self.gravity[k] * ge * mi;

@@ -282,6 +282,34 @@ pub struct FlowGas<'a> {
     pub vapour: Option<&'a GasVapour>,
 }
 
+/// The gas of the cells at rest, for the saturation limiter of a pass
+/// whose parcels the device tracked (GPU plan G8): the density, the
+/// temperature and the vapour of the cell; no velocity and no turbulence,
+/// which the limiter does not read.
+struct StillGas<'a> {
+    phys: &'a crate::simplec::Physics,
+    heat: Option<&'a GasHeat>,
+    vapour: Option<&'a GasVapour>,
+}
+
+impl Gas for StillGas<'_> {
+    fn at(&self, cell: usize, _x: [f64; 3]) -> GasState {
+        let mut g = GasState::isothermal([0.0; 3], self.phys.rho_at(cell), self.phys.mu);
+        if let Some(h) = self.heat {
+            g.t = h.t[cell];
+            g.cp = h.cp[cell];
+            g.k = h.k[cell];
+        }
+        if let Some(v) = self.vapour {
+            g.y_v = v.y[cell];
+            g.p0 = v.p0;
+            g.m_gas = v.m_gas[cell];
+            g.diff = v.diff[cell];
+        }
+        g
+    }
+}
+
 /// The fields of the gas that the parcels read (GPU plan G8): the cell
 /// velocity with its gradient, k and the second variable of the turbulence
 /// model, and the density and viscosity of the physics. A view of a whole
@@ -500,6 +528,24 @@ impl GasVapour {
         let p0 = density.map_or(link.p_op, |d| d.p0);
         Ok(Some(Self { y, m_gas, diff, p0 }))
     }
+
+    /// The vapour for a parcel pass on the device of `fl` (GPU plan G8):
+    /// the buffer of the species equation of `link`, which these values
+    /// were read from, and what the host made of it. `None` when the
+    /// values do not cover the cells of the flow.
+    pub(crate) fn job(
+        &self,
+        fl: &crate::simplec::Flow,
+        link: &VapourLink,
+    ) -> Option<crate::device::ParcelVapour<'_>> {
+        let y = fl.scalars.as_ref()?.field_phi(&link.field)?;
+        (self.m_gas.len() == fl.disc.n_cells).then_some(crate::device::ParcelVapour {
+            y,
+            m_gas: &self.m_gas,
+            diff: &self.diff,
+            p0: self.p0,
+        })
+    }
 }
 
 /// The gas per cell for the heat exchange of the parcels (SP2b).
@@ -533,6 +579,8 @@ impl GasHeat {
 pub(crate) struct PassHeat {
     at_rest: Option<(crate::device::Buf, Vec<f64>, Vec<f64>)>,
     host: Option<GasHeat>,
+    /// The buffer of the temperature on the device of the flow.
+    t: Option<crate::device::Buf>,
 }
 
 impl PassHeat {
@@ -552,7 +600,8 @@ impl PassHeat {
             Some(_) => None,
             None => GasHeat::of(fl)?,
         };
-        Ok(Self { at_rest, host })
+        let t = fl.scalars.as_ref().and_then(|sc| sc.energy_phi());
+        Ok(Self { at_rest, host, t })
     }
 
     /// The gas for the device.
@@ -564,8 +613,12 @@ impl PassHeat {
                 cp,
                 k,
             }),
+            // (the host copy of the temperature was read from that buffer)
             (None, Some(h)) => Some(ParcelHeat {
-                t: ParcelTemperature::Host(&h.t),
+                t: match self.t {
+                    Some(b) => ParcelTemperature::Device(b),
+                    None => ParcelTemperature::Host(&h.t),
+                },
                 cp: &h.cp,
                 k: &h.k,
             }),
@@ -2213,12 +2266,14 @@ fn turbulence_rows(
 /// and its gradient where the flow keeps them, so no field of the gas
 /// comes to the host. `None` when the kernel does not cover the spray,
 /// the device has no such kernel or its copy of the mesh is not the mesh
-/// of `env` (ranks, a mesh that moved).
+/// of `env` (ranks, a mesh that moved). `vapour` is the vapour of drops
+/// that evaporate ([`GasVapour::job`]).
 pub(crate) fn device_pass(
     fl: &mut crate::simplec::Flow,
     sp: &foehncraft_particles::Spray,
     env: &foehncraft_particles::Env,
     heat: Option<crate::device::ParcelHeat<'_>>,
+    vapour: Option<crate::device::ParcelVapour<'_>>,
     begun: &foehncraft_particles::spray::Begun,
 ) -> Result<Option<foehncraft_particles::spray::Tracks>> {
     let mut tracks = foehncraft_particles::spray::Tracks::default();
@@ -2245,6 +2300,7 @@ pub(crate) fn device_pass(
             mu,
             heat,
             turbulence,
+            vapour,
             cfg: sp.track_config(),
             input: &round.input,
             shape: round.shape,
@@ -2296,8 +2352,13 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         // flow, where the gas is (GPU plan G8, second part)
         let clock = std::time::Instant::now();
         let begun = self.sp.pass_begin(&self.env, self.t0, self.dt)?;
-        let out = if vap.is_none() {
-            device_pass(fl, self.sp, &self.env, heat.job(), &begun)?
+        let vapour = match (&vap, &self.vapour) {
+            (Some(v), Some(l)) => v.job(fl, l),
+            _ => None,
+        };
+        // (drops that evaporate need the vapour of the gas on the device)
+        let out = if vap.is_none() || vapour.is_some() {
+            device_pass(fl, self.sp, &self.env, heat.job(), vapour, &begun)?
         } else {
             None
         };
@@ -2309,6 +2370,17 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         let pg = if out.as_ref().is_none_or(|o| o.given_back() > 0) {
             heat.fetch(fl)?;
             Some(PassGas::of(fl, vap.is_some())?)
+        } else {
+            None
+        };
+        // with vapour and every parcel tracked on the device: the
+        // saturation limiter below still reads the gas of the cells and
+        // the face fluxes on the host, but no velocity, gradient or
+        // turbulence
+        let still = if vap.is_some() && pg.is_none() {
+            heat.fetch(fl)?;
+            let flux = fl.f.mass_flux;
+            Some((fl.dev.download(flux)?, fl.physics()))
         } else {
             None
         };
@@ -2329,10 +2401,22 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         seconds_parcels += clock.elapsed().as_secs_f64();
         let (kernel_tracks, tracks) = pass.kernel_parcels();
         let clock = std::time::Instant::now();
-        if let (Some(_), Some(pg), Some(gas)) = (&vap, &pg, &gas) {
+        let still_gas = still.as_ref().map(|(_, phys)| StillGas {
+            phys,
+            heat: heat.host(),
+            vapour: vap.as_ref(),
+        });
+        let limiter: Option<(&dyn Gas, &[f64], &crate::simplec::Physics)> =
+            match (&pg, &gas, &still, &still_gas) {
+                _ if vap.is_none() => None,
+                (Some(pg), Some(gas), ..) => Some((gas, &pg.mass_flux, &pg.phys)),
+                (_, _, Some((flux, phys)), Some(gas)) => Some((gas, flux, phys)),
+                _ => None,
+            };
+        if let Some((gas, mass_flux, phys)) = limiter {
             // the saturation limiter (D253): the gas of a cell and what
             // flows in over the step
-            let inflow = Inflow::of(&fl.disc, &pg.mass_flux, gas, self.geo);
+            let inflow = Inflow::of(&fl.disc, mass_flux, gas, self.geo);
             let vol = &self.geo.cell_volume;
             let f = limiter_factors(
                 self.sp,
@@ -2341,7 +2425,7 @@ impl crate::transient::OuterHook for TwoWay<'_> {
                 self.geo,
                 &inflow,
                 self.dt,
-                &|c| pg.phys.rho_at(c) * vol[c],
+                &|c| phys.rho_at(c) * vol[c],
             );
             let cells = pass.sources.cells.clone();
             let (n, back) = self.sp.limit_vapour(&mut pass, &|c| {
