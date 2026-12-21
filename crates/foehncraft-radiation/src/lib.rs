@@ -51,8 +51,8 @@ pub mod wsgg;
 mod wsgg_data;
 
 pub use device::{
-    CpuDevicePath, DeviceTallies, DeviceUse, GpuFactory, Lent, Metered, Transport, gpu_backend,
-    register_gpu,
+    CpuDevicePath, DeviceTallies, DeviceUse, GpuFactory, HostEmission, Launch, Lent, Metered,
+    Transport, gpu_backend, register_gpu,
 };
 pub use foehncraft_kernels::radiation::{Trace, WallKind};
 pub use solve::{Domain, Ledger, Particles, Points, SIGMA, Settings, Solution, Wall};

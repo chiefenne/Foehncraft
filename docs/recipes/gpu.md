@@ -17,6 +17,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 438 | [Compare a GPU run before and after a change on one card](#gpu-g1c-check) |
 | 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
 | 442 | [Check the energy assembly on the GPU: same bits, fewer copies](#gpu-g2-check) |
+| 457 | [Compare the emission of the radiation bundles on the device and on the host](#gpu-g5-emission-check) |
 | 444 | [Run a porous matrix of its own temperature or a turned periodic pair on the GPU](#gpu-g9-check) |
 | 447 | [Run coupled radiation on the GPU, and check it: same bits, time of the calls](#gpu-g5-check) |
 | 446 | [Check a moving mesh on the GPU: same bits, fewer copies, no kernel reload](#gpu-g3-check) |
@@ -589,6 +590,32 @@ Each ends with `ALL N STEPS PASSED`; a failed step names its log below
 
 [↑ back to top](#gpu-runs)
 
+<a id="gpu-g5-emission-check"></a>
+## 457. Compare the emission of the radiation bundles on the device and on the host
+
+With a device (`[radiation] device`, [recipe 447](#gpu-g5-check)) the
+bundles of a radiation call are emitted on the device: a launch sends the
+records of its emitters and the kernel emits and moves their bundles
+([gallery 457](../gallery/benchmarks.md#gpu-g5-emission)). To time a run
+against the emission on the host, set `FOEHN_HOST_EMISSION=1`; the bits of
+the run do not change:
+
+```
+target/release/foehn flow examples/cases/flow/cht_flue_gas_channel_wsgg.toml --backend cuda --out a
+FOEHN_HOST_EMISSION=1 target/release/foehn flow examples/cases/flow/cht_flue_gas_channel_wsgg.toml --backend cuda --out b
+```
+
+Compare `radiation.seconds`, `radiation.device.seconds` and
+`radiation.device.bytes_up` of the two `result.json` files: the difference
+of the first two is the host part of the calls.
+
+The check of recipe 447 does this for every case (the step
+`device, emitted on host`), asks for the same bits of all three runs and
+prints the calls with the bundles emitted on the host and their megabytes
+beside those of the device; `--no-host-emission` leaves the run out. On the
+two large meshes of a GPU run the calls must not be slower than with the
+bundles emitted on the host.
+
 <a id="gpu-g5-check"></a>
 ## 447. Run coupled radiation on the GPU, and check it: same bits, time of the calls
 
@@ -627,11 +654,12 @@ It builds the kernels and foehn, runs the tests of the feature, then runs
 seven cases (grey walls with a periodic gap, WSGG, an FSCK table, the
 controlled march of the honeycomb, the walls of the mesh, local WSGG with
 species, the scattering fog) and two meshes of about 260 000 cells with
-one million bundles per call, each three times: on the CPU, on the GPU
-with the bundles on the CPU threads (what a GPU run did before), and on
-the GPU with the bundles on the device. Per case it prints
+one million bundles per call, each four times: on the CPU, on the GPU
+with the bundles on the CPU threads (what a GPU run did before), on the
+GPU with the bundles on the device, and the same with the bundles emitted
+on the host ([recipe 457](#gpu-g5-emission-check)). Per case it prints
 
-- `same bits`: the two GPU runs agree in every bit of every cell field,
+- `same bits`: the GPU runs agree in every bit of every cell field,
   in the iterations and in the radiation numbers (the gate);
 - `calls`: the seconds of the radiation calls on the threads and on the
   device, the speed-up, the share of a call that is the device and the

@@ -1,8 +1,11 @@
 //! Radiation (step 29, R1a, D259): the transport of the energy bundles on
 //! an NVIDIA GPU, the entry `radiation_transport` of `gpu/ptx-kernels`, one
-//! GPU thread per bundle. The walk mesh is uploaded once; each launch
-//! uploads the medium and the bundle records, zeroes the integer tallies,
-//! runs the kernel body that the CPU runs, and reads the tallies back.
+//! GPU thread per bundle. The walk mesh is uploaded once, and so are the
+//! shapes the bundles start from (GPU plan G5); each launch uploads the
+//! medium and the records of its emitters, whose bundles the kernel emits
+//! itself (or the bundle records, emitted on the host), zeroes the integer
+//! tallies, runs the kernel body that the CPU runs, and reads the tallies
+//! back.
 //! The tallies are whole numbers of quanta, so the GPU gives bitwise the
 //! tallies of the CPU threads.
 
@@ -12,9 +15,9 @@ use cudarc::driver::{
     PushKernelArg, ValidAsZeroBits,
 };
 use foehncraft_kernels::entry::Raw;
-use foehncraft_kernels::radiation::{BUNDLE_WORDS, Medium, TransportArgs};
+use foehncraft_kernels::radiation::{BUNDLE_WORDS, EMITTER_WORDS, Medium, TransportArgs};
 use foehncraft_kernels::walk::WalkMesh;
-use foehncraft_radiation::{DeviceTallies, Transport};
+use foehncraft_radiation::{DeviceTallies, Launch, Transport};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -75,7 +78,8 @@ pub struct CudaRadiation {
     _f64: Vec<Up<f64>>,
     _u32: Vec<Up<u32>>,
     _u8: Vec<Up<u8>>,
-    /// The argument block with the walk mesh filled in.
+    /// The argument block with the walk mesh filled in, and the shapes
+    /// of the emission once a launch brought them.
     mesh: TransportArgs,
 }
 
@@ -153,14 +157,82 @@ impl Transport for CudaRadiation {
         batches: usize,
     ) -> Result<DeviceTallies> {
         ensure!(
-            m.n_cells as u64 == self.mesh.n_cells && m.points.len() as u64 == self.mesh.points.len,
-            "radiation launch on another mesh than the uploaded one"
-        );
-        ensure!(
             words.len().is_multiple_of(BUNDLE_WORDS),
             "incomplete bundle records"
         );
-        let n = words.len() / BUNDLE_WORDS;
+        let bundles = up(&self.stream, words)?;
+        self.go(
+            m,
+            md,
+            words.len() / BUNDLE_WORDS,
+            (call, batches, false),
+            bundles.raw,
+            Raw::EMPTY,
+        )
+    }
+
+    fn run_emitters(
+        &mut self,
+        m: &WalkMesh<'_>,
+        md: &Medium<'_>,
+        l: &Launch<'_>,
+    ) -> Result<DeviceTallies> {
+        ensure!(
+            l.emitters.len().is_multiple_of(EMITTER_WORDS),
+            "incomplete emitter records"
+        );
+        let s = self.stream.clone();
+        let sh = &l.shapes;
+        if self.mesh.tet_ptr.len == 0 {
+            // the shapes belong to the mesh: uploaded with the first launch
+            let tet: Vec<u32> = sh.tet.iter().flatten().copied().collect();
+            let (tet_ptr, tet, tri_ptr) = (up(&s, sh.tet_ptr)?, up(&s, &tet)?, up(&s, sh.tri_ptr)?);
+            let (tet_cdf, tri_cdf) = (up(&s, sh.tet_cdf)?, up(&s, sh.tri_cdf)?);
+            self.mesh.tet_ptr = tet_ptr.raw;
+            self.mesh.tet = Raw::new(tet.raw.ptr, sh.tet.len());
+            self.mesh.tri_ptr = tri_ptr.raw;
+            self.mesh.tet_cdf = tet_cdf.raw;
+            self.mesh.tri_cdf = tri_cdf.raw;
+            self._u32.extend([tet_ptr, tet, tri_ptr]);
+            self._f64.extend([tet_cdf, tri_cdf]);
+        }
+        ensure!(
+            sh.tet_cdf.len() as u64 == self.mesh.tet_cdf.len
+                && sh.tri_cdf.len() as u64 == self.mesh.tri_cdf.len,
+            "radiation launch with other shapes than the uploaded ones"
+        );
+        let emitters = up(&s, l.emitters)?;
+        let em = l.emission;
+        self.go(
+            m,
+            md,
+            l.bundles as usize,
+            (em.call, em.batches as usize, em.random),
+            Raw::EMPTY,
+            emitters.raw,
+        )
+    }
+}
+
+impl CudaRadiation {
+    /// One launch of `n` bundles: from their records `bundles`, or emitted
+    /// on the device from the records `emitters` (the other one empty);
+    /// `emission` is the call, the batches and whether the points are
+    /// pseudo-random.
+    fn go(
+        &self,
+        m: &WalkMesh<'_>,
+        md: &Medium<'_>,
+        n: usize,
+        emission: (u64, usize, bool),
+        bundles: Raw<u64>,
+        emitters: Raw<u64>,
+    ) -> Result<DeviceTallies> {
+        let (call, batches, random) = emission;
+        ensure!(
+            m.n_cells as u64 == self.mesh.n_cells && m.points.len() as u64 == self.mesh.points.len,
+            "radiation launch on another mesh than the uploaded one"
+        );
         let (nc, nb) = (m.n_cells, md.normal.len());
         let s = self.stream.clone();
         let kappa = up(&s, md.kappa)?;
@@ -172,7 +244,6 @@ impl Transport for CudaRadiation {
         let shift = up(&s, &flat(md.shift))?;
         let sigma = up(&s, md.sigma)?;
         let asymmetry = up(&s, md.asymmetry)?;
-        let bundles = up(&s, words)?;
         let cell = zeros(&s, batches * nc)?;
         let incident = zeros(&s, batches * nb)?;
         let absorbed = zeros(&s, batches * nb)?;
@@ -187,7 +258,7 @@ impl Transport for CudaRadiation {
             max_steps: u64::from(md.max_steps),
             partner: partner.raw,
             shift: raw3(&shift),
-            bundles: bundles.raw,
+            bundles,
             n_bundles: n as u64,
             call,
             n_boundary: nb as u64,
@@ -197,6 +268,9 @@ impl Transport for CudaRadiation {
             ledger: ledger.raw,
             sigma: sigma.raw,
             asymmetry: asymmetry.raw,
+            emitters,
+            batches: batches as u64,
+            random: u64::from(random),
             ..self.mesh
         };
         if n > 0 {
@@ -209,8 +283,9 @@ impl Transport for CudaRadiation {
             let mut l = s.launch_builder(&self.f);
             l.arg(&arg);
             // SAFETY: radiation_transport takes (TransportArgs); every
-            // address in it is a device buffer of this launch or of the
-            // uploaded walk mesh, alive until after the synchronisation.
+            // address in it is a device buffer of this launch (the caller
+            // keeps the records until this returns) or of the uploaded
+            // walk mesh and shapes, alive until after the synchronisation.
             unsafe { l.launch(cfg) }?;
         }
         s.synchronize()?;
