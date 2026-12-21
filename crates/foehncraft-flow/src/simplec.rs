@@ -3543,8 +3543,10 @@ impl Flow {
     /// unstable where the coefficients across the angle outweigh those
     /// along the radius (near the axis of a sector), and a cell that is its
     /// own turned neighbour (the wedge cell at the axis) would see its own
-    /// turn wholly explicit. One rank, on the host (turned pairs run on
-    /// the CPU only).
+    /// turn wholly explicit. One rank, on the host; on a GPU backend the
+    /// rows come from the device and the velocity goes back to it (GPU
+    /// plan G9: per outer iteration the matrix values and three diagonals,
+    /// right-hand sides and velocity components down, the velocity up).
     fn momentum_solve_turned(&mut self, scale: f64, res: &mut Residuals) -> Result<()> {
         let (f, w) = (self.f, self.w);
         let s = &self.settings;
