@@ -301,7 +301,7 @@ pub fn reduction(
 /// executor makes it, here on the host (the same entries, so the same
 /// bits): a refresh of a staged `plan` when it fits, with a partial rebuild
 /// from a level that drifted; otherwise the full setup of
-/// [`device::full_setup`]. `seed` gives the kind and the settings. Returns
+/// `device::full_setup`. `seed` gives the kind and the settings. Returns
 /// the hierarchy and whether it was a refresh (or a partial rebuild).
 pub fn staged(a: Csr, seed: &Seed, plan: &mut Option<Plan>) -> Result<(Hierarchy, bool)> {
     let s = seed.settings();
@@ -429,7 +429,7 @@ impl Plan {
         }
     }
 
-    /// The full setup of stage C of D498 on `dev` ([`device::full_setup`]):
+    /// The full setup of stage C of D498 on `dev` (`device::full_setup`):
     /// the plan (whose seed kind and settings `seed` gives; `before`: the
     /// plan it replaces), its arrays on `dev` for refreshes from the
     /// assembled matrix with the slots `slots`, and the values of the
@@ -457,7 +457,7 @@ impl Plan {
 
     /// As [`Plan::refresh_on_device`]; for a staged plan whose refresh
     /// stops at a drifted level below the finest, the levels from there
-    /// are set up anew ([`device::rebuild_from`]) in `dp`, and the plan
+    /// are set up anew (`device::rebuild_from`) in `dp`, and the plan
     /// gets a new number. Returns the values and whether the plan was
     /// rebuilt in part.
     pub fn refresh_or_rebuild<D: MgDevice>(
