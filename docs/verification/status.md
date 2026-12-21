@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**262 features: 51 verified, 210 partial, 1 unverified.**
+**263 features: 51 verified, 211 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -46,6 +46,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Linear solvers | [Reduction multigrid for momentum and turbulence](#linear-reduction-multigrid) | partial |
 | Linear solvers | [Multigrid value refresh: keep the structure of a hierarchy, recompute its values (D498 stage A)](#linear-multigrid-refresh) | partial |
 | Linear solvers | [Multigrid value refresh on kernel entries: on the GPU the matrix stays on the device (D498 stage B)](#linear-multigrid-refresh-kernels) | partial |
+| Linear solvers | [Multigrid full setup on the GPU, kept structure: values on the device, partial rebuilds (D498 stage C)](#linear-multigrid-staged-setup) | partial |
 | Linear solvers | [BiCGStab](#linear-bicgstab) | partial |
 | Pressure–velocity coupling | [SIMPLEC and SIMPLE, steady](#coupling-simplec) | verified |
 | Pressure–velocity coupling | [Coupled pressure–velocity algorithm with pseudo-time steps](#coupling-coupled) | partial |
@@ -620,6 +621,26 @@ Gaps:
 Notes:
 
 - a change of where the preconditioner is built, not of the discrete equations: checked by giving the bits of the host refresh
+
+<a id="linear-multigrid-staged-setup"></a>
+
+### Multigrid full setup on the GPU, kept structure: values on the device, partial rebuilds (D498 stage C)
+
+**partial** (no exact or manufactured solution; gaps written) · id `linear.multigrid-staged-setup` · switch `--backend cuda or hip (FOEHNCRAFT_MULTIGRID_SETUP_ON_HOST=1 restores stage B)` · decisions D498
+
+- consistency: [`staged_full_setup_is_the_full_setup`](../../crates/foehncraft-fv/src/amg/refresh.rs): a staged full setup gives the structure of the host setup and its values and λ_max within 1e-9 relative, for smoothed and plain aggregation and the reduction multigrid; its seed replays it bit for bit
+- consistency: [`staged_full_setup_on_any_threads`](../../crates/foehncraft-fv/src/amg/refresh.rs): the same bits on any thread count
+- consistency: [`partial_rebuild_keeps_the_levels_above`](../../crates/foehncraft-fv/src/amg/refresh.rs): a refresh that drifts below the finest level keeps the levels above and rebuilds the rest; the seed with its partial rebuilds replays it
+- consistency: [`staged_setup_on_a_device_is_the_host_one`](../../crates/foehncraft-fv/tests/multigrid_device_refresh.rs): staged setup and refresh or partial rebuild through the device path give bitwise the same on the host loops
+
+Gaps:
+
+- the GPU path (CUDA) is checked only by the maintainer's run of tools/check/gpu_multigrid_staged.py --gpu (Colab Tesla T4 2026-12-21: all 31 steps passed, device = host loops bit for bit, GPU restarts bit for bit); CI has no GPU, no RTX 2080 run yet, and the HIP path is built but no AMD GPU has run it
+- the structure (strength, greedy aggregation, symbolic products) stays on the host: the cavity target of 200 ns per cell and iteration needs a device aggregation, which changes the CPU hierarchy
+
+Notes:
+
+- a change of where the preconditioner is built, not of the discrete equations: CPU runs keep the bits of main
 
 <a id="linear-bicgstab"></a>
 
