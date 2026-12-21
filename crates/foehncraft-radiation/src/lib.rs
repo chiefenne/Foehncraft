@@ -25,8 +25,11 @@
 //! The bundles move on the CPU threads, or on a GPU (D259,
 //! [`Domain::on_gpu`] with the backend that `foehncraft_cuda::register`
 //! installs): the same kernel body, integer tallies, so the GPU gives
-//! bitwise the tallies of the CPU. [`CpuDevicePath`] runs the data path of
-//! the GPU on the CPU threads.
+//! bitwise the tallies of the CPU, with scattering particles too (GPU plan
+//! G5). [`CpuDevicePath`] runs the data path of the GPU on the CPU threads.
+//! A coupling that makes many calls on one mesh keeps one device
+//! ([`Domain::gpu_device`]) and lends it to the domain of each call
+//! ([`Lent`]); [`Metered`] books the time and the copies of its launches.
 //!
 //! [`exact`] has the exact solutions of the verification cases (section 3
 //! of `docs/requirements/step29-radiation.md`); [`output`] writes the fields
@@ -47,7 +50,10 @@ pub mod trace;
 pub mod wsgg;
 mod wsgg_data;
 
-pub use device::{CpuDevicePath, DeviceTallies, GpuFactory, Transport, gpu_backend, register_gpu};
+pub use device::{
+    CpuDevicePath, DeviceTallies, DeviceUse, GpuFactory, HostEmission, Launch, Lent, Metered,
+    Transport, gpu_backend, register_gpu,
+};
 pub use foehncraft_kernels::radiation::{Trace, WallKind};
 pub use solve::{Domain, Ledger, Particles, Points, SIGMA, Settings, Solution, Wall};
 pub use trace::{Path, PathPoint, Source, Traced};

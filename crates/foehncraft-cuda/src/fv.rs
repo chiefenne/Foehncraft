@@ -15,7 +15,6 @@ use cudarc::driver::{
     CudaContext, CudaFunction, CudaModule, CudaSlice, CudaStream, DevicePtr, DeviceRepr,
     LaunchConfig, PushKernelArg, ValidAsZeroBits,
 };
-use cudarc::nvrtc::Ptx;
 use foehncraft_core::Real;
 use foehncraft_core::repro::{BLOCK, combine_block_sums};
 use foehncraft_fv::amg::cycle::LevelOps;
@@ -486,12 +485,7 @@ impl CudaBackend {
             "PTX module `{}` not found; build it with python3 gpu/ptx-kernels/build.py",
             ptx.display()
         );
-        let ctx =
-            CudaContext::new(ordinal).context("CUDA device (is the NVIDIA driver installed?)")?;
-        let src = std::fs::read_to_string(ptx)?;
-        let module = ctx
-            .load_module(Ptx::from_src(src))
-            .context("loading the PTX module")?;
+        let (ctx, module) = crate::module(ordinal, ptx)?;
         let mut f = Vec::new();
         for e in ENTRIES {
             f.push(

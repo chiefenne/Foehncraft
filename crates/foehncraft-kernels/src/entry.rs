@@ -29,6 +29,11 @@ pub use crate::allspeed::{
     AllSpeedFaces, AllSpeedFluxArgs, AllSpeedFluxes, AllSpeedMomentum, AllSpeedMomentumArgs,
     AllSpeedRowArgs, AllSpeedRows,
 };
+pub use crate::les::{
+    HybridArgs, HybridBlend, HybridLength, HybridTilting, SyntheticArgs, SyntheticInflow,
+    WallModelArgs, WallModelCells, WallModelColumns,
+};
+pub use crate::parcel_track::{ParcelTrack, ParcelTrackArgs};
 
 /// A device array: address and length. The address is that of host memory
 /// for the CPU loops and of GPU memory for the PTX entries.
@@ -581,6 +586,71 @@ impl Entry for Pick {
         // SAFETY: guaranteed by the caller: k < out.len() == map.len(),
         // every mapped index inside src.
         unsafe { *a.out.out().add(k) = ld(a.src.get(), ld(a.map.get(), k) as usize) }
+    }
+}
+
+/// out\[map\[k\]\] = src\[k\]: a few values of a buffer set from the host
+/// without the whole buffer (the wall faces of the thermal wall model, GPU
+/// plan G6); the mapped indices are distinct.
+pub struct Put;
+impl Entry for Put {
+    type Args = PickArgs;
+    const NAME: &'static str = "put";
+    #[inline(always)]
+    unsafe fn run(k: usize, a: &PickArgs) {
+        // SAFETY: guaranteed by the caller: k < src.len() == map.len(),
+        // every mapped index inside out and mapped once.
+        unsafe { *a.out.out().add(ld(a.map.get(), k) as usize) = ld(a.src.get(), k) }
+    }
+}
+
+/// Arguments of [`PickAt`] and [`PutAt`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AtArgs {
+    /// The field: the source of `PickAt`, the destination of `PutAt`.
+    pub field: Raw<f64>,
+    /// The index into `field` of each value, a whole number held as f64
+    /// (exact below 2⁵³): a list that changes during the run goes to the
+    /// device like any values, where a `u32` array is kept for the run.
+    pub idx: Raw<f64>,
+    /// The values of several fields, one after the other.
+    pub values: Raw<f64>,
+    /// Where the values of this field start in `values`.
+    pub offset: u64,
+}
+
+/// values\[offset + k\] = field\[idx\[k\]\]: the values of a field at a
+/// list of entries that changes from call to call (the cells of a spray,
+/// GPU plan G8), packed with those of other fields into one array.
+pub struct PickAt;
+impl Entry for PickAt {
+    type Args = AtArgs;
+    const NAME: &'static str = "pick_at";
+    #[inline(always)]
+    unsafe fn run(k: usize, a: &AtArgs) {
+        // SAFETY: guaranteed by the caller: k < the launched count <=
+        // idx.len(), every index inside field, offset + k inside values.
+        unsafe {
+            let j = ld(a.idx.get(), k) as usize;
+            *a.values.out().add(a.offset as usize + k) = ld(a.field.get(), j);
+        }
+    }
+}
+
+/// field\[idx\[k\]\] = values\[offset + k\], the reverse of [`PickAt`]: the
+/// indices of one launch are distinct, so no two threads write one entry.
+pub struct PutAt;
+impl Entry for PutAt {
+    type Args = AtArgs;
+    const NAME: &'static str = "put_at";
+    #[inline(always)]
+    unsafe fn run(k: usize, a: &AtArgs) {
+        // SAFETY: as [`PickAt`]; the indices are distinct.
+        unsafe {
+            let j = ld(a.idx.get(), k) as usize;
+            *a.field.out().add(j) = ld(a.values.get(), a.offset as usize + k);
+        }
     }
 }
 
@@ -5276,7 +5346,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 102] = [
+pub const NAMES: [&str; 112] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -5290,6 +5360,9 @@ pub const NAMES: [&str; 102] = [
     Subtract::NAME,
     ScaleEntry::NAME,
     Pick::NAME,
+    Put::NAME,
+    PickAt::NAME,
+    PutAt::NAME,
     BlockSumSq::NAME,
     BlockDot::NAME,
     BlockMinMax::NAME,
@@ -5379,6 +5452,13 @@ pub const NAMES: [&str; 102] = [
     SgsDynLocal::NAME,
     SgsDynLagrangian::NAME,
     SgsDynCells::NAME,
+    HybridTilting::NAME,
+    HybridLength::NAME,
+    HybridBlend::NAME,
+    SyntheticInflow::NAME,
+    WallModelColumns::NAME,
+    WallModelCells::NAME,
+    ParcelTrack::NAME,
 ];
 
 #[cfg(test)]
@@ -5436,6 +5516,9 @@ mod tests {
             size_of::<VofArgs>(),
             size_of::<BlendFaceArgs>(),
             size_of::<SgsArgs>(),
+            size_of::<HybridArgs>(),
+            size_of::<SyntheticArgs>(),
+            size_of::<WallModelArgs>(),
         ];
         for s in sizes {
             assert!(s + 8 <= 4096, "argument block of {s} bytes");
@@ -5684,8 +5767,14 @@ mod tests {
         let names = &src[src.find("pub const NAMES").unwrap()..];
         let names = &names[..names.find("];").unwrap()];
         let mut count = 0;
-        // (the entries of the all-speed form live in their own module, G1b)
-        for line in src.lines().chain(include_str!("allspeed.rs").lines()) {
+        // (the entries of the all-speed form, of the LES add-ons and of the
+        // parcel tracker live in their own modules, G1b, G6 and G8)
+        for line in src
+            .lines()
+            .chain(include_str!("allspeed.rs").lines())
+            .chain(include_str!("les.rs").lines())
+            .chain(include_str!("parcel_track.rs").lines())
+        {
             if let Some(rest) = line.strip_prefix("impl Entry for ") {
                 let entry = rest.trim_end_matches(" {").trim();
                 count += 1;
@@ -5771,7 +5860,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 102);
+        assert_eq!(NAMES.len(), 112);
         // out[k] = src[map[k]] (GPU plan G1a)
         let src = [10.0, 11.0, 12.0, 13.0];
         let map = [3u32, 0, 2];
@@ -5786,6 +5875,32 @@ mod tests {
             unsafe { Pick::run(k, &a) };
         }
         assert_eq!(picked, [13.0, 10.0, 12.0]);
+        // values[offset + k] = field[idx[k]] and back (GPU plan G8)
+        let idx = [3.0, 0.0, 2.0];
+        let mut packed = [0.0; 5];
+        let a = AtArgs {
+            field: r(&src),
+            idx: r(&idx),
+            values: Raw::new(packed.as_mut_ptr() as u64, 5),
+            offset: 2,
+        };
+        for k in 0..3 {
+            // SAFETY: index k of idx, indices inside src, 2 + k inside packed.
+            unsafe { PickAt::run(k, &a) };
+        }
+        assert_eq!(packed, [0.0, 0.0, 13.0, 10.0, 12.0]);
+        let mut field = [1.0, 2.0, 3.0, 4.0];
+        let a = AtArgs {
+            field: Raw::new(field.as_mut_ptr() as u64, 4),
+            idx: r(&idx),
+            values: r(&packed),
+            offset: 2,
+        };
+        for k in 0..3 {
+            // SAFETY: as above; the indices are distinct.
+            unsafe { PutAt::run(k, &a) };
+        }
+        assert_eq!(field, [10.0, 2.0, 12.0, 13.0]);
         // the elliptic-blending helpers: out += |v|², out3 = s v
         let (vx, vy, vz) = ([1.0, 0.0], [2.0, -3.0], [2.0, 4.0]);
         let s = [0.5, -2.0];

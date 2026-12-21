@@ -171,8 +171,8 @@ pub struct FogOptics {
     /// they emit at the gas temperature.
     pub radiation: bool,
     /// With `radiation`: the droplets also scatter (default true;
-    /// Henyey–Greenstein with their asymmetry factor). Off: absorption
-    /// only (the GPU path of the radiation does not scatter yet).
+    /// Henyey–Greenstein with their asymmetry factor, on the CPU threads
+    /// and on a GPU alike). Off: absorption only.
     pub scattering: bool,
     /// The visibility of clear air (m, default 100 000): the field
     /// `fog_visibility` is 3.912/β of the visible extinction β, at most

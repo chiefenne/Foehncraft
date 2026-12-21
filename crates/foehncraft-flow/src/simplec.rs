@@ -1529,6 +1529,48 @@ pub struct Timings {
     /// asked for them (GPU plan G0): the same counts and bytes on the CPU
     /// and on a GPU, the seconds of the copies on the device that ran.
     pub host_transfers: crate::device::TransferBook,
+    /// The sprays (GPU plan G8): the parts of a run with Lagrangian
+    /// parcels; absent without parcels.
+    #[serde(skip_serializing_if = "SprayTimings::is_zero")]
+    pub spray: SprayTimings,
+}
+
+/// Wall-clock seconds of the sprays per part (GPU plan G8). The parcels
+/// are tracked on the host, also in a GPU run: these rows are the host
+/// share of a spray run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct SprayTimings {
+    /// The gas the parcels see: the fields copied from the device and the
+    /// properties per cell.
+    pub gas: f64,
+    /// The parcel passes: release, tracking, breakup, evaporation, the
+    /// sorted per-cell sums.
+    pub parcels: f64,
+    /// The sources of a two-way coupled spray into the rows of the gas,
+    /// and the coupling lag after the solves.
+    pub sources: f64,
+    /// The closing step and the commit of the pass (collisions, tallies),
+    /// the row of `spray.csv` and the parcel files.
+    pub closing: f64,
+    /// Parcel tracks of all passes (a parcel in a pass, children counted).
+    pub tracks: u64,
+    /// Of them, those the single-source tracking kernel followed (the
+    /// path of a GPU; the others take the general tracker of the host).
+    pub kernel_tracks: u64,
+    /// Of those, the tracks that ran as an entry of the flow device, with
+    /// the gas where the flow keeps it (no gas field copied to the host).
+    pub device_tracks: u64,
+}
+
+impl SprayTimings {
+    /// Total seconds.
+    pub fn total(&self) -> f64 {
+        self.gas + self.parcels + self.sources + self.closing
+    }
+
+    fn is_zero(&self) -> bool {
+        self.total() == 0.0
+    }
 }
 
 impl Timings {
@@ -1542,6 +1584,7 @@ impl Timings {
             + self.amg_setup
             + self.scalars
             + self.turbulence
+            + self.spray.total()
     }
 }
 
@@ -1727,6 +1770,13 @@ pub struct Flow {
     pub(crate) turbulence: Option<crate::turbulence::Turbulence>,
     /// The subgrid model of a large-eddy simulation (step 37, LES1).
     pub(crate) les: Option<crate::les::Les>,
+    /// The number of uploads of the whole set boundary velocity
+    /// ([`Flow::set_boundary_velocity`]).
+    pub(crate) ub_uploads: u64,
+    /// The inlets of the synthetic inflow on the device (GPU plan G6):
+    /// their slots, and `ub_uploads` when the device last held the host's
+    /// set boundary velocity with their fluctuations.
+    pub(crate) synthetic: Option<(Vec<usize>, u64)>,
     /// The driving of the periodic pairs (D29), one per pair.
     pub(crate) periodic: Vec<PeriodicDriving>,
     /// Host copies of the cell masks of the periodic drivings that act on
@@ -2438,6 +2488,8 @@ impl Flow {
             radiation: None,
             turbulence: None,
             les: None,
+            ub_uploads: 0,
+            synthetic: None,
             periodic,
             part_masks,
             unit_flux,
@@ -3110,6 +3162,17 @@ impl Flow {
     /// New prescribed boundary velocity (time-dependent conditions); faces
     /// with another update rule ignore it.
     pub fn set_boundary_velocity(&mut self, ub: &[Vec<f64>; 3]) -> Result<()> {
+        self.boundary_velocity(ub, true)
+    }
+
+    /// As [`Self::set_boundary_velocity`] for values that the device holds
+    /// already (the kernel of the synthetic inflow wrote its inlet faces,
+    /// GPU plan G6): the host's side of it, without the upload.
+    pub(crate) fn boundary_velocity_on_device(&mut self, ub: &[Vec<f64>; 3]) -> Result<()> {
+        self.boundary_velocity(ub, false)
+    }
+
+    fn boundary_velocity(&mut self, ub: &[Vec<f64>; 3], upload: bool) -> Result<()> {
         // the all-speed form (step 33, stage AS3): the mass flux density
         // of its mass-flow inlets
         self.compressible_inlet_values(ub);
@@ -3125,10 +3188,13 @@ impl Flow {
             .as_deref()
             .map(|g| g.wall_velocities(self.disc.n_interior, ub));
         let ub = moved.as_ref().unwrap_or(ub);
-        let s = self.f.ub_set;
-        self.dev.upload(s.x, &ub[0])?;
-        self.dev.upload(s.y, &ub[1])?;
-        self.dev.upload(s.z, &ub[2])?;
+        if upload {
+            let s = self.f.ub_set;
+            self.dev.upload(s.x, &ub[0])?;
+            self.dev.upload(s.y, &ub[1])?;
+            self.dev.upload(s.z, &ub[2])?;
+            self.ub_uploads += 1;
+        }
         if let Some(cv) = self.conv {
             let q = fixed_outflow(&self.disc, &self.bc, ub, &self.phys);
             self.conv = Some(Convective { q_other: q, ..cv });
@@ -3546,8 +3612,10 @@ impl Flow {
     /// unstable where the coefficients across the angle outweigh those
     /// along the radius (near the axis of a sector), and a cell that is its
     /// own turned neighbour (the wedge cell at the axis) would see its own
-    /// turn wholly explicit. One rank, on the host (turned pairs run on
-    /// the CPU only).
+    /// turn wholly explicit. One rank, on the host; on a GPU backend the
+    /// rows come from the device and the velocity goes back to it (GPU
+    /// plan G9: per outer iteration the matrix values and three diagonals,
+    /// right-hand sides and velocity components down, the velocity up).
     fn momentum_solve_turned(&mut self, scale: f64, res: &mut Residuals) -> Result<()> {
         let (f, w) = (self.f, self.w);
         let s = &self.settings;
@@ -4378,8 +4446,16 @@ impl Flow {
                 let net = crate::motion::Grid::cell_sum(&self.disc, &m);
                 src = Some(rate.iter().zip(&net).map(|(r, n)| r - n).collect());
                 ledger_rate = Some(rate);
-                if let Some((flux, _)) = g.flux {
-                    self.dev.upload(flux, &m)?;
+                match (g.flux, g.rate_buf) {
+                    // (one rank: Ḟ_f ρ_f on the device, the bits of `m`, with
+                    // the face densities the device holds since this
+                    // refresh, GPU plan G3)
+                    (Some((flux, _)), Some(r)) if g.rate.len() == self.disc.n_faces => {
+                        let rho_face = self.dev.material_bufs().rho_face;
+                        self.dev.product(flux, 1.0, r, rho_face)?;
+                    }
+                    (Some((flux, _)), _) => self.dev.upload(flux, &m)?,
+                    _ => {}
                 }
                 self.phys.grid_flux = Some(std::sync::Arc::new(m));
                 Some(g.old_densities(vol, [&o[0], &o[1]]))

@@ -14,8 +14,8 @@ use super::{
     AllSpeedOp, AllSpeedStorage, BlendFaceArgs, BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3,
     CurvatureOps, Eps2, FlowDevice, FluxArgs, KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs,
     MomentumRowArgs, ScalarFaceArgs, ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsDynOps,
-    SgsOps, SstCellOps, TurbFaceOps, TwoFluidBufs, TwoFluidOp, VertexStencil, VofBufs, VofOp,
-    WallCellOps, WallFaceOps, WallStatic, ZetaFCellOps,
+    SgsOps, SstCellOps, SyntheticInlet, TurbFaceOps, TwoFluidBufs, TwoFluidOp, VertexStencil,
+    VofBufs, VofOp, WallCellOps, WallColumns, WallFaceOps, WallModelOps, WallStatic, ZetaFCellOps,
 };
 use anyhow::{Result, ensure};
 use foehncraft_core::repro::{BLOCK, combine_block_sums};
@@ -82,6 +82,12 @@ pub trait Exec {
     }
     /// Runs the body of `K` for the indices `0..n` (n > 0).
     fn launch<K: Entry>(&mut self, n: usize, a: &K::Args) -> Result<()>;
+    /// As [`launch`](Exec::launch) for a body that does much work per
+    /// index (a parcel of a spray through a pass, not a cell): the CPU
+    /// shares out a few indices per task. Same values.
+    fn launch_heavy<K: Entry>(&mut self, n: usize, a: &K::Args) -> Result<()> {
+        self.launch::<K>(n, a)
+    }
     /// Solves `val` x = `rhs` (see [`FlowDevice::solve`]).
     #[allow(clippy::too_many_arguments)]
     fn solve(
@@ -191,6 +197,91 @@ pub struct KernelFlow<E: Exec> {
     transfers: super::TransferBook,
     /// The index lists of `gather` with their device copies (GPU plan G1a).
     picks: Vec<PickSlot>,
+    /// The vortex-tilting measure of the hybrid RANS-LES length (GPU plan
+    /// G6), allocated by the first `hybrid_length`.
+    tilting: Option<Buf>,
+    /// The inlets of the synthetic inflow (GPU plan G6).
+    synthetic: Vec<SyntheticSlot>,
+    /// The columns of the LES wall model (GPU plan G6).
+    wall_model: Option<WallModelSlot>,
+    /// The scratch buffers of `gather_many` and `scatter_many` (GPU plan
+    /// G8) by capacity, a power of two (buffers are kept for the run, so a
+    /// list of any length takes the buffer of the next power of two): those
+    /// of the index lists and those of the packed values.
+    sparse_scratch: [std::collections::BTreeMap<usize, Buf>; 2],
+    /// The mesh of the parcel tracker on the device (GPU plan G8), with the
+    /// stamp of the host arrays it was copied from.
+    parcel_mesh: Option<(u64, ParcelMesh)>,
+    /// A sum over the bits of the gas properties of the last parcel pass
+    /// with heat exchange (their copies on the device are these).
+    parcel_props: Option<u64>,
+}
+
+/// The device copies of the arrays of a parcel pass that do not change
+/// between passes, and the cell buffers of the gas values the host gives.
+struct ParcelMesh {
+    points: Buf,
+    apex: Buf,
+    fan: Buf,
+    plane: Option<Buf>,
+    centroid: Buf,
+    cell_h: Buf,
+    face_area: Buf,
+    face_restitution: Buf,
+    face_ptr: Raw<u32>,
+    face_nodes: Raw<u32>,
+    owner: Raw<u32>,
+    neighbour: Raw<u32>,
+    cell_ptr: Raw<u32>,
+    cell_faces: Raw<u32>,
+    convex: Raw<u32>,
+    face_rule: Raw<u32>,
+    /// Density, temperature, specific heat, conductivity per cell.
+    gas: [Buf; 4],
+}
+
+/// One inlet of the synthetic inflow on the device.
+struct SyntheticSlot {
+    /// Inlet faces (0: this part has none of them).
+    n: usize,
+    eddies: usize,
+    x: Buf3,
+    base: Buf3,
+    map: Raw<u32>,
+    eddy: Buf,
+    out: Buf3,
+    method: u64,
+    sigma: f64,
+    a: [f64; 6],
+}
+
+/// The columns of the LES wall model on the device: static arrays and the
+/// state of the time filter and of the TSSC averages.
+struct WallModelSlot {
+    columns: usize,
+    slots: usize,
+    face: Raw<u32>,
+    ptr: Raw<u32>,
+    cells: Raw<u32>,
+    dist: Buf,
+    normal: Buf3,
+    rho: Buf,
+    nu: Buf,
+    filtered: Buf3,
+    u_tau: Buf,
+    /// TSSC: mean velocity, mean products, mean ν_sgs (per slot), mean
+    /// u_τ² and u_τ (per column), the corrected ν_sgs (per slot).
+    tssc: Option<WallTssc>,
+}
+
+#[derive(Clone, Copy)]
+struct WallTssc {
+    mean: Buf3,
+    product: [Buf; 6],
+    nu_mean: Buf,
+    tau: Buf,
+    u_tau_mean: Buf,
+    corrected: Buf,
 }
 
 /// One index list of `gather` on the device: the indices, their device
@@ -202,6 +293,58 @@ struct PickSlot {
 }
 
 impl<E: Exec> KernelFlow<E> {
+    /// The device copy of the index list `idx` and its buffer of
+    /// `idx.len()` values (`gather`, `scatter`).
+    fn pick_slot(&mut self, idx: &[u32]) -> Result<(Raw<u32>, Buf)> {
+        let slot = match self.picks.iter().position(|p| p.idx == idx) {
+            Some(s) => s,
+            None => {
+                let map = self.x.alloc_u32(idx)?;
+                let out = self.x.alloc_plain(idx.len())?;
+                self.picks.push(PickSlot {
+                    idx: idx.to_vec(),
+                    map,
+                    out,
+                });
+                self.picks.len() - 1
+            }
+        };
+        Ok((self.picks[slot].map, self.picks[slot].out))
+    }
+
+    /// The two scratch buffers of a sparse copy (GPU plan G8) for `n`
+    /// indices and `m` packed values, with their capacities.
+    fn scratch_pair(&mut self, n: usize, m: usize) -> Result<((Buf, usize), (Buf, usize))> {
+        let mut get = |kind: usize, n: usize| -> Result<(Buf, usize)> {
+            let c = n.max(1).next_power_of_two();
+            Ok(match self.sparse_scratch[kind].get(&c) {
+                Some(&b) => (b, c),
+                None => {
+                    let b = self.x.alloc_plain(c)?;
+                    self.sparse_scratch[kind].insert(c, b);
+                    (b, c)
+                }
+            })
+        };
+        Ok((get(0, n)?, get(1, m)?))
+    }
+
+    /// Whether the list `idx` into `bufs` is short enough for a sparse
+    /// copy (GPU plan G8): above half of the shortest buffer the whole
+    /// buffers are copied, which moves fewer bytes than a padded list.
+    fn sparse(&self, bufs: &[Buf], idx: &[u32]) -> Result<bool> {
+        let mut shortest = u64::MAX;
+        for &b in bufs {
+            let len = self.r(b).len;
+            ensure!(
+                idx.iter().all(|&i| u64::from(i) < len),
+                "sparse copy: an index outside the buffer"
+            );
+            shortest = shortest.min(len);
+        }
+        Ok(2 * idx.len() as u64 <= shortest)
+    }
+
     /// Books one transfer of `n` values for the caller `loc`.
     fn book(
         &mut self,
@@ -464,6 +607,12 @@ impl<E: Exec> KernelFlow<E> {
             multigrid: MultigridSetups::default(),
             transfers: Default::default(),
             picks: Vec::new(),
+            tilting: None,
+            synthetic: Vec::new(),
+            wall_model: None,
+            sparse_scratch: Default::default(),
+            parcel_mesh: None,
+            parcel_props: None,
             lsq_u,
             lsq_p,
             rho: s.rho,
@@ -1033,20 +1182,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         if idx.is_empty() {
             return Ok(Vec::new());
         }
-        let slot = match self.picks.iter().position(|p| p.idx == idx) {
-            Some(s) => s,
-            None => {
-                let map = self.x.alloc_u32(idx)?;
-                let out = self.x.alloc_plain(idx.len())?;
-                self.picks.push(PickSlot {
-                    idx: idx.to_vec(),
-                    map,
-                    out,
-                });
-                self.picks.len() - 1
-            }
-        };
-        let (map, out) = (self.picks[slot].map, self.picks[slot].out);
+        let (map, out) = self.pick_slot(idx)?;
         let a = e::PickArgs {
             src: self.r(b),
             map,
@@ -1056,6 +1192,327 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         let v = self.x.download(out)?;
         self.book(loc, true, v.len(), t);
         Ok(v)
+    }
+
+    /// The values `v` put at `idx` on the device (GPU plan G6): they go up
+    /// alone, into the buffer of the index list.
+    #[track_caller]
+    fn scatter(&mut self, b: Buf, idx: &[u32], v: &[f64]) -> Result<()> {
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        ensure!(
+            idx.len() == v.len(),
+            "flow device: {} values for {} indices",
+            v.len(),
+            idx.len()
+        );
+        if idx.is_empty() {
+            return Ok(());
+        }
+        let (map, staged) = self.pick_slot(idx)?;
+        check(&[b], &[staged])?;
+        self.x.upload(staged, v)?;
+        let a = e::PickArgs {
+            src: self.r(staged),
+            map,
+            out: self.r(b),
+        };
+        self.x.launch::<e::Put>(idx.len(), &a)?;
+        self.book(loc, false, v.len(), t);
+        Ok(())
+    }
+
+    /// The values of `bufs` at `idx` picked on the device (GPU plan G8):
+    /// the index list goes up as numbers, each buffer is picked into one
+    /// packed array, and that array alone comes down.
+    #[track_caller]
+    fn gather_many(&mut self, bufs: &[Buf], idx: &[u32]) -> Result<Vec<Vec<f64>>> {
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        let n = idx.len();
+        if n == 0 || bufs.is_empty() {
+            return Ok(vec![Vec::new(); bufs.len()]);
+        }
+        if !self.sparse(bufs, idx)? {
+            let mut out = Vec::with_capacity(bufs.len());
+            for &b in bufs {
+                let t = std::time::Instant::now();
+                let v = self.x.download(b)?;
+                self.book(loc, true, v.len(), t);
+                out.push(idx.iter().map(|&i| v[i as usize]).collect());
+            }
+            return Ok(out);
+        }
+        let ((bi, ci), (bv, _)) = self.scratch_pair(n, n * bufs.len())?;
+        let mut list = vec![0.0; ci];
+        for (l, &i) in list.iter_mut().zip(idx) {
+            *l = f64::from(i);
+        }
+        self.x.upload(bi, &list)?;
+        self.book(loc, false, ci, t);
+        let t = std::time::Instant::now();
+        for (k, &b) in bufs.iter().enumerate() {
+            let a = e::AtArgs {
+                field: self.r(b),
+                idx: self.r(bi),
+                values: self.r(bv),
+                offset: (k * n) as u64,
+            };
+            self.x.launch::<e::PickAt>(n, &a)?;
+        }
+        let v = self.x.download(bv)?;
+        self.book(loc, true, v.len(), t);
+        Ok((0..bufs.len())
+            .map(|k| v[k * n..(k + 1) * n].to_vec())
+            .collect())
+    }
+
+    /// The parcels of a pass on the device (GPU plan G8): the mesh of the
+    /// walk goes up once, each pass the packed parcels (and the gas values
+    /// the host computes) go up and the packed results come down; velocity
+    /// and gradient are read where they are. Not on ranks, and not after
+    /// the mesh arrays changed (a moving mesh): the host tracks then.
+    #[track_caller]
+    fn track_parcels(&mut self, job: &super::ParcelJob<'_>) -> Result<Option<Vec<f64>>> {
+        use foehncraft_kernels::parcel_track as pt;
+        let loc = std::panic::Location::caller();
+        if self.x.on_ranks() {
+            return Ok(None);
+        }
+        let n = job.input.len() / pt::IN;
+        let records = job.records.min(pt::MAX_RECORDS);
+        let stride = pt::OUT + records * pt::EX;
+        if n == 0 {
+            return Ok(Some(Vec::new()));
+        }
+        let (nc, nf) = (job.mesh.cell_h.len(), job.mesh.face_area.len());
+        if nc != self.nc
+            || job.centroid.len() != nc
+            || job.mesh.face_rule.len() != nf
+            || job
+                .heat
+                .is_some_and(|h| h.cp.len() != nc || h.k.len() != nc)
+        {
+            // the parcels move on another mesh than the flow of this device
+            return Ok(None);
+        }
+        match &self.parcel_mesh {
+            Some((stamp, _)) if *stamp == job.stamp => {}
+            // the device arrays are kept for the run: a mesh that changes
+            // keeps the host tracker
+            Some(_) => return Ok(None),
+            None => {
+                let t = std::time::Instant::now();
+                let mut up = 0;
+                let w = &job.mesh.walk;
+                let mut plain = |x: &mut E, v: &[f64]| -> Result<Buf> {
+                    let b = x.alloc_plain(v.len().max(1))?;
+                    if !v.is_empty() {
+                        x.upload(b, v)?;
+                    }
+                    up += v.len();
+                    Ok(b)
+                };
+                // one byte per entry, four to a word in memory order
+                let words = |v: &[u8]| -> Vec<u32> {
+                    v.chunks(4)
+                        .map(|c| {
+                            let mut b = [0u8; 4];
+                            b[..c.len()].copy_from_slice(c);
+                            u32::from_ne_bytes(b)
+                        })
+                        .collect()
+                };
+                let points = plain(&mut self.x, w.points.as_flattened())?;
+                let apex = plain(&mut self.x, w.apex.as_flattened())?;
+                let fan = plain(&mut self.x, w.fan.as_flattened())?;
+                let plane = if w.plane.is_empty() {
+                    None
+                } else {
+                    Some(plain(&mut self.x, w.plane.as_flattened())?)
+                };
+                let centroid = plain(&mut self.x, job.centroid.as_flattened())?;
+                let cell_h = plain(&mut self.x, job.mesh.cell_h)?;
+                let face_area = plain(&mut self.x, job.mesh.face_area.as_flattened())?;
+                let face_restitution =
+                    plain(&mut self.x, job.mesh.face_restitution.as_flattened())?;
+                let gas = [
+                    self.x.alloc_plain(nc)?,
+                    self.x.alloc_plain(nc)?,
+                    self.x.alloc_plain(nc)?,
+                    self.x.alloc_plain(nc)?,
+                ];
+                let pm = ParcelMesh {
+                    points,
+                    apex,
+                    fan,
+                    plane,
+                    centroid,
+                    cell_h,
+                    face_area,
+                    face_restitution,
+                    face_ptr: self.x.alloc_u32(w.face_ptr)?,
+                    face_nodes: self.x.alloc_u32(w.face_nodes)?,
+                    owner: self.x.alloc_u32(w.owner)?,
+                    neighbour: self.x.alloc_u32(w.neighbour)?,
+                    cell_ptr: self.x.alloc_u32(w.cell_ptr)?,
+                    cell_faces: self.x.alloc_u32(w.cell_faces)?,
+                    convex: if w.convex.is_empty() {
+                        Raw::EMPTY
+                    } else {
+                        self.x.alloc_u32(&words(w.convex))?
+                    },
+                    face_rule: self.x.alloc_u32(&words(job.mesh.face_rule))?,
+                    gas,
+                };
+                self.book(loc, false, up, t);
+                self.parcel_mesh = Some((job.stamp, pm));
+            }
+        }
+        let t = std::time::Instant::now();
+        let mut up = 0;
+        let ((bi, ci), (bo, _)) = self.scratch_pair(n * pt::IN, n * stride)?;
+        let mut packed = vec![0.0; ci];
+        packed[..job.input.len()].copy_from_slice(job.input);
+        self.x.upload(bi, &packed)?;
+        up += ci;
+        let pm = &self.parcel_mesh.as_ref().expect("set above").1;
+        let gas = pm.gas;
+        if let Some(rho) = job.rho {
+            self.x.upload(gas[0], rho)?;
+            up += rho.len();
+        }
+        let mut t_raw = Raw::EMPTY;
+        if let Some(h) = job.heat {
+            match h.t {
+                super::ParcelTemperature::Device(b) => t_raw = self.r(b),
+                super::ParcelTemperature::Host(v) => {
+                    self.x.upload(gas[1], v)?;
+                    up += v.len();
+                    t_raw = self.r(gas[1]);
+                }
+            }
+            // the properties go up when a value changed
+            let mut sum = 0xcbf2_9ce4_8422_2325u64;
+            for x in h.cp.iter().chain(h.k) {
+                sum = (sum ^ x.to_bits()).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            if self.parcel_props != Some(sum) {
+                self.x.upload(gas[2], h.cp)?;
+                self.x.upload(gas[3], h.k)?;
+                up += 2 * nc;
+                self.parcel_props = Some(sum);
+            }
+        }
+        self.book(loc, false, up, t);
+        let pm = &self.parcel_mesh.as_ref().expect("set above").1;
+        let heat = |b: Buf| {
+            if job.heat.is_some() {
+                self.r(b)
+            } else {
+                Raw::EMPTY
+            }
+        };
+        let a = pt::ParcelTrackArgs {
+            points: self.r(pm.points),
+            apex: self.r(pm.apex),
+            fan: self.r(pm.fan),
+            plane: pm.plane.map_or(Raw::EMPTY, |b| self.r(b)),
+            centroid: self.r(pm.centroid),
+            cell_h: self.r(pm.cell_h),
+            face_area: self.r(pm.face_area),
+            face_restitution: self.r(pm.face_restitution),
+            face_ptr: pm.face_ptr,
+            face_nodes: pm.face_nodes,
+            owner: pm.owner,
+            neighbour: pm.neighbour,
+            cell_ptr: pm.cell_ptr,
+            cell_faces: pm.cell_faces,
+            convex: pm.convex,
+            face_rule: pm.face_rule,
+            u: self.r3(job.u),
+            grad_u: self.rg(&job.grad_u),
+            rho: if job.rho.is_some() {
+                self.r(pm.gas[0])
+            } else {
+                Raw::EMPTY
+            },
+            t: t_raw,
+            cp: heat(pm.gas[2]),
+            k: heat(pm.gas[3]),
+            input: self.r(bi),
+            output: self.r(bo),
+            rho0: job.rho0,
+            mu: job.mu,
+            gravity: job.cfg.gravity,
+            rho_l: job.cfg.rho_l,
+            cp_l: job.cfg.cp_l,
+            max_reynolds_change: job.cfg.max_reynolds_change,
+            max_courant: job.cfg.max_courant,
+            max_substeps: job.cfg.max_substeps,
+            n_cells: nc as u64,
+            n_faces: nf as u64,
+            periodic_start: job.mesh.walk.periodic_start as u64,
+            step_limit: job.mesh.step_limit,
+            records: records as u32,
+            two_way: u32::from(job.cfg.two_way),
+        };
+        self.x.launch_heavy::<e::ParcelTrack>(n, &a)?;
+        // (the time of the kernel is not a copy)
+        let t = std::time::Instant::now();
+        let mut out = self.x.download(bo)?;
+        out.truncate(n * stride);
+        self.book(loc, true, n * stride, t);
+        Ok(Some(out))
+    }
+
+    /// The reverse of `gather_many` (GPU plan G8): the index list and the
+    /// packed values go up, each buffer takes its values on the device.
+    #[track_caller]
+    fn scatter_many(&mut self, bufs: &[Buf], idx: &[u32], values: &[Vec<f64>]) -> Result<()> {
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        let n = idx.len();
+        ensure!(
+            values.len() == bufs.len() && values.iter().all(|v| v.len() == n),
+            "scatter_many: one value per index and buffer"
+        );
+        if n == 0 || bufs.is_empty() {
+            return Ok(());
+        }
+        if !self.sparse(bufs, idx)? {
+            for (&b, x) in bufs.iter().zip(values) {
+                let t = std::time::Instant::now();
+                let mut v = self.x.download(b)?;
+                self.book(loc, true, v.len(), t);
+                for (&i, &xi) in idx.iter().zip(x) {
+                    v[i as usize] = xi;
+                }
+                let t = std::time::Instant::now();
+                self.x.upload(b, &v)?;
+                self.book(loc, false, v.len(), t);
+            }
+            return Ok(());
+        }
+        let ((bi, ci), (bv, cv)) = self.scratch_pair(n, n * bufs.len())?;
+        let mut list = vec![0.0; ci];
+        for (l, &i) in list.iter_mut().zip(idx) {
+            *l = f64::from(i);
+        }
+        let mut packed = vec![0.0; cv];
+        for (k, v) in values.iter().enumerate() {
+            packed[k * n..(k + 1) * n].copy_from_slice(v);
+        }
+        self.x.upload(bi, &list)?;
+        self.x.upload(bv, &packed)?;
+        self.book(loc, false, ci + cv, t);
+        for (k, &b) in bufs.iter().enumerate() {
+            let a = e::AtArgs {
+                field: self.r(b),
+                idx: self.r(bi),
+                values: self.r(bv),
+                offset: (k * n) as u64,
+            };
+            self.x.launch::<e::PutAt>(n, &a)?;
+        }
+        Ok(())
     }
 
     fn subtract(&mut self, b: Buf, s: f64) -> Result<()> {
@@ -1506,6 +1963,332 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         self.x.exchange(&[a.nu])
     }
 
+    fn hybrid_length(&mut self, grad_u: [Buf3; 3], h_max: Buf, delta: Buf) -> Result<()> {
+        let vtm = match self.tilting {
+            Some(b) => b,
+            None => {
+                let b = self.x.alloc(self.nc)?;
+                self.tilting = Some(b);
+                b
+            }
+        };
+        let mut ins: Vec<Buf> = grad_u.iter().flat_map(|g| g.all()).collect();
+        check(&[vtm], &ins)?;
+        ins.extend([vtm, h_max]);
+        check(&[delta], &ins)?;
+        let none = Raw::EMPTY;
+        let args = e::HybridArgs {
+            m: self.m,
+            grad_u: self.rg(&grad_u),
+            vtm: self.r(vtm),
+            h_max: self.r(h_max),
+            delta: self.r(delta),
+            les: none,
+            constant: 0.0,
+            nu_t: none,
+        };
+        self.go::<e::HybridTilting>(self.nc, &args)?;
+        // (the mean of the measure reads the face neighbours)
+        self.x.exchange(&[vtm])?;
+        self.go::<e::HybridLength>(self.nc, &args)?;
+        self.x.exchange(&[delta])
+    }
+
+    fn hybrid_blend(
+        &mut self,
+        grad_u: [Buf3; 3],
+        les: Buf,
+        delta: Buf,
+        constant: f64,
+        nu_t: Buf,
+    ) -> Result<()> {
+        let mut ins: Vec<Buf> = grad_u.iter().flat_map(|g| g.all()).collect();
+        ins.extend([les, delta]);
+        check(&[nu_t], &ins)?;
+        let none = Raw::EMPTY;
+        let args = e::HybridArgs {
+            m: self.m,
+            grad_u: self.rg(&grad_u),
+            vtm: none,
+            h_max: none,
+            delta: self.r(delta),
+            les: self.r(les),
+            constant,
+            nu_t: self.r(nu_t),
+        };
+        self.go::<e::HybridBlend>(self.nc, &args)?;
+        self.x.exchange(&[nu_t])
+    }
+
+    fn synthetic_setup(&mut self, s: &SyntheticInlet) -> Result<usize> {
+        let n = s.faces.len();
+        ensure!(
+            s.x.iter().chain(s.base).all(|v| v.len() == n)
+                && s.faces.iter().all(|&f| (f as usize) < self.nb)
+                && s.eddies > 0,
+            "flow device: inconsistent synthetic inflow"
+        );
+        let none = Buf3 {
+            x: Buf::new(0),
+            y: Buf::new(0),
+            z: Buf::new(0),
+        };
+        let mut slot = SyntheticSlot {
+            n,
+            eddies: s.eddies,
+            x: none,
+            base: none,
+            map: Raw::EMPTY,
+            eddy: Buf::new(0),
+            out: none,
+            method: if s.divergence_free {
+                foehncraft_kernels::les::SYNTHETIC_DIVERGENCE_FREE
+            } else {
+                foehncraft_kernels::les::SYNTHETIC_SEM
+            },
+            sigma: s.sigma,
+            a: s.a,
+        };
+        // (on ranks a part may hold none of the inlet faces)
+        if n > 0 {
+            let three = |x: &mut E, v: Option<&[Vec<f64>; 3]>| -> Result<Buf3> {
+                let b = Buf3 {
+                    x: x.alloc_plain(n)?,
+                    y: x.alloc_plain(n)?,
+                    z: x.alloc_plain(n)?,
+                };
+                if let Some(v) = v {
+                    x.upload(b.x, &v[0])?;
+                    x.upload(b.y, &v[1])?;
+                    x.upload(b.z, &v[2])?;
+                }
+                Ok(b)
+            };
+            slot.x = three(&mut self.x, Some(s.x))?;
+            slot.base = three(&mut self.x, Some(s.base))?;
+            slot.out = three(&mut self.x, None)?;
+            slot.map = self.x.alloc_u32(s.faces)?;
+            slot.eddy = self.x.alloc_plain(6 * s.eddies)?;
+        }
+        self.synthetic.push(slot);
+        Ok(self.synthetic.len() - 1)
+    }
+
+    #[track_caller]
+    fn synthetic_inflow(
+        &mut self,
+        slot: usize,
+        eddies: &[f64],
+        c: f64,
+        ub: Buf3,
+    ) -> Result<[Vec<f64>; 3]> {
+        let loc = std::panic::Location::caller();
+        let Some(s) = self.synthetic.get(slot) else {
+            anyhow::bail!("flow device: no synthetic inflow {slot}");
+        };
+        ensure!(
+            eddies.len() == 6 * s.eddies,
+            "flow device: {} numbers for {} eddies",
+            eddies.len(),
+            s.eddies
+        );
+        if s.n == 0 {
+            return Ok(Default::default());
+        }
+        let (n, eddy, out) = (s.n, s.eddy, s.out);
+        let args = e::SyntheticArgs {
+            x: self.r3(s.x),
+            base: self.r3(s.base),
+            map: s.map,
+            eddies: self.r(eddy),
+            n_eddies: s.eddies as u64,
+            method: s.method,
+            sigma: s.sigma,
+            c,
+            a: s.a,
+            ub: self.r3(ub),
+            out: self.r3(out),
+        };
+        let t = std::time::Instant::now();
+        self.x.upload(eddy, eddies)?;
+        self.book(loc, false, eddies.len(), t);
+        self.go::<e::SyntheticInflow>(n, &args)?;
+        let mut v: [Vec<f64>; 3] = Default::default();
+        for (v, b) in v.iter_mut().zip(out.all()) {
+            let t = std::time::Instant::now();
+            *v = self.x.download(b)?;
+            self.book(loc, true, v.len(), t);
+        }
+        Ok(v)
+    }
+
+    fn wall_model_setup(&mut self, c: &WallColumns) -> Result<()> {
+        let columns = c.face.len();
+        let slots = c.cells.len();
+        let depth = foehncraft_kernels::les::WALL_MAX_DEPTH as u32;
+        ensure!(
+            columns > 0
+                && c.ptr.len() == columns + 1
+                && c.ptr[0] == 0
+                && c.ptr[columns] as usize == slots
+                && c.ptr
+                    .windows(2)
+                    .all(|w| w[1] > w[0] && w[1] - w[0] <= depth)
+                && c.dist.len() == slots
+                && c.normal.iter().all(|v| v.len() == columns)
+                && c.face.iter().all(|&f| (f as usize) < self.nb)
+                && c.cells.iter().all(|&x| (x as usize) < self.nc),
+            "flow device: inconsistent columns of the wall model"
+        );
+        let x = &mut self.x;
+        let plain = |x: &mut E, n: usize| x.alloc_plain(n);
+        let three = |x: &mut E, n: usize| -> Result<Buf3> {
+            Ok(Buf3 {
+                x: x.alloc_plain(n)?,
+                y: x.alloc_plain(n)?,
+                z: x.alloc_plain(n)?,
+            })
+        };
+        let dist = plain(x, slots)?;
+        x.upload(dist, c.dist)?;
+        let normal = three(x, columns)?;
+        x.upload(normal.x, &c.normal[0])?;
+        x.upload(normal.y, &c.normal[1])?;
+        x.upload(normal.z, &c.normal[2])?;
+        let tssc = if c.tssc {
+            let mut product = [Buf::new(0); 6];
+            for b in &mut product {
+                *b = plain(x, slots)?;
+            }
+            Some(WallTssc {
+                mean: three(x, slots)?,
+                product,
+                nu_mean: plain(x, slots)?,
+                tau: plain(x, columns)?,
+                u_tau_mean: plain(x, columns)?,
+                corrected: plain(x, slots)?,
+            })
+        } else {
+            None
+        };
+        self.wall_model = Some(WallModelSlot {
+            columns,
+            slots,
+            face: x.alloc_u32(c.face)?,
+            ptr: x.alloc_u32(c.ptr)?,
+            cells: x.alloc_u32(c.cells)?,
+            dist,
+            normal,
+            rho: plain(x, slots)?,
+            nu: plain(x, slots)?,
+            filtered: three(x, columns)?,
+            u_tau: plain(x, columns)?,
+            tssc,
+        });
+        Ok(())
+    }
+
+    #[track_caller]
+    fn wall_model_properties(&mut self, rho: &[f64], nu: &[f64]) -> Result<()> {
+        let loc = std::panic::Location::caller();
+        let Some(w) = &self.wall_model else {
+            anyhow::bail!("flow device: the wall model is not set up");
+        };
+        ensure!(
+            rho.len() == w.slots && nu.len() == w.slots,
+            "flow device: the wall model has {} slots",
+            w.slots
+        );
+        for (b, v) in [(w.rho, rho), (w.nu, nu)] {
+            let t = std::time::Instant::now();
+            self.x.upload(b, v)?;
+            self.book(loc, false, v.len(), t);
+        }
+        Ok(())
+    }
+
+    fn wall_model(&mut self, a: &WallModelOps) -> Result<()> {
+        use foehncraft_kernels::les as kl;
+        let Some(w) = &self.wall_model else {
+            anyhow::bail!("flow device: the wall model is not set up");
+        };
+        ensure!(
+            a.layer >= 1 && (a.tssc.is_none() || w.tssc.is_some()),
+            "flow device: the wall model was set up without TSSC"
+        );
+        let mut ins: Vec<Buf> = a.u.all().into_iter().chain(a.ub.all()).collect();
+        ins.extend([w.dist, w.rho, w.nu]);
+        check(&[a.wall, a.nu_sgs], &ins)?;
+        let mut flags = 0;
+        if a.new_step {
+            flags |= kl::WALL_NEW_STEP;
+        }
+        if let Some((_, start)) = a.filter {
+            flags |= kl::WALL_FILTER;
+            if start {
+                flags |= kl::WALL_FILTER_START;
+            }
+        }
+        let settled = a.tssc.is_some_and(|(_, s)| s);
+        if a.tssc.is_some() {
+            flags |= kl::WALL_TSSC;
+            if settled {
+                flags |= kl::WALL_SETTLED;
+            }
+        }
+        let none = Raw::EMPTY;
+        let none3 = Raw3 {
+            x: none,
+            y: none,
+            z: none,
+        };
+        let t = w.tssc.filter(|_| a.tssc.is_some());
+        let args = e::WallModelArgs {
+            u: self.r3(a.u),
+            ub: self.r3(a.ub),
+            nu_sgs: self.r(a.nu_sgs),
+            face: w.face,
+            ptr: w.ptr,
+            cells: w.cells,
+            dist: self.r(w.dist),
+            normal: self.r3(w.normal),
+            rho: self.r(w.rho),
+            nu: self.r(w.nu),
+            layer: a.layer as u64,
+            flags,
+            filter_e: a.filter.map_or(0.0, |(e, _)| e),
+            average_e: a.tssc.map_or(0.0, |(e, _)| e),
+            filtered: self.r3(w.filtered),
+            u_tau: self.r(w.u_tau),
+            wall: self.r(a.wall),
+            mean: t.map_or(none3, |t| self.r3(t.mean)),
+            product: t.map_or([none; 6], |t| t.product.map(|b| self.r(b))),
+            nu_mean: t.map_or(none, |t| self.r(t.nu_mean)),
+            tau: t.map_or(none, |t| self.r(t.tau)),
+            u_tau_mean: t.map_or(none, |t| self.r(t.u_tau_mean)),
+            corrected: t.map_or(none, |t| self.r(t.corrected)),
+        };
+        let (columns, slots) = (w.columns, w.slots);
+        self.go::<e::WallModelColumns>(columns, &args)?;
+        if settled {
+            self.go::<e::WallModelCells>(slots, &args)?;
+            // (ν_sgs is read at the faces)
+            self.x.exchange(&[a.nu_sgs])?;
+        }
+        Ok(())
+    }
+
+    #[track_caller]
+    fn wall_model_friction(&mut self) -> Result<Vec<f64>> {
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        let Some(w) = &self.wall_model else {
+            anyhow::bail!("flow device: the wall model is not set up");
+        };
+        let v = self.x.download(w.u_tau)?;
+        self.book(loc, true, v.len(), t);
+        Ok(v)
+    }
+
     fn sgs_faces(&mut self, a: &SgsOps) -> Result<()> {
         let out = self.face_viscosity();
         let mut ins = vec![a.nu, a.mu];
@@ -1905,13 +2688,21 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                 shock,
                 open,
                 mc,
+                carried,
             } => {
                 let mut outs = vec![mc];
                 outs.extend(shock.map(|s| s.1));
-                let ins: Vec<Buf> = [Some(flux), Some(inv_p), Some(pc), shock.map(|s| s.0), open]
-                    .into_iter()
-                    .flatten()
-                    .collect();
+                let ins: Vec<Buf> = [
+                    Some(flux),
+                    Some(inv_p),
+                    Some(pc),
+                    shock.map(|s| s.0),
+                    open,
+                    carried,
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
                 check(&outs, &ins)?;
                 let args = e::AllSpeedFluxArgs {
                     m: self.m,
@@ -1922,6 +2713,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     open: o(self, open),
                     mc: self.r(mc),
                     shock_flux: o(self, shock.map(|s| s.1)),
+                    carried: o(self, carried),
                 };
                 self.go::<e::AllSpeedFluxes>(self.nf, &args)?;
                 Ok(0.0)

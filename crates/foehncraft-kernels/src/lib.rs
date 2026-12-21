@@ -16,6 +16,9 @@
 //! - [`particle`]: the parcel step of the Lagrangian sprays (L12): exact
 //!   relaxation of the parcel velocity to the gas velocity with the drag of
 //!   Schiller and Naumann, gravity and buoyancy;
+//! - [`parcel_track`]: the sub-steps of one parcel through a pass of the
+//!   sprays (GPU plan G8): tracking, drag, heat and the exchange records of
+//!   the parcels it covers, the others reported for the host tracker;
 //! - [`evaporation`]: droplet evaporation of the sprays (SP5): the d² law
 //!   and the exact temperature relaxation with frozen coefficients, Ranz and
 //!   Marshall and Abramzon and Sirignano, the vapour pressure of water;
@@ -109,9 +112,11 @@ pub mod face;
 pub mod flow;
 pub mod fv;
 pub mod humid;
+pub mod les;
 pub mod liquids;
 pub mod motion;
 pub mod nucleation;
+pub mod parcel_track;
 pub mod particle;
 pub mod radiation;
 pub mod realfluid;

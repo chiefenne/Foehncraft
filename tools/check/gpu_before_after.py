@@ -12,8 +12,9 @@ CUDA_VISIBLE_DEVICES=GPU-... ; both sweeps then run on that card, and each names
 the GPU it used. REF is any commit, branch or tag (for a merged change, its
 parent: `<merge commit>~1`). The commit before is checked out in a worktree
 below target/ with its own build folder (docs/pitfalls.md: one build folder for
-two worktrees serves the old binary). `--only WORDS` (default `all-speed`) and
-`--no-sizes` go to both sweeps.
+two worktrees serves the old binary) and runs the sweep script of the current
+checkout, so models added with the change are measured before it, too.
+`--only WORDS` (default `all-speed`) and `--no-sizes` go to both sweeps.
 
 One line per step: PASS or FAIL, the step, its numbers and seconds; the last
 line says whether every step passed (exit status 0 only then). The chart goes
@@ -93,6 +94,10 @@ def main():
                 f"{before} = {head.stdout.strip()}" if done.returncode == 0 else done.stderr.strip()[-100:],
                 time.time() - start):
         return finish()
+    # the sweep of the current checkout in both trees: models added with the
+    # change (the two-way sprays of G8) are measured before it, too
+    if done.returncode == 0:
+        shutil.copy(REPO / "tools" / "check" / "gpu_sweep.py", TREE / "tools" / "check" / "gpu_sweep.py")
     now, _ = run(["git", "rev-parse", "--short", "HEAD"])
     print(f"      after: the current checkout {now.stdout.strip()}")
 
@@ -116,10 +121,19 @@ def main():
         if o is None:
             continue
         fewer = r["fields_per_iteration"] <= o["fields_per_iteration"] * 1.001
+        # parcels that moved to the device (G8) send their packed results instead of the gas
+        # fields coming to the host: on a small mesh with many parcels these are more numbers,
+        # so such a row is judged by the time the copies take
+        moved = r.get("parcels_on_device", 0.0) > o.get("parcels_on_device", 0.0)
+        if moved and not fewer:
+            fewer = r["transfer_share"] <= o["transfer_share"] + 0.02
         line(fewer, f"copies: {r['model'][:26]}",
              f"{o['fields_per_iteration']:.1f} -> {r['fields_per_iteration']:.1f} fields/iteration, "
              f"speed-up {o['speed_up']:.2f}x -> {r['speed_up']:.2f}x, "
-             f"copies {100 * o['transfer_share']:.1f} -> {100 * r['transfer_share']:.1f} % of the run", 0)
+             f"copies {100 * o['transfer_share']:.1f} -> {100 * r['transfer_share']:.1f} % of the run"
+             + (f", parcel passes {100 * r['parcel_share']:.1f} % of the run, "
+                f"{100 * r.get('parcels_on_device', 0.0):.0f} % of the parcel tracks on the device"
+                if r.get("spray_share") else ""), 0)
 
     # the chart needs matplotlib: without it the step is skipped (not
     # counted), the two tables carry the numbers

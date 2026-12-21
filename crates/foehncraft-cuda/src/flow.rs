@@ -23,7 +23,6 @@ use cudarc::driver::{
     CudaContext, CudaFunction, CudaSlice, CudaStream, DevicePtr, DeviceRepr, LaunchConfig,
     PushKernelArg,
 };
-use cudarc::nvrtc::Ptx;
 use foehncraft_flow::device::kernel::{Exec, KernelFlow};
 use foehncraft_flow::device::{Buf, FlowDevice, Setup};
 use foehncraft_fv::amg::device::{FineSlots, MgDevice};
@@ -131,11 +130,7 @@ impl CudaExec {
             ptx.display()
         );
         let be = CudaBackend::new(s.disc, ordinal, ptx)?;
-        let ctx =
-            CudaContext::new(ordinal).context("CUDA device (is the NVIDIA driver installed?)")?;
-        let module = ctx
-            .load_module(Ptx::from_src(std::fs::read_to_string(ptx)?))
-            .context("loading the PTX module")?;
+        let (ctx, module) = crate::module(ordinal, ptx)?;
         let mut f = HashMap::new();
         for name in e::NAMES {
             let entry = format!("flow_{name}");

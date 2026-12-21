@@ -889,7 +889,26 @@ pub fn run_time(t: &crate::simplec::Timings, cells: usize, iterations: usize, un
     if t.scalars > 0.0 {
         rows.push(("Passive scalars", t.scalars));
     }
+    // the sprays (GPU plan G8): the parcels the tracking kernel covers
+    // move on the flow device, the others on the host
+    if t.spray.total() > 0.0 {
+        rows.push(("Spray: gas for the parcels", t.spray.gas));
+        rows.push(("Spray: parcel passes", t.spray.parcels));
+        rows.push(("Spray: sources and lag", t.spray.sources));
+        rows.push(("Spray: closing step, output", t.spray.closing));
+    }
     time_rows(&mut f, &rows, total);
+    if t.spray.tracks > 0 {
+        // the parcels the single-source tracking kernel followed (GPU plan
+        // G8): the path of a GPU; the others took the general tracker
+        f.push_kv(
+            "  parcel tracks by the kernel",
+            format!(
+                "{} of {} ({} on the flow device)",
+                t.spray.kernel_tracks, t.spray.tracks, t.spray.device_tracks
+            ),
+        );
+    }
     let (full, refreshed, on_device) = t.multigrid_counts;
     if refreshed > 0 {
         let device = if on_device > 0 {

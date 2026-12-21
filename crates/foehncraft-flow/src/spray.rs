@@ -7,6 +7,7 @@
 
 use crate::bc::BoundaryCondition;
 use crate::case::FlowCase;
+use crate::device::Buf;
 use crate::diag::{self, Diagnostic};
 use crate::simplec::Solution;
 use anyhow::Result;
@@ -270,8 +271,8 @@ pub fn gravity(case: &FlowCase) -> [f64; 3] {
 /// cell with its least-squares gradient (D117 (2)), the cell density and
 /// the viscosity.
 pub struct FlowGas<'a> {
-    /// The solution.
-    pub sol: &'a Solution<'a>,
+    /// The fields of the gas.
+    pub fields: GasFields<'a>,
     /// The geometry of the mesh.
     pub geo: &'a Geometry,
     /// The gas temperature and properties per cell, with the energy
@@ -279,6 +280,100 @@ pub struct FlowGas<'a> {
     pub heat: Option<&'a GasHeat>,
     /// The vapour of the liquid per cell (evaporation, SP4, SP5).
     pub vapour: Option<&'a GasVapour>,
+}
+
+/// The fields of the gas that the parcels read (GPU plan G8): the cell
+/// velocity with its gradient, k and the second variable of the turbulence
+/// model, and the density and viscosity of the physics. A view of a whole
+/// host state ([`GasFields::of`]) or of the few fields a parcel pass
+/// copies from the device ([`PassGas`]).
+#[derive(Clone, Copy)]
+pub struct GasFields<'a> {
+    /// Cell velocity.
+    pub u: &'a foehncraft_fv::disc::Soa3,
+    /// Its gradient.
+    pub grad_u: &'a [foehncraft_fv::disc::Soa3; 3],
+    /// k per cell, ω or ε per cell, and whether the second is ε (the k-ε
+    /// family); `None` without a turbulence model.
+    pub turbulence: Option<(&'a [f64], &'a [f64], bool)>,
+    /// The physics.
+    pub phys: &'a crate::simplec::Physics,
+}
+
+impl<'a> GasFields<'a> {
+    /// The fields of the host state of `sol`.
+    pub fn of(sol: &'a Solution<'a>) -> Self {
+        Self {
+            u: &sol.state.u,
+            grad_u: &sol.state.grad_u,
+            turbulence: sol
+                .state
+                .turbulence
+                .as_ref()
+                .map(|t| (&t.k[..], &t.omega[..], t.epsilon)),
+            phys: &sol.phys,
+        }
+    }
+}
+
+/// The gas of a parcel pass inside a time step (GPU plan G8): the fields
+/// the parcels read copied from the device, and nothing else of the host
+/// state (no pressure, limiters, boundary values, scalars or wall data).
+pub struct PassGas {
+    u: foehncraft_fv::disc::Soa3,
+    grad_u: [foehncraft_fv::disc::Soa3; 3],
+    turbulence: Option<(Vec<f64>, Vec<f64>, bool)>,
+    /// The face mass fluxes (for the inflow of the saturation limiter,
+    /// D253); empty unless asked for.
+    pub mass_flux: Vec<f64>,
+    /// The physics.
+    pub phys: crate::simplec::Physics,
+}
+
+impl PassGas {
+    /// The gas of the current iterate of `fl`; with `flux` also the face
+    /// mass fluxes.
+    pub fn of(fl: &mut crate::simplec::Flow, flux: bool) -> Result<Self> {
+        let f = fl.f;
+        let mut v3 = |b: crate::device::Buf3| -> Result<foehncraft_fv::disc::Soa3> {
+            Ok(foehncraft_fv::disc::Soa3 {
+                x: fl.dev.download(b.x)?,
+                y: fl.dev.download(b.y)?,
+                z: fl.dev.download(b.z)?,
+            })
+        };
+        let u = v3(f.u)?;
+        let grad_u = [v3(f.grad_u[0])?, v3(f.grad_u[1])?, v3(f.grad_u[2])?];
+        let turbulence = match fl.turbulence.as_ref() {
+            Some(t) => Some(t.k_and_second(fl.dev.as_mut())?),
+            None => None,
+        };
+        let mass_flux = if flux {
+            fl.dev.download(f.mass_flux)?
+        } else {
+            Vec::new()
+        };
+        Ok(Self {
+            u,
+            grad_u,
+            turbulence,
+            mass_flux,
+            phys: fl.physics(),
+        })
+    }
+
+    /// The view the parcels read.
+    pub fn fields(&self) -> GasFields<'_> {
+        GasFields {
+            u: &self.u,
+            grad_u: &self.grad_u,
+            turbulence: self
+                .turbulence
+                .as_ref()
+                .map(|(k, w, eps)| (&k[..], &w[..], *eps)),
+            phys: &self.phys,
+        }
+    }
 }
 
 /// How the gas of a case carries the vapour of the liquid (SP4): the
@@ -430,16 +525,92 @@ impl GasHeat {
     }
 }
 
+/// The gas of the heat exchange for a parcel pass (GPU plan G8): for the
+/// tracking kernel on the device the buffer of the temperature with the
+/// properties of the cells, when these do not follow the temperature (no
+/// copy of a field); else, and for the parcels of the general tracker,
+/// the host copy [`GasHeat`].
+pub(crate) struct PassHeat {
+    at_rest: Option<(crate::device::Buf, Vec<f64>, Vec<f64>)>,
+    host: Option<GasHeat>,
+}
+
+impl PassHeat {
+    /// The gas of `fl` for a pass of `sp`; `device` says that the pass
+    /// may run on the device of the flow.
+    pub(crate) fn of(
+        fl: &mut crate::simplec::Flow,
+        sp: &foehncraft_particles::Spray,
+        device: bool,
+    ) -> Result<Self> {
+        let nc = fl.disc.n_cells;
+        let at_rest = (device && sp.kernel_tracks())
+            .then(|| fl.scalars.as_ref().and_then(|sc| sc.energy_gas_at_rest()))
+            .flatten()
+            .filter(|(_, cp, _)| cp.len() == nc);
+        let host = match at_rest {
+            Some(_) => None,
+            None => GasHeat::of(fl)?,
+        };
+        Ok(Self { at_rest, host })
+    }
+
+    /// The gas for the device.
+    pub(crate) fn job(&self) -> Option<crate::device::ParcelHeat<'_>> {
+        use crate::device::{ParcelHeat, ParcelTemperature};
+        match (&self.at_rest, &self.host) {
+            (Some((t, cp, k)), _) => Some(ParcelHeat {
+                t: ParcelTemperature::Device(*t),
+                cp,
+                k,
+            }),
+            (None, Some(h)) => Some(ParcelHeat {
+                t: ParcelTemperature::Host(&h.t),
+                cp: &h.cp,
+                k: &h.k,
+            }),
+            (None, None) => None,
+        }
+    }
+
+    /// Fetches the host copy, if the pass has none yet.
+    pub(crate) fn fetch(&mut self, fl: &mut crate::simplec::Flow) -> Result<()> {
+        if self.host.is_none() {
+            self.host = GasHeat::of(fl)?;
+        }
+        Ok(())
+    }
+
+    /// The host copy.
+    pub(crate) fn host(&self) -> Option<&GasHeat> {
+        self.host.as_ref()
+    }
+
+    /// The gas temperature at `cells`, in their order; `None` without an
+    /// energy equation.
+    pub(crate) fn at(
+        &self,
+        fl: &mut crate::simplec::Flow,
+        cells: &[u32],
+    ) -> Result<Option<Vec<f64>>> {
+        Ok(match (&self.host, &self.at_rest) {
+            (Some(h), _) => Some(cells.iter().map(|&c| h.t[c as usize]).collect()),
+            (None, Some((t, ..))) => fl.dev.gather_many(&[*t], cells)?.pop(),
+            (None, None) => None,
+        })
+    }
+}
+
 impl Gas for FlowGas<'_> {
     fn at(&self, cell: usize, x: [f64; 3]) -> GasState {
         let c = self.geo.cell_centroid[cell];
         let d = [x[0] - c[0], x[1] - c[1], x[2] - c[2]];
-        let mut u = self.sol.state.u.get(cell);
+        let mut u = self.fields.u.get(cell);
         for (i, ui) in u.iter_mut().enumerate() {
-            let g = self.sol.state.grad_u[i].get(cell);
+            let g = self.fields.grad_u[i].get(cell);
             *ui += g[0] * d[0] + g[1] * d[1] + g[2] * d[2];
         }
-        let mut g = GasState::isothermal(u, self.sol.phys.rho_at(cell), self.sol.phys.mu);
+        let mut g = GasState::isothermal(u, self.fields.phys.rho_at(cell), self.fields.phys.mu);
         if let Some(h) = self.heat {
             g.t = h.t[cell];
             g.cp = h.cp[cell];
@@ -451,14 +622,14 @@ impl Gas for FlowGas<'_> {
             g.m_gas = v.m_gas[cell];
             g.diff = v.diff[cell];
         }
-        if let Some(t) = &self.sol.state.turbulence {
+        if let Some((k, second, epsilon)) = self.fields.turbulence {
             // the turbulence of the cell for the dispersion (D243): ε of the
             // k-ε family, or ε = β* k ω with β* = C_μ = 0.09 (SST)
-            g.tke = t.k[cell].max(0.0);
-            g.eps = if t.epsilon {
-                t.omega[cell]
+            g.tke = k[cell].max(0.0);
+            g.eps = if epsilon {
+                second[cell]
             } else {
-                0.09 * g.tke * t.omega[cell]
+                0.09 * g.tke * second[cell]
             }
             .max(0.0);
         }
@@ -1068,36 +1239,54 @@ pub fn csv_row(
     )
 }
 
-/// Advances the parcels over the step that ended at `t_end` (size `h`) in
-/// the gas of the solution, books the row of `spray.csv` and writes the
-/// parcel file when it is due. Returns the parcels lost in this step and
+/// Ends the pass `begun` of the step ([`foehncraft_particles::Spray::pass_begin`])
+/// and commits it, books the row of `spray.csv` and writes the parcel file
+/// when it is due. `tracked` is the result of the tracking kernel on the
+/// device (`device_pass`); the parcels it does not hold or gave back
+/// move in the gas of the solution `sol`, which may be left out when there
+/// are none (GPU plan G8). Returns the parcels lost in this step and
 /// the parcel file written.
 #[allow(clippy::too_many_arguments)]
 pub fn step(
     case: &FlowCase,
     sp: &mut foehncraft_particles::Spray,
-    sol: &Solution,
+    begun: foehncraft_particles::spray::Begun,
+    tracked: Option<&foehncraft_particles::spray::Tracks>,
+    sol: Option<&Solution>,
     mesh: &Mesh,
     geo: &Geometry,
     loc: &foehncraft_mesh::locate::Locator,
     n: usize,
-    t_end: f64,
-    h: f64,
     out: &std::path::Path,
     name: &str,
     csv: &mut crate::monitor::History,
     heat: Option<&GasHeat>,
     vapour: Option<&GasVapour>,
+    seconds: &mut crate::simplec::SprayTimings,
 ) -> Result<(u64, Option<std::path::PathBuf>)> {
     let env = foehncraft_particles::Env { mesh, geo, loc };
     let lost0 = sp.tally.lost_parcels;
-    let gas = FlowGas {
-        sol,
+    let gas = sol.map(|sol| FlowGas {
+        fields: GasFields::of(sol),
         geo,
         heat,
         vapour,
-    };
-    sp.advance(&env, &gas, t_end - h, h)?;
+    });
+    // (as `Spray::advance`: the pass, then its commit)
+    let clock = std::time::Instant::now();
+    let pass = sp.pass_end(
+        &env,
+        begun,
+        tracked,
+        gas.as_ref().map(|g| g as &dyn foehncraft_particles::Gas),
+    )?;
+    seconds.parcels += clock.elapsed().as_secs_f64();
+    let (kernel, all) = pass.kernel_parcels();
+    seconds.kernel_tracks += kernel;
+    seconds.device_tracks += tracked.map_or(0, |t| t.done() as u64);
+    seconds.tracks += all;
+    let clock = std::time::Instant::now();
+    sp.commit(&env, pass, None);
     if let Some(v) = vapour {
         sp.set_vapour_penetration(&v.y, &geo.cell_centroid);
     }
@@ -1107,6 +1296,7 @@ pub fn step(
     if every > 0 && n.is_multiple_of(every) {
         file = write_parcels(sp, out, name, n)?;
     }
+    seconds.closing += clock.elapsed().as_secs_f64();
     Ok((sp.tally.lost_parcels - lost0, file))
 }
 
@@ -1483,6 +1673,12 @@ impl MomentumSource {
         dt: f64,
         u: &dyn Fn(usize) -> [f64; 3],
     ) -> Self {
+        Self::with(src, dt, src.cells.iter().map(|&c| u(c as usize)).collect())
+    }
+
+    /// As [`MomentumSource::of`] with the velocities `ustar` of the cells
+    /// of `src`, in their order.
+    pub fn with(src: &foehncraft_particles::CellSources, dt: f64, ustar: Vec<[f64; 3]>) -> Self {
         Self {
             cells: src.cells.clone(),
             e: src
@@ -1491,7 +1687,7 @@ impl MomentumSource {
                 .map(|i| [i[0] / dt, i[1] / dt, i[2] / dt])
                 .collect(),
             beta: src.slope.iter().map(|b| b / dt).collect(),
-            ustar: src.cells.iter().map(|&c| u(c as usize)).collect(),
+            ustar,
         }
     }
 }
@@ -1516,59 +1712,60 @@ impl crate::simplec::Flow {
         if srcs.is_empty() {
             return Ok(());
         }
+        // the rows of the source cells alone (GPU plan G8): their values
+        // come from the device, take the sources in the order of before and
+        // go back; every other row stays where it is
+        let mut cells: Vec<u32> = srcs
+            .iter()
+            .flat_map(|(s, _)| s.cells.iter().copied())
+            .collect();
+        cells.sort_unstable();
+        cells.dedup();
         let (f, w) = (self.f, self.w);
-        let u: Vec<Vec<f64>> =
+        let bufs: Vec<Buf> =
             f.u.all()
                 .into_iter()
-                .map(|b| self.dev.download(b))
-                .collect::<Result<_>>()?;
-        let mut diag: Vec<Vec<f64>> = w
-            .diag
-            .all()
-            .into_iter()
-            .map(|b| self.dev.download(b))
-            .collect::<Result<_>>()?;
-        let mut rhs: Vec<Vec<f64>> = w
-            .rhs
-            .all()
-            .into_iter()
-            .map(|b| self.dev.download(b))
-            .collect::<Result<_>>()?;
-        let mut d = self.dev.download(w.d)?;
-        let mut ds = self.dev.download(w.ds)?;
-        let mut dc = self.dev.download(w.dc)?;
+                .chain(w.diag.all())
+                .chain(w.rhs.all())
+                .chain([w.d, w.ds, w.dc])
+                .collect();
+        let mut at = self.dev.gather_many(&bufs, &cells)?;
         let vol = &self.disc.cell_volume;
-        for (src, volume) in srcs {
-            for (j, &c) in src.cells.iter().enumerate() {
-                let c = c as usize;
-                let b = src.beta[j];
-                if volume && b == 0.0 {
-                    // an explicit force alone (D, D^s, D^C unchanged)
-                    for (r, e) in rhs.iter_mut().zip(src.e[j]) {
-                        r[c] += e;
+        {
+            let (u, rest) = at.split_at_mut(3);
+            let (diag, rest) = rest.split_at_mut(3);
+            let (rhs, rest) = rest.split_at_mut(3);
+            let [d, ds, dc] = rest else {
+                anyhow::bail!("spray momentum: twelve fields");
+            };
+            for (src, volume) in srcs {
+                for (j, &c) in src.cells.iter().enumerate() {
+                    // (the position of the cell among the gathered rows)
+                    let Ok(k) = cells.binary_search(&c) else {
+                        continue;
+                    };
+                    let c = c as usize;
+                    let b = src.beta[j];
+                    if volume && b == 0.0 {
+                        // an explicit force alone (D, D^s, D^C unchanged)
+                        for (r, e) in rhs.iter_mut().zip(src.e[j]) {
+                            r[k] += e;
+                        }
+                        continue;
                     }
-                    continue;
+                    for i in 0..3 {
+                        diag[i][k] += b / alpha;
+                        rhs[i][k] += src.e[j][i] + b * src.ustar[j][i] + (b / alpha - b) * u[i][k];
+                    }
+                    let add = b / (alpha * vol[c]);
+                    d[k] = 1.0 / (1.0 / d[k] + add);
+                    dc[k] = 1.0 / (1.0 / dc[k] + add);
+                    ds[k] = 1.0 / (1.0 / ds[k] + add / theta);
                 }
-                for i in 0..3 {
-                    diag[i][c] += b / alpha;
-                    rhs[i][c] += src.e[j][i] + b * src.ustar[j][i] + (b / alpha - b) * u[i][c];
-                }
-                let add = b / (alpha * vol[c]);
-                d[c] = 1.0 / (1.0 / d[c] + add);
-                dc[c] = 1.0 / (1.0 / dc[c] + add);
-                ds[c] = 1.0 / (1.0 / ds[c] + add / theta);
             }
         }
-        for (b, x) in w.diag.all().into_iter().zip(&diag) {
-            self.dev.upload(b, x)?;
-        }
-        for (b, x) in w.rhs.all().into_iter().zip(&rhs) {
-            self.dev.upload(b, x)?;
-        }
-        self.dev.upload(w.d, &d)?;
-        self.dev.upload(w.ds, &ds)?;
-        self.dev.upload(w.dc, &dc)?;
-        Ok(())
+        // (the velocities are read only)
+        self.dev.scatter_many(&bufs[3..], &cells, &at[3..])
     }
 }
 
@@ -1698,15 +1895,14 @@ pub fn coupling_lag(
     src: &foehncraft_particles::CellSources,
     ustar: &[[f64; 3]],
     u_old: &[[f64; 3]],
-    u: &dyn Fn(usize) -> [f64; 3],
+    u: &[[f64; 3]],
 ) -> f64 {
     let norm = |a: [f64; 3], b: [f64; 3]| {
         let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
         (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
     };
     let (mut du, mut scale, mut umax) = (0.0f64, 0.0f64, 0.0f64);
-    for (j, &c) in src.cells.iter().enumerate() {
-        let un = u(c as usize);
+    for (j, &un) in u.iter().enumerate().take(src.cells.len()) {
         du = du.max(norm(un, ustar[j]));
         scale = scale.max(norm(un, u_old[j]));
         let i = src.impulse[j];
@@ -1730,8 +1926,7 @@ pub fn coupling_lag_heat(
     t: &[f64],
 ) -> f64 {
     let (mut dt, mut scale, mut tmax) = (0.0f64, 0.0f64, 0.0f64);
-    for (j, &c) in src.cells.iter().enumerate() {
-        let tn = t[c as usize];
+    for (j, &tn) in t.iter().enumerate().take(src.cells.len()) {
         dt = dt.max((tn - tstar[j]).abs());
         scale = scale.max((tn - t_old[j]).abs());
         if src.heat_slope[j] > 0.0 {
@@ -1754,8 +1949,7 @@ pub fn coupling_lag_vapour(
     y: &[f64],
 ) -> f64 {
     let (mut dy, mut scale) = (0.0f64, 0.0f64);
-    for (j, &c) in src.cells.iter().enumerate() {
-        let yn = y[c as usize];
+    for (j, &yn) in y.iter().enumerate().take(src.cells.len()) {
         dy = dy.max((yn - ystar[j]).abs());
         scale = scale.max((yn - y_old[j]).abs());
         if src.vapour_slope[j] > 0.0 {
@@ -1789,9 +1983,14 @@ pub struct Inflow {
 }
 
 impl Inflow {
-    /// The inflow of every cell of the solution `sol` with the gas states of `gas`.
-    pub fn of(sol: &Solution, gas: &dyn Gas, geo: &Geometry) -> Self {
-        let d = sol.disc;
+    /// The inflow of every cell of the mesh of `d` by the face mass fluxes
+    /// `mass_flux`, with the gas states of `gas`.
+    pub fn of(
+        d: &foehncraft_fv::disc::Discretisation,
+        mass_flux: &[f64],
+        gas: &dyn Gas,
+        geo: &Geometry,
+    ) -> Self {
         let n = d.n_cells;
         let state = |c: usize| {
             let g = gas.at(c, geo.cell_centroid[c]);
@@ -1803,7 +2002,7 @@ impl Inflow {
             y[c] += q * yv;
             t[c] += q * tv;
         };
-        for (f, &q) in sol.state.mass_flux.iter().enumerate().take(d.n_faces) {
+        for (f, &q) in mass_flux.iter().enumerate().take(d.n_faces) {
             let o = d.owner[f] as usize;
             if o >= n {
                 continue;
@@ -1889,13 +2088,22 @@ impl TwoWay<'_> {
         let Some(sc) = fl.scalars.as_ref() else {
             return Ok(());
         };
-        let Some(y) = sc.field_values(fl.dev.as_mut(), &link.field)? else {
+        let Some(yb) = sc.field_phi(&link.field) else {
             return Ok(());
         };
-        let t = sc.energy_temperature(fl.dev.as_mut())?;
         let phys = fl.physics();
         let vol = &self.geo.cell_volume;
         let src = &fr.pass.sources;
+        // the vapour and the temperature of the spray cells alone (GPU
+        // plan G8), in the order of the cells of the sources
+        let bufs: Vec<Buf> = [Some(yb), sc.energy_phi()].into_iter().flatten().collect();
+        let mut at = fl.dev.gather_many(&bufs, &src.cells)?;
+        let t = if bufs.len() == 2 {
+            at.pop().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let y = at.pop().unwrap_or_default();
         let dt = self.dt;
         let mut mass = Vec::with_capacity(src.cells.len());
         let mut species = Vec::with_capacity(src.cells.len());
@@ -1903,7 +2111,7 @@ impl TwoWay<'_> {
         for (j, &c) in src.cells.iter().enumerate() {
             let cu = c as usize;
             let (ys, beta) = (fr.ystar[j], src.vapour_slope[j] / dt);
-            let sv = vapour_source(src, j, ys, y[cu], dt);
+            let sv = vapour_source(src, j, ys, y[j], dt);
             mass.push((c, sv));
             species.push((
                 c,
@@ -1918,13 +2126,13 @@ impl TwoWay<'_> {
                 let hv = self.sp.vapour_enthalpy(ts);
                 let cpv = self.sp.vapour_cp(ts);
                 let mut a = src.heat[j] / dt + g * ts
-                    - src.vapour_slope_h[j] / dt * (y[cu] - ys)
+                    - src.vapour_slope_h[j] / dt * (y[j] - ys)
                     - sv * (hv - cpv * ts);
                 let mut gg = g;
                 if sv > 0.0 {
                     gg += sv * cpv;
                 } else {
-                    a -= sv * cpv * t[cu];
+                    a -= sv * cpv * t[j];
                 }
                 heat.push((c, a, gg));
             }
@@ -1951,30 +2159,98 @@ impl TwoWay<'_> {
 /// unit mass (m²/s³; m²/s⁴ for ε, 1/s² for ω) from the work of the parcels'
 /// eddies of a pass (D330, KIVA-II Eqs. 7, 8 and C-4): S_k = W / (ρ V Δt);
 /// ε gets c_s (ε/k) S_k with c_s = 1.5, ω of SST the same source written
-/// with ε = β* k ω, (c_s − 1)(ω/k) S_k. One value per cell, zero off the
-/// spray; `None`
-/// without a turbulence model.
+/// with ε = β* k ω, (c_s − 1)(ω/k) S_k. One value per cell of the sources,
+/// in their order (zero off the spray); `None` without a turbulence model.
 pub(crate) fn turbulence_sources(
     src: &foehncraft_particles::CellSources,
-    sol: &Solution,
+    gas: &GasFields,
     vol: &[f64],
     dt: f64,
 ) -> Option<(Vec<f64>, Vec<f64>)> {
+    let (tk, second, epsilon) = gas.turbulence?;
+    let at = |a: &[f64]| -> Vec<f64> { src.cells.iter().map(|&c| a[c as usize]).collect() };
+    Some(turbulence_rows(
+        src,
+        &at(tk),
+        &at(second),
+        epsilon,
+        gas.phys,
+        vol,
+        dt,
+    ))
+}
+
+/// The rows of [`turbulence_sources`] from k (`tk`) and the second
+/// variable (`second`, ε when `epsilon`) at the cells of `src`, in their
+/// order.
+fn turbulence_rows(
+    src: &foehncraft_particles::CellSources,
+    tk: &[f64],
+    second: &[f64],
+    epsilon: bool,
+    phys: &crate::simplec::Physics,
+    vol: &[f64],
+    dt: f64,
+) -> (Vec<f64>, Vec<f64>) {
     const C_S: f64 = 1.5;
-    let t = sol.state.turbulence.as_ref()?;
-    let n = t.k.len();
+    let n = src.cells.len();
     let (mut sk, mut sw) = (vec![0.0; n], vec![0.0; n]);
-    for (&c, &w) in src.cells.iter().zip(&src.turb) {
+    for (j, (&c, &w)) in src.cells.iter().zip(&src.turb).enumerate() {
         let c = c as usize;
-        let s = w / (sol.phys.rho_at(c) * vol[c] * dt);
+        let s = w / (phys.rho_at(c) * vol[c] * dt);
         if !s.is_finite() {
             continue;
         }
-        let k = t.k[c].max(1e-300);
-        sk[c] = s;
-        sw[c] = if t.epsilon { C_S } else { C_S - 1.0 } * t.omega[c].max(0.0) / k * s;
+        let k = tk[j].max(1e-300);
+        sk[j] = s;
+        sw[j] = if epsilon { C_S } else { C_S - 1.0 } * second[j].max(0.0) / k * s;
     }
-    Some((sk, sw))
+    (sk, sw)
+}
+
+/// Runs the tracking kernel on the device of `fl` for the parcels of the
+/// pass `begun` of `sp` (GPU plan G8): the parcels read the gas velocity
+/// and its gradient where the flow keeps them, so no field of the gas
+/// comes to the host. `None` when the kernel does not cover the spray,
+/// the device has no such kernel or its copy of the mesh is not the mesh
+/// of `env` (ranks, a mesh that moved).
+pub(crate) fn device_pass(
+    fl: &mut crate::simplec::Flow,
+    sp: &foehncraft_particles::Spray,
+    env: &foehncraft_particles::Env,
+    heat: Option<crate::device::ParcelHeat<'_>>,
+    begun: &foehncraft_particles::spray::Begun,
+) -> Result<Option<foehncraft_particles::spray::Tracks>> {
+    let mut tracks = foehncraft_particles::spray::Tracks::default();
+    let fm = sp.fast_mesh(env);
+    let mesh = fm.mesh(env);
+    // (density and viscosity: `Flow::physics` without its body forces)
+    let phys = &fl.phys;
+    let (rho, rho0, mu) = (phys.rho_var.clone(), phys.rho, phys.mu);
+    let f = fl.f;
+    // all parcels first; then those with more sub-steps than their
+    // records held, with more room, until none is left
+    while let Some(round) = begun.round(&tracks) {
+        let job = crate::device::ParcelJob {
+            mesh: &mesh,
+            centroid: &env.geo.cell_centroid,
+            stamp: fm.stamp(),
+            u: f.u,
+            grad_u: f.grad_u,
+            rho: rho.as_ref().map(|r| &r.0[..]),
+            rho0,
+            mu,
+            heat,
+            cfg: sp.track_config(),
+            input: &round.input,
+            records: round.records,
+        };
+        match fl.dev.track_parcels(&job)? {
+            Some(out) => tracks.add(&round, out)?,
+            None => break,
+        }
+    }
+    Ok((!tracks.is_empty()).then_some(tracks))
 }
 
 fn fl_old<T: Copy>(old: &[(u32, T)], c: u32) -> Option<T> {
@@ -1991,10 +2267,6 @@ fn add_missing<T: Copy>(old: &mut Vec<(u32, T)>, cells: &[u32], now: &dyn Fn(u32
     }
 }
 
-fn cell_velocity(st: &crate::simplec::State, c: usize) -> [f64; 3] {
-    st.u.get(c)
-}
-
 impl crate::transient::OuterHook for TwoWay<'_> {
     fn max_outer(&self) -> usize {
         self.limit as usize
@@ -2004,38 +2276,68 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         if self.passes >= self.limit {
             // the sources of the last pass stay (the flow iterates on); the
             // vapour's follow the gas (SP5)
-            return self.vapour_rows(fl);
+            let clock = std::time::Instant::now();
+            let r = self.vapour_rows(fl);
+            fl.timings.spray.sources += clock.elapsed().as_secs_f64();
+            return r;
         }
-        let heat = GasHeat::of(fl)?;
+        let clock = std::time::Instant::now();
+        let mut heat = PassHeat::of(fl, self.sp, self.vapour.is_none())?;
         let vap = match &self.vapour {
-            Some(l) => GasVapour::of(fl, l, heat.as_ref())?,
+            Some(l) => GasVapour::of(fl, l, heat.host())?,
             None => None,
         };
-        let sol = Solution {
-            state: fl.state()?,
-            disc: &fl.disc,
-            phys: fl.physics(),
+        let seconds_heat = clock.elapsed().as_secs_f64();
+        // the parcels the tracking kernel covers run on the device of the
+        // flow, where the gas is (GPU plan G8, second part)
+        let clock = std::time::Instant::now();
+        let begun = self.sp.pass_begin(&self.env, self.t0, self.dt)?;
+        let out = if vap.is_none() {
+            device_pass(fl, self.sp, &self.env, heat.job(), &begun)?
+        } else {
+            None
         };
-        let gas = FlowGas {
-            sol: &sol,
+        let mut seconds_parcels = clock.elapsed().as_secs_f64();
+        // the parcels left go to the general tracker with the fields they
+        // read, not the whole host state (first part); the face fluxes for
+        // the inflow of the saturation limiter
+        let clock = std::time::Instant::now();
+        let pg = if out.as_ref().is_none_or(|o| o.given_back() > 0) {
+            heat.fetch(fl)?;
+            Some(PassGas::of(fl, vap.is_some())?)
+        } else {
+            None
+        };
+        let gas = pg.as_ref().map(|pg| FlowGas {
+            fields: pg.fields(),
             geo: self.geo,
-            heat: heat.as_ref(),
+            heat: heat.host(),
             vapour: vap.as_ref(),
-        };
-        let mut pass = self.sp.pass(&self.env, &gas, self.t0, self.dt)?;
-        if vap.is_some() {
+        });
+        let seconds_gas = seconds_heat + clock.elapsed().as_secs_f64();
+        let clock = std::time::Instant::now();
+        let mut pass = self.sp.pass_end(
+            &self.env,
+            begun,
+            out.as_ref(),
+            gas.as_ref().map(|g| g as &dyn foehncraft_particles::Gas),
+        )?;
+        seconds_parcels += clock.elapsed().as_secs_f64();
+        let (kernel_tracks, tracks) = pass.kernel_parcels();
+        let clock = std::time::Instant::now();
+        if let (Some(_), Some(pg), Some(gas)) = (&vap, &pg, &gas) {
             // the saturation limiter (D253): the gas of a cell and what
             // flows in over the step
-            let inflow = Inflow::of(&sol, &gas, self.geo);
+            let inflow = Inflow::of(&fl.disc, &pg.mass_flux, gas, self.geo);
             let vol = &self.geo.cell_volume;
             let f = limiter_factors(
                 self.sp,
                 &pass.sources,
-                &gas,
+                gas,
                 self.geo,
                 &inflow,
                 self.dt,
-                &|c| sol.phys.rho_at(c) * vol[c],
+                &|c| pg.phys.rho_at(c) * vol[c],
             );
             let cells = pass.sources.cells.clone();
             let (n, back) = self.sp.limit_vapour(&mut pass, &|c| {
@@ -2043,7 +2345,15 @@ impl crate::transient::OuterHook for TwoWay<'_> {
             });
             self.limited = (n, back / self.dt);
         }
-        let src = MomentumSource::of(&pass.sources, self.dt, &|c| cell_velocity(&sol.state, c));
+        // the frozen velocity of the spray cells: of the host copy, or
+        // these cells alone from the device
+        let src = match &pg {
+            Some(pg) => MomentumSource::of(&pass.sources, self.dt, &|c| pg.u.get(c)),
+            None => {
+                let u = velocity_at(fl, &pass.sources.cells)?;
+                MomentumSource::with(&pass.sources, self.dt, u)
+            }
+        };
         let ustar = src.ustar.clone();
         let cells = src.cells.clone();
         if self.passes == 0 {
@@ -2051,26 +2361,52 @@ impl crate::transient::OuterHook for TwoWay<'_> {
             self.u_old = cells.iter().copied().zip(ustar.iter().copied()).collect();
         }
         add_missing(&mut self.u_old, &cells, &|c| {
-            cell_velocity(&sol.state, c as usize)
+            cells.binary_search(&c).map_or([0.0; 3], |j| ustar[j])
         });
-        let turb = (self.sp.config().coupling.turbulence
-            == foehncraft_particles::TurbulenceCoupling::DispersionWork)
-            .then(|| turbulence_sources(&pass.sources, &sol, &self.geo.cell_volume, self.dt))
-            .flatten();
-        drop(sol);
+        let turb = if self.sp.config().coupling.turbulence
+            == foehncraft_particles::TurbulenceCoupling::DispersionWork
+        {
+            match (&pg, fl.turbulence.as_ref()) {
+                (Some(pg), _) => {
+                    turbulence_sources(&pass.sources, &pg.fields(), &self.geo.cell_volume, self.dt)
+                }
+                (None, Some(t)) => {
+                    let (k, second, epsilon) = t.k_and_second_at(fl.dev.as_mut(), &cells)?;
+                    Some(turbulence_rows(
+                        &pass.sources,
+                        &k,
+                        &second,
+                        epsilon,
+                        &fl.phys,
+                        &self.geo.cell_volume,
+                        self.dt,
+                    ))
+                }
+                (None, None) => None,
+            }
+        } else {
+            None
+        };
+        drop(pg);
+        fl.timings.spray.gas += seconds_gas;
+        fl.timings.spray.parcels += seconds_parcels;
+        fl.timings.spray.kernel_tracks += kernel_tracks;
+        fl.timings.spray.device_tracks += out.as_ref().map_or(0, |o| o.done() as u64);
+        fl.timings.spray.tracks += tracks;
         if let (Some((sk, sw)), Some(t)) = (turb, fl.turbulence.as_mut()) {
-            t.set_added_sources(fl.dev.as_mut(), &sk, &sw)?;
+            t.set_added_rows(fl.dev.as_mut(), &cells, sk, sw)?;
         }
         fl.spray_momentum = Some(src);
         // the heat of the pass (SP2b): S = Q − G (T − T*), Q = heat / Δt,
         // G = heat slope / Δt
-        let tstar: Vec<f64> = match &heat {
-            Some(h) => {
-                let ts: Vec<f64> = cells.iter().map(|&c| h.t[c as usize]).collect();
+        let tstar: Vec<f64> = match heat.at(fl, &cells)? {
+            Some(ts) => {
                 if self.passes == 0 {
                     self.t_old = cells.iter().copied().zip(ts.iter().copied()).collect();
                 }
-                add_missing(&mut self.t_old, &cells, &|c| h.t[c as usize]);
+                add_missing(&mut self.t_old, &cells, &|c| {
+                    cells.binary_search(&c).map_or(0.0, |j| ts[j])
+                });
                 let s = &pass.sources;
                 let rows: Vec<(u32, f64, f64)> = cells
                     .iter()
@@ -2105,49 +2441,63 @@ impl crate::transient::OuterHook for TwoWay<'_> {
             ystar,
         });
         self.passes += 1;
-        self.vapour_rows(fl)
+        let r = self.vapour_rows(fl);
+        fl.timings.spray.sources += clock.elapsed().as_secs_f64();
+        r
     }
 
     fn after_solve(&mut self, fl: &mut crate::simplec::Flow, _k: usize) -> Result<bool> {
-        if self.pass.is_none() {
-            return Ok(false);
-        }
-        let heat = GasHeat::of(fl)?;
-        let st = fl.state()?;
+        let clock = std::time::Instant::now();
+        let r = self.lag_after_solve(fl);
+        fl.timings.spray.sources += clock.elapsed().as_secs_f64();
+        r
+    }
+}
+
+impl TwoWay<'_> {
+    /// The coupling lag after the solves of an outer iteration, and
+    /// whether the passes go on (D252).
+    fn lag_after_solve(&mut self, fl: &mut crate::simplec::Flow) -> Result<bool> {
         let Some(fr) = self.pass.as_ref() else {
             return Ok(false);
         };
+        // the gas at the spray cells alone (GPU plan G8): the velocity,
+        // the temperature and the vapour, in the order of the cells
         let cells = &fr.pass.sources.cells;
+        let u_now = velocity_at(fl, cells)?;
         let old: Vec<[f64; 3]> = cells
             .iter()
             .map(|&c| fl_old(&self.u_old, c).unwrap_or([0.0; 3]))
             .collect();
-        let mut lag = coupling_lag(&fr.pass.sources, &fr.ustar, &old, &|c| {
-            cell_velocity(&st, c)
-        });
-        if let Some(h) = &heat
-            && fr.tstar.len() == cells.len()
-        {
-            let t_old: Vec<f64> = cells
-                .iter()
-                .map(|&c| fl_old(&self.t_old, c).unwrap_or(h.t[c as usize]))
-                .collect();
-            lag = lag.max(coupling_lag_heat(&fr.pass.sources, &fr.tstar, &t_old, &h.t));
-        }
-        if let Some(l) = &self.vapour
-            && fr.ystar.len() == cells.len()
-            && let Some(y) = fl
-                .scalars
-                .as_ref()
-                .map(|sc| sc.field_values(fl.dev.as_mut(), &l.field))
-                .transpose()?
-                .flatten()
-        {
+        let mut lag = coupling_lag(&fr.pass.sources, &fr.ustar, &old, &u_now);
+        let sc = fl.scalars.as_ref();
+        let tb = sc
+            .and_then(|sc| sc.energy_phi())
+            .filter(|_| fr.tstar.len() == cells.len());
+        let yb = self
+            .vapour
+            .as_ref()
+            .filter(|_| fr.ystar.len() == cells.len())
+            .and_then(|l| sc.and_then(|sc| sc.field_phi(&l.field)));
+        let bufs: Vec<Buf> = [tb, yb].into_iter().flatten().collect();
+        let mut at = fl.dev.gather_many(&bufs, cells)?;
+        if yb.is_some() {
+            let y = at.pop().unwrap_or_default();
             let y_old: Vec<f64> = cells
                 .iter()
-                .map(|&c| fl_old(&self.y_old, c).unwrap_or(y[c as usize]))
+                .zip(&y)
+                .map(|(&c, &yn)| fl_old(&self.y_old, c).unwrap_or(yn))
                 .collect();
             lag = lag.max(coupling_lag_vapour(&fr.pass.sources, &fr.ystar, &y_old, &y));
+        }
+        if tb.is_some() {
+            let t = at.pop().unwrap_or_default();
+            let t_old: Vec<f64> = cells
+                .iter()
+                .zip(&t)
+                .map(|(&c, &tn)| fl_old(&self.t_old, c).unwrap_or(tn))
+                .collect();
+            lag = lag.max(coupling_lag_heat(&fr.pass.sources, &fr.tstar, &t_old, &t));
         }
         self.lags.push(lag);
         if self.passes >= self.limit {
@@ -2155,6 +2505,15 @@ impl crate::transient::OuterHook for TwoWay<'_> {
         }
         Ok(!self.converged || lag > self.tolerance)
     }
+}
+
+/// The cell velocities of `fl` at `cells`, in their order (GPU plan G8).
+fn velocity_at(fl: &mut crate::simplec::Flow, cells: &[u32]) -> Result<Vec<[f64; 3]>> {
+    let u = fl.f.u;
+    let v = fl.dev.gather_many(&[u.x, u.y, u.z], cells)?;
+    Ok((0..cells.len())
+        .map(|j| [v[0][j], v[1][j], v[2][j]])
+        .collect())
 }
 
 /// What the closing step of a two-way step leaves for the ledger and the
@@ -2278,37 +2637,41 @@ pub fn close(
     else {
         return Ok(StepCoupling::default());
     };
-    let heat = GasHeat::of(fl)?.filter(|_| tstar.len() == pass.sources.cells.len());
-    // the vapour of the new level (SP5)
+    // the gas of the new level at the spray cells alone (GPU plan G8), in
+    // the order of the cells of the sources: the temperature with c_p, the
+    // vapour (SP5) and the velocity
+    let cells = &pass.sources.cells;
+    let heat = match fl.scalars.as_ref() {
+        Some(sc) if tstar.len() == cells.len() => sc.energy_gas_at(fl.dev.as_mut(), cells)?,
+        _ => None,
+    };
     let y_new: Option<Vec<f64>> = match (fl.scalars.as_ref(), vapour_field(fl)) {
-        (Some(sc), Some(name)) if ystar.len() == pass.sources.cells.len() => {
-            sc.field_values(fl.dev.as_mut(), &name)?
-        }
+        (Some(sc), Some(name)) if ystar.len() == cells.len() => match sc.field_phi(&name) {
+            Some(b) => fl.dev.gather_many(&[b], cells)?.pop(),
+            None => None,
+        },
         _ => None,
     };
     let (gas_mass, gas_energy) = match (fl.spray_mass.as_ref(), fl.scalars.as_ref()) {
-        (Some(rows), Some(sc)) if y_new.is_some() => {
-            let t = sc.energy_temperature(fl.dev.as_mut())?;
-            (
-                rows.iter().map(|r| r.1).exact_sum(),
-                sc.energy_spray_total(&t).unwrap_or(0.0),
-            )
-        }
+        (Some(rows), Some(sc)) if y_new.is_some() => (
+            rows.iter().map(|r| r.1).exact_sum(),
+            sc.energy_spray_total_on(fl.dev.as_mut())?.unwrap_or(0.0),
+        ),
         _ => (0.0, 0.0),
     };
-    let st = fl.state()?;
+    let u_new = velocity_at(fl, cells)?;
     let phys = fl.physics();
     let dt = pass.dt;
     let src = pass.sources.clone();
     let du = |c: u32| -> foehncraft_particles::Delta {
         match src.find(c) {
             Some(j) => {
-                let u = st.u.get(c as usize);
-                let dtemp = heat.as_ref().map_or(0.0, |h| h.t[c as usize] - tstar[j]);
+                let u = u_new[j];
+                let dtemp = heat.as_ref().map_or(0.0, |h| h.0[j] - tstar[j]);
                 foehncraft_particles::Delta {
                     u: [u[0] - ustar[j][0], u[1] - ustar[j][1], u[2] - ustar[j][2]],
                     t: dtemp,
-                    y: y_new.as_ref().map_or(0.0, |y| y[c as usize] - ystar[j]),
+                    y: y_new.as_ref().map_or(0.0, |y| y[j] - ystar[j]),
                 }
             }
             None => foehncraft_particles::Delta::default(),
@@ -2330,7 +2693,7 @@ pub fn close(
     for (j, &c) in src.cells.iter().enumerate() {
         let dl = du(c);
         let (d, dtemp) = (dl.u, dl.t);
-        let u = st.u.get(c as usize);
+        let u = u_new[j];
         if out.vapour {
             let v = vapour_source(&src, j, 0.0, dl.y, dt);
             vap.push(v);
@@ -2345,7 +2708,7 @@ pub fn close(
         if let Some(h) = &heat {
             out.gas_heat +=
                 (src.heat[j] - src.heat_slope[j] * dtemp - src.vapour_slope_h[j] * dl.y) / dt;
-            let cap = phys.rho_at(c as usize) * h.cp[c as usize] * vol[c as usize];
+            let cap = phys.rho_at(c as usize) * h.1[j] * vol[c as usize];
             out.coupling_heat_max = out.coupling_heat_max.max(src.heat_slope[j] / cap);
         }
         let mut s = [0.0; 3];

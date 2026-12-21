@@ -1,14 +1,23 @@
 //! Devices that move the bundles (D259): the GPU backend registered by
 //! `foehncraft_cuda::register`, and the same data path on the CPU threads.
 //!
-//! A device receives the bundles as flat records
-//! ([`Bundle::to_words`](foehncraft_kernels::radiation::Bundle::to_words)),
-//! runs the kernel body of `foehncraft_kernels::radiation` on each and
-//! returns the integer tallies per batch. Integer sums do not depend on
-//! the order of the additions, so every device gives bitwise the tallies of
-//! the CPU threads.
+//! A device receives the emitters of a launch as flat records
+//! ([`emitter_words`](foehncraft_kernels::radiation::emitter_words)) and
+//! emits their bundles itself (GPU plan G5: 40 bytes per emitter go to the
+//! device instead of 184 bytes per bundle), or it receives the bundles as
+//! flat records
+//! ([`Bundle::to_words`](foehncraft_kernels::radiation::Bundle::to_words),
+//! emitted on the host: [`HostEmission`]). It runs the kernel body of
+//! `foehncraft_kernels::radiation` on each bundle and returns the integer
+//! tallies per batch. Integer sums do not depend on the order of the
+//! additions, and the emission is the same kernel body on the host and on
+//! the device, so every device gives bitwise the tallies of the CPU
+//! threads.
 
-use foehncraft_kernels::radiation::{BUNDLE_WORDS, Medium, Tally, transport_words};
+use foehncraft_kernels::radiation::{
+    BUNDLE_WORDS, EMITTER_WORDS, Emission, Medium, Shapes, Tally, emit, emit_at, transport,
+    transport_words, weight,
+};
 use foehncraft_kernels::walk::WalkMesh;
 use rayon::prelude::*;
 use std::path::Path;
@@ -29,6 +38,40 @@ pub struct DeviceTallies {
     pub ledger: [i64; 3],
 }
 
+/// A launch whose bundles the device emits: the shapes of the mesh, the
+/// emitter records ([`EMITTER_WORDS`] words each, sorted by their first
+/// bundle) and what the bundles of the call share.
+#[derive(Debug, Clone, Copy)]
+pub struct Launch<'a> {
+    /// Where bundles start; the same for every launch on one mesh (a GPU
+    /// uploads them with its first launch).
+    pub shapes: Shapes<'a>,
+    /// The emitter records.
+    pub emitters: &'a [u64],
+    /// Bundles of all emitters.
+    pub bundles: u64,
+    /// Call, batches and kind of points.
+    pub emission: Emission,
+}
+
+impl Launch<'_> {
+    /// The bundles of the launch as flat records, emitted on the host
+    /// threads: what a device emits itself, bit for bit.
+    pub fn bundle_words(&self, m: &WalkMesh<'_>) -> Vec<u64> {
+        self.emitters
+            .par_chunks_exact(EMITTER_WORDS)
+            .flat_map_iter(|e| {
+                let (id, cell, face) = (e[0], e[1] as u32, (e[1] >> 32) as u32);
+                let (quanta, bundles) = (e[2] as i64, e[3] as u32);
+                (0..bundles).flat_map(move |k| {
+                    let w = weight(quanta, bundles, k);
+                    emit(&self.shapes, m, id, cell, face, k, w, &self.emission).to_words()
+                })
+            })
+            .collect()
+    }
+}
+
 /// A device that moves bundles to their end.
 pub trait Transport: Send {
     /// Name of the device (`cuda`, `cpu-device-path`).
@@ -46,6 +89,19 @@ pub trait Transport: Send {
         call: u64,
         batches: usize,
     ) -> anyhow::Result<DeviceTallies>;
+
+    /// Emits the bundles of the launch `l` and moves them to their end.
+    /// A device without an emission of its own has them emitted on the
+    /// host and takes their records ([`Transport::run`]).
+    fn run_emitters(
+        &mut self,
+        m: &WalkMesh<'_>,
+        md: &Medium<'_>,
+        l: &Launch<'_>,
+    ) -> anyhow::Result<DeviceTallies> {
+        let words = l.bundle_words(m);
+        self.run(m, md, &words, l.emission.call, l.emission.batches as usize)
+    }
 }
 
 /// Builds a GPU device for a walk mesh on device `ordinal` from the kernel
@@ -95,6 +151,196 @@ pub(crate) fn create_gpu(
     }
 }
 
+/// A GPU device for the walk mesh `m` on the backend `name` (`cuda`, `hip`;
+/// `None`: the first registered one), device `ordinal`, with the kernel
+/// module `ptx`. The device holds its own copy of the mesh, so it outlives
+/// the domain it was made from: a coupling makes it once and lends it to
+/// the domain of each call ([`Lent`], [`crate::Domain::gpu_device`]).
+pub(crate) fn gpu_device(
+    name: Option<&str>,
+    m: &WalkMesh<'_>,
+    ordinal: usize,
+    ptx: &Path,
+) -> anyhow::Result<Box<dyn Transport>> {
+    create_gpu(name, m, ordinal, ptx)
+}
+
+/// What the launches of a device cost ([`Metered`]): the time on the device
+/// with its copies, and the bytes that went to it (the medium, and the
+/// emitter records with the shapes of the mesh once, or the bundle
+/// records) and came back (the integer tallies).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct DeviceUse {
+    /// Launches.
+    pub launches: u64,
+    /// Bundles of the launches.
+    pub bundles: u64,
+    /// Wall-clock time of the launches with their copies (s).
+    pub seconds: f64,
+    /// Bytes copied to the device.
+    pub bytes_up: u64,
+    /// Bytes copied from the device.
+    pub bytes_down: u64,
+}
+
+/// A device with a book of its use (GPU plan G5): every launch adds its
+/// time and its copies to [`Metered::used`]. The bytes are those of the
+/// data path, so [`CpuDevicePath`] books what a GPU copies.
+pub struct Metered {
+    device: Box<dyn Transport>,
+    /// The use so far.
+    pub used: DeviceUse,
+    /// The shapes of the mesh went to the device.
+    shapes: bool,
+}
+
+impl Metered {
+    /// `device` with an empty book.
+    pub fn new(device: Box<dyn Transport>) -> Self {
+        Self {
+            device,
+            used: DeviceUse::default(),
+            shapes: false,
+        }
+    }
+}
+
+impl std::fmt::Debug for Metered {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Metered")
+            .field("device", &self.device.name())
+            .field("used", &self.used)
+            .finish()
+    }
+}
+
+impl Transport for Metered {
+    fn name(&self) -> &str {
+        self.device.name()
+    }
+
+    fn run(
+        &mut self,
+        m: &WalkMesh<'_>,
+        md: &Medium<'_>,
+        words: &[u64],
+        call: u64,
+        batches: usize,
+    ) -> anyhow::Result<DeviceTallies> {
+        let start = std::time::Instant::now();
+        let t = self.device.run(m, md, words, call, batches)?;
+        self.book(
+            start,
+            md,
+            (words.len() / BUNDLE_WORDS) as u64,
+            8 * words.len(),
+            &t,
+        );
+        Ok(t)
+    }
+
+    fn run_emitters(
+        &mut self,
+        m: &WalkMesh<'_>,
+        md: &Medium<'_>,
+        l: &Launch<'_>,
+    ) -> anyhow::Result<DeviceTallies> {
+        let start = std::time::Instant::now();
+        let t = self.device.run_emitters(m, md, l)?;
+        let sh = &l.shapes;
+        let shapes = if self.shapes {
+            0
+        } else {
+            4 * (sh.tet_ptr.len() + sh.tri_ptr.len())
+                + 8 * (sh.tet.len() + sh.tet_cdf.len() + sh.tri_cdf.len())
+        };
+        self.shapes = true;
+        self.book(start, md, l.bundles, 8 * l.emitters.len() + shapes, &t);
+        Ok(t)
+    }
+}
+
+impl Metered {
+    /// Books one launch of `bundles` bundles that sent `records` bytes of
+    /// bundle or emitter records beside the medium.
+    fn book(
+        &mut self,
+        start: std::time::Instant,
+        md: &Medium<'_>,
+        bundles: u64,
+        records: usize,
+        t: &DeviceTallies,
+    ) {
+        let u = &mut self.used;
+        u.launches += 1;
+        u.bundles += bundles;
+        u.seconds += start.elapsed().as_secs_f64();
+        u.bytes_up += (records
+            + 8 * (md.kappa.len()
+                + md.emissivity.len()
+                + 3 * md.normal.len()
+                + md.sigma.len()
+                + md.asymmetry.len()
+                + 3 * md.shift.len())
+            + md.wall.len()
+            + 4 * md.partner.len()) as u64;
+        u.bytes_down += (8 * (t.cell.len() + t.incident.len() + t.absorbed.len() + 3)) as u64;
+    }
+}
+
+/// A device on loan for the calls of one [`crate::Domain`]: the owner keeps
+/// the device (and its copy of the mesh on a GPU) over many domains.
+pub struct Lent<'a>(pub &'a mut dyn Transport);
+
+impl Transport for Lent<'_> {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+
+    fn run(
+        &mut self,
+        m: &WalkMesh<'_>,
+        md: &Medium<'_>,
+        words: &[u64],
+        call: u64,
+        batches: usize,
+    ) -> anyhow::Result<DeviceTallies> {
+        self.0.run(m, md, words, call, batches)
+    }
+
+    fn run_emitters(
+        &mut self,
+        m: &WalkMesh<'_>,
+        md: &Medium<'_>,
+        l: &Launch<'_>,
+    ) -> anyhow::Result<DeviceTallies> {
+        self.0.run_emitters(m, md, l)
+    }
+}
+
+/// A device whose bundles are emitted on the host: it takes only their
+/// records, as every device did before the emission moved to the device
+/// (GPU plan G5). The reference of the emission on a device, and what
+/// `FOEHN_HOST_EMISSION=1` makes of the device of a coupled run.
+pub struct HostEmission<T: Transport>(pub T);
+
+impl<T: Transport> Transport for HostEmission<T> {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+
+    fn run(
+        &mut self,
+        m: &WalkMesh<'_>,
+        md: &Medium<'_>,
+        words: &[u64],
+        call: u64,
+        batches: usize,
+    ) -> anyhow::Result<DeviceTallies> {
+        self.0.run(m, md, words, call, batches)
+    }
+}
+
 /// The device data path on the CPU threads: flat records in, the kernel
 /// body of the PTX entry per record, integer tallies out. It checks the
 /// path of the GPU without a GPU.
@@ -134,6 +380,43 @@ impl Tally for Atomics<'_> {
     }
 }
 
+impl CpuDevicePath {
+    /// Runs `body` for each of `n` bundles on the threads and returns the
+    /// tallies of `batches` batches.
+    fn launch(
+        m: &WalkMesh<'_>,
+        md: &Medium<'_>,
+        n: usize,
+        batches: usize,
+        body: impl Fn(usize, &Atomics<'_>) + Sync,
+    ) -> DeviceTallies {
+        let (nc, nb) = (m.n_cells, md.normal.len());
+        let zeros = |n: usize| -> Vec<AtomicI64> { (0..n).map(|_| AtomicI64::new(0)).collect() };
+        let (cell, incident, absorbed) = (
+            zeros(batches * nc),
+            zeros(batches * nb),
+            zeros(batches * nb),
+        );
+        let ledger = [AtomicI64::new(0), AtomicI64::new(0), AtomicI64::new(0)];
+        let t = Atomics {
+            cell: &cell,
+            incident: &incident,
+            absorbed: &absorbed,
+            ledger: &ledger,
+            nc,
+            nb,
+        };
+        (0..n).into_par_iter().for_each(|i| body(i, &t));
+        let take = |v: Vec<AtomicI64>| v.into_iter().map(AtomicI64::into_inner).collect();
+        DeviceTallies {
+            cell: take(cell),
+            incident: take(incident),
+            absorbed: take(absorbed),
+            ledger: ledger.map(AtomicI64::into_inner),
+        }
+    }
+}
+
 impl Transport for CpuDevicePath {
     fn name(&self) -> &str {
         "cpu-device-path"
@@ -151,33 +434,38 @@ impl Transport for CpuDevicePath {
             words.len().is_multiple_of(BUNDLE_WORDS),
             "incomplete bundle records"
         );
-        let (nc, nb) = (m.n_cells, md.normal.len());
-        let zeros = |n: usize| -> Vec<AtomicI64> { (0..n).map(|_| AtomicI64::new(0)).collect() };
-        let (cell, incident, absorbed) = (
-            zeros(batches * nc),
-            zeros(batches * nb),
-            zeros(batches * nb),
+        Ok(Self::launch(
+            m,
+            md,
+            words.len() / BUNDLE_WORDS,
+            batches,
+            |i, t| {
+                transport_words(m, md, words, i, call, t);
+            },
+        ))
+    }
+
+    fn run_emitters(
+        &mut self,
+        m: &WalkMesh<'_>,
+        md: &Medium<'_>,
+        l: &Launch<'_>,
+    ) -> anyhow::Result<DeviceTallies> {
+        anyhow::ensure!(
+            l.emitters.len().is_multiple_of(EMITTER_WORDS),
+            "incomplete emitter records"
         );
-        let ledger = [AtomicI64::new(0), AtomicI64::new(0), AtomicI64::new(0)];
-        let t = Atomics {
-            cell: &cell,
-            incident: &incident,
-            absorbed: &absorbed,
-            ledger: &ledger,
-            nc,
-            nb,
-        };
-        (0..words.len() / BUNDLE_WORDS)
-            .into_par_iter()
-            .for_each(|i| {
-                transport_words(m, md, words, i, call, &t);
-            });
-        let take = |v: Vec<AtomicI64>| v.into_iter().map(AtomicI64::into_inner).collect();
-        Ok(DeviceTallies {
-            cell: take(cell),
-            incident: take(incident),
-            absorbed: take(absorbed),
-            ledger: ledger.map(AtomicI64::into_inner),
-        })
+        let em = l.emission;
+        Ok(Self::launch(
+            m,
+            md,
+            l.bundles as usize,
+            em.batches as usize,
+            |i, t| {
+                // the body of the PTX entry: emit bundle i, move it
+                let mut b = emit_at(&l.shapes, m, l.emitters, i, &em);
+                transport(m, md, &mut b, em.call, t);
+            },
+        ))
     }
 }

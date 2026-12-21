@@ -282,6 +282,10 @@ pub struct Grid {
     /// The device buffers of the grid mass flux ρ_f Ḟ_f and of the
     /// relative flux.
     pub(crate) flux: Option<(Buf, Buf)>,
+    /// The volume rates Ḟ_f on the device (one rank, uploaded once per
+    /// step; GPU plan G3): the grid mass flux ρ_f Ḟ_f of a density refresh
+    /// and the relative flux of its Mach test are formed there.
+    pub(crate) rate_buf: Option<Buf>,
 }
 
 impl Grid {
@@ -341,6 +345,7 @@ impl Grid {
             accelerating: self.accelerating,
             rate: Vec::new(),
             flux: None,
+            rate_buf: None,
         }
     }
 
@@ -357,6 +362,27 @@ impl Grid {
                 r / dt
             })
             .collect();
+    }
+
+    /// The work of a pressure on every face that sweeps a volume (W, into
+    /// the domain on a boundary face), with the coefficients `a` (a₀, −a₁,
+    /// −a₂), the step `dt` and the pressure `p_old` of the levels n and
+    /// n−1: −((a₁ pⁿ + a₂ pⁿ⁻¹) δV_fⁿ⁺¹ + a₂ pⁿ⁻¹ δV_fⁿ)/Δt, the part of
+    /// V dp/dt − d(pV)/dt that face f gives
+    /// ([`crate::scalar::CompressionWork`]). With a constant p it is
+    /// −p Ḟ_f.
+    pub fn pressure_work(&self, a: [f64; 3], dt: f64, p_old: [f64; 2]) -> Vec<f64> {
+        let two = a[2] != 0.0 && !self.swept[1].is_empty();
+        let now = a[1] * p_old[0] + a[2] * p_old[1];
+        (0..self.swept[0].len())
+            .map(|f| {
+                let mut w = now * self.swept[0][f];
+                if two {
+                    w += a[2] * p_old[1] * self.swept[1][f];
+                }
+                -w / dt
+            })
+            .collect()
     }
 
     /// The densities ρᵏ Vᵏ/Vⁿ⁺¹ of the old levels k = n, n−1 that the time
@@ -1231,6 +1257,7 @@ impl Deforming {
             wall_accel,
             rate: Vec::new(),
             flux: None,
+            rate_buf: None,
         };
         self.vol_prev = vol_now;
         self.swept_prev = swept;
@@ -1608,6 +1635,10 @@ impl Flow {
         let conv = self.dev.alloc(nf)?;
         self.dev.upload(flux, &vec![0.0; nf])?;
         g.flux = Some((flux, conv));
+        // (one rank: the volume rates of each step on the device, G3)
+        if self.dev.comm().is_none() {
+            g.rate_buf = Some(self.dev.alloc(nf)?);
+        }
         self.grid = Some(Box::new(g));
         self.wall_rows()
     }
@@ -1666,6 +1697,11 @@ impl Flow {
             return Ok(());
         };
         g.set_step(a, dt);
+        if let Some(r) = g.rate_buf
+            && g.rate.len() == self.disc.n_faces
+        {
+            self.dev.upload(r, &g.rate)?;
+        }
         let ub = self.bc.ub.clone();
         self.set_boundary_velocity(&ub)?;
         if self.density.is_none() {
