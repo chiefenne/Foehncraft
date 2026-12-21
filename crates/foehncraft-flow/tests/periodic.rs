@@ -411,6 +411,25 @@ fn turned_pair_keys_are_read_and_matched() {
     }
 }
 
+/// A turned pair passes the case checks on a GPU backend (GPU plan G9):
+/// the face kernels that turn the neighbour's values are the device
+/// kernels of every backend and the coupled momentum solve reads its rows
+/// from the device. A build without the `cuda` feature refuses at the
+/// device, not with BC030; a build with it on a machine with a GPU runs.
+#[test]
+fn turned_pair_is_not_refused_on_the_gpu() {
+    let turned = "[boundary.zmin]\ntype = \"periodic\"\npartner = \"zmax\"\n\
+                  rotation_angle = 45.0\nrotation_axis = [1.0, 0.0, 0.0]\n\
+                  [boundary.zmax]\ntype = \"periodic\"\n";
+    let t = format!("{}\n[run]\nbackend = \"cuda\"\n", sector_case(turned));
+    let c = parse(&t);
+    if let Err(e) = run(&c, "turned_gpu", &out("turned_gpu"), |_| {}) {
+        let code = diag::of_error(&e).code.to_string();
+        assert_ne!(code, "BC030", "{e:#}");
+        assert!(format!("{e:#}").to_lowercase().contains("cuda"), "{e:#}");
+    }
+}
+
 /// Laminar Taylor–Couette flow in a 45° sector whose sides are a turned
 /// periodic pair (`taylor_couette_sector.toml`, two of its three meshes):
 /// the swirl and a passive scalar cross the pair turned, the velocity and

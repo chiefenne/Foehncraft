@@ -3586,43 +3586,63 @@ fn run_one<F: FnMut(&str)>(
                     (lost, file)
                 }
                 None => {
-                    let sol = out_sol!();
-                    let heat = match fl.scalars.as_ref() {
-                        Some(sc) => sc
-                            .energy_gas(fl.dev.as_mut())?
-                            .map(|(t, cp, k)| crate::spray::GasHeat { t, cp, k }),
-                        None => None,
-                    };
                     // the vapour the parcels evaporate into (SP4)
-                    let vapour = match (crate::spray::VapourLink::of(&case), fl.scalars.as_ref()) {
-                        (Some(l), Some(sc)) => crate::spray::GasVapour::from_parts(
+                    let link = crate::spray::VapourLink::of(&case);
+                    let on_device = on.is_none() && link.is_none();
+                    let mut heat = crate::spray::PassHeat::of(&mut fl, sp, on_device)?;
+                    let mut seconds = crate::simplec::SprayTimings {
+                        gas: spray_clock.elapsed().as_secs_f64(),
+                        ..Default::default()
+                    };
+                    // the parcels the tracking kernel covers move on the
+                    // device of the flow, where the gas is: a step whose
+                    // parcels all do needs no host state (GPU plan G8)
+                    let pass_clock = std::time::Instant::now();
+                    let env = foehncraft_particles::Env {
+                        mesh,
+                        geo,
+                        loc: &loc,
+                    };
+                    let begun = sp.pass_begin(&env, rp.time - h, h)?;
+                    let tracked = if on_device {
+                        crate::spray::device_pass(&mut fl, sp, &env, heat.job(), &begun)?
+                    } else {
+                        None
+                    };
+                    seconds.parcels += pass_clock.elapsed().as_secs_f64();
+                    let gas_clock = std::time::Instant::now();
+                    let sol = if tracked.as_ref().is_none_or(|o| o.given_back() > 0) {
+                        heat.fetch(&mut fl)?;
+                        Some(out_sol!())
+                    } else {
+                        None
+                    };
+                    let vapour = match (link, fl.scalars.as_ref(), sol.as_ref()) {
+                        (Some(l), Some(sc), Some(sol)) => crate::spray::GasVapour::from_parts(
                             sc,
                             fl.dev.as_mut(),
                             &sol.phys,
                             fl.density.as_deref(),
                             &l,
-                            heat.as_ref(),
+                            heat.host(),
                         )?,
                         _ => None,
                     };
-                    let mut seconds = crate::simplec::SprayTimings {
-                        gas: spray_clock.elapsed().as_secs_f64(),
-                        ..Default::default()
-                    };
+                    seconds.gas += gas_clock.elapsed().as_secs_f64();
                     let r = crate::spray::step(
                         &case,
                         sp,
-                        &sol,
+                        begun,
+                        tracked.as_ref(),
+                        sol.as_ref(),
                         mesh,
                         geo,
                         &loc,
                         n,
-                        rp.time,
-                        h,
                         out,
                         name,
                         csv,
-                        heat.as_ref(),
+                        heat.host(),
                         vapour.as_ref(),
                         &mut seconds,
                     )?;
@@ -3630,6 +3650,9 @@ fn run_one<F: FnMut(&str)>(
                     fl.timings.spray.gas += seconds.gas;
                     fl.timings.spray.parcels += seconds.parcels;
                     fl.timings.spray.closing += seconds.closing;
+                    fl.timings.spray.tracks += seconds.tracks;
+                    fl.timings.spray.kernel_tracks += seconds.kernel_tracks;
+                    fl.timings.spray.device_tracks += seconds.device_tracks;
                     r
                 }
             };

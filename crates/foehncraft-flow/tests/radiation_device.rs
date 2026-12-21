@@ -80,11 +80,12 @@ fn same_on_the_device_path(file: &str, iterations: usize, name: &str) -> Radiati
         d.bytes_down as f64 / 1e6
     );
     assert_eq!(d.name, "cpu-device-path");
-    // every bundle of the run went through the device, a record of 23
-    // words each
+    // every bundle of the run went through the device
     assert_eq!(d.bundles as i64, rad.bundles_total);
     assert!(d.launches >= rad.calls);
-    assert!(d.bytes_up >= 184 * d.bundles && d.bytes_down > 0);
+    // the bundles are emitted on the device: the records of the emitters
+    // go up, far fewer bytes than the records of the bundles (184 each)
+    assert!(d.bytes_up > 0 && d.bytes_up < 184 * d.bundles && d.bytes_down > 0);
     assert!(d.seconds > 0.0 && d.seconds <= rad.seconds);
     rad
 }
@@ -116,11 +117,13 @@ fn a_wsgg_gas_on_the_device_path_is_the_run_on_the_threads() {
 /// is not the default, and refuses another word.
 #[test]
 fn the_reader_takes_the_device_key() {
-    // a Windows checkout has CRLF line ends; the edits are written with \n
+    // a Windows checkout has CRLF line ends: the key goes in after a
+    // line that ends in LF
     let text =
         std::fs::read_to_string(cases().join("cht_concentric_pipes_radiation_periodic.toml"))
             .unwrap()
             .replace("\r\n", "\n");
+    assert!(text.contains("[radiation]\n"));
     let with = |device: &str| {
         text.replacen(
             "[radiation]\n",

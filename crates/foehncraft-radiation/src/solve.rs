@@ -1,13 +1,12 @@
 //! One radiation call on a mesh or on one rank's part of it (R1a).
 
-use crate::device::{DeviceTallies, Transport};
+use crate::device::{DeviceTallies, Launch, Transport};
 use foehncraft_core::exact::ExactSum;
-use foehncraft_core::rng::{keyed, stream, uniform_keyed};
+use foehncraft_core::rng::{keyed, stream};
 use foehncraft_kernels::radiation::{
-    BUNDLE_WORDS, Bundle, Fate, Medium, Tally, WallKind, cosine_about, isotropic, owen_sobol4,
-    point_in_tet, point_in_triangle, sobol_seed, transport,
+    Bundle, Emission, Fate, Medium, Tally, WallKind, emitter_words, transport,
 };
-use foehncraft_kernels::walk::{Walk, WalkMesh, inner};
+use foehncraft_kernels::walk::{WalkMesh, inner};
 use foehncraft_mesh::decompose::LocalMesh;
 use foehncraft_mesh::geometry::{norm, scale};
 use foehncraft_mesh::handover::HandOver;
@@ -85,7 +84,8 @@ pub struct Settings {
     pub batches: u32,
     /// Number of the call (keys the random numbers, D107 (2)).
     pub call: u64,
-    /// Bundles per launch on a device (2²⁰: about 180 MB of records).
+    /// Bundles per launch on a device (2²⁰; about 180 MB of records where
+    /// the bundles are emitted on the host).
     pub launch: u64,
     /// Points of the emission: scrambled Sobol (the default) or
     /// pseudo-random, the reference of the benchmark (case 6).
@@ -102,6 +102,17 @@ pub enum Points {
     /// Independent keyed pseudo-random numbers (D121), the plain Monte
     /// Carlo estimate.
     Random,
+}
+
+impl Settings {
+    /// What every bundle of the call shares at its emission.
+    pub(crate) fn emission(&self) -> Emission {
+        Emission {
+            call: self.call,
+            batches: self.batches,
+            random: self.points == Points::Random,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -198,8 +209,7 @@ impl Emitter {
     /// Quanta of bundle `k`: the emitter's quanta shared out, the rest one
     /// by one to the first bundles.
     pub(crate) fn weight(&self, k: u32) -> i64 {
-        let base = self.quanta / i64::from(self.bundles);
-        base + i64::from(i64::from(k) < self.quanta % i64::from(self.bundles))
+        foehncraft_kernels::radiation::weight(self.quanta, self.bundles, k)
     }
 }
 
@@ -257,7 +267,7 @@ struct Shapes {
     /// Tetrahedra of each own cell: (face, edge) and the cumulative volume
     /// fraction.
     tet_ptr: Vec<u32>,
-    tet: Vec<(u32, u32)>,
+    tet: Vec<[u32; 2]>,
     tet_cdf: Vec<f64>,
     /// Cumulative area fraction of the fan triangles of each boundary face.
     tri_cdf: Vec<f64>,
@@ -326,7 +336,7 @@ impl<'a> Domain<'a> {
                 for e in 0..mesh.face(f).len() {
                     let t = wm.tet(c, f, e);
                     sum += inner(t[1], t[2], t[3], t[0]).abs();
-                    tet.push((f as u32, e as u32));
+                    tet.push([f as u32, e as u32]);
                     tet_cdf.push(sum);
                 }
             }
@@ -578,7 +588,7 @@ impl<'a> Domain<'a> {
         let shapes = &self.shapes;
         let mut queue: Vec<Bundle> = Vec::new();
         if let Some(device) = &self.device {
-            // emission on the host, transport on the device, in launches
+            // emission and transport on the device, in launches
             let mut device = device
                 .lock()
                 .map_err(|_| anyhow::anyhow!("radiation device poisoned"))?;
@@ -592,15 +602,29 @@ impl<'a> Domain<'a> {
                     n += u64::from(emitters[end].bundles);
                     end += 1;
                 }
-                let words: Vec<u64> = emitters[start..end]
-                    .par_iter()
-                    .flat_map_iter(|e| {
-                        (0..e.bundles)
-                            .flat_map(move |k| shapes.emit(e, k, e.weight(k), s, &wm).to_words())
+                // the bundles are emitted on the device from the records
+                // of their emitters (GPU plan G5); a device that takes only
+                // bundle records has them emitted on the host
+                let mut first = 0u64;
+                let records: Vec<u64> = emitters[start..end]
+                    .iter()
+                    .flat_map(|e| {
+                        let w = emitter_words(e.id, e.cell, e.face, e.quanta, e.bundles, first);
+                        first += u64::from(e.bundles);
+                        w
                     })
                     .collect();
-                debug_assert_eq!(words.len() as u64, n * BUNDLE_WORDS as u64);
-                let t = device.run(&wm, &medium, &words, s.call, b)?;
+                debug_assert_eq!(first, n);
+                let t = device.run_emitters(
+                    &wm,
+                    &medium,
+                    &Launch {
+                        shapes: shapes.kernel(),
+                        emitters: &records,
+                        bundles: n,
+                        emission: s.emission(),
+                    },
+                )?;
                 tally.add(&t)?;
                 start = end;
             }
@@ -923,75 +947,36 @@ impl<'a> Domain<'a> {
 }
 
 impl Shapes {
-    /// Bundle `k` of emitter `e` with `w` quanta: position and direction
-    /// from two scrambled Sobol sequences of the emitter (D107 (2)), or
-    /// from keyed pseudo-random numbers.
-    fn emit(&self, e: &Emitter, k: u32, w: i64, s: &Settings, wm: &WalkMesh<'_>) -> Bundle {
-        let (u, v) = match s.points {
-            Points::Sobol => (
-                owen_sobol4(k, sobol_seed(e.id, s.call, 1)),
-                owen_sobol4(k, sobol_seed(e.id, s.call, 2)),
-            ),
-            Points::Random => {
-                let r = |d: u64| {
-                    uniform_keyed([
-                        stream::RADIATION,
-                        e.id,
-                        (s.call << 32) | u64::from(k),
-                        0x100 | d,
-                    ])
-                };
-                ([r(0), r(1), r(2), r(3)], [r(4), r(5), r(6), r(7)])
-            }
-        };
-        let c = e.cell as usize;
-        let (x, face, edge, dir) = if e.face == u32::MAX {
-            let r = self.tet_ptr[c] as usize..self.tet_ptr[c + 1] as usize;
-            let i = r.start + pick(&self.tet_cdf[r.clone()], u[0]);
-            let (face, edge) = self.tet[i];
-            let t = wm.tet(c, face as usize, edge as usize);
-            let x = point_in_tet(&t, [u[1], u[2], u[3]]);
-            (x, face, edge, isotropic([v[0], v[1]]))
-        } else {
-            let f = e.face as usize;
-            let face = self.first + f;
-            let r = self.tri_ptr[f] as usize..self.tri_ptr[f + 1] as usize;
-            let cdf = &self.tri_cdf[r];
-            let edge = pick(cdf, u[0]);
-            // the rest of the first number within the chosen triangle is
-            // the first coordinate in it, so that position and direction
-            // are one stratified point of four dimensions
-            let lo = if edge == 0 { 0.0 } else { cdf[edge - 1] };
-            let a = ((u[0] - lo) / (cdf[edge] - lo)).clamp(0.0, 1.0);
-            let t = wm.tet(c, face, edge);
-            // the outer triangle (fan point, p, q) of the tetrahedron
-            let x = point_in_triangle(t[1], t[2], t[3], [a, u[1]]);
-            (
-                x,
-                face as u32,
-                edge as u32,
-                cosine_about(self.normal[f], [u[2], u[3]]),
-            )
-        };
-        let target = std::array::from_fn(|i| x[i] + self.reach * dir[i]);
-        let batch = (keyed([stream::RADIATION, e.id, (s.call << 32) | u64::from(k), 0xff])
-            % u64::from(s.batches)) as u32;
-        Bundle {
-            walk: Walk::new(x, e.cell, face, edge, target),
-            w,
-            w0: w,
-            emitter: e.id,
-            index: k,
-            event: 0,
-            batch,
-            depth: -1.0,
+    /// The shapes for the kernel.
+    fn kernel(&self) -> foehncraft_kernels::radiation::Shapes<'_> {
+        foehncraft_kernels::radiation::Shapes {
+            tet_ptr: &self.tet_ptr,
+            tet: &self.tet,
+            tet_cdf: &self.tet_cdf,
+            tri_ptr: &self.tri_ptr,
+            tri_cdf: &self.tri_cdf,
+            normal: &self.normal,
+            first: self.first,
+            reach: self.reach,
         }
     }
-}
 
-/// The first index whose cumulative fraction exceeds `u`.
-fn pick(cdf: &[f64], u: f64) -> usize {
-    cdf.iter().position(|&c| u < c).unwrap_or(cdf.len() - 1)
+    /// Bundle `k` of emitter `e` with `w` quanta: position and direction
+    /// from two scrambled Sobol sequences of the emitter (D107 (2)), or
+    /// from keyed pseudo-random numbers (the body is the kernel's, the one
+    /// a device runs).
+    fn emit(&self, e: &Emitter, k: u32, w: i64, s: &Settings, wm: &WalkMesh<'_>) -> Bundle {
+        foehncraft_kernels::radiation::emit(
+            &self.kernel(),
+            wm,
+            e.id,
+            e.cell,
+            e.face,
+            k,
+            w,
+            &s.emission(),
+        )
+    }
 }
 
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {

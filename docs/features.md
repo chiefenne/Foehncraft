@@ -843,9 +843,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   chooses `auto`, `cpu` or `cpu-device-path` (the data path of the GPU on
   the CPU threads); `result.json` → `radiation.device` books launches,
   seconds and bytes. The tallies are whole quanta, so seven cases give
-  the bits of the run on the threads; the emission of the bundles stays
-  on the host (4 to 15 % of a call in the CPU dry run). No GPU timing yet
-  ([gallery 447](gallery/benchmarks.md#gpu-g5)).
+  the bits of the run on the threads. The device emits the bundles too:
+  a launch sends the records of its emitters (40 bytes each, not 184 per
+  bundle), which takes the host part of a call from 4 to 24 % to 0 to
+  6 % in the CPU dry run. No GPU timing yet
+  ([gallery 447](gallery/benchmarks.md#gpu-g5),
+  [457](gallery/benchmarks.md#gpu-g5-emission)).
   The LES add-ons on the device (GPU plan G6): the shear-layer-adapted
   length and the shielded blend of the hybrid RANS-LES models, the
   fluctuations of a synthetic inflow (both methods) and the wall model
@@ -867,8 +870,15 @@ validated range, one mesh only, …) in its report and its JSON result.
   the cells that hold sources, and the source rows are scattered to those
   cells: 44 to 79 % fewer copies per step, results bit for bit the same;
   the run-time table shows the time of the parcel passes (2 to 55 % of a
-  CPU run). Tracking, evaporation, breakup and collisions on the device
-  are the next part ([gallery 451](gallery/benchmarks.md#gpu-g8)).
+  CPU run) ([gallery 451](gallery/benchmarks.md#gpu-g8)). Second part:
+  the parcels of sprays with sphere drag and heat exchange (no
+  evaporation, breakup, dispersion, wet solids or datums) are tracked by
+  a single-source kernel that runs as an entry of the flow device, with
+  the bits of the host tracker; no gas field comes to the host for their
+  passes, a one-way step builds no host state (288k-cell jet: 109 to 73
+  copied fields per step). Other sprays, and parcels the kernel gives
+  back, keep the host tracker; not run on a GPU yet
+  ([gallery 455](gallery/benchmarks.md#gpu-g8-parcels)).
   Moving meshes on the device (GPU plan G3): on a deforming mesh (one
   rank) the all-speed terms take the device path of a mesh at rest, with
   the flux relative to the moving faces and the grid mass flux formed on
@@ -877,6 +887,14 @@ validated range, one mesh only, …) in its report and its JSON result.
   sweep, results bit for bit the same. The discretisation and multigrid
   setup of each moved mesh stay on the host
   ([gallery 446](gallery/benchmarks.md#gpu-g3)).
+  Two niche refusals lifted (GPU plan G9): a porous matrix with a
+  temperature of its own (stage PM2/PM3, was POR002) and turned periodic
+  pairs (the sides of a sector, was BC030) run on a GPU backend as
+  hybrids: the device assembles the rows, the extended gas and matrix
+  system or the coupled momentum system of the pair is solved on the host
+  and the solution goes back each outer iteration. Quadro RTX 4000: a
+  70k-cell store 2.86x, a 49k-cell sector 1.68x, fields within rounding
+  ([gallery 444](gallery/benchmarks.md#gpu-g9)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched

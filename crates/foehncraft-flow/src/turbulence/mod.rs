@@ -4204,6 +4204,19 @@ impl Turbulence {
         ))
     }
 
+    /// As [`k_and_second`](Self::k_and_second) at the cells `cells` alone,
+    /// in their order.
+    pub(crate) fn k_and_second_at(
+        &self,
+        dev: &mut dyn FlowDevice,
+        cells: &[u32],
+    ) -> Result<(Vec<f64>, Vec<f64>, bool)> {
+        let mut v = dev.gather_many(&[self.k.phi, self.w.phi], cells)?;
+        let second = v.pop().unwrap_or_default();
+        let k = v.pop().unwrap_or_default();
+        Ok((k, second, self.eps))
+    }
+
     pub(crate) fn state(
         &self,
         dev: &mut dyn FlowDevice,

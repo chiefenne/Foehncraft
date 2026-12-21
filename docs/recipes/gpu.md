@@ -17,11 +17,14 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 438 | [Compare a GPU run before and after a change on one card](#gpu-g1c-check) |
 | 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
 | 442 | [Check the energy assembly on the GPU: same bits, fewer copies](#gpu-g2-check) |
+| 457 | [Compare the emission of the radiation bundles on the device and on the host](#gpu-g5-emission-check) |
+| 444 | [Run a porous matrix of its own temperature or a turned periodic pair on the GPU](#gpu-g9-check) |
 | 447 | [Run coupled radiation on the GPU, and check it: same bits, time of the calls](#gpu-g5-check) |
 | 446 | [Check a moving mesh on the GPU: same bits, fewer copies, no kernel reload](#gpu-g3-check) |
 | 449 | [Check the LES add-ons on the GPU: same bits, fewer copies](#gpu-g6-check) |
 | 445 | [Run stiff chemistry on the GPU: all-speed reactors and balanced splitting](#gpu-g7-check) |
 | 451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](#gpu-g8-check) |
+| 455 | [Check the parcel kernel of a spray: same bits as the host tracker, the parcels on the device](#gpu-g8-parcels-check) |
 
 ---
 
@@ -551,7 +554,67 @@ conjugate regions, porous matrices, a species mixture, a real gas,
 convection walls or properties that follow T keeps the host loop of the
 energy assembly.
 
+<a id="gpu-g9-check"></a>
+## 444. Run a porous matrix of its own temperature or a turned periodic pair on the GPU
+
+A porous region whose matrix has a temperature of its own (`porosity`,
+`solid` and an exchange in `[regions.<name>.porous]`) and a turned
+periodic pair (`rotation_angle` on a periodic boundary, the sides of a
+sector) run on a GPU backend since GPU plan G9
+([gallery 444](../gallery/benchmarks.md#gpu-g9)). Nothing changes in the
+case file but the backend:
+
+```
+foehn flow examples/cases/flow/porous_storage_charge.toml --backend cuda --out output/store_gpu
+foehn flow examples/cases/flow/taylor_couette_sector.toml --backend cuda --out output/sector_gpu
+```
+
+Both are hybrids: the device assembles the rows, the host solves the
+extended gas and matrix system (or the three velocity components of the
+sector in one system) and writes the solution back, once per outer
+iteration; `Host transfers` in the run-time table of `flow.log` shows the
+copies by source file. On one rank only; ranks stay refused.
+
+The check on any machine (builds foehn with the `cuda` feature, runs the
+tests and asks foehn for the GPU on every case) and on a machine with an
+NVIDIA GPU (five cases on the CPU and the GPU, every cell field within
+1e-3 of its range, and two larger cases timed):
+
+```
+python3 tools/check/gpu_niche_g9.py
+python3 tools/check/gpu_niche_g9.py --gpu
+```
+
+Each ends with `ALL N STEPS PASSED`; a failed step names its log below
+`target/gpu-niche-g9-check/`.
+
 [↑ back to top](#gpu-runs)
+
+<a id="gpu-g5-emission-check"></a>
+## 457. Compare the emission of the radiation bundles on the device and on the host
+
+With a device (`[radiation] device`, [recipe 447](#gpu-g5-check)) the
+bundles of a radiation call are emitted on the device: a launch sends the
+records of its emitters and the kernel emits and moves their bundles
+([gallery 457](../gallery/benchmarks.md#gpu-g5-emission)). To time a run
+against the emission on the host, set `FOEHN_HOST_EMISSION=1`; the bits of
+the run do not change:
+
+```
+target/release/foehn flow examples/cases/flow/cht_flue_gas_channel_wsgg.toml --backend cuda --out a
+FOEHN_HOST_EMISSION=1 target/release/foehn flow examples/cases/flow/cht_flue_gas_channel_wsgg.toml --backend cuda --out b
+```
+
+Compare `radiation.seconds`, `radiation.device.seconds` and
+`radiation.device.bytes_up` of the two `result.json` files: the difference
+of the first two is the host part of the calls.
+
+The check of recipe 447 does this for every case (the step
+`device, emitted on host`), asks for the same bits of all three runs and
+prints the calls with the bundles emitted on the host and their megabytes
+beside those of the device; `--no-host-emission` leaves the run out. On the
+two large meshes of a GPU run the calls must not be slower than with the
+bundles emitted on the host.
 
 <a id="gpu-g5-check"></a>
 ## 447. Run coupled radiation on the GPU, and check it: same bits, time of the calls
@@ -591,11 +654,12 @@ It builds the kernels and foehn, runs the tests of the feature, then runs
 seven cases (grey walls with a periodic gap, WSGG, an FSCK table, the
 controlled march of the honeycomb, the walls of the mesh, local WSGG with
 species, the scattering fog) and two meshes of about 260 000 cells with
-one million bundles per call, each three times: on the CPU, on the GPU
-with the bundles on the CPU threads (what a GPU run did before), and on
-the GPU with the bundles on the device. Per case it prints
+one million bundles per call, each four times: on the CPU, on the GPU
+with the bundles on the CPU threads (what a GPU run did before), on the
+GPU with the bundles on the device, and the same with the bundles emitted
+on the host ([recipe 457](#gpu-g5-emission-check)). Per case it prints
 
-- `same bits`: the two GPU runs agree in every bit of every cell field,
+- `same bits`: the GPU runs agree in every bit of every cell field,
   in the iterations and in the radiation numbers (the gate);
 - `calls`: the seconds of the radiation calls on the threads and on the
   device, the speed-up, the share of a call that is the device and the
@@ -742,5 +806,65 @@ sweep runs with the sweep script of the current checkout, so models added
 to the sweep later are measured before the change too. Evaporating sprays
 still copy several hundred fields per step through the mixture properties
 of the species and energy equations, as every run with species does.
+
+[↑ back to top](#gpu-runs)
+
+<a id="gpu-g8-parcels-check"></a>
+
+## 455. Check the parcel kernel of a spray: same bits as the host tracker, the parcels on the device
+
+The parcels of a spray with sphere drag, without evaporation, breakup,
+dispersion, wet solids or datum surfaces are tracked by a single-source
+kernel that runs as an entry of the flow device
+([gallery 455](../gallery/benchmarks.md#gpu-g8-parcels)); every other
+spray, and every parcel the kernel gives back, takes the tracker of the
+host. Whether a run used it is in its run-time table (`foehn log`) and in
+`timings.spray` of `flow.json`:
+
+```
+parcel tracks by the kernel: 87840 of 87840 (87840 on the flow device)
+```
+
+`tracks` counts a parcel in a pass, `kernel_tracks` those the kernel
+followed, `device_tracks` those that ran as an entry of the flow device
+(the gas stayed there). To run a case with the host tracker only, for a
+comparison, set `FOEHN_HOST_PARCELS=1` in the environment: the fields are
+the same bit for bit.
+
+The kernel against the host tracker, parcel by parcel (hexahedral,
+tetrahedral and polyhedral cells, one-way and two-way, with and without
+heat exchange; no bit may differ):
+
+```
+cargo test --release -p foehncraft-particles --test kernel_tracker -- --nocapture
+```
+
+The copies and the device tracks of a one-way and a two-way spray:
+
+```
+cargo test --release -p foehncraft-flow --test flow2 host_transfers
+```
+
+The spray models of the sweep as a dry run on any machine; the second
+table has the share of parcel tracks on the device per model:
+
+```
+python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only sprays
+```
+
+On a machine with an NVIDIA GPU, one card, before and after the change
+with the two spray sizes ([recipe 438](#gpu-g1c-check)):
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only sprays
+```
+
+It ends with `ALL N STEPS PASSED`. A row whose parcels moved to the
+device sends packed parcel results where gas fields came to the host
+before; on a small mesh with many parcels these can be more numbers, so
+such a row passes when its copies are fewer or take no larger share of
+the run.
 
 [↑ back to top](#gpu-runs)

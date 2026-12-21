@@ -100,9 +100,14 @@
 //! (`foehncraft_radiation::Domain::gpu_device`, the mesh uploaded once)
 //! and lends it to every call, the grey gases of a WSGG gas and the g
 //! points of a table included, and the scattering fog droplets (C9). The
-//! bundles are emitted on the host and transported on the device; the
-//! tallies are whole numbers of quanta, so a call gives the bits of the
-//! CPU threads and a run does not depend on where its bundles moved.
+//! bundles are emitted and transported on the device: a launch sends the
+//! records of its emitters (40 bytes each), the shapes they start from are
+//! on the device with the mesh. The emission is the kernel body of the CPU
+//! threads and the tallies are whole numbers of quanta, so a call gives
+//! the bits of the CPU threads and a run does not depend on where its
+//! bundles moved. `FOEHN_HOST_EMISSION=1` in the environment emits the
+//! bundles on the host as before and sends their records (184 bytes per
+//! bundle): the reference of a timing.
 //! `device = "cpu"` keeps the bundles on the CPU threads beside a GPU
 //! flow; `"cpu-device-path"` runs the data path of the GPU on the CPU
 //! threads (the check without a GPU). The summary names the device and
@@ -120,7 +125,7 @@ use foehncraft_mesh::{Geometry, Mesh};
 use foehncraft_radiation::kdist_table::KdistTable;
 use foehncraft_radiation::wsgg::{self, GreyGas, Mixture, Model};
 use foehncraft_radiation::{
-    CpuDevicePath, Domain, Lent, Metered, Particles, SIGMA, Settings, Wall,
+    CpuDevicePath, Domain, HostEmission, Lent, Metered, Particles, SIGMA, Settings, Wall,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -233,8 +238,8 @@ pub enum BundleDevice {
     Auto,
     /// The CPU threads, also beside a GPU flow.
     Cpu,
-    /// The data path of the GPU on the CPU threads: flat bundle records in,
-    /// integer tallies out.
+    /// The data path of the GPU on the CPU threads: flat emitter records
+    /// in, integer tallies out.
     CpuDevicePath,
 }
 
@@ -242,6 +247,12 @@ impl BundleDevice {
     fn is_auto(&self) -> bool {
         *self == Self::Auto
     }
+}
+
+/// Whether `FOEHN_HOST_EMISSION` asks for the bundles of a device to be
+/// emitted on the host (the reference of a timing; the bits are the same).
+fn host_emission() -> bool {
+    std::env::var_os("FOEHN_HOST_EMISSION").is_some_and(|v| !v.is_empty() && v != "0")
 }
 
 /// The spectral model of a radiating gas.
@@ -521,7 +532,7 @@ pub struct RadiationSummary {
 
 /// The device of the radiation calls and what its launches cost (GPU plan
 /// G5). `seconds` is part of the summary's `seconds`; the rest of those is
-/// the host's part of a call (the emitters, the bundle records, the sums).
+/// the host's part of a call (the emitters, the sums).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct RadiationDevice {
     /// `cuda`, `hip` or `cpu-device-path`.
@@ -532,8 +543,10 @@ pub struct RadiationDevice {
     pub bundles: u64,
     /// Wall-clock time of the launches with their copies (s).
     pub seconds: f64,
-    /// Bytes copied to the device: the bundle records (184 bytes each) and
-    /// the medium of each launch.
+    /// Bytes copied to the device: the emitter records (40 bytes each),
+    /// the medium of each launch and once the shapes the bundles start
+    /// from; with `FOEHN_HOST_EMISSION=1` the bundle records (184 bytes
+    /// each) instead of emitters and shapes.
     pub bytes_up: u64,
     /// Bytes copied from the device: the integer tallies of each launch.
     pub bytes_down: u64,
@@ -1474,6 +1487,9 @@ impl Coupling {
             _ => Domain::whole(&self.mesh, &self.geo),
         };
         let dom = match lent.as_deref_mut() {
+            Some(device) if host_emission() => {
+                dom.on_device(Box::new(HostEmission(Lent(device))))?
+            }
             Some(device) => dom.on_device(Box::new(Lent(device)))?,
             None => dom,
         };

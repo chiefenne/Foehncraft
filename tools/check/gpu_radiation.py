@@ -17,27 +17,34 @@ tests of the feature, then runs each case of CASES, shortened, on one rank:
 - `CPU`: flow and bundles on the CPU (the reference of the run time);
 - `bundles on threads`: the flow on the GPU, the bundles on the CPU threads
   beside it (`radiation.device=cpu`: what a GPU run did before G5);
-- `bundles on device`: flow and bundles on the GPU (`radiation.device=auto`).
+- `bundles on device`: flow and bundles on the GPU (`radiation.device=auto`):
+  the bundles are emitted and moved on the device;
+- `device, emitted on host`: the same with FOEHN_HOST_EMISSION=1, the bundles
+  emitted on the host and sent as records (what a device did before it emitted
+  them itself): the reference of the emission on the device
+  (`--no-host-emission` leaves this run out).
 
 and judges, case by case:
 
-- `same bits`: the two GPU runs give the same bits in every cell field, the
+- `same bits`: the GPU runs give the same bits in every cell field, the
   same iterations and the same radiation numbers (calls, bundles, wall powers).
   The tallies of the bundles are whole numbers of quanta, so the device may not
   change one bit of the run. This is the gate of the device path;
 - `calls`: the wall-clock time of the radiation calls with the bundles on the
   threads and on the device, the speed-up, the share of a call that is the
-  device (launches with their copies) and the megabytes copied per call. The
-  rest of a call is the host: the emitters, the bundle records, the sums.
-  Printed, not gated, on meshes below 20 000 cells (a small mesh is all launch
-  overhead); on the meshes of SIZES the calls must not be slower on the device.
+  device (launches with their copies) and the megabytes copied per call, and
+  the same for the run with the bundles emitted on the host. The rest of a
+  call is the host: the emitters and the sums. Printed, not gated, on meshes
+  below 20 000 cells (a small mesh is all launch overhead); on the meshes of
+  SIZES the calls must not be slower on the device than on the threads, nor
+  slower than with the bundles emitted on the host.
 
 The CPU run and a GPU run differ by more than rounding in these cases: one
 bundle more or less of one emitter changes the sample, so the difference is of
 the size of the Monte Carlo noise. It is printed, not gated.
 
 With --cpu-only the "GPU" is the CPU: `bundles on device` runs the data path of
-the GPU on the CPU threads (`radiation.device=cpu-device-path`: flat bundle
+the GPU on the CPU threads (`radiation.device=cpu-device-path`: flat emitter
 records in, integer tallies out), so `same bits` checks the path and the book
 of the copies without a GPU, and no speed is judged.
 
@@ -95,6 +102,8 @@ SIZES = (
 )
 
 rows = []
+# also run every case with the bundles emitted on the host (`--no-host-emission` leaves it out)
+HOST_EMISSION = "--no-host-emission" not in sys.argv
 
 
 def radiation(folder):
@@ -123,17 +132,28 @@ def ran(folder, want_device):
     return judge
 
 
-def same_bits(model, case, a, b, cpu, sized, gpu):
-    """`a`: bundles on the threads, `b`: on the device, same flow device; `cpu`: the CPU run."""
+def same_bits(model, case, a, b, host, cpu, sized, gpu):
+    """`a`: bundles on the threads, `b`: on the device, `host`: on the device but emitted on the
+    host (or None), all with the same flow device; `cpu`: the CPU run."""
     def judge(status, out, err):
         fa, fb = sweep.state(a), sweep.state(b)
         import numpy as np
 
-        differ = [k for k in fa if k not in fb or fa[k].shape != fb[k].shape
-                  or not np.array_equal(fa[k], fb[k], equal_nan=True)]
+        def other(fx):
+            return [k for k in fa if k not in fx or fa[k].shape != fx[k].shape
+                    or not np.array_equal(fa[k], fx[k], equal_nan=True)]
+
+        differ = other(fb)
         ra, ia, cells = radiation(a)
         rb, ib, _ = radiation(b)
         same = not differ and ia == ib and numbers(ra) == numbers(rb)
+        rh = None
+        if host:
+            rh, ih, _ = radiation(host)
+            differ_host = other(sweep.state(host))
+            if differ_host or ih != ia or numbers(rh) != numbers(ra):
+                return False, ("bundles emitted on the host differ from the threads: "
+                               + (f"fields {', '.join(differ_host[:4])}" if differ_host else "iterations or radiation numbers"))
         d = rb["device"]
         calls = max(rb["calls"], 1)
         row = {
@@ -147,6 +167,10 @@ def same_bits(model, case, a, b, cpu, sized, gpu):
             "run_device": round(sweep.seconds_of.get(f"{model}: bundles on device", 0.0), 1),
             "same_bits": same, "sized": sized,
         }
+        if rh:
+            row["seconds_host_emission"] = round(rh["seconds"], 3)
+            row["device_seconds_host_emission"] = round(rh["device"]["seconds"], 3)
+            row["mb_up_per_call_host_emission"] = round(rh["device"]["bytes_up"] / 1e6 / calls, 2)
         if cpu:
             rc, _, _ = radiation(cpu)
             row["run_cpu"] = round(sweep.seconds_of.get(f"{model}: CPU", 0.0), 1)
@@ -157,7 +181,8 @@ def same_bits(model, case, a, b, cpu, sized, gpu):
             what = (f"fields {', '.join(differ[:4])}" if differ else
                     f"iterations {ia} and {ib}" if ia != ib else "the radiation numbers")
             return False, f"bundles on the threads and on the device differ: {what}"
-        return True, f"{len(fa)} fields, {ib} iterations, {rb['calls']} calls and their wall powers"
+        return True, (f"{len(fa)} fields, {ib} iterations, {rb['calls']} calls and their wall powers"
+                      + (", also with the bundles emitted on the host" if rh else ""))
 
     return [sys.executable, "-c", "pass"], judge
 
@@ -172,10 +197,17 @@ def calls(model, gpu, sized):
         note = (f"{r['seconds_threads']:.2f} s on the threads, {r['seconds_device']:.2f} s on the device "
                 f"({speed:.2f}x), device {100 * share:.0f} % of a call, "
                 f"{r['mb_up_per_call']:.1f} MB up and {r['mb_down_per_call']:.1f} MB down per call")
+        emitted = True
+        if "seconds_host_emission" in r:
+            # (the emission on the device must not cost time: 5 % for the noise of two runs)
+            emitted = r["seconds_device"] <= 1.05 * r["seconds_host_emission"]
+            note += (f"; emitted on the host {r['seconds_host_emission']:.2f} s "
+                     f"({r['seconds_host_emission'] / max(r['seconds_device'], 1e-9):.2f}x), "
+                     f"{r['mb_up_per_call_host_emission']:.1f} MB up")
         if "run_cpu" in r:
             note += f"; run {r['run_cpu']:.0f} s CPU, {r['run_threads']:.0f} s, {r['run_device']:.0f} s"
         if gpu and sized:
-            return speed >= 1.0, note
+            return speed >= 1.0 and emitted, note
         return True, note + ("" if gpu else " (dry run: no speed judged)")
 
     return [sys.executable, "-c", "pass"], judge
@@ -195,8 +227,15 @@ def triple(binary, model, case, extra, side, device, sized=False):
                    sweep.flow_command(binary, case, where / "device", side,
                                       [*extra, "--set", f"radiation.device={device}"]),
                    ran(where / "device", True))
+    # (the reference of the emission on the device: the same run with the bundles emitted on the host)
+    host = None
+    if HOST_EMISSION and sweep.step(
+            f"{model}: device, emitted on host",
+            sweep.flow_command(binary, case, where / "host", side, [*extra, "--set", f"radiation.device={device}"]),
+            ran(where / "host", True), env={"FOEHN_HOST_EMISSION": "1"}):
+        host = where / "host"
     if a and b:
-        command, judge = same_bits(model, case, where / "threads", where / "device", cpu, sized, gpu)
+        command, judge = same_bits(model, case, where / "threads", where / "device", host, cpu, sized, gpu)
         if sweep.step(f"{model}: same bits", command, judge) is not None:
             command, judge = calls(model, gpu, sized)
             sweep.step(f"{model}: calls", command, judge)
@@ -205,13 +244,16 @@ def triple(binary, model, case, extra, side, device, sized=False):
 def table(side):
     lines = [f"# Coupled radiation on the device ({sweep.GPU_NAME}, backend {side})", "",
              "| Case | Cells | Calls | Bundles | Calls on threads (s) | Calls on device (s) | Speed-up | "
-             "Device share of a call | MB up / down per call | Same bits |",
-             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+             "Device share of a call | MB up / down per call | Emitted on host: calls (s), MB up | Same bits |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
     for r in rows:
         lines.append(f"| {r['model']} (`{r['case']}`) | {r['cells']} | {r['calls']} | {r['bundles']} | "
                      f"{r['seconds_threads']:.2f} | {r['seconds_device']:.2f} | {r.get('speed_up_calls', 0):.2f}x | "
                      f"{100 * r.get('device_share', 0):.0f} % | {r['mb_up_per_call']:.1f} / "
-                     f"{r['mb_down_per_call']:.1f} | {'yes' if r['same_bits'] else 'NO'} |")
+                     f"{r['mb_down_per_call']:.1f} | "
+                     + (f"{r['seconds_host_emission']:.2f}, {r['mb_up_per_call_host_emission']:.1f}"
+                        if "seconds_host_emission" in r else "-")
+                     + f" | {'yes' if r['same_bits'] else 'NO'} |")
     return "\n".join(lines) + "\n"
 
 

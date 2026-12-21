@@ -11,7 +11,7 @@ use foehncraft_mesh::{Geometry, Mesh};
 use foehncraft_parallel::{Communicator, ThreadComm};
 use foehncraft_radiation::exact::slab_scattering;
 use foehncraft_radiation::{
-    CpuDevicePath, Domain, Lent, Metered, Particles, SIGMA, Settings, Solution, Wall,
+    CpuDevicePath, Domain, HostEmission, Lent, Metered, Particles, SIGMA, Settings, Solution, Wall,
 };
 
 fn slab(n: usize, perturb: f64) -> Mesh {
@@ -292,13 +292,22 @@ fn a_device_scatters_as_the_threads() {
         let mut book = Metered::new(Box::new(CpuDevicePath));
         let device = Domain::whole(&m, &geo)
             .with_particles(cloud)
-            .on_device(Box::new(Lent(&mut book)))
+            .on_device(Box::new(HostEmission(Lent(&mut book))))
             .unwrap()
             .solve(&t, &kappa, &w, &s)
             .unwrap();
         assert_eq!(threads, device, "g = {g}");
-        // the book of the lent device: every bundle once, its record and
-        // the medium up, the tallies down
+        // and with the bundles emitted on the device
+        let emitting = Domain::whole(&m, &geo)
+            .with_particles(cloud)
+            .on_device(Box::new(CpuDevicePath))
+            .unwrap()
+            .solve(&t, &kappa, &w, &s)
+            .unwrap();
+        assert_eq!(threads, emitting, "g = {g}, emitted on the device");
+        // the book of the lent device with the bundles emitted on the
+        // host: every bundle once, its record and the medium up, the
+        // tallies down
         let u = book.used;
         assert_eq!(u.bundles as i64, device.bundles);
         assert!(u.launches >= device.bundles as u64 / launch, "{u:?}");

@@ -999,12 +999,13 @@ Gaps:
 - consistency: [`a_cell_that_is_its_own_turned_neighbour_runs`](../../crates/foehncraft-flow/tests/periodic.rs): one cell across the angle down to the axis: every cell is its own turned neighbour, the run converges
 - consistency: [`a_sector_to_the_axis_pairs_a_cell_with_itself`](../../crates/foehncraft-mesh/src/periodic.rs): a cell touching both sides of a turned pair is paired with itself, its turned image across the face
 - contract (diagnostics): [`turned_pair_keys_are_read_and_matched`](../../crates/foehncraft-flow/tests/periodic.rs): the turn on either side, a wrong sense, a turn on both sides, a turn with a translation, an axis without an angle, a driving and an angle that is no turn are refused with BC030; unsupported models are refused by name
+- contract (diagnostics): [`turned_pair_is_not_refused_on_the_gpu`](../../crates/foehncraft-flow/tests/periodic.rs): GPU plan G9: a turned pair on the cuda backend passes the case checks (not BC030) and reaches the device
 
 Gaps:
 
-- steady laminar incompressible flow and passive scalars on the CPU only: turbulence models, transient runs, PISO and the coupled solver, energy, rotating zones (MRF, sliding), ranks and the GPU backends are refused until a case checks them (the shared kernels carry the turn on the GPU too, but no GPU run checked it)
+- steady laminar incompressible flow and passive scalars on one rank: turbulence models, transient runs, PISO and the coupled solver, energy, rotating zones (MRF, sliding) and ranks are refused until a case checks them; the GPU backends run it since GPU plan G9 (#444; the shared kernels carry the turn, the coupled momentum solve reads its rows from the device), run on a Quadro RTX 4000 (2026-12-21, tools/check/gpu_niche_g9.py --gpu): the sectors agree with the CPU to 5e-12 of the range, a 49k-cell sector 1.68x
 - the limiters of the velocity take the smallest of the three component limiters on both sides of a turned face, the multi-dimensional (MLP) limiter and the wiggle sensor of the per-face blend compare unturned components
-- with turned pairs the three velocity components are solved in one system on the host (BiCGStab with Jacobi), which costs more than three separate solves on large meshes
+- with turned pairs the three velocity components are solved in one system on the host (BiCGStab with Jacobi), which costs more than three separate solves on large meshes; on a GPU this is a hybrid (the momentum rows down and the velocity up every outer iteration)
 - a mesh with one cell across the whole angle needs a momentum relaxation below 0.98 when it is coarse along the radius (0.7 converges)
 - a turned pair takes no driving (mass flow or pressure gradient)
 
@@ -2287,7 +2288,7 @@ Gaps:
 Gaps:
 
 - constant gas properties: no density that follows T in porous cases (POR002); no cycle-averaged or accelerated energy modes
-- the extended system is solved on the host (BiCGStab, Jacobi), one process, CPU only (PM5)
+- the extended system is solved on the host (BiCGStab, Jacobi), one process (ranks: PM5); on a GPU backend since GPU plan G9 (#444) as a hybrid, the energy rows down and the gas temperature up every outer iteration, run on a Quadro RTX 4000 (2026-12-21): Schumann 1e-10 of the range, the 70k-cell 3D store 2.86x; the store and the sugar bed agree in the temperatures within the CPU noise floor only (their clear-gas flow is unconverged in a step: two CPU runs one time-step bit apart differ in the velocity by 0.42 and 0.53 of its range; the sugar bed's freeboard reaches 25 m/s and negative mass fractions on the CPU alone)
 - no radiation in the channels (R1b, PM4)
 - no measured reference case (a packed bed or a honeycomb store with measured temperatures)
 - in porous_storage_charge the plenum swirl does not converge within 10 outer iterations at Courant 2400 (the stack flow is uniform within 1 %)
@@ -3473,6 +3474,8 @@ Gaps:
 - consistency: [`hybrid_length_and_blend_stay_on_the_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G6: Delta_SLA and the shielded blend of the sigma model are kernels; the hybrid module copies fewer than 5 cell fields per step in 10 steps (its lengths once at the start: 3.0; 74.3 before)
 - consistency: [`synthetic_inflow_copies_only_its_inlet`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G6: after its first step a synthetic inflow sends its eddies to the device and takes back the velocity of its inlet faces (fewer than 0.2 cell fields per step); the boundary velocity of the whole mesh is not uploaded every step
 - consistency: [`a_two_way_spray_copies_the_gas_of_its_parcels_only`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G8, first part: a two-way spray takes velocity, gradients and turbulence for its parcel passes, gathers the cells that hold sources for lag and closing step and scatters its source rows; the two-way jet copies fewer than 150 cell fields per step in 20 steps (about 470 before), fewer than 60 from the spray module; the run-time book has the seconds of the parcel passes
+- consistency: [`the_parcels_of_a_covered_spray_move_on_the_flow_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): GPU plan G8, second part: the parcels of a one-way and of a two-way coupled spray with sphere drag all run as the tracking kernel entry of the flow device (CPU device); the one-way step builds no host state for them (fewer than 45 cell fields per step from the flow module), the two-way jet copies fewer than 32 cell fields per step from the spray module (20 measured, 38 with the gas fields of every pass)
+- consistency: [`the_kernel_gives_the_bits_of_the_general_tracker`](../../crates/foehncraft-particles/tests/kernel_tracker.rs): the single-source tracking kernel and the host tracker give the same parcel, fate, exchange records and books in every bit: hexahedral, tetrahedral and polyhedral cells, one-way and two-way, with and without heat exchange, rebound, mirror, stick and escape boundaries (more than 20,000 parcel tracks, fewer than 5 % given back)
 
 Gaps:
 
@@ -3486,6 +3489,8 @@ Gaps:
 - G2 (energy assembly on the device for gases whose c_p and k do not follow T, #442): 53 cases bitwise as before on the CPU, 5 to 51 % fewer copies in the CPU dry run; RTX 2080 run 2026-12-21 (same card before and after, gpu_before_after.py) 18 of 18 steps, cavity 262k 2.73x to 2.80x, copies 13.8 to 10.1 % of the GPU run, Sajben 6.32x to 6.43x; species mixtures, real gases, conjugate cases, porous matrices, convection walls and properties that follow T keep the host loop; the time terms and the shock part of the total-energy source stay on the host (their ledger needs exact sums of per-cell parts on the host, so moving them saves copies only with an exact sum on the device)
 - G8, first part (the copies of a spray run, #451): 15 spray and fog cases bitwise as before on the CPU, 44 to 79 % fewer copies per step in the CPU dry run; no GPU run yet; the parcels (tracking, drag, heat, evaporation, breakup, wall interaction, collisions) run on the CPU threads beside a GPU flow, 2 to 55 % of a CPU run and more of a GPU run; the gas for each pass (12 to 16 cell fields), the evaporation mass source and whole temperature and vapour fields still cross; the mixture properties of species and energy (several hundred to 1600 cell fields per step in every run with species) are not a spray matter and stay on the host
 - G6 (LES add-ons on the device, #449: hybrid length and blend, synthetic inflow, wall model, thermal wall model by gather and scatter): 13 runs bitwise as before on the CPU (single rank and ranks), wall model 50.5 to 29.6 cell fields per step, heated 119.8 to 60.3, DDES with Delta_SLA 72.8 to 42.2, shielded sigma 112.4 to 42.2; the PTX module builds with the new entries; no GPU run of it yet; the wall model on several ranks, TSSC where two columns share a cell, the first update of a synthetic inflow and deforming meshes keep the host loop
+- G8, second part (the parcel tracking kernel on the flow device, #455): sprays with sphere drag and heat exchange only; 15 cases bitwise as before on the CPU, the kernel entry has never run on a GPU; evaporation, breakup, distortion drag, dispersion, wet solids, datums and collisions keep the host tracker (so do the sprays where the parcels take most of a run); the exchange records of every pass still come to the host (28 numbers and 11 per record and parcel), with heat exchange and gas properties that follow the temperature one temperature field per pass too; ranks and moving meshes keep the host tracker
+- G9 (porous matrix of its own temperature and turned periodic pairs on a GPU backend, #444): the two refusals lifted, both hybrids (their host solves read the rows from the device and write the solution back once per outer iteration); Quadro RTX 4000 run 2026-12-21 (tools/check/gpu_niche_g9.py --gpu): sectors and Schumann within rounding, 70k store 2.86x, 49k sector 1.68x; the store and the sugar bed only within the CPU noise floor of their temperatures (unconverged clear-gas flow)
 
 Notes:
 
@@ -3850,7 +3855,7 @@ Gaps:
 - point-source limit: no correction of the self-disturbance and no kernel smoothing; liquid volume fraction and parcels per cell are reported only
 - the slip-wall normal viscous stress is not booked on the gas momentum account (it is the boundary force)
 - PISO only; not with solid regions, the frozen-flow march, rotating zones or periodic boundaries (SPR003); one process
-- in a GPU run the parcel passes run on the CPU threads beside the flow (GPU plan G8, first part, #451: the gas of each pass, 12 to 16 cell fields, crosses to the host, the source rows are scattered to their cells); no GPU run of a two-way spray yet, the copies are counted in a CPU dry run
+- in a GPU run the parcel passes run on the CPU threads beside the flow, except for sprays with sphere drag without evaporation, breakup, dispersion, wet solids or datums, whose parcels a kernel entry of the flow device tracks (GPU plan G8, #451 and #455: for the others the gas of each pass, 12 to 16 cell fields, crosses to the host; the source rows are scattered to their cells); no GPU run of a two-way spray yet, the copies are counted in a CPU dry run
 - `spray_two_way_injectors` has no run in the verification manual or in CI
 
 <a id="sprays-two-way-heat"></a>
