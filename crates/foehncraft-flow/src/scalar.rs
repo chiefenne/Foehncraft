@@ -907,6 +907,11 @@ struct EnergyField {
     /// (W/m³, SF2b/SF3), empty without reactions: the first-law summary
     /// lists it as its own row.
     reaction_cell: Vec<f64>,
+    /// Of `heat`, the pressure work of a closed volume of the last
+    /// refresh: dp₀/dt (Pa/s) and Σ V dp₀/dt over the fluid cells (W);
+    /// zero without it. The first-law summary takes it apart into the work
+    /// on the moving walls and the storage of p₀ V.
+    compression: (f64, f64),
     /// Cell centroids (the source expression).
     cells: Vec<[f64; 3]>,
     /// μ(T) per face of the last refresh, if the viscosity follows T.
@@ -3373,6 +3378,14 @@ impl Scalars {
         only: Option<&[bool]>,
     ) -> Result<Option<Vec<RegionHeat>>> {
         self.energy_storage_of_on(dev, only, None)
+    }
+
+    /// The pressure work of a closed volume in the heat sources of the
+    /// last refresh: dp₀/dt (Pa/s) and Σ V dp₀/dt over the fluid cells
+    /// (W); `None` without it.
+    fn energy_compression(&self) -> Option<(f64, f64)> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        (e.compression.0 != 0.0).then_some(e.compression)
     }
 
     /// The heat release of the reactions per cell (W, of
@@ -6257,6 +6270,7 @@ impl Scalars {
             phase_carry: None,
             reaction_heat: None,
             reaction_cell: Vec::new(),
+            compression: (0.0, 0.0),
             radiation_heat: None,
             radiation_out: Vec::new(),
             radiation_walls: Vec::new(),
@@ -7098,12 +7112,16 @@ fn refresh_energy(
         }
         e.reaction_cell = reaction;
         // the pressure work dp₀/dt of a closed volume (stage 7c)
+        e.compression = (0.0, 0.0);
         if let Some(v) = e.var_rho.as_ref().filter(|v| v.pressure_work != 0.0) {
-            for (h, r) in heat.iter_mut().zip(&v.rho) {
+            let mut vol = Vec::with_capacity(nc);
+            for ((h, r), dv) in heat.iter_mut().zip(&v.rho).zip(&e.volume) {
                 if !r.is_nan() {
                     *h += v.pressure_work;
+                    vol.push(*dv);
                 }
             }
+            e.compression = (v.pressure_work, v.pressure_work * vol.iter().exact_sum());
         }
         // the all-speed form (step 33): pressure change, kinetic energy
         // and the work of the viscous stress, from the flow
@@ -8102,6 +8120,12 @@ pub struct EnergyBalance {
     /// heat balance reads as the first law of the total energy.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_energy: Option<TotalEnergyBalance>,
+    /// The low-Mach form of a closed volume in a time step (one rank):
+    /// what the pressure work V dp₀/dt, a part of `source`, is made of.
+    /// With it the heat balance reads as the first law of the internal
+    /// energy, with the work of the moving walls.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compression: Option<CompressionWork>,
     /// conduction + convection + source − storage (W): zero in a
     /// converged steady run and in every converged time step.
     pub imbalance: f64,
@@ -8155,6 +8179,99 @@ pub struct TotalEnergyBalance {
     /// The boundaries with a part that is not zero.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub boundaries: Vec<TotalEnergyBoundary>,
+}
+
+/// The pressure work V dp₀/dt of a closed volume of the low-Mach form in
+/// the heat balance, taken apart (W, a time step with the coefficients
+/// (a₀, −a₁, −a₂) and Δt of the step; one rank). With p₀ and V of the
+/// levels n+1, n, n−1 and δV_bᵏ the volume a boundary sweeps in the step
+/// to level k,
+///
+/// ```text
+/// V dp₀/dt = d(p₀V)/dt + Σ_b W_b ,
+/// d(p₀V)/dt = (a₀ p₀ⁿ⁺¹ Vⁿ⁺¹ − a₁ p₀ⁿ Vⁿ − a₂ p₀ⁿ⁻¹ Vⁿ⁻¹)/Δt ,
+/// W_b = −((a₁ p₀ⁿ + a₂ p₀ⁿ⁻¹) δV_bⁿ⁺¹ + a₂ p₀ⁿ⁻¹ δV_bⁿ)/Δt ,
+/// ```
+///
+/// exact for the discrete equations wherever the swept volumes add up to
+/// the change of the volume (the space conservation law of the deforming
+/// mesh). W_b is the work of p₀ on the moving wall b, −p₀ dV_b/dt with the
+/// pressures of the old levels that the time scheme weighs; with a
+/// constant p₀ it is −p₀ Ḟ_b. So the heat balance in enthalpy, whose
+/// heat sources hold V dp₀/dt, reads as the first law of the internal
+/// energy U = H − p₀V of the gas: dU/dt = heat + Σ_b W_b.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct CompressionWork {
+    /// Σ V dp₀/dt over the fluid cells, the part of the heat sources.
+    pub power: f64,
+    /// d(p₀V)/dt of the gas with the weights of the time scheme.
+    pub pressure_storage: f64,
+    /// The boundaries whose faces sweep a volume.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub boundaries: Vec<WallWork>,
+}
+
+/// The work of p₀ on one moving boundary (W, into the gas).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct WallWork {
+    /// The boundary.
+    pub boundary: String,
+    /// W_b of [`CompressionWork`].
+    pub work: f64,
+}
+
+impl CompressionWork {
+    /// The parts of the pressure work `power` (W) of the gas of the cells
+    /// `vol` (the fluid cells; all cells of the mesh) with dp₀/dt `dp` of
+    /// the heat sources, the old levels of p₀ `p_old` (n, n−1), the
+    /// coefficients `a` and the step `dt`; `grid` the deforming mesh, if
+    /// any (its swept volumes and old cell volumes).
+    pub(crate) fn of(
+        (dp, power): (f64, f64),
+        p_old: [f64; 2],
+        (a, dt): ([f64; 3], f64),
+        vol: &[f64],
+        grid: Option<&crate::motion::Grid>,
+        mesh: &Mesh,
+    ) -> Self {
+        // p₀ of the new level as the heat sources had it
+        let p_new = (dp * dt + a[1] * p_old[0] + a[2] * p_old[1]) / a[0];
+        let v_new = vol.iter().exact_sum();
+        let (v_n, v_n1) = match grid {
+            Some(g) => {
+                let [o1, o2] = g.old_volumes();
+                (
+                    o1[..vol.len()].iter().exact_sum(),
+                    o2[..vol.len()].iter().exact_sum(),
+                )
+            }
+            None => (v_new, v_new),
+        };
+        let mut terms = vec![a[0] * p_new * v_new, -a[1] * p_old[0] * v_n];
+        if a[2] != 0.0 {
+            terms.push(-a[2] * p_old[1] * v_n1);
+        }
+        let pressure_storage = terms.iter().exact_sum() / dt;
+        let mut boundaries = Vec::new();
+        if let Some(g) = grid {
+            let w = g.pressure_work(a, dt, p_old);
+            for b in &mesh.boundaries {
+                let r = b.start..b.start + b.len;
+                if w.len() < r.end || w[r.clone()].iter().all(|x| *x == 0.0) {
+                    continue;
+                }
+                boundaries.push(WallWork {
+                    boundary: b.name.clone(),
+                    work: w[r].iter().exact_sum(),
+                });
+            }
+        }
+        Self {
+            power,
+            pressure_storage,
+            boundaries,
+        }
+    }
 }
 
 /// The parts of [`TotalEnergyBalance`] of one boundary (W, into the gas).
@@ -8356,6 +8473,25 @@ pub(crate) fn summaries_on(
             None => TotalEnergyBalance::of(p, mesh),
         },
         None => None,
+    };
+    // the low-Mach form of a closed volume in a time step (one rank): the
+    // pressure work V dp₀/dt of the heat sources, taken apart into the
+    // work on the moving walls and the storage of p₀ V
+    let compression = match (
+        sc.energy_compression(),
+        fl.density.as_deref(),
+        fl.density_time,
+        g.is_none() && fl.compressible.is_none(),
+    ) {
+        (Some(c), Some(d), Some(at), true) => Some(CompressionWork::of(
+            c,
+            d.p0_old(),
+            at,
+            &fl.disc.cell_volume[..fl.disc.n_cells],
+            fl.grid.as_deref(),
+            mesh,
+        )),
+        _ => None,
     };
     let mut reaction = sc.energy_reaction_cells();
     // a reacting mixture: the heat release at the standard state, which
@@ -8773,6 +8909,7 @@ pub(crate) fn summaries_on(
                 bal.regions = std::mem::take(&mut by_region);
             }
             bal.total_energy = total_energy.clone();
+            bal.compression = compression.clone();
             bal.clone()
         });
         // the two sides of each periodic pair: the face value interpolated
