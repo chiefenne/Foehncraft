@@ -1526,6 +1526,40 @@ pub struct Timings {
     /// asked for them (GPU plan G0): the same counts and bytes on the CPU
     /// and on a GPU, the seconds of the copies on the device that ran.
     pub host_transfers: crate::device::TransferBook,
+    /// The sprays (GPU plan G8): the parts of a run with Lagrangian
+    /// parcels; absent without parcels.
+    #[serde(skip_serializing_if = "SprayTimings::is_zero")]
+    pub spray: SprayTimings,
+}
+
+/// Wall-clock seconds of the sprays per part (GPU plan G8). The parcels
+/// are tracked on the host, also in a GPU run: these rows are the host
+/// share of a spray run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct SprayTimings {
+    /// The gas the parcels see: the fields copied from the device and the
+    /// properties per cell.
+    pub gas: f64,
+    /// The parcel passes: release, tracking, breakup, evaporation, the
+    /// sorted per-cell sums.
+    pub parcels: f64,
+    /// The sources of a two-way coupled spray into the rows of the gas,
+    /// and the coupling lag after the solves.
+    pub sources: f64,
+    /// The closing step and the commit of the pass (collisions, tallies),
+    /// the row of `spray.csv` and the parcel files.
+    pub closing: f64,
+}
+
+impl SprayTimings {
+    /// Total seconds.
+    pub fn total(&self) -> f64 {
+        self.gas + self.parcels + self.sources + self.closing
+    }
+
+    fn is_zero(&self) -> bool {
+        self.total() == 0.0
+    }
 }
 
 impl Timings {
@@ -1539,6 +1573,7 @@ impl Timings {
             + self.amg_setup
             + self.scalars
             + self.turbulence
+            + self.spray.total()
     }
 }
 

@@ -18,6 +18,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
 | 442 | [Check the energy assembly on the GPU: same bits, fewer copies](#gpu-g2-check) |
 | 445 | [Run stiff chemistry on the GPU: all-speed reactors and balanced splitting](#gpu-g7-check) |
+| 451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](#gpu-g8-check) |
 
 ---
 
@@ -575,5 +576,48 @@ python3 tools/check/chemistry_gpu.py --gpu    # gryz01
 Both end with `ALL N STEPS PASSED`. `interaction = "table"`, `"edm"` and
 `"flame-speed"` have no stiff integration and run on the CPU threads beside
 a GPU flow, as before.
+
+[↑ back to top](#gpu-runs)
+
+<a id="gpu-g8-check"></a>
+## 451. Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels
+
+The parcels of a spray are tracked on the host on every backend; the gas
+they see and the sources they leave cross between the device and the host
+([gallery 451](../gallery/benchmarks.md#gpu-g8)). The run-time table of a
+run with `[spray]` (`foehn log`, or `timings.spray` in `flow.json`) has
+four rows for it: gas for the parcels, parcel passes (host), sources and
+lag, closing step and output. On any machine:
+
+```
+cargo test --release -p foehncraft-flow --test flow2 host_transfers
+```
+
+counts the copies of the two-way jet (`spray_two_way`, 20 steps): below
+150 cell fields per step over all files (about 470 before; 100 measured),
+below 60 from the spray module (38 measured). The spray models of the
+sweep as a dry run:
+
+```
+python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only sprays
+```
+
+On a machine with an NVIDIA GPU, one card, the sweep before and after the
+change ([recipe 438](#gpu-g1c-check)), with the two sizes (288k and 205k
+cells):
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only sprays
+```
+
+It ends with `ALL N STEPS PASSED`. Each GPU line of a spray model and a
+second table give the share of the run spent in the parcel passes on the
+host: the part of a spray run the GPU does not speed up. The "before"
+sweep runs with the sweep script of the current checkout, so models added
+to the sweep later are measured before the change too. Evaporating sprays
+still copy several hundred fields per step through the mixture properties
+of the species and energy equations, as every run with species does.
 
 [↑ back to top](#gpu-runs)

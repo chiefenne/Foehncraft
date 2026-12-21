@@ -39,6 +39,8 @@ target/gpu-sweep/sweep_summary.json (for the gallery chart,
 `python3 -m tools.plot.gpu_sweep`). `--only WORDS` runs the builds and then
 only the steps whose name contains one of the words (comma separated).
 `--profile NAME` builds with another cargo profile (default `ci`).
+For the sprays (G8) each GPU line and a second table give the share of
+the run spent in the parcel passes, which run on the host on every device.
 `--binary PATH` runs a foehn built elsewhere instead of building one, for
 example one of the commit before a change: with --cpu-only its copies are
 the "before" of `python3 -m tools.plot.gpu_sweep ... --before`. One line
@@ -147,6 +149,15 @@ PARITY = (
     ("boiling: Bartolomei pipe", "boiling_pipe_bartolomei_b5", steps(40), LIMIT_TRANSIENT),
     ("fog: humid plume", "fog_humid_plume", until(0.04), LIMIT_TRANSIENT),
     ("sprays: parcels in a duct", "spray_duct", until(0.1), LIMIT_TRANSIENT),
+    # (G8: the two-way coupled sprays, whose parcel passes run inside the time step)
+    ("sprays: two-way momentum", "spray_two_way", steps(40), LIMIT_TRANSIENT),
+    ("sprays: two-way heat", "spray_cooling", steps(40), LIMIT_TRANSIENT),
+    ("sprays: evaporation", "spray_evaporation", steps(40), LIMIT_TRANSIENT),
+    ("sprays: breakup KH-RT", "spray_breakup", steps(20), LIMIT_TRANSIENT),
+    ("sprays: ECN Spray G", "spray_g_g1", steps(20), LIMIT_TRANSIENT),
+    # (many parcels per cell: the parcel passes on the host are the larger part of the run)
+    ("sprays: ECN Spray A chamber", "spray_chamber_ecn", steps(30), LIMIT_TRANSIENT),
+    ("sprays: Spray A distortion", "spray_a_distortion", steps(20), LIMIT_TRANSIENT),
 )
 
 # (path of the audit, case, extra arguments): meshes where one GPU is full
@@ -160,6 +171,10 @@ SIZES = (
      ("--set", "mesh.generate.cells=[512,512,1]", *iterations(100))),
     ("size: all-speed transient, 246k", "sound_burst_box",
      ("--set", "mesh.generate.cells=[640,384,1]", "--set", "time.time_step=1.25e-6", *steps(10))),
+    ("size: sprays two-way, 288k", "spray_two_way",
+     ("--set", "mesh.generate.cells=[480,600,1]", *steps(10))),
+    ("size: sprays breakup, 205k", "spray_breakup",
+     ("--set", "mesh.generate.cells=[200,32,32]", *steps(10))),
 )
 
 results = []
@@ -231,6 +246,14 @@ def flow_command(binary, case, outdir, backend, extra=()):
     # (every run writes its field file: some cases switch it off)
     return [str(binary), "flow", str(CASES / f"{case}.toml"), "--backend", backend, "--ranks", "1",
             "--out", str(outdir), "--set", "output.vtkhdf=true", *extra]
+
+
+def spray_seconds(folder):
+    """The seconds of the spray rows of the run-time table of a run's last solve (G8): the
+    parcel passes, which run on the host also in a GPU run, and all four rows together."""
+    s = json.loads((Path(folder) / "flow.json").read_text())["solves"][-1]
+    t = (s.get("timings") or {}).get("spray") or {}
+    return float(t.get("parcels") or 0.0), float(sum(t.values()))
 
 
 def profile(folder):
@@ -311,12 +334,16 @@ def compared(model, case, a, b, limit, side, noise_run=None):
         its = iterations_of(b)
         # whole cell fields (one f64 per cell) copied per iteration or step
         per = mb * 1e6 / 8.0 / (cells * its) if cells and its else 0.0
+        # the parcels of a spray on the host (G8): their share of the run
+        parcels, spray = spray_seconds(b)
         rows.append({
             "model": model, "case": case, "cells": cells, "ns_cpu": round(ns_a), "ns_gpu": round(ns_b),
             "speed_up": round(speed, 2), "difference": d, "field": name, "limit": limit, "noise": noise,
             "transfer_seconds": round(secs, 3), "transfer_share": round(share, 4),
             "transfer_mb": round(mb, 2), "copies": copies, "top_file": top,
             "iterations": its, "fields_per_iteration": round(per, 2),
+            "parcel_share": round(parcels / wall, 4) if wall > 0 else 0.0,
+            "spray_share": round(spray / wall, 4) if wall > 0 else 0.0,
             "files": {k: {"mb": round((r["bytes_down"] + r["bytes_up"]) / 1e6, 3), "s": round(r["seconds"], 4),
                           "lines": dict(sorted(((line, round((x["bytes_down"] + x["bytes_up"]) / 1e6, 3))
                                                for line, x in (r.get("lines") or {}).items()),
@@ -329,8 +356,9 @@ def compared(model, case, a, b, limit, side, noise_run=None):
         else:
             ok = limit is None or d <= limit
             gate = "printed only" if limit is None else f"limit {limit:.0e}"
+        host = f", parcel passes on the host {100 * parcels / wall:.1f} % of the run" if spray > 0 and wall > 0 else ""
         return ok, (f"{d:.1e} of the range ({name or 'all fields'}, {gate}); {speed:.2f}x, transfers "
-                    f"{100 * share:.1f} % of the run, {per:.1f} fields per iteration, top {top}")
+                    f"{100 * share:.1f} % of the run, {per:.1f} fields per iteration, top {top}{host}")
 
     return [sys.executable, "-c", "pass"], judge
 
@@ -382,6 +410,13 @@ def table(side):
         lines.append(f"| {r['model']} | {r['case']} | {r['cells']} | {r['ns_cpu']} | {r['ns_gpu']} | "
                      f"{r['speed_up']:.2f}x | {r['difference']:.1e} ({gate}) | {100 * r['transfer_share']:.1f} % | "
                      f"{r['fields_per_iteration']:.1f} | {r['top_file']} |")
+    # the sprays (G8): what stays on the host in the GPU run
+    sprays = [r for r in rows if r.get("spray_share")]
+    if sprays:
+        lines += ["", "| Spray model | Cells | Parcel passes on the host (share of run) | All spray rows (share of run) |",
+                  "|---|---:|---:|---:|"]
+        lines += [f"| {r['model']} | {r['cells']} | {100 * r['parcel_share']:.1f} % | {100 * r['spray_share']:.1f} % |"
+                  for r in sprays]
     return "\n".join(lines) + "\n"
 
 

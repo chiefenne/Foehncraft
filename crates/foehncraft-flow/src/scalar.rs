@@ -2619,67 +2619,95 @@ impl Scalars {
                     self.spray_bufs.get(&f.name),
                 ) {
                     (ss, Some(&(bu, bp))) if ss.is_some() || fog.is_some() || vs.is_some() => {
-                        let y = dev.download(f.phi)?;
-                        let mut u = match f.su {
-                            Some(b) => dev.download(b)?,
-                            None => vec![0.0; y.len()],
-                        };
-                        let mut p = match robin_sp.or(f.reaction_sp.as_ref().map(|r| r.0)) {
-                            Some(b) => dev.download(b)?,
-                            None => vec![0.0; y.len()],
-                        };
-                        if let Some(ss) = ss {
-                            let vap = f.name == ss.vapour;
-                            for &(c, a, b, sc, rv) in &ss.rows {
-                                let c = c as usize;
-                                if vap {
-                                    // a net sink (a < 0) goes on the
-                                    // diagonal at the iterate, a/Y_k · Y,
-                                    // so that Y stays positive; the
-                                    // converged value is the same
-                                    if a >= 0.0 {
-                                        u[c] += a / rv;
-                                    } else {
-                                        p[c] += a / (rv * y[c].max(1e-12));
+                        // the rows of the source cells alone (GPU plan
+                        // G8): S_u and S_p start as copies on the device,
+                        // the values of the source cells come to the host,
+                        // take the sources in the order of before and go
+                        // back
+                        match f.su {
+                            Some(b) => dev.copy(b, bu)?,
+                            None => dev.fill(bu, 0.0)?,
+                        }
+                        match robin_sp.or(f.reaction_sp.as_ref().map(|r| r.0)) {
+                            Some(b) => dev.copy(b, bp)?,
+                            None => dev.fill(bp, 0.0)?,
+                        }
+                        let mut cells: Vec<u32> = ss
+                            .iter()
+                            .flat_map(|ss| ss.rows.iter().map(|r| r.0))
+                            .chain(
+                                fog.iter()
+                                    .flat_map(|(_, rows)| rows.iter().map(|r| r.0 as u32)),
+                            )
+                            .chain(vs.iter().flat_map(|vs| vs.rows.iter().map(|r| r.0)))
+                            .collect();
+                        cells.sort_unstable();
+                        cells.dedup();
+                        let mut at = dev.gather_many(&[f.phi, bu, bp], &cells)?;
+                        let slot = |c: usize| cells.binary_search(&(c as u32));
+                        {
+                            let (y, rest) = at.split_at_mut(1);
+                            let (u, p) = rest.split_at_mut(1);
+                            let (y, u, p) = (&y[0], &mut u[0], &mut p[0]);
+                            if let Some(ss) = ss {
+                                let vap = f.name == ss.vapour;
+                                for &(c, a, b, sc, rv) in &ss.rows {
+                                    let Ok(c) = slot(c as usize) else {
+                                        continue;
+                                    };
+                                    if vap {
+                                        // a net sink (a < 0) goes on the
+                                        // diagonal at the iterate, a/Y_k · Y,
+                                        // so that Y stays positive; the
+                                        // converged value is the same
+                                        if a >= 0.0 {
+                                            u[c] += a / rv;
+                                        } else {
+                                            p[c] += a / (rv * y[c].max(1e-12));
+                                        }
+                                        p[c] -= b / rv;
                                     }
-                                    p[c] -= b / rv;
+                                    if sc > 0.0 {
+                                        p[c] -= sc / rv;
+                                    } else {
+                                        u[c] -= sc * y[c] / rv;
+                                    }
                                 }
-                                if sc > 0.0 {
-                                    p[c] -= sc / rv;
-                                } else {
-                                    u[c] -= sc * y[c] / rv;
+                            }
+                            // the fog's liquid handed over to parcels (C3,
+                            // D400): −m on the diagonal of the liquid, +m Y
+                            // of every field (the mass removed)
+                            if let Some((liquid, rows)) = fog {
+                                let own = f.name == *liquid;
+                                for &(c, m, rv) in rows {
+                                    let Ok(c) = slot(c) else {
+                                        continue;
+                                    };
+                                    if own {
+                                        p[c] -= m / (rv * y[c].max(1e-12));
+                                    }
+                                    u[c] += m * y[c] / rv;
+                                }
+                            }
+                            // the mass the volume sources put in (BFB-4a):
+                            // S_m (φ_s − φ), the dilution on the diagonal
+                            if let Some(vs) = vs {
+                                for &(c, m, k, rv) in &vs.rows {
+                                    let Ok(c) = slot(c as usize) else {
+                                        continue;
+                                    };
+                                    let phi_s = vs
+                                        .carried
+                                        .get(k as usize)
+                                        .and_then(|x| x.fields.get(&f.name))
+                                        .copied()
+                                        .unwrap_or(0.0);
+                                    u[c] += m * phi_s / rv;
+                                    p[c] -= m / rv;
                                 }
                             }
                         }
-                        // the fog's liquid handed over to parcels (C3,
-                        // D400): −m on the diagonal of the liquid, +m Y
-                        // of every field (the mass removed)
-                        if let Some((liquid, rows)) = fog {
-                            let own = f.name == *liquid;
-                            for &(c, m, rv) in rows {
-                                if own {
-                                    p[c] -= m / (rv * y[c].max(1e-12));
-                                }
-                                u[c] += m * y[c] / rv;
-                            }
-                        }
-                        // the mass the volume sources put in (BFB-4a):
-                        // S_m (φ_s − φ), the dilution on the diagonal
-                        if let Some(vs) = vs {
-                            for &(c, m, k, rv) in &vs.rows {
-                                let c = c as usize;
-                                let phi_s = vs
-                                    .carried
-                                    .get(k as usize)
-                                    .and_then(|x| x.fields.get(&f.name))
-                                    .copied()
-                                    .unwrap_or(0.0);
-                                u[c] += m * phi_s / rv;
-                                p[c] -= m / rv;
-                            }
-                        }
-                        dev.upload(bu, &u)?;
-                        dev.upload(bp, &p)?;
+                        dev.scatter_many(&[bu, bp], &cells, &at[1..])?;
                         (Some(bu), Some(bp))
                     }
                     _ => (f.su, robin_sp.or(f.reaction_sp.as_ref().map(|r| r.0))),
@@ -5228,12 +5256,50 @@ impl Scalars {
         Some([gas, latent].iter().exact_sum())
     }
 
+    /// As [`Scalars::energy_spray_total`] with the gas temperature of the
+    /// cells of the rows alone, gathered from the device (GPU plan G8).
+    pub(crate) fn energy_spray_total_on(&self, dev: &mut dyn FlowDevice) -> Result<Option<f64>> {
+        if self
+            .spray_species
+            .as_ref()
+            .is_some_and(|s| s.origin == VapourOrigin::BedMoisture)
+        {
+            return Ok(None);
+        }
+        let Some(f) = self.fields.iter().find(|f| f.energy.is_some()) else {
+            return Ok(None);
+        };
+        let Some(rows) = f.energy.as_deref().and_then(|e| e.spray_heat.as_ref()) else {
+            return Ok(None);
+        };
+        let mut cells: Vec<u32> = rows
+            .iter()
+            .map(|r| r.0)
+            .chain(
+                self.spray_species
+                    .iter()
+                    .flat_map(|s| s.rows.iter().map(|r| r.0)),
+            )
+            .collect();
+        cells.sort_unstable();
+        cells.dedup();
+        let t = dev.gather_many(&[f.phi], &cells)?.pop().unwrap_or_default();
+        Ok(self.energy_vapour_rows_total_by(&|c| {
+            cells.binary_search(&(c as u32)).map_or(f64::NAN, |j| t[j])
+        }))
+    }
+
     fn energy_vapour_rows_total(&self, t: &[f64]) -> Option<f64> {
+        self.energy_vapour_rows_total_by(&|c| t[c])
+    }
+
+    /// The total of the rows with the gas temperature `t` of a cell.
+    fn energy_vapour_rows_total_by(&self, t: &dyn Fn(usize) -> f64) -> Option<f64> {
         let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
         let rows = e.spray_heat.as_ref()?;
         let mut v: Vec<f64> = rows
             .iter()
-            .map(|&(c, q, g)| q - g * t[c as usize])
+            .map(|&(c, q, g)| q - g * t(c as usize))
             .collect();
         if let Some(sp) = &self.spray_species {
             // the enthalpy the added mass carries: with the mixture's
@@ -5244,8 +5310,8 @@ impl Scalars {
             for &(c, _, _, sc, _) in &sp.rows {
                 let c = c as usize;
                 let hv = match &vap {
-                    Some(d) => species_sensible(d, t[c]),
-                    None => e.h[e.mat_cell.get(c).copied().unwrap_or(0) as usize].at(t[c]),
+                    Some(d) => species_sensible(d, t(c)),
+                    None => e.h[e.mat_cell.get(c).copied().unwrap_or(0) as usize].at(t(c)),
                 };
                 v.push(hv * sc);
             }
@@ -5268,6 +5334,39 @@ impl Scalars {
     /// The species sources of an evaporating spray, if set (SP5).
     pub(crate) fn spray_species(&self) -> Option<&SpraySpecies> {
         self.spray_species.as_ref()
+    }
+
+    /// The device buffer of the cell values of the scalar field `name`, if
+    /// the case has it (for values at a few cells, GPU plan G8).
+    pub(crate) fn field_phi(&self, name: &str) -> Option<Buf> {
+        self.fields.iter().find(|f| f.name == name).map(|f| f.phi)
+    }
+
+    /// As [`Scalars::energy_gas`] at the cells `cells` alone, in their
+    /// order: the temperature gathered from the device, c_p and the
+    /// conductivity of the material of each cell (GPU plan G8).
+    pub(crate) fn energy_gas_at(
+        &self,
+        dev: &mut dyn FlowDevice,
+        cells: &[u32],
+    ) -> Result<Option<CellGas>> {
+        let Some(f) = self.fields.iter().find(|f| f.energy.is_some()) else {
+            return Ok(None);
+        };
+        let Some(e) = f.energy.as_deref() else {
+            return Ok(None);
+        };
+        let t = dev.gather_many(&[f.phi], cells)?.pop().unwrap_or_default();
+        let mut cp = Vec::with_capacity(t.len());
+        let mut k = Vec::with_capacity(t.len());
+        for (&c, &tc) in cells.iter().zip(&t) {
+            let mat = &e.mats[e.mat_cell[c as usize] as usize];
+            let tm = if e.dependent { tc } else { mat.t_ref };
+            let kt = mat.tensor(tm);
+            cp.push(mat.cp.at(tm));
+            k.push((kt[0][0] + kt[1][1] + kt[2][2]) / 3.0);
+        }
+        Ok(Some((t, cp, k)))
     }
 
     /// The gas as the parcels see it for the heat exchange (SP2b): per

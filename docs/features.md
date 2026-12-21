@@ -839,6 +839,14 @@ validated range, one mesh only, …) in its report and its JSON result.
   bitwise with the CPU threads; flamelet tables stay on the host (their
   lookup is 8 % of the copies of a table flame, the species mixture 61 %)
   ([gallery 445](gallery/benchmarks.md#gpu-g7)).
+  Sprays in a GPU run (GPU plan G8, first part): the parcels are tracked
+  on the CPU threads beside the GPU flow; the passes take velocity, its
+  gradient and the turbulence variables only, lag and closing step gather
+  the cells that hold sources, and the source rows are scattered to those
+  cells: 44 to 79 % fewer copies per step, results bit for bit the same;
+  the run-time table shows the time of the parcel passes (2 to 55 % of a
+  CPU run). Tracking, evaporation, breakup and collisions on the device
+  are the next part ([gallery 451](gallery/benchmarks.md#gpu-g8)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched

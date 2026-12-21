@@ -191,6 +191,11 @@ pub struct KernelFlow<E: Exec> {
     transfers: super::TransferBook,
     /// The index lists of `gather` with their device copies (GPU plan G1a).
     picks: Vec<PickSlot>,
+    /// The scratch buffers of `gather_many` and `scatter_many` (GPU plan
+    /// G8) by capacity, a power of two (buffers are kept for the run, so a
+    /// list of any length takes the buffer of the next power of two): those
+    /// of the index lists and those of the packed values.
+    sparse_scratch: [std::collections::BTreeMap<usize, Buf>; 2],
 }
 
 /// One index list of `gather` on the device: the indices, their device
@@ -202,6 +207,39 @@ struct PickSlot {
 }
 
 impl<E: Exec> KernelFlow<E> {
+    /// The two scratch buffers of a sparse copy (GPU plan G8) for `n`
+    /// indices and `m` packed values, with their capacities.
+    fn scratch_pair(&mut self, n: usize, m: usize) -> Result<((Buf, usize), (Buf, usize))> {
+        let mut get = |kind: usize, n: usize| -> Result<(Buf, usize)> {
+            let c = n.max(1).next_power_of_two();
+            Ok(match self.sparse_scratch[kind].get(&c) {
+                Some(&b) => (b, c),
+                None => {
+                    let b = self.x.alloc_plain(c)?;
+                    self.sparse_scratch[kind].insert(c, b);
+                    (b, c)
+                }
+            })
+        };
+        Ok((get(0, n)?, get(1, m)?))
+    }
+
+    /// Whether the list `idx` into `bufs` is short enough for a sparse
+    /// copy (GPU plan G8): above half of the shortest buffer the whole
+    /// buffers are copied, which moves fewer bytes than a padded list.
+    fn sparse(&self, bufs: &[Buf], idx: &[u32]) -> Result<bool> {
+        let mut shortest = u64::MAX;
+        for &b in bufs {
+            let len = self.r(b).len;
+            ensure!(
+                idx.iter().all(|&i| u64::from(i) < len),
+                "sparse copy: an index outside the buffer"
+            );
+            shortest = shortest.min(len);
+        }
+        Ok(2 * idx.len() as u64 <= shortest)
+    }
+
     /// Books one transfer of `n` values for the caller `loc`.
     fn book(
         &mut self,
@@ -444,6 +482,7 @@ impl<E: Exec> KernelFlow<E> {
             multigrid: MultigridSetups::default(),
             transfers: Default::default(),
             picks: Vec::new(),
+            sparse_scratch: Default::default(),
             lsq_u,
             lsq_p,
             rho: s.rho,
@@ -1036,6 +1075,101 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         let v = self.x.download(out)?;
         self.book(loc, true, v.len(), t);
         Ok(v)
+    }
+
+    /// The values of `bufs` at `idx` picked on the device (GPU plan G8):
+    /// the index list goes up as numbers, each buffer is picked into one
+    /// packed array, and that array alone comes down.
+    #[track_caller]
+    fn gather_many(&mut self, bufs: &[Buf], idx: &[u32]) -> Result<Vec<Vec<f64>>> {
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        let n = idx.len();
+        if n == 0 || bufs.is_empty() {
+            return Ok(vec![Vec::new(); bufs.len()]);
+        }
+        if !self.sparse(bufs, idx)? {
+            let mut out = Vec::with_capacity(bufs.len());
+            for &b in bufs {
+                let t = std::time::Instant::now();
+                let v = self.x.download(b)?;
+                self.book(loc, true, v.len(), t);
+                out.push(idx.iter().map(|&i| v[i as usize]).collect());
+            }
+            return Ok(out);
+        }
+        let ((bi, ci), (bv, _)) = self.scratch_pair(n, n * bufs.len())?;
+        let mut list = vec![0.0; ci];
+        for (l, &i) in list.iter_mut().zip(idx) {
+            *l = f64::from(i);
+        }
+        self.x.upload(bi, &list)?;
+        self.book(loc, false, ci, t);
+        let t = std::time::Instant::now();
+        for (k, &b) in bufs.iter().enumerate() {
+            let a = e::AtArgs {
+                field: self.r(b),
+                idx: self.r(bi),
+                values: self.r(bv),
+                offset: (k * n) as u64,
+            };
+            self.x.launch::<e::PickAt>(n, &a)?;
+        }
+        let v = self.x.download(bv)?;
+        self.book(loc, true, v.len(), t);
+        Ok((0..bufs.len())
+            .map(|k| v[k * n..(k + 1) * n].to_vec())
+            .collect())
+    }
+
+    /// The reverse of `gather_many` (GPU plan G8): the index list and the
+    /// packed values go up, each buffer takes its values on the device.
+    #[track_caller]
+    fn scatter_many(&mut self, bufs: &[Buf], idx: &[u32], values: &[Vec<f64>]) -> Result<()> {
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        let n = idx.len();
+        ensure!(
+            values.len() == bufs.len() && values.iter().all(|v| v.len() == n),
+            "scatter_many: one value per index and buffer"
+        );
+        if n == 0 || bufs.is_empty() {
+            return Ok(());
+        }
+        if !self.sparse(bufs, idx)? {
+            for (&b, x) in bufs.iter().zip(values) {
+                let t = std::time::Instant::now();
+                let mut v = self.x.download(b)?;
+                self.book(loc, true, v.len(), t);
+                for (&i, &xi) in idx.iter().zip(x) {
+                    v[i as usize] = xi;
+                }
+                let t = std::time::Instant::now();
+                self.x.upload(b, &v)?;
+                self.book(loc, false, v.len(), t);
+            }
+            return Ok(());
+        }
+        let ((bi, ci), (bv, cv)) = self.scratch_pair(n, n * bufs.len())?;
+        let mut list = vec![0.0; ci];
+        for (l, &i) in list.iter_mut().zip(idx) {
+            *l = f64::from(i);
+        }
+        let mut packed = vec![0.0; cv];
+        for (k, v) in values.iter().enumerate() {
+            packed[k * n..(k + 1) * n].copy_from_slice(v);
+        }
+        self.x.upload(bi, &list)?;
+        self.x.upload(bv, &packed)?;
+        self.book(loc, false, ci + cv, t);
+        for (k, &b) in bufs.iter().enumerate() {
+            let a = e::AtArgs {
+                field: self.r(b),
+                idx: self.r(bi),
+                values: self.r(bv),
+                offset: (k * n) as u64,
+            };
+            self.x.launch::<e::PutAt>(n, &a)?;
+        }
+        Ok(())
     }
 
     fn subtract(&mut self, b: Buf, s: f64) -> Result<()> {
