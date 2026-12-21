@@ -167,7 +167,9 @@ PARITY = (
     ("sprays: two-way heat", "spray_cooling", steps(40), LIMIT_TRANSIENT),
     # (G8, stage 2: the eddies of the turbulent dispersion are drawn in the tracking kernel)
     ("sprays: turbulent dispersion", "spray_dispersion", steps(40), LIMIT_TRANSIENT),
+    # (G8, stage 3: the drops evaporate in the tracking kernel; also the Spray A chamber below)
     ("sprays: evaporation", "spray_evaporation", steps(40), LIMIT_TRANSIENT),
+    ("sprays: heptane evaporation", "spray_heptane_evaporation", steps(40), LIMIT_TRANSIENT),
     ("sprays: breakup KH-RT", "spray_breakup", steps(20), LIMIT_TRANSIENT),
     ("sprays: ECN Spray G", "spray_g_g1", steps(20), LIMIT_TRANSIENT),
     # (many parcels per cell: the parcel passes on the host are the larger part of the run)
@@ -203,6 +205,8 @@ SIZES = (
      ("--set", "mesh.generate.cells=[200,32,32]", *steps(10))),
     ("size: sprays dispersion, 162k", "spray_dispersion",
      ("--set", "mesh.generate.cells=[900,180,1]", *steps(30))),
+    ("size: sprays evaporation, 162k", "spray_evaporation",
+     ("--set", "mesh.generate.cells=[900,180,1]", *steps(10))),
     ("size: moving mesh, all-speed piston, 250k", "compressible_piston_adiabatic",
      ("--set", "mesh.generate.cells=[250,1000,1]", *steps(5))),
 )

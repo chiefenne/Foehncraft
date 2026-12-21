@@ -450,8 +450,12 @@ impl Exec for CpuExec {
     }
 
     fn launch_heavy<K: Entry>(&mut self, n: usize, a: &K::Args) -> Result<()> {
+        // few indices (the parcels of a spray that go on in a later
+        // round, each with much work): one task per index, so that the
+        // threads share them evenly
+        let grain = if n < 64 * HEAVY_GRAIN { 1 } else { HEAVY_GRAIN };
         let task = |ch: usize| {
-            for i in ch * HEAVY_GRAIN..((ch + 1) * HEAVY_GRAIN).min(n) {
+            for i in ch * grain..((ch + 1) * grain).min(n) {
                 // SAFETY: as in `launch`.
                 unsafe { K::run(i, a) }
             }
@@ -459,10 +463,10 @@ impl Exec for CpuExec {
         // (the threads of the caller, as the parcel passes of a spray on
         // the host: the work does not follow the size of the mesh, so the
         // one thread of a small mesh is not the measure here)
-        if n <= HEAVY_GRAIN {
-            (0..n.div_ceil(HEAVY_GRAIN)).for_each(task);
+        if n <= 1 {
+            (0..n).for_each(task);
         } else {
-            (0..n.div_ceil(HEAVY_GRAIN)).into_par_iter().for_each(task);
+            (0..n.div_ceil(grain)).into_par_iter().for_each(task);
         }
         Ok(())
     }

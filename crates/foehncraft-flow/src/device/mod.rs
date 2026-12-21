@@ -69,13 +69,28 @@ pub struct ParcelJob<'a> {
     /// The turbulence of the gas on the device, for the dispersion of the
     /// parcels: k, ω or ε, and whether the second is ε.
     pub turbulence: Option<(Buf, Buf, bool)>,
+    /// The vapour of the liquid in the gas, for drops that evaporate.
+    pub vapour: Option<ParcelVapour<'a>>,
     /// The constants of the pass.
     pub cfg: foehncraft_kernels::parcel_track::TrackConfig,
     /// The parcels, `Shape::input` numbers of `shape` each.
     pub input: &'a [f64],
-    /// Exchange records per parcel in the result, and eddies per parcel
-    /// with their normal numbers in `input`.
+    /// Exchange records per parcel in the result, eddies per parcel with
+    /// their normal numbers in `input`, and whether the drops evaporate.
     pub shape: foehncraft_kernels::parcel_track::Shape,
+}
+
+/// The vapour of the gas of a parcel pass ([`ParcelJob`]).
+#[derive(Clone, Copy)]
+pub struct ParcelVapour<'a> {
+    /// Mass fraction of the vapour: the buffer of its species equation.
+    pub y: Buf,
+    /// Molar mass of the gas without the vapour per cell (kg/mol).
+    pub m_gas: &'a [f64],
+    /// Diffusivity of the vapour per cell (m²/s).
+    pub diff: &'a [f64],
+    /// The thermodynamic pressure p₀ (Pa).
+    pub p0: f64,
 }
 
 /// The gas of the heat exchange of a parcel pass ([`ParcelJob`]).

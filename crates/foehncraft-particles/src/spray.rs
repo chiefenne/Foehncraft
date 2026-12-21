@@ -765,6 +765,12 @@ pub struct Spray {
     /// their mass fractions, Σ = 1) for `film = "one-third"` (D321); empty:
     /// the far-field properties.
     carrier: Vec<(foehncraft_kernels::species::Species, f64)>,
+    /// The vapour and the carrier gases as the kernels take the film
+    /// ([`evap::film_properties`]), and the mass fractions of the carrier
+    /// gases at their places (the first is not read).
+    film_gases: Vec<foehncraft_kernels::species::Species>,
+    /// See `film_gases`.
+    film_y: Vec<f64>,
     /// The vapour penetration per injector of the last gas the flow gave
     /// (`[spray.ecn]`, D315), from [`Spray::set_vapour_penetration`].
     vapour_penetration: Vec<Option<f64>>,
@@ -973,19 +979,6 @@ fn mass_of(d: f64, count: f64, rho_p: f64) -> f64 {
     count * rho_p * std::f64::consts::PI / 6.0 * d * d * d
 }
 
-/// ∫ m(t) dt over a sub-step of length `dt` of a droplet of mass `m0` and
-/// diameter `d0` that follows the d² law d² = d₀² − K t to `d1`:
-/// m₀ (d₀²/K) (2/5) (1 − (d₁/d₀)⁵).
-fn mass_integral(m0: f64, d0: f64, d1: f64, k: f64, dt: f64) -> f64 {
-    let s = k * dt / (d0 * d0);
-    if s.abs() < 1e-8 || d0 <= 0.0 {
-        return m0 * dt;
-    }
-    let r = d1 / d0;
-    let r5 = r * r * r * r * r;
-    m0 * d0 * d0 / k * 0.4 * (1.0 - r5)
-}
-
 /// A standard normal number from two keyed uniforms (Box and Muller 1958).
 fn normal(key: [u64; 4]) -> f64 {
     let u1 = rng::uniform_keyed(key);
@@ -1085,6 +1078,8 @@ impl Spray {
             surface: None,
             dense: None,
             carrier: Vec::new(),
+            film_gases: Vec::new(),
+            film_y: Vec::new(),
             vapour_penetration: Vec::new(),
             datums: Vec::new(),
             datum_tally: Vec::new(),
@@ -1107,6 +1102,22 @@ impl Spray {
     /// `[spray.liquid] vapour`): needed for the evaporation (SP5).
     pub fn set_vapour(&mut self, v: Option<Vapour>) {
         self.vapour = v;
+        self.set_film();
+    }
+
+    /// The gases of the film as the kernels take them: the vapour, then
+    /// the carrier gases with their mass fractions among themselves.
+    fn set_film(&mut self) {
+        self.film_gases.clear();
+        self.film_y.clear();
+        if let Some(v) = &self.vapour {
+            self.film_gases.push(v.species);
+            self.film_y.push(0.0);
+            for (s, y) in &self.carrier {
+                self.film_gases.push(*s);
+                self.film_y.push(*y);
+            }
+        }
     }
 
     /// Sets the carrier gas of the film (species and mass fractions; they
@@ -1122,6 +1133,7 @@ impl Spray {
         } else {
             Vec::new()
         };
+        self.set_film();
     }
 
     /// True when the evaporation takes the film properties of the 1/3
@@ -1152,6 +1164,17 @@ impl Spray {
             .vapour
             .as_ref()
             .expect("film_properties needs the vapour");
+        if self.dense.is_none() {
+            // the ideal film: one source with the tracking kernel
+            return evap::film_properties(
+                &self.film_gases,
+                &self.film_y,
+                (gs.t, gs.y_v),
+                gs.p0,
+                tp,
+                ys,
+            );
+        }
         let yg = gs.y_v.clamp(0.0, 1.0);
         let tm = tp + (gs.t - tp) / 3.0;
         let ym = (ys + (yg - ys) / 3.0).clamp(0.0, 1.0);
@@ -2864,7 +2887,9 @@ impl Spray {
                     }
                     Some(e) => {
                         // the weight of the shrinking droplet, ∫ m(t) dt
-                        let mi = mass_integral(mass, p.d, e.d, e.k, dt);
+                        let mi = foehncraft_kernels::parcel_track::mass_integral(
+                            mass, p.d, e.d, e.k, dt,
+                        );
                         let m1 = mass_of(e.d, p.count, rho_p);
                         for k in 0..3 {
                             let w = self.gravity[k] * ge * mi;

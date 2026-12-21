@@ -885,6 +885,17 @@ validated range, one mesh only, …) in its report and its JSON result.
   the device from k and ω or ε, with normal numbers the host draws, so
   the bits stay (dispersion case at 162k cells: 87 to 63 copied fields
   per step) ([gallery 460](gallery/benchmarks.md#gpu-g8-dispersion)).
+  Stage 3: the kernel covers drops that evaporate or take up vapour (the
+  d² law, Raoult's law with the vapour pressure of water or a library
+  liquid, the film by the 1/3 rule); it reads vapour fraction and
+  temperature on the device, and a parcel that runs out of room for its
+  exchange records goes on where it stood instead of starting again.
+  All parcel tracks of the evaporating spray cases run on the flow
+  device with the bits of the host tracker; the saturation limiter and
+  the sums of the sources stay on the host (162k-cell duct: 1147 to 1063
+  copied fields per step, the spray module 122 to 54; small cases with
+  as many parcels as cells copy more)
+  ([gallery 461](gallery/benchmarks.md#gpu-g8-evaporation)).
   Moving meshes on the device (GPU plan G3): on a deforming mesh (one
   rank) the all-speed terms take the device path of a mesh at rest, with
   the flux relative to the moving faces and the grid mass flux formed on

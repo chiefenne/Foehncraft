@@ -27,6 +27,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](#gpu-g8-check) |
 | 455 | [Check the parcel kernel of a spray: same bits as the host tracker, the parcels on the device](#gpu-g8-parcels-check) |
 | 460 | [Check the dispersion of the parcels in the kernel: same bits, the eddies on the device](#gpu-g8-dispersion-check) |
+| 461 | [Check evaporating drops in the parcel kernel: same bits, the tracks on the device](#gpu-g8-evaporation-check) |
 
 ---
 
@@ -963,6 +964,63 @@ at 4500 cells and the size row at 162k cells):
 
 ```
 python3 tools/check/gpu_sweep.py --cpu-only --only dispersion
+```
+
+On a machine with an NVIDIA GPU, one card, before and after
+([recipe 455](#gpu-g8-parcels-check)):
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only sprays
+```
+
+[↑ back to top](#gpu-runs)
+
+<a id="gpu-g8-evaporation-check"></a>
+
+## 461. Check evaporating drops in the parcel kernel: same bits, the tracks on the device
+
+A spray with `[spray.evaporation]` and sphere drag is tracked by the
+kernel on the flow device, the heat and mass exchange of its drops
+included ([gallery 461](../gallery/benchmarks.md#gpu-g8-evaporation)):
+water or a library liquid, both evaporation models, the film by the 1/3
+rule with at most six carrier gases. The Peng-Robinson surface, the
+real-fluid film, breakup, wet solids and datum surfaces keep the tracker
+of the host. The run-time table shows where the parcels ran:
+
+```
+foehn flow examples/cases/flow/spray_evaporation.toml --set time.steps=60
+parcel tracks by the kernel: 94584 of 94584 (94584 on the flow device)
+```
+
+The fields are those of the host tracker bit for bit; compare with
+`FOEHN_HOST_PARCELS=1` in the environment
+(`python3 -m tools.check.compare_runs A B`).
+
+The kernel against the host tracker, parcel by parcel: drops that
+evaporate, vanish and take up vapour, in one go and in rounds that start
+with room for two records (the parcels go on where a round ended; the
+last line counts the passes and their rounds):
+
+```
+cargo test --release -p foehncraft-particles --test kernel_tracker -- --nocapture
+```
+
+The device tracks of the evaporation case and the copies of its spray
+module (the fourth part of the test):
+
+```
+cargo test --release -p foehncraft-flow --test flow2 host_transfers
+```
+
+The evaporation rows of the sweep as a dry run on any machine (two
+models at 2000 cells and the size row at 162k cells; the copies fall on
+the large mesh and rise on the small ones, where the packed parcels
+outweigh the gas fields):
+
+```
+python3 tools/check/gpu_sweep.py --cpu-only --only evaporation
 ```
 
 On a machine with an NVIDIA GPU, one card, before and after

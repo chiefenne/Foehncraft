@@ -229,6 +229,57 @@ pub fn surface_fraction(psat: f64, p0: f64, m_vapour: f64, m_gas: f64) -> f64 {
     xs * m_vapour / (xs * m_vapour + (1.0 - xs) * m_gas)
 }
 
+/// The gas properties of the film of a droplet by the 1/3 rule (D321;
+/// Abramzon and Sirignano 1989): the mixture of the vapour and the carrier
+/// gases at T_m = T_p + (T_∞ − T_p)/3 and Y_m = Y_s + (Y_∞ − Y_s)/3 as an
+/// ideal gas at `p0` (Wilke viscosity, Mathur conductivity, mass-weighted
+/// c_p) and the diffusivity of the vapour in the carrier (Chapman-Enskog,
+/// Blanc's law). `gases[0]` is the vapour, the others the carrier gases
+/// with the mass fractions `carrier[1..]` among themselves (`carrier[0]`
+/// is not read); at most [`crate::species::MAX_SPECIES`] gases. `tp` and
+/// `ys` are the temperature and the vapour fraction at the surface, `tg`
+/// and `yg` those of the gas. Returns (ρ, μ, k, c_p, D, c_p of the vapour).
+#[inline]
+pub fn film_properties(
+    gases: &[crate::species::Species],
+    carrier: &[f64],
+    (tg, yg): (f64, f64),
+    p0: f64,
+    tp: f64,
+    ys: f64,
+) -> [f64; 6] {
+    use crate::species as ks;
+    let n = gases.len();
+    let v = &gases[0];
+    let yg = yg.clamp(0.0, 1.0);
+    let tm = tp + (tg - tp) / 3.0;
+    let ym = (ys + (yg - ys) / 3.0).clamp(0.0, 1.0);
+    let mut y = [0.0; ks::MAX_SPECIES];
+    y[0] = ym;
+    // the mole fractions of the carrier gases among themselves for
+    // Blanc's law
+    let mut inv_mc = 0.0;
+    for j in 1..n {
+        inv_mc += carrier[j] / gases[j].molar_mass;
+    }
+    let mut inv_d = 0.0;
+    for j in 1..n {
+        y[j] = (1.0 - ym) * carrier[j];
+        let xc = carrier[j] / gases[j].molar_mass / inv_mc;
+        inv_d += xc / ks::binary_diffusion(v, &gases[j], tm, p0);
+    }
+    let mix = ks::mixture(gases, &y[..n], tm);
+    let rho = p0 * mix.molar_mass / (ks::R * tm);
+    [
+        rho,
+        mix.viscosity,
+        mix.conductivity,
+        mix.cp,
+        1.0 / inv_d,
+        v.cp(tm),
+    ]
+}
+
 /// Diameter, temperature and life of one droplet over `dt` with the
 /// coefficients frozen at the start (module documentation).
 #[inline]

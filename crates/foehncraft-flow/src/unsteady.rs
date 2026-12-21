@@ -3589,8 +3589,17 @@ fn run_one<F: FnMut(&str)>(
                 None => {
                     // the vapour the parcels evaporate into (SP4)
                     let link = crate::spray::VapourLink::of(&case);
-                    let on_device = on.is_none() && link.is_none();
-                    let mut heat = crate::spray::PassHeat::of(&mut fl, sp, on_device)?;
+                    let on_device = on.is_none();
+                    let mut heat =
+                        crate::spray::PassHeat::of(&mut fl, sp, on_device && link.is_none())?;
+                    // drops that evaporate on the device read the vapour
+                    // of the gas there
+                    let vapour_first = match &link {
+                        Some(l) if on_device => {
+                            crate::spray::GasVapour::of(&mut fl, l, heat.host())?
+                        }
+                        _ => None,
+                    };
                     let mut seconds = crate::simplec::SprayTimings {
                         gas: spray_clock.elapsed().as_secs_f64(),
                         ..Default::default()
@@ -3605,8 +3614,23 @@ fn run_one<F: FnMut(&str)>(
                         loc: &loc,
                     };
                     let begun = sp.pass_begin(&env, rp.time - h, h)?;
-                    let tracked = if on_device {
-                        crate::spray::device_pass(&mut fl, sp, &env, heat.job(), &begun)?
+                    let tracked = if on_device && (link.is_none() || vapour_first.is_some()) {
+                        let vapour = match (&vapour_first, &link) {
+                            (Some(v), Some(l)) => v.job(&fl, l),
+                            _ => None,
+                        };
+                        if link.is_none() || vapour.is_some() {
+                            crate::spray::device_pass(
+                                &mut fl,
+                                sp,
+                                &env,
+                                heat.job(),
+                                vapour,
+                                &begun,
+                            )?
+                        } else {
+                            None
+                        }
                     } else {
                         None
                     };
@@ -3619,6 +3643,7 @@ fn run_one<F: FnMut(&str)>(
                         None
                     };
                     let vapour = match (link, fl.scalars.as_ref(), sol.as_ref()) {
+                        _ if vapour_first.is_some() => vapour_first,
                         (Some(l), Some(sc), Some(sol)) => crate::spray::GasVapour::from_parts(
                             sc,
                             fl.dev.as_mut(),
