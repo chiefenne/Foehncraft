@@ -272,8 +272,8 @@ fn les_wall_model_stays_on_the_device() {
         &stepped(
             "les_channel_wmles_re1000.toml",
             &[(
-                "[les.wall_model]",
-                "[les.wall_model]\ntime_filter = 0.5\ntssc = true\ntssc_average = 0.25",
+                "\n[les.wall_model]\n",
+                "\n[les.wall_model]\ntime_filter = 0.5\ntssc = true\ntssc_average = 0.25\n",
             )],
             20,
         ),
