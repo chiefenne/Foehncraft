@@ -439,8 +439,11 @@ def ran_to(out_dir, end):
 
 
 # The nitrogen runs 312B and 312C of Hord (CV3): the 312D case with the
-# inlet speed, the inlet temperature and an outlet pressure that puts the
-# mean inlet pressure of the developed cavity at the measured P0.
+# inlet speed, the inlet temperature and an outlet pressure lowered, after
+# a first run, by that run's inlet pressure above the measured P0. The
+# inlet then moved by far less: the outlet moves the closure of the
+# cavity, and the inlet follows the cavity pressure, the vapour pressure
+# of its cooled liquid.
 NITROGEN_RUNS = {
     "312B": ["--set", 'boundary.inlet.velocity=["25.4 * ramp(t)", 0.0, 0.0]',
              "--set", "boundary.outlet.pressure=369100", "--set", "initial.pressure=369100"],

@@ -13,7 +13,7 @@
 #
 #   python3 examples/meshes/hord_ogive.py examples/meshes/hord_ogive.su2
 #   foehn flow examples/cases/flow/two_fluid_cavitation_hord_ogive_hydrogen.toml --out OUT
-#   python3 examples/studies/hord_ogive/compare.py OUT --run 349B --from 0.0018
+#   python3 examples/studies/hord_ogive/compare.py OUT --run 349B --from 0.00185
 #
 # Saturated parahydrogen at 21.33 K (NIST WebBook): liquid 69.578 kg/m³,
 # 1.2385e-5 Pa s, c_p 10.399 kJ/(kg K), 0.1012 W/(m K), σ 1.7592 mN/m;
@@ -92,8 +92,11 @@ velocity = ["63.9 * ramp(t)", 0.0, 0.0]
 turbulence_intensity = 0.02
 viscosity_ratio = 10.0
 
-# The outlet pressure that puts the inlet near the report's P0 = 190.5 kPa
-# once the cavity has grown (Hord's P5 is 217.2 kPa).
+# The outlet sets where the cavity closes, hardly the inlet pressure: the
+# inlet follows the cavity pressure, the vapour pressure of the cooled
+# liquid. 234 kPa gave an inlet of 198.7 kPa, 226 kPa gives 198.3 kPa
+# (the report's P0 190.5 kPa) and the wall pressure behind the cavity of
+# Hord's fifth tap, 217 kPa.
 [boundary.outlet]
 type = "static-pressure-outlet"
 pressure = 226000.0
@@ -119,13 +122,17 @@ log_every = 200
 [time]
 scheme = "bdf1"
 time_step = 1.85e-7               # 0.37 µs diverged at the onset of the sheet (1.08 ms)
-steps = 12000                     # 2.22 ms: the start-up over 1.1 ms, then the cavity
+end_time = 2.22e-3                 # the start-up over 1.1 ms, then the cavity
 
-[[schedule]]                      # under-relax the momentum once the sheet forms: without it
-at_time = 0.9e-3                    # the outer iterations of a step at the sheet onset stalled
-set = { solver.momentum.relaxation = 0.85 }   # and the next step diverged (nitrogen runs
-                                  # 312B and 312C, CV3); from the start it would cost 2.5 times the
-                                  # outer iterations while the flow is still gentle
+# Under-relax the momentum from just before the sheet forms (near 1.0 ms):
+# without it the outer iterations of the first steps of the sheet stalled
+# at their cap and the next step diverged (nitrogen runs 312B and 312C,
+# hydrogen at an outlet of 226 kPa, the mesh twice as fine; CV3). From the
+# start it would cost 2.5 times the outer iterations while the flow is
+# still gentle; in the cavity it costs none (6.5 against 7.5 per step).
+[[schedule]]
+at_time = 0.9e-3
+set = { solver.momentum.relaxation = 0.85 }
 
 [output]
 fields_interval = 9.25e-5

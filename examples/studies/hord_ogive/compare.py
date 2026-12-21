@@ -62,8 +62,13 @@ def read_data(run: str) -> tuple[list[dict], float]:
 
 
 def times(run: Path) -> dict[int, float]:
-    """The simulated time of each step of the run (from run.jsonl)."""
+    """The simulated time of each step of the run (from series.json, which
+    a continuation into the same folder extends, and run.jsonl)."""
     out = {}
+    series = run / "series.json"
+    if series.exists():
+        for entry in json.loads(series.read_text()).get("entries", []):
+            out[int(entry["step"])] = float(entry["time"])
     path = run / "run.jsonl"
     if path.exists():
         for line in path.read_text().splitlines():
