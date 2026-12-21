@@ -512,7 +512,7 @@ impl Spray {
                     let (p, time) = self.parcel_of(&release, i, t1, dt);
                     let (head, z) = a.split_at_mut(pt::IN);
                     pt::pack_in(&kernel_parcel(&p), time, head);
-                    for (j, zj) in z.chunks_exact_mut(3).enumerate() {
+                    for (j, zj) in z.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                         zj.copy_from_slice(&eddy_normals(planar, p.id, p.eddy.n + 1 + j as u64));
                     }
                     *key = [p.id, p.eddy.n];
