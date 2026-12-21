@@ -299,18 +299,53 @@ fn first_face(m: &TrackMesh<'_>, start: (u32, u32, u32), x: [f64; 3], target: [f
     }
 }
 
+/// Where the exchange records of a parcel go: an array of the host, or
+/// the stretch of the parcel in the packed result of a device.
+pub trait Records {
+    /// Records that fit.
+    fn room(&self) -> usize;
+    /// Sets record `n` (below [`room`](Records::room)).
+    fn put(&mut self, n: usize, e: Exchange);
+}
+
+impl Records for [Exchange] {
+    #[inline(always)]
+    fn room(&self) -> usize {
+        self.len()
+    }
+    #[inline(always)]
+    fn put(&mut self, n: usize, e: Exchange) {
+        self[n] = e;
+    }
+}
+
+/// Records as [`EX`] numbers each ([`unpack_record`] reads them from the
+/// numbers of a parcel, where they follow the first [`OUT`]).
+pub struct Packed<'a>(pub &'a mut [f64]);
+
+impl Records for Packed<'_> {
+    #[inline(always)]
+    fn room(&self) -> usize {
+        self.0.len() / EX
+    }
+    #[inline(always)]
+    fn put(&mut self, n: usize, e: Exchange) {
+        pack_record(&e, &mut self.0[n * EX..(n + 1) * EX]);
+    }
+}
+
 /// Tracks parcel `p` for the time `time` of a pass through the frozen gas
 /// `gas(cell, x)` (module documentation). `records` takes the exchanges of
 /// the sub-steps with two-way coupling; a parcel that needs more of them
 /// than it holds is reported as [`status::FULL`]. On `FULL` and
 /// [`status::REDO`] the contents of `p` and `records` are not meaningful.
-pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint>(
+pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint, R: Records + ?Sized>(
     m: &TrackMesh<'_>,
     gas: G,
     c: &TrackConfig,
     p: &mut Parcel,
     time: f64,
-    records: &mut [Exchange],
+    records: &mut R,
 ) -> Tracked {
     let mut out = Tracked {
         status: status::DONE,
@@ -406,38 +441,39 @@ pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint>(
         let (v0, temp0, cell0, substeps) = (p.v, p.temp, p.cell, out.substeps);
         let d0 = p.d;
         let (eu, ev) = (p.eddy_u, p.eddy_v);
-        let book =
-            |out: &mut Tracked, records: &mut [Exchange], dt: f64, v1: [f64; 3], tau: f64| {
-                let mut imp = [0.0; 3];
-                for k in 0..3 {
-                    let w = mass * c.gravity[k] * ge * dt;
-                    out.weight[k] += w;
-                    imp[k] = -(mass * (v1[k] - v0[k]) - w);
+        let book = |out: &mut Tracked, records: &mut R, dt: f64, v1: [f64; 3], tau: f64| {
+            let mut imp = [0.0; 3];
+            for k in 0..3 {
+                let w = mass * c.gravity[k] * ge * dt;
+                out.weight[k] += w;
+                imp[k] = -(mass * (v1[k] - v0[k]) - w);
+            }
+            let (tp1, heat_decay) = if gs.has_heat() {
+                let hs = heat_step(&HeatInput {
+                    tp: temp0,
+                    tg: gs.t,
+                    re,
+                    pr: gs.mu * gs.cp / gs.k,
+                    k_g: gs.k,
+                    d: d0,
+                    rho_p,
+                    cp_p: c.cp_l,
+                    dt,
+                });
+                (hs.tp, hs.decay)
+            } else {
+                (temp0, 1.0)
+            };
+            if c.two_way {
+                let n = out.records as usize;
+                if n >= records.room() {
+                    return None;
                 }
-                let (tp1, heat_decay) = if gs.has_heat() {
-                    let hs = heat_step(&HeatInput {
-                        tp: temp0,
-                        tg: gs.t,
-                        re,
-                        pr: gs.mu * gs.cp / gs.k,
-                        k_g: gs.k,
-                        d: d0,
-                        rho_p,
-                        cp_p: c.cp_l,
-                        dt,
-                    });
-                    (hs.tp, hs.decay)
-                } else {
-                    (temp0, 1.0)
-                };
-                if c.two_way {
-                    let n = out.records as usize;
-                    if n >= records.len() {
-                        return None;
-                    }
-                    let decay = (-(dt / tau)).exp_of();
-                    let f = 1.0 - (-(dt / tau)).exp_of();
-                    records[n] = Exchange {
+                let decay = (-(dt / tau)).exp_of();
+                let f = 1.0 - (-(dt / tau)).exp_of();
+                records.put(
+                    n,
+                    Exchange {
                         cell: cell0,
                         sub: substeps as u32,
                         impulse: imp,
@@ -451,11 +487,12 @@ pub fn track<G: Fn(u32, [f64; 3]) -> GasPoint>(
                             * (eu[0] * (eu[0] - ev[0])
                                 + eu[1] * (eu[1] - ev[1])
                                 + eu[2] * (eu[2] - ev[2])),
-                    };
-                    out.records += 1;
-                }
-                Some(tp1)
-            };
+                    },
+                );
+                out.records += 1;
+            }
+            Some(tp1)
+        };
         let first = if c.two_way {
             match first_face(m, start, p.x, target) {
                 First::Interior { lambda, face, .. } if on_face == Some(face) && lambda < 1e-9 => {
@@ -651,8 +688,8 @@ pub const IN: usize = 18;
 pub const OUT: usize = 28;
 /// Numbers of one exchange record.
 pub const EX: usize = 11;
-/// Most exchange records per parcel a device entry holds.
-pub const MAX_RECORDS: usize = 16;
+/// Most exchange records per parcel a device entry is asked for.
+pub const MAX_RECORDS: usize = 1 << 12;
 
 /// Parcel `p` and the time of its pass as [`IN`] numbers.
 #[inline]
@@ -709,17 +746,22 @@ pub fn pack_out(t: &Tracked, p: &Parcel, ex: &[Exchange], a: &mut [f64]) {
     a[24..27].copy_from_slice(&p.eddy_v);
     a[27] = p.eddy_left;
     for (k, e) in ex.iter().enumerate() {
-        let r = &mut a[OUT + k * EX..OUT + (k + 1) * EX];
-        r[0] = f64::from(e.cell);
-        r[1] = f64::from(e.sub);
-        r[2..5].copy_from_slice(&e.impulse);
-        r[5] = e.dt;
-        r[6] = e.decay;
-        r[7] = e.heat;
-        r[8] = e.heat_decay;
-        r[9] = e.liquid_h;
-        r[10] = e.turb;
+        pack_record(e, &mut a[OUT + k * EX..OUT + (k + 1) * EX]);
     }
+}
+
+/// Exchange record `e` as [`EX`] numbers.
+#[inline(always)]
+pub fn pack_record(e: &Exchange, r: &mut [f64]) {
+    r[0] = f64::from(e.cell);
+    r[1] = f64::from(e.sub);
+    r[2..5].copy_from_slice(&e.impulse);
+    r[5] = e.dt;
+    r[6] = e.decay;
+    r[7] = e.heat;
+    r[8] = e.heat_decay;
+    r[9] = e.liquid_h;
+    r[10] = e.turb;
 }
 
 /// The reverse of [`pack_out`] for a parcel that went in with the diameter
@@ -1022,17 +1064,18 @@ impl Entry for ParcelTrack {
             let input =
                 core::slice::from_raw_parts((a.input.ptr as usize as *const f64).add(i * IN), IN);
             let (mut p, time) = unpack_in(input);
-            let mut ex = [Exchange::default(); MAX_RECORDS];
+            let out = core::slice::from_raw_parts_mut(a.output.out().add(i * stride), stride);
+            // the records go straight to their place behind the head
+            let (head, tail) = out.split_at_mut(OUT);
             let t = track(
                 &mesh,
                 |c, x| gas.at(c, x),
                 &cfg,
                 &mut p,
                 time,
-                &mut ex[..records],
+                &mut Packed(tail),
             );
-            let out = core::slice::from_raw_parts_mut(a.output.out().add(i * stride), stride);
-            pack_out(&t, &p, &ex[..records], out);
+            pack_out(&t, &p, &[], head);
         }
     }
 }

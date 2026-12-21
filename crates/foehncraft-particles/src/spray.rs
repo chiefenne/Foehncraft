@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 
 mod fast;
 mod steady;
-pub use fast::{Begun, FastMesh, RECORDS as KERNEL_RECORDS, Tracks};
+pub use fast::{Begun, FastMesh, Round, Tracks};
 pub use steady::{MomentumFlows, StreamBooks, StreamPass, Streams};
 
 /// The gas at a point: what the parcel step needs.

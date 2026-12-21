@@ -2221,49 +2221,36 @@ pub(crate) fn device_pass(
     heat: Option<crate::device::ParcelHeat<'_>>,
     begun: &foehncraft_particles::spray::Begun,
 ) -> Result<Option<foehncraft_particles::spray::Tracks>> {
-    use foehncraft_particles::spray::{KERNEL_RECORDS, Tracks};
-    let Some(input) = begun.input() else {
-        return Ok(None);
-    };
+    let mut tracks = foehncraft_particles::spray::Tracks::default();
     let fm = sp.fast_mesh(env);
     let mesh = fm.mesh(env);
     // (density and viscosity: `Flow::physics` without its body forces)
     let phys = &fl.phys;
     let (rho, rho0, mu) = (phys.rho_var.clone(), phys.rho, phys.mu);
     let f = fl.f;
-    let mut job = crate::device::ParcelJob {
-        mesh: &mesh,
-        centroid: &env.geo.cell_centroid,
-        stamp: fm.stamp(),
-        u: f.u,
-        grad_u: f.grad_u,
-        rho: rho.as_ref().map(|r| &r.0[..]),
-        rho0,
-        mu,
-        heat,
-        cfg: sp.track_config(),
-        input,
-        records: begun.records(),
-    };
-    let Some(out) = fl.dev.track_parcels(&job)? else {
-        return Ok(None);
-    };
-    let mut tracks = Tracks {
-        out,
-        records: job.records,
-    };
-    if tracks.records < KERNEL_RECORDS && tracks.full() > 0 {
-        // a parcel with more sub-steps than the last pass had: once more
-        // with the most records the kernel holds
-        job.records = KERNEL_RECORDS;
-        if let Some(out) = fl.dev.track_parcels(&job)? {
-            tracks = Tracks {
-                out,
-                records: job.records,
-            };
+    // all parcels first; then those with more sub-steps than their
+    // records held, with more room, until none is left
+    while let Some(round) = begun.round(&tracks) {
+        let job = crate::device::ParcelJob {
+            mesh: &mesh,
+            centroid: &env.geo.cell_centroid,
+            stamp: fm.stamp(),
+            u: f.u,
+            grad_u: f.grad_u,
+            rho: rho.as_ref().map(|r| &r.0[..]),
+            rho0,
+            mu,
+            heat,
+            cfg: sp.track_config(),
+            input: &round.input,
+            records: round.records,
+        };
+        match fl.dev.track_parcels(&job)? {
+            Some(out) => tracks.add(&round, out)?,
+            None => break,
         }
     }
-    Ok(Some(tracks))
+    Ok((!tracks.is_empty()).then_some(tracks))
 }
 
 fn fl_old<T: Copy>(old: &[(u32, T)], c: u32) -> Option<T> {

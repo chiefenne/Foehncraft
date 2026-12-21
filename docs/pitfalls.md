@@ -2151,3 +2151,34 @@ Found in GPU plan G8 (the copies of a spray run, #451):
   cells with the same injector: the parcels do not grow with the mesh.
   Judge a host part by parcels per cell of the cases that matter (an
   engine spray chamber: 55 %), not by one case.
+
+Found in GPU plan G8, second part (the parcels on the flow device, #455):
+
+- **A kernel that mirrors a host loop must mirror its order.** The
+  tracking kernel gives the bits of `Spray::track` only because every
+  operation stands where the host has it: the eddy time is reduced at the
+  top of a sub-step, the eddy is cleared after the gas sample, the cell
+  size is the cube root the host computed (a device `cbrt` may differ in
+  the last bit, so the host uploads it). Write the equivalence test first
+  (`kernel_tracker.rs`: both trackers on every parcel, bit for bit) and
+  let it find the order.
+- **A fixed number of records per parcel does not survive a finer mesh.**
+  A two-way coupled parcel leaves one exchange record per cell it
+  crosses. Sixteen were plenty at 4500 cells and too few at 288,000: more
+  than half of the parcels fell back to the host, and one parcel on the
+  host brings the gas fields back. Size the result by what most parcels
+  need and run the few others again with more room (`Begun::round`).
+- **A loop over parcels is not a loop over cells.** The CPU device runs
+  loops of up to 4096 indices on one thread and meshes below 20,000 cells
+  on one thread altogether, which is right for a cell kernel of a few
+  nanoseconds and three times slower for a parcel that takes microseconds
+  (`Exec::launch_heavy`: a few indices per task on the threads of the
+  caller).
+- **Count the seconds of a copy, not of the work before it.** A timer
+  started before the kernel launch booked the tracking itself as a host
+  transfer (15 % of the run where the copy was 0.2 %).
+- **Fewer fields is not always fewer numbers.** The packed results of the
+  parcels (28 numbers and 11 per exchange record) replace the 14 gas
+  fields of a pass. On a mesh of a few thousand cells with hundreds of
+  parcels that is about as many numbers as before; on a mesh a GPU is used
+  for it is a small part. Say which, with the mesh size.
