@@ -201,6 +201,8 @@ SIZES = (
      ("--set", "mesh.generate.cells=[480,600,1]", *steps(10))),
     ("size: sprays breakup, 205k", "spray_breakup",
      ("--set", "mesh.generate.cells=[200,32,32]", *steps(10))),
+    ("size: sprays dispersion, 162k", "spray_dispersion",
+     ("--set", "mesh.generate.cells=[900,180,1]", *steps(30))),
     ("size: moving mesh, all-speed piston, 250k", "compressible_piston_adiabatic",
      ("--set", "mesh.generate.cells=[250,1000,1]", *steps(5))),
 )
