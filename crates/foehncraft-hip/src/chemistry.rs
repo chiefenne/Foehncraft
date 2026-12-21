@@ -12,7 +12,7 @@ use crate::hip::{
     DeviceRepr, HipContext, HipFunction, HipSlice, HipStream, LaunchConfig, PushKernelArg,
     ValidAsZeroBits,
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use foehncraft_flow::chemistry::device::{Device, Launch, check_launch};
 use foehncraft_kernels::chemistry::{
     Efficiency, Plog, Program, ReactArgs, Reaction, Settings, Stats, Term, work_len,
