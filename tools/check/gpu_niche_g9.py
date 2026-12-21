@@ -63,13 +63,15 @@ SM = ""
 # relative to the range of the field (as heat_pipe_gpu.py, stage HP9)
 GPU_LIMIT = 1e-3
 
-# (case, what it is): the cases of the two lifted refusals, run whole
+# (case, what it is, settings): the cases of the two lifted refusals, run
+# whole; the sectors on one level of their sweep with a field file
+ONE_LEVEL = ("verification.levels=[1]", "output.vtkhdf=true")
 GPU_CASES = (
-    ("porous_schumann", "Schumann bed, two temperatures"),
-    ("porous_storage_charge", "honeycomb store, two temperatures"),
-    ("porous_sugar_batch_bed", "moist sugar bed, two temperatures"),
-    ("taylor_couette_sector", "Taylor-Couette sector, turned pair"),
-    ("rotating_drum_sector", "drum sector to the axis, turned pair"),
+    ("porous_schumann", "Schumann bed, two temperatures", ()),
+    ("porous_storage_charge", "honeycomb store, two temperatures", ()),
+    ("porous_sugar_batch_bed", "moist sugar bed, two temperatures", ()),
+    ("taylor_couette_sector", "Taylor-Couette sector, turned pair", ONE_LEVEL),
+    ("rotating_drum_sector", "drum sector to the axis, turned pair", ONE_LEVEL),
 )
 
 # (case, what, settings): larger meshes for the seconds, a set number of
@@ -77,7 +79,8 @@ GPU_CASES = (
 # fields, converged or not)
 TIMED = (
     ("taylor_couette_sector", "sector 49k cells, 200 its",
-     ("mesh.generate.cells=[8,128,48]", "solver.max_iterations=200")),
+     ("mesh.generate.cells=[8,128,48]", "solver.max_iterations=200", "verification.levels=[0]",
+      "output.vtkhdf=true")),
     ("porous_storage_stack_3d", "3D store 70k cells, 20 steps",
      ("time.end_time=2.0",)),
 )
@@ -255,8 +258,8 @@ def gpu_main(profile):
     if not step("build foehn with CUDA", ["cargo", "build", "--locked", "--profile", profile, "-p", "foehncraft-cli",
                                           "--features", "cuda"], exit_ok("foehn built with the cuda feature")):
         return
-    for case, what in GPU_CASES:
-        step(f"GPU: {what}", *on_device(case, f"gpu/{case}", "cuda"))
+    for case, what, settings in GPU_CASES:
+        step(f"GPU: {what}", *on_device(case, f"gpu/{case}", "cuda", settings))
     for case, what, settings in TIMED:
         step(f"GPU timing: {what}", *on_device(case, f"timed/{case}", "cuda", settings, timing=True))
 
@@ -294,11 +297,11 @@ def main():
               "periodic::a_cell_that_is_its_own"],
              tests(5))
         step("diagnostic codes documented", ["true"], lambda st, o, e: doc_rows())
-        for case, what in GPU_CASES + tuple((c, w) for c, w, _ in TIMED):
+        for case, what, _ in GPU_CASES + TIMED:
             step(f"accepted on cuda: {what}", [FOEHN, "--json", "flow", f"{CASES}/{case}.toml", "--out",
                                                str(WORK / "accepted" / case), "--backend", "cuda"], reaches_device)
-        for case, what in (GPU_CASES[0], GPU_CASES[3]):
-            step(f"self check of the GPU judge: {what}", *on_device(case, f"self/{case}", "cpu"))
+        for case, what, settings in (GPU_CASES[0], GPU_CASES[3]):
+            step(f"self check of the GPU judge: {what}", *on_device(case, f"self/{case}", "cpu", settings))
         step("case sets", [sys.executable, "-m", "tools.check.ci_cases", "--check"],
              exit_ok("every flow case is in a CI set"))
         step("verification grades", [sys.executable, "-m", "tools.release.verification_status", "--check"],

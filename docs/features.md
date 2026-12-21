@@ -833,6 +833,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   properties that follow T keep the host loop. RTX 2080, same card before
   and after: the 262k cavity 2.73x to 2.80x, copies 13.8 to 10.1 % of the
   GPU run ([gallery 442](gallery/benchmarks.md#gpu-g2)).
+  Two niche refusals lifted (GPU plan G9): a porous matrix with a
+  temperature of its own (stage PM2/PM3, was POR002) and turned periodic
+  pairs (the sides of a sector, was BC030) run on a GPU backend as
+  hybrids: the device assembles the rows, the extended gas and matrix
+  system or the coupled momentum system of the pair is solved on the host
+  and the solution goes back each outer iteration. Not yet run on a GPU
+  ([gallery 444](gallery/benchmarks.md#gpu-g9)).
 - **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
   Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
   Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched

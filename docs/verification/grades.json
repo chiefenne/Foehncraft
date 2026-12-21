@@ -542,9 +542,9 @@
     "gaps written"
    ],
    "gaps": [
-    "steady laminar incompressible flow and passive scalars on the CPU only: turbulence models, transient runs, PISO and the coupled solver, energy, rotating zones (MRF, sliding), ranks and the GPU backends are refused until a case checks them (the shared kernels carry the turn on the GPU too, but no GPU run checked it)",
+    "steady laminar incompressible flow and passive scalars on one rank: turbulence models, transient runs, PISO and the coupled solver, energy, rotating zones (MRF, sliding) and ranks are refused until a case checks them; the GPU backends run it since GPU plan G9 (#444; the shared kernels carry the turn, the coupled momentum solve reads its rows from the device), not yet run on a GPU (tools/check/gpu_niche_g9.py --gpu)",
     "the limiters of the velocity take the smallest of the three component limiters on both sides of a turned face, the multi-dimensional (MLP) limiter and the wiggle sensor of the per-face blend compare unturned components",
-    "with turned pairs the three velocity components are solved in one system on the host (BiCGStab with Jacobi), which costs more than three separate solves on large meshes",
+    "with turned pairs the three velocity components are solved in one system on the host (BiCGStab with Jacobi), which costs more than three separate solves on large meshes; on a GPU this is a hybrid (the momentum rows down and the velocity up every outer iteration)",
     "a mesh with one cell across the whole angle needs a momentum relaxation below 0.98 when it is coarse along the radius (0.7 converges)",
     "a turned pair takes no driving (mass flow or pressure gradient)"
    ],
@@ -1966,7 +1966,8 @@
     "G1b (all-speed pressure terms on the device, #435): 49 cases bitwise as before on the CPU; GPU run on a Quadro RTX 4000 (2026-12-20) 29 of 29 steps, 1.9x at 262k cells, copies still 10 to 17 % of the GPU run; ranks and moving meshes keep all host loops",
     "G1c (all-speed density refresh on the device, #438): 49 cases bitwise as before on the CPU, 7 to 31 % fewer copies in the CPU dry run; RTX 2080 run 2026-12-20 (same card before and after, gpu_before_after.py) 13 of 13 steps, cavity 262k 1.90x to 2.04x, copies 17.4 to 14.1 % of the GPU run; still on the host per iteration: the total-energy source (about 28 % of the copies of the subsonic cavity, G1d), the energy assembly, the shock-face switches (one velocity download), the isentropic temperature update (kernel pow differs from the host in the last bit), the host reconstruction of faces above Mach 0.9",
     "G1d (all-speed total-energy source face loop on the device, #440): 49 cases bitwise as before on the CPU, 3 to 30 % fewer copies in the CPU dry run; GPU run on an RTX 2080 (2026-12-20) 29 of 29 steps both builds, 262k cavity 2.08x to 2.74x; its time terms and shock part stay on the host (K, p and T cross when they are needed); ranks, moving meshes, conjugate cases and real gases keep its host loop",
-    "G2 (energy assembly on the device for gases whose c_p and k do not follow T, #442): 53 cases bitwise as before on the CPU, 5 to 51 % fewer copies in the CPU dry run; RTX 2080 run 2026-12-21 (same card before and after, gpu_before_after.py) 18 of 18 steps, cavity 262k 2.73x to 2.80x, copies 13.8 to 10.1 % of the GPU run, Sajben 6.32x to 6.43x; species mixtures, real gases, conjugate cases, porous matrices, convection walls and properties that follow T keep the host loop; the time terms and the shock part of the total-energy source stay on the host (their ledger needs exact sums of per-cell parts on the host, so moving them saves copies only with an exact sum on the device)"
+    "G2 (energy assembly on the device for gases whose c_p and k do not follow T, #442): 53 cases bitwise as before on the CPU, 5 to 51 % fewer copies in the CPU dry run; RTX 2080 run 2026-12-21 (same card before and after, gpu_before_after.py) 18 of 18 steps, cavity 262k 2.73x to 2.80x, copies 13.8 to 10.1 % of the GPU run, Sajben 6.32x to 6.43x; species mixtures, real gases, conjugate cases, porous matrices, convection walls and properties that follow T keep the host loop; the time terms and the shock part of the total-energy source stay on the host (their ledger needs exact sums of per-cell parts on the host, so moving them saves copies only with an exact sum on the device)",
+    "G9 (porous matrix of its own temperature and turned periodic pairs on a GPU backend, #444): the two refusals lifted, both hybrids (their host solves read the rows from the device and write the solution back once per outer iteration); checked on the CPU only (the cases reach the device, the judges run CPU against CPU), no GPU run yet (tools/check/gpu_niche_g9.py --gpu)"
    ],
    "range": {}
   },
@@ -2402,7 +2403,7 @@
    ],
    "gaps": [
     "constant gas properties: no density that follows T in porous cases (POR002); no cycle-averaged or accelerated energy modes",
-    "the extended system is solved on the host (BiCGStab, Jacobi), one process, CPU only (PM5)",
+    "the extended system is solved on the host (BiCGStab, Jacobi), one process (ranks: PM5); on a GPU backend since GPU plan G9 (#444) as a hybrid, the energy rows down and the gas temperature up every outer iteration, not yet run on a GPU (tools/check/gpu_niche_g9.py --gpu)",
     "no radiation in the channels (R1b, PM4)",
     "no measured reference case (a packed bed or a honeycomb store with measured temperatures)",
     "in porous_storage_charge the plenum swirl does not converge within 10 outer iterations at Courant 2400 (the stack flow is uniform within 1 %)"

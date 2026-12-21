@@ -17,6 +17,7 @@ Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow
 | 438 | [Compare a GPU run before and after a change on one card](#gpu-g1c-check) |
 | 440 | [Check the total-energy source on the GPU: same bits, fewer copies](#gpu-g1d-check) |
 | 442 | [Check the energy assembly on the GPU: same bits, fewer copies](#gpu-g2-check) |
+| 444 | [Run a porous matrix of its own temperature or a turned periodic pair on the GPU](#gpu-g9-check) |
 
 ---
 
@@ -545,3 +546,38 @@ It ends with `ALL N STEPS PASSED`; without matplotlib the chart step prints
 conjugate regions, porous matrices, a species mixture, a real gas,
 convection walls or properties that follow T keeps the host loop of the
 energy assembly.
+
+<a id="gpu-g9-check"></a>
+## 444. Run a porous matrix of its own temperature or a turned periodic pair on the GPU
+
+A porous region whose matrix has a temperature of its own (`porosity`,
+`solid` and an exchange in `[regions.<name>.porous]`) and a turned
+periodic pair (`rotation_angle` on a periodic boundary, the sides of a
+sector) run on a GPU backend since GPU plan G9
+([gallery 444](../gallery/benchmarks.md#gpu-g9)). Nothing changes in the
+case file but the backend:
+
+```
+foehn flow examples/cases/flow/porous_storage_charge.toml --backend cuda --out output/store_gpu
+foehn flow examples/cases/flow/taylor_couette_sector.toml --backend cuda --out output/sector_gpu
+```
+
+Both are hybrids: the device assembles the rows, the host solves the
+extended gas and matrix system (or the three velocity components of the
+sector in one system) and writes the solution back, once per outer
+iteration; `Host transfers` in the run-time table of `flow.log` shows the
+copies by source file. On one rank only; ranks stay refused.
+
+The check on any machine (builds foehn with the `cuda` feature, runs the
+tests and asks foehn for the GPU on every case) and on a machine with an
+NVIDIA GPU (five cases on the CPU and the GPU, every cell field within
+1e-3 of its range, and two larger cases timed):
+
+```
+python3 tools/check/gpu_niche_g9.py
+python3 tools/check/gpu_niche_g9.py --gpu
+```
+
+Each ends with `ALL N STEPS PASSED`; a failed step names its log below
+`target/gpu-niche-g9-check/`.
+
