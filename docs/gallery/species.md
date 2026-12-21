@@ -486,8 +486,8 @@ front that recedes and the front that advances within 1.5 % of the one
 that stands; the planar flame continued from a restart at 12 ms stays
 within 0.1 % of the run without one over the next 25 steps).
 
-**What this version does not do.** CPU threads only (the GPU reactor has
-no forcing yet), laminar flames only and the low-Mach density only (the
+**What this version does not do.** Laminar flames only (since GPU plan G7
+the forced reactor runs on the GPU too, [gallery 444](benchmarks.md#gpu-g7)), and the low-Mach density only (the
 all-speed form reacts each cell at its own pressure without the forcing);
 a restarted run is not bitwise the run without the restart (its first step
 estimates the transport); the forcing is constant over the step, so a
@@ -606,8 +606,8 @@ thicknesses, where the published simulations use about 100 (62 mm, about
 70 hours here on three cloud cores), so from about 20 ms the period holds
 one cell and cuts the largest; 40 ms, about 12 flame times, where the
 published runs average over 50 and more: the means over 12 to 26 and 26 to
-40 ms differ by 5 %; the GPU reactor has no forcing yet, so the case
-runs on CPU threads; no measured band (the cell sizes and speeds of lean
+40 ms differ by 5 %; the run was made on CPU threads (the GPU takes the
+forcing since GPU plan G7); no measured band (the cell sizes and speeds of lean
 hydrogen flames are published from simulations). The cellular Bunsen tip
 and the rich–lean comparison of the plan are not built yet.
 
