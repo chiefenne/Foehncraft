@@ -4888,6 +4888,7 @@ pub fn run_steered(
         ));
         crate::simplec::book_transfers(fl.dev.as_mut(), fl.cht.as_deref_mut(), &mut fl.timings);
         fl.timings.multigrid_counts = fl.multigrid_counts();
+        fl.timings.multigrid_slots = fl.multigrid_slots();
         lg.frame(&crate::logblocks::run_time(
             &fl.timings,
             nc,

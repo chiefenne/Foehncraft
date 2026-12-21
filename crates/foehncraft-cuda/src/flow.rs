@@ -27,7 +27,7 @@ use cudarc::nvrtc::Ptx;
 use foehncraft_flow::device::kernel::{Exec, KernelFlow};
 use foehncraft_flow::device::{Buf, FlowDevice, Setup};
 use foehncraft_fv::amg::device::{FineSlots, MgDevice};
-use foehncraft_fv::amg::{AmgSettings, Plan, ReductionSettings};
+use foehncraft_fv::amg::{AmgSettings, Plan, ReductionSettings, Seed, refresh};
 use foehncraft_fv::backend::{Backend, V};
 use foehncraft_fv::solver::{self as linear, Preconditioner};
 use foehncraft_kernels::entry::{self as e, Entry, Mesh, Raw};
@@ -108,6 +108,10 @@ struct Refresh {
     /// set: the check that both give the same bits,
     /// tools/check/gpu_multigrid_refresh.py).
     on_host: bool,
+    /// Full setups in stages, the values on the device (D498 stage C);
+    /// off with `FOEHNCRAFT_MULTIGRID_SETUP_ON_HOST` (the full setup of
+    /// stage B on the host, for before/after checks).
+    staged: bool,
 }
 
 /// The kind of a multigrid setup.
@@ -146,6 +150,7 @@ impl CudaExec {
         }
         let mut mg = Refresh {
             on_host: std::env::var_os("FOEHNCRAFT_MULTIGRID_REFRESH_ON_HOST").is_some(),
+            staged: std::env::var_os("FOEHNCRAFT_MULTIGRID_SETUP_ON_HOST").is_none(),
             ..Refresh::default()
         };
         let fills = ["sell_fill_f32", "sell_fill_f64"];
@@ -302,11 +307,34 @@ impl CudaExec {
         // the plan's arrays stay in the slot's store while the refresh
         // reads them (the store is where mg_read finds them)
         let sp = &self.mg.slots[&slot];
-        let (dp, maps) = (sp.dp.clone(), sp.maps.clone());
+        let (mut dp, mut maps) = (sp.dp.clone(), sp.maps.clone());
         let src = self.raws[val.index()];
-        let Some(out) = p.refresh_on_device(self, &dp, src)? else {
+        self.mg.new = Store::default();
+        let Some((out, rebuilt)) = p.refresh_or_rebuild(self, &mut dp, src)? else {
+            // (the arrays of a partial rebuild that failed; the full setup
+            // that follows replaces the plan)
+            self.mg.new = Store::default();
             return Ok(false);
         };
+        if rebuilt {
+            // the levels from the drifted one on are new (D498 stage C)
+            let from = p.partials().last().map_or(0, |x| x.0);
+            maps.truncate(from);
+            for m in p.sell_maps_from(from) {
+                maps.push([
+                    self.mg_u32(&m[0])?,
+                    self.mg_u32(&m[1])?,
+                    self.mg_u32(&m[2])?,
+                ]);
+            }
+            let extra = std::mem::take(&mut self.mg.new);
+            let sp = self.mg.slots.get_mut(&slot).context("multigrid slot")?;
+            sp.store.f64s.extend(extra.f64s);
+            sp.store.u32s.extend(extra.u32s);
+            sp.id = p.id();
+            sp.dp = dp;
+            sp.maps = maps.clone();
+        }
         // the matrix of the solvers, as the host path sets it
         self.set_matrix(val)?;
         let levels: Vec<Refill> = out
@@ -330,6 +358,59 @@ impl CudaExec {
         }
         self.mg.done += 1;
         Ok(true)
+    }
+
+    /// A full setup in stages (D498 stage C, [`Plan::staged_on`]): the
+    /// structure on the host from the downloaded matrix, the values by the
+    /// refresh entries on the device; the plan's arrays stay for the
+    /// refreshes. With the refresh on the host, the same on the host
+    /// ([`refresh::staged`], the same bits).
+    fn staged_setup(
+        &mut self,
+        val: Buf,
+        seed: Seed,
+        symmetric: bool,
+        plan: &mut Option<Plan>,
+    ) -> Result<()> {
+        let host = self.download(val)?;
+        self.be.set_matrix(&host)?;
+        let a = host_csr(&self.be, &host)?;
+        let a = if symmetric { a.symmetric_part() } else { a };
+        if self.mg.on_host {
+            let (h, _) = refresh::staged(a, &seed, plan)?;
+            self.be.amg_load(&h)?;
+            self.hold(plan);
+            return Ok(());
+        }
+        let slot = self.be.active_slot();
+        self.mg.slots.remove(&slot);
+        self.mg.new = Store::default();
+        let fine = self.fine_slots(symmetric)?;
+        let (p, dp, out) = Plan::staged_on(self, a, &seed, &fine, plan.as_ref())?;
+        let mut maps = Vec::new();
+        for m in p.sell_maps() {
+            maps.push([
+                self.mg_u32(&m[0])?,
+                self.mg_u32(&m[1])?,
+                self.mg_u32(&m[2])?,
+            ]);
+        }
+        let store = std::mem::take(&mut self.mg.new);
+        self.mg.slots.insert(
+            slot,
+            SlotPlan {
+                id: p.id(),
+                symmetric,
+                dp,
+                maps,
+                store,
+            },
+        );
+        let h = p.download(self, out)?;
+        self.be.amg_load(&h)?;
+        self.mg.installed.insert(slot, p.id());
+        *plan = Some(p);
+        Ok(())
     }
 
     /// After a setup on the host: the backend's hierarchy of the active
@@ -578,6 +659,10 @@ impl Exec for CudaExec {
         if self.refresh_on_device(val, Which::Aggregation(s, symmetric_part), plan)? {
             return Ok(());
         }
+        if self.mg.staged {
+            let seed = Seed::AggregationStaged(s.clone());
+            return self.staged_setup(val, seed, symmetric_part, plan);
+        }
         let host = self.download(val)?;
         self.be.set_matrix(&host)?;
         let a = host_csr(&self.be, &host)?;
@@ -611,6 +696,9 @@ impl Exec for CudaExec {
         };
         if self.refresh_on_device(val, Which::Reduction(s), plan)? {
             return Ok(());
+        }
+        if self.mg.staged {
+            return self.staged_setup(val, Seed::ReductionStaged(s.clone()), false, plan);
         }
         let host = self.download(val)?;
         self.be.set_matrix(&host)?;

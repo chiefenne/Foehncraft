@@ -239,6 +239,8 @@ struct MultigridSetups {
     seconds: f64,
     full: usize,
     refreshed: usize,
+    /// Per slot: the setups and their seconds (D498 stage C).
+    slots: Vec<super::MultigridSlot>,
 }
 
 impl MultigridSetups {
@@ -266,6 +268,24 @@ impl MultigridSetups {
             self.refreshed += 1;
         } else {
             self.full += 1;
+        }
+        let at = match self.slots.iter().position(|b| b.slot == self.slot) {
+            Some(at) => at,
+            None => {
+                self.slots.push(super::MultigridSlot {
+                    slot: self.slot,
+                    ..Default::default()
+                });
+                self.slots.len() - 1
+            }
+        };
+        let b = &mut self.slots[at];
+        if refreshed {
+            b.refreshed += 1;
+            b.refresh_seconds += seconds;
+        } else {
+            b.full += 1;
+            b.full_seconds += seconds;
         }
     }
 }
@@ -3006,6 +3026,9 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
     }
 
     fn amg_setup(&mut self, val: Buf, s: &AmgSettings) -> Result<()> {
+        // the work queued before is not the setup's (on a GPU the first
+        // read of the setup would wait for it and book it here)
+        self.x.sync()?;
         let t = std::time::Instant::now();
         let plan = self.multigrid.plan();
         let r = self.x.amg_setup(val, s, false, plan);
@@ -3021,6 +3044,9 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         symmetric_part: bool,
     ) -> Result<()> {
         self.amg_select(slot)?;
+        // the work queued before is not the setup's (on a GPU the first
+        // read of the setup would wait for it and book it here)
+        self.x.sync()?;
         let t = std::time::Instant::now();
         let plan = self.multigrid.plan();
         let r = self.x.amg_setup(val, s, symmetric_part, plan);
@@ -3035,6 +3061,9 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
 
     fn reduction_setup_slot(&mut self, slot: usize, val: Buf, s: &ReductionSettings) -> Result<()> {
         self.amg_select(slot)?;
+        // the work queued before is not the setup's (on a GPU the first
+        // read of the setup would wait for it and book it here)
+        self.x.sync()?;
         let t = std::time::Instant::now();
         let plan = self.multigrid.plan();
         let r = self.x.reduction_setup(val, s, plan);
@@ -3048,6 +3077,12 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
 
     fn multigrid_setup_seconds(&self) -> f64 {
         self.multigrid.seconds
+    }
+
+    fn multigrid_slots(&self) -> Vec<super::MultigridSlot> {
+        let mut v = self.multigrid.slots.clone();
+        v.sort_by_key(|b| b.slot);
+        v
     }
 
     fn multigrid_setup_counts(&self) -> (usize, usize, usize) {
@@ -3065,11 +3100,13 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         let plans = self.multigrid.plans.iter().enumerate();
         plans
             .filter_map(|(slot, p)| {
-                let (seed, matrix) = p.as_ref()?.seed();
+                let p = p.as_ref()?;
+                let (seed, matrix) = p.seed();
                 Some(SlotSeed {
                     slot,
                     seed,
                     matrix: matrix.clone(),
+                    partials: p.partials().to_vec(),
                 })
             })
             .collect()
@@ -3085,7 +3122,11 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             if plans.len() <= s.slot {
                 plans.resize_with(s.slot + 1, || None);
             }
-            plans[s.slot] = Some(Plan::from_seed(&s.seed, s.matrix.clone())?);
+            plans[s.slot] = Some(Plan::from_seed_with(
+                &s.seed,
+                s.matrix.clone(),
+                &s.partials,
+            )?);
         }
         Ok(())
     }

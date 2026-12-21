@@ -321,6 +321,75 @@ impl Csr {
         }
     }
 
+    /// The pattern of `self.matmul(b)` without its values (stage C of the
+    /// GPU multigrid setup plan, D498: the device computes the values on
+    /// it). The values of `self` and `b` are not read; either may be a
+    /// pattern.
+    pub fn matmul_pattern(&self, b: &Csr) -> Csr {
+        assert_eq!(self.n_cols, b.n_rows, "matmul_pattern: inner dimensions");
+        let mut out = Csr::build_rows(
+            self.n_rows,
+            b.n_cols,
+            || (vec![false; b.n_cols], Vec::<u32>::new()),
+            |(seen, cols), i, col, _| {
+                for &k in &self.col[self.row_ptr[i]..self.row_ptr[i + 1]] {
+                    let k = k as usize;
+                    for &j in &b.col[b.row_ptr[k]..b.row_ptr[k + 1]] {
+                        if !seen[j as usize] {
+                            seen[j as usize] = true;
+                            cols.push(j);
+                        }
+                    }
+                }
+                for &j in cols.iter() {
+                    seen[j as usize] = false;
+                }
+                cols.sort_unstable();
+                col.extend_from_slice(cols);
+                cols.clear();
+            },
+        );
+        out.val = Vec::new();
+        out
+    }
+
+    /// The pattern of the transpose and, for each of its entries, the
+    /// index of the entry of `self` it came from (as
+    /// [`Csr::transpose_with_map`], without values).
+    pub fn transpose_pattern_with_map(&self) -> (Csr, Vec<u32>) {
+        let mut count = vec![0usize; self.n_cols + 1];
+        for &c in &self.col {
+            count[c as usize + 1] += 1;
+        }
+        for i in 0..self.n_cols {
+            count[i + 1] += count[i];
+        }
+        let row_ptr = count.clone();
+        let mut next = count;
+        let mut col = vec![0u32; self.nnz()];
+        let mut map = vec![0u32; self.nnz()];
+        for i in 0..self.n_rows {
+            let lo = self.row_ptr[i];
+            for (k, &c) in self.col[lo..self.row_ptr[i + 1]].iter().enumerate() {
+                let c = c as usize;
+                let t = next[c];
+                col[t] = i as u32;
+                map[t] = (lo + k) as u32;
+                next[c] += 1;
+            }
+        }
+        (
+            Csr {
+                n_rows: self.n_cols,
+                n_cols: self.n_rows,
+                row_ptr,
+                col,
+                val: Vec::new(),
+            },
+            map,
+        )
+    }
+
     /// The transpose (as [`Csr::transpose`]) and, for each of its entries,
     /// the index of the entry of `self` it came from.
     pub fn transpose_with_map(&self) -> (Csr, Vec<u32>) {

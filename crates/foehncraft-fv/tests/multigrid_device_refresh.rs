@@ -264,3 +264,73 @@ fn product_entry_is_the_host_product() {
     }
     assert!(terms > 0);
 }
+
+/// The full setup in stages (D498 stage C) as a GPU executor runs it
+/// ([`refresh::Plan::staged_on`] with the product entry of a GPU, then
+/// refreshes from the slots of the assembly) gives bitwise the hierarchy of
+/// the same steps on the host ([`refresh::staged`]), for smoothed
+/// aggregation (of the matrix and of its symmetric part) and the reduction
+/// multigrid.
+#[test]
+fn staged_setup_on_a_device_is_the_host_one() {
+    use foehncraft_fv::amg::Seed;
+    let (d, val) = assembled(Kind::Poly, 2, 0.0);
+    let (dc, valc) = assembled(Kind::Poly, 2, 20.0);
+    for (name, d, val, seed, sym) in [
+        (
+            "smoothed",
+            &d,
+            &val,
+            Seed::AggregationStaged(AmgSettings::default()),
+            false,
+        ),
+        (
+            "smoothed, symmetric part",
+            &dc,
+            &valc,
+            Seed::AggregationStaged(AmgSettings::default()),
+            true,
+        ),
+        (
+            "reduction",
+            &dc,
+            &valc,
+            Seed::ReductionStaged(ReductionSettings::default()),
+            false,
+        ),
+    ] {
+        let fine = |v: &[f64]| {
+            let a = d.matrix_csr(v);
+            if sym { a.symmetric_part() } else { a }
+        };
+        // the host
+        let mut plan = None;
+        let (host_full, refreshed) = refresh::staged(fine(val), &seed, &mut plan).unwrap();
+        assert!(!refreshed, "{name}: full setup");
+        let new = changed(d, val);
+        let (host_new, refreshed) = refresh::staged(fine(&new), &seed, &mut plan).unwrap();
+        assert!(refreshed, "{name}: refresh");
+        // the device
+        let mut gpu = AsGpu::default();
+        let slots = FineSlots::new(d, sym).unwrap();
+        let (mut p, mut dp, out) =
+            refresh::Plan::staged_on(&mut gpu, fine(val), &seed, &slots, None).unwrap();
+        let got = p.download(&mut gpu, out).unwrap();
+        same_hierarchy(&got, &host_full, &format!("{name}: full setup"));
+        let src = gpu.mg_f64(&new).unwrap();
+        let (out, rebuilt) = p
+            .refresh_or_rebuild(&mut gpu, &mut dp, src)
+            .unwrap()
+            .unwrap_or_else(|| panic!("{name}: the device refreshes"));
+        assert!(!rebuilt, "{name}: no partial rebuild");
+        let got = p.download(&mut gpu, out).unwrap();
+        same_hierarchy(&got, &host_new, &format!("{name}: refresh"));
+        // the matrix of the full setup: a full setup is due
+        let src = gpu.mg_f64(val).unwrap();
+        assert!(
+            p.refresh_or_rebuild(&mut gpu, &mut dp, src)
+                .unwrap()
+                .is_none()
+        );
+    }
+}
