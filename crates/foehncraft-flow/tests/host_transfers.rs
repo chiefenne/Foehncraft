@@ -222,7 +222,10 @@ fn energy_assembly_stays_on_the_device() {
 /// A transient case of the examples with text replaced, run for `steps`
 /// time steps.
 fn stepped(file: &str, edits: &[(&str, &str)], steps: usize) -> FlowCase {
-    let mut text = std::fs::read_to_string(cases().join(file)).unwrap();
+    // A Windows checkout has CRLF line ends; the edits are written with \n.
+    let mut text = std::fs::read_to_string(cases().join(file))
+        .unwrap()
+        .replace("\r\n", "\n");
     for (old, new) in edits {
         assert!(text.contains(old), "{file}: no `{old}`");
         text = text.replace(old, new);
