@@ -240,7 +240,11 @@ fn piston_work_is_the_change_of_internal_energy() {
     assert!(run.relative.abs() < 1e-8, "run balance {}", run.relative);
     let row = |n: &str| run.rows.iter().find(|r| r.name == n).unwrap().value;
     let u = row("enthalpy") + row("pressure, −p₀ V");
-    assert!((u / run.e_work - 1.0).abs() < 1e-6, "ΔU {u} J, work {} J", run.e_work);
+    assert!(
+        (u / run.e_work - 1.0).abs() < 1e-6,
+        "ΔU {u} J, work {} J",
+        run.e_work
+    );
     // every step
     let last = &b.first_law[0];
     assert!(last.internal_energy, "the last step has no table of U");

@@ -3124,6 +3124,7 @@
     "the closed-volume piston (variable density, stage 7c) neither restarts nor runs on ranks: the variable density has no restart yet",
     "turbulence models and passive scalars run on the moving mesh but are not checked against a reference; the GPU backend has a Colab check (tools/notebooks/motion_colab.ipynb) that has not been run on a GPU yet",
     "the cooled piston has no reference data (no heat-transfer correlation compared yet)",
+    "the work of p₀ on the moving walls (first law of the internal energy, PR 453) is booked for a closed volume of the low-Mach form on one rank; on ranks the summary keeps the enthalpy form with V dp₀/dt inside the heat sources, and an open domain on a deforming mesh carries the work of p₀ in the enthalpy of its open boundaries (no wall row)",
     "walls that accelerate: a volume-of-fluid case and a two-fluid case keep the zero normal pressure gradient at such a wall (their pressure force is built another way, D293, D352); the centripetal part at a curved wall that turns in its own surface is not included; the Gauss pressure gradient extrapolates the wall pressure with the cell gradient and has no such row",
     "over a closed cycle of the piston box (one revolution, 200 steps, 12 layers) the kinetic-energy book reports BAL003 at 1.3 % of the small net work (-1.3e-6 J; 0.8 % with half the time step, 0.5 % with twice the layers)"
    ],
