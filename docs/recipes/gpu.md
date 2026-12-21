@@ -562,8 +562,9 @@ cargo test --release -p foehncraft-flow --test flow2 host_transfers
 ```
 
 counts the copies of the two-way jet (`spray_two_way`, 20 steps): below
-150 cell fields per step over all files, below 60 from the spray module
-(about 470 before). The spray models of the sweep as a dry run:
+150 cell fields per step over all files (about 470 before; 100 measured),
+below 60 from the spray module (38 measured). The spray models of the
+sweep as a dry run:
 
 ```
 python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only sprays
