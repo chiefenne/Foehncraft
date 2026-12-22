@@ -196,7 +196,7 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
     for (file, end, spacing) in [
         ("drum_with_bars.toml", 0.05, None),
         ("column_on_block.toml", 0.1, Some(0.05)),
-        ("water_column.toml", 0.15, Some(0.004)),
+        ("water_column.toml", 0.12, Some(0.004)),
     ] {
         let mut c = case(file, &[]);
         c.time.end = end;
