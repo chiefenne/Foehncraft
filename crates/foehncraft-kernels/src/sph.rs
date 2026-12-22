@@ -158,8 +158,8 @@ pub struct View<'a, R> {
     pub wn: &'a [[R; 4]],
     /// Wall: acceleration.
     pub wa: &'a [[R; 4]],
-    /// List ranges: liquid neighbours of i in ptr[2i]..ptr[2i+1], wall
-    /// neighbours in ptr[2i+1]..ptr[2i+2].
+    /// List ranges: liquid neighbours of i in `ptr[2i]..ptr[2i+1]`,
+    /// wall neighbours in `ptr[2i+1]..ptr[2i+2]`.
     pub ptr: &'a [u32],
     /// Packed neighbours.
     pub list: &'a [u32],
