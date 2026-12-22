@@ -31,7 +31,11 @@ and runs the reacting cases on the CPU and on the GPU
 (`tools/check/gpu_same.py`): every cell field of the two runs must agree to
 `FIELD_LIMIT` of its range. The flow of a GPU keeps its block sums, so the
 runs agree to rounding, not bit for bit; a flame front amplifies rounding,
-so the flames have a band of their own.
+so the flames have a band of their own. Some fields of the all-speed cases
+are dominated by rounding (the heat release of a vessel at equilibrium, the
+chemical time of cells that hardly react): for those cases a second CPU run
+with a start temperature changed by 1e-13 measures that scatter, and a field
+beyond the band passes only within `NOISE_FACTOR` times its own scatter.
 
 One line per step: PASS or FAIL and the numbers that matter. The whole
 output of a step is kept in target/chemistry-gpu-check/NN-step.log. The
@@ -68,19 +72,25 @@ FIELD_LIMIT = 1e-3
 # moves by a fraction of a cell, which is a large difference in the cells
 # of the front (a 1-bit change of the start of a CPU run moves it as much)
 FLAME_LIMIT = 5e-2
+# a field beyond its band passes within this factor of the difference that
+# two CPU runs show in the same field (as in gpu_sweep.py)
+NOISE_FACTOR = 5.0
 
-# (case, what, settings for both runs, band of the fields): the cases that
-# were refused on a GPU before G7
+# (case, what, settings for both runs, band of the fields, the setting of the
+# second CPU run that measures the scatter): the cases that were refused on a
+# GPU before G7
 GPU_CASES = (
-    ("hydrogen_closed_vessel", "all-speed: closed hydrogen vessel", (), FIELD_LIMIT),
+    ("hydrogen_closed_vessel", "all-speed: closed hydrogen vessel", (), FIELD_LIMIT,
+     "energy.initial=1000.0000000001"),
+    # (11 iterations, two renewals of the reactors: by 31 iterations the
+    # scatter of the CPU alone is as large as the fields)
     ("supersonic_hydrogen_burrows_kurkov", "all-speed: supersonic H2 combustor, PaSR",
-     ("--timing", "solver.max_iterations=300"), FIELD_LIMIT),
+     ("--timing", "solver.max_iterations=11"), FIELD_LIMIT, "constants.t_air=1270.0000000001"),
     ("flame_hydrogen_air_phi04_konnov", "balanced: planar H2 flame",
-     ("--timing", "time.steps=300"), FLAME_LIMIT),
+     ("--timing", "time.steps=300"), FLAME_LIMIT, None),
     ("flashback_hydrogen_tube_konnov", "balanced: H2 flame in a cold tube",
-     ("--timing", "time.steps=40"), FLAME_LIMIT),
+     ("--timing", "time.steps=40"), FLAME_LIMIT, None),
 )
-
 
 def run(command):
     start = time.time()
@@ -154,7 +164,47 @@ def reaches_device(status, out, err):
     return True, "case accepted; the device says: " + text[:70]
 
 
-def on_device(case, folder, backend, settings, limit):
+def scatter(case, folder, settings, perturb):
+    """The fields of a second CPU run, its start changed by `perturb`."""
+    command = [FOEHN, "flow", f"{CASES}/{case}.toml", "--out", str(WORK / folder / "scatter"), "--backend", "cpu",
+               "--ranks", "1", "--set", "output.vtkhdf=true"]
+    for change in [w for w in settings if w != "--timing"] + [perturb]:
+        command += ["--set", change]
+    status, out, err, _ = run(command)
+    (WORK / folder / "scatter.log").write_text("$ " + " ".join(command) + f"\n[exit {status}]\n{out}\n{err}\n")
+
+
+def by_field(case, folder, backend, settings, limit, perturb):
+    """(passed, note): every cell field within the band, or within
+    `NOISE_FACTOR` times the difference of two CPU runs in that field."""
+    sys.path.insert(0, str(REPO))  # (run as a script: the repository is not on the path)
+    from tools.check.gpu_same import SWITCHES, fields, scale_of
+
+    scatter(case, folder, settings, perturb)
+    a, b, c = (fields(WORK / folder / name) for name in ("cpu", backend, "scatter"))
+    beyond, noisy = [], []
+    largest = 0.0
+    for k, va in a.items():
+        if k in SWITCHES:
+            continue
+        d, n = (float(abs(va - x[k]).max()) / scale_of(k, va, a) for x in (b, c))
+        if d <= limit:
+            largest = max(largest, d)
+        elif d <= NOISE_FACTOR * n:
+            noisy.append((d, n, k))
+        else:
+            beyond.append((d, n, k))
+    if beyond:
+        d, n, k = max(beyond)
+        return False, f"{len(beyond)} fields beyond band and scatter, {k} {d:.0e} (two CPU runs {n:.0e})"
+    note = f"{len(a) - len(noisy)} fields within {largest:.0e} (band {limit:.0e})"
+    if noisy:
+        d, n, k = max(noisy)
+        note += f", {len(noisy)} at the CPU's own scatter ({k} {d:.0e}, two CPU runs {n:.0e})"
+    return True, note
+
+
+def on_device(case, folder, backend, settings, limit, perturb=None):
     """A step that runs a case on the CPU and on `backend` (`gpu_same`)."""
     command = [sys.executable, "-m", "tools.check.gpu_same", FOEHN, f"{CASES}/{case}.toml", str(WORK / folder),
                backend] + list(settings)
@@ -169,11 +219,14 @@ def on_device(case, folder, backend, settings, limit):
         d = float(re.search(r"largest difference (\S+) of the range", note).group(1))
         field = re.search(r"of the range \(([^)]*)\)", note).group(1)
         cpu, dev = re.search(r"cpu (\S+) s, \w+ (\S+) s", note).groups()
-        what = f"fields {d:.0e} of the range ({field}), band {limit:.0e}; {cpu} s / {dev} s"
+        times = f"; {cpu} s / {dev} s"
         if backend == "cpu":
             # the judge against itself: the same binary on the same device
-            return d == 0.0, what
-        return d <= limit, what
+            return d == 0.0, f"largest difference {d:.0e} (itself: must be 0){times}"
+        if perturb:
+            passed, what = by_field(case, folder, backend, settings, limit, perturb)
+            return passed, what + times
+        return d <= limit, f"fields {d:.0e} of the range ({field}), band {limit:.0e}{times}"
 
     return command, judge
 
@@ -229,8 +282,8 @@ def gpu_main(profile):
     step("example chemistry_gpu: CPU = GPU bitwise",
          ["cargo", "run", "--locked", "--profile", profile, "-p", "foehncraft-cuda", "--features", "cuda",
           "--example", "chemistry_gpu"], example_rows)
-    for case, what, settings, limit in GPU_CASES:
-        step(f"CPU vs GPU: {what}", *on_device(case, f"gpu/{case}", "cuda", settings, limit))
+    for case, what, settings, limit, perturb in GPU_CASES:
+        step(f"CPU vs GPU: {what}", *on_device(case, f"gpu/{case}", "cuda", settings, limit, perturb))
 
 
 def main():
@@ -262,15 +315,15 @@ def main():
         step("case checks: all-speed species",
              ["cargo", "test", "--locked", "--profile", profile, "-p", "foehncraft-flow", "--test", "flow", "--",
               "compressible::species_settings_are_checked"], tests(1))
-        for case, what, _, _ in GPU_CASES:
+        for case, what, *_ in GPU_CASES:
             step(f"accepted on cuda: {what}", [FOEHN, "--json", "flow", f"{CASES}/{case}.toml", "--out",
                                                str(WORK / "accepted" / case), "--backend", "cuda",
                                                "--set", "time.steps=1"] if "flame" in case or "vessel" in case else
                  [FOEHN, "--json", "flow", f"{CASES}/{case}.toml", "--out", str(WORK / "accepted" / case),
                   "--backend", "cuda", "--set", "solver.max_iterations=1"], reaches_device)
-        case, what, settings, limit = GPU_CASES[0]
+        case, what, settings, limit, _ = GPU_CASES[0]
         step(f"self check of the GPU judge: {what}", *on_device(case, f"self/{case}", "cpu", settings, limit))
-        case, what, _, limit = GPU_CASES[2]
+        case, what, _, limit, _ = GPU_CASES[2]
         step(f"self check of the GPU judge: {what}",
              *on_device(case, f"self/{case}", "cpu", ("--timing", "time.steps=40"), limit))
         step("case sets", [sys.executable, "-m", "tools.check.ci_cases", "--check"],
