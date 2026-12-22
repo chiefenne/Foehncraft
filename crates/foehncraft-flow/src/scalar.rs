@@ -49,6 +49,7 @@ use crate::device::{
 };
 use crate::diag::{self, Diagnostic};
 use crate::expr::{self, Env, Scalar, Value, Vars};
+use crate::hostloop;
 use crate::limiter::{EpsilonScaling, LimiterFunction};
 use anyhow::{Context as _, Result};
 use foehncraft_core::exact::ExactSumIter as _;
@@ -4558,6 +4559,28 @@ impl Scalars {
         Some((e.mat_cell.clone(), e.regions.clone(), k))
     }
 
+    /// The conductivity of the cells `cells` at their temperatures in `t`
+    /// (of all cells), zero for the others; `None` without the energy
+    /// equation.
+    pub(crate) fn energy_conductivity_at(&self, cells: &[u32], t: &[f64]) -> Option<Vec<f64>> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        let mut k = vec![0.0; t.len()];
+        for &c in cells {
+            let c = c as usize;
+            k[c] = e.mats[e.mat_cell[c] as usize].k.at(t[c]);
+        }
+        Some(k)
+    }
+
+    /// Whether the heat source of the energy equation reads the velocity
+    /// gradient and the viscosity of the flow (Φ of `viscous_heating`).
+    pub(crate) fn energy_heats_viscously(&self) -> bool {
+        self.fields
+            .iter()
+            .filter_map(|f| f.energy.as_deref())
+            .any(|e| e.viscous_heating)
+    }
+
     /// Sets or clears the latent heat of the phase change of a
     /// volume-of-fluid case (MP2): per interface cell (cell, Q + G T_sat,
     /// G) in W and W/K.
@@ -6732,17 +6755,15 @@ fn refresh_energy(
     if let Some(pm) = e.porous.as_deref_mut() {
         pm.set_flow(&m, &tv);
     }
-    let mut tf: Vec<f64> = (0..nf)
-        .map(|f| {
-            let o = e.owner[f] as usize;
-            if f < ni {
-                let w = e.weight[f];
-                w * tv[o] + (1.0 - w) * tv[e.neighbour[f] as usize]
-            } else {
-                a_old[f - ni] * tv[o] + b_old[f - ni]
-            }
-        })
-        .collect();
+    let mut tf = hostloop::map(dev, nf, |f| {
+        let o = e.owner[f] as usize;
+        if f < ni {
+            let w = e.weight[f];
+            w * tv[o] + (1.0 - w) * tv[e.neighbour[f] as usize]
+        } else {
+            a_old[f - ni] * tv[o] + b_old[f - ni]
+        }
+    });
     // an outlet face from the present flux and T only, not the condition
     // of the last refresh (a restart does not store it, D93)
     for (fb, back) in &e.outflow {
@@ -6762,14 +6783,23 @@ fn refresh_energy(
     let at = |m: &crate::energy::Material, c: &crate::materials::Curve, x: f64| {
         c.at(if dep { x } else { m.t_ref })
     };
-    e.cp_cell = (0..nc)
-        .map(|c| {
-            let m = &mats[mc(c) as usize];
-            at(m, &m.cp, tv[c])
-        })
-        .collect();
-    let mut cp_face = Vec::with_capacity(nf);
-    let mut k_face = Vec::with_capacity(nf);
+    e.cp_cell = hostloop::map(dev, nc, |c| {
+        let m = &mats[mc(c) as usize];
+        at(m, &m.cp, tv[c])
+    });
+    // c_p and k inside the regions; the loop below sets k on the faces
+    // between two of them and in orthotropic solids
+    let of_owner = hostloop::map(dev, nf, |f| {
+        let m = &mats[mc(e.owner[f] as usize) as usize];
+        let series = f < ni && mc(e.neighbour[f] as usize) != mc(e.owner[f] as usize);
+        let k = if series || (!e.normals.is_empty() && m.aniso.is_some()) {
+            0.0
+        } else {
+            at(m, &m.k, tf[f])
+        };
+        (at(m, &m.cp, tf[f]), k)
+    });
+    let (cp_face, mut k_face): (Vec<f64>, Vec<f64>) = of_owner.into_iter().unzip();
     let mut iface_g = vec![0.0; e.iface.as_ref().map_or(0, |(w, _)| w.faces.len())];
     let tt = |m: &crate::energy::Material, x: f64| if dep { x } else { m.t_ref };
     let aniso = !e.normals.is_empty();
@@ -6790,7 +6820,6 @@ fn refresh_energy(
     for f in 0..nf {
         let o = e.owner[f] as usize;
         let mo = &mats[mc(o) as usize];
-        cp_face.push(at(mo, &mo.cp, tf[f]));
         if f < ni && mc(e.neighbour[f] as usize) != mc(o) {
             // two regions: the series of the two half cells and the
             // contact resistance (D157 §9.1), δ_P/(δ_P+δ_N) = 1 − w
@@ -6838,7 +6867,7 @@ fn refresh_energy(
                 }
                 _ => {}
             }
-            k_face.push(dn / (r_p + rc + r_n));
+            k_face[f] = dn / (r_p + rc + r_n);
             let fa = &mut cd.faces[slot];
             fa.r_p = r_p;
             fa.r_c = rc;
@@ -6851,7 +6880,7 @@ fn refresh_energy(
             let nrm = e.normals[f];
             let t = tt(mo, tf[f]);
             let kn = mo.k_normal(t, nrm);
-            k_face.push(kn);
+            k_face[f] = kn;
             let k = mo.tensor(t);
             let sv = e.areas[f];
             let mut tv3 = [0.0; 3];
@@ -6865,8 +6894,6 @@ fn refresh_energy(
                 w: if f < ni { e.weight[f] } else { 1.0 },
                 t: tv3,
             });
-        } else {
-            k_face.push(at(mo, &mo.k, tf[f]));
         }
     }
     if let Some(cd) = e.cond.as_mut() {
@@ -6988,8 +7015,8 @@ fn refresh_energy(
         }
         dev.copy(gamma0, gamma)?;
     } else {
-        dev.upload(gamma, kf)?;
         dev.upload(gamma0, kf)?;
+        dev.copy(gamma0, gamma)?;
         e.kept.gamma0.clear();
     }
     // μ(T) for the next momentum solve (the laminar viscosity of a
@@ -7010,20 +7037,21 @@ fn refresh_energy(
             };
             if single {
                 let mu = e.mats[0].mu.as_ref().expect("checked");
-                v = tf.iter().map(|&x| mu.at(x)).collect();
+                v = hostloop::map(dev, nf, |f| mu.at(tf[f]));
             } else {
                 let mc = |c: usize| e.mat_cell.get(c).copied().unwrap_or(0);
-                for f in 0..nf {
+                v = hostloop::map(dev, nf, |f| {
                     let o = mc(e.owner[f] as usize) as usize;
                     let m = if e.mats[o].fluid || f >= ni {
                         o
                     } else {
                         mc(e.neighbour[f] as usize) as usize
                     };
-                    if let Some(mu) = &e.mats[m].mu {
-                        v[f] = mu.at(tf[f]);
+                    match &e.mats[m].mu {
+                        Some(mu) => mu.at(tf[f]),
+                        None => v[f],
                     }
-                }
+                });
             }
             dev.upload(b, &v)?;
             e.mu_face = Some(v);
@@ -7209,7 +7237,7 @@ fn refresh_energy(
                 Some(mx) if mx.y.first().is_some_and(|y| y.len() > c) => mx.cell_old(k, c, x),
                 _ => hc(c, x),
             };
-            let hv: Vec<f64> = (0..tv.len()).map(|c| hc(c, tv[c])).collect();
+            let hv = hostloop::map(dev, tv.len(), |c| hc(c, tv[c]));
             for f in 0..nf {
                 let o = e.owner[f] as usize;
                 let mf = m[f];
@@ -7580,13 +7608,15 @@ fn convection_faces(
     if e.radiation_walls.is_empty() && !e.conds.iter().any(|c| matches!(c, ECond::Convection(..))) {
         return Ok(());
     }
-    let g = dev.download(gamma)?;
+    let ni = e.neighbour.len();
+    // the conductivity of the boundary faces alone (D498 stage D)
+    let faces: Vec<u32> = (ni..e.owner.len()).map(|f| f as u32).collect();
+    let g = dev.gather(gamma, &faces)?;
     let mut a = dev.download(bc_a)?;
     let mut b = dev.download(bc_b)?;
-    let ni = e.neighbour.len();
     for (fb, c) in e.conds.iter().enumerate() {
         if let ECond::Convection(h, ta) = c {
-            let kd = g[ni + fb] / e.dn[fb];
+            let kd = g[fb] / e.dn[fb];
             let h = h.at(xf[fb], t);
             a[fb] = kd / (kd + h);
             b[fb] = h * ta.at(xf[fb], t) / (kd + h);
@@ -7597,7 +7627,7 @@ fn convection_faces(
     // wall's own condition q_wall: adiabatic 0, a flux q₀, a convection
     // condition h (T_amb − T_b)
     for &(fb, h_r, c, _) in &e.radiation_walls {
-        let kd = g[ni + fb] / e.dn[fb];
+        let kd = g[fb] / e.dn[fb];
         let (h, s) = match &e.conds[fb] {
             ECond::Temperature(_) => continue,
             ECond::Zero => (0.0, 0.0),

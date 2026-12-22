@@ -38,6 +38,30 @@ pub unsafe fn block_dot<T: Real>(blk: usize, a: &[T], b: &[T]) -> T {
     s
 }
 
+/// Sums of |a\[i\] − b\[i\]| and of |a\[i\]| over block `blk`.
+///
+/// # Safety
+/// `blk * BLOCK < a.len() == b.len()`.
+#[inline(always)]
+pub unsafe fn block_change(blk: usize, a: &[f64], b: &[f64]) -> (f64, f64) {
+    let lo = blk * BLOCK;
+    let hi = if lo + BLOCK < a.len() {
+        lo + BLOCK
+    } else {
+        a.len()
+    };
+    let (mut num, mut den) = (0.0, 0.0);
+    let mut i = lo;
+    while i < hi {
+        // SAFETY: i < a.len() == b.len().
+        let (x, y) = unsafe { (ld(a, i), ld(b, i)) };
+        num += (x - y).abs();
+        den += x.abs();
+        i += 1;
+    }
+    (num, den)
+}
+
 /// Minimum and maximum of block `blk` of `a` (order-independent).
 ///
 /// # Safety

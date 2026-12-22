@@ -723,6 +723,147 @@ impl Entry for BlockMinMax {
     }
 }
 
+/// Arguments of [`BlockChange`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ChangeArgs {
+    /// The present values.
+    pub x: Raw<f64>,
+    /// The kept values (as long as `x`).
+    pub y: Raw<f64>,
+    /// Σ |x − y| per block of `foehncraft_core::repro::BLOCK`.
+    pub num: Raw<f64>,
+    /// Σ |x| per block.
+    pub den: Raw<f64>,
+}
+
+/// Σ |x − y| and Σ |x| per block: how far a matrix is from the one a
+/// multigrid hierarchy was built from (D498 stage D).
+pub struct BlockChange;
+impl Entry for BlockChange {
+    type Args = ChangeArgs;
+    const NAME: &'static str = "block_change";
+    #[inline(always)]
+    unsafe fn run(b: usize, a: &ChangeArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let (num, den) = blas::block_change(b, a.x.get(), a.y.get());
+            *a.num.out().add(b) = num;
+            *a.den.out().add(b) = den;
+        }
+    }
+}
+
+/// Arguments of [`PorousSink`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PorousSinkArgs {
+    /// The porous cells (distinct).
+    pub cells: Raw<u32>,
+    /// The region of each of them.
+    pub region: Raw<u32>,
+    /// Per region [`POROUS_TABLE`] values: K⁻¹ and F by rows, then 1 where
+    /// F is not zero (0: no |u| needed).
+    pub tensors: Raw<f64>,
+    /// The relative permeability per cell; empty: 1.
+    pub relative: Raw<f64>,
+    /// Cell volumes.
+    pub volume: Raw<f64>,
+    /// Density per cell.
+    pub rho: Raw<f64>,
+    /// Viscosity.
+    pub mu: f64,
+    /// The relaxation of the momentum rows.
+    pub alpha: f64,
+    /// The weight of the implicit level (D^s).
+    pub theta: f64,
+    /// Velocity.
+    pub u: Raw3,
+    /// The diagonal per component, added to.
+    pub diag: Raw3,
+    /// The right-hand side per component, added to.
+    pub rhs: Raw3,
+    /// D, D^s and D^C, updated with the smallest diagonal of the sink.
+    pub d: Raw<f64>,
+    /// D^s.
+    pub ds: Raw<f64>,
+    /// D^C.
+    pub dc: Raw<f64>,
+}
+
+/// Values per region in [`PorousSinkArgs::tensors`].
+pub const POROUS_TABLE: usize = 19;
+
+/// The Darcy–Forchheimer sink of the porous cell `k` on its momentum rows
+/// (D498 stage D): the diagonal of the sink tensor implicitly per
+/// component, the off-diagonal coupling of axes turned against the mesh
+/// deferred (its size |a_ij| on the diagonal and, with the current
+/// velocity, on the right-hand side, so that the row stays diagonally
+/// dominant; exact at convergence).
+pub struct PorousSink;
+impl Entry for PorousSink {
+    type Args = PorousSinkArgs;
+    const NAME: &'static str = "porous_sink";
+    #[inline(always)]
+    #[allow(clippy::needless_range_loop)]
+    unsafe fn run(k: usize, a: &PorousSinkArgs) {
+        // SAFETY: guaranteed by the caller: k < cells.len() == region.len(),
+        // every cell inside the cell arrays and listed once, every region
+        // inside the table.
+        unsafe {
+            let c = ld(a.cells.get(), k) as usize;
+            let t0 = ld(a.region.get(), k) as usize * POROUS_TABLE;
+            let t = a.tensors.get();
+            let v = ld(a.volume.get(), c);
+            let (u, diag, rhs) = (
+                [a.u.x, a.u.y, a.u.z],
+                [a.diag.x, a.diag.y, a.diag.z],
+                [a.rhs.x, a.rhs.y, a.rhs.z],
+            );
+            let uc = [u[0].read(c), u[1].read(c), u[2].read(c)];
+            let speed = if ld(t, t0 + 18) == 0.0 {
+                0.0
+            } else {
+                foehncraft_core::math::sqrt(uc[0] * uc[0] + uc[1] * uc[1] + uc[2] * uc[2])
+            };
+            let q = 0.5 * a.rho.read(c) * speed;
+            let kr = if a.relative.len == 0 {
+                1.0
+            } else {
+                a.relative.read(c)
+            };
+            let mut amin = f64::INFINITY;
+            for i in 0..3 {
+                let mut lag = 0.0;
+                let mut r = 0.0;
+                let mut aii = 0.0;
+                for j in 0..3 {
+                    let ij = t0 + 3 * i + j;
+                    let aij = (a.mu * ld(t, ij) / kr + q * ld(t, ij + 9)) * v;
+                    if j != i {
+                        lag += if aij < 0.0 { -aij } else { aij };
+                        r -= aij * uc[j];
+                    } else {
+                        aii = aij;
+                    }
+                }
+                let own = aii;
+                let aii = own + lag;
+                if aii < amin {
+                    amin = aii;
+                }
+                *diag[i].out().add(c) = diag[i].read(c) + aii / a.alpha;
+                r += (aii / a.alpha - own) * uc[i];
+                *rhs[i].out().add(c) = rhs[i].read(c) + r;
+            }
+            let add = amin / (a.alpha * v);
+            *a.d.out().add(c) = 1.0 / (1.0 / a.d.read(c) + add);
+            *a.dc.out().add(c) = 1.0 / (1.0 / a.dc.read(c) + add);
+            *a.ds.out().add(c) = 1.0 / (1.0 / a.ds.read(c) + add / a.theta);
+        }
+    }
+}
+
 /// Arguments of [`BoundaryConstants`].
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -5342,11 +5483,13 @@ send_sync!(
     TurbFaceArgs,
     WallFaceArgs,
     WallCellArgs,
-    FloorArgs
+    FloorArgs,
+    ChangeArgs,
+    PorousSinkArgs
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 112] = [
+pub const NAMES: [&str; 114] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -5366,6 +5509,8 @@ pub const NAMES: [&str; 112] = [
     BlockSumSq::NAME,
     BlockDot::NAME,
     BlockMinMax::NAME,
+    BlockChange::NAME,
+    PorousSink::NAME,
     BoundaryConstants::NAME,
     BoundaryValues::NAME,
     Gradient::NAME,
@@ -5758,6 +5903,86 @@ mod tests {
         assert_eq!(nu[1], 0.0);
     }
 
+    /// The porous sink (D498 stage D) of a cell with axes turned against
+    /// the mesh, by hand: the diagonal takes a_ii + Σ|a_ij|, the right-hand
+    /// side gives back what the present velocity does not feel, so the row
+    /// D u − b is A u without relaxation; the cells outside stay.
+    #[test]
+    fn porous_sink_of_a_turned_tensor() {
+        let r = |v: &[f64]| Raw::<f64>::new(v.as_ptr() as u64, v.len());
+        let w = |v: &mut [f64]| Raw::<f64>::new(v.as_mut_ptr() as u64, v.len());
+        let mut t = [0.0; POROUS_TABLE];
+        t[..9].copy_from_slice(&[4.0, -1.0, 0.0, -1.0, 4.0, 0.0, 0.0, 0.0, 8.0]);
+        t[9] = 2.0;
+        t[13] = 2.0;
+        t[17] = 2.0;
+        t[18] = 1.0;
+        let (cells, region) = ([1u32], [0u32]);
+        let (u, v, wz) = ([9.0, 3.0], [9.0, 4.0], [9.0, 0.0]);
+        let (vol, rho, rel) = ([1.0, 0.5], [1.0, 2.0], [1.0, 0.5]);
+        let mut diag = [[1.0; 2]; 3];
+        let mut rhs = [[0.0; 2]; 3];
+        let mut d = [[1.0; 2]; 3];
+        for relative in [Raw::EMPTY, r(&rel)] {
+            let kr = if relative.len == 0 { 1.0 } else { 0.5 };
+            diag = [[1.0; 2]; 3];
+            rhs = [[0.0; 2]; 3];
+            d = [[1.0; 2]; 3];
+            let [dx, dy, dz] = &mut diag;
+            let [rx, ry, rz] = &mut rhs;
+            let [d0, ds, dc] = &mut d;
+            let a = PorousSinkArgs {
+                cells: Raw::new(cells.as_ptr() as u64, 1),
+                region: Raw::new(region.as_ptr() as u64, 1),
+                tensors: r(&t),
+                relative,
+                volume: r(&vol),
+                rho: r(&rho),
+                mu: 1.0,
+                alpha: 1.0,
+                theta: 1.0,
+                u: Raw3 {
+                    x: r(&u),
+                    y: r(&v),
+                    z: r(&wz),
+                },
+                diag: Raw3 {
+                    x: w(dx),
+                    y: w(dy),
+                    z: w(dz),
+                },
+                rhs: Raw3 {
+                    x: w(rx),
+                    y: w(ry),
+                    z: w(rz),
+                },
+                d: w(d0),
+                ds: w(ds),
+                dc: w(dc),
+            };
+            // SAFETY: one listed cell, 1, of arrays of two cells.
+            unsafe { PorousSink::run(0, &a) };
+            // ½ρ|u| = 5, F = 2: the inertial part 10, by the volume ½
+            let aij = |i: usize, j: usize| {
+                let f = if i == j { 10.0 } else { 0.0 };
+                (t[3 * i + j] / kr + f) * 0.5
+            };
+            let uc = [3.0, 4.0, 0.0];
+            for i in 0..3 {
+                let sink: f64 = (0..3).map(|j| aij(i, j) * uc[j]).sum();
+                let row = (diag[i][1] - 1.0) * uc[i] - rhs[i][1];
+                assert!((row - sink).abs() < 1e-12, "{i}: {row} {sink}");
+                assert_eq!((diag[i][0], rhs[i][0], d[i][0]), (1.0, 0.0, 1.0));
+            }
+            // the smallest diagonal, that of x: a_xx + |a_xy|
+            let least = (aij(0, 0) + aij(0, 1).abs()).min(aij(2, 2));
+            for x in d {
+                assert!((x[1] - 1.0 / (1.0 + least / 0.5)).abs() < 1e-15);
+            }
+        }
+        assert!(diag[0][1] > 1.0 && rhs[0][1] != 0.0 && d[0][1] < 1.0);
+    }
+
     /// Every entry is in [`NAMES`]: the CUDA backend loads the entry
     /// points by these names, so an entry left out fails only when a GPU
     /// run launches it (D174's `blend_faces` was missing until LES6).
@@ -5860,7 +6085,18 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 112);
+        assert_eq!(NAMES.len(), 114);
+        // Σ|x − y| and Σ|x| per block (D498 stage D)
+        let (mut num, mut den) = ([0.0; 1], [0.0; 1]);
+        let a = ChangeArgs {
+            x: r(&[1.0, -2.0, 4.0]),
+            y: r(&[1.5, -2.0, 1.0]),
+            num: Raw::new(num.as_mut_ptr() as u64, 1),
+            den: Raw::new(den.as_mut_ptr() as u64, 1),
+        };
+        // SAFETY: one block of three values.
+        unsafe { BlockChange::run(0, &a) };
+        assert_eq!((num, den), ([3.5], [7.0]));
         // out[k] = src[map[k]] (GPU plan G1a)
         let src = [10.0, 11.0, 12.0, 13.0];
         let map = [3u32, 0, 2];

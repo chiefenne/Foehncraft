@@ -274,6 +274,41 @@ impl Exec for CpuExec {
         Some(o.ranks.comm.sum_exact(&acc))
     }
 
+    fn exact_change(&mut self, x: Raw<f64>, y: Raw<f64>) -> Option<(f64, f64)> {
+        let (xs, ys) = (self.host(x), self.host(y));
+        assert_eq!(xs.len(), ys.len(), "comparison of unequal lengths");
+        let chunk = |(a, b): (&[f64], &[f64])| {
+            let mut s = [ExactSum::new(), ExactSum::new()];
+            for (x, y) in a.iter().zip(b) {
+                s[0].add((x - y).abs());
+                s[1].add(x.abs());
+            }
+            s
+        };
+        let s = if self.serial || xs.len() <= EXACT_GRAIN {
+            chunk((xs, ys))
+        } else {
+            self.pool.install(|| {
+                xs.par_chunks(EXACT_GRAIN)
+                    .zip(ys.par_chunks(EXACT_GRAIN))
+                    .map(chunk)
+                    .reduce(
+                        || [ExactSum::new(), ExactSum::new()],
+                        |mut a, b| {
+                            a[0].merge(&b[0]);
+                            a[1].merge(&b[1]);
+                            a
+                        },
+                    )
+            })
+        };
+        Some((s[0].value(), s[1].value()))
+    }
+
+    fn on_host(&self, f: &mut (dyn FnMut() + Send)) {
+        self.pool.install(f)
+    }
+
     fn exact_min_max(&mut self, x: Raw<f64>) -> Option<(f64, f64)> {
         if let Some(o) = &self.ranks {
             // on ranks: the own entries, the extrema over all ranks

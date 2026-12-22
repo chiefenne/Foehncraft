@@ -609,6 +609,41 @@ must continue bit for bit, and with Nsight Systems installed (`nsys`) the
 heat pipe runs once under it for stage D (summary in
 `target/gpu-multigrid-staged-check/nsys/`, otherwise noted `SKIP`). It
 ends with `ALL N STEPS PASSED`; `--only WORDS` reruns chosen steps.
+
+<a id="gpu-heat-pipe-loops-check"></a>
+## 464. Check the host loops of a heat pipe on the GPU: before and after
+
+Since #464 a heat pipe (and any case with a porous wick, several regions
+or the coupled solver) copies less between host and GPU
+([gallery 464](../gallery/benchmarks.md#gpu-heat-pipe-loops)). Nothing
+changes in a case file, and the results are the same bit for bit. To see
+what a run of yours still copies, look at "Host transfers" in the run-time
+table or at `timings.host_transfers` in `flow.json`, by source file and
+line.
+
+The check, on a Linux machine with an NVIDIA GPU (on several GPUs pick one
+by its UUID):
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for every run
+python3 tools/check/gpu_heat_pipe_loops.py --gpu
+```
+
+Without a GPU of your own: open
+[`tools/notebooks/gpu_heat_pipe_loops_colab.ipynb`](https://colab.research.google.com/github/chiefenne/Foehncraft/blob/main/tools/notebooks/gpu_heat_pipe_loops_colab.ipynb)
+in Google Colab, choose a T4 runtime and run all cells.
+
+It builds the kernels (R10), this checkout and the commit before stage D,
+runs the kernel tests, then the laptop heat pipe for 60 iterations with
+both builds on the CPU and on the GPU: on each device the two must give the
+same files bit for bit. The "after" line prints ns per cell and iteration,
+the seconds of the whole run and the copies per iteration, before and
+after. On the GPU the heat pipe also runs to convergence with both builds
+(same outer iterations). `--no-cpu` leaves out the CPU runs, `--only
+WORDS` reruns chosen steps, `--reference REV` compares with another commit.
+It ends with `ALL N STEPS PASSED`.
+
 <a id="gpu-g9-check"></a>
 ## 444. Run a porous matrix of its own temperature or a turned periodic pair on the GPU
 
@@ -696,6 +731,11 @@ the CPU threads, no speed judged):
 ```
 python3 tools/check/gpu_radiation.py --cpu-only --no-sizes
 ```
+
+On Google Colab (a free T4 will do): open
+`tools/notebooks/radiation_coupled_colab.ipynb`, choose a GPU runtime and
+**Run all**. It runs the seven cases and then the two large meshes, which take
+hours; `SIZES = False` in its first code cell leaves them out.
 
 On a machine with an NVIDIA GPU:
 
