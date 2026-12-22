@@ -1,0 +1,82 @@
+# Rayleigh-Taylor instability in a periodic layer (volume of fluid, L3): a
+# heavy fluid above a light one, density ratio 3 (Atwood number 1/2).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/vof_rayleigh_taylor.toml
+#
+# The layer is 2 m wide and 1 m high (2D, 256 x 128 cells), its left and
+# right sides are a periodic pair: the plumes leave on one side and come back
+# on the other. The interface starts with four waves of 2 to 8 mm height,
+# whose phases put a plume across the pair. Gravity is 1 m/s^2, so that the
+# inviscid growth rate of the wave k is sqrt(A g k) = 1.77 1/s for one wave
+# per metre (Rayleigh 1883; Taylor 1950). The test
+# crates/foehncraft-flow/tests/vof.rs::rayleigh_taylor_growth_rate holds one
+# wave against the viscous growth rate.
+#
+# To stop and go on, give the restart file of the first part:
+#
+#   foehn flow examples/cases/flow/vof_rayleigh_taylor.toml --set time.steps=700 --out output/rt_a
+#   foehn flow examples/cases/flow/vof_rayleigh_taylor.toml \
+#       --set run.restart=output/rt_a/restart.h5 --out output/rt_b
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.0, 1.0, 0.01]
+cells = [256, 128, 1]
+
+[fluid]
+density = 1.0
+viscosity = 5e-4
+
+[gravity]
+vector = [0.0, -1.0, 0.0]
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "heavy"
+density = 3.0
+viscosity = 1.5e-3
+
+[[vof.phase]]
+name = "light"
+density = 1.0
+viscosity = 5e-4
+
+[[vof.region]]
+shape = "field"
+# (a ramp of one cell height instead of a step: the start waves are lower
+# than a cell)
+fraction = "min(1, max(0, 0.5 + 128 * (y - 0.5 - 0.008*cos(6.2831853*x) - 0.005*cos(9.424778*x + 1.0) - 0.004*sin(15.707963*x) - 0.002*cos(21.991149*x + 2.0))))"
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+log_every = 100
+
+[time]
+scheme = "bdf2"
+time_step = 2.5e-3
+steps = 1400
+
+[output]
+fields_every = 100
+
+[verification]
+require_convergence = false

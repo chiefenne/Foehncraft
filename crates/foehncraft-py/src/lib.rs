@@ -77,15 +77,15 @@ fn typed<T: tools::Tool>(input: T::Input, ctx: &mut Ctx<'_>) -> PyResult<String>
 /// in the returned slot; Ctrl-C stops the run the same way.
 fn callbacks(
     ctx: &mut Ctx<'static>,
-    observer: Option<PyObject>,
-    log: Option<PyObject>,
+    observer: Option<Py<PyAny>>,
+    log: Option<Py<PyAny>>,
 ) -> Arc<Mutex<Option<PyErr>>> {
     let failed: Arc<Mutex<Option<PyErr>>> = Arc::new(Mutex::new(None));
     if let Some(cb) = observer {
         let stop = ctx.interrupts.clone();
         let failed = failed.clone();
         ctx.observer = Some(Observer::new(move |row: &serde_json::Value| {
-            Python::with_gil(|py| {
+            Python::attach(|py| {
                 let text = row.to_string();
                 match cb.call1(py, (text,)).and_then(|r| r.is_truthy(py)) {
                     Ok(true) => stop.request_stop(StopSignal::Api),
@@ -105,7 +105,7 @@ fn callbacks(
     let lg_stop = ctx.interrupts.clone();
     let c = std::mem::replace(ctx, Ctx::new(BuildInfo::default()));
     *ctx = c.text(move |line: &str| {
-        Python::with_gil(|py| {
+        Python::attach(|py| {
             if let Some(cb) = &log
                 && let Err(e) = cb.call1(py, (line,))
             {
@@ -130,8 +130,8 @@ fn call(
     py: Python<'_>,
     id: &str,
     input: &str,
-    observer: Option<PyObject>,
-    log: Option<PyObject>,
+    observer: Option<Py<PyAny>>,
+    log: Option<Py<PyAny>>,
 ) -> PyResult<String> {
     let value: serde_json::Value = serde_json::from_str(input).map_err(|e| {
         FoehncraftError::new_err((
@@ -142,7 +142,7 @@ fn call(
     let mut c = ctx();
     let failed = callbacks(&mut c, observer, log);
     let id = id.to_string();
-    let r = py.allow_threads(move || tools::call(&id, value, &mut c));
+    let r = py.detach(move || tools::call(&id, value, &mut c));
     if let Some(e) = failed.lock().unwrap().take() {
         return Err(e);
     }
@@ -171,7 +171,7 @@ fn check(
         out,
         ..tools::case::FlowInput::new(path)
     };
-    py.allow_threads(|| typed::<tools::case::Check>(input, &mut ctx()))
+    py.detach(|| typed::<tools::case::Check>(input, &mut ctx()))
 }
 
 /// Runs a case file in this process (`flow.run`) and returns the result
@@ -190,8 +190,8 @@ fn run(
     path: PathBuf,
     sets: Vec<String>,
     out: Option<PathBuf>,
-    observer: Option<PyObject>,
-    log: Option<PyObject>,
+    observer: Option<Py<PyAny>>,
+    log: Option<Py<PyAny>>,
 ) -> PyResult<String> {
     let input = tools::case::FlowInput {
         set: sets,
@@ -200,7 +200,7 @@ fn run(
     };
     let mut c = ctx();
     let failed = callbacks(&mut c, observer, log);
-    let res = py.allow_threads(move || tools::run::<tools::flow::Run>(input, &mut c));
+    let res = py.detach(move || tools::run::<tools::flow::Run>(input, &mut c));
     if let Some(e) = failed.lock().unwrap().take() {
         return Err(e);
     }

@@ -500,3 +500,404 @@ fn phase_change_scriven() {
     eprintln!("scriven: worst deviation of R {:.2} %", 100.0 * w);
     assert!(w < 0.04, "bubble radius off the exact R by {w:.4}");
 }
+
+/// A drop of water in air under gravity and surface tension in a box of
+/// 8 mm, 32 × 32 cells; `sides` are the boundary tables of x.
+#[cfg(feature = "hdf5")]
+fn small_drop(centre: [f64; 2], sides: &str, more: &str) -> String {
+    format!(
+        r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.008, 0.008, 0.00025]
+cells = [32, 32, 1]
+[fluid]
+density = 1.205
+viscosity = 1.82e-5
+[vof]
+surface_tension = 0.07
+[[vof.phase]]
+name = "water"
+density = 998.2
+viscosity = 1.0e-3
+[[vof.phase]]
+name = "air"
+density = 1.205
+viscosity = 1.82e-5
+[[vof.region]]
+shape = "cylinder"
+centre = [{}, {}, 0.0]
+radius = 0.002
+{sides}
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[solver]
+algorithm = "piso"
+[solver.pressure]
+tolerance = 1e-12
+[output]
+fields_every = 0
+[verification]
+require_convergence = false
+{more}
+"#,
+        centre[0], centre[1]
+    )
+}
+
+#[cfg(feature = "hdf5")]
+const WALLS: &str = r#"
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+"#;
+
+/// The run `text` to step `steps` (from `restart`), and its restart file.
+#[cfg(feature = "hdf5")]
+fn to_step(
+    text: &str,
+    name: &str,
+    steps: usize,
+    restart: Option<&Path>,
+) -> (PathBuf, foehncraft_flow::restart::Restart) {
+    let mut c = FlowCase::from_toml(text, &cases()).unwrap();
+    c.time.as_mut().unwrap().steps = Some(steps);
+    c.run.restart = restart.map(Path::to_path_buf);
+    let dir = out(name);
+    run(&c, name, &dir, |_| {}).unwrap();
+    let file = dir.join("restart.h5");
+    let r = foehncraft_flow::restart::read(&file).unwrap();
+    (file, r)
+}
+
+/// A run stopped at half of its steps and continued from its restart file
+/// is the run without the stop, bit for bit: α, the density levels, the
+/// totals, the phase change, velocity, pressure and fluxes.
+#[cfg(feature = "hdf5")]
+#[test]
+fn restart_continues_bitwise() {
+    let gravity = "[gravity]\nvector = [0.0, -9.81, 0.0]\n";
+    let time =
+        |s: &str| format!("{gravity}[time]\nscheme = \"{s}\"\ntime_step = 1e-4\nsteps = 1\n");
+    let stefan = std::fs::read_to_string(cases().join("vof_stefan.toml"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace("fields_every = 100", "fields_every = 0");
+    let runs = [
+        ("bdf1", small_drop([0.004, 0.004], WALLS, &time("bdf1"))),
+        ("bdf2", small_drop([0.004, 0.004], WALLS, &time("bdf2"))),
+        ("stefan", stefan),
+    ];
+    for (name, text) in &runs {
+        let (_, whole) = to_step(text, &format!("rs_{name}_w"), 40, None);
+        let (file, _) = to_step(text, &format!("rs_{name}_a"), 20, None);
+        let (_, two) = to_step(text, &format!("rs_{name}_b"), 40, Some(&file));
+        assert!(whole.vof.is_some());
+        assert_eq!(whole.vof, two.vof, "{name}: the volume-of-fluid state");
+        assert_eq!(whole.state.p, two.state.p, "{name}: p");
+        assert_eq!(whole.state.u.x, two.state.u.x, "{name}: u_x");
+        assert_eq!(whole.state.u.y, two.state.u.y, "{name}: u_y");
+        assert_eq!(whole.state.mass_flux, two.state.mass_flux, "{name}: fluxes");
+    }
+}
+
+/// VOF004: a file of a run without `[vof]`, and one with other phases.
+#[cfg(feature = "hdf5")]
+#[test]
+fn restart_that_does_not_fit_is_refused() {
+    let time = "[time]\ntime_step = 1e-5\nsteps = 1\n";
+    let text = small_drop([0.004, 0.004], WALLS, time);
+    let (file, _) = to_step(&text, "misfit_a", 1, None);
+    let i = text.find("[vof]").unwrap();
+    let j = text.find("\n[boundary.xmin]").unwrap();
+    let (plain, _) = to_step(
+        &format!("{}{}", &text[..i], &text[j..]),
+        "misfit_b",
+        1,
+        None,
+    );
+    let other = text.replace("name = \"water\"", "name = \"oil\"");
+    for (t, f) in [(&text, &plain), (&other, &file)] {
+        let mut c = FlowCase::from_toml(t, &cases()).unwrap();
+        c.time.as_mut().unwrap().steps = Some(2);
+        c.run.restart = Some(f.clone());
+        let e = run(&c, "misfit", &out("misfit"), |_| {}).unwrap_err();
+        assert_eq!(diag::of_error(&e).code.to_string(), "VOF004");
+    }
+}
+
+#[cfg(feature = "hdf5")]
+const PERIODIC: &str = r#"
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "periodic"
+partner = "ymax"
+[boundary.ymax]
+type = "periodic"
+"#;
+
+/// A drop that lies across the corner of a doubly periodic box and moves
+/// through both pairs is the drop in the middle of the box, shifted: the
+/// advection, the curvature, the surface tension and the balanced pressure
+/// force see the period. The volume is conserved.
+#[cfg(feature = "hdf5")]
+#[test]
+fn periodic_drop_is_shift_invariant() {
+    let more = "[initial]\nvelocity = [1.0, 0.5, 0.0]\n[time]\ntime_step = 2e-5\nsteps = 1\n";
+    let (n, steps) = (32usize, 100);
+    let mid = small_drop([0.004, 0.004], PERIODIC, more);
+    // half a box off in x and in y: four pieces in the corners
+    let mut corner = small_drop([0.0, 0.0], PERIODIC, more);
+    for c in [[0.008, 0.0], [0.0, 0.008], [0.008, 0.008]] {
+        let r = format!(
+            "[[vof.region]]\nshape = \"cylinder\"\ncentre = [{}, {}, 0.0]\nradius = 0.002\n",
+            c[0], c[1]
+        );
+        corner = corner.replacen("\n[boundary.xmin]", &format!("\n{r}[boundary.xmin]"), 1);
+    }
+    let (_, a) = to_step(&mid, "per_mid", steps, None);
+    let (_, b) = to_step(&corner, "per_corner", steps, None);
+    let by_id = |r: &foehncraft_flow::restart::Restart, v: &[f64]| {
+        let mut o = vec![0.0; n * n];
+        for (c, &g) in r.cell_id.iter().enumerate() {
+            o[g as usize] = v[c];
+        }
+        o
+    };
+    let alpha = |r: &foehncraft_flow::restart::Restart| {
+        let v = &r.vof.as_ref().unwrap().cells;
+        by_id(r, &v.iter().find(|(k, _)| k == "alpha").unwrap().1)
+    };
+    let (aa, ab) = (alpha(&a), alpha(&b));
+    let (ua, ub) = (by_id(&a, &a.state.u.x), by_id(&b, &b.state.u.x));
+    let (mut da, mut du): (f64, f64) = (0.0, 0.0);
+    for j in 0..n {
+        for i in 0..n {
+            let c = i + n * j;
+            let s = (i + n / 2) % n + n * ((j + n / 2) % n);
+            da = da.max((aa[c] - ab[s]).abs());
+            du = du.max((ua[c] - ub[s]).abs());
+        }
+    }
+    // it moved: 2 mm in x
+    let moved = aa
+        .iter()
+        .enumerate()
+        .map(|(c, x)| x * ((c % n) as f64 + 0.5))
+        .sum::<f64>()
+        / aa.iter().sum::<f64>()
+        - n as f64 / 2.0;
+    eprintln!(
+        "periodic drop: alpha differs by {da:.1e}, u by {du:.1e} m/s; moved {moved:.2} cells"
+    );
+    assert!(da < 1e-6 && du < 1e-6, "alpha {da:.3e}, u {du:.3e}");
+    for d in ["per_mid", "per_corner"] {
+        let (head, rows) = vof_rows(&out(d));
+        let v = head.iter().position(|h| h == "volume").unwrap();
+        let k = head.iter().position(|h| h == "clipped").unwrap();
+        let (f, l) = (&rows[0], rows.last().unwrap());
+        let e = (l[v] - f[v] + l[k] - f[k]) / f[v];
+        eprintln!("{d}: volume account {e:.1e}, clipped {:.1e}", l[k] / f[v]);
+        assert!(e.abs() < 1e-12, "{d}: volume account {e:e}");
+    }
+}
+
+/// Two layers in a periodic channel driven by a pressure gradient (water
+/// below, a light oil above, both h/2 thick): the exact piecewise
+/// parabola with one shear stress at the interface. The error is that of the
+/// face viscosity at the interface, of first order in the cell size.
+#[cfg(feature = "hdf5")]
+#[test]
+fn periodic_two_layer_poiseuille() {
+    let e: Vec<f64> = [16, 32, 64].into_iter().map(two_layers).collect();
+    assert!(e[2] < 0.015, "profile off by {:.4}", e[2]);
+    // (the ratios are 1.68 and 1.75, towards 2)
+    assert!(e[0] / e[2] > 2.5, "no convergence: {e:?}");
+}
+
+/// The largest error of the two layers over the largest velocity, with `n`
+/// cells across the channel.
+#[cfg(feature = "hdf5")]
+fn two_layers(n: usize) -> f64 {
+    let (h, g) = (0.01, 2.0);
+    let (m1, m2) = (0.1, 0.02);
+    let text = format!(
+        r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.0005, {h}, 0.001]
+cells = [4, {n}, 1]
+[fluid]
+density = 800.0
+viscosity = {m2}
+[vof]
+[[vof.phase]]
+name = "heavy"
+density = 1000.0
+viscosity = {m1}
+[[vof.phase]]
+name = "light"
+density = 800.0
+viscosity = {m2}
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, {}, 1.0]
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+pressure_gradient = {g}
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[solver]
+algorithm = "piso"
+# (ν Δt/Δx² = 32 with a jump of μ: the transposed stress is explicit
+# within an outer iteration)
+outer_iterations = 3
+[solver.pressure]
+tolerance = 1e-12
+[time]
+scheme = "bdf1"
+time_step = 0.005
+steps = 800
+[output]
+fields_every = 0
+[verification]
+require_convergence = false
+"#,
+        h / 2.0
+    );
+    let (_, r) = to_step(&text, &format!("layers{n}"), 800, None);
+    // μ u'' = −G per layer, u = 0 on the walls, u and μ u' continuous at h/2
+    let a = h / 2.0;
+    let tau = g * a * (m1 - m2) / (2.0 * (m1 + m2)); // μ u' at the interface
+    let exact = |y: f64| {
+        let (m, d, s) = if y < a {
+            (m1, y, 1.0)
+        } else {
+            (m2, h - y, -1.0)
+        };
+        // d from the wall: μ du/dd = s τ + G (a − d)
+        (s * tau * d + g * (a * d - 0.5 * d * d)) / m
+    };
+    let (mut e, mut top): (f64, f64) = (0.0, 0.0);
+    for (c, &id) in r.cell_id.iter().enumerate() {
+        let y = ((id as usize / 4) as f64 + 0.5) * h / n as f64;
+        e = e.max((r.state.u.x[c] - exact(y)).abs());
+        top = top.max(exact(y));
+    }
+    eprintln!(
+        "two layers: largest error {:.2} % of u_max {top:.4} m/s",
+        100.0 * e / top
+    );
+    e / top
+}
+
+/// A mass flow through a periodic pair is refused (VOF002).
+#[test]
+fn periodic_mass_flow_is_refused() {
+    let text = std::fs::read_to_string(cases().join("vof_static_drop.toml"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace(
+            "[boundary.xmin]\ntype = \"wall\"\n[boundary.xmax]\ntype = \"wall\"",
+            "[boundary.xmin]\ntype = \"periodic\"\npartner = \"xmax\"\nmass_flow = 0.1\n\
+             [boundary.xmax]\ntype = \"periodic\"",
+        );
+    assert!(text.contains("mass_flow"));
+    assert_eq!(refused(&text), "VOF002");
+}
+
+/// The root n (1/s) of Chandrasekhar's eq. X(113) without surface tension
+/// for g = 1 m/s², the wave number `k`, one kinematic viscosity `nu` and the
+/// density shares `a` = ρ/(ρ₁ + ρ₂) of the lower and the upper layer.
+#[cfg(feature = "hdf5")]
+fn growth_rate(k: f64, nu: f64, a: [f64; 2]) -> f64 {
+    let f = |n: f64| {
+        let q = (k * k + n / nu).sqrt();
+        let d = (a[0] - a[1]) * nu;
+        -(k / (n * n) * (a[0] - a[1]) + 1.0) * (q - k) - 4.0 * k * a[0] * a[1]
+            + 4.0 * k * k / n * d * ((a[1] - a[0]) * q + k * (a[0] - a[1]))
+            + 4.0 * k.powi(3) / (n * n) * d * d * (q - k).powi(2)
+    };
+    let inviscid = (k * (a[1] - a[0])).sqrt();
+    let (mut lo, mut hi) = (0.5 * inviscid, inviscid);
+    assert!(f(lo) > 0.0 && f(hi) < 0.0);
+    for _ in 0..60 {
+        let m = 0.5 * (lo + hi);
+        if f(m) > 0.0 { lo = m } else { hi = m }
+    }
+    lo
+}
+
+/// The Rayleigh–Taylor instability of one wave across a periodic pair
+/// (density ratio 3, equal kinematic viscosity ν): the amplitude grows from
+/// rest as a₀ cosh(n t) with the growth rate n of the dispersion relation of
+/// two deep viscous layers (Chandrasekhar 1961, Hydrodynamic and
+/// Hydromagnetic Stability, section 94, eq. 113; inviscid: √(A g k) =
+/// 1.772 1/s, here 1.689 1/s) and the depth factor √tanh(k H/2).
+#[cfg(feature = "hdf5")]
+#[test]
+fn rayleigh_taylor_growth_rate() {
+    let text = std::fs::read_to_string(cases().join("vof_rayleigh_taylor.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let i = text.find("fraction = ").unwrap();
+    let j = i + text[i..].find('\n').unwrap();
+    let (a0, n) = (0.005, 64usize);
+    let text = format!(
+        "{}fraction = \"min(1, max(0, 0.5 + {n} * (y - 0.5 - {a0}*cos(6.283185307*x))))\"{}",
+        &text[..i],
+        &text[j..]
+    )
+    .replace("upper = [2.0, 1.0, 0.01]", "upper = [1.0, 1.0, 0.01]")
+    .replace("cells = [256, 128, 1]", &format!("cells = [{n}, {n}, 1]"))
+    .replace("fields_every = 100", "fields_every = 0");
+    let k = 2.0 * std::f64::consts::PI;
+    let amplitude = |r: &foehncraft_flow::restart::Restart| {
+        let a = &r.vof.as_ref().unwrap().cells;
+        let a = &a.iter().find(|(k, _)| k == "alpha").unwrap().1;
+        let h = 1.0 / n as f64;
+        // the height of the interface is 1 − ∫α dy
+        r.cell_id
+            .iter()
+            .zip(a)
+            .map(|(&id, a)| -2.0 * a * (k * ((id as usize % n) as f64 + 0.5) * h).cos() * h * h)
+            .sum::<f64>()
+    };
+    let rate = growth_rate(k, 5e-4, [0.25, 0.75]) * (0.5 * k).tanh().sqrt();
+    let (_, r1) = to_step(&text, "rt_1", 240, None);
+    let (_, r2) = to_step(&text, "rt_2", 480, None);
+    let (a1, a2) = (amplitude(&r1), amplitude(&r2));
+    let exact = |t: f64| a0 * (rate * t).cosh();
+    eprintln!(
+        "Rayleigh-Taylor: a(0.6 s) {a1:.5} exact {:.5}, a(1.2 s) {a2:.5} exact {:.5}",
+        exact(0.6),
+        exact(1.2)
+    );
+    let e = a2 / exact(1.2) - 1.0;
+    assert!(e.abs() < 0.03, "the amplitude is off by {:.2} %", 100.0 * e);
+}

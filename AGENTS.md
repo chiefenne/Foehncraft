@@ -214,6 +214,7 @@ After changing dependencies:
 
 ```sh
 cargo update -w --manifest-path crates/foehncraft-py/Cargo.toml
+tools/vulncheck.sh --target all-release    # known vulnerabilities (recipe 6)
 ```
 
 Flow cases of a CI set run with

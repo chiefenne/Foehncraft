@@ -4004,10 +4004,12 @@ impl Entry for VofFaces {
         unsafe {
             let topo = a.m.topo();
             let cc = a.m.cell_centroid.v();
+            let shift = a.m.shift.v();
             let g = a.grad.v();
             let inp = crate::vof::FaceIn {
                 topo: &topo,
                 cell_centroid: &cc,
+                shift: &shift,
                 volume: a.m.volume.get(),
                 flux: a.flux.get(),
                 alpha: a.alpha.get(),
@@ -4151,6 +4153,7 @@ impl Entry for VofReconstruct {
                 &a.m.area.v(),
                 &a.m.face_centroid.v(),
                 &a.m.cell_centroid.v(),
+                &a.m.shift.v(),
                 a.alpha.get(),
                 a.alpha_f.get(),
                 a.flux.get(),
