@@ -53,7 +53,7 @@ def main():
         raise SystemExit(f"{run} has {len(files)} fields_*.vtkhdf, six are drawn")
     norm = plt.Normalize(0.0, TOP)
     oil, water = plt.get_cmap("YlOrRd"), plt.get_cmap("GnBu")
-    fig, axes = plt.subplots(3, 2, figsize=(13.0, 12.0), constrained_layout=True, sharex=True, sharey=True)
+    fig, axes = plt.subplots(3, 2, figsize=(14.0, 8.2), constrained_layout=True, sharex=True, sharey=True)
     for k, (axis, name) in enumerate(zip(axes.flat, files[-6:])):
         poly, alpha, speed = read(os.path.join(run, name))
         a = alpha[:, None]
@@ -61,7 +61,7 @@ def main():
         v = 0.12 + 0.88 * norm(speed)
         colour = a * oil(v)[:, :3] + (1.0 - a) * water(v)[:, :3]
         axis.set_facecolor("0.35")
-        axis.add_collection(PolyCollection(poly, facecolors=np.clip(colour, 0.0, 1.0), edgecolors="face", linewidths=0.2))
+        axis.add_collection(PolyCollection(poly, facecolors=np.clip(colour, 0.0, 1.0), antialiaseds=False, linewidths=0.0))
         axis.autoscale_view()
         axis.set_aspect("equal")
         axis.set_title(f"t = {0.1 * (k + 1):.1f} s")
@@ -72,7 +72,7 @@ def main():
     for axis in axes[:, 0]:
         axis.set_ylabel("y (m)")
     for cmap, label in ((oil, "speed of the oil (m/s)"), (water, "speed of the water (m/s)")):
-        fig.colorbar(plt.cm.ScalarMappable(norm, cmap), ax=axes, label=label, extend="max", shrink=0.6, pad=0.01)
+        fig.colorbar(plt.cm.ScalarMappable(norm, cmap), ax=axes, label=label, extend="max", shrink=0.8, pad=0.01)
     fig.savefig(os.path.join(out, "vof_oil_water.png"), dpi=100)
     plt.close(fig)
 
