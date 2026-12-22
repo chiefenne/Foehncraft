@@ -10,6 +10,7 @@ grow in a supersaturated gas (`[fog]`; the keys are on the
 | 407x | [Let fog form on condensation nuclei](#fog-nuclei) |
 | 407y | [Let fog nucleate in the fluctuations of turbulent mixing](#fog-turbulence) |
 | 407z | [Let fog absorb and scatter thermal radiation, and see its visibility](#fog-optics) |
+| 450 | [Let steam or humid air condense in a supersonic nozzle](#fog-compressible) |
 
 ---
 
@@ -244,3 +245,86 @@ The duct run takes about 1.5 minutes; the radiation with the fog about
 scattering means longer bundle paths.
 
 Gallery: [407z](../gallery/fog.md#fog-optics).
+
+---
+
+<a id="fog-compressible"></a>
+## 450. Let steam or humid air condense in a supersonic nozzle
+
+**Put `[fog]` in an all-speed case.** With `[energy] density =
+"compressible"` the fog step of each cell takes its local pressure, the
+latent heat goes into the total energy, and the droplets grow after the
+droplet-temperature law (fog track C10; the keys and the physics are on the
+[key page](../cases/flow-keys.md#fog-compressible)). For wet steam the
+mixture is the vapour and its liquid alone:
+
+```toml
+[energy]
+density = "compressible"
+
+[compressible]
+flux = "hybrid"                # sharp, non-ringing shocks
+
+[species]
+names = ["H2O(L)", "H2O"]      # pure steam; add O2, N2 for humid air
+initial = { mass_fractions = { "H2O(L)" = 0.0 } }
+properties = "mixture"
+
+[fog]
+nucleation = "classical"       # steam: classical rate (+ Kantrowitz); humid air: "self-consistent"
+nodes = 2
+liquid_density = 980.0
+max_sub_steps = 2000           # the burst behind the throat needs many sub-steps
+# growth = "auto"              # droplet-temperature here (Young/Gyarmathy in steam, Stefan flow with air)
+# non_isothermal = true        # Kantrowitz J/(1 + φ); default on in a pure vapour
+
+[time]
+scheme = "bdf1"                # the fog fields take BDF1
+time_step = 4e-6
+
+[solver]
+outer_iterations = 12          # 8 left the continuity of the last step above the run check
+```
+
+**Start the nozzle as a tunnel does.** A supersonic nozzle marched in time
+from rest with its design back pressure blows up at the outlet corner
+(negative pressure or temperature, CMP003), with or without fog. Start at
+rest and ramp the outlet back pressure from just below p0 to its end value
+over one or two flow-throughs, so the flow chokes first and the supersonic
+part and its condensation grow behind the throat; end subsonic, with a
+normal shock held inside the divergent part:
+
+```toml
+[tables.back_pressure]
+x = [0.0, 0.0015]              # s
+y = [76822.2, 45000.0]         # Pa: 0.98 p0 to 0.57 p0
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = "back_pressure(t)"
+```
+
+Do not start the fog from a converged dry supersonic field (a restart with
+fog added): the deeply subcooled vapour then nucleates everywhere at once.
+Keep the end back pressure high enough that the gas is not cooled far below
+the Wilson point before the shock (in humid air at 0.45 p0 the air reached
+140 K and S ≈ 5·10⁴, and the run broke down).
+
+**Run and look.**
+
+```bash
+target/ci/foehn flow examples/cases/flow/fog_steam_nozzle_barschdorff.toml --out output/fog_steam_nozzle
+target/ci/foehn flow examples/cases/flow/fog_steam_nozzle_barschdorff.toml --out output/fog_steam_nozzle_dry --set fog.nucleation=none
+target/ci/foehn flow examples/cases/flow/fog_humid_air_nozzle.toml --out output/fog_humid_air_nozzle
+target/ci/foehn flow examples/cases/flow/fog_humid_air_nozzle.toml --out output/fog_humid_air_nozzle_dry --set fog.nucleation=none
+python3 -m tools.plot.fog_nozzles OUT_DIR output/fog_steam_nozzle output/fog_steam_nozzle_dry \
+    output/fog_humid_air_nozzle output/fog_humid_air_nozzle_dry --json OUT_DIR/fog_nozzles.json
+python3 tools/check/fog_compressible.py   # tests, the four runs, the pictures, the bands
+```
+
+`fog.csv` counts the capped cell steps (`max_sub_steps` reached); a few in
+the burst are normal, many mean a longer `max_sub_steps` or a shorter
+time step. The frozen runs (`fog.nucleation = "none"`) give the pressure
+rise of the condensation shock.
+
+Gallery: [450](../gallery/fog.md#fog-compressible).

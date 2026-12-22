@@ -1691,7 +1691,7 @@ evidence = [
 gaps = [
   "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact) and the shock tubes of compressible.hybrid_flux (exact)",
   "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
-  "laminar: turbulence, gravity, regions, sprays and fog, immersed bodies, radiation and motion bundles of several epochs are refused (CMP001, CMP002); species mixtures and reacting flows run since stage AS7 (compressible.species)",
+  "laminar: turbulence, gravity, regions, sprays, the fog handover to parcels, immersed bodies, radiation and motion bundles of several epochs are refused (CMP001, CMP002); species mixtures and reacting flows run since stage AS7 (compressible.species), the fog since stage C10 (fog.compressible)",
   "stage AS5: on a GPU (cuda, hip) on one rank only, with the compressible terms assembled on the host (a download and an upload per pressure matrix): small cases are slower than on the CPU (on a Colab L4 the vessel of 180 cells 720 s against 66 s, the Sod tube 110 s against 29 s); the wedge on 86 400 cells is 3 to 5 times faster (35 s against 106 s, and 47 s against 249 s on another Colab machine)",
   "stage AS5: where the switch of the shock flux flips in some cells, CPU and GPU differ as much as two CPU runs whose inputs differ in the last bit, and such runs are judged by their exact solutions only (tools/check/gpu_same.py counts the cells): the pushed piston 10⁻² of the range in about 10 of 400 cells; the steady wedge, whose blending is held, up to 0.26 of the range in 1000 of 5400 cells near the shock, with p₂/p₁ 1.7066 or 1.7070 and Mach 1.6399 or 1.6394 against the exact 1.7065 and 1.6406: the field of a steady run with a held blending depends on its path",
   "stage AS5: the GPU check ran on Colab, not on the T4: the first run, on an L4 (sm_89), passed 14 of 16 steps, the two others (wedge, piston) failed on the band of the field comparison and on a step mass account at the warning level, both fixed in the check and the case; the second Colab run (2026-12-06) passed all 16 steps (switch flipped in 545 cells of the wedge and 12 of the piston, both in the bands of their exact solutions)",
@@ -1928,7 +1928,7 @@ evidence = [
 gaps = [
   "a contact of two gases of different temperatures moved at 100 m/s keeps wiggles of about ±2 % in velocity (hydrogen at 300 K, air at 560 K; ±0.2 % at one temperature): the part of the temperature, which one gas with the same density ratio shows as well (step page section 9.16)",
   "the contact of the two-gas tube is smeared over about five cells (the middle of the hydrogen mass fraction 2.7 cells behind the exact place, of its mole fraction 1.8 cells ahead)",
-  "the stiff reactor at the local pressure runs on a GPU since G7 (kernel bitwise with the CPU threads; the GPU run of the reacting all-speed cases waits for the maintainer's gryz01 run, tools/check/chemistry_gpu.py --gpu); flame-speed, edm and table run on the CPU threads beside a GPU flow; sprays and fog and mixtures of real gases are refused; species with a turbulence model (allowed since stage AS8) have no check yet",
+  "the stiff reactor at the local pressure runs on a GPU since G7 (kernel bitwise with the CPU threads; the GPU run of the reacting all-speed cases waits for the maintainer's gryz01 run, tools/check/chemistry_gpu.py --gpu); flame-speed, edm and table run on the CPU threads beside a GPU flow; sprays and mixtures of real gases are refused (the fog runs since stage C10, fog.compressible); species with a turbulence model (allowed since stage AS8) have no check yet",
   "a reaction faster than the time step needs BDF1: with BDF2 the closed vessel ended 159 K too hot, 9 % above its pressure",
   "molecular diffusion with Schmidt or Lewis numbers per species only: mixture-averaged diffusion coefficients come with the hydrogen stage H0 (D432)",
   "on a deforming mesh the species rows store ρY non-conservatively (not exactly conservative where the density changes fast), and the face density stays interpolated; rotating frames keep the interpolated face density too",
@@ -5201,6 +5201,31 @@ gaps = [
   "on a device the bits of the threads are checked through the CPU device data path; no run on GPU hardware yet (the maintainer's run of tools/check/gpu_radiation.py)",
   "grey particles: one absorption and scattering coefficient per cell for all grey gases",
   "anisotropic scattering checked against the scaled isotropic slab only (no exact anisotropic reference)",
+]
+
+[[feature]]
+id = "fog.compressible"
+area = "Multiphase"
+title = "Compressible fog and wet steam: the fog in the all-speed form, droplet-temperature growth, Kantrowitz's non-isothermal rate (C10, D499)"
+switch = "[fog] growth, non_isothermal with [energy] density = \"compressible\""
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/nucleation.rs::saturation_temperature_inverts_the_saturation_pressure", what = "the inverse saturation temperature returns the temperature of the Wagner-Pruss saturation pressure to 1e-7 K from 275 to 600 K, 373.12 K at one atmosphere" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/nucleation.rs::pure_steam_grows_by_conduction_at_the_saturation_temperature", what = "in pure steam the droplet sits at the saturation temperature over its curved surface and grows by conduction with Gyarmathy's Knudsen correction (Young 1982)" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/nucleation.rs::with_air_the_droplet_temperature_law_meets_mason_at_small_supersaturation", what = "with air at small supersaturation the droplet-temperature law meets Mason's within 5 % (3.6 % is the Stefan flow Mason neglects)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/nucleation.rs::kantrowitz_lowers_the_rate_of_steam_by_its_factor", what = "the non-isothermal correction divides the classical rate by 1 + phi" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::supersaturated_steam_condenses_to_saturation_in_the_all_speed_form", what = "a closed box of pure steam at 330 K and 0.52 bar (S about 3) in the all-speed form condenses back to the Kelvin equilibrium of its droplets; the first law of the last step closes to 1e-6" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_all_speed_form_takes_the_fog_but_not_its_handover", what = "the all-speed form runs [fog] and refuses fog.handover_radius with CMP001" },
+  { kind = "reference-data", case = "fog_steam_nozzle_barschdorff", what = "steam at 783.9 mbar and 107.4 C in the ITSM/Barschdorff arc nozzle: first droplets on the axis at 43 mm behind the throat against 45 mm measured (Int. J. Turbomach. Propuls. Power 8 (2023) 40); d32 0.097 um against about 0.07 um, 1.5e16 droplets per m3 against about 1e17", doc = "docs/gallery/fog.md#fog-compressible" },
+  { kind = "consistency", case = "fog_humid_air_nozzle", what = "humid air at 297 K and 68 % in a slender plane nozzle during its start (2.25 ms): onset 11 mm behind the throat, up to 8 g/kg of liquid, a pressure rise of 0.06 p0 over the frozen run", doc = "docs/gallery/fog.md#fog-compressible" },
+]
+gaps = [
+  "steam is an ideal gas with constant species properties: fine below about 1 bar, not for turbine wet steam at 10 to 100 bar (no IAPWS-IF97 in the all-speed form yet)",
+  "the classical rate with Kantrowitz gives about 6 times fewer droplets than measured in the Barschdorff nozzle and 30 % larger ones; no tuning factor applied",
+  "no Moses-Stein nozzle yet: its measured pressures are not openly available",
+  "slip walls and 2D only; the nozzle runs start from rest with a back-pressure ramp (a supersonic nozzle from rest at its design back pressure blows up at the outlet corner)",
+  "sprays and the fog handover to parcels do not run in the all-speed form",
+  "the humid-air nozzle stops at 2.25 ms, during its start: at about 2.45 ms the shock behind its growing supersonic pocket (Mach 1.5 to 1.9) stops converging, with and without fog (step continuity 2e-2), on 120 x 8 cells; not resolved, so no steady humid-air condensation shock yet",
 ]
 
 [[feature]]

@@ -29,7 +29,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 417, 419, 421, 424, 430, 453 |
 | [Large-eddy simulation](recipes/les.md) | low-dissipation transient flow: `kinetic_energy_preserving`, `rhie_chow = "transient"`, reading the numerical dissipation from the ledger | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p |
 | [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406u |
-| [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d, 407x, 407y, 407z |
+| [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d, 407x, 407y, 407z, 450 |
 | [Expressions and materials](recipes/properties.md) | values as expressions of x, y, z and t, constants and tables, wall mass flux, the material database, regions | 31, 32, 277 |
 | [Python](recipes/python.md) | the `foehncraft` package: cases, expressions, runs with callbacks, results, materials, studies | 33, 388a, 388c |
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
@@ -317,6 +317,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="gpu-g5-check"></a>447 | [Run coupled radiation on the GPU, and check it: same bits, time of the calls](recipes/gpu.md#gpu-g5-check) | [GPU runs](recipes/gpu.md) |
 | <a id="gpu-multigrid-staged-check"></a>448 | [Check the multigrid full setup on the GPU: before and after, device = host](recipes/gpu.md#gpu-multigrid-staged-check) | [GPU runs](recipes/gpu.md) |
 | <a id="gpu-g6-check"></a>449 | [Check the LES add-ons on the GPU: same bits, fewer copies](recipes/gpu.md#gpu-g6-check) | [GPU runs](recipes/gpu.md) |
+| <a id="fog-compressible"></a>450 | [Let steam or humid air condense in a supersonic nozzle](recipes/fog.md#fog-compressible) | [Fog in the gas](recipes/fog.md) |
 | <a id="gpu-g8-check"></a>451 | [Check a spray run on the GPU: same bits, fewer copies, the host share of the parcels](recipes/gpu.md#gpu-g8-check) | [GPU runs](recipes/gpu.md) |
 | <a id="piston-first-law"></a>453 | [Read the work of a piston and the internal energy in the first law of a closed gas](recipes/moving-solids.md#piston-first-law) | [Moving meshes and solids](recipes/moving-solids.md) |
 | <a id="two-fluid-cavitation-thermal"></a>454 | [Cavitate liquid hydrogen, and set up a cryogenic cavity run](recipes/multiphase.md#two-fluid-cavitation-thermal) | [Two fluids (volume of fluid)](recipes/multiphase.md) |

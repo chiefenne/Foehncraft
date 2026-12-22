@@ -1,0 +1,132 @@
+# Fog in a supersonic nozzle of humid air (fog track C10): the expansion
+# cools the air so fast that its water vapour supersaturates far beyond
+# what a fog at low Mach sees, nucleates homogeneously in a thin zone
+# behind the throat and the latent heat lifts the pressure and the
+# temperature there (a "condensation shock", though the flow stays
+# supersonic). The fog runs in the all-speed form: each cell's fog step
+# takes its local pressure, the droplets grow after the droplet-
+# temperature law (Stefan flow through the air) and the latent heat goes
+# into the total energy.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fog_humid_air_nozzle.toml
+#
+#   python3 examples/meshes/nozzle.py ... --throat 0.004 --nx 120 --ny 8   (committed as nozzle_plane_fog.su2)
+#
+# The plane nozzle of nozzle_plane.toml (A/A* = 1 + 2.2 (x/l − 1.5)²,
+# l = 0.1 m, throat 4 mm at x = 0.15 m, upper half, 120 × 8 cells).
+# Humid air from rest at 98.9 kPa and 297 K with 68 % relative humidity
+# (Y_H2O = 0.01287), a typical inlet state of humid-air nozzle
+# experiments; this nozzle expands slowly, so the vapour nucleates only
+# 11 mm behind the throat.
+#
+# Start: from rest with the outlet back pressure ramped from 0.98 p0 to
+# 0.76 p0 over 1 ms (the table below), as a tunnel starts; the supersonic
+# pocket behind the throat then grows slowly. The run stops at 2.25 ms
+# (900 steps of 2.5 µs), while the pocket still grows: at about 2.45 ms
+# the shock that ends it, now near Mach 1.5 to 1.9, stops converging,
+# with and without fog (step continuity 2e-2, then fog sub-steps capped);
+# not resolved yet. A lower end value (0.45 p0) cooled the air to 140 K,
+# where S reached 5e4 and the run broke down. BDF1 (the fog fields take
+# BDF1), 12 outer iterations per step, about 10 min on 2 cores.
+#
+# Result (gallery 450): onset 11 mm behind the throat, up to 8 g of
+# liquid per kg of the 12.9 g of vapour, a peak saturation ratio of 23 on
+# the axis and a pressure rise of 0.06 p0 over the frozen run
+# (`--set fog.nucleation=none`); the droplets evaporate again where the
+# flow slows down behind the pocket.
+
+case_format = "0.7"
+
+[constants]
+p0 = 98900.0
+t0 = 297.0
+
+# the back pressure falls from 0.98 p0 to its end value: the nozzle starts
+# as a tunnel does, the supersonic part and its condensation grow as it falls
+[tables.back_pressure]
+x = [0.0, 0.001]
+y = [96922.0, 75000.0]
+
+[mesh]
+file = "../../meshes/nozzle_plane_fog.su2"
+thickness = 0.01
+
+[materials.gas]
+kind = "gas"
+description = "start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 297.0
+operating_pressure = 98900.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+pressure = "p0"
+
+[energy]
+initial = "t0"
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[species]
+names = ["H2O", "H2O(L)", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.01287, O2 = 0.2300 } }
+diffusion = "schmidt"
+schmidt = 0.7
+properties = "mixture"
+
+[fog]
+nucleation = "self-consistent"
+nodes = 2
+max_sub_steps = 2000
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 98900.0
+total_temperature = 297.0
+[boundary.inlet.species]
+mass_fractions = { H2O = 0.01287, O2 = 0.2300 }
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = "back_pressure(t)"
+[boundary.wall]
+type = "slip-wall"
+[boundary.axis]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 2.5e-6
+end_time = 2.25e-3
+
+[solver]
+outer_iterations = 12
+outer_tolerance = 1e-7
+
+[verification]
+require_convergence = false
+
+[[output.lines]]
+name = "axis"
+from = [0.0008333, 0.00005, 0.005]
+to = [0.2991667, 0.00005, 0.005]
+points = 180
+
+[output]
+wall_csv = false
+derived = ["humidity"]
