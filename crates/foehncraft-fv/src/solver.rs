@@ -457,6 +457,16 @@ pub fn precondition(be: &mut dyn Backend, pc: Preconditioner, x: V, out: V) -> a
     }
 }
 
+/// The start of the message of a breakdown of [`cg`].
+const CG_BREAKDOWN: &str = "CG breakdown";
+
+/// Whether `e` is a breakdown of [`cg`]: the matrix or the preconditioner
+/// is not positive definite. Every rank sees the same (the products of the
+/// iteration are global).
+pub fn is_breakdown(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.to_string().starts_with(CG_BREAKDOWN))
+}
+
 /// Flexible preconditioned CG (Notay 2000: the Polak–Ribière form of β,
 /// robust to a preconditioner that is symmetric only up to the rounding of
 /// its float32 hierarchy) on A Phi = Rhs; expects R = Rhs − A Phi with norm
@@ -489,7 +499,7 @@ pub fn cg(
         let pq = be.dot(V::P, V::Q)?;
         anyhow::ensure!(
             pq > 0.0 && rho > 0.0,
-            "CG breakdown in iteration {it} ((p, A p) = {pq:.3e}, (r, z) = {rho:.3e}): \
+            "{CG_BREAKDOWN} in iteration {it} ((p, A p) = {pq:.3e}, (r, z) = {rho:.3e}): \
              the matrix or the preconditioner is not positive definite"
         );
         let alpha = rho / pq;
@@ -560,4 +570,19 @@ pub fn bicgstab(
         be.update_p(beta, omega)?;
     }
     Ok(max_iter)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::Context;
+
+    #[test]
+    fn a_breakdown_is_recognised_below_its_context() {
+        let e = anyhow::anyhow!("{CG_BREAKDOWN} in iteration 4 ((p, A p) = 1.0, (r, z) = -1.0)");
+        assert!(is_breakdown(&e));
+        let below: anyhow::Result<()> = Err(e);
+        assert!(is_breakdown(&below.context("pressure solve").unwrap_err()));
+        assert!(!is_breakdown(&anyhow::anyhow!("AMG: square matrix needed")));
+    }
 }

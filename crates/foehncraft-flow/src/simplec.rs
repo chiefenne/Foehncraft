@@ -43,7 +43,7 @@ use anyhow::{Context as _, Result};
 use foehncraft_fv::amg::AmgSettings;
 use foehncraft_fv::disc::{Discretisation, Soa3};
 use foehncraft_fv::problem::{Boundary, BoundaryKind, Problem};
-use foehncraft_fv::solver::{LimiterKind, Preconditioner, Scheme};
+use foehncraft_fv::solver::{self, LimiterKind, Preconditioner, Scheme};
 use foehncraft_kernels::flow as k;
 use foehncraft_mesh::{Geometry, Mesh};
 use serde::{Deserialize, Serialize};
@@ -708,7 +708,8 @@ pub struct Settings {
     /// agree to the solver tolerance, not bit for bit. A restart file keeps
     /// the matrix of each slot's last full setup, so a restart continues
     /// bit for bit, on one rank or on ranks; a restart mapped to another
-    /// cell order rebuilds the structure.
+    /// cell order rebuilds the structure. A pressure solve that breaks
+    /// down with a refreshed hierarchy is repeated with a full setup.
     pub multigrid_refresh: MultigridRefresh,
     /// Log a line every N outer iterations or time steps.
     pub log_every: usize,
@@ -3829,9 +3830,24 @@ impl Flow {
             let t = Instant::now();
             self.dev.fill(w.pc, 0.0)?;
             let pc = s.pressure.preconditioner;
-            let (it, _) = self.dev.solve(w.pval, w.prhs, w.pc, pc, true, tol, limit)?;
+            let mut solved = self.dev.solve(w.pval, w.prhs, w.pc, pc, true, tol, limit);
+            let mut setup = 0.0;
+            // A refreshed hierarchy (D498) estimates λ_max from the vector
+            // of its last full setup. Where the coefficients have changed a
+            // thousandfold (water in the place of air) the estimate can be
+            // too low and the smoother no longer positive definite: the
+            // same solve with a full setup.
+            if solved.as_ref().is_err_and(solver::is_breakdown) && self.dev.forget_multigrid_plan()
+            {
+                let before = self.timings.amg_setup;
+                self.pressure_amg(true)?;
+                setup = self.timings.amg_setup - before;
+                self.dev.fill(w.pc, 0.0)?;
+                solved = self.dev.solve(w.pval, w.prhs, w.pc, pc, true, tol, limit);
+            }
+            let (it, _) = solved?;
             self.dev.sync()?;
-            self.timings.pressure_solve += t.elapsed().as_secs_f64();
+            self.timings.pressure_solve += t.elapsed().as_secs_f64() - setup;
             it
         };
         let t = Instant::now();

@@ -1,0 +1,1 @@
+- **Two-fluid runs no longer stop with "CG breakdown".** With the kept multigrid structure (`[solver] multigrid_refresh = "values"`, the default since D498) a pressure solve could break down where water takes the place of air within a few steps. The solve is now repeated with a full multigrid setup. Runs that did not break down give the same bits as before.
