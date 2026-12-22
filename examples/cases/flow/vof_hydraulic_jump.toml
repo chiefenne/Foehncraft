@@ -38,7 +38,7 @@ name = "gate"
 
 [[mesh.generate.remove]]       # the weir
 lower = [2.5, 0.0, 0.0]
-upper = [2.54, 0.09, 0.01]
+upper = [2.54, 0.06, 0.01]
 name = "weir"
 
 [fluid]
@@ -71,12 +71,12 @@ viscosity = 1.8e-5
 [[vof.region]]                 # the sheet at the start
 shape = "box"
 lower = [-1.0, -1.0, -1.0]
-upper = [0.8, 0.05, 1.0]
+upper = [1.2, 0.05, 1.0]
 
 [[vof.region]]                 # the deep water before the weir
 shape = "box"
-lower = [0.8, -1.0, -1.0]
-upper = [2.5, 0.25, 1.0]
+lower = [1.2, -1.0, -1.0]
+upper = [2.5, 0.2, 1.0]
 
 [vof.inflow]
 xmin = 1.0
@@ -117,7 +117,7 @@ log_every = 100
 [time]
 scheme = "bdf1"
 time_step = 1.0e-3
-steps = 8000
+steps = 7000
 
 [output]
 fields_every = 100
