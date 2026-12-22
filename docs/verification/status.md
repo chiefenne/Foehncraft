@@ -4888,13 +4888,18 @@ Gaps:
 - contract (bitwise): [`moving_mesh_restart_continues_bitwise`](../../crates/foehncraft-flow/tests/vof.rs): a shaken tank stopped and continued, BDF1 and BDF2: the same bits
 - contract (bitwise): [`volume_of_fluid_on_a_deforming_mesh_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): the wave maker on 2 and 3 ranks
 - exact: [`vof_wave_maker`](../../examples/cases/flow/vof_wave_maker.toml): a solitary wave of a Goring piston: crest 0.0586 m against 0.06 m, speed 1.0 % below sqrt(g (h + H)), water volume to 7e-13 (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-wave-maker))
+- consistency: [`turbulent_channel_of_two_equal_fluids_is_that_of_one`](../../crates/foehncraft-flow/tests/vof.rs): k-omega SST, k-epsilon and realizable k-epsilon: a turbulent channel with an interface between two equal fluids is that of one fluid to 1e-14
+- consistency: [`interface_damping_makes_the_interface_a_wall_for_the_gas`](../../crates/foehncraft-flow/tests/vof.rs): Re_tau 395: gas over a thin, nearly rigid liquid layer has the centre velocity of the plain channel within 2 % with the damping of Egorov (measured 1.1 %), 8.9 % less without it
+- consistency: [`vof_hydraulic_jump`](../../examples/cases/flow/vof_hydraulic_jump.toml): k-omega SST, Froude number 4: the depth behind the jump against Belanger (1828), 9.7 % less (mean over 3 s) (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-hydraulic-jump))
+- contract (bitwise): [`turbulent_restart_continues_bitwise`](../../crates/foehncraft-flow/tests/vof.rs): sloshing water with SST (BDF1) and k-epsilon (BDF2) stopped and continued: the same bits
+- contract (bitwise): [`turbulent_volume_of_fluid_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): the wave maker with SST and film boiling with k-epsilon on 2 and 3 ranks
 - consistency: [`vof_rayleigh_taylor`](../../examples/cases/flow/vof_rayleigh_taylor.toml): plumes across a periodic pair, 3.5 s: the volume of the heavy fluid conserved to 1e-13 (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-rayleigh-taylor))
 
 Gaps:
 
 - the dam-break front runs 5 to 17 % ahead of the measurements on meshes a/16 and a/32 alike (the early part of the gap may be the lifting time of the experiment's gate); the measured points are read from the text of the paper and still to be checked against the scan
 - the static drop keeps spurious currents of 0.18 m/s (Ca ~ 3e-3) and a Laplace jump 8 % low: the curvature is from twice-smoothed alpha, no height functions yet
-- laminar only: no turbulence, scalars, sprays, immersed bodies, rotating zones, sliding interfaces, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)
+- no turbulence model with an elliptic equation, no hybrid RANS-LES or LES, scalars, sprays, immersed bodies, rotating zones, sliding interfaces, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)
 - the GPU (PTX) entries are built but not yet run on a GPU
 - with the default solver.rhie_chow the cell velocity at the interface of a slug that is pushed lags behind the flux by 8 % (14 % on a squeezed mesh); 0.5 to 0.8 % with "transient"
 - two sheared layers of different viscosity converge a little slower than first order (one mean viscosity at the face of the interface); with nu dt/dx^2 far above 1 and a jump of the viscosity one outer iteration per step can diverge, because the transposed stress is explicit (three are stable)
