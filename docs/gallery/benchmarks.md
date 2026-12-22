@@ -1572,6 +1572,25 @@ bit for bit. The two evaporating cases that differ between CPU and GPU
 two CPU runs with one input one bit apart differ by as much: the sweep now
 judges them against that noise.
 
+**With the host tracker as the default** the same card, with the sweep of
+the build after (52 of 52 steps passed), takes the time of the runs before
+G8 or less (the 1600-cell duct 0.4 % more); the copies that
+[451](#gpu-g8) removed are gone:
+
+| Case | Cells | GPU before G8 | GPU with the kernel | GPU now |
+|---|---:|---:|---:|---:|
+| evaporation | 2000 | 123,809 | 1,479,071 | 119,400 |
+| heptane evaporation | 2000 | 48,321 | 330,412 | 47,039 |
+| ECN Spray A chamber | 6400 | 39,507 | 697,706 | 37,110 |
+| two-way heat | 2000 | 35,457 | 52,952 | 33,781 |
+| two-way momentum | 4500 | 14,600 | 20,755 | 13,500 |
+| dispersion | 4500 | 10,416 | 12,587 | 9612 |
+| evaporation, 162k size | 162,000 | 27,851 | 32,463 | 24,705 |
+| two-way, 288k size | 288,000 | 4888 | 3898 | 3610 |
+
+The parcel passes on the host take 13 to 37 % of the small evaporating
+runs and about 1 % of the runs above 100,000 cells.
+
 | | |
 |---|---|
 | Cases | `spray_evaporation` (water, two-way, with the saturation limiter), `spray_condensation`, `spray_heptane_evaporation` (library liquid), `spray_chamber_ecn`; the 162k size row (`mesh.generate.cells=[900,180,1]`, 10 steps); 15 cases in the bitwise comparison |
