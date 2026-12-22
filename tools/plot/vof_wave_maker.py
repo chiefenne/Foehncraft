@@ -38,20 +38,28 @@ def quads(path):
     for name in ("volume_fraction", "velocity"):
         if name not in data:
             raise SystemExit(f"{path} has no cell field `{name}`; it has {', '.join(sorted(data))}")
-    return points[cells[:, :4], :2], data, time
+    # the four corners of each cell on its front, in turn around it
+    xyz = points[cells]
+    first = np.argsort(xyz[:, :, 2], axis=1, kind="stable")[:, :4]
+    quad = np.take_along_axis(xyz, first[:, :, None], axis=1)[:, :, :2]
+    r = quad - quad.mean(axis=1, keepdims=True)
+    turn = np.argsort(np.arctan2(r[:, :, 1], r[:, :, 0]), axis=1)
+    return np.take_along_axis(quad, turn[:, :, None], axis=1), data, time
 
 
 def surface(poly, alpha):
     """The height of the water per column of cells: x and the height over the floor."""
-    x = poly[:, :, 0].mean(axis=1).round(9)
+    x = poly[:, :, 0].mean(axis=1)
     area = 0.5 * np.abs(
         (poly[:, 2, 0] - poly[:, 0, 0]) * (poly[:, 3, 1] - poly[:, 1, 1])
         - (poly[:, 3, 0] - poly[:, 1, 0]) * (poly[:, 2, 1] - poly[:, 0, 1])
     )
-    columns, index = np.unique(x, return_inverse=True)
-    width = np.zeros(len(columns))
-    np.maximum.at(width, index, np.ptp(poly[:, :, 0], axis=1))
-    return columns, np.bincount(index, alpha * area) / width
+    order = np.argsort(x)
+    index = np.zeros(len(x), dtype=int)
+    index[order] = np.cumsum(np.diff(x[order], prepend=x[order[0]]) > 1e-5)
+    cells = np.bincount(index)
+    width = np.bincount(index, np.ptp(poly[:, :, 0], axis=1)) / cells
+    return np.bincount(index, x) / cells, np.bincount(index, alpha * area) / width
 
 
 def field_file(run, step):
