@@ -38,7 +38,7 @@ name = "gate"
 
 [[mesh.generate.remove]]       # the weir
 lower = [2.5, 0.0, 0.0]
-upper = [2.54, 0.06, 0.01]
+upper = [2.54, 0.08, 0.01]
 name = "weir"
 
 [fluid]

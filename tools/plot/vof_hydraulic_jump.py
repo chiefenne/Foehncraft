@@ -23,7 +23,7 @@ from tools.plot.colormaps import RAINBOW
 from tools.plot.vof_wave_maker import quads, surface
 
 GATE, SPEED = 0.05, 2.8
-WEIR, WEIR_END, WEIR_TOP = 2.5, 2.54, 0.06
+WEIR, WEIR_END, WEIR_TOP = 2.5, 2.54, 0.08
 MEAN_FROM = 4.0  # s
 
 
