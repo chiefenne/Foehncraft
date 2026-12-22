@@ -24,7 +24,10 @@ impl Observer for Keep {
 
 fn case(file: &str, change: &[(&str, &str)]) -> Case {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/sph");
-    let mut text = std::fs::read_to_string(dir.join(file)).unwrap();
+    // Git on Windows checks the case files out with CRLF
+    let mut text = std::fs::read_to_string(dir.join(file))
+        .unwrap()
+        .replace("\r\n", "\n");
     for (a, b) in change {
         assert!(text.contains(a), "{file}: no `{a}`");
         text = text.replacen(a, b, 1);
