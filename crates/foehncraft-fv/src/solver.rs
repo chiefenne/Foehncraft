@@ -571,3 +571,18 @@ pub fn bicgstab(
     }
     Ok(max_iter)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::Context;
+
+    #[test]
+    fn a_breakdown_is_recognised_below_its_context() {
+        let e = anyhow::anyhow!("{CG_BREAKDOWN} in iteration 4 ((p, A p) = 1.0, (r, z) = -1.0)");
+        assert!(is_breakdown(&e));
+        let below: anyhow::Result<()> = Err(e);
+        assert!(is_breakdown(&below.context("pressure solve").unwrap_err()));
+        assert!(!is_breakdown(&anyhow::anyhow!("AMG: square matrix needed")));
+    }
+}

@@ -708,7 +708,8 @@ pub struct Settings {
     /// agree to the solver tolerance, not bit for bit. A restart file keeps
     /// the matrix of each slot's last full setup, so a restart continues
     /// bit for bit, on one rank or on ranks; a restart mapped to another
-    /// cell order rebuilds the structure.
+    /// cell order rebuilds the structure. A pressure solve that breaks
+    /// down with a refreshed hierarchy is repeated with a full setup.
     pub multigrid_refresh: MultigridRefresh,
     /// Log a line every N outer iterations or time steps.
     pub log_every: usize,
@@ -3836,8 +3837,7 @@ impl Flow {
             // thousandfold (water in the place of air) the estimate can be
             // too low and the smoother no longer positive definite: the
             // same solve with a full setup.
-            if solved.as_ref().is_err_and(solver::is_breakdown)
-                && self.dev.forget_multigrid_plan()
+            if solved.as_ref().is_err_and(solver::is_breakdown) && self.dev.forget_multigrid_plan()
             {
                 let before = self.timings.amg_setup;
                 self.pressure_amg(true)?;
