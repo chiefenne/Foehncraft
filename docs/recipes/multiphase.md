@@ -22,6 +22,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 481 | [Give a wall a contact angle: a drop that spreads or jumps off](#vof-contact-angle) |
 | 482 | [Put a body into a two-fluid case without a body-fitted mesh](#vof-immersed-bodies) |
 | 483 | [Carry a dye or another scalar with two fluids](#vof-scalars) |
+| UUU | [Stir two fluids: rotating zones and sliding meshes](#vof-rotating-zones) |
 
 ---
 
@@ -83,7 +84,7 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 - the coupled algorithm, rotating zones, sliding interfaces;
 - a periodic pair driven by a mass flow.
 
-Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle). Immersed bodies: [recipe 482](#vof-immersed-bodies). Passive scalars: [recipe 483](#vof-scalars).
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle). Immersed bodies: [recipe 482](#vof-immersed-bodies). Passive scalars: [recipe 483](#vof-scalars). Stirrers: [recipe UUU](#vof-rotating-zones).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -811,3 +812,38 @@ The scalar is a value per unit mass of the mixture and moves with the same mass 
 target/release/foehn flow examples/cases/flow/vof_dye.toml --out output/vof_dye
 python3 -m tools.plot.vof_dye output/pictures output/vof_dye
 ```
+
+<a id="vof-rotating-zones"></a>
+## UUU. Stir two fluids: rotating zones and sliding meshes
+
+```toml
+[vof]
+surface_tension = 0.03
+
+[[sliding]]                  # the mesh of the rotor turns
+zone = "rotor_a"
+origin = [-0.12, 0.0, 0.0]
+axis = [0.0, 0.0, 1.0]
+omega = 10.0
+rotor_interface = "a_rotor_interface"
+stator_interface = "a_stator_interface"
+
+[solver]
+algorithm = "piso"
+extrapolation = false
+outer_iterations = 2
+```
+
+- **Sliding mesh:** the faces of the interface are made anew in every step. α, the densities of the old time levels and the mass fluxes go over to the new faces, and the volume of each fluid stays. Take this for a stirrer that splashes or mixes.
+- **Rotating frame:** `[[mrf]]` keeps the mesh still. α moves with the flux relative to the frame, so the interface in the rotor zone is seen as if the rotor stood. Take this for a quick first answer.
+- A sliding mesh with two fluids needs `rotor_interface` and `stator_interface`. Conformal stepping and `[flow] frame_rotation` are refused (VOF002).
+- A sliding mesh by imprinting writes no restart file, with one fluid or two.
+
+```sh
+pip install gmsh
+python3 examples/meshes/three_mixer.py
+target/release/foehn flow examples/studies/three_mixer/oil_water.toml --out output/oil_water
+python3 -m tools.plot.vof_oil_water output/pictures output/oil_water
+```
+
+It works on ranks with the same bits, and with a turbulence model and passive scalars.
