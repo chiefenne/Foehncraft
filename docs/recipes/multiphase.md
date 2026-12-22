@@ -15,6 +15,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 407m | [Cavitate a venturi and compare the void with X-ray data](#two-fluid-cavitation-venturi) |
 | 407n | [Cavitate liquid nitrogen, and keep dense vapour clouds running](#two-fluid-cavitation-cryogen) |
 | 454 | [Cavitate liquid hydrogen, and set up a cryogenic cavity run](#two-fluid-cavitation-thermal) |
+| 470 | [Make a two-fluid layer periodic, stop the run and go on](#vof-restart-periodic) |
 
 ---
 
@@ -74,7 +75,9 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 - steady runs, turbulence, a variable density of `[energy]`, scalars;
 - regions, sprays, immersed bodies;
 - the coupled algorithm, rotating zones, moving meshes;
-- periodic boundaries, ranks and restarts.
+- a periodic pair driven by a mass flow, and ranks.
+
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -592,3 +595,35 @@ From the start it would cost 2.5 times the outer iterations while the flow is st
 
 **6. What it leaves out.** The thermal delay in nitrogen is about half of Hord's (gallery 454): the cell-mean liquid of the two-fluid model cools less than the thin layer at the cavity surface that gives the vapour its heat, and a mesh twice as fine changes the wall temperature by hundredths of a kelvin. Hord's hydrogen wall pressures under the cavity lie below the vapour pressure of his own wall temperatures; a model whose cavity sits at p_v(T_l) follows the temperatures, not those pressures. Check: `python3 tools/check/two_fluid_cavitation.py --cryogens` (312B, 312C and 349B, about two and a half hours on one core).
 
+---
+
+<a id="vof-restart-periodic"></a>
+## 470. Make a two-fluid layer periodic, stop the run and go on
+
+**1. Pair the two sides.** The interface, its normal and its curvature are taken across the pair, so a drop or a wave passes through it unchanged.
+
+```toml
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+[boundary.xmax]
+type = "periodic"
+```
+
+Drive a flow along the pair with a pressure gradient, `pressure_gradient` on the boundary with the `partner`. A `mass_flow` is refused (VOF002): the mass that passes a section changes with the phase that is there, so one number does not fix the flow.
+
+**2. Continue a run.** Any restart file of a `[vof]` run works, for BDF1 and BDF2 and with a phase change:
+
+```sh
+foehn flow case.toml --set run.restart_at=[700] --out output/first
+foehn flow case.toml --set run.restart=output/first/restart_000700.h5 --out output/second
+```
+
+The second run gives the same bits as a run without the stop, and `vof.csv` goes on with the same volume account. A file of a run without `[vof]`, of a steady run or of other phases is refused (VOF004).
+
+**3. Choose the time step.** Besides the Courant number, three limits matter:
+- **Interface waves.** Gravity acts through the α of the start of the step, so a layered flow needs a step that resolves the gravity waves of the interface, about Δt < √(Δx/(A g)) with A = (ρ₁ − ρ₂)/(ρ₁ + ρ₂).
+- **Capillary waves.** With `surface_tension`, Δt < √((ρ₁ + ρ₂) Δx³/(4π σ)).
+- **Very viscous fluids.** With ν Δt/Δx² far above 1 and two different viscosities the run can diverge with one outer iteration, because one part of the viscous stress is explicit. `outer_iterations = 3` cures it.
+
+The images and numbers are in [gallery 470](../gallery/multiphase.md#vof-rayleigh-taylor).

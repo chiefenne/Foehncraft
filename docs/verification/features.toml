@@ -4531,12 +4531,20 @@ evidence = [
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/vof.rs::refusals", what = "steady runs, turbulence, one phase, a bad Courant number and an inflow on an unknown boundary are refused with VOF001 and VOF002" },
   { kind = "reference-data", case = "vof_dam_break", what = "h = a/16: the surge front 5 to 17 % ahead of Martin & Moyce 1952, the same curve on a/32", doc = "docs/gallery/multiphase.md#vof-dam-break" },
   { kind = "contract", property = "diagnostics", case = "vof_static_drop", what = "the static drop of the test as a case", doc = "docs/recipes/multiphase.md#vof-two-fluids" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/vof.rs::rayleigh_taylor_growth_rate", what = "one wave of a heavy fluid on a light one (Atwood 1/2) across a periodic pair: the growth rate within 3 % (measured 0.5 %) of the viscous root of Chandrasekhar 1961" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/vof.rs::periodic_two_layer_poiseuille", what = "two layers of viscosity ratio 5 driven by the pressure gradient of a periodic pair: the exact profile to 3.2, 1.9 and 1.1 % on 16, 32 and 64 cells" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/vof.rs::periodic_drop_is_shift_invariant", what = "a drop with surface tension that moves through a periodic pair against the same drop shifted: alpha to 3e-13" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/vof.rs::restart_continues_bitwise", what = "BDF1, BDF2 and an evaporating layer stopped and continued: the same bits" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/vof.rs::restart_that_does_not_fit_is_refused", what = "VOF004 for a file without the volume-of-fluid state or of other phases" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/vof.rs::periodic_mass_flow_is_refused", what = "VOF002 for a periodic pair with a mass flow" },
+  { kind = "consistency", case = "vof_rayleigh_taylor", what = "plumes across a periodic pair, 3.5 s: the volume of the heavy fluid conserved to 1e-13", doc = "docs/gallery/multiphase.md#vof-rayleigh-taylor" },
 ]
 gaps = [
   "the dam-break front runs 5 to 17 % ahead of the measurements on meshes a/16 and a/32 alike (the early part of the gap may be the lifting time of the experiment's gate); the measured points are read from the text of the paper and still to be checked against the scan",
   "the static drop keeps spurious currents of 0.18 m/s (Ca ~ 3e-3) and a Laplace jump 8 % low: the curvature is from twice-smoothed alpha, no height functions yet",
-  "laminar only: no turbulence, scalars, sprays, immersed bodies, rotating zones, moving meshes, periodic boundaries or the coupled algorithm (VOF002)",
-  "one process, no restart; the GPU (PTX) entries are built but not yet run on a GPU",
+  "laminar only: no turbulence, scalars, sprays, immersed bodies, rotating zones, moving meshes, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)",
+  "one process; the GPU (PTX) entries are built but not yet run on a GPU",
+  "two sheared layers of different viscosity converge a little slower than first order (one mean viscosity at the face of the interface); with nu dt/dx^2 far above 1 and a jump of the viscosity one outer iteration per step can diverge, because the transposed stress is explicit (three are stable)",
   "the kinetic-energy balance (BAL003) is not adapted to the variable density of the mixture and may warn",
 ]
 

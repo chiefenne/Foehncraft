@@ -196,6 +196,7 @@ impl Solver {
             },
             all_speed: fl.compressible_restart(),
             two_fluid: None,
+            vof: None,
             les_dynamic: crate::les::restart_part(fl)?,
             multigrid: fl.multigrid_seeds(),
         })

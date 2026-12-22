@@ -4884,6 +4884,22 @@ impl Flow {
         Ok(Some(r))
     }
 
+    /// Continues a volume-of-fluid case from a restart file (after
+    /// [`Flow::load`]): α, the density levels and the phase change of the
+    /// file, then the arrays that follow from them, as the last step of the
+    /// run that wrote it left them.
+    pub(crate) fn restore_vof(
+        &mut self,
+        r: Option<&crate::restart::VofRestart>,
+        path: &std::path::Path,
+    ) -> Result<()> {
+        let Some(v) = self.vof.as_deref_mut() else {
+            return Ok(());
+        };
+        v.restore(self.dev.as_mut(), r, path)?;
+        self.apply_vof(false, true)
+    }
+
     /// Takes the last step of a volume-of-fluid case back.
     pub(crate) fn vof_step_back(&mut self) -> Result<()> {
         let Some(v) = self.vof.as_deref_mut() else {

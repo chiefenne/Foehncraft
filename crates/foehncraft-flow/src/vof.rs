@@ -538,11 +538,21 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     if case.mesh_motion.is_some() {
         no.push("a moving or deforming mesh");
     }
-    if case.run.restart.is_some() {
-        no.push("a restart");
-    }
-    if case.boundary.values().any(|b| b.is_periodic()) {
-        no.push("periodic boundaries");
+    // (the mass flow through one section changes as the interface passes
+    // it; only the volume flow is the same in every section)
+    if case.boundary.values().any(|b| {
+        matches!(
+            b,
+            crate::bc::BoundaryCondition::Periodic {
+                mass_flow: Some(_),
+                ..
+            }
+        )
+    }) {
+        no.push(
+            "a periodic pair driven by `mass_flow` (the mass flow through a section changes \
+             with the phase that passes it; give `pressure_gradient`)",
+        );
     }
     if !no.is_empty() {
         return Err(unsupported(format!(
@@ -614,6 +624,8 @@ pub struct Vof {
     owner: Vec<u32>,
     neighbour: Vec<u32>,
     weight: Vec<f64>,
+    /// First periodic face.
+    periodic: usize,
 }
 
 /// The state of the phase change (MP2).
@@ -807,6 +819,7 @@ impl Vof {
             owner: disc.owner[..nf].to_vec(),
             neighbour: disc.neighbour[..disc.n_interior].to_vec(),
             weight: disc.weight[..nf].to_vec(),
+            periodic: disc.periodic,
             section,
         };
         if p.iter()
@@ -1290,8 +1303,22 @@ impl Vof {
         }
         pc.rows.sort_unstable_by_key(|r| r.0);
         pc.rows.dedup_by_key(|r| r.0);
-        pc.vap = spread(&next, &al, false, &self.owner, &self.neighbour);
-        pc.liq = spread(&next, &al, true, &self.owner, &self.neighbour);
+        pc.vap = spread(
+            &next,
+            &al,
+            false,
+            &self.owner,
+            &self.neighbour,
+            self.periodic,
+        );
+        pc.liq = spread(
+            &next,
+            &al,
+            true,
+            &self.owner,
+            &self.neighbour,
+            self.periodic,
+        );
         pc.used = next;
         pc.dt = dt;
         self.totals.interface_cells = on.iter().filter(|&&x| x).count();
@@ -1357,8 +1384,16 @@ impl Vof {
 /// velocity), and α stays at 0 and 1 there; the interface moves by the
 /// flux of the vapour into it. The shift is that of the smeared sources
 /// of Hardt & Wondra (2008, J. Comput. Phys. 227, 5871–5895), local here
-/// instead of normalised over the domain.
-pub fn spread(m: &[f64], al: &[f64], liquid: bool, owner: &[u32], neighbour: &[u32]) -> Vec<f64> {
+/// instead of normalised over the domain. `periodic` is the first periodic
+/// face of `neighbour` (its length without periodic pairs).
+pub fn spread(
+    m: &[f64],
+    al: &[f64],
+    liquid: bool,
+    owner: &[u32],
+    neighbour: &[u32],
+    periodic: usize,
+) -> Vec<f64> {
     let nc = m.len();
     let frac = |c: usize| if liquid { al[c] } else { 1.0 - al[c] };
     let pure = |c: usize| frac(c) > 0.99;
@@ -1366,11 +1401,14 @@ pub fn spread(m: &[f64], al: &[f64], liquid: bool, owner: &[u32], neighbour: &[u
     if a.iter().all(|&x| x == 0.0) {
         return a;
     }
-    // the face neighbours of each cell
+    // the face neighbours of each cell (a periodic face is listed by its
+    // owner only: its partner face lists the other cell)
     let mut ptr = vec![0usize; nc + 1];
     for f in 0..neighbour.len() {
         ptr[owner[f] as usize + 1] += 1;
-        ptr[neighbour[f] as usize + 1] += 1;
+        if f < periodic {
+            ptr[neighbour[f] as usize + 1] += 1;
+        }
     }
     for c in 0..nc {
         ptr[c + 1] += ptr[c];
@@ -1381,8 +1419,10 @@ pub fn spread(m: &[f64], al: &[f64], liquid: bool, owner: &[u32], neighbour: &[u
         let (o, n) = (owner[f] as usize, neighbour[f] as usize);
         nb[fill[o]] = n as u32;
         fill[o] += 1;
-        nb[fill[n]] = o as u32;
-        fill[n] += 1;
+        if f < periodic {
+            nb[fill[n]] = o as u32;
+            fill[n] += 1;
+        }
     }
     for _ in 0..8 {
         let mut b = vec![0.0; nc];
@@ -1414,6 +1454,132 @@ pub fn spread(m: &[f64], al: &[f64], liquid: bool, owner: &[u32], neighbour: &[u
         }
     }
     a
+}
+
+/// The JSON part of a [`crate::restart::VofRestart`].
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedState {
+    phases: Vec<String>,
+    cells: Vec<String>,
+    faces: Vec<String>,
+    totals: Totals,
+    phase_change_dt: Option<f64>,
+}
+
+/// The volume of fluid of `fl` for a restart file (`None` without
+/// `[vof]`).
+pub fn restart_part(fl: &mut crate::simplec::Flow) -> Result<Option<crate::restart::VofRestart>> {
+    fl.vof.as_deref().map(Vof::restart_part).transpose()
+}
+
+impl Vof {
+    /// What a restart file keeps ([`crate::restart::VofRestart`]).
+    fn restart_part(&self) -> Result<crate::restart::VofRestart> {
+        let named = |n: &str, v: &[f64]| (n.to_string(), v.to_vec());
+        let mut cells = vec![named("alpha", &self.alpha_host)];
+        let faces = vec![named("alpha_mean", &self.alpha_face)];
+        if let Some([n, n1]) = &self.old {
+            cells.push(named("rho_old_0", n));
+            cells.push(named("rho_old_1", n1));
+        }
+        if let Some(pc) = &self.pc {
+            let mut g = vec![0.0; self.volume.len()];
+            for &(c, x) in &pc.rows {
+                g[c as usize] = x;
+            }
+            cells.push(named("sink", &g));
+            cells.push(named("carry", &pc.carry));
+            cells.push(named("rate", &pc.used));
+            cells.push(named("rate_vapour", &pc.vap));
+            cells.push(named("rate_liquid", &pc.liq));
+        }
+        let names = |l: &[(String, Vec<f64>)]| l.iter().map(|(n, _)| n.clone()).collect();
+        let state = SavedState {
+            phases: self.section.phase.iter().map(|p| p.name.clone()).collect(),
+            cells: names(&cells),
+            faces: names(&faces),
+            totals: self.totals.clone(),
+            phase_change_dt: self.pc.as_ref().map(|p| p.dt),
+        };
+        Ok(crate::restart::VofRestart {
+            state: serde_json::to_vec(&state)?,
+            cells,
+            faces,
+        })
+    }
+
+    /// Takes the state of a restart file (VOF004 when it does not fit);
+    /// the caller refreshes the arrays of the flow that follow from it.
+    pub(crate) fn restore(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        r: Option<&crate::restart::VofRestart>,
+        path: &std::path::Path,
+    ) -> Result<()> {
+        let misfit = |msg: String| {
+            diag::err(
+                Diagnostic::new(
+                    diag::VOF_RESTART,
+                    format!("the restart file {}: {msg}", path.display()),
+                )
+                .key("run.restart"),
+            )
+        };
+        let Some(r) = r else {
+            return Err(misfit(
+                "it holds no volume fraction (a run without [vof] wrote it)".into(),
+            ));
+        };
+        let s: SavedState = serde_json::from_slice(&r.state)
+            .map_err(|e| misfit(format!("its volume-of-fluid state cannot be read ({e})")))?;
+        let phases: Vec<String> = self.section.phase.iter().map(|p| p.name.clone()).collect();
+        if s.phases != phases {
+            return Err(misfit(format!(
+                "it was written with the phases {:?}, the case has {phases:?}",
+                s.phases
+            )));
+        }
+        let (nc, nf) = (self.volume.len(), self.owner.len());
+        let get = |list: &[(String, Vec<f64>)], name: &str, n: usize| -> Result<Vec<f64>> {
+            match list.iter().find(|(k, _)| k == name) {
+                Some((_, v)) if v.len() == n => Ok(v.clone()),
+                Some((_, v)) => Err(misfit(format!(
+                    "the array `{name}` has {} values, the mesh needs {n}",
+                    v.len()
+                ))),
+                None => Err(misfit(format!("the array `{name}` is missing"))),
+            }
+        };
+        let a = get(&r.cells, "alpha", nc)?;
+        let af = get(&r.faces, "alpha_mean", nf)?;
+        self.old = if r.cells.iter().any(|(k, _)| k == "rho_old_0") {
+            Some([
+                get(&r.cells, "rho_old_0", nc)?,
+                get(&r.cells, "rho_old_1", nc)?,
+            ])
+        } else {
+            None
+        };
+        if let Some(pc) = self.pc.as_mut() {
+            let g = get(&r.cells, "sink", nc)?;
+            pc.carry = get(&r.cells, "carry", nc)?;
+            // (a cell that only gives carried heat back has a row with G = 0)
+            pc.rows = (0..nc)
+                .filter(|&c| g[c] != 0.0 || pc.carry[c] != 0.0)
+                .map(|c| (c as u32, g[c]))
+                .collect();
+            pc.used = get(&r.cells, "rate", nc)?;
+            pc.vap = get(&r.cells, "rate_vapour", nc)?;
+            pc.liq = get(&r.cells, "rate_liquid", nc)?;
+            pc.dt = s.phase_change_dt.unwrap_or(0.0);
+        }
+        dev.upload(self.alpha, &a)?;
+        dev.upload(self.alpha_f_mean, &af)?;
+        self.mix(&a, &af);
+        self.saved = None;
+        self.totals = s.totals;
+        Ok(())
+    }
 }
 
 fn range(a: &[f64]) -> [f64; 2] {

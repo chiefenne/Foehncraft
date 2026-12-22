@@ -27,8 +27,12 @@
 //!
 //! **CICSAM** (Ubbink & Issa 1999): the blend of Hyper-C and
 //! ULTIMATE-QUICKEST by the angle factor γ_f = min(k_γ (cos θ_f + 1)/2, 1).
+//!
+//! **Periodic faces** (D29) are seen from their owner: the centroid of the
+//! neighbour is moved by the period and, across a turned pair, the
+//! gradient of the neighbour is turned into the owner's frame.
 
-use crate::fv::{Topology, Vec3};
+use crate::fv::{Topology, Vec3, neighbour_centroid, turn_of, turn_vector};
 use crate::{ld, unpack_face};
 use foehncraft_core::Real;
 
@@ -128,12 +132,31 @@ pub fn face_value<T: Real>(scheme: u32, au: T, ad: T, gu: [T; 3], d: [T; 3], co:
     clamp01(auu + ct * den)
 }
 
+/// The cell vector `v` of the neighbour `n` across interior face `f`, in
+/// the owner's frame: turned on the faces of a turned periodic pair.
+///
+/// # Safety
+/// `f` is an interior face of `topo`, `n` a cell of `v`.
+#[inline(always)]
+unsafe fn across<T: Real>(f: usize, n: usize, topo: &Topology<'_>, v: &Vec3<'_, T>) -> [T; 3] {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let x = v.at(n);
+        match turn_of::<T>(f, topo) {
+            Some(r) => turn_vector(&r, x),
+            None => x,
+        }
+    }
+}
+
 /// Inputs of [`face_alpha`].
 pub struct FaceIn<'a, T> {
     /// Connectivity.
     pub topo: &'a Topology<'a>,
     /// Cell centroids.
     pub cell_centroid: &'a Vec3<'a, T>,
+    /// Shift of the neighbour centroid per periodic face.
+    pub shift: &'a Vec3<'a, T>,
     /// Cell volumes.
     pub volume: &'a [T],
     /// Volume flux F_f (m³/s) out of the owner.
@@ -172,18 +195,15 @@ pub unsafe fn face_alpha<T: Real>(f: usize, a: &FaceIn<'_, T>) -> T {
             };
         }
         let n = ld(a.topo.neighbour, f) as usize;
-        let (u, dn) = if fl >= T::ZERO { (p, n) } else { (n, p) };
-        let d = sub(a.cell_centroid.at(dn), a.cell_centroid.at(u));
+        let xp = a.cell_centroid.at(p);
+        let xn = neighbour_centroid(f, n, a.topo, a.cell_centroid, a.shift);
+        let (u, dn, gu, d) = if fl >= T::ZERO {
+            (p, n, a.grad.at(p), sub(xn, xp))
+        } else {
+            (n, p, across(f, n, a.topo, a.grad), sub(xp, xn))
+        };
         let co = fl.abs() * a.dt / ld(a.volume, u);
-        face_value(
-            a.scheme,
-            ld(a.alpha, u),
-            ld(a.alpha, dn),
-            a.grad.at(u),
-            d,
-            co,
-            a.beta,
-        )
+        face_value(a.scheme, ld(a.alpha, u), ld(a.alpha, dn), gu, d, co, a.beta)
     }
 }
 
@@ -378,7 +398,7 @@ pub unsafe fn curvature<T: Real>(
                 let p = ld(topo.owner, f) as usize;
                 let n = ld(topo.neighbour, f) as usize;
                 let wf = ld(weight, f);
-                let (gp, gn) = (grad.at(p), grad.at(n));
+                let (gp, gn) = (grad.at(p), across(f, n, topo, grad));
                 let gf = [
                     wf * gp[0] + (T::ONE - wf) * gn[0],
                     wf * gp[1] + (T::ONE - wf) * gn[1],
@@ -458,6 +478,7 @@ pub unsafe fn reconstruct<T: Real>(
     area: &Vec3<'_, T>,
     face_centroid: &Vec3<'_, T>,
     cell_centroid: &Vec3<'_, T>,
+    shift: &Vec3<'_, T>,
     phi: &[T],
     offset: &[T],
     rho_f: &[T],
@@ -489,7 +510,8 @@ pub unsafe fn reconstruct<T: Real>(
             let g = if f < topo.n_interior {
                 let p = ld(topo.owner, f) as usize;
                 let q = ld(topo.neighbour, f) as usize;
-                let (xp, xq) = (cell_centroid.at(p), cell_centroid.at(q));
+                let xp = cell_centroid.at(p);
+                let xq = neighbour_centroid(f, q, topo, cell_centroid, shift);
                 let dn = (xq[0] - xp[0]) * n[0] + (xq[1] - xp[1]) * n[1] + (xq[2] - xp[2]) * n[2];
                 (ld(phi, q) - ld(phi, p) - o) / dn
             } else if ld(open, f - topo.n_interior) != 0 {

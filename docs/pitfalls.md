@@ -2367,3 +2367,23 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   double precision). Get one GPU timing of the first stage before building
   the next, and keep the old path as the default until the GPU run says
   otherwise.
+
+<a id="vof-layers"></a>
+## Volume of fluid: layers, periodic pairs, restarts
+
+- **Gravity in `[vof]` is explicit in α.** A layered flow with a step above
+  the period of the interface's gravity waves on one cell mixes the layers
+  although the Courant number is tiny. Check the wave limit before looking
+  for a bug in the pair.
+- **A viscosity jump with ν Δt/Δx² far above 1 needs outer iterations.** The
+  transposed part of the viscous stress is explicit within an outer
+  iteration, and a short periodic box diverged with one of them. Three are
+  stable.
+- **Take the growth rate of an interface wave from the full viscous
+  dispersion relation** (Chandrasekhar 1961, eq. X(113)). A common
+  approximation was 7 % off at the viscosity of the test, which looked like
+  an error of the solver.
+- **Whatever a kernel takes from a neighbour cell goes through the pair:**
+  its centroid with the shift, its gradient with the turn. α alone is
+  right without either, and then only the normals and the curvature of
+  the faces on the pair are wrong.
