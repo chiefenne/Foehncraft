@@ -1487,7 +1487,7 @@ fn cut_body(shape: &str) -> String {
 /// The force of the fluid on the boundary `name` of a finished run (N).
 #[cfg(feature = "hdf5")]
 fn force_on(run: &str, name: &str) -> [f64; 3] {
-    let text = std::fs::read_to_string(out(run).join("result.json")).unwrap();
+    let text = std::fs::read_to_string(out(run).join("flow.json")).unwrap();
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
     let all = v["solves"][0]["boundaries"].as_array().unwrap();
     let b = all.iter().find(|b| b["name"] == name).unwrap();
@@ -1529,6 +1529,9 @@ fn cut_cylinder_under_water_feels_the_weight_of_the_displaced_water() {
         .chain(&r.state.u.y)
         .fold(0.0_f64, |a, x| a.max(x.abs()));
     eprintln!("force {f:?}, exact {exact}, largest velocity {u:.1e}");
+    assert!((f[1] / exact - 1.0).abs() < 0.01, "buoyancy {f:?}, exact {exact}");
+    assert!(f[0].abs() < 1e-3 * exact, "side force {f:?}");
+    assert!(u < 1e-4, "the water moves with {u:.1e} m/s");
 }
 
 /// A water column runs against a block: cut out of the mesh along its cell
@@ -1567,4 +1570,7 @@ fn cut_block_is_the_block_of_the_mesh() {
     let s: f64 = y.iter().sum();
     let (f, g) = (force_on("block_cut", "body"), force_on("block_mesh", "body"));
     eprintln!("alpha differs by {:.2e}, force {f:?} {g:?}", d / s);
+    assert_eq!(x.len(), y.len());
+    assert!(d / s < 0.01, "the water differs by {:.2e}", d / s);
+    assert!((f[0] / g[0] - 1.0).abs() < 0.03, "force {f:?} and {g:?}");
 }
