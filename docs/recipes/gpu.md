@@ -815,7 +815,11 @@ python3 tools/check/chemistry_gpu.py          # any machine
 python3 tools/check/chemistry_gpu.py --gpu    # gryz01
 ```
 
-Both end with `ALL N STEPS PASSED`. `interaction = "table"`, `"edm"` and
+Both end with `ALL N STEPS PASSED`. In the all-speed cases a
+field dominated by rounding (the heat release at equilibrium, the chemical
+time of cells that hardly react) is judged against the difference of two CPU
+runs with a start temperature 10⁻¹³ apart, within 5 times. For cases of a
+few thousand cells or fewer the CPU threads are faster than the GPU. `interaction = "table"`, `"edm"` and
 `"flame-speed"` have no stiff integration and run on the CPU threads beside
 a GPU flow, as before.
 
