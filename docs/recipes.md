@@ -22,7 +22,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Boundary conditions](recipes/boundary-conditions.md) | slip walls, wedges for axisymmetric flow, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute or gauge pressure values (D239) | 29, 67, 425, 426, 220 |
 | [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d |
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275, 407p |
-| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481 |
+| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
 | [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308 |
@@ -349,6 +349,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="les-grey-area"></a>479p | [Let a DDES shear layer become turbulent early](recipes/les.md#les-grey-area) | [Large-eddy simulation](recipes/les.md) |
 | <a id="vof-turbulence"></a>480 | [Give a two-fluid case a turbulence model](recipes/multiphase.md#vof-turbulence) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="vof-contact-angle"></a>481 | [Give a wall a contact angle: a drop that spreads or jumps off](recipes/multiphase.md#vof-contact-angle) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
+| <a id="vof-immersed-bodies"></a>482 | [Put a body into a two-fluid case without a body-fitted mesh](recipes/multiphase.md#vof-immersed-bodies) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 
 ## Adding a feature
 
