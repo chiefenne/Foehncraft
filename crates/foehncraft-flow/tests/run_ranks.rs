@@ -1147,7 +1147,7 @@ fn turbulent_volume_of_fluid_on_ranks_writes_the_files_of_one_rank() {
             ("[560, 50, 1]", "[70, 20, 1]"),
             ("t0 = 1.0 ", "t0 = 0.1 "),
             (
-                "time_step = 2.0e-3\nsteps = 2900",
+                "time_step = 2.0e-3\nsteps = 2500",
                 "time_step = 1.0e-2\nsteps = 20",
             ),
         ],
