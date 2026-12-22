@@ -280,6 +280,13 @@ pub struct VofSection {
     /// α of the inflow per boundary (default 0).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub inflow: BTreeMap<String, f64>,
+    /// With a turbulence model: the damping factor B of the turbulence at
+    /// the interface (Egorov et al. 2004; default 10, 0: none). The
+    /// interface then acts on the turbulence of both phases like a moving
+    /// wall; without it the shear of the interface makes far too much
+    /// turbulence in the gas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface_damping: Option<f64>,
     /// Evaporation and condensation (MP2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase_change: Option<PhaseChangeSection>,
@@ -329,6 +336,11 @@ impl VofSection {
     /// The Courant number of a sub-step.
     pub fn courant(&self) -> f64 {
         self.max_courant.unwrap_or(0.25)
+    }
+
+    /// B of the damping of the turbulence at the interface.
+    pub fn damping(&self) -> f64 {
+        self.interface_damping.unwrap_or(10.0)
     }
 
     /// Smoothing passes.
@@ -404,6 +416,13 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             "[vof] smoothing must be at most 10".into(),
         ));
     }
+    let d = v.damping();
+    if !(d >= 0.0 && d.is_finite()) {
+        return Err(bad(
+            "vof.interface_damping",
+            format!("[vof] interface_damping {d} must be >= 0"),
+        ));
+    }
     let a0 = v.initial.unwrap_or(0.0);
     if !(0.0..=1.0).contains(&a0) {
         return Err(bad(
@@ -442,8 +461,15 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     if case.time.is_none() {
         no.push("a steady case (VOF needs [time])");
     }
-    if case.turbulence.model != crate::turbulence::TurbulenceModel::Laminar {
-        no.push("a turbulence model");
+    let model = case.turbulence.model;
+    if model.has_zeta() {
+        no.push(
+            "a turbulence model with an elliptic equation (use k-omega-sst, k-epsilon or \
+             realizable-k-epsilon)",
+        );
+    }
+    if case.turbulence.hybrid.is_some() {
+        no.push("a hybrid RANS-LES model ([turbulence.hybrid])");
     }
     if let Some(e) = &case.energy {
         for (i, p) in v.phase.iter().enumerate() {
@@ -633,6 +659,24 @@ pub struct Vof {
     /// The normals of gradients below this length are zero: 10⁻⁶ over the
     /// mean cell size (1/m).
     delta: f64,
+}
+
+/// β of the ω equation in the damping of Egorov et al. (2004).
+const BETA_DAMPING: f64 = 0.075;
+
+/// The length of the cell `c` of volume `v` along the unit vector `n`:
+/// 2 V/Σ_f |S_f·n| (exact for a box along its axes).
+fn normal_length(disc: &foehncraft_fv::disc::Discretisation, c: usize, n: [f64; 3], v: f64) -> f64 {
+    let (lo, hi) = (disc.cell_ptr[c] as usize, disc.cell_ptr[c + 1] as usize);
+    let s: f64 = disc.cell_faces[lo..hi]
+        .iter()
+        .map(|&e| {
+            let f = foehncraft_kernels::unpack_face(e).0;
+            let a = &disc.face_area;
+            (a.x[f] * n[0] + a.y[f] * n[1] + a.z[f] * n[2]).abs()
+        })
+        .sum();
+    2.0 * v / s
 }
 
 /// The exact sum of `x` over the values of all ranks (collective), the same
@@ -1154,6 +1198,94 @@ impl Vof {
             None => self.rho_cell.clone(),
         };
         self.old = Some([self.rho_cell.clone(), n1]);
+    }
+
+    /// ν = μ/ρ and ρ of the mixture per own cell and boundary face (the
+    /// turbulence model) of a mesh with `ni` interior faces.
+    pub(crate) fn fluid_cells(&self, ni: usize) -> crate::turbulence::FluidCells {
+        let nc = self.volume.len();
+        let nu = |a: &[f64], rho: &[f64]| -> Vec<f64> {
+            let [m1, m2] = self.mu;
+            a.iter()
+                .zip(rho)
+                .map(|(&a, r)| (a * m1 + (1.0 - a) * m2) / r)
+                .collect()
+        };
+        let rho_b = self.rho_face[ni..].to_vec();
+        crate::turbulence::FluidCells {
+            nu: nu(&self.alpha_host[..nc], &self.rho_cell),
+            rho: self.rho_cell[..nc].to_vec(),
+            boundary: [nu(&self.alpha_face[ni..], &rho_b), rho_b],
+        }
+    }
+
+    /// Gives the turbulence model `t` the mixture of the present α (`mu`
+    /// its viscosity per face) and the damping at the interface.
+    pub(crate) fn turbulence_mixture(
+        &self,
+        dev: &mut dyn FlowDevice,
+        disc: &foehncraft_fv::disc::Discretisation,
+        t: &mut crate::turbulence::Turbulence,
+        mu: &[f64],
+    ) -> Result<()> {
+        if let Some(s) = self.interface_damping(dev, disc)? {
+            t.set_interface_source(dev, &s)?;
+        }
+        t.set_mixture(dev, self.fluid_cells(disc.n_interior), mu)
+    }
+
+    /// The damping of the turbulence at the interface (Egorov et al. 2004,
+    /// EVOL-ECORA-D07): the source of ω that makes the interface act as a
+    /// moving wall for the turbulence of both phases,
+    /// Σ_i 2 α_i |∇α_i| Δn β ρ_i (B 6 μ_i/(β ρ_i Δn²))², per unit mass of the
+    /// mixture (1/s²), with Δn the length of the cell along the normal of
+    /// the interface. `None` with `interface_damping = 0`.
+    pub(crate) fn interface_damping(
+        &self,
+        dev: &mut dyn FlowDevice,
+        disc: &foehncraft_fv::disc::Discretisation,
+    ) -> Result<Option<Vec<f64>>> {
+        let b = self.section.damping();
+        if b == 0.0 {
+            return Ok(None);
+        }
+        dev.vof(
+            VofOp::Gradient,
+            &VofBufs {
+                alpha: Some(self.alpha),
+                out: Some(self.gnorm),
+                out3: Some(self.grad),
+                ..Default::default()
+            },
+        )?;
+        let g = [
+            dev.download(self.grad.x)?,
+            dev.download(self.grad.y)?,
+            dev.download(self.grad.z)?,
+        ];
+        let nc = self.volume.len();
+        Ok(Some(
+            (0..nc)
+                .map(|c| {
+                    let g = [g[0][c], g[1][c], g[2][c]];
+                    let m = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+                    if m < self.delta {
+                        return 0.0;
+                    }
+                    let dn = normal_length(disc, c, g.map(|x| x / m), self.volume[c]);
+                    let a = self.alpha_host[c];
+                    let sum: f64 = [a, 1.0 - a]
+                        .iter()
+                        .zip(self.rho.iter().zip(&self.mu))
+                        .map(|(a, (rho, mu))| {
+                            let w = b * 6.0 * mu / (BETA_DAMPING * rho * dn * dn);
+                            2.0 * a * m * dn * BETA_DAMPING * rho * w * w
+                        })
+                        .sum();
+                    sum / self.rho_cell[c]
+                })
+                .collect(),
+        ))
     }
 
     /// The old density levels of the time term (n, n − 1).

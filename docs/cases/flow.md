@@ -508,7 +508,7 @@ temperatures of their own (D271, PM2). The keys are on the [key page](flow-keys.
 
 ## Two fluids (volume of fluid)
 
-`[vof]` with two `[[vof.phase]]` tables (L3, stage MP1, D293): two immiscible fluids with a sharp interface, α of phase 1 advected by THINC, CICSAM or upwind, gravity and surface tension as balanced face forces. Transient and laminar only. With `[energy]` and `[vof.phase_change]` (stage MP2, D351) the liquid evaporates or the vapour condenses at the interface. The keys are on the [key page](flow-keys.md), and the run writes `vof.csv` (with the evaporated mass, the rate and the interface cells under a phase change).
+`[vof]` with two `[[vof.phase]]` tables (L3, stage MP1, D293): two immiscible fluids with a sharp interface, α of phase 1 advected by THINC, CICSAM or upwind, gravity and surface tension as balanced face forces. Transient, laminar or with k-ω SST or a k-ε model. With `[energy]` and `[vof.phase_change]` (stage MP2, D351) the liquid evaporates or the vapour condenses at the interface. The keys are on the [key page](flow-keys.md), and the run writes `vof.csv` (with the evaporated mass, the rate and the interface cells under a phase change).
 
 | Case file | Mesh | Shows | Where |
 |---|---|---|---|
@@ -521,6 +521,7 @@ temperatures of their own (D271, PM2). The keys are on the [key page](flow-keys.
 | `flow/vof_rayleigh_taylor.toml` | generated hex 2D, 256 × 128 cells | the Rayleigh-Taylor instability of a heavy fluid on a light one (density ratio 3) between periodic sides, 3.5 s; the heavy volume conserved to 10⁻¹⁵ m³; restart in the middle gives the same bits | [gallery 470](../gallery/multiphase.md#vof-rayleigh-taylor), [recipe 470](../recipes/multiphase.md#vof-restart-periodic) |
 | `flow/vof_dam_break_3d.toml` | generated hex 3D, 60 × 32 × 40 cells | a water column collapses in the corner of a tank, 0.7 s on four ranks (`[run] rank_count = 4`); the files are those of one rank, byte for byte | [gallery 472](../gallery/multiphase.md#vof-ranks), [recipe 472](../recipes/multiphase.md#vof-ranks) |
 | `flow/vof_wave_maker.toml` | generated hex 2D, 560 × 50 cells, deformed | a piston drives a solitary wave of 0.06 m over 0.2 m of water along a flume and onto a beach of slope 1:8; crest and speed within 2.5 % of the theory | [gallery 479](../gallery/multiphase.md#vof-wave-maker), [recipe 479](../recipes/multiphase.md#vof-moving-mesh) |
+| `flow/vof_hydraulic_jump.toml` | generated hex 2D, 300 × 60 cells with a gate and a weir | a sheet of water 0.05 m thick at Froude number 4 jumps to the depth of the momentum balance (Bélanger 1828) in a turbulent roller, k-ω SST | [gallery QQQ](../gallery/multiphase.md#vof-hydraulic-jump), [recipe QQQ](../recipes/multiphase.md#vof-turbulence) |
 
 ## Two fluids (two-fluid model)
 

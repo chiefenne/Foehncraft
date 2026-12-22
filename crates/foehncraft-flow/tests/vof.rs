@@ -165,10 +165,16 @@ type = "symmetry"
     // steady
     assert_eq!(refused(base), "VOF002");
     let tr = format!("{base}[time]\ntime_step = 0.01\nsteps = 1\n");
-    // turbulence
+    // a turbulence model with an elliptic equation, a hybrid model
+    for t in [
+        "model = \"k-epsilon-zeta-f\"\n",
+        "model = \"k-omega-sst\"\n[turbulence.hybrid]\nmodel = \"ddes\"\n",
+    ] {
+        assert_eq!(refused(&format!("{tr}[turbulence]\n{t}")), "VOF002");
+    }
     assert_eq!(
-        refused(&format!("{tr}[turbulence]\nmodel = \"k-omega-sst\"\n")),
-        "VOF002"
+        refused(&tr.replace("[vof]\n", "[vof]\ninterface_damping = -1.0\n")),
+        "VOF001"
     );
     // one phase only
     let one = tr.replacen(
@@ -1224,5 +1230,167 @@ fn moving_mesh_restart_continues_bitwise() {
             whole.state.mass_flux, two.state.mass_flux,
             "{scheme}: fluxes"
         );
+    }
+}
+
+/// A plane channel of the height 2 and ν = 1/395 between its walls, driven
+/// by the pressure gradient 1, with the k-ω SST or a k-ε model; `vof`: its
+/// two fluids.
+#[cfg(feature = "hdf5")]
+fn turbulent_channel(model: &str, vof: &str) -> String {
+    format!(
+        r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [20.0, 2.0, 0.1]
+cells = [2, 64, 1]
+grading = {{ y = {{ ratio = 60.0, symmetric = true }} }}
+[fluid]
+density = 1.0
+viscosity = 0.0025316455696202532
+{vof}
+[turbulence]
+model = "{model}"
+[initial]
+velocity = [17.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 30.0
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+pressure_gradient = 1.0
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+[time]
+scheme = "bdf1"
+time_step = 0.05
+steps = 1
+[output]
+fields_every = 0
+[verification]
+require_convergence = false
+"#
+    )
+}
+
+/// The `[vof]` tables of water (ρ₁, μ₁) below `y` under the fluid of the
+/// channel, with the damping factor `b`.
+#[cfg(feature = "hdf5")]
+fn layer(rho: f64, mu: f64, y: f64, b: f64) -> String {
+    format!(
+        r#"[vof]
+interface_damping = {b}
+[[vof.phase]]
+name = "liquid"
+density = {rho}
+viscosity = {mu}
+[[vof.phase]]
+name = "gas"
+density = 1.0
+viscosity = 0.0025316455696202532
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [30.0, {y}, 1.0]
+"#
+    )
+}
+
+/// Two fluids with the same properties are one fluid: the turbulent channel
+/// flow with an interface in its middle is the one without `[vof]`.
+#[cfg(feature = "hdf5")]
+#[test]
+fn turbulent_channel_of_two_equal_fluids_is_that_of_one() {
+    for model in ["k-omega-sst", "k-epsilon", "realizable-k-epsilon"] {
+        let vof = layer(1.0, 0.0025316455696202532, 1.0, 0.0);
+        let (_, one) = to_step(&turbulent_channel(model, ""), "eq_1", 40, None);
+        let (_, two) = to_step(&turbulent_channel(model, &vof), "eq_2", 40, None);
+        let e = one
+            .state
+            .u
+            .x
+            .iter()
+            .zip(&two.state.u.x)
+            .map(|(a, b)| (a - b).abs() / 17.0)
+            .fold(0.0, f64::max);
+        eprintln!("{model}: u off by {e:.1e}");
+        assert!(e < 1e-9, "{model}: u off by {e:e}");
+    }
+}
+
+/// The turbulence damping of Egorov et al. (2004): a gas flows over a thin,
+/// nearly rigid liquid layer. The interface acts on it like the wall below,
+/// so the bulk velocity is that of the channel of one fluid; without the
+/// damping the turbulence passes the interface and brakes the gas.
+#[cfg(feature = "hdf5")]
+#[test]
+fn interface_damping_makes_the_interface_a_wall_for_the_gas() {
+    // the velocity in the middle of the channel
+    let centre = |vof: &str, name: &str| {
+        let (_, r) = to_step(&turbulent_channel("k-omega-sst", vof), name, 1200, None);
+        cell_field(&r, &r.state.u.x)[2 * 32]
+    };
+    let one = centre("", "damp_1");
+    let with = centre(&layer(1000.0, 2.5, 0.01, 10.0), "damp_10");
+    let without = centre(&layer(1000.0, 2.5, 0.01, 0.0), "damp_0");
+    eprintln!("centre velocity: one fluid {one:.3}, damped {with:.3}, not damped {without:.3}");
+    assert!((with / one - 1.0).abs() < 0.02, "damped {with}, wall {one}");
+    assert!(without / one < 0.95, "not damped {without}, wall {one}");
+}
+
+/// Water that runs over a step under air with a turbulence model.
+#[cfg(feature = "hdf5")]
+fn turbulent_sloshing(model: &str, scheme: &str) -> String {
+    let more = format!(
+        "[turbulence]\nmodel = \"{model}\"\n[initial]\nturbulence_intensity = 0.05\n\
+         velocity = [0.5, 0.0, 0.0]\n[gravity]\nvector = [3.0, -9.81, 0.0]\n\
+         [time]\nscheme = \"{scheme}\"\ntime_step = 1e-3\nsteps = 1\n"
+    );
+    const WALL: &str = "{ type = \"wall\" }";
+    water_box(
+        [0.4, 0.4],
+        [24, 24],
+        0.2,
+        [
+            WALL,
+            WALL,
+            WALL,
+            "{ type = \"static-pressure-outlet\", pressure = 101325.0 }",
+        ],
+        &more,
+    )
+}
+
+/// A turbulent run stopped and continued is the run without the stop, bit
+/// for bit, k and ω (ε) too.
+#[cfg(feature = "hdf5")]
+#[test]
+fn turbulent_restart_continues_bitwise() {
+    for (model, scheme) in [("k-omega-sst", "bdf1"), ("k-epsilon", "bdf2")] {
+        let text = turbulent_sloshing(model, scheme);
+        let (_, whole) = to_step(&text, &format!("tr_{model}_w"), 40, None);
+        let (file, _) = to_step(&text, &format!("tr_{model}_a"), 20, None);
+        let (_, two) = to_step(&text, &format!("tr_{model}_b"), 40, Some(&file));
+        assert_eq!(whole.vof, two.vof, "{model}: the volume-of-fluid state");
+        assert_eq!(whole.state.p, two.state.p, "{model}: p");
+        assert_eq!(whole.state.u.x, two.state.u.x, "{model}: u_x");
+        let (a, b) = (
+            whole.state.turbulence.as_ref().unwrap(),
+            two.state.turbulence.as_ref().unwrap(),
+        );
+        assert_eq!(format!("{a:?}"), format!("{b:?}"), "{model}: turbulence");
     }
 }

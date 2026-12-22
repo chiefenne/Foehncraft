@@ -1667,6 +1667,9 @@ pub struct Turbulence {
     /// ν and ρ per cell and per boundary face (its owner's) of a case of
     /// several fluids (D194); `None`: `nu` and `rho` everywhere.
     fluids: Option<CellFluids>,
+    /// The damping at the interface of two fluids (volume of fluid): the
+    /// source of ω per unit mass, and C_μ k times it for the ε models.
+    interface: Option<(Buf, Buf)>,
     nc: usize,
     ni: usize,
     nb: usize,
@@ -1889,12 +1892,39 @@ struct CellFluids {
     rho_b: Vec<f64>,
 }
 
-impl Turbulence {
-    /// ν of cell `c`.
-    fn nu_c(&self, c: usize) -> f64 {
-        self.fluids.as_ref().map_or(self.nu, |f| f.nu[c])
-    }
+/// ν and ρ of a flow whose fluid changes from cell to cell.
+#[derive(Debug, Clone, Default)]
+pub struct FluidCells {
+    /// ν per own cell.
+    pub nu: Vec<f64>,
+    /// ρ per own cell.
+    pub rho: Vec<f64>,
+    /// ν and ρ per boundary face; empty: those of the owner cell.
+    pub boundary: [Vec<f64>; 2],
+}
 
+impl FluidCells {
+    /// The values per boundary face, whose owner cells are `owner_b`.
+    fn fluids(self, buf: Buf, owner_b: &[u32]) -> CellFluids {
+        let [nu_b, rho_b] = self.boundary;
+        let at = |b: Vec<f64>, c: &[f64]| {
+            if b.is_empty() {
+                owner_b.iter().map(|&o| c[o as usize]).collect()
+            } else {
+                b
+            }
+        };
+        CellFluids {
+            buf,
+            nu_b: at(nu_b, &self.nu),
+            rho_b: at(rho_b, &self.rho),
+            nu: self.nu,
+            rho: self.rho,
+        }
+    }
+}
+
+impl Turbulence {
     /// ν at boundary face `fb` (its owner's).
     fn nu_b(&self, fb: usize) -> f64 {
         self.fluids.as_ref().map_or(self.nu, |f| f.nu_b[fb])
@@ -1918,7 +1948,7 @@ impl Turbulence {
         mu: f64,
         face_viscosity: Buf,
         wall_distance: Option<Vec<f64>>,
-        cells: Option<(Vec<f64>, Vec<f64>)>,
+        cells: Option<FluidCells>,
     ) -> Result<Self> {
         let section = case.turbulence.clone();
         // hybrid RANS-LES of SST (step 37, LES3)
@@ -1980,19 +2010,10 @@ impl Turbulence {
         let treatment = section.treatment();
         let nu = mu / rho;
         let fluids = match cells {
-            Some((nu_c, rho_c)) => {
-                let owner_b = &disc.owner[ni..nf];
-                Some(CellFluids {
-                    buf: {
-                        let b = dev.alloc(nc)?;
-                        dev.upload(b, &nu_c)?;
-                        b
-                    },
-                    nu_b: owner_b.iter().map(|&o| nu_c[o as usize]).collect(),
-                    rho_b: owner_b.iter().map(|&o| rho_c[o as usize]).collect(),
-                    nu: nu_c,
-                    rho: rho_c,
-                })
+            Some(x) => {
+                let b = dev.alloc(nc)?;
+                dev.upload(b, &x.nu)?;
+                Some(x.fluids(b, &disc.owner[ni..nf]))
             }
             None => None,
         };
@@ -2376,6 +2397,7 @@ impl Turbulence {
             nu,
             rho,
             fluids,
+            interface: None,
             nc,
             ni,
             nb,
@@ -2617,6 +2639,22 @@ impl Turbulence {
             let (k, w) = start(&|_| true, self.nu);
             return Ok((vec![k; nc], vec![w; nc]));
         };
+        if !case.vof.is_empty() {
+            // (the inlets of both fluids fill the whole domain)
+            let mut last = None;
+            return Ok(cf
+                .nu
+                .iter()
+                .map(|&nu| match last {
+                    Some((n, kw)) if n == nu => kw,
+                    _ => {
+                        let kw = start(&|_| true, nu);
+                        last = Some((nu, kw));
+                        kw
+                    }
+                })
+                .unzip());
+        }
         // several fluids (D194): each fluid part from its own inlet
         let parts = crate::fluids::parts(mesh);
         let ni = mesh.n_interior_faces();
@@ -2774,6 +2812,50 @@ impl Turbulence {
     /// C_μ (β* of SST): ε = C_μ k ω.
     pub fn c_mu_value(&self) -> f64 {
         self.c_mu
+    }
+
+    /// Two fluids by the volume of fluid (step 38, LM6): the kinematic
+    /// viscosity and the density of the mixture per own cell and its
+    /// viscosity μ per face, after the volume fraction moved. The effective
+    /// viscosity of the faces off the walls follows at once.
+    pub(crate) fn set_mixture(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        x: FluidCells,
+        mu_face: &[f64],
+    ) -> Result<()> {
+        let buf = match &self.fluids {
+            Some(f) => f.buf,
+            None => dev.alloc(self.nc)?,
+        };
+        dev.upload(buf, &x.nu)?;
+        self.fluids = Some(x.fluids(buf, &[]));
+        dev.upload(self.mu_lam, mu_face)?;
+        self.faces(dev)
+    }
+
+    /// The damping of the turbulence at the interface of two fluids
+    /// (step 38, LM6; Egorov et al. 2004): the source of ω per unit mass
+    /// (1/s²) per own cell. The ε models take it times C_μ k.
+    pub(crate) fn set_interface_source(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        s: &[f64],
+    ) -> Result<()> {
+        let b = match self.interface {
+            Some(b) => b,
+            None => {
+                let (s, v) = (dev.alloc(self.nc)?, dev.alloc(self.nc)?);
+                if self.added.is_none() {
+                    let zero = dev.alloc(self.nc)?;
+                    dev.fill(zero, 0.0)?;
+                    self.added = Some((zero, if self.eps { v } else { s }));
+                }
+                (s, v)
+            }
+        };
+        self.interface = Some(b);
+        dev.upload(b.0, s)
     }
 
     /// Makes this model the one of a dispersed phase of the two-fluid
@@ -3591,6 +3673,9 @@ impl Turbulence {
         self.gradients(dev)?;
         self.eb_inputs(dev)?;
         self.curvature_inputs(dev, u, ub, step.map(|s| s.dt))?;
+        if let Some((s, v)) = self.interface.filter(|_| self.eps) {
+            dev.product(v, self.c_mu, self.k.phi, s)?;
+        }
         // 2. the sources and the diffusivities from the fields at the start
         self.cells(dev, true)?;
         self.faces(dev)?;
@@ -4604,13 +4689,16 @@ impl Turbulence {
         g: Option<&mut crate::ranks::Fields<'_>>,
     ) -> Result<(f64, usize)> {
         let mut v = dev.download(self.nu_t)?;
+        let nu;
         if let Some(g) = g {
             use crate::restart::FieldMap as _;
-            anyhow::ensure!(
-                self.fluids.is_none(),
-                "the turbulence summary of several fluids does not run on ranks yet (MPI step W7)"
-            );
             v = g.cells(&v)?;
+            nu = match &self.fluids {
+                Some(f) => Some(g.cells(&f.nu)?),
+                None => None,
+            };
+        } else {
+            nu = self.fluids.as_ref().map(|f| f.nu.clone());
         }
         let (mut m, mut at) = (0.0, 0);
         for (c, &x) in v.iter().enumerate() {
@@ -4619,7 +4707,7 @@ impl Turbulence {
                 at = c;
             }
         }
-        Ok((m / self.nu_c(at), at))
+        Ok((m / nu.map_or(self.nu, |n| n[at]), at))
     }
 }
 
@@ -4811,9 +4899,15 @@ pub fn attach_with(
         let mu = case.properties()?.cell_viscosity(mesh, geo);
         let rho: Vec<f64> = (0..mesh.n_cells).map(|c| fl.phys.rho_at(c)).collect();
         let nu: Vec<f64> = mu.iter().zip(&rho).map(|(m, r)| m / r).collect();
-        Some((nu, rho))
+        Some(FluidCells {
+            nu,
+            rho,
+            ..Default::default()
+        })
     } else {
-        None
+        // two fluids by the volume of fluid: those of the mixture
+        let ni = mesh.n_interior_faces();
+        fl.vof.as_deref().map(|v| v.fluid_cells(ni))
     };
     let t = Turbulence::new(
         fl.dev.as_mut(),

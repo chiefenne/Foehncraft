@@ -4079,6 +4079,10 @@ impl Flow {
     pub fn add_turbulence(&mut self, mut t: crate::turbulence::Turbulence) -> Result<()> {
         let f = self.f;
         let gub = self.gradient_ub();
+        if let Some(v) = self.vof.as_deref() {
+            let mu = v.mu_face(&v.face_alpha());
+            v.turbulence_mixture(self.dev.as_mut(), &self.disc, &mut t, &mu)?;
+        }
         t.start(self.dev.as_mut(), f.u, gub, &self.bc)?;
         self.turbulence = Some(t);
         Ok(())
@@ -4814,8 +4818,14 @@ impl Flow {
         self.phys.vof_volume_made = src.as_ref().map(|x| -v.sum(x));
         let mix = v.thermal_mixture();
         let rows = v.energy_rows();
-        let target = self.dev.face_viscosity();
-        self.dev.upload(target, &mu)?;
+        match self.turbulence.as_mut() {
+            // (the effective viscosity from ν_t and the new mixture)
+            Some(t) => v.turbulence_mixture(self.dev.as_mut(), &self.disc, t, &mu)?,
+            None => {
+                let target = self.dev.face_viscosity();
+                self.dev.upload(target, &mu)?;
+            }
+        }
         self.phys.mu_face = Some(std::sync::Arc::new(mu));
         match &src {
             Some(x) => {

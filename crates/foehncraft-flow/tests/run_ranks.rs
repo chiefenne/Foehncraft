@@ -1136,6 +1136,41 @@ fn evaporating_volume_of_fluid_on_ranks_writes_the_files_of_one_rank() {
     );
 }
 
+/// Two fluids with a turbulence model: the viscosity of the mixture and the
+/// damping at the interface, with a wave maker (k-ω SST on a deforming mesh)
+/// and with evaporation (k-ε).
+#[test]
+fn turbulent_volume_of_fluid_on_ranks_writes_the_files_of_one_rank() {
+    let wave = example(
+        "vof_wave_maker",
+        &[
+            ("[560, 50, 1]", "[70, 20, 1]"),
+            ("t0 = 1.0 ", "t0 = 0.1 "),
+            (
+                "time_step = 2.0e-3\nsteps = 2900",
+                "time_step = 1.0e-2\nsteps = 20",
+            ),
+        ],
+    );
+    for (name, text, model, files) in [
+        (
+            "vof-sst",
+            wave,
+            "k-omega-sst",
+            &["history.csv", "vof.csv"][..],
+        ),
+        (
+            "vof-keps",
+            boiling(),
+            "k-epsilon",
+            &["history.csv", "vof.csv", "heat.csv"],
+        ),
+    ] {
+        let text = format!("{text}\n[turbulence]\nmodel = \"{model}\"\n");
+        gravity_case(name, &text, files, &[2, 3]);
+    }
+}
+
 /// A volume-of-fluid run with a phase change written on three ranks goes on
 /// on two and on one, bitwise as the run without the stop.
 #[cfg(feature = "hdf5")]

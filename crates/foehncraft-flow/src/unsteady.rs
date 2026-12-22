@@ -1084,10 +1084,10 @@ fn new_flow(
     crate::scalar::attach(&mut nfl, case, mesh, geo)?;
     crate::density::attach(&mut nfl, case, mesh)?;
     crate::buoyancy::attach(&mut nfl, case)?;
+    crate::vof::attach_moved(&mut nfl, case, mesh, fl)?;
     crate::turbulence::attach_with(&mut nfl, case, mesh, geo, wall_distance)?;
     crate::corrections::attach(&mut nfl, case, geo, mesh.n_cells)?;
     crate::frame::attach(&mut nfl, case, mesh, geo)?;
-    crate::vof::attach_moved(&mut nfl, case, mesh, fl)?;
     let scheme = case.time.context("[time]")?.scheme;
     let ntr = Transient::new(&mut nfl, scheme, tr.clock.time)?;
     Ok((nfl, ntr, rho))
