@@ -1094,6 +1094,24 @@ fn periodic_volume_of_fluid_on_ranks_writes_the_files_of_one_rank() {
     gravity_case("vof-periodic", &text, &["history.csv", "vof.csv"], &[2, 3]);
 }
 
+/// The piston wave maker: the volume of fluid on a deforming mesh, the
+/// projection of the fluxes of the moving wall and its acceleration.
+#[test]
+fn volume_of_fluid_on_a_deforming_mesh_on_ranks_writes_the_files_of_one_rank() {
+    let text = example(
+        "vof_wave_maker",
+        &[
+            ("[560, 50, 1]", "[70, 20, 1]"),
+            ("t0 = 1.0 ", "t0 = 0.1 "),
+            (
+                "time_step = 2.0e-3\nsteps = 2900",
+                "time_step = 1.0e-2\nsteps = 20",
+            ),
+        ],
+    );
+    gravity_case("vof-moving", &text, &["history.csv", "vof.csv"], &[2, 3]);
+}
+
 /// The first steps of film boiling with 40 x 40 cells.
 fn boiling() -> String {
     example(

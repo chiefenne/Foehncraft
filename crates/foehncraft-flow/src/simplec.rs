@@ -3299,6 +3299,7 @@ impl Flow {
                     flux: Some(v.rho_f),
                     kappa: Some(v.rho_c),
                     alpha_b: Some(f.pb),
+                    gnorm: v.wall_acceleration(),
                     grad: Some(v.body),
                     out3: Some(f.grad_p),
                     s: v.reconstruct_cap(),
@@ -4788,13 +4789,23 @@ impl Flow {
             v.rho_cell.clone(),
             v.rho_face.clone(),
         )));
-        let old = v.old_levels().filter(|_| in_step);
+        // (on a deforming mesh each level with its own volume, ρᵏ Vᵏ/Vⁿ⁺¹)
+        let nc = self.disc.n_cells;
+        let old: Option<[Vec<f64>; 2]> =
+            v.old_levels()
+                .filter(|_| in_step)
+                .map(|o| match self.grid.as_deref() {
+                    Some(g) => {
+                        g.old_densities(&self.disc.cell_volume[..nc], [&o[0][..nc], &o[1][..nc]])
+                    }
+                    None => o.clone(),
+                });
         // the volume the phase change adds (MP2) in the continuity rows
         let src = v.volume_source();
         self.dev.set_variable_density(
             src.as_deref(),
-            old.map(|o| o[0].as_slice()),
-            old.map(|o| o[1].as_slice()),
+            old.as_ref().map(|o| o[0].as_slice()),
+            old.as_ref().map(|o| o[1].as_slice()),
         )?;
         let af = v.face_alpha();
         let mu = v.mu_face(&af);
@@ -4829,7 +4840,54 @@ impl Flow {
             }
             sc.set_energy_phase(self.dev.as_mut(), rows)?;
         }
+        self.vof_grid_flux()?;
         self.refresh_vof_forces()
+    }
+
+    /// The volume fluxes F_f of the step before on a deforming mesh, as the
+    /// advection of α takes them: a wall face carries the volume it sweeps
+    /// in this step, δV_f/Δt, and where that changed the fluxes (a wall
+    /// that speeds up) one projection with a uniform coefficient makes them
+    /// continuous again, so that a cell full of one phase stays full.
+    /// Returns F_f and δV_f/Δt.
+    fn vof_moved_flux(&mut self, dt: f64) -> Result<(Vec<f64>, Vec<f64>)> {
+        let (m, w) = (self.f.mass_flux, self.w);
+        let v = self.vof.as_deref().expect("vof");
+        let (flux, rho_f, rho) = (v.flux_buf(), v.rho_f, v.rho_face.clone());
+        self.dev.quotient(flux, 1.0, m, rho_f)?;
+        let mut f = self.dev.download(flux)?;
+        let (swept, walls) = self.grid.as_deref().expect("grid").sweep();
+        let sweep: Vec<f64> = swept.iter().map(|s| s / dt).collect();
+        let (mut change, mut size) = (0.0_f64, 0.0_f64);
+        for i in walls {
+            change = change.max((sweep[i] - f[i]).abs());
+            f[i] = sweep[i];
+        }
+        for x in f.iter().chain(&sweep) {
+            size = size.max(x.abs());
+        }
+        if let Some(c) = self.dev.comm() {
+            (change, size) = (c.max(change), c.max(size));
+        }
+        if change > 1e-12 * size {
+            let mass: Vec<f64> = f.iter().zip(&rho).map(|(f, r)| f * r).collect();
+            self.dev.upload(m, &mass)?;
+            let kept = self.settings.pressure.clone();
+            self.settings.pressure.tolerance = Some(1e-8);
+            self.settings.pressure.max_iter = kept.max_iter.max(500);
+            self.dev.fill(w.dc, 1.0)?;
+            let r = self.pressure_correction(m, true);
+            self.settings.pressure = kept;
+            r?;
+            self.dev.correct_fluxes(w.cf, m, w.pc, w.mc)?;
+            self.dev.quotient(flux, 1.0, w.mc, rho_f)?;
+            f = self.dev.download(flux)?;
+            let (_, walls) = self.grid.as_deref().expect("grid").sweep();
+            for i in walls {
+                f[i] = sweep[i];
+            }
+        }
+        Ok((f, sweep))
     }
 
     /// The balanced-force arrays of gravity and surface tension of a
@@ -4901,13 +4959,24 @@ impl Flow {
             Some(_) => self.fluid_temperature_with_halo()?,
             None => None,
         };
+        let moved = match self.grid {
+            Some(_) => Some(self.vof_moved_flux(dt)?),
+            None => None,
+        };
         let Some(v) = self.vof.as_deref_mut() else {
             return Ok(None);
         };
         v.start_step();
         let next = t.as_ref().and_then(|t| v.phase_convert(t, dt));
         let before = v.rho_face.clone();
-        v.advance(self.dev.as_mut(), m, dt, ni)?;
+        match (moved, self.grid.as_deref()) {
+            (Some((f, sweep)), Some(g)) => {
+                v.advance_moved(self.dev.as_mut(), &f, &sweep, g.old_volumes()[0], dt, ni)?;
+            }
+            _ => {
+                v.advance(self.dev.as_mut(), m, dt, ni)?;
+            }
+        }
         if let (Some(t), Some(n)) = (&t, next) {
             v.phase_rows(self.dev.as_mut(), t, n, dt)?;
         }

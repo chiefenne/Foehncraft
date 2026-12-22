@@ -3993,7 +3993,8 @@ pub struct VofArgs {
     pub out3: Raw3,
 }
 
-/// Face value α_f of face `f` ([`crate::vof::face_alpha`]).
+/// Face value α_f of face `f` ([`crate::vof::face_alpha`]); on a deforming
+/// mesh `gnorm` and `s` as `gnorm` and `beta` of [`VofUpdate`].
 pub struct VofFaces;
 impl Entry for VofFaces {
     type Args = VofArgs;
@@ -4018,6 +4019,11 @@ impl Entry for VofFaces {
                 scheme: a.scheme as u32,
                 dt: a.dt,
                 beta: a.beta,
+                moved: crate::vof::Moved {
+                    volume: a.gnorm.get(),
+                    start: a.s,
+                    end: a.s,
+                },
             };
             *a.out.out().add(f) = crate::vof::face_alpha(f, &inp);
         }
@@ -4025,7 +4031,9 @@ impl Entry for VofFaces {
 }
 
 /// Explicit update of cell `c` ([`crate::vof::update`]): `out` the new α,
-/// `out2` the clipped volume.
+/// `out2` the clipped volume. On a deforming mesh `gnorm` holds the volumes
+/// of the start of the step, `beta` and `s` the parts of the step done at
+/// the start and at the end of the sub-step.
 pub struct VofUpdate;
 impl Entry for VofUpdate {
     type Args = VofArgs;
@@ -4043,6 +4051,11 @@ impl Entry for VofUpdate {
                 a.alpha.get(),
                 a.kappa.get(),
                 a.dt,
+                &crate::vof::Moved {
+                    volume: a.gnorm.get(),
+                    start: a.beta,
+                    end: a.s,
+                },
             );
             *a.out.out().add(c) = v;
             *a.out2.out().add(c) = clip;
@@ -4138,7 +4151,7 @@ impl Entry for VofCurvature {
 /// The balanced pressure-force reconstruction of cell `c`
 /// ([`crate::vof::reconstruct`]): φ = `alpha`, offsets = `alpha_f`, ρ_f =
 /// `flux`, ρ = `kappa`, boundary values = `alpha_b`, added vector = `grad`,
-/// cap = `s`, into `out3`.
+/// cap = `s`, wall accelerations = `gnorm`, into `out3`.
 pub struct VofReconstruct;
 impl Entry for VofReconstruct {
     type Args = VofArgs;
@@ -4162,6 +4175,7 @@ impl Entry for VofReconstruct {
                 a.alpha_b.get(),
                 &a.grad.v(),
                 a.s,
+                a.gnorm.get(),
             );
             let o = &a.out3;
             *o.x.out().add(c) = v[0];

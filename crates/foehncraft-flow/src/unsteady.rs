@@ -1087,6 +1087,7 @@ fn new_flow(
     crate::turbulence::attach_with(&mut nfl, case, mesh, geo, wall_distance)?;
     crate::corrections::attach(&mut nfl, case, geo, mesh.n_cells)?;
     crate::frame::attach(&mut nfl, case, mesh, geo)?;
+    crate::vof::attach_moved(&mut nfl, case, mesh, fl)?;
     let scheme = case.time.context("[time]")?.scheme;
     let ntr = Transient::new(&mut nfl, scheme, tr.clock.time)?;
     Ok((nfl, ntr, rho))
@@ -1290,6 +1291,9 @@ fn take_over(
         d.set_geometry(&nfl.disc, &tc, &tb);
         nfl.density = Some(d);
         nfl.refresh_density()?;
+    }
+    if let Some(v) = crate::vof::restart_part(fl)? {
+        nfl.restore_vof(Some(&v), std::path::Path::new("(moved mesh)"))?;
     }
     // (the floor and cap counts of the turbulence model go on, D69)
     if let (Some(a), Some(b)) = (fl.turbulence.as_ref(), nfl.turbulence.as_mut()) {

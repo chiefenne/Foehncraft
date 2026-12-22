@@ -1,0 +1,89 @@
+# A piston wave maker drives a solitary wave along a flume and onto a beach,
+# where it breaks (volume of fluid on a deforming mesh, L3 with D91).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/vof_wave_maker.toml
+#
+# The water is 0.2 m deep. The piston, the boundary xmin, moves as Goring
+# (1978) gives it for a solitary wave of the height 0.06 m:
+#
+#   s(t) = S/2 (1 + tanh(k (c (t - t0) - s))),   S = 2 H/(k h),
+#   k = sqrt(3 H/(4 h^3)),   c = sqrt(g (h + H)),
+#
+# written out by four steps of the fixed point in s. The mesh between the
+# piston and x = 4 m is squeezed. Behind it the floor rises with the slope
+# 1:8, also through the displacement, and meets the water line at x = 5.6 m.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [7.0, 0.5, 0.01]
+cells = [560, 50, 1]
+
+[constants]
+k = 2.371708        # 1/m
+c = 1.597060        # m/s
+stroke = 0.252982   # m
+t0 = 1.0           # s
+
+[mesh_motion]
+displacement = [
+  "max(0, 1 - x / 4) * stroke / 2 * (1 + tanh(k * (c * (t - t0) - stroke / 2 * (1 + tanh(k * (c * (t - t0) - stroke / 2 * (1 + tanh(k * (c * (t - t0) - stroke / 2 * (1 + tanh(k * (c * (t - t0) - stroke / 2))))))))))))",
+  "(1 - y / 0.5) * max(0, x - 4) / 8",
+  0.0,
+]
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "water"
+density = 998.2
+viscosity = 1.0e-3
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [8.0, 0.2, 1.0]
+
+[boundary.xmin]
+type = "wall"          # the piston
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"          # the floor and the beach
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-3
+steps = 2900
+
+[output]
+fields_every = 50
+
+[verification]
+require_convergence = false

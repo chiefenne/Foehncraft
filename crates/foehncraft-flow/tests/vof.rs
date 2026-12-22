@@ -430,18 +430,35 @@ fn worst(
 /// with the outflow and the evaporated mass.
 #[test]
 fn phase_change_stefan() {
+    stefan("stefan", "");
+}
+
+/// The Stefan problem on a mesh whose inner nodes swing by up to four cells:
+/// the interface, the energy and the phase change do not see the motion.
+#[test]
+fn phase_change_stefan_on_a_moving_mesh() {
+    stefan(
+        "stefan_moving",
+        "[mesh_motion]\ndisplacement = [\"2e-5 * sin(pi * x / 1e-3) * \
+         sin(2 * pi * (t - 0.02753) / 0.1)\", 0.0, 0.0]\n",
+    );
+}
+
+fn stefan(name: &str, more: &str) {
+    let time = format!("{more}[time]");
     let (s, last) = phase_run(
         "vof_stefan.toml",
-        "stefan",
+        name,
         &[
             ("steps = 661", "steps = 300"),
             ("fields_every = 100", "fields_every = 0"),
+            ("[time]", &time),
         ],
     );
     let (l, a) = (1.0e-3, 4.0e-10);
     let (lam, av) = (0.067_741_985_626_831_74, 1.978_878_679_494_709e-5);
     let w = worst(&s, 20, |v| l - v / a, |t| 2.0 * lam * (av * t).sqrt());
-    eprintln!("stefan: worst deviation of δ {:.2} %", 100.0 * w);
+    eprintln!("{name}: worst deviation of δ {:.2} %", 100.0 * w);
     assert!(w < 0.02, "vapour layer off the exact δ by {w:.4}");
     // V₀ = V + V_out + m/ρ_l, V_out = m (1/ρ_v − 1/ρ_l) (the continuity
     // takes the volume the phase change makes)
@@ -449,7 +466,7 @@ fn phase_change_stefan() {
     let (v0, m) = (9.0e-4 * a, last["evaporated"]);
     let liquid = (last["volume"] + last["volume_out"] + m / rl - v0) / v0;
     let made = last["volume_out"] / (m * (1.0 / rv - 1.0 / rl)) - 1.0;
-    eprintln!("stefan: liquid account {liquid:e}, volume made {made:e}");
+    eprintln!("{name}: liquid account {liquid:e}, volume made {made:e}");
     assert!(liquid.abs() < 1e-6, "liquid volume account {liquid:e}");
     assert!(
         made.abs() < 1e-9,
@@ -900,4 +917,239 @@ fn rayleigh_taylor_growth_rate() {
     );
     let e = a2 / exact(1.2) - 1.0;
     assert!(e.abs() < 0.03, "the amplitude is off by {:.2} %", 100.0 * e);
+}
+
+/// A tank or a column of water under air, `n` cells, `motion` its
+/// `[mesh_motion]` and gravity, water up to the height `depth`.
+#[cfg(feature = "hdf5")]
+fn water_box(upper: [f64; 2], n: [usize; 2], depth: f64, sides: [&str; 4], more: &str) -> String {
+    let [x0, x1, y0, y1] = sides;
+    format!(
+        r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [{}, {}, 0.01]
+cells = [{}, {}, 1]
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+[vof]
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 1.0e-3
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+[[vof.region]]
+shape = "box"
+lower = [-9.0, -9.0, -9.0]
+upper = [9.0, {depth}, 9.0]
+[boundary]
+xmin = {x0}
+xmax = {x1}
+ymin = {y0}
+ymax = {y1}
+zmin = {{ type = "symmetry" }}
+zmax = {{ type = "symmetry" }}
+[solver]
+algorithm = "piso"
+[solver.pressure]
+tolerance = 1e-11
+[output]
+fields_every = 0
+[verification]
+require_convergence = false
+{more}
+"#,
+        upper[0], upper[1], n[0], n[1]
+    )
+}
+
+#[cfg(feature = "hdf5")]
+fn cell_field(r: &foehncraft_flow::restart::Restart, v: &[f64]) -> Vec<f64> {
+    let mut o = vec![0.0; r.cell_id.len()];
+    for (c, &g) in r.cell_id.iter().enumerate() {
+        o[g as usize] = v[c];
+    }
+    o
+}
+
+#[cfg(feature = "hdf5")]
+fn alpha_field(r: &foehncraft_flow::restart::Restart) -> Vec<f64> {
+    let v = &r.vof.as_ref().unwrap().cells;
+    cell_field(r, &v.iter().find(|(k, _)| k == "alpha").unwrap().1)
+}
+
+/// The account of `vof.csv` of the run `name`: (the change of the volume
+/// not explained by the clipped part, the clipped part), relative.
+#[cfg(feature = "hdf5")]
+fn volume_account(name: &str) -> (f64, f64) {
+    let (head, rows) = vof_rows(&out(name));
+    let at = |h: &str| head.iter().position(|x| x == h).unwrap();
+    let (v, k) = (at("volume"), at("clipped"));
+    let (f, l) = (&rows[0], rows.last().unwrap());
+    (
+        (l[v] - f[v] + l[k] - f[k]) / f[v],
+        rows.iter().map(|r| r[k].abs()).fold(0.0, f64::max) / f[v],
+    )
+}
+
+/// A piston lifts a column of water under air without gravity, with the
+/// constant acceleration a: the volume of the water stays to round-off on
+/// the squeezed mesh, both fluids move with the piston, and the pressure on
+/// the piston is a (ρ_w h_w + ρ_a h_a).
+#[cfg(feature = "hdf5")]
+#[test]
+fn piston_lifts_a_water_column() {
+    const SYM: &str = "{ type = \"symmetry\" }";
+    let (a, dt, steps) = (3.0, 1e-3, 200usize);
+    for scheme in ["bdf1", "bdf2"] {
+        let more = format!(
+            "[mesh_motion]\ndisplacement = [0.0, \"(1 - y / 0.4) * {a} / 2 * t^2\", 0.0]\n\
+             [time]\nscheme = \"{scheme}\"\ntime_step = {dt}\nsteps = 1\n"
+        );
+        let text = water_box(
+            [0.04, 0.4],
+            [4, 40],
+            0.2,
+            [
+                SYM,
+                SYM,
+                "{ type = \"wall\" }",
+                "{ type = \"static-pressure-outlet\", pressure = 101325.0 }",
+            ],
+            &more,
+        );
+        // (the time-consistent flux of the default lets the velocity of the
+        // cells at the interface lag behind the fluxes by up to 8 %, on a
+        // fixed mesh too)
+        let text = text.replace(
+            "algorithm = \"piso\"",
+            "algorithm = \"piso\"\nrhie_chow = \"transient\"",
+        );
+        let name = format!("piston_{scheme}");
+        let (_, r) = to_step(&text, &name, steps, None);
+        let t = dt * steps as f64;
+        let lift = 0.5 * a * t * t;
+        let (al, p, v) = (
+            alpha_field(&r),
+            cell_field(&r, &r.state.p),
+            cell_field(&r, &r.state.u.y),
+        );
+        // the cells of the squeezed mesh are (0.4 − lift)/40 high
+        let h = (0.4 - lift) / 40.0;
+        let water = al.iter().sum::<f64>() * h / 4.0;
+        // from the centre of the lowest to that of the highest cell
+        let exact = a * (1000.0 * (0.2 - 0.5 * h) + 1.2 * (0.2 - lift - 0.5 * h));
+        let ew = water / 0.2 - 1.0;
+        let ep = (p[0] - p[4 * 39]) / exact - 1.0;
+        let ev = v
+            .iter()
+            .map(|v| (v - a * t).abs() / (a * t))
+            .fold(0.0, f64::max);
+        let (e, clip) = volume_account(&name);
+        eprintln!(
+            "piston {scheme}: water {ew:.1e}, p off by {ep:.2e}, v by {ev:.2e}; volume account {e:.1e}, \
+             clipped {clip:.1e}"
+        );
+        assert!(
+            e.abs() < 1e-12 && clip < 1e-9,
+            "volume {e:e}, clipped {clip:e}"
+        );
+        assert!(ew.abs() < 1e-9, "water in the cells off by {ew:e}");
+        assert!(ep.abs() < 0.01, "pressure on the piston off by {ep}");
+        assert!(ev < 0.01, "velocity off by {ev}");
+    }
+}
+
+/// A tank that speeds up along x is the tank at rest with gravity tilted
+/// against the acceleration: the water piles up at the rear wall in the
+/// same way, seen from the tank.
+#[cfg(feature = "hdf5")]
+#[test]
+fn accelerated_tank_is_the_tank_under_tilted_gravity() {
+    const WALL: &str = "{ type = \"wall\" }";
+    let (a, dt, steps) = (3.0, 1e-3, 250usize);
+    let time = format!("[time]\nscheme = \"bdf1\"\ntime_step = {dt}\nsteps = 1\n");
+    let tank = |more: &str| {
+        water_box(
+            [0.4, 0.3],
+            [40, 30],
+            0.12,
+            [WALL; 4],
+            &format!("{more}{time}"),
+        )
+    };
+    // t (t + Δt) a/2: the velocity of the walls in step n is a n Δt, that of
+    // the tilted gravity with backward Euler
+    let moving = tank(&format!(
+        "[gravity]\nvector = [0.0, -9.81, 0.0]\n\
+         [mesh_motion]\ndisplacement = [\"{a} / 2 * t * (t + {dt})\", 0.0, 0.0]\n"
+    ));
+    let tilted = tank(&format!("[gravity]\nvector = [-{a}, -9.81, 0.0]\n"));
+    let (_, m) = to_step(&moving, "tank_moving", steps, None);
+    let (_, r) = to_step(&tilted, "tank_tilted", steps, None);
+    let (am, ar) = (alpha_field(&m), alpha_field(&r));
+    let (um, ur) = (cell_field(&m, &m.state.u.x), cell_field(&r, &r.state.u.x));
+    let n = am.len() as f64;
+    let speed = a * dt * steps as f64;
+    let da = am.iter().zip(&ar).map(|(x, y)| (x - y).abs()).sum::<f64>() / n;
+    let water = |x: &[f64], u: &[f64], s: f64| {
+        x.iter().zip(u).map(|(a, u)| a * (u - s)).sum::<f64>() / x.iter().sum::<f64>()
+    };
+    let (wm, wr) = (water(&am, &um, speed), water(&ar, &ur, 0.0));
+    let moved = ar.iter().enumerate().map(|(c, x)| {
+        let start = if c / 40 < 12 { 1.0 } else { 0.0 };
+        (x - start).abs()
+    });
+    let moved = moved.sum::<f64>() / n;
+    let (e, clip) = volume_account("tank_moving");
+    eprintln!(
+        "tank: alpha differs by {da:.2e} (moved {moved:.2e}), mean u of the water {wm:.4} \
+         against {wr:.4} m/s; volume account {e:.1e}, clipped {clip:.1e}"
+    );
+    assert!(e.abs() < 1e-12, "volume account {e:e}");
+    assert!(
+        da < 0.05 * moved,
+        "alpha differs by {da}, the water moved {moved}"
+    );
+    assert!(
+        (wm - wr).abs() < 0.03 * wr.abs().max(0.02),
+        "{wm} against {wr}"
+    );
+}
+
+/// A run on a deforming mesh stopped and continued is the run without the
+/// stop, bit for bit.
+#[cfg(feature = "hdf5")]
+#[test]
+fn moving_mesh_restart_continues_bitwise() {
+    for scheme in ["bdf1", "bdf2"] {
+        let more = format!(
+            "[gravity]\nvector = [0.0, -9.81, 0.0]\n[mesh_motion]\n\
+             displacement = [\"0.02 * sin(12 * t)\", 0.0, 0.0]\n\
+             [time]\nscheme = \"{scheme}\"\ntime_step = 2e-3\nsteps = 1\n"
+        );
+        let text = water_box(
+            [0.4, 0.3],
+            [20, 15],
+            0.12,
+            ["{ type = \"wall\" }"; 4],
+            &more,
+        );
+        let (_, whole) = to_step(&text, &format!("mrs_{scheme}_w"), 40, None);
+        let (file, _) = to_step(&text, &format!("mrs_{scheme}_a"), 20, None);
+        let (_, two) = to_step(&text, &format!("mrs_{scheme}_b"), 40, Some(&file));
+        assert_eq!(whole.vof, two.vof, "{scheme}: the volume-of-fluid state");
+        assert_eq!(whole.state.p, two.state.p, "{scheme}: p");
+        assert_eq!(whole.state.u.x, two.state.u.x, "{scheme}: u_x");
+        assert_eq!(
+            whole.state.mass_flux, two.state.mass_flux,
+            "{scheme}: fluxes"
+        );
+    }
 }
