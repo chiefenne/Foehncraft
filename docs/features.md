@@ -63,7 +63,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   "values"`, the default; `"full"` as before, D498); on a GPU the refresh
   runs as kernels and the matrix stays on the device, and a full setup
   computes its values on the device too (the host keeps the structure;
-  partial rebuilds below a drifted level).
+  partial rebuilds below a drifted level). A heat pipe keeps the sink of
+  its wicks and the checks of its matrices on the device and copies only
+  the cells and faces of its interfaces
+  ([gallery 464](gallery/benchmarks.md#gpu-heat-pipe-loops)).
 - **Turbulence (RANS).** k-ω SST (2003), standard and realizable k-ε,
   k-ε-ζ-f (Hanjalić, Popovac & Hadžiabdić 2004), k-ε-ζ-f₀ (Popovac 2023)
   and the elliptic-blending k-ε; wall treatments `low-re`, `automatic`,

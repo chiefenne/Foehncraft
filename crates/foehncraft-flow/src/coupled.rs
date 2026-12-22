@@ -681,7 +681,35 @@ impl Flow {
         if self.settings.coupled.momentum_sweep != MomentumSweep::Multigrid {
             return Ok(());
         }
-        if self.sweep.slot.iter().any(Option::is_some) {
+        let kept_somewhere = self.sweep.slot.iter().any(Option::is_some);
+        if kept_somewhere && self.comm.is_none() {
+            // on the device (D498 stage D); without symmetry planes the
+            // components that share a hierarchy share the answer
+            let mut changes = [None; 3];
+            for i in 0..3 {
+                let Some(slot) = self.sweep.slot[i] else {
+                    continue;
+                };
+                let change = match (&self.sweep.matrix[slot], changes[slot]) {
+                    (_, Some(c)) if !sym => c,
+                    (Some(m), _) if m.len() == self.disc.sell.stored() => {
+                        if sym {
+                            self.dev.set_diagonal(self.w.val, self.w.diag.all()[i])?;
+                        }
+                        self.dev.matrix_change(self.w.val, 1 + slot, m)?
+                    }
+                    _ => f64::NAN,
+                };
+                changes[slot] = Some(change);
+                // (NaN: no matrix to compare with)
+                if change.is_nan() || change > reuse {
+                    self.sweep.slot[i] = None;
+                }
+            }
+            // the matrix keeps the diagonal it came with, that of the last
+            // component
+            self.momentum_matrix(2, sym)?;
+        } else if kept_somewhere {
             let val = self.dev.download(self.w.val)?;
             for i in 0..3 {
                 let Some(slot) = self.sweep.slot[i] else {
@@ -1050,8 +1078,13 @@ impl Flow {
         {
             return Ok(false);
         }
-        let cur = self.dev.download(self.w.pval)?;
         let old = self.amg_matrix.as_deref().unwrap_or_default();
+        if self.comm.is_none() {
+            // on the device (D498 stage D)
+            return Ok(old.len() != self.disc.sell.stored()
+                || self.dev.matrix_change(self.w.pval, 0, old)? > reuse);
+        }
+        let cur = self.dev.download(self.w.pval)?;
         let comm = self.comm.clone();
         let other = old.len() != cur.len();
         let other = comm

@@ -2342,3 +2342,16 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   `series.json`; scripts that map steps to times read it first
   (`examples/studies/hord_ogive/compare.py`).
 
+
+<a id="host-round-trips"></a>
+## Host round trips of a GPU run: count them by source line
+
+- **The number of downloads in a profiler does not say whose they are.**
+  Nsight showed 450 downloads per iteration of the heat pipe; the book of
+  copies (`timings.host_transfers` in `flow.json`, by source file and
+  line, the same on a CPU run) gave 59 of them to host loops. Read the
+  book before planning which loop to move.
+- **Time between two phases of the run-time table is easy to miss.** The
+  search for the nearest wick surface took 15 s at the start of each heat
+  pipe run and stood in no row: compare the sum of the rows with the
+  elapsed time first.

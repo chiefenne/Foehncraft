@@ -35,9 +35,11 @@
 //! F = K(∞)/(ε² length) along the channels.
 
 use crate::case::FlowCase;
+use crate::device::PorousSinkOps;
 use crate::diag::{self, Diagnostic};
 use crate::materials::RegionKind;
 use anyhow::Result;
+use foehncraft_kernels::entry::POROUS_TABLE;
 use serde::{Deserialize, Serialize};
 
 /// f_D Re of fully developed laminar flow in a square duct (Shah & London
@@ -1081,79 +1083,30 @@ impl crate::simplec::Flow {
             return Ok(());
         };
         let (f, w) = (self.f, self.w);
-        let u: Vec<Vec<f64>> =
-            f.u.all()
-                .into_iter()
-                .map(|b| self.dev.download(b))
-                .collect::<Result<_>>()?;
-        let mut diag: Vec<Vec<f64>> = w
-            .diag
-            .all()
-            .into_iter()
-            .map(|b| self.dev.download(b))
-            .collect::<Result<_>>()?;
-        let mut rhs: Vec<Vec<f64>> = w
-            .rhs
-            .all()
-            .into_iter()
-            .map(|b| self.dev.download(b))
-            .collect::<Result<_>>()?;
-        let mut d = self.dev.download(w.d)?;
-        let mut ds = self.dev.download(w.ds)?;
-        let mut dc = self.dev.download(w.dc)?;
-        let vol = &self.disc.cell_volume;
-        let mu = self.phys.mu;
-        for b in &p.blocks {
-            for &c in &b.cells {
-                let v = vol[c];
-                let uc = [u[0][c], u[1][c], u[2][c]];
-                let speed = if b.darcy_only {
-                    0.0
-                } else {
-                    (uc[0] * uc[0] + uc[1] * uc[1] + uc[2] * uc[2]).sqrt()
-                };
-                let q = 0.5 * self.phys.rho_at(c) * speed;
-                let kr = p.relative.get(c).copied().unwrap_or(1.0);
-                let a = |i: usize, j: usize| (mu * b.viscous[i][j] / kr + q * b.inertial[i][j]) * v;
-                let mut amin = f64::INFINITY;
-                for i in 0..3 {
-                    // the off-diagonal coupling of axes turned against the
-                    // mesh is deferred: its size |a_ij| goes onto the
-                    // diagonal and, with the current velocity, onto the
-                    // right-hand side, so the row stays diagonally dominant
-                    // (exact at convergence; nothing changes for axes
-                    // along the mesh)
-                    let mut lag = 0.0;
-                    let mut r = 0.0;
-                    for (j, &uj) in uc.iter().enumerate() {
-                        if j != i {
-                            let aij = a(i, j);
-                            lag += aij.abs();
-                            r -= aij * uj;
-                        }
-                    }
-                    let aii = a(i, i) + lag;
-                    amin = amin.min(aii);
-                    diag[i][c] += aii / alpha;
-                    r += (aii / alpha - a(i, i)) * uc[i];
-                    rhs[i][c] += r;
-                }
-                let add = amin / (alpha * v);
-                d[c] = 1.0 / (1.0 / d[c] + add);
-                dc[c] = 1.0 / (1.0 / dc[c] + add);
-                ds[c] = 1.0 / (1.0 / ds[c] + add / theta);
-            }
+        let n = p.blocks.iter().map(|b| b.cells.len()).sum();
+        let (mut cells, mut region) = (Vec::with_capacity(n), Vec::with_capacity(n));
+        let mut tensors = Vec::with_capacity(p.blocks.len() * POROUS_TABLE);
+        for (i, b) in p.blocks.iter().enumerate() {
+            cells.extend(b.cells.iter().map(|&c| c as u32));
+            region.resize(cells.len(), i as u32);
+            tensors.extend(b.viscous.iter().chain(&b.inertial).flatten());
+            tensors.push(if b.darcy_only { 0.0 } else { 1.0 });
         }
-        for (b, x) in w.diag.all().into_iter().zip(&diag) {
-            self.dev.upload(b, x)?;
-        }
-        for (b, x) in w.rhs.all().into_iter().zip(&rhs) {
-            self.dev.upload(b, x)?;
-        }
-        self.dev.upload(w.d, &d)?;
-        self.dev.upload(w.ds, &ds)?;
-        self.dev.upload(w.dc, &dc)?;
-        Ok(())
+        self.dev.porous_sink(&PorousSinkOps {
+            cells: &cells,
+            region: &region,
+            tensors: &tensors,
+            relative: &p.relative,
+            mu: self.phys.mu,
+            alpha,
+            theta,
+            u: f.u,
+            diag: w.diag,
+            rhs: w.rhs,
+            d: w.d,
+            ds: w.ds,
+            dc: w.dc,
+        })
     }
 }
 

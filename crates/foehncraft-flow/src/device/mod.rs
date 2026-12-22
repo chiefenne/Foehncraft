@@ -1796,6 +1796,37 @@ mod transfer_key_tests {
     }
 }
 
+/// The porous regions of [`FlowDevice::porous_sink`].
+pub struct PorousSinkOps<'a> {
+    /// The porous cells (distinct).
+    pub cells: &'a [u32],
+    /// The region of each of them.
+    pub region: &'a [u32],
+    /// Per region K⁻¹ and F by rows and whether F is not zero
+    /// ([`foehncraft_kernels::entry::POROUS_TABLE`] values).
+    pub tensors: &'a [f64],
+    /// The relative permeability per cell (empty: 1).
+    pub relative: &'a [f64],
+    /// Viscosity.
+    pub mu: f64,
+    /// The relaxation of the momentum rows.
+    pub alpha: f64,
+    /// The weight of the implicit level.
+    pub theta: f64,
+    /// Velocity.
+    pub u: Buf3,
+    /// The diagonal per component.
+    pub diag: Buf3,
+    /// The right-hand side per component.
+    pub rhs: Buf3,
+    /// D.
+    pub d: Buf,
+    /// D^s.
+    pub ds: Buf,
+    /// D^C.
+    pub dc: Buf,
+}
+
 /// The operations of the flow algorithms. Buffers are created by
 /// [`alloc`](FlowDevice::alloc); an output buffer is never one of the
 /// inputs of the same operation unless the operation says so.
@@ -1877,6 +1908,38 @@ pub trait FlowDevice {
     fn gather(&mut self, b: Buf, idx: &[u32]) -> Result<Vec<f64>> {
         let v = self.download(b)?;
         Ok(idx.iter().map(|&i| v[i as usize]).collect())
+    }
+    /// The values of each of `bufs` at the indices `idx`, a list that stays
+    /// the same during the run (the cells and faces of a region interface,
+    /// D498 stage D): as [`gather`](Self::gather), the list is kept on the
+    /// device, and the values of all buffers come down in one copy.
+    #[track_caller]
+    fn gather_kept(&mut self, bufs: &[Buf], idx: &[u32]) -> Result<Vec<Vec<f64>>> {
+        bufs.iter().map(|&b| self.gather(b, idx)).collect()
+    }
+    /// The reverse of [`gather_kept`](Self::gather_kept): entry `idx[k]` of
+    /// `bufs[i]` = `values[i][k]`; the indices are distinct. On ranks the
+    /// entries of this rank: no halo follows.
+    #[track_caller]
+    fn scatter_kept(&mut self, bufs: &[Buf], idx: &[u32], values: &[&[f64]]) -> Result<()> {
+        for (&b, v) in bufs.iter().zip(values) {
+            self.scatter(b, idx, v)?;
+        }
+        Ok(())
+    }
+    /// Σ |a − kept| / Σ |a| of the matrix `a` (∞ for a zero matrix), one
+    /// rank. The device keeps a copy of `kept` in the place `slot`, which
+    /// goes up when its values have changed (D498 stage D).
+    #[track_caller]
+    fn matrix_change(&mut self, a: Buf, slot: usize, kept: &[f64]) -> Result<f64>;
+    /// Adds the Darcy–Forchheimer sink of porous regions to the momentum
+    /// rows (D498 stage D).
+    #[track_caller]
+    fn porous_sink(&mut self, a: &PorousSinkOps<'_>) -> Result<()>;
+    /// Runs `f`, loops on the host over cells or faces, on the threads of
+    /// the run: those of the CPU device, else those of the process.
+    fn on_host(&self, f: &mut (dyn FnMut() + Send)) {
+        f()
     }
     /// Tracks the parcels of a pass on the device with the single-source
     /// tracking kernel (GPU plan G8, `foehncraft_kernels::parcel_track`):

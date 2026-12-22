@@ -43,6 +43,7 @@
 //! kernels stay those of every scalar (CPU and GPU alike).
 
 use crate::device::{Buf, Buf3, FlowDevice};
+use crate::hostloop;
 use anyhow::Result;
 use foehncraft_mesh::{Geometry, Mesh};
 use serde::{Deserialize, Serialize};
@@ -172,6 +173,14 @@ struct OneCell {
 /// The interface and orthotropic conduction of the energy equation.
 #[derive(Debug, Clone)]
 pub(crate) struct Conduction {
+    /// The interface faces, in the order of `faces`.
+    face_list: Vec<u32>,
+    /// The cells next to an interface, in the order of `cells`.
+    cell_list: Vec<u32>,
+    /// Those and the neighbours of their stencils.
+    points: Vec<u32>,
+    /// The boundary faces of their stencils.
+    edges: Vec<u32>,
     /// The interface faces.
     pub faces: Vec<IFace>,
     /// Per interior face: the slot in `faces` (`u32::MAX`: none).
@@ -264,6 +273,13 @@ fn inverse3(m: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
             (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * inv,
         ],
     ])
+}
+
+/// `all[at[k]] = v[k]`.
+fn put(all: &mut [f64], at: &[u32], v: &[f64]) {
+    for (&i, &x) in at.iter().zip(v) {
+        all[i as usize] = x;
+    }
 }
 
 impl Conduction {
@@ -420,7 +436,27 @@ impl Conduction {
         for (i, oc) in cells.iter().enumerate() {
             cell_slot[oc.c as usize] = i as u32;
         }
+        // what the corrections read: the interface faces and cells, the
+        // cells and boundary faces of their stencils
+        let face_list = faces.iter().map(|f| f.f).collect();
+        let cell_list: Vec<u32> = cells.iter().map(|c| c.c).collect();
+        let (mut points, mut edges) = (cell_list.clone(), Vec::new());
+        for (p, _) in cells.iter().flat_map(|c| &c.pts) {
+            match *p {
+                Point::Cell(n) => points.push(n),
+                Point::Boundary(fb) => edges.push(fb),
+                Point::Face(..) => {}
+            }
+        }
+        for list in [&mut points, &mut edges] {
+            list.sort_unstable();
+            list.dedup();
+        }
         Ok(Self {
+            face_list,
+            cell_list,
+            points,
+            edges,
             cell_slot,
             faces,
             slot,
@@ -496,13 +532,34 @@ impl Conduction {
         bc_b: Buf,
     ) -> Result<()> {
         const PASSES: usize = 3;
-        self.phi = dev.download(phi)?;
-        self.g = [
-            dev.download(grad.x)?,
-            dev.download(grad.y)?,
-            dev.download(grad.z)?,
-        ];
-        self.bc = (dev.download(bc_a)?, dev.download(bc_b)?);
+        // the interface cells, their neighbours and their boundary faces
+        // alone (D498 stage D); the cross terms of orthotropic solids and a
+        // rank of several read every cell
+        let sparse = self.sparse(dev);
+        if sparse {
+            let nc = self.cell_slot.len();
+            self.phi.resize(nc, 0.0);
+            put(&mut self.phi, &self.points, &dev.gather(phi, &self.points)?);
+            let g = dev.gather_kept(&grad.all(), &self.cell_list)?;
+            for (all, v) in self.g.iter_mut().zip(&g) {
+                all.resize(nc, 0.0);
+                put(all, &self.cell_list, v);
+            }
+            let b = dev.gather_kept(&[bc_a, bc_b], &self.edges)?;
+            let nb = self.boundary_cross.len();
+            for (all, v) in [&mut self.bc.0, &mut self.bc.1].into_iter().zip(&b) {
+                all.resize(nb, 0.0);
+                put(all, &self.edges, v);
+            }
+        } else {
+            self.phi = dev.download(phi)?;
+            self.g = [
+                dev.download(grad.x)?,
+                dev.download(grad.y)?,
+                dev.download(grad.z)?,
+            ];
+            self.bc = (dev.download(bc_a)?, dev.download(bc_b)?);
+        }
         if self.cells.is_empty() {
             return Ok(());
         }
@@ -517,25 +574,23 @@ impl Conduction {
                 })
                 .collect();
         }
-        let mut tf = vec![(0.0, 0.0); self.faces.len()];
         for _ in 0..PASSES {
-            for (i, t) in tf.iter_mut().enumerate() {
+            let tf = hostloop::map(dev, self.faces.len(), |i| {
                 let fa = &self.faces[i];
                 let gp = self.grad_of(&cell_slot, fa.o as usize);
                 let gn = self.grad_of(&cell_slot, fa.n as usize);
                 let (_, a, b) = self.face(i, gp, gn);
-                *t = (a, b);
-            }
-            let mut new = Vec::with_capacity(self.cells.len());
-            for oc in &self.cells {
-                let c = oc.c as usize;
-                let pc = self.phi[c];
+                (a, b)
+            });
+            self.grad = hostloop::map(dev, self.cells.len(), |i| {
+                let oc = &self.cells[i];
+                let pc = self.phi[oc.c as usize];
                 let mut g = [0.0; 3];
                 for &(p, v) in &oc.pts {
                     let val = match p {
                         Point::Cell(n) => self.phi[n as usize],
                         Point::Face(s, own) => {
-                            let t = tf[s as usize];
+                            let t: (f64, f64) = tf[s as usize];
                             if own { t.0 } else { t.1 }
                         }
                         Point::Boundary(fb) => {
@@ -545,11 +600,14 @@ impl Conduction {
                     };
                     g = axpy(val - pc, v, g);
                 }
-                new.push(g);
-            }
-            self.grad = new;
+                g
+            });
         }
         self.cell_slot = cell_slot;
+        if sparse {
+            let g = [0, 1, 2].map(|d| self.grad.iter().map(|g| g[d]).collect::<Vec<f64>>());
+            return dev.scatter_kept(&grad.all(), &self.cell_list, &[&g[0], &g[1], &g[2]]);
+        }
         for (oc, g) in self.cells.iter().zip(&self.grad) {
             let c = oc.c as usize;
             for (d, v) in g.iter().enumerate() {
@@ -562,18 +620,35 @@ impl Conduction {
         Ok(())
     }
 
+    /// The corrections read and write the interface cells and faces alone:
+    /// no cross terms of orthotropic solids, one rank.
+    fn sparse(&self, dev: &dyn FlowDevice) -> bool {
+        self.cross.is_empty() && dev.comm().is_none()
+    }
+
     /// Adds the corrections to the face constants `bf` of the face assembly
     /// (after it, with the gradients of [`Conduction::one_sided`]): the
     /// exact interface flux in place of the assembly's two-sided
     /// non-orthogonal part, and the cross terms of orthotropic regions.
     pub fn correct(&mut self, dev: &mut dyn FlowDevice, gamma: Buf, bf: Buf) -> Result<()> {
-        let gam = dev.download(gamma)?;
-        let mut b = dev.download(bf)?;
+        let sparse = self.sparse(dev);
+        // per interface face its Γ and its constant; of all faces only
+        // where every one is read
+        let (gam, mut on_faces, mut b) = if sparse {
+            let mut v = dev.gather_kept(&[gamma, bf], &self.face_list)?.into_iter();
+            let mut next = || v.next().unwrap_or_default();
+            (next(), next(), Vec::new())
+        } else {
+            let (g, b) = (dev.download(gamma)?, dev.download(bf)?);
+            let on = |v: &[f64]| self.face_list.iter().map(|&f| v[f as usize]).collect();
+            let r: (Vec<f64>, Vec<f64>) = (on(&g), on(&b));
+            (r.0, r.1, b)
+        };
         let ni = self.n_interior;
         let cs = std::mem::take(&mut self.cell_slot);
-        for i in 0..self.faces.len() {
+        let terms = hostloop::map(dev, self.faces.len(), |i| {
             let fa = &self.faces[i];
-            let (f, o, n, w) = (fa.f as usize, fa.o as usize, fa.n as usize, fa.w);
+            let (o, n, w) = (fa.o as usize, fa.n as usize, fa.w);
             let gp = self.grad_of(&cs, o);
             let gn = self.grad_of(&cs, n);
             let gf = [
@@ -581,15 +656,18 @@ impl Conduction {
                 w * gp[1] + (1.0 - w) * gn[1],
                 w * gp[2] + (1.0 - w) * gn[2],
             ];
-            let g_f = gam[f] * fa.dgeo;
+            let g_f = gam[i] * fa.dgeo;
             let cp = -dot(fa.a_p, gp);
             let cn = -dot(fa.a_n, gn);
             // the exact flux minus the implicit part G (T_P − T_N), in
             // place of the assembly's −Γ k·∇T_f (G = Γ |S|²/(d·S) =
             // |S|/(R_P + R″_c + R_N) by the face conductivity)
-            b[f] += g_f * (dot(gp, fa.tp) - dot(gn, fa.tn) + cp * fa.r_p + cn * fa.r_n)
-                + gam[f] * dot(fa.kvec, gf);
-            let (q, a, bb) = self.face(i, gp, gn);
+            let add = g_f * (dot(gp, fa.tp) - dot(gn, fa.tn) + cp * fa.r_p + cn * fa.r_n)
+                + gam[i] * dot(fa.kvec, gf);
+            (add, self.face(i, gp, gn))
+        });
+        for (i, (add, (q, a, bb))) in terms.into_iter().enumerate() {
+            on_faces[i] += add;
             self.heat[i] = q;
             self.t_o[i] = a;
             self.t_n[i] = bb;
@@ -597,6 +675,11 @@ impl Conduction {
         for v in self.boundary_cross.iter_mut() {
             *v = 0.0;
         }
+        if sparse {
+            self.cell_slot = cs;
+            return dev.scatter_kept(&[bf], &self.face_list, &[&on_faces]);
+        }
+        put(&mut b, &self.face_list, &on_faces);
         for cf in &self.cross {
             let f = cf.f as usize;
             let go = self.grad_of(&cs, cf.o as usize);
@@ -652,7 +735,16 @@ impl Conduction {
         if self.faces.is_empty() {
             return Ok(());
         }
-        self.phi = dev.download(phi)?;
+        if self.sparse(dev) {
+            self.phi.resize(self.cell_slot.len(), 0.0);
+            put(
+                &mut self.phi,
+                &self.cell_list,
+                &dev.gather(phi, &self.cell_list)?,
+            );
+        } else {
+            self.phi = dev.download(phi)?;
+        }
         let cs = std::mem::take(&mut self.cell_slot);
         for i in 0..self.faces.len() {
             let fa = &self.faces[i];

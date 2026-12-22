@@ -332,6 +332,9 @@ pub struct Interfaces {
     gravity: Option<([f64; 3], [f64; 3])>,
     /// The cells of the wicks (stage HP7; set at the first iteration).
     wick: Option<Wick>,
+    /// The cells at the interface faces, in the flow and in the whole mesh
+    /// (set at the first iteration).
+    beside: Option<[Vec<u32>; 2]>,
 }
 
 /// The default lowest relative permeability of a drained wick: the dry
@@ -623,6 +626,7 @@ impl Interfaces {
             ni,
             gravity,
             wick: None,
+            beside: None,
         }))
     }
 
@@ -633,8 +637,23 @@ impl Interfaces {
     pub fn before_iteration(&mut self, fl: &mut crate::simplec::Flow) -> Result<()> {
         let ni = self.ni;
         self.set_heads(fl);
-        let p = fl.dev.download(fl.f.p)?;
         self.set_wick(fl);
+        // the pressure and the temperature of the cells at the faces alone
+        // (D498 stage D); a wick that may dry out reads the pressure of all
+        // its cells
+        let dries = self.list.iter().any(Interface::dries);
+        let [flow_cells, full_cells] = match self.beside.take() {
+            Some(c) => c,
+            None => [
+                self.cells(|f| [f.liquid_flow, f.vapour_flow]),
+                self.cells(|f| [f.liquid, f.vapour]),
+            ],
+        };
+        let p = if dries && self.wick.is_some() {
+            fl.dev.download(fl.f.p)?
+        } else {
+            values_at(fl.dev.as_mut(), fl.f.p, &flow_cells, fl.disc.n_cells)?
+        };
         self.update_saturation(fl, &p);
         let mut ub = fl.bc.ub.clone();
         let mut rows: Vec<(u32, f64, f64)> = Vec::new();
@@ -646,11 +665,11 @@ impl Interfaces {
             let Some(phi) = fe.scalars.as_ref().and_then(|s| s.energy_phi()) else {
                 anyhow::bail!("a phase-change interface needs the energy equation");
             };
-            let t = fe.dev.download(phi)?;
-            let (_, _, k) = fe
+            let t = values_at(fe.dev.as_mut(), phi, &full_cells, fe.disc.n_cells)?;
+            let k = fe
                 .scalars
                 .as_ref()
-                .and_then(|s| s.energy_cell_materials(&t))
+                .and_then(|s| s.energy_conductivity_at(&full_cells, &t))
                 .expect("the energy equation");
             let wet = self.wick.as_ref().map(|w| &w.wet);
             for i in &mut self.list {
@@ -834,6 +853,7 @@ impl Interfaces {
             sc.set_energy_phase(dev, Some(rows))?;
             sc.set_energy_phase_carry(carry);
         }
+        self.beside = Some([flow_cells, full_cells]);
         fl.set_boundary_velocity(&ub)?;
         if let Some(d) = fl.density.as_deref_mut() {
             for (region, p0) in &pressures {
@@ -1680,7 +1700,38 @@ impl Interfaces {
     }
 }
 
+/// The values of `b` at `cells` in an array of all `n` cells, zero
+/// elsewhere (on ranks those of every cell).
+fn values_at(
+    dev: &mut dyn crate::device::FlowDevice,
+    b: crate::device::Buf,
+    cells: &[u32],
+    n: usize,
+) -> Result<Vec<f64>> {
+    if dev.comm().is_some() {
+        return dev.download(b);
+    }
+    let mut all = vec![0.0; n];
+    for (&c, v) in cells.iter().zip(dev.gather(b, cells)?) {
+        all[c as usize] = v;
+    }
+    Ok(all)
+}
+
 impl Interfaces {
+    /// The two cells `of` every interface face, each once.
+    fn cells(&self, of: impl Fn(&Face) -> [u32; 2]) -> Vec<u32> {
+        let mut c: Vec<u32> = self
+            .list
+            .iter()
+            .flat_map(|i| i.faces.iter())
+            .flat_map(of)
+            .collect();
+        c.sort_unstable();
+        c.dedup();
+        c
+    }
+
     /// The wick cells (HP7), at the first call: the cells of the porous
     /// regions of the `[fluid]` (the liquid), each with the nearest face of
     /// a wick surface and its hydrostatic head.
@@ -1711,9 +1762,7 @@ impl Interfaces {
             Some(b) => b.reference_of(c),
             None => own.as_ref().map_or(fl.phys.rho_at(c), |r| r[c]),
         };
-        let d2 = |a: [f64; 3], b: [f64; 3]| {
-            (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)
-        };
+        let tree = crate::nearest::Nearest::new(targets.iter().map(|t| t.2));
         let mut cells = Vec::new();
         for b in &po.blocks {
             if crate::energy::own_fluid(&view.full_case, &b.name) {
@@ -1721,10 +1770,7 @@ impl Interfaces {
             }
             for &c in &b.cells {
                 let x = geo.cell_centroid[view.cell[c] as usize];
-                let Some(&(k, j, _)) = targets
-                    .iter()
-                    .min_by(|a, b| d2(a.2, x).total_cmp(&d2(b.2, x)))
-                else {
+                let Some((k, j, _)) = tree.find(x).map(|i| targets[i as usize]) else {
                     continue;
                 };
                 let head = self.gravity.map_or(0.0, |(g, x0)| {

@@ -75,6 +75,16 @@ pub trait Exec {
     fn exact_dot(&mut self, _x: Raw<f64>, _y: Option<Raw<f64>>) -> Option<f64> {
         None
     }
+    /// Σ |x − y| and Σ |x|, summed exactly when the executor can; `None`:
+    /// the block sums.
+    fn exact_change(&mut self, _x: Raw<f64>, _y: Raw<f64>) -> Option<(f64, f64)> {
+        None
+    }
+    /// Runs `f`, loops over cells or faces on the host, on the threads of
+    /// the run.
+    fn on_host(&self, f: &mut (dyn FnMut() + Send)) {
+        f()
+    }
     /// Order-independent minimum and maximum of an array, when the executor
     /// computes it on the host; `None`: the block path.
     fn exact_min_max(&mut self, _x: Raw<f64>) -> Option<(f64, f64)> {
@@ -197,6 +207,10 @@ pub struct KernelFlow<E: Exec> {
     transfers: super::TransferBook,
     /// The index lists of `gather` with their device copies (GPU plan G1a).
     picks: Vec<PickSlot>,
+    /// The porous regions of `porous_sink` (D498 stage D).
+    porous: Option<PorousSlot>,
+    /// The matrices of `matrix_change` (D498 stage D).
+    kept: KeptMatrices,
     /// The vortex-tilting measure of the hybrid RANS-LES length (GPU plan
     /// G6), allocated by the first `hybrid_length`.
     tilting: Option<Buf>,
@@ -290,9 +304,41 @@ struct PickSlot {
     idx: Vec<u32>,
     map: Raw<u32>,
     out: Buf,
+    /// The packed values of several buffers (`gather_kept`,
+    /// `scatter_kept`) by their number.
+    packed: Vec<(usize, Buf)>,
+}
+
+/// The porous regions on the device (D498 stage D).
+struct PorousSlot {
+    cells: Vec<u32>,
+    region: Vec<u32>,
+    maps: [Raw<u32>; 2],
+    tensors: (Vec<f64>, Buf),
+    /// The relative permeability, where it was not 1 everywhere.
+    relative: Option<(Vec<f64>, Buf)>,
+}
+
+/// The matrices of `matrix_change` with their device copies, and the two
+/// block sums of the comparison (longer than `blocks`: a matrix has more
+/// entries than the mesh has faces).
+#[derive(Default)]
+struct KeptMatrices {
+    slots: Vec<Option<(Vec<f64>, Buf)>>,
+    sums: Option<[Buf; 2]>,
 }
 
 impl<E: Exec> KernelFlow<E> {
+    /// The buffer of `n` values for each index of `picks[slot]`.
+    fn packed_buffer(&mut self, slot: usize, n: usize) -> Result<Buf> {
+        if let Some(p) = self.picks[slot].packed.iter().find(|p| p.0 == n) {
+            return Ok(p.1);
+        }
+        let b = self.x.alloc_plain(n * self.picks[slot].idx.len())?;
+        self.picks[slot].packed.push((n, b));
+        Ok(b)
+    }
+
     /// The device copy of the index list `idx` and its buffer of
     /// `idx.len()` values (`gather`, `scatter`).
     fn pick_slot(&mut self, idx: &[u32]) -> Result<(Raw<u32>, Buf)> {
@@ -305,6 +351,7 @@ impl<E: Exec> KernelFlow<E> {
                     idx: idx.to_vec(),
                     map,
                     out,
+                    packed: Vec::new(),
                 });
                 self.picks.len() - 1
             }
@@ -607,6 +654,8 @@ impl<E: Exec> KernelFlow<E> {
             multigrid: MultigridSetups::default(),
             transfers: Default::default(),
             picks: Vec::new(),
+            porous: None,
+            kept: KeptMatrices::default(),
             tilting: None,
             synthetic: Vec::new(),
             wall_model: None,
@@ -917,6 +966,12 @@ impl<E: Exec> KernelFlow<E> {
     }
 }
 
+/// The entries `at..at + n` of an array of the device.
+fn part(r: Raw<f64>, at: usize, n: usize) -> Raw<f64> {
+    debug_assert!((at + n) as u64 <= r.len);
+    Raw::new(r.ptr + (at * std::mem::size_of::<f64>()) as u64, n)
+}
+
 /// Fails when an output is also an input or appears twice.
 fn check(outs: &[Buf], inputs: &[Buf]) -> Result<()> {
     for (i, o) in outs.iter().enumerate() {
@@ -1192,6 +1247,204 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         let v = self.x.download(out)?;
         self.book(loc, true, v.len(), t);
         Ok(v)
+    }
+
+    fn on_host(&self, f: &mut (dyn FnMut() + Send)) {
+        self.x.on_host(f)
+    }
+
+    /// As `gather` for several buffers: one packed copy (D498 stage D).
+    #[track_caller]
+    fn gather_kept(&mut self, bufs: &[Buf], idx: &[u32]) -> Result<Vec<Vec<f64>>> {
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        let n = idx.len();
+        if n == 0 || bufs.is_empty() {
+            return Ok(vec![Vec::new(); bufs.len()]);
+        }
+        let (map, slot) = {
+            let (map, out) = self.pick_slot(idx)?;
+            let slot = self.picks.iter().position(|p| p.out == out);
+            (map, slot.expect("the list just found"))
+        };
+        let packed = self.packed_buffer(slot, bufs.len())?;
+        for (k, &b) in bufs.iter().enumerate() {
+            let a = e::PickArgs {
+                src: self.r(b),
+                map,
+                out: part(self.r(packed), k * n, n),
+            };
+            self.x.launch::<e::Pick>(n, &a)?;
+        }
+        let v = self.x.download(packed)?;
+        self.book(loc, true, v.len(), t);
+        Ok(v.chunks_exact(n).map(<[f64]>::to_vec).collect())
+    }
+
+    /// As `scatter` for several buffers: one packed copy (D498 stage D).
+    #[track_caller]
+    fn scatter_kept(&mut self, bufs: &[Buf], idx: &[u32], values: &[&[f64]]) -> Result<()> {
+        let (loc, t) = (std::panic::Location::caller(), std::time::Instant::now());
+        let n = idx.len();
+        ensure!(
+            values.len() == bufs.len() && values.iter().all(|v| v.len() == n),
+            "scatter_kept: one value per index and buffer"
+        );
+        if n == 0 || bufs.is_empty() {
+            return Ok(());
+        }
+        let (map, slot) = {
+            let (map, out) = self.pick_slot(idx)?;
+            let slot = self.picks.iter().position(|p| p.out == out);
+            (map, slot.expect("the list just found"))
+        };
+        let packed = self.packed_buffer(slot, bufs.len())?;
+        check(bufs, &[packed])?;
+        self.x.upload(packed, &values.concat())?;
+        for (k, &b) in bufs.iter().enumerate() {
+            let a = e::PickArgs {
+                src: part(self.r(packed), k * n, n),
+                map,
+                out: self.r(b),
+            };
+            self.x.launch::<e::Put>(n, &a)?;
+        }
+        self.book(loc, false, n * bufs.len(), t);
+        Ok(())
+    }
+
+    #[track_caller]
+    fn matrix_change(&mut self, a: Buf, slot: usize, kept: &[f64]) -> Result<f64> {
+        let loc = std::panic::Location::caller();
+        self.not_on_ranks("the comparison of two matrices")?;
+        let x = self.r(a);
+        ensure!(
+            kept.len() as u64 == x.len,
+            "matrix_change: a matrix of {} values and a kept one of {}",
+            x.len,
+            kept.len()
+        );
+        if self.kept.slots.len() <= slot {
+            self.kept.slots.resize_with(slot + 1, || None);
+        }
+        let held = match &self.kept.slots[slot] {
+            Some((v, b)) if v == kept => *b,
+            other => {
+                let b = match other {
+                    Some((v, b)) if v.len() == kept.len() => *b,
+                    _ => self.x.alloc_plain(kept.len())?,
+                };
+                let t = std::time::Instant::now();
+                self.x.upload(b, kept)?;
+                self.book(loc, false, kept.len(), t);
+                self.kept.slots[slot] = Some((kept.to_vec(), b));
+                b
+            }
+        };
+        let y = self.r(held);
+        let (num, den) = match self.x.exact_change(x, y) {
+            Some(v) => v,
+            None => {
+                let nbk = kept.len().div_ceil(BLOCK);
+                let sums = match self.kept.sums {
+                    Some(s) if self.r(s[0]).len as usize >= nbk => s,
+                    _ => [self.x.alloc_plain(nbk)?, self.x.alloc_plain(nbk)?],
+                };
+                self.kept.sums = Some(sums);
+                let args = e::ChangeArgs {
+                    x,
+                    y,
+                    num: self.r(sums[0]),
+                    den: self.r(sums[1]),
+                };
+                self.go::<e::BlockChange>(nbk, &args)?;
+                let num = self.x.download(sums[0])?;
+                let den = self.x.download(sums[1])?;
+                (
+                    combine_block_sums(&num[..nbk]),
+                    combine_block_sums(&den[..nbk]),
+                )
+            }
+        };
+        Ok(if den > 0.0 { num / den } else { f64::INFINITY })
+    }
+
+    #[track_caller]
+    fn porous_sink(&mut self, a: &super::PorousSinkOps<'_>) -> Result<()> {
+        let loc = std::panic::Location::caller();
+        ensure!(
+            a.region.len() == a.cells.len()
+                && a.cells.iter().all(|&c| (c as usize) < self.nc)
+                && a.region
+                    .iter()
+                    .all(|&r| (r as usize + 1) * e::POROUS_TABLE <= a.tensors.len())
+                && (a.relative.is_empty() || a.relative.len() == self.nc),
+            "porous_sink: the lists do not fit the mesh"
+        );
+        if a.cells.is_empty() {
+            return Ok(());
+        }
+        let same = self
+            .porous
+            .as_ref()
+            .is_some_and(|p| p.cells == a.cells && p.region == a.region);
+        if !same {
+            let maps = [self.x.alloc_u32(a.cells)?, self.x.alloc_u32(a.region)?];
+            let b = self.x.alloc_plain(a.tensors.len())?;
+            self.porous = Some(PorousSlot {
+                cells: a.cells.to_vec(),
+                region: a.region.to_vec(),
+                maps,
+                tensors: (Vec::new(), b),
+                relative: None,
+            });
+        }
+        let mut p = self.porous.take().expect("set above");
+        if p.tensors.0 != a.tensors {
+            let t = std::time::Instant::now();
+            self.x.upload(p.tensors.1, a.tensors)?;
+            self.book(loc, false, a.tensors.len(), t);
+            p.tensors.0 = a.tensors.to_vec();
+        }
+        // a wick that is wet everywhere divides by 1: no array
+        let relative = if a.relative.iter().all(|&k| k == 1.0) {
+            Raw::EMPTY
+        } else {
+            let (v, b) = match p.relative.take() {
+                Some(r) => r,
+                None => (Vec::new(), self.x.alloc(self.nc)?),
+            };
+            if v != a.relative {
+                let t = std::time::Instant::now();
+                self.x.upload(b, a.relative)?;
+                self.book(loc, false, a.relative.len(), t);
+            }
+            p.relative = Some((a.relative.to_vec(), b));
+            self.r(b)
+        };
+        let outs = [
+            a.diag.x, a.diag.y, a.diag.z, a.rhs.x, a.rhs.y, a.rhs.z, a.d, a.ds, a.dc,
+        ];
+        check(&outs, &a.u.all())?;
+        let args = e::PorousSinkArgs {
+            cells: p.maps[0],
+            region: p.maps[1],
+            tensors: self.r(p.tensors.1),
+            relative,
+            volume: self.m.volume,
+            rho: self.m.rho,
+            mu: a.mu,
+            alpha: a.alpha,
+            theta: a.theta,
+            u: self.r3(a.u),
+            diag: self.r3(a.diag),
+            rhs: self.r3(a.rhs),
+            d: self.r(a.d),
+            ds: self.r(a.ds),
+            dc: self.r(a.dc),
+        };
+        self.porous = Some(p);
+        self.go::<e::PorousSink>(a.cells.len(), &args)?;
+        self.x.exchange(&outs)
     }
 
     /// The values `v` put at `idx` on the device (GPU plan G6): they go up
