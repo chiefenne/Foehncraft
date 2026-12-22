@@ -19,6 +19,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 440 | [The all-speed total-energy source on the device](#gpu-g1d) | GPU plan G1d | kinetic energy, its reconstruction, viscous work and their sum per cell as one kernel entry: 3 to 30 % fewer copies, results bit for bit the same |
 | 442 | [The energy assembly on the device](#gpu-g2) | GPU plan G2 | ṁ c_p and μ c_p as device products, the face conductivity kept on the device: 5 to 51 % fewer copies, results bit for bit the same |
 | 448 | [The multigrid full setup on the GPU, kept structure](#gpu-multigrid-staged) | 22 | the host finds the structure of each level, the device computes its values; partial rebuilds below a drifted level; the CPU keeps the bits of main |
+| 464 | [The host loops of the heat pipe on the device](#gpu-heat-pipe-loops) | 22 | wick sink and matrix checks as kernels, interfaces copy their own cells and faces: 151 to 67 MB per iteration, results bit for bit the same; stage D of the multigrid setup plan |
 | 457 | [Bundles emitted on the device](#gpu-g5-emission) | GPU plan G5 | a radiation launch sends the records of its emitters (40 bytes each) and the device emits and moves their bundles; the host part of a call drops from 4 to 24 % to 0 to 6 %, the upload per call from 2 to 42 MB to 0 to 4 MB |
 | 444 | [A porous matrix of its own temperature and turned periodic pairs on the GPU](#gpu-g9) | GPU plan G9 | two refusals lifted (POR002, BC030): both run as hybrids, the host solve reads its rows from the device |
 | 447 | [Coupled radiation on the device](#gpu-g5) | GPU plan G5 | the Monte Carlo bundles of every radiation call of a flow on the GPU of the flow, scattering particles included; `[radiation] device`, `result.json` `radiation.device`; results bit for bit the same |
@@ -796,10 +797,67 @@ seconds per equation, full setups and refreshes apart:
 | Host setup, cavity pressure | host setup 2.30 s; staged by the host loops 2.44 s: structure 0.96 s, pattern uploads 0.24 s, values 0.65 s, fine check, coarsest inverse and copy 0.59 s (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21) |
 | Heat pipe on the CPU, setup per equation | 60 iterations, 4 threads: energy 9.82 s (4 full, 56 refreshed), pressure 1.33 s (3 full, 6 refreshed), momentum x and y 0.96 and 0.91 s (4 full each, no refresh: the coarse levels drift) |
 | GPU, Tesla T4 (Google Colab, 2 host threads), main → C | maintainer's run 2026-12-21, `--gpu --no-cpu`, all 31 steps passed. ns per cell and iteration, setup per run: cavity 587 → 489 (setup 10.44 → 7.61 s), cylinder 727 → 710 (0.76 → 0.65 s), heat pipe 60 iterations 4737 → 3847 (22.1 → 15.4 s; momentum 2 full setups and 2 partial rebuilds instead of 4 full setups), heat pipe to convergence 3376 → 3222 (setup 80.6 → 74.8 s, 405 → 405 outer iterations, R_th 0.6889 K/W with both); inner iterations within 2 %; device = host loops bit for bit in all three cases; restarts of the heated wall and the cylinder on the GPU bit for bit; RTX 2080 targets not judged on a T4 |
-| Stage D (Nsight, heat pipe on the T4) | copies take about 1.8 s of the roughly 30 s run (0.95 s up, 0.81 s down); the 14.7 s inside the downloads is the host waiting for queued kernels: about 450 downloads per iteration are sync points around the host loops (phase change, wick, conjugate coupling, energy properties), so D means moving those loops to the device |
+| Stage D (Nsight, heat pipe on the T4) | copies take about 1.8 s of the roughly 30 s run (0.95 s up, 0.81 s down); the 14.7 s inside the downloads is the host waiting for queued kernels. Of about 450 downloads per iteration only about 59 belong to host loops (phase change, wick, conjugate coupling, energy properties), counted later by source line; the rest are most likely the sums the iterative solvers read back (not traced). Stage D moves those loops: [464](#gpu-heat-pipe-loops) |
 | Targets of D498 | cavity 200, cylinder 600, heat pipe 1900 ns per cell and iteration; stage D heat pipe 1300 |
 | Check | `python3 tools/check/gpu_multigrid_staged.py` (`--gpu` with an NVIDIA GPU), [recipe 448](../recipes/gpu.md#gpu-multigrid-staged-check) |
 | Chart | `python3 tools/bench/multigrid_staged_setup_chart.py` |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+---
+
+<a id="gpu-heat-pipe-loops"></a>
+## 464. The host loops of the heat pipe on the device
+
+<img src="../figures/gallery/heat_pipe_loops_on_device.svg" alt="Two bar charts of the laptop heat pipe with 128 k cells, before and after. Left, megabytes copied per iteration by source file: cht.rs 39 to 11, scalar.rs 35 to 28, conduction.rs 23 to 8.3, porous.rs 21 to 0, coupled.rs 20 to 9.1, simplec.rs 9.1 unchanged, phase.rs 2.7 to 1.7; in all 151 to 67. Right, milliseconds of the host loops per iteration on 4 CPU threads: energy properties 65 to 40, phase change and wick 33 to 15, momentum matrix check 32 to 12, interface temperatures 30 to 12, pressure matrix check 9.0 to 4.7, sink of the wicks 6.6 to 1.6" width="1000" height="440">
+
+The last stage of the GPU multigrid setup plan (stage D of D498 in the
+[requirements](../requirements.md)). A heat pipe couples a wall, a wick, a
+vapour space and their phase change, and the loops of that coupling ran on
+the host: each of them brought whole fields down, worked on them with one
+thread and sent the result up. The book of host copies
+([431](#gpu-sweep)) names the source lines, so the loops were taken in the
+order of their measured time and bytes:
+
+- **Sink of the wicks** (Darcy and Forchheimer, isotropic or a turned
+  tensor): a kernel entry (`porous_sink`) on the momentum rows, no copy.
+- **Has the matrix changed?** The coupled solver compares its momentum and
+  pressure matrices with the ones its multigrid hierarchies were built
+  for. The device keeps that matrix and compares it there
+  (`block_change`); only the largest change per block comes back.
+- **Interfaces between regions**: the interface temperatures, their
+  correction and the phase change gather and scatter the cells and faces
+  of the interface, not the whole field.
+- **Velocity gradient and viscosity** go to the energy equation only when
+  viscous heating or a property that needs them asks for them.
+- **Loops that stay on the host** (properties of the energy equation, the
+  wick) run on all threads of the run.
+- **Nearest wick surface of each wick cell**: a k-d tree instead of
+  testing every pair, 0.03 s instead of 15 s once at the start of the run
+  (this time was in no row of the run-time table). Among equally near
+  faces it takes the same one as before.
+
+The results do not change by a bit. What a GPU gains is **not measured
+yet**: the numbers here are from the CPU, whose book counts the copies a
+GPU run would make.
+
+| | |
+|---|---|
+| Case | `examples/applications/laptop_heat_pipe/case.toml` (level 1, 127,712 cells), 20 iterations |
+| Copies per iteration | 58.9 down and 41.5 up → 28.4 and 20.2; 151 → 67 MB |
+| Wall time of the 20 iterations | 59.9 → 41.3 s on 4 threads, 15 s of the difference from the search at the start (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-22) |
+| Bit for bit | the heat pipe (fields, restart file, residuals, balances) and 24 more runs give the files of main: heat pipes with dry-out, tilt and boiling, porous blocks, a silo, storage, conjugate cases (steady, transient, orthotropic, turbulent, two fluids, radiation), the coupled cavity and backward-facing step, viscous heating, natural convection |
+| Test | `host_transfers.rs::heat_pipe_loops_stay_on_the_device` (`heat_pipe_flat_3d`, cell fields per iteration): porous 21.0 → 0.0, coupled 21.5 → 14.0, conduction 27.3 → 14.5, conjugate 42.2 → 12.2 |
+| Still copied | the properties of the energy equation (28 MB per iteration, `scalar.rs`), the reduction multigrid of the momentum on a new matrix |
+| Ranks | the old path (whole fields) |
+| Target of D498 | 1300 ns per cell and iteration on an RTX 2080; waits for the GPU run |
+| Check | `python3 tools/check/gpu_heat_pipe_loops.py` (`--gpu` with an NVIDIA GPU), [recipe 464](../recipes/gpu.md#gpu-heat-pipe-loops-check) |
+| Chart | `python3 tools/bench/heat_pipe_loops_chart.py` |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+---
+
 <a id="gpu-g5-emission"></a>
 ## 457. Bundles emitted on the device
 

@@ -97,9 +97,9 @@ fn transfers_are_booked_by_source_file() {
 /// D498 stage D: the sink of the wicks runs on the device, the matrices of
 /// the coupled solver are compared there, the interfaces of the regions
 /// copy their own cells and faces, and the velocity gradient stays in the
-/// flow, which no viscous heating asks for. On this small pipe, where
-/// almost every cell lies at an interface, the files of these loops copied
-/// 119 cell fields per iteration before.
+/// flow, which no viscous heating asks for. On this small pipe, where most
+/// cells lie at an interface, these files copied 21.0, 21.5, 27.3 and 42.2
+/// cell fields per iteration before, and 0.0, 14.0, 14.5 and 12.2 now.
 #[test]
 fn heat_pipe_loops_stay_on_the_device() {
     let r = run_case(&case("heat_pipe_flat_3d.toml", 20, 1), "heat_pipe");
@@ -116,7 +116,12 @@ fn heat_pipe_loops_stay_on_the_device() {
     };
     let of = ["porous.rs", "coupled.rs", "conduction.rs", "cht.rs"].map(fields);
     eprintln!("cell fields per iteration: {of:.2?}");
-    assert!(of[0] < 0.1, "the porous sink copied {:.2} fields", of[0]);
+    for (copied, bound) in of.into_iter().zip([0.1, 17.0, 18.0, 16.0]) {
+        assert!(
+            copied < bound,
+            "porous, coupled, conduction, cht copied {of:.2?} cell fields per iteration"
+        );
+    }
 }
 
 /// GPU plan G1a: the bulk temperature of a periodic heat-flux pair picks
