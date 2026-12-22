@@ -515,7 +515,12 @@ def main():
                 exit_ok(f"{binary.relative_to(REPO) if binary.is_relative_to(REPO) else binary}"), always=True):
         return finish(side)
 
+    # (the script also runs a build of an earlier commit, gpu_before_after.py: a row that sets
+    # a key this build does not know is left out)
+    known = run([str(binary), "schema", "--markdown"])[1]
     for model, case, extra, limit in PARITY:
+        if any(a.startswith("spray.tracker=") for a in extra) and "`spray.tracker`" not in known:
+            continue
         pair(binary, model, case, list(extra), limit, side)
     if "--no-sizes" not in sys.argv:
         for model, case, extra in SIZES:
