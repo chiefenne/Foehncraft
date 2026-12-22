@@ -81,7 +81,9 @@ backend = "cuda"
 ```
 
 `python3 tools/check/sph_gpu.py` builds both and compares the GPU with the
-CPU, with a table of the speeds.
+CPU, with a table of the speeds. Without a GPU of your own, open
+[`tools/notebooks/sph_gpu_colab.ipynb` in Google Colab](https://colab.research.google.com/github/chiefenne/Foehncraft/blob/main/tools/notebooks/sph_gpu_colab.ipynb),
+choose a T4 runtime and run all cells.
 
 Check everything on this machine with one command:
 
