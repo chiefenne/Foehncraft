@@ -814,8 +814,8 @@ seconds per equation, full setups and refreshes apart:
 The last stage of the GPU multigrid setup plan (stage D of D498 in the
 [requirements](../requirements.md)). A heat pipe couples a wall, a wick, a
 vapour space and their phase change, and the loops of that coupling ran on
-the host: each of them brought whole fields down, worked on them with one
-thread and sent the result up. The book of host copies
+the host: they brought whole fields down, most of them worked on one
+thread, and they sent the result up. The book of host copies
 ([431](#gpu-sweep)) names the source lines, so the loops were taken in the
 order of their measured time and bytes:
 
