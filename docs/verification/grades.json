@@ -3605,7 +3605,7 @@
    "gaps": [
     "the 32^3 runs reach the peak early (t 6.3 instead of 9) for sigma, Vreman and AMD; 64^3 sigma peaks at 0.0102 at t 5.5 and does not reproduce the DNS peak time; 128^3 waits for faster hardware",
     "the subgrid heat and scalar flux is a gradient diffusion at the turbulent Prandtl/Schmidt number of the scalar (0.85 default) with molecular walls; only smoke-checked (heat balance closes to 2e-9), no heated-channel check against DNS; species are still refused",
-    "the models run in device kernels (LES6) but have not run on a GPU yet (no GPU in the cloud checks); the wall model brings nu_sgs to the host only on several ranks (GPU plan G6, #449); the dynamic procedure is the row les.dynamic",
+    "the models run in device kernels (LES6); on a GPU the sigma model and the Smagorinsky model under the dynamic procedure have run, in the short rows of the sweep only (RTX 2080: CPU = GPU check passed; no GPU in the cloud checks), the other models not yet; the wall model brings nu_sgs to the host only on several ranks (GPU plan G6, #449); the dynamic procedure is the row les.dynamic",
     "checked on uniform hex meshes; on polyhedra only in the T-junction show case (no reference data)"
    ],
    "range": {}
@@ -3647,7 +3647,7 @@
    ],
    "gaps": [
     "shielded-sigma has smoke runs only, no separated flow; the grey-area case is one coarse mesh (3 to 9 times coarser than published DDES of steps, walls at y+ 2 to 7 with the automatic wall treatment), the modelled part of the shear stress is not in the statistics, and the full runs (about 1.5 h each) are not part of CI",
-    "Delta_SLA and the shielded blend are kernel entries since GPU plan G6 (#449; bitwise the host loop on the CPU, one rank and ranks); the GPU run of these entries is still to come",
+    "Delta_SLA and the shielded blend are kernel entries since GPU plan G6 (#449; bitwise the host loop on the CPU, one rank and ranks); on a GPU they ran in the sweep only (RTX 2080, 2026-12-22: CPU = GPU check of the DDES and shielded sigma rows passed, 8.91x to 10.82x and 6.75x to 10.86x over the CPU), no long run",
     "no synthetic turbulence at a RANS-LES interface"
    ],
    "range": {}
@@ -3663,7 +3663,7 @@
     "the jet show case is judged against the far field of round jets (x/D > 30) in a box that ends at 20 D: decay and spreading 12 % slow; no measured square jet as the reference, no study of the inflow intensity or length scale; the full run is not part of CI (only the short run)",
     "the divergence-free method is our own vector-potential construction; the anisotropic DFSEM of Poletto, Craft & Revell (2013) is not built (its divergence-free property holds for isotropic stresses only in our form)",
     "uniform Reynolds stresses and length scale over the inlet: no profiles from a table or a RANS solution yet",
-    "no check of the development length behind the inlet against a channel or boundary-layer reference; no mapping from a periodic precursor run; the fluctuations are summed per inlet face in a kernel entry since GPU plan G6 (#449; the eddies move and are redrawn on the host, the first update and deforming meshes use the host loop); the GPU run of the entry is still to come"
+    "no check of the development length behind the inlet against a channel or boundary-layer reference; no mapping from a periodic precursor run; the fluctuations are summed per inlet face in a kernel entry since GPU plan G6 (#449; the eddies move and are redrawn on the host, the first update and deforming meshes use the host loop); on a GPU it ran in the sweep only (RTX 2080, 2026-12-22: CPU = GPU check of both methods passed, no gain in speed on the small box: 4.70x to 4.86x and 4.94x to 4.71x over the CPU)"
    ],
    "range": {}
   },
@@ -3676,7 +3676,7 @@
    ],
    "gaps": [
     "TSSC is our form after Liu, Xu & Huang (2024) (per-column running averages, a linear total stress), not their exact procedure",
-    "the columns walk through opposite faces (hexahedra, prisms); on one rank a kernel entry per wall face since GPU plan G6 (#449; columns of at most 24 cells, TSSC only where no cell belongs to two columns; the GPU run is still to come), on ranks computed on the host (every rank updates all columns); the filter and TSSC averages start again after a restart (one rank and ranks); on ranks not with a sliding or deforming mesh (stops with a message after the first rebuild)",
+    "the columns walk through opposite faces (hexahedra, prisms); on one rank a kernel entry per wall face since GPU plan G6 (#449; columns of at most 24 cells, TSSC only where no cell belongs to two columns; on a GPU run in the sweep only: RTX 2080, 2026-12-22, CPU = GPU check passed plain, with filter and TSSC and heated, 1.57x to 4.43x over the CPU; the heated channel books 46.6 % of its GPU run as copy time, not yet traced), on ranks computed on the host (every rank updates all columns); the filter and TSSC averages start again after a restart (one rank and ranks); on ranks not with a sliding or deforming mesh (stops with a message after the first rebuild)",
     "checked on the plane channel only; no separated flow"
    ],
    "range": {}

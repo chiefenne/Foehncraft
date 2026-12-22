@@ -1108,7 +1108,8 @@ velocity, its boundary values and the subgrid viscosity, walked its
 columns on the host and uploaded the wall viscosity and the corrected
 subgrid viscosity. On the owner's RTX 2080 (2026-12-20) the wall-modelled
 channel reached 1.55 times the CPU where the other LES rows reached 4.7 to
-10.6.
+10.6. After G6 it reaches 4.4 times on the same card (GPU run in the
+table below).
 
 GPU plan G6 moves the three loops into kernel entries (one body for the
 CPU, NVIDIA and AMD, `crates/foehncraft-kernels/src/les.rs`):
@@ -1147,8 +1148,9 @@ ranks). The chart shows the rows of the sweep that changed by more than
 of 22.3, the hybrid module its lengths once instead of 30 to 70 fields
 every step. The synthetic inflow copies as many bytes as before on this
 small box (29.4 fields per step: the eddies up and the inlet faces back
-weigh about what the boundary upload did); its gain is the loop over
-faces × eddies on the device.
+weigh about what the boundary upload did); what moved to the device is
+the loop over faces × eddies, which shows no gain in the GPU run of this
+box (see the table).
 
 Still on the host: the wall model on several ranks (its columns cross
 rank borders; every rank updates all columns) and TSSC on a mesh where
@@ -1163,7 +1165,7 @@ fields), which is not an LES add-on.
 |---|---|
 | Cases | `les_channel_wmles_re1000` (plain and with `time_filter`, `tssc`), `les_channel_wmles_heated_re1000`, `les_channel_iddes_re1000` (IDDES and with `model = "ddes"` or `"shielded-sigma"`, `length = "sla"`), `les_synthetic_inflow_box` (both methods); on ranks `les_wmles_channel_inflow_ranks`, `les_inflow_box_ranks` ([recipe 449](../recipes/gpu.md#gpu-g6-check)) |
 | Check | `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only les:`: all 35 steps passed, before (`--binary` of main 8ca5f38) and after; kernel tests `cargo test -p foehncraft-kernels les` (3 passed); the PTX module builds with the 7 new entries and passes the R10 check (`python3 gpu/ptx-kernels/build.py`, `python3 -m tools.check.kernels`) (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). On a GPU: `python3 tools/check/gpu_before_after.py --before <commit before> --only les: --no-sizes` |
-| GPU run | to come (owner's machine, same card before and after) |
+| GPU run | RTX 2080 (owner's machine, 2026-12-22), same card before (add1497) and after (main 42e9052), `gpu_before_after.py --before 0997c9f~1 --only les: --no-sizes`: all 16 steps passed, both sweeps 38 of 38 with the CPU = GPU check of all 11 LES rows. Speed-up over the CPU before and after: wall model 1.57x to 4.43x, with filter and TSSC 1.57x to 4.63x, heated 1.53x to 4.29x, DDES with Δ_SLA 8.91x to 10.82x, shielded σ 6.75x to 10.86x; the fields copied per step are those of the chart. No gain for the synthetic inflow on this box (4.70x to 4.86x, SEM 4.94x to 4.71x), which is the scatter of the rows G6 did not touch (σ model 9.91x to 9.83x, dynamic procedure 9.23x to 9.44x, RK3 8.91x to 9.06x, IDDES 10.90x to 10.99x). Open: the heated wall model books 46.6 % of its GPU run as copy time (1.8 % before) although it copies half the bytes; its eight gathers and two scatters per energy refresh are the suspects (a download waits for the kernels queued before it), not yet traced by line |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (before: the same sweep with `--binary` of main) |
 <a id="gpu-g7"></a>
 ## 445. The chemistry of the cells on the GPU: a pressure and a forcing per cell

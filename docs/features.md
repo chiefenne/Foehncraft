@@ -861,7 +861,11 @@ validated range, one mesh only, …) in its report and its JSON result.
   thermal wall model reads and writes only its wall faces. Wall model
   50.5 to 29.6 cell fields copied per step, heated 119.8 to 60.3, DDES
   with Δ_SLA 72.8 to 42.2, shielded σ 112.4 to 42.2, results bit for bit
-  the same; the wall model on several ranks keeps the host loop
+  the same; the wall model on several ranks keeps the host loop. RTX
+  2080, same card before and after: the wall-modelled channel 1.57x to
+  4.43x over the CPU (heated 1.53x to 4.29x), DDES with Δ_SLA 8.91x to
+  10.82x, shielded σ 6.75x to 10.86x; no gain for the synthetic inflow on
+  its small box
   ([gallery 449](gallery/benchmarks.md#gpu-g6)).
   Stiff chemistry on the GPU (GPU plan G7): the reactor kernel takes a
   pressure and a forcing per cell, so the stiff reactor of the all-speed
