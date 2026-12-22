@@ -1,0 +1,1 @@
+- **G3 on an RTX 2080 (same card before and after)**: the relief valve runs 1.14x to 1.59x faster than the CPU (copies 4654.7 to 2253.7 cell fields per step), the 250k moving all-speed piston 4.40x to 4.59x; the three pistons and bundles of a few hundred cells stay slower than on the CPU (0.14x to 0.61x). All 10 steps pass, both sweeps 20 of 20. Gallery 446.
