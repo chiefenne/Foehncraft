@@ -156,6 +156,24 @@ The workflow refuses a version without a changelog section, and creates
 only the release if the tag already exists. The assistant starts it through
 the GitHub API in the same way.
 
+Every release carries a software bill of materials (SBOM) per program and
+target, `<program>-<version>-<target>.cdx.json` (CycloneDX 1.6), made from
+`Cargo.lock` and listed in `SHA256SUMS.txt`. The workflow **Known
+vulnerabilities** checks the lock file against the RustSec advisories on
+every push and pull request and once a day; the Release workflow does not
+start before it passes. By hand:
+
+```sh
+cargo install cargo-cyclonedx --locked --version 0.5.10   # once
+cargo install cargo-deny --locked --version 0.22.3        # once
+tools/sbom.sh --target all-release --out target/sbom      # without --target: this machine
+tools/vulncheck.sh --target all-release
+```
+
+When it finds something, update the crate (`cargo update -p <crate>`). Only
+when no fixed version exists, add an exception to `deny.toml` with the last
+day it holds and the reason; it fails again after that day.
+
 The release badge of the README updates by itself: the last step of the
 workflow waits until img.shields.io reports the new tag and then purges
 GitHub's cached copies of the README images (GitHub serves them through its
