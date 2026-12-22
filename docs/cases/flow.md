@@ -524,6 +524,7 @@ temperatures of their own (D271, PM2). The keys are on the [key page](flow-keys.
 | `flow/vof_hydraulic_jump.toml` | generated hex 2D, 300 × 60 cells with a gate and a weir | a sheet of water 0.05 m thick at Froude number 4 jumps to the depth of the momentum balance (Bélanger 1828) in a turbulent roller, k-ω SST | [gallery 480](../gallery/multiphase.md#vof-hydraulic-jump), [recipe 480](../recipes/multiphase.md#vof-turbulence) |
 | `flow/vof_drop_spread.toml` | generated wedge of 4°, 150 × 100 cells | a water drop of 2 mm falls with 0.5 m/s on a wall that water wets (contact angle 40°) and spreads | [gallery 481](../gallery/multiphase.md#vof-drop-impact), [recipe 481](../recipes/multiphase.md#vof-contact-angle) |
 | `flow/vof_drop_rebound.toml` | generated wedge of 4°, 150 × 100 cells | the same drop on a wall that repels water (155°): it draws back and jumps off | [gallery 481](../gallery/multiphase.md#vof-drop-impact), [recipe 481](../recipes/multiphase.md#vof-contact-angle) |
+| `flow/vof_cylinder_impact.toml` | generated hex 2D, 250 × 100 cells, the cylinder cut out | a collapsing column of water runs against a cylinder that is given by its shape alone, with the force on it | [gallery SSS](../gallery/multiphase.md#vof-cylinder-impact), [recipe SSS](../recipes/multiphase.md#vof-immersed-bodies) |
 
 ## Two fluids (two-fluid model)
 
