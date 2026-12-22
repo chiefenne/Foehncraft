@@ -5716,7 +5716,15 @@ pub(crate) fn wall_face_values(
     let ss = dot(s, s);
     let rn = dot(r, s) / ss;
     let rt = [r[0] - rn * s[0], r[1] - rn * s[1], r[2] - rn * s[2]];
+    // (two fluids: hydrostatic along r, the gradient that is left along the
+    // wall)
+    let weighed = fl.phys.wall_weight.as_ref().zip(fl.phys.buoyancy.as_ref());
     let p = match &fl.phys.wall_jump {
+        _ if weighed.is_some() => {
+            let (w, b) = weighed.expect("checked");
+            let g = fl.grad_p.get(c);
+            fl.p[c] + w[f] + dot([0, 1, 2].map(|i| g[i] - b[i][c]), rt)
+        }
         Some(j) if j[f] != 0.0 => {
             let g = fl.phys.pressure_gradient(c, fl.grad_p.get(c));
             fl.p[c] + dot(g, rt) + 0.5 * (rn * dot(g, s) + j[f])
