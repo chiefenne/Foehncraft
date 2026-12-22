@@ -19,7 +19,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 454 | [Thermal cavitation in liquid hydrogen and nitrogen on Hord's ogive](#two-fluid-cavitation-thermal) | CV3 | `two_fluid_cavitation_hord_ogive_hydrogen.toml`, `[[schedule]] set = { solver.momentum.relaxation = 0.85 }` at the sheet onset, `compare.py --run 349B`, `tools.plot.two_fluid ogive ... RUN`, `two_fluid_cavitation.py --cryogens` |
 | 470 | [Plumes across a periodic pair: the Rayleigh-Taylor instability, stopped and continued](#vof-rayleigh-taylor) | LM2 (part) | `[vof]` with `type = "periodic"`, `run.restart`, VOF004 |
 | 472 | [A water column collapses in the corner of a tank, in 3D on four ranks](#vof-ranks) | LM2 (part), W7 | `[vof]` and `[gravity]` with `rank_count` |
-| PPP | [A piston drives a solitary wave onto a beach](#vof-wave-maker) | L3, D91 | `[vof]` with `[mesh_motion]` |
+| 479 | [A piston drives a solitary wave onto a beach](#vof-wave-maker) | L3, D91 | `[vof]` with `[mesh_motion]` |
 
 ---
 
@@ -588,7 +588,7 @@ python3 -m tools.plot.vof_dam_break_3d docs/figures/gallery output/vof_dam_break
 ---
 
 <a id="vof-wave-maker"></a>
-## PPP. A piston drives a solitary wave onto a beach
+## 479. A piston drives a solitary wave onto a beach
 
 <img src="../figures/gallery/vof_wave_maker.png" alt="A flume 7 m long with 0.2 m of water and a beach rising from x = 4 m, at five times, the water coloured by its speed. At 1.0 s the piston at the left has moved 0.1 m and pushes the water up to 0.26 m. At 2.2 s a single smooth crest of 0.06 m stands at x = 1.9 m with 0.35 m/s below it and still water before and behind. At 3.4 s the same crest reaches the foot of the beach. At 4.2 s it is steep in front and its top moves with 0.7 m/s. At 5.0 s a thin tongue of up to 1.4 m/s runs up the beach to x = 6.5 m." width="800" height="738">
 

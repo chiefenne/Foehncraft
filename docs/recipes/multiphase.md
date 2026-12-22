@@ -17,7 +17,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 454 | [Cavitate liquid hydrogen, and set up a cryogenic cavity run](#two-fluid-cavitation-thermal) |
 | 470 | [Make a two-fluid layer periodic, stop the run and go on](#vof-restart-periodic) |
 | 472 | [Run two fluids and buoyant flows on several ranks](#vof-ranks) |
-| PPP | [Move the walls of a two-fluid case: a piston, a wave maker, a shaken tank](#vof-moving-mesh) |
+| 479 | [Move the walls of a two-fluid case: a piston, a wave maker, a shaken tank](#vof-moving-mesh) |
 
 ---
 
@@ -79,7 +79,7 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 - the coupled algorithm, rotating zones, sliding interfaces;
 - a periodic pair driven by a mass flow.
 
-Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe PPP](#vof-moving-mesh).
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -654,7 +654,7 @@ for f in vof.csv history.csv fields.vtkhdf restart.h5; do cmp output/one/$f outp
 **Gravity without `[vof]`** runs on ranks too: Boussinesq buoyancy, a variable density in an open domain, and the hydrostatic pressure at outlets. A closed volume of a variable density, sprays and the two-fluid model (`[two_fluid]`) are still refused with an error that names them.
 
 <a id="vof-moving-mesh"></a>
-## PPP. Move the walls of a two-fluid case: a piston, a wave maker, a shaken tank
+## 479. Move the walls of a two-fluid case: a piston, a wave maker, a shaken tank
 
 `[mesh_motion]` ([recipe 296](moving-solids.md#deforming-mesh)) works with `[vof]`. Give the displacement of the nodes as an expression of their place in the mesh file and of the time; walls move with their nodes.
 
