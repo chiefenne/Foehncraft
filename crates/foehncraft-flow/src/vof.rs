@@ -1148,9 +1148,10 @@ impl Vof {
             1
         };
         anyhow::ensure!(
-            n <= 100_000,
-            "[vof]: {n} sub-steps of α in one time step (outflow Courant number {co:.3e}); \
-             the time step is far too long for the velocity"
+            n <= 2_000,
+            "[vof]: {n} sub-steps of α in one time step (outflow Courant number {co:.3e}): the \
+             velocity has run away or the time step is far too long (fix: a smaller \
+             `time.time_step`, or `time.adaptive = true` with `time.max_cfl` below 1)"
         );
         let h = dt / n as f64;
         dev.fill(self.alpha_f_mean, 0.0)?;

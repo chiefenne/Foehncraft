@@ -75,11 +75,14 @@ log_every = 100
 
 [time]
 scheme = "bdf1"
-time_step = 4.0e-4
-steps = 2000
+time_step = 2.0e-4
+end_time = 0.62
+adaptive = true                # the air beside the jet reaches 20 m/s
+max_cfl = 0.8
+max_time_step = 4.0e-4
 
 [output]
-fields_every = 50
+fields_times = [0.16, 0.26, 0.32, 0.38, 0.5, 0.62]
 
 [verification]
 require_convergence = false

@@ -25,7 +25,7 @@ from matplotlib.patches import Circle
 from tools.plot.colormaps import RAINBOW
 from tools.plot.immersed_cut import read
 
-TIMES = [0.16, 0.26, 0.36, 0.46, 0.60, 0.80]  # s
+TIMES = [0.16, 0.26, 0.32, 0.38, 0.50, 0.62]  # s
 CENTRE, RADIUS = (0.6, 0.06), 0.04
 DEPTH = 0.01  # m, the thickness of the mesh
 
