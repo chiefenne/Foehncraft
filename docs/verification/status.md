@@ -4846,13 +4846,21 @@ Gaps:
 - contract (diagnostics): [`refusals`](../../crates/foehncraft-flow/tests/vof.rs): steady runs, turbulence, one phase, a bad Courant number and an inflow on an unknown boundary are refused with VOF001 and VOF002
 - reference-data: [`vof_dam_break`](../../examples/cases/flow/vof_dam_break.toml): h = a/16: the surge front 5 to 17 % ahead of Martin & Moyce 1952, the same curve on a/32 ([results](../gallery/multiphase.md#vof-dam-break))
 - contract (diagnostics): [`vof_static_drop`](../../examples/cases/flow/vof_static_drop.toml): the static drop of the test as a case ([results](../recipes/multiphase.md#vof-two-fluids))
+- exact: [`rayleigh_taylor_growth_rate`](../../crates/foehncraft-flow/tests/vof.rs): one wave of a heavy fluid on a light one (Atwood 1/2) across a periodic pair: the growth rate within 3 % (measured 0.5 %) of the viscous root of Chandrasekhar 1961
+- exact: [`periodic_two_layer_poiseuille`](../../crates/foehncraft-flow/tests/vof.rs): two layers of viscosity ratio 5 driven by the pressure gradient of a periodic pair: the exact profile to 3.2, 1.9 and 1.1 % on 16, 32 and 64 cells
+- consistency: [`periodic_drop_is_shift_invariant`](../../crates/foehncraft-flow/tests/vof.rs): a drop with surface tension that moves through a periodic pair against the same drop shifted: alpha to 3e-13
+- contract (bitwise): [`restart_continues_bitwise`](../../crates/foehncraft-flow/tests/vof.rs): BDF1, BDF2 and an evaporating layer stopped and continued: the same bits
+- contract (diagnostics): [`restart_that_does_not_fit_is_refused`](../../crates/foehncraft-flow/tests/vof.rs): VOF004 for a file without the volume-of-fluid state or of other phases
+- contract (diagnostics): [`periodic_mass_flow_is_refused`](../../crates/foehncraft-flow/tests/vof.rs): VOF002 for a periodic pair with a mass flow
+- consistency: [`vof_rayleigh_taylor`](../../examples/cases/flow/vof_rayleigh_taylor.toml): plumes across a periodic pair, 3.5 s: the volume of the heavy fluid conserved to 1e-13 (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-rayleigh-taylor))
 
 Gaps:
 
 - the dam-break front runs 5 to 17 % ahead of the measurements on meshes a/16 and a/32 alike (the early part of the gap may be the lifting time of the experiment's gate); the measured points are read from the text of the paper and still to be checked against the scan
 - the static drop keeps spurious currents of 0.18 m/s (Ca ~ 3e-3) and a Laplace jump 8 % low: the curvature is from twice-smoothed alpha, no height functions yet
-- laminar only: no turbulence, scalars, sprays, immersed bodies, rotating zones, moving meshes, periodic boundaries or the coupled algorithm (VOF002)
-- one process, no restart; the GPU (PTX) entries are built but not yet run on a GPU
+- laminar only: no turbulence, scalars, sprays, immersed bodies, rotating zones, moving meshes, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)
+- one process; the GPU (PTX) entries are built but not yet run on a GPU
+- two sheared layers of different viscosity converge a little slower than first order (one mean viscosity at the face of the interface); with nu dt/dx^2 far above 1 and a jump of the viscosity one outer iteration per step can diverge, because the transposed stress is explicit (three are stable)
 - the kinetic-energy balance (BAL003) is not adapted to the variable density of the mixture and may warn
 
 <a id="multiphase-vof-phase-change"></a>
