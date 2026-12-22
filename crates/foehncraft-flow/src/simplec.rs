@@ -1268,6 +1268,12 @@ pub struct Physics {
     /// the face of such a wall along its normal, −ρ_P a_n (n·r) (Pa; zero
     /// on every other face).
     pub wall_jump: Option<std::sync::Arc<Vec<f64>>>,
+    /// Two fluids by the volume of fluid: ρ_P **g**·(**x**_f − **x**_P) per
+    /// boundary face, the weight of the fluid between the cell centre and
+    /// the face, with −ρ_P a_n (n·r) of a wall that accelerates (Pa; zero on
+    /// the interior faces). The pressure at a wall is p_P plus this and the
+    /// tangential part of the gradient without the body force.
+    pub wall_weight: Option<std::sync::Arc<Vec<f64>>>,
     /// The Brinkman sink s_P = μ χ_P V_P / K (kg/s) per cell of immersed
     /// bodies (L13 stage 1, D226); its force −s_P u_P is in the momentum
     /// rows.
@@ -1361,6 +1367,7 @@ impl Physics {
             buoyancy: None,
             wall_gradient: None,
             wall_jump: None,
+            wall_weight: None,
             sink: None,
             immersed_fields: None,
             rho_var: None,
@@ -5002,6 +5009,25 @@ impl Flow {
             self.dev.upload(bi, x)?;
         }
         self.phys.buoyancy = Some(std::sync::Arc::new(body));
+        // the pressure at a wall (forces, `wall_*.csv`): the fluid between
+        // the cell centre and the face weighs ρ_P g·n (n·r), and a wall
+        // that accelerates adds its part
+        let force = self.buoyancy.as_ref().expect("checked above");
+        let g = force.constants.g;
+        let ni = self.disc.n_interior;
+        let mut jump = vec![0.0; self.disc.owner.len()];
+        let moving = force.wall_jumps(Some(&rho));
+        for (f, j) in jump.iter_mut().enumerate().skip(ni) {
+            let c = self.disc.owner[f] as usize;
+            let (x, xc) = (
+                self.disc.face_centroid.get(f),
+                self.disc.cell_centroid.get(c),
+            );
+            let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            let r = [x[0] - xc[0], x[1] - xc[1], x[2] - xc[2]];
+            *j = rho[c] * dot(g, r) + moving.get(f - ni).copied().unwrap_or(0.0);
+        }
+        self.phys.wall_weight = Some(std::sync::Arc::new(jump));
         self.dev.set_balanced_force(&a.offset, &a.pb)
     }
 

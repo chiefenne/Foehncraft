@@ -2159,6 +2159,9 @@ impl OnRanks {
         if let Some(j) = &phys.wall_jump {
             phys.wall_jump = Some(std::sync::Arc::new(m.faces(j)?));
         }
+        if let Some(j) = &phys.wall_weight {
+            phys.wall_weight = Some(std::sync::Arc::new(m.faces(j)?));
+        }
         if let Some(r) = &phys.rho_var {
             phys.rho_var = Some(std::sync::Arc::new((m.cells(&r.0)?, m.faces(&r.1)?)));
         }

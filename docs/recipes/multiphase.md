@@ -20,6 +20,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 479 | [Move the walls of a two-fluid case: a piston, a wave maker, a shaken tank](#vof-moving-mesh) |
 | 480 | [Give a two-fluid case a turbulence model](#vof-turbulence) |
 | 481 | [Give a wall a contact angle: a drop that spreads or jumps off](#vof-contact-angle) |
+| 482 | [Put a body into a two-fluid case without a body-fitted mesh](#vof-immersed-bodies) |
 
 ---
 
@@ -81,7 +82,7 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 - the coupled algorithm, rotating zones, sliding interfaces;
 - a periodic pair driven by a mass flow.
 
-Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle).
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle). Immersed bodies: [recipe 482](#vof-immersed-bodies).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -752,3 +753,36 @@ python3 -m tools.plot.vof_drop_impact output/pictures output/vof_drop_spread out
 ```
 
 It works on ranks with the same bits, and with a turbulence model, a phase change and moving meshes.
+
+---
+
+<a id="vof-immersed-bodies"></a>
+## 482. Put a body into a two-fluid case without a body-fitted mesh
+
+```toml
+[immersed]
+method = "cut"
+
+[[immersed.body]]
+name = "cylinder"
+shape = "cylinder"           # or box, sphere, stl
+centre = [0.6, 0.06, 0.0]
+radius = 0.04
+
+[boundary.cylinder]
+type = "wall"
+```
+
+The cells that the body cuts become ordinary cells with a wall face, so the two-fluid model needs nothing of its own: water does not leak through the body, gravity and surface tension stay balanced at it, and the body has its own force in `forces.csv`.
+
+- A cylinder under still water feels the weight of the water it displaces, and the water stays at rest.
+- A block that is cut along the cell lines gives the flow and the force of a block that the mesh leaves out.
+- The mesh around the body stays as coarse as the box. Make the cells about a tenth of the body or smaller.
+- `method = "penalisation"` is refused (VOF002): it forces the velocity inside the body, but the water would still fill it.
+
+The pressure at every wall of a two-fluid case now includes the weight of the fluid between the cell centre and the wall. Before, a floor under water missed half a cell of depth.
+
+```sh
+target/release/foehn flow examples/cases/flow/vof_cylinder_impact.toml --out output/vof_cylinder_impact
+python3 -m tools.plot.vof_cylinder_impact output/pictures output/vof_cylinder_impact
+```
