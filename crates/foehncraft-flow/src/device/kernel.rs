@@ -4175,6 +4175,12 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         self.multigrid.refresh = values;
     }
 
+    fn forget_multigrid_plan(&mut self) -> bool {
+        let slot = self.multigrid.slot;
+        let plan = self.multigrid.plans.get_mut(slot).and_then(Option::take);
+        plan.is_some_and(|p| p.refreshes > 0)
+    }
+
     fn multigrid_setup_seconds(&self) -> f64 {
         self.multigrid.seconds
     }

@@ -2303,6 +2303,10 @@ pub trait FlowDevice {
     /// hierarchy and keeps its structure (D498, [`foehncraft_fv::amg::refresh`]);
     /// without (`full`), every setup is a full one (results as before).
     fn set_multigrid_refresh(&mut self, values: bool);
+
+    /// Drops the refresh plan of the active slot, so that its next setup is
+    /// a full one. Returns whether the last setup of the slot was a refresh.
+    fn forget_multigrid_plan(&mut self) -> bool;
     /// Seconds of all multigrid setups so far (every slot, refreshes
     /// included), for the run report.
     fn multigrid_setup_seconds(&self) -> f64;
