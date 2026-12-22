@@ -4854,6 +4854,57 @@ impl Flow {
         self.refresh_vof_forces()
     }
 
+    /// The mass fluxes of the flow made continuous by one projection with a
+    /// uniform coefficient, into `w.mc`.
+    fn vof_projection(&mut self) -> Result<()> {
+        let (m, w) = (self.f.mass_flux, self.w);
+        let kept = self.settings.pressure.clone();
+        self.settings.pressure.tolerance = Some(1e-8);
+        self.settings.pressure.max_iter = kept.max_iter.max(500);
+        self.dev.fill(w.dc, 1.0)?;
+        let r = self.pressure_correction(m, true);
+        self.settings.pressure = kept;
+        r?;
+        self.dev.correct_fluxes(w.cf, m, w.pc, w.mc)
+    }
+
+    /// The fluxes of the start velocity made continuous before the first
+    /// step advects α with them: an inflow into fluid at rest would fill
+    /// cells that are full already, and the rest would be clipped.
+    fn vof_first_flux(&mut self) -> Result<()> {
+        let m = self.f.mass_flux;
+        let rho = &self.vof.as_deref().expect("vof").rho_face;
+        let f: Vec<f64> = self
+            .dev
+            .download(m)?
+            .iter()
+            .zip(rho)
+            .map(|(m, r)| m / r)
+            .collect();
+        let mut net = vec![0.0_f64; self.disc.n_cells];
+        let mut size = 0.0_f64;
+        for (i, f) in f.iter().enumerate() {
+            size = size.max(f.abs());
+            let ends = [Some((self.disc.owner[i], 1.0)), {
+                (i < self.disc.n_interior).then(|| (self.disc.neighbour[i], -1.0))
+            }];
+            for (c, sign) in ends.into_iter().flatten() {
+                if let Some(n) = net.get_mut(c as usize) {
+                    *n += sign * f;
+                }
+            }
+        }
+        let mut worst = net.iter().fold(0.0_f64, |a, x| a.max(x.abs()));
+        if let Some(c) = self.dev.comm() {
+            (worst, size) = (c.max(worst), c.max(size));
+        }
+        if worst > 1e-9 * size {
+            self.vof_projection()?;
+            self.dev.copy(self.w.mc, m)?;
+        }
+        Ok(())
+    }
+
     /// The volume fluxes F_f of the step before on a deforming mesh, as the
     /// advection of α takes them: a wall face carries the volume it sweeps
     /// in this step, δV_f/Δt, and where that changed the fluxes (a wall
@@ -4882,14 +4933,7 @@ impl Flow {
         if change > 1e-12 * size {
             let mass: Vec<f64> = f.iter().zip(&rho).map(|(f, r)| f * r).collect();
             self.dev.upload(m, &mass)?;
-            let kept = self.settings.pressure.clone();
-            self.settings.pressure.tolerance = Some(1e-8);
-            self.settings.pressure.max_iter = kept.max_iter.max(500);
-            self.dev.fill(w.dc, 1.0)?;
-            let r = self.pressure_correction(m, true);
-            self.settings.pressure = kept;
-            r?;
-            self.dev.correct_fluxes(w.cf, m, w.pc, w.mc)?;
+            self.vof_projection()?;
             self.dev.quotient(flux, 1.0, w.mc, rho_f)?;
             f = self.dev.download(flux)?;
             let (_, walls) = self.grid.as_deref().expect("grid").sweep();
@@ -4971,7 +5015,16 @@ impl Flow {
         };
         let moved = match self.grid {
             Some(_) => Some(self.vof_moved_flux(dt)?),
-            None => None,
+            None => {
+                if self
+                    .vof
+                    .as_deref()
+                    .is_some_and(|v| v.old_levels().is_none())
+                {
+                    self.vof_first_flux()?;
+                }
+                None
+            }
         };
         let Some(v) = self.vof.as_deref_mut() else {
             return Ok(None);

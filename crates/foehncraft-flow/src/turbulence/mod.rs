@@ -1691,6 +1691,8 @@ pub struct Turbulence {
     gamma_w: Buf,
     mask_b: Buf,
     walls: Walls,
+    /// Some rank has cells at walls.
+    wall_cells: bool,
     wd: Option<WallDev>,
     fix_mask: Buf,
     fix_val: Buf,
@@ -2337,7 +2339,17 @@ impl Turbulence {
             dev.upload(b, &walls.mask_b)?;
             b
         };
-        let wd = if walls.is_empty() {
+        // (agreed by all ranks: the part of a rank may hold no wall face, and
+        // its cell buffers take part in the exchanges of the walls all the
+        // same)
+        let any = |x: bool, dev: &dyn FlowDevice| match dev.comm() {
+            Some(c) => c.max(if x { 1.0 } else { 0.0 }) > 0.0,
+            None => x,
+        };
+        let has_walls = any(!walls.is_empty(), dev);
+        let wall_cells = any(!walls.stat.cells.is_empty(), dev);
+        let sampled = any(!walls.stat.sample.is_empty(), dev);
+        let wd = if !has_walls {
             None
         } else {
             let nw = walls.len();
@@ -2348,10 +2360,10 @@ impl Turbulence {
                     z: up(dev, &walls.normal[2])?,
                 },
                 y: up(dev, &walls.y)?,
-                y_sample: if walls.stat.sample.is_empty() {
-                    None
-                } else {
+                y_sample: if sampled {
                     Some(up(dev, &walls.y_sample)?)
+                } else {
+                    None
                 },
                 ks: up(dev, &walls.ks)?,
                 cs: up(dev, &walls.cs)?,
@@ -2423,6 +2435,7 @@ impl Turbulence {
             gamma_w: dev.alloc(nf)?,
             mask_b,
             walls,
+            wall_cells,
             wd,
             fix_mask,
             fix_val: dev.alloc(nc)?,
@@ -3198,10 +3211,7 @@ impl Turbulence {
     fn cells(&self, dev: &mut dyn FlowDevice, sources: bool) -> Result<()> {
         if let Some(z) = self.zf {
             let wall = if sources {
-                self.production_weights(
-                    dev,
-                    self.wd.is_some() && !self.walls.stat.cells.is_empty(),
-                )?
+                self.production_weights(dev, self.wd.is_some() && self.wall_cells)?
             } else {
                 None
             };
@@ -3248,10 +3258,7 @@ impl Turbulence {
         }
         if self.eps {
             let wall = if sources {
-                self.production_weights(
-                    dev,
-                    self.wd.is_some() && !self.walls.stat.cells.is_empty(),
-                )?
+                self.production_weights(dev, self.wd.is_some() && self.wall_cells)?
             } else {
                 None
             };
@@ -3708,7 +3715,7 @@ impl Turbulence {
         let mut out = TurbResiduals::default();
         let fix_second = (self.treatment == kwall::AUTOMATIC || self.eps)
             && self.wd.is_some()
-            && !self.walls.stat.cells.is_empty();
+            && self.wall_cells;
         // k, then ω or ε (the near-wall rows of the second take the fixed
         // value)
         for (e, (v, gamma)) in [(self.k, self.gamma_k), (self.w, self.gamma_w)]
