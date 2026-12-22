@@ -902,7 +902,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   the device, and a GPU loads its kernel module once per run instead of in
   every rebuild; 8 to 59 % fewer copies on the moving-mesh rows of the
   sweep, results bit for bit the same. The discretisation and multigrid
-  setup of each moved mesh stay on the host
+  setup of each moved mesh stay on the host. RTX 2080, same card before
+  and after: the relief valve 1.14x to 1.59x over the CPU, the 250k moving
+  piston 4.40x to 4.59x; pistons and bundles of a few hundred cells stay
+  slower than on the CPU
   ([gallery 446](gallery/benchmarks.md#gpu-g3)).
   Two niche refusals lifted (GPU plan G9): a porous matrix with a
   temperature of its own (stage PM2/PM3, was POR002) and turned periodic
