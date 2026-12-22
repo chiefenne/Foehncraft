@@ -1056,6 +1056,11 @@ pub struct SpraySection {
     /// Largest number of sub-steps of one parcel in one time step (default
     /// 100000); a parcel that needs more is counted as lost.
     pub max_substeps: usize,
+    /// Who follows the parcels: `host` (default) or `kernel`, the kernel on
+    /// the flow device for the sprays it covers (the same numbers; slower
+    /// than the host where measured).
+    #[serde(skip_serializing_if = "Tracker::is_host")]
+    pub tracker: Tracker,
     /// A parcel file `spray/parcels_<step>.vtkhdf` every this many time
     /// steps (default 0: only at the end of the run).
     pub write_every: usize,
@@ -1628,6 +1633,26 @@ impl Coupling {
     }
 }
 
+/// Who follows the parcels through a time step (`[spray] tracker`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Tracker {
+    /// The host tracker.
+    #[default]
+    Host,
+    /// The single-source kernel on the flow device (GPU plan G8), for the
+    /// sprays it covers; the others keep the host tracker. The same numbers,
+    /// bit for bit. Slower than the host tracker where measured (an RTX 2080
+    /// took up to 18 times as long for a run with evaporating drops).
+    Kernel,
+}
+
+impl Tracker {
+    fn is_host(&self) -> bool {
+        *self == Tracker::Host
+    }
+}
+
 /// How the liquid penetration is measured (D265).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -1664,6 +1689,7 @@ impl Default for SpraySection {
             boundary: BTreeMap::new(),
             max_courant: 0.5,
             max_substeps: 100_000,
+            tracker: Tracker::Host,
             write_every: 0,
             penetration_fraction: 0.95,
             penetration: Penetration::Axial,

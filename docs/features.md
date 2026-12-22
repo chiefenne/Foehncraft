@@ -882,7 +882,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   the bits of the host tracker; no gas field comes to the host for their
   passes, a one-way step builds no host state (288k-cell jet: 109 to 73
   copied fields per step). Other sprays, and parcels the kernel gives
-  back, keep the host tracker; not run on a GPU yet
+  back, keep the host tracker
   ([gallery 455](gallery/benchmarks.md#gpu-g8-parcels)). Stage 2: the
   kernel covers the eddy-lifetime dispersion; the eddies are entered on
   the device from k and ω or ε, with normal numbers the host draws, so
@@ -899,6 +899,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   copied fields per step, the spray module 122 to 54; small cases with
   as many parcels as cells copy more)
   ([gallery 461](gallery/benchmarks.md#gpu-g8-evaporation)).
+  The host tracker is the default: on an RTX 2080 the kernel was slower
+  than the host on every case measured (runs with evaporating drops up to
+  18 times as long). `[spray] tracker = "kernel"` selects it.
   Moving meshes on the device (GPU plan G3): on a deforming mesh (one
   rank) the all-speed terms take the device path of a mesh at rest, with
   the flux relative to the moving faces and the grid mass flux formed on

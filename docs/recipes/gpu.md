@@ -912,12 +912,15 @@ of the species and energy equations, as every run with species does.
 
 ## 455. Check the parcel kernel of a spray: same bits as the host tracker, the parcels on the device
 
-The parcels of a spray with sphere drag, without evaporation, breakup,
-dispersion, wet solids or datum surfaces are tracked by a single-source
+The host tracks the parcels of a spray. With `[spray] tracker = "kernel"`
+those of a spray with sphere drag, without breakup, wet solids or datum
+surfaces, are tracked by a single-source
 kernel that runs as an entry of the flow device
 ([gallery 455](../gallery/benchmarks.md#gpu-g8-parcels)); every other
 spray, and every parcel the kernel gives back, takes the tracker of the
-host. Whether a run used it is in its run-time table (`foehn log`) and in
+host. The kernel is slower than the host tracker on the GPU measured
+([gallery 461](../gallery/benchmarks.md#gpu-g8-evaporation-gpu)). Whether
+a run used it is in its run-time table (`foehn log`) and in
 `timings.spray` of `flow.json`:
 
 ```
@@ -926,9 +929,8 @@ parcel tracks by the kernel: 87840 of 87840 (87840 on the flow device)
 
 `tracks` counts a parcel in a pass, `kernel_tracks` those the kernel
 followed, `device_tracks` those that ran as an entry of the flow device
-(the gas stayed there). To run a case with the host tracker only, for a
-comparison, set `FOEHN_HOST_PARCELS=1` in the environment: the fields are
-the same bit for bit.
+(the gas stayed there). The fields are the same bit for bit with either
+tracker.
 
 The kernel against the host tracker, parcel by parcel (hexahedral,
 tetrahedral and polyhedral cells, one-way and two-way, with and without
@@ -945,7 +947,8 @@ cargo test --release -p foehncraft-flow --test flow2 host_transfers
 ```
 
 The spray models of the sweep as a dry run on any machine; the second
-table has the share of parcel tracks on the device per model:
+table has the share of parcel tracks on the device per model (0 except in the kernel row, since the host
+tracks by default):
 
 ```
 python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only sprays
@@ -979,13 +982,14 @@ kernel on the flow device, eddies included
 table of `spray_dispersion` shows it:
 
 ```
-foehn flow examples/cases/flow/spray_dispersion.toml --set time.steps=60
+foehn flow examples/cases/flow/spray_dispersion.toml --set time.steps=60 \
+  --set 'spray.tracker="kernel"'
 parcel tracks by the kernel: 56742 of 56742 (56742 on the flow device)
 ```
 
 The host draws the normal numbers of the eddies and sends them with the
 parcels, so the fields are those of the host tracker bit for bit; compare
-with `FOEHN_HOST_PARCELS=1` in the environment
+with a run without that `--set` (the host tracker)
 (`python3 -m tools.check.compare_runs A B`).
 
 The kernel against the host tracker, parcel by parcel, with and without
@@ -1034,12 +1038,12 @@ real-fluid film, breakup, wet solids and datum surfaces keep the tracker
 of the host. The run-time table shows where the parcels ran:
 
 ```
-foehn flow examples/cases/flow/spray_evaporation.toml --set time.steps=60
+foehn flow examples/cases/flow/spray_evaporation.toml --set time.steps=60 \
+  --set 'spray.tracker="kernel"'
 parcel tracks by the kernel: 94584 of 94584 (94584 on the flow device)
 ```
 
-The fields are those of the host tracker bit for bit; compare with
-`FOEHN_HOST_PARCELS=1` in the environment
+The fields are those of the host tracker bit for bit; compare with a run without that `--set` (the host tracker)
 (`python3 -m tools.check.compare_runs A B`).
 
 The kernel against the host tracker, parcel by parcel: drops that
