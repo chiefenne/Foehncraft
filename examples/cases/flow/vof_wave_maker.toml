@@ -9,9 +9,10 @@
 #   s(t) = S/2 (1 + tanh(k (c (t - t0) - s))),   S = 2 H/(k h),
 #   k = sqrt(3 H/(4 h^3)),   c = sqrt(g (h + H)),
 #
-# written out by four steps of the fixed point in s. The mesh between the
-# piston and x = 4 m is squeezed. Behind it the floor rises with the slope
-# 1:8, also through the displacement, and meets the water line at x = 5.6 m.
+# with k the constant `decay`, written out by four steps of the fixed point
+# in s. The mesh between the piston and x = 4 m is squeezed. Behind it the
+# floor rises with the slope 1:8, also through the displacement, and meets
+# the water line at x = 5.6 m.
 
 case_format = "0.7"
 
@@ -22,14 +23,14 @@ upper = [7.0, 0.5, 0.01]
 cells = [560, 50, 1]
 
 [constants]
-k = 2.371708        # 1/m
+decay = 2.371708    # 1/m
 c = 1.597060        # m/s
 stroke = 0.252982   # m
 t0 = 1.0           # s
 
 [mesh_motion]
 displacement = [
-  "max(0, 1 - x / 4) * stroke / 2 * (1 + tanh(k * (c * (t - t0) - stroke / 2 * (1 + tanh(k * (c * (t - t0) - stroke / 2 * (1 + tanh(k * (c * (t - t0) - stroke / 2 * (1 + tanh(k * (c * (t - t0) - stroke / 2))))))))))))",
+  "max(0, 1 - x / 4) * stroke / 2 * (1 + tanh(decay * (c * (t - t0) - stroke / 2 * (1 + tanh(decay * (c * (t - t0) - stroke / 2 * (1 + tanh(decay * (c * (t - t0) - stroke / 2 * (1 + tanh(decay * (c * (t - t0) - stroke / 2))))))))))))",
   "(1 - y / 0.5) * max(0, x - 4) / 8",
   0.0,
 ]

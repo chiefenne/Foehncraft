@@ -1789,8 +1789,9 @@ pub struct CheckContext {
     /// of a sliding interface that is imprinted in every step (D182, variant
     /// B). They need no condition.
     pub interface: Vec<String>,
-    /// A volume source drives a flow: the phase change of a
-    /// volume-of-fluid case (MP2) pushes the fluid out of an outlet.
+    /// The flow has a drive that is no boundary condition: gravity on the
+    /// two fluids of a volume-of-fluid case and their phase change (MP2),
+    /// or a moving mesh pushes the fluid out of an outlet.
     pub volume_source: bool,
     /// The all-speed compressible form (step 33): the pressure level of a
     /// domain without a pressure boundary follows from its mass. In a

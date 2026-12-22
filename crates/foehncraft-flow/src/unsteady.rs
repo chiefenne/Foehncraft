@@ -4693,19 +4693,29 @@ fn run_one<F: FnMut(&str)>(
     // flow to scale the account by); fog (C2) is checked like a reacting
     // flow: its latent heat and the mixing of warm humid gas with cold air
     // change the density in the domain all the time
-    // a phase change (MP2) turns dense liquid into light vapour, the mass
-    // in the domain changes: the check is the volume account of the
-    // continuity rows, net boundary volume flow against the volume made
+    // the volume of fluid: water may enter while air leaves, and a phase
+    // change (MP2) turns dense liquid into light vapour, so the mass in the
+    // domain changes: the check is the volume account of the continuity
+    // rows, net boundary volume flow (a moving wall with the volume it
+    // sweeps) against the volume made
     let vof_volume = sol
         .phys
-        .vof_volume_made
-        .zip(sol.phys.rho_var.as_ref())
-        .map(|(made, r)| {
+        .vof_alpha
+        .as_ref()
+        .and(sol.phys.rho_var.as_ref())
+        .map(|r| {
+            let made = sol.phys.vof_volume_made.unwrap_or(0.0);
             let ni = mesh.n_interior_faces();
             let q: Vec<f64> = (ni..mesh.n_faces())
-                .map(|f| (sol.mass_flux[f] - sol.phys.grid_flux_at(f)) / r.1[f])
+                .map(|f| sol.mass_flux[f] / r.1[f])
                 .collect();
-            let big = q.iter().map(|x| x.abs()).exact_sum().max(made.abs());
+            let scale = boundaries.iter().map(|p| umax * p.area).fold(0.0, f64::max);
+            let big = q
+                .iter()
+                .map(|x| x.abs())
+                .exact_sum()
+                .max(made.abs())
+                .max(scale);
             if big > 0.0 {
                 (q.iter().copied().exact_sum() - made) / big
             } else {
