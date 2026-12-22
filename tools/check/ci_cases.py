@@ -221,7 +221,7 @@ FLOW = {
         # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3);
         # wall boiling in the Bartolomei tube (MP4)
         "vof_dam_break", "vof_scriven", "vof_film_boiling", "vof_rayleigh_taylor",
-        "vof_dam_break_3d",
+        "vof_dam_break_3d", "vof_wave_maker",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -393,6 +393,8 @@ ARGS = {
     F + "vof_rayleigh_taylor.toml": ["--set", "time.steps=150"],
     # the 3D column on four ranks: 0.7 s in the gallery, the first 0.05 s here
     F + "vof_dam_break_3d.toml": ["--set", "time.steps=50"],
+    # the piston wave maker: 5.8 s in the gallery, the first 0.2 s here
+    F + "vof_wave_maker.toml": ["--set", "time.steps=100"],
     # bubbly pipes (MP3): 4 s of flow in the gallery, the first 0.4 s here
     F + "bubbly_pipe_wang_jg01.toml": ["--set", "time.steps=200"],
     F + "bubbly_pipe_wang_jg04.toml": ["--set", "time.steps=200"],

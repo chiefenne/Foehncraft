@@ -4566,13 +4566,19 @@ evidence = [
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/run_ranks.rs::evaporating_volume_of_fluid_on_ranks_writes_the_files_of_one_rank", what = "film boiling on 2 and 3 ranks: the rates that move off the interface across the cuts, heat.csv" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/run_ranks.rs::volume_of_fluid_restart_on_ranks_continues_bit_identically", what = "film boiling written on 3 ranks goes on on 2 and on 1" },
   { kind = "contract", property = "bitwise", case = "vof_dam_break_3d", what = "a column collapsing in the corner of a tank, 77 000 cells on 4 ranks", doc = "docs/gallery/multiphase.md#vof-ranks" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/vof.rs::piston_lifts_a_water_column", what = "a piston lifts water under air with 3 m/s2 on a squeezed mesh, BDF1 and BDF2: the water volume to 1e-12, the pressure on the piston and the velocity within 1 % (rhie_chow = transient)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/vof.rs::accelerated_tank_is_the_tank_under_tilted_gravity", what = "a tank that speeds up with 3 m/s2 against the tank at rest under tilted gravity: alpha to 1.2 % of what moved, the mean velocity of the water to 0.2 %" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/vof.rs::phase_change_stefan_on_a_moving_mesh", what = "the Stefan problem on a mesh that swings by four cells: the vapour layer within 2 % (measured 1.3 %; 2.9 % with a swing of ten cells)" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/vof.rs::moving_mesh_restart_continues_bitwise", what = "a shaken tank stopped and continued, BDF1 and BDF2: the same bits" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/run_ranks.rs::volume_of_fluid_on_a_deforming_mesh_on_ranks_writes_the_files_of_one_rank", what = "the wave maker on 2 and 3 ranks" },
   { kind = "consistency", case = "vof_rayleigh_taylor", what = "plumes across a periodic pair, 3.5 s: the volume of the heavy fluid conserved to 1e-13", doc = "docs/gallery/multiphase.md#vof-rayleigh-taylor" },
 ]
 gaps = [
   "the dam-break front runs 5 to 17 % ahead of the measurements on meshes a/16 and a/32 alike (the early part of the gap may be the lifting time of the experiment's gate); the measured points are read from the text of the paper and still to be checked against the scan",
   "the static drop keeps spurious currents of 0.18 m/s (Ca ~ 3e-3) and a Laplace jump 8 % low: the curvature is from twice-smoothed alpha, no height functions yet",
-  "laminar only: no turbulence, scalars, sprays, immersed bodies, rotating zones, moving meshes, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)",
+  "laminar only: no turbulence, scalars, sprays, immersed bodies, rotating zones, sliding interfaces, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)",
   "the GPU (PTX) entries are built but not yet run on a GPU",
+  "with the default solver.rhie_chow the cell velocity at the interface of a slug that is pushed lags behind the flux by 8 % (14 % on a squeezed mesh); 0.5 to 0.8 % with \"transient\"",
   "two sheared layers of different viscosity converge a little slower than first order (one mean viscosity at the face of the interface); with nu dt/dx^2 far above 1 and a jump of the viscosity one outer iteration per step can diverge, because the transposed stress is explicit (three are stable)",
   "the kinetic-energy balance (BAL003) is not adapted to the variable density of the mixture and may warn",
 ]
