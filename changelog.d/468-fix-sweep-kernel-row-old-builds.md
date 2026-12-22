@@ -1,0 +1,1 @@
+- **`gpu_before_after.py` runs again on commits before `[spray] tracker`**: the GPU sweep's parcel-kernel row is left out for a build that does not know the key, instead of failing the "before" sweep.
