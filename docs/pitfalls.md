@@ -2375,6 +2375,12 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   the period of the interface's gravity waves on one cell mixes the layers
   although the Courant number is tiny. Check the wave limit before looking
   for a bug in the pair.
+- **The density of a face is that of the fluid that crosses it, not of the
+  fluid beside it.** Where the flow turns at an open top, it changes from
+  water to air in one step. The velocity of the cell below took the pressure
+  force of that face divided by the light density and jumped by a factor of
+  a hundred; the run went on with a tiny step or stopped much later. A jump
+  of the kinetic energy in `balance.csv` shows the step where it began.
 - **A viscosity jump with ν Δt/Δx² far above 1 needs outer iterations.** The
   transposed part of the viscous stress is explicit within an outer
   iteration, and a short periodic box diverged with one of them. Three are
