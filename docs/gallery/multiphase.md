@@ -20,7 +20,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 470 | [Plumes across a periodic pair: the Rayleigh-Taylor instability, stopped and continued](#vof-rayleigh-taylor) | LM2 (part) | `[vof]` with `type = "periodic"`, `run.restart`, VOF004 |
 | 472 | [A water column collapses in the corner of a tank, in 3D on four ranks](#vof-ranks) | LM2 (part), W7 | `[vof]` and `[gravity]` with `rank_count` |
 | 479 | [A piston drives a solitary wave onto a beach](#vof-wave-maker) | L3, D91 | `[vof]` with `[mesh_motion]` |
-| QQQ | [A hydraulic jump: a fast sheet of water becomes slow and deep](#vof-hydraulic-jump) | LM6 | `[vof]` with `[turbulence]`, `interface_damping` |
+| 480 | [A hydraulic jump: a fast sheet of water becomes slow and deep](#vof-hydraulic-jump) | LM6 | `[vof]` with `[turbulence]`, `interface_damping` |
 
 ---
 
@@ -611,7 +611,7 @@ python3 -m tools.plot.vof_wave_maker docs/figures/gallery output/vof_wave_maker
 `python3 tools/check/vof.py` runs the checks with one PASS or FAIL line each.
 
 <a id="vof-hydraulic-jump"></a>
-## QQQ. A hydraulic jump: a fast sheet of water becomes slow and deep
+## 480. A hydraulic jump: a fast sheet of water becomes slow and deep
 
 <img src="../figures/gallery/vof_hydraulic_jump.png" alt="Three panels of a channel 3 m long at t = 7 s. Top, the speed of the water: a sheet 0.05 m thick leaves the gate at the left with 2.8 m/s; from x = 0.7 m on it is covered by a roller of slow water with pockets of air, the sheet spreads and slows down to about 1 m/s at x = 2 m, where the water is 0.25 to 0.3 m deep, and it falls over a weir at x = 2.5 m. Middle, the turbulent kinetic energy: highest in the shear layer between the sheet and the roller, above 0.3 square metres per square second. Bottom, the mean height of the surface from 4 to 7 s: it rises from 0.05 m to 0.24 m at x = 2 m and stays there up to the weir, below the dashed line of Bélanger at 0.259 m." width="1300" height="950">
 

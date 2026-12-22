@@ -1,3 +1,0 @@
-- **Turbulence in two-fluid flows (L3, LM6)**: `[vof]` works with k-ω SST, k-ε and realizable k-ε. Both fluids share one k and one ω (or ε), with the density and the viscosity of the mixture. The damping of Egorov et al. (2004) at the interface is on by default (`[vof] interface_damping = 10`): the gas over a liquid layer then flows as over a wall (1.1 % from the plain channel, 8.9 % without it). Works on deforming meshes, on ranks, with a phase change and from a restart file. New case `vof_hydraulic_jump.toml`. Gallery QQQ, recipe QQQ.
-- **Fixed: turbulent runs on several ranks** no longer stop when one rank has no wall face.
-- **Fixed: a two-fluid run with an inflow into fluid at rest** no longer loses a little water in its first step.
