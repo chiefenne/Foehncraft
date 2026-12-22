@@ -2342,3 +2342,8 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   `series.json`; scripts that map steps to times read it first
   (`examples/studies/hord_ogive/compare.py`).
 
+- **A comparison script removes the tables of its earlier runs first.**
+  `gpu_before_after.py` copied a sweep's summary only when every row passed
+  and then read whatever lay in its folder: after two failed rows it printed
+  the copies and speed-ups of another change, all marked PASS. Delete the
+  outputs at the start, and take a sweep's table whenever this run wrote it.
