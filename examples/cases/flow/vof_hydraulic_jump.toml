@@ -1,0 +1,126 @@
+# A hydraulic jump: a fast, thin sheet of water becomes slow and deep in a
+# turbulent roller (volume of fluid with the k-omega SST model, L3, LM6).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/vof_hydraulic_jump.toml
+#
+# Water leaves a gate 0.05 m high with 2.8 m/s, four times the speed of the
+# waves on it (Froude number 4.0). A weir at x = 2.5 m holds the water behind
+# it deep, so the sheet must jump. The balance of momentum gives the depth
+# behind the jump (Belanger 1828):
+#
+#   y2/y1 = (sqrt(1 + 8 Fr^2) - 1)/2 = 5.18.
+#
+# The two fluids share one k and one omega with the density of the mixture;
+# at the surface the damping of Egorov et al. (2004) acts (the default of
+# `[vof] interface_damping`).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [3.0, 0.5, 0.01]
+cells = [300, 60, 1]
+
+[[mesh.generate.segments.y]]
+to = 0.1
+cells = 20
+[[mesh.generate.segments.y]]
+to = 0.5
+cells = 40
+ratio = 3.0
+
+[[mesh.generate.split]]        # the gate: water below 0.05 m, wall above
+boundary = "xmin"
+axis = "y"
+at = 0.05
+name = "gate"
+
+[[mesh.generate.remove]]       # the weir
+lower = [2.5, 0.0, 0.0]
+upper = [2.54, 0.08, 0.01]
+name = "weir"
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "water"
+density = 998.2
+viscosity = 1.0e-3
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+
+[[vof.region]]                 # the sheet at the start
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.2, 0.05, 1.0]
+
+[[vof.region]]                 # the deep water before the weir
+shape = "box"
+lower = [1.2, -1.0, -1.0]
+upper = [2.5, 0.2, 1.0]
+
+[vof.inflow]
+xmin = 1.0
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [2.8, 0.0, 0.0]
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+[boundary.gate]
+type = "wall"
+
+[boundary.weir]
+type = "wall"
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+
+[boundary.ymin]
+type = "wall"
+
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+
+[boundary.zmin]
+type = "symmetry"
+
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-3
+steps = 7000
+
+[output]
+fields_every = 100
+
+[verification]
+require_convergence = false

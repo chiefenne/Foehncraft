@@ -18,6 +18,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 470 | [Make a two-fluid layer periodic, stop the run and go on](#vof-restart-periodic) |
 | 472 | [Run two fluids and buoyant flows on several ranks](#vof-ranks) |
 | 479 | [Move the walls of a two-fluid case: a piston, a wave maker, a shaken tank](#vof-moving-mesh) |
+| 480 | [Give a two-fluid case a turbulence model](#vof-turbulence) |
 
 ---
 
@@ -74,12 +75,12 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 **Inflow of a phase.** `[vof.inflow] inlet = 1.0` lets phase 1 in through the boundary `inlet`. Other inflows bring α = 0.
 
 **Not yet (VOF002):**
-- steady runs, turbulence, a variable density of `[energy]`, scalars;
+- steady runs, a turbulence model with an elliptic equation (ζ-f, elliptic blending), hybrid RANS-LES and LES, a variable density of `[energy]`, scalars;
 - regions, sprays, immersed bodies;
 - the coupled algorithm, rotating zones, sliding interfaces;
 - a periodic pair driven by a mass flow.
 
-Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh).
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -688,3 +689,35 @@ python3 -m tools.plot.vof_wave_maker output/pictures output/vof_wave_maker
 - **Water that is pushed as one piece** (a slug in a pipe, a column on a piston) needs `[solver] rhie_chow = "transient"`. With the default the velocity of the cells at the interface lags behind the fluxes by up to 14 %. This is so on a fixed mesh too.
 
 It runs on ranks and continues from a restart file with the same bits. Not with it (VOF002): `[[mrf]]` and `[[sliding]]`.
+
+---
+
+<a id="vof-turbulence"></a>
+## 480. Give a two-fluid case a turbulence model
+
+```toml
+[turbulence]
+model = "k-omega-sst"        # or "k-epsilon", "realizable-k-epsilon"
+
+[initial]
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+[vof]
+interface_damping = 10.0     # the default; 0 switches it off
+```
+
+Both fluids share one k and one ω (or ε), convected with the mass flux that moves α. The viscosity and the density are those of the mixture in each cell, and the wall treatment takes them too.
+
+**The damping at the interface** (Egorov et al. 2004). Where a gas shears a heavy liquid, the surface acts on the turbulence of the gas like a wall. A mixture model does not know that and makes far too much turbulence there. The source of ω in the interface cells sets the value it has at a smooth wall. For the ε models the source is multiplied by C_μ k. In a channel with a thin, nearly rigid liquid layer, the velocity of the gas is 1.1 % from that of the plain channel with the damping and 8.9 % too low without it.
+
+- Keep the default for stratified flows, channels and jumps: `interface_damping = 10`.
+- A larger value damps more. The source grows with (B/Δn²)², Δn the height of the interface cell, so a very fine mesh at the surface needs no larger B.
+- Set it to 0 for sprays and drops that a mesh hardly resolves.
+
+```sh
+target/release/foehn flow examples/cases/flow/vof_hydraulic_jump.toml --out output/vof_hydraulic_jump
+python3 -m tools.plot.vof_hydraulic_jump output/pictures output/vof_hydraulic_jump
+```
+
+It works with a phase change, on deforming meshes, on ranks and from a restart file, with the same bits.

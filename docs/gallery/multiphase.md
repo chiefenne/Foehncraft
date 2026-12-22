@@ -20,6 +20,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 470 | [Plumes across a periodic pair: the Rayleigh-Taylor instability, stopped and continued](#vof-rayleigh-taylor) | LM2 (part) | `[vof]` with `type = "periodic"`, `run.restart`, VOF004 |
 | 472 | [A water column collapses in the corner of a tank, in 3D on four ranks](#vof-ranks) | LM2 (part), W7 | `[vof]` and `[gravity]` with `rank_count` |
 | 479 | [A piston drives a solitary wave onto a beach](#vof-wave-maker) | L3, D91 | `[vof]` with `[mesh_motion]` |
+| 480 | [A hydraulic jump: a fast sheet of water becomes slow and deep](#vof-hydraulic-jump) | LM6 | `[vof]` with `[turbulence]`, `interface_damping` |
 
 ---
 
@@ -608,3 +609,26 @@ python3 -m tools.plot.vof_wave_maker docs/figures/gallery output/vof_wave_maker
 ```
 
 `python3 tools/check/vof.py` runs the checks with one PASS or FAIL line each.
+
+<a id="vof-hydraulic-jump"></a>
+## 480. A hydraulic jump: a fast sheet of water becomes slow and deep
+
+<img src="../figures/gallery/vof_hydraulic_jump.png" alt="Three panels of a channel 3 m long at t = 7 s. Top, the speed of the water: a sheet 0.05 m thick leaves the gate at the left with 2.8 m/s; from x = 0.7 m on it is covered by a roller of slow water with pockets of air, the sheet spreads and slows down to about 1 m/s at x = 2 m, where the water is 0.25 to 0.3 m deep, and it falls over a weir at x = 2.5 m. Middle, the turbulent kinetic energy: highest in the shear layer between the sheet and the roller, above 0.3 square metres per square second. Bottom, the mean height of the surface from 4 to 7 s: it rises from 0.05 m to 0.24 m at x = 2 m and stays there up to the weir, below the dashed line of Bélanger at 0.259 m." width="1300" height="950">
+
+`vof_hydraulic_jump.toml` sends a sheet of water 0.05 m thick under a gate with 2.8 m/s, four times the speed of the waves on it (Froude number 4). A weir of 0.08 m at x = 2.5 m holds the water behind it deep, so the sheet must jump. The balance of momentum gives the depth behind the jump (Bélanger 1828): y₂/y₁ = (√(1 + 8 Fr²) − 1)/2 = 5.18. The turbulence is k-ω SST for both fluids, with the damping of Egorov et al. (2004) at the surface.
+
+What the run gives:
+- **The depth behind the jump:** 0.234 m on average from 4 to 7 s, 9.7 % below the 0.259 m of Bélanger. His balance takes one velocity over the whole depth. Here the water still flows faster in a layer over the weir than below it.
+- **The length:** the surface rises over 1.3 m, from x = 0.7 to 2.0 m, about five times the depth behind the jump.
+- **The roller:** slow water that folds over the sheet and traps air. The turbulence is made in the layer between the two.
+
+The weir sets where the jump stands. With 0.06 m the roller thins out and the depth ends 25 % below Bélanger, so the depth is a check of the whole flow and not a match to better than 10 %.
+
+The tests in `vof.rs` are sharper: a turbulent channel with an interface between two equal fluids is that of one fluid to 10⁻¹⁴, and the gas over a thin, nearly rigid liquid layer flows as over a wall within 1.1 % with the damping (8.9 % too slow without it).
+
+```sh
+target/release/foehn flow examples/cases/flow/vof_hydraulic_jump.toml --out output/vof_hydraulic_jump
+python3 -m tools.plot.vof_hydraulic_jump docs/figures/gallery output/vof_hydraulic_jump
+```
+
+The run takes about 35 minutes on one core.
