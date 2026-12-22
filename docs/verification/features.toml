@@ -4581,7 +4581,7 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/vof.rs::sessile_drop_meets_the_wall_under_the_contact_angle", what = "a drop on a wall at 60, 90, 120 and 135 degrees has the height and the width of the circular cap within 3 % (measured 2.3 %) on 32 cells per width" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/run_ranks.rs::volume_of_fluid_with_a_contact_angle_on_ranks_writes_the_files_of_one_rank", what = "a drop on a wall on 2 and 3 ranks" },
   { kind = "consistency", case = "vof_drop_spread", what = "a drop of 2 mm on a wall of 40 degrees spreads, the volume of the water conserved", doc = "docs/gallery/multiphase.md#vof-drop-impact" },
-  { kind = "consistency", case = "vof_drop_rebound", what = "a drop of 2 mm on a wall of 155 degrees jumps off", doc = "docs/gallery/multiphase.md#vof-drop-impact" },
+  { kind = "consistency", case = "vof_drop_rebound", what = "a drop of 2 mm on a wall of 155 degrees jumps off after 10.8 ms, 12 % later than Richard, Clanet & Quere (2002)", doc = "docs/gallery/multiphase.md#vof-drop-impact" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/run_ranks.rs::turbulent_volume_of_fluid_on_ranks_writes_the_files_of_one_rank", what = "the wave maker with SST and film boiling with k-epsilon on 2 and 3 ranks" },
   { kind = "consistency", case = "vof_rayleigh_taylor", what = "plumes across a periodic pair, 3.5 s: the volume of the heavy fluid conserved to 1e-13", doc = "docs/gallery/multiphase.md#vof-rayleigh-taylor" },
 ]

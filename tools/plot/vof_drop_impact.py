@@ -65,7 +65,7 @@ def main():
     runs = [("contact angle 40°", sys.argv[2]), ("contact angle 155°", sys.argv[3])]
     norm = plt.Normalize(0.0, TOP)
     cmap = plt.get_cmap(RAINBOW)
-    fig, axes = plt.subplots(2, len(TIMES), figsize=(14.0, 6.2), constrained_layout=True, sharex=True, sharey=True)
+    fig, axes = plt.subplots(2, len(TIMES), figsize=(15.0, 5.4), constrained_layout=True, sharex=True, sharey=True)
     for row, (label, run) in zip(axes, runs):
         steps = snapshots(run)
         for time, poly, data in steps:
@@ -83,8 +83,8 @@ def main():
             for side in (1.0, -1.0):
                 p = 1e3 * np.stack([side * poly[..., 1], poly[..., 0]], axis=-1)
                 axis.add_collection(PolyCollection(p, facecolors=colour, edgecolors="face", linewidths=0.2))
-            axis.fill([-3.0, 3.0, 3.0, -3.0], [-0.25, -0.25, 0.0, 0.0], color="0.35")
-            axis.set_xlim(-3.0, 3.0)
+            axis.fill([-4.0, 4.0, 4.0, -4.0], [-0.25, -0.25, 0.0, 0.0], color="0.35")
+            axis.set_xlim(-4.0, 4.0)
             axis.set_ylim(-0.25, 4.5)
             axis.set_aspect("equal")
             axis.set_title(f"{time:.1f} ms")
