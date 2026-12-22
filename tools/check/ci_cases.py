@@ -220,7 +220,7 @@ FLOW = {
         "furnace_staged_bed_coupled",
         # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3);
         # wall boiling in the Bartolomei tube (MP4)
-        "vof_dam_break", "vof_scriven", "vof_film_boiling",
+        "vof_dam_break", "vof_scriven", "vof_film_boiling", "vof_rayleigh_taylor",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -388,6 +388,8 @@ ARGS = {
     F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],
     # film boiling (MP2): 1 s of boiling in the gallery, its first 0.04 s here
     F + "vof_film_boiling.toml": ["--set", "time.steps=200"],
+    # the Rayleigh-Taylor plumes: 1400 steps in the gallery, the growing waves here
+    F + "vof_rayleigh_taylor.toml": ["--set", "time.steps=150"],
     # bubbly pipes (MP3): 4 s of flow in the gallery, the first 0.4 s here
     F + "bubbly_pipe_wang_jg01.toml": ["--set", "time.steps=200"],
     F + "bubbly_pipe_wang_jg04.toml": ["--set", "time.steps=200"],

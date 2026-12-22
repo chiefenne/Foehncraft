@@ -17,6 +17,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 407m | [Cavitation in a venturi: a vapour sheet behind the throat, against X-ray void fractions](#two-fluid-cavitation-venturi) | CV2 | `[two_fluid.cavitation] vapour_max`, `[two_fluid.blending]`, `density = "if97"` (saturated vapour in the bubbles), `examples/studies/venturi_delft/compare.py`, `tools.plot.two_fluid venturi` |
 | 407n | [Cavitation in liquid nitrogen on Hord's ogive, dense vapour clouds that keep running, the bubbly shock of the venturi](#two-fluid-cavitation-cryogen) | CV2b | `vapour_pressure = { liquid = "nitrogen" }`, `"parahydrogen"`, `density = "saturated"`, `[two_fluid.blending] liquid_diameter`, `examples/meshes/hord_ogive.py`, `examples/studies/hord_ogive/compare.py`, `tools.plot.two_fluid ogive` |
 | 454 | [Thermal cavitation in liquid hydrogen and nitrogen on Hord's ogive](#two-fluid-cavitation-thermal) | CV3 | `two_fluid_cavitation_hord_ogive_hydrogen.toml`, `[[schedule]] set = { solver.momentum.relaxation = 0.85 }` at the sheet onset, `compare.py --run 349B`, `tools.plot.two_fluid ogive ... RUN`, `two_fluid_cavitation.py --cryogens` |
+| 470 | [Plumes across a periodic pair: the Rayleigh-Taylor instability, stopped and continued](#vof-rayleigh-taylor) | LM2 (part) | `[vof]` with `type = "periodic"`, `run.restart`, VOF004 |
 
 ---
 
@@ -529,3 +530,33 @@ target/release/foehn flow examples/cases/flow/two_fluid_cavitation_hord_ogive.to
 python3 examples/studies/hord_ogive/compare.py output/two_fluid_cavitation/ogive_312c --run 312C --from 0.005 --chart docs/figures/gallery/two_fluid_hord_ogive_312c_wall.png
 ```
 
+---
+
+<a id="vof-rayleigh-taylor"></a>
+## 470. Plumes across a periodic pair: the Rayleigh-Taylor instability, stopped and continued
+
+<img src="../figures/gallery/vof_rayleigh_taylor.png" alt="Four times of a layer 2 m wide and 1 m high, a heavy fluid above a light one, with the volume fraction of the heavy fluid on the left and the vorticity on the right. At 1.5 s the interface is wavy with fingers of different length. At 2.25 s the fingers have mushroom heads with rolled-up edges, and a bubble of light fluid is cut by the right side and continues at the left side. At 3 s two plumes have reached the floor and spread, and jets shoot up into the light bubbles. At 3.5 s the layers are folded into many thin filaments." width="800" height="812">
+
+`vof_rayleigh_taylor.toml` puts a fluid of density 3 above one of density 1 (Atwood number ½). The interface starts with four small waves. The left and the right side are a periodic pair: a plume or a bubble that crosses one side goes on at the other, with its interface, its vorticity and its curvature intact.
+
+What the run gives:
+- **Conservation:** the volume of the heavy fluid stays 0.01 m³ to 10⁻¹⁴ relative. The clipped volume adds up to 7.5·10⁻¹⁶ m³ over 1400 steps.
+- **Thin layers:** from about 3 s on the filaments are as thin as a cell. THINC keeps their volume, but their shape then depends on the mesh.
+
+The tests check the periodic pair and the restart against exact results:
+
+| Test | Result |
+|---|---|
+| `rayleigh_taylor_growth_rate`: one wave across the pair against the viscous growth rate of Chandrasekhar (1961) | 0.5 % |
+| `periodic_two_layer_poiseuille`: two layers of viscosity ratio 5 driven by a pressure gradient, against the exact profile on 16, 32 and 64 cells | 3.2 %, 1.9 %, 1.1 % |
+| `periodic_drop_is_shift_invariant`: a drop with surface tension that moves through the pair, against the same drop in the middle | α to 3·10⁻¹³ |
+| `restart_continues_bitwise`: BDF1, BDF2 and an evaporating layer, stopped and continued | the same bits |
+
+The two layers converge a little slower than first order: the face at the interface takes one mean viscosity of the two fluids.
+
+```sh
+target/release/foehn flow examples/cases/flow/vof_rayleigh_taylor.toml --out output/vof_rayleigh_taylor
+python3 -m tools.plot.vof_rayleigh_taylor docs/figures/gallery output/vof_rayleigh_taylor
+```
+
+`python3 tools/check/vof.py` runs the checks of this entry with one PASS or FAIL line each.
