@@ -1249,7 +1249,7 @@ cells = [2, 64, 1]
 grading = {{ y = {{ ratio = 60.0, symmetric = true }} }}
 [fluid]
 density = 1.0
-viscosity = 0.0025316455696202532
+viscosity = 0.002531645569620253
 {vof}
 [turbulence]
 model = "{model}"
@@ -1300,7 +1300,7 @@ viscosity = {mu}
 [[vof.phase]]
 name = "gas"
 density = 1.0
-viscosity = 0.0025316455696202532
+viscosity = 0.002531645569620253
 [[vof.region]]
 shape = "box"
 lower = [-1.0, -1.0, -1.0]
@@ -1315,7 +1315,7 @@ upper = [30.0, {y}, 1.0]
 #[test]
 fn turbulent_channel_of_two_equal_fluids_is_that_of_one() {
     for model in ["k-omega-sst", "k-epsilon", "realizable-k-epsilon"] {
-        let vof = layer(1.0, 0.0025316455696202532, 1.0, 0.0);
+        let vof = layer(1.0, 0.002531645569620253, 1.0, 0.0);
         let (_, one) = to_step(&turbulent_channel(model, ""), "eq_1", 40, None);
         let (_, two) = to_step(&turbulent_channel(model, &vof), "eq_2", 40, None);
         let e = one
