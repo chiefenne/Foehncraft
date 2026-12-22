@@ -605,19 +605,24 @@ validated range, one mesh only, …) in its report and its JSON result.
   temperature mapping by linear fields mapped exactly and a free body
   that stays stress-free ([gallery 308](gallery/structure.md#heat-sink-hot)).
   The two-way coupling with the flow (FSI) is the rest of MS6.
-- **Liquids as particles, without a mesh (L56, step 40, stage S1).**
+- **Liquids as particles, without a mesh (L56, step 40, stages S1
+  and S2).**
   Smoothed particle hydrodynamics for liquids that splash, break up and
   meet moving parts, in 2D and 3D: weakly compressible, with a Riemann or a
   density-diffusion stabilisation, particle shifting, a free surface, slip
   and no-slip walls from boxes, spheres, cylinders and STL files that
   stand, slide or turn, with the force and torque on each; the particles
   start on a lattice or are packed onto the shapes. Run as `sph.run` and
-  `sph.fill` on the CPU threads, with the same bits for any number of them.
+  `sph.fill` on the CPU threads, with the same bits for any number of them,
+  or on an NVIDIA or AMD GPU (`run.backend`), where all particles stay in
+  the GPU memory for the whole run; the GPU kernels give the flow of the CPU
+  solver when they run on CPU threads, the first run on a GPU is still to
+  come.
   Checked against water at rest, the collapsing column of Martin & Moyce
   and rotating cylinders
-  ([gallery 471](gallery/particles.md#sph-splashing)). The GPU, better wall
-  torque, restart and the coupling with the finite volumes are the next
-  stages ([step 40](requirements/step40-sph.md)).
+  ([gallery 471](gallery/particles.md#sph-splashing)). Better wall torque,
+  restart and the coupling with the finite volumes are the next stages
+  ([step 40](requirements/step40-sph.md)).
 - **Bodies moved by forces, with a spring library (L52, MS2 core, relief
   valve stage RV1, D288).** A rigid body with one degree of freedom, a
   plate that lifts along an axis or a flap that turns about a hinge,
