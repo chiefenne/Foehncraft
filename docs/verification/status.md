@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**264 features: 51 verified, 212 partial, 1 unverified.**
+**265 features: 51 verified, 213 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -248,6 +248,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Immersed bodies | [Near-body refinement of hexahedra with hanging-node faces (L13 stage 2f)](#immersed-refine) | partial |
 | Immersed bodies | [STL bodies, cut out of the mesh or penalised, with sharp edges and face points (L13 stage 2)](#immersed-stl) | partial |
 | Immersed bodies | [Density-field topology search with the Brinkman penalisation, iso-surface by marching tetrahedra (L13 stage 1)](#immersed-topology) | partial |
+| Particles without a mesh | [Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stage S1)](#sph-liquid) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
 | Structures | [MITC4 and MITC3+ Reissner–Mindlin shells, plates clamped along an edge (L53, MS5 part 2)](#structure-shells) | partial |
@@ -4479,6 +4480,27 @@ Gaps:
 - the integration test of MMA runs the 30 x 30 bend only, and no MMA benchmark against a published optimiser result beyond Svanberg's analytic problems exists
 - the extrusion constraint takes its columns from the cell centroids (1e-6 of the box), so the mesh must be an extrusion along the axis; the extrusion check is by a unit test on a box mesh and by the spread on one run of the 3D bend (no test reads the field of a run); no benchmark of the price of the constraint against a published extruded design
 - the continuation is a fixed table; there is no automatic choice of β and q, and the interpolation keeps the Borrvall-Petersson form (RAMP is for the energy equation, stage T2)
+
+## Particles without a mesh
+
+<a id="sph-liquid"></a>
+
+### Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stage S1)
+
+**partial** (gaps written) · id `sph.liquid` · switch `sph.run, sph.fill` · decisions D500, D501, D502, D503, D504, D505
+
+- exact: [`still_water_keeps_the_hydrostatic_pressure`](../../crates/foehncraft-sph/tests/checks.rs): water at rest for 1 s: pressure within 2 % rms of the bottom pressure, both stabilisations, both precisions, with and without shifting; the tank carries the weight within 3 %
+- exact: [`rotating_cylinders_torque_and_profile`](../../crates/foehncraft-sph/tests/checks.rs): circular Couette flow with 12 particles across the gap: torque of the outer wall within 12 %, of the inner within 15 %, velocity within 5 % rms of the wall speed
+- reference-data: [`dam_break_against_martin_and_moyce`](../../crates/foehncraft-sph/tests/checks.rs): the front of a collapsing water column (n^2 = 2) between 5 % behind and 25 % ahead of Martin & Moyce 1952; the energy does not rise
+
+Gaps:
+
+- CPU only; the kernels are written for one source with the GPU, not run on one yet (stage S2)
+- the wall torque is 1 to 9 % low and the velocity up to 0.03 m/s of 0.5 m/s low in the rotating cylinders (corrected gradients: stage S3)
+- the 3D column on a block is not compared with the measured pressures and forces yet; a wall feels no suction
+- at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 40 to 110 of 82 350 particles, down to -53 000 Pa and up to +55 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there
+- the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm
+- one spacing for the whole case, no surface tension, no air, no turbulence model, no restart
 
 ## Structures
 

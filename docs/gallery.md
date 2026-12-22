@@ -317,6 +317,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="gpu-g8-evaporation"></a>461 | [Evaporating drops in the parcel kernel on the flow device](gallery/benchmarks.md#gpu-g8-evaporation) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
 | <a id="gpu-heat-pipe-loops"></a>464 | [The host loops of the heat pipe on the device](gallery/benchmarks.md#gpu-heat-pipe-loops) | [Kernel benchmarks and GPU runs](gallery/benchmarks.md) |
 | <a id="vof-rayleigh-taylor"></a>470 | [Plumes across a periodic pair: the Rayleigh-Taylor instability, stopped and continued](gallery/multiphase.md#vof-rayleigh-taylor) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
+| <a id="sph-splashing"></a>471 | [Liquids that splash: a collapsing column, a drum with three bars, water on a block](gallery/particles.md#sph-splashing) | [Particles without a mesh](gallery/particles.md) |
 | <a id="les-numerics"></a>479a | [Where the kinetic energy goes in an inviscid vortex](gallery/les.md#les-numerics) | [Large-eddy simulation](gallery/les.md) |
 | <a id="les-subgrid"></a>479b | [Four subgrid models on the Taylor–Green vortex at Re 1 600](gallery/les.md#les-subgrid) | [Large-eddy simulation](gallery/les.md) |
 | <a id="les-statistics"></a>479c | [A wall-resolved channel LES and its statistics over the homogeneous planes](gallery/les.md#les-statistics) | [Large-eddy simulation](gallery/les.md) |

@@ -328,6 +328,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="gpu-g8-evaporation-check"></a>461 | [Check evaporating drops in the parcel kernel: same bits, the tracks on the device](recipes/gpu.md#gpu-g8-evaporation-check) | [GPU runs](recipes/gpu.md) |
 | <a id="gpu-heat-pipe-loops-check"></a>464 | [Check the host loops of a heat pipe on the GPU: before and after](recipes/gpu.md#gpu-heat-pipe-loops-check) | [GPU runs](recipes/gpu.md) |
 | <a id="vof-restart-periodic"></a>470 | [Make a two-fluid layer periodic, stop the run and go on](recipes/multiphase.md#vof-restart-periodic) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
+| <a id="sph-run"></a>471 | [Run a liquid as particles](recipes/particles.md#sph-run) | [Particles without a mesh](recipes/particles.md) |
 | <a id="les-numerics"></a>479a | [Run a transient flow with low numerical dissipation](recipes/les.md#les-numerics) | [Large-eddy simulation](recipes/les.md) |
 | <a id="les-subgrid"></a>479b | [Run a large-eddy simulation with a subgrid model](recipes/les.md#les-subgrid) | [Large-eddy simulation](recipes/les.md) |
 | <a id="les-statistics"></a>479c | [Average an LES over its homogeneous directions](recipes/les.md#les-statistics) | [Large-eddy simulation](recipes/les.md) |
