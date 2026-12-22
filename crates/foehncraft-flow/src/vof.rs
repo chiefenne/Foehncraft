@@ -1386,7 +1386,7 @@ impl Vof {
 
     /// The source of the continuity rows of the volume (m³/s per cell, in
     /// the form V ∂ρ/∂t − S of the variable density): −(ṁ_v/ρ_v − ṁ_l/ρ_l)
-    /// with the rates moved off the interface ([`spread`]).
+    /// with the rates moved off the interface (`Adjacent::spread`).
     pub fn volume_source(&self) -> Option<Vec<f64>> {
         let pc = self.pc.as_ref()?;
         let (rl, rv) = (self.rho[pc.liquid], self.rho[1 - pc.liquid]);
