@@ -50,10 +50,11 @@ gradients (stage S3) are to close this gap.
 
 **Water on a block, in 3D.** `column_on_block.toml`: the tank of Kleefsman
 et al. (2005) with 0.55 m of water and a block, 82 350 particles of 2 cm,
-1.2 s in 3 860 steps. No particle is lost. The pressures and forces
+1.2 s in 3 844 steps. No particle is lost. The pressures and forces
 measured on the block are not compared yet.
 
-**Speed.** On four cores of a cloud machine (2.1 GHz) the 3D solver does
-2.4 million particle steps per second (384 000 particles, 32-bit pair sums;
-1.5 million in 64 bits), four times that of one core. The GPU is the next
-stage.
+**Speed.** On four cores of a cloud machine (2.1 GHz) the whole 3D run above
+does 1.4 million particle steps per second (4 minutes), the 2D cases 2.1 to
+2.6 million. A calm flow, whose neighbour lists last longer, is faster: 2.4
+million at the start of a run with 384 000 particles (1.5 million with
+64-bit pair sums), four times that of one core. The GPU is the next stage.
