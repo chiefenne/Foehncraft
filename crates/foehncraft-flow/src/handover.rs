@@ -1191,6 +1191,7 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         // (a bundle of several epochs is refused with the all-speed form)
         all_speed: _,
         two_fluid: _,
+        vof: _,
         les_dynamic: _,
         multigrid: _,
     } = r;
@@ -1555,6 +1556,7 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         density: new_density,
         all_speed: None,
         two_fluid: None,
+        vof: None,
         les_dynamic: None,
         multigrid: Default::default(),
     };
