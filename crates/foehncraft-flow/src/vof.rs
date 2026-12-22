@@ -108,7 +108,8 @@
 use crate::device::{Buf, Buf3, FlowDevice, VofBufs, VofOp};
 use crate::diag::{self, Diagnostic};
 use anyhow::Result;
-use foehncraft_core::exact::ExactSumIter as _;
+use foehncraft_core::exact::ExactSum;
+use foehncraft_mesh::decompose::SharedComm;
 use foehncraft_mesh::{Geometry, Mesh};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -564,7 +565,6 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
 }
 
 /// The volume-of-fluid state of a flow.
-#[derive(Debug)]
 pub struct Vof {
     /// The settings.
     pub section: VofSection,
@@ -624,8 +624,23 @@ pub struct Vof {
     owner: Vec<u32>,
     neighbour: Vec<u32>,
     weight: Vec<f64>,
-    /// First periodic face.
-    periodic: usize,
+    /// The face neighbours of the cells (with a phase change only).
+    adjacent: Adjacent,
+    /// The ranks of the run (MPI), for sums and extremes over all cells.
+    comm: Option<SharedComm>,
+    /// The normals of gradients below this length are zero: 10⁻⁶ over the
+    /// mean cell size (1/m).
+    delta: f64,
+}
+
+/// The exact sum of `x` over the values of all ranks (collective), the same
+/// bits for any number of ranks.
+fn sum_over(comm: &Option<SharedComm>, x: impl Iterator<Item = f64>) -> f64 {
+    // (a slice is summed in batches, much faster than value by value)
+    let x: Vec<f64> = x.collect();
+    let mut s = ExactSum::default();
+    s.add_slice(&x);
+    comm.as_ref().map_or_else(|| s.value(), |c| c.sum_exact(&s))
 }
 
 /// The state of the phase change (MP2).
@@ -776,7 +791,14 @@ impl Vof {
         let p = section.phase.clone();
         let rho = [p[0].density, p[1].density];
         let mu = [p[0].viscosity, p[1].viscosity];
+        let comm = dev.comm();
+        // α with the halo cells of a run on ranks (without: the cells)
+        let alpha = &dev.download_with_halo(a)?;
+        let all = sum_over(&comm, disc.cell_volume[..nc].iter().copied());
+        let count = sum_over(&comm, std::iter::once(nc as f64));
         let mut v = Self {
+            comm,
+            delta: 1e-6 / (all / count).cbrt(),
             rho,
             mu,
             alpha: a,
@@ -819,7 +841,7 @@ impl Vof {
             owner: disc.owner[..nf].to_vec(),
             neighbour: disc.neighbour[..disc.n_interior].to_vec(),
             weight: disc.weight[..nf].to_vec(),
-            periodic: disc.periodic,
+            adjacent: Adjacent::default(),
             section,
         };
         if p.iter()
@@ -831,6 +853,7 @@ impl Vof {
         }
         if let Some((t_sat, h_lv)) = v.section.phase_change.as_ref().and_then(|q| q.saturation()) {
             let q = v.section.phase_change.as_ref().expect("phase change");
+            v.adjacent = Adjacent::new(disc);
             v.pc = Some(PhaseChange {
                 t_sat,
                 h_lv,
@@ -850,7 +873,7 @@ impl Vof {
         v.mix(alpha, &af);
         v.totals.volume_start = v.phase_volume(alpha);
         v.totals.volume = v.totals.volume_start;
-        v.totals.alpha_range = range(alpha);
+        v.totals.alpha_range = v.range(alpha);
         Ok(v)
     }
 
@@ -882,7 +905,23 @@ impl Vof {
     }
 
     fn phase_volume(&self, a: &[f64]) -> f64 {
-        a.iter().zip(&self.volume).map(|(a, v)| a * v).exact_sum()
+        sum_over(&self.comm, a.iter().zip(&self.volume).map(|(a, v)| a * v))
+    }
+
+    /// The exact sum of the values `x` of the own cells over all ranks.
+    pub(crate) fn sum(&self, x: &[f64]) -> f64 {
+        sum_over(&self.comm, x.iter().copied())
+    }
+
+    /// The smallest and the largest of the cell values `a` over all ranks.
+    fn range(&self, a: &[f64]) -> [f64; 2] {
+        let own = &a[..self.volume.len()];
+        let lo = own.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = own.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        match &self.comm {
+            Some(c) => [c.min(lo), c.max(hi)],
+            None => [lo, hi],
+        }
     }
 
     /// ρ and μ from α per cell and per face (host).
@@ -942,9 +981,9 @@ impl Vof {
                 .map(|(m, v)| m / (r * v))
                 .collect();
             dev.upload(self.sink, &s)?;
-            let removed: f64 = s.iter().zip(&self.volume).map(|(s, v)| s * v).exact_sum();
+            let removed = self.phase_volume(&s);
             self.totals.volume_phase_change += removed * dt;
-            let net: f64 = pc.used.iter().copied().exact_sum();
+            let net = sum_over(&self.comm, pc.used.iter().copied());
             self.totals.evaporated += net * dt;
             self.totals.phase_rate = net;
         }
@@ -1017,21 +1056,22 @@ impl Vof {
                 self.alpha_f,
             )?;
             let c = dev.download(self.clipped)?;
-            clip += c.iter().copied().exact_sum();
+            clip += sum_over(&self.comm, c.iter().copied());
             // the volume of phase 1 through the boundary faces
             let af = dev.download(self.alpha_f)?;
             let fl = dev.download(self.flux)?;
-            self.totals.volume_out += (boundary_start..fl.len())
-                .map(|f| fl[f] * af[f] * h)
-                .exact_sum();
+            self.totals.volume_out += sum_over(
+                &self.comm,
+                (boundary_start..fl.len()).map(|f| fl[f] * af[f] * h),
+            );
         }
         self.totals.clipped_volume += clip;
         self.totals.substeps = n;
         self.totals.max_substeps = self.totals.max_substeps.max(n);
-        let a = dev.download(self.alpha)?;
+        let a = dev.download_with_halo(self.alpha)?;
         let af = dev.download(self.alpha_f_mean)?;
         self.totals.volume = self.phase_volume(&a);
-        self.totals.alpha_range = range(&a);
+        self.totals.alpha_range = self.range(&a);
         self.mix(&a, &af);
         Ok(af)
     }
@@ -1094,7 +1134,7 @@ impl Vof {
 
     /// The surface-tension offsets σ κ_f (α_N − α_P) per face from the
     /// current α (zero for σ = 0), into [`Vof::tension_offset`].
-    pub fn refresh_tension(&mut self, dev: &mut dyn FlowDevice, delta: f64) -> Result<()> {
+    pub fn refresh_tension(&mut self, dev: &mut dyn FlowDevice) -> Result<()> {
         let sigma = self.section.sigma();
         if sigma == 0.0 {
             return Ok(());
@@ -1127,7 +1167,7 @@ impl Vof {
             VofOp::Curvature,
             &VofBufs {
                 grad: Some(self.grad),
-                s: delta,
+                s: self.delta,
                 out: Some(self.kappa),
                 ..Default::default()
             },
@@ -1260,18 +1300,38 @@ impl Vof {
     /// After the advance of a step `dt` (MP2): the rates `next` become those
     /// of the continuity rows, and the interface cells of the new α at the
     /// temperature `t` (per cell) take G = `relaxation` ρ c_p V/Δt.
-    pub fn phase_rows(&mut self, t: &[f64], next: Vec<f64>, dt: f64) {
+    pub fn phase_rows(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        t: &[f64],
+        next: Vec<f64>,
+        dt: f64,
+    ) -> Result<()> {
         let Some(liquid) = self.pc.as_ref().map(|p| p.liquid) else {
-            return;
+            return Ok(());
         };
         let al = self.liquid_fraction(liquid);
         let cap = self.capacity().unwrap_or_else(|| vec![0.0; al.len()]);
+        // the own cells have rows; `al` and `t` hold the halo cells too
+        let nc = self.volume.len();
+        let mut halo = |x: &mut Vec<f64>| -> Result<()> {
+            if self.comm.is_some() {
+                dev.upload(self.work, &x[..nc])?;
+                *x = dev.download_with_halo(self.work)?;
+            }
+            Ok(())
+        };
+        let vap = self
+            .adjacent
+            .spread(&next, &al, false, &self.comm, &mut halo)?;
+        let liq = self
+            .adjacent
+            .spread(&next, &al, true, &self.comm, &mut halo)?;
         let Some(pc) = self.pc.as_mut() else {
-            return;
+            return Ok(());
         };
         const EPS: f64 = 1e-3;
-        let nc = al.len();
-        let mut on = vec![false; nc];
+        let mut on = vec![false; al.len()];
         for (c, &a) in al.iter().enumerate() {
             on[c] = a > EPS && a < 1.0 - EPS;
         }
@@ -1303,25 +1363,13 @@ impl Vof {
         }
         pc.rows.sort_unstable_by_key(|r| r.0);
         pc.rows.dedup_by_key(|r| r.0);
-        pc.vap = spread(
-            &next,
-            &al,
-            false,
-            &self.owner,
-            &self.neighbour,
-            self.periodic,
-        );
-        pc.liq = spread(
-            &next,
-            &al,
-            true,
-            &self.owner,
-            &self.neighbour,
-            self.periodic,
-        );
+        pc.vap = vap;
+        pc.liq = liq;
         pc.used = next;
         pc.dt = dt;
-        self.totals.interface_cells = on.iter().filter(|&&x| x).count();
+        let count = on[..nc].iter().filter(|&&x| x).count() as f64;
+        self.totals.interface_cells = sum_over(&self.comm, std::iter::once(count)) as usize;
+        Ok(())
     }
 
     /// The energy rows of the phase change (MP2): per interface cell (cell,
@@ -1338,7 +1386,7 @@ impl Vof {
 
     /// The source of the continuity rows of the volume (m³/s per cell, in
     /// the form V ∂ρ/∂t − S of the variable density): −(ṁ_v/ρ_v − ṁ_l/ρ_l)
-    /// with the rates moved off the interface ([`spread`]).
+    /// with the rates moved off the interface (`Adjacent::spread`).
     pub fn volume_source(&self) -> Option<Vec<f64>> {
         let pc = self.pc.as_ref()?;
         let (rl, rv) = (self.rho[pc.liquid], self.rho[1 - pc.liquid]);
@@ -1372,88 +1420,155 @@ impl Vof {
     }
 }
 
-/// Moves the phase-change rates `m` (per cell) off the interface into the
-/// pure cells of one phase beside it (MP2): the liquid (`liquid`, α_l >
-/// 0.99) or the vapour (α_l < 0.01), with the liquid fraction `al` per cell.
-/// A cell that holds a rate and is not pure passes it on to its face
-/// neighbours in proportion to their fraction of the phase, up to eight
-/// times; what finds no pure cell stays where it is. The sum is kept to
-/// round-off. With the volume sources in pure cells, the pressure rows
-/// see no source inside the jump of the density (a source in the
-/// interface cell of a water–steam interface drives a checkerboard of the
-/// velocity), and α stays at 0 and 1 there; the interface moves by the
-/// flux of the vapour into it. The shift is that of the smeared sources
-/// of Hardt & Wondra (2008, J. Comput. Phys. 227, 5871–5895), local here
-/// instead of normalised over the domain. `periodic` is the first periodic
-/// face of `neighbour` (its length without periodic pairs).
-pub fn spread(
-    m: &[f64],
-    al: &[f64],
-    liquid: bool,
-    owner: &[u32],
-    neighbour: &[u32],
-    periodic: usize,
-) -> Vec<f64> {
-    let nc = m.len();
-    let frac = |c: usize| if liquid { al[c] } else { 1.0 - al[c] };
-    let pure = |c: usize| frac(c) > 0.99;
-    let mut a = m.to_vec();
-    if a.iter().all(|&x| x == 0.0) {
-        return a;
-    }
-    // the face neighbours of each cell (a periodic face is listed by its
-    // owner only: its partner face lists the other cell)
-    let mut ptr = vec![0usize; nc + 1];
-    for f in 0..neighbour.len() {
-        ptr[owner[f] as usize + 1] += 1;
-        if f < periodic {
-            ptr[neighbour[f] as usize + 1] += 1;
-        }
-    }
-    for c in 0..nc {
-        ptr[c + 1] += ptr[c];
-    }
-    let mut nb = vec![0u32; ptr[nc]];
-    let mut fill = ptr.clone();
-    for f in 0..neighbour.len() {
-        let (o, n) = (owner[f] as usize, neighbour[f] as usize);
-        nb[fill[o]] = n as u32;
-        fill[o] += 1;
-        if f < periodic {
-            nb[fill[n]] = o as u32;
-            fill[n] += 1;
-        }
-    }
-    for _ in 0..8 {
-        let mut b = vec![0.0; nc];
-        let mut moved = false;
+/// The cells that share a face, per cell in the order of the faces (on ranks
+/// the halo cells too).
+#[derive(Debug, Default)]
+pub struct Adjacent {
+    ptr: Vec<usize>,
+    nb: Vec<u32>,
+}
+
+impl Adjacent {
+    /// The neighbours of the cells of `disc`, those of the own cells in the
+    /// order of their faces (the same on ranks as on one rank). A periodic
+    /// face is listed by its owner only: its partner face lists the other
+    /// cell.
+    pub fn new(disc: &foehncraft_fv::disc::Discretisation) -> Self {
+        let (ni, nc) = (disc.n_interior, disc.n_cells);
+        let mut ptr = vec![0];
+        let mut nb = Vec::new();
         for c in 0..nc {
-            if a[c] == 0.0 {
-                continue;
+            let (lo, hi) = (disc.cell_ptr[c] as usize, disc.cell_ptr[c + 1] as usize);
+            for &e in &disc.cell_faces[lo..hi] {
+                let (f, across) = foehncraft_kernels::unpack_face(e);
+                if f < ni {
+                    nb.push(if across {
+                        disc.owner[f]
+                    } else {
+                        disc.neighbour[f]
+                    });
+                }
             }
-            if pure(c) {
-                b[c] += a[c];
-                continue;
-            }
-            let w: f64 = nb[ptr[c]..ptr[c + 1]]
-                .iter()
-                .map(|&n| frac(n as usize))
-                .sum();
-            if w <= 0.0 {
-                b[c] += a[c];
-                continue;
-            }
-            for &n in &nb[ptr[c]..ptr[c + 1]] {
-                b[n as usize] += a[c] * frac(n as usize) / w;
-            }
-            moved = true;
+            ptr.push(nb.len());
         }
-        a = b;
-        if !moved {
-            break;
+        // the halo cells: their own cells of this rank (who receives)
+        let mut of = vec![Vec::new(); disc.n_halo];
+        for f in 0..if disc.n_halo > 0 { ni } else { 0 } {
+            let (o, k) = (disc.owner[f], disc.neighbour[f]);
+            for (a, b) in [(o, k), (k, o)] {
+                if a as usize >= nc && (b as usize) < nc {
+                    of[a as usize - nc].push(b);
+                }
+            }
         }
+        for v in of {
+            nb.extend(v);
+            ptr.push(nb.len());
+        }
+        Self { ptr, nb }
     }
-    a
+
+    fn of(&self, c: usize) -> &[u32] {
+        &self.nb[self.ptr[c]..self.ptr[c + 1]]
+    }
+
+    /// Moves the phase-change rates `m` (per own cell) off the interface
+    /// into the pure cells of one phase beside it (MP2): the liquid
+    /// (`liquid`, α_l > 0.99) or the vapour (α_l < 0.01), with the liquid
+    /// fraction `al` per cell. A cell that holds a rate and is not pure
+    /// passes it on to its face neighbours in proportion to their fraction
+    /// of the phase, up to eight times; what finds no pure cell stays where
+    /// it is. The sum is kept to round-off. With the volume sources in pure
+    /// cells, the pressure rows see no source inside the jump of the density
+    /// (a source in the interface cell of a water–steam interface drives a
+    /// checkerboard of the velocity), and α stays at 0 and 1 there; the
+    /// interface moves by the flux of the vapour into it. The shift is that
+    /// of the smeared sources of Hardt & Wondra (2008, J. Comput. Phys. 227,
+    /// 5871–5895), local here instead of normalised over the domain.
+    ///
+    /// Each cell gathers what its neighbours pass on, in the order of its
+    /// faces, so that the ranks of `comm` get the bits of one rank; `halo`
+    /// fills the halo cells of a cell array.
+    fn spread(
+        &self,
+        m: &[f64],
+        al: &[f64],
+        liquid: bool,
+        comm: &Option<SharedComm>,
+        halo: &mut dyn FnMut(&mut Vec<f64>) -> Result<()>,
+    ) -> Result<Vec<f64>> {
+        let (nc, n) = (m.len(), al.len());
+        let frac = |c: usize| if liquid { al[c] } else { 1.0 - al[c] };
+        let any = |x: bool| match comm {
+            Some(c) => c.max(f64::from(u8::from(x))) > 0.0,
+            None => x,
+        };
+        let mut a = m.to_vec();
+        // (the cells that hold a rate; the others are never looked at)
+        let mut held: Vec<u32> = (0..nc as u32).filter(|&c| a[c as usize] != 0.0).collect();
+        let mut seen = vec![false; n];
+        for _ in 0..8 {
+            // the rate a cell passes on per unit fraction of a neighbour
+            let mut share = vec![0.0; n];
+            let mut moved = false;
+            for &c in &held {
+                let c = c as usize;
+                if frac(c) > 0.99 {
+                    continue;
+                }
+                let w: f64 = self.of(c).iter().map(|&k| frac(k as usize)).sum();
+                if w > 0.0 {
+                    share[c] = a[c] / w;
+                    moved |= share[c] != 0.0;
+                }
+            }
+            if !any(moved) {
+                break;
+            }
+            halo(&mut share)?;
+            // the cells that hold a rate now: those that kept theirs and
+            // the neighbours of those that passed it on
+            let giving = held
+                .iter()
+                .map(|&c| c as usize)
+                .chain(nc..n)
+                .filter(|&c| share[c] != 0.0);
+            let mut next: Vec<u32> = Vec::new();
+            for c in giving {
+                for &k in self.of(c) {
+                    if (k as usize) < nc && !seen[k as usize] {
+                        seen[k as usize] = true;
+                        next.push(k);
+                    }
+                }
+            }
+            for &c in &held {
+                if share[c as usize] == 0.0 && !seen[c as usize] {
+                    seen[c as usize] = true;
+                    next.push(c);
+                }
+            }
+            let new: Vec<f64> = next
+                .iter()
+                .map(|&c| {
+                    let c = c as usize;
+                    let kept = if share[c] == 0.0 { a[c] } else { 0.0 };
+                    self.of(c)
+                        .iter()
+                        .fold(kept, |s, &k| s + share[k as usize] * frac(c))
+                })
+                .collect();
+            for &c in &held {
+                a[c as usize] = 0.0;
+            }
+            for (&c, x) in next.iter().zip(new) {
+                a[c as usize] = x;
+                seen[c as usize] = false;
+            }
+            held = next;
+        }
+        Ok(a)
+    }
 }
 
 /// The JSON part of a [`crate::restart::VofRestart`].
@@ -1476,11 +1591,13 @@ impl Vof {
     /// What a restart file keeps ([`crate::restart::VofRestart`]).
     fn restart_part(&self) -> Result<crate::restart::VofRestart> {
         let named = |n: &str, v: &[f64]| (n.to_string(), v.to_vec());
-        let mut cells = vec![named("alpha", &self.alpha_host)];
+        // (the own cells: on ranks these arrays have the halo too)
+        let own = self.volume.len();
+        let mut cells = vec![named("alpha", &self.alpha_host[..own])];
         let faces = vec![named("alpha_mean", &self.alpha_face)];
         if let Some([n, n1]) = &self.old {
-            cells.push(named("rho_old_0", n));
-            cells.push(named("rho_old_1", n1));
+            cells.push(named("rho_old_0", &n[..own]));
+            cells.push(named("rho_old_1", &n1[..own]));
         }
         if let Some(pc) = &self.pc {
             let mut g = vec![0.0; self.volume.len()];
@@ -1575,17 +1692,12 @@ impl Vof {
         }
         dev.upload(self.alpha, &a)?;
         dev.upload(self.alpha_f_mean, &af)?;
+        let a = dev.download_with_halo(self.alpha)?;
         self.mix(&a, &af);
         self.saved = None;
         self.totals = s.totals;
         Ok(())
     }
-}
-
-fn range(a: &[f64]) -> [f64; 2] {
-    let lo = a.iter().copied().fold(f64::INFINITY, f64::min);
-    let hi = a.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    [lo, hi]
 }
 
 /// The linear face values of a cell field (the owner value on boundary
@@ -1738,17 +1850,21 @@ pub const CSV_HEAD: &str = "step,time,volume,volume_out,clipped,substeps,alpha_m
 
 impl Vof {
     /// One row of `vof.csv` after step `n` at `time`, with the cell
-    /// centroids `x`.
-    pub fn csv_row(&self, n: usize, time: f64, x: &[[f64; 3]]) -> String {
+    /// centroids `x`. Collective on ranks.
+    pub fn csv_row(&self, n: usize, time: f64, x: &foehncraft_fv::disc::Soa3) -> String {
         let t = &self.totals;
         let mut lo = [f64::INFINITY; 3];
         let mut hi = [f64::NEG_INFINITY; 3];
-        for (c, &a) in self.alpha_host.iter().enumerate() {
-            if a > 0.5 {
-                for i in 0..3 {
-                    lo[i] = lo[i].min(x[c][i]);
-                    hi[i] = hi[i].max(x[c][i]);
+        for (i, x) in [&x.x, &x.y, &x.z].into_iter().enumerate() {
+            for (&a, &x) in self.alpha_host[..self.volume.len()].iter().zip(x) {
+                if a > 0.5 {
+                    lo[i] = lo[i].min(x);
+                    hi[i] = hi[i].max(x);
                 }
+            }
+            if let Some(c) = &self.comm {
+                lo[i] = c.min(lo[i]);
+                hi[i] = c.max(hi[i]);
             }
         }
         format!(

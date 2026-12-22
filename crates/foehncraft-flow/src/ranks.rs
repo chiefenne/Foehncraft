@@ -122,6 +122,8 @@ impl Solver {
         )?;
         crate::scalar::attach(&mut fl, case, mesh, geo)?;
         crate::density::attach(&mut fl, case, mesh)?;
+        crate::buoyancy::attach(&mut fl, case)?;
+        crate::vof::attach(&mut fl, case, mesh, geo)?;
         crate::turbulence::attach_with(&mut fl, case, mesh, geo, wall_distance)?;
         // the rotating zones of [[mrf]] (steady, or the transient frozen
         // rotor)
@@ -196,7 +198,7 @@ impl Solver {
             },
             all_speed: fl.compressible_restart(),
             two_fluid: None,
-            vof: None,
+            vof: crate::vof::restart_part(fl)?,
             les_dynamic: crate::les::restart_part(fl)?,
             multigrid: fl.multigrid_seeds(),
         })
@@ -242,6 +244,8 @@ impl Solver {
         if let (Some(tr), Some((old, clock, _, _))) = (self.tr.as_mut(), &r.transient) {
             tr.restore(&mut self.fl, old, *clock)?;
         }
+        let file = std::path::Path::new("the restart of the check");
+        self.fl.restore_vof(r.vof.as_ref(), file)?;
         crate::les::restore(&mut self.fl, r.les_dynamic.as_ref());
         self.fl.iteration = r.iteration;
         if let Some(m) = &r.amg_matrix {
@@ -460,7 +464,8 @@ pub fn check(rank: usize, mine: &FlowSolve, reference: &FlowSolve) -> RankCheck 
 /// limiter and bounded central, CG with Jacobi and with multigrid for the
 /// pressure; transient PISO with BDF2; a passive scalar; the energy
 /// equation (transient); the k-ω SST and the k-ε model with scalable wall
-/// functions; the coupled solver; a rotating zone of `[[mrf]]`.
+/// functions; the coupled solver; a rotating zone of `[[mrf]]`; two fluids
+/// with gravity and surface tension.
 pub fn check_cases() -> Result<Vec<CheckCase>> {
     let with = |mesh: &str, solver: &str, fluid: &str, extra: &str| -> Result<FlowCase> {
         let text = format!(
@@ -547,6 +552,37 @@ pub fn check_cases() -> Result<Vec<CheckCase>> {
                 max_iter = 400"#,
             )?,
             iterations: 10,
+        },
+        CheckCase {
+            name: "channel, mixed cells, two fluids (volume of fluid) with gravity and surface tension, BDF2",
+            case: with(
+                mixed,
+                r#"algorithm = "piso""#,
+                "",
+                r#"[gravity]
+                vector = [0.0, -9.81, 0.0]
+                [vof]
+                surface_tension = 0.05
+                [[vof.phase]]
+                name = "heavy"
+                density = 20.0
+                viscosity = 0.05
+                [[vof.phase]]
+                name = "light"
+                density = 1.0
+                viscosity = 0.02
+                [[vof.region]]
+                shape = "box"
+                lower = [-1.0, -1.0, -1.0]
+                upper = [1.1, 0.4, 1.0]
+                [vof.inflow]
+                xmin = 0.5
+                [time]
+                scheme = "bdf2"
+                time_step = 0.01
+                steps = 6"#,
+            )?,
+            iterations: 6,
         },
         CheckCase {
             name: "channel, polyhedra, transient, BDF2",
@@ -970,8 +1006,8 @@ impl RanksRun {
 /// SIMPLEC, PISO or the coupled solver, laminar or with the k-ω SST or a
 /// k-ε model, with passive scalars and the energy equation of one fluid,
 /// in a rotating frame of the whole domain or with the rotating zones of
-/// `[[mrf]]`; from the start fields or a restart file (W6); without
-/// gravity, a sliding mesh (it runs on ranks in a run, not in this check), a schedule, levels, regions, the variable density or the model
+/// `[[mrf]]`, with gravity and the two fluids of `[vof]`; from the start
+/// fields or a restart file (W6); without a sliding mesh (it runs on ranks in a run, not in this check), a schedule, levels, regions, the variable density or the model
 /// options that are not on ranks yet.
 pub fn supported(case: &FlowCase) -> Result<()> {
     anyhow::ensure!(
@@ -1009,7 +1045,7 @@ fn supported_solver(case: &FlowCase) -> Result<()> {
             t.curvature_correction || t.qcr != QcrMode::None,
             "the curvature correction or the QCR",
         ),
-        (case.gravity.is_some(), "gravity"),
+        (!case.two_fluid.is_empty(), "the two-fluid model"),
         (crate::spray::parcels(case), "sprays"),
         (!case.schedule.is_empty(), "a [[schedule]]"),
         (case.verification.levels.len() > 1, "a sweep over levels"),
@@ -2125,6 +2161,12 @@ impl OnRanks {
         }
         if let Some(r) = &phys.rho_var {
             phys.rho_var = Some(std::sync::Arc::new((m.cells(&r.0)?, m.faces(&r.1)?)));
+        }
+        // the two fluids of a volume-of-fluid case (L3)
+        for a in [&mut phys.vof_alpha, &mut phys.vof_phase_change] {
+            if let Some(v) = a {
+                *a = Some(std::sync::Arc::new(m.cells(v)?));
+            }
         }
         // the driving of periodic pairs that act on their own fluid part
         if let Some(d) = &phys.part_drive {

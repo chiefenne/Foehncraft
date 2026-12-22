@@ -1,0 +1,80 @@
+# A water column in the corner of a tank collapses, in three dimensions and
+# on four ranks (volume of fluid, L3; gravity and [vof] on ranks, MPI step
+# W7).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/vof_dam_break_3d.toml
+#
+# The column is 0.25 m long, 0.36 m high and 0.22 m wide and stands in the
+# corner of a closed tank of air, 0.9 x 0.48 x 0.6 m. The water runs along
+# the floor to the far end and to the front wall and climbs both. The four
+# ranks of `[run] rank_count` run as threads of this process (`--ranks 1`
+# gives the same files, byte for byte), or as MPI processes with the `mpi`
+# feature:
+#
+#   cargo build --release -p foehncraft-cli --features mpi
+#   mpirun -n 4 target/release/foehn flow examples/cases/flow/vof_dam_break_3d.toml
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [0.9, 0.48, 0.6]
+cells = [60, 32, 40]
+
+[fluid]
+density = 1.205
+viscosity = 1.82e-5
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[vof]
+scheme = "thinc"
+surface_tension = 0.07
+
+[[vof.phase]]
+name = "water"
+density = 998.2
+viscosity = 1.0e-3
+
+[[vof.phase]]
+name = "air"
+density = 1.205
+viscosity = 1.82e-5
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.25, 0.36, 0.22]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "wall"
+[boundary.zmax]
+type = "wall"
+
+[solver]
+algorithm = "piso"
+log_every = 50
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-3
+steps = 700
+
+[output]
+fields_every = 50
+
+[run]
+rank_count = 4
+
+[verification]
+require_convergence = false

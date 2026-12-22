@@ -2054,6 +2054,19 @@ impl Default for Target {
     }
 }
 
+/// Fills the halo cells of the balanced force `bc` per cell (the own cells
+/// `..nc` given) by the exchange of the cell buffers `b`.
+fn halo_of_force(dev: &mut dyn FlowDevice, b: Buf3, nc: usize, bc: &mut [[f64; 3]]) -> Result<()> {
+    for (i, bi) in b.all().into_iter().enumerate() {
+        let own: Vec<f64> = bc[..nc].iter().map(|g| g[i]).collect();
+        dev.upload(bi, &own)?;
+        for (g, x) in bc.iter_mut().zip(dev.download_with_halo(bi)?) {
+            g[i] = x;
+        }
+    }
+    Ok(())
+}
+
 impl Flow {
     /// A solver with the fields at `u0`, `p0` and the fluxes of `u0`;
     /// `reference_cell` fixes the pressure level when no boundary does.
@@ -4787,7 +4800,7 @@ impl Flow {
         let mu = v.mu_face(&af);
         self.phys.vof_alpha = Some(std::sync::Arc::new(v.alpha_host.clone()));
         self.phys.vof_phase_change = v.phase_rate_density().map(std::sync::Arc::new);
-        self.phys.vof_volume_made = src.as_ref().map(|x| -foehncraft_core::exact::exact_sum(x));
+        self.phys.vof_volume_made = src.as_ref().map(|x| -v.sum(x));
         let mix = v.thermal_mixture();
         let rows = v.energy_rows();
         let target = self.dev.face_viscosity();
@@ -4823,19 +4836,10 @@ impl Flow {
     /// volume-of-fluid case.
     fn refresh_vof_forces(&mut self) -> Result<()> {
         let nc = self.disc.n_cells;
-        let delta = {
-            let vol: f64 = self.disc.cell_volume[..nc].iter().sum();
-            1e-6 / (vol / nc as f64).cbrt()
-        };
         let v = self.vof.as_deref_mut().expect("vof");
-        v.refresh_tension(self.dev.as_mut(), delta)?;
+        v.refresh_tension(self.dev.as_mut())?;
         let rho = v.rho_cell.clone();
         let extra = v.tension_offset.clone();
-        let a = self
-            .buoyancy
-            .as_mut()
-            .expect("the balanced force of the vof")
-            .arrays_with(&[], Some(&rho), Some(&extra));
         let b = match self.buoyancy_source {
             Some(b) => b,
             None => {
@@ -4848,10 +4852,23 @@ impl Flow {
                 b
             }
         };
+        let force = self
+            .buoyancy
+            .as_mut()
+            .expect("the balanced force of the vof");
+        let a = if self.disc.n_halo > 0 {
+            let dev = self.dev.as_mut();
+            force.arrays_on_rank(&[], Some(&rho), Some(&extra), &mut |bc| {
+                halo_of_force(dev, b, nc, bc)
+            })?
+        } else {
+            force.arrays_with(&[], Some(&rho), Some(&extra))
+        };
         for (bi, v) in b.all().into_iter().zip(&a.source) {
-            self.dev.upload(bi, v)?;
+            self.dev.upload(bi, &v[..nc])?;
         }
-        let vol = &self.disc.cell_volume;
+        // (the halo cells of a run on ranks: by the exchange of the uploads)
+        let vol = &self.disc.cell_volume[..nc];
         let body: [Vec<f64>; 3] =
             std::array::from_fn(|i| a.source[i].iter().zip(vol).map(|(s, v)| s / v).collect());
         // the D-weighted Rhie–Chow flux: the plain offsets with B_P
@@ -4878,9 +4895,10 @@ impl Flow {
         if self.vof.is_none() {
             return Ok(None);
         }
-        // the temperature of the end of the last step (phase change, MP2)
+        // the temperature of the end of the last step (phase change, MP2;
+        // on ranks with the halo cells)
         let t = match self.vof.as_deref().and_then(|v| v.pc.as_ref()) {
-            Some(_) => self.fluid_temperature()?,
+            Some(_) => self.fluid_temperature_with_halo()?,
             None => None,
         };
         let Some(v) = self.vof.as_deref_mut() else {
@@ -4891,7 +4909,7 @@ impl Flow {
         let before = v.rho_face.clone();
         v.advance(self.dev.as_mut(), m, dt, ni)?;
         if let (Some(t), Some(n)) = (&t, next) {
-            v.phase_rows(t, n, dt);
+            v.phase_rows(self.dev.as_mut(), t, n, dt)?;
         }
         let ratio: Vec<f64> = before.iter().zip(&v.rho_face).map(|(a, b)| a / b).collect();
         let r = v.ratio_buf();
@@ -5074,16 +5092,8 @@ impl Flow {
             // B_P of the halo cells from the ranks that own them: the own
             // values go up, the halo exchange of the upload fills the rest
             let dev = self.dev.as_mut();
-            b.arrays_on_rank(&t, rho.as_deref(), &mut |bc: &mut [[f64; 3]]| {
-                for (i, bi) in src.all().into_iter().enumerate() {
-                    let own: Vec<f64> = bc[..nc].iter().map(|g| g[i]).collect();
-                    dev.upload(bi, &own)?;
-                    let all = dev.download_with_halo(bi)?;
-                    for (g, x) in bc.iter_mut().zip(&all) {
-                        g[i] = *x;
-                    }
-                }
-                Ok(())
+            b.arrays_on_rank(&t, rho.as_deref(), None, &mut |bc| {
+                halo_of_force(dev, src, nc, bc)
             })?
         } else {
             b.arrays(&t, rho.as_deref())

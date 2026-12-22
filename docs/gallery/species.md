@@ -1606,7 +1606,7 @@ Limitations:
 * **Bed turbulence assumed:** the inlet's turbulence intensity and length scale are a modelling choice that the result depends on.
 * **Steady RANS of a swinging plume:** judge the means, not one iteration.
 * **References with a global scheme:** EDC and PaSR run over `jones-lindstedt-4`, not GRI-Mech 3.0, and are not part of the check (35 and 48 minutes).
-* **Not on ranks:** chemistry and gravity do not run on ranks yet.
+* **Not on ranks:** chemistry does not run on ranks yet.
 
 ```sh
 target/release/foehn fuel surrogate examples/cases/fuel/surrogate_generic_rdf.toml --toml output/fuel/bed.toml
@@ -1772,7 +1772,7 @@ Limitations:
 * **Preset bed:** the bed surface is a black opening at a preset temperature (BFB-6a computes the bed).
 * **Not compared with a furnace:** no measured wall fluxes or exit temperature (D468).
 * **Steady RANS of a swinging plume:** judge the means over the iterations, not one iteration.
-* **Not on ranks:** chemistry, gravity and radiation do not run on ranks yet.
+* **Not on ranks:** chemistry and radiation do not run on ranks yet.
 
 ```sh
 target/release/foehn flow examples/cases/flow/furnace_staged_reacting.toml --set output.wall_csv=true --out output/furnace_edm

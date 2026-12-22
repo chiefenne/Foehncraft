@@ -695,7 +695,7 @@ cargo run --release -p foehncraft-flow --example ranks_scaling -- 200 100 50 10
 
 Not on ranks yet, refused with an error that names them: the ζ-f and
 elliptic-blending models, the curvature correction and the QCR, the MLP
-limiter and quadratic gradients, gravity, turning zones (MRF, sliding),
+limiter and quadratic gradients, turning zones (MRF, sliding),
 solid regions (conjugate heat transfer), a `[[schedule]]` and a level
 sweep. Restarts work on ranks (recipe 262). Monitors, probes and balances of a run on ranks come with
 the run on ranks itself (MPI step W7, recipe 279).
@@ -826,7 +826,7 @@ ranks with an error that names them: `[energy.acceleration]`,
 `[energy.cycle]`, `[energy.frozen_flow]`, a sweep over time steps
 (`verification.time_steps`), several fluids with a turbulence model, and
 everything `[run] ranks` refuses (recipe 234: turning zones, solid regions,
-gravity, ζ-f and elliptic blending, the curvature correction and the QCR,
+ζ-f and elliptic blending, the curvature correction and the QCR,
 sprays, immersed bodies, a `[[schedule]]`, a closed volume). A
 summary that would read the part of one rank (orthotropic solids, porous
 matrices, heat-flux periodic pairs) stops the run with an error rather
@@ -902,8 +902,8 @@ The MLP limiter (`limiter = "mlp"`, the default of species) works on ranks:
 each rank bounds the vertices of its own cells, and the ranks that share a
 vertex take the minimum and the maximum of their bounds. Refused on ranks:
 a closed volume (`thermodynamic_pressure = "closed-volume"`; its p₀ comes
-from the mass of the whole domain) and gravity, so buoyant variable-density
-flows wait for gravity on ranks. A transient run on a variable density in
+from the mass of the whole domain). Buoyant flows and two fluids run on ranks
+([recipe 472](multiphase.md#vof-ranks)). A transient run on a variable density in
 an open domain reports `RUN007` on one rank and on ranks alike (its mass
 check books no storage, a gap of stage 7c); the files still agree byte for
 byte.

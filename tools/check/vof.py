@@ -91,6 +91,11 @@ def main():
             ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--test", "flow", "--", "vof::"],
             frame.tests(15),
         )
+        step(
+            "ranks: the files of one rank",
+            ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--test", "flow2", "--", "volume_of_fluid", "buoyant_flow"],
+            frame.tests(5),
+        )
         for name, case, at, changes in (
             ("restart, periodic plumes (bdf2)", "vof_rayleigh_taylor", 60, ["time.steps=120"]),
             ("restart, evaporating layer", "vof_stefan", 60, ["time.steps=120"]),

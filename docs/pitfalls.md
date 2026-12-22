@@ -2387,3 +2387,9 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   its centroid with the shift, its gradient with the turn. α alone is
   right without either, and then only the normals and the curvature of
   the faces on the pair are wrong.
+- **On ranks, sum over the neighbours of a cell in the order of
+  `cell_faces`**, never by the local face number: a rank numbers its faces
+  another way, and the evaporated mass differed at 1e-15. Sums over all
+  cells (the volume, the latent heat, the clipped volume) go through
+  `ExactSum`, in one `add_slice` per field: value by value cost 4 % of the
+  run.

@@ -4703,6 +4703,36 @@ impl Scalars {
         out
     }
 
+    /// The latent heat of a volume-of-fluid case at the current temperature
+    /// over the cells of all ranks (W): the whole and per region (the
+    /// index of [`Scalars::energy_regions`]). Collective.
+    fn energy_phase_on(
+        &self,
+        dev: &mut dyn FlowDevice,
+        comm: &foehncraft_mesh::decompose::SharedComm,
+    ) -> Result<Option<(f64, Vec<f64>)>> {
+        let Some((e, phi)) = self
+            .fields
+            .iter()
+            .find_map(|f| f.energy.as_deref().map(|e| (e, f.phi)))
+        else {
+            return Ok(None);
+        };
+        let Some(rows) = e.phase_heat.as_ref() else {
+            return Ok(None);
+        };
+        let t = dev.download(phi)?;
+        let mut sums = vec![foehncraft_core::exact::ExactSum::default(); e.h.len().max(1)];
+        let mut all = foehncraft_core::exact::ExactSum::default();
+        for &(c, q, g) in rows {
+            let c = c as usize;
+            let x = q - g * t[c];
+            all.add(x);
+            sums[e.mat_cell.get(c).copied().unwrap_or(0) as usize].add(x);
+        }
+        Ok(Some((comm.sum_exact(&all), comm.sum_exact_many(&sums))))
+    }
+
     pub(crate) fn energy_phase_total(&self, t: &[f64]) -> Option<f64> {
         let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
         let rows = e.phase_heat.as_ref()?;
@@ -8564,6 +8594,11 @@ pub(crate) fn summaries_on(
         );
     }
     let mut data = sc.host_data(fl.dev.as_mut())?;
+    // the latent heat of a volume-of-fluid case, summed over the ranks
+    let phase = match on {
+        Some(o) => sc.energy_phase_on(fl.dev.as_mut(), &o.comm)?,
+        None => None,
+    };
     // the heat-flux pairs: Δ and the bulk values of the level fix
     let deltas = sc.periodic_bulk(fl.dev.as_mut(), fl.f.mass_flux)?;
     let energy_pairs = sc.energy_periodic_bulk(fl.dev.as_mut())?;
@@ -8947,7 +8982,11 @@ pub(crate) fn summaries_on(
                 out -= x;
             }
             // the latent heat of a volume-of-fluid case (MP2)
-            if let Some(x) = sc.energy_phase_total(&phi) {
+            let latent = match &phase {
+                Some((x, _)) => Some(*x),
+                None => sc.energy_phase_total(&phi),
+            };
+            if let Some(x) = latent {
                 bal.phase_change = Some(x);
                 largest = largest.max(x.abs());
                 out -= x;
@@ -9020,11 +9059,14 @@ pub(crate) fn summaries_on(
                 }
             }
             if !by_region.is_empty() {
-                let v = sc.energy_volume_by_region(&phi, by_region.len(), formation.as_deref());
+                let mut v = sc.energy_volume_by_region(&phi, by_region.len(), formation.as_deref());
+                if let Some((_, r)) = &phase {
+                    v.phase_change = Some(r.clone());
+                }
                 for (i, r) in by_region.iter_mut().enumerate() {
                     r.source = v.source[i];
                     r.radiation = v.radiation.as_ref().map(|x| x[i]);
-                    r.phase_change = v.phase_change.as_ref().map(|x| x[i]);
+                    r.phase_change = v.phase_change.as_ref().and_then(|x| x.get(i).copied());
                     r.spray = v.spray.as_ref().map(|x| x[i]);
                     r.reaction = v.reaction.as_ref().map(|x| x[i]);
                     r.storage = bal
