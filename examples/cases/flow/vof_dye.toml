@@ -82,7 +82,7 @@ max_cfl = 0.8
 max_time_step = 5.0e-4
 
 [output]
-fields_times = [0.0, 0.2, 0.4, 0.6, 0.8, 1.2]
+fields_times = [0.1, 0.2, 0.4, 0.6, 0.8, 1.2]
 
 [verification]
 require_convergence = false

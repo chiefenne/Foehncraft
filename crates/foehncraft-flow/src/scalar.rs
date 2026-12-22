@@ -1460,6 +1460,9 @@ pub struct Scalars {
     t_set: f64,
     /// The time terms of the last step solved (the heat storage of the
     /// balance, stage 7d6).
+    /// Two fluids by the volume of fluid: ρⁿ (Vⁿ/Vⁿ⁺¹) per cell, the storage
+    /// of the passive scalars in a time step ([`Scalars::set_storage`]).
+    storage: Option<Buf>,
     last_step: Option<StepTime>,
     /// The vertex stencil on the device, once a field uses
     /// `limiter = "mlp"` (one per mesh, shared by the fields); on a
@@ -1962,6 +1965,7 @@ impl Scalars {
             rho_area: (ni..nf).map(|f| rho * geo.normal_area(f).1).collect(),
             rho_volume: geo.cell_volume[..nc].iter().map(|v| rho * v).collect(),
             t_set: f64::NAN,
+            storage: None,
             last_step: None,
             vert,
             vert_side,
@@ -2394,7 +2398,7 @@ impl Scalars {
             // the energy equation: properties from the current T, the heat
             // capacity flux, the boundary coefficients and the heat source
             let mut conv = mass_flux;
-            let mut capacity = None;
+            let mut capacity = self.storage.filter(|_| f.energy.is_none());
             let frozen = f.energy.as_deref().and_then(|e| e.frozen);
             let robin_sp = f
                 .energy
@@ -4323,6 +4327,24 @@ impl Scalars {
         if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
             e.var_rho = v;
         }
+    }
+
+    /// The density of level n per cell as the storage of the passive scalars.
+    /// The rows take the convection relative to c_P, ρⁿ(cⁿ⁺¹ − cⁿ)V/Δt +
+    /// Σ ṁ_f (c_f − cⁿ⁺¹): with Σ ṁ_f = −(ρⁿ⁺¹ − ρⁿ)V/Δt that is the
+    /// conservative (ρⁿ⁺¹cⁿ⁺¹ − ρⁿcⁿ)V/Δt + Σ ṁ_f c_f.
+    pub(crate) fn set_storage(&mut self, dev: &mut dyn FlowDevice, rho: &[f64]) -> Result<()> {
+        let b = match self.storage {
+            Some(b) => b,
+            None => dev.alloc(rho.len())?,
+        };
+        self.storage = Some(b);
+        dev.upload(b, rho)
+    }
+
+    /// True with the energy equation among the fields.
+    pub fn has_energy(&self) -> bool {
+        self.fields.iter().any(|f| f.energy.is_some())
     }
 
     /// Sets the factor on ρ c_p per region (D213); it acts from the next

@@ -21,7 +21,7 @@ from matplotlib.collections import PolyCollection
 from tools.plot.colormaps import RAINBOW
 from tools.plot.vof_wave_maker import quads
 
-TIMES = [0.0, 0.2, 0.4, 0.6, 0.8, 1.2]  # s
+TIMES = [0.1, 0.2, 0.4, 0.6, 0.8, 1.2]  # s
 RHO = (998.2, 1.2)
 
 

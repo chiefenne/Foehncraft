@@ -5089,6 +5089,28 @@ impl Flow {
         let r = v.ratio_buf();
         self.dev.upload(r, &ratio)?;
         self.apply_vof(true, true)?;
+        if self.vof_carries_scalars() {
+            let conv = self.convecting_flux()?;
+            let v = self.vof.as_deref_mut().expect("vof");
+            let b = match v.m_moved {
+                Some(b) => b,
+                None => self.dev.alloc(self.disc.n_faces)?,
+            };
+            v.m_moved = Some(b);
+            self.dev.copy(conv, b)?;
+            let v = self.vof.as_deref().expect("vof");
+            let nc = self.disc.n_cells;
+            let old = v.old_levels().map(|o| match self.grid.as_deref() {
+                Some(g) => {
+                    let vol = &self.disc.cell_volume[..nc];
+                    g.old_densities(vol, [&o[0][..nc], &o[1][..nc]])[0].clone()
+                }
+                None => o[0].clone(),
+            });
+            if let (Some(rho), Some(sc)) = (old, self.scalars.as_mut()) {
+                sc.set_storage(self.dev.as_mut(), &rho)?;
+            }
+        }
         Ok(Some(r))
     }
 
@@ -5316,6 +5338,12 @@ impl Flow {
         Ok(())
     }
 
+    /// Two fluids with passive scalars alone: they move with the fluxes
+    /// that moved α ([`crate::vof::Vof::m_moved`]).
+    fn vof_carries_scalars(&self) -> bool {
+        self.vof.is_some() && self.scalars.as_ref().is_some_and(|s| !s.has_energy())
+    }
+
     /// The scalar solves with the turbulent coupling `coupling` (that of
     /// the flow's own turbulence model, or, in the energy view of a
     /// conjugate case, the fluid view's mapped onto the full mesh).
@@ -5338,7 +5366,14 @@ impl Flow {
             Vec::new()
         };
         let flows = self.periodic_mass_flow()?;
-        let conv = self.convecting_flux()?;
+        let moved = match (self.vof.as_deref(), step) {
+            (Some(v), Some(_)) if self.vof_carries_scalars() => v.m_moved,
+            _ => None,
+        };
+        let conv = match moved {
+            Some(b) => b,
+            None => self.convecting_flux()?,
+        };
         // the all-speed form (step 33): the source of the total energy
         if let Some((q, shock, capacity)) = self.total_energy_source(conv)?
             && let Some(sc) = self.scalars.as_mut()

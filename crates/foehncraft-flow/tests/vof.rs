@@ -1619,6 +1619,16 @@ fn scalars_go_with_the_two_fluids() {
             let lo = c.iter().copied().fold(f64::INFINITY, f64::min);
             let hi = c.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             eprintln!("{steps} {name}: total {total:.12e}, range {lo:e} {hi:e}, in air {air:.2e}");
+            let exact = if i == 0 { 4.0e5 } else { 8.0096e5 };
+            let (near, range) = if i == 0 { (1e-7, 0.02) } else { (1e-12, 1e-12) };
+            assert!(
+                (total / exact - 1.0).abs() < near,
+                "{name}: total {total:e}"
+            );
+            assert!(
+                lo > i as f64 - range && hi < 1.0 + range,
+                "{name}: {lo} to {hi}"
+            );
         }
     }
 }
@@ -1650,4 +1660,6 @@ fn dye_diffuses_in_the_water_alone() {
         }
     }
     eprintln!("dye: decay {decay:.3}, off by {worst:.2e}, in the air {air:.1e}");
+    assert!(worst < 3e-3, "dye is off by {worst}");
+    assert!(air < 1e-12, "dye in the air: {air:e}");
 }

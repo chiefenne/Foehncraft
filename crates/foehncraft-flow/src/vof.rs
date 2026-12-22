@@ -672,6 +672,11 @@ pub struct Vof {
     pub cf_vol: Buf,
     /// Scratch: ṁ_f/ρ_f.
     pub m_vol: Buf,
+    /// The mass fluxes that moved α from level n to n + 1: Σ ṁ_f of them
+    /// is −(ρⁿ⁺¹ − ρⁿ)V/Δt, so a passive scalar that moves with them keeps
+    /// its total Σ ρ V c. The fluxes after the pressure solve move the next
+    /// α.
+    pub m_moved: Option<Buf>,
     /// ρ per cell of the last mix (host).
     pub rho_cell: Vec<f64>,
     /// ρ per face of the last mix (host).
@@ -937,6 +942,7 @@ impl Vof {
             contact,
             cf_vol: face(dev)?,
             m_vol: face(dev)?,
+            m_moved: None,
             rho_cell: Vec::new(),
             rho_face: Vec::new(),
             alpha_host: alpha.to_vec(),
