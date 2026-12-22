@@ -1,0 +1,1 @@
+- **Colab notebook for coupled radiation.** `tools/notebooks/radiation_coupled_colab.ipynb` runs the GPU check of coupled radiation (`tools/check/gpu_radiation.py`) on a Google Colab GPU and downloads its tables and logs (recipe 447).
