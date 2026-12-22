@@ -19,7 +19,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 472 | [Run two fluids and buoyant flows on several ranks](#vof-ranks) |
 | 479 | [Move the walls of a two-fluid case: a piston, a wave maker, a shaken tank](#vof-moving-mesh) |
 | 480 | [Give a two-fluid case a turbulence model](#vof-turbulence) |
-| RRR | [Give a wall a contact angle: a drop that spreads or jumps off](#vof-contact-angle) |
+| 481 | [Give a wall a contact angle: a drop that spreads or jumps off](#vof-contact-angle) |
 
 ---
 
@@ -81,7 +81,7 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 - the coupled algorithm, rotating zones, sliding interfaces;
 - a periodic pair driven by a mass flow.
 
-Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe RRR](#vof-contact-angle).
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -726,7 +726,7 @@ It works with a phase change, on deforming meshes, on ranks and from a restart f
 ---
 
 <a id="vof-contact-angle"></a>
-## RRR. Give a wall a contact angle: a drop that spreads or jumps off
+## 481. Give a wall a contact angle: a drop that spreads or jumps off
 
 ```toml
 [vof]
