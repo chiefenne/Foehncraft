@@ -4881,14 +4881,21 @@ Gaps:
 - contract (bitwise): [`evaporating_volume_of_fluid_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): film boiling on 2 and 3 ranks: the rates that move off the interface across the cuts, heat.csv
 - contract (bitwise): [`volume_of_fluid_restart_on_ranks_continues_bit_identically`](../../crates/foehncraft-flow/tests/run_ranks.rs): film boiling written on 3 ranks goes on on 2 and on 1
 - contract (bitwise): [`vof_dam_break_3d`](../../examples/cases/flow/vof_dam_break_3d.toml): a column collapsing in the corner of a tank, 77 000 cells on 4 ranks (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-ranks))
+- exact: [`piston_lifts_a_water_column`](../../crates/foehncraft-flow/tests/vof.rs): a piston lifts water under air with 3 m/s2 on a squeezed mesh, BDF1 and BDF2: the water volume to 1e-12, the pressure on the piston and the velocity within 1 % (BDF2 4 %) (rhie_chow = transient)
+- consistency: [`accelerated_tank_is_the_tank_under_tilted_gravity`](../../crates/foehncraft-flow/tests/vof.rs): a tank that speeds up with 3 m/s2 against the tank at rest under tilted gravity: alpha to 1.2 % of what moved, the mean velocity of the water to 0.2 %
+- exact: [`phase_change_stefan_on_a_moving_mesh`](../../crates/foehncraft-flow/tests/vof.rs): the Stefan problem on a mesh that swings by four cells: the vapour layer within 2 % (measured 1.3 %; 2.9 % with a swing of ten cells)
+- contract (bitwise): [`moving_mesh_restart_continues_bitwise`](../../crates/foehncraft-flow/tests/vof.rs): a shaken tank stopped and continued, BDF1 and BDF2: the same bits
+- contract (bitwise): [`volume_of_fluid_on_a_deforming_mesh_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): the wave maker on 2 and 3 ranks
+- exact: [`vof_wave_maker`](../../examples/cases/flow/vof_wave_maker.toml): a solitary wave of a Goring piston: crest 0.0586 m against 0.06 m, speed 1.0 % below sqrt(g (h + H)), water volume to 7e-13 (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-wave-maker))
 - consistency: [`vof_rayleigh_taylor`](../../examples/cases/flow/vof_rayleigh_taylor.toml): plumes across a periodic pair, 3.5 s: the volume of the heavy fluid conserved to 1e-13 (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-rayleigh-taylor))
 
 Gaps:
 
 - the dam-break front runs 5 to 17 % ahead of the measurements on meshes a/16 and a/32 alike (the early part of the gap may be the lifting time of the experiment's gate); the measured points are read from the text of the paper and still to be checked against the scan
 - the static drop keeps spurious currents of 0.18 m/s (Ca ~ 3e-3) and a Laplace jump 8 % low: the curvature is from twice-smoothed alpha, no height functions yet
-- laminar only: no turbulence, scalars, sprays, immersed bodies, rotating zones, moving meshes, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)
+- laminar only: no turbulence, scalars, sprays, immersed bodies, rotating zones, sliding interfaces, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)
 - the GPU (PTX) entries are built but not yet run on a GPU
+- with the default solver.rhie_chow the cell velocity at the interface of a slug that is pushed lags behind the flux by 8 % (14 % on a squeezed mesh); 0.5 to 0.8 % with "transient"
 - two sheared layers of different viscosity converge a little slower than first order (one mean viscosity at the face of the interface); with nu dt/dx^2 far above 1 and a jump of the viscosity one outer iteration per step can diverge, because the transposed stress is explicit (three are stable)
 - the kinetic-energy balance (BAL003) is not adapted to the variable density of the mixture and may warn
 
