@@ -341,6 +341,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "foehncraft-sph"
+version = "2.2.0"
+dependencies = [
+ "foehncraft-core",
+ "foehncraft-kernels",
+ "foehncraft-mesh",
+ "rayon",
+ "schemars",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "foehncraft-structure"
 version = "2.2.0"
 dependencies = [
@@ -366,6 +380,7 @@ dependencies = [
  "foehncraft-parallel",
  "foehncraft-particles",
  "foehncraft-radiation",
+ "foehncraft-sph",
  "foehncraft-structure",
  "rayon",
  "schemars",

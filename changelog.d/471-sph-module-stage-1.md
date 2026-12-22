@@ -1,0 +1,1 @@
+- **Liquids as particles, without a mesh.** Smoothed particle hydrodynamics in 2D and 3D on the CPU: `sph.run` runs a liquid with a free surface against walls that stand, slide or turn and reports their force and torque, `sph.fill` builds the particles at the start; particle files for MurmelCraft and ParaView (step 40 stage S1, gallery and recipe 471).

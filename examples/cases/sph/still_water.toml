@@ -1,0 +1,27 @@
+# Water at rest in a tank, 1 m wide and filled to 0.5 m (2D): it stays at
+# rest, with the hydrostatic pressure (step 40, docs/requirements/step40-sph.md).
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.02
+gravity = [0.0, -9.81, 0.0]
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+
+[[fill]]
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [1.0, 0.5, 0.0]
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, 0.0, 0.0]
+upper = [1.0, 1.0, 0.0]
+
+[time]
+end = 1.0

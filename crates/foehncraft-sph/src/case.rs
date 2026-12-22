@@ -1,0 +1,378 @@
+//! The SPH case file (TOML).
+
+use crate::shape::ShapeSpec;
+use crate::{Error, codes};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// Version of the case format.
+pub const CASE_FORMAT: &str = "sph-0.1";
+
+/// An SPH case.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Case {
+    /// Format of the file: `sph-0.1`.
+    pub case_format: String,
+    /// The method.
+    pub sph: Sph,
+    /// The liquid.
+    pub fluid: Fluid,
+    /// Where the liquid is at the start.
+    pub fill: Vec<Fill>,
+    /// The walls.
+    #[serde(default)]
+    pub wall: Vec<Wall>,
+    /// The time.
+    pub time: Time,
+    /// The files.
+    #[serde(default)]
+    pub output: Output,
+    /// Folder of the case file.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub base: PathBuf,
+}
+
+/// `[sph]`: the method.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Sph {
+    /// Name of the case (default: the file name).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// 2 (x and y) or 3.
+    pub dimension: usize,
+    /// Spacing of the particles Δx (m).
+    pub spacing: f64,
+    /// Smoothing length over the spacing, h/Δx; the kernel ends at 2h.
+    #[serde(default = "smoothing")]
+    pub smoothing: f64,
+    /// `riemann` or `delta`.
+    #[serde(default)]
+    pub stabilisation: StabilisationSpec,
+    /// Coefficient δ of the density diffusion (`delta`).
+    #[serde(default = "delta")]
+    pub delta: f64,
+    /// Coefficient α of the artificial viscosity (`delta`).
+    #[serde(default = "alpha")]
+    pub alpha: f64,
+    /// Limiter constant η of the Riemann dissipation (`riemann`).
+    #[serde(default = "limiter")]
+    pub limiter: f64,
+    /// Particle shifting inside the liquid.
+    #[serde(default = "yes")]
+    pub shifting: bool,
+    /// The particles at the start: `lattice` or `packed`.
+    #[serde(default)]
+    pub start: StartSpec,
+    /// `f64` or `f32` pair sums (positions, velocities and densities are
+    /// always f64).
+    #[serde(default)]
+    pub precision: Precision,
+    /// Largest speed expected in the run (m/s); the speed of sound is ten
+    /// times that. Default: 2 √(g H) with H the height of the liquid, or
+    /// the speed of the walls.
+    #[serde(default)]
+    pub max_speed: Option<f64>,
+    /// Lower and upper corner of the space the liquid may reach (m);
+    /// particles that leave it are removed and counted. Default: the
+    /// containers, or without one the liquid and the walls with a margin of
+    /// their own size.
+    #[serde(default)]
+    pub domain: Option<[[f64; 3]; 2]>,
+    /// `slip` or `no-slip` walls.
+    #[serde(default)]
+    pub walls: WallSpec,
+    /// Gravity (m/s²).
+    #[serde(default)]
+    pub gravity: [f64; 3],
+}
+
+fn smoothing() -> f64 {
+    1.3
+}
+fn delta() -> f64 {
+    0.1
+}
+fn alpha() -> f64 {
+    0.02
+}
+fn limiter() -> f64 {
+    3.0
+}
+fn yes() -> bool {
+    true
+}
+
+/// The stabilisation of the pair sums.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum StabilisationSpec {
+    /// A linear Riemann problem per pair with a dissipation limiter.
+    #[default]
+    Riemann,
+    /// Density diffusion and artificial viscosity.
+    Delta,
+}
+
+/// How the particles are placed at the start.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum StartSpec {
+    /// On a cubic lattice (exact for boxes on the lattice).
+    #[default]
+    Lattice,
+    /// The lattice relaxed onto the shapes.
+    Packed,
+}
+
+/// Precision of the pair sums.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Precision {
+    /// 64 bits.
+    F64,
+    /// 32 bits (the state of the particles stays in 64 bits).
+    #[default]
+    F32,
+}
+
+/// The friction of the walls.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WallSpec {
+    /// The liquid slides along the wall.
+    #[default]
+    Slip,
+    /// The liquid moves with the wall.
+    NoSlip,
+}
+
+/// `[fluid]`: the liquid.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Fluid {
+    /// Density (kg/m³).
+    pub density: f64,
+    /// Dynamic viscosity (Pa s).
+    #[serde(default)]
+    pub viscosity: f64,
+}
+
+/// `[[fill]]`: a shape full of liquid (less the walls).
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct Fill {
+    /// The shape.
+    #[serde(flatten)]
+    pub shape: ShapeSpec,
+    /// Velocity at the start (m/s).
+    #[serde(default)]
+    pub velocity: [f64; 3],
+}
+
+/// The side of a wall's surface that is solid.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Solid {
+    /// A body in the liquid.
+    #[default]
+    Inside,
+    /// A container around the liquid.
+    Outside,
+}
+
+/// `[[wall]]`: a wall, at rest or in rigid motion.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct Wall {
+    /// Name.
+    pub name: String,
+    /// The shape.
+    #[serde(flatten)]
+    pub shape: ShapeSpec,
+    /// Which side is solid.
+    #[serde(default)]
+    pub solid: Solid,
+    /// Velocity (m/s).
+    #[serde(default)]
+    pub velocity: [f64; 3],
+    /// Angular velocity about `pivot` (rad/s).
+    #[serde(default)]
+    pub omega: [f64; 3],
+    /// Point on the axis of the rotation at the start, and reference point
+    /// of the torque (m).
+    #[serde(default)]
+    pub pivot: [f64; 3],
+}
+
+/// `[time]`.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Time {
+    /// End of the run (s).
+    pub end: f64,
+    /// Acoustic Courant number (c₀ + |v|) Δt/h.
+    #[serde(default = "courant")]
+    pub courant: f64,
+}
+
+fn courant() -> f64 {
+    0.6
+}
+
+/// `[output]`.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Output {
+    /// Time between particle files (s); 0 for the first and the last only.
+    #[serde(default)]
+    pub particles_every: f64,
+    /// Time between rows of `sph.csv` (s); 0 for a hundredth of the run.
+    #[serde(default)]
+    pub monitor_every: f64,
+    /// Wall particles in the particle files too.
+    #[serde(default = "yes")]
+    pub walls: bool,
+}
+
+impl Default for Output {
+    fn default() -> Self {
+        Self {
+            particles_every: 0.0,
+            monitor_every: 0.0,
+            walls: true,
+        }
+    }
+}
+
+/// Refuses unknown keys of `[[fill]]` and `[[wall]]` (serde cannot, in a
+/// table with a flattened shape).
+fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
+    for (name, own) in [
+        ("fill", &["velocity"][..]),
+        ("wall", &["name", "solid", "velocity", "omega", "pivot"][..]),
+    ] {
+        let Some(toml::Value::Array(list)) = t.get(name) else {
+            continue;
+        };
+        for entry in list.iter().filter_map(toml::Value::as_table) {
+            let shape: &[&str] = match entry.get("shape").and_then(toml::Value::as_str) {
+                Some("box") => &["lower", "upper"],
+                Some("sphere") => &["center", "radius"],
+                Some("cylinder") => &["center", "axis", "radius", "length"],
+                _ => &["file", "scale"],
+            };
+            for k in entry.keys() {
+                let k = k.as_str();
+                if k != "shape" && !own.contains(&k) && !shape.contains(&k) {
+                    return Err(Error::new(
+                        codes::CASE,
+                        format!(
+                            "unknown key `{k}` in `[[{name}]]`; it takes {}",
+                            [own, shape].concat().join(", ")
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+impl Case {
+    /// Reads and checks a case from its text; `base` is the folder of the
+    /// file, for the STL files.
+    pub fn from_toml(text: &str, base: &Path) -> Result<Self, Error> {
+        let broken = |e: toml::de::Error| Error::new(codes::CASE, e.to_string());
+        let mut c: Self = toml::from_str(text).map_err(broken)?;
+        unknown_keys(&toml::from_str(text).map_err(broken)?)?;
+        c.base = base.to_path_buf();
+        c.check()?;
+        Ok(c)
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        let bad = |m: &str| Err(Error::new(codes::CASE, m));
+        let pos = |v: f64| v.is_finite() && v > 0.0;
+        let not_neg = |v: f64| v.is_finite() && v >= 0.0;
+        let fin = |v: &[f64; 3]| v.iter().all(|x| x.is_finite());
+        let s = &self.sph;
+        if self.case_format != CASE_FORMAT {
+            return bad(&format!(
+                "`case_format` is \"{}\", this version reads \"{CASE_FORMAT}\"",
+                self.case_format
+            ));
+        }
+        if s.dimension != 2 && s.dimension != 3 {
+            return bad("`sph.dimension` is 2 or 3");
+        }
+        if !pos(s.spacing) {
+            return bad("`sph.spacing` must be positive");
+        }
+        if !(1.0..=2.0).contains(&s.smoothing) {
+            return bad("`sph.smoothing` must lie between 1 and 2");
+        }
+        if !not_neg(s.delta) || !not_neg(s.alpha) || !not_neg(s.limiter) {
+            return bad("`sph.delta`, `sph.alpha` and `sph.limiter` must not be negative");
+        }
+        if s.max_speed.is_some_and(|v| !pos(v)) {
+            return bad("`sph.max_speed` must be positive");
+        }
+        if let Some([lo, hi]) = &s.domain
+            && (!fin(lo) || !fin(hi) || (0..s.dimension).any(|d| lo[d] >= hi[d]))
+        {
+            return bad("`sph.domain` needs its lower corner below its upper corner");
+        }
+        if !fin(&s.gravity) {
+            return bad("`sph.gravity` must be finite");
+        }
+        if !pos(self.fluid.density) || !not_neg(self.fluid.viscosity) {
+            return bad("the liquid needs a positive `density` and a `viscosity` of at least 0");
+        }
+        if self.fill.is_empty() {
+            return bad("no `[[fill]]`: the case has no liquid");
+        }
+        if !pos(self.time.end) || !(pos(self.time.courant) && self.time.courant <= 1.0) {
+            return bad("`time.end` must be positive and `time.courant` in (0, 1]");
+        }
+        if !not_neg(self.output.particles_every) || !not_neg(self.output.monitor_every) {
+            return bad("the output intervals must not be negative");
+        }
+        for f in &self.fill {
+            if !fin(&f.velocity) {
+                return bad("the `velocity` of a `[[fill]]` must be finite");
+            }
+        }
+        for (k, w) in self.wall.iter().enumerate() {
+            if !fin(&w.velocity) || !fin(&w.omega) || !fin(&w.pivot) {
+                return bad(&format!("wall `{}`: the motion must be finite", w.name));
+            }
+            if self.wall[..k].iter().any(|o| o.name == w.name) {
+                return bad(&format!("two walls are named `{}`", w.name));
+            }
+            let planar = s.dimension == 2;
+            if planar && (w.velocity[2] != 0.0 || w.omega[0] != 0.0 || w.omega[1] != 0.0) {
+                return bad(&format!("wall `{}`: a 2D wall moves in the plane", w.name));
+            }
+        }
+        if s.dimension == 2
+            && (s.gravity[2] != 0.0 || self.fill.iter().any(|f| f.velocity[2] != 0.0))
+        {
+            return bad("a 2D case has no z component of gravity or velocity");
+        }
+        Ok(())
+    }
+
+    /// The STL files of the case.
+    pub fn files(&self) -> Vec<PathBuf> {
+        let shapes = self.fill.iter().map(|f| &f.shape);
+        shapes
+            .chain(self.wall.iter().map(|w| &w.shape))
+            .filter_map(|s| match s {
+                ShapeSpec::Stl { file, .. } => Some(self.base.join(file)),
+                _ => None,
+            })
+            .collect()
+    }
+}

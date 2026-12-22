@@ -3100,6 +3100,23 @@
    "range": {}
   },
   {
+   "id": "sph.liquid",
+   "title": "Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stage S1)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "CPU only; the kernels are written for one source with the GPU, not run on one yet (stage S2)",
+    "the wall torque is 1 to 9 % low and the velocity up to 0.03 m/s of 0.5 m/s low in the rotating cylinders (corrected gradients: stage S3)",
+    "the 3D column on a block is not compared with the measured pressures and forces yet; a wall feels no suction",
+    "at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 40 to 110 of 82 350 particles, down to -53 000 Pa and up to +55 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there",
+    "the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm",
+    "one spacing for the whole case, no surface tension, no air, no turbulence model, no restart"
+   ],
+   "range": {}
+  },
+  {
    "id": "structure.beams",
    "title": "Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)",
    "grade": "partial",

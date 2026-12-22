@@ -1,0 +1,91 @@
+# Step 40: smoothed particle hydrodynamics (L56, D500 to D505)
+
+Status: maintainer go of 2026-12-22 ("add an SPH module with the current
+best models but extendable"; "a full SPH and one coupled to finite
+volumes"; "CPU and GPU speed are key goals"). **Stage S1 (CPU) implemented
+2026-12-22**, [gallery 471](../gallery/particles.md#sph-splashing). The
+stages below follow in this order; the finite-volume solver stays the core
+of Foehncraft, the particles are for liquids that splash, break up and meet
+moving parts (sloshing tanks, gear oil, wading), where a mesh is a burden.
+
+## Method
+
+Weakly compressible SPH with p = c₀² (ρ − ρ₀), c₀ ten times the largest
+speed, the Wendland C2 kernel with h = 1.3 Δx, one pair sum for the
+acceleration and one for the density rate in each step.
+
+| Part | Choice | Source |
+|---|---|---|
+| Stabilisation | `riemann` (default): a linear Riemann problem per pair with the dissipation limiter η = 3; `delta`: density diffusion δ = 0.1 and artificial viscosity α = 0.02 | Zhang, Hu & Adams 2017; Molteni & Colagrossi 2009, Antuono et al. 2010 |
+| Density diffusion | without its hydrostatic part, so that water at rest stays at rest | Fourtakas et al. 2019 |
+| Tension | pairs under tension change the sign of the own pressure inside the liquid | Sun et al. 2018 |
+| Shifting | inside the liquid only; the velocity field is carried against the shift (the particle samples the field), the density is not | Lind et al. 2012; Sun et al. 2017 |
+| Free surface | div r < 0.75 d; no tension there, and a drop on its own has no pressure | Lee et al. 2008 |
+| Viscosity | the pair force acts along the pair (angular momentum is kept) | Monaghan & Gingold 1983 |
+| Walls | layers of wall particles with the normal and depth of the surface; one-sided Riemann problem along the normal; no-slip by the linear profile through the wall | Zhang, Hu & Adams 2017; Morris et al. 1997 |
+| Time | position Verlet, two pair sums per step, (c₀ + v) Δt / h = 0.6 | Zhang, Rezavand & Hu 2020 |
+| Start | `lattice`, or `packed`: relaxed on the signed distance of the shapes, liquid and walls together | Zhu et al. 2021; Yu, Zhu & Hu 2022; Neher et al. 2025 |
+
+## Decisions
+
+- **D500** Own crate `foehncraft-sph` on the pair kernels of
+  `foehncraft-kernels` (one source for CPU and GPU), a case format of its
+  own (`sph-0.1`), run by `sph.run` and `sph.fill`.
+- **D501** Weakly compressible with an explicit step, not a pressure solve:
+  local pair sums suit CPUs and GPUs best. `riemann` is the default because
+  it has no tuned coefficient per case; `delta` is the second model behind
+  the same interface.
+- **D502** The pair sums run in 32 bits by default (`precision = "f64"`
+  is the other choice), on offsets from the centre of the search cell; the
+  positions, velocities and densities stay in 64 bits. The still water, the
+  cylinders and the dam break agree in both. Rule R10 (no `f32` in kernels)
+  has an exception for `sph.rs`.
+- **D503** Particle start: the packing on the signed distance is the state
+  of the art of the SPH field, and the blue-noise sampling of computer
+  graphics (Jiang et al. 2015) relaxes the same kernel sum. No outside code
+  is used. The lattice stays the default (see Findings).
+- **D504** Particle files: VTKHDF points `sph/particles_<step>.vtkhdf`
+  (format `foehncraft.particles` 1) listed in `series.json` under
+  `particles`; MurmelCraft reads them.
+- **D505** The same bits for any number of threads and any output schedule.
+
+## Stages
+
+| Stage | Content | Checks | Model for the work |
+|---|---|---|---|
+| S1 | CPU solver, start, tools, particle files | still water, dam break (Martin & Moyce 1952), rotating cylinders | Opus |
+| S2 | the same kernels on NVIDIA and AMD GPUs, state on the device | CPU against GPU, particle steps per second | Opus |
+| S3 | corrected gradients for wall torque and viscous stress, restart | rotating cylinders within 2 %, a wall jet | Opus |
+| S4 | adaptive spacing and a wall model | a gear in an oil bath against measured torque | Opus |
+| S5 | two-way coupling with the finite volumes | a drop through the interface, sloshing with air | Opus, highest effort |
+
+No stage has a time estimate yet; S5 is the least certain.
+
+## Findings of S1
+
+- Letting the shift change the density keeps the mass of a closed gap but
+  fills a free-surface flow with pressure noise; without it the pressure of
+  a closed gap creeps up by a constant (about 3 % of ρ₀c₀² in the
+  rotating cylinders), which does no harm to the flow.
+- The viscous force along the velocity difference (Morris) lost a third of
+  the torque of the inner cylinder; the force along the pair keeps it.
+- The packed start follows round walls, the lattice cuts them in steps. In
+  the rotating cylinders the wall torque is 1 to 9 % low with the packed
+  start and up to 7 % high with the lattice: packing gives the better shape,
+  no clear gain in this torque.
+- The 3D column on a block stopped at 0.44 s: a particle under tension
+  felt the sum form of the pressure from the wall and the difference form
+  from the liquid, which pulled it into the wall and along it. The wall
+  now takes the difference form too, and the run goes through; a wall
+  therefore feels no suction.
+- A drop that broke off kept the pressure it had in the liquid; the free
+  surface now carries no tension and a drop on its own no pressure. This
+  alone did not cure the run above.
+- After a hard impact on a coarse spacing (0.04 m in the 3D column) single
+  particles lay up to 0.4 Δx inside a wall.
+- At the vertical edges of the block the liquid should separate and air
+  come in; without air it holds on under tension, and 40 to 110 of 82 350
+  particles show pressures far from their neighbours. To solve with the
+  pressure comparison of the 3D column.
+- Half the time of the 3D column went into the neighbour lists. Cells out
+  of reach are now skipped and the buffers kept.

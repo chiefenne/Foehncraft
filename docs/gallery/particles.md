@@ -1,0 +1,60 @@
+# Particles without a mesh
+
+Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed particle hydrodynamics (SPH, L56, [step 40](../requirements/step40-sph.md), crate `foehncraft-sph`). There is no mesh to make: the liquid is filled into shapes, and the particles splash, break up and meet walls that move.
+
+| # | Example | Stage | Feature |
+|---|---|---|---|
+| 471 | [Liquids that splash: a collapsing column, a drum with three bars, water on a block](#sph-splashing) | S1 | `sph.run`, `sph.fill`, `[[fill]]`, `[[wall]]`, `omega`, `start = "packed"` |
+
+---
+
+<a id="sph-splashing"></a>
+## 471. Liquids that splash: a collapsing column, a drum with three bars, water on a block
+
+<img src="../figures/gallery/sph_drum_with_bars.png" alt="Three round bars on a circle turn in a drum half full of oil, at six times in one second, coloured by the speed of the oil: the bars dive into the still oil, drag a fast wake behind them, open an air pocket and throw drops against the wall" width="800" height="547">
+
+**Three bars in a drum of oil.** `examples/cases/sph/drum_with_bars.toml`:
+a drum of 0.2 m, half full of oil (870 kg/m³, 0.03 Pa s); a hub and three
+bars turn at 12 rad/s. The 4 738 particles start packed onto the round
+walls. The oil sticks to the walls, tears behind the bars and falls back.
+`sph.csv` holds the force and the torque on the drum, the hub and each bar.
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn call sph.run --input examples/cases/tools/sph_drum_with_bars.json
+python3 -m tools.plot.sph drum drum.png output/sph_drum_with_bars
+```
+
+There is no measurement of this case; the two cases below check the method.
+
+<img src="../figures/gallery/sph_water_column.png" alt="Left: a water column collapses in a tank at four times, coloured by the pressure; it runs along the floor, hits the wall on the right and climbs it. Right: the front of the water against time runs parallel to and somewhat ahead of the points measured by Martin and Moyce" width="800" height="630">
+
+**A collapsing column, against Martin & Moyce (1952).**
+`water_column.toml`, 57.15 mm wide and twice as high, 6 498 particles of
+1 mm. The pressure is smooth, also in the corner where the water hits the
+wall. The front runs 7 to 21 % ahead of the measurement (the
+volume-of-fluid solver: 5 to 17 %, [gallery 317](multiphase.md#vof-dam-break));
+the runs know nothing of the friction of the dry floor and of the time the
+diaphragm took to open. After 0.6 s 97 % of the energy is left.
+
+<img src="../figures/gallery/sph_rotating_cylinders.png" alt="Oil between a standing outer and a turning inner cylinder: the speed falls in rings from the inner to the outer wall; the velocity of the particles lies a little below the exact curve; the torques of both walls settle just below the exact value" width="800" height="246">
+
+**Rotating cylinders, against the exact solution.**
+`rotating_cylinders.toml`, 25 particles across the gap. From 1.2 s on the
+torque of the outer wall is 1 % and that of the inner wall 6 % below the
+exact 4πμΩ r₁² r₂² / (r₂² − r₁²) = 0.419 N m per metre. The velocity lies up
+to 0.03 m/s below the exact profile (wall speed 0.5 m/s). Corrected
+gradients (stage S3) are to close this gap.
+
+<img src="../figures/gallery/sph_column_on_block.png" alt="A 3D water column runs along a tank onto a small block at four times, coloured by the speed: the front reaches the block at 4 metres per second, water shoots up and around it, and drops fall back onto the water behind it" width="800" height="529">
+
+**Water on a block, in 3D.** `column_on_block.toml`: the tank of Kleefsman
+et al. (2005) with 0.55 m of water and a block, 82 350 particles of 2 cm,
+1.2 s in 3 844 steps. No particle is lost. The pressures and forces
+measured on the block are not compared yet.
+
+**Speed.** On four cores of a cloud machine (2.1 GHz) the whole 3D run above
+does 1.4 million particle steps per second (4 minutes), the 2D cases 2.1 to
+2.6 million. A calm flow, whose neighbour lists last longer, is faster: 2.4
+million at the start of a run with 384 000 particles (1.5 million with
+64-bit pair sums), four times that of one core. The GPU is the next stage.

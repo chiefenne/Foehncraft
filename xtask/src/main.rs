@@ -54,6 +54,12 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("foehncraft-circuits", &["foehncraft-kernels"]),
     // The optimisers (step 30, D386): MMA and GCMMA, no dependency on the solver.
     ("foehncraft-opt", &[]),
+    // Smoothed particle hydrodynamics (step 40, L56): the pair kernels, and
+    // the surfaces and the point files of the mesh crate.
+    (
+        "foehncraft-sph",
+        &["foehncraft-core", "foehncraft-kernels", "foehncraft-mesh"],
+    ),
     // The Lagrangian parcels (L12): the parcel kernel and the tracker on the
     // mesh locator; the gas enters through a trait, so no `foehncraft-fv`.
     (
@@ -116,6 +122,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "foehncraft-bench",
             "foehncraft-structure",
             "foehncraft-circuits",
+            "foehncraft-sph",
             // the spray configuration for the device tools (D346)
             "foehncraft-particles",
             // the line-by-line reference of gas radiation (RA3)

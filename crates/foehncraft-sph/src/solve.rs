@@ -1,0 +1,1190 @@
+//! The time steps of a stand-alone SPH run on the CPU threads.
+//!
+//! One step (position Verlet, Zhang, Rezavand & Hu 2020, J. Comput. Phys.
+//! 404) goes half a step with position and density, computes the
+//! acceleration there, moves the velocity over the whole step and the
+//! position over its second half, and computes the density rate with the new
+//! velocity: two passes over the neighbour list and one update of the
+//! offsets per step.
+//!
+//! The list holds the neighbours up to the kernel support plus a skin and
+//! is kept until a particle has moved half the skin.
+
+use crate::case::{Case, Precision, StabilisationSpec, WallSpec};
+use crate::fill::{self, Kernel, Quality, Start};
+use crate::grid::Grid;
+use crate::shape::norm;
+use crate::{Error, codes};
+use foehncraft_core::Real;
+use foehncraft_kernels::sph::{self, PairReal, Params, View};
+use rayon::prelude::*;
+use serde::Serialize;
+use std::time::Instant;
+
+/// Skin of the neighbour list over the smoothing length.
+const SKIN: f64 = 0.4;
+/// Particles per task.
+const GRAIN: usize = 512;
+
+/// Force and torque of the liquid on a wall.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Load {
+    /// Force (N; per metre of depth in 2D).
+    pub force: [f64; 3],
+    /// Torque about the pivot of the wall (N m).
+    pub torque: [f64; 3],
+}
+
+/// What a run reports at a time.
+#[derive(Debug, Clone, Serialize)]
+pub struct Monitor {
+    /// Step.
+    pub step: usize,
+    /// Time (s).
+    pub time: f64,
+    /// Time step (s).
+    pub dt: f64,
+    /// Liquid particles.
+    pub particles: usize,
+    /// Kinetic energy (J).
+    pub kinetic: f64,
+    /// Potential energy of gravity about the origin (J).
+    pub potential: f64,
+    /// Largest speed (m/s).
+    pub max_speed: f64,
+    /// Lowest position of a liquid particle, each direction (m).
+    pub lower: [f64; 3],
+    /// Highest position of a liquid particle, each direction (m).
+    pub upper: [f64; 3],
+    /// Loads on the walls, in case order.
+    pub loads: Vec<Load>,
+}
+
+/// The particles at a time.
+#[derive(Debug, Clone)]
+pub struct Frame {
+    /// Step.
+    pub step: usize,
+    /// Time (s).
+    pub time: f64,
+    /// Positions, the liquid first, then the walls.
+    pub x: Vec<[f64; 3]>,
+    /// Velocities.
+    pub v: Vec<[f64; 3]>,
+    /// Pressures (Pa; 0 at walls).
+    pub p: Vec<f64>,
+    /// Densities (kg/m³; the reference density at walls).
+    pub rho: Vec<f64>,
+    /// 1 at the free surface.
+    pub surface: Vec<bool>,
+    /// Number of a particle at the start.
+    pub id: Vec<u32>,
+    /// Wall index of the wall particles.
+    pub wall: Vec<u32>,
+    /// Number of liquid particles.
+    pub liquid: usize,
+}
+
+impl Frame {
+    /// The particles of a start, with the walls.
+    pub fn of(s: &Start, c: &Case) -> Self {
+        let (n, all) = (s.x.len(), s.x.len() + s.walls.len());
+        let mut wall = vec![0; n];
+        wall.extend(s.walls.iter().map(|w| w.wall));
+        let mut v = s.v.clone();
+        v.resize(all, [0.0; 3]);
+        Self {
+            step: 0,
+            time: 0.0,
+            x: s.x
+                .iter()
+                .copied()
+                .chain(s.walls.iter().map(|w| w.x))
+                .collect(),
+            v,
+            p: vec![0.0; all],
+            rho: vec![c.fluid.density; all],
+            surface: vec![false; all],
+            id: (0..all as u32).collect(),
+            wall,
+            liquid: n,
+        }
+    }
+}
+
+/// Seconds spent in the parts of a run.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct Timings {
+    /// The start.
+    pub start: f64,
+    /// Neighbour lists.
+    pub lists: f64,
+    /// Pair sums.
+    pub pairs: f64,
+    /// The rest of the steps.
+    pub update: f64,
+}
+
+/// The numbers of a finished run.
+#[derive(Debug, Clone, Serialize)]
+pub struct Summary {
+    /// Steps.
+    pub steps: usize,
+    /// Time (s).
+    pub time: f64,
+    /// Liquid particles at the start.
+    pub particles: usize,
+    /// Wall particles.
+    pub wall_particles: usize,
+    /// Particles that left the domain.
+    pub lost: usize,
+    /// Neighbour lists built.
+    pub lists: usize,
+    /// Speed of sound (m/s).
+    pub sound_speed: f64,
+    /// Quality of the start.
+    pub quality: Quality,
+    /// Mean number of list entries of a particle (the last list).
+    pub neighbours: f64,
+    /// Wall-clock seconds.
+    pub seconds: Timings,
+    /// Liquid particles times steps per second of the steps.
+    pub particle_steps_per_second: f64,
+}
+
+/// The liquid.
+#[derive(Default)]
+struct Liquid {
+    x: Vec<[f64; 3]>,
+    v: Vec<[f64; 3]>,
+    rho: Vec<f64>,
+    rate: Vec<f64>,
+    /// Velocity of the shifting.
+    drift: Vec<[f64; 3]>,
+    surface: Vec<bool>,
+    /// Without enough neighbours to be a liquid: a drop on its own.
+    alone: Vec<bool>,
+    id: Vec<u32>,
+    centre: Vec<[f64; 3]>,
+    cell: Vec<u32>,
+}
+
+/// The walls: the particles at rest and as they stand.
+#[derive(Default)]
+struct Walls {
+    x0: Vec<[f64; 3]>,
+    n0: Vec<[f64; 3]>,
+    depth: Vec<f64>,
+    wall: Vec<u32>,
+    x: Vec<[f64; 3]>,
+    centre: Vec<[f64; 3]>,
+    start: Vec<u32>,
+}
+
+/// The arrays of the pair sums in their precision.
+#[derive(Default)]
+struct Pack<R> {
+    x: Vec<[R; 4]>,
+    v: Vec<[R; 4]>,
+    wx: Vec<[R; 4]>,
+    wv: Vec<[R; 4]>,
+    wn: Vec<[R; 4]>,
+    wa: Vec<[R; 4]>,
+}
+
+/// The rigid motion of a wall.
+#[derive(Debug, Clone, Copy)]
+struct Motion {
+    velocity: [f64; 3],
+    omega: [f64; 3],
+    pivot: [f64; 3],
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// `a` turned about the unit axis `e` by the angle with cosine `c` and sine
+/// `s` (Rodrigues).
+fn turn(a: [f64; 3], e: [f64; 3], (s, c): (f64, f64)) -> [f64; 3] {
+    let k = cross(e, a);
+    let d = dot(e, a) * (1.0 - c);
+    [
+        a[0] * c + k[0] * s + e[0] * d,
+        a[1] * c + k[1] * s + e[1] * d,
+        a[2] * c + k[2] * s + e[2] * d,
+    ]
+}
+
+impl Motion {
+    fn moves(&self) -> bool {
+        self.velocity != [0.0; 3] || self.omega != [0.0; 3]
+    }
+
+    /// The pivot at a time.
+    fn pivot_at(&self, t: f64) -> [f64; 3] {
+        let mut p = self.pivot;
+        for d in 0..3 {
+            p[d] += self.velocity[d] * t;
+        }
+        p
+    }
+
+    /// Axis, sine and cosine of the turn at a time.
+    fn angle(&self, t: f64) -> ([f64; 3], (f64, f64)) {
+        let w = norm(self.omega);
+        if w == 0.0 {
+            return ([0.0, 0.0, 1.0], (0.0, 1.0));
+        }
+        let a = w * t;
+        let (s, c) = (foehncraft_core::math::sin(a), foehncraft_core::math::cos(a));
+        (self.omega.map(|v| v / w), (s, c))
+    }
+}
+
+/// A run in the precision `R` of its pair sums.
+pub struct Solver<R> {
+    liquid: Liquid,
+    walls: Walls,
+    motions: Vec<Motion>,
+    pack: Pack<R>,
+    ptr: Vec<u32>,
+    list: Vec<u32>,
+    /// The lists as the tasks write them.
+    parts: Vec<ListPart>,
+    shift: [[R; 4]; 27],
+    params: Params<R>,
+    grid: Grid,
+    dim: usize,
+    mass: f64,
+    volume: f64,
+    rho0: f64,
+    c0: f64,
+    mu: f64,
+    kernel: Kernel,
+    gravity: [f64; 3],
+    courant: f64,
+    shifting: bool,
+    riemann: bool,
+    /// Positions at the last list, and the step of its time.
+    listed: Vec<[f64; 3]>,
+    listed_at: f64,
+    spacing: f64,
+    max_speed: f64,
+    max_accel: f64,
+    max_drift: f64,
+    wall_speed: f64,
+    stale: bool,
+    time: f64,
+    step: usize,
+    lost: usize,
+    built: usize,
+    seconds: Timings,
+}
+
+/// Sum over `n` items in fixed chunks, the same for any thread count.
+fn total(n: usize, f: impl Fn(usize) -> f64 + Sync) -> f64 {
+    let parts: Vec<f64> = (0..n.div_ceil(4096))
+        .into_par_iter()
+        .map(|k| (k * 4096..((k + 1) * 4096).min(n)).map(&f).sum())
+        .collect();
+    parts.iter().sum()
+}
+
+/// Largest of `n` values, at least 0; NaN when one is NaN.
+fn largest(n: usize, f: impl Fn(usize) -> f64 + Sync + Send) -> f64 {
+    let worst = |a: f64, b: f64| {
+        if a.is_nan() || b.is_nan() {
+            f64::NAN
+        } else {
+            a.max(b)
+        }
+    };
+    (0..n)
+        .into_par_iter()
+        .with_min_len(GRAIN)
+        .map(f)
+        .reduce(|| 0.0, worst)
+}
+
+/// The lists of one task, their ends, and how much of the first is used.
+type ListPart = (Vec<u32>, Vec<u32>, usize);
+
+/// Appends the particles `run` of a neighbour cell that lie within the reach
+/// of a particle at offset `xi`: written in any case, kept (n moves on) only
+/// within the reach, so that there is no branch to guess.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn near<R: PairReal>(
+    xi: [R; 4],
+    shift: [R; 4],
+    x: &[[R; 4]],
+    run: std::ops::Range<usize>,
+    reach2: R,
+    code: u32,
+    list: &mut Vec<u32>,
+    n: &mut usize,
+) {
+    if list.len() < *n + run.len() {
+        list.resize(2 * (*n + run.len()), 0);
+    }
+    let at = [xi[0] - shift[0], xi[1] - shift[1], xi[2] - shift[2]];
+    let out = &mut list[*n..*n + run.len()];
+    let first = run.start as u32;
+    let mut m = 0;
+    let mut r2 = [R::ZERO; sph::LANES];
+    for (k, chunk) in x[run].chunks(sph::LANES).enumerate() {
+        for (r, q) in r2.iter_mut().zip(chunk) {
+            let d = [at[0] - q[0], at[1] - q[1], at[2] - q[2]];
+            *r = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        }
+        for (j, r) in r2[..chunk.len()].iter().enumerate() {
+            out[m] = sph::pack(first + (k * sph::LANES + j) as u32, code);
+            m += usize::from(*r < reach2);
+        }
+    }
+    *n += m;
+}
+
+impl<R: PairReal> Solver<R> {
+    /// The solver at the start of a case.
+    pub fn new(c: &Case, start: Start) -> Result<Self, Error> {
+        let s = &c.sph;
+        let kernel = start.kernel;
+        let n = start.x.len();
+        let motions: Vec<Motion> = c
+            .wall
+            .iter()
+            .map(|w| Motion {
+                velocity: w.velocity,
+                omega: w.omega,
+                pivot: w.pivot,
+            })
+            .collect();
+        let wall_speed = start
+            .walls
+            .iter()
+            .map(|w| {
+                let m = &motions[w.wall as usize];
+                let r = [0, 1, 2].map(|d| w.x[d] - m.pivot[d]);
+                norm(m.velocity) + norm(cross(m.omega, r))
+            })
+            .fold(0.0, f64::max);
+        // the head of the liquid along gravity
+        let g = norm(s.gravity);
+        let head = |x: &[f64; 3]| -dot(s.gravity, *x);
+        let top = start.x.iter().map(head).fold(f64::NEG_INFINITY, f64::max);
+        let bottom = start.x.iter().map(head).fold(f64::INFINITY, f64::min);
+        let fill_speed = start.v.iter().map(|v| norm(*v)).fold(0.0, f64::max);
+        let expected = s.max_speed.unwrap_or_else(|| {
+            let fall = 2.0 * (top - bottom).max(0.0).sqrt();
+            fall.max(wall_speed).max(fill_speed)
+        });
+        if !(expected.is_finite() && expected > 0.0) {
+            return Err(Error::new(
+                codes::CASE,
+                "nothing moves at the start: give `sph.max_speed`, the largest speed you expect",
+            ));
+        }
+        let c0 = 10.0 * expected;
+        let rho0 = c.fluid.density;
+        // hydrostatic pressure below the highest particle, half a spacing
+        // under the surface
+        let rho: Vec<f64> = start
+            .x
+            .iter()
+            .map(|x| rho0 * (1.0 + (top - head(x) + 0.5 * g * s.spacing) / (c0 * c0)))
+            .collect();
+        let r = R::from_f64;
+        let f1 = (1.0 - 0.5 * s.spacing / kernel.h).max(0.0);
+        let dim = s.dimension as f64;
+        let params = Params {
+            inv_support: r(0.5 / kernel.h),
+            support2: r(4.0 * kernel.h * kernel.h),
+            grad: r(kernel.grad()),
+            rho0: r(rho0),
+            c0: r(c0),
+            shear: r(2.0 * (dim + 2.0) * c.fluid.viscosity),
+            g: s.gravity.map(r),
+            limiter: r(s.limiter),
+            delta: r(2.0 * s.delta * kernel.h),
+            alpha: r(s.alpha * kernel.h),
+            half_spacing: r(0.5 * s.spacing),
+            surface: r(0.75 * dim),
+            inv_w_spacing: r(1.0 / (f1.powi(4) * (5.0 - 4.0 * f1))),
+            no_slip: u32::from(s.walls == WallSpec::NoSlip),
+        };
+        let size = 2.0 * kernel.h + SKIN * kernel.h;
+        // the walls reach one kernel out of the domain; liquid that enters
+        // them stays in the grid until it is out of this box
+        let (mut lo, mut hi) = start.domain;
+        for w in &start.walls {
+            for d in 0..3 {
+                lo[d] = lo[d].min(w.x[d]);
+                hi[d] = hi[d].max(w.x[d]);
+            }
+        }
+        let grid = Grid::new(
+            lo.map(|v| v - 0.01 * size),
+            hi.map(|v| v + 0.01 * size),
+            size,
+        )
+        .ok_or_else(|| {
+            Error::new(
+                codes::FILL,
+                "the domain has too many search cells: give a smaller `sph.domain`",
+            )
+        })?;
+        let mut shift = [[R::ZERO; 4]; 27];
+        for (k, v) in shift.iter_mut().enumerate() {
+            for (d, o) in [k % 3, (k / 3) % 3, k / 9].into_iter().enumerate() {
+                v[d] = r((o as f64 - 1.0) * size);
+            }
+        }
+        let mut out = Self {
+            liquid: Liquid {
+                x: start.x,
+                rate: vec![0.0; n],
+                drift: vec![[0.0; 3]; n],
+                surface: vec![false; n],
+                alone: vec![false; n],
+                id: (0..n as u32).collect(),
+                centre: vec![[0.0; 3]; n],
+                cell: vec![0; n],
+                rho,
+                v: start.v,
+            },
+            walls: Walls {
+                x0: start.walls.iter().map(|w| w.x).collect(),
+                n0: start.walls.iter().map(|w| w.n).collect(),
+                depth: start.walls.iter().map(|w| w.depth).collect(),
+                wall: start.walls.iter().map(|w| w.wall).collect(),
+                x: start.walls.iter().map(|w| w.x).collect(),
+                ..Default::default()
+            },
+            motions,
+            pack: Pack::default(),
+            ptr: Vec::new(),
+            list: Vec::new(),
+            parts: Vec::new(),
+            shift,
+            params,
+            grid,
+            dim: s.dimension,
+            mass: rho0 * start.volume,
+            volume: start.volume,
+            rho0,
+            c0,
+            mu: c.fluid.viscosity,
+            kernel,
+            gravity: s.gravity,
+            courant: c.time.courant,
+            shifting: s.shifting,
+            riemann: s.stabilisation == StabilisationSpec::Riemann,
+            listed: Vec::new(),
+            listed_at: 0.0,
+            spacing: s.spacing,
+            max_speed: fill_speed,
+            max_accel: g,
+            max_drift: 0.0,
+            wall_speed,
+            stale: true,
+            time: 0.0,
+            step: 0,
+            lost: 0,
+            built: 0,
+            seconds: Timings::default(),
+        };
+        out.rebuild();
+        out.offsets();
+        out.velocities();
+        out.density_pass();
+        Ok(out)
+    }
+
+    /// Sorts the particles into their cells and builds the lists.
+    fn rebuild(&mut self) {
+        let t0 = Instant::now();
+        let grid = &self.grid;
+        // the liquid: out of the grid is lost
+        let l = &mut self.liquid;
+        let found: Vec<Option<u32>> =
+            l.x.par_iter()
+                .map(|x| grid.cell(*x).map(|c| grid.index(c) as u32))
+                .collect();
+        let keep: Vec<u32> = (0..l.x.len() as u32)
+            .filter(|&i| found[i as usize].is_some())
+            .collect();
+        self.lost += l.x.len() - keep.len();
+        let cells: Vec<u32> = keep.iter().filter_map(|&i| found[i as usize]).collect();
+        let (start, order) = grid.sort(&cells);
+        let from: Vec<usize> = order.iter().map(|&k| keep[k as usize] as usize).collect();
+        fn take<T: Copy + Send + Sync>(v: &mut Vec<T>, from: &[usize]) {
+            *v = from.par_iter().map(|&i| v[i]).collect();
+        }
+        take(&mut l.x, &from);
+        take(&mut l.v, &from);
+        take(&mut l.rho, &from);
+        take(&mut l.rate, &from);
+        take(&mut l.drift, &from);
+        take(&mut l.surface, &from);
+        take(&mut l.alone, &from);
+        take(&mut l.id, &from);
+        l.cell = order.par_iter().map(|&k| cells[k as usize]).collect();
+        l.centre = l
+            .cell
+            .par_iter()
+            .map(|&c| grid.centre(grid.coordinates(c as usize)))
+            .collect();
+
+        // the walls: sorted again only when they move
+        let w = &mut self.walls;
+        if self.stale {
+            let cells: Vec<u32> =
+                w.x.par_iter()
+                    .map(|x| {
+                        // a wall that moves out of the box stays in its edge cell
+                        let mut c = [0; 3];
+                        for d in 0..3 {
+                            let q = (x[d] - grid.origin[d]) / grid.size;
+                            c[d] = (q.max(0.0) as usize).min(grid.dims[d] - 1);
+                        }
+                        grid.index(c) as u32
+                    })
+                    .collect();
+            let (start, order) = grid.sort(&cells);
+            let from: Vec<usize> = order.iter().map(|&k| k as usize).collect();
+            take(&mut w.x0, &from);
+            take(&mut w.n0, &from);
+            take(&mut w.depth, &from);
+            take(&mut w.wall, &from);
+            take(&mut w.x, &from);
+            w.start = start;
+            w.centre = from
+                .par_iter()
+                .map(|&i| grid.centre(grid.coordinates(cells[i] as usize)))
+                .collect();
+            self.stale = false;
+        }
+
+        // the offsets from the cell centres, as the pair sums read them
+        self.listed.clone_from(&self.liquid.x);
+        self.listed_at = self.time;
+        self.offsets();
+        self.place_walls();
+
+        // the lists, in tasks of consecutive particles
+        let grid = &self.grid;
+        let (l, w) = (&self.liquid, &self.walls);
+        let (px, pw, shift) = (&self.pack.x, &self.pack.wx, &self.shift);
+        let reach2 = R::from_f64(grid.size * grid.size);
+        // the tasks keep their buffers from one rebuild to the next
+        let half = R::from_f64(0.5 * grid.size);
+        let out = |x: R| {
+            let d = x.abs() - half;
+            if d > R::ZERO { d } else { R::ZERO }
+        };
+        // whether a neighbour cell comes within the reach of the offset x
+        let far = |x: [R; 4], s: [R; 4]| {
+            let d = [out(x[0] - s[0]), out(x[1] - s[1]), out(x[2] - s[2])];
+            d[0] * d[0] + d[1] * d[1] + d[2] * d[2] >= reach2
+        };
+        self.parts
+            .resize_with(l.x.len().div_ceil(GRAIN), Default::default);
+        self.parts
+            .par_iter_mut()
+            .enumerate()
+            .for_each(|(k, (list, ends, used))| {
+                let range = k * GRAIN..((k + 1) * GRAIN).min(l.x.len());
+                let mut n = 0;
+                ends.clear();
+                for i in range {
+                    let c = grid.coordinates(l.cell[i] as usize);
+                    for (cell, code) in grid.around(c) {
+                        if start[cell] == start[cell + 1] || far(px[i], shift[code as usize]) {
+                            continue;
+                        }
+                        let run = start[cell] as usize..start[cell + 1] as usize;
+                        near(
+                            px[i],
+                            shift[code as usize],
+                            px,
+                            run,
+                            reach2,
+                            code,
+                            list,
+                            &mut n,
+                        );
+                    }
+                    // the particle itself is in its own cell
+                    let from = if ends.is_empty() {
+                        0
+                    } else {
+                        ends[ends.len() - 1] as usize
+                    };
+                    if let Some(me) = list[from..n].iter().position(|&e| sph::unpack(e).0 == i) {
+                        list.copy_within(from + me + 1..n, from + me);
+                        n -= 1;
+                    }
+                    ends.push(n as u32);
+                    for (cell, code) in grid.around(c) {
+                        if w.start[cell] == w.start[cell + 1] || far(px[i], shift[code as usize]) {
+                            continue;
+                        }
+                        let run = w.start[cell] as usize..w.start[cell + 1] as usize;
+                        near(
+                            px[i],
+                            shift[code as usize],
+                            pw,
+                            run,
+                            reach2,
+                            code,
+                            list,
+                            &mut n,
+                        );
+                    }
+                    ends.push(n as u32);
+                }
+                *used = n;
+            });
+        self.ptr.clear();
+        self.ptr.push(0);
+        let mut base = 0;
+        for (_, ends, used) in &self.parts {
+            self.ptr.extend(ends.iter().map(|e| base + e));
+            base += *used as u32;
+        }
+        self.list.resize(base as usize, 0);
+        let mut rest = self.list.as_mut_slice();
+        let mut slots = Vec::with_capacity(self.parts.len());
+        for (_, _, used) in &self.parts {
+            let (a, b) = rest.split_at_mut(*used);
+            slots.push(a);
+            rest = b;
+        }
+        slots
+            .into_par_iter()
+            .zip(&self.parts)
+            .for_each(|(a, (list, _, used))| a.copy_from_slice(&list[..*used]));
+        self.built += 1;
+        self.seconds.lists += t0.elapsed().as_secs_f64();
+    }
+
+    /// Puts the walls where they stand at the time.
+    fn place_walls(&mut self) {
+        let t = self.time;
+        let r = R::from_f64;
+        let state: Vec<_> = self
+            .motions
+            .iter()
+            .map(|m| (*m, m.angle(t), m.pivot_at(t)))
+            .collect();
+        let w = &mut self.walls;
+        let volume = self.volume;
+        w.x.par_iter_mut()
+            .zip(&w.x0)
+            .zip(&w.wall)
+            .for_each(|((x, x0), k)| {
+                let (m, (axis, angle), p) = &state[*k as usize];
+                if m.moves() {
+                    let a = turn([0, 1, 2].map(|d| x0[d] - m.pivot[d]), *axis, *angle);
+                    *x = [0, 1, 2].map(|d| p[d] + a[d]);
+                }
+            });
+        let n = w.x.len();
+        let arm = |i: usize| {
+            let (m, _, p) = &state[w.wall[i] as usize];
+            (m, [0, 1, 2].map(|d| w.x[i][d] - p[d]))
+        };
+        (0..n)
+            .into_par_iter()
+            .map(|i| {
+                let (x, c) = (w.x[i], w.centre[i]);
+                [r(x[0] - c[0]), r(x[1] - c[1]), r(x[2] - c[2]), r(volume)]
+            })
+            .collect_into_vec(&mut self.pack.wx);
+        (0..n)
+            .into_par_iter()
+            .map(|i| {
+                let (m, a) = arm(i);
+                let u = cross(m.omega, a);
+                [
+                    r(m.velocity[0] + u[0]),
+                    r(m.velocity[1] + u[1]),
+                    r(m.velocity[2] + u[2]),
+                    R::ZERO,
+                ]
+            })
+            .collect_into_vec(&mut self.pack.wv);
+        (0..n)
+            .into_par_iter()
+            .map(|i| {
+                let (_, (axis, angle), _) = &state[w.wall[i] as usize];
+                let v = turn(w.n0[i], *axis, *angle);
+                [r(v[0]), r(v[1]), r(v[2]), r(w.depth[i])]
+            })
+            .collect_into_vec(&mut self.pack.wn);
+        (0..n)
+            .into_par_iter()
+            .map(|i| {
+                let (m, a) = arm(i);
+                let u = cross(m.omega, cross(m.omega, a));
+                [r(u[0]), r(u[1]), r(u[2]), R::ZERO]
+            })
+            .collect_into_vec(&mut self.pack.wa);
+    }
+
+    /// The offsets and pressures of the liquid.
+    fn offsets(&mut self) {
+        let l = &self.liquid;
+        let (c2, rho0) = (self.c0 * self.c0, self.rho0);
+        let r = R::from_f64;
+        (0..l.x.len())
+            .into_par_iter()
+            .with_min_len(GRAIN)
+            .map(|i| {
+                let (x, c) = (l.x[i], l.centre[i]);
+                [
+                    r(x[0] - c[0]),
+                    r(x[1] - c[1]),
+                    r(x[2] - c[2]),
+                    r(c2 * (l.rho[i] - rho0)),
+                ]
+            })
+            .collect_into_vec(&mut self.pack.x);
+    }
+
+    /// The velocities and volumes of the liquid.
+    fn velocities(&mut self) {
+        let l = &self.liquid;
+        let m = self.mass;
+        let r = R::from_f64;
+        (0..l.x.len())
+            .into_par_iter()
+            .with_min_len(GRAIN)
+            .map(|i| {
+                let v = l.v[i];
+                [r(v[0]), r(v[1]), r(v[2]), r(m / l.rho[i])]
+            })
+            .collect_into_vec(&mut self.pack.v);
+    }
+
+    /// The view of the pair sums.
+    fn view(&self) -> View<'_, R> {
+        let p = &self.pack;
+        View {
+            x: &p.x,
+            v: &p.v,
+            wx: &p.wx,
+            wv: &p.wv,
+            wn: &p.wn,
+            wa: &p.wa,
+            ptr: &self.ptr,
+            list: &self.list,
+            shift: &self.shift,
+        }
+    }
+
+    /// Density rates, free surface and, with shifting, the drift.
+    fn density_pass(&mut self) {
+        let t0 = Instant::now();
+        let view = self.view();
+        let p = &self.params;
+        let l = &self.liquid;
+        let shifting = self.shifting;
+        let sum = match (self.riemann, shifting) {
+            (true, true) => sph::density::<R, true, true, true>,
+            (true, false) => sph::density::<R, true, false, true>,
+            (false, true) => sph::density::<R, false, true, true>,
+            (false, false) => sph::density::<R, false, false, true>,
+        };
+        let sums: Vec<sph::DensitySums<R>> = (0..l.x.len())
+            .into_par_iter()
+            .with_min_len(GRAIN)
+            .map(|i| sum(i, p, &view, R::from_f64(l.rho[i])))
+            .collect();
+        let edge = p.surface;
+        let bulk = R::from_f64(0.93 * self.dim as f64);
+        let l = &mut self.liquid;
+        let few = R::from_f64(0.25 * self.dim as f64);
+        l.rate
+            .par_iter_mut()
+            .zip(&mut l.surface)
+            .zip(&mut l.alone)
+            .zip(&sums)
+            .with_min_len(GRAIN)
+            .for_each(|(((rate, surface), alone), s)| {
+                *rate = s.rate.to_f64();
+                *surface = s.div_r < edge;
+                *alone = s.div_r < few;
+            });
+        if shifting {
+            // Sun et al. (2017): δr = −CFL Ma (2h)² Σ …, here as a velocity,
+            // at most 5 % of the spacing in a step
+            let h = self.kernel.h;
+            let speed = self.max_speed.max(self.wall_speed);
+            let dt = self.courant * h / (self.c0 + speed);
+            let gain = self.courant * speed / self.c0 * 4.0 * h * h / dt;
+            let cap = 0.05 * self.spacing / dt;
+            l.drift
+                .par_iter_mut()
+                .zip(&sums)
+                .with_min_len(GRAIN)
+                .for_each(|(out, s)| {
+                    *out = [0.0; 3];
+                    if s.div_r > bulk {
+                        let d = s.drift.map(Real::to_f64);
+                        let l = gain * norm(d);
+                        if l > 0.0 {
+                            *out = d.map(|v| -gain * (cap / l).min(1.0) * v);
+                        }
+                    }
+                });
+            let l = &self.liquid;
+            self.max_drift = largest(l.x.len(), |i| dot(l.drift[i], l.drift[i])).sqrt();
+        }
+        self.seconds.pairs += t0.elapsed().as_secs_f64();
+    }
+
+    /// The time step of the next step.
+    fn time_step(&self) -> f64 {
+        let h = self.kernel.h;
+        let speed = self.max_speed.max(self.wall_speed);
+        let mut dt = self.courant * h / (self.c0 + speed);
+        dt = dt.min(0.25 * (h / self.max_accel.max(1e-300)).sqrt());
+        if self.mu > 0.0 {
+            dt = dt.min(0.125 * h * h * self.rho0 / self.mu);
+        }
+        dt
+    }
+
+    /// One time step.
+    pub fn advance(&mut self) -> Result<f64, Error> {
+        let dt = self.time_step();
+        let speed = self.max_speed.max(self.wall_speed);
+        // the largest way of the step, with the change of the speed
+        // and the shifting
+        let way = dt * (speed + dt * self.max_accel) + dt * self.max_drift;
+        let l = &self.liquid;
+        let gone = largest(l.x.len(), |i| {
+            let (a, b) = (l.x[i], self.listed[i]);
+            let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+            dot(d, d)
+        })
+        .sqrt();
+        let gone = gone.max(self.wall_speed * (self.time - self.listed_at));
+        if gone + way > 0.5 * SKIN * self.kernel.h {
+            self.stale = self.motions.iter().any(Motion::moves);
+            self.rebuild();
+        }
+        let t0 = Instant::now();
+        let before = self.seconds.pairs;
+        let half = 0.5 * dt;
+        let l = &mut self.liquid;
+        l.x.par_iter_mut()
+            .zip(&mut l.rho)
+            .zip(&l.v)
+            .zip(&l.drift)
+            .zip(&l.rate)
+            .with_min_len(GRAIN)
+            .for_each(|((((x, rho), v), s), rate)| {
+                *rho += half * rate;
+                for d in 0..3 {
+                    x[d] += half * (v[d] + s[d]);
+                }
+            });
+        self.time += half;
+        if self.motions.iter().any(Motion::moves) {
+            self.place_walls();
+        }
+        self.offsets();
+        self.velocities();
+
+        let t1 = Instant::now();
+        let accel = self.accelerations();
+        self.seconds.pairs += t1.elapsed().as_secs_f64();
+
+        let l = &mut self.liquid;
+        l.x.par_iter_mut()
+            .zip(&mut l.v)
+            .zip(&l.drift)
+            .zip(&accel)
+            .with_min_len(GRAIN)
+            .for_each(|(((x, v), s), a)| {
+                for d in 0..3 {
+                    v[d] += dt * a[d];
+                    x[d] += half * (v[d] + s[d]);
+                }
+            });
+        self.time += half;
+        self.velocities();
+        self.density_pass();
+        let l = &mut self.liquid;
+        // the free surface carries no tension, and a drop on its own no
+        // pressure: what they kept of the liquid they left would burst when
+        // they fall back
+        let rho0 = self.rho0;
+        l.rho
+            .par_iter_mut()
+            .zip(&l.rate)
+            .zip(&l.surface)
+            .zip(&l.alone)
+            .with_min_len(GRAIN)
+            .for_each(|(((rho, rate), surface), alone)| {
+                *rho += half * rate;
+                if *alone {
+                    *rho = rho0;
+                } else if *surface {
+                    *rho = rho.max(rho0);
+                }
+            });
+        let l = &self.liquid;
+        self.max_speed = largest(l.v.len(), |i| dot(l.v[i], l.v[i])).sqrt();
+        self.max_accel = largest(accel.len(), |i| dot(accel[i], accel[i])).sqrt();
+        self.step += 1;
+        self.seconds.update += t0.elapsed().as_secs_f64() - (self.seconds.pairs - before);
+        if !self.max_speed.is_finite() || self.max_speed > self.c0 {
+            return Err(Error::new(
+                codes::DIVERGED,
+                format!(
+                    "step {}, t = {:.4e} s: a particle is as fast as {:.3e} m/s, the speed of sound of the run is {:.3e} m/s; give a larger `sph.max_speed` or a smaller `time.courant`",
+                    self.step, self.time, self.max_speed, self.c0
+                ),
+            ));
+        }
+        Ok(dt)
+    }
+
+    /// The accelerations with gravity.
+    fn accelerations(&self) -> Vec<[f64; 3]> {
+        let view = self.view();
+        let (l, g) = (&self.liquid, self.gravity);
+        let drift = |i: usize| l.drift[i].map(R::from_f64);
+        (0..l.x.len())
+            .into_par_iter()
+            .with_min_len(GRAIN)
+            .map(|i| {
+                let rho = R::from_f64(l.rho[i]);
+                let (p, at) = (&self.params, l.surface[i]);
+                let a = if self.riemann {
+                    sph::momentum::<R, true, true>(i, p, &view, rho, at, drift(i), |_, _| {})
+                } else {
+                    sph::momentum::<R, false, true>(i, p, &view, rho, at, drift(i), |_, _| {})
+                };
+                [0, 1, 2].map(|d| a[d].to_f64() + g[d])
+            })
+            .collect()
+    }
+
+    /// Loads on the walls, from the state of the last pair sums.
+    fn loads(&self) -> Vec<Load> {
+        let nw = self.motions.len();
+        if nw == 0 {
+            return Vec::new();
+        }
+        let view = self.view();
+        let l = &self.liquid;
+        let drift = |i: usize| l.drift[i].map(R::from_f64);
+        let pivots: Vec<[f64; 3]> = self.motions.iter().map(|m| m.pivot_at(self.time)).collect();
+        let parts: Vec<Vec<Load>> = (0..l.x.len().div_ceil(GRAIN))
+            .into_par_iter()
+            .map(|k| {
+                let mut out = vec![Load::default(); nw];
+                for i in k * GRAIN..((k + 1) * GRAIN).min(l.x.len()) {
+                    if self.ptr[2 * i + 1] == self.ptr[2 * i + 2] {
+                        continue;
+                    }
+                    let rho = R::from_f64(l.rho[i]);
+                    let add = |j: usize, a: [R; 3]| {
+                        let b = self.walls.wall[j] as usize;
+                        let f = a.map(|v| -self.mass * v.to_f64());
+                        let t = cross([0, 1, 2].map(|d| l.x[i][d] - pivots[b][d]), f);
+                        for d in 0..3 {
+                            out[b].force[d] += f[d];
+                            out[b].torque[d] += t[d];
+                        }
+                    };
+                    let (p, at) = (&self.params, l.surface[i]);
+                    if self.riemann {
+                        sph::momentum::<R, true, true>(i, p, &view, rho, at, drift(i), add);
+                    } else {
+                        sph::momentum::<R, false, true>(i, p, &view, rho, at, drift(i), add);
+                    }
+                }
+                out
+            })
+            .collect();
+        let mut sum = vec![Load::default(); nw];
+        for p in &parts {
+            for (a, b) in sum.iter_mut().zip(p) {
+                for d in 0..3 {
+                    a.force[d] += b.force[d];
+                    a.torque[d] += b.torque[d];
+                }
+            }
+        }
+        sum
+    }
+
+    /// The numbers of the present time.
+    pub fn monitor(&self, dt: f64) -> Monitor {
+        let l = &self.liquid;
+        let n = l.x.len();
+        let edge = |d: usize, low: bool| {
+            let v = l.x.par_iter().map(|x| if low { -x[d] } else { x[d] });
+            let m = v.reduce(|| f64::NEG_INFINITY, f64::max);
+            if low { -m } else { m }
+        };
+        Monitor {
+            step: self.step,
+            time: self.time,
+            dt,
+            particles: n,
+            kinetic: 0.5 * self.mass * total(n, |i| dot(l.v[i], l.v[i])),
+            potential: -self.mass * total(n, |i| dot(self.gravity, l.x[i])),
+            max_speed: self.max_speed,
+            lower: [0, 1, 2].map(|d| edge(d, true)),
+            upper: [0, 1, 2].map(|d| edge(d, false)),
+            loads: self.loads(),
+        }
+    }
+
+    /// The particles of the present time, with the walls if asked for.
+    pub fn frame(&self, walls: bool) -> Frame {
+        let l = &self.liquid;
+        let n = l.x.len();
+        let c2 = self.c0 * self.c0;
+        let mut f = Frame {
+            step: self.step,
+            time: self.time,
+            x: l.x.clone(),
+            v: l.v.clone(),
+            p: l.rho.iter().map(|r| c2 * (r - self.rho0)).collect(),
+            rho: l.rho.clone(),
+            surface: l.surface.clone(),
+            id: l.id.clone(),
+            wall: vec![0; n],
+            liquid: n,
+        };
+        if walls {
+            let w = &self.walls;
+            f.x.extend(&w.x);
+            f.v.extend(
+                self.pack
+                    .wv
+                    .iter()
+                    .map(|v| [0, 1, 2].map(|d| v[d].to_f64())),
+            );
+            f.wall.extend(&w.wall);
+            let all = f.x.len();
+            f.p.resize(all, 0.0);
+            f.rho.resize(all, self.rho0);
+            f.surface.resize(all, false);
+            f.id.extend((0..w.x.len()).map(|i| (n + i) as u32));
+        }
+        f
+    }
+
+    /// Steps so far.
+    pub fn steps(&self) -> usize {
+        self.step
+    }
+
+    /// Time (s).
+    pub fn time(&self) -> f64 {
+        self.time
+    }
+}
+
+/// What a run hands to its caller while it goes on.
+pub trait Observer {
+    /// A row of the monitor.
+    fn monitor(&mut self, m: &Monitor) -> Result<(), Error>;
+    /// The particles.
+    fn frame(&mut self, f: &Frame) -> Result<(), Error>;
+    /// Whether to end the run after this step.
+    fn stop(&mut self) -> bool {
+        false
+    }
+}
+
+/// Runs a case.
+pub fn run(c: &Case, o: &mut dyn Observer) -> Result<Summary, Error> {
+    match c.sph.precision {
+        Precision::F64 => go::<f64>(c, o),
+        Precision::F32 => go::<f32>(c, o),
+    }
+}
+
+fn go<R: PairReal>(c: &Case, o: &mut dyn Observer) -> Result<Summary, Error> {
+    let t0 = Instant::now();
+    let start = fill::start(c)?;
+    let (n, nw, quality) = (start.x.len(), start.walls.len(), start.quality);
+    let mut s = Solver::<R>::new(c, start)?;
+    let first = t0.elapsed().as_secs_f64();
+    s.seconds = Timings {
+        start: first,
+        ..Default::default()
+    };
+    let end = c.time.end;
+    let every = if c.output.monitor_every > 0.0 {
+        c.output.monitor_every
+    } else {
+        end / 100.0
+    };
+    let files = c.output.particles_every;
+    let (mut rows, mut frames) = (1.0, 1.0);
+    let mut work = 0.0;
+    o.monitor(&s.monitor(0.0))?;
+    o.frame(&s.frame(c.output.walls))?;
+    let mut written = 0;
+    while s.time < end {
+        let t1 = Instant::now();
+        let dt = s.advance()?;
+        work += t1.elapsed().as_secs_f64() / s.liquid.x.len().max(1) as f64;
+        // outputs at the first step at or after their time: the steps do
+        // not depend on the output
+        if s.time >= rows * every || s.time >= end {
+            o.monitor(&s.monitor(dt))?;
+            rows = (s.time / every).floor() + 1.0;
+        }
+        if files > 0.0 && s.time >= frames * files {
+            o.frame(&s.frame(c.output.walls))?;
+            written = s.step;
+            frames = (s.time / files).floor() + 1.0;
+        }
+        if s.liquid.x.is_empty() {
+            return Err(Error::new(
+                codes::DIVERGED,
+                "every particle left the domain",
+            ));
+        }
+        if o.stop() {
+            break;
+        }
+    }
+    if written != s.step {
+        o.frame(&s.frame(c.output.walls))?;
+    }
+    Ok(Summary {
+        steps: s.step,
+        time: s.time,
+        particles: n,
+        wall_particles: nw,
+        lost: s.lost,
+        lists: s.built,
+        sound_speed: s.c0,
+        quality,
+        neighbours: s.list.len() as f64 / s.liquid.x.len().max(1) as f64,
+        seconds: s.seconds,
+        particle_steps_per_second: s.step as f64 / work.max(1e-300),
+    })
+}
