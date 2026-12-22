@@ -76,8 +76,8 @@ fn transfers_are_booked_by_source_file() {
             "{file}"
         );
     }
-    // the sink of the porous region goes through the host once per outer
-    // iteration (heat pipe stage HP9): its file is in the book
+    // the resistances of the porous region go to the device once (the sink
+    // runs there, D498 stage D): its file is in the book
     assert!(
         book.keys().any(|k| k.ends_with("porous.rs")),
         "porous.rs not in {:?}",
@@ -92,6 +92,31 @@ fn transfers_are_booked_by_source_file() {
         nc > na && bc > ba,
         "{na} -> {nc} copies, {ba} -> {bc} bytes"
     );
+}
+
+/// D498 stage D: the sink of the wicks runs on the device, the matrices of
+/// the coupled solver are compared there, the interfaces of the regions
+/// copy their own cells and faces, and the velocity gradient stays in the
+/// flow, which no viscous heating asks for. On this small pipe, where
+/// almost every cell lies at an interface, the files of these loops copied
+/// 119 cell fields per iteration before.
+#[test]
+fn heat_pipe_loops_stay_on_the_device() {
+    let r = run_case(&case("heat_pipe_flat_3d.toml", 20, 1), "heat_pipe");
+    let its = r.solves[0].iterations as u64;
+    let cells = r.solves[0].cells as u64;
+    let book = &r.solves[0].timings.host_transfers;
+    let fields = |name: &str| {
+        let bytes: u64 = book
+            .iter()
+            .filter(|(file, _)| file.ends_with(name))
+            .map(|(_, t)| t.total.bytes_down + t.total.bytes_up)
+            .sum();
+        bytes as f64 / (8 * cells * its) as f64
+    };
+    let of = ["porous.rs", "coupled.rs", "conduction.rs", "cht.rs"].map(fields);
+    eprintln!("cell fields per iteration: {of:.2?}");
+    assert!(of[0] < 0.1, "the porous sink copied {:.2} fields", of[0]);
 }
 
 /// GPU plan G1a: the bulk temperature of a periodic heat-flux pair picks

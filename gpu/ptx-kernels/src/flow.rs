@@ -44,6 +44,8 @@ entries! {
     flow_block_sum_sq => e::BlockSumSq,
     flow_block_dot => e::BlockDot,
     flow_block_min_max => e::BlockMinMax,
+    flow_block_change => e::BlockChange,
+    flow_porous_sink => e::PorousSink,
     flow_boundary_constants => e::BoundaryConstants,
     flow_boundary_values => e::BoundaryValues,
     flow_gradient => e::Gradient,

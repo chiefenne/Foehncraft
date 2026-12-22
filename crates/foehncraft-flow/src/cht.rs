@@ -1142,16 +1142,27 @@ pub(crate) fn solve_with_flux(
             m_full[f as usize] = 0.0;
         }
         fe.dev.upload(fe.f.mass_flux, &m_full)?;
-        for i in 0..3 {
-            for (src, dst) in fl.f.grad_u[i].all().into_iter().zip(fe.f.grad_u[i].all()) {
-                let g = fl.dev.download(src)?;
-                fe.dev.upload(dst, &v.cells_to_full(&g, 0.0))?;
+        // only the viscous dissipation reads the velocity gradient, only it,
+        // a turbulence model and the first μ(T) read the viscosity (D498
+        // stage D)
+        let heats = (fe.scalars.as_ref()).is_some_and(|s| s.energy_heats_viscously());
+        if heats {
+            for i in 0..3 {
+                for (src, dst) in fl.f.grad_u[i].all().into_iter().zip(fe.f.grad_u[i].all()) {
+                    let g = fl.dev.download(src)?;
+                    fe.dev.upload(dst, &v.cells_to_full(&g, 0.0))?;
+                }
             }
         }
-        let mu = fl.dev.download(fl.dev.face_viscosity())?;
-        let mu_full = v.faces_to_full(&mu, false, 0.0);
-        let target = fe.dev.face_viscosity();
-        fe.dev.upload(target, &mu_full)?;
+        let known = (fe.scalars.as_ref()).is_some_and(|s| s.energy_viscosity().is_some());
+        let mu = if heats || fl.turbulence.is_some() || !known {
+            let mu = fl.dev.download(fl.dev.face_viscosity())?;
+            let target = fe.dev.face_viscosity();
+            fe.dev.upload(target, &v.faces_to_full(&mu, false, 0.0))?;
+            mu
+        } else {
+            Vec::new()
+        };
         // a turbulent flow (stage 7d5): μ, μ_eff and y* of the fluid view
         // on the full mesh, the interface faces with their y* and μ
         if c.turb.is_none() && fl.turbulence.is_some() {
