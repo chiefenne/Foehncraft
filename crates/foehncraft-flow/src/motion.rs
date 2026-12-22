@@ -402,6 +402,12 @@ impl Grid {
         [lv(0), lv(1)]
     }
 
+    /// The volumes the faces sweep in the step, δV_fⁿ⁺¹ (m³), and the wall
+    /// faces.
+    pub(crate) fn sweep(&self) -> (&[f64], impl Iterator<Item = usize> + '_) {
+        (&self.swept[0], self.walls.iter().map(|w| w.0))
+    }
+
     /// The cell volumes Vⁿ and Vⁿ⁻¹ of the old levels (Vⁿ for both before
     /// the second step), as the time terms take them.
     pub fn old_volumes(&self) -> [&[f64]; 2] {
@@ -1654,19 +1660,26 @@ impl Flow {
     /// balanced-force arrays take −ρ a_n (n·r) (D154,
     /// [`crate::buoyancy::Balanced::set_wall_acceleration`]). A flow
     /// without a body force gets the arrays for these rows alone. Nothing
-    /// without such a wall. (A volume-of-fluid case and a two-fluid case
-    /// build their pressure force another way, D293 and D352, and keep
-    /// their rows.)
+    /// without such a wall. (A volume-of-fluid case, D293, takes a_n in the
+    /// reconstruction of its pressure force, [`crate::vof::Vof`]; a
+    /// two-fluid case builds it another way, D352, and keeps its rows.)
     fn wall_rows(&mut self) -> Result<()> {
         let Some(g) = self.grid.as_deref() else {
             return Ok(());
         };
         // (on ranks every rank goes on when a wall of some rank accelerates:
         // the refresh below exchanges halo values)
-        if !g.accelerating || self.vof.is_some() || self.two_fluid.is_some() {
+        if !g.accelerating || self.two_fluid.is_some() {
             return Ok(());
         }
         let ni = self.disc.n_interior;
+        if let Some(v) = self.vof.as_deref_mut() {
+            let mut a = vec![0.0; self.disc.n_faces - ni];
+            for (&(f, ..), &an) in g.walls.iter().zip(&g.wall_accel) {
+                a[f - ni] = an;
+            }
+            return v.set_wall_acceleration(self.dev.as_mut(), &a);
+        }
         let mut a = vec![[0.0; 3]; self.disc.n_faces - ni];
         for (&(f, n, _), &an) in g.walls.iter().zip(&g.wall_accel) {
             a[f - ni] = [an * n[0], an * n[1], an * n[2]];
@@ -1704,7 +1717,10 @@ impl Flow {
         }
         let ub = self.bc.ub.clone();
         self.set_boundary_velocity(&ub)?;
-        if self.density.is_none() {
+        if self.vof.is_some() {
+            // (the densities of the levels follow with the new α of the step)
+            self.vof_grid_flux()
+        } else if self.density.is_none() {
             let rho = self.phys.rho;
             let g = self.grid.as_deref().expect("grid");
             let nf = self.disc.n_faces;
@@ -1718,6 +1734,7 @@ impl Flow {
             self.dev.upload(flux, &m)?;
             self.dev.set_variable_density(None, Some(&o1), Some(&o2))?;
             self.phys.grid_flux = Some(std::sync::Arc::new(m));
+            Ok(())
         } else if let (Some(d), Some(g)) = (self.density.as_deref(), self.grid.as_deref()) {
             // a variable density: the grid mass flux with the face densities
             // the step starts from, for the first convecting flux of the
@@ -1732,6 +1749,22 @@ impl Flow {
                 self.dev.upload(flux, &m)?;
                 self.phys.grid_flux = Some(std::sync::Arc::new(m));
             }
+            Ok(())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The grid mass flux ρ_f Ḟ_f of a volume-of-fluid case with the face
+    /// densities of its last mixture (nothing on a fixed mesh).
+    pub(crate) fn vof_grid_flux(&mut self) -> Result<()> {
+        if let (Some(g), Some(v)) = (self.grid.as_deref(), self.vof.as_deref())
+            && let Some((flux, _)) = g.flux
+            && g.rate.len() == v.rho_face.len()
+        {
+            let m = g.mass_flux(&v.rho_face);
+            self.dev.upload(flux, &m)?;
+            self.phys.grid_flux = Some(std::sync::Arc::new(m));
         }
         Ok(())
     }

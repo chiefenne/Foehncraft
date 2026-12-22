@@ -3,7 +3,7 @@
     python3 tools/check/vof.py
 
 It builds foehn, runs the tests of the feature, stops the Rayleigh-Taylor
-case and the evaporating layer and continues them (byte for byte as the runs
+case, the evaporating layer and the wave maker and continues them (byte for byte as the runs
 without a stop), and draws the picture of the gallery entry. One line per
 step: PASS or FAIL and the numbers that matter. The whole output of a step
 is kept in target/vof-check/NN-step.log, the results below the same folder.
@@ -89,16 +89,17 @@ def main():
         step(
             "volume of fluid tests",
             ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--test", "flow", "--", "vof::"],
-            frame.tests(15),
+            frame.tests(18),
         )
         step(
             "ranks: the files of one rank",
             ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--test", "flow2", "--", "volume_of_fluid", "buoyant_flow"],
-            frame.tests(5),
+            frame.tests(6),
         )
         for name, case, at, changes in (
             ("restart, periodic plumes (bdf2)", "vof_rayleigh_taylor", 60, ["time.steps=120"]),
             ("restart, evaporating layer", "vof_stefan", 60, ["time.steps=120"]),
+            ("restart, wave maker (moving mesh)", "vof_wave_maker", 30, ["time.steps=60"]),
         ):
             step(
                 name,

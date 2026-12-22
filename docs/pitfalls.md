@@ -2399,3 +2399,13 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   cells (the volume, the latent heat, the clipped volume) go through
   `ExactSum`, in one `add_slice` per field: value by value cost 4 % of the
   run.
+- **On a deforming mesh a wall that speeds up leaves the old fluxes
+  discontinuous**, and a full cell beside it would over- or underfill. One
+  projection of the volume fluxes with a uniform coefficient before the
+  advection repairs it. The Courant number of THINC takes the volume of the
+  sub-step, not that of the end of the step.
+- **A slug pushed through a pipe: the cell velocity at the interface lags
+  behind the face flux** by 8 % with the default `rhie_chow` (its old-level
+  term keeps the difference alive while the density of the cell changes)
+  and by 0.5 % with `"transient"`. The pressure and the volume are right
+  with both. It looks like an error of the moving mesh and is not.

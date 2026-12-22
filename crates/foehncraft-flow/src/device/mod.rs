@@ -991,11 +991,15 @@ pub struct Setup<'a> {
 /// `foehncraft_kernels::vof` [`FlowDevice::vof`] runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VofOp {
-    /// α_f per face from `flux`, `alpha`, `grad`, `alpha_b` → `out`.
+    /// α_f per face from `flux`, `alpha`, `grad`, `alpha_b` → `out`; on a
+    /// deforming mesh `gnorm` the volumes of the start of the step and `s`
+    /// the part of it done.
     Faces,
     /// α per cell from `flux`, `alpha_f`, `alpha` → `out`, clipped volume
     /// → `out2`; `kappa` (optional) the α sink rate of a phase change
-    /// (1/s, MP2).
+    /// (1/s, MP2); `gnorm` (optional) the volumes of the start of the step
+    /// on a deforming mesh, with `beta` and `s` the parts of the step done
+    /// at the start and at the end of the sub-step.
     Update,
     /// Σ_out |F|/V per cell from `flux` → `out`.
     OutflowRate,
@@ -1011,7 +1015,8 @@ pub enum VofOp {
     /// The balanced pressure force ρ_P R_P[g_f/ρ_f] + `grad` per cell of φ =
     /// `alpha` with the face offsets `alpha_f`, ρ_f = `flux`, ρ = `kappa`
     /// and the boundary values `alpha_b` → `out3`; `s` > 0 (a phase
-    /// change, MP2) caps ρ_P/ρ_f at 1.
+    /// change, MP2) caps ρ_P/ρ_f at 1; `gnorm` (optional) the acceleration
+    /// of the boundary faces along their normal (walls of a deforming mesh).
     Reconstruct,
 }
 

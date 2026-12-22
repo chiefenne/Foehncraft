@@ -17,6 +17,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 454 | [Cavitate liquid hydrogen, and set up a cryogenic cavity run](#two-fluid-cavitation-thermal) |
 | 470 | [Make a two-fluid layer periodic, stop the run and go on](#vof-restart-periodic) |
 | 472 | [Run two fluids and buoyant flows on several ranks](#vof-ranks) |
+| 479 | [Move the walls of a two-fluid case: a piston, a wave maker, a shaken tank](#vof-moving-mesh) |
 
 ---
 
@@ -75,10 +76,10 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 **Not yet (VOF002):**
 - steady runs, turbulence, a variable density of `[energy]`, scalars;
 - regions, sprays, immersed bodies;
-- the coupled algorithm, rotating zones, moving meshes;
+- the coupled algorithm, rotating zones, sliding interfaces;
 - a periodic pair driven by a mass flow.
 
-Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks).
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -651,3 +652,39 @@ for f in vof.csv history.csv fields.vtkhdf restart.h5; do cmp output/one/$f outp
 **When it pays.** On one machine the threads of one rank (`--threads`) are faster: the ranks of a small case cost 10 to 25 % more. Ranks are for several machines.
 
 **Gravity without `[vof]`** runs on ranks too: Boussinesq buoyancy, a variable density in an open domain, and the hydrostatic pressure at outlets. A closed volume of a variable density, sprays and the two-fluid model (`[two_fluid]`) are still refused with an error that names them.
+
+<a id="vof-moving-mesh"></a>
+## 479. Move the walls of a two-fluid case: a piston, a wave maker, a shaken tank
+
+`[mesh_motion]` ([recipe 296](moving-solids.md#deforming-mesh)) works with `[vof]`. Give the displacement of the nodes as an expression of their place in the mesh file and of the time; walls move with their nodes.
+
+**A shaken tank** moves as a whole:
+
+```toml
+[mesh_motion]
+displacement = ["0.02 * sin(12 * t)", 0.0, 0.0]
+```
+
+**A piston wave maker** squeezes the mesh in front of it, and a part of the expression without t shapes the mesh (here a beach of slope 1:8 behind x = 4 m):
+
+```toml
+[mesh_motion]
+displacement = [
+  "max(0, 1 - x / 4) * 0.05 * (1 - cos(3 * t))",
+  "(1 - y / 0.5) * max(0, x - 4) / 8",
+  0.0,
+]
+```
+
+```sh
+target/release/foehn flow examples/cases/flow/vof_wave_maker.toml --out output/vof_wave_maker
+python3 -m tools.plot.vof_wave_maker output/pictures output/vof_wave_maker
+```
+
+**What to watch:**
+- A piston changes the volume of the domain, so the case needs a pressure boundary, best above the water. A closed tank may move only as a whole.
+- The volume of each phase stays to round-off, however the mesh is squeezed. `vof.csv` shows it.
+- A wall that speeds up or slows down costs one more pressure solve per step.
+- **Water that is pushed as one piece** (a slug in a pipe, a column on a piston) needs `[solver] rhie_chow = "transient"`. With the default the velocity of the cells at the interface lags behind the fluxes by up to 14 %. This is so on a fixed mesh too.
+
+It runs on ranks and continues from a restart file with the same bits. Not with it (VOF002): `[[mrf]]` and `[[sliding]]`.

@@ -2046,7 +2046,7 @@ impl FlowCase {
                 .flat_map(|e| [e.rotor_interface.clone(), e.stator_interface.clone()])
                 .flatten()
                 .collect(),
-            volume_source: self.vof.phase_change.is_some(),
+            volume_source: !self.vof.is_empty() || self.mesh_motion.is_some(),
             compressible: crate::compressible::wanted(self),
         }
     }

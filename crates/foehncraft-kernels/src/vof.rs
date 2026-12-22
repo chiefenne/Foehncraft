@@ -173,6 +173,8 @@ pub struct FaceIn<'a, T> {
     pub dt: T,
     /// β of THINC.
     pub beta: T,
+    /// The volumes of a deforming mesh (`end` is not read).
+    pub moved: Moved<'a, T>,
 }
 
 /// The face value α_f of face `f` (interior faces between the donor and
@@ -202,15 +204,36 @@ pub unsafe fn face_alpha<T: Real>(f: usize, a: &FaceIn<'_, T>) -> T {
         } else {
             (n, p, across(f, n, a.topo, a.grad), sub(xp, xn))
         };
-        let co = fl.abs() * a.dt / ld(a.volume, u);
+        let mut v = ld(a.volume, u);
+        if !a.moved.volume.is_empty() {
+            // the volume that holds α now, not that of the end of the step
+            let vo = ld(a.moved.volume, u);
+            v = vo + (v - vo) * a.moved.start;
+        }
+        let co = fl.abs() * a.dt / v;
         face_value(a.scheme, ld(a.alpha, u), ld(a.alpha, dn), gu, d, co, a.beta)
     }
+}
+
+/// The cell volumes of a deforming mesh during the sub-steps of one time
+/// step: V goes linearly from the volume of the start of the step to that
+/// of its end (the volume of the mesh), as the faces sweep it at a constant
+/// rate.
+pub struct Moved<'a, T> {
+    /// The volumes of the start of the step (empty: a fixed mesh).
+    pub volume: &'a [T],
+    /// The part of the step done at the start of the sub-step (0 to 1).
+    pub start: T,
+    /// The part done at its end.
+    pub end: T,
 }
 
 /// The explicit update of cell `c`: α* = α − Δt (1/V Σ ±F_f α_f + s_c)
 /// with the sink rate s_c of the phase change (1/s, MP2; empty: none);
 /// returns (α clipped to [0, 1], the clipped part (α* − α_clipped) V in
-/// m³).
+/// m³). On a deforming mesh F_f is the flux relative to the face and the
+/// volumes of `moved` enter, α* V₁ = α V₀ − Δt (Σ ±F_f α_f + s_c V): with
+/// Σ ±F_f = −(V₁ − V₀)/Δt a cell full of one phase stays full.
 ///
 /// # Safety
 /// As [`face_alpha`]; `c` is a local cell.
@@ -225,6 +248,7 @@ pub unsafe fn update<T: Real>(
     alpha: &[T],
     sink: &[T],
     dt: T,
+    moved: &Moved<'_, T>,
 ) -> (T, T) {
     // SAFETY: guaranteed by the caller.
     unsafe {
@@ -243,6 +267,20 @@ pub unsafe fn update<T: Real>(
             k += 1;
         }
         let v = ld(volume, c);
+        if !moved.volume.is_empty() {
+            // a deforming mesh: α V of the start of the sub-step, less the
+            // fluxes, over the volume of its end
+            let vo = ld(moved.volume, c);
+            let v0 = vo + (v - vo) * moved.start;
+            let v1 = vo + (v - vo) * moved.end;
+            let mut q = ld(alpha, c) * v0 - dt * s;
+            if !sink.is_empty() {
+                q -= dt * ld(sink, c) * v;
+            }
+            let a = q / v1;
+            let ac = clamp01(a);
+            return (ac, (a - ac) * v1);
+        }
         let mut a = ld(alpha, c) - dt * s / v;
         if !sink.is_empty() {
             a -= dt * ld(sink, c);
@@ -466,7 +504,9 @@ pub unsafe fn tension<T: Real>(
 /// g = (value_b − φ_P − o_f)/(r·n̂) (value_b empty: 0); the others (walls,
 /// symmetry) g = 0: no normal force beyond the offset. With `cap` > 0 (a
 /// phase change, MP2) a cell heavier than a face divides by its own ρ_P
-/// there: the jump is not amplified by ρ_P/ρ_f.
+/// there: the jump is not amplified by ρ_P/ρ_f. `wall` (empty: none) is the
+/// acceleration of the boundary faces along their normal (m/s²): the faces
+/// without `open` then take g = −ρ_f a_n.
 ///
 /// # Safety
 /// The arrays have the lengths of the mesh (`open`, `value_b` one entry
@@ -488,6 +528,7 @@ pub unsafe fn reconstruct<T: Real>(
     value_b: &[T],
     add: &Vec3<'_, T>,
     cap: T,
+    wall: &[T],
 ) -> [T; 3] {
     // SAFETY: guaranteed by the caller.
     unsafe {
@@ -525,6 +566,11 @@ pub unsafe fn reconstruct<T: Real>(
                     ld(value_b, f - topo.n_interior)
                 };
                 (vb - ld(phi, c) - o) / rn
+            } else if !wall.is_empty() {
+                // a wall that accelerates along its normal (a deforming
+                // mesh): the fluid beside it has its acceleration a_n, so
+                // the normal force per mass is g/ρ = −a_n
+                T::ZERO - ld(wall, f - topo.n_interior) * ld(rho_f, f)
             } else {
                 T::ZERO
             };

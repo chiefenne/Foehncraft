@@ -536,9 +536,6 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     if !case.mrf.is_empty() || !case.sliding.is_empty() {
         no.push("rotating zones or sliding interfaces");
     }
-    if case.mesh_motion.is_some() {
-        no.push("a moving or deforming mesh");
-    }
     // (the mass flow through one section changes as the interface passes
     // it; only the volume flow is the same in every section)
     if case.boundary.values().any(|b| {
@@ -626,6 +623,11 @@ pub struct Vof {
     weight: Vec<f64>,
     /// The face neighbours of the cells (with a phase change only).
     adjacent: Adjacent,
+    /// On a deforming mesh: the cell volumes of the start of the step.
+    volume_old: Option<Buf>,
+    /// On a deforming mesh with walls that accelerate: their acceleration
+    /// along the normal, per boundary face (m/s²).
+    wall_accel: Option<Buf>,
     /// The ranks of the run (MPI), for sums and extremes over all cells.
     comm: Option<SharedComm>,
     /// The normals of gradients below this length are zero: 10⁻⁶ over the
@@ -842,6 +844,8 @@ impl Vof {
             neighbour: disc.neighbour[..disc.n_interior].to_vec(),
             weight: disc.weight[..nf].to_vec(),
             adjacent: Adjacent::default(),
+            volume_old: None,
+            wall_accel: None,
             section,
         };
         if p.iter()
@@ -954,6 +958,57 @@ impl Vof {
         self.advance_flux(dev, dt, boundary_start)
     }
 
+    /// [`Vof::advance`] on a deforming mesh: α goes with the fluxes relative
+    /// to the faces, F_f − δV_f/Δt (`flux`, `sweep`), from the cell volumes
+    /// `volume_old` to those of the mesh, so that the volume of the phase is
+    /// kept to round-off. The buffer of the fluxes then holds F_f again.
+    pub fn advance_moved(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        flux: &[f64],
+        sweep: &[f64],
+        volume_old: &[f64],
+        dt: f64,
+        boundary_start: usize,
+    ) -> Result<Vec<f64>> {
+        let nc = self.volume.len();
+        let b = match self.volume_old {
+            Some(b) => b,
+            None => dev.alloc(nc)?,
+        };
+        self.volume_old = Some(b);
+        dev.upload(b, &volume_old[..nc])?;
+        let relative: Vec<f64> = flux.iter().zip(sweep).map(|(f, s)| f - s).collect();
+        dev.upload(self.flux, &relative)?;
+        let af = self.advance_flux(dev, dt, boundary_start)?;
+        dev.upload(self.flux, flux)?;
+        Ok(af)
+    }
+
+    /// The acceleration of the walls along their normal (m/s², per boundary
+    /// face): the fluid beside them has it too, which the reconstruction of
+    /// the pressure force takes.
+    pub(crate) fn set_wall_acceleration(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        a: &[f64],
+    ) -> Result<()> {
+        if a.is_empty() {
+            return Ok(());
+        }
+        let b = match self.wall_accel {
+            Some(b) => b,
+            None => dev.alloc(a.len())?,
+        };
+        self.wall_accel = Some(b);
+        dev.upload(b, a)
+    }
+
+    /// The buffer of [`Vof::set_wall_acceleration`].
+    pub(crate) fn wall_acceleration(&self) -> Option<Buf> {
+        self.wall_accel
+    }
+
     /// [`Vof::advance`] with the volume fluxes already in their buffer
     /// ([`Vof::set_flux`]).
     pub fn advance_flux(
@@ -1010,7 +1065,7 @@ impl Vof {
         let h = dt / n as f64;
         dev.fill(self.alpha_f_mean, 0.0)?;
         let mut clip = 0.0;
-        for _ in 0..n {
+        for i in 0..n {
             dev.vof(
                 VofOp::Gradient,
                 &VofBufs {
@@ -1030,6 +1085,8 @@ impl Vof {
                     scheme: self.section.scheme.code(),
                     dt: h,
                     beta: self.section.beta(),
+                    gnorm: self.volume_old,
+                    s: i as f64 / n as f64,
                     out: Some(self.alpha_f),
                     ..Default::default()
                 },
@@ -1041,6 +1098,9 @@ impl Vof {
                     alpha_f: Some(self.alpha_f),
                     alpha: Some(self.alpha),
                     kappa: self.pc.as_ref().map(|_| self.sink),
+                    gnorm: self.volume_old,
+                    beta: i as f64 / n as f64,
+                    s: (i + 1) as f64 / n as f64,
                     dt: h,
                     out: Some(self.alpha_new),
                     out2: Some(self.clipped),
@@ -1754,9 +1814,36 @@ pub fn attach(
         return Ok(());
     }
     let alpha = start_alpha(case, mesh, geo)?;
+    attach_with(fl, case, mesh, &alpha)
+}
+
+/// [`attach`] with the start field `alpha` (per own cell).
+fn attach_with(
+    fl: &mut crate::simplec::Flow,
+    case: &crate::case::FlowCase,
+    mesh: &Mesh,
+    alpha: &[f64],
+) -> Result<()> {
     let (open, ab) = boundary_arrays(case, mesh, fl.disc.n_interior, fl.disc.n_faces);
     let gravity = crate::buoyancy::hydrostatic(case).map(|h| (h.g, h.rho_ref));
-    fl.attach_vof(case.vof.clone(), &alpha, &open, &ab, gravity)
+    fl.attach_vof(case.vof.clone(), alpha, &open, &ab, gravity)
+}
+
+/// Attaches the volume of fluid of `old` to the flow `fl` built again on the
+/// moved mesh `mesh` (its state follows as from a restart file).
+pub(crate) fn attach_moved(
+    fl: &mut crate::simplec::Flow,
+    case: &crate::case::FlowCase,
+    mesh: &Mesh,
+    old: &crate::simplec::Flow,
+) -> Result<()> {
+    let Some(v) = old.vof.as_deref() else {
+        return Ok(());
+    };
+    // (the cells keep their numbers; on ranks a rank its own ones)
+    let mut alpha = v.alpha_host[..v.volume.len()].to_vec();
+    alpha.resize(fl.disc.n_cells, 0.0);
+    attach_with(fl, case, mesh, &alpha)
 }
 
 /// The result of [`advect`].
