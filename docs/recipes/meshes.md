@@ -903,7 +903,7 @@ each rank bounds the vertices of its own cells, and the ranks that share a
 vertex take the minimum and the maximum of their bounds. Refused on ranks:
 a closed volume (`thermodynamic_pressure = "closed-volume"`; its p₀ comes
 from the mass of the whole domain). Buoyant flows and two fluids run on ranks
-([recipe NNN](multiphase.md#vof-ranks)). A transient run on a variable density in
+([recipe 472](multiphase.md#vof-ranks)). A transient run on a variable density in
 an open domain reports `RUN007` on one rank and on ranks alike (its mass
 check books no storage, a gap of stage 7c); the files still agree byte for
 byte.

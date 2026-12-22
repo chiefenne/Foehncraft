@@ -18,7 +18,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 407n | [Cavitation in liquid nitrogen on Hord's ogive, dense vapour clouds that keep running, the bubbly shock of the venturi](#two-fluid-cavitation-cryogen) | CV2b | `vapour_pressure = { liquid = "nitrogen" }`, `"parahydrogen"`, `density = "saturated"`, `[two_fluid.blending] liquid_diameter`, `examples/meshes/hord_ogive.py`, `examples/studies/hord_ogive/compare.py`, `tools.plot.two_fluid ogive` |
 | 454 | [Thermal cavitation in liquid hydrogen and nitrogen on Hord's ogive](#two-fluid-cavitation-thermal) | CV3 | `two_fluid_cavitation_hord_ogive_hydrogen.toml`, `[[schedule]] set = { solver.momentum.relaxation = 0.85 }` at the sheet onset, `compare.py --run 349B`, `tools.plot.two_fluid ogive ... RUN`, `two_fluid_cavitation.py --cryogens` |
 | 470 | [Plumes across a periodic pair: the Rayleigh-Taylor instability, stopped and continued](#vof-rayleigh-taylor) | LM2 (part) | `[vof]` with `type = "periodic"`, `run.restart`, VOF004 |
-| NNN | [A water column collapses in the corner of a tank, in 3D on four ranks](#vof-ranks) | LM2 (part), W7 | `[vof]` and `[gravity]` with `rank_count` |
+| 472 | [A water column collapses in the corner of a tank, in 3D on four ranks](#vof-ranks) | LM2 (part), W7 | `[vof]` and `[gravity]` with `rank_count` |
 
 ---
 
@@ -565,7 +565,7 @@ python3 -m tools.plot.vof_rayleigh_taylor docs/figures/gallery output/vof_raylei
 ---
 
 <a id="vof-ranks"></a>
-## NNN. A water column collapses in the corner of a tank, in 3D on four ranks
+## 472. A water column collapses in the corner of a tank, in 3D on four ranks
 
 <img src="../figures/gallery/vof_dam_break_3d.png" alt="The water surface in a tank at four times, coloured by the mean speed of the water. At 0.10 s the column in the rear left corner still stands and its foot runs out. At 0.25 s a tongue of 2.5 m/s has reached the front wall and spreads over half of the floor. At 0.40 s the water has climbed the front wall and only the front right corner is dry. At 0.65 s the waves of the two walls meet in the front right corner and splash up, and the water in the rear left corner is at rest." width="800" height="615">
 

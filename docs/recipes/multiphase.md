@@ -16,7 +16,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 407n | [Cavitate liquid nitrogen, and keep dense vapour clouds running](#two-fluid-cavitation-cryogen) |
 | 454 | [Cavitate liquid hydrogen, and set up a cryogenic cavity run](#two-fluid-cavitation-thermal) |
 | 470 | [Make a two-fluid layer periodic, stop the run and go on](#vof-restart-periodic) |
-| NNN | [Run two fluids and buoyant flows on several ranks](#vof-ranks) |
+| 472 | [Run two fluids and buoyant flows on several ranks](#vof-ranks) |
 
 ---
 
@@ -78,7 +78,7 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 - the coupled algorithm, rotating zones, moving meshes;
 - a periodic pair driven by a mass flow.
 
-Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe NNN](#vof-ranks).
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -632,7 +632,7 @@ The images and numbers are in [gallery 470](../gallery/multiphase.md#vof-rayleig
 ---
 
 <a id="vof-ranks"></a>
-## NNN. Run two fluids and buoyant flows on several ranks
+## 472. Run two fluids and buoyant flows on several ranks
 
 `[gravity]` and `[vof]` run on ranks, so a two-fluid case is split like any other ([recipe 279](meshes.md#run-ranks)):
 
