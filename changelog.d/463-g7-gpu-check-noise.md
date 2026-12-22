@@ -1,0 +1,1 @@
+- **GPU chemistry check (G7)**: `tools/check/chemistry_gpu.py --gpu` judges fields dominated by rounding in the all-speed cases (heat release at equilibrium, chemical time) against the difference of two CPU runs, and compares the supersonic combustor at 11 iterations. Gallery 445 has the first GPU run (Quadro RTX 4000: 8 of 8 rows bitwise, flames within 5e-10 of the CPU).
