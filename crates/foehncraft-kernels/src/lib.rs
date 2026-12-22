@@ -22,6 +22,8 @@
 //! - [`evaporation`]: droplet evaporation of the sprays (SP5): the d² law
 //!   and the exact temperature relaxation with frozen coefficients, Ranz and
 //!   Marshall and Abramzon and Sirignano, the vapour pressure of water;
+//! - [`sph`]: smoothed particle hydrodynamics (step 40): the pair sums of a
+//!   weakly compressible liquid with walls, in f64 or f32;
 //! - [`humid`]: water vapour in a gas from Y, T and p: partial pressure,
 //!   saturation ratio, relative humidity, humidity ratio and dew point;
 //! - [`nucleation`]: fog (stage C1): homogeneous nucleation in a
@@ -125,6 +127,7 @@ pub mod scalar;
 pub mod solid_fuel;
 pub mod sorption;
 pub mod species;
+pub mod sph;
 pub mod spmv;
 pub mod steam;
 pub mod turb;

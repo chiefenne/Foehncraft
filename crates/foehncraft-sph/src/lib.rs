@@ -1,0 +1,61 @@
+//! Smoothed particle hydrodynamics (step 40, L56): a weakly compressible
+//! liquid as particles, without a mesh, for splashing liquids around moving
+//! walls.
+//!
+//! - [`case`]: the case file;
+//! - [`shape`]: boxes, spheres, cylinders and STL surfaces as signed
+//!   distances;
+//! - [`fill`]: the particles at the start: a lattice, or packed onto the
+//!   shapes;
+//! - [`grid`]: the search cells;
+//! - [`solve`]: the time steps on the CPU threads, in f64 or f32;
+//! - [`output`]: the particle files.
+//!
+//! The pair sums are `foehncraft_kernels::sph`, one source for the CPU and
+//! the GPU.
+pub mod case;
+pub mod fill;
+pub mod grid;
+pub mod output;
+pub mod shape;
+pub mod solve;
+
+/// The diagnostic codes of the SPH solver (registered with the other codes
+/// in `foehncraft_flow::diag`, D78).
+pub mod codes {
+    /// An SPH case that is not valid.
+    pub const CASE: &str = "SPH001";
+    /// A start without liquid, or with more particles than fit.
+    pub const FILL: &str = "SPH002";
+    /// The run diverged.
+    pub const DIVERGED: &str = "SPH003";
+    /// Particles left the domain (warning).
+    pub const LOST: &str = "SPH004";
+}
+
+/// An error with its diagnostic code ([`codes`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Error {
+    /// Diagnostic code.
+    pub code: &'static str,
+    /// What went wrong, for a person.
+    pub message: String,
+}
+
+impl Error {
+    /// A new error.
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for Error {}

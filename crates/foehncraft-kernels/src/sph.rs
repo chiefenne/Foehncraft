@@ -1,0 +1,534 @@
+//! Smoothed particle hydrodynamics (step 40, L56): the pair sums of a
+//! weakly compressible liquid, written once for the CPU threads and the
+//! GPU, in f64 or f32.
+//!
+//! Every body gathers over the neighbour list of one particle and returns
+//! its sums; nothing is scattered, so a result does not depend on the
+//! number of threads (D31).
+//!
+//! # Precision without large coordinates
+//!
+//! Positions enter as offsets from the centre of the particle's search
+//! cell. The distance of a pair is the difference of the two offsets minus
+//! the shift of the neighbour's cell (one of 27, packed into the upper bits
+//! of the list entry). The numbers stay of the size of the kernel support
+//! wherever the particle is, so f32 pair sums do not lose digits in a long
+//! domain.
+//!
+//! # Equations
+//!
+//! With the Wendland C2 kernel W (Wendland 1995), r_ij = r_i − r_j,
+//! e_ij = r_ij/|r_ij|, volumes V and v_ij = v_i − v_j:
+//!
+//! ```text
+//! dρ_i/dt = ρ_i Σ_j v_ij·∇W V_j + diffusion
+//! dv_i/dt = −(2/ρ_i) Σ_j P*_ij ∇W V_j + viscosity + g
+//! ```
+//!
+//! The stabilisation is one of two published forms ([`Stabilisation`]):
+//!
+//! - **Riemann**: P* and the density diffusion are those of a linear
+//!   Riemann problem along e_ij with the dissipation limiter of Zhang, Hu &
+//!   Adams (2017, J. Comput. Phys. 335);
+//! - **delta**: the density diffusion of Molteni & Colagrossi (2009) and
+//!   Antuono et al. (2010, Comput. Phys. Commun. 181) with a small
+//!   artificial viscosity.
+//!
+//! In both the hydrostatic part ρ₀ g·r_ij is taken out of the pressure
+//! difference of the diffusion (Fourtakas et al. 2019, Comput. Fluids 190),
+//! so that still water is not diffused.
+//!
+//! In the bulk of the liquid a negative pressure takes the difference form
+//! p_j − p_i (tensile instability control, Sun et al. 2018, Comput. Phys.
+//! Commun. 224); at the free surface the sum form stays.
+//!
+//! A wall is several layers of wall particles that carry their normal, depth
+//! and motion but no pressure of their own: a pair of a liquid and a wall
+//! particle is a one-sided Riemann problem along the wall normal (Zhang et
+//! al. 2017). No-slip takes the wall particle's velocity from the linear
+//! profile through the wall (Morris, Fox & Zhu 1997, J. Comput. Phys. 136).
+
+use foehncraft_core::Real;
+
+/// Bits of a list entry that hold the particle index.
+pub const INDEX_BITS: u32 = 27;
+const INDEX_MASK: u32 = (1 << INDEX_BITS) - 1;
+/// Largest number of particles of one kind that a list entry can address.
+pub const MAX_PARTICLES: usize = 1 << INDEX_BITS;
+
+/// Packs a neighbour: its index and the code of its cell (0 to 26,
+/// (dx+1) + 3 (dy+1) + 9 (dz+1)).
+#[inline(always)]
+pub fn pack(index: u32, cell: u32) -> u32 {
+    index | (cell << INDEX_BITS)
+}
+
+/// The index and the cell code of a list entry.
+#[inline(always)]
+pub fn unpack(entry: u32) -> (usize, usize) {
+    (
+        (entry & INDEX_MASK) as usize,
+        (entry >> INDEX_BITS) as usize,
+    )
+}
+
+/// A number type of the pair sums: an inverse square root from the bit
+/// pattern of the number and Newton's iterations, additions and
+/// multiplications only, so it is fast and has the same bits on every CPU
+/// and GPU (the correctly rounded root of `foehncraft_core::math` takes
+/// integer divisions).
+pub trait PairReal: Real {
+    /// 1/√x for a normal x > 0.
+    fn rsqrt(self) -> Self;
+}
+
+impl PairReal for f64 {
+    #[inline(always)]
+    fn rsqrt(self) -> Self {
+        let mut y = f64::from_bits(0x5FE6_EB50_C7B5_37A9 - (self.to_bits() >> 1));
+        let half = 0.5 * self;
+        y = y * (1.5 - half * y * y);
+        y = y * (1.5 - half * y * y);
+        y = y * (1.5 - half * y * y);
+        y * (1.5 - half * y * y)
+    }
+}
+
+impl PairReal for f32 {
+    #[inline(always)]
+    fn rsqrt(self) -> Self {
+        let mut y = f32::from_bits(0x5F37_59DF - (self.to_bits() >> 1));
+        let half = 0.5 * self;
+        y = y * (1.5 - half * y * y);
+        y = y * (1.5 - half * y * y);
+        y * (1.5 - half * y * y)
+    }
+}
+
+/// The constants of the pair sums.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct Params<R> {
+    /// 1/(2h): the kernel ends at r = 2h.
+    pub inv_support: R,
+    /// (2h)².
+    pub support2: R,
+    /// G of ∇W = −G (1 − r/2h)³ r_ij.
+    pub grad: R,
+    /// Reference density ρ₀.
+    pub rho0: R,
+    /// Speed of sound c₀.
+    pub c0: R,
+    /// 2 (d + 2) times the dynamic viscosity, d the number of dimensions.
+    pub shear: R,
+    /// Gravity.
+    pub g: [R; 3],
+    /// Limiter constant η of the Riemann dissipation.
+    pub limiter: R,
+    /// 2 δ h of the density diffusion.
+    pub delta: R,
+    /// α h of the artificial viscosity.
+    pub alpha: R,
+    /// Half the particle spacing: the least wall distance of the no-slip
+    /// profile.
+    pub half_spacing: R,
+    /// div r below which a particle is at the free surface.
+    pub surface: R,
+    /// 1/W at the particle spacing, over the kernel's leading factor (for
+    /// the clumping term of the shifting).
+    pub inv_w_spacing: R,
+    /// 1: walls hold the liquid (no-slip), 0: free slip.
+    pub no_slip: u32,
+}
+
+/// The particles and lists that the bodies read.
+#[derive(Clone, Copy)]
+pub struct View<'a, R> {
+    /// Liquid: offset from the cell centre, and pressure.
+    pub x: &'a [[R; 4]],
+    /// Liquid: velocity, and volume.
+    pub v: &'a [[R; 4]],
+    /// Wall: offset from the cell centre, and volume.
+    pub wx: &'a [[R; 4]],
+    /// Wall: velocity.
+    pub wv: &'a [[R; 4]],
+    /// Wall: unit normal into the liquid, and depth below the surface.
+    pub wn: &'a [[R; 4]],
+    /// Wall: acceleration.
+    pub wa: &'a [[R; 4]],
+    /// List ranges: liquid neighbours of i in ptr[2i]..ptr[2i+1], wall
+    /// neighbours in ptr[2i+1]..ptr[2i+2].
+    pub ptr: &'a [u32],
+    /// Packed neighbours.
+    pub list: &'a [u32],
+    /// Vector from the centre of the own cell to that of cell code c.
+    pub shift: &'a [[R; 4]; 27],
+}
+
+#[inline(always)]
+fn dot<R: Real>(a: [R; 3], b: [R; 3]) -> R {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// r_ij, r², from the offsets.
+#[inline(always)]
+fn pair<R: Real>(xi: [R; 4], xj: [R; 4], s: [R; 4]) -> ([R; 3], R) {
+    let d = [
+        xi[0] - xj[0] - s[0],
+        xi[1] - xj[1] - s[1],
+        xi[2] - xj[2] - s[2],
+    ];
+    (d, dot(d, d))
+}
+
+/// Pairs that the CPU handles together (vector lanes).
+pub const LANES: usize = 8;
+
+/// What a pair sum knows of its own particle.
+#[derive(Clone, Copy)]
+struct Own<R> {
+    /// Pressure, and the pressure of the liquid pairs.
+    p: R,
+    pair_p: R,
+    /// 2/ρ and 2 (d + 2) μ/ρ.
+    k: R,
+    visc: R,
+    /// Velocity of the shifting.
+    drift: [R; 3],
+}
+
+/// Distance factors of a pair: r², 1/r, 1 − r/2h (0 outside the kernel) and
+/// G (1 − r/2h)³ V_j. Without a branch, so that the compiler can put the
+/// pairs of a chunk into vector registers.
+#[inline(always)]
+fn factors<R: PairReal>(p: &Params<R>, d: [R; 3], volume: R) -> (R, R, R, R) {
+    let r2 = dot(d, d).max_of(p.support2 * R::from_f64(1e-12));
+    let ir = r2.rsqrt();
+    let f = (R::ONE - r2 * ir * p.inv_support).max_of(R::ZERO);
+    (r2, ir, f, p.grad * f * f * f * volume)
+}
+
+/// Share of a liquid pair in the acceleration.
+#[inline(always)]
+fn liquid_force<R: PairReal, const RIEMANN: bool>(
+    p: &Params<R>,
+    o: &Own<R>,
+    d: [R; 3],
+    dv: [R; 3],
+    pj: R,
+    volume: R,
+) -> [R; 3] {
+    let half = R::from_f64(0.5);
+    let (_, ir, _, gw) = factors(p, d, volume);
+    // approach speed U_L − U_R
+    let u = -dot(dv, d) * ir;
+    let q = if RIEMANN {
+        half * p.rho0 * (p.limiter * u.max_of(R::ZERO)).min_of(p.c0) * u
+    } else {
+        half * p.alpha * p.c0 * p.rho0 * ir * u
+    };
+    let press = o.k * (half * (o.pair_p + pj) + q) * gw;
+    // along the pair, so that the pairs keep the angular momentum
+    let sum = press + o.visc * gw * u * ir;
+    let carry = gw * dot(o.drift, d);
+    [
+        sum * d[0] + carry * dv[0],
+        sum * d[1] + carry * dv[1],
+        sum * d[2] + carry * dv[2],
+    ]
+}
+
+/// Share of a liquid pair in the density sums: rate, diffusion, div r and
+/// the concentration gradient.
+#[inline(always)]
+fn liquid_density<R: PairReal, const RIEMANN: bool, const SHIFT: bool>(
+    p: &Params<R>,
+    pi: R,
+    d: [R; 3],
+    dv: [R; 3],
+    pj: R,
+    volume: R,
+) -> [R; 6] {
+    let (r2, ir, f, gw) = factors(p, d, volume);
+    let jump = pi - pj - p.rho0 * dot(p.g, d);
+    let along = if RIEMANN { r2 * ir } else { p.delta };
+    let t = if SHIFT { -gw * clump(p, f) } else { R::ZERO };
+    [
+        -gw * dot(dv, d),
+        -gw * jump * along,
+        gw * r2,
+        t * d[0],
+        t * d[1],
+        t * d[2],
+    ]
+}
+
+/// 1 + 0.2 (W/W(Δx))⁴ with W ∝ f⁴ (4 r/2h + 1).
+#[inline(always)]
+fn clump<R: Real>(p: &Params<R>, f: R) -> R {
+    let w = f * f * f * f * (R::from_f64(5.0) - R::from_f64(4.0) * f) * p.inv_w_spacing;
+    R::ONE + R::from_f64(0.2) * w * w * w * w
+}
+
+/// Sums `share(d, v_i − v_j, p_j, V_j)` over the liquid neighbours of `i`,
+/// in the order of the list. `LANED` collects the pairs inside the kernel
+/// in chunks of [`LANES`]: the loop of a chunk has no branch and turns into
+/// vector instructions, and each lane has its own sum (the same bits on
+/// every CPU, not those of the plain loop).
+#[inline(always)]
+fn over_liquid<R: PairReal, const N: usize, const LANED: bool>(
+    i: usize,
+    s: &View<'_, R>,
+    list: &[u32],
+    support2: R,
+    share: impl Fn([R; 3], [R; 3], R, R) -> [R; N],
+) -> [R; N] {
+    let (xi, vi) = (s.x[i], s.v[i]);
+    let mut out = [R::ZERO; N];
+    let gather = |e: u32| {
+        let (j, c) = unpack(e);
+        let (xj, vj) = (s.x[j], s.v[j]);
+        let (d, _) = pair(xi, xj, s.shift[c]);
+        (
+            d,
+            [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]],
+            xj[3],
+            vj[3],
+        )
+    };
+    if !LANED {
+        for &e in list {
+            let (d, dv, pj, volume) = gather(e);
+            let a = share(d, dv, pj, volume);
+            for m in 0..N {
+                out[m] += a[m];
+            }
+        }
+        return out;
+    }
+    let mut sums = [[R::ZERO; LANES]; N];
+    let mut lanes = [[R::ZERO; LANES]; 8];
+    let mut l = 0;
+    let flush = |lanes: &[[R; LANES]; 8]| -> [[R; LANES]; N] {
+        let mut part = [[R::ZERO; LANES]; N];
+        for l in 0..LANES {
+            let a = share(
+                [lanes[0][l], lanes[1][l], lanes[2][l]],
+                [lanes[3][l], lanes[4][l], lanes[5][l]],
+                lanes[6][l],
+                lanes[7][l],
+            );
+            for m in 0..N {
+                part[m][l] = a[m];
+            }
+        }
+        part
+    };
+    let mut add = |part: [[R; LANES]; N]| {
+        for m in 0..N {
+            for l in 0..LANES {
+                sums[m][l] += part[m][l];
+            }
+        }
+    };
+    for &e in list {
+        let (d, dv, pj, volume) = gather(e);
+        // written in any case, kept (l moves on) only inside the kernel
+        let at = l & (LANES - 1);
+        for m in 0..3 {
+            lanes[m][at] = d[m];
+            lanes[m + 3][at] = dv[m];
+        }
+        lanes[6][at] = pj;
+        lanes[7][at] = volume;
+        l += usize::from(dot(d, d) < support2);
+        if l == LANES {
+            add(flush(&lanes));
+            l = 0;
+        }
+    }
+    // the rest of the lanes: no volume, no share
+    for v in &mut lanes[7][l..] {
+        *v = R::ZERO;
+    }
+    add(flush(&lanes));
+    for m in 0..N {
+        let t = &sums[m];
+        out[m] = ((t[0] + t[4]) + (t[1] + t[5])) + ((t[2] + t[6]) + (t[3] + t[7]));
+    }
+    out
+}
+
+/// The acceleration of liquid particle `i` without gravity. `surface` says
+/// that the particle is at the free surface (of the step before); `rho` is
+/// its density; `drift` the velocity of its shifting, against which the
+/// velocity field is carried (the particle samples the field, it does not
+/// take its velocity along). `wall(j, a)` gets the share of every wall
+/// particle, for the forces on the bodies. `RIEMANN` is the stabilisation,
+/// `LANED` the vector form for CPUs.
+#[inline(always)]
+pub fn momentum<R: PairReal, const RIEMANN: bool, const LANED: bool>(
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+    rho: R,
+    surface: bool,
+    drift: [R; 3],
+    mut wall: impl FnMut(usize, [R; 3]),
+) -> [R; 3] {
+    let half = R::from_f64(0.5);
+    let two = R::from_f64(2.0);
+    let (xi, vi) = (s.x[i], s.v[i]);
+    let pi = xi[3];
+    let own = Own {
+        p: pi,
+        pair_p: if pi < R::ZERO && !surface { -pi } else { pi },
+        k: two / rho,
+        visc: p.shear / rho,
+        drift,
+    };
+    let (b0, b1, b2) = (
+        s.ptr[2 * i] as usize,
+        s.ptr[2 * i + 1] as usize,
+        s.ptr[2 * i + 2] as usize,
+    );
+    let mut a =
+        over_liquid::<R, 3, LANED>(i, s, &s.list[b0..b1], p.support2, |d, dv, pj, volume| {
+            liquid_force::<R, RIEMANN>(p, &own, d, dv, pj, volume)
+        });
+    for &e in &s.list[b1..b2] {
+        let (j, c) = unpack(e);
+        let xj = s.wx[j];
+        let (d, r2) = pair(xi, xj, s.shift[c]);
+        if r2 >= p.support2 {
+            continue;
+        }
+        let (_, ir, _, gw) = factors(p, d, xj[3]);
+        let (vj, n, aw) = (s.wv[j], s.wn[j], s.wa[j]);
+        let nn = [n[0], n[1], n[2]];
+        let dv = [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]];
+        let rel = [p.g[0] - aw[0], p.g[1] - aw[1], p.g[2] - aw[2]];
+        // the pressure at the wall particle: hydrostatic from particle i
+        let pw = own.p - p.rho0 * dot(rel, d);
+        let u = -two * dot(dv, nn);
+        let q = if RIEMANN {
+            half * p.rho0 * (p.limiter * u.max_of(R::ZERO)).min_of(p.c0) * u
+        } else {
+            half * p.alpha * p.c0 * p.rho0 * ir * u.max_of(R::ZERO)
+        };
+        let mut ps = half * (own.p + pw) + q;
+        // a wall does not pull at drops and at the edge of the liquid
+        if surface {
+            ps = ps.max_of(R::ZERO);
+        }
+        let mut sum = own.k * ps * gw;
+        if p.no_slip != 0 {
+            let di = (dot(d, nn) - n[3]).max_of(p.half_spacing);
+            sum += -own.visc * gw * (R::ONE + n[3] / di) * dot(dv, d) * ir * ir;
+        }
+        let share = [sum * d[0], sum * d[1], sum * d[2]];
+        // a slip wall mirrors the tangential velocity
+        let carry = gw * dot(own.drift, d);
+        let through = dot(dv, nn);
+        for m in 0..3 {
+            let jump = if p.no_slip != 0 {
+                dv[m]
+            } else {
+                through * nn[m]
+            };
+            a[m] += share[m] + carry * jump;
+        }
+        wall(j, share);
+    }
+    a
+}
+
+/// The sums of [`density`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DensitySums<R> {
+    /// dρ/dt.
+    pub rate: R,
+    /// div r: the number of dimensions inside the liquid, less at a free
+    /// surface (Lee et al. 2008, J. Comput. Phys. 227).
+    pub div_r: R,
+    /// Σ (1 + 0.2 (W/W(Δx))⁴) ∇W V: the gradient of the particle
+    /// concentration of the shifting (zero without `SHIFT`).
+    pub drift: [R; 3],
+}
+
+/// The density rate of liquid particle `i`, its div r and, with `SHIFT`,
+/// the gradient of the particle concentration (Lind et al. 2012; Sun et al.
+/// 2017, Comput. Methods Appl. Mech. Eng. 315). `RIEMANN` and `LANED` as in
+/// [`momentum`].
+#[inline(always)]
+pub fn density<R: PairReal, const RIEMANN: bool, const SHIFT: bool, const LANED: bool>(
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+    rho: R,
+) -> DensitySums<R> {
+    let two = R::from_f64(2.0);
+    let (xi, vi) = (s.x[i], s.v[i]);
+    let (b0, b1, b2) = (
+        s.ptr[2 * i] as usize,
+        s.ptr[2 * i + 1] as usize,
+        s.ptr[2 * i + 2] as usize,
+    );
+    let [mut div, diff, mut div_r, d0, d1, d2] =
+        over_liquid::<R, 6, LANED>(i, s, &s.list[b0..b1], p.support2, |d, dv, pj, volume| {
+            liquid_density::<R, RIEMANN, SHIFT>(p, xi[3], d, dv, pj, volume)
+        });
+    let mut drift = [d0, d1, d2];
+    for &e in &s.list[b1..b2] {
+        let (j, c) = unpack(e);
+        let xj = s.wx[j];
+        let (d, r2) = pair(xi, xj, s.shift[c]);
+        if r2 >= p.support2 {
+            continue;
+        }
+        let (r2, _, f, gw) = factors(p, d, xj[3]);
+        let (vj, n) = (s.wv[j], s.wn[j]);
+        let nn = [n[0], n[1], n[2]];
+        let dv = [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]];
+        // only the motion along the normal of the wall compresses
+        div += -two * gw * dot(dv, nn) * dot(nn, d);
+        div_r += gw * r2;
+        if SHIFT {
+            let t = -gw * clump(p, f);
+            for m in 0..3 {
+                drift[m] += t * d[m];
+            }
+        }
+    }
+    // the pressure jump over ρ₀ c₀ (Riemann), over c₀² times c₀ (delta):
+    // the same factor for ρ_i ≈ ρ₀
+    DensitySums {
+        rate: rho * (div + diff / (p.rho0 * p.c0)),
+        div_r,
+        drift,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inverse_square_root() {
+        let mut x = 1.3e-12_f64;
+        while x < 1e12 {
+            assert!((x.rsqrt() * foehncraft_core::math::sqrt(x) - 1.0).abs() < 1e-15 * 8.0);
+            let y = x as f32;
+            let e = f64::from(y.rsqrt()) * foehncraft_core::math::sqrt(f64::from(y)) - 1.0;
+            assert!(e.abs() < 5e-7, "{x} {e}");
+            x *= 1.37;
+        }
+    }
+
+    #[test]
+    fn entries_round_trip() {
+        for (i, c) in [(0, 0), (5, 26), (MAX_PARTICLES as u32 - 1, 13)] {
+            assert_eq!(unpack(pack(i, c)), (i as usize, c as usize));
+        }
+    }
+}

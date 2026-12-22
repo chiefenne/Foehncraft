@@ -1,0 +1,39 @@
+# A water column collapses onto a block (3D): the tank of Kleefsman et al.
+# (2005, J. Comput. Phys. 206), 3.22 m x 1 m x 1 m, with 0.55 m of water on
+# 1.228 m of its length and a block of 0.161 m x 0.403 m x 0.161 m.
+case_format = "sph-0.1"
+
+[sph]
+dimension = 3
+spacing = 0.02
+gravity = [0.0, 0.0, -9.81]
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+
+[[fill]]
+shape = "box"
+lower = [1.992, 0.0, 0.0]
+upper = [3.22, 1.0, 0.55]
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, 0.0, 0.0]
+upper = [3.22, 1.0, 1.0]
+
+[[wall]]
+name = "block"
+shape = "box"
+solid = "inside"
+lower = [0.6635, 0.2985, 0.0]
+upper = [0.8245, 0.7015, 0.161]
+
+[time]
+end = 1.2
+
+[output]
+monitor_every = 0.005
+particles_every = 0.1

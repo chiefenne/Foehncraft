@@ -11,6 +11,7 @@ members = [
     "crates/foehncraft-structure",
     "crates/foehncraft-circuits",
     "crates/foehncraft-opt",
+    "crates/foehncraft-sph",
     "crates/foehncraft-bench",
     "crates/foehncraft-cuda",
     "crates/foehncraft-hip",
@@ -41,6 +42,7 @@ foehncraft-radiation = { path = "crates/foehncraft-radiation", version = "2.2.0"
 foehncraft-structure = { path = "crates/foehncraft-structure", version = "2.2.0", default-features = false }
 foehncraft-circuits = { path = "crates/foehncraft-circuits", version = "2.2.0" }
 foehncraft-opt = { path = "crates/foehncraft-opt", version = "2.2.0" }
+foehncraft-sph = { path = "crates/foehncraft-sph", version = "2.2.0", default-features = false }
 foehncraft-fv = { path = "crates/foehncraft-fv", version = "2.2.0", default-features = false }
 foehncraft-particles = { path = "crates/foehncraft-particles", version = "2.2.0", default-features = false }
 foehncraft-flow = { path = "crates/foehncraft-flow", version = "2.2.0", default-features = false }

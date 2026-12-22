@@ -1,0 +1,33 @@
+[package]
+name = "foehncraft-sph"
+description = "Foehncraft SPH: smoothed particle hydrodynamics of splashing liquids around moving walls, stand-alone and later coupled to the finite volume solver (step 40, L56)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+# The integration tests are one program (tests/main.rs).
+autotests = false
+
+[features]
+default = ["hdf5"]
+# Particle files (VTKHDF).
+hdf5 = ["foehncraft-mesh/hdf5"]
+
+[dependencies]
+foehncraft-core.workspace = true
+foehncraft-kernels.workspace = true
+foehncraft-mesh.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+schemars.workspace = true
+
+[[test]]
+name = "sph"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

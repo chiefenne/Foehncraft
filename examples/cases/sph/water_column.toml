@@ -1,0 +1,32 @@
+# A water column collapses in a tank (2D): Martin & Moyce (1952), column
+# a = 57.15 mm wide and 2a high; the front runs along the dry floor, climbs
+# the wall on the right and falls back.
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.001
+gravity = [0.0, -9.81, 0.0]
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+
+[[fill]]
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.05715, 0.1143, 0.0]
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, 0.0, 0.0]
+upper = [0.6, 0.3, 0.0]
+
+[time]
+end = 0.6
+
+[output]
+monitor_every = 0.002
+particles_every = 0.05

@@ -1,0 +1,39 @@
+# Oil between a standing outer and a turning inner cylinder (2D, circular
+# Couette flow, Reynolds number 25): the exact velocity and torque are known.
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.002
+start = "packed"
+walls = "no-slip"
+
+[fluid]
+density = 1000.0
+viscosity = 1.0
+
+[[fill]]
+shape = "cylinder"
+center = [0.0, 0.0, 0.0]
+radius = 0.1
+
+[[wall]]
+name = "outer"
+shape = "cylinder"
+solid = "outside"
+center = [0.0, 0.0, 0.0]
+radius = 0.1
+
+[[wall]]
+name = "inner"
+shape = "cylinder"
+solid = "inside"
+center = [0.0, 0.0, 0.0]
+radius = 0.05
+omega = [0.0, 0.0, 10.0]
+
+[time]
+end = 2.0
+
+[output]
+monitor_every = 0.01

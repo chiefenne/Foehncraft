@@ -41,6 +41,7 @@ pub mod mpi;
 pub mod post;
 pub mod radiation;
 pub mod session;
+pub mod sph;
 pub mod spray;
 pub mod structure;
 pub mod study;
@@ -93,6 +94,8 @@ pub enum Category {
     Journal,
     /// Sprays: injectors and their devices (D346).
     Spray,
+    /// Smoothed particle hydrodynamics (L56).
+    Sph,
     /// Thermal radiation: the line-by-line reference of gas spectra (RA3).
     Radiation,
     /// Flow sessions: the stepping API (D105).
@@ -127,6 +130,7 @@ impl Category {
             Self::Chemistry => "chemistry",
             Self::Journal => "journal",
             Self::Spray => "spray",
+            Self::Sph => "sph",
             Self::Radiation => "radiation",
             Self::Session => "session",
             Self::Motion => "motion",
@@ -455,6 +459,8 @@ pub fn registry() -> Vec<Entry> {
         entry::<post::SprayPenetration>(),
         entry::<spray::Devices>(),
         entry::<spray::Place>(),
+        entry::<sph::Run>(),
+        entry::<sph::Fill>(),
         entry::<structure::Run>(),
         entry::<structure::FitClamp>(),
         entry::<circuits::Run>(),
