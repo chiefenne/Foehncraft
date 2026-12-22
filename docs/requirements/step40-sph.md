@@ -83,3 +83,9 @@ No stage has a time estimate yet; S5 is the least certain.
   alone did not cure the run above.
 - After a hard impact on a coarse spacing (0.04 m in the 3D column) single
   particles lay up to 0.4 Δx inside a wall.
+- At the vertical edges of the block the liquid should separate and air
+  come in; without air it holds on under tension, and 40 to 110 of 82 350
+  particles show pressures far from their neighbours. To solve with the
+  pressure comparison of the 3D column.
+- Half the time of the 3D column went into the neighbour lists. Cells out
+  of reach are now skipped and the buffers kept.

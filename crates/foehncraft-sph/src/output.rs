@@ -1,6 +1,8 @@
 //! The particle files and the monitor table.
 
-use crate::solve::{Frame, Monitor};
+#[cfg(feature = "hdf5")]
+use crate::solve::Frame;
+use crate::solve::Monitor;
 use std::fmt::Write;
 
 /// Format name of the particle files.

@@ -22,7 +22,7 @@ use serde::Serialize;
 use std::time::Instant;
 
 /// Skin of the neighbour list over the smoothing length.
-const SKIN: f64 = 0.3;
+const SKIN: f64 = 0.4;
 /// Particles per task.
 const GRAIN: usize = 512;
 
@@ -258,6 +258,8 @@ pub struct Solver<R> {
     pack: Pack<R>,
     ptr: Vec<u32>,
     list: Vec<u32>,
+    /// The lists as the tasks write them.
+    parts: Vec<ListPart>,
     shift: [[R; 4]; 27],
     params: Params<R>,
     grid: Grid,
@@ -311,6 +313,45 @@ fn largest(n: usize, f: impl Fn(usize) -> f64 + Sync + Send) -> f64 {
         .with_min_len(GRAIN)
         .map(f)
         .reduce(|| 0.0, worst)
+}
+
+/// The lists of one task, their ends, and how much of the first is used.
+type ListPart = (Vec<u32>, Vec<u32>, usize);
+
+/// Appends the particles `run` of a neighbour cell that lie within the reach
+/// of a particle at offset `xi`: written in any case, kept (n moves on) only
+/// within the reach, so that there is no branch to guess.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn near<R: PairReal>(
+    xi: [R; 4],
+    shift: [R; 4],
+    x: &[[R; 4]],
+    run: std::ops::Range<usize>,
+    reach2: R,
+    code: u32,
+    list: &mut Vec<u32>,
+    n: &mut usize,
+) {
+    if list.len() < *n + run.len() {
+        list.resize(2 * (*n + run.len()), 0);
+    }
+    let at = [xi[0] - shift[0], xi[1] - shift[1], xi[2] - shift[2]];
+    let out = &mut list[*n..*n + run.len()];
+    let first = run.start as u32;
+    let mut m = 0;
+    let mut r2 = [R::ZERO; sph::LANES];
+    for (k, chunk) in x[run].chunks(sph::LANES).enumerate() {
+        for (r, q) in r2.iter_mut().zip(chunk) {
+            let d = [at[0] - q[0], at[1] - q[1], at[2] - q[2]];
+            *r = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        }
+        for (j, r) in r2[..chunk.len()].iter().enumerate() {
+            out[m] = sph::pack(first + (k * sph::LANES + j) as u32, code);
+            m += usize::from(*r < reach2);
+        }
+    }
+    *n += m;
 }
 
 impl<R: PairReal> Solver<R> {
@@ -433,6 +474,7 @@ impl<R: PairReal> Solver<R> {
             pack: Pack::default(),
             ptr: Vec::new(),
             list: Vec::new(),
+            parts: Vec::new(),
             shift,
             params,
             grid,
@@ -533,66 +575,106 @@ impl<R: PairReal> Solver<R> {
             self.stale = false;
         }
 
+        // the offsets from the cell centres, as the pair sums read them
+        self.listed.clone_from(&self.liquid.x);
+        self.listed_at = self.time;
+        self.offsets();
+        self.place_walls();
+
         // the lists, in tasks of consecutive particles
-        let reach = grid.size;
+        let grid = &self.grid;
         let (l, w) = (&self.liquid, &self.walls);
-        let parts: Vec<(Vec<u32>, Vec<u32>)> = (0..l.x.len().div_ceil(GRAIN))
-            .into_par_iter()
-            .map(|k| {
+        let (px, pw, shift) = (&self.pack.x, &self.pack.wx, &self.shift);
+        let reach2 = R::from_f64(grid.size * grid.size);
+        // the tasks keep their buffers from one rebuild to the next
+        let half = R::from_f64(0.5 * grid.size);
+        let out = |x: R| {
+            let d = x.abs() - half;
+            if d > R::ZERO { d } else { R::ZERO }
+        };
+        // whether a neighbour cell comes within the reach of the offset x
+        let far = |x: [R; 4], s: [R; 4]| {
+            let d = [out(x[0] - s[0]), out(x[1] - s[1]), out(x[2] - s[2])];
+            d[0] * d[0] + d[1] * d[1] + d[2] * d[2] >= reach2
+        };
+        self.parts
+            .resize_with(l.x.len().div_ceil(GRAIN), Default::default);
+        self.parts
+            .par_iter_mut()
+            .enumerate()
+            .for_each(|(k, (list, ends, used))| {
                 let range = k * GRAIN..((k + 1) * GRAIN).min(l.x.len());
-                let mut list =
-                    Vec::with_capacity(range.len() * if self.dim == 2 { 48 } else { 160 });
-                let mut ends = Vec::with_capacity(2 * range.len());
+                let mut n = 0;
+                ends.clear();
                 for i in range {
-                    let x = l.x[i];
-                    let near = |q: [f64; 3]| {
-                        let d = [x[0] - q[0], x[1] - q[1], x[2] - q[2]];
-                        dot(d, d) < reach * reach
-                    };
                     let c = grid.coordinates(l.cell[i] as usize);
-                    for (n, code) in grid.around(c) {
-                        for j in start[n]..start[n + 1] {
-                            if j as usize != i && near(l.x[j as usize]) {
-                                list.push(sph::pack(j, code));
-                            }
+                    for (cell, code) in grid.around(c) {
+                        if start[cell] == start[cell + 1] || far(px[i], shift[code as usize]) {
+                            continue;
                         }
+                        let run = start[cell] as usize..start[cell + 1] as usize;
+                        near(
+                            px[i],
+                            shift[code as usize],
+                            px,
+                            run,
+                            reach2,
+                            code,
+                            list,
+                            &mut n,
+                        );
                     }
-                    ends.push(list.len() as u32);
-                    for (n, code) in grid.around(c) {
-                        for j in w.start[n]..w.start[n + 1] {
-                            if near(w.x[j as usize]) {
-                                list.push(sph::pack(j, code));
-                            }
+                    // the particle itself is in its own cell
+                    let from = if ends.is_empty() {
+                        0
+                    } else {
+                        ends[ends.len() - 1] as usize
+                    };
+                    if let Some(me) = list[from..n].iter().position(|&e| sph::unpack(e).0 == i) {
+                        list.copy_within(from + me + 1..n, from + me);
+                        n -= 1;
+                    }
+                    ends.push(n as u32);
+                    for (cell, code) in grid.around(c) {
+                        if w.start[cell] == w.start[cell + 1] || far(px[i], shift[code as usize]) {
+                            continue;
                         }
+                        let run = w.start[cell] as usize..w.start[cell + 1] as usize;
+                        near(
+                            px[i],
+                            shift[code as usize],
+                            pw,
+                            run,
+                            reach2,
+                            code,
+                            list,
+                            &mut n,
+                        );
                     }
-                    ends.push(list.len() as u32);
+                    ends.push(n as u32);
                 }
-                (list, ends)
-            })
-            .collect();
+                *used = n;
+            });
         self.ptr.clear();
         self.ptr.push(0);
         let mut base = 0;
-        for (list, ends) in &parts {
+        for (_, ends, used) in &self.parts {
             self.ptr.extend(ends.iter().map(|e| base + e));
-            base += list.len() as u32;
+            base += *used as u32;
         }
         self.list.resize(base as usize, 0);
         let mut rest = self.list.as_mut_slice();
-        let mut slots = Vec::with_capacity(parts.len());
-        for (list, _) in &parts {
-            let (a, b) = rest.split_at_mut(list.len());
+        let mut slots = Vec::with_capacity(self.parts.len());
+        for (_, _, used) in &self.parts {
+            let (a, b) = rest.split_at_mut(*used);
             slots.push(a);
             rest = b;
         }
         slots
             .into_par_iter()
-            .zip(&parts)
-            .for_each(|(a, (list, _))| a.copy_from_slice(list));
-        self.listed.clone_from(&self.liquid.x);
-        self.listed_at = self.time;
+            .zip(&self.parts)
+            .for_each(|(a, (list, _, used))| a.copy_from_slice(&list[..*used]));
         self.built += 1;
-        self.place_walls();
         self.seconds.lists += t0.elapsed().as_secs_f64();
     }
 

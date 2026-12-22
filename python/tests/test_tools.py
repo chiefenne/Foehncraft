@@ -2,6 +2,7 @@
 and the catalogue."""
 
 import json
+import re
 import shutil
 
 from conftest import CASES, needs_native
@@ -66,6 +67,11 @@ def test_every_tool_through_call(tmp_path):
         "mixture_fraction_segregation = [0.0, 1.0]\n"
         "progress_segregation = [0.0, 1.0]\n"
     )
+    # water at rest as particles, a few steps
+    sph_case = tmp_path / "still_water.toml"
+    text = (ROOT / "examples/cases/sph/still_water.toml").read_text()
+    assert text.count("\nend = ") == 1
+    sph_case.write_text(re.sub(r"\nend = .*", "\nend = 0.01", text))
     lbl_case = tmp_path / "lbl.toml"
     lbl_case.write_text(
         "[lbl]\n"
@@ -154,6 +160,8 @@ def test_every_tool_through_call(tmp_path):
             "case": ROOT / "examples/cases/bench/g1_ci_small.toml",
             "out": tmp_path / "g1",
         },
+        "sph.run": {"case": sph_case, "out": tmp_path / "sph"},
+        "sph.fill": {"case": sph_case, "out": tmp_path / "sph_fill"},
         "structure.run": {
             "case": ROOT / "examples/cases/structure/reed_beam.toml",
             "out": tmp_path / "structure",
@@ -253,6 +261,9 @@ def test_every_tool_through_call(tmp_path):
     assert results["post.penetration"]["injectors"][0]["name"] == "nozzle"
     assert len(results["spray.devices"]["injectors"]) == 5
     assert (tmp_path / "devices" / "spray" / "devices.vtu").exists()
+    assert results["sph.run"]["summary"]["particles"] == 1250
+    assert (tmp_path / "sph" / "sph.csv").exists()
+    assert (tmp_path / "sph_fill" / "sph" / "particles_000000.vtkhdf").exists()
     assert results["structure.run"]["modal"]["sturm"]["ok"]
     assert abs(results["structure.fitclamp"]["frequency"] - 150.0) < 1e-3
     assert results["circuits.run"]["format"] == "foehncraft.circuit-result"
