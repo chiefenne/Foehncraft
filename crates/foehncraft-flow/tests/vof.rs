@@ -188,6 +188,15 @@ type = "symmetry"
         refused(&tr.replace("[vof]\n", "[vof]\nmax_courant = 2.0\n")),
         "VOF001"
     );
+    // a contact angle: out of range, on no wall, without surface tension
+    for (more, sigma) in [
+        ("ymin = 190.0", 0.07),
+        ("inlet = 60.0", 0.07),
+        ("ymin = 60.0", 0.0),
+    ] {
+        let vof = format!("[vof]\nsurface_tension = {sigma}\ncontact_angle = {{ {more} }}\n");
+        assert_eq!(refused(&tr.replace("[vof]\n", &vof)), "VOF001", "{more}");
+    }
     // an inflow on a boundary the case does not have
     assert_eq!(
         refused(&tr.replace(
@@ -1392,5 +1401,76 @@ fn turbulent_restart_continues_bitwise() {
             two.state.turbulence.as_ref().unwrap(),
         );
         assert_eq!(format!("{a:?}"), format!("{b:?}"), "{model}: turbulence");
+    }
+}
+
+/// A drop on a wall without gravity: a half disc relaxes to the arc of a
+/// circle that meets the wall under the contact angle θ. Its area gives the
+/// radius, A = R² (θ − sin θ cos θ), the height R (1 − cos θ) and the half
+/// width of the base R sin θ. Returns how far the height and the base are
+/// off (relative).
+#[cfg(feature = "hdf5")]
+fn sessile(angle: f64, n: usize) -> [f64; 2] {
+    let r0 = 0.002;
+    // (0.08 s: six times the viscous time R²/ν; the step below the limit of
+    // the capillary waves)
+    let steps = (2000.0 * (n as f64 / 32.0).powf(1.5)) as usize;
+    let more = format!(
+        "[time]\nscheme = \"bdf1\"\ntime_step = {}\nsteps = 1\n",
+        0.08 / steps as f64
+    );
+    let text = water_box(
+        [0.005, 0.005],
+        [n, n],
+        0.0,
+        [
+            "{ type = \"symmetry\" }",
+            "{ type = \"static-pressure-outlet\", pressure = 101325.0 }",
+            "{ type = \"wall\" }",
+            "{ type = \"static-pressure-outlet\", pressure = 101325.0 }",
+        ],
+        &more,
+    )
+    .replace(
+        "shape = \"box\"\nlower = [-9.0, -9.0, -9.0]\nupper = [9.0, 0, 9.0]",
+        &format!("shape = \"cylinder\"\ncentre = [0.0, 0.0, 0.0]\nradius = {r0}"),
+    )
+    .replace(
+        "[vof]\n",
+        &format!("[vof]\nsurface_tension = 0.07\ncontact_angle = {{ ymin = {angle} }}\n"),
+    )
+    .replace("viscosity = 1.0e-3", "viscosity = 0.3")
+    .replace("viscosity = 1.8e-5", "viscosity = 1e-3");
+    let name = format!("sessile_{angle}_{n}");
+    let (_, r) = to_step(&text, &name, steps, None);
+    let a = alpha_field(&r);
+    let h = 0.005 / n as f64;
+    let area = a.iter().sum::<f64>() * h * h;
+    // the water in the first column and in the lowest row
+    let height = (0..n).map(|j| a[j * n]).sum::<f64>() * h;
+    let base = a[..n].iter().sum::<f64>() * h;
+    let t = angle.to_radians();
+    let radius = (2.0 * area / (t - t.sin() * t.cos())).sqrt();
+    // (the row and the column hold the mean over the width of a cell)
+    let exact = [
+        radius * (1.0 - t.cos()),
+        radius * t.sin() - 0.5 * h / t.tan(),
+    ];
+    eprintln!(
+        "{name}: height {height:.3e} ({:+.1} %), base {base:.3e} ({:+.1} %)",
+        100.0 * (height / exact[0] - 1.0),
+        100.0 * (base / exact[1] - 1.0)
+    );
+    [height / exact[0] - 1.0, base / exact[1] - 1.0]
+}
+
+#[cfg(feature = "hdf5")]
+#[test]
+fn sessile_drop_meets_the_wall_under_the_contact_angle() {
+    // (at 45 degrees the viscous drop still spreads at the end)
+    for angle in [60.0, 90.0, 120.0, 135.0] {
+        let [height, base] = sessile(angle, 32);
+        assert!(height.abs() < 0.03, "{angle}: height off by {height}");
+        assert!(base.abs() < 0.03, "{angle}: base off by {base}");
     }
 }

@@ -404,13 +404,80 @@ fn unit<T: Real>(g: [T; 3], delta: T) -> [T; 3] {
     [g[0] / m, g[1] / m, g[2] / m]
 }
 
-/// The curvature κ = −∇·n̂ of cell `c` from the gradient `grad` of the
-/// smoothed α: (−1/V) Σ ±n̂_f·S_f with n̂_f the unit vector of the linearly
-/// interpolated gradient; boundary faces of kind 0 (walls, symmetry: a
-/// contact angle of 90°) add nothing, others take the owner's n̂.
+/// A value of the cosine of the contact angle that means none: the
+/// interface meets the wall under 90°.
+pub const NO_CONTACT: f64 = 2.0;
+
+/// The gradient `grad` of the smoothed α of cell `c`, turned so that the
+/// interface meets the wall faces of the cell under their contact angle θ
+/// (through phase 1): the normal n̂ of the interface (into phase 1) then
+/// has n̂·ŝ = cos θ with ŝ the normal of the wall out of the fluid (Brackbill
+/// et al. 1992). The length stays. Cells without a wall face with an angle
+/// (`cos_b` = [`NO_CONTACT`]) keep their gradient.
 ///
 /// # Safety
-/// As [`smooth`]; `wall` has an entry per boundary face.
+/// As [`smooth`]; `cos_b` has an entry per boundary face.
+#[inline(always)]
+pub unsafe fn contact<T: Real>(
+    c: usize,
+    topo: &Topology<'_>,
+    area: &Vec3<'_, T>,
+    grad: &Vec3<'_, T>,
+    cos_b: &[T],
+) -> [T; 3] {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let lo = ld(topo.cell_ptr, c) as usize;
+        let hi = ld(topo.cell_ptr, c + 1) as usize;
+        let g = grad.at(c);
+        let (mut n, mut w, mut cw) = ([T::ZERO; 3], T::ZERO, T::ZERO);
+        let mut k = lo;
+        while k < hi {
+            let (f, _) = unpack_face(ld(topo.cell_faces, k));
+            if f >= topo.n_interior {
+                let cos = ld(cos_b, f - topo.n_interior);
+                if cos <= T::ONE {
+                    let sf = area.at(f);
+                    let m = dot(sf, sf).sqrt_of();
+                    n = [n[0] + sf[0], n[1] + sf[1], n[2] + sf[2]];
+                    w += m;
+                    cw += m * cos;
+                }
+            }
+            k += 1;
+        }
+        let (nm, m) = (dot(n, n).sqrt_of(), dot(g, g).sqrt_of());
+        // no wall, two opposite walls, no interface
+        if nm <= T::from_f64(1e-6) * w || m <= T::ZERO {
+            return g;
+        }
+        let s = [n[0] / nm, n[1] / nm, n[2] / nm];
+        let gs = dot(g, s);
+        let t = [g[0] - gs * s[0], g[1] - gs * s[1], g[2] - gs * s[2]];
+        let tm = dot(t, t).sqrt_of();
+        // an interface parallel to the wall does not meet it
+        if tm <= T::from_f64(1e-6) * m {
+            return g;
+        }
+        let cos = cw / w;
+        let sin = (T::ONE - cos * cos).max_of(T::ZERO).sqrt_of();
+        let (a, b) = (m * cos, m * sin / tm);
+        [
+            a * s[0] + b * t[0],
+            a * s[1] + b * t[1],
+            a * s[2] + b * t[2],
+        ]
+    }
+}
+
+/// The curvature κ = −∇·n̂ of cell `c` from the gradient `grad` of the
+/// smoothed α: (−1/V) Σ ±n̂_f·S_f with n̂_f the unit vector of the linearly
+/// interpolated gradient; boundary faces of kind 0 (walls, symmetry) add
+/// cos θ |S_f| where `cos_b` (empty: none) gives a contact angle θ and
+/// nothing otherwise (90°), others take the owner's n̂.
+///
+/// # Safety
+/// As [`smooth`]; `wall` and `cos_b` have an entry per boundary face.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn curvature<T: Real>(
@@ -421,6 +488,7 @@ pub unsafe fn curvature<T: Real>(
     volume: &[T],
     grad: &Vec3<'_, T>,
     wall: &[u32],
+    cos_b: &[T],
     delta: T,
 ) -> T {
     // SAFETY: guaranteed by the caller.
@@ -443,10 +511,13 @@ pub unsafe fn curvature<T: Real>(
                     wf * gp[2] + (T::ONE - wf) * gn[2],
                 ];
                 dot(unit(gf, delta), sf)
-            } else if ld(wall, f - topo.n_interior) == 0 {
-                T::ZERO
-            } else {
+            } else if ld(wall, f - topo.n_interior) != 0 {
                 dot(unit(grad.at(c), delta), sf)
+            } else if !cos_b.is_empty() && ld(cos_b, f - topo.n_interior) <= T::ONE {
+                let n = unit(grad.at(c), delta);
+                ld(cos_b, f - topo.n_interior) * dot(n, n).sqrt_of() * dot(sf, sf).sqrt_of()
+            } else {
+                T::ZERO
             };
             if is_nb {
                 s -= nf;

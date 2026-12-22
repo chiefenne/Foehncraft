@@ -2912,6 +2912,14 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                 self.go::<e::VofGradient>(self.nc, &args)?;
                 self.x.exchange(&outs)
             }
+            VofOp::Contact => {
+                need(
+                    b.grad.is_some() && b.alpha_b.is_some() && b.out3.is_some(),
+                    "grad, alpha_b (cos), out3",
+                )?;
+                self.go::<e::VofContact>(self.nc, &args)?;
+                self.x.exchange(&b.out3.expect("out3").all())
+            }
             VofOp::Curvature => {
                 need(b.grad.is_some() && b.out.is_some(), "grad, out")?;
                 need(self.vof_open.len as usize == self.nb, "vof_open first")?;

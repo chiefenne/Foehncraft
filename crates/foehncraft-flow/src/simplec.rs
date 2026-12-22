@@ -4666,10 +4666,18 @@ impl Flow {
         section: crate::vof::VofSection,
         alpha: &[f64],
         open: &[u32],
-        alpha_b: &[f64],
+        [alpha_b, cos_b]: [&[f64]; 2],
         gravity: Option<([f64; 3], f64)>,
     ) -> Result<()> {
-        let v = crate::vof::Vof::new(section, self.dev.as_mut(), &self.disc, alpha, open, alpha_b)?;
+        let v = crate::vof::Vof::new(
+            section,
+            self.dev.as_mut(),
+            &self.disc,
+            alpha,
+            open,
+            alpha_b,
+            cos_b,
+        )?;
         self.vof = Some(Box::new(v));
         // the volume flux of the start velocity: ṁ / ρ (one density so far)
         let rho = self.phys.rho;
