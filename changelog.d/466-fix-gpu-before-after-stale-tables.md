@@ -1,0 +1,1 @@
+- **`gpu_before_after.py` no longer shows the tables of an earlier run**: when a sweep had a failed row, its table was not copied and the copies lines and the chart came from the run before. The script now removes its earlier tables and chart at the start and takes each sweep's table whenever that sweep wrote one, also with a failed row.

@@ -20,7 +20,8 @@ One line per step: PASS or FAIL, the step, its numbers and seconds; the last
 line says whether every step passed (exit status 0 only then). The chart goes
 to target/gpu-before-after/gpu_sweep_before_after.png, the two tables next to
 it; without matplotlib the chart step prints SKIP and is not counted. It
-writes only below target/.
+writes only below target/. A sweep with a failed row still gives its table;
+tables and chart of an earlier run are removed at the start.
 """
 
 import importlib.util
@@ -57,14 +58,20 @@ def run(command, cwd=REPO, env=None):
     return done, time.time() - start
 
 
-def sweep(name, cwd, extra, env, log):
+def sweep(name, cwd, extra, env, log, summary, keep):
+    """One sweep; its summary and table (in the folder `summary`) are copied to WORK as
+    `keep`.json and `keep`_table.md if this run wrote them, also when a row failed."""
+    began = time.time()
     done, s = run([sys.executable, "tools/check/gpu_sweep.py", *extra], cwd=cwd, env=env)
     log.write_text(done.stdout + done.stderr)
     last = ((done.stdout.strip().splitlines() or ["no output"])[-1])
     gpu = next((x for x in done.stdout.splitlines() if "compute capability" in x or "dry run" in x), "")
     ok = done.returncode == 0 and "STEPS PASSED" in last and "NOT" not in last
     line(ok, name, f"{last}; {gpu.strip()[:70]}", s)
-    return ok
+    for source, target in (("sweep_summary.json", f"{keep}.json"), ("sweep_table.md", f"{keep}_table.md")):
+        # (a file of an earlier run keeps its old time)
+        if (summary / source).is_file() and (summary / source).stat().st_mtime >= began - 1.0:
+            shutil.copy(summary / source, WORK / target)
 
 
 def main():
@@ -79,6 +86,9 @@ def main():
     if "--no-sizes" in sys.argv:
         extra.append("--no-sizes")
     WORK.mkdir(parents=True, exist_ok=True)
+    # nothing of an earlier run may stand in for a sweep that does not finish
+    for old in ("before.json", "after.json", "before_table.md", "after_table.md", "gpu_sweep_before_after.png"):
+        (WORK / old).unlink(missing_ok=True)
     print("GPU sweep before and after a change, one card"
           + (f" (CUDA_VISIBLE_DEVICES={os.environ['CUDA_VISIBLE_DEVICES']})"
              if os.environ.get("CUDA_VISIBLE_DEVICES") else ""))
@@ -102,12 +112,9 @@ def main():
     print(f"      after: the current checkout {now.stdout.strip()}")
 
     env_before = {"CARGO_TARGET_DIR": str(WORK / "before-target")}
-    if sweep("sweep before (build + runs)", TREE, extra, env_before, WORK / "before.log"):
-        shutil.copy(WORK / "before-target" / "gpu-sweep" / "sweep_summary.json", WORK / "before.json")
-        shutil.copy(WORK / "before-target" / "gpu-sweep" / "sweep_table.md", WORK / "before_table.md")
-    if sweep("sweep after (build + runs)", REPO, extra, {}, WORK / "after.log"):
-        shutil.copy(TARGET / "gpu-sweep" / "sweep_summary.json", WORK / "after.json")
-        shutil.copy(TARGET / "gpu-sweep" / "sweep_table.md", WORK / "after_table.md")
+    sweep("sweep before (build + runs)", TREE, extra, env_before, WORK / "before.log",
+          WORK / "before-target" / "gpu-sweep", "before")
+    sweep("sweep after (build + runs)", REPO, extra, {}, WORK / "after.log", TARGET / "gpu-sweep", "after")
     if not ((WORK / "before.json").exists() and (WORK / "after.json").exists()):
         return finish()
 
