@@ -1007,7 +1007,11 @@ pub enum VofOp {
     Smooth,
     /// ∇ per cell of `alpha` → `out3`, its norm → `out`.
     Gradient,
-    /// κ per cell from `grad` (δ = `s`) → `out`.
+    /// The gradient `grad` per cell turned to the contact angle of its
+    /// walls (cos θ per boundary face in `alpha_b`) → `out3`.
+    Contact,
+    /// κ per cell from `grad` (δ = `s`; `alpha_b`, optional, as for
+    /// `Contact`) → `out`.
     Curvature,
     /// σ κ_f (α_N − α_P) per face from `alpha`, `kappa`, `gnorm` (σ = `s`)
     /// → `out`.

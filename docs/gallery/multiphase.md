@@ -21,6 +21,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 472 | [A water column collapses in the corner of a tank, in 3D on four ranks](#vof-ranks) | LM2 (part), W7 | `[vof]` and `[gravity]` with `rank_count` |
 | 479 | [A piston drives a solitary wave onto a beach](#vof-wave-maker) | L3, D91 | `[vof]` with `[mesh_motion]` |
 | 480 | [A hydraulic jump: a fast sheet of water becomes slow and deep](#vof-hydraulic-jump) | LM6 | `[vof]` with `[turbulence]`, `interface_damping` |
+| 481 | [A drop on a wall that water wets and on one that repels it](#vof-drop-impact) | L3 | `[vof.contact_angle]`, `wedge` |
 
 ---
 
@@ -632,3 +633,24 @@ python3 -m tools.plot.vof_hydraulic_jump docs/figures/gallery output/vof_hydraul
 ```
 
 The run takes about 35 minutes on one core.
+<a id="vof-drop-impact"></a>
+## 481. A drop on a wall that water wets and on one that repels it
+
+<img src="../figures/gallery/vof_drop_impact.png" alt="Two rows of five sections through a water drop on a wall, coloured by the speed. Both drops look alike at 1.2 ms: flat at the foot, falling with 0.5 m/s at the top. Upper row, contact angle 40 degrees: at 2.4 ms a thin foot runs out to 2.2 mm, at 4.8 ms the drop is a film of 6 mm, at 8 ms its rim is thicker than the middle. Lower row, contact angle 155 degrees: at 2.4 ms the drop is a disc of 2.6 mm, at 4.8 ms a thin jet rises from its middle, at 8 ms it stands as a column of 2.9 mm and at 14 ms it flies 2 mm above the wall." width="1500" height="540">
+
+A water drop of 2 mm falls with 0.5 m/s on a wall. The two cases differ in one number, the contact angle: 40° in `vof_drop_spread.toml`, 155° in `vof_drop_rebound.toml`. The mesh is a wedge around the axis with cells of 40 µm.
+
+What the runs give:
+- **On the wetted wall** the drop spreads to a film of 6.8 mm in 8 ms and then draws back slowly. The film is about as thin as one cell in its middle, so the picture shows no detail there.
+- **On the wall that repels** it is widest after 2.5 ms (2.6 mm at the foot), draws back, stands up and leaves the wall after 10.8 ms. Richard, Clanet & Quéré (2002) measured 2.6 √(ρR³/σ) = 9.6 ms for drops that bounce, so the computed drop stays 12 % longer.
+- **Conservation:** the volume of the water changes by less than 3·10⁻⁹ over the 2,000 steps.
+
+At the wall, the normal of the interface is turned to the given angle before its curvature is taken. The surface tension then moves the contact line until the angle fits. The angle is static: it does not depend on the speed of the contact line.
+
+The test `sessile_drop_meets_the_wall_under_the_contact_angle` lets drops come to rest on a wall and compares height and width with the circular cap: within 2.3 % for 60°, 90°, 120° and 135°.
+
+```sh
+target/release/foehn flow examples/cases/flow/vof_drop_spread.toml --out output/vof_drop_spread
+target/release/foehn flow examples/cases/flow/vof_drop_rebound.toml --out output/vof_drop_rebound
+python3 -m tools.plot.vof_drop_impact docs/figures/gallery output/vof_drop_spread output/vof_drop_rebound
+```

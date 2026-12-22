@@ -90,18 +90,19 @@ def main():
         step(
             "volume of fluid tests",
             ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--test", "flow", "--", "vof::"],
-            frame.tests(22),
+            frame.tests(23),
         )
         step(
             "ranks: the files of one rank",
             ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--test", "flow2", "--", "volume_of_fluid", "buoyant_flow"],
-            frame.tests(7),
+            frame.tests(8),
         )
         for name, case, at, changes in (
             ("restart, periodic plumes (bdf2)", "vof_rayleigh_taylor", 60, ["time.steps=120"]),
             ("restart, evaporating layer", "vof_stefan", 60, ["time.steps=120"]),
             ("restart, wave maker (moving mesh)", "vof_wave_maker", 30, ["time.steps=60"]),
             ("restart, hydraulic jump (k-omega SST)", "vof_hydraulic_jump", 30, ["time.steps=60"]),
+            ("restart, drop on a wall (contact angle)", "vof_drop_spread", 30, ["time.steps=60"]),
         ):
             step(
                 name,

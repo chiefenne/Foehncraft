@@ -1,0 +1,77 @@
+# A water drop of 2 mm falls with 0.5 m/s on a wall that repels water and
+# jumps off again (volume of fluid with a contact angle of 155 degrees, L3).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/vof_drop_rebound.toml
+#
+# The mesh is a wedge of 4 degrees around the axis of the drop. The Weber
+# number rho D U^2/sigma is 6.9. vof_drop_spread.toml is the same drop on a
+# wall that water wets.
+
+case_format = "0.7"
+
+[mesh.generate]                 # x: height over the wall, y: radius
+type = "hex"
+dimension = 2
+upper = [6.0e-3, 4.0e-3, 1.0]
+cells = [150, 100, 1]
+wedge = 4.0
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+
+[gravity]
+vector = [-9.81, 0.0, 0.0]
+
+[vof]
+scheme = "thinc"
+surface_tension = 0.0728
+
+[[vof.phase]]
+name = "water"
+density = 998.2
+viscosity = 1.0e-3
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+
+[[vof.region]]
+shape = "sphere"
+centre = [1.1e-3, 0.0, 0.0]
+radius = 1.0e-3
+
+[vof.contact_angle]
+xmin = 155.0
+
+[initial]
+velocity = ["if((x - 1.1e-3)^2 + y^2 < 1.21e-6, -0.5, 0)", 0.0, 0.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+algorithm = "piso"
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 8.0e-6
+steps = 2000
+
+[output]
+fields_every = 50
+
+[verification]
+require_convergence = false

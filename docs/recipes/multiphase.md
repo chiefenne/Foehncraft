@@ -19,6 +19,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 472 | [Run two fluids and buoyant flows on several ranks](#vof-ranks) |
 | 479 | [Move the walls of a two-fluid case: a piston, a wave maker, a shaken tank](#vof-moving-mesh) |
 | 480 | [Give a two-fluid case a turbulence model](#vof-turbulence) |
+| 481 | [Give a wall a contact angle: a drop that spreads or jumps off](#vof-contact-angle) |
 
 ---
 
@@ -80,7 +81,7 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 - the coupled algorithm, rotating zones, sliding interfaces;
 - a periodic pair driven by a mass flow.
 
-Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence).
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -721,3 +722,33 @@ python3 -m tools.plot.vof_hydraulic_jump output/pictures output/vof_hydraulic_ju
 ```
 
 It works with a phase change, on deforming meshes, on ranks and from a restart file, with the same bits.
+
+---
+
+<a id="vof-contact-angle"></a>
+## 481. Give a wall a contact angle: a drop that spreads or jumps off
+
+```toml
+[vof]
+surface_tension = 0.0728
+
+[vof.contact_angle]          # degrees, through phase 1 (here the water)
+floor = 40.0                 # wetted; 155 repels
+```
+
+The angle is measured in phase 1, between the wall and the surface. Below 90° phase 1 wets the wall, above 90° it draws back. A wall without an entry keeps the interface as it comes, which is close to 90°. The angle needs a surface tension, and each name must be a wall of the case.
+
+At the wall, the normal of the interface is turned to the given angle before its curvature is taken (Brackbill et al. 1992), so the surface tension pulls the contact line until the angle fits. Drops on a wall take the height and the width of the circular cap within 2.3 % for 60°, 90°, 120° and 135°, on 32 cells per width.
+
+- The angle is static. An advancing and a receding angle, or one that follows the speed of the contact line (Kistler), do not exist yet, so a fast contact line spreads a little too far or too little.
+- The contact line moves although the wall does not slip, because the interface lies in the cells and not on the wall. How fast it moves depends weakly on the mesh.
+- The time step of a case with surface tension is limited by its capillary waves: Δt ≤ √((ρ₁ + ρ₂) Δx³/(4πσ)), about 1·10⁻⁵ s for water on 40 µm cells.
+- A drop that falls along an axis needs a wedge only: `wedge = 4.0` in `[mesh.generate]`.
+
+```sh
+target/release/foehn flow examples/cases/flow/vof_drop_spread.toml --out output/vof_drop_spread
+target/release/foehn flow examples/cases/flow/vof_drop_rebound.toml --out output/vof_drop_rebound
+python3 -m tools.plot.vof_drop_impact output/pictures output/vof_drop_spread output/vof_drop_rebound
+```
+
+It works on ranks with the same bits, and with a turbulence model, a phase change and moving meshes.

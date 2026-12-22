@@ -4125,7 +4125,8 @@ impl Entry for VofGradient {
     }
 }
 
-/// Curvature of cell `c` ([`crate::vof::curvature`], δ = `s`).
+/// Curvature of cell `c` ([`crate::vof::curvature`], δ = `s`, cos θ of the
+/// contact angle per boundary face in `alpha_b`, empty: 90°).
 pub struct VofCurvature;
 impl Entry for VofCurvature {
     type Args = VofArgs;
@@ -4142,8 +4143,29 @@ impl Entry for VofCurvature {
                 a.m.volume.get(),
                 &a.grad.v(),
                 a.open.get(),
+                a.alpha_b.get(),
                 a.s,
             )
+        }
+    }
+}
+
+/// The gradient `grad` of cell `c` turned to the contact angle of its walls
+/// ([`crate::vof::contact`], cos θ per boundary face in `alpha_b`), into
+/// `out3`.
+pub struct VofContact;
+impl Entry for VofContact {
+    type Args = VofArgs;
+    const NAME: &'static str = "vof_contact";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &VofArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let g =
+                crate::vof::contact(c, &a.m.topo(), &a.m.area.v(), &a.grad.v(), a.alpha_b.get());
+            *a.out3.x.out().add(c) = g[0];
+            *a.out3.y.out().add(c) = g[1];
+            *a.out3.z.out().add(c) = g[2];
         }
     }
 }
@@ -5506,7 +5528,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 114] = [
+pub const NAMES: [&str; 115] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -5583,6 +5605,7 @@ pub const NAMES: [&str; 114] = [
     VofSmooth::NAME,
     VofGradient::NAME,
     VofCurvature::NAME,
+    VofContact::NAME,
     VofTension::NAME,
     VofReconstruct::NAME,
     TwoFluidCells::NAME,
@@ -6102,7 +6125,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 114);
+        assert_eq!(NAMES.len(), 115);
         // Σ|x − y| and Σ|x| per block (D498 stage D)
         let (mut num, mut den) = ([0.0; 1], [0.0; 1]);
         let a = ChangeArgs {

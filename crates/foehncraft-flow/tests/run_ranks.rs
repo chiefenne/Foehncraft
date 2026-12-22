@@ -1074,6 +1074,22 @@ fn volume_of_fluid_on_ranks_writes_the_files_of_one_rank() {
     gravity_case("vof", &text, &["history.csv", "vof.csv"], &[2, 3, 4]);
 }
 
+/// The same column on a wall with a contact angle: the turned gradients of
+/// the cells at the wall across the cuts.
+#[test]
+fn volume_of_fluid_with_a_contact_angle_on_ranks_writes_the_files_of_one_rank() {
+    let text = example(
+        "vof_dam_break",
+        &[
+            ("[168, 45, 1]", "[42, 12, 1]"),
+            ("[vof]\n", "[vof]\ncontact_angle = { ymin = 50.0 }\n"),
+            ("time_step = 2.5e-4", "time_step = 1e-3"),
+            ("steps = 1200", "steps = 20"),
+        ],
+    );
+    gravity_case("vof-contact", &text, &["history.csv", "vof.csv"], &[2, 3]);
+}
+
 /// The Rayleigh-Taylor layer: the periodic pair lies on the cuts.
 #[test]
 fn periodic_volume_of_fluid_on_ranks_writes_the_files_of_one_rank() {

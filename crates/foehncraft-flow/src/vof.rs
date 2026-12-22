@@ -287,6 +287,11 @@ pub struct VofSection {
     /// turbulence in the gas.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interface_damping: Option<f64>,
+    /// Contact angle (degrees, through phase 1) per wall, where the
+    /// interface meets it with surface tension: below 90 phase 1 wets the
+    /// wall. Default 90.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub contact_angle: BTreeMap<String, f64>,
     /// Evaporation and condensation (MP2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase_change: Option<PhaseChangeSection>,
@@ -456,6 +461,29 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             ));
         }
     }
+    for (name, a) in &v.contact_angle {
+        if !(0.0..=180.0).contains(a) {
+            return Err(bad(
+                "vof.contact_angle",
+                format!("[vof.contact_angle] {name} = {a} must be in [0, 180] degrees"),
+            ));
+        }
+        if !matches!(
+            case.boundary.get(name),
+            Some(crate::bc::BoundaryCondition::Wall { .. })
+        ) {
+            return Err(bad(
+                "vof.contact_angle",
+                format!("[vof.contact_angle] names `{name}`, which is no wall of the case"),
+            ));
+        }
+        if v.sigma() == 0.0 {
+            return Err(bad(
+                "vof.contact_angle",
+                "[vof.contact_angle] needs a surface tension > 0".into(),
+            ));
+        }
+    }
     // what the first version does not have
     let mut no = Vec::new();
     if case.time.is_none() {
@@ -611,6 +639,9 @@ pub struct Vof {
     kappa: Buf,
     tension: Buf,
     alpha_b: Buf,
+    /// cos θ of the contact angle per boundary face and the gradient of the
+    /// smoothed α turned to it.
+    contact: Option<(Buf, Buf3)>,
     /// The raw face offsets o_f of gravity and surface tension (device).
     pub offset: Buf,
     /// ρ per cell (device).
@@ -820,6 +851,7 @@ impl Vof {
         alpha: &[f64],
         open: &[u32],
         alpha_b: &[f64],
+        cos_b: &[f64],
     ) -> Result<Self> {
         let (nc, nf) = (disc.n_cells, disc.n_faces);
         let cell = |dev: &mut dyn FlowDevice| dev.alloc(nc);
@@ -834,6 +866,18 @@ impl Vof {
         let ab = dev.alloc(nf - disc.n_interior)?;
         dev.upload(ab, alpha_b)?;
         dev.vof_open(open)?;
+        let contact = if section.contact_angle.is_empty() {
+            None
+        } else {
+            let cos = dev.alloc(nf - disc.n_interior)?;
+            dev.upload(cos, cos_b)?;
+            let turned = Buf3 {
+                x: cell(dev)?,
+                y: cell(dev)?,
+                z: cell(dev)?,
+            };
+            Some((cos, turned))
+        };
         let p = section.phase.clone();
         let rho = [p[0].density, p[1].density];
         let mu = [p[0].viscosity, p[1].viscosity];
@@ -870,6 +914,7 @@ impl Vof {
                 z: cell(dev)?,
             },
             alpha_b: ab,
+            contact,
             cf_vol: face(dev)?,
             m_vol: face(dev)?,
             rho_cell: Vec::new(),
@@ -1355,10 +1400,25 @@ impl Vof {
                 ..Default::default()
             },
         )?;
+        // the interface under the contact angle in the cells at the walls
+        let mut grad = self.grad;
+        if let Some((cos, turned)) = self.contact {
+            dev.vof(
+                VofOp::Contact,
+                &VofBufs {
+                    grad: Some(self.grad),
+                    alpha_b: Some(cos),
+                    out3: Some(turned),
+                    ..Default::default()
+                },
+            )?;
+            grad = turned;
+        }
         dev.vof(
             VofOp::Curvature,
             &VofBufs {
-                grad: Some(self.grad),
+                grad: Some(grad),
+                alpha_b: self.contact.map(|x| x.0),
                 s: self.delta,
                 out: Some(self.kappa),
                 ..Default::default()
@@ -1916,22 +1976,28 @@ pub fn boundary_arrays(
     mesh: &Mesh,
     n_interior: usize,
     n_faces: usize,
-) -> (Vec<u32>, Vec<f64>) {
+) -> (Vec<u32>, [Vec<f64>; 2]) {
     let ni = n_interior;
     let nb = n_faces - ni;
     let mut open = vec![0u32; nb];
     let mut ab = vec![0.0; nb];
+    let mut cos = vec![foehncraft_kernels::vof::NO_CONTACT; nb];
     for b in &mesh.boundaries {
         let a = case.vof.inflow.get(&b.name).copied().unwrap_or(0.0);
         let o = case.boundary.get(&b.name).is_some_and(|c| c.is_open());
+        let angle = case.vof.contact_angle.get(&b.name);
+        let angle = angle.map(|t| t.to_radians().cos());
         for f in b.range() {
             if f >= ni && f - ni < nb {
                 ab[f - ni] = a;
                 open[f - ni] = u32::from(o);
+                if let Some(t) = angle {
+                    cos[f - ni] = t;
+                }
             }
         }
     }
-    (open, ab)
+    (open, [ab, cos])
 }
 
 /// Attaches `[vof]` of `case` to the flow (after the start fields; nothing
@@ -1956,9 +2022,9 @@ fn attach_with(
     mesh: &Mesh,
     alpha: &[f64],
 ) -> Result<()> {
-    let (open, ab) = boundary_arrays(case, mesh, fl.disc.n_interior, fl.disc.n_faces);
+    let (open, b) = boundary_arrays(case, mesh, fl.disc.n_interior, fl.disc.n_faces);
     let gravity = crate::buoyancy::hydrostatic(case).map(|h| (h.g, h.rho_ref));
-    fl.attach_vof(case.vof.clone(), alpha, &open, &ab, gravity)
+    fl.attach_vof(case.vof.clone(), alpha, &open, [&b[0], &b[1]], gravity)
 }
 
 /// Attaches the volume of fluid of `old` to the flow `fl` built again on the
@@ -2029,14 +2095,15 @@ pub fn advect(
         },
     )?;
     let alpha = start_alpha(case, mesh, geo)?;
-    let (open, ab) = boundary_arrays(case, mesh, fl.disc.n_interior, fl.disc.n_faces);
+    let (open, b) = boundary_arrays(case, mesh, fl.disc.n_interior, fl.disc.n_faces);
     let mut v = Vof::new(
         case.vof.clone(),
         fl.dev.as_mut(),
         &fl.disc,
         &alpha,
         &open,
-        &ab,
+        &b[0],
+        &b[1],
     )?;
     let nf = fl.disc.n_faces;
     let ni = fl.disc.n_interior;
