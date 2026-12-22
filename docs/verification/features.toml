@@ -4167,6 +4167,28 @@ gaps = [
 # ---------------------------------------------------------------- planned
 
 
+# ---------------------------------------------------------------- particles without a mesh
+
+[[feature]]
+id = "sph.liquid"
+area = "Particles without a mesh"
+title = "Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stage S1)"
+switch = "sph.run, sph.fill"
+decisions = ["D500", "D501", "D502", "D503", "D504", "D505"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::still_water_keeps_the_hydrostatic_pressure", what = "water at rest for 1 s: pressure within 2 % rms of the bottom pressure, both stabilisations, both precisions, with and without shifting; the tank carries the weight within 3 %" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::rotating_cylinders_torque_and_profile", what = "circular Couette flow with 12 particles across the gap: torque of the outer wall within 12 %, of the inner within 15 %, velocity within 5 % rms of the wall speed" },
+  { kind = "reference-data", test = "crates/foehncraft-sph/tests/checks.rs::dam_break_against_martin_and_moyce", what = "the front of a collapsing water column (n^2 = 2) between 5 % behind and 25 % ahead of Martin & Moyce 1952; the energy does not rise" },
+]
+gaps = [
+  "CPU only; the kernels are written for one source with the GPU, not run on one yet (stage S2)",
+  "the wall torque is 1 to 9 % low and the velocity up to 0.03 m/s of 0.5 m/s low in the rotating cylinders (corrected gradients: stage S3)",
+  "the 3D column on a block is not compared with the measured pressures and forces yet; a wall feels no suction",
+  "the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm",
+  "one spacing for the whole case, no surface tension, no air, no turbulence model, no restart",
+]
+
 # ---------------------------------------------------------------- structures
 
 [[feature]]

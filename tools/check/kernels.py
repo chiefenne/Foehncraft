@@ -7,7 +7,8 @@ Fails when
 - the kernel sources use atomics (no floating-point atomics, no atomic
   scatter: every output is gathered by one index), except the integer
   tallies of the Monte Carlo radiation (D269: `gpu/ptx-kernels/src/radiation.rs`);
-- the kernel sources use f32 outside the multigrid modules (`amg.rs`: the
+- the kernel sources use f32 outside the particle pair sums (`sph.rs`,
+  D502) and the multigrid modules (`amg.rs`: the
   float32 hierarchy of D37; everything else stays on the float64 path);
 - the PTX module contains atomic or reduction instructions (atom., red.)
   other than 64-bit integer adds in the entries of INTEGER_ATOMICS (D269:
@@ -140,10 +141,10 @@ def main(argv) -> int:
         print("\n".join(hits))
         print("R10: atomics in the kernel sources (above)", file=sys.stderr)
         fail = True
-    hits = grep(F32, src, lambda f, line: f.name == "amg.rs" or F32_OK.search(line))
+    hits = grep(F32, src, lambda f, line: f.name in ("amg.rs", "sph.rs") or F32_OK.search(line))
     if hits:
         print("\n".join(hits))
-        print("R10: f32 outside the multigrid kernels (above)", file=sys.stderr)
+        print("R10: f32 outside the multigrid and particle kernels (above)", file=sys.stderr)
         fail = True
     if ptx.is_file():
         hits = []

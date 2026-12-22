@@ -1,0 +1,79 @@
+# Particles without a mesh
+
+Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hydrodynamics, L56, crate `foehncraft-sph`). A particle case is its own TOML file ([keys](../cases/sph.md#particle-case-file-keys)), run through the tool registry.
+
+| # | Recipe |
+|---|---|
+| 471 | [Run a liquid as particles](#sph-run) |
+
+---
+
+<a id="sph-run"></a>
+## 471. Run a liquid as particles
+
+1. Write the case: the spacing, the liquid, the shapes it fills and the
+   walls. No mesh is needed.
+
+   ```toml
+   case_format = "sph-0.1"
+
+   [sph]
+   dimension = 2
+   spacing = 0.0015
+   start = "packed"          # follow round walls
+   walls = "no-slip"
+   gravity = [0.0, -9.81, 0.0]
+   max_speed = 2.0           # the largest speed you expect
+
+   [fluid]
+   density = 870.0
+   viscosity = 0.03
+
+   [[fill]]
+   shape = "box"
+   lower = [-0.1, -0.1, 0.0]
+   upper = [0.1, -0.02, 0.0]
+
+   [[wall]]
+   name = "drum"
+   shape = "cylinder"
+   solid = "outside"         # the liquid is inside of it
+   center = [0.0, 0.0, 0.0]
+   radius = 0.1
+
+   [[wall]]
+   name = "bar"
+   shape = "cylinder"
+   center = [0.0, 0.06, 0.0]
+   radius = 0.013
+   omega = [0.0, 0.0, 12.0]  # turns about pivot (default: the origin)
+
+   [time]
+   end = 1.0
+
+   [output]
+   particles_every = 0.05
+   ```
+
+2. Look at the start alone, then run it:
+
+   ```sh
+   cargo build --release -p foehncraft-cli
+   target/release/foehn call sph.fill --input examples/cases/tools/sph_drum_with_bars.json
+   target/release/foehn call sph.run --input examples/cases/tools/sph_drum_with_bars.json
+   ```
+
+3. Read `sph.csv` (force and torque of every wall over time) and open
+   `series.json` in MurmelCraft or the `.vtkhdf` files in ParaView
+   (colour by `velocity`, hide `kind` = 1).
+
+Choose the spacing so that a gap or a jet you care about holds at least ten
+particles; half the spacing costs 8 times the time in 2D and 16 times in
+3D. A run that stops with `SPH003` met a speed above the expected one:
+raise `max_speed` (the step shrinks with it).
+
+Check everything on this machine with one command:
+
+```sh
+python3 tools/check/sph.py
+```

@@ -1,0 +1,45 @@
+# Particle cases (`examples/cases/sph/`)
+
+Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh (smoothed particle hydrodynamics, L56, [step 40](../requirements/step40-sph.md)). A particle case is a TOML file of its own, run by the tool `sph.run` (`foehn call sph.run --input <file>.json`, inputs in [`examples/cases/tools/`](tools.md)).
+
+| Case | What it is | Particles | Discussed in |
+|---|---|---|---|
+| `still_water.toml` | water at rest in a tank (2D): it stays at rest with the hydrostatic pressure | 1 250 | [step 40](../requirements/step40-sph.md) |
+| `water_column.toml` | a water column collapses in a tank (2D), Martin & Moyce 1952 | 6 498 | [gallery 471](../gallery/particles.md#sph-splashing) |
+| `rotating_cylinders.toml` | oil between a standing and a turning cylinder (2D), exact velocity and torque | 5 884 | [gallery 471](../gallery/particles.md#sph-splashing) |
+| `drum_with_bars.toml` | three bars turn in a drum half full of oil (2D) | 4 738 | [gallery 471](../gallery/particles.md#sph-splashing) |
+| `column_on_block.toml` | a water column runs onto a block (3D), the tank of Kleefsman et al. 2005 | 82 350 | [gallery 471](../gallery/particles.md#sph-splashing) |
+
+<a id="particle-case-file-keys"></a>
+## Particle case-file keys
+
+All values in SI units; in 2D loads are per metre of depth.
+
+| Key | Meaning |
+|---|---|
+| `[sph] name` | name of the case (default: the file name) |
+| `[sph] dimension` | 2 (x and y) or 3 |
+| `[sph] spacing` | spacing of the particles Δx (m) |
+| `[sph] smoothing` | h/Δx (default 1.3); the kernel ends at 2h |
+| `[sph] stabilisation` | `riemann` (default) or `delta` |
+| `[sph] limiter` | η of the Riemann dissipation (default 3) |
+| `[sph] delta`, `alpha` | density diffusion and artificial viscosity of `delta` (default 0.1 and 0.02) |
+| `[sph] shifting` | particle shifting inside the liquid (default true) |
+| `[sph] start` | `lattice` (default, exact for boxes on the lattice) or `packed` (relaxed onto round and STL shapes) |
+| `[sph] precision` | pair sums in `f32` (default) or `f64`; the state is always 64-bit |
+| `[sph] max_speed` | largest speed expected (m/s); the speed of sound is ten times that. Default: 2 √(g H) of the liquid, or the speed of the walls or of the start |
+| `[sph] domain` | `[[x, y, z], [x, y, z]]`: particles outside are removed and counted (`SPH004`); default: the containers |
+| `[sph] walls` | `slip` (default) or `no-slip` |
+| `[sph] gravity` | m/s² |
+| `[fluid] density`, `viscosity` | kg/m³, Pa s |
+| `[[fill]]` | a `shape` full of liquid, less the walls, with a start `velocity` |
+| `[[wall]]` | `name`, a `shape`, `solid = "inside"` (a body, default) or `"outside"` (a container), `velocity`, `omega` (rad/s) about `pivot` |
+| `shape` | `box` (`lower`, `upper`), `sphere` (`center`, `radius`), `cylinder` (`center`, `axis`, `radius`, `length`), `stl` (`file`, `scale`) |
+| `[time] end`, `courant` | end of the run (s); (c₀ + v) Δt / h (default 0.6) |
+| `[output] particles_every`, `monitor_every` | time between particle files and between rows of `sph.csv` (s) |
+| `[output] walls` | wall particles in the files too (default true) |
+
+Output: `result.json`; `sph.csv` with the energies, the extent of the liquid
+and the force and torque on every wall; `sph/particles_<step>.vtkhdf` with
+velocity, pressure, density, volume, `kind` (0 liquid, 1 wall), `body` (the
+wall), `surface` (1 at the free surface) and `particle_id`; `series.json`.

@@ -25,7 +25,7 @@
 //! dv_i/dt = −(2/ρ_i) Σ_j P*_ij ∇W V_j + viscosity + g
 //! ```
 //!
-//! The stabilisation is one of two published forms ([`Stabilisation`]):
+//! The stabilisation is one of two published forms (`RIEMANN` of the bodies):
 //!
 //! - **Riemann**: P* and the density diffusion are those of a linear
 //!   Riemann problem along e_ij with the dissipation limiter of Zhang, Hu &
@@ -45,7 +45,9 @@
 //! A wall is several layers of wall particles that carry their normal, depth
 //! and motion but no pressure of their own: a pair of a liquid and a wall
 //! particle is a one-sided Riemann problem along the wall normal (Zhang et
-//! al. 2017). No-slip takes the wall particle's velocity from the linear
+//! al. 2017). The viscous force acts along the pair (Monaghan & Gingold
+//! 1983, J. Comput. Phys. 52), so that the pairs keep the angular momentum.
+//! No-slip takes the wall particle's velocity from the linear
 //! profile through the wall (Morris, Fox & Zhu 1997, J. Comput. Phys. 136).
 
 use foehncraft_core::Real;
@@ -416,7 +418,9 @@ pub fn momentum<R: PairReal, const RIEMANN: bool, const LANED: bool>(
         } else {
             half * p.alpha * p.c0 * p.rho0 * ir * u.max_of(R::ZERO)
         };
-        let mut ps = half * (own.p + pw) + q;
+        // under tension the difference, as for the liquid pairs: the sum form
+        // on one side only would pull the particle into the wall
+        let mut ps = half * (own.pair_p + pw) + q;
         // a wall does not pull at drops and at the edge of the liquid
         if surface {
             ps = ps.max_of(R::ZERO);
@@ -530,5 +534,62 @@ mod tests {
         for (i, c) in [(0, 0), (5, 26), (MAX_PARTICLES as u32 - 1, 13)] {
             assert_eq!(unpack(pack(i, c)), (i as usize, c as usize));
         }
+    }
+
+    /// The vector form of the sums gives the plain sums to rounding.
+    #[test]
+    fn lanes_agree_with_the_plain_loop() {
+        const N: usize = 21;
+        let mut x = [[0.0; 4]; N];
+        let mut v = [[0.0; 4]; N];
+        let mut s = 0.37_f64;
+        for i in 0..N {
+            for m in 0..4 {
+                s = (s * 997.13 + 0.217) % 1.0;
+                x[i][m] = 2.0 * s - 1.0;
+                s = (s * 991.57 + 0.411) % 1.0;
+                v[i][m] = s;
+            }
+        }
+        let p = Params {
+            inv_support: 0.8,
+            support2: 1.0 / 0.64,
+            grad: 3.0,
+            rho0: 1.1,
+            c0: 10.0,
+            shear: 0.4,
+            g: [0.1, -0.7, 0.2],
+            limiter: 3.0,
+            delta: 0.1,
+            alpha: 0.02,
+            half_spacing: 0.1,
+            surface: 2.0,
+            inv_w_spacing: 1.3,
+            no_slip: 0,
+        };
+        let list: [u32; N - 1] = core::array::from_fn(|j| pack(j as u32 + 1, 13));
+        let ptr = [0, N as u32 - 1, N as u32 - 1];
+        let view = View {
+            x: &x,
+            v: &v,
+            wx: &[],
+            wv: &[],
+            wn: &[],
+            wa: &[],
+            ptr: &ptr,
+            list: &list,
+            shift: &[[0.0; 4]; 27],
+        };
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-11 * (1.0 + a.abs()), "{a} {b}");
+        let d = [0.1, 0.2, -0.3];
+        let a = momentum::<f64, true, false>(0, &p, &view, 1.2, false, d, |_, _| {});
+        let b = momentum::<f64, true, true>(0, &p, &view, 1.2, false, d, |_, _| {});
+        (0..3).for_each(|m| close(a[m], b[m]));
+        assert!(a[0] != 0.0);
+        let a = density::<f64, false, true, false>(0, &p, &view, 1.2);
+        let b = density::<f64, false, true, true>(0, &p, &view, 1.2);
+        close(a.rate, b.rate);
+        close(a.div_r, b.div_r);
+        (0..3).for_each(|m| close(a.drift[m], b.drift[m]));
     }
 }

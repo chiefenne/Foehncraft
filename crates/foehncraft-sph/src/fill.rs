@@ -157,8 +157,9 @@ impl Shapes {
     }
 }
 
-/// The corners of the lattice: every finite bound of the shapes.
-fn extent(sh: &Shapes) -> Result<([f64; 3], [f64; 3], [f64; 3]), Error> {
+/// The corners of the lattice (every finite bound of the shapes), and the
+/// point it starts from.
+fn extent(sh: &Shapes) -> Result<[[f64; 3]; 3], Error> {
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     let mut anchor = None;
     let mut grow = |b: ([f64; 3], [f64; 3])| {
@@ -187,7 +188,7 @@ fn extent(sh: &Shapes) -> Result<([f64; 3], [f64; 3], [f64; 3]), Error> {
             "the shapes are endless in one direction: give a cylinder a `length`",
         ));
     }
-    Ok((lo, hi, anchor.unwrap_or(lo)))
+    Ok([lo, hi, anchor.unwrap_or(lo)])
 }
 
 /// Places the particles of a case.
@@ -209,7 +210,7 @@ pub fn start(c: &Case) -> Result<Start, Error> {
             .map(|w| Ok((Shape::new(&w.shape, planar, &c.base)?, w.solid)))
             .collect::<Result<_, Error>>()?,
     };
-    let (lo, hi, anchor) = extent(&sh)?;
+    let [lo, hi, anchor] = extent(&sh)?;
     // walls as deep as the kernel; packing holds a second depth at rest
     let deep = support + 0.5 * dx;
     let packed = s.start == StartSpec::Packed;
@@ -224,7 +225,7 @@ pub fn start(c: &Case) -> Result<Start, Error> {
         first[d] = a as i64;
         count[d] = (b - a) as usize;
     }
-    if !(total < 2e10) {
+    if total.is_nan() || total >= 2e10 {
         return Err(Error::new(
             codes::FILL,
             format!("{total:.1e} lattice points to look at: the spacing is too small"),
@@ -356,11 +357,15 @@ fn domain(
     (a, b)
 }
 
+/// The search cells, the cell of every point, the first entry of every cell
+/// and the points in the order of the cells.
+type Cells = (Grid, Vec<u32>, Vec<u32>, Vec<u32>);
+
+/// Σ V W and Σ V ∇W of a point.
+type Sums = (f64, [f64; 3]);
+
 /// Points sorted into cells of the size of the support.
-fn cells(
-    pts: &[([f64; 3], Side, f64)],
-    support: f64,
-) -> Result<(Grid, Vec<u32>, Vec<u32>, Vec<u32>), Error> {
+fn cells(pts: &[([f64; 3], Side, f64)], support: f64) -> Result<Cells, Error> {
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for (x, _, _) in pts {
         for d in 0..3 {
@@ -385,7 +390,7 @@ fn sums(
     k: Kernel,
     volume: f64,
     skip: impl Fn(usize) -> bool + Sync,
-) -> Result<Vec<Option<(f64, [f64; 3])>>, Error> {
+) -> Result<Vec<Option<Sums>>, Error> {
     let support = 2.0 * k.h;
     let (grid, cell, start, order) = cells(pts, support)?;
     let g = k.grad();

@@ -162,6 +162,8 @@ struct Liquid {
     /// Velocity of the shifting.
     drift: Vec<[f64; 3]>,
     surface: Vec<bool>,
+    /// Without enough neighbours to be a liquid: a drop on its own.
+    alone: Vec<bool>,
     id: Vec<u32>,
     centre: Vec<[f64; 3]>,
     cell: Vec<u32>,
@@ -412,6 +414,7 @@ impl<R: PairReal> Solver<R> {
                 rate: vec![0.0; n],
                 drift: vec![[0.0; 3]; n],
                 surface: vec![false; n],
+                alone: vec![false; n],
                 id: (0..n as u32).collect(),
                 centre: vec![[0.0; 3]; n],
                 cell: vec![0; n],
@@ -491,6 +494,7 @@ impl<R: PairReal> Solver<R> {
         take(&mut l.rate, &from);
         take(&mut l.drift, &from);
         take(&mut l.surface, &from);
+        take(&mut l.alone, &from);
         take(&mut l.id, &from);
         l.cell = order.par_iter().map(|&k| cells[k as usize]).collect();
         l.centre = l
@@ -728,14 +732,17 @@ impl<R: PairReal> Solver<R> {
         let edge = p.surface;
         let bulk = R::from_f64(0.93 * self.dim as f64);
         let l = &mut self.liquid;
+        let few = R::from_f64(0.25 * self.dim as f64);
         l.rate
             .par_iter_mut()
             .zip(&mut l.surface)
+            .zip(&mut l.alone)
             .zip(&sums)
             .with_min_len(GRAIN)
-            .for_each(|((rate, surface), s)| {
+            .for_each(|(((rate, surface), alone), s)| {
                 *rate = s.rate.to_f64();
                 *surface = s.div_r < edge;
+                *alone = s.div_r < few;
             });
         if shifting {
             // Sun et al. (2017): δr = −CFL Ma (2h)² Σ …, here as a velocity,
@@ -839,11 +846,24 @@ impl<R: PairReal> Solver<R> {
         self.velocities();
         self.density_pass();
         let l = &mut self.liquid;
+        // the free surface carries no tension, and a drop on its own no
+        // pressure: what they kept of the liquid they left would burst when
+        // they fall back
+        let rho0 = self.rho0;
         l.rho
             .par_iter_mut()
             .zip(&l.rate)
+            .zip(&l.surface)
+            .zip(&l.alone)
             .with_min_len(GRAIN)
-            .for_each(|(rho, rate)| *rho += half * rate);
+            .for_each(|(((rho, rate), surface), alone)| {
+                *rho += half * rate;
+                if *alone {
+                    *rho = rho0;
+                } else if *surface {
+                    *rho = rho.max(rho0);
+                }
+            });
         let l = &self.liquid;
         self.max_speed = largest(l.v.len(), |i| dot(l.v[i], l.v[i])).sqrt();
         self.max_accel = largest(accel.len(), |i| dot(accel[i], accel[i])).sqrt();
