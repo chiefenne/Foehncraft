@@ -5,6 +5,7 @@
 //! run; these tests check the book on the CPU device.
 
 use foehncraft_flow::case::{FlowCase, FlowReport, run};
+use foehncraft_particles::Tracker;
 use std::path::{Path, PathBuf};
 
 fn cases() -> PathBuf {
@@ -453,6 +454,7 @@ fn the_parcels_of_a_covered_spray_move_on_the_flow_device() {
     // one way: the step copied the whole host state for the parcels
     // (simplec.rs 65 fields per step, 34 without)
     let mut c = case("spray_duct.toml", 0, 1);
+    c.spray.tracker = Tracker::Kernel;
     c.time.as_mut().unwrap().steps = Some(20);
     let r = run_case(&c, "spray_duct_device");
     let s = r.solves[0].timings.spray;
@@ -464,6 +466,7 @@ fn the_parcels_of_a_covered_spray_move_on_the_flow_device() {
     // two way: every pass copied the velocity, its gradient and the two
     // turbulence fields (14 fields, three passes per step)
     let mut c = case("spray_two_way.toml", 0, 1);
+    c.spray.tracker = Tracker::Kernel;
     c.time.as_mut().unwrap().steps = Some(20);
     let r = run_case(&c, "spray_two_way_device");
     let s = r.solves[0].timings.spray;
@@ -481,6 +484,7 @@ fn the_parcels_of_a_covered_spray_move_on_the_flow_device() {
     // device from k and ω where they are, with the normal numbers the host
     // sends with each parcel; every pass copied 14 gas fields before
     let mut c = case("spray_dispersion.toml", 0, 1);
+    c.spray.tracker = Tracker::Kernel;
     c.time.as_mut().unwrap().steps = Some(20);
     let r = run_case(&c, "spray_dispersion_device");
     let s = r.solves[0].timings.spray;
@@ -499,6 +503,7 @@ fn the_parcels_of_a_covered_spray_move_on_the_flow_device() {
     // of the spray module stay what they were (120 fields per step before,
     // with every track on the host; 123 after)
     let mut c = case("spray_evaporation.toml", 0, 1);
+    c.spray.tracker = Tracker::Kernel;
     c.time.as_mut().unwrap().steps = Some(20);
     let r = run_case(&c, "spray_evaporation_device");
     let s = r.solves[0].timings.spray;
@@ -507,6 +512,14 @@ fn the_parcels_of_a_covered_spray_move_on_the_flow_device() {
     assert!(s.tracks > 0, "{s:?}");
     assert_eq!((s.kernel_tracks, s.device_tracks), (s.tracks, s.tracks));
     assert!(spray < 160.0, "spray.rs copied {spray:.1} fields per step");
+    // by default the host tracks the parcels: the kernel is slower where
+    // measured (`[spray] tracker`)
+    let mut c = case("spray_two_way.toml", 0, 1);
+    c.time.as_mut().unwrap().steps = Some(5);
+    let r = run_case(&c, "spray_two_way_host");
+    let s = r.solves[0].timings.spray;
+    assert!(s.tracks > 0, "{s:?}");
+    assert_eq!((s.kernel_tracks, s.device_tracks), (0, 0));
 }
 
 /// GPU plan G3: on a deforming mesh the all-speed terms of the pressure

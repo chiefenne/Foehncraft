@@ -14,7 +14,7 @@ use foehncraft_mesh::generate::{BoxSpec, Kind};
 use foehncraft_mesh::locate::Locator;
 use foehncraft_particles::{
     BoundaryMode, BoundaryRule, CouplingMode, Dispersion, Env, EvaporationModel, Film, Gas,
-    GasState, Injector, Spray, SpraySection, Vapour, ideal_gas_species,
+    GasState, Injector, Spray, SpraySection, Tracker, Vapour, ideal_gas_species,
 };
 
 struct Swirl {
@@ -105,6 +105,7 @@ fn the_kernel_gives_the_bits_of_the_general_tracker() {
                     temperature: None,
                     ..Default::default()
                 }],
+                tracker: Tracker::Kernel,
                 ..SpraySection::default()
             };
             if two_way {
@@ -287,6 +288,7 @@ fn the_kernel_gives_the_bits_of_evaporating_drops() {
                     temperature: Some(if library { 330.0 } else { 300.0 }),
                     ..Default::default()
                 }],
+                tracker: Tracker::Kernel,
                 ..SpraySection::default()
             };
             if library {

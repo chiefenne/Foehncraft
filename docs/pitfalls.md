@@ -2360,3 +2360,10 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   and then read whatever lay in its folder: after two failed rows it printed
   the copies and speed-ups of another change, all marked PASS. Delete the
   outputs at the start, and take a sweep's table whenever this run wrote it.
+- **A kernel is not faster because it is on the device.** The parcel
+  tracker moved into a kernel in three stages, each judged by copies and
+  CPU time; the first GPU run showed evaporating sprays up to 18 times
+  slower than with the host tracker (a few thousand long serial walks in
+  double precision). Get one GPU timing of the first stage before building
+  the next, and keep the old path as the default until the GPU run says
+  otherwise.

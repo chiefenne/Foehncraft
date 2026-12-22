@@ -94,6 +94,10 @@ SENSITIVE = {
     "two_fluid_cavitation_venturi": "time.time_step",
     "boiling_pipe_bartolomei_b5": "time.time_step",
     "fog_humid_plume": "time.time_step",
+    # (owner RTX 2080 sweep, 12-22: CPU-GPU 1.3e-2 and 1.0e-2, the same before and after G8;
+    # two CPU runs one bit apart differ by 2e-2 and 1.2e-2)
+    "spray_evaporation": "time.time_step",
+    "spray_chamber_ecn": "fluid.viscosity",
 }
 # a GPU difference up to this many times the noise floor is rounding; a device fault is larger
 NOISE_FACTOR = 5.0
@@ -175,6 +179,9 @@ PARITY = (
     # (many parcels per cell: the parcel passes on the host are the larger part of the run)
     ("sprays: ECN Spray A chamber", "spray_chamber_ecn", steps(30), LIMIT_TRANSIENT),
     ("sprays: Spray A distortion", "spray_a_distortion", steps(20), LIMIT_TRANSIENT),
+    # (G8: the host tracks the parcels by default; this row keeps the kernel on the device checked)
+    ("sprays: dispersion, parcel kernel", "spray_dispersion@kernel",
+     steps(40) + ["--set", 'spray.tracker="kernel"'], LIMIT_TRANSIENT),
     # GPU plan G3: deforming meshes (the solver is built again on the moved mesh in every step)
     ("moving mesh: piston, low Mach", "motion_piston_adiabatic", steps(40), LIMIT),
     ("moving mesh: piston, all-speed", "compressible_piston_adiabatic", steps(40), LIMIT),

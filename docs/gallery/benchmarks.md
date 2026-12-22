@@ -1386,7 +1386,7 @@ tracker; this step is the frame they will move into.
 |---|---|
 | Cases | `spray_duct`, `spray_multihole_device`, `spray_two_way`, `spray_cooling` (covered; the sweep models with 40 steps) and `spray_two_way` at 288k cells; 15 cases in the bitwise comparison (30 to 60 steps), eleven of which keep the host tracker |
 | Check | `cargo test --release -p foehncraft-particles --test kernel_tracker` (both trackers on every parcel, bit for bit); `host_transfers.rs::the_parcels_of_a_covered_spray_move_on_the_flow_device` (all tracks on the device; one-way: no host state for the spray; two-way jet: 20 fields per step from the spray module, 38 before); `python3 tools/check/gpu_sweep.py --cpu-only --no-sizes --only sprays`: all steps passed; 15 cases bit for bit those of the build before (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). [Recipe 455](../recipes/gpu.md#gpu-g8-parcels-check) |
-| GPU run | not yet: the kernel entry is compiled for CUDA and HIP by CI, but it has not run on a GPU. `python3 tools/check/gpu_before_after.py --before <commit before> --only sprays` compares the fields of a GPU run with the CPU run and prints, per spray model, the share of parcel tracks on the device |
+| GPU run | RTX 2080, 2026-12-22 (all stages together, [461](#gpu-g8-evaporation-gpu)): where the kernel runs it is slower than the host tracker, so `[spray] tracker = "kernel"` now selects it and the host is the default |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` (the three rows that changed by more than 5 %) |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
@@ -1449,7 +1449,7 @@ datum surfaces.
 |---|---|
 | Cases | `spray_dispersion` (two-way, SST k-ω, planar; the sweep model with 40 steps) and at 162k cells (`mesh.generate.cells=[900,180,1]`, 30 steps); 15 cases in the bitwise comparison |
 | Check | `cargo test --release -p foehncraft-particles --test kernel_tracker` (both trackers on every parcel, with and without dispersion, bit for bit); `host_transfers.rs::the_parcels_of_a_covered_spray_move_on_the_flow_device` (dispersion: all tracks on the device, 12 fields per step from the spray module, 28 before); `python3 tools/check/gpu_sweep.py --cpu-only --only dispersion`: all steps passed with the build before and after (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). [Recipe 460](../recipes/gpu.md#gpu-g8-dispersion-check) |
-| GPU run | not yet: the kernel entry is compiled for CUDA and HIP by CI, but it has not run on a GPU. `python3 tools/check/gpu_before_after.py --before <commit before> --only sprays` |
+| GPU run | RTX 2080, 2026-12-22 (all stages together, [461](#gpu-g8-evaporation-gpu)): CPU = CUDA to 3.6e-13 and 5.2e-5 (162k); the parcel passes take 22 % of the 4500-cell run and 5.5 % at 162k cells on the kernel |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
@@ -1536,11 +1536,40 @@ The exchange records still come to the host, where the sources are
 summed (next: the sums on the device, which removes the largest copy of
 this stage).
 
+<a id="gpu-g8-evaporation-gpu"></a>
+
+**On a GPU the kernel is slower than the host tracker.** One RTX 2080,
+before G8 (host tracker) and after it (kernel), nanoseconds per cell and
+step of the GPU run; the CPU times of the two builds are within a few
+percent of each other:
+
+| Case | Cells | GPU before | GPU with the kernel | Parcel passes, share of the run |
+|---|---:|---:|---:|---:|
+| evaporation | 2000 | 123,809 | 1,479,071 | 93 % |
+| heptane evaporation | 2000 | 48,321 | 330,412 | 87 % |
+| ECN Spray A chamber | 6400 | 39,507 | 697,706 | 97 % |
+| two-way heat | 2000 | 35,457 | 52,952 | 36 % |
+| two-way momentum | 4500 | 14,600 | 20,755 | 34 % |
+| dispersion | 4500 | 10,416 | 12,587 | 22 % |
+| evaporation, 162k size | 162,000 | 27,851 | 32,463 | 24 % |
+| two-way, 288k size | 288,000 | 4888 | 3898 | 8 % |
+
+(The last row gains from the fewer copies of [451](#gpu-g8), not from the
+kernel.) A spray holds a few thousand parcels, each a long serial walk in
+double precision: too few threads of too much work for this card. The
+stages were built and judged on a CPU, where the kernel runs the same
+body. So **the host tracker is the default again**;
+`[spray] tracker = "kernel"` selects the kernel, with the same numbers
+bit for bit. The two evaporating cases that differ between CPU and GPU
+(1.3e-2 and 1.0e-2 of the range) did so by the same amount before G8, and
+two CPU runs with one input one bit apart differ by as much: the sweep now
+judges them against that noise.
+
 | | |
 |---|---|
 | Cases | `spray_evaporation` (water, two-way, with the saturation limiter), `spray_condensation`, `spray_heptane_evaporation` (library liquid), `spray_chamber_ecn`; the 162k size row (`mesh.generate.cells=[900,180,1]`, 10 steps); 15 cases in the bitwise comparison |
 | Check | `cargo test --release -p foehncraft-particles --test kernel_tracker` (both trackers on every parcel, in one go and in rounds with little room, bit for bit); `host_transfers.rs::the_parcels_of_a_covered_spray_move_on_the_flow_device` (evaporation: all tracks on the device); `python3 tools/check/gpu_sweep.py --cpu-only --only evaporation`: all steps passed with the build before and after (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). [Recipe 461](../recipes/gpu.md#gpu-g8-evaporation-check) |
-| GPU run | not yet: the kernel entry is compiled for CUDA and HIP by CI, but it has not run on a GPU. `python3 tools/check/gpu_before_after.py --before <commit before> --only sprays` |
+| GPU run | RTX 2080, 2026-12-22: [the table below](#gpu-g8-evaporation-gpu) |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

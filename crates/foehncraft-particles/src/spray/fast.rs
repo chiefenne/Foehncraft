@@ -6,7 +6,7 @@
 //! threads run it, so a CPU run takes the path of a GPU run.
 
 use super::{Eddy, Env, Fate, Gas, One, Outcome, Pass, Release, Spray, TrackOpts};
-use crate::config::{BoundaryMode, DragLaw};
+use crate::config::{BoundaryMode, DragLaw, Tracker};
 use crate::coupling::Record;
 use anyhow::{Result, bail};
 use foehncraft_core::rng::stream;
@@ -349,19 +349,18 @@ impl Tracks {
 }
 
 impl Spray {
-    /// True when the kernel covers the parcels of this spray (the models
-    /// of stages 1 to 3): the sphere drag law, with or without turbulent
+    /// True when the case asks for the kernel (`[spray] tracker =
+    /// "kernel"`) and it covers the parcels of this spray (the models of
+    /// stages 1 to 3): the sphere drag law, with or without turbulent
     /// dispersion and evaporation ([`Spray::kernel_evaporation`]), no
-    /// breakup, distortion, wet solids or datums. `FOEHN_HOST_PARCELS` in
-    /// the environment switches the kernel off (the general tracker for
-    /// every parcel, for comparisons).
+    /// breakup, distortion, wet solids or datums.
     pub fn kernel_tracks(&self) -> bool {
-        !self.is_wet()
+        self.cfg.tracker == Tracker::Kernel
+            && !self.is_wet()
             && self.datums.is_empty()
             && !self.cfg.breakup.needs_properties()
             && self.cfg.breakup.drag == DragLaw::Sphere
             && (!self.evaporates() || self.kernel_evaporation().is_some())
-            && std::env::var_os("FOEHN_HOST_PARCELS").is_none()
     }
 
     /// The evaporation of the drops as the kernel takes it (stage 3):
