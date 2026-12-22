@@ -1040,7 +1040,10 @@ fn example(name: &str, edits: &[(&str, &str)]) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/cases/flow")
         .join(format!("{name}.toml"));
-    let mut text = std::fs::read_to_string(&path).unwrap();
+    // (a checkout on Windows ends the lines with \r\n)
+    let mut text = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\r\n", "\n");
     for (a, b) in edits {
         assert!(text.contains(a), "{name}: no `{a}`");
         text = text.replace(a, b);
