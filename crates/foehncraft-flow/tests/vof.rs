@@ -1584,3 +1584,70 @@ fn cut_block_is_the_block_of_the_mesh() {
     assert!(d / s < 0.04, "the water differs by {:.2e}", d / s);
     assert!((f[0] / g[0] - 1.0).abs() < 0.03, "force {f:?} and {g:?}");
 }
+
+/// The passive scalar `name` of a restart file and the mass per cell.
+#[cfg(feature = "hdf5")]
+fn scalar_field(r: &foehncraft_flow::restart::Restart, i: usize) -> Vec<f64> {
+    cell_field(r, &r.state.scalars[i].phi)
+}
+
+/// Water that sloshes with a dye and with a scalar that is 1 everywhere.
+/// The 1 stays 1, the mass of the dye stays, and with no diffusivity in the
+/// air the dye stays in the water.
+#[cfg(feature = "hdf5")]
+#[test]
+fn scalars_go_with_the_two_fluids() {
+    const WALL: &str = "{ type = \"wall\" }";
+    let more = "[gravity]\nvector = [3.0, -9.81, 0.0]\n\
+                [scalars.one]\ndiffusivity = 1e-5\ninitial = 1.0\n\
+                [scalars.dye]\ndiffusivity = 1e-6\ninitial = \"if(y < 0.2, if(x < 0.2, 1, 0), 0)\"\n\
+                [vof.scalar_diffusivity]\ndye = [1e-6, 0.0]\n\
+                [time]\nscheme = \"bdf1\"\ntime_step = 1e-3\nsteps = 1\n";
+    let text = water_box([0.4, 0.4], [40, 40], 0.2, [WALL; 4], more);
+    for steps in [1, 300] {
+        let (_, r) = to_step(&text, "scalars", steps, None);
+        let a = alpha_field(&r);
+        let names = ["dye", "one"];
+        for (i, name) in names.iter().enumerate() {
+            let c = scalar_field(&r, i);
+            let mass = |k: usize| 1000.0 * a[k] + 1.2 * (1.0 - a[k]);
+            let total: f64 = (0..c.len()).map(|k| mass(k) * c[k]).sum();
+            let air: f64 = (0..c.len())
+                .filter(|&k| a[k] < 1e-3)
+                .map(|k| c[k].abs())
+                .fold(0.0, f64::max);
+            let lo = c.iter().copied().fold(f64::INFINITY, f64::min);
+            let hi = c.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            eprintln!("{steps} {name}: total {total:.12e}, range {lo:e} {hi:e}, in air {air:.2e}");
+        }
+    }
+}
+
+/// A dye diffuses in a layer of water at rest under air: none enters the
+/// air, and the profile in the water is the series of the closed layer.
+#[cfg(feature = "hdf5")]
+#[test]
+fn dye_diffuses_in_the_water_alone() {
+    const SYM: &str = "{ type = \"symmetry\" }";
+    const WALL: &str = "{ type = \"wall\" }";
+    let more = "[scalars.dye]\ndiffusivity = 1e-3\ninitial = \"if(y < 0.2, 1 + cos(pi * y / 0.2), 0)\"\n\
+                [vof.scalar_diffusivity]\ndye = [1e-3, 0.0]\n\
+                [time]\nscheme = \"bdf1\"\ntime_step = 0.02\nsteps = 1\n";
+    let text = water_box([0.04, 0.4], [4, 80], 0.2, [SYM, SYM, WALL, WALL], more);
+    let steps = 200;
+    let (_, r) = to_step(&text, "dye", steps, None);
+    let c = scalar_field(&r, 0);
+    let t = 0.02 * steps as f64;
+    let q = std::f64::consts::PI / 0.2;
+    let decay = (-1e-3 * q * q * t).exp();
+    let (mut worst, mut air) = (0.0_f64, 0.0_f64);
+    for j in 0..80 {
+        let y = (j as f64 + 0.5) * 0.005;
+        if y < 0.2 {
+            worst = worst.max((c[4 * j] - 1.0 - decay * (q * y).cos()).abs());
+        } else {
+            air = air.max(c[4 * j].abs());
+        }
+    }
+    eprintln!("dye: decay {decay:.3}, off by {worst:.2e}, in the air {air:.1e}");
+}

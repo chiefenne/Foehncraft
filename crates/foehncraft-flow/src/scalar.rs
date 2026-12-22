@@ -4302,6 +4302,21 @@ impl Scalars {
         Ok(())
     }
 
+    /// Sets ρ_f Γ_f of the passive scalar `name` per face (two fluids by
+    /// the volume of fluid, each with its own diffusivity).
+    pub(crate) fn set_conductivity(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        name: &str,
+        g: &[f64],
+    ) -> Result<()> {
+        if let Some(f) = self.fields.iter().find(|f| f.name == name) {
+            dev.upload(f.gamma, g)?;
+            dev.upload(f.turb.gamma0, g)?;
+        }
+        Ok(())
+    }
+
     /// Sets the variable density of the fluid (stage 7c): it acts from the
     /// next energy solve.
     pub fn set_energy_density(&mut self, v: Option<VarRho>) {

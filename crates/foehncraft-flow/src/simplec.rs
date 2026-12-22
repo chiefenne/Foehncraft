@@ -4864,6 +4864,14 @@ impl Flow {
                 sc.set_energy_vof(rho, m);
             }
             sc.set_energy_phase(self.dev.as_mut(), rows)?;
+            // the passive scalars per unit mass of the mixture
+            let v = self.vof.as_deref().expect("vof");
+            sc.set_passive_density(self.dev.as_mut(), &v.rho_face)?;
+            for name in v.section.scalar_diffusivity.keys() {
+                if let Some(g) = v.scalar_conductivity(name) {
+                    sc.set_conductivity(self.dev.as_mut(), name, &g)?;
+                }
+            }
         }
         self.vof_grid_flux()?;
         self.refresh_vof_forces()
