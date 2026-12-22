@@ -10,6 +10,7 @@ distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 | 407x | [Fog on condensation nuclei](#fog-nuclei) | C5, C6 | `[[fog.nuclei]]`: soluble nuclei activated after κ-Köhler theory, droplets that grow with the water activity of their nucleus, the liquid carried once, nodes that shrink below their critical size fall back, the fog fields first order in time |
 | 407y | [Fog nucleating in the fluctuations of turbulent mixing](#fog-turbulence) | C7 | `[fog.turbulence]`: the mixture fraction of two streams and its variance (algebraic or transported), nucleation, the activation of nuclei and the growth of the droplets averaged over a presumed β-PDF, the state of each point on the mixing line through the cell mean |
 | 407z | [Fog that absorbs and scatters thermal radiation](#fog-optics) | C9 | `[fog.optics]`: a Lorenz-Mie table of liquid water (Hale & Querry), Planck-mean absorption and scattering of the droplets from the QMOM nodes, Henyey-Greenstein scattering in the Monte Carlo radiation, the droplets added to every grey gas, the derived field `fog-optics` (visible extinction, visibility, liquid content, Sauter diameter), the tool `radiation.mie` |
+| 450 | [Wet steam and humid air condensing in a supersonic nozzle](#fog-compressible) | C10 | `[fog]` in the all-speed form: the local pressure in each cell's fog step, the latent heat in the total energy, droplets that grow after the droplet-temperature law (Young/Gyarmathy in pure steam, Stefan flow through air), Kantrowitz's non-isothermal nucleation rate, the condensation shock against the measured onset of the ITSM/Barschdorff nozzle |
 
 ---
 
@@ -300,4 +301,105 @@ python3 -m tools.plot.fog_optics docs/figures/gallery output/fog_optics_duct out
 ```
 
 Recipe: [407z](../recipes/fog.md#fog-optics). Cases:
+[case catalogue](../cases/flow.md).
+
+---
+
+<a id="fog-compressible"></a>
+## 450. Wet steam and humid air condensing in a supersonic nozzle
+
+<img src="../figures/gallery/fog_steam_nozzle.png" alt="The ITSM nozzle after Barschdorff, 550 mm long with a 60 mm throat at x = 0, mirrored about its axis, four field panels and two axis plots. Frozen Mach number: blue at the inlet, green at the throat, up to about 2.1 (dark red) near the walls at x = 0.2 m, where a curved normal shock drops it to about 0.5 (blue). Subcooling: below zero (blue, superheated) upstream, rising through the throat to a dark red band of 35 to 40 K at x = 30 to 45 mm, then back near zero (cream) in the wet steam, and blue again behind the shock. Wetness: zero up to 40 mm, then rising through purple to about 7 % (cream) just ahead of the shock, a few tenths of a per cent behind it. Sauter diameter: 0.05 to 0.1 µm (teal) from 45 mm to the shock, a yellow fringe behind it. Axis pressure: with condensation it leaves the frozen curve at about 35 mm, rises to 0.45 p0 at 55 mm and stays above the frozen curve; a dotted line marks the measured first droplets at 45 mm. Axis droplets: the number rises from 10¹³ at 22 mm to about 2·10¹⁶ per m³ at 40 mm, below the shaded measured band near 10¹⁷; the Sauter diameter grows from 0.065 to 0.11 µm against a measured 0.07 µm." width="1200" height="1700">
+
+<img src="../figures/gallery/fog_humid_air_nozzle.png" alt="A slender plane nozzle of humid air, 0.3 m long with a 4 mm throat at x = 0.15 m, mirrored and stretched five times in height, four field panels and an axis plot. Temperature: 24 °C (dark red) at the inlet, falling through the throat to −25 °C (dark blue) just behind it, then 0 to −10 °C (cyan to green) in the condensing pocket and about 3 °C (yellow-green) at the outlet. Saturation ratio: 0.7 at the inlet, up to about 20 (light green) at the throat, then near 2 to 3 in the pocket. Fog liquid: zero up to 0.155 m, up to 8 g per kg of gas (cream) at 0.17 to 0.19 m, ending at 0.21 m. Sauter diameter: 0.04 to 0.1 µm (orange to yellow) between 0.155 and 0.21 m. Axis plot: p/p0 falls from 1 to 0.53 at the throat; with condensation it rises to 0.54 at 0.165 m while the frozen flow falls to 0.48 at 0.17 m; both recover to 0.76 at the outlet; the liquid peaks at 8 g/kg at 0.18 m." width="1200" height="1400">
+
+Steam that expands fast does not condense when it crosses the saturation
+line. In the divergent part of a supersonic nozzle it stays dry until it is
+some 30 to 40 K colder than the saturation temperature of its pressure,
+then nucleates in a burst of 10¹⁶ to 10¹⁷ droplets per m³ within a few
+centimetres, and the latent heat of the growing droplets lifts the pressure
+and the temperature: the condensation shock. The same happens in steam
+turbines (where the wetness erodes the last blades), in the nozzles of
+humid-air wind tunnels and in gas-dynamic separators. Stage C10 puts the
+fog of C1-C9 into the all-speed form (`[energy] density =
+"compressible"`): each cell's fog step takes its own pressure, the latent
+heat goes into the total energy, and the droplets grow after the
+droplet-temperature law, which holds at the large supersaturations of a
+nozzle where Mason's linearisation grows them too fast (in pure steam the
+droplet sits at the saturation temperature of the vapour over its curved
+surface and grows by conduction, Young 1982 with Gyarmathy's Knudsen
+correction; in humid air the vapour reaches it by Stefan flow through the
+air). In pure steam the classical rate takes Kantrowitz's non-isothermal
+correction (a factor of about 60 lower).
+
+`fog_steam_nozzle_barschdorff.toml` is the circular-arc nozzle of the ITSM
+rig of the University of Stuttgart, built after Barschdorff (1971) and
+published open access with its measurements (Int. J. Turbomach. Propuls.
+Power 8 (2023) 40): 550 mm long, throat 60 mm, wall arcs of 584 mm radius,
+steam at 783.9 mbar and 107.4 °C. The upper half on 160 × 10 cells, slip
+walls, steam an ideal gas (its compressibility factor differs from 1 by
+under 1 % here). The run starts at rest, the outlet back pressure ramps
+from 0.98 to 0.57 p0 in 1.5 ms (as a tunnel starts; a supersonic nozzle
+marched from rest at its design back pressure blows up at the outlet
+corner), and a normal shock settles at x ≈ 0.2 m behind the condensation
+zone. 1000 steps of 4 µs, 12 outer iterations each, about 13 minutes on two cores.
+
+**What the steam run shows.** The steam stays dry through the throat and
+supercools to 36 K below its saturation temperature; the first droplets
+appear on the axis at 43 mm behind the throat (wetness above 0.1 %;
+measured: 45 mm). The burst gives about 2·10¹⁶ droplets per m³ within
+15 mm, their latent heat lifts the axis pressure by up to 0.09 p0 over the
+frozen run (`--set fog.nucleation=none`) and brings the steam back to
+saturation, and the wetness grows to 4 % at 100 mm and about 7 % ahead of
+the shock. At 100 mm the run has 1.5·10¹⁶ droplets per m³ of d32 0.096 µm,
+against about 10¹⁷ and 0.07 µm measured: the classical rate with
+Kantrowitz's correction nucleates too few, which the growth then turns
+into larger droplets, with the right onset and the right liquid. The fog
+step capped none of its cells in the last step, every run check passes,
+and the first law of the last step closes to 7·10⁻⁷.
+
+`fog_humid_air_nozzle.toml` is the slender plane nozzle of
+`nozzle_plane.toml` (throat 4 mm, 120 × 8 cells) with humid air from rest
+at 98.9 kPa, 297 K and 68 % relative humidity; the back pressure ramps to
+0.76 p0. The picture is the start of the nozzle at 2.25 ms: the supersonic
+pocket behind the throat still grows (later, at about 2.45 ms, the shock
+that ends it stops converging, with and without fog: open). Even so the
+air, cooled to −25 °C at S ≈ 23, nucleates 11 mm behind the throat (the
+self-consistent rate), the droplets take up to 8 of the 12.9 g of vapour
+per kg, and the latent heat lifts the pressure by 0.06 p0 over the frozen
+flow and turns its dip into a plateau. Where the flow slows down again
+the droplets evaporate.
+
+**What is checked.** The inverse saturation temperature returns the
+temperature of the Wagner-Pruss saturation pressure to 10⁻⁷ K (and 373.12 K
+at one atmosphere). In pure steam the droplet law
+grows at the saturation temperature by conduction (the Kelvin and Knudsen
+terms as published); with air at small supersaturation it meets Mason's law
+within 5 % (the 3.6 % left is the Stefan flow Mason neglects); Kantrowitz
+lowers the steam rate by its factor. A closed box of steam at 330 K and
+0.52 bar (S ≈ 3) in the all-speed form condenses back to the Kelvin
+equilibrium of its droplets with the first law of its last step closed to 10⁻⁶, and the all-speed form refuses the
+parcel handover of the fog.
+
+**What this version does not do.** Steam is an ideal gas with constant
+properties of the species data: fine below about 1 bar, not for the wet
+steam of turbine stages at 10 to 100 bar (real-gas steam, IAPWS-IF97 in the
+all-speed form, is a later step). The number of droplets comes out about
+6 times below the measured 10¹⁷ per m³ and the droplets 30 % too large: the
+classical rate with Kantrowitz is known to fall short by one to two orders
+at these pressures, and no tuning factor is applied. Slip walls (no
+boundary layers), 2D. No Moses-Stein data yet (their nozzle 252 needs the
+measured pressures). Sprays and the fog handover to parcels do not run in
+the all-speed form.
+
+```bash
+cargo build --profile ci -p foehncraft-cli
+target/ci/foehn flow examples/cases/flow/fog_steam_nozzle_barschdorff.toml --out output/fog_steam_nozzle
+target/ci/foehn flow examples/cases/flow/fog_steam_nozzle_barschdorff.toml --out output/fog_steam_nozzle_dry --set fog.nucleation=none
+target/ci/foehn flow examples/cases/flow/fog_humid_air_nozzle.toml --out output/fog_humid_air_nozzle
+target/ci/foehn flow examples/cases/flow/fog_humid_air_nozzle.toml --out output/fog_humid_air_nozzle_dry --set fog.nucleation=none
+pip install matplotlib h5py numpy
+python3 -m tools.plot.fog_nozzles docs/figures/gallery output/fog_steam_nozzle output/fog_steam_nozzle_dry output/fog_humid_air_nozzle output/fog_humid_air_nozzle_dry
+```
+
+Recipe: [450](../recipes/fog.md#fog-compressible). Cases:
 [case catalogue](../cases/flow.md).

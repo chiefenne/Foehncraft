@@ -1052,7 +1052,8 @@ fn fog_optics(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 8]
 
 /// The humidity fields of [`Derived::Humidity`] per cell: relative humidity,
 /// saturation ratio, dew point (K; NaN without vapour) and humidity ratio,
-/// from Y_H2O, the temperature and the operating pressure, with the molar
+/// from Y_H2O, the temperature and the operating pressure (the local
+/// absolute pressure in the all-speed form), with the molar
 /// mass of the gas without the vapour from the other species (the closure
 /// species the rest).
 fn humidity(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 5]> {
@@ -1107,6 +1108,7 @@ fn humidity(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 5]> 
     }
     let y_v = field("H2O");
     let p0 = case.fluid.operating_pressure.unwrap_or(101_325.0);
+    let compressible = crate::compressible::wanted(case) && fl.state.p.len() >= nc;
     // c_p of the gas for the wet bulb: the case's number, else dry air
     let cp_g = case
         .fluid
@@ -1133,8 +1135,17 @@ fn humidity(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 5]> 
             moles += rest / m;
             mass += rest;
         }
-        // (1 − Y_v)/M_g = the moles of the rest of the gas per kg
-        let m_g = if moles > 0.0 { mass / moles } else { 0.028_965 };
+        // (1 − Y_v)/M_g = the moles of the rest of the gas per kg; a rest
+        // of fog liquid alone has none (pure steam, fog track C10)
+        let m_g = if moles > 0.0 {
+            mass / moles
+        } else if mass > 0.0 {
+            f64::INFINITY
+        } else {
+            0.028_965
+        };
+        // the local absolute pressure in the all-speed form (C10)
+        let p0 = if compressible { p0 + fl.state.p[c] } else { p0 };
         let h = foehncraft_kernels::humid::water_in_gas(yv, t[c], p0, m_g);
         out[0].push(h.rh);
         out[1].push(h.s);

@@ -36,6 +36,16 @@
 //! the mean free path λ of the gas. Negative rates (a sub-saturated gas, or
 //! the Kelvin term of a small droplet) evaporate the fog.
 //!
+//! **Compressible fog** (stage C10). The droplet-temperature law
+//! ([`droplet_growth`], `law = DROPLET_TEMPERATURE`) solves the droplet
+//! temperature from the balance of latent heat and conduction instead of
+//! linearising it: in a pure vapour the droplet sits at the saturation
+//! temperature of the vapour pressure over its curved surface and grows by
+//! conduction with Gyarmathy's (1962) correction (Young 1982), with a
+//! carrier gas the vapour diffuses with Stefan flow. The rate of a pure
+//! vapour takes the non-isothermal correction of Kantrowitz (1951),
+//! J/(1 + φ) ([`kantrowitz`]).
+//!
 //! **Nuclei** (stage C6). A droplet on a nucleus of dry radius r_d and
 //! hygroscopicity κ has the equilibrium saturation of κ-Köhler theory
 //! (Petters and Kreidenweis 2007), S_eq = exp(a/r) (r³ − r_d³)/(r³ −
@@ -146,6 +156,27 @@ pub struct FogInput {
     /// Mean hygroscopic part of the nucleus of a droplet, κ r_d³ (m³ over
     /// 4π/3; C6): the Raoult term of κ-Köhler theory. 0 without solute.
     pub solute: f64,
+    /// Total pressure of the gas (Pa; fog track C10): the Stefan flow of
+    /// the droplet-temperature growth law ([`law::DROPLET_TEMPERATURE`]).
+    /// The Mason law does not use it.
+    pub p: f64,
+    /// The growth law, [`law`].
+    pub law: u32,
+    /// Ratio of the specific heats of the vapour for the non-isothermal
+    /// correction of Kantrowitz (1951) of the nucleation rate (C10); 0
+    /// switches it off.
+    pub gamma: f64,
+}
+
+/// The growth law of the droplets (`[fog] growth`, fog track C10).
+pub mod law {
+    /// Mason (1971): the droplet temperature linearised out of the
+    /// balance of latent heat and conduction (the default of C1–C9).
+    pub const MASON: u32 = 0;
+    /// The droplet temperature solved from that balance per droplet
+    /// ([`super::droplet_growth`]): Young and Gyarmathy in a pure vapour,
+    /// Stefan flow through the carrier gas otherwise.
+    pub const DROPLET_TEMPERATURE: u32 = 1;
 }
 
 /// The nucleation of [`nucleation`].
@@ -182,6 +213,11 @@ pub fn nucleation(i: &FogInput) -> Nucleation {
     if i.model == model::SELF_CONSISTENT {
         ln_j += theta - ln_s;
     }
+    // the non-isothermal correction (Kantrowitz 1951; C10): a cluster
+    // warms by the latent heat of the molecules it takes up, J/(1 + φ)
+    if i.gamma > 1.0 {
+        ln_j -= kantrowitz(i).ln_of();
+    }
     // the factor scales J before the cut-off, so a large factor (a
     // stand-in for nuclei) can lift a rate that the theory puts far below
     // it; factor 0 switches J off
@@ -208,11 +244,127 @@ pub fn fuchs_sutugin(kn: f64) -> f64 {
     (1.0 + kn) / (1.0 + 1.71 * kn + 1.33 * kn * kn)
 }
 
-/// dr/dt (m/s) of a droplet of radius `r` (module documentation).
+/// The divisor 1 + φ of the non-isothermal correction of Kantrowitz
+/// (1951) of the nucleation rate (C10): φ = 2(γ − 1)/(γ + 1) · (L/(R_v T))
+/// · (L/(R_v T) − ½), with γ of the vapour; 1 with `gamma` ≤ 1.
+#[inline]
+pub fn kantrowitz(i: &FogInput) -> f64 {
+    if !(i.gamma > 1.0) {
+        return 1.0;
+    }
+    let x = i.latent / ((R / i.m_v) * i.t);
+    1.0 + 2.0 * (i.gamma - 1.0) / (i.gamma + 1.0) * x * (x - 0.5)
+}
+
+/// The correction of Gyarmathy (1962) of the heat conduction to a
+/// droplet in the transition regime, 1/(1 + 3.18 Kn) with Kn = l̄/(2r)
+/// and his mean free path l̄ = 1.5 μ √(R T)/p, here from the kinetic one
+/// λ = μ/p √(π R T/2) of `lambda`: l̄ = 1.5 λ/√(π/2).
+#[inline]
+pub fn gyarmathy(lambda: f64, r: f64) -> f64 {
+    let lbar = 1.5 * lambda / 1.253_314_137_315_500_3;
+    1.0 / (1.0 + 3.18 * lbar / (2.0 * r))
+}
+
+/// dr/dt (m/s) and the droplet temperature (K) of a droplet of radius `r`
+/// after the droplet-temperature law (fog track C10, [`law`]). The
+/// droplet takes the temperature T_d at which the latent heat of its mass
+/// transfer is conducted away:
+///
+/// - in a pure vapour (p_v ≥ p, no carrier gas) the vapour reaches the
+///   surface without resistance, so the vapour pressure over the droplet
+///   is p_v: p_sat(T_d) exp(a/r) a_w = p_v (Kelvin and Raoult terms), and
+///   ρ_l L dr/dt = k (T_d − T)/r · f_G with Gyarmathy's correction
+///   [`gyarmathy`] (Young 1982, the growth of wet-steam codes; without
+///   the linearisation of the capillary term in T_s − T);
+/// - with a carrier gas the vapour diffuses through it with Stefan flow:
+///   ρ_l dr/dt = f(Kn) D p M_v/(R T̄ r) · ln((p − p_vs)/(p − p_v)), with
+///   p_vs = p_sat(T_d) exp(a/r) a_w and T̄ = (T + T_d)/2, and
+///   L ρ_l dr/dt = k f(Kn) (T_d − T)/r (Fuchs–Sutugin for both); T_d by
+///   the Illinois method between T and the temperature at which p_vs =
+///   p_v, where the balance changes sign.
+///
+/// A sub-saturated gas gives T_d < T and dr/dt < 0.
+#[inline]
+pub fn droplet_growth(i: &FogInput, r: f64) -> (f64, f64) {
+    if r <= 0.0 || i.p_sat <= 0.0 || !(i.latent > 0.0) {
+        return (0.0, i.t);
+    }
+    let rv = R / i.m_v;
+    let a = 2.0 * i.sigma / (i.rho_l * rv * i.t);
+    let over = (a / r).min(50.0).exp_of() * raoult(r, i.core, i.solute);
+    if !(over > 0.0) {
+        return (0.0, i.t);
+    }
+    // the saturation pressure the droplet's surface must have to be in
+    // equilibrium with the vapour, and its temperature
+    let p_eq = i.p_v / over;
+    let t_eq = crate::evaporation::water::saturation_temperature(p_eq);
+    let pure = !(i.p > i.p_v * (1.0 + 1e-9));
+    if pure {
+        let f = gyarmathy(i.lambda, r);
+        let dr = i.k_g * f * (t_eq - i.t) / (i.rho_l * i.latent * r);
+        return (dr, t_eq);
+    }
+    let f = fuchs_sutugin(i.lambda / r);
+    let p = i.p;
+    let g = |td: f64| -> f64 {
+        let pvs = (crate::evaporation::water::saturation_pressure(td) * over).min(0.999_999 * p);
+        let tm = 0.5 * (i.t + td);
+        let m = f * i.diff * p * i.m_v / (R * tm * r) * ((p - pvs) / (p - i.p_v)).ln_of();
+        i.k_g * f * (td - i.t) / r - i.latent * m
+    };
+    let (mut lo, mut hi) = if t_eq > i.t { (i.t, t_eq) } else { (t_eq, i.t) };
+    let (mut glo, mut ghi) = (g(lo), g(hi));
+    let mut td = if glo == 0.0 {
+        lo
+    } else if ghi == 0.0 {
+        hi
+    } else {
+        let mut x = 0.5 * (lo + hi);
+        let mut side = 0i32;
+        let mut it = 0;
+        while it < 60 && (hi - lo) > 1e-9 * hi {
+            x = (lo * ghi - hi * glo) / (ghi - glo);
+            let gx = g(x);
+            if gx == 0.0 {
+                break;
+            }
+            if (gx < 0.0) == (glo < 0.0) {
+                lo = x;
+                glo = gx;
+                if side == -1 {
+                    ghi *= 0.5;
+                }
+                side = -1;
+            } else {
+                hi = x;
+                ghi = gx;
+                if side == 1 {
+                    glo *= 0.5;
+                }
+                side = 1;
+            }
+            it += 1;
+        }
+        x
+    };
+    if !td.is_finite() {
+        td = i.t;
+    }
+    let dr = i.k_g * f * (td - i.t) / (i.rho_l * i.latent * r);
+    (dr, td)
+}
+
+/// dr/dt (m/s) of a droplet of radius `r` (module documentation; the law
+/// of `i.law`).
 #[inline]
 pub fn growth(i: &FogInput, r: f64) -> f64 {
     if r <= 0.0 || i.p_sat <= 0.0 {
         return 0.0;
+    }
+    if i.law == law::DROPLET_TEMPERATURE {
+        return droplet_growth(i, r).0;
     }
     let rv = R / i.m_v;
     let s = i.p_v / i.p_sat;
@@ -663,7 +815,126 @@ mod tests {
             factor: 1.0,
             core: 0.0,
             solute: 0.0,
+            p: 101_325.0,
+            law: law::MASON,
+            gamma: 0.0,
         }
+    }
+
+    /// Pure steam at `t` with the vapour at `s` times saturation (C10).
+    fn steam(t: f64, s: f64) -> FogInput {
+        let p_sat = water::saturation_pressure(t);
+        FogInput {
+            p: s * p_sat,
+            k_g: 0.021,
+            lambda: 1e-6 * 101_325.0 / (s * p_sat) * 0.1,
+            law: law::DROPLET_TEMPERATURE,
+            ..humid(t, s)
+        }
+    }
+
+    #[test]
+    fn saturation_temperature_inverts_the_saturation_pressure() {
+        for t in [275.0, 300.0, 330.0, 373.124, 450.0, 600.0] {
+            let p = water::saturation_pressure(t);
+            let back = water::saturation_temperature(p);
+            assert!((back - t).abs() < 1e-7, "{t} K: {back}");
+        }
+        // 1 atm boils at 373.124 K (IAPWS-95)
+        let tb = water::saturation_temperature(101_325.0);
+        assert!((tb - 373.124).abs() < 0.01, "{tb}");
+    }
+
+    #[test]
+    fn pure_steam_grows_by_conduction_at_the_saturation_temperature() {
+        // in pure steam the droplet sits at T_s(p_v e^(−a/r)): a large
+        // droplet at T_s(p_v), and the growth is Gyarmathy's conduction
+        // law k (T_d − T)/(ρ_l L r (1 + 3.18 Kn))
+        let i = steam(330.0, 3.0);
+        let r = 1e-6;
+        let (g, td) = droplet_growth(&i, r);
+        let ts = water::saturation_temperature(i.p_v);
+        let a = kelvin_length(&i);
+        assert!(td < ts && ts - td < 0.05 * (ts - i.t), "{td} {ts}");
+        let ts_r = water::saturation_temperature(i.p_v / (a / r).exp());
+        let lbar = 1.5 * i.lambda / (core::f64::consts::PI / 2.0).sqrt();
+        let expect =
+            i.k_g * (ts_r - i.t) / (i.rho_l * i.latent * r * (1.0 + 3.18 * lbar / (2.0 * r)));
+        assert!((g / expect - 1.0).abs() < 1e-9, "{g} {expect}");
+        assert!(g > 0.0);
+        // below the critical radius the droplet evaporates even at S = 3
+        let rc = nucleation(&FogInput {
+            model: model::CLASSICAL,
+            ..i
+        })
+        .r_crit;
+        assert!(droplet_growth(&i, 0.9 * rc).0 < 0.0);
+        assert!(droplet_growth(&i, 1.1 * rc).0 > 0.0);
+        // a sub-saturated steam evaporates the droplet
+        assert!(droplet_growth(&steam(330.0, 0.9), r).0 < 0.0);
+    }
+
+    #[test]
+    fn with_air_the_droplet_temperature_law_meets_mason_at_small_supersaturation() {
+        // near saturation the linearisation of Mason is exact to first
+        // order, so the two laws agree to the Stefan flow, which Mason
+        // leaves out (p/(p − p_v) = 1.02 here); far above saturation Mason
+        // grows the droplet faster (it linearises p_sat(T_d))
+        let r = 2e-6;
+        let near = humid(290.0, 1.005);
+        let m = growth(&near, r);
+        let (d, td) = droplet_growth(
+            &FogInput {
+                law: law::DROPLET_TEMPERATURE,
+                ..near
+            },
+            r,
+        );
+        assert!((d / m - 1.0).abs() < 0.05, "{d} {m}");
+        assert!(td > near.t && td - near.t < 0.2, "{td}");
+        let far = humid(290.0, 3.0);
+        let m = growth(&far, r);
+        let d = droplet_growth(
+            &FogInput {
+                law: law::DROPLET_TEMPERATURE,
+                ..far
+            },
+            r,
+        )
+        .0;
+        assert!(d > 0.0 && d < m, "{d} {m}");
+        // and in sub-saturated air both evaporate the droplet
+        let dry = humid(290.0, 0.8);
+        assert!(
+            droplet_growth(
+                &FogInput {
+                    law: law::DROPLET_TEMPERATURE,
+                    ..dry
+                },
+                r
+            )
+            .0 < 0.0
+        );
+    }
+
+    #[test]
+    fn kantrowitz_lowers_the_rate_of_steam_by_its_factor() {
+        // steam at 330 K: L/(R_v T) ≈ 15.4, γ 1.32 → φ ≈ 63
+        let i = FogInput {
+            model: model::CLASSICAL,
+            ..steam(330.0, 5.0)
+        };
+        let k = FogInput { gamma: 1.32, ..i };
+        let f = kantrowitz(&k);
+        let x = i.latent / (R / i.m_v * i.t);
+        let phi = 2.0 * 0.32 / 2.32 * x * (x - 0.5);
+        assert!(
+            (f - 1.0 - phi).abs() < 1e-12 && phi > 50.0 && phi < 80.0,
+            "{phi}"
+        );
+        let (j0, j1) = (nucleation(&i).j, nucleation(&k).j);
+        assert!((j0 / j1 / f - 1.0).abs() < 1e-9, "{j0} {j1}");
+        assert_eq!(kantrowitz(&i), 1.0);
     }
 
     #[test]
@@ -879,6 +1150,9 @@ mod nuclei_tests {
             factor: 1.0,
             core: 0.0,
             solute: 0.0,
+            p: 101_325.0,
+            law: law::MASON,
+            gamma: 0.0,
         }
     }
 

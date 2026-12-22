@@ -58,6 +58,11 @@ examples/meshes/*.su2
 # the vessel in front of that nozzle of the all-speed check V8 (stage AS4c; 180 cells,
 # 19 kB), read by vessel_emptying_nozzle.toml
 !examples/meshes/nozzle_vessel.su2
+# the compressible fog nozzles of fog stage C10 (gallery 450): the ITSM/Barschdorff arc
+# nozzle (1 600 cells, 114 kB, arc_nozzle.py) and the plane nozzle (960 cells, 66 kB,
+# nozzle.py), read by fog_steam_nozzle_barschdorff.toml and fog_humid_air_nozzle.toml
+!examples/meshes/arc_nozzle_barschdorff.su2
+!examples/meshes/nozzle_plane_fog.su2
 # the corner meshes of the all-speed check V5 (step 33, stage AS3c; 5 400 cells, 0.35 MB each),
 # read by wedge_mach2.toml and expansion_corner_mach2.toml
 !examples/meshes/wedge_10.su2

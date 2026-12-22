@@ -78,6 +78,26 @@ pub enum Nucleation {
     None,
 }
 
+/// The growth law of `[fog] growth` (fog track C10).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Growth {
+    /// `droplet-temperature` in the all-speed form (`[energy] density =
+    /// "compressible"`) and in a pure vapour, `mason` otherwise (the
+    /// default).
+    #[default]
+    Auto,
+    /// Mason (1971): the droplet temperature linearised out of the heat
+    /// balance (C1–C9). Exact to first order in S − 1: good for the small
+    /// supersaturations of a fog at low Mach.
+    Mason,
+    /// The droplet temperature solved from the balance of latent heat and
+    /// conduction per droplet: Young/Gyarmathy in a pure vapour, Stefan
+    /// flow through a carrier gas (C10). For the large supersaturations of
+    /// a nozzle (S of 3 to 10), where Mason grows the droplets too fast.
+    DropletTemperature,
+}
+
 /// `[fog]`: droplets that nucleate and grow in the supersaturated gas.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -140,6 +160,20 @@ pub struct FogSection {
     /// and scatter in every radiation call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub optics: Option<FogOptics>,
+    /// The growth law of the droplets (C10): `auto` (the default),
+    /// `mason` or `droplet-temperature`.
+    #[serde(default, skip_serializing_if = "is_auto")]
+    pub growth: Growth,
+    /// The non-isothermal correction of Kantrowitz (1951) of the
+    /// nucleation rate, J/(1 + φ) (C10). Unset: on in a pure vapour (the
+    /// mixture has no species but the vapour and the fog liquid), off
+    /// with a carrier gas, whose collisions take the heat of the clusters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub non_isothermal: Option<bool>,
+}
+
+fn is_auto(g: &Growth) -> bool {
+    *g == Growth::Auto
 }
 
 /// `[fog.optics] model`.
@@ -510,6 +544,8 @@ impl Default for FogSection {
             nuclei: Vec::new(),
             turbulence: None,
             optics: None,
+            growth: Growth::Auto,
+            non_isothermal: None,
         }
     }
 }
@@ -1108,6 +1144,10 @@ pub struct Fog {
     steps: [(f64, f64); 2],
     /// The β-PDF of the turbulence–nucleation interaction (C7).
     pdf: Option<PdfSetup>,
+    /// The growth law, resolved (never `Auto`; C10).
+    growth: Growth,
+    /// The rate takes Kantrowitz's correction (C10).
+    non_isothermal: bool,
 }
 
 /// The β-PDF of a fog's mixture fraction (C7, D488): what does not change
@@ -1276,6 +1316,14 @@ impl Fog {
             .iter()
             .position(|n| *n == cfg.liquid)
             .context("fog liquid")?;
+        // C10: a pure vapour has no species but the vapour and the liquid
+        let pure = r.names.iter().all(|n| *n == cfg.vapour || *n == cfg.liquid);
+        let growth = match cfg.growth {
+            Growth::Auto if pure || crate::compressible::wanted(case) => Growth::DropletTemperature,
+            Growth::Auto => Growth::Mason,
+            g => g,
+        };
+        let non_isothermal = cfg.non_isothermal.unwrap_or(pure);
         let fields = r
             .transported()
             .iter()
@@ -1324,6 +1372,8 @@ impl Fog {
                 .is_some_and(|t| t.scheme != crate::transient::TimeScheme::Bdf1),
             steps: [(f64::NAN, 0.0); 2],
             pdf,
+            growth,
+            non_isothermal,
         }))
     }
 
@@ -1529,6 +1579,9 @@ impl Fog {
         }
         let phys = fl.physics();
         let rho: Vec<f64> = (0..nc).map(|c| phys.rho_at(c)).collect();
+        // the local absolute pressure of the all-speed form (C10); the
+        // low-Mach forms take the thermodynamic pressure p₀
+        let p_cell = fl.compressible_cell_pressure();
         let scale = |k: usize| NUMBER_SCALE * RADIUS_SCALE.powi(k as i32);
         let vscale = scale(3);
         use rayon::prelude::*;
@@ -1560,7 +1613,8 @@ impl Fog {
                     (Some(ps), Some((xi, seg))) => self.pdf_cell(ps, &yc[..n], t[c], xi[c], seg[c]),
                     _ => None,
                 };
-                self.cell_step(&yc[..n], t[c], rho[c], mu, nu, dt, pc.as_ref())
+                let p0 = p_cell.as_ref().map_or(self.p0, |p| p[c]);
+                self.cell_step(&yc[..n], t[c], p0, rho[c], mu, nu, dt, pc.as_ref())
             })
             .collect();
         // the sources of the step
@@ -1784,6 +1838,7 @@ impl Fog {
         &self,
         y: &[f64],
         t: f64,
+        p0: f64,
         rho: f64,
         mu: [f64; 2 * nk::MAX_NODES],
         nu: Nuclei,
@@ -1828,18 +1883,35 @@ impl Fog {
         let pv = |yv: f64| {
             let nv = yv.max(0.0) / sp_v.molar_mass;
             if nv + rest > 0.0 {
-                self.p0 * nv / (nv + rest)
+                p0 * nv / (nv + rest)
             } else {
                 0.0
             }
         };
         // the vapour fraction of saturation at T (same rest of the gas)
         let ysat = |t: f64| {
-            let x = (water::saturation_pressure(t) / self.p0).min(0.999);
+            let x = (water::saturation_pressure(t) / p0).min(0.999);
             // X_v = n_v/(n_v + rest) → n_v = X rest/(1 − X)
             x * rest / (1.0 - x) * sp_v.molar_mass
         };
         let latent = |t: f64| self.h(self.iv, t) - self.h(self.il, t);
+        // the supersaturated excess (mass fraction; negative: the vapour
+        // the gas can still take up): with a carrier gas the vapour above
+        // saturation at T, in a pure vapour (C10) the liquid whose latent
+        // heat lifts T to the saturation temperature of the pressure
+        let pure = !(rest > 0.0);
+        let t_sat = if pure {
+            water::saturation_temperature(p0)
+        } else {
+            0.0
+        };
+        let excess = |st: &CellState| -> f64 {
+            if pure {
+                cp * (t_sat - st.t) / latent(st.t)
+            } else {
+                st.yv - ysat(st.t)
+            }
+        };
         let mut out = CellStep {
             s0: pv(st.yv) / water::saturation_pressure(t),
             ..Default::default()
@@ -1859,11 +1931,15 @@ impl Fog {
             })
             .map(|(_, s)| *s);
         let diff = match air {
-            Some(a) => ks::binary_diffusion(sp_v, &a, t, self.p0),
+            Some(a) => ks::binary_diffusion(sp_v, &a, t, p0),
             None => 2.5e-5,
         };
-        let lambda = mix.viscosity / (self.p0)
+        let lambda = mix.viscosity / p0
             * (core::f64::consts::PI * ks::R * t / (2.0 * mix.molar_mass)).sqrt();
+        let growth_law = match self.growth {
+            Growth::DropletTemperature => nk::law::DROPLET_TEMPERATURE,
+            _ => nk::law::MASON,
+        };
         let model = match self.cfg.nucleation {
             Nucleation::SelfConsistent => nk::model::SELF_CONSISTENT,
             Nucleation::Classical => nk::model::CLASSICAL,
@@ -1894,6 +1970,15 @@ impl Fog {
                 factor: if model == 0 { 0.0 } else { self.cfg.factor },
                 core,
                 solute,
+                p: p0,
+                law: growth_law,
+                gamma: if self.non_isothermal {
+                    let cpv = sp_v.cp(st.t);
+                    let rv = ks::R / sp_v.molar_mass;
+                    cpv / (cpv - rv)
+                } else {
+                    0.0
+                },
             }
         };
         // the points of the β-PDF at the state of a sub-step (C7): every
@@ -1909,7 +1994,7 @@ impl Fog {
                 let yv = (pc.yv[j] + dym).max(0.0);
                 let nv = yv / sp_v.molar_mass;
                 let pv = if nv + pc.rest[j] > 0.0 {
-                    self.p0 * nv / (nv + pc.rest[j])
+                    p0 * nv / (nv + pc.rest[j])
                 } else {
                     0.0
                 };
@@ -1968,7 +2053,7 @@ impl Fog {
                     rho,
                     vol,
                     &input,
-                    &ysat,
+                    &excess,
                     &latent,
                     cp,
                     &pts[..npts],
@@ -2016,12 +2101,12 @@ impl Fog {
             // takes none): stop. Over the PDF (C7) the pockets of a
             // saturated cell keep nucleating, so its sub-steps would
             // otherwise run out at `max_sub_steps` doing nothing
-            if mdot > 0.0 && !(st.yv > ysat(st.t)) {
+            if mdot > 0.0 && !(excess(&st) > 0.0) {
                 break;
             }
             // the sub-step: the vapour moves by at most a fifth of its
             // distance to saturation, the liquid falls by at most half
-            let gap = rho * (st.yv - ysat(st.t)).abs();
+            let gap = rho * excess(&st).abs();
             let mut h = left;
             if mdot > 0.0 {
                 h = h.min(0.2 * gap.max(1e-30) / mdot);
@@ -2041,7 +2126,7 @@ impl Fog {
             // at most its liquid
             let mut dm = mdot * h;
             if dm > 0.0 {
-                dm = dm.min((rho * (st.yv - ysat(st.t))).max(0.0));
+                dm = dm.min((rho * excess(&st)).max(0.0));
             } else {
                 dm = dm.max(-rho * st.yl.max(0.0));
             }
@@ -2130,7 +2215,7 @@ impl Fog {
         rho: f64,
         vol: f64,
         input: &dyn Fn(&CellState, &Nuclei) -> nk::FogInput,
-        ysat: &dyn Fn(f64) -> f64,
+        excess: &dyn Fn(&CellState) -> f64,
         latent: &dyn Fn(f64) -> f64,
         cp: f64,
         pts: &[Pt],
@@ -2213,7 +2298,7 @@ impl Fog {
             }
             .clamp(NODE_RADIUS_MIN, NODE_RADIUS_MAX);
             // the water of the new drops, from the supersaturated excess
-            let excess = (rho * (st.yv - ysat(st.t))).max(0.0);
+            let excess = (rho * excess(st)).max(0.0);
             let per = vol * rb * rb * rb;
             if new * per > excess {
                 new = excess / per;
@@ -2924,6 +3009,7 @@ require_convergence = false
             fog.cell_step(
                 &y,
                 t,
+                fog.p0,
                 rho,
                 [0.0; 2 * nk::MAX_NODES],
                 Nuclei::default(),
@@ -2982,7 +3068,7 @@ require_convergence = false
                 } else {
                     None
                 };
-                let o = fog.cell_step(&y, t, rho, mu, Nuclei::default(), 1e-3, pc.as_ref());
+                let o = fog.cell_step(&y, t, fog.p0, rho, mu, Nuclei::default(), 1e-3, pc.as_ref());
                 assert_eq!(o.pdf, use_pdf);
                 y[fog.iv] += o.dyv;
                 y[fog.il] -= o.dyv;

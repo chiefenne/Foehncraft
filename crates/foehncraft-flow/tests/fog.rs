@@ -833,3 +833,146 @@ fn the_reader_refuses_broken_fog_optics() {
     assert_eq!(refused(&with("clear_visibility = 0.0")), "FOG001");
     assert!(FlowCase::from_toml(&with("model = \"geometric\""), &dir()).is_ok());
 }
+
+/// A closed box of pure steam at 330 K and three times its saturation
+/// pressure in the all-speed form (fog track C10): the mixture holds only
+/// `H2O` and the fog liquid, so the vapour pressure is the local pressure
+/// of the cell and the droplets grow by conduction at the saturation
+/// temperature of their surface. Nucleation sped up by `factor`.
+const STEAM_BOX: &str = r#"
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.01, 0.01, 0.01]
+cells = [3, 3, 1]
+
+[materials.steam]
+kind = "gas"
+description = "start values of steam as an ideal gas; the mixture replaces c_p, k and mu"
+molar_mass = 0.018015
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 2000.0
+conductivity = 0.02
+viscosity = 1.1e-5
+
+[fluid]
+material = "steam"
+temperature = 330.0
+operating_pressure = 51600.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[energy]
+initial = 330.0
+density = "compressible"
+
+[species]
+names = ["H2O(L)", "H2O"]
+initial = { mass_fractions = { "H2O(L)" = 0.0 } }
+properties = "mixture"
+
+[fog]
+nucleation = "classical"
+factor = 1e10
+
+[boundary.xmin]
+type = "slip-wall"
+[boundary.xmax]
+type = "slip-wall"
+[boundary.ymin]
+type = "slip-wall"
+[boundary.ymax]
+type = "slip-wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 2e-6
+end_time = 4e-4
+
+[solver]
+tolerance = 1e-10
+max_iterations = 100
+outer_iterations = 10
+outer_tolerance = 1e-10
+
+[verification]
+require_convergence = false
+"#;
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only")]
+fn supersaturated_steam_condenses_to_saturation_in_the_all_speed_form() {
+    let case = FlowCase::from_toml(STEAM_BOX, &dir()).unwrap();
+    let o = out("steam_box");
+    let rep = run(&case, "fog_steam_box", &o, |_| {}).unwrap();
+    let s = &rep.solves[0];
+    let f = &s.balance.as_ref().unwrap().first_law[0];
+    assert!(
+        f.relative.abs() < 1e-6,
+        "first law of the last step {}",
+        f.relative
+    );
+    let (head, rows) = fog_rows(&o);
+    let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+    let last = rows.last().unwrap();
+    let (liquid, number, smax) = (
+        last[col("liquid_kg")],
+        last[col("number")],
+        last[col("max_saturation")],
+    );
+    // the box holds 3.4e-7 kg of steam (ρ 0.339 kg/m³ in 1e-6 m³); the
+    // latent heat of the condensate lifts the steam to its saturation
+    // temperature: c_p ΔT/L ≈ 2000 · 23/2.36e6 ≈ 2 % of it condenses (the
+    // pressure falls with the vapour, so a little less)
+    let gas = 51600.0 * 0.018015 / (8.314_462_618 * 330.0) * 1e-6;
+    assert!(
+        liquid > 0.008 * gas && liquid < 0.03 * gas,
+        "liquid {liquid} kg of {gas} kg"
+    );
+    assert!(number > 1e6, "droplets {number}");
+    // from S = 3 at the start back to the Kelvin equilibrium of its
+    // droplets, S = exp(a/r) with a = 2σ/(ρ_l R_v T) ≈ 8.2e-10 m near 350 K
+    // and r the radius of the mean droplet (about 3.5 nm with the factor
+    // 1e10 on the rate: S ≈ 1.26, not 1)
+    assert!(rows[0][col("max_saturation")] > 2.9, "{:?}", rows[0]);
+    let r = (3.0 * liquid / (4.0 * std::f64::consts::PI * 980.0 * number)).cbrt();
+    let s_eq = (8.2e-10 / r).exp();
+    assert!(
+        smax > 0.9 * s_eq && smax < 1.1 * s_eq,
+        "saturation ratio {smax}, Kelvin equilibrium {s_eq} at r = {r} m"
+    );
+    // the run's whole first law (J), the latent heat in its row
+    let md = std::fs::read_to_string(o.join("flow.md")).unwrap();
+    let rel: f64 = md
+        .lines()
+        .find(|l| l.starts_with("| relative (-) |"))
+        .unwrap()
+        .split('|')
+        .nth(2)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(rel.abs() < 1e-5, "first law of the run {rel}");
+}
+
+#[test]
+fn the_all_speed_form_takes_the_fog_but_not_its_handover() {
+    assert!(FlowCase::from_toml(STEAM_BOX, &dir()).is_ok());
+    let e = FlowCase::from_toml(
+        &STEAM_BOX.replace("factor = 1e10", "factor = 1e10\nhandover_radius = 1e-5"),
+        &dir(),
+    )
+    .expect_err("a handover in the all-speed form was accepted");
+    assert!(format!("{e:#}").contains("handover"), "{e:#}");
+}

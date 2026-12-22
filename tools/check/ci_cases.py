@@ -171,6 +171,9 @@ FLOW = {
     ],
     # main, nightly and full-ci: dealt over the jobs long-1 to long-4
     "long": [
+        # compressible fog (fog track C10): the Barschdorff steam nozzle
+        # (about 15 minutes) and the humid-air nozzle (about 10 minutes)
+        "fog_steam_nozzle_barschdorff", "fog_humid_air_nozzle",
         # the Taylor-Green vortex at Re 1600 with the sigma model (step 37, LES1; three minutes)
         "les_taylor_green_re1600",
         # the same vortex with the explicit Runge-Kutta step (step 37, LES7; under a minute)
