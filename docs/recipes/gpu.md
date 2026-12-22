@@ -697,6 +697,11 @@ the CPU threads, no speed judged):
 python3 tools/check/gpu_radiation.py --cpu-only --no-sizes
 ```
 
+On Google Colab (a free T4 will do): open
+`tools/notebooks/radiation_coupled_colab.ipynb`, choose a GPU runtime and
+**Run all**. It runs the seven cases; `SIZES = True` in its first cell adds
+the two large meshes.
+
 On a machine with an NVIDIA GPU:
 
 ```
