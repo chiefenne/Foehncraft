@@ -78,15 +78,12 @@ def run(backend, spacing):
 def compare(spacing, cpu, gpu):
     """The largest relative difference of the last monitor rows."""
     (a, sa), (b, sb) = cpu, gpu
+    # a load that is zero by symmetry is compared with the largest load
+    group = {k: "load" if re.search(r"_[ft][xyz]$", k) else k for k in a if k not in ("step", "time", "dt")}
     scale = {}
-    for k in a:
-        group = "force" if "force" in k or "torque" in k else k
-        scale[group] = max(scale.get(group, 0.0), abs(float(a[k])))
-    worst = max(
-        (abs(float(a[k]) - float(b[k])) / max(scale["force" if "force" in k or "torque" in k else k], 1e-9), k)
-        for k in a
-        if k not in ("step", "time", "dt")
-    )
+    for k, g in group.items():
+        scale[g] = max(scale.get(g, 0.0), abs(float(a[k])))
+    worst = max((abs(float(a[k]) - float(b[k])) / max(scale[g], 1e-9), k) for k, g in group.items())
     ok = sa["steps"] == sb["steps"] and worst[0] < 0.01
     text = f"{sa['steps']} and {sb['steps']} steps, largest difference {100 * worst[0]:.3f} % ({worst[1]})"
     results.append(ok)
