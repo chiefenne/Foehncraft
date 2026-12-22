@@ -115,6 +115,7 @@ entries! {
     flow_vof_smooth => e::VofSmooth,
     flow_vof_gradient => e::VofGradient,
     flow_vof_curvature => e::VofCurvature,
+    flow_vof_contact => e::VofContact,
     flow_vof_tension => e::VofTension,
     flow_vof_reconstruct => e::VofReconstruct,
     flow_two_fluid_cells => e::TwoFluidCells,
