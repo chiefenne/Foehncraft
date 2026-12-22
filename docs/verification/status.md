@@ -1727,7 +1727,7 @@ Gaps:
 
 ### Heat pipes: phase-change interface between a wick and its vapour (D401, D403)
 
-**partial** (a model without reference data; gaps written) · id `cht.heat-pipe` · switch `[interfaces.<name>] phase_change` · decisions D401, D403
+**partial** (a model without reference data; gaps written) · id `cht.heat-pipe` · switch `[interfaces.<name>] phase_change` · decisions D401, D403, D498
 
 - consistency: [`heat_pipe_flat_slab`](../../examples/cases/flow/heat_pipe_flat_slab.toml), [`flat_heat_pipe_carries_the_heat_as_latent_heat`](../../crates/foehncraft-flow/tests/heat_pipe.rs): a flat heat pipe (wall, sintered wick with water, vapour) at 1 W: evaporation equals condensation, the cooled wall takes the load to 1e-6 (measured 1e-8), more than 99.9 % of the heat as latent heat, the liquid pressure drop within 2 % of Darcy's law by hand (3115 against 3120 Pa), the vapour pressure drop near plane Poiseuille flow (14.5 against 12.4 Pa plus inertia), capillary use 0.92 ([results](../gallery/energy.md#heat-pipe))
 - consistency: [`heat_pipe_flat_slab_medium`](../../examples/cases/flow/heat_pipe_flat_slab_medium.toml): the same pipe on 200 x 36 cells: saturation at 322.388 K (coarse 322.389), vapour pressure drop 13.4 Pa (coarse 14.5), capillary use 0.920, the cooled wall takes the load (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#heat-pipe))
@@ -1744,9 +1744,11 @@ Gaps:
 - consistency: [`heat_pipe_flat_3d_boiling`](../../examples/cases/flow/heat_pipe_flat_3d_boiling.toml), [`boiling_limit_from_the_wall_superheat`](../../crates/foehncraft-flow/tests/heat_pipe.rs): HP8: the boiling limit of the 3D pipe decided under the GPU on the wall of the powder; 2 sigma/r_n within 1 % of 0.524 MPa (sigma of water by IAPWS 1994; check script exact), the nucleation superheat T_sat(p_l + 2 sigma/r_n) - T0 against IAPWS-IF97 by hand to 1e-9 K (check script), the limit equal to the load times the ratio of the two superheats; 159 W with 0.254 um nuclei, 19.4 W with 10 um (case), below the load with 20 um (test: nucleation use above 1, limiting boiling, CHT006, the same wall superheat to 1e-9) ([results](../gallery/energy.md#heat-pipe-boiling))
 - consistency: [`heat_pipe_is_not_refused_on_the_gpu`](../../crates/foehncraft-flow/tests/heat_pipe.rs): HP9: the slab heat pipe on the cuda backend passes the case checks (a build without the feature refuses at the device, not with POR002); a store with a matrix of its own temperature stays POR002
 - consistency: [`dry_out_keys_are_checked`](../../crates/foehncraft-flow/tests/heat_pipe.rs): HP7: dry_out without pore_radius, residual_saturation 1, pore_size_index 0, saturation_relaxation 0 and permeability_floor 0 are refused before the run
+- consistency: [`heat_pipe_flat_3d`](../../examples/cases/flow/heat_pipe_flat_3d.toml), [`heat_pipe_loops_stay_on_the_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): D498 stage D: the sink of the wicks copies nothing between host and device, the interfaces and the matrix checks 14.0, 14.5 and 12.2 cell fields per iteration (21.5, 27.3 and 42.2 before); 25 runs bit for bit those of main on the CPU ([results](../gallery/benchmarks.md#gpu-heat-pipe-loops))
 
 Gaps:
 
+- D498 stage D (host loops on the device) has not run on a GPU yet: tools/check/gpu_heat_pipe_loops.py --gpu compares two GPU runs bit for bit and prints the time per cell (target 1300 ns on an RTX 2080)
 - no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh
 - HP7 dry-out: one Brooks-Corey curve with textbook lambda = 2, not a measured p_c(s) of a screen or powder; the wick conductivity does not fall when it drains; no hysteresis between draining and wetting; steady only (the time to dry out is not resolved); the permeability floor shows in a strongly dried pipe (60 degrees: mean evaporator 88.5 / 90.8 / 92.2 C at floors 1e-3 / 1e-4 / 1e-5); a pipe whose evaporator dries completely converges slowly (90 degrees: not converged in 4000 iterations); no measured dry-out
 - steady and laminar only, no restart, one process
