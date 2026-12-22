@@ -19,6 +19,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 454 | [Thermal cavitation in liquid hydrogen and nitrogen on Hord's ogive](#two-fluid-cavitation-thermal) | CV3 | `two_fluid_cavitation_hord_ogive_hydrogen.toml`, `[[schedule]] set = { solver.momentum.relaxation = 0.85 }` at the sheet onset, `compare.py --run 349B`, `tools.plot.two_fluid ogive ... RUN`, `two_fluid_cavitation.py --cryogens` |
 | 470 | [Plumes across a periodic pair: the Rayleigh-Taylor instability, stopped and continued](#vof-rayleigh-taylor) | LM2 (part) | `[vof]` with `type = "periodic"`, `run.restart`, VOF004 |
 | 472 | [A water column collapses in the corner of a tank, in 3D on four ranks](#vof-ranks) | LM2 (part), W7 | `[vof]` and `[gravity]` with `rank_count` |
+| PPP | [A piston drives a solitary wave onto a beach](#vof-wave-maker) | L3, D91 | `[vof]` with `[mesh_motion]` |
 
 ---
 
@@ -580,6 +581,30 @@ The tests in `run_ranks.rs` compare whole output folders of 1, 2 and 4 ranks: a 
 ```sh
 target/release/foehn flow examples/cases/flow/vof_dam_break_3d.toml --out output/vof_dam_break_3d
 python3 -m tools.plot.vof_dam_break_3d docs/figures/gallery output/vof_dam_break_3d
+```
+
+`python3 tools/check/vof.py` runs the checks with one PASS or FAIL line each.
+
+---
+
+<a id="vof-wave-maker"></a>
+## PPP. A piston drives a solitary wave onto a beach
+
+<img src="../figures/gallery/vof_wave_maker.png" alt="A flume 7 m long with 0.2 m of water and a beach rising from x = 4 m, at five times, the water coloured by its speed. At 1.0 s the piston at the left has moved 0.1 m and pushes the water up to 0.26 m. At 2.2 s a single smooth crest of 0.06 m stands at x = 1.9 m with 0.35 m/s below it and still water before and behind. At 3.4 s the same crest reaches the foot of the beach. At 4.2 s it is steep in front and its top moves with 0.7 m/s. At 5.0 s a thin tongue of up to 1.4 m/s runs up the beach to x = 6.5 m." width="800" height="738">
+
+`vof_wave_maker.toml` moves the left wall of a flume as Goring (1978) gives it for a solitary wave of the height H = 0.06 m on h = 0.2 m of water. The mesh between the piston and x = 4 m is squeezed by 0.25 m. The beach of slope 1:8 behind it is made by the same displacement.
+
+What the run gives:
+- **The wave of the theory:** between x = 1.6 and 3.5 m the crest is 0.0586 m high on average (0.0594 to 0.0577 m; theory 0.06 m) and travels with 1.581 m/s, 1.0 % slower than √(g(h + H)) = 1.597 m/s.
+- **Conservation:** the volume of the water changes by 7·10⁻¹³ relative over 2,500 steps, although every cell before the piston changes its volume in each step.
+
+α moves with the flux relative to the faces of the mesh, and the cell takes its old and its new volume. A moving wall carries the volume it sweeps, so a cell full of water at the piston stays full.
+
+The tests in `vof.rs` compare with exact results: a piston that lifts a column of water (pressure and velocity within 1 % with BDF1, 4 % with BDF2), a tank that speeds up against the tank at rest under tilted gravity, and an evaporating layer on a swinging mesh (1.3 %).
+
+```sh
+target/release/foehn flow examples/cases/flow/vof_wave_maker.toml --out output/vof_wave_maker
+python3 -m tools.plot.vof_wave_maker docs/figures/gallery output/vof_wave_maker
 ```
 
 `python3 tools/check/vof.py` runs the checks with one PASS or FAIL line each.

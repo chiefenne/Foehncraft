@@ -4571,6 +4571,7 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/vof.rs::phase_change_stefan_on_a_moving_mesh", what = "the Stefan problem on a mesh that swings by four cells: the vapour layer within 2 % (measured 1.3 %; 2.9 % with a swing of ten cells)" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/vof.rs::moving_mesh_restart_continues_bitwise", what = "a shaken tank stopped and continued, BDF1 and BDF2: the same bits" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/run_ranks.rs::volume_of_fluid_on_a_deforming_mesh_on_ranks_writes_the_files_of_one_rank", what = "the wave maker on 2 and 3 ranks" },
+  { kind = "exact", case = "vof_wave_maker", what = "a solitary wave of a Goring piston: crest 0.0586 m against 0.06 m, speed 1.0 % below sqrt(g (h + H)), water volume to 7e-13", doc = "docs/gallery/multiphase.md#vof-wave-maker" },
   { kind = "consistency", case = "vof_rayleigh_taylor", what = "plumes across a periodic pair, 3.5 s: the volume of the heavy fluid conserved to 1e-13", doc = "docs/gallery/multiphase.md#vof-rayleigh-taylor" },
 ]
 gaps = [

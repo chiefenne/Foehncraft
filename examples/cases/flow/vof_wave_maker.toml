@@ -1,5 +1,5 @@
 # A piston wave maker drives a solitary wave along a flume and onto a beach,
-# where it breaks (volume of fluid on a deforming mesh, L3 with D91).
+# where it runs up (volume of fluid on a deforming mesh, L3 with D91).
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/vof_wave_maker.toml
 #
@@ -81,7 +81,7 @@ log_every = 100
 [time]
 scheme = "bdf1"
 time_step = 2.0e-3
-steps = 2900
+steps = 2500
 
 [output]
 fields_every = 50

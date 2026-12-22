@@ -107,7 +107,9 @@ def crest(run):
             poly, data, time = quads(os.path.join(run, name))
             x, h = surface(poly, data["volume_fraction"])
             i = int(h.argmax())
-            if 1.5 < x[i] < 3.5:
+            if x[i] > 3.5:
+                break  # over the beach
+            if x[i] > 1.5:
                 # the crest of the parabola through three columns
                 d = (h[i - 1] - h[i + 1]) / (2.0 * (h[i - 1] - 2.0 * h[i] + h[i + 1]))
                 seen.append((time, x[i] + d * (x[i + 1] - x[i]), h[i] - DEPTH))
