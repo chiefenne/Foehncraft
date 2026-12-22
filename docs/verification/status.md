@@ -248,7 +248,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Immersed bodies | [Near-body refinement of hexahedra with hanging-node faces (L13 stage 2f)](#immersed-refine) | partial |
 | Immersed bodies | [STL bodies, cut out of the mesh or penalised, with sharp edges and face points (L13 stage 2)](#immersed-stl) | partial |
 | Immersed bodies | [Density-field topology search with the Brinkman penalisation, iso-surface by marching tetrahedra (L13 stage 1)](#immersed-topology) | partial |
-| Particles without a mesh | [Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stage S1)](#sph-liquid) | partial |
+| Particles without a mesh | [Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 and S2)](#sph-liquid) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
 | Structures | [MITC4 and MITC3+ Reissner–Mindlin shells, plates clamped along an edge (L53, MS5 part 2)](#structure-shells) | partial |
@@ -4486,17 +4486,18 @@ Gaps:
 
 <a id="sph-liquid"></a>
 
-### Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stage S1)
+### Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 and S2)
 
 **partial** (gaps written) · id `sph.liquid` · switch `sph.run, sph.fill` · decisions D500, D501, D502, D503, D504, D505
 
 - exact: [`still_water_keeps_the_hydrostatic_pressure`](../../crates/foehncraft-sph/tests/checks.rs): water at rest for 1 s: pressure within 2 % rms of the bottom pressure, both stabilisations, both precisions, with and without shifting; the tank carries the weight within 3 %
 - exact: [`rotating_cylinders_torque_and_profile`](../../crates/foehncraft-sph/tests/checks.rs): circular Couette flow with 12 particles across the gap: torque of the outer wall within 12 %, of the inner within 15 %, velocity within 5 % rms of the wall speed
 - reference-data: [`dam_break_against_martin_and_moyce`](../../crates/foehncraft-sph/tests/checks.rs): the front of a collapsing water column (n^2 = 2) between 5 % behind and 25 % ahead of Martin & Moyce 1952; the energy does not rise
+- consistency: [`gpu_kernels_agree_with_the_cpu_solver`](../../crates/foehncraft-sph/tests/checks.rs): the GPU kernels on the CPU threads against the CPU solver (turning bars, 3D column, column with the delta stabilisation): the same steps, lists and order of the particles, positions within 1e-7 of the spacing
 
 Gaps:
 
-- CPU only; the kernels are written for one source with the GPU, not run on one yet (stage S2)
+- GPU (stage S2, `run.backend`): the kernels agree with the CPU solver when run on the CPU threads; not run on a GPU yet
 - the wall torque is 1 to 9 % low and the velocity up to 0.03 m/s of 0.5 m/s low in the rotating cylinders (corrected gradients: stage S3)
 - the 3D column on a block is not compared with the measured pressures and forces yet; a wall feels no suction
 - at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 40 to 110 of 82 350 particles, down to -53 000 Pa and up to +55 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there
