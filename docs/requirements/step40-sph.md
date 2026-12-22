@@ -104,3 +104,25 @@ No stage has a time estimate yet; S5 is the least certain.
 - The GPU kernels sum plainly in the order of the lists, the CPU solver in
   vector lanes: over some hundred steps the positions differ by rounding
   only (1e-9 of the spacing in 64 bits).
+
+## Findings of S3 (in work)
+
+- The false pressures at the block edges: a wall counted liquid that leaves
+  it as expansion without end, so the water above an edge was held under
+  tension of up to −160 kPa. The share of a leaving wall now takes away the
+  pressure the particle has within the time h/c₀ and does not pull below
+  zero. In the 3D column with 43 120 particles the outliers at the block
+  (more than 5 kPa from the median of their neighbours, 25 frames) fall from
+  72 to 46, the lowest pressure rises from −161 to −30 kPa. A 2D column on a
+  step shows less in 64 bits (19 to 17) than in 32 bits (19 to 6): single
+  runs scatter.
+- Taking for wall particles behind an edge the normal of the near face
+  instead of their own made the flow above the edge worse (tension of
+  −70 kPa) and brought nothing beside the rule above.
+- The torque of the inner cylinder stays 6 % low with 25 particles across
+  the gap, the outer one is right within 2 %, and the liquid between turns
+  up to 0.033 m/s (of 0.5) too slowly, more than with 12 particles. The
+  shifting is not the cause (without it the torques are 14 to 18 % low).
+  The particles lie in rings that slide over each other, where the viscous
+  force along the pair depends on the direction. Next: the viscous stress
+  from corrected velocity gradients.
