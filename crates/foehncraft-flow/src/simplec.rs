@@ -5017,7 +5017,7 @@ impl Flow {
         let ni = self.disc.n_interior;
         let mut jump = vec![0.0; self.disc.owner.len()];
         let moving = force.wall_jumps(Some(&rho));
-        for f in ni..jump.len() {
+        for (f, j) in jump.iter_mut().enumerate().skip(ni) {
             let c = self.disc.owner[f] as usize;
             let (x, xc) = (
                 self.disc.face_centroid.get(f),
@@ -5025,7 +5025,7 @@ impl Flow {
             );
             let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
             let r = [x[0] - xc[0], x[1] - xc[1], x[2] - xc[2]];
-            jump[f] = rho[c] * dot(g, r) + moving.get(f - ni).copied().unwrap_or(0.0);
+            *j = rho[c] * dot(g, r) + moving.get(f - ni).copied().unwrap_or(0.0);
         }
         self.phys.wall_weight = Some(std::sync::Arc::new(jump));
         self.dev.set_balanced_force(&a.offset, &a.pb)
