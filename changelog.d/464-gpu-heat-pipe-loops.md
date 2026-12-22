@@ -6,6 +6,6 @@
   surface is found by a k-d tree. The laptop heat pipe copies 67 instead
   of 151 MB per iteration, and 20 iterations take 41 instead of 60 s on 4
   CPU threads (15 s of it the search at the start); results bit for bit
-  the same. The gain on a GPU is not measured yet. Check:
+  the same. Check:
   `python3 tools/check/gpu_heat_pipe_loops.py` (`--gpu` on an NVIDIA GPU).
   Gallery 464, recipe 464, D498.

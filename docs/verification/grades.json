@@ -1080,7 +1080,7 @@
     "gaps written"
    ],
    "gaps": [
-    "D498 stage D (host loops on the device) has not run on a GPU yet: tools/check/gpu_heat_pipe_loops.py --gpu compares two GPU runs bit for bit and prints the time per cell (target 1300 ns on an RTX 2080)",
+    "D498 stage D (host loops on the device): the GPU path (CUDA) is checked only by the maintainer's run of tools/check/gpu_heat_pipe_loops.py --gpu (RTX 2080 2026-12-22: all 18 steps passed, before and after bit for bit the same, 2112 to 1633 ns per cell and iteration to convergence, target 1300 not met); CI has no GPU, and no AMD GPU has run it",
     "no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh",
     "HP7 dry-out: one Brooks-Corey curve with textbook lambda = 2, not a measured p_c(s) of a screen or powder; the wick conductivity does not fall when it drains; no hysteresis between draining and wetting; steady only (the time to dry out is not resolved); the permeability floor shows in a strongly dried pipe (60 degrees: mean evaporator 88.5 / 90.8 / 92.2 C at floors 1e-3 / 1e-4 / 1e-5); a pipe whose evaporator dries completely converges slowly (90 degrees: not converged in 4000 iterations); no measured dry-out",
     "steady and laminar only, no restart, one process",
