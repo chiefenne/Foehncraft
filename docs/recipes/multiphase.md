@@ -21,7 +21,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 480 | [Give a two-fluid case a turbulence model](#vof-turbulence) |
 | 481 | [Give a wall a contact angle: a drop that spreads or jumps off](#vof-contact-angle) |
 | 482 | [Put a body into a two-fluid case without a body-fitted mesh](#vof-immersed-bodies) |
-| TTT | [Carry a dye or another scalar with two fluids](#vof-scalars) |
+| 483 | [Carry a dye or another scalar with two fluids](#vof-scalars) |
 
 ---
 
@@ -83,7 +83,7 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 - the coupled algorithm, rotating zones, sliding interfaces;
 - a periodic pair driven by a mass flow.
 
-Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle). Immersed bodies: [recipe 482](#vof-immersed-bodies). Passive scalars: [recipe TTT](#vof-scalars).
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle). Immersed bodies: [recipe 482](#vof-immersed-bodies). Passive scalars: [recipe 483](#vof-scalars).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -789,7 +789,7 @@ python3 -m tools.plot.vof_cylinder_impact output/pictures output/vof_cylinder_im
 ```
 
 <a id="vof-scalars"></a>
-## TTT. Carry a dye or another scalar with two fluids
+## 483. Carry a dye or another scalar with two fluids
 
 ```toml
 [scalars.dye]

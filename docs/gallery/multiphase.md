@@ -23,7 +23,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 480 | [A hydraulic jump: a fast sheet of water becomes slow and deep](#vof-hydraulic-jump) | LM6 | `[vof]` with `[turbulence]`, `interface_damping` |
 | 481 | [A drop on a wall that water wets and on one that repels it](#vof-drop-impact) | L3 | `[vof.contact_angle]`, `wedge` |
 | 482 | [Water runs against a cylinder that is cut out of the mesh](#vof-cylinder-impact) | L3, L13 | `[vof]` with `[immersed] method = "cut"` |
-| TTT | [Dyed water collapses into clear water](#vof-dye) | L3 | `[scalars.<name>]` with `[vof]`, `[vof.scalar_diffusivity]` |
+| 483 | [Dyed water collapses into clear water](#vof-dye) | L3 | `[scalars.<name>]` with `[vof]`, `[vof.scalar_diffusivity]` |
 
 ---
 
@@ -678,7 +678,7 @@ python3 -m tools.plot.vof_cylinder_impact docs/figures/gallery output/vof_cylind
 ```
 
 <a id="vof-dye"></a>
-## TTT. Dyed water collapses into clear water
+## 483. Dyed water collapses into clear water
 
 <img src="../figures/gallery/vof_dye.png" alt="A tank seen from the side at six times from 0.1 to 1.2 s, the dyed water in red, the clear water in blue, mixed cells in the colours between, the air in light gray. At 0.1 s the column of dyed water has begun to push the clear layer up. At 0.2 and 0.4 s it drives a breaking wave of clear water ahead of it. At 0.6 and 0.8 s the clear water runs up the right wall and falls back. At 1.2 s it lies on top of the dyed water in the right half, with a sharp boundary between them." width="1300" height="820">
 
