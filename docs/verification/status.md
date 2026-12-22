@@ -2661,7 +2661,7 @@ Gaps:
 - without radiation the exit gas is far too hot (1512 °C); with radiation see radiation.reacting_furnace (BFB-3, 1072 °C)
 - 2D slice with opposed slots; the heat release swings ±2 % between iterations about a steady mean (steady RANS of a swinging plume)
 - the bed is preset (temperature, burnt fractions); no measured furnace data (D468: plant data stay internal)
-- not on ranks (chemistry and gravity refused)
+- not on ranks (chemistry refused)
 
 <a id="chemistry-flamelet_tables"></a>
 
@@ -2965,7 +2965,7 @@ Gaps:
 - conserve scales all absorbed powers by one factor (within 1 ± 0.01 here); the walls whose heat flow is not fixed by a temperature count at their call temperature in the scale; off by default
 - the EDC reference is not part of the check (52 min for 3000 iterations) and not steady: with conserve its exit temperature wanders between 1010 and 1068 °C over about 1000 iterations, its fine-structure reactor fails in 25 to 76 of 3840 cells per renewal (CHM004), and at iteration 3000 the energy equation takes 6.55 MW from the reactions against the 6.93 MW of the last renewal (0.3 % apart after 2000 iterations; cause not found yet)
 - no soot, no particle radiation; grey walls; bed a black opening at a preset temperature
-- not on ranks (chemistry, gravity and radiation refused)
+- not on ranks (chemistry and radiation refused)
 
 <a id="radiation-scattering"></a>
 
@@ -3669,7 +3669,7 @@ Contracts: `bitwise`.
 
 Gaps:
 
-- not on ranks yet (refused with an error): zeta-f and elliptic blending, curvature correction and QCR, the MLP limiter and quadratic gradients, gravity, solid regions, schedules and level sweeps (restarts: parallel.restart-ranks; MRF zones and sliding meshes: parallel.run-ranks-turning)
+- not on ranks yet (refused with an error): zeta-f and elliptic blending, curvature correction and QCR, the MLP limiter and quadratic gradients, solid regions, schedules and level sweeps (restarts: parallel.restart-ranks; MRF zones and sliding meshes: parallel.run-ranks-turning)
 - monitors, probes and balances of a run on ranks: parallel.run-ranks (W7 part 1, steady laminar)
 - transient runs are checked with the fixed time step, not the adaptive one
 - 1M cells on 4 cores split into 1, 2, 4 ranks (example ranks_scaling): +2, +10, +28 % time per iteration against threads only, bitwise; strong scaling over more cores is W9
@@ -3774,11 +3774,12 @@ Contracts: `bitwise`.
 - contract (bitwise): [`transient_species_with_statistics_on_ranks_write_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): transient BDF2 species with [output.statistics] fields = true on 2 and 3 ranks: history, ledger, probes, statistics.csv, statistics.vtkhdf, the field and restart files byte for byte one rank
 - contract (bitwise): [`transient_species_on_a_variable_density_on_ranks_write_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): transient species on the variable density with a heated wall on 2 and 3 ranks: history.csv with p0, mass, rho_min, rho_max, the field and restart files byte for byte one rank
 - contract (bitwise): [`parabolic_inlet_split_between_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): a parabolic inlet cut by the partition on 2 and 4 ranks (10 x 30 cells, tall channel): the profile takes the extent of the whole boundary, every file byte for byte one rank; fails without the fix
+- contract (bitwise): [`buoyant_flow_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): gravity on ranks: a Boussinesq cavity (coupled), a channel with the static pressure at its outlet, methane rising in air on the variable density, on 2 and 3 ranks byte for byte one rank
 - contract (bitwise): [`ranks_cylinder_species_statistics`](../../examples/cases/flow/ranks_cylinder_species_statistics.toml): the vortex street at Re 100 with methane from the cylinder surface on 4 ranks, statistics from t = 5 s with phase averages; every output file compared with --ranks 1 when the case was made (manual: C_D,max (Schäfer & Turek (1996) 2D-2, Re = 100) 3.22 – 3.24; C_L,max (Schäfer & Turek (1996) 2D-2, Re = 100) 0.99 – 1.01; St (Schäfer & Turek (1996) 2D-2, Re = 100) 0.295 – 0.305; Δp (Pa) (Schäfer & Turek (1996) 2D-2, Re = 100) 2.46 – 2.5)
 
 Gaps:
 
-- refused on ranks: a closed volume (p0 from the mass), gravity (so buoyant variable-density flows), chemistry (SF2b, its own step), and what parallel.run-ranks-physics lists
+- refused on ranks: a closed volume (p0 from the mass), chemistry (SF2b, its own step), and what parallel.run-ranks-physics lists
 - a transient run on a variable density in an open domain reports RUN007 on one rank and on ranks (the mass check of the verification books no storage, a stage 7c gap); the files agree byte for byte
 - a vertex bound of the MLP limiter that is -0 on one rank and +0 on another may take either sign (f64 min of equal zeros); not seen in the tests
 - MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code
@@ -4874,6 +4875,11 @@ Gaps:
 - contract (bitwise): [`restart_continues_bitwise`](../../crates/foehncraft-flow/tests/vof.rs): BDF1, BDF2 and an evaporating layer stopped and continued: the same bits
 - contract (diagnostics): [`restart_that_does_not_fit_is_refused`](../../crates/foehncraft-flow/tests/vof.rs): VOF004 for a file without the volume-of-fluid state or of other phases
 - contract (diagnostics): [`periodic_mass_flow_is_refused`](../../crates/foehncraft-flow/tests/vof.rs): VOF002 for a periodic pair with a mass flow
+- contract (bitwise): [`volume_of_fluid_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): a collapsing column with surface tension on polyhedra, BDF2, on 2, 3 and 4 ranks: vof.csv, history, ledger, fields.vtkhdf and restart.h5 byte for byte one rank
+- contract (bitwise): [`periodic_volume_of_fluid_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): the periodic Rayleigh-Taylor layer (CICSAM, surface tension) on 2 and 3 ranks, the pair on the cuts
+- contract (bitwise): [`evaporating_volume_of_fluid_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): film boiling on 2 and 3 ranks: the rates that move off the interface across the cuts, heat.csv
+- contract (bitwise): [`volume_of_fluid_restart_on_ranks_continues_bit_identically`](../../crates/foehncraft-flow/tests/run_ranks.rs): film boiling written on 3 ranks goes on on 2 and on 1
+- contract (bitwise): [`vof_dam_break_3d`](../../examples/cases/flow/vof_dam_break_3d.toml): a column collapsing in the corner of a tank, 77 000 cells on 4 ranks (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-ranks))
 - consistency: [`vof_rayleigh_taylor`](../../examples/cases/flow/vof_rayleigh_taylor.toml): plumes across a periodic pair, 3.5 s: the volume of the heavy fluid conserved to 1e-13 (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-rayleigh-taylor))
 
 Gaps:
@@ -4881,7 +4887,7 @@ Gaps:
 - the dam-break front runs 5 to 17 % ahead of the measurements on meshes a/16 and a/32 alike (the early part of the gap may be the lifting time of the experiment's gate); the measured points are read from the text of the paper and still to be checked against the scan
 - the static drop keeps spurious currents of 0.18 m/s (Ca ~ 3e-3) and a Laplace jump 8 % low: the curvature is from twice-smoothed alpha, no height functions yet
 - laminar only: no turbulence, scalars, sprays, immersed bodies, rotating zones, moving meshes, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)
-- one process; the GPU (PTX) entries are built but not yet run on a GPU
+- the GPU (PTX) entries are built but not yet run on a GPU
 - two sheared layers of different viscosity converge a little slower than first order (one mean viscosity at the face of the interface); with nu dt/dx^2 far above 1 and a jump of the viscosity one outer iteration per step can diverge, because the transposed stress is explicit (three are stable)
 - the kinetic-energy balance (BAL003) is not adapted to the variable density of the mixture and may warn
 
