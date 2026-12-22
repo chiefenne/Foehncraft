@@ -66,8 +66,8 @@ log_every = 100
 
 [time]
 scheme = "bdf1"
-time_step = 1.0e-5
-steps = 1600
+time_step = 8.0e-6
+steps = 2000
 
 [output]
 fields_every = 50
