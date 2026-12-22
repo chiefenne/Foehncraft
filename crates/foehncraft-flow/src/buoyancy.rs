@@ -716,7 +716,7 @@ impl Balanced {
             .expect("no step of the arrays can fail without halo cells")
     }
 
-    /// [`Balanced::arrays`] on a rank's part of the mesh (MPI step W5):
+    /// [`Balanced::arrays_with`] on a rank's part of the mesh (MPI step W5):
     /// the cells have rows for the own cells only, so B_P of the halo
     /// cells, which the offsets q_f of the processor faces need, comes
     /// from the ranks that own them. `halo` gets B_P per cell with the own
@@ -726,9 +726,10 @@ impl Balanced {
         &mut self,
         t: &[f64],
         rho: Option<&[f64]>,
+        extra: Option<&[f64]>,
         halo: HaloFill<'_>,
     ) -> Result<Arrays> {
-        self.build(t, rho, None, Some(halo))
+        self.build(t, rho, extra, Some(halo))
     }
 
     fn build(

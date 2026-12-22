@@ -16,6 +16,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 407n | [Cavitate liquid nitrogen, and keep dense vapour clouds running](#two-fluid-cavitation-cryogen) |
 | 454 | [Cavitate liquid hydrogen, and set up a cryogenic cavity run](#two-fluid-cavitation-thermal) |
 | 470 | [Make a two-fluid layer periodic, stop the run and go on](#vof-restart-periodic) |
+| NNN | [Run two fluids and buoyant flows on several ranks](#vof-ranks) |
 
 ---
 
@@ -75,9 +76,9 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 - steady runs, turbulence, a variable density of `[energy]`, scalars;
 - regions, sprays, immersed bodies;
 - the coupled algorithm, rotating zones, moving meshes;
-- a periodic pair driven by a mass flow, and ranks.
+- a periodic pair driven by a mass flow.
 
-Periodic sides and restarts: [recipe 470](#vof-restart-periodic).
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe NNN](#vof-ranks).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -627,3 +628,26 @@ The second run gives the same bits as a run without the stop, and `vof.csv` goes
 - **Very viscous fluids.** With ν Δt/Δx² far above 1 and two different viscosities the run can diverge with one outer iteration, because one part of the viscous stress is explicit. `outer_iterations = 3` cures it.
 
 The images and numbers are in [gallery 470](../gallery/multiphase.md#vof-rayleigh-taylor).
+
+---
+
+<a id="vof-ranks"></a>
+## NNN. Run two fluids and buoyant flows on several ranks
+
+`[gravity]` and `[vof]` run on ranks, so a two-fluid case is split like any other ([recipe 279](meshes.md#run-ranks)):
+
+```sh
+target/release/foehn flow examples/cases/flow/vof_dam_break_3d.toml --ranks 4
+mpirun -n 4 target/release/foehn flow examples/cases/flow/vof_dam_break_3d.toml   # mpi feature
+```
+
+Every output file is byte for byte that of one rank, `vof.csv` and `restart.h5` included, also with a phase change and with periodic pairs across the cuts. A restart written on ranks continues on any number of them. Check it:
+
+```sh
+target/release/foehn flow examples/cases/flow/vof_dam_break_3d.toml --ranks 1 --out output/one
+for f in vof.csv history.csv fields.vtkhdf restart.h5; do cmp output/one/$f output/vof_dam_break_3d/$f; done
+```
+
+**When it pays.** On one machine the threads of one rank (`--threads`) are faster: the ranks of a small case cost 10 to 25 % more. Ranks are for several machines.
+
+**Gravity without `[vof]`** runs on ranks too: Boussinesq buoyancy, a variable density in an open domain, and the hydrostatic pressure at outlets. A closed volume of a variable density, sprays and the two-fluid model (`[two_fluid]`) are still refused with an error that names them.

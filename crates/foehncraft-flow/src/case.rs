@@ -315,9 +315,9 @@ pub struct RunSection {
     /// MPI step W6); the restart of the largest count is gathered into
     /// `ranks.restart.h5` and must have the bytes of the one-rank restart.
     /// With the rotating zones of `[[mrf]]` and in closed domains (a
-    /// reference cell of the pressure). Not yet with gravity, a sliding
-    /// mesh or a deforming mesh (both run on ranks with `run.rank_count`),
-    /// regions or a schedule.
+    /// reference cell of the pressure), with gravity and with the two fluids
+    /// of `[vof]`. Not yet with a sliding mesh or a deforming mesh (both run
+    /// on ranks with `run.rank_count`), regions or a schedule.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ranks: Vec<usize>,
     /// Solve the run on this number of ranks (MPI step W7; `foehn run

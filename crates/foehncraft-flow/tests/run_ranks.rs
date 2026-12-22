@@ -1024,3 +1024,149 @@ fn a_periodic_pair_in_the_heat_flux_mode_is_refused_on_ranks() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(said.contains("W10") && said.contains("heat-flux"), "{said}");
 }
+
+/// The files of a short run compared by [`gravity_case`].
+const GRAVITY_FILES: &[&str] = &[
+    "balance.csv",
+    "boundaries.csv",
+    #[cfg(feature = "hdf5")]
+    "fields.vtkhdf",
+    #[cfg(feature = "hdf5")]
+    "restart.h5",
+];
+
+/// An example case with the replacements `edits` (each must occur).
+fn example(name: &str, edits: &[(&str, &str)]) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/cases/flow")
+        .join(format!("{name}.toml"));
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    for (a, b) in edits {
+        assert!(text.contains(a), "{name}: no `{a}`");
+        text = text.replace(a, b);
+    }
+    text
+}
+
+/// Runs `text` on one rank and on `ranks` and compares its files.
+fn gravity_case(tag: &str, text: &str, more: &[&str], ranks: &[usize]) {
+    let files: Vec<&str> = GRAVITY_FILES.iter().chain(more).copied().collect();
+    same_as_one_rank(tag, text, &files, ranks);
+}
+
+/// Two fluids (L3) on ranks: a collapsing water column with surface tension
+/// on polyhedra, BDF2.
+#[test]
+fn volume_of_fluid_on_ranks_writes_the_files_of_one_rank() {
+    let text = example(
+        "vof_dam_break",
+        &[
+            ("type = \"hex\"", "type = \"poly\"\nperturb = 0.2"),
+            ("[168, 45, 1]", "[42, 12, 1]"),
+            ("\"bdf1\"", "\"bdf2\""),
+            ("time_step = 2.5e-4", "time_step = 1e-3"),
+            ("steps = 1200", "steps = 20"),
+        ],
+    );
+    gravity_case("vof", &text, &["history.csv", "vof.csv"], &[2, 3, 4]);
+}
+
+/// The Rayleigh-Taylor layer: the periodic pair lies on the cuts.
+#[test]
+fn periodic_volume_of_fluid_on_ranks_writes_the_files_of_one_rank() {
+    let text = example(
+        "vof_rayleigh_taylor",
+        &[
+            ("[256, 128, 1]", "[48, 24, 1]"),
+            (
+                "scheme = \"thinc\"",
+                "scheme = \"cicsam\"\nsurface_tension = 1e-3",
+            ),
+            (
+                "time_step = 2.5e-3\nsteps = 1400",
+                "time_step = 2e-2\nsteps = 20",
+            ),
+        ],
+    );
+    gravity_case("vof-periodic", &text, &["history.csv", "vof.csv"], &[2, 3]);
+}
+
+/// The first steps of film boiling with 40 x 40 cells.
+fn boiling() -> String {
+    example(
+        "vof_film_boiling",
+        &[
+            ("0.23605322655027455", "0.07868440885009152"),
+            ("[80, 240, 1]", "[40, 40, 1]"),
+            ("steps = 5000", "steps = 12"),
+        ],
+    )
+}
+
+/// Evaporation (MP2): the interface cells, their latent heat and the rates
+/// that move off the interface across the cuts.
+#[test]
+fn evaporating_volume_of_fluid_on_ranks_writes_the_files_of_one_rank() {
+    gravity_case(
+        "vof-boiling",
+        &boiling(),
+        &["history.csv", "vof.csv", "heat.csv"],
+        &[2, 3],
+    );
+}
+
+/// A volume-of-fluid run with a phase change written on three ranks goes on
+/// on two and on one, bitwise as the run without the stop.
+#[cfg(feature = "hdf5")]
+#[test]
+fn volume_of_fluid_restart_on_ranks_continues_bit_identically() {
+    let base = std::env::temp_dir().join(format!("foehn-w7-vof-restart-{}", std::process::id()));
+    let text = boiling();
+    let full = base.join("full");
+    run_text(&format!("{text}\n[run]\nrestart_at = [6]\n"), &full, 3);
+    let from = full.join("restart_000006.h5");
+    let cont = format!("{text}\n[run]\nrestart = '{}'\n", from.display());
+    for n in [2, 1] {
+        let dir = base.join(format!("cont{n}"));
+        run_text(&cont, &dir, n);
+        for f in ["restart.h5", "fields.vtkhdf"] {
+            assert!(
+                std::fs::read(full.join(f)).unwrap() == std::fs::read(dir.join(f)).unwrap(),
+                "{f} of the run continued on {n} ranks differs"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Buoyancy on ranks (stage 7b, 7c): a steady Boussinesq cavity (the
+/// coupled algorithm) and a channel with the static pressure at its outlet; methane that
+/// rises in air (the variable density, transient).
+#[test]
+fn buoyant_flow_on_ranks_writes_the_files_of_one_rank() {
+    let short = "\n[verification]\nrequire_convergence = false\n";
+    let cavity = example(
+        "natural_convection_cavity_ra1e5",
+        &[
+            (
+                "levels = [0, 1, 2]\nrequire_convergence = true",
+                "require_convergence = false",
+            ),
+            ("max_iterations = 3000", "max_iterations = 25"),
+        ],
+    );
+    let channel = example(
+        "buoyancy_channel_static",
+        &[("max_iterations = 2000", "max_iterations = 40")],
+    ) + short;
+    gravity_case("cavity", &cavity, &["residuals.csv"], &[2, 3]);
+    gravity_case("channel", &channel, &["residuals.csv"], &[3]);
+    let methane = species_transient(true, "[gravity]\nvector = [0.0, -9.81, 0.0]\n");
+    same_as_one_rank_except(
+        "methane",
+        &methane,
+        SPECIES_TRANSIENT_FILES,
+        &[2, 3],
+        MIXTURE_FIRST_LAW,
+    );
+}

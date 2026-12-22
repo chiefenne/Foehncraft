@@ -2794,7 +2794,6 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
     }
 
     fn set_body_force(&mut self, b: &[Vec<f64>; 3]) -> Result<()> {
-        self.not_on_ranks("the volume-of-fluid method")?;
         ensure!(
             b.iter().all(|v| v.len() == self.nc),
             "flow device: a body force of {} cells expected",
@@ -2824,7 +2823,6 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
     }
 
     fn vof_open(&mut self, open: &[u32]) -> Result<()> {
-        self.not_on_ranks("the volume-of-fluid method")?;
         ensure!(
             open.len() == self.nb,
             "flow device: {} open-boundary flags expected",
@@ -2839,7 +2837,6 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
     }
 
     fn vof(&mut self, op: VofOp, b: &VofBufs) -> Result<()> {
-        self.not_on_ranks("the volume-of-fluid method")?;
         let ins: Vec<Buf> = [b.flux, b.alpha, b.alpha_f, b.alpha_b, b.kappa, b.gnorm]
             .into_iter()
             .flatten()
@@ -2895,7 +2892,8 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                         && b.out2.is_some(),
                     "flux, alpha_f, alpha, out, out2",
                 )?;
-                self.go::<e::VofUpdate>(self.nc, &args)
+                self.go::<e::VofUpdate>(self.nc, &args)?;
+                self.x.exchange(&outs[..1])
             }
             VofOp::OutflowRate => {
                 need(b.flux.is_some() && b.out.is_some(), "flux, out")?;
@@ -2903,19 +2901,22 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             }
             VofOp::Smooth => {
                 need(b.alpha.is_some() && b.out.is_some(), "alpha, out")?;
-                self.go::<e::VofSmooth>(self.nc, &args)
+                self.go::<e::VofSmooth>(self.nc, &args)?;
+                self.x.exchange(&outs)
             }
             VofOp::Gradient => {
                 need(
                     b.alpha.is_some() && b.out.is_some() && b.out3.is_some(),
                     "alpha, out, out3",
                 )?;
-                self.go::<e::VofGradient>(self.nc, &args)
+                self.go::<e::VofGradient>(self.nc, &args)?;
+                self.x.exchange(&outs)
             }
             VofOp::Curvature => {
                 need(b.grad.is_some() && b.out.is_some(), "grad, out")?;
                 need(self.vof_open.len as usize == self.nb, "vof_open first")?;
-                self.go::<e::VofCurvature>(self.nc, &args)
+                self.go::<e::VofCurvature>(self.nc, &args)?;
+                self.x.exchange(&outs)
             }
             VofOp::Reconstruct => {
                 need(

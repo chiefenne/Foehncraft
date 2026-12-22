@@ -3529,7 +3529,7 @@ fn run_one<F: FnMut(&str)>(
             }
         }
         if let (Some(v), Some(csv)) = (fl.vof.as_deref(), vof_csv.as_mut()) {
-            csv.row(&v.csv_row(n, tr.clock.time, &geo.cell_centroid));
+            csv.row(&v.csv_row(n, tr.clock.time, &fl.disc.cell_centroid));
         }
         if let (Some(t), Some(csv)) = (fl.two_fluid.as_deref(), two_fluid_csv.as_mut()) {
             // flushed with every row: a failed step (an error, not only a
