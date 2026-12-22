@@ -23,6 +23,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 480 | [A hydraulic jump: a fast sheet of water becomes slow and deep](#vof-hydraulic-jump) | LM6 | `[vof]` with `[turbulence]`, `interface_damping` |
 | 481 | [A drop on a wall that water wets and on one that repels it](#vof-drop-impact) | L3 | `[vof.contact_angle]`, `wedge` |
 | 482 | [Water runs against a cylinder that is cut out of the mesh](#vof-cylinder-impact) | L3, L13 | `[vof]` with `[immersed] method = "cut"` |
+| TTT | [Dyed water collapses into clear water](#vof-dye) | L3 | `[scalars.<name>]` with `[vof]`, `[vof.scalar_diffusivity]` |
 
 ---
 
@@ -674,4 +675,23 @@ Two tests in `vof.rs` compare with exact results. A cylinder under still water f
 ```sh
 target/release/foehn flow examples/cases/flow/vof_cylinder_impact.toml --out output/vof_cylinder_impact
 python3 -m tools.plot.vof_cylinder_impact docs/figures/gallery output/vof_cylinder_impact
+```
+
+<a id="vof-dye"></a>
+## TTT. Dyed water collapses into clear water
+
+<img src="../figures/gallery/vof_dye.png" alt="A tank seen from the side at six times from 0.1 to 1.2 s, the dyed water in red, the clear water in blue, mixed cells in the colours between, the air in light gray. At 0.1 s the column of dyed water has begun to push the clear layer up. At 0.2 and 0.4 s it drives a breaking wave of clear water ahead of it. At 0.6 and 0.8 s the clear water runs up the right wall and falls back. At 1.2 s it lies on top of the dyed water in the right half, with a sharp boundary between them." width="1300" height="820">
+
+`vof_dye.toml` lets a column of dyed water, 0.15 m wide and 0.2 m high, collapse into a layer of clear water 0.03 m deep. The dye is a passive scalar (`[scalars.dye]`) with a diffusivity in the water and none in the air (`[vof.scalar_diffusivity]`), so it stays in the water.
+
+What the run gives:
+- **The wave is clear water:** the dyed water pushes the layer ahead of it. The wave that breaks and runs up the right wall holds almost no dye.
+- **Conservation:** the mass of the dye is the same to 2·10⁻¹⁰ up to 0.4 s. Then the splash reaches the open top; 0.2 % of the dye leaves with it.
+- **Limits:** the dye stays between −0.003 and 1.006. A cell has one value for both fluids, so air that has shared a cell with dyed water keeps some of it: up to 0.9 per unit mass, because the air is light. At the end all the air together holds 0.07 % of the dye.
+
+Two tests in `vof.rs` go with it. In still water below air, a cosine of dye decays at the exact rate within 0.11 % and nothing enters the air. In sloshing water, the mass of the dye stays within 10⁻¹¹ over 300 steps, and a scalar that is 1 everywhere stays 1.
+
+```sh
+target/release/foehn flow examples/cases/flow/vof_dye.toml --out output/vof_dye
+python3 -m tools.plot.vof_dye docs/figures/gallery output/vof_dye
 ```
