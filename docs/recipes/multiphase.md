@@ -20,7 +20,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 479 | [Move the walls of a two-fluid case: a piston, a wave maker, a shaken tank](#vof-moving-mesh) |
 | 480 | [Give a two-fluid case a turbulence model](#vof-turbulence) |
 | 481 | [Give a wall a contact angle: a drop that spreads or jumps off](#vof-contact-angle) |
-| SSS | [Put a body into a two-fluid case without a body-fitted mesh](#vof-immersed-bodies) |
+| 482 | [Put a body into a two-fluid case without a body-fitted mesh](#vof-immersed-bodies) |
 
 ---
 
@@ -82,7 +82,7 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 - the coupled algorithm, rotating zones, sliding interfaces;
 - a periodic pair driven by a mass flow.
 
-Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle). Immersed bodies: [recipe SSS](#vof-immersed-bodies).
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle). Immersed bodies: [recipe 482](#vof-immersed-bodies).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -757,7 +757,7 @@ It works on ranks with the same bits, and with a turbulence model, a phase chang
 ---
 
 <a id="vof-immersed-bodies"></a>
-## SSS. Put a body into a two-fluid case without a body-fitted mesh
+## 482. Put a body into a two-fluid case without a body-fitted mesh
 
 ```toml
 [immersed]

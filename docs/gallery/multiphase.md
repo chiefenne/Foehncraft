@@ -22,7 +22,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 479 | [A piston drives a solitary wave onto a beach](#vof-wave-maker) | L3, D91 | `[vof]` with `[mesh_motion]` |
 | 480 | [A hydraulic jump: a fast sheet of water becomes slow and deep](#vof-hydraulic-jump) | LM6 | `[vof]` with `[turbulence]`, `interface_damping` |
 | 481 | [A drop on a wall that water wets and on one that repels it](#vof-drop-impact) | L3 | `[vof.contact_angle]`, `wedge` |
-| SSS | [Water runs against a cylinder that is cut out of the mesh](#vof-cylinder-impact) | L3, L13 | `[vof]` with `[immersed] method = "cut"` |
+| 482 | [Water runs against a cylinder that is cut out of the mesh](#vof-cylinder-impact) | L3, L13 | `[vof]` with `[immersed] method = "cut"` |
 
 ---
 
@@ -657,7 +657,7 @@ python3 -m tools.plot.vof_drop_impact docs/figures/gallery output/vof_drop_sprea
 ```
 
 <a id="vof-cylinder-impact"></a>
-## SSS. Water runs against a cylinder that is cut out of the mesh
+## 482. Water runs against a cylinder that is cut out of the mesh
 
 <img src="../figures/gallery/vof_cylinder_impact.png" alt="Water in a tank seen from the side at six times from 0.16 to 0.62 s, coloured by its speed, with a gray cylinder above the floor. At 0.16 s the front of the water has come half way. At 0.26 s it hits the cylinder and part of it shoots through the gap below. At 0.32 and 0.38 s a thin sheet rises steeply from the cylinder. At 0.50 s the sheet leans over to the right, and the jet from the gap has climbed the right wall. At 0.62 s the sheet tears into pieces. The chart below shows the force on the cylinder: a short peak of 160 N/m along the floor and 210 N/m upwards at 0.24 s, then a slow decay from 120 N/m." width="1300" height="960">
 
