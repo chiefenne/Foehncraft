@@ -459,9 +459,10 @@ pub unsafe fn tension<T: Real>(
 /// gradient of face f less its offset (o_f: gravity and surface tension;
 /// empty: none) and R_P the least-squares vector of the face normal values,
 /// (Σ n̂n̂ᵀ|S|)⁻¹ Σ n̂ (g_f/ρ_f)|S| (the reconstruction of Weller's
-/// two-fluid solvers). A light cell beside a heavy one then takes the
-/// pressure force of its own faces divided by their own density, not the
-/// cell gradient of the heavy side. Boundary faces with `open` set take
+/// two-fluid solvers). At an open boundary face ρ_f is at least ρ_P, so
+/// that light fluid coming in makes no jump. A light cell beside a heavy
+/// one then takes the pressure force of its own faces divided by their own
+/// density, not the cell gradient of the heavy side. Boundary faces with `open` set take
 /// g = (value_b − φ_P − o_f)/(r·n̂) (value_b empty: 0); the others (walls,
 /// symmetry) g = 0: no normal force beyond the offset. With `cap` > 0 (a
 /// phase change, MP2) a cell heavier than a face divides by its own ρ_P
@@ -506,6 +507,7 @@ pub unsafe fn reconstruct<T: Real>(
             } else {
                 ld(offset, f)
             };
+            let is_open = f >= topo.n_interior && ld(open, f - topo.n_interior) != 0;
             // the owner's view; the neighbour's flips n̂ and g alike
             let g = if f < topo.n_interior {
                 let p = ld(topo.owner, f) as usize;
@@ -514,7 +516,7 @@ pub unsafe fn reconstruct<T: Real>(
                 let xq = neighbour_centroid(f, q, topo, cell_centroid, shift);
                 let dn = (xq[0] - xp[0]) * n[0] + (xq[1] - xp[1]) * n[1] + (xq[2] - xp[2]) * n[2];
                 (ld(phi, q) - ld(phi, p) - o) / dn
-            } else if ld(open, f - topo.n_interior) != 0 {
+            } else if is_open {
                 let xf = face_centroid.at(f);
                 let rn = (xf[0] - xc[0]) * n[0] + (xf[1] - xc[1]) * n[1] + (xf[2] - xc[2]) * n[2];
                 let vb = if value_b.is_empty() {
@@ -531,7 +533,11 @@ pub unsafe fn reconstruct<T: Real>(
             // heavy cell beside a light face the plain jump, not amplified
             // by ρ_P/ρ_f (the vapour face of an evaporating interface cell
             // carries the jump that drives the vapour made in it)
-            let rf = if cap > T::ZERO {
+            // (the same at an open boundary: where the flow turns, the light
+            // fluid from outside makes ρ_f light from one step to the next,
+            // but the fluid between the centre and the face, whose weight
+            // is in o_f, has ρ_P)
+            let rf = if cap > T::ZERO || is_open {
                 ld(rho_f, f).max_of(ld(rho, c))
             } else {
                 ld(rho_f, f)

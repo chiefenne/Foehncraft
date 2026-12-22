@@ -363,6 +363,76 @@ fn static_drop_laplace_jump() {
     assert!(umax < 0.3, "spurious currents {umax}");
 }
 
+/// Water mist at the right wall of a box with an open top rises, stops and
+/// falls back, and air follows it through the top. When the flow turns, the
+/// density at the top face changes from that of the mist to that of air in
+/// one step; the velocity below it must not jump with it (it did, by the
+/// ratio of the two, up to 800).
+#[test]
+fn air_that_follows_water_through_an_open_top_makes_no_jump() {
+    let text = r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.04, 0.04, 0.01]
+cells = [10, 10, 1]
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[initial]
+velocity = ["-0.3 * sin(pi * x / 0.04) * cos(pi * y / 0.08)", "-0.6 * cos(pi * x / 0.04) * sin(pi * y / 0.08)", 0.0]
+[vof]
+[[vof.phase]]
+name = "water"
+density = 998.2
+viscosity = 1.0e-3
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+[[vof.region]]
+shape = "box"
+lower = [0.028, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+alpha = 0.2
+[boundary]
+xmin = { type = "wall" }
+xmax = { type = "wall" }
+ymin = { type = "wall" }
+ymax = { type = "static-pressure-outlet", pressure = 101325.0 }
+zmin = { type = "symmetry" }
+zmax = { type = "symmetry" }
+[solver]
+algorithm = "piso"
+[time]
+scheme = "bdf1"
+time_step = 5e-4
+steps = 200
+[verification]
+require_convergence = false
+"#;
+    let c = FlowCase::from_toml(text, &cases()).unwrap();
+    let dir = out("open_top");
+    run(&c, "open_top", &dir, |_| {}).unwrap();
+    let csv = std::fs::read_to_string(dir.join("balance.csv")).unwrap();
+    let mut lines = csv.lines().filter(|l| !l.starts_with('#'));
+    let k = lines
+        .next()
+        .unwrap()
+        .split(',')
+        .position(|h| h == "kinetic_energy")
+        .unwrap();
+    let e: Vec<f64> = lines
+        .map(|l| l.split(',').nth(k).unwrap().parse().unwrap())
+        .collect();
+    let jump = e.windows(2).map(|w| w[1] / w[0]).fold(0.0, f64::max);
+    eprintln!("open top: the kinetic energy grows by {jump:.3} in a step at most");
+    assert!(jump < 1.2, "the kinetic energy jumps by {jump}");
+}
+
 /// The columns of `vof.csv` by name, one row per step.
 fn vof_rows(dir: &Path) -> (Vec<String>, Vec<Vec<f64>>) {
     let csv = std::fs::read_to_string(dir.join("vof.csv")).unwrap();
