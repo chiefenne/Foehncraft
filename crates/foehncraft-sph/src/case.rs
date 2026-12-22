@@ -29,6 +29,9 @@ pub struct Case {
     /// The files.
     #[serde(default)]
     pub output: Output,
+    /// Where the run computes.
+    #[serde(default)]
+    pub run: Run,
     /// Folder of the case file.
     #[serde(skip)]
     #[schemars(skip)]
@@ -219,6 +222,41 @@ pub struct Time {
 
 fn courant() -> f64 {
     0.6
+}
+
+/// `[run]`: where the run computes.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields, default)]
+pub struct Run {
+    /// `cpu`, `cuda` (NVIDIA) or `hip` (AMD); `cpu-kernels` runs the GPU
+    /// kernels on the CPU threads, for tests.
+    pub backend: Backend,
+    /// The kernel module of the GPU (`gpu/ptx-kernels/build.py`).
+    pub rust_ptx: PathBuf,
+}
+
+impl Default for Run {
+    fn default() -> Self {
+        Self {
+            backend: Backend::Cpu,
+            rust_ptx: "target/nvptx64-nvidia-cuda/release/foehncraft_ptx_kernels.ptx".into(),
+        }
+    }
+}
+
+/// The device of a run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Backend {
+    /// The CPU threads.
+    #[default]
+    Cpu,
+    /// The GPU kernels on the CPU threads.
+    CpuKernels,
+    /// An NVIDIA GPU.
+    Cuda,
+    /// An AMD GPU.
+    Hip,
 }
 
 /// `[output]`.

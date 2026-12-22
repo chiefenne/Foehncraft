@@ -17,6 +17,7 @@
 //!   `chemistry_react`, SF2b);
 //! - `motion`: the geometry of a moving mesh (entries `motion_nodes`,
 //!   `motion_faces`, `motion_cells`, engine stage EN0);
+//! - `sph`: the steps of the particle solver (entries `sph_*`, step 40);
 //! - `bench`: the G1 benchmark backends `cuda-reference` (hand-written
 //!   CUDA C, `kernels/g1_reference.cu`) and `cuda-rust` (`g1_*`).
 //!
@@ -38,6 +39,8 @@ pub mod fv;
 pub mod motion;
 #[cfg(feature = "cuda")]
 pub mod radiation;
+#[cfg(feature = "cuda")]
+pub mod sph;
 #[cfg(feature = "cuda")]
 pub mod steam;
 
@@ -129,6 +132,7 @@ pub fn register() {
             driver()?;
             Ok(Box::new(motion::CudaMotion::new(setup, ordinal, ptx)?))
         });
+        foehncraft_sph::device::register_gpu("cuda", sph::create);
         foehncraft_bench::backend::register_gpu(&["cuda-reference", "cuda-rust"], |name, o| {
             driver()?;
             Ok(Box::new(match name {

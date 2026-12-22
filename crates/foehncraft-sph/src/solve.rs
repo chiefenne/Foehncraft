@@ -10,7 +10,7 @@
 //! The list holds the neighbours up to the kernel support plus a skin and
 //! is kept until a particle has moved half the skin.
 
-use crate::case::{Case, Precision, StabilisationSpec, WallSpec};
+use crate::case::{Backend, Case, Precision, StabilisationSpec, WallSpec};
 use crate::fill::{self, Kernel, Quality, Start};
 use crate::grid::Grid;
 use crate::shape::norm;
@@ -22,7 +22,7 @@ use serde::Serialize;
 use std::time::Instant;
 
 /// Skin of the neighbour list over the smoothing length.
-const SKIN: f64 = 0.4;
+pub(crate) const SKIN: f64 = 0.4;
 /// Particles per task.
 const GRAIN: usize = 512;
 
@@ -146,6 +146,8 @@ pub struct Summary {
     pub quality: Quality,
     /// Mean number of list entries of a particle (the last list).
     pub neighbours: f64,
+    /// Where the pair sums ran.
+    pub device: String,
     /// Wall-clock seconds.
     pub seconds: Timings,
     /// Liquid particles times steps per second of the steps.
@@ -154,50 +156,52 @@ pub struct Summary {
 
 /// The liquid.
 #[derive(Default)]
-struct Liquid {
-    x: Vec<[f64; 3]>,
-    v: Vec<[f64; 3]>,
-    rho: Vec<f64>,
-    rate: Vec<f64>,
+pub(crate) struct Liquid {
+    pub(crate) x: Vec<[f64; 3]>,
+    pub(crate) v: Vec<[f64; 3]>,
+    pub(crate) rho: Vec<f64>,
+    pub(crate) rate: Vec<f64>,
     /// Velocity of the shifting.
-    drift: Vec<[f64; 3]>,
-    surface: Vec<bool>,
+    pub(crate) drift: Vec<[f64; 3]>,
+    pub(crate) surface: Vec<bool>,
     /// Without enough neighbours to be a liquid: a drop on its own.
-    alone: Vec<bool>,
-    id: Vec<u32>,
-    centre: Vec<[f64; 3]>,
-    cell: Vec<u32>,
+    pub(crate) alone: Vec<bool>,
+    pub(crate) id: Vec<u32>,
+    pub(crate) centre: Vec<[f64; 3]>,
+    pub(crate) cell: Vec<u32>,
+    /// First particle of every cell.
+    pub(crate) start: Vec<u32>,
 }
 
 /// The walls: the particles at rest and as they stand.
 #[derive(Default)]
-struct Walls {
-    x0: Vec<[f64; 3]>,
-    n0: Vec<[f64; 3]>,
-    depth: Vec<f64>,
-    wall: Vec<u32>,
-    x: Vec<[f64; 3]>,
-    centre: Vec<[f64; 3]>,
-    start: Vec<u32>,
+pub(crate) struct Walls {
+    pub(crate) x0: Vec<[f64; 3]>,
+    pub(crate) n0: Vec<[f64; 3]>,
+    pub(crate) depth: Vec<f64>,
+    pub(crate) wall: Vec<u32>,
+    pub(crate) x: Vec<[f64; 3]>,
+    pub(crate) centre: Vec<[f64; 3]>,
+    pub(crate) start: Vec<u32>,
 }
 
 /// The arrays of the pair sums in their precision.
 #[derive(Default)]
-struct Pack<R> {
-    x: Vec<[R; 4]>,
-    v: Vec<[R; 4]>,
-    wx: Vec<[R; 4]>,
-    wv: Vec<[R; 4]>,
-    wn: Vec<[R; 4]>,
-    wa: Vec<[R; 4]>,
+pub(crate) struct Pack<R> {
+    pub(crate) x: Vec<[R; 4]>,
+    pub(crate) v: Vec<[R; 4]>,
+    pub(crate) wx: Vec<[R; 4]>,
+    pub(crate) wv: Vec<[R; 4]>,
+    pub(crate) wn: Vec<[R; 4]>,
+    pub(crate) wa: Vec<[R; 4]>,
 }
 
 /// The rigid motion of a wall.
 #[derive(Debug, Clone, Copy)]
-struct Motion {
-    velocity: [f64; 3],
-    omega: [f64; 3],
-    pivot: [f64; 3],
+pub(crate) struct Motion {
+    pub(crate) velocity: [f64; 3],
+    pub(crate) omega: [f64; 3],
+    pub(crate) pivot: [f64; 3],
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -208,7 +212,7 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     ]
 }
 
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+pub(crate) fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
@@ -225,7 +229,7 @@ fn turn(a: [f64; 3], e: [f64; 3], (s, c): (f64, f64)) -> [f64; 3] {
 }
 
 impl Motion {
-    fn moves(&self) -> bool {
+    pub(crate) fn moves(&self) -> bool {
         self.velocity != [0.0; 3] || self.omega != [0.0; 3]
     }
 
@@ -236,6 +240,21 @@ impl Motion {
             p[d] += self.velocity[d] * t;
         }
         p
+    }
+
+    /// The motion and where the wall stands at a time.
+    pub(crate) fn pose(&self, t: f64) -> foehncraft_kernels::sph_step::Pose {
+        let (axis, (sin, cos)) = self.angle(t);
+        foehncraft_kernels::sph_step::Pose {
+            velocity: self.velocity,
+            omega: self.omega,
+            pivot: self.pivot,
+            at: self.pivot_at(t),
+            axis,
+            sin,
+            cos,
+            moves: u64::from(self.moves()),
+        }
     }
 
     /// Axis, sine and cosine of the turn at a time.
@@ -250,44 +269,101 @@ impl Motion {
     }
 }
 
+/// What limits the time step, and how fast things go.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    pub(crate) h: f64,
+    pub(crate) c0: f64,
+    pub(crate) mu: f64,
+    pub(crate) rho0: f64,
+    pub(crate) courant: f64,
+    pub(crate) spacing: f64,
+    pub(crate) max_speed: f64,
+    pub(crate) max_accel: f64,
+    pub(crate) max_drift: f64,
+    pub(crate) wall_speed: f64,
+}
+
+impl Limits {
+    /// The largest speed of liquid and walls.
+    fn speed(&self) -> f64 {
+        self.max_speed.max(self.wall_speed)
+    }
+
+    /// The time step of the next step.
+    pub(crate) fn time_step(&self) -> f64 {
+        let h = self.h;
+        let mut dt = self.courant * h / (self.c0 + self.speed());
+        dt = dt.min(0.25 * (h / self.max_accel.max(1e-300)).sqrt());
+        if self.mu > 0.0 {
+            dt = dt.min(0.125 * h * h * self.rho0 / self.mu);
+        }
+        dt
+    }
+
+    /// The largest way of a step, with the change of the speed and the
+    /// shifting.
+    pub(crate) fn way(&self, dt: f64) -> f64 {
+        dt * (self.speed() + dt * self.max_accel) + dt * self.max_drift
+    }
+
+    /// Factor and largest value of the velocity of the shifting. Sun et al.
+    /// (2017): δr = −CFL Ma (2h)² Σ …, here as a velocity, at most 5 % of
+    /// the spacing in a step.
+    pub(crate) fn shifting(&self) -> (f64, f64) {
+        let (h, speed) = (self.h, self.speed());
+        let dt = self.courant * h / (self.c0 + speed);
+        let gain = self.courant * speed / self.c0 * 4.0 * h * h / dt;
+        (gain, 0.05 * self.spacing / dt)
+    }
+
+    /// An error when the liquid is faster than sound.
+    pub(crate) fn check(&self, step: usize, time: f64) -> Result<(), Error> {
+        if self.max_speed.is_finite() && self.max_speed <= self.c0 {
+            return Ok(());
+        }
+        Err(Error::new(
+            codes::DIVERGED,
+            format!(
+                "step {step}, t = {time:.4e} s: a particle is as fast as {:.3e} m/s, the speed of sound of the run is {:.3e} m/s; give a larger `sph.max_speed` or a smaller `time.courant`",
+                self.max_speed, self.c0
+            ),
+        ))
+    }
+}
+
 /// A run in the precision `R` of its pair sums.
 pub struct Solver<R> {
-    liquid: Liquid,
-    walls: Walls,
-    motions: Vec<Motion>,
-    pack: Pack<R>,
-    ptr: Vec<u32>,
-    list: Vec<u32>,
+    pub(crate) liquid: Liquid,
+    pub(crate) walls: Walls,
+    pub(crate) motions: Vec<Motion>,
+    pub(crate) pack: Pack<R>,
+    pub(crate) ptr: Vec<u32>,
+    pub(crate) list: Vec<u32>,
     /// The lists as the tasks write them.
-    parts: Vec<ListPart>,
-    shift: [[R; 4]; 27],
-    params: Params<R>,
-    grid: Grid,
-    dim: usize,
-    mass: f64,
-    volume: f64,
-    rho0: f64,
-    c0: f64,
-    mu: f64,
-    kernel: Kernel,
-    gravity: [f64; 3],
-    courant: f64,
-    shifting: bool,
-    riemann: bool,
+    pub(crate) parts: Vec<ListPart>,
+    pub(crate) shift: [[R; 4]; 27],
+    pub(crate) params: Params<R>,
+    pub(crate) grid: Grid,
+    pub(crate) dim: usize,
+    pub(crate) mass: f64,
+    pub(crate) volume: f64,
+    pub(crate) rho0: f64,
+    pub(crate) c0: f64,
+    pub(crate) kernel: Kernel,
+    pub(crate) gravity: [f64; 3],
+    pub(crate) shifting: bool,
+    pub(crate) riemann: bool,
     /// Positions at the last list, and the step of its time.
-    listed: Vec<[f64; 3]>,
-    listed_at: f64,
-    spacing: f64,
-    max_speed: f64,
-    max_accel: f64,
-    max_drift: f64,
-    wall_speed: f64,
-    stale: bool,
-    time: f64,
-    step: usize,
-    lost: usize,
-    built: usize,
-    seconds: Timings,
+    pub(crate) listed: Vec<[f64; 3]>,
+    pub(crate) listed_at: f64,
+    pub(crate) limits: Limits,
+    pub(crate) stale: bool,
+    pub(crate) time: f64,
+    pub(crate) step: usize,
+    pub(crate) lost: usize,
+    pub(crate) built: usize,
+    pub(crate) seconds: Timings,
 }
 
 /// Sum over `n` items in fixed chunks, the same for any thread count.
@@ -459,6 +535,7 @@ impl<R: PairReal> Solver<R> {
                 id: (0..n as u32).collect(),
                 centre: vec![[0.0; 3]; n],
                 cell: vec![0; n],
+                start: Vec::new(),
                 rho,
                 v: start.v,
             },
@@ -483,19 +560,24 @@ impl<R: PairReal> Solver<R> {
             volume: start.volume,
             rho0,
             c0,
-            mu: c.fluid.viscosity,
             kernel,
             gravity: s.gravity,
-            courant: c.time.courant,
             shifting: s.shifting,
             riemann: s.stabilisation == StabilisationSpec::Riemann,
             listed: Vec::new(),
             listed_at: 0.0,
-            spacing: s.spacing,
-            max_speed: fill_speed,
-            max_accel: g,
-            max_drift: 0.0,
-            wall_speed,
+            limits: Limits {
+                h: kernel.h,
+                c0,
+                mu: c.fluid.viscosity,
+                rho0,
+                courant: c.time.courant,
+                spacing: s.spacing,
+                max_speed: fill_speed,
+                max_accel: g,
+                max_drift: 0.0,
+                wall_speed,
+            },
             stale: true,
             time: 0.0,
             step: 0,
@@ -526,6 +608,7 @@ impl<R: PairReal> Solver<R> {
         self.lost += l.x.len() - keep.len();
         let cells: Vec<u32> = keep.iter().filter_map(|&i| found[i as usize]).collect();
         let (start, order) = grid.sort(&cells);
+        l.start = start;
         let from: Vec<usize> = order.iter().map(|&k| keep[k as usize] as usize).collect();
         fn take<T: Copy + Send + Sync>(v: &mut Vec<T>, from: &[usize]) {
             *v = from.par_iter().map(|&i| v[i]).collect();
@@ -584,6 +667,7 @@ impl<R: PairReal> Solver<R> {
         // the lists, in tasks of consecutive particles
         let grid = &self.grid;
         let (l, w) = (&self.liquid, &self.walls);
+        let start = &l.start;
         let (px, pw, shift) = (&self.pack.x, &self.pack.wx, &self.shift);
         let reach2 = R::from_f64(grid.size * grid.size);
         // the tasks keep their buffers from one rebuild to the next
@@ -790,6 +874,8 @@ impl<R: PairReal> Solver<R> {
             ptr: &self.ptr,
             list: &self.list,
             shift: &self.shift,
+            size: R::from_f64(self.grid.size),
+            stride: 0,
         }
     }
 
@@ -827,13 +913,7 @@ impl<R: PairReal> Solver<R> {
                 *alone = s.div_r < few;
             });
         if shifting {
-            // Sun et al. (2017): δr = −CFL Ma (2h)² Σ …, here as a velocity,
-            // at most 5 % of the spacing in a step
-            let h = self.kernel.h;
-            let speed = self.max_speed.max(self.wall_speed);
-            let dt = self.courant * h / (self.c0 + speed);
-            let gain = self.courant * speed / self.c0 * 4.0 * h * h / dt;
-            let cap = 0.05 * self.spacing / dt;
+            let (gain, cap) = self.limits.shifting();
             l.drift
                 .par_iter_mut()
                 .zip(&sums)
@@ -849,30 +929,15 @@ impl<R: PairReal> Solver<R> {
                     }
                 });
             let l = &self.liquid;
-            self.max_drift = largest(l.x.len(), |i| dot(l.drift[i], l.drift[i])).sqrt();
+            self.limits.max_drift = largest(l.x.len(), |i| dot(l.drift[i], l.drift[i])).sqrt();
         }
         self.seconds.pairs += t0.elapsed().as_secs_f64();
     }
 
-    /// The time step of the next step.
-    fn time_step(&self) -> f64 {
-        let h = self.kernel.h;
-        let speed = self.max_speed.max(self.wall_speed);
-        let mut dt = self.courant * h / (self.c0 + speed);
-        dt = dt.min(0.25 * (h / self.max_accel.max(1e-300)).sqrt());
-        if self.mu > 0.0 {
-            dt = dt.min(0.125 * h * h * self.rho0 / self.mu);
-        }
-        dt
-    }
-
     /// One time step.
     pub fn advance(&mut self) -> Result<f64, Error> {
-        let dt = self.time_step();
-        let speed = self.max_speed.max(self.wall_speed);
-        // the largest way of the step, with the change of the speed
-        // and the shifting
-        let way = dt * (speed + dt * self.max_accel) + dt * self.max_drift;
+        let dt = self.limits.time_step();
+        let way = self.limits.way(dt);
         let l = &self.liquid;
         let gone = largest(l.x.len(), |i| {
             let (a, b) = (l.x[i], self.listed[i]);
@@ -880,7 +945,7 @@ impl<R: PairReal> Solver<R> {
             dot(d, d)
         })
         .sqrt();
-        let gone = gone.max(self.wall_speed * (self.time - self.listed_at));
+        let gone = gone.max(self.limits.wall_speed * (self.time - self.listed_at));
         if gone + way > 0.5 * SKIN * self.kernel.h {
             self.stale = self.motions.iter().any(Motion::moves);
             self.rebuild();
@@ -947,19 +1012,11 @@ impl<R: PairReal> Solver<R> {
                 }
             });
         let l = &self.liquid;
-        self.max_speed = largest(l.v.len(), |i| dot(l.v[i], l.v[i])).sqrt();
-        self.max_accel = largest(accel.len(), |i| dot(accel[i], accel[i])).sqrt();
+        self.limits.max_speed = largest(l.v.len(), |i| dot(l.v[i], l.v[i])).sqrt();
+        self.limits.max_accel = largest(accel.len(), |i| dot(accel[i], accel[i])).sqrt();
         self.step += 1;
         self.seconds.update += t0.elapsed().as_secs_f64() - (self.seconds.pairs - before);
-        if !self.max_speed.is_finite() || self.max_speed > self.c0 {
-            return Err(Error::new(
-                codes::DIVERGED,
-                format!(
-                    "step {}, t = {:.4e} s: a particle is as fast as {:.3e} m/s, the speed of sound of the run is {:.3e} m/s; give a larger `sph.max_speed` or a smaller `time.courant`",
-                    self.step, self.time, self.max_speed, self.c0
-                ),
-            ));
-        }
+        self.limits.check(self.step, self.time)?;
         Ok(dt)
     }
 
@@ -1050,7 +1107,7 @@ impl<R: PairReal> Solver<R> {
             particles: n,
             kinetic: 0.5 * self.mass * total(n, |i| dot(l.v[i], l.v[i])),
             potential: -self.mass * total(n, |i| dot(self.gravity, l.x[i])),
-            max_speed: self.max_speed,
+            max_speed: self.limits.max_speed,
             lower: [0, 1, 2].map(|d| edge(d, true)),
             upper: [0, 1, 2].map(|d| edge(d, false)),
             loads: self.loads(),
@@ -1092,15 +1149,75 @@ impl<R: PairReal> Solver<R> {
         }
         f
     }
+}
 
-    /// Steps so far.
-    pub fn steps(&self) -> usize {
-        self.step
+/// A solver that [`run`] can drive.
+pub trait Stepper {
+    /// One time step; its length (s).
+    fn advance(&mut self) -> Result<f64, Error>;
+    /// The numbers of the present time.
+    fn monitor(&mut self, dt: f64) -> Result<Monitor, Error>;
+    /// The particles of the present time, with the walls if asked for.
+    fn frame(&mut self, walls: bool) -> Result<Frame, Error>;
+    /// Liquid particles in the domain.
+    fn len(&self) -> usize;
+    /// Whether every particle left the domain.
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    /// Step and time.
+    fn at(&self) -> (usize, f64);
+    /// The numbers of the run so far.
+    fn numbers(&mut self) -> Result<Numbers, Error>;
+}
+
+/// What a solver knows of its run.
+#[derive(Debug, Clone)]
+pub struct Numbers {
+    /// Particles that left the domain.
+    pub lost: usize,
+    /// Neighbour lists built.
+    pub lists: usize,
+    /// Speed of sound (m/s).
+    pub sound_speed: f64,
+    /// Mean number of list entries of a particle (the last list).
+    pub neighbours: f64,
+    /// Wall-clock seconds.
+    pub seconds: Timings,
+    /// Where the pair sums ran.
+    pub device: String,
+}
+
+impl<R: PairReal> Stepper for Solver<R> {
+    fn advance(&mut self) -> Result<f64, Error> {
+        Solver::advance(self)
     }
 
-    /// Time (s).
-    pub fn time(&self) -> f64 {
-        self.time
+    fn monitor(&mut self, dt: f64) -> Result<Monitor, Error> {
+        Ok(Solver::monitor(self, dt))
+    }
+
+    fn frame(&mut self, walls: bool) -> Result<Frame, Error> {
+        Ok(Solver::frame(self, walls))
+    }
+
+    fn len(&self) -> usize {
+        self.liquid.x.len()
+    }
+
+    fn at(&self) -> (usize, f64) {
+        (self.step, self.time)
+    }
+
+    fn numbers(&mut self) -> Result<Numbers, Error> {
+        Ok(Numbers {
+            lost: self.lost,
+            lists: self.built,
+            sound_speed: self.c0,
+            neighbours: self.list.len() as f64 / self.liquid.x.len().max(1) as f64,
+            seconds: self.seconds,
+            device: "CPU threads".into(),
+        })
     }
 }
 
@@ -1118,22 +1235,16 @@ pub trait Observer {
 
 /// Runs a case.
 pub fn run(c: &Case, o: &mut dyn Observer) -> Result<Summary, Error> {
-    match c.sph.precision {
-        Precision::F64 => go::<f64>(c, o),
-        Precision::F32 => go::<f32>(c, o),
-    }
-}
-
-fn go<R: PairReal>(c: &Case, o: &mut dyn Observer) -> Result<Summary, Error> {
     let t0 = Instant::now();
     let start = fill::start(c)?;
     let (n, nw, quality) = (start.x.len(), start.walls.len(), start.quality);
-    let mut s = Solver::<R>::new(c, start)?;
-    let first = t0.elapsed().as_secs_f64();
-    s.seconds = Timings {
-        start: first,
-        ..Default::default()
+    let mut s: Box<dyn Stepper> = match (c.run.backend, c.sph.precision) {
+        (Backend::Cpu, Precision::F64) => Box::new(Solver::<f64>::new(c, start)?),
+        (Backend::Cpu, Precision::F32) => Box::new(Solver::<f32>::new(c, start)?),
+        _ => crate::device::create(c, start)?,
     };
+    let first = t0.elapsed().as_secs_f64();
+    let before = s.numbers()?.seconds;
     let end = c.time.end;
     let every = if c.output.monitor_every > 0.0 {
         c.output.monitor_every
@@ -1143,25 +1254,27 @@ fn go<R: PairReal>(c: &Case, o: &mut dyn Observer) -> Result<Summary, Error> {
     let files = c.output.particles_every;
     let (mut rows, mut frames) = (1.0, 1.0);
     let mut work = 0.0;
-    o.monitor(&s.monitor(0.0))?;
-    o.frame(&s.frame(c.output.walls))?;
+    o.monitor(&s.monitor(0.0)?)?;
+    o.frame(&s.frame(c.output.walls)?)?;
     let mut written = 0;
-    while s.time < end {
+    let (mut step, mut time) = (0, 0.0);
+    while time < end {
         let t1 = Instant::now();
         let dt = s.advance()?;
-        work += t1.elapsed().as_secs_f64() / s.liquid.x.len().max(1) as f64;
+        work += t1.elapsed().as_secs_f64() / s.len().max(1) as f64;
+        (step, time) = s.at();
         // outputs at the first step at or after their time: the steps do
         // not depend on the output
-        if s.time >= rows * every || s.time >= end {
-            o.monitor(&s.monitor(dt))?;
-            rows = (s.time / every).floor() + 1.0;
+        if time >= rows * every || time >= end {
+            o.monitor(&s.monitor(dt)?)?;
+            rows = (time / every).floor() + 1.0;
         }
-        if files > 0.0 && s.time >= frames * files {
-            o.frame(&s.frame(c.output.walls))?;
-            written = s.step;
-            frames = (s.time / files).floor() + 1.0;
+        if files > 0.0 && time >= frames * files {
+            o.frame(&s.frame(c.output.walls)?)?;
+            written = step;
+            frames = (time / files).floor() + 1.0;
         }
-        if s.liquid.x.is_empty() {
+        if s.is_empty() {
             return Err(Error::new(
                 codes::DIVERGED,
                 "every particle left the domain",
@@ -1171,20 +1284,27 @@ fn go<R: PairReal>(c: &Case, o: &mut dyn Observer) -> Result<Summary, Error> {
             break;
         }
     }
-    if written != s.step {
-        o.frame(&s.frame(c.output.walls))?;
+    if written != step {
+        o.frame(&s.frame(c.output.walls)?)?;
     }
+    let k = s.numbers()?;
     Ok(Summary {
-        steps: s.step,
-        time: s.time,
+        steps: step,
+        time,
         particles: n,
         wall_particles: nw,
-        lost: s.lost,
-        lists: s.built,
-        sound_speed: s.c0,
+        lost: k.lost,
+        lists: k.lists,
+        sound_speed: k.sound_speed,
         quality,
-        neighbours: s.list.len() as f64 / s.liquid.x.len().max(1) as f64,
-        seconds: s.seconds,
-        particle_steps_per_second: s.step as f64 / work.max(1e-300),
+        neighbours: k.neighbours,
+        device: k.device,
+        seconds: Timings {
+            start: first,
+            lists: k.seconds.lists - before.lists,
+            pairs: k.seconds.pairs - before.pairs,
+            update: k.seconds.update - before.update,
+        },
+        particle_steps_per_second: step as f64 / work.max(1e-300),
     })
 }

@@ -9,11 +9,13 @@
 //!   shapes;
 //! - [`grid`]: the search cells;
 //! - [`solve`]: the time steps on the CPU threads, in f64 or f32;
+//! - [`device`]: the time steps on a GPU;
 //! - [`output`]: the particle files.
 //!
 //! The pair sums are `foehncraft_kernels::sph`, one source for the CPU and
 //! the GPU.
 pub mod case;
+pub mod device;
 pub mod fill;
 pub mod grid;
 pub mod output;
@@ -31,6 +33,8 @@ pub mod codes {
     pub const DIVERGED: &str = "SPH003";
     /// Particles left the domain (warning).
     pub const LOST: &str = "SPH004";
+    /// The GPU of a run is missing or failed.
+    pub const DEVICE: &str = "SPH005";
 }
 
 /// An error with its diagnostic code ([`codes`]).

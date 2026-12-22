@@ -23,6 +23,7 @@
 //! - `chemistry`: the gas-phase chemistry of the cells (`chemistry_react`);
 //! - `motion`: the geometry of a moving mesh (`motion_nodes`,
 //!   `motion_faces`, `motion_cells`, engine stage EN0);
+//! - `sph`: the steps of the particle solver (entries `sph_*`, step 40);
 //! - `bench`: the G1 benchmark backends `hip-reference` (the CUDA C
 //!   reference compiled by HIPRTC) and `hip-rust` (`g1_*`).
 // D202: a named unsafe module (tools/check/unsafe_modules.py);
@@ -43,6 +44,8 @@ pub mod hip;
 pub mod motion;
 #[cfg(feature = "hip")]
 pub mod radiation;
+#[cfg(feature = "hip")]
+pub mod sph;
 #[cfg(feature = "hip")]
 pub mod steam;
 
@@ -82,6 +85,7 @@ pub fn register() {
             driver()?;
             Ok(Box::new(motion::HipMotion::new(setup, ordinal, code)?))
         });
+        foehncraft_sph::device::register_gpu("hip", sph::create);
         foehncraft_bench::backend::register_gpu(&["hip-reference", "hip-rust"], |name, o| {
             driver()?;
             Ok(Box::new(match name {

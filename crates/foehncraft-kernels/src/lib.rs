@@ -128,6 +128,7 @@ pub mod solid_fuel;
 pub mod sorption;
 pub mod species;
 pub mod sph;
+pub mod sph_step;
 pub mod spmv;
 pub mod steam;
 pub mod turb;
