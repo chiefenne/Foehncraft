@@ -201,6 +201,21 @@ pub(crate) struct Frames {
     pub zones: Vec<FrameZone>,
     /// Work field for the Coriolis source.
     pub work: Buf3,
+    /// The density of `flux` and of the weights (two fluids: that of the
+    /// case; [`Flow::refresh_frame_density`] puts the mixture in its place).
+    pub rho: f64,
+    /// Two fluids: `flux` and the weights for the density 1 (host).
+    pub unit: Option<UnitFrames>,
+}
+
+/// The frame fluxes **S**·**V** per face (m³/s) and the cell volumes of each
+/// zone, for a density that changes from step to step (two fluids).
+#[derive(Debug, Clone)]
+pub(crate) struct UnitFrames {
+    pub flux: Vec<f64>,
+    pub volumes: Vec<Vec<f64>>,
+    /// **S**·**V** on the device.
+    pub device: Buf,
 }
 
 /// What [`attach`] reports for the log and the diagnostics.
@@ -516,7 +531,10 @@ pub fn attach(
         conv,
         zones,
         work,
+        rho,
+        unit: None,
     });
+    fl.refresh_frame_density()?;
     if ff.unbalanced_cells > 0 {
         let what = if case.sliding.is_empty() {
             "the solution there is not that of a frozen rotor"
@@ -598,6 +616,8 @@ fn attach_rotating_domain(fl: &mut Flow, case: &FlowCase, spin: [f64; 3]) -> Res
             coriolis: true,
         }],
         work,
+        rho: fl.phys.rho,
+        unit: None,
     });
     let mag = spin.iter().map(|a| a * a).sum::<f64>().sqrt();
     let mut notes = FrameNotes::default();
@@ -634,6 +654,42 @@ impl Flow {
             // the grid mass flux of a deforming mesh (stage MS0)
             None => self.grid.as_deref().and_then(|g| g.flux).map(|(f, _)| f),
         }
+    }
+
+    /// Two fluids by the volume of fluid: the frame flux ρ_f **S**·**V** and
+    /// the weights ρ_c V_c with the mixture of the last advection, so that
+    /// the relative flux of the momentum is the one that moves α.
+    pub(crate) fn refresh_frame_density(&mut self) -> Result<()> {
+        let (Some(fr), Some(v)) = (self.frames.as_mut(), self.vof.as_deref()) else {
+            return Ok(());
+        };
+        let dev = self.dev.as_mut();
+        let u = match fr.unit.as_ref() {
+            Some(u) => u,
+            None => {
+                let unit = |x: Vec<f64>| x.iter().map(|x| x / fr.rho).collect::<Vec<f64>>();
+                let flux = unit(dev.download(fr.flux)?);
+                let volumes = fr
+                    .zones
+                    .iter()
+                    .map(|z| Ok(unit(dev.download(z.weight)?)))
+                    .collect::<Result<_>>()?;
+                let device = dev.alloc(flux.len())?;
+                dev.upload(device, &flux)?;
+                fr.unit.insert(UnitFrames {
+                    flux,
+                    volumes,
+                    device,
+                })
+            }
+        };
+        let m: Vec<f64> = u.flux.iter().zip(&v.rho_face).map(|(f, r)| f * r).collect();
+        dev.upload(fr.flux, &m)?;
+        for (z, volume) in fr.zones.iter().zip(&u.volumes) {
+            let w: Vec<f64> = volume.iter().zip(&v.rho_cell).map(|(v, r)| v * r).collect();
+            dev.upload(z.weight, &w)?;
+        }
+        Ok(())
     }
 
     /// Adds the Coriolis source −ρ V **Ω** × **u** of the rotating cells to

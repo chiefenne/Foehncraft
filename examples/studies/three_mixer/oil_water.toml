@@ -1,0 +1,124 @@
+# Oil and water stirred by three rotors (volume of fluid on sliding meshes,
+# L3 with D185): the vessel of sliding.toml, seen from above, with oil in the
+# half y > 0.01 m and water in the other. Rotor A (three straight blades)
+# turns at +10 rad/s, rotor B (five) at -15 rad/s and rotor C (seven curved
+# blades) at +20 rad/s, from rest. The interface passes the three sliding
+# interfaces, whose faces are made anew in every step.
+#
+#   pip install gmsh
+#   python3 examples/meshes/three_mixer.py
+#   cargo run --release -p foehncraft-cli -- flow examples/studies/three_mixer/oil_water.toml
+#
+# 1200 steps of 0.5 ms.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/three_mixer.msh"
+renumber = "rcm"
+
+[fluid]
+density = 1000.0
+viscosity = 0.02
+
+[vof]
+scheme = "thinc"
+surface_tension = 0.03
+
+[[vof.phase]]
+name = "oil"
+density = 900.0
+viscosity = 0.05
+
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 0.005
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, 0.01, -1.0]
+upper = [1.0, 1.0, 1.0]
+
+[constants]
+speed_a = 10.0            # rad/s
+speed_b = -15.0           # rad/s
+speed_c = 20.0            # rad/s
+xa = -0.12                # m, rotor A axis
+xb = 0.12                 # m, rotor B axis
+yc = -0.03                # m, rotor C axis
+
+[flow]
+convection = true
+
+[time]
+scheme = "bdf1"
+time_step = 0.0005
+steps = 1200
+start_time = 0.0
+
+[[sliding]]
+zone = "rotor_a"
+origin = [-0.12, 0.0, 0.0]
+axis = [0.0, 0.0, 1.0]
+omega = 10.0
+rotor_interface = "a_rotor_interface"
+stator_interface = "a_stator_interface"
+
+[[sliding]]
+zone = "rotor_b"
+origin = [0.12, 0.0, 0.0]
+axis = [0.0, 0.0, 1.0]
+omega = -15.0
+rotor_interface = "b_rotor_interface"
+stator_interface = "b_stator_interface"
+
+[[sliding]]
+zone = "rotor_c"
+origin = [0.0, -0.03, 0.0]
+axis = [0.0, 0.0, 1.0]
+omega = 20.0
+rotor_interface = "c_rotor_interface"
+stator_interface = "c_stator_interface"
+
+[boundary.blades_a]
+type = "wall"
+velocity = ["-speed_a * y", "speed_a * (x - xa)", 0.0]
+
+[boundary.blades_b]
+type = "wall"
+velocity = ["-speed_b * y", "speed_b * (x - xb)", 0.0]
+
+[boundary.blades_c]
+type = "wall"
+velocity = ["-speed_c * (y - yc)", "speed_c * x", 0.0]
+
+[boundary.vessel]
+type = "wall"
+
+[boundary.zmin]
+type = "symmetry"
+
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+extrapolation = false
+outer_iterations = 2
+
+[log]
+columns = ["time.simulated",
+           "rotor.rotor_a.angle", "rotor.rotor_b.angle", "rotor.rotor_c.angle",
+           "rotor.rotor_a.torque", "rotor.rotor_b.torque", "rotor.rotor_c.torque",
+           "rotor.rotor_a.power", "rotor.rotor_b.power", "rotor.rotor_c.power"]
+
+[output]
+vtkhdf = true
+wall_csv = false
+derived = ["vorticity"]
+fields_times = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
+
+[verification]
+require_convergence = false
+

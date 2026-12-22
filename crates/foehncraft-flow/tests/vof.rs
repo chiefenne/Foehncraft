@@ -1663,3 +1663,129 @@ fn dye_diffuses_in_the_water_alone() {
     assert!(worst < 3e-3, "dye is off by {worst}");
     assert!(air < 1e-12, "dye in the air: {air:e}");
 }
+
+/// Water with a drop of a second fluid of density `rho2` in a ring between
+/// two cylinders, all turning like a solid body with 10 rad/s, 0.02 s per
+/// step of 0.001 s; `zones`: how the mesh or its frame turns.
+#[cfg(feature = "hdf5")]
+fn turning_ring(rho2: f64, annulus: &str, zones: &str, solver: &str) -> String {
+    format!(
+        r#"
+case_format = "0.7"
+[mesh.annulus]
+r_inner = 0.05
+r_outer = 0.10
+depth = 0.01
+n_r = 16
+rotor_layers = 8
+{annulus}
+[fluid]
+density = 1000.0
+viscosity = 0.01
+[initial]
+velocity = ["-10 * y", "10 * x", 0.0]
+[vof]
+[[vof.phase]]
+name = "drop"
+density = {rho2}
+viscosity = 0.01
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 0.01
+[[vof.region]]
+shape = "sphere"
+centre = [0.066, 0.0, 0.005]
+radius = 0.012
+{zones}
+[boundary]
+inner = {{ type = "wall", velocity = ["-10 * y", "10 * x", 0.0] }}
+outer = {{ type = "wall", velocity = ["-10 * y", "10 * x", 0.0] }}
+zmin = {{ type = "symmetry" }}
+zmax = {{ type = "symmetry" }}
+[solver]
+algorithm = "piso"
+{solver}
+[solver.pressure]
+tolerance = 1e-11
+[time]
+scheme = "bdf1"
+time_step = 2e-3
+steps = 1
+[output]
+fields_every = 0
+[verification]
+require_convergence = false
+"#
+    )
+}
+
+/// The middle of the cells of phase 1 in the last row of `vof.csv` of the
+/// run `name`: angle and radius.
+#[cfg(feature = "hdf5")]
+fn centre(name: &str) -> [f64; 2] {
+    let (head, rows) = vof_rows(&out(name));
+    let at = |h: &str| head.iter().position(|x| x == h).unwrap();
+    let l = rows.last().unwrap();
+    let mid = |a: &str, b: &str| 0.5 * (l[at(a)] + l[at(b)]);
+    let (x, y) = (mid("x_min", "x_max"), mid("y_min", "y_max"));
+    [y.atan2(x), x.hypot(y)]
+}
+
+/// Solid-body rotation: a drop stays in the cells of a frame that turns with
+/// the fluid, and in those of a rotor that slides along the stator; seen
+/// from a rotor of another speed it goes round with the fluid.
+#[cfg(feature = "hdf5")]
+#[test]
+fn drop_goes_round_with_rotating_zones() {
+    const ONE: &str = "n_theta = 64";
+    const TWO: &str = "n_theta = 64\nn_theta_stator = 80";
+    const IMPLICIT: &str = "extrapolation = false\nouter_iterations = 3";
+    let frame =
+        |w: f64, zone: &str| format!("[[mrf]]\n{zone}axis = [0.0, 0.0, 1.0]\nomega = {w:?}\n");
+    let slide = |w: f64| {
+        format!(
+            "[[sliding]]\nzone = \"rotor\"\naxis = [0.0, 0.0, 1.0]\nomega = {w:?}\n\
+             rotor_interface = \"rotor_interface\"\nstator_interface = \"stator_interface\"\n"
+        )
+    };
+    let steps = 100;
+    let mut r = Vec::new();
+    for (name, text) in [
+        ("ring_still", turning_ring(1000.0, ONE, "", "")),
+        (
+            "ring_frame",
+            turning_ring(1000.0, ONE, &frame(10.0, ""), ""),
+        ),
+        (
+            "ring_slide",
+            turning_ring(1000.0, TWO, &slide(10.0), IMPLICIT),
+        ),
+        (
+            "ring_slide_slow",
+            turning_ring(1000.0, TWO, &slide(4.0), IMPLICIT),
+        ),
+        (
+            "ring_light",
+            turning_ring(900.0, TWO, &slide(4.0), IMPLICIT),
+        ),
+        ("ring_light_still", turning_ring(900.0, ONE, "", "")),
+    ] {
+        let mut c = FlowCase::from_toml(&text, &cases()).unwrap();
+        c.time.as_mut().unwrap().steps = Some(steps);
+        run(&c, name, &out(name), |_| {}).unwrap();
+        let ([angle, radius], (volume, clipped)) = (centre(name), volume_account(name));
+        eprintln!("{name}: angle {angle:.3}, radius {radius:.4} m, volume {volume:.1e}");
+        // with the frame the drop stands still in the rotating coordinates
+        let want = if name == "ring_frame" { 0.0 } else { 2.0 };
+        assert!((angle - want).abs() < 0.06, "{name}: angle {angle}");
+        assert!(
+            volume.abs() < 1e-10 && clipped < 1e-8,
+            "{name}: volume {volume:e}"
+        );
+        r.push(radius);
+        assert!((0.055..0.071).contains(&radius), "{name}: radius {radius}");
+    }
+    // the light drop moves to the axis, on the turning mesh as on the still one
+    assert!(r[0] - r[5] > 3e-3 && (r[4] - r[5]).abs() < 3e-3, "{r:?}");
+}
