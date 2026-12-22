@@ -837,9 +837,11 @@ order of their measured time and bytes:
   (this time was in no row of the run-time table). Among equally near
   faces it takes the same one as before.
 
-The results do not change by a bit. What a GPU gains is **not measured
-yet**: the numbers here are from the CPU, whose book counts the copies a
-GPU run would make.
+The results do not change by a bit, on the CPU and on the GPU. On an RTX
+2080 the heat pipe takes 23 % less time per cell and iteration to
+convergence (2112 to 1633 ns), and the whole run 95 instead of 133 s; the
+target of 1300 ns is not met. The chart and the first rows of the table
+are from the CPU, whose book counts the copies of a GPU run.
 
 | | |
 |---|---|
@@ -850,7 +852,10 @@ GPU run would make.
 | Test | `host_transfers.rs::heat_pipe_loops_stay_on_the_device` (`heat_pipe_flat_3d`, cell fields per iteration): porous 21.0 → 0.0, coupled 21.5 → 14.0, conduction 27.3 → 14.5, conjugate 42.2 → 12.2 |
 | Still copied | the properties of the energy equation (28 MB per iteration, `scalar.rs`), the reduction multigrid of the momentum on a new matrix |
 | Ranks | the old path (whole fields) |
-| Target of D498 | 1300 ns per cell and iteration on an RTX 2080; waits for the GPU run |
+| GPU run | RTX 2080 (gryz01), main 7e0f9fe → c9125b3, 2026-12-22, `--gpu`, all 18 steps passed. 60 iterations: 2509 → 2015 ns per cell and iteration, whole run 68 → 19 s. To convergence: 2112 → 1633 ns, whole run 133 → 95 s, 405 → 405 outer iterations, R_th 0.6889 K/W with both. Copies per iteration 93 → 41, 139 → 49 MB (converged). Files of the 60 iterations bit for bit the same, on the CPU and on the GPU |
+| Outside the iterations | whole run less the time per cell and iteration: 49 → 4 s in the first pair, 24 → 11 s in the converged pair. The search for the wick surface is one part of it; the rest was not split, and the first run of a build may also pay for the driver's kernel compilation, so the converged pair is the fairer one |
+| CPU of the same machine | 60 iterations: 11,475 → 10,991 ns per cell and iteration, whole run 104 → 89 s (16 threads) |
+| Target of D498 | 1300 ns per cell and iteration on an RTX 2080: not met (1633 to convergence, 2015 over the first 60 iterations) |
 | Check | `python3 tools/check/gpu_heat_pipe_loops.py` (`--gpu` with an NVIDIA GPU), [recipe 464](../recipes/gpu.md#gpu-heat-pipe-loops-check) |
 | Chart | `python3 tools/bench/heat_pipe_loops_chart.py` |
 
