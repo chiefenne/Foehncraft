@@ -141,7 +141,7 @@ def main(argv) -> int:
         print("\n".join(hits))
         print("R10: atomics in the kernel sources (above)", file=sys.stderr)
         fail = True
-    hits = grep(F32, src, lambda f, line: f.name in ("amg.rs", "sph.rs") or F32_OK.search(line))
+    hits = grep(F32, src, lambda f, line: f.name in ("amg.rs", "sph.rs", "sph_step.rs") or F32_OK.search(line))
     if hits:
         print("\n".join(hits))
         print("R10: f32 outside the multigrid and particle kernels (above)", file=sys.stderr)

@@ -72,6 +72,19 @@ particles; half the spacing costs 8 times the time in 2D and 16 times in
 3D. A run that stops with `SPH003` met a speed above the expected one:
 raise `max_speed` (the step shrinks with it).
 
+On a GPU: build with `--features cuda` (or `hip`) and the kernels with
+`python3 gpu/ptx-kernels/build.py` (`--amd`), then add to the case:
+
+```toml
+[run]
+backend = "cuda"
+```
+
+`python3 tools/check/sph_gpu.py` builds both and compares the GPU with the
+CPU, with a table of the speeds. Without a GPU of your own, open
+[`tools/notebooks/sph_gpu_colab.ipynb` in Google Colab](https://colab.research.google.com/github/chiefenne/Foehncraft/blob/main/tools/notebooks/sph_gpu_colab.ipynb),
+choose a T4 runtime and run all cells.
+
 Check everything on this machine with one command:
 
 ```sh

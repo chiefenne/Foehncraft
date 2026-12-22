@@ -428,6 +428,7 @@ dependencies = [
  "foehncraft-kernels",
  "foehncraft-mesh",
  "foehncraft-radiation",
+ "foehncraft-sph",
  "rayon",
 ]
 
@@ -487,6 +488,7 @@ dependencies = [
  "foehncraft-fv",
  "foehncraft-kernels",
  "foehncraft-radiation",
+ "foehncraft-sph",
  "libloading 0.9.1",
 ]
 

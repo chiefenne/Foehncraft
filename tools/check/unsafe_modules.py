@@ -40,6 +40,8 @@ ALLOWED = {
     "crates/foehncraft-bench/src/matrix.rs": "tests of the CSR and SELL-C row kernels",
     "crates/foehncraft-fv/src/amg/csr.rs": "test of the SELL-C row kernel",
     "crates/foehncraft-flow/src/device/cpu.rs": "host executor: device arrays, launches",
+    # (owner's go 2026-12-22)
+    "crates/foehncraft-sph/src/device/cpu.rs": "particle solver: the GPU kernels on the CPU, for tests",
     # foreign function interface
     "crates/foehncraft-fv/src/hypre.rs": "C interface of the hypre shim",
     # tests that call the kernel bodies one face or cell at a time

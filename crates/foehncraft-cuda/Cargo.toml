@@ -20,6 +20,7 @@ foehncraft-kernels.workspace = true
 foehncraft-radiation.workspace = true
 foehncraft-fv.workspace = true
 foehncraft-flow.workspace = true
+foehncraft-sph.workspace = true
 foehncraft-bench.workspace = true
 anyhow = "1"
 cudarc = { workspace = true, optional = true, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12000"] }

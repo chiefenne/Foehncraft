@@ -163,8 +163,70 @@ pub struct View<'a, R> {
     pub ptr: &'a [u32],
     /// Packed neighbours.
     pub list: &'a [u32],
-    /// Vector from the centre of the own cell to that of cell code c.
-    pub shift: &'a [[R; 4]; 27],
+    /// Vector from the centre of the own cell to that of cell code c, for
+    /// the vector form; the plain form computes it from `size`.
+    pub shift: &'a [[R; 4]],
+    /// Size of a search cell.
+    pub size: R,
+    /// 0: the lists lie one after the other, as `ptr` says. n: list i is
+    /// the entries i, i + n, i + 2n, … (the GPU, whose threads then read
+    /// neighbours in memory together), and `ptr[2i]` counts its liquid,
+    /// `ptr[2i+1]` all its entries.
+    pub stride: usize,
+}
+
+/// Where the list of a particle lies.
+#[derive(Clone, Copy)]
+struct Row {
+    first: usize,
+    liquid: usize,
+    all: usize,
+    step: usize,
+}
+
+/// Vector from the centre of a cell of `size` to that of cell code `c`: a
+/// table would go to the slow local memory of a GPU thread.
+#[inline(always)]
+pub fn cell_shift<R: Real>(c: u32, size: R) -> [R; 4] {
+    let y = c / 3;
+    let z = y / 3;
+    let of = |o: u32| match o {
+        0 => -size,
+        1 => R::ZERO,
+        _ => size,
+    };
+    [of(c - 3 * y), of(y - 3 * z), of(z), R::ZERO]
+}
+
+impl<R: Real> View<'_, R> {
+    #[inline(always)]
+    fn shift<const LANED: bool>(&self, c: usize) -> [R; 4] {
+        if LANED {
+            self.shift[c]
+        } else {
+            cell_shift(c as u32, self.size)
+        }
+    }
+
+    #[inline(always)]
+    fn row(&self, i: usize) -> Row {
+        if self.stride == 0 {
+            let first = self.ptr[2 * i] as usize;
+            Row {
+                first,
+                liquid: self.ptr[2 * i + 1] as usize - first,
+                all: self.ptr[2 * i + 2] as usize - first,
+                step: 1,
+            }
+        } else {
+            Row {
+                first: i,
+                liquid: self.ptr[2 * i] as usize,
+                all: self.ptr[2 * i + 1] as usize,
+                step: self.stride,
+            }
+        }
+    }
 }
 
 #[inline(always)]
@@ -276,12 +338,13 @@ fn clump<R: Real>(p: &Params<R>, f: R) -> R {
 /// in the order of the list. `LANED` collects the pairs inside the kernel
 /// in chunks of [`LANES`]: the loop of a chunk has no branch and turns into
 /// vector instructions, and each lane has its own sum (the same bits on
-/// every CPU, not those of the plain loop).
+/// every CPU, not those of the plain loop); its lists lie one after the
+/// other.
 #[inline(always)]
 fn over_liquid<R: PairReal, const N: usize, const LANED: bool>(
     i: usize,
     s: &View<'_, R>,
-    list: &[u32],
+    row: Row,
     support2: R,
     share: impl Fn([R; 3], [R; 3], R, R) -> [R; N],
 ) -> [R; N] {
@@ -290,7 +353,7 @@ fn over_liquid<R: PairReal, const N: usize, const LANED: bool>(
     let gather = |e: u32| {
         let (j, c) = unpack(e);
         let (xj, vj) = (s.x[j], s.v[j]);
-        let (d, _) = pair(xi, xj, s.shift[c]);
+        let (d, _) = pair(xi, xj, s.shift::<LANED>(c));
         (
             d,
             [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]],
@@ -299,8 +362,8 @@ fn over_liquid<R: PairReal, const N: usize, const LANED: bool>(
         )
     };
     if !LANED {
-        for &e in list {
-            let (d, dv, pj, volume) = gather(e);
+        for k in 0..row.liquid {
+            let (d, dv, pj, volume) = gather(s.list[row.first + k * row.step]);
             let a = share(d, dv, pj, volume);
             for m in 0..N {
                 out[m] += a[m];
@@ -333,7 +396,7 @@ fn over_liquid<R: PairReal, const N: usize, const LANED: bool>(
             }
         }
     };
-    for &e in list {
+    for &e in &s.list[row.first..row.first + row.liquid] {
         let (d, dv, pj, volume) = gather(e);
         // written in any case, kept (l moves on) only inside the kernel
         let at = l & (LANES - 1);
@@ -389,19 +452,14 @@ pub fn momentum<R: PairReal, const RIEMANN: bool, const LANED: bool>(
         visc: p.shear / rho,
         drift,
     };
-    let (b0, b1, b2) = (
-        s.ptr[2 * i] as usize,
-        s.ptr[2 * i + 1] as usize,
-        s.ptr[2 * i + 2] as usize,
-    );
-    let mut a =
-        over_liquid::<R, 3, LANED>(i, s, &s.list[b0..b1], p.support2, |d, dv, pj, volume| {
-            liquid_force::<R, RIEMANN>(p, &own, d, dv, pj, volume)
-        });
-    for &e in &s.list[b1..b2] {
-        let (j, c) = unpack(e);
+    let row = s.row(i);
+    let mut a = over_liquid::<R, 3, LANED>(i, s, row, p.support2, |d, dv, pj, volume| {
+        liquid_force::<R, RIEMANN>(p, &own, d, dv, pj, volume)
+    });
+    for k in row.liquid..row.all {
+        let (j, c) = unpack(s.list[row.first + k * row.step]);
         let xj = s.wx[j];
-        let (d, r2) = pair(xi, xj, s.shift[c]);
+        let (d, r2) = pair(xi, xj, s.shift::<LANED>(c));
         if r2 >= p.support2 {
             continue;
         }
@@ -473,20 +531,16 @@ pub fn density<R: PairReal, const RIEMANN: bool, const SHIFT: bool, const LANED:
 ) -> DensitySums<R> {
     let two = R::from_f64(2.0);
     let (xi, vi) = (s.x[i], s.v[i]);
-    let (b0, b1, b2) = (
-        s.ptr[2 * i] as usize,
-        s.ptr[2 * i + 1] as usize,
-        s.ptr[2 * i + 2] as usize,
-    );
+    let row = s.row(i);
     let [mut div, diff, mut div_r, d0, d1, d2] =
-        over_liquid::<R, 6, LANED>(i, s, &s.list[b0..b1], p.support2, |d, dv, pj, volume| {
+        over_liquid::<R, 6, LANED>(i, s, row, p.support2, |d, dv, pj, volume| {
             liquid_density::<R, RIEMANN, SHIFT>(p, xi[3], d, dv, pj, volume)
         });
     let mut drift = [d0, d1, d2];
-    for &e in &s.list[b1..b2] {
-        let (j, c) = unpack(e);
+    for k in row.liquid..row.all {
+        let (j, c) = unpack(s.list[row.first + k * row.step]);
         let xj = s.wx[j];
-        let (d, r2) = pair(xi, xj, s.shift[c]);
+        let (d, r2) = pair(xi, xj, s.shift::<LANED>(c));
         if r2 >= p.support2 {
             continue;
         }
@@ -579,6 +633,8 @@ mod tests {
             ptr: &ptr,
             list: &list,
             shift: &[[0.0; 4]; 27],
+            size: 0.0,
+            stride: 0,
         };
         let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-11 * (1.0 + a.abs()), "{a} {b}");
         let d = [0.1, 0.2, -0.3];

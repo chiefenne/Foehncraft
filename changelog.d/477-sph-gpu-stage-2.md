@@ -1,0 +1,1 @@
+- **Liquids as particles on a GPU.** `[run] backend = "cuda"` or `"hip"` runs `sph.run` with all particles in the GPU memory, from the cells to the wall loads; one kernel source for the CPU, NVIDIA and AMD, checked on CPU threads against the CPU solver. `tools/check/sph_gpu.py` and a Colab notebook compare a GPU with the CPU and print the speeds (step 40 stage S2).

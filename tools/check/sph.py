@@ -114,7 +114,7 @@ def main():
         return 1
     step("formatting", ["cargo", "fmt", "--all", "--check"], exit_ok("cargo fmt clean"))
     step("kernel tests", [*CARGO, "-p", "foehncraft-kernels", "--lib", "--", "sph::"], tests(3))
-    step("solver tests", [*CARGO, "-p", "foehncraft-sph", "--test", "sph"], tests(5))
+    step("solver tests", [*CARGO, "-p", "foehncraft-sph", "--test", "sph"], tests(6))
     step("kernel rules", [sys.executable, "tools/check/kernels.py"], exit_ok("R10 holds"))
     case("water_column")
     case("rotating_cylinders", energy_falls=False)

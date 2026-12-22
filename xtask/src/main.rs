@@ -98,6 +98,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "foehncraft-flow",
             "foehncraft-bench",
             "foehncraft-radiation",
+            // the particle solver on a GPU (step 40, S2)
+            "foehncraft-sph",
         ],
     ),
     (
@@ -109,6 +111,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "foehncraft-flow",
             "foehncraft-bench",
             "foehncraft-radiation",
+            // the particle solver on a GPU (step 40, S2)
+            "foehncraft-sph",
         ],
     ),
     (

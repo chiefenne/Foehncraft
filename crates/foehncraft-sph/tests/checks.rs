@@ -1,5 +1,5 @@
 use foehncraft_sph::Error;
-use foehncraft_sph::case::Case;
+use foehncraft_sph::case::{Backend, Case, Precision, StabilisationSpec};
 use foehncraft_sph::fill;
 use foehncraft_sph::solve::{Frame, Monitor, Observer, Summary, run};
 use std::path::Path;
@@ -185,4 +185,72 @@ fn results_do_not_depend_on_the_threads() {
     assert_eq!(a.0.x, b.0.x);
     assert_eq!(a.0.v, b.0.v);
     assert_eq!(a.1, b.1);
+}
+
+/// The GPU kernels, run on the CPU threads, give the run of the CPU solver:
+/// the same order of the particles after many lists and the same numbers to
+/// rounding. The drum has walls that turn and are sorted again, the 3D case
+/// lists in three dimensions, the water column the other stabilisation.
+#[test]
+fn gpu_kernels_agree_with_the_cpu_solver() {
+    for (file, end, spacing) in [
+        ("drum_with_bars.toml", 0.05, None),
+        ("column_on_block.toml", 0.1, Some(0.05)),
+        ("water_column.toml", 0.15, Some(0.004)),
+    ] {
+        let mut c = case(file, &[]);
+        c.time.end = end;
+        if let Some(dx) = spacing {
+            c.sph.spacing = dx;
+        }
+        if file.starts_with("water") {
+            c.sph.stabilisation = StabilisationSpec::Delta;
+        }
+        c.sph.precision = Precision::F64;
+        c.output.particles_every = 0.0;
+        let (a, sa) = go(&c);
+        c.run.backend = Backend::CpuKernels;
+        let (b, sb) = go(&c);
+        assert_eq!(
+            (sa.steps, sa.lists, sa.lost),
+            (sb.steps, sb.lists, sb.lost),
+            "{file}"
+        );
+        assert!(sa.lists > 5, "{file}: {} lists", sa.lists);
+        assert!((sa.neighbours - sb.neighbours).abs() < 1e-9, "{file}");
+        let (fa, fb) = (a.last.unwrap(), b.last.unwrap());
+        assert_eq!(fa.id, fb.id, "{file}: another order");
+        assert_eq!(fa.surface, fb.surface, "{file}");
+        assert_eq!(fa.wall, fb.wall, "{file}");
+        let mut far = 0.0_f64;
+        for (p, q) in fa.x.iter().zip(&fb.x) {
+            (0..3).for_each(|d| far = far.max((p[d] - q[d]).abs()));
+        }
+        assert!(
+            far < 1e-7 * c.sph.spacing,
+            "{file}: positions differ by {far:e}"
+        );
+        let (ma, mb) = (a.rows.last().unwrap(), b.rows.last().unwrap());
+        assert!(
+            (ma.kinetic - mb.kinetic).abs() < 1e-8 * (ma.kinetic + 1e-9),
+            "{file}"
+        );
+        for (p, q) in ma.loads.iter().zip(&mb.loads) {
+            let size = p
+                .force
+                .iter()
+                .chain(&p.torque)
+                .fold(1e-6, |m: f64, v| m.max(v.abs()));
+            for d in 0..3 {
+                assert!(
+                    (p.force[d] - q.force[d]).abs() < 1e-7 * size,
+                    "{file}: {p:?} {q:?}"
+                );
+                assert!(
+                    (p.torque[d] - q.torque[d]).abs() < 1e-7 * size,
+                    "{file}: {p:?} {q:?}"
+                );
+            }
+        }
+    }
 }

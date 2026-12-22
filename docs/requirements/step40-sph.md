@@ -39,7 +39,7 @@ acceleration and one for the density rate in each step.
   is the other choice), on offsets from the centre of the search cell; the
   positions, velocities and densities stay in 64 bits. The still water, the
   cylinders and the dam break agree in both. Rule R10 (no `f32` in kernels)
-  has an exception for `sph.rs`.
+  has an exception for `sph.rs` and `sph_step.rs`.
 - **D503** Particle start: the packing on the signed distance is the state
   of the art of the SPH field, and the blue-noise sampling of computer
   graphics (Jiang et al. 2015) relaxes the same kernel sum. No outside code
@@ -48,6 +48,12 @@ acceleration and one for the density rate in each step.
   (format `foehncraft.particles` 1) listed in `series.json` under
   `particles`; MurmelCraft reads them.
 - **D505** The same bits for any number of threads and any output schedule.
+- **D506** On a GPU all particles stay on the device. The cells sort their
+  particles themselves: between two lists a particle moves by less than a
+  cell, so each cell finds its new ones in the 27 old cells around it, in
+  the order of a stable sort, without atomics (R10). The lists of
+  neighbouring particles lie interleaved in memory. Every step reads back
+  the largest speed, acceleration and way of blocks of 256 particles.
 
 ## Stages
 
@@ -89,3 +95,12 @@ No stage has a time estimate yet; S5 is the least certain.
   pressure comparison of the 3D column.
 - Half the time of the 3D column went into the neighbour lists. Cells out
   of reach are now skipped and the buffers kept.
+
+## Findings of S2
+
+- A table of the 27 cell offsets in the arguments put 808 bytes per GPU
+  thread into the slow local memory; the kernels now compute the offsets,
+  with the same bits.
+- The GPU kernels sum plainly in the order of the lists, the CPU solver in
+  vector lanes: over some hundred steps the positions differ by rounding
+  only (1e-9 of the spacing in 64 bits).
