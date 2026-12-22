@@ -537,6 +537,8 @@ pub fn density<R: PairReal, const RIEMANN: bool, const SHIFT: bool, const LANED:
             liquid_density::<R, RIEMANN, SHIFT>(p, xi[3], d, dv, pj, volume)
         });
     let mut drift = [d0, d1, d2];
+    // the share of walls that the liquid leaves
+    let mut open = R::ZERO;
     for k in row.liquid..row.all {
         let (j, c) = unpack(s.list[row.first + k * row.step]);
         let xj = s.wx[j];
@@ -549,7 +551,13 @@ pub fn density<R: PairReal, const RIEMANN: bool, const SHIFT: bool, const LANED:
         let nn = [n[0], n[1], n[2]];
         let dv = [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]];
         // only the motion along the normal of the wall compresses
-        div += -two * gw * dot(dv, nn) * dot(nn, d);
+        let away = dot(dv, nn);
+        let part = -two * gw * away * dot(nn, d);
+        if away > R::ZERO {
+            open += part;
+        } else {
+            div += part;
+        }
         div_r += gw * r2;
         if SHIFT {
             let t = -gw * clump(p, f);
@@ -560,8 +568,14 @@ pub fn density<R: PairReal, const RIEMANN: bool, const SHIFT: bool, const LANED:
     }
     // the pressure jump over ρ₀ c₀ (Riemann), over c₀² times c₀ (delta):
     // the same factor for ρ_i ≈ ρ₀
+    let rest = div + diff / (p.rho0 * p.c0);
+    // a wall does not hold liquid under tension that leaves it, a gap opens:
+    // its share takes away the pressure within the time h/c₀, but does not
+    // pull below zero
+    let above = xi[3].max_of(R::ZERO) / (p.rho0 * p.c0) * two * p.inv_support;
+    let open = open.max_of(-above - rest.max_of(R::ZERO));
     DensitySums {
-        rate: rho * (div + diff / (p.rho0 * p.c0)),
+        rate: rho * (rest + open),
         div_r,
         drift,
     }
