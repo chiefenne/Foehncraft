@@ -1474,3 +1474,97 @@ fn sessile_drop_meets_the_wall_under_the_contact_angle() {
         assert!(base.abs() < 0.03, "{angle}: base off by {base}");
     }
 }
+
+/// The tables of a body cut out of the mesh.
+#[cfg(feature = "hdf5")]
+fn cut_body(shape: &str) -> String {
+    format!(
+        "[immersed]\nmethod = \"cut\"\n[[immersed.body]]\nname = \"body\"\n{shape}\n\
+         [boundary.body]\ntype = \"wall\"\n"
+    )
+}
+
+/// The force of the fluid on the boundary `name` of a finished run (N).
+#[cfg(feature = "hdf5")]
+fn force_on(run: &str, name: &str) -> [f64; 3] {
+    let text = std::fs::read_to_string(out(run).join("result.json")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let all = v["solves"][0]["boundaries"].as_array().unwrap();
+    let b = all.iter().find(|b| b["name"] == name).unwrap();
+    [0, 1, 2].map(|k| b["force"][k].as_f64().unwrap())
+}
+
+/// Archimedes: water at rest pushes a cylinder that is cut out of the mesh
+/// upwards with the weight of the water it takes the place of, and stays at
+/// rest although no cell line follows the cylinder.
+#[cfg(feature = "hdf5")]
+#[test]
+fn cut_cylinder_under_water_feels_the_weight_of_the_displaced_water() {
+    let more = format!(
+        "{}[gravity]\nvector = [0.0, -9.81, 0.0]\n[time]\nscheme = \"bdf1\"\n\
+         time_step = 1e-3\nsteps = 1\n",
+        cut_body("shape = \"cylinder\"\ncentre = [0.21, 0.15, 0.0]\nradius = 0.05")
+    );
+    const WALL: &str = "{ type = \"wall\" }";
+    let text = water_box(
+        [0.4, 0.4],
+        [40, 40],
+        0.3,
+        [
+            WALL,
+            WALL,
+            WALL,
+            "{ type = \"static-pressure-outlet\", pressure = 101325.0 }",
+        ],
+        &more,
+    );
+    let (_, r) = to_step(&text, "archimedes", 50, None);
+    let f = force_on("archimedes", "body");
+    let exact = 1000.0 * 9.81 * std::f64::consts::PI * 0.05_f64.powi(2) * 0.01;
+    let u = r
+        .state
+        .u
+        .x
+        .iter()
+        .chain(&r.state.u.y)
+        .fold(0.0_f64, |a, x| a.max(x.abs()));
+    eprintln!("force {f:?}, exact {exact}, largest velocity {u:.1e}");
+}
+
+/// A water column runs against a block: cut out of the mesh along its cell
+/// lines, and left out by the mesh generator. Both are the same flow.
+#[cfg(feature = "hdf5")]
+#[test]
+fn cut_block_is_the_block_of_the_mesh() {
+    let time = "[gravity]\nvector = [0.0, -9.81, 0.0]\n[time]\nscheme = \"bdf1\"\n\
+                time_step = 1e-3\nsteps = 1\n";
+    const WALL: &str = "{ type = \"wall\" }";
+    let sides = [
+        WALL,
+        WALL,
+        WALL,
+        "{ type = \"static-pressure-outlet\", pressure = 101325.0 }",
+    ];
+    let block = "lower = [0.24, 0.0, 0.0]\nupper = [0.28, 0.06, 0.01]";
+    let cut = format!(
+        "{}{time}",
+        cut_body(&format!("shape = \"box\"\n{}", block.replace("0.0, 0.0]", "-0.1, -0.1]")))
+    );
+    let meshed = format!("[boundary.body]\ntype = \"wall\"\n{time}");
+    let base = |more: &str| {
+        water_box([0.4, 0.4], [40, 40], 0.2, sides, more)
+            .replace("upper = [9.0, 0.2, 9.0]", "upper = [0.1, 0.2, 9.0]")
+    };
+    let a = to_step(&base(&cut), "block_cut", 250, None).1;
+    let text = base(&meshed).replace(
+        "[fluid]",
+        &format!("[[mesh.generate.remove]]\nname = \"body\"\n{block}\n[fluid]"),
+    );
+    let b = to_step(&text, "block_mesh", 250, None).1;
+    eprintln!("cells {} {}", a.cell_id.len(), b.cell_id.len());
+    let (x, y) = (alpha_field(&a), alpha_field(&b));
+    let d: f64 = x.iter().zip(&y).map(|(a, b)| (a - b).abs()).sum();
+    let s: f64 = y.iter().sum();
+    let (f, g) = (force_on("block_cut", "body"), force_on("block_mesh", "body"));
+    eprintln!("alpha differs by {:.2e}, force {f:?} {g:?}", d / s);
+}

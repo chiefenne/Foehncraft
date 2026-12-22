@@ -581,8 +581,9 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     if crate::spray::parcels(case) {
         no.push("sprays");
     }
-    if !case.immersed.is_empty() {
-        no.push("immersed bodies");
+    // (cut bodies are ordinary walls of an ordinary mesh)
+    if !case.immersed.is_empty() && !case.immersed.is_cut() {
+        no.push("penalised immersed bodies (use [immersed] method = \"cut\")");
     }
     if case.solver.algorithm == Some(crate::simplec::Algorithm::Coupled) {
         no.push("the coupled algorithm (PISO and SIMPLEC only)");
