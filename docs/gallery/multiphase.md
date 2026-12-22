@@ -567,13 +567,13 @@ python3 -m tools.plot.vof_rayleigh_taylor docs/figures/gallery output/vof_raylei
 <a id="vof-ranks"></a>
 ## NNN. A water column collapses in the corner of a tank, in 3D on four ranks
 
-<img src="../figures/gallery/vof_dam_break_3d.png" alt="IMGALT" width="800" height="600">
+<img src="../figures/gallery/vof_dam_break_3d.png" alt="The water surface in a tank at four times, coloured by the mean speed of the water. At 0.10 s the column in the rear left corner still stands and its foot runs out. At 0.25 s a tongue of 2.5 m/s has reached the front wall and spreads over half of the floor. At 0.40 s the water has climbed the front wall and only the front right corner is dry. At 0.65 s the waves of the two walls meet in the front right corner and splash up, and the water in the rear left corner is at rest." width="800" height="615">
 
 `vof_dam_break_3d.toml` puts a column of water, 0.25 m long, 0.36 m high and 0.22 m wide, in the corner of a closed tank of air of 0.9 × 0.48 × 0.6 m. Nothing is symmetric: the water reaches the front wall before the far end, and the two waves meet in the opposite corner. The mesh has 76,800 cells, and the four ranks each hold a part of the tank.
 
 What the run gives:
 - **The same files on any number of ranks:** the fields, `vof.csv`, `history.csv` and `restart.h5` are byte for byte those of one rank. That needs every sum over the cells to be exact, and the neighbours of a cell to come in the order of the whole mesh.
-- **Conservation:** VOLUME
+- **Conservation:** the volume of the water, 0.0198 m³, changes by 6·10⁻¹⁴ relative over the 700 steps.
 
 The tests in `run_ranks.rs` compare whole output folders of 1, 2 and 4 ranks: a drop in a dam break, plumes that cross a periodic pair and a cut at once, an evaporating layer, a run stopped on 4 ranks and continued on 2 and 3, and a cavity with Boussinesq buoyancy.
 

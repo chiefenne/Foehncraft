@@ -41,7 +41,7 @@ def boxes(path):
 
 
 def surface(centre, points, data):
-    """The height of the water and its largest speed on the (x, z) lattice."""
+    """The height of the water and its mean speed on the (x, z) lattice."""
     axes, index = zip(*(np.unique(centre[:, i].round(9), return_inverse=True) for i in range(3)), strict=True)
     n = [len(a) for a in axes]
     alpha = np.zeros(n)
@@ -49,8 +49,9 @@ def surface(centre, points, data):
     alpha[index] = data["volume_fraction"]
     speed[index] = np.linalg.norm(data["velocity"], axis=1)
     h = np.ptp(points[:, 1]) / n[1]
-    wet = np.where(alpha > 0.5, speed, 0.0)
-    return axes[0], axes[2], alpha.sum(axis=1) * h, wet.max(axis=1)
+    water = alpha.sum(axis=1)
+    mean = (alpha * speed).sum(axis=1) / np.maximum(water, 1e-12)
+    return axes[0], axes[2], water * h, mean
 
 
 def plot(out, run):
@@ -68,7 +69,8 @@ def plot(out, run):
         xx, zz = np.meshgrid(x, z, indexing="ij")
         colours = cmap(norm(speed))
         colours[height < 1e-3] = (0.88, 0.88, 0.88, 1.0)  # the dry floor
-        ax.plot_surface(xx, zz, height, facecolors=colours, rstride=1, cstride=1, linewidth=0, shade=True)
+        ax.plot_surface(xx, zz, height, facecolors=colours, rstride=1, cstride=1, shade=False,
+                        edgecolor=(0.0, 0.0, 0.0, 0.25), linewidth=0.25)
         lo, hi = points.min(axis=0), points.max(axis=0)
         ax.set_xlim(lo[0], hi[0])
         ax.set_ylim(hi[2], lo[2])
@@ -82,7 +84,7 @@ def plot(out, run):
     fig.subplots_adjust(left=0.01, right=0.89, bottom=0.03, top=0.93, wspace=0.05, hspace=0.05)
     bar = fig.add_axes((0.92, 0.25, 0.015, 0.5))
     scale = plt.cm.ScalarMappable(norm, cmap)
-    fig.colorbar(scale, cax=bar, label="largest speed of the water in the column (m/s)", extend="max")
+    fig.colorbar(scale, cax=bar, label="mean speed of the water in the column (m/s)", extend="max")
     fig.suptitle("A water column collapses in the corner of a tank (3D, four ranks)", fontsize=14)
     fig.savefig(os.path.join(out, "vof_dam_break_3d.png"), dpi=100)
     plt.close(fig)

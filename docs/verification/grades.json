@@ -2703,7 +2703,7 @@
     "without radiation the exit gas is far too hot (1512 °C); with radiation see radiation.reacting_furnace (BFB-3, 1072 °C)",
     "2D slice with opposed slots; the heat release swings ±2 % between iterations about a steady mean (steady RANS of a swinging plume)",
     "the bed is preset (temperature, burnt fractions); no measured furnace data (D468: plant data stay internal)",
-    "not on ranks (chemistry and gravity refused)"
+    "not on ranks (chemistry refused)"
    ],
    "range": {}
   },
@@ -2723,7 +2723,7 @@
     "conserve scales all absorbed powers by one factor (within 1 ± 0.01 here); the walls whose heat flow is not fixed by a temperature count at their call temperature in the scale; off by default",
     "the EDC reference is not part of the check (52 min for 3000 iterations) and not steady: with conserve its exit temperature wanders between 1010 and 1068 °C over about 1000 iterations, its fine-structure reactor fails in 25 to 76 of 3840 cells per renewal (CHM004), and at iteration 3000 the energy equation takes 6.55 MW from the reactions against the 6.93 MW of the last renewal (0.3 % apart after 2000 iterations; cause not found yet)",
     "no soot, no particle radiation; grey walls; bed a black opening at a preset temperature",
-    "not on ranks (chemistry, gravity and radiation refused)"
+    "not on ranks (chemistry and radiation refused)"
    ],
    "range": {}
   },
@@ -2862,7 +2862,7 @@
     "gaps written"
    ],
    "gaps": [
-    "not on ranks yet (refused with an error): zeta-f and elliptic blending, curvature correction and QCR, the MLP limiter and quadratic gradients, gravity, solid regions, schedules and level sweeps (restarts: parallel.restart-ranks; MRF zones and sliding meshes: parallel.run-ranks-turning)",
+    "not on ranks yet (refused with an error): zeta-f and elliptic blending, curvature correction and QCR, the MLP limiter and quadratic gradients, solid regions, schedules and level sweeps (restarts: parallel.restart-ranks; MRF zones and sliding meshes: parallel.run-ranks-turning)",
     "monitors, probes and balances of a run on ranks: parallel.run-ranks (W7 part 1, steady laminar)",
     "transient runs are checked with the fixed time step, not the adaptive one",
     "1M cells on 4 cores split into 1, 2, 4 ranks (example ranks_scaling): +2, +10, +28 % time per iteration against threads only, bitwise; strong scaling over more cores is W9"
@@ -3078,7 +3078,7 @@
     "gaps written"
    ],
    "gaps": [
-    "refused on ranks: a closed volume (p0 from the mass), gravity (so buoyant variable-density flows), chemistry (SF2b, its own step), and what parallel.run-ranks-physics lists",
+    "refused on ranks: a closed volume (p0 from the mass), chemistry (SF2b, its own step), and what parallel.run-ranks-physics lists",
     "a transient run on a variable density in an open domain reports RUN007 on one rank and on ranks (the mass check of the verification books no storage, a stage 7c gap); the files agree byte for byte",
     "a vertex bound of the MLP limiter that is -0 on one rank and +0 on another may take either sign (f64 min of equal zeros); not seen in the tests",
     "MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code"
@@ -3335,7 +3335,7 @@
     "the dam-break front runs 5 to 17 % ahead of the measurements on meshes a/16 and a/32 alike (the early part of the gap may be the lifting time of the experiment's gate); the measured points are read from the text of the paper and still to be checked against the scan",
     "the static drop keeps spurious currents of 0.18 m/s (Ca ~ 3e-3) and a Laplace jump 8 % low: the curvature is from twice-smoothed alpha, no height functions yet",
     "laminar only: no turbulence, scalars, sprays, immersed bodies, rotating zones, moving meshes, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)",
-    "one process; the GPU (PTX) entries are built but not yet run on a GPU",
+    "the GPU (PTX) entries are built but not yet run on a GPU",
     "two sheared layers of different viscosity converge a little slower than first order (one mean viscosity at the face of the interface); with nu dt/dx^2 far above 1 and a jump of the viscosity one outer iteration per step can diverge, because the transposed stress is explicit (three are stable)",
     "the kinetic-energy balance (BAL003) is not adapted to the variable density of the mixture and may warn"
    ],
