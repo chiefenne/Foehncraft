@@ -2134,6 +2134,15 @@ Found in the CI review of 2026-12-20 (#433):
   compiling the release-profile test programs, in every nightly from
   12-17. Read the `Swap:` line of `free -m` in the job log; the job now
   adds 8 GB at `/swapfile-ci` beside the image's file.
+- **Do not compile the test programs in the `release` profile.** The swap
+  above was not enough: on 12-21 and 12-22 the runners were lost again
+  ("The hosted runner lost communication with the server"; no log is
+  kept). Measured on 4 cores and 16 GB with two compile jobs: the test
+  program `flow2` took more than 9.6 GB beside a second compile of 4 GB,
+  and the kernel killed it. Without LTO and debug info it still died,
+  7.2 GB beside 6.1 GB for `flow`: with one codegen unit the compiler
+  holds the whole program at once. The test programs use `ci` in every
+  tier now (#486); the nightly cases still run the `release` build.
 - **Do not hand-balance the case sets.** The three PR sets were balanced
   to 8 minutes each on 11-26; by 12-19 linux-3 took 70 minutes and the two
   others 12, because every new case was appended to it. Put a new case in a

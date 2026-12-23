@@ -101,21 +101,12 @@ debug = "line-tables-only"
 # Profile for the fast PR gate: same optimisation level as `release`, but
 # no LTO and 16 codegen units, so the workspace crates compile about twice
 # as fast. Results are bitwise equal to `release` (Rust never contracts or
-# reassociates f64 arithmetic, whatever the codegen units). main, nightly
-# and releases keep using `release`.
+# reassociates f64 arithmetic, whatever the codegen units). The test
+# programs use it in every tier: compiled with one codegen unit they need
+# up to 10 GB each. The nightly cases and releases use `release`.
 [profile.ci]
 inherits = "release"
 codegen-units = 16
-lto = false
-debug = false
-
-# Profile of the test jobs of the nightly and full tier: the code generation
-# of `release` (one codegen unit, same optimisation level) without the
-# whole-program step (LTO) and without debug info. With them one test program
-# of foehncraft-flow needs more than 9 GB to link, and the 16 GB runners
-# were lost. The case jobs run the shipped `release` build itself.
-[profile.release-test]
-inherits = "release"
 lto = false
 debug = false
 
