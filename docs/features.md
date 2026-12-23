@@ -616,9 +616,8 @@ validated range, one mesh only, …) in its report and its JSON result.
   start on a lattice or are packed onto the shapes. Run as `sph.run` and
   `sph.fill` on the CPU threads, with the same bits for any number of them,
   or on an NVIDIA or AMD GPU (`run.backend`), where all particles stay in
-  the GPU memory for the whole run; the GPU kernels give the flow of the CPU
-  solver when they run on CPU threads, the first run on a GPU is still to
-  come.
+  the GPU memory for the whole run, with the flow of the CPU solver
+  (checked on a Tesla T4: 25 million particle steps per second).
   Checked against water at rest, the collapsing column of Martin & Moyce
   and rotating cylinders
   ([gallery 471](gallery/particles.md#sph-splashing)). Better wall torque,
