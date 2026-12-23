@@ -1,0 +1,190 @@
+//! The restart file of a particle run (step 40, stage S3): the particles in
+//! the order of the solver and all that its next step reads, so that a
+//! continued run has the bits of a run that never stopped.
+//!
+//! The file is a line of text ([`MAGIC`]), a line of JSON (the numbers of
+//! [`Head`]) and the arrays as little-endian numbers, in the order of the
+//! fields of [`Checkpoint`].
+
+use crate::{Error, codes};
+use serde::{Deserialize, Serialize};
+use std::io::Write;
+use std::path::Path;
+
+/// First line of the file.
+pub const MAGIC: &str = "foehncraft.sph-restart 1";
+
+/// The numbers of a restart file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Head {
+    /// Steps done.
+    pub step: usize,
+    /// Time (s).
+    pub time: f64,
+    /// Time of the last neighbour lists.
+    pub listed_at: f64,
+    /// Particles that left the domain so far.
+    pub lost: usize,
+    /// Neighbour lists built so far.
+    pub lists: usize,
+    /// Largest speed, acceleration and shifting speed of the last step.
+    pub largest: [f64; 3],
+    /// Speed of sound of the run.
+    pub sound_speed: f64,
+    /// Density of the liquid.
+    pub density: f64,
+    /// Dimensions.
+    pub dimension: usize,
+    /// Spacing of the particles.
+    pub spacing: f64,
+    /// Smoothing length.
+    pub smoothing_length: f64,
+    /// Names of the walls.
+    pub walls: Vec<String>,
+    /// Liquid particles.
+    pub particles: usize,
+    /// Wall particles.
+    pub wall_particles: usize,
+}
+
+/// The state of a run between two steps.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Checkpoint {
+    /// The numbers.
+    pub head: Head,
+    /// Positions.
+    pub x: Vec<[f64; 3]>,
+    /// Positions at the last neighbour lists.
+    pub listed: Vec<[f64; 3]>,
+    /// Velocities.
+    pub v: Vec<[f64; 3]>,
+    /// Velocities of the shifting.
+    pub drift: Vec<[f64; 3]>,
+    /// Densities.
+    pub rho: Vec<f64>,
+    /// Their rates.
+    pub rate: Vec<f64>,
+    /// 1: at the free surface, 2: on its own.
+    pub flags: Vec<u32>,
+    /// Numbers of the particles at the start.
+    pub id: Vec<u32>,
+    /// Wall particles at the start of the run, in the order of the solver.
+    pub wall_x: Vec<[f64; 3]>,
+    /// Their normals.
+    pub wall_n: Vec<[f64; 3]>,
+    /// Their depths.
+    pub wall_depth: Vec<f64>,
+    /// The walls they belong to.
+    pub wall: Vec<u32>,
+}
+
+fn broken(path: &Path, what: impl std::fmt::Display) -> Error {
+    Error::new(codes::RESTART, format!("{}: {what}", path.display()))
+}
+
+impl Checkpoint {
+    /// Writes the file; an older one stays until the new one is complete.
+    pub fn write(&self, path: &Path) -> Result<(), Error> {
+        let part = path.with_extension("part");
+        let all = || -> std::io::Result<()> {
+            let mut f = std::io::BufWriter::new(std::fs::File::create(&part)?);
+            writeln!(f, "{MAGIC}")?;
+            writeln!(f, "{}", serde_json::to_string(&self.head)?)?;
+            for a in [&self.x, &self.listed, &self.v, &self.drift] {
+                numbers(&mut f, a.as_flattened())?;
+            }
+            numbers(&mut f, &self.rho)?;
+            numbers(&mut f, &self.rate)?;
+            integers(&mut f, &self.flags)?;
+            integers(&mut f, &self.id)?;
+            numbers(&mut f, self.wall_x.as_flattened())?;
+            numbers(&mut f, self.wall_n.as_flattened())?;
+            numbers(&mut f, &self.wall_depth)?;
+            integers(&mut f, &self.wall)?;
+            f.flush()?;
+            drop(f);
+            std::fs::rename(&part, path)
+        };
+        all().map_err(|e| broken(path, format!("the restart file cannot be written: {e}")))
+    }
+
+    /// Reads a file.
+    pub fn read(path: &Path) -> Result<Self, Error> {
+        let bytes = std::fs::read(path).map_err(|e| broken(path, e))?;
+        let none = || broken(path, format!("not a restart file of `sph.run` (`{MAGIC}`)"));
+        let line = |from: usize| {
+            let n = bytes.get(from..)?.iter().position(|b| *b == b'\n')?;
+            Some((
+                std::str::from_utf8(&bytes[from..from + n]).ok()?,
+                from + n + 1,
+            ))
+        };
+        let (magic, at) = line(0).ok_or_else(none)?;
+        if magic != MAGIC {
+            return Err(none());
+        }
+        let (head, at) = line(at).ok_or_else(none)?;
+        let head: Head = serde_json::from_str(head).map_err(|e| broken(path, e))?;
+        let (n, w) = (head.particles, head.wall_particles);
+        // 4 vectors, 2 numbers and 2 integers; 2 vectors, a number, an integer
+        let size = n
+            .checked_mul(4 * 24 + 2 * 8 + 2 * 4)
+            .and_then(|a| a.checked_add(w.checked_mul(2 * 24 + 8 + 4)?));
+        if size != Some(bytes.len() - at) {
+            return Err(broken(path, "the file is cut off or has bytes too many"));
+        }
+        let mut r = Reader(&bytes[at..]);
+        Ok(Self {
+            x: r.vectors(n),
+            listed: r.vectors(n),
+            v: r.vectors(n),
+            drift: r.vectors(n),
+            rho: r.numbers(n),
+            rate: r.numbers(n),
+            flags: r.integers(n),
+            id: r.integers(n),
+            wall_x: r.vectors(w),
+            wall_n: r.vectors(w),
+            wall_depth: r.numbers(w),
+            wall: r.integers(w),
+            head,
+        })
+    }
+}
+
+fn numbers(f: &mut impl Write, v: &[f64]) -> std::io::Result<()> {
+    v.iter().try_for_each(|v| f.write_all(&v.to_le_bytes()))
+}
+
+fn integers(f: &mut impl Write, v: &[u32]) -> std::io::Result<()> {
+    v.iter().try_for_each(|v| f.write_all(&v.to_le_bytes()))
+}
+
+/// The arrays, whose lengths are checked before.
+struct Reader<'a>(&'a [u8]);
+
+impl Reader<'_> {
+    fn numbers(&mut self, n: usize) -> Vec<f64> {
+        let (a, b) = self.0.split_at(8 * n);
+        self.0 = b;
+        a.as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| f64::from_le_bytes(*b))
+            .collect()
+    }
+
+    fn integers(&mut self, n: usize) -> Vec<u32> {
+        let (a, b) = self.0.split_at(4 * n);
+        self.0 = b;
+        a.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b))
+            .collect()
+    }
+
+    fn vectors(&mut self, n: usize) -> Vec<[f64; 3]> {
+        self.numbers(3 * n).as_chunks::<3>().0.to_vec()
+    }
+}

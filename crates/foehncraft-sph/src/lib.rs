@@ -19,6 +19,7 @@ pub mod device;
 pub mod fill;
 pub mod grid;
 pub mod output;
+pub mod restart;
 pub mod shape;
 pub mod solve;
 
@@ -35,6 +36,8 @@ pub mod codes {
     pub const LOST: &str = "SPH004";
     /// The GPU of a run is missing or failed.
     pub const DEVICE: &str = "SPH005";
+    /// A restart file that cannot be read or belongs to another case.
+    pub const RESTART: &str = "SPH006";
 }
 
 /// An error with its diagnostic code ([`codes`]).

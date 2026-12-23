@@ -67,6 +67,19 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
    `series.json` in MurmelCraft or the `.vtkhdf` files in ParaView
    (colour by `velocity`, hide `kind` = 1).
 
+A stopped run (Ctrl-C ends it after the step, with its files) or one that
+should go on longer continues from its `restart.sph`, with the same numbers
+as a run that never stopped. Raise `time.end` if it was reached, and give
+the file in the input of `sph.run`; into the same folder `sph.csv` and
+`series.json` go on:
+
+```json
+{"case": "drum.toml", "out": "output/drum", "restart": "output/drum/restart.sph"}
+```
+
+For long runs write it more often with `[output] restart_every` (s). The
+backend may change between the parts; then the numbers agree to rounding.
+
 Choose the spacing so that a gap or a jet you care about holds at least ten
 particles; half the spacing costs 8 times the time in 2D and 16 times in
 3D. A run that stops with `SPH003` met a speed above the expected one:

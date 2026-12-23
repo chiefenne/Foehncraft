@@ -3112,7 +3112,7 @@
     "the 3D column on a block is not compared with the measured pressures and forces yet; a wall feels no suction",
     "at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 4 to 26 of 82 350 particles, down to -11 000 Pa and up to +29 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there",
     "the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm",
-    "one spacing for the whole case, no surface tension, no air, no turbulence model, no restart"
+    "one spacing for the whole case, no surface tension, no air, no turbulence model"
    ],
    "range": {}
   },
