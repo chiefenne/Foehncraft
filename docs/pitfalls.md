@@ -2206,6 +2206,17 @@ Found in GPU plan G1b (the all-speed terms as kernel entries, #435):
   Windows tests run only on main. Match within one line, or set the field
   of the parsed case (G6: `les_wall_model_stays_on_the_device` failed on
   main for this, fixed forward).
+- **Copy time in the host-transfer book may be kernel time.** A download
+  waits for the kernels queued before it, and its timer runs meanwhile.
+  Many seconds with few bytes are a wait: look at the line that books them,
+  put a `sync` before and after the kernel in front of it, and measure on
+  the card before naming a cause. #495 moved a wait in another file on a
+  guess and changed nothing; the trace showed a slow kernel (#498).
+- **A root search on a GPU costs what its slowest cell costs.** 32 cells run
+  in lockstep. Test for convergence before a bracket or a limiter can reject
+  the step (rounding puts a converged step on the bracket), take the
+  function once per step, and bound the count in a test, not the mean
+  (`turb/wall_model.rs`: 77 evaluations at worst, now 13).
 - **"At rest only" may hide one formula.** The device path of G1b-G2
   was refused on any moving mesh, which kept the valve and the pistons on
   the host loops (1,800 copies per step on the valve); the only

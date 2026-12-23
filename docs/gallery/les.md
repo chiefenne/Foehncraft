@@ -369,7 +369,7 @@ resolved motion. Without a wall model the same mesh misses the wall stress
 by 39 %, and the profile lies 13 units too high.
 
 The solve for u_τ is the cost of the wall model: each guess takes the
-integral U⁺(h⁺), 65 points with two exponentials each. Until #PRNUM every
+integral U⁺(h⁺), 65 points with two exponentials each. Until #498 every
 Newton step computed it twice, and the bracket could reject a converged step
 and send the search away from the root. For exchange velocities from 0.6 to
 1.3 U_b that took 10.5 integrals on average and 42 for the slowest face; a
@@ -381,7 +381,7 @@ before). u_τ changes by at most 1e-12 of its value, so a run of the channel
 is no longer bit for bit that of an earlier version, and its statistics
 agree within their scatter. Both versions of the wall model run to t = 160:
 Re_τ 1 015 before and 1 013 after, with 20-unit averages between 1 010 and
-1 020 in either run; U⁺ within 0.05 of each other over the profile, the log
+1 020 in either run; U⁺ within 0.06 of each other over the profile, the log
 law within 0.68 and 0.66. Ten steps take 9.1 s before and 6.4 s after on
 four cores (cloud machine, mean of three).
 
