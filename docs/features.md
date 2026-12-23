@@ -871,7 +871,8 @@ validated range, one mesh only, …) in its report and its JSON result.
   the bits of the run on the threads. The device emits the bundles too:
   a launch sends the records of its emitters (40 bytes each, not 184 per
   bundle), which takes the host part of a call from 4 to 24 % to 0 to
-  6 % in the CPU dry run. No GPU timing yet
+  6 % in the CPU dry run. On an RTX 2080 the calls are 2.6 to 3.3x faster than
+  on the threads on 256 000 cells and mostly slower below 10 000 cells
   ([gallery 447](gallery/benchmarks.md#gpu-g5),
   [457](gallery/benchmarks.md#gpu-g5-emission)).
   The LES add-ons on the device (GPU plan G6): the shear-layer-adapted
