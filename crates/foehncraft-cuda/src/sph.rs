@@ -13,6 +13,7 @@ use foehncraft_kernels::sph_step::NAMES;
 use foehncraft_sph::case::Case;
 use foehncraft_sph::device::{Buf, Exec, on};
 use foehncraft_sph::fill::Start;
+use foehncraft_sph::restart::Checkpoint;
 use foehncraft_sph::solve::Stepper;
 use foehncraft_sph::{Error, codes};
 use std::collections::HashMap;
@@ -133,7 +134,12 @@ impl Exec for CudaSph {
 
 /// The solver of a case on GPU 0 (registered as `cuda` by
 /// [`crate::register`]).
-pub fn create(c: &Case, start: Start, ptx: &Path) -> Result<Box<dyn Stepper>, Error> {
+pub fn create(
+    c: &Case,
+    start: Start,
+    from: Option<Checkpoint>,
+    ptx: &Path,
+) -> Result<Box<dyn Stepper>, Error> {
     let e = CudaSph::new(0, ptx).map_err(|e| Error::new(codes::DEVICE, text(e)))?;
-    on(e, c, start)
+    on(e, c, start, from)
 }

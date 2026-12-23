@@ -621,8 +621,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   Checked against water at rest, the collapsing column of Martin & Moyce
   and rotating cylinders
   ([gallery 471](gallery/particles.md#sph-splashing)), whose torque the
-  viscous stress from corrected gradients meets within 2 %. Restart and the
-  coupling with the finite volumes are the next stages
+  viscous stress from corrected gradients meets within 2 %. A run goes on
+  from its restart file with the same bits. The coupling with the finite
+  volumes and a finer spacing where it is needed are the next stages
   ([step 40](requirements/step40-sph.md)).
 - **Bodies moved by forces, with a spring library (L52, MS2 core, relief
   valve stage RV1, D288).** A rigid body with one degree of freedom, a

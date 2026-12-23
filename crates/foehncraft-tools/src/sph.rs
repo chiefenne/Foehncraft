@@ -8,6 +8,7 @@ use foehncraft_flow::series::Series;
 use foehncraft_sph::case::Case;
 use foehncraft_sph::fill::{self, Quality};
 use foehncraft_sph::output;
+use foehncraft_sph::restart::Checkpoint;
 use foehncraft_sph::solve::{self, Frame, Monitor, Observer};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The diagnostic of an error of the particle solver (its code is one of
-/// `SPH001` to `SPH005`, registered in `foehncraft_flow::diag`).
+/// `SPH001` to `SPH006`, registered in `foehncraft_flow::diag`).
 fn diagnostic(e: foehncraft_sph::Error) -> anyhow::Error {
     let code = diag::info(e.code).map_or(diag::GENERAL, |c| c.code);
     diag::err(Diagnostic::new(code, e.message))
@@ -40,7 +41,7 @@ fn read_case(path: &Path, ctx: &mut Ctx<'_>) -> Result<Case> {
     Ok(case)
 }
 
-/// Input of `sph.run` and `sph.fill`.
+/// Input of `sph.fill`.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunInput {
@@ -49,6 +50,44 @@ pub struct RunInput {
     /// Output directory (default `output/<case name>`).
     #[serde(default)]
     pub out: Option<PathBuf>,
+}
+
+/// Input of `sph.run`.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StartInput {
+    /// The particle case file (TOML).
+    pub case: PathBuf,
+    /// Output directory (default `output/<case name>`).
+    #[serde(default)]
+    pub out: Option<PathBuf>,
+    /// A `restart.sph` of this case to go on from. The end, the outputs, the
+    /// backend and the viscosity of the case may have changed; into the
+    /// output folder of the earlier run the files go on.
+    #[serde(default)]
+    pub restart: Option<PathBuf>,
+}
+
+impl StartInput {
+    fn run(&self) -> RunInput {
+        RunInput {
+            case: self.case.clone(),
+            out: self.out.clone(),
+        }
+    }
+}
+
+/// The lines of a `sph.csv` up to a step, with the header.
+fn rows_until(text: &str, step: usize) -> Vec<&str> {
+    text.lines()
+        .skip(1)
+        .filter(|l| {
+            l.split(',')
+                .next()
+                .and_then(|s| s.trim().parse::<usize>().ok())
+                .is_some_and(|s| s <= step)
+        })
+        .collect()
 }
 
 impl RunInput {
@@ -152,6 +191,10 @@ impl Observer for Files<'_, '_> {
         self.particles(f)
     }
 
+    fn checkpoint(&mut self, k: &Checkpoint) -> Result<(), foehncraft_sph::Error> {
+        k.write(&self.dir.join("restart.sph"))
+    }
+
     /// The first interrupt ends the run after the step, with its output.
     fn stop(&mut self) -> bool {
         self.stop.load(Ordering::SeqCst) != 0
@@ -164,24 +207,40 @@ pub struct Run;
 impl Tool for Run {
     const ID: &'static str = "sph.run";
     const VERSION: u32 = 1;
-    const SUMMARY: &'static str = "Run a liquid as particles without a mesh (smoothed particle hydrodynamics, weakly compressible, Riemann or density-diffusion stabilisation, particle shifting; 2D or 3D, walls from boxes, spheres, cylinders and STL files that stand, slide or turn) and write `result.json`, `sph.csv` (energies, extent of the liquid, force and torque on every wall) and the particle files `sph/particles_*.vtkhdf` with `series.json`; returns the result.";
+    const SUMMARY: &'static str = "Run a liquid as particles without a mesh (smoothed particle hydrodynamics, weakly compressible, Riemann or density-diffusion stabilisation, particle shifting; 2D or 3D, walls from boxes, spheres, cylinders and STL files that stand, slide or turn) and write `result.json`, `sph.csv` (energies, extent of the liquid, force and torque on every wall) the particle files `sph/particles_*.vtkhdf` with `series.json` and `restart.sph`, from which `restart` goes on; returns the result.";
     const CATEGORY: Category = Category::Sph;
     const ACTION: Action = Action::StartRun;
-    type Input = RunInput;
+    type Input = StartInput;
     type Output = serde_json::Value;
 
-    fn call(a: RunInput, ctx: &mut Ctx<'_>) -> Result<serde_json::Value> {
+    fn call(input: StartInput, ctx: &mut Ctx<'_>) -> Result<serde_json::Value> {
+        let a = input.run();
         let c = read_case(&a.case, ctx)?;
         let name = a.name(&c);
         let dir = a.dir(&c);
         ctx.roots.check_write(&dir)?;
+        let from = match &input.restart {
+            Some(p) => {
+                ctx.roots.check_read(p, "the restart file")?;
+                Some(Checkpoint::read(p).map_err(diagnostic)?)
+            }
+            None => None,
+        };
+        let first = from.as_ref().map(|k| k.head.step);
         std::fs::create_dir_all(dir.join("sph"))?;
+        let old = match first {
+            Some(_) => std::fs::read_to_string(dir.join("sph.csv")).unwrap_or_default(),
+            None => String::new(),
+        };
         let mut csv = std::io::BufWriter::new(std::fs::File::create(dir.join("sph.csv"))?);
         let walls: Vec<String> = c.wall.iter().map(|w| w.name.clone()).collect();
         writeln!(csv, "{}", output::csv_header(&walls))?;
+        for row in rows_until(&old, first.unwrap_or(0)) {
+            writeln!(csv, "{row}")?;
+        }
         let stop = ctx.interrupts.stop_flag();
         let mut files = Files {
-            series: Series::new(&dir, &name, None),
+            series: Series::new(&dir, &name, first.map(|s| s + 1)),
             volume: c.sph.spacing.powi(c.sph.dimension as i32),
             dir: dir.clone(),
             name: name.clone(),
@@ -192,7 +251,7 @@ impl Tool for Run {
             rows: 0,
             stop,
         };
-        let s = solve::run(&c, &mut files).map_err(diagnostic)?;
+        let s = solve::resume(&c, from, &mut files).map_err(diagnostic)?;
         let last = files.last;
         let loads: serde_json::Map<String, serde_json::Value> = last
             .iter()
@@ -229,8 +288,8 @@ impl Tool for Run {
         Ok(json)
     }
 
-    fn effects(a: &RunInput, ctx: &mut Ctx<'_>) -> Result<Effects> {
-        a.writes(ctx)
+    fn effects(a: &StartInput, ctx: &mut Ctx<'_>) -> Result<Effects> {
+        a.run().writes(ctx)
     }
 }
 
@@ -300,7 +359,14 @@ mod tests {
     #[test]
     fn sph_codes_are_registered() {
         use foehncraft_sph::codes;
-        for c in [codes::CASE, codes::FILL, codes::DIVERGED, codes::LOST] {
+        for c in [
+            codes::CASE,
+            codes::FILL,
+            codes::DIVERGED,
+            codes::LOST,
+            codes::DEVICE,
+            codes::RESTART,
+        ] {
             assert!(
                 diag::info(c).is_some(),
                 "{c} is not in foehncraft_flow::diag"
@@ -333,5 +399,47 @@ mod tests {
             assert!(out.join(file).is_file(), "{file}");
         }
         let _ = std::fs::remove_dir_all(&out);
+    }
+
+    /// A run that stops early and goes on into the same folder leaves the
+    /// `sph.csv` and the list of particle files of a run that did not stop.
+    #[test]
+    fn a_restart_goes_on_in_the_same_files() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = std::env::temp_dir().join(format!("foehn-sph-restart-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = std::fs::read_to_string(root.join("examples/cases/sph/still_water.toml"))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let text = text.split("\n[time]").next().unwrap().to_string();
+        let case = |end: f64| {
+            let p = dir.join(format!("still_{end}.toml"));
+            let tail = "[output]\nmonitor_every = 0.01\nparticles_every = 0.02\n";
+            std::fs::write(&p, format!("{text}\n[time]\nend = {end}\n{tail}")).unwrap();
+            p
+        };
+        let mut ctx = Ctx::new(BuildInfo::default());
+        let (short, long) = (case(0.05), case(0.1));
+        let (whole, parts) = (dir.join("whole"), dir.join("parts"));
+        let mut go = |a: serde_json::Value| {
+            let r = call("sph.run", a, &mut ctx);
+            (r.status.to_string(), format!("{:?}", r.diagnostics))
+        };
+        let ok = |r: (String, String)| assert_eq!(r.0, "finished", "{}", r.1);
+        ok(go(json!({"case": long, "out": whole})));
+        ok(go(json!({"case": short, "out": parts})));
+        let from = parts.join("restart.sph");
+        let late = go(json!({"case": short, "out": parts, "restart": from}));
+        assert!(late.1.contains("SPH006"), "{}", late.1);
+        ok(go(json!({"case": long, "out": parts, "restart": from})));
+        let rows = |d: &PathBuf| {
+            let t = std::fs::read_to_string(d.join("sph.csv")).unwrap();
+            t.lines().map(str::to_string).collect::<Vec<_>>()
+        };
+        // the short run has a row and a file more, those of its end
+        let (a, b) = (rows(&whole), rows(&parts));
+        assert!(a.len() == 12 && b.len() <= 13, "{} {}", a.len(), b.len());
+        assert!(a.iter().all(|r| b.contains(r)), "{a:?}\n{b:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

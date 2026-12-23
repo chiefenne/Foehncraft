@@ -11,6 +11,7 @@ pub mod cpu;
 
 use crate::case::{Backend, Case};
 use crate::fill::Start;
+use crate::restart::{Checkpoint, Head};
 use crate::solve::{Frame, Load, Monitor, Motion, SKIN, Solver, Stepper, Timings};
 use crate::{Error, codes};
 use foehncraft_kernels::entry::{Entry, Raw};
@@ -265,8 +266,8 @@ pub struct DeviceSolver<R: Kernels, E: Exec> {
 impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
     /// The solver at the start of a case. The CPU solver makes the first
     /// order of the particles.
-    pub fn new(mut e: E, c: &Case, start: Start) -> Result<Self, Error> {
-        let h = Solver::<R>::new(c, start)?;
+    pub fn new(mut e: E, c: &Case, start: Start, from: Option<Checkpoint>) -> Result<Self, Error> {
+        let h = Solver::<R>::new(c, start, from)?;
         let (l, w) = (&h.liquid, &h.walls);
         let (n, nw) = (l.x.len(), w.x0.len());
         let grid = k::Cube {
@@ -284,10 +285,7 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
         a.drift.set(e_, &l.drift)?;
         a.rho.set(e_, &l.rho)?;
         a.rate.set(e_, &l.rate)?;
-        let flags: Vec<u32> = (0..n)
-            .map(|i| if l.surface[i] { k::SURFACE } else { 0 } | if l.alone[i] { k::ALONE } else { 0 })
-            .collect();
-        a.flags.set(e_, &flags)?;
+        a.flags.set(e_, &l.flags())?;
         a.id.set(e_, &l.id)?;
         a.cell.set(e_, &l.cell)?;
         let mut wall_state = || -> Result<Walls, Error> {
@@ -298,7 +296,10 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
                 wall: Array::of(e_, &w.wall)?,
                 cell: Array::of(
                     e_,
-                    &w.x.iter().map(|x| grid.nearest(*x)).collect::<Vec<_>>(),
+                    &w.centre
+                        .iter()
+                        .map(|x| grid.nearest(*x))
+                        .collect::<Vec<_>>(),
                 )?,
             })
         };
@@ -321,9 +322,10 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
             base: Array::new(e_, blocks)?,
             order: Array::new(e_, n)?,
             wall_order: Array::new(e_, nw)?,
-            listed: Array::of(e_, &l.x)?,
+            listed: Array::of(e_, &h.listed)?,
             accel: Array::new(e_, n)?,
-            px: Array::of(e_, &h.pack.x)?,
+            // (for the lists; every step packs the positions anew)
+            px: Array::of(e_, &h.listed_offsets())?,
             pv: Array::of(e_, &h.pack.v)?,
             wall_x: Array::new(e_, nw)?,
             wx: Array::new(e_, nw)?,
@@ -349,18 +351,19 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
             shifting: h.shifting,
             limits: h.limits,
             gravity: h.gravity,
-            listed_at: 0.0,
-            gone: 0.0,
-            time: 0.0,
-            step: 0,
+            listed_at: h.listed_at,
+            gone: h.gone(),
+            time: h.listed_at,
+            step: h.step,
             lost: h.lost,
-            built: 0,
+            built: h.built - 1,
             seconds: Timings::default(),
             motions: h.motions,
             e,
         };
         s.place_walls()?;
         s.build_lists()?;
+        s.time = h.time;
         Ok(s)
     }
 
@@ -505,6 +508,7 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
         self.start.swap(0, 1);
 
         if self.motions.iter().any(Motion::moves) {
+            self.place_walls()?;
             let nw = self.nw;
             let cell = self.walls[1].cell.raw(nw);
             let a = k::CellsArgs {
@@ -513,7 +517,6 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
                 clamp: 1,
                 cell,
             };
-            // (where the last half step put them)
             self.launch::<k::Cells>(nw, &a)?;
             self.sort(nw, cell, self.wall_start, self.wall_order)?;
             let mut from = self.walls[0].state(nw);
@@ -770,6 +773,44 @@ impl<R: Kernels, E: Exec> Stepper for DeviceSolver<R, E> {
         Ok(f)
     }
 
+    fn checkpoint(&mut self) -> Result<Checkpoint, Error> {
+        let (n, nw) = (self.n, self.nw);
+        let (l, w) = (self.liquid[0], self.walls[0]);
+        let m = &self.limits;
+        let head = Head {
+            step: self.step,
+            time: self.time,
+            listed_at: self.listed_at,
+            lost: self.lost,
+            lists: self.built,
+            largest: [m.max_speed, m.max_accel, m.max_drift],
+            sound_speed: self.c0,
+            density: self.rho0,
+            dimension: self.dim,
+            spacing: m.spacing,
+            smoothing_length: m.h,
+            walls: vec![String::new(); self.motions.len()],
+            particles: n,
+            wall_particles: nw,
+        };
+        let e = &mut self.e;
+        Ok(Checkpoint {
+            head,
+            x: l.x.get(e, n)?,
+            listed: self.listed.get(e, n)?,
+            v: l.v.get(e, n)?,
+            drift: l.drift.get(e, n)?,
+            rho: l.rho.get(e, n)?,
+            rate: l.rate.get(e, n)?,
+            flags: l.flags.get(e, n)?,
+            id: l.id.get(e, n)?,
+            wall_x: w.x0.get(e, nw)?,
+            wall_n: w.n0.get(e, nw)?,
+            wall_depth: w.depth.get(e, nw)?,
+            wall: w.wall.get(e, nw)?,
+        })
+    }
+
     fn len(&self) -> usize {
         self.n
     }
@@ -794,7 +835,8 @@ impl<R: Kernels, E: Exec> Stepper for DeviceSolver<R, E> {
 }
 
 /// Makes the solver of a case on a GPU with the kernel module at a path.
-pub type GpuFactory = fn(&Case, Start, &Path) -> Result<Box<dyn Stepper>, Error>;
+pub type GpuFactory =
+    fn(&Case, Start, Option<Checkpoint>, &Path) -> Result<Box<dyn Stepper>, Error>;
 
 static GPU: std::sync::Mutex<Vec<(&'static str, GpuFactory)>> = std::sync::Mutex::new(Vec::new());
 
@@ -809,17 +851,26 @@ pub fn register_gpu(name: &'static str, f: GpuFactory) {
 }
 
 /// The solver of a case with its pair sums in the precision of the case.
-pub fn on<E: Exec + 'static>(e: E, c: &Case, start: Start) -> Result<Box<dyn Stepper>, Error> {
+pub fn on<E: Exec + 'static>(
+    e: E,
+    c: &Case,
+    start: Start,
+    from: Option<Checkpoint>,
+) -> Result<Box<dyn Stepper>, Error> {
     Ok(match c.sph.precision {
-        crate::case::Precision::F32 => Box::new(DeviceSolver::<f32, E>::new(e, c, start)?),
-        crate::case::Precision::F64 => Box::new(DeviceSolver::<f64, E>::new(e, c, start)?),
+        crate::case::Precision::F32 => Box::new(DeviceSolver::<f32, E>::new(e, c, start, from)?),
+        crate::case::Precision::F64 => Box::new(DeviceSolver::<f64, E>::new(e, c, start, from)?),
     })
 }
 
 /// The solver of a case on the device `run.backend` of the case.
-pub(crate) fn create(c: &Case, start: Start) -> Result<Box<dyn Stepper>, Error> {
+pub(crate) fn create(
+    c: &Case,
+    start: Start,
+    from: Option<Checkpoint>,
+) -> Result<Box<dyn Stepper>, Error> {
     let name = match c.run.backend {
-        Backend::Cpu | Backend::CpuKernels => return on(cpu::CpuExec::default(), c, start),
+        Backend::Cpu | Backend::CpuKernels => return on(cpu::CpuExec::default(), c, start, from),
         Backend::Cuda => "cuda",
         Backend::Hip => "hip",
     };
@@ -830,7 +881,7 @@ pub(crate) fn create(c: &Case, start: Start) -> Result<Box<dyn Stepper>, Error> 
         .find(|g| g.0 == name)
         .map(|g| g.1);
     match f {
-        Some(f) => f(c, start, &c.run.rust_ptx),
+        Some(f) => f(c, start, from, &c.run.rust_ptx),
         None => Err(Error::new(
             codes::DEVICE,
             format!(
