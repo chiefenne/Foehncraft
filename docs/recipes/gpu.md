@@ -737,7 +737,8 @@ python3 tools/check/gpu_radiation.py --cpu-only --no-sizes
 On Google Colab (a free T4 will do): open
 `tools/notebooks/radiation_coupled_colab.ipynb`, choose a GPU runtime and
 **Run all**. It runs the seven cases and then the two large meshes, which take
-hours; `SIZES = False` in its first code cell leaves them out.
+hours, and a free machine can be reset before they finish; `SIZES = False` in
+its first code cell leaves them out.
 
 On a machine with an NVIDIA GPU:
 
@@ -762,6 +763,12 @@ on the host ([recipe 457](#gpu-g5-emission-check)). Per case it prints
   device, the speed-up, the share of a call that is the device and the
   megabytes copied per call; on the two large meshes the calls must not be
   slower on the device.
+
+On an RTX 2080 the whole check takes about 40 minutes, 11 of them the Rust
+tests, and ends with 62 steps passed. There the device is 2.6 to 3.3x faster
+than the threads on the large meshes and mostly slower on the small ones
+([gallery 447](../gallery/benchmarks.md#gpu-g5)): for a small mesh set
+`[radiation] device = "cpu"`, the bits are the same.
 
 It ends with `ALL N STEPS PASSED`; the table is in
 `target/gpu-radiation/radiation_table.md`, and

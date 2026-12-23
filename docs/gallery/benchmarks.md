@@ -20,9 +20,9 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 442 | [The energy assembly on the device](#gpu-g2) | GPU plan G2 | ṁ c_p and μ c_p as device products, the face conductivity kept on the device: 5 to 51 % fewer copies, results bit for bit the same |
 | 448 | [The multigrid full setup on the GPU, kept structure](#gpu-multigrid-staged) | 22 | the host finds the structure of each level, the device computes its values; partial rebuilds below a drifted level; the CPU keeps the bits of main |
 | 464 | [The host loops of the heat pipe on the device](#gpu-heat-pipe-loops) | 22 | wick sink and matrix checks as kernels, interfaces copy their own cells and faces: 151 to 67 MB per iteration, results bit for bit the same; stage D of the multigrid setup plan |
-| 457 | [Bundles emitted on the device](#gpu-g5-emission) | GPU plan G5 | a radiation launch sends the records of its emitters (40 bytes each) and the device emits and moves their bundles; the host part of a call drops from 4 to 24 % to 0 to 6 %, the upload per call from 2 to 42 MB to 0 to 4 MB |
+| 457 | [Bundles emitted on the device](#gpu-g5-emission) | GPU plan G5 | a radiation launch sends the records of its emitters (40 bytes each) and the device emits and moves their bundles; the host part of a call drops from 4 to 24 % to 0 to 6 %, the upload per call from 2 to 42 MB to 0 to 4 MB (CPU dry run) |
 | 444 | [A porous matrix of its own temperature and turned periodic pairs on the GPU](#gpu-g9) | GPU plan G9 | two refusals lifted (POR002, BC030): both run as hybrids, the host solve reads its rows from the device |
-| 447 | [Coupled radiation on the device](#gpu-g5) | GPU plan G5 | the Monte Carlo bundles of every radiation call of a flow on the GPU of the flow, scattering particles included; `[radiation] device`, `result.json` `radiation.device`; results bit for bit the same |
+| 447 | [Coupled radiation on the device](#gpu-g5) | GPU plan G5 | the Monte Carlo bundles of every radiation call of a flow on the GPU of the flow, scattering particles included; `[radiation] device`, `result.json` `radiation.device`; results bit for bit the same, calls 2.6 to 3.3x faster on 256 000 cells on an RTX 2080 |
 | 446 | [Moving meshes on the device: the all-speed terms and no kernel reload](#gpu-g3) | GPU plan G3 | the all-speed device path on a deforming mesh with the relative flux formed on the device, the kernel module loaded once per run: 8 to 59 % fewer copies on moving meshes, results bit for bit the same |
 | 449 | [The LES add-ons on the device](#gpu-g6) | GPU plan G6 | hybrid length and blend, synthetic inflow and wall model as kernel entries, the thermal wall model by gather and scatter: wall model 50.5 to 29.6 fields per step, shielded σ 112.4 to 42.2, results bit for bit the same |
 | 445 | [The chemistry of the cells on the GPU: a pressure and a forcing per cell](#gpu-g7) | GPU plan G7 | the stiff reactor of the all-speed form and balanced splitting run on the GPU (CMP001 and CHM003 lifted), one kernel body with the CPU; the flamelet table stays on the host by measurement |
@@ -907,8 +907,13 @@ This is the dry run on the CPU (`cpu-device-path`), where the emission
 costs the same threads either way, so the time of a call barely moves
 (0.95 to 1.19 times, within the noise of a shared machine); what changes
 is where the work is done. On a GPU the launches are much shorter, and
-the host part and the upload are what is left of a call: the same command
-on a machine with a GPU measures it. No GPU number is in this entry yet.
+the host part and the upload are what is left of a call.
+
+On an RTX 2080 (gryz01, 2026-12-23) the emission on the device gives the same
+bits as on the host and makes the calls 1.02x faster on the two meshes of
+256 000 cells (71.98 → 70.65 s and 72.17 → 70.58 s) and 1.03 to 1.25x faster on
+the seven small ones; the upload per call of the large meshes drops from 390 to
+176 MB.
 
 What is left on the host in a call: the emitters (the emitted power of
 every cell and face and their bundle counts), the set-up of a WSGG mixture
@@ -919,7 +924,7 @@ that every call builds again from the mesh.
 |---|---|
 | Cases | the seven cases of [447](#gpu-g5), each also with `FOEHN_HOST_EMISSION=1` |
 | Check | `python3 tools/check/gpu_radiation.py --cpu-only --no-sizes`: all steps passed, 7 of 7 cases the same bits on the threads, on the device path and on the device path with the bundles emitted on the host (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21); tests `cases.rs::case4_ledger_and_threads` (emitter launches, host emission and pseudo-random points against the threads, the exact byte book: 40 bytes per emitter, the shapes once), `radiation.rs::a_launch_finds_the_emitter_of_every_bundle`, `scattering.rs::a_device_scatters_as_the_threads`, `radiation_device.rs`; the PTX module builds with the emission in the entry and passes the R10 check (the integer atomics stay in the entry) |
-| GPU run | not yet: `python3 tools/check/gpu_radiation.py` on a machine with an NVIDIA GPU ([recipe 457](../recipes/gpu.md#gpu-g5-emission-check)) |
+| GPU run | RTX 2080 (gryz01), 2026-12-23, `python3 tools/check/gpu_radiation.py`: all 62 steps passed, 9 of 9 cases the same bits with the bundles emitted on the device, on the host and moved on the threads ([recipe 457](../recipes/gpu.md#gpu-g5-emission-check)) |
 | Chart | `python3 -m tools.plot.gpu_radiation docs/figures/gallery target/gpu-radiation/radiation_summary.json` (the file is `gpu_radiation_calls.png`) |
 <a id="gpu-g9"></a>
 ## 444. A porous matrix of its own temperature and turned periodic pairs on the GPU
@@ -969,7 +974,7 @@ it. Ranks stay refused for both (PM5, G10).
 <a id="gpu-g5"></a>
 ## 447. Coupled radiation on the device
 
-<img src="../figures/gallery/gpu_g5_radiation_calls.png" alt="Bar chart of the time of the radiation calls per bundle for seven cases, each with the bundles on the CPU threads and on the device data path (dry run on the CPU threads): concentric pipes 2.9 against 2.6 microseconds, WSGG flue gas 9.1 against 8.6, FSCK duct 6.4 against 4.8, honeycomb march 2.4 against 2.3, walls of the mesh 12.2 against 9.6, local WSGG 15.6 against 12.3, scattering fog 3.7 against 3.5; the host part of a call on the device is a short orange piece of 4 to 15 percent, the megabytes copied per call 2 to 42 up and 0 to 13 down" width="1000" height="594">
+<img src="../figures/gallery/gpu_g5_radiation_calls.png" alt="Bar chart of the time of the radiation calls per bundle on an RTX 2080 for nine meshes, with the bundles on the CPU threads and on the GPU: on the two meshes of 256 000 cells the GPU takes 14.7 microseconds against 48 and 38, 3.27 and 2.61 times faster; on the small meshes of 1 600 to 8 000 cells it is as fast or slower, 0.24 to 1.00 times, and 1.49 times faster on the 176-cell annulus. The orange host part of a call is a few percent" width="1000" height="718">
 
 Radiation is a large cost of a run once it is on (83 to 96 % of the five
 shortened steady runs below, with a call of 100 000 or 200 000 bundles
@@ -1008,15 +1013,32 @@ on the order: a run gives **the same bits** wherever its bundles moved.
 launches, its seconds and the bytes copied to and from it; the rest of
 `radiation.seconds` is the host part of the calls.
 
-The chart is the dry run of the check on the CPU (`cpu-device-path`: the
-same records and tallies, the kernel body on the CPU threads). Seven
-cases, each run twice, give the same bits in every cell field, the same
-iterations and the same wall powers. The host part of a call is 4 to 15 %
-(32 % in the honeycomb march with its small calls), which is the part a
-GPU could not shorten: [457](#gpu-g5-emission) emits the bundles on the
-device. The data path alone is 6 to 33 % faster than the thread path on
-the CPU (records sorted by emitter). What the GPU gains is measured by the
-same command on a machine with a GPU; no GPU number is in this entry yet.
+**Measured on an RTX 2080** (gryz01, 2026-12-23, one run each), against the
+bundles on the CPU threads of the same machine with the flow on the GPU:
+
+| Case | Cells | Calls on threads (s) | Calls on device (s) | Speed-up |
+|---|---:|---:|---:|---:|
+| WSGG gas, CHT, 1M bundles | 256 000 | 231.14 | 70.65 | 3.27x |
+| grey gas and walls, 1M bundles | 256 000 | 184.22 | 70.58 | 2.61x |
+| grey walls, periodic gap, CHT | 176 | 3.04 | 2.04 | 1.49x |
+| controlled bundles, march | 2 160 | 0.20 | 0.20 | 1.00x |
+| WSGG gas, CHT | 4 000 | 8.22 | 9.31 | 0.88x |
+| walls of the mesh, no solids | 4 000 | 8.09 | 9.62 | 0.84x |
+| scattering fog | 3 200 | 1.33 | 1.67 | 0.80x |
+| local WSGG, species | 8 000 | 4.88 | 13.02 | 0.37x |
+| FSCK table, CHT | 1 600 | 0.60 | 2.49 | 0.24x |
+
+All nine give the same bits. The device pays on a large mesh, where the two
+whole runs take 86 and 84 s against 246 and 198 s with the bundles on the
+threads. On a small mesh the threads of this machine are as fast or faster:
+`[radiation] device = "cpu"` keeps the bundles there. Where the two cross,
+between 8 000 and 256 000 cells, is not measured. The speed-up depends on the
+CPU beside the card: on a Colab Tesla T4, whose threads took 10 to 26 times
+longer for the same small calls, the seven small meshes ran 2.0 to 11x faster
+on the device, with the same bits (2026-12-22).
+
+The host part of a call, what a GPU cannot shorten, is 5 % on the large
+meshes: [457](#gpu-g5-emission) emits the bundles on the device.
 
 Not on the device: ranks (the coupling runs on one rank), the set-up of a
 call (emitters, the mixtures of a local WSGG
@@ -1026,8 +1048,8 @@ gas, the table look-ups) and the energy rows the call feeds.
 |---|---|
 | Cases | `cht_concentric_pipes_radiation_periodic` (grey walls, periodic wrap), `cht_flue_gas_channel_wsgg` (WSGG), `cht_flue_gas_duct_fsck` (FSCK table), `cht_honeycomb_channel_radiation` (controlled bundles, transient march), `radiation_flue_gas_channel_walls` (walls of the mesh), `radiation_staged_channel_local_wsgg` (local WSGG with species), `fog_optics_duct` (scattering fog); shortened to 60 to 200 iterations or 20 steps |
 | Check | `python3 tools/check/gpu_radiation.py --cpu-only --no-sizes`: all steps passed, 7 of 7 cases the same bits (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21); tests `radiation_device.rs` (concentric pipes and WSGG channel: the report of the run on the device path equals that on the threads, the book counts every bundle), `fog.rs::fog_scatters_on_the_device_path`, `scattering.rs::a_device_scatters_as_the_threads`; the PTX module builds with the scattering arguments and passes the R10 check |
-| GPU run | not yet: `python3 tools/check/gpu_radiation.py` on a machine with an NVIDIA GPU ([recipe 447](../recipes/gpu.md#gpu-g5-check)) |
-| Chart | `python3 -m tools.plot.gpu_radiation docs/figures/gallery target/gpu-radiation/radiation_summary.json` |
+| GPU run | RTX 2080 (gryz01), 2026-12-23, `python3 tools/check/gpu_radiation.py`: all 62 steps passed (the tests of the feature, seven small and two large meshes, each the same bits); the runs are shortened, so most steady ones end unconverged ([recipe 447](../recipes/gpu.md#gpu-g5-check)) |
+| Chart | `python3 -m tools.plot.gpu_radiation docs/figures/gallery target/gpu-radiation/radiation_summary.json` (the RTX 2080 run; the file is `gpu_radiation_calls.png`, kept here as `gpu_g5_radiation_calls.png`) |
 <a id="gpu-g3"></a>
 ## 446. Moving meshes on the device: the all-speed terms and no kernel reload
 
