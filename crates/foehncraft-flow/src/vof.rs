@@ -994,7 +994,7 @@ impl Vof {
         let af = linear_faces(disc, alpha);
         dev.upload(v.alpha_f_mean, &af)?;
         v.mix(dev, alpha, &af);
-        v.totals.volume_start = v.phase_volume(alpha);
+        v.totals.volume_start = v.phase_volume(dev, alpha);
         v.totals.volume = v.totals.volume_start;
         v.totals.alpha_range = v.range(alpha);
         Ok(v)
@@ -1027,8 +1027,11 @@ impl Vof {
         (self.rho, self.mu)
     }
 
-    fn phase_volume(&self, a: &[f64]) -> f64 {
-        sum_over(&self.comm, a.iter().zip(&self.volume).map(|(a, v)| a * v))
+    fn phase_volume(&self, dev: &dyn FlowDevice, a: &[f64]) -> f64 {
+        let v = &self.volume;
+        let n = a.len().min(v.len());
+        let [s] = hostloop::run(dev, || hostloop::accumulate(n, |c| [a[c] * v[c]]));
+        (self.comm.as_ref()).map_or_else(|| s.value(), |c| c.sum_exact(&s))
     }
 
     /// The exact sum of the values `x` of the own cells over all ranks.
@@ -1163,7 +1166,7 @@ impl Vof {
                 .map(|(m, v)| m / (r * v))
                 .collect();
             dev.upload(self.sink, &s)?;
-            let removed = self.phase_volume(&s);
+            let removed = self.phase_volume(dev, &s);
             self.totals.volume_phase_change += removed * dt;
             let net = sum_over(&self.comm, pc.used.iter().copied());
             self.totals.evaporated += net * dt;
@@ -1262,7 +1265,7 @@ impl Vof {
         self.totals.max_substeps = self.totals.max_substeps.max(n);
         let a = dev.download_with_halo(self.alpha)?;
         let af = dev.download(self.alpha_f_mean)?;
-        self.totals.volume = self.phase_volume(&a);
+        self.totals.volume = self.phase_volume(dev, &a);
         self.totals.alpha_range = self.range(&a);
         self.mix(dev, &a, &af);
         Ok(af)
