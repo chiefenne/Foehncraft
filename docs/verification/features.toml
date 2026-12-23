@@ -4642,12 +4642,13 @@ evidence = [
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/twofluid.rs::refusals", what = "TWF002 for steady runs, BDF2 and VOF; TWF001 for a gas without a size and a constant lift without its coefficient" },
   { kind = "exact", test = "crates/foehncraft-flow/src/twofluid.rs::elimination_solves_the_drag_pair", what = "the partial elimination gives the exact solution of the 2 x 2 drag pair and its D coefficients" },
   { kind = "exact", test = "crates/foehncraft-flow/src/twofluid.rs::terminal_speed_of_a_distorted_bubble", what = "the drag balance of one bubble gives U_T = sqrt(2) (g drho sigma)^(1/4)/sqrt(rho_l) of Ishii & Zuber; drag tends to Stokes, the Tomiyama lift changes sign near 5.8 mm, the lift damping of Shaver & Podowski" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubbles_in_a_wedge_get_no_swirl", what = "bubbles in a pipe on a wedge: the velocity around the axis stays below 1e-12 m/s (exact: 0)" },
   { kind = "exact", case = "two_fluid_column", what = "slip 0.2247 m/s, alpha 0.0504, two outer iterations per step", doc = "docs/gallery/multiphase.md#two-fluid-pipe" },
-  { kind = "reference-data", case = "bubbly_pipe_wang_jg01", what = "Wang et al. 1987, j_L 1.08, j_G 0.1 m/s, 3 mm bubbles, L/D 35: core 0.022 against 0.036 (-39 %), wall peak 0.32 against 0.16 at r/R 0.965 (measured 0.96)", doc = "docs/gallery/multiphase.md#two-fluid-pipe" },
-  { kind = "reference-data", case = "bubbly_pipe_wang_jg04", what = "the same at j_G 0.4 m/s: core 0.114 against 0.118 (-3 %), wall peak 0.93 against 0.42 at r/R 0.965 (measured 0.953)", doc = "docs/gallery/multiphase.md#two-fluid-pipe" },
+  { kind = "reference-data", case = "bubbly_pipe_wang_jg01", what = "Wang et al. 1987, j_L 1.08, j_G 0.1 m/s, 3 mm bubbles, L/D 35: core 0.022 against 0.036 (-40 %), wall peak 0.32 against 0.16 at r/R 0.965 (measured 0.96)", doc = "docs/gallery/multiphase.md#two-fluid-pipe" },
+  { kind = "reference-data", case = "bubbly_pipe_wang_jg04", what = "the same at j_G 0.4 m/s: core 0.120 against 0.118 (+2 %), wall peak 0.93 against 0.42 at r/R 0.965 (measured 0.953)", doc = "docs/gallery/multiphase.md#two-fluid-pipe" },
 ]
 gaps = [
-  "the wall peaks of the Wang pipes are about twice the measured ones (0.32 against 0.16, 0.93 against 0.42) and the core at j_G 0.1 is 39 % low: too much gas held in the wall layer; one bubble size, no bubble-induced source in k and omega; one mesh per case, no mesh study",
+  "the wall peaks of the Wang pipes are about twice the measured ones (0.32 against 0.16, 0.93 against 0.42) and the core at j_G 0.1 is 40 % low: too much gas held in the wall layer; one bubble size, no bubble-induced source in k and omega; one mesh per case, no mesh study",
   "the averaged model needs cells of about half a bubble or more: on a pipe mesh graded to 0.3 mm wall cells (d = 3 mm) the gas piles into the wall cells; the wall lubrication takes y at least d/2 (D353)",
   "one bubble size per phase, isothermal, no mass transfer; size groups follow in MP6 to MP8 (D373 to D376); several phases are multiphase.two-fluid-phases (MP5)",
   "transient BDF1 only, one process; no VOF, energy, scalars, sprays, immersed bodies, regions, moving meshes, periodic boundaries or restart (TWF002); the GPU (PTX) entries are built but not yet run on a GPU",
