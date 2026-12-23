@@ -442,7 +442,10 @@ impl Liquid {
     }
 }
 
-/// Σ V W and Σ V ∇W of every point with the kernel of each pair (`None` of
+/// Σ V W and Σ V ∇W of a point.
+pub(crate) type Sums = (f64, [f64; 3]);
+
+/// The [`Sums`] of every point with the kernel of each pair (`None` of
 /// `skip` points).
 pub(crate) fn sums(
     x: &[[f64; 3]],
@@ -450,7 +453,7 @@ pub(crate) fn sums(
     h: &[f64],
     dim: usize,
     skip: impl Fn(usize) -> bool + Sync,
-) -> Result<Vec<Option<(f64, [f64; 3])>>, Error> {
+) -> Result<Vec<Option<Sums>>, Error> {
     let bins = Bins::new(x, h, dim)?;
     Ok((0..x.len())
         .into_par_iter()

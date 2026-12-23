@@ -8,7 +8,7 @@ Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh 
 | `water_column.toml` | a water column collapses in a tank (2D), Martin & Moyce 1952 | 6 498 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `rotating_cylinders.toml` | oil between a standing and a turning cylinder (2D), exact velocity and torque | 5 884 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `drum_with_bars.toml` | three bars turn in a drum half full of oil (2D) | 4 738 | [gallery 471](../gallery/particles.md#sph-splashing) |
-| `drum_with_fine_bars.toml` | the same drum with fine particles that move with the bars | 3 189 | [gallery GNUM](../gallery/particles.md#sph-fine-zones) |
+| `drum_with_fine_bars.toml` | the same drum with fine particles that move with the bars | 3 189 | [gallery 497](../gallery/particles.md#sph-fine-zones) |
 | `column_on_block.toml` | a water column runs onto a block (3D), the tank of Kleefsman et al. 2005 | 82 350 | [gallery 471](../gallery/particles.md#sph-splashing) |
 
 <a id="particle-case-file-keys"></a>

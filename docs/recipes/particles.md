@@ -5,7 +5,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | # | Recipe |
 |---|---|
 | 471 | [Run a liquid as particles](#sph-run) |
-| GNUM | [Put fine particles where they are needed](#sph-refine) |
+| 497 | [Put fine particles where they are needed](#sph-refine) |
 
 ---
 
@@ -108,7 +108,7 @@ python3 tools/check/sph.py
 ---
 
 <a id="sph-refine"></a>
-## GNUM. Put fine particles where they are needed
+## 497. Put fine particles where they are needed
 
 `[sph] spacing` is the coarsest spacing. Name the walls or give the shapes
 where the particles shall be finer:

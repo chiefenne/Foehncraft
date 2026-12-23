@@ -626,7 +626,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   volumes is a later stage. Fine particles lie where `[[refine]]` asks for
   them, at a wall in motion or in a shape: particles split and merge on the
   way in and out, with the exact mass and momentum
-  ([gallery GNUM](gallery/particles.md#sph-fine-zones),
+  ([gallery 497](gallery/particles.md#sph-fine-zones),
   [step 40](requirements/step40-sph.md)).
 - **Bodies moved by forces, with a spring library (L52, MS2 core, relief
   valve stage RV1, D288).** A rigid body with one degree of freedom, a

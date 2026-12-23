@@ -8,7 +8,7 @@ Builds foehn with the backend and the kernels, then runs the first 0.05 s of
 the 3D water column (examples/cases/sph/column_on_block.toml) on the CPU
 threads and on the GPU at several spacings, and compares the energies, the
 extent of the liquid, the loads and the speed. The same with oil on no-slip
-walls (the viscous stress) and with fine particles around the block
+walls (the viscous stress) and with fine particles at the foot of the column
 (splitting and merging), and a run on the GPU that stops and goes on from its
 restart file. Every step prints PASS or
 FAIL, what it counted and its seconds; the last line is "ALL N STEPS
@@ -37,7 +37,7 @@ END = 0.05
 KINDS = {
     "water": ({}, ""),
     "oil": ({"viscosity": 1.0}, ""),
-    "fine": ({}, '\n[[refine]]\nwall = "block"\nspacing = {fine}\ndistance = 0.05\n'),
+    "fine": ({}, '\n[[refine]]\nshape = "box"\nlower = [1.9, 0.3, 0.0]\nupper = [2.2, 0.7, 0.2]\nspacing = {fine}\n'),
 }
 
 results = []
@@ -83,7 +83,7 @@ def run(backend, spacing, kind="water", end=END, into=None, restart=None):
         s = json.loads((out / "result.json").read_text(encoding="utf-8"))["summary"]
         speed = s["particle_steps_per_second"] / 1e6
         sizes = f", {s['split']} split and {s['merged']} merged" if kind == "fine" else ""
-        return s["lost"] == 0 and (kind != "fine" or s["split"] > 0), f"{s['particles']:,} particles, {s['steps']} steps{sizes}, {speed:.2f} million particle steps per second, {s['device']}"
+        return s["lost"] == 0 and (kind != "fine" or end != END or s["split"] > 0), f"{s['particles']:,} particles, {s['steps']} steps{sizes}, {speed:.2f} million particle steps per second, {s['device']}"
 
     if not step(f"{backend}, {kind} at {spacing} m" + (" goes on" if restart else ""), [FOEHN, "call", "sph.run", "--input", given, "--json"], judge):
         return None

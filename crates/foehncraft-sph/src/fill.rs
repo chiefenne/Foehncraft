@@ -18,7 +18,7 @@
 //! eight (in 2D four) until they have about the wanted spacing, then the
 //! points split and merge towards it while they relax as in a packed start.
 
-use crate::adapt::{self, Field};
+use crate::adapt::{self, Field, Sums};
 use crate::case::{Case, Solid, StartSpec};
 use crate::grid::Grid;
 use crate::shape::{Shape, norm};
@@ -418,9 +418,6 @@ type Point = ([f64; 3], Side, f64, f64);
 /// The search cells, the cell of every point, the first entry of every cell
 /// and the points in the order of the cells.
 type Cells = (Grid, Vec<u32>, Vec<u32>, Vec<u32>);
-
-/// Σ V W and Σ V ∇W of a point.
-type Sums = (f64, [f64; 3]);
 
 /// Points sorted into cells of the size of the support.
 fn cells(pts: &[Point], support: f64) -> Result<Cells, Error> {
