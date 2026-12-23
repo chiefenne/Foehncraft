@@ -2,8 +2,9 @@
 # runner it gives a job up after 20 to 40 minutes ("The job was not acquired
 # by Runner of type hosted even after multiple attempts"): the job counts as
 # cancelled and "CI OK" turns red although nothing was tested (12-22, 12-23).
-# This starts such jobs again, at most five times (on 12-23 the second try
-# got no machine either), and only when nothing else in
+# This starts such jobs again, at most five times, from the second time on
+# after a pause of 30 minutes (on 12-23 there was no macOS machine for more
+# than three hours), and only when nothing else in
 # the run failed: a real failure stays as it is.
 name: Retry missing runners
 
@@ -30,6 +31,7 @@ jobs:
           RUN: ${{ github.event.workflow_run.id }}
           EVENT: ${{ github.event.workflow_run.event }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
         run: |
           set -euo pipefail
@@ -46,6 +48,7 @@ jobs:
               echo "real result, nothing is run again: $name ($conclusion)"; exit 0
             fi
           done <<< "$bad"
+          if [ "$ATTEMPT" -gt 1 ]; then echo "pause of 30 minutes"; sleep 1800; fi
           # running an older push or pull request run again would cancel the
           # newer one of its concurrency group
           if [ "$EVENT" = "push" ] || [ "$EVENT" = "pull_request" ]; then
