@@ -83,7 +83,7 @@ LIMIT_PRINTED = None
 # cases where the shortened run is unconverged or chaotic, so two CPU runs with one input one
 # bit apart differ by about as much as CPU and GPU (owner RTX 2080 sweep, 12-20: all ten
 # CPU-GPU differences between 0.2 and 2.5 times that noise floor): the input that is bumped.
-# The five two-fluid cases left the list with 9490: their noise came from the sign of the flux
+# The five two-fluid cases left the list with 492: their noise came from the sign of the flux
 # through closed planes, and is below 1e-11 now
 SENSITIVE = {
     "channel_sst": "fluid.viscosity",

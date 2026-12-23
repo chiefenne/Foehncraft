@@ -25,7 +25,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 482 | [Water runs against a cylinder that is cut out of the mesh](#vof-cylinder-impact) | L3, L13 | `[vof]` with `[immersed] method = "cut"` |
 | 483 | [Dyed water collapses into clear water](#vof-dye) | L3 | `[scalars.<name>]` with `[vof]`, `[vof.scalar_diffusivity]` |
 | 484 | [Oil and water in a vessel with three stirrers](#vof-oil-water) | L3, D182 | `[vof]` with `[[sliding]]` and `[[mrf]]` |
-| 9490 | [Bubbles in a pipe without a false swirl](#two-fluid-closed-faces) | MP3 | `[two_fluid]` with `type = "wedge"` |
+| 492 | [Bubbles in a pipe without a false swirl](#two-fluid-closed-faces) | MP3 | `[two_fluid]` with `type = "wedge"` |
 
 ---
 
@@ -720,7 +720,7 @@ python3 -m tools.plot.vof_oil_water docs/figures/gallery output/oil_water
 ```
 
 <a id="two-fluid-closed-faces"></a>
-## 9490. Bubbles in a pipe without a false swirl
+## 492. Bubbles in a pipe without a false swirl
 
 <img src="../figures/gallery/two_fluid_false_swirl.png" alt="Four maps of a pipe 42 diameters long, from the axis to the wall, flow from left to right. Left, the steam velocity around the axis: before the fix a noise of red and blue cells between 5 and 20 diameters, up to 8.6 mm/s; after it nothing. Right, the steam fraction, nearly the same before and after: a red blob at the axis between 9 and 15 diameters, with at most 0.77 before and 0.84 after, and 0.2 to 0.25 in the core further down." width="1400" height="620">
 
