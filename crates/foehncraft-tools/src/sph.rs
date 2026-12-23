@@ -207,7 +207,7 @@ pub struct Run;
 impl Tool for Run {
     const ID: &'static str = "sph.run";
     const VERSION: u32 = 1;
-    const SUMMARY: &'static str = "Run a liquid as particles without a mesh (smoothed particle hydrodynamics, weakly compressible, Riemann or density-diffusion stabilisation, particle shifting; 2D or 3D, walls from boxes, spheres, cylinders and STL files that stand, slide or turn) and write `result.json`, `sph.csv` (energies, extent of the liquid, force and torque on every wall) the particle files `sph/particles_*.vtkhdf` with `series.json` and `restart.sph`, from which `restart` goes on; returns the result.";
+    const SUMMARY: &'static str = "Run a liquid as particles without a mesh (smoothed particle hydrodynamics, weakly compressible, Riemann or density-diffusion stabilisation, particle shifting, fine particles in zones and at walls by splitting and merging; 2D or 3D, walls from boxes, spheres, cylinders and STL files that stand, slide or turn) and write `result.json`, `sph.csv` (energies, extent of the liquid, force and torque on every wall) the particle files `sph/particles_*.vtkhdf` with `series.json` and `restart.sph`, from which `restart` goes on; returns the result.";
     const CATEGORY: Category = Category::Sph;
     const ACTION: Action = Action::StartRun;
     type Input = StartInput;
@@ -284,6 +284,12 @@ impl Tool for Run {
             s.time,
             s.particle_steps_per_second * 1e-6
         ));
+        if !c.refine.is_empty() {
+            ctx.line(&format!(
+                "{} particles split, {} pairs merged",
+                s.split, s.merged
+            ));
+        }
         ctx.line(&format!("results in {}", dir.display()));
         Ok(json)
     }

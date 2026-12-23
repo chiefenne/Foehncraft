@@ -5,6 +5,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | # | Example | Stage | Feature |
 |---|---|---|---|
 | 471 | [Liquids that splash: a collapsing column, a drum with three bars, water on a block](#sph-splashing) | S1 to S3 | `sph.run`, `sph.fill`, `[[fill]]`, `[[wall]]`, `omega`, `start = "packed"`, `viscous`, `run.backend` |
+| 497 | [Fine particles that move with the bars](#sph-fine-zones) | S4 | `[[refine]]`, `growth` |
 
 ---
 
@@ -75,3 +76,39 @@ the water and the loads of the CPU run:
 The largest run is about 18 times as fast there as the whole 3D run on the
 four cores above. The two CPU threads of the Colab machine reach 0.27
 million.
+
+---
+
+<a id="sph-fine-zones"></a>
+## 497. Fine particles that move with the bars
+
+<img src="../figures/gallery/sph_fine_zones.png" alt="Three bars turn in a drum half full of oil, at three times. Above, coloured by the size of the particles: rings of fine particles go with the bars that are in the oil, and grow in steps to the coarse ones around. Below, coloured by the speed of the oil: fast wakes behind the bars" width="800" height="547">
+
+`examples/cases/sph/drum_with_fine_bars.toml` is the drum of
+[gallery 471](#sph-splashing) with particles of 0.8 mm at the bars and 2.4 mm
+elsewhere. Each `[[refine]]` names a bar, and its fine zone goes with it: a
+particle that the zone reaches splits in two, two that it leaves behind merge.
+In one second (1.9 turns) 23 052 particles split and 23 748 pairs merge; the volume of
+the oil stays to the last digit, and no particle is lost.
+
+| Run | Particles | Torque on the three bars, mean of the second half (N m per metre) |
+|---|---:|---:|
+| 2.4 mm everywhere | 1 846 | −0.754 (19 % more) |
+| 0.8 mm at the bars, 2.4 mm elsewhere | 3 189 at the start, 2 493 at the end | −0.591 (7 % less) |
+| 0.8 mm everywhere | 16 774 | −0.633 |
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn call sph.run --input examples/cases/tools/sph_drum_with_fine_bars.json
+python3 -m tools.plot.sph fine fine.png output/sph_drum_with_fine_bars
+```
+
+All particles take the time step of the finest: the run needs the 31 000
+steps of the fine one, with a fifth of its particles, and less than half its
+time (3.5 against 8 minutes on a busy cloud machine with four cores).
+
+**Checks.** Water at rest with 12 mm particles in one corner and 40 mm ones
+around it: the floor carries the weight within 0.1 %, the pressure lies
+within 1.4 % (rms) of the hydrostatic one. The rotating cylinders with 1 mm particles at the inner
+wall and 2 mm elsewhere give the inner torque of 1 mm particles everywhere
+within 0.5 %, with 7 900 instead of 23 600 particles (0.2 s after the start).

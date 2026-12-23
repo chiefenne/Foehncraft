@@ -8,6 +8,7 @@ Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh 
 | `water_column.toml` | a water column collapses in a tank (2D), Martin & Moyce 1952 | 6 498 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `rotating_cylinders.toml` | oil between a standing and a turning cylinder (2D), exact velocity and torque | 5 884 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `drum_with_bars.toml` | three bars turn in a drum half full of oil (2D) | 4 738 | [gallery 471](../gallery/particles.md#sph-splashing) |
+| `drum_with_fine_bars.toml` | the same drum with fine particles that move with the bars | 3 189 | [gallery 497](../gallery/particles.md#sph-fine-zones) |
 | `column_on_block.toml` | a water column runs onto a block (3D), the tank of Kleefsman et al. 2005 | 82 350 | [gallery 471](../gallery/particles.md#sph-splashing) |
 
 <a id="particle-case-file-keys"></a>
@@ -19,7 +20,7 @@ All values in SI units; in 2D loads are per metre of depth.
 |---|---|
 | `[sph] name` | name of the case (default: the file name) |
 | `[sph] dimension` | 2 (x and y) or 3 |
-| `[sph] spacing` | spacing of the particles Δx (m) |
+| `[sph] spacing` | spacing of the particles Δx (m), the coarsest with `[[refine]]` |
 | `[sph] smoothing` | h/Δx (default 1.45 in 2D, 1.3 in 3D); the kernel ends at 2h |
 | `[sph] stabilisation` | `riemann` (default) or `delta` |
 | `[sph] limiter` | η of the Riemann dissipation (default 3) |
@@ -35,6 +36,8 @@ All values in SI units; in 2D loads are per metre of depth.
 | `[fluid] density`, `viscosity` | kg/m³, Pa s |
 | `[[fill]]` | a `shape` full of liquid, less the walls, with a start `velocity` |
 | `[[wall]]` | `name`, a `shape`, `solid = "inside"` (a body, default) or `"outside"` (a container), `velocity`, `omega` (rad/s) about `pivot` |
+| `[[refine]]` | fine particles: at a `wall` (its name; the zone moves with it) or in a `shape`, with their `spacing` (at least 1/8 of `[sph] spacing`) up to `distance` (m, default 0) from it. The start is always `packed` |
+| `[sph] growth` | growth of the spacing away from a fine zone (m per m, default 0.1) |
 | `shape` | `box` (`lower`, `upper`), `sphere` (`center`, `radius`), `cylinder` (`center`, `axis`, `radius`, `length`), `stl` (`file`, `scale`) |
 | `[time] end`, `courant` | end of the run (s); (c₀ + v) Δt / h (default 0.6) |
 | `[output] particles_every`, `monitor_every` | time between particle files and between rows of `sph.csv` (s) |

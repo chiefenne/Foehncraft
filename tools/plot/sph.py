@@ -3,6 +3,7 @@
     pip install matplotlib h5py numpy
     python3 -m tools.plot.sph column OUT.png RUN     water column against Martin & Moyce
     python3 -m tools.plot.sph drum OUT.png RUN       three bars in a drum of oil
+    python3 -m tools.plot.sph fine OUT.png RUN       the drum with fine particles at the bars
     python3 -m tools.plot.sph cylinders OUT.png RUN  velocity against the exact profile
     python3 -m tools.plot.sph block OUT.png RUN      the 3D water column on a block
 
@@ -95,6 +96,28 @@ def drum(out, run):
     fig.savefig(out, dpi=DPI)
 
 
+def fine(out, run):
+    """The drum with fine particles at the bars: their size and speed."""
+    fig, axes = plt.subplots(2, 3, figsize=(12, 8.2), layout="constrained")
+    points = 72 * 3.75 / 0.21  # of the paper per metre
+    for k, t in enumerate((0.1, 0.45, 0.9)):
+        time, path = nearest(run, t)
+        x, liquid, v, volume = read(path, "velocity", "volume")
+        size = np.sqrt(volume)
+        speed = np.linalg.norm(v, axis=1)
+        for a, c, cmap, top in ((axes[0, k], size * 1e3, RAINBOW + "_r", 2.4), (axes[1, k], speed, RAINBOW, 1.0)):
+            a.scatter(x[~liquid, 0], x[~liquid, 1], s=(size[~liquid] * points) ** 2, lw=0, c="0.6")
+            m = a.scatter(x[liquid, 0], x[liquid, 1], c=c[liquid], s=(size[liquid] * points) ** 2, lw=0,
+                          cmap=cmap, vmin=0.8 if top > 1 else 0, vmax=top)
+            a.set(aspect="equal", xlim=(-0.105, 0.105), ylim=(-0.105, 0.105))
+            a.axis("off")
+            if k == 2:
+                fig.colorbar(m, ax=axes[0 if top > 1 else 1], fraction=0.025,
+                             label="size of the particles (mm)" if top > 1 else "speed of the oil (m/s)")
+        axes[0, k].set_title(f"t = {time:.2f} s")
+    fig.savefig(out, dpi=DPI)
+
+
 def cylinders(out, run):
     """Circular Couette flow: the speed, the profile and the torque."""
     fig, (a, b, c) = plt.subplots(1, 3, figsize=(14, 4.3), layout="constrained")
@@ -145,7 +168,7 @@ def block(out, run):
 
 
 if __name__ == "__main__":
-    pictures = {"column": column, "drum": drum, "cylinders": cylinders, "block": block}
+    pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block}
     if len(sys.argv) != 4 or sys.argv[1] not in pictures:
         raise SystemExit(__doc__)
     pictures[sys.argv[1]](sys.argv[2], sys.argv[3])

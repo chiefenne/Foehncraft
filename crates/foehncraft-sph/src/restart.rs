@@ -45,6 +45,23 @@ pub struct Head {
     pub particles: usize,
     /// Wall particles.
     pub wall_particles: usize,
+    /// Particles of several sizes: the masses and smoothing lengths follow
+    /// the other arrays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sizes: Option<Sizes>,
+}
+
+/// The numbers of a run with particles of several sizes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sizes {
+    /// Particles split so far.
+    pub split: usize,
+    /// Pairs merged so far.
+    pub merged: usize,
+    /// Number of the next new particle.
+    pub next: u32,
+    /// Neighbour lists since the last splitting and merging.
+    pub lists: usize,
 }
 
 /// The state of a run between two steps.
@@ -76,6 +93,14 @@ pub struct Checkpoint {
     pub wall_depth: Vec<f64>,
     /// The walls they belong to.
     pub wall: Vec<u32>,
+    /// Masses, with [`Head::sizes`] only.
+    pub m: Vec<f64>,
+    /// Smoothing lengths.
+    pub h: Vec<f64>,
+    /// Volumes of the wall particles.
+    pub wall_volume: Vec<f64>,
+    /// Their smoothing lengths.
+    pub wall_h: Vec<f64>,
 }
 
 fn broken(path: &Path, what: impl std::fmt::Display) -> Error {
@@ -101,6 +126,9 @@ impl Checkpoint {
             numbers(&mut f, self.wall_n.as_flattened())?;
             numbers(&mut f, &self.wall_depth)?;
             integers(&mut f, &self.wall)?;
+            for a in [&self.m, &self.h, &self.wall_volume, &self.wall_h] {
+                numbers(&mut f, a)?;
+            }
             f.flush()?;
             drop(f);
             std::fs::rename(&part, path)
@@ -126,10 +154,12 @@ impl Checkpoint {
         let (head, at) = line(at).ok_or_else(none)?;
         let head: Head = serde_json::from_str(head).map_err(|e| broken(path, e))?;
         let (n, w) = (head.particles, head.wall_particles);
-        // 4 vectors, 2 numbers and 2 integers; 2 vectors, a number, an integer
+        // 4 vectors, 2 numbers and 2 integers; 2 vectors, a number, an
+        // integer; two numbers more of each for particles of several sizes
+        let more = if head.sizes.is_some() { 1 } else { 0 };
         let size = n
-            .checked_mul(4 * 24 + 2 * 8 + 2 * 4)
-            .and_then(|a| a.checked_add(w.checked_mul(2 * 24 + 8 + 4)?));
+            .checked_mul(4 * 24 + 2 * 8 + 2 * 4 + 16 * more)
+            .and_then(|a| a.checked_add(w.checked_mul(2 * 24 + 8 + 4 + 16 * more)?));
         if size != Some(bytes.len() - at) {
             return Err(broken(path, "the file is cut off or has bytes too many"));
         }
@@ -147,6 +177,10 @@ impl Checkpoint {
             wall_n: r.vectors(w),
             wall_depth: r.numbers(w),
             wall: r.integers(w),
+            m: r.numbers(n * more),
+            h: r.numbers(n * more),
+            wall_volume: r.numbers(w * more),
+            wall_h: r.numbers(w * more),
             head,
         })
     }

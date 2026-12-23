@@ -44,6 +44,15 @@ impl Exec for CpuExec {
         })
     }
 
+    fn free(&mut self, b: Buf) -> Result<(), String> {
+        let new = Box::into_raw(vec![0.0_f64; 1].into_boxed_slice()).cast::<f64>();
+        let (ptr, n) = std::mem::replace(&mut self.bufs[b.index], (new, 1));
+        // SAFETY: ptr and n come from Box::into_raw of a boxed slice, and
+        // the list of the arrays holds them no more.
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, n)) });
+        Ok(())
+    }
+
     fn upload(&mut self, b: Buf, v: &[u8]) -> Result<(), String> {
         let (ptr, n) = self.bufs[b.index];
         // SAFETY: ptr holds n values and no launch runs while the executor

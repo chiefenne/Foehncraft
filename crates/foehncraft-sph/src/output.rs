@@ -9,7 +9,8 @@ use std::fmt::Write;
 pub const FORMAT: &str = "foehncraft.particles";
 
 /// Writes a frame as a VTKHDF `PolyData` file of points
-/// (`sph/particles_<step>.vtkhdf`).
+/// (`sph/particles_<step>.vtkhdf`). `volume` is the volume at rest of every
+/// particle when the frame has none of its own.
 #[cfg(feature = "hdf5")]
 pub fn write_particles(
     path: &std::path::Path,
@@ -22,7 +23,9 @@ pub fn write_particles(
 ) -> Result<(), String> {
     use foehncraft_mesh::vtkhdf::{Attr, PointField, write_points};
     let flat: Vec<f64> = f.v.iter().flatten().copied().collect();
-    let vol: Vec<f64> = f.rho.iter().map(|r| volume * density / r).collect();
+    let vol: Vec<f64> = (f.rho.iter().enumerate())
+        .map(|(i, r)| f.volume.get(i).unwrap_or(&volume) * density / r)
+        .collect();
     let kind: Vec<f64> = (0..f.x.len())
         .map(|i| f64::from(u8::from(i >= f.liquid)))
         .collect();
