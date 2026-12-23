@@ -292,6 +292,11 @@ pub struct VofSection {
     /// wall. Default 90.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub contact_angle: BTreeMap<String, f64>,
+    /// The diffusivities (m²/s) of a passive scalar in phase 1 and in
+    /// phase 2, in place of the one of `[scalars.<name>]`: with 0 in one
+    /// phase the scalar stays in the other (a dye in water).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub scalar_diffusivity: BTreeMap<String, [f64; 2]>,
     /// Evaporation and condensation (MP2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase_change: Option<PhaseChangeSection>,
@@ -569,8 +574,22 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             ));
         }
     }
-    if !case.scalars.is_empty() {
-        no.push("passive scalars or species");
+    if case.species.is_some() {
+        no.push("species");
+    }
+    for (name, g) in &v.scalar_diffusivity {
+        if g.iter().any(|g| !(*g >= 0.0 && g.is_finite())) {
+            return Err(bad(
+                "vof.scalar_diffusivity",
+                format!("[vof.scalar_diffusivity] {name} = {g:?} must be >= 0"),
+            ));
+        }
+        if !case.scalars.contains_key(name) {
+            return Err(bad(
+                "vof.scalar_diffusivity",
+                format!("[vof.scalar_diffusivity] names `{name}`, which is not in [scalars]"),
+            ));
+        }
     }
     if case.buoyancy.model != crate::buoyancy::Model::None {
         no.push("a [buoyancy] model (gravity acts through [gravity] alone)");
@@ -653,6 +672,11 @@ pub struct Vof {
     pub cf_vol: Buf,
     /// Scratch: ṁ_f/ρ_f.
     pub m_vol: Buf,
+    /// The mass fluxes that moved α from level n to n + 1: Σ ṁ_f of them
+    /// is −(ρⁿ⁺¹ − ρⁿ)V/Δt, so a passive scalar that moves with them keeps
+    /// its total Σ ρ V c. The fluxes after the pressure solve move the next
+    /// α.
+    pub m_moved: Option<Buf>,
     /// ρ per cell of the last mix (host).
     pub rho_cell: Vec<f64>,
     /// ρ per face of the last mix (host).
@@ -918,6 +942,7 @@ impl Vof {
             contact,
             cf_vol: face(dev)?,
             m_vol: face(dev)?,
+            m_moved: None,
             rho_cell: Vec::new(),
             rho_face: Vec::new(),
             alpha_host: alpha.to_vec(),
@@ -1448,6 +1473,42 @@ impl Vof {
 }
 
 impl Vof {
+    /// The face values of the conductivities `kc` per cell in series.
+    fn series_faces(&self, kc: &[f64]) -> Vec<f64> {
+        let ni = self.neighbour.len();
+        (0..self.owner.len())
+            .map(|f| {
+                let o = self.owner[f] as usize;
+                if f < ni {
+                    let n = self.neighbour[f] as usize;
+                    let w = self.weight[f];
+                    1.0 / (w / kc[o] + (1.0 - w) / kc[n])
+                } else {
+                    kc[o]
+                }
+            })
+            .collect()
+    }
+
+    /// ρ Γ per face of the passive scalar `name`, whose diffusivity depends
+    /// on the phase (`[vof.scalar_diffusivity]`): those of the cells in
+    /// series, so that nothing passes into a phase of diffusivity 0.
+    /// `None` for a scalar with one diffusivity.
+    pub(crate) fn scalar_conductivity(&self, name: &str) -> Option<Vec<f64>> {
+        let [g1, g2] = *self.section.scalar_diffusivity.get(name)?;
+        let [k1, k2] = [g1 * self.rho[0], g2 * self.rho[1]];
+        let kc: Vec<f64> = self
+            .alpha_host
+            .iter()
+            .map(|&a| match (a <= 0.0, a >= 1.0) {
+                (true, _) => k2,
+                (_, true) => k1,
+                _ => 1.0 / (a / k1 + (1.0 - a) / k2),
+            })
+            .collect();
+        Some(self.series_faces(&kc))
+    }
+
     /// The thermal mixture of the last mix (MP2), with `[energy]`: ρ per
     /// cell and the mixture of the energy rows: c_p per cell
     /// ((ρ c_p)/ρ) and per face (of the advected face α, so that ṁ_f c_p,f
@@ -1474,19 +1535,7 @@ impl Vof {
             .iter()
             .map(|&a| 1.0 / (a / k[0] + (1.0 - a) / k[1]))
             .collect();
-        let ni = self.neighbour.len();
-        let k_face: Vec<f64> = (0..self.owner.len())
-            .map(|f| {
-                let o = self.owner[f] as usize;
-                if f < ni {
-                    let n = self.neighbour[f] as usize;
-                    let w = self.weight[f];
-                    1.0 / (w / kc[o] + (1.0 - w) / kc[n])
-                } else {
-                    kc[o]
-                }
-            })
-            .collect();
+        let k_face = self.series_faces(&kc);
         let mu_face = self.mu_face(&self.alpha_face);
         Some((
             self.rho_cell.clone(),

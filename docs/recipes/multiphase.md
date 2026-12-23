@@ -21,6 +21,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 480 | [Give a two-fluid case a turbulence model](#vof-turbulence) |
 | 481 | [Give a wall a contact angle: a drop that spreads or jumps off](#vof-contact-angle) |
 | 482 | [Put a body into a two-fluid case without a body-fitted mesh](#vof-immersed-bodies) |
+| 483 | [Carry a dye or another scalar with two fluids](#vof-scalars) |
 
 ---
 
@@ -82,7 +83,7 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 - the coupled algorithm, rotating zones, sliding interfaces;
 - a periodic pair driven by a mass flow.
 
-Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle). Immersed bodies: [recipe 482](#vof-immersed-bodies).
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle). Immersed bodies: [recipe 482](#vof-immersed-bodies). Passive scalars: [recipe 483](#vof-scalars).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -785,4 +786,28 @@ The pressure at every wall of a two-fluid case now includes the weight of the fl
 ```sh
 target/release/foehn flow examples/cases/flow/vof_cylinder_impact.toml --out output/vof_cylinder_impact
 python3 -m tools.plot.vof_cylinder_impact output/pictures output/vof_cylinder_impact
+```
+
+<a id="vof-scalars"></a>
+## 483. Carry a dye or another scalar with two fluids
+
+```toml
+[scalars.dye]
+diffusivity = 1.0e-9
+initial = "if(x < 0.15, if(y < 0.2, 1, 0), 0)"
+
+[vof.scalar_diffusivity]     # m²/s in phase 1 and in phase 2
+dye = [1.0e-9, 0.0]
+```
+
+The scalar is a value per unit mass of the mixture and moves with the same mass flux as the momentum, so its total Σ ρ V c stays, and a scalar that is 1 everywhere stays 1.
+
+- Without an entry in `[vof.scalar_diffusivity]` the scalar has one diffusivity in both fluids.
+- With 0 in one phase nothing diffuses into it. At a face the two cells count in series, so a cell without diffusivity closes the face.
+- In a cell with both fluids there is one value. A little of the scalar can therefore ride along with the air at the surface. Its mass is that of the air, a thousandth of the water.
+- Species with their own thermodynamics (`[species]`) stay refused.
+
+```sh
+target/release/foehn flow examples/cases/flow/vof_dye.toml --out output/vof_dye
+python3 -m tools.plot.vof_dye output/pictures output/vof_dye
 ```

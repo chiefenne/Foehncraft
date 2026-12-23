@@ -90,7 +90,7 @@ def main():
         step(
             "volume of fluid tests",
             ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--test", "flow", "--", "vof::"],
-            frame.tests(25),
+            frame.tests(27),
         )
         step(
             "ranks: the files of one rank",

@@ -525,6 +525,7 @@ temperatures of their own (D271, PM2). The keys are on the [key page](flow-keys.
 | `flow/vof_drop_spread.toml` | generated wedge of 4°, 150 × 100 cells | a water drop of 2 mm falls with 0.5 m/s on a wall that water wets (contact angle 40°) and spreads | [gallery 481](../gallery/multiphase.md#vof-drop-impact), [recipe 481](../recipes/multiphase.md#vof-contact-angle) |
 | `flow/vof_drop_rebound.toml` | generated wedge of 4°, 150 × 100 cells | the same drop on a wall that repels water (155°): it draws back and jumps off | [gallery 481](../gallery/multiphase.md#vof-drop-impact), [recipe 481](../recipes/multiphase.md#vof-contact-angle) |
 | `flow/vof_cylinder_impact.toml` | generated hex 2D, 250 × 100 cells, the cylinder cut out | a collapsing column of water runs against a cylinder that is given by its shape alone, with the force on it | [gallery 482](../gallery/multiphase.md#vof-cylinder-impact), [recipe 482](../recipes/multiphase.md#vof-immersed-bodies) |
+| `flow/vof_dye.toml` | generated hex 2D, 200 × 75 cells | a column of dyed water collapses into clear water; the dye stays in the water | [gallery 483](../gallery/multiphase.md#vof-dye), [recipe 483](../recipes/multiphase.md#vof-scalars) |
 
 ## Two fluids (two-fluid model)
 

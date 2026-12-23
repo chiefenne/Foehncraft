@@ -1,0 +1,88 @@
+# Dyed water collapses into clear water (volume of fluid with a passive
+# scalar, L3).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/vof_dye.toml
+#
+# A column of dyed water 0.15 m wide and 0.2 m high collapses into a layer of
+# clear water 0.03 m deep. The dye is a passive scalar per unit mass. Its
+# diffusivity is 1e-9 m²/s in the water (a dye in water) and 0 in the air, so
+# it stays in the water while the surface breaks up: `dye` is the share of
+# the water in a cell that came from the column.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.8, 0.3, 0.01]
+cells = [200, 75, 1]
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[vof]
+scheme = "thinc"
+surface_tension = 0.07
+
+[[vof.phase]]
+name = "water"
+density = 998.2
+viscosity = 1.0e-3
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.15, 0.2, 1.0]
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 0.03, 1.0]
+
+[vof.scalar_diffusivity]       # m²/s in the water and in the air
+dye = [1.0e-9, 0.0]
+
+[scalars.dye]
+diffusivity = 1.0e-9
+initial = "if(x < 0.15, if(y < 0.2, 1, 0), 0)"
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-4
+end_time = 1.2
+adaptive = true
+max_cfl = 0.8
+max_time_step = 5.0e-4
+
+[output]
+fields_times = [0.1, 0.2, 0.4, 0.6, 0.8, 1.2]
+
+[verification]
+require_convergence = false

@@ -1,0 +1,1 @@
+- **Passive scalars in the volume of fluid (L3)**: `[scalars.<name>]` works with `[vof]`. A scalar moves with the mass of the mixture; `[vof.scalar_diffusivity]` gives it one diffusivity per phase, and with 0 in one phase it stays in the other (a dye in water). New case `vof_dye.toml`. Gallery 483, recipe 483.
