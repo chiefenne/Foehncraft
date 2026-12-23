@@ -7614,6 +7614,9 @@ fn les_wall_faces_picked(
         faces.iter().map(|hf| of(hf) as u32).collect()
     };
     let (fcs, fbs) = (list(&|hf| hf.face), list(&|hf| hf.face - ni));
+    // the first gather waits for the kernels queued before it (the energy
+    // solve): wait here, so that the copy timer books the copy alone
+    dev.sync()?;
     let mut gamma = dev.gather(f.gamma, &fcs)?;
     let p1 = dev.gather(f.phi, &list(&|hf| hf.wall_cell))?;
     let pe = dev.gather(f.phi, &list(&|hf| hf.exchange_cell))?;
