@@ -25,6 +25,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 482 | [Water runs against a cylinder that is cut out of the mesh](#vof-cylinder-impact) | L3, L13 | `[vof]` with `[immersed] method = "cut"` |
 | 483 | [Dyed water collapses into clear water](#vof-dye) | L3 | `[scalars.<name>]` with `[vof]`, `[vof.scalar_diffusivity]` |
 | 484 | [Oil and water in a vessel with three stirrers](#vof-oil-water) | L3, D182 | `[vof]` with `[[sliding]]` and `[[mrf]]` |
+| 492 | [Bubbles in a pipe without a false swirl](#two-fluid-closed-faces) | MP3 | `[two_fluid]` with `type = "wedge"` |
 
 ---
 
@@ -114,8 +115,8 @@ Air bubbles of 3 mm rise with water in a vertical pipe of 57.15 mm (Wang, Lee, J
 The lift drives the small bubbles towards the wall, where the wall force holds them about a bubble radius off: the wall peak of bubbly up-flow.
 
 What the runs give (2000 steps of 2 ms, 4 s, about 11 minutes each on two cores):
-- **j_G = 0.4 m/s:** core 0.114 against the measured 0.118 (−3 %); the wall peak at r/R = 0.965 where it was measured (0.953), but 0.93 against 0.42.
-- **j_G = 0.1 m/s:** core 0.022 against 0.036 (−39 %); the wall peak at r/R = 0.965 (measured 0.96), 0.32 against 0.16.
+- **j_G = 0.4 m/s:** core 0.120 against the measured 0.118 (+2 %); the wall peak at r/R = 0.965 where it was measured (0.953), but 0.93 against 0.42.
+- **j_G = 0.1 m/s:** core 0.022 against 0.036 (−40 %); the wall peak at r/R = 0.965 (measured 0.96), 0.32 against 0.16.
 - The steps converge in 7 to 9 outer iterations; the gas and water volume close with the boundaries.
 
 The wall peaks are twice as high as measured: too much gas is held in the wall layer. The closures are the common set of one bubble size; the bubble-induced turbulence acts only as Sato's viscosity, with no source in k and ω, and the measured flows carry a spread of sizes. Size groups follow in MP5 to MP8 (D373 to D376). On a mesh graded to 0.3 mm wall cells, ten times smaller than a bubble, the gas piles into the wall cells: the averaged model wants cells of about half a bubble or more.
@@ -198,7 +199,7 @@ The liquid is the remainder, α_l = 1 − Σ α_k. One pressure comes from the c
 The runs:
 - **Gas–oil–water column** (`two_fluid_column_three_phase.toml`, 20 s): air bubbles of 4 mm and oil droplets of 2 mm (850 kg/m³, 10 mPa s) in a uniform column. The drag of each phase balances its buoyancy less the pressure gradient of the mixture, K_k u_k = α_k g (Δρ_k − Σ_j α_j Δρ_j), within 0.3 % (slips 0.226 and 0.054 m/s, α_air 0.0302, α_oil 0.0408).
 - **Two bubble sizes** (`bubbly_pipe_two_sizes.toml`): the air of Wang et al. at j_G = 0.4 m/s, 70 % of the gas flux as 3 mm and 30 % as 7 mm bubbles. The lift of Tomiyama changes sign at about 5.8 mm in air–water, and so do the two profiles at L/D = 35: the small bubbles peak at the wall (0.62 in total there) and the large ones in the core (0.137 against 0.050). A single size gives only one of the two. The size split is chosen, Wang measured about 3 mm, and the total void in the core, 0.187, is above the measured 0.118: a demonstration, not a validation.
-- **Water, air and steam** (`bubbly_pipe_air_steam.toml`): the same pipe with water at 100 °C, 3 mm air bubbles and 7 mm steam bubbles of their own density and slip, isothermal (no evaporation or condensation; boiling with a second dispersed phase is a later card). At L/D = 35 the steam holds the core (0.233 against air 0.048) and the air the wall (0.226 against steam 0.040). This run is the hardest on the sum check: `alpha_sum_error` is mostly 0.006 to 0.011, with a spike to 0.07 at step 401 and 0.045 at the last step; the α sub-steps rise to 18 and the total fraction reaches 0.93 in the steam blob at the axis (0.73 at the end). It runs without clipping trouble, but it is not a converged result.
+- **Water, air and steam** (`bubbly_pipe_air_steam.toml`): the same pipe with water at 100 °C, 3 mm air bubbles and 7 mm steam bubbles of their own density and slip, isothermal (no evaporation or condensation; boiling with a second dispersed phase is a later card). At L/D = 35 the steam holds the core (0.232 against air 0.049) and the air the wall (0.229 against steam 0.039). This run is the hardest on the sum check: `alpha_sum_error` is mostly 0.007 to 0.02, with a spike to 0.09 at step 616 and 0.008 at the last step; the α sub-steps rise to 20 and the total fraction reaches 0.96 in the steam blob at the axis (0.84 at the end). It runs without clipping trouble, but it is not a converged result.
 
 What does not work yet: drag between the dispersed phases (the general N × N drag matrix), a second continuous liquid, and phase change between dispersed phases; `[two_fluid.boiling]` takes one dispersed phase (TWF002). Each broadening is its own later card. One bubble size per phase until the size groups of MP6.
 
@@ -716,4 +717,26 @@ pip install gmsh
 python3 examples/meshes/three_mixer.py
 target/release/foehn flow examples/studies/three_mixer/oil_water.toml --out output/oil_water
 python3 -m tools.plot.vof_oil_water docs/figures/gallery output/oil_water
+```
+
+<a id="two-fluid-closed-faces"></a>
+## 492. Bubbles in a pipe without a false swirl
+
+<img src="../figures/gallery/two_fluid_false_swirl.png" alt="Four maps of a pipe 42 diameters long, from the axis to the wall, flow from left to right. Left, the steam velocity around the axis: before the fix a noise of red and blue cells between 5 and 20 diameters, up to 8.6 mm/s; after it nothing. Right, the steam fraction, nearly the same before and after: a red blob at the axis between 9 and 15 diameters, with at most 0.77 before and 0.84 after, and 0.2 to 0.25 in the core further down." width="1400" height="620">
+
+Pipes with bubbles are computed on a wedge around the axis. Nothing flows through its side planes, but the computed flux there is round-off of either sign. The two-fluid model took the phase fractions of these faces by that sign: those of the cell, or no gas at all. The volume of fluid had [the same fault](benchmarks.md#vof-gpu).
+
+So the two side planes of a cell could hold different fluids, and the pressure and the viscous forces on them no longer cancelled. In the pipe with air and steam bubbles the gas got a velocity around the axis of up to 8.6 mm/s (first picture). It should be exactly zero. Now a face that nothing flows through takes the fractions of its cell, and the velocity around the axis is 2·10⁻¹⁴ m/s.
+
+What it changes:
+- **Results repeat.** Two runs whose time step differs in the last bit now agree to 10⁻¹¹ after 40 steps, in all five two-fluid cases of the GPU sweep. Before, the bubbly pipe differed by 10⁻⁵ after 5 steps, and the sweep could not tell a GPU fault from this noise. It now holds these cases to its normal limit.
+- **The developed flow stays.** At L/D = 35 the profiles of the air and steam pipe move by at most 0.003. The core of the pipe of Wang et al. at j_G = 0.4 m/s is 0.120 instead of 0.119 (measured 0.118).
+- **The start-up region changes more.** Where the steam packs at the axis, its largest fraction is 0.84 instead of 0.77.
+
+`bubbles_in_a_wedge_get_no_swirl` in `twofluid.rs` asks for less than 10⁻¹² m/s around the axis.
+
+```sh
+target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam.toml --out output/bubbly_pipe/air_steam
+# BEFORE: the same case with a build of the commit before this change
+python3 -m tools.plot.two_fluid swirl docs/figures/gallery BEFORE output/bubbly_pipe/air_steam
 ```

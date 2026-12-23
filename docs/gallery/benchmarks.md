@@ -435,7 +435,8 @@ and iteration, and the share of the GPU run spent in the copies.
   the shortened runs are unconverged or chaotic there: two CPU runs with
   one input one bit apart differ by 0.4 to 4.5 times as much. The sweep
   now runs that one-bit-off CPU run for these cases and passes CPU = GPU
-  within five times this noise floor.
+  within five times this noise floor. (For the five two-fluid cases the
+  noise was a fault of the solver, fixed since: [gallery 492](#two-fluid-closed-faces).)
 
 | Cases | 32 flow cases of the catalogue (table in [recipe 431](../recipes/gpu.md#gpu-sweep)), shortened by `--set`; sizes: `cavity_poly3d_gpu`, `cht_heated_wall` at 240k, `les_taylor_green_re1600` at 262k, `cavity_re100_compressible` at 262k |
 | GPU run | NVIDIA GeForce RTX 2080 (compute capability 7.5) against 16 threads, Linux, 2026-12-20: 103 of 113 steps passed; the 10 failed CPU = GPU steps are the sensitive cases above (one-bit-off CPU runs in the cloud, 2026-12-20: noise floors 2.5e-6 to 2.1 of the range) |

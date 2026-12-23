@@ -62,6 +62,11 @@ the bubbles' source of turbulence and the air's k of the run at j_G =
     target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg01_bit.toml --out output/bubbly_pipe/jg01_bit
     target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg04_bit.toml --out output/bubbly_pipe/jg04_bit
     python3 -m tools.plot.two_fluid turbulence OUT_DIR output/bubbly_pipe
+swirl: two_fluid_false_swirl.png, the velocity of the steam around the axis
+of the air and steam pipe, before and after the fix of the faces of closed
+planes (BEFORE from a build of the commit before it).
+
+    python3 -m tools.plot.two_fluid swirl OUT_DIR BEFORE output/bubbly_pipe/air_steam
 energy: two_fluid_energy.png and two_fluid_flashing.png (stage MP5c). The
 first: the gas fraction, the air density and the gas volume flux along the
 5 m expanding column (height to the right, the width stretched), and the
@@ -264,6 +269,31 @@ def phases(out_dir, run, groups):
     axp.legend(fontsize=8, frameon=False, loc="upper left")
     out = os.path.join(out_dir, f"two_fluid_{os.path.basename(os.path.normpath(run))}.png")
     fig.savefig(out, dpi=110, bbox_inches="tight")
+    print(f"wrote {out}")
+
+
+def swirl(out_dir, before, after):
+    fig, axes = plt.subplots(2, 2, figsize=(14.0, 6.2), layout="constrained")
+    names = (("steam_velocity_z", "steam velocity around the axis (mm/s)", 1e3, "RdBu_r"),
+             ("alpha_steam", "steam fraction", 1.0, RAINBOW))
+    for col, (name, label, scale, cmap) in enumerate(names):
+        maps = []
+        for run in (before, after):
+            fpath = os.path.join(run, "fields.vtkhdf")
+            x, r, d = cells(fpath)
+            xs, rs = np.unique(np.round(x, 9)), np.unique(np.round(r, 9))
+            maps.append(need(d, name, fpath).reshape(len(rs), len(xs)) * scale)
+        top = float(np.quantile(np.abs(maps[0]), 0.995))
+        for row, (v, title) in enumerate(zip(maps, ("before", "after"))):
+            ax = axes[row][col]
+            m = ax.pcolormesh(xs / DIAMETER, rs / RADIUS, v, cmap=cmap, shading="nearest",
+                              vmin=-top if col == 0 else 0.0, vmax=top)
+            ax.set_title(f"{title}: {label}, largest {np.abs(v).max():.2g}", fontsize=10)
+            ax.set_ylabel("r/R (stretched)")
+        axes[1][col].set_xlabel("x/D (flow upwards, gas enters uniform at x = 0)")
+        fig.colorbar(m, ax=axes[:, col], pad=0.01)
+    out = os.path.join(out_dir, "two_fluid_false_swirl.png")
+    fig.savefig(out, dpi=100)
     print(f"wrote {out}")
 
 
@@ -925,6 +955,9 @@ def main():
             float(sys.argv[4]) if len(sys.argv) > 4 else 0.005,
             sys.argv[5] if len(sys.argv) > 5 else "312D",
         )
+    elif len(sys.argv) >= 5 and sys.argv[1] == "swirl":
+        os.makedirs(sys.argv[2], exist_ok=True)
+        swirl(*sys.argv[2:5])
     elif len(sys.argv) >= 4 and sys.argv[1] == "pipe":
         os.makedirs(sys.argv[2], exist_ok=True)
         pipe(sys.argv[2], sys.argv[3])
