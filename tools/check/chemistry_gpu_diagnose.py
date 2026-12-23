@@ -4,7 +4,13 @@ without chemistry (flow, species and turbulence alone) and without chemistry
 and turbulence, each on the CPU and the GPU.
 
     python3 tools/check/chemistry_gpu_diagnose.py          # gryz01, NVIDIA GPU
+    python3 tools/check/chemistry_gpu_diagnose.py --narrow # the second round, see below
     python3 tools/check/chemistry_gpu_diagnose.py --cpu    # any machine: CPU against itself
+
+The first round showed that the flow alone differs, without chemistry and
+turbulence. `--narrow` takes that laminar case and asks which part: the
+first iteration that differs, tight linear solves, the momentum sweep
+without multigrid, and two coupled all-speed cases without species.
 
 One line per step: PASS when every cell field agrees to 1e-3 of its range,
 else FAIL with the number of fields beyond and the worst of them. The list of
@@ -28,6 +34,11 @@ WORK = TARGET / "chemistry-gpu-diagnose"
 FOEHN = TARGET / "ci" / "foehn"
 CASE = REPO / "examples/cases/flow/supersonic_hydrogen_burrows_kurkov.toml"
 LIMIT = 1e-3
+NARROW = (
+    ("tight solves", ("solver.coupled.tolerance=1e-6", "solver.coupled.max_iter=200",
+                      "solver.coupled.pressure_tolerance=1e-6", "solver.coupled.pressure_max_iter=200")),
+    ("bicgstab sweeps", ('solver.coupled.momentum_sweep="bicgstab"',)),
+)
 
 results = []
 
@@ -56,11 +67,11 @@ def variant(name, drop, turbulence):
     return path
 
 
-def compare(name, case, iterations, backend, report):
+def compare(name, case, iterations, backend, report, settings=()):
     start = time.time()
     out = WORK / re.sub("[^a-z0-9]+", "-", name.lower()).strip("-")
     command = [sys.executable, "-m", "tools.check.gpu_same", str(FOEHN), str(case), str(out), backend, "--timing",
-               f"solver.max_iterations={iterations}"]
+               f"solver.max_iterations={iterations}", *settings]
     done = subprocess.run(command, cwd=REPO, capture_output=True, text=True, check=False)
     if done.returncode != 0:
         line(False, name, (done.stderr.strip().splitlines() or ["no output"])[-1][:110], time.time() - start)
@@ -107,12 +118,20 @@ def main():
     frozen = variant("no-chemistry", ["chemistry"], True)
     laminar = variant("laminar", ["chemistry", "turbulence"], False)
     with open(WORK / "fields.txt", "w") as report:
-        for n in (1, 2, 11):
-            compare(f"combustor, {n} iterations", CASE, n, backend, report)
-        for n in (1, 11):
-            compare(f"without chemistry, {n} iterations", frozen, n, backend, report)
-        for n in (1, 11):
-            compare(f"without chemistry, laminar, {n} its", laminar, n, backend, report)
+        if "--narrow" in sys.argv:
+            for n in (2, 3, 5):
+                compare(f"laminar, {n} iterations", laminar, n, backend, report)
+            for name, settings in NARROW:
+                compare(f"laminar, {name}, 11 its", laminar, 11, backend, report, settings)
+            for case in ("gas_film_gap", "underexpanded_jet_start"):
+                compare(f"{case}, 11 its", REPO / f"examples/cases/flow/{case}.toml", 11, backend, report)
+        else:
+            for n in (1, 2, 11):
+                compare(f"combustor, {n} iterations", CASE, n, backend, report)
+            for n in (1, 11):
+                compare(f"without chemistry, {n} iterations", frozen, n, backend, report)
+            for n in (1, 11):
+                compare(f"without chemistry, laminar, {n} its", laminar, n, backend, report)
     failed = [name for name, ok in results if not ok]
     print(f"{len(failed)} OF {len(results)} STEPS FAILED" if failed else f"ALL {len(results)} STEPS PASSED")
     return 1 if failed else 0
