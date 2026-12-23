@@ -1,0 +1,56 @@
+# Runs CI jobs again that never got a machine. When GitHub has no free macOS
+# runner it gives a job up after 20 to 40 minutes ("The job was not acquired
+# by Runner of type hosted even after multiple attempts"): the job counts as
+# cancelled and "CI OK" turns red although nothing was tested (12-22, 12-23).
+# This starts such jobs again, at most twice, and only when nothing else in
+# the run failed: a real failure stays as it is.
+name: Retry missing runners
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    name: Retry jobs without a runner
+    # a run cancelled by a newer push has the conclusion "cancelled"
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run the jobs again that never got a machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+        run: |
+          set -euo pipefail
+          bad=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[]
+            | select(.name != "CI OK" and .conclusion != "success" and .conclusion != "skipped")
+            | "\(.id) \(.conclusion) \(.steps | length) \(.name)"')
+          if [ -z "$bad" ]; then echo "no job to run again"; exit 0; fi
+          while read -r id conclusion steps name; do
+            if [ "$conclusion" = "cancelled" ] && [ "$steps" = "0" ] &&
+               gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' |
+                 grep "not acquired by Runner" > /dev/null; then
+              echo "never got a machine: $name"
+            else
+              echo "real result, nothing is run again: $name ($conclusion)"; exit 0
+            fi
+          done <<< "$bad"
+          # running an older push or pull request run again would cancel the
+          # newer one of its concurrency group
+          if [ "$EVENT" = "push" ] || [ "$EVENT" = "pull_request" ]; then
+            newest=$(gh api -X GET "repos/$REPO/actions/workflows/$WORKFLOW/runs" \
+              -f branch="$BRANCH" -f event="$EVENT" -f per_page=1 --jq '.workflow_runs[0].id')
+            if [ "$newest" != "$RUN" ]; then echo "a newer run exists, nothing is run again"; exit 0; fi
+          fi
+          gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
+          echo "::notice::jobs without a machine started again"
