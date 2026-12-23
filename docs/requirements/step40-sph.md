@@ -1,9 +1,10 @@
-# Step 40: smoothed particle hydrodynamics (L56, D500 to D508)
+# Step 40: smoothed particle hydrodynamics (L56, D500 to D509)
 
 Status: maintainer go of 2026-12-22 ("add an SPH module with the current
 best models but extendable"; "a full SPH and one coupled to finite
 volumes"; "CPU and GPU speed are key goals"). **Stages S1 (CPU) and
-S2 (GPU) implemented 2026-12-22, S3 (wall torque, restart) 2026-12-23**, [gallery 471](../gallery/particles.md#sph-splashing). The
+S2 (GPU) implemented 2026-12-22, S3 (wall torque, restart) and the first
+half of S4 (particles of several sizes) 2026-12-23**, [gallery 471](../gallery/particles.md#sph-splashing). The
 stages below follow in this order; the finite-volume solver stays the core
 of Foehncraft, the particles are for liquids that splash, break up and meet
 moving parts (sloshing tanks, gear oil, wading), where a mesh is a burden.
@@ -24,6 +25,7 @@ acceleration and one for the density rate in each step.
 | Viscosity | `stress` (default with no-slip walls): the stress of both particles from corrected velocity gradients, plus the pair force of what the velocity differs from the gradients; `pairs` (default with slip walls): the force along the pair alone | Randles & Libersky 1996, Bonet & Lok 1999, Fatehi & Manzari 2011; Monaghan & Gingold 1983 |
 | Walls | layers of wall particles with the normal and depth of the surface; one-sided Riemann problem along the normal; no-slip by the linear profile through the wall | Zhang, Hu & Adams 2017; Morris et al. 1997 |
 | Time | position Verlet, two pair sums per step, (c₀ + v) Δt / h = 0.6 | Zhang, Rezavand & Hu 2020 |
+| Several sizes | `[[refine]]`: a particle a third too heavy splits in two, two that are too light merge; h follows the wanted spacing, a pair takes the kernel of its mean h | Yang & Kong 2019; Muta & Ramachandran 2022 |
 | Start | `lattice`, or `packed`: relaxed on the signed distance of the shapes, liquid and walls together | Zhu et al. 2021; Yu, Zhu & Hu 2022; Neher et al. 2025 |
 
 ## Decisions
@@ -66,6 +68,14 @@ acceleration and one for the density rate in each step.
   never stopped. It is a line of text, a line of JSON and plain
   little-endian arrays, so that it needs no HDF5; the input `restart` of
   `sph.run` reads it.
+
+- **D509** Several particle sizes: `[[refine]]` names a wall (the fine zone
+  moves with it) or a shape with a `spacing` and a `distance`; from there
+  the spacing grows by `growth` (0.1 m per m) up to `sph.spacing`, at most
+  eight times the finest. Particles split 1 to 2 and merge 2 to 1, looked at
+  with every third neighbour list, so that mass and momentum stay exact.
+  Walls keep the sizes of the start. One time step for all, of the finest
+  h. On a GPU the host splits and merges; the lists and steps stay there.
 
 ## Stages
 
@@ -117,7 +127,19 @@ No stage has a time estimate yet; S5 is the least certain.
   vector lanes: over some hundred steps the positions differ by rounding
   only (1e-9 of the spacing in 64 bits).
 
-## Findings of S3 (in work)
+## Findings of S4
+
+- Splitting 1 to 2 with the kernel of the mean h of a pair keeps water at
+  rest calm: the floor carries the weight within 0.1 % (mean over 0.5 s)
+  with a zone of 12 mm particles in 40 mm ones.
+- The wall particles below a fine zone must lie without gaps and not be
+  coarser than the liquid. A start that relaxed them without a second layer
+  behind to hold them opened gaps of two spacings; single particles then
+  fell through the floor.
+- The rows next to a surface are kept at half a spacing from it while the
+  start relaxes: the density error at the start falls from 6 to 0.8 % rms.
+
+## Findings of S3
 
 - The false pressures at the block edges: a wall counted liquid that leaves
   it as expansion without end, so the water above an edge was held under

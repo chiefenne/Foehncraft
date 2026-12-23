@@ -40,6 +40,7 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `sph_water_column.json` | `sph.run` | a water column collapses, as particles, into `output/sph_water_column` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_column_on_block.json` | `sph.run` | a water column runs onto a block, 3D particles, into `output/sph_column_on_block` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_drum_with_bars.json` | `sph.run` | three bars in a drum of oil, as particles, into `output/sph_drum_with_bars` ([gallery 471](../gallery/particles.md#sph-splashing)) |
+| `sph_drum_with_fine_bars.json` | `sph.run` | the same drum with fine particles at the bars, into `output/sph_drum_with_fine_bars` ([gallery GNUM](../gallery/particles.md#sph-fine-zones)) |
 | `sph_rotating_cylinders.json` | `sph.run`, `sph.fill` | oil between two cylinders, as particles, into `output/sph_rotating_cylinders` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_still_water.json` | `sph.run`, `sph.fill` | water at rest, as particles, into `output/sph_still_water` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `structure_reed_beam.json` | `structure.run` | the reed valve beam with a rigid clamp: static deflection and eight modes into `output/reed_beam` ([gallery 295](../gallery/structure.md#reed-beam)) |

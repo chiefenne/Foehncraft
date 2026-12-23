@@ -607,7 +607,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   that stays stress-free ([gallery 308](gallery/structure.md#heat-sink-hot)).
   The two-way coupling with the flow (FSI) is the rest of MS6.
 - **Liquids as particles, without a mesh (L56, step 40, stages S1
-  and S2).**
+  to S4).**
   Smoothed particle hydrodynamics for liquids that splash, break up and
   meet moving parts, in 2D and 3D: weakly compressible, with a Riemann or a
   density-diffusion stabilisation, particle shifting, a free surface, slip
@@ -623,8 +623,11 @@ validated range, one mesh only, …) in its report and its JSON result.
   ([gallery 471](gallery/particles.md#sph-splashing)), whose torque the
   viscous stress from corrected gradients meets within 2 %. A run goes on
   from its restart file with the same bits. The coupling with the finite
-  volumes and a finer spacing where it is needed are the next stages
-  ([step 40](requirements/step40-sph.md)).
+  volumes is a later stage. Fine particles lie where `[[refine]]` asks for
+  them, at a wall in motion or in a shape: particles split and merge on the
+  way in and out, with the exact mass and momentum
+  ([gallery GNUM](gallery/particles.md#sph-fine-zones),
+  [step 40](requirements/step40-sph.md)).
 - **Bodies moved by forces, with a spring library (L52, MS2 core, relief
   valve stage RV1, D288).** A rigid body with one degree of freedom, a
   plate that lifts along an axis or a flap that turns about a hinge,

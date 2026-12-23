@@ -5,6 +5,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | # | Recipe |
 |---|---|
 | 471 | [Run a liquid as particles](#sph-run) |
+| GNUM | [Put fine particles where they are needed](#sph-refine) |
 
 ---
 
@@ -102,4 +103,44 @@ Check everything on this machine with one command:
 
 ```sh
 python3 tools/check/sph.py
+```
+
+---
+
+<a id="sph-refine"></a>
+## GNUM. Put fine particles where they are needed
+
+`[sph] spacing` is the coarsest spacing. Name the walls or give the shapes
+where the particles shall be finer:
+
+```toml
+[sph]
+dimension = 2
+spacing = 0.0024
+growth = 0.1              # the spacing grows by a tenth of the distance
+
+[[refine]]
+wall = "bar1"             # the zone moves with this wall
+spacing = 0.0008
+distance = 0.002          # as fine up to 2 mm from the wall
+
+[[refine]]
+shape = "box"             # a zone that stays
+lower = [0.0, 0.0, 0.0]
+upper = [0.3, 0.2, 0.0]
+spacing = 0.0012
+```
+
+1. Give a zone that covers the smallest gap or boundary layer you care for,
+   and look at the start with `sph.fill`.
+2. Run it: the last lines name the particles that split and the pairs that
+   merged; `volume` in the particle files shows the sizes.
+
+The finest spacing sets the time step of all particles, so a run saves the
+particles, not the steps. That pays when the fine zone is a small part of
+the liquid, above all in 3D. A finest spacing below an eighth of the
+coarsest is refused.
+
+```sh
+target/release/foehn call sph.run --input examples/cases/tools/sph_drum_with_fine_bars.json
 ```
