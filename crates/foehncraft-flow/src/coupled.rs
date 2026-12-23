@@ -1074,7 +1074,7 @@ impl Flow {
     fn pressure_changed(&mut self, reuse: f64) -> Result<bool> {
         if self.settings.pressure.preconditioner != Preconditioner::Amg
             || reuse >= 1.0
-            || self.amg_matrix.is_none()
+            || self.setup_matrix()?.is_none()
         {
             return Ok(false);
         }

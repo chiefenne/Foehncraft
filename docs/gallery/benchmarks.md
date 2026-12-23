@@ -30,6 +30,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 460 | [Turbulent dispersion of the parcels in the kernel on the flow device](#gpu-g8-dispersion) | GPU plan G8 | the eddies of the eddy-lifetime dispersion are entered in the tracking kernel from k and ω on the device, with normal numbers the host draws: a dispersed spray tracks all its parcels on the flow device, 162k-cell duct 87 to 63 copied fields per step, results bit for bit the same |
 | 461 | [Evaporating drops in the parcel kernel on the flow device](#gpu-g8-evaporation) | GPU plan G8 | the d² law, the film by the 1/3 rule and the vapour records of evaporating and condensing drops run in the tracking kernel: all parcel tracks of four evaporating sprays on the flow device, bit for bit the same; a parcel that runs out of room goes on where it stood; 162k-cell duct 1147 to 1063 copied fields per step |
 | 490 | [The volume of fluid on a GPU](#vof-gpu) | 38 | nine VOF models on an RTX 2080: 2.2 to 5.9 times the CPU; a solver fault on wedges that made two of them differ, found and fixed |
+| 493 | [Host work of a time step on all threads, fewer copies of a VOF step](#host-work-threads) | 38 | the energy balance and the forces of a time step ran on one thread; on four threads they take 42 % less time; a VOF step copies 15 to 28 % less; 356,400 cells on an RTX 2080: 17 % less time per step; results bit for bit the same |
 | 455 | [The parcels of a spray tracked by a kernel on the flow device](#gpu-g8-parcels) | GPU plan G8 | the parcel passes of sprays with sphere drag and heat exchange run as a kernel entry where the gas is: no gas field comes to the host for them, a one-way step builds no host state; 288k-cell jet 109 to 73 copied fields per step, results bit for bit the same |
 
 ---
@@ -1663,7 +1664,58 @@ Now a face that no fluid can cross always takes the fluid of its cell. Two CPU r
 |---|---|
 | Cases | nine VOF cases of the catalogue, shortened (the VOF rows of `tools/check/gpu_sweep.py`), and `vof_dam_break_3d` with 356,400 cells |
 | Check | `python3 tools/check/gpu_sweep.py --only vof` ([recipe 431](../recipes/gpu.md#gpu-sweep)); `a_drop_in_a_wedge_gets_no_swirl` in `vof.rs` |
-| GPU run | NVIDIA GeForce RTX 2080, 2026-12-23, before the fix: 33 of 35 steps passed. The two rows have not run on a GPU since the fix |
+| GPU run | NVIDIA GeForce RTX 2080, 2026-12-23, before the fix: 33 of 35 steps passed. After the fix, the same day: every step passed ([493](#host-work-threads)) |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT target/gpu-sweep/sweep_summary.json` |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+<a id="host-work-threads"></a>
+## 493. Host work of a time step on all threads, fewer copies of a VOF step
+
+<img src="../figures/gallery/vof_host_copies.png" alt="Bar chart of the cell fields copied between device and host per step for eight volume-of-fluid cases, before and after: film boiling 744 to 634, wave maker 354 to 295, hydraulic jump 189 to 142, dye 177 to 146, drop on a wall 132 to 101, cylinder 131 to 100, Rayleigh-Taylor 122 to 91, dam break 105 to 75" width="800" height="450">
+
+The run of [490](#vof-gpu) gave a surprise: the copies between CPU and GPU are only 6 % of the time of the large dam break. Timers showed what else keeps the GPU waiting. Two parts of every time step run on the host, and they ran on one thread:
+
+- **the energy balance** (kinetic energy, dissipation, work of the pressure), in every transient run,
+- **the forces of gravity and surface tension** on the faces, in every VOF run.
+
+Both now use all threads on meshes with more than about 65,000 faces. Sums are exact sums, so the result does not depend on the number of threads.
+
+A VOF step also copies less. The density, the body force and the surface tension go to the device once instead of twice, the pressure matrix of the multigrid setup stays on the device until somebody asks for it, and the volume fluxes come back only for the boundary faces.
+
+Measured on `vof_dam_break_3d` (76,800 cells, 10 steps, 4 virtual cores, median of three runs):
+
+| Part | Before | After |
+|---|---:|---:|
+| energy balance | 147 ms | 75 ms |
+| forces of gravity and surface tension | 231 ms | 144 ms |
+| whole run on the CPU | 8.7 s | 8.7 s |
+
+On the CPU the two parts are only 4 % of the run, and the gain is lost in the scatter. On a GPU the rest of the step is much shorter, so they weigh more there. The sweep on an NVIDIA GeForce RTX 2080, time per cell and step:
+
+| Case | Cells | GPU before (ns) | GPU after (ns) | CPU before / after (ns) | Speed-up now |
+|---|---:|---:|---:|---:|---:|
+| dam break in 3D | 356,400 | 1,360 | **1,125** | 6,454 / 6,292 | 5.6 |
+| Rayleigh-Taylor, periodic | 32,768 | 1,390 | 1,446 | 7,139 / 6,896 | 4.8 |
+| wave maker, moving mesh | 28,000 | 9,109 | 9,551 | 20,305 / 20,713 | 2.2 |
+| cylinder, cut body | 24,700 | 1,695 | 1,837 | 8,684 / 8,606 | 4.7 |
+| film boiling, phase change | 19,200 | 11,866 | 12,672 | 69,594 / 70,988 | 5.6 |
+| hydraulic jump, k-omega SST | 17,936 | 2,304 | 2,561 | 10,576 / 11,306 | 4.4 |
+| drop on a wall, contact angle | 15,000 | 2,038 | 2,368 | 8,941 / 9,861 | 4.2 |
+| dye, scalar | 15,000 | 2,359 | 2,725 | 10,711 / 11,423 | 4.2 |
+| dam break | 7,560 | 2,846 | 3,344 | 9,377 / 10,090 | 3.0 |
+
+**The large mesh gains 17 %; the small ones were 4 to 17 % slower.** Part of that is scatter between two runs hours apart, as the CPU times moved by up to 10 % as well. The rest fits the cost of waking many threads for loops that are too short. So after this run loops over fewer than 65,536 cells or faces went back to one thread. That last change has not run on a GPU.
+
+All 50 steps of the sweep passed, with the two-fluid, cavitation and boiling cases. The drop on a wall and film boiling, which failed in [490](#vof-gpu), now agree with the CPU to 2e-10 and 4e-9 of the range.
+
+The fields, histories and balances of 20 cases are bit for bit the same as before: nine VOF cases, bubbly pipes, sliding and moving meshes, LES, a shock tube, a spray, fog and natural convection.
+
+| | |
+|---|---|
+| Cases | `vof_dam_break_3d` for the times; the VOF rows of `tools/check/gpu_sweep.py` for the copies |
+| Check | `sums_have_the_bits_of_one_exact_sum` in `hostloop.rs`; `python3 tools/check/gpu_sweep.py --only vof` ([recipe 431](../recipes/gpu.md#gpu-sweep)), copies before and after with [recipe 434](../recipes/gpu.md#gpu-g1a-check) |
+| GPU run | NVIDIA GeForce RTX 2080, 2026-12-23: 50 of 50 steps (`--only vof,two-fluid,cavitation,boiling`), before the small loops went back to one thread |
+| Chart | `python3 -m tools.plot.gpu_sweep OUT AFTER.json --before BEFORE.json` |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

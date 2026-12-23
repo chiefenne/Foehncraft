@@ -202,7 +202,7 @@ impl Snapshot {
             clock: tr.clock,
             iteration: fl.iteration(),
             amg_setups: fl.amg_setups,
-            amg_matrix: fl.amg_matrix.clone(),
+            amg_matrix: fl.setup_matrix()?.cloned(),
             multigrid: fl.multigrid_seeds(),
         })
     }

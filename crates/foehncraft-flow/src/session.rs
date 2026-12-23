@@ -684,7 +684,7 @@ impl Session {
         let nf = self.fl.disc.n_faces;
         let bytes = 8 * (nc * 4 + nf * 2 + 9 * nc + 4 * nc)
             + transient.as_ref().map_or(0, |(o, _)| o.bytes())
-            + 8 * self.fl.amg_matrix.as_ref().map_or(0, Vec::len);
+            + 8 * self.fl.setup_matrix()?.map_or(0, Vec::len);
         let multigrid = self.fl.multigrid_seeds();
         let bytes = bytes + multigrid.bytes();
         self.snapshots.insert(
@@ -693,7 +693,7 @@ impl Session {
                 state,
                 iteration: self.fl.iteration(),
                 amg_setups: self.fl.amg_setups,
-                amg_matrix: self.fl.amg_matrix.clone(),
+                amg_matrix: self.fl.setup_matrix()?.cloned(),
                 multigrid,
                 sweep: self.fl.sweep.clone(),
                 transient,
@@ -727,7 +727,7 @@ impl Session {
         match &s.amg_matrix {
             Some(m) => self.fl.restore_amg(m, s.amg_setups)?,
             None => {
-                self.fl.amg_matrix = None;
+                self.fl.set_setup_matrix(None);
                 self.fl.amg_setups = s.amg_setups;
             }
         }
