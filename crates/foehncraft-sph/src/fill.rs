@@ -196,7 +196,7 @@ pub fn start(c: &Case) -> Result<Start, Error> {
     let s = &c.sph;
     let (dim, dx) = (s.dimension, s.spacing);
     let planar = dim == 2;
-    let kernel = Kernel::new(s.smoothing * dx, dim);
+    let kernel = Kernel::new(s.smoothing() * dx, dim);
     let support = 2.0 * kernel.h;
     let sh = Shapes {
         fills: c
@@ -264,7 +264,9 @@ pub fn start(c: &Case) -> Result<Start, Error> {
     let mut pts: Vec<([f64; 3], Side, f64)> = rows.into_iter().flatten().collect();
     let volume = dx.powi(dim as i32);
     let steps = if packed {
-        relax(&sh, &mut pts, dx, kernel, volume, deep)?
+        // always with the same kernel: a wider one feels the rows at the
+        // walls less and leaves them farther from the surface
+        relax(&sh, &mut pts, dx, Kernel::new(1.3 * dx, dim), volume, deep)?
     } else {
         0
     };

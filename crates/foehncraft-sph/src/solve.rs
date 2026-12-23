@@ -10,7 +10,7 @@
 //! The list holds the neighbours up to the kernel support plus a skin and
 //! is kept until a particle has moved half the skin.
 
-use crate::case::{Backend, Case, Precision, StabilisationSpec, WallSpec};
+use crate::case::{Backend, Case, Precision, StabilisationSpec, ViscousSpec, WallSpec};
 use crate::fill::{self, Kernel, Quality, Start};
 use crate::grid::Grid;
 use crate::shape::norm;
@@ -194,6 +194,10 @@ pub(crate) struct Pack<R> {
     pub(crate) wv: Vec<[R; 4]>,
     pub(crate) wn: Vec<[R; 4]>,
     pub(crate) wa: Vec<[R; 4]>,
+    /// Angular velocities of the walls and rates of strain of the liquid,
+    /// only with the viscous force from gradients.
+    pub(crate) ws: Vec<[R; 4]>,
+    pub(crate) strain: Vec<[R; 4]>,
 }
 
 /// The rigid motion of a wall.
@@ -354,6 +358,8 @@ pub struct Solver<R> {
     pub(crate) gravity: [f64; 3],
     pub(crate) shifting: bool,
     pub(crate) riemann: bool,
+    /// The viscous force from corrected gradients.
+    pub(crate) stress: bool,
     /// Positions at the last list, and the step of its time.
     pub(crate) listed: Vec<[f64; 3]>,
     pub(crate) listed_at: f64,
@@ -430,6 +436,26 @@ fn near<R: PairReal>(
     *n += m;
 }
 
+/// The acceleration of a particle without gravity.
+#[allow(clippy::too_many_arguments)]
+fn force<R: PairReal>(
+    riemann: bool,
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+    rho: R,
+    surface: bool,
+    drift: [R; 3],
+    wall: impl FnMut(usize, [R; 3]),
+) -> [R; 3] {
+    match (riemann, s.strain.is_empty()) {
+        (true, true) => sph::momentum::<R, true, true, false>(i, p, s, rho, surface, drift, wall),
+        (true, false) => sph::momentum::<R, true, true, true>(i, p, s, rho, surface, drift, wall),
+        (false, true) => sph::momentum::<R, false, true, false>(i, p, s, rho, surface, drift, wall),
+        (false, false) => sph::momentum::<R, false, true, true>(i, p, s, rho, surface, drift, wall),
+    }
+}
+
 impl<R: PairReal> Solver<R> {
     /// The solver at the start of a case.
     pub fn new(c: &Case, start: Start) -> Result<Self, Error> {
@@ -497,6 +523,8 @@ impl<R: PairReal> Solver<R> {
             surface: r(0.75 * dim),
             inv_w_spacing: r(1.0 / (f1.powi(4) * (5.0 - 4.0 * f1))),
             no_slip: u32::from(s.walls == WallSpec::NoSlip),
+            viscosity2: r(2.0 * c.fluid.viscosity),
+            flat: r(if s.dimension == 2 { 1.0 } else { 0.0 }),
         };
         let size = 2.0 * kernel.h + SKIN * kernel.h;
         // the walls reach one kernel out of the domain; liquid that enters
@@ -564,6 +592,7 @@ impl<R: PairReal> Solver<R> {
             gravity: s.gravity,
             shifting: s.shifting,
             riemann: s.stabilisation == StabilisationSpec::Riemann,
+            stress: s.viscous() == ViscousSpec::Stress && c.fluid.viscosity > 0.0,
             listed: Vec::new(),
             listed_at: 0.0,
             limits: Limits {
@@ -824,6 +853,30 @@ impl<R: PairReal> Solver<R> {
                 [r(u[0]), r(u[1]), r(u[2]), R::ZERO]
             })
             .collect_into_vec(&mut self.pack.wa);
+        if self.stress {
+            (0..n)
+                .into_par_iter()
+                .map(|i| {
+                    let u = state[w.wall[i] as usize].0.omega;
+                    [r(u[0]), r(u[1]), r(u[2]), R::ZERO]
+                })
+                .collect_into_vec(&mut self.pack.ws);
+        }
+    }
+
+    /// The rates of strain, for the viscous force from corrected gradients.
+    fn strain_pass(&mut self) {
+        // (the view does not read the array that is written)
+        let mut out = std::mem::take(&mut self.pack.strain);
+        out.resize(2 * self.liquid.x.len(), [R::ZERO; 4]);
+        let (view, p) = (self.view(), &self.params);
+        out.as_chunks_mut::<2>()
+            .0
+            .par_iter_mut()
+            .enumerate()
+            .with_min_len(GRAIN)
+            .for_each(|(i, s)| *s = sph::strain::<R, true>(i, p, &view));
+        self.pack.strain = out;
     }
 
     /// The offsets and pressures of the liquid.
@@ -871,6 +924,8 @@ impl<R: PairReal> Solver<R> {
             wv: &p.wv,
             wn: &p.wn,
             wa: &p.wa,
+            ws: &p.ws,
+            strain: &p.strain,
             ptr: &self.ptr,
             list: &self.list,
             shift: &self.shift,
@@ -974,6 +1029,9 @@ impl<R: PairReal> Solver<R> {
         self.velocities();
 
         let t1 = Instant::now();
+        if self.stress {
+            self.strain_pass();
+        }
         let accel = self.accelerations();
         self.seconds.pairs += t1.elapsed().as_secs_f64();
 
@@ -1031,11 +1089,7 @@ impl<R: PairReal> Solver<R> {
             .map(|i| {
                 let rho = R::from_f64(l.rho[i]);
                 let (p, at) = (&self.params, l.surface[i]);
-                let a = if self.riemann {
-                    sph::momentum::<R, true, true>(i, p, &view, rho, at, drift(i), |_, _| {})
-                } else {
-                    sph::momentum::<R, false, true>(i, p, &view, rho, at, drift(i), |_, _| {})
-                };
+                let a = force(self.riemann, i, p, &view, rho, at, drift(i), |_, _| {});
                 [0, 1, 2].map(|d| a[d].to_f64() + g[d])
             })
             .collect()
@@ -1070,11 +1124,7 @@ impl<R: PairReal> Solver<R> {
                         }
                     };
                     let (p, at) = (&self.params, l.surface[i]);
-                    if self.riemann {
-                        sph::momentum::<R, true, true>(i, p, &view, rho, at, drift(i), add);
-                    } else {
-                        sph::momentum::<R, false, true>(i, p, &view, rho, at, drift(i), add);
-                    }
+                    force(self.riemann, i, p, &view, rho, at, drift(i), add);
                 }
                 out
             })

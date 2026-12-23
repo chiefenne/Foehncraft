@@ -169,6 +169,8 @@ pub trait Kernels: PairReal {
     type List: Entry<Args = k::ListArgs<Self>>;
     /// See [`k::Half`].
     type Half: Entry<Args = k::HalfArgs<Self>>;
+    /// See [`k::Strain`].
+    type Strain: Entry<Args = k::StrainArgs<Self>>;
     /// See [`k::Force`].
     type Force: Entry<Args = k::ForceArgs<Self>>;
     /// See [`k::Kick`].
@@ -186,6 +188,7 @@ macro_rules! kernels {
             type PlaceWalls = k::PlaceWalls<$r>;
             type List = k::List<$r>;
             type Half = k::Half<$r>;
+            type Strain = k::Strain<$r>;
             type Force = k::Force<$r>;
             type Kick = k::Kick<$r>;
             type Continuity = k::Continuity<$r>;
@@ -227,6 +230,10 @@ pub struct DeviceSolver<R: Kernels, E: Exec> {
     wv: Array<[R; 4]>,
     wn: Array<[R; 4]>,
     wa: Array<[R; 4]>,
+    /// Angular velocities of the walls and rates of strain (empty without
+    /// the viscous force from gradients).
+    ws: Array<[R; 4]>,
+    strain: Array<[R; 4]>,
     poses: Array<Pose>,
     ptr: Array<u32>,
     list: Array<u32>,
@@ -241,6 +248,7 @@ pub struct DeviceSolver<R: Kernels, E: Exec> {
     rho0: f64,
     c0: f64,
     riemann: bool,
+    stress: bool,
     shifting: bool,
     limits: crate::solve::Limits,
     gravity: [f64; 3],
@@ -322,6 +330,8 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
             wv: Array::new(e_, nw)?,
             wn: Array::new(e_, nw)?,
             wa: Array::new(e_, nw)?,
+            ws: Array::new(e_, if h.stress { nw } else { 0 })?,
+            strain: Array::new(e_, if h.stress { 2 * n } else { 0 })?,
             poses: Array::new(e_, h.motions.len())?,
             ptr: Array::new(e_, 2 * n)?,
             list: Array::new(e_, width * n)?,
@@ -335,6 +345,7 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
             rho0: h.rho0,
             c0: h.c0,
             riemann: h.riemann,
+            stress: h.stress,
             shifting: h.shifting,
             limits: h.limits,
             gravity: h.gravity,
@@ -384,6 +395,8 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
             wv: self.wv.raw(self.nw),
             wn: self.wn.raw(self.nw),
             wa: self.wa.raw(self.nw),
+            ws: self.ws.raw(if self.stress { self.nw } else { 0 }),
+            strain: self.strain.raw(if self.stress { 2 * self.n } else { 0 }),
             ptr: self.ptr.raw(2 * self.n),
             list: self.list.raw(self.width * self.room),
             size: R::from_f64(self.grid.size),
@@ -408,6 +421,7 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
             wv: self.wv.raw(nw),
             wn: self.wn.raw(nw),
             wa: self.wa.raw(nw),
+            ws: self.ws.raw(if self.stress { nw } else { 0 }),
         };
         self.launch::<R::PlaceWalls>(nw, &a)
     }
@@ -616,6 +630,16 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
             self.place_walls()?;
         }
         let pairs = self.pairs();
+        if self.stress {
+            let a = k::StrainArgs {
+                pairs: k::Pairs {
+                    strain: Raw::EMPTY,
+                    ..pairs
+                },
+                out: pairs.strain,
+            };
+            self.launch::<R::Strain>(n, &a)?;
+        }
         let accel = self.accel.raw(n);
         let g = self.gravity;
         self.launch::<R::Force>(n, &k::ForceArgs { pairs, s, g, accel })?;

@@ -114,7 +114,7 @@ fn write_frame(
     c: &Case,
     volume: f64,
 ) -> Result<(), foehncraft_sph::Error> {
-    let (dx, h) = (c.sph.spacing, c.sph.smoothing * c.sph.spacing);
+    let (dx, h) = (c.sph.spacing, c.sph.smoothing() * c.sph.spacing);
     output::write_particles(path, name, f, dx, h, volume, c.fluid.density).map_err(io)
 }
 
