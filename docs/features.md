@@ -831,7 +831,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   the forces of gravity and surface tension of a VOF step ran on one
   thread and now use all, with the same bits for any number of threads; a
   VOF step copies 15 to 28 % less. Not yet timed on a GPU
-  ([gallery 9493](gallery/benchmarks.md#host-work-threads)).
+  ([gallery 493](gallery/benchmarks.md#host-work-threads)).
   All-speed terms on the device (GPU plan G1b): the rows of the pressure
   matrix, the compressibility fluxes, the supersonic outflow faces, the
   shock terms and the momentum density factor of each pressure

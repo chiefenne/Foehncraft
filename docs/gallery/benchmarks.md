@@ -30,7 +30,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 460 | [Turbulent dispersion of the parcels in the kernel on the flow device](#gpu-g8-dispersion) | GPU plan G8 | the eddies of the eddy-lifetime dispersion are entered in the tracking kernel from k and ω on the device, with normal numbers the host draws: a dispersed spray tracks all its parcels on the flow device, 162k-cell duct 87 to 63 copied fields per step, results bit for bit the same |
 | 461 | [Evaporating drops in the parcel kernel on the flow device](#gpu-g8-evaporation) | GPU plan G8 | the d² law, the film by the 1/3 rule and the vapour records of evaporating and condensing drops run in the tracking kernel: all parcel tracks of four evaporating sprays on the flow device, bit for bit the same; a parcel that runs out of room goes on where it stood; 162k-cell duct 1147 to 1063 copied fields per step |
 | 490 | [The volume of fluid on a GPU](#vof-gpu) | 38 | nine VOF models on an RTX 2080: 2.2 to 5.9 times the CPU; a solver fault on wedges that made two of them differ, found and fixed |
-| 9493 | [Host work of a time step on all threads, fewer copies of a VOF step](#host-work-threads) | 38 | the energy balance and the forces of a time step ran on one thread; on four threads they take 42 % less time; a VOF step copies 15 to 28 % less; results bit for bit the same |
+| 493 | [Host work of a time step on all threads, fewer copies of a VOF step](#host-work-threads) | 38 | the energy balance and the forces of a time step ran on one thread; on four threads they take 42 % less time; a VOF step copies 15 to 28 % less; results bit for bit the same |
 | 455 | [The parcels of a spray tracked by a kernel on the flow device](#gpu-g8-parcels) | GPU plan G8 | the parcel passes of sprays with sphere drag and heat exchange run as a kernel entry where the gas is: no gas field comes to the host for them, a one-way step builds no host state; 288k-cell jet 109 to 73 copied fields per step, results bit for bit the same |
 
 ---
@@ -1648,7 +1648,7 @@ Now a face that no fluid can cross always takes the fluid of its cell. Two CPU r
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
 
 <a id="host-work-threads"></a>
-## 9493. Host work of a time step on all threads, fewer copies of a VOF step
+## 493. Host work of a time step on all threads, fewer copies of a VOF step
 
 <img src="../figures/gallery/vof_host_copies.png" alt="Bar chart of the cell fields copied between device and host per step for eight volume-of-fluid cases, before and after: film boiling 744 to 634, wave maker 354 to 295, hydraulic jump 189 to 142, dye 177 to 146, drop on a wall 132 to 101, cylinder 131 to 100, Rayleigh-Taylor 122 to 91, dam break 105 to 75" width="800" height="450">
 
