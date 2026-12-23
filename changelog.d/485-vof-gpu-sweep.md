@@ -1,0 +1,1 @@
+- **Volume of fluid in the GPU sweep**: `tools/check/gpu_sweep.py` runs nine VOF models (dam break, periodic pair, contact angle, k-omega SST, moving mesh, cut body, dye, sliding mesh, film boiling) and a dam break with 356k cells on the CPU and the GPU and compares fields, speed and copies: `python3 tools/check/gpu_sweep.py --only vof`.

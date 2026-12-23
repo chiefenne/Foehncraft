@@ -407,8 +407,10 @@ ten sensitive cases, unconverged or chaotic in the short run, against five
 times the noise floor of a third CPU run with one input one bit larger:
 `SENSITIVE` in the script), and
 gives per model the speed-up, the share of the GPU run spent in copies and
-the line that copies the most. Four large meshes (970k polyhedra, CHT
-240k, LES 262k, all-speed 262k) follow unless `--no-sizes`. The table goes
+the line that copies the most. Volume of fluid has nine rows (the dam
+break, periodic pair, contact angle, k-omega SST, moving mesh, cut body,
+dye, sliding mesh, film boiling). Large meshes (among them 970k polyhedra,
+CHT 240k, LES 262k, all-speed 262k, VOF 356k) follow unless `--no-sizes`. The table goes
 to `target/gpu-sweep/sweep_table.md`, the numbers to
 `target/gpu-sweep/sweep_summary.json`.
 
