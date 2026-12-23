@@ -2418,3 +2418,10 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   term keeps the difference alive while the density of the cell changes)
   and by 0.5 % with `"transient"`. The pressure and the volume are right
   with both. It looks like an error of the moving mesh and is not.
+- **Never let the sign of a flux that should be zero choose a value.** The
+  flux through the side plane of a wedge is round-off of either sign, and it
+  chose between the fluid of the cell and air for the viscosity there. The
+  drop got a swirl, and one bit in the input grew to 1 % in 40 steps. It
+  showed as "CPU and GPU differ". When they do, first compare two CPU runs
+  whose input differs in one bit: if these differ as much, the GPU is not
+  the cause, but the sensitivity may still be a fault.

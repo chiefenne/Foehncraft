@@ -29,6 +29,7 @@ Part of the [Example gallery](../gallery.md): gate G1 on CPUs and GPUs, on box, 
 | 451 | [The copies of a spray run: gas for the parcels, values at spray cells](#gpu-g8) | GPU plan G8 | the parcel passes take velocity, gradients and turbulence only, lag and closing step gather the spray cells, the source rows are scattered: 44 to 79 % fewer copies, results bit for bit the same; the share of a run spent in the parcel passes in the run-time table |
 | 460 | [Turbulent dispersion of the parcels in the kernel on the flow device](#gpu-g8-dispersion) | GPU plan G8 | the eddies of the eddy-lifetime dispersion are entered in the tracking kernel from k and ω on the device, with normal numbers the host draws: a dispersed spray tracks all its parcels on the flow device, 162k-cell duct 87 to 63 copied fields per step, results bit for bit the same |
 | 461 | [Evaporating drops in the parcel kernel on the flow device](#gpu-g8-evaporation) | GPU plan G8 | the d² law, the film by the 1/3 rule and the vapour records of evaporating and condensing drops run in the tracking kernel: all parcel tracks of four evaporating sprays on the flow device, bit for bit the same; a parcel that runs out of room goes on where it stood; 162k-cell duct 1147 to 1063 copied fields per step |
+| 490 | [The volume of fluid on a GPU](#vof-gpu) | 38 | nine VOF models on an RTX 2080: 2.2 to 5.9 times the CPU; a solver fault on wedges that made two of them differ, found and fixed |
 | 455 | [The parcels of a spray tracked by a kernel on the flow device](#gpu-g8-parcels) | GPU plan G8 | the parcel passes of sprays with sphere drag and heat exchange run as a kernel entry where the gas is: no gas field comes to the host for them, a one-way step builds no host state; 288k-cell jet 109 to 73 copied fields per step, results bit for bit the same |
 
 ---
@@ -1597,5 +1598,49 @@ runs and about 1 % of the runs above 100,000 cells.
 | Check | `cargo test --release -p foehncraft-particles --test kernel_tracker` (both trackers on every parcel, in one go and in rounds with little room, bit for bit); `host_transfers.rs::the_parcels_of_a_covered_spray_move_on_the_flow_device` (evaporation: all tracks on the device); `python3 tools/check/gpu_sweep.py --cpu-only --only evaporation`: all steps passed with the build before and after (Intel Xeon, 4 virtual cores, shared cloud machine, 2026-12-21). [Recipe 461](../recipes/gpu.md#gpu-g8-evaporation-check) |
 | GPU run | RTX 2080, 2026-12-22: [the table below](#gpu-g8-evaporation-gpu) |
 | Chart | `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` |
+
+[↑ back to top](#kernel-benchmarks-and-gpu-runs)
+
+---
+
+<a id="vof-gpu"></a>
+## 490. The volume of fluid on a GPU
+
+<img src="../figures/gallery/vof_gpu_speed.png" alt="Left: cell fields copied between device and host per iteration for nine volume-of-fluid models, from 97 for the Rayleigh-Taylor plumes to 664 for film boiling. Right: speed-up of an RTX 2080 over the CPU, between 2.2 and 5.9 for all models except a sliding mesh of 640 cells, which runs at half the speed" width="1364" height="440">
+
+Every feature of the volume of fluid ran on an NVIDIA RTX 2080 against the CPU of the same machine (2026-12-23). Times are nanoseconds per cell and iteration.
+
+| Model | Cells | CPU | GPU | Speed-up | CPU against GPU | Copies, share of the GPU run |
+|---|---:|---:|---:|---:|---:|---:|
+| dam break | 7,560 | 9,377 | 2,846 | 3.3 | 5.9e-13 | 0.5 % |
+| Rayleigh-Taylor, periodic | 32,768 | 7,139 | 1,390 | 5.1 | 7.6e-13 | 0.3 % |
+| drop on a wall, contact angle | 15,000 | 8,941 | 2,038 | 4.4 | 4.2e-3 | 10.7 % |
+| hydraulic jump, k-omega SST | 17,936 | 10,576 | 2,304 | 4.6 | 1.1e-9 | 8.5 % |
+| wave maker, moving mesh | 28,000 | 20,305 | 9,109 | 2.2 | 5.0e-11 | 4.0 % |
+| cylinder, cut body | 24,700 | 8,684 | 1,695 | 5.1 | 3.9e-12 | 6.9 % |
+| dye, scalar | 15,000 | 10,711 | 2,359 | 4.5 | 7.7e-13 | 6.1 % |
+| two layers, sliding mesh | 640 | 71,883 | 143,523 | 0.5 | 7.1e-11 | 5.3 % |
+| film boiling, phase change | 19,200 | 69,594 | 11,866 | 5.9 | 4.7e-4 | 3.5 % |
+| dam break in 3D | 356,400 | 6,454 | 1,360 | 4.7 | 1.2e-10 | 6.1 % |
+
+What it shows:
+- **Speed:** 2.2 to 5.9 times the CPU from 7,000 cells on. The sliding mesh has only 640 cells, too few for a GPU. The wave maker gains least: its mesh changes in every step.
+- **Two rows failed the comparison** (limit 1e-4 of the range): the drop on a wall and film boiling. It was not the GPU. Two CPU runs whose input differs in one bit were as far apart.
+
+**The cause was a fault of the solver.** The drop runs on a wedge around its axis, film boiling between symmetry planes. No fluid crosses such planes, but the computed flux there is not always exactly zero: it is round-off, about 10⁻²⁵ kg/s, of either sign. The solver took the fluid of the face by that sign. Where it was positive, the face got the fluid of its cell; where it was negative, it got air. So the two side planes of a water cell in the wedge could have different viscosities. The drop began to turn around its axis with 3·10⁻⁵ m/s after three steps, and the smallest difference in the input grew into a visible one.
+
+Now a face that no fluid can cross always takes the fluid of its cell. Two CPU runs one bit apart then differ as follows, relative to the range of the field:
+
+| Case | Steps | Before | After |
+|---|---:|---:|---:|
+| drop on a wall | 40 | 3e-3 to 1e-2 | 3e-10 |
+| film boiling | 5 | 5e-4 to 7e-4 | 3e-9 |
+
+| | |
+|---|---|
+| Cases | nine VOF cases of the catalogue, shortened (the VOF rows of `tools/check/gpu_sweep.py`), and `vof_dam_break_3d` with 356,400 cells |
+| Check | `python3 tools/check/gpu_sweep.py --only vof` ([recipe 431](../recipes/gpu.md#gpu-sweep)); `a_drop_in_a_wedge_gets_no_swirl` in `vof.rs` |
+| GPU run | NVIDIA GeForce RTX 2080, 2026-12-23, before the fix: 33 of 35 steps passed. The two rows have not run on a GPU since the fix |
+| Chart | `python3 -m tools.plot.gpu_sweep OUT target/gpu-sweep/sweep_summary.json` |
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)
