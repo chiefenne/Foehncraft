@@ -86,7 +86,7 @@ only 5 macOS jobs at once per account):
 The check "CI OK" sums up all jobs. When GitHub has no free macOS machine it
 gives a job up after 20 to 40 minutes; the job counts as cancelled and "CI
 OK" turns red. `.github/workflows/retry-missing-runners.yml` then starts such
-jobs again, at most twice, and only when no other job failed.
+jobs again, at most five times, and only when no other job failed.
 
 The test job runs the tests with [cargo-nextest](https://nexte.st), in two
 halves per platform side by side (`--partition count:1/2` and `2/2`): the
