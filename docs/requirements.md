@@ -401,6 +401,7 @@ Terminology: the project says *reacting flows*, not "combustion", everywhere.
 | D504 | 40 | SPH: particle files | VTKHDF points `foehncraft.particles` 1 under `particles` in `series.json` | MurmelCraft and ParaView |
 | D505 | 40 | SPH: reproducible | The same bits for any thread count and output schedule | As the finite-volume solver |
 | D507 | 40 | SPH: viscous force from corrected gradients | The stress of both particles plus the pair force of the rest (`viscous = "stress"`), default with no-slip walls; along the pairs alone with slip walls. h = 1.45 Δx in 2D. Implemented 2026-12-23 | Torque of rotating cylinders within 2 % instead of 6 %; the extra pass only where friction counts |
+| D508 | 40 | SPH: restart | `restart.sph`: the 64-bit state in the order of the solver and the positions at the last lists; input `restart` of `sph.run`, `[output] restart_every`. Implemented 2026-12-23 | A continued run has the bits of an uninterrupted one; no HDF5 needed |
 
 
 ## 2a. Language assessment (step 2)

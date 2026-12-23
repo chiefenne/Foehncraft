@@ -178,7 +178,7 @@ pub(crate) struct Liquid {
 impl Liquid {
     /// The marks of the particles as the GPU kernels keep them.
     pub(crate) fn flags(&self) -> Vec<u32> {
-        let of = |(s, a): (&bool, &bool)| u32::from(*s) * SURFACE | u32::from(*a) * ALONE;
+        let of = |(s, a): (&bool, &bool)| (u32::from(*s) * SURFACE) | (u32::from(*a) * ALONE);
         self.surface.iter().zip(&self.alone).map(of).collect()
     }
 }
@@ -1468,6 +1468,17 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
                 "the restart file has the walls {}, the case {}",
                 k.head.walls.join(", "),
                 names.join(", ")
+            ),
+        ));
+    }
+    if let Some(k) = &from
+        && k.head.time >= c.time.end
+    {
+        return Err(Error::new(
+            codes::RESTART,
+            format!(
+                "the restart file is at {} s, the case ends at {} s: give a later `time.end`",
+                k.head.time, c.time.end
             ),
         ));
     }

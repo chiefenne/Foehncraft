@@ -38,6 +38,7 @@ All values in SI units; in 2D loads are per metre of depth.
 | `shape` | `box` (`lower`, `upper`), `sphere` (`center`, `radius`), `cylinder` (`center`, `axis`, `radius`, `length`), `stl` (`file`, `scale`) |
 | `[time] end`, `courant` | end of the run (s); (c₀ + v) Δt / h (default 0.6) |
 | `[output] particles_every`, `monitor_every` | time between particle files and between rows of `sph.csv` (s) |
+| `[output] restart_every` | time between restart files (s); one is written at the end in any case (default 0: only there) |
 | `[output] walls` | wall particles in the files too (default true) |
 | `[run] backend` | `cpu` (default), `cuda` (NVIDIA) or `hip` (AMD, never run on one yet); `cpu-kernels` runs the GPU kernels on the CPU threads, for tests |
 | `[run] rust_ptx` | the kernel module of `gpu/ptx-kernels/build.py` (default: where it puts it) |
@@ -45,4 +46,5 @@ All values in SI units; in 2D loads are per metre of depth.
 Output: `result.json`; `sph.csv` with the energies, the extent of the liquid
 and the force and torque on every wall; `sph/particles_<step>.vtkhdf` with
 velocity, pressure, density, volume, `kind` (0 liquid, 1 wall), `body` (the
-wall), `surface` (1 at the free surface) and `particle_id`; `series.json`.
+wall), `surface` (1 at the free surface) and `particle_id`; `series.json`;
+`restart.sph`, from which the input `restart` of `sph.run` goes on.

@@ -1,9 +1,9 @@
-# Step 40: smoothed particle hydrodynamics (L56, D500 to D507)
+# Step 40: smoothed particle hydrodynamics (L56, D500 to D508)
 
 Status: maintainer go of 2026-12-22 ("add an SPH module with the current
 best models but extendable"; "a full SPH and one coupled to finite
 volumes"; "CPU and GPU speed are key goals"). **Stages S1 (CPU) and
-S2 (GPU) implemented 2026-12-22, the wall torque of S3 2026-12-23**, [gallery 471](../gallery/particles.md#sph-splashing). The
+S2 (GPU) implemented 2026-12-22, S3 (wall torque, restart) 2026-12-23**, [gallery 471](../gallery/particles.md#sph-splashing). The
 stages below follow in this order; the finite-volume solver stays the core
 of Foehncraft, the particles are for liquids that splash, break up and meet
 moving parts (sloshing tanks, gear oil, wading), where a mesh is a burden.
@@ -60,6 +60,12 @@ acceleration and one for the density rate in each step.
   `viscous` chooses one of them in any case. With the gradients at hand
   the Riemann problem of a pair sees only the velocity jump that they leave,
   so it no longer brakes a smooth shear flow.
+- **D508** The restart file `restart.sph` holds the 64-bit state in the
+  order of the solver, with the positions at the last neighbour lists: a
+  continued run builds those lists again and has the bits of a run that
+  never stopped. It is a line of text, a line of JSON and plain
+  little-endian arrays, so that it needs no HDF5; the input `restart` of
+  `sph.run` reads it.
 
 ## Stages
 

@@ -400,4 +400,46 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&out);
     }
+
+    /// A run that stops early and goes on into the same folder leaves the
+    /// `sph.csv` and the list of particle files of a run that did not stop.
+    #[test]
+    fn a_restart_goes_on_in_the_same_files() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = std::env::temp_dir().join(format!("foehn-sph-restart-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = std::fs::read_to_string(root.join("examples/cases/sph/still_water.toml"))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let text = text.split("\n[time]").next().unwrap().to_string();
+        let case = |end: f64| {
+            let p = dir.join(format!("still_{end}.toml"));
+            let tail = "[output]\nmonitor_every = 0.01\nparticles_every = 0.02\n";
+            std::fs::write(&p, format!("{text}\n[time]\nend = {end}\n{tail}")).unwrap();
+            p
+        };
+        let mut ctx = Ctx::new(BuildInfo::default());
+        let (short, long) = (case(0.05), case(0.1));
+        let (whole, parts) = (dir.join("whole"), dir.join("parts"));
+        let mut go = |a: serde_json::Value| {
+            let r = call("sph.run", a, &mut ctx);
+            (r.status.to_string(), format!("{:?}", r.diagnostics))
+        };
+        let ok = |r: (String, String)| assert_eq!(r.0, "finished", "{}", r.1);
+        ok(go(json!({"case": long, "out": whole})));
+        ok(go(json!({"case": short, "out": parts})));
+        let from = parts.join("restart.sph");
+        let late = go(json!({"case": short, "out": parts, "restart": from}));
+        assert!(late.1.contains("SPH006"), "{}", late.1);
+        ok(go(json!({"case": long, "out": parts, "restart": from})));
+        let rows = |d: &PathBuf| {
+            let t = std::fs::read_to_string(d.join("sph.csv")).unwrap();
+            t.lines().map(str::to_string).collect::<Vec<_>>()
+        };
+        // the short run has a row and a file more, those of its end
+        let (a, b) = (rows(&whole), rows(&parts));
+        assert!(a.len() == 12 && b.len() <= 13, "{} {}", a.len(), b.len());
+        assert!(a.iter().all(|r| b.contains(r)), "{a:?}\n{b:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
