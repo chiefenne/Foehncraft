@@ -109,6 +109,16 @@ codegen-units = 16
 lto = false
 debug = false
 
+# Profile of the test jobs of the nightly and full tier: the code generation
+# of `release` (one codegen unit, same optimisation level) without the
+# whole-program step (LTO) and without debug info. With them one test program
+# of foehncraft-flow needs more than 9 GB to link, and the 16 GB runners
+# were lost. The case jobs run the shipped `release` build itself.
+[profile.release-test]
+inherits = "release"
+lto = false
+debug = false
+
 # Profile of the CI job with debug assertions (main, nightly): the dev
 # profile (debug assertions, overflow checks) at opt-level 1 and without
 # debug info, so that the solver tests run several times faster than in an

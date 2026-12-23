@@ -42,7 +42,7 @@ python3 -m tools.check.ci_cases --check                               # every fl
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy --workspace --all-targets --features foehncraft-cuda/cuda,foehncraft-cli/cuda -- -D warnings
 python3 -m tools.check.backend                          # D60: CUDA only in crates/foehncraft-cuda and gpu/
-cargo test --workspace --profile ci                     # what a pull request runs (--release nightly)
+cargo test --workspace --profile ci                     # what a pull request runs (--profile release-test nightly)
 cargo test -p foehncraft-mesh --no-default-features      # without HDF5 and METIS
 cargo test -p foehncraft-fv --no-default-features
 python3 gpu/ptx-kernels/build.py && python3 -m tools.check.kernels     # PTX, and R10: no atomics, no f32, no FMA
@@ -77,7 +77,10 @@ only 5 macOS jobs at once per account):
   fix forward at once if macOS or Windows fail.
 - **Full tier**: every night at 02:07 Vienna time (01:07 UTC), a pull
   request with the label `full-ci`, or by hand (Actions, CI, *Run
-  workflow*): the `release` profile, every job on every platform, debug
+  workflow*): the `release` profile, every job on every platform (the test
+  programs use `release-test`, which is `release` without LTO and debug
+  info: with them one test program needs more than 9 GB to link, too much
+  for the 16 GB runners; the case jobs run the shipped build), debug
   tests, the long cases, and in nightly and manual runs also the tests
   marked slow (`--ignored`).
 

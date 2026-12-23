@@ -14,7 +14,8 @@
 #               cancels the older run (squash merges: the newer commit
 #               contains it).
 #   full        the nightly schedule, workflow_dispatch and pull requests
-#               with the label `full-ci`: the shipped `release` profile,
+#               with the label `full-ci`: the shipped `release` profile
+#               (test programs: `release-test`, the same without LTO),
 #               every job on every platform, the long cases, and (nightly,
 #               manual) the tests marked slow.
 # Why: GitHub Free runs 20 jobs and only 5 macOS jobs at once per account;
@@ -74,6 +75,7 @@ jobs:
       tier: ${{ steps.tier.outputs.tier }}
       full: ${{ steps.tier.outputs.full }}
       profile: ${{ steps.tier.outputs.profile }}
+      test_profile: ${{ steps.tier.outputs.test_profile }}
       gate: ${{ steps.tier.outputs.gate }}
       debug: ${{ steps.tier.outputs.debug }}
       debug_os: ${{ steps.tier.outputs.debug_os }}
@@ -161,9 +163,15 @@ jobs:
             mpi_os='["ubuntu-latest"]'
             cases="[$linux,$long,$quick]"
           fi
+          # the test programs of the full tier leave out LTO and debug info:
+          # with them one program needs more than 9 GB to link, and the
+          # 16 GB runners were lost (nightlies 12-15 to 12-22)
+          test_profile=$profile
+          [ "$profile" = "release" ] && test_profile=release-test
           full=false; [ "$tier" = "full" ] && full=true
           {
             echo "tier=$tier"; echo "full=$full"; echo "profile=$profile"
+            echo "test_profile=$test_profile"
             echo "gate=$gate"; echo "debug=$debug"; echo "warm=$warm"
             echo "debug_os=$debug_os"
             echo "test_os=$test_os"; echo "mpi_os=$mpi_os"; echo "cases=$cases"
@@ -247,15 +255,15 @@ jobs:
           - os: windows-latest
             part: 3
     env:
-      BUILD_PROFILE: ${{ needs.plan.outputs.profile }}
+      BUILD_PROFILE: ${{ needs.plan.outputs.test_profile }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          # build-ci is written by warm-ci-cache on main, build-release here
-          shared-key: build-${{ needs.plan.outputs.profile }}
-          save-if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.profile == 'release' && matrix.part == 1 }}
+          # build-ci is written by warm-ci-cache on main, build-release-test here
+          shared-key: build-${{ needs.plan.outputs.test_profile }}
+          save-if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.full == 'true' && matrix.part == 1 }}
       # the Linux runners lost their process while compiling the test
       # binaries (memory, 12-11 and 12-12): a swap file keeps the peak
       # within reach of the disk instead of killing the job
@@ -335,13 +343,13 @@ jobs:
     if: needs.plan.outputs.code == 'true' && needs.plan.outputs.gate == 'true'
     runs-on: ubuntu-latest
     env:
-      BUILD_PROFILE: ${{ needs.plan.outputs.profile }}
+      BUILD_PROFILE: ${{ needs.plan.outputs.test_profile }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: build-${{ needs.plan.outputs.profile }}
+          shared-key: build-${{ needs.plan.outputs.test_profile }}
           save-if: false
       - uses: taiki-e/install-action@v2
         with:
@@ -374,9 +382,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          # the dependencies of the test job's cache (same profile, same OS)
+          # build-ci is written by warm-ci-cache on main, build-release here,
+          # by one set per platform
           shared-key: build-${{ needs.plan.outputs.profile }}
-          save-if: false
+          save-if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.full == 'true' && (matrix.set == 'long-1' || matrix.set == 'quick') }}
       - run: cargo build --locked --profile "$BUILD_PROFILE" -p foehncraft-cli
       - uses: actions/setup-python@v5
         with:
