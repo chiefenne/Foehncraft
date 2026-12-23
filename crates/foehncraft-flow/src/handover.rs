@@ -1835,7 +1835,7 @@ impl Flow {
         };
         // the multigrid of the run is built anew
         self.amg_setups = 0;
-        self.amg_matrix = None;
+        self.set_setup_matrix(None);
         self.sweep = Default::default();
         // the density of the level on the device again
         self.refresh_density()?;

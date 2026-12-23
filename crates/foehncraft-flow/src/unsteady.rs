@@ -1001,7 +1001,7 @@ fn restart_part(
         state: fl.state()?,
         iteration: fl.iteration(),
         amg_setups: fl.amg_setups,
-        amg_matrix: fl.amg_matrix.clone(),
+        amg_matrix: fl.setup_matrix()?.cloned(),
         sweep: Default::default(),
         transient: Some((tr.old_levels(fl)?, tr.clock, dt_next, tr.scheme)),
         geometry: None,
@@ -3749,8 +3749,9 @@ fn run_one<F: FnMut(&str)>(
         let mut kept_state: Option<crate::simplec::State> = None;
         let bal = {
             let sol = out_sol!();
-            let r = balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth);
-            let mut r = r;
+            let mut r = crate::hostloop::run(fl.dev.as_ref(), fl.disc.n_faces, || {
+                balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth)
+            });
             crate::moisture::book_mass(&mut r, &fl);
             if let Some(sp) = spray.as_ref().filter(|s| s.config().coupling.two_way()) {
                 let gm = crate::spray::gas_momentum(&sol, &geo.cell_volume);

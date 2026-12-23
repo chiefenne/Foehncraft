@@ -59,6 +59,7 @@
 
 use crate::case::{FlowCase, wall_face_values};
 use crate::diag::{self, Diagnostic};
+use crate::hostloop;
 use crate::simplec::Solution;
 use foehncraft_core::exact::exact_sum;
 use foehncraft_kernels::flow::{MOM_FIXED, MOM_SYMMETRY};
@@ -247,46 +248,49 @@ pub fn rates(
     let ni = mesh.n_interior_faces();
     let rho = sol.phys.rho;
     let f = sol.phys.body_force;
-    let mut ke = vec![0.0; nc];
-    let mut body = vec![0.0; nc];
-    let mut press = vec![0.0; nc];
-    let mut umax = 0.0f64;
-    for c in 0..nc {
+    let speed = |c: usize| {
+        let u = sol.u.get(c);
+        dot(u, u).sqrt()
+    };
+    let umax = (hostloop::each(nc, speed).into_iter()).fold(0.0f64, f64::max);
+    // per cell: the kinetic energy, the work of the body forces and of the
+    // pressure source
+    let [kinetic_energy, body_force_power, pressure_source_power] = hostloop::sums(nc, |c| {
         let u = sol.u.get(c);
         let v = volume[c];
         let uu = dot(u, u);
-        umax = umax.max(uu.sqrt());
-        ke[c] = 0.5 * sol.phys.rho_at(c) * uu * v;
-        body[c] = match &sol.phys.source {
+        let ke = 0.5 * sol.phys.rho_at(c) * uu * v;
+        let mut body = match &sol.phys.source {
             Some(src) => dot([src[0][c], src[1][c], src[2][c]], u) * v,
             None => dot(f, u) * v,
         };
         // the work of the Brinkman drag of immersed bodies, −s_P u_P·u_P
         // (L13 stage 1; s_P carries V_P)
         if let Some(s) = &sol.phys.sink {
-            body[c] -= s[c] * uu;
+            body -= s[c] * uu;
         }
         // the work of the driving of periodic pairs that act on their own
         // fluid part (several parts, D29)
         if let Some(pd) = &sol.phys.part_drive {
-            body[c] += dot([pd[0][c], pd[1][c], pd[2][c]], u) * v;
+            body += dot([pd[0][c], pd[1][c], pd[2][c]], u) * v;
         }
         // the work of the buoyancy force of the momentum rows (stage 7b1)
         if let Some(bf) = &sol.phys.buoyancy {
-            body[c] += dot([bf[0][c], bf[1][c], bf[2][c]], u) * v;
+            body += dot([bf[0][c], bf[1][c], bf[2][c]], u) * v;
         }
         // the pressure source of the momentum rows, −∇p_P V_P
         // (foehncraft_kernels::flow::momentum_row)
-        press[c] = -dot(sol.grad_p.get(c), u) * v;
+        let mut press = -dot(sol.grad_p.get(c), u) * v;
         // the rows of the walls that accelerate (a deforming mesh) are
         // part of the pressure gradient, booked with it and not as a body
         // force (crate::buoyancy, "Walls that accelerate")
         if let Some(wg) = &sol.phys.wall_gradient {
             let w = dot([wg[0][c], wg[1][c], wg[2][c]], u) * v;
-            body[c] -= w;
-            press[c] += w;
+            body -= w;
+            press += w;
         }
-    }
+        [ke, body, press]
+    });
     let d = sol.disc;
     let on = if nonorth { 1.0 } else { 0.0 };
     // the dissipation of the discrete viscous operator, face by face:
@@ -294,12 +298,10 @@ pub fn rates(
     // (foehncraft_kernels::flow::momentum_face, non-orthogonal and
     // skewness corrections included); it converges to ∫ μ ∇u:∇u dV and
     // is what the discrete momentum equation dotted with u removes
-    let mut phi = vec![0.0; d.n_faces];
-    // its part of the subgrid viscosity of a large-eddy simulation (step
-    // 37, LES1): the flux is linear in μ_f, the part is μ_sgs,f/μ_f of it
-    let les = sol.phys.les.as_ref();
-    let mut phi_sgs = vec![0.0; if les.is_some() { d.n_faces } else { 0 }];
-    for (fc, ph) in phi.iter_mut().enumerate().take(ni) {
+    let mut phi = hostloop::each(d.n_faces, |fc| {
+        if fc >= ni {
+            return 0.0;
+        }
         let (p, n) = (d.owner[fc] as usize, d.neighbour[fc] as usize);
         let (up, un) = (sol.u.get(p), sol.u.get(n));
         let w = d.weight[fc];
@@ -327,13 +329,21 @@ pub fn rates(
             e += flux * (un[i] - up[i]);
         }
         // a periodic pair carries the face twice, once from each side
-        *ph = if fc >= d.periodic { 0.5 * e } else { e };
-        if let Some(l) = les
-            && mu > 0.0
-        {
-            phi_sgs[fc] = *ph * l.mu_sgs_face[fc] / mu;
-        }
-    }
+        if fc >= d.periodic { 0.5 * e } else { e }
+    });
+    // its part of the subgrid viscosity of a large-eddy simulation (step
+    // 37, LES1): the flux is linear in μ_f, the part is μ_sgs,f/μ_f of it
+    let phi_sgs = sol.phys.les.as_ref().map(|l| {
+        let part = |fc: usize| {
+            let mu = sol.mu_eff_at(fc);
+            [if mu > 0.0 {
+                phi[fc] * l.mu_sgs_face[fc] / mu
+            } else {
+                0.0
+            }]
+        };
+        hostloop::sums(ni, part)[0]
+    });
     let mut boundaries = Vec::with_capacity(mesh.boundaries.len());
     let mut scale = 0.0f64;
     // in a turning zone the kinetic energy is carried by the convecting
@@ -416,18 +426,17 @@ pub fn rates(
     // pressure dilatation Σ_P p_P Σ_f ṁ_f/ρ_f
     let (mass, pressure_dilatation) = match &sol.phys.rho_var {
         Some(r) => {
-            let m: Vec<f64> = (0..nc).map(|c| r.0[c] * volume[c]).collect();
+            let through = hostloop::each(d.n_faces, |fc| sol.mass_flux[fc] / r.1[fc]);
             let mut div = vec![0.0; nc];
-            for fc in 0..d.n_faces {
-                let q = sol.mass_flux[fc] / r.1[fc];
+            for (fc, &q) in through.iter().enumerate() {
                 div[d.owner[fc] as usize] += q;
                 // (a periodic face stands once on each side of its pair)
                 if fc < d.periodic.min(ni) {
                     div[d.neighbour[fc] as usize] -= q;
                 }
             }
-            let pd: Vec<f64> = (0..nc).map(|c| sol.p[c] * div[c]).collect();
-            (Some(exact_sum(&m)), Some(exact_sum(&pd)))
+            let [m, pd] = hostloop::sums(nc, |c| [r.0[c] * volume[c], sol.p[c] * div[c]]);
+            (Some(m), Some(pd))
         }
         // a constant density with the mass of volume sources (BFB-4a):
         // the divergence of the velocity is S_m/ρ, and the pressure works
@@ -457,12 +466,12 @@ pub fn rates(
     // added mass, at rest or at its velocity, less what it would carry at
     // the local velocity)
     let mut extra = Vec::new();
-    if les.is_some() {
+    if let Some(phi_sgs) = phi_sgs {
         let mut k = Account::new(names::KINETIC, "J");
         k.terms.push(Term::volume(
             names::SUBGRID_DISSIPATION,
             TermKind::Part,
-            -exact_sum(&phi_sgs),
+            -phi_sgs,
         ));
         extra.push(k);
     }
@@ -488,11 +497,11 @@ pub fn rates(
         mass,
         mass_rate: sol.phys.mass_rate.filter(|_| mass.is_some()),
         pressure_dilatation,
-        kinetic_energy: exact_sum(&ke),
+        kinetic_energy,
         boundaries,
-        body_force_power: exact_sum(&body),
-        pressure_source_power: exact_sum(&press),
-        viscous_dissipation: exact_sum(&phi),
+        body_force_power,
+        pressure_source_power,
+        viscous_dissipation: hostloop::sums(d.n_faces, |f| [phi[f]])[0],
         mass_scale: scale,
         rotors: crate::rotor::evaluate(sol, mesh, geo, case),
         extra,

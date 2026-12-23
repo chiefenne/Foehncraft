@@ -44,8 +44,9 @@ fn copies(r: &FlowReport) -> (u64, u64) {
 }
 
 /// The book names source files of the crates, counts whole f64 values, and
-/// its counts and bytes do not depend on the thread count; more iterations
-/// book more copies.
+/// its counts and bytes do not depend on the thread count. More iterations
+/// of a steady run on the device book no more copies (the matrix of each
+/// multigrid setup stays there), more steps of a volume of fluid do.
 #[test]
 fn transfers_are_booked_by_source_file() {
     let a = run_case(&case("porous_darcy_block.toml", 20, 1), "one");
@@ -89,9 +90,16 @@ fn transfers_are_booked_by_source_file() {
     let (nc, bc) = copies(&c);
     let (ia, ic) = (a.solves[0].iterations, c.solves[0].iterations);
     assert!(ic > ia, "{ia} and {ic} iterations");
+    assert_eq!((nc, bc), (na, ba), "copies of {ic} and {ia} iterations");
+    let steps = |n: usize| {
+        let mut c = case("vof_dam_break.toml", 100, 2);
+        c.time.as_mut().unwrap().steps = Some(n);
+        copies(&run_case(&c, &format!("dam{n}")))
+    };
+    let ((n1, b1), (n2, b2)) = (steps(1), steps(2));
     assert!(
-        nc > na && bc > ba,
-        "{na} -> {nc} copies, {ba} -> {bc} bytes"
+        n2 > n1 && b2 > b1,
+        "{n1} -> {n2} copies, {b1} -> {b2} bytes"
     );
 }
 

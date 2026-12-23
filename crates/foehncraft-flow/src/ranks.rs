@@ -178,7 +178,7 @@ impl Solver {
             state: fl.state()?,
             iteration: fl.iteration(),
             amg_setups: fl.amg_setups,
-            amg_matrix: fl.amg_matrix.clone(),
+            amg_matrix: fl.setup_matrix()?.cloned(),
             sweep: fl.sweep.clone(),
             transient: match &self.tr {
                 Some(tr) => Some((tr.old_levels(fl)?, tr.clock, self.dt, tr.scheme)),
