@@ -248,7 +248,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Immersed bodies | [Near-body refinement of hexahedra with hanging-node faces (L13 stage 2f)](#immersed-refine) | partial |
 | Immersed bodies | [STL bodies, cut out of the mesh or penalised, with sharp edges and face points (L13 stage 2)](#immersed-stl) | partial |
 | Immersed bodies | [Density-field topology search with the Brinkman penalisation, iso-surface by marching tetrahedra (L13 stage 1)](#immersed-topology) | partial |
-| Particles without a mesh | [Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S3)](#sph-liquid) | partial |
+| Particles without a mesh | [Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4)](#sph-liquid) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
 | Structures | [MITC4 and MITC3+ Reissner–Mindlin shells, plates clamped along an edge (L53, MS5 part 2)](#structure-shells) | partial |
@@ -4487,15 +4487,17 @@ Gaps:
 
 <a id="sph-liquid"></a>
 
-### Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S3)
+### Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4)
 
-**partial** (gaps written) · id `sph.liquid` · switch `sph.run, sph.fill` · decisions D500, D501, D502, D503, D504, D505, D507
+**partial** (gaps written) · id `sph.liquid` · switch `sph.run, sph.fill` · decisions D500, D501, D502, D503, D504, D505, D507, D509
 
 - exact: [`still_water_keeps_the_hydrostatic_pressure`](../../crates/foehncraft-sph/tests/checks.rs): water at rest for 1 s: pressure within 2 % rms of the bottom pressure, both stabilisations, both precisions, with and without shifting; the tank carries the weight within 3 %
 - exact: [`rotating_cylinders_torque_and_profile`](../../crates/foehncraft-sph/tests/checks.rs): circular Couette flow with 12 particles across the gap: torque of both walls within 5 %, velocity within 0.5 % rms of the wall speed (viscous stress from corrected gradients)
 - reference-data: [`dam_break_against_martin_and_moyce`](../../crates/foehncraft-sph/tests/checks.rs): the front of a collapsing water column (n^2 = 2) between 5 % behind and 25 % ahead of Martin & Moyce 1952; the energy does not rise
 - consistency: [`gpu_kernels_agree_with_the_cpu_solver`](../../crates/foehncraft-sph/tests/checks.rs): the GPU kernels on the CPU threads against the CPU solver (turning bars, 3D column, column with the delta stabilisation): the same steps, lists and order of the particles, positions within 1e-7 of the spacing
 - consistency: [`a_restart_keeps_the_bits`](../../crates/foehncraft-sph/tests/checks.rs): a run continued from its restart file (turning bars, on the CPU and with the GPU kernels) has the state and loads of an uninterrupted run bit for bit; the file of another case and a file cut off are refused
+- exact: [`still_water_with_fine_particles_in_a_corner`](../../crates/foehncraft-sph/tests/checks.rs): water at rest for 1 s with a zone of 12 mm particles in 40 mm ones: particles split and merge, the volume stays within 1e-12, the floor carries the weight within 1 %, pressure within 3 % rms of the bottom pressure
+- exact: [`a_pair_of_two_sizes_keeps_the_momentum`](../../crates/foehncraft-kernels/src/sph.rs): the forces of two particles of different size are equal and opposite (1e-12)
 
 Gaps:
 
@@ -4504,7 +4506,8 @@ Gaps:
 - the 3D column on a block is not compared with the measured pressures and forces yet; a wall feels no suction
 - at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 4 to 26 of 82 350 particles, down to -11 000 Pa and up to +29 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there
 - the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm
-- one spacing for the whole case, no surface tension, no air, no turbulence model
+- particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet
+- no surface tension, no air, no turbulence model
 
 ## Structures
 
