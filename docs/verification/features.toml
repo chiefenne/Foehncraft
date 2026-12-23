@@ -4184,7 +4184,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-sph/tests/checks.rs::gpu_kernels_agree_with_the_cpu_solver", what = "the GPU kernels on the CPU threads against the CPU solver (turning bars, 3D column, column with the delta stabilisation): the same steps, lists and order of the particles, positions within 1e-7 of the spacing" },
 ]
 gaps = [
-  "GPU (stage S2, `run.backend`): the kernels agree with the CPU solver when run on the CPU threads; not run on a GPU yet",
+  "GPU (stage S2, `run.backend`): checked on one NVIDIA GPU (Tesla T4, 2026-12-23, the first 0.05 s of the 3D column with 10,500 to 348,480 particles: the same steps, energies, extents and loads within 0.001 % of the CPU solver); no AMD GPU yet",
   "the wall torque is 1 to 9 % low and the velocity up to 0.03 m/s of 0.5 m/s low in the rotating cylinders (corrected gradients: stage S3)",
   "the 3D column on a block is not compared with the measured pressures and forces yet; a wall feels no suction",
   "at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 40 to 110 of 82 350 particles, down to -53 000 Pa and up to +55 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there",

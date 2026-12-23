@@ -4,7 +4,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
-| 471 | [Liquids that splash: a collapsing column, a drum with three bars, water on a block](#sph-splashing) | S1 | `sph.run`, `sph.fill`, `[[fill]]`, `[[wall]]`, `omega`, `start = "packed"` |
+| 471 | [Liquids that splash: a collapsing column, a drum with three bars, water on a block](#sph-splashing) | S1, S2 | `sph.run`, `sph.fill`, `[[fill]]`, `[[wall]]`, `omega`, `start = "packed"`, `run.backend` |
 
 ---
 
@@ -57,4 +57,18 @@ measured on the block are not compared yet.
 does 1.4 million particle steps per second (4 minutes), the 2D cases 2.1 to
 2.6 million. A calm flow, whose neighbour lists last longer, is faster: 2.4
 million at the start of a run with 384 000 particles (1.5 million with
-64-bit pair sums), four times that of one core. The GPU is the next stage.
+64-bit pair sums), four times that of one core.
+
+On a Tesla T4 (Google Colab, 2026-12-23, `tools/check/sph_gpu.py`, the first
+0.05 s of the 3D column, 32-bit pair sums), with the energies, the extent of
+the water and the loads of the CPU run:
+
+| Particles | Steps | Million particle steps per second | Neighbour lists, steps (s) |
+|---:|---:|---:|---:|
+| 10 500 | 74 | 5.3 | 0.00, 0.14 |
+| 82 350 | 147 | 21.1 | 0.05, 0.53 |
+| 348 480 | 240 | 25.1 | 0.34, 2.98 |
+
+The largest run is about 18 times as fast there as the whole 3D run on the
+four cores above. The two CPU threads of the Colab machine reach 0.27
+million.
