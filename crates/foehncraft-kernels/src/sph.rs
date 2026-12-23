@@ -141,6 +141,10 @@ pub struct Params<R> {
     pub inv_w_spacing: R,
     /// 1: walls hold the liquid (no-slip), 0: free slip.
     pub no_slip: u32,
+    /// Twice the dynamic viscosity.
+    pub viscosity2: R,
+    /// 1 in two dimensions, else 0: closes the correction of the gradients.
+    pub flat: R,
 }
 
 /// The particles and lists that the bodies read.
@@ -158,6 +162,11 @@ pub struct View<'a, R> {
     pub wn: &'a [[R; 4]],
     /// Wall: acceleration.
     pub wa: &'a [[R; 4]],
+    /// Wall: angular velocity (read by [`strain`] only).
+    pub ws: &'a [[R; 4]],
+    /// Liquid: rate of strain of the step (two entries per particle, see
+    /// [`strain`]); empty: the viscous force along the pairs alone.
+    pub strain: &'a [[R; 4]],
     /// List ranges: liquid neighbours of i in `ptr[2i]..ptr[2i+1]`,
     /// wall neighbours in `ptr[2i+1]..ptr[2i+2]`.
     pub ptr: &'a [u32],
@@ -257,8 +266,63 @@ struct Own<R> {
     /// 2/ρ and 2 (d + 2) μ/ρ.
     k: R,
     visc: R,
+    /// 2 μ/ρ.
+    stress: R,
     /// Velocity of the shifting.
     drift: [R; 3],
+}
+
+/// A symmetric tensor: xx, yy, zz, xy, yz, zx.
+type Sym<R> = [R; 6];
+
+/// Reads the rate of strain of a particle.
+#[inline(always)]
+fn strain_of<R: Real>(s: &[[R; 4]], i: usize) -> Sym<R> {
+    let (a, b) = (s[2 * i], s[2 * i + 1]);
+    [a[0], a[1], a[2], a[3], b[0], b[1]]
+}
+
+/// S·d.
+#[inline(always)]
+fn times<R: Real>(s: &Sym<R>, d: [R; 3]) -> [R; 3] {
+    [
+        s[0] * d[0] + s[3] * d[1] + s[5] * d[2],
+        s[3] * d[0] + s[1] * d[1] + s[4] * d[2],
+        s[5] * d[0] + s[4] * d[1] + s[2] * d[2],
+    ]
+}
+
+/// The two sums of a corrected velocity gradient: Σ G dd V and Σ G d Δv V.
+#[inline(always)]
+fn moments<R: Real>(d: [R; 3], dv: [R; 3], gw: R) -> [R; 15] {
+    let g = [gw * d[0], gw * d[1], gw * d[2]];
+    [
+        g[0] * d[0],
+        g[1] * d[1],
+        g[2] * d[2],
+        g[0] * d[1],
+        g[1] * d[2],
+        g[2] * d[0],
+        g[0] * dv[0],
+        g[0] * dv[1],
+        g[0] * dv[2],
+        g[1] * dv[0],
+        g[1] * dv[1],
+        g[1] * dv[2],
+        g[2] * dv[0],
+        g[2] * dv[1],
+        g[2] * dv[2],
+    ]
+}
+
+/// How much farther a wall particle at distance `d` lies from the liquid
+/// particle than the wall: the no-slip profile goes on straight through the
+/// surface (Takeda et al. 1994, Prog. Theor. Phys. 92; Morris et al. 1997,
+/// J. Comput. Phys. 136).
+#[inline(always)]
+fn stretch<R: Real>(p: &Params<R>, d: [R; 3], n: [R; 4]) -> R {
+    let di = (dot(d, [n[0], n[1], n[2]]) - n[3]).max_of(p.half_spacing);
+    R::ONE + n[3] / di
 }
 
 /// Distance factors of a pair: r², 1/r, 1 − r/2h (0 outside the kernel) and
@@ -272,20 +336,34 @@ fn factors<R: PairReal>(p: &Params<R>, d: [R; 3], volume: R) -> (R, R, R, R) {
     (r2, ir, f, p.grad * f * f * f * volume)
 }
 
-/// Share of a liquid pair in the acceleration.
+/// Share of a liquid pair in the acceleration. With `STRESS` the viscous
+/// part is that of the stresses of both particles, plus the force along the
+/// pair of what the velocity differs from their gradients (`strain`: the sum
+/// of both rates of strain), which damps what the gradients do not see.
 #[inline(always)]
-fn liquid_force<R: PairReal, const RIEMANN: bool>(
+#[allow(clippy::too_many_arguments)]
+fn liquid_force<R: PairReal, const RIEMANN: bool, const STRESS: bool>(
     p: &Params<R>,
     o: &Own<R>,
     d: [R; 3],
     dv: [R; 3],
     pj: R,
     volume: R,
+    strain: &Sym<R>,
 ) -> [R; 3] {
     let half = R::from_f64(0.5);
     let (_, ir, _, gw) = factors(p, d, volume);
-    // approach speed U_L − U_R
-    let u = -dot(dv, d) * ir;
+    // approach speed U_L − U_R; with the gradients what is left of it between
+    // the values that both particles have halfway
+    let mut u = -dot(dv, d) * ir;
+    let t = if STRESS {
+        times(strain, d)
+    } else {
+        [R::ZERO; 3]
+    };
+    if STRESS {
+        u += half * dot(t, d) * ir;
+    }
     let q = if RIEMANN {
         half * p.rho0 * (p.limiter * u.max_of(R::ZERO)).min_of(p.c0) * u
     } else {
@@ -295,10 +373,16 @@ fn liquid_force<R: PairReal, const RIEMANN: bool>(
     // along the pair, so that the pairs keep the angular momentum
     let sum = press + o.visc * gw * u * ir;
     let carry = gw * dot(o.drift, d);
+    let mut out = [carry * dv[0], carry * dv[1], carry * dv[2]];
+    if STRESS {
+        for m in 0..3 {
+            out[m] -= o.stress * gw * t[m];
+        }
+    }
     [
-        sum * d[0] + carry * dv[0],
-        sum * d[1] + carry * dv[1],
-        sum * d[2] + carry * dv[2],
+        sum * d[0] + out[0],
+        sum * d[1] + out[1],
+        sum * d[2] + out[2],
     ]
 }
 
@@ -334,21 +418,27 @@ fn clump<R: Real>(p: &Params<R>, f: R) -> R {
     R::ONE + R::from_f64(0.2) * w * w * w * w
 }
 
-/// Sums `share(d, v_i − v_j, p_j, V_j)` over the liquid neighbours of `i`,
-/// in the order of the list. `LANED` collects the pairs inside the kernel
+/// Sums `share(d, v_i − v_j, p_j, V_j, S_i + S_j)` over the liquid neighbours
+/// of `i`, in the order of the list; the rates of strain S are zero without
+/// `STRESS`. `LANED` collects the pairs inside the kernel
 /// in chunks of [`LANES`]: the loop of a chunk has no branch and turns into
 /// vector instructions, and each lane has its own sum (the same bits on
 /// every CPU, not those of the plain loop); its lists lie one after the
 /// other.
 #[inline(always)]
-fn over_liquid<R: PairReal, const N: usize, const LANED: bool>(
+fn over_liquid<R: PairReal, const N: usize, const LANED: bool, const STRESS: bool>(
     i: usize,
     s: &View<'_, R>,
     row: Row,
     support2: R,
-    share: impl Fn([R; 3], [R; 3], R, R) -> [R; N],
+    share: impl Fn([R; 3], [R; 3], R, R, &Sym<R>) -> [R; N],
 ) -> [R; N] {
     let (xi, vi) = (s.x[i], s.v[i]);
+    let si = if STRESS {
+        strain_of(s.strain, i)
+    } else {
+        [R::ZERO; 6]
+    };
     let mut out = [R::ZERO; N];
     let gather = |e: u32| {
         let (j, c) = unpack(e);
@@ -359,12 +449,18 @@ fn over_liquid<R: PairReal, const N: usize, const LANED: bool>(
             [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]],
             xj[3],
             vj[3],
+            j,
         )
+    };
+    let strain = |j: usize| -> Sym<R> {
+        let sj = strain_of(s.strain, j);
+        core::array::from_fn(|m| si[m] + sj[m])
     };
     if !LANED {
         for k in 0..row.liquid {
-            let (d, dv, pj, volume) = gather(s.list[row.first + k * row.step]);
-            let a = share(d, dv, pj, volume);
+            let (d, dv, pj, volume, j) = gather(s.list[row.first + k * row.step]);
+            let t = if STRESS { strain(j) } else { si };
+            let a = share(d, dv, pj, volume, &t);
             for m in 0..N {
                 out[m] += a[m];
             }
@@ -372,9 +468,9 @@ fn over_liquid<R: PairReal, const N: usize, const LANED: bool>(
         return out;
     }
     let mut sums = [[R::ZERO; LANES]; N];
-    let mut lanes = [[R::ZERO; LANES]; 8];
+    let mut lanes = [[R::ZERO; LANES]; 14];
     let mut l = 0;
-    let flush = |lanes: &[[R; LANES]; 8]| -> [[R; LANES]; N] {
+    let flush = |lanes: &[[R; LANES]; 14]| -> [[R; LANES]; N] {
         let mut part = [[R::ZERO; LANES]; N];
         for l in 0..LANES {
             let a = share(
@@ -382,6 +478,7 @@ fn over_liquid<R: PairReal, const N: usize, const LANED: bool>(
                 [lanes[3][l], lanes[4][l], lanes[5][l]],
                 lanes[6][l],
                 lanes[7][l],
+                &core::array::from_fn(|m| if STRESS { lanes[8 + m][l] } else { R::ZERO }),
             );
             for m in 0..N {
                 part[m][l] = a[m];
@@ -397,7 +494,7 @@ fn over_liquid<R: PairReal, const N: usize, const LANED: bool>(
         }
     };
     for &e in &s.list[row.first..row.first + row.liquid] {
-        let (d, dv, pj, volume) = gather(e);
+        let (d, dv, pj, volume, j) = gather(e);
         // written in any case, kept (l moves on) only inside the kernel
         let at = l & (LANES - 1);
         for m in 0..3 {
@@ -406,6 +503,12 @@ fn over_liquid<R: PairReal, const N: usize, const LANED: bool>(
         }
         lanes[6][at] = pj;
         lanes[7][at] = volume;
+        if STRESS {
+            let t = strain(j);
+            for m in 0..6 {
+                lanes[8 + m][at] = t[m];
+            }
+        }
         l += usize::from(dot(d, d) < support2);
         if l == LANES {
             add(flush(&lanes));
@@ -430,9 +533,10 @@ fn over_liquid<R: PairReal, const N: usize, const LANED: bool>(
 /// velocity field is carried (the particle samples the field, it does not
 /// take its velocity along). `wall(j, a)` gets the share of every wall
 /// particle, for the forces on the bodies. `RIEMANN` is the stabilisation,
-/// `LANED` the vector form for CPUs.
+/// `LANED` the vector form for CPUs, `STRESS` the viscous force with the
+/// rates of strain of the view.
 #[inline(always)]
-pub fn momentum<R: PairReal, const RIEMANN: bool, const LANED: bool>(
+pub fn momentum<R: PairReal, const RIEMANN: bool, const LANED: bool, const STRESS: bool>(
     i: usize,
     p: &Params<R>,
     s: &View<'_, R>,
@@ -450,12 +554,20 @@ pub fn momentum<R: PairReal, const RIEMANN: bool, const LANED: bool>(
         pair_p: if pi < R::ZERO && !surface { -pi } else { pi },
         k: two / rho,
         visc: p.shear / rho,
+        stress: p.viscosity2 / rho,
         drift,
     };
     let row = s.row(i);
-    let mut a = over_liquid::<R, 3, LANED>(i, s, row, p.support2, |d, dv, pj, volume| {
-        liquid_force::<R, RIEMANN>(p, &own, d, dv, pj, volume)
-    });
+    let mut a =
+        over_liquid::<R, 3, LANED, STRESS>(i, s, row, p.support2, |d, dv, pj, volume, t| {
+            liquid_force::<R, RIEMANN, STRESS>(p, &own, d, dv, pj, volume, t)
+        });
+    // a wall particle takes the stress of the particle
+    let twice = if STRESS {
+        strain_of(s.strain, i).map(|v| two * v)
+    } else {
+        [R::ZERO; 6]
+    };
     for k in row.liquid..row.all {
         let (j, c) = unpack(s.list[row.first + k * row.step]);
         let xj = s.wx[j];
@@ -484,11 +596,15 @@ pub fn momentum<R: PairReal, const RIEMANN: bool, const LANED: bool>(
             ps = ps.max_of(R::ZERO);
         }
         let mut sum = own.k * ps * gw;
+        let mut shear = [R::ZERO; 3];
         if p.no_slip != 0 {
-            let di = (dot(d, nn) - n[3]).max_of(p.half_spacing);
-            sum += -own.visc * gw * (R::ONE + n[3] / di) * dot(dv, d) * ir * ir;
+            sum += -own.visc * gw * stretch(p, d, n) * dot(dv, d) * ir * ir;
+            if STRESS {
+                shear = times(&twice, d);
+                sum += half * own.visc * gw * dot(shear, d) * ir * ir;
+            }
         }
-        let share = [sum * d[0], sum * d[1], sum * d[2]];
+        let share: [R; 3] = core::array::from_fn(|m| sum * d[m] - own.stress * gw * shear[m]);
         // a slip wall mirrors the tangential velocity
         let carry = gw * dot(own.drift, d);
         let through = dot(dv, nn);
@@ -503,6 +619,82 @@ pub fn momentum<R: PairReal, const RIEMANN: bool, const LANED: bool>(
         wall(j, share);
     }
     a
+}
+
+/// The rate of strain ½(∇v + ∇vᵀ) of liquid particle `i` with corrected
+/// gradients (Randles & Libersky 1996, Comput. Methods Appl. Mech. Eng. 139;
+/// Bonet & Lok 1999, ibid. 180: exact for a linear velocity), as xx, yy, zz,
+/// xy and yz, zx. In no-slip walls the velocity relative to the motion of
+/// the wall goes on straight through the surface. Where the neighbours do
+/// not span the space (drops, the rim of the liquid) it fades to zero, and
+/// with it the force of [`momentum`] to that along the pairs.
+#[inline(always)]
+pub fn strain<R: PairReal, const LANED: bool>(
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+) -> [[R; 4]; 2] {
+    let (xi, vi) = (s.x[i], s.v[i]);
+    let row = s.row(i);
+    let mut a = over_liquid::<R, 15, LANED, false>(i, s, row, p.support2, |d, dv, _, volume, _| {
+        let (_, _, _, gw) = factors(p, d, volume);
+        moments(d, dv, gw)
+    });
+    for k in row.liquid..row.all {
+        let (j, c) = unpack(s.list[row.first + k * row.step]);
+        let xj = s.wx[j];
+        let (d, r2) = pair(xi, xj, s.shift::<LANED>(c));
+        if r2 >= p.support2 {
+            continue;
+        }
+        let (_, _, _, gw) = factors(p, d, xj[3]);
+        let (vj, n, w) = (s.wv[j], s.wn[j], s.ws[j]);
+        // the motion of the wall as a solid body, from the wall particle to i
+        let u = [
+            w[1] * d[2] - w[2] * d[1],
+            w[2] * d[0] - w[0] * d[2],
+            w[0] * d[1] - w[1] * d[0],
+        ];
+        let rel: [R; 3] = core::array::from_fn(|m| vi[m] - vj[m] - u[m]);
+        let f = stretch(p, d, n);
+        let through = dot(rel, [n[0], n[1], n[2]]);
+        let dv = core::array::from_fn(|m| {
+            u[m] + f * if p.no_slip != 0 {
+                rel[m]
+            } else {
+                through * n[m]
+            }
+        });
+        let b = moments(d, dv, gw);
+        for m in 0..15 {
+            a[m] += b[m];
+        }
+    }
+    let [xx, yy, mut zz, xy, yz, zx, ..] = a;
+    zz += p.flat;
+    let (cx, cy, cz) = (yy * zz - yz * yz, yz * zx - xy * zz, xy * yz - yy * zx);
+    let det = xx * cx + xy * cy + zx * cz;
+    // half a space of neighbours: 0.5, a quarter: 0.25
+    let share = ((det - R::from_f64(0.2)) * R::from_f64(5.0))
+        .max_of(R::ZERO)
+        .min_of(R::ONE);
+    if share == R::ZERO {
+        return [[R::ZERO; 4]; 2];
+    }
+    let f = share / det;
+    let b = [
+        [cx, cy, cz],
+        [cy, xx * zz - zx * zx, xy * zx - xx * yz],
+        [cz, xy * zx - xx * yz, xx * yy - xy * xy],
+    ];
+    // row m of the inverse times column n of the sum
+    let g = |m: usize, n: usize| b[m][0] * a[6 + n] + b[m][1] * a[9 + n] + b[m][2] * a[12 + n];
+    let half = R::from_f64(0.5);
+    let mean = |m: usize, n: usize| f * half * (g(m, n) + g(n, m));
+    [
+        [f * g(0, 0), f * g(1, 1), f * g(2, 2), mean(0, 1)],
+        [mean(1, 2), mean(2, 0), R::ZERO, R::ZERO],
+    ]
 }
 
 /// The sums of [`density`].
@@ -533,7 +725,7 @@ pub fn density<R: PairReal, const RIEMANN: bool, const SHIFT: bool, const LANED:
     let (xi, vi) = (s.x[i], s.v[i]);
     let row = s.row(i);
     let [mut div, diff, mut div_r, d0, d1, d2] =
-        over_liquid::<R, 6, LANED>(i, s, row, p.support2, |d, dv, pj, volume| {
+        over_liquid::<R, 6, LANED, false>(i, s, row, p.support2, |d, dv, pj, volume, _| {
             liquid_density::<R, RIEMANN, SHIFT>(p, xi[3], d, dv, pj, volume)
         });
     let mut drift = [d0, d1, d2];
@@ -604,6 +796,76 @@ mod tests {
         }
     }
 
+    /// The rate of strain is exact for a linear velocity, with particles
+    /// anywhere, and zero for a lone particle.
+    #[test]
+    fn strain_of_a_linear_velocity() {
+        const N: usize = 40;
+        let a = [[0.3, -1.2, 0.7], [2.1, 0.4, -0.6], [1.5, 0.9, -0.8]];
+        let mut x = [[0.0; 4]; N];
+        let mut v = [[0.0; 4]; N];
+        let mut s = 0.37_f64;
+        for i in 0..N {
+            for q in x[i].iter_mut().take(3) {
+                s = (s * 997.13 + 0.217) % 1.0;
+                *q = if i == 0 { 0.0 } else { 1.2 * s - 0.6 };
+            }
+            for m in 0..3 {
+                v[i][m] = 5.0 + (0..3).map(|n| a[m][n] * x[i][n]).sum::<f64>();
+            }
+            v[i][3] = 0.3;
+        }
+        let p = Params {
+            inv_support: 0.8,
+            support2: 1.0 / 0.64,
+            grad: 5.0,
+            rho0: 1.0,
+            c0: 10.0,
+            shear: 0.4,
+            g: [0.0; 3],
+            limiter: 3.0,
+            delta: 0.1,
+            alpha: 0.02,
+            half_spacing: 0.1,
+            surface: 2.0,
+            inv_w_spacing: 1.3,
+            no_slip: 1,
+            viscosity2: 0.08,
+            flat: 0.0,
+        };
+        let list: [u32; N - 1] = core::array::from_fn(|j| pack(j as u32 + 1, 13));
+        for n in [N as u32 - 1, 1] {
+            let ptr = [0, n, n];
+            let view = View {
+                x: &x,
+                v: &v,
+                wx: &[],
+                wv: &[],
+                wn: &[],
+                wa: &[],
+                ws: &[],
+                strain: &[],
+                ptr: &ptr,
+                list: &list,
+                shift: &[[0.0; 4]; 27],
+                size: 0.0,
+                stride: 0,
+            };
+            let on = f64::from(u8::from(n > 1));
+            let of = |m: usize, n: usize| on * 0.5 * (a[m][n] + a[n][m]);
+            let s = [
+                strain::<f64, false>(0, &p, &view),
+                strain::<f64, true>(0, &p, &view),
+            ];
+            for s in s {
+                let exact = [of(0, 0), of(1, 1), of(2, 2), of(0, 1), of(1, 2), of(2, 0)];
+                for (m, e) in exact.into_iter().enumerate() {
+                    assert!((s[m / 4][m % 4] - e).abs() < 1e-11, "{m} {s:?} {exact:?}");
+                }
+            }
+        }
+    }
+
     /// The vector form of the sums gives the plain sums to rounding.
     #[test]
     fn lanes_agree_with_the_plain_loop() {
@@ -634,6 +896,8 @@ mod tests {
             surface: 2.0,
             inv_w_spacing: 1.3,
             no_slip: 0,
+            viscosity2: 0.1,
+            flat: 0.0,
         };
         let list: [u32; N - 1] = core::array::from_fn(|j| pack(j as u32 + 1, 13));
         let ptr = [0, N as u32 - 1, N as u32 - 1];
@@ -644,6 +908,8 @@ mod tests {
             wv: &[],
             wn: &[],
             wa: &[],
+            ws: &[],
+            strain: &[],
             ptr: &ptr,
             list: &list,
             shift: &[[0.0; 4]; 27],
@@ -652,8 +918,8 @@ mod tests {
         };
         let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-11 * (1.0 + a.abs()), "{a} {b}");
         let d = [0.1, 0.2, -0.3];
-        let a = momentum::<f64, true, false>(0, &p, &view, 1.2, false, d, |_, _| {});
-        let b = momentum::<f64, true, true>(0, &p, &view, 1.2, false, d, |_, _| {});
+        let a = momentum::<f64, true, false, false>(0, &p, &view, 1.2, false, d, |_, _| {});
+        let b = momentum::<f64, true, true, false>(0, &p, &view, 1.2, false, d, |_, _| {});
         (0..3).for_each(|m| close(a[m], b[m]));
         assert!(a[0] != 0.0);
         let a = density::<f64, false, true, false>(0, &p, &view, 1.2);

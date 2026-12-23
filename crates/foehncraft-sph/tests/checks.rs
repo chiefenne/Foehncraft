@@ -1,5 +1,5 @@
 use foehncraft_sph::Error;
-use foehncraft_sph::case::{Backend, Case, Precision, StabilisationSpec};
+use foehncraft_sph::case::{Backend, Case, Precision, StabilisationSpec, WallSpec};
 use foehncraft_sph::fill;
 use foehncraft_sph::solve::{Frame, Monitor, Observer, Summary, run};
 use std::path::Path;
@@ -102,9 +102,9 @@ fn rotating_cylinders_torque_and_profile() {
     }
     let rms = (square / f.liquid as f64).sqrt();
     println!("torque outer {outer:.3} inner {inner:.3}, velocity {rms:.4}");
-    assert!((outer - 1.0).abs() < 0.12, "{outer}");
-    assert!((inner - 1.0).abs() < 0.15, "{inner}");
-    assert!(rms < 0.05, "{rms}");
+    assert!((outer - 1.0).abs() < 0.05, "{outer}");
+    assert!((inner - 1.0).abs() < 0.05, "{inner}");
+    assert!(rms < 0.005, "{rms}");
 }
 
 /// The front of a collapsing water column (n² = 2) against Martin & Moyce
@@ -190,7 +190,8 @@ fn results_do_not_depend_on_the_threads() {
 /// The GPU kernels, run on the CPU threads, give the run of the CPU solver:
 /// the same order of the particles after many lists and the same numbers to
 /// rounding. The drum has walls that turn and are sorted again, the 3D case
-/// lists in three dimensions, the water column the other stabilisation.
+/// lists and a viscous stress in three dimensions, the water column the
+/// other stabilisation.
 #[test]
 fn gpu_kernels_agree_with_the_cpu_solver() {
     for (file, end, spacing) in [
@@ -202,6 +203,10 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
         c.time.end = end;
         if let Some(dx) = spacing {
             c.sph.spacing = dx;
+        }
+        if file.starts_with("column") {
+            c.sph.walls = WallSpec::NoSlip;
+            c.fluid.viscosity = 1.0;
         }
         if file.starts_with("water") {
             c.sph.stabilisation = StabilisationSpec::Delta;

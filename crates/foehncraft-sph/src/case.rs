@@ -49,9 +49,10 @@ pub struct Sph {
     pub dimension: usize,
     /// Spacing of the particles Δx (m).
     pub spacing: f64,
-    /// Smoothing length over the spacing, h/Δx; the kernel ends at 2h.
-    #[serde(default = "smoothing")]
-    pub smoothing: f64,
+    /// Smoothing length over the spacing, h/Δx (default 1.45 in 2D, 1.3 in 3D);
+    /// the kernel ends at 2h.
+    #[serde(default)]
+    pub smoothing: Option<f64>,
     /// `riemann` or `delta`.
     #[serde(default)]
     pub stabilisation: StabilisationSpec,
@@ -88,14 +89,33 @@ pub struct Sph {
     /// `slip` or `no-slip` walls.
     #[serde(default)]
     pub walls: WallSpec,
+    /// The viscous force: `stress` (default with no-slip walls) or `pairs`
+    /// (default with slip walls).
+    #[serde(default)]
+    pub viscous: Option<ViscousSpec>,
     /// Gravity (m/s²).
     #[serde(default)]
     pub gravity: [f64; 3],
 }
 
-fn smoothing() -> f64 {
-    1.3
+impl Sph {
+    /// h/Δx: 1.45 in two dimensions, where narrower kernels let the
+    /// particles line up in rows, which brakes a shear flow and lets the
+    /// pressure of a closed gap creep up; 1.3 in three, for speed.
+    pub fn smoothing(&self) -> f64 {
+        self.smoothing
+            .unwrap_or(if self.dimension == 2 { 1.45 } else { 1.3 })
+    }
+
+    /// The viscous force: from the stress where the friction at walls counts.
+    pub fn viscous(&self) -> ViscousSpec {
+        self.viscous.unwrap_or(match self.walls {
+            WallSpec::NoSlip => ViscousSpec::Stress,
+            WallSpec::Slip => ViscousSpec::Pairs,
+        })
+    }
 }
+
 fn delta() -> f64 {
     0.1
 }
@@ -151,6 +171,17 @@ pub enum WallSpec {
     Slip,
     /// The liquid moves with the wall.
     NoSlip,
+}
+
+/// The viscous force.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ViscousSpec {
+    /// The stress from corrected velocity gradients, a pass over the pairs
+    /// more: right torques and drags.
+    Stress,
+    /// Along the pairs: faster, for water that splashes.
+    Pairs,
 }
 
 /// `[fluid]`: the liquid.
@@ -348,7 +379,7 @@ impl Case {
         if !pos(s.spacing) {
             return bad("`sph.spacing` must be positive");
         }
-        if !(1.0..=2.0).contains(&s.smoothing) {
+        if !(1.0..=2.0).contains(&s.smoothing()) {
             return bad("`sph.smoothing` must lie between 1 and 2");
         }
         if !not_neg(s.delta) || !not_neg(s.alpha) || !not_neg(s.limiter) {
