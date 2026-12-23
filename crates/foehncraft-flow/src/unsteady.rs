@@ -3749,7 +3749,7 @@ fn run_one<F: FnMut(&str)>(
         let mut kept_state: Option<crate::simplec::State> = None;
         let bal = {
             let sol = out_sol!();
-            let mut r = crate::hostloop::run(fl.dev.as_ref(), || {
+            let mut r = crate::hostloop::run(fl.dev.as_ref(), fl.disc.n_faces, || {
                 balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth)
             });
             crate::moisture::book_mass(&mut r, &fl);

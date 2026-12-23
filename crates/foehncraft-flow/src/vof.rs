@@ -1030,7 +1030,7 @@ impl Vof {
     fn phase_volume(&self, dev: &dyn FlowDevice, a: &[f64]) -> f64 {
         let v = &self.volume;
         let n = a.len().min(v.len());
-        let [s] = hostloop::run(dev, || hostloop::accumulate(n, |c| [a[c] * v[c]]));
+        let [s] = hostloop::run(dev, n, || hostloop::accumulate(n, |c| [a[c] * v[c]]));
         (self.comm.as_ref()).map_or_else(|| s.value(), |c| c.sum_exact(&s))
     }
 
@@ -1053,8 +1053,8 @@ impl Vof {
     /// ρ and μ from α per cell and per face (host).
     fn mix(&mut self, dev: &dyn FlowDevice, a: &[f64], af: &[f64]) {
         let [r1, r2] = self.rho;
-        self.rho_cell = hostloop::map(dev, a.len(), |c| a[c] * r1 + (1.0 - a[c]) * r2);
-        self.rho_face = hostloop::map(dev, af.len(), |f| af[f] * r1 + (1.0 - af[f]) * r2);
+        self.rho_cell = hostloop::map_light(dev, a.len(), |c| a[c] * r1 + (1.0 - a[c]) * r2);
+        self.rho_face = hostloop::map_light(dev, af.len(), |f| af[f] * r1 + (1.0 - af[f]) * r2);
         self.alpha_host = a.to_vec();
         self.alpha_face = af.to_vec();
     }
@@ -1062,7 +1062,7 @@ impl Vof {
     /// μ per face of the last mix.
     pub fn mu_face(&self, dev: &dyn FlowDevice, af: &[f64]) -> Vec<f64> {
         let [m1, m2] = self.mu;
-        hostloop::map(dev, af.len(), |f| af[f] * m1 + (1.0 - af[f]) * m2)
+        hostloop::map_light(dev, af.len(), |f| af[f] * m1 + (1.0 - af[f]) * m2)
     }
 
     /// Advances α over a step `dt` with the volume fluxes of the current
@@ -1408,7 +1408,7 @@ impl Vof {
     /// advection.
     pub fn upload_faces(&mut self, dev: &mut dyn FlowDevice, mass_flux: Option<Buf>) -> Result<()> {
         let rho = &self.rho_face;
-        let inv = hostloop::map(dev, rho.len(), |f| 1.0 / rho[f]);
+        let inv = hostloop::map_light(dev, rho.len(), |f| 1.0 / rho[f]);
         dev.upload(self.inv_rho_f, &inv)?;
         dev.copy(dev.material_bufs().rho_face, self.rho_f)?;
         if let Some(m) = mass_flux {

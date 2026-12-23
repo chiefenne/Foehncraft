@@ -5032,7 +5032,7 @@ impl Flow {
                 halo_of_force(dev, b, nc, bc)
             })?
         } else {
-            hostloop::run(self.dev.as_ref(), || {
+            hostloop::run(self.dev.as_ref(), self.disc.n_faces, || {
                 force.arrays_with(&[], Some(&rho), Some(&extra))
             })
         };
@@ -5043,7 +5043,7 @@ impl Flow {
         let vol = &self.disc.cell_volume[..nc];
         let dev = self.dev.as_ref();
         let body: [Vec<f64>; 3] =
-            std::array::from_fn(|i| hostloop::map(dev, nc, |c| a.source[i][c] / vol[c]));
+            std::array::from_fn(|i| hostloop::map_light(dev, nc, |c| a.source[i][c] / vol[c]));
         // the D-weighted Rhie–Chow flux: the plain offsets with B_P
         self.dev.set_body_force(&body)?;
         self.dev.set_balanced_force(&a.offset, &a.pb)?;
@@ -5142,7 +5142,7 @@ impl Flow {
             v.phase_rows(self.dev.as_mut(), t, n, dt)?;
         }
         let after = &v.rho_face;
-        let ratio = hostloop::map(self.dev.as_ref(), after.len(), |f| before[f] / after[f]);
+        let ratio = hostloop::map_light(self.dev.as_ref(), after.len(), |f| before[f] / after[f]);
         let r = v.ratio_buf();
         self.dev.upload(r, &ratio)?;
         self.apply_vof(true, true)?;

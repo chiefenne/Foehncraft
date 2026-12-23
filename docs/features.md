@@ -829,8 +829,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   ([gallery 434](gallery/benchmarks.md#gpu-g1a)).
   Host work on all threads: the energy balance of a transient step and
   the forces of gravity and surface tension of a VOF step ran on one
-  thread and now use all, with the same bits for any number of threads; a
-  VOF step copies 15 to 28 % less. Not yet timed on a GPU
+  thread and now use all on large meshes, with the same bits for any number
+  of threads; a VOF step copies 15 to 28 % less. RTX 2080: a dam break of
+  356,400 cells takes 17 % less time per step, 5.6x the CPU
   ([gallery 493](gallery/benchmarks.md#host-work-threads)).
   All-speed terms on the device (GPU plan G1b): the rows of the pressure
   matrix, the compressibility fluxes, the supersonic outflow faces, the

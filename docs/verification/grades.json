@@ -1974,7 +1974,7 @@
     "gaps written"
    ],
    "gaps": [
-    "ten models (SST channel, periodic heat transfer, IF97, swirl wedge, five two-fluid cases, fog) are unconverged or chaotic in the shortened sweep runs: their CPU = GPU check passes against five times a one-bit-off CPU noise floor, not against the rounding limit; RTX 2080 run 2026-12-20 before that gate: 103 of 113 steps passed, the 10 failures within 0.2 to 2.5 times the noise floor",
+    "five models (SST channel, periodic heat transfer, IF97, swirl wedge, fog; until #492 five two-fluid cases as well) are unconverged or chaotic in the shortened sweep runs: their CPU = GPU check passes against five times a one-bit-off CPU noise floor, not against the rounding limit; RTX 2080 run 2026-12-20 before that gate: 103 of 113 steps passed, the 10 failures within 0.2 to 2.5 times the noise floor",
     "a GPU run of the noise-floor gate itself is still to come",
     "HIP (AMD) sweep never run: no hardware",
     "G1a (device gather, one state copy per step, #434) checked on the CPU only (copies counted, fields bitwise as before); no GPU timing of it yet",

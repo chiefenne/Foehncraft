@@ -448,7 +448,7 @@ What is open, and said plainly:
 - **The volume account of the venturi.** There the outer iterations stay at their cap of 10 (continuity residual 3e-3 to 9e-3, the slot converges in about 6), and the account of single steps reaches 5e-6 although it closes to 1e-11 on most: the 20 ms run ends with status 2 because its last step's 4.9e-6 is above the run's 1e-6. The check tool reports it as open (CV2b).
 - **The venturi is a wedge.** The re-entrant jet and the shedding of the sheet are three-dimensional; the mean over 10 to 20 ms holds about one cycle of the sheet. σ = 0.40 (the bubbly shock) is set up (`--set boundary.outlet.pressure=39808.0 ...`, data in the same file) but not run. *(CV2b: run to 20 ms, [407n](#two-fluid-cavitation-cryogen).)*
 - **Rouse–McNown (V4), NACA 66 (V7) and Hord's cryogenic ogive (V13) move to CV2b**: the Rouse–McNown pressures are published in figures only (to be digitised), and Hord's cases need the properties of liquid nitrogen and hydrogen (water only, IAPWS-IF97).
-- Transient BDF1, one process; the GPU entries of the new kernels are built but were never run on a GPU.
+- Transient BDF1, one process. On an RTX 2080 the first 40 steps agree with the CPU to 5e-12 of the range and run 4.7 times as fast ([493](benchmarks.md#host-work-threads)); the whole run was done on the CPU only.
 
 ```sh
 python3 tools/check/two_fluid_cavitation.py --long      # every check above, one line per step
