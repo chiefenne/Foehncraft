@@ -14,7 +14,8 @@
 #               cancels the older run (squash merges: the newer commit
 #               contains it).
 #   full        the nightly schedule, workflow_dispatch and pull requests
-#               with the label `full-ci`: the shipped `release` profile,
+#               with the label `full-ci`: the shipped `release` profile
+#               for the cases (test programs: `ci`, see the test job),
 #               every job on every platform, the long cases, and (nightly,
 #               manual) the tests marked slow.
 # Why: GitHub Free runs 20 jobs and only 5 macOS jobs at once per account;
@@ -247,15 +248,19 @@ jobs:
           - os: windows-latest
             part: 3
     env:
-      BUILD_PROFILE: ${{ needs.plan.outputs.profile }}
+      # `ci` in every tier: with one codegen unit (`release`) the test
+      # programs of foehncraft-flow need 6 to 10 GB each to compile, and the
+      # 16 GB Linux runners were lost (nightlies up to 12-22). Results are
+      # bitwise equal; the case jobs run the shipped `release` build.
+      BUILD_PROFILE: ci
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          # build-ci is written by warm-ci-cache on main, build-release here
-          shared-key: build-${{ needs.plan.outputs.profile }}
-          save-if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.profile == 'release' && matrix.part == 1 }}
+          # written by warm-ci-cache on main
+          shared-key: build-ci
+          save-if: false
       # the Linux runners lost their process while compiling the test
       # binaries (memory, 12-11 and 12-12): a swap file keeps the peak
       # within reach of the disk instead of killing the job
@@ -335,13 +340,14 @@ jobs:
     if: needs.plan.outputs.code == 'true' && needs.plan.outputs.gate == 'true'
     runs-on: ubuntu-latest
     env:
-      BUILD_PROFILE: ${{ needs.plan.outputs.profile }}
+      # `ci` in every tier, like the test job (memory)
+      BUILD_PROFILE: ci
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: build-${{ needs.plan.outputs.profile }}
+          shared-key: build-ci
           save-if: false
       - uses: taiki-e/install-action@v2
         with:
@@ -374,9 +380,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          # the dependencies of the test job's cache (same profile, same OS)
+          # build-ci is written by warm-ci-cache on main, build-release here,
+          # by one set per platform
           shared-key: build-${{ needs.plan.outputs.profile }}
-          save-if: false
+          save-if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.full == 'true' && (matrix.set == 'long-1' || matrix.set == 'quick') }}
       - run: cargo build --locked --profile "$BUILD_PROFILE" -p foehncraft-cli
       - uses: actions/setup-python@v5
         with:

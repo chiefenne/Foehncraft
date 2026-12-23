@@ -42,7 +42,7 @@ python3 -m tools.check.ci_cases --check                               # every fl
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy --workspace --all-targets --features foehncraft-cuda/cuda,foehncraft-cli/cuda -- -D warnings
 python3 -m tools.check.backend                          # D60: CUDA only in crates/foehncraft-cuda and gpu/
-cargo test --workspace --profile ci                     # what a pull request runs (--release nightly)
+cargo test --workspace --profile ci                     # what CI runs in every tier
 cargo test -p foehncraft-mesh --no-default-features      # without HDF5 and METIS
 cargo test -p foehncraft-fv --no-default-features
 python3 gpu/ptx-kernels/build.py && python3 -m tools.check.kernels     # PTX, and R10: no atomics, no f32, no FMA
@@ -77,11 +77,17 @@ only 5 macOS jobs at once per account):
   fix forward at once if macOS or Windows fail.
 - **Full tier**: every night at 02:07 Vienna time (01:07 UTC), a pull
   request with the label `full-ci`, or by hand (Actions, CI, *Run
-  workflow*): the `release` profile, every job on every platform, debug
+  workflow*): every job on every platform, the cases with the shipped
+  `release` profile and the test programs with `ci` (in `release` they need
+  up to 10 GB each to compile, too much for the 16 GB runners), debug
   tests, the long cases, and in nightly and manual runs also the tests
   marked slow (`--ignored`).
 
-The check "CI OK" sums up all jobs.
+The check "CI OK" sums up all jobs. When GitHub has no free macOS machine it
+gives a job up after 20 to 40 minutes; the job counts as cancelled and "CI
+OK" turns red. `.github/workflows/retry-missing-runners.yml` then starts such
+jobs again, at most five times
+(from the second time on after a pause of 30 minutes), and only when no other job failed.
 
 The test job runs the tests with [cargo-nextest](https://nexte.st), in two
 halves per platform side by side (`--partition count:1/2` and `2/2`): the
