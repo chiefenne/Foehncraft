@@ -13,10 +13,12 @@
 use crate::case::{Backend, Case, Precision, StabilisationSpec, ViscousSpec, WallSpec};
 use crate::fill::{self, Kernel, Quality, Start};
 use crate::grid::Grid;
+use crate::restart::{Checkpoint, Head};
 use crate::shape::norm;
 use crate::{Error, codes};
 use foehncraft_core::Real;
 use foehncraft_kernels::sph::{self, PairReal, Params, View};
+use foehncraft_kernels::sph_step::{ALONE, SURFACE};
 use rayon::prelude::*;
 use serde::Serialize;
 use std::time::Instant;
@@ -171,6 +173,14 @@ pub(crate) struct Liquid {
     pub(crate) cell: Vec<u32>,
     /// First particle of every cell.
     pub(crate) start: Vec<u32>,
+}
+
+impl Liquid {
+    /// The marks of the particles as the GPU kernels keep them.
+    pub(crate) fn flags(&self) -> Vec<u32> {
+        let of = |(s, a): (&bool, &bool)| u32::from(*s) * SURFACE | u32::from(*a) * ALONE;
+        self.surface.iter().zip(&self.alone).map(of).collect()
+    }
 }
 
 /// The walls: the particles at rest and as they stand.
@@ -457,8 +467,8 @@ fn force<R: PairReal>(
 }
 
 impl<R: PairReal> Solver<R> {
-    /// The solver at the start of a case.
-    pub fn new(c: &Case, start: Start) -> Result<Self, Error> {
+    /// The solver at the start of a case, or where `from` stopped.
+    pub fn new(c: &Case, start: Start, from: Option<Checkpoint>) -> Result<Self, Error> {
         let s = &c.sph;
         let kernel = start.kernel;
         let n = start.x.len();
@@ -573,6 +583,7 @@ impl<R: PairReal> Solver<R> {
                 depth: start.walls.iter().map(|w| w.depth).collect(),
                 wall: start.walls.iter().map(|w| w.wall).collect(),
                 x: start.walls.iter().map(|w| w.x).collect(),
+                centre: vec![[0.0; 3]; start.walls.len()],
                 ..Default::default()
             },
             motions,
@@ -618,12 +629,135 @@ impl<R: PairReal> Solver<R> {
         out.offsets();
         out.velocities();
         out.density_pass();
+        if let Some(k) = from {
+            out.resume(k)?;
+        }
         Ok(out)
+    }
+
+    /// Goes to the state of a restart file: first back to its last lists,
+    /// which are built again, then on to its time.
+    fn resume(&mut self, k: Checkpoint) -> Result<(), Error> {
+        let h = &k.head;
+        for (what, a, b) in [
+            ("dimension", h.dimension as f64, self.dim as f64),
+            ("spacing", h.spacing, self.limits.spacing),
+            ("smoothing length", h.smoothing_length, self.kernel.h),
+            ("density", h.density, self.rho0),
+            ("speed of sound", h.sound_speed, self.c0),
+            (
+                "number of walls",
+                h.walls.len() as f64,
+                self.motions.len() as f64,
+            ),
+            (
+                "number of wall particles",
+                h.wall_particles as f64,
+                self.walls.x0.len() as f64,
+            ),
+        ] {
+            if a.to_bits() != b.to_bits() {
+                return Err(Error::new(
+                    codes::RESTART,
+                    format!("the restart file has the {what} {a}, the case {b}"),
+                ));
+            }
+        }
+        let n = k.x.len();
+        if n == 0 || k.wall.iter().any(|w| *w as usize >= self.motions.len()) {
+            return Err(Error::new(
+                codes::RESTART,
+                "the restart file has no particles, or a wall particle without a wall",
+            ));
+        }
+        let is = |bit: u32| k.flags.iter().map(|f| f & bit != 0).collect();
+        self.liquid = Liquid {
+            x: k.listed,
+            v: k.v,
+            drift: k.drift,
+            rate: k.rate,
+            surface: is(SURFACE),
+            alone: is(ALONE),
+            id: k.id,
+            centre: Vec::new(),
+            cell: Vec::new(),
+            start: Vec::new(),
+            rho: k.rho,
+        };
+        self.walls = Walls {
+            x: k.wall_x.clone(),
+            centre: vec![[0.0; 3]; k.wall_x.len()],
+            x0: k.wall_x,
+            n0: k.wall_n,
+            depth: k.wall_depth,
+            wall: k.wall,
+            ..Default::default()
+        };
+        self.time = h.listed_at;
+        self.stale = true;
+        self.rebuild();
+        if self.liquid.x.len() != n {
+            return Err(Error::new(
+                codes::RESTART,
+                "particles of the restart file lie outside of the domain of the case",
+            ));
+        }
+        self.liquid.x = k.x;
+        self.time = h.time;
+        self.step = h.step;
+        self.lost = h.lost;
+        self.built = h.lists;
+        [
+            self.limits.max_speed,
+            self.limits.max_accel,
+            self.limits.max_drift,
+        ] = h.largest;
+        if self.motions.iter().any(Motion::moves) {
+            self.place_walls();
+        }
+        self.offsets();
+        self.velocities();
+        Ok(())
+    }
+
+    /// The offsets of the last lists from the cell centres.
+    pub(crate) fn listed_offsets(&self) -> Vec<[R; 4]> {
+        let c = &self.liquid.centre;
+        (0..c.len())
+            .map(|i| {
+                let d = |m: usize| R::from_f64(self.listed[i][m] - c[i][m]);
+                [d(0), d(1), d(2), R::ZERO]
+            })
+            .collect()
+    }
+
+    /// The numbers of a restart file.
+    fn head(&self) -> Head {
+        let l = &self.limits;
+        Head {
+            step: self.step,
+            time: self.time,
+            listed_at: self.listed_at,
+            lost: self.lost,
+            lists: self.built,
+            largest: [l.max_speed, l.max_accel, l.max_drift],
+            sound_speed: self.c0,
+            density: self.rho0,
+            dimension: self.dim,
+            spacing: l.spacing,
+            smoothing_length: l.h,
+            walls: vec![String::new(); self.motions.len()],
+            particles: self.liquid.x.len(),
+            wall_particles: self.walls.x0.len(),
+        }
     }
 
     /// Sorts the particles into their cells and builds the lists.
     fn rebuild(&mut self) {
         let t0 = Instant::now();
+        if self.stale {
+            self.place_walls();
+        }
         let grid = &self.grid;
         // the liquid: out of the grid is lost
         let l = &mut self.liquid;
@@ -989,18 +1123,24 @@ impl<R: PairReal> Solver<R> {
         self.seconds.pairs += t0.elapsed().as_secs_f64();
     }
 
+    /// The largest way of a particle since the last lists.
+    pub(crate) fn gone(&self) -> f64 {
+        let x = &self.liquid.x;
+        largest(x.len(), |i| {
+            let (a, b) = (x[i], self.listed[i]);
+            let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+            dot(d, d)
+        })
+        .sqrt()
+    }
+
     /// One time step.
     pub fn advance(&mut self) -> Result<f64, Error> {
         let dt = self.limits.time_step();
         let way = self.limits.way(dt);
-        let l = &self.liquid;
-        let gone = largest(l.x.len(), |i| {
-            let (a, b) = (l.x[i], self.listed[i]);
-            let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-            dot(d, d)
-        })
-        .sqrt();
-        let gone = gone.max(self.limits.wall_speed * (self.time - self.listed_at));
+        let gone = self
+            .gone()
+            .max(self.limits.wall_speed * (self.time - self.listed_at));
         if gone + way > 0.5 * SKIN * self.kernel.h {
             self.stale = self.motions.iter().any(Motion::moves);
             self.rebuild();
@@ -1219,6 +1359,8 @@ pub trait Stepper {
     fn at(&self) -> (usize, f64);
     /// The numbers of the run so far.
     fn numbers(&mut self) -> Result<Numbers, Error>;
+    /// The state for a restart file; the names of the walls are left out.
+    fn checkpoint(&mut self) -> Result<Checkpoint, Error>;
 }
 
 /// What a solver knows of its run.
@@ -1269,6 +1411,25 @@ impl<R: PairReal> Stepper for Solver<R> {
             device: "CPU threads".into(),
         })
     }
+
+    fn checkpoint(&mut self) -> Result<Checkpoint, Error> {
+        let (l, w) = (&self.liquid, &self.walls);
+        Ok(Checkpoint {
+            head: self.head(),
+            x: l.x.clone(),
+            listed: self.listed.clone(),
+            v: l.v.clone(),
+            drift: l.drift.clone(),
+            rho: l.rho.clone(),
+            rate: l.rate.clone(),
+            flags: l.flags(),
+            id: l.id.clone(),
+            wall_x: w.x0.clone(),
+            wall_n: w.n0.clone(),
+            wall_depth: w.depth.clone(),
+            wall: w.wall.clone(),
+        })
+    }
 }
 
 /// What a run hands to its caller while it goes on.
@@ -1277,6 +1438,11 @@ pub trait Observer {
     fn monitor(&mut self, m: &Monitor) -> Result<(), Error>;
     /// The particles.
     fn frame(&mut self, f: &Frame) -> Result<(), Error>;
+    /// The state for a restart file, every `output.restart_every` and at the
+    /// end.
+    fn checkpoint(&mut self, _: &Checkpoint) -> Result<(), Error> {
+        Ok(())
+    }
     /// Whether to end the run after this step.
     fn stop(&mut self) -> bool {
         false
@@ -1285,13 +1451,34 @@ pub trait Observer {
 
 /// Runs a case.
 pub fn run(c: &Case, o: &mut dyn Observer) -> Result<Summary, Error> {
+    resume(c, None, o)
+}
+
+/// Runs a case on from a restart file; the end, the outputs, the backend and
+/// the viscosity may be others than before. With the same ones the run has
+/// the bits of a run that did not stop.
+pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Result<Summary, Error> {
+    let names: Vec<String> = c.wall.iter().map(|w| w.name.clone()).collect();
+    if let Some(k) = &from
+        && k.head.walls != names
+    {
+        return Err(Error::new(
+            codes::RESTART,
+            format!(
+                "the restart file has the walls {}, the case {}",
+                k.head.walls.join(", "),
+                names.join(", ")
+            ),
+        ));
+    }
+    let new = from.is_none();
     let t0 = Instant::now();
     let start = fill::start(c)?;
     let (n, nw, quality) = (start.x.len(), start.walls.len(), start.quality);
     let mut s: Box<dyn Stepper> = match (c.run.backend, c.sph.precision) {
-        (Backend::Cpu, Precision::F64) => Box::new(Solver::<f64>::new(c, start)?),
-        (Backend::Cpu, Precision::F32) => Box::new(Solver::<f32>::new(c, start)?),
-        _ => crate::device::create(c, start)?,
+        (Backend::Cpu, Precision::F64) => Box::new(Solver::<f64>::new(c, start, from)?),
+        (Backend::Cpu, Precision::F32) => Box::new(Solver::<f32>::new(c, start, from)?),
+        _ => crate::device::create(c, start, from)?,
     };
     let first = t0.elapsed().as_secs_f64();
     let before = s.numbers()?.seconds;
@@ -1302,12 +1489,31 @@ pub fn run(c: &Case, o: &mut dyn Observer) -> Result<Summary, Error> {
         end / 100.0
     };
     let files = c.output.particles_every;
-    let (mut rows, mut frames) = (1.0, 1.0);
+    let saves = c.output.restart_every;
+    let save = |s: &mut dyn Stepper, o: &mut dyn Observer| {
+        let mut k = s.checkpoint()?;
+        k.head.walls.clone_from(&names);
+        o.checkpoint(&k)
+    };
     let mut work = 0.0;
-    o.monitor(&s.monitor(0.0)?)?;
-    o.frame(&s.frame(c.output.walls)?)?;
-    let mut written = 0;
-    let (mut step, mut time) = (0, 0.0);
+    let (mut step, mut time) = s.at();
+    let first_step = step;
+    // the next time of an output every `t`
+    let next = |time: f64, t: f64| {
+        if t > 0.0 {
+            (time / t).floor() + 1.0
+        } else {
+            0.0
+        }
+    };
+    let (mut rows, mut frames, mut files_due) =
+        (next(time, every), next(time, files), next(time, saves));
+    if new {
+        o.monitor(&s.monitor(0.0)?)?;
+        o.frame(&s.frame(c.output.walls)?)?;
+    }
+    let mut written = step;
+    let mut saved = step;
     while time < end {
         let t1 = Instant::now();
         let dt = s.advance()?;
@@ -1317,12 +1523,17 @@ pub fn run(c: &Case, o: &mut dyn Observer) -> Result<Summary, Error> {
         // not depend on the output
         if time >= rows * every || time >= end {
             o.monitor(&s.monitor(dt)?)?;
-            rows = (time / every).floor() + 1.0;
+            rows = next(time, every);
         }
         if files > 0.0 && time >= frames * files {
             o.frame(&s.frame(c.output.walls)?)?;
             written = step;
-            frames = (time / files).floor() + 1.0;
+            frames = next(time, files);
+        }
+        if saves > 0.0 && time >= files_due * saves {
+            save(&mut *s, o)?;
+            saved = step;
+            files_due = next(time, saves);
         }
         if s.is_empty() {
             return Err(Error::new(
@@ -1336,6 +1547,9 @@ pub fn run(c: &Case, o: &mut dyn Observer) -> Result<Summary, Error> {
     }
     if written != step {
         o.frame(&s.frame(c.output.walls)?)?;
+    }
+    if saved != step {
+        save(&mut *s, o)?;
     }
     let k = s.numbers()?;
     Ok(Summary {
@@ -1355,6 +1569,6 @@ pub fn run(c: &Case, o: &mut dyn Observer) -> Result<Summary, Error> {
             pairs: k.seconds.pairs - before.pairs,
             update: k.seconds.update - before.update,
         },
-        particle_steps_per_second: step as f64 / work.max(1e-300),
+        particle_steps_per_second: (step - first_step) as f64 / work.max(1e-300),
     })
 }
