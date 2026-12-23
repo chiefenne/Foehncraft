@@ -107,6 +107,7 @@
 
 use crate::device::{Buf, Buf3, FlowDevice, VofBufs, VofOp};
 use crate::diag::{self, Diagnostic};
+use crate::hostloop;
 use anyhow::{Context, Result};
 use foehncraft_core::exact::ExactSum;
 use foehncraft_mesh::decompose::SharedComm;
@@ -992,7 +993,7 @@ impl Vof {
         // the start face values: linear between the cells
         let af = linear_faces(disc, alpha);
         dev.upload(v.alpha_f_mean, &af)?;
-        v.mix(alpha, &af);
+        v.mix(dev, alpha, &af);
         v.totals.volume_start = v.phase_volume(alpha);
         v.totals.volume = v.totals.volume_start;
         v.totals.alpha_range = v.range(alpha);
@@ -1047,18 +1048,18 @@ impl Vof {
     }
 
     /// ρ and μ from α per cell and per face (host).
-    fn mix(&mut self, a: &[f64], af: &[f64]) {
+    fn mix(&mut self, dev: &dyn FlowDevice, a: &[f64], af: &[f64]) {
         let [r1, r2] = self.rho;
-        self.rho_cell = a.iter().map(|&x| x * r1 + (1.0 - x) * r2).collect();
-        self.rho_face = af.iter().map(|&x| x * r1 + (1.0 - x) * r2).collect();
+        self.rho_cell = hostloop::map(dev, a.len(), |c| a[c] * r1 + (1.0 - a[c]) * r2);
+        self.rho_face = hostloop::map(dev, af.len(), |f| af[f] * r1 + (1.0 - af[f]) * r2);
         self.alpha_host = a.to_vec();
         self.alpha_face = af.to_vec();
     }
 
     /// μ per face of the last mix.
-    pub fn mu_face(&self, af: &[f64]) -> Vec<f64> {
+    pub fn mu_face(&self, dev: &dyn FlowDevice, af: &[f64]) -> Vec<f64> {
         let [m1, m2] = self.mu;
-        af.iter().map(|&x| x * m1 + (1.0 - x) * m2).collect()
+        hostloop::map(dev, af.len(), |f| af[f] * m1 + (1.0 - af[f]) * m2)
     }
 
     /// Advances α over a step `dt` with the volume fluxes of the current
@@ -1191,6 +1192,8 @@ impl Vof {
         );
         let h = dt / n as f64;
         dev.fill(self.alpha_f_mean, 0.0)?;
+        let boundary: Vec<u32> = (boundary_start as u32..self.owner.len() as u32).collect();
+        let through = dev.gather(self.flux, &boundary)?;
         let mut clip = 0.0;
         for i in 0..n {
             dev.vof(
@@ -1242,14 +1245,16 @@ impl Vof {
                 1.0 / n as f64,
                 self.alpha_f,
             )?;
-            let c = dev.download(self.clipped)?;
-            clip += sum_over(&self.comm, c.iter().copied());
+            // (most sub-steps clip nothing: no copy to the host for them)
+            if dev.min_max(self.clipped)? != (0.0, 0.0) {
+                let c = dev.download(self.clipped)?;
+                clip += sum_over(&self.comm, c.iter().copied());
+            }
             // the volume of phase 1 through the boundary faces
-            let af = dev.download(self.alpha_f)?;
-            let fl = dev.download(self.flux)?;
+            let af = dev.gather(self.alpha_f, &boundary)?;
             self.totals.volume_out += sum_over(
                 &self.comm,
-                (boundary_start..fl.len()).map(|f| fl[f] * af[f] * h),
+                through.iter().zip(&af).map(|(fl, af)| fl * af * h),
             );
         }
         self.totals.clipped_volume += clip;
@@ -1259,7 +1264,7 @@ impl Vof {
         let af = dev.download(self.alpha_f_mean)?;
         self.totals.volume = self.phase_volume(&a);
         self.totals.alpha_range = self.range(&a);
-        self.mix(&a, &af);
+        self.mix(dev, &a, &af);
         Ok(af)
     }
 
@@ -1394,13 +1399,15 @@ impl Vof {
         Ok(())
     }
 
-    /// Uploads 1/ρ_f and ρ_f of the last mix and rescales the mass flux to
+    /// 1/ρ_f and ρ_f of the last mix (the density of the device, set before)
+    /// for the advection, and rescales the mass flux to
     /// the new face densities: ṁ_f = ρ_f F_f with the volume flux of the
     /// advection.
     pub fn upload_faces(&mut self, dev: &mut dyn FlowDevice, mass_flux: Option<Buf>) -> Result<()> {
-        let inv: Vec<f64> = self.rho_face.iter().map(|r| 1.0 / r).collect();
+        let rho = &self.rho_face;
+        let inv = hostloop::map(dev, rho.len(), |f| 1.0 / rho[f]);
         dev.upload(self.inv_rho_f, &inv)?;
-        dev.upload(self.rho_f, &self.rho_face)?;
+        dev.copy(dev.material_bufs().rho_face, self.rho_f)?;
         if let Some(m) = mass_flux {
             dev.quotient(m, 1.0, self.flux, self.inv_rho_f)?;
         }
@@ -1547,7 +1554,10 @@ impl Vof {
             .map(|&a| 1.0 / (a / k[0] + (1.0 - a) / k[1]))
             .collect();
         let k_face = self.series_faces(&kc);
-        let mu_face = self.mu_face(&self.alpha_face);
+        let [m1, m2] = self.mu;
+        let mu_face = (self.alpha_face.iter())
+            .map(|&a| a * m1 + (1.0 - a) * m2)
+            .collect();
         Some((
             self.rho_cell.clone(),
             crate::scalar::MixtureProps {
@@ -2037,7 +2047,7 @@ impl Vof {
         dev.upload(self.alpha, &a)?;
         dev.upload(self.alpha_f_mean, &af)?;
         let a = dev.download_with_halo(self.alpha)?;
-        self.mix(&a, &af);
+        self.mix(dev, &a, &af);
         self.saved = None;
         self.totals = s.totals;
         Ok(())

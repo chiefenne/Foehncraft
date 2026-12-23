@@ -39,6 +39,7 @@ use crate::device::{
     self, BlendFaceArgs, BoundaryArgs, Buf, Buf3, Eps2, FlowDevice, FluxArgs, Lsq, Mask,
     MomentumFaceArgs, MomentumRowArgs, Setup, TimeTerms,
 };
+use crate::hostloop;
 use anyhow::{Context as _, Result};
 use foehncraft_fv::amg::AmgSettings;
 use foehncraft_fv::disc::{Discretisation, Soa3};
@@ -1738,9 +1739,12 @@ pub struct Flow {
     pub timings: Timings,
     /// Multigrid setups done.
     pub amg_setups: usize,
-    /// The pressure matrix of the last multigrid setup (for a restart that
-    /// continues bit-identically).
-    pub amg_matrix: Option<Vec<f64>>,
+    /// The pressure matrix of the last multigrid setup on the host, once
+    /// [`Flow::setup_matrix`] has fetched it.
+    pub(crate) amg_matrix: Option<Vec<f64>>,
+    /// The same matrix on the device, and whether it holds one that the
+    /// host does not have yet.
+    pub(crate) amg_kept: (Option<Buf>, bool),
     pub(crate) dev: Box<dyn FlowDevice>,
     pub(crate) f: Fields,
     pub(crate) w: Work,
@@ -2496,6 +2500,7 @@ impl Flow {
             timings: Timings::default(),
             amg_setups: 0,
             amg_matrix: None,
+            amg_kept: (None, false),
             dev,
             f,
             w,
@@ -2980,7 +2985,7 @@ impl Flow {
         self.dev.upload(f.u.y, &u.y)?;
         self.dev.upload(f.u.z, &u.z)?;
         self.amg_setups = 0;
-        self.amg_matrix = None;
+        self.set_setup_matrix(None);
         self.sweep = Default::default();
         self.update_boundaries()?;
         self.gradients()?;
@@ -3768,6 +3773,22 @@ impl Flow {
         Ok(d / t.max(f64::MIN_POSITIVE))
     }
 
+    /// The pressure matrix of the last multigrid setup (for a restart that
+    /// continues bit-identically); `None` before the first one.
+    pub fn setup_matrix(&mut self) -> Result<Option<&Vec<f64>>> {
+        if let (Some(b), true) = self.amg_kept {
+            self.amg_matrix = Some(self.dev.download(b)?);
+            self.amg_kept.1 = false;
+        }
+        Ok(self.amg_matrix.as_ref())
+    }
+
+    /// Sets the matrix of [`Flow::setup_matrix`].
+    pub(crate) fn set_setup_matrix(&mut self, m: Option<Vec<f64>>) {
+        self.amg_matrix = m;
+        self.amg_kept.1 = false;
+    }
+
     /// The multigrid setup on the pressure matrix `w.pval` (the first one,
     /// and again when `rebuild`).
     pub(crate) fn pressure_amg(&mut self, rebuild: bool) -> Result<()> {
@@ -3793,7 +3814,15 @@ impl Flow {
                     ),
                 )));
             }
-            self.amg_matrix = Some(self.dev.download(w.pval)?);
+            // (a copy on the device: the host needs it only for a restart, a
+            // snapshot or the coupled algorithm)
+            let kept = match self.amg_kept.0 {
+                Some(b) => b,
+                None => self.dev.alloc(self.disc.sell.stored())?,
+            };
+            self.dev.copy(w.pval, kept)?;
+            self.amg_kept = (Some(kept), true);
+            self.amg_matrix = None;
             self.amg_setups += 1;
             self.timings.amg_setup += t.elapsed().as_secs_f64();
         }
@@ -3961,7 +3990,7 @@ impl Flow {
         let amg = self.settings.pressure.amg.clone();
         self.dev.amg_setup(w.pval, &amg)?;
         self.amg_setups = setups;
-        self.amg_matrix = Some(m.to_vec());
+        self.set_setup_matrix(Some(m.to_vec()));
         Ok(())
     }
 
@@ -4092,7 +4121,7 @@ impl Flow {
         let f = self.f;
         let gub = self.gradient_ub();
         if let Some(v) = self.vof.as_deref() {
-            let mu = v.mu_face(&v.face_alpha());
+            let mu = v.mu_face(self.dev.as_ref(), &v.face_alpha());
             v.turbulence_mixture(self.dev.as_mut(), &self.disc, &mut t, &mu)?;
         }
         t.start(self.dev.as_mut(), f.u, gub, &self.bc)?;
@@ -4807,8 +4836,8 @@ impl Flow {
     fn apply_vof(&mut self, rescale: bool, in_step: bool) -> Result<()> {
         let m = self.f.mass_flux;
         let v = self.vof.as_deref_mut().expect("vof");
-        v.upload_faces(self.dev.as_mut(), rescale.then_some(m))?;
         self.dev.set_density(&v.rho_cell, &v.rho_face)?;
+        v.upload_faces(self.dev.as_mut(), rescale.then_some(m))?;
         self.phys.rho_var = Some(std::sync::Arc::new((
             v.rho_cell.clone(),
             v.rho_face.clone(),
@@ -4832,7 +4861,7 @@ impl Flow {
             old.as_ref().map(|o| o[1].as_slice()),
         )?;
         let af = v.face_alpha();
-        let mu = v.mu_face(&af);
+        let mu = v.mu_face(self.dev.as_ref(), &af);
         self.phys.vof_alpha = Some(std::sync::Arc::new(v.alpha_host.clone()));
         self.phys.vof_phase_change = v.phase_rate_density().map(std::sync::Arc::new);
         self.phys.vof_volume_made = src.as_ref().map(|x| -v.sum(x));
@@ -5003,24 +5032,41 @@ impl Flow {
                 halo_of_force(dev, b, nc, bc)
             })?
         } else {
-            force.arrays_with(&[], Some(&rho), Some(&extra))
+            hostloop::run(self.dev.as_ref(), || {
+                force.arrays_with(&[], Some(&rho), Some(&extra))
+            })
         };
         for (bi, v) in b.all().into_iter().zip(&a.source) {
             self.dev.upload(bi, &v[..nc])?;
         }
         // (the halo cells of a run on ranks: by the exchange of the uploads)
         let vol = &self.disc.cell_volume[..nc];
+        let dev = self.dev.as_ref();
         let body: [Vec<f64>; 3] =
-            std::array::from_fn(|i| a.source[i].iter().zip(vol).map(|(s, v)| s / v).collect());
+            std::array::from_fn(|i| hostloop::map(dev, nc, |c| a.source[i][c] / vol[c]));
         // the D-weighted Rhie–Chow flux: the plain offsets with B_P
         self.dev.set_body_force(&body)?;
-        // the balanced reconstruction of the pressure force
+        self.dev.set_balanced_force(&a.offset, &a.pb)?;
+        // the balanced reconstruction of the pressure force, from the same
+        // arrays (on ranks by an upload, which fills the halo cells)
         let v = self.vof.as_deref().expect("vof");
         let (vo, vr, vb) = (v.offset, v.rho_c, v.body);
-        self.dev.upload(vo, &a.offset)?;
-        self.dev.upload(vr, &rho)?;
-        for (bi, x) in vb.all().into_iter().zip(&body) {
-            self.dev.upload(bi, x)?;
+        let on = self.dev.material_bufs();
+        match (on.jump, on.body) {
+            (Some(jump), Some(b)) if self.disc.n_halo == 0 => {
+                self.dev.copy(jump, vo)?;
+                self.dev.copy(on.rho, vr)?;
+                for (from, to) in b.all().into_iter().zip(vb.all()) {
+                    self.dev.copy(from, to)?;
+                }
+            }
+            _ => {
+                self.dev.upload(vo, &a.offset)?;
+                self.dev.upload(vr, &rho)?;
+                for (bi, x) in vb.all().into_iter().zip(&body) {
+                    self.dev.upload(bi, x)?;
+                }
+            }
         }
         self.phys.buoyancy = Some(std::sync::Arc::new(body));
         // the pressure at a wall (forces, `wall_*.csv`): the fluid between
@@ -5042,7 +5088,7 @@ impl Flow {
             *j = rho[c] * dot(g, r) + moving.get(f - ni).copied().unwrap_or(0.0);
         }
         self.phys.wall_weight = Some(std::sync::Arc::new(jump));
-        self.dev.set_balanced_force(&a.offset, &a.pb)
+        Ok(())
     }
 
     /// Starts a time step of a volume-of-fluid case: α advances over `dt`
@@ -5095,7 +5141,8 @@ impl Flow {
         if let (Some(t), Some(n)) = (&t, next) {
             v.phase_rows(self.dev.as_mut(), t, n, dt)?;
         }
-        let ratio: Vec<f64> = before.iter().zip(&v.rho_face).map(|(a, b)| a / b).collect();
+        let after = &v.rho_face;
+        let ratio = hostloop::map(self.dev.as_ref(), after.len(), |f| before[f] / after[f]);
         let r = v.ratio_buf();
         self.dev.upload(r, &ratio)?;
         self.apply_vof(true, true)?;

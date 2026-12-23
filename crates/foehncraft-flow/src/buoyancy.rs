@@ -74,6 +74,7 @@
 //! ```
 
 use crate::diag::{self, Diagnostic};
+use crate::hostloop::each;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
@@ -745,55 +746,40 @@ impl Balanced {
         let ni = self.n_interior;
         let nf = self.owner.len();
         let b: Vec<[f64; 3]> = match rho {
-            Some(r) if !self.reference.is_empty() => r
-                .iter()
-                .zip(&self.reference)
-                .map(|(&x, &rr)| {
-                    let g = self.constants.g;
-                    [(x - rr) * g[0], (x - rr) * g[1], (x - rr) * g[2]]
+            Some(r) if !self.reference.is_empty() => {
+                let g = self.constants.g;
+                each(r.len().min(self.reference.len()), |c| {
+                    g.map(|g| (r[c] - self.reference[c]) * g)
                 })
-                .collect(),
-            Some(r) => r
-                .iter()
-                .map(|&x| self.constants.force_of_density(x))
-                .collect(),
+            }
+            Some(r) => each(r.len(), |c| self.constants.force_of_density(r[c])),
             // no temperature and one density: the wall rows alone
             None if t.is_empty() => vec![[0.0; 3]; nc],
             None => t.iter().map(|&x| self.constants.force(x)).collect(),
         };
         // face offsets o_f = ½ (b_P + b_N)·d, o_b = b_P·r
-        let o: Vec<f64> = (0..nf)
-            .map(|f| {
-                let p = self.owner[f] as usize;
-                if f < ni {
-                    let n = self.neighbour[f] as usize;
-                    let bf = [
-                        0.5 * (b[p][0] + b[n][0]),
-                        0.5 * (b[p][1] + b[n][1]),
-                        0.5 * (b[p][2] + b[n][2]),
-                    ];
-                    dot(bf, self.d[f])
-                } else {
-                    dot(b[p], self.r[f - ni])
-                }
-            })
-            .collect();
-        let o: Vec<f64> = match extra {
-            Some(e) => o.iter().zip(e).map(|(a, b)| a + b).collect(),
-            None => o,
-        };
+        let o: Vec<f64> = each(nf, |f| {
+            let p = self.owner[f] as usize;
+            let o = if f < ni {
+                let n = self.neighbour[f] as usize;
+                let bf = [
+                    0.5 * (b[p][0] + b[n][0]),
+                    0.5 * (b[p][1] + b[n][1]),
+                    0.5 * (b[p][2] + b[n][2]),
+                ];
+                dot(bf, self.d[f])
+            } else {
+                dot(b[p], self.r[f - ni])
+            };
+            extra.map_or(o, |e| o + e[f])
+        });
         // B_P: the least-squares operator on the offsets, the faces in the
         // order of the gradient kernel
         // (a wall that accelerates along its normal: ρ_P a_n (n·r) in its
         // zero-gradient row, kept apart as the wall part of B_P)
         let walls = !self.wall.is_empty();
-        let mut wall_part = if walls {
-            vec![[0.0; 3]; nc]
-        } else {
-            Vec::new()
-        };
-        let mut bc = vec![[0.0; 3]; nc];
-        for (c, bcc) in bc.iter_mut().enumerate().take(rows) {
+        let row = |c: usize| {
+            let mut wall_part = [0.0; 3];
             let (lo, hi) = (self.cell_ptr[c] as usize, self.cell_ptr[c + 1] as usize);
             let mut g = [0.0; 3];
             for k in lo..hi {
@@ -805,7 +791,7 @@ impl Balanced {
                     if walls && self.wall[f - ni] != 0.0 {
                         let rho_p = rho.map_or(self.constants.rho0, |r| r[c]);
                         let dw = rho_p * self.wall[f - ni];
-                        let gw = &mut wall_part[c];
+                        let gw = &mut wall_part;
                         gw[0] += wk[0] * dw;
                         gw[1] += wk[1] * dw;
                         gw[2] += wk[2] * dw;
@@ -820,29 +806,36 @@ impl Balanced {
                 g[1] += wk[1] * dk;
                 g[2] += wk[2] * dk;
             }
-            *bcc = g;
+            (g, wall_part)
+        };
+        let (mut bc, mut wall_part) = if walls {
+            each(rows, row).into_iter().unzip()
+        } else {
+            (each(rows, |c| row(c).0), Vec::new())
+        };
+        bc.resize(nc, [0.0; 3]);
+        if walls {
+            wall_part.resize(nc, [0.0; 3]);
         }
         self.wall_part = wall_part;
         if let Some(fill) = halo {
             fill(&mut bc)?;
         }
-        let jump: Vec<f64> = (0..nf)
-            .map(|f| {
-                let p = self.owner[f] as usize;
-                if f < ni {
-                    let n = self.neighbour[f] as usize;
-                    let (w, wn) = (self.weight[f], 1.0 - self.weight[f]);
-                    let bf = [
-                        w * bc[p][0] + wn * bc[n][0],
-                        w * bc[p][1] + wn * bc[n][1],
-                        w * bc[p][2] + wn * bc[n][2],
-                    ];
-                    o[f] - dot(bf, self.d[f])
-                } else {
-                    o[f] - dot(bc[p], self.r[f - ni])
-                }
-            })
-            .collect();
+        let jump: Vec<f64> = each(nf, |f| {
+            let p = self.owner[f] as usize;
+            if f < ni {
+                let n = self.neighbour[f] as usize;
+                let (w, wn) = (self.weight[f], 1.0 - self.weight[f]);
+                let bf = [
+                    w * bc[p][0] + wn * bc[n][0],
+                    w * bc[p][1] + wn * bc[n][1],
+                    w * bc[p][2] + wn * bc[n][2],
+                ];
+                o[f] - dot(bf, self.d[f])
+            } else {
+                o[f] - dot(bc[p], self.r[f - ni])
+            }
+        });
         let pb: Vec<f64> = (ni..nf)
             .map(|f| {
                 let p = self.owner[f] as usize;
@@ -850,7 +843,7 @@ impl Balanced {
                 dot(e, self.r[f - ni])
             })
             .collect();
-        let source = std::array::from_fn(|i| (0..nc).map(|c| bc[c][i] * self.volume[c]).collect());
+        let source = std::array::from_fn(|i| each(nc, |c| bc[c][i] * self.volume[c]));
         let lo = t.iter().copied().fold(f64::INFINITY, f64::min);
         let hi = t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         if !t.is_empty() && hi >= lo {
