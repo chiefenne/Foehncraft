@@ -26,6 +26,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
 PALETTE = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd", "#8c564b", "#e377c2",
            "#17becf", "#bcbd22", "#7f7f7f"]
@@ -144,6 +145,10 @@ def main():
             bx.text(speed[i] * 1.05, i, f"{100 * r['transfer_share']:.0f} % copies", va="center", fontsize=6)
         bx.axvline(1.0, color="black", lw=0.8)
         bx.set_xscale("log")
+        bx.set_xlim(right=1.7 * max(speed))
+        bx.xaxis.set_major_locator(LogLocator(subs=(1.0, 2.0, 5.0)))
+        bx.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+        bx.xaxis.set_minor_formatter(NullFormatter())
         bx.set_yticks(list(y2))
         bx.set_yticklabels([r["model"] for r in shown], fontsize=7)
         bx.set_xlabel("speed-up: CPU time / GPU time per cell and iteration (log)")

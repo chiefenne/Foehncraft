@@ -1475,6 +1475,23 @@ fn sessile_drop_meets_the_wall_under_the_contact_angle() {
     }
 }
 
+/// A falling drop on the axis of a wedge gets no swirl: the two side planes
+/// have the viscosity of their cell whatever the sign of the round-off flux
+/// through them (it was 3e-5 m/s after three steps and 1e-3 m/s after five).
+#[cfg(feature = "hdf5")]
+#[test]
+fn a_drop_in_a_wedge_gets_no_swirl() {
+    let text = std::fs::read_to_string(cases().join("vof_drop_spread.toml"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace("fields_every = 50", "fields_every = 0");
+    let (_, r) = to_step(&text, "wedge_drop", 8, None);
+    let fastest = |u: &[f64]| u.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+    assert!(fastest(&r.state.u.x) > 0.4, "the drop falls");
+    let swirl = fastest(&r.state.u.z);
+    assert!(swirl < 1e-10, "swirl of {swirl} m/s");
+}
+
 /// The tables of a body cut out of the mesh.
 #[cfg(feature = "hdf5")]
 fn cut_body(shape: &str) -> String {

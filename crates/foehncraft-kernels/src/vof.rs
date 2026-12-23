@@ -149,6 +149,10 @@ unsafe fn across<T: Real>(f: usize, n: usize, topo: &Topology<'_>, v: &Vec3<'_, 
     }
 }
 
+/// `alpha_b` of a boundary face without a flow through it (a wall, a
+/// symmetry plane, a side plane of a wedge): α_f is that of the owner.
+pub const CLOSED: f64 = -1.0;
+
 /// Inputs of [`face_alpha`].
 pub struct FaceIn<'a, T> {
     /// Connectivity.
@@ -165,7 +169,7 @@ pub struct FaceIn<'a, T> {
     pub alpha: &'a [T],
     /// ∇α per cell.
     pub grad: &'a Vec3<'a, T>,
-    /// α of the inflow per boundary face.
+    /// α of the inflow per boundary face ([`CLOSED`]: no flow).
     pub alpha_b: &'a [T],
     /// Face scheme.
     pub scheme: u32,
@@ -179,7 +183,8 @@ pub struct FaceIn<'a, T> {
 
 /// The face value α_f of face `f` (interior faces between the donor and
 /// the acceptor of the flux; boundary faces: the owner's value for an
-/// outflow, `alpha_b` for an inflow).
+/// outflow, `alpha_b` for an inflow; a closed face, [`CLOSED`] in `alpha_b`,
+/// always the owner's: the sign of a flux of round-off must not choose).
 ///
 /// # Safety
 /// The arrays have the lengths of the mesh; `f` is a face.
@@ -190,10 +195,11 @@ pub unsafe fn face_alpha<T: Real>(f: usize, a: &FaceIn<'_, T>) -> T {
         let p = ld(a.topo.owner, f) as usize;
         let fl = ld(a.flux, f);
         if f >= a.topo.n_interior {
-            return if fl >= T::ZERO {
+            let ab = ld(a.alpha_b, f - a.topo.n_interior);
+            return if fl >= T::ZERO || ab < T::ZERO {
                 ld(a.alpha, p)
             } else {
-                ld(a.alpha_b, f - a.topo.n_interior)
+                ab
             };
         }
         let n = ld(a.topo.neighbour, f) as usize;

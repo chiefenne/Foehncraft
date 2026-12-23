@@ -2062,7 +2062,12 @@ pub fn linear_faces(disc: &foehncraft_fv::disc::Discretisation, a: &[f64]) -> Ve
 }
 
 /// The open-boundary flags (1: inlets and outlets, 0: walls and symmetry)
-/// and the inflow α per boundary face of a case.
+/// and the inflow α per boundary face of a case ([`CLOSED`] at a face that
+/// nothing flows through: the flux through the slanted side planes of a
+/// wedge is ±1e-25 kg/s of round-off, and its sign must not put phase 2,
+/// with its density and viscosity, on one of the two planes).
+///
+/// [`CLOSED`]: foehncraft_kernels::vof::CLOSED
 pub fn boundary_arrays(
     case: &crate::case::FlowCase,
     mesh: &Mesh,
@@ -2075,8 +2080,14 @@ pub fn boundary_arrays(
     let mut ab = vec![0.0; nb];
     let mut cos = vec![foehncraft_kernels::vof::NO_CONTACT; nb];
     for b in &mesh.boundaries {
-        let a = case.vof.inflow.get(&b.name).copied().unwrap_or(0.0);
-        let o = case.boundary.get(&b.name).is_some_and(|c| c.is_open());
+        let kind = case.boundary.get(&b.name);
+        let o = kind.is_some_and(|c| c.is_open());
+        let closed = kind.is_some_and(|c| !c.is_open() && !c.has_wall_mass_flux());
+        let a = match case.vof.inflow.get(&b.name) {
+            Some(&a) => a,
+            None if closed => foehncraft_kernels::vof::CLOSED,
+            None => 0.0,
+        };
         let angle = case.vof.contact_angle.get(&b.name);
         let angle = angle.map(|t| t.to_radians().cos());
         for f in b.range() {

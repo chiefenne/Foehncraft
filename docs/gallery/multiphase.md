@@ -639,14 +639,14 @@ The run takes about 35 minutes on one core.
 <a id="vof-drop-impact"></a>
 ## 481. A drop on a wall that water wets and on one that repels it
 
-<img src="../figures/gallery/vof_drop_impact.png" alt="Two rows of five sections through a water drop on a wall, coloured by the speed. Both drops look alike at 1.2 ms: flat at the foot, falling with 0.5 m/s at the top. Upper row, contact angle 40 degrees: at 2.4 ms a thin foot runs out to 2.2 mm, at 4.8 ms the drop is a film of 6 mm, at 8 ms its rim is thicker than the middle. Lower row, contact angle 155 degrees: at 2.4 ms the drop is a disc of 2.6 mm, at 4.8 ms a thin jet rises from its middle, at 8 ms it stands as a column of 2.9 mm and at 14 ms it flies 2 mm above the wall." width="1500" height="540">
+<img src="../figures/gallery/vof_drop_impact.png" alt="Two rows of five sections through a water drop on a wall, coloured by the speed. Both drops look alike at 1.2 ms: flat at the foot, falling with 0.5 m/s at the top. Upper row, contact angle 40 degrees: at 2.4 ms a thin foot runs out to 2.2 mm, at 4.8 ms the drop is a film of 6 mm, at 8 ms its rim is thicker than the middle. Lower row, contact angle 155 degrees: at 2.4 ms the drop is a disc of 2.6 mm, at 4.8 ms a jet rises from its middle, at 8 ms it stands as a column of 2.8 mm and at 14 ms it flies 2.2 mm above the wall." width="1500" height="540">
 
 A water drop of 2 mm falls with 0.5 m/s on a wall. The two cases differ in one number, the contact angle: 40° in `vof_drop_spread.toml`, 155° in `vof_drop_rebound.toml`. The mesh is a wedge around the axis with cells of 40 µm.
 
 What the runs give:
 - **On the wetted wall** the drop spreads to a film of 6.8 mm in 8 ms and then draws back slowly. The film is about as thin as one cell in its middle, so the picture shows no detail there.
 - **On the wall that repels** it is widest after 2.5 ms (2.6 mm at the foot), draws back, stands up and leaves the wall after 10.8 ms. Richard, Clanet & Quéré (2002) measured 2.6 √(ρR³/σ) = 9.6 ms for drops that bounce, so the computed drop stays 12 % longer.
-- **Conservation:** the volume of the water changes by less than 3·10⁻⁹ over the 2,000 steps.
+- **Conservation:** on the wetted wall the volume of the water changes by 2·10⁻¹² over the 2,000 steps. On the other wall 0.07 % leaves as a mist through the open top, thrown up by the jet; what stays and what has left add up to the start volume.
 
 At the wall, the normal of the interface is turned to the given angle before its curvature is taken. The surface tension then moves the contact line until the angle fits. The angle is static: it does not depend on the speed of the contact line.
 
