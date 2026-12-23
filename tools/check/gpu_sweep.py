@@ -159,6 +159,14 @@ PARITY = (
     ("species: coaxial jet", "species_coaxial_jet", iterations(500), LIMIT),
     ("chemistry: laminar flame (JL4)", "flame_methane_air_jl4", steps(40), LIMIT_TRANSIENT),
     ("VOF: dam break", "vof_dam_break", steps(80), LIMIT_TRANSIENT),
+    ("VOF: periodic, Rayleigh-Taylor", "vof_rayleigh_taylor", steps(20), LIMIT_TRANSIENT),
+    ("VOF: contact angle, drop on a wall", "vof_drop_spread", steps(40), LIMIT_TRANSIENT),
+    ("VOF: k-omega SST, hydraulic jump", "vof_hydraulic_jump", steps(40), LIMIT_TRANSIENT),
+    ("VOF: moving mesh, wave maker", "vof_wave_maker", steps(15), LIMIT_TRANSIENT),
+    ("VOF: cut body, cylinder", "vof_cylinder_impact", until(0.006), LIMIT_TRANSIENT),
+    ("VOF: scalar, dye", "vof_dye", until(0.008), LIMIT_TRANSIENT),
+    ("VOF: sliding mesh, two layers", "taylor_couette_imprint@two-fluids", steps(20), LIMIT_TRANSIENT),
+    ("VOF: phase change, film boiling", "vof_film_boiling", steps(15), LIMIT_TRANSIENT),
     ("two-fluid: bubble column", "two_fluid_column", steps(40), LIMIT_TRANSIENT),
     ("two-fluid: bubbly pipe", "bubbly_pipe_air_steam", steps(40), LIMIT_TRANSIENT),
     ("two-fluid: flashing", "two_fluid_flashing_box", steps(40), LIMIT_TRANSIENT),
@@ -193,6 +201,26 @@ PARITY = (
 # of the case below the work folder
 VARIANTS = {
     "les_synthetic_inflow_box@sem": ("length_scale = 0.15", 'length_scale = 0.15\nmethod = "sem"'),
+    "taylor_couette_imprint@two-fluids": ("[fluid]\n", """[vof]
+surface_tension = 0.001
+
+[[vof.phase]]
+name = "oil"
+density = 0.9
+viscosity = 1e-3
+
+[[vof.phase]]
+name = "water"
+density = 1.0
+viscosity = 5e-4
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, 0.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+
+[fluid]
+"""),
 }
 
 # (path of the audit, case, extra arguments): meshes where one GPU is full
@@ -214,6 +242,8 @@ SIZES = (
      ("--set", "mesh.generate.cells=[900,180,1]", *steps(30))),
     ("size: sprays evaporation, 162k", "spray_evaporation",
      ("--set", "mesh.generate.cells=[900,180,1]", *steps(10))),
+    ("size: VOF, 356k", "vof_dam_break_3d",
+     ("--set", "mesh.generate.cells=[100,54,66]", *steps(10))),
     ("size: moving mesh, all-speed piston, 250k", "compressible_piston_adiabatic",
      ("--set", "mesh.generate.cells=[250,1000,1]", *steps(5))),
 )
