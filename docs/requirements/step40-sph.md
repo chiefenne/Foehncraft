@@ -119,7 +119,9 @@ No stage has a time estimate yet; S5 is the least certain.
   pressure the particle has within the time h/c₀ and does not pull below
   zero. In the 3D column with 43 120 particles the outliers at the block
   (more than 5 kPa from the median of their neighbours, 25 frames) fall from
-  72 to 46, the lowest pressure rises from −161 to −30 kPa. A 2D column on a
+  72 to 46, the lowest pressure rises from −161 to −30 kPa. In the gallery run with
+  82 350 particles 4 to 26 particles per picture are left (before: 40 to
+  80), between −11 and +29 kPa (before: −53 and +55). A 2D column on a
   step shows less in 64 bits (19 to 17) than in 32 bits (19 to 6): single
   runs scatter.
 - Taking for wall particles behind an edge the normal of the near face
