@@ -537,6 +537,8 @@ pub struct WallArgs<R> {
     pub wn: Raw<[R; 4]>,
     /// Output: accelerations.
     pub wa: Raw<[R; 4]>,
+    /// Output: angular velocities; empty: not needed.
+    pub ws: Raw<[R; 4]>,
 }
 
 entry2!(
@@ -573,6 +575,9 @@ entry2!(
         ];
         *a.wn.out().add(i) = [r(n[0]), r(n[1]), r(n[2]), r(w.depth.get()[i])];
         *a.wa.out().add(i) = [r(acc[0]), r(acc[1]), r(acc[2]), 0.0];
+        if !a.ws.get().is_empty() {
+            *a.ws.out().add(i) = [r(m.omega[0]), r(m.omega[1]), r(m.omega[2]), 0.0];
+        }
     }
 );
 
@@ -713,6 +718,11 @@ pub struct Pairs<R> {
     pub wn: Raw<[R; 4]>,
     /// Walls.
     pub wa: Raw<[R; 4]>,
+    /// Walls, for [`Strain`].
+    pub ws: Raw<[R; 4]>,
+    /// Rates of strain, two entries per particle; empty: the viscous force
+    /// along the pairs alone.
+    pub strain: Raw<[R; 4]>,
     /// Neighbours of every particle.
     pub ptr: Raw<u32>,
     /// The lists.
@@ -739,6 +749,8 @@ impl<R: Copy> Pairs<R> {
                 wv: self.wv.get(),
                 wn: self.wn.get(),
                 wa: self.wa.get(),
+                ws: self.ws.get(),
+                strain: self.strain.get(),
                 ptr: self.ptr.get(),
                 list: self.list.get(),
                 shift: &[],
@@ -780,13 +792,46 @@ unsafe fn force<R: PairReal>(
         let rho = R::from_f64(s.rho.get()[i]);
         let surface = s.flags.get()[i] & SURFACE != 0;
         let drift = s.drift.get()[i].map(R::from_f64);
-        if p.riemann != 0 {
-            sph::momentum::<R, true, false>(i, &p.params, &view, rho, surface, drift, wall)
-        } else {
-            sph::momentum::<R, false, false>(i, &p.params, &view, rho, surface, drift, wall)
+        let q = &p.params;
+        match (p.riemann != 0, view.strain.is_empty()) {
+            (true, true) => {
+                sph::momentum::<R, true, false, false>(i, q, &view, rho, surface, drift, wall)
+            }
+            (true, false) => {
+                sph::momentum::<R, true, false, true>(i, q, &view, rho, surface, drift, wall)
+            }
+            (false, true) => {
+                sph::momentum::<R, false, false, false>(i, q, &view, rho, surface, drift, wall)
+            }
+            (false, false) => {
+                sph::momentum::<R, false, false, true>(i, q, &view, rho, surface, drift, wall)
+            }
         }
     }
 }
+
+/// Arguments of [`Strain`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct StrainArgs<R> {
+    /// The particles and lists; without rates of strain.
+    pub pairs: Pairs<R>,
+    /// Output: rates of strain, two entries per particle.
+    pub out: Raw<[R; 4]>,
+}
+
+entry2!(
+    /// The rates of strain.
+    Strain,
+    StrainArgs,
+    "strain_f32",
+    "strain_f64",
+    |i, a| {
+        let s = sph::strain::<R, false>(i, &a.pairs.params, &a.pairs.view());
+        *a.out.out().add(2 * i) = s[0];
+        *a.out.out().add(2 * i + 1) = s[1];
+    }
+);
 
 entry2!(
     /// The accelerations.
@@ -1012,7 +1057,7 @@ entry2!(
 );
 
 /// The names of all entries.
-pub const NAMES: [&str; 25] = [
+pub const NAMES: [&str; 27] = [
     Cells::NAME,
     Count::NAME,
     Order::NAME,
@@ -1026,6 +1071,7 @@ pub const NAMES: [&str; 25] = [
     PlaceWalls::<f32>::TEXT,
     List::<f32>::TEXT,
     Half::<f32>::TEXT,
+    Strain::<f32>::TEXT,
     Force::<f32>::TEXT,
     Kick::<f32>::TEXT,
     Continuity::<f32>::TEXT,
@@ -1034,6 +1080,7 @@ pub const NAMES: [&str; 25] = [
     PlaceWalls::<f64>::TEXT,
     List::<f64>::TEXT,
     Half::<f64>::TEXT,
+    Strain::<f64>::TEXT,
     Force::<f64>::TEXT,
     Kick::<f64>::TEXT,
     Continuity::<f64>::TEXT,

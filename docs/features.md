@@ -620,8 +620,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   (checked on a Tesla T4: 25 million particle steps per second).
   Checked against water at rest, the collapsing column of Martin & Moyce
   and rotating cylinders
-  ([gallery 471](gallery/particles.md#sph-splashing)). Better wall torque,
-  restart and the coupling with the finite volumes are the next stages
+  ([gallery 471](gallery/particles.md#sph-splashing)), whose torque the
+  viscous stress from corrected gradients meets within 2 %. Restart and the
+  coupling with the finite volumes are the next stages
   ([step 40](requirements/step40-sph.md)).
 - **Bodies moved by forces, with a spring library (L52, MS2 core, relief
   valve stage RV1, D288).** A rigid body with one degree of freedom, a

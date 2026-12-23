@@ -1,9 +1,9 @@
-# Step 40: smoothed particle hydrodynamics (L56, D500 to D505)
+# Step 40: smoothed particle hydrodynamics (L56, D500 to D507)
 
 Status: maintainer go of 2026-12-22 ("add an SPH module with the current
 best models but extendable"; "a full SPH and one coupled to finite
-volumes"; "CPU and GPU speed are key goals"). **Stage S1 (CPU) implemented
-2026-12-22**, [gallery 471](../gallery/particles.md#sph-splashing). The
+volumes"; "CPU and GPU speed are key goals"). **Stages S1 (CPU) and
+S2 (GPU) implemented 2026-12-22, the wall torque of S3 2026-12-23**, [gallery 471](../gallery/particles.md#sph-splashing). The
 stages below follow in this order; the finite-volume solver stays the core
 of Foehncraft, the particles are for liquids that splash, break up and meet
 moving parts (sloshing tanks, gear oil, wading), where a mesh is a burden.
@@ -11,7 +11,7 @@ moving parts (sloshing tanks, gear oil, wading), where a mesh is a burden.
 ## Method
 
 Weakly compressible SPH with p = c₀² (ρ − ρ₀), c₀ ten times the largest
-speed, the Wendland C2 kernel with h = 1.3 Δx, one pair sum for the
+speed, the Wendland C2 kernel with h = 1.45 Δx in 2D and 1.3 Δx in 3D, one pair sum for the
 acceleration and one for the density rate in each step.
 
 | Part | Choice | Source |
@@ -21,7 +21,7 @@ acceleration and one for the density rate in each step.
 | Tension | pairs under tension change the sign of the own pressure inside the liquid | Sun et al. 2018 |
 | Shifting | inside the liquid only; the velocity field is carried against the shift (the particle samples the field), the density is not | Lind et al. 2012; Sun et al. 2017 |
 | Free surface | div r < 0.75 d; no tension there, and a drop on its own has no pressure | Lee et al. 2008 |
-| Viscosity | the pair force acts along the pair (angular momentum is kept) | Monaghan & Gingold 1983 |
+| Viscosity | `stress` (default with no-slip walls): the stress of both particles from corrected velocity gradients, plus the pair force of what the velocity differs from the gradients; `pairs` (default with slip walls): the force along the pair alone | Randles & Libersky 1996, Bonet & Lok 1999, Fatehi & Manzari 2011; Monaghan & Gingold 1983 |
 | Walls | layers of wall particles with the normal and depth of the surface; one-sided Riemann problem along the normal; no-slip by the linear profile through the wall | Zhang, Hu & Adams 2017; Morris et al. 1997 |
 | Time | position Verlet, two pair sums per step, (c₀ + v) Δt / h = 0.6 | Zhang, Rezavand & Hu 2020 |
 | Start | `lattice`, or `packed`: relaxed on the signed distance of the shapes, liquid and walls together | Zhu et al. 2021; Yu, Zhu & Hu 2022; Neher et al. 2025 |
@@ -54,6 +54,12 @@ acceleration and one for the density rate in each step.
   the order of a stable sort, without atomics (R10). The lists of
   neighbouring particles lie interleaved in memory. Every step reads back
   the largest speed, acceleration and way of blocks of 256 particles.
+- **D507** The viscous force comes from the stress where friction at walls
+  counts (`walls = "no-slip"`), and from the pairs alone with slip walls:
+  the stress takes a third pass over the pairs (1.7 times the time in 3D).
+  `viscous` chooses one of them in any case. With the gradients at hand
+  the Riemann problem of a pair sees only the velocity jump that they leave,
+  so it no longer brakes a smooth shear flow.
 
 ## Stages
 
@@ -104,3 +110,40 @@ No stage has a time estimate yet; S5 is the least certain.
 - The GPU kernels sum plainly in the order of the lists, the CPU solver in
   vector lanes: over some hundred steps the positions differ by rounding
   only (1e-9 of the spacing in 64 bits).
+
+## Findings of S3 (in work)
+
+- The false pressures at the block edges: a wall counted liquid that leaves
+  it as expansion without end, so the water above an edge was held under
+  tension of up to −160 kPa. The share of a leaving wall now takes away the
+  pressure the particle has within the time h/c₀ and does not pull below
+  zero. In the 3D column with 43 120 particles the outliers at the block
+  (more than 5 kPa from the median of their neighbours, 25 frames) fall from
+  72 to 46, the lowest pressure rises from −161 to −30 kPa. In the gallery run with
+  82 350 particles 4 to 26 particles per picture are left (before: 40 to
+  80), between −11 and +29 kPa (before: −53 and +55). A 2D column on a
+  step shows less in 64 bits (19 to 17) than in 32 bits (19 to 6): single
+  runs scatter.
+- Taking for wall particles behind an edge the normal of the near face
+  instead of their own made the flow above the edge worse (tension of
+  −70 kPa) and brought nothing beside the rule above.
+- The torque of the inner cylinder stayed 6 % low with 25 particles across
+  the gap, and the liquid between turned up to 0.033 m/s (of 0.5) too
+  slowly. Three causes, found by putting the exact velocity on the particles
+  of a run and by changing one part at a time:
+  1. On the exact flow the force along the pairs gives 85 % of the outer
+     and 81 % of the inner torque; the stress from corrected gradients 98
+     and 91 % (12 particles across the gap: 86 and 73 against 99 and 84 %).
+     Away from the walls its error is below 1 %. The velocity in a turning
+     wall must go on relative to the solid-body motion, not to the speed
+     of the wall particle, else the shear at the inner wall is 16 to 21 % low.
+  2. The Riemann dissipation braked the shear flow: 2 to 5 % more torque.
+  3. With h = 1.3 Δx in 2D the particles line up in rings; the velocity is
+     then 5 % (of the wall speed) low and the pressure of the closed gap
+     creeps up. From h = 1.4 Δx on both vanish: the velocity error falls to
+     0.2 %. In 3D the kernel holds 74 particles at 1.3 already, against 21
+     in 2D, and 1.45 costs 1.4 times the time: it stays at 1.3 there.
+- With all three the torques are 0.98 (outer) and 1.005 (inner) of the exact
+  one with 25 particles across the gap, 0.98 and 1.03 with 12.
+- The packing keeps its own kernel (1.3 Δx): with the wider one the rows at
+  round walls lie farther from the surface.

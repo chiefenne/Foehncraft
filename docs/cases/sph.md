@@ -20,7 +20,7 @@ All values in SI units; in 2D loads are per metre of depth.
 | `[sph] name` | name of the case (default: the file name) |
 | `[sph] dimension` | 2 (x and y) or 3 |
 | `[sph] spacing` | spacing of the particles Δx (m) |
-| `[sph] smoothing` | h/Δx (default 1.3); the kernel ends at 2h |
+| `[sph] smoothing` | h/Δx (default 1.45 in 2D, 1.3 in 3D); the kernel ends at 2h |
 | `[sph] stabilisation` | `riemann` (default) or `delta` |
 | `[sph] limiter` | η of the Riemann dissipation (default 3) |
 | `[sph] delta`, `alpha` | density diffusion and artificial viscosity of `delta` (default 0.1 and 0.02) |
@@ -30,6 +30,7 @@ All values in SI units; in 2D loads are per metre of depth.
 | `[sph] max_speed` | largest speed expected (m/s); the speed of sound is ten times that. Default: 2 √(g H) of the liquid, or the speed of the walls or of the start |
 | `[sph] domain` | `[[x, y, z], [x, y, z]]`: particles outside are removed and counted (`SPH004`); default: the containers |
 | `[sph] walls` | `slip` (default) or `no-slip` |
+| `[sph] viscous` | `stress`: from corrected velocity gradients, right torques, 1.7 times the time (default with `no-slip`); `pairs`: along the pairs (default with `slip`) |
 | `[sph] gravity` | m/s² |
 | `[fluid] density`, `viscosity` | kg/m³, Pa s |
 | `[[fill]]` | a `shape` full of liquid, less the walls, with a start `velocity` |
