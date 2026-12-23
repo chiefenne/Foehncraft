@@ -24,6 +24,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 481 | [A drop on a wall that water wets and on one that repels it](#vof-drop-impact) | L3 | `[vof.contact_angle]`, `wedge` |
 | 482 | [Water runs against a cylinder that is cut out of the mesh](#vof-cylinder-impact) | L3, L13 | `[vof]` with `[immersed] method = "cut"` |
 | 483 | [Dyed water collapses into clear water](#vof-dye) | L3 | `[scalars.<name>]` with `[vof]`, `[vof.scalar_diffusivity]` |
+| 484 | [Oil and water in a vessel with three stirrers](#vof-oil-water) | L3, D182 | `[vof]` with `[[sliding]]` and `[[mrf]]` |
 
 ---
 
@@ -694,4 +695,25 @@ Two tests in `vof.rs` go with it. In still water below air, a cosine of dye deca
 ```sh
 target/release/foehn flow examples/cases/flow/vof_dye.toml --out output/vof_dye
 python3 -m tools.plot.vof_dye docs/figures/gallery output/vof_dye
+```
+
+<a id="vof-oil-water"></a>
+## 484. Oil and water in a vessel with three stirrers
+
+<img src="../figures/gallery/vof_oil_water.png" alt="A vessel with round ends, 0.44 m long and 0.2 m wide, seen from above at six times from 0.1 to 0.6 s, the oil in yellow to red and the water in green to blue by their speed. At the start the oil fills the upper half. The stirrer with three blades at the left and the one with five at the right cut through the interface: at 0.1 s single tongues of oil and water lie between their blades, at 0.6 s many thin layers. The stirrer with seven curved blades in the middle stands in the water; its water moves with up to 1 m/s and holds a few small red patches of oil. Outside the stirrers the two halves stay apart." width="1400" height="820">
+
+`examples/studies/three_mixer/oil_water.toml` puts oil (900 kg/m³, 50 mPa s) and water (1000 kg/m³, 5 mPa s) into the vessel of [gallery 225](flow.md#curved-blades), 26,060 cells. The stirrers turn with +10, −15 and +20 rad/s from rest. The interface between the liquids passes the three sliding interfaces, whose faces are made anew in every one of the 1,200 steps.
+
+What the run gives:
+- **Conservation:** the volume of the oil changes by 2·10⁻¹¹ relative over the run.
+- **Mixing:** the share of cells that hold both liquids grows from 4.5 % at 0.1 s to 32 % at 0.6 s. The layers between the five blades are then as thin as a few cells, so finer drops are not resolved.
+- **Where it mixes:** only inside the circles of the stirrers. The curved blades stand below the interface and take in almost no oil.
+
+`drop_goes_round_with_rotating_zones` in `vof.rs` compares with the exact motion: a drop in water that turns as a solid body is after 2 rad at 1.99 rad on a mesh that slides with the water, at 2.00 rad on one that slides slower, and stays in its cells in a turning frame (`[[mrf]]`). A lighter drop drifts to the axis by the same amount on the sliding and on the still mesh.
+
+```sh
+pip install gmsh
+python3 examples/meshes/three_mixer.py
+target/release/foehn flow examples/studies/three_mixer/oil_water.toml --out output/oil_water
+python3 -m tools.plot.vof_oil_water docs/figures/gallery output/oil_water
 ```

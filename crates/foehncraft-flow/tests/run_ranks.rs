@@ -810,6 +810,27 @@ fn sliding_mesh_by_imprinting_on_ranks_writes_the_files_of_one_rank() {
     same_as_one_rank("imprint", &imprint_case(""), IMPRINT_FILES, &[2, 3]);
 }
 
+/// Two fluids on the sliding mesh (L3): α, the density levels and the mass
+/// fluxes go to the ranks of the new faces in every step; and with a turning
+/// frame in the rotor zone in place of the moving mesh.
+#[test]
+fn volume_of_fluid_with_rotating_zones_on_ranks_writes_the_files_of_one_rank() {
+    let two = "[vof]\nsurface_tension = 0.02\n\
+               [vof.scalar_diffusivity]\ndye = [1e-4, 0.0]\n\
+               [[vof.phase]]\nname = \"water\"\ndensity = 1000.0\nviscosity = 1.0\n\
+               [[vof.phase]]\nname = \"oil\"\ndensity = 800.0\nviscosity = 0.5\n\
+               [[vof.region]]\nshape = \"box\"\nlower = [-1.0, -1.0, -1.0]\nupper = [1.0, 0.01, 1.0]\n";
+    let text = imprint_case(two).replace("\"bdf2\"", "\"bdf1\"");
+    let files: Vec<&str> = IMPRINT_FILES.iter().chain(&["vof.csv"]).copied().collect();
+    let frame = sliding_case(two)
+        .replace("[[sliding]]", "[[mrf]]")
+        .replace(", \"rotor.rotor.angle\", \"rotor.rotor.torque\"", "");
+    std::thread::scope(|s| {
+        s.spawn(|| same_as_one_rank("vof-imprint", &text, &files, &[2, 3]));
+        s.spawn(|| same_as_one_rank("vof-mrf", &frame, &files, &[3]));
+    });
+}
+
 #[test]
 fn turbulent_sliding_mesh_by_imprinting_on_ranks_writes_the_files_of_one_rank() {
     let text = imprint_case("[turbulence]\nmodel = \"k-omega-sst\"\n").replace(

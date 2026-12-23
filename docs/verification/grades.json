@@ -3351,7 +3351,7 @@
    "gaps": [
     "the dam-break front runs 5 to 17 % ahead of the measurements on meshes a/16 and a/32 alike (the early part of the gap may be the lifting time of the experiment's gate); the measured points are read from the text of the paper and still to be checked against the scan",
     "the static drop keeps spurious currents of 0.18 m/s (Ca ~ 3e-3) and a Laplace jump 8 % low: the curvature is from twice-smoothed alpha, no height functions yet",
-    "no turbulence model with an elliptic equation, no hybrid RANS-LES or LES, species, sprays, penalised immersed bodies, rotating zones, sliding interfaces, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)",
+    "no turbulence model with an elliptic equation, no hybrid RANS-LES or LES, species, sprays, penalised immersed bodies, sliding meshes in conformal stepping, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)",
     "the GPU (PTX) entries are built but not yet run on a GPU",
     "with the default solver.rhie_chow the cell velocity at the interface of a slug that is pushed lags behind the flux by 8 % (14 % on a squeezed mesh); 0.5 to 0.8 % with \"transient\"",
     "two sheared layers of different viscosity converge a little slower than first order (one mean viscosity at the face of the interface); with nu dt/dx^2 far above 1 and a jump of the viscosity one outer iteration per step can diverge, because the transposed stress is explicit (three are stable)",

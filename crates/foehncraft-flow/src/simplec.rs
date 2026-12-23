@@ -1868,6 +1868,10 @@ pub struct Flow {
     density_source: Option<Buf>,
     /// The continuity rows hold the volume of a phase change (MP2).
     vof_mass_source: bool,
+    /// Two fluids on a mesh with faces that the last step did not have (a
+    /// sliding interface): their fluxes are interpolated and need a
+    /// projection before α moves with them.
+    pub(crate) vof_new_faces: bool,
     /// The grid of a deforming mesh in the current step (D91, stage MS0).
     pub(crate) grid: Option<Box<crate::motion::Grid>>,
     /// The all-speed compressible form (step 33): ρ(p, T) with the local
@@ -2544,6 +2548,7 @@ impl Flow {
             grid: None,
             density_source: None,
             vof_mass_source: false,
+            vof_new_faces: false,
             compressible: None,
         })
     }
@@ -4874,6 +4879,7 @@ impl Flow {
             }
         }
         self.vof_grid_flux()?;
+        self.refresh_frame_density()?;
         self.refresh_vof_forces()
     }
 
@@ -5062,7 +5068,9 @@ impl Flow {
                     .vof
                     .as_deref()
                     .is_some_and(|v| v.old_levels().is_none())
+                    || self.vof_new_faces
                 {
+                    self.vof_new_faces = false;
                     self.vof_first_flux()?;
                 }
                 None
@@ -5079,7 +5087,9 @@ impl Flow {
                 v.advance_moved(self.dev.as_mut(), &f, &sweep, g.old_volumes()[0], dt, ni)?;
             }
             _ => {
-                v.advance(self.dev.as_mut(), m, dt, ni)?;
+                // (in rotating zones with the flux relative to their faces)
+                let frames = self.frames.as_ref().and_then(|f| f.unit.as_ref());
+                v.advance(self.dev.as_mut(), m, frames.map(|u| u.device), dt, ni)?;
             }
         }
         if let (Some(t), Some(n)) = (&t, next) {

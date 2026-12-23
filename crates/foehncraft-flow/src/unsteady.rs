@@ -1134,7 +1134,21 @@ fn rebuild_flow(
         Some(map) => crate::sliding::carry(state, old, map, &nfl.disc, rho, nfl.phys.mu),
         None => (state, old),
     };
-    take_over(fl, tr, &mut nfl, &mut ntr, &state, &old, map.is_none())?;
+    let mut state = state;
+    let mut vof = crate::vof::restart_part(fl)?;
+    if let (Some(map), Some(v)) = (map, vof.as_mut()) {
+        crate::vof::carry(v, &mut state, map, &nfl.disc, rho, fl.vof.as_deref())?;
+    }
+    take_over(
+        fl,
+        tr,
+        &mut nfl,
+        &mut ntr,
+        (&state, vof),
+        &old,
+        map.is_none(),
+    )?;
+    nfl.vof_new_faces = map.is_some();
     Ok((nfl, ntr))
 }
 
@@ -1192,13 +1206,18 @@ fn rebuild_on_ranks(
     let (old, clock, dt_next, scheme) = r.transient.take().context("the old levels")?;
     let (state, old) = crate::sliding::carry(r.state.clone(), old, map, &no.disc, rho, nfl.phys.mu);
     r.state = state;
+    if let Some(v) = r.vof.as_mut() {
+        crate::vof::carry(v, &mut r.state, map, &no.disc, rho, fl.vof.as_deref())?;
+    }
     r.transient = Some((old, clock, dt_next, scheme));
     r.cell_id = mesh.cell_id[..mesh.n_cells].to_vec();
     r.face_id = mesh.face_id.clone();
     // this rank's part of them
     let mut r = no.scatter(r)?;
     let (old, ..) = r.transient.take().context("the old levels")?;
-    take_over(fl, tr, &mut nfl, &mut ntr, &r.state, &old, false)?;
+    let vof = r.vof.take();
+    take_over(fl, tr, &mut nfl, &mut ntr, (&r.state, vof), &old, false)?;
+    nfl.vof_new_faces = true;
     Ok((no, nfl, ntr))
 }
 
@@ -1256,7 +1275,8 @@ fn rebuild_deformed_on_ranks(
     )?;
     let state = fl.state()?;
     let old = tr.old_levels(fl)?;
-    take_over(fl, tr, &mut nfl, &mut ntr, &state, &old, true)?;
+    let vof = crate::vof::restart_part(fl)?;
+    take_over(fl, tr, &mut nfl, &mut ntr, (&state, vof), &old, true)?;
     let (cells, faces) = no.grid_map(mesh);
     let grid = grid.restricted(&cells, &faces);
     Ok((no, nfl, ntr, grid))
@@ -1270,7 +1290,7 @@ fn take_over(
     tr: &Transient,
     nfl: &mut Flow,
     ntr: &mut Transient,
-    state: &crate::simplec::State,
+    (state, vof): (&crate::simplec::State, Option<crate::restart::VofRestart>),
     old: &crate::transient::OldLevels,
     density: bool,
 ) -> Result<()> {
@@ -1292,7 +1312,7 @@ fn take_over(
         nfl.density = Some(d);
         nfl.refresh_density()?;
     }
-    if let Some(v) = crate::vof::restart_part(fl)? {
+    if let Some(v) = vof {
         nfl.restore_vof(Some(&v), std::path::Path::new("(moved mesh)"))?;
     }
     // (the floor and cap counts of the turbulence model go on, D69)

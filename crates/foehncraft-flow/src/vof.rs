@@ -107,7 +107,7 @@
 
 use crate::device::{Buf, Buf3, FlowDevice, VofBufs, VofOp};
 use crate::diag::{self, Diagnostic};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use foehncraft_core::exact::ExactSum;
 use foehncraft_mesh::decompose::SharedComm;
 use foehncraft_mesh::{Geometry, Mesh};
@@ -607,8 +607,11 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     if case.solver.algorithm == Some(crate::simplec::Algorithm::Coupled) {
         no.push("the coupled algorithm (PISO and SIMPLEC only)");
     }
-    if !case.mrf.is_empty() || !case.sliding.is_empty() {
-        no.push("rotating zones or sliding interfaces");
+    if case.flow.frame_rotation != [0.0; 3] {
+        no.push("a rotating domain (flow.frame_rotation; use [[mrf]] without a zone)");
+    }
+    if case.sliding.iter().any(|s| !s.imprinted()) {
+        no.push("conformal [[sliding]] (give rotor_interface and stator_interface)");
     }
     // (the mass flow through one section changes as the interface passes
     // it; only the volume flow is the same in every section)
@@ -1060,17 +1063,25 @@ impl Vof {
 
     /// Advances α over a step `dt` with the volume fluxes of the current
     /// mass flux `mass_flux` (divided by the face densities of the last
-    /// mix): sub-steps, clipping, the mean face values. Returns the face
-    /// values α_f (mean over the sub-steps).
+    /// mix): sub-steps, clipping, the mean face values. `frames`: the
+    /// volume fluxes **S**·**V** of rotating zones, which α does not feel.
+    /// Returns the face values α_f (mean over the sub-steps).
     pub fn advance(
         &mut self,
         dev: &mut dyn FlowDevice,
         mass_flux: Buf,
+        frames: Option<Buf>,
         dt: f64,
         boundary_start: usize,
     ) -> Result<Vec<f64>> {
         dev.quotient(self.flux, 1.0, mass_flux, self.rho_f)?;
-        self.advance_flux(dev, dt, boundary_start)
+        let Some(frames) = frames else {
+            return self.advance_flux(dev, dt, boundary_start);
+        };
+        dev.lincomb(self.flux, 1.0, self.flux, -1.0, frames)?;
+        let af = self.advance_flux(dev, dt, boundary_start)?;
+        dev.lincomb(self.flux, 1.0, self.flux, 1.0, frames)?;
+        Ok(af)
     }
 
     /// [`Vof::advance`] on a deforming mesh: α goes with the fluxes relative
@@ -1888,6 +1899,36 @@ struct SavedState {
 /// `[vof]`).
 pub fn restart_part(fl: &mut crate::simplec::Flow) -> Result<Option<crate::restart::VofRestart>> {
     fl.vof.as_deref().map(Vof::restart_part).transpose()
+}
+
+/// The volume of fluid `v` of the previous mesh on the next one of a sliding
+/// interface ([`crate::sliding::carry`]): the cells are the same, the face
+/// values of α follow the faces, and the new faces take the interpolated α.
+/// Their mass fluxes in `st`, made with the density `rho`, get that of the
+/// mixture.
+pub(crate) fn carry(
+    v: &mut crate::restart::VofRestart,
+    st: &mut crate::simplec::State,
+    map: &crate::sliding::FaceMap,
+    disc: &foehncraft_fv::disc::Discretisation,
+    rho: f64,
+    of: Option<&Vof>,
+) -> Result<()> {
+    let [r1, r2] = of.context("a sliding mesh without its [vof]")?.rho;
+    let find = |l: &[(String, Vec<f64>)], n: &str| l.iter().position(|(k, _)| k == n);
+    let cells = find(&v.cells, "alpha").context("the volume fraction")?;
+    let faces = find(&v.faces, "alpha_mean").context("the volume fraction of the faces")?;
+    let old = std::mem::take(&mut v.faces[faces].1);
+    let a = &v.cells[cells].1;
+    let mut next: Vec<f64> = map.face.iter().map(|o| o.map_or(0.0, |f| old[f])).collect();
+    for &f in &map.pieces {
+        let (o, n) = (disc.owner[f] as usize, disc.neighbour[f] as usize);
+        let w = disc.weight[f];
+        next[f] = w * a[o] + (1.0 - w) * a[n];
+        st.mass_flux[f] *= (next[f] * r1 + (1.0 - next[f]) * r2) / rho;
+    }
+    v.faces[faces].1 = next;
+    Ok(())
 }
 
 impl Vof {
