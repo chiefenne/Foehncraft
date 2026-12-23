@@ -1,0 +1,1 @@
+- **Liquids as particles, first run on a GPU.** On a Tesla T4 `sph.run` gives the flow of the CPU solver at 25 million particle steps per second (348,480 particles); the table is in gallery 471.
