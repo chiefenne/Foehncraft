@@ -300,6 +300,9 @@ pub struct Output {
     /// Time between rows of `sph.csv` (s); 0 for a hundredth of the run.
     #[serde(default)]
     pub monitor_every: f64,
+    /// Time between restart files (s); 0 for one at the end only.
+    #[serde(default)]
+    pub restart_every: f64,
     /// Wall particles in the particle files too.
     #[serde(default = "yes")]
     pub walls: bool,
@@ -310,6 +313,7 @@ impl Default for Output {
         Self {
             particles_every: 0.0,
             monitor_every: 0.0,
+            restart_every: 0.0,
             walls: true,
         }
     }
@@ -405,7 +409,11 @@ impl Case {
         if !pos(self.time.end) || !(pos(self.time.courant) && self.time.courant <= 1.0) {
             return bad("`time.end` must be positive and `time.courant` in (0, 1]");
         }
-        if !not_neg(self.output.particles_every) || !not_neg(self.output.monitor_every) {
+        let o = &self.output;
+        if ![o.particles_every, o.monitor_every, o.restart_every]
+            .into_iter()
+            .all(not_neg)
+        {
             return bad("the output intervals must not be negative");
         }
         for f in &self.fill {

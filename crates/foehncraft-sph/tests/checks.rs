@@ -1,7 +1,8 @@
 use foehncraft_sph::Error;
 use foehncraft_sph::case::{Backend, Case, Precision, StabilisationSpec, WallSpec};
 use foehncraft_sph::fill;
-use foehncraft_sph::solve::{Frame, Monitor, Observer, Summary, run};
+use foehncraft_sph::restart::Checkpoint;
+use foehncraft_sph::solve::{Frame, Monitor, Observer, Summary, resume, run};
 use std::path::Path;
 
 /// Keeps what a run reports.
@@ -185,6 +186,57 @@ fn results_do_not_depend_on_the_threads() {
     assert_eq!(a.0.x, b.0.x);
     assert_eq!(a.0.v, b.0.v);
     assert_eq!(a.1, b.1);
+}
+
+/// A run that stops and goes on from its restart file has the bits of a run
+/// that does not stop, on the CPU and with the GPU kernels, with walls that
+/// turn; the file goes through the disk.
+#[test]
+fn a_restart_keeps_the_bits() {
+    struct K(Keep, Vec<Checkpoint>);
+    impl Observer for K {
+        fn monitor(&mut self, m: &Monitor) -> Result<(), Error> {
+            self.0.monitor(m)
+        }
+        fn frame(&mut self, f: &Frame) -> Result<(), Error> {
+            self.0.frame(f)
+        }
+        fn checkpoint(&mut self, k: &Checkpoint) -> Result<(), Error> {
+            self.1.push(k.clone());
+            Ok(())
+        }
+    }
+    let file = std::env::temp_dir().join(format!("sph-restart-{}.sph", std::process::id()));
+    for backend in [Backend::Cpu, Backend::CpuKernels] {
+        let mut c = case("drum_with_bars.toml", &[]);
+        c.time.end = 0.02;
+        c.output.restart_every = 0.007;
+        c.output.particles_every = 0.0;
+        c.run.backend = backend;
+        let mut a = K(Keep::default(), Vec::new());
+        let sa = run(&c, &mut a).unwrap();
+        assert_eq!(a.1.len(), 3);
+        for k in &a.1[..2] {
+            // (between two lists)
+            assert!(k.head.listed_at < k.head.time, "{:?}", k.head);
+            k.write(&file).unwrap();
+            let k = Checkpoint::read(&file).unwrap();
+            let mut b = K(Keep::default(), Vec::new());
+            let sb = resume(&c, Some(k), &mut b).unwrap();
+            assert_eq!((sa.steps, sa.lists), (sb.steps, sb.lists));
+            assert_eq!(a.1.last(), b.1.last(), "{backend:?}");
+            let (ma, mb) = (a.0.rows.last().unwrap(), b.0.rows.last().unwrap());
+            assert_eq!(ma.loads, mb.loads);
+        }
+        // another case is refused, a file cut off too
+        c.sph.max_speed = Some(3.0);
+        let e = resume(&c, Some(a.1[0].clone()), &mut Keep::default()).unwrap_err();
+        assert!(e.message.contains("speed of sound"), "{e}");
+        let bytes = std::fs::read(&file).unwrap();
+        std::fs::write(&file, &bytes[..bytes.len() - 1]).unwrap();
+        assert_eq!(Checkpoint::read(&file).unwrap_err().code, "SPH006");
+    }
+    let _ = std::fs::remove_file(&file);
 }
 
 /// The GPU kernels, run on the CPU threads, give the run of the CPU solver:
