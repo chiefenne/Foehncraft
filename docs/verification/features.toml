@@ -5106,6 +5106,7 @@ decisions = ["D484"]
 model = true
 evidence = [
   { kind = "exact", test = "crates/foehncraft-kernels/src/turb/wall_model.rs::the_wall_stress_reproduces_the_profile", what = "the wall-model profile gives U+ = y+ at the wall and the log slope 1/kappa far out; u_tau from U at the exchange point reproduces the profile it came from" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/turb/wall_model.rs::the_solve_is_short_for_every_wall_distance", what = "u_tau solves U = u_tau U+(h+) to 1e-12 for h+ from 1e-3 to 1e6 in at most 13 integrals (one per Newton step, the convergence test before the bracket test)" },
   { kind = "reference-data", case = "les_channel_wmles_re1000", what = "channel at Re_tau 1000 on 32 x 24 x 24 uniform cells (dy+ 85): Re_tau 1016 with the wall model and 1004 with TSSC against Dean's 1016; U+ within 0.69 of the log law for 150 < y+ < 600; without a wall model Re_tau 623 and U+ 12.9 too high", doc = "docs/gallery/les.md#les-wall-model" },
   { kind = "contract", property = "diagnostics", case = "les_channel_wmles_re1000", what = "an exchange layer outside 1 to 20, a boundary that is not a wall, a negative time filter or the wall model in the [run] ranks check is refused (LES001)", doc = "docs/cases/flow-keys.md#les-wall-model" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/ranks.rs::flow_on_ranks_is_bitwise_one_rank", what = "LES6: the wall model and the thermal wall model on a polyhedral channel, 1 to 4 ranks: fields, gradients and residuals bitwise one rank (every rank updates the columns of all wall faces from gathered cell values); restart_written_on_four_ranks_continues_on_two continues it bitwise" },
@@ -5114,7 +5115,7 @@ evidence = [
 ]
 gaps = [
   "TSSC is our form after Liu, Xu & Huang (2024) (per-column running averages, a linear total stress), not their exact procedure",
-  "the columns walk through opposite faces (hexahedra, prisms); on one rank a kernel entry per wall face since GPU plan G6 (#449; columns of at most 24 cells, TSSC only where no cell belongs to two columns; on a GPU run in the sweep only: RTX 2080, 2026-12-22, CPU = GPU check passed plain, with filter and TSSC and heated, 1.57x to 4.43x over the CPU; the heated channel books 46.6 % of its GPU run as copy time, not yet traced), on ranks computed on the host (every rank updates all columns); the filter and TSSC averages start again after a restart (one rank and ranks); on ranks not with a sliding or deforming mesh (stops with a message after the first rebuild)",
+  "the columns walk through opposite faces (hexahedra, prisms); on one rank a kernel entry per wall face since GPU plan G6 (#449; columns of at most 24 cells, TSSC only where no cell belongs to two columns; on a GPU run in the sweep only: RTX 2080, 2026-12-22, CPU = GPU check passed plain, with filter and TSSC and heated, 1.57x to 4.43x over the CPU; traced on 2026-12-23: the solve for u_tau took 44 to 49 % of the channel runs on that card; the cheaper solve of #498 has not run on a GPU yet), on ranks computed on the host (every rank updates all columns); the filter and TSSC averages start again after a restart (one rank and ranks); on ranks not with a sliding or deforming mesh (stops with a message after the first rebuild)",
   "checked on the plane channel only; no separated flow",
 ]
 

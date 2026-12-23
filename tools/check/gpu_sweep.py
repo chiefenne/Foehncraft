@@ -31,7 +31,7 @@ host by the source file that asked for them; the same counts on both
 devices, the seconds of the device that ran) with their share of the GPU
 run and the file that moves the most bytes.
 
-SIZES (skipped with --no-sizes) runs six models on meshes of 10^5 to 10^6
+SIZES (skipped with --no-sizes) runs models on meshes of 10^5 to 10^6
 cells, where the GPU is full, for the speed-up of each path.
 
 The table of all runs goes to target/gpu-sweep/sweep_table.md and
@@ -227,6 +227,9 @@ SIZES = (
      ("--set", "mesh.generate.cells=[800,300,1]", *iterations(100))),
     ("size: LES, 262k", "les_taylor_green_re1600",
      ("--set", "mesh.generate.cells=[64,64,64]", *until(0.5))),
+    # (16 384 wall faces, 6 % of the cells: about the share of a mesh around a car)
+    ("size: LES wall model, 262k", "les_channel_wmles_re1000",
+     ("--set", "mesh.generate.cells=[128,32,64]", "--set", "time.time_step=0.02", *steps(10))),
     ("size: all-speed, 262k", "cavity_re100_compressible",
      ("--set", "mesh.generate.cells=[512,512,1]", *iterations(100))),
     ("size: all-speed transient, 246k", "sound_burst_box",
