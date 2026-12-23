@@ -4897,6 +4897,9 @@ Gaps:
 - exact: [`cut_cylinder_under_water_feels_the_weight_of_the_displaced_water`](../../crates/foehncraft-flow/tests/vof.rs): the buoyancy of a cylinder cut out of the mesh within 1 % (measured 0.35 %)
 - consistency: [`cut_block_is_the_block_of_the_mesh`](../../crates/foehncraft-flow/tests/vof.rs): a block cut along the cell lines against a block that the mesh leaves out: the same splash and force
 - consistency: [`vof_cylinder_impact`](../../examples/cases/flow/vof_cylinder_impact.toml): a dam break against a cut cylinder, the volume of the water conserved (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-cylinder-impact))
+- exact: [`dye_diffuses_in_the_water_alone`](../../crates/foehncraft-flow/tests/vof.rs): the decay of a cosine in the water below an air layer that takes no dye, within 0.3 % (measured 0.11 %); nothing in the air
+- consistency: [`scalars_go_with_the_two_fluids`](../../crates/foehncraft-flow/tests/vof.rs): sloshing water, 300 steps: a scalar of 1 stays 1 to 1e-13, the mass of a dye stays within 1e-7 (measured 6e-12)
+- consistency: [`vof_dye`](../../examples/cases/flow/vof_dye.toml): dyed water collapses into clear water, the mass of the dye conserved (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-dye))
 - consistency: [`vof_drop_spread`](../../examples/cases/flow/vof_drop_spread.toml): a drop of 2 mm on a wall of 40 degrees spreads, the volume of the water conserved (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-drop-impact))
 - consistency: [`vof_drop_rebound`](../../examples/cases/flow/vof_drop_rebound.toml): a drop of 2 mm on a wall of 155 degrees jumps off after 10.8 ms, 12 % later than Richard, Clanet & Quere (2002) (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-drop-impact))
 - contract (bitwise): [`turbulent_volume_of_fluid_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): the wave maker with SST and film boiling with k-epsilon on 2 and 3 ranks
@@ -4906,7 +4909,7 @@ Gaps:
 
 - the dam-break front runs 5 to 17 % ahead of the measurements on meshes a/16 and a/32 alike (the early part of the gap may be the lifting time of the experiment's gate); the measured points are read from the text of the paper and still to be checked against the scan
 - the static drop keeps spurious currents of 0.18 m/s (Ca ~ 3e-3) and a Laplace jump 8 % low: the curvature is from twice-smoothed alpha, no height functions yet
-- no turbulence model with an elliptic equation, no hybrid RANS-LES or LES, scalars, sprays, penalised immersed bodies, rotating zones, sliding interfaces, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)
+- no turbulence model with an elliptic equation, no hybrid RANS-LES or LES, species, sprays, penalised immersed bodies, rotating zones, sliding interfaces, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)
 - the GPU (PTX) entries are built but not yet run on a GPU
 - with the default solver.rhie_chow the cell velocity at the interface of a slug that is pushed lags behind the flux by 8 % (14 % on a squeezed mesh); 0.5 to 0.8 % with "transient"
 - two sheared layers of different viscosity converge a little slower than first order (one mean viscosity at the face of the interface); with nu dt/dx^2 far above 1 and a jump of the viscosity one outer iteration per step can diverge, because the transposed stress is explicit (three are stable)
