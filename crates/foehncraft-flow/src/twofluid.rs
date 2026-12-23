@@ -946,7 +946,8 @@ struct Disp {
     /// operations).
     f: Fields,
     w: Work,
-    /// α of the inflow per boundary face.
+    /// α of the inflow per boundary face
+    /// ([`foehncraft_kernels::vof::CLOSED`]: no flow).
     alpha_b: Buf,
     grad_alpha: Buf3,
     gnorm: Buf,
@@ -1073,7 +1074,8 @@ pub struct TwoFluid {
     /// The dispersed phases.
     disp: Vec<Disp>,
     liq: Phase,
-    /// α_l of the inflow per boundary face.
+    /// α_l of the inflow per boundary face
+    /// ([`foehncraft_kernels::vof::CLOSED`]: no flow).
     alpha_lb: Buf,
     /// The total dispersed fraction (several phases).
     alpha_tot: Buf,
@@ -2658,10 +2660,28 @@ pub fn attach(
     }
     dev.fill(turb.jump, 0.0)?;
     dev.fill(liq.x_old, 0.0)?;
+    // the faces that nothing flows through take the fractions of their cell
+    // (the flux there is round-off, whose sign must not choose)
+    let mut closed = vec![false; nb];
+    for b in &mesh.boundaries {
+        let kind = case.boundary.get(&b.name);
+        if kind.is_some_and(|c| !c.is_open() && !c.has_wall_mass_flux()) {
+            for f in b.range() {
+                if f >= ni && f - ni < nb {
+                    closed[f - ni] = !is_in[f - ni];
+                }
+            }
+        }
+    }
+    let at_faces = |a: &dyn Fn(usize) -> f64| -> Vec<f64> {
+        let value = |i: usize| match closed[i] {
+            true => foehncraft_kernels::vof::CLOSED,
+            false => a(i),
+        };
+        (0..nb).map(value).collect()
+    };
     let alpha_lb = dev.alloc(nb)?;
-    let lb: Vec<f64> = (0..nb)
-        .map(|i| 1.0 - ab.iter().map(|a| a[i]).sum::<f64>())
-        .collect();
+    let lb = at_faces(&|i| 1.0 - ab.iter().map(|a| a[i]).sum::<f64>());
     dev.upload(alpha_lb, &lb)?;
     let wall_y = cell(dev)?;
     dev.upload(wall_y, &wy)?;
@@ -2703,7 +2723,7 @@ pub fn attach(
         dev.fill(ph.x_old, 0.0)?;
         dev.fill(ph.alpha, g.initial)?;
         let alpha_b = dev.alloc(nb)?;
-        dev.upload(alpha_b, &ab[p])?;
+        dev.upload(alpha_b, &at_faces(&|i| ab[p][i]))?;
         // the phase: the liquid's start velocity plus its terminal rise;
         // at the inflows the given velocity
         let ut = terminal_speed(kp);

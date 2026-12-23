@@ -61,6 +61,10 @@ def scale_of(k, va, a):
     import numpy as np
 
     ref = a["speed"] if k.startswith("velocity_") and "speed" in a else va
+    vector = [a.get(f"{k[:-1]}{c}") for c in "xyz"]
+    if k[:-1].endswith("_velocity_") and all(v is not None for v in vector):
+        # the velocity of a phase (`gas_velocity_x`)
+        ref = np.sqrt(sum(v * v for v in vector))
     return max(float(np.ptp(ref)), float(np.abs(ref).max()), 1e-300)
 
 

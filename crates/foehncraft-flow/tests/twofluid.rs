@@ -1114,6 +1114,22 @@ fn energy_case(name: &str, steps: usize, extra: &str) -> FlowCase {
     c
 }
 
+/// Bubbles in a pipe on a wedge get no velocity around the axis: the side
+/// planes have the fractions of their cell whatever the sign of the
+/// round-off flux through them (it was 6e-5 m/s after five steps).
+#[cfg(feature = "hdf5")]
+#[test]
+fn bubbles_in_a_wedge_get_no_swirl() {
+    let case = energy_case("bubbly_pipe_air_steam.toml", 5, "");
+    let dir = out("wedge_bubbles");
+    run(&case, "wedge_bubbles", &dir, |_| {}).unwrap();
+    let r = foehncraft_flow::restart::read(&dir.join("restart.h5")).unwrap();
+    let fastest = |u: &[f64]| u.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+    assert!(fastest(&r.state.u.x) > 1.0, "the pipe flows");
+    let swirl = fastest(&r.state.u.z);
+    assert!(swirl < 1e-12, "swirl of {swirl} m/s");
+}
+
 /// The heat exchange of the phases (MP5c): air at 350 K in water at 300 K
 /// at rest. The implicit exchange of a cell gives the difference
 /// 50 K/(1 + λ Δt)ⁿ, λ = H (1/C_l + 1/C_g), exactly, and keeps C_l T_l +

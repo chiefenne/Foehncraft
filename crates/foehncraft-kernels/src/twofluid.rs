@@ -274,7 +274,8 @@ pub fn transport_interior<T: Real>(
 /// value, the owner's where its flux leaves and the inflow value `ab`
 /// where it enters (the liquid's are the remainders), and G_k = a_k (j +
 /// Σ_m a_m (φ_k − φ_m)): a_k φ_k where all phases enter or all leave with
-/// the fractions the mixture flux was made of.
+/// the fractions the mixture flux was made of. A closed face
+/// ([`crate::vof::CLOSED`] in `ab`) has the owner's values both ways.
 #[inline(always)]
 #[allow(clippy::needless_range_loop)]
 pub fn transport_boundary<T: Real>(
@@ -290,10 +291,11 @@ pub fn transport_boundary<T: Real>(
     let mut f = [T::ZERO; MAX_PH];
     let (mut tp, mut tb) = (T::ZERO, T::ZERO);
     for k in 0..nd {
-        a[k] = if phi[k] >= T::ZERO { ap[k] } else { ab[k] };
+        let inflow = if ab[k] < T::ZERO { ap[k] } else { ab[k] };
+        a[k] = if phi[k] >= T::ZERO { ap[k] } else { inflow };
         f[k] = phi[k];
         tp += ap[k];
-        tb += ab[k];
+        tb += inflow;
     }
     a[nd] = if phi_l >= T::ZERO {
         T::ONE - tp
@@ -1732,6 +1734,12 @@ mod tests {
         // a wall
         let g = transport_boundary(2, &ap, &ab, &arr(&[0.0, 0.0]), 0.0, 0.0);
         assert_eq!((g[0], g[1]), (0.0, 0.0));
+        // a closed face: a flux of round-off has the fractions of the cell
+        // whatever its sign
+        let shut = arr(&[crate::vof::CLOSED; 2]);
+        let g = |s: f64| transport_boundary(2, &ap, &shut, &arr(&[s, 2.0 * s]), 3.0 * s, 0.0);
+        let (out, back) = (g(1e-25), g(-1e-25));
+        assert_eq!((out[0], out[1]), (-back[0], -back[1]));
     }
 
     /// One row of cells, two dispersed phases that slip against the liquid

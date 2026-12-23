@@ -2424,4 +2424,5 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   drop got a swirl, and one bit in the input grew to 1 % in 40 steps. It
   showed as "CPU and GPU differ". When they do, first compare two CPU runs
   whose input differs in one bit: if these differ as much, the GPU is not
-  the cause, but the sensitivity may still be a fault.
+  the cause, but the sensitivity may still be a fault. The two-fluid model
+  had the same fault, and its cases had been called chaotic for days.

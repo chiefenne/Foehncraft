@@ -403,7 +403,7 @@ CHT, IF97, porous, heat pipe, coupled radiation, MRF, sliding, swirl,
 immersed, all-speed, species, chemistry, VOF, two-fluid, cavitation,
 boiling, fog, sprays) shortened to a few hundred iterations or a few dozen
 steps, compares the fields of the two runs relative to their range (for
-ten sensitive cases, unconverged or chaotic in the short run, against five
+sensitive cases, unconverged or chaotic in the short run, against five
 times the noise floor of a third CPU run with one input one bit larger:
 `SENSITIVE` in the script), and
 gives per model the speed-up, the share of the GPU run spent in copies and
