@@ -4,7 +4,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
-| 471 | [Liquids that splash: a collapsing column, a drum with three bars, water on a block](#sph-splashing) | S1, S2 | `sph.run`, `sph.fill`, `[[fill]]`, `[[wall]]`, `omega`, `start = "packed"`, `run.backend` |
+| 471 | [Liquids that splash: a collapsing column, a drum with three bars, water on a block](#sph-splashing) | S1 to S3 | `sph.run`, `sph.fill`, `[[fill]]`, `[[wall]]`, `omega`, `start = "packed"`, `viscous`, `run.backend` |
 
 ---
 
@@ -35,16 +35,19 @@ There is no measurement of this case; the two cases below check the method.
 wall. The front runs 7 to 21 % ahead of the measurement (the
 volume-of-fluid solver: 5 to 17 %, [gallery 317](multiphase.md#vof-dam-break));
 the runs know nothing of the friction of the dry floor and of the time the
-diaphragm took to open. After 0.6 s 97 % of the energy is left.
+diaphragm took to open. After 0.6 s 98 % of the energy is left.
 
-<img src="../figures/gallery/sph_rotating_cylinders.png" alt="Oil between a standing outer and a turning inner cylinder: the speed falls in rings from the inner to the outer wall; the velocity of the particles lies a little below the exact curve; the torques of both walls settle just below the exact value" width="800" height="246">
+<img src="../figures/gallery/sph_rotating_cylinders.png" alt="Oil between a standing outer and a turning inner cylinder: the speed falls in rings from the inner to the outer wall; the velocity of the particles lies on the exact curve; the torques of both walls settle on the exact value" width="800" height="246">
 
 **Rotating cylinders, against the exact solution.**
 `rotating_cylinders.toml`, 25 particles across the gap. From 1.2 s on the
-torque of the outer wall is 1 % and that of the inner wall 6 % below the
-exact 4πμΩ r₁² r₂² / (r₂² − r₁²) = 0.419 N m per metre. The velocity lies up
-to 0.03 m/s below the exact profile (wall speed 0.5 m/s). Corrected
-gradients (stage S3) are to close this gap.
+torque of the outer wall is 1.8 % below and that of the inner wall 0.4 %
+above the exact 4πμΩ r₁² r₂² / (r₂² − r₁²) = 0.419 N m per metre, and the
+velocity lies within 0.001 m/s of the exact profile (wall speed 0.5 m/s).
+The viscous force comes from corrected velocity gradients
+(`viscous = "stress"`, the default with walls that hold the liquid); the
+force along the pairs alone left the inner torque 6 % and the velocity up to
+0.033 m/s too low.
 
 <img src="../figures/gallery/sph_column_on_block.png" alt="A 3D water column runs along a tank onto a small block at four times, coloured by the speed: the front reaches the block at 4 metres per second, water shoots up and around it, and drops fall back onto the water behind it" width="800" height="529">
 

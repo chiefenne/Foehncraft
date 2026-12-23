@@ -2,8 +2,8 @@
 
 Status: maintainer go of 2026-12-22 ("add an SPH module with the current
 best models but extendable"; "a full SPH and one coupled to finite
-volumes"; "CPU and GPU speed are key goals"). **Stage S1 (CPU) implemented
-2026-12-22**, [gallery 471](../gallery/particles.md#sph-splashing). The
+volumes"; "CPU and GPU speed are key goals"). **Stages S1 (CPU) and
+S2 (GPU) implemented 2026-12-22, the wall torque of S3 2026-12-23**, [gallery 471](../gallery/particles.md#sph-splashing). The
 stages below follow in this order; the finite-volume solver stays the core
 of Foehncraft, the particles are for liquids that splash, break up and meet
 moving parts (sloshing tanks, gear oil, wading), where a mesh is a burden.
