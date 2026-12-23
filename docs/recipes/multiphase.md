@@ -22,7 +22,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 481 | [Give a wall a contact angle: a drop that spreads or jumps off](#vof-contact-angle) |
 | 482 | [Put a body into a two-fluid case without a body-fitted mesh](#vof-immersed-bodies) |
 | 483 | [Carry a dye or another scalar with two fluids](#vof-scalars) |
-| UUU | [Stir two fluids: rotating zones and sliding meshes](#vof-rotating-zones) |
+| 484 | [Stir two fluids: rotating zones and sliding meshes](#vof-rotating-zones) |
 
 ---
 
@@ -84,7 +84,7 @@ The pressure written is the reduced one, with the reference density `[fluid] den
 - the coupled algorithm, rotating zones, sliding interfaces;
 - a periodic pair driven by a mass flow.
 
-Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle). Immersed bodies: [recipe 482](#vof-immersed-bodies). Passive scalars: [recipe 483](#vof-scalars). Stirrers: [recipe UUU](#vof-rotating-zones).
+Periodic sides and restarts: [recipe 470](#vof-restart-periodic). Several ranks: [recipe 472](#vof-ranks). Moving meshes: [recipe 479](#vof-moving-mesh). Turbulence: [recipe 480](#vof-turbulence). Contact angles: [recipe 481](#vof-contact-angle). Immersed bodies: [recipe 482](#vof-immersed-bodies). Passive scalars: [recipe 483](#vof-scalars). Stirrers: [recipe 484](#vof-rotating-zones).
 
 Energy and phase change: [recipe 358](#vof-phase-change).
 
@@ -814,7 +814,7 @@ python3 -m tools.plot.vof_dye output/pictures output/vof_dye
 ```
 
 <a id="vof-rotating-zones"></a>
-## UUU. Stir two fluids: rotating zones and sliding meshes
+## 484. Stir two fluids: rotating zones and sliding meshes
 
 ```toml
 [vof]

@@ -24,7 +24,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 481 | [A drop on a wall that water wets and on one that repels it](#vof-drop-impact) | L3 | `[vof.contact_angle]`, `wedge` |
 | 482 | [Water runs against a cylinder that is cut out of the mesh](#vof-cylinder-impact) | L3, L13 | `[vof]` with `[immersed] method = "cut"` |
 | 483 | [Dyed water collapses into clear water](#vof-dye) | L3 | `[scalars.<name>]` with `[vof]`, `[vof.scalar_diffusivity]` |
-| UUU | [Oil and water in a vessel with three stirrers](#vof-oil-water) | L3, D182 | `[vof]` with `[[sliding]]` and `[[mrf]]` |
+| 484 | [Oil and water in a vessel with three stirrers](#vof-oil-water) | L3, D182 | `[vof]` with `[[sliding]]` and `[[mrf]]` |
 
 ---
 
@@ -698,7 +698,7 @@ python3 -m tools.plot.vof_dye docs/figures/gallery output/vof_dye
 ```
 
 <a id="vof-oil-water"></a>
-## UUU. Oil and water in a vessel with three stirrers
+## 484. Oil and water in a vessel with three stirrers
 
 <img src="../figures/gallery/vof_oil_water.png" alt="A vessel with round ends, 0.44 m long and 0.2 m wide, seen from above at six times from 0.1 to 0.6 s, the oil in yellow to red and the water in green to blue by their speed. At the start the oil fills the upper half. The stirrer with three blades at the left and the one with five at the right cut through the interface: at 0.1 s single tongues of oil and water lie between their blades, at 0.6 s many thin layers. The stirrer with seven curved blades in the middle stands in the water; its water moves with up to 1 m/s and holds a few small red patches of oil. Outside the stirrers the two halves stay apart." width="1400" height="820">
 
