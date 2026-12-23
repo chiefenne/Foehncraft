@@ -1806,7 +1806,7 @@ Gaps:
 
 - a case without solid regions radiates through radiation.single_fluid (BFB-3a)
 - grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)
-- one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host, and no run of the coupling on GPU hardware is recorded yet (the maintainer's run of tools/check/gpu_radiation.py)
+- one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host; run on GPU hardware only by tools/check/gpu_radiation.py (RTX 2080, 2026-12-23: nine meshes the same bits as the threads), and on meshes below 10 000 cells the device is mostly slower than the threads
 - no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)
 - the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))
 - transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case
@@ -2983,7 +2983,7 @@ Gaps:
 
 Gaps:
 
-- on a device the bits of the threads are checked through the CPU device data path; no run on GPU hardware yet (the maintainer's run of tools/check/gpu_radiation.py)
+- the tests check the bits of the device through the CPU device data path; on GPU hardware only the maintainer's run of tools/check/gpu_radiation.py does (RTX 2080, 2026-12-23: scattering fog, same bits as the threads)
 - grey particles: one absorption and scattering coefficient per cell for all grey gases
 - anisotropic scattering checked against the scaled isotropic slab only (no exact anisotropic reference)
 
