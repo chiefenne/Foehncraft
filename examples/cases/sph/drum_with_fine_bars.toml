@@ -1,0 +1,83 @@
+# The drum of drum_with_bars.toml with fine particles around the bars: a third
+# of the spacing at the bars, which grows by a tenth of the distance. The fine
+# zones move with the bars; particles that they reach split in two, particles
+# they leave behind merge again.
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.0024
+start = "packed"
+walls = "no-slip"
+gravity = [0.0, -9.81, 0.0]
+max_speed = 2.0
+
+[fluid]
+density = 870.0
+viscosity = 0.03
+
+[[fill]]
+shape = "box"
+lower = [-0.1, -0.1, 0.0]
+upper = [0.1, -0.02, 0.0]
+
+[[wall]]
+name = "drum"
+shape = "cylinder"
+solid = "outside"
+center = [0.0, 0.0, 0.0]
+radius = 0.1
+
+[[wall]]
+name = "hub"
+shape = "cylinder"
+solid = "inside"
+center = [0.0, 0.0, 0.0]
+radius = 0.02
+omega = [0.0, 0.0, 12.0]
+
+[[wall]]
+name = "bar1"
+shape = "cylinder"
+solid = "inside"
+center = [0.00000000, 0.06000000, 0.0]
+radius = 0.013
+omega = [0.0, 0.0, 12.0]
+
+[[wall]]
+name = "bar2"
+shape = "cylinder"
+solid = "inside"
+center = [-0.05196152, -0.03000000, 0.0]
+radius = 0.013
+omega = [0.0, 0.0, 12.0]
+
+[[wall]]
+name = "bar3"
+shape = "cylinder"
+solid = "inside"
+center = [0.05196152, -0.03000000, 0.0]
+radius = 0.013
+omega = [0.0, 0.0, 12.0]
+
+[[refine]]
+wall = "bar1"
+spacing = 0.0008
+distance = 0.002
+
+[[refine]]
+wall = "bar2"
+spacing = 0.0008
+distance = 0.002
+
+[[refine]]
+wall = "bar3"
+spacing = 0.0008
+distance = 0.002
+
+[time]
+end = 1.0
+
+[output]
+monitor_every = 0.005
+particles_every = 0.05

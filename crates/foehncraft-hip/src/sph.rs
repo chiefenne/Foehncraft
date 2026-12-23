@@ -110,6 +110,12 @@ impl Exec for HipSph {
         })
     }
 
+    fn free(&mut self, b: Buf) -> Result<(), String> {
+        // (a dropped array gives its memory back)
+        self.bufs[b.index] = self.stream.alloc_zeros::<u8>(1).map_err(text)?;
+        Ok(())
+    }
+
     fn upload(&mut self, b: Buf, v: &[u8]) -> Result<(), String> {
         let s = self.stream.clone();
         s.memcpy_htod(v, &mut self.bufs[b.index].slice_mut(..v.len()))

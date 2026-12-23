@@ -9,10 +9,12 @@
 
 pub mod cpu;
 
+use crate::adapt::{Counts, Field};
 use crate::case::{Backend, Case};
 use crate::fill::Start;
+use crate::grid::Grid;
 use crate::restart::{Checkpoint, Head};
-use crate::solve::{Frame, Load, Monitor, Motion, SKIN, Solver, Stepper, Timings};
+use crate::solve::{Frame, LOOK, Load, Monitor, Motion, SKIN, Solver, Stepper, Timings};
 use crate::{Error, codes};
 use foehncraft_kernels::entry::{Entry, Raw};
 use foehncraft_kernels::sph::{PairReal, Params};
@@ -36,6 +38,8 @@ pub trait Exec {
     fn device(&self) -> String;
     /// A new array of zero bytes, aligned for f64.
     fn alloc(&mut self, bytes: usize) -> Result<Buf, String>;
+    /// Gives the memory of an array back; it must not be used any more.
+    fn free(&mut self, b: Buf) -> Result<(), String>;
     /// Copies bytes to the start of an array.
     fn upload(&mut self, b: Buf, v: &[u8]) -> Result<(), String>;
     /// Copies the first bytes of an array.
@@ -70,6 +74,20 @@ impl<T: Plain> Array<T> {
         let a = Self::new(e, v.len())?;
         a.set(e, v)?;
         Ok(a)
+    }
+
+    /// `v` in an array with room for `n`.
+    fn roomy(e: &mut impl Exec, v: &[T], n: usize) -> Result<Self, Error> {
+        let a = Self::new(e, n.max(v.len()))?;
+        a.set(e, v)?;
+        Ok(a)
+    }
+
+    /// Another array with room for `n` instead of this one.
+    fn renew(&mut self, e: &mut impl Exec, n: usize) -> Result<(), Error> {
+        e.free(self.buf).map_err(device)?;
+        *self = Self::new(e, n)?;
+        Ok(())
     }
 
     fn set(self, e: &mut impl Exec, v: &[T]) -> Result<(), Error> {
@@ -108,11 +126,19 @@ struct Liquid {
     flags: Array<u32>,
     id: Array<u32>,
     cell: Array<u32>,
+    m: Array<f64>,
+    h: Array<f64>,
+    /// Particles of several sizes: `m` and `h` are in use.
+    several: bool,
 }
 
 impl Liquid {
-    fn new(e: &mut impl Exec, n: usize) -> Result<Self, Error> {
+    fn new(e: &mut impl Exec, n: usize, several: bool) -> Result<Self, Error> {
+        let own = if several { n } else { 0 };
         Ok(Self {
+            m: Array::new(e, own)?,
+            h: Array::new(e, own)?,
+            several,
             x: Array::new(e, n)?,
             v: Array::new(e, n)?,
             drift: Array::new(e, n)?,
@@ -134,7 +160,61 @@ impl Liquid {
             flags: self.flags.raw(n),
             id: self.id.raw(n),
             cell: self.cell.raw(n),
+            m: self.m.raw(if self.several { n } else { 0 }),
+            h: self.h.raw(if self.several { n } else { 0 }),
         }
+    }
+
+    /// Copies the particles of the host.
+    fn set(&self, e: &mut impl Exec, l: &crate::solve::Liquid) -> Result<(), Error> {
+        self.x.set(e, &l.x)?;
+        self.v.set(e, &l.v)?;
+        self.drift.set(e, &l.drift)?;
+        self.rho.set(e, &l.rho)?;
+        self.rate.set(e, &l.rate)?;
+        self.flags.set(e, &l.flags())?;
+        self.id.set(e, &l.id)?;
+        self.cell.set(e, &l.cell)?;
+        self.m.set(e, &l.m)?;
+        self.h.set(e, &l.h)
+    }
+
+    /// The first `n` particles, without their cells.
+    fn get(&self, e: &mut impl Exec, n: usize) -> Result<crate::solve::Liquid, Error> {
+        let flags = self.flags.get(e, n)?;
+        let is = |bit: u32| flags.iter().map(|f| f & bit != 0).collect();
+        let own = if self.several { n } else { 0 };
+        Ok(crate::solve::Liquid {
+            x: self.x.get(e, n)?,
+            v: self.v.get(e, n)?,
+            drift: self.drift.get(e, n)?,
+            rho: self.rho.get(e, n)?,
+            rate: self.rate.get(e, n)?,
+            surface: is(k::SURFACE),
+            alone: is(k::ALONE),
+            id: self.id.get(e, n)?,
+            m: self.m.get(e, own)?,
+            h: self.h.get(e, own)?,
+            ..Default::default()
+        })
+    }
+
+    fn free(self, e: &mut impl Exec) -> Result<(), Error> {
+        for b in [
+            self.x.buf,
+            self.v.buf,
+            self.drift.buf,
+            self.rho.buf,
+            self.rate.buf,
+            self.flags.buf,
+            self.id.buf,
+            self.cell.buf,
+            self.m.buf,
+            self.h.buf,
+        ] {
+            e.free(b).map_err(device)?;
+        }
+        Ok(())
     }
 }
 
@@ -146,6 +226,9 @@ struct Walls {
     depth: Array<f64>,
     wall: Array<u32>,
     cell: Array<u32>,
+    volume: Array<f64>,
+    h: Array<f64>,
+    several: bool,
 }
 
 impl Walls {
@@ -156,6 +239,8 @@ impl Walls {
             depth: self.depth.raw(n),
             wall: self.wall.raw(n),
             cell: self.cell.raw(n),
+            volume: self.volume.raw(if self.several { n } else { 0 }),
+            h: self.h.raw(if self.several { n } else { 0 }),
         }
     }
 }
@@ -166,6 +251,8 @@ pub trait Kernels: PairReal {
     type Sort: Entry<Args = k::SortArgs<Self>>;
     /// See [`k::PlaceWalls`].
     type PlaceWalls: Entry<Args = k::WallArgs<Self>>;
+    /// See [`k::Reaches`].
+    type Reaches: Entry<Args = k::ReachArgs<Self>>;
     /// See [`k::List`].
     type List: Entry<Args = k::ListArgs<Self>>;
     /// See [`k::Half`].
@@ -187,6 +274,7 @@ macro_rules! kernels {
         impl Kernels for $r {
             type Sort = k::Sort<$r>;
             type PlaceWalls = k::PlaceWalls<$r>;
+            type Reaches = k::Reaches<$r>;
             type List = k::List<$r>;
             type Half = k::Half<$r>;
             type Strain = k::Strain<$r>;
@@ -200,9 +288,12 @@ macro_rules! kernels {
 kernels!(f32, f64);
 
 /// The solver on a device.
-pub struct DeviceSolver<R: Kernels, E: Exec> {
+pub struct DeviceSolver<R: Kernels + Plain, E: Exec> {
     e: E,
     grid: k::Cube,
+    /// The same cells for the host.
+    host: Grid,
+    /// Number of bins.
     cells: usize,
     params: Params<R>,
     motions: Vec<Motion>,
@@ -236,6 +327,16 @@ pub struct DeviceSolver<R: Kernels, E: Exec> {
     ws: Array<[R; 4]>,
     strain: Array<[R; 4]>,
     poses: Array<Pose>,
+    /// Smoothing lengths of the liquid and the walls in the precision of the
+    /// pair sums, and the largest in every bin (empty with one size).
+    ph: Array<R>,
+    wh: Array<R>,
+    most: Array<R>,
+    wall_most: Array<R>,
+    field: Option<Field>,
+    counts: Counts,
+    /// h over the spacing.
+    smoothing: f64,
     ptr: Array<u32>,
     list: Array<u32>,
     /// Entries a list can hold.
@@ -263,7 +364,7 @@ pub struct DeviceSolver<R: Kernels, E: Exec> {
     seconds: Timings,
 }
 
-impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
+impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
     /// The solver at the start of a case. The CPU solver makes the first
     /// order of the particles.
     pub fn new(mut e: E, c: &Case, start: Start, from: Option<Checkpoint>) -> Result<Self, Error> {
@@ -275,19 +376,19 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
             size: h.grid.size,
             dims: h.grid.dims.map(|d| d as u32),
             dim: h.dim as u32,
+            div: h.grid.div as u32,
+            per: h.grid.per() as u32,
         };
-        let cells = h.grid.len();
+        let cells = h.grid.len() * h.grid.per();
+        let several = h.field.is_some();
+        // (room for particles that split)
+        let room = if several { n + n / 4 } else { n };
         let e_ = &mut e;
-        let liquid = [Liquid::new(e_, n)?, Liquid::new(e_, n)?];
-        let a = &liquid[0];
-        a.x.set(e_, &l.x)?;
-        a.v.set(e_, &l.v)?;
-        a.drift.set(e_, &l.drift)?;
-        a.rho.set(e_, &l.rho)?;
-        a.rate.set(e_, &l.rate)?;
-        a.flags.set(e_, &l.flags())?;
-        a.id.set(e_, &l.id)?;
-        a.cell.set(e_, &l.cell)?;
+        let liquid = [
+            Liquid::new(e_, room, several)?,
+            Liquid::new(e_, room, several)?,
+        ];
+        liquid[0].set(e_, l)?;
         let mut wall_state = || -> Result<Walls, Error> {
             Ok(Walls {
                 x0: Array::of(e_, &w.x0)?,
@@ -296,11 +397,17 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
                 wall: Array::of(e_, &w.wall)?,
                 cell: Array::of(
                     e_,
-                    &w.centre
-                        .iter()
-                        .map(|x| grid.nearest(*x))
+                    // (the bins of the last lists: moving walls are past them)
+                    &(0..cells as u32)
+                        .flat_map(|b| {
+                            let (from, to) = (w.start[b as usize], w.start[b as usize + 1]);
+                            std::iter::repeat_n(b, (to - from) as usize)
+                        })
                         .collect::<Vec<_>>(),
                 )?,
+                volume: Array::of(e_, &w.volume)?,
+                h: Array::of(e_, &w.h)?,
+                several,
             })
         };
         let walls = [wall_state()?, wall_state()?];
@@ -308,39 +415,47 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
         let width = if h.dim == 2 { 64 } else { 192 };
         let mut s = Self {
             grid,
+            host: h.grid.clone(),
             cells,
             params: h.params,
             n,
-            room: n,
+            room,
             nw,
             liquid,
             walls,
             start: [Array::of(e_, &h.liquid.start)?, Array::new(e_, cells + 1)?],
             wall_start: [Array::of(e_, &w.start)?, Array::new(e_, cells + 1)?],
             count: Array::new(e_, cells)?,
-            sums: Array::new(e_, blocks.max((2 * n).div_ceil(BLOCK)))?,
+            sums: Array::new(e_, blocks.max((2 * room).div_ceil(BLOCK)))?,
             base: Array::new(e_, blocks)?,
-            order: Array::new(e_, n)?,
+            order: Array::new(e_, room)?,
             wall_order: Array::new(e_, nw)?,
-            listed: Array::of(e_, &h.listed)?,
-            accel: Array::new(e_, n)?,
+            listed: Array::roomy(e_, &h.listed, room)?,
+            accel: Array::new(e_, room)?,
             // (for the lists; every step packs the positions anew)
-            px: Array::of(e_, &h.listed_offsets())?,
-            pv: Array::of(e_, &h.pack.v)?,
+            px: Array::roomy(e_, &h.listed_offsets(), room)?,
+            pv: Array::roomy(e_, &h.pack.v, room)?,
             wall_x: Array::new(e_, nw)?,
             wx: Array::new(e_, nw)?,
             wv: Array::new(e_, nw)?,
             wn: Array::new(e_, nw)?,
             wa: Array::new(e_, nw)?,
             ws: Array::new(e_, if h.stress { nw } else { 0 })?,
-            strain: Array::new(e_, if h.stress { 2 * n } else { 0 })?,
+            strain: Array::new(e_, if h.stress { 2 * room } else { 0 })?,
             poses: Array::new(e_, h.motions.len())?,
-            ptr: Array::new(e_, 2 * n)?,
-            list: Array::new(e_, width * n)?,
+            ph: Array::roomy(e_, &h.pack.h, if several { room } else { 0 })?,
+            wh: Array::new(e_, if several { nw } else { 0 })?,
+            most: Array::new(e_, if several { cells } else { 0 })?,
+            wall_most: Array::new(e_, if several { cells } else { 0 })?,
+            field: h.field.clone(),
+            counts: h.counts,
+            smoothing: h.limits.h / h.limits.spacing,
+            ptr: Array::new(e_, 2 * room)?,
+            list: Array::new(e_, width * room)?,
             width,
-            extremes: Array::new(e_, 4 * n.div_ceil(BLOCK))?,
-            totals: Array::new(e_, 8 * n.div_ceil(BLOCK))?,
-            loads: Array::new(e_, 6 * h.motions.len() * n.div_ceil(LOAD_BLOCK))?,
+            extremes: Array::new(e_, 4 * room.div_ceil(BLOCK))?,
+            totals: Array::new(e_, 8 * room.div_ceil(BLOCK))?,
+            loads: Array::new(e_, 6 * h.motions.len() * room.div_ceil(LOAD_BLOCK))?,
             dim: h.dim,
             mass: h.mass,
             volume: h.volume,
@@ -386,7 +501,14 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
             c2: self.c0 * self.c0,
             rho0: self.rho0,
             mass: self.mass,
+            h: self.sized(self.ph, self.n),
         }
+    }
+
+    /// The first `n` entries of an array that only particles of several
+    /// sizes have.
+    fn sized<T: Plain>(&self, a: Array<T>, n: usize) -> Raw<T> {
+        a.raw(if self.field.is_some() { n } else { 0 })
     }
 
     fn pairs(&self) -> k::Pairs<R> {
@@ -405,6 +527,8 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
             size: R::from_f64(self.grid.size),
             stride: self.room as u64,
             riemann: u64::from(self.riemann),
+            h: self.sized(self.ph, self.n),
+            wh: self.sized(self.wh, self.nw),
         }
     }
 
@@ -425,6 +549,7 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
             wn: self.wn.raw(nw),
             wa: self.wa.raw(nw),
             ws: self.ws.raw(if self.stress { nw } else { 0 }),
+            wh: self.sized(self.wh, nw),
         };
         self.launch::<R::PlaceWalls>(nw, &a)
     }
@@ -536,8 +661,89 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
             self.place_walls()?;
         }
         self.listed_at = self.time;
+        self.counts.lists += 1;
+        if self.field.is_some() && self.counts.lists >= LOOK {
+            self.counts.lists = 0;
+            self.adapt()?;
+        }
         self.build_lists()?;
         self.seconds.lists += t0.elapsed().as_secs_f64();
+        Ok(())
+    }
+
+    /// Splits and merges the particles, on the host: a look every few lists
+    /// at a few particles near the edges of the zones.
+    fn adapt(&mut self) -> Result<(), Error> {
+        let Some(field) = self.field.clone() else {
+            return Ok(());
+        };
+        let e = &mut self.e;
+        let mut l = self.liquid[0].get(e, self.n)?;
+        let (nw, w) = (self.nw, self.walls[0]);
+        let walls = crate::solve::Walls {
+            x: self.wall_x.get(e, nw)?,
+            n0: w.n0.get(e, nw)?,
+            wall: w.wall.get(e, nw)?,
+            start: if nw > 0 {
+                self.wall_start[0].get(e, self.cells + 1)?
+            } else {
+                Vec::new()
+            },
+            ..Default::default()
+        };
+        let poses: Vec<Pose> = self.motions.iter().map(|m| m.pose(self.time)).collect();
+        let numbers = (self.smoothing, self.rho0, self.dim);
+        let near = |x, r| walls.beside(&self.host, &poses, x, r);
+        let time = self.time;
+        let other = l.adapt(&field, &self.motions, time, numbers, &mut self.counts, near)?;
+        if other {
+            self.lost += l.sort(&self.host);
+            let n = l.x.len();
+            if n > self.room {
+                self.grow(n + n / 4)?;
+            }
+            self.n = n;
+            let e = &mut self.e;
+            self.liquid[0].set(e, &l)?;
+            self.start[0].set(e, &l.start)?;
+            self.listed.set(e, &l.x)?;
+            let r = R::from_f64;
+            let offsets: Vec<[R; 4]> = (l.x.iter().zip(&l.centre))
+                .map(|(x, c)| [r(x[0] - c[0]), r(x[1] - c[1]), r(x[2] - c[2]), R::ZERO])
+                .collect();
+            self.px.set(e, &offsets)?;
+        } else {
+            self.liquid[0].h.set(&mut self.e, &l.h)?;
+        }
+        let h: Vec<R> = l.h.iter().map(|h| R::from_f64(*h)).collect();
+        self.ph.set(&mut self.e, &h)
+    }
+
+    /// Makes room for more particles; what the arrays hold is lost.
+    fn grow(&mut self, room: usize) -> Result<(), Error> {
+        let e = &mut self.e;
+        for l in &mut self.liquid {
+            l.free(e)?;
+            *l = Liquid::new(e, room, true)?;
+        }
+        let blocks = (self.cells + 1).div_ceil(BLOCK);
+        self.sums.renew(e, blocks.max((2 * room).div_ceil(BLOCK)))?;
+        self.order.renew(e, room)?;
+        self.listed.renew(e, room)?;
+        self.accel.renew(e, room)?;
+        self.px.renew(e, room)?;
+        self.pv.renew(e, room)?;
+        self.ph.renew(e, room)?;
+        if self.stress {
+            self.strain.renew(e, 2 * room)?;
+        }
+        self.ptr.renew(e, 2 * room)?;
+        self.list.renew(e, self.width * room)?;
+        self.extremes.renew(e, 4 * room.div_ceil(BLOCK))?;
+        self.totals.renew(e, 8 * room.div_ceil(BLOCK))?;
+        let walls = self.motions.len();
+        self.loads.renew(e, 6 * walls * room.div_ceil(LOAD_BLOCK))?;
+        self.room = room;
         Ok(())
     }
 
@@ -545,6 +751,23 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
     /// one is too long.
     fn build_lists(&mut self) -> Result<(), Error> {
         let n = self.n;
+        if self.field.is_some() {
+            let bins = self.cells;
+            let a = k::ReachArgs {
+                start: self.start[0].raw(bins + 1),
+                h: self.ph.raw(n),
+                out: self.most.raw(bins),
+            };
+            self.launch::<R::Reaches>(bins, &a)?;
+            if self.nw > 0 {
+                let a = k::ReachArgs {
+                    start: self.wall_start[0].raw(bins + 1),
+                    h: self.wh.raw(self.nw),
+                    out: self.wall_most.raw(bins),
+                };
+                self.launch::<R::Reaches>(bins, &a)?;
+            }
+        }
         loop {
             let a = k::ListArgs {
                 grid: self.grid,
@@ -557,6 +780,11 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
                 room: self.width as u64,
                 ptr: self.ptr.raw(2 * n),
                 list: self.list.raw(self.width * self.room),
+                h: self.sized(self.ph, n),
+                wh: self.sized(self.wh, self.nw),
+                most: self.sized(self.most, self.cells),
+                wall_most: self.sized(self.wall_most, self.cells),
+                skin: R::from_f64(SKIN * self.limits.h),
             };
             self.launch::<R::List>(n, &a)?;
             let blocks = (2 * n).div_ceil(BLOCK);
@@ -572,7 +800,7 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
                 break;
             }
             self.width = longest + longest / 4;
-            self.list = Array::new(&mut self.e, self.width * self.room)?;
+            self.list.renew(&mut self.e, self.width * self.room)?;
         }
         self.built += 1;
         Ok(())
@@ -656,6 +884,7 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
             rho0: self.rho0,
             dim: self.dim as f64,
             gain: if self.shifting { gain } else { 0.0 },
+            h: lim.h,
             cap,
         };
         self.launch::<R::Continuity>(n, &a)?;
@@ -702,7 +931,7 @@ impl<R: Kernels, E: Exec> DeviceSolver<R, E> {
     }
 }
 
-impl<R: Kernels, E: Exec> Stepper for DeviceSolver<R, E> {
+impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
     fn advance(&mut self) -> Result<f64, Error> {
         self.step()
     }
@@ -711,6 +940,7 @@ impl<R: Kernels, E: Exec> Stepper for DeviceSolver<R, E> {
         let blocks = self.n.div_ceil(BLOCK);
         let a = self.reduce_args(self.totals, 8 * blocks);
         self.launch::<k::Totals>(blocks, &a)?;
+        let several = self.field.is_some();
         let mut sums = [0.0; 2];
         let mut lower = [f64::INFINITY; 3];
         let mut upper = [f64::NEG_INFINITY; 3];
@@ -727,8 +957,9 @@ impl<R: Kernels, E: Exec> Stepper for DeviceSolver<R, E> {
             time: self.time,
             dt,
             particles: self.n,
-            kinetic: 0.5 * self.mass * sums[0],
-            potential: -self.mass * sums[1],
+            // (with several sizes the sums hold the masses)
+            kinetic: 0.5 * if several { 1.0 } else { self.mass } * sums[0],
+            potential: -if several { 1.0 } else { self.mass } * sums[1],
             max_speed: self.limits.max_speed,
             lower,
             upper,
@@ -758,6 +989,11 @@ impl<R: Kernels, E: Exec> Stepper for DeviceSolver<R, E> {
             id: l.id.get(e, n)?,
             wall: vec![0; n],
             liquid: n,
+            volume: if l.several {
+                l.m.get(e, n)?.iter().map(|m| m / self.rho0).collect()
+            } else {
+                Vec::new()
+            },
         };
         if walls {
             let nw = self.nw;
@@ -768,6 +1004,9 @@ impl<R: Kernels, E: Exec> Stepper for DeviceSolver<R, E> {
             f.p.resize(n + nw, 0.0);
             f.rho.resize(n + nw, self.rho0);
             f.surface.resize(n + nw, false);
+            if l.several {
+                f.volume.extend(self.walls[0].volume.get(e, nw)?);
+            }
             f.id.extend((0..nw).map(|i| (n + i) as u32));
         }
         Ok(f)
@@ -792,7 +1031,9 @@ impl<R: Kernels, E: Exec> Stepper for DeviceSolver<R, E> {
             walls: vec![String::new(); self.motions.len()],
             particles: n,
             wall_particles: nw,
+            sizes: self.field.as_ref().map(|_| self.counts.into()),
         };
+        let own = |n: usize| if l.several { n } else { 0 };
         let e = &mut self.e;
         Ok(Checkpoint {
             head,
@@ -808,6 +1049,10 @@ impl<R: Kernels, E: Exec> Stepper for DeviceSolver<R, E> {
             wall_n: w.n0.get(e, nw)?,
             wall_depth: w.depth.get(e, nw)?,
             wall: w.wall.get(e, nw)?,
+            m: l.m.get(e, own(n))?,
+            h: l.h.get(e, own(n))?,
+            wall_volume: w.volume.get(e, own(nw))?,
+            wall_h: w.h.get(e, own(nw))?,
         })
     }
 
@@ -826,6 +1071,7 @@ impl<R: Kernels, E: Exec> Stepper for DeviceSolver<R, E> {
         Ok(crate::solve::Numbers {
             lost: self.lost,
             lists: self.built,
+            changed: [self.counts.split, self.counts.merged],
             sound_speed: self.c0,
             neighbours: all / n.max(1) as f64,
             seconds: self.seconds,

@@ -13,10 +13,16 @@
 //! arXiv:2506.21206. It is also the blue-noise
 //! sampling of computer graphics by an SPH relaxation (Jiang et al. 2015,
 //! ACM Trans. Graph. 34).
+//!
+//! **Several sizes** (`[[refine]]`): the cubes of the lattice are cut into
+//! eight (in 2D four) until they have about the wanted spacing, then the
+//! points split and merge towards it while they relax as in a packed start.
 
+use crate::adapt::{self, Field};
 use crate::case::{Case, Solid, StartSpec};
 use crate::grid::Grid;
 use crate::shape::{Shape, norm};
+use crate::solve::Motion;
 use crate::{Error, codes};
 use rayon::prelude::*;
 use serde::Serialize;
@@ -85,6 +91,8 @@ pub struct WallParticle {
     pub depth: f64,
     /// Index of its `[[wall]]`.
     pub wall: u32,
+    /// Spacing it stands for.
+    pub spacing: f64,
 }
 
 /// The particles of a start.
@@ -98,7 +106,11 @@ pub struct Start {
     pub walls: Vec<WallParticle>,
     /// Volume of a particle.
     pub volume: f64,
-    /// The kernel.
+    /// Volume of every liquid particle, when they are of several sizes.
+    pub volumes: Vec<f64>,
+    /// The wanted spacing, with `[[refine]]`.
+    pub field: Option<Field>,
+    /// The kernel (of `sph.spacing`).
     pub kernel: Kernel,
     /// Quality of the start.
     pub quality: Quality,
@@ -213,7 +225,8 @@ pub fn start(c: &Case) -> Result<Start, Error> {
     let [lo, hi, anchor] = extent(&sh)?;
     // walls as deep as the kernel; packing holds a second depth at rest
     let deep = support + 0.5 * dx;
-    let packed = s.start == StartSpec::Packed;
+    // (particles of several sizes are always packed)
+    let packed = s.start == StartSpec::Packed || !c.refine.is_empty();
     let band = if packed { deep + support } else { deep };
     let mut first = [0i64; 3];
     let mut count = [1usize; 3];
@@ -238,44 +251,76 @@ pub fn start(c: &Case) -> Result<Start, Error> {
         }
         x
     };
-    let rows: Vec<Vec<([f64; 3], Side, f64)>> = (0..count[1] * count[2])
+    let volume = dx.powi(dim as i32);
+    let motions: Vec<Motion> = c.wall.iter().map(Motion::of).collect();
+    let field = Field::new(c)?;
+    let sizes = Sizes {
+        field: field.as_ref(),
+        motions: &motions,
+        dim,
+        smoothing: s.smoothing(),
+    };
+    let rows: Vec<Vec<Point>> = (0..count[1] * count[2])
         .into_par_iter()
         .map(|r| {
             let mut out = Vec::new();
             for i in 0..count[0] {
                 let x = point(i, r % count[1], r / count[1]);
+                if field.is_some() {
+                    sizes.fill(&sh, x, dx, band / dx, &mut out);
+                    continue;
+                }
                 let depth = sh.depth(x).0;
                 if depth > 0.0 {
                     if depth <= band {
-                        out.push((x, Side::Wall, depth));
+                        out.push((x, Side::Wall, depth, volume));
                     }
                 } else {
                     let f = sh.filled(x).0;
                     if f > 0.0 {
-                        out.push((x, Side::Liquid, f.min(-depth)));
+                        out.push((x, Side::Liquid, f.min(-depth), volume));
                     } else if packed && -f <= band {
-                        out.push((x, Side::Around, (-f).min(-depth)));
+                        out.push((x, Side::Around, (-f).min(-depth), volume));
                     }
                 }
             }
             out
         })
         .collect();
-    let mut pts: Vec<([f64; 3], Side, f64)> = rows.into_iter().flatten().collect();
-    let volume = dx.powi(dim as i32);
-    let steps = if packed {
+    let mut pts: Vec<Point> = rows.into_iter().flatten().collect();
+    let mut volumes: Vec<f64> = Vec::new();
+    let steps = if field.is_some() {
+        volumes = pts.iter().map(|p| p.3).collect();
+        sizes.relax(&sh, &mut pts, &mut volumes, deep / dx)?
+    } else if packed {
         // always with the same kernel: a wider one feels the rows at the
         // walls less and leaves them farther from the surface
         relax(&sh, &mut pts, dx, Kernel::new(1.3 * dx, dim), volume, deep)?
     } else {
         0
     };
-    let mut quality = measure(&pts, kernel, volume, support)?;
+    let own = |i: usize| {
+        if volumes.is_empty() {
+            dx
+        } else {
+            sizes.spacing(volumes[i])
+        }
+    };
+    let mut quality = if field.is_some() {
+        let s = sizes.sums(&pts, &volumes, sizes.smoothing, |i| {
+            pts[i].1 != Side::Liquid
+        })?;
+        let h = |i: usize| sizes.h(pts[i].0);
+        grade(s, h, support / kernel.h, packed)
+    } else {
+        measure(&pts, kernel, volume, support)?
+    };
     quality.steps = steps;
     let near: Vec<f64> = pts
         .iter()
-        .filter(|p| p.1 != Side::Around && p.2 < dx)
-        .map(|p| (p.2 / dx - 0.5).powi(2))
+        .enumerate()
+        .filter(|(i, p)| p.1 != Side::Around && p.2 < own(*i))
+        .map(|(i, p)| (p.2 / own(i) - 0.5).powi(2))
         .collect();
     quality.surface_rms = (near.iter().sum::<f64>() / near.len().max(1) as f64).sqrt();
 
@@ -284,19 +329,24 @@ pub fn start(c: &Case) -> Result<Start, Error> {
         v: Vec::new(),
         walls: Vec::new(),
         volume,
+        volumes: Vec::new(),
+        field: None,
         kernel,
         quality,
         domain: (lo, hi),
     };
-    for (x, side, _) in &pts {
+    for (i, (x, side, _, _)) in pts.iter().enumerate() {
         match side {
             Side::Liquid => {
                 out.x.push(*x);
                 out.v.push(c.fill[sh.filled(*x).1].velocity);
+                if let Some(v) = volumes.get(i) {
+                    out.volumes.push(*v);
+                }
             }
             Side::Wall => {
                 let (depth, wall) = sh.depth(*x);
-                if depth <= deep {
+                if depth <= deep / dx * sizes.wanted(*x, dx) {
                     let (shape, solid) = &sh.walls[wall as usize];
                     let n = shape.normal(*x, 1e-4 * dx);
                     let sign = if *solid == Solid::Inside { 1.0 } else { -1.0 };
@@ -305,6 +355,7 @@ pub fn start(c: &Case) -> Result<Start, Error> {
                         n: n.map(|v| v * sign),
                         depth,
                         wall,
+                        spacing: own(i),
                     });
                 }
             }
@@ -329,6 +380,7 @@ pub fn start(c: &Case) -> Result<Start, Error> {
         ));
     }
     out.domain = domain(c, &sh, lo, hi, dx, planar);
+    out.field = field;
     Ok(out)
 }
 
@@ -359,6 +411,10 @@ fn domain(
     (a, b)
 }
 
+/// A point of a start: place, side, distance to the edge of its side, and
+/// the volume it was made with.
+type Point = ([f64; 3], Side, f64, f64);
+
 /// The search cells, the cell of every point, the first entry of every cell
 /// and the points in the order of the cells.
 type Cells = (Grid, Vec<u32>, Vec<u32>, Vec<u32>);
@@ -367,9 +423,9 @@ type Cells = (Grid, Vec<u32>, Vec<u32>, Vec<u32>);
 type Sums = (f64, [f64; 3]);
 
 /// Points sorted into cells of the size of the support.
-fn cells(pts: &[([f64; 3], Side, f64)], support: f64) -> Result<Cells, Error> {
+fn cells(pts: &[Point], support: f64) -> Result<Cells, Error> {
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-    for (x, _, _) in pts {
+    for (x, ..) in pts {
         for d in 0..3 {
             lo[d] = lo[d].min(x[d]);
             hi[d] = hi[d].max(x[d]);
@@ -388,7 +444,7 @@ fn cells(pts: &[([f64; 3], Side, f64)], support: f64) -> Result<Cells, Error> {
 
 /// Σ V W and Σ V ∇W of every point (`None` of `skip` points).
 fn sums(
-    pts: &[([f64; 3], Side, f64)],
+    pts: &[Point],
     k: Kernel,
     volume: f64,
     skip: impl Fn(usize) -> bool + Sync,
@@ -423,10 +479,257 @@ fn sums(
         .collect())
 }
 
+/// Largest lattice cube of a wall over the wanted spacing.
+const WALL_CUBE: f64 = 1.1;
+
+/// Points this near to a surface, in spacings, belong to its first row.
+const FIRST_ROW: f64 = 0.75;
+
+/// Puts a point on its side of the surfaces, half a spacing away from them;
+/// a point of the first row comes back to that distance.
+fn settle_row(sh: &Shapes, p: &mut Point, dx: f64) {
+    p.2 = sh.room(p.1, p.0);
+    let lack = 0.5 * dx - p.2;
+    if lack < 0.0 && lack > (0.5 - FIRST_ROW) * dx {
+        shove(sh, p, lack, dx);
+    }
+    settle(sh, p, dx);
+}
+
+/// Moves a point away from the nearest surface.
+fn shove(sh: &Shapes, p: &mut Point, way: f64, dx: f64) {
+    let e = 1e-4 * dx;
+    let mut g = [0.0; 3];
+    for (d, v) in g.iter_mut().enumerate() {
+        let (mut a, mut b) = (p.0, p.0);
+        a[d] -= e;
+        b[d] += e;
+        *v = sh.room(p.1, b) - sh.room(p.1, a);
+    }
+    let l = norm(g);
+    if l > 0.0 {
+        for d in 0..3 {
+            p.0[d] += way * g[d] / l;
+        }
+    }
+}
+
+/// Puts a point on its side of the surfaces, half a spacing away from them.
+fn settle(sh: &Shapes, p: &mut Point, dx: f64) {
+    for _ in 0..4 {
+        p.2 = sh.room(p.1, p.0);
+        let lack = 0.5 * dx - p.2;
+        if lack <= 1e-9 * dx {
+            break;
+        }
+        shove(sh, p, lack, dx);
+    }
+}
+
+/// The start with particles of several sizes.
+struct Sizes<'a> {
+    field: Option<&'a Field>,
+    motions: &'a [Motion],
+    dim: usize,
+    smoothing: f64,
+}
+
+impl Sizes<'_> {
+    /// The wanted spacing at a point, `dx` without a field.
+    fn wanted(&self, x: [f64; 3], dx: f64) -> f64 {
+        self.field.map_or(dx, |f| f.at(x, self.motions, 0.0))
+    }
+
+    fn h(&self, x: [f64; 3]) -> f64 {
+        self.smoothing * self.wanted(x, 0.0)
+    }
+
+    fn spacing(&self, volume: f64) -> f64 {
+        if self.dim == 2 {
+            volume.sqrt()
+        } else {
+            volume.cbrt()
+        }
+    }
+
+    /// Cuts the lattice cube of `size` around `x` until its parts have about
+    /// the wanted spacing, and keeps the parts up to `band` spacings around
+    /// the liquid.
+    fn fill(&self, sh: &Shapes, x: [f64; 3], size: f64, band: f64, out: &mut Vec<Point>) {
+        let s = self.wanted(x, size);
+        // (the wanted spacing may be smaller at a corner of the cube)
+        let corner = 0.5 * (self.dim as f64).sqrt() * size;
+        let f = self.field.map_or(0.0, |f| f.growth);
+        // Walls are not coarser than the liquid beside them, which would find
+        // its way between their particles.
+        let much = if sh.depth(x).0 > -corner {
+            WALL_CUBE
+        } else {
+            1.42
+        };
+        if size > much * (s - f * corner).max(self.field.map_or(s, |f| f.fine)) {
+            for k in 0..1usize << self.dim {
+                let mut y = x;
+                for (d, v) in y.iter_mut().enumerate().take(self.dim) {
+                    *v += if k >> d & 1 == 1 { 0.25 } else { -0.25 } * size;
+                }
+                self.fill(sh, y, 0.5 * size, band, out);
+            }
+            return;
+        }
+        let depth = sh.depth(x).0;
+        let volume = size.powi(self.dim as i32);
+        let far = band * s.max(size);
+        if depth > 0.0 {
+            if depth <= far {
+                out.push((x, Side::Wall, depth, volume));
+            }
+            return;
+        }
+        let f = sh.filled(x).0;
+        if f > 0.0 {
+            out.push((x, Side::Liquid, f.min(-depth), volume));
+        } else if -f <= far {
+            out.push((x, Side::Around, (-f).min(-depth), volume));
+        }
+    }
+
+    fn sums(
+        &self,
+        pts: &[Point],
+        volumes: &[f64],
+        k: f64,
+        skip: impl Fn(usize) -> bool + Sync,
+    ) -> Result<Vec<Option<Sums>>, Error> {
+        let x: Vec<[f64; 3]> = pts.iter().map(|p| p.0).collect();
+        let h: Vec<f64> = x.par_iter().map(|x| k * self.wanted(*x, 0.0)).collect();
+        adapt::sums(&x, volumes, &h, self.dim, skip)
+    }
+
+    /// Splits and merges the points on each side to the wanted spacing and
+    /// relaxes them; returns the number of steps.
+    fn relax(
+        &self,
+        sh: &Shapes,
+        pts: &mut Vec<Point>,
+        volumes: &mut Vec<f64>,
+        deep: f64,
+    ) -> Result<usize, Error> {
+        const STEPS: usize = 100;
+        for step in 0..STEPS {
+            // the first steps look at the sizes again and again
+            if step <= STEPS / 2 && step.is_multiple_of(5) {
+                self.change(sh, pts, volumes)?;
+            }
+            // (the outer half of the band holds the rest in place)
+            let held: Vec<bool> = pts
+                .par_iter()
+                .map(|p| p.1 != Side::Liquid && p.2 > deep * self.wanted(p.0, 0.0))
+                .collect();
+            if step == 0 {
+                pts.par_iter_mut()
+                    .zip(volumes.par_iter())
+                    .zip(&held)
+                    .filter(|(_, h)| !**h)
+                    .for_each(|((p, v), _)| settle(sh, p, self.spacing(*v)));
+            }
+            let s = self.sums(pts, volumes, 1.3, |i| held[i])?;
+            let gain = 0.2 * (1.0 - 0.7 * step as f64 / STEPS as f64);
+            pts.par_iter_mut()
+                .zip(volumes.par_iter())
+                .zip(&s)
+                .for_each(|((p, v), s)| {
+                    let Some((_, a)) = s else { return };
+                    let (h, dx) = (1.3 * self.wanted(p.0, 0.0), self.spacing(*v));
+                    let l = gain * h * h * norm(*a);
+                    if l == 0.0 {
+                        return;
+                    }
+                    let way = l.min(0.1 * dx);
+                    for m in 0..3 {
+                        p.0[m] -= gain * h * h * a[m] * way / l;
+                    }
+                    p.2 -= way;
+                    if p.2 < FIRST_ROW * dx {
+                        settle_row(sh, p, dx);
+                    }
+                });
+        }
+        Ok(STEPS)
+    }
+
+    /// Splits and merges the points once.
+    fn change(
+        &self,
+        sh: &Shapes,
+        pts: &mut Vec<Point>,
+        volumes: &mut Vec<f64>,
+    ) -> Result<(), Error> {
+        let x: Vec<[f64; 3]> = pts.iter().map(|p| p.0).collect();
+        // (walls keep the cubes of the lattice: their rows have no gaps)
+        let wanted: Vec<f64> = pts
+            .par_iter()
+            .zip(volumes.par_iter())
+            .map(|(p, v)| match p.1 {
+                Side::Wall => *v,
+                _ => self.wanted(p.0, 0.0).powi(self.dim as i32),
+            })
+            .collect();
+        let kind = |i: usize| match pts[i].1 {
+            Side::Liquid => 0,
+            Side::Around => 1,
+            Side::Wall => 2 + sh.depth(pts[i].0).1,
+        };
+        let c = adapt::changes(&x, volumes, &wanted, self.dim, kind, |_, _| None)?;
+        let mut gone = vec![false; pts.len()];
+        for &(i, j) in &c.merge {
+            let (a, b) = (volumes[i], volumes[j]);
+            let q = pts[j].0;
+            for (p, q) in pts[i].0.iter_mut().zip(q) {
+                *p = (a * *p + b * q) / (a + b);
+            }
+            volumes[i] = a + b;
+            gone[j] = true;
+        }
+        for &(i, e) in &c.split {
+            let mut p = pts[i];
+            volumes[i] *= 0.5;
+            for d in 0..3 {
+                p.0[d] -= e[d];
+                pts[i].0[d] += e[d];
+            }
+            pts.push(p);
+            volumes.push(volumes[i]);
+            gone.push(false);
+        }
+        let touched = c.merge.iter().map(|m| m.0);
+        for i in touched
+            .chain(c.split.iter().map(|s| s.0))
+            .collect::<Vec<_>>()
+        {
+            settle(sh, &mut pts[i], self.spacing(volumes[i]));
+        }
+        for i in x.len()..pts.len() {
+            settle(sh, &mut pts[i], self.spacing(volumes[i]));
+        }
+        let mut k = 0;
+        pts.retain(|_| {
+            k += 1;
+            !gone[k - 1]
+        });
+        k = 0;
+        volumes.retain(|_| {
+            k += 1;
+            !gone[k - 1]
+        });
+        Ok(())
+    }
+}
+
 /// Relaxes the points; returns the number of steps.
 fn relax(
     sh: &Shapes,
-    pts: &mut [([f64; 3], Side, f64)],
+    pts: &mut [Point],
     dx: f64,
     k: Kernel,
     volume: f64,
@@ -439,30 +742,7 @@ fn relax(
         .map(|p| p.1 != Side::Liquid && p.2 > deep)
         .collect();
     // first onto their side of the surfaces
-    let settle = |p: &mut ([f64; 3], Side, f64)| {
-        for _ in 0..4 {
-            p.2 = sh.room(p.1, p.0);
-            let lack = 0.5 * dx - p.2;
-            if lack <= 1e-9 * dx {
-                break;
-            }
-            let e = 1e-4 * dx;
-            let mut g = [0.0; 3];
-            for (d, v) in g.iter_mut().enumerate() {
-                let (mut a, mut b) = (p.0, p.0);
-                a[d] -= e;
-                b[d] += e;
-                *v = sh.room(p.1, b) - sh.room(p.1, a);
-            }
-            let l = norm(g);
-            if l == 0.0 {
-                break;
-            }
-            for d in 0..3 {
-                p.0[d] += lack * g[d] / l;
-            }
-        }
-    };
+    let settle = |p: &mut Point| settle(sh, p, dx);
     pts.par_iter_mut()
         .zip(&held)
         .filter(|(_, h)| !**h)
@@ -502,21 +782,22 @@ fn relax(
 }
 
 /// The quality of the liquid particles a kernel away from the free surface.
-fn measure(
-    pts: &[([f64; 3], Side, f64)],
-    k: Kernel,
-    volume: f64,
-    support: f64,
-) -> Result<Quality, Error> {
+fn measure(pts: &[Point], k: Kernel, volume: f64, support: f64) -> Result<Quality, Error> {
     let has_around = pts.iter().any(|p| p.1 == Side::Around);
     let s = sums(pts, k, volume, |i| pts[i].1 != Side::Liquid)?;
+    Ok(grade(s, |_| k.h, support / k.h, has_around))
+}
+
+/// The quality from the sums of the points; `h(i)` is the smoothing length
+/// of a point, `ends` the end of the kernel over it.
+fn grade(s: Vec<Option<Sums>>, h: impl Fn(usize) -> f64, ends: f64, has_around: bool) -> Quality {
     let mut q = Quality::default();
     let mut n = 0.0;
-    for (w, a) in s.into_iter().flatten() {
-        let g = k.h * norm(a);
+    for (i, (w, a)) in s.into_iter().enumerate().filter_map(|(i, s)| Some((i, s?))) {
+        let g = h(i) * norm(a);
         // without points around the liquid its free surface is no error of
         // the start: leave out what the kernel cuts off
-        if !has_around && g > 0.5 / support * k.h {
+        if !has_around && g > 0.5 / ends {
             continue;
         }
         let e = (w - 1.0).abs();
@@ -530,5 +811,5 @@ fn measure(
         q.density_rms = (q.density_rms / n).sqrt();
         q.gradient_rms = (q.gradient_rms / n).sqrt();
     }
-    Ok(q)
+    q
 }

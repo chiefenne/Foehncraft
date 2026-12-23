@@ -9,6 +9,11 @@ pub struct Grid {
     pub size: f64,
     /// Cells per direction.
     pub dims: [usize; 3],
+    /// Bins of a cell in each direction (1 but for particles of several
+    /// sizes).
+    pub div: usize,
+    /// Directions in which the cells are cut into bins.
+    pub cut: usize,
 }
 
 /// Largest number of cells of a grid.
@@ -32,7 +37,57 @@ impl Grid {
             origin: lower,
             size,
             dims,
+            div: 1,
+            cut: 3,
         })
+    }
+
+    /// Cuts the cells into bins not smaller than `least`, at most four in
+    /// each of the first `dim` directions.
+    pub fn cut(mut self, least: f64, dim: usize) -> Self {
+        let most = (MAX_CELLS / self.len() as f64).powf(1.0 / dim as f64);
+        self.div = (self.size / least).min(most).clamp(1.0, 4.0) as usize;
+        self.cut = dim;
+        self
+    }
+
+    /// Bins of a cell.
+    pub fn per(&self) -> usize {
+        self.div.pow(self.cut as u32)
+    }
+
+    /// The bin of a point; `None` outside the grid.
+    pub fn bin(&self, x: [f64; 3]) -> Option<usize> {
+        let c = self.index(self.cell(x)?);
+        if self.div == 1 {
+            return Some(c);
+        }
+        let of = |d: usize| {
+            let q = (x[d] - self.origin[d]) / self.size;
+            (((q - q.floor()) * self.div as f64) as usize).min(self.div - 1)
+        };
+        let z = if self.cut == 3 { of(2) } else { 0 };
+        Some(c * self.per() + of(0) + self.div * (of(1) + self.div * z))
+    }
+
+    /// Lower corner of a cell.
+    pub(crate) fn first_corner(&self, cell: usize) -> [f64; 3] {
+        let c = self.coordinates(cell);
+        [0, 1, 2].map(|d| self.origin[d] + c[d] as f64 * self.size)
+    }
+
+    /// How far a point lies outside of bin `l` of the cell with the lower
+    /// corner `first`, in each direction.
+    pub(crate) fn off_bin(&self, x: [f64; 3], first: [f64; 3], l: usize) -> [f64; 3] {
+        let n = self.div;
+        let k = [l % n, (l / n) % n, l / (n * n)];
+        let size = self.size / n as f64;
+        let mut out = [0.0; 3];
+        for d in 0..self.cut {
+            let low = first[d] + k[d] as f64 * size;
+            out[d] = (low - x[d]).max(x[d] - low - size).max(0.0);
+        }
+        out
     }
 
     /// Number of cells.
@@ -95,11 +150,11 @@ impl Grid {
         })
     }
 
-    /// Sorts points by cell, points of one cell in their order: the start of
-    /// every cell in the order, and the order. `cells` holds the cell number
+    /// Sorts points by bin, points of one bin in their order: the start of
+    /// every bin in the order, and the order. `cells` holds the bin number
     /// of every point.
     pub fn sort(&self, cells: &[u32]) -> (Vec<u32>, Vec<u32>) {
-        let mut start = vec![0u32; self.len() + 1];
+        let mut start = vec![0u32; self.len() * self.per() + 1];
         for &c in cells {
             start[c as usize + 1] += 1;
         }

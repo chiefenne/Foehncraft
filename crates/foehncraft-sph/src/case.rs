@@ -24,6 +24,9 @@ pub struct Case {
     /// The walls.
     #[serde(default)]
     pub wall: Vec<Wall>,
+    /// Where the particles are smaller than `sph.spacing`.
+    #[serde(default)]
+    pub refine: Vec<Refine>,
     /// The time.
     pub time: Time,
     /// The files.
@@ -47,8 +50,12 @@ pub struct Sph {
     pub name: Option<String>,
     /// 2 (x and y) or 3.
     pub dimension: usize,
-    /// Spacing of the particles Δx (m).
+    /// Spacing of the particles Δx (m); with `[[refine]]` the largest one.
     pub spacing: f64,
+    /// How fast the spacing grows with the distance from a `[[refine]]`
+    /// (m per m).
+    #[serde(default = "growth")]
+    pub growth: f64,
     /// Smoothing length over the spacing, h/Δx (default 1.45 in 2D, 1.3 in 3D);
     /// the kernel ends at 2h.
     #[serde(default)]
@@ -116,6 +123,9 @@ impl Sph {
     }
 }
 
+fn growth() -> f64 {
+    0.1
+}
 fn delta() -> f64 {
     0.1
 }
@@ -240,6 +250,26 @@ pub struct Wall {
     pub pivot: [f64; 3],
 }
 
+/// `[[refine]]`: smaller particles at a wall, with which the zone moves, or
+/// in and around a shape. Particles split on their way in and merge on their
+/// way out.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct Refine {
+    /// Name of the wall.
+    #[serde(default)]
+    pub wall: Option<String>,
+    /// The shape, instead of a wall.
+    #[serde(flatten)]
+    pub shape: Option<ShapeSpec>,
+    /// Spacing of the particles there (m), at least an eighth of
+    /// `sph.spacing`.
+    pub spacing: f64,
+    /// Distance up to which the spacing stays the same (m); from there it
+    /// grows by `sph.growth`.
+    #[serde(default)]
+    pub distance: f64,
+}
+
 /// `[time]`.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -325,6 +355,7 @@ fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
     for (name, own) in [
         ("fill", &["velocity"][..]),
         ("wall", &["name", "solid", "velocity", "omega", "pivot"][..]),
+        ("refine", &["wall", "spacing", "distance"][..]),
     ] {
         let Some(toml::Value::Array(list)) = t.get(name) else {
             continue;
@@ -334,6 +365,7 @@ fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
                 Some("box") => &["lower", "upper"],
                 Some("sphere") => &["center", "radius"],
                 Some("cylinder") => &["center", "axis", "radius", "length"],
+                None if name == "refine" => &[],
                 _ => &["file", "scale"],
             };
             for k in entry.keys() {
@@ -433,6 +465,25 @@ impl Case {
                 return bad(&format!("wall `{}`: a 2D wall moves in the plane", w.name));
             }
         }
+        if !not_neg(s.growth) || s.growth > 0.5 {
+            return bad("`sph.growth` must lie between 0 and 0.5");
+        }
+        for r in &self.refine {
+            if !(pos(r.spacing) && r.spacing <= s.spacing && r.spacing >= 0.125 * s.spacing) {
+                return bad(
+                    "the `spacing` of a `[[refine]]` must lie between an eighth of `sph.spacing` and `sph.spacing`",
+                );
+            }
+            if !not_neg(r.distance) {
+                return bad("the `distance` of a `[[refine]]` must not be negative");
+            }
+            match (&r.wall, &r.shape) {
+                (Some(n), None) if self.wall.iter().any(|w| w.name == *n) => {}
+                (Some(n), None) => return bad(&format!("`[[refine]]`: no wall is named `{n}`")),
+                (None, Some(_)) => {}
+                _ => return bad("a `[[refine]]` needs either a `wall` or a `shape`"),
+            }
+        }
         if s.dimension == 2
             && (s.gravity[2] != 0.0 || self.fill.iter().any(|f| f.velocity[2] != 0.0))
         {
@@ -446,6 +497,7 @@ impl Case {
         let shapes = self.fill.iter().map(|f| &f.shape);
         shapes
             .chain(self.wall.iter().map(|w| &w.shape))
+            .chain(self.refine.iter().filter_map(|r| r.shape.as_ref()))
             .filter_map(|s| match s {
                 ShapeSpec::Stl { file, .. } => Some(self.base.join(file)),
                 _ => None,

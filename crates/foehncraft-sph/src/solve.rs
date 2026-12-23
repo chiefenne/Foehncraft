@@ -10,7 +10,8 @@
 //! The list holds the neighbours up to the kernel support plus a skin and
 //! is kept until a particle has moved half the skin.
 
-use crate::case::{Backend, Case, Precision, StabilisationSpec, ViscousSpec, WallSpec};
+use crate::adapt::{Counts, Field, largest_of_bins};
+use crate::case::{Backend, Case, Precision, StabilisationSpec, ViscousSpec, Wall, WallSpec};
 use crate::fill::{self, Kernel, Quality, Start};
 use crate::grid::Grid;
 use crate::restart::{Checkpoint, Head};
@@ -85,6 +86,9 @@ pub struct Frame {
     pub wall: Vec<u32>,
     /// Number of liquid particles.
     pub liquid: usize,
+    /// Volume at rest of every particle (m³; m² in 2D), when they are of
+    /// several sizes; else empty.
+    pub volume: Vec<f64>,
 }
 
 impl Frame {
@@ -110,6 +114,13 @@ impl Frame {
             id: (0..all as u32).collect(),
             wall,
             liquid: n,
+            volume: if s.volumes.is_empty() {
+                Vec::new()
+            } else {
+                let of = |w: &fill::WallParticle| w.spacing.powi(c.sph.dimension as i32);
+                let walls = s.walls.iter().map(of);
+                s.volumes.iter().copied().chain(walls).collect()
+            },
         }
     }
 }
@@ -142,6 +153,10 @@ pub struct Summary {
     pub lost: usize,
     /// Neighbour lists built.
     pub lists: usize,
+    /// Particles split and pairs merged (`[[refine]]`).
+    pub split: usize,
+    /// See `split`.
+    pub merged: usize,
     /// Speed of sound (m/s).
     pub sound_speed: f64,
     /// Quality of the start.
@@ -154,6 +169,11 @@ pub struct Summary {
     pub seconds: Timings,
     /// Liquid particles times steps per second of the steps.
     pub particle_steps_per_second: f64,
+}
+
+/// Puts `v` into the order `from`.
+fn take<T: Copy + Send + Sync>(v: &mut Vec<T>, from: &[usize]) {
+    *v = from.par_iter().map(|&i| v[i]).collect();
 }
 
 /// The liquid.
@@ -171,11 +191,59 @@ pub(crate) struct Liquid {
     pub(crate) id: Vec<u32>,
     pub(crate) centre: Vec<[f64; 3]>,
     pub(crate) cell: Vec<u32>,
-    /// First particle of every cell.
+    /// First particle of every bin.
     pub(crate) start: Vec<u32>,
+    /// Masses and smoothing lengths of particles of several sizes, else
+    /// empty.
+    pub(crate) m: Vec<f64>,
+    pub(crate) h: Vec<f64>,
 }
 
 impl Liquid {
+    /// The mass of particle `i`, `all` when all are the same.
+    #[inline]
+    pub(crate) fn mass(&self, i: usize, all: f64) -> f64 {
+        if self.m.is_empty() { all } else { self.m[i] }
+    }
+
+    /// Sorts the particles into the bins of a grid; those outside are lost.
+    /// Returns their number.
+    pub(crate) fn sort(&mut self, grid: &Grid) -> usize {
+        // the liquid: out of the grid is lost
+        let l = self;
+        let found: Vec<Option<u32>> =
+            l.x.par_iter()
+                .map(|x| grid.bin(*x).map(|b| b as u32))
+                .collect();
+        let keep: Vec<u32> = (0..l.x.len() as u32)
+            .filter(|&i| found[i as usize].is_some())
+            .collect();
+        let lost = l.x.len() - keep.len();
+        let cells: Vec<u32> = keep.iter().filter_map(|&i| found[i as usize]).collect();
+        let (start, order) = grid.sort(&cells);
+        l.start = start;
+        let from: Vec<usize> = order.iter().map(|&k| keep[k as usize] as usize).collect();
+        take(&mut l.x, &from);
+        take(&mut l.v, &from);
+        take(&mut l.rho, &from);
+        take(&mut l.rate, &from);
+        take(&mut l.drift, &from);
+        take(&mut l.surface, &from);
+        take(&mut l.alone, &from);
+        take(&mut l.id, &from);
+        if !l.m.is_empty() {
+            take(&mut l.m, &from);
+            take(&mut l.h, &from);
+        }
+        l.cell = order.par_iter().map(|&k| cells[k as usize]).collect();
+        l.centre = l
+            .cell
+            .par_iter()
+            .map(|&c| grid.centre(grid.coordinates(c as usize / grid.per())))
+            .collect();
+        lost
+    }
+
     /// The marks of the particles as the GPU kernels keep them.
     pub(crate) fn flags(&self) -> Vec<u32> {
         let of = |(s, a): (&bool, &bool)| (u32::from(*s) * SURFACE) | (u32::from(*a) * ALONE);
@@ -193,6 +261,37 @@ pub(crate) struct Walls {
     pub(crate) x: Vec<[f64; 3]>,
     pub(crate) centre: Vec<[f64; 3]>,
     pub(crate) start: Vec<u32>,
+    /// Volumes and smoothing lengths of walls of several sizes, else empty.
+    pub(crate) volume: Vec<f64>,
+    pub(crate) h: Vec<f64>,
+}
+
+impl Walls {
+    /// The normal of the wall particle nearest to `x` within `reach`.
+    pub(crate) fn beside(
+        &self,
+        g: &Grid,
+        poses: &[foehncraft_kernels::sph_step::Pose],
+        x: [f64; 3],
+        reach: f64,
+    ) -> Option<[f64; 3]> {
+        if self.start.is_empty() {
+            return None;
+        }
+        let mut best = (reach, None);
+        for (cell, _) in g.around(g.cell(x)?) {
+            for j in self.start[cell * g.per()]..self.start[(cell + 1) * g.per()] {
+                let j = j as usize;
+                let r = norm([0, 1, 2].map(|d| x[d] - self.x[j][d]));
+                if r < best.0 {
+                    best = (r, Some(j));
+                }
+            }
+        }
+        let j = best.1?;
+        let m = &poses[self.wall[j] as usize];
+        Some(turn(self.n0[j], m.axis, (m.sin, m.cos)))
+    }
 }
 
 /// The arrays of the pair sums in their precision.
@@ -208,6 +307,9 @@ pub(crate) struct Pack<R> {
     /// only with the viscous force from gradients.
     pub(crate) ws: Vec<[R; 4]>,
     pub(crate) strain: Vec<[R; 4]>,
+    /// Smoothing lengths, or empty.
+    pub(crate) h: Vec<R>,
+    pub(crate) wh: Vec<R>,
 }
 
 /// The rigid motion of a wall.
@@ -243,6 +345,26 @@ fn turn(a: [f64; 3], e: [f64; 3], (s, c): (f64, f64)) -> [f64; 3] {
 }
 
 impl Motion {
+    /// The motion of a wall.
+    pub(crate) fn of(w: &Wall) -> Self {
+        Self {
+            velocity: w.velocity,
+            omega: w.omega,
+            pivot: w.pivot,
+        }
+    }
+
+    /// Where a point that moves with the wall was at the start.
+    pub(crate) fn at_rest(&self, x: [f64; 3], t: f64) -> [f64; 3] {
+        if !self.moves() {
+            return x;
+        }
+        let p = self.pivot_at(t);
+        let (axis, (s, c)) = self.angle(t);
+        let a = turn([0, 1, 2].map(|d| x[d] - p[d]), axis, (-s, c));
+        [0, 1, 2].map(|d| self.pivot[d] + a[d])
+    }
+
     pub(crate) fn moves(&self) -> bool {
         self.velocity != [0.0; 3] || self.omega != [0.0; 3]
     }
@@ -380,7 +502,13 @@ pub struct Solver<R> {
     pub(crate) lost: usize,
     pub(crate) built: usize,
     pub(crate) seconds: Timings,
+    /// The wanted spacing and the numbers of particles of several sizes.
+    pub(crate) field: Option<Field>,
+    pub(crate) counts: Counts,
 }
+
+/// Neighbour lists from one splitting and merging to the next.
+pub(crate) const LOOK: usize = 3;
 
 /// Sum over `n` items in fixed chunks, the same for any thread count.
 fn total(n: usize, f: impl Fn(usize) -> f64 + Sync) -> f64 {
@@ -446,23 +574,54 @@ fn near<R: PairReal>(
     *n += m;
 }
 
-/// The acceleration of a particle without gravity.
-#[allow(clippy::too_many_arguments)]
-fn force<R: PairReal>(
-    riemann: bool,
-    i: usize,
-    p: &Params<R>,
-    s: &View<'_, R>,
-    rho: R,
-    surface: bool,
-    drift: [R; 3],
-    wall: impl FnMut(usize, [R; 3]),
-) -> [R; 3] {
-    match (riemann, s.strain.is_empty()) {
-        (true, true) => sph::momentum::<R, true, true, false>(i, p, s, rho, surface, drift, wall),
-        (true, false) => sph::momentum::<R, true, true, true>(i, p, s, rho, surface, drift, wall),
-        (false, true) => sph::momentum::<R, false, true, false>(i, p, s, rho, surface, drift, wall),
-        (false, false) => sph::momentum::<R, false, true, true>(i, p, s, rho, surface, drift, wall),
+/// How near two particles of a list are, of several sizes: the bins and the
+/// particles in them.
+struct Near<'a, R> {
+    grid: &'a Grid,
+    start: &'a [u32],
+    x: &'a [[R; 4]],
+    h: &'a [R],
+    /// Largest smoothing length of every bin.
+    most: &'a [f64],
+    skin: R,
+}
+
+impl<R: PairReal> Near<'_, R> {
+    /// Appends the particles of `cell` whose kernel, with that of a particle
+    /// of smoothing length `hi` at the offset `at` from the centre of this
+    /// cell, and the skin reach it.
+    fn add(&self, cell: usize, code: u32, at: [R; 3], hi: R, list: &mut Vec<u32>, n: &mut usize) {
+        let (g, r) = (self.grid, R::from_f64);
+        let k = g.div;
+        let size = r(g.size / k as f64);
+        let far = hi + self.skin;
+        for l in 0..g.per() {
+            let b = cell * g.per() + l;
+            let run = self.start[b] as usize..self.start[b + 1] as usize;
+            if run.is_empty() {
+                continue;
+            }
+            let c = [l % k, (l / k) % k, l / (k * k)];
+            let mut e = [R::ZERO; 3];
+            for d in 0..g.cut {
+                let low = r(c[d] as f64 - 0.5 * k as f64) * size;
+                e[d] = foehncraft_kernels::sph_step::outside(at[d], low, size);
+            }
+            let to = far + r(self.most[b]);
+            if e[0] * e[0] + e[1] * e[1] + e[2] * e[2] >= to * to {
+                continue;
+            }
+            if list.len() < *n + run.len() {
+                list.resize(2 * (*n + run.len()), 0);
+            }
+            for j in run {
+                let q = self.x[j];
+                let d = [at[0] - q[0], at[1] - q[1], at[2] - q[2]];
+                let to = far + self.h[j];
+                list[*n] = sph::pack(j as u32, code);
+                *n += usize::from(d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < to * to);
+            }
+        }
     }
 }
 
@@ -472,15 +631,7 @@ impl<R: PairReal> Solver<R> {
         let s = &c.sph;
         let kernel = start.kernel;
         let n = start.x.len();
-        let motions: Vec<Motion> = c
-            .wall
-            .iter()
-            .map(|w| Motion {
-                velocity: w.velocity,
-                omega: w.omega,
-                pivot: w.pivot,
-            })
-            .collect();
+        let motions: Vec<Motion> = c.wall.iter().map(Motion::of).collect();
         let wall_speed = start
             .walls
             .iter()
@@ -508,16 +659,26 @@ impl<R: PairReal> Solver<R> {
         }
         let c0 = 10.0 * expected;
         let rho0 = c.fluid.density;
+        let dim = s.dimension as f64;
+        let several = start.field.is_some();
         // hydrostatic pressure below the highest particle, half a spacing
         // under the surface
+        let highest = start.x.iter().position(|x| head(x) == top).unwrap_or(0);
+        let first = start.volumes.get(highest);
+        let first = first.map_or(s.spacing, |v| v.powf(1.0 / dim));
         let rho: Vec<f64> = start
             .x
             .iter()
-            .map(|x| rho0 * (1.0 + (top - head(x) + 0.5 * g * s.spacing) / (c0 * c0)))
+            .map(|x| rho0 * (1.0 + (top - head(x) + 0.5 * g * first) / (c0 * c0)))
             .collect();
+        let fine = start.field.as_ref().map_or(s.spacing, |f| f.fine);
+        let fine_h = if several {
+            s.smoothing() * fine
+        } else {
+            kernel.h
+        };
         let r = R::from_f64;
         let f1 = (1.0 - 0.5 * s.spacing / kernel.h).max(0.0);
-        let dim = s.dimension as f64;
         let params = Params {
             inv_support: r(0.5 / kernel.h),
             support2: r(4.0 * kernel.h * kernel.h),
@@ -535,8 +696,9 @@ impl<R: PairReal> Solver<R> {
             no_slip: u32::from(s.walls == WallSpec::NoSlip),
             viscosity2: r(2.0 * c.fluid.viscosity),
             flat: r(if s.dimension == 2 { 1.0 } else { 0.0 }),
+            grad_unit: r(kernel.grad() * (2.0 * kernel.h).powi(s.dimension as i32 + 2)),
         };
-        let size = 2.0 * kernel.h + SKIN * kernel.h;
+        let size = 2.0 * kernel.h + SKIN * fine_h;
         // the walls reach one kernel out of the domain; liquid that enters
         // them stays in the grid until it is out of this box
         let (mut lo, mut hi) = start.domain;
@@ -557,6 +719,11 @@ impl<R: PairReal> Solver<R> {
                 "the domain has too many search cells: give a smaller `sph.domain`",
             )
         })?;
+        let grid = if several {
+            grid.cut((2.0 + SKIN) * fine_h, s.dimension)
+        } else {
+            grid
+        };
         let mut shift = [[R::ZERO; 4]; 27];
         for (k, v) in shift.iter_mut().enumerate() {
             for (d, o) in [k % 3, (k / 3) % 3, k / 9].into_iter().enumerate() {
@@ -565,7 +732,6 @@ impl<R: PairReal> Solver<R> {
         }
         let mut out = Self {
             liquid: Liquid {
-                x: start.x,
                 rate: vec![0.0; n],
                 drift: vec![[0.0; 3]; n],
                 surface: vec![false; n],
@@ -574,6 +740,16 @@ impl<R: PairReal> Solver<R> {
                 centre: vec![[0.0; 3]; n],
                 cell: vec![0; n],
                 start: Vec::new(),
+                h: match &start.field {
+                    Some(f) => start
+                        .x
+                        .iter()
+                        .map(|x| s.smoothing() * f.at(*x, &motions, 0.0))
+                        .collect(),
+                    None => Vec::new(),
+                },
+                x: start.x,
+                m: start.volumes.iter().map(|v| rho0 * v).collect(),
                 rho,
                 v: start.v,
             },
@@ -584,6 +760,20 @@ impl<R: PairReal> Solver<R> {
                 wall: start.walls.iter().map(|w| w.wall).collect(),
                 x: start.walls.iter().map(|w| w.x).collect(),
                 centre: vec![[0.0; 3]; start.walls.len()],
+                volume: if several {
+                    let of = |w: &fill::WallParticle| w.spacing.powi(s.dimension as i32);
+                    start.walls.iter().map(of).collect()
+                } else {
+                    Vec::new()
+                },
+                h: match &start.field {
+                    Some(f) => start
+                        .walls
+                        .iter()
+                        .map(|w| s.smoothing() * f.at(w.x, &motions, 0.0))
+                        .collect(),
+                    None => Vec::new(),
+                },
                 ..Default::default()
             },
             motions,
@@ -607,12 +797,12 @@ impl<R: PairReal> Solver<R> {
             listed: Vec::new(),
             listed_at: 0.0,
             limits: Limits {
-                h: kernel.h,
+                h: fine_h,
                 c0,
                 mu: c.fluid.viscosity,
                 rho0,
                 courant: c.time.courant,
-                spacing: s.spacing,
+                spacing: fine,
                 max_speed: fill_speed,
                 max_accel: g,
                 max_drift: 0.0,
@@ -624,8 +814,13 @@ impl<R: PairReal> Solver<R> {
             lost: 0,
             built: 0,
             seconds: Timings::default(),
+            field: start.field,
+            counts: Counts {
+                next: n as u32,
+                ..Counts::default()
+            },
         };
-        out.rebuild();
+        out.rebuild()?;
         out.offsets();
         out.velocities();
         out.density_pass();
@@ -642,9 +837,14 @@ impl<R: PairReal> Solver<R> {
         for (what, a, b) in [
             ("dimension", h.dimension as f64, self.dim as f64),
             ("spacing", h.spacing, self.limits.spacing),
-            ("smoothing length", h.smoothing_length, self.kernel.h),
+            ("smoothing length", h.smoothing_length, self.limits.h),
             ("density", h.density, self.rho0),
             ("speed of sound", h.sound_speed, self.c0),
+            (
+                "number of sizes",
+                f64::from(u8::from(h.sizes.is_some())),
+                f64::from(u8::from(self.field.is_some())),
+            ),
             (
                 "number of walls",
                 h.walls.len() as f64,
@@ -683,6 +883,8 @@ impl<R: PairReal> Solver<R> {
             cell: Vec::new(),
             start: Vec::new(),
             rho: k.rho,
+            m: k.m,
+            h: k.h,
         };
         self.walls = Walls {
             x: k.wall_x.clone(),
@@ -691,11 +893,18 @@ impl<R: PairReal> Solver<R> {
             n0: k.wall_n,
             depth: k.wall_depth,
             wall: k.wall,
+            volume: k.wall_volume,
+            h: k.wall_h,
             ..Default::default()
         };
         self.time = h.listed_at;
         self.stale = true;
-        self.rebuild();
+        // (not a look at the sizes: the file has them after it)
+        self.counts.lists = 0;
+        self.rebuild()?;
+        if let Some(s) = h.sizes {
+            self.counts = s.into();
+        }
         if self.liquid.x.len() != n {
             return Err(Error::new(
                 codes::RESTART,
@@ -749,47 +958,54 @@ impl<R: PairReal> Solver<R> {
             walls: vec![String::new(); self.motions.len()],
             particles: self.liquid.x.len(),
             wall_particles: self.walls.x0.len(),
+            sizes: self.field.as_ref().map(|_| self.counts.into()),
         }
     }
 
-    /// Sorts the particles into their cells and builds the lists.
-    fn rebuild(&mut self) {
+    /// Splits and merges the particles; returns whether there are others.
+    fn adapt(&mut self) -> Result<bool, Error> {
+        let Some(field) = self.field.take() else {
+            return Ok(false);
+        };
+        let poses: Vec<_> = self.motions.iter().map(|m| m.pose(self.time)).collect();
+        let (grid, walls) = (&self.grid, &self.walls);
+        let smoothing = self.kernel.h / field.coarse;
+        let r = self.liquid.adapt(
+            &field,
+            &self.motions,
+            self.time,
+            (smoothing, self.rho0, self.dim),
+            &mut self.counts,
+            |x, reach| walls.beside(grid, &poses, x, reach),
+        );
+        self.field = Some(field);
+        r
+    }
+
+    /// Sorts the particles into their cells, splits and merges them when it
+    /// is time for it, and builds the lists.
+    pub(crate) fn rebuild(&mut self) -> Result<(), Error> {
         let t0 = Instant::now();
+        self.sort();
+        self.counts.lists += 1;
+        if self.field.is_some() && self.counts.lists >= LOOK {
+            self.counts.lists = 0;
+            if self.adapt()? {
+                self.sort();
+            }
+        }
+        self.lists();
+        self.seconds.lists += t0.elapsed().as_secs_f64();
+        Ok(())
+    }
+
+    /// Sorts the particles into their cells.
+    pub(crate) fn sort(&mut self) {
         if self.stale {
             self.place_walls();
         }
         let grid = &self.grid;
-        // the liquid: out of the grid is lost
-        let l = &mut self.liquid;
-        let found: Vec<Option<u32>> =
-            l.x.par_iter()
-                .map(|x| grid.cell(*x).map(|c| grid.index(c) as u32))
-                .collect();
-        let keep: Vec<u32> = (0..l.x.len() as u32)
-            .filter(|&i| found[i as usize].is_some())
-            .collect();
-        self.lost += l.x.len() - keep.len();
-        let cells: Vec<u32> = keep.iter().filter_map(|&i| found[i as usize]).collect();
-        let (start, order) = grid.sort(&cells);
-        l.start = start;
-        let from: Vec<usize> = order.iter().map(|&k| keep[k as usize] as usize).collect();
-        fn take<T: Copy + Send + Sync>(v: &mut Vec<T>, from: &[usize]) {
-            *v = from.par_iter().map(|&i| v[i]).collect();
-        }
-        take(&mut l.x, &from);
-        take(&mut l.v, &from);
-        take(&mut l.rho, &from);
-        take(&mut l.rate, &from);
-        take(&mut l.drift, &from);
-        take(&mut l.surface, &from);
-        take(&mut l.alone, &from);
-        take(&mut l.id, &from);
-        l.cell = order.par_iter().map(|&k| cells[k as usize]).collect();
-        l.centre = l
-            .cell
-            .par_iter()
-            .map(|&c| grid.centre(grid.coordinates(c as usize)))
-            .collect();
+        self.lost += self.liquid.sort(grid);
 
         // the walls: sorted again only when they move
         let w = &mut self.walls;
@@ -797,13 +1013,18 @@ impl<R: PairReal> Solver<R> {
             let cells: Vec<u32> =
                 w.x.par_iter()
                     .map(|x| {
+                        if grid.div > 1
+                            && let Some(b) = grid.bin(*x)
+                        {
+                            return b as u32;
+                        }
                         // a wall that moves out of the box stays in its edge cell
                         let mut c = [0; 3];
                         for d in 0..3 {
                             let q = (x[d] - grid.origin[d]) / grid.size;
                             c[d] = (q.max(0.0) as usize).min(grid.dims[d] - 1);
                         }
-                        grid.index(c) as u32
+                        (grid.index(c) * grid.per()) as u32
                     })
                     .collect();
             let (start, order) = grid.sort(&cells);
@@ -813,14 +1034,24 @@ impl<R: PairReal> Solver<R> {
             take(&mut w.depth, &from);
             take(&mut w.wall, &from);
             take(&mut w.x, &from);
+            if !w.h.is_empty() {
+                take(&mut w.volume, &from);
+                take(&mut w.h, &from);
+            }
             w.start = start;
             w.centre = from
                 .par_iter()
-                .map(|&i| grid.centre(grid.coordinates(cells[i] as usize)))
+                .map(|&i| grid.centre(grid.coordinates(cells[i] as usize / grid.per())))
                 .collect();
             self.stale = false;
         }
+    }
 
+    /// The offsets of the sorted particles and their lists.
+    fn lists(&mut self) {
+        let of = |h: &[f64]| h.iter().map(|h| R::from_f64(*h)).collect::<Vec<R>>();
+        self.pack.h = of(&self.liquid.h);
+        self.pack.wh = of(&self.walls.h);
         // the offsets from the cell centres, as the pair sums read them
         self.listed.clone_from(&self.liquid.x);
         self.listed_at = self.time;
@@ -833,6 +1064,31 @@ impl<R: PairReal> Solver<R> {
         let start = &l.start;
         let (px, pw, shift) = (&self.pack.x, &self.pack.wx, &self.shift);
         let reach2 = R::from_f64(grid.size * grid.size);
+        let several = !l.h.is_empty();
+        let most = |start: &[u32], h: &[f64]| {
+            if several && !start.is_empty() {
+                largest_of_bins(start, |k| h[k])
+            } else {
+                Vec::new()
+            }
+        };
+        let (most, wall_most) = (most(start, &l.h), most(&w.start, &w.h));
+        let skin = R::from_f64(SKIN * self.limits.h);
+        let near_liquid = Near {
+            grid,
+            start,
+            x: px,
+            h: &self.pack.h,
+            most: &most,
+            skin,
+        };
+        let near_wall = Near {
+            start: &w.start,
+            x: pw,
+            h: &self.pack.wh,
+            most: &wall_most,
+            ..near_liquid
+        };
         // the tasks keep their buffers from one rebuild to the next
         let half = R::from_f64(0.5 * grid.size);
         let out = |x: R| {
@@ -854,8 +1110,17 @@ impl<R: PairReal> Solver<R> {
                 let mut n = 0;
                 ends.clear();
                 for i in range {
-                    let c = grid.coordinates(l.cell[i] as usize);
+                    let c = grid.coordinates(l.cell[i] as usize / grid.per());
+                    let offset = |code: u32| {
+                        let (x, s) = (px[i], shift[code as usize]);
+                        [x[0] - s[0], x[1] - s[1], x[2] - s[2]]
+                    };
                     for (cell, code) in grid.around(c) {
+                        if several {
+                            let h = near_liquid.h[i];
+                            near_liquid.add(cell, code, offset(code), h, list, &mut n);
+                            continue;
+                        }
                         if start[cell] == start[cell + 1] || far(px[i], shift[code as usize]) {
                             continue;
                         }
@@ -883,6 +1148,13 @@ impl<R: PairReal> Solver<R> {
                     }
                     ends.push(n as u32);
                     for (cell, code) in grid.around(c) {
+                        if several {
+                            if !w.start.is_empty() {
+                                let h = near_liquid.h[i];
+                                near_wall.add(cell, code, offset(code), h, list, &mut n);
+                            }
+                            continue;
+                        }
                         if w.start[cell] == w.start[cell + 1] || far(px[i], shift[code as usize]) {
                             continue;
                         }
@@ -922,7 +1194,6 @@ impl<R: PairReal> Solver<R> {
             .zip(&self.parts)
             .for_each(|(a, (list, _, used))| a.copy_from_slice(&list[..*used]));
         self.built += 1;
-        self.seconds.lists += t0.elapsed().as_secs_f64();
     }
 
     /// Puts the walls where they stand at the time.
@@ -955,7 +1226,8 @@ impl<R: PairReal> Solver<R> {
             .into_par_iter()
             .map(|i| {
                 let (x, c) = (w.x[i], w.centre[i]);
-                [r(x[0] - c[0]), r(x[1] - c[1]), r(x[2] - c[2]), r(volume)]
+                let v = w.volume.get(i).copied().unwrap_or(volume);
+                [r(x[0] - c[0]), r(x[1] - c[1]), r(x[2] - c[2]), r(v)]
             })
             .collect_into_vec(&mut self.pack.wx);
         (0..n)
@@ -1009,7 +1281,13 @@ impl<R: PairReal> Solver<R> {
             .par_iter_mut()
             .enumerate()
             .with_min_len(GRAIN)
-            .for_each(|(i, s)| *s = sph::strain::<R, true>(i, p, &view));
+            .for_each(|(i, s)| {
+                *s = if view.h.is_empty() {
+                    sph::strain::<R, true, false>(i, p, &view)
+                } else {
+                    sph::strain::<R, true, true>(i, p, &view)
+                }
+            });
         self.pack.strain = out;
     }
 
@@ -1043,7 +1321,7 @@ impl<R: PairReal> Solver<R> {
             .with_min_len(GRAIN)
             .map(|i| {
                 let v = l.v[i];
-                [r(v[0]), r(v[1]), r(v[2]), r(m / l.rho[i])]
+                [r(v[0]), r(v[1]), r(v[2]), r(l.mass(i, m) / l.rho[i])]
             })
             .collect_into_vec(&mut self.pack.v);
     }
@@ -1062,6 +1340,8 @@ impl<R: PairReal> Solver<R> {
             strain: &p.strain,
             ptr: &self.ptr,
             list: &self.list,
+            h: &p.h,
+            wh: &p.wh,
             shift: &self.shift,
             size: R::from_f64(self.grid.size),
             stride: 0,
@@ -1075,16 +1355,13 @@ impl<R: PairReal> Solver<R> {
         let p = &self.params;
         let l = &self.liquid;
         let shifting = self.shifting;
-        let sum = match (self.riemann, shifting) {
-            (true, true) => sph::density::<R, true, true, true>,
-            (true, false) => sph::density::<R, true, false, true>,
-            (false, true) => sph::density::<R, false, true, true>,
-            (false, false) => sph::density::<R, false, false, true>,
-        };
         let sums: Vec<sph::DensitySums<R>> = (0..l.x.len())
             .into_par_iter()
             .with_min_len(GRAIN)
-            .map(|i| sum(i, p, &view, R::from_f64(l.rho[i])))
+            .map(|i| {
+                let rho = R::from_f64(l.rho[i]);
+                sph::continuity::<R, true>(self.riemann, shifting, i, p, &view, rho)
+            })
             .collect();
         let edge = p.surface;
         let bulk = R::from_f64(0.93 * self.dim as f64);
@@ -1103,13 +1380,17 @@ impl<R: PairReal> Solver<R> {
             });
         if shifting {
             let (gain, cap) = self.limits.shifting();
+            let (sizes, fine) = (&l.h, self.limits.h);
             l.drift
                 .par_iter_mut()
                 .zip(&sums)
+                .enumerate()
                 .with_min_len(GRAIN)
-                .for_each(|(out, s)| {
+                .for_each(|(i, (out, s))| {
                     *out = [0.0; 3];
                     if s.div_r > bulk {
+                        // (∇C falls with 1/h: the same velocity for all)
+                        let gain = sizes.get(i).map_or(gain, |h| gain * h / fine);
                         let d = s.drift.map(Real::to_f64);
                         let l = gain * norm(d);
                         if l > 0.0 {
@@ -1141,9 +1422,9 @@ impl<R: PairReal> Solver<R> {
         let gone = self
             .gone()
             .max(self.limits.wall_speed * (self.time - self.listed_at));
-        if gone + way > 0.5 * SKIN * self.kernel.h {
+        if gone + way > 0.5 * SKIN * self.limits.h {
             self.stale = self.motions.iter().any(Motion::moves);
-            self.rebuild();
+            self.rebuild()?;
         }
         let t0 = Instant::now();
         let before = self.seconds.pairs;
@@ -1229,7 +1510,16 @@ impl<R: PairReal> Solver<R> {
             .map(|i| {
                 let rho = R::from_f64(l.rho[i]);
                 let (p, at) = (&self.params, l.surface[i]);
-                let a = force(self.riemann, i, p, &view, rho, at, drift(i), |_, _| {});
+                let a = sph::acceleration::<R, true>(
+                    self.riemann,
+                    i,
+                    p,
+                    &view,
+                    rho,
+                    at,
+                    drift(i),
+                    |_, _| {},
+                );
                 [0, 1, 2].map(|d| a[d].to_f64() + g[d])
             })
             .collect()
@@ -1256,7 +1546,7 @@ impl<R: PairReal> Solver<R> {
                     let rho = R::from_f64(l.rho[i]);
                     let add = |j: usize, a: [R; 3]| {
                         let b = self.walls.wall[j] as usize;
-                        let f = a.map(|v| -self.mass * v.to_f64());
+                        let f = a.map(|v| -l.mass(i, self.mass) * v.to_f64());
                         let t = cross([0, 1, 2].map(|d| l.x[i][d] - pivots[b][d]), f);
                         for d in 0..3 {
                             out[b].force[d] += f[d];
@@ -1264,7 +1554,7 @@ impl<R: PairReal> Solver<R> {
                         }
                     };
                     let (p, at) = (&self.params, l.surface[i]);
-                    force(self.riemann, i, p, &view, rho, at, drift(i), add);
+                    sph::acceleration::<R, true>(self.riemann, i, p, &view, rho, at, drift(i), add);
                 }
                 out
             })
@@ -1295,8 +1585,16 @@ impl<R: PairReal> Solver<R> {
             time: self.time,
             dt,
             particles: n,
-            kinetic: 0.5 * self.mass * total(n, |i| dot(l.v[i], l.v[i])),
-            potential: -self.mass * total(n, |i| dot(self.gravity, l.x[i])),
+            kinetic: if l.m.is_empty() {
+                0.5 * self.mass * total(n, |i| dot(l.v[i], l.v[i]))
+            } else {
+                0.5 * total(n, |i| l.m[i] * dot(l.v[i], l.v[i]))
+            },
+            potential: if l.m.is_empty() {
+                -self.mass * total(n, |i| dot(self.gravity, l.x[i]))
+            } else {
+                -total(n, |i| l.m[i] * dot(self.gravity, l.x[i]))
+            },
             max_speed: self.limits.max_speed,
             lower: [0, 1, 2].map(|d| edge(d, true)),
             upper: [0, 1, 2].map(|d| edge(d, false)),
@@ -1320,6 +1618,7 @@ impl<R: PairReal> Solver<R> {
             id: l.id.clone(),
             wall: vec![0; n],
             liquid: n,
+            volume: l.m.iter().map(|m| m / self.rho0).collect(),
         };
         if walls {
             let w = &self.walls;
@@ -1335,6 +1634,7 @@ impl<R: PairReal> Solver<R> {
             f.p.resize(all, 0.0);
             f.rho.resize(all, self.rho0);
             f.surface.resize(all, false);
+            f.volume.extend(&w.volume);
             f.id.extend((0..w.x.len()).map(|i| (n + i) as u32));
         }
         f
@@ -1370,6 +1670,8 @@ pub struct Numbers {
     pub lost: usize,
     /// Neighbour lists built.
     pub lists: usize,
+    /// Particles split and pairs merged.
+    pub changed: [usize; 2],
     /// Speed of sound (m/s).
     pub sound_speed: f64,
     /// Mean number of list entries of a particle (the last list).
@@ -1405,6 +1707,7 @@ impl<R: PairReal> Stepper for Solver<R> {
         Ok(Numbers {
             lost: self.lost,
             lists: self.built,
+            changed: [self.counts.split, self.counts.merged],
             sound_speed: self.c0,
             neighbours: self.list.len() as f64 / self.liquid.x.len().max(1) as f64,
             seconds: self.seconds,
@@ -1428,6 +1731,10 @@ impl<R: PairReal> Stepper for Solver<R> {
             wall_n: w.n0.clone(),
             wall_depth: w.depth.clone(),
             wall: w.wall.clone(),
+            m: l.m.clone(),
+            h: l.h.clone(),
+            wall_volume: w.volume.clone(),
+            wall_h: w.h.clone(),
         })
     }
 }
@@ -1570,6 +1877,8 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
         wall_particles: nw,
         lost: k.lost,
         lists: k.lists,
+        split: k.changed[0],
+        merged: k.changed[1],
         sound_speed: k.sound_speed,
         quality,
         neighbours: k.neighbours,

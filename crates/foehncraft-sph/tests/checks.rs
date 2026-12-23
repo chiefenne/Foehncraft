@@ -207,8 +207,15 @@ fn a_restart_keeps_the_bits() {
         }
     }
     let file = std::env::temp_dir().join(format!("sph-restart-{}.sph", std::process::id()));
-    for backend in [Backend::Cpu, Backend::CpuKernels] {
-        let mut c = case("drum_with_bars.toml", &[]);
+    let fine = "\n[[refine]]\nwall = \"hub\"\nspacing = 0.001\ndistance = 0.005\n";
+    for (backend, more) in [
+        (Backend::Cpu, ""),
+        (Backend::CpuKernels, ""),
+        (Backend::Cpu, fine),
+        (Backend::CpuKernels, fine),
+    ] {
+        let time = "\n[time]\n";
+        let mut c = case("drum_with_bars.toml", &[(time, &format!("{more}{time}"))]);
         c.time.end = 0.02;
         c.output.restart_every = 0.007;
         c.output.particles_every = 0.0;
@@ -223,7 +230,8 @@ fn a_restart_keeps_the_bits() {
             let k = Checkpoint::read(&file).unwrap();
             let mut b = K(Keep::default(), Vec::new());
             let sb = resume(&c, Some(k), &mut b).unwrap();
-            assert_eq!((sa.steps, sa.lists), (sb.steps, sb.lists));
+            let same = (sa.steps, sa.lists) == (sb.steps, sb.lists);
+            assert!(same, "{backend:?} {more}: {sa:?} {sb:?}");
             assert_eq!(a.1.last(), b.1.last(), "{backend:?}");
             let (ma, mb) = (a.0.rows.last().unwrap(), b.0.rows.last().unwrap());
             assert_eq!(ma.loads, mb.loads);
@@ -239,6 +247,52 @@ fn a_restart_keeps_the_bits() {
     let _ = std::fs::remove_file(&file);
 }
 
+/// Fine particles in a corner of the tank of `still_water.toml`.
+const FINE_CORNER: &str = "
+[[refine]]
+shape = \"box\"
+lower = [0.0, 0.0, 0.0]
+upper = [0.3, 0.2, 0.0]
+spacing = 0.012
+";
+
+/// Water at rest with a fine corner: particles split and merge, the mass
+/// stays, the floor carries the weight and the pressure is hydrostatic.
+#[test]
+fn still_water_with_fine_particles_in_a_corner() {
+    let time = "\n[time]\n";
+    let c = case(
+        "still_water.toml",
+        &[
+            ("spacing = 0.02", "spacing = 0.04"),
+            ("upper = [1.0, 0.5, 0.0]", "upper = [1.0, 0.48, 0.0]"),
+            (time, &format!("{FINE_CORNER}{time}")),
+        ],
+    );
+    let (k, s) = go(&c);
+    let f = k.last.unwrap();
+    let volume: f64 = f.volume[..f.liquid].iter().sum();
+    let late: Vec<&Monitor> = k.rows.iter().filter(|m| m.time > 0.3).collect();
+    let weight = late.iter().map(|m| m.loads[0].force[1]).sum::<f64>()
+        / late.len() as f64
+        / -(9810.0 * 0.48);
+    let square: f64 = (0..f.liquid)
+        .map(|i| ((f.p[i] - 9810.0 * (0.48 - f.x[i][1])) / 4709.0).powi(2))
+        .sum();
+    let rms = (square / f.liquid as f64).sqrt();
+    let speed = k.rows.last().unwrap().max_speed;
+    println!("{s:?}\nweight {weight:.4}, pressure {rms:.4}, speed {speed:.3}");
+    assert!(s.split > 20 && s.merged > 20, "{s:?}");
+    assert!((volume - 0.48).abs() < 1e-12, "{volume}");
+    assert!((weight - 1.0).abs() < 0.01, "{weight}");
+    assert!(rms < 0.03, "{rms}");
+    assert!(speed < 0.25, "{speed}");
+    // 25 x 12 particles of the coarse size, about 420 in the fine corner
+    let small = |v: &&f64| **v < 0.02 * 0.02;
+    let fine = f.volume[..f.liquid].iter().filter(small).count();
+    assert!(fine > 350, "{fine}");
+}
+
 /// The GPU kernels, run on the CPU threads, give the run of the CPU solver:
 /// the same order of the particles after many lists and the same numbers to
 /// rounding. The drum has walls that turn and are sorted again, the 3D case
@@ -247,11 +301,15 @@ fn a_restart_keeps_the_bits() {
 #[test]
 fn gpu_kernels_agree_with_the_cpu_solver() {
     for (file, end, spacing) in [
+        ("still_water.toml", 0.3, Some(0.04)),
         ("drum_with_bars.toml", 0.05, None),
         ("column_on_block.toml", 0.1, Some(0.05)),
         ("water_column.toml", 0.12, Some(0.004)),
     ] {
-        let mut c = case(file, &[]);
+        let time = "\n[time]\n";
+        let sizes = file.starts_with("still");
+        let more = if sizes { FINE_CORNER } else { "" };
+        let mut c = case(file, &[(time, &format!("{more}{time}"))]);
         c.time.end = end;
         if let Some(dx) = spacing {
             c.sph.spacing = dx;
@@ -274,13 +332,25 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
             "{file}"
         );
         assert!(sa.lists > 5, "{file}: {} lists", sa.lists);
+        assert_eq!((sa.split, sa.merged), (sb.split, sb.merged), "{file}");
+        assert!(!sizes || sa.split > 5 && sa.merged > 5, "{file}: {sa:?}");
         assert!((sa.neighbours - sb.neighbours).abs() < 1e-9, "{file}");
         let (fa, fb) = (a.last.unwrap(), b.last.unwrap());
-        assert_eq!(fa.id, fb.id, "{file}: another order");
-        assert_eq!(fa.surface, fb.surface, "{file}");
-        assert_eq!(fa.wall, fb.wall, "{file}");
+        // (rounding decides about new particles right on the edge of a cell)
+        let order = |f: &Frame| {
+            let mut o: Vec<usize> = (0..f.x.len()).collect();
+            if sizes {
+                o[..f.liquid].sort_by_key(|&i| f.id[i]);
+            }
+            o
+        };
+        let (oa, ob) = (order(&fa), order(&fb));
         let mut far = 0.0_f64;
-        for (p, q) in fa.x.iter().zip(&fb.x) {
+        for (&i, &j) in oa.iter().zip(&ob) {
+            assert_eq!(fa.id[i], fb.id[j], "{file}: another order");
+            assert_eq!(fa.surface[i], fb.surface[j], "{file}");
+            assert_eq!(fa.wall[i], fb.wall[j], "{file}");
+            let (p, q) = (fa.x[i], fb.x[j]);
             (0..3).for_each(|d| far = far.max((p[d] - q[d]).abs()));
         }
         assert!(

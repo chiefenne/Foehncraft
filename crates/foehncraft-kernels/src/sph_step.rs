@@ -11,6 +11,13 @@
 //! them in the order of their numbers, which gives the order of a stable
 //! sort: the one of the CPU solver.
 //!
+//! With particles of several sizes the cells, as large as the reach of the
+//! largest, are cut into bins ([`Cube::div`] in each direction): the
+//! particles are sorted into the bins of one cell after the other, a list
+//! looks only into the bins that its particle reaches ([`Reaches`]), and a
+//! bin finds its new particles in the 27 bins around it. Without them a cell
+//! is one bin.
+//!
 //! A step: [`Half`], [`PlaceWalls`] when a wall moves, [`Force`], [`Kick`],
 //! [`Continuity`], [`Extremes`]. A new list: [`Cells`], [`Count`],
 //! [`BlockSum`], [`Starts`], [`Order`], [`Sort`], the same for walls that
@@ -65,26 +72,88 @@ pub struct Cube {
     pub dims: [u32; 3],
     /// Dimensions of the case, 2 or 3.
     pub dim: u32,
+    /// Bins of a cell in each direction of the case.
+    pub div: u32,
+    /// Bins of a cell.
+    pub per: u32,
 }
 
 impl Cube {
-    /// The cell of a point; [`NONE`] outside.
+    /// The bin of a point; [`NONE`] outside.
     #[inline(always)]
-    pub fn cell(&self, x: V3) -> u32 {
+    pub fn bin(&self, x: V3) -> u32 {
         let mut c = [0; 3];
+        let mut rest = [0.0; 3];
         for d in 0..3 {
             let q = (x[d] - self.origin[d]) / self.size;
             if !(q >= 0.0 && q < self.dims[d] as f64) {
                 return NONE;
             }
             c[d] = q as u32;
+            rest[d] = q - c[d] as f64;
         }
-        self.index(c)
+        if self.div == 1 {
+            return self.index(c);
+        }
+        let of = |d: usize| {
+            let k = (rest[d] * self.div as f64) as u32;
+            if k < self.div { k } else { self.div - 1 }
+        };
+        let z = if self.dim == 3 { of(2) } else { 0 };
+        self.index(c) * self.per + of(0) + self.div * (of(1) + self.div * z)
     }
 
-    /// The cell of a point, the one at the edge for a point outside.
+    /// Bin `k` (0 to 26) around the bin `b`; [`NONE`] outside.
+    #[inline(always)]
+    fn bin_around(&self, b: u32, k: u32) -> u32 {
+        if self.div == 1 {
+            return self.around(self.coordinates(b), k);
+        }
+        let n = self.div;
+        let mut c = self.coordinates(b / self.per);
+        let l = b % self.per;
+        let mut l = [l % n, (l / n) % n, l / (n * n)];
+        let o = [k % 3, (k / 3) % 3, k / 9];
+        for d in 0..3 {
+            if d as u32 >= self.dim {
+                if o[d] != 1 {
+                    return NONE;
+                }
+                continue;
+            }
+            // (one more than the place of the neighbour)
+            let v = c[d] * n + l[d] + o[d];
+            if v == 0 || v > self.dims[d] * n {
+                return NONE;
+            }
+            c[d] = (v - 1) / n;
+            l[d] = (v - 1) % n;
+        }
+        self.index(c) * self.per + l[0] + n * (l[1] + n * l[2])
+    }
+
+    /// Lower corner of bin `l` of a cell, from the centre of the cell, over
+    /// the size of a bin.
+    #[inline(always)]
+    fn corner(&self, l: u32) -> [f64; 3] {
+        let n = self.div;
+        let m = 0.5 * n as f64;
+        [
+            (l % n) as f64 - m,
+            ((l / n) % n) as f64 - m,
+            (l / (n * n)) as f64 - m,
+        ]
+    }
+
+    /// The bin of a point, one of the cell at the edge for a point outside.
     #[inline(always)]
     pub fn nearest(&self, x: V3) -> u32 {
+        if self.div > 1 {
+            let b = self.bin(x);
+            if b != NONE {
+                return b;
+            }
+        }
         let mut c = [0; 3];
         for d in 0..3 {
             let q = (x[d] - self.origin[d]) / self.size;
@@ -92,7 +161,7 @@ impl Cube {
             let last = self.dims[d] - 1;
             c[d] = if q < last as f64 { q as u32 } else { last };
         }
-        self.index(c)
+        self.index(c) * self.per
     }
 
     #[inline(always)]
@@ -188,12 +257,12 @@ pub struct CellsArgs {
     pub x: Raw<V3>,
     /// 1: points outside belong to the cell at the edge (walls).
     pub clamp: u64,
-    /// Output: the cell of every point.
+    /// Output: the bin of every point.
     pub cell: Raw<u32>,
 }
 
 entry!(
-    /// The cell of every particle.
+    /// The bin of every particle.
     Cells,
     CellsArgs,
     "cells",
@@ -202,7 +271,7 @@ entry!(
         *a.cell.out().add(i) = if a.clamp != 0 {
             a.grid.nearest(x)
         } else {
-            a.grid.cell(x)
+            a.grid.bin(x)
         };
     }
 );
@@ -231,9 +300,8 @@ pub struct BinArgs {
 unsafe fn arrivals(c: usize, a: &BinArgs, mut f: impl FnMut(u32)) {
     // SAFETY: guaranteed by the caller.
     let (old, cell) = unsafe { (a.old.get(), a.cell.get()) };
-    let at = a.grid.coordinates(c as u32);
     for k in 0..27 {
-        let n = a.grid.around(at, k);
+        let n = a.grid.bin_around(c as u32, k);
         if n == NONE {
             continue;
         }
@@ -350,8 +418,12 @@ pub struct State {
     pub flags: Raw<u32>,
     /// Numbers of the particles at the start.
     pub id: Raw<u32>,
-    /// Cells of the last list.
+    /// Bins of the last list.
     pub cell: Raw<u32>,
+    /// Masses; empty: all as [`Packed::mass`].
+    pub m: Raw<f64>,
+    /// Smoothing lengths; empty: that of the constants.
+    pub h: Raw<f64>,
 }
 
 /// The liquid as the pair sums read it.
@@ -368,6 +440,8 @@ pub struct Packed<R> {
     pub rho0: f64,
     /// Mass of a particle.
     pub mass: f64,
+    /// Smoothing lengths, or empty.
+    pub h: Raw<R>,
 }
 
 /// Writes the offset and pressure of particle `i`.
@@ -376,7 +450,7 @@ pub struct Packed<R> {
 /// As [`Entry::run`].
 #[inline(always)]
 unsafe fn pack_x<R: PairReal>(p: &Packed<R>, grid: &Cube, i: usize, cell: u32, x: V3, rho: f64) {
-    let c = grid.centre(cell);
+    let c = grid.centre(cell / grid.per);
     let r = R::from_f64;
     // SAFETY: guaranteed by the caller.
     unsafe {
@@ -389,15 +463,29 @@ unsafe fn pack_x<R: PairReal>(p: &Packed<R>, grid: &Cube, i: usize, cell: u32, x
     }
 }
 
+/// The mass of particle `i`, `all` when all are the same.
+///
+/// # Safety
+/// As [`Entry::run`].
+#[inline(always)]
+unsafe fn mass(s: &State, i: usize, all: f64) -> f64 {
+    // SAFETY: guaranteed by the caller.
+    let m = unsafe { s.m.get() };
+    if m.is_empty() { all } else { m[i] }
+}
+
 /// Writes the velocity and volume of particle `i`.
 ///
 /// # Safety
 /// As [`Entry::run`].
 #[inline(always)]
-unsafe fn pack_v<R: PairReal>(p: &Packed<R>, i: usize, v: V3, rho: f64) {
+unsafe fn pack_v<R: PairReal>(p: &Packed<R>, s: &State, i: usize, v: V3, rho: f64) {
     let r = R::from_f64;
     // SAFETY: guaranteed by the caller.
-    unsafe { *p.v.out().add(i) = [r(v[0]), r(v[1]), r(v[2]), r(p.mass / rho)] };
+    unsafe {
+        let m = mass(s, i, p.mass);
+        *p.v.out().add(i) = [r(v[0]), r(v[1]), r(v[2]), r(m / rho)];
+    }
 }
 
 /// Arguments of [`Sort`].
@@ -436,6 +524,12 @@ entry2!(
         *t.flags.out().add(i) = f.flags.get()[j];
         *t.id.out().add(i) = f.id.get()[j];
         *t.cell.out().add(i) = cell;
+        if !f.m.get().is_empty() {
+            let h = f.h.get()[j];
+            *t.m.out().add(i) = f.m.get()[j];
+            *t.h.out().add(i) = h;
+            *a.pack.h.out().add(i) = <R as Real>::from_f64(h);
+        }
         *a.listed.out().add(i) = x;
         pack_x::<R>(&a.pack, &a.grid, i, cell, x, rho);
     }
@@ -453,8 +547,12 @@ pub struct WallState {
     pub depth: Raw<f64>,
     /// Walls the particles belong to.
     pub wall: Raw<u32>,
-    /// Cells of the last list.
+    /// Bins of the last list.
     pub cell: Raw<u32>,
+    /// Volumes; empty: all as [`WallArgs::volume`].
+    pub volume: Raw<f64>,
+    /// Smoothing lengths; empty: that of the constants.
+    pub h: Raw<f64>,
 }
 
 /// Arguments of [`SortWalls`].
@@ -482,6 +580,10 @@ entry!(
         *t.depth.out().add(i) = f.depth.get()[j];
         *t.wall.out().add(i) = f.wall.get()[j];
         *t.cell.out().add(i) = f.cell.get()[j];
+        if !f.h.get().is_empty() {
+            *t.volume.out().add(i) = f.volume.get()[j];
+            *t.h.out().add(i) = f.h.get()[j];
+        }
     }
 );
 
@@ -539,6 +641,8 @@ pub struct WallArgs<R> {
     pub wa: Raw<[R; 4]>,
     /// Output: angular velocities; empty: not needed.
     pub ws: Raw<[R; 4]>,
+    /// Output: smoothing lengths, or empty.
+    pub wh: Raw<R>,
 }
 
 entry2!(
@@ -560,13 +664,20 @@ entry2!(
         } else {
             (x0, n0)
         };
-        let c = a.grid.centre(w.cell.get()[i]);
+        let c = a.grid.centre(w.cell.get()[i] / a.grid.per);
+        let volumes = w.volume.get();
+        let volume = if volumes.is_empty() {
+            a.volume
+        } else {
+            *a.wh.out().add(i) = <R as Real>::from_f64(w.h.get()[i]);
+            volumes[i]
+        };
         let arm = [0, 1, 2].map(|d| x[d] - m.at[d]);
         let u = cross(m.omega, arm);
         let acc = cross(m.omega, u);
         let r = <R as Real>::from_f64;
         *a.x.out().add(i) = x;
-        *a.wx.out().add(i) = [r(x[0] - c[0]), r(x[1] - c[1]), r(x[2] - c[2]), r(a.volume)];
+        *a.wx.out().add(i) = [r(x[0] - c[0]), r(x[1] - c[1]), r(x[2] - c[2]), r(volume)];
         *a.wv.out().add(i) = [
             r(m.velocity[0] + u[0]),
             r(m.velocity[1] + u[1]),
@@ -589,9 +700,9 @@ pub struct ListArgs<R> {
     pub grid: Cube,
     /// Cells of the liquid.
     pub cell: Raw<u32>,
-    /// First liquid particle of every cell.
+    /// First liquid particle of every bin.
     pub start: Raw<u32>,
-    /// First wall particle of every cell.
+    /// First wall particle of every bin.
     pub wall_start: Raw<u32>,
     /// Offsets of the liquid.
     pub x: Raw<[R; 4]>,
@@ -607,6 +718,51 @@ pub struct ListArgs<R> {
     pub ptr: Raw<u32>,
     /// Output: the lists.
     pub list: Raw<u32>,
+    /// Smoothing lengths of the liquid, or empty: all particles are of one
+    /// size and reach as far as a cell.
+    pub h: Raw<R>,
+    /// Smoothing lengths of the walls.
+    pub wh: Raw<R>,
+    /// Largest smoothing length in every bin, of the liquid and the walls.
+    pub most: Raw<R>,
+    /// See `most`.
+    pub wall_most: Raw<R>,
+    /// What a list reaches farther than the kernel.
+    pub skin: R,
+}
+
+/// Arguments of [`Reaches`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ReachArgs<R> {
+    /// First particle of every bin.
+    pub start: Raw<u32>,
+    /// Smoothing lengths of the particles.
+    pub h: Raw<R>,
+    /// Output: the largest of every bin, 0 in an empty one.
+    pub out: Raw<R>,
+}
+
+entry2!(
+    /// The largest smoothing length in every bin.
+    Reaches,
+    ReachArgs,
+    "reaches_f32",
+    "reaches_f64",
+    |b, a| {
+        let (start, h) = (a.start.get(), a.h.get());
+        let mut m: R = 0.0;
+        for j in start[b]..start[b + 1] {
+            m = m.max_of(h[j as usize]);
+        }
+        *a.out.out().add(b) = m;
+    }
+);
+
+/// How far a coordinate lies outside of `low..low + size`.
+#[inline(always)]
+pub fn outside<R: Real>(x: R, low: R, size: R) -> R {
+    (low - x).max_of(x - (low + size)).max_of(R::ZERO)
 }
 
 entry2!(
@@ -617,7 +773,8 @@ entry2!(
     "list_f64",
     |i, a| {
         let own = a.x.get()[i];
-        let at = a.grid.coordinates(a.cell.get()[i]);
+        let at = a.grid.coordinates(a.cell.get()[i] / a.grid.per);
+        let sizes = a.h.get();
         let half = <R as Real>::from_f64(0.5 * a.grid.size);
         let reach2 = <R as Real>::from_f64(a.grid.size * a.grid.size);
         let out = |d: R| {
@@ -640,6 +797,50 @@ entry2!(
                     }
                     let s = sph::cell_shift(code, <R as Real>::from_f64(a.grid.size));
                     let d = [own[0] - s[0], own[1] - s[1], own[2] - s[2]];
+                    if !sizes.is_empty() {
+                        // the bins of the cell that the particle reaches
+                        let (h, most) = if walls {
+                            (a.wh.get(), a.wall_most.get())
+                        } else {
+                            (sizes, a.most.get())
+                        };
+                        let far = sizes[i] + a.skin;
+                        let bin = <R as Real>::from_f64(a.grid.size / a.grid.div as f64);
+                        for l in 0..a.grid.per {
+                            let b = (cell * a.grid.per + l) as usize;
+                            if start[b] == start[b + 1] {
+                                continue;
+                            }
+                            let low = a.grid.corner(l).map(|v| <R as Real>::from_f64(v) * bin);
+                            let e = [
+                                outside(d[0], low[0], bin),
+                                outside(d[1], low[1], bin),
+                                if a.grid.dim == 3 {
+                                    outside(d[2], low[2], bin)
+                                } else {
+                                    0.0
+                                },
+                            ];
+                            let r = far + most[b];
+                            if e[0] * e[0] + e[1] * e[1] + e[2] * e[2] >= r * r {
+                                continue;
+                            }
+                            for j in start[b]..start[b + 1] {
+                                let q = x[j as usize];
+                                let r = [d[0] - q[0], d[1] - q[1], d[2] - q[2]];
+                                let to = far + h[j as usize];
+                                let inside = r[0] * r[0] + r[1] * r[1] + r[2] * r[2] < to * to;
+                                if inside && (walls || j as usize != i) {
+                                    if n < a.room {
+                                        *a.list.out().add(i + (n * a.stride) as usize) =
+                                            sph::pack(j, code);
+                                    }
+                                    n += 1;
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     let e = d.map(out);
                     if e[0] * e[0] + e[1] * e[1] + e[2] * e[2] >= reach2 {
                         continue;
@@ -696,7 +897,7 @@ entry2!(
         *s.x.out().add(i) = x;
         *s.rho.out().add(i) = rho;
         pack_x::<R>(&a.pack, &a.grid, i, s.cell.get()[i], x, rho);
-        pack_v::<R>(&a.pack, i, v, rho);
+        pack_v::<R>(&a.pack, s, i, v, rho);
     }
 );
 
@@ -733,6 +934,10 @@ pub struct Pairs<R> {
     pub stride: u64,
     /// 1: Riemann, 0: delta.
     pub riemann: u64,
+    /// Smoothing lengths of the liquid, or empty.
+    pub h: Raw<R>,
+    /// Smoothing lengths of the walls, or empty.
+    pub wh: Raw<R>,
 }
 
 impl<R: Copy> Pairs<R> {
@@ -753,6 +958,8 @@ impl<R: Copy> Pairs<R> {
                 strain: self.strain.get(),
                 ptr: self.ptr.get(),
                 list: self.list.get(),
+                h: self.h.get(),
+                wh: self.wh.get(),
                 shift: &[],
                 size: self.size,
                 stride: self.stride as usize,
@@ -792,21 +999,8 @@ unsafe fn force<R: PairReal>(
         let rho = R::from_f64(s.rho.get()[i]);
         let surface = s.flags.get()[i] & SURFACE != 0;
         let drift = s.drift.get()[i].map(R::from_f64);
-        let q = &p.params;
-        match (p.riemann != 0, view.strain.is_empty()) {
-            (true, true) => {
-                sph::momentum::<R, true, false, false>(i, q, &view, rho, surface, drift, wall)
-            }
-            (true, false) => {
-                sph::momentum::<R, true, false, true>(i, q, &view, rho, surface, drift, wall)
-            }
-            (false, true) => {
-                sph::momentum::<R, false, false, false>(i, q, &view, rho, surface, drift, wall)
-            }
-            (false, false) => {
-                sph::momentum::<R, false, false, true>(i, q, &view, rho, surface, drift, wall)
-            }
-        }
+        let riemann = p.riemann != 0;
+        sph::acceleration::<R, false>(riemann, i, &p.params, &view, rho, surface, drift, wall)
     }
 }
 
@@ -827,7 +1021,12 @@ entry2!(
     "strain_f32",
     "strain_f64",
     |i, a| {
-        let s = sph::strain::<R, false>(i, &a.pairs.params, &a.pairs.view());
+        let view = a.pairs.view();
+        let s = if view.h.is_empty() {
+            sph::strain::<R, false, false>(i, &a.pairs.params, &view)
+        } else {
+            sph::strain::<R, false, true>(i, &a.pairs.params, &view)
+        };
         *a.out.out().add(2 * i) = s[0];
         *a.out.out().add(2 * i + 1) = s[1];
     }
@@ -875,7 +1074,7 @@ entry2!(
         }
         *s.x.out().add(i) = x;
         *s.v.out().add(i) = v;
-        pack_v::<R>(&a.pack, i, v, s.rho.get()[i]);
+        pack_v::<R>(&a.pack, s, i, v, s.rho.get()[i]);
     }
 );
 
@@ -896,6 +1095,9 @@ pub struct ContinuityArgs<R> {
     pub dim: f64,
     /// Factor of the shifting; 0: none.
     pub gain: f64,
+    /// Smoothing length that `gain` belongs to; it grows with that of the
+    /// particle.
+    pub h: f64,
     /// Largest velocity of the shifting.
     pub cap: f64,
 }
@@ -912,23 +1114,25 @@ entry2!(
         let view = p.view();
         let mut rho = s.rho.read(i);
         let r = <R as Real>::from_f64;
-        let sums = match (p.riemann != 0, a.gain != 0.0) {
-            (true, true) => sph::density::<R, true, true, false>(i, &p.params, &view, r(rho)),
-            (true, false) => sph::density::<R, true, false, false>(i, &p.params, &view, r(rho)),
-            (false, true) => sph::density::<R, false, true, false>(i, &p.params, &view, r(rho)),
-            (false, false) => sph::density::<R, false, false, false>(i, &p.params, &view, r(rho)),
-        };
+        let (riemann, shift) = (p.riemann != 0, a.gain != 0.0);
+        let sums = sph::continuity::<R, false>(riemann, shift, i, &p.params, &view, r(rho));
         let rate = sums.rate.to_f64();
         let surface = sums.div_r < p.params.surface;
         let alone = sums.div_r < r(0.25 * a.dim);
         let mut drift = [0.0; 3];
         if a.gain != 0.0 && sums.div_r > r(0.93 * a.dim) {
             let d = sums.drift.map(Real::to_f64);
-            let l = a.gain * math::sqrt(dot(d, d));
+            let sizes = s.h.get();
+            let gain = if sizes.is_empty() {
+                a.gain
+            } else {
+                a.gain * sizes[i] / a.h
+            };
+            let l = gain * math::sqrt(dot(d, d));
             if l > 0.0 {
                 let share = a.cap / l;
                 let share = if share < 1.0 { share } else { 1.0 };
-                drift = d.map(|v| -a.gain * share * v);
+                drift = d.map(|v| -gain * share * v);
             }
         }
         rho += a.half * rate;
@@ -982,7 +1186,7 @@ entry!(
 );
 
 entry!(
-    /// The sums of v² and g·x and the lowest and highest positions of every
+    /// The sums of v² and g·x (times the masses, where they differ) and the lowest and highest positions of every
     /// block.
     Totals,
     ReduceArgs,
@@ -993,8 +1197,13 @@ entry!(
         let [x0, y0, z0] = x[first];
         let mut m = [0.0, 0.0, x0, y0, z0, x0, y0, z0];
         for i in first..((b + 1) * BLOCK).min(x.len()) {
-            m[0] += dot(v[i], v[i]);
-            m[1] += dot(a.g, x[i]);
+            if a.s.m.get().is_empty() {
+                m[0] += dot(v[i], v[i]);
+                m[1] += dot(a.g, x[i]);
+            } else {
+                m[0] += a.s.m.get()[i] * dot(v[i], v[i]);
+                m[1] += a.s.m.get()[i] * dot(a.g, x[i]);
+            }
             for d in 0..3 {
                 m[2 + d] = m[2 + d].min_of(x[i][d]);
                 m[5 + d] = m[5 + d].max_of(x[i][d]);
@@ -1044,7 +1253,7 @@ entry2!(
             }
             force::<R>(i, &a.pairs, &a.s, |j, share| {
                 let m = wall[j] as usize;
-                let f = share.map(|v| -a.mass * v.to_f64());
+                let f = share.map(|v| -mass(&a.s, i, a.mass) * v.to_f64());
                 let t = cross([0, 1, 2].map(|d| x[i][d] - poses[m].at[d]), f);
                 for d in 0..3 {
                     // (m is a wall and the block writes its own part)
@@ -1057,7 +1266,7 @@ entry2!(
 );
 
 /// The names of all entries.
-pub const NAMES: [&str; 27] = [
+pub const NAMES: [&str; 29] = [
     Cells::NAME,
     Count::NAME,
     Order::NAME,
@@ -1069,6 +1278,7 @@ pub const NAMES: [&str; 27] = [
     Totals::NAME,
     Sort::<f32>::TEXT,
     PlaceWalls::<f32>::TEXT,
+    Reaches::<f32>::TEXT,
     List::<f32>::TEXT,
     Half::<f32>::TEXT,
     Strain::<f32>::TEXT,
@@ -1078,6 +1288,7 @@ pub const NAMES: [&str; 27] = [
     Loads::<f32>::TEXT,
     Sort::<f64>::TEXT,
     PlaceWalls::<f64>::TEXT,
+    Reaches::<f64>::TEXT,
     List::<f64>::TEXT,
     Half::<f64>::TEXT,
     Strain::<f64>::TEXT,
@@ -1095,6 +1306,8 @@ pub const NAMES: [&str; 27] = [
 pub unsafe trait Plain: Copy + Default + Send + Sync + 'static {}
 // SAFETY: plain numbers.
 unsafe impl Plain for f64 {}
+// SAFETY: plain numbers.
+unsafe impl Plain for f32 {}
 // SAFETY: plain numbers.
 unsafe impl Plain for u32 {}
 // SAFETY: three plain numbers.
