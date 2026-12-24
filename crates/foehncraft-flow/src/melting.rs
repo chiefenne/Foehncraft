@@ -163,7 +163,7 @@ pub enum FrontMethod {
     #[default]
     Enthalpy,
     /// The front as a plane inside the cell that changes
-    /// ([`crate::melting_front`]; stage C4).
+    /// (`crate::melting_front`; stage C4).
     Sharp,
 }
 
