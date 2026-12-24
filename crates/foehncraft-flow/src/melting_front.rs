@@ -204,17 +204,41 @@ impl Front {
             far = far.max((x.clamp(0.0, 1.0) - p).abs());
             let b = &mut self.last[c];
             // the slope of r is at most −1, for F falls; a larger one comes
-            // from the cells around this one, which move as well
-            if let Some((p0, r0)) = b.last
-                && (p - p0).abs() > 1e-10
-            {
-                b.slope = ((r - r0) / (p - p0)).min(-1.0);
+            // from the cells around this one, which move as well. A slope far
+            // too steep would stop the front short of its place: a step that
+            // closed less than half of the gap doubles the next
+            if let Some((p0, r0)) = b.last {
+                let short = r * r0 > 0.0 && r.abs() > 0.5 * r0.abs();
+                let mut slope = if short {
+                    0.5 * b.slope
+                } else {
+                    f64::NEG_INFINITY
+                };
+                if (p - p0).abs() > 1e-10 {
+                    slope = slope.max((r - r0) / (p - p0));
+                } else if !short {
+                    slope = b.slope;
+                }
+                b.slope = slope.min(-1.0);
             }
             b.last = Some((p, r));
             if r >= 0.0 {
                 b.low = Some(p);
             } else {
                 b.high = Some(p);
+            }
+            // F(p) falls at least with slope 0, so the solution is not farther
+            // away than r. A bracket much narrower than that has an end from
+            // before the cells around this one moved: it starts anew
+            if let (Some(lo), Some(hi)) = (b.low, b.high)
+                && hi - lo < 0.02 * r.abs()
+            {
+                if r >= 0.0 {
+                    b.high = None;
+                } else {
+                    b.low = None;
+                }
+                b.slope = -2.0;
             }
             let next = p - r / b.slope;
             // near the solution the cells around it move it more than the
