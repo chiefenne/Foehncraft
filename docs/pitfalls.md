@@ -2451,6 +2451,47 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   the CSV files.** The times of the earlier fields are then only in
   `series.json`; scripts that map steps to times read it first
   (`examples/studies/hord_ogive/compare.py`).
+- **An injector nozzle at the full pressure drop from rest starts with a
+  vortex that spoils the run.** The jet's front rolls up in the chamber,
+  its core falls below the vapour pressure and a vapour cavity forms there.
+  In the Winklhofer throttle it held the pressure at the hole's exit at 20
+  instead of 30 bar; Spray A diverged in it. Start with a chamber pressure
+  at which nothing cavitates, let the first vortex leave, then lower the
+  outlet pressure with a table of time (`[tables.…]`) and shorten the step
+  with a `[[schedule]]` (`two_fluid_cavitation_winklhofer.toml`).
+- **Look at the worst cells of `divergence.md` before blaming the vapour.**
+  The throttle at 60 and 70 bar failed at the same time, just when the sheet
+  was expected. The cells named were in the sac on the axis, slanted by up to
+  79°. A mesh whose lines meet the wall and the axis at right angles (largest
+  slant 13°) runs through.
+- **In a sheet at injector pressures the vapour runs away from the liquid.**
+  Vapour of 0.03 kg/m³ in a pressure gradient of 10⁹ Pa/m reaches thousands
+  of m/s when only drops of 5 µm hold it back. The throttle at 80 bar broke
+  on it at 133 µs, half the time step and a momentum relaxation of 0.85
+  moved that by 1 µs. Drops of 1 µm (`two_fluid.blending.liquid_diameter`)
+  keep the two together, as the homogeneous mixture models of nozzle flows
+  assume: the flow is the same within 0.2 %, the run passes, and a step takes
+  2 to 5 outer iterations instead of 10.
+- **At 1500 bar the shed vapour collapses in the chamber and ends the run.**
+  Spray C broke at 18.2 to 18.6 µs with every setting tried: half the time
+  step, momentum relaxation 0.5 to 0.7 with 30 outer iterations, pressure
+  relaxation 0.5, 1000 pressure iterations, a full multigrid setup for every
+  stalled solve, limiters, drops of 0.1 µm, first-order velocity. The last
+  fields show why: where the cloud that left the hole collapses in the
+  liquid-filled chamber, neighbouring cells stand at +4200 and −1200 bar, the
+  water hammer of a liquid that cannot be compressed. The hole does not
+  notice. Take the means before the cloud collapses; a longer window needs a
+  compressible liquid or a chamber of gas.
+- **Do not judge a cure by its residual.** `two_fluid.virtual_mass = 0.5`
+  with drops of 0.1 µm lowered the continuity residual of Spray C a
+  hundredfold and halved the outer iterations, and looked like the cure. The
+  run still broke in the collapse, and started before the pressure falls it
+  broke at 14.4 µs in the inlet radius, from a residual of 2·10⁻⁴ within one
+  step. A cure counts when the whole run from its start gets through.
+- **A growing sheet pushes liquid out of the hole.** The mass flow at the
+  exit is then larger than what the hole takes in (by 2.6 g/s of 12.8 in
+  Spray C, by 0.5 of 8.5 in the throttle). Average after the sheet has
+  reached the exit, or check the vapour volume in `cavitation.csv`.
 
 
 <a id="host-round-trips"></a>

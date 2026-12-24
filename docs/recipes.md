@@ -22,7 +22,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Boundary conditions](recipes/boundary-conditions.md) | slip walls, wedges for axisymmetric flow, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute or gauge pressure values (D239) | 29, 67, 425, 426, 220 |
 | [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d |
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275, 407p |
-| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484 |
+| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
 | [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b |
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508 |
@@ -356,6 +356,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="sph-refine"></a>497 | [Put fine particles where they are needed](recipes/particles.md#sph-refine) | [Particles without a mesh](recipes/particles.md) |
 | <a id="sph-gear"></a>499a | [Get the churning torque of a gear](recipes/particles.md#sph-gear) | [Particles without a mesh](recipes/particles.md) |
 | <a id="sph-in-a-flow"></a>499b | [Put particles into a finite-volume flow](recipes/particles.md#sph-in-a-flow) | [Particles without a mesh](recipes/particles.md) |
+| <a id="injector-nozzle-handover"></a>502 | [From the hole of an injector to its spray](recipes/multiphase.md#injector-nozzle-handover) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="fog-drift"></a>504 | [Let fog droplets merge, settle and deposit on the walls](recipes/fog.md#fog-drift) | [Fog in the gas](recipes/fog.md) |
 | <a id="les-vof"></a>507 | [Run a large-eddy simulation of two fluids](recipes/les.md#les-vof) | [Large-eddy simulation](recipes/les.md) |
 | <a id="printed-heat-sink"></a>511 | [Set a heat sink against a measured thermal resistance](recipes/energy.md#printed-heat-sink) | [Energy equation and heat transfer](recipes/energy.md) |

@@ -1,0 +1,18 @@
+# The injector of spray_c_handover.toml (step 36, stage CV4): the hole, the
+# mass flow, the area contraction and the turbulence at the exit come from
+# the nozzle run two_fluid_cavitation_spray_c.toml; `rate_shape` opens the
+# needle within 50 µs. The quarter domain takes a quarter of the flow.
+
+[liquid]
+library = "n-dodecane"
+temperature = 343.15
+
+[[injector]]
+name = "hole"
+position = [0.0005, 1e-5, 1e-5]
+direction = [1.0, 0.0, 0.0]
+half_angle = 8.0
+flow_share = 0.25
+nozzle_file = "spray_c_nozzle.json"
+rate_shape = [[0.0, 0.0], [5e-5, 1.0], [1.45e-3, 1.0], [1.5e-3, 0.0]]
+parcels_per_second = 1e6
