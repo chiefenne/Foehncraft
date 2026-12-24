@@ -441,11 +441,16 @@ Gaps:
 - consistency: [`the_lagged_gauss_gradient_settles_once_strong_wall_feedback_takes_the_cell_value`](../../crates/foehncraft-flow/tests/quality.rs): with the wall pressure as the cell value where the feedback is 0.8 or more, the lagged Gauss gradient forgets its start (D478)
 - exact: [`the_gauss_weights_give_the_exact_gradient_of_a_linear_field_without_skewness`](../../crates/foehncraft-flow/tests/quality.rs): Gauss gradient exact for a linear field
 - consistency: [`raw_gmsh_tetrahedra_converge_with_the_remediation`](../../crates/foehncraft-flow/tests/quality.rs): raw Gmsh tetrahedra converge with it and fail without it
+- exact: [`the_pieces_of_a_wall_face_are_judged_as_one_face`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): a thin cell whose wall face is four triangles round a middle point reads 0 degrees on its wall, not above 80 as each piece alone
+- exact: [`a_steep_joined_face_counts_once`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): a sheared thin cell has four faces at 76 degrees; the wall face in four pieces counts once
+- exact: [`faces_on_two_sides_of_an_edge_of_the_wall_stay_apart`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): two faces of a cell on one boundary that meet at a right angle keep their own angles, bit for bit
 
 Gaps:
 
 - no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)
 - the divergence that D478 cures was seen only on a confidential industrial polyhedral mesh; no public mesh with a feedback above 1 reproduces it in a flow run yet
+- the joined wall faces (#518) are tested on one cell; the KoflCraft meshes with curved walls (two tubes, a heat exchanger) were read by hand, no file of that kind is in the repository
+- interior faces that two cells share in pieces are joined in the discretisation only, the quality report still takes each piece alone
 
 <a id="mesh-operator-check"></a>
 
