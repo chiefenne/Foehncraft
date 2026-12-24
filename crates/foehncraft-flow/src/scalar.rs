@@ -3192,6 +3192,29 @@ impl Scalars {
         )
     }
 
+    /// The drag of the solid on the melt per volume and velocity in every
+    /// cell (kg/(m³ s), step 41, stage C2; [`crate::melting`]): None when no
+    /// fluid of the case melts.
+    pub(crate) fn melt_drag(&self) -> Option<Vec<f64>> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        let ml = e.melt.as_deref()?;
+        if !e.mats.iter().any(|m| m.fluid && m.melting.is_some()) {
+            return None;
+        }
+        Some(
+            ml.f.iter()
+                .zip(&e.mat_cell)
+                .map(|(&f, &m)| {
+                    let m = &e.mats[m as usize];
+                    match &m.melting {
+                        Some(x) if m.fluid => x.resistance(f),
+                        _ => 0.0,
+                    }
+                })
+                .collect(),
+        )
+    }
+
     /// The solid and the liquid of every region that melts (step 41).
     pub(crate) fn melting_report(&self) -> Vec<crate::melting::RegionMelt> {
         let Some(e) = self.fields.iter().find_map(|f| f.energy.as_deref()) else {

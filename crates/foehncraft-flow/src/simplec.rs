@@ -5295,6 +5295,33 @@ impl Flow {
         (speed > 0.0 && speed.is_finite()).then(|| self.settings.pseudo_time.factor * l / speed)
     }
 
+    /// The drag of the solid of a melting fluid (step 41, stage C2) from the
+    /// current liquid fraction into the sink of the momentum rows, before a
+    /// momentum solve with the time step `dt`; nothing in a case that does
+    /// not melt. The drag is at most [`DRAG_LIMIT`](crate::melting::DRAG_LIMIT)
+    /// times the inertia ρ/Δt: the solid stands still with it, and the
+    /// coefficients of the pressure equation stay within what multigrid
+    /// takes.
+    pub fn refresh_melt_drag(&mut self, dt: f64) -> Result<()> {
+        let drag = match self.cht.as_deref() {
+            Some(c) => {
+                c.fe.scalars
+                    .as_ref()
+                    .and_then(|s| s.melt_drag())
+                    .map(|d| c.view.cell.iter().map(|&i| d[i as usize]).collect())
+            }
+            None => self.scalars.as_ref().and_then(|s| s.melt_drag()),
+        };
+        let Some(mut drag) = drag else {
+            return Ok(());
+        };
+        for (c, (d, v)) in drag.iter_mut().zip(&self.disc.cell_volume).enumerate() {
+            let most = crate::melting::DRAG_LIMIT * self.phys.rho_at(c) / dt;
+            *d = d.min(most) * v;
+        }
+        self.set_immersed(&drag)
+    }
+
     /// Recomputes the balanced-force arrays of the buoyancy from the
     /// current temperature and uploads them (nothing without buoyancy).
     pub fn refresh_buoyancy(&mut self) -> Result<()> {

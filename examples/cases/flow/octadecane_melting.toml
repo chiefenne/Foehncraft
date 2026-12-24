@@ -1,0 +1,92 @@
+# Octadecane that melts between two warm walls: the measured case of melting
+# and solidification stage C2 (step 41).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/octadecane_melting.toml
+#
+# Vogel & Bauer, Int. J. Heat Mass Transfer 127 (2018) 1264 (manuscript:
+# elib.dlr.de/121071): a box 50 mm wide and deep, filled with n-octadecane,
+# 105 mm high as liquid and about 95 mm as solid, both side walls warm, the
+# other sides insulated, 1 K below the melting point of 28 °C at the start.
+# Here the walls are 10 K above it. The melt rises along the wall, crosses
+# below the top and melts the solid from above: the front leans over, and the
+# solid ends as a cone at the bottom.
+#
+# Measured: all is liquid after 11 880 s, and the liquid fraction follows
+# 1.04 erf(1.57 t/t_end) (their eq. 6 for all three wall temperatures; error of
+# one value 0.027 to 0.054).
+#
+# The model is one half of the box, 2D (no front and back wall), 100 mm high,
+# the mean of the two heights, with one density that keeps the mass; no air
+# above. Density step and free surface are stage C3.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.025, 0.1, 0.001]
+cells = [50, 160, 1]
+
+[fluid]
+material = "octadecane"
+temperature = 301.15                 # T_ref of the buoyancy
+
+[materials.octadecane]
+kind = "liquid"
+description = "n-octadecane, the properties of the experiment, one density"
+density = 820.0
+[materials.octadecane.viscosity]
+form = "expression"
+expression = "0.02966723 - 8.533286e-5 * T"
+[materials.octadecane.specific_heat]
+form = "expression"
+expression = "1394.56 + 2.7186 * T"
+[materials.octadecane.conductivity]
+form = "expression"
+expression = "0.2067352 - 1.841779e-4 * T"
+[materials.octadecane.melting]
+temperature = 301.15
+latent_heat = 242454.0
+source = "Vogel & Bauer, Int. J. Heat Mass Transfer 127 (2018) 1264, table 1"
+solid = { specific_heat = 1942.0, conductivity = 0.3362 }
+
+[energy]
+initial = 300.15
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[buoyancy]
+model = "boussinesq"
+expansion_coefficient = 8.9e-4
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = 311.15
+[boundary.xmax]
+type = "symmetry"
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 1.0
+end_time = 12000.0
+
+[output]
+wall_csv = false
+fields_every = 1000

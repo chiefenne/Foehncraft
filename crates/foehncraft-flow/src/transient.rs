@@ -999,6 +999,8 @@ impl Transient {
             }
             // the subgrid viscosity of the iterate (step 37, LES1)
             crate::les::update(fl, self.clock.step, dt)?;
+            // the drag of the solid of a melting fluid (step 41, C2)
+            fl.refresh_melt_drag(dt)?;
             fl.dev.sync()?;
             fl.timings.gradients += t.elapsed().as_secs_f64();
             if let Some(h) = hook.as_deref_mut() {
