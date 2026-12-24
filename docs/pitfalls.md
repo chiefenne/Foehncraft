@@ -53,10 +53,11 @@ instead.
 - [Turned periodic pairs near an axis](#turned-periodic-axis)
 - [CI caches and case sets](#ci-caches-case-sets)
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
+- [Melting: the front cell](#melting-front-cell)
 - [Cavitation runs: the sheet onset and the cavity pressure](#cavitation-runs)
 - [A GPU entry with one thread for a block of particles](#gpu-serial-threads)
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
-- [Melting: the front cell](#melting-front-cell)
+- [Heat sinks against measurements (metal and air on one mesh)](#measured-heat-sinks)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -169,6 +170,25 @@ maintainer before starting more.
   not a representative test.
 
 <a id="observers"></a>
+### Wall faces written in pieces
+
+A polyhedral mesher that keeps a curved wall exact cannot write the wall
+face of a cell as one polygon: the solver fans a polygon about the mean of
+its corners, so the wall point in the middle would be lost and the wall
+would move inward. It writes small faces round that point instead (about
+twelve triangles for a wall-layer cell of KoflCraft). Each piece alone
+stands far beside the cell centre, and in a thin cell the line from the
+centre to its centroid is nearly parallel to the wall: counted piece by
+piece, 86,527 of 87,873 boundary faces of a two-tube mesh were above 70
+degrees, although its cells sit squarely on their walls (joined: 11). Do
+not read such a count as poor cells, and do not ask the mesher to merge
+the pieces. Since #518 the quality report judges the pieces of one cell
+that lie side by side on a smooth wall as one face
+(`quality::JoinedBoundary`), and its line "boundary faces that are pieces
+of one wall face" says how many there are. The fluxes need no such care:
+the coefficient of a piece is its area over its distance along the normal,
+and the corrections along the wall cancel over the pieces of a face.
+
 ### Polyhedra from Netgen tetrahedra
 
 Converting tetrahedra into polyhedra (`mesh.polyhedral = true`) can end the
@@ -565,6 +585,13 @@ Found with the vertex limiter of D237 (#211):
   difference on the coarse mesh drops by a third, and the two cases with
   an exact smooth solution move away from it. Do not switch a default on
   a sharp-front case alone; run the smooth ones too.
+- **What a step reads before it is refreshed belongs to the restart.** The
+  body force of buoyancy is refreshed after the energy equation, so the
+  first momentum solve of a continued run read the force of the start
+  temperature, and the flow took a kick (Courant number 28 in place of 4).
+  A field that one step leaves for the next must be stored or computed
+  again when the restart file is loaded; the test is sixteen steps against
+  eight and eight, bit by bit, for each driving force.
 - **A limiter with memory belongs in the restart file.** The relaxation
   of ψ makes the limiter value state: before #214 a restart started from
   ψ = 1, and in its first iteration the exchanger's air inlet nozzle went
@@ -2380,6 +2407,62 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   small cases rise while those of the 162k mesh fall. Quote both, with
   the cell and parcel counts.
 
+<a id="melting-front-cell"></a>
+## Melting: the front cell
+
+- **Do not blend the conductivities of a front cell by its liquid
+  fraction.** The cell sits at T_m; what conducts to a colder neighbour is
+  solid, to a warmer one liquid. The blend k_s + f (k_l − k_s) made the ice
+  1 % too thin on 200 cells, and a switch by the state of the cell jumps,
+  so that some steps have no solution. The mean ∫k dT/ΔT between the two
+  temperatures (Kirchhoff) has neither fault (0.01 %).
+- **Cells that change phase take turns.** When every cell past the end of
+  its change switches at once, two neighbours at the front can switch back
+  and forth without end, and the heat of that step does not close. After six
+  passes only the one of each neighbouring group that is furthest past its
+  end switches. A cell that switched six times in one step has no solution in
+  either state; it stays in its change and keeps the heat beyond the end for
+  the next step. Without this an ice store lost 4·10⁻⁴ of its heat flow in
+  such steps, with it 2·10⁻⁶; more passes did not help. And a solve of
+  relative tolerance 10⁻⁵ per pass was too loose for 10⁻⁷ in the heat
+  balance: 10⁻⁶.
+- **A melt in a narrow gap needs `[solver] corrector = "simplec"`.** With
+  one outer iteration the default corrector diverges when ν Δt/Δx² is
+  large, also in a plain channel without ice (at 29 with cells of aspect
+  ratio 10). The time step of a freezing front is seconds, that of the
+  viscous flow in its gap is far below that.
+- **Keep the pressure inside held solid away from the melt.** The pressure of
+  a cell that stands still is whatever closes the fluxes of its faces. The
+  plain Rhie–Chow flux takes the mean pressure gradient of two cells times
+  their mean D, so a face between solid and melt moved the melt by the
+  gradient inside the solid: around ice with a stair-shaped edge the kinetic
+  energy grew 2.5 times per step and water ran at 80 mm/s where 1 mm/s was
+  right. The D-weighted flux (each cell's gradient times its own D) cured
+  it. Time step, scheme, corrector and tolerances changed nothing. The heat
+  balance closed all the time: compare the speeds with √(g Δρ/ρ L), and look
+  at the pressure work in `balance.csv`.
+- **Cold solid must not lend its buoyancy to the melt.** The body force of a
+  cell enters the face values of its neighbours, and ice at −8 °C has by the
+  density curve of the water twelve times the force of the water beside it.
+  The force is that of the melt, at the melting point at least.
+- **One pass per step has a Courant limit.** The higher-order part of the
+  convection is explicit in a single pass. The octadecane case broke down at
+  1420 s with a step of 1 s (Courant number near 5), after 1300 s without a
+  sign; the numerical dissipation in `balance.csv` turned negative some 80
+  steps before. With 0.5 s it holds.
+- **Where nothing flows, do not solve for the pressure.** Before the first
+  cell has melted the drag damps the speeds to 1e-30 m/s and below, and the
+  CG breaks down on a system of nothing but round-off. Net fluxes that small
+  now count as rest.
+- **Limit the drag of the solid.** A drag that is more than about 10⁶ times
+  the other coefficients makes the coarse levels of the pressure multigrid
+  lose their positive definiteness, and the pressure solve stops with
+  garbage or a breakdown. Limited to 10⁴ ρ/Δt the solid still stands still
+  (10⁻⁴ of the velocity) and the solver holds.
+- **Repeat the energy solve to a tight tolerance.** With a loose linear
+  tolerance per pass the imbalance adds up (1.5e-7 of the heat flow against
+  4e-9 with 1e-5 per pass).
+
 <a id="cavitation-runs"></a>
 ## Cavitation runs: the sheet onset and the cavity pressure
 
@@ -2526,58 +2609,35 @@ change of the sources.
 - `then_some` evaluates its value in both cases: check that each one the
   lint asks for cannot panic (floating point only here).
 
-<a id="melting-front-cell"></a>
-## Melting: the front cell
+<a id="measured-heat-sinks"></a>
+## Heat sinks against measurements (metal and air on one mesh)
 
-- **Do not blend the conductivities of a front cell by its liquid
-  fraction.** The cell sits at T_m; what conducts to a colder neighbour is
-  solid, to a warmer one liquid. The blend k_s + f (k_l − k_s) made the ice
-  1 % too thin on 200 cells, and a switch by the state of the cell jumps,
-  so that some steps have no solution. The mean ∫k dT/ΔT between the two
-  temperatures (Kirchhoff) has neither fault (0.01 %).
-- **Cells that change phase take turns.** When every cell past the end of
-  its change switches at once, two neighbours at the front can switch back
-  and forth without end, and the heat of that step does not close. After six
-  passes only the one of each neighbouring group that is furthest past its
-  end switches. A cell that switched six times in one step has no solution in
-  either state; it stays in its change and keeps the heat beyond the end for
-  the next step. Without this an ice store lost 4·10⁻⁴ of its heat flow in
-  such steps, with it 2·10⁻⁶; more passes did not help. And a solve of
-  relative tolerance 10⁻⁵ per pass was too loose for 10⁻⁷ in the heat
-  balance: 10⁻⁶.
-- **A melt in a narrow gap needs `[solver] corrector = "simplec"`.** With
-  one outer iteration the default corrector diverges when ν Δt/Δx² is
-  large, also in a plain channel without ice (at 29 with cells of aspect
-  ratio 10). The time step of a freezing front is seconds, that of the
-  viscous flow in its gap is far below that.
-- **Keep the pressure inside held solid away from the melt.** The pressure of
-  a cell that stands still is whatever closes the fluxes of its faces. The
-  plain Rhie–Chow flux takes the mean pressure gradient of two cells times
-  their mean D, so a face between solid and melt moved the melt by the
-  gradient inside the solid: around ice with a stair-shaped edge the kinetic
-  energy grew 2.5 times per step and water ran at 80 mm/s where 1 mm/s was
-  right. The D-weighted flux (each cell's gradient times its own D) cured
-  it. Time step, scheme, corrector and tolerances changed nothing. The heat
-  balance closed all the time: compare the speeds with √(g Δρ/ρ L), and look
-  at the pressure work in `balance.csv`.
-- **Cold solid must not lend its buoyancy to the melt.** The body force of a
-  cell enters the face values of its neighbours, and ice at −8 °C has by the
-  density curve of the water twelve times the force of the water beside it.
-  The force is that of the melt, at the melting point at least.
-- **One pass per step has a Courant limit.** The higher-order part of the
-  convection is explicit in a single pass. The octadecane case broke down at
-  1420 s with a step of 1 s (Courant number near 5), after 1300 s without a
-  sign; the numerical dissipation in `balance.csv` turned negative some 80
-  steps before. With 0.5 s it holds.
-- **Where nothing flows, do not solve for the pressure.** Before the first
-  cell has melted the drag damps the speeds to 1e-30 m/s and below, and the
-  CG breaks down on a system of nothing but round-off. Net fluxes that small
-  now count as rest.
-- **Limit the drag of the solid.** A drag that is more than about 10⁶ times
-  the other coefficients makes the coarse levels of the pressure multigrid
-  lose their positive definiteness, and the pressure solve stops with
-  garbage or a breakdown. Limited to 10⁴ ρ/Δt the solid still stands still
-  (10⁻⁴ of the velocity) and the solver holds.
-- **Repeat the energy solve to a tight tolerance.** With a loose linear
-  tolerance per pass the imbalance adds up (1.5e-7 of the heat flow against
-  4e-9 with 1e-5 per pass).
+Lessons of the printed heat sinks of gallery 511.
+
+- **The energy solve of metal and air needs the multigrid preconditioner.**
+  Printed aluminium conducts 5 000 times better than air. With the default
+  Jacobi preconditioner the energy solve hit its limit of 300 iterations in
+  every outer iteration, and took most of the run time. `[solver.energy]
+  preconditioner = "reduction"` needs about 20 iterations and gives the
+  same result.
+- **A steady run of an array of blunt fins may never settle, and that need
+  not hurt.** On the whole strip of the pin array the wake behind the last
+  pin swings from side to side on the medium mesh at every speed. The
+  residuals stay near 10⁻³, the run ends as not converged, the pressure
+  drop swings by 1.4 % and the thermal resistance by 0.04 %. The coarse
+  mesh hides the swing and converges. Look at the monitors before you
+  trust or reject such a run; where the fin row is its own mirror image,
+  half a row between two symmetry planes holds the steady flow and gives
+  the same thermal resistance to 0.1 %.
+- **A monitor reads boundaries of the flow mesh only.** The boundaries of
+  a solid region and the faces between two regions (`interface-<region>`)
+  are unknown to `[[monitor]]` (MON003). Their mean temperature and heat
+  flow are in `flow.json` (`solves[0].scalars[0].boundaries`) at the end of
+  the run.
+- **A published air speed may be a point reading.** The source converts a
+  pitot reading in the middle of the duct with an assumed profile. Set the
+  run against the measured pressure drop, which needs no such assumption,
+  and report the speeds as a result.
+- **Read first what the reference part is.** The planning text called the
+  reference of the source a sink with straight fins; its drawings show an
+  array of rectangular pins. The dimensions decide, not the summary.

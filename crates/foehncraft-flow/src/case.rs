@@ -3631,6 +3631,7 @@ pub fn run_steered(
             fl.load(&r.state)?;
             fl.compressible_loaded(&r.state)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), &path)?;
+            fl.refresh_buoyancy()?;
             fl.iteration = r.iteration;
             if let Some(m) = &r.amg_matrix {
                 fl.restore_amg(m, r.amg_setups)?;
