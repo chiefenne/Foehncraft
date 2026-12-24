@@ -4511,7 +4511,7 @@ Gaps:
 - at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 4 to 26 of 82 350 particles, down to -11 000 Pa and up to +29 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there
 - the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm
 - particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet
-- wall function: a disc in a closed housing (Daily & Nece 1960) has about a third less torque than the published fit at Re 1e6 with 24 particles per radius, closer than with 16; a gear in an oil bath has 0.09 N m at 1000 rpm and 0.19 at 3000 rpm, against 0.28 and 0.73 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth; finer particles and air not tried
+- wall function: a disc in a closed housing (Daily & Nece 1960) has about a third less torque than the published fit at Re 1e6 with 24 particles per radius, closer than with 16; a gear in an oil bath has 0.09 N m at 1000 rpm and 0.19 at 3000 rpm, against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth; finer particles and air not tried
 - no surface tension; air only in the coupling with the finite volumes
 
 <a id="sph-coupled"></a>
@@ -5504,7 +5504,7 @@ Gaps:
 Gaps:
 
 - TSSC is our form after Liu, Xu & Huang (2024) (per-column running averages, a linear total stress), not their exact procedure
-- the columns walk through opposite faces (hexahedra, prisms); on one rank a kernel entry per wall face since GPU plan G6 (#449; columns of at most 24 cells, TSSC only where no cell belongs to two columns; on a GPU run in the sweep only: RTX 2080, 2026-12-22, CPU = GPU check passed plain, with filter and TSSC and heated, 1.57x to 4.43x over the CPU; traced on 2026-12-23: the solve for u_tau took 44 to 49 % of the channel runs on that card; the cheaper solve of #498 has not run on a GPU yet), on ranks computed on the host (every rank updates all columns); the filter and TSSC averages start again after a restart (one rank and ranks); on ranks not with a sliding or deforming mesh (stops with a message after the first rebuild)
+- the columns walk through opposite faces (hexahedra, prisms); on one rank a kernel entry per wall face since GPU plan G6 (#449; columns of at most 24 cells, TSSC only where no cell belongs to two columns; on a GPU run in the sweep only: RTX 2080, 2026-12-22, CPU = GPU check passed plain, with filter and TSSC and heated, 1.57x to 4.43x over the CPU; traced on 2026-12-23: the solve for u_tau took 44 to 49 % of the channel runs on that card; with the cheaper solve of #498 the CPU = GPU check passed on 2026-12-24, 5.83x to 6.63x over the CPU and 8.07x at 262k cells), on ranks computed on the host (every rank updates all columns); the filter and TSSC averages start again after a restart (one rank and ranks); on ranks not with a sliding or deforming mesh (stops with a message after the first rebuild)
 - checked on the plane channel only; no separated flow
 
 <a id="les-thermal-wall-model"></a>
