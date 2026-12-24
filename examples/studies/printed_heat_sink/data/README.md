@@ -47,7 +47,9 @@ How the source measured (its section 3):
   Reynolds numbers are 800 to 3 300 and the duct is 48 hydraulic diameters
   long, so the profile is between the two. This remark is ours, not the
   source's. Compare the thermal resistance over the pressure drop, which
-  does not need the speed.
+  does not need the speed. In the runs of gallery 511 the mean speed of
+  the pin array at the measured pressure drops is within 5 % of the
+  published one, that of the optimised sink 15 to 25 % above it.
 - The text of the source gives the gain of the optimised sink at 12 Pa as
   33.5 %, the label in its chart as 32.7 %; the values read here give
   33.4 %.
