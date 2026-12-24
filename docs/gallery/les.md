@@ -23,6 +23,7 @@ keys on the [key page](../cases/flow-keys.md#les-numerics)).
 | 479n | [A periodic channel LES on three ranks](#les-ranks-periodic) | MPI step W10 | `[run] rank_count` / `foehn flow --ranks N` on meshes with periodic pairs (the pairs cut by the partition, the mass flow held as an exact sum over the ranks); `tools/check/ranks_periodic.py` |
 | 479o | [The subgrid model finds its own coefficient](#les-dynamic) | item 7 (P17) | `[les.dynamic]` (`averaging` lagrangian, volume, planes, local; `homogeneous`, `filter_ratio`, `max_coefficient`, `lagrangian_theta`), `[les] model = "smagorinsky"`, field `sgs_dynamic_coefficient`, restart datasets `les_dynamic_lm`, `les_dynamic_mm`, kernels `sgs_dyn_*`; `tools/check/les_dynamic.py` |
 | 479p | [The grey area of DDES behind a backward-facing step](#les-grey-area) | LES3 (D482), item 7 | `[turbulence.hybrid] length` max-extent against sla on a separated shear layer, inlet `profile = "table"` with `u_n`, `k`, `omega` from a 2D RANS precursor, `[output.statistics] homogeneous = ["z"]`; `tools/check/les_grey_area.py` |
+| 507 | [Two fluids that mix, a dam that breaks onto a box, a jet that plunges into a pool](#les-vof) | LM3 of [step 38](../requirements/step38-les-multiphase.md) (D490, D491, D493, D496) | `[les]` with `[vof]`, `[les.interface]` (`volume_fraction_flux`, `surface_tension`, `damping`, `central_blending`), `model = "k-equation"`, `[[vof.gauge]]`, `[vof.inflow]` as an expression, `foehn call post.apriori`, LIM012; `tools/check/les_vof.py` |
 
 ---
 
@@ -1149,3 +1150,124 @@ recipe [479p](../recipes/les.md#les-grey-area).
   the resolved part with the measured total. The shielded-σ blend and
   IDDES are not run here; the outlet is a pressure outlet behind cells
   that grow to 2.6 H, not a convective one.
+
+---
+
+<a id="les-vof"></a>
+## 507. Two fluids that mix, a dam that breaks onto a box, a jet that plunges into a pool
+
+A large-eddy simulation keeps the large eddies and models the small ones.
+With two fluids the filter also cuts through the interface: it leaves a flux
+of the volume fraction, and a surface tension of the folds that the mesh does
+not see. `[les]` now runs with `[vof]`, every subgrid model of the single
+fluid included, and `[les.interface]` adds these terms, each behind its own
+switch. `model = "k-equation"` solves one more equation, for the energy of the
+small eddies; the work of the interface terms goes into it.
+
+**First measure, then switch on.** `les_vof_rayleigh_taylor.toml` lays a heavy
+fluid on a light one (density ratio 3) with twelve waves. The run on 64 × 64 ×
+128 cells without a model is the reference. `foehn call post.apriori` filters
+its fields, takes the exact subgrid terms and compares each model with them.
+
+<img src="../figures/gallery/les_vof_apriori.png" alt="Two bar charts of the closures at 1.5, 3 and 5 s with filters of 2 and 4 cells. Left, the correlation with the exact term: the flux of the volume fraction by scale similarity 0.64 to 0.8, bimodal 0.92 at 1.5 s and 0.57 to 0.63 later, gradient diffusion 0.1 to 0.2, the surface tension by scale similarity about 0.2, the power of the surface tension 0.08 to 0.46. Right, the coefficient of the best fit: 1.4 to 2.6 for scale similarity, 0.3 to 2 for the bimodal model, near 0 for the diffusion, 3.5 to 10 for the surface tension." width="1300" height="540">
+
+- **The flux of the volume fraction:** both models follow the exact term, the
+  bimodal one with a correlation of 0.9 while the interface is one folded
+  sheet and 0.6 once it is torn, scale similarity with 0.65 to 0.8 all the
+  time. A gradient diffusion, the usual choice for a scalar, reaches 0.1 to
+  0.2.
+- **The surface tension:** the scale-similarity model reaches only 0.2, and
+  needs a factor anywhere from 2 to 12. It is there to be tried and stays off by
+  default. On one flow and one mesh ratio this is no general verdict.
+- The later times are a harder test than they should be: the fine mesh itself
+  no longer resolves every fold after about 3 s.
+
+<img src="../figures/gallery/les_vof_mixing.png" alt="Density in a vertical plane at 2, 3 and 4 s for four runs. The heavy fluid (red) sinks in fingers with rolled-up caps into the light one (blue), and mixed fluid of every density fills the middle at 4 s. The fine run in the left column shows thin folds; the three coarse runs beside it, without a model, with the k equation and with the σ model, show the same large fingers without the folds, and a layer that has grown a little further." width="1340" height="1260">
+
+<img src="../figures/gallery/les_vof_mixing_height.png" alt="Two charts against time from 0.5 to 5 s. Left, the height of the bubbles: the fine run rises to 0.52 m at 3 s and 0.98 m at 5 s; the coarse run without a model is highest, 0.59 m at 3 s, the k equation and the σ model lie between. Right, the depth of the spikes: 0.76 m at 3 s in the fine run, 0.88 m without a model, 0.83 to 0.84 m with one; all reach the floor by 4 s." width="1300" height="520">
+
+The same flow on 32 × 32 × 64 cells, against the fine run at t = 3 s:
+
+| | Bubble height | Spike depth | Kinetic energy | Dissipation since the start |
+|---|---:|---:|---:|---:|
+| Fine mesh, no model | 0.52 m | 0.76 m | 1 | 60 mJ |
+| No model | 0.59 m | 0.88 m | 1.26 | 51 mJ |
+| σ model | 0.56 m | 0.84 m | 1.11 | 57 mJ |
+| k equation | 0.57 m | 0.84 m | 1.08 | 60 mJ |
+| k equation, flux by scale similarity (the case) | 0.56 m | 0.83 m | 1.05 | 61 mJ |
+| k equation, bimodal flux | 0.56 m | 0.83 m | 1.04 | 62 mJ |
+| k equation, bimodal flux, surface tension | 0.56 m | 0.86 m | 1.06 | 61 mJ |
+
+- Without a model the coarse run keeps energy that the fine run has already
+  dissipated, and the two fluids fall through each other too fast. Every
+  subgrid model takes most of that error away, and nearly all of its work is
+  done in cells that hold both fluids.
+- The flux of the volume fraction adds a little more. The subgrid surface
+  tension adds nothing, as its correlation says.
+- Before 2 s all coarse runs have too little energy (0.6 to 0.85 of the fine
+  one): the mesh damps the first waves, and no subgrid model can give that
+  back.
+- The bubbles of the fine run rise with h = α_b A g t², α_b 0.05 to 0.06
+  between 2.5 and 3.5 s. Experiments give 0.057 ± 0.008, simulations that
+  start from short waves only 0.025 ± 0.003 (Dimonte et al. 2004). This start
+  has long waves, as the experiments have.
+
+**A dam breaks onto a box** (`les_vof_dam_break_obstacle.toml`), the
+experiment of Kleefsman et al. (2005): 0.55 m of water in a tank of 3.22 m, on
+95 775 cells, five over the height of the box.
+
+<img src="../figures/gallery/les_vof_dam_break.png" alt="The surface of the water at four times, coloured by its speed. At 0.47 s the sheet has run round the dark box with more than 4 m/s and has reached most of the floor behind it; at 0.63 s water stands up in front of the box and falls over it; at 0.97 s it climbs the end wall; at 1.75 s the wave comes back over the box and breaks towards the reservoir, where the water is almost at rest." width="1400" height="940">
+
+<img src="../figures/gallery/les_vof_dam_break_gauges.png" alt="Four charts against time, 0 to 3 s: the measured curve in black, the run with the k equation in red, the run without a model in blue. The pressures 25 and 63 mm above the floor jump at 0.4 s to about 9 and 7 kPa and fall off; both runs lie up to 1 kPa above the measurement from 0.6 to 1.6 s. The water heights at x = 1.732 and 2.228 m rise when the front passes and again when the wave comes back at 1.7 and 2.1 s; the run without a model overshoots to 0.34 m at 2.4 s, the run with it stays near the measured 0.29 m." width="1300" height="840">
+
+| | Measured | k equation and interface terms | Without a model |
+|---|---:|---:|---:|
+| First peak 25 mm above the floor (mean over 0.02 s) | 9.3 kPa | 9.1 kPa | 8.8 kPa |
+| First peak 63 mm above the floor | 7.2 kPa | 7.3 kPa | 8.1 kPa |
+| Highest water at x = 1.732 m, the wave that comes back | 0.293 m | 0.291 m | 0.344 m |
+| Highest water at x = 2.228 m | 0.333 m | 0.382 m | 0.373 m |
+| Rms deviation of the water height, both gauges | – | 25 mm | 32 mm |
+
+- Up to the first impact the model changes little: the water is one smooth
+  sheet. It pays off when the wave comes back from the end wall and breaks.
+- From 0.6 to 1.6 s the pressure on the box is up to 1 kPa too high in both
+  runs, so another cause than the subgrid model.
+- **The energy.** Of the energy lost in 3 s the subgrid model takes 0.30 kJ,
+  92 % of it in cells that hold both fluids, and the numerical scheme
+  0.52 kJ. Without a model the scheme takes 0.78 kJ. On this mesh the scheme
+  is still the larger part.
+- The water gains 6 to 11 % more kinetic energy than gravity gives in the
+  first 0.15 s. It does so with every time scheme and without `[les]` too: a
+  limit of the volume of fluid on such a mesh.
+
+**A jet plunges into a pool** at 12.5° (`les_vof_plunging_jet.toml`), with the
+Reynolds and Weber numbers of Deshpande et al. (2012), on five cells over the
+diameter.
+
+<!-- jet -->
+
+```sh
+C=examples/cases/flow
+target/release/foehn flow $C/les_vof_rayleigh_taylor.toml --out output/rt_les
+target/release/foehn flow $C/les_vof_rayleigh_taylor.toml --out output/rt_fine \
+    --set les.model=none --set 'les.interface.volume_fraction_flux=none' \
+    --set 'mesh.generate.cells=[64,64,128]' --set time.time_step=5e-3 --set time.steps=1000
+target/release/foehn flow $C/les_vof_dam_break_obstacle.toml --out output/dam
+target/release/foehn flow $C/les_vof_plunging_jet.toml --out output/jet
+python3 -m tools.plot.les_vof mixing output/pictures output/rt_fine "k equation=output/rt_les"
+python3 -m tools.plot.les_vof dam output/pictures "k equation=output/dam"
+python3 -m tools.plot.les_vof jet output/pictures output/jet
+```
+
+Run `python3 tools/check/les_vof.py` for the tests, a restart, the first 2 s of
+the mixing with its subgrid terms, and the first impact of the dam break
+against the experiment. Keys on the
+[key page](../cases/flow-keys.md#les-interface), recipe
+[507](../recipes/les.md#les-vof), plan
+[step 38](../requirements/step38-les-multiphase.md).
+
+* **One mesh ratio.** The coarse runs have half the resolution of the fine
+  one; how the closures do at larger ratios is stage LM5.
+* **Not with** the dynamic procedure or a wall model (LES001); the flux of the
+  volume fraction not with the energy equation. The run names what it leaves
+  out (LIM012).

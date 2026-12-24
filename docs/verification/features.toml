@@ -4633,6 +4633,38 @@ gaps = [
 ]
 
 [[feature]]
+id = "multiphase.vof-les"
+area = "Multiphase"
+title = "Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori tool (step 38, LM3, D490, D493, D496)"
+switch = "[les] with [vof], [les.interface], [les] model = \"k-equation\""
+decisions = ["D490", "D491", "D493", "D496"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/turb/sgs_interface.rs::the_bimodal_flux_is_exact_for_a_plane_in_a_linear_velocity", what = "the bimodal subgrid flux of alpha of a plane interface in a linear velocity" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/apriori.rs::scale_similarity_is_exact_for_smooth_fields", what = "the a-priori tool: the scale-similarity flux of smooth fields against the exact subgrid flux" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/apriori.rs::the_bimodal_flux_is_exact_at_planes", what = "the a-priori tool: the bimodal flux of plane interfaces against the exact subgrid flux" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/apriori.rs::a_drop_at_rest_has_its_curvature_and_no_energy", what = "the a-priori tool: the curvature of a drop at rest within 8 %, no subgrid energy" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/les_vof.rs::k_at_rest_decays_as_its_equation_says", what = "the subgrid energy of a fluid at rest against the exact decay, second order in the time step" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/les_vof.rs::the_subgrid_terms_keep_volume_and_momentum", what = "every closure together: both volumes and the momentum kept, alpha in [0, 1]" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/les_vof.rs::a_uniform_stream_has_no_subgrid_flux", what = "two fluids that move with one velocity have no subgrid terms" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/les_vof.rs::an_adaptive_run_keeps_the_volume", what = "a rejected step leaves alpha, k and the subgrid fluxes as before it" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/les_vof.rs::restart_continues_bitwise", what = "stopped and continued with BDF2 and Crank-Nicolson: the same bits" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/les_vof.rs::ranks_write_the_files_of_one_rank", what = "three ranks write the files of one" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/les_vof.rs::the_ledger_and_the_limitations_tell_the_interface", what = "the subgrid dissipation at the interface is a column of balance.csv; LIM012 names the terms that are left out" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/les_vof.rs::refusals", what = "LES001 for the dynamic procedure, wall models and wrong settings" },
+  { kind = "consistency", case = "les_vof_rayleigh_taylor", what = "Rayleigh-Taylor mixing at density ratio 3 on 32 x 32 x 64 cells against 64 x 64 x 128 without a model, t = 3 s: kinetic energy 5 % high (26 % without a model), energy dissipated 61 mJ against 60 (51 without a model), height of the bubbles 7 % high (13 %)", doc = "docs/gallery/les.md#les-vof" },
+  { kind = "reference-data", case = "les_vof_dam_break_obstacle", what = "the dam break onto a box of Kleefsman et al. (2005), 95,775 cells, 3 s: first pressure peaks 3 % low and 1 % high (means over 0.02 s), 0.02 s late at most; water heights within 25 mm rms (32 mm without a model)", doc = "docs/gallery/les.md#les-vof" },
+  { kind = "consistency", case = "les_vof_plunging_jet", what = "a water jet of Re 1.6e5 plunges into a pool at 12.5 degrees and draws in large air cavities one after the other, as Deshpande et al. (2012) describe", doc = "docs/gallery/les.md#les-vof" },
+]
+gaps = [
+  "one mesh ratio: the coarse runs have half the resolution of the fine one; larger ratios and the comparison of the closures in decaying turbulence are stage LM5",
+  "the subgrid surface tension by scale similarity correlates only 0.1 to 0.3 with the exact term in the mixing run and needs a coefficient of 2 to 12: off by default",
+  "in the dam break the numerical dissipation (0.52 kJ) is larger than the subgrid one (0.30 kJ), and the water gains 6 to 11 % more kinetic energy than gravity gives in the first 0.15 s, with and without a subgrid model",
+  "no dynamic procedure (LM4) or wall model with two fluids; the subgrid flux of the volume fraction not with the energy equation; no run on a GPU yet (the kernels build for CUDA)",
+  "the period of the cavities of the plunging jet is not compared with a published number",
+]
+
+[[feature]]
 id = "multiphase.vof-phase-change"
 area = "Multiphase"
 title = "Energy and phase change in the volume of fluid: mixture energy, interface cells held at T_sat, volume source in the continuity (L3, MP2, SF14, D351)"
