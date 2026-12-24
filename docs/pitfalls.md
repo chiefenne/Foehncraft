@@ -44,6 +44,7 @@ instead.
 - [Species mixtures in the all-speed form](#all-speed-species)
 - [Turbulence in the all-speed form](#all-speed-turbulence)
 - [Fog in supersonic nozzles (time-marched from rest)](#all-speed-fog-nozzles)
+- [Moments of a droplet size distribution](#fog-moments)
 - [HDF5 files and started programs](#hdf5-lock)
 - [Laminar flames: accounts, balanced splitting and periodic sides](#laminar-flames)
 - [Turbulent jet flames in a slow coflow](#jet-flames-coflow)
@@ -53,6 +54,7 @@ instead.
 - [CI caches and case sets](#ci-caches-case-sets)
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
 - [Cavitation runs: the sheet onset and the cavity pressure](#cavitation-runs)
+- [Melting: the front cell](#melting-front-cell)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -1834,6 +1836,47 @@ jet on meshes of 171 400 and 381 500 cells.
   coarse plume at 3000 outer iterations had residuals of 10⁻⁴ and looked
   converged; its shock cells behind x = 0.86 m moved on for another 2000.
 
+<a id="fog-moments"></a>
+## Moments of a droplet size distribution
+
+Found in fog stage C8 (2026-12-24, gallery 504).
+
+- **Never overwrite one moment alone.** The transport limits every moment
+  and the liquid on its own, so μ₃ and the liquid of a cell differ by some
+  per cent at a front. Setting μ₃ to the liquid and leaving μ₀ to μ₂ makes
+  μ₀μ₂ − μ₁² or μ₁μ₃ − μ₂² small or negative, the quadrature falls back
+  to one node, and that node's own μ₃ differs from the liquid again in the
+  next step: the state locks, and the size spread is gone in everything
+  downstream (a settling chamber lost half of its deposition). Scale all radii by the
+  same factor instead (`fog::tie_moments`): number, liquid and shape stay.
+- **Look at a picture of d32, not only at the books.** Mass, number and the
+  first law all closed while the sizes were wrong; the flaw showed as a
+  stair in the picture of the Sauter diameter.
+- **Moments grow along the radius, not at their rates.** The rate
+  k Σ w r^(k−1) G is right at the start of a step only. A newborn of 1 nm
+  grows many times over in a sub-step, so μ₁ came out right and μ₃ far
+  too small, and the set was not realisable right after the burst. Move
+  the nodes (r + G h) and take the moments of the moved nodes.
+- **Limit the first sub-step of a burst.** With no droplets in the cell
+  there was nothing that limited it: the rate of the start, frozen over
+  the whole flow step, made up to 200 times too many droplets, more with a larger
+  time step. The newborns' own growth within the sub-step limits it.
+- **Count the latent heat in the distance to saturation.** In warm fog the
+  heat closes the gap five to ten times sooner than the loss of vapour.
+  A sub-step of "a fifth of the excess vapour" overshot and the gas swung
+  between 325 and 345 K about its saturation, with all books closed.
+- **Check a sub-stepped source against a reference that follows every
+  droplet**, over one, five and fifty flow steps. Closed books and a
+  plausible picture showed none of the three flaws above.
+- **BDF2 after a burst in the very first step.** The first step runs with
+  BDF1, and BDF2 carries its source on to 1.5 times its size: the state
+  settles where it should, but the sum of the booked heat does not match
+  the liquid. Let the first step be small, or start with BDF1.
+- **A deposition law has a reference concentration.** Wood's velocity
+  belongs to the mean of the pipe. Used with the concentration of the
+  wall cell it comes out up to 40 % low, because the flow solver resolves
+  the resistance of the core a second time.
+
 <a id="all-speed-fog-nozzles"></a>
 ## Fog in supersonic nozzles (time-marched from rest)
 
@@ -2437,3 +2480,31 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   whose input differs in one bit: if these differ as much, the GPU is not
   the cause, but the sensitivity may still be a fault. The two-fluid model
   had the same fault, and its cases had been called chaotic for days.
+
+<a id="melting-front-cell"></a>
+## Melting: the front cell
+
+- **Do not blend the conductivities of a front cell by its liquid
+  fraction.** The cell sits at T_m; what conducts to a colder neighbour is
+  solid, to a warmer one liquid. The blend k_s + f (k_l − k_s) made the ice
+  1 % too thin on 200 cells, and a switch by the state of the cell jumps,
+  so that some steps have no solution. The mean ∫k dT/ΔT between the two
+  temperatures (Kirchhoff) has neither fault (0.01 %).
+- **Cells that change phase take turns.** When every cell past the end of
+  its change switches at once, two neighbours at the front can switch back
+  and forth without end, and the heat of that step does not close. After six
+  passes only the one of each neighbouring group that is furthest past its
+  end switches.
+- **A melt in a narrow gap needs `[solver] corrector = "simplec"`.** With
+  one outer iteration the default corrector diverges when ν Δt/Δx² is
+  large, also in a plain channel without ice (at 29 with cells of aspect
+  ratio 10). The time step of a freezing front is seconds, that of the
+  viscous flow in its gap is far below that.
+- **Limit the drag of the solid.** A drag that is more than about 10⁶ times
+  the other coefficients makes the coarse levels of the pressure multigrid
+  lose their positive definiteness, and the pressure solve stops with
+  garbage or a breakdown. Limited to 10⁴ ρ/Δt the solid still stands still
+  (10⁻⁴ of the velocity) and the solver holds.
+- **Repeat the energy solve to a tight tolerance.** With a loose linear
+  tolerance per pass the imbalance adds up (1.5e-7 of the heat flow against
+  4e-9 with 1e-5 per pass).

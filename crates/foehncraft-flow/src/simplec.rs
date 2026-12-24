@@ -5213,6 +5213,11 @@ impl Flow {
         } else {
             None
         };
+        // the fog that leaves a closed volume (its walls, fog track C8)
+        if let Some(rows) = &self.fog_mass {
+            use foehncraft_core::exact::ExactSumIter as _;
+            d.lose_mass(-rows.iter().map(|r| r.1).exact_sum(), a, dt);
+        }
         self.density_time = Some((a, dt));
         self.compressible_step_start()?;
         self.refresh_density()

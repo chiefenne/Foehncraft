@@ -15,8 +15,12 @@
 //! nucleation (with the Girshick-Chiu correction by default and a factor on
 //! the rate) at the critical radius and the growth of each node (Kelvin
 //! effect, Fuchs-Sutugin transition regime), integrated over the step with
-//! sub-steps that move the vapour by at most a fifth of its distance to
-//! saturation. The changes over the step are the sources of the step: the
+//! sub-steps that take the gas at most a fifth of the way to saturation
+//! (the vapour it loses and the latent heat it gains together), a fiftieth
+//! while a burst of nucleation lasts. In a sub-step every node moves along
+//! the radius, newborns from the moment of their birth, with the answer of
+//! the gas solved exactly; a node that evaporates is gone with its
+//! droplets. The changes over the step are the sources of the step: the
 //! vapour goes to the liquid species as a reaction H2O → H2O(L), so the
 //! gas mass is unchanged, the energy equation gets its heat like that of a
 //! reaction (−Σ h_i(T) ω_i, the latent heat; with the mixture's h-form the
@@ -41,8 +45,11 @@
 //! with the state at each ξ on the mixing line through the cell mean
 //! (`docs/cases/flow-keys.md`, "Turbulence–nucleation interaction"). The
 //! PDF decides how many droplets form; they grow and evaporate at the
-//! cell mean (see `pdf_sources`). The books are kept as before: the PDF
+//! cell mean (see `pdf_births`). The books are kept as before: the PDF
 //! changes the rates of the step, not the way it is booked.
+//!
+//! With `[fog.coagulation]` and `[fog.drift]` (fog track C8, D513) the
+//! droplets merge, settle and deposit on walls ([`crate::fog_drift`]).
 
 // `!(x > 0.0)` is deliberate (a NaN is refused); the moment loops index
 // several arrays by the same counter.
@@ -170,6 +177,50 @@ pub struct FogSection {
     /// with a carrier gas, whose collisions take the heat of the clusters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub non_isothermal: Option<bool>,
+    /// Droplets that meet merge (`[fog.coagulation]`, fog track C8, D513):
+    /// by Brownian motion, turbulence and different fall speeds. Without
+    /// the table they never meet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coagulation: Option<crate::fog_drift::FogCoagulation>,
+    /// The droplets settle and deposit on walls (`[fog.drift]`, fog track
+    /// C8, D513). Without the table they follow the gas and no wall takes
+    /// any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift: Option<crate::fog_drift::FogDrift>,
+    /// The sizes of the fog that is in the gas at the start (C8, D513);
+    /// their number follows from the fog liquid of `[species] initial`.
+    /// Without it that liquid has no droplets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial: Option<DropletSizes>,
+    /// The sizes of the fog that enters with the gas of a boundary, by
+    /// boundary name (C8, D513); their number follows from the fog liquid
+    /// of `[boundary.<name>.species]`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub boundary: std::collections::BTreeMap<String, DropletSizes>,
+}
+
+/// The log-normal size distribution (by number) of a fog that is given
+/// (`[fog.initial]`, `[fog.boundary.<name>]`; C8).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DropletSizes {
+    /// Median radius (m) of the droplets by number.
+    pub median_radius: f64,
+    /// Geometric standard deviation of the radii (≥ 1, default 1: one
+    /// size).
+    #[serde(default = "one")]
+    pub spread: f64,
+}
+
+impl DropletSizes {
+    /// The transported (scaled) moment `k` of droplets of the density
+    /// `rho_l` that hold the mass fraction `y` of the gas.
+    pub fn moment(&self, k: usize, y: f64, rho_l: f64) -> f64 {
+        let s = self.spread.ln();
+        let m = |k: f64| self.median_radius.powf(k) * (0.5 * k * k * s * s).exp();
+        let number = y / (4.0 / 3.0 * std::f64::consts::PI * rho_l * m(3.0));
+        number * m(k as f64) * NUMBER_SCALE * RADIUS_SCALE.powi(k as i32)
+    }
 }
 
 fn is_auto(g: &Growth) -> bool {
@@ -546,6 +597,10 @@ impl Default for FogSection {
             optics: None,
             growth: Growth::Auto,
             non_isothermal: None,
+            coagulation: None,
+            drift: None,
+            initial: None,
+            boundary: Default::default(),
         }
     }
 }
@@ -604,7 +659,8 @@ pub const NODE_RADIUS_MAX: f64 = 50e-6;
 /// clamped, the weight kept). A node far outside comes from a cell whose
 /// moments were limited apart by the transport, such as μ₀ near zero with
 /// μ₁ not; its μ₂ = μ₁²/μ₀ would be without bound. μ₃ is kept where it is
-/// carried (the liquid), unless a node was clamped.
+/// carried (the liquid) and the radii follow it ([`tie_moments`]), unless a
+/// node was clamped.
 pub fn realisable(
     mu: [f64; 2 * nk::MAX_NODES],
     nm: usize,
@@ -632,9 +688,58 @@ pub fn realisable(
     let mut m = zero;
     nk::moments_of(&q, &mut m[..nm]);
     if nm > 3 && !clamped {
-        m[3] = mu[3];
+        // (fewer nodes: their radii follow the liquid)
+        m = tie_moments(m, nm, nodes, mu[3]);
     }
     m
+}
+
+/// The moments `mu` (the first `nm`) with their volume set to `mu3`: every
+/// radius is scaled by the same factor, so the number of droplets and the
+/// shape of the size distribution stay. (Setting μ₃ alone, as before C8,
+/// broke the set wherever the transport had limited μ₃ and the liquid
+/// apart: μ₁²/μ₀ < μ₂ held no longer, the quadrature fell back to one node,
+/// whose own μ₃ differed from the liquid again, and the size spread was
+/// lost for good downstream of the first such cell.) One node (μ₃ not
+/// carried) takes the radius of the liquid over its number.
+pub fn tie_moments(
+    mut mu: [f64; 2 * nk::MAX_NODES],
+    nm: usize,
+    nodes: usize,
+    mu3: f64,
+) -> [f64; 2 * nk::MAX_NODES] {
+    if !(mu[0] > 0.0 && mu3 > 0.0) {
+        if nm > 3 {
+            mu[3] = mu3;
+        }
+        return mu;
+    }
+    if nm <= 3 {
+        mu[1] = mu[0] * cbrt(mu3 / mu[0]);
+        return mu;
+    }
+    let q = nk::quadrature(&mu[..nm], nodes);
+    if q.n == 0 {
+        // (no radii at all: droplets of one size)
+        let r = cbrt(mu3 / mu[0]);
+        for k in 1..nm {
+            mu[k] = mu[k - 1] * r;
+        }
+        return mu;
+    }
+    if q.reduced {
+        let m0 = mu[0];
+        nk::moments_of(&q, &mut mu[..nm]);
+        mu[0] = m0;
+    }
+    let s = cbrt(mu3 / mu[3]);
+    let mut f = 1.0;
+    for m in mu.iter_mut().take(nm).skip(1) {
+        f *= s;
+        *m *= f;
+    }
+    mu[3] = mu3;
+    mu
 }
 
 /// True when `name` is a transported field of the fog of `case` (its
@@ -658,7 +763,7 @@ pub fn moment_field(k: usize) -> String {
     format!("fog_m{k}")
 }
 
-fn bad(key: &str, msg: impl Into<String>) -> anyhow::Error {
+pub(crate) fn bad(key: &str, msg: impl Into<String>) -> anyhow::Error {
     diag::err(Diagnostic::new(diag::FOG, msg).key(key))
 }
 
@@ -750,6 +855,8 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     if f.pdf().is_some() {
         streams(case)?;
     }
+    crate::fog_drift::validate(case)?;
+    validate_sizes(case, f, &r)?;
     if let Some(o) = &f.optics {
         if o.model == OpticsModel::Geometric && !o.table.is_empty() {
             return Err(bad(
@@ -758,6 +865,59 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             ));
         }
         FogOpticsSetup::of(f)?;
+    }
+    Ok(())
+}
+
+/// The checks of `[fog.initial]` and `[fog.boundary.<name>]` (FOG001).
+fn validate_sizes(
+    case: &crate::case::FlowCase,
+    f: &FogSection,
+    r: &crate::species::Resolved,
+) -> Result<()> {
+    let il = r
+        .names
+        .iter()
+        .position(|n| *n == f.liquid)
+        .context("fog liquid")?;
+    let one = |s: &DropletSizes, key: &str, c: Option<&crate::species::Composition>| {
+        if !(s.median_radius >= 1e-9 && s.median_radius <= NODE_RADIUS_MAX) {
+            return Err(bad(
+                &format!("{key}.median_radius"),
+                format!("[{key}] median_radius must be 1 nm to 50 µm (in metres, e.g. 5e-6)"),
+            ));
+        }
+        if !(s.spread >= 1.0 && s.spread <= 3.0) {
+            return Err(bad(
+                &format!("{key}.spread"),
+                format!("[{key}] spread must be 1 to 3"),
+            ));
+        }
+        let y = match c {
+            Some(c) => r.mass_fractions(c, key)?[il].number(),
+            None => None,
+        };
+        if !y.is_some_and(|y| y > 0.0) {
+            return Err(bad(
+                key,
+                format!(
+                    "[{key}] gives the sizes of droplets, their number follows from the fog \
+                     liquid: give the gas there a constant mass fraction of {} above 0",
+                    f.liquid
+                ),
+            ));
+        }
+        Ok(())
+    };
+    if let Some(s) = &f.initial {
+        one(s, "fog.initial", case.species.as_ref().map(|s| &s.initial))?;
+    }
+    for (b, s) in &f.boundary {
+        one(
+            s,
+            &format!("fog.boundary.{b}"),
+            case.boundary_species.get(b),
+        )?;
     }
     Ok(())
 }
@@ -1113,6 +1273,15 @@ pub struct Row {
     /// Droplets the rate at the cell-mean state gives per second at the
     /// start state of the step, for comparison (1/s; C7).
     pub mean_nucleation_s: f64,
+    /// Droplets lost by merging per second (1/s; C8).
+    pub merged_s: f64,
+    /// Liquid deposited on the walls per second (kg/s; C8).
+    pub deposited_kg_s: f64,
+    /// Droplets deposited on the walls per second (1/s; C8).
+    pub deposited_s: f64,
+    /// Cells whose droplets would have left faster than the time step
+    /// resolves: their drift was cut (C8).
+    pub limited_cells: usize,
 }
 
 /// The fog of a case.
@@ -1148,6 +1317,12 @@ pub struct Fog {
     growth: Growth,
     /// The rate takes Kantrowitz's correction (C10).
     non_isothermal: bool,
+    /// The gravity of the merging droplets (m/s²; C8).
+    g: f64,
+    /// Settling and deposition (C8; [`Fog::attach_drift`]).
+    drift: Option<crate::fog_drift::Drift>,
+    /// Cells whose drift was cut, over the run (C8).
+    limited: usize,
 }
 
 /// The β-PDF of a fog's mixture fraction (C7, D488): what does not change
@@ -1199,20 +1374,20 @@ struct Pt {
 
 /// The nuclei of a cell (per m³; C6).
 #[derive(Clone, Copy, Default)]
-struct Nuclei {
+pub(crate) struct Nuclei {
     /// All nuclei of each population.
-    total: [f64; MAX_NUCLEI],
+    pub(crate) total: [f64; MAX_NUCLEI],
     /// The free (not activated) nuclei of each population.
-    free: [f64; MAX_NUCLEI],
+    pub(crate) free: [f64; MAX_NUCLEI],
     /// Σ r_d³ of the nuclei in droplets.
-    core: f64,
+    pub(crate) core: f64,
     /// Σ κ r_d³ of the nuclei in droplets.
-    solute: f64,
+    pub(crate) solute: f64,
 }
 
 impl Nuclei {
     /// Activated nuclei of population p.
-    fn active(&self, p: usize) -> f64 {
+    pub(crate) fn active(&self, p: usize) -> f64 {
         (self.total[p] - self.free[p]).max(0.0)
     }
 
@@ -1297,6 +1472,65 @@ struct CellStep {
     j_mean: f64,
 }
 
+/// A cell after the drift and the merging of its droplets (C8), per m³.
+#[derive(Clone, Copy, Default)]
+struct MovedCell {
+    mu: [f64; 2 * nk::MAX_NODES],
+    nu: Nuclei,
+    /// The change of the moments that made them realisable and tied them
+    /// to the liquid, and that of the merging.
+    tied: [f64; 2 * nk::MAX_NODES],
+    merged: [f64; 2 * nk::MAX_NODES],
+    /// Droplets lost by merging in the step.
+    lost: f64,
+    steps: u32,
+    capped: bool,
+}
+
+/// The drift and the merging of a step (C8).
+struct Moved {
+    flux: Option<crate::fog_drift::Fluxes>,
+    cells: Vec<MovedCell>,
+}
+
+impl Moved {
+    /// The mass fractions `y` (the closure last) of cell `c` after the
+    /// drift and the deposition; `h` is Δt/(ρV), `il` the liquid.
+    fn fractions(&self, c: usize, h: f64, il: usize, y: &mut [f64]) {
+        let Some(f) = &self.flux else {
+            return;
+        };
+        let last = y.len() - 1;
+        let mut sum = 0.0;
+        for i in 0..last {
+            let wall = if i == il { f.deposit[c] } else { 0.0 };
+            y[i] = (y[i] + h * (f.species[i][c] - wall)).max(0.0);
+            sum += y[i];
+        }
+        y[last] = (1.0 - sum).max(0.0);
+    }
+
+    /// The flux of moment `k` into cell `c` (m^k/s).
+    fn moment_flux(&self, k: usize, c: usize) -> f64 {
+        self.flux.as_ref().map_or(0.0, |f| f.moments[k][c])
+    }
+
+    /// The flux of the nuclei field `j` (in the order of the fields: all
+    /// and free of each of the `np` populations, core, solute; scaled).
+    fn nuclei_flux(&self, j: usize, np: usize, c: usize) -> f64 {
+        let Some(f) = &self.flux else {
+            return 0.0;
+        };
+        let v = NUMBER_SCALE * RADIUS_SCALE.powi(3);
+        match j {
+            _ if j < 2 * np && j.is_multiple_of(2) => f.active[j / 2][c] * NUCLEI_SCALE,
+            _ if j < 2 * np => 0.0,
+            _ if j == 2 * np => f.core[c] * v,
+            _ => f.solute[c] * v,
+        }
+    }
+}
+
 impl Fog {
     /// The fog of `case` on cells of volume `volume`, `None` without
     /// `[fog]`.
@@ -1374,7 +1608,85 @@ impl Fog {
             pdf,
             growth,
             non_isothermal,
+            g: match (
+                &case.gravity,
+                case.fog.as_ref().and_then(|f| f.coagulation.as_ref()),
+            ) {
+                (Some(g), Some(c)) if c.gravitational => {
+                    let g = g.vector;
+                    (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt()
+                }
+                _ => 0.0,
+            },
+            drift: None,
+            limited: 0,
         }))
+    }
+
+    /// The settling and deposition of `[fog.drift]` on the boundaries of
+    /// `mesh` (C8; nothing without the table).
+    pub fn attach_drift(
+        &mut self,
+        case: &crate::case::FlowCase,
+        mesh: &foehncraft_mesh::Mesh,
+        geo: &foehncraft_mesh::Geometry,
+    ) {
+        self.drift = self
+            .cfg
+            .drift
+            .as_ref()
+            .map(|d| crate::fog_drift::Drift::of(case, d, mesh, geo));
+    }
+
+    /// What each wall has taken since the start of the run, `None` without
+    /// deposition (C8).
+    pub fn deposits(&self) -> Option<Vec<crate::fog_drift::Deposit>> {
+        self.drift
+            .as_ref()
+            .filter(|d| d.deposits())
+            .map(|d| d.deposits_per_wall())
+    }
+
+    /// FOG003 when the drift of cells was cut (C8).
+    pub fn drift_finding(&self) -> Option<Diagnostic> {
+        (self.limited > 0).then(|| {
+            Diagnostic::new(
+                diag::FOG_DRIFT_CUT,
+                format!(
+                    "in {} cell steps of the run the droplets would have fallen or deposited \
+                     out of their cell within the time step: their drift was cut to {} % of \
+                     the content per step",
+                    self.limited,
+                    if self.second_order { 25 } else { 90 }
+                ),
+            )
+        })
+    }
+
+    /// The gas around the droplets of a cell (C8): the closed mass
+    /// fractions `y`, temperature, pressure, density and dissipation rate.
+    fn surroundings(
+        &self,
+        y: &[f64],
+        t: f64,
+        p: f64,
+        rho: f64,
+        eps: f64,
+    ) -> foehncraft_kernels::coagulation::CoagInput {
+        let mix = ks::mixture(&self.species, y, t);
+        let c = self.cfg.coagulation.clone().unwrap_or_default();
+        foehncraft_kernels::coagulation::CoagInput {
+            t,
+            mu: mix.viscosity,
+            rho_g: rho,
+            rho_l: self.cfg.liquid_density,
+            lambda: mix.viscosity / p
+                * (core::f64::consts::PI * ks::R * t / (2.0 * mix.molar_mass)).sqrt(),
+            g: self.g,
+            eps: if c.turbulent { eps.max(0.0) } else { 0.0 },
+            brownian: c.brownian,
+            factor: c.factor,
+        }
     }
 
     /// The settings.
@@ -1582,32 +1894,75 @@ impl Fog {
         // the local absolute pressure of the all-speed form (C10); the
         // low-Mach forms take the thermodynamic pressure p₀
         let p_cell = fl.compressible_cell_pressure();
+        // the turbulence the droplets merge and deposit in (C8)
+        let shear = self.cfg.coagulation.as_ref().is_some_and(|c| c.turbulent);
+        let eps = match fl.turbulence.as_ref().filter(|_| shear) {
+            Some(tu) => Some(tu.k_and_epsilon(fl.dev.as_mut())?.1),
+            None => None,
+        };
+        let walls = self.drift.as_ref().is_some_and(|d| d.turbulent());
+        let layer = match fl.turbulence.as_ref().filter(|_| walls) {
+            Some(tu) => Some(tu.wall_layer(fl.dev.as_mut())?),
+            None => None,
+        };
         let scale = |k: usize| NUMBER_SCALE * RADIUS_SCALE.powi(k as i32);
         let vscale = scale(3);
         use rayon::prelude::*;
+        // the state of a cell: the closed mass fractions, the moments and
+        // the nuclei per m³
+        let cell = |c: usize| {
+            let mut yc = [0.0; ks::MAX_SPECIES];
+            let mut sum = 0.0;
+            for j in 0..n - 1 {
+                yc[j] = y[j][c].max(0.0);
+                sum += yc[j];
+            }
+            yc[n - 1] = (1.0 - sum).max(0.0);
+            let mut mu = [0.0; 2 * nk::MAX_NODES];
+            for k in 0..nm {
+                mu[k] = (phi[k][c] * rho[c] / scale(k)).max(0.0);
+            }
+            let mut nu = Nuclei::default();
+            if np > 0 {
+                for p in 0..np {
+                    nu.total[p] = (nf[2 * p][c] * rho[c] / NUCLEI_SCALE).max(0.0);
+                    nu.free[p] = (nf[2 * p + 1][c] * rho[c] / NUCLEI_SCALE).clamp(0.0, nu.total[p]);
+                }
+                nu.core = (nf[2 * np][c] * rho[c] / vscale).max(0.0);
+                nu.solute = (nf[2 * np + 1][c] * rho[c] / vscale).max(0.0);
+            }
+            (yc, mu, nu)
+        };
+        // the droplets move and merge first (C8)
+        let moved = if self.cfg.coagulation.is_some() || self.drift.is_some() {
+            let mut drift = self.drift.take();
+            let g = |c: usize, y: &[f64]| {
+                let p = p_cell.as_ref().map_or(self.p0, |p| p[c]);
+                let e = eps.as_ref().map_or(0.0, |e| e[c]);
+                self.surroundings(y, t[c], p, rho[c], e)
+            };
+            let m = self.move_and_merge(
+                drift.as_mut(),
+                &cell,
+                &g,
+                (&t, &rho, &y),
+                layer.as_deref(),
+                &fl.disc,
+                dt,
+                time,
+            );
+            self.drift = drift;
+            Some(m)
+        } else {
+            None
+        };
         let out: Vec<CellStep> = (0..nc)
             .into_par_iter()
             .map(|c| {
-                let mut yc = [0.0; ks::MAX_SPECIES];
-                let mut sum = 0.0;
-                for j in 0..n - 1 {
-                    yc[j] = y[j][c].max(0.0);
-                    sum += yc[j];
-                }
-                yc[n - 1] = (1.0 - sum).max(0.0);
-                let mut mu = [0.0; 2 * nk::MAX_NODES];
-                for k in 0..nm {
-                    mu[k] = (phi[k][c] * rho[c] / scale(k)).max(0.0);
-                }
-                let mut nu = Nuclei::default();
-                if np > 0 {
-                    for p in 0..np {
-                        nu.total[p] = (nf[2 * p][c] * rho[c] / NUCLEI_SCALE).max(0.0);
-                        nu.free[p] =
-                            (nf[2 * p + 1][c] * rho[c] / NUCLEI_SCALE).clamp(0.0, nu.total[p]);
-                    }
-                    nu.core = (nf[2 * np][c] * rho[c] / vscale).max(0.0);
-                    nu.solute = (nf[2 * np + 1][c] * rho[c] / vscale).max(0.0);
+                let (mut yc, mut mu, mut nu) = cell(c);
+                if let Some(m) = &moved {
+                    m.fractions(c, dt / (rho[c] * self.volume[c]), self.il, &mut yc[..n]);
+                    (mu, nu) = (m.cells[c].mu, m.cells[c].nu);
                 }
                 let pc = match (&self.pdf, &mixing) {
                     (Some(ps), Some((xi, seg))) => self.pdf_cell(ps, &yc[..n], t[c], xi[c], seg[c]),
@@ -1644,8 +1999,8 @@ impl Fog {
             None
         };
         for (c, o) in out.iter().enumerate() {
+            let v = self.volume[c];
             if o.nhand > 0 {
-                let v = self.volume[c];
                 let uc = u.as_ref().map_or([0.0; 3], |u| u.get(c));
                 let mut m = Vec::with_capacity(o.nhand);
                 for &(w, _, ml) in &o.hand[..o.nhand] {
@@ -1670,8 +2025,19 @@ impl Fog {
             let dh = -(self.h(self.iv, t[c]) * dyv - self.h(self.il, t[c]) * dyv);
             heat[c] = rho[c] * dh / dt;
             for k in 0..nm {
-                let dphi = o.dmu[k] * scale(k) / rho[c];
-                if dphi < 0.0 && phi[k][c] > 0.0 {
+                let mut dphi = o.dmu[k] * scale(k) / rho[c];
+                // the value the phase change starts from: after the drift
+                // and the merging of the step (C8), whose change is an
+                // explicit source (it is a part of what the cell holds)
+                let mut from = phi[k][c];
+                if let Some(m) = &moved {
+                    let s = &m.cells[c];
+                    let f = scale(k) / rho[c];
+                    dphi += s.tied[k] * f;
+                    msrc[k][c] = s.merged[k] * f / dt;
+                    from += (s.merged[k] + dt / v * m.moment_flux(k, c)) * f;
+                }
+                if dphi < 0.0 && from > 0.0 {
                     // a sink: on the diagonal, as the part of φ it takes
                     // per Δt (Patankar). It takes only f/(1 − f) of the
                     // part f, half of a fog that evaporates whole; the
@@ -1679,9 +2045,9 @@ impl Fog {
                     // and the next mixing re-nucleated 10⁴ times more
                     // droplets in the quench duct of 390d (C5): the
                     // residue serves as condensation sites
-                    msp[k][c] = (dphi / phi[k][c]).max(-1.0) / dt;
+                    msp[k][c] = (dphi / from).max(-1.0) / dt;
                 } else {
-                    msrc[k][c] = dphi / dt;
+                    msrc[k][c] += dphi / dt;
                 }
             }
             if np > 0 {
@@ -1695,7 +2061,11 @@ impl Fog {
                     } else {
                         e.solute * vscale / rho[c]
                     };
-                    let old = nf[j][c];
+                    // (after the drift of the step, C8)
+                    let old = nf[j][c]
+                        + moved
+                            .as_ref()
+                            .map_or(0.0, |m| m.nuclei_flux(j, np, c) * dt / (rho[c] * v));
                     let d = new - old;
                     if d < 0.0 && old > 0.0 {
                         nsp[j][c] = implicit_sink(d / old, a0, dt);
@@ -1704,7 +2074,6 @@ impl Fog {
                     }
                 }
             }
-            let v = self.volume[c];
             act.push(o.activated * v / dt);
             gone.push(o.removed * v / dt);
             cond.push(-rho[c] * v * dyv / dt);
@@ -1737,7 +2106,22 @@ impl Fog {
         row.mean_nucleation_s = exact(&mean_j);
         row.handover_parcels = self.pending.len();
         row.handover_kg_s = exact(&sink.iter().map(|r| r.1).collect::<Vec<_>>());
+        if let Some(m) = &moved {
+            let lost: Vec<f64> = (0..nc)
+                .map(|c| m.cells[c].lost * self.volume[c] / dt)
+                .collect();
+            row.merged_s = exact(&lost);
+            for s in &m.cells {
+                row.sub_steps += u64::from(s.steps);
+                row.capped_cells += usize::from(s.capped);
+            }
+            if let Some(f) = &m.flux {
+                [row.deposited_kg_s, row.deposited_s] = f.total;
+                row.limited_cells = f.limited;
+            }
+        }
         self.capped += row.capped_cells;
+        self.limited += row.limited_cells;
         // a step taken back and repeated replaces its row
         while self.rows.last().is_some_and(|r| r.time > time - 1e-9 * dt) {
             self.rows.pop();
@@ -1765,6 +2149,7 @@ impl Fog {
         if let Some((su, sp)) = variance_src {
             sc.set_field_reaction(fl.dev.as_mut(), VARIANCE_FIELD, su, Some(sp))?;
         }
+        let mut fields = Vec::new();
         if let Some((_, seg)) = mixing {
             let mut s_pdf = Vec::with_capacity(nc);
             let mut j_pdf = Vec::with_capacity(nc);
@@ -1774,12 +2159,72 @@ impl Fog {
                 j_pdf.push(o.j_pdf);
                 j_mean.push(o.j_mean);
             }
-            fl.phys.fog_fields = Some(std::sync::Arc::new(vec![
+            fields = vec![
                 ("fog_segregation".to_string(), seg),
                 ("fog_pdf_saturation".to_string(), s_pdf),
                 ("fog_pdf_nucleation".to_string(), j_pdf),
                 ("fog_mean_nucleation".to_string(), j_mean),
-            ]));
+            ];
+        }
+        if let Some(m) = moved {
+            if self.cfg.coagulation.is_some() {
+                let r = m.cells.iter().map(|s| s.lost / dt).collect();
+                fields.push(("fog_merging_rate".to_string(), r));
+            }
+            if let (Some(f), Some(d)) = (m.flux, &self.drift) {
+                let mut drift = Vec::with_capacity(n - 1 + nm + nn);
+                let to = |v: &[f64], s: f64| v.iter().map(|x| x * s).collect::<Vec<f64>>();
+                for (name, v) in self.fields.iter().zip(&f.species) {
+                    drift.push((name.clone(), v.clone()));
+                }
+                for (k, v) in f.moments.iter().enumerate() {
+                    drift.push((moment_field(k), to(v, scale(k))));
+                }
+                if np > 0 {
+                    for (p, v) in self.cfg.nuclei.iter().zip(&f.active) {
+                        drift.push((nuclei_field(&p.name), to(v, NUCLEI_SCALE)));
+                    }
+                    drift.push((CORE_FIELD.to_string(), to(&f.core, vscale)));
+                    drift.push((SOLUTE_FIELD.to_string(), to(&f.solute, vscale)));
+                }
+                let deposit: Vec<(u32, f64)> = f
+                    .deposit
+                    .iter()
+                    .enumerate()
+                    .filter(|r| *r.1 > 0.0)
+                    .map(|(c, m)| (c as u32, *m))
+                    .collect();
+                if d.config().settling {
+                    fields.push(("fog_fall_speed".to_string(), f.fall));
+                }
+                if d.deposits() {
+                    let [rate, sum] = d.wall_fields(&fl.disc);
+                    fields.push(("fog_deposition_rate".to_string(), rate));
+                    fields.push(("fog_deposited".to_string(), sum));
+                }
+                // (the handover's rows are part of the continuity's sink)
+                let rows: Vec<(u32, f64)> =
+                    sink.iter().chain(&deposit).map(|&(c, m)| (c, -m)).collect();
+                sc.set_fog_sink(
+                    fl.dev.as_mut(),
+                    Some(crate::scalar::FogSink {
+                        field: self.liquid_field.clone(),
+                        rows: sink,
+                        deposit,
+                        drift,
+                        heat: f.heat,
+                    }),
+                )?;
+                if !fields.is_empty() {
+                    fl.phys.fog_fields = Some(std::sync::Arc::new(fields));
+                }
+                return fl.set_fog_mass(
+                    (d.deposits() || self.cfg.handover_radius.is_some()).then_some(rows),
+                );
+            }
+        }
+        if !fields.is_empty() {
+            fl.phys.fog_fields = Some(std::sync::Arc::new(fields));
         }
         if self.cfg.handover_radius.is_some() {
             let on = !sink.is_empty();
@@ -1788,11 +2233,162 @@ impl Fog {
                 on.then(|| crate::scalar::FogSink {
                     field: self.liquid_field.clone(),
                     rows: sink.clone(),
+                    ..Default::default()
                 }),
             )?;
             fl.set_fog_mass(on.then(|| sink.iter().map(|&(c, m)| (c, -m)).collect()))?;
         }
         Ok(())
+    }
+
+    /// The droplets of all cells move over the faces (`drift`) and merge
+    /// (C8), before the nucleation and growth of the step: from the state
+    /// `cell` of each cell (mass fractions, moments, nuclei), its gas `gas`
+    /// and the temperature, density and transported mass fractions `f`.
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn move_and_merge(
+        &self,
+        drift: Option<&mut crate::fog_drift::Drift>,
+        cell: &(dyn Fn(usize) -> ([f64; ks::MAX_SPECIES], [f64; 2 * nk::MAX_NODES], Nuclei) + Sync),
+        gas: &(dyn Fn(usize, &[f64]) -> foehncraft_kernels::coagulation::CoagInput + Sync),
+        f: (&[f64], &[f64], &[Vec<f64>]),
+        layer: Option<&[[f64; 2]]>,
+        disc: &foehncraft_fv::disc::Discretisation,
+        dt: f64,
+        time: f64,
+    ) -> Moved {
+        use rayon::prelude::*;
+        let (t, rho, y) = f;
+        let nc = rho.len();
+        let nm = self.cfg.moments();
+        let np = self.cfg.nuclei.len();
+        let nodes = self.cfg.nodes;
+        let n = self.species.len();
+        let start: Vec<(crate::fog_drift::Droplets, [f64; 2 * nk::MAX_NODES])> = (0..nc)
+            .into_par_iter()
+            .map(|c| {
+                let (yc, raw, mut nu) = cell(c);
+                let liquid = rho[c] * yc[self.il];
+                let mu = realisable(self.tie_liquid(raw, liquid), nm, nodes);
+                nu.tie(mu[0], np);
+                let mut tied = [0.0; 2 * nk::MAX_NODES];
+                for k in 0..nm {
+                    tied[k] = mu[k] - raw[k];
+                }
+                let d = crate::fog_drift::Droplets {
+                    mu,
+                    nu,
+                    liquid,
+                    t: t[c],
+                    gas: gas(c, &yc[..n]),
+                };
+                (d, tied)
+            })
+            .collect();
+        let flux = drift.map(|d| {
+            let cells: Vec<_> = start.iter().map(|s| s.0).collect();
+            let sens = |i: usize, t: f64| crate::scalar::species_sensible(&self.species[i], t);
+            d.step(
+                disc, &cells, y, self.il, nm, nodes, np, layer, dt, time, &sens,
+            )
+        });
+        let cells = start
+            .par_iter()
+            .enumerate()
+            .map(|(c, (d, tied))| {
+                let mut o = MovedCell {
+                    mu: d.mu,
+                    nu: d.nu,
+                    tied: *tied,
+                    ..Default::default()
+                };
+                if let Some(x) = &flux {
+                    let h = dt / self.volume[c];
+                    for k in 0..nm {
+                        o.mu[k] = (o.mu[k] + h * x.moments[k][c]).max(0.0);
+                    }
+                    for p in 0..np {
+                        o.nu.total[p] = (o.nu.total[p] + h * x.active[p][c]).max(o.nu.free[p]);
+                    }
+                    if np > 0 {
+                        o.nu.core = (o.nu.core + h * x.core[c]).max(0.0);
+                        o.nu.solute = (o.nu.solute + h * x.solute[c]).max(0.0);
+                    }
+                    let l = (d.liquid + h * (x.species[self.il][c] - x.deposit[c])).max(0.0);
+                    let mu = realisable(self.tie_liquid(o.mu, l), nm, nodes);
+                    for k in 0..nm {
+                        o.tied[k] += mu[k] - o.mu[k];
+                    }
+                    o.mu = mu;
+                }
+                if self.cfg.coagulation.is_some() {
+                    let before = o.mu;
+                    (o.lost, o.steps, o.capped) = crate::fog_drift::coagulate(
+                        &d.gas,
+                        &mut o.mu,
+                        nm,
+                        nodes,
+                        &mut o.nu,
+                        np,
+                        dt,
+                        self.cfg.max_sub_steps,
+                    );
+                    for k in 0..nm {
+                        o.merged[k] = o.mu[k] - before[k];
+                    }
+                }
+                o
+            })
+            .collect();
+        Moved { flux, cells }
+    }
+
+    /// The moments `mu` per m³ with their liquid set to `liquid` (kg/m³):
+    /// the liquid is carried once (C5), as the species H2O(L); see
+    /// [`tie_moments`].
+    fn tie_liquid(&self, mu: [f64; 2 * nk::MAX_NODES], liquid: f64) -> [f64; 2 * nk::MAX_NODES] {
+        let vol = 4.0 / 3.0 * core::f64::consts::PI * self.cfg.liquid_density;
+        tie_moments(mu, self.cfg.moments(), self.cfg.nodes, liquid / vol)
+    }
+
+    /// Books what the walls took in the step (C8): the mass and the
+    /// enthalpy `heat` (W, ≤ 0; [`Fog::deposition_enthalpy`]) of the
+    /// deposited liquid. From the first state on (zero), so that the
+    /// accounts of the run keep one shape.
+    pub(crate) fn book(&self, r: &mut crate::balance::Rates, fl: &crate::simplec::Flow, heat: f64) {
+        use crate::balance::{Account, StepRule, Term, TermKind, names};
+        if !self.drift.as_ref().is_some_and(|d| d.deposits()) {
+            return;
+        }
+        let rows = fl.scalars.as_ref().and_then(|s| s.fog_sink());
+        let mass = rows.map_or(0.0, |s| {
+            exact(&s.deposit.iter().map(|r| -r.1).collect::<Vec<_>>())
+        });
+        let mut m = Account::new(names::MASS, "kg");
+        m.terms
+            .push(Term::volume(names::FOG_DEPOSITION, TermKind::Source, mass).rule(StepRule::End));
+        r.book(m);
+        let mut th = Account::new(names::THERMAL, "J");
+        th.terms.push(
+            Term::volume(names::FOG_DEPOSITION_ENTHALPY, TermKind::Source, heat)
+                .rule(StepRule::End),
+        );
+        r.book(th);
+    }
+
+    /// The enthalpy (W, ≤ 0) of the liquid the walls took in the step, at
+    /// the current temperature, as the energy equation of the gas sees it.
+    pub(crate) fn deposition_enthalpy(&self, fl: &mut crate::simplec::Flow) -> Result<f64> {
+        if !self.drift.as_ref().is_some_and(|d| d.deposits()) {
+            return Ok(0.0);
+        }
+        Ok(match fl.scalars.as_ref() {
+            Some(sc) => {
+                let t = sc.energy_temperature(fl.dev.as_mut())?;
+                sc.energy_fog_deposition(&t).unwrap_or(0.0)
+            }
+            None => 0.0,
+        })
     }
 
     /// True with `[fog] handover_radius` (C3, D400).
@@ -1825,9 +2421,13 @@ impl Fog {
 
     /// The mass (kg/s, ≤ 0) the gas gave up to the handover of the step.
     pub fn handover_mass(fl: &crate::simplec::Flow) -> f64 {
-        fl.fog_mass
+        // (the continuity's rows hold the deposition of C8 too)
+        fl.scalars
             .as_ref()
-            .map_or(0.0, |r| exact(&r.iter().map(|x| x.1).collect::<Vec<_>>()))
+            .and_then(|s| s.fog_sink())
+            .map_or(0.0, |s| {
+                exact(&s.rows.iter().map(|x| -x.1).collect::<Vec<_>>())
+            })
     }
 
     /// The fog step of one cell over `dt` from the mass fractions `y`
@@ -1850,16 +2450,9 @@ impl Fog {
         let rho_l = self.cfg.liquid_density;
         let vol = 4.0 / 3.0 * core::f64::consts::PI * rho_l;
         // the liquid is carried once (C5): the species H2O(L) holds it (its
-        // books are those of the first law), so the transported μ₃, which
-        // the transport limits on its own, is set to it; one node (μ₃ not
-        // carried) takes the radius of the liquid over its number
-        let mut start = mu;
-        let yl0 = y[self.il].max(0.0);
-        if nm > 3 {
-            start[3] = rho * yl0 / vol;
-        } else if start[0] > 0.0 && yl0 > 0.0 {
-            start[1] = start[0] * cbrt(rho * yl0 / (vol * start[0]));
-        }
+        // books are those of the first law), so the transported moments,
+        // which the transport limits on their own, are scaled to it
+        let start = self.tie_liquid(mu, rho * y[self.il].max(0.0));
         // the transported moments of a cell need not be a realisable set
         // (each is limited on its own); the step starts from the nearest
         // one, and the difference is part of the step's source
@@ -2065,102 +2658,152 @@ impl Fog {
             }
             let pp = &pts[..npts];
             let inp = input(&st, &nu);
+            // each node is one droplet size: it moves along the radius at
+            // its own growth rate, and the moments of the moved nodes and
+            // of the newborns are the new set (C8). Sources of the moments
+            // (k μ_{k−1} G) are their first order in time only: a newborn of
+            // 1 nm grows many times over in a sub-step and a small droplet
+            // under its critical size is gone in one, and the set broke
             let q = nk::quadrature(&st.mu[..nm], self.cfg.nodes);
-            let mut ds = [0.0; 2 * nk::MAX_NODES];
-            let (nrate, m3) = if npts > 0 {
-                pdf_sources(&inp, pp, &q, nm, &mut ds)
+            let mut g = [0.0; nk::MAX_NODES];
+            for i in 0..q.n {
+                g[i] = nk::growth(&inp, q.r[i]);
+            }
+            // the newborns (1/(m³ s)) and their radius: they grow within
+            // the sub-step like all others, from the moment of their birth
+            let (j, rb) = if npts > 0 {
+                pdf_births(&inp, pp)
+            } else if model != 0 {
+                let nuc = nk::nucleation(&inp);
+                (nuc.j, nk::BIRTH_RADIUS * nuc.r_crit)
             } else {
-                let nuc = nk::moment_sources(&inp, &q, &mut ds[..nm]);
-                let nrate = if model == 0 { 0.0 } else { nuc.j };
-                if model == 0 && nuc.j > 0.0 {
-                    // (the factor 0 switched nucleation off)
-                    for (k, d) in ds.iter_mut().enumerate().take(nm) {
-                        *d -= nuc.j * nk_pow(nk::BIRTH_RADIUS * nuc.r_crit, k);
-                    }
-                }
-                // the vapour rate (kg/(m³ s), + condensing): the liquid of
-                // the fog, ρ_l 4π/3 dμ₃/dt (one node: μ₃ is not
-                // transported, so from its nodes: Σ w 3 r² G plus J r*³)
-                let m3 = if nm > 3 {
-                    ds[3]
-                } else {
-                    let mut s = nrate * nk_pow(nk::BIRTH_RADIUS * nuc.r_crit, 3);
-                    for i in 0..q.n {
-                        s += 3.0 * q.w[i] * q.r[i] * q.r[i] * nk::growth(&inp, q.r[i]);
-                    }
-                    s
-                };
-                (nrate, m3)
+                (0.0, 0.0)
             };
-            let mdot = vol * m3;
-            if mdot == 0.0 && ds[..nm].iter().all(|d| *d == 0.0) {
+            let young = if j > 0.0 {
+                Newborns::of(&inp, j, rb)
+            } else {
+                Newborns::default()
+            };
+            // the vapour rate at the start (kg/(m³ s), + condensing)
+            let m3: f64 = (0..q.n)
+                .map(|i| 3.0 * q.w[i] * q.r[i] * q.r[i] * g[i])
+                .sum();
+            let mdot = vol * (m3 + young.j * young.r[0].powi(3));
+            if !(young.j > 0.0) && g[..q.n].iter().all(|g| *g == 0.0) {
                 break;
             }
             // a condensing rate with no supersaturated excess to take
-            // changes nothing for the rest of the step (the cap below
-            // takes none): stop. Over the PDF (C7) the pockets of a
-            // saturated cell keep nucleating, so its sub-steps would
-            // otherwise run out at `max_sub_steps` doing nothing
+            // changes nothing for the rest of the step: stop. Over the PDF
+            // (C7) the pockets of a saturated cell keep nucleating, so its
+            // sub-steps would otherwise run out at `max_sub_steps` doing
+            // nothing
             if mdot > 0.0 && !(excess(&st) > 0.0) {
                 break;
             }
-            // the sub-step: the vapour moves by at most a fifth of its
-            // distance to saturation, the liquid falls by at most half
-            let gap = rho * excess(&st).abs();
-            let mut h = left;
-            if mdot > 0.0 {
-                h = h.min(0.2 * gap.max(1e-30) / mdot);
-            } else if mdot < 0.0 {
-                h = h.min(0.2 * gap.max(1e-30) / -mdot);
-                h = h.min(0.5 * rho * st.yl.max(0.0) / -mdot);
+            // the sub-step: the number density at most doubles, the
+            // droplets grow as in `longest`,
+            let mut h = left.min(longest(&q, &g, inp.lambda));
+            if young.j > 0.0 && st.mu[0] > 0.0 {
+                h = h.min(st.mu[0] / young.j);
             }
-            // the number density moves by at most a factor of 2 (a burst of
-            // nucleation)
-            if ds[0] > 0.0 && st.mu[0] > 0.0 {
-                h = h.min(st.mu[0] / ds[0]);
+            // the gas answers what the droplets take: `room` is the liquid
+            // (kg/m³) that brings it to saturation, by the vapour it loses
+            // AND by the latent heat, which in warm fog closes the gap five
+            // to ten times sooner than the vapour alone; `unit` the liquid
+            // that moves ln S by one
+            let d = 1e-6 * st.yv.max(1e-6);
+            let mut next = st;
+            next.yv -= d;
+            next.t += d * latent(st.t) / cp;
+            let ins = input(&next, &nu);
+            let closed = (excess(&st) - excess(&next)) / d;
+            let room = rho * excess(&st) / closed.max(1.0);
+            let dln = (inp.p_v * ins.p_sat / (inp.p_sat * ins.p_v)).ln();
+            let unit = rho * d / dln.max(1e-12);
+            // so all growth rates fall together as the liquid forms: G_i −
+            // b_i Δm, a linear system the sub-step solves exactly (else
+            // the gas swings about its saturation for ever)
+            let mut b = [0.0; nk::MAX_NODES];
+            for i in 0..q.n {
+                b[i] = (g[i] - nk::growth(&ins, q.r[i])) / (rho * d);
+            }
+            let sum = |x: &[f64; nk::MAX_NODES]| -> f64 {
+                (0..q.n)
+                    .map(|i| 3.0 * vol * q.w[i] * q.r[i] * q.r[i] * x[i])
+                    .sum()
+            };
+            let (rate, damp) = (sum(&g), sum(&b).max(0.0));
+            let path = |h: f64| {
+                // ∫ Δm dt over the sub-step, Δm = rate (1 − e^(−damp t))/damp
+                let z = damp * h;
+                let part = if z > 1e-3 {
+                    (z + (-z).exp_m1()) / (z * z)
+                } else {
+                    0.5 - z / 6.0
+                };
+                let m = rate * h * h * part;
+                let mut x = [0.0; nk::MAX_NODES];
+                for i in 0..q.n {
+                    x[i] = g[i] * h - b[i] * m;
+                }
+                x
+            };
+            // the liquid moves by at most a fifth of the way to saturation
+            // or what moves S by 2 % (droplets that evaporate stop at the
+            // saturation of their own curvature, exp(a/r) > 1: a gas that
+            // passes S = 1 on its way there has that far to go still), and
+            // falls by at most half, unless what is left of it is nothing
+            // to the vapour
+            let take = (0.2 * room).max(0.02 * unit);
+            let mut give = (0.2 * room.abs()).max(0.02 * unit);
+            let big = q.r[..q.n].iter().fold(0.0f64, |a, r| a.max(*r));
+            if !pure && big > 0.0 {
+                give = give.max(0.2 * unit * (nk::kelvin_length(&inp) / big).min(1.0));
+            }
+            let held = rho * st.yl.max(0.0);
+            if held > 0.05 * give {
+                give = give.min(0.5 * held);
+            }
+            let floor = if np > 0 { 0.5 } else { 0.0 };
+            let mut moved = Sizes::of(&q, &path(h), floor);
+            let mut fresh = young.after(h);
+            let mut dm = vol * (moved.gain + fresh[3]);
+            for _ in 0..400 {
+                // the nucleation rate falls by orders of magnitude while
+                // the vapour loses a fifth of its excess: a tenth of that
+                // as long as the newborns count
+                let most = if fresh[0] > BURST * st.mu[0] {
+                    BURST_TAKE * room
+                } else {
+                    take
+                };
+                if dm <= most && -dm <= give {
+                    break;
+                }
+                h *= 0.8;
+                moved = Sizes::of(&q, &path(h), floor);
+                fresh = young.after(h);
+                dm = vol * (moved.gain + fresh[3]);
             }
             if h <= 0.0 {
                 break;
             }
-            // the fog takes at most the supersaturated excess, gives back
-            // at most its liquid
-            let mut dm = mdot * h;
-            if dm > 0.0 {
-                dm = dm.min((rho * excess(&st)).max(0.0));
-            } else {
-                dm = dm.max(-rho * st.yl.max(0.0));
-            }
-            let f = if mdot * h != 0.0 {
-                dm / (mdot * h)
-            } else {
-                1.0
-            };
-            // all of the liquid evaporated in this sub-step: the droplets
-            // are gone (their number with them; QMOM has no sink at r = 0)
-            let gone = mdot < 0.0 && f < 1.0;
-            if gone {
-                out.removed += st.mu[0];
-                nu.take(st.mu[0], st.mu[0], np, true);
-            }
+            // at most the liquid there is
+            dm = dm.max(-held);
+            let mut mu = [0.0; 2 * nk::MAX_NODES];
+            nk::moments_of(&moved.q, &mut mu[..nm]);
             for k in 0..nm {
-                st.mu[k] = if gone {
-                    0.0
-                } else {
-                    (st.mu[k] + f * ds[k] * h).max(0.0)
-                };
+                mu[k] += fresh[k];
             }
+            st.mu = mu;
+            out.removed += moved.lost;
             st.yv -= dm / rho;
-            st.yl += dm / rho;
-            if gone {
-                st.yl = 0.0;
-            }
+            st.yl = (st.yl + dm / rho).max(0.0);
             st.t += dm * latent(st.t) / (rho * cp);
             out.dyv -= dm / rho;
-            if !gone {
-                out.nucleated += f * nrate * h;
-            }
-            // a realisable set: the moments of the quadrature of the new set
-            st.mu = realisable(st.mu, nm, self.cfg.nodes);
+            out.nucleated += fresh[0];
+            // the radii within their bounds, the liquid that of the gas
+            st.mu = realisable(self.tie_liquid(st.mu, rho * st.yl), nm, self.cfg.nodes);
             left -= h;
         }
         // nodes that shrank below their critical size in a sub-saturated
@@ -2391,14 +3034,14 @@ impl Fog {
 
     /// The header of `fog.csv`.
     pub fn csv_head() -> &'static str {
-        "time,condensed_kg_s,latent_w,nucleated_s,liquid_kg,number,max_saturation,capped_cells,sub_steps,handover_kg_s,handover_parcels,water_kg,activated_s,removed_s,pdf_cells,max_pdf_saturation,pdf_nucleation_s,mean_nucleation_s"
+        "time,condensed_kg_s,latent_w,nucleated_s,liquid_kg,number,max_saturation,capped_cells,sub_steps,handover_kg_s,handover_parcels,water_kg,activated_s,removed_s,pdf_cells,max_pdf_saturation,pdf_nucleation_s,mean_nucleation_s,merged_s,deposited_kg_s,deposited_s,limited_cells"
     }
 
     /// The row of the last step.
     pub fn csv_row(&self) -> Option<String> {
         self.rows.last().map(|r| {
             format!(
-                "{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{},{},{:.9e},{},{:.9e},{:.9e},{:.9e},{},{:.9e},{:.9e},{:.9e}",
+                "{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{},{},{:.9e},{},{:.9e},{:.9e},{:.9e},{},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{}",
                 r.time,
                 r.condensed_kg_s,
                 r.latent_w,
@@ -2416,7 +3059,11 @@ impl Fog {
                 r.pdf_cells,
                 r.max_pdf_saturation,
                 r.pdf_nucleation_s,
-                r.mean_nucleation_s
+                r.mean_nucleation_s,
+                r.merged_s,
+                r.deposited_kg_s,
+                r.deposited_s,
+                r.limited_cells
             )
         })
     }
@@ -2533,50 +3180,153 @@ fn pdf_birth_radius(inp: &nk::FogInput) -> Option<f64> {
     (rk <= PDF_BIRTH_RADIUS_MAX).then_some(rk)
 }
 
-fn pdf_sources(
-    inp: &nk::FogInput,
-    pts: &[Pt],
-    q: &nk::Quadrature,
-    nm: usize,
-    ds: &mut [f64; 2 * nk::MAX_NODES],
-) -> (f64, f64) {
+/// The droplets born over the β-PDF of a cell (C7): their rate (1/(m³ s))
+/// and the radius of their mean volume. The droplets grow and evaporate at
+/// the cell mean `inp`.
+fn pdf_births(inp: &nk::FogInput, pts: &[Pt]) -> (f64, f64) {
     // a newborn lives only if it outgrows the critical radius of the cell
     // mean, at which it grows once its pocket has mixed out: none in a
     // sub-saturated cell
-    let (mut jm, mut birth3) = (0.0, 0.0);
-    if let Some(rk) = pdf_birth_radius(inp) {
-        for p in pts {
-            let nuc = nk::nucleation(&p.inp);
-            if nuc.j > 0.0 {
-                let rb = nk::BIRTH_RADIUS * nuc.r_crit.max(rk);
-                let wj = p.w * nuc.j;
-                for (k, d) in ds.iter_mut().enumerate().take(nm) {
-                    *d += wj * nk_pow(rb, k);
-                }
-                jm += wj;
-                birth3 += wj * rb * rb * rb;
+    let Some(rk) = pdf_birth_radius(inp) else {
+        return (0.0, 0.0);
+    };
+    let (mut n, mut v) = (0.0, 0.0);
+    for p in pts {
+        let nuc = nk::nucleation(&p.inp);
+        if nuc.j > 0.0 {
+            n += p.w * nuc.j;
+            v += p.w * nuc.j * (nk::BIRTH_RADIUS * nuc.r_crit.max(rk)).powi(3);
+        }
+    }
+    if n > 0.0 {
+        (n, (v / n).cbrt())
+    } else {
+        (0.0, 0.0)
+    }
+}
+
+/// Newborns count for the sub-step above this part of the droplets there.
+const BURST: f64 = 0.01;
+/// The part of the way to saturation a sub-step goes while they count.
+const BURST_TAKE: f64 = 0.02;
+
+/// The droplets born at a constant rate in a sub-step: `j` per m³ and
+/// second at the radius `r[0]`, and the radius over their age as straight
+/// pieces between (`t`, `r`), each up to 1.5 times the radius before.
+#[derive(Clone, Copy, Default)]
+struct Newborns {
+    j: f64,
+    n: usize,
+    t: [f64; Self::PIECES],
+    r: [f64; Self::PIECES],
+    g: [f64; Self::PIECES],
+}
+
+impl Newborns {
+    const PIECES: usize = 16;
+
+    fn of(inp: &nk::FogInput, j: f64, rb: f64) -> Self {
+        let mut b = Self {
+            j,
+            n: 1,
+            ..Default::default()
+        };
+        b.r[0] = rb;
+        b.g[0] = nk::growth(inp, 1.25 * rb).max(0.0);
+        while b.n < Self::PIECES && b.g[b.n - 1] > 0.0 {
+            let (i, r) = (b.n, b.r[b.n - 1]);
+            b.t[i] = b.t[i - 1] + 0.5 * r / b.g[i - 1];
+            b.r[i] = 1.5 * r;
+            b.g[i] = nk::growth(inp, 1.25 * b.r[i]).max(0.0);
+            b.n += 1;
+        }
+        b
+    }
+
+    /// The moments (per m³) of the droplets born over `h` seconds, at its
+    /// end: j ∫₀ʰ r(age)^k d age.
+    fn after(&self, h: f64) -> [f64; 2 * nk::MAX_NODES] {
+        let mut m = [0.0; 2 * nk::MAX_NODES];
+        for i in 0..self.n {
+            let end = if i + 1 < self.n {
+                self.t[i + 1].min(h)
+            } else {
+                h
+            };
+            let dt = end - self.t[i];
+            if !(dt > 0.0) {
+                break;
+            }
+            let (a, b) = (self.r[i], self.r[i] + self.g[i] * dt);
+            // the mean of r^k over a straight piece: Σ a^i b^(k−i)/(k+1)
+            let mut sum = 1.0;
+            let mut bk = 1.0;
+            for (k, m) in m.iter_mut().enumerate() {
+                *m += self.j * dt * sum / (k + 1) as f64;
+                bk *= b;
+                sum = sum * a + bk;
             }
         }
+        m
     }
-    // growth and evaporation at the cell mean
-    let mut g = [0.0; nk::MAX_NODES];
-    for i in 0..q.n {
-        g[i] = nk::growth(inp, q.r[i]);
-    }
-    for k in 1..nm {
+}
+
+/// The longest sub-step (s) at the growth rates `g` (m/s) of the nodes of
+/// `q`: nodes that take a tenth or more of the condensing vapour at most
+/// double their radius, the others grow by at most the larger of their
+/// radius and the mean free path `lambda` of the gas, below which G hardly
+/// depends on the radius.
+fn longest(q: &nk::Quadrature, g: &[f64; nk::MAX_NODES], lambda: f64) -> f64 {
+    let area = |i: usize| q.w[i] * q.r[i] * q.r[i] * g[i].max(0.0);
+    let all: f64 = (0..q.n).map(area).sum();
+    (0..q.n)
+        .filter(|&i| g[i] > 0.0 && q.w[i] > 0.0)
+        .map(|i| {
+            if area(i) >= 0.1 * all {
+                q.r[i] / g[i]
+            } else {
+                q.r[i].max(lambda) / g[i]
+            }
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The nodes of a quadrature after a sub-step.
+struct Sizes {
+    q: nk::Quadrature,
+    /// The change of μ₃ (1), without the newborns.
+    gain: f64,
+    /// The droplets that evaporated (1/m³).
+    lost: f64,
+}
+
+impl Sizes {
+    /// Every node at r + x. One that shrinks past [`NODE_RADIUS_MIN`] is
+    /// gone with its droplets, or stops at `floor` times its radius
+    /// (`floor` > 0: droplets on nuclei, whose haze has a radius of its own).
+    fn of(q: &nk::Quadrature, x: &[f64; nk::MAX_NODES], floor: f64) -> Self {
+        let mut m = Self {
+            q: nk::Quadrature::default(),
+            gain: 0.0,
+            lost: 0.0,
+        };
         for i in 0..q.n {
-            ds[k] += k as f64 * q.w[i] * nk_pow(q.r[i], k - 1) * g[i];
+            let (w, r) = (q.w[i], q.r[i]);
+            let x = x[i].max((floor - 1.0) * r);
+            let to = r + x;
+            if to < NODE_RADIUS_MIN && floor == 0.0 {
+                m.lost += w;
+                m.gain -= w * r * r * r;
+                continue;
+            }
+            m.q.r[m.q.n] = to;
+            m.q.w[m.q.n] = w;
+            m.q.n += 1;
+            // (r + x)³ − r³ without the cancellation
+            m.gain += w * x * (3.0 * r * (r + x) + x * x);
         }
+        m
     }
-    let m3 = if nm > 3 {
-        ds[3]
-    } else {
-        birth3
-            + (0..q.n)
-                .map(|i| 3.0 * q.w[i] * q.r[i] * q.r[i] * g[i])
-                .sum::<f64>()
-    };
-    (jm, m3)
 }
 
 /// The implicit rate S_p (1/s, ≤ 0) that takes the part `f` (−1 ≤ f < 0)
@@ -2592,7 +3342,7 @@ fn implicit_sink(f: f64, a0: f64, dt: f64) -> f64 {
 }
 
 /// x^(1/3) with the in-house exp and ln (D93 (6)); 0 for x ≤ 0.
-fn cbrt(x: f64) -> f64 {
+pub(crate) fn cbrt(x: f64) -> f64 {
     use foehncraft_core::Real as _;
     if x > 0.0 {
         (x.ln_of() / 3.0).exp_of()
@@ -2723,6 +3473,99 @@ mod tests {
             (n.active(0), n.active(1), n.core, n.solute),
             (0.0, 0.0, 0.0, 0.0)
         );
+    }
+
+    #[test]
+    fn newborns_grow_from_the_moment_of_their_birth() {
+        // a straight path: r = 1 nm + 2 mm/s · age
+        let mut b = Newborns {
+            j: 1e20,
+            n: 1,
+            ..Default::default()
+        };
+        (b.r[0], b.g[0]) = (1e-9, 2e-3);
+        let h = 1e-5;
+        let m = b.after(h);
+        assert!((m[0] / 1e15 - 1.0).abs() < 1e-12);
+        for k in 1..6 {
+            let (a, e) = (1e-9_f64, 2.1e-8_f64);
+            let exact = 1e20 * (e.powi(k + 1) - a.powi(k + 1)) / (f64::from(k + 1) * 2e-3);
+            assert!((m[k as usize] / exact - 1.0).abs() < 1e-12, "k {k}");
+        }
+        // cut in two pieces it is the same
+        let mut c = b;
+        c.n = 2;
+        (c.t[1], c.r[1], c.g[1]) = (4e-6, 9e-9, 2e-3);
+        for (x, y) in c.after(h).iter().zip(m) {
+            assert!((x / y - 1.0).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn droplets_move_along_the_radius_and_vanish() {
+        let q = nk::Quadrature {
+            n: 2,
+            w: [2e12, 1e11, 0.0],
+            r: [1e-9, 5e-8, 0.0],
+            reduced: false,
+        };
+        // the small ones evaporate, the large ones grow by 3 nm
+        let x = [-4e-9, 3e-9, 0.0];
+        let m = Sizes::of(&q, &x, 0.0);
+        assert_eq!((m.q.n, m.q.w[0], m.lost), (1, 1e11, 2e12));
+        assert!((m.q.r[0] / 5.3e-8 - 1.0).abs() < 1e-12);
+        let exact = 1e11 * (5.3e-8_f64.powi(3) - 5e-8_f64.powi(3)) - 2e12 * 1e-27;
+        assert!(
+            (m.gain / exact - 1.0).abs() < 1e-9,
+            "{:e} {exact:e}",
+            m.gain
+        );
+        // on nuclei they stop at half their radius per sub-step
+        let m = Sizes::of(&q, &x, 0.5);
+        assert_eq!((m.q.n, m.q.r[0], m.lost), (2, 0.5e-9, 0.0));
+        // the sub-step: the nodes that take the vapour at most double, a
+        // newborn beside them grows by a mean free path at most
+        let g = [4e-3, 3e-3, 0.0];
+        assert!((longest(&q, &g, 7e-8) / (5e-8 / 3e-3) - 1.0).abs() < 1e-12);
+        assert!((longest(&q, &g, 0.0) / (1e-9 / 4e-3) - 1.0).abs() < 1e-12);
+        assert_eq!(longest(&q, &[-1.0, -1.0, 0.0], 7e-8), f64::INFINITY);
+    }
+
+    #[test]
+    fn the_moments_follow_the_liquid_with_their_number_and_shape() {
+        // a log-normal of 8 µm and spread 1.6 beside a liquid the transport
+        // left 40 % larger or smaller: number and relative widths stay
+        let (n, r, v) = (1e9, 8e-6_f64, 1.6_f64.ln().powi(2));
+        let mut m = [0.0; 6];
+        for (k, m) in m.iter_mut().enumerate().take(4) {
+            let k = k as f64;
+            *m = n * r.powf(k) * (0.5 * k * k * v).exp();
+        }
+        for f in [0.6, 1.0, 1.4] {
+            let t = tie_moments(m, 4, 2, f * m[3]);
+            assert_eq!(t[0], m[0]);
+            assert_eq!(t[3], f * m[3]);
+            let width = |m: &[f64; 6]| [m[0] * m[2] / (m[1] * m[1]), m[1] * m[3] / (m[2] * m[2])];
+            for (a, b) in width(&t).iter().zip(width(&m)) {
+                assert!((a / b - 1.0).abs() < 1e-12, "{f}: {a} {b}");
+            }
+            assert_eq!(realisable(t, 4, 2), t, "still two nodes");
+        }
+        // droplets of one size stay so, with the volume of the liquid (they
+        // kept their own radius before, and lost the liquid each step)
+        let one = [1e9, 1e4, 0.1, 1e-6, 0.0, 0.0];
+        let t = realisable(tie_moments(one, 4, 2, 2e-6), 4, 2);
+        assert!((t[3] / 2e-6 - 1.0).abs() < 1e-12 && t[0] == 1e9);
+        assert!((t[1] / (1e9 * 2e-15_f64.cbrt()) - 1.0).abs() < 1e-12);
+        // no radii, no droplets, no liquid
+        assert!(
+            (tie_moments([1e9, 0.0, 0.0, 0.0, 0.0, 0.0], 4, 2, 1e-6)[1] / 1e4 - 1.0).abs() < 1e-12
+        );
+        assert_eq!(
+            realisable(tie_moments([0.0; 6], 4, 2, 1e-6), 4, 2),
+            [0.0; 6]
+        );
+        assert_eq!(realisable(tie_moments(m, 4, 2, 0.0), 4, 2), [0.0; 6]);
     }
 
     #[test]
@@ -3042,6 +3885,133 @@ require_convergence = false
         assert!(xj >= xp - 0.01, "the rate peaks at {xj}, S at {xp}");
         assert!(o.j_pdf < o.j_mean, "peak: {} vs {}", o.j_pdf, o.j_mean);
     }
+
+    /// A closed cell without fog at (`y`, `t`) after `end` seconds, every
+    /// droplet followed along its radius: each short step adds a cohort of
+    /// newborns, all cohorts grow by the kernels' G(r) (midpoint rule), the
+    /// vapour and the temperature follow the liquid. Returns the number per
+    /// m³, the mean radii μ₁/μ₀ and (μ₃/μ₀)^(1/3), the liquid (kg/m³) and T.
+    fn cohorts(fog: &Fog, y: &[f64], t0: f64, rho: f64, end: f64) -> [f64; 5] {
+        let vol = 4.0 / 3.0 * core::f64::consts::PI * fog.cfg.liquid_density;
+        let mut yy = [0.0; ks::MAX_SPECIES];
+        yy[..y.len()].copy_from_slice(y);
+        let mix = ks::mixture(&fog.species, &yy[..y.len()], t0);
+        let mv = fog.species[fog.iv].molar_mass;
+        let rest: f64 = (0..y.len())
+            .filter(|&i| i != fog.iv && !fog.species[i].is_condensed())
+            .map(|i| y[i] / fog.species[i].molar_mass)
+            .sum();
+        let air = (0..y.len())
+            .filter(|&i| i != fog.iv && !fog.species[i].is_condensed())
+            .max_by(|&a, &b| {
+                let m = |i: usize| y[i] / fog.species[i].molar_mass;
+                m(a).total_cmp(&m(b))
+            })
+            .unwrap();
+        let diff = ks::binary_diffusion(&fog.species[fog.iv], &fog.species[air], t0, fog.p0);
+        let lambda = mix.viscosity / fog.p0
+            * (core::f64::consts::PI * ks::R * t0 / (2.0 * mix.molar_mass)).sqrt();
+        let latent = |t: f64| fog.h(fog.iv, t) - fog.h(fog.il, t);
+        let input = |yv: f64, t: f64| nk::FogInput {
+            t,
+            p_v: fog.p0 * (yv / mv) / (yv / mv + rest),
+            p_sat: water::saturation_pressure(t),
+            sigma: nk::water_surface_tension(t),
+            rho_l: fog.cfg.liquid_density,
+            m_v: mv,
+            latent: latent(t),
+            k_g: mix.conductivity,
+            diff,
+            lambda,
+            model: nk::model::SELF_CONSISTENT,
+            factor: fog.cfg.factor,
+            core: 0.0,
+            solute: 0.0,
+            p: fog.p0,
+            law: nk::law::MASON,
+            gamma: 0.0,
+        };
+        let (mut yv, mut t, mut time) = (y[fog.iv], t0, 0.0);
+        let mut w: Vec<[f64; 2]> = Vec::new();
+        while time < end {
+            let i = input(yv, t);
+            let nuc = nk::nucleation(&i);
+            let rate: f64 = w
+                .iter()
+                .map(|c| 3.0 * c[0] * c[1] * c[1] * nk::growth(&i, c[1]))
+                .sum();
+            let gap = rho * yv * (1.0 - i.p_sat / i.p_v).abs().max(1e-4);
+            let mut h = (end - time).min(0.01 * gap / (vol * rate).abs().max(1e-300));
+            for c in &w {
+                h = h.min(0.2 * c[1].max(0.1 * lambda) / nk::growth(&i, c[1]).abs().max(1e-300));
+            }
+            let n: f64 = w.iter().map(|c| c[0]).sum();
+            if nuc.j > 1e-6 * n / end {
+                h = h.min((0.02 * n / nuc.j).max(1e-9));
+            }
+            let before: f64 = w.iter().map(|c| c[0] * c[1].powi(3)).sum();
+            for c in &mut w {
+                let mid = (c[1] + 0.5 * h * nk::growth(&i, c[1])).max(1e-10);
+                c[1] = (c[1] + h * nk::growth(&i, mid)).max(0.0);
+            }
+            w.retain(|c| c[1] > 1e-10);
+            if nuc.j > 1e-6 * n / end {
+                w.push([nuc.j * h, nk::BIRTH_RADIUS * nuc.r_crit]);
+            }
+            let after: f64 = w.iter().map(|c| c[0] * c[1].powi(3)).sum();
+            let dm = vol * (after - before) / rho;
+            yv -= dm;
+            t += dm * latent(t) / mix.cp;
+            time += h;
+        }
+        let m = |k: i32| w.iter().map(|c| c[0] * c[1].powi(k)).sum::<f64>();
+        [m(0), m(1) / m(0), (m(3) / m(0)).cbrt(), vol * m(3), t]
+    }
+
+    #[test]
+    fn a_burst_of_nucleation_meets_the_droplets_followed_one_by_one() {
+        let (fog, st) = duct_fog();
+        // the mixture of the quench duct at three places: a strong burst
+        // of small droplets, a stronger one, a weak one of large droplets
+        for xi in [0.1, 0.2, 0.35] {
+            let (y0, t0) = frozen(&fog, &st, xi);
+            let n: f64 = (0..y0.len())
+                .filter(|&i| !fog.species[i].is_condensed())
+                .map(|i| y0[i] / fog.species[i].molar_mass)
+                .sum();
+            let rho = fog.p0 / (ks::R * t0 * n);
+            let r = cohorts(&fog, &y0, t0, rho, 1e-3);
+            // one millisecond in 1, 5 and 50 steps of the flow
+            for steps in [1, 5, 50] {
+                let (mut y, mut t, mut mu) = (y0.clone(), t0, [0.0; 2 * nk::MAX_NODES]);
+                for _ in 0..steps {
+                    let dt = 1e-3 / f64::from(steps);
+                    let o = fog.cell_step(&y, t, fog.p0, rho, mu, Nuclei::default(), dt, None);
+                    assert!(!o.capped && o.steps < 60, "{} sub-steps", o.steps);
+                    y[fog.iv] += o.dyv;
+                    y[fog.il] -= o.dyv;
+                    t = o.t_end;
+                    for k in 0..4 {
+                        mu[k] += o.dmu[k];
+                    }
+                }
+                let c = [
+                    mu[0],
+                    mu[1] / mu[0],
+                    (mu[3] / mu[0]).cbrt(),
+                    rho * y[fog.il],
+                    t,
+                ];
+                eprintln!("xi {xi}, {steps} steps: {c:?} against {r:?}");
+                let ratio = c[0] / r[0];
+                assert!(ratio > 0.7 && ratio < 1.5, "number {ratio}");
+                assert!((c[1] / r[1] - 1.0).abs() < 0.15, "radius {}", c[1] / r[1]);
+                assert!((c[3] / r[3] - 1.0).abs() < 0.02, "liquid {}", c[3] / r[3]);
+                assert!((c[4] - r[4]).abs() < 0.1, "T {}", c[4] - r[4]);
+            }
+        }
+    }
+
     #[test]
     fn a_closed_cell_on_the_pdf_settles_at_saturation_with_more_droplets() {
         // a closed cell at a third of jet fluid, half segregated, run for
