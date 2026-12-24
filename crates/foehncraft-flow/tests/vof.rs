@@ -751,6 +751,29 @@ partner = "ymax"
 type = "periodic"
 "#;
 
+/// Two fluids of the density ratio 828 that move with one velocity keep it
+/// to round-off in every time scheme: the mass that the time term asks for
+/// is the mass that the fluxes bring (second-order backward differences and
+/// Crank–Nicolson lost up to several per cent of the velocity where the
+/// interface passed).
+#[cfg(feature = "hdf5")]
+#[test]
+fn a_uniform_stream_of_two_fluids_stays_uniform() {
+    for scheme in ["bdf1", "bdf2", "crank-nicolson"] {
+        let more = format!(
+            "[initial]\nvelocity = [0.7, 0.4, 0.0]\n\
+             [time]\nscheme = \"{scheme}\"\ntime_step = 1e-4\nsteps = 1\n"
+        );
+        let text = small_drop([0.004, 0.004], PERIODIC, &more)
+            .replace("surface_tension = 0.07", "surface_tension = 0.0");
+        let (_, r) = to_step(&text, &format!("uniform_{scheme}"), 40, None);
+        let off = |u: &[f64], v: f64| u.iter().fold(0.0f64, |m, u| m.max((u - v).abs()));
+        let e = off(&r.state.u.x, 0.7).max(off(&r.state.u.y, 0.4));
+        eprintln!("uniform stream, {scheme}: off by {e:.1e} m/s");
+        assert!(e < 1e-9, "{scheme}: the velocity is off by {e:e}");
+    }
+}
+
 /// A drop that lies across the corner of a doubly periodic box and moves
 /// through both pairs is the drop in the middle of the box, shifted: the
 /// advection, the curvature, the surface tension and the balanced pressure

@@ -1,1 +1,0 @@
-- **`motion_gpu.py` check runs on machines with a managed Python**: it makes its own virtual environment when h5py or numpy are missing, and the step that records the refusal of a valve body on a GPU matches the message of the refusal.
