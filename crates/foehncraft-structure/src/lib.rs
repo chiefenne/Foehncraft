@@ -8,12 +8,15 @@ pub mod clamp;
 pub mod contact;
 pub mod dynamics;
 pub mod eigen;
+pub mod growing;
+pub mod iterative;
 pub mod ldlt;
 pub mod mapping;
 pub mod model;
 pub mod shell;
 pub mod solid;
 pub mod solid_mesh;
+pub mod solidify;
 pub mod sparse;
 
 /// The diagnostic codes of the structural solver (registered with the
@@ -27,6 +30,8 @@ pub mod codes {
     pub const MODES: &str = "STR003";
     /// The clamp fit cannot reach the measured frequency.
     pub const FIT: &str = "STR004";
+    /// The march of a solidifying part did not converge.
+    pub const MARCH: &str = "STR005";
     /// A body moved by forces (RV1) that is not valid: its case keys,
     /// spring elements, spring law or restart file.
     pub const BODY: &str = "BOD001";
