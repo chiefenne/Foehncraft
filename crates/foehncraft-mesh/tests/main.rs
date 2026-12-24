@@ -24,6 +24,7 @@ mod generated;
 mod gmsh;
 mod gmsh_fingerprint;
 mod golden;
+mod joined_boundary;
 mod locate;
 mod multizone;
 mod openfoam;

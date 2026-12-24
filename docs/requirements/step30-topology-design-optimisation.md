@@ -384,7 +384,7 @@ no open geometry files were found for any of them.
 | Source | Part | Reported |
 |---|---|---|
 | Ozguc et al. 2025 | printed liquid cold plate with a pin-fin field (family 7), eight heat sources | prediction against measurement: 5.5 % in pressure drop, 9.7 % in thermal resistance (mean absolute) |
-| Park et al. 2025 | printed air-cooled sink of 20 × 20 mm for a thermoelectric generator; a 2D layout extruded to 7 mm | thermal resistance 33.5 % below a sink with six straight fins at a pressure drop of 12 Pa; charts from 6 to 30 Pa |
+| Park et al. 2025 | printed air-cooled sink of 20 × 20 mm for a thermoelectric generator; a 2D layout extruded to 7 mm | thermal resistance 33.5 % below an array of rectangular pins (eight rows of six) at a pressure drop of 12 Pa; charts from 6 to 30 Pa |
 | Shi et al. 2025 | eight machined liquid-cooled sinks, two of them topology optimised | temperatures and pressure drop, in charts |
 | Li et al. 2019 | liquid-cooled sink, several objectives | experiment and simulation |
 | Lazarov et al. 2018 | natural-convection coolers | a table only |
@@ -397,12 +397,28 @@ measured values in tables: the cold plate of Ozguc et al. has the best
 experiment, with stated uncertainties, but its pin-diameter field is a
 colour map. The maintainer chose the air-cooled sink of Park et al., whose
 preprint is under CC BY 4.0: its 2D layout is traced from the figure and
-extruded, and the straight-fin reference is built from its dimensions. The
+extruded, and the reference is built from its dimensions (an array of
+rectangular pins, not straight fins as first recorded here). The
 target is the **measured gain** in thermal resistance against the reference,
 33.5 % at 12 Pa, and its trend from 6 to 30 Pa; a gain between two parts in
 the same rig cancels most unknowns of the test. Limits, recorded with the
 case: the layout is as exact as the figure, the measured values are read
 from charts, and the paper states no uncertainty.
+
+*Implemented 2026-12-24 (stage V1,
+[gallery 511](../gallery/energy.md#printed-heat-sink)):* both sinks run as
+conjugate cases over 6 to 30 Pa. On the medium meshes the computed thermal
+resistance is 3 to 4 % (pin array) and 1 to 3 % (optimised sink) above the
+measured one, and the gain at 12 Pa is 34.6 % against 33.4 % read from the
+chart. The fine meshes add 1.4 and 2.2 %, properties that follow the
+temperature 3 to 5 %, fins thicker by the tolerance of the tracing 4 %;
+on the fine meshes the gain at 12 Pa is 34.1 %. The claim that the
+measurement supports is an agreement within about 10 % in the thermal
+resistance and within 2 to 3 points in the gain. For the
+searches this means: a laminar, steady conjugate run ranks two layouts
+whose measured thermal resistances differ by a third correctly and gets
+the size of the difference right; differences of a few per cent between
+two designs are below what this comparison can confirm.
 
 ### 13.4 Decisions of the maintainer (2026-12-24)
 
@@ -420,7 +436,7 @@ from charts, and the paper states no uncertainty.
 | 10 | Radiation in the finned-tube case | the baselines run with and without surface radiation; the searches are convective at first; radiation then joins the exact-wall re-check and the ranking, with the emissivity of the fins as a parameter | D529 |
 | 11 | 3D target | cluster scale, 10⁸ cells and more, so the penalised energy and the adjoint are designed for several ranks with GPUs from the start (the maintainer went beyond the proposal of one GPU) | D530 |
 | 12 | Thermal stress, phase change, forecasting | a thermal stress run of every final design with the structure solver; melting and neural forecasting stay outside this plan; no stress limit inside the search | D531 |
-| 13 | Validation beyond section 7 | one measured optimised part rebuilt (13.3); after the check of the papers: the air-cooled sink of Park et al. 2025, traced from its figure, with the measured gain against its straight-fin reference as the target | D532 |
+| 13 | Validation beyond section 7 | one measured optimised part rebuilt (13.3); after the check of the papers: the air-cooled sink of Park et al. 2025, traced from its figure, with the measured gain against its reference, an array of pins, as the target | D532 |
 | 14 | Order and first go | the order of [section 15](#15-stage-order-from-2026-12-24); go for this update, the baselines F0 and the rebuild V1; every later stage needs its own go | D533 |
 
 What the decisions add to the general core of section 4:

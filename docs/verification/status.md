@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**268 features: 51 verified, 216 partial, 1 unverified.**
+**269 features: 51 verified, 217 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -121,6 +121,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Conjugate heat transfer | [Weighted sum of grey gases for H2O/CO2 gas in coupled radiation: published sets or an own table, one Monte Carlo call per grey gas (RA2, R1f)](#cht-radiation-wsgg) | partial |
 | Conjugate heat transfer | [FSCK and SLW look-up tables in coupled radiation: one Monte Carlo call per g point (RA4, part 2)](#cht-radiation-kdist) | partial |
 | Conjugate heat transfer | [Conjugate heat transfer with a turbulence model](#cht-turbulent) | partial |
+| Conjugate heat transfer | [Measured printed heat sinks rebuilt: a pin array and topology-optimised fins in an air duct (step 30, V1)](#cht-measured-heat-sink) | partial |
 | Conjugate heat transfer | [Contact resistances and thin walls](#cht-contact-thin-wall) | verified |
 | Conjugate heat transfer | [Orthotropic solids (axes per region)](#cht-orthotropic) | verified |
 | Conjugate heat transfer | [Heat sources per region](#cht-region-source) | partial |
@@ -441,11 +442,16 @@ Gaps:
 - consistency: [`the_lagged_gauss_gradient_settles_once_strong_wall_feedback_takes_the_cell_value`](../../crates/foehncraft-flow/tests/quality.rs): with the wall pressure as the cell value where the feedback is 0.8 or more, the lagged Gauss gradient forgets its start (D478)
 - exact: [`the_gauss_weights_give_the_exact_gradient_of_a_linear_field_without_skewness`](../../crates/foehncraft-flow/tests/quality.rs): Gauss gradient exact for a linear field
 - consistency: [`raw_gmsh_tetrahedra_converge_with_the_remediation`](../../crates/foehncraft-flow/tests/quality.rs): raw Gmsh tetrahedra converge with it and fail without it
+- exact: [`the_pieces_of_a_wall_face_are_judged_as_one_face`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): a thin cell whose wall face is four triangles round a middle point reads 0 degrees on its wall, not above 80 as each piece alone
+- exact: [`a_steep_joined_face_counts_once`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): a sheared thin cell has four faces at 76 degrees; the wall face in four pieces counts once
+- exact: [`faces_on_two_sides_of_an_edge_of_the_wall_stay_apart`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): two faces of a cell on one boundary that meet at a right angle keep their own angles, bit for bit
 
 Gaps:
 
 - no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)
 - the divergence that D478 cures was seen only on a confidential industrial polyhedral mesh; no public mesh with a feedback above 1 reproduces it in a flow run yet
+- the joined wall faces (#518) are tested on one cell; the KoflCraft meshes with curved walls (two tubes, a heat exchanger) were read by hand, no file of that kind is in the repository
+- interior faces that two cells share in pieces are joined in the discretisation only, the quality report still takes each piece alone
 
 <a id="mesh-operator-check"></a>
 
@@ -1869,6 +1875,24 @@ Gaps:
 Gaps:
 
 - no reference-data case (a heat sink or a conjugate channel against an experiment or a correlation)
+
+<a id="cht-measured-heat-sink"></a>
+
+### Measured printed heat sinks rebuilt: a pin array and topology-optimised fins in an air duct (step 30, V1)
+
+**partial** (no exact or manufactured solution; gaps written) · id `cht.measured-heat-sink` · switch `regions.<name>.kind = "solid" in 3D, laminar forced convection` · decisions D532
+
+- reference-data: [`cht_printed_heat_sink_pins`](../../examples/cases/flow/cht_printed_heat_sink_pins.toml): the pin array of Park et al. (2025), 6 to 30 Pa: thermal resistance 3.0 to 4.0 % above the measured one (6.3 % at 15 Pa) on the medium mesh (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#printed-heat-sink))
+- reference-data: [`cht_printed_heat_sink_optimised`](../../examples/cases/flow/cht_printed_heat_sink_optimised.toml): the topology-optimised sink of Park et al. (2025), fins traced from the published layout: thermal resistance 1.1 to 3.3 % above the measured one; gain over the pin array 31.7 to 37.2 % against 30.3 to 36.7 % measured, at 12 Pa 34.6 % against 33.4 % (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#printed-heat-sink))
+
+Gaps:
+
+- the measured values are read from charts and the source states no uncertainty: an agreement closer than about 10 % cannot be told
+- the medium meshes of the comparison are not converged: the fine meshes raise the thermal resistance at 12 Pa by 1.4 % (pins) and 2.2 % (optimised), the extrapolation by 2.1 to 2.6 % and 4.2 to 4.8 %
+- the optimised fins are traced from a figure, good to 0.06 mm on each wall: fins thicker by that raise the thermal resistance at 12 Pa by 4.3 % and lower the air speed by 21 %; the computed speed of the optimised sink is 15 to 25 % above the published one
+- constant properties (properties that follow the temperature: +3.1 and +4.8 % at a given pressure drop), a parabolic inlet profile (flat: +2.9 and +7.9 %), laminar flow up to a duct Reynolds number of 4 000, a uniform heat flux in place of the thermoelectric generator, symmetry planes in place of the duct side walls, smooth walls
+- the wake of the pin array swings on the whole strip and a steady run does not settle; no time-accurate run with averaged heat transfer yet
+- a [[monitor]] cannot read a boundary of a solid region or a region interface (MON003): the sink temperature is read from flow.json after the run
 
 <a id="cht-contact-thin-wall"></a>
 

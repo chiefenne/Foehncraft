@@ -9,6 +9,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 158 | [Couple a turbulent flow with a solid (turbulent conjugate heat transfer)](#cht-turbulent) |
 | 159 | [Follow how a solid and a fluid heat up together (transient conjugate heat transfer)](#cht-transient) |
 | 160 | [Put a contact resistance between two parts, orient an orthotropic solid, heat a component](#cht-contact) |
+| 511 | [Set a heat sink against a measured thermal resistance](#printed-heat-sink) |
 | 180 | [Bring the solids of a transient conjugate run to their state sooner (thermal acceleration)](#cht-acceleration) |
 | 190 | [Couple a periodic flow with slow solids by cycle averages (exhaust manifolds, pulsating flows)](#cht-cycle) |
 | 202 | [Get the swing of the wall temperature from the cycle loop, and restart a conjugate run](#cht-cycle-skin) |
@@ -3617,3 +3618,99 @@ does for the flat plate:
 python3 -m tools.plot.wall_heat wall_heat.png output/plate_heated_laminar
 ```
 
+
+<a id="printed-heat-sink"></a>
+## 511. Set a heat sink against a measured thermal resistance
+
+**When.** You have a heat sink with a measured thermal resistance
+R_th = (T_sink − T_air)/Q over the pressure drop or the fan speed, and you
+want to know how well a conjugate run meets it, for example before an
+optimisation is trusted. [Gallery 511](../gallery/energy.md#printed-heat-sink)
+does it for two printed sinks.
+
+**The mesh.** One conformal mesh of air and metal with a cell zone per
+material; the faces between the zones need no name, the solver finds them
+(`interface-<region>`). Use the symmetry of the sink: a strip between two
+symmetry planes is enough for a regular row of fins. Keep some duct before
+and behind the sink (here half the sink length on both sides), so that the
+inlet profile can settle and the outlet does not sit in the wakes.
+
+```
+pip install gmsh
+python3 examples/meshes/printed_heat_sink.py pins
+python3 examples/meshes/printed_heat_sink.py optimised
+```
+
+**The case.** Air as a fluid region, the metal as a solid region, the heat
+as a `heat_flux` on the underside of the base, every other wall adiabatic:
+
+```toml
+[regions.air]
+kind = "fluid"
+zones = ["air"]
+[regions.sink]
+kind = "solid"
+material = "alsi10mg-printed"
+zones = ["fins", "base"]
+
+[boundary.inlet]
+type = "velocity-inlet"
+profile = "parabolic"          # developed between floor and lid
+profile_axes = ["z"]
+max_velocity = 2.7             # 1.5 times the mean speed
+[boundary.base_bottom.energy]
+heat_flux = 20000.0            # W/m²
+
+[solver.energy]
+preconditioner = "reduction"   # multigrid: metal conducts 5 000 times better than air
+tolerance = 1e-6
+```
+
+With Jacobi the energy solve of such a case hits its iteration limit in
+every outer iteration; the multigrid preconditioner needs about 20
+iterations.
+
+**Sweep the speed, compare at the pressure drop.** A rig sets the blower
+and measures the pressure drop; the speed is often derived (here from a
+pitot tube and an assumed profile). So run a few speeds that span the
+measured pressure drops and read the computed curve at the measured
+pressure drops:
+
+```
+for v in 1.1 1.8 2.6 3.6; do
+  target/release/foehn flow examples/cases/flow/cht_printed_heat_sink_pins.toml \
+      --out output/pins_$v --set boundary.inlet.max_velocity=$(python3 -c "print(1.5*$v)")
+done
+for v in 1.7 3.0 4.2 6.4; do
+  target/release/foehn flow examples/cases/flow/cht_printed_heat_sink_optimised.toml \
+      --out output/optimised_$v --set boundary.inlet.max_velocity=$(python3 -c "print(1.5*$v)")
+done
+python3 examples/studies/printed_heat_sink/compare.py \
+    --pins output/pins_1.1,output/pins_1.8,output/pins_2.6,output/pins_3.6 \
+    --optimised output/optimised_1.7,output/optimised_3.0,output/optimised_4.2,output/optimised_6.4 \
+    --chart printed_heat_sink_measured.png
+```
+
+**Where the numbers are.** The pressure drop is a monitor
+(`area_average` of `pressure` on inlet and outlet and an `expression` of
+the two). A `[[monitor]]` reads boundaries of the flow mesh only, so the
+temperature of the heated face is taken from the result of the run:
+`flow.json`, `solves[0].scalars[0].boundaries`, the entry of the boundary,
+key `mean` (also its `flux` and `heat_flow`). With constant properties the
+thermal resistance does not depend on the heat you put in.
+
+**If a steady run does not settle.** Behind blunt fins the wake can swing
+from side to side on a mesh that is fine enough; the residuals then stay
+near 10⁻³ and the run ends as not converged. Look at the monitor: here the
+pressure drop swung by 1.4 % and the thermal resistance by 0.04 %. Where
+the fin row is its own mirror image, cut the mesh through the middle of the
+fins (`printed_heat_sink.py pins` does); the half row holds the steady flow
+and gives the same thermal resistance to 0.1 %.
+
+**If the geometry is traced from a figure.** State how well the walls are
+known and run that tolerance: `printed_heat_sink.py optimised --offset 0.06`
+moves every traced fin wall out by 0.06 mm (`-0.06`: in). In narrow passages
+the pressure drop follows the gap width to the third power, the thermal
+resistance at a given pressure drop changes much less.
+
+**One command for all of it:** `python3 tools/check/printed_heat_sink.py`.

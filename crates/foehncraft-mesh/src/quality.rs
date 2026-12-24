@@ -6,7 +6,9 @@
 //!   closed cell (stage-1 acceptance test);
 //! - **non-orthogonality** of a face: the angle between its area vector and
 //!   the vector d from the owner centroid to the neighbour centroid (for a
-//!   boundary face: to the face centroid), in degrees;
+//!   boundary face: to the face centroid), in degrees. Boundary faces of one
+//!   cell that lie side by side on a smooth wall are pieces of one face and
+//!   are judged as that face ([`JoinedBoundary`]);
 //! - **skewness** of an interior face: the distance between the face
 //!   centroid and the point where the line through both cell centroids
 //!   crosses the face plane, divided by |d|;
@@ -25,6 +27,150 @@ use crate::mesh::{CellShape, Mesh};
 use rayon::prelude::*;
 use serde::Serialize;
 use std::fmt::Write as _;
+
+/// The largest angle, in degrees, between two boundary faces of one cell
+/// that share an edge and are still pieces of one face of a smooth wall.
+/// The pieces of a wall face over a curved wall differ by a few degrees; at
+/// an edge of the wall the two sides of a cell stand apart by far more.
+pub const SMOOTH_WALL_DEG: f64 = 30.0;
+
+/// The non-orthogonality of the boundary faces, with the pieces of one face
+/// joined.
+///
+/// A mesher that keeps a curved wall exact writes the wall face of a cell
+/// as several small faces round the wall point in its middle (a polyhedral
+/// wall-layer cell has about twelve triangles there). Each piece alone
+/// stands far beside the cell centre, and in a thin cell the line from the
+/// centre to its centroid is nearly parallel to the wall: counted piece by
+/// piece, almost every wall face of such a mesh is above 70°, although the
+/// cell sits squarely on its wall. The fluxes of the pieces add up to those
+/// of one face (their corrections along the wall cancel), so the angle that
+/// says something is that of the joined face: the summed area vector
+/// against the line from the cell centre to the area-weighted centroid of
+/// the pieces.
+///
+/// Joined are boundary faces of one cell on one boundary that hang together
+/// over shared edges across which their normals differ by at most
+/// [`SMOOTH_WALL_DEG`]. A face that stands alone keeps its own angle.
+#[derive(Debug, Clone, Default)]
+pub struct JoinedBoundary {
+    /// Per boundary face (index `f - n_interior_faces`): the
+    /// non-orthogonality of the face it is a piece of, in degrees.
+    pub non_orthogonality: Vec<f64>,
+    /// Per boundary face: whether it is the first piece of its face (`true`
+    /// for a face that stands alone), so that a count takes a joined face
+    /// once.
+    pub first: Vec<bool>,
+    /// Number of boundary faces that are a piece of a joined face.
+    pub pieces: usize,
+}
+
+impl JoinedBoundary {
+    /// Joins the boundary faces of `mesh`.
+    pub fn of(mesh: &Mesh, geo: &Geometry) -> Self {
+        let ni = mesh.n_interior_faces();
+        let nf = mesh.n_faces();
+        let angle = |s: [f64; 3], x: [f64; 3], p: usize| {
+            let d = sub(x, geo.cell_centroid[p]);
+            (dot(s, d) / (norm(s) * norm(d)))
+                .clamp(-1.0, 1.0)
+                .acos()
+                .to_degrees()
+        };
+        let mut out = Self {
+            non_orthogonality: (ni..nf)
+                .map(|f| {
+                    angle(
+                        geo.face_area[f],
+                        geo.face_centroid[f],
+                        mesh.owner[f] as usize,
+                    )
+                })
+                .collect(),
+            first: vec![true; nf - ni],
+            pieces: 0,
+        };
+        let smooth = SMOOTH_WALL_DEG.to_radians().cos();
+        for patch in &mesh.boundaries {
+            let mut faces: Vec<usize> = patch.range().filter(|&f| f >= ni && f < nf).collect();
+            faces.sort_unstable_by_key(|&f| (mesh.owner[f], f));
+            let mut a = 0;
+            while a < faces.len() {
+                let p = mesh.owner[faces[a]];
+                let mut e = a + 1;
+                while e < faces.len() && mesh.owner[faces[e]] == p {
+                    e += 1;
+                }
+                if e - a > 1 {
+                    let run = &faces[a..e];
+                    for set in smooth_sets(mesh, geo, run, smooth) {
+                        let mut s = [0.0; 3];
+                        let mut x = [0.0; 3];
+                        let mut area = 0.0;
+                        for &i in &set {
+                            let f = run[i];
+                            let w = norm(geo.face_area[f]);
+                            s = add(s, geo.face_area[f]);
+                            x = add(x, scale(geo.face_centroid[f], w));
+                            area += w;
+                        }
+                        // pieces that fold onto each other are no face
+                        if area <= 0.0 || norm(s) <= 0.0 {
+                            continue;
+                        }
+                        let joined = angle(s, scale(x, 1.0 / area), p as usize);
+                        if !joined.is_finite() {
+                            continue;
+                        }
+                        out.pieces += set.len();
+                        for (k, &i) in set.iter().enumerate() {
+                            out.non_orthogonality[run[i] - ni] = joined;
+                            out.first[run[i] - ni] = k == 0;
+                        }
+                    }
+                }
+                a = e;
+            }
+        }
+        out
+    }
+}
+
+/// The faces `run` (boundary faces of one cell on one boundary, ascending)
+/// as the sets of two or more that hang together over shared edges across
+/// which the normals differ by no more than the angle whose cosine is
+/// `smooth`; the members of a set are positions in `run`, ascending.
+fn smooth_sets(mesh: &Mesh, geo: &Geometry, run: &[usize], smooth: f64) -> Vec<Vec<usize>> {
+    let unit = |f: usize| scale(geo.face_area[f], 1.0 / norm(geo.face_area[f]));
+    let mut set: Vec<usize> = (0..run.len()).collect();
+    let root = |set: &[usize], mut i: usize| {
+        while set[i] != i {
+            i = set[i];
+        }
+        i
+    };
+    let mut edge: std::collections::HashMap<(u32, u32), usize> = std::collections::HashMap::new();
+    for (i, &f) in run.iter().enumerate() {
+        let nodes = mesh.face(f);
+        for k in 0..nodes.len() {
+            let (u, v) = (nodes[k], nodes[(k + 1) % nodes.len()]);
+            let Some(&j) = edge.get(&(u.min(v), u.max(v))) else {
+                edge.insert((u.min(v), u.max(v)), i);
+                continue;
+            };
+            let (a, b) = (root(&set, i), root(&set, j));
+            // a piece without area has no normal: the test fails for NaN
+            if a != b && dot(unit(f), unit(run[j])) >= smooth {
+                set[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    let mut out: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
+    for i in 0..run.len() {
+        out.entry(root(&set, i)).or_default().push(i);
+    }
+    out.into_values().filter(|s| s.len() > 1).collect()
+}
 
 /// Minimum, mean and maximum of a metric, with the item where the maximum
 /// (or, for `min_at`, the minimum) occurs.
@@ -112,7 +258,9 @@ pub struct QualityReport {
     pub volume: Stat,
     /// Closure.
     pub closure: Stat,
-    /// Non-orthogonality, degrees, over all faces.
+    /// Non-orthogonality, degrees, over all faces; a boundary face that is
+    /// a piece of a joined face carries the angle of that face
+    /// ([`JoinedBoundary`]).
     pub non_orthogonality: Stat,
     /// Skewness over interior faces.
     pub skewness: Stat,
@@ -126,8 +274,12 @@ pub struct QualityReport {
     pub negative_volumes: usize,
     /// Number of faces with S_f · d ≤ 0.
     pub inverted_faces: usize,
-    /// Faces with non-orthogonality above 70°.
+    /// Faces with non-orthogonality above 70°; the pieces of a joined
+    /// boundary face ([`JoinedBoundary`]) count as one face.
     pub non_orthogonal_above_70: usize,
+    /// Boundary faces that are a piece of a wall face of their cell and are
+    /// judged as that face ([`JoinedBoundary`]).
+    pub boundary_pieces_joined: usize,
     /// Interior faces with skewness above 0.9: on these the flow solver
     /// uses its cell-quality remediation (D50, `solver.skewness_limit`).
     pub skewness_above_0_9: usize,
@@ -148,6 +300,9 @@ impl QualityReport {
                 .map(|p| p.shift[f - p.start])
         };
 
+        // boundary faces of one cell that are pieces of one face
+        let joined = JoinedBoundary::of(mesh, geo);
+
         // per-face metrics
         let face: Vec<(f64, f64, f64, f64, bool)> = (0..nf)
             .into_par_iter()
@@ -165,7 +320,11 @@ impl QualityReport {
                 };
                 let sd = dot(s, d);
                 let cosang = (sd / (norm(s) * norm(d))).clamp(-1.0, 1.0);
-                let nonorth = cosang.acos().to_degrees();
+                let nonorth = if f < ni {
+                    cosang.acos().to_degrees()
+                } else {
+                    joined.non_orthogonality[f - ni]
+                };
                 let (skew, vr) = if f < ni {
                     // intersection of the centroid line with the face plane
                     let t = dot(sub(fc, xp), s) / sd;
@@ -281,7 +440,12 @@ impl QualityReport {
             volume_ratio: Stat::of(&vr),
             negative_volumes: vols.iter().filter(|&&v| v <= 0.0).count(),
             inverted_faces: face.iter().filter(|x| x.4).count(),
-            non_orthogonal_above_70: nonorth.iter().filter(|&&a| a > 70.0).count(),
+            non_orthogonal_above_70: nonorth
+                .iter()
+                .enumerate()
+                .filter(|&(f, &a)| a > 70.0 && (f < ni || joined.first[f - ni]))
+                .count(),
+            boundary_pieces_joined: joined.pieces,
             skewness_above_0_9: skew.iter().filter(|&&a| a > 0.9).count(),
         };
         (report, cq)
@@ -382,6 +546,13 @@ impl QualityReport {
             "- faces with non-orthogonality above 70°: {}",
             self.non_orthogonal_above_70
         );
+        if self.boundary_pieces_joined > 0 {
+            let _ = writeln!(
+                s,
+                "- boundary faces that are pieces of one wall face of their cell, judged as that face: {}",
+                self.boundary_pieces_joined
+            );
+        }
         let _ = writeln!(
             s,
             "- faces with skewness above 0.9: {}{}",
