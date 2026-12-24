@@ -9,6 +9,7 @@ instead.
 ## Contents
 
 - [Steady runs: budget and stopping](#steady-runs)
+- [Bodies in a periodic unit: the drive, the start and the average](#periodic-unit-bodies)
 - [Coupled solver: experiments not to repeat](#coupled-solver)
 - [Multi-rank: local geometry must be canonical](#multi-rank)
 - [Skewed Gmsh tetrahedra](#skewed-tets)
@@ -96,6 +97,43 @@ instead.
   started with the inflow speed everywhere) upsets the first SIMPLEC
   iterations. This is an open finding; until it is fixed, start such cases
   from rest, as the heat-sink case does.
+
+<a id="periodic-unit-bodies"></a>
+## Bodies in a periodic unit: the drive, the start and the average
+
+- **A uniform force does not keep continuity where something blocks the
+  unit.** The mass-flow drive (D29) added the velocity a unit force gives,
+  D t̂, in every outer iteration. In a straight channel that velocity keeps
+  continuity. With a finned tube across the unit it pushed through the
+  metal, and the run diverged within ten iterations. The same case with a
+  fixed `pressure_gradient` ran, which showed that the drive was the cause.
+  Now the pressure the force raises is solved with it.
+- **A violent start changes the pressure matrix faster than the multigrid
+  is rebuilt.** With `amg_rebuild = 10` the pressure solve sat at its limit
+  of 100 iterations in the second iteration, and the run diverged in the
+  third or fourth. `amg_rebuild = 1` with upwind and a momentum relaxation
+  of 0.3 for the first 60 iterations gets over it; a `[[schedule]]` then
+  goes to second order.
+- **A steady run of a shedding wake ends at the wrong heat flow.** The
+  residuals stop falling at about 1e-3. At 1 m/s the steady run of the
+  bare tube gave 25 % of the heat to the coolant, the average of the
+  time-resolved run 35 %. Fins break up the wake: there the steady share
+  was off by 1 to 3 % of its value. Take the steady run as the start of a
+  time-resolved run and average that.
+- **The first body behind an inlet sheds harder than a body in a periodic
+  unit.** The row of four units broke down after 0.14 s with the settings
+  that carry the periodic unit (2 ms, `amg_rebuild = 10`). Half the time
+  step and `amg_rebuild = 5` got it through.
+- **Scale the density of the solids, not the time.** With constant
+  properties and no buoyancy the average temperature does not depend on
+  the ρ c_p of the solids. With the true values the glass needs hours, with
+  ρ × 5e-4 it follows the air within seconds. The heat that leaves the
+  plate and the heat the coolant takes (`<boundary>_heat` in `heat.csv`)
+  must agree before anything is read off.
+- **The default tolerances of a time step can be far tighter than its
+  error.** The momentum solves ran into their limit of 50 iterations at
+  1e-8. With 1e-3 the heat flows agreed to four digits for 60 % of the
+  cost.
 
 <a id="coupled-solver"></a>
 ## Coupled solver: experiments not to repeat

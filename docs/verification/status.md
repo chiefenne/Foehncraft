@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**270 features: 51 verified, 218 partial, 1 unverified.**
+**271 features: 51 verified, 219 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -117,6 +117,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Conjugate heat transfer | [Several fluids and materials in one case (fluid parts)](#cht-several-fluids) | partial |
 | Conjugate heat transfer | [Heat pipes: phase-change interface between a wick and its vapour (D401, D403)](#cht-heat-pipe) | partial |
 | Conjugate heat transfer | [Periodic conjugate heat transfer: pairs through fluids and solids, the developed temperature per fluid](#cht-periodic) | partial |
+| Conjugate heat transfer | [Finned tubes in a heated gap: a periodic unit and a finite row, laminar and k-ω SST, resolved in time](#cht-finned-tube-gap) | partial |
 | Conjugate heat transfer | [Thermal radiation across gas gaps and enclosures of a conjugate case: Monte Carlo bundles coupled to the energy equation, periodic wrap (R1b)](#cht-radiation) | partial |
 | Conjugate heat transfer | [Weighted sum of grey gases for H2O/CO2 gas in coupled radiation: published sets or an own table, one Monte Carlo call per grey gas (RA2, R1f)](#cht-radiation-wsgg) | partial |
 | Conjugate heat transfer | [FSCK and SLW look-up tables in coupled radiation: one Monte Carlo call per g point (RA4, part 2)](#cht-radiation-kdist) | partial |
@@ -1016,6 +1017,7 @@ Gaps:
 
 - exact: [`poiseuille_periodic`](../../examples/cases/flow/poiseuille_periodic.toml): periodic Poiseuille flow, second order (manual: observed order in space (finest pair) 1.8 – 2.2) ([results](stage6.md#periodic-boundaries-part-6p))
 - exact: [`periodic_poiseuille_equals_the_open_channel`](../../crates/foehncraft-flow/tests/periodic.rs): equals the open channel
+- consistency: [`a_ribbed_module_is_driven_by_its_mass_flow`](../../crates/foehncraft-flow/tests/periodic.rs): a module with a rib across the flow: the pressure gradient found by the mass-flow drive gives that mass flow back to 10⁻⁵
 - consistency: [`periodic_restart_continues_bit_identically`](../../crates/foehncraft-flow/tests/periodic.rs): restart continues bitwise
 
 <a id="bc-periodic_turned"></a>
@@ -1790,6 +1792,22 @@ Gaps:
 - no fixed-temperature or convection walls in a heat-flux part (THM010): that needs the wall-temperature mode (D109 (2)), not built for the energy equation
 - laminar cases only, no turbulent or 3D-flow reference case (a finned or ribbed module against a correlation)
 - radiation across gaps: feature cht.radiation (R1b)
+
+<a id="cht-finned-tube-gap"></a>
+
+### Finned tubes in a heated gap: a periodic unit and a finite row, laminar and k-ω SST, resolved in time
+
+**partial** (no exact or manufactured solution; a model without reference data; gaps written) · id `cht.finned-tube-gap` · switch `examples/studies/finned_tube_gap.py`
+
+- consistency: [`finned_tube_gap`](../../examples/cases/flow/finned_tube_gap.toml): the steady start: the mass flow held, the heat the plate gives down equals the heat of the coolant within 2 % (tools/check/finned_tube_gap.py) (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#finned-tube-gap))
+- consistency: [`finned_tube_gap_unsteady`](../../examples/cases/flow/finned_tube_gap_unsteady.toml): the heat balance closes in every step to 1e-5, without and with radiation (tools/check/finned_tube_gap.py) (passes in CI (set long), not yet in the manual)
+- consistency: [`finned_tube_gap_laminar`](../../examples/cases/flow/finned_tube_gap_laminar.toml): the heat balance closes in every step to 1e-5 (tools/check/finned_tube_gap.py) (passes in CI (set long), not yet in the manual)
+- consistency: [`finned_tube_gap_row`](../../examples/cases/flow/finned_tube_gap_row.toml): a row of four units with inlet and outlet against the periodic unit (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#finned-tube-gap))
+
+Gaps:
+
+- no comparison with a measured finned tube in a gap
+- two-dimensional wakes, no buoyancy
 
 <a id="cht-radiation"></a>
 

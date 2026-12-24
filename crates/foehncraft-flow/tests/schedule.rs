@@ -335,6 +335,26 @@ set = { solver.momentum.relaxation = 0.8 }
     assert_eq!(e.solver.momentum.relaxation, Some(0.8));
 }
 
+/// A schedule entry also fires in a case with a solid region whose outer
+/// boundary has an energy condition: that boundary belongs to the solid
+/// alone, the flow on the fluid part does not know it.
+#[test]
+fn a_schedule_runs_with_a_heated_solid() {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/flow");
+    let text = std::fs::read_to_string(cases.join("cht_heated_wall.toml"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace("cells = [80, 30, 1]", "cells = [20, 12, 1]")
+        .replace("max_iterations = 2000", "max_iterations = 8")
+        .replace("require_convergence = true", "require_convergence = false")
+        + "\n[[schedule]]\nat_iteration = 4\nset = { solver.momentum.relaxation = 0.7 }\n";
+    let case = FlowCase::from_toml(&text, &cases).unwrap();
+    let d = out("solid");
+    let r = foehncraft_flow::case::run(&case, "solid", &d, |_| {}).unwrap();
+    let _ = std::fs::remove_dir_all(&d);
+    assert_eq!(r.solves[0].iterations, 8);
+}
+
 /// A re-read of the case file (`.read_toml_N`, `run.reread_every`) keeps
 /// the energy and scalar conditions of the boundaries too; before the fix
 /// an energy case with an inlet failed its validation after any re-read.

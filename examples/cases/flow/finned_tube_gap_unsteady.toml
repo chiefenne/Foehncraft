@@ -1,0 +1,130 @@
+# A finned tube in a heated gap, turbulent and resolved in time (stage F0 of
+# the topology plan), from the fields of finned_tube_gap.toml (run it first;
+# geometry, heat source and boundary conditions are explained there).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/finned_tube_gap_unsteady.toml --out target/finned/unsteady
+#
+# The wake of the bare tube and of straight fins sheds eddies (behind these
+# branched fins it hardly moves), so the results are averages over the last
+# seconds. The
+# temperature of the plate settles within the time the air needs to pass its
+# heat on, some 5 s, if the solids do not hold it back: their densities are
+# the true ones × 5e-4. That changes nothing in the average (the flow does
+# not depend on the temperature here), only the time to reach it, hours with
+# the true densities. The average is settled when the heat that leaves the
+# plate into the gap equals the heat the profile takes up (heat.csv).
+#
+# All designs, speeds and the runs with radiation: examples/studies/finned_tube_gap.py.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../../target/finned/branched.msh"
+renumber = "rcm"
+
+[run]
+restart = "../../../target/finned/steady/restart.h5"
+
+[fluid]
+material = "air"
+temperature = 320.0                  # constant properties at this temperature
+
+[materials.fin-aluminium]
+kind = "solid"
+description = "extruded aluminium alloy"
+density = 1.35                       # the true value × 5e-4, see above
+specific_heat = 900.0
+conductivity = 200.0
+[materials.tube-copper]
+kind = "solid"
+description = "copper"
+density = 4.465                      # × 5e-4
+specific_heat = 385.0
+conductivity = 390.0
+[materials.plate-glass]
+kind = "solid"
+description = "plate glass"
+density = 1.25                       # × 5e-4
+specific_heat = 840.0
+conductivity = 1.0
+
+[regions.tube]
+kind = "solid"
+zones = ["tube"]
+material = "tube-copper"
+[regions.profile]
+kind = "solid"
+zones = ["profile"]
+material = "fin-aluminium"
+[regions.glass]
+kind = "solid"
+zones = ["glass"]
+material = "plate-glass"
+
+[energy]
+initial = 330.0
+temperature_dependent = false
+[[energy.sources]]
+region = "glass"
+power_density = 1.0e5                # W/m³: 800 W per m² of the 8 mm plate
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+k = 0.05
+omega = 50.0
+
+[boundary.air_in]
+type = "periodic"
+partner = "air_out"
+mass_flow = 8.825e-4        # kg/s, 1 m/s
+[boundary.air_out]
+type = "periodic"
+[boundary.glass_in]
+type = "periodic"
+partner = "glass_out"
+[boundary.glass_out]
+type = "periodic"
+[boundary.glass_top]
+type = "wall"
+[boundary.glass_top.energy]          # the loss upward
+heat_transfer_coefficient = 10.0     # W/(m² K)
+ambient_temperature = 300.0
+[boundary.coolant]
+type = "wall"
+[boundary.coolant.energy]            # the bore of the tube
+heat_transfer_coefficient = 3000.0
+ambient_temperature = 300.0
+[boundary.floor]                     # the insulated wall
+type = "wall"
+[boundary.front]
+type = "symmetry"
+[boundary.back]
+type = "symmetry"
+
+[time]
+time_step = 0.002
+end_time = 5.0
+
+[solver]
+algorithm = "piso"
+outer_iterations = 2
+amg_rebuild = 10
+[solver.momentum]
+scheme = "linear-upwind"
+relaxation = 1.0
+tolerance = 1e-3
+[solver.pressure]
+tolerance = 1e-3                     # 1e-8 changes the 5th digit and doubles the cost
+[solver.turbulence]
+tolerance = 1e-3
+[solver.energy]
+preconditioner = "reduction"         # metal 7000 times more conducting than air
+relaxation = 1.0
+tolerance = 1e-7
+max_iter = 500
+
+[output]
+monitor_every = 10
