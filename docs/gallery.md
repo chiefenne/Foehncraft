@@ -30,7 +30,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Moving meshes and solids](gallery/moving-solids.md) | meshes whose nodes move in time: the deforming mesh with swept volumes, a piston compressing a closed gas volume, free-stream preservation (stage MS0, L22) | 296, 307, 417, 419, 421, 424, 430, 453 |
 | [Large-eddy simulation](gallery/les.md) | the numerics of scale-resolving simulation: kinetic-energy-preserving convection, the transient Rhie–Chow form, the ledger as the measure of numerical dissipation | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p |
 | [Species and reacting flows](gallery/species.md) | species transport of ideal-gas mixtures on the variable density: mixture properties from kinetic theory, the closure species, the element ledger (steam furnace path, SF1) | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406t, 406u |
-| [Fog in the gas](gallery/fog.md) | water droplets that nucleate and grow in a supersaturated gas, carried by the moments of their sizes (QMOM): fog where warm humid gas mixes with cold air | 390d, 407x, 407y, 407z, 450 |
+| [Fog in the gas](gallery/fog.md) | water droplets that nucleate and grow in a supersaturated gas, carried by the moments of their sizes (QMOM): fog where warm humid gas mixes with cold air | 390d, 407x, 407y, 407z, 450, 504 |
 | [Water and steam circuits](gallery/circuits.md) | one-dimensional water and steam tube circuits of a boiler on IAPWS-IF97: flow boiling in an evaporator tube, the natural circulation of a drum loop, two-phase pressure drop, wall temperatures and the CHF margin (steam furnace path, SF7b); the circuit behind the walls of a 3D flow, coupled implicitly (SF7c) | 312, 356 |
 | [Expressions and materials](gallery/properties.md) | boundary values, body forces and viscosities as expressions, the material database, regions, walls with a mass flux | 23, 277 |
 | [Python](gallery/python.md) | cases built, run and studied from Python: expressions with Python operators, callbacks, study tables | 24, 388a, 388c |
@@ -347,6 +347,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="sph-fine-zones"></a>497 | [Fine particles that move with the bars](gallery/particles.md#sph-fine-zones) | [Particles without a mesh](gallery/particles.md) |
 | <a id="sph-gear"></a>499a | [A gear churns in an oil bath](gallery/particles.md#sph-gear) | [Particles without a mesh](gallery/particles.md) |
 | <a id="sph-in-a-flow"></a>499b | [A drop falls into a pool, particles inside a finite-volume flow](gallery/particles.md#sph-in-a-flow) | [Particles without a mesh](gallery/particles.md) |
+| <a id="fog-drift"></a>504 | [Fog droplets that merge, settle and deposit on the walls](gallery/fog.md#fog-drift) | [Fog in the gas](gallery/fog.md) |
 
 ## Adding a feature
 
