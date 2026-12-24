@@ -195,11 +195,15 @@ fn refusals() {
 fn an_injector_reads_the_file() {
     let dir = out("spray");
     let duct_dir = out("spray_nozzle");
-    let case = FlowCase::from_toml(
-        &duct("\"6 * (y / 0.1) * (1 - y / 0.1)\"", "wall"),
-        &duct_dir,
-    )
-    .unwrap();
+    // cases on the heap: several of them overflow the 2 MB stack of a test
+    // thread in an unoptimised build
+    let case = Box::new(
+        FlowCase::from_toml(
+            &duct("\"6 * (y / 0.1) * (1 - y / 0.1)\"", "wall"),
+            &duct_dir,
+        )
+        .unwrap(),
+    );
     run(&case, "nozzle", &duct_dir, |_| {}).unwrap();
     std::fs::copy(duct_dir.join("nozzle.json"), dir.join("nozzle.json")).unwrap();
     let n = NozzleFile::read(&dir.join("nozzle.json")).unwrap().nozzles[0].clone();
@@ -217,10 +221,9 @@ fn an_injector_reads_the_file() {
              direction = [1.0, 0.0, 0.0]\nparcels_per_second = 1000.0\n\
              nozzle_file = \"nozzle.json\"\n{keys}\n"
         );
-        FlowCase::from_toml(&text, &dir).and_then(|c| {
-            run(&c, "spray", &dir.join("out"), |_| {})?;
-            Ok(c)
-        })
+        let c = FlowCase::from_toml(&text, &dir).map(Box::new)?;
+        run(&c, "spray", &dir.join("out"), |_| {})?;
+        anyhow::Ok(c)
     };
     // two holes in the file: the injector names one
     let e = format!("{:#}", spray("").unwrap_err());
