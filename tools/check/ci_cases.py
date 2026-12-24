@@ -229,6 +229,9 @@ FLOW = {
         "vof_drop_rebound", "vof_cylinder_impact", "vof_dye",
         # the liquid as particles (step 40, S5)
         "sph_sloshing", "sph_drop_into_pool",
+        # melting and solidification (step 41)
+        "freezing_front_neumann", "wax_fins_melting", "freezing_channel", "octadecane_melting",
+        "freezing_column", "ice_cup",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -405,6 +408,11 @@ ARGS = {
     # particles in a flow: 0.7 s and 3 s in the gallery
     F + "sph_drop_into_pool.toml": ["--set", "time.steps=60"],
     F + "sph_sloshing.toml": ["--set", "time.steps=100"],
+    # half a minute in the gallery
+    F + "wax_fins_melting.toml": ["--set", "time.end_time=50.0"],
+    F + "freezing_channel.toml": ["--set", "time.end_time=100.0"],
+    F + "octadecane_melting.toml": ["--set", "time.end_time=50.0"],
+    F + "ice_cup.toml": ["--set", "time.end_time=1.0"],
     F + "vof_hydraulic_jump.toml": ["--set", "time.steps=100"],
     F + "vof_drop_spread.toml": ["--set", "time.steps=100"],
     F + "vof_drop_rebound.toml": ["--set", "time.steps=100"],

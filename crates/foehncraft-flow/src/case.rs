@@ -1505,6 +1505,7 @@ impl FlowCase {
             }
         }
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
+        c.solver.melting = !crate::melting::regions(&c).is_empty();
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)
         if let Some(e) = &mut c.energy
@@ -1723,6 +1724,7 @@ impl FlowCase {
         crate::fluids::validate(self)?;
         crate::porous::validate(self)?;
         crate::moisture::validate(self)?;
+        crate::melting::validate(self)?;
         crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
@@ -3627,6 +3629,7 @@ pub fn run_steered(
             fl.load(&r.state)?;
             fl.compressible_loaded(&r.state)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), &path)?;
+            fl.refresh_buoyancy()?;
             fl.iteration = r.iteration;
             if let Some(m) = &r.amg_matrix {
                 fl.restore_amg(m, r.amg_setups)?;

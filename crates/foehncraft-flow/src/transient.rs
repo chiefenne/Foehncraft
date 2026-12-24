@@ -877,6 +877,17 @@ impl Transient {
             }
             fl.step_convective(ub1, ub2, [a0, a1, a2], dt)?;
         }
+        // two fluids by the volume-of-fluid method (L3): α of the new level
+        // and the mixture of the momentum rows; the old-level fluxes carry
+        // the face density, so they move to the new one (ρ_f^{n+1}/ρ_f^n).
+        // Before the explicit half of Crank–Nicolson, whose fluxes then
+        // carry the mass that moved in this step too: the two halves and
+        // the time term balance, and a uniform stream stays uniform
+        if let Some(r) = fl.vof_step_start(dt, a0)? {
+            for b in [l.x_cur, l.x_old, l.m_old, l.m_old2] {
+                fl.dev.quotient(b, 1.0, b, r)?;
+            }
+        }
         let ew = 1.0 - theta;
         if ew != 0.0 {
             // the subgrid viscosity of uⁿ (LES): from the gradients of the
@@ -906,14 +917,6 @@ impl Transient {
         } else {
             for (&a, &b) in cur.iter().zip(&old) {
                 fl.dev.copy(a, b)?;
-            }
-        }
-        // two fluids by the volume-of-fluid method (L3): α of the new level
-        // and the mixture of the momentum rows; the old-level fluxes carry
-        // the face density, so they move to the new one (ρ_f^{n+1}/ρ_f^n)
-        if let Some(r) = fl.vof_step_start(dt)? {
-            for b in [l.x_cur, l.x_old, l.m_old, l.m_old2] {
-                fl.dev.quotient(b, 1.0, b, r)?;
             }
         }
         // Y = Σ (−a_k/a₀) X^k
@@ -999,6 +1002,8 @@ impl Transient {
             }
             // the subgrid viscosity of the iterate (step 37, LES1)
             crate::les::update(fl, self.clock.step, dt)?;
+            // the drag of the solid of a melting fluid (step 41, C2)
+            fl.refresh_melt_drag(dt)?;
             fl.dev.sync()?;
             fl.timings.gradients += t.elapsed().as_secs_f64();
             if let Some(h) = hook.as_deref_mut() {

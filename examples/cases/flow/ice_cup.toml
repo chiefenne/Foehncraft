@@ -1,0 +1,100 @@
+# Water freezes in a small open mould and the ice ends with a hump: density
+# change on freezing with a free surface, melting and solidification stage C3
+# (step 41).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/ice_cup.toml
+#
+# A mould 24 mm wide holds 10 mm of water at 2 °C; its bottom and its side
+# walls are at -20 °C, air is above. The ice grows from the metal inwards.
+# It takes 9 % more volume than the water, so the water that is left rises
+# inside the rim of ice, and what freezes last stands highest. The model is
+# the right half, plane, with a symmetry plane in the middle; the ice stands
+# still and the water is level where it is liquid.
+#
+# The time step is that of the waves on the water, √(Δy/g): far below that of
+# the ice.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.012, 0.016, 0.0005]
+cells = [36, 48, 1]
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1005.0
+conductivity = 0.025
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[energy]
+# 2 °C, falling to the walls over the first millimetre
+initial = "253.15 + 22.0 * min(1.0, min(y, 0.012 - x) / 0.001)"
+
+[vof]
+
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 1.8e-3
+specific_heat = 4200.0
+conductivity = 0.6
+[vof.phase.melting]
+temperature = 273.15
+latent_heat = 3.34e5
+solid = { density = 917.0, specific_heat = 2100.0, conductivity = 2.2 }
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1005.0
+conductivity = 0.025
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 0.01, 1.0]
+
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 253.15
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 253.15
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 2
+log_every = 100
+
+[solver.energy]
+tolerance = 1e-12
+max_iter = 300
+
+[time]
+scheme = "bdf1"
+time_step = 0.004
+end_time = 280.0
+
+[output]
+wall_csv = false
+fields_every = 2500
+
+[verification]
+require_convergence = false

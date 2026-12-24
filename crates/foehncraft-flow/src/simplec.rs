@@ -40,6 +40,7 @@ use crate::device::{
     MomentumFaceArgs, MomentumRowArgs, Setup, TimeTerms,
 };
 use crate::hostloop;
+use crate::scalar::MeltDrag;
 use anyhow::{Context as _, Result};
 use foehncraft_fv::amg::AmgSettings;
 use foehncraft_fv::disc::{Discretisation, Soa3};
@@ -211,7 +212,7 @@ pub enum Remediation {
 #[serde(rename_all = "kebab-case")]
 pub enum PisoCorrector {
     /// `simplec` with outer iterations (`outer_iterations` > 1), `issa` for
-    /// plain PISO.
+    /// plain PISO and in cases where something melts.
     #[default]
     Auto,
     /// Issa's corrector: D = V/(a_P/α) and the neighbour correction
@@ -736,6 +737,14 @@ pub struct Settings {
     #[serde(skip)]
     #[schemars(skip)]
     pub reduction_defaults: bool,
+    /// Set from the whole case, not read: something melts, and the default
+    /// `corrector` is `issa` with outer iterations too. The SIMPLEC form
+    /// takes the velocity correction of the neighbours for that of the cell;
+    /// beside a solid that the drag holds at rest it overshoots, and the
+    /// flow grows from step to step (step 41, stage C4).
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub melting: bool,
 }
 
 /// `[solver] multigrid_refresh` (D498).
@@ -943,6 +952,7 @@ impl Default for Settings {
             outer_tolerance: 1e-6,
             extrapolation: true,
             reduction_defaults: false,
+            melting: false,
         }
     }
 }
@@ -978,7 +988,7 @@ impl Settings {
     /// PISO with the SIMPLEC-type corrector ([`PisoCorrector`]).
     pub fn simplec_corrector(&self) -> bool {
         match self.corrector {
-            PisoCorrector::Auto => self.outer_iterations > 1,
+            PisoCorrector::Auto => self.outer_iterations > 1 && !self.melting,
             PisoCorrector::Issa => false,
             PisoCorrector::Simplec => true,
         }
@@ -4741,7 +4751,7 @@ impl Flow {
             &self.lsq_p,
             &self.bc.p_zero_gradient,
         )));
-        self.apply_vof(true, false)
+        self.apply_vof(true, None)
     }
 
     /// A second set of the velocity fields and the work buffers of one
@@ -4828,12 +4838,22 @@ impl Flow {
 
     /// Uploads the mixture of the last advection: ρ per cell and face, the
     /// old density levels of a time step, μ per face, the rescaled mass
-    /// flux (`rescale`), and the forces. `in_step`: within a time step, the
-    /// momentum rows take ρ of the levels n and n − 1 (the conservative
-    /// time term (ρⁿ⁺¹uⁿ⁺¹ − ρⁿuⁿ)/Δt that the mass fluxes of the advection
-    /// balance; without it a cell that fills with the heavy phase gains
-    /// the factor ρⁿ⁺¹/ρⁿ in its velocity each step).
-    fn apply_vof(&mut self, rescale: bool, in_step: bool) -> Result<()> {
+    /// flux (`rescale`), and the forces. `in_step`: within a time step with
+    /// the coefficient a₀ of the new level, the momentum rows take the old
+    /// densities that the mass fluxes of the advection balance. Those move
+    /// ρⁿ⁺¹ − ρⁿ in every scheme, so the old levels of the time term
+    /// (a₀ρⁿ⁺¹uⁿ⁺¹ + ρ*(a₁uⁿ + a₂uⁿ⁻¹))/Δt have
+    ///
+    ///   ρ* = ρⁿ⁺¹ − (ρⁿ⁺¹ − ρⁿ)/a₀,
+    ///
+    /// which is ρⁿ with first-order differences (the conservative form) and
+    /// keeps a uniform stream uniform with second-order ones too: with ρⁿ
+    /// and ρⁿ⁻¹ there the time term asks for ½ of the mass of the last step
+    /// that no flux of this one brings (at a density ratio of 10 a stream
+    /// of 0.8 m/s became 0.787 to 0.811 m/s in ten steps). Without old
+    /// densities a cell that fills with the heavy phase gains the factor
+    /// ρⁿ⁺¹/ρⁿ in its velocity each step.
+    fn apply_vof(&mut self, rescale: bool, in_step: Option<f64>) -> Result<()> {
         let m = self.f.mass_flux;
         let v = self.vof.as_deref_mut().expect("vof");
         self.dev.set_density(&v.rho_cell, &v.rho_face)?;
@@ -4842,17 +4862,25 @@ impl Flow {
             v.rho_cell.clone(),
             v.rho_face.clone(),
         )));
-        // (on a deforming mesh each level with its own volume, ρᵏ Vᵏ/Vⁿ⁺¹)
+        // (on a deforming mesh each level with its own volume, ρ* Vᵏ/Vⁿ⁺¹)
         let nc = self.disc.n_cells;
-        let old: Option<[Vec<f64>; 2]> =
-            v.old_levels()
-                .filter(|_| in_step)
-                .map(|o| match self.grid.as_deref() {
-                    Some(g) => {
-                        g.old_densities(&self.disc.cell_volume[..nc], [&o[0][..nc], &o[1][..nc]])
-                    }
-                    None => o.clone(),
-                });
+        let old: Option<[Vec<f64>; 2]> = match (v.old_levels(), in_step) {
+            (Some(o), Some(a0)) => {
+                let (now, before) = (&v.rho_cell, &o[0]);
+                let level: Vec<f64> = if a0 == 1.0 {
+                    before[..nc].to_vec()
+                } else {
+                    hostloop::map_light(self.dev.as_ref(), nc, |c| {
+                        now[c] - (now[c] - before[c]) / a0
+                    })
+                };
+                Some(match self.grid.as_deref() {
+                    Some(g) => g.old_densities(&self.disc.cell_volume[..nc], [&level, &level]),
+                    None => [level.clone(), level],
+                })
+            }
+            _ => None,
+        };
         // the volume the phase change adds (MP2) in the continuity rows
         let src = v.volume_source();
         self.dev.set_variable_density(
@@ -4868,6 +4896,7 @@ impl Flow {
         self.phys.mass_rate = v.mass_rate;
         let mix = v.thermal_mixture();
         let rows = v.energy_rows();
+        let melting = v.melting_state();
         match self.turbulence.as_mut() {
             // (the effective viscosity from ν_t and the new mixture)
             Some(t) => v.turbulence_mixture(self.dev.as_mut(), &self.disc, t, &mu)?,
@@ -4899,6 +4928,9 @@ impl Flow {
                 sc.set_energy_vof(rho, m);
             }
             sc.set_energy_phase(self.dev.as_mut(), rows)?;
+            if let Some(w) = melting {
+                sc.set_melt_free(w);
+            }
             // the passive scalars per unit mass of the mixture
             let v = self.vof.as_deref().expect("vof");
             sc.set_passive_density(self.dev.as_mut(), &v.rho_face)?;
@@ -5095,8 +5127,8 @@ impl Flow {
     /// Starts a time step of a volume-of-fluid case: α advances over `dt`
     /// with the fluxes of the step before, the mixture of the new α enters
     /// the momentum rows (level n + 1), the density before the advection
-    /// is level n.
-    pub(crate) fn vof_step_start(&mut self, dt: f64) -> Result<Option<Buf>> {
+    /// is level n. `a0`: the first coefficient of the time term.
+    pub(crate) fn vof_step_start(&mut self, dt: f64, a0: f64) -> Result<Option<Buf>> {
         let ni = self.disc.n_interior;
         let m = self.f.mass_flux;
         if self.vof.is_none() {
@@ -5126,6 +5158,11 @@ impl Flow {
         let Some(v) = self.vof.as_deref_mut() else {
             return Ok(None);
         };
+        let made = self
+            .scalars
+            .as_ref()
+            .and_then(|s| s.melt())
+            .and_then(crate::melting::Melt::expansion);
         v.start_step();
         let next = t.as_ref().and_then(|t| v.phase_convert(t, dt));
         let before = v.rho_face.clone();
@@ -5142,11 +5179,14 @@ impl Flow {
         if let (Some(t), Some(n)) = (&t, next) {
             v.phase_rows(self.dev.as_mut(), t, n, dt)?;
         }
+        if let Some(m) = made {
+            v.melt_expands(&m, dt);
+        }
         let after = &v.rho_face;
         let ratio = hostloop::map_light(self.dev.as_ref(), after.len(), |f| before[f] / after[f]);
         let r = v.ratio_buf();
         self.dev.upload(r, &ratio)?;
-        self.apply_vof(true, true)?;
+        self.apply_vof(true, Some(a0))?;
         if self.vof_carries_scalars() {
             let conv = self.convecting_flux()?;
             let v = self.vof.as_deref_mut().expect("vof");
@@ -5185,7 +5225,7 @@ impl Flow {
             return Ok(());
         };
         v.restore(self.dev.as_mut(), r, path)?;
-        self.apply_vof(false, true)
+        self.apply_vof(false, Some(1.0))
     }
 
     /// Takes the last step of a volume-of-fluid case back.
@@ -5194,7 +5234,7 @@ impl Flow {
             return Ok(());
         };
         v.step_back(self.dev.as_mut())?;
-        self.apply_vof(false, false)
+        self.apply_vof(false, None)
     }
 
     /// Starts a time step of a variable density (stage 7c) with the
@@ -5298,6 +5338,52 @@ impl Flow {
         let l = self.pseudo_length();
         let speed = self.buoyancy.as_ref()?.speed(l);
         (speed > 0.0 && speed.is_finite()).then(|| self.settings.pseudo_time.factor * l / speed)
+    }
+
+    /// The drag of the solid of a melting fluid (step 41, stage C2) from the
+    /// current liquid fraction into the sink of the momentum rows, before a
+    /// momentum solve with the time step `dt`; nothing in a case that does
+    /// not melt. The drag is at most [`DRAG_LIMIT`](crate::melting::DRAG_LIMIT)
+    /// times the inertia ρ/Δt: the solid stands still with it, and the
+    /// coefficients of the pressure equation stay within what multigrid
+    /// takes.
+    pub fn refresh_melt_drag(&mut self, dt: f64) -> Result<()> {
+        let melt = match self.cht.as_deref_mut() {
+            Some(c) => match c.fe.scalars.as_mut() {
+                Some(s) => s.melt_drag(c.fe.dev.as_mut())?.map(|m| {
+                    let ni = self.disc.n_interior;
+                    MeltDrag {
+                        drag: c.view.cell.iter().map(|&i| m.drag[i as usize]).collect(),
+                        friction: m.friction.map(|x| {
+                            let faces = &c.view.face[..ni];
+                            faces.iter().map(|&i| x[i as usize]).collect()
+                        }),
+                    }
+                }),
+                None => None,
+            },
+            None => match self.scalars.as_mut() {
+                Some(s) => s.melt_drag(self.dev.as_mut())?,
+                None => None,
+            },
+        };
+        let Some(MeltDrag { mut drag, friction }) = melt else {
+            return Ok(());
+        };
+        if let Some(x) = friction {
+            let mut mu = match &self.phys.mu_face {
+                Some(m) => m.to_vec(),
+                None => vec![self.phys.mu; self.disc.n_faces],
+            };
+            mu.iter_mut().zip(&x).for_each(|(m, x)| *m *= x);
+            let target = self.dev.face_viscosity();
+            self.dev.upload(target, &mu)?;
+        }
+        for (c, (d, v)) in drag.iter_mut().zip(&self.disc.cell_volume).enumerate() {
+            let most = crate::melting::DRAG_LIMIT * self.phys.rho_at(c) / dt;
+            *d = d.min(most) * v;
+        }
+        self.set_immersed(&drag)
     }
 
     /// Recomputes the balanced-force arrays of the buoyancy from the

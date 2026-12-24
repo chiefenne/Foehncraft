@@ -54,6 +54,7 @@ instead.
 - [CI caches and case sets](#ci-caches-case-sets)
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
 - [Cavitation runs: the sheet onset and the cavity pressure](#cavitation-runs)
+- [Melting: the front cell](#melting-front-cell)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2479,3 +2480,67 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   whose input differs in one bit: if these differ as much, the GPU is not
   the cause, but the sensitivity may still be a fault. The two-fluid model
   had the same fault, and its cases had been called chaotic for days.
+
+<a id="melting-front-cell"></a>
+## Melting: the front cell
+
+- **Do not blend the conductivities of a front cell by its liquid
+  fraction.** The cell sits at T_m; what conducts to a colder neighbour is
+  solid, to a warmer one liquid. The blend k_s + f (k_l − k_s) made the ice
+  1 % too thin on 200 cells, and a switch by the state of the cell jumps,
+  so that some steps have no solution. The mean ∫k dT/ΔT between the two
+  temperatures (Kirchhoff) has neither fault (0.01 %).
+- **Cells that change phase take turns.** When every cell past the end of
+  its change switches at once, two neighbours at the front can switch back
+  and forth without end, and the heat of that step does not close. After six
+  passes only the one of each neighbouring group that is furthest past its
+  end switches.
+- **A melt in a narrow gap needs `[solver] corrector = "simplec"`.** With
+  one outer iteration the default corrector diverges when ν Δt/Δx² is
+  large, also in a plain channel without ice (at 29 with cells of aspect
+  ratio 10). The time step of a freezing front is seconds, that of the
+  viscous flow in its gap is far below that.
+- **A sharp front starts at the wall, not in the cell centre.** With
+  `front = "sharp"` a cell whose centre stays warmer than T_m can still
+  hold a thin layer of ice at a cold plate: the face starts the front. And
+  a thin layer conducts so well that the first solve melts or freezes the
+  whole cell; a cell may end its change only when the place of the front has
+  reached that end too.
+- **A bracket around the place of the front goes out of date.** The heat
+  flow of a front cell depends on its neighbours, which move in the same
+  repeats. Limits kept from earlier repeats then exclude the solution and
+  the step runs into the limit of 50 solves. A secant that forgets limits
+  which its neighbours have overtaken needs 5 to 12 solves.
+- **Two pressure correctors, two cases.** With a free surface above ice in
+  a mould the SIMPLEC corrector diverges in the first step, and in a column
+  that freezes from below, where the water moves up as a whole, Issa's does
+  with more than one outer iteration. Try the other one before the time
+  step.
+- **The volume that freezing takes comes a step late.** The heat of a step
+  tells how much froze only after its pressure equation was solved. The
+  expansion enters the next one, the volume fraction the one after. What is
+  still owed is in the restart file; forgetting it changes the mass by what
+  two steps freeze.
+- **What a step reads before it is refreshed belongs to the restart.** The
+  body force of buoyancy is refreshed after the energy equation, so the
+  first momentum solve of a continued run read the force of the start
+  temperature, and the flow took a kick (Courant number 28 in place of 4).
+  A field that one step leaves for the next must be stored or computed
+  again when the restart file is loaded; the test is sixteen steps against
+  eight and eight, bit by bit, for each driving force.
+- **The SIMPLEC corrector overshoots beside held solid.** It takes the
+  velocity correction of the neighbours for that of the cell, D = V/(a_P −
+  Σ|a_N|), but a neighbour that the drag holds does not move. In a flow
+  that recirculates beside its solid the error grows from step to step (the
+  octadecane case blew up after 70 steps, water in a mould in the first).
+  Where something melts, `corrector = "auto"` is therefore Issa's form with
+  outer iterations too. The parallel flow of a narrow gap has no such
+  correction and may take `simplec`.
+- **Limit the drag of the solid.** A drag that is more than about 10⁶ times
+  the other coefficients makes the coarse levels of the pressure multigrid
+  lose their positive definiteness, and the pressure solve stops with
+  garbage or a breakdown. Limited to 10⁴ ρ/Δt the solid still stands still
+  (10⁻⁴ of the velocity) and the solver holds.
+- **Repeat the energy solve to a tight tolerance.** With a loose linear
+  tolerance per pass the imbalance adds up (1.5e-7 of the heat flow against
+  4e-9 with 1e-5 per pass).
