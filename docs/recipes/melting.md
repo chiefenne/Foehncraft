@@ -151,8 +151,8 @@ at a cell centre.
 
 **When to use it.** For a pure substance (`temperature` in its `melting`
 table) where the thickness of the solid, the temperature next to it or the
-flow through the gap beside it matters: the errors are three to ten times
-smaller on the same mesh, or the same on half as many cells per direction.
+flow through the gap beside it matters: the errors are two to eleven times
+smaller on the same mesh.
 For a mixture or an alloy (`solidus`, `liquidus`) it is refused with
 `MEL001`: the change is spread over many cells there, and the enthalpy
 method is the right one.
