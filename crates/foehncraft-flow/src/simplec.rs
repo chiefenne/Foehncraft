@@ -1739,6 +1739,9 @@ pub struct Flow {
     pub timings: Timings,
     /// Multigrid setups done.
     pub amg_setups: usize,
+    /// Net fluxes below this (kg/s) count as rest in a fluid that melts (0
+    /// in any other case; [`Self::refresh_melt_drag`]).
+    pub(crate) melt_rest: f64,
     /// The pressure matrix of the last multigrid setup on the host, once
     /// [`Flow::setup_matrix`] has fetched it.
     pub(crate) amg_matrix: Option<Vec<f64>>,
@@ -2499,6 +2502,7 @@ impl Flow {
             part_references,
             timings: Timings::default(),
             amg_setups: 0,
+            melt_rest: 0.0,
             amg_matrix: None,
             amg_kept: (None, false),
             dev,
@@ -3860,6 +3864,16 @@ impl Flow {
         for i in 0..self.part_references.len() {
             let pos = self.disc.sell.pos(self.part_references[i], 0);
             self.dev.scale_entry(w.pval, pos, 2.0)?;
+        }
+        // A fluid that is all solid, or has melt that nothing moves yet:
+        // the drag damps the speeds step by step to 1e-30 m/s and below. A
+        // system of nothing but round-off has no solution in a closed
+        // domain, and the CG breaks down; it stands still.
+        if self.melt_rest > 0.0 && self.vof.is_none() {
+            let (lo, hi) = self.dev.min_max(w.prhs)?;
+            if lo.abs().max(hi.abs()) < self.melt_rest {
+                self.dev.fill(w.prhs, 0.0)?;
+            }
         }
         // the all-speed form (step 33): the storage and the convection of
         // the density; the matrix is then not symmetric (BiCGStab)
@@ -5354,6 +5368,10 @@ impl Flow {
             self.dev
                 .set_body_force(&std::array::from_fn(|_| vec![0.0; nc]))?;
         }
+        self.melt_rest = (0..drag.len())
+            .map(|c| self.phys.rho_at(c) * self.disc.cell_volume[c].powf(2.0 / 3.0))
+            .fold(f64::INFINITY, f64::min)
+            * 1e-18;
         self.set_immersed(&drag)
     }
 

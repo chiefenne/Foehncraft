@@ -389,7 +389,7 @@ fn convection_melts_the_top_first() {
         "[50, 160, 1]",
         "[25, 40, 1]",
     );
-    let t = with(&t, "time_step = 1.0", "time_step = 2.0");
+    let t = with(&t, "time_step = 0.5", "time_step = 2.0");
     let t = with(&t, "end_time = 12000.0", "end_time = 3000.0");
     let r = run_text(&t, "octadecane");
     closes(&r);
@@ -411,7 +411,7 @@ fn cold_solid_does_not_move_the_melt() {
     let t = with(&t, "[50, 160, 1]", "[25, 40, 1]");
     let t = with(&t, "initial = 300.15", "initial = 301.15");
     let t = with(&t, "temperature = 311.15", "temperature = 201.15");
-    let t = with(&t, "time_step = 1.0", "time_step = 2.0");
+    let t = with(&t, "time_step = 0.5", "time_step = 2.0");
     let t = with(&t, "end_time = 12000.0", "end_time = 400.0");
     let r = run_text(&t, "cold_solid");
     let solid = 1.0 - balance(&r).melting[0].liquid_fraction;
