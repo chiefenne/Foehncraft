@@ -1126,6 +1126,21 @@
    "range": {}
   },
   {
+   "id": "cht.finned-tube-gap",
+   "title": "Finned tubes in a heated gap: a periodic unit and a finite row, laminar and k-ω SST, resolved in time",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured finned tube in a gap",
+    "two-dimensional wakes, no buoyancy"
+   ],
+   "range": {}
+  },
+  {
    "id": "cht.radiation",
    "title": "Thermal radiation across gas gaps and enclosures of a conjugate case: Monte Carlo bundles coupled to the energy equation, periodic wrap (R1b)",
    "grade": "partial",
