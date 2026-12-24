@@ -1,0 +1,90 @@
+# Ice on a cold wall beside warm water: the steady front that natural
+# convection shapes (step 41, stage I1).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/ice_front_convection.toml
+#
+# Wang, Jiang, Du, Sun & Calzavarini, "Ice front shaping by upward convective
+# current" (arXiv 2012.12078): a cell of 240 mm x 240 mm (60 mm deep), one
+# side wall at -10 °C, the other at +10 °C, the rest insulated. Water is
+# densest at 4 °C. Below that the water along the ice rises, above it the
+# water from the warm wall sinks along the ice: the two currents meet, and
+# the ice is thick where the cold one flows and thin above it. A linear law
+# (`expansion = "linear"`) gives one current and a front that only leans.
+#
+# The steady front does not depend on the latent heat (nothing freezes any
+# more), so the case takes a tenth of it and gets there ten times faster.
+# The model is 2D: the friction of the front and back wall is left out.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.24, 0.24, 0.002]
+cells = [120, 120, 1]
+
+[fluid]
+material = "water"
+temperature = 277.15
+
+[materials.water]
+kind = "liquid"
+description = "water from 0 to 12 °C"
+specific_heat = 4200.0
+conductivity = 0.57
+[materials.water.density]
+form = "expression"
+expression = "999.972 * (1 - 9.297173e-6 * abs(T - 277.17933)^1.894816)"
+source = "Gebhart & Mollendorf, Deep-Sea Res. 24 (1977) 831"
+[materials.water.viscosity]
+form = "expression"
+expression = "2.414e-5 * 10^(247.8 / (T - 140))"
+[materials.water.melting]
+temperature = 273.15
+latent_heat = 33400.0                # a tenth of 334 kJ/kg, see above
+solid = { specific_heat = 2100.0, conductivity = 2.2 }
+
+[energy]
+initial = 278.15
+[energy.melting]
+front = "sharp"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[buoyancy]
+model = "boussinesq"
+expansion = "curve"
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = 263.15
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 283.15
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 1.0
+end_time = 6000.0
+
+[output]
+wall_csv = false
+fields_every = 500

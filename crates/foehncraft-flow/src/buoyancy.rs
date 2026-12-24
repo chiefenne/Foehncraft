@@ -66,6 +66,7 @@
 //! reference_temperature = 300.0     # T_ref (K); default [fluid] temperature
 //! expansion_coefficient = 3.3e-3    # β (1/K); default from the material
 //! # reference_density = 1.16        # ρ_ref (kg/m³); default ρ₀
+//! # expansion = "curve"             # ρ(T) of the fluid in the force (water)
 //!
 //! [boundary.outlet]
 //! type = "static-pressure-outlet"
@@ -109,6 +110,28 @@ pub enum Model {
     VariableDensity,
 }
 
+/// How the body force of the Boussinesq model depends on the temperature
+/// (`[buoyancy] expansion`, D548).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Expansion {
+    /// −ρ₀ β (T − T_ref) g with one β.
+    #[default]
+    Linear,
+    /// (ρ(T) − ρ_ref) g with the density form of the fluid: water, which is
+    /// densest at 4 °C.
+    Curve,
+}
+
+impl Expansion {
+    /// True for the default.
+    pub fn is_default(&self) -> bool {
+        *self == Self::Linear
+    }
+}
+
 /// `[buoyancy]`: the buoyancy model and its constants.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -125,6 +148,12 @@ pub struct BuoyancySection {
     /// (−(1/ρ) dρ/dT; 1/T_ref for an ideal gas).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expansion_coefficient: Option<f64>,
+    /// `linear` (default): the density of the body force falls with one β;
+    /// `curve`: it is the density form of the fluid, ρ(T), so that water
+    /// near 4 °C rises when it is warmed and when it is cooled. The flow
+    /// keeps the one density ρ₀ in every other term (`boussinesq` only).
+    #[serde(default, skip_serializing_if = "Expansion::is_default")]
+    pub expansion: Expansion,
     /// ρ_ref (kg/m³) of the reduced pressure; default ρ₀, the density of
     /// the flow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -263,6 +292,10 @@ pub fn constants(case: &crate::case::FlowCase) -> Result<Option<Constants>> {
         .reference_temperature
         .unwrap_or_else(|| case.fluid.conditions().temperature);
     let (beta, beta_source) = match case.buoyancy.expansion_coefficient {
+        _ if case.buoyancy.expansion == Expansion::Curve => (
+            curve_beta(&density_curve(case)?.0, t_ref),
+            "largest secant of the density curve",
+        ),
         Some(b) => (b, "case"),
         None => (material_beta(case, t_ref)?, "material"),
     };
@@ -281,19 +314,7 @@ pub fn constants(case: &crate::case::FlowCase) -> Result<Option<Constants>> {
 /// difference over ±0.05 K of the material curve; exactly 1/T for an ideal
 /// gas up to the difference); BUO003 for a constant density form.
 fn material_beta(case: &crate::case::FlowCase, t: f64) -> Result<f64> {
-    use crate::materials::{MaterialSection, Property, curve, lookup};
-    let env = case.env()?;
-    let cond = case.fluid.conditions();
-    let (m, owner) = match &case.fluid.material {
-        Some(n) => (lookup(n, &case.materials)?, format!("materials.{n}")),
-        None => (MaterialSection::default(), "fluid".to_string()),
-    };
-    let p = match (&case.fluid.density, &m.density) {
-        (Some(s), _) => Property::from(s.clone()),
-        (None, Some(p)) => p.clone(),
-        (None, None) => Property::Number(f64::NAN),
-    };
-    let c = curve(&p, "density", &owner, &m, &env, cond)?;
+    let (c, owner) = density_curve(case)?;
     let h = 0.05;
     let (lo, mid, hi) = (c.at(t - h), c.at(t), c.at(t + h));
     let beta = -(hi - lo) / (2.0 * h * mid);
@@ -313,6 +334,34 @@ fn material_beta(case: &crate::case::FlowCase, t: f64) -> Result<f64> {
     Ok(beta)
 }
 
+/// The size of β for the buoyancy velocity with a density curve, whose
+/// slope may vanish at `t` (water at 4 °C): the largest
+/// |ρ(T) − ρ(T_ref)| / (ρ(T_ref) |T − T_ref|) within 10 K.
+fn curve_beta(c: &crate::materials::Curve, t: f64) -> f64 {
+    let r = c.at(t);
+    (1..=10)
+        .flat_map(|k| [f64::from(k), -f64::from(k)])
+        .map(|d| ((c.at(t + d) - r) / (r * d)).abs())
+        .fold(0.0, f64::max)
+}
+
+/// The density form of the fluid of a case, and who gives it.
+fn density_curve(case: &crate::case::FlowCase) -> Result<(crate::materials::Curve, String)> {
+    use crate::materials::{MaterialSection, Property, curve, lookup};
+    let env = case.env()?;
+    let cond = case.fluid.conditions();
+    let (m, owner) = match &case.fluid.material {
+        Some(n) => (lookup(n, &case.materials)?, format!("materials.{n}")),
+        None => (MaterialSection::default(), "fluid".to_string()),
+    };
+    let p = match (&case.fluid.density, &m.density) {
+        (Some(s), _) => Property::from(s.clone()),
+        (None, Some(p)) => p.clone(),
+        (None, None) => Property::Number(f64::NAN),
+    };
+    Ok((curve(&p, "density", &owner, &m, &env, cond)?, owner))
+}
+
 /// The checks of `[gravity]` and `[buoyancy]` (BUO001, BUO003, ENE006).
 pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     if let Some(g) = &case.gravity {
@@ -329,6 +378,34 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                     ),
                 )
                 .key("gravity.vector"),
+            ));
+        }
+    }
+    if case.buoyancy.expansion == Expansion::Curve {
+        let refuse = |text: String| {
+            Err(diag::err(
+                Diagnostic::new(diag::BUO_NO_EXPANSION, text).key("buoyancy.expansion"),
+            ))
+        };
+        if case.buoyancy.model != Model::Boussinesq {
+            return refuse(
+                "[buoyancy] expansion = \"curve\" is an option of model = \"boussinesq\" (the \
+                 variable density takes ρ(T) in every term)"
+                    .into(),
+            );
+        }
+        if case.buoyancy.expansion_coefficient.is_some() {
+            return refuse(
+                "[buoyancy] expansion = \"curve\" takes the density form of the fluid: leave \
+                 expansion_coefficient out"
+                    .into(),
+            );
+        }
+        let (c, owner) = density_curve(case)?;
+        if c.is_constant() {
+            return refuse(format!(
+                "[buoyancy] expansion = \"curve\" needs a density form of T, but the density of \
+                 {owner} is one number"
             ));
         }
     }
@@ -567,6 +644,9 @@ pub struct Balanced {
     /// HP6: one per fluid, `crate::fluids::part_reference_densities`);
     /// empty: `constants.rho_ref` everywhere.
     pub reference: Vec<f64>,
+    /// ρ(T) of the body force (`[buoyancy] expansion = "curve"`); `None`:
+    /// the linear law of `constants`.
+    pub density: Option<crate::materials::Curve>,
 }
 
 /// Fills the halo cells of B_P on a rank's part of the mesh
@@ -637,6 +717,7 @@ impl Balanced {
             wall_part: Vec::new(),
             delta_t: 0.0,
             reference: Vec::new(),
+            density: None,
         }
     }
 
@@ -755,7 +836,10 @@ impl Balanced {
             Some(r) => each(r.len(), |c| self.constants.force_of_density(r[c])),
             // no temperature and one density: the wall rows alone
             None if t.is_empty() => vec![[0.0; 3]; nc],
-            None => t.iter().map(|&x| self.constants.force(x)).collect(),
+            None => match &self.density {
+                Some(d) => each(t.len(), |c| self.constants.force_of_density(d.at(t[c]))),
+                None => t.iter().map(|&x| self.constants.force(x)).collect(),
+            },
         };
         // face offsets o_f = ½ (b_P + b_N)·d, o_b = b_P·r
         let o: Vec<f64> = each(nf, |f| {
@@ -870,6 +954,12 @@ pub fn attach(fl: &mut crate::simplec::Flow, case: &crate::case::FlowCase) -> Re
             {
                 b.delta_t = b.delta_t.max(hi - lo);
             }
+            if case.buoyancy.expansion == Expansion::Curve
+                && let Some(b) = fl.buoyancy.as_mut()
+            {
+                b.density = Some(density_curve(case)?.0);
+                fl.refresh_buoyancy()?;
+            }
             // several fluids (a heat pipe, stage HP6): each fluid has its
             // own reference density
             if let Some(r) = crate::fluids::part_reference_densities(fl)
@@ -921,6 +1011,7 @@ mod tests {
             wall_part: Vec::new(),
             delta_t: 0.0,
             reference: Vec::new(),
+            density: None,
         }
     }
 
