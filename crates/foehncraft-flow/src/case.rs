@@ -859,6 +859,11 @@ pub struct OutputSection {
     /// efficiency and Euler work between an inlet and an outlet (D184).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<crate::rotor::MachineSection>,
+    /// The holes of an injector: mass flow, momentum flux and the flow
+    /// coefficients at their exits, written into `nozzle.json` for the
+    /// injector of a spray (`nozzle_file`) (step 36, D475).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nozzle: Vec<crate::nozzle::NozzleSection>,
     /// Transient: running means, RMS and covariances of the fields and the
     /// statistics of the probes and force coefficients with batch-means
     /// confidence intervals and phase averages (D71).
@@ -889,6 +894,7 @@ impl Default for OutputSection {
             flashback: None,
             frame: None,
             machines: Vec::new(),
+            nozzle: Vec::new(),
             statistics: None,
         }
     }
@@ -1807,6 +1813,7 @@ impl FlowCase {
         crate::twofluid::validate(self)?;
         crate::immersed::check_case(self)?;
         crate::datum::validate(self)?;
+        crate::nozzle::validate(self)?;
         crate::monitors::validate(self)?;
         if let Some(d) = &self.fluid.density
             && let Some(v) = d.number()
@@ -2218,6 +2225,10 @@ pub struct Solve {
     /// the end (D184).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotors: Option<crate::rotor::Values>,
+    /// The holes of `[[output.nozzle]]` (step 36, CV4): the values of
+    /// `nozzle.json`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nozzles: Vec<foehncraft_particles::nozzle::NozzleRecord>,
     /// Transient run.
     pub transient: Option<crate::unsteady::TransientSummary>,
     /// The datums at the end of the run (SP1b, D267): the gas report of the
@@ -4850,6 +4861,19 @@ pub fn run_steered(
         }
         lg.frame(&crate::logblocks::results(&boundaries));
         let rotor_values = rotor_report(sol, &mesh, &geo, &case, &mut lg, &mut rep.warnings);
+        let nozzle_values = match crate::nozzle::Nozzles::new(&case, &mesh, &geo, &fl, 0.0, None)? {
+            Some(mut z) => {
+                z.sample(0, 0.0, sol, &geo, &[]);
+                crate::nozzle::report(
+                    &z,
+                    (li == last).then_some(out),
+                    name,
+                    &mut lg,
+                    &mut rep.warnings,
+                )?
+            }
+            None => Vec::new(),
+        };
         if !phase_final.is_empty() {
             lg.frame(&crate::logblocks::phase_change(&phase_final));
             for s in &phase_final {
@@ -5136,6 +5160,7 @@ pub fn run_steered(
             mass_imbalance,
             coefficients,
             rotors: rotor_values,
+            nozzles: nozzle_values,
             transient: None,
             datums: None,
             spray: None,
@@ -6812,6 +6837,9 @@ impl FlowReport {
             }
             if let Some(r) = &v.rotors {
                 s.push_str(&crate::rotor::markdown(r));
+            }
+            if !v.nozzles.is_empty() {
+                s.push_str(&crate::nozzle::markdown(&v.nozzles));
             }
             let t = &v.timings;
             let mut sweeps = String::new();

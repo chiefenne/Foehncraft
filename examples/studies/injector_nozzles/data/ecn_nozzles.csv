@@ -1,0 +1,13 @@
+# Two nozzles of the Engine Combustion Network (https://ecn.sandia.gov):
+# n-dodecane from 1500 bar into 60 bar.
+# - 210037 (Spray C, cylindrical, cavitates): rate of injection of R. Payri,
+#   J. Gimeno, J. Cuisano and J. Arco, "Hydraulic characterization of diesel
+#   engine single-hole injectors", Fuel 180 (2016) 357-366,
+#   doi 10.1016/j.fuel.2016.03.083, 70 C, a tube filled with liquid
+#   behind the hole; the mean of the five injectors is the same number.
+# - 210675 (Spray A, convergent, does not cavitate): the coefficients of the
+#   nozzle table of the ECN page, 90 C; C_a is an estimate there.
+# Empty: not given.
+nozzle,mass_flow_g_s,discharge_coefficient,area_contraction,velocity_coefficient
+210037,10.1,,,
+210675,,0.90,0.98,0.92
