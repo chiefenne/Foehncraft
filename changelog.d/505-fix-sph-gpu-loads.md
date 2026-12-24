@@ -1,0 +1,1 @@
+- **Liquids as particles on a GPU: fast again.** Since 2.3.0 the particle solver on a GPU was 1.7 to 6 times as slow as before, with the same results: the loads on the walls, sampled every fourth step, were computed by threads that each worked through 64 particles one after the other. They now run one thread for each particle.
