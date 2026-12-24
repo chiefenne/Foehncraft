@@ -167,12 +167,9 @@ target/release/foehn flow examples/cases/flow/freezing_channel.toml --out output
     --set energy.melting.front=sharp
 ```
 
-**With a flow** the melt runs faster along a sharp front than along the
-smeared one, and the time step must follow: keep the Courant number of the
-melt below about 3. In the octadecane case steps of 1 s (Courant number 5 to
-8) carry the enthalpy method to the end, but the flow along the sharp front
-grows without limit after 1200 to 1800 steps, with a second outer iteration
-too. Steps of 0.5 s hold.
+**With a flow** keep the Courant number of the melt below about 4, with
+either method. In the octadecane case steps of 1 s (Courant number near 5)
+break down after some 1400 steps; steps of 0.5 s hold.
 
 **Limits.** Those of [recipe 510](#melting-flow).
 
