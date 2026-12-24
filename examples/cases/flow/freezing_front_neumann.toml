@@ -12,7 +12,7 @@
 #   e^(-λ²)/erf(λ) - (k_l/k_s) √(α_s/α_l) (T_0 - T_m)/(T_m - T_w)
 #     e^(-λ² α_s/α_l)/erfc(λ √(α_s/α_l)) = λ L √π/(c_s (T_m - T_w)).
 #
-# After an hour the ice is LAYER mm thick. `[energy] exact` is that
+# After an hour the ice is 20.4 mm thick. `[energy] exact` is that
 # solution; melting.csv has the volume of ice (divided by the cross-section
 # the front) in every step, heat.csv the heat stored. The fixed mesh resolves
 # the front to one cell: the front position moves within a cell with the
