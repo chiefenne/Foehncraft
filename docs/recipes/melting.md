@@ -174,6 +174,10 @@ break down after some 1400 steps; steps of 0.5 s hold.
 
 **Limits.** Those of [recipe 510](#melting-flow).
 
+**`liquid_fraction` a little outside 0 to 1.** In a cell that the sharp
+front has just reached or is about to leave, the field can pass 0 or 1 by up
+to 0.01: that heat is on its way to the next cell.
+
 ---
 
 <a id="melting-surface"></a>

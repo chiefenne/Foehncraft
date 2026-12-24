@@ -71,7 +71,7 @@ def paint(ax, cells, values, colours, limits):
 
 def ice_over(ax, cells, liquid):
     """The ice on top, as opaque as its share of the cell."""
-    solid = 1.0 - liquid
+    solid = np.clip(1.0 - liquid, 0.0, 1.0)
     keep = np.flatnonzero(solid > 0.01)
     colour = np.tile(matplotlib.colors.to_rgba(ICE), (len(keep), 1))
     colour[:, 3] = solid[keep]

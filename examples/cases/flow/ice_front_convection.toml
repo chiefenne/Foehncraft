@@ -14,6 +14,8 @@
 # The steady front does not depend on the latent heat (nothing freezes any
 # more), so the case takes a tenth of it and gets there ten times faster.
 # The model is 2D: the friction of the front and back wall is left out.
+# The water in the middle still cools and warms for hours: 20 000 s, some
+# four hours on two cores. The mesh is fine at the ice and at the walls.
 
 case_format = "0.7"
 
@@ -21,7 +23,10 @@ case_format = "0.7"
 type = "hex"
 dimension = 2
 upper = [0.24, 0.24, 0.002]
-cells = [120, 120, 1]
+cells = [150, 120, 1]
+[mesh.generate.segments]
+x = [{ to = 0.07, cells = 70 }, { to = 0.15, cells = 38, ratio = 3.0 }, { to = 0.24, cells = 42, ratio = 0.25 }]
+y = [{ to = 0.12, cells = 60, ratio = 3.0 }, { to = 0.24, cells = 60, ratio = 0.3333333333333333 }]
 
 [fluid]
 material = "water"
@@ -45,7 +50,7 @@ latent_heat = 33400.0                # a tenth of 334 kJ/kg, see above
 solid = { specific_heat = 2100.0, conductivity = 2.2 }
 
 [energy]
-initial = 278.15
+initial = 279.65
 [energy.melting]
 front = "sharp"
 iterations = 150                     # the front moves on by a whole column
@@ -84,8 +89,8 @@ type = "symmetry"
 [time]
 scheme = "bdf2"
 time_step = 1.0
-end_time = 6000.0
+end_time = 20000.0
 
 [output]
 wall_csv = false
-fields_every = 500
+fields_every = 2000
