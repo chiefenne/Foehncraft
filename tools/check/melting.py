@@ -126,6 +126,20 @@ def graetz(folder):
     return judge
 
 
+def stored(folder):
+    """Pipes that freeze a tank: many cells begin and end their change at
+    once, and the heat of every step still closes (gallery 516: 2.4e-6)."""
+
+    def judge(status, out, err):
+        if status != 0:
+            return False, frame.last_line(out + err)
+        ice = 1.0 - float(rows(Path(folder) / "melting.csv")[-1]["fluid_liquid_fraction"])
+        worst = closes(folder)
+        return ice > 0.0 and worst < 1e-5, f"ice {ice:.4f} of the tank; heat balance within {worst:.1e}"
+
+    return judge
+
+
 def same(status, out, err):
     return status == 0, frame.last_line(out + err)
 
@@ -208,6 +222,13 @@ def main():
             [foehn, "flow", f"{CASES}freezing_pipe.toml", "--out", str(work / "pipe")],
             graetz(work / "pipe"),
             fresh=["pipe"],
+        )
+        step(
+            "heat balance of an ice store",
+            [foehn, "flow", f"{CASES}ice_store.toml", "--set", "time.end_time=20.0", "--out",
+             str(work / "store")],
+            stored(work / "store"),
+            fresh=["store"],
         )
         for name, case, at, changes in (
             ("restart, freezing front", "freezing_front_neumann", 30, ["time.end_time=300.0"]),
