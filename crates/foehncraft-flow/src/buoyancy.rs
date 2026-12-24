@@ -402,10 +402,11 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             );
         }
         let (c, owner) = density_curve(case)?;
-        if c.is_constant() {
+        let t_ref = case.fluid.conditions().temperature;
+        if c.is_constant() || curve_beta(&c, t_ref) == 0.0 {
             return refuse(format!(
                 "[buoyancy] expansion = \"curve\" needs a density form of T, but the density of \
-                 {owner} is one number"
+                 {owner} does not depend on the temperature"
             ));
         }
     }

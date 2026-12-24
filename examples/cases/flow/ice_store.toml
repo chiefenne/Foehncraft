@@ -5,8 +5,8 @@
 #
 # Five pipes of 16 mm in two staggered rows stand at -8 °C in water of 6 °C.
 # The model is the cut through them, 120 mm x 84 mm, with insulated tank walls. The
-# water is densest at 4 °C: the first cold water sinks, but once the tank is
-# below 4 °C the coldest rises and the ice grows thicker above than below.
+# water is densest at 4 °C: the first cold water sinks; once the tank is below
+# 4 °C the coldest rises, and the warmest water left lies at the bottom.
 # The pipes are cut out of the box mesh ([immersed] method = "cut").
 
 case_format = "0.7"
@@ -118,7 +118,7 @@ end_time = 7200.0
 
 [output]
 wall_csv = false
-fields_every = 1200
+fields_every = 240
 
 [verification]
 require_convergence = false

@@ -245,8 +245,8 @@ viscosity = 0.01
 specific_heat = 1000.0
 conductivity = 1.0
 [materials.curved.density]
-form = "expression"
-expression = "1 - 0.1 * (T - 300.5)^2"
+form = "polynomial"
+coefficients = [-9029.025, 60.1, -0.1]  # 1 - 0.1 (T - 300.5)^2
 source = "test"
 "#
     )
@@ -278,6 +278,22 @@ fn a_fluid_densest_in_the_middle_rises_at_both_walls() {
     assert!((1.7..2.4).contains(&order), "{error:?}: order {order}");
 }
 
+/// Water beside ice with a stair-shaped edge: the pressure inside the held
+/// ice must not drive it. With a flux that let it, the kinetic energy grew
+/// 2.5 times per step from 20 s on and was 260 times too large at 25 s.
+#[test]
+fn a_held_solid_does_not_stir_the_water_beside_it() {
+    let good = text("ice_store.toml");
+    let short = good.replace("end_time = 7200.0", "end_time = 25.0");
+    assert_ne!(good, short);
+    let dir = out("held_ice");
+    let r = run(&parse(&short), "held_ice", &dir, |_| {}).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let k = &r.solves[0].balance.as_ref().unwrap().last.kinetic_energy;
+    println!("kinetic energy {:e} J", k.energy);
+    assert!((2e-11..2e-10).contains(&k.energy), "{:e} J", k.energy);
+}
+
 /// `expansion = "curve"` needs a density that depends on T and takes no
 /// coefficient beside it.
 #[test]
@@ -287,7 +303,7 @@ fn a_density_curve_is_refused_where_it_does_not_fit() {
     let line = "expansion = \"curve\"";
     for bad in [
         good.replace(line, &format!("{line}\nexpansion_coefficient = 1e-3")),
-        good.replace("0.1 * (T - 300.5)^2", "0.0"),
+        good.replace("[-9029.025, 60.1, -0.1]", "[1.0]"),
         good.replace("model = \"boussinesq\"", "model = \"variable-density\""),
     ] {
         assert_ne!(bad, good);
@@ -313,7 +329,10 @@ dimension = 2
 upper = [0.1, 0.1, 0.01]
 cells = [12, 12, 1]
 [fluid]
+density = 1.2
 viscosity = 1.8e-5
+specific_heat = 1005.0
+conductivity = 0.026
 temperature = 300.0
 [energy]
 initial = 300.0
@@ -321,6 +340,7 @@ initial = 300.0
 vector = [0.0, -9.81, 0.0]
 [buoyancy]
 model = "boussinesq"
+expansion_coefficient = 3.3e-3
 [boundary.xmin]
 type = "wall"
 [boundary.xmin.energy]

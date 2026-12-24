@@ -75,10 +75,10 @@ def ice_over(ax, cells, liquid):
     keep = np.flatnonzero(solid > 0.01)
     colour = np.tile(matplotlib.colors.to_rgba(ICE), (len(keep), 1))
     colour[:, 3] = solid[keep]
-    ax.add_collection(PolyCollection([cells[k] for k in keep], facecolors=colour, edgecolors="none"))
+    ax.add_collection(PolyCollection([cells[k] for k in keep], facecolors=colour, edgecolors="none", antialiaseds=False))
 
 
-def store(out, run, times=(300.0, 1200.0, 3600.0, 7200.0)):
+def store(out, run, times=(120.0, 480.0, 1800.0, 7200.0)):
     dt = case(run)["time"]["time_step"]
     kept = steps(run)
     fig, axes = plt.subplots(2, len(times), figsize=(14.0, 6.0), constrained_layout=True, sharex=True, sharey=True)
@@ -87,7 +87,7 @@ def store(out, run, times=(300.0, 1200.0, 3600.0, 7200.0)):
         cells, d = outlines(os.path.join(run, f"fields_{step:06d}.vtkhdf"))
         warm = paint(column[0], cells, d["temperature"] - 273.15, "turbo", (-8.0, 6.0))
         speed = np.linalg.norm(d["velocity"], axis=1) * 1e3
-        fast = paint(column[1], cells, speed, "viridis", (0.0, 3.0))
+        fast = paint(column[1], cells, speed, "viridis", (0.0, 0.8))
         ice_over(column[1], cells, d["liquid_fraction"])
         column[0].set_title(f"{step * dt / 60:.0f} min", fontsize=12)
         column[1].set_xlabel("x (mm)")

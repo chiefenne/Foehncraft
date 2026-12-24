@@ -244,12 +244,15 @@ model = "boussinesq"
 expansion = "curve"                  # no expansion_coefficient
 ```
 
-The formula holds from 0 to 20 °C. The curve moves the melt only; the volume
+The formula holds from 0 to 20 °C. An expression in T is sampled every
+0.5 K and joined by straight lines; if your density bends much within that,
+give it as a polynomial. The curve moves the melt only; the volume
 that freezing takes is [recipe 514](#melting-surface).
 
 **Only the steady ice matters?** It does not depend on the latent heat: set
-a tenth of it and the run gets there ten times faster. Do not read times
-from such a run.
+a tenth of it and the ice grows much faster. The water still takes its own
+time to reach the temperature of its middle; start with the one you expect
+there. Do not read times from such a run.
 
 **Cold pipes in a tank** are cut out of a box mesh with `[immersed]
 method = "cut"` and one `[[immersed.body]]` each; the boundary has the name
