@@ -1104,9 +1104,7 @@ pub fn update(fl: &mut crate::simplec::Flow, step: usize, dt: f64) -> Result<()>
 }
 
 /// The filter width Δ per cell on the device (`None` without `[les]`).
-pub(crate) fn filter_buffer(
-    fl: &mut crate::simplec::Flow,
-) -> Result<Option<crate::device::Buf>> {
+pub(crate) fn filter_buffer(fl: &mut crate::simplec::Flow) -> Result<Option<crate::device::Buf>> {
     let Some(l) = fl.les.as_mut() else {
         return Ok(None);
     };

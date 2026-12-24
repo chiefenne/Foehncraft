@@ -249,6 +249,18 @@ fn one() -> f64 {
     1.0
 }
 
+/// One `[[vof.gauge]]`: the height of phase 1 as a wire along gravity
+/// measures it, ∫α dl on the line through `point`. A column
+/// `<name>_height` of `vof.csv`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GaugeSection {
+    /// The name, the column of `vof.csv` (letters, digits and `_`).
+    pub name: String,
+    /// A point of the wire (m); its coordinate along gravity does not count.
+    pub point: [f64; 3],
+}
+
 /// `[vof]`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -278,9 +290,11 @@ pub struct VofSection {
     /// Start regions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub region: Vec<RegionSection>,
-    /// α of the inflow per boundary (default 0).
+    /// α of the inflow per boundary (default 0): a number, or an expression
+    /// of x, y, z at the centre of each face (a jet that enters through a
+    /// part of a side).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub inflow: BTreeMap<String, f64>,
+    pub inflow: BTreeMap<String, crate::expr::Scalar>,
     /// With a turbulence model: the damping factor B of the turbulence at
     /// the interface (Egorov et al. 2004; default 10, 0: none). The
     /// interface then acts on the turbulence of both phases like a moving
@@ -301,6 +315,10 @@ pub struct VofSection {
     /// Evaporation and condensation (MP2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase_change: Option<PhaseChangeSection>,
+    /// Gauges of the height of phase 1 (needs `[gravity]` along an axis and
+    /// a mesh at rest).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gauge: Vec<GaugeSection>,
 }
 
 impl VofSection {
@@ -453,13 +471,32 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             ));
         }
     }
-    for (name, a) in &v.inflow {
-        if !(0.0..=1.0).contains(a) {
-            return Err(bad(
-                "vof.inflow",
-                format!("[vof.inflow] {name} = {a} must be in [0, 1]"),
-            ));
+    let mut names = std::collections::BTreeSet::new();
+    for g in &v.gauge {
+        let refuse = |what: &str| {
+            Err(bad(
+                "vof.gauge",
+                format!("[[vof.gauge]] {}: {what}", g.name),
+            ))
+        };
+        if g.name.is_empty()
+            || !g
+                .name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            || !names.insert(&g.name)
+        {
+            return refuse("the name must be new, of letters, digits and `_`");
         }
+        if gravity_axis(case).is_none() {
+            return refuse("the height needs [gravity] along x, y or z");
+        }
+        if case.mesh_motion.is_some() || case.engine.is_some() || !case.sliding.is_empty() {
+            return refuse("a gauge needs a mesh at rest");
+        }
+    }
+    for (name, a) in &v.inflow {
+        inflow_alpha(case, name, a)?;
         if !case.boundary.contains_key(name) {
             return Err(bad(
                 "vof.inflow",
@@ -703,6 +740,8 @@ pub struct Vof {
     /// The totals of the run.
     pub totals: Totals,
     volume: Vec<f64>,
+    /// The cells of each gauge with the length of its wire in them (m).
+    gauges: Vec<Vec<(u32, f64)>>,
     /// c_p and λ of the two phases, with `[energy]` (MP2).
     thermal: Option<([f64; 2], [f64; 2])>,
     /// The phase change (MP2).
@@ -845,20 +884,19 @@ pub struct Totals {
     pub volume_given: f64,
 }
 
-/// The start field of α from `[vof] initial` and the regions.
-pub fn start_alpha(case: &crate::case::FlowCase, mesh: &Mesh, geo: &Geometry) -> Result<Vec<f64>> {
-    let v = &case.vof;
-    let nc = mesh.n_cells;
-    let mut a = vec![v.initial.unwrap_or(0.0); nc];
-    if v.region.is_empty() {
-        return Ok(a);
-    }
+/// The part of each cell inside each of the shapes `regions` of `key`.
+fn region_parts(
+    case: &crate::case::FlowCase,
+    key: &'static str,
+    regions: &[RegionSection],
+    mesh: &Mesh,
+    geo: &Geometry,
+) -> Result<Vec<Vec<f64>>> {
     let sec = crate::immersed::ImmersedSection {
         // (the permeability is not used: only the cell fractions)
         permeability: Some(1.0),
         samples: Some(6),
-        body: v
-            .region
+        body: regions
             .iter()
             .enumerate()
             .map(|(i, r)| crate::immersed::BodySection {
@@ -883,8 +921,19 @@ pub fn start_alpha(case: &crate::case::FlowCase, mesh: &Mesh, geo: &Geometry) ->
         ..Default::default()
     };
     let bodies = crate::immersed::bodies_with(&sec, &case.env()?)
-        .map_err(|e| bad("vof.region", format!("[[vof.region]]: {e:#}")))?;
-    let fr = crate::immersed::fractions(&bodies, 6, mesh, geo);
+        .map_err(|e| bad(key, format!("[[{key}]]: {e:#}")))?;
+    Ok(crate::immersed::fractions(&bodies, 6, mesh, geo))
+}
+
+/// The start field of α from `[vof] initial` and the regions.
+pub fn start_alpha(case: &crate::case::FlowCase, mesh: &Mesh, geo: &Geometry) -> Result<Vec<f64>> {
+    let v = &case.vof;
+    let nc = mesh.n_cells;
+    let mut a = vec![v.initial.unwrap_or(0.0); nc];
+    if v.region.is_empty() {
+        return Ok(a);
+    }
+    let fr = region_parts(case, "vof.region", &v.region, mesh, geo)?;
     for (r, f) in v.region.iter().zip(&fr) {
         for c in 0..nc {
             a[c] = a[c] * (1.0 - f[c]) + r.alpha * f[c];
@@ -991,6 +1040,7 @@ impl Vof {
             adjacent: Adjacent::default(),
             volume_old: None,
             wall_accel: None,
+            gauges: Vec::new(),
             subgrid: None,
             section,
         };
@@ -2295,6 +2345,29 @@ pub fn linear_faces(disc: &foehncraft_fv::disc::Discretisation, a: &[f64]) -> Ve
         .collect()
 }
 
+/// The compiled α of the inflow through the boundary `name`; a number must
+/// lie in [0, 1], an expression is held there.
+fn inflow_alpha(
+    case: &crate::case::FlowCase,
+    name: &str,
+    a: &crate::expr::Scalar,
+) -> Result<crate::expr::Value> {
+    if let crate::expr::Scalar::Number(v) = a
+        && !(0.0..=1.0).contains(v)
+    {
+        return Err(bad(
+            "vof.inflow",
+            format!("[vof.inflow] {name} = {v} must be in [0, 1]"),
+        ));
+    }
+    crate::expr::value(
+        a,
+        &case.env()?,
+        crate::expr::Vars::SPACE,
+        &format!("vof.inflow.{name}"),
+    )
+}
+
 /// The open-boundary flags (1: inlets and outlets, 0: walls and symmetry)
 /// and the inflow α per boundary face of a case ([`CLOSED`] at a face that
 /// nothing flows through: the flux through the slanted side planes of a
@@ -2307,7 +2380,7 @@ pub fn boundary_arrays(
     mesh: &Mesh,
     n_interior: usize,
     n_faces: usize,
-) -> (Vec<u32>, [Vec<f64>; 2]) {
+) -> Result<(Vec<u32>, [Vec<f64>; 2])> {
     let ni = n_interior;
     let nb = n_faces - ni;
     let mut open = vec![0u32; nb];
@@ -2317,8 +2390,19 @@ pub fn boundary_arrays(
         let kind = case.boundary.get(&b.name);
         let o = kind.is_some_and(|c| c.is_open());
         let closed = kind.is_some_and(|c| !c.is_open() && !c.has_wall_mass_flux());
-        let a = match case.vof.inflow.get(&b.name) {
-            Some(&a) => a,
+        let given = match case.vof.inflow.get(&b.name) {
+            Some(a) => Some(inflow_alpha(case, &b.name, a)?),
+            None => None,
+        };
+        let a = |f: usize| match &given {
+            Some(v) => {
+                let nodes = mesh.face(f);
+                let w = 1.0 / nodes.len() as f64;
+                let x = std::array::from_fn(|d| {
+                    nodes.iter().map(|&n| w * mesh.points[n as usize][d]).sum()
+                });
+                v.at(x, 0.0).clamp(0.0, 1.0)
+            }
             None if closed => foehncraft_kernels::vof::CLOSED,
             None => 0.0,
         };
@@ -2326,7 +2410,7 @@ pub fn boundary_arrays(
         let angle = angle.map(|t| t.to_radians().cos());
         for f in b.range() {
             if f >= ni && f - ni < nb {
-                ab[f - ni] = a;
+                ab[f - ni] = a(f);
                 open[f - ni] = u32::from(o);
                 if let Some(t) = angle {
                     cos[f - ni] = t;
@@ -2334,7 +2418,7 @@ pub fn boundary_arrays(
             }
         }
     }
-    (open, [ab, cos])
+    Ok((open, [ab, cos]))
 }
 
 /// Attaches `[vof]` of `case` to the flow (after the start fields; nothing
@@ -2349,7 +2433,78 @@ pub fn attach(
         return Ok(());
     }
     let alpha = start_alpha(case, mesh, geo)?;
-    attach_with(fl, case, mesh, &alpha)
+    attach_with(fl, case, mesh, &alpha)?;
+    let v = fl.vof.as_deref_mut().expect("just attached");
+    v.gauges = gauges(case, mesh, geo, v.volume.len());
+    Ok(())
+}
+
+/// The cells that the wires of `[[vof.gauge]]` cross, among the first `own`
+/// ones, with the length in each: the line cut with the planes of the
+/// faces of the (convex) cell.
+fn gauges(
+    case: &crate::case::FlowCase,
+    mesh: &Mesh,
+    geo: &Geometry,
+    own: usize,
+) -> Vec<Vec<(u32, f64)>> {
+    let axis = gravity_axis(case).unwrap_or(2);
+    let wire = |g: &GaugeSection| {
+        let mut cells = Vec::new();
+        for c in 0..own {
+            let xc = geo.cell_centroid[c];
+            // (moved by a tiny part of the cell, a different one in each
+            // direction, so that a wire in a plane of faces runs through
+            // the cells of one side)
+            let h = geo.cell_volume[c].cbrt();
+            let mut p = g.point;
+            p[axis] = xc[axis];
+            for (d, shift) in [1.0, 1.7, 2.3].into_iter().enumerate() {
+                if d != axis {
+                    p[d] += 1e-7 * shift * h;
+                }
+            }
+            let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+            for (f, inward) in mesh.cell_face_iter(c) {
+                let (a, x) = (geo.face_area[f], geo.face_centroid[f]);
+                let sign = if inward { -1.0 } else { 1.0 };
+                // inside where a·(x_f − p − t e) ≥ 0
+                let gap: f64 = (0..3).map(|d| sign * a[d] * (x[d] - p[d])).sum();
+                let along = sign * a[axis];
+                if along.abs() > 1e-12 * geo.cell_volume[c].cbrt().powi(2) {
+                    let t = gap / along;
+                    if along > 0.0 {
+                        hi = hi.min(t);
+                    } else {
+                        lo = lo.max(t);
+                    }
+                } else if gap < 0.0 {
+                    hi = f64::NEG_INFINITY;
+                }
+            }
+            if hi > lo && hi.is_finite() && lo.is_finite() {
+                cells.push((c as u32, hi - lo));
+            }
+        }
+        cells
+    };
+    case.vof.gauge.iter().map(wire).collect()
+}
+
+/// The axis that gravity goes along, if it goes along one.
+fn gravity_axis(case: &crate::case::FlowCase) -> Option<usize> {
+    let g = case.gravity.as_ref()?.vector;
+    let mut along = (0..3).filter(|&d| g[d] != 0.0);
+    along.next().filter(|_| along.next().is_none())
+}
+
+/// The header of `vof.csv` with the gauges of the case.
+pub fn csv_head(v: &VofSection) -> String {
+    let mut s = String::from(CSV_HEAD);
+    for g in &v.gauge {
+        s.push_str(&format!(",{}_height", g.name));
+    }
+    s
 }
 
 /// [`attach`] with the start field `alpha` (per own cell).
@@ -2359,7 +2514,7 @@ fn attach_with(
     mesh: &Mesh,
     alpha: &[f64],
 ) -> Result<()> {
-    let (open, b) = boundary_arrays(case, mesh, fl.disc.n_interior, fl.disc.n_faces);
+    let (open, b) = boundary_arrays(case, mesh, fl.disc.n_interior, fl.disc.n_faces)?;
     let gravity = crate::buoyancy::hydrostatic(case).map(|h| (h.g, h.rho_ref));
     fl.attach_vof(case.vof.clone(), alpha, &open, [&b[0], &b[1]], gravity)
 }
@@ -2432,7 +2587,7 @@ pub fn advect(
         },
     )?;
     let alpha = start_alpha(case, mesh, geo)?;
-    let (open, b) = boundary_arrays(case, mesh, fl.disc.n_interior, fl.disc.n_faces);
+    let (open, b) = boundary_arrays(case, mesh, fl.disc.n_interior, fl.disc.n_faces)?;
     let mut v = Vof::new(
         case.vof.clone(),
         fl.dev.as_mut(),
@@ -2490,7 +2645,7 @@ impl Vof {
                 hi[i] = c.max(hi[i]);
             }
         }
-        format!(
+        let mut row = format!(
             "{n},{time:e},{:e},{:e},{:e},{},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{}",
             t.volume,
             t.volume_out,
@@ -2507,6 +2662,11 @@ impl Vof {
             t.evaporated,
             t.phase_rate,
             t.interface_cells
-        )
+        );
+        for g in &self.gauges {
+            let h = g.iter().map(|&(c, w)| w * self.alpha_host[c as usize]);
+            row.push_str(&format!(",{:e}", sum_over(&self.comm, h)));
+        }
+        row
     }
 }

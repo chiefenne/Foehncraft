@@ -2488,7 +2488,12 @@ fn run_one<F: FnMut(&str)>(
     // the conservation ledger (D88, D89, D90 part 4), booked every step
     // from the state at the start or the restart
     let nonorth = case.solver.nonorth_correction;
-    let mut bhead = balance::csv_head(true, !case.turning().is_empty(), case.les.is_some());
+    let mut bhead = balance::csv_head(
+        true,
+        !case.turning().is_empty(),
+        case.les.is_some(),
+        case.les.is_some() && !case.vof.is_empty(),
+    );
     // the first-law summary of the domain on every row with a heat balance
     // (with the energy equation)
     let first_law_cols = case.energy.is_some();
@@ -2556,17 +2561,12 @@ fn run_one<F: FnMut(&str)>(
     let mut vof_csv = if case.vof.is_empty() {
         None
     } else {
+        let head = crate::vof::csv_head(&case.vof);
         Some(History::new(
             out,
             &suffix_name("vof", desc, last),
-            &crate::case::csv_preamble(
-                "vof",
-                name,
-                crate::csvhead::Solve::Transient,
-                None,
-                crate::vof::CSV_HEAD,
-            ),
-            crate::vof::CSV_HEAD,
+            &crate::case::csv_preamble("vof", name, crate::csvhead::Solve::Transient, None, &head),
+            &head,
             cont,
         )?)
     };

@@ -2044,7 +2044,9 @@ impl FlowCase {
             laminar: self.turbulence.is_laminar(),
             transient: self.time.is_some(),
             potential_flow: self.initial.potential_flow,
-            body_force: self.uniform_body_force() != Some([0.0; 3]),
+            // (gravity on two fluids or on a density that changes drives too)
+            body_force: self.uniform_body_force() != Some([0.0; 3])
+                || self.gravity.as_ref().is_some_and(|g| g.vector != [0.0; 3]),
             zeta: self.turbulence.model.has_zeta(),
             interface: self
                 .sliding
@@ -3854,7 +3856,7 @@ pub fn run_steered(
             &head,
             table_cont,
         )?;
-        let mut bhead = balance::csv_head(false, !case.turning().is_empty(), false);
+        let mut bhead = balance::csv_head(false, !case.turning().is_empty(), false, false);
         // the first-law summary of the domain (with the energy equation),
         // on the final row
         let first_law_cols = case.energy.is_some();

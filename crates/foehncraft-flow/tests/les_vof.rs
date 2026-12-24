@@ -2,6 +2,8 @@
 //! LM3): the one-equation model, the subgrid terms of the interface, their
 //! conservation and limits, the restart, and what `[les]` refuses.
 
+#![cfg(feature = "hdf5")]
+
 use foehncraft_flow::case::{FlowCase, run};
 use foehncraft_flow::diag;
 use foehncraft_flow::restart::{Restart, read};
@@ -243,6 +245,104 @@ fn an_adaptive_run_keeps_the_volume() {
     assert!(r.les_k.unwrap()[0].iter().all(|k| *k > 0.0));
 }
 
+/// The part of the subgrid dissipation at the interface is a column of the
+/// ledger, at most the whole; the result names the subgrid terms that the
+/// case leaves out, and none that it models.
+#[test]
+fn the_ledger_and_the_limitations_tell_the_interface() {
+    let text = box_of_two(ALL, WAVE, 0.05, TIME);
+    let (dir, _) = to_step(&text, "ledger", 3, None);
+    let (head, l) = rows(&dir, "balance.csv");
+    let at = |n: &str| head.iter().position(|h| h == n).expect(n);
+    let (all, part) = (
+        at("subgrid_dissipation"),
+        at("subgrid_dissipation_interface"),
+    );
+    for r in &l {
+        assert!(
+            r[part] > 0.0 && r[part] < r[all],
+            "{} of {}",
+            r[part],
+            r[all]
+        );
+    }
+    let named = |les: &str| {
+        let c = FlowCase::from_toml(&box_of_two(les, WAVE, 0.05, TIME), &std::env::temp_dir());
+        foehncraft_flow::limitations::before_run(&c.unwrap())
+            .into_iter()
+            .find(|l| l.code.to_string() == "LIM012")
+            .unwrap()
+            .message
+    };
+    assert!(named("[les]\n").contains("subgrid surface tension"));
+    assert!(named("[les]\n").contains("subgrid flux of the volume fraction"));
+    assert!(!named(ALL).contains("surface tension"));
+}
+
+/// A gauge gives the height of the water of a tank at rest, also inside a
+/// cell and with the wire in a plane of faces, and refuses a tilted gravity.
+#[test]
+fn a_gauge_gives_the_height_of_the_water() {
+    let tank = |g: &str| {
+        let walls: String = ["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"]
+            .iter()
+            .map(|b| format!("[boundary.{b}]\ntype = \"wall\"\n"))
+            .collect();
+        format!(
+            r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [1.0, 1.0, 1.0]
+cells = [8, 8, 8]
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+[gravity]
+vector = {g}
+[les]
+model = "k-equation"
+[vof]
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 1e-3
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [2.0, 2.0, 0.4375]
+[[vof.gauge]]
+name = "middle"
+point = [0.5, 0.3, 0.0]
+{walls}
+[solver]
+algorithm = "piso"
+[time]
+time_step = 1e-3
+steps = 1
+[output]
+fields_every = 0
+[verification]
+require_convergence = false
+"#
+        )
+    };
+    let (dir, _) = to_step(&tank("[0.0, 0.0, -9.81]"), "gauge", 3, None);
+    let (head, l) = rows(&dir, "vof.csv");
+    assert_eq!(head.last().unwrap(), "middle_height");
+    let h = *l.last().unwrap().last().unwrap();
+    assert!((h - 0.4375).abs() < 1e-6, "height {h}");
+    let e = FlowCase::from_toml(&tank("[1.0, 0.0, -9.81]"), &std::env::temp_dir())
+        .and_then(|c| c.validate())
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("vof.gauge"), "{e:#}");
+}
+
 /// What `[les]` with two fluids refuses, and the wrong settings.
 #[test]
 fn refusals() {
@@ -282,10 +382,7 @@ fn refusals() {
     }
     // the interface terms without two fluids
     let text = box_of_two("[les]\n[les.interface]\ndamping = 1.0\n", WAVE, 0.05, TIME);
-    let (i, j) = (
-        text.find("[vof]").unwrap(),
-        text.find("[initial]").unwrap(),
-    );
+    let (i, j) = (text.find("[vof]").unwrap(), text.find("[initial]").unwrap());
     let one = format!("{}{}", &text[..i], &text[j..]);
     let c = FlowCase::from_toml(&one, &std::env::temp_dir());
     assert!(

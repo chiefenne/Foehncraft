@@ -68,6 +68,7 @@
 use crate::diag::{self, Diagnostic};
 use anyhow::Result;
 use foehncraft_mesh::{Geometry, Mesh};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 /// The shape of an immersed body.
@@ -1282,12 +1283,11 @@ pub fn fractions(bodies: &[Body], samples: usize, mesh: &Mesh, geo: &Geometry) -
     if sampled.is_empty() {
         return out;
     }
-    let mut inside = vec![0.0; bodies.len()];
-    #[allow(clippy::needless_range_loop)] // (several arrays share the index)
-    for c in 0..nc {
+    // (thousands of evaluations of an expression per cell: on all threads)
+    let per_cell = |c: usize| {
+        let mut inside = vec![0.0; sampled.len()];
         let xc = geo.cell_centroid[c];
         let mut vol = 0.0;
-        inside.iter_mut().for_each(|v| *v = 0.0);
         for (f, _) in mesh.cell_face_iter(c) {
             let nodes = mesh.face(f);
             let xf = geo.face_centroid[f];
@@ -1301,7 +1301,7 @@ pub fn fractions(bodies: &[Body], samples: usize, mesh: &Mesh, geo: &Geometry) -
                     continue;
                 }
                 vol += v;
-                for &b in &sampled {
+                for (inside, &b) in inside.iter_mut().zip(&sampled) {
                     let body = &bodies[b];
                     let mut frac = 0.0;
                     for (z, w) in &q {
@@ -1312,16 +1312,27 @@ pub fn fractions(bodies: &[Body], samples: usize, mesh: &Mesh, geo: &Geometry) -
                         ];
                         frac += w * body.value(x);
                     }
-                    inside[b] += v * frac;
+                    *inside += v * frac;
                 }
             }
         }
-        for &b in &sampled {
-            out[b][c] = if vol > 0.0 {
-                (inside[b] / vol).clamp(0.0, 1.0)
+        for i in &mut inside {
+            *i = if vol > 0.0 {
+                (*i / vol).clamp(0.0, 1.0)
             } else {
                 0.0
             };
+        }
+        inside
+    };
+    let cells: Vec<Vec<f64>> = (0..nc)
+        .into_par_iter()
+        .with_min_len(64)
+        .map(per_cell)
+        .collect();
+    for (c, inside) in cells.iter().enumerate() {
+        for (&b, &v) in sampled.iter().zip(inside) {
+            out[b][c] = v;
         }
     }
     out

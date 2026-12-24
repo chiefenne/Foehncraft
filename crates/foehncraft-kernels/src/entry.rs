@@ -2221,18 +2221,12 @@ impl Entry for SgsInterfaceBlend {
     unsafe fn run(f: usize, a: &SgsInterfaceArgs) {
         // SAFETY: guaranteed by the caller.
         unsafe {
-            let b = if a.face.len > 0 {
-                a.face.read(f)
-            } else {
-                a.c
-            };
+            let b = if a.face.len > 0 { a.face.read(f) } else { a.c };
             *a.out.out().add(f) = if f < a.m.n_interior as usize {
                 let p = a.m.owner.read(f) as usize;
                 let n = a.m.neighbour.read(f) as usize;
-                let w = crate::turb::sgs_interface::interface_share(
-                    a.alpha.read(p),
-                    a.alpha.read(n),
-                );
+                let w =
+                    crate::turb::sgs_interface::interface_share(a.alpha.read(p), a.alpha.read(n));
                 (1.0 - w) * b + w * b.min(a.c2)
             } else {
                 b

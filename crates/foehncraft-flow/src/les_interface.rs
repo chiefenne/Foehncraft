@@ -935,10 +935,7 @@ pub(crate) fn restart_part(fl: &mut crate::simplec::Flow) -> Result<Option<[Vec<
 
 /// Continues k from a restart file (a file without it: the start value from
 /// the velocity of the file).
-pub(crate) fn restore(
-    fl: &mut crate::simplec::Flow,
-    state: Option<&[Vec<f64>; 2]>,
-) -> Result<()> {
+pub(crate) fn restore(fl: &mut crate::simplec::Flow, state: Option<&[Vec<f64>; 2]>) -> Result<()> {
     let dev = fl.dev.as_mut();
     if let (Some(k), Some([a, b])) = (k_model(&mut fl.les), state) {
         dev.upload(k.k, a)?;

@@ -1687,7 +1687,11 @@ impl Restart {
                 },
             };
         }
-        for v in [&mut self.les_dynamic, &mut self.les_k].into_iter().flatten().flatten() {
+        for v in [&mut self.les_dynamic, &mut self.les_k]
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             *v = m.cells(v)?;
         }
         let two = self

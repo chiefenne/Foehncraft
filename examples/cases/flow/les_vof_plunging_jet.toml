@@ -1,0 +1,112 @@
+# A round water jet plunges at a shallow angle into a pool, as a large-eddy
+# simulation of two fluids on a coarse mesh (step 38, LM3): the jet of
+# Deshpande, Trujillo, Wu & Chahine, Int. J. Heat Fluid Flow 34, 1 (2012),
+# 12.5 degrees to the surface, Reynolds number 1.6e5, Weber number 8.8e3
+# (4 m/s, 40 mm). At such angles large air cavities form one after the
+# other, with a period that gravity and the diameter set alone.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_vof_plunging_jet.toml
+#
+# The jet enters through a part of the side x = 0: `[vof.inflow]` and the
+# velocity are expressions of the place, the rest of the side is at rest.
+# Its axis starts 45 mm above the pool and meets it at x = 0.2 m. The pool is
+# 0.2 m deep, 0.4 m wide and 2 m long, closed below and at its sides; the
+# top is open. 8 mm cells, five over the diameter, where the jet meets the
+# pool. The wave gauges give the passing of the cavities.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [0.0, -0.2, -0.2]
+upper = [2.0, 0.2, 0.16]
+cells = [114, 32, 35]
+segments = { x = [ { to = 0.8, cells = 100 }, { to = 2.0, cells = 14, ratio = 14.0 } ], y = [ { to = -0.08, cells = 6, ratio = 0.17 }, { to = 0.08, cells = 20 }, { to = 0.2, cells = 6, ratio = 6.0 } ], z = [ { to = -0.1, cells = 5, ratio = 0.17 }, { to = 0.1, cells = 25 }, { to = 0.16, cells = 5, ratio = 2.0 } ] }
+
+[fluid]
+density = 1.2
+viscosity = 1.82e-5
+operating_pressure = 101325.0
+
+[gravity]
+vector = [0.0, 0.0, -9.81]
+
+[les]
+model = "k-equation"
+
+[les.interface]
+volume_fraction_flux = "bimodal"
+central_blending = 0.5
+
+[vof]
+scheme = "thinc"
+surface_tension = 0.0728
+
+[vof.inflow]
+xmin = "if((y/0.02)^2 + ((z - 0.045)*0.976296/0.02)^2 < 1, 1, 0)"
+
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 1.0e-3
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.82e-5
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [3.0, 1.0, 0.0]
+
+[[vof.gauge]]
+name = "x25"
+point = [0.25, 0.0, 0.0]
+[[vof.gauge]]
+name = "x35"
+point = [0.35, 0.0, 0.0]
+[[vof.gauge]]
+name = "x45"
+point = [0.45, 0.0, 0.0]
+[[vof.gauge]]
+name = "x60"
+point = [0.6, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["if((y/0.02)^2 + ((z - 0.045)*0.976296/0.02)^2 < 1, 3.90518, 0)", "0", "if((y/0.02)^2 + ((z - 0.045)*0.976296/0.02)^2 < 1, -0.86576, 0)"]
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "wall"
+[boundary.zmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+
+[solver]
+algorithm = "piso"
+log_every = 100
+
+[solver.momentum]
+scheme = "central"
+central_blending = 0.9
+
+[time]
+scheme = "bdf2"
+time_step = 2.0e-4
+end_time = 1.6
+adaptive = true
+max_cfl = 0.4
+max_time_step = 1.0e-3
+
+[output]
+fields_every = 200
+
+[verification]
+require_convergence = false

@@ -13,9 +13,10 @@
 use super::{
     AllSpeedOp, AllSpeedStorage, BlendFaceArgs, BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3,
     CurvatureOps, Eps2, FlowDevice, FluxArgs, KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs,
-    MomentumRowArgs, ScalarFaceArgs, ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsDynOps, SgsInterfaceBufs, SgsInterfaceOp,
-    SgsOps, SstCellOps, SyntheticInlet, TurbFaceOps, TwoFluidBufs, TwoFluidOp, VertexStencil,
-    VofBufs, VofOp, WallCellOps, WallColumns, WallFaceOps, WallModelOps, WallStatic, ZetaFCellOps,
+    MomentumRowArgs, ScalarFaceArgs, ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsDynOps,
+    SgsInterfaceBufs, SgsInterfaceOp, SgsOps, SstCellOps, SyntheticInlet, TurbFaceOps,
+    TwoFluidBufs, TwoFluidOp, VertexStencil, VofBufs, VofOp, WallCellOps, WallColumns, WallFaceOps,
+    WallModelOps, WallStatic, ZetaFCellOps,
 };
 use anyhow::{Result, ensure};
 use foehncraft_core::repro::{BLOCK, combine_block_sums};
@@ -2257,10 +2258,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             }
             Ok(())
         };
-        let (al, de) = (
-            (b.alpha.is_some(), "alpha"),
-            (b.delta.is_some(), "delta"),
-        );
+        let (al, de) = ((b.alpha.is_some(), "alpha"), (b.delta.is_some(), "delta"));
         let (gr, gn) = ((b.grad.is_some(), "grad"), (b.gnorm.is_some(), "gnorm"));
         let (u, gu) = ((b.u.is_some(), "u"), (b.grad_u.is_some(), "grad_u"));
         let (fa, k) = ((b.face.is_some(), "face"), (b.k.is_some(), "k"));

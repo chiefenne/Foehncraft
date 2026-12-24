@@ -1087,6 +1087,12 @@ const VOF: &[Rule] = &[
     ),
     ("density_*_min", "kg/m³", "Smallest density of {}", "phase"),
     ("density_*_max", "kg/m³", "Largest density of {}", "phase"),
+    (
+        "*_height",
+        "m",
+        "Height of phase 1 at the gauge {}",
+        "phase",
+    ),
 ];
 
 const FOG: &[Rule] = &[

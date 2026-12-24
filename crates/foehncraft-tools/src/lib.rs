@@ -454,6 +454,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<control::Set>(),
         entry::<post::Derive>(),
         entry::<post::Dataset>(),
+        entry::<post::Apriori>(),
         entry::<post::DatumReport>(),
         entry::<post::SprayStatistics>(),
         entry::<post::SprayPenetration>(),
