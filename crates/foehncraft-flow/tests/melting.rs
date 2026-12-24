@@ -405,6 +405,13 @@ fn convection_melts_the_top_first() {
 
 /// `text` with the sharp front (stage C4).
 fn sharp(text: &str) -> String {
+    if text.contains("[energy.melting]\n") {
+        return with(
+            text,
+            "[energy.melting]\n",
+            "[energy.melting]\nfront = \"sharp\"\n",
+        );
+    }
     with(
         text,
         "[initial]\n",
