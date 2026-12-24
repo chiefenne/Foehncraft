@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**265 features: 51 verified, 213 partial, 1 unverified.**
+**266 features: 51 verified, 214 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -249,6 +249,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Immersed bodies | [STL bodies, cut out of the mesh or penalised, with sharp edges and face points (L13 stage 2)](#immersed-stl) | partial |
 | Immersed bodies | [Density-field topology search with the Brinkman penalisation, iso-surface by marching tetrahedra (L13 stage 1)](#immersed-topology) | partial |
 | Particles without a mesh | [Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4)](#sph-liquid) | partial |
+| Particles without a mesh | [Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)](#sph-coupled) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
 | Structures | [MITC4 and MITC3+ Reissner–Mindlin shells, plates clamped along an edge (L53, MS5 part 2)](#structure-shells) | partial |
@@ -4489,7 +4490,7 @@ Gaps:
 
 ### Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4)
 
-**partial** (gaps written) · id `sph.liquid` · switch `sph.run, sph.fill` · decisions D500, D501, D502, D503, D504, D505, D507, D509
+**partial** (gaps written) · id `sph.liquid` · switch `sph.run, sph.fill` · decisions D500, D501, D502, D503, D504, D505, D507, D509, D510
 
 - exact: [`still_water_keeps_the_hydrostatic_pressure`](../../crates/foehncraft-sph/tests/checks.rs): water at rest for 1 s: pressure within 2 % rms of the bottom pressure, both stabilisations, both precisions, with and without shifting; the tank carries the weight within 3 %
 - exact: [`rotating_cylinders_torque_and_profile`](../../crates/foehncraft-sph/tests/checks.rs): circular Couette flow with 12 particles across the gap: torque of both walls within 5 %, velocity within 0.5 % rms of the wall speed (viscous stress from corrected gradients)
@@ -4497,6 +4498,8 @@ Gaps:
 - consistency: [`gpu_kernels_agree_with_the_cpu_solver`](../../crates/foehncraft-sph/tests/checks.rs): the GPU kernels on the CPU threads against the CPU solver (turning bars, 3D column, column with the delta stabilisation): the same steps, lists and order of the particles, positions within 1e-7 of the spacing
 - consistency: [`a_restart_keeps_the_bits`](../../crates/foehncraft-sph/tests/checks.rs): a run continued from its restart file (turning bars, on the CPU and with the GPU kernels) has the state and loads of an uninterrupted run bit for bit; the file of another case and a file cut off are refused
 - exact: [`still_water_with_fine_particles_in_a_corner`](../../crates/foehncraft-sph/tests/checks.rs): water at rest for 1 s with a zone of 12 mm particles in 40 mm ones: particles split and merge, the volume stays within 1e-12, the floor carries the weight within 1 %, pressure within 3 % rms of the bottom pressure
+- exact: [`a_smooth_wall_does_not_brake`](../../crates/foehncraft-sph/tests/checks.rs): a frictionless drum full of water in solid rotation keeps its spin within 0.5 % (without shifting) and 5 % (with)
+- exact: [`still_water_stays_at_rest_beside_sharp_edges`](../../crates/foehncraft-sph/tests/checks.rs): water at rest around a block with sharp edges stays at rest
 - exact: [`a_pair_of_two_sizes_keeps_the_momentum`](../../crates/foehncraft-kernels/src/sph.rs): the forces of two particles of different size are equal and opposite (1e-12)
 
 Gaps:
@@ -4507,7 +4510,27 @@ Gaps:
 - at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 4 to 26 of 82 350 particles, down to -11 000 Pa and up to +29 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there
 - the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm
 - particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet
-- no surface tension, no air, no turbulence model
+- wall function: a disc in a closed housing (Daily & Nece 1960) has about a third less torque than the published fit at Re 1e6 with 24 particles per radius, closer than with 16; a gear in an oil bath has 0.09 N m at 1000 rpm and 0.19 at 3000 rpm, against 0.28 and 0.73 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth; finer particles and air not tried
+- no surface tension; air only in the coupling with the finite volumes
+
+<a id="sph-coupled"></a>
+
+### Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)
+
+**partial** (a model without reference data; gaps written) · id `sph.coupled` · switch `[sph]` · decisions D511
+
+- exact: [`water_sloshes_under_a_heavy_gas`](../../crates/foehncraft-flow/tests/sph.rs): water as particles under a gas a fifth as heavy: the period of the first mode within 6 % of the linear theory of two fluids (without the gas it would be 18 % shorter), the volume within 1e-6
+- exact: [`a_drop_falls_through_the_zone`](../../crates/foehncraft-flow/tests/sph.rs): a drop falls through a zone of particles: what comes in is its volume within 15 % (5 cells across the drop), most of it has left again, no particle is lost
+- exact: [`the_gas_pushes_a_drop`](../../crates/foehncraft-sph/tests/couple.rs): a drop in a gas with a constant pressure gradient gets the exact acceleration within 3 %
+- exact: [`a_stream_passes_the_zone`](../../crates/foehncraft-sph/tests/couple.rs): a uniform stream through two open sides keeps its velocity within 3 % and its amount within 2 %; the liquid that comes in is that of the flow within 2.5 %
+- exact: [`sph_sloshing`](../../examples/cases/flow/sph_sloshing.toml): the period of the first mode 2.2 % less than that of the linear theory of two fluids (1.6 % under air); the waves lose 11 and 7 % of their height per period (passes in CI (set long), not yet in the manual) ([results](../gallery/particles.md#sph-in-a-flow))
+- consistency: [`sph_drop_into_pool`](../../examples/cases/flow/sph_drop_into_pool.toml): crater, crown and jet as in the run without particles (passes in CI (set long), not yet in the manual) ([results](../gallery/particles.md#sph-in-a-flow))
+
+Gaps:
+
+- an open side in calm water stirs it: 0.04 m/s after 0.24 s in a pool 0.6 m wide
+- particles on the CPU only, first order in time, one rank, no restart, a mesh at rest; a zone with an open side needs a free surface
+- no comparison with a measured splash yet
 
 ## Structures
 
