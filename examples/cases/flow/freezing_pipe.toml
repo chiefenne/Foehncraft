@@ -68,16 +68,15 @@ type = "wedge"
 
 [solver]
 corrector = "simplec"
-outer_iterations = 3
 
 [time]
 scheme = "bdf1"
-time_step = 0.2
+time_step = 0.5
 end_time = 600.0
 
 [output]
 wall_csv = false
-fields_every = 500
+fields_every = 200
 
 [verification]
 require_convergence = false

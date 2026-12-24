@@ -218,3 +218,80 @@ fn buoyancy_needs_gravity_and_energy() {
         refused(&base.replace("model = \"boussinesq\"", "model = \"variable-density\""));
     assert_eq!(code, "ENE009", "{msg}");
 }
+
+/// The slot with a fluid that is densest at the mean temperature (water at
+/// 4 °C, `expansion = "curve"`): ρ = ρ₀ (1 − b (T − T_m)²).
+fn densest_in_the_middle(cells: usize) -> String {
+    let t = text("buoyancy_slot.toml");
+    let cut = |t: &str, from: &str, to: &str| {
+        let (a, b) = (t.find(from).unwrap(), t.find(to).unwrap());
+        format!("{}{}", &t[..a], &t[b..])
+    };
+    let t = cut(&t, "[fluid]\n", "[energy]\n");
+    let t = cut(&t, "[analytic]\n", "[boundary.xmin]\n");
+    let t = cut(&t, "[verification]\n", "[output]\n");
+    let t = t
+        .replace("cells = [8, 2, 1]", &format!("cells = [{cells}, 2, 1]"))
+        .replace("expansion_coefficient = 0.01", "expansion = \"curve\"");
+    format!(
+        r#"{t}
+[fluid]
+material = "curved"
+temperature = 300.5
+[materials.curved]
+kind = "liquid"
+description = "densest at 300.5 K"
+viscosity = 0.01
+specific_heat = 1000.0
+conductivity = 1.0
+[materials.curved.density]
+form = "expression"
+expression = "1 - 0.1 * (T - 300.5)^2"
+source = "test"
+"#
+    )
+}
+
+/// Both walls are warmer or colder than the densest layer in the middle:
+/// the fluid rises at both, v = (a² b θ² g/(12 ν)) (1 − ξ⁴) with half the
+/// width a and half the temperature difference θ. A linear law about the
+/// mean would let it sink at one of them.
+#[test]
+fn a_fluid_densest_in_the_middle_rises_at_both_walls() {
+    let v = 0.25 * 0.1 * 0.25 / (12.0 * 0.01);
+    let exact = 0.5 * v * v * (32.0 / 45.0) * 0.0125;
+    let error = [16, 32].map(|n| {
+        let name = format!("densest_{n}");
+        let r = run(
+            &parse(&densest_in_the_middle(n)),
+            &name,
+            &out(&name),
+            |_| {},
+        )
+        .unwrap();
+        let _ = std::fs::remove_dir_all(out(&name));
+        let k = &r.solves[0].balance.as_ref().unwrap().last.kinetic_energy;
+        (k.energy / exact - 1.0).abs()
+    });
+    assert!(error[1] < 0.01, "{error:?}");
+    let order = (error[0] / error[1]).log2();
+    assert!((1.7..2.4).contains(&order), "{error:?}: order {order}");
+}
+
+/// `expansion = "curve"` needs a density that depends on T and takes no
+/// coefficient beside it.
+#[test]
+fn a_density_curve_is_refused_where_it_does_not_fit() {
+    let good = densest_in_the_middle(8);
+    parse(&good);
+    let line = "expansion = \"curve\"";
+    for bad in [
+        good.replace(line, &format!("{line}\nexpansion_coefficient = 1e-3")),
+        good.replace("0.1 * (T - 300.5)^2", "0.0"),
+        good.replace("model = \"boussinesq\"", "model = \"variable-density\""),
+    ] {
+        assert_ne!(bad, good);
+        let (code, msg) = refused(&bad);
+        assert_eq!(code, "BUO003", "{msg}");
+    }
+}
