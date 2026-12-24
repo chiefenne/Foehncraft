@@ -345,8 +345,9 @@ the fluid.
 - `heat.csv`: the heat balance of every step, what the boundaries bring
   in by conduction and with the flow, the sources, the heat stored in the
   step per region (`fluid_storage`, `<region>_storage`), the heat flow
-  through every interface (`interface-<region>_heat`, into the fluid),
-  the imbalance and its ratio to the largest flow. The run record
+  through every interface (`interface-<region>_heat`, into the fluid)
+  and, with solids, through every heated or cooled wall
+  (`<boundary>_heat`, into the solid or the fluid), the imbalance and its ratio to the largest flow. The run record
   (`run.jsonl`) carries the same per step under `heat`.
 - `probes.csv`: `<probe>_T`, the temperature of the probe's cell, also in
   a solid (velocity and pressure are zero there, as in the fields).

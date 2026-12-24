@@ -162,8 +162,9 @@ pub struct TransientSummary {
 }
 
 /// The heat balance of one time step (stage 7d6): the balance of the
-/// energy equation and the heat flow through each interface of a
-/// conjugate case (W, into the fluid, the order of `heat.csv`).
+/// energy equation and the heat flow through each interface and each
+/// heated or cooled wall of a conjugate case (W, into the fluid or the
+/// solid, the order of `heat.csv`).
 #[derive(Debug, Clone, Serialize)]
 struct StepHeat {
     #[serde(flatten)]
@@ -2256,7 +2257,7 @@ fn run_one<F: FnMut(&str)>(
     )?;
     // the heat balance of every step (stage 7d6): what the boundaries and
     // the sources bring in, what each region stores, what goes through
-    // the interfaces of a conjugate case
+    // the interfaces and the heated or cooled walls of a conjugate case
     let heat_regions: Vec<String> = match fl.cht.as_deref() {
         Some(c) => c.fe.scalars.as_ref().map(|s| s.energy_storage_names()),
         None => fl.scalars.as_ref().map(|s| s.energy_storage_names()),
@@ -2265,7 +2266,19 @@ fn run_one<F: FnMut(&str)>(
     let heat_interfaces: Vec<String> = fl
         .cht
         .as_deref()
-        .map(|c| c.view.interfaces.clone())
+        .map(|c| {
+            let full = &c.view.full_case;
+            let walls = c.view.mesh.boundaries.iter().filter(|p| {
+                full.boundary_energy.contains_key(&p.name)
+                    && matches!(
+                        full.boundary.get(&p.name),
+                        Some(BoundaryCondition::Wall { .. })
+                    )
+            });
+            let mut names = c.view.interfaces.clone();
+            names.extend(walls.map(|p| p.name.clone()));
+            names
+        })
         .unwrap_or_default();
     let mut heat_relative_max: Option<f64> = acc.as_ref().and_then(|a| a.heat_relative_max);
     let accel_csv = case

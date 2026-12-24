@@ -501,7 +501,7 @@ const HEAT: &[Rule] = &[
     (
         "*_heat",
         "W",
-        "Heat through interface {} into the fluid",
+        "Heat through {} into the fluid or the solid",
         "heat",
     ),
 ];

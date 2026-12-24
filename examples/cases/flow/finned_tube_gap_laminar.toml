@@ -1,0 +1,112 @@
+# A finned tube in a heated gap at 0.1 m/s, laminar and resolved in time
+# (stage F0 of the topology plan). Geometry, heat source and boundary
+# conditions: finned_tube_gap.toml; the light solids and the average:
+# finned_tube_gap_unsteady.toml.
+#
+#   pip install gmsh shapely numpy
+#   python3 examples/meshes/finned_tube_gap.py --fins branched --out target/finned/branched.msh
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/finned_tube_gap_laminar.toml --out target/finned/laminar
+#
+# Re = 910 on twice the gap height; the wake sheds eddies also here, a steady
+# solver finds no solution. Buoyancy is left out: at this speed it is not
+# small in a real gap (Richardson number above 1), a later stage adds it.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../../target/finned/branched.msh"
+renumber = "rcm"
+
+[fluid]
+material = "air"
+temperature = 320.0                  # constant properties at this temperature
+
+[materials.fin-aluminium]
+kind = "solid"
+description = "extruded aluminium alloy"
+density = 1.35                       # the true value × 5e-4, see above
+specific_heat = 900.0
+conductivity = 200.0
+[materials.tube-copper]
+kind = "solid"
+description = "copper"
+density = 4.465                      # × 5e-4
+specific_heat = 385.0
+conductivity = 390.0
+[materials.plate-glass]
+kind = "solid"
+description = "plate glass"
+density = 1.25                       # × 5e-4
+specific_heat = 840.0
+conductivity = 1.0
+
+[regions.tube]
+kind = "solid"
+zones = ["tube"]
+material = "tube-copper"
+[regions.profile]
+kind = "solid"
+zones = ["profile"]
+material = "fin-aluminium"
+[regions.glass]
+kind = "solid"
+zones = ["glass"]
+material = "plate-glass"
+
+[energy]
+initial = 330.0
+temperature_dependent = false
+[[energy.sources]]
+region = "glass"
+power_density = 1.0e5                # W/m³: 800 W per m² of the 8 mm plate
+
+[boundary.air_in]
+type = "periodic"
+partner = "air_out"
+mass_flow = 8.825e-5        # kg/s, 0.1 m/s
+[boundary.air_out]
+type = "periodic"
+[boundary.glass_in]
+type = "periodic"
+partner = "glass_out"
+[boundary.glass_out]
+type = "periodic"
+[boundary.glass_top]
+type = "wall"
+[boundary.glass_top.energy]          # the loss upward
+heat_transfer_coefficient = 10.0     # W/(m² K)
+ambient_temperature = 300.0
+[boundary.coolant]
+type = "wall"
+[boundary.coolant.energy]            # the bore of the tube
+heat_transfer_coefficient = 3000.0
+ambient_temperature = 300.0
+[boundary.floor]                     # the insulated wall
+type = "wall"
+[boundary.front]
+type = "symmetry"
+[boundary.back]
+type = "symmetry"
+
+[time]
+time_step = 0.01
+end_time = 80.0
+
+[solver]
+algorithm = "piso"
+outer_iterations = 2
+amg_rebuild = 10
+[solver.momentum]
+scheme = "linear-upwind"
+relaxation = 1.0
+tolerance = 1e-3
+[solver.pressure]
+tolerance = 1e-3                     # 1e-8 changes the 5th digit and doubles the cost
+[solver.energy]
+preconditioner = "reduction"         # metal 7000 times more conducting than air
+relaxation = 1.0
+tolerance = 1e-7
+max_iter = 500
+
+[output]
+monitor_every = 10

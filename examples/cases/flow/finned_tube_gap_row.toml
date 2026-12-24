@@ -1,0 +1,123 @@
+# A row of four finned tubes in a heated gap with an inlet and an outlet
+# (stage F0 of the topology plan): the check of the periodic unit of
+# finned_tube_gap.toml, where the geometry and the heat source are explained.
+#
+#   pip install gmsh shapely numpy
+#   python3 examples/meshes/finned_tube_gap.py --fins branched --units 4 --inlet 0.16 --outlet 0.4 --out target/finned/row.msh
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/finned_tube_gap_row.toml --out target/finned/row_steady
+#
+# Ambient air at 300 K enters with 1 m/s, 0.16 m before the first unit, and
+# leaves 0.4 m behind the last one; the plate is heated over the whole
+# length. The first units see cold air, the later ones approach the periodic
+# unit.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../../target/finned/row.msh"
+renumber = "rcm"
+
+[fluid]
+material = "air"
+temperature = 320.0                  # constant properties at this temperature
+
+[materials.fin-aluminium]
+kind = "solid"
+description = "extruded aluminium alloy"
+density = 2700.0
+specific_heat = 900.0
+conductivity = 200.0
+[materials.tube-copper]
+kind = "solid"
+description = "copper"
+density = 8930.0
+specific_heat = 385.0
+conductivity = 390.0
+[materials.plate-glass]
+kind = "solid"
+description = "plate glass"
+density = 2500.0
+specific_heat = 840.0
+conductivity = 1.0
+
+[regions.tube]
+kind = "solid"
+zones = ["tube"]
+material = "tube-copper"
+[regions.profile]
+kind = "solid"
+zones = ["profile"]
+material = "fin-aluminium"
+[regions.glass]
+kind = "solid"
+zones = ["glass"]
+material = "plate-glass"
+
+[energy]
+initial = 310.0
+temperature_dependent = false
+[[energy.sources]]
+region = "glass"
+power_density = 1.0e5                # W/m³: 800 W per m² of the 8 mm plate
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+k = 0.05
+omega = 50.0
+
+[boundary.air_in]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+[boundary.air_in.energy]
+temperature = 300.0                  # ambient air
+[boundary.air_out]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.glass_in]
+type = "wall"
+[boundary.glass_out]
+type = "wall"
+[boundary.glass_top]
+type = "wall"
+[boundary.glass_top.energy]          # the loss upward
+heat_transfer_coefficient = 10.0     # W/(m² K)
+ambient_temperature = 300.0
+[boundary.coolant]
+type = "wall"
+[boundary.coolant.energy]            # the bore of the tube
+heat_transfer_coefficient = 3000.0
+ambient_temperature = 300.0
+[boundary.floor]                     # the insulated wall
+type = "wall"
+[boundary.front]
+type = "symmetry"
+[boundary.back]
+type = "symmetry"
+
+[verification]
+require_convergence = false          # the wake sheds: a start, not a result
+
+[solver]
+tolerance = 1e-6
+max_iterations = 400
+amg_rebuild = 1                      # the matrix of the first iterations changes a lot
+[solver.momentum]
+scheme = "upwind"
+relaxation = 0.3
+[solver.energy]
+preconditioner = "reduction"         # metal 7000 times more conducting than air
+relaxation = 1.0
+tolerance = 1e-10
+max_iter = 500
+
+[[schedule]]
+at_iteration = 60
+set = { solver.momentum.scheme = "linear-upwind", solver.momentum.relaxation = 0.5 }
+[[schedule]]
+at_iteration = 120
+set = { solver.momentum.relaxation = 0.7 }
