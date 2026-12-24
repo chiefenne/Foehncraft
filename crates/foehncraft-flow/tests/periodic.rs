@@ -89,6 +89,48 @@ fn periodic_poiseuille_equals_the_open_channel() {
     assert!((1.8..=2.2).contains(&order), "mass-flow errors {e:?}");
 }
 
+/// The channel with a square rib on its floor: a unit driving force raises
+/// a pressure on the rib of its own (the drive of D29 on a blocked module).
+fn ribbed(drive: &str) -> FlowReport {
+    let t = text("poiseuille_periodic.toml")
+        .replace(
+            "perturb = 0.15",
+            "remove = [ { lower = [0.75, 0.0, 0.0], upper = [1.25, 0.5, 0.1], name = \"rib\" } ]",
+        )
+        .replace("viscosity = 0.1", "viscosity = 0.02")
+        .replace("mass_flow = 0.1 ", drive)
+        .replace(
+            "[boundary.ymax]",
+            "[boundary.rib]\ntype = \"wall\"\n[boundary.ymax]",
+        )
+        .replace("relaxation = 0.9", "relaxation = 0.8")
+        .replace("max_iterations = 5000", "max_iterations = 600");
+    let (head, tail) = t.split_once("[analytic]").unwrap();
+    let output = tail.split_once("[output]").unwrap().1;
+    run_case(&parse(&format!("{head}[output]{output}")), "ribbed")
+}
+
+/// Driving a ribbed module by its mass flow converges, holds the mass flow
+/// and gives the state of the pressure gradient it finds. With the response
+/// of the uniform force alone this case diverged in its fourth iteration.
+#[test]
+fn a_ribbed_module_is_driven_by_its_mass_flow() {
+    let r = ribbed("mass_flow = 0.1 ");
+    assert!(
+        r.solves[0].converged,
+        "{} iterations",
+        r.solves[0].iterations
+    );
+    let d = &r.solves[0].periodic[0];
+    assert!((d.mass_flow - 0.1).abs() < 1e-10, "{}", d.mass_flow);
+    // the open channel of this viscosity needs 0.24 Pa/m
+    assert!(d.driving_force > 0.5, "{}", d.driving_force);
+    let g = ribbed(&format!("pressure_gradient = {} ", d.driving_force));
+    assert!(g.solves[0].converged);
+    let m = g.solves[0].periodic[0].mass_flow;
+    assert!((m / 0.1 - 1.0).abs() < 1e-5, "mass flow {m}");
+}
+
 /// The periodic heated channel (D111, spec 9.2): the heat-flux jump of
 /// D109 (1) gives the temperature of the open channel; Nu approaches
 /// 140/17 at second order, the jump is Q/ṁ = 4e-3 K and the bulk value at

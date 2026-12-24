@@ -572,6 +572,9 @@ fn heated_wall_switched_on_reaches_the_steady_state() {
     assert!(last[cw].abs() < 1e-4 * last[cc], "{last:?}");
     // all of the heater's 160 W through the interface
     assert!((last[ci] / 160.0 - 1.0).abs() < 1e-4, "{last:?}");
+    // the heater's own column, at every step
+    let ch = col("ymin_heat");
+    assert!(rows.iter().all(|r| (r[ch] / 160.0 - 1.0).abs() < 1e-9));
     // the first-law summaries: of the last step (W) and of the run (J),
     // the domain in total energy and each region closing on its own
     let bs = r.solves[0].balance.as_ref().unwrap();

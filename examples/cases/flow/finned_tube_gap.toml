@@ -1,0 +1,132 @@
+# A finned tube in a heated gap, turbulent (stage F0 of the topology plan):
+# the steady start of the time-resolved case finned_tube_gap_unsteady.toml.
+#
+#   pip install gmsh shapely numpy
+#   python3 examples/meshes/finned_tube_gap.py --fins branched --out target/finned/branched.msh
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/finned_tube_gap.toml --out target/finned/steady
+#
+# A gap of 80 mm between an insulated wall (y = 0) and a glass plate of 8 mm
+# (y = 80 to 88 mm). Air flows across a finned tube in the middle of the gap:
+# a copper tube of 12 mm with coolant, in an extruded aluminium profile whose
+# fins reach to 8 mm from the plate and the wall. One unit of 160 mm of a
+# long row, periodic along the flow, one cell thick along the tube.
+#
+# The plate takes up 800 W/m² (a volume source) and loses heat upward to the
+# ambient at 300 K with 10 W/(m² K); the coolant at 300 K takes the rest
+# (3000 W/(m² K) on the bore). The questions: which share of the heat reaches
+# the coolant, how warm the plate gets, and the pressure drop of the unit.
+#
+# Mean speed 1 m/s in the free gap (mass flow 8.825e-4 kg/s of a slice of
+# 10 mm), Re = 9100 on twice the gap height, SST with the first cell in the
+# viscous sublayer. The wake is not steady, so the residuals stop falling at
+# about 1e-3: this run only gives the start fields. The first iterations are
+# upwind with little relaxation, the schedule goes on to second order.
+# Other designs: --fins straight or bare in the mesh script.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../../target/finned/branched.msh"
+renumber = "rcm"
+
+[fluid]
+material = "air"
+temperature = 320.0                  # constant properties at this temperature
+
+[materials.fin-aluminium]
+kind = "solid"
+description = "extruded aluminium alloy"
+density = 2700.0
+specific_heat = 900.0
+conductivity = 200.0
+[materials.tube-copper]
+kind = "solid"
+description = "copper"
+density = 8930.0
+specific_heat = 385.0
+conductivity = 390.0
+[materials.plate-glass]
+kind = "solid"
+description = "plate glass"
+density = 2500.0
+specific_heat = 840.0
+conductivity = 1.0
+
+[regions.tube]
+kind = "solid"
+zones = ["tube"]
+material = "tube-copper"
+[regions.profile]
+kind = "solid"
+zones = ["profile"]
+material = "fin-aluminium"
+[regions.glass]
+kind = "solid"
+zones = ["glass"]
+material = "plate-glass"
+
+[energy]
+initial = 330.0
+temperature_dependent = false
+[[energy.sources]]
+region = "glass"
+power_density = 1.0e5                # W/m³: 800 W per m² of the 8 mm plate
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+k = 0.05
+omega = 50.0
+
+[boundary.air_in]
+type = "periodic"
+partner = "air_out"
+mass_flow = 8.825e-4        # kg/s, 1 m/s
+[boundary.air_out]
+type = "periodic"
+[boundary.glass_in]
+type = "periodic"
+partner = "glass_out"
+[boundary.glass_out]
+type = "periodic"
+[boundary.glass_top]
+type = "wall"
+[boundary.glass_top.energy]          # the loss upward
+heat_transfer_coefficient = 10.0     # W/(m² K)
+ambient_temperature = 300.0
+[boundary.coolant]
+type = "wall"
+[boundary.coolant.energy]            # the bore of the tube
+heat_transfer_coefficient = 3000.0
+ambient_temperature = 300.0
+[boundary.floor]                     # the insulated wall
+type = "wall"
+[boundary.front]
+type = "symmetry"
+[boundary.back]
+type = "symmetry"
+
+[verification]
+require_convergence = false          # the wake sheds: a start, not a result
+
+[solver]
+tolerance = 1e-6
+max_iterations = 400
+amg_rebuild = 1                      # the matrix of the first iterations changes a lot
+[solver.momentum]
+scheme = "upwind"
+relaxation = 0.3
+[solver.energy]
+preconditioner = "reduction"         # metal 7000 times more conducting than air
+relaxation = 1.0
+tolerance = 1e-10
+max_iter = 500
+
+[[schedule]]
+at_iteration = 60
+set = { solver.momentum.scheme = "linear-upwind", solver.momentum.relaxation = 0.5 }
+[[schedule]]
+at_iteration = 120
+set = { solver.momentum.relaxation = 0.7 }

@@ -524,8 +524,8 @@ above that of a real plate would answer.
 
 ### 14.3 First estimates
 
-From textbook correlations for air at about 300 K; stage F0 replaces them by
-runs.
+From textbook correlations for air at about 300 K. The runs of stage F0 are
+in [14.5](#145-what-the-baselines-gave-stage-f0).
 
 | Quantity | Estimate | Consequence |
 |---|---|---|
@@ -541,7 +541,7 @@ runs.
 
 | Stage | Content | Needs |
 |---|---|---|
-| F0 | baselines without optimisation: bare tubes, straight fins and a generic branched-fin family in the periodic gap and in a finite row; laminar at low speed and RANS at higher speeds; with and without radiation; heat balance, captured share, plate temperature, pressure drop | nothing new in the solver: cases, gallery, recipe |
+| F0 | baselines without optimisation: bare tubes, straight fins and a generic branched-fin family in the periodic gap and in a finite row; laminar at low speed and RANS at higher speeds; with and without radiation; heat balance, captured share, plate temperature, pressure drop. **Built** (#509, [14.5](#145-what-the-baselines-gave-stage-f0)) | nothing new was planned; the mass-flow drive of a blocked unit had to be corrected |
 | F1 | laminar search of the extruded cross-section (freeform) with the robust length scale and the aluminium mass per metre; several speeds in one search | T1d, T2, T3 |
 | F2 | primitives: straight fins and branched-fin families (B2) fitted to F1 and optimised, with the price of manufacturability; radiation in the re-check and the ranking | T4b, T4c |
 | F3 | buoyancy as the drive of the cross flow (mixed convection), with the direction of gravity as a case input | two-way coupled adjoint |
@@ -553,6 +553,28 @@ optimisation of fins with a streamwise periodic solver (Anand 2025), and
 level-set topology optimisation of heat-transfer surfaces in a finite-volume
 code (Chen, Kumar, Kametani & Hasegawa 2023).
 
+### 14.5 What the baselines gave (stage F0)
+
+*Implemented 2026-12-24 (#509).* Mesh script, four cases, study and check:
+[gallery 509](../gallery/energy.md#finned-tube-gap). Consequences for the
+stages that follow:
+
+- **The bar for a search.** At 1 m/s 11 straight fins capture 61 % of the
+  heat at 11.9 Pa per unit, 7 branched fins with the same aluminium
+  (1.13 kg/m) 60 % at 9.3 Pa, the bare tube 36 % at 0.26 Pa. The conductance
+  from plate to coolant is 4, 15 and 26 W/(m² K) with fins at 0.1, 1 and
+  2 m/s. A search needs the pressure drop as a constraint or a second
+  objective: against it the three designs lie close to one curve.
+- **Radiation** adds 19 points with a dark coating at 0.1 m/s and 6 at
+  1 m/s, and keeps the order of the two finned designs, which supports D529.
+- **Ranking with RANS (T7a, F4)** can use steady runs for finned tubes (off
+  by 1 to 3 % of the share), not for the bare tube, whose wake sheds.
+- **The periodic unit is the state deep in a row.** With an inlet of
+  ambient air at the temperature of the coolant, unit 4 captures 17 % and
+  unit 12 44 % where the periodic unit captures 60 %; the air warms up over
+  about 13 units. The re-check in a row (D521) therefore compares with a row
+  of the baseline, not with the periodic unit.
+
 ## 15. Stage order from 2026-12-24
 
 Decided (D533). It replaces the order of the open stages in
@@ -562,7 +584,7 @@ The go of 2026-12-24 covers the first two rows. Sizes: not sized yet.
 | Order | Stages | Content | New solver code |
 |---|---|---|---|
 | 1 | T0b | this update | none |
-| 2 | F0, V1 | baselines of the finned tube in a heated gap (14.4); rebuild of one measured optimised part (13.3) | none: cases, gallery, recipes |
+| 2 | F0, V1 | baselines of the finned tube in a heated gap (14.4; built, #509); rebuild of one measured optimised part (13.3) | none: cases, gallery, recipes |
 | 3 | T1d | robust length scale (D526) and manufacturing rules (D527) on the flow-only search that exists, shown on the bend cases | filters and constraints |
 | 4 | T2, T3 | penalised energy in the design region; adjoint A1 and A4-lite; the functionals, drives, constraint sweeps and operating points of D528; device kernels and ranks from the start (D530) | the largest stage |
 | 5 | T4, T4b, T4c | chip heat sink in 2D and pseudo-3D: Pareto front, exact-wall re-check, straight-fin baseline, thermal stress run (D531); primitives; bionic seeds and families (B1, B2) | preset, tools, primitives |

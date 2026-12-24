@@ -327,7 +327,18 @@ pub fn apply_entry(
     // the schedule was checked with the case; validating the setting values
     // must not check it again
     let sched = std::mem::take(&mut c.schedule);
-    c.validate()?;
+    match c.fluid_view.clone() {
+        // the flow of a case with solid regions knows only the boundaries
+        // and regions of the fluid: check the settings with all of them
+        Some(view) => {
+            let mut full = c.clone();
+            full.boundary = view.full_case.boundary.clone();
+            full.regions = view.full_case.regions.clone();
+            full.fluid_view = None;
+            full.validate()?;
+        }
+        None => c.validate()?,
+    }
     c.schedule = sched;
     if let Some(ch) = changes {
         ch.extend(list);
