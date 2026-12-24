@@ -119,7 +119,14 @@ def plume(out, mean_run, pdf_run):
     ]
     for i, (v, cmap, label, lim, log) in enumerate(rows):
         ax = fig.add_subplot(gs[i])
-        t = panel(fig, ax, tri, v, cmap, label, lim, log)
+        if i == 1:
+            # single cells nucleate: marks, triangles would drop them
+            ok = np.isfinite(v)
+            sc = ax.scatter(X[ok], Rr[ok], c=v[ok], s=14, marker="s", linewidths=0, cmap=cmap, vmin=lim[0], vmax=lim[1])
+            fig.colorbar(sc, ax=ax, label=label, shrink=0.95, pad=0.01)
+            ax.set_aspect("equal")
+        else:
+            t = panel(fig, ax, tri, v, cmap, label, lim, log)
         if i == 0:
             cs = ax.tricontour(t, halves(xi, xi), levels=[0.05, 0.14, 0.3, 0.6], colors="white", linewidths=0.8)
             ax.clabel(cs, fmt="ξ %.2f", fontsize=7)

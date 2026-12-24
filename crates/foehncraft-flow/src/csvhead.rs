@@ -1124,6 +1124,10 @@ const FOG: &[Rule] = &[
     ("activated_s", "1/s", "Nuclei activated", "fog"),
     ("removed_s", "1/s", "Droplets removed", "fog"),
     ("pdf_cells", "-", "Cells on the beta-PDF", "fog"),
+    ("merged_s", "1/s", "Droplets lost by merging", "fog"),
+    ("deposited_kg_s", "kg/s", "Fog deposited on walls", "fog"),
+    ("deposited_s", "1/s", "Droplets deposited on walls", "fog"),
+    ("limited_cells", "-", "Cells whose drift was cut", "fog"),
     (
         "max_pdf_saturation",
         "-",
