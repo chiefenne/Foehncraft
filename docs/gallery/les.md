@@ -1162,7 +1162,11 @@ of the volume fraction, and a surface tension of the folds that the mesh does
 not see. `[les]` now runs with `[vof]`, every subgrid model of the single
 fluid included, and `[les.interface]` adds these terms, each behind its own
 switch. `model = "k-equation"` solves one more equation, for the energy of the
-small eddies; the work of the interface terms goes into it.
+small eddies; the work of the interface terms goes into it. It also runs with
+one fluid: on the [Taylor–Green vortex of entry 479b](#les-subgrid) (32³ cells)
+the dissipation peaks at 0.0122 at t = 6.4, 4 % below the direct simulation,
+with 0.0079 from the model and 0.0020 from the scheme. Like the static models
+there it peaks too early (t = 9 in the direct simulation).
 
 **First measure, then switch on.** `les_vof_rayleigh_taylor.toml` lays a heavy
 fluid on a light one (density ratio 3) with twelve waves. The run on 64 × 64 ×
