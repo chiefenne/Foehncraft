@@ -1193,6 +1193,7 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         two_fluid: _,
         vof: _,
         les_dynamic: _,
+        les_k: _,
         multigrid: _,
     } = r;
     let refuse = |what: &str| {
@@ -1558,6 +1559,7 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         two_fluid: None,
         vof: None,
         les_dynamic: None,
+        les_k: None,
         multigrid: Default::default(),
     };
     Ok((out, record, target))

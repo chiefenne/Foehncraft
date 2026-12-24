@@ -8,6 +8,10 @@ go; every stage needs its own go. This page continues [step 37](step37-les-scale
 D376, D380 to D383, step 36). Method sources are the cited papers only
 (D201); other codes are not named.
 
+**LM3, LES with VOF, implemented 2026-12-24** on the maintainer's go of the
+same day (#507): see [LM3 as built](#lm3-as-built). LM0, LM1 and LM4 to
+LM7 are open.
+
 Contents
 
 1. [What the code has today](#1-what-the-code-has-today)
@@ -71,6 +75,28 @@ or FAIL line per step.
 | LM5 | A-posteriori comparison of the closure variants of LM3 (switches on and off, coefficients) | 3 to 5 h | RT mixing and decaying turbulence with a flat interface, drop size distributions |
 | LM6 | VOF with SST and k-ε, hybrid RANS-LES for VOF and two-fluid (D492, D494) | 5 to 8 h | Wang and Hosokawa pipes, open channel |
 | LM7 | LES of the morphology-adaptive hybrid (D376) with the subgrid terms of Meller, Schlegel & Klein (2022) | not sized yet | rising bubble, phase inversion, plunging jet |
+
+### LM3 as built
+
+- `[les]` works with `[vof]`; every equation-free model and the new
+  `model = "k-equation"` (C_k 0.094, C_ε 1.048), which also works with one
+  fluid. `[les.interface]` holds the interface terms, each behind a switch
+  and off by default: the subgrid flux of α (scale similarity or bimodal),
+  the subgrid surface tension (scale similarity), the damping of ν_sgs and a
+  cap on the central fraction at the interface. Keys on the
+  [key page](../cases/flow-keys.md#les-interface).
+- The a-priori tool is `foehn call post.apriori`. On the project's own fine
+  Rayleigh–Taylor run the two models of the α flux correlate 0.6 to 0.97 with
+  the exact term, a gradient diffusion 0.1 to 0.3, the subgrid surface
+  tension 0.07 to 0.3 ([gallery 507](../gallery/les.md#les-vof)). So the last
+  one is not recommended.
+- D496: the ledger has the subgrid dissipation of the mixed cells apart, the
+  surface energy is in `les_interface.csv`, `cells_per_drop_diameter` is a
+  field, LIM012 names the terms that are left out.
+- Refused (LES001): the dynamic procedure (LM4) and wall models with two
+  fluids, the α flux with `[energy]` (it would have to carry the enthalpy).
+  Without that flux the heat of the two fluids gets the subgrid flux
+  ρ c_p ν_sgs/Pr_t of the mixture.
 
 Later, without a size yet: geometric VOF with PLIC and height functions;
 the dual-scale interface; learned subgrid interfacial area (only with
