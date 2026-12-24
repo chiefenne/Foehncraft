@@ -1,1 +1,0 @@
-- **Fixed: velocity jumps of two-fluid runs at an open boundary**. Where water at an open top fell back and air followed it, the air speed could rise a hundredfold within one time step; an adaptive run then crawled and a run with a fixed step could hang.

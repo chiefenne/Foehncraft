@@ -8,6 +8,7 @@ Nothing yet.
 
 | Version | Stage | Highlights |
 |---|---|---|
+| 2.3.0 (2026-12-24) | 8 (part), particle liquids, volume of fluid, GPU, security | HDF5 security fix (RUSTSEC-2026-0719); liquids as particles (SPH) on CPU and GPU and inside a finite-volume flow; volume of fluid with restart, ranks, moving and rotating meshes, turbulence and contact angles; all-speed, chemistry, moving mesh, radiation, LES and spray parts on the GPU; relief valve on spring laws; compressible fog and wet steam; cavitation in liquid hydrogen; bills of materials with every release. Gallery and recipes 415 to 499b |
 | 2.2.0 (2026-12-14) | 8 (part), large-eddy simulation, heat pipe limits, fog, cavitation validation | Large-eddy simulation (step 37, LES0 to LES8 and item 7): σ, WALE, Vreman and AMD subgrid models with the dynamic procedure, hybrid RANS–LES (DDES/IDDES on SST), synthetic inflow, wall-modelled LES with a thermal wall model, explicit RK3 and IMEX steps, LES on ranks and GPUs, periodic meshes on ranks; heat pipe limits, gravity, dry-out, boiling limit and GPU (HP4 to HP9); fog nuclei, fog in turbulence and in the radiation (C5 to C9); cavitation sheets, cryogens and dense clouds (CV2, CV2b); honeycomb heat stores (PM3); flamelet heat loss and ammonia (F1, F2); the reduced bed at a preset temperature (BFB-6a). **Channel Re_τ 180 LES within its log-law band; grey-area step reattachment within 4 % (DDES).** Gallery and recipes 396f to 396j, 404u, 406o, 407m to 407z, 479a to 479p |
 | 2.1.0 (2026-12-11) | 8 (part), hydrogen, solid fuels, two-fluid, cavitation | Hydrogen flames H0 to H7 (mechanisms, flamelet tables, PaSR jets, NO transport, premixed and swirl burners, supersonic combustion, flashback); species, chemistry and RANS in the all-speed form, jet start and fine-mesh start; solid fuels and a reacting, radiating staged furnace (fuel surrogate, GRI refits, volume sources, particle kernel); two-fluid bounded transport, blending, phase turbulence, full enthalpy and cavitation; the Gauss gradient on thin wall cells (D478). |
 | 2.0.0 (2026-12-08) | 8 (part), all-speed compressible flow, engines, AMD GPUs, run tables | Compressible flow at any speed in the pressure-based solver (conservative total energy, high-speed boundaries, hybrid shock flux, supersonic inflow, deforming meshes, restart, ranks, real gas, GPU pressure solves); engine meshes and motion from KoflCraft motion bundles with hand-over at epoch events (EN0, EN1); an AMD GPU backend through HIP (built, not yet run on AMD hardware); readable CSV tables with TOML headers, user monitors, streamed tables; the benchmark suite. **Nozzle normal shock within a third of a cell of the exact place; shock tubes within 0.06 cells with 0.16 to 1.35 % mean error; piston box isentrope to 0.105 %.** Breaking for outside readers of the CSV tables (header format 2). Gallery and recipes 397a to 397n |
@@ -124,6 +125,382 @@ the crates is now 0.1.0; the release is the Git tag `v0.1` (D46).
 Release 0.0 closes stage 0: both verdicts of gate G1 are in (GPU: Tesla T4,
 CPU: i9-9900K, 2026-11-14, both PASS; O13 closed). The Cargo version of the
 crates stays 0.0.0; the release is the Git tag `v0.0` (D46).
+
+---
+
+## 2.3.0 (2026-12-24) – liquids as particles, volume of fluid, GPU build-out, HDF5 security fix
+
+**In one paragraph.** Foehncraft 2.3.0 follows 2.2.0 of 14 December. It closes
+a security hole in the HDF5 library (RUSTSEC-2026-0719), so users of 2.2.0 and
+earlier should update. It adds liquids as particles without a mesh (SPH),
+also on a GPU and inside a finite-volume flow, extends the volume of fluid to
+restarts, several ranks, deforming and rotating meshes, turbulence and contact
+angles, moves large parts of the solver onto the GPU, adds a relief valve on
+spring laws, compressible fog and wet steam, and more cavitation validation,
+and ships a software bill of materials with every release.
+
+### Highlights
+
+- **Security**: `hdf5-metno` 0.15.5 (RUSTSEC-2026-0719). A prepared HDF5 file
+  could overwrite memory when it was read (#487).
+- **Liquids as particles (SPH)**: 2D and 3D, restart, fine particles where
+  needed, CPU and GPU, coupled to the volume of fluid, gears in an oil bath.
+- **Volume of fluid**: periodic pairs, restart, gravity on ranks, open top,
+  moving meshes, turbulence, contact angles, immersed bodies, scalars,
+  rotating zones.
+- **GPU**: all-speed terms, energy assembly, chemistry, moving meshes,
+  coupled radiation, LES add-ons, sprays, porous matrices, staged multigrid
+  setup.
+- **Relief valve** on spring laws, coupled to the flow and to deflagration.
+- **Fog and wet steam** in the compressible form (C10); **cavitation** in
+  liquid hydrogen (CV3).
+- **Supply chain**: a bill of materials per program and target, and a daily
+  check against known vulnerabilities (#469).
+
+### Upgrading from 2.2
+
+- Results of volume-of-fluid and two-fluid cases with wedge or symmetry planes
+  can change: a false swirl is gone.
+- Runs with `[les.wall_model]` are no longer bit for bit those of 2.2
+  (u_τ changes by at most 1e-12).
+- The wall pressure of two-fluid cases and velocity jumps at open boundaries
+  are fixed, so such results differ from 2.2.
+- Sprays in a GPU run track their parcels on the host by default;
+  `[spray] tracker = "kernel"` selects the GPU kernel.
+
+### Known limits
+
+- SPH inside a finite-volume flow runs on the CPU, on one rank, without
+  restart.
+- The SPH gear in oil gives only a quarter to a third of the torque of the fit
+  of measured ones; finer particles at the teeth are the next step.
+- The AMD backend (`backend.hip`) is still unverified on AMD hardware.
+
+### All changes
+
+- **README hero section rebuilt.** Six full-width rows: the laptop heat
+  pipe (chip cooling), the Spray G cutaway, the shell and tube heat
+  exchanger, the sugar fluid bed dryer-cooler, the boiling tube and the
+  Spray G fly-by animation. The afterburner plume, stirred tank, furnace,
+  heat exchanger rendering and single Spray G plume left the hero table;
+  their four unused README copies were removed (the images stay on their
+  gallery pages).
+- **Faster multigrid setup on the host, the same bits (stage A0 of the
+  GPU multigrid setup plan).** The hierarchies of the aggregation and the
+  reduction multigrid are built in parallel where 2.2.0 built them row by
+  row: the eigenvalue estimate of the smoother with exact dot products, the
+  strength, prolongator and coarse matrices as flat rows, the SELL-C-σ copy
+  of each level. Every hierarchy, and so every result, is bit for bit that
+  of 2.2.0 (a unit test builds three hierarchies both ways and compares
+  them; the cavity, cylinder and heat pipe runs compare equal in every
+  output file). On 4 CPU threads the setup of a run takes 1.42 times less
+  time on the cavity of 970 k polyhedra, 2.10 times less on the cylinder
+  and 1.27 times less on the laptop heat pipe. The setup now uses the
+  run's own threads (`--threads`); before, it used every core. The GPU
+  backends copy the matrix from the device once per setup instead of
+  twice. Check: `python3 tools/check/multigrid_setup_speed.py` (`--gpu`
+  on a machine with an NVIDIA GPU). Gallery 416, recipe 416, D498.
+- **Bodies on spring laws (relief valve stage RV1).** A rigid body with
+  one degree of freedom, a plate that lifts or a flap on a hinge, moves
+  between its seat and its stop under a load, gravity and a spring law
+  built in the case file from named elements: linear (preload or lengths,
+  block length), progressive, an analytic conical spring whose coils close
+  one after another, measured tables (linear or monotone cubic),
+  expressions of lift, velocity and time, viscous dampers and Coulomb
+  friction that sticks, combined in series and in parallel. Impacts with
+  restitution, a latch, events located inside the sub-step (the pop-off
+  comes when the force passes the preload, to 10⁻¹² s), a work ledger
+  that closes the kinetic energy, CSV, `result.json` and a bitwise
+  restart. New tools `body.run` and `body.springcurve` (`foehn body run`,
+  `foehn body spring-curve`), diagnostic `BOD001`, case page
+  `docs/cases/bodies.md`, gallery and recipe 417, check
+  `tools/check/relief_valve_body.py`. The flow's force on the body comes
+  with RV2.
+- **Multigrid setup: keep the structure, refresh the values (stage A of
+  the GPU multigrid setup plan).** With `[solver] multigrid_refresh =
+  "values"` a multigrid setup of a matrix with the same pattern keeps the
+  strong connections, the aggregates or the C/F splitting and the patterns
+  of every product of the last full setup, and recomputes only the values
+  (prolongator, restriction, Galerkin products on known patterns, λ_max
+  from warm-started power iterations, the coarsest inverse). A full setup
+  follows a new pattern, a drift of the strong connections beyond 5 % or a
+  failed coarsest level. The default `"full"` gives bit for bit what 2.2.0
+  gives. On 4 CPU threads the setup of a run takes 1.42 times less time on
+  the cavity of 970 k polyhedra, 1.82 times less on the cylinder and 1.48
+  times less on the laptop heat pipe, whose energy setups are now booked
+  in the "Multigrid setup" row (before: "Passive scalars"); the report
+  says how many setups were refreshes. Run to convergence, the heat pipe
+  needs the same 405 outer iterations and gives the same thermal
+  resistance with its setup 1.6 times shorter, but the coupled solver's
+  pressure needs about 16 % more CG iterations with the kept aggregates,
+  so on 4 CPU threads the whole run is about even (−5 % and +11 % in two
+  pairs of runs); the GPU run decides the default. With `values`
+  results agree with a full setup to the solver tolerance, and a restart
+  does not continue bit for bit. Check: `python3 tools/check/multigrid_value_refresh.py`
+  (`--gpu`, which now, like `multigrid_setup_speed.py`, names the GPU
+  that CUDA_VISIBLE_DEVICES selects). Gallery 418, recipe 418, D498.
+- **A body moved by the flow (relief valve stage RV2, L52; MS1 and MS3 in
+  part).** The body of RV1 (seat, stop, spring law, impacts) goes into a
+  flow case: `[[bodies]] boundary` names its wall, `[mesh_motion] body`
+  lets it move the mesh. The pressure and shear of the gas on its faces
+  drive it, coupled explicitly (the force of the step before; a body
+  lighter than the fluid it moves is refused, MOV010, and warned about,
+  MOV011). The mesh follows by morphing with a rigid zone (`morphing =
+  "harmonic"`, `"distance"` or `"idw"`, `rigid`), compared on the blowdown
+  mesh at the stop; walls hold their nodes, symmetry planes let them slide.
+  `[[mesh_motion.seal]]` makes interior faces walls while the body sits on
+  its seat (no flux, the cells across left out of each other's
+  least-squares gradients, exact for linear fields). New
+  `body_<name>.csv`, the body's summary in `result.json`, its events in
+  the log, its state in the restart file (a run continues bit for bit).
+  Case `flow/relief_valve_cold_blowdown.toml`: a 1.8 bar box vents through
+  a relief plate that lifts 27 mm, reseats at 28.8 ms and simmers at its
+  set pressure, inside the band of an own 0D model
+  (`tools/plot/relief_valve_0d.py`); a demonstration, not validated.
+  Gallery and recipe 419, check `tools/check/relief_valve_flow.py`. One
+  body that translates, one rank, the CPU.
+- **Lint findings of the newest Rust fixed** in tests of the radiation and
+  particle crates (needless range loops).
+- **A real mass-spring-damper (relief valve plan).** An elastic spring
+  element takes its own `mass` and `mass_share`: the body is accelerated
+  by its mass plus the moving share of its springs (1/3 by Rayleigh for
+  evenly deflecting coils; a conical spring computes its share from its
+  coils, about 0.42 for a 2:1 cone on its large end), and half of the
+  springs' weight rests on it under gravity. Refused, with BOD001, for a
+  spring with a gap, inside a series stack and on a hinged body.
+- **Hydrogen deflagrations on coarse meshes (relief valve stage RV4).**
+  `[chemistry] interaction = "flame-speed"` with
+  `[chemistry.deflagration]`: H2 + ½ O2 → H2O at the rate
+  ρ_u S |∇c| (Y_F,u − Y_F,b) of the burning speed S, the laminar speed of
+  the fresh gas (heated and compressed by the pressure rise) times the
+  leading-point factor of lean hydrogen and a Darrieus–Landau wrinkling
+  that grows with the flame radius, or Zimont's turbulent speed with a
+  turbulence model; transient, checked on the all-speed form.
+  New built-in mechanism `hydrogen-global-1` (H2, O2, H2O, N2); fields
+  `burning_speed`, `reaction_progress`. Case
+  `flow/hydrogen_deflagration_closed_box.toml` ends at the exact
+  adiabatic isochoric complete combustion pressure
+  (6.646 against 6.649 bar, `tools/plot/deflagration_vessel_exact.py`);
+  its species and temperature use bounded Barth–Jespersen transport, without
+  which linear upwind undershoots the fuel of the burnt gas below zero.
+- **A vented hydrogen deflagration in a container (stage RV5).** Case
+  `flow/hydrogen_container_relief_valve.toml`: a 2D 20 ft container
+  section with 20 vol% hydrogen, a spring relief plate with its spring's
+  mass, a damper and gravity on a roof vent, the flame venting to the
+  open air above: lift-off at 64 ms, the 15 cm stop at 110 ms, a peak of
+  96 kPa over the outside; a demonstration (hero), not validated. Gallery and
+  recipe 421, check `tools/check/relief_valve_deflagration.py`.
+- **Fixed: a start pressure given as an expression was dropped by the
+  all-speed solver in a closed volume** (it started at the operating
+  pressure), found by the closed-box check.
+- **Multigrid value refresh is the default; restarts continue bit for bit
+  with it (D498 stage A).** `[solver] multigrid_refresh` now defaults to
+  `"values"`: a setup of a matrix with the same pattern keeps the
+  structure of the last full setup and refreshes the values; `"full"`
+  gives the results of 2.2. On an RTX 2080 the laptop heat pipe to
+  convergence runs 32 % faster per cell (multigrid setup 159 → 85 s, the
+  same 405 outer iterations), the cylinder 16 % and the cavity 5 %. A
+  refresh now depends only on the last full setup and the new matrix, so
+  restart files (datasets `multigrid_seeds`, `multigrid_<device>_<slot>_*`),
+  session snapshots and adjoint checkpoints keep each slot's settings and
+  full-setup matrix, and a restart continues bit for bit, on one rank or
+  on ranks (a restart mapped to another cell order rebuilds the
+  structure). Check: `python3 tools/check/multigrid_value_refresh.py`, which
+  now also restarts a conjugate case and the cylinder. Gallery 418, recipe
+  418, D498.
+- **The multigrid value refresh runs as GPU kernels; the matrix stays on
+  the device (D498 stage B).** The refresh of `[solver] multigrid_refresh
+  = "values"` (the default) is now 18 single-source kernel entries in
+  `foehncraft_kernels::amg_refresh` (row gathers on the known product
+  patterns, Gershgorin bound, power iterations with fixed block sums), run
+  by the CPU on the host and by CUDA and HIP on the GPU. A GPU executor
+  uploads each slot's refresh plan once, gathers the fine values from the
+  assembled matrix and fills the stored hierarchy in place; only the
+  coarsest inverse is formed on the host. The refresh on the device gives
+  the bits of the same refresh on the host; against 2.2 with `values` the
+  λ_max estimates now sum in blocks instead of exactly, so runs differ at
+  rounding (`full` still gives the results of 2.2). The run report counts
+  the refreshes made on the device. Check:
+  `python3 tools/check/gpu_multigrid_refresh.py` (`--gpu` on an NVIDIA
+  GPU). Gallery 423, recipe 423, D498.
+- **The relief valve on a block grid (relief valve block-mesh plan,
+  stages BV2 and BV3).** `[mesh.block]` builds the 2D block grid of
+  KoflCraft's shared crate `block-smoother` (template `valve-section`:
+  a container section with a relief plate on a roof vent, 20 blocks,
+  graded conforming cells of 0.5 mm at the four gap corners), extruded
+  into one layer. With `[mesh_motion] grid = "block"` the grid follows
+  the plate with one topology for the whole run, without remeshing: the
+  transfinite interpolation every step and the variational smoother
+  (Garanzha et al. 2021) every `smooth_lift` of lift (default 0.5 mm), or
+  at once when a cell corner gets poor; with `slide` (default) the roof
+  top, the vent's side walls and the plate's underside slide, and the
+  walls keep their physical velocity. Restart files carry the smoothed
+  grid; a restart goes on bit for bit. Cases
+  `flow/relief_valve_block_blowdown.toml` and
+  `flow/hydrogen_container_relief_valve_block.toml`, check
+  `tools/check/relief_valve_block_mesh.py`.
+- **Fix: a closed seal with the Gauss pressure gradient.** The
+  cell-quality remediation switches the pressure gradient to Gauss on
+  skewed faces; its weights still saw the pressure across a closed relief
+  valve seal and drove a jet of Mach 1.2 along the closed gap. The Gauss
+  gradient now leaves the seal faces out as the least squares do, and
+  `MOV010` no longer refuses the Gauss gradient with a seal.
+- **Relief valve gap mesh and log columns (relief valve plan).** Flow: new `[[mesh_motion.pin]]` key (box of nodes that never move) for the morphing of a body in a flow; the container relief valve case pins its vent plane and uses a six-cell gap with graded layers and `rigid = 0`.
+  Flow: `[log] columns` takes `mass_imbalance` (net mass flow out of a cell) and `k` with `min.` and `max.` (value and cell). The VTKHDF result files carry the 3-component array `velocity` next to `velocity_x`, `_y`, `_z` and `speed`, so ParaView shows the vector and its magnitude.
+- **Fix: the training-data export with the velocity vector.** The field
+  list of a VTKHDF file (`post.dataset`, start-from fields, corrections)
+  skips arrays of several components per cell, such as the new
+  3-component `velocity`; their `_x`, `_y`, `_z` arrays stay.
+- **Turned periodic pairs: one sector of a part that repeats round an
+  axis (D29).** `[boundary.<name>] type = "periodic"` takes
+  `rotation_angle` (degrees, right-handed), `rotation_axis` (default z)
+  and `rotation_origin` (a point on the axis) on one side of the pair: the
+  partner is that side turned. The faces are matched face for face after
+  the turn, and the face kernels see the neighbour across the pair turned
+  into the frame of the face: its velocity, velocity gradient, pressure
+  gradient and scalar gradients, in the momentum fluxes, the Rhie–Chow
+  flux, the least-squares gradients and the scalar fluxes; the velocity
+  couples per component in the matrix with the turned rest deferred.
+  Laminar Taylor–Couette flow in a 45° sector (`taylor_couette_sector`)
+  converges at order 2.30 and 2.22, a passive scalar at 2.00 and 2.00;
+  with the turn switched off the velocity error stalls at 9 to 12 %. Steady
+  laminar incompressible flow and passive scalars on the CPU; turbulence
+  models, transient runs, energy, rotating zones, ranks and the GPU
+  backends are refused with BC030 by name, and a turned pair takes no
+  driving. The keys are the ones KoflCraft's case skeleton writes for the
+  cut faces of a sector. Check: `python3 tools/check/rotated_periodic.py`.
+  Gallery 425, recipe 425.
+- **Turned periodic pairs: sectors that reach their axis (D29).** A cell
+  may be its own neighbour across a turned pair (the wedge cell at the
+  axis of a sector; KoflCraft's blocked sectors always have one), where
+  the pairing refused it with BC030 "a cell touches both sides". The
+  three velocity components of a mesh with turned pairs are now solved in
+  one system, so that the turned neighbour velocity couples in the matrix:
+  with the turn as a deferred source the iteration diverged near the axis,
+  where the coefficients across the angle outweigh those along the radius.
+  The velocity limiter takes the turned neighbour velocity, and the
+  bounded face velocity uses one limiter for the three components on a
+  turned face, so the two faces of a pair carry equal and opposite fluxes
+  (with the automatic mesh remediation the run stalled before). A turning
+  drum as a 45° sector to the axis (`rotating_drum_sector`) converges at
+  order 2.57 and 2.06; the Taylor–Couette sector of #425 gives the same
+  numbers as before. Check: `python3 tools/check/rotated_periodic.py`.
+  Gallery 426, recipe 426.
+- **New FoehnCraft logo**: an engraved peregrine falcon head with -∇p on the wing (`assets/logo/foehncraft.png`, 512 px; master `assets/logo/foehncraft-1024.png`). The old `assets/logo/foehncraft.svg` is gone.
+- **Deforming mesh on a GPU, one check command**: `python3 tools/check/motion_gpu.py` runs the moving-mesh cases on the CPU and the GPU, compares the fields, continues a restart on the GPU and records that a valve body is still refused on a GPU (MOV010). First step of the GPU path of moving-mesh bodies.
+- **`motion_gpu.py` check runs on machines with a managed Python**: it makes its own virtual environment when h5py or numpy are missing, and the step that records the refusal of a valve body on a GPU matches the message of the refusal.
+- **Relief valve on a GPU (stage RV2g, hybrid)**: a body that moves the mesh runs with `[run] backend = "cuda"` or `"hip"`; the flow runs on the device, the body, the morphing or the block smoother and the geometry stay on the host. The all-speed form takes `[chemistry]` interactions without a stiff reactor (`flame-speed`, `edm`, `table`) on a GPU, so the hydrogen container hero runs there. `flow.json` gives the seconds of the mesh motion (`transient.mesh_motion.host_seconds`). `tools/check/motion_gpu.py` compares the three valve cases on CPU and GPU; gallery and recipe 430.
+- **GPU parity and profile sweep (GPU plan G0)**: every copy between the flow device and the host is booked by the source file that asked for it, in `flow.json` (`timings.host_transfers`: downloads, uploads, bytes, seconds) and as a "Host transfers" line in the run-time table; the counts are the same on every device, so a CPU run shows where a GPU run goes through the host. `tools/check/gpu_sweep.py` runs 32 models (LES, VOF, two-fluid, cavitation, boiling, IF97, rotating zones, CHT, porous, heat pipe, all-speed, species, chemistry, fog, sprays) on the CPU and on a GPU, compares the fields and gives the speed-up and the host share of each, plus four meshes of 10^5 to 10^6 cells; chart `tools/plot/gpu_sweep.py`. Gallery and recipe 431.
+- **GPU sweep on an RTX 2080 (GPU plan G0)**: `tools/check/gpu_sweep.py` judges ten sensitive models (unconverged or chaotic in the shortened runs: SST channel, periodic heat transfer, IF97, swirl wedge, two-fluid, fog) against a noise floor of their own, a third CPU run with one input one bit larger; CPU = GPU passes within five times that difference. Gallery 431 shows the RTX 2080 speed-ups: 2.7x to 7.4x on meshes of 240k to 970k cells, up to 10.6x for LES, slower than the CPU below a few hundred cells.
+- **Host transfer book on Windows**: the book keys use `/` on every system (the paths of `#[track_caller]` carry `\` on Windows), which fixes the Windows test of #431.
+- **Faster CI, case sets dealt by measured time**: the case catalogue has two Linux pools in `tools/check/ci_cases.py`, `linux` (every pull request) and `long` (main, nightly, full-ci); the script deals each pool to its CI jobs (`linux-1` to `linux-3`, `long-1` to `long-4`) by the measured case times in `tools/check/ci_case_times.json`, the longest first into the lightest job, and keeps a flow with the table it reads. Each PR job now has about 31 minutes of cases (`linux-3` had 70, the pull-request checks took 60 to 75 minutes), and the long cases run in four jobs of about 69 minutes instead of one of 277, well within GitHub's 6-hour job limit. `--check` prints the minutes per job and refuses a job list in `ci.yml` that does not match; `--record-times` refreshes the times from CI logs. The Linux test job finds its build cache again (it set `CARGO_BUILD_JOBS` before the cache step, which changed the cache key), and gets the 8 GB of swap it was meant to have beside the runner image's 3 GB, without which the release-profile test build lost its runner in every nightly since 12-17. Recipe 5.
+- **Fewer host copies on the GPU (GPU plan G1a)**: a device gather (kernel entry `pick`) copies only the few values a run needs of a field (the planes of a periodic heat-flux pair, the inlet faces of a wedge, the boundary faces of the two-fluid outflow), and a transient step takes one host copy of the fields for the ledger, the monitors and the output instead of two. Up to 4 times fewer copies (periodic heat transfer 16 times), results bit for bit the same. `python3 -m tools.plot.gpu_sweep OUT after.json --before before.json` draws the copies before and after. Gallery and recipe 434.
+- **All-speed pressure terms on the GPU (GPU plan G1b)**: the all-speed solver builds the compressibility terms of each pressure correction on the device: the rows of the pressure matrix (upwind ψ fluxes, time or pseudo-time storage, shock terms, supersonic outflow faces), the compressibility fluxes of the face correction, the shock-flux memory and the momentum density factor (four new kernel entries, `all_speed_*`). The boundaries read only the cells and faces of their edges, and the energy boundary temperature only the boundary cells. 11 to 28 % fewer host copies on the all-speed models of the sweep (wedge Mach 2: 213 to 155 cell fields per iteration, Sod: 6918 to 5135 per step), results bit for bit the same on 49 cases (CPU dry run). Ranks and moving meshes keep the host loops. Gallery and recipe 435.
+- **CI case times re-recorded**: `tools/check/ci_case_times.json` now holds the case times of the full run of #433 (the first times came from the old single long job). The old deal, evaluated on them, reproduces the part times that run measured (pull-request parts 26, 35 and 30 minutes; long parts 85, 48, 80 and 64), so the new deal gives 30.0 minutes for each of the three pull-request parts and 69.5 minutes for each of the four long parts. Recipe 5.
+- **G1b on the GPU**: the all-speed sweep on a Quadro RTX 4000 passes all 29 steps; 5.5x on the Sajben diffuser (29k cells), 1.9x on the 262k cavity; the copies still take 10 to 17 % of the GPU run. Gallery 435.
+- **The all-speed density refresh on the GPU (GPU plan G1c)**: the density refresh of the all-speed solver, which runs several times per outer iteration, now takes from the device only what it needs: the temperature of the boundary faces is computed there (new kernel entry `all_speed_density`), the Mach test of the upwind-biased face density runs there so a subsonic run no longer downloads the mass flux, the pressure crosses once per refresh instead of twice, and the shock-flux parts of the face coefficients (mass, energy, mass fractions) are added on the device instead of downloading and uploading both coefficient arrays. 7 to 31 % fewer host copies on the six all-speed models of the sweep (wedge Mach 2: 155 to 116 cell fields per iteration, Sod: 5135 to 3557 per step), results bit for bit the same on 49 cases (CPU dry run). Ranks and moving meshes keep the host loops; the total-energy source stays on the host (G1d). Gallery and recipe 438.
+- **The all-speed total-energy source on the GPU (GPU plan G1d)**: the face loop of the source that makes the energy equation conserve the total energy (the kinetic energy and its limited reconstruction, the viscous work, the kinetic energy carried by the flux, and their sum per cell) now runs on the device as the new kernel entry `all_speed_energy`. Each outer iteration no longer downloads the velocity, its nine gradients, the pressure, the boundary velocity and pressure, the mass flux and the face viscosity: only the source per cell, its ledger parts per boundary face and, where the time terms, the step per cell or the shock flux need them, the kinetic energy, the pressure and the temperature cross to the host. 3 to 30 % fewer host copies on the all-speed cases (subsonic cavity: 84 to 59 cell fields per iteration, Sod: 3702 to 3001 per step), results bit for bit the same on 49 cases (CPU dry run). Ranks, moving meshes, conjugate cases and real gases keep the host loop. Gallery and recipe 440.
+- **G1d on an RTX 2080 (same card before and after)**: the 262k all-speed cavity runs 2.08x to 2.74x faster than the CPU (copies 82.7 to 57.7 cell fields per iteration), the sound burst 2.05x to 2.60x, the Sajben diffuser 5.73x to 6.26x; all 29 steps pass in both builds. Gallery 440.
+- **The energy assembly on the GPU (GPU plan G2)**: the refresh of the energy equation before each solve (heat capacity, heat capacity flux, face conductivity, thermal boundary conditions, heat source) no longer downloads the mass flux, the temperature and the boundary coefficients when the gas has a c_p and a conductivity that do not follow the temperature: ṁ c_p (and μ c_p of a turbulence model) is a product on the device, the face conductivity and ρ c_p are uploaded only when they change, and the outflow faces gather their flux and cell temperature. A viscosity that follows T (Sutherland) still reads T, not the mass flux. 5 to 51 % fewer host copies (all-speed cavity −36 %, Sajben diffuser −29 %, Mach 2 wedge −22 %, Sod −24 %, natural convection −48 %), results bit for bit the same on 53 cases (CPU dry run). Ranks, conjugate cases, porous matrices, species mixtures, real gases, convection walls and properties that follow T keep the host loop. `tools/check/gpu_before_after.py` skips its chart step when matplotlib is missing. Gallery and recipe 442.
+- **G2 on an RTX 2080 (same card before and after)**: the 262k all-speed cavity runs 2.73x to 2.80x faster than the CPU (copies 57.7 to 36.7 cell fields per iteration, 13.8 to 10.1 % of the GPU run), the Sajben diffuser 6.32x to 6.43x, natural convection 3.41x to 3.48x; all 18 steps pass, both sweeps 46 of 46. Gallery 442.
+- **Porous matrices and turned periodic pairs on the GPU (GPU plan G9)**: a porous region whose matrix has a temperature of its own (POR002) and a turned periodic pair, the sides of a sector (BC030), are no longer refused on a GPU backend. Their code was already the code of every device: the face kernels that turn the neighbour's velocity and gradients across a pair are device kernels, and the two host solves (the extended gas and matrix system, the coupled momentum system of a turned pair) read their rows from the device's buffers and write the solution back. Both run as hybrids, one download of the rows and one upload of the solution per outer iteration; ranks stay refused. `tools/check/gpu_niche_g9.py` checks the case checks on any machine and, with `--gpu`, compares five cases on the CPU and the GPU and times two larger ones. Gallery and recipe 444.
+- **Stiff chemistry on the GPU (GPU plan G7)**: the reactor kernel `chemistry_react` takes a pressure per cell and a forcing per cell, in the one kernel body of the CPU threads, so the reactors give the CPU's bits on the GPU also there. A stiff reactor of the all-speed form (`interaction = "laminar"`, `"pasr"`, `"edc"` with `density = "compressible"`) is no longer refused on a GPU (was CMP001), nor is balanced splitting (`splitting = "balanced"`, was CHM003). Flamelet tables keep their lookup on the host: in a turbulent table flame it is 8 % of the host copies, the species mixture assembly 61 %. Check `tools/check/chemistry_gpu.py` (`--gpu` on an NVIDIA machine); the example `chemistry_gpu` compares 8 rows bit for bit (interval, interval per cell, pressure per cell, forcing). Gallery and recipe 445.
+- **Moving meshes on the GPU (GPU plan G3)**: on a deforming mesh (pistons, engine motion bundles, the relief valve) the all-speed terms of the pressure correction, the total-energy source and the density refresh now take the device path of a mesh at rest on one rank: the rows and the upwind cell of the flux correction use the flux relative to the moving faces, formed on the device from the grid mass flux; the grid mass flux of each density refresh is a device product of the volume rates (uploaded once per step) and the face densities; the Mach test of the face densities takes the relative flux. Before, any moving mesh sent each pressure matrix, the fluxes and the velocity through the host. The CUDA and HIP backends load their kernel module once per run, so the flow device that a moving mesh builds again in every step no longer reads and JIT-compiles the PTX file (twice per step before). Results bit for bit the same on the CPU. `tools/check/gpu_sweep.py` has four moving-mesh rows and a 250k moving piston (`--only moving`). Gallery and recipe 446.
+- **Coupled radiation on the device (GPU plan G5).** With `[run] backend = "cuda"` or `"hip"` the Monte Carlo bundles of every radiation call of a flow now move on that GPU: the coupling keeps one device for its radiation mesh (the walk mesh uploaded once) and lends it to every call, for a grey gas, the grey gases of WSGG, the g points of FSCK and SLW tables, in conjugate cases and on the flow's own mesh. Before, a GPU run moved the bundles on the CPU threads beside the GPU flow. Scattering particles (the fog droplets of C9) now run on a device too: the transport kernel takes the scattering coefficient and the asymmetry factor, and the refusal is gone. New key `[radiation] device` (`auto`, the default: the GPU of the flow; `cpu`: the CPU threads beside a GPU flow; `cpu-device-path`: the data path of the GPU on the CPU threads, the check without a GPU); `result.json` gains `radiation.device` (name, launches, bundles, seconds, bytes up and down). The tallies are whole numbers of quanta, so a run gives the same bits wherever its bundles moved: seven cases (grey, WSGG, FSCK, the controlled honeycomb march, walls of the mesh, local WSGG with species, the scattering fog) agree bit for bit between the threads and the device data path. The bundles are still emitted on the host (4 to 15 % of a call in the CPU dry run). No GPU timing yet: `python3 tools/check/gpu_radiation.py` on a machine with an NVIDIA GPU (gallery and recipe 447). Cases on a CPU backend run bitwise as before; the PTX module must be rebuilt (`python3 gpu/ptx-kernels/build.py`).
+- **The multigrid full setup runs on the GPU in the kept-structure form
+  (D498 stage C).** On `--backend cuda` or `hip` the host finds the
+  structure of each level (strong connections, greedy aggregates or the
+  C/F split, symbolic patterns of P, R and R A P) and the device computes
+  its values with the refresh entries of stage B; a refresh that drifts
+  on a coarse level keeps the levels above it and rebuilds only the ones
+  below (partial rebuild), and restart files keep the partial rebuilds.
+  Hierarchies equal the host setup up to rounding; the CPU keeps the bits
+  of main. The GPU setup timer now waits for the queue, and the run
+  report and `flow.json` give the setup seconds per equation.
+  `FOEHNCRAFT_MULTIGRID_SETUP_ON_HOST=1` restores stage B setups. Check:
+  `python3 tools/check/gpu_multigrid_staged.py` (`--gpu` on an NVIDIA
+  GPU). Gallery 448, recipe 448, D498.
+- **The LES add-ons on the GPU (GPU plan G6)**: the parts of a scale-resolving run that went through the host every step are kernel entries now, one body for the CPU, NVIDIA and AMD. Hybrid RANS-LES: the shear-layer-adapted length Δ_SLA (vortex-tilting measure, F_KH) and the shielded blend of the σ model with the RANS eddy viscosity no longer download the velocity gradient and the eddy viscosity. Synthetic inflow (divergence-free and SEM): the sum over the eddies runs per inlet face on the device; the host sends the eddies and takes back the inlet faces instead of uploading the boundary velocity of the whole mesh. Wall model: exchange layer, time filter, wall law and the TSSC correction run per wall face, the velocity and the subgrid viscosity stay on the device; the thermal wall model gathers and scatters its wall faces by index (new `FlowDevice::scatter`). Cell fields copied per step (CPU dry run): wall model 50.5 to 29.6, heated wall model 119.8 to 60.3, DDES with Δ_SLA 72.8 to 42.2, shielded σ 112.4 to 42.2; results bit for bit the same on 13 runs. The wall model on several ranks, TSSC where two columns share a cell, the first update of a synthetic inflow and deforming meshes keep the host loop. `tools/check/gpu_sweep.py` has rows for these paths (`case@variant` rows are settings of a case), and `tools/check/gpu_before_after.py` runs the rows of the current checkout on both sides. Gallery and recipe 449.
+- **Compressible fog and wet steam (fog track C10, D499)**: `[fog]` runs in the all-speed form (`[energy] density = "compressible"`). Each cell's fog step takes its local pressure, the latent heat goes into the total energy, and a pure vapour (`names = ["H2O(L)", "H2O"]`) condenses towards the saturation temperature of its pressure. New keys `fog.growth` (`auto`, `mason`, `droplet-temperature`: the droplet temperature solved per droplet, Young/Gyarmathy conduction in pure steam, Stefan flow through a carrier gas) and `fog.non_isothermal` (Kantrowitz's correction of the classical rate, on by default in a pure vapour). The derived field `humidity` takes the local pressure and pure steam. New cases `fog_steam_nozzle_barschdorff` (the ITSM/Barschdorff arc nozzle at 783.9 mbar and 107.4 °C: first droplets 43 mm behind the throat against 45 mm measured, 36 K of subcooling, a condensation shock of 0.09 p0) and `fog_humid_air_nozzle`, both started from rest with a back-pressure ramp; the mesh script `examples/meshes/arc_nozzle.py`, the plot `tools.plot.fog_nozzles` and the check `tools/check/fog_compressible.py`. The all-speed form still refuses sprays and the fog handover to parcels (CMP001). Gallery and recipe 450.
+- **Sprays in a GPU run, first part (GPU plan G8)**: measured where a spray run goes through the host, then removed the copies that are not the spray's own. The parcel passes take velocity, its gradient and the turbulence variables only (not the whole host state of the flow, which was built twice per pass and once per step without a reader); the coupling lag and the closing step gather velocity, temperature and vapour fraction at the cells that hold sources; the momentum, species and turbulence rows of the spray are gathered and scattered at those cells (`gather_many`, `scatter_many` with the new kernel entries `pick_at` and `put_at`). 44 to 79 % fewer host copies per step (two-way jet 470 to 97 cell fields, KH-RT breakup 313 to 76, two-way heat 820 to 232, ECN Spray G 973 to 489, evaporating spray 2381 to 1053), results bit for bit the same on 15 spray and fog cases (CPU dry run). The run-time table and `timings.spray` in `flow.json` now show the time of the spray (gas for the parcels, parcel passes, sources and lag, closing step): 2 to 55 % of a CPU run. The GPU sweep has seven more spray models (two with many parcels per cell, where the parcel passes are 18 to 45 % of a CPU run) and two spray sizes and prints the host share of the parcel passes; `tools/check/gpu_before_after.py` measures the commit before with the sweep script of the current checkout. The parcels themselves (tracking, evaporation, breakup, collisions) still run on the CPU threads beside a GPU flow; one-way sprays are unchanged. Gallery and recipe 451.
+- **The work of a piston in the first law of a closed gas (low-Mach form, energy ledger).** A closed volume of the low-Mach variable density (`[energy] thermodynamic_pressure = "closed-volume"`) is heated by the pressure work V dp₀/dt alone; until now it sat inside the row `heat sources`, and the work of the piston did not show. In every time step the first-law summary now takes it apart, exactly for the discrete time scheme, as V dp₀/dt = d(p₀V)/dt + Σ_b W_b, where W_b = −((a₁ p₀ⁿ + a₂ p₀ⁿ⁻¹) δV_bⁿ⁺¹ + a₂ p₀ⁿ⁻¹ δV_bⁿ)/Δt is the work of p₀ on a moving boundary, worked out from the volumes its faces sweep (−p₀ Ḟ_b when p₀ is constant). The domain table of such a case becomes the first law of the internal energy U = H − p₀V plus the kinetic energy: E_source holds the heat sources less V dp₀/dt, E_work holds a row `work on the moving wall` per boundary, and dE/dt holds `enthalpy` and `pressure, −p₀ V`. It closes as the heat balance did. `flow.json`/`result.json` mark the table `internal_energy`, the ledger's thermal account carries the parts `of the heat sources: pressure work V dp₀/dt`, `of the pressure work: storage of p₀ V` and `work on the moving wall`, and the heat balance has the new block `compression`. The columns `E_source`, `E_work` and `dE_dt` of `balance.csv` change their meaning for these cases (before: the pressure work inside E_source and the enthalpy as content). Over the compression to a quarter of the volume, the L22 piston (`motion_piston_adiabatic.toml`) does 0.30022 J on the gas, against (p₂V₂ − p₁V₁)/(γ − 1) = 0.30033 J of the isentrope. The gas stores this as internal energy to 10⁻⁶, and the walls at rest do no work. A rigid closed box that is heated gets the same table without wall rows (Q = ΔU). One rank; on ranks, and for open domains on a deforming mesh (where the work of p₀ is in the enthalpy of the open boundaries), the summary stays as before. The all-speed form keeps its total-energy table. New test `piston_work_is_the_change_of_internal_energy`, one check command `python3 tools/check/piston_first_law.py`, picture `tools/plot/piston_first_law.py`. [Gallery 453](docs/gallery/moving-solids.md#piston-first-law), [recipe 453](docs/recipes/moving-solids.md#piston-first-law).
+- **Cavitation in liquid hydrogen, and all of Hord's ogive runs (step 36, CV3)**: a new case `two_fluid_cavitation_hord_ogive_hydrogen.toml` runs saturated parahydrogen at 21.33 K and 63.9 m/s past Hord's ogive (run 349B of NASA CR-2242). The wall temperatures under the cavity match the measurement: 20.84 and 20.84 K at the first two thermocouples against 20.84 and 20.74 K. The nitrogen runs 312B and 312C are added to `examples/studies/hord_ogive/compare.py` and to `tools/check/two_fluid_cavitation.py --cryogens`.
+- **Cavitation runs pass the onset of the sheet**: both ogive cases switch on a momentum relaxation of 0.85 just before the sheet forms (`[[schedule]]`). Before, the first steps of the sheet diverged in 312B, 312C, in hydrogen and on the mesh twice as fine. In the cavity the relaxation saves outer iterations.
+- **Diagnosed: nitrogen's thermal delay is about half of Hord's**: the liquid under the cavity sits at the saturation temperature of the cavity pressure, and the cells of the model mix the thin cooled layer at the cavity surface with the liquid around it. Turbulent heat diffusion is ruled out, and a mesh twice as fine changes the wall temperature by 0.01 to 0.04 K. The outlet pressure of these cases moves the closure of the cavity, not the inlet pressure. Gallery 454, recipe 454.
+- **Sprays in a GPU run, second part (GPU plan G8)**: the parcels of a spray with sphere drag and heat exchange (no evaporation, breakup, dispersion, wet solids or datum surfaces) are tracked by a single-source kernel (`parcel_track`: drag, gravity, heat, Courant and Reynolds sub-steps, the face walk, stick, escape, rebound and mirror boundaries, the exchange records of the two-way coupling) that runs as an entry of the flow device, where the gas velocity and its gradient are. A pass sends the packed parcels and takes their results; no gas field comes to the host for them, and a one-way spray step builds no host state. The kernel gives the bits of the host tracker (167,400 parcel tracks on hexahedral, tetrahedral and polyhedral cells; 15 spray and fog cases bit for bit as before); a parcel it cannot finish, and every spray it does not cover, takes the unchanged host tracker. Copies per step in the CPU dry run: two-way jet at 288k cells 109 to 73, one-way parcels in a duct 107 to 68; small two-way cases about as before. `timings.spray` and the run-time table count the parcel tracks by the kernel and on the flow device; the GPU sweep prints that share per spray model; `FOEHN_HOST_PARCELS=1` switches the kernel off for comparisons. Not run on a GPU yet. Gallery and recipe 455.
+- **Radiation bundles emitted on the device (GPU plan G5, second part).** A radiation launch on a device now sends the records of its emitters (40 bytes each) instead of the records of its bundles (184 bytes each), and the kernel emits every bundle itself before it moves it: the emission is one kernel body for the CPU threads and the device, the shapes the bundles start from go to the device once with the mesh. In the CPU dry run the host part of a call drops from 4 to 24 % to 0 to 6 % and the upload per call from 2 to 42 MB to 0 to 4 MB; a run gives the same bits as before, on the threads and on a device. `FOEHN_HOST_EMISSION=1` emits on the host as before (the reference of a timing), and `tools/check/gpu_radiation.py` runs every case that way too (`--no-host-emission` leaves it out). `result.json` → `radiation.device.bytes_up` counts the emitter records. The PTX module must be rebuilt (`python3 gpu/ptx-kernels/build.py`). No GPU timing yet (gallery and recipe 457).
+- **Sugar batch bed case fixed** (`porous_sugar_batch_bed`): the air now enters and leaves through the faces of the layer. The plenum and freeboard of free air next to the bed had false cell velocities of 24 to 34 m/s (at 0.3 m/s) from the jump of the resistance across one face, chaotic from step to step; the drying curve is unchanged.
+- **Moist beds book their water in the mass ledger**: the vapour a moist porous matrix gives the gas is the `bed moisture` source of the mass account; before, a drying batch showed it as mass imbalance (BAL002).
+- **Honeycomb store case settles its flow** (`porous_storage_charge`): the flow runs with steps of 0.5 s until it has settled, then the temperatures march with steps of 30 s (`[energy.frozen_flow]`); the plenum swirl no longer wanders from step to step, the thermocline is the same within 0.1 K and the run is faster.
+- **Sprays in a GPU run: turbulent dispersion in the parcel kernel (GPU plan G8, stage 2)**: the tracking kernel of the parcels (`parcel_track`, 455) now covers the eddy-lifetime dispersion (D243, D330). A parcel enters its eddies on the flow device from k and ω or ε of its cell, read where the turbulence model keeps them; the standard normal numbers of the eddies come packed with the parcel, drawn by the host with the keys of the host tracker, so no random number, logarithm or cosine is formed on the device and every bit of a run stays. A parcel that enters more eddies than it has numbers for runs once more with four times as many, as with the exchange records. 167,400 parcel tracks with dispersion (1.9 million eddies, eddies of all lifetimes, planar and in space) agree with the host tracker in every bit; 15 spray and fog cases bit for bit as before. `spray_dispersion`: all parcel tracks on the flow device (none before); copies per step in the CPU dry run 87.5 to 78.8 at 4500 cells and 87.3 to 62.9 at 162k cells. The GPU sweep has the dispersion case as a model row and a 162k size row; its before/after chart draws bars from zero when the values lie within one decade. Sprays with evaporation, breakup, distortion drag, wet solids or datum surfaces keep the host tracker. Not run on a GPU yet. Gallery and recipe 460.
+- **Sprays in a GPU run: evaporating drops in the parcel kernel (GPU plan G8, stage 3)**: the tracking kernel of the parcels (`parcel_track`, 455, 460) now covers drops that evaporate or take up vapour: the d² law of a sub-step (Ranz-Marshall or Abramzon-Sirignano), Raoult's law at the surface with the vapour pressure of water or a library liquid, the gas properties of the film by the 1/3 rule (one source for host and kernel), the sub-step limits of the drop and the vapour in the exchange records. The kernel reads the vapour fraction and the temperature where the species and energy equations keep them. A parcel that needs more exchange records or eddies than a launch gave room for now stops at the start of that sub-step and goes on from there in the next round, instead of starting again: no work twice, less room per parcel. With every parcel tracked on the device the saturation limiter takes only temperature, vapour and face fluxes to the host. 191,123 tracks of evaporating drops agree with the host tracker in every bit, also in rounds with room for two records; 15 spray and fog cases bit for bit as before. `spray_evaporation`, `spray_condensation`, `spray_heptane_evaporation` and `spray_chamber_ecn`: all parcel tracks on the flow device (none before). Copies per step in the CPU dry run: 1147 to 1063 at 162k cells (spray module 122 to 54); on the small cases with as many parcels as cells they rise (heptane case at 2000 cells 373 to 515). The GPU sweep has a heptane model row and a 162k evaporation size row. The Peng-Robinson surface, breakup, distortion drag, wet solids and datum surfaces keep the host tracker. Not run on a GPU yet. Gallery and recipe 461.
+- **Colab notebook for coupled radiation.** `tools/notebooks/radiation_coupled_colab.ipynb` runs the GPU check of coupled radiation (`tools/check/gpu_radiation.py`) on a Google Colab GPU and downloads its tables and logs (recipe 447).
+- **GPU chemistry check (G7)**: `tools/check/chemistry_gpu.py --gpu` judges fields dominated by rounding in the all-speed cases (heat release at equilibrium, chemical time) against the difference of two CPU runs, and compares the supersonic combustor at 11 iterations. Gallery 445 has the first GPU run (Quadro RTX 4000: 8 of 8 rows bitwise, flames within 5e-10 of the CPU).
+- **The host loops of the heat pipe on the device (D498 stage D).** The
+  sink of the wicks and the comparison of the coupled solver's matrices
+  with those of their multigrid hierarchies run as kernels, the interfaces
+  between regions and the phase change copy only their own cells and
+  faces, the loops left on the host use all threads, and the nearest wick
+  surface is found by a k-d tree. The laptop heat pipe copies 67 instead
+  of 151 MB per iteration, and 20 iterations take 41 instead of 60 s on 4
+  CPU threads (15 s of it the search at the start); results bit for bit
+  the same. Check:
+  `python3 tools/check/gpu_heat_pipe_loops.py` (`--gpu` on an NVIDIA GPU).
+  Gallery 464, recipe 464, D498.
+- **G3 on an RTX 2080 (same card before and after)**: the relief valve runs 1.14x to 1.59x faster than the CPU (copies 4654.7 to 2253.7 cell fields per step), the 250k moving all-speed piston 4.40x to 4.59x; the three pistons and bundles of a few hundred cells stay slower than on the CPU (0.14x to 0.61x). All 10 steps pass, both sweeps 20 of 20. Gallery 446.
+- **`gpu_before_after.py` no longer shows the tables of an earlier run**: when a sweep had a failed row, its table was not copied and the copies lines and the chart came from the run before. The script now removes its earlier tables and chart at the start and takes each sweep's table whenever that sweep wrote one, also with a failed row.
+- **Sprays in a GPU run are fast again: the host tracks the parcels**: the parcel kernel of GPU plan G8 (455, 460, 461) is slower than the host tracker on the GPU measured (RTX 2080: runs with evaporating drops up to 18 times as long, two-way and dispersed sprays of a few thousand cells up to 1.5 times). The host tracker is the default again on every backend; `[spray] tracker = "kernel"` selects the kernel, with the same numbers bit for bit. `FOEHN_HOST_PARCELS` is gone. The GPU sweep has a kernel row, and judges `spray_evaporation` and `spray_chamber_ecn` against their one-bit CPU noise (their CPU-GPU differences were the same before G8).
+- **`gpu_before_after.py` runs again on commits before `[spray] tracker`**: the GPU sweep's parcel-kernel row is left out for a build that does not know the key, instead of failing the "before" sweep.
+- **Bills of materials with every release.** `tools/sbom.sh` writes a
+  CycloneDX 1.6 file for each program and release target; Executables
+  attaches them to the release and lists them in `SHA256SUMS.txt`.
+- **Known vulnerabilities stop a release.** `tools/vulncheck.sh` checks the
+  lock file against the RustSec advisories, in CI on every push and pull
+  request, once a day, and before each release.
+- **Updated dependencies:** `serde_json` 1.0.157 (RUSTSEC-2026-0649, -0650,
+  -0659: deeply nested JSON could end the MCP server) and, in the Python
+  package, `pyo3` 0.29 (RUSTSEC-2026-0176, -0177).
+- **Volume of fluid: periodic pairs (L3)**: `[vof]` cases take `type = "periodic"` sides. The interface, its normal and its curvature go through the pair, so a drop or a plume crosses it unchanged. A Rayleigh-Taylor wave across a pair grows at the viscous rate of Chandrasekhar to 0.5 %. A pair driven by a `mass_flow` is refused; use `pressure_gradient`. New case `vof_rayleigh_taylor.toml`. Gallery 470, recipe 470.
+- **Volume of fluid: restart**: a `[vof]` run continues from its restart file bit for bit, with BDF1, BDF2 and a phase change, and `vof.csv` keeps its volume account. A file that does not fit is refused with VOF004.
+- **One check command for the volume of fluid**: `python3 tools/check/vof.py` runs the tests, two restarts and the gallery case with one PASS or FAIL line each.
+- **Liquids as particles, without a mesh.** Smoothed particle hydrodynamics in 2D and 3D on the CPU: `sph.run` runs a liquid with a free surface against walls that stand, slide or turn and reports their force and torque, `sph.fill` builds the particles at the start; particle files for MurmelCraft and ParaView (step 40 stage S1, gallery and recipe 471).
+- **Gravity and the volume of fluid on several ranks (L3, LM2)**: `[gravity]` and `[vof]` cases run with `--ranks N` or MPI, also with surface tension, a phase change, periodic pairs and restarts. Every output file is byte for byte that of one rank. Refused on ranks as before: the two-fluid model, sprays, and gravity in a closed volume of a variable density. New case `vof_dam_break_3d.toml`. Gallery 472, recipe 472.
+- **G6 on an RTX 2080 (same card before and after)**: the wall-modelled LES channel runs 1.57x to 4.43x faster than the CPU (copies 50.5 to 29.6 cell fields per step), heated 1.53x to 4.29x, DDES with the shear-layer length 8.91x to 10.82x, the shielded σ blend 6.75x to 10.86x; the synthetic inflow shows no gain on its small box (4.70x to 4.86x). All 16 steps pass, both sweeps 38 of 38. Open: the heated wall model books 46.6 % of its GPU run as copy time. Gallery 449.
+- **The heat pipe host loops on an RTX 2080 (same card before and after)**: the laptop heat pipe takes 2112 to 1633 ns per cell and iteration to convergence, the whole run 133 to 95 s with the same 405 iterations and thermal resistance; over 60 iterations 2509 to 2015 ns with files bit for bit the same. All 18 steps pass. The target of 1300 ns is not met. Gallery 464.
+- **Sprays on a GPU: the confirming run** (RTX 2080): with the host tracker as the default the spray sweep passes all 52 steps and takes the time of the runs before GPU plan G8 or less (evaporation 119,400 ns per cell and step, 1,479,071 with the parcel kernel). Gallery 461.
+- **Two-fluid runs no longer stop with "CG breakdown".** With the kept multigrid structure (`[solver] multigrid_refresh = "values"`, the default since D498) a pressure solve could break down where water takes the place of air within a few steps. The solve is now repeated with a full multigrid setup. Runs that did not break down give the same bits as before.
+- **Liquids as particles on a GPU.** `[run] backend = "cuda"` or `"hip"` runs `sph.run` with all particles in the GPU memory, from the cells to the wall loads; one kernel source for the CPU, NVIDIA and AMD, checked on CPU threads against the CPU solver. `tools/check/sph_gpu.py` and a Colab notebook compare a GPU with the CPU and print the speeds (step 40 stage S2).
+- **Fixed: velocity jumps of two-fluid runs at an open boundary**. Where water at an open top fell back and air followed it, the air speed could rise a hundredfold within one time step; an adaptive run then crawled and a run with a fixed step could hang.
+- **The volume of fluid on deforming meshes (L3)**: `[vof]` works with `[mesh_motion]`: pistons, wave makers, shaken tanks, also with a phase change, on ranks and from a restart file. The volume of each phase stays to round-off. A solitary wave from a piston has the height and the speed of the theory within 2.5 % and 1 %. The mass check of a two-fluid run is now its volume balance, so a run where water enters and air leaves no longer fails it, and BC017 no longer warns for flows that gravity or a moving mesh drives. New case `vof_wave_maker.toml`. Gallery 479, recipe 479.
+- **Turbulence in two-fluid flows (L3, LM6)**: `[vof]` works with k-ω SST, k-ε and realizable k-ε. Both fluids share one k and one ω (or ε), with the density and the viscosity of the mixture. The damping of Egorov et al. (2004) at the interface is on by default (`[vof] interface_damping = 10`): the gas over a liquid layer then flows as over a wall (1.1 % from the plain channel, 8.9 % without it). Works on deforming meshes, on ranks, with a phase change and from a restart file. New case `vof_hydraulic_jump.toml`. Gallery 480, recipe 480.
+- **Fixed: turbulent runs on several ranks** no longer stop when one rank has no wall face.
+- **Fixed: a two-fluid run with an inflow into fluid at rest** no longer loses a little water in its first step.
+- **Contact angles in the volume of fluid (L3)**: `[vof.contact_angle]` gives a wall the static angle of the interface with surface tension. Drops on a wall take the height and width of the circular cap within 2.3 % from 60° to 135°, bit for bit the same on several ranks. New cases `vof_drop_spread.toml` and `vof_drop_rebound.toml`: a water drop spreads on a wall it wets and jumps off a wall that repels it. Gallery 481, recipe 481.
+- **Immersed bodies in the volume of fluid (L3, L13)**: `[vof]` works with `[immersed] method = "cut"`: a body given by its shape or an STL file stands in the water without a mesh around it and has its own force. A cylinder under still water feels the weight of the displaced water within 0.35 %. Penalised bodies stay refused. New case `vof_cylinder_impact.toml`. Gallery 482, recipe 482.
+- **Fixed: the wall pressure of two-fluid cases** now includes the weight of the fluid between the cell centre and the wall. Forces and wall pressures on floors and bodies under water missed half a cell of depth before; the flow itself does not change.
+- **Passive scalars in the volume of fluid (L3)**: `[scalars.<name>]` works with `[vof]`. A scalar moves with the mass of the mixture; `[vof.scalar_diffusivity]` gives it one diffusivity per phase, and with 0 in one phase it stays in the other (a dye in water). New case `vof_dye.toml`. Gallery 483, recipe 483.
+- **Stirred two-fluid flows (L3)**: `[vof]` works with rotating frames (`[[mrf]]`) and with sliding meshes by imprinting (`[[sliding]]` with `rotor_interface` and `stator_interface`), also on several ranks. The volume of each fluid stays while the faces of the interface are made anew. Conformal stepping stays refused. New study `examples/studies/three_mixer/oil_water.toml`: oil and water in a vessel with three stirrers. Gallery 484, recipe 484.
+- **Volume of fluid in the GPU sweep**: `tools/check/gpu_sweep.py` runs nine VOF models (dam break, periodic pair, contact angle, k-omega SST, moving mesh, cut body, dye, sliding mesh, film boiling) and a dam break with 356k cells on the CPU and the GPU and compares fields, speed and copies: `python3 tools/check/gpu_sweep.py --only vof`.
+- **Nightly test runs fixed**: the nightly and full CI tier compile the test programs with the `ci` profile, as pull requests do. In the `release` profile the test programs of the flow solver needed up to 10 GB of memory each to compile, and GitHub lost its 16 GB Ubuntu runners in the December nightlies. The nightly case jobs still build and run the shipped `release` program. Recipe 5.
+- **CI jobs that never got a machine start again by themselves**: when GitHub has no free macOS runner, a new workflow runs those jobs again, at most five times, and only when no other job of the run failed. Recipe 5.
+- **HDF5 library updated for a security hole:** `hdf5-metno` 0.15.5 (RUSTSEC-2026-0719: a prepared HDF5 file with an unusual enum type could overwrite memory when it was read).
+- **Liquids as particles, first run on a GPU.** On a Tesla T4 `sph.run` gives the flow of the CPU solver at 25 million particle steps per second (348,480 particles); the table is in gallery 471.
+- **Liquids as particles: right friction at walls.** The viscous force now comes from corrected velocity gradients (`[sph] viscous = "stress"`, default with no-slip walls), on the CPU and the GPU: the torque of rotating cylinders is right within 2 % (before: up to 6 % low) and the velocity within 0.001 m/s. The default kernel in 2D is a little wider (h = 1.45 Δx), and water above an edge no longer hangs on the wall under strong tension.
+- **Volume of fluid on a wedge: no false swirl.** On wedge and symmetry planes the solver took the fluid of the face by the sign of a flux that is only round-off, so a water cell could get the viscosity of air on one side. A drop then began to turn around the axis, and results depended on the last bit of the input. Faces that no fluid can cross now take the fluid of their cell. Results of VOF cases with wedge or symmetry planes can change: the bouncing drop of the gallery leaves the wall at the same time but has another shape in flight.
+- **Volume of fluid measured on a GPU:** 2.2 to 5.9 times the CPU on an RTX 2080 from 7,000 cells on, for nine models with every feature (gallery 490).
+- **Liquids as particles: restart.** `sph.run` writes `restart.sph` (at the end and every `[output] restart_every` seconds) and goes on from it with `restart`: the continued run has the bits of one that never stopped, on the CPU and with the GPU kernels. A file of another case is refused (SPH006).
+- **Two-fluid model on a wedge: no false swirl.** As in the volume of fluid, the sign of a round-off flux chose the phase fractions on wedge planes, symmetry planes and walls. Bubbles in a pipe got a velocity around the axis of up to 9 mm/s. These faces now take the fractions of their cell. Two runs one bit apart now agree to 1e-11 after 40 steps in all five two-fluid cases of the GPU sweep, so the sweep holds them to its normal limit again (gallery 492).
+- **Host work of a time step on all threads.** The energy balance of a transient run and the forces of gravity and surface tension of a VOF run were computed on one thread while the GPU waited. On meshes with more than about 65,000 faces they now use all threads (42 % less time on four), with the same bits for any number of threads. A VOF step also copies 15 to 28 % less between CPU and GPU. Results are bit for bit the same in 20 cases; on an RTX 2080 a dam break of 356,400 cells takes 17 % less time per step. All 50 steps of the GPU sweep for VOF, two-fluid, cavitation and boiling passed (gallery 493).
+- **Coupled radiation measured on a GPU.** On an RTX 2080 nine meshes give the
+  same bits as the bundles on the CPU threads; the radiation calls are 2.6 to
+  3.3x faster on 256 000 cells and mostly slower below 10 000 cells, where
+  `[radiation] device = "cpu"` is the better choice.
+- **GPU chemistry check (G7)**: the supersonic hydrogen combustor is compared after 1 iteration; later iterations of CPU and GPU part through the loose linear solves of the coupled flow, without chemistry too.
+- **Liquids as particles: fine particles where they are needed.** `[[refine]]` gives a wall or a shape its own spacing, down to an eighth of the coarsest; the zone moves with its wall, particles split and merge on the way in and out, and mass and momentum stay exact. In a drum with three bars the torque comes within 7 % of the run with fine particles everywhere, with a fifth of the particles. On the CPU and with the GPU kernels, also from a restart file. New case `drum_with_fine_bars.toml`. Gallery 497, recipe 497.
+- **Wall-modelled LES: a cheaper solve for the friction velocity**: the wall model takes one integral per Newton step and stops at the converged root, 6 integrals per wall face instead of 10.5 on average and 6 instead of 42 for the slowest in the channel at Re_τ 1000 (never more than 13 for h⁺ from 10⁻³ to 10⁶). The channel runs in 6.4 s instead of 9.1 s per 10 steps on four CPU cores; on an RTX 2080 the old solve took 44 to 49 % of the run. u_τ changes by at most 1e-12, so runs with `[les.wall_model]` are no longer bit for bit those of an earlier version; Re_τ 1015 before and 1013 after (Dean: 1016). The GPU sweep gets a wall-modelled channel of 262k cells. Gallery 479f, 449.
+- **Liquids as particles inside a finite-volume flow.** `[sph]` in a volume-of-fluid case makes all of the liquid, or that of a box, particles: they push the air and feel its pressure, and liquid crosses the sides of the box both ways and keeps its volume. A drop that falls into a pool, with the splash as particles and the calm water and the air on the mesh; the period of sloshing water within 2.2 % of the exact one. On the CPU, on one rank, without restart. New cases `sph_drop_into_pool.toml` and `sph_sloshing.toml`. Gallery 499b, recipe 499b.
+- **Liquids as particles: gears and other fast walls.** `walls = "wall-function"` takes the stress of the law of the wall where the boundary layer is thinner than a particle, `turbulence = "sigma"` adds the small eddies, and a wall comes up to its speed over `ramp`. Smooth round walls no longer brake a liquid that slides along them, containers full of liquid keep their mean pressure, and `sph.csv` has the mean loads between its rows. A gear runs through two turns in an oil bath, but its torque is only a quarter to a third of the fit of measured ones: the oil leaves the teeth. `tools/mesh/spur_gear_stl.py` writes spur gears. New case `gear_in_oil.toml`. Gallery 499a, recipe 499a.
+Nothing yet.
 
 ---
 

@@ -1,1 +1,0 @@
-- **GPU chemistry check (G7)**: the supersonic hydrogen combustor is compared after 1 iteration; later iterations of CPU and GPU part through the loose linear solves of the coupled flow, without chemistry too.
