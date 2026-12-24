@@ -120,7 +120,7 @@ within 0.5 %, with 7 900 instead of 23 600 particles (0.2 s after the start).
 <a id="sph-gear"></a>
 ## 499a. A gear churns in an oil bath
 
-<img src="../figures/gallery/sph_gear_in_oil.png" alt="Three cuts through the middle of a gear that turns in a box with oil. After 30 ms the teeth drag a fast layer of oil along and up the side. After 72 and 126 ms the oil has left the teeth: an empty groove lies between the teeth and the oil. Below, the torque over two turns: 0.5 N m while the gear speeds up, then between 0.05 and 0.25, below the line of the fit at 0.28" width="1125" height="720">
+<img src="../figures/gallery/sph_gear_in_oil.png" alt="Three cuts through the middle of a gear that turns in a box with oil. After 30 ms the teeth drag a fast layer of oil along and up the side. After 72 and 126 ms the oil has left the teeth: an empty groove lies between the teeth and the oil. Below, the torque over two turns: 0.5 N m while the gear speeds up, then between 0.05 and 0.25, below the line of the fit at 0.41" width="1125" height="720">
 
 A spur gear (module 3 mm, 53 teeth, 24 mm wide) turns at 1000 rpm, a third
 of its height in oil of 45 mm²/s. The particles are 2 mm large at the gear
