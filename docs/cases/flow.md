@@ -530,7 +530,7 @@ temperatures of their own (D271, PM2). The keys are on the [key page](flow-keys.
 | `flow/vof_dye.toml` | generated hex 2D, 200 × 75 cells | a column of dyed water collapses into clear water; the dye stays in the water | [gallery 483](../gallery/multiphase.md#vof-dye), [recipe 483](../recipes/multiphase.md#vof-scalars) |
 | `flow/les_vof_rayleigh_taylor.toml` | generated hex 3D, 32 × 32 × 64 cells, periodic to the sides | large-eddy simulation of two fluids that mix: a heavy fluid on a light one, density ratio 3, twelve waves, 5 s; 64 × 64 × 128 cells give the reference | [gallery 507](../gallery/les.md#les-vof), [recipe 507](../recipes/les.md#les-vof) |
 | `flow/les_vof_dam_break_obstacle.toml` | generated hex 3D, 95 775 cells around a box | large-eddy simulation of a dam break onto a box in a tank of 3.22 m (Kleefsman et al. 2005): pressures on the box and water heights against the measured curves in `les_vof_dam_break_obstacle.csv` | [gallery 507](../gallery/les.md#les-vof), [recipe 507](../recipes/les.md#les-vof) |
-| `flow/les_vof_plunging_jet.toml` | generated hex 3D, 127 680 cells | large-eddy simulation of a water jet of 40 mm that plunges into a pool at 12.5° with 4 m/s (Deshpande et al. 2012); the jet enters through a part of a side | [gallery 507](../gallery/les.md#les-vof), [recipe 507](../recipes/les.md#les-vof) |
+| `flow/les_vof_plunging_jet.toml` | generated hex 3D, 167 808 cells | large-eddy simulation of a water jet of 40 mm that plunges into a pool at 12.5° with 4 m/s (Deshpande et al. 2012); the jet enters through a part of a side | [gallery 507](../gallery/les.md#les-vof), [recipe 507](../recipes/les.md#les-vof) |
 
 ## Two fluids (two-fluid model)
 

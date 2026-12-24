@@ -10,8 +10,8 @@
 # The jet enters through a part of the side x = 0: `[vof.inflow]` and the
 # velocity are expressions of the place, the rest of the side is at rest.
 # Its axis starts 45 mm above the pool and meets it at x = 0.2 m. The pool is
-# 0.2 m deep, 0.4 m wide and 2 m long, closed below and at its sides; the
-# top is open. 8 mm cells, five over the diameter, where the jet meets the
+# 0.35 m deep, 0.4 m wide and 2 m long, closed below and at its sides; the
+# top is open. (In a pool of 0.2 m the first plunge reached the floor.) 8 mm cells, five over the diameter, where the jet meets the
 # pool. The wave gauges give the passing of the cavities.
 
 case_format = "0.7"
@@ -19,10 +19,10 @@ case_format = "0.7"
 [mesh.generate]
 type = "hex"
 dimension = 3
-lower = [0.0, -0.2, -0.2]
+lower = [0.0, -0.2, -0.35]
 upper = [2.0, 0.2, 0.16]
-cells = [114, 32, 35]
-segments = { x = [ { to = 0.8, cells = 100 }, { to = 2.0, cells = 14, ratio = 14.0 } ], y = [ { to = -0.08, cells = 6, ratio = 0.17 }, { to = 0.08, cells = 20 }, { to = 0.2, cells = 6, ratio = 6.0 } ], z = [ { to = -0.1, cells = 5, ratio = 0.17 }, { to = 0.1, cells = 25 }, { to = 0.16, cells = 5, ratio = 2.0 } ] }
+cells = [114, 32, 46]
+segments = { x = [ { to = 0.8, cells = 100 }, { to = 2.0, cells = 14, ratio = 14.0 } ], y = [ { to = -0.08, cells = 6, ratio = 0.17 }, { to = 0.08, cells = 20 }, { to = 0.2, cells = 6, ratio = 6.0 } ], z = [ { to = -0.164, cells = 8, ratio = 0.17 }, { to = 0.1, cells = 33 }, { to = 0.16, cells = 5, ratio = 2.0 } ] }
 
 [fluid]
 density = 1.2
@@ -100,7 +100,7 @@ central_blending = 0.9
 [time]
 scheme = "bdf2"
 time_step = 2.0e-4
-end_time = 1.0
+end_time = 0.9
 adaptive = true
 max_cfl = 0.4
 max_time_step = 1.0e-3

@@ -408,7 +408,7 @@ ARGS = {
     F + "vof_drop_rebound.toml": ["--set", "time.steps=100"],
     F + "vof_cylinder_impact.toml": ["--set", "time.steps=100"],
     F + "vof_dye.toml": ["--set", "time.steps=100"],
-    # LES of two fluids (step 38, LM3): 5 s, 3 s and 1 s in the gallery, the first steps here
+    # LES of two fluids (step 38, LM3): 5 s, 3 s and 0.9 s in the gallery, the first steps here
     F + "les_vof_rayleigh_taylor.toml": ["--set", "time.steps=40"],
     F + "les_vof_dam_break_obstacle.toml": ["--set", "time.end_time=0.03"],
     F + "les_vof_plunging_jet.toml": ["--set", "time.end_time=0.004"],

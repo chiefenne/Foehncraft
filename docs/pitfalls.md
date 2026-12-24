@@ -2437,3 +2437,14 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   whose input differs in one bit: if these differ as much, the GPU is not
   the cause, but the sensitivity may still be a fault. The two-fluid model
   had the same fault, and its cases had been called chaotic for days.
+- **A dam break on a coarse mesh gains more kinetic energy than gravity
+  gives.** With 17 cells over the height of the water the surplus is 6 to
+  11 % in the first 0.15 s and then stays, with every time scheme, with and
+  without a subgrid model. Judge a balance of energy against a finer mesh,
+  not against 100 %.
+- **Compare a measured pressure peak with the same mean in time.** The peak
+  of the impact on a box lasts some milliseconds. As raw values the run was
+  14 % low, as means over 0.02 s 3 % low.
+- **Averaging two-fluid fields over a file with several blocks:** the points
+  of each block count from 0. Without the offsets of the blocks the cells get
+  wrong corners and no error is raised.

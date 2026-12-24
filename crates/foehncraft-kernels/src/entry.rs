@@ -2009,7 +2009,7 @@ impl Entry for SgsAlphaUpdate {
                 e += 1;
             }
             let v = a.alpha.read(c) - a.dt * s / a.m.volume.read(c);
-            *a.out.out().add(c) = v.max(0.0).min(1.0);
+            *a.out.out().add(c) = v.clamp(0.0, 1.0);
         }
     }
 }

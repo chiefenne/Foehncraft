@@ -782,7 +782,7 @@ helps.**
 model = "k-equation"              # or sigma, wale, vreman, amd, none
 
 [les.interface]
-volume_fraction_flux = "bimodal"  # none (default) | scale-similarity | bimodal
+volume_fraction_flux = "scale-similarity"  # none (default) | scale-similarity | bimodal
 central_blending = 0.5            # upwind share where the density jumps
 
 [vof]

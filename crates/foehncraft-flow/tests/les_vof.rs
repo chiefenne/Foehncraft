@@ -270,7 +270,7 @@ fn the_ledger_and_the_limitations_tell_the_interface() {
         let c = FlowCase::from_toml(&box_of_two(les, WAVE, 0.05, TIME), &std::env::temp_dir());
         foehncraft_flow::limitations::before_run(&c.unwrap())
             .into_iter()
-            .find(|l| l.code.to_string() == "LIM012")
+            .find(|l| l.code == "LIM012")
             .unwrap()
             .message
     };

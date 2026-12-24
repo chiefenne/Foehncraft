@@ -8,9 +8,10 @@
 # 1 m/s^2. The waves have 3 to 6 periods in the box and together 8 mm of
 # root mean square height. The surface tension stops waves below 0.1 m, so
 # that a mesh of 64 x 64 x 128 cells resolves the interface: that run without
-# a subgrid model is the reference for the coarse ones (gallery).
+# a subgrid model is the reference for this one (gallery).
 #
 #   foehn flow examples/cases/flow/les_vof_rayleigh_taylor.toml --out output/rt_fine \
+#       --set les.model=none --set les.interface.volume_fraction_flux=none \
 #       --set 'mesh.generate.cells=[64,64,128]' --set time.time_step=5e-3 \
 #       --set time.steps=1000
 
@@ -27,6 +28,12 @@ viscosity = 3e-4
 
 [gravity]
 vector = [0.0, 0.0, -1.0]
+
+[les]
+model = "k-equation"
+
+[les.interface]
+volume_fraction_flux = "scale-similarity"
 
 [vof]
 scheme = "thinc"

@@ -255,7 +255,7 @@ def jet(out, run):
     t = table(os.path.join(run, "vof.csv"))
     fig, ax = plt.subplots(figsize=(13.0, 4.6), constrained_layout=True)
     for i, n in enumerate(n for n in t if n.endswith("_height")):
-        ax.plot(t["time"], t[n] - 0.2, color=COLOURS[i % 6], lw=1.2, label=f"x = 0.{n[1:3]} m")
+        ax.plot(t["time"], t[n] - 0.35, color=COLOURS[i % 6], lw=1.2, label=f"x = 0.{n[1:3]} m")
     ax.set_xlabel("time (s)")
     ax.set_ylabel("water on the wire over the still pool (m)")
     ax.grid(alpha=0.3)
