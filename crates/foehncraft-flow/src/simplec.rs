@@ -5329,7 +5329,7 @@ impl Flow {
     pub(crate) fn buoyancy_step(&mut self) -> Option<f64> {
         let l = self.pseudo_length();
         let speed = self.buoyancy.as_ref()?.speed(l);
-        (speed > 0.0 && speed.is_finite()).then(|| self.settings.pseudo_time.factor * l / speed)
+        (speed > 0.0 && speed.is_finite()).then_some(self.settings.pseudo_time.factor * l / speed)
     }
 
     /// The drag of the solid of a melting fluid (step 41, stage C2) from the

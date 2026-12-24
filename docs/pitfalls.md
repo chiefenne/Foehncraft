@@ -54,6 +54,8 @@ instead.
 - [CI caches and case sets](#ci-caches-case-sets)
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
 - [Cavitation runs: the sheet onset and the cavity pressure](#cavitation-runs)
+- [A GPU entry with one thread for a block of particles](#gpu-serial-threads)
+- [A new stable Rust can fail every branch at once](#new-stable-lints)
 - [Melting: the front cell](#melting-front-cell)
 
 <a id="steady-runs"></a>
@@ -2480,6 +2482,38 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   whose input differs in one bit: if these differ as much, the GPU is not
   the cause, but the sensitivity may still be a fault. The two-fluid model
   had the same fault, and its cases had been called chaotic for days.
+
+<a id="gpu-serial-threads"></a>
+## A GPU entry with one thread for a block of particles
+
+The reductions of the particle solver use one thread for a block of 64 or
+256 particles. That is cheap for a few loads and additions for each
+particle, and dear for real work: a thread of a GPU alone is many times
+slower than a CPU core. The loads on the walls ran the whole pair sum of
+every particle of its block in one thread. As long as they were read only
+for a monitor row nobody noticed; sampled every fourth step (#499) they
+cost 4 to 6 ms a step at every size, and the solver on the GPU was 1.7 to
+6 times as slow (Tesla T4 and RTX 2080), with the same results. The CPU
+code was as fast as before, so no test showed it.
+
+- Per particle work that walks a list belongs into an entry with one thread
+  for each particle; blocks only add up.
+- A change to what runs in every step of a solver with a GPU path needs a
+  run of its check command on a GPU, and the speeds compared with the
+  table in the gallery: the results alone say nothing.
+
+<a id="new-stable-lints"></a>
+## A new stable Rust can fail every branch at once
+
+The gate runs `stable` with `-D warnings`. On 2026-12-24 Rust 1.101 changed
+what clippy reports and every pull request, and `main`, turned red with no
+change of the sources.
+
+- Look at whether the lines named are your own before you touch a branch.
+- Fix it once, in a small pull request of its own, after `rustup update
+  stable`; the other branches then take `main` and run again.
+- `then_some` evaluates its value in both cases: check that each one the
+  lint asks for cannot panic (floating point only here).
 
 <a id="melting-front-cell"></a>
 ## Melting: the front cell
