@@ -573,6 +573,11 @@ pub struct MaterialSection {
     /// where it radiates (R1b, `[radiation]`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub absorption_coefficient: Option<f64>,
+    /// The change between solid and liquid (step 41, C1): the melting
+    /// temperature or range, the latent heat and the properties of the
+    /// solid. The other keys are then those of the liquid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub melting: Option<crate::melting::MeltingSection>,
 }
 
 /// `[materials]` of a case: the case's own materials by name and the user
@@ -1087,6 +1092,7 @@ fn lookup_layer(name: &str, lib: &CaseMaterials) -> Result<(MaterialSection, usi
         out.conductivity = m.conductivity.or(out.conductivity);
         out.emissivity = m.emissivity.or(out.emissivity);
         out.absorption_coefficient = m.absorption_coefficient.or(out.absorption_coefficient);
+        out.melting = m.melting.or(out.melting);
     }
     out.base = None;
     let (layer, label) = found.unwrap_or((0, String::new()));

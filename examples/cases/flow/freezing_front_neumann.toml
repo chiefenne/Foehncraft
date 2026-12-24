@@ -1,0 +1,96 @@
+# A freezing front with an exact solution: Neumann's problem, melting and
+# solidification stage C1 (step 41).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/freezing_front_neumann.toml
+#
+# Water at rest at 5 °C fills x > 0. At t = 0 the wall x = 0 goes to -10 °C
+# and an ice layer grows from it. Neumann's solution (Carslaw & Jaeger 1959,
+# §11.2, there for constant properties of each phase and one density): the
+# front is at X = 2 λ √(α_s t), both phases follow erf profiles, and λ is the
+# root of
+#
+#   e^(-λ²)/erf(λ) - (k_l/k_s) √(α_s/α_l) (T_0 - T_m)/(T_m - T_w)
+#     e^(-λ² α_s/α_l)/erfc(λ √(α_s/α_l)) = λ L √π/(c_s (T_m - T_w)).
+#
+# After an hour the ice is LAYER mm thick. `[energy] exact` is that
+# solution; melting.csv has the volume of ice (divided by the cross-section
+# the front) in every step, heat.csv the heat stored. The fixed mesh resolves
+# the front to one cell: the front position moves within a cell with the
+# liquid fraction, the temperature error is of first order in the mesh.
+#
+# The mesh sweep: --set 'verification.levels=[0, 1, 2]' --set 'mesh.generate.cells=[100, 1, 1]'
+# tests/melting.rs: orders, a front without heat in the liquid (Stefan's
+# problem), melting instead of freezing, an alloy with a melting range.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.1, 0.001, 0.001]
+cells = [200, 1, 1]
+
+[fluid]
+material = "water-constant"
+
+[materials.water-constant]
+kind = "liquid"
+description = "rounded constants of water and ice near 0 °C, one density"
+density = 1000.0
+viscosity = 1.8e-3
+specific_heat = 4200.0
+conductivity = 0.6
+[materials.water-constant.melting]
+temperature = 273.15
+latent_heat = 3.34e5
+solid = { specific_heat = 2100.0, conductivity = 2.2 }
+
+[constants]
+Tw = 263.15                          # the wall (K)
+Tm = 273.15                          # the melting point (K)
+T0 = 278.15                          # the water at t = 0 (K)
+as = "2.2 / (1000 * 2100)"           # thermal diffusivities (m²/s)
+al = "0.6 / (1000 * 4200)"
+lam = 0.16579145171258713                 # the root λ
+
+[energy]
+initial = "T0"
+exact = "if(x < 2 * lam * sqrt(as * t), Tw + (Tm - Tw) * erf(x / (2 * sqrt(as * t))) / erf(lam), T0 - (T0 - Tm) * (1 - erf(x / (2 * sqrt(al * t)))) / (1 - erf(lam * sqrt(as / al))))"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = "Tw"
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 5.0
+end_time = 3600.0
+
+[solver.energy]
+tolerance = 1e-12
+max_iter = 300
+
+[verification]
+scalar_max_error = 0.05              # L2 error of the temperature (K)
+
+[output]
+wall_csv = false
+lines = [
+  { name = "profile", from = [0.00025, 0.0005, 0.0005], to = [0.09975, 0.0005, 0.0005], points = 200 },
+]

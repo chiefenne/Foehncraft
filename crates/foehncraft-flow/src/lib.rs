@@ -82,6 +82,7 @@ pub mod local_step;
 pub mod logblocks;
 pub mod logcols;
 pub mod materials;
+pub mod melting;
 pub(crate) mod mixture_gas;
 pub mod moisture;
 pub mod monitor;

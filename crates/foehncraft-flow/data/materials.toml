@@ -166,3 +166,37 @@ interpolation = "monotone-cubic"
 temperature = [273.15, 280.0, 290.0, 300.0, 310.0, 320.0]
 values = [10.6, 5.34, 1.85, 0.799, 0.352, 0.210]
 source = "Incropera, DeWitt, Bergman & Lavine, Fundamentals of Heat and Mass Transfer, 6th ed. (2007), Table A.5, after Eckert & Drake"
+
+# Materials that melt (step 41): the keys of the material are those of the
+# liquid, `melting` has the change and the solid. The density is that of the
+# liquid in both phases (the change of volume is a later stage).
+[materials.water-ice]
+base = "water"
+description = "Water that freezes at 0 °C and ice (ordinary ice Ih) at 0.101325 MPa"
+temperature_range = [173.15, 373.15]
+[materials.water-ice.melting]
+temperature = 273.15
+latent_heat = 333427.0
+source = "IAPWS R10-06(2009), Feistel & Wagner, J. Phys. Chem. Ref. Data 35 (2006) 1021: melting enthalpy of ice at 0.101325 MPa"
+[materials.water-ice.melting.solid.specific_heat]
+form = "table"
+interpolation = "monotone-cubic"
+temperature = [173.15, 193.15, 213.15, 233.15, 243.15, 253.15, 263.15, 273.15]
+values = [1382.7, 1520.5, 1661.2, 1804.5, 1876.9, 1949.8, 2023.1, 2096.7]
+source = "IAPWS R10-06(2009), Feistel & Wagner, J. Phys. Chem. Ref. Data 35 (2006) 1021: isobaric heat capacity at 0.101325 MPa, evaluated with GSW-Python (BSD licence)"
+[materials.water-ice.melting.solid.conductivity]
+form = "expression"
+expression = "488.19 / T + 0.4685"
+source = "Hobbs, Ice Physics, Oxford University Press (1974): k = 488.19/T + 0.4685 W/(m K)"
+
+[materials.gallium]
+description = "Gallium, the values of the melting benchmark of a cavity heated from the side; the same c_p and k in both phases"
+kind = "liquid"
+density = 6093.0
+viscosity = 1.81e-3
+specific_heat = 381.5
+conductivity = 32.0
+[materials.gallium.melting]
+temperature = 302.93
+latent_heat = 80160.0
+source = "Brent, Voller & Reid, Numer. Heat Transfer 13 (1988) 297, table 1, for the experiment of Gau & Viskanta, J. Heat Transfer 108 (1986) 174"

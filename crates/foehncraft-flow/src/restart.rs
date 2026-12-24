@@ -358,6 +358,9 @@ pub struct ChtRestart {
     pub matrix: Option<Vec<f64>>,
     /// See `matrix`.
     pub matrix_old: Option<Vec<f64>>,
+    /// The liquid fraction of melting materials (step 41) and its level
+    /// before.
+    pub liquid: Option<(Vec<f64>, Vec<f64>)>,
 }
 
 /// Point coordinates and cell volumes of the time levels (D91): optional
@@ -786,6 +789,10 @@ mod io {
                 }
                 if let Some(m) = &c.matrix_old {
                     ds(&g, "cht_matrix_temperature_old", m)?;
+                }
+                if let Some((f, o)) = &c.liquid {
+                    ds(&g, "cht_liquid_fraction", f)?;
+                    ds(&g, "cht_liquid_fraction_old", o)?;
                 }
             }
             if let Some(b) = &r.spray {
@@ -1312,6 +1319,14 @@ mod io {
                 },
                 matrix_old: if g.link_exists("cht_matrix_temperature_old") {
                     Some(rd(&g, "cht_matrix_temperature_old")?)
+                } else {
+                    None
+                },
+                liquid: if g.link_exists("cht_liquid_fraction") {
+                    Some((
+                        rd(&g, "cht_liquid_fraction")?,
+                        rd(&g, "cht_liquid_fraction_old")?,
+                    ))
                 } else {
                     None
                 },

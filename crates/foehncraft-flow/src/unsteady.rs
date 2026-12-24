@@ -2301,6 +2301,38 @@ fn run_one<F: FnMut(&str)>(
     } else {
         None
     };
+    // melting materials (step 41): the solid and the liquid per region
+    let melting_regions: Vec<String> = if last && case.energy.is_some() {
+        crate::cht::energy_fields_any(&mut fl)
+            .map(|(sc, _)| sc.melting_report().into_iter().map(|r| r.region).collect())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let mut melting_csv = if melting_regions.is_empty() {
+        None
+    } else {
+        let mut head = String::from("step,time,energy_solves");
+        for r in &melting_regions {
+            let _ = write!(
+                head,
+                ",{r}_liquid_fraction,{r}_liquid_volume,{r}_solid_volume,{r}_latent_heat"
+            );
+        }
+        Some(History::new(
+            out,
+            "melting.csv",
+            &crate::case::csv_preamble(
+                "melting",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                &head,
+            ),
+            &head,
+            cont,
+        )?)
+    };
     // the thermal stores (D275, porous plan PM3): stored heat, utilisation,
     // thermocline, and the heat transfer of the channels
     let store_regions: Vec<String> = case
@@ -3452,6 +3484,20 @@ fn run_one<F: FnMut(&str)>(
         } else {
             None
         };
+        if let Some(mc) = melting_csv.as_mut()
+            && n.is_multiple_of(case.output.history_every)
+            && let Some((sc, _)) = crate::cht::energy_fields_any(&mut fl)
+        {
+            let mut row = format!("{n},{:e},{}", rp.time, sc.melt().map_or(0, |m| m.passes));
+            for r in sc.melting_report() {
+                let _ = write!(
+                    row,
+                    ",{:e},{:e},{:e},{:e}",
+                    r.liquid_fraction, r.liquid_volume, r.solid_volume, r.latent_heat
+                );
+            }
+            mc.row(&row);
+        }
         if let Some(mc) = moisture_csv.as_mut()
             && n.is_multiple_of(case.output.history_every)
             && let Some(sc) = fl.scalars.as_ref()
@@ -4045,6 +4091,9 @@ fn run_one<F: FnMut(&str)>(
             if let Some(f) = moisture_csv.as_mut() {
                 f.flush()?;
             }
+            if let Some(f) = melting_csv.as_mut() {
+                f.flush()?;
+            }
             if let Some(f) = storage_csv.as_mut() {
                 f.flush()?;
             }
@@ -4454,8 +4503,25 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = moisture_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = melting_csv.as_mut() {
+        f.flush()?;
+    }
     if let Some(f) = storage_csv.as_mut() {
         f.flush()?;
+    }
+    // energy solves that ended with the liquid fraction still moving
+    let melt = crate::cht::energy_fields_any(&mut fl)
+        .and_then(|(sc, _)| sc.melt().map(|m| (m.unconverged, m.change)));
+    if let Some((n, change)) = melt.filter(|m| m.0 > 0) {
+        let d = crate::diag::Diagnostic::new(
+            crate::diag::MELTING_UNCONVERGED,
+            format!(
+                "melting: {n} energy solves ended at [energy.melting] iterations with the liquid \
+                 fraction still moving (by {change:.1e} in the last solve of the run)"
+            ),
+        );
+        lg.warn(&format!("{}: {}", d.code, d.message));
+        warnings.push(d);
     }
     // a porous Nusselt table held at the end of its range (POR004)
     if let Some(pm) = fl

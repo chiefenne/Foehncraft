@@ -1,0 +1,98 @@
+# Wax melting between aluminium fins: a heat store with latent heat, by
+# conduction (melting and solidification stage C1, step 41).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/wax_fins_melting.toml
+#
+# A box 90 mm x 40 mm (one cell deep) of solid wax at 20 °C stands on an
+# aluminium base 4 mm thick with four fins of different heights and spacings.
+# At t = 0 the underside of the base goes to 70 °C. The wax (a paraffin that
+# melts between 27 and 29 °C, latent heat 200 kJ/kg) melts along the base and
+# the fins first; between far fins solid wax stays longest. The base and the
+# fins are a solid region, wax and aluminium share one energy matrix, and
+# melting.csv has the volume of liquid wax in every step.
+#
+# The liquid is held at rest: the buoyant flow of the melt, which helps once
+# the liquid layers are some millimetres thick, comes with stage C2.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.09, 0.04, 0.001]
+cells = [180, 80, 1]
+zones = [
+  { name = "base", lower = [0.0, 0.0, 0.0], upper = [0.09, 0.004, 0.001] },
+  { name = "fin1", lower = [0.010, 0.0, 0.0], upper = [0.012, 0.034, 0.001] },
+  { name = "fin2", lower = [0.026, 0.0, 0.0], upper = [0.028, 0.022, 0.001] },
+  { name = "fin3", lower = [0.038, 0.0, 0.0], upper = [0.040, 0.037, 0.001] },
+  { name = "fin4", lower = [0.066, 0.0, 0.0], upper = [0.068, 0.028, 0.001] },
+]
+
+[fluid]
+material = "wax"
+
+[materials.wax]
+kind = "liquid"
+description = "a paraffin wax with rounded values (not a product)"
+density = 800.0
+viscosity = 4.0e-3
+specific_heat = 2200.0
+conductivity = 0.15
+[materials.wax.melting]
+solidus = 300.15
+liquidus = 302.15
+latent_heat = 2.0e5
+solid = { specific_heat = 2000.0, conductivity = 0.25 }
+
+[materials.aluminium]
+kind = "solid"
+description = "aluminium, rounded"
+density = 2700.0
+specific_heat = 900.0
+conductivity = 200.0
+
+[regions.fins]
+kind = "solid"
+zones = ["base", "fin1", "fin2", "fin3", "fin4"]
+material = "aluminium"
+
+[energy]
+initial = 293.15
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 343.15
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 5.0
+end_time = 900.0
+
+[solver.energy]
+preconditioner = "reduction"         # the metal conducts 1000 times better
+max_iter = 200
+
+[output]
+wall_csv = false
+fields_every = 40

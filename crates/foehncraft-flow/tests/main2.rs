@@ -20,6 +20,7 @@ mod keps;
 mod log_detail;
 mod log_tables;
 mod mass_flow_inlet;
+mod melting;
 mod monitors;
 mod mrf;
 mod periodic;
