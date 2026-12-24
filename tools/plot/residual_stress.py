@@ -47,7 +47,7 @@ def pick(kept, rows, times):
     return [*out, kept[-1]]
 
 
-def lattice(out, run, times=(60.0, 200.0, 600.0)):
+def lattice(out, run, times=(200.0, 1000.0, 3600.0)):
     rows = table(run)
     chosen = pick(states(run), rows, times)
     fig, axes = plt.subplots(2, len(chosen), figsize=(12.0, 9.6), constrained_layout=True, sharex=True, sharey=True)

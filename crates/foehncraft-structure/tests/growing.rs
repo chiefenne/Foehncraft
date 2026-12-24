@@ -183,6 +183,7 @@ fn slab_error(cells: usize, steps: usize, solver: LinearSolver) -> f64 {
     };
     let settings = Settings {
         solver,
+        tolerance: 1e-8,
         ..Settings::default()
     };
     let mut march = March::new(&m, &laws, &ties, &at(0.0), settings).unwrap();
@@ -349,6 +350,7 @@ fix = ["uz"]
 {ends}[solidification]
 series = '{}'
 initial = 900.0
+tolerance = 1e-10
 {more}
 [points]
 end = [0.1, 0.05, 0.05]
@@ -397,7 +399,7 @@ fn a_held_bar_pulls_from_its_solidus_on() {
 #[test]
 fn a_free_block_shrinks_without_stress() {
     use foehncraft_structure::case::{Case, run};
-    let series = cooling("free", &[790.0, 500.0]);
+    let series = cooling("free", &[800.0, 500.0]);
     let flat = "flat = [{ part = \"b\", surface = \"xmax\", along = \"x\" }]";
     for more in ["", flat] {
         let out = run(&Case::from_toml(&block_case(&series, false, more)).unwrap()).unwrap();
@@ -410,7 +412,8 @@ fn a_free_block_shrinks_without_stress() {
         );
         let end = out.built.points["end"];
         let shrunk = -2e-5 * 300.0 * 0.1;
-        assert!((last.u[DOFS * end] / shrunk - 1.0).abs() < 1e-6);
+        let u = last.u[DOFS * end];
+        assert!((u / shrunk - 1.0).abs() < 1e-6, "{u} {shrunk}");
     }
     let _ = std::fs::remove_dir_all(series.parent().unwrap());
 }
@@ -430,7 +433,7 @@ fn solidification_refuses_what_does_not_fit() {
         ("initial = 900.0", "steps_per_file = 0"),
         ("initial = 900.0", "zones = [\"nowhere\"]"),
         ("initial = 900.0", "offset = [1.0, 0.0, 0.0]"),
-        ("initial = 900.0", "tolerance = 2.0"),
+        ("tolerance = 1e-10", "tolerance = 2.0"),
         (
             "initial = 900.0",
             "flat = [{ part = \"b\", surface = \"no\", along = \"x\" }]",

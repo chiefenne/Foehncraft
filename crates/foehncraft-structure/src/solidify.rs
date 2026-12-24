@@ -2,7 +2,7 @@
 //! [`crate::growing`] through the temperatures of a transient flow run.
 
 use crate::case::{Built, Case, SolidificationKeys};
-use crate::growing::{Law, March, Settings, Table};
+use crate::growing::{Law, March, NodeState, Settings, Table};
 use crate::mapping::{Mapper, Source};
 use crate::model::DOFS;
 use crate::solid::von_mises;
@@ -27,7 +27,7 @@ pub struct State {
     /// Temperature per node (K).
     pub temperature: Vec<f64>,
     /// Stress (Voigt), equivalent plastic strain and solid share per node.
-    pub nodes: Vec<([f64; 6], f64, f64)>,
+    pub nodes: Vec<NodeState>,
 }
 
 /// One step of the history.
@@ -301,7 +301,7 @@ pub fn run(case: &Case, keys: &SolidificationKeys, built: &Built) -> Result<Soli
                 )
             })?;
             let nodes = march.at_nodes();
-            let top = |f: &dyn Fn(&([f64; 6], f64, f64)) -> f64| {
+            let top = |f: &dyn Fn(&NodeState) -> f64| {
                 nodes.iter().map(f).fold(f64::NEG_INFINITY, f64::max)
             };
             out.rows.push(Row {

@@ -31,6 +31,8 @@
 //! plastic yield stress that falls to zero at the melting point (Weiner &
 //! Boley, J. Mech. Phys. Solids 11 (1963) 145).
 
+#![allow(clippy::needless_range_loop)] // index loops over tensor components read as the formulas
+
 use crate::model::{DOFS, Model};
 use crate::solid::{self, Kind, SolidProps};
 use crate::sparse::{SymCsc, dot};
@@ -134,6 +136,10 @@ impl Default for Settings {
         }
     }
 }
+
+/// At a node: the stress (Voigt), the equivalent plastic strain and the
+/// solid share.
+pub type NodeState = ([f64; 6], f64, f64);
 
 /// The state of an integration point.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -763,7 +769,7 @@ impl<'a> March<'a> {
     /// Per node the mean over its elements of the state of the integration
     /// point next to it: the stress, the equivalent plastic strain and the
     /// solid share.
-    pub fn at_nodes(&self) -> Vec<([f64; 6], f64, f64)> {
+    pub fn at_nodes(&self) -> Vec<NodeState> {
         let mut out = vec![([0.0; 6], 0.0, 0.0); self.model.nodes.len()];
         let mut count = vec![0.0; out.len()];
         let near = |kind: Kind| -> Vec<usize> {
