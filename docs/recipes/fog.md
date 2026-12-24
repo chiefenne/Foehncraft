@@ -11,6 +11,7 @@ grow in a supersaturated gas (`[fog]`; the keys are on the
 | 407y | [Let fog nucleate in the fluctuations of turbulent mixing](#fog-turbulence) |
 | 407z | [Let fog absorb and scatter thermal radiation, and see its visibility](#fog-optics) |
 | 450 | [Let steam or humid air condense in a supersonic nozzle](#fog-compressible) |
+| 504 | [Let fog droplets merge, settle and deposit on the walls](#fog-drift) |
 
 ---
 
@@ -46,8 +47,9 @@ outer_iterations = 4             # at least 2 (FOG001): the mixture h-form corre
 derived = ["humidity"]           # saturation_ratio, relative_humidity, dew_point
 ```
 
-No fog enters with an inlet; give the inlets their vapour (and no
-`H2O(L)`). Where fog is to form by mixing, look at the mixing line first:
+Give the inlets their vapour. Fog can enter with the gas as well: name
+`H2O(L)` in the inlet's mass fractions and its droplet size in
+`fog.boundary` ([504](#fog-drift)). Where fog is to form by mixing, look at the mixing line first:
 homogeneous nucleation needs a saturation ratio of about 4 or more near
 room temperature, which the mixing of an unsaturated warm humid stream
 with cold air reaches (90 °C, Y_H2O = 0.40 with −5 °C air: S ≈ 8); a
@@ -164,8 +166,8 @@ mixing (plumes, exhausts diluted with cold air, breath): the nucleation
 rate rises like exp(−c/ln²S), so the cold, moist pockets of a mixing layer
 nucleate where the cell mean does not, while an unmixed cell (two peaks
 at the streams) and a cell at the peak of the mixing line nucleate less
-than their mean state. The plume of 407y took about 1.2 times the run time
-of the cell mean (5.5 against 4.6 minutes; 32 points per mixing-layer cell
+than their mean state. The plume of 407y took about 1.4 times the run time
+of the cell mean (7.6 against 5.4 minutes on one core; 32 points per mixing-layer cell
 and sub-step, and more sub-steps in the dense fog). Use the transported
 variance where the variance made in a shear layer is carried far
 downstream (a jet); the algebraic one is the balance of production and
@@ -240,8 +242,8 @@ python3 -m tools.plot.fog_optics OUT_DIR output/fog_optics_duct output/fog_optic
 python3 tools/check/fog_optics.py      # tests, both runs, the tool, the pictures
 ```
 
-The duct run takes about 1.5 minutes; the radiation with the fog about
-1.8 times the time of the transparent fog (28 against 16 s), more
+The duct run takes about 4.5 minutes on one core; the radiation with the
+fog about 1.4 times the time of the transparent fog (98 against 71 s), more
 scattering means longer bundle paths.
 
 Gallery: [407z](../gallery/fog.md#fog-optics).
@@ -328,3 +330,73 @@ time step. The frozen runs (`fog.nucleation = "none"`) give the pressure
 rise of the condensation shock.
 
 Gallery: [450](../gallery/fog.md#fog-compressible).
+
+---
+
+<a id="fog-drift"></a>
+## 504. Let fog droplets merge, settle and deposit on the walls
+
+**Add two tables to a case with `[fog]`** (fog track C8; the keys and the
+physics are on the [key page](../cases/flow-keys.md#fog-drift)). Both work
+without a single key inside:
+
+```toml
+[gravity]
+vector = [0.0, -9.81, 0.0]     # the droplets fall along it
+
+[fog.coagulation]              # droplets that meet merge
+# brownian = true              # by their Brownian motion (small droplets)
+# turbulent = true             # in the eddies, with ε of the RANS model
+# gravitational = true         # the large ones catch up with the small ones
+# factor = 1.0
+
+[fog.drift]                    # droplets leave the paths of the gas
+# settling = true
+# deposition = "wood"          # turbulent deposition; "settling": the fall alone; "none"
+```
+
+**Blow fog in with an inlet.** The liquid goes into the mass fractions of
+the inlet, the droplet size into `fog.boundary`; the number of droplets
+follows from both. The same for the gas at the start with `fog.initial`:
+
+```toml
+[fog]
+nucleation = "none"            # only the fog that enters
+boundary = { inlet = { median_radius = 8e-6, spread = 1.6 } }
+
+[boundary.inlet.species]
+mass_fractions = { H2O = 0.014469, "H2O(L)" = 0.005, O2 = 0.228464, N2 = 0.752067 }
+```
+
+Saturate the gas if the droplets are to keep their size: at 20 °C and one
+atmosphere that is 14.5 g of vapour per kg. In drier air they evaporate.
+
+**Which of the two matters?** A look at the droplet size tells:
+
+| Radius | Falls | Merges |
+|---|---|---|
+| 0.1 µm | 2 µm/s: goes with the gas | by Brownian motion: 10¹² per m³ halve in half an hour |
+| 1 µm | 0.13 mm/s | slowly: 10¹⁰ per m³ take days to halve |
+| 10 µm | 1.2 cm/s: a room of 2.5 m clears in some minutes | by the fall and the eddies, once the sizes differ |
+| 50 µm | 0.27 m/s: a parcel is the better model (`fog.handover_radius`) | |
+
+**Mesh and time step.** Turbulent deposition uses the friction velocity
+of the wall function: keep the first cell at y⁺ of 30 to 100 (on a mesh
+that resolves the wall layer it comes out too low). Use `scheme =
+"bdf1"` and a time step in which the droplets fall less than a cell;
+FOG003 says when the drift was cut.
+
+**Run and look.** `fog_deposition.csv` has the liquid and the droplets on
+each wall, `fog.csv` the rates over time, `fields.vtkhdf` the cell fields
+`fog_fall_speed`, `fog_merging_rate`, `fog_deposition_rate` and
+`fog_deposited` (kg/m², beside the walls):
+
+```bash
+target/ci/foehn flow examples/cases/flow/fog_settling_chamber.toml --out output/fog_settling_chamber
+target/ci/foehn flow examples/cases/flow/fog_settling_box.toml --out output/fog_settling_box
+target/ci/foehn flow examples/cases/flow/fog_merging_box.toml --out output/fog_merging_box
+target/ci/foehn flow examples/cases/flow/fog_deposition_pipe.toml --out output/fog_pipe_1
+python3 tools/check/fog_coagulation.py   # tests, all runs with six sizes, the pictures, the bands
+```
+
+Gallery: [504](../gallery/fog.md#fog-drift).

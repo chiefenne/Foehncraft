@@ -1,0 +1,93 @@
+# Fog that settles in still air (fog track C8, D513; [fog.drift]): a closed
+# box of saturated air with droplets of 10 µm radius, which fall at their
+# terminal velocity of 1.19 cm/s. A clear layer grows from the ceiling, the
+# floor takes the fog at the exact rate ρ Y_l V A, the other walls take
+# none.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fog_settling_box.toml
+#
+# 2 cm by 10 cm, 2 x 40 cells, 1 g of fog per kg of gas, 300 K, the gas
+# exactly saturated so that the droplets neither grow nor evaporate; closed
+# volume with variable density: its mass falls by the fog on the floor.
+# BDF1; the fall crosses 0.1 cells per step.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.02, 0.1, 0.01]
+cells = [2, 40, 1]
+
+[materials.gas]
+kind = "gas"
+description = "start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[energy]
+initial = 300.0
+density = "variable"
+thermodynamic_pressure = "closed-volume"
+
+[species]
+names = ["H2O", "H2O(L)", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.022062, "H2O(L)" = 0.001, O2 = 0.227626, N2 = 0.749312 } }
+properties = "mixture"
+
+[fog]
+nucleation = "none"
+nodes = 2
+initial = { median_radius = 1e-5 }
+
+[fog.drift]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 0.02
+end_time = 4.0
+
+[solver]
+tolerance = 1e-8
+max_iterations = 100
+outer_iterations = 20
+outer_tolerance = 1e-10
+
+[verification]
+require_convergence = false

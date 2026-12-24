@@ -1,0 +1,98 @@
+# Fog that deposits on the wall of a pipe from a turbulent flow (fog track
+# C8, D513; [fog.drift], Wood 1981): the pipe of the measurements of Liu
+# and Agarwal (1974), 12.7 mm wide at a Reynolds number of 50 000, with
+# droplets of 1 µm radius and the density of their olive oil (920 kg/m³).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fog_deposition_pipe.toml
+#
+# Axisymmetric wedge of 2°, 0.8 m (63 diameters) by 6.35 mm, 80 x 16 cells
+# (first cell at y⁺ ≈ 40, wall functions), air at 62 m/s and 298 K, exactly
+# saturated so that the droplets keep their size, 1 g of fog per kg, one
+# quadrature node (one size), no gravity. The deposition velocity over the
+# mean concentration of a station, behind the entrance, is compared with
+# Wood's fit to the measurements over the relaxation time τ⁺
+# (tools/check/fog_coagulation.py runs six sizes). SST k-ω, BDF1, 3 flows
+# through the pipe.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.8, 0.00635, 0.01]
+cells = [80, 16, 1]
+wedge = 2.0
+
+[fluid]
+density = 1.17
+viscosity = 1.84e-5
+specific_heat = 1007.0
+conductivity = 0.026
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+velocity = [62.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 20.0
+
+[energy]
+initial = 298.15
+
+[species]
+names = ["H2O", "H2O(L)", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.019747, "H2O(L)" = 0.001, O2 = 0.228166, N2 = 0.751087 } }
+properties = "mixture"
+
+[fog]
+nucleation = "none"
+nodes = 1
+liquid_density = 920.0
+initial = { median_radius = 1.0e-6 }
+boundary = { xmin = { median_radius = 1.0e-6 } }
+
+[fog.drift]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [62.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 20.0
+[boundary.xmin.energy]
+temperature = 298.15
+[boundary.xmin.species]
+mass_fractions = { H2O = 0.019747, "H2O(L)" = 0.001, O2 = 0.228166, N2 = 0.751087 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[time]
+scheme = "bdf1"
+time_step = 1e-4
+end_time = 0.04
+
+[solver]
+tolerance = 1e-6
+max_iterations = 200
+outer_iterations = 4
+
+[output]
+derived = ["fog-optics"]
+
+[verification]
+require_convergence = false

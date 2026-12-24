@@ -103,6 +103,9 @@ pub struct Variable {
     closed: bool,
     /// The mass of the closed volume (kg).
     pub mass: f64,
+    /// Its mass before the step, when fog that deposits changes it
+    /// ([`lose_mass`](Self::lose_mass)).
+    mass_before: Option<f64>,
     /// The exact sum of the start mass of the own cells (a run on ranks
     /// adds those of all ranks, MPI step W7).
     mass_start: foehncraft_core::exact::ExactSum,
@@ -487,6 +490,7 @@ impl Variable {
     /// A new time step: the current density and p₀ become level n, level n
     /// becomes n − 1 (the first step starts both from the start state).
     pub fn start_step(&mut self) {
+        self.mass_before = None;
         let prev = self.old.take();
         self.saved = prev.clone().map(|o| (o, self.p0_old));
         let (rho_n, p_n) = self
@@ -506,8 +510,29 @@ impl Variable {
         self.p0_old = [p_n, p1];
     }
 
+    /// A closed volume that loses `loss` kg/s in the step just started
+    /// (fog that deposits on its walls, fog track C8): its mass at the end
+    /// of the step after the backward difference of the coefficients `a`
+    /// and Δt, a₀ M = a₁ Mⁿ + a₂ Mⁿ⁻¹ − loss Δt, so that Σ V ∂ρ/∂t is the
+    /// loss to round-off and the continuity has a solution.
+    pub(crate) fn lose_mass(&mut self, loss: f64, a: [f64; 3], dt: f64) {
+        let Some([n, n1]) = self.old.as_ref().filter(|_| self.closed) else {
+            return;
+        };
+        let sum = |r: &[f64]| r.iter().zip(&self.volume).map(|(r, v)| r * v).exact_sum();
+        let mut m = a[1] * sum(n) - loss * dt;
+        if a[2] != 0.0 {
+            m += a[2] * sum(n1);
+        }
+        self.mass_before = Some(self.mass);
+        self.mass = m / a[0];
+    }
+
     /// Takes the last `start_step` back (a rejected step).
     pub fn step_back(&mut self) {
+        if let Some(m) = self.mass_before.take() {
+            self.mass = m;
+        }
         self.step_flux = None;
         if let Some(o) = self.old.as_ref() {
             self.rho = o[0].clone();
@@ -1012,6 +1037,7 @@ pub fn setup(
         p0_old: [cond.pressure; 2],
         closed,
         mass: 0.0,
+        mass_before: None,
         mass_start: foehncraft_core::exact::ExactSum::new(),
         start_given: None,
         pressure_work,
