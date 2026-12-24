@@ -358,7 +358,13 @@ fn water_flows_past_the_ice() {
         // the kinetic energy ½ ρ (F/2μ)² b⁵/30 of Poiseuille's profile
         let gap = b.liquid_volume / 1e-5;
         let exact = 0.5 * 1e3 * (20.0f64 / 3.6e-3).powi(2) * gap.powi(5) / 30.0 * 1e-5;
-        let k = r.solves[0].balance.as_ref().unwrap().kinetic_energy;
+        let k = r.solves[0]
+            .balance
+            .as_ref()
+            .unwrap()
+            .last
+            .kinetic_energy
+            .energy;
         println!(
             "{n} cells, drag {drag}: gap {gap:.4e} m, energy {}",
             k / exact
@@ -372,7 +378,8 @@ fn water_flows_past_the_ice() {
     assert!((stiff.1 - fine.1).abs() < 0.08, "{stiff:?}");
 }
 
-/// Octadecane beside a warm wall (stage C2), on a coarse mesh: convection
+/// Octadecane beside a warm wall (stage C2), on a coarse mesh to 3000 s
+/// (until about 1500 s conduction through the film leads): convection
 /// melts more at the top than at the bottom, the solid stands still, and
 /// the heat of every step closes with the flow.
 #[test]
@@ -383,11 +390,11 @@ fn convection_melts_the_top_first() {
         "[25, 40, 1]",
     );
     let t = with(&t, "time_step = 1.0", "time_step = 2.0");
-    let t = with(&t, "end_time = 12000.0", "end_time = 1200.0");
+    let t = with(&t, "end_time = 12000.0", "end_time = 3000.0");
     let r = run_text(&t, "octadecane");
     closes(&r);
     let still = run_text(
-        &with(&t, "[0.0, -9.81, 0.0]", "[0.0, 0.0, 0.0]"),
+        &with(&t, "[0.0, -9.81, 0.0]", "[0.0, -1e-9, 0.0]"),
         "conduction",
     );
     let f = |r: &FlowReport| balance(r).melting[0].liquid_fraction;
@@ -445,7 +452,15 @@ fn a_restart_continues_the_front_bit_identically() {
         }
         assert_eq!(balance(&r).melting, balance(&s).melting, "{name}");
         assert_eq!(balance(&r).storage, balance(&s).storage, "{name}");
-        let k = |r: &FlowReport| r.solves[0].balance.as_ref().unwrap().kinetic_energy;
+        let k = |r: &FlowReport| {
+            r.solves[0]
+                .balance
+                .as_ref()
+                .unwrap()
+                .last
+                .kinetic_energy
+                .energy
+        };
         assert_eq!(k(&r), k(&s), "{name}");
     }
 }

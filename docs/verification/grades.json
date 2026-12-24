@@ -976,16 +976,16 @@
   },
   {
    "id": "energy.melting",
-   "title": "Melting and solidification with latent heat (step 41, stage C1)",
+   "title": "Melting and solidification with latent heat (step 41, stages C1 and C2)",
    "grade": "partial",
    "why": [
-    "a model without reference data",
     "gaps written"
    ],
    "gaps": [
-    "no comparison with a measurement yet (conduction only; stage C2 brings the measured cavity)",
+    "the measured case is 2D with one density: no front and back wall, no free surface",
+    "the flow sees the front smeared over a cell, first order in the cell size (stage C4)",
     "a front cell has one temperature: the temperature near the front of a pure substance is first order in the cell size (stage C4)",
-    "the melt does not move, no density change, one rank, transient runs only",
+    "no density change, laminar, a solid at rest, one rank, transient runs only",
     "not run on a GPU yet"
    ],
    "range": {}

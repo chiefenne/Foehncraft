@@ -2453,6 +2453,16 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   and forth without end, and the heat of that step does not close. After six
   passes only the one of each neighbouring group that is furthest past its
   end switches.
+- **A melt in a narrow gap needs `[solver] corrector = "simplec"`.** With
+  one outer iteration the default corrector diverges when ν Δt/Δx² is
+  large, also in a plain channel without ice (at 29 with cells of aspect
+  ratio 10). The time step of a freezing front is seconds, that of the
+  viscous flow in its gap is far below that.
+- **Limit the drag of the solid.** A drag that is more than about 10⁶ times
+  the other coefficients makes the coarse levels of the pressure multigrid
+  lose their positive definiteness, and the pressure solve stops with
+  garbage or a breakdown. Limited to 10⁴ ρ/Δt the solid still stands still
+  (10⁻⁴ of the velocity) and the solver holds.
 - **Repeat the energy solve to a tight tolerance.** With a loose linear
   tolerance per pass the imbalance adds up (1.5e-7 of the heat flow against
   4e-9 with 1e-5 per pass).
