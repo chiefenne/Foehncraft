@@ -359,6 +359,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="injector-nozzle-handover"></a>502 | [From the hole of an injector to its spray](recipes/multiphase.md#injector-nozzle-handover) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="fog-drift"></a>504 | [Let fog droplets merge, settle and deposit on the walls](recipes/fog.md#fog-drift) | [Fog in the gas](recipes/fog.md) |
 | <a id="les-vof"></a>507 | [Run a large-eddy simulation of two fluids](recipes/les.md#les-vof) | [Large-eddy simulation](recipes/les.md) |
+| <a id="latent-heat"></a>508 | [Let a material melt or freeze](recipes/melting.md#latent-heat) | [Melting and solidification](recipes/melting.md) |
 | <a id="finned-tube-gap"></a>509 | [Compare finned tubes in a heated gap: heat captured, plate temperature and pressure drop of one unit of a row](recipes/energy.md#finned-tube-gap) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="printed-heat-sink"></a>511 | [Set a heat sink against a measured thermal resistance](recipes/energy.md#printed-heat-sink) | [Energy equation and heat transfer](recipes/energy.md) |
 
