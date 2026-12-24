@@ -2538,13 +2538,6 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   went to −197 and +142 while the heat balance closed. A cell that ends once
   in a call goes on by the enthalpy method, which bounds it. Look at the
   extremes of every field, not at the balance alone.
-- **What a step reads before it is refreshed belongs to the restart.** The
-  body force of buoyancy is refreshed after the energy equation, so the
-  first momentum solve of a continued run read the force of the start
-  temperature, and the flow took a kick (Courant number 28 in place of 4).
-  A field that one step leaves for the next must be stored or computed
-  again when the restart file is loaded; the test is sixteen steps against
-  eight and eight, bit by bit, for each driving force.
 - **The SIMPLEC corrector overshoots beside held solid.** It takes the
   velocity correction of the neighbours for that of the cell, D = V/(a_P −
   Σ|a_N|), but a neighbour that the drag holds does not move. In a flow
