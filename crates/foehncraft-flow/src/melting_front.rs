@@ -16,7 +16,9 @@
 //! The conductance between the front cell and a neighbour takes the
 //! distance from the neighbour to the plane in place of that to the centre;
 //! the friction of the melt on the solid takes the same factor, the front
-//! cell being at rest. This is the ghost-fluid idea (Gibou, Fedkiw, Cheng &
+//! cell being at rest. Where the front rests on a face between solid and melt,
+//! no cell holds it and the friction is taken over the distance to the face.
+//! This is the ghost-fluid idea (Gibou, Fedkiw, Cheng &
 //! Kang, J. Comput. Phys. 176 (2002) 205) with the liquid fraction in place
 //! of a level set: the heat balance of the cell moves the front, so the
 //! latent heat is conserved.
@@ -354,6 +356,23 @@ impl Front {
                     self.friction[f] = w;
                 }
             }
+        }
+        // melt beside solid with no front cell between them: the front rests
+        // on the face, half a cell nearer to the melt than the solid's centre
+        for f in 0..ni {
+            let (o, n) = (g.owner[f] as usize, g.neighbour[f] as usize);
+            if g.split[f] || changing[o] || changing[n] || place[o] == place[n] {
+                continue;
+            }
+            let solid = if place[o] < place[n] { o } else { n };
+            let list = &g.faces[g.ptr[solid] as usize..g.ptr[solid + 1] as usize];
+            let e = g.reach[f];
+            let len = dot(e, e).sqrt();
+            let across: f64 = (list.iter())
+                .map(|&k| dot(g.area[k as usize], e).abs() / len)
+                .sum();
+            let thick = 2.0 * g.volume[solid] / across;
+            self.friction[f] = len / (len - 0.5 * thick).max(NEAREST * thick);
         }
     }
 }
