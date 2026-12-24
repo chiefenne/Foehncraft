@@ -673,7 +673,7 @@ fn last_start(dir: &Path) -> f64 {
 /// Ice as heavy as water: nothing moves, and the surface stays. (The case
 /// starts without the hydrostatic pressure: the first steps shake the
 /// column by a few micrometres per second and the volume by 1e-8, and the
-/// motion is gone after 40 steps.)
+/// motion is gone after 80 steps.)
 #[test]
 fn ice_of_the_density_of_water_moves_nothing() {
     let t = with(
@@ -682,7 +682,7 @@ fn ice_of_the_density_of_water_moves_nothing() {
         "density = 1000.0",
     );
     let t = with(&t, "[1, 200, 1]", "[1, 50, 1]");
-    let t = with(&t, "steps = 870", "steps = 40");
+    let t = with(&t, "steps = 870", "steps = 80");
     let dir = out("same_density");
     let r = run(&parse(&t), "same_density", &dir, |_| {}).unwrap();
     let top = last(&dir, "vof.csv", "volume") / 1e-6;
