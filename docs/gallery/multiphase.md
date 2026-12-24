@@ -26,6 +26,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 483 | [Dyed water collapses into clear water](#vof-dye) | L3 | `[scalars.<name>]` with `[vof]`, `[vof.scalar_diffusivity]` |
 | 484 | [Oil and water in a vessel with three stirrers](#vof-oil-water) | L3, D182 | `[vof]` with `[[sliding]]` and `[[mrf]]` |
 | 492 | [Bubbles in a pipe without a false swirl](#two-fluid-closed-faces) | MP3 | `[two_fluid]` with `type = "wedge"` |
+| 502 | [Cavitation in injector nozzles, handed over to the spray](#injector-nozzle-handover) | CV4 | `[[output.nozzle]]`, `nozzle.json`, `nozzle.csv`, `nozzle_file`, `nozzle_name`, `rate_shape`, `examples/meshes/injector_nozzle.py`, `examples/studies/injector_nozzles/compare.py`, `tools.plot.nozzle` |
 
 ---
 
@@ -740,3 +741,10 @@ target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam.toml --out o
 # BEFORE: the same case with a build of the commit before this change
 python3 -m tools.plot.two_fluid swirl docs/figures/gallery BEFORE output/bubbly_pipe/air_steam
 ```
+
+---
+
+<a id="injector-nozzle-handover"></a>
+## 502. Cavitation in injector nozzles, handed over to the spray
+
+@ENTRY@

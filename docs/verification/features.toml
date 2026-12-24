@@ -4862,6 +4862,32 @@ gaps = [
 ]
 
 [[feature]]
+id = "multiphase.nozzle-handover"
+area = "Multiphase"
+title = "The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)"
+switch = "[[output.nozzle]], nozzle_file of an injector"
+decisions = ["D475", "D476"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/nozzle.rs::a_plug_flow_has_no_losses", what = "a plug flow through an outlet and through an inner plane: C_d, C_v and C_a are 1 (1e-6, 1e-6, 1e-8), mass flow and momentum flux to 1e-8, the half of a hole counted twice with flow_share = 0.5" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/nozzle.rs::a_parabola_contracts_to_five_sixths", what = "the parabolic profile of a plane channel: C_a = 5/6 to 5e-3, C_d = C_a C_v to round-off" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/nozzle.rs::both_phases_carry_mass_and_momentum", what = "water with rising bubbles through a plane: mass flow and momentum flux are the sums over both phases to 1e-3, the gas fraction to 1e-2" },
+  { kind = "exact", test = "crates/foehncraft-particles/src/nozzle.rs::coefficients_of_a_contracted_jet", what = "the coefficients of a contracted jet from its mass flow and momentum flux" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/nozzle.rs::an_injector_reads_the_file", what = "the injector takes diameter, area contraction and mass flow from the file and its parcels leave at M/mdot to 1e-12; a key of the injector wins over the file" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/nozzle.rs::refusals", what = "NOZ001 for a wall or an unknown name as the exit, a name used twice, a flow_share above 1, a plane without faces or normal" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/broken_inputs.rs::nozzle_file_reader_survives_the_corpus", what = "damaged nozzle.json files give an error, never a panic" },
+  { kind = "reference-data", case = "two_fluid_cavitation_winklhofer", what = "@THROcrates/foehncraft-flow/tests/nozzle.rs::LE@", doc = "docs/gallery/multiphase.md#injector-nozzle-handover" },
+  { kind = "reference-data", case = "two_fluid_cavitation_spray_c", what = "@SPRAYC@", doc = "docs/gallery/multiphase.md#injector-nozzle-handover" },
+  { kind = "reference-data", case = "two_fluid_nozzle_spray_a", what = "@SPRAYA@", doc = "docs/gallery/multiphase.md#injector-nozzle-handover" },
+  { kind = "consistency", case = "spray_c_handover", what = "@SPRAY@", doc = "docs/gallery/multiphase.md#injector-nozzle-handover" },
+  { kind = "contract", property = "schema", case = "spray_c_handover_injectors", what = "the included injector file of spray_c_handover, which reads spray_c_nozzle.json", doc = "docs/cases/flow.md#lagrangian-sprays" },
+  { kind = "contract", property = "schema", case = "spray_c_nominal_injectors", what = "the same hole without the nozzle run: nominal diameter, measured mass flow, no contraction", doc = "docs/cases/flow.md#lagrangian-sprays" },
+]
+gaps = [
+  "@GAPS@",
+]
+
+[[feature]]
 id = "multiphase.wall-boiling"
 area = "Multiphase"
 title = "Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)"

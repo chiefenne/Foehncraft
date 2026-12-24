@@ -212,3 +212,8 @@ Verified against the publisher or institutional record unless marked
 - Som, S. & Aggarwal, S. K. (2010) Effects of primary breakup modeling on
   spray and combustion characteristics of compression ignition engines.
   Combust. Flame 157, 1179–1193 *(page numbers to check)*.
+- Payri, R., Garcia, J. M., Salvador, F. J. & Gimeno, J. (2005) Using spray
+  momentum flux measurements to understand the influence of diesel nozzle
+  geometry on spray characteristics. Fuel 84, 551–561.
+- Payri, R., Gimeno, J., Cuisano, J. & Arco, J. (2016) Hydraulic
+  characterization of diesel engine single-hole injectors. Fuel 180, 357–366.
