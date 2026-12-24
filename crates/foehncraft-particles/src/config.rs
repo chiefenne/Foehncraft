@@ -540,6 +540,28 @@ pub struct Injector {
     /// `flow_share` = sector/360 with it.
     #[serde(default = "full_turn", skip_serializing_if = "is_full_turn")]
     pub sector: f64,
+    /// The `nozzle.json` of a run through the hole (`[[output.nozzle]]`,
+    /// step 36, CV4; relative to the file that names it): gives the keys
+    /// left out here: `hole_diameter`, `area_contraction`, `mass_flow` (with
+    /// neither `mass_flow` nor `rate`), and for the breakup
+    /// `nozzle_k` and `nozzle_epsilon` (without `hole_length`) or
+    /// `discharge_coefficient` (with it). A key given here wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nozzle_file: Option<PathBuf>,
+    /// The hole of `nozzle_file` (default: its only one, else the one named
+    /// as the device hole of the injector).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nozzle_name: Option<String>,
+    /// The course of the injection as a share of the mass flow of
+    /// `nozzle_file` (CV4): pairs [t, share] (s from `start`), as `rate`
+    /// but with the full flow as 1; needs `nozzle_file` and replaces
+    /// `rate`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rate_shape: Vec<[f64; 2]>,
+    /// The hole of `nozzle_file`, read with the case.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub nozzle: Option<std::sync::Arc<crate::nozzle::NozzleRecord>>,
     /// The rows of `samples`, read with the case.
     #[serde(skip)]
     #[schemars(skip)]
@@ -734,12 +756,75 @@ impl Default for Injector {
             nozzle_epsilon: None,
             samples: None,
             sector: 360.0,
+            nozzle_file: None,
+            nozzle_name: None,
+            rate_shape: Vec::new(),
+            nozzle: None,
             sample_data: None,
         }
     }
 }
 
 impl Injector {
+    /// Reads `nozzle_file` and fills the keys left out (CV4).
+    fn apply_nozzle(&mut self) -> Result<()> {
+        let Some(path) = &self.nozzle_file else {
+            if self.nozzle_name.is_some() || !self.rate_shape.is_empty() {
+                bail!("nozzle_name and rate_shape need nozzle_file");
+            }
+            return Ok(());
+        };
+        let file = crate::nozzle::NozzleFile::read(path)?;
+        let r = file.pick(self.nozzle_name.as_deref(), &self.name)?.clone();
+        self.apply_record(r)
+    }
+
+    /// Fills the keys left out from a hole of a nozzle run (CV4).
+    pub fn apply_record(&mut self, r: crate::nozzle::NozzleRecord) -> Result<()> {
+        if self.hole_diameter.is_none() {
+            self.hole_diameter = Some(r.hole_diameter);
+        }
+        if is_one(&self.area_contraction) {
+            self.area_contraction = r.area_contraction.min(1.0);
+        }
+        if !self.rate_shape.is_empty() {
+            if !self.rate.is_empty() || self.mass_flow != 0.0 {
+                bail!("give rate_shape or one of rate and mass_flow, not both");
+            }
+            if self
+                .rate_shape
+                .iter()
+                .any(|[_, s]| !(s.is_finite() && *s >= 0.0))
+            {
+                bail!("the shares of rate_shape must be zero or positive");
+            }
+            self.rate = self
+                .rate_shape
+                .iter()
+                .map(|&[t, s]| [t, s * r.mass_flow])
+                .collect();
+            // (the resolved case holds the rate itself)
+            self.rate_shape.clear();
+        } else if self.rate.is_empty() && self.mass_flow == 0.0 {
+            self.mass_flow = r.mass_flow;
+        }
+        // the turbulence at the exit: that of the run, or the estimate of
+        // Huh and Gosman where the user gives the hole length
+        if self.hole_length.is_some() {
+            if self.discharge_coefficient.is_none() {
+                self.discharge_coefficient = Some(r.discharge_coefficient);
+            }
+        } else if self.nozzle_k.is_none()
+            && self.nozzle_epsilon.is_none()
+            && self.discharge_coefficient.is_none()
+        {
+            self.nozzle_k = r.k;
+            self.nozzle_epsilon = r.epsilon;
+        }
+        self.nozzle = Some(std::sync::Arc::new(r));
+        Ok(())
+    }
+
     /// The mass flow at time `t` since the start of the injection (kg/s).
     pub fn mass_flow_at(&self, t: f64) -> f64 {
         if self.rate.is_empty() {
@@ -1717,7 +1802,7 @@ impl SpraySection {
             *f = dir.join(&*f);
         }
         for i in &mut self.injectors {
-            if let Some(f) = &mut i.samples {
+            for f in [&mut i.samples, &mut i.nozzle_file].into_iter().flatten() {
                 *f = dir.join(&*f);
             }
         }
@@ -1776,11 +1861,12 @@ impl SpraySection {
             if let Some(l) = f.liquid {
                 self.liquid = l;
             }
-            // the sample tables of the spray file lie next to it (D322)
+            // the sample tables (D322) and nozzle files (CV4) of the spray
+            // file lie next to it
             let dir = path.parent().unwrap_or(Path::new(""));
             self.injectors.extend(f.injectors.into_iter().map(|mut i| {
-                if let Some(s) = &mut i.samples {
-                    *s = dir.join(&*s);
+                for f in [&mut i.samples, &mut i.nozzle_file].into_iter().flatten() {
+                    *f = dir.join(&*f);
                 }
                 i
             }));
@@ -1792,6 +1878,8 @@ impl SpraySection {
                     .map_err(|e| anyhow::anyhow!("[[spray.injector]] {}: {e:#}", i.name))?;
                 i.sample_data = Some(std::sync::Arc::new(data));
             }
+            i.apply_nozzle()
+                .map_err(|e| anyhow::anyhow!("[[spray.injector]] {}: {e:#}", i.name))?;
         }
         self.liquid.apply_library()?;
         self.validate()

@@ -35,6 +35,7 @@ mod heat_pipe;
 mod immersed;
 mod inlet_table;
 mod mesh_motion;
+mod nozzle;
 mod porous_energy;
 mod porous_equilibrium;
 mod porous_moisture;

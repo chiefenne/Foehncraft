@@ -1,0 +1,131 @@
+# The convergent hole of an injector that does not cavitate (step 36, stage
+# CV4, check V12): a hole of the size of the ECN nozzle Spray A (210675),
+# with the cavitation model on. The model must stay quiet, and the
+# coefficients at the exit are those of a well-rounded nozzle.
+#
+#   python3 examples/meshes/injector_nozzle.py examples/meshes/injector_spray_a.su2 --preset spray-a
+#   foehn flow examples/cases/flow/two_fluid_nozzle_spray_a.toml --out OUT
+#   python3 examples/studies/injector_nozzles/compare.py 210675 OUT
+#
+# The hole is 1 mm long and narrows from 102 µm to 89.4 µm (k factor 1.3),
+# with an inlet radius of 25 µm (the table of the ECN page).
+#
+# n-dodecane at 90 C from 1500 bar into 60 bar of liquid. The liquid has
+# one density, that at the chamber pressure (the reference of the
+# published coefficients); at 1500 bar it is about 12 % denser, which the
+# run leaves out. One wedge of 2 degrees, k-ω SST, nuclei and drops as in
+# two_fluid_cavitation_winklhofer.toml.
+#
+# Course of the run: the liquid starts from rest into a chamber at 1000 bar,
+# where nothing cavitates; the vortex of the start leaves the chamber after
+# about 6 µs. From 8 to 11 µs the chamber falls to 60 bar, with a shorter
+# time step from there on; the means of the hand-over file `nozzle.json` are
+# those from 15.5 µs on. With the full drop from the start the core of that
+# vortex is one large vapour cavity in the chamber, and the run breaks there.
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/injector_spray_a.su2"
+wedge = 2.0
+
+[fluid]
+density = 703.0
+viscosity = 5.29e-4
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+pressure = 1.0e8                 # the chamber at the start, below
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[two_fluid]
+surface_tension = 0.0200
+lift = "none"
+wall_lubrication = "none"
+initial = 0.0
+
+[two_fluid.blending]
+liquid_diameter = 1.0e-6
+
+[two_fluid.gas]
+name = "vapour"
+density = 0.0699
+viscosity = 5.5e-6
+diameter = 1.0e-5
+
+[two_fluid.inflow.inlet]
+alpha = 0.0
+
+[two_fluid.energy]
+liquid_specific_heat = 2465.0
+liquid_conductivity = 0.123
+initial_temperature = 363.0
+inflow_temperature = { inlet = 363.0 }
+
+[two_fluid.energy.phase.vapour]
+specific_heat = 1950.0
+conductivity = 0.014
+density = "saturated"
+
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = { liquid = "n-dodecane" }
+nuclei_density = 1.5e14
+nucleus_diameter = 1.0e-6
+maximum_diameter = 1.0e-5
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 1500.0e5
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+# The chamber stays at 1000 bar until 8 µs and falls to 60 bar over 3 µs.
+[tables.opening]                  # 3 s² − 2 s³ with s = (t − 8 µs)/(3 µs)
+x = [0.0e-6, 8.0e-6, 8.375e-6, 8.75e-6, 9.125e-6, 9.5e-6, 9.875e-6, 10.25e-6, 10.625e-6, 11.0e-6]
+y = [0.0, 0.000000, 0.042969, 0.156250, 0.316406, 0.500000, 0.683594, 0.843750, 0.957031, 1.000000]
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = "1.0e8 - 9.4e7 * opening(t)"
+[boundary.sac]
+type = "wall"
+[boundary.hole]
+type = "wall"
+[boundary.chamber]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-4
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 8.0e-9
+end_time = 19.0e-6
+
+[[schedule]]                      # the fall of the pressure and the vapour
+at_time = 8e-6
+set = { time.time_step = 3.0e-9 }
+
+[output]
+fields_every = 1000
+monitor_every = 10
+
+[[output.nozzle]]
+name = "hole"
+exit = { point = [1.0e-3, 0.0, 0.0], normal = [1.0, 0.0, 0.0] }
+inlet = "inlet"
+outlet = "outlet"
+from = 15.5e-6
+
+[verification]
+require_convergence = false
