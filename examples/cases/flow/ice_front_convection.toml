@@ -48,6 +48,7 @@ solid = { specific_heat = 2100.0, conductivity = 2.2 }
 initial = 278.15
 [energy.melting]
 front = "sharp"
+iterations = 150                     # the front moves on by a whole column
 
 [initial]
 velocity = [0.0, 0.0, 0.0]
