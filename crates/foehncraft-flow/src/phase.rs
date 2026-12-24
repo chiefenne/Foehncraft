@@ -796,7 +796,7 @@ impl Interfaces {
                 let secant = i.previous.and_then(|(tp, np)| {
                     let dn = net - np;
                     (dn.abs() > 1e-14 * scale && tp != t_old)
-                        .then(|| t_old - net * (t_old - tp) / dn)
+                        .then_some(t_old - net * (t_old - tp) / dn)
                 });
                 i.previous = Some((t_old, net));
                 i.t0 = match (i.sec.saturation_temperature, secant) {
@@ -1420,7 +1420,7 @@ impl Interface {
             .sec
             .pore_radius
             .map(|r| area_v * h_fg * (sigma * rho_v / (2.0 * r)).sqrt());
-        let viscous = (s.vapour_pressure_drop > 0.0).then(|| q_in * p0 / s.vapour_pressure_drop);
+        let viscous = (s.vapour_pressure_drop > 0.0).then_some(q_in * p0 / s.vapour_pressure_drop);
         let limits = Limits {
             capillary,
             sonic,

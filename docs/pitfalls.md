@@ -55,6 +55,7 @@ instead.
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
 - [Cavitation runs: the sheet onset and the cavity pressure](#cavitation-runs)
 - [A GPU entry with one thread for a block of particles](#gpu-serial-threads)
+- [A new stable Rust can fail every branch at once](#new-stable-lints)
 - [Bodies in a periodic unit: the drive, the start and the average](#periodic-unit-bodies)
 
 <a id="steady-runs"></a>
@@ -2500,6 +2501,19 @@ code was as fast as before, so no test showed it.
 - A change to what runs in every step of a solver with a GPU path needs a
   run of its check command on a GPU, and the speeds compared with the
   table in the gallery: the results alone say nothing.
+
+<a id="new-stable-lints"></a>
+## A new stable Rust can fail every branch at once
+
+The gate runs `stable` with `-D warnings`. On 2026-12-24 Rust 1.101 changed
+what clippy reports and every pull request, and `main`, turned red with no
+change of the sources.
+
+- Look at whether the lines named are your own before you touch a branch.
+- Fix it once, in a small pull request of its own, after `rustup update
+  stable`; the other branches then take `main` and run again.
+- `then_some` evaluates its value in both cases: check that each one the
+  lint asks for cannot panic (floating point only here).
 
 <a id="periodic-unit-bodies"></a>
 ## Bodies in a periodic unit: the drive, the start and the average
