@@ -176,7 +176,7 @@ FLOW = {
         # compressible fog (fog track C10): the Barschdorff steam nozzle
         # (about 15 minutes) and the humid-air nozzle (about 10 minutes)
         "fog_steam_nozzle_barschdorff", "fog_humid_air_nozzle",
-        # the settling chamber (fog track C8), about LONGMIN minutes
+        # the settling chamber (fog track C8), about 8 minutes
         "fog_settling_chamber",
         # the Taylor-Green vortex at Re 1600 with the sigma model (step 37, LES1; three minutes)
         "les_taylor_green_re1600",

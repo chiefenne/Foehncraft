@@ -841,7 +841,7 @@ goes into the continuity defect, and a closed volume (`thermodynamic_pressure
 = "closed-volume"`) holds its mass fixed; give a handover case an opening.
 
 <a id="fog-drift"></a>
-**Merging, settling and deposition** (fog track C8, D512, [recipe PRNUM](../recipes/fog.md#fog-drift)).
+**Merging, settling and deposition** (fog track C8, D512, [recipe 504](../recipes/fog.md#fog-drift)).
 Without these tables the droplets go where the gas goes and keep their
 number. With them each time step first moves the droplets against the gas,
 then lets them merge, then takes the fog step above. Each quadrature node

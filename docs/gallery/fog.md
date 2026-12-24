@@ -11,6 +11,7 @@ distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 | 407y | [Fog nucleating in the fluctuations of turbulent mixing](#fog-turbulence) | C7 | `[fog.turbulence]`: the mixture fraction of two streams and its variance (algebraic or transported), nucleation, the activation of nuclei and the growth of the droplets averaged over a presumed β-PDF, the state of each point on the mixing line through the cell mean |
 | 407z | [Fog that absorbs and scatters thermal radiation](#fog-optics) | C9 | `[fog.optics]`: a Lorenz-Mie table of liquid water (Hale & Querry), Planck-mean absorption and scattering of the droplets from the QMOM nodes, Henyey-Greenstein scattering in the Monte Carlo radiation, the droplets added to every grey gas, the derived field `fog-optics` (visible extinction, visibility, liquid content, Sauter diameter), the tool `radiation.mie` |
 | 450 | [Wet steam and humid air condensing in a supersonic nozzle](#fog-compressible) | C10 | `[fog]` in the all-speed form: the local pressure in each cell's fog step, the latent heat in the total energy, droplets that grow after the droplet-temperature law (Young/Gyarmathy in pure steam, Stefan flow through air), Kantrowitz's non-isothermal nucleation rate, the condensation shock against the measured onset of the ITSM/Barschdorff nozzle |
+| 504 | [Fog droplets that merge, settle and deposit on the walls](#fog-drift) | C8 | `[fog.coagulation]`: Brownian, turbulent and gravitational merging on the quadrature nodes; `[fog.drift]`: every droplet size falls at its own speed and deposits on the walls, from a turbulent flow after Wood (1981); fog that enters with an inlet (`fog.boundary`); `fog_deposition.csv`, ledger rows for the liquid on the walls |
 
 ---
 
@@ -67,7 +68,7 @@ reaches only S ≈ 2 in the cell mean, too little for homogeneous
 nucleation: its fog needs the nuclei. *(C3: large drops can be handed over
 to spray parcels, `fog.handover_radius`. C5: the liquid is carried once,
 so liquid and μ₃ no longer drift apart. C6: condensation nuclei, [407x](#fog-nuclei).
-C8: merging, settling and deposition, [PRNUM](#fog-drift).)*
+C8: merging, settling and deposition, [504](#fog-drift).)*
 
 ```bash
 cargo build --release -p foehncraft-cli
@@ -124,7 +125,7 @@ their Kelvin size.
 nucleation see the cell mean of the saturation here; `[fog.turbulence]`
 averages them over the fluctuations of the mixing layer
 ([407y](#fog-turbulence)). Merging, settling and wall deposition are off
-unless asked for ([PRNUM](#fog-drift)); no nuclei are scavenged by droplets. μ₃ counts the whole droplet, core included
+unless asked for ([504](#fog-drift)); no nuclei are scavenged by droplets. μ₃ counts the whole droplet, core included
 (at most about 10⁻³ of a newly activated droplet).
 
 ```bash
@@ -403,4 +404,77 @@ python3 -m tools.plot.fog_nozzles docs/figures/gallery output/fog_steam_nozzle o
 ```
 
 Recipe: [450](../recipes/fog.md#fog-compressible). Cases:
+[case catalogue](../cases/flow.md).
+
+---
+
+<a id="fog-drift"></a>
+## 504. Fog droplets that merge, settle and deposit on the walls
+
+<img src="../figures/gallery/fog_settling_chamber.png" alt="A settling chamber of 4 m by 1 m, five field panels and a chart. Gas speed: a jet of 0.8 m/s along the ceiling from the inlet slot at the top left to the outlet slot at the top right, a slow return flow of about 0.2 m/s along the floor. Fog liquid: 5 g per kg of gas in the jet, 4.5 in most of the chamber, a clear layer that grows along the ceiling. Sauter mean diameter: about 27.5 µm at the inlet, down to 15 µm in the thin fog below the ceiling, up to 29 µm in the bottom left corner. Droplets per cm³: about 1000 at the inlet, 900 in the chamber, 400 below the ceiling. Droplets lost by merging: up to about 1 per cm³ and second along the edge of the jet. Water on the floor after 60 s: 8 to 10 g per m² over the first 2.5 m, about 5 near the outlet." width="1100" height="1550">
+
+<img src="../figures/gallery/fog_deposition.png" alt="Two charts. Left: deposition velocity V⁺ over the relaxation time τ⁺ on logarithmic axes; six points of Foehncraft from τ⁺ = 1.3 to 110 lie on Wood's curve, which rises with the square of τ⁺ to a plateau of 0.13; the two points on the plateau lie slightly below it. Right: the number of droplets in a closed box over 60 s falls from 44 000 to 8 700; the points of Foehncraft lie on the line of Smoluchowski's equation." width="1320" height="528">
+
+Fog does not stay in the air for ever. Its droplets fall, the large ones
+first; they meet and merge into larger ones, which fall faster; and the
+eddies of a turbulent flow throw them onto the walls. Without this a
+simulated fog follows the gas and never gets thinner. `[fog.drift]` and
+`[fog.coagulation]` add the three ([keys and physics](../cases/flow-keys.md#fog-drift)).
+
+`fog_settling_chamber.toml` blows air at 20 °C with 5 g/kg of coarse fog
+(median radius 8 µm, spread 1.6) through a chamber of 4 m by 1 m. After 60 s, three
+times the volume of the chamber, the floor takes 63 mg/s
+(the case is 0.1 m deep), which is 53 % of the fog that enters. Two textbook limits frame it: a
+chamber mixed over its height would hold back 47 % of this fog, one without any
+mixing 60 %. The ceiling clears, and the fog that is left there is
+the finest. Merging is slow at 1000 droplets per cm³: it takes about one
+droplet in a thousand per second.
+
+`fog_settling_box.toml`, `fog_merging_box.toml` and
+`fog_deposition_pipe.toml` are the checks behind it.
+
+**What is checked.**
+
+- *Settling*: in still, saturated air droplets of 10 µm radius bring
+  ρ Y_l V A per second to the floor, to 1 %; the other walls get nothing, and the
+  first law closes to 10⁻⁹.
+- *Merging*: the number of droplets in a closed box falls to a fifth and
+  stays within 0.5 % of Smoluchowski's equation solved on 60 size classes;
+  the liquid stays. The kernels meet the exact solutions for a constant
+  and a shear kernel and the self-preserving decay constant 2.147 of
+  Friedlander and Wang (1966).
+- *Deposition*: in a turbulent pipe (12.7 mm, Re = 50 000, the one of Liu
+  and Agarwal, 1974) six droplet sizes deposit at Wood's velocity within 6 % while
+  the droplets follow the eddies in part (τ⁺ up to 7) and 9 to 16 % below
+  it for larger ones. Wood's law is built into the wall treatment, so this
+  checks the way from the wall cell to the mean of the pipe; the measurements
+  behind the law scatter by a factor of 2 to 3.
+
+**Found on the way.** The first picture of the chamber had a sharp stair
+in the droplet size: where the transport had limited the moments and the
+liquid of a cell apart, the fog step reset the third moment alone, the set
+broke and fell back to droplets of one size, and everything downstream stayed so.
+Half as much fog reached the floor. Now all radii are scaled together,
+which keeps the number, the liquid and the spread, in every fog case.
+
+**What this version does not do.** No impaction in bends or on obstacles
+(away from the walls the droplets have no inertia of their own), no
+thermophoresis, smooth walls only, no merging with the parcels of a
+spray. Turbulent merging and deposition need a RANS model with wall
+functions. The drift does not run in the all-speed form or on several
+ranks. No measured settling chamber is compared yet.
+
+```bash
+cargo build --profile ci -p foehncraft-cli
+target/ci/foehn flow examples/cases/flow/fog_settling_chamber.toml --out output/fog_settling_chamber
+target/ci/foehn flow examples/cases/flow/fog_merging_box.toml --out output/fog_merging_box
+for r in 0.4 0.7 1 1.5 2.5 4; do
+  target/ci/foehn flow examples/cases/flow/fog_deposition_pipe.toml --out output/fog_pipe_$r \
+    --set fog.initial.median_radius=${r}e-6 --set fog.boundary.xmin.median_radius=${r}e-6
+done
+pip install matplotlib h5py numpy
+python3 -m tools.plot.fog_coagulation docs/figures/gallery output/fog_settling_chamber output/fog_merging_box output/fog_pipe_*
+```
+
+Recipe: [504](../recipes/fog.md#fog-drift). Cases:
 [case catalogue](../cases/flow.md).

@@ -11,7 +11,7 @@ grow in a supersaturated gas (`[fog]`; the keys are on the
 | 407y | [Let fog nucleate in the fluctuations of turbulent mixing](#fog-turbulence) |
 | 407z | [Let fog absorb and scatter thermal radiation, and see its visibility](#fog-optics) |
 | 450 | [Let steam or humid air condense in a supersonic nozzle](#fog-compressible) |
-| PRNUM | [Let fog droplets merge, settle and deposit on the walls](#fog-drift) |
+| 504 | [Let fog droplets merge, settle and deposit on the walls](#fog-drift) |
 
 ---
 
@@ -49,7 +49,7 @@ derived = ["humidity"]           # saturation_ratio, relative_humidity, dew_poin
 
 Give the inlets their vapour. Fog can enter with the gas as well: name
 `H2O(L)` in the inlet's mass fractions and its droplet size in
-`fog.boundary` ([PRNUM](#fog-drift)). Where fog is to form by mixing, look at the mixing line first:
+`fog.boundary` ([504](#fog-drift)). Where fog is to form by mixing, look at the mixing line first:
 homogeneous nucleation needs a saturation ratio of about 4 or more near
 room temperature, which the mixing of an unsaturated warm humid stream
 with cold air reaches (90 °C, Y_H2O = 0.40 with −5 °C air: S ≈ 8); a
@@ -334,7 +334,7 @@ Gallery: [450](../gallery/fog.md#fog-compressible).
 ---
 
 <a id="fog-drift"></a>
-## PRNUM. Let fog droplets merge, settle and deposit on the walls
+## 504. Let fog droplets merge, settle and deposit on the walls
 
 **Add two tables to a case with `[fog]`** (fog track C8; the keys and the
 physics are on the [key page](../cases/flow-keys.md#fog-drift)). Both work
@@ -399,4 +399,4 @@ target/ci/foehn flow examples/cases/flow/fog_deposition_pipe.toml --out output/f
 python3 tools/check/fog_coagulation.py   # tests, all runs with six sizes, the pictures, the bands
 ```
 
-Gallery: [PRNUM](../gallery/fog.md#fog-drift).
+Gallery: [504](../gallery/fog.md#fog-drift).

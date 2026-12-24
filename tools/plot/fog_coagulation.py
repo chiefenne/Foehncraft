@@ -128,14 +128,13 @@ def chamber(out, run):
     yl = field(d, "Y_H2O_L") * 1000.0
     number = field(d, "fog_m0") / NUMBER_SCALE * rho * 1e-6
     d32 = field(d, "fog_d32") * 1e6
-    fog = yl > 0.02
     merging = np.maximum(field(d, "fog_merging_rate"), 0.0) * 1e-6
     fields = [
         (field(d, "speed"), RAINBOW, "gas speed (m/s)", (0.0, None)),
         (yl, "magma", "fog liquid (g per kg gas)", (0.0, None)),
-        (np.where(fog, d32, np.nan), "plasma", "Sauter mean diameter d32 (µm)", "log"),
-        (np.where(fog & (number > 0), number, np.nan), "viridis", "droplets per cm³", "log"),
-        (np.where(fog & (merging > 0), merging, np.nan), "cividis", "droplets lost by merging\nper cm³ and second", "log"),
+        (d32, "plasma", "Sauter mean\ndiameter d32 (µm)", None),
+        (number, "viridis", "droplets per cm³", None),
+        (merging, "cividis", "droplets lost by merging\nper cm³ and second", (0.0, None)),
     ]
     fig = plt.figure(figsize=(11.0, 15.5), constrained_layout=True)
     gs = fig.add_gridspec(6, 1, height_ratios=[1, 1, 1, 1, 1, 0.9])

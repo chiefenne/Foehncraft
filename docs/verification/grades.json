@@ -3770,8 +3770,25 @@
    "gaps": [
     "no measured fog on nuclei (droplet numbers, sizes, visibility of a plume) compared yet",
     "without [fog.turbulence] activation and nucleation see the cell-mean saturation; with it the PDF of the mixture fraction (fog.turbulence, C7)",
-    "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets; no coagulation or deposition (C8)",
+    "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets",
     "the moments keep the soft sink of 390d (f/dt), so an evaporating fog leaves a small remnant per step; an exact sink re-nucleated the quench duct (EQMOM or a positivity-preserving transport of the moments would cure both)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "fog.drift",
+   "title": "Fog droplets that merge, settle and deposit on the walls (C8, D512)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "the pipe compares with Wood's fit, not with the single measurements of Liu and Agarwal (1974); no measured settling chamber or merging fog compared yet",
+    "no inertial impaction in bends or on obstacles, no thermophoresis, smooth walls only, no settling through open boundaries",
+    "turbulent merging and deposition need a RANS model; a mesh that resolves the wall layer under-predicts the deposition (use wall functions)",
+    "the drift does not run in the all-speed form, on several ranks or on a deforming mesh; fog droplets do not merge with spray parcels",
+    "first-order upwind in space and time for the fall; the deposited totals restart at zero"
    ],
    "range": {}
   },

@@ -44,6 +44,7 @@ instead.
 - [Species mixtures in the all-speed form](#all-speed-species)
 - [Turbulence in the all-speed form](#all-speed-turbulence)
 - [Fog in supersonic nozzles (time-marched from rest)](#all-speed-fog-nozzles)
+- [Moments of a droplet size distribution](#fog-moments)
 - [HDF5 files and started programs](#hdf5-lock)
 - [Laminar flames: accounts, balanced splitting and periodic sides](#laminar-flames)
 - [Turbulent jet flames in a slow coflow](#jet-flames-coflow)
@@ -1833,6 +1834,27 @@ jet on meshes of 171 400 and 381 500 cells.
 - **A steady check by the shock positions, not the residuals.** The
   coarse plume at 3000 outer iterations had residuals of 10⁻⁴ and looked
   converged; its shock cells behind x = 0.86 m moved on for another 2000.
+
+<a id="fog-moments"></a>
+## Moments of a droplet size distribution
+
+Found in fog stage C8 (2026-12-24, gallery 504).
+
+- **Never overwrite one moment alone.** The transport limits every moment
+  and the liquid on its own, so μ₃ and the liquid of a cell differ by some
+  per cent at a front. Setting μ₃ to the liquid and leaving μ₀ to μ₂ makes
+  μ₀μ₂ − μ₁² or μ₁μ₃ − μ₂² small or negative, the quadrature falls back
+  to one node, and that node's own μ₃ differs from the liquid again in the
+  next step: the state locks, and the size spread is gone in everything
+  downstream (a settling chamber lost half of its deposition). Scale all radii by the
+  same factor instead (`fog::tie_moments`): number, liquid and shape stay.
+- **Look at a picture of d32, not only at the books.** Mass, number and the
+  first law all closed while the sizes were wrong; the flaw showed as a
+  stair in the picture of the Sauter diameter.
+- **A deposition law has a reference concentration.** Wood's velocity
+  belongs to the mean of the pipe. Used with the concentration of the
+  wall cell it comes out up to 40 % low, because the flow solver resolves
+  the resistance of the core a second time.
 
 <a id="all-speed-fog-nozzles"></a>
 ## Fog in supersonic nozzles (time-marched from rest)
