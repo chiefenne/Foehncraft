@@ -1,1 +1,0 @@
-- **Liquids as particles: restart.** `sph.run` writes `restart.sph` (at the end and every `[output] restart_every` seconds) and goes on from it with `restart`: the continued run has the bits of one that never stopped, on the CPU and with the GPU kernels. A file of another case is refused (SPH006).

@@ -1,1 +1,0 @@
-- **Sprays on a GPU: the confirming run** (RTX 2080): with the host tracker as the default the spray sweep passes all 52 steps and takes the time of the runs before GPU plan G8 or less (evaporation 119,400 ns per cell and step, 1,479,071 with the parcel kernel). Gallery 461.
