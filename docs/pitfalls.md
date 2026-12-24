@@ -54,6 +54,7 @@ instead.
 - [Turned periodic pairs near an axis](#turned-periodic-axis)
 - [CI caches and case sets](#ci-caches-case-sets)
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
+- [Melting: the front cell](#melting-front-cell)
 - [Cavitation runs: the sheet onset and the cavity pressure](#cavitation-runs)
 - [A GPU entry with one thread for a block of particles](#gpu-serial-threads)
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
@@ -2443,6 +2444,24 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   than the 14 gas fields the host tracker fetched: the copies of the
   small cases rise while those of the 162k mesh fall. Quote both, with
   the cell and parcel counts.
+
+<a id="melting-front-cell"></a>
+## Melting: the front cell
+
+- **Do not blend the conductivities of a front cell by its liquid
+  fraction.** The cell sits at T_m; what conducts to a colder neighbour is
+  solid, to a warmer one liquid. The blend k_s + f (k_l − k_s) made the ice
+  1 % too thin on 200 cells, and a switch by the state of the cell jumps,
+  so that some steps have no solution. The mean ∫k dT/ΔT between the two
+  temperatures (Kirchhoff) has neither fault (0.01 %).
+- **Cells that change phase take turns.** When every cell past the end of
+  its change switches at once, two neighbours at the front can switch back
+  and forth without end, and the heat of that step does not close. After six
+  passes only the one of each neighbouring group that is furthest past its
+  end switches.
+- **Repeat the energy solve to a tight tolerance.** With a loose linear
+  tolerance per pass the imbalance adds up (1.5e-7 of the heat flow against
+  4e-9 with 1e-5 per pass).
 
 <a id="cavitation-runs"></a>
 ## Cavitation runs: the sheet onset and the cavity pressure

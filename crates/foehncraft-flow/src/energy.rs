@@ -168,6 +168,10 @@ pub struct EnergySection {
     /// on have moved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frozen_flow: Option<FrozenFlow>,
+    /// How the liquid fraction of melting materials is solved (step 41,
+    /// C1, [`crate::melting`]); the materials say what melts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub melting: Option<crate::melting::MeltingSettings>,
 }
 
 /// `[energy.frozen_flow]`: the frozen-flow march of a transient conjugate
@@ -1472,6 +1476,8 @@ pub struct Fluid {
     /// μ(T) (Pa s), when the viscosity is a form of T (else the flow keeps
     /// its viscosity).
     pub mu: Option<Curve>,
+    /// The change to a solid (step 41, C1).
+    pub melting: Option<crate::melting::Model>,
 }
 
 /// The thermal properties of the `[fluid]` (its material, with the
@@ -1611,12 +1617,18 @@ pub fn fluid_of(case: &crate::case::FlowCase, env: &Env, region: Option<&str>) -
         }
         _ => None,
     };
+    let melting = m
+        .melting
+        .as_ref()
+        .map(|s| crate::melting::Model::resolve(s, &owner, &m, env, cond, &cp, &k))
+        .transpose()?;
     Ok(Fluid {
         material,
         rho,
         cp,
         k,
         mu,
+        melting,
     })
 }
 
@@ -1738,18 +1750,31 @@ pub fn solid_material(
         MAT_SOLID,
         "material `{name}`: the density must be > 0, is {rho}"
     );
+    let cp = curve(
+        m.specific_heat.as_ref().unwrap(),
+        "specific_heat",
+        &owner,
+        &m,
+        env,
+        cond,
+    )?;
+    let k = curve(k.as_ref().unwrap(), "conductivity", &owner, &m, env, cond)?;
+    crate::need!(
+        m.melting.is_none() || aniso.is_none(),
+        MELTING_UNSUPPORTED,
+        "material `{name}`: a material that melts needs one conductivity, not one per direction"
+    );
+    let melting = m
+        .melting
+        .as_ref()
+        .map(|s| crate::melting::Model::resolve(s, &owner, &m, env, cond, &cp, &k))
+        .transpose()?;
     Ok(Material {
         name: name.clone(),
         rho,
-        cp: curve(
-            m.specific_heat.as_ref().unwrap(),
-            "specific_heat",
-            &owner,
-            &m,
-            env,
-            cond,
-        )?,
-        k: curve(k.as_ref().unwrap(), "conductivity", &owner, &m, env, cond)?,
+        cp,
+        k,
+        melting,
         aniso,
         mu: None,
         fluid: false,
@@ -1765,6 +1790,7 @@ pub fn fluid_material(f: &Fluid, name: &str, t_ref: f64) -> Material {
         rho: f.rho,
         cp: f.cp.clone(),
         k: f.k.clone(),
+        melting: f.melting.clone(),
         aniso: None,
         mu: f.mu.clone(),
         fluid: true,
@@ -1784,6 +1810,9 @@ pub struct Material {
     /// k(T) (W/(m K)); of an orthotropic solid the first principal value
     /// (the equation takes [`Material::tensor`]).
     pub k: Curve,
+    /// The change between solid and liquid (step 41, C1); `cp` and `k` are
+    /// then those of the liquid.
+    pub melting: Option<crate::melting::Model>,
     /// An orthotropic conductivity (stage 7d2).
     pub aniso: Option<Aniso>,
     /// μ(T) (Pa s) of a fluid whose viscosity follows T.
@@ -1805,6 +1834,58 @@ pub struct Aniso {
 }
 
 impl Material {
+    /// c_p at `t` (K) and the liquid fraction `f` (which a material that
+    /// does not melt ignores).
+    pub fn cp_at(&self, t: f64, f: f64) -> f64 {
+        match &self.melting {
+            Some(m) => f * self.cp.at(t) + (1.0 - f) * m.cp.at(t),
+            None => self.cp.at(t),
+        }
+    }
+
+    /// k at `t` (K) and the liquid fraction `f`, as [`cp_at`](Self::cp_at).
+    pub fn k_at(&self, t: f64, f: f64) -> f64 {
+        match &self.melting {
+            Some(m) => f * self.k.at(t) + (1.0 - f) * m.k.at(t),
+            None => self.k.at(t),
+        }
+    }
+
+    /// The sensible enthalpy of the equation; with `dependent` off c_p is
+    /// that of [`Material::t_ref`].
+    pub fn enthalpy(&self, dependent: bool) -> Enthalpy {
+        let of = |c: &Curve| {
+            if dependent {
+                Enthalpy::of(c)
+            } else {
+                Enthalpy::constant(c.at(self.t_ref))
+            }
+        };
+        match &self.melting {
+            Some(m) => Enthalpy::melting(of(&m.cp), of(&self.cp), m.solidus, m.liquidus),
+            None => of(&self.cp),
+        }
+    }
+
+    /// ∫k dT over the phases of a melting material (Kirchhoff's transform;
+    /// the same integral as [`Material::enthalpy`] with k in place of c_p).
+    pub fn conduction_integral(&self, dependent: bool) -> Option<Enthalpy> {
+        let of = |c: &Curve| {
+            if dependent {
+                Enthalpy::of(c)
+            } else {
+                Enthalpy::constant(c.at(self.t_ref))
+            }
+        };
+        let m = self.melting.as_ref()?;
+        Some(Enthalpy::melting(
+            of(&m.k),
+            of(&self.k),
+            m.solidus,
+            m.liquidus,
+        ))
+    }
+
     /// The conductivity along the unit normal `n` at `t` (K): nᵀ K n.
     pub fn k_along(&self, t: f64, n: [f64; 3]) -> f64 {
         let m = self.tensor(t);
@@ -1865,6 +1946,43 @@ pub struct Enthalpy {
     h: Vec<f64>,
     cp_lo: f64,
     cp_hi: f64,
+    /// Two phases (a melting material) in place of the grid.
+    phases: Option<Box<Phases>>,
+}
+
+/// h_s of a material that melts: the solid below the solidus, the liquid
+/// above the liquidus, c_p weighted with the linear liquid fraction between
+/// them.
+#[derive(Debug, Clone, PartialEq)]
+struct Phases {
+    solid: Enthalpy,
+    liquid: Enthalpy,
+    ts: f64,
+    tl: f64,
+    /// h_s at the solidus and at the liquidus.
+    hs: f64,
+    hl: f64,
+}
+
+impl Phases {
+    fn at(&self, t: f64) -> f64 {
+        if t <= self.ts {
+            return self.hs + self.solid.at(t) - self.solid.at(self.ts);
+        }
+        if t >= self.tl {
+            return self.hl + self.liquid.at(t) - self.liquid.at(self.tl);
+        }
+        let (r, x) = (self.tl - self.ts, t - self.ts);
+        let (cs, cl) = self.means();
+        self.hs + cs * x + 0.5 * (cl - cs) * x * x / r
+    }
+
+    /// The mean c_p of each phase between solidus and liquidus.
+    fn means(&self) -> (f64, f64) {
+        let r = self.tl - self.ts;
+        let of = |h: &Enthalpy| (h.at(self.tl) - h.at(self.ts)) / r;
+        (of(&self.solid), of(&self.liquid))
+    }
 }
 
 impl Enthalpy {
@@ -1879,7 +1997,32 @@ impl Enthalpy {
             h: Vec::new(),
             cp_lo: cp,
             cp_hi: cp,
+            phases: None,
         }
+    }
+
+    /// h_s of a material that melts between `ts` and `tl` (equal: at one
+    /// temperature), without the latent heat: continuous in T.
+    pub fn melting(solid: Self, liquid: Self, ts: f64, tl: f64) -> Self {
+        let mut p = Phases {
+            solid,
+            liquid,
+            ts,
+            tl,
+            hs: 0.0,
+            hl: 0.0,
+        };
+        if tl > ts {
+            let (cs, cl) = p.means();
+            p.hl = 0.5 * (cs + cl) * (tl - ts);
+        }
+        let shift = p.at(H_REF_T);
+        p.hs -= shift;
+        p.hl -= shift;
+        let mut e = Self::constant(f64::NAN);
+        e.cp = None;
+        e.phases = Some(Box::new(p));
+        e
     }
 
     /// h_s of the curve `cp`.
@@ -1905,6 +2048,7 @@ impl Enthalpy {
             h,
             cp_lo: cp.at(lo),
             cp_hi: prev,
+            phases: None,
         };
         let shift = e.at(H_REF_T);
         for v in &mut e.h {
@@ -1922,6 +2066,9 @@ impl Enthalpy {
     pub fn at(&self, t: f64) -> f64 {
         if let Some(cp) = self.cp {
             return cp * (t - H_REF_T);
+        }
+        if let Some(p) = &self.phases {
+            return p.at(t);
         }
         let n = self.h.len();
         let x = (t - self.t0) / Self::STEP;

@@ -1729,6 +1729,7 @@ impl FlowCase {
         crate::fluids::validate(self)?;
         crate::porous::validate(self)?;
         crate::moisture::validate(self)?;
+        crate::melting::validate(self)?;
         crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;

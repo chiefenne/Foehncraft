@@ -565,6 +565,41 @@ const MOISTURE: &[Rule] = &[
     ),
 ];
 
+const MELTING: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "energy_solves",
+        "",
+        "Energy solves of the last outer iteration of the step",
+        "melting",
+    ),
+    (
+        "*_liquid_fraction",
+        "",
+        "Mean liquid fraction of {} by volume",
+        "melting",
+    ),
+    (
+        "*_liquid_volume",
+        "m³",
+        "Volume of the liquid in {}",
+        "melting",
+    ),
+    (
+        "*_solid_volume",
+        "m³",
+        "Volume of the solid in {}",
+        "melting",
+    ),
+    (
+        "*_latent_heat",
+        "J",
+        "Latent heat held by the liquid in {}",
+        "melting",
+    ),
+];
+
 const SPRAY: &[Rule] = &[
     INDEX_ITERATION,
     INDEX_STEP,
@@ -1544,6 +1579,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "forces" => vec![FORCES],
         "heat" => vec![HEAT],
         "moisture" => vec![MOISTURE],
+        "melting" => vec![MELTING],
         "spray" => vec![SPRAY],
         "spray-histogram" => vec![SPRAY_HISTOGRAM],
         "datums" => vec![DATUMS],
@@ -1581,6 +1617,7 @@ pub const KINDS: &[&str] = &[
     "forces",
     "heat",
     "moisture",
+    "melting",
     "spray",
     "spray-histogram",
     "datums",

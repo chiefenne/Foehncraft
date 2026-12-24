@@ -1208,6 +1208,29 @@ evidence = [
 gaps = ["no reference-data case of the energy equation with turbulence (the passive-scalar path has them; the energy path is checked against it)"]
 
 [[feature]]
+id = "energy.melting"
+area = "Energy"
+title = "Melting and solidification with latent heat (step 41, stage C1)"
+switch = "[materials.<name>.melting]"
+decisions = ["D540", "D541", "D542", "D543"]
+model = true
+evidence = [
+  { kind = "exact", case = "freezing_front_neumann", test = "crates/foehncraft-flow/tests/melting.rs::the_freezing_front_follows_neumann", what = "water at 5 degC freezes from a wall at -10 degC (Neumann, Carslaw & Jaeger 1959): 20.361 mm of ice after an hour against 20.363 mm on 200 cells, L2 error of T 0.0825, 0.0249, 0.0095, 0.0049 K on 50 to 400 cells", doc = "docs/gallery/melting.md#latent-heat" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/melting.rs::water_at_the_melting_point_freezes_as_stefan", what = "Stefan's one-phase problem: water that starts at 0 degC as liquid" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/melting.rs::a_solid_region_melts_as_neumann", what = "ice as a solid region melts on the exact front" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/melting.rs::a_melting_range_follows_its_similarity_solution", what = "an alloy between solidus and liquidus against its similarity solution: L2 error 0.0183, 0.0105, 0.0016, 0.00054 K on 100 to 800 cells, order about 1.7 from 100 to 400" },
+  { kind = "consistency", case = "wax_fins_melting", test = "crates/foehncraft-flow/tests/melting.rs::wax_melts_along_fins", what = "wax between aluminium fins in one matrix: the liquid only grows, the heat of every step closes" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/melting.rs::a_restart_continues_the_front_bit_identically", what = "a run continued from its restart file is that of an uninterrupted one bit for bit" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/melting.rs::melting_refuses_what_it_does_not_have", what = "the settings that do not work with melting yet end in MEL001 or MEL002" },
+]
+gaps = [
+  "no comparison with a measurement yet (conduction only; stage C2 brings the measured cavity)",
+  "a front cell has one temperature: the temperature near the front of a pure substance is first order in the cell size (stage C4)",
+  "the melt does not move, no density change, one rank, transient runs only",
+  "not run on a GPU yet",
+]
+
+[[feature]]
 id = "energy.volume_sources"
 area = "Energy"
 title = "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)"

@@ -1063,6 +1063,10 @@ fn supported_solver(case: &FlowCase) -> Result<()> {
             "volume sources ([[sources]], BFB-4a)",
         ),
         (
+            case.energy.is_some() && !crate::melting::regions(case).is_empty(),
+            "melting and solidification",
+        ),
+        (
             case.circuits.is_some(),
             "water and steam circuits behind the walls (SF7c)",
         ),

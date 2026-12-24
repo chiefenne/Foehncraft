@@ -1,0 +1,54 @@
+# Step 41: melting and solidification (L35, D540 to D543)
+
+Status: maintainer request of 2026-12-24 (water and ice, plastics with what
+injection moulding needs, metals, residual stress), planned in fifteen
+decisions; **go for the ice block C1, C2, C4, C3, I1, R1**, the plastics and
+metals each need their own go. **Stage C1 implemented 2026-12-24 (#508)**,
+[gallery 508](../gallery/melting.md#latent-heat).
+
+## Method
+
+The enthalpy method on the fixed mesh (Voller & Prakash 1987; Voller &
+Swaminathan 1991): each cell carries its liquid fraction f, the energy
+equation stores ρ(h_s(T) + L f).
+
+| Part | Choice |
+|---|---|
+| Latent term | ρVL(a₀f + a₁fⁿ + a₂fⁿ⁻¹)/Δt with the coefficients of the time scheme, a source linearised in T about the temperature that belongs to f |
+| Pure substance | a changing cell is held at T_m by a stiff slope; f follows from the heat balance |
+| Mixture, alloy | f linear between solidus and liquidus, the true slope |
+| Which cells change | an active set, renewed after each solve; from the seventh solve of a call on, of two neighbours only the one further past its end (all at once can cycle) |
+| Sensible heat | h_s of the solid below, of the liquid above, continuous at T_m; the h-form correction of D150 |
+| Conductivity | between two cells the mean ∫k dT/ΔT (Kirchhoff) over the phases between their temperatures. The blend k_s + f(k_l − k_s) of a front cell held the front back (ice 1 % too thin on 200 cells), and a k that depends on which cell is changing jumps, so that some steps had no solution |
+| Start of a step | the last level, not an extrapolation |
+
+## Stages of the ice block
+
+| Stage | Content | State |
+|---|---|---|
+| C1 | latent heat, exact fronts | implemented |
+| C2 | melting with flow: drag of the solid, buoyancy of the melt | next |
+| C4 | sharp front for pure substances on the same mesh, compared with the enthalpy method | planned |
+| C3 | density jump with a free surface | planned |
+| I1 | ice in pipes, tanks and heat stores | planned |
+| R1 | residual stress, first laws | planned |
+
+## Decisions
+
+- **D540** Enthalpy method on the fixed mesh as the base for all media, and
+  a sharp front for pure substances as a second method (C4).
+- **D541** The material says what melts (`[materials.<name>.melting]`): the
+  same model for the fluid and for solid regions, and no switch in the case.
+- **D542** 3D first; a shell solver for thin parts is a later option.
+- **D543** Every flow stage on the CPU and one GPU, ranks after the ice
+  block, stress on the CPU; an exact check per stage and one measured case
+  per track, with the pass band set beforehand.
+
+## Limits of C1
+
+A melting fluid is at rest, one density, one rank, transient only; refused
+with `MEL002`: turbulence models, species, scalars, sprays, two fluids,
+radiation, porous regions of a melting material, orthotropic conductivity,
+the accelerated, cycle-averaged and frozen-flow marches. The run on a GPU
+uses the host rows of the energy refresh as volume sources do; it has not
+been run on a GPU yet.

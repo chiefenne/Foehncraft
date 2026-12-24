@@ -1,0 +1,427 @@
+//! Melting and solidification, stage C1 (step 41): latent heat on the fixed
+//! mesh, docs/requirements/step41-melting-solidification.md.
+
+use foehncraft_flow::case::{FlowCase, FlowReport, run};
+use foehncraft_flow::diag;
+use foehncraft_flow::scalar::EnergyBalance;
+use std::path::{Path, PathBuf};
+
+fn cases() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/flow")
+}
+
+fn out(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("foehncraft_melting_{name}_{}", std::process::id()))
+}
+
+fn parse(text: &str) -> FlowCase {
+    FlowCase::from_toml(text, &cases()).unwrap()
+}
+
+fn text(file: &str) -> String {
+    std::fs::read_to_string(cases().join(file))
+        .unwrap()
+        .replace("\r\n", "\n")
+}
+
+fn run_text(text: &str, name: &str) -> FlowReport {
+    let dir = out(name);
+    let rep = run(&parse(text), name, &dir, |_| {}).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    rep
+}
+
+/// `a` replaced by `b`; fails when the case does not hold `a`.
+fn with(text: &str, a: &str, b: &str) -> String {
+    assert!(text.contains(a), "the case holds no `{a}`");
+    text.replace(a, b)
+}
+
+/// The Neumann case, 100 cells, steps of 20 s.
+fn neumann() -> String {
+    let t = with(
+        &text("freezing_front_neumann.toml"),
+        "[200, 1, 1]",
+        "[100, 1, 1]",
+    );
+    with(&t, "time_step = 5.0", "time_step = 20.0")
+}
+
+fn balance(r: &FlowReport) -> &EnergyBalance {
+    r.solves
+        .last()
+        .unwrap()
+        .scalars
+        .iter()
+        .find(|s| s.name == "temperature")
+        .unwrap()
+        .energy
+        .as_ref()
+        .unwrap()
+}
+
+fn l2(r: &FlowReport) -> f64 {
+    let s = &r.solves.last().unwrap().scalars;
+    s.iter()
+        .find(|s| s.name == "temperature")
+        .unwrap()
+        .l2
+        .unwrap()
+}
+
+/// The largest imbalance of the heat of any step.
+fn closes(r: &FlowReport) {
+    let h = r.solves[0].transient.as_ref().unwrap();
+    assert!(h.heat_relative_max.unwrap() < 1e-7, "{h:?}");
+}
+
+/// The root of `f` between `a` and `b`.
+fn root(f: impl Fn(f64) -> f64, mut a: f64, mut b: f64) -> f64 {
+    let up = f(a) > 0.0;
+    for _ in 0..100 {
+        let m = 0.5 * (a + b);
+        if (f(m) > 0.0) == up { a = m } else { b = m }
+    }
+    0.5 * (a + b)
+}
+
+/// erf by its series and erfc by its continued fraction (Abramowitz &
+/// Stegun 7.1.6, 7.1.14).
+fn erf(x: f64) -> f64 {
+    if x.abs() > 3.0 {
+        return x.signum() * (1.0 - erfc_large(x.abs()));
+    }
+    let (mut s, mut t) = (x, x);
+    for n in 1..200 {
+        t *= 2.0 * x * x / (2.0 * f64::from(n) + 1.0);
+        s += t;
+    }
+    2.0 / std::f64::consts::PI.sqrt() * (-x * x).exp() * s
+}
+
+fn erfc_large(x: f64) -> f64 {
+    let mut c = x;
+    for n in (1..60).rev() {
+        c = x + 0.5 * f64::from(n) / c;
+    }
+    (-x * x).exp() / (c * std::f64::consts::PI.sqrt())
+}
+
+/// λ of Neumann's solution: the phase that grows (`c`, `k`, driven by
+/// `d` = |T_w − T_m|) from the one that shrinks (`c2`, `k2`, `d2` =
+/// |T_0 − T_m|), one density 1000 kg/m³ and L = 3.34e5 J/kg.
+fn lambda(c: f64, k: f64, d: f64, c2: f64, k2: f64, d2: f64) -> f64 {
+    let (a, a2) = (k / (1e3 * c), k2 / (1e3 * c2));
+    let r = (a / a2).sqrt();
+    root(
+        |l| {
+            let n = l * r;
+            c * d / 3.34e5 * (-l * l).exp() / erf(l)
+                - k2 / k * r * c * d2 / 3.34e5 * (-n * n).exp() / (1.0 - erf(n))
+                - l * std::f64::consts::PI.sqrt()
+        },
+        1e-4,
+        3.0,
+    )
+}
+
+/// The front of the case after 3600 s: the volume that has changed over
+/// the cross-section of 1 mm².
+fn front(volume: f64) -> f64 {
+    volume / 1e-6
+}
+
+/// Neumann's freezing front on 50, 100 and 200 cells: the thickness of the
+/// ice within 0.5, 0.2 and 0.05 % of the exact one, the temperature error
+/// falling at least at first order over the two refinements, and the heat
+/// balance closed in every step.
+#[test]
+fn the_freezing_front_follows_neumann() {
+    let base = neumann();
+    let exact =
+        2.0 * lambda(2100.0, 2.2, 10.0, 4200.0, 0.6, 5.0) * (2.2f64 / 2.1e6 * 3600.0).sqrt();
+    assert!((exact - 0.020_363_155).abs() < 1e-8, "{exact}");
+    let mut e = Vec::new();
+    for (n, band) in [(50, 5e-3), (100, 2e-3), (200, 5e-4)] {
+        let t = with(&base, "[100, 1, 1]", &format!("[{n}, 1, 1]"));
+        let t = with(&t, "scalar_max_error = 0.05", "scalar_max_error = 0.1");
+        let r = run_text(&t, &format!("neumann{n}"));
+        assert!(r.failures.is_empty(), "{:?}", r.failures);
+        closes(&r);
+        let m = &balance(&r).melting;
+        assert_eq!(m.len(), 1, "{m:?}");
+        assert_eq!(m[0].region, "fluid");
+        let x = front(m[0].solid_volume);
+        assert!(
+            (x / exact - 1.0).abs() < band,
+            "{n} cells: {x} against {exact}"
+        );
+        e.push(l2(&r));
+    }
+    let order = (e[0] / e[2]).log2() / 2.0;
+    assert!(order > 0.9, "order {order}, errors {e:?}");
+}
+
+/// Stefan's problem: water at the melting point freezes from the wall,
+/// λ e^(λ²) erf(λ) = St/√π; and water that starts there as ice
+/// (`initial_liquid_fraction = 0`) stays ice.
+#[test]
+fn water_at_the_melting_point_freezes_as_stefan() {
+    let base = with(&neumann(), "T0 = 278.15 ", "T0 = 273.15 ");
+    let st: f64 = 2100.0 * 10.0 / 3.34e5;
+    let l = root(
+        |l| st / std::f64::consts::PI.sqrt() - l * (l * l).exp() * erf(l),
+        1e-4,
+        3.0,
+    );
+    let lam = base
+        .lines()
+        .find(|l| l.starts_with("lam = "))
+        .unwrap()
+        .to_string();
+    let base = with(&base, &lam, &format!("lam = {l:?}"));
+    let r = run_text(&base, "stefan");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    closes(&r);
+    let exact = 2.0 * l * (2.2f64 / 2.1e6 * 3600.0).sqrt();
+    let x = front(balance(&r).melting[0].solid_volume);
+    assert!((x / exact - 1.0).abs() < 3e-3, "{x} against {exact}");
+    // the same start as ice: no water anywhere, and no latent heat
+    let ice = with(
+        &base,
+        "[initial]\n",
+        "[energy.melting]\ninitial_liquid_fraction = 0.0\n\n[initial]\n",
+    );
+    let ice = with(&ice, "end_time = 3600.0", "end_time = 200.0");
+    let r = run_text(&with(&ice, "scalar_max_error = 0.05", ""), "stefan_ice");
+    let b = balance(&r);
+    assert!(b.melting[0].liquid_fraction == 0.0, "{b:?}");
+    assert!(b.latent_storage.unwrap().abs() < 1e-15, "{b:?}");
+}
+
+/// Ice that melts as a solid region: a hot wall against a block of ice at
+/// −5 °C, with Neumann's solution of the phases exchanged; the last tenth
+/// of the bar is a fluid that does not melt, for the case needs one.
+#[test]
+fn a_solid_region_melts_as_neumann() {
+    let base = neumann();
+    let l = lambda(4200.0, 0.6, 20.0, 2100.0, 2.2, 5.0);
+    let t = with(
+        &base,
+        "cells = [100, 1, 1]",
+        "cells = [100, 1, 1]\nzones = [{ name = \"ice\", lower = [0.0, 0.0, 0.0], upper = \
+         [0.09, 0.001, 0.001] }]",
+    );
+    let t = with(
+        &t,
+        "[fluid]\nmaterial = \"water-constant\"\n",
+        "[fluid]\ndensity = 1000.0\nviscosity = 1e-3\nspecific_heat = 2100.0\n\
+         conductivity = 2.2\n\n[regions.ice]\nkind = \"solid\"\nzones = [\"ice\"]\n\
+         material = \"water-constant\"\n",
+    );
+    let t = with(&t, "Tw = 263.15", "Tw = 293.15");
+    let t = with(&t, "T0 = 278.15", "T0 = 268.15");
+    let at = t.find("exact = ").unwrap();
+    let end = at + t[at..].find('\n').unwrap() + 1;
+    let t = format!("{}{}", &t[..at], &t[end..]);
+    let r = run_text(&with(&t, "scalar_max_error = 0.05", ""), "ice_block");
+    closes(&r);
+    let m = &balance(&r).melting;
+    assert_eq!(m.len(), 1, "{m:?}");
+    assert_eq!(m[0].region, "ice");
+    let exact = 2.0 * l * (0.6f64 / 4.2e6 * 3600.0).sqrt();
+    let x = front(m[0].liquid_volume);
+    assert!((x / exact - 1.0).abs() < 5e-3, "{x} against {exact}");
+}
+
+/// An alloy that freezes between solidus and liquidus, with one c_p and k:
+/// three erf profiles (the change adds L/(T_l − T_s) to c_p), the exact
+/// temperature to a few thousandths of a kelvin on 400 cells, and an order
+/// above 1.5 over two refinements (one refinement alone says little: the
+/// error depends on where in its cell each kink of the profile lies).
+#[test]
+fn a_melting_range_follows_its_similarity_solution() {
+    let (c, k, latent) = (1000.0, 20.0, 1.0e5);
+    let (tw, ts, tl, t0) = (700.0, 800.0, 840.0, 860.0);
+    let a: f64 = k / (1e3 * c);
+    let am = k / (1e3 * (c + latent / (tl - ts)));
+    let q = (a / am).sqrt();
+    // in the mush T = ts + (tl − ts) (erf(q η) − erf(q λs))/(erf(q λl) − erf(q λs))
+    let slope = |ls: f64, ll: f64| (tl - ts) * q / (erf(q * ll) - erf(q * ls));
+    // λl from the slope at the liquidus for a given λs
+    let of = |ls: f64| {
+        root(
+            |ll| {
+                slope(ls, ll) * (-(q * ll).powi(2)).exp()
+                    - (t0 - tl) * (-ll * ll).exp() / (1.0 - erf(ll))
+            },
+            ls + 1e-9,
+            3.0,
+        )
+    };
+    let ls = root(
+        |ls| (ts - tw) * (-ls * ls).exp() / erf(ls) - slope(ls, of(ls)) * (-(q * ls).powi(2)).exp(),
+        1e-3,
+        1.5,
+    );
+    let ll = of(ls);
+    let t = neumann();
+    let t = with(
+        &t,
+        "specific_heat = 4200.0\nconductivity = 0.6",
+        "specific_heat = 1000.0\nconductivity = 20.0",
+    );
+    let t = with(
+        &t,
+        "temperature = 273.15\nlatent_heat = 3.34e5\nsolid = { specific_heat = 2100.0, conductivity = 2.2 }",
+        "solidus = 800.0\nliquidus = 840.0\nlatent_heat = 1.0e5",
+    );
+    let t = with(&t, "T0 = 278.15", "T0 = 860.0");
+    let t = with(&t, "Tw = 263.15", "Tw = 700.0");
+    let at = t.find("exact = ").unwrap();
+    let end = at + t[at..].find('\n').unwrap() + 1;
+    let (es, el) = (erf(q * ls), erf(q * ll));
+    let exact = format!(
+        "exact = \"if(x < {ls:?} * 2 * sqrt({a:?} * t), 700 + 100 * erf(x / (2 * sqrt({a:?} * t))) \
+         / erf({ls:?}), if(x < {ll:?} * 2 * sqrt({a:?} * t), 800 + 40 * (erf(x / (2 * sqrt({am:?} * \
+         t))) - {es:?}) / ({:?}), 860 - 20 * (1 - erf(x / (2 * sqrt({a:?} * t)))) / (1 - \
+         erf({ll:?}))))\"\n",
+        el - es
+    );
+    let t = format!("{}{exact}{}", &t[..at], &t[end..]);
+    let t = with(
+        &t,
+        "time_step = 20.0\nend_time = 3600.0",
+        "time_step = 0.02\nend_time = 10.0",
+    );
+    let run_n = |n: usize| {
+        let t = with(&t, "[100, 1, 1]", &format!("[{n}, 1, 1]"));
+        let t = with(&t, "scalar_max_error = 0.05", "scalar_max_error = 0.5");
+        let r = run_text(&t, &format!("range{n}"));
+        assert!(r.failures.is_empty(), "{:?}", r.failures);
+        closes(&r);
+        let solid = front(balance(&r).melting[0].solid_volume);
+        let s = 2.0 * (a * 10.0).sqrt();
+        assert!(
+            solid > s * ls && solid < s * ll,
+            "{solid} {} {}",
+            s * ls,
+            s * ll
+        );
+        l2(&r)
+    };
+    let (e1, e2) = (run_n(100), run_n(400));
+    let order = (e1 / e2).log2() / 2.0;
+    assert!(e2 < 0.05 && order > 1.5, "order {order}, errors {e1}, {e2}");
+}
+
+/// Wax between aluminium fins, 40 s: a mush beside a metal 1000 times more
+/// conductive; the heat balance closes, the metal keeps its latent-free
+/// balance and the liquid grows.
+#[test]
+fn wax_melts_along_fins() {
+    let t = with(
+        &text("wax_fins_melting.toml"),
+        "end_time = 900.0",
+        "end_time = 40.0",
+    );
+    let r = run_text(&with(&t, "[180, 80, 1]", "[90, 40, 1]"), "fins");
+    closes(&r);
+    let b = balance(&r);
+    assert_eq!(b.melting.len(), 1, "{b:?}");
+    assert!(b.melting[0].liquid_fraction > 0.05, "{b:?}");
+    assert!(b.latent_storage.unwrap() > 0.0, "{b:?}");
+}
+
+/// Ten steps against five and five from the restart file: the same bits.
+#[cfg(feature = "hdf5")] // restart files are HDF5
+#[test]
+fn a_restart_continues_the_front_bit_identically() {
+    for (name, base) in [
+        (
+            "restart_front",
+            with(&neumann(), "end_time = 3600.0", "end_time = 200.0"),
+        ),
+        (
+            "restart_fins",
+            with(
+                &with(
+                    &text("wax_fins_melting.toml"),
+                    "end_time = 900.0",
+                    "end_time = 50.0",
+                ),
+                "[180, 80, 1]",
+                "[90, 40, 1]",
+            ),
+        ),
+    ] {
+        let whole = parse(&base);
+        let end = whole.time.as_ref().unwrap().end_time;
+        let (a, b, c) = (
+            out(name),
+            out(&format!("{name}_b")),
+            out(&format!("{name}_c")),
+        );
+        let r = run(&whole, name, &a, |_| {}).unwrap();
+        let mut first = whole.clone();
+        first.time.as_mut().unwrap().end_time = end.map(|x| 0.5 * x);
+        first.run.restart_final = true;
+        run(&first, name, &b, |_| {}).unwrap();
+        let mut second = whole.clone();
+        second.run.restart = Some(b.join("restart.h5"));
+        let s = run(&second, name, &c, |_| {}).unwrap();
+        for d in [a, b, c] {
+            let _ = std::fs::remove_dir_all(&d);
+        }
+        assert_eq!(balance(&r).melting, balance(&s).melting, "{name}");
+        assert_eq!(balance(&r).storage, balance(&s).storage, "{name}");
+    }
+}
+
+/// What does not melt yet, and values that do not fit, are refused with
+/// their code.
+#[test]
+fn melting_refuses_what_it_does_not_have() {
+    let code = |t: &str| {
+        let e = match FlowCase::from_toml(t, &cases()) {
+            Err(e) => e,
+            Ok(c) => run(&c, "refused", &out("refused"), |_| {}).err().unwrap(),
+        };
+        diag::of_error(&e).code.to_string()
+    };
+    let base = neumann();
+    for (a, b, want) in [
+        ("latent_heat = 3.34e5", "latent_heat = 0.0", "MEL001"),
+        ("temperature = 273.15\n", "", "MEL001"),
+        (
+            "temperature = 273.15\n",
+            "solidus = 280.0\nliquidus = 270.0\n",
+            "MEL001",
+        ),
+        (
+            "[initial]\n",
+            "[energy.melting]\ntolerance = 0.0\n\n[initial]\n",
+            "MEL001",
+        ),
+        (
+            "[initial]\n",
+            "[gravity]\nvector = [0.0, -9.81, 0.0]\n\n[initial]\n",
+            "MEL002",
+        ),
+        (
+            "[boundary.xmax]\ntype = \"wall\"\n",
+            "[boundary.xmax]\ntype = \"wall\"\nvelocity = [0.0, 1.0, 0.0]\n",
+            "MEL002",
+        ),
+    ] {
+        assert_eq!(code(&with(&base, a, b)), want, "{a} -> {b}");
+    }
+    let at = base.find("[time]").unwrap();
+    let end = base.find("[solver.energy]").unwrap();
+    let steady = format!("{}{}", &base[..at], &base[end..]);
+    let steady = with(&steady, "exact = ", "source = 0.0 #");
+    assert_eq!(
+        code(&with(&steady, "scalar_max_error = 0.05", "")),
+        "MEL002"
+    );
+}
