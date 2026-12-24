@@ -513,6 +513,24 @@ fn the_melt_feels_the_sharp_front_where_it_is() {
         println!("{n} cells: gap {gap:.4e} m, energy {k}");
         assert!((k - 1.0).abs() < band, "{k}");
     }
+/// Melt at its melting point freezes on a cold wall: nothing drives it,
+/// however cold the solid gets. (The buoyancy of the solid, ten times that
+/// of the warm melt in the case, must not reach the melt beside it.)
+#[test]
+fn cold_solid_does_not_move_the_melt() {
+    let t = text("octadecane_melting.toml");
+    let t = with(&t, "[50, 160, 1]", "[25, 40, 1]");
+    let t = with(&t, "initial = 300.15", "initial = 301.15");
+    let t = with(&t, "temperature = 311.15", "temperature = 201.15");
+    let t = with(&t, "time_step = 1.0", "time_step = 2.0");
+    let t = with(&t, "end_time = 12000.0", "end_time = 400.0");
+    let r = run_text(&t, "cold_solid");
+    let solid = 1.0 - balance(&r).melting[0].liquid_fraction;
+    let k = &r.solves[0].balance.as_ref().unwrap().last.kinetic_energy;
+    println!("solid {solid}, kinetic energy {:e} J", k.energy);
+    assert!(solid > 0.1, "{solid}");
+    // (820 kg/m³, 2.5e-6 m³: a mean speed of 1e-8 m/s)
+    assert!(k.energy < 1e-19, "{:e} J", k.energy);
 }
 
 /// Ten steps against five and five from the restart file: the same bits.
