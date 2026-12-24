@@ -2521,6 +2521,13 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   expansion enters the next one, the volume fraction the one after. What is
   still owed is in the restart file; forgetting it changes the mass by what
   two steps freeze.
+- **Two front cells that end and wake each other store heat without end.**
+  Beside a jump of the wall temperature (the start of a cold pipe) one cell
+  ended its freezing, its neighbour its melting, and each took the other up
+  again in the same call. Nothing bounded their liquid fractions then: they
+  went to −197 and +142 while the heat balance closed. A cell that ends once
+  in a call goes on by the enthalpy method, which bounds it. Look at the
+  extremes of every field, not at the balance alone.
 - **What a step reads before it is refreshed belongs to the restart.** The
   body force of buoyancy is refreshed after the energy equation, so the
   first momentum solve of a continued run read the force of the start
