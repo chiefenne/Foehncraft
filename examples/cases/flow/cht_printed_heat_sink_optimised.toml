@@ -1,0 +1,137 @@
+# A printed heat sink in a flat air duct, measured: the topology-optimised
+# sink of Park et al. (2025), rebuilt from the layout figure of the paper
+# (gallery and recipe 511; the pin array it was measured against is
+# cht_printed_heat_sink_pins.toml).
+#
+#   pip install gmsh
+#   python3 examples/meshes/printed_heat_sink.py optimised
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cht_printed_heat_sink_optimised.toml
+#
+# The sink is 20 x 20 mm of printed AlSi10Mg: a base 2 mm thick with fins
+# 7 mm tall whose plan came out of a two-dimensional topology optimisation,
+# five fins 0.40 to 0.55 mm thick and 1.5 to 6.6 mm long in each strip of
+# 2.5 mm. The outlines are traced from figure 4a of the source
+# (examples/meshes/printed_heat_sink_layout.json), good to about 0.06 mm on
+# each wall. Duct, air, heat and the monitor are those of the pin array; the
+# mesh holds one strip between two symmetry planes.
+#
+# - A mean speed of 3.0 m/s gives a pressure drop of 12 Pa in this run, the
+#   limit of the optimisation and the point at which the source states its
+#   gain. (The speed the source publishes for 12 Pa is 2.5 m/s; the gallery
+#   entry says why the comparison goes by the pressure drop.) Reynolds
+#   number of the duct (hydraulic diameter 10.4 mm) 2 050, and 4 000 at
+#   30 Pa, where a long duct no longer stays laminar; the passages between
+#   the fins are 1.2 to 2 mm wide (about 750 and 1 500). The run is laminar
+#   and steady at all speeds.
+#
+# Source of geometry and measurements: J. Park, H. Yu, K. M. Bang, W. Kim,
+# H. Jin, Additive-manufactured topology-optimized heat sinks for enhancing
+# thermoelectric generator conversion efficiency, engrXiv preprint 4142
+# (2025), CC BY 4.0.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/printed_heat_sink_optimised.msh"   # metres; zones and boundaries of the mesh script
+renumber = "rcm"
+
+[fluid]
+material = "air"
+temperature = 293.15
+pressure_values = "gauge"
+
+[materials.alsi10mg-printed]
+kind = "solid"
+description = "AlSi10Mg from laser powder bed fusion at room temperature: conductivity 130 W/(m K) as in Park et al. (2025)"
+density = 2670.0
+specific_heat = 900.0
+conductivity = 130.0
+
+[regions.air]
+kind = "fluid"
+zones = ["air"]
+material = "air"
+
+[regions.sink]
+kind = "solid"
+zones = ["fins", "base"]
+material = "alsi10mg-printed"
+
+[energy]
+initial = 293.15
+temperature_dependent = false
+
+[initial]
+potential_flow = true                 # from rest the coarse mesh diverges at the higher speeds
+
+[boundary.inlet]
+type = "velocity-inlet"
+profile = "parabolic"                 # developed between floor and lid
+profile_axes = ["z"]
+max_velocity = 4.5                   # m/s: 1.5 times the mean speed of 3.0 m/s
+[boundary.inlet.energy]
+temperature = 293.15
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.duct]
+type = "wall"                         # floor before and behind the sink, and the lid: adiabatic
+[boundary.duct.energy]
+heat_flux = 0.0
+[boundary.fin_tips]
+type = "wall"                         # the fins end at the lid: adiabatic
+[boundary.fin_tips.energy]
+heat_flux = 0.0
+[boundary.base_ends]
+type = "wall"                         # the base sits in an insulating block
+[boundary.base_ends.energy]
+heat_flux = 0.0
+[boundary.base_bottom]
+type = "wall"
+[boundary.base_bottom.energy]
+heat_flux = 20000.0                   # W/m²: 8 W over 20 x 20 mm
+[boundary.side_low]
+type = "symmetry"
+[boundary.side_high]
+type = "symmetry"
+
+[[monitor]]
+name = "inlet_pressure"
+quantity = "area_average"
+field = "pressure"
+boundaries = ["inlet"]
+
+[[monitor]]
+name = "outlet_pressure"
+quantity = "area_average"
+field = "pressure"
+boundaries = ["outlet"]
+
+[[monitor]]
+name = "pressure_drop"
+expression = "inlet_pressure - outlet_pressure"
+
+# The mean temperature of the heated face is in the result of the run:
+# `flow.json`, solves[0].scalars[0].boundaries, entry `base_bottom`, key `mean`
+# (a `[[monitor]]` reads boundaries of the flow mesh only). The thermal
+# resistance of the whole sink is (mean - 293.15 K) / 8 W.
+
+[monitors]
+every = 10
+
+[solver]
+tolerance = 1e-7
+max_iterations = 2500                 # check the run at 2 000 to 3 000 iterations
+log_every = 100
+
+[solver.momentum]
+relaxation = 0.7
+
+[solver.energy]
+relaxation = 1.0
+preconditioner = "reduction"          # multigrid: the metal conducts 5 000 times better than the air
+tolerance = 1e-6
+
+[output]
+vtkhdf = true
+wall_csv = false

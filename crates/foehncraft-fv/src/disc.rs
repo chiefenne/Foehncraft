@@ -294,6 +294,9 @@ impl Discretisation {
                 x
             }
         };
+        // the angle of a boundary face is that of the face it is a piece of
+        // (the coefficients below stay those of each piece)
+        let joined = foehncraft_mesh::quality::JoinedBoundary::of(mesh, geo);
         let mut dgeo = vec![0.0; nf];
         let mut k = Soa3::zeros(nf);
         let mut weight = vec![1.0; nf];
@@ -318,7 +321,11 @@ impl Discretisation {
             dgeo[f] = ss / ds;
             k.set(f, sub(s, scale(d, ss / ds)));
             let cosang = (ds / (norm(d) * ss.sqrt())).clamp(-1.0, 1.0);
-            max_nonorth = max_nonorth.max(cosang.acos().to_degrees());
+            max_nonorth = max_nonorth.max(if f < ni {
+                cosang.acos().to_degrees()
+            } else {
+                joined.non_orthogonality[f - ni]
+            });
             if f < ni {
                 let n = scale(s, 1.0 / ss.sqrt());
                 let dpf = dot(sub(geo.face_centroid[f], xc[p]), n);
@@ -396,11 +403,11 @@ impl Discretisation {
             for f in periodic..nf {
                 let s = geo.face_area[f];
                 let p = mesh.owner[f] as usize;
-                let d = if f < ni {
-                    sub(xn(f), xc[p])
-                } else {
-                    sub(geo.face_centroid[f], xc[p])
-                };
+                if f >= ni {
+                    bmax = bmax.max(joined.non_orthogonality[f - ni]);
+                    continue;
+                }
+                let d = sub(xn(f), xc[p]);
                 let cosang = (dot(d, s) / (norm(d) * norm(s))).clamp(-1.0, 1.0);
                 bmax = bmax.max(cosang.acos().to_degrees());
             }
