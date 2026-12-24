@@ -73,7 +73,7 @@ One command checks all of it: `python3 tools/check/melting.py`.
 <a id="melting-flow"></a>
 ## 510. Octadecane that melts beside a warm wall, and water past growing ice
 
-<img src="../figures/gallery/melting_octadecane.png" alt="Octadecane beside a warm wall at 10, 40, 90 and 130 minutes. Above the temperature, below the speed of the melt with the solid in grey: a thin film of melt along the wall first, then a melt that rises along the wall, crosses below the top and melts the solid from above, and in the end a small cone of solid at the bottom" width="640" height="960">
+<img src="../figures/gallery/melting_octadecane.png" alt="Octadecane beside a warm wall at 17, 50, 83 and 133 minutes. Above the temperature, below the speed of the melt with the solid in grey: a thin film of melt along the wall first, then a melt that rises along the wall, crosses below the top and melts the solid from above, and in the end a small cone of solid at the bottom" width="640" height="960">
 
 **The measured case.** `octadecane_melting.toml` follows the experiment of
 Vogel & Bauer (Int. J. Heat Mass Transfer 127 (2018) 1264): a box 50 mm
@@ -93,8 +93,8 @@ The band of ±0.06 was set before the run:
 | t/t_end | measured | run | difference |
 |---|---|---|---|
 | 0.25 | 0.438 | 0.411 | −0.027 |
-| 0.5 | 0.762 | 0.749 | −0.013 |
-| 0.75 | 0.940 | 0.944 | +0.003 |
+| 0.5 | 0.762 | 0.728 | −0.034 |
+| 0.75 | 0.940 | 0.924 | −0.016 |
 
 In the first minutes the run lies above the fit, on Stefan's solution for a
 film that only conducts (0.095 at 390 s, exact 0.096); the straight start of
@@ -128,7 +128,7 @@ target/release/foehn flow examples/cases/flow/freezing_channel.toml --out output
 python3 -m tools.plot.melting_flow docs/figures/gallery output/octadecane
 ```
 
-The first run took between one and two hours on 2 threads of a busy machine;
+The first run took one and a half hours on one core;
 add `--set time.end_time=1200.0` for a look at it.
 
 ---
