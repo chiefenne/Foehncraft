@@ -866,18 +866,23 @@ The three presets (`--preset winklhofer`, `spray-c`, `spray-a`) are the meshes o
 
 **2. Set up the run.** Give the total pressure upstream and the static pressure of the chamber, both absolute, start at rest at the chamber pressure, and use cavitation with the fuel's vapour pressure from the liquid library (recipe [407n](#two-fluid-cavitation-cryogen)). Choose the time step from the Bernoulli speed U_B = √(2Δp/ρ): 20 ns at 100 bar, 3 ns at 1500 bar on these meshes. The liquid needs about 2 L/U_B to speed up.
 
-Do not put the full pressure drop on at the first step. The start sends a vortex through the chamber, and at the full drop its core is one large vapour cavity: it holds the pressure at the exit down (by 10 bar in the throttle), and runs broke there. Keep the chamber short (four hole diameters, the default of the script) so that the vortex leaves soon, and let the pressure drop grow with a table of the outlet pressure:
+Do not put the full pressure drop on at the first step. The start sends a vortex through the chamber, and at the full drop its core is one large vapour cavity: it holds the pressure at the exit down (by 10 bar in the throttle), and runs broke there. Keep the chamber short (four hole diameters, the default of the script) so that the vortex leaves soon, settle the flow at a chamber pressure at which nothing cavitates, then let the chamber pressure fall with a table over time and shorten the step for the vapour:
 
 ```toml
-[tables.opening]                  # 3 s² − 2 s³ over 4 µs
-x = [0.0, 0.5e-6, 1.0e-6, 1.5e-6, 2.0e-6, 2.5e-6, 3.0e-6, 3.5e-6, 4.0e-6]
-y = [0.000000, 0.042969, 0.156250, 0.316406, 0.500000, 0.683594, 0.843750, 0.957031, 1.000000]
+[tables.opening]                  # 3 s² − 2 s³ with s = (t − 11 µs)/(3 µs)
+x = [0.0e-6, 11.0e-6, 11.375e-6, 11.75e-6, 12.125e-6, 12.5e-6, 12.875e-6, 13.25e-6, 13.625e-6, 14.0e-6]
+y = [0.0, 0.000000, 0.042969, 0.156250, 0.316406, 0.500000, 0.683594, 0.843750, 0.957031, 1.000000]
 [boundary.outlet]
 type = "static-pressure-outlet"
 pressure = "1.0e8 - 9.4e7 * opening(t)"   # from 1000 to 60 bar
+[[schedule]]
+at_time = 11e-6
+set = { time.time_step = 3.0e-9 }
 ```
 
-Start the averaging after the vortex has left; look at a pressure field first: around the jet at the exit the pressure must be that of the outlet.
+Two more settings keep a run with a long sheet alive and make it cheaper: `liquid_diameter = 1.0e-6` in `[two_fluid.blending]` (the thin vapour then moves with the liquid instead of racing through the sheet) and `solver.momentum.relaxation = 0.85`, switched on in the same `[[schedule]]`.
+
+Start the averaging after the vortex has left and the vapour sheet has stopped growing. Look at a pressure field first: around the jet at the exit the pressure must be that of the outlet. A sheet that still grows pushes liquid out in front of it, so the exit shows more flow than the hole takes in: the vapour volume in `cavitation.csv` over time tells you (density times its growth per second is the surplus; times 180 on a wedge of 2°, times 2 on half a channel).
 
 **3. Name the exit.**
 

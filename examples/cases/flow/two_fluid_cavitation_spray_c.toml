@@ -20,8 +20,10 @@
 # Course of the run: the liquid starts from rest into a chamber at 1000 bar,
 # where nothing cavitates; the vortex of the start leaves the chamber after
 # about 10 µs. From 11 to 14 µs the chamber falls to 60 bar, with a shorter
-# time step from there on; the means of the hand-over file `nozzle.json` are
-# those from 18.5 µs on. With the full drop from the start the core of that
+# time step from there on. At 16 µs the vapour sheet along the wall reaches
+# the exit and pushes out less liquid from then on; the means of the
+# hand-over file `nozzle.json` are those from 17.5 µs on, two passages
+# through the hole. With the full drop from the start the core of the first
 # vortex is one large vapour cavity in the chamber, and the run breaks there.
 case_format = "0.7"
 
@@ -49,7 +51,7 @@ wall_lubrication = "none"
 initial = 0.0
 
 [two_fluid.blending]
-liquid_diameter = 5.0e-6
+liquid_diameter = 1.0e-6
 
 [two_fluid.gas]
 name = "vapour"
@@ -111,11 +113,11 @@ log_every = 100
 [time]
 scheme = "bdf1"
 time_step = 8.0e-9
-end_time = 22.0e-6
+end_time = 20.5e-6
 
 [[schedule]]                      # the fall of the pressure and the vapour
 at_time = 11e-6
-set = { time.time_step = 3.0e-9 }
+set = { time.time_step = 3.0e-9, solver.momentum.relaxation = 0.85 }
 
 [output]
 fields_every = 1000
@@ -126,7 +128,7 @@ name = "hole"
 exit = { point = [1.0e-3, 0.0, 0.0], normal = [1.0, 0.0, 0.0] }
 inlet = "inlet"
 outlet = "outlet"
-from = 18.5e-6
+from = 17.5e-6
 
 [verification]
 require_convergence = false

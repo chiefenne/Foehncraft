@@ -2374,6 +2374,19 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   was expected. The cells named were in the sac on the axis, slanted by up to
   79°. A mesh whose lines meet the wall and the axis at right angles (largest
   slant 13°) runs through.
+- **In a sheet at injector pressures the vapour runs away from the liquid.**
+  Vapour of 0.03 kg/m³ in a pressure gradient of 10⁹ Pa/m reaches thousands
+  of m/s when only drops of 5 µm hold it back. The throttle at 80 bar broke
+  on it at 133 µs, half the time step and a momentum relaxation of 0.85
+  moved that by 1 µs, and Spray C broke in a cloud behind the exit. Drops of
+  1 µm (`two_fluid.blending.liquid_diameter`) keep the two together, as the
+  homogeneous mixture models of nozzle flows assume: the flow is the same
+  within 0.2 %, the runs pass, and a step takes 2 to 5 outer iterations
+  instead of 10.
+- **A growing sheet pushes liquid out of the hole.** The mass flow at the
+  exit is then larger than what the hole takes in (by 2.6 g/s of 12.8 in
+  Spray C, by 0.5 of 8.5 in the throttle). Average after the sheet has
+  reached the exit, or check the vapour volume in `cavitation.csv`.
 
 
 <a id="host-round-trips"></a>

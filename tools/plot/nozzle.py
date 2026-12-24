@@ -125,7 +125,8 @@ def throttle(out, runs):
     for ax in (a, b):
         ax.set_xlabel("pressure drop (bar), 100 bar upstream")
         ax.grid(alpha=0.3)
-        ax.legend(fontsize=9)
+    a.legend(fontsize=9)
+    b.legend(fontsize=9, loc="center left")
     fig.savefig(out, dpi=110)
     plt.close(fig)
     print(f"wrote {out}")

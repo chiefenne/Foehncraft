@@ -1,0 +1,32 @@
+{
+  "format": "foehncraft.nozzle",
+  "version": 1,
+  "case": "two_fluid_cavitation_spray_c",
+  "nozzles": [
+    {
+      "name": "hole",
+      "area": 3.299965535075857e-8,
+      "hole_diameter": 0.00020497918468765828,
+      "liquid_density": 717.0,
+      "mass_flow": 0.010191476188671915,
+      "momentum_flux": 6.584100734051427,
+      "upstream_pressure": 150000000.0,
+      "downstream_pressure": 5973451.5461032465,
+      "discharge_coefficient": 0.6795663061422955,
+      "velocity_coefficient": 1.0192545905235815,
+      "area_contraction": 0.6667287176928082,
+      "exit_velocity": 646.0399467321351,
+      "vapour_fraction": 0.05981461566293502,
+      "k": 375.68149958496986,
+      "epsilon": 6123111994.937998,
+      "vapour_pressure": 419.8058802298945,
+      "cavitation_number": 1.0414717411778773,
+      "averaged": [
+        0.0000175,
+        0.000017547999999999995
+      ],
+      "samples": 2,
+      "mass_flow_deviation": 9.739198967242272e-6
+    }
+  ]
+}

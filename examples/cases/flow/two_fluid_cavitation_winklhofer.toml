@@ -22,12 +22,14 @@
 # vapour pressure is far below every pressure drop, so the saturation line
 # of n-heptane stands in for it. Nuclei of 1 µm, 1.5e14 per m³ (a common
 # choice for injector flows), bubbles up to 10 µm; where the vapour is
-# continuous the liquid is drops of 5 µm.
+# continuous the liquid is drops of 1 µm, which keeps the two moving
+# together (with 5 µm the flow was the same, but at 80 bar the thin vapour
+# raced through the end of the sheet and the run broke at 134 µs).
 #
 # Course of the run, as in the experiment: the liquid starts from rest at a
 # drop of 45 bar, where nothing cavitates, and the vortex of the start has
 # left the chamber after 60 µs; from 70 to 85 µs the outlet pressure falls
-# to `back_pressure`; the means are those from 100 µs on. With the full drop
+# to `back_pressure`; the means are those from 130 µs on. With the full drop
 # from the first step the vortex of the start cavitates in the chamber and
 # holds the pressure at the exit 10 bar too low.
 case_format = "0.7"
@@ -59,7 +61,7 @@ wall_lubrication = "none"
 initial = 0.0
 
 [two_fluid.blending]
-liquid_diameter = 5.0e-6
+liquid_diameter = 1.0e-6
 
 [two_fluid.gas]
 name = "vapour"
@@ -122,11 +124,14 @@ log_every = 100
 [time]
 scheme = "bdf1"
 time_step = 2.5e-8
-end_time = 125.0e-6
+end_time = 150.0e-6
 
 [[schedule]]                      # the fall of the pressure and the vapour
 at_time = 70.0e-6
-set = { time.time_step = 2.0e-8 }
+set = { time.time_step = 2.0e-8, solver.momentum.relaxation = 0.85 }
+[[schedule]]                      # the vapour sheet: 3 outer iterations a step instead of 9
+at_time = 85.0e-6
+set = { time.time_step = 1.0e-8 }
 
 [output]
 fields_every = 1000
@@ -142,7 +147,7 @@ exit = { point = [1.0e-3, 0.0, 0.0], normal = [1.0, 0.0, 0.0] }
 inlet = "inlet"
 outlet = "outlet"
 flow_share = 0.5
-from = 100.0e-6
+from = 130.0e-6
 
 [verification]
 require_convergence = false

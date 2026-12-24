@@ -48,7 +48,7 @@ wall_lubrication = "none"
 initial = 0.0
 
 [two_fluid.blending]
-liquid_diameter = 5.0e-6
+liquid_diameter = 1.0e-6
 
 [two_fluid.gas]
 name = "vapour"
