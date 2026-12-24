@@ -346,6 +346,8 @@ pub struct DeviceSolver<R: Kernels + Plain, E: Exec> {
     extremes: Array<f64>,
     totals: Array<f64>,
     loads: Array<f64>,
+    /// The loads of every particle, before they are summed.
+    shares: Array<f64>,
     mean: MeanLoads,
     /// As in the CPU solver: the mean density of a full container, and what
     /// brings it back.
@@ -468,6 +470,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             lift: h.lift,
             least: h.least,
             loads: Array::new(e_, 6 * h.motions.len() * room.div_ceil(LOAD_BLOCK))?,
+            shares: Array::new(e_, 6 * h.motions.len() * room)?,
             dim: h.dim,
             mass: h.mass,
             volume: h.volume,
@@ -755,6 +758,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         self.totals.renew(e, 8 * room.div_ceil(BLOCK))?;
         let walls = self.motions.len();
         self.loads.renew(e, 6 * walls * room.div_ceil(LOAD_BLOCK))?;
+        self.shares.renew(e, 6 * walls * room)?;
         self.room = room;
         Ok(())
     }
@@ -931,17 +935,25 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         let t = self.time;
         let poses: Vec<Pose> = self.motions.iter().map(|m| m.pose(t)).collect();
         self.poses.set(&mut self.e, &poses)?;
-        let blocks = n.div_ceil(LOAD_BLOCK);
-        let len = 6 * walls * blocks;
+        let width = 6 * walls;
+        let shares = self.shares.raw(width * n);
         let a = k::LoadArgs {
             pairs: self.pairs(),
             s: self.liquid[0].state(n),
             wall: self.walls[0].wall.raw(self.nw),
             poses: self.poses.raw(walls),
             mass: self.mass,
-            out: self.loads.raw(len),
+            out: shares,
         };
-        self.launch::<R::Loads>(blocks, &a)?;
+        self.launch::<R::Loads>(n, &a)?;
+        let blocks = n.div_ceil(LOAD_BLOCK);
+        let len = width * blocks;
+        let a = k::LoadSumArgs {
+            shares,
+            out: self.loads.raw(len),
+            width: width as u32,
+        };
+        self.launch::<k::LoadSum>(blocks, &a)?;
         for part in self.loads.get(&mut self.e, len)?.chunks_exact(6 * walls) {
             for (s, p) in sum.iter_mut().zip(part.as_chunks::<6>().0) {
                 for d in 0..3 {
