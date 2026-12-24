@@ -42,7 +42,7 @@ def measured(t):
 def fields(out, run):
     dt = case(run)["time"]["time_step"]
     steps = sorted(int(re.search(r"(\d+)\.vtkhdf", p)[1]) for p in glob.glob(os.path.join(run, "fields_*.vtkhdf")))
-    want = [900, 2700, 5400, 8100]
+    want = [1000, 3000, 5000, 8000]
     pick = [min(steps, key=lambda s: abs(s * dt - w)) for w in want]
     fig, axes = plt.subplots(2, len(pick), figsize=(9.6, 14.4), constrained_layout=True, sharex=True, sharey=True)
     for column, step in zip(axes.T, pick):
