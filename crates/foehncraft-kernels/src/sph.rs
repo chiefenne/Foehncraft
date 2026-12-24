@@ -429,15 +429,20 @@ fn stretch<R: Real>(half_spacing: R, d: [R; 3], n: [R; 4]) -> R {
     R::ONE + n[3] / di
 }
 
-/// The normal of a wall particle on the side of the liquid particle. Behind
-/// an edge or on the far side of a thin wall lie particles whose surface
-/// looks away; with their own normal what brakes the liquid would drive it.
+/// The normal with which a wall particle acts on a liquid particle at the
+/// distance `d`. On the far side of a thin wall and behind an edge lie
+/// particles whose surface looks away. With their own normal, what brakes
+/// the liquid would drive it, and what slides past an edge would be
+/// compressed by it: they act along the normal `to` of the nearest surface.
 #[inline(always)]
-fn facing<R: Real>(d: [R; 3], n: [R; 4]) -> [R; 3] {
-    if dot(d, [n[0], n[1], n[2]]) < R::ZERO {
-        [-n[0], -n[1], -n[2]]
+fn facing<R: Real>(d: [R; 3], n: [R; 4], to: [R; 3]) -> [R; 3] {
+    let n = [n[0], n[1], n[2]];
+    if dot(d, n) >= R::ZERO {
+        n
+    } else if dot(d, to) > R::ZERO {
+        to
     } else {
-        [n[0], n[1], n[2]]
+        n.map(|v| -v)
     }
 }
 
@@ -836,7 +841,7 @@ pub fn momentum<
         let (_, ir, _, gw) = factors(&q, d, xj[3]);
         let scale = q.scale;
         let (vj, n, aw) = (s.wv[j], s.wn[j], s.wa[j]);
-        let nn = facing(d, n);
+        let nn = facing(d, n, beside.to);
         let dv = [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]];
         let rel = [p.g[0] - aw[0], p.g[1] - aw[1], p.g[2] - aw[2]];
         // the pressure at the wall particle: hydrostatic from particle i
@@ -1058,6 +1063,7 @@ pub fn density<
         });
     let hi = s.h::<ADAPT>(i);
     let mut drift = [d0, d1, d2];
+    let beside = walls_beside::<R, LANED, ADAPT>(i, p, s, &row);
     // the share of walls that the liquid leaves
     let mut open = R::ZERO;
     for k in row.liquid..row.all {
@@ -1070,7 +1076,7 @@ pub fn density<
         }
         let (r2, _, f, gw) = factors(&q, d, xj[3]);
         let (vj, n) = (s.wv[j], s.wn[j]);
-        let nn = facing(d, n);
+        let nn = facing(d, n, beside.to);
         let dv = [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]];
         // only the motion along the normal of the wall compresses
         let away = dot(dv, nn);
@@ -1097,13 +1103,12 @@ pub fn density<
         // (the shifting goes against this gradient.) Not away from a smooth
         // wall: the pressure would push the particle back, and in a turning
         // liquid this circle takes spin away
-        let w = walls_beside::<R, LANED, ADAPT>(i, p, s, &row);
         // but out of the first quarter of a spacing beside it
         let near = half * half_spacing::<R, ADAPT>(p, hi);
-        let out = (R::ONE - w.gap / near).max_of(R::ZERO) * inv;
-        let through = w.flat * dot(drift, w.normal).min_of(R::ZERO);
+        let out = (R::ONE - beside.gap / near).max_of(R::ZERO) * inv;
+        let through = beside.flat * dot(drift, beside.normal).min_of(R::ZERO);
         for m in 0..3 {
-            drift[m] -= through * w.normal[m] + out * w.to[m];
+            drift[m] -= through * beside.normal[m] + out * beside.to[m];
         }
     }
     // the pressure jump over ρ₀ c₀ (Riemann), over c₀² times c₀ (delta):
