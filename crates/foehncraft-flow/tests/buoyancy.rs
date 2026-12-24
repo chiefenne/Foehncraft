@@ -236,7 +236,10 @@ dimension = 2
 upper = [0.1, 0.1, 0.01]
 cells = [12, 12, 1]
 [fluid]
+density = 1.2
 viscosity = 1.8e-5
+specific_heat = 1005.0
+conductivity = 0.026
 temperature = 300.0
 [energy]
 initial = 300.0
@@ -244,6 +247,7 @@ initial = 300.0
 vector = [0.0, -9.81, 0.0]
 [buoyancy]
 model = "boussinesq"
+expansion_coefficient = 3.3e-3
 [boundary.xmin]
 type = "wall"
 [boundary.xmin.energy]
