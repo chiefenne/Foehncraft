@@ -120,7 +120,35 @@ within 0.5 %, with 7 900 instead of 23 600 particles (0.2 s after the start).
 <a id="sph-gear"></a>
 ## 499a. A gear churns in an oil bath
 
-GEARTEXT
+<img src="../figures/gallery/sph_gear_in_oil.png" alt="Three cuts through the middle of a gear that turns in a box with oil. After 30 ms the teeth drag a fast layer of oil along and up the side. After 72 and 126 ms the oil has left the teeth: an empty groove lies between the teeth and the oil. Below, the torque over two turns: 0.5 N m while the gear speeds up, then between 0.05 and 0.25, below the line of the fit at 0.28" width="1125" height="720">
+
+A spur gear (module 3 mm, 53 teeth, 24 mm wide) turns at 1000 rpm, a third
+of its height in oil of 45 mm²/s. The particles are 2 mm large at the gear
+and 4 mm elsewhere, 42 533 of oil at the start. The boundary layer on the
+ends of the gear is about 1 mm thick, so the wall function gives its stress.
+
+**The torque does not match the measurements.** While the gear comes up to
+its speed, the teeth fling the oil out of their gaps. After that a groove
+stays open around the teeth, and most of the torque comes from the ends of
+the gear:
+
+| Speed | Mean torque of the last full turn | Fit of measured torques (Changenet & Velex 2007) |
+|---|---:|---:|
+| 1000 rpm | 0.09 N m | 0.28 N m |
+| 3000 rpm | 0.18 N m | 0.73 N m |
+
+The runs have no air, which in a real box flows into the groove and mixes
+with the oil, and three particles over the height of a tooth. Which of the
+two makes the gap is not known yet. Use the case to see where the oil goes,
+not for the loss of a gearbox.
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn call sph.run --input examples/cases/tools/sph_gear_in_oil.json
+python3 -m tools.plot.sph gear gear.png output/sph_gear_in_oil
+```
+
+The two turns take 12 000 steps, about half an hour on four cores.
 
 ---
 

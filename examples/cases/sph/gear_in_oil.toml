@@ -50,7 +50,7 @@ spacing = 0.002
 distance = 0.001
 
 [time]
-end = 0.18                  # three turns less the start
+end = 0.135                 # two turns after the start
 
 [output]
 particles_every = 0.006

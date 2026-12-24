@@ -9,7 +9,7 @@ Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh 
 | `rotating_cylinders.toml` | oil between a standing and a turning cylinder (2D), exact velocity and torque | 5 884 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `drum_with_bars.toml` | three bars turn in a drum half full of oil (2D) | 4 738 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `drum_with_fine_bars.toml` | the same drum with fine particles that move with the bars | 3 189 | [gallery 497](../gallery/particles.md#sph-fine-zones) |
-| `gear_in_oil.toml` | a spur gear turns in an oil bath (3D), churning torque | GGG | [gallery 499](../gallery/particles.md#sph-gear) |
+| `gear_in_oil.toml` | a spur gear turns in an oil bath (3D), churning torque | 42 533 | [gallery 499](../gallery/particles.md#sph-gear) |
 | `drop_into_pool.toml`, `sloshing_water.toml` | the particles of the [coupled cases](flow.md) `sph_drop_into_pool.toml` and `sph_sloshing.toml` | 6 208, 5 000 | [gallery 499](../gallery/particles.md#sph-in-a-flow) |
 | `column_on_block.toml` | a water column runs onto a block (3D), the tank of Kleefsman et al. 2005 | 82 350 | [gallery 471](../gallery/particles.md#sph-splashing) |
 
@@ -52,7 +52,7 @@ All values in SI units; in 2D loads are per metre of depth.
 | `[run] rust_ptx` | the kernel module of `gpu/ptx-kernels/build.py` (default: where it puts it) |
 
 Output: `result.json`; `sph.csv` with the energies, the extent of the liquid
-and the force and torque on every wall (`GGMEAN`); `sph/particles_<step>.vtkhdf` with
+and the force and torque on every wall (means since the row before); `sph/particles_<step>.vtkhdf` with
 velocity, pressure, density, volume, `kind` (0 liquid, 1 wall), `body` (the
 wall), `surface` (1 at the free surface) and `particle_id`; `series.json`;
 `restart.sph`, from which the input `restart` of `sph.run` goes on.

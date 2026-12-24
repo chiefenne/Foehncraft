@@ -187,12 +187,13 @@ distance = 0.001
 
 1. Give the wall a `ramp` of about half a turn: a gear that jumps to its
    speed tears the oil. The `tension` is the pressure of the
-   air: a smaller one lets the oil part from the teeth.
+   air: a smaller one lets the oil part from the teeth sooner.
 2. The finest particles must fit between two teeth, at least three across.
 3. The torque is `gear_tz` in `sph.csv`, the mean since the row before. Leave
    out the first turn and take the mean of whole turns.
-4. Repeat with finer particles before you trust the number: with
-   particles much larger than the boundary layer the torque is low.
+4. Do not take the number for the loss of a gearbox: the oil leaves the
+   teeth and the torque is a quarter to a third of the measured one
+   ([gallery 499a](../gallery/particles.md#sph-gear)).
 
 ```sh
 target/release/foehn call sph.run --input examples/cases/tools/sph_gear_in_oil.json

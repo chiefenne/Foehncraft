@@ -627,7 +627,8 @@ validated range, one mesh only, …) in its report and its JSON result.
   way in and out, with the exact mass and momentum
   ([gallery 497](gallery/particles.md#sph-fine-zones)). For walls with
   boundary layers thinner than a particle there is a wall function, and the
-  σ model for the eddies smaller than the particles: a gear in an oil bath
+  σ model for the eddies smaller than the particles: a gear in an oil bath,
+  whose torque is still far below the measured one
   ([gallery 499a](gallery/particles.md#sph-gear)).
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push

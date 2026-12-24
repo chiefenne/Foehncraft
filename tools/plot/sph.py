@@ -173,10 +173,10 @@ def block(out, run):
 
 def gear(out, run):
     """A gear in an oil bath: the oil in the middle of its width, and the torque."""
-    fig = plt.figure(figsize=(12.5, 9), layout="constrained")
-    grid = fig.add_gridspec(2, 3, height_ratios=[1, 0.75])
+    fig = plt.figure(figsize=(12.5, 8), layout="constrained")
+    grid = fig.add_gridspec(2, 3, height_ratios=[1, 0.6])
     axes = []
-    for k, t in enumerate((0.03, 0.072, 0.15)):
+    for k, t in enumerate((0.03, 0.072, 0.126)):
         a = fig.add_subplot(grid[0, k])
         time, path = nearest(run, t)
         x, liquid, v, volume = read(path, "velocity", "volume")
@@ -197,7 +197,7 @@ def gear(out, run):
     turns = np.where(d["time"] < 0.03, d["time"] ** 2 / 0.06, d["time"] - 0.015) / 0.06
     a.plot(turns, -d["gear_tz"], color="#1f6fd0", lw=1, label="particles")
     a.axhline(0.28, color="k", lw=1, label="fit of measured torques, Changenet & Velex 2007")
-    a.set(xlabel="turns", ylabel="torque on the gear (N m)", ylim=(0, 1.0), xlim=(0, None))
+    a.set(xlabel="turns", ylabel="torque on the gear (N m)", ylim=(0, 0.7), xlim=(0, None))
     a.grid(alpha=0.3)
     a.legend()
     fig.savefig(out, dpi=90)

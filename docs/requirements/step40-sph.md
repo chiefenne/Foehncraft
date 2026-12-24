@@ -5,7 +5,8 @@ best models but extendable"; "a full SPH and one coupled to finite
 volumes"; "CPU and GPU speed are key goals"). **Stages S1 (CPU) and
 S2 (GPU) implemented 2026-12-22, S3 (wall torque, restart) 2026-12-23,
 S4 (particles of several sizes, wall function) and S5 (coupling with the
-finite volumes) 2026-12-24**, [gallery 471](../gallery/particles.md#sph-splashing) and
+finite volumes) 2026-12-24**; the gear check of S4 is not met (findings
+below), [gallery 471](../gallery/particles.md#sph-splashing) and
 [gallery 499](../gallery/particles.md#sph-in-a-flow). The stages below
 followed in this order; the finite-volume solver stays the core
 of Foehncraft, the particles are for liquids that splash, break up and meet
@@ -184,12 +185,18 @@ acceleration and one for the density rate in each step.
   the run. The kernel reaches through a tooth: there the particles on its far
   side belong to a surface that looks away, and with their normal the
   damping and the friction of the wall law pushed where they should brake.
-  They now act along the normal on the side of the liquid. No drop is much
-  faster than the teeth since then.
+  They now act along the normal of the nearest surface. With their own
+  normal turned round, a drop that slid out of a gap past the edge to the
+  end of the gear was still compressed by the end face, up to 10 MPa.
 - `[fluid] tension` is the largest tension the liquid bears. Real oil holds
-  until its pressure falls by that of the air. With 2 kPa the oil let go of
-  the teeth and the gear turned in an empty groove, with a quarter of the
-  torque of the fit; with 90 kPa it stays.
+  until its pressure falls by that of the air. With 2 kPa the oil lets go of
+  the teeth during the start, with 90 kPa only after it.
+- The gear in an oil bath misses its check. Module 3, 53 teeth, 24 mm wide,
+  a third in oil of 45 mm²/s: 0.09 N m in the second turn at 1000 rpm, against 0.28 of
+  the fit of Changenet & Velex 2007, and 0.18 against 0.73 at 3000 rpm. The
+  teeth empty during the start and turn in an open groove from then on. Not
+  tried yet: finer particles at the teeth (2 mm are three over a tooth), and
+  air, which needs moving walls in the coupling of S5.
 - The start pressure counted the depth from the highest particle of all
   fills. A drop above a pool put 3.8 kPa on it at the start; each body of
   liquid now has its own level.
