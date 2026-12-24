@@ -607,7 +607,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   that stays stress-free ([gallery 308](gallery/structure.md#heat-sink-hot)).
   The two-way coupling with the flow (FSI) is the rest of MS6.
 - **Liquids as particles, without a mesh (L56, step 40, stages S1
-  to S4).**
+  to S5).**
   Smoothed particle hydrodynamics for liquids that splash, break up and
   meet moving parts, in 2D and 3D: weakly compressible, with a Riemann or a
   density-diffusion stabilisation, particle shifting, a free surface, slip
@@ -622,12 +622,20 @@ validated range, one mesh only, …) in its report and its JSON result.
   and rotating cylinders
   ([gallery 471](gallery/particles.md#sph-splashing)), whose torque the
   viscous stress from corrected gradients meets within 2 %. A run goes on
-  from its restart file with the same bits. The coupling with the finite
-  volumes is a later stage. Fine particles lie where `[[refine]]` asks for
+  from its restart file with the same bits. Fine particles lie where `[[refine]]` asks for
   them, at a wall in motion or in a shape: particles split and merge on the
   way in and out, with the exact mass and momentum
-  ([gallery 497](gallery/particles.md#sph-fine-zones),
-  [step 40](requirements/step40-sph.md)).
+  ([gallery 497](gallery/particles.md#sph-fine-zones)). For walls with
+  boundary layers thinner than a particle there is a wall function, and the
+  σ model for the eddies smaller than the particles: a gear in an oil bath
+  ([gallery 499a](gallery/particles.md#sph-gear)).
+  Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
+  it, particles: the finite volumes carry the air, which the particles push
+  and which presses on them, and the liquid around the box; liquid crosses
+  the sides of the box both ways and keeps its volume
+  ([gallery 499b](gallery/particles.md#sph-in-a-flow)). This coupling runs
+  on the CPU, on one rank, without restart; an open side in water at rest
+  stirs it slowly ([step 40](requirements/step40-sph.md)).
 - **Bodies moved by forces, with a spring library (L52, MS2 core, relief
   valve stage RV1, D288).** A rigid body with one degree of freedom, a
   plate that lifts along an axis or a flap that turns about a hinge,

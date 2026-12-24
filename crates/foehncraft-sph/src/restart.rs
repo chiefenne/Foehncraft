@@ -49,6 +49,12 @@ pub struct Head {
     /// the other arrays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sizes: Option<Sizes>,
+    /// The loads since the last row of the monitor.
+    #[serde(default)]
+    pub loads: crate::solve::MeanLoads,
+    /// Mean density of a container full of liquid (kg/m³).
+    #[serde(default)]
+    pub level: Option<f64>,
 }
 
 /// The numbers of a run with particles of several sizes.

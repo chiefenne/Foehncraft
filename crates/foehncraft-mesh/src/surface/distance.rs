@@ -50,6 +50,29 @@ impl Surface {
         }
     }
 
+    /// The signed distance at `q` of a surface without overlaps, as
+    /// [`Self::signed_distance`] but faster: where the nearest point lies
+    /// inside a triangle, the side of that triangle gives the sign, and
+    /// only at edges and corners the winding number does.
+    pub fn signed_distance_clean(&self, q: [f64; 3]) -> f64 {
+        let Some(c) = self.bvh.closest(q) else {
+            return f64::INFINITY;
+        };
+        let along: f64 = (0..3).map(|d| (q[d] - c.point[d]) * c.normal[d]).sum();
+        if along.abs() > 0.999_999 * c.distance {
+            along.signum() * c.distance
+        } else if self.inside(q) {
+            -c.distance
+        } else {
+            c.distance
+        }
+    }
+
+    /// The point of the surface nearest to `q`, and its distance.
+    pub fn nearest(&self, q: [f64; 3]) -> Option<([f64; 3], f64)> {
+        self.bvh.closest(q).map(|c| (c.point, c.distance))
+    }
+
     /// The signed distance limited to the band `|φ| ≤ band`: points
     /// farther from the surface get ±band with the sign of their side.
     pub fn signed_distance_band(&self, q: [f64; 3], band: f64) -> f64 {

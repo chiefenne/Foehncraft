@@ -4865,6 +4865,7 @@ impl Flow {
         self.phys.vof_alpha = Some(std::sync::Arc::new(v.alpha_host.clone()));
         self.phys.vof_phase_change = v.phase_rate_density().map(std::sync::Arc::new);
         self.phys.vof_volume_made = src.as_ref().map(|x| -v.sum(x));
+        self.phys.mass_rate = v.mass_rate;
         let mix = v.thermal_mixture();
         let rows = v.energy_rows();
         match self.turbulence.as_mut() {

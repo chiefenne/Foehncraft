@@ -449,6 +449,7 @@ dependencies = [
  "foehncraft-parallel",
  "foehncraft-particles",
  "foehncraft-radiation",
+ "foehncraft-sph",
  "foehncraft-structure",
  "hdf5-metno",
  "rayon",

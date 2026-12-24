@@ -50,6 +50,13 @@
 //! No-slip takes the wall particle's velocity from the linear
 //! profile through the wall (Morris, Fox & Zhu 1997, J. Comput. Phys. 136).
 //!
+//! With a wall function (`wall_law`) the wall adds what the law of Werner &
+//! Wengle (1991, 8th Symp. Turbulent Shear Flows) gives beyond the linear
+//! profile: the shear stress is the same at any distance in the layer next
+//! to the wall, so every particle that feels the wall computes it from its
+//! own distance and velocity. The eddies smaller than the particles
+//! (`eddy`) take the σ model of [`crate::turb::sgs`].
+//!
 //! # Particles of several sizes
 //!
 //! With `ADAPT` every particle has a smoothing length of its own and a pair
@@ -57,6 +64,7 @@
 //! same from both sides, so the forces of a pair stay equal and opposite,
 //! V_i V_j being symmetric too.
 
+use crate::turb::sgs::{SIGMA, eddy_viscosity};
 use foehncraft_core::Real;
 
 /// Bits of a list entry that hold the particle index.
@@ -154,6 +162,29 @@ pub struct Params<R> {
     pub flat: R,
     /// G (2h)^(d+2), the same for every smoothing length (`ADAPT`).
     pub grad_unit: R,
+    /// ρ₀/μ for the wall function; 0: without it.
+    pub wall_law: R,
+    /// C² Δ² ρ₀/μ of the σ model with Δ the particle spacing; 0: no eddy
+    /// viscosity.
+    pub eddy: R,
+}
+
+/// Eddy viscosity over the viscosity beside a wall, κ (y⁺ − 11.81): zero in
+/// the viscous sublayer, κ u_τ y in the logarithmic layer.
+#[inline(always)]
+fn wall_eddy<R: Real>(plus: R) -> R {
+    R::from_f64(0.41) * (plus - R::from_f64(11.81)).max_of(R::ZERO)
+}
+
+/// How many times the shear stress at a wall is that of the linear profile,
+/// for the velocity along the wall at the distance y with Re = u y/ν: the
+/// two layers of Werner & Wengle (1991), u⁺ = y⁺ up to 11.81 and
+/// u⁺ = 8.3 y⁺^(1/7) above, solved for the stress: Re^(3/4)/8.3^(7/4).
+#[inline(always)]
+pub fn wall_factor<R: Real>(re: R) -> R {
+    let q = re.sqrt_of();
+    // 8.3^(−7/4)
+    (q * q.sqrt_of() * R::from_f64(0.024_638_9)).max_of(R::ONE)
 }
 
 /// The kernel of a pair.
@@ -208,7 +239,7 @@ pub struct View<'a, R> {
     pub wn: &'a [[R; 4]],
     /// Wall: acceleration.
     pub wa: &'a [[R; 4]],
-    /// Wall: angular velocity (read by [`strain`] only).
+    /// Wall: angular velocity (read by [`strain`] and the wall function only).
     pub ws: &'a [[R; 4]],
     /// Liquid: rate of strain of the step (two entries per particle, see
     /// [`strain`]); empty: the viscous force along the pairs alone.
@@ -334,14 +365,15 @@ struct Own<R> {
     drift: [R; 3],
 }
 
-/// A symmetric tensor: xx, yy, zz, xy, yz, zx.
-type Sym<R> = [R; 6];
+/// A symmetric tensor: xx, yy, zz, xy, yz, zx, and the eddy viscosity over
+/// the viscosity.
+type Sym<R> = [R; 7];
 
 /// Reads the rate of strain of a particle.
 #[inline(always)]
 fn strain_of<R: Real>(s: &[[R; 4]], i: usize) -> Sym<R> {
     let (a, b) = (s[2 * i], s[2 * i + 1]);
-    [a[0], a[1], a[2], a[3], b[0], b[1]]
+    [a[0], a[1], a[2], a[3], b[0], b[1], b[2]]
 }
 
 /// S·d.
@@ -444,12 +476,18 @@ fn liquid_force<R: PairReal, const RIEMANN: bool, const STRESS: bool>(
     };
     let press = o.k * (half * (o.pair_p + pj) + q) * gw;
     // along the pair, so that the pairs keep the angular momentum
-    let sum = press + o.visc * gw * u * ir;
+    // the mean eddy viscosity of both
+    let more = if STRESS {
+        R::ONE + half * strain[6]
+    } else {
+        R::ONE
+    };
+    let sum = press + o.visc * more * gw * u * ir;
     let carry = gw * dot(o.drift, d);
     let mut out = [carry * dv[0], carry * dv[1], carry * dv[2]];
     if STRESS {
         for m in 0..3 {
-            out[m] -= o.stress * gw * t[m];
+            out[m] -= o.stress * more * gw * t[m];
         }
     }
     [
@@ -518,7 +556,7 @@ fn over_liquid<
     let si = if STRESS {
         strain_of(s.strain, i)
     } else {
-        [R::ZERO; 6]
+        [R::ZERO; 7]
     };
     let mut out = [R::ZERO; N];
     let gather = |e: u32| {
@@ -550,13 +588,13 @@ fn over_liquid<
         return out;
     }
     let mut sums = [[R::ZERO; LANES]; N];
-    let mut lanes = [[R::ZERO; LANES]; 15];
+    let mut lanes = [[R::ZERO; LANES]; 16];
     let mut l = 0;
-    let flush = |lanes: &[[R; LANES]; 15]| -> [[R; LANES]; N] {
+    let flush = |lanes: &[[R; LANES]; 16]| -> [[R; LANES]; N] {
         let mut part = [[R::ZERO; LANES]; N];
         for l in 0..LANES {
             let a = share(
-                &reach::<R, ADAPT>(p, hi, lanes[14][l]),
+                &reach::<R, ADAPT>(p, hi, lanes[15][l]),
                 [lanes[0][l], lanes[1][l], lanes[2][l]],
                 [lanes[3][l], lanes[4][l], lanes[5][l]],
                 lanes[6][l],
@@ -588,13 +626,13 @@ fn over_liquid<
         lanes[7][at] = volume;
         if STRESS {
             let t = strain(j);
-            for m in 0..6 {
+            for m in 0..7 {
                 lanes[8 + m][at] = t[m];
             }
         }
         let support2 = if ADAPT {
             let hj = s.h[j];
-            lanes[14][at] = hj;
+            lanes[15][at] = hj;
             (hi + hj) * (hi + hj)
         } else {
             p.support2
@@ -613,6 +651,110 @@ fn over_liquid<
     for m in 0..N {
         let t = &sums[m];
         out[m] = ((t[0] + t[4]) + (t[1] + t[5])) + ((t[2] + t[6]) + (t[3] + t[7]));
+    }
+    out
+}
+
+/// The walls beside a liquid particle.
+struct Beside<R> {
+    /// Takes the directions out of a vector in which the walls go on.
+    across: [[R; 3]; 3],
+    /// How flat they are, 1 to 0 (near edges and corners).
+    flat: R,
+    /// Their mean normal.
+    normal: [R; 3],
+    /// The smallest distance to a wall particle's surface within the
+    /// smoothing length, and its normal.
+    gap: R,
+    to: [R; 3],
+}
+
+/// The walls beside liquid particle `i`, from T = Σ w n nᵀ/Σ w over the
+/// normals of the wall particles. T is zero along a direction in which the
+/// walls go on: both tangents of a flat wall, the edge between two. There
+/// (1 + e²) T² (T² + e² I)⁻¹ is zero and across it one, but for the little
+/// that a round wall turns within the kernel. Where the size of the wall
+/// particles is another one, they balance the uneven sums of the liquid, and
+/// nothing is taken out.
+#[inline(always)]
+fn walls_beside<R: PairReal, const LANED: bool, const ADAPT: bool>(
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+    row: &Row,
+) -> Beside<R> {
+    let (zero, one, four) = (R::ZERO, R::ONE, R::from_f64(4.0));
+    let unit = |m: usize, n: usize| if m == n { one } else { zero };
+    let hi = s.h::<ADAPT>(i);
+    let mut out = Beside {
+        across: core::array::from_fn(|m| core::array::from_fn(|n| unit(m, n))),
+        flat: zero,
+        normal: [zero; 3],
+        gap: R::from_f64(1e30),
+        to: [zero; 3],
+    };
+    let mut mean = [zero; 3];
+    let mut t = [zero; 6];
+    let mut all = zero;
+    let mut uneven = zero;
+    for k in row.liquid..row.all {
+        let (j, c) = unpack(s.list[row.first + k * row.step]);
+        let xj = s.wx[j];
+        let (d, r2) = pair(s.x[i], xj, s.shift::<LANED>(c));
+        let q = reach::<R, ADAPT>(p, hi, s.wh::<ADAPT>(j));
+        if r2 < q.support2 {
+            let gw = factors(&q, d, xj[3]).3;
+            let n = s.wn[j];
+            for m in 0..3 {
+                mean[m] += gw * n[m];
+                t[m] += gw * n[m] * n[m];
+            }
+            t[3] += gw * n[0] * n[1];
+            t[4] += gw * n[1] * n[2];
+            t[5] += gw * n[2] * n[0];
+            all += gw;
+            let gap = dot(d, [n[0], n[1], n[2]]) - n[3];
+            if gap < out.gap && r2 * four < q.support2 {
+                out.gap = gap;
+                out.to = [n[0], n[1], n[2]];
+            }
+            if ADAPT {
+                uneven += gw * Real::abs(s.wh::<ADAPT>(j) - hi);
+            }
+        }
+    }
+    if all <= zero {
+        return out;
+    }
+    let part = if ADAPT {
+        (one - R::from_f64(50.0) * uneven / (all * hi)).max_of(zero)
+    } else {
+        one
+    };
+    let l = dot(mean, mean).sqrt_of();
+    if l > zero {
+        // cos 13 degrees and cos 26 degrees
+        let f = (l / all - R::from_f64(0.9)) * R::from_f64(1.0 / 0.075);
+        out.flat = f.max_of(zero).min_of(part);
+        out.normal = mean.map(|v| v / l);
+    }
+    let t = t.map(|v| v / all);
+    let t = [[t[0], t[3], t[5]], [t[3], t[1], t[4]], [t[5], t[4], t[2]]];
+    let square: [[R; 3]; 3] = core::array::from_fn(|m| core::array::from_fn(|n| dot(t[m], t[n])));
+    let e = R::from_f64(0.0001);
+    // T² (T² + e² I)⁻¹ = I − e² (T² + e² I)⁻¹
+    let a: [[R; 3]; 3] =
+        core::array::from_fn(|m| core::array::from_fn(|n| square[m][n] + e * unit(m, n)));
+    let minor = |m: usize, n: usize| {
+        let (a1, a2, b1, b2) = ((m + 1) % 3, (m + 2) % 3, (n + 1) % 3, (n + 2) % 3);
+        a[a1][b1] * a[a2][b2] - a[a1][b2] * a[a2][b1]
+    };
+    let whole = a[0][0] * minor(0, 0) + a[0][1] * minor(0, 1) + a[0][2] * minor(0, 2);
+    for (m, row) in out.across.iter_mut().enumerate() {
+        for (n, v) in row.iter_mut().enumerate() {
+            let of = (unit(m, n) - e * minor(m, n) / whole) * (one + e);
+            *v += part * (of - unit(m, n));
+        }
     }
     out
 }
@@ -664,8 +806,11 @@ pub fn momentum<
     let twice = if STRESS {
         strain_of(s.strain, i).map(|v| two * v)
     } else {
-        [R::ZERO; 6]
+        [R::ZERO; 7]
     };
+    // a wall does not push along the directions in which it goes on: the pull
+    // of single wall particles there is the roughness of their lattice
+    let beside = walls_beside::<R, LANED, ADAPT>(i, p, s, &row);
     for k in row.liquid..row.all {
         let (j, c) = unpack(s.list[row.first + k * row.step]);
         let xj = s.wx[j];
@@ -692,10 +837,15 @@ pub fn momentum<
         // on one side only would pull the particle into the wall
         let mut ps = half * (own.pair_p + pw) + q;
         // a wall does not pull at drops and at the edge of the liquid
+        let mut even = own.pair_p + q;
         if surface {
             ps = ps.max_of(R::ZERO);
+            even = even.max_of(R::ZERO);
         }
-        let mut sum = own.k * ps * gw;
+        let press = own.k * gw;
+        // (but the change of the pressure along it does push)
+        let push: [R; 3] = core::array::from_fn(|m| press * even * dot(beside.across[m], d));
+        let mut sum = press * (ps - even);
         let mut shear = [R::ZERO; 3];
         if p.no_slip != 0 {
             sum += -own.visc * gw * stretch(nearest, d, n) * dot(dv, d) * ir * ir;
@@ -704,7 +854,29 @@ pub fn momentum<
                 sum += half * own.visc * gw * dot(shear, d) * ir * ir;
             }
         }
-        let share: [R; 3] = core::array::from_fn(|m| sum * d[m] - own.stress * gw * shear[m]);
+        let mut share: [R; 3] =
+            core::array::from_fn(|m| push[m] + sum * d[m] - own.stress * gw * shear[m]);
+        if p.wall_law > R::ZERO {
+            // what the law of the wall adds to the stress of the linear
+            // profile: τ (t n + n t), the same at any distance in the layer
+            let off = dot(d, nn);
+            let y = (off - n[3]).max_of(nearest);
+            // the wall goes on as a solid body up to the particle
+            let w = s.ws[j];
+            let v = [
+                dv[0] - (w[1] * d[2] - w[2] * d[1]),
+                dv[1] - (w[2] * d[0] - w[0] * d[2]),
+                dv[2] - (w[0] * d[1] - w[1] * d[0]),
+            ];
+            let through = dot(v, nn);
+            let t: [R; 3] = core::array::from_fn(|m| v[m] - through * nn[m]);
+            let more = wall_factor(dot(t, t).sqrt_of() * y * p.wall_law) - R::ONE;
+            let tau = half * own.stress * more / y * gw;
+            let along = dot(t, d);
+            for m in 0..3 {
+                share[m] -= two * tau * (t[m] * off + nn[m] * along);
+            }
+        }
         // a slip wall mirrors the tangential velocity
         let carry = gw * dot(own.drift, d);
         let through = dot(dv, nn);
@@ -743,6 +915,8 @@ pub fn strain<R: PairReal, const LANED: bool, const ADAPT: bool>(
         });
     let hi = s.h::<ADAPT>(i);
     let nearest = half_spacing::<R, ADAPT>(p, hi);
+    // the nearest wall: its distance and the eddy viscosity of its layer
+    let mut beside = (R::from_f64(1e30), R::ZERO);
     for k in row.liquid..row.all {
         let (j, c) = unpack(s.list[row.first + k * row.step]);
         let xj = s.wx[j];
@@ -762,13 +936,28 @@ pub fn strain<R: PairReal, const LANED: bool, const ADAPT: bool>(
         let rel: [R; 3] = core::array::from_fn(|m| vi[m] - vj[m] - u[m]);
         let f = stretch(nearest, d, n);
         let through = dot(rel, [n[0], n[1], n[2]]);
-        let dv = core::array::from_fn(|m| {
-            u[m] + f * if p.no_slip != 0 {
-                rel[m]
-            } else {
-                through * n[m]
+        let dv = if p.wall_law > R::ZERO {
+            // the profile goes on into the wall with the slope that the law
+            // of the wall has at the particle
+            let y = (dot(d, [n[0], n[1], n[2]]) - n[3]).max_of(nearest);
+            let t: [R; 3] = core::array::from_fn(|m| rel[m] - through * n[m]);
+            let re = dot(t, t).sqrt_of() * y * p.wall_law;
+            let more = wall_factor(re);
+            let eddy = wall_eddy((more * re).sqrt_of());
+            if y < beside.0 {
+                beside = (y, eddy);
             }
-        });
+            let slope = more / (R::ONE + eddy);
+            core::array::from_fn(|m| u[m] + f * (slope * t[m] + through * n[m]))
+        } else {
+            core::array::from_fn(|m| {
+                u[m] + f * if p.no_slip != 0 {
+                    rel[m]
+                } else {
+                    through * n[m]
+                }
+            })
+        };
         let b = moments(d, dv, gw);
         for m in 0..15 {
             a[m] += b[m];
@@ -795,9 +984,23 @@ pub fn strain<R: PairReal, const LANED: bool, const ADAPT: bool>(
     let g = |m: usize, n: usize| b[m][0] * a[6 + n] + b[m][1] * a[9 + n] + b[m][2] * a[12 + n];
     let half = R::from_f64(0.5);
     let mean = |m: usize, n: usize| f * half * (g(m, n) + g(n, m));
+    let excess = if p.eddy > R::ZERO {
+        // (the order of the two indices changes nothing in the model; in
+        // 64 bits, because it takes differences of singular values)
+        let t = core::array::from_fn(|m| core::array::from_fn(|n| (f * g(m, n)).to_f64()));
+        let scale = if ADAPT {
+            (hi + hi) * p.inv_support
+        } else {
+            R::ONE
+        };
+        p.eddy * scale * scale * R::from_f64(eddy_viscosity(SIGMA, 1.0, 1.0, &t))
+    } else {
+        R::ZERO
+    };
+    let excess = excess.max_of(beside.1);
     [
         [f * g(0, 0), f * g(1, 1), f * g(2, 2), mean(0, 1)],
-        [mean(1, 2), mean(2, 0), R::ZERO, R::ZERO],
+        [mean(1, 2), mean(2, 0), excess, R::ZERO],
     ]
 }
 
@@ -832,6 +1035,7 @@ pub fn density<
     rho: R,
 ) -> DensitySums<R> {
     let two = R::from_f64(2.0);
+    let half = R::from_f64(0.5);
     let (xi, vi) = (s.x[i], s.v[i]);
     let row = s.row(i);
     let [mut div, diff, mut div_r, d0, d1, d2] =
@@ -870,17 +1074,30 @@ pub fn density<
             }
         }
     }
+    let inv = if ADAPT {
+        R::ONE / (hi + hi)
+    } else {
+        p.inv_support
+    };
+    if SHIFT && row.all > row.liquid {
+        // (the shifting goes against this gradient.) Not away from a smooth
+        // wall: the pressure would push the particle back, and in a turning
+        // liquid this circle takes spin away
+        let w = walls_beside::<R, LANED, ADAPT>(i, p, s, &row);
+        // but out of the first quarter of a spacing beside it
+        let near = half * half_spacing::<R, ADAPT>(p, hi);
+        let out = (R::ONE - w.gap / near).max_of(R::ZERO) * inv;
+        let through = w.flat * dot(drift, w.normal).min_of(R::ZERO);
+        for m in 0..3 {
+            drift[m] -= through * w.normal[m] + out * w.to[m];
+        }
+    }
     // the pressure jump over ρ₀ c₀ (Riemann), over c₀² times c₀ (delta):
     // the same factor for ρ_i ≈ ρ₀
     let rest = div + diff / (p.rho0 * p.c0);
     // a wall does not hold liquid under tension that leaves it, a gap opens:
     // its share takes away the pressure within the time h/c₀, but does not
     // pull below zero
-    let inv = if ADAPT {
-        R::ONE / (hi + hi)
-    } else {
-        p.inv_support
-    };
     let above = xi[3].max_of(R::ZERO) / (p.rho0 * p.c0) * two * inv;
     let open = open.max_of(-above - rest.max_of(R::ZERO));
     DensitySums {
@@ -888,6 +1105,42 @@ pub fn density<
         div_r,
         drift,
     }
+}
+
+/// Σ V ∇W over the liquid and the walls: zero inside the liquid, along the
+/// inner normal of a free surface next to it. Times 2 p/ρ it is the
+/// acceleration by a pressure p that acts on the surface from outside.
+#[inline(always)]
+pub fn open_side<R: PairReal>(i: usize, p: &Params<R>, s: &View<'_, R>) -> [R; 3] {
+    let row = s.row(i);
+    let part = |from: usize, to: usize| {
+        let mut sum = [R::ZERO; 3];
+        for k in from..to {
+            let (j, c) = unpack(s.list[row.first + k * row.step]);
+            let (xj, volume) = if k < row.liquid {
+                (s.x[j], s.v[j][3])
+            } else {
+                (s.wx[j], s.wx[j][3])
+            };
+            let (d, r2) = pair(s.x[i], xj, s.shift::<false>(c));
+            let q = reach::<R, false>(p, R::ZERO, R::ZERO);
+            if r2 < q.support2 {
+                let gw = factors(&q, d, volume).3;
+                for m in 0..3 {
+                    sum[m] -= gw * d[m];
+                }
+            }
+        }
+        sum
+    };
+    let liquid = part(0, row.liquid);
+    if row.all == row.liquid {
+        return liquid;
+    }
+    // (as in the pair forces, a wall does not push where it goes on)
+    let wall = part(row.liquid, row.all);
+    let beside = walls_beside::<R, false, false>(i, p, s, &row);
+    core::array::from_fn(|m| liquid[m] + dot(beside.across[m], wall))
 }
 
 /// [`momentum`] in the form that the view asks for: `STRESS` when it has
@@ -1003,6 +1256,8 @@ mod tests {
             viscosity2: 0.08,
             flat: 0.0,
             grad_unit: 5.0 / 0.8_f64.powi(5),
+            wall_law: 0.0,
+            eddy: 0.0,
         };
         let list: [u32; N - 1] = core::array::from_fn(|j| pack(j as u32 + 1, 13));
         for n in [N as u32 - 1, 1] {
@@ -1072,6 +1327,8 @@ mod tests {
             viscosity2: 0.1,
             flat: 0.0,
             grad_unit: 3.0 / 0.8_f64.powi(5),
+            wall_law: 0.0,
+            eddy: 0.0,
         };
         let list: [u32; N - 1] = core::array::from_fn(|j| pack(j as u32 + 1, 13));
         let ptr = [0, N as u32 - 1, N as u32 - 1];
@@ -1129,6 +1386,20 @@ mod tests {
         }
     }
 
+    /// The law of the wall: u⁺(y⁺) back from the stress, and no step where
+    /// its two layers meet.
+    #[test]
+    fn the_wall_law_gives_back_its_stress() {
+        for plus in [15.0_f64, 60.0, 300.0, 1000.0] {
+            // u⁺ y⁺ = u y/ν and τ y/(μ u) = y⁺/u⁺
+            let u = 8.3 * plus.powf(1.0 / 7.0);
+            let f = wall_factor(u * plus);
+            assert!((f * u / plus - 1.0).abs() < 1e-4, "{plus}: {f}");
+        }
+        assert_eq!(wall_factor(100.0_f64), 1.0);
+        assert!((wall_factor(139.6) - 1.0) < 1e-2);
+    }
+
     /// Two particles of different size push each other with equal and
     /// opposite forces.
     #[test]
@@ -1151,6 +1422,8 @@ mod tests {
             viscosity2: 0.1,
             flat: 0.0,
             grad_unit: 66.8,
+            wall_law: 0.0,
+            eddy: 0.0,
         };
         let x = [[0.0, 0.1, 0.0, 3.0], [0.4, -0.2, 0.3, 5.0]];
         let v = [[1.0, 0.0, 0.2, 0.5], [-1.0, 0.3, 0.0, 0.1]];

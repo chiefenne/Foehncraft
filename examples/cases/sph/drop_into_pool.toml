@@ -1,0 +1,46 @@
+# The water of examples/cases/flow/sph_drop_into_pool.toml as particles of
+# 5 mm: a drop of 80 mm diameter over a pool 0.35 m deep (2D). The coupled
+# run takes from it the drop, the upper part of the pool and the layer around
+# the open sides of its zone; on its own (`sph.run`) it is the same splash
+# without air.
+
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.005
+start = "packed"
+gravity = [0.0, -9.81, 0.0]
+# sqrt(2 g 1 m), the fastest that anything falls here
+max_speed = 4.5
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+
+# the pool
+[[fill]]
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.6, 0.35, 0.0]
+
+# the drop
+[[fill]]
+shape = "cylinder"
+center = [0.3, 0.7, 0.0]
+axis = [0.0, 0.0, 1.0]
+radius = 0.04
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, 0.0, 0.0]
+upper = [0.6, 1.0, 0.0]
+
+[time]
+end = 0.7
+
+[output]
+monitor_every = 0.005
+particles_every = 0.05

@@ -34,6 +34,7 @@ mod schedule;
 mod session;
 mod sliding;
 mod species;
+mod sph;
 mod stage5;
 mod statistics;
 mod steam;

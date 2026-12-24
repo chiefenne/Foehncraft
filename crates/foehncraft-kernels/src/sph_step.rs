@@ -595,6 +595,10 @@ pub struct Pose {
     pub velocity: V3,
     /// Angular velocity.
     pub omega: V3,
+    /// Rate of `velocity`.
+    pub pull: V3,
+    /// Rate of `omega`.
+    pub twist: V3,
     /// Pivot at the start.
     pub pivot: V3,
     /// Pivot now.
@@ -674,7 +678,8 @@ entry2!(
         };
         let arm = [0, 1, 2].map(|d| x[d] - m.at[d]);
         let u = cross(m.omega, arm);
-        let acc = cross(m.omega, u);
+        let (c1, c2) = (cross(m.omega, u), cross(m.twist, arm));
+        let acc = [0, 1, 2].map(|d| m.pull[d] + c1[d] + c2[d]);
         let r = <R as Real>::from_f64;
         *a.x.out().add(i) = x;
         *a.wx.out().add(i) = [r(x[0] - c[0]), r(x[1] - c[1]), r(x[2] - c[2]), r(volume)];
@@ -1100,6 +1105,11 @@ pub struct ContinuityArgs<R> {
     pub h: f64,
     /// Largest velocity of the shifting.
     pub cap: f64,
+    /// Density that every particle gets on top (a container full of liquid
+    /// keeps its mean density).
+    pub lift: f64,
+    /// Density under the largest tension that the liquid bears.
+    pub least: f64,
 }
 
 entry2!(
@@ -1135,7 +1145,10 @@ entry2!(
                 drift = d.map(|v| -gain * share * v);
             }
         }
-        rho += a.half * rate;
+        rho += a.half * rate + a.lift;
+        if rho < a.least {
+            rho = a.least;
+        }
         if alone || (surface && rho < a.rho0) {
             rho = a.rho0;
         }
@@ -1164,15 +1177,17 @@ pub struct ReduceArgs {
 
 entry!(
     /// The largest squares of every block: velocity, acceleration, shifting
-    /// and way since the last list.
+    /// and way since the last list; and the sum of its densities.
     Extremes,
     ReduceArgs,
     "extremes",
     |b, a| {
         let (x, v, w) = (a.s.x.get(), a.s.v.get(), a.s.drift.get());
         let (g, l) = (a.accel.get(), a.listed.get());
-        let mut m = [0.0; 4];
+        let rho = a.s.rho.get();
+        let mut m = [0.0; 5];
         for i in b * BLOCK..((b + 1) * BLOCK).min(x.len()) {
+            m[4] += rho[i];
             let d = [0, 1, 2].map(|d| x[i][d] - l[i][d]);
             let q = [dot(v[i], v[i]), dot(g[i], g[i]), dot(w[i], w[i]), dot(d, d)];
             for k in 0..4 {
@@ -1180,14 +1195,14 @@ entry!(
             }
         }
         for (k, m) in m.into_iter().enumerate() {
-            *a.out.out().add(4 * b + k) = m;
+            *a.out.out().add(5 * b + k) = m;
         }
     }
 );
 
 entry!(
-    /// The sums of v² and g·x (times the masses, where they differ) and the lowest and highest positions of every
-    /// block.
+    /// The sums of v² and g·x (times the masses, where they differ) and the
+    /// lowest and highest positions of every block.
     Totals,
     ReduceArgs,
     "totals",

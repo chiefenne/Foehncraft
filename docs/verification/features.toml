@@ -4175,7 +4175,7 @@ id = "sph.liquid"
 area = "Particles without a mesh"
 title = "Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4)"
 switch = "sph.run, sph.fill"
-decisions = ["D500", "D501", "D502", "D503", "D504", "D505", "D507", "D509"]
+decisions = ["D500", "D501", "D502", "D503", "D504", "D505", "D507", "D509", "D510"]
 model = true
 evidence = [
   { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::still_water_keeps_the_hydrostatic_pressure", what = "water at rest for 1 s: pressure within 2 % rms of the bottom pressure, both stabilisations, both precisions, with and without shifting; the tank carries the weight within 3 %" },
@@ -4184,6 +4184,8 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-sph/tests/checks.rs::gpu_kernels_agree_with_the_cpu_solver", what = "the GPU kernels on the CPU threads against the CPU solver (turning bars, 3D column, column with the delta stabilisation): the same steps, lists and order of the particles, positions within 1e-7 of the spacing" },
   { kind = "consistency", test = "crates/foehncraft-sph/tests/checks.rs::a_restart_keeps_the_bits", what = "a run continued from its restart file (turning bars, on the CPU and with the GPU kernels) has the state and loads of an uninterrupted run bit for bit; the file of another case and a file cut off are refused" },
   { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::still_water_with_fine_particles_in_a_corner", what = "water at rest for 1 s with a zone of 12 mm particles in 40 mm ones: particles split and merge, the volume stays within 1e-12, the floor carries the weight within 1 %, pressure within 3 % rms of the bottom pressure" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::a_smooth_wall_does_not_brake", what = "a frictionless drum full of water in solid rotation keeps its spin within 0.5 % (without shifting) and 5 % (with)" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::still_water_stays_at_rest_beside_sharp_edges", what = "water at rest around a block with sharp edges stays at rest" },
   { kind = "exact", test = "crates/foehncraft-kernels/src/sph.rs::a_pair_of_two_sizes_keeps_the_momentum", what = "the forces of two particles of different size are equal and opposite (1e-12)" },
 ]
 gaps = [
@@ -4193,7 +4195,29 @@ gaps = [
   "at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 4 to 26 of 82 350 particles, down to -11 000 Pa and up to +29 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there",
   "the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm",
   "particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet",
-  "no surface tension, no air, no turbulence model",
+  "wall function: a disc in a closed housing (Daily & Nece 1960) has about a quarter less torque than the published fit at Re 1e6 with 24 particles per radius, closer than with 16; GEARGAP",
+  "no surface tension; air only in the coupling with the finite volumes",
+]
+
+[[feature]]
+id = "sph.coupled"
+area = "Particles without a mesh"
+title = "Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)"
+switch = "[sph]"
+decisions = ["D511"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/sph.rs::water_sloshes_under_a_heavy_gas", what = "water as particles under a gas a fifth as heavy: the period of the first mode within 6 % of the linear theory of two fluids (without the gas it would be 18 % shorter), the volume within 1e-6" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/sph.rs::a_drop_falls_through_the_zone", what = "a drop falls through a zone of particles: what comes in is its volume within 15 % (5 cells across the drop), most of it has left again, no particle is lost" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/couple.rs::the_gas_pushes_a_drop", what = "a drop in a gas with a constant pressure gradient gets the exact acceleration within 3 %" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/couple.rs::a_stream_passes_the_zone", what = "a uniform stream through two open sides keeps its velocity within 3 % and its amount within 2 %; the liquid that comes in is that of the flow within 2.5 %" },
+  { kind = "exact", case = "sph_sloshing", what = "the period of the first mode 2.2 % less than that of the linear theory of two fluids (1.6 % under air); the waves lose 11 and 7 % of their height per period", doc = "docs/gallery/particles.md#sph-in-a-flow" },
+  { kind = "consistency", case = "sph_drop_into_pool", what = "crater, crown and jet as in the run without particles", doc = "docs/gallery/particles.md#sph-in-a-flow" },
+]
+gaps = [
+  "an open side in calm water stirs it: 0.04 m/s after 0.24 s in a pool 0.6 m wide",
+  "particles on the CPU only, first order in time, one rank, no restart, a mesh at rest; a zone with an open side needs a free surface",
+  "no comparison with a measured splash yet",
 ]
 
 # ---------------------------------------------------------------- structures

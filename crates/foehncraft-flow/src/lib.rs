@@ -112,6 +112,7 @@ pub mod simplec;
 pub mod sliding;
 pub mod sources;
 pub mod species;
+pub mod sph;
 pub mod spray;
 pub mod spray_steady;
 pub mod start;

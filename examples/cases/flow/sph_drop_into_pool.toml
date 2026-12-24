@@ -1,0 +1,84 @@
+# A drop falls into a pool: particles where the water splashes, finite
+# volumes for the air and for the calm water below (step 40, stage S5).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/sph_drop_into_pool.toml
+#
+# The zone of the particles, y = 0.12 m to 0.8 m, holds the drop and the
+# surface of the pool; its lower side is open and lies in the water, its upper
+# one in the air. The water below is a volume of fluid on the mesh. In a
+# layer below the open side the particles go with the velocity of the flow;
+# above it the flow follows the particles. Water that crosses changes from
+# one to the other.
+#
+# Cells of 10 mm, particles of 5 mm, 1 ms per step.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.6, 1.0, 0.01]
+cells = [60, 100, 1]
+
+[fluid]
+density = 1.2
+viscosity = 1.82e-5
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 1.0e-3
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.82e-5
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [2.0, 0.35, 1.0]
+
+[[vof.region]]
+shape = "cylinder"
+centre = [0.3, 0.7, 0.005]
+radius = 0.04
+
+[sph]
+case = "../sph/drop_into_pool.toml"
+lower = [0.0, 0.12, 0.0]
+upper = [0.6, 0.8, 0.01]
+
+[boundary.xmin]
+type = "slip-wall"
+[boundary.xmax]
+type = "slip-wall"
+[boundary.ymin]
+type = "slip-wall"
+[boundary.ymax]
+type = "slip-wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-3
+steps = 700
+
+[output]
+fields_every = 20
+
+[verification]
+require_convergence = false

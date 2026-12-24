@@ -17,7 +17,7 @@ use crate::case::{Case, Solid};
 use crate::fill::Kernel;
 use crate::grid::Grid;
 use crate::restart::Sizes;
-use crate::shape::{Shape, norm};
+use crate::shape::{Shape, ShapeSpec, norm};
 use crate::solve::{Liquid, Motion};
 use crate::{Error, codes};
 use rayon::prelude::*;
@@ -34,12 +34,78 @@ const APART: f64 = 0.5;
 #[derive(Debug, Clone)]
 struct Zone {
     shape: Arc<Shape>,
+    /// The distances of a triangle surface, for speed.
+    table: Option<Arc<Table>>,
     /// −1 for a container, whose solid is outside of its shape.
     sign: f64,
     /// The wall it moves with.
     wall: Option<usize>,
     spacing: f64,
     distance: f64,
+}
+
+/// Signed distances to a shape on a lattice around it.
+#[derive(Debug)]
+struct Table {
+    lower: [f64; 3],
+    cell: f64,
+    dims: [usize; 3],
+    values: Vec<f64>,
+}
+
+impl Table {
+    /// The distances up to `reach` from the shape, in cells of size `cell`.
+    fn new(shape: &Shape, reach: f64, cell: f64, dim: usize) -> Self {
+        let (lo, hi) = shape.bounds();
+        let mut lower = [0.0; 3];
+        let mut dims = [1; 3];
+        for d in 0..dim {
+            lower[d] = lo[d] - reach;
+            dims[d] = ((hi[d] - lo[d] + 2.0 * reach) / cell).ceil() as usize + 1;
+        }
+        let values = (0..dims[0] * dims[1] * dims[2])
+            .into_par_iter()
+            .map(|n| {
+                let i = [n % dims[0], n / dims[0] % dims[1], n / (dims[0] * dims[1])];
+                shape.distance([0, 1, 2].map(|d| lower[d] + i[d] as f64 * cell))
+            })
+            .collect();
+        Self {
+            lower,
+            cell,
+            dims,
+            values,
+        }
+    }
+
+    /// The distance by linear interpolation, infinite out of the table.
+    fn at(&self, x: [f64; 3]) -> f64 {
+        let (mut first, mut share) = ([0; 3], [0.0; 3]);
+        for d in 0..3 {
+            if self.dims[d] == 1 {
+                continue;
+            }
+            let q = (x[d] - self.lower[d]) / self.cell;
+            if !(q >= 0.0 && q < (self.dims[d] - 1) as f64) {
+                return f64::INFINITY;
+            }
+            first[d] = q as usize;
+            share[d] = q - first[d] as f64;
+        }
+        let mut sum = 0.0;
+        for k in 0..8 {
+            let up = [k & 1, k >> 1 & 1, k >> 2];
+            if (0..3).any(|d| up[d] == 1 && self.dims[d] == 1) {
+                continue;
+            }
+            let i = [0, 1, 2].map(|d| first[d] + up[d]);
+            let w: f64 = (0..3)
+                .map(|d| if up[d] == 1 { share[d] } else { 1.0 - share[d] })
+                .product();
+            sum += w * self.values[i[0] + self.dims[0] * (i[1] + self.dims[1] * i[2])];
+        }
+        sum
+    }
 }
 
 /// The wanted spacing of the particles.
@@ -78,8 +144,16 @@ impl Field {
                         ));
                     }
                 };
+                let shape = Shape::new(spec, planar, &c.base)?;
+                let far = c.sph.growth > 0.0 && matches!(spec, ShapeSpec::Stl { .. });
+                let table = far.then(|| {
+                    let reach = r.distance + (c.sph.spacing - r.spacing) / c.sph.growth;
+                    let reach = reach + 2.0 * r.spacing;
+                    Arc::new(Table::new(&shape, reach, r.spacing, c.sph.dimension))
+                });
                 Ok(Zone {
-                    shape: Arc::new(Shape::new(spec, planar, &c.base)?),
+                    shape: Arc::new(shape),
+                    table,
                     sign: if solid == Solid::Inside { 1.0 } else { -1.0 },
                     wall,
                     spacing: r.spacing,
@@ -103,7 +177,11 @@ impl Field {
         let mut s = self.coarse;
         for z in &self.zones {
             let x = z.wall.map_or(x, |w| motions[w].at_rest(x, time));
-            let d = z.sign * z.shape.distance(x) - z.distance;
+            let to = match &z.table {
+                Some(t) => t.at(x),
+                None => z.shape.distance(x),
+            };
+            let d = z.sign * to - z.distance;
             s = s.min(z.spacing + self.growth * d.max(0.0));
         }
         s

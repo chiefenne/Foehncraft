@@ -14,7 +14,9 @@ use crate::case::{Backend, Case};
 use crate::fill::Start;
 use crate::grid::Grid;
 use crate::restart::{Checkpoint, Head};
-use crate::solve::{Frame, LOOK, Load, Monitor, Motion, SKIN, Solver, Stepper, Timings};
+use crate::solve::{
+    Frame, LOOK, Load, MeanLoads, Monitor, Motion, SAMPLE, SKIN, Solver, Stepper, Timings,
+};
 use crate::{Error, codes};
 use foehncraft_kernels::entry::{Entry, Raw};
 use foehncraft_kernels::sph::{PairReal, Params};
@@ -344,6 +346,12 @@ pub struct DeviceSolver<R: Kernels + Plain, E: Exec> {
     extremes: Array<f64>,
     totals: Array<f64>,
     loads: Array<f64>,
+    mean: MeanLoads,
+    /// As in the CPU solver: the mean density of a full container, and what
+    /// brings it back.
+    level: Option<f64>,
+    lift: f64,
+    least: f64,
     dim: usize,
     mass: f64,
     volume: f64,
@@ -453,8 +461,12 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             ptr: Array::new(e_, 2 * room)?,
             list: Array::new(e_, width * room)?,
             width,
-            extremes: Array::new(e_, 4 * room.div_ceil(BLOCK))?,
+            extremes: Array::new(e_, 5 * room.div_ceil(BLOCK))?,
             totals: Array::new(e_, 8 * room.div_ceil(BLOCK))?,
+            mean: h.loads.clone(),
+            level: h.level,
+            lift: h.lift,
+            least: h.least,
             loads: Array::new(e_, 6 * h.motions.len() * room.div_ceil(LOAD_BLOCK))?,
             dim: h.dim,
             mass: h.mass,
@@ -739,7 +751,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         }
         self.ptr.renew(e, 2 * room)?;
         self.list.renew(e, self.width * room)?;
-        self.extremes.renew(e, 4 * room.div_ceil(BLOCK))?;
+        self.extremes.renew(e, 5 * room.div_ceil(BLOCK))?;
         self.totals.renew(e, 8 * room.div_ceil(BLOCK))?;
         let walls = self.motions.len();
         self.loads.renew(e, 6 * walls * room.div_ceil(LOAD_BLOCK))?;
@@ -819,16 +831,21 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
     /// The largest speed, acceleration, shifting and way since the list.
     fn extremes(&mut self) -> Result<[f64; 4], Error> {
         let blocks = self.n.div_ceil(BLOCK);
-        let a = self.reduce_args(self.extremes, 4 * blocks);
+        let a = self.reduce_args(self.extremes, 5 * blocks);
         self.launch::<k::Extremes>(blocks, &a)?;
-        let v = self.extremes.get(&mut self.e, 4 * blocks)?;
+        let v = self.extremes.get(&mut self.e, 5 * blocks)?;
         let mut m = [0.0_f64; 4];
-        for q in v.as_chunks::<4>().0 {
+        let mut rho = 0.0;
+        for q in v.as_chunks::<5>().0 {
+            rho += q[4];
             for (m, q) in m.iter_mut().zip(q) {
                 if *q > *m || q.is_nan() {
                     *m = *q;
                 }
             }
+        }
+        if let Some(level) = self.level {
+            self.lift = level - rho / self.n as f64;
         }
         Ok(m.map(foehncraft_core::math::sqrt))
     }
@@ -874,6 +891,10 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         let accel = self.accel.raw(n);
         let g = self.gravity;
         self.launch::<R::Force>(n, &k::ForceArgs { pairs, s, g, accel })?;
+        if self.step.is_multiple_of(SAMPLE) && !self.motions.is_empty() {
+            let l = self.wall_loads()?;
+            self.mean.add(&l);
+        }
         self.launch::<R::Kick>(n, &k::KickArgs { s, accel, dt, pack })?;
         self.time += half;
         let (gain, cap) = lim.shifting();
@@ -886,6 +907,8 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             gain: if self.shifting { gain } else { 0.0 },
             h: lim.h,
             cap,
+            lift: self.lift,
+            least: self.least,
         };
         self.launch::<R::Continuity>(n, &a)?;
         let [speed, accel, drift, gone] = self.extremes()?;
@@ -937,6 +960,11 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
     }
 
     fn monitor(&mut self, dt: f64) -> Result<Monitor, Error> {
+        let loads = if self.mean.is_new() {
+            self.wall_loads()?
+        } else {
+            self.mean.take()
+        };
         let blocks = self.n.div_ceil(BLOCK);
         let a = self.reduce_args(self.totals, 8 * blocks);
         self.launch::<k::Totals>(blocks, &a)?;
@@ -963,7 +991,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             max_speed: self.limits.max_speed,
             lower,
             upper,
-            loads: self.wall_loads()?,
+            loads,
         })
     }
 
@@ -1032,6 +1060,8 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             particles: n,
             wall_particles: nw,
             sizes: self.field.as_ref().map(|_| self.counts.into()),
+            loads: self.mean.clone(),
+            level: self.level,
         };
         let own = |n: usize| if l.several { n } else { 0 };
         let e = &mut self.e;

@@ -6,6 +6,8 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 |---|---|---|---|
 | 471 | [Liquids that splash: a collapsing column, a drum with three bars, water on a block](#sph-splashing) | S1 to S3 | `sph.run`, `sph.fill`, `[[fill]]`, `[[wall]]`, `omega`, `start = "packed"`, `viscous`, `run.backend` |
 | 497 | [Fine particles that move with the bars](#sph-fine-zones) | S4 | `[[refine]]`, `growth` |
+| 499a | [A gear churns in an oil bath](#sph-gear) | S4 | `walls = "wall-function"`, `turbulence`, `ramp` |
+| 499b | [A drop falls into a pool, particles inside a finite-volume flow](#sph-in-a-flow) | S5 | `[sph]` of a flow case, `forcing`, `blend` |
 
 ---
 
@@ -112,3 +114,48 @@ around it: the floor carries the weight within 0.1 %, the pressure lies
 within 1.4 % (rms) of the hydrostatic one. The rotating cylinders with 1 mm particles at the inner
 wall and 2 mm elsewhere give the inner torque of 1 mm particles everywhere
 within 0.5 %, with 7 900 instead of 23 600 particles (0.2 s after the start).
+
+---
+
+<a id="sph-gear"></a>
+## 499a. A gear churns in an oil bath
+
+GEARTEXT
+
+---
+
+<a id="sph-in-a-flow"></a>
+## 499b. A drop falls into a pool, particles inside a finite-volume flow
+
+<img src="../figures/gallery/sph_drop_into_pool.png" alt="Six pictures of a drop that falls into a pool. The water above the lower dashed line is drawn as particles, coloured by speed, the water below it lies on the mesh; the air around is grey, darker where it is fast. The drop hits, throws up a crown on both sides, opens a crater, and the water that flows back rises as a jet in the middle" width="800" height="904">
+
+`examples/cases/flow/sph_drop_into_pool.toml` computes the air and the calm
+water at the bottom as a volume of fluid on a mesh of 60 × 100 cells, and
+the water between the two dashed lines, where it splashes, as particles. The
+particles push the air, the air presses on them, and water that crosses the
+lower line changes from one to the other. The volume of the water stays the
+same to the last digits. Crater, crown and jet have the size and the timing
+of the run without particles; the crown breaks into drops here and smears
+over the cells there.
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/sph_drop_into_pool.toml --out output/sph_drop_into_pool
+python3 -m tools.plot.sph pool pool.png output/sph_drop_into_pool
+```
+
+The 700 steps take two minutes on one core of a cloud machine.
+
+<img src="../figures/gallery/sph_sloshing.png" alt="Left, the sloshing water as particles coloured by speed, at half a period, when it almost stands still, and at three quarters, when it is fastest near the surface. Right, the height of the first mode over three seconds against the exact cosine: the period is two per cent shorter and the height falls slowly" width="800" height="427">
+
+`sph_sloshing.toml` has all of its liquid as particles, under a gas of a
+fifth of its density, and swings in the first mode of a tank. The exact
+period of small waves counts both fluids: 1.447 s. The run gives 1.416 s,
+2.2 % less; under air it is 1.6 % less (1.164 against 1.183 s). The height
+falls by 11 and 7 % per period; the linear theory has no friction.
+
+**What to know.** The lower line lies in calm water, the hardest place for
+such a line: the two solvers disturb each other a little there, 0.04 m/s
+after 0.24 s, just before the drop, which comes with 2.6 m/s, hits. Put an open side where the
+liquid moves on, or some way below a splash
+([step 40](../requirements/step40-sph.md#findings-of-s5)).

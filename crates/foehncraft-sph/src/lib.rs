@@ -11,12 +11,14 @@
 //! - [`grid`]: the search cells;
 //! - [`solve`]: the time steps on the CPU threads, in f64 or f32;
 //! - [`device`]: the time steps on a GPU;
+//! - [`couple`]: the liquid in a flow that another solver computes;
 //! - [`output`]: the particle files.
 //!
 //! The pair sums are `foehncraft_kernels::sph`, one source for the CPU and
 //! the GPU.
 pub mod adapt;
 pub mod case;
+pub mod couple;
 pub mod device;
 pub mod fill;
 pub mod grid;
@@ -40,6 +42,8 @@ pub mod codes {
     pub const DEVICE: &str = "SPH005";
     /// A restart file that cannot be read or belongs to another case.
     pub const RESTART: &str = "SPH006";
+    /// A coupling with a flow that the particles do not do.
+    pub const COUPLING: &str = "SPH007";
 }
 
 /// An error with its diagnostic code ([`codes`]).

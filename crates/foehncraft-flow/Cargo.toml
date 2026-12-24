@@ -17,7 +17,7 @@ default = ["hdf5", "blake3"]
 # default features (D87) hashes with SHA-256 instead, named `sha256`.
 blake3 = ["dep:blake3"]
 # VTKHDF output of the fields (HDF5 built from source).
-hdf5 = ["foehncraft-fv/hdf5", "foehncraft-mesh/hdf5", "foehncraft-particles/hdf5", "dep:hdf5-metno"]
+hdf5 = ["foehncraft-fv/hdf5", "foehncraft-mesh/hdf5", "foehncraft-particles/hdf5", "foehncraft-sph/hdf5", "dep:hdf5-metno"]
 # MPI examples (system MPI library and libclang at build time).
 mpi = ["foehncraft-parallel/mpi", "foehncraft-mesh/mpi", "foehncraft-fv/mpi"]
 
@@ -28,6 +28,7 @@ foehncraft-kernels.workspace = true
 foehncraft-mesh.workspace = true
 foehncraft-fv.workspace = true
 foehncraft-particles.workspace = true
+foehncraft-sph.workspace = true
 foehncraft-circuits.workspace = true
 foehncraft-opt.workspace = true
 foehncraft-radiation.workspace = true
