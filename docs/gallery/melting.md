@@ -191,14 +191,18 @@ done
 <a id="melting-surface"></a>
 ## 514. Ice that needs more room than its water
 
-@@CUPIMG@@
+<img src="../figures/gallery/melting_ice_cup.png" alt="Half a mould after 20, 80, 150 and 280 seconds: above ice in light blue that grows from the bottom and the wall around the water in dark blue, whose surface rises over the dotted line of the start until the ice ends higher in the middle than at the wall; below the temperature from −20 °C at the wall to +2 °C in the water" width="1200" height="800">
 
 **Water freezes in an open mould.** `ice_cup.toml`: a mould 24 mm wide holds
 10 mm of water at 2 °C, its bottom and walls are at −20 °C, air is above.
 Ice takes 9 % more volume than its water. The rim freezes first at the old
 height; the water inside is lifted by the ice that grows below it and at its
 sides, freezes higher and higher, and the ice ends with a hump in the
-middle, as every ice cube does. @@CUPNUM@@
+middle, as every ice cube does. After 280 s
+1.2 % of the water is left; the surface stands at 10.9 mm in the middle and
+at 10.4 mm beside the wall. Water and ice together keep their mass within
+4·10⁻⁵ from 20 s to the end. The cells are a third of a millimetre, so the
+hump is one to two cells high: right in its cause, not a converged shape.
 
 <img src="../figures/gallery/melting_column.png" alt="Left: the height of the ice and of the water surface over a quarter of an hour, both on the exact curves; the surface rises by 0.7 mm. Right: the temperature through ice, water and air at the end, on the exact profile with its kink at the front" width="1210" height="506">
 
