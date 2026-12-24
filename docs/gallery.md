@@ -25,7 +25,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Porous regions](gallery/porous.md) | flow through porous matrices with a direction-dependent Darcy–Forchheimer resistance: a ceramic honeycomb, the exact pressure drop of a block | 273, 275, 407p, 392d |
 | [Two fluids (volume of fluid)](gallery/multiphase.md) | water and air with a sharp interface: a water column collapsing against Martin & Moyce, Zalesak's disk, a static drop | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 492, 502 |
 | [Particles without a mesh](gallery/particles.md) | liquids that splash and break up as particles (smoothed particle hydrodynamics): a collapsing column, a stirred drum, water on a block | 471, 497, 499a, 499b |
-| [Melting and solidification](gallery/melting.md) | materials that melt and freeze: the exact freezing front, wax between aluminium fins | 508 |
+| [Melting and solidification](gallery/melting.md) | materials that melt and freeze: the exact freezing front, wax between aluminium fins | 508, 510 |
 | [Structures](gallery/structure.md) | the linear structural solver for reeds and other parts the flow moves: beams, MITC shells and quadratic solids, clamp springs and their fit to a measured frequency, contact with a seat and a stop, static, modal and transient analyses, thermal loads, temperatures mapped from a flow case (MS5, MS6) | 295, 297, 299, 300, 302, 308 |
 | [Immersed bodies](gallery/immersed.md) | bodies in the flow without a body-fitted mesh: Brinkman penalisation of primitive bodies (L13 stage 1) | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
 | [Moving meshes and solids](gallery/moving-solids.md) | meshes whose nodes move in time: the deforming mesh with swept volumes, a piston compressing a closed gas volume, free-stream preservation (stage MS0, L22) | 296, 307, 417, 419, 421, 424, 430, 453 |
@@ -353,6 +353,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="les-vof"></a>507 | [Two fluids that mix, a dam that breaks onto a box, a jet that plunges into a pool](gallery/les.md#les-vof) | [Large-eddy simulation](gallery/les.md) |
 | <a id="latent-heat"></a>508 | [A freezing front with an exact solution, and wax melting between fins](gallery/melting.md#latent-heat) | [Melting and solidification](gallery/melting.md) |
 | <a id="finned-tube-gap"></a>509 | [Finned tubes in a heated gap: what straight and branched fins capture, at which pressure drop, and what radiation adds](gallery/energy.md#finned-tube-gap) | [Energy equation and heat transfer](gallery/energy.md) |
+| <a id="melting-flow"></a>510 | [Octadecane that melts beside a warm wall, and water past growing ice](gallery/melting.md#melting-flow) | [Melting and solidification](gallery/melting.md) |
 | <a id="printed-heat-sink"></a>511 | [Two printed heat sinks against their measurement: a pin array and topology-optimised fins in an air duct](gallery/energy.md#printed-heat-sink) | [Energy equation and heat transfer](gallery/energy.md) |
 
 ## Adding a feature
