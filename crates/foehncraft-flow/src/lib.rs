@@ -33,6 +33,7 @@ pub mod acceleration;
 #[cfg(test)]
 mod adjoint_tests;
 pub mod analytic;
+pub mod apriori;
 pub mod balance;
 pub mod banner_art;
 pub mod bc;
@@ -75,6 +76,7 @@ pub mod homogeneous;
 mod hostloop;
 pub mod immersed;
 pub mod les;
+pub mod les_interface;
 pub mod les_wall;
 pub mod limitations;
 pub mod limiter;

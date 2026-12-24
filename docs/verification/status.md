@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**267 features: 51 verified, 215 partial, 1 unverified.**
+**268 features: 51 verified, 216 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -265,6 +265,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Moving meshes and solids | [Mesh motion from a motion bundle of the mesher, and the replay of a bundle without flow (engine stage EN0)](#engine-motion-bundle) | partial |
 | Moving meshes and solids | [Hand-over of the solution between the epoch meshes of a motion bundle at an event (engine stage EN1)](#engine-epoch-handover) | partial |
 | Multiphase | [Two fluids by the volume of fluid: THINC, CICSAM, balanced gravity and surface tension (L3, MP1, D293)](#multiphase-vof) | partial |
+| Multiphase | [Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori tool (step 38, LM3, D490, D493, D496)](#multiphase-vof-les) | partial |
 | Multiphase | [Energy and phase change in the volume of fluid: mixture energy, interface cells held at T_sat, volume source in the continuity (L3, MP2, SF14, D351)](#multiphase-vof-phase-change) | partial |
 | Multiphase | [Two-fluid (Euler-Euler) model of dispersed bubbles: two momentum equations, one volume-continuity pressure, drag by partial elimination, lift, wall lubrication, dispersion, bubble-induced viscosity (L3, MP3, D352 to D356)](#multiphase-two-fluid) | partial |
 | Multiphase | [N dispersed phases in the two-fluid model: phase list, exact drag elimination (arrowhead, O(N)), one volume-continuity pressure, closures on the total dispersed fraction, sum check (L3, MP5, D380 to D383)](#multiphase-two-fluid-phases) | partial |
@@ -4941,11 +4942,41 @@ Gaps:
 
 - the dam-break front runs 5 to 17 % ahead of the measurements on meshes a/16 and a/32 alike (the early part of the gap may be the lifting time of the experiment's gate); the measured points are read from the text of the paper and still to be checked against the scan
 - the static drop keeps spurious currents of 0.18 m/s (Ca ~ 3e-3) and a Laplace jump 8 % low: the curvature is from twice-smoothed alpha, no height functions yet
-- no turbulence model with an elliptic equation, no hybrid RANS-LES or LES, species, sprays, penalised immersed bodies, sliding meshes in conformal stepping, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)
+- no turbulence model with an elliptic equation, no hybrid RANS-LES, species, sprays, penalised immersed bodies, sliding meshes in conformal stepping, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)
 - on a GPU (RTX 2080, 2026-12-23) the nine rows of the sweep ran 2.2 to 5.9 times as fast as the CPU above 7,000 cells; seven agree with the CPU to 1.1e-9 of the range. The drop on a wall and film boiling differed by 4.2e-3 and 4.7e-4, as much as two CPU runs one bit apart; the cause is fixed (gallery 490), the two rows have not yet run on a GPU again
 - with the default solver.rhie_chow the cell velocity at the interface of a slug that is pushed lags behind the flux by 8 % (14 % on a squeezed mesh); 0.5 to 0.8 % with "transient"
 - two sheared layers of different viscosity converge a little slower than first order (one mean viscosity at the face of the interface); with nu dt/dx^2 far above 1 and a jump of the viscosity one outer iteration per step can diverge, because the transposed stress is explicit (three are stable)
 - the kinetic-energy balance (BAL003) is not adapted to the variable density of the mixture and may warn
+
+<a id="multiphase-vof-les"></a>
+
+### Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori tool (step 38, LM3, D490, D493, D496)
+
+**partial** (gaps written) · id `multiphase.vof-les` · switch `[les] with [vof], [les.interface], [les] model = "k-equation"` · decisions D490, D491, D493, D496
+
+- exact: [`the_bimodal_flux_is_exact_for_a_plane_in_a_linear_velocity`](../../crates/foehncraft-kernels/src/turb/sgs_interface.rs): the bimodal subgrid flux of alpha of a plane interface in a linear velocity
+- exact: [`scale_similarity_is_exact_for_smooth_fields`](../../crates/foehncraft-flow/src/apriori.rs): the a-priori tool: the scale-similarity flux of smooth fields against the exact subgrid flux
+- exact: [`the_bimodal_flux_is_exact_at_planes`](../../crates/foehncraft-flow/src/apriori.rs): the a-priori tool: the bimodal flux of plane interfaces against the exact subgrid flux
+- exact: [`a_drop_at_rest_has_its_curvature_and_no_energy`](../../crates/foehncraft-flow/src/apriori.rs): the a-priori tool: the curvature of a drop at rest within 8 %, no subgrid energy
+- exact: [`k_at_rest_decays_as_its_equation_says`](../../crates/foehncraft-flow/tests/les_vof.rs): the subgrid energy of a fluid at rest against the exact decay, second order in the time step
+- consistency: [`the_subgrid_terms_keep_volume_and_momentum`](../../crates/foehncraft-flow/tests/les_vof.rs): every closure together: both volumes and the momentum kept, alpha in [0, 1]
+- consistency: [`a_uniform_stream_has_no_subgrid_flux`](../../crates/foehncraft-flow/tests/les_vof.rs): two fluids that move with one velocity have no subgrid terms
+- consistency: [`an_adaptive_run_keeps_the_volume`](../../crates/foehncraft-flow/tests/les_vof.rs): a rejected step leaves alpha, k and the subgrid fluxes as before it
+- contract (bitwise): [`restart_continues_bitwise`](../../crates/foehncraft-flow/tests/les_vof.rs): stopped and continued with BDF2 and Crank-Nicolson: the same bits
+- contract (bitwise): [`ranks_write_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/les_vof.rs): three ranks write the files of one
+- contract (diagnostics): [`the_ledger_and_the_limitations_tell_the_interface`](../../crates/foehncraft-flow/tests/les_vof.rs): the subgrid dissipation at the interface is a column of balance.csv; LIM012 names the terms that are left out
+- contract (diagnostics): [`refusals`](../../crates/foehncraft-flow/tests/les_vof.rs): LES001 for the dynamic procedure, wall models and wrong settings
+- consistency: [`les_vof_rayleigh_taylor`](../../examples/cases/flow/les_vof_rayleigh_taylor.toml): Rayleigh-Taylor mixing at density ratio 3 on 32 x 32 x 64 cells against 64 x 64 x 128 without a model, t = 3 s: kinetic energy 5 % high (26 % without a model), energy dissipated 61 mJ against 60 (51 without a model), height of the bubbles 7 % high (13 %) (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-vof))
+- reference-data: [`les_vof_dam_break_obstacle`](../../examples/cases/flow/les_vof_dam_break_obstacle.toml): the dam break onto a box of Kleefsman et al. (2005), 95,775 cells, 3 s: first pressure peaks 3 % low and 1 % high (means over 0.02 s), 0.02 s late at most; water heights within 25 mm rms (32 mm without a model) (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-vof))
+- consistency: [`les_vof_plunging_jet`](../../examples/cases/flow/les_vof_plunging_jet.toml): a water jet of Re 1.6e5 plunges into a pool at 12.5 degrees and cuts off a large air cavity and then smaller ones under its rolling crest, as Deshpande et al. (2012) describe; the water volume equals the flow through the boundaries to 1e-13 m3 (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-vof))
+
+Gaps:
+
+- one mesh ratio: the coarse runs have half the resolution of the fine one; larger ratios and the comparison of the closures in decaying turbulence are stage LM5
+- the subgrid surface tension by scale similarity correlates only 0.1 to 0.3 with the exact term in the mixing run and needs a coefficient of 2 to 12: off by default
+- in the dam break the numerical dissipation (0.52 kJ) is larger than the subgrid one (0.30 kJ), and the water gains 6 to 11 % more kinetic energy than gravity gives in the first 0.15 s, with and without a subgrid model
+- no dynamic procedure (LM4) or wall model with two fluids; the subgrid flux of the volume fraction not with the energy equation; no run on a GPU yet (the kernels build for CUDA)
+- the period of the cavities of the plunging jet is not compared with a published number: the run of 0.6 s is too short for one
 
 <a id="multiphase-vof-phase-change"></a>
 

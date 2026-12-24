@@ -200,6 +200,7 @@ impl Solver {
             two_fluid: None,
             vof: crate::vof::restart_part(fl)?,
             les_dynamic: crate::les::restart_part(fl)?,
+            les_k: crate::les_interface::restart_part(fl)?,
             multigrid: fl.multigrid_seeds(),
         })
     }
@@ -247,6 +248,7 @@ impl Solver {
         let file = std::path::Path::new("the restart of the check");
         self.fl.restore_vof(r.vof.as_ref(), file)?;
         crate::les::restore(&mut self.fl, r.les_dynamic.as_ref());
+        crate::les_interface::restore(&mut self.fl, r.les_k.as_ref())?;
         self.fl.iteration = r.iteration;
         if let Some(m) = &r.amg_matrix {
             self.fl.restore_amg(m, r.amg_setups)?;
@@ -2185,17 +2187,25 @@ impl OnRanks {
         }
         // the subgrid fields of a large-eddy simulation (step 37, LES6)
         if let Some(l) = &phys.les {
+            // (the fields that only some models have)
+            let [coefficient, k, damping, resolution] =
+                [&l.coefficient, &l.k, &l.damping, &l.resolution].map(|v| {
+                    if v.is_empty() {
+                        Ok(Vec::new())
+                    } else {
+                        m.cells(v)
+                    }
+                });
             phys.les = Some(std::sync::Arc::new(crate::les::LesFields {
                 model: l.model,
                 nu_sgs: m.cells(&l.nu_sgs)?,
                 filter_width: m.cells(&l.filter_width)?,
                 mu_sgs_face: m.faces(&l.mu_sgs_face)?,
                 ratio: m.cells(&l.ratio)?,
-                coefficient: if l.coefficient.is_empty() {
-                    Vec::new()
-                } else {
-                    m.cells(&l.coefficient)?
-                },
+                coefficient: coefficient?,
+                k: k?,
+                damping: damping?,
+                resolution: resolution?,
             }));
         }
         // the output fields of the all-speed form (step 33, stage AS4d)
