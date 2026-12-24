@@ -2560,6 +2560,15 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   cell enters the face values of its neighbours, and ice at −8 °C has by the
   density curve of the water twelve times the force of the water beside it.
   The force is that of the melt, at the melting point at least.
+- **One pass per step has a Courant limit.** The higher-order part of the
+  convection is explicit in a single pass. The octadecane case broke down at
+  1420 s with a step of 1 s (Courant number near 5), after 1300 s without a
+  sign; the numerical dissipation in `balance.csv` turned negative some 80
+  steps before. With 0.5 s it holds.
+- **Where nothing flows, do not solve for the pressure.** Before the first
+  cell has melted the drag damps the speeds to 1e-30 m/s and below, and the
+  CG breaks down on a system of nothing but round-off. Net fluxes that small
+  now count as rest.
 - **Limit the drag of the solid.** A drag that is more than about 10⁶ times
   the other coefficients makes the coarse levels of the pressure multigrid
   lose their positive definiteness, and the pressure solve stops with
