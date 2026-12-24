@@ -56,6 +56,7 @@ instead.
 - [Cavitation runs: the sheet onset and the cavity pressure](#cavitation-runs)
 - [A GPU entry with one thread for a block of particles](#gpu-serial-threads)
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
+- [Heat sinks against measurements (metal and air on one mesh)](#measured-heat-sinks)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2550,3 +2551,36 @@ change of the sources.
   stable`; the other branches then take `main` and run again.
 - `then_some` evaluates its value in both cases: check that each one the
   lint asks for cannot panic (floating point only here).
+
+<a id="measured-heat-sinks"></a>
+## Heat sinks against measurements (metal and air on one mesh)
+
+Lessons of the printed heat sinks of gallery 511.
+
+- **The energy solve of metal and air needs the multigrid preconditioner.**
+  Printed aluminium conducts 5 000 times better than air. With the default
+  Jacobi preconditioner the energy solve hit its limit of 300 iterations in
+  every outer iteration, and took most of the run time. `[solver.energy]
+  preconditioner = "reduction"` needs about 20 iterations and gives the
+  same result.
+- **A steady run of an array of blunt fins may never settle, and that need
+  not hurt.** On the whole strip of the pin array the wake behind the last
+  pin swings from side to side on the medium mesh at every speed. The
+  residuals stay near 10⁻³, the run ends as not converged, the pressure
+  drop swings by 1.4 % and the thermal resistance by 0.04 %. The coarse
+  mesh hides the swing and converges. Look at the monitors before you
+  trust or reject such a run; where the fin row is its own mirror image,
+  half a row between two symmetry planes holds the steady flow and gives
+  the same thermal resistance to 0.1 %.
+- **A monitor reads boundaries of the flow mesh only.** The boundaries of
+  a solid region and the faces between two regions (`interface-<region>`)
+  are unknown to `[[monitor]]` (MON003). Their mean temperature and heat
+  flow are in `flow.json` (`solves[0].scalars[0].boundaries`) at the end of
+  the run.
+- **A published air speed may be a point reading.** The source converts a
+  pitot reading in the middle of the duct with an assumed profile. Set the
+  run against the measured pressure drop, which needs no such assumption,
+  and report the speeds as a result.
+- **Read first what the reference part is.** The planning text called the
+  reference of the source a sink with straight fins; its drawings show an
+  array of rectangular pins. The dimensions decide, not the summary.

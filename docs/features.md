@@ -96,7 +96,11 @@ validated range, one mesh only, …) in its report and its JSON result.
   manufactured and exact solutions. Conjugate heat transfer: solid regions
   of a mesh join the temperature equation, the flow runs on the fluid
   cells and the report gives the heat flow through every fluid–solid
-  interface (a composite wall exact to round-off). With a turbulence model
+  interface (a composite wall exact to round-off). Two printed heat sinks
+  in an air duct, a pin array and topology-optimised fins, are set against
+  their measured thermal resistance: within about 10 %, the gain of the
+  optimised sink within 2 to 3 points
+  ([gallery 511](gallery/energy.md#printed-heat-sink)). With a turbulence model
   the thermal wall function sits in series with the solid's half cell at
   every interface, and the turbulent channel over a conducting wall gives
   the same heat flow as the independent wall-function path to 10⁻⁴. In
