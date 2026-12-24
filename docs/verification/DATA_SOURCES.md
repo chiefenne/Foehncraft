@@ -717,7 +717,7 @@ Published reference values, quoted by the test
   (2008): 2400 K at 298 K and 1 atm (**to verify** the table against the
   book; the test band is ± 25 K).
 
-## 3q. Cavitation (step 36, CV2 and CV2b)
+## 3q. Cavitation (step 36, CV2, CV2b and CV4)
 
 ### 3q.1 Void fractions in the Delft venturi (CV2)
 
@@ -755,6 +755,28 @@ Published reference values, quoted by the test
 - W. H. Nurick (1976), *Orifice cavitation and its effect on spray mixing*,
   J. Fluids Eng. 98, 681-687, doi:10.1115/1.3448452 (**verified**, the DOI
   resolves to the ASME article): C_d = C_c √K, the contraction coefficient of a sharp slot about 0.61.
+
+### 3q.4 Injector nozzles (CV4, checks V10 to V12)
+
+- Throttle U (V10): E. Winklhofer, E. Kull, E. Kelz, A. Morozov,
+  *Comprehensive hydraulic and flow field documentation in model throttle
+  experiments under cavitation conditions*, ILASS-Europe, Zurich (2001)
+  (**to verify**: the proceedings could not be reached). The shape
+  (301 to 284 µm over 1 mm, 300 µm deep, inlet edge of 20 µm) and the 13
+  measured points of the mass flow against the pressure drop were read from
+  the text and the vector figure 1 of arXiv:1810.03283 (**verified**), in
+  `examples/studies/injector_nozzles/data/winklhofer_throttle_u.csv`. The
+  simulations of that paper are not used.
+- Spray C 210037 (V11): mass flow 10.1 g/s from 1500 to 60 bar at 70 °C, R.
+  Payri, J. Gimeno, J. Cuisano, J. Arco (2016), *Hydraulic characterization
+  of diesel engine single-hole injectors*, Fuel 180, 357-366 (**verified**,
+  the author copy of the university's repository). The nominal shape is that
+  of the ECN page.
+- Spray A 210675 (V12): C_d, C_v and the estimate of C_a from the nozzle
+  table of the ECN page, https://ecn.sandia.gov (**verified**).
+- Both in `examples/studies/injector_nozzles/data/ecn_nozzles.csv`. The
+  measured shapes (STL, wire frame) are not in the repository: their page
+  states no licence to pass them on.
 
 ## 3r. Optics of fog droplets (fog track C9, D497)
 

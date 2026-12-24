@@ -423,6 +423,20 @@ impl Energy {
         self.compressible.then_some(self.src)
     }
 
+    /// The density per cell of the liquid (0) or of the dispersed phase
+    /// i − 1.
+    pub(super) fn density(&self, i: usize) -> Buf {
+        i.checked_sub(1)
+            .map_or(self.liquid.rho, |d| self.disp[d].rho)
+    }
+
+    /// The vapour pressure (Pa) of cavitation at `t` (K).
+    pub(super) fn vapour_pressure(&self, t: f64) -> Option<f64> {
+        self.cav
+            .as_ref()
+            .map(|c| foehncraft_kernels::cavitation::vapour_pressure(&c.constants(), t))
+    }
+
     fn all(&self) -> impl Iterator<Item = &PhaseHeat> {
         std::iter::once(&self.liquid).chain(&self.disp)
     }

@@ -1,0 +1,140 @@
+# The cavitating hole of an injector (step 36, stage CV4, check V11): a
+# cylindrical hole of the size of the ECN nozzle Spray C (210037), whose
+# coefficients at the exit go to the injector of a spray (D475).
+#
+#   python3 examples/meshes/injector_nozzle.py examples/meshes/injector_spray_c.su2 --preset spray-c
+#   foehn flow examples/cases/flow/two_fluid_cavitation_spray_c.toml --out OUT
+#   python3 examples/studies/injector_nozzles/compare.py 210037 OUT
+#
+# The hole is 1 mm long, 186 µm wide at the inlet and 205 µm at the exit,
+# with an inlet radius of 40 µm: rounded numbers of the measured hole on the
+# ECN page, not its geometry. The measured wall itself goes into the mesh
+# with `--profile` (see the head of the mesh script).
+#
+# n-dodecane at 70 C from 1500 bar into 60 bar of liquid, as in the rate
+# tube of the measurement. The liquid has one density, that at the chamber
+# pressure (the reference of the published coefficients); at 1500 bar it
+# is about 12 % denser, which the run leaves out. One wedge of 2 degrees,
+# k-ω SST, nuclei and drops as in two_fluid_cavitation_winklhofer.toml.
+#
+# Course of the run: the liquid starts from rest into a chamber at 1000 bar,
+# where nothing cavitates; the vortex of the start leaves the chamber after
+# about 10 µs. From 11 to 14 µs the chamber falls to 60 bar, with a shorter
+# time step from there on. At 16.5 µs the vapour sheet along the wall
+# reaches the exit and pushes out less liquid from then on; the means of the
+# hand-over file `nozzle.json` are those from 17.3 µs on.
+#
+# The run ends at 18.1 µs, half a passage of the hole later, on purpose:
+# from 18.2 µs on the vapour that left the hole collapses in the chamber,
+# which is full of liquid. The liquid of this model cannot be compressed, so
+# the pressure there jumps by thousands of bar and the run breaks. In an
+# engine the jet enters a gas and no cloud collapses. With the full drop
+# from the start the core of the first vortex is one large vapour cavity in
+# the chamber, and the run breaks there.
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/injector_spray_c.su2"
+wedge = 2.0
+
+[fluid]
+density = 717.0
+viscosity = 6.0e-4
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+pressure = 1.0e8                 # the chamber at the start, below
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[two_fluid]
+surface_tension = 0.0217
+lift = "none"
+wall_lubrication = "none"
+initial = 0.0
+
+[two_fluid.blending]
+liquid_diameter = 1.0e-6
+
+[two_fluid.gas]
+name = "vapour"
+density = 0.0251
+viscosity = 5.5e-6
+diameter = 1.0e-5
+
+[two_fluid.inflow.inlet]
+alpha = 0.0
+
+[two_fluid.energy]
+liquid_specific_heat = 2391.0
+liquid_conductivity = 0.127
+initial_temperature = 343.15
+inflow_temperature = { inlet = 343.15 }
+
+[two_fluid.energy.phase.vapour]
+specific_heat = 1870.0
+conductivity = 0.014
+density = "saturated"
+
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = { liquid = "n-dodecane" }
+nuclei_density = 1.5e14
+nucleus_diameter = 1.0e-6
+maximum_diameter = 1.0e-5
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 1500.0e5
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+# The chamber stays at 1000 bar until 11 µs and falls to 60 bar over 3 µs.
+[tables.opening]                  # 3 s² − 2 s³ with s = (t − 11 µs)/(3 µs)
+x = [0.0e-6, 11.0e-6, 11.375e-6, 11.75e-6, 12.125e-6, 12.5e-6, 12.875e-6, 13.25e-6, 13.625e-6, 14.0e-6]
+y = [0.0, 0.000000, 0.042969, 0.156250, 0.316406, 0.500000, 0.683594, 0.843750, 0.957031, 1.000000]
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = "1.0e8 - 9.4e7 * opening(t)"
+[boundary.sac]
+type = "wall"
+[boundary.hole]
+type = "wall"
+[boundary.chamber]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-4
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 8.0e-9
+end_time = 18.1e-6
+
+[[schedule]]                      # the fall of the pressure and the vapour
+at_time = 11e-6
+set = { time.time_step = 3.0e-9, solver.momentum.relaxation = 0.85 }
+
+[output]
+fields_every = 1000
+monitor_every = 10
+
+[[output.nozzle]]
+name = "hole"
+exit = { point = [1.0e-3, 0.0, 0.0], normal = [1.0, 0.0, 0.0] }
+inlet = "inlet"
+outlet = "outlet"
+from = 17.3e-6
+
+[verification]
+require_convergence = false
