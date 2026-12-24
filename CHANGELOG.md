@@ -8,7 +8,7 @@ Nothing yet.
 
 | Version | Stage | Highlights |
 |---|---|---|
-| 2.3.0 (2026-12-24) | 8 (part), particle liquids, volume of fluid, GPU, security | HDF5 security fix (RUSTSEC-2026-0719); liquids as particles (SPH) on CPU and GPU and inside a finite-volume flow; volume of fluid with restart, ranks, moving and rotating meshes, turbulence and contact angles; all-speed, chemistry, moving mesh, radiation, LES and spray parts on the GPU; relief valve on spring laws; compressible fog and wet steam; cavitation in liquid hydrogen; bills of materials with every release. Gallery and recipes 415 to 499b |
+| 2.3.0 (2026-12-24) | 8 (part), particle liquids, volume of fluid, GPU, security | HDF5 security fix (RUSTSEC-2026-0719); liquids as particles (SPH) on CPU and GPU and inside a finite-volume flow; volume of fluid with restart, ranks, moving and rotating meshes, turbulence and contact angles; all-speed, chemistry, moving mesh, radiation, LES and spray parts on the GPU; relief valve on spring laws; compressible fog and wet steam, droplet merging and deposition; cavitation in liquid hydrogen; bills of materials with every release. Gallery and recipes 415 to 504 |
 | 2.2.0 (2026-12-14) | 8 (part), large-eddy simulation, heat pipe limits, fog, cavitation validation | Large-eddy simulation (step 37, LES0 to LES8 and item 7): σ, WALE, Vreman and AMD subgrid models with the dynamic procedure, hybrid RANS–LES (DDES/IDDES on SST), synthetic inflow, wall-modelled LES with a thermal wall model, explicit RK3 and IMEX steps, LES on ranks and GPUs, periodic meshes on ranks; heat pipe limits, gravity, dry-out, boiling limit and GPU (HP4 to HP9); fog nuclei, fog in turbulence and in the radiation (C5 to C9); cavitation sheets, cryogens and dense clouds (CV2, CV2b); honeycomb heat stores (PM3); flamelet heat loss and ammonia (F1, F2); the reduced bed at a preset temperature (BFB-6a). **Channel Re_τ 180 LES within its log-law band; grey-area step reattachment within 4 % (DDES).** Gallery and recipes 396f to 396j, 404u, 406o, 407m to 407z, 479a to 479p |
 | 2.1.0 (2026-12-11) | 8 (part), hydrogen, solid fuels, two-fluid, cavitation | Hydrogen flames H0 to H7 (mechanisms, flamelet tables, PaSR jets, NO transport, premixed and swirl burners, supersonic combustion, flashback); species, chemistry and RANS in the all-speed form, jet start and fine-mesh start; solid fuels and a reacting, radiating staged furnace (fuel surrogate, GRI refits, volume sources, particle kernel); two-fluid bounded transport, blending, phase turbulence, full enthalpy and cavitation; the Gauss gradient on thin wall cells (D478). |
 | 2.0.0 (2026-12-08) | 8 (part), all-speed compressible flow, engines, AMD GPUs, run tables | Compressible flow at any speed in the pressure-based solver (conservative total energy, high-speed boundaries, hybrid shock flux, supersonic inflow, deforming meshes, restart, ranks, real gas, GPU pressure solves); engine meshes and motion from KoflCraft motion bundles with hand-over at epoch events (EN0, EN1); an AMD GPU backend through HIP (built, not yet run on AMD hardware); readable CSV tables with TOML headers, user monitors, streamed tables; the benchmark suite. **Nozzle normal shock within a third of a cell of the exact place; shock tubes within 0.06 cells with 0.16 to 1.35 % mean error; piston box isentrope to 0.105 %.** Breaking for outside readers of the CSV tables (header format 2). Gallery and recipes 397a to 397n |
@@ -136,7 +136,8 @@ earlier should update. It adds liquids as particles without a mesh (SPH),
 also on a GPU and inside a finite-volume flow, extends the volume of fluid to
 restarts, several ranks, deforming and rotating meshes, turbulence and contact
 angles, moves large parts of the solver onto the GPU, adds a relief valve on
-spring laws, compressible fog and wet steam, and more cavitation validation,
+spring laws, compressible fog and wet steam, fog droplets that merge, settle
+and deposit (with a correction of the droplet numbers), more cavitation validation,
 and ships a software bill of materials with every release.
 
 ### Highlights
@@ -152,8 +153,10 @@ and ships a software bill of materials with every release.
   coupled radiation, LES add-ons, sprays, porous matrices, staged multigrid
   setup.
 - **Relief valve** on spring laws, coupled to the flow and to deflagration.
-- **Fog and wet steam** in the compressible form (C10); **cavitation** in
-  liquid hydrogen (CV3).
+- **Fog and wet steam** in the compressible form (C10); fog droplets merge,
+  settle and deposit on walls (C8); the fog step no longer makes up to 200
+  times too many droplets.
+- **Cavitation** in liquid hydrogen (CV3).
 - **Supply chain**: a bill of materials per program and target, and a daily
   check against known vulnerabilities (#469).
 
@@ -167,6 +170,8 @@ and ships a software bill of materials with every release.
   are fixed, so such results differ from 2.2.
 - Volume-of-fluid runs with BDF2 (the default) or Crank–Nicolson give
   different results: a false drift of the velocity is fixed.
+- Fog cases give different droplet numbers and sizes: the fog step is
+  corrected and the spread of sizes is kept.
 - Sprays in a GPU run track their parcels on the host by default;
   `[spray] tracker = "kernel"` selects the GPU kernel.
 
@@ -177,6 +182,13 @@ and ships a software bill of materials with every release.
 - The SPH gear in oil gives only about a fifth to a seventh of the torque of the
   fit of measured ones; finer particles at the teeth are the next step.
 - The AMD backend (`backend.hip`) is still unverified on AMD hardware.
+- SPH particle runs on a GPU are slower than before #499 (same results).
+- Fog droplets do not drift on several ranks, in the compressible form or on a
+  deforming mesh.
+- The condensing steam nozzle gives 5.8e15 droplets per kg against about 1e17
+  measured (limit of the classical nucleation rate).
+- The quick cases did not run on macOS for this release: GitHub had no free
+  macOS machine.
 
 ### All changes
 
@@ -506,6 +518,11 @@ Nothing yet.
 - **Volume of fluid with second-order time schemes: a moving interface no longer disturbs the velocity.** With second-order backward differences (the default) and with Crank–Nicolson, the time term of the momentum equation did not match the mass that the fluxes move across an interface. Two fluids that move together at 0.8 m/s with a density ratio of 10 came out between 0.787 and 0.811 m/s after ten steps; now they keep their velocity to round-off. First-order steps were exact before and do not change. Results of VOF cases with the second-order schemes change slightly.
 
 ---
+- **Fog droplets merge, settle and deposit on the walls (fog track C8, D513).** `[fog.coagulation]` lets the droplets meet by Brownian motion (Fuchs), in the eddies of a RANS model (Saffman and Turner) and by their different fall speeds (with Long's collision efficiency); the liquid is kept exactly, the number falls. `[fog.drift]` lets every droplet size fall at its own speed against the gas and stick to the walls it reaches, from a turbulent flow at the deposition velocity of Wood (1981). The liquid on the walls leaves the gas with ledger rows of its own (`fog deposition`, `fog deposition enthalpy`), and `fog_deposition.csv` lists it per wall. `fog.initial` and `fog.boundary` give a fog its droplet size at the start and at the inlets, so fog can now enter with an inlet. New cell fields `fog_merging_rate`, `fog_fall_speed`, `fog_deposition_rate`, `fog_deposited`, new columns in `fog.csv`, warning FOG003. Merging meets Smoluchowski's equation solved on size classes within 0.5 %, the settling the exact rate, the deposition in a pipe Wood's fit to the measurements within 6 to 16 %. Not yet: impaction in bends, thermophoresis, the drift on ranks and in the all-speed form. Cases `fog_settling_box`, `fog_merging_box`, `fog_deposition_pipe` and `fog_settling_chamber`, check `tools/check/fog_coagulation.py`, gallery and recipe 504.
+- **Fog nucleates the right number of droplets, whatever the time step.** The fog step made up to 200 times too many droplets in a burst when the time step of the flow was large (its first sub-step was not limited and newborn droplets did not grow within it), and in warm fog the temperature swung about saturation because the step limit left out the latent heat. Droplet sizes now move along the radius, newborns grow from their birth and the gas answers within the sub-step. Against droplets followed one by one through a burst the number is within 40 %, the liquid within 2 % and the temperature within 0.1 K. Number and size of the droplets change in every fog case with nucleation.
+- **Fog keeps its spread of droplet sizes.** Where the transport had limited the moments and the liquid of a cell apart, the fog step reset the third moment alone; the set broke, fell back to droplets of one size and kept only part of the liquid, and everything downstream stayed so. Now all radii are scaled together, so number, liquid and spread stay. This changes the droplet sizes of every fog case.
+- **Condensed species no longer diffuse like a gas.** Species such as `H2O(L)` take a Schmidt number of 1.5·10⁴ unless `[species]` names one; before, the fog liquid ran ahead of its droplets by molecular diffusion.
+- **Fog droplets that evaporate near saturation** no longer use up the sub-steps of the fog step (FOG002): its step length now counts the Kelvin term. The mass account of a closed box at rest no longer warns about round-off (BAL001).
 
 ## 2.2.0 (2026-12-14) – large-eddy simulation, heat pipe limits, fog in turbulence and radiation, cavitation validation
 
