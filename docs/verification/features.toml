@@ -5305,7 +5305,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::optics_of_a_monodisperse_fog", what = "a monodisperse fog of 1e8 droplets/m3 at 5 um: Sauter diameter exact, green Q_ext near 2, Planck-mean Q_abs, Q_sca and g in their bands, the geometric limits, the cloud scaled with the fog liquid, no fog no cloud" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::fog_droplets_absorb_and_scatter_thermal_radiation", what = "a fog box beside a wall at 400 K: the droplets absorb and scatter, the fog takes net power from the radiation, the ledger closes; with radiation = false the gas is transparent" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_reader_refuses_broken_fog_optics", what = "broken [fog.optics] tables are refused (FOG001): a table with the geometric model, a missing table, a clear-air visibility of 0" },
-  { kind = "consistency", case = "fog_optics_duct", what = "the quench duct under a ceiling at 200 C: the fog absorbs (kappa up to 1.8 1/m, visibility down to 17 cm) and shields the floor by 12 % against the transparent fog", doc = "docs/gallery/fog.md#fog-optics" },
+  { kind = "consistency", case = "fog_optics_duct", what = "the quench duct under a ceiling at 200 C: the fog absorbs (kappa up to 2.1 1/m, visibility down to 44 cm) and shields the floor by 22 % against the transparent fog", doc = "docs/gallery/fog.md#fog-optics" },
 ]
 gaps = [
   "no measured fog visibility or infrared transmission compared yet",
@@ -5349,12 +5349,12 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-kernels/src/nucleation.rs::kantrowitz_lowers_the_rate_of_steam_by_its_factor", what = "the non-isothermal correction divides the classical rate by 1 + phi" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::supersaturated_steam_condenses_to_saturation_in_the_all_speed_form", what = "a closed box of pure steam at 330 K and 0.52 bar (S about 3) in the all-speed form condenses back to the Kelvin equilibrium of its droplets; the first law of the last step closes to 1e-6" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_all_speed_form_takes_the_fog_but_not_its_handover", what = "the all-speed form runs [fog] and refuses fog.handover_radius with CMP001" },
-  { kind = "reference-data", case = "fog_steam_nozzle_barschdorff", what = "steam at 783.9 mbar and 107.4 C in the ITSM/Barschdorff arc nozzle: first droplets on the axis at 43 mm behind the throat against 45 mm measured (Int. J. Turbomach. Propuls. Power 8 (2023) 40); d32 0.097 um against about 0.07 um, 1.5e16 droplets per m3 against about 1e17", doc = "docs/gallery/fog.md#fog-compressible" },
+  { kind = "reference-data", case = "fog_steam_nozzle_barschdorff", what = "steam at 783.9 mbar and 107.4 C in the ITSM/Barschdorff arc nozzle: first droplets on the axis at 40 mm behind the throat against 45 mm measured (Int. J. Turbomach. Propuls. Power 8 (2023) 40); d32 0.136 um against about 0.07 um, 5.8e15 droplets per m3 against about 1e17", doc = "docs/gallery/fog.md#fog-compressible" },
   { kind = "consistency", case = "fog_humid_air_nozzle", what = "humid air at 297 K and 68 % in a slender plane nozzle during its start (2.25 ms): onset 11 mm behind the throat, up to 8 g/kg of liquid, a pressure rise of 0.06 p0 over the frozen run", doc = "docs/gallery/fog.md#fog-compressible" },
 ]
 gaps = [
   "steam is an ideal gas with constant species properties: fine below about 1 bar, not for turbine wet steam at 10 to 100 bar (no IAPWS-IF97 in the all-speed form yet)",
-  "the classical rate with Kantrowitz gives about 6 times fewer droplets than measured in the Barschdorff nozzle and 30 % larger ones; no tuning factor applied",
+  "the classical rate with Kantrowitz gives about 17 times fewer droplets than measured in the Barschdorff nozzle and twice as large ones; no tuning factor applied",
   "no Moses-Stein nozzle yet: its measured pressures are not openly available",
   "slip walls and 2D only; the nozzle runs start from rest with a back-pressure ramp (a supersonic nozzle from rest at its design back pressure blows up at the outlet corner)",
   "sprays and the fog handover to parcels do not run in the all-speed form",

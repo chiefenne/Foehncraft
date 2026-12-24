@@ -3851,7 +3851,7 @@
    ],
    "gaps": [
     "steam is an ideal gas with constant species properties: fine below about 1 bar, not for turbine wet steam at 10 to 100 bar (no IAPWS-IF97 in the all-speed form yet)",
-    "the classical rate with Kantrowitz gives about 6 times fewer droplets than measured in the Barschdorff nozzle and 30 % larger ones; no tuning factor applied",
+    "the classical rate with Kantrowitz gives about 17 times fewer droplets than measured in the Barschdorff nozzle and twice as large ones; no tuning factor applied",
     "no Moses-Stein nozzle yet: its measured pressures are not openly available",
     "slip walls and 2D only; the nozzle runs start from rest with a back-pressure ramp (a supersonic nozzle from rest at its design back pressure blows up at the outlet corner)",
     "sprays and the fog handover to parcels do not run in the all-speed form",

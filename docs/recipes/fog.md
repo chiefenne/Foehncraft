@@ -166,8 +166,8 @@ mixing (plumes, exhausts diluted with cold air, breath): the nucleation
 rate rises like exp(−c/ln²S), so the cold, moist pockets of a mixing layer
 nucleate where the cell mean does not, while an unmixed cell (two peaks
 at the streams) and a cell at the peak of the mixing line nucleate less
-than their mean state. The plume of 407y took about 1.2 times the run time
-of the cell mean (5.5 against 4.6 minutes; 32 points per mixing-layer cell
+than their mean state. The plume of 407y took about 1.4 times the run time
+of the cell mean (7.6 against 5.4 minutes on one core; 32 points per mixing-layer cell
 and sub-step, and more sub-steps in the dense fog). Use the transported
 variance where the variance made in a shear layer is carried far
 downstream (a jet); the algebraic one is the balance of production and
@@ -242,8 +242,8 @@ python3 -m tools.plot.fog_optics OUT_DIR output/fog_optics_duct output/fog_optic
 python3 tools/check/fog_optics.py      # tests, both runs, the tool, the pictures
 ```
 
-The duct run takes about 1.5 minutes; the radiation with the fog about
-1.8 times the time of the transparent fog (28 against 16 s), more
+The duct run takes about 4.5 minutes on one core; the radiation with the
+fog about 1.4 times the time of the transparent fog (98 against 71 s), more
 scattering means longer bundle paths.
 
 Gallery: [407z](../gallery/fog.md#fog-optics).

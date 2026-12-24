@@ -18,9 +18,9 @@ distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 <a id="fog-mixing"></a>
 ## 390d. Fog where warm humid gas mixes with cold air
 
-<img src="../figures/gallery/fog_humid_plume.png" alt="A round jet of humid air at 90 °C entering cold air at −5 °C from the left, mirrored about its axis, four field panels and a history. Temperature: the hot red core cools to cyan and green within 0.3 m. Saturation ratio: up to about 5 inside the jet behind 0.15 m, near 1 where fog has formed. Fog liquid: up to about 13 g per kg of gas in the mixing layer that starts at the nozzle lip and in the head of the jet, none in the hot core. Mean fog droplet diameter: about 1 to 3 µm in the first fog near the nozzle, about 0.1 µm further on. History: the vapour turned into fog rises to about 0.6 mg/s in the 2° wedge, the number of droplets jumps to about 10¹² in the first steps." width="1200" height="1300">
+<img src="../figures/gallery/fog_humid_plume.png" alt="A round jet of humid air at 90 °C entering cold air at −5 °C from the left, mirrored about its axis, four field panels and a history. Temperature: the hot red core cools to yellow and green within 0.35 m. Saturation ratio: a thin bright band of 2 to 4 along the cold outer edge of the plume from the nozzle lip, near 1 where fog has formed. Fog liquid: up to about 12 g per kg of gas in the mixing layer that starts at the nozzle lip and further downstream over the whole jet, none in the hot core. Mean fog droplet diameter: about 3 µm at the nozzle, 8 to 14 µm (orange and yellow) further on. History: the vapour turned into fog rises to about 0.5 mg/s in the 2° wedge, the number of droplets jumps to about 4·10⁶ in the first steps." width="1200" height="1300">
 
-<img src="../figures/gallery/fog_quench_duct.png" alt="An exhaust duct of 1 m by 0.2 m with hot humid exhaust entering from the left and cold air entering upwards through a slot in the lower wall at the inlet, four field panels and a history. Temperature: the cold air bends into the exhaust and forms a cool region of 20 to 40 °C along the lower wall. Saturation ratio: up to about 5 near the slot and in the newly mixed gas further on, near 1 inside the fog. Fog liquid: a dense fog of up to about 13 g per kg of gas fills the recirculating region behind the slot, a thin fog trails along the mixing layer. Mean fog droplet diameter: about 0.1 to 0.6 µm. History: the vapour turned into fog per second varies about 200 mg/s, the number of droplets reaches about 10¹⁵." width="1200" height="1100">
+<img src="../figures/gallery/fog_quench_duct.png" alt="An exhaust duct of 1 m by 0.2 m with hot humid exhaust entering from the left and cold air entering upwards through a slot in the lower wall at the inlet, four field panels and a history. Temperature: the cold air bends into the exhaust and forms a cool region of 20 to 40 °C along the lower wall. Saturation ratio: up to about 4 in the first centimetres of the mixing layer at the slot, near 1 inside the fog. Fog liquid: a dense fog of up to about 14 g per kg of gas fills the recirculating region behind the slot and leaves along the lower wall. Mean fog droplet diameter: about 5 µm (yellow) in the dense fog, 2 to 3 µm (purple) at its upper edge. History: the vapour turned into fog settles at about 430 mg/s, the number of droplets at about 2·10⁹." width="1200" height="1100">
 
 Neither stream is saturated, but their mixtures are: the saturation
 pressure of water falls steeply with the temperature, so the straight
@@ -45,14 +45,15 @@ and the latent heat warms the gas where the fog forms.
 it starts at the nozzle lip and fills the head of the jet; in the duct it
 fills the recirculating region behind the slot. Inside the fog the gas
 falls back to a saturation ratio near 1 (the fog takes the excess), while
-newly mixed gas a little further on is supersaturated up to about 5
-before the droplets appear: nucleation is a threshold process. The first
-droplets, near the nozzle, grow to 1 to 3 µm; where nucleation is strong,
-many droplets share the vapour and stay near 0.1 µm. Homogeneous
-nucleation gives about 10¹⁸ to 10¹⁹ droplets per m³, far more and far
-smaller than the 10⁹ to 10¹¹ per m³ of fogs on atmospheric nuclei: the
-condensation nuclei of real air (heterogeneous nucleation) are not
-modelled yet.
+newly mixed gas at its cold edge is supersaturated up to about 4:
+nucleation is a threshold process, and it only just starts there. The
+first burst makes the droplets, and they then hold the saturation of their
+cells below the threshold, so few more follow: about 2·10⁴ droplets per
+cm³ of 4 to 13 µm in the plume, 1.4·10⁵ per cm³ of about 5 µm in the duct.
+That is ten to a hundred times the number of a fog on the nuclei of real
+air ([407x](#fog-nuclei)). Until entry 504 this page showed 10¹² and more
+droplets per cm³ of 0.1 µm: the fog step had made up to 200 times too many
+in a burst, more with a larger time step.
 
 **What is checked.** The water and energy of the fog are booked like a
 reaction (`fog.csv`, the row `reaction heat release` of the first law),
@@ -90,18 +91,18 @@ Recipe: [390d](../recipes/fog.md#fog-mixing). Cases:
 
 Real fog does not wait for homogeneous nucleation. Air holds 10⁸ to 10¹⁰
 particles per kg (salt, sulphate, soot, dust), and the soluble ones take
-water up long before saturation: at a supersaturation of a few tenths of
-a per cent they pass the maximum of their Köhler curve and grow freely.
-The plume of `fog_nuclei_plume.toml` shows the difference. Exhaust at
-40 °C and 95 % relative humidity mixes into air at 0 °C and 90 %: their
-mixing line peaks at a saturation ratio of about 1.9, where the classical
-rate is zero (homogeneous nucleation needs about 4 to 8, [390d](#fog-mixing)),
-so without nuclei the plume stays clear. With 2·10⁹ soluble nuclei per kg
-in the exhaust and 3·10⁸ in the air (`[[fog.nuclei]]`, median dry radius
-40 nm, spread 1.8, κ = 0.6 as ammonium sulphate) the nuclei activate in
-the mixing layer from about 30 mm on and grow to droplets of 2 to 10 µm,
-about 10³ per cm³: the numbers and sizes of real fog, instead of the 10¹²
-to 10¹³ per cm³ of 0.1 µm of homogeneous fog.
+water up long before saturation: at a supersaturation of a few tenths of a
+per cent they pass the maximum of their Köhler curve and grow freely. The
+plume of `fog_nuclei_plume.toml` shows the difference. Exhaust at 40 °C
+and 95 % relative humidity mixes into air at 0 °C and 90 %: their mixing
+line peaks at a saturation ratio of about 1.9, where the classical rate is
+zero (homogeneous nucleation needs about 4 to 8, [390d](#fog-mixing)), so
+without nuclei the plume stays clear. With 2·10⁹ soluble nuclei per kg in
+the exhaust and 3·10⁸ in the air (`[[fog.nuclei]]`, median dry radius 40
+nm, spread 1.8, κ = 0.6 as ammonium sulphate) the nuclei activate in the
+mixing layer from about 30 mm on and grow to droplets of 2 to 10 µm, about
+10³ per cm³: the numbers and sizes of real fog, against the 10⁴ to 10⁵ per
+cm³ of homogeneous fog in the hotter plume and duct of 390d.
 
 **What the run shows.** The saturation ratio stays high in this small
 jet: 10³ droplets per cm³ of a few micrometres take the excess vapour in
@@ -141,7 +142,7 @@ Recipe: [407x](../recipes/fog.md#fog-nuclei). Cases:
 <a id="fog-turbulence"></a>
 ## 407y. Fog nucleating in the fluctuations of turbulent mixing
 
-<img src="../figures/gallery/fog_pdf_plume.png" alt="The humid jet of 390d at 90 °C entering air at −5 °C from the left, mirrored about its axis: the upper half of each panel is the run at the cell mean, the lower half the run over a β-PDF of the mixture fraction. Segregation of the mixture fraction: near 1 (yellow) in a thin layer at the nozzle lip, below 0.1 (dark purple) everywhere else, with white contours of the mixture fraction 0.05, 0.14, 0.3 and 0.6. Nucleation rate: white in the upper half (the cell mean nucleates nowhere), a dashed band of orange and yellow cells up to 10¹⁵ per cm³ and second along the cold outer edge of the plume in the lower half. Fog liquid: up to about 12 g per kg in both halves, smooth with the cell mean, mottled and lower (6 to 9 g per kg) in the core of the β-PDF run. Droplets per cubic centimetre: grey 10⁴ to 10⁶ with the cell mean, yellow 10⁸ to 10¹⁰ over the PDF. Mean droplet diameter: yellow and orange 1 to 5 µm with the cell mean, purple and pink 0.04 to 0.7 µm over the PDF. History: the cell mean nucleates in a burst in the first steps and then hardly again, the β-PDF run keeps nucleating 10¹⁰ to 10¹⁴ droplets per second to the end; the vapour turned into fog scatters about 0.5 mg/s in both." width="1200" height="1750">
+<img src="../figures/gallery/fog_pdf_plume.png" alt="The humid jet of 390d at 90 °C entering air at −5 °C from the left, mirrored about its axis: the upper half of each panel is the run at the cell mean, the lower half the run over a β-PDF of the mixture fraction. Segregation of the mixture fraction: near 1 (yellow) in a thin layer at the nozzle lip, below 0.1 (dark purple) everywhere else, with white contours of the mixture fraction 0.05, 0.14, 0.3 and 0.6. Nucleation rate: white in the upper half (the cell mean hardly nucleates), a line of single orange to purple cells up to 10¹³ per cm³ and second along the cold outer edge of the plume in the lower half. Fog liquid: up to about 12 g per kg with the cell mean and 13 over the PDF, smooth in both. Droplets per cubic centimetre: grey 10⁴ to 10⁵ with the cell mean, yellow 10⁶ to 10⁸ over the PDF. Mean droplet diameter: yellow and orange 4 to 13 µm with the cell mean, purple 0.4 to 1.3 µm over the PDF. History: after the first burst the cell mean nucleates about 4·10⁵ droplets per second, the β-PDF run about 10¹⁰; the vapour turned into fog rises to about 0.5 mg/s in both." width="1200" height="1750">
 
 Nucleation is a threshold: the classical rate rises like exp(−c/ln²S), from
 nothing at a saturation ratio of 3 to 10¹⁸ per cm³ and second at 8. A cell
@@ -154,39 +155,40 @@ averages the nucleation rate over a presumed β-PDF of ξ (32 points), the
 state at each ξ on the mixing line through the cell mean. The PDF decides
 how many droplets form; they grow and evaporate at the cell mean.
 
-**What the run shows.** With the cell mean the plume nucleates 7.6·10⁸
-droplets (in the 2° wedge) in a burst in its first 20 ms and then hardly
-again: its first fog keeps every cell below S ≈ 4, short of the rates that
-nucleate, and 1.3·10⁸ droplets of 1 to 5 µm (10⁴ to 10⁶ per cm³) fill the
-plume at 0.6 s. Over the PDF the cold edge of the mixing layer keeps
-nucleating to the end, 10¹⁴ droplets per second at 0.6 s: there a few per
-cent of jet gas (ξ = 0.002 to 0.03, −5 to 10 °C) leaves the cell mean
-barely supersaturated (S ≈ 1.01 to 2), where the rate at the cell mean is
-zero, while its pockets near the peak of the mixing line (S ≈ 8 at a
-seventh of jet gas) nucleate up to 10¹⁵ per cm³ and second. The fog then
-holds 1.7·10¹² droplets, about 10⁴ times as many, of 0.04 to 0.7 µm
-(10⁸ to 10¹⁰ per cm³), the numbers of homogeneous fog, with the same
-liquid (0.183 against 0.189 mg in the wedge). At the nozzle lip the gas is
-unmixed (segregation near 1, the PDF two peaks at the streams), and the
-PDF keeps it from nucleating as its mean state would. The first law
-closes to 1.2·10⁻⁵ in both runs, no cell is hotter than the jet, and the
-run takes 5.5 minutes against 4.6 with the cell mean.
+**What the run shows.** With the cell mean the plume nucleates 4·10⁶
+droplets (in the 2° wedge) in a burst in its first steps and then only
+about 4·10⁵ per second: its first fog keeps every cell below S ≈ 4, where
+the rate is all but zero, and 9·10⁵ droplets of 4 to 13 µm (10⁴ to 10⁵ per
+cm³) fill the plume at 0.6 s. Over the PDF the cold edge of the mixing
+layer keeps nucleating to the end, 6·10⁹ droplets per second at 0.6 s:
+there a few per cent of jet gas (ξ = 0.002 to 0.03, −5 to 10 °C) leaves
+the cell mean barely supersaturated (S ≈ 1.01 to 2), where the rate at the
+cell mean is zero, while its pockets near the peak of the mixing line (S ≈
+8 at a seventh of jet gas) nucleate up to 10¹³ per cm³ and second. The fog
+then holds 3·10⁸ droplets, about 300 times as many, of 0.4 to 1.3 µm (10⁶
+to 10⁸ per cm³), with nearly the same liquid (0.191 against 0.173 mg in
+the wedge). At the nozzle lip the gas is unmixed (segregation near 1, the
+PDF two peaks at the streams), and the PDF keeps it from nucleating as its
+mean state would. The first law closes to 1.8·10⁻⁵ in both runs, no cell
+is hotter than the jet, no cell runs out of sub-steps, and the run takes
+7.6 minutes against 5.4 with the cell mean (one core).
 
 **How the closure was chosen.** Growth averaged over the PDF as well, with
-the droplets the same at every ξ (the uncorrelated closure of
-presumed-PDF models of precipitation), was built first and failed: a few
-cold pockets of high S drove the condensation of the whole cell, whose
-latent heat then warmed every point instead of the pockets. A closed cell
-at ξ = 0.35 condensed 27 g/kg in one step of 1 ms and ended 56 K above its
-saturation temperature; the plume had a patch near the nozzle 36 K hotter
-than the jet itself, with 44 g of liquid per kg. With growth at the cell
-mean the same closed cell settles at saturation within 3 K of the cell
-mean's temperature, with more than a hundred times the droplets. The
-droplets of the pockets join the fog at 1.05 times the critical radius of
-the cell mean, a/ln S̄, and only while that is below 0.1 µm (S̄ above about
-1.01): nearer saturation it diverges, and so did the water of each new
-droplet, which shrank the sub-steps without end in the cold edge (the
-capped cell steps fell from 28 747 to 1 820, the cell mean's run has 829).
+the droplets the same at every ξ (the uncorrelated closure of presumed-PDF
+models of precipitation), was built first and failed: a few cold pockets
+of high S drove the condensation of the whole cell, whose latent heat then
+warmed every point instead of the pockets. A closed cell at ξ = 0.35
+condensed 27 g/kg in one step of 1 ms and ended 56 K above its saturation
+temperature; the plume had a patch near the nozzle 36 K hotter than the
+jet itself, with 44 g of liquid per kg. With growth at the cell mean the
+same closed cell settles at saturation within 3 K of the cell mean's
+temperature, with more than a hundred times the droplets. The droplets of
+the pockets join the fog at 1.05 times the critical radius of the cell
+mean, a/ln S̄, and only while that is below 0.1 µm (S̄ above about 1.01):
+nearer saturation it diverges, and so did the water of each new droplet,
+which shrank the sub-steps without end in the cold edge (the capped cell
+steps fell from 28 747 to 1 820; with the fog step of [504](#fog-drift)
+there are none).
 
 **What is checked.** The incomplete β-function meets its closed forms to
 10⁻¹³, the quadrature keeps the mass and the mean exactly and 95 % of the
@@ -198,17 +200,13 @@ rate less. A turbulent duct of hot humid and cold air makes fog over the
 PDF with the algebraic and the transported variance and closes the first
 law to 2·10⁻⁴.
 
-**What this version does not do.** The droplets grow at the cell mean,
-not in their pockets (no moments conditioned on ξ), and a fogged cell
-near saturation nucleates no more. Two streams only, the conditional
-states on the mixing line through the cell mean, RANS only. No measured
-fog in turbulent mixing compared yet. The dense fog of the PDF run
-mottles the core of the plume from cell to cell (S 0.99 to 1.3, the fog
-liquid of neighbours 0.66 g/kg apart against 0.12 with the cell mean):
-10¹⁵ droplets per m³ relax in microseconds, and the fog's sources of a
-1 ms step lag the transport (the first-order split of C5), not the PDF.
-The plume of 390d itself no longer makes the 10¹² droplets its entry
-describes: since C5 the cell-mean run keeps its burst of 10⁸.
+**What this version does not do.** The droplets grow at the cell mean, not
+in their pockets (no moments conditioned on ξ), and a fogged cell near
+saturation nucleates no more. Two streams only, the conditional states on
+the mixing line through the cell mean, RANS only. No measured fog in
+turbulent mixing compared yet. At any one time only a line of single cells
+at the cold edge nucleates, on the threshold where the cell mean passes
+saturation, so the number of droplets there varies along the edge.
 
 ```bash
 cargo build --release -p foehncraft-cli
@@ -224,7 +222,7 @@ Recipe: [407y](../recipes/fog.md#fog-turbulence). Cases:
 <a id="fog-optics"></a>
 ## 407z. Fog that absorbs and scatters thermal radiation
 
-<img src="../figures/gallery/fog_optics_duct.png" alt="The exhaust duct of 390d, 1 m by 0.2 m, with hot humid exhaust entering from the left, cold air rising through a slot in the floor at the inlet and a ceiling at 200 °C, five field panels and a profile. Fog liquid: up to about 12 g per cubic metre in a cream-coloured dome behind the slot that reaches 0.15 m high and ends at 0.55 m, a thinner pink fog trails along the floor to the outlet. Sauter diameter of the droplets: 0.1 to 0.3 µm, smallest (purple) in the young fog near the slot, yellow at the outlet. Visibility in green light: 10 to 20 cm (dark blue) in the dense fog, about 1 m (grey) in the thin fog, yellow (100 m, clear) above. Droplet absorption coefficient: up to about 2 per metre in the dense fog. Temperature: 15 to 30 °C (blue) in the fog, 90 °C (yellow) in the exhaust, red near the hot ceiling. Profile: the radiation the floor absorbs along x, about 1600 W/m² under the dense fog with the fog in the radiation against 1800 to 2300 W/m² with the fog transparent, the two curves meet beyond 0.8 m." width="1200" height="1500">
+<img src="../figures/gallery/fog_optics_duct.png" alt="The exhaust duct of 390d, 1 m by 0.2 m, with hot humid exhaust entering from the left, cold air rising through a slot in the floor at the inlet and a ceiling at 200 °C, five field panels and a profile. Fog liquid: up to about 14 g per cubic metre in a cream-coloured dome behind the slot that reaches 0.15 m high, a layer of fog follows along the floor to the outlet. Sauter diameter of the droplets: 5 µm (yellow and orange) in the dome and the layer, 2 to 3 µm (purple) at their upper edge. Visibility in green light: about half a metre (dark blue) in the dense fog, yellow (100 m, clear) above. Droplet absorption coefficient: up to about 2 per metre in the dense fog. Temperature: 10 to 45 °C (blue) in the fog, 90 °C (orange) in the exhaust, red near the hot ceiling. Profile: the radiation the floor absorbs along x, 1600 to 2000 W/m² with the fog in the radiation against 1800 to 2300 W/m² with the fog transparent." width="1200" height="1500">
 
 <img src="../figures/gallery/fog_optics_mie.png" alt="Four plots of the Mie table of liquid water against the droplet radius from 1 nm to 100 µm. Planck-mean efficiencies at 300, 600 and 1200 K: the absorption efficiency rises in proportion to the radius below 1 µm and levels off near 1 above 10 µm, the scattering efficiency rises with the fourth power of the radius and peaks at about 2 near 3 µm. Asymmetry factor: zero below 0.1 µm, rising to 0.8 near 2 µm and to 0.95 at 100 µm, earlier for hotter radiation. Extinction efficiency in green light: zero below 0.05 µm, a peak of 3.9 at 0.55 µm, ripples and then 2 for large droplets. Absorption per gram of liquid: flat at 0.10 to 0.15 square metres per gram below 1 µm, falling as one over the radius above 10 µm." width="1200" height="850">
 
@@ -248,31 +246,32 @@ asymmetry factor.
 floor (0.9) and the gas itself transparent, so that only the droplets take
 part. A radiation call every 5 energy solves, 40 000 bundles, 0.4 s.
 
-**What the run shows.** The fog behind the slot holds up to 12.5 g of
-water per m³ in droplets of 0.1 to 0.3 µm (Sauter diameter; the median
-0.18 µm), an absorption coefficient of up to 1.8 per metre and a visible
-extinction of up to 22 per metre: one sees 17 cm into it. Droplets that
-small absorb about 0.15 m² per gram of water and hardly scatter thermal
-radiation (scattering coefficient below 10⁻³ per metre, asymmetry factor
-near 0); in visible light they scatter strongly (the peak of Q_ext at
-0.55 µm). The fog takes 31 W (per 0.1 m of depth) of the ceiling's
-radiation and shields the floor below it: the floor absorbs 93 W against
-107 W with the fog transparent (`--set fog.optics.radiation=false`), 12 %
-less, under the dense fog 1600 against 2200 W/m². The cold fog draws more
-from the ceiling (169 against 156 W), and the insulated floor settles 7 K
-cooler (91 against 98 °C). The ledger of the bundles closes, the first law
-of the run closes to 2.3·10⁻⁴ in both runs, and the run takes 1 minute 33 seconds, the
-radiation 28 against 16 s of it.
+**What the run shows.** The fog behind the slot holds up to 14 g of water
+per m³ in droplets of 2 to 5.5 µm (Sauter diameter; the median 5 µm), an
+absorption coefficient of up to 2.1 per metre and a visible extinction of
+up to 8.9 per metre: one sees 44 cm into it. Droplets of this size absorb
+about 0.15 m² per gram of water and scatter thermal radiation nearly as
+strongly, mostly forward (scattering coefficient up to 1.4 per metre,
+asymmetry factor 0.62). The fog takes 44 W (per 0.1 m of depth) of the
+radiation and shields the floor below it: the floor absorbs 79 W against
+102 W with the fog transparent (`--set fog.optics.radiation=false`), 22 %
+less, under the dense fog 1650 against 2250 W/m². The cold fog draws more
+from the ceiling (170 against 152 W), and the insulated floor settles 12 K
+cooler (92 against 104 °C). The ledger of the bundles closes, the first
+law of the run closes to 1.8·10⁻⁵ in both runs, no cell runs out of
+sub-steps, and the run takes 4.5 minutes on one core, the radiation 98
+against 71 s of it.
 
 **Why the liquid decides the number.** In the first build the droplets
 came from the moments alone, and in the cells of the fog front the moments
-had drifted far from the conserved liquid (one cell carried 710 g/m³ in
-μ₃ against 3.5 g/m³ of H2O(L), the drift C5 found). The fog came out
-nearly black (κ up to 107 per metre, 6 m² per gram), and the radiation it
+had drifted far from the conserved liquid (one cell carried 710 g/m³ in μ₃
+against 3.5 g/m³ of H2O(L), the drift C5 found). The fog came out nearly
+black (κ up to 107 per metre, 6 m² per gram), and the radiation it
 absorbed re-evaporated so much fog that the capped cell steps rose from
 748 to 39 318. The optics now take the sizes from the moments and the
-number from the liquid ρY_L, which the fog step conserves; κ then stays
-below 2 per metre and the capped cell steps fall to 560.
+number from the liquid ρY_L, which the fog step conserves; κ then stayed
+below 2 per metre and the capped cell steps fell to 560 (with the fog step
+of [504](#fog-drift) to none).
 
 **What is checked.** The Mie series meets an independent implementation
 (miepython) to 10⁻⁶ from x = 1 to 100, also for absorbing spheres, the
@@ -310,9 +309,9 @@ Recipe: [407z](../recipes/fog.md#fog-optics). Cases:
 <a id="fog-compressible"></a>
 ## 450. Wet steam and humid air condensing in a supersonic nozzle
 
-<img src="../figures/gallery/fog_steam_nozzle.png" alt="The ITSM nozzle after Barschdorff, 550 mm long with a 60 mm throat at x = 0, mirrored about its axis, four field panels and two axis plots. Frozen Mach number: blue at the inlet, green at the throat, up to about 2.1 (dark red) near the walls at x = 0.2 m, where a curved normal shock drops it to about 0.5 (blue). Subcooling: below zero (blue, superheated) upstream, rising through the throat to a dark red band of 35 to 40 K at x = 30 to 45 mm, then back near zero (cream) in the wet steam, and blue again behind the shock. Wetness: zero up to 40 mm, then rising through purple to about 7 % (cream) just ahead of the shock, a few tenths of a per cent behind it. Sauter diameter: 0.05 to 0.1 µm (teal) from 45 mm to the shock, a yellow fringe behind it. Axis pressure: with condensation it leaves the frozen curve at about 35 mm, rises to 0.45 p0 at 55 mm and stays above the frozen curve; a dotted line marks the measured first droplets at 45 mm. Axis droplets: the number rises from 10¹³ at 22 mm to about 2·10¹⁶ per m³ at 40 mm, below the shaded measured band near 10¹⁷; the Sauter diameter grows from 0.065 to 0.11 µm against a measured 0.07 µm." width="1200" height="1700">
+<img src="../figures/gallery/fog_steam_nozzle.png" alt="The ITSM nozzle after Barschdorff, 550 mm long with a 60 mm throat at x = 0, mirrored about its axis, four field panels and two axis plots. Frozen Mach number: blue at the inlet, green at the throat, up to about 2.1 (dark red) near the walls at x = 0.2 m, where a curved normal shock drops it to about 0.5 (blue). Subcooling: below zero (blue, superheated) upstream, rising through the throat to a dark red band of about 35 K at x = 25 to 40 mm, then back near zero (cream) in the wet steam, and blue again behind the shock. Wetness: zero up to 40 mm, then rising through purple to about 7 % (cream) just ahead of the shock, a few tenths of a per cent behind it. Sauter diameter: 0.09 to 0.16 µm (teal to green) from 45 mm to the shock. Axis pressure: with condensation it leaves the frozen curve at about 35 mm, rises to 0.44 p0 at 55 mm and stays above the frozen curve; a dotted line marks the measured first droplets at 45 mm. Axis droplets: the number rises from 10¹³ at 22 mm to about 8·10¹⁵ per m³ at 40 mm, below the shaded measured band near 10¹⁷; the Sauter diameter grows from 0.09 to 0.15 µm against a measured 0.07 µm." width="1200" height="1700">
 
-<img src="../figures/gallery/fog_humid_air_nozzle.png" alt="A slender plane nozzle of humid air, 0.3 m long with a 4 mm throat at x = 0.15 m, mirrored and stretched five times in height, four field panels and an axis plot. Temperature: 24 °C (dark red) at the inlet, falling through the throat to −25 °C (dark blue) just behind it, then 0 to −10 °C (cyan to green) in the condensing pocket and about 3 °C (yellow-green) at the outlet. Saturation ratio: 0.7 at the inlet, up to about 20 (light green) at the throat, then near 2 to 3 in the pocket. Fog liquid: zero up to 0.155 m, up to 8 g per kg of gas (cream) at 0.17 to 0.19 m, ending at 0.21 m. Sauter diameter: 0.04 to 0.1 µm (orange to yellow) between 0.155 and 0.21 m. Axis plot: p/p0 falls from 1 to 0.53 at the throat; with condensation it rises to 0.54 at 0.165 m while the frozen flow falls to 0.48 at 0.17 m; both recover to 0.76 at the outlet; the liquid peaks at 8 g/kg at 0.18 m." width="1200" height="1400">
+<img src="../figures/gallery/fog_humid_air_nozzle.png" alt="A slender plane nozzle of humid air, 0.3 m long with a 4 mm throat at x = 0.15 m, mirrored and stretched five times in height, four field panels and an axis plot. Temperature: 24 °C (dark red) at the inlet, falling through the throat to −25 °C (dark blue) just behind it, then 0 to −10 °C (cyan to green) in the condensing pocket and about 3 °C (yellow-green) at the outlet. Saturation ratio: 0.7 at the inlet, up to about 13 (light green) behind the throat, then near 1 in the pocket. Fog liquid: zero up to 0.155 m, up to 8 g per kg of gas (cream) at 0.17 to 0.19 m, ending at 0.21 m. Sauter diameter: 0.06 to 0.1 µm (orange to yellow) between 0.16 and 0.21 m. Axis plot: p/p0 falls from 1 to 0.53 at the throat; with condensation it rises to 0.54 at 0.165 m while the frozen flow falls to 0.48 at 0.17 m; both recover to 0.76 at the outlet; the liquid peaks at 8 g/kg at 0.18 m." width="1200" height="1400">
 
 Steam that expands fast does not condense when it crosses the saturation
 line. In the divergent part of a supersonic nozzle it stays dry until it is
@@ -346,13 +345,13 @@ corner), and a normal shock settles at x ≈ 0.2 m behind the condensation
 zone. 1000 steps of 4 µs, 12 outer iterations each, about 13 minutes on two cores.
 
 **What the steam run shows.** The steam stays dry through the throat and
-supercools to 36 K below its saturation temperature; the first droplets
-appear on the axis at 43 mm behind the throat (wetness above 0.1 %;
-measured: 45 mm). The burst gives about 2·10¹⁶ droplets per m³ within
-15 mm, their latent heat lifts the axis pressure by up to 0.09 p0 over the
+supercools to 35 K below its saturation temperature; the first droplets
+appear on the axis at 40 mm behind the throat (wetness above 0.1 %;
+measured: 45 mm). The burst gives about 8·10¹⁵ droplets per m³ within 15
+mm, their latent heat lifts the axis pressure by up to 0.085 p0 over the
 frozen run (`--set fog.nucleation=none`) and brings the steam back to
 saturation, and the wetness grows to 4 % at 100 mm and about 7 % ahead of
-the shock. At 100 mm the run has 1.5·10¹⁶ droplets per m³ of d32 0.096 µm,
+the shock. At 100 mm the run has 5.8·10¹⁵ droplets per m³ of d32 0.136 µm,
 against about 10¹⁷ and 0.07 µm measured: the classical rate with
 Kantrowitz's correction nucleates too few, which the growth then turns
 into larger droplets, with the right onset and the right liquid. The fog
@@ -365,11 +364,11 @@ at 98.9 kPa, 297 K and 68 % relative humidity; the back pressure ramps to
 0.76 p0. The picture is the start of the nozzle at 2.25 ms: the supersonic
 pocket behind the throat still grows (later, at about 2.45 ms, the shock
 that ends it stops converging, with and without fog: open). Even so the
-air, cooled to −25 °C at S ≈ 23, nucleates 11 mm behind the throat (the
+air, cooled to −24 °C at S ≈ 13, nucleates 11 mm behind the throat (the
 self-consistent rate), the droplets take up to 8 of the 12.9 g of vapour
 per kg, and the latent heat lifts the pressure by 0.06 p0 over the frozen
-flow and turns its dip into a plateau. Where the flow slows down again
-the droplets evaporate.
+flow and turns its dip into a plateau. Where the flow slows down again the
+droplets evaporate.
 
 **What is checked.** The inverse saturation temperature returns the
 temperature of the Wagner-Pruss saturation pressure to 10⁻⁷ K (and 373.12 K
@@ -384,14 +383,15 @@ parcel handover of the fog.
 
 **What this version does not do.** Steam is an ideal gas with constant
 properties of the species data: fine below about 1 bar, not for the wet
-steam of turbine stages at 10 to 100 bar (real-gas steam, IAPWS-IF97 in the
-all-speed form, is a later step). The number of droplets comes out about
-6 times below the measured 10¹⁷ per m³ and the droplets 30 % too large: the
-classical rate with Kantrowitz is known to fall short by one to two orders
-at these pressures, and no tuning factor is applied. Slip walls (no
-boundary layers), 2D. No Moses-Stein data yet (their nozzle 252 needs the
-measured pressures). Sprays and the fog handover to parcels do not run in
-the all-speed form.
+steam of turbine stages at 10 to 100 bar (real-gas steam, IAPWS-IF97 in
+the all-speed form, is a later step). The number of droplets comes out
+about 17 times below the measured 10¹⁷ per m³ and the droplets twice too
+large (until entry 504, 6 times and 30 %, with an error of the fog step on
+the side of more droplets): the classical rate with Kantrowitz is known to
+fall short by one to two orders at these pressures, and no tuning factor
+is applied. Slip walls (no boundary layers), 2D. No Moses-Stein data yet
+(their nozzle 252 needs the measured pressures). Sprays and the fog
+handover to parcels do not run in the all-speed form.
 
 ```bash
 cargo build --profile ci -p foehncraft-cli
@@ -456,6 +456,19 @@ liquid of a cell apart, the fog step reset the third moment alone, the set
 broke and fell back to droplets of one size, and everything downstream stayed so.
 Half as much fog reached the floor. Now all radii are scaled together,
 which keeps the number, the liquid and the spread, in every fog case.
+
+A second look at the fog step then compared it with an integration that
+follows every group of droplets on its own through a burst of nucleation.
+It had made far too many droplets, up to 200 times, and more with a larger
+time step: nothing limited its first sub-step, newborn droplets did not
+grow until the next one, and the latent heat was missing in the step
+limit, so warm fog swung about saturation. Now the droplet sizes move
+along the radius and the gas answers within the sub-step: the number is
+within 40 % of the reference, the liquid within 2 % and the temperature
+within 0.1 K, in one step of 1 ms as in fifty. The pictures and numbers of
+[390d](#fog-mixing), [407y](#fog-turbulence), [407z](#fog-optics) and
+[450](#fog-compressible) are from the corrected step: fewer and larger
+droplets, fields without speckle, and no cell that runs out of sub-steps.
 
 **What this version does not do.** No impaction in bends or on obstacles
 (away from the walls the droplets have no inertia of their own), no
