@@ -3786,8 +3786,26 @@
    "gaps": [
     "no measured fog on nuclei (droplet numbers, sizes, visibility of a plume) compared yet",
     "without [fog.turbulence] activation and nucleation see the cell-mean saturation; with it the PDF of the mixture fraction (fog.turbulence, C7)",
-    "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets; no coagulation or deposition (C8)",
+    "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets",
     "the moments keep the soft sink of 390d (f/dt), so an evaporating fog leaves a small remnant per step; an exact sink re-nucleated the quench duct (EQMOM or a positivity-preserving transport of the moments would cure both)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "fog.drift",
+   "title": "Fog droplets that merge, settle and deposit on the walls (C8, D513)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "the pipe compares with Wood's fit, not with the single measurements of Liu and Agarwal (1974); no measured settling chamber or merging fog compared yet",
+    "no inertial impaction in bends or on obstacles, no thermophoresis, smooth walls only, no settling through open boundaries",
+    "turbulent merging and deposition need a RANS model; a mesh that resolves the wall layer under-predicts the deposition (use wall functions)",
+    "the drift does not run in the all-speed form, on several ranks or on a deforming mesh; fog droplets do not merge with spray parcels",
+    "first-order upwind in space and time for the fall; the deposited totals restart at zero",
+    "two quadrature nodes do not follow the ripening of a dense fine fog (large droplets growing on small ones over milliseconds): the closed cell with 1e17 droplets per m3 keeps up to 6 times too many after 5 ms"
    ],
    "range": {}
   },
@@ -3849,7 +3867,7 @@
    ],
    "gaps": [
     "steam is an ideal gas with constant species properties: fine below about 1 bar, not for turbine wet steam at 10 to 100 bar (no IAPWS-IF97 in the all-speed form yet)",
-    "the classical rate with Kantrowitz gives about 6 times fewer droplets than measured in the Barschdorff nozzle and 30 % larger ones; no tuning factor applied",
+    "the classical rate with Kantrowitz gives about 17 times fewer droplets than measured in the Barschdorff nozzle and twice as large ones; no tuning factor applied",
     "no Moses-Stein nozzle yet: its measured pressures are not openly available",
     "slip walls and 2D only; the nozzle runs start from rest with a back-pressure ramp (a supersonic nozzle from rest at its design back pressure blows up at the outlet corner)",
     "sprays and the fog handover to parcels do not run in the all-speed form",

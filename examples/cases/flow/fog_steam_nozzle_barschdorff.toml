@@ -37,10 +37,10 @@
 # 12 outer iterations per step (8 left the continuity of the last step
 # at 2e-6, above the run check). About 15 min on 2 cores.
 #
-# Result (gallery 450): first droplets on the axis at 43 mm (measured
-# 45 mm), up to 36 K of subcooling, a pressure rise of 0.09 p0 over the
-# frozen run (`--set fog.nucleation=none`); at 100 mm 1.5e16 droplets per
-# m³ (measured ~1e17) of d32 0.097 µm (measured ~0.07 µm), 4 % wetness.
+# Result (gallery 450): first droplets on the axis at 40 mm (measured
+# 45 mm), up to 35 K of subcooling, a pressure rise of 0.085 p0 over the
+# frozen run (`--set fog.nucleation=none`); at 100 mm 5.8e15 droplets per
+# m³ (measured ~1e17) of d32 0.136 µm (measured ~0.07 µm), 4 % wetness.
 
 case_format = "0.7"
 

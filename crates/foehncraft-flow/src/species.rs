@@ -258,13 +258,23 @@ pub enum PropertyModel {
     Fluid,
 }
 
+/// The Schmidt or Lewis number of a condensed species that `schmidt` or
+/// `lewis` does not name: droplets do not diffuse like the molecules of a
+/// gas. It gives about 10⁻⁹ m²/s in air, the default diffusivity of the
+/// fog's moments (`[fog] diffusivity`), so that the fog liquid and its
+/// droplets spread alike (C8, D513; with the 0.7 of a gas the liquid of a
+/// settling fog ran 1 cm ahead of its droplets in 2 s).
+pub const CONDENSED_NUMBER: f64 = 1.5e4;
+
 /// A number for every species, or one per species.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum PerSpecies {
-    /// The same for all.
+    /// The same for all gases (a condensed species takes
+    /// [`CONDENSED_NUMBER`]).
     All(f64),
-    /// By species; a species left out takes 0.7 (Schmidt) or 1 (Lewis).
+    /// By species; a gas left out takes 0.7 (Schmidt) or 1 (Lewis), a
+    /// condensed species left out [`CONDENSED_NUMBER`].
     Each(BTreeMap<String, f64>),
 }
 
@@ -497,7 +507,18 @@ impl Resolved {
                 ));
             }
         }
-        let number: Vec<f64> = names.iter().map(|n| model.of(n, default)).collect();
+        let named = |n: &String| matches!(model, PerSpecies::Each(m) if m.contains_key(n));
+        let number: Vec<f64> = names
+            .iter()
+            .zip(&recs)
+            .map(|(n, r)| {
+                if r.geometry == "condensed" && !named(n) {
+                    CONDENSED_NUMBER
+                } else {
+                    model.of(n, default)
+                }
+            })
+            .collect();
         if let Some(v) = number.iter().find(|v| !(**v > 0.0 && v.is_finite())) {
             return Err(bad(key, format!("{key} must be > 0, not {v}")));
         }
@@ -702,7 +723,7 @@ pub fn scalar_sections(
         }
     }
     // the fog moments (fog track C2): no fog enters with the gas of an
-    // inlet, none is there at the start. They are bounded below by 0, so
+    // inlet and none is there at the start unless its sizes are given (C8). They are bounded below by 0, so
     // that BDF2 falls back to first order in a cell where its
     // extrapolated old value would be negative (C5: the undershoot at a
     // nucleation front)
@@ -725,8 +746,23 @@ pub fn scalar_sections(
                 extra.push((f.to_string(), 0.0, Default::default()));
             }
         }
+        let liquid = r.names.iter().position(|n| *n == fog.liquid);
         let names: Vec<(String, f64, std::collections::BTreeMap<String, f64>)> = (0..fog.moments())
-            .map(|k| (crate::fog::moment_field(k), 0.0, Default::default()))
+            .map(|k| {
+                // the droplets that are given (C8): their number from the
+                // fog liquid of the same gas
+                let of = |d: &crate::fog::DropletSizes, y: &[Scalar]| {
+                    let y = liquid.and_then(|i| y.get(i)).and_then(|y| y.number());
+                    d.moment(k, y.unwrap_or(0.0), fog.liquid_density)
+                };
+                let start = fog.initial.as_ref().map_or(0.0, |d| of(d, &ini));
+                let bc: BTreeMap<String, f64> = fog
+                    .boundary
+                    .iter()
+                    .filter_map(|(b, d)| bvals.get(b).map(|y| (b.clone(), of(d, y))))
+                    .collect();
+                (crate::fog::moment_field(k), start, bc)
+            })
             .chain(extra)
             .collect();
         // the mixture fraction of the two streams and its variance (C7):
@@ -1399,6 +1435,9 @@ pub struct SpeciesFlow {
     /// Where the vapour of `spray` comes from (`spray`, `bed moisture`).
     #[serde(skip)]
     pub vapour_label: &'static str,
+    /// Where the liquid of `fog` goes (`fog to parcels`, `fog deposition`).
+    #[serde(skip)]
+    pub fog_label: &'static str,
 }
 
 fn is_zero(x: &f64) -> bool {
@@ -1466,8 +1505,12 @@ pub fn accounts(flows: &[SpeciesFlow], res: &Resolved) -> Vec<crate::balance::Ac
                 .enumerate()
                 .map(|(i, s)| weights(i) * s.fog)
                 .exact_sum();
-            a.terms
-                .push(Term::volume("fog to parcels", TermKind::Source, fog));
+            let label = flows
+                .iter()
+                .map(|s| s.fog_label)
+                .find(|l| !l.is_empty())
+                .unwrap_or("fog to parcels");
+            a.terms.push(Term::volume(label, TermKind::Source, fog));
         }
         if flows.iter().any(|s| s.sources != 0.0) {
             let v: f64 = flows
@@ -1683,9 +1726,19 @@ pub(crate) fn summary_on(
     // the fog's liquid handed over to parcels (C3, D400): (cell, m ≥ 0)
     let fog: Vec<(usize, f64)> = sc
         .fog_sink()
-        .map(|s| s.rows.iter().map(|&(c, m)| (c as usize, m)).collect())
+        .map(|s| s.sinks().map(|&(c, m)| (c as usize, m)).collect())
         .unwrap_or_default();
     let fog_field = sc.fog_sink().map(|s| s.field.clone());
+    let fog_label = sc.fog_sink().map_or("", |s| {
+        match (
+            s.rows.is_empty(),
+            s.deposit.is_empty() && s.drift.is_empty(),
+        ) {
+            (_, true) => "fog to parcels",
+            (true, false) => "fog deposition",
+            (false, false) => "fog to parcels and walls",
+        }
+    });
     let vapour_label = sc.spray_species().map_or("", |s| s.origin.label());
     // the volume sources (`[[sources]]`, BFB-4a, refused on ranks): per
     // row (cell, S_m, the source whose composition comes in; `None` where
@@ -1717,6 +1770,7 @@ pub(crate) fn summary_on(
     let mut total = SpeciesFlow {
         species: res.names[n - 1].clone(),
         vapour_label,
+        fog_label,
         ..Default::default()
     };
     for p in &mesh.boundaries {
@@ -1741,6 +1795,7 @@ pub(crate) fn summary_on(
         let mut s = SpeciesFlow {
             species: res.names[k].clone(),
             vapour_label,
+            fog_label,
             ..Default::default()
         };
         for p in &mesh.boundaries {
