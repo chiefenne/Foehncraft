@@ -1,0 +1,118 @@
+# The cavitating hole of an injector (step 36, stage CV4, check V11): a
+# cylindrical hole of the size of the ECN nozzle Spray C (210037), whose
+# coefficients at the exit go to the injector of a spray (D475).
+#
+#   python3 examples/meshes/injector_nozzle.py examples/meshes/injector_spray_c.su2 --preset spray-c
+#   foehn flow examples/cases/flow/two_fluid_cavitation_spray_c.toml --out OUT
+#   python3 examples/studies/injector_nozzles/compare.py 210037 OUT
+#
+# The hole is 1 mm long, 186 µm wide at the inlet and 205 µm at the exit,
+# with an inlet radius of 40 µm: rounded numbers of the measured hole on the
+# ECN page, not its geometry. The measured wall itself goes into the mesh
+# with `--profile` (see the head of the mesh script).
+#
+# n-dodecane at 70 C from 1500 bar into 60 bar of liquid, as in the rate tube of the
+# measurement. The liquid has one density, that at the chamber pressure
+# (the reference of the published coefficients); at 1500 bar it is about
+# 12 % denser, which the run leaves out. One wedge of 2 degrees, k-ω SST,
+# nuclei and drops as in two_fluid_cavitation_winklhofer.toml. The liquid
+# starts at rest; the means of the hand-over file `nozzle.json` are those
+# from 6 µs on.
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/injector_spray_c.su2"
+wedge = 2.0
+
+[fluid]
+density = 717.0
+viscosity = 6.0e-4
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+pressure = 60.0e5
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[two_fluid]
+surface_tension = 0.0217
+lift = "none"
+wall_lubrication = "none"
+initial = 0.0
+
+[two_fluid.blending]
+liquid_diameter = 5.0e-6
+
+[two_fluid.gas]
+name = "vapour"
+density = 0.0251
+viscosity = 5.5e-6
+diameter = 1.0e-5
+
+[two_fluid.inflow.inlet]
+alpha = 0.0
+
+[two_fluid.energy]
+liquid_specific_heat = 2391.0
+liquid_conductivity = 0.127
+initial_temperature = 343.15
+inflow_temperature = { inlet = 343.15 }
+
+[two_fluid.energy.phase.vapour]
+specific_heat = 1870.0
+conductivity = 0.014
+density = "saturated"
+
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = { liquid = "n-dodecane" }
+nuclei_density = 1.5e14
+nucleus_diameter = 1.0e-6
+maximum_diameter = 1.0e-5
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 1500.0e5
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 60.0e5
+[boundary.sac]
+type = "wall"
+[boundary.hole]
+type = "wall"
+[boundary.chamber]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-5
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 3.0e-9
+steps = 3000
+
+[output]
+fields_every = 1000
+monitor_every = 10
+
+[[output.nozzle]]
+name = "hole"
+exit = { point = [1.0e-3, 0.0, 0.0], normal = [1.0, 0.0, 0.0] }
+inlet = "inlet"
+outlet = "outlet"
+from = 6.0e-6
+
+[verification]
+require_convergence = false

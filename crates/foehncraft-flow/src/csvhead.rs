@@ -906,6 +906,49 @@ const CHEMISTRY: &[Rule] = &[
     ),
 ];
 
+/// `nozzle.csv` (`[[output.nozzle]]`, step 36 stage CV4).
+const NOZZLE: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    ("*.mass_flow", "kg/s", "Mass flow of nozzle {}", "monitor"),
+    (
+        "*.momentum_flux",
+        "N",
+        "Momentum flux of nozzle {}",
+        "monitor",
+    ),
+    (
+        "*.upstream_pressure",
+        "Pa",
+        "Total pressure upstream of nozzle {}",
+        "monitor",
+    ),
+    (
+        "*.downstream_pressure",
+        "Pa",
+        "Static pressure downstream of nozzle {}",
+        "monitor",
+    ),
+    (
+        "*.discharge_coefficient",
+        "-",
+        "Discharge coefficient of nozzle {}",
+        "monitor",
+    ),
+    (
+        "*.area_contraction",
+        "-",
+        "Area contraction of nozzle {}",
+        "monitor",
+    ),
+    (
+        "*.vapour_fraction",
+        "-",
+        "Vapour fraction at the exit of nozzle {}",
+        "monitor",
+    ),
+];
+
 const VOF: &[Rule] = &[
     INDEX_STEP,
     TIME,
@@ -1475,6 +1518,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "datums" => vec![DATUMS],
         "chemistry" => vec![CHEMISTRY],
         "vof" | "two_fluid" | "cavitation" => vec![VOF],
+        "nozzle" => vec![NOZZLE],
         "fog" => vec![FOG],
         "statistics" => vec![STATISTICS],
         // the phase means of every series of the run's tables
@@ -1513,6 +1557,7 @@ pub const KINDS: &[&str] = &[
     "vof",
     "two_fluid",
     "cavitation",
+    "nozzle",
     "fog",
     "statistics",
     "statistics_phase",

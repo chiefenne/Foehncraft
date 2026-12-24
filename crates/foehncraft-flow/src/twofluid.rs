@@ -1240,6 +1240,12 @@ impl TwoFluid {
         ))
     }
 
+    /// The vapour pressure (Pa) of cavitation at the liquid temperature
+    /// `t` (K); `None` without `[two_fluid.cavitation]`.
+    pub fn vapour_pressure(&self, t: f64) -> Option<f64> {
+        self.energy.as_ref()?.vapour_pressure(t)
+    }
+
     /// One row of `two_fluid.csv` after step `n` at `time`.
     pub fn csv_row(&self, n: usize, time: f64) -> String {
         let t = &self.totals;
@@ -2962,6 +2968,51 @@ pub fn start_with_liquid(fl: &mut Flow) -> Result<()> {
         fl.dev.copy(l, g)?;
     }
     Ok(())
+}
+
+/// One phase at some faces of the mesh, for the reports of a nozzle.
+#[derive(Debug, Clone)]
+pub struct PhaseFaces {
+    /// α of the face.
+    pub fraction: Vec<f64>,
+    /// The volume flow α **u**·**S** out of the owner (m³/s).
+    pub volume_flow: Vec<f64>,
+    /// The density of the phase in the given cell beside the face (kg/m³).
+    pub density: Vec<f64>,
+}
+
+/// The phases (the liquid first) at the `faces`, with their densities in
+/// the `cells` (one per face); empty without `[two_fluid]`.
+pub fn phase_faces(fl: &mut Flow, faces: &[u32], cells: &[u32]) -> Result<Vec<PhaseFaces>> {
+    let Some(tf) = fl.two_fluid.take() else {
+        return Ok(Vec::new());
+    };
+    let r = (|| {
+        let mut out = Vec::new();
+        for i in 0..=tf.disp.len() {
+            let (ph, flux) = match i.checked_sub(1) {
+                None => (&tf.liq, fl.f.mass_flux),
+                Some(d) => (&tf.disp[d].ph, tf.disp[d].f.mass_flux),
+            };
+            let fraction = fl.dev.gather(ph.alpha_f, faces)?;
+            let m = fl.dev.gather(flux, faces)?;
+            out.push(PhaseFaces {
+                volume_flow: fraction
+                    .iter()
+                    .zip(&m)
+                    .map(|(a, m)| a * m / ph.rho)
+                    .collect(),
+                fraction,
+                density: match &tf.energy {
+                    Some(e) => fl.dev.gather(e.density(i), cells)?,
+                    None => vec![ph.rho; cells.len()],
+                },
+            });
+        }
+        Ok(out)
+    })();
+    fl.two_fluid = Some(tf);
+    r
 }
 
 /// The state of the two-fluid model for a restart file (MP5a; none

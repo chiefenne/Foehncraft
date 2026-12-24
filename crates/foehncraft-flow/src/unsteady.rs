@@ -2666,6 +2666,18 @@ fn run_one<F: FnMut(&str)>(
     let mut limiter_warned = false;
     let mut reports = (last && !datum_built.is_empty())
         .then(|| crate::datum::Reports::new(datum_built, out, name, cont));
+    let mut nozzles = if last {
+        crate::nozzle::Nozzles::new(
+            &case,
+            mesh,
+            geo,
+            &fl,
+            tr.clock.time,
+            Some((out, name, cont)),
+        )?
+    } else {
+        None
+    };
     let mut series = last.then(|| crate::series::Series::new(out, name, series_cont));
     // the injector devices (D345): written once, listed as static
     if last && let Some(p) = crate::spray::write_devices(&case.spray, out)? {
@@ -3363,6 +3375,9 @@ fn run_one<F: FnMut(&str)>(
                 if let Some(f) = cavitation_csv.as_mut() {
                     f.flush()?;
                 }
+                if let Some(z) = nozzles.as_mut() {
+                    z.flush()?;
+                }
                 lg.sync(&mut steer.record);
                 steer.record.flush();
                 std::fs::write(out.join("flow.log"), &lg.text)?;
@@ -4054,6 +4069,9 @@ fn run_one<F: FnMut(&str)>(
             if let Some(f) = cavitation_csv.as_mut() {
                 f.flush()?;
             }
+            if let Some(z) = nozzles.as_mut() {
+                z.flush()?;
+            }
             if let Some(f) = forces.as_mut() {
                 f.flush()?;
             }
@@ -4116,6 +4134,12 @@ fn run_one<F: FnMut(&str)>(
         if datum_now && let Some(r) = reports.as_mut() {
             let sol = out_sol!();
             r.row(n, rp.time, &case, &sol, mesh, geo, spray.as_mut())?;
+        }
+        // the exits of an injector's holes (step 36, CV4)
+        if datum_now && let Some(z) = nozzles.as_mut() {
+            let phases = z.phases(&mut fl)?;
+            let sol = out_sol!();
+            z.sample(n, rp.time, &sol, geo, &phases);
         }
         let o = &case.output;
         let fields_now = last
@@ -4389,6 +4413,9 @@ fn run_one<F: FnMut(&str)>(
     }
     if let Some(f) = cavitation_csv.as_mut() {
         f.flush()?;
+    }
+    if let Some(z) = nozzles.as_mut() {
+        z.flush()?;
     }
     if let Some(t) = fl.two_fluid.as_deref() {
         lg.line(&t.timing.line(&t.names()));
@@ -4742,6 +4769,10 @@ fn run_one<F: FnMut(&str)>(
     }
     let boundaries = boundary_summaries(&sol, mesh, geo, &case);
     let rotor_values = crate::case::rotor_report(&sol, mesh, geo, &case, lg, warnings);
+    let nozzle_values = match &nozzles {
+        Some(z) => crate::nozzle::report(z, Some(out), name, lg, warnings)?,
+        None => Vec::new(),
+    };
     let wall_probe_values = crate::case::wall_probes(&case, mesh, geo, &sol);
     let wall_crossing_values = crate::case::wall_crossings(&case, mesh, geo, &sol);
     let total: f64 = boundaries.iter().map(|p| p.mass_flow).exact_sum()
@@ -5201,6 +5232,7 @@ fn run_one<F: FnMut(&str)>(
         mass_imbalance,
         coefficients,
         rotors: rotor_values,
+        nozzles: nozzle_values,
         transient: Some(TransientSummary {
             scheme: time0.scheme.label().into(),
             steps: nsteps,

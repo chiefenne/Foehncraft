@@ -32,6 +32,7 @@ pub mod coupling;
 pub mod datum;
 pub mod device;
 pub mod equilibrium;
+pub mod nozzle;
 pub mod sizes;
 pub mod spray;
 

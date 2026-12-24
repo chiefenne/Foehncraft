@@ -89,6 +89,7 @@ pub mod monitors;
 pub mod motion;
 pub mod motion_device;
 mod nearest;
+pub mod nozzle;
 pub mod operators;
 pub mod phase;
 pub mod plot;
