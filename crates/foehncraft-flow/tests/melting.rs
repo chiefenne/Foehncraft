@@ -686,7 +686,8 @@ fn a_restart_continues_the_rising_surface_bit_identically() {
     run(&second, "column", &b, |_| {}).unwrap();
     let [x, y] = [&a, &b].map(|d| restart::read(&d.join("restart.h5")).unwrap());
     assert!(x.state.u.y.iter().any(|v| *v != 0.0));
-    assert!(x.state.u == y.state.u, "the velocity differs");
+    let same = x.state.u.x == y.state.u.x && x.state.u.y == y.state.u.y;
+    assert!(same, "the velocity differs");
     assert_eq!(x.state.scalars, y.state.scalars);
     let volume = |d: &Path| last(d, "vof.csv", "volume");
     assert_eq!(volume(&a), volume(&b));
