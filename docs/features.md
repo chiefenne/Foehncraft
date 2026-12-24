@@ -21,7 +21,8 @@ validated range, one mesh only, …) in its report and its JSON result.
   blocked) readers behind one mesh-format interface (2D SU2 files extruded
   one layer), a VTU writer;
   a built-in test mesher (hexahedra, tetrahedra, prisms, polyhedra; graded
-  segments, the cylinder O-grid, annuli for rotors); a quality report with
+  segments, the cylinder O-grid, annuli for rotors); a quality report (the
+  pieces of a wall face of one cell judged as one face) with
   automatic remediation of skewed cells (Gauss pressure gradient, limiter,
   bounded Rhie–Chow face velocity); an operator exactness check that flags
   the cells where the velocity gradient or Hessian is not exact for a
