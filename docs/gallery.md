@@ -351,6 +351,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="injector-nozzle-handover"></a>502 | [Cavitation in injector nozzles, handed over to the spray](gallery/multiphase.md#injector-nozzle-handover) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="fog-drift"></a>504 | [Fog droplets that merge, settle and deposit on the walls](gallery/fog.md#fog-drift) | [Fog in the gas](gallery/fog.md) |
 | <a id="les-vof"></a>507 | [Two fluids that mix, a dam that breaks onto a box, a jet that plunges into a pool](gallery/les.md#les-vof) | [Large-eddy simulation](gallery/les.md) |
+| <a id="latent-heat"></a>508 | [A freezing front with an exact solution, and wax melting between fins](gallery/melting.md#latent-heat) | [Melting and solidification](gallery/melting.md) |
 | <a id="finned-tube-gap"></a>509 | [Finned tubes in a heated gap: what straight and branched fins capture, at which pressure drop, and what radiation adds](gallery/energy.md#finned-tube-gap) | [Energy equation and heat transfer](gallery/energy.md) |
 | <a id="printed-heat-sink"></a>511 | [Two printed heat sinks against their measurement: a pin array and topology-optimised fins in an air duct](gallery/energy.md#printed-heat-sink) | [Energy equation and heat transfer](gallery/energy.md) |
 
