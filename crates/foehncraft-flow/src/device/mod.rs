@@ -1789,22 +1789,6 @@ fn key_of_path(f: &'static str) -> std::borrow::Cow<'static, str> {
     }
 }
 
-#[cfg(test)]
-mod transfer_key_tests {
-    #[test]
-    fn keys_use_slashes_on_every_system() {
-        assert_eq!(
-            super::key_of_path("crates/foehncraft-flow/src/porous.rs"),
-            "foehncraft-flow/src/porous.rs"
-        );
-        assert_eq!(
-            super::key_of_path("crates\\foehncraft-flow\\src\\porous.rs"),
-            "foehncraft-flow/src/porous.rs"
-        );
-        assert_eq!(super::key_of_path("src/lib.rs"), "src/lib.rs");
-    }
-}
-
 /// The porous regions of [`FlowDevice::porous_sink`].
 pub struct PorousSinkOps<'a> {
     /// The porous cells (distinct).
@@ -2523,5 +2507,21 @@ pub fn create(name: &str, s: &Setup, ptx: &std::path::Path) -> Result<Box<dyn Fl
             }
         }
         other => anyhow::bail!("unknown backend `{other}` (cpu, cuda, hip)"),
+    }
+}
+
+#[cfg(test)]
+mod transfer_key_tests {
+    #[test]
+    fn keys_use_slashes_on_every_system() {
+        assert_eq!(
+            super::key_of_path("crates/foehncraft-flow/src/porous.rs"),
+            "foehncraft-flow/src/porous.rs"
+        );
+        assert_eq!(
+            super::key_of_path("crates\\foehncraft-flow\\src\\porous.rs"),
+            "foehncraft-flow/src/porous.rs"
+        );
+        assert_eq!(super::key_of_path("src/lib.rs"), "src/lib.rs");
     }
 }
