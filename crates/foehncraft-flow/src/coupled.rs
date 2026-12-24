@@ -1180,7 +1180,7 @@ impl Flow {
             .sqrt()
             .max(bnd)
             .max(buoyant);
-        Ok((speed > 0.0 && speed.is_finite()).then(|| s.factor * length / speed))
+        Ok((speed > 0.0 && speed.is_finite()).then_some(s.factor * length / speed))
     }
 
     /// Hands the turbulence equations their pseudo-time step of this outer
