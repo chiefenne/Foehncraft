@@ -8,6 +8,7 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 | 510 | [Melt that flows past its solid](#melting-flow) |
 | 512 | [A sharper front for water and other pure substances](#melting-sharp-front) |
 | 514 | [Freezing that lifts the surface](#melting-surface) |
+| 516 | [Ice and water near 4 °C: tanks, pipes, stores](#ice-water) |
 
 ---
 
@@ -218,3 +219,43 @@ cell.
 
 **Limits.** One of the two phases melts; no sharp front, no evaporation of
 the same phase, laminar, one rank.
+
+---
+
+<a id="ice-water"></a>
+## 516. Ice and water near 4 °C: tanks, pipes, stores
+
+**Let water be densest at 4 °C.** One expansion coefficient has the wrong
+sign on one side of 4 °C, and the ice then grows in the wrong place. Give
+the water its density over the temperature and let the body force use it:
+
+```toml
+[materials.water.density]
+form = "expression"
+expression = "999.972 * (1 - 9.297173e-6 * abs(T - 277.17933)^1.894816)"
+source = "Gebhart & Mollendorf, Deep-Sea Res. 24 (1977) 831"
+
+[fluid]
+material = "water"
+temperature = 277.15                 # the density of every other term
+
+[buoyancy]
+model = "boussinesq"
+expansion = "curve"                  # no expansion_coefficient
+```
+
+The formula holds from 0 to 20 °C. The curve moves the melt only; the volume
+that freezing takes is [recipe 514](#melting-surface).
+
+**Only the steady ice matters?** It does not depend on the latent heat: set
+a tenth of it and the run gets there ten times faster. Do not read times
+from such a run.
+
+**Cold pipes in a tank** are cut out of a box mesh with `[immersed]
+method = "cut"` and one `[[immersed.body]]` each; the boundary has the name
+of the body.
+
+**Flow through a cold pipe.** Set `corrector = "simplec"` and keep one outer
+iteration: at a large Courant number several of them swing to and fro. When
+the ice closes the pipe the inlet has nowhere to push the water to; drive
+the flow by a pressure difference if that can happen.

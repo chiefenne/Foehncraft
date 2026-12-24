@@ -232,6 +232,7 @@ FLOW = {
         # melting and solidification (step 41)
         "freezing_front_neumann", "wax_fins_melting", "freezing_channel", "octadecane_melting",
         "freezing_column", "ice_cup",
+        "ice_store", "freezing_pipe", "ice_front_convection",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -413,6 +414,9 @@ ARGS = {
     F + "freezing_channel.toml": ["--set", "time.end_time=100.0"],
     F + "octadecane_melting.toml": ["--set", "time.end_time=50.0"],
     F + "ice_cup.toml": ["--set", "time.end_time=1.0"],
+    F + "ice_store.toml": ["--set", "time.end_time=20.0"],
+    F + "freezing_pipe.toml": ["--set", "time.end_time=20.0"],
+    F + "ice_front_convection.toml": ["--set", "time.end_time=20.0"],
     F + "vof_hydraulic_jump.toml": ["--set", "time.steps=100"],
     F + "vof_drop_spread.toml": ["--set", "time.steps=100"],
     F + "vof_drop_rebound.toml": ["--set", "time.steps=100"],
