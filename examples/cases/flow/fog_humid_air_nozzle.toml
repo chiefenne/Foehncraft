@@ -30,7 +30,7 @@
 # BDF1), 12 outer iterations per step, about 10 min on 2 cores.
 #
 # Result (gallery 450): onset 11 mm behind the throat, up to 8 g of
-# liquid per kg of the 12.9 g of vapour, a peak saturation ratio of 23 on
+# liquid per kg of the 12.9 g of vapour, a peak saturation ratio of 13 on
 # the axis and a pressure rise of 0.06 p0 over the frozen run
 # (`--set fog.nucleation=none`); the droplets evaporate again where the
 # flow slows down behind the pocket.

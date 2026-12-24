@@ -66,6 +66,9 @@
 //!
 //! dμ_k/dt = J r*^k + k Σ_i w_i r_i^(k−1) G(r_i).
 //!
+//! A step takes them along the radius (r_i → r_i + G h), not as rates of
+//! the moments: a newborn grows many times over in one step.
+//!
 //! A moment set that is not realisable (a negative recurrence coefficient
 //! of Wheeler's algorithm) is answered with the largest realisable number
 //! of nodes, and reported.
@@ -761,31 +764,6 @@ pub fn moments_of(q: &Quadrature, out: &mut [f64]) {
 /// heat of the fog, which lifts r*, does not send the new droplets back.
 pub const BIRTH_RADIUS: f64 = 1.05;
 
-/// The sources of the moments (per unit volume and second) of a cell with
-/// the quadrature `q`: nucleation at the critical radius and the growth of
-/// each node, dμ_k/dt = J (1.05 r*)^k + k Σ_i w_i r_i^(k−1) G(r_i).
-pub fn moment_sources(i: &FogInput, q: &Quadrature, out: &mut [f64]) -> Nucleation {
-    let nuc = nucleation(i);
-    let mut g = [0.0; MAX_NODES];
-    for (n, gn) in g.iter_mut().enumerate().take(q.n) {
-        *gn = growth(i, q.r[n]);
-    }
-    for (k, o) in out.iter_mut().enumerate() {
-        let mut s = if nuc.j > 0.0 {
-            nuc.j * pow_k(BIRTH_RADIUS * nuc.r_crit, k)
-        } else {
-            0.0
-        };
-        if k > 0 {
-            for n in 0..q.n {
-                s += k as f64 * q.w[n] * pow_k(q.r[n], k - 1) * g[n];
-            }
-        }
-        *o = s;
-    }
-    nuc
-}
-
 /// The liquid of the fog per unit volume (kg/m³) from μ₃.
 #[inline]
 pub fn liquid_density_of(mu3: f64, rho_l: f64) -> f64 {
@@ -1107,24 +1085,6 @@ mod tests {
         assert!(q.n <= 1 && q.reduced);
         // empty
         assert_eq!(quadrature(&[0.0; 4], 2).n, 0);
-    }
-
-    #[test]
-    fn moment_sources_add_nucleation_and_growth() {
-        let i = humid(290.0, 5.0);
-        let q = Quadrature {
-            n: 1,
-            r: [1e-6, 0.0, 0.0],
-            w: [1e9, 0.0, 0.0],
-            reduced: false,
-        };
-        let mut s = [0.0; 4];
-        let nuc = moment_sources(&i, &q, &mut s);
-        let g = growth(&i, 1e-6);
-        assert!((s[0] - nuc.j).abs() <= 1e-12 * nuc.j);
-        let expect3 = nuc.j * (BIRTH_RADIUS * nuc.r_crit).powi(3) + 3.0 * 1e9 * 1e-12 * g;
-        assert!((s[3] / expect3 - 1.0).abs() < 1e-12);
-        assert!(g > 0.0);
     }
 }
 

@@ -4210,7 +4210,7 @@ gaps = [
   "at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 4 to 26 of 82 350 particles, down to -11 000 Pa and up to +29 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there",
   "the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm",
   "particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet",
-  "wall function: a disc in a closed housing (Daily & Nece 1960) has about a third less torque than the published fit at Re 1e6 with 24 particles per radius, closer than with 16; a gear in an oil bath has 0.09 N m at 1000 rpm and 0.19 at 3000 rpm, against 0.28 and 0.73 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth; finer particles and air not tried",
+  "wall function: a disc in a closed housing (Daily & Nece 1960) has about a third less torque than the published fit at Re 1e6 with 24 particles per radius, closer than with 16; a gear in an oil bath has 0.09 N m at 1000 rpm and 0.19 at 3000 rpm, against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth; finer particles and air not tried",
   "no surface tension; air only in the coupling with the finite volumes",
 ]
 
@@ -5157,7 +5157,7 @@ evidence = [
 ]
 gaps = [
   "TSSC is our form after Liu, Xu & Huang (2024) (per-column running averages, a linear total stress), not their exact procedure",
-  "the columns walk through opposite faces (hexahedra, prisms); on one rank a kernel entry per wall face since GPU plan G6 (#449; columns of at most 24 cells, TSSC only where no cell belongs to two columns; on a GPU run in the sweep only: RTX 2080, 2026-12-22, CPU = GPU check passed plain, with filter and TSSC and heated, 1.57x to 4.43x over the CPU; traced on 2026-12-23: the solve for u_tau took 44 to 49 % of the channel runs on that card; the cheaper solve of #498 has not run on a GPU yet), on ranks computed on the host (every rank updates all columns); the filter and TSSC averages start again after a restart (one rank and ranks); on ranks not with a sliding or deforming mesh (stops with a message after the first rebuild)",
+  "the columns walk through opposite faces (hexahedra, prisms); on one rank a kernel entry per wall face since GPU plan G6 (#449; columns of at most 24 cells, TSSC only where no cell belongs to two columns; on a GPU run in the sweep only: RTX 2080, 2026-12-22, CPU = GPU check passed plain, with filter and TSSC and heated, 1.57x to 4.43x over the CPU; traced on 2026-12-23: the solve for u_tau took 44 to 49 % of the channel runs on that card; with the cheaper solve of #498 the CPU = GPU check passed on 2026-12-24, 5.83x to 6.63x over the CPU and 8.07x at 262k cells), on ranks computed on the host (every rank updates all columns); the filter and TSSC averages start again after a restart (one rank and ranks); on ranks not with a sliding or deforming mesh (stops with a message after the first rebuild)",
   "checked on the plane channel only; no separated flow",
 ]
 
@@ -5236,8 +5236,47 @@ evidence = [
 gaps = [
   "no measured fog on nuclei (droplet numbers, sizes, visibility of a plume) compared yet",
   "without [fog.turbulence] activation and nucleation see the cell-mean saturation; with it the PDF of the mixture fraction (fog.turbulence, C7)",
-  "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets; no coagulation or deposition (C8)",
+  "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets",
   "the moments keep the soft sink of 390d (f/dt), so an evaporating fog leaves a small remnant per step; an exact sink re-nucleated the quench duct (EQMOM or a positivity-preserving transport of the moments would cure both)",
+]
+
+[[feature]]
+id = "fog.drift"
+area = "Multiphase"
+title = "Fog droplets that merge, settle and deposit on the walls (C8, D513)"
+switch = "[fog.coagulation] brownian, turbulent, gravitational, factor; [fog.drift] settling, deposition; fog.initial, fog.boundary"
+model = true
+decisions = ["D513"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::a_constant_kernel_follows_smoluchowski", what = "a constant kernel gives N = N0/(1 + beta N0 t/2) within 2e-3 with 2 and 3 nodes; the liquid is kept bit for bit" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::a_shear_kernel_closes_in_the_moments", what = "the number rate of the Saffman-Turner kernel is the closed form in the moments to 1e-6" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::brownian_rates_have_both_limits", what = "Fuchs' kernel meets the continuum limit (2e-3) and the free-molecular one (1e-3) and has its maximum between them" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::brownian_coagulation_reaches_the_self_preserving_decay", what = "Brownian merging reaches the self-preserving decay constant 2.147 (Friedlander and Wang 1966) within 1 %" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::droplets_fall_at_the_measured_speeds", what = "a drop of 0.1 mm falls within 10 % of the measured 0.27 m/s (Gunn and Kinzer 1949), droplets of 5 um at Stokes with slip" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::the_larger_droplet_sweeps_the_smaller_with_its_efficiency", what = "the gravitational kernel is pi (r_i + r_j)^2 |dV| E with Long's efficiency, none for equal droplets" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::deposition_velocities_of_wood", what = "the three regimes of Wood's deposition velocity" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::the_core_of_the_pipe_is_taken_off_the_deposition", what = "the deposition velocity moved from the mean of the pipe to the wall cell: unchanged for small rates, never above the friction velocity" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::gravity_and_turbulence_share_the_wall_layer", what = "floor less ceiling is the fall itself to 1e-6, a vertical wall the turbulent rate, no turbulence the fall alone" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/fog.rs::a_settling_fog_reaches_the_floor_at_its_fall_speed_bdf1", what = "still air: the floor takes the fog at rho Y_l V A with the terminal velocity, the other walls none, the books of mass and enthalpy close" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/fog.rs::a_settling_fog_reaches_the_floor_at_its_fall_speed_bdf2", what = "the same with BDF2 for the liquid" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::a_merging_fog_loses_droplets_and_keeps_its_liquid", what = "a closed box: the number falls, the liquid stays" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_reader_checks_the_drift_the_merging_and_the_given_sizes", what = "broken [fog.drift], [fog.coagulation], fog.initial and fog.boundary tables are refused (FOG001)" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fog.rs::the_moments_follow_the_liquid_with_their_number_and_shape", what = "the moments tied to the liquid keep the number bit for bit and the relative widths of the size distribution to 1e-12" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::a_burst_of_nucleation_meets_the_droplets_followed_one_by_one", what = "a burst of nucleation in a closed cell at three mixtures, 1 ms in 1, 5 and 50 flow steps, against an independent integration that follows every cohort of droplets along the radius: number within 0.7 to 1.5, mean radius within 15 %, liquid within 2 %, temperature within 0.1 K" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fog.rs::newborns_grow_from_the_moment_of_their_birth", what = "the moments of droplets born at a constant rate and growing at a constant speed meet their integrals to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fog.rs::droplets_move_along_the_radius_and_vanish", what = "quadrature nodes move by their growth, an evaporated node leaves with its droplets, the volume change to 1e-9" },
+  { kind = "exact", case = "fog_settling_box", what = "the floor takes rho Y_l V A per second within 1 %, the other walls nothing", doc = "docs/gallery/fog.md#fog-drift" },
+  { kind = "consistency", case = "fog_merging_box", what = "the number of droplets over a fall by five times meets Smoluchowski's equation solved on 60 size classes within 1 %", doc = "docs/gallery/fog.md#fog-drift" },
+  { kind = "consistency", case = "fog_deposition_pipe", what = "deposition velocity in a turbulent pipe at Re 50 000 for radii of 0.4 to 4 um within 6 to 16 % of Wood's (1981) fit to the measurements, the law that is built in: the check is of the wall treatment", doc = "docs/gallery/fog.md#fog-drift" },
+  { kind = "consistency", case = "fog_settling_chamber", what = "a coarse fog blown through a chamber: the floor takes most of it, the large droplets first, the books close", doc = "docs/gallery/fog.md#fog-drift" },
+]
+gaps = [
+  "the pipe compares with Wood's fit, not with the single measurements of Liu and Agarwal (1974); no measured settling chamber or merging fog compared yet",
+  "no inertial impaction in bends or on obstacles, no thermophoresis, smooth walls only, no settling through open boundaries",
+  "turbulent merging and deposition need a RANS model; a mesh that resolves the wall layer under-predicts the deposition (use wall functions)",
+  "the drift does not run in the all-speed form, on several ranks or on a deforming mesh; fog droplets do not merge with spray parcels",
+  "first-order upwind in space and time for the fall; the deposited totals restart at zero",
+  "two quadrature nodes do not follow the ripening of a dense fine fog (large droplets growing on small ones over milliseconds): the closed cell with 1e17 droplets per m3 keeps up to 6 times too many after 5 ms",
 ]
 
 [[feature]]
@@ -5281,7 +5320,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::optics_of_a_monodisperse_fog", what = "a monodisperse fog of 1e8 droplets/m3 at 5 um: Sauter diameter exact, green Q_ext near 2, Planck-mean Q_abs, Q_sca and g in their bands, the geometric limits, the cloud scaled with the fog liquid, no fog no cloud" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::fog_droplets_absorb_and_scatter_thermal_radiation", what = "a fog box beside a wall at 400 K: the droplets absorb and scatter, the fog takes net power from the radiation, the ledger closes; with radiation = false the gas is transparent" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_reader_refuses_broken_fog_optics", what = "broken [fog.optics] tables are refused (FOG001): a table with the geometric model, a missing table, a clear-air visibility of 0" },
-  { kind = "consistency", case = "fog_optics_duct", what = "the quench duct under a ceiling at 200 C: the fog absorbs (kappa up to 1.8 1/m, visibility down to 17 cm) and shields the floor by 12 % against the transparent fog", doc = "docs/gallery/fog.md#fog-optics" },
+  { kind = "consistency", case = "fog_optics_duct", what = "the quench duct under a ceiling at 200 C: the fog absorbs (kappa up to 2.1 1/m, visibility down to 44 cm) and shields the floor by 22 % against the transparent fog", doc = "docs/gallery/fog.md#fog-optics" },
 ]
 gaps = [
   "no measured fog visibility or infrared transmission compared yet",
@@ -5325,12 +5364,12 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-kernels/src/nucleation.rs::kantrowitz_lowers_the_rate_of_steam_by_its_factor", what = "the non-isothermal correction divides the classical rate by 1 + phi" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::supersaturated_steam_condenses_to_saturation_in_the_all_speed_form", what = "a closed box of pure steam at 330 K and 0.52 bar (S about 3) in the all-speed form condenses back to the Kelvin equilibrium of its droplets; the first law of the last step closes to 1e-6" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_all_speed_form_takes_the_fog_but_not_its_handover", what = "the all-speed form runs [fog] and refuses fog.handover_radius with CMP001" },
-  { kind = "reference-data", case = "fog_steam_nozzle_barschdorff", what = "steam at 783.9 mbar and 107.4 C in the ITSM/Barschdorff arc nozzle: first droplets on the axis at 43 mm behind the throat against 45 mm measured (Int. J. Turbomach. Propuls. Power 8 (2023) 40); d32 0.097 um against about 0.07 um, 1.5e16 droplets per m3 against about 1e17", doc = "docs/gallery/fog.md#fog-compressible" },
+  { kind = "reference-data", case = "fog_steam_nozzle_barschdorff", what = "steam at 783.9 mbar and 107.4 C in the ITSM/Barschdorff arc nozzle: first droplets on the axis at 40 mm behind the throat against 45 mm measured (Int. J. Turbomach. Propuls. Power 8 (2023) 40); d32 0.136 um against about 0.07 um, 5.8e15 droplets per m3 against about 1e17", doc = "docs/gallery/fog.md#fog-compressible" },
   { kind = "consistency", case = "fog_humid_air_nozzle", what = "humid air at 297 K and 68 % in a slender plane nozzle during its start (2.25 ms): onset 11 mm behind the throat, up to 8 g/kg of liquid, a pressure rise of 0.06 p0 over the frozen run", doc = "docs/gallery/fog.md#fog-compressible" },
 ]
 gaps = [
   "steam is an ideal gas with constant species properties: fine below about 1 bar, not for turbine wet steam at 10 to 100 bar (no IAPWS-IF97 in the all-speed form yet)",
-  "the classical rate with Kantrowitz gives about 6 times fewer droplets than measured in the Barschdorff nozzle and 30 % larger ones; no tuning factor applied",
+  "the classical rate with Kantrowitz gives about 17 times fewer droplets than measured in the Barschdorff nozzle and twice as large ones; no tuning factor applied",
   "no Moses-Stein nozzle yet: its measured pressures are not openly available",
   "slip walls and 2D only; the nozzle runs start from rest with a back-pressure ramp (a supersonic nozzle from rest at its design back pressure blows up at the outlet corner)",
   "sprays and the fog handover to parcels do not run in the all-speed form",
