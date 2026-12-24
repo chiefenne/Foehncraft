@@ -1244,44 +1244,79 @@ pub struct LoadArgs<R> {
     pub poses: Raw<Pose>,
     /// Mass of a particle.
     pub mass: f64,
-    /// Output: force and torque of every block of [`LOAD_BLOCK`] particles on
-    /// every wall.
+    /// Output: force and torque of every particle on every wall (six numbers
+    /// for each wall, particle after particle).
     pub out: Raw<f64>,
 }
 
+// One thread for each particle, not for each block: it runs the whole pair
+// sum of its particle, and threads of a GPU are slow one by one. With 64
+// particles in each thread a sample of the loads cost milliseconds.
 entry2!(
-    /// The loads on the walls.
+    /// The force and torque of every particle on every wall.
     Loads,
     LoadArgs,
     "loads_f32",
     "loads_f64",
-    |b, a| {
+    |i, a| {
         let (wall, poses) = (a.wall.get(), a.poses.get());
         let (x, ptr) = (a.s.x.get(), a.pairs.ptr.get());
-        let out = a.out.out().add(6 * poses.len() * b);
+        let out = a.out.out().add(6 * poses.len() * i);
         for k in 0..6 * poses.len() {
+            // (the particle writes its own part)
             *out.add(k) = 0.0;
         }
-        for i in b * LOAD_BLOCK..((b + 1) * LOAD_BLOCK).min(x.len()) {
-            if ptr[2 * i] == ptr[2 * i + 1] {
-                continue;
+        if ptr[2 * i] == ptr[2 * i + 1] {
+            return;
+        }
+        force::<R>(i, &a.pairs, &a.s, |j, share| {
+            let m = wall[j] as usize;
+            let f = share.map(|v| -mass(&a.s, i, a.mass) * v.to_f64());
+            let t = cross([0, 1, 2].map(|d| x[i][d] - poses[m].at[d]), f);
+            for d in 0..3 {
+                // (m is a wall and the particle writes its own part)
+                *out.add(6 * m + d) += f[d];
+                *out.add(6 * m + 3 + d) += t[d];
             }
-            force::<R>(i, &a.pairs, &a.s, |j, share| {
-                let m = wall[j] as usize;
-                let f = share.map(|v| -mass(&a.s, i, a.mass) * v.to_f64());
-                let t = cross([0, 1, 2].map(|d| x[i][d] - poses[m].at[d]), f);
-                for d in 0..3 {
-                    // (m is a wall and the block writes its own part)
-                    *out.add(6 * m + d) += f[d];
-                    *out.add(6 * m + 3 + d) += t[d];
-                }
-            });
+        });
+    }
+);
+
+/// Arguments of [`LoadSum`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct LoadSumArgs {
+    /// Force and torque of every particle on every wall, as [`Loads`] writes
+    /// them.
+    pub shares: Raw<f64>,
+    /// Output: their sums over every block of [`LOAD_BLOCK`] particles.
+    pub out: Raw<f64>,
+    /// Numbers of one particle: six for each wall.
+    pub width: u32,
+}
+
+entry!(
+    /// The loads on the walls, summed over blocks of particles.
+    LoadSum,
+    LoadSumArgs,
+    "load_sum",
+    |b, a| {
+        let shares = a.shares.get();
+        let width = a.width as usize;
+        let out = a.out.out().add(width * b);
+        for k in 0..width {
+            let mut sum = 0.0;
+            for i in b * LOAD_BLOCK..((b + 1) * LOAD_BLOCK).min(shares.len() / width) {
+                sum += shares[width * i + k];
+            }
+            // (the block writes its own part)
+            *out.add(k) = sum;
         }
     }
 );
 
 /// The names of all entries.
-pub const NAMES: [&str; 29] = [
+pub const NAMES: [&str; 30] = [
     Cells::NAME,
     Count::NAME,
     Order::NAME,
@@ -1291,6 +1326,7 @@ pub const NAMES: [&str; 29] = [
     SortWalls::NAME,
     Extremes::NAME,
     Totals::NAME,
+    LoadSum::NAME,
     Sort::<f32>::TEXT,
     PlaceWalls::<f32>::TEXT,
     Reaches::<f32>::TEXT,
