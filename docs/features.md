@@ -912,7 +912,8 @@ validated range, one mesh only, …) in its report and its JSON result.
   with Δ_SLA 72.8 to 42.2, shielded σ 112.4 to 42.2, results bit for bit
   the same; the wall model on several ranks keeps the host loop. RTX
   2080, same card before and after: the wall-modelled channel 1.57x to
-  4.43x over the CPU (heated 1.53x to 4.29x), DDES with Δ_SLA 8.91x to
+  4.43x over the CPU (heated 1.53x to 4.29x; with the cheaper wall model
+  solve of #498 6.63x and 5.83x, 8.07x at 262k cells), DDES with Δ_SLA 8.91x to
   10.82x, shielded σ 6.75x to 10.86x; no gain for the synthetic inflow on
   its small box
   ([gallery 449](gallery/benchmarks.md#gpu-g6)).
