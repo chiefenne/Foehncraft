@@ -26,6 +26,7 @@ of the finest runs, the torques of all runs over the time): target/sph-gear/.
 
 import argparse
 import csv
+import importlib.util
 import json
 import math
 import os
@@ -136,6 +137,11 @@ def case_text(size, rpm, end, backend):
     return text + f'restart_every = 0.02\n\n[run]\nbackend = "{backend}"\n'
 
 
+def settings(text):
+    """A case text without its comments and blank lines: what a run depends on."""
+    return [line for line in (re.sub(r"\s*#.*", "", raw).strip() for raw in text.splitlines()) if line]
+
+
 def last_row(path):
     """The last whole row of a monitor file, without reading all of it."""
     with path.open("rb") as f:
@@ -158,8 +164,11 @@ def run(backend, size, rpm, end, fresh):
         shutil.rmtree(out)
     case = WORK / f"{key}.toml"
     text = case_text(size, rpm, end, backend)
-    if case.exists() and case.read_text(encoding="utf-8") != text and out.exists():
-        shutil.rmtree(out)  # the case has changed: its old run does not count
+    if case.exists() and out.exists() and settings(case.read_text(encoding="utf-8")) != settings(text):
+        # the case has changed: its old run does not count, but stays on the disk
+        old = out.with_name(f"{out.name}-old-{int(time.time())}")
+        out.rename(old)
+        print(f"The case of the run with {name} has changed: the old run is now in {old}", flush=True)
     case.write_text(text, encoding="utf-8")
     t0, how = time.time(), "kept from an earlier call"
     done = (out / "result.json").exists() and summary(out)["time"] >= end * (1 - 1e-9)
@@ -209,10 +218,12 @@ def run(backend, size, rpm, end, fresh):
     whole = end == SPEEDS[rpm]
     ok = s["lost"] == 0 and s["time"] >= end * (1 - 1e-9) and (drift <= SETTLED or not whole)
     speed = s["particle_steps_per_second"] / 1e6
+    # (the neighbour lists; with them the particles split and merge, on the host also in a GPU run)
+    share = 100 * s["seconds"]["lists"] / max(sum(v for k, v in s["seconds"].items() if k != "start"), 1e-9)
     settled = f"torque {torque:.3f} N m, {100 * drift:.0f} % off the quarter before" if whole else f"torque at the end {rows[-1][1]:.3f} N m"
     text = (
         f"{s['particles']:,} particles of oil and {s['wall_particles']:,} of the walls, {s['steps']:,} steps, {s['lost']} lost, "
-        f"{settled}, {speed:.2f} million particle steps per second, {s['device']}, {how}"
+        f"{settled}, {speed:.2f} million particle steps per second ({share:.0f} % of the time for the lists and the sizes), {s['device']}, {how}"
     )
     report(ok, name, text, time.time() - t0)
     return {"size": size, "rpm": rpm, "torque": torque, "drift": drift, "summary": s, "out": out}
@@ -248,14 +259,17 @@ def main():
             if r:
                 runs[size, rpm] = r
     fine = min(sizes)
+    missing = [m for m in ("matplotlib", "h5py", "numpy") if importlib.util.find_spec(m) is None]
+    if missing:
+        print(f"No pictures: {', '.join(missing)} not installed (pip install matplotlib h5py numpy, then call again).")
     for rpm in speeds:
-        if (fine, rpm) in runs:
+        if not missing and (fine, rpm) in runs:
             picture = WORK / f"gear-{fine * 1e3:g}mm-{rpm}rpm.png"
             step(f"picture, {rpm} rpm", [sys.executable, "-m", "tools.plot.sph", "rig", picture, runs[fine, rpm]["out"]], lambda _, p=picture: (p.stat().st_size > 20000, str(p)))
     if a.trial:
         print(f"\nShort runs of {a.trial:g} s: the torque is not judged.")
     else:
-        if runs:
+        if runs and not missing:
             picture = WORK / "torques.png"
             step("picture of the torques", [sys.executable, "-m", "tools.plot.sph", "sizes", picture, WORK], lambda _: (picture.stat().st_size > 20000, str(picture)))
         for rpm in speeds:
@@ -270,7 +284,7 @@ def main():
         print("\n| Speed | Particles at the teeth | Particles of oil | Steps | Torque (N m) | Fit (N m) | Difference | Hours |\n|---|---:|---:|---:|---:|---:|---:|---:|")
         for (size, rpm), r in sorted(runs.items(), key=lambda kv: (kv[0][1], -kv[0][0])):
             s, f = r["summary"], fit(rpm)
-            hours = sum(s["seconds"].values()) / 3600
+            hours = s["steps"] * s["particles"] / s["particle_steps_per_second"] / 3600  # of the steps, over all calls
             print(f"| {rpm} rpm | {size * 1e3:g} mm | {s['particles']:,} | {s['steps']:,} | {r['torque']:.3f} | {f:.3f} | {100 * (r['torque'] / f - 1):+.0f} % | {hours:.1f} |")
         print()
         if sorted(sizes) != [0.0005, 0.001, 0.002] or sorted(speeds) != sorted(SPEEDS):
