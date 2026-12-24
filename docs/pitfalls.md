@@ -2521,6 +2521,14 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   expansion enters the next one, the volume fraction the one after. What is
   still owed is in the restart file; forgetting it changes the mass by what
   two steps freeze.
+- **A bracket goes stale when the cells around it move.** The place of the
+  sharp front in a cell was bracketed between two trial places. The cells
+  beside it moved in the same passes, one end of the bracket no longer
+  held, and the front stood 0.01 of a cell short of its place until the
+  50 solves were over, in every step of the cold pipe (`MEL003`). The heat
+  still closed to 10⁻⁸. A bracket much narrower than the error left now
+  starts anew. A run that needs all its iterations in every step is a fault
+  to look for, also when the balance is right.
 - **Two front cells that end and wake each other store heat without end.**
   Beside a jump of the wall temperature (the start of a cold pipe) one cell
   ended its freezing, its neighbour its melting, and each took the other up
