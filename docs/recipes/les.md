@@ -22,6 +22,7 @@ simulation (step 37; keys on the
 | 479n | [Run a periodic channel on ranks](#les-ranks-periodic) |
 | 479p | [Let a DDES shear layer become turbulent early](#les-grey-area) |
 | 479o | [Let the subgrid model find its own coefficient](#les-dynamic) |
+| 507 | [Run a large-eddy simulation of two fluids](#les-vof) |
 
 ---
 
@@ -766,3 +767,78 @@ homogeneous = ["z"]            # means over the periodic span: a 2D mean field
   `--output MAX_DIR SLA_DIR` judges finished runs against the experiment
   ([479p](../gallery/les.md#les-grey-area)). Cases
   `les_backstep_ddes_precursor.toml`, `les_backstep_ddes.toml`.
+
+---
+
+<a id="les-vof"></a>
+## 507. Run a large-eddy simulation of two fluids
+
+**Start with a subgrid model and no interface terms, read what the run says
+it leaves out, and switch a closure on only where a fine run shows that it
+helps.**
+
+```toml
+[les]
+model = "k-equation"              # or sigma, wale, vreman, amd, none
+
+[les.interface]
+volume_fraction_flux = "bimodal"  # none (default) | scale-similarity | bimodal
+central_blending = 0.5            # upwind share where the density jumps
+
+[vof]
+scheme = "thinc"
+surface_tension = 0.072
+
+[solver.momentum]
+scheme = "central"
+central_blending = 0.9
+
+[time]
+scheme = "bdf2"
+adaptive = true
+max_cfl = 0.4
+```
+
+- **Any `[les]` model works with `[vof]`.** The subgrid stress takes the
+  density and the viscosity of the mixture. `k-equation` solves one more
+  equation, for the subgrid energy; the work of the interface terms goes
+  into it.
+- **Read LIM012** in the log or in `result.json`: it names each term at the
+  interface that the case leaves out.
+- **Which closure?** In the mixing of [gallery 507](../gallery/les.md#les-vof)
+  the two models of the volume-fraction flux correlate with the exact term,
+  the model of the subgrid surface tension hardly does. Leave
+  `surface_tension` at `none` unless your own fine run says otherwise.
+- **Air over water with waves**: 90 % central everywhere is too much at a
+  density ratio of 800. `central_blending = 0.5` in `[les.interface]` acts
+  only on the faces where the density jumps.
+- **Is the interface resolved?** Look at the field
+  `cells_per_drop_diameter`: below about 4 the drop is smaller than the mesh
+  can bend an interface.
+- **Is it the model or the scheme that dissipates?** Compare
+  `subgrid_dissipation`, `subgrid_dissipation_interface` and
+  `numerical_dissipation` in `balance.csv`.
+
+**Measure the closures on your own fine run.** Run a small piece of the
+flow on a uniform box mesh that resolves the interface, without a model.
+Then filter it:
+
+```sh
+cat > apriori.json <<'JSON'
+{ "source": "output/rt_fine/fields_000600.vtkhdf", "widths": [2, 4],
+  "periodic": ["x", "y"], "viscosity": [3e-4, 3e-4] }
+JSON
+target/release/foehn call post.apriori --input apriori.json
+```
+
+It prints for each filter width the correlation of each model with the exact
+term and the coefficient of the best fit. Put the coefficient into
+`flux_constant` if it is far from 1 (scale similarity). For the bimodal
+model multiply the default 0.5 with it.
+
+**Water gauges.** `[[vof.gauge]]` with a `name` and a `point` writes the
+height of the water on a wire through that point to `vof.csv` in every step.
+
+- `python3 tools/check/les_vof.py` checks the whole feature. Cases
+  `les_vof_rayleigh_taylor.toml`, `les_vof_dam_break_obstacle.toml`,
+  `les_vof_plunging_jet.toml`; keys [here](../cases/flow-keys.md#les-interface).

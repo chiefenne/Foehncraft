@@ -160,7 +160,7 @@ def main():
             fresh=["mixing"],
         )
         (work / "apriori.json").write_text(
-            json.dumps({"source": str(run / "fields.vtkhdf"), "widths": [2], "periodic": ["x", "y"], "viscosity": 3e-4})
+            json.dumps({"source": str(run / "fields.vtkhdf"), "widths": [2], "periodic": ["x", "y"], "viscosity": [3e-4, 3e-4]})
         )
         step(
             "the closures against the exact terms",

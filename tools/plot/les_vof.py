@@ -130,7 +130,7 @@ def mixing(out, fine, runs):
     times = (2.0, 3.0, 4.0)
     columns = [("fine mesh, no model", fine), *runs[:3]]
     fig, axes = plt.subplots(len(times), len(columns), figsize=(3.1 * len(columns) + 1.0, 12.6),
-                             constrained_layout=True, sharex=True, sharey=True)
+                             constrained_layout=True, sharex=True, sharey=True, squeeze=False)
     for j, (name, run) in enumerate(columns):
         for ax, path in zip(axes[:, j], at_times(run, times), strict=True):
             (x, _, z), d, time = lattice(path, ["volume_fraction", "velocity"])
@@ -165,8 +165,8 @@ def mixing(out, fine, runs):
 
 def dam(out, runs):
     times = (0.4, 0.6, 1.0, 1.8)
-    fig = plt.figure(figsize=(14.0, 9.6))
-    norm, cmap = plt.Normalize(0.0, 3.0), plt.get_cmap(RAINBOW)
+    fig = plt.figure(figsize=(14.0, 9.4))
+    norm, cmap = plt.Normalize(0.0, 4.0), plt.get_cmap(RAINBOW)
     for i, path in enumerate(at_times(runs[0][1], times)):
         (x, y, z), d, time = lattice(path, ["volume_fraction", "velocity"])
         a = np.nan_to_num(d["volume_fraction"])
@@ -177,7 +177,10 @@ def dam(out, runs):
         # (the water on the box stands on it)
         hole = np.isnan(d["volume_fraction"][:, :, 0])
         height = water + np.where(hole, 0.161, 0.0)
-        ax = fig.add_subplot(2, 2, i + 1, projection="3d", computed_zorder=False)
+        # (axes that overlap: a 3D box leaves the corners of its own empty)
+        ax = fig.add_axes((-0.04 + 0.49 * (i % 2), 0.41 - 0.44 * (i // 2), 0.56, 0.66), projection="3d",
+                          computed_zorder=False)
+        ax.patch.set_alpha(0.0)
         xx, yy = np.meshgrid(x, y, indexing="ij")
         colours = cmap(norm(mean))
         colours[water < 2e-3] = (0.88, 0.88, 0.88, 1.0)
@@ -187,14 +190,15 @@ def dam(out, runs):
         ax.set_xlim(0, 3.22)
         ax.set_ylim(0, 1)
         ax.set_zlim(0, 0.8)
-        ax.set_box_aspect((3.22, 1.0, 0.8))
+        ax.set_box_aspect((3.22, 1.0, 0.8), zoom=1.0)
         ax.view_init(elev=28, azim=-62)
-        ax.set_xlabel("x (m)")
-        ax.set_zlabel("height (m)")
-        ax.set_title(f"t = {time:.2f} s", fontsize=12, y=0.96)
-    fig.subplots_adjust(left=0.0, right=0.9, bottom=0.02, top=0.97, wspace=0.0, hspace=0.0)
-    bar = fig.add_axes((0.925, 0.25, 0.015, 0.5))
-    fig.colorbar(plt.cm.ScalarMappable(norm, cmap), cax=bar, extend="max",
+        ax.set_xticks([0, 1, 2, 3])
+        ax.set_yticks([])
+        ax.set_zticks([0, 0.4, 0.8])
+        ax.set_xlabel("x (m)", labelpad=12)
+        fig.text(0.25 + 0.49 * (i % 2), 0.955 - 0.44 * (i // 2), f"t = {time:.2f} s, height (m)", ha="center", fontsize=12)
+    bar = fig.add_axes((0.25, 0.07, 0.5, 0.018))
+    fig.colorbar(plt.cm.ScalarMappable(norm, cmap), cax=bar, extend="max", orientation="horizontal",
                  label="mean speed of the water in the column (m/s)")
     fig.savefig(os.path.join(out, "les_vof_dam_break.png"), dpi=100)
     plt.close(fig)
@@ -226,23 +230,25 @@ def dam(out, runs):
 
 def jet(out, run):
     paths = list(files(run).values())
-    pick = [paths[int(round(i))] for i in np.linspace(len(paths) * 0.4, len(paths) - 1, 4)]
-    fig, axes = plt.subplots(4, 1, figsize=(13.0, 11.6), constrained_layout=True, sharex=True)
-    for ax, path in zip(axes, pick, strict=True):
+    pick = [paths[round(i)] for i in np.linspace(len(paths) * 0.4, len(paths) - 1, 4)]
+    fig, axes = plt.subplots(2, 2, figsize=(14.0, 7.0), constrained_layout=True, sharex=True, sharey=True)
+    for ax, path in zip(axes.flat, pick, strict=True):
         (x, _, z), d, time = lattice(path, ["volume_fraction", "velocity"])
         a = d["volume_fraction"]
         k = a.shape[1] // 2
         speed = 0.5 * np.linalg.norm(d["velocity"][:, k - 1 : k + 1], axis=-1).sum(axis=1)
         mean = 0.5 * a[:, k - 1 : k + 1].sum(axis=1)
-        im = ax.pcolormesh(edges(x), edges(z), np.where(mean > 0.5, speed, np.nan).T, cmap=RAINBOW, vmin=0, vmax=4)
+        im = ax.pcolormesh(edges(x), edges(z), np.where(mean > 0.5, speed, np.nan).T, cmap=RAINBOW, vmin=0, vmax=5)
         ax.contour(x, z, mean.T, levels=[0.5], colors="black", linewidths=0.9)
         ax.set_facecolor("#f2f3f4")
         ax.set_xlim(0, 1.0)
         ax.set_aspect("equal")
-        ax.set_ylabel("z (m)")
         ax.set_title(f"t = {time:.2f} s", fontsize=11)
-    axes[-1].set_xlabel("x (m)")
-    fig.colorbar(im, ax=axes, shrink=0.5, label="speed of the water (m/s)")
+    for ax in axes[:, 0]:
+        ax.set_ylabel("z (m)")
+    for ax in axes[1]:
+        ax.set_xlabel("x (m)")
+    fig.colorbar(im, ax=axes, location="bottom", shrink=0.5, label="speed of the water (m/s)")
     fig.savefig(os.path.join(out, "les_vof_plunging_jet.png"), dpi=100)
     plt.close(fig)
 
@@ -276,8 +282,11 @@ def closures(out, reports):
                            (axes[1], "coefficient", "coefficient of the best fit (1: none needed)")):
         for i, (name, w) in enumerate(bars):
             v = [w[a][b][key] for a, b, _ in rows]
-            ax.barh(np.arange(len(rows)) + (i - 0.5 * (len(bars) - 1)) * height, v, height, label=name,
-                    color=COLOURS[i % 6])
+            y = np.arange(len(rows)) + (i - 0.5 * (len(bars) - 1)) * height
+            ax.barh(y, v, height, label=name, color=COLOURS[i % 6])
+            for a, b in zip(y, v, strict=True):
+                if key == "coefficient" and b > 4.0:  # (a bar that leaves the chart)
+                    ax.text(3.95, a, f"{b:.0f}", ha="right", va="center", color="white", fontsize=8)
         ax.set_xlabel(label)
         ax.grid(axis="x", alpha=0.3)
     axes[0].set_yticks(range(len(rows)), [r[2] for r in rows])
