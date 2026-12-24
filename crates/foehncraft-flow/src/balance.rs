@@ -139,6 +139,11 @@ impl BalanceSection {
     }
 }
 
+/// The faces of the interface of two fluids: those with a cell of more than
+/// 1 % of each fluid beside them, or between cells of different fluids
+/// ([`foehncraft_kernels::turb::sgs_interface::interface_share`]).
+const MIXED: f64 = 0.0396;
+
 /// The boundary terms of one boundary.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct BoundaryTerms {
@@ -334,15 +339,25 @@ pub fn rates(
     // its part of the subgrid viscosity of a large-eddy simulation (step
     // 37, LES1): the flux is linear in μ_f, the part is μ_sgs,f/μ_f of it
     let phi_sgs = sol.phys.les.as_ref().map(|l| {
+        // (of two fluids: also the part of the faces at the interface)
+        let alpha = sol.phys.vof_alpha.as_deref();
+        let mixed = |fc: usize| {
+            alpha.is_some_and(|a| {
+                let (p, n) = (a[d.owner[fc] as usize], a[d.neighbour[fc] as usize]);
+                foehncraft_kernels::turb::sgs_interface::interface_share(p, n) > MIXED
+            })
+        };
         let part = |fc: usize| {
             let mu = sol.mu_eff_at(fc);
-            [if mu > 0.0 {
+            let v = if mu > 0.0 {
                 phi[fc] * l.mu_sgs_face[fc] / mu
             } else {
                 0.0
-            }]
+            };
+            [v, if mixed(fc) { v } else { 0.0 }]
         };
-        hostloop::sums(ni, part)[0]
+        let [all, interface] = hostloop::sums(ni, part);
+        (all, alpha.map(|_| interface))
     });
     let mut boundaries = Vec::with_capacity(mesh.boundaries.len());
     let mut scale = 0.0f64;
@@ -466,13 +481,20 @@ pub fn rates(
     // added mass, at rest or at its velocity, less what it would carry at
     // the local velocity)
     let mut extra = Vec::new();
-    if let Some(phi_sgs) = phi_sgs {
+    if let Some((phi_sgs, interface)) = phi_sgs {
         let mut k = Account::new(names::KINETIC, "J");
         k.terms.push(Term::volume(
             names::SUBGRID_DISSIPATION,
             TermKind::Part,
             -phi_sgs,
         ));
+        if let Some(v) = interface {
+            k.terms.push(Term::volume(
+                names::SUBGRID_DISSIPATION_INTERFACE,
+                TermKind::Part,
+                -v,
+            ));
+        }
         extra.push(k);
     }
     if let Some(v) = &sol.phys.volume {
@@ -861,6 +883,9 @@ pub mod names {
     /// The part of it of the subgrid viscosity (large-eddy simulation,
     /// step 37).
     pub const SUBGRID_DISSIPATION: &str = "subgrid dissipation";
+    /// The part of the subgrid dissipation at the faces of the interface of
+    /// two fluids (step 38, D496).
+    pub const SUBGRID_DISSIPATION_INTERFACE: &str = "subgrid dissipation at the interface";
     /// Power of the pressure source of the momentum rows (a part).
     pub const PRESSURE_SOURCE: &str = "pressure source";
     /// Pressure dilatation of a variable density.
@@ -1044,6 +1069,10 @@ pub struct EnergyBalance {
     /// large-eddy simulation (step 37; `None` without `[les]`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subgrid_dissipation: Option<f64>,
+    /// The part of the subgrid dissipation at the faces of the interface
+    /// (step 38, D496; `None` without `[les]` and `[vof]`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subgrid_dissipation_interface: Option<f64>,
     /// Numerical dissipation over the largest term (-).
     pub relative: f64,
 }
@@ -1527,6 +1556,8 @@ fn close(
             pressure_dissipation: pressure,
             scheme_dissipation: num - pressure,
             subgrid_dissipation: ke.term(SUBGRID_DISSIPATION, None).map(|t| -t.value),
+            subgrid_dissipation_interface: (ke.term(SUBGRID_DISSIPATION_INTERFACE, None))
+                .map(|t| -t.value),
             relative: if ck.largest > 0.0 {
                 num / ck.largest
             } else {
@@ -2012,6 +2043,9 @@ pub fn table(title: &str, b: &Balance, integrated: bool) -> String {
     if let Some(v) = k.subgrid_dissipation {
         row(&mut s, "    of it subgrid", v, e);
     }
+    if let Some(v) = k.subgrid_dissipation_interface {
+        row(&mut s, "    of this at the interface", v, e);
+    }
     row(&mut s, "  storage", k.storage, e);
     row(
         &mut s,
@@ -2108,13 +2142,16 @@ scheme_dissipation";
 /// The header of `balance.csv`: per time step with the time (transient),
 /// or per outer iteration (steady); with rotors (D184) a last column
 /// `shaft_power`. The units are in [`crate::csvhead`].
-pub fn csv_head(transient: bool, shaft: bool, subgrid: bool) -> String {
+pub fn csv_head(transient: bool, shaft: bool, subgrid: bool, interface: bool) -> String {
     let mut terms = String::from(CSV_TERMS);
     if shaft {
         terms.push_str(",shaft_power");
     }
     if subgrid {
         terms.push_str(",subgrid_dissipation");
+    }
+    if interface {
+        terms.push_str(",subgrid_dissipation_interface");
     }
     if transient {
         format!("step,time,{terms}")
@@ -2148,7 +2185,10 @@ pub fn csv_row(b: &Balance) -> String {
     if !b.shafts.is_empty() {
         s.push_str(&format!(",{:e}", k.shaft));
     }
-    if let Some(v) = k.subgrid_dissipation {
+    for v in [k.subgrid_dissipation, k.subgrid_dissipation_interface]
+        .into_iter()
+        .flatten()
+    {
         s.push_str(&format!(",{v:e}"));
     }
     s
@@ -2174,6 +2214,9 @@ pub fn record_row(b: &Balance) -> serde_json::Value {
     if let Some(m) = v.as_object_mut() {
         if let Some(x) = k.subgrid_dissipation {
             m.insert("subgrid_dissipation".into(), x.into());
+        }
+        if let Some(x) = k.subgrid_dissipation_interface {
+            m.insert("subgrid_dissipation_interface".into(), x.into());
         }
         if !b.shafts.is_empty() {
             m.insert("shaft_power".into(), k.shaft.into());

@@ -143,6 +143,122 @@ impl Tool for Derive {
     }
 }
 
+/// Input of `post.apriori`.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AprioriInput {
+    /// Fields file of a run with two fluids on a fine mesh of equal
+    /// hexahedra (its `fields*.vtkhdf`).
+    pub source: PathBuf,
+    /// Filter widths in cells of that mesh (default 2, 4 and 8, as far as
+    /// they divide it into at least 3 blocks each way).
+    #[serde(default)]
+    pub widths: Vec<usize>,
+    /// Periodic directions: `x`, `y`, `z`.
+    #[serde(default)]
+    pub periodic: Vec<String>,
+    /// Kinematic viscosities of phase 1 and phase 2 (m²/s), for C_ε.
+    #[serde(default)]
+    pub viscosity: Option<[f64; 2]>,
+    /// Smoothing passes of the curvature on the coarse mesh (`[vof]
+    /// smoothing`, default 2).
+    #[serde(default)]
+    pub smoothing: Option<usize>,
+    /// The same on the fine mesh (default 4).
+    #[serde(default)]
+    pub smoothing_fine: Option<usize>,
+}
+
+/// `post.apriori`.
+pub struct Apriori;
+
+impl Tool for Apriori {
+    const ID: &'static str = "post.apriori";
+    const VERSION: u32 = 1;
+    const SUMMARY: &'static str = "Test the subgrid models of a large-eddy simulation of two fluids (D490) on a run with a fine mesh: filter its fields over blocks of cells and compare the exact subgrid flux of the volume fraction, surface tension and kinetic energy with the models: correlation and best coefficient.";
+    const CATEGORY: Category = Category::Post;
+    const ACTION: Action = Action::Read;
+    type Input = AprioriInput;
+    type Output = foehncraft_flow::apriori::Report;
+
+    fn call(a: AprioriInput, ctx: &mut Ctx<'_>) -> Result<foehncraft_flow::apriori::Report> {
+        ctx.roots.check_read(&a.source, "the fields file")?;
+        let mut periodic = [false; 3];
+        for p in &a.periodic {
+            match ["x", "y", "z"].iter().position(|d| d == p) {
+                Some(d) => periodic[d] = true,
+                None => {
+                    return Err(diag::err(diag::Diagnostic::new(
+                        diag::CASE_BAD_VALUE,
+                        format!("periodic: unknown direction `{p}`; known: x, y, z"),
+                    )));
+                }
+            }
+        }
+        let r = foehncraft_flow::apriori::run(
+            &a.source,
+            &foehncraft_flow::apriori::Options {
+                widths: a.widths.clone(),
+                periodic,
+                viscosity: a.viscosity,
+                smoothing: a.smoothing.unwrap_or(2),
+                smoothing_fine: a.smoothing_fine.unwrap_or(4),
+            },
+        )?;
+        ctx.line(&format!(
+            "{}: {} x {} x {} cells",
+            r.source.display(),
+            r.cells[0],
+            r.cells[1],
+            r.cells[2]
+        ));
+        ctx.line(
+            "  correlation with the exact term over the interface cells, and the coefficient \
+             of the best fit (1: the model needs none)",
+        );
+        let row = |name: &str, a: &foehncraft_flow::apriori::Agreement| {
+            format!(
+                "    {name:<44} {:>6.2}   along the normal {:>6.2}   coefficient {:>7.3}",
+                a.correlation, a.correlation_normal, a.coefficient
+            )
+        };
+        for w in &r.widths {
+            ctx.line(&format!(
+                "  filter {} cells ({:.3e} m): {} interface cells, {:.1} cells per drop diameter",
+                w.cells_across, w.delta, w.interface_cells, w.cells_per_drop_diameter
+            ));
+            let (f, t) = (&w.volume_fraction_flux, &w.surface_tension);
+            ctx.line(&row(
+                "volume fraction flux, scale similarity",
+                &f.scale_similarity,
+            ));
+            ctx.line(&row("volume fraction flux, bimodal", &f.bimodal));
+            ctx.line(&row(
+                "volume fraction flux, gradient diffusion",
+                &f.gradient_diffusion,
+            ));
+            ctx.line(&row(
+                "surface tension, scale similarity",
+                &t.scale_similarity,
+            ));
+            ctx.line(&row("power of the surface tension", &t.power));
+            for (name, e) in [
+                ("interface", &w.energy_interface),
+                ("one fluid", &w.energy_bulk),
+            ] {
+                ctx.line(&format!(
+                    "    k equation, {name}: C_k {:.3}{}, stress correlation {:.2}",
+                    e.c_k,
+                    e.c_epsilon
+                        .map_or(String::new(), |c| format!(", C_epsilon {c:.2}")),
+                    e.stress_correlation
+                ));
+            }
+        }
+        Ok(r)
+    }
+}
+
 /// Input of `post.dataset`.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

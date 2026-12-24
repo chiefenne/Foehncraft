@@ -514,7 +514,7 @@ temperatures of their own (D271, PM2). The keys are on the [key page](flow-keys.
 
 ## Two fluids (volume of fluid)
 
-`[vof]` with two `[[vof.phase]]` tables (L3, stage MP1, D293): two immiscible fluids with a sharp interface, α of phase 1 advected by THINC, CICSAM or upwind, gravity and surface tension as balanced face forces. Transient, laminar or with k-ω SST or a k-ε model. With `[energy]` and `[vof.phase_change]` (stage MP2, D351) the liquid evaporates or the vapour condenses at the interface. The keys are on the [key page](flow-keys.md), and the run writes `vof.csv` (with the evaporated mass, the rate and the interface cells under a phase change).
+`[vof]` with two `[[vof.phase]]` tables (L3, stage MP1, D293): two immiscible fluids with a sharp interface, α of phase 1 advected by THINC, CICSAM or upwind, gravity and surface tension as balanced face forces. Transient, laminar, with k-ω SST or a k-ε model, or as a large-eddy simulation (`[les]`, step 38). With `[energy]` and `[vof.phase_change]` (stage MP2, D351) the liquid evaporates or the vapour condenses at the interface. The keys are on the [key page](flow-keys.md), and the run writes `vof.csv` (with the evaporated mass, the rate and the interface cells under a phase change).
 
 | Case file | Mesh | Shows | Where |
 |---|---|---|---|
@@ -534,6 +534,9 @@ temperatures of their own (D271, PM2). The keys are on the [key page](flow-keys.
 | `flow/vof_drop_rebound.toml` | generated wedge of 4°, 150 × 100 cells | the same drop on a wall that repels water (155°): it draws back and jumps off | [gallery 481](../gallery/multiphase.md#vof-drop-impact), [recipe 481](../recipes/multiphase.md#vof-contact-angle) |
 | `flow/vof_cylinder_impact.toml` | generated hex 2D, 250 × 100 cells, the cylinder cut out | a collapsing column of water runs against a cylinder that is given by its shape alone, with the force on it | [gallery 482](../gallery/multiphase.md#vof-cylinder-impact), [recipe 482](../recipes/multiphase.md#vof-immersed-bodies) |
 | `flow/vof_dye.toml` | generated hex 2D, 200 × 75 cells | a column of dyed water collapses into clear water; the dye stays in the water | [gallery 483](../gallery/multiphase.md#vof-dye), [recipe 483](../recipes/multiphase.md#vof-scalars) |
+| `flow/les_vof_rayleigh_taylor.toml` | generated hex 3D, 32 × 32 × 64 cells, periodic to the sides | large-eddy simulation of two fluids that mix: a heavy fluid on a light one, density ratio 3, twelve waves, 5 s; 64 × 64 × 128 cells give the reference | [gallery 507](../gallery/les.md#les-vof), [recipe 507](../recipes/les.md#les-vof) |
+| `flow/les_vof_dam_break_obstacle.toml` | generated hex 3D, 95 775 cells around a box | large-eddy simulation of a dam break onto a box in a tank of 3.22 m (Kleefsman et al. 2005): pressures on the box and water heights against the measured curves in `les_vof_dam_break_obstacle.csv` | [gallery 507](../gallery/les.md#les-vof), [recipe 507](../recipes/les.md#les-vof) |
+| `flow/les_vof_plunging_jet.toml` | generated hex 3D, 167 808 cells | large-eddy simulation of a water jet of 40 mm that plunges into a pool at 12.5° with 4 m/s (Deshpande et al. 2012); the jet enters through a part of a side | [gallery 507](../gallery/les.md#les-vof), [recipe 507](../recipes/les.md#les-vof) |
 
 ## Two fluids (two-fluid model)
 
