@@ -52,7 +52,7 @@ def fields(out, run):
         speed = np.linalg.norm(np.array(d["velocity"]), axis=1) * 1e3
         for ax, values, colours, limits, name in (
             (column[0], np.array(d["temperature"]) - 273.15, "inferno", (27.0, 38.0), "temperature (°C)"),
-            (column[1], np.ma.masked_array(speed, solid), "turbo", (0.0, 6.0), "speed of the melt (mm/s), solid grey"),
+            (column[1], np.ma.masked_array(speed, solid), "turbo", (0.0, 4.5), "speed of the melt (mm/s), solid grey"),
         ):
             ax.set_facecolor("#c9ced6")
             pc = PolyCollection(mm, array=values, cmap=colours, edgecolors="face", linewidths=0.2)

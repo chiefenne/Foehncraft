@@ -91,10 +91,16 @@ pub(crate) const DRAG_LIMIT: f64 = 1e4;
 /// starting and ending their change.
 const SINGLE: usize = 6;
 
+/// A cell that has started and ended its change this often in one call has
+/// no solution in either state (the conductance and the heat capacity jump
+/// with the phase): it stays in its change, and the little heat beyond the
+/// end stays with it for the next step.
+const TURNS: u8 = 6;
+
 /// The tolerance of one linear solve relative to its first residual, at
 /// least: the energy equation is solved again from the result until f
 /// stands still, so the residual keeps falling from solve to solve.
-pub(crate) const PASS_TOLERANCE: f64 = 1e-5;
+pub(crate) const PASS_TOLERANCE: f64 = 1e-6;
 
 /// `[materials.<name>.melting]`: the change between solid and liquid. The
 /// other keys of the material are those of the liquid.
@@ -341,6 +347,8 @@ pub struct Melt {
     at: Vec<[f64; 3]>,
     /// The cells of the mesh that change in the present solve.
     changing: Vec<bool>,
+    /// how often each cell started or ended its change in this call
+    turns: Vec<u8>,
     /// Scratch: how far each cell is past the end or the start of its change
     /// (in units of f).
     past: Vec<f64>,
@@ -411,6 +419,7 @@ impl Melt {
             rows: Vec::new(),
             at: Vec::new(),
             changing: vec![false; t.len()],
+            turns: vec![0; t.len()],
             past: vec![0.0; t.len()],
             before: Vec::new(),
             ended: vec![false; t.len()],
@@ -560,6 +569,7 @@ impl Melt {
         let first = self.before.len() != self.rows.len() || pass == 0;
         if first {
             self.before = vec![f64::NAN; self.rows.len()];
+            self.turns.fill(0);
         }
         self.past.fill(0.0);
         let sharp = self.front.is_some();
@@ -591,7 +601,11 @@ impl Melt {
                     }
                     continue;
                 }
-                self.f[j] = x.clamp(0.0, 1.0);
+                self.f[j] = if self.turns[j] >= TURNS && !sharp {
+                    x
+                } else {
+                    x.clamp(0.0, 1.0)
+                };
                 self.past[j] = (x - self.f[j]).abs();
                 change = change.max((x - f).abs());
             } else {
@@ -627,6 +641,7 @@ impl Melt {
             let j = c as usize;
             if r < self.rows.len() && self.past[j] > 0.0 && !hold.get(j).is_some_and(|h| *h) {
                 self.changing[j] = !self.changing[j];
+                self.turns[j] = self.turns[j].saturating_add(1);
             }
         }
         if let Some(front) = self.front.as_deref_mut() {
@@ -677,6 +692,14 @@ impl Melt {
             self.old[1] = self.old[0].clone();
         }
         self.old[0] = self.f.clone();
+        // (what a cell holds beyond the end of its change is in the old
+        // level and leaves it as heat in this step)
+        if self.front.is_none() {
+            for &c in &self.cells {
+                let f = &mut self.f[c as usize];
+                *f = f.clamp(0.0, 1.0);
+            }
+        }
     }
 
     /// Takes the last step back.
