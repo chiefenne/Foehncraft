@@ -135,11 +135,12 @@ the gear:
 | Speed | Mean torque of the last full turn | Fit of measured torques (Changenet & Velex 2007) |
 |---|---:|---:|
 | 1000 rpm | 0.09 N m | 0.28 N m |
-| 3000 rpm | 0.18 N m | 0.73 N m |
+| 3000 rpm | 0.19 N m | 0.73 N m |
 
 The runs have no air, which in a real box flows into the groove and mixes
-with the oil, and three particles over the height of a tooth. Which of the
-two makes the gap is not known yet. Use the case to see where the oil goes,
+with the oil, and three particles over the height of a tooth; and the wall
+function alone gives about a third too little torque on a plain disc. How
+much each of these adds to the gap is not known yet. Use the case to see where the oil goes,
 not for the loss of a gearbox.
 
 ```sh
@@ -148,7 +149,7 @@ target/release/foehn call sph.run --input examples/cases/tools/sph_gear_in_oil.j
 python3 -m tools.plot.sph gear gear.png output/sph_gear_in_oil
 ```
 
-The two turns take 12 000 steps, about half an hour on four cores.
+The two turns take 12 000 steps, an hour on two cores of a cloud machine.
 
 ---
 

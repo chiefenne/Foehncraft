@@ -23,7 +23,7 @@ acceleration and one for the density rate in each step.
 | Stabilisation | `riemann` (default): a linear Riemann problem per pair with the dissipation limiter η = 3; `delta`: density diffusion δ = 0.1 and artificial viscosity α = 0.02 | Zhang, Hu & Adams 2017; Molteni & Colagrossi 2009, Antuono et al. 2010 |
 | Density diffusion | without its hydrostatic part, so that water at rest stays at rest | Fourtakas et al. 2019 |
 | Tension | pairs under tension change the sign of the own pressure inside the liquid | Sun et al. 2018 |
-| Shifting | inside the liquid only; the velocity field is carried against the shift (the particle samples the field), the density is not | Lind et al. 2012; Sun et al. 2017 |
+| Shifting | inside the liquid only; the velocity field is carried against the shift (the particle samples the field; without the jump to a wall with a wall function), the density is not | Lind et al. 2012; Sun et al. 2017 |
 | Free surface | div r < 0.75 d; no tension there, and a drop on its own has no pressure | Lee et al. 2008 |
 | Viscosity | `stress` (default with no-slip walls): the stress of both particles from corrected velocity gradients, plus the pair force of what the velocity differs from the gradients; `pairs` (default with slip walls): the force along the pair alone | Randles & Libersky 1996, Bonet & Lok 1999, Fatehi & Manzari 2011; Monaghan & Gingold 1983 |
 | Walls | layers of wall particles with the normal and depth of the surface; one-sided Riemann problem along the normal; no-slip by the linear profile through the wall | Zhang, Hu & Adams 2017; Morris et al. 1997 |
@@ -176,10 +176,15 @@ acceleration and one for the density rate in each step.
   step suffers. Holding the mean density cures it, with the same bits in the
   CPU solver and the GPU kernels.
 - A disc in a closed housing (gap 0.25 of the radius, Daily & Nece 1960) at
-  Re = 10⁶ gives a moment coefficient of 0.0038 to 0.0039 with 16 and 0.0041
-  to 0.0043 with 24 particles per radius, against 0.0056 of the published
-  fit; at Re = 10⁵ 0.0067 against 0.0089 to 0.0102. So the torque is about a
-  quarter low and closes in slowly.
+  Re = 10⁶ gives a moment coefficient of 0.0034 to 0.0036 with 16 and
+  0.0037 to 0.0042 with 24 particles per radius, against 0.0056 of the published
+  fit; at Re = 10⁵ 0.0059 to 0.0060 with 16 against 0.0089 to 0.0102. So the
+  torque is about a third low and closes in slowly.
+- In that check the housing first took half the torque of the disc, and the
+  oil lost its spin. The shifting carries the velocity field against the
+  shift, `(δr·∇)v`; with a wall function the jump to the wall is no slope of
+  the field, and carried along it braked the oil. That share is left out
+  now with `walls = "wall-function"`, and both walls carry the same torque.
 - A gear that jumps to its speed tears the oil within 3 ms; hence `ramp`.
 - Single particles between the teeth became faster than the speed of sound of
   the run. The kernel reaches through a tooth: there the particles on its far
@@ -193,7 +198,7 @@ acceleration and one for the density rate in each step.
   the teeth during the start, with 90 kPa only after it.
 - The gear in an oil bath misses its check. Module 3, 53 teeth, 24 mm wide,
   a third in oil of 45 mm²/s: 0.09 N m in the second turn at 1000 rpm, against 0.28 of
-  the fit of Changenet & Velex 2007, and 0.18 against 0.73 at 3000 rpm. The
+  the fit of Changenet & Velex 2007, and 0.19 against 0.73 at 3000 rpm. The
   teeth empty during the start and turn in an open groove from then on. Not
   tried yet: finer particles at the teeth (2 mm are three over a tooth), and
   air, which needs moving walls in the coupling of S5.
