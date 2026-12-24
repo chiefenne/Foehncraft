@@ -848,7 +848,7 @@ impl Transient {
         crate::les_interface::step_start(
             fl,
             self.clock.levels >= 1,
-            bdf2.then(|| dt / self.clock.dt_prev),
+            bdf2.then_some(dt / self.clock.dt_prev),
         )?;
         let scalar_step = if fl.scalars.is_some()
             || fl.turbulence.is_some()
