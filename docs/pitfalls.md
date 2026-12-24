@@ -2500,6 +2500,17 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   large, also in a plain channel without ice (at 29 with cells of aspect
   ratio 10). The time step of a freezing front is seconds, that of the
   viscous flow in its gap is far below that.
+- **A sharp front starts at the wall, not in the cell centre.** With
+  `front = "sharp"` a cell whose centre stays warmer than T_m can still
+  hold a thin layer of ice at a cold plate: the face starts the front. And
+  a thin layer conducts so well that the first solve melts or freezes the
+  whole cell; a cell may end its change only when the place of the front has
+  reached that end too.
+- **A bracket around the place of the front goes out of date.** The heat
+  flow of a front cell depends on its neighbours, which move in the same
+  repeats. Limits kept from earlier repeats then exclude the solution and
+  the step runs into the limit of 50 solves. A secant that forgets limits
+  which its neighbours have overtaken needs 5 to 12 solves.
 - **Limit the drag of the solid.** A drag that is more than about 10⁶ times
   the other coefficients makes the coarse levels of the pressure multigrid
   lose their positive definiteness, and the pressure solve stops with

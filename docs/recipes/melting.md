@@ -6,6 +6,7 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 |---|---|
 | 508 | [Let a material melt or freeze](#latent-heat) |
 | 510 | [Melt that flows past its solid](#melting-flow) |
+| @@C4@@ | [A sharper front for water and other pure substances](#melting-sharp-front) |
 
 ---
 
@@ -130,3 +131,39 @@ target/release/foehn flow examples/cases/flow/octadecane_melting.toml --out outp
 
 **Limits.** Laminar, transient, one density for both phases, one rank; the
 solid does not float or sink.
+
+---
+
+<a id="melting-sharp-front"></a>
+## @@C4@@. A sharper front for water and other pure substances
+
+**One key.**
+
+```toml
+[energy.melting]
+front = "sharp"                      # default "enthalpy"
+```
+
+The cell that melts or freezes then holds the front as a plane at the place
+that its liquid fraction gives. Heat crosses the true thickness of ice and
+water on both sides of it, and the melt feels the solid at the front, not
+at a cell centre.
+
+**When to use it.** For a pure substance (`temperature` in its `melting`
+table) where the thickness of the solid, the temperature next to it or the
+flow through the gap beside it matters: the errors are three to ten times
+smaller on the same mesh, or the same on half as many cells per direction.
+For a mixture or an alloy (`solidus`, `liquidus`) it is refused with
+`MEL001`: the change is spread over many cells there, and the enthalpy
+method is the right one.
+
+**What it costs.** About as many energy solves per step as the enthalpy
+method: 5 to 7 for the freezing front, 12 for the octadecane that melts.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/freezing_channel.toml --out output/channel_sharp \
+    --set energy.melting.front=sharp
+```
+
+**Limits.** Those of [recipe 510](#melting-flow).
