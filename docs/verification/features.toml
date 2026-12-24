@@ -1210,9 +1210,9 @@ gaps = ["no reference-data case of the energy equation with turbulence (the pass
 [[feature]]
 id = "energy.melting"
 area = "Energy"
-title = "Melting and solidification with latent heat (step 41, stage C1)"
+title = "Melting and solidification with latent heat (step 41, stages C1 and C2)"
 switch = "[materials.<name>.melting]"
-decisions = ["D540", "D541", "D542", "D543"]
+decisions = ["D540", "D541", "D542", "D543", "D544", "D545"]
 model = true
 evidence = [
   { kind = "exact", case = "freezing_front_neumann", test = "crates/foehncraft-flow/tests/melting.rs::the_freezing_front_follows_neumann", what = "water at 5 degC freezes from a wall at -10 degC (Neumann, Carslaw & Jaeger 1959): 20.361 mm of ice after an hour against 20.363 mm on 200 cells, L2 error of T 0.0825, 0.0249, 0.0095, 0.0049 K on 50 to 400 cells", doc = "docs/gallery/melting.md#latent-heat" },
@@ -1220,13 +1220,17 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/melting.rs::a_solid_region_melts_as_neumann", what = "ice as a solid region melts on the exact front" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/melting.rs::a_melting_range_follows_its_similarity_solution", what = "an alloy between solidus and liquidus against its similarity solution: L2 error 0.0183, 0.0105, 0.0016, 0.00054 K on 100 to 800 cells, order about 1.7 from 100 to 400" },
   { kind = "consistency", case = "wax_fins_melting", test = "crates/foehncraft-flow/tests/melting.rs::wax_melts_along_fins", what = "wax between aluminium fins in one matrix: the liquid only grows, the heat of every step closes" },
+  { kind = "exact", case = "freezing_channel", test = "crates/foehncraft-flow/tests/melting.rs::water_flows_past_the_ice", what = "water past growing ice: the kinetic energy of Poiseuille's flow through the gap that is left within 4.7 % on 40 cells and 2.5 % on 80, 0.8 % low with a drag 100 times larger", doc = "docs/gallery/melting.md#melting-flow" },
+  { kind = "reference-data", case = "octadecane_melting", what = "octadecane beside a wall 10 K above its melting point against the measured liquid fraction of Vogel & Bauer (2018): 0.411, 0.728, 0.924 at a quarter, a half and three quarters of the melting time against 0.438, 0.762, 0.940 (error of one measured value 0.027 to 0.054; band set before the run 0.06)", doc = "docs/gallery/melting.md#melting-flow" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/melting.rs::convection_melts_the_top_first", what = "the buoyant melt of octadecane melts more than conduction alone, the heat of every step closes" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/melting.rs::a_restart_continues_the_front_bit_identically", what = "a run continued from its restart file is that of an uninterrupted one bit for bit" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/melting.rs::melting_refuses_what_it_does_not_have", what = "the settings that do not work with melting yet end in MEL001 or MEL002" },
 ]
 gaps = [
-  "no comparison with a measurement yet (conduction only; stage C2 brings the measured cavity)",
+  "the measured case is 2D with one density: no front and back wall, no free surface",
+  "the flow sees the front smeared over a cell, first order in the cell size (stage C4)",
   "a front cell has one temperature: the temperature near the front of a pure substance is first order in the cell size (stage C4)",
-  "the melt does not move, no density change, one rank, transient runs only",
+  "no density change, laminar, a solid at rest, one rank, transient runs only",
   "not run on a GPU yet",
 ]
 

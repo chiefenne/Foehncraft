@@ -2458,7 +2458,45 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   its change switches at once, two neighbours at the front can switch back
   and forth without end, and the heat of that step does not close. After six
   passes only the one of each neighbouring group that is furthest past its
-  end switches.
+  end switches. A cell that switched six times in one step has no solution in
+  either state; it stays in its change and keeps the heat beyond the end for
+  the next step. Without this an ice store lost 4·10⁻⁴ of its heat flow in
+  such steps, with it 2·10⁻⁶; more passes did not help. And a solve of
+  relative tolerance 10⁻⁵ per pass was too loose for 10⁻⁷ in the heat
+  balance: 10⁻⁶.
+- **A melt in a narrow gap needs `[solver] corrector = "simplec"`.** With
+  one outer iteration the default corrector diverges when ν Δt/Δx² is
+  large, also in a plain channel without ice (at 29 with cells of aspect
+  ratio 10). The time step of a freezing front is seconds, that of the
+  viscous flow in its gap is far below that.
+- **Keep the pressure inside held solid away from the melt.** The pressure of
+  a cell that stands still is whatever closes the fluxes of its faces. The
+  plain Rhie–Chow flux takes the mean pressure gradient of two cells times
+  their mean D, so a face between solid and melt moved the melt by the
+  gradient inside the solid: around ice with a stair-shaped edge the kinetic
+  energy grew 2.5 times per step and water ran at 80 mm/s where 1 mm/s was
+  right. The D-weighted flux (each cell's gradient times its own D) cured
+  it. Time step, scheme, corrector and tolerances changed nothing. The heat
+  balance closed all the time: compare the speeds with √(g Δρ/ρ L), and look
+  at the pressure work in `balance.csv`.
+- **Cold solid must not lend its buoyancy to the melt.** The body force of a
+  cell enters the face values of its neighbours, and ice at −8 °C has by the
+  density curve of the water twelve times the force of the water beside it.
+  The force is that of the melt, at the melting point at least.
+- **One pass per step has a Courant limit.** The higher-order part of the
+  convection is explicit in a single pass. The octadecane case broke down at
+  1420 s with a step of 1 s (Courant number near 5), after 1300 s without a
+  sign; the numerical dissipation in `balance.csv` turned negative some 80
+  steps before. With 0.5 s it holds.
+- **Where nothing flows, do not solve for the pressure.** Before the first
+  cell has melted the drag damps the speeds to 1e-30 m/s and below, and the
+  CG breaks down on a system of nothing but round-off. Net fluxes that small
+  now count as rest.
+- **Limit the drag of the solid.** A drag that is more than about 10⁶ times
+  the other coefficients makes the coarse levels of the pressure multigrid
+  lose their positive definiteness, and the pressure solve stops with
+  garbage or a breakdown. Limited to 10⁴ ρ/Δt the solid still stands still
+  (10⁻⁴ of the velocity) and the solver holds.
 - **Repeat the energy solve to a tight tolerance.** With a loose linear
   tolerance per pass the imbalance adds up (1.5e-7 of the heat flow against
   4e-9 with 1e-5 per pass).

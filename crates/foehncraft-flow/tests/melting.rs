@@ -1,5 +1,5 @@
-//! Melting and solidification, stage C1 (step 41): latent heat on the fixed
-//! mesh, docs/requirements/step41-melting-solidification.md.
+//! Melting and solidification, stages C1 and C2 (step 41): latent heat on the
+//! fixed mesh and the melt that flows, docs/requirements/step41-melting-solidification.md.
 
 use foehncraft_flow::case::{FlowCase, FlowReport, run};
 use foehncraft_flow::diag;
@@ -333,6 +333,95 @@ fn wax_melts_along_fins() {
     assert!(b.latent_storage.unwrap() > 0.0, "{b:?}");
 }
 
+/// Water past a layer of ice (stage C2), 200 s from 4.0 mm of ice in the
+/// exact channel: the flow rate is that of the channel the ice leaves,
+/// within the cell the wall is smeared over, and closer on the finer mesh;
+/// a drag a hundred times larger changes it by less than a cell does.
+#[test]
+fn water_flows_past_the_ice() {
+    let base = with(
+        &text("freezing_channel.toml"),
+        "end_time = 2000.0",
+        "end_time = 200.0",
+    );
+    let flow = |n: usize, drag: &str| {
+        let t = with(&base, "[80, 8, 1]", &format!("[{n}, 8, 1]"));
+        let t = with(
+            &t,
+            "latent_heat = 3.34e5\n",
+            &format!("latent_heat = 3.34e5\ndrag = {drag}\n"),
+        );
+        let r = run_text(&t, &format!("channel_{n}_{drag}"));
+        closes(&r);
+        let b = &balance(&r).melting[0];
+        // the water of the channel of 10 mm by 10 mm by 1 mm: its gap, and
+        // the kinetic energy ½ ρ (F/2μ)² b⁵/30 of Poiseuille's profile
+        let gap = b.liquid_volume / 1e-5;
+        let exact = 0.5 * 1e3 * (20.0f64 / 3.6e-3).powi(2) * gap.powi(5) / 30.0 * 1e-5;
+        let k = r.solves[0]
+            .balance
+            .as_ref()
+            .unwrap()
+            .last
+            .kinetic_energy
+            .energy;
+        println!(
+            "{n} cells, drag {drag}: gap {gap:.4e} m, energy {}",
+            k / exact
+        );
+        (gap, k / exact)
+    };
+    let (coarse, fine, stiff) = (flow(40, "1e6"), flow(80, "1e6"), flow(80, "1e8"));
+    assert!((coarse.1 - 1.0).abs() < 0.15, "{coarse:?}");
+    assert!((fine.1 - 1.0).abs() < 0.08, "{fine:?}");
+    assert!((fine.1 - 1.0).abs() < (coarse.1 - 1.0).abs(), "{fine:?}");
+    assert!((stiff.1 - fine.1).abs() < 0.08, "{stiff:?}");
+}
+
+/// Octadecane beside a warm wall (stage C2), on a coarse mesh to 3000 s
+/// (until about 1500 s conduction through the film leads): convection
+/// melts more at the top than at the bottom, the solid stands still, and
+/// the heat of every step closes with the flow.
+#[test]
+fn convection_melts_the_top_first() {
+    let t = with(
+        &text("octadecane_melting.toml"),
+        "[50, 160, 1]",
+        "[25, 40, 1]",
+    );
+    let t = with(&t, "time_step = 0.5", "time_step = 2.0");
+    let t = with(&t, "end_time = 12000.0", "end_time = 3000.0");
+    let r = run_text(&t, "octadecane");
+    closes(&r);
+    let still = run_text(
+        &with(&t, "[0.0, -9.81, 0.0]", "[0.0, -1e-9, 0.0]"),
+        "conduction",
+    );
+    let f = |r: &FlowReport| balance(r).melting[0].liquid_fraction;
+    println!("liquid {} with the flow, {} without", f(&r), f(&still));
+    assert!(f(&r) > 1.3 * f(&still), "{} {}", f(&r), f(&still));
+}
+
+/// Melt at its melting point freezes on a cold wall: nothing drives it,
+/// however cold the solid gets. (The buoyancy of the solid, ten times that
+/// of the warm melt in the case, must not reach the melt beside it.)
+#[test]
+fn cold_solid_does_not_move_the_melt() {
+    let t = text("octadecane_melting.toml");
+    let t = with(&t, "[50, 160, 1]", "[25, 40, 1]");
+    let t = with(&t, "initial = 300.15", "initial = 301.15");
+    let t = with(&t, "temperature = 311.15", "temperature = 201.15");
+    let t = with(&t, "time_step = 0.5", "time_step = 2.0");
+    let t = with(&t, "end_time = 12000.0", "end_time = 400.0");
+    let r = run_text(&t, "cold_solid");
+    let solid = 1.0 - balance(&r).melting[0].liquid_fraction;
+    let k = &r.solves[0].balance.as_ref().unwrap().last.kinetic_energy;
+    println!("solid {solid}, kinetic energy {:e} J", k.energy);
+    assert!(solid > 0.1, "{solid}");
+    // (820 kg/m³, 2.5e-6 m³: a mean speed of 1e-8 m/s)
+    assert!(k.energy < 1e-19, "{:e} J", k.energy);
+}
+
 /// Ten steps against five and five from the restart file: the same bits.
 #[cfg(feature = "hdf5")] // restart files are HDF5
 #[test]
@@ -352,6 +441,14 @@ fn a_restart_continues_the_front_bit_identically() {
                 ),
                 "[180, 80, 1]",
                 "[90, 40, 1]",
+            ),
+        ),
+        (
+            "restart_channel",
+            with(
+                &text("freezing_channel.toml"),
+                "end_time = 2000.0",
+                "end_time = 40.0",
             ),
         ),
     ] {
@@ -375,6 +472,16 @@ fn a_restart_continues_the_front_bit_identically() {
         }
         assert_eq!(balance(&r).melting, balance(&s).melting, "{name}");
         assert_eq!(balance(&r).storage, balance(&s).storage, "{name}");
+        let k = |r: &FlowReport| {
+            r.solves[0]
+                .balance
+                .as_ref()
+                .unwrap()
+                .last
+                .kinetic_energy
+                .energy
+        };
+        assert_eq!(k(&r), k(&s), "{name}");
     }
 }
 
@@ -404,15 +511,16 @@ fn melting_refuses_what_it_does_not_have() {
             "MEL001",
         ),
         (
-            "[initial]\n",
-            "[gravity]\nvector = [0.0, -9.81, 0.0]\n\n[initial]\n",
-            "MEL002",
+            "temperature = 273.15\n",
+            "temperature = 273.15\ndrag = 1e6\ndendrite_spacing = 1e-4\n",
+            "MEL001",
         ),
         (
-            "[boundary.xmax]\ntype = \"wall\"\n",
-            "[boundary.xmax]\ntype = \"wall\"\nvelocity = [0.0, 1.0, 0.0]\n",
+            "[initial]\n",
+            "[turbulence]\nmodel = \"k-omega-sst\"\n\n[initial]\n",
             "MEL002",
         ),
+        ("scheme = \"bdf2\"", "scheme = \"rk3\"", "MEL002"),
     ] {
         assert_eq!(code(&with(&base, a, b)), want, "{a} -> {b}");
     }

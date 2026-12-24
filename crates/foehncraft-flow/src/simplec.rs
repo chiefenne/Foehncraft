@@ -1739,6 +1739,9 @@ pub struct Flow {
     pub timings: Timings,
     /// Multigrid setups done.
     pub amg_setups: usize,
+    /// Net fluxes below this (kg/s) count as rest in a fluid that melts (0
+    /// in any other case; [`Self::refresh_melt_drag`]).
+    pub(crate) melt_rest: f64,
     /// The pressure matrix of the last multigrid setup on the host, once
     /// [`Flow::setup_matrix`] has fetched it.
     pub(crate) amg_matrix: Option<Vec<f64>>,
@@ -2539,6 +2542,7 @@ impl Flow {
             part_references,
             timings: Timings::default(),
             amg_setups: 0,
+            melt_rest: 0.0,
             amg_matrix: None,
             amg_kept: (None, false),
             dev,
@@ -3999,6 +4003,16 @@ impl Flow {
         for i in 0..self.part_references.len() {
             let pos = self.disc.sell.pos(self.part_references[i], 0);
             self.dev.scale_entry(w.pval, pos, 2.0)?;
+        }
+        // A fluid that is all solid, or has melt that nothing moves yet:
+        // the drag damps the speeds step by step to 1e-30 m/s and below. A
+        // system of nothing but round-off has no solution in a closed
+        // domain, and the CG breaks down; it stands still.
+        if self.melt_rest > 0.0 && self.vof.is_none() {
+            let (lo, hi) = self.dev.min_max(w.prhs)?;
+            if lo.abs().max(hi.abs()) < self.melt_rest {
+                self.dev.fill(w.prhs, 0.0)?;
+            }
         }
         // the all-speed form (step 33): the storage and the convection of
         // the density; the matrix is then not symmetric (BiCGStab)
@@ -5466,6 +5480,49 @@ impl Flow {
         (speed > 0.0 && speed.is_finite()).then_some(self.settings.pseudo_time.factor * l / speed)
     }
 
+    /// The drag of the solid of a melting fluid (step 41, stage C2) from the
+    /// current liquid fraction into the sink of the momentum rows, before a
+    /// momentum solve with the time step `dt`; nothing in a case that does
+    /// not melt. The drag is at most `DRAG_LIMIT`
+    /// times the inertia ρ/Δt: the solid stands still with it, and the
+    /// coefficients of the pressure equation stay within what multigrid
+    /// takes.
+    pub fn refresh_melt_drag(&mut self, dt: f64) -> Result<()> {
+        let drag = match self.cht.as_deref() {
+            Some(c) => {
+                c.fe.scalars
+                    .as_ref()
+                    .and_then(|s| s.melt_drag())
+                    .map(|d| c.view.cell.iter().map(|&i| d[i as usize]).collect())
+            }
+            None => self.scalars.as_ref().and_then(|s| s.melt_drag()),
+        };
+        let Some(mut drag) = drag else {
+            return Ok(());
+        };
+        for (c, (d, v)) in drag.iter_mut().zip(&self.disc.cell_volume).enumerate() {
+            let most = crate::melting::DRAG_LIMIT * self.phys.rho_at(c) / dt;
+            *d = d.min(most) * v;
+        }
+        // The pressure in held solid is whatever closes the fluxes of its
+        // cells, and D is nearly zero there. The plain Rhie–Chow flux takes
+        // the mean pressure gradient of the two cells times the mean D and
+        // so moves melt by the gradient inside the solid; single cells at
+        // its edge then speed up without end. The D-weighted form does not
+        // (with buoyancy `refresh_buoyancy` gives it the force).
+        if self.buoyancy.is_none() && self.vof.is_none() && self.dev.material_bufs().body.is_none()
+        {
+            let nc = self.disc.n_cells;
+            self.dev
+                .set_body_force(&std::array::from_fn(|_| vec![0.0; nc]))?;
+        }
+        self.melt_rest = (0..drag.len())
+            .map(|c| self.phys.rho_at(c) * self.disc.cell_volume[c].powf(2.0 / 3.0))
+            .fold(f64::INFINITY, f64::min)
+            * 1e-18;
+        self.set_immersed(&drag)
+    }
+
     /// Recomputes the balanced-force arrays of the buoyancy from the
     /// current temperature and uploads them (nothing without buoyancy).
     pub fn refresh_buoyancy(&mut self) -> Result<()> {
@@ -5482,8 +5539,25 @@ impl Flow {
         } else {
             self.fluid_temperature()?
         };
+        let mut melts = false;
         let t = match t {
-            Some(t) => t,
+            Some(mut t) => {
+                // the force is that of the melt, which is never colder than
+                // its solidus: cold solid is held by its drag, but its force
+                // would enter the face values of the melt beside it
+                let from = match self.cht.as_deref() {
+                    Some(c) => (c.fe.scalars.as_ref())
+                        .and_then(|s| s.melt_from())
+                        .map(|d| c.view.cell.iter().map(|&i| d[i as usize]).collect()),
+                    None => self.scalars.as_ref().and_then(|s| s.melt_from()),
+                };
+                melts = from.is_some();
+                let from: Vec<f64> = from.unwrap_or_default();
+                for (t, from) in t.iter_mut().zip(from) {
+                    *t = t.max(from);
+                }
+                t
+            }
             // no temperature: the wall rows of a deforming mesh alone
             // (on ranks also where the walls of this rank do not accelerate
             // but those of another rank do: the uploads below are collective)
@@ -5547,6 +5621,12 @@ impl Flow {
         self.phys.buoyancy = Some(std::sync::Arc::new(std::array::from_fn(|i| {
             a.source[i].iter().zip(vol).map(|(s, v)| s / v).collect()
         })));
+        // beside held solid the Rhie–Chow flux takes its D-weighted form
+        // ([`Self::refresh_melt_drag`]), with the plain offsets
+        if let (true, Some(body)) = (melts, self.phys.buoyancy.clone()) {
+            self.dev.set_body_force(&body)?;
+            return self.dev.set_balanced_force(&a.offset, &a.pb);
+        }
         self.dev.set_balanced_force(&a.jump, &a.pb)
     }
 

@@ -1,10 +1,11 @@
-# Step 41: melting and solidification (L35, D540 to D543)
+# Step 41: melting and solidification (L35, D540 to D545)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
 decisions; **go for the ice block C1, C2, C4, C3, I1, R1**, the plastics and
 metals each need their own go. **Stage C1 implemented 2026-12-24 (#508)**,
-[gallery 508](../gallery/melting.md#latent-heat).
+[gallery 508](../gallery/melting.md#latent-heat); **stage C2 implemented
+2026-12-24 (#510)**, [gallery 510](../gallery/melting.md#melting-flow).
 
 ## Method
 
@@ -21,14 +22,16 @@ equation stores ρ(h_s(T) + L f).
 | Sensible heat | h_s of the solid below, of the liquid above, continuous at T_m; the h-form correction of D150 |
 | Conductivity | between two cells the mean ∫k dT/ΔT (Kirchhoff) over the phases between their temperatures. The blend k_s + f(k_l − k_s) of a front cell held the front back (ice 1 % too thin on 200 cells), and a k that depends on which cell is changing jumps, so that some steps had no solution |
 | Start of a step | the last level, not an extrapolation |
+| Solid in the flow (C2) | at rest by the drag C (1 − f)²/(f³ + 10⁻³) per volume and velocity, implicit in the momentum rows of the CPU and GPU kernels (the sink of the immersed bodies), at most 10⁴ ρ/Δt so that the pressure multigrid keeps its positive definiteness |
+| Latent heat in the flow (C2) | with one density and a solid at rest the convected latent heat ∇·(ρ**u**L) is zero, so no extra term |
 
 ## Stages of the ice block
 
 | Stage | Content | State |
 |---|---|---|
 | C1 | latent heat, exact fronts | implemented |
-| C2 | melting with flow: drag of the solid, buoyancy of the melt | next |
-| C4 | sharp front for pure substances on the same mesh, compared with the enthalpy method | planned |
+| C2 | melting with flow: drag of the solid, buoyancy of the melt | implemented |
+| C4 | sharp front for pure substances on the same mesh, compared with the enthalpy method | next |
 | C3 | density jump with a free surface | planned |
 | I1 | ice in pipes, tanks and heat stores | planned |
 | R1 | residual stress, first laws | planned |
@@ -43,11 +46,16 @@ equation stores ρ(h_s(T) + L f).
 - **D543** Every flow stage on the CPU and one GPU, ranks after the ice
   block, stress on the CPU; an exact check per stage and one measured case
   per track, with the pass band set beforehand.
+- **D544** The solid is held by a drag, not by fixed velocities: one form
+  for the front of a pure substance and for the zone between solidus and
+  liquidus of an alloy, with C a number or from the dendrite spacing.
+- **D545** The solid stands still in the ice block; solid that floats or
+  sinks needs its own go.
 
-## Limits of C1
+## Limits of C1 and C2
 
-A melting fluid is at rest, one density, one rank, transient only; refused
-with `MEL002`: turbulence models, species, scalars, sprays, two fluids,
+One density, one rank, transient only; refused
+with `MEL002`: turbulence models, Runge–Kutta schemes, moving meshes, species, scalars, sprays, two fluids,
 radiation, porous regions of a melting material, orthotropic conductivity,
 the accelerated, cycle-averaged and frozen-flow marches. The run on a GPU
 uses the host rows of the energy refresh as volume sources do; it has not

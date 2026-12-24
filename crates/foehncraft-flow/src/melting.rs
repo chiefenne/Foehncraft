@@ -30,8 +30,19 @@
 //! (Kirchhoff's transform), so a cell at T_m conducts to a colder one as
 //! solid and to a warmer one as liquid. The density is one value
 //! (that of the liquid) in both phases: the change of volume is stage C3.
-//! A melting fluid must be at rest until stage C2 brings the drag of the
-//! solid; a melting solid region takes the same model.
+//! A melting solid region takes the same model.
+//!
+//! **The melt flows (stage C2).** The solid stands still and holds the
+//! velocity with the drag −C (1 − f)²/(f³ + ε) **u** per volume, implicit in
+//! the momentum rows (the sink of [`crate::immersed`], on the CPU and the
+//! GPU); **u** is the velocity of the mixture, that of the liquid times f.
+//! What flows is liquid and carries h_l = h_s + L; the solid carries
+//! nothing. So the latent heat is not convected apart: ∇·(ρ**u** L) = 0 for
+//! one density. In the melting range of an alloy the drag is that of a
+//! porous solid, C = 180 μ/λ² with the spacing λ of its dendrites; for a
+//! pure substance C only stops the front cells and the result must not
+//! depend on it on a fine mesh. The flow of a step sees the f of the energy
+//! equation before it (the last outer iteration, or the last step).
 //!
 //! Case file:
 //!
@@ -64,14 +75,31 @@ pub const FIELD: &str = "liquid_fraction";
 /// repeat of the solve reduces the distance from T_m about by this factor.
 const STIFF: f64 = 1e3;
 
+/// The drag of the solid on the melt, where nothing else is given
+/// (kg/(m³ s)).
+const DRAG: f64 = 1e6;
+
+/// ε of the drag C (1 − f)²/(f³ + ε): the solid holds the velocity with
+/// C/ε, a finite number.
+const DRAG_EPS: f64 = 1e-3;
+
+/// The largest drag of the solid in units of the inertia ρ/Δt.
+pub(crate) const DRAG_LIMIT: f64 = 1e4;
+
 /// The solve within a call from which neighbours at the front take turns in
 /// starting and ending their change.
 const SINGLE: usize = 6;
 
+/// A cell that has started and ended its change this often in one call has
+/// no solution in either state (the conductance and the heat capacity jump
+/// with the phase): it stays in its change, and the little heat beyond the
+/// end stays with it for the next step.
+const TURNS: u8 = 6;
+
 /// The tolerance of one linear solve relative to its first residual, at
 /// least: the energy equation is solved again from the result until f
 /// stands still, so the residual keeps falling from solve to solve.
-pub(crate) const PASS_TOLERANCE: f64 = 1e-5;
+pub(crate) const PASS_TOLERANCE: f64 = 1e-6;
 
 /// `[materials.<name>.melting]`: the change between solid and liquid. The
 /// other keys of the material are those of the liquid.
@@ -93,6 +121,14 @@ pub struct MeltingSection {
     /// The properties of the solid; what is left out is that of the liquid.
     #[serde(skip_serializing_if = "SolidPhase::is_empty")]
     pub solid: SolidPhase,
+    /// C of the drag C (1 − f)²/(f³ + 0.001) of the solid on the melt that
+    /// flows (kg/(m³ s), default 1e6); or `dendrite_spacing`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drag: Option<f64>,
+    /// The spacing λ of the dendrites between solidus and liquidus (m): the
+    /// drag of a packed solid after Kozeny and Carman, C = 180 μ/λ².
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dendrite_spacing: Option<f64>,
     /// Where the values come from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -154,6 +190,8 @@ pub struct Model {
     pub cp: Curve,
     /// k(T) of the solid.
     pub k: Curve,
+    /// C of the drag of the solid (kg/(m³ s)).
+    pub drag: f64,
 }
 
 impl Model {
@@ -182,7 +220,33 @@ impl Model {
             latent: s.latent_heat,
             cp: of(&s.solid.specific_heat, "specific_heat", cp)?,
             k: of(&s.solid.conductivity, "conductivity", k)?,
+            drag: match (s.drag, s.dendrite_spacing) {
+                (Some(c), None) => c,
+                (None, Some(l)) => {
+                    let mu = m.viscosity.as_ref().ok_or_else(|| {
+                        diag::err(
+                            Diagnostic::new(
+                                diag::MELTING,
+                                format!(
+                                    "[{key}] dendrite_spacing needs the viscosity of the material"
+                                ),
+                            )
+                            .key(format!("{key}.dendrite_spacing")),
+                        )
+                    })?;
+                    let mu = crate::materials::curve(mu, "viscosity", owner, m, env, cond)?;
+                    180.0 * mu.at(tl) / (l * l)
+                }
+                _ => DRAG,
+            },
         })
+    }
+
+    /// The drag of the solid on the melt per volume and velocity,
+    /// C (1 − f)²/(f³ + ε) (kg/(m³ s); Voller & Prakash 1987, the form of
+    /// Kozeny and Carman): nothing in the liquid, C/ε in the solid.
+    pub fn resistance(&self, f: f64) -> f64 {
+        self.drag * (1.0 - f) * (1.0 - f) / (f * f * f + DRAG_EPS)
     }
 
     /// The liquid fraction at the temperature `t` of a cell in equilibrium;
@@ -211,6 +275,17 @@ impl MeltingSection {
                 "latent_heat must be > 0 (J/kg), is {}",
                 self.latent_heat
             ));
+        }
+        for (k, v) in [
+            ("drag", self.drag),
+            ("dendrite_spacing", self.dendrite_spacing),
+        ] {
+            if let Some(v) = v.filter(|v| !(*v > 0.0 && v.is_finite())) {
+                return Err(format!("{k} must be > 0, is {v}"));
+            }
+        }
+        if self.drag.is_some() && self.dendrite_spacing.is_some() {
+            return Err("takes either `drag` or `dendrite_spacing`".to_string());
         }
         match (self.temperature, self.solidus, self.liquidus) {
             (Some(t), None, None) if ok(t) => Ok((t, t)),
@@ -251,6 +326,8 @@ pub struct Melt {
     at: Vec<[f64; 3]>,
     /// The cells of the mesh that change in the present solve.
     changing: Vec<bool>,
+    /// how often each cell started or ended its change in this call
+    turns: Vec<u8>,
     /// Scratch: how far each cell is past the end or the start of its change
     /// (in units of f).
     past: Vec<f64>,
@@ -314,6 +391,7 @@ impl Melt {
             rows: Vec::new(),
             at: Vec::new(),
             changing: vec![false; t.len()],
+            turns: vec![0; t.len()],
             past: vec![0.0; t.len()],
             before: Vec::new(),
             passes: 0,
@@ -371,6 +449,7 @@ impl Melt {
         let first = self.before.len() != self.rows.len() || pass == 0;
         if first {
             self.before = vec![f64::NAN; self.rows.len()];
+            self.turns.fill(0);
         }
         self.past.fill(0.0);
         for (r, (&(c, _, _), &[f, ts, slope])) in self.rows.iter().zip(&self.at).enumerate() {
@@ -379,7 +458,11 @@ impl Melt {
             let heat = cp[j] / m.latent;
             if self.changing[j] {
                 let x = f + slope * (t[j] - ts);
-                self.f[j] = x.clamp(0.0, 1.0);
+                self.f[j] = if self.turns[j] >= TURNS {
+                    x
+                } else {
+                    x.clamp(0.0, 1.0)
+                };
                 self.past[j] = (x - self.f[j]).abs();
                 change = change.max((x - f).abs());
             } else {
@@ -415,6 +498,7 @@ impl Melt {
             let j = c as usize;
             if r < self.rows.len() && self.past[j] > 0.0 && !hold.get(j).is_some_and(|h| *h) {
                 self.changing[j] = !self.changing[j];
+                self.turns[j] = self.turns[j].saturating_add(1);
             }
         }
         self.passes = pass + 1;
@@ -434,6 +518,12 @@ impl Melt {
             self.old[1] = self.old[0].clone();
         }
         self.old[0] = self.f.clone();
+        // (what a cell holds beyond the end of its change is in the old
+        // level and leaves it as heat in this step)
+        for &c in &self.cells {
+            let f = &mut self.f[c as usize];
+            *f = f.clamp(0.0, 1.0);
+        }
     }
 
     /// Takes the last step back.
@@ -588,25 +678,17 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         "a turbulence model",
     );
     add(!case.sources.is_empty(), "[[sources]]");
-    // stage C1: the solid of a fluid has no drag yet
-    let flows = found.iter().any(|n| {
-        n == "fluid"
-            || case
-                .regions
-                .get(n)
-                .is_some_and(|r| r.kind == RegionKind::Fluid)
-    });
-    if flows {
-        add(
-            case.gravity.is_some(),
-            "[gravity] with a fluid that melts (the drag of the solid is stage C2)",
-        );
-        add(
-            case.boundary.values().any(|b| !at_rest(b)),
-            "a fluid that melts and moves (inlets, outlets, moving walls: the drag of the solid \
-             is stage C2)",
-        );
-    }
+    add(case.mesh_motion.is_some(), "[mesh_motion]");
+    add(
+        case.time
+            .as_ref()
+            .is_some_and(|t| t.scheme.is_runge_kutta()),
+        "a Runge–Kutta scheme (the drag of the solid is implicit)",
+    );
+    add(
+        !case.mrf.is_empty() || !case.sliding.is_empty(),
+        "rotating zones",
+    );
     if no.is_empty() {
         return Ok(());
     }
@@ -621,18 +703,4 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         )
         .key("materials"),
     ))
-}
-
-/// True for a boundary that does not move the fluid.
-fn at_rest(b: &crate::bc::BoundaryCondition) -> bool {
-    use crate::bc::BoundaryCondition as B;
-    match b {
-        B::Wall {
-            velocity,
-            mass_flux,
-            ..
-        } => mass_flux.is_none() && velocity.iter().all(|v| v.number() == Some(0.0)),
-        B::Symmetry | B::SlipWall | B::Wedge => true,
-        _ => false,
-    }
 }
