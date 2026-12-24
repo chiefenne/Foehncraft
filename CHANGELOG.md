@@ -165,6 +165,8 @@ and ships a software bill of materials with every release.
   (u_τ changes by at most 1e-12).
 - The wall pressure of two-fluid cases and velocity jumps at open boundaries
   are fixed, so such results differ from 2.2.
+- Volume-of-fluid runs with BDF2 (the default) or Crank–Nicolson give
+  different results: a false drift of the velocity is fixed.
 - Sprays in a GPU run track their parcels on the host by default;
   `[spray] tracker = "kernel"` selects the GPU kernel.
 
@@ -501,6 +503,7 @@ and ships a software bill of materials with every release.
 - **Liquids as particles inside a finite-volume flow.** `[sph]` in a volume-of-fluid case makes all of the liquid, or that of a box, particles: they push the air and feel its pressure, and liquid crosses the sides of the box both ways and keeps its volume. A drop that falls into a pool, with the splash as particles and the calm water and the air on the mesh; the period of sloshing water within 2.2 % of the exact one. On the CPU, on one rank, without restart. New cases `sph_drop_into_pool.toml` and `sph_sloshing.toml`. Gallery 499b, recipe 499b.
 - **Liquids as particles: gears and other fast walls.** `walls = "wall-function"` takes the stress of the law of the wall where the boundary layer is thinner than a particle, `turbulence = "sigma"` adds the small eddies, and a wall comes up to its speed over `ramp`. Smooth round walls no longer brake a liquid that slides along them, containers full of liquid keep their mean pressure, and `sph.csv` has the mean loads between its rows. A gear runs through two turns in an oil bath, but its torque is only about a fifth to a seventh of the fit of measured ones: the oil leaves the teeth. `tools/mesh/spur_gear_stl.py` writes spur gears. New case `gear_in_oil.toml`. Gallery 499a, recipe 499a.
 Nothing yet.
+- **Volume of fluid with second-order time schemes: a moving interface no longer disturbs the velocity.** With second-order backward differences (the default) and with Crank–Nicolson, the time term of the momentum equation did not match the mass that the fluxes move across an interface. Two fluids that move together at 0.8 m/s with a density ratio of 10 came out between 0.787 and 0.811 m/s after ten steps; now they keep their velocity to round-off. First-order steps were exact before and do not change. Results of VOF cases with the second-order schemes change slightly.
 
 ---
 
