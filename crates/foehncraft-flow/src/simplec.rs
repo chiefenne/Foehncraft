@@ -4751,7 +4751,7 @@ impl Flow {
             &self.lsq_p,
             &self.bc.p_zero_gradient,
         )));
-        self.apply_vof(true, false)
+        self.apply_vof(true, None)
     }
 
     /// A second set of the velocity fields and the work buffers of one
@@ -4838,12 +4838,22 @@ impl Flow {
 
     /// Uploads the mixture of the last advection: ρ per cell and face, the
     /// old density levels of a time step, μ per face, the rescaled mass
-    /// flux (`rescale`), and the forces. `in_step`: within a time step, the
-    /// momentum rows take ρ of the levels n and n − 1 (the conservative
-    /// time term (ρⁿ⁺¹uⁿ⁺¹ − ρⁿuⁿ)/Δt that the mass fluxes of the advection
-    /// balance; without it a cell that fills with the heavy phase gains
-    /// the factor ρⁿ⁺¹/ρⁿ in its velocity each step).
-    fn apply_vof(&mut self, rescale: bool, in_step: bool) -> Result<()> {
+    /// flux (`rescale`), and the forces. `in_step`: within a time step with
+    /// the coefficient a₀ of the new level, the momentum rows take the old
+    /// densities that the mass fluxes of the advection balance. Those move
+    /// ρⁿ⁺¹ − ρⁿ in every scheme, so the old levels of the time term
+    /// (a₀ρⁿ⁺¹uⁿ⁺¹ + ρ*(a₁uⁿ + a₂uⁿ⁻¹))/Δt have
+    ///
+    ///   ρ* = ρⁿ⁺¹ − (ρⁿ⁺¹ − ρⁿ)/a₀,
+    ///
+    /// which is ρⁿ with first-order differences (the conservative form) and
+    /// keeps a uniform stream uniform with second-order ones too: with ρⁿ
+    /// and ρⁿ⁻¹ there the time term asks for ½ of the mass of the last step
+    /// that no flux of this one brings (at a density ratio of 10 a stream
+    /// of 0.8 m/s became 0.787 to 0.811 m/s in ten steps). Without old
+    /// densities a cell that fills with the heavy phase gains the factor
+    /// ρⁿ⁺¹/ρⁿ in its velocity each step.
+    fn apply_vof(&mut self, rescale: bool, in_step: Option<f64>) -> Result<()> {
         let m = self.f.mass_flux;
         let v = self.vof.as_deref_mut().expect("vof");
         self.dev.set_density(&v.rho_cell, &v.rho_face)?;
@@ -4852,17 +4862,25 @@ impl Flow {
             v.rho_cell.clone(),
             v.rho_face.clone(),
         )));
-        // (on a deforming mesh each level with its own volume, ρᵏ Vᵏ/Vⁿ⁺¹)
+        // (on a deforming mesh each level with its own volume, ρ* Vᵏ/Vⁿ⁺¹)
         let nc = self.disc.n_cells;
-        let old: Option<[Vec<f64>; 2]> =
-            v.old_levels()
-                .filter(|_| in_step)
-                .map(|o| match self.grid.as_deref() {
-                    Some(g) => {
-                        g.old_densities(&self.disc.cell_volume[..nc], [&o[0][..nc], &o[1][..nc]])
-                    }
-                    None => o.clone(),
-                });
+        let old: Option<[Vec<f64>; 2]> = match (v.old_levels(), in_step) {
+            (Some(o), Some(a0)) => {
+                let (now, before) = (&v.rho_cell, &o[0]);
+                let level: Vec<f64> = if a0 == 1.0 {
+                    before[..nc].to_vec()
+                } else {
+                    hostloop::map_light(self.dev.as_ref(), nc, |c| {
+                        now[c] - (now[c] - before[c]) / a0
+                    })
+                };
+                Some(match self.grid.as_deref() {
+                    Some(g) => g.old_densities(&self.disc.cell_volume[..nc], [&level, &level]),
+                    None => [level.clone(), level],
+                })
+            }
+            _ => None,
+        };
         // the volume the phase change adds (MP2) in the continuity rows
         let src = v.volume_source();
         self.dev.set_variable_density(
@@ -5105,8 +5123,8 @@ impl Flow {
     /// Starts a time step of a volume-of-fluid case: α advances over `dt`
     /// with the fluxes of the step before, the mixture of the new α enters
     /// the momentum rows (level n + 1), the density before the advection
-    /// is level n.
-    pub(crate) fn vof_step_start(&mut self, dt: f64) -> Result<Option<Buf>> {
+    /// is level n. `a0`: the first coefficient of the time term.
+    pub(crate) fn vof_step_start(&mut self, dt: f64, a0: f64) -> Result<Option<Buf>> {
         let ni = self.disc.n_interior;
         let m = self.f.mass_flux;
         if self.vof.is_none() {
@@ -5156,7 +5174,7 @@ impl Flow {
         let ratio = hostloop::map_light(self.dev.as_ref(), after.len(), |f| before[f] / after[f]);
         let r = v.ratio_buf();
         self.dev.upload(r, &ratio)?;
-        self.apply_vof(true, true)?;
+        self.apply_vof(true, Some(a0))?;
         if self.vof_carries_scalars() {
             let conv = self.convecting_flux()?;
             let v = self.vof.as_deref_mut().expect("vof");
@@ -5195,7 +5213,7 @@ impl Flow {
             return Ok(());
         };
         v.restore(self.dev.as_mut(), r, path)?;
-        self.apply_vof(false, true)
+        self.apply_vof(false, Some(1.0))
     }
 
     /// Takes the last step of a volume-of-fluid case back.
@@ -5204,7 +5222,7 @@ impl Flow {
             return Ok(());
         };
         v.step_back(self.dev.as_mut())?;
-        self.apply_vof(false, false)
+        self.apply_vof(false, None)
     }
 
     /// Starts a time step of a variable density (stage 7c) with the
