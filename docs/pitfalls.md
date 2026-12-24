@@ -2511,6 +2511,16 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   repeats. Limits kept from earlier repeats then exclude the solution and
   the step runs into the limit of 50 solves. A secant that forgets limits
   which its neighbours have overtaken needs 5 to 12 solves.
+- **Two pressure correctors, two cases.** With a free surface above ice in
+  a mould the SIMPLEC corrector diverges in the first step, and in a column
+  that freezes from below, where the water moves up as a whole, Issa's does
+  with more than one outer iteration. Try the other one before the time
+  step.
+- **The volume that freezing takes comes a step late.** The heat of a step
+  tells how much froze only after its pressure equation was solved. The
+  expansion enters the next one, the volume fraction the one after. What is
+  still owed is in the restart file; forgetting it changes the mass by what
+  two steps freeze.
 - **What a step reads before it is refreshed belongs to the restart.** The
   body force of buoyancy is refreshed after the energy equation, so the
   first momentum solve of a continued run read the force of the start

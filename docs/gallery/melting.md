@@ -6,6 +6,7 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 |---|---|---|---|
 | 508 | [A freezing front with an exact solution, and wax melting between fins](#latent-heat) | C1 | `[materials.<name>.melting]`, `[energy.melting]`, `melting.csv` |
 | 510 | [Octadecane that melts beside a warm wall, and water past growing ice](#melting-flow) | C2 | the melt flows; `drag`, `dendrite_spacing` |
+| @@C3@@ | [Ice that needs more room than its water](#melting-surface) | C3 | `[[vof.phase]] melting`, `solid.density` |
 | @@C4@@ | [A sharp front inside the cell, against the enthalpy method](#melting-sharp-front) | C4 | `[energy.melting] front = "sharp"` |
 
 ---
@@ -183,4 +184,36 @@ for n in 50 100 200 400 800; do
   done
 done
 @@OCTRUN@@
+```
+
+---
+
+<a id="melting-surface"></a>
+## @@C3@@. Ice that needs more room than its water
+
+@@CUPIMG@@
+
+**Water freezes in an open mould.** `ice_cup.toml`: a mould 24 mm wide holds
+10 mm of water at 2 °C, its bottom and walls are at −20 °C, air is above.
+Ice takes 9 % more volume than its water. The rim freezes first at the old
+height; the water inside is lifted by the ice that grows below it and at its
+sides, freezes higher and higher, and the ice ends with a hump in the
+middle, as every ice cube does. @@CUPNUM@@
+
+<img src="../figures/gallery/melting_column.png" alt="Left: the height of the ice and of the water surface over a quarter of an hour, both on the exact curves; the surface rises by 0.7 mm. Right: the temperature through ice, water and air at the end, on the exact profile with its kink at the front" width="1210" height="506">
+
+**A column with an exact solution.** `freezing_column.toml`: 80 mm of water
+at 5 °C freeze from a plate at −10 °C below them. The water is pushed up by
+the growing ice, which adds a convection to Neumann's problem; it keeps its
+similarity solution with another root λ = 0.16554 (Carslaw & Jaeger 1959,
+section 11.2). After 15 minutes:
+
+@@COLTABLE@@
+
+```
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow; F="target/release/foehn flow"
+$F $C/freezing_column.toml --out output/freezing_column
+$F $C/ice_cup.toml --out output/ice_cup
+python3 -m tools.plot.melting_surface docs/figures/gallery output/ice_cup output/freezing_column
 ```

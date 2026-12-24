@@ -20,7 +20,7 @@ case_format = "0.7"
 type = "hex"
 dimension = 2
 upper = [0.012, 0.016, 0.0005]
-cells = [48, 64, 1]
+cells = [36, 48, 1]
 
 [fluid]
 density = 1.2
@@ -89,12 +89,12 @@ max_iter = 300
 
 [time]
 scheme = "bdf1"
-time_step = 0.005
-end_time = 200.0
+time_step = 0.004
+end_time = 280.0
 
 [output]
 wall_csv = false
-fields_every = 4000
+fields_every = 2500
 
 [verification]
 require_convergence = false
