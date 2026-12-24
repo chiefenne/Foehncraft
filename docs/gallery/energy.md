@@ -9,6 +9,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 158 | [A finned heat sink in a turbulent air channel, and a turbulent channel over a conducting wall](#cht-turbulent) | 7 | `[turbulence]` with solid regions, `[energy] wall_function`, `turbulent_prandtl` |
 | 159 | [A heated wall switched on, and two bodies brought into contact](#cht-transient) | 7 | `[time]` with solid regions, `heat.csv`, `<probe>_T`, `[energy] exact` with `erf` |
 | 160 | [A chip on a circuit board with a thermal pad, and an orthotropic patch test](#cht-contact) | 7 | `[interfaces.<name>] contact_resistance`, `thin_wall`, orthotropic `conductivity`, `[regions.<name>] axes`, `[[energy.sources]]` |
+| 511 | [Two printed heat sinks against their measurement: a pin array and topology-optimised fins in an air duct](#printed-heat-sink) | step 30, V1 | `[regions.<name>] kind = "solid"` in 3D on a Gmsh mesh, `[solver.energy] preconditioner = "reduction"`, `[initial] potential_flow`, `flow.json` `scalars[].boundaries`, `examples/studies/printed_heat_sink/compare.py` |
 | 180 | [A heated wall brought to its steady and periodic state with thermal acceleration](#cht-acceleration) | 7 | `[energy.acceleration]` `inertia_scale`, `period`, `restore`, `restore_ramp`, `heat.csv` `inertia_scaling` |
 | 190 | [A pulsating channel over a heated wall, coupled by the cycle-averaged loop](#cht-cycle) | 7 | `[energy.cycle]` `period`, `solid_model`, `update`, `enabled`, `cycle_coupling.csv`, `cycle_faces.csv` |
 | 202 | [A thin-skin wall under a pulsating channel: the skin swing, fully coupled cycles at the end and the CHT restart](#cht-cycle-skin) | 7 | `[energy.cycle]` `skin`, `skin_harmonics`, `resolved_cycles`, `cycle_faces.csv` `t_wall_amplitude`, CHT `restart.h5` |
@@ -344,6 +345,207 @@ pip install matplotlib h5py numpy
 python3 -m tools.plot.cht_contact docs/figures/gallery output/cht_board output/cht_board_plain \
     output/cht_board_nopad output/cht_patch
 ```
+
+<a id="printed-heat-sink"></a>
+## 511. Two printed heat sinks against their measurement: a pin array and topology-optimised fins in an air duct
+
+<img src="../figures/gallery/printed_heat_sink_fields.png" alt="Four plan views half way up the fins, three strips of each sink side by side, air from the left, both at a pressure drop of 12 Pa. Left: the air speed, the metal in grey. The pin array is rows of six rectangular pins with lanes between the rows, where the air reaches 5 m/s, and nearly still air between the pins of a row and behind the last one. The topology-optimised sink has five slender, pointed fins per strip in three staggered groups, the air passes at up to 6.5 m/s and the wakes are thin. Right: the temperature of air and metal. The pins are at about 350 K with warm air held between them; the optimised fins are at about 330 K" width="800" height="289">
+
+**The parts and the measurement.** Park et al. (2025) printed two heat
+sinks of AlSi10Mg (130 W/(m K)) for the cold side of a thermoelectric
+generator, each 20 × 20 mm with a base of 2 mm and fins 7 mm tall, and
+measured both in a duct 7 mm high and 20 mm wide, so that all the air
+passes between the fins: an array of rectangular pins (eight rows of six
+pins of 2.3 × 1 mm) and a sink whose plan came out of a two-dimensional
+topology optimisation, five slender fins in each strip of 2.5 mm. A blower
+draws air of 20 °C through the duct. Measured are the pressure drop over
+the sink, 6 to 30 Pa, and the thermal resistance
+R_th = (T_sink − T_air)/Q with the heat Q of 7 to 10 W that passes the
+sink. At 12 Pa, the limit of the optimisation, the optimised sink has a
+thermal resistance 33.5 % below that of the pins. This is stage V1 of the
+topology plan (step 30, D532): before the searches are built, the
+conjugate heat transfer they rely on is set against a measured, optimised
+part. The model results of the source are not used (D201).
+
+**What is rebuilt, and from what.** The pin array has all its dimensions
+in the source. No paper gives an optimised geometry in numbers, so the
+five fins are traced from the layout figure of the source (the 0.5 level
+of the design field, 18 pixels per mm), good to about 0.06 mm on each wall
+of fins 0.40 to 0.55 mm thick, and kept as polygons in
+`examples/meshes/printed_heat_sink_layout.json`. The measured values exist
+as charts only; they are read from them at 400 dpi (one pixel is
+0.011 K/W) and kept in
+`examples/studies/printed_heat_sink/data/park2025_measured.csv`, with a
+README on how the source measured. The source states no uncertainty. The
+preprint is under CC BY 4.0.
+
+**The model.** `examples/meshes/printed_heat_sink.py` meshes one strip of
+each sink between two symmetry planes, with 10 mm of duct before and
+behind: half a row of pins (1.25 mm wide, cut through the middle of the
+pins) and one strip of the optimised sink (2.5 mm). Gmsh meshes the plan,
+and the script sweeps it over the base and the fin height into hexahedra
+and a few prisms: 120 280 and 233 632 cells on the medium meshes of this
+entry. Air with constant properties at 20 °C flows laminar and steady and
+enters with a parabola between floor and lid (the duct before the sink is
+500 mm long); the underside of the base takes 20 kW/m², 8 W for the sink,
+and all other outer walls are adiabatic. Metal and air share one
+temperature equation. `cht_printed_heat_sink_pins.toml` and
+`cht_printed_heat_sink_optimised.toml` hold one speed each; four to six
+speeds per sink span the measured pressure drops, and `compare.py` reads
+the computed curves at the measured pressure drops. The pressure drop is
+what both sides share: the air speed of the source is a pitot reading in
+the middle of the duct times 0.85, not a flow rate.
+
+The picture shows both sinks at a pressure drop of 12 Pa, half way up
+the fins. The pins stand in rows: the air runs through the lanes between
+the rows at up to 5 m/s and stands nearly still between the pins of a
+row, so the short faces of the pins see air that is already warm. The
+optimised fins are slender and pointed and stand in three staggered
+groups; each group meets air that has passed between the fins of the
+group before, and the wakes are thin. With the same pressure drop the
+optimised sink passes 3.0 m/s in the duct against 1.8 m/s, and its base
+is 37 K above the inlet air against 57 K (8 W). The metal is nearly isothermal
+in both: 2 K from the base to the fin tips.
+
+<img src="../figures/gallery/printed_heat_sink_measured.png" alt="Three charts over the pressure drop from 6 to 30 Pa. Left: the thermal resistance of the pin array falls from 8.7 to 5.3 K/W and that of the optimised sink from 6.1 to 3.3 K/W in the measurement (circles); the computed curves lie 3 to 4 % and 1 to 3 % above. Middle: the gain of the optimised sink, measured 30 to 37 %, computed 32 to 37 %. Right: the mean air speed; the computed speed of the pin array follows the published one within 5 %, that of the optimised sink lies 15 to 25 % above the published one, inside the band that the pitot reading allows" width="800" height="237">
+
+**Against the measurement.** Thermal resistance in K/W at the measured
+pressure drops, medium meshes:
+
+| Pressure drop (Pa) | Pins, measured | Pins, computed | Difference | Optimised, measured | Optimised, computed | Difference | Gain, measured | Gain, computed |
+|---|---|---|---|---|---|---|---|---|
+| 6 | 8.697 | 8.973 | +3.2 % | 6.061 | 6.127 | +1.1 % | 30.3 % | 31.7 % |
+| 9 | 7.570 | 7.840 | +3.6 % | 5.138 | 5.201 | +1.2 % | 32.1 % | 33.7 % |
+| 12 | 6.880 | 7.131 | +3.7 % | 4.581 | 4.662 | +1.8 % | 33.4 % | 34.6 % |
+| 15 | 6.277 | 6.674 | +6.3 % | 4.255 | 4.302 | +1.1 % | 32.2 % | 35.5 % |
+| 18 | 6.082 | 6.323 | +4.0 % | 3.981 | 4.045 | +1.6 % | 34.5 % | 36.0 % |
+| 21 | 5.827 | 6.040 | +3.7 % | 3.719 | 3.841 | +3.3 % | 36.2 % | 36.4 % |
+| 24 | 5.616 | 5.803 | +3.3 % | 3.583 | 3.672 | +2.5 % | 36.2 % | 36.7 % |
+| 27 | 5.434 | 5.602 | +3.1 % | 3.455 | 3.530 | +2.2 % | 36.4 % | 37.0 % |
+| 30 | 5.268 | 5.428 | +3.0 % | 3.334 | 3.407 | +2.2 % | 36.7 % | 37.2 % |
+
+The computed thermal resistance of the pin array is 3.0 to 4.0 % above
+the measured one (6.3 % at 15 Pa, where the measured point lies below its
+neighbours), that of the optimised sink 1.1 to 3.3 % above. The gain of
+the optimised sink, 1 − R_optimised/R_pins, is 31.7 to 37.2 % against
+30.3 to 36.7 % measured, and it rises with the pressure drop in both. At
+12 Pa it is 34.6 % against 33.4 % read from the chart (the text of the
+source says 33.5 %).
+
+**The air speed.**
+At the measured pressure drops the computed mean speed of the pin array is
+within 5 % of the published one (0.98 to 1.05 of it). That of the
+optimised sink is 15 to 25 % above the published one from 9 Pa on. Two
+things can explain it. The published speed is the largest speed in the
+duct times 0.85, the factor of a turbulent profile; for the profiles a
+duct of this length can have, the true mean lies between 0.63 and 1.18 of
+the published value (the bands in the chart). And the passages of the
+optimised sink are known only as well as the figure they are traced
+from: fins 0.06 mm thicker on every wall take 21 % off the speed at 12 Pa
+(next paragraph). The thermal resistance over the pressure drop needs
+neither.
+
+**What moves the result.**
+The table above is from the medium meshes with the simplest
+model that fits the rig. Each row below changes one thing and gives the
+change of the computed thermal resistance at 12 Pa:
+
+| Change | Pin array | Optimised sink |
+|---|---|---|
+| Fine mesh (370 164 and 729 450 cells) in place of the medium one | +1.4 % | +2.2 % |
+| Extrapolated to zero cell size from the three meshes | +2.1 to 2.6 % | +4.2 to 4.8 % |
+| Viscosity, conductivity and density of the air follow the temperature (8 W) | +3.1 % | +4.8 % |
+| A flat inlet profile in place of the parabola | +2.9 % | +7.9 % |
+| Every traced fin wall 0.06 mm further out; further in | | +4.3 %; −0.7 to +0.3 % |
+| The whole strip with its swinging wake in place of the half row | −0.5 to −0.8 % | |
+
+The first two rows compare runs at one speed on the coarse, medium and
+fine meshes (18 549, 120 280 and 370 164 cells for the pins; 39 048,
+233 632 and 729 450 for the optimised sink), moved to 12 Pa along the
+slope of the medium curve; the range of the extrapolation is that between
+the observed order and order 2. The coarse meshes are about 10 % below
+the medium ones, so they serve the check command and no statement about
+the measurement. The other rows are differences between two sweeps on the
+coarse meshes (the third row at 13 Pa for the pins). Warm air is more
+viscous and lighter: with 8 W the air leaves 16 to 26 K warmer, the metal
+is 37 to 57 K above the inlet, and the pressure drop at a given speed
+rises by 14 to 20 %. A flat inlet profile has to develop on the 10 mm
+before the sink, which adds to the pressure drop (1 Pa at 1.8 m/s, 2 Pa
+at 2.5 m/s) while the thermal resistance at a given speed stays the same
+within 1 %. The duct of the rig is long enough for the parabola between
+floor and lid up to about 3.5 m/s, and its Reynolds number passes 2 300
+at 3.3 m/s, which the optimised sink reaches at 14 Pa: above that the
+profile in the rig is flatter than the parabola. Thicker fins close the
+passages: at a given pressure drop the speed falls by 21 %.
+
+Every change that has a number here raises the computed thermal
+resistance at a given pressure drop. With the mesh extrapolation and the
+properties that follow the temperature, the computed values would lie 9 %
+(pins) and 11 % (optimised) above the measured ones at 12 Pa, and
+the gain would be 32.2 % against 33.4 %. Not in the model are the
+roughness of the printed surfaces, wakes that swing in the real duct,
+heat that leaves beside the fins (radiation, the duct walls), and the
+layer of thermal grease between the sink and the thermocouple that reads
+T_sink. The source states no uncertainty. So this entry shows that a
+laminar, steady conjugate run gives the thermal resistance of both sinks
+4 to 5 % above the measured one on the fine meshes and about 10 % above
+it with the corrections that have a number, and that it meets the
+measured gain of the optimisation within 2 to 3 percentage points over
+the whole range (at 12 Pa on the fine meshes: 34.1 % against 33.4 %). A
+closer agreement than that the comparison cannot tell.
+
+**Runs that do not settle.**
+On the whole strip of the pin array (`printed_heat_sink.py pins-full`,
+2.5 mm between the planes half way between the rows) the wake behind the
+last pin swings from side to side on the medium mesh at every speed. A
+steady run then never converges: the residuals stay near 10⁻³, the
+pressure drop swings by 1.4 % and the run ends with exit status 2. The
+thermal resistance of two states of the swing differs by 0.04 %, and it
+is within 0.1 % of that of the half row at the same speed (7.191 and
+7.194 against 7.185 K/W at 1.8 m/s). The half row cannot swing and
+converges, so the case file uses it. At the highest speeds of both sweeps
+(3.6 and 6.0 m/s) the residuals also stay above the tolerance, with the
+pressure drop steady to 0.02 and 1.2 %; the check command counts such a
+run when its pressure drop has settled. A time-accurate run with averaged
+heat transfer has not been done. Both cases start from potential flow
+(`[initial] potential_flow = true`): started from rest, the coarse pin
+mesh diverges within six iterations at 2.6 m/s and above.
+
+```
+pip install gmsh
+python3 examples/meshes/printed_heat_sink.py pins
+python3 examples/meshes/printed_heat_sink.py optimised
+cargo build --release -p foehncraft-cli
+for v in 1.1 1.8 2.6 3.6; do
+  target/release/foehn flow examples/cases/flow/cht_printed_heat_sink_pins.toml \
+      --out output/pins_$v --set boundary.inlet.max_velocity=$(python3 -c "print(1.5*$v)")
+done
+for v in 1.7 1.8 2.5 3.0 3.6 6.0; do
+  target/release/foehn flow examples/cases/flow/cht_printed_heat_sink_optimised.toml \
+      --out output/optimised_$v --set boundary.inlet.max_velocity=$(python3 -c "print(1.5*$v)")
+done
+python3 examples/studies/printed_heat_sink/compare.py \
+    --pins output/pins_1.1,output/pins_1.8,output/pins_2.6,output/pins_3.6 \
+    --optimised output/optimised_1.7,output/optimised_1.8,output/optimised_2.5,output/optimised_3.0,output/optimised_3.6,output/optimised_6.0 \
+    --chart docs/figures/gallery/printed_heat_sink_measured.png
+python3 -m tools.plot.printed_heat_sink docs/figures/gallery/printed_heat_sink_fields.png \
+    output/pins_1.8 output/optimised_3.0
+python3 tools/check/printed_heat_sink.py            # all of it on the coarse meshes, judged against the measurement
+```
+
+The ten runs on the medium meshes take about two hours on four cores;
+`--threads 2` and two runs side by side use them best. The runs of this
+entry at the higher speeds were continued from the next lower speed
+(`--restart output/<run>/restart.h5` with a larger
+`solver.max_iterations`).
+
+Source of the parts and the measurement: J. Park, H. Yu, K. M. Bang,
+W. Kim, H. Jin, *Additive-manufactured topology-optimized heat sinks for
+enhancing thermoelectric generator conversion efficiency*, engrXiv
+preprint 4142 (2025), <https://doi.org/10.31224/4142>, CC BY 4.0;
+published in Energy (2025), <https://doi.org/10.1016/j.energy.2025.135127>.
+The fin outlines and the measured values in this repository are taken from
+its figures.
 
 <a id="cht-acceleration"></a>
 ## 180. A heated wall brought to its steady and periodic state with thermal acceleration
