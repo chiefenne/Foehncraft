@@ -2511,6 +2511,13 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   repeats. Limits kept from earlier repeats then exclude the solution and
   the step runs into the limit of 50 solves. A secant that forgets limits
   which its neighbours have overtaken needs 5 to 12 solves.
+- **Two front cells that end and wake each other store heat without end.**
+  Beside a jump of the wall temperature (the start of a cold pipe) one cell
+  ended its freezing, its neighbour its melting, and each took the other up
+  again in the same call. Nothing bounded their liquid fractions then: they
+  went to −197 and +142 while the heat balance closed. A cell that ends once
+  in a call goes on by the enthalpy method, which bounds it. Look at the
+  extremes of every field, not at the balance alone.
 - **What a step reads before it is refreshed belongs to the restart.** The
   body force of buoyancy is refreshed after the energy equation, so the
   first momentum solve of a continued run read the force of the start

@@ -571,7 +571,10 @@ impl Melt {
             let heat = cp[j] / m.latent;
             if self.changing[j] {
                 let x = f + slope * (t[j] - ts);
-                if sharp {
+                // (a cell that ended its change in this call and took it up
+                // again goes on as in the enthalpy method: two neighbours
+                // that end and wake each other would store heat without end)
+                if sharp && !self.ended[j] {
                     // what the cell held at the start of the step, in units
                     // of the latent heat: beyond it, it gained or lost heat
                     let held = self.old[0][j] + heat * (t_old[j] - m.solidus);
@@ -581,9 +584,6 @@ impl Melt {
                     self.before[r] = t[j];
                     self.f[j] = x;
                     let place = self.front.as_deref().map_or(x, |f| f.place(j));
-                    if self.ended[j] {
-                        continue;
-                    }
                     if x <= 0.0 && x <= held && place <= 0.0 {
                         done.push((j, 0.0));
                     } else if x >= 1.0 && x >= held && place >= 1.0 {
