@@ -704,6 +704,7 @@ switch = 'type = "periodic"'
 evidence = [
   { kind = "exact", case = "poiseuille_periodic", what = "periodic Poiseuille flow, second order", doc = "docs/verification/stage6.md#periodic-boundaries-part-6p" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/periodic.rs::periodic_poiseuille_equals_the_open_channel", what = "equals the open channel" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/periodic.rs::a_ribbed_module_is_driven_by_its_mass_flow", what = "a module with a rib across the flow: the pressure gradient found by the mass-flow drive gives that mass flow back to 10⁻⁵" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/periodic.rs::periodic_restart_continues_bit_identically", what = "restart continues bitwise" },
 ]
 
@@ -1421,6 +1422,20 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/cht_periodic.rs::periodic_energy_conditions_are_checked", what = "THM010 and THM003 for misplaced or incomplete heat-flux pairs and for a fixed-temperature wall in a heat-flux part" },
 ]
 gaps = ["steady only (ENE006 in a time loop)", "the solids carry T across plain pairs, without the trend of the fluids (exact only for a small trend against the temperature differences of the module)", "no fixed-temperature or convection walls in a heat-flux part (THM010): that needs the wall-temperature mode (D109 (2)), not built for the energy equation", "laminar cases only, no turbulent or 3D-flow reference case (a finned or ribbed module against a correlation)", "radiation across gaps: feature cht.radiation (R1b)"]
+
+[[feature]]
+id = "cht.finned-tube-gap"
+area = "Conjugate heat transfer"
+title = "Finned tubes in a heated gap: a periodic unit and a finite row, laminar and k-ω SST, resolved in time"
+switch = "examples/studies/finned_tube_gap.py"
+model = true
+evidence = [
+  { kind = "consistency", case = "finned_tube_gap", what = "the steady start: the mass flow held, the heat the plate gives down equals the heat of the coolant within 2 % (tools/check/finned_tube_gap.py)", doc = "docs/gallery/energy.md#finned-tube-gap" },
+  { kind = "consistency", case = "finned_tube_gap_unsteady", what = "the heat balance closes in every step to 1e-5, without and with radiation (tools/check/finned_tube_gap.py)" },
+  { kind = "consistency", case = "finned_tube_gap_laminar", what = "the heat balance closes in every step to 1e-5 (tools/check/finned_tube_gap.py)" },
+  { kind = "consistency", case = "finned_tube_gap_row", what = "a row of four units with inlet and outlet against the periodic unit", doc = "docs/gallery/energy.md#finned-tube-gap" },
+]
+gaps = ["no comparison with a measured finned tube in a gap", "two-dimensional wakes, no buoyancy"]
 
 [[feature]]
 id = "cht.radiation"
