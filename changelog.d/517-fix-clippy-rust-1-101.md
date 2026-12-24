@@ -1,0 +1,1 @@
+- **Rust 1.101.** The sources pass the clippy of the new stable release again; no result changes.
