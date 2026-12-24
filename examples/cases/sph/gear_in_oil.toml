@@ -22,7 +22,7 @@ max_speed = 13.0            # one and a half times the speed of the tips
 [fluid]
 density = 885.0
 viscosity = 0.039825
-tension = 2000.0            # at more the oil lets go (Pa)
+tension = 9.0e4             # the pressure of the air: at more it cavitates (Pa)
 
 [[fill]]
 shape = "box"

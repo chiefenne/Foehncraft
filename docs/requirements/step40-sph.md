@@ -180,13 +180,16 @@ acceleration and one for the density rate in each step.
   fit; at Re = 10⁵ 0.0067 against 0.0089 to 0.0102. So the torque is about a
   quarter low and closes in slowly.
 - A gear that jumps to its speed tears the oil within 3 ms; hence `ramp`.
-- Between the teeth single particles came under tensions of up to 125 kPa
-  that no oil bears. The difference form of the pressure then drives such a
-  particle along the wall, away from its neighbours, which lowers its density
-  further: it left with 40 to 60 m/s, at 1 m/s of the teeth. `[fluid]
-  tension` stops the pressure at the largest tension the liquid bears, as
-  cavitation does; with 2 kPa the fastest drop has 4 m/s, with a few
-  exceptions, and the torque is the same.
+- Single particles between the teeth became faster than the speed of sound of
+  the run. The kernel reaches through a tooth: there the particles on its far
+  side belong to a surface that looks away, and with their normal the
+  damping and the friction of the wall law pushed where they should brake.
+  They now act along the normal on the side of the liquid. No drop is much
+  faster than the teeth since then.
+- `[fluid] tension` is the largest tension the liquid bears. Real oil holds
+  until its pressure falls by that of the air. With 2 kPa the oil let go of
+  the teeth and the gear turned in an empty groove, with a quarter of the
+  torque of the fit; with 90 kPa it stays.
 - The start pressure counted the depth from the highest particle of all
   fills. A drop above a pool put 3.8 kPa on it at the start; each body of
   liquid now has its own level.

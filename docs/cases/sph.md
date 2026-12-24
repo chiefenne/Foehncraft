@@ -38,7 +38,7 @@ All values in SI units; in 2D loads are per metre of depth.
 | `[sph] gravity` | m/s² |
 | `[fluid] density`, `viscosity` | kg/m³, Pa s |
 | `[fluid] pressure` | start pressure of a container that is full (Pa, default 0), high enough that the pressure falls nowhere below 0 |
-| `[fluid] tension` | largest tension the liquid bears (Pa); at more it cavitates and the pressure stays there. Default: any tension. Give it where fast walls tear the liquid (gears: 2000) |
+| `[fluid] tension` | largest tension the liquid bears (Pa); at more it cavitates and the pressure stays there. Default: any tension. Give the pressure of the air, less that of the vapour (9e4), where fast walls tear the liquid; a small value lets the liquid part from a wall as if air came in there |
 | `[[fill]]` | a `shape` full of liquid, less the walls, with a start `velocity` and `omega` (rad/s) about `pivot`, a solid rotation |
 | `[[wall]]` | `name`, a `shape`, `solid = "inside"` (a body, default) or `"outside"` (a container), `velocity`, `omega` (rad/s) about `pivot`, `ramp`: time to come up to its speed evenly (s, default 0: at once) |
 | `[[refine]]` | fine particles: at a `wall` (its name; the zone moves with it) or in a `shape`, with their `spacing` (at least 1/8 of `[sph] spacing`) up to `distance` (m, default 0) from it. The start is always `packed` |

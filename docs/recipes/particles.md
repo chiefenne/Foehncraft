@@ -169,7 +169,7 @@ turbulence = "sigma"
 [fluid]
 density = 885.0
 viscosity = 0.0398
-tension = 2000.0          # Pa; at more the oil lets go between the teeth
+tension = 9.0e4           # Pa; at more the oil cavitates
 
 [[wall]]
 name = "gear"
@@ -186,8 +186,8 @@ distance = 0.001
 ```
 
 1. Give the wall a `ramp` of about half a turn: a gear that jumps to its
-   speed tears the oil. Give the oil a `tension` too, else single drops
-   shoot out from between the teeth.
+   speed tears the oil. The `tension` is the pressure of the
+   air: a smaller one lets the oil part from the teeth.
 2. The finest particles must fit between two teeth, at least three across.
 3. The torque is `gear_tz` in `sph.csv`, the mean since the row before. Leave
    out the first turn and take the mean of whole turns.
