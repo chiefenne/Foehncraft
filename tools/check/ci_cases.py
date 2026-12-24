@@ -184,6 +184,8 @@ FLOW = {
         "les_taylor_green_rk3",
         # thermal mixing in a T-junction (step 37, LES8): its mesh is made by Gmsh, not run in CI
         "les_tjunction_thermal_mixing",
+        # the measured printed heat sinks (step 30, V1): their meshes are made by Gmsh, not run in CI
+        "cht_printed_heat_sink_pins", "cht_printed_heat_sink_optimised",
         # the channel LES at Re_tau 180 (step 37, LES2): its first 10 of 150 time units
         "les_channel_re180",
         # the channel at Re_tau 1000 with IDDES on SST (step 37, LES3): its first 10 of 160 time units
@@ -315,6 +317,8 @@ NEEDS_SLOW_TABLE = {
 # the named check script: in a set, so that --check sees them, not run in CI.
 NEEDS_MESH = {
     F + "les_tjunction_thermal_mixing.toml": "tools/check/les_tjunction.py",
+    F + "cht_printed_heat_sink_pins.toml": "tools/check/printed_heat_sink.py",
+    F + "cht_printed_heat_sink_optimised.toml": "tools/check/printed_heat_sink.py",
 }
 
 # Files named *_injectors.toml are included by a case (D246), not run.
