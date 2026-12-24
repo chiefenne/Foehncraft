@@ -675,6 +675,45 @@ pub fn rotors(v: &crate::rotor::Values) -> Frame {
     f
 }
 
+/// The exits of an injector's holes (step 36, CV4).
+pub fn nozzles(v: &[foehncraft_particles::nozzle::NozzleRecord]) -> Frame {
+    let mut f = Frame::new("Nozzle exits").summary();
+    for (i, r) in v.iter().enumerate() {
+        if i > 0 {
+            f.push_rule();
+        }
+        f.push_text(format!(
+            "Nozzle {}  (exit diameter {} m, {} samples)",
+            r.name,
+            sci3(r.hole_diameter),
+            r.samples
+        ));
+        f.push_kv(
+            "  Pressure upstream, downstream",
+            format!(
+                "{}, {} Pa",
+                sci3(r.upstream_pressure),
+                sci3(r.downstream_pressure)
+            ),
+        );
+        f.push_kv("  Mass flow", format!("{} kg/s", sci3(r.mass_flow)));
+        f.push_kv("  Momentum flux", format!("{} N", sci3(r.momentum_flux)));
+        f.push_kv("  Exit velocity", format!("{:.2} m/s", r.exit_velocity));
+        f.push_kv(
+            "  C_d, C_v, C_a",
+            format!(
+                "{:.4}, {:.4}, {:.4}",
+                r.discharge_coefficient, r.velocity_coefficient, r.area_contraction
+            ),
+        );
+        f.push_kv("  Vapour at the exit", format!("{:.4}", r.vapour_fraction));
+        if let Some(k) = r.cavitation_number {
+            f.push_kv("  Cavitation number K", format!("{k:.4}"));
+        }
+    }
+    f
+}
+
 /// The phase-change interfaces at the end of a run (heat pipes, D401).
 pub fn phase_change(v: &[crate::phase::Summary]) -> Frame {
     let mut f = Frame::new("Phase-change interfaces").summary();

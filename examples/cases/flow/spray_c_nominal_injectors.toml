@@ -1,0 +1,20 @@
+# The hole of spray_c_handover.toml without a nozzle run: the nominal
+# diameter of 200 µm, the measured mass flow of 10.1 g/s (Payri et al. 2016,
+# Fuel 180, 357-366), no contraction, and the turbulence estimate of Huh and
+# Gosman (1991) from the length of the hole and C_d = 0.65.
+
+[liquid]
+library = "n-dodecane"
+temperature = 343.15
+
+[[injector]]
+name = "hole"
+position = [0.0005, 1e-5, 1e-5]
+direction = [1.0, 0.0, 0.0]
+half_angle = 8.0
+flow_share = 0.25
+hole_diameter = 2.0e-4
+hole_length = 1.0e-3
+discharge_coefficient = 0.65
+rate = [[0.0, 0.0], [5e-5, 1.01e-2], [1.45e-3, 1.01e-2], [1.5e-3, 0.0]]
+parcels_per_second = 1e6

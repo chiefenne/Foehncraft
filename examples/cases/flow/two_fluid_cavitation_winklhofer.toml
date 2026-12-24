@@ -1,0 +1,153 @@
+# Cavitation in a throttle at injector pressure (step 36, stage CV4, check
+# V10): the plane channel "U" of E. Winklhofer, E. Kull, E. Kelz and A.
+# Morozov (2001), "Comprehensive hydraulic and flow field documentation in
+# model throttle experiments under cavitation conditions", ILASS-Europe,
+# Zurich. Diesel at 300 K from 100 bar through a hole 1 mm long, 301 µm high
+# at the inlet, 284 µm at the exit, 300 µm deep, inlet edges rounded with
+# 20 µm. As the outlet pressure falls the mass flow rises until vapour
+# fills the wall layer down to the exit at a pressure drop of about 70 bar;
+# from there on it stays (choked flow).
+#
+#   python3 examples/meshes/injector_nozzle.py examples/meshes/winklhofer_throttle.su2 --preset winklhofer
+#   foehn flow examples/cases/flow/two_fluid_cavitation_winklhofer.toml --out OUT
+#   python3 examples/studies/injector_nozzles/compare.py throttle OUT
+#
+# Other pressure drops: --set constants.back_pressure=40e5 (a drop of 60 bar).
+#
+# [[output.nozzle]] writes the flow coefficients at the exit into
+# `nozzle.json`, the hand-over file for the injector of a spray (D475).
+#
+# Set-up: the upper half (a symmetry plane), one layer of cells over the
+# depth (no side walls), k-ω SST. Diesel: 840 kg/m³ and 2.5 mPa s; its
+# vapour pressure is far below every pressure drop, so the saturation line
+# of n-heptane stands in for it. Nuclei of 1 µm, 1.5e14 per m³ (a common
+# choice for injector flows), bubbles up to 10 µm; where the vapour is
+# continuous the liquid is drops of 1 µm, which keeps the two moving
+# together (with 5 µm the flow was the same, but at 80 bar the thin vapour
+# raced through the end of the sheet and the run broke at 134 µs).
+#
+# Course of the run, as in the experiment: the liquid starts from rest at a
+# drop of 45 bar, where nothing cavitates, and the vortex of the start has
+# left the chamber after 60 µs; from 70 to 85 µs the outlet pressure falls
+# to `back_pressure`; the means are those from 130 µs on. With the full drop
+# from the first step the vortex of the start cavitates in the chamber and
+# holds the pressure at the exit 10 bar too low.
+case_format = "0.7"
+
+[constants]
+back_pressure = 30.0e5            # Pa, the end value of the outlet pressure
+
+[mesh]
+file = "../../meshes/winklhofer_throttle.su2"
+thickness = 3.0e-4                # the depth of the channel: 300 µm
+
+[fluid]
+density = 840.0
+viscosity = 2.5e-3
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+pressure = 55.0e5
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[two_fluid]
+surface_tension = 0.026
+lift = "none"
+wall_lubrication = "none"
+initial = 0.0
+
+[two_fluid.blending]
+liquid_diameter = 1.0e-6
+
+[two_fluid.gas]
+name = "vapour"
+density = 0.27
+viscosity = 6.0e-6
+diameter = 1.0e-5
+
+[two_fluid.inflow.inlet]
+alpha = 0.0
+
+[two_fluid.energy]
+liquid_specific_heat = 2050.0
+liquid_conductivity = 0.13
+initial_temperature = 300.0
+inflow_temperature = { inlet = 300.0 }
+
+[two_fluid.energy.phase.vapour]
+specific_heat = 1660.0
+conductivity = 0.012
+density = "saturated"
+
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = { liquid = "n-heptane" }
+nuclei_density = 1.5e14
+nucleus_diameter = 1.0e-6
+maximum_diameter = 1.0e-5
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 100.0e5
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+[tables.opening]                  # 3 s² − 2 s³ with s = (t − 70 µs)/(15 µs)
+x = [0.0, 70e-6, 71.875e-6, 73.75e-6, 75.625e-6, 77.5e-6, 79.375e-6, 81.25e-6, 83.125e-6, 85e-6]
+y = [0.0, 0.000000, 0.042969, 0.156250, 0.316406, 0.500000, 0.683594, 0.843750, 0.957031, 1.000000]
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = "55.0e5 + (back_pressure - 55.0e5) * opening(t)"
+[boundary.sac]
+type = "wall"
+[boundary.hole]
+type = "wall"
+[boundary.chamber]
+type = "wall"
+[boundary.axis]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-4
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 2.5e-8
+end_time = 150.0e-6
+
+[[schedule]]                      # the fall of the pressure and the vapour
+at_time = 70.0e-6
+set = { time.time_step = 2.0e-8, solver.momentum.relaxation = 0.85 }
+[[schedule]]                      # the vapour sheet: 3 outer iterations a step instead of 9
+at_time = 85.0e-6
+set = { time.time_step = 1.0e-8 }
+
+[output]
+fields_every = 1000
+monitor_every = 10
+
+[[output.probes]]
+name = "throat"
+point = [2.0e-4, 1.0e-4, 1.5e-4]
+
+[[output.nozzle]]
+name = "throttle"
+exit = { point = [1.0e-3, 0.0, 0.0], normal = [1.0, 0.0, 0.0] }
+inlet = "inlet"
+outlet = "outlet"
+flow_share = 0.5
+from = 130.0e-6
+
+[verification]
+require_convergence = false
