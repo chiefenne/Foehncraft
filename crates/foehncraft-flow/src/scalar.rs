@@ -1652,6 +1652,15 @@ impl SpraySpecies {
     }
 }
 
+/// What a solid that melts does to the flow (step 41, C2 and C4).
+pub(crate) struct MeltDrag {
+    /// The drag per volume and velocity in every cell (kg/(m³ s)).
+    pub drag: Vec<f64>,
+    /// With a sharp front: the factor on the friction of every interior
+    /// face.
+    pub friction: Option<Vec<f64>>,
+}
+
 impl Scalars {
     /// The scalars of a case on the device `dev` of a flow with the
     /// discretisation `disc`.
@@ -2907,11 +2916,15 @@ impl Scalars {
             {
                 repeated = pass > 0;
                 let t = dev.download(phi_t)?;
+                let t_old = match (ml.wants_front(), f.old) {
+                    (true, Some((o1, _, _))) => dev.download(o1)?,
+                    _ => Vec::new(),
+                };
                 let (mats, mat_cell) = (&e.mats, &e.mat_cell);
                 let model = |c: usize| mats[mat_cell[c] as usize].melting.as_ref();
                 let ni = e.neighbour.len();
                 let faces = (&e.owner[..ni], &e.neighbour[..]);
-                if ml.update(&t, &e.cp_cell, &model, faces, pass) {
+                if ml.update(&t, &t_old, &e.cp_cell, &model, faces, pass) {
                     queue.push_front(idx);
                     pass += 1;
                 } else {
@@ -3195,24 +3208,47 @@ impl Scalars {
     /// The drag of the solid on the melt per volume and velocity in every
     /// cell (kg/(m³ s), step 41, stage C2; [`crate::melting`]): None when no
     /// fluid of the case melts.
-    pub(crate) fn melt_drag(&self) -> Option<Vec<f64>> {
-        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
-        let ml = e.melt.as_deref()?;
+    pub(crate) fn melt_drag(&mut self, dev: &mut dyn FlowDevice) -> Result<Option<MeltDrag>> {
+        let Some((phi, e)) = self
+            .fields
+            .iter_mut()
+            .find_map(|f| f.energy.as_deref_mut().map(|e| (f.phi, e)))
+        else {
+            return Ok(None);
+        };
+        let Some(ml) = e.melt.as_deref_mut() else {
+            return Ok(None);
+        };
         if !e.mats.iter().any(|m| m.fluid && m.melting.is_some()) {
-            return None;
+            return Ok(None);
         }
-        Some(
+        let (mats, mat_cell) = (&e.mats, &e.mat_cell);
+        // the cell that holds a sharp front is at rest, and the melt beside
+        // it feels the front at its true distance
+        let front = if ml.wants_front() {
+            let t = dev.download(phi)?;
+            ml.friction(&t, &|c| mats[mat_cell[c] as usize].melting.as_ref())
+                .map(|(x, holds)| (x.to_vec(), holds))
+        } else {
+            None
+        };
+        let holds = |c: usize| front.as_ref().is_some_and(|(_, h)| h[c]);
+        let drag =
             ml.f.iter()
-                .zip(&e.mat_cell)
-                .map(|(&f, &m)| {
-                    let m = &e.mats[m as usize];
+                .zip(mat_cell)
+                .enumerate()
+                .map(|(c, (&f, &m))| {
+                    let m = &mats[m as usize];
                     match &m.melting {
-                        Some(x) if m.fluid => x.resistance(f),
+                        Some(x) if m.fluid => x.resistance(if holds(c) { 0.0 } else { f }),
                         _ => 0.0,
                     }
                 })
-                .collect(),
-        )
+                .collect();
+        Ok(Some(MeltDrag {
+            drag,
+            friction: front.map(|(x, _)| x),
+        }))
     }
 
     /// The solid and the liquid of every region that melts (step 41).
@@ -6363,13 +6399,17 @@ impl Scalars {
                     }
                 }
             }
-            Box::new(crate::melting::Melt::new(
+            let mut melt = crate::melting::Melt::new(
                 sec.melting.clone().unwrap_or_default(),
                 &phi0,
                 &|c| mats[mat_cell[c] as usize].melting.as_ref(),
                 &|c| f64::from(u8::from(mats[mat_cell[c] as usize].fluid)),
                 shape,
-            ))
+            );
+            if melt.wants_front() {
+                melt.set_front(crate::melting_front::Geometry::new(disc, &mat_cell));
+            }
+            Box::new(melt)
         });
         let su = if source.is_some()
             || sec.viscous_heating
@@ -7025,6 +7065,35 @@ fn refresh_energy(
         };
     }
     let dep = e.dependent;
+    // the sharp front of a pure substance: its factors on the conductances
+    let near = match e.melt.as_deref_mut() {
+        Some(ml) => {
+            let (mats, mat_cell) = (&e.mats, &e.mat_cell);
+            let of = |c: usize| &mats[mat_cell[c] as usize];
+            ml.conductance(
+                &tv,
+                &tf,
+                &|c| of(c).melting.as_ref(),
+                &|c, f| of(c).k_at(if dep { tv[c] } else { of(c).t_ref }, f),
+                &|f| {
+                    let Some(&n) = e.neighbour.get(f) else {
+                        return tf[f];
+                    };
+                    // the two half cells in series
+                    let (o, n, w) = (e.owner[f] as usize, n as usize, e.weight[f]);
+                    let k = |c: usize| {
+                        let t = if dep { tv[c] } else { of(c).t_ref };
+                        of(c).k_at(t, if of(c).fluid { 1.0 } else { 0.0 })
+                    };
+                    let (gp, gn) = (k(o) / (1.0 - w), k(n) / w);
+                    (gp * tv[o] + gn * tv[n]) / (gp + gn)
+                },
+                melt_first,
+            )
+            .map(<[_]>::to_vec)
+        }
+        None => None,
+    };
     // the material of a cell; a halo cell (on ranks, one material only, see
     // `add_energy`) has the fluid's
     let mc = |c: usize| e.mat_cell.get(c).copied().unwrap_or(0);
@@ -7036,7 +7105,7 @@ fn refresh_energy(
     };
     // c_p and k of a cell; a melting material has those of its phases
     let liquid = e.melt.as_deref().map(|ml| &ml.f);
-    let frac = |c: usize| liquid.map_or(1.0, |f| f[c]);
+    let frac = |c: usize| liquid.map_or(1.0, |f| f[c].clamp(0.0, 1.0));
     let cell_cp = |c: usize| {
         let m = &mats[mc(c) as usize];
         m.cp_at(if dep { tv[c] } else { m.t_ref }, frac(c))
@@ -7118,13 +7187,14 @@ fn refresh_energy(
             if mo.melting.is_some() || mn.melting.is_some() {
                 // a melting side: the mean between its cell and the
                 // interface, whose temperature the two halves give
-                let (gp, gn) = (kp / (1.0 - w), kn / w);
+                let [xp, xn] = near.as_ref().map_or([1.0; 2], |x| x[f]);
+                let (gp, gn) = (kp * xp / (1.0 - w), kn * xn / w);
                 let ti = (gp * tv[o] + gn * tv[n]) / (gp + gn);
                 if mo.melting.is_some() {
-                    kp = mean_k(o, ti);
+                    kp = mean_k(o, ti) * xp;
                 }
                 if mn.melting.is_some() {
-                    kn = mean_k(n, ti);
+                    kn = mean_k(n, ti) * xn;
                 }
             }
             let rc = spec.map_or(0.0, |i| cd.specs[i].at(tt(mo, 0.5 * (tv[o] + tv[n]))));
@@ -7191,6 +7261,13 @@ fn refresh_energy(
     }
     if let Some(cd) = e.cond.as_mut() {
         cd.cross = cross;
+    }
+    if let Some(x) = &near {
+        for (f, k) in k_face.iter_mut().enumerate() {
+            if f >= ni || mc(e.neighbour[f] as usize) == mc(e.owner[f] as usize) {
+                *k *= x[f][0];
+            }
+        }
     }
     e.iface_g = iface_g;
     e.cp_face = cp_face;

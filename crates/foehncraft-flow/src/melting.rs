@@ -67,6 +67,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::diag::{self, Diagnostic};
 use crate::materials::{Curve, Property, RegionKind};
+use crate::melting_front::{Front, Geometry};
 
 /// The name of the liquid fraction in the outputs and the restart file.
 pub const FIELD: &str = "liquid_fraction";
@@ -146,6 +147,20 @@ impl SolidPhase {
     }
 }
 
+/// How the front of a pure substance is found (`front` of `[energy.melting]`).
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum FrontMethod {
+    /// The enthalpy method: the cell that changes conducts from its centre.
+    #[default]
+    Enthalpy,
+    /// The front as a plane inside the cell that changes
+    /// ([`crate::melting_front`]; stage C4).
+    Sharp,
+}
+
 /// `[energy.melting]`: how the liquid fraction is solved.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -159,6 +174,10 @@ pub struct MeltingSettings {
     /// the melting temperature of a pure substance, where the temperature
     /// alone does not say it (default 1: liquid).
     pub initial_liquid_fraction: f64,
+    /// `enthalpy` (the default) or `sharp`: the front of pure substances as
+    /// a plane inside the cell that changes, for the heat and the friction
+    /// beside it; about second order in the cell size.
+    pub front: FrontMethod,
 }
 
 impl Default for MeltingSettings {
@@ -167,6 +186,7 @@ impl Default for MeltingSettings {
             iterations: 50,
             tolerance: 1e-8,
             initial_liquid_fraction: 1.0,
+            front: FrontMethod::default(),
         }
     }
 }
@@ -240,6 +260,7 @@ impl Model {
     /// C (1 − f)²/(f³ + ε) (kg/(m³ s); Voller & Prakash 1987, the form of
     /// Kozeny and Carman): nothing in the liquid, C/ε in the solid.
     pub fn resistance(&self, f: f64) -> f64 {
+        let f = f.clamp(0.0, 1.0);
         self.drag * (1.0 - f) * (1.0 - f) / (f * f * f + DRAG_EPS)
     }
 
@@ -325,6 +346,13 @@ pub struct Melt {
     past: Vec<f64>,
     /// The temperatures of the last pass, per row.
     before: Vec<f64>,
+    /// The cells that ended their change in this call (sharp front): each
+    /// does so once. As a front cell and as a cell of one phase it conducts
+    /// over different distances, so that neither may fit; the front cell
+    /// with f beyond 0..1 holds its heat and is the state that remains.
+    ended: Vec<bool>,
+    /// The sharp front of the pure substances (`front = "sharp"`).
+    front: Option<Box<Front>>,
     /// Energy solves of the last call, and the last change of f.
     pub passes: usize,
     /// The largest change of f in the last pass.
@@ -385,16 +413,106 @@ impl Melt {
             changing: vec![false; t.len()],
             past: vec![0.0; t.len()],
             before: Vec::new(),
+            ended: vec![false; t.len()],
+            front: None,
             passes: 0,
             change: 0.0,
             unconverged: 0,
         }
     }
 
+    /// Whether the case wants the sharp front.
+    pub fn wants_front(&self) -> bool {
+        self.settings.front == FrontMethod::Sharp
+    }
+
+    /// The sharp front with the geometry it needs.
+    pub fn set_front(&mut self, geo: Geometry) {
+        self.front = Some(Box::new(Front::new(geo, &self.f)));
+    }
+
+    /// The factors of the sharp front on the conductance of the faces, seen
+    /// from the owner and the neighbour, at the temperatures `t` of the
+    /// cells and `tf` of the faces; `k` is the conductivity of a cell in a
+    /// phase, `face` the temperature of a boundary face or of a face
+    /// between two materials; `first` in the first solve of a call.
+    pub fn conductance<'a>(
+        &mut self,
+        t: &[f64],
+        tf: &[f64],
+        model: &(dyn Fn(usize) -> Option<&'a Model> + Sync),
+        k: &dyn Fn(usize, f64) -> f64,
+        face: &dyn Fn(usize) -> f64,
+        first: bool,
+    ) -> Option<&[[f64; 2]]> {
+        let front = self.front.as_deref_mut()?;
+        if first {
+            for (a, &f) in self.changing.iter_mut().zip(&self.f) {
+                *a = f != 0.0 && f != 1.0;
+            }
+            front.restart(&self.f);
+            self.ended.fill(false);
+            // a solid beside a liquid without a front between them (the
+            // start of a run): the front starts in the cell that the
+            // stronger heat flow changes
+            let (owner, neighbour, split) = front.pairs();
+            let mut on = Vec::new();
+            for (f, (&o, &n)) in owner.iter().zip(neighbour).enumerate() {
+                let (o, n) = (o as usize, n as usize);
+                if split[f] || self.changing[o] || self.changing[n] || self.f[o] == self.f[n] {
+                    continue;
+                }
+                let Some(m) = model(o) else { continue };
+                let (s, l) = if self.f[o] == 0.0 { (o, n) } else { (n, o) };
+                let melts = k(l, 1.0) * (t[l] - m.solidus) > k(s, 0.0) * (m.solidus - t[s]);
+                on.push(if melts { s } else { l });
+            }
+            // a wall or another material beyond T_m beside a cell of one
+            // phase: the front starts at that face, not when the centre of
+            // the cell has passed T_m
+            for (f, &split) in split.iter().enumerate() {
+                if !split {
+                    continue;
+                }
+                for c in [Some(&owner[f]), neighbour.get(f)].into_iter().flatten() {
+                    let c = *c as usize;
+                    let Some(m) = model(c) else { continue };
+                    let d = face(f) - m.solidus;
+                    if !self.changing[c]
+                        && (self.f[c] == 1.0 && d < 0.0 || self.f[c] == 0.0 && d > 0.0)
+                    {
+                        on.push(c);
+                    }
+                }
+            }
+            for c in on {
+                self.changing[c] = true;
+            }
+        }
+        let melting = |c: usize| model(c).map(|m| m.solidus);
+        front.update(t, tf, &self.changing, &melting);
+        Some(&front.factor)
+    }
+
+    /// The factor of the sharp front on the friction of every interior face
+    /// and whether each cell holds the front, from the state alone.
+    pub fn friction<'a>(
+        &mut self,
+        t: &[f64],
+        model: &(dyn Fn(usize) -> Option<&'a Model> + Sync),
+    ) -> Option<(&[f64], Vec<bool>)> {
+        let front = self.front.as_deref_mut()?;
+        let holds: Vec<bool> = self.f.iter().map(|&f| f != 0.0 && f != 1.0).collect();
+        front.restart(&self.f);
+        let melting = |c: usize| model(c).map(|m| m.solidus);
+        front.update(t, &[], &holds, &melting);
+        Some((&front.friction, holds))
+    }
+
     /// The latent rows at the current f; `first` in the first solve of a
     /// call.
     pub fn refresh(&mut self, i: &RowInput<'_>, first: bool) {
-        if first {
+        if first && self.front.is_none() {
             for (a, &f) in self.changing.iter_mut().zip(&self.f) {
                 *a = f > 0.0 && f < 1.0;
             }
@@ -427,10 +545,12 @@ impl Melt {
 
     /// Takes the solved temperatures `t`: the new f, and the cells that start
     /// or end their change; true when the energy equation has to be solved
-    /// again. `faces` are the two cells of every interior face.
+    /// again. `t_old` are those at the start of the step (read by the sharp
+    /// front only), `faces` the two cells of every interior face.
     pub fn update<'a>(
         &mut self,
         t: &[f64],
+        t_old: &[f64],
         cp: &[f64],
         model: &dyn Fn(usize) -> Option<&'a Model>,
         faces: (&[u32], &[u32]),
@@ -442,12 +562,35 @@ impl Melt {
             self.before = vec![f64::NAN; self.rows.len()];
         }
         self.past.fill(0.0);
+        let sharp = self.front.is_some();
+        // the cells of the sharp front that end their change, and their f
+        let mut done: Vec<(usize, f64)> = Vec::new();
         for (r, (&(c, _, _), &[f, ts, slope])) in self.rows.iter().zip(&self.at).enumerate() {
             let j = c as usize;
             let Some(m) = model(j) else { continue };
             let heat = cp[j] / m.latent;
             if self.changing[j] {
                 let x = f + slope * (t[j] - ts);
+                if sharp {
+                    // what the cell held at the start of the step, in units
+                    // of the latent heat: beyond it, it gained or lost heat
+                    let held = self.old[0][j] + heat * (t_old[j] - m.solidus);
+                    change = change.max((x - f).abs());
+                    let moved = heat * (t[j] - self.before[r]).abs();
+                    change = change.max(if first { f64::INFINITY } else { moved });
+                    self.before[r] = t[j];
+                    self.f[j] = x;
+                    let place = self.front.as_deref().map_or(x, |f| f.place(j));
+                    if self.ended[j] {
+                        continue;
+                    }
+                    if x <= 0.0 && x <= held && place <= 0.0 {
+                        done.push((j, 0.0));
+                    } else if x >= 1.0 && x >= held && place >= 1.0 {
+                        done.push((j, 1.0));
+                    }
+                    continue;
+                }
                 self.f[j] = x.clamp(0.0, 1.0);
                 self.past[j] = (x - self.f[j]).abs();
                 change = change.max((x - f).abs());
@@ -484,6 +627,46 @@ impl Melt {
             let j = c as usize;
             if r < self.rows.len() && self.past[j] > 0.0 && !hold.get(j).is_some_and(|h| *h) {
                 self.changing[j] = !self.changing[j];
+            }
+        }
+        if let Some(front) = self.front.as_deref_mut() {
+            for &(j, f) in &done {
+                self.f[j] = f;
+                self.changing[j] = false;
+                self.ended[j] = true;
+                change = f64::INFINITY;
+            }
+            // the front goes on into the neighbours of the other phase
+            if pass < SINGLE && !done.is_empty() {
+                let (owner, neighbour, split) = front.pairs();
+                let mut on = Vec::new();
+                for &(j, f) in &done {
+                    for k in front.faces_of(j) {
+                        if k >= neighbour.len() || split[k] {
+                            continue;
+                        }
+                        let (o, n) = (owner[k] as usize, neighbour[k] as usize);
+                        let other = if o == j { n } else { o };
+                        if !self.changing[other] && self.f[other] == 1.0 - f {
+                            on.push(other);
+                        }
+                    }
+                }
+                for c in on {
+                    self.changing[c] = true;
+                }
+            }
+            // (the heat flow of the step follows the place: ten times tighter)
+            let before = change;
+            let far = front.settle(&self.f, &self.changing);
+            change = change.max(10.0 * far);
+            if std::env::var_os("FC_MELT").is_some() {
+                let n = self.changing.iter().filter(|x| **x).count();
+                eprintln!(
+                    "pass {pass} before {before:.1e} far {far:.1e} n {n} done {} {}",
+                    done.len(),
+                    front.worst(&self.f, &self.changing)
+                );
             }
         }
         self.passes = pass + 1;
@@ -565,12 +748,12 @@ pub struct RegionMelt {
 pub(crate) fn region(name: &str, cells: &[(f64, f64, f64)]) -> RegionMelt {
     let sum = |g: &dyn Fn(&(f64, f64, f64)) -> f64| cells.iter().map(g).exact_sum();
     let volume = sum(&|x| x.1);
-    let liquid = sum(&|x| x.0 * x.1);
+    let liquid = sum(&|x| x.0.clamp(0.0, 1.0) * x.1);
     RegionMelt {
         region: name.to_string(),
         liquid_fraction: if volume > 0.0 { liquid / volume } else { 0.0 },
         liquid_volume: liquid,
-        solid_volume: sum(&|x| (1.0 - x.0) * x.1),
+        solid_volume: sum(&|x| (1.0 - x.0.clamp(0.0, 1.0)) * x.1),
         latent_heat: sum(&|x| x.0 * x.1 * x.2),
     }
 }
@@ -615,6 +798,24 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             MELTING,
             "[energy.melting] without a material that melts: give the material of [fluid] or of a \
              region a [materials.<name>.melting] table"
+        );
+    }
+    if given.is_some_and(|s| s.front == FrontMethod::Sharp) {
+        let names = std::iter::once(&case.fluid.material)
+            .chain(case.regions.values().map(|r| &r.material))
+            .flatten();
+        let range = names.into_iter().find(|n| {
+            crate::materials::lookup(n, &case.materials)
+                .ok()
+                .and_then(|m| m.melting.as_ref().map(|m| m.temperature.is_none()))
+                .unwrap_or(false)
+        });
+        crate::need!(
+            range.is_none(),
+            MELTING,
+            "[energy.melting] front = \"sharp\" is for pure substances; `{}` melts between a \
+             solidus and a liquidus and has no front: use front = \"enthalpy\"",
+            range.map_or("", |n| n.as_str())
         );
     }
     // a material that melts in a run without an energy equation is a fluid
