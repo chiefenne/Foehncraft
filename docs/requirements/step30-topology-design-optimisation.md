@@ -298,7 +298,10 @@ al., Energy 319 (2025) 135027 (page); Tian et al., Appl. Therm. Eng. 194
 (2021) 117104 (page); Li et al., Int. Commun. Heat Mass Transf. 83 (2017) 55
 (page); Lin et al., J. Heat Transfer 142 (2020) 114503 (page); Ikonen,
 Marck, Sóbester & Keane, SMO (2018) (page); Wu, Chen & Sun, Sci. China E 49
-(2006) 332 (page); Park et al., engrXiv preprint 4142 (2025) (page);
+(2006) 332 (page); Park et al., Additive-manufactured topology-optimized
+heat sinks for enhancing thermoelectric generator conversion efficiency,
+engrXiv preprint 4142 (2025), CC BY 4.0 (page and text through a fetch);
+Shi et al., Micromachines 16 (2025) 1213 (page);
 Blommaert et al., arXiv 2504.03436 (abstract); Chen, Kumar, Kametani &
 Hasegawa, arXiv 2309.06016 (abstract); Anand (2025) (page); Li et al., IJHMT
 144 (2019) 118638 (title only). Named from memory, to be read when their
@@ -381,15 +384,25 @@ no open geometry files were found for any of them.
 | Source | Part | Reported |
 |---|---|---|
 | Ozguc et al. 2025 | printed liquid cold plate with a pin-fin field (family 7), eight heat sources | prediction against measurement: 5.5 % in pressure drop, 9.7 % in thermal resistance (mean absolute) |
-| Park et al. 2025 | printed air-cooled sink for a thermoelectric generator | thermal resistance against rectangular fins |
+| Park et al. 2025 | printed air-cooled sink of 20 × 20 mm for a thermoelectric generator; a 2D layout extruded to 7 mm | thermal resistance 33.5 % below a sink with six straight fins at a pressure drop of 12 Pa; charts from 6 to 30 Pa |
+| Shi et al. 2025 | eight machined liquid-cooled sinks, two of them topology optimised | temperatures and pressure drop, in charts |
 | Li et al. 2019 | liquid-cooled sink, several objectives | experiment and simulation |
 | Lazarov et al. 2018 | natural-convection coolers | a table only |
 
-Decided (D532): one of these parts is rebuilt from the dimensions in its
-paper and run on exact walls against the **measured** pressure drop and
-thermal resistance (stage V1). The first step is to check that the paper
-gives the geometry completely; the model results of the paper are not
-reference values (D201).
+Decided (D532): one of these parts is rebuilt and run on exact walls
+against the **measurements** (stage V1); the model results of a paper are
+not reference values (D201). The check of 2026-12-24 found that none of the
+papers gives its optimised geometry in numbers or files, and none gives its
+measured values in tables: the cold plate of Ozguc et al. has the best
+experiment, with stated uncertainties, but its pin-diameter field is a
+colour map. The maintainer chose the air-cooled sink of Park et al., whose
+preprint is under CC BY 4.0: its 2D layout is traced from the figure and
+extruded, and the straight-fin reference is built from its dimensions. The
+target is the **measured gain** in thermal resistance against the reference,
+33.5 % at 12 Pa, and its trend from 6 to 30 Pa; a gain between two parts in
+the same rig cancels most unknowns of the test. Limits, recorded with the
+case: the layout is as exact as the figure, the measured values are read
+from charts, and the paper states no uncertainty.
 
 ### 13.4 Decisions of the maintainer (2026-12-24)
 
@@ -407,7 +420,7 @@ reference values (D201).
 | 10 | Radiation in the finned-tube case | the baselines run with and without surface radiation; the searches are convective at first; radiation then joins the exact-wall re-check and the ranking, with the emissivity of the fins as a parameter | D529 |
 | 11 | 3D target | cluster scale, 10⁸ cells and more, so the penalised energy and the adjoint are designed for several ranks with GPUs from the start (the maintainer went beyond the proposal of one GPU) | D530 |
 | 12 | Thermal stress, phase change, forecasting | a thermal stress run of every final design with the structure solver; melting and neural forecasting stay outside this plan; no stress limit inside the search | D531 |
-| 13 | Validation beyond section 7 | one measured optimised part rebuilt from its paper (13.3) | D532 |
+| 13 | Validation beyond section 7 | one measured optimised part rebuilt (13.3); after the check of the papers: the air-cooled sink of Park et al. 2025, traced from its figure, with the measured gain against its straight-fin reference as the target | D532 |
 | 14 | Order and first go | the order of [section 15](#15-stage-order-from-2026-12-24); go for this update, the baselines F0 and the rebuild V1; every later stage needs its own go | D533 |
 
 What the decisions add to the general core of section 4:
