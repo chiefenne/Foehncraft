@@ -635,9 +635,28 @@ impl Flow {
         self.relative_flux(self.f.mass_flux)
     }
 
-    /// The relative flux of the face flux `m` (the work field of the frames
-    /// holds it), or `m` itself without frames.
+    /// The relative flux of the face flux `m` (a work field holds it), or
+    /// `m` itself without frames, with the mass that the subgrid flux of the
+    /// volume fraction carries in a large-eddy simulation of two fluids.
     pub(crate) fn relative_flux(&mut self, m: Buf) -> Result<Buf> {
+        let r = self.frame_relative(m)?;
+        match self.subgrid_mass_flux() {
+            Some((j, sum)) => {
+                self.dev.lincomb(sum, 1.0, r, 1.0, j)?;
+                Ok(sum)
+            }
+            None => Ok(r),
+        }
+    }
+
+    /// (ρ₁ − ρ₂) J_f of the subgrid flux of the volume fraction
+    /// (`[les.interface]`) and a scratch, if there is one.
+    pub(crate) fn subgrid_mass_flux(&self) -> Option<(Buf, Buf)> {
+        self.vof.as_deref()?.subgrid.as_ref()?.mass_flux()
+    }
+
+    /// The flux of the face flux `m` relative to the frames.
+    fn frame_relative(&mut self, m: Buf) -> Result<Buf> {
         let Some(fr) = self.frames.as_ref() else {
             // (the grid flux of a deforming mesh, stage MS0)
             return self.grid_relative(m);
