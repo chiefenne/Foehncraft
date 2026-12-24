@@ -3388,7 +3388,7 @@
     "the subgrid surface tension by scale similarity correlates only 0.1 to 0.3 with the exact term in the mixing run and needs a coefficient of 2 to 12: off by default",
     "in the dam break the numerical dissipation (0.52 kJ) is larger than the subgrid one (0.30 kJ), and the water gains 6 to 11 % more kinetic energy than gravity gives in the first 0.15 s, with and without a subgrid model",
     "no dynamic procedure (LM4) or wall model with two fluids; the subgrid flux of the volume fraction not with the energy equation; no run on a GPU yet (the kernels build for CUDA)",
-    "the period of the cavities of the plunging jet is not compared with a published number"
+    "the period of the cavities of the plunging jet is not compared with a published number: the run of 0.6 s is too short for one"
    ],
    "range": {}
   },

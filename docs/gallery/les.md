@@ -1248,7 +1248,27 @@ experiment of Kleefsman et al. (2005): 0.55 m of water in a tank of 3.22 m, on
 Reynolds and Weber numbers of Deshpande et al. (2012), on five cells over the
 diameter.
 
-<!-- jet -->
+<img src="../figures/gallery/les_vof_plunging_jet.png" alt="Speed of the water in the middle plane at 0.23, 0.38, 0.46 and 0.58 s, the air left blank. At 0.23 s the fast red jet dives into the blue pool, with a long air pocket under it and an open crater with a tall thin wall of water above it. At 0.38 s the jet runs flat under the surface and its end curls up over a second air pocket, while the first one drifts away at a depth of 0.2 m. At 0.46 s the crest has rolled over and closed that pocket. At 0.58 s the surface behind the jet is broken into several pockets and crests." width="800" height="400">
+
+<img src="../figures/gallery/les_vof_plunging_jet_gauges.png" alt="Water height over the still pool on four vertical wires against time. A crest and then a deep trough pass the wires one after the other: the trough at x = 0.25 m at 0.16 s, 5 cm deep, at 0.35 m at 0.22 s, 9 cm, at 0.45 m at 0.27 s, 6 cm, at 0.60 m at 0.34 s, 7 cm. After 0.4 s the heights change by 1 to 3 cm." width="800" height="283">
+
+- **The first plunge** opens a crater that travels along the pool: its trough
+  passes the wires at x = 0.25, 0.35, 0.45 and 0.60 m at 0.16, 0.22, 0.27 and
+  0.34 s, up to 9 cm deep. The air under the jet is cut off and carried down
+  to 0.2 m.
+- **Then the jet turns up.** From 0.38 s on it runs flat below the surface,
+  and its crest rolls over and closes the next pocket (0.46 s), as in the
+  paper. These pockets are smaller than the first one.
+- **What it does not show:** a period of the cavities. The run of 0.6 s is too
+  short for one, so nothing here is compared with the published period.
+- **The water:** 2 994 cm³ more than at the start, the same as the flow through
+  the boundaries to 10⁻¹³ m³; 5 cm³ of spray left through the open top. While
+  spray crosses the top (0.34 to 0.54 s) the mass balance of a step is off by
+  up to 5·10⁻⁵ of the inflow, and the run warns (BAL001).
+- **The energy:** the subgrid model takes 5.7 J, 98 % of it in cells that hold
+  both fluids, and the numerical scheme 6.0 J. With five cells over the
+  diameter this is a coarse simulation. The cells grow below z = −0.16 m,
+  where the first cavity ends up.
 
 ```sh
 C=examples/cases/flow
