@@ -8,25 +8,25 @@
       "area": 3.299965535075857e-8,
       "hole_diameter": 0.00020497918468765828,
       "liquid_density": 717.0,
-      "mass_flow": 0.010191476188671915,
-      "momentum_flux": 6.584100734051427,
-      "upstream_pressure": 150000000.0,
-      "downstream_pressure": 5973451.5461032465,
-      "discharge_coefficient": 0.6795663061422955,
-      "velocity_coefficient": 1.0192545905235815,
-      "area_contraction": 0.6667287176928082,
-      "exit_velocity": 646.0399467321351,
-      "vapour_fraction": 0.05981461566293502,
-      "k": 375.68149958496986,
-      "epsilon": 6123111994.937998,
+      "mass_flow": 0.0103556306332996,
+      "momentum_flux": 6.585224835412522,
+      "upstream_pressure": 149999999.99999994,
+      "downstream_pressure": 5973159.52442146,
+      "discharge_coefficient": 0.6905114031258283,
+      "velocity_coefficient": 1.0032679046737538,
+      "area_contraction": 0.6882622277749146,
+      "exit_velocity": 635.9076591856272,
+      "vapour_fraction": 0.04789271372826152,
+      "k": 571.3193395944933,
+      "epsilon": 8453236034.110229,
       "vapour_pressure": 419.8058802298945,
-      "cavitation_number": 1.0414717411778773,
+      "cavitation_number": 1.0414696295414048,
       "averaged": [
-        0.0000175,
-        0.000017547999999999995
+        0.00001728199999999998,
+        0.00001809099999999996
       ],
-      "samples": 2,
-      "mass_flow_deviation": 9.739198967242272e-6
+      "samples": 27,
+      "mass_flow_deviation": 0.00010237957771008384
     }
   ]
 }
