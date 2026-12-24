@@ -2511,6 +2511,12 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   repeats. Limits kept from earlier repeats then exclude the solution and
   the step runs into the limit of 50 solves. A secant that forgets limits
   which its neighbours have overtaken needs 5 to 12 solves.
+  The same again in 2D: one end of the bracket no longer held, the front
+  stood 0.01 of a cell short of its place until the 50 solves were over, in
+  every step of the cold pipe (`MEL003`), while the heat closed to 10⁻⁸. A
+  bracket much narrower than the error left starts anew. A run that needs
+  all its iterations in every step is a fault to look for, also when the
+  balance is right.
 - **Two pressure correctors, two cases.** With a free surface above ice in
   a mould the SIMPLEC corrector diverges in the first step, and in a column
   that freezes from below, where the water moves up as a whole, Issa's does
@@ -2521,14 +2527,6 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   expansion enters the next one, the volume fraction the one after. What is
   still owed is in the restart file; forgetting it changes the mass by what
   two steps freeze.
-- **A bracket goes stale when the cells around it move.** The place of the
-  sharp front in a cell was bracketed between two trial places. The cells
-  beside it moved in the same passes, one end of the bracket no longer
-  held, and the front stood 0.01 of a cell short of its place until the
-  50 solves were over, in every step of the cold pipe (`MEL003`). The heat
-  still closed to 10⁻⁸. A bracket much narrower than the error left now
-  starts anew. A run that needs all its iterations in every step is a fault
-  to look for, also when the balance is right.
 - **Two front cells that end and wake each other store heat without end.**
   Beside a jump of the wall temperature (the start of a cold pipe) one cell
   ended its freezing, its neighbour its melting, and each took the other up
