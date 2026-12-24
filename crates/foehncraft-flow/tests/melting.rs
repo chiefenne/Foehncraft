@@ -513,6 +513,8 @@ fn the_melt_feels_the_sharp_front_where_it_is() {
         println!("{n} cells: gap {gap:.4e} m, energy {k}");
         assert!((k - 1.0).abs() < band, "{k}");
     }
+}
+
 /// Melt at its melting point freezes on a cold wall: nothing drives it,
 /// however cold the solid gets. (The buoyancy of the solid, ten times that
 /// of the warm melt in the case, must not reach the melt beside it.)
