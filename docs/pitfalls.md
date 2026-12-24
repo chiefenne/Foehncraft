@@ -2528,7 +2528,12 @@ change of the sources.
   its change switches at once, two neighbours at the front can switch back
   and forth without end, and the heat of that step does not close. After six
   passes only the one of each neighbouring group that is furthest past its
-  end switches.
+  end switches. A cell that switched six times in one step has no solution in
+  either state; it stays in its change and keeps the heat beyond the end for
+  the next step. Without this an ice store lost 4·10⁻⁴ of its heat flow in
+  such steps, with it 2·10⁻⁶; more passes did not help. And a solve of
+  relative tolerance 10⁻⁵ per pass was too loose for 10⁻⁷ in the heat
+  balance: 10⁻⁶.
 - **A melt in a narrow gap needs `[solver] corrector = "simplec"`.** With
   one outer iteration the default corrector diverges when ν Δt/Δx² is
   large, also in a plain channel without ice (at 29 with cells of aspect
