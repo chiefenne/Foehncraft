@@ -137,7 +137,22 @@ add `--set time.end_time=1200.0` for a look at it.
 <a id="melting-sharp-front"></a>
 ## 512. A sharp front inside the cell, against the enthalpy method
 
-@@OCT@@
+<img src="../figures/gallery/melting_sharp_octadecane.png" alt="Octadecane beside a warm wall after 50, 100 and 150 minutes, above by the enthalpy method, below with the sharp front: both leave a leaning front and in the end a cone of solid at the bottom, with the sharp front a little more of it" width="640" height="1036">
+
+**The measured case again.** The octadecane of [gallery 510](#melting-flow)
+with both methods, same mesh and time step, against the measured liquid
+fraction (band ±0.06, set before the runs):
+
+| t/t_end | measured | enthalpy | sharp |
+|---|---|---|---|
+| 0.25 | 0.438 | 0.411 | 0.401 |
+| 0.5 | 0.762 | 0.728 | 0.716 |
+| 0.75 | 0.940 | 0.924 | 0.918 |
+
+The two agree within 0.012, far less than the error of the measurement, so
+this case does not tell which is better; the exact ones below do. Both melt
+a little more slowly than the experiment. The model leaves out that the
+solid is denser than the melt, and the front and back wall of the box.
 
 **Why.** The enthalpy method knows how much of a cell is ice, not where. The
 cell conducts from its centre at the melting point, and the melt beside it
@@ -184,7 +199,10 @@ for n in 50 100 200 400 800; do
         --set verification.scalar_max_error=1
   done
 done
-@@OCTRUN@@
+for m in enthalpy sharp; do
+  $F $C/octadecane_melting.toml --out output/octadecane_$m --set energy.melting.front=$m
+done
+python3 -m tools.plot.melting_front docs/figures/gallery output/octadecane_enthalpy output/octadecane_sharp
 ```
 
 ---
