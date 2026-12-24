@@ -1562,8 +1562,17 @@ pub fn fluid_of(case: &crate::case::FlowCase, env: &Env, region: Option<&str>) -
         }
         None => None,
     };
-    let cp = pick(&given_cp, &m.specific_heat);
-    let k = pick(&given_k, &own_k);
+    // a phase of [vof] that melts (step 41, C3) gives the material
+    let phase = match region {
+        None => case.vof.melts(),
+        Some(_) => None,
+    };
+    let (mut cp, mut k) = (pick(&given_cp, &m.specific_heat), pick(&given_k, &own_k));
+    if let Some((i, _)) = phase {
+        let of = |x: Option<f64>| x.map(|x| (Property::Number(x), true));
+        cp = of(case.vof.phase[i].specific_heat);
+        k = of(case.vof.phase[i].conductivity);
+    }
     let missing: Vec<&str> = [
         ("specific_heat", cp.is_none()),
         ("conductivity", k.is_none()),
@@ -1617,11 +1626,24 @@ pub fn fluid_of(case: &crate::case::FlowCase, env: &Env, region: Option<&str>) -
         }
         _ => None,
     };
-    let melting = m
-        .melting
-        .as_ref()
-        .map(|s| crate::melting::Model::resolve(s, &owner, &m, env, cond, &cp, &k))
-        .transpose()?;
+    let melting = match phase {
+        Some((i, s)) => {
+            let p = &case.vof.phase[i];
+            let m = MaterialSection {
+                viscosity: Some(Property::Number(p.viscosity)),
+                ..Default::default()
+            };
+            let owner = format!("vof.phase.{}", p.name);
+            Some(crate::melting::Model::resolve(
+                s, &owner, &m, env, cond, &cp, &k,
+            )?)
+        }
+        None => m
+            .melting
+            .as_ref()
+            .map(|s| crate::melting::Model::resolve(s, &owner, &m, env, cond, &cp, &k))
+            .transpose()?,
+    };
     Ok(Fluid {
         material,
         rho,

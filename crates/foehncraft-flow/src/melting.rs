@@ -139,6 +139,11 @@ pub struct SolidPhase {
     /// Thermal conductivity of the solid k (W/(m K)).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conductivity: Option<Property>,
+    /// Density of the solid ρ (kg/m³): with a free surface (`[vof]`) the
+    /// change of volume lifts or lowers it (stage C3); without one a run
+    /// keeps the density of the liquid for both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub density: Option<f64>,
 }
 
 impl SolidPhase {
@@ -206,7 +211,56 @@ pub struct Model {
     pub k: Curve,
     /// C of the drag of the solid (kg/(m³ s)).
     pub drag: f64,
+    /// ρ of the solid (kg/m³), where given.
+    pub rho: Option<f64>,
 }
+
+/// The substance that melts below a free surface (stage C3): it fills the
+/// volume fraction α of a cell, the gas above it the rest.
+///
+/// The solid does not move, so its volume is what a cell keeps: f stands
+/// here for 1 − σ with the volume fraction σ of the solid in the cell, and
+/// lies between 1 − α (all of the substance solid) and 1. A solid that
+/// grows by dσ takes ρ_s dσ of the liquid, which filled ρ_s/ρ_l dσ: the
+/// difference (1 − ρ_s/ρ_l) dσ is new volume, a source of the continuity
+/// and of α. The latent heat is that of the mass of the solid, ρ_s L dσ.
+#[derive(Debug, Clone)]
+pub struct Free {
+    /// α per cell.
+    pub alpha: Vec<f64>,
+    /// α per cell at the start of the step.
+    pub before: Vec<f64>,
+    /// ρ of the liquid and of the solid (kg/m³).
+    pub rho: [f64; 2],
+    /// ρ c_p of the gas (J/(m³ K)).
+    pub gas_capacity: f64,
+    /// k of the gas (W/(m K)).
+    pub gas_k: f64,
+}
+
+impl Free {
+    /// ρ c_p of a cell (J/(m³ K)) with the volume fractions `a` of the
+    /// substance and `1 − f` of its solid, `cp` those of solid and liquid.
+    pub fn capacity(&self, a: f64, f: f64, cp: [f64; 2]) -> f64 {
+        let s = (1.0 - f).clamp(0.0, 1.0);
+        let a = a.max(s);
+        (a - s) * self.rho[0] * cp[1] + s * self.rho[1] * cp[0] + (1.0 - a) * self.gas_capacity
+    }
+
+    /// The heat above the melting range per volume of the substance that
+    /// stays in place (J/m³) at the temperature `t`: ∫ρ c_p dT with the
+    /// densities of the phases; `h` its enthalpy without the latent heat.
+    pub fn heat(&self, h: &crate::energy::Enthalpy, m: &Model, t: f64) -> f64 {
+        let [l, s] = self.rho;
+        let (a, b) = (h.at(m.solidus), h.at(m.liquidus));
+        s * (h.at(t.min(m.solidus)) - a)
+            + 0.5 * (s + l) * (h.at(t.clamp(m.solidus, m.liquidus)) - a)
+            + l * (h.at(t.max(m.liquidus)) - b)
+    }
+}
+
+/// The least α of a cell in which the substance changes phase.
+const LEAST: f64 = 0.01;
 
 impl Model {
     /// The model of `[materials.<owner>.melting]`, `cp` and `k` the curves of
@@ -234,6 +288,7 @@ impl Model {
             latent: s.latent_heat,
             cp: of(&s.solid.specific_heat, "specific_heat", cp)?,
             k: of(&s.solid.conductivity, "conductivity", k)?,
+            rho: s.solid.density,
             drag: match (s.drag, s.dendrite_spacing) {
                 (Some(c), None) => c,
                 (None, Some(l)) => {
@@ -332,6 +387,8 @@ pub struct Melt {
     /// fⁿ, fⁿ⁻¹ and the one before (for a step taken back).
     old: [Vec<f64>; 3],
     valid: Option<Vec<f64>>,
+    /// True once a restart file gave f.
+    loaded: bool,
     /// Σ |S|/d over the faces of each cell (m).
     shape: Vec<f64>,
     /// The latent rows (cell, Q + G T*, G) of the last refresh.
@@ -351,6 +408,8 @@ pub struct Melt {
     /// over different distances, so that neither may fit; the front cell
     /// with f beyond 0..1 holds its heat and is the state that remains.
     ended: Vec<bool>,
+    /// The free surface above the substance (stage C3).
+    pub free: Option<Free>,
     /// The sharp front of the pure substances (`front = "sharp"`).
     front: Option<Box<Front>>,
     /// Energy solves of the last call, and the last change of f.
@@ -407,6 +466,7 @@ impl Melt {
             old: [f.clone(), f.clone(), f.clone()],
             f,
             valid: None,
+            loaded: false,
             shape,
             rows: Vec::new(),
             at: Vec::new(),
@@ -414,11 +474,49 @@ impl Melt {
             past: vec![0.0; t.len()],
             before: Vec::new(),
             ended: vec![false; t.len()],
+            free: None,
             front: None,
             passes: 0,
             change: 0.0,
             unconverged: 0,
         }
+    }
+
+    /// f of cell `c` when all of its substance is solid.
+    fn low(&self, c: usize) -> f64 {
+        self.free
+            .as_ref()
+            .map_or(0.0, |w| 1.0 - w.alpha[c].max(1.0 - self.f[c]))
+    }
+
+    /// The liquid part of the substance in cell `c`, 0 to 1.
+    pub fn liquid(&self, c: usize) -> f64 {
+        let f = self.f[c].clamp(0.0, 1.0);
+        match &self.free {
+            Some(w) if f < 1.0 => (1.0 - (1.0 - f) / w.alpha[c].max(1.0 - f)).max(0.0),
+            _ => f,
+        }
+    }
+
+    /// Takes α of the free surface; the first call turns the liquid part
+    /// of the start state into 1 − σ (a restart file holds that already).
+    pub fn set_free(&mut self, free: Free) {
+        if self.free.is_none() && !self.loaded {
+            for (f, a) in self.f.iter_mut().zip(&free.alpha) {
+                *f = 1.0 - a * (1.0 - *f);
+            }
+            self.old = [self.f.clone(), self.f.clone(), self.f.clone()];
+        }
+        self.free = Some(free);
+    }
+
+    /// The volume that the solid of the last step made, over the cell
+    /// volume (after [`Melt::step_start`]).
+    pub fn expansion(&self) -> Option<Vec<f64>> {
+        let [l, s] = self.free.as_ref()?.rho;
+        let made = 1.0 - s / l;
+        let new = self.old[1].iter().zip(&self.old[0]);
+        Some(new.map(|(a, b)| made * (a - b)).collect())
     }
 
     /// Whether the case wants the sharp front.
@@ -513,8 +611,8 @@ impl Melt {
     /// call.
     pub fn refresh(&mut self, i: &RowInput<'_>, first: bool) {
         if first && self.front.is_none() {
-            for (a, &f) in self.changing.iter_mut().zip(&self.f) {
-                *a = f > 0.0 && f < 1.0;
+            for c in 0..self.f.len() {
+                self.changing[c] = self.f[c] > self.low(c) && self.f[c] < 1.0;
             }
         }
         self.rows.clear();
@@ -524,6 +622,9 @@ impl Melt {
             let j = c as usize;
             let Some(m) = (i.model)(j) else { continue };
             let f = self.f[j];
+            if f >= 1.0 && self.low(j) > 1.0 - LEAST {
+                continue;
+            }
             let store = i.rho[j] * i.volume[j] * m.latent / i.dt;
             let q = -store * (a0 * f + a1 * self.old[0][j] + a2 * self.old[1][j]);
             let range = m.liquidus - m.solidus;
@@ -591,13 +692,13 @@ impl Melt {
                     }
                     continue;
                 }
-                self.f[j] = x.clamp(0.0, 1.0);
+                self.f[j] = x.clamp(self.low(j), 1.0);
                 self.past[j] = (x - self.f[j]).abs();
                 change = change.max((x - f).abs());
             } else {
                 // a cell of one phase past the start of its change
                 self.past[j] = heat
-                    * if f <= 0.0 {
+                    * if f <= self.low(j) {
                         (t[j] - m.solidus).max(0.0)
                     } else {
                         (m.liquidus - t[j]).max(0.0)
@@ -623,9 +724,9 @@ impl Melt {
                 }
             }
         }
-        for (r, &c) in self.cells.iter().enumerate() {
+        for &c in &self.cells {
             let j = c as usize;
-            if r < self.rows.len() && self.past[j] > 0.0 && !hold.get(j).is_some_and(|h| *h) {
+            if self.past[j] > 0.0 && !hold.get(j).is_some_and(|h| *h) {
                 self.changing[j] = !self.changing[j];
             }
         }
@@ -719,6 +820,7 @@ impl Melt {
 
     /// The state of a restart file.
     pub fn load(&mut self, f: &[f64], old: Option<&[f64]>) {
+        self.loaded = true;
         self.f = f.to_vec();
         self.old[0] = old.unwrap_or(f).to_vec();
     }
@@ -744,6 +846,25 @@ pub struct RegionMelt {
     pub latent_heat: f64,
 }
 
+/// [`region`] of a substance with a free surface, from the cells
+/// `(f, α, V)`: the volumes are those of the substance, the latent heat
+/// that of its liquid, ρ_l L.
+pub(crate) fn region_free(name: &str, cells: &[(f64, f64, f64)], heat: f64) -> RegionMelt {
+    let solid = cells.iter().map(|x| (1.0 - x.0) * x.2).exact_sum();
+    let liquid = cells
+        .iter()
+        .map(|x| (x.1 - (1.0 - x.0)).max(0.0) * x.2)
+        .exact_sum();
+    let volume = solid + liquid;
+    RegionMelt {
+        region: name.to_string(),
+        liquid_fraction: if volume > 0.0 { liquid / volume } else { 0.0 },
+        liquid_volume: liquid,
+        solid_volume: solid,
+        latent_heat: liquid * heat,
+    }
+}
+
 /// The sums of [`RegionMelt`] over the cells `(f, V, ρ L)` of a region.
 pub(crate) fn region(name: &str, cells: &[(f64, f64, f64)]) -> RegionMelt {
     let sum = |g: &dyn Fn(&(f64, f64, f64)) -> f64| cells.iter().map(g).exact_sum();
@@ -766,7 +887,7 @@ pub fn regions(case: &crate::case::FlowCase) -> Vec<String> {
             .is_some_and(|m| m.melting.is_some())
     };
     let mut out = Vec::new();
-    if melts(&case.fluid.material) {
+    if melts(&case.fluid.material) || case.vof.melts().is_some() {
         out.push("fluid".to_string());
     }
     for (n, r) in &case.regions {
@@ -818,6 +939,9 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             range.map_or("", |n| n.as_str())
         );
     }
+    if !case.vof.is_empty() && !found.is_empty() {
+        validate_free(case)?;
+    }
     // a material that melts in a run without an energy equation is a fluid
     // of one temperature
     let Some(energy) = case.energy.as_ref().filter(|_| !found.is_empty()) else {
@@ -849,7 +973,10 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     add(case.species.is_some(), "[species]");
     add(!case.scalars.is_empty(), "[scalars]");
     add(!case.spray.is_empty(), "[spray]");
-    add(!case.vof.is_empty(), "[vof]");
+    add(
+        case.vof.phase_change.is_some(),
+        "[vof.phase_change] (evaporation and melting in one run)",
+    );
     add(!case.two_fluid.is_empty(), "[two_fluid]");
     add(case.radiation.is_some(), "[radiation]");
     add(case.les.is_some(), "[les]");
@@ -883,4 +1010,54 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         )
         .key("materials"),
     ))
+}
+
+/// A substance that melts below a free surface (stage C3).
+fn validate_free(case: &crate::case::FlowCase) -> Result<()> {
+    let Some((i, s)) = case.vof.melts() else {
+        return Err(diag::err(
+            Diagnostic::new(
+                diag::MELTING,
+                "with [vof] the phase that melts gives the melting: move the table to \
+                 `melting` of its [[vof.phase]] (the material of [fluid] is not the one of a \
+                 phase)",
+            )
+            .key("vof.phase"),
+        ));
+    };
+    let p = &case.vof.phase[i];
+    crate::need!(
+        case.vof.phase.iter().all(|p| p.melting.is_none()) || {
+            let n = case.vof.phase.iter().filter(|p| p.melting.is_some());
+            n.count() == 1
+        },
+        MELTING_UNSUPPORTED,
+        "[[vof.phase]]: only one of the two phases can melt"
+    );
+    crate::need!(
+        case.energy.is_some(),
+        MELTING,
+        "[[vof.phase]] `{}` melts: that needs the energy equation ([energy])",
+        p.name
+    );
+    if let Some(r) = s.solid.density {
+        crate::need!(
+            r > 0.0 && r.is_finite() && r > 0.5 * p.density && r < 2.0 * p.density,
+            MELTING,
+            "[[vof.phase]] `{}`: the density {r} of the solid must lie between half and twice \
+             that of the liquid ({})",
+            p.name,
+            p.density
+        );
+    }
+    crate::need!(
+        case.energy
+            .as_ref()
+            .and_then(|e| e.melting.as_ref())
+            .is_none_or(|m| m.front == FrontMethod::Enthalpy),
+        MELTING_UNSUPPORTED,
+        "[energy.melting] front = \"sharp\" does not work with [vof] yet: use front = \
+         \"enthalpy\""
+    );
+    Ok(())
 }

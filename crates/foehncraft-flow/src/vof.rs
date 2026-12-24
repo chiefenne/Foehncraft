@@ -166,6 +166,12 @@ pub struct PhaseSection {
     /// Thermal conductivity λ (W/(m K)); needed with `[energy]` (MP2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conductivity: Option<f64>,
+    /// The change between solid and liquid of this phase (step 41, C3;
+    /// [`crate::melting`]): the keys above are those of the liquid. The
+    /// solid stands still; where `solid.density` differs from `density`,
+    /// the change of volume moves the free surface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub melting: Option<crate::melting::MeltingSection>,
 }
 
 /// `[vof.phase_change]`: evaporation and condensation at the interface
@@ -321,6 +327,11 @@ impl VofSection {
                 .map_or(0.0, |(t, _)| foehncraft_kernels::steam::surface_tension(t)),
             None => 0.0,
         }
+    }
+
+    /// The phase that melts and its melting (step 41, C3).
+    pub fn melts(&self) -> Option<(usize, &crate::melting::MeltingSection)> {
+        (self.phase.iter().enumerate()).find_map(|(i, p)| Some((i, p.melting.as_ref()?)))
     }
 
     /// The index of the liquid phase of the phase change.
@@ -706,6 +717,8 @@ pub struct Vof {
     thermal: Option<([f64; 2], [f64; 2])>,
     /// The phase change (MP2).
     pub pc: Option<PhaseChange>,
+    /// The phase that melts (step 41, C3).
+    melt: Option<Melting>,
     /// The sink rate of α per cell (1/s) of the phase change (device).
     sink: Buf,
     /// Host copies of the connectivity: owner, neighbour, weight.
@@ -724,6 +737,25 @@ pub struct Vof {
     /// The normals of gradients below this length are zero: 10⁻⁶ over the
     /// mean cell size (1/m).
     delta: f64,
+}
+
+/// The volume that the solid of a melting phase makes (step 41, C3).
+///
+/// The advection of a step takes the volume fluxes of the step before, so
+/// α must take the volume source that those fluxes carry: what the solid
+/// made in step n enters the continuity rows of step n + 1 and α in step
+/// n + 2. `owed` holds what is still to come, so that nothing is lost when
+/// the time step changes.
+#[derive(Debug, Clone)]
+struct Melting {
+    /// The phase that melts.
+    phase: usize,
+    /// The density of its solid (kg/m³).
+    rho_solid: f64,
+    /// Volume still to be made, over the cell volume.
+    owed: Vec<f64>,
+    /// The rate in the fluxes of now (1/s).
+    rate: Vec<f64>,
 }
 
 /// The volume fraction that the particles of a coupled run give (step 40,
@@ -805,6 +837,7 @@ struct Saved {
     alpha_face: Vec<f64>,
     totals: Totals,
     pc: Option<PhaseChange>,
+    melt: Option<Melting>,
 }
 
 /// The totals of a run (for `result.json` and `vof.csv`).
@@ -980,6 +1013,7 @@ impl Vof {
             volume: disc.cell_volume[..nc].to_vec(),
             thermal: None,
             pc: None,
+            melt: None,
             sink: cell(dev)?,
             owner: disc.owner[..nf].to_vec(),
             neighbour: disc.neighbour[..disc.n_interior].to_vec(),
@@ -995,6 +1029,14 @@ impl Vof {
             let c = |i: usize| p[i].specific_heat.unwrap_or(1.0);
             let k = |i: usize| p[i].conductivity.unwrap_or(1.0);
             v.thermal = Some(([c(0), c(1)], [k(0), k(1)]));
+        }
+        if let Some((phase, s)) = v.section.melts() {
+            v.melt = Some(Melting {
+                phase,
+                rho_solid: s.solid.density.unwrap_or(rho[phase]),
+                owed: vec![0.0; nc],
+                rate: vec![0.0; nc],
+            });
         }
         if let Some((t_sat, h_lv)) = v.section.phase_change.as_ref().and_then(|q| q.saturation()) {
             let q = v.section.phase_change.as_ref().expect("phase change");
@@ -1194,6 +1236,17 @@ impl Vof {
             self.totals.evaporated += net * dt;
             self.totals.phase_rate = net;
         }
+        // the volume that a solid made (step 41, C3) joins its phase
+        if let Some(x) = &mut self.melt {
+            for (o, r) in x.owed.iter_mut().zip(&x.rate) {
+                *o -= r * dt;
+            }
+            let sign = if x.phase == 0 { -1.0 } else { 0.0 };
+            let s: Vec<f64> = x.rate.iter().map(|r| sign * r).collect();
+            dev.upload(self.sink, &s)?;
+            let removed = self.phase_volume(dev, &s);
+            self.totals.volume_phase_change += removed * dt;
+        }
         dev.vof(
             VofOp::OutflowRate,
             &VofBufs {
@@ -1252,7 +1305,7 @@ impl Vof {
                     flux: Some(self.flux),
                     alpha_f: Some(self.alpha_f),
                     alpha: Some(self.alpha),
-                    kappa: self.pc.as_ref().map(|_| self.sink),
+                    kappa: (self.pc.is_some() || self.melt.is_some()).then_some(self.sink),
                     gnorm: self.volume_old,
                     beta: i as f64 / n as f64,
                     s: (i + 1) as f64 / n as f64,
@@ -1406,6 +1459,7 @@ impl Vof {
             alpha_face: self.alpha_face.clone(),
             totals: self.totals.clone(),
             pc: self.pc.clone(),
+            melt: self.melt.clone(),
         });
         let n1 = match prev {
             Some([n, _]) => n,
@@ -1518,6 +1572,7 @@ impl Vof {
             self.alpha_face = sv.alpha_face;
             self.totals = sv.totals;
             self.pc = sv.pc;
+            self.melt = sv.melt;
             dev.copy(self.alpha_start, self.alpha)?;
             // the volume fluxes of the start of the step (ṁ/ρ_f of the
             // restored densities follow in `upload_faces`)
@@ -1838,6 +1893,13 @@ impl Vof {
     /// the form V ∂ρ/∂t − S of the variable density): −(ṁ_v/ρ_v − ṁ_l/ρ_l)
     /// with the rates moved off the interface (`Adjacent::spread`).
     pub fn volume_source(&self) -> Option<Vec<f64>> {
+        if let Some(x) = &self.melt {
+            return Some(
+                (x.rate.iter().zip(&self.volume))
+                    .map(|(r, v)| -r * v)
+                    .collect(),
+            );
+        }
         let pc = self.pc.as_ref()?;
         let (rl, rv) = (self.rho[pc.liquid], self.rho[1 - pc.liquid]);
         Some(
@@ -1849,11 +1911,47 @@ impl Vof {
         )
     }
 
+    /// After the advance of a step `dt`: the volume `made` by the solid of
+    /// the last step (over the cell volume; step 41, C3) enters the
+    /// continuity rows of this one.
+    pub(crate) fn melt_expands(&mut self, made: &[f64], dt: f64) {
+        if let Some(x) = &mut self.melt {
+            for ((o, r), m) in x.owed.iter_mut().zip(&mut x.rate).zip(made) {
+                *o += m;
+                *r = *o / dt;
+            }
+        }
+    }
+
+    /// The melting phase for the energy equation (step 41, C3).
+    pub(crate) fn melting_state(&self) -> Option<crate::melting::Free> {
+        let x = self.melt.as_ref()?;
+        let (cp, k) = self.thermal?;
+        let gas = 1 - x.phase;
+        Some(crate::melting::Free {
+            alpha: self.liquid_fraction(x.phase),
+            before: self.saved.as_ref().map_or_else(
+                || self.liquid_fraction(x.phase),
+                |s| {
+                    let of = |&a: &f64| if x.phase == 0 { a } else { 1.0 - a };
+                    s.alpha.iter().map(of).collect()
+                },
+            ),
+            rho: [self.rho[x.phase], x.rho_solid],
+            gas_capacity: self.rho[gas] * cp[gas],
+            gas_k: k[gas],
+        })
+    }
+
     /// The cap of the pressure reconstruction ([`crate::device::VofOp::
     /// Reconstruct`]): 1 with a phase change (MP2), 0 without (MP1 rows
     /// unchanged).
     pub fn reconstruct_cap(&self) -> f64 {
-        if self.pc.is_some() { 1.0 } else { 0.0 }
+        if self.pc.is_some() || self.melt.is_some() {
+            1.0
+        } else {
+            0.0
+        }
     }
 
     /// The phase-change rate per cell of the current step (kg/(m³ s),
@@ -2090,6 +2188,10 @@ impl Vof {
             cells.push(named("rate_vapour", &pc.vap));
             cells.push(named("rate_liquid", &pc.liq));
         }
+        if let Some(x) = &self.melt {
+            cells.push(named("melt_owed", &x.owed));
+            cells.push(named("melt_rate", &x.rate));
+        }
         let names = |l: &[(String, Vec<f64>)]| l.iter().map(|(n, _)| n.clone()).collect();
         let state = SavedState {
             phases: self.section.phase.iter().map(|p| p.name.clone()).collect(),
@@ -2169,6 +2271,10 @@ impl Vof {
             pc.vap = get(&r.cells, "rate_vapour", nc)?;
             pc.liq = get(&r.cells, "rate_liquid", nc)?;
             pc.dt = s.phase_change_dt.unwrap_or(0.0);
+        }
+        if let Some(x) = self.melt.as_mut() {
+            x.owed = get(&r.cells, "melt_owed", nc)?;
+            x.rate = get(&r.cells, "melt_rate", nc)?;
         }
         dev.upload(self.alpha, &a)?;
         dev.upload(self.alpha_f_mean, &af)?;

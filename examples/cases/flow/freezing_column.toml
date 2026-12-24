@@ -1,0 +1,114 @@
+# Water that freezes from below lifts its own surface: Neumann's problem with
+# the density of ice, melting and solidification stage C3 (step 41).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/freezing_column.toml
+#
+# A column of water at 5 °C, 80 mm high, air above it; the plate below is at
+# -10 °C. Ice (917 kg/m³) takes 9 % more volume than the water (1000 kg/m³)
+# it came from: as the front rises to s(t), the water above it moves up at
+# (1 - ρ_s/ρ_l) ds/dt. The exact solution (Carslaw & Jaeger 1959, §11.2, with
+# the change of volume on melting) has s = 2 λ √(α_s t) and
+#
+#   ice    T = T_w + (T_m - T_w) erf(y/(2 √(α_s t)))/erf(λ)
+#   water  T = T_0 - (T_0 - T_m) erfc(y/(2 √(α_l t)) - λ (1 - r) q)/erfc(λ r q),
+#
+# r = ρ_s/ρ_l, q = √(α_s/α_l), λ from the balance of the heat at the front:
+#
+#   k_s (T_m - T_w) e^(-λ²)/(erf(λ) √(π α_s))
+#     - k_l (T_0 - T_m) e^(-(λ r q)²)/(erfc(λ r q) √(π α_l)) = ρ_s L λ √α_s.
+#
+# The run starts at t = 30 s from the exact field (ice 1.9 mm) and ends after
+# 900 s (ice 10.6 mm): the surface has then risen by (1 - r) (s - s_0), and
+# the mass of ice and water is that of the start. `melting.csv` has the
+# volumes of ice and water, `vof.csv` that of both together.
+# tests/melting.rs: orders; ice of the density of water (nothing moves).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.001, 0.1, 0.001]
+cells = [1, 200, 1]
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1005.0
+conductivity = 0.025
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[constants]
+Tw = 263.15                          # the plate (K)
+Tm = 273.15                          # the melting point (K)
+T0 = 278.15                          # the water at t = 0 (K)
+as = "2.2 / (917 * 2100)"            # thermal diffusivities (m²/s)
+al = "0.6 / (1000 * 4200)"
+r = 0.917                            # ρ of ice over ρ of water
+lam = 0.16554027489101739            # the root λ
+
+[energy]
+initial = "if(y < 2 * lam * sqrt(as * 30), Tw + (Tm - Tw) * erf(y / (2 * sqrt(as * 30))) / erf(lam), if(y < 0.08, T0 - (T0 - Tm) * (1 - erf(y / (2 * sqrt(al * 30)) - lam * (1 - r) * sqrt(as / al))) / (1 - erf(lam * r * sqrt(as / al))), T0))"
+exact = "if(y < 2 * lam * sqrt(as * t), Tw + (Tm - Tw) * erf(y / (2 * sqrt(as * t))) / erf(lam), T0 - (T0 - Tm) * (1 - erf(y / (2 * sqrt(al * t)) - lam * (1 - r) * sqrt(as / al))) / (1 - erf(lam * r * sqrt(as / al))))"
+
+[vof]
+
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 1.8e-3
+specific_heat = 4200.0
+conductivity = 0.6
+[vof.phase.melting]
+temperature = 273.15
+latent_heat = 3.34e5
+solid = { density = 917.0, specific_heat = 2100.0, conductivity = 2.2 }
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1005.0
+conductivity = 0.025
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 0.08, 1.0]
+
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "symmetry"
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = "Tw"
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 5
+outer_tolerance = 1.0e-6
+log_every = 50
+
+[solver.energy]
+tolerance = 1e-12
+max_iter = 300
+
+[time]
+scheme = "bdf1"
+start_time = 30.0
+time_step = 1.0
+steps = 870
+
+[verification]
+require_convergence = false
