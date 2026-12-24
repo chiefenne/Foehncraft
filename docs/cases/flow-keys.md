@@ -628,7 +628,15 @@ that shrinks below its critical size leaves the fog at the end of the step
 shrinks below the larger of the Köhler critical radius of the mean nucleus
 of its droplets, 1.05 times their mean core and 1 nm frees its nuclei
 again and gives its liquid back to the vapour (a growing node never
-leaves); `fog.csv` counts them in `removed_s`. The sinks of the nuclei
+leaves); `fog.csv` counts them in `removed_s`. Within
+the step (fog track C8) every quadrature node moves along the radius at
+its own growth rate, newborn droplets grow from the moment of their
+birth, and the answer of the gas (the vapour it loses and the latent heat
+it gains) is solved exactly within each sub-step; a sub-step goes at most
+a fifth of the way to saturation, a fiftieth while a burst of nucleation
+lasts. Against droplets followed one by one through a burst of 1 ms the
+number comes out within 40 %, the liquid within 2 % and the temperature
+within 0.1 K, in one step of the flow as in fifty. The sinks of the nuclei
 fields sit on the diagonal with the rate that takes exactly the change of
 the step (a₀ f/((1 + f) Δt) for the part f with the leading BDF
 coefficient a₀), so a population cannot be activated twice. The moments
@@ -655,8 +663,8 @@ burst); flow, energy and species keep BDF2.
 | `fog.optics` | optics of the droplets (Lorenz-Mie), their visibility and their part in `[radiation]` (C9, D497; [below](#fog-optics)) |
 | `fog.growth` | the growth law of the droplets (C10, [below](#fog-compressible)): `auto` (default: `droplet-temperature` in the all-speed form and in a pure vapour, `mason` otherwise), `mason` (the droplet temperature linearised, C1–C9) or `droplet-temperature` (solved per droplet: Young/Gyarmathy in a pure vapour, Stefan flow through a carrier gas) |
 | `fog.non_isothermal` | the non-isothermal correction of Kantrowitz (1951) of the nucleation rate, J/(1 + φ) (C10; unset: on in a pure vapour, off with a carrier gas) |
-| `fog.coagulation` | droplets that meet and merge (C8, D512; [below](#fog-drift)): `brownian`, `turbulent`, `gravitational` (each on by default), `factor` on the rate (default 1) |
-| `fog.drift` | droplets that fall and deposit on the walls (C8, D512; [below](#fog-drift)): `settling` (default: on with `[gravity]`), `deposition` (`"wood"`, the default with a RANS model, `"settling"` or `"none"`) |
+| `fog.coagulation` | droplets that meet and merge (C8, D513; [below](#fog-drift)): `brownian`, `turbulent`, `gravitational` (each on by default), `factor` on the rate (default 1) |
+| `fog.drift` | droplets that fall and deposit on the walls (C8, D513; [below](#fog-drift)): `settling` (default: on with `[gravity]`), `deposition` (`"wood"`, the default with a RANS model, `"settling"` or `"none"`) |
 | `fog.initial` | the sizes of the fog liquid the gas holds at the start: `median_radius` (m) and `spread` (geometric standard deviation, default 1: one size), a log-normal; the number follows from the liquid `H2O(L)` of `[species] initial` |
 | `fog.boundary` | the same per inlet, `boundary = { <name> = { median_radius, spread } }`, for the liquid of `[boundary.<name>.species]`: fog enters with the gas |
 
@@ -841,7 +849,7 @@ goes into the continuity defect, and a closed volume (`thermodynamic_pressure
 = "closed-volume"`) holds its mass fixed; give a handover case an opening.
 
 <a id="fog-drift"></a>
-**Merging, settling and deposition** (fog track C8, D512, [recipe 504](../recipes/fog.md#fog-drift)).
+**Merging, settling and deposition** (fog track C8, D513, [recipe 504](../recipes/fog.md#fog-drift)).
 Without these tables the droplets go where the gas goes and keep their
 number. With them each time step first moves the droplets against the gas,
 then lets them merge, then takes the fog step above. Each quadrature node

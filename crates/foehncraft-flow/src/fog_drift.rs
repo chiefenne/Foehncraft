@@ -1,5 +1,5 @@
 //! Fog droplets that merge, settle and deposit on walls (fog track C8,
-//! D512): `[fog.coagulation]` and `[fog.drift]`. The formulas are those of
+//! D513): `[fog.coagulation]` and `[fog.drift]`. The formulas are those of
 //! [`foehncraft_kernels::coagulation`]; this module takes them to the cells
 //! and faces of the mesh.
 //!
@@ -57,7 +57,7 @@ fn one() -> f64 {
     1.0
 }
 
-/// `[fog.coagulation]`: droplets that meet merge (C8, D512). The table
+/// `[fog.coagulation]`: droplets that meet merge (C8, D513). The table
 /// alone switches it on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -105,7 +105,7 @@ pub enum Deposition {
     None,
 }
 
-/// `[fog.drift]`: the droplets move relative to the gas (C8, D512). The
+/// `[fog.drift]`: the droplets move relative to the gas (C8, D513). The
 /// table alone switches it on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

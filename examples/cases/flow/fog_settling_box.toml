@@ -1,4 +1,4 @@
-# Fog that settles in still air (fog track C8, D512; [fog.drift]): a closed
+# Fog that settles in still air (fog track C8, D513; [fog.drift]): a closed
 # box of saturated air with droplets of 10 µm radius, which fall at their
 # terminal velocity of 1.19 cm/s. A clear layer grows from the ceiling, the
 # floor takes the fog at the exact rate ρ Y_l V A, the other walls take

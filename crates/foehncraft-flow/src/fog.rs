@@ -15,8 +15,12 @@
 //! nucleation (with the Girshick-Chiu correction by default and a factor on
 //! the rate) at the critical radius and the growth of each node (Kelvin
 //! effect, Fuchs-Sutugin transition regime), integrated over the step with
-//! sub-steps that move the vapour by at most a fifth of its distance to
-//! saturation. The changes over the step are the sources of the step: the
+//! sub-steps that take the gas at most a fifth of the way to saturation
+//! (the vapour it loses and the latent heat it gains together), a fiftieth
+//! while a burst of nucleation lasts. In a sub-step every node moves along
+//! the radius, newborns from the moment of their birth, with the answer of
+//! the gas solved exactly; a node that evaporates is gone with its
+//! droplets. The changes over the step are the sources of the step: the
 //! vapour goes to the liquid species as a reaction H2O → H2O(L), so the
 //! gas mass is unchanged, the energy equation gets its heat like that of a
 //! reaction (−Σ h_i(T) ω_i, the latent heat; with the mixture's h-form the
@@ -41,10 +45,10 @@
 //! with the state at each ξ on the mixing line through the cell mean
 //! (`docs/cases/flow-keys.md`, "Turbulence–nucleation interaction"). The
 //! PDF decides how many droplets form; they grow and evaporate at the
-//! cell mean (see `pdf_sources`). The books are kept as before: the PDF
+//! cell mean (see `pdf_births`). The books are kept as before: the PDF
 //! changes the rates of the step, not the way it is booked.
 //!
-//! With `[fog.coagulation]` and `[fog.drift]` (fog track C8, D512) the
+//! With `[fog.coagulation]` and `[fog.drift]` (fog track C8, D513) the
 //! droplets merge, settle and deposit on walls ([`crate::fog_drift`]).
 
 // `!(x > 0.0)` is deliberate (a NaN is refused); the moment loops index
@@ -173,23 +177,23 @@ pub struct FogSection {
     /// with a carrier gas, whose collisions take the heat of the clusters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub non_isothermal: Option<bool>,
-    /// Droplets that meet merge (`[fog.coagulation]`, fog track C8, D512):
+    /// Droplets that meet merge (`[fog.coagulation]`, fog track C8, D513):
     /// by Brownian motion, turbulence and different fall speeds. Without
     /// the table they never meet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coagulation: Option<crate::fog_drift::FogCoagulation>,
     /// The droplets settle and deposit on walls (`[fog.drift]`, fog track
-    /// C8, D512). Without the table they follow the gas and no wall takes
+    /// C8, D513). Without the table they follow the gas and no wall takes
     /// any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drift: Option<crate::fog_drift::FogDrift>,
-    /// The sizes of the fog that is in the gas at the start (C8, D512);
+    /// The sizes of the fog that is in the gas at the start (C8, D513);
     /// their number follows from the fog liquid of `[species] initial`.
     /// Without it that liquid has no droplets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial: Option<DropletSizes>,
     /// The sizes of the fog that enters with the gas of a boundary, by
-    /// boundary name (C8, D512); their number follows from the fog liquid
+    /// boundary name (C8, D513); their number follows from the fog liquid
     /// of `[boundary.<name>.species]`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub boundary: std::collections::BTreeMap<String, DropletSizes>,
@@ -655,7 +659,8 @@ pub const NODE_RADIUS_MAX: f64 = 50e-6;
 /// clamped, the weight kept). A node far outside comes from a cell whose
 /// moments were limited apart by the transport, such as μ₀ near zero with
 /// μ₁ not; its μ₂ = μ₁²/μ₀ would be without bound. μ₃ is kept where it is
-/// carried (the liquid), unless a node was clamped.
+/// carried (the liquid) and the radii follow it ([`tie_moments`]), unless a
+/// node was clamped.
 pub fn realisable(
     mu: [f64; 2 * nk::MAX_NODES],
     nm: usize,
@@ -683,7 +688,8 @@ pub fn realisable(
     let mut m = zero;
     nk::moments_of(&q, &mut m[..nm]);
     if nm > 3 && !clamped {
-        m[3] = mu[3];
+        // (fewer nodes: their radii follow the liquid)
+        m = tie_moments(m, nm, nodes, mu[3]);
     }
     m
 }
@@ -1517,7 +1523,7 @@ impl Moved {
         };
         let v = NUMBER_SCALE * RADIUS_SCALE.powi(3);
         match j {
-            _ if j < 2 * np && j % 2 == 0 => f.active[j / 2][c] * NUCLEI_SCALE,
+            _ if j < 2 * np && j.is_multiple_of(2) => f.active[j / 2][c] * NUCLEI_SCALE,
             _ if j < 2 * np => 0.0,
             _ if j == 2 * np => f.core[c] * v,
             _ => f.solute[c] * v,
@@ -2652,113 +2658,152 @@ impl Fog {
             }
             let pp = &pts[..npts];
             let inp = input(&st, &nu);
+            // each node is one droplet size: it moves along the radius at
+            // its own growth rate, and the moments of the moved nodes and
+            // of the newborns are the new set (C8). Sources of the moments
+            // (k μ_{k−1} G) are their first order in time only: a newborn of
+            // 1 nm grows many times over in a sub-step and a small droplet
+            // under its critical size is gone in one, and the set broke
             let q = nk::quadrature(&st.mu[..nm], self.cfg.nodes);
-            let mut ds = [0.0; 2 * nk::MAX_NODES];
-            let (nrate, m3) = if npts > 0 {
-                pdf_sources(&inp, pp, &q, nm, &mut ds)
+            let mut g = [0.0; nk::MAX_NODES];
+            for i in 0..q.n {
+                g[i] = nk::growth(&inp, q.r[i]);
+            }
+            // the newborns (1/(m³ s)) and their radius: they grow within
+            // the sub-step like all others, from the moment of their birth
+            let (j, rb) = if npts > 0 {
+                pdf_births(&inp, pp)
+            } else if model != 0 {
+                let nuc = nk::nucleation(&inp);
+                (nuc.j, nk::BIRTH_RADIUS * nuc.r_crit)
             } else {
-                let nuc = nk::moment_sources(&inp, &q, &mut ds[..nm]);
-                let nrate = if model == 0 { 0.0 } else { nuc.j };
-                if model == 0 && nuc.j > 0.0 {
-                    // (the factor 0 switched nucleation off)
-                    for (k, d) in ds.iter_mut().enumerate().take(nm) {
-                        *d -= nuc.j * nk_pow(nk::BIRTH_RADIUS * nuc.r_crit, k);
-                    }
-                }
-                // the vapour rate (kg/(m³ s), + condensing): the liquid of
-                // the fog, ρ_l 4π/3 dμ₃/dt (one node: μ₃ is not
-                // transported, so from its nodes: Σ w 3 r² G plus J r*³)
-                let m3 = if nm > 3 {
-                    ds[3]
-                } else {
-                    let mut s = nrate * nk_pow(nk::BIRTH_RADIUS * nuc.r_crit, 3);
-                    for i in 0..q.n {
-                        s += 3.0 * q.w[i] * q.r[i] * q.r[i] * nk::growth(&inp, q.r[i]);
-                    }
-                    s
-                };
-                (nrate, m3)
+                (0.0, 0.0)
             };
-            let mdot = vol * m3;
-            if mdot == 0.0 && ds[..nm].iter().all(|d| *d == 0.0) {
+            let young = if j > 0.0 {
+                Newborns::of(&inp, j, rb)
+            } else {
+                Newborns::default()
+            };
+            // the vapour rate at the start (kg/(m³ s), + condensing)
+            let m3: f64 = (0..q.n)
+                .map(|i| 3.0 * q.w[i] * q.r[i] * q.r[i] * g[i])
+                .sum();
+            let mdot = vol * (m3 + young.j * young.r[0].powi(3));
+            if !(young.j > 0.0) && g[..q.n].iter().all(|g| *g == 0.0) {
                 break;
             }
             // a condensing rate with no supersaturated excess to take
-            // changes nothing for the rest of the step (the cap below
-            // takes none): stop. Over the PDF (C7) the pockets of a
-            // saturated cell keep nucleating, so its sub-steps would
-            // otherwise run out at `max_sub_steps` doing nothing
+            // changes nothing for the rest of the step: stop. Over the PDF
+            // (C7) the pockets of a saturated cell keep nucleating, so its
+            // sub-steps would otherwise run out at `max_sub_steps` doing
+            // nothing
             if mdot > 0.0 && !(excess(&st) > 0.0) {
                 break;
             }
-            // the sub-step: the vapour moves by at most a fifth of its
-            // distance to saturation, the liquid falls by at most half
-            // (droplets that evaporate stop at the saturation of their own
-            // curvature, exp(a/r) > 1: a gas that passes S = 1 on its way
-            // there has that far to go still; without this its sub-steps
-            // ran out at S = 1, C8)
-            let mut gap = rho * excess(&st).abs();
-            if mdot < 0.0 && !pure {
-                let r = q.r[..q.n].iter().fold(0.0f64, |a, r| a.max(*r));
-                if r > 0.0 {
-                    let above = (nk::kelvin_length(&inp) / r).min(1.0);
-                    gap = gap.max(rho * above * ysat(st.t));
+            // the sub-step: the number density at most doubles, the
+            // droplets grow as in `longest`,
+            let mut h = left.min(longest(&q, &g, inp.lambda));
+            if young.j > 0.0 && st.mu[0] > 0.0 {
+                h = h.min(st.mu[0] / young.j);
+            }
+            // the gas answers what the droplets take: `room` is the liquid
+            // (kg/m³) that brings it to saturation, by the vapour it loses
+            // AND by the latent heat, which in warm fog closes the gap five
+            // to ten times sooner than the vapour alone; `unit` the liquid
+            // that moves ln S by one
+            let d = 1e-6 * st.yv.max(1e-6);
+            let mut next = st;
+            next.yv -= d;
+            next.t += d * latent(st.t) / cp;
+            let ins = input(&next, &nu);
+            let closed = (excess(&st) - excess(&next)) / d;
+            let room = rho * excess(&st) / closed.max(1.0);
+            let dln = (inp.p_v * ins.p_sat / (inp.p_sat * ins.p_v)).ln();
+            let unit = rho * d / dln.max(1e-12);
+            // so all growth rates fall together as the liquid forms: G_i −
+            // b_i Δm, a linear system the sub-step solves exactly (else
+            // the gas swings about its saturation for ever)
+            let mut b = [0.0; nk::MAX_NODES];
+            for i in 0..q.n {
+                b[i] = (g[i] - nk::growth(&ins, q.r[i])) / (rho * d);
+            }
+            let sum = |x: &[f64; nk::MAX_NODES]| -> f64 {
+                (0..q.n)
+                    .map(|i| 3.0 * vol * q.w[i] * q.r[i] * q.r[i] * x[i])
+                    .sum()
+            };
+            let (rate, damp) = (sum(&g), sum(&b).max(0.0));
+            let path = |h: f64| {
+                // ∫ Δm dt over the sub-step, Δm = rate (1 − e^(−damp t))/damp
+                let z = damp * h;
+                let part = if z > 1e-3 {
+                    (z + (-z).exp_m1()) / (z * z)
+                } else {
+                    0.5 - z / 6.0
+                };
+                let m = rate * h * h * part;
+                let mut x = [0.0; nk::MAX_NODES];
+                for i in 0..q.n {
+                    x[i] = g[i] * h - b[i] * m;
                 }
+                x
+            };
+            // the liquid moves by at most a fifth of the way to saturation
+            // or what moves S by 2 % (droplets that evaporate stop at the
+            // saturation of their own curvature, exp(a/r) > 1: a gas that
+            // passes S = 1 on its way there has that far to go still), and
+            // falls by at most half, unless what is left of it is nothing
+            // to the vapour
+            let take = (0.2 * room).max(0.02 * unit);
+            let mut give = (0.2 * room.abs()).max(0.02 * unit);
+            let big = q.r[..q.n].iter().fold(0.0f64, |a, r| a.max(*r));
+            if !pure && big > 0.0 {
+                give = give.max(0.2 * unit * (nk::kelvin_length(&inp) / big).min(1.0));
             }
-            let mut h = left;
-            if mdot > 0.0 {
-                h = h.min(0.2 * gap.max(1e-30) / mdot);
-            } else if mdot < 0.0 {
-                h = h.min(0.2 * gap.max(1e-30) / -mdot);
-                h = h.min(0.5 * rho * st.yl.max(0.0) / -mdot);
+            let held = rho * st.yl.max(0.0);
+            if held > 0.05 * give {
+                give = give.min(0.5 * held);
             }
-            // the number density moves by at most a factor of 2 (a burst of
-            // nucleation)
-            if ds[0] > 0.0 && st.mu[0] > 0.0 {
-                h = h.min(st.mu[0] / ds[0]);
+            let floor = if np > 0 { 0.5 } else { 0.0 };
+            let mut moved = Sizes::of(&q, &path(h), floor);
+            let mut fresh = young.after(h);
+            let mut dm = vol * (moved.gain + fresh[3]);
+            for _ in 0..400 {
+                // the nucleation rate falls by orders of magnitude while
+                // the vapour loses a fifth of its excess: a tenth of that
+                // as long as the newborns count
+                let most = if fresh[0] > BURST * st.mu[0] {
+                    BURST_TAKE * room
+                } else {
+                    take
+                };
+                if dm <= most && -dm <= give {
+                    break;
+                }
+                h *= 0.8;
+                moved = Sizes::of(&q, &path(h), floor);
+                fresh = young.after(h);
+                dm = vol * (moved.gain + fresh[3]);
             }
             if h <= 0.0 {
                 break;
             }
-            // the fog takes at most the supersaturated excess, gives back
-            // at most its liquid
-            let mut dm = mdot * h;
-            if dm > 0.0 {
-                dm = dm.min((rho * excess(&st)).max(0.0));
-            } else {
-                dm = dm.max(-rho * st.yl.max(0.0));
-            }
-            let f = if mdot * h != 0.0 {
-                dm / (mdot * h)
-            } else {
-                1.0
-            };
-            // all of the liquid evaporated in this sub-step: the droplets
-            // are gone (their number with them; QMOM has no sink at r = 0)
-            let gone = mdot < 0.0 && f < 1.0;
-            if gone {
-                out.removed += st.mu[0];
-                nu.take(st.mu[0], st.mu[0], np, true);
-            }
+            // at most the liquid there is
+            dm = dm.max(-held);
+            let mut mu = [0.0; 2 * nk::MAX_NODES];
+            nk::moments_of(&moved.q, &mut mu[..nm]);
             for k in 0..nm {
-                st.mu[k] = if gone {
-                    0.0
-                } else {
-                    (st.mu[k] + f * ds[k] * h).max(0.0)
-                };
+                mu[k] += fresh[k];
             }
+            st.mu = mu;
+            out.removed += moved.lost;
             st.yv -= dm / rho;
-            st.yl += dm / rho;
-            if gone {
-                st.yl = 0.0;
-            }
+            st.yl = (st.yl + dm / rho).max(0.0);
             st.t += dm * latent(st.t) / (rho * cp);
             out.dyv -= dm / rho;
-            if !gone {
-                out.nucleated += f * nrate * h;
-            }
-            // a realisable set: the moments of the quadrature of the new set
-            st.mu = realisable(st.mu, nm, self.cfg.nodes);
+            out.nucleated += fresh[0];
+            // the radii within their bounds, the liquid that of the gas
+            st.mu = realisable(self.tie_liquid(st.mu, rho * st.yl), nm, self.cfg.nodes);
             left -= h;
         }
         // nodes that shrank below their critical size in a sub-saturated
@@ -3135,50 +3180,153 @@ fn pdf_birth_radius(inp: &nk::FogInput) -> Option<f64> {
     (rk <= PDF_BIRTH_RADIUS_MAX).then_some(rk)
 }
 
-fn pdf_sources(
-    inp: &nk::FogInput,
-    pts: &[Pt],
-    q: &nk::Quadrature,
-    nm: usize,
-    ds: &mut [f64; 2 * nk::MAX_NODES],
-) -> (f64, f64) {
+/// The droplets born over the β-PDF of a cell (C7): their rate (1/(m³ s))
+/// and the radius of their mean volume. The droplets grow and evaporate at
+/// the cell mean `inp`.
+fn pdf_births(inp: &nk::FogInput, pts: &[Pt]) -> (f64, f64) {
     // a newborn lives only if it outgrows the critical radius of the cell
     // mean, at which it grows once its pocket has mixed out: none in a
     // sub-saturated cell
-    let (mut jm, mut birth3) = (0.0, 0.0);
-    if let Some(rk) = pdf_birth_radius(inp) {
-        for p in pts {
-            let nuc = nk::nucleation(&p.inp);
-            if nuc.j > 0.0 {
-                let rb = nk::BIRTH_RADIUS * nuc.r_crit.max(rk);
-                let wj = p.w * nuc.j;
-                for (k, d) in ds.iter_mut().enumerate().take(nm) {
-                    *d += wj * nk_pow(rb, k);
-                }
-                jm += wj;
-                birth3 += wj * rb * rb * rb;
+    let Some(rk) = pdf_birth_radius(inp) else {
+        return (0.0, 0.0);
+    };
+    let (mut n, mut v) = (0.0, 0.0);
+    for p in pts {
+        let nuc = nk::nucleation(&p.inp);
+        if nuc.j > 0.0 {
+            n += p.w * nuc.j;
+            v += p.w * nuc.j * (nk::BIRTH_RADIUS * nuc.r_crit.max(rk)).powi(3);
+        }
+    }
+    if n > 0.0 {
+        (n, (v / n).cbrt())
+    } else {
+        (0.0, 0.0)
+    }
+}
+
+/// Newborns count for the sub-step above this part of the droplets there.
+const BURST: f64 = 0.01;
+/// The part of the way to saturation a sub-step goes while they count.
+const BURST_TAKE: f64 = 0.02;
+
+/// The droplets born at a constant rate in a sub-step: `j` per m³ and
+/// second at the radius `r[0]`, and the radius over their age as straight
+/// pieces between (`t`, `r`), each up to 1.5 times the radius before.
+#[derive(Clone, Copy, Default)]
+struct Newborns {
+    j: f64,
+    n: usize,
+    t: [f64; Self::PIECES],
+    r: [f64; Self::PIECES],
+    g: [f64; Self::PIECES],
+}
+
+impl Newborns {
+    const PIECES: usize = 16;
+
+    fn of(inp: &nk::FogInput, j: f64, rb: f64) -> Self {
+        let mut b = Self {
+            j,
+            n: 1,
+            ..Default::default()
+        };
+        b.r[0] = rb;
+        b.g[0] = nk::growth(inp, 1.25 * rb).max(0.0);
+        while b.n < Self::PIECES && b.g[b.n - 1] > 0.0 {
+            let (i, r) = (b.n, b.r[b.n - 1]);
+            b.t[i] = b.t[i - 1] + 0.5 * r / b.g[i - 1];
+            b.r[i] = 1.5 * r;
+            b.g[i] = nk::growth(inp, 1.25 * b.r[i]).max(0.0);
+            b.n += 1;
+        }
+        b
+    }
+
+    /// The moments (per m³) of the droplets born over `h` seconds, at its
+    /// end: j ∫₀ʰ r(age)^k d age.
+    fn after(&self, h: f64) -> [f64; 2 * nk::MAX_NODES] {
+        let mut m = [0.0; 2 * nk::MAX_NODES];
+        for i in 0..self.n {
+            let end = if i + 1 < self.n {
+                self.t[i + 1].min(h)
+            } else {
+                h
+            };
+            let dt = end - self.t[i];
+            if !(dt > 0.0) {
+                break;
+            }
+            let (a, b) = (self.r[i], self.r[i] + self.g[i] * dt);
+            // the mean of r^k over a straight piece: Σ a^i b^(k−i)/(k+1)
+            let mut sum = 1.0;
+            let mut bk = 1.0;
+            for (k, m) in m.iter_mut().enumerate() {
+                *m += self.j * dt * sum / (k + 1) as f64;
+                bk *= b;
+                sum = sum * a + bk;
             }
         }
+        m
     }
-    // growth and evaporation at the cell mean
-    let mut g = [0.0; nk::MAX_NODES];
-    for i in 0..q.n {
-        g[i] = nk::growth(inp, q.r[i]);
-    }
-    for k in 1..nm {
+}
+
+/// The longest sub-step (s) at the growth rates `g` (m/s) of the nodes of
+/// `q`: nodes that take a tenth or more of the condensing vapour at most
+/// double their radius, the others grow by at most the larger of their
+/// radius and the mean free path `lambda` of the gas, below which G hardly
+/// depends on the radius.
+fn longest(q: &nk::Quadrature, g: &[f64; nk::MAX_NODES], lambda: f64) -> f64 {
+    let area = |i: usize| q.w[i] * q.r[i] * q.r[i] * g[i].max(0.0);
+    let all: f64 = (0..q.n).map(area).sum();
+    (0..q.n)
+        .filter(|&i| g[i] > 0.0 && q.w[i] > 0.0)
+        .map(|i| {
+            if area(i) >= 0.1 * all {
+                q.r[i] / g[i]
+            } else {
+                q.r[i].max(lambda) / g[i]
+            }
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The nodes of a quadrature after a sub-step.
+struct Sizes {
+    q: nk::Quadrature,
+    /// The change of μ₃ (1), without the newborns.
+    gain: f64,
+    /// The droplets that evaporated (1/m³).
+    lost: f64,
+}
+
+impl Sizes {
+    /// Every node at r + x. One that shrinks past [`NODE_RADIUS_MIN`] is
+    /// gone with its droplets, or stops at `floor` times its radius
+    /// (`floor` > 0: droplets on nuclei, whose haze has a radius of its own).
+    fn of(q: &nk::Quadrature, x: &[f64; nk::MAX_NODES], floor: f64) -> Self {
+        let mut m = Self {
+            q: nk::Quadrature::default(),
+            gain: 0.0,
+            lost: 0.0,
+        };
         for i in 0..q.n {
-            ds[k] += k as f64 * q.w[i] * nk_pow(q.r[i], k - 1) * g[i];
+            let (w, r) = (q.w[i], q.r[i]);
+            let x = x[i].max((floor - 1.0) * r);
+            let to = r + x;
+            if to < NODE_RADIUS_MIN && floor == 0.0 {
+                m.lost += w;
+                m.gain -= w * r * r * r;
+                continue;
+            }
+            m.q.r[m.q.n] = to;
+            m.q.w[m.q.n] = w;
+            m.q.n += 1;
+            // (r + x)³ − r³ without the cancellation
+            m.gain += w * x * (3.0 * r * (r + x) + x * x);
         }
+        m
     }
-    let m3 = if nm > 3 {
-        ds[3]
-    } else {
-        birth3
-            + (0..q.n)
-                .map(|i| 3.0 * q.w[i] * q.r[i] * q.r[i] * g[i])
-                .sum::<f64>()
-    };
-    (jm, m3)
 }
 
 /// The implicit rate S_p (1/s, ≤ 0) that takes the part `f` (−1 ≤ f < 0)
@@ -3325,6 +3473,62 @@ mod tests {
             (n.active(0), n.active(1), n.core, n.solute),
             (0.0, 0.0, 0.0, 0.0)
         );
+    }
+
+    #[test]
+    fn newborns_grow_from_the_moment_of_their_birth() {
+        // a straight path: r = 1 nm + 2 mm/s · age
+        let mut b = Newborns {
+            j: 1e20,
+            n: 1,
+            ..Default::default()
+        };
+        (b.r[0], b.g[0]) = (1e-9, 2e-3);
+        let h = 1e-5;
+        let m = b.after(h);
+        assert!((m[0] / 1e15 - 1.0).abs() < 1e-12);
+        for k in 1..6 {
+            let (a, e) = (1e-9_f64, 2.1e-8_f64);
+            let exact = 1e20 * (e.powi(k + 1) - a.powi(k + 1)) / (f64::from(k + 1) * 2e-3);
+            assert!((m[k as usize] / exact - 1.0).abs() < 1e-12, "k {k}");
+        }
+        // cut in two pieces it is the same
+        let mut c = b;
+        c.n = 2;
+        (c.t[1], c.r[1], c.g[1]) = (4e-6, 9e-9, 2e-3);
+        for (x, y) in c.after(h).iter().zip(m) {
+            assert!((x / y - 1.0).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn droplets_move_along_the_radius_and_vanish() {
+        let q = nk::Quadrature {
+            n: 2,
+            w: [2e12, 1e11, 0.0],
+            r: [1e-9, 5e-8, 0.0],
+            reduced: false,
+        };
+        // the small ones evaporate, the large ones grow by 3 nm
+        let x = [-4e-9, 3e-9, 0.0];
+        let m = Sizes::of(&q, &x, 0.0);
+        assert_eq!((m.q.n, m.q.w[0], m.lost), (1, 1e11, 2e12));
+        assert!((m.q.r[0] / 5.3e-8 - 1.0).abs() < 1e-12);
+        let exact = 1e11 * (5.3e-8_f64.powi(3) - 5e-8_f64.powi(3)) - 2e12 * 1e-27;
+        assert!(
+            (m.gain / exact - 1.0).abs() < 1e-9,
+            "{:e} {exact:e}",
+            m.gain
+        );
+        // on nuclei they stop at half their radius per sub-step
+        let m = Sizes::of(&q, &x, 0.5);
+        assert_eq!((m.q.n, m.q.r[0], m.lost), (2, 0.5e-9, 0.0));
+        // the sub-step: the nodes that take the vapour at most double, a
+        // newborn beside them grows by a mean free path at most
+        let g = [4e-3, 3e-3, 0.0];
+        assert!((longest(&q, &g, 7e-8) / (5e-8 / 3e-3) - 1.0).abs() < 1e-12);
+        assert!((longest(&q, &g, 0.0) / (1e-9 / 4e-3) - 1.0).abs() < 1e-12);
+        assert_eq!(longest(&q, &[-1.0, -1.0, 0.0], 7e-8), f64::INFINITY);
     }
 
     #[test]
@@ -3681,6 +3885,133 @@ require_convergence = false
         assert!(xj >= xp - 0.01, "the rate peaks at {xj}, S at {xp}");
         assert!(o.j_pdf < o.j_mean, "peak: {} vs {}", o.j_pdf, o.j_mean);
     }
+
+    /// A closed cell without fog at (`y`, `t`) after `end` seconds, every
+    /// droplet followed along its radius: each short step adds a cohort of
+    /// newborns, all cohorts grow by the kernels' G(r) (midpoint rule), the
+    /// vapour and the temperature follow the liquid. Returns the number per
+    /// m³, the mean radii μ₁/μ₀ and (μ₃/μ₀)^(1/3), the liquid (kg/m³) and T.
+    fn cohorts(fog: &Fog, y: &[f64], t0: f64, rho: f64, end: f64) -> [f64; 5] {
+        let vol = 4.0 / 3.0 * core::f64::consts::PI * fog.cfg.liquid_density;
+        let mut yy = [0.0; ks::MAX_SPECIES];
+        yy[..y.len()].copy_from_slice(y);
+        let mix = ks::mixture(&fog.species, &yy[..y.len()], t0);
+        let mv = fog.species[fog.iv].molar_mass;
+        let rest: f64 = (0..y.len())
+            .filter(|&i| i != fog.iv && !fog.species[i].is_condensed())
+            .map(|i| y[i] / fog.species[i].molar_mass)
+            .sum();
+        let air = (0..y.len())
+            .filter(|&i| i != fog.iv && !fog.species[i].is_condensed())
+            .max_by(|&a, &b| {
+                let m = |i: usize| y[i] / fog.species[i].molar_mass;
+                m(a).total_cmp(&m(b))
+            })
+            .unwrap();
+        let diff = ks::binary_diffusion(&fog.species[fog.iv], &fog.species[air], t0, fog.p0);
+        let lambda = mix.viscosity / fog.p0
+            * (core::f64::consts::PI * ks::R * t0 / (2.0 * mix.molar_mass)).sqrt();
+        let latent = |t: f64| fog.h(fog.iv, t) - fog.h(fog.il, t);
+        let input = |yv: f64, t: f64| nk::FogInput {
+            t,
+            p_v: fog.p0 * (yv / mv) / (yv / mv + rest),
+            p_sat: water::saturation_pressure(t),
+            sigma: nk::water_surface_tension(t),
+            rho_l: fog.cfg.liquid_density,
+            m_v: mv,
+            latent: latent(t),
+            k_g: mix.conductivity,
+            diff,
+            lambda,
+            model: nk::model::SELF_CONSISTENT,
+            factor: fog.cfg.factor,
+            core: 0.0,
+            solute: 0.0,
+            p: fog.p0,
+            law: nk::law::MASON,
+            gamma: 0.0,
+        };
+        let (mut yv, mut t, mut time) = (y[fog.iv], t0, 0.0);
+        let mut w: Vec<[f64; 2]> = Vec::new();
+        while time < end {
+            let i = input(yv, t);
+            let nuc = nk::nucleation(&i);
+            let rate: f64 = w
+                .iter()
+                .map(|c| 3.0 * c[0] * c[1] * c[1] * nk::growth(&i, c[1]))
+                .sum();
+            let gap = rho * yv * (1.0 - i.p_sat / i.p_v).abs().max(1e-4);
+            let mut h = (end - time).min(0.01 * gap / (vol * rate).abs().max(1e-300));
+            for c in &w {
+                h = h.min(0.2 * c[1].max(0.1 * lambda) / nk::growth(&i, c[1]).abs().max(1e-300));
+            }
+            let n: f64 = w.iter().map(|c| c[0]).sum();
+            if nuc.j > 1e-6 * n / end {
+                h = h.min((0.02 * n / nuc.j).max(1e-9));
+            }
+            let before: f64 = w.iter().map(|c| c[0] * c[1].powi(3)).sum();
+            for c in &mut w {
+                let mid = (c[1] + 0.5 * h * nk::growth(&i, c[1])).max(1e-10);
+                c[1] = (c[1] + h * nk::growth(&i, mid)).max(0.0);
+            }
+            w.retain(|c| c[1] > 1e-10);
+            if nuc.j > 1e-6 * n / end {
+                w.push([nuc.j * h, nk::BIRTH_RADIUS * nuc.r_crit]);
+            }
+            let after: f64 = w.iter().map(|c| c[0] * c[1].powi(3)).sum();
+            let dm = vol * (after - before) / rho;
+            yv -= dm;
+            t += dm * latent(t) / mix.cp;
+            time += h;
+        }
+        let m = |k: i32| w.iter().map(|c| c[0] * c[1].powi(k)).sum::<f64>();
+        [m(0), m(1) / m(0), (m(3) / m(0)).cbrt(), vol * m(3), t]
+    }
+
+    #[test]
+    fn a_burst_of_nucleation_meets_the_droplets_followed_one_by_one() {
+        let (fog, st) = duct_fog();
+        // the mixture of the quench duct at three places: a strong burst
+        // of small droplets, a stronger one, a weak one of large droplets
+        for xi in [0.1, 0.2, 0.35] {
+            let (y0, t0) = frozen(&fog, &st, xi);
+            let n: f64 = (0..y0.len())
+                .filter(|&i| !fog.species[i].is_condensed())
+                .map(|i| y0[i] / fog.species[i].molar_mass)
+                .sum();
+            let rho = fog.p0 / (ks::R * t0 * n);
+            let r = cohorts(&fog, &y0, t0, rho, 1e-3);
+            // one millisecond in 1, 5 and 50 steps of the flow
+            for steps in [1, 5, 50] {
+                let (mut y, mut t, mut mu) = (y0.clone(), t0, [0.0; 2 * nk::MAX_NODES]);
+                for _ in 0..steps {
+                    let dt = 1e-3 / f64::from(steps);
+                    let o = fog.cell_step(&y, t, fog.p0, rho, mu, Nuclei::default(), dt, None);
+                    assert!(!o.capped && o.steps < 60, "{} sub-steps", o.steps);
+                    y[fog.iv] += o.dyv;
+                    y[fog.il] -= o.dyv;
+                    t = o.t_end;
+                    for k in 0..4 {
+                        mu[k] += o.dmu[k];
+                    }
+                }
+                let c = [
+                    mu[0],
+                    mu[1] / mu[0],
+                    (mu[3] / mu[0]).cbrt(),
+                    rho * y[fog.il],
+                    t,
+                ];
+                eprintln!("xi {xi}, {steps} steps: {c:?} against {r:?}");
+                let ratio = c[0] / r[0];
+                assert!(ratio > 0.7 && ratio < 1.5, "number {ratio}");
+                assert!((c[1] / r[1] - 1.0).abs() < 0.15, "radius {}", c[1] / r[1]);
+                assert!((c[3] / r[3] - 1.0).abs() < 0.02, "liquid {}", c[3] / r[3]);
+                assert!((c[4] - r[4]).abs() < 0.1, "T {}", c[4] - r[4]);
+            }
+        }
+    }
+
     #[test]
     fn a_closed_cell_on_the_pdf_settles_at_saturation_with_more_droplets() {
         // a closed cell at a third of jet fluid, half segregated, run for

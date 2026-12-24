@@ -262,7 +262,7 @@ pub enum PropertyModel {
 /// `lewis` does not name: droplets do not diffuse like the molecules of a
 /// gas. It gives about 10⁻⁹ m²/s in air, the default diffusivity of the
 /// fog's moments (`[fog] diffusivity`), so that the fog liquid and its
-/// droplets spread alike (C8, D512; with the 0.7 of a gas the liquid of a
+/// droplets spread alike (C8, D513; with the 0.7 of a gas the liquid of a
 /// settling fog ran 1 cm ahead of its droplets in 2 s).
 pub const CONDENSED_NUMBER: f64 = 1.5e4;
 

@@ -3790,7 +3790,7 @@ fn run_one<F: FnMut(&str)>(
         // monitors and the field output of the same step too: nothing between
         // them changes the flow (GPU plan G1a: one copy per step, not two)
         let mut kept_state: Option<crate::simplec::State> = None;
-        // the enthalpy of the fog that deposited on the walls (C8, D512)
+        // the enthalpy of the fog that deposited on the walls (C8, D513)
         let fog_heat = match fog.as_ref() {
             Some(f) => f.deposition_enthalpy(&mut fl)?,
             None => 0.0,

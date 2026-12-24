@@ -1567,7 +1567,7 @@ pub struct FogSink {
     /// (cell, m) with m ≥ 0 (kg/s).
     pub rows: Vec<(u32, f64)>,
     /// The liquid that deposits on the walls in the step (fog track C8,
-    /// D512): a sink like that of `rows`.
+    /// D513): a sink like that of `rows`.
     pub deposit: Vec<(u32, f64)>,
     /// The drift of the droplets relative to the gas (C8): per field its
     /// net flow into every cell (kg/s times the field), explicit; the
@@ -5353,7 +5353,7 @@ impl Scalars {
     }
 
     /// As [`energy_fog_total`](Self::energy_fog_total) for the liquid that
-    /// deposits on the walls (C8, D512).
+    /// deposits on the walls (C8, D513).
     pub(crate) fn energy_fog_deposition(&self, t: &[f64]) -> Option<f64> {
         self.fog_enthalpy(t, |s| &s.deposit)
     }

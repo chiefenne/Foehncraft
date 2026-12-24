@@ -622,7 +622,7 @@ PR #292). What the code does:
   stage 7c keeps its mass fixed and refuses evaporation for the same
   reason), so the box has an outlet; a closed volume whose p₀ follows the
   mass the sources take out is open.
-- Merging, settling and deposition (part C8, D512, `[fog.coagulation]`,
+- Merging, settling and deposition (part C8, D513, `[fog.coagulation]`,
   `[fog.drift]`, flow-keys "Merging, settling and deposition"): before the
   fog step, the droplets first drift (each quadrature node at its fall
   speed, first-order upwind, the gas flows back, both with their
@@ -635,7 +635,15 @@ PR #292). What the code does:
   its droplets, now 1.5·10⁴ for every condensed species; the fog step of
   droplets that evaporate near S = 1 ran out of sub-steps, because its
   step length forgot the Kelvin term; the mass account of a closed box at
-  rest had a scale below its round-off (BAL001). Checks:
+  rest had a scale below its round-off (BAL001). The fog step itself
+  (since C1) made up to 200 times too many droplets in a burst when the
+  flow step was large: the first sub-step was not limited, newborns did
+  not grow within their sub-step, moments grew at their rates instead of
+  along the radius, and the step limit left out the latent heat. Now
+  the nodes move along the radius, newborns grow from their birth, and the
+  answer of the gas is solved exactly within the sub-step (linearised);
+  against droplets followed one by one (a unit test) the number is within
+  40 %, the liquid within 2 %, for 1, 5 and 50 flow steps per ms. Checks:
   `tools/check/fog_coagulation.py`.
 - Not yet: other liquids, boiling, the
   GPU entry of the evaporation kernel, several processes, a parcel

@@ -922,7 +922,7 @@ pub mod names {
     /// The gas's enthalpy of the handed-over liquid less the parcels' (the
     /// change of reference, as `spray vapour enthalpy`).
     pub const FOG_TO_PARCELS_ENTHALPY: &str = "fog to parcels enthalpy";
-    /// The fog liquid that deposits on the walls (fog track C8, D512).
+    /// The fog liquid that deposits on the walls (fog track C8, D513).
     pub const FOG_DEPOSITION: &str = "fog deposition";
     /// Its enthalpy, that of the liquid at the temperature of its cell.
     pub const FOG_DEPOSITION_ENTHALPY: &str = "fog deposition enthalpy";

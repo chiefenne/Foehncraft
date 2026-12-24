@@ -1,5 +1,5 @@
 """One command that checks the fog that merges, settles and deposits (fog
-track C8, D512) on this machine.
+track C8, D513) on this machine.
 
     python3 tools/check/fog_coagulation.py
 
@@ -215,7 +215,7 @@ def main():
     step("formatting", ["cargo", "fmt", "--all", "--check"], exit_ok("cargo fmt clean"))
     cargo = ["cargo", "test", "--locked", "--profile", "ci", "-p"]
     step("kernel tests of coagulation", [*cargo, "foehncraft-kernels", "--lib", "--", "coagulation::"], tests(9))
-    step("unit tests of the fog step", [*cargo, "foehncraft-flow", "--lib", "--", "fog::"], tests(6))
+    step("unit tests of the fog step", [*cargo, "foehncraft-flow", "--lib", "--", "fog::"], tests(14))
     step("fog tests of the flow crate", [*cargo, "foehncraft-flow", "--test", "flow2", "--", "fog::"], tests(11))
 
     def flow(case, name, *settings):

@@ -3777,7 +3777,7 @@
   },
   {
    "id": "fog.drift",
-   "title": "Fog droplets that merge, settle and deposit on the walls (C8, D512)",
+   "title": "Fog droplets that merge, settle and deposit on the walls (C8, D513)",
    "grade": "partial",
    "why": [
     "a model without reference data",
@@ -3788,7 +3788,8 @@
     "no inertial impaction in bends or on obstacles, no thermophoresis, smooth walls only, no settling through open boundaries",
     "turbulent merging and deposition need a RANS model; a mesh that resolves the wall layer under-predicts the deposition (use wall functions)",
     "the drift does not run in the all-speed form, on several ranks or on a deforming mesh; fog droplets do not merge with spray parcels",
-    "first-order upwind in space and time for the fall; the deposited totals restart at zero"
+    "first-order upwind in space and time for the fall; the deposited totals restart at zero",
+    "two quadrature nodes do not follow the ripening of a dense fine fog (large droplets growing on small ones over milliseconds): the closed cell with 1e17 droplets per m3 keeps up to 6 times too many after 5 ms"
    ],
    "range": {}
   },

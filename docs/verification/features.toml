@@ -5228,10 +5228,10 @@ gaps = [
 [[feature]]
 id = "fog.drift"
 area = "Multiphase"
-title = "Fog droplets that merge, settle and deposit on the walls (C8, D512)"
+title = "Fog droplets that merge, settle and deposit on the walls (C8, D513)"
 switch = "[fog.coagulation] brownian, turbulent, gravitational, factor; [fog.drift] settling, deposition; fog.initial, fog.boundary"
 model = true
-decisions = ["D512"]
+decisions = ["D513"]
 evidence = [
   { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::a_constant_kernel_follows_smoluchowski", what = "a constant kernel gives N = N0/(1 + beta N0 t/2) within 2e-3 with 2 and 3 nodes; the liquid is kept bit for bit" },
   { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::a_shear_kernel_closes_in_the_moments", what = "the number rate of the Saffman-Turner kernel is the closed form in the moments to 1e-6" },
@@ -5247,6 +5247,9 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::a_merging_fog_loses_droplets_and_keeps_its_liquid", what = "a closed box: the number falls, the liquid stays" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_reader_checks_the_drift_the_merging_and_the_given_sizes", what = "broken [fog.drift], [fog.coagulation], fog.initial and fog.boundary tables are refused (FOG001)" },
   { kind = "exact", test = "crates/foehncraft-flow/src/fog.rs::the_moments_follow_the_liquid_with_their_number_and_shape", what = "the moments tied to the liquid keep the number bit for bit and the relative widths of the size distribution to 1e-12" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::a_burst_of_nucleation_meets_the_droplets_followed_one_by_one", what = "a burst of nucleation in a closed cell at three mixtures, 1 ms in 1, 5 and 50 flow steps, against an independent integration that follows every cohort of droplets along the radius: number within 0.7 to 1.5, mean radius within 15 %, liquid within 2 %, temperature within 0.1 K" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fog.rs::newborns_grow_from_the_moment_of_their_birth", what = "the moments of droplets born at a constant rate and growing at a constant speed meet their integrals to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fog.rs::droplets_move_along_the_radius_and_vanish", what = "quadrature nodes move by their growth, an evaporated node leaves with its droplets, the volume change to 1e-9" },
   { kind = "exact", case = "fog_settling_box", what = "the floor takes rho Y_l V A per second within 1 %, the other walls nothing", doc = "docs/gallery/fog.md#fog-drift" },
   { kind = "consistency", case = "fog_merging_box", what = "the number of droplets over a fall by five times meets Smoluchowski's equation solved on 60 size classes within 1 %", doc = "docs/gallery/fog.md#fog-drift" },
   { kind = "consistency", case = "fog_deposition_pipe", what = "deposition velocity in a turbulent pipe at Re 50 000 for radii of 0.4 to 4 um within 6 to 16 % of Wood's (1981) fit to the measurements, the law that is built in: the check is of the wall treatment", doc = "docs/gallery/fog.md#fog-drift" },
@@ -5258,6 +5261,7 @@ gaps = [
   "turbulent merging and deposition need a RANS model; a mesh that resolves the wall layer under-predicts the deposition (use wall functions)",
   "the drift does not run in the all-speed form, on several ranks or on a deforming mesh; fog droplets do not merge with spray parcels",
   "first-order upwind in space and time for the fall; the deposited totals restart at zero",
+  "two quadrature nodes do not follow the ripening of a dense fine fog (large droplets growing on small ones over milliseconds): the closed cell with 1e17 droplets per m3 keeps up to 6 times too many after 5 ms",
 ]
 
 [[feature]]

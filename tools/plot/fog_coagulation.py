@@ -1,4 +1,4 @@
-"""Fog that merges, settles and deposits (fog track C8, D512; gallery and
+"""Fog that merges, settles and deposits (fog track C8, D513; gallery and
 recipe `fog-drift`).
 
 fog_settling_chamber.png: a coarse fog blown into a settling chamber at the
