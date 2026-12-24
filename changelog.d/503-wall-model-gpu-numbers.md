@@ -1,0 +1,1 @@
+- **GPU numbers of the cheaper wall model solve** (#498) on an RTX 2080: the wall-modelled channel runs 6.63x as fast as on the CPU (4.61x before), heated 5.83x (4.40x), with 262k cells 8.07x (7.07x). `gpu_before_after.py` skips the chart instead of failing when no model's copies changed. Gallery 449.

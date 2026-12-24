@@ -436,7 +436,7 @@ pub fn chemical_time(
     }
     let time = |i: usize| {
         let (y, r) = (z[i], f[i].abs());
-        (y > 0.0 && r > 0.0 && r.is_finite()).then(|| y / r)
+        (y > 0.0 && r > 0.0 && r.is_finite()).then_some(y / r)
     };
     let tc = if active.is_empty() {
         (0..n)
