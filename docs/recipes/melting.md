@@ -8,6 +8,7 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 | 510 | [Melt that flows past its solid](#melting-flow) |
 | @@C3@@ | [Freezing that lifts the surface](#melting-surface) |
 | @@C4@@ | [A sharper front for water and other pure substances](#melting-sharp-front) |
+| 512 | [A sharper front for water and other pure substances](#melting-sharp-front) |
 
 ---
 
@@ -136,7 +137,7 @@ solid does not float or sink.
 ---
 
 <a id="melting-sharp-front"></a>
-## @@C4@@. A sharper front for water and other pure substances
+## 512. A sharper front for water and other pure substances
 
 **One key.**
 

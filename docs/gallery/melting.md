@@ -8,6 +8,7 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | 510 | [Octadecane that melts beside a warm wall, and water past growing ice](#melting-flow) | C2 | the melt flows; `drag`, `dendrite_spacing` |
 | @@C3@@ | [Ice that needs more room than its water](#melting-surface) | C3 | `[[vof.phase]] melting`, `solid.density` |
 | @@C4@@ | [A sharp front inside the cell, against the enthalpy method](#melting-sharp-front) | C4 | `[energy.melting] front = "sharp"` |
+| 512 | [A sharp front inside the cell, against the enthalpy method](#melting-sharp-front) | C4 | `[energy.melting] front = "sharp"` |
 
 ---
 
@@ -134,7 +135,7 @@ add `--set time.end_time=1200.0` for a look at it.
 ---
 
 <a id="melting-sharp-front"></a>
-## @@C4@@. A sharp front inside the cell, against the enthalpy method
+## 512. A sharp front inside the cell, against the enthalpy method
 
 @@OCT@@
 
