@@ -53,6 +53,7 @@ instead.
 - [CI caches and case sets](#ci-caches-case-sets)
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
 - [Cavitation runs: the sheet onset and the cavity pressure](#cavitation-runs)
+- [Melting: the front cell](#melting-front-cell)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2437,3 +2438,21 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   whose input differs in one bit: if these differ as much, the GPU is not
   the cause, but the sensitivity may still be a fault. The two-fluid model
   had the same fault, and its cases had been called chaotic for days.
+
+<a id="melting-front-cell"></a>
+## Melting: the front cell
+
+- **Do not blend the conductivities of a front cell by its liquid
+  fraction.** The cell sits at T_m; what conducts to a colder neighbour is
+  solid, to a warmer one liquid. The blend k_s + f (k_l − k_s) made the ice
+  1 % too thin on 200 cells, and a switch by the state of the cell jumps,
+  so that some steps have no solution. The mean ∫k dT/ΔT between the two
+  temperatures (Kirchhoff) has neither fault (0.01 %).
+- **Cells that change phase take turns.** When every cell past the end of
+  its change switches at once, two neighbours at the front can switch back
+  and forth without end, and the heat of that step does not close. After six
+  passes only the one of each neighbouring group that is furthest past its
+  end switches.
+- **Repeat the energy solve to a tight tolerance.** With a loose linear
+  tolerance per pass the imbalance adds up (1.5e-7 of the heat flow against
+  4e-9 with 1e-5 per pass).
