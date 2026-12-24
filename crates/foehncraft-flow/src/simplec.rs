@@ -5362,7 +5362,22 @@ impl Flow {
             self.fluid_temperature()?
         };
         let t = match t {
-            Some(t) => t,
+            Some(mut t) => {
+                // the force is that of the melt, which is never colder than
+                // its solidus: cold solid is held by its drag, but its force
+                // would enter the face values of the melt beside it
+                let from = match self.cht.as_deref() {
+                    Some(c) => (c.fe.scalars.as_ref())
+                        .and_then(|s| s.melt_from())
+                        .map(|d| c.view.cell.iter().map(|&i| d[i as usize]).collect()),
+                    None => self.scalars.as_ref().and_then(|s| s.melt_from()),
+                };
+                let from: Vec<f64> = from.unwrap_or_default();
+                for (t, from) in t.iter_mut().zip(from) {
+                    *t = t.max(from);
+                }
+                t
+            }
             // no temperature: the wall rows of a deforming mesh alone
             // (on ranks also where the walls of this rank do not accelerate
             // but those of another rank do: the uploads below are collective)

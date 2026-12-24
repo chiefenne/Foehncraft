@@ -2500,6 +2500,13 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   large, also in a plain channel without ice (at 29 with cells of aspect
   ratio 10). The time step of a freezing front is seconds, that of the
   viscous flow in its gap is far below that.
+- **Cold solid must not lend its buoyancy to the melt.** The body force of a
+  cell enters the face values of its neighbours. Ice at −8 °C has by the
+  density curve of the water twelve times the force of the water beside it;
+  held by its drag it did not move, but single cells of water at its edge
+  ran at 80 mm/s where 8 mm/s is the fastest that buoyancy can drive. The
+  force is now that of the melt, at the melting point at least. The heat
+  balance closed all the time: compare the speeds with √(g Δρ/ρ L).
 - **Limit the drag of the solid.** A drag that is more than about 10⁶ times
   the other coefficients makes the coarse levels of the pressure multigrid
   lose their positive definiteness, and the pressure solve stops with

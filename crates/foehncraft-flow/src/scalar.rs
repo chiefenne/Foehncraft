@@ -3262,6 +3262,25 @@ impl Scalars {
         )
     }
 
+    /// The temperature from which on there is melt in every cell (K, step 41,
+    /// stage C2), −∞ where nothing melts: None when no fluid of the case
+    /// melts.
+    pub(crate) fn melt_from(&self) -> Option<Vec<f64>> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        e.melt.as_deref()?;
+        if !e.mats.iter().any(|m| m.fluid && m.melting.is_some()) {
+            return None;
+        }
+        let from = |m: &u32| {
+            let m = &e.mats[*m as usize];
+            match &m.melting {
+                Some(x) if m.fluid => x.solidus,
+                _ => f64::NEG_INFINITY,
+            }
+        };
+        Some(e.mat_cell.iter().map(from).collect())
+    }
+
     /// The solid and the liquid of every region that melts (step 41).
     pub(crate) fn melting_report(&self) -> Vec<crate::melting::RegionMelt> {
         let Some(e) = self.fields.iter().find_map(|f| f.energy.as_deref()) else {
