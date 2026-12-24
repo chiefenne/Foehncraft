@@ -357,7 +357,8 @@ steps = 16
     let a = restart::read(&da.join("restart.h5")).unwrap();
     let b = restart::read(&db.join("restart.h5")).unwrap();
     assert!(a.state.u.y.iter().any(|v| v.abs() > 1e-3));
-    assert!(a.state.u == b.state.u, "the continued velocity differs");
+    let same = a.state.u.x == b.state.u.x && a.state.u.y == b.state.u.y;
+    assert!(same, "the continued velocity differs");
     assert_eq!(a.state.p, b.state.p);
     assert_eq!(a.state.scalars, b.state.scalars);
     let _ = std::fs::remove_dir_all(&da);
