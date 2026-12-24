@@ -229,8 +229,7 @@ def dam(out, runs):
 
 
 def jet(out, run):
-    paths = list(files(run).values())
-    pick = [paths[round(i)] for i in np.linspace(len(paths) * 0.4, len(paths) - 1, 4)]
+    pick = at_times(run, [0.24, 0.36, 0.46, 0.57])
     fig, axes = plt.subplots(2, 2, figsize=(14.0, 7.0), constrained_layout=True, sharex=True, sharey=True)
     for ax, path in zip(axes.flat, pick, strict=True):
         (x, _, z), d, time = lattice(path, ["volume_fraction", "velocity"])
