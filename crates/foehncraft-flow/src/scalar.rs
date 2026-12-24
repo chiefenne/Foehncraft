@@ -8983,7 +8983,7 @@ pub(crate) fn summaries_on(
                 bs.push(ScalarBoundarySummary {
                     boundary: p.name.clone(),
                     mean: sum / area,
-                    mixed_mean: (mf > 0.0).then(|| msum / mf),
+                    mixed_mean: (mf > 0.0).then_some(msum / mf),
                     flux: flux / area,
                     heat_flow,
                     enthalpy_flow,
@@ -9079,8 +9079,8 @@ pub(crate) fn summaries_on(
                         evaporation_kg_h: vapour * 3600.0,
                         latent_w: latent,
                         air_heat_w: air,
-                        specific_energy_kj_kg: evaporating.then(|| air / vapour / 1000.0),
-                        thermal_efficiency: evaporating.then(|| -latent / air),
+                        specific_energy_kj_kg: evaporating.then_some(air / vapour / 1000.0),
+                        thermal_efficiency: evaporating.then_some(-latent / air),
                         outlet: None,
                     });
                 }
@@ -9237,7 +9237,7 @@ pub(crate) fn summaries_on(
                         bs.push(ScalarBoundarySummary {
                             boundary: bname.clone(),
                             mean: sum / area,
-                            mixed_mean: bulk.or((mf > 0.0).then(|| msum / mf)),
+                            mixed_mean: bulk.or((mf > 0.0).then_some(msum / mf)),
                             flux: flux / area,
                             heat_flow: None,
                             enthalpy_flow: None,
