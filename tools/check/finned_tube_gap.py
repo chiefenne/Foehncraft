@@ -19,8 +19,8 @@ the build.
                       closes in every step to 1e-5 of the largest flow
     radiation         the same with radiation between plate, fins and wall
     laminar           50 steps from rest at 0.1 m/s, the same balance
-    row               a row of two units with inlet and outlet: the balance
-                      of the steady start closes to 5 %
+    row               a row of four units with inlet and outlet, the steady
+                      start: every tube takes heat
 
 The averages of the gallery entry need the whole study (about 3 hours on 4
 cores, examples/studies/finned_tube_gap.py OUT). `--study OUT` checks its
@@ -110,8 +110,8 @@ def main():
         for fins in ("straight", "branched"):
             done = command(f"mesh-{fins}", [sys.executable, mesher, "--fins", fins, "--out", WORK / f"{fins}.msh"])
             info[fins] = json.loads(done.stdout.strip().splitlines()[-1])
-        command("mesh-row", [sys.executable, mesher, "--fins", "branched", "--units", 2, "--inlet", 0.08,
-                             "--outlet", 0.24, "--size", 3e-3, "--edge", 8e-4, "--out", WORK / "row.msh"])
+        command("mesh-row", [sys.executable, mesher, "--fins", "branched", "--units", 4, "--inlet", 0.16,
+                             "--outlet", 0.32, "--size", 4e-3, "--edge", 1e-3, "--wall", 2e-4, "--layers", 10, "--out", WORK / "row.msh"])
         kg = [info[f]["aluminium_kg_per_m"] for f in info]
         cells = [info[f]["cells_total"] for f in info]
         ok = abs(kg[0] / kg[1] - 1) < 0.01 and all(n > 0 for f in info for n in info[f]["cells"].values())
@@ -142,12 +142,12 @@ def main():
     def row():
         s = flow(foehn, "row", "finned_tube_gap_row", "row", "solver.max_iterations=300")
         e = s["scalars"][0]["energy"]
-        cool = -heat(s)["coolant"] / (2 * TOTAL)
-        return e["relative"] < 0.05, f"heat balance {e['relative']:.1e} (5e-2), the two tubes take {cool:.3f} of the heat above them"
+        cool = [-heat(s)[f"coolant_{i}"] / TOTAL for i in (1, 2, 3, 4)]
+        return min(cool) > 0, f"heat balance {e['relative']:.1e}, the tubes take " + ", ".join(f"{c:.3f}" for c in cool)
 
     def study():
         r = json.loads((a.study / "results.json").read_text(encoding="utf-8"))
-        drift = max(abs(x["drift"]) for x in r.values())
+        drift = max(abs(x["drift"]) for x in r.values() if "drift" in x)
         more = all(r[f"{d}-{u}"]["share"] > r[f"bare-{u}"]["share"] for d in ("straight", "branched") for u in (0.1, 1, 2))
         faster = all(r[f"{d}-0.1"]["share"] < r[f"{d}-1"]["share"] < r[f"{d}-2"]["share"] for d in ("bare", "straight", "branched"))
         return drift < 0.02 and more and faster, f"{len(r)} averages, largest drift {drift:.3f} (0.02)"

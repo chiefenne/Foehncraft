@@ -32,7 +32,7 @@ DESIGNS = {
     "straight": ("11 straight fins", "#2471a3", "s"),
     "branched": ("7 branched fins", "#c0392b", "^"),
 }
-FLUID, SOLID_EDGE = 0, "#111111"
+SOLID_EDGE = "#111111"
 
 
 def section(path):
@@ -61,7 +61,7 @@ def wanted(data, name):
 
 
 def paint(ax, polygons, values, lo, hi):
-    pc = PolyCollection(polygons, array=values, cmap=RAINBOW, edgecolors="face", linewidths=0.15)
+    pc = PolyCollection(polygons, array=values, cmap=RAINBOW, edgecolors="face", linewidths=0.4)
     pc.set_clim(lo, hi)
     ax.add_collection(pc)
     ax.set_aspect("equal")
@@ -97,7 +97,7 @@ def fields(study, results, png):
     for row, (d, (label, _, _)) in zip(axes, DESIGNS.items()):
         polygons, data = runs[d]
         zone = wanted(data, "zone")
-        t = paint(row[0], polygons, wanted(data, "temperature"), 300.0, 365.0)
+        t = paint(row[0], polygons, wanted(data, "temperature"), 300.0, 350.0)
         v = np.where(zone == zone_of_air(polygons, zone), speed_of(data), np.nan)
         s = paint(row[1], polygons, v, 0.0, top_speed)
         r = results[f"{d}-1"]
@@ -128,7 +128,9 @@ def charts(results, png):
         b.plot(u, [x["T_plate"] - 273.15 for x in r], color=colour, marker=mark)
         c.plot([x["dp"] for x in r], [x["U"] for x in r], color=colour, marker=mark)
         for x, y in zip(u, r):
-            c.annotate(f"{x:g} m/s", (y["dp"], y["U"]), textcoords="offset points", xytext=(6, -10), fontsize=8, color=colour)
+            if d != "branched":
+                c.annotate(f"{x:g} m/s", (y["dp"], y["U"]), textcoords="offset points",
+                           xytext=(-8, 8), ha="right", fontsize=8, color=colour)
         for kind, fill in (("bright", "white"), ("dark", "black")):
             w = [x for x in (0.1, 1.0) if f"{d}-{x:g}-{kind}" in results]
             q = [results[f"{d}-{x:g}-{kind}"] for x in w]

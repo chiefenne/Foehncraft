@@ -3,13 +3,14 @@
 # finned_tube_gap.toml, where the geometry and the heat source are explained.
 #
 #   pip install gmsh shapely numpy
-#   python3 examples/meshes/finned_tube_gap.py --fins branched --units 4 --inlet 0.16 --outlet 0.4 --out target/finned/row.msh
+#   python3 examples/meshes/finned_tube_gap.py --fins branched --units 4 --inlet 0.16 --outlet 0.32 #       --size 3.5e-3 --edge 9e-4 --wall 1.5e-4 --layers 12 --glass-cells 4 --out target/finned/row.msh
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/finned_tube_gap_row.toml --out target/finned/row_steady
 #
 # Ambient air at 300 K enters with 1 m/s, 0.16 m before the first unit, and
-# leaves 0.4 m behind the last one; the plate is heated over the whole
+# leaves 0.32 m behind the last one; the plate is heated over the whole
 # length. The first units see cold air, the later ones approach the periodic
-# unit.
+# unit. Like finned_tube_gap.toml this is a start: the time-resolved run from
+# it, and the average, are in examples/studies/finned_tube_gap.py.
 
 case_format = "0.7"
 
@@ -87,9 +88,24 @@ type = "wall"
 [boundary.glass_top.energy]          # the loss upward
 heat_transfer_coefficient = 10.0     # W/(m² K)
 ambient_temperature = 300.0
-[boundary.coolant]
+[boundary.coolant_1]
 type = "wall"
-[boundary.coolant.energy]            # the bore of the tube
+[boundary.coolant_1.energy]          # the bore of the tube
+heat_transfer_coefficient = 3000.0
+ambient_temperature = 300.0
+[boundary.coolant_2]
+type = "wall"
+[boundary.coolant_2.energy]          # the bore of the tube
+heat_transfer_coefficient = 3000.0
+ambient_temperature = 300.0
+[boundary.coolant_3]
+type = "wall"
+[boundary.coolant_3.energy]          # the bore of the tube
+heat_transfer_coefficient = 3000.0
+ambient_temperature = 300.0
+[boundary.coolant_4]
+type = "wall"
+[boundary.coolant_4.energy]          # the bore of the tube
 heat_transfer_coefficient = 3000.0
 ambient_temperature = 300.0
 [boundary.floor]                     # the insulated wall

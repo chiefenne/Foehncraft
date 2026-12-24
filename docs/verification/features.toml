@@ -701,6 +701,7 @@ switch = 'type = "periodic"'
 evidence = [
   { kind = "exact", case = "poiseuille_periodic", what = "periodic Poiseuille flow, second order", doc = "docs/verification/stage6.md#periodic-boundaries-part-6p" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/periodic.rs::periodic_poiseuille_equals_the_open_channel", what = "equals the open channel" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/periodic.rs::a_ribbed_module_is_driven_by_its_mass_flow", what = "a module with a rib across the flow: the pressure gradient found by the mass-flow drive gives that mass flow back to 10⁻⁵" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/periodic.rs::periodic_restart_continues_bit_identically", what = "restart continues bitwise" },
 ]
 

@@ -103,6 +103,7 @@ fn ribbed(drive: &str) -> FlowReport {
             "[boundary.ymax]",
             "[boundary.rib]\ntype = \"wall\"\n[boundary.ymax]",
         )
+        .replace("relaxation = 0.9", "relaxation = 0.8")
         .replace("max_iterations = 5000", "max_iterations = 600");
     let (head, tail) = t.split_once("[analytic]").unwrap();
     let output = tail.split_once("[output]").unwrap().1;
@@ -110,7 +111,8 @@ fn ribbed(drive: &str) -> FlowReport {
 }
 
 /// Driving a ribbed module by its mass flow converges, holds the mass flow
-/// and gives the state of the pressure gradient it finds.
+/// and gives the state of the pressure gradient it finds. With the response
+/// of the uniform force alone this case diverged in its fourth iteration.
 #[test]
 fn a_ribbed_module_is_driven_by_its_mass_flow() {
     let r = ribbed("mass_flow = 0.1 ");

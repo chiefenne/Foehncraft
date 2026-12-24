@@ -28,7 +28,8 @@ plate and the wall, with quadrilateral layers.
 
 Zones: `air`, `tube`, `profile`, `glass`.
 Boundaries: `air_in`, `air_out`, `glass_in`, `glass_out` (the two ends),
-`coolant` (inside of the tubes), `glass_top`, `floor`, `front`, `back`.
+`coolant` (inside of the tube; in a row `coolant_1`, `coolant_2`, ...
+per unit), `glass_top`, `floor`, `front`, `back`.
 The default sizes are those of the turbulent runs. Lengths in m. Needs Gmsh
 and Shapely.
 """
@@ -135,7 +136,7 @@ def build(a):
 
     rows, ends = line_rows()
     loops = [geo.addCurveLoop([rows[i], ends[1][i], -rows[i + 1], -ends[0][i]]) for i in range(4)]
-    tube_faces, profile_faces, wall, inner, holes = [], [], [], [], []
+    tube_faces, profile_faces, wall, holes, inner = [], [], [], [], {}
     profile_area = 0.0
 
     def circle(cx, cy, r, count):
@@ -153,7 +154,7 @@ def build(a):
             cx, cy = a.inlet + (u + (k + 0.5) / a.tubes) * PITCH, GAP / 2
             bore, bore_loop = circle(cx, cy, TUBE_IN, around)
             skin, skin_loop = circle(cx, cy, TUBE_OUT, around)
-            inner += bore
+            inner |= dict.fromkeys(bore, "coolant" if a.units == 1 else f"coolant_{u + 1}")
             tube_faces.append(geo.addPlaneSurface([skin_loop, bore_loop]))
             xy, shape = outline(segs, t0, a.fillet, a.edge)
             profile_area = shape.area - math.pi * TUBE_OUT ** 2
@@ -184,7 +185,7 @@ def build(a):
 
     # one layer of cells along the tube
     zones = {"air": air_faces, "tube": tube_faces, "profile": profile_faces, "glass": glass_faces}
-    named = {rows[0]: "floor", rows[4]: "glass_top", **dict.fromkeys(inner, "coolant")}
+    named = {rows[0]: "floor", rows[4]: "glass_top", **inner}
     for side, end in zip(("in", "out"), ends):
         named |= {**dict.fromkeys(end[:3], f"air_{side}"), end[3]: f"glass_{side}"}
     volumes, groups = {}, {"front": [f for fs in zones.values() for f in fs], "back": []}

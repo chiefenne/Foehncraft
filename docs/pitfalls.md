@@ -53,6 +53,7 @@ instead.
 - [CI caches and case sets](#ci-caches-case-sets)
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
 - [Cavitation runs: the sheet onset and the cavity pressure](#cavitation-runs)
+- [Bodies in a periodic unit: the drive, the start and the average](#periodic-unit-bodies)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2437,3 +2438,34 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   whose input differs in one bit: if these differ as much, the GPU is not
   the cause, but the sensitivity may still be a fault. The two-fluid model
   had the same fault, and its cases had been called chaotic for days.
+
+<a id="periodic-unit-bodies"></a>
+## Bodies in a periodic unit: the drive, the start and the average
+
+- **A uniform force does not keep continuity where something blocks the
+  unit.** The mass-flow drive (D29) added the velocity a unit force gives,
+  D t̂, in every outer iteration. In a straight channel that velocity keeps
+  continuity. With a finned tube across the unit it pushed through the
+  metal, and the run diverged within ten iterations. The same case with a
+  fixed `pressure_gradient` ran, which showed that the drive was the cause.
+  Now the pressure the force raises is solved with it.
+- **A violent start changes the pressure matrix faster than the multigrid
+  is rebuilt.** With `amg_rebuild = 10` the pressure solve sat at its limit
+  of 100 iterations in the second iteration, and the run diverged in the
+  third or fourth. `amg_rebuild = 1` with upwind and a momentum relaxation
+  of 0.3 for the first 60 iterations gets over it; a `[[schedule]]` then
+  goes to second order.
+- **A steady run of a shedding wake ends at the wrong heat flow.** The
+  residuals stop falling at about 1e-3, and the share of heat then drifts
+  with the iterations. Take it as the start of a time-resolved run and
+  average that.
+- **Scale the density of the solids, not the time.** With constant
+  properties and no buoyancy the average temperature does not depend on
+  the ρ c_p of the solids. With the true values the glass needs hours, with
+  ρ × 5e-4 it follows the air within seconds. The heat that leaves the
+  plate and the heat the coolant takes (`<boundary>_heat` in `heat.csv`)
+  must agree before anything is read off.
+- **The default tolerances of a time step can be far tighter than its
+  error.** The momentum solves ran into their limit of 50 iterations at
+  1e-8. With 1e-3 the heat flows agreed to four digits for 60 % of the
+  cost.

@@ -90,7 +90,7 @@ type = "symmetry"
 
 [time]
 time_step = 0.01
-end_time = 80.0
+end_time = 40.0
 
 [solver]
 algorithm = "piso"

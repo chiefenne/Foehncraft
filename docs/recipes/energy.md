@@ -20,6 +20,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 396h | [Let a heat pipe dry out: a drained wick, the dry share of the wick surface and the saturation field](#heat-pipe-dryout) |
 | 396i | [Check the boiling limit of a heat pipe: the nucleation radius, the wall superheat and the face that decides it](#heat-pipe-boiling) |
 | 379 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
+| 509 | [Compare finned tubes in a heated gap: heat captured, plate temperature and pressure drop of one unit of a row](#finned-tube-gap) |
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
 | 387c | [Check the energy of a run in first-law form, per region and over the run](#first-law) |
@@ -3273,6 +3274,80 @@ target/release/foehn flow examples/cases/flow/cht_concentric_pipes_periodic.toml
 target/release/foehn flow examples/cases/flow/cht_two_fluids_periodic.toml --out output/plate
 target/release/foehn flow examples/cases/flow/cht_channel_walls_periodic.toml --out output/walls
 ```
+
+<a id="finned-tube-gap"></a>
+## 509. Compare finned tubes in a heated gap: heat captured, plate temperature and pressure drop of one unit of a row
+
+**When.** A tube with fins stands across an air flow between a heated plate
+and a wall, one of a long row, and you want to know which share of the heat
+reaches the coolant, how warm the plate gets and what the pressure drop is.
+The same steps serve any body in a periodic unit whose wake sheds eddies.
+
+**1. The mesh.** Gmsh makes it from the shape of the fins; one cell layer
+along the tube:
+
+```
+pip install gmsh shapely numpy matplotlib h5py
+python3 examples/meshes/finned_tube_gap.py --fins branched --out target/finned/branched.msh
+```
+
+`--fins bare | straight | branched`, `--stems`, `--levels` (forks), `--area`
+(cross-section of the fins, so the aluminium per metre), `--tubes` (per
+unit), `--units`, `--inlet` and `--outlet` (a finite row). The first line
+of the output lists the cells, the thickness of the fins and the mass.
+
+**2. A start, then the run in time.** The steady run does not converge, its
+wake sheds; it gives the start of the time-resolved one:
+
+```
+target/release/foehn flow examples/cases/flow/finned_tube_gap.toml --out target/finned/steady
+target/release/foehn flow examples/cases/flow/finned_tube_gap_unsteady.toml --out target/finned/unsteady
+```
+
+At 0.1 m/s `finned_tube_gap_laminar.toml` starts from rest and needs no
+steady run. Another speed is `--set boundary.air_in.mass_flow=…`
+(8.825e-4 kg/s per m/s) with a time step that falls with it.
+
+**3. The average.** `heat.csv` has one row per step: `coolant_heat` and
+`glass_top_heat`, the heat that enters through the bore of the tube and the
+top of the plate (both negative here). With the heat of the plate Q = 1.28 W
+
+- the share captured is −coolant_heat/Q,
+- the share the plate gives to the gap is 1 + glass_top_heat/Q.
+
+Average only where both agree. `forces.csv` gives the pressure drop: the
+sum of the `_fx` columns over the cross-section of the gap.
+
+**4. Radiation.** Clear air, grey surfaces; the emissivity of a solid is a
+key of its material, that of the insulated wall one of `[radiation]`:
+
+```toml
+[radiation]
+regions = ["fluid"]
+interval = 200                 # energy solves between two calls
+average = 4
+[radiation.emissivity]
+floor = 0.9
+# and emissivity = 0.9 in [materials.plate-glass], 0.1 or 0.9 in [materials.fin-aluminium]
+```
+
+**5. All designs.** The study meshes and runs everything of
+[gallery 509](../gallery/energy.md#finned-tube-gap) and writes report.md;
+finished runs are kept, `--only NAME …` takes some of them:
+
+```
+python3 examples/studies/finned_tube_gap.py target/finned/study --jobs 4
+python3 tools/check/finned_tube_gap.py --study target/finned/study
+```
+
+**If it does not start.** A unit that is mostly blocked needs the gentle
+start of the steady case: `amg_rebuild = 1`, upwind, a momentum relaxation
+of 0.3, then a `[[schedule]]` to second order.
+
+**Limits.** No buoyancy, although it matters in a real gap at 0.1 m/s; a 2D
+wake (no eddies along the tube); no condensation; no contact resistance
+between tube and profile (add it with
+`[interfaces.<name>] contact_resistance`, [recipe 160](#cht-contact)).
 
 <a id="ledger"></a>
 ## 238. Read the conservation ledger of a run as data, and book a module's rows on it
