@@ -178,20 +178,6 @@ impl Front {
         self.last.fill(Bracket::default());
     }
 
-    pub fn worst(&self, f: &[f64], on: &[bool]) -> String {
-        let mut w = (0.0, 0);
-        for c in 0..f.len() {
-            if on[c]
-                && let Some((p, r)) = self.last[c].last
-                && r.abs() > w.0
-            {
-                w = (r.abs(), c);
-                let _ = p;
-            }
-        }
-        format!("cell {} {:?}", w.1, self.last[w.1])
-    }
-
     /// Where the front stands in cell `c` (as a liquid fraction).
     pub fn place(&self, c: usize) -> f64 {
         self.place[c]

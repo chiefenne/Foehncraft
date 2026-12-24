@@ -657,17 +657,8 @@ impl Melt {
                 }
             }
             // (the heat flow of the step follows the place: ten times tighter)
-            let before = change;
             let far = front.settle(&self.f, &self.changing);
             change = change.max(10.0 * far);
-            if std::env::var_os("FC_MELT").is_some() {
-                let n = self.changing.iter().filter(|x| **x).count();
-                eprintln!(
-                    "pass {pass} before {before:.1e} far {far:.1e} n {n} done {} {}",
-                    done.len(),
-                    front.worst(&self.f, &self.changing)
-                );
-            }
         }
         self.passes = pass + 1;
         self.change = change;
