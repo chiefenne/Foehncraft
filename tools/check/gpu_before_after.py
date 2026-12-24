@@ -19,7 +19,8 @@ checkout, so models added with the change are measured before it, too.
 One line per step: PASS or FAIL, the step, its numbers and seconds; the last
 line says whether every step passed (exit status 0 only then). The chart goes
 to target/gpu-before-after/gpu_sweep_before_after.png, the two tables next to
-it; without matplotlib the chart step prints SKIP and is not counted. It
+it; without matplotlib, or when no model's copies changed by more than 5 %,
+the chart step prints SKIP and is not counted. It
 writes only below target/. A sweep with a failed row still gives its table;
 tables and chart of an earlier run are removed at the start.
 """
@@ -151,9 +152,15 @@ def main():
         start = time.time()
         done, _ = run([sys.executable, "-m", "tools.plot.gpu_sweep", str(WORK), str(WORK / "after.json"),
                        "--before", str(WORK / "before.json")])
-        line(done.returncode == 0, "chart", str(WORK / "gpu_sweep_before_after.png")
-             if done.returncode == 0 else (done.stderr.strip().splitlines() or ["no output"])[-1][:100],
-             time.time() - start)
+        last = (done.stderr.strip().splitlines() or ["no output"])[-1][:100]
+        if done.returncode != 0 and last.startswith("no model changed"):
+            # the chart shows the copies; a change that only makes kernels
+            # faster leaves them as they were (#498)
+            print(f"SKIP  {'chart':34s} no model copies more or less than before: nothing to draw; "
+                  "the numbers are in the tables  [0 s]", flush=True)
+        else:
+            line(done.returncode == 0, "chart", str(WORK / "gpu_sweep_before_after.png")
+                 if done.returncode == 0 else last, time.time() - start)
     run(["git", "worktree", "remove", "--force", str(TREE)])
     return finish()
 
