@@ -84,7 +84,7 @@ type = "symmetry"
 
 [time]
 scheme = "bdf2"
-time_step = 0.5                      # one pass per step: Courant number below 3
+time_step = 0.5                      # one pass per step: Courant number below 4
 end_time = 12000.0
 
 [output]

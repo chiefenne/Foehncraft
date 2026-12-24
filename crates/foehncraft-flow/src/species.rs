@@ -1567,7 +1567,7 @@ pub fn outflow_fraction(
             out -= conv + dif;
         }
     }
-    (mass > 0.0).then(|| out / mass)
+    (mass > 0.0).then_some(out / mass)
 }
 
 /// The species part of the report: per species its extremes and its
