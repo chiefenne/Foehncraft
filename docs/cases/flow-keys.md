@@ -1101,8 +1101,8 @@ dissipation; all off by default, so no existing result changes
 **Large-eddy simulation: `[les]`** (step 37, LES1, D481). An equation-free
 subgrid viscosity from the resolved velocity gradient and the filter width,
 added to the face viscosity of the momentum rows every outer iteration;
-transient laminar cases only, no regions, multiphase, all-speed form or
-species yet (LES001). Energy and passive scalars get a subgrid flux
+transient laminar cases only, no regions, two-fluid model, all-speed form or
+species yet (LES001); with `[vof]` see [below](#les-interface). Energy and passive scalars get a subgrid flux
 ν_sgs/Pr_t with the `turbulent_prandtl` of the scalar (0.85 by default;
 walls conduct molecularly). The subgrid viscosity is computed in the
 device entries `sgs_cells` and `sgs_faces` (CPU and GPU). Several ranks
@@ -1113,14 +1113,68 @@ rank ([gallery 479b](../gallery/les.md#les-subgrid),
 
 | Key | Default | Meaning |
 |---|---|---|
-| `les.model` | `"sigma"` | `sigma` (Nicoud et al. 2011), `wale` (Nicoud & Ducros 1999), `vreman` (Vreman 2004), `amd` (Rozema et al. 2015), `smagorinsky` (ν = (C_s Δ)² \|S\|; not zero at walls: use it with `[les.dynamic]`), or `none` (implicit LES: no model, the same fields and ledger rows) |
-| `les.constant` | the published value | σ 1.35, WALE 0.325, Vreman 0.07, AMD 0.3, Smagorinsky 0.17; > 0; not with `none`; with `[les.dynamic]` only the start of the Lagrangian averages |
+| `les.model` | `"sigma"` | `sigma` (Nicoud et al. 2011), `wale` (Nicoud & Ducros 1999), `vreman` (Vreman 2004), `amd` (Rozema et al. 2015), `smagorinsky` (ν = (C_s Δ)² \|S\|; not zero at walls: use it with `[les.dynamic]`), `k-equation` (one transport equation for the subgrid kinetic energy, [below](#les-interface)), or `none` (implicit LES: no model, the same fields and ledger rows) |
+| `les.constant` | the published value | σ 1.35, WALE 0.325, Vreman 0.07, AMD 0.3, Smagorinsky 0.17, C_k of `k-equation` 0.094; > 0; not with `none`; with `[les.dynamic]` only the start of the Lagrangian averages |
 | `les.filter_width` | `"cube-root"` | `cube-root` V^{1/3}, `max-extent` the largest face-normal distance δ_f = \|S_f\|/(d_f·n_f) of the cell (twice the centroid-to-face distance on a boundary), `face-distance` the area-weighted rms of the δ_f |
 
 Output: cell fields `nu_sgs` (m²/s), `filter_width` (m) and
 `sgs_viscosity_ratio` (ν_sgs/ν); the column `subgrid_dissipation` (W) of
 `balance.csv` and `result.json`, the part of the viscous dissipation that the
 subgrid viscosity makes.
+
+<a id="les-interface"></a>
+**One equation for the subgrid energy, and two fluids: `[les.k_equation]`
+and `[les.interface]`** (step 38, LM3, D490, D491, D493).
+`model = "k-equation"` solves (Yoshizawa & Horiuti 1985)
+
+∂(ρk)/∂t + ∇·(ρuk) = ∇·((μ + ρν)∇k) + ρν 2S:S − ρ C_ε k^{3/2}/Δ + P,
+ν = C_k Δ √k,
+
+in every outer iteration, with k = 0 at walls. It works with one fluid and
+with `[vof]`; P is the work of the interface terms below on the subgrid
+motion.
+
+`[les]` with `[vof]` works without `[les.interface]`: the subgrid stress takes
+the density and the viscosity of the mixture of each face. The section adds
+the terms that only an interface has, each behind its own switch. The ones
+that are left out are named in the log and in `result.json` (LIM012)
+([gallery 507](../gallery/les.md#les-vof), [recipe 507](../recipes/les.md#les-vof)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `les.k_equation.dissipation` | 1.048 | C_ε |
+| `les.k_equation.initial` | in balance | k at the start (m²/s²); by default the value at which production and dissipation of the start field balance |
+| `les.k_equation.inflow` | 0 | k of the fluid that comes in (m²/s²) |
+| `les.interface.volume_fraction_flux` | `"none"` | the subgrid flux of α: `scale-similarity` (from the values of the cell and its neighbours) or `bimodal`, ½ α(1 − α) Δ (n·∇)u, two fluids on the two sides of a plane. Its face fluxes are limited (Zalesak 1979): α stays in [0, 1] and both volumes are conserved to round-off. They carry mass, and momentum with it. Not with `[energy]` |
+| `les.interface.flux_constant` | 1 or 0.5 | its coefficient: 1 of the scale similarity, 0.5 of the bimodal model |
+| `les.interface.surface_tension` | `"none"` | `scale-similarity`: the subgrid surface tension with means weighted by the interface area (Hasslberger et al. 2020), in balance with the pressure at the faces |
+| `les.interface.tension_constant` | 1 | its coefficient |
+| `les.interface.damping` | off | C of the factor 1 − exp(−(d/(C Δ))²) on ν_sgs, d the distance to the interface |
+| `les.interface.damping_side` | both | the name of the phase in which the damping acts |
+| `les.interface.central_blending` | as everywhere | the central fraction of the momentum convection at the interface, at most; with `scheme = "central"` |
+
+Output: the cell fields `k_sgs` (m²/s²), `sgs_interface_damping` and
+`cells_per_drop_diameter` (the diameter of the sphere with the curvature of
+the interface, in filter widths: below about 4 a drop is not resolved),
+`les_interface.csv`, and the column `subgrid_dissipation_interface` of
+`balance.csv`. The restart file has `les_k` and `les_k_old`: a run continues
+bitwise. Several ranks give the bits of one rank.
+
+<a id="vof-gauge"></a>
+**Water gauges and an inflow through a part of a side.** `[[vof.gauge]]`
+(`name`, `point`) is a wire along gravity through a point: the length of it
+that phase 1 covers (m) is the column `<name>_height` of `vof.csv`.
+`[vof.inflow]` takes an expression of x, y and z in place of a number, as the
+velocity of a `velocity-inlet` does.
+
+```toml
+[[vof.gauge]]
+name = "h2"
+point = [1.732, 0.5, 0.0]       # its height does not count
+
+[vof.inflow]
+xmin = "if((y/0.02)^2 + ((z - 0.045)/0.02)^2 < 1, 1, 0)"   # a round jet
+```
 
 <a id="les-dynamic"></a>
 **The dynamic procedure: `[les.dynamic]`** (step 37, item 7). The
