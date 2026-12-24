@@ -2500,13 +2500,20 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   large, also in a plain channel without ice (at 29 with cells of aspect
   ratio 10). The time step of a freezing front is seconds, that of the
   viscous flow in its gap is far below that.
+- **Keep the pressure inside held solid away from the melt.** The pressure of
+  a cell that stands still is whatever closes the fluxes of its faces. The
+  plain Rhie–Chow flux takes the mean pressure gradient of two cells times
+  their mean D, so a face between solid and melt moved the melt by the
+  gradient inside the solid: around ice with a stair-shaped edge the kinetic
+  energy grew 2.5 times per step and water ran at 80 mm/s where 1 mm/s was
+  right. The D-weighted flux (each cell's gradient times its own D) cured
+  it. Time step, scheme, corrector and tolerances changed nothing. The heat
+  balance closed all the time: compare the speeds with √(g Δρ/ρ L), and look
+  at the pressure work in `balance.csv`.
 - **Cold solid must not lend its buoyancy to the melt.** The body force of a
-  cell enters the face values of its neighbours. Ice at −8 °C has by the
-  density curve of the water twelve times the force of the water beside it;
-  held by its drag it did not move, but single cells of water at its edge
-  ran at 80 mm/s where 8 mm/s is the fastest that buoyancy can drive. The
-  force is now that of the melt, at the melting point at least. The heat
-  balance closed all the time: compare the speeds with √(g Δρ/ρ L).
+  cell enters the face values of its neighbours, and ice at −8 °C has by the
+  density curve of the water twelve times the force of the water beside it.
+  The force is that of the melt, at the melting point at least.
 - **Limit the drag of the solid.** A drag that is more than about 10⁶ times
   the other coefficients makes the coarse levels of the pressure multigrid
   lose their positive definiteness, and the pressure solve stops with
