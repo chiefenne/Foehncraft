@@ -39,7 +39,7 @@ WORK = base.WORK
 CASES = "examples/cases/flow/"
 MESHES = {"winklhofer": "winklhofer_throttle.su2", "spray-c": "injector_spray_c.su2", "spray-a": "injector_spray_a.su2"}
 STUDY = "examples/studies/injector_nozzles/compare.py"
-DROPS = (20, 45, 60, 80)  # bar, with --long; 70 bar always
+DROPS = (45, 60, 65, 80)  # bar, with --long; 70 bar always
 
 
 def out(name):
@@ -161,9 +161,8 @@ def main():
     )
 
     def throttle(drop):
-        p2 = 100e5 - drop * 1e5
         return [foehn, "flow", CASES + "two_fluid_cavitation_winklhofer.toml", "--out", out(f"throttle{drop}"),
-                "--set", f"boundary.outlet.pressure={p2}", "--set", f"initial.pressure={p2}"]
+                "--set", f"constants.back_pressure={1e7 - drop * 1e5}"]
 
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
         step("tests of the nozzle file",

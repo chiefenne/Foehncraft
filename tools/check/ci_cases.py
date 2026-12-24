@@ -429,7 +429,7 @@ ARGS = {
     F + "two_fluid_cavitation_hord_ogive.toml": ["--set", "time.steps=100"],
     # Hord's ogive in liquid hydrogen (CV3): 2.22 ms in the gallery, the first 100 steps here
     F + "two_fluid_cavitation_hord_ogive_hydrogen.toml": ["--set", "time.end_time=1.85e-5"],
-    # injector nozzles (CV4): 3000 to 4000 steps in the gallery, the first 100 here
+    # injector nozzles (CV4): 4700 to 5600 steps in the gallery, the first 100 here
     F + "two_fluid_cavitation_winklhofer.toml": ["--set", "time.steps=100"],
     F + "two_fluid_cavitation_spray_c.toml": ["--set", "time.steps=100"],
     F + "two_fluid_nozzle_spray_a.toml": ["--set", "time.steps=100"],

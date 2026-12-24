@@ -864,7 +864,20 @@ python3 examples/meshes/injector_nozzle.py hole.su2 --diameter-in 186e-6 --diame
 
 The three presets (`--preset winklhofer`, `spray-c`, `spray-a`) are the meshes of the cases. `--profile FILE.csv` takes a measured wall (x and radius in mm), such as the wire frame file of Spray C on the ECN page; `--from -1.70` starts it behind the needle seat. A round hole is one wedge (`[mesh] wedge = 2.0`), a plane channel a slab (`thickness`).
 
-**2. Set up the run.** Give the total pressure upstream and the static pressure of the chamber, both absolute, start at rest at the chamber pressure, and use cavitation with the fuel's vapour pressure from the liquid library (recipe [407n](#two-fluid-cavitation-cryogen)). Choose the time step from the Bernoulli speed U_B = √(2Δp/ρ): 15 ns at 100 bar, 3 ns at 1500 bar on these meshes. The liquid needs about 2 L/U_B to speed up; the vapour needs a few more passages of the hole.
+**2. Set up the run.** Give the total pressure upstream and the static pressure of the chamber, both absolute, start at rest at the chamber pressure, and use cavitation with the fuel's vapour pressure from the liquid library (recipe [407n](#two-fluid-cavitation-cryogen)). Choose the time step from the Bernoulli speed U_B = √(2Δp/ρ): 20 ns at 100 bar, 3 ns at 1500 bar on these meshes. The liquid needs about 2 L/U_B to speed up.
+
+Do not put the full pressure drop on at the first step. The start sends a vortex through the chamber, and at the full drop its core is one large vapour cavity: it holds the pressure at the exit down (by 10 bar in the throttle), and runs broke there. Keep the chamber short (four hole diameters, the default of the script) so that the vortex leaves soon, and let the pressure drop grow with a table of the outlet pressure:
+
+```toml
+[tables.opening]                  # 3 s² − 2 s³ over 4 µs
+x = [0.0, 0.5e-6, 1.0e-6, 1.5e-6, 2.0e-6, 2.5e-6, 3.0e-6, 3.5e-6, 4.0e-6]
+y = [0.000000, 0.042969, 0.156250, 0.316406, 0.500000, 0.683594, 0.843750, 0.957031, 1.000000]
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = "1.0e8 - 9.4e7 * opening(t)"   # from 1000 to 60 bar
+```
+
+Start the averaging after the vortex has left; look at a pressure field first: around the jet at the exit the pressure must be that of the outlet.
 
 **3. Name the exit.**
 

@@ -12,8 +12,7 @@
 #   foehn flow examples/cases/flow/two_fluid_cavitation_winklhofer.toml --out OUT
 #   python3 examples/studies/injector_nozzles/compare.py throttle OUT
 #
-# Other pressure drops: --set boundary.outlet.pressure=40e5
-# --set initial.pressure=40e5 (a drop of 60 bar).
+# Other pressure drops: --set constants.back_pressure=40e5 (a drop of 60 bar).
 #
 # [[output.nozzle]] writes the flow coefficients at the exit into
 # `nozzle.json`, the hand-over file for the injector of a spray (D475).
@@ -23,10 +22,18 @@
 # vapour pressure is far below every pressure drop, so the saturation line
 # of n-heptane stands in for it. Nuclei of 1 µm, 1.5e14 per m³ (a common
 # choice for injector flows), bubbles up to 10 µm; where the vapour is
-# continuous the liquid is drops of 5 µm. The liquid starts at rest and
-# passes the hole within 15 µs, but the vortex of the start takes some 60 µs
-# to leave the chamber (shortened for that); the means are from 70 µs on.
+# continuous the liquid is drops of 5 µm.
+#
+# Course of the run, as in the experiment: the liquid starts from rest at a
+# drop of 45 bar, where nothing cavitates, and the vortex of the start has
+# left the chamber after 60 µs; from 70 to 85 µs the outlet pressure falls
+# to `back_pressure`; the means are those from 100 µs on. With the full drop
+# from the first step the vortex of the start cavitates in the chamber and
+# holds the pressure at the exit 10 bar too low.
 case_format = "0.7"
+
+[constants]
+back_pressure = 30.0e5            # Pa, the end value of the outlet pressure
 
 [mesh]
 file = "../../meshes/winklhofer_throttle.su2"
@@ -41,7 +48,7 @@ model = "k-omega-sst"
 
 [initial]
 velocity = [0.0, 0.0, 0.0]
-pressure = 30.0e5
+pressure = 55.0e5
 turbulence_intensity = 0.05
 viscosity_ratio = 10.0
 
@@ -86,9 +93,13 @@ type = "total-pressure-inlet"
 total_pressure = 100.0e5
 turbulence_intensity = 0.02
 viscosity_ratio = 10.0
+[tables.opening]                  # 3 s² − 2 s³ with s = (t − 70 µs)/(15 µs)
+x = [0.0, 70e-6, 71.875e-6, 73.75e-6, 75.625e-6, 77.5e-6, 79.375e-6, 81.25e-6, 83.125e-6, 85e-6]
+y = [0.0, 0.000000, 0.042969, 0.156250, 0.316406, 0.500000, 0.683594, 0.843750, 0.957031, 1.000000]
+
 [boundary.outlet]
 type = "static-pressure-outlet"
-pressure = 30.0e5
+pressure = "55.0e5 + (back_pressure - 55.0e5) * opening(t)"
 [boundary.sac]
 type = "wall"
 [boundary.hole]
@@ -105,13 +116,17 @@ type = "symmetry"
 [solver]
 algorithm = "piso"
 outer_iterations = 10
-outer_tolerance = 1.0e-5
+outer_tolerance = 1.0e-4
 log_every = 100
 
 [time]
 scheme = "bdf1"
 time_step = 2.5e-8
-steps = 4000
+end_time = 125.0e-6
+
+[[schedule]]                      # the fall of the pressure and the vapour
+at_time = 70.0e-6
+set = { time.time_step = 2.0e-8 }
 
 [output]
 fields_every = 1000
@@ -127,7 +142,7 @@ exit = { point = [1.0e-3, 0.0, 0.0], normal = [1.0, 0.0, 0.0] }
 inlet = "inlet"
 outlet = "outlet"
 flow_share = 0.5
-from = 7.0e-5
+from = 100.0e-6
 
 [verification]
 require_convergence = false

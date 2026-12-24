@@ -2361,6 +2361,19 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   the CSV files.** The times of the earlier fields are then only in
   `series.json`; scripts that map steps to times read it first
   (`examples/studies/hord_ogive/compare.py`).
+- **An injector nozzle at the full pressure drop from rest starts with a
+  vortex that spoils the run.** The jet's front rolls up in the chamber,
+  its core falls below the vapour pressure and a vapour cavity forms there.
+  In the Winklhofer throttle it held the pressure at the hole's exit at 20
+  instead of 30 bar; Spray A diverged in it. Start with a chamber pressure
+  at which nothing cavitates, let the first vortex leave, then lower the
+  outlet pressure with a table of time (`[tables.…]`) and shorten the step
+  with a `[[schedule]]` (`two_fluid_cavitation_winklhofer.toml`).
+- **Look at the worst cells of `divergence.md` before blaming the vapour.**
+  The throttle at 60 and 70 bar failed at the same time, just when the sheet
+  was expected. The cells named were in the sac on the axis, slanted by up to
+  79°. A mesh whose lines meet the wall and the axis at right angles (largest
+  slant 13°) runs through.
 
 
 <a id="host-round-trips"></a>

@@ -11,13 +11,18 @@
 # ECN page, not its geometry. The measured wall itself goes into the mesh
 # with `--profile` (see the head of the mesh script).
 #
-# n-dodecane at 70 C from 1500 bar into 60 bar of liquid, as in the rate tube of the
-# measurement. The liquid has one density, that at the chamber pressure
-# (the reference of the published coefficients); at 1500 bar it is about
-# 12 % denser, which the run leaves out. One wedge of 2 degrees, k-ω SST,
-# nuclei and drops as in two_fluid_cavitation_winklhofer.toml. The liquid
-# starts at rest, the chamber pressure falls to 60 bar within 4 µs; the
-# means of the hand-over file `nozzle.json` are those from 6.5 µs on.
+# n-dodecane at 70 C from 1500 bar into 60 bar of liquid, as in the rate
+# tube of the measurement. The liquid has one density, that at the chamber
+# pressure (the reference of the published coefficients); at 1500 bar it
+# is about 12 % denser, which the run leaves out. One wedge of 2 degrees,
+# k-ω SST, nuclei and drops as in two_fluid_cavitation_winklhofer.toml.
+#
+# Course of the run: the liquid starts from rest into a chamber at 1000 bar,
+# where nothing cavitates; the vortex of the start leaves the chamber after
+# about 10 µs. From 11 to 14 µs the chamber falls to 60 bar, with a shorter
+# time step from there on; the means of the hand-over file `nozzle.json` are
+# those from 18.5 µs on. With the full drop from the start the core of that
+# vortex is one large vapour cavity in the chamber, and the run breaks there.
 case_format = "0.7"
 
 [mesh]
@@ -78,12 +83,10 @@ type = "total-pressure-inlet"
 total_pressure = 1500.0e5
 turbulence_intensity = 0.02
 viscosity_ratio = 10.0
-# The chamber falls from 1000 to 60 bar over 4 µs. With the full drop from
-# the first step the vortex of the start was one large vapour cavity in the
-# chamber (and the run of two_fluid_nozzle_spray_a.toml broke there).
-[tables.opening]                  # 3 s² − 2 s³ with s = t/(4 µs)
-x = [0.0, 0.5e-6, 1.0e-6, 1.5e-6, 2.0e-6, 2.5e-6, 3.0e-6, 3.5e-6, 4.0e-6]
-y = [0.000000, 0.042969, 0.156250, 0.316406, 0.500000, 0.683594, 0.843750, 0.957031, 1.000000]
+# The chamber stays at 1000 bar until 11 µs and falls to 60 bar over 3 µs.
+[tables.opening]                  # 3 s² − 2 s³ with s = (t − 11 µs)/(3 µs)
+x = [0.0e-6, 11.0e-6, 11.375e-6, 11.75e-6, 12.125e-6, 12.5e-6, 12.875e-6, 13.25e-6, 13.625e-6, 14.0e-6]
+y = [0.0, 0.000000, 0.042969, 0.156250, 0.316406, 0.500000, 0.683594, 0.843750, 0.957031, 1.000000]
 
 [boundary.outlet]
 type = "static-pressure-outlet"
@@ -107,8 +110,12 @@ log_every = 100
 
 [time]
 scheme = "bdf1"
-time_step = 3.0e-9
-steps = 3000
+time_step = 8.0e-9
+end_time = 22.0e-6
+
+[[schedule]]                      # the fall of the pressure and the vapour
+at_time = 11e-6
+set = { time.time_step = 3.0e-9 }
 
 [output]
 fields_every = 1000
@@ -119,7 +126,7 @@ name = "hole"
 exit = { point = [1.0e-3, 0.0, 0.0], normal = [1.0, 0.0, 0.0] }
 inlet = "inlet"
 outlet = "outlet"
-from = 6.5e-6
+from = 18.5e-6
 
 [verification]
 require_convergence = false

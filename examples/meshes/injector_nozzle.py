@@ -12,10 +12,12 @@ file), y is the distance from the axis, in metres. Only the half above
 the axis is meshed: `[mesh] wedge` revolves it for a round hole,
 `[mesh] thickness` gives a plane channel its depth. Three blocks:
 
-- the sac and the hole: the lines run along the wall and the rows are the
-  wall normals, across to the axis (hole), to the axis and the inlet (the
-  fan at the rounded edge) and to the inlet (the face of the plate), so
-  the cells at the wall are orthogonal where the sheet of vapour starts;
+- the sac and the hole: the lines run along the wall, the rows across from
+  the wall to the axis. The sac of a plate is a quarter circle about the
+  inlet of the hole, its outer arc is the inlet. The rows are arcs there,
+  turn upright round the rounded edge and stand upright in the hole; they
+  meet the wall and the axis at right angles (rows slanted towards the
+  axis let runs diverge in the sac);
 - the chamber behind the hole, up to the edge of the exit, with the same
   rows;
 - the chamber above the exit edge.
@@ -108,10 +110,23 @@ def running(start: float, steps: list[float]) -> list[float]:
     return out
 
 
-def plate_block(d_in, d_out, length, radius, scale, sac, reach):
-    """Wall points and their opposite points of the sac and the hole of a
-    plate: the face from the sac wall to the edge, the rounded edge, the
-    hole. Returns [(wall, opposite, marker of the wall edge before)]."""
+def feet(wall, foot):
+    """Smooths the points on the axis along the rows, keeps the first and
+    the last and keeps them in order, never closer than a third of the wall
+    spacing."""
+    m = len(foot)
+    for _ in range(60):
+        foot = [foot[0]] + [0.25 * (foot[i - 1] + 2.0 * foot[i] + foot[i + 1]) for i in range(1, m - 1)] + [foot[-1]]
+    for i in range(1, m - 1):
+        foot[i] = max(foot[i], foot[i - 1] + 0.33 * abs(wall[i][0] - wall[i - 1][0]))
+    return foot
+
+
+def plate_block(d_in, d_out, length, radius, scale, sac):
+    """The rows of the sac and the hole of a plate: the face of the plate
+    from the radius `sac` down to the edge, the rounded edge, the hole.
+    Returns [(wall point, normal there, x on the axis, marker of the wall
+    edge before)]."""
     n = lambda k: max(2, round(k * scale))
     r_in, r_out = 0.5 * d_in, 0.5 * d_out
     slope = (r_out - r_in) / length
@@ -120,38 +135,27 @@ def plate_block(d_in, d_out, length, radius, scale, sac, reach):
     xc = radius
     # the centre above the hole wall by the radius, measured along its normal
     yc = r_in + slope * xc + radius * math.hypot(1.0, slope)
-    corner = math.atan2(yc, xc + reach)  # the ray from the centre to the corner of inlet and axis
     arc = [turn * i / n(20) for i in range(n(20) + 1)]
-    pts = []
     first = radius * turn / n(20)
-    # the face of the plate, from the sac wall down to the edge
-    face = geometric(sac - yc, first, n(24))[::-1]
-    for y in running(sac, [-h for h in face])[:-1]:
-        pts.append(((0.0, y), (-reach, y), "sac"))
-    # the rounded edge: rays from its centre, one of them into the corner
-    k = min(range(1, len(arc) - 1), key=lambda i: abs(arc[i] - corner))
-    arc[k] = corner
-    for i in range(1, k):
-        arc[i] = corner * i / k
-    for i in range(k + 1, len(arc) - 1):
-        arc[i] = corner + (turn - corner) * (i - k) / (len(arc) - 1 - k)
+    wall, normal, foot, mark = [], [], [], []
+
+    def row(w, d, x, name):
+        wall.append(w), normal.append(d), foot.append(x), mark.append(name)
+
+    # the face of the plate: arcs about the inlet of the hole
+    for y in running(sac, [-h for h in geometric(sac - yc, first, n(30))[::-1]])[:-1]:
+        row((0.0, y), (-1.0, 0.0), -y, "sac")
+    # the rounded edge
+    x0 = xc - radius * math.cos(turn)
     for phi in arc:
-        c, s = math.cos(phi), math.sin(phi)
-        wall = (xc - radius * c, yc - radius * s)
-        if phi < corner:
-            opposite = (-reach, yc - (xc + reach) * math.tan(phi))
-        elif phi == corner:
-            opposite = (-reach, 0.0)
-        else:
-            opposite = (xc - yc / math.tan(phi), 0.0)
-        pts.append((wall, opposite, "sac" if phi == 0.0 else "hole"))
-    # the hole wall, the rows normal to it at its start and upright at the exit
-    (x0, _), (a0, _), _ = pts[-1]
-    xs = running(x0, two_sided(length - x0, first, 1.5 * first, n(120)))
-    for x in xs[1:]:
-        f = (x - x0) / (length - x0)
-        pts.append(((x, r_in + slope * x), (x + (a0 - x0) * (1.0 - f), 0.0), "hole"))
-    return pts
+        c, t = math.cos(phi), math.sin(phi)
+        x = -yc + (x0 + yc) * phi / turn
+        row((xc - radius * c, yc - radius * t), (-c, -t), x, "sac" if phi == 0.0 else "hole")
+    # the hole wall, the rows upright at the exit
+    for x in running(x0, two_sided(length - x0, first, 1.5 * first, n(120)))[1:]:
+        f = (length - x) / (length - x0)
+        row((x, r_in + slope * x), (-math.cos(turn) * f, -1.0), x, "hole")
+    return list(zip(wall, normal, feet(wall, foot), mark))
 
 
 def profile_block(path, scale, start):
@@ -201,21 +205,61 @@ def profile_block(path, scale, start):
         wall[-1] = (x[-1], r[-1])
     # the axis points: along the wall normal, limited, then smoothed and monotone
     m = len(wall)
-    foot = []
-    for i, (a, b) in enumerate(wall):
-        p, q = wall[max(i - 1, 0)], wall[min(i + 1, m - 1)]
-        tilt = max(-1.0, min(1.0, (q[1] - p[1]) / max(q[0] - p[0], 1e-12)))
-        foot.append(a + 0.7 * tilt * b)
-    foot[0], foot[-1] = wall[0][0], wall[-1][0]
+    lean = [0.0] * m
+    for i in range(1, m - 1):  # upright at the inlet and at the exit
+        p, q = wall[i - 1], wall[i + 1]
+        lean[i] = max(-1.0, min(1.0, (q[1] - p[1]) / max(q[0] - p[0], 1e-12)))
     for _ in range(60 * max(1, round(scale))):
-        foot = [foot[0]] + [0.25 * (foot[i - 1] + 2.0 * foot[i] + foot[i + 1]) for i in range(1, m - 1)] + [foot[-1]]
-    for i in range(1, m - 1):  # never closer than a third of the wall spacing
-        foot[i] = max(foot[i], foot[i - 1] + 0.33 * (wall[i][0] - wall[i - 1][0]))
+        lean = [0.0] + [0.25 * (lean[i - 1] + 2.0 * lean[i] + lean[i + 1]) for i in range(1, m - 1)] + [0.0]
+    foot = feet(wall, [a + 0.6 * t * b for (a, b), t in zip(wall, lean)])
     edge = x[narrow] - r_min
-    return [(w, (f, 0.0), "sac" if w[0] < edge else "hole") for w, f in zip(wall, foot)]
+    return [(w, (t, -1.0), f, "sac" if w[0] < edge else "hole") for w, t, f in zip(wall, lean, foot)]
 
 
-def write(path, block, axial_inlet, rows, first, chamber, chamber_length, scale):
+def across(w, d, foot, first, ny):
+    """The points of a row from the wall point w, along the normal d, to the
+    axis at x = foot: a cubic curve that meets both at right angles, its
+    points by arc length with the first cell at the wall."""
+    a = (foot, 0.0)
+    reach = 0.39 * math.dist(w, a)  # (a quarter circle has 0.3905 of its chord)
+    size = math.hypot(*d)
+    b = (w[0] + reach * d[0] / size, w[1] + reach * d[1] / size)
+    c = (foot, reach)
+    n = 400
+    curve = []
+    for k in range(n + 1):
+        t = k / n
+        z = ((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t**3)
+        curve.append(tuple(sum(q * v[i] for q, v in zip(z, (w, b, c, a))) for i in (0, 1)))
+    along = running(0.0, [math.dist(p, q) for p, q in zip(curve, curve[1:])])
+    out, k = [w], 0
+    for h in running(0.0, geometric(along[-1], first, ny))[1:-1]:
+        while along[k + 1] < h:
+            k += 1
+        f = (h - along[k]) / (along[k + 1] - along[k])
+        out.append(tuple(curve[k][i] + f * (curve[k + 1][i] - curve[k][i]) for i in (0, 1)))
+    return out + [a]
+
+
+def slant(pts, elems):
+    """The largest angle (degrees) between a face and the normal plane of
+    the line through the centres of its two cells."""
+    edges, worst = {}, (0.0, None)
+    centre = [tuple(sum(pts[k][i] for k in e) / 4.0 for i in (0, 1)) for e in elems]
+    for c, e in enumerate(elems):
+        for k in range(4):
+            key = frozenset((e[k - 1], e[k]))
+            if key not in edges:
+                edges[key] = c
+                continue
+            p, q = (pts[v] for v in key)
+            u, v = (q[1] - p[1], p[0] - q[0]), tuple(x - y for x, y in zip(centre[c], centre[edges[key]]))
+            cos = abs(u[0] * v[0] + u[1] * v[1]) / (math.hypot(*u) * math.hypot(*v))
+            worst = max(worst, (math.degrees(math.acos(min(1.0, cos))), p))
+    return worst
+
+
+def write(path, block, rows, first, chamber, chamber_length, scale):
     n = lambda k: max(2, round(k * scale))
     ny = n(rows)
     pts, elems = [], []
@@ -225,28 +269,18 @@ def write(path, block, axial_inlet, rows, first, chamber, chamber_length, scale)
         pts.append(p)
         return len(pts) - 1
 
-    # block 1: j from the wall (0) to the opposite side (ny); the outlet end
-    # is the exit of the hole
-    grid = []
-    for (wx, wy), (ox, oy), _ in block:
-        d = math.hypot(ox - wx, oy - wy)
-        eta = [min(1.0, h / d) for h in running(0.0, geometric(d, first, ny))]
-        eta[-1] = 1.0
-        grid.append([add((wx + e * (ox - wx), wy + e * (oy - wy))) for e in eta])
+    # block 1: j from the wall (0) to the axis (ny); the first row is the
+    # inlet, the last one the exit of the hole
+    grid = [[add(p) for p in across(w, d, foot, first, ny)] for w, d, foot, _ in block]
     m = len(grid) - 1
     for i in range(m):
         for j in range(ny):
             elems.append((grid[i][j + 1], grid[i + 1][j + 1], grid[i + 1][j], grid[i][j]))
-        marks[block[i + 1][2]].append((grid[i + 1][0], grid[i][0]))
-        a, b = block[i][1], block[i + 1][1]
-        side = "inlet" if (a[0] == b[0] and a[0] < 0.0 and not axial_inlet) else "axis"
-        marks[side].append((grid[i][ny], grid[i + 1][ny]))
-    if axial_inlet:  # a profile: the first column is the inlet
-        marks["inlet"] += [(grid[0][j], grid[0][j + 1]) for j in range(ny)]
-    else:  # a plate: the first column is the outer wall of the sac
-        marks["sac"] += [(grid[0][j], grid[0][j + 1]) for j in range(ny)]
+        marks[block[i + 1][3]].append((grid[i + 1][0], grid[i][0]))
+        marks["axis"].append((grid[i][ny], grid[i + 1][ny]))
+    marks["inlet"] += [(grid[0][j], grid[0][j + 1]) for j in range(ny)]
     # block 2: the chamber behind the hole, the rows of the exit
-    (xe, re), _, _ = block[-1]
+    xe, re = block[-1][0]
     dx = block[-1][0][0] - block[-2][0][0]
     xs = running(xe, geometric(chamber_length, dx, n(60)))
     core = [grid[m]]
@@ -286,7 +320,9 @@ def write(path, block, axial_inlet, rows, first, chamber, chamber_length, scale)
         out += [f"3 {a} {b}" for a, b in lines]
     with open(path, "w") as f:
         f.write("\n".join(out) + "\n")
+    angle, at = slant(pts, elems)
     print(
+        f"largest slant of a face {angle:.0f} degrees at x = {at[0]:.3g} m, y = {at[1]:.3g} m\n"
         f"{len(elems)} cells; exit at x = {xe:.6g} m, half height or radius {re:.6g} m; "
         f"first cell {first:.3g} m"
     )
@@ -307,7 +343,7 @@ def main():
         block = profile_block(text("--profile"), scale, option("--from", -1.75) * 1e-3)
         size = block[-1][0][1]
         first = option("--first", 0.5 * UM) / scale
-        write(sys.argv[1], block, True, option("--rows", 40), first, 8.0 * size, 25.0 * size, scale)
+        write(sys.argv[1], block, option("--rows", 40), first, 8.0 * size, 25.0 * size, scale)
         return
     d_in, d_out = option("--diameter-in", base["d_in"]), option("--diameter-out", base["d_out"])
     length, radius = option("--length", base["length"]), option("--radius", base["radius"])
@@ -315,8 +351,8 @@ def main():
     sac = option("--sac", 4.0 * d_in)
     # a short chamber: the vortex of the start holds the pressure at the exit
     # down until it has left
-    block = plate_block(d_in, d_out, length, radius, scale, sac, sac)
-    write(sys.argv[1], block, False, option("--rows", 40), first, sac, option("--chamber", 4.0 * d_in), scale)
+    block = plate_block(d_in, d_out, length, radius, scale, sac)
+    write(sys.argv[1], block, option("--rows", 40), first, sac, option("--chamber", 4.0 * d_in), scale)
 
 
 if __name__ == "__main__":
