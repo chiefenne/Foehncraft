@@ -922,6 +922,10 @@ pub mod names {
     /// The gas's enthalpy of the handed-over liquid less the parcels' (the
     /// change of reference, as `spray vapour enthalpy`).
     pub const FOG_TO_PARCELS_ENTHALPY: &str = "fog to parcels enthalpy";
+    /// The fog liquid that deposits on the walls (fog track C8, D512).
+    pub const FOG_DEPOSITION: &str = "fog deposition";
+    /// Its enthalpy, that of the liquid at the temperature of its cell.
+    pub const FOG_DEPOSITION_ENTHALPY: &str = "fog deposition enthalpy";
 }
 
 /// Merges the accounts of `extra` into `base`: the terms go to the account
@@ -1682,12 +1686,12 @@ impl Ledger {
         };
         // a variable density (stage 7c): the mass is known to the round-off
         // of its sum, a floor of the scale where nothing flows (a closed box
-        // at rest)
+        // at rest): a last-digit change of the mass stays below 1e-8 of it
         let mut accounts = accounts;
         if let (Some(m), true) = (r.mass, dt > 0.0)
             && let Some(a) = accounts.iter_mut().find(|a| a.quantity == names::MASS)
         {
-            a.scale = a.scale.map(|x| x.max(1e3 * f64::EPSILON * m.abs() / dt));
+            a.scale = a.scale.map(|x| x.max(1e9 * f64::EPSILON * m.abs() / dt));
         }
         for (acc, s) in self.run.iter_mut().zip(&accounts) {
             acc.accumulate(s, dt);

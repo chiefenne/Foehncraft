@@ -66,7 +66,8 @@ of the fog droplets. A spray condenser (cold spray in steam-rich air)
 reaches only S ≈ 2 in the cell mean, too little for homogeneous
 nucleation: its fog needs the nuclei. *(C3: large drops can be handed over
 to spray parcels, `fog.handover_radius`. C5: the liquid is carried once,
-so liquid and μ₃ no longer drift apart. C6: condensation nuclei, [407x](#fog-nuclei).)*
+so liquid and μ₃ no longer drift apart. C6: condensation nuclei, [407x](#fog-nuclei).
+C8: merging, settling and deposition, [PRNUM](#fog-drift).)*
 
 ```bash
 cargo build --release -p foehncraft-cli
@@ -122,8 +123,8 @@ their Kelvin size.
 **What this version does not do.** The activation of the nuclei and the
 nucleation see the cell mean of the saturation here; `[fog.turbulence]`
 averages them over the fluctuations of the mixing layer
-([407y](#fog-turbulence)). No coagulation, settling or wall deposition (C8), no
-nuclei scavenged by droplets. μ₃ counts the whole droplet, core included
+([407y](#fog-turbulence)). Merging, settling and wall deposition are off
+unless asked for ([PRNUM](#fog-drift)); no nuclei are scavenged by droplets. μ₃ counts the whole droplet, core included
 (at most about 10⁻³ of a newly activated droplet).
 
 ```bash

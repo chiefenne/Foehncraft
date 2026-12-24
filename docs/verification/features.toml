@@ -5221,8 +5221,41 @@ evidence = [
 gaps = [
   "no measured fog on nuclei (droplet numbers, sizes, visibility of a plume) compared yet",
   "without [fog.turbulence] activation and nucleation see the cell-mean saturation; with it the PDF of the mixture fraction (fog.turbulence, C7)",
-  "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets; no coagulation or deposition (C8)",
+  "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets",
   "the moments keep the soft sink of 390d (f/dt), so an evaporating fog leaves a small remnant per step; an exact sink re-nucleated the quench duct (EQMOM or a positivity-preserving transport of the moments would cure both)",
+]
+
+[[feature]]
+id = "fog.drift"
+area = "Multiphase"
+title = "Fog droplets that merge, settle and deposit on the walls (C8, D512)"
+switch = "[fog.coagulation] brownian, turbulent, gravitational, factor; [fog.drift] settling, deposition; fog.initial, fog.boundary"
+model = true
+decisions = ["D512"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::a_constant_kernel_follows_smoluchowski", what = "a constant kernel gives N = N0/(1 + beta N0 t/2) within 2e-3 with 2 and 3 nodes; the liquid is kept bit for bit" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::a_shear_kernel_closes_in_the_moments", what = "the number rate of the Saffman-Turner kernel is the closed form in the moments to 1e-6" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::brownian_rates_have_both_limits", what = "Fuchs' kernel meets the continuum limit (2e-3) and the free-molecular one (1e-3) and has its maximum between them" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::brownian_coagulation_reaches_the_self_preserving_decay", what = "Brownian merging reaches the self-preserving decay constant 2.147 (Friedlander and Wang 1966) within 1 %" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::droplets_fall_at_the_measured_speeds", what = "a drop of 0.1 mm falls within 10 % of the measured 0.27 m/s (Gunn and Kinzer 1949), droplets of 5 um at Stokes with slip" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::the_larger_droplet_sweeps_the_smaller_with_its_efficiency", what = "the gravitational kernel is pi (r_i + r_j)^2 |dV| E with Long's efficiency, none for equal droplets" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::deposition_velocities_of_wood", what = "the three regimes of Wood's deposition velocity" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::the_core_of_the_pipe_is_taken_off_the_deposition", what = "the deposition velocity moved from the mean of the pipe to the wall cell: unchanged for small rates, never above the friction velocity" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/coagulation.rs::gravity_and_turbulence_share_the_wall_layer", what = "floor less ceiling is the fall itself to 1e-6, a vertical wall the turbulent rate, no turbulence the fall alone" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/fog.rs::a_settling_fog_reaches_the_floor_at_its_fall_speed_bdf1", what = "still air: the floor takes the fog at rho Y_l V A with the terminal velocity, the other walls none, the books of mass and enthalpy close" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/fog.rs::a_settling_fog_reaches_the_floor_at_its_fall_speed_bdf2", what = "the same with BDF2 for the liquid" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::a_merging_fog_loses_droplets_and_keeps_its_liquid", what = "a closed box: the number falls, the liquid stays" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_reader_checks_the_drift_the_merging_and_the_given_sizes", what = "broken [fog.drift], [fog.coagulation], fog.initial and fog.boundary tables are refused (FOG001)" },
+  { kind = "consistency", case = "fog_merging_box", what = "the number of droplets over a fall by five times meets Smoluchowski's equation solved on 60 size classes within 1 %", doc = "docs/gallery/fog.md#fog-drift" },
+  { kind = "consistency", case = "fog_deposition_pipe", what = "deposition velocity in a turbulent pipe at Re 50 000 for radii of 0.4 to 4 um within 6 to 16 % of Wood's (1981) fit to the measurements, the law that is built in: the check is of the wall treatment", doc = "docs/gallery/fog.md#fog-drift" },
+  { kind = "consistency", case = "fog_settling_chamber", what = "a coarse fog blown through a chamber: the floor takes most of it, the large droplets first, the books close", doc = "docs/gallery/fog.md#fog-drift" },
+]
+gaps = [
+  "the pipe compares with Wood's fit, not with the single measurements of Liu and Agarwal (1974); no measured settling chamber or merging fog compared yet",
+  "no inertial impaction in bends or on obstacles, no thermophoresis, smooth walls only, no settling through open boundaries",
+  "turbulent merging and deposition need a RANS model; a mesh that resolves the wall layer under-predicts the deposition (use wall functions)",
+  "the drift does not run in the all-speed form, on several ranks or on a deforming mesh; fog droplets do not merge with spray parcels",
+  "first-order upwind in space and time for the fall; the deposited totals restart at zero",
 ]
 
 [[feature]]

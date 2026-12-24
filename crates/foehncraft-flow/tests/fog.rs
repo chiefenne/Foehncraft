@@ -976,3 +976,295 @@ fn the_all_speed_form_takes_the_fog_but_not_its_handover() {
     .expect_err("a handover in the all-speed form was accepted");
     assert!(format!("{e:#}").contains("handover"), "{e:#}");
 }
+
+/// A closed box 2 cm wide and 10 cm high of saturated air at 300 K with
+/// 1 g of fog per kg of gas (C8, D512): `sizes` of the droplets, `tables`
+/// the tables of `[fog]`, `ny` cells over the height, `more` further
+/// tables. The mass of the closed volume follows the fog its walls take.
+fn fog_box(sizes: &str, tables: &str, ny: usize, more: &str, scheme: &str, t: [f64; 2]) -> String {
+    let wall = |b: &str| {
+        format!("[boundary.{b}]\ntype = \"wall\"\n[boundary.{b}.energy]\nheat_flux = 0.0\n")
+    };
+    let walls: String = ["xmin", "xmax", "ymin", "ymax"].map(wall).concat();
+    format!(
+        r#"
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.02, 0.1, 0.01]
+cells = [2, {ny}, 1]
+
+[materials.gas]
+kind = "gas"
+molar_mass = 0.0289647
+density = {{ form = "ideal-gas", source = "ideal gas" }}
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[energy]
+initial = 300.0
+density = "variable"
+thermodynamic_pressure = "closed-volume"
+
+[species]
+names = ["H2O", "H2O(L)", "O2", "N2"]
+initial = {{ mass_fractions = {{ H2O = 0.022062, "H2O(L)" = 0.001, O2 = 0.227626, N2 = 0.749312 }} }}
+properties = "mixture"
+
+[fog]
+nucleation = "none"
+initial = {sizes}
+{tables}
+{more}
+{walls}
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "{scheme}"
+time_step = {}
+end_time = {}
+
+[solver]
+tolerance = 1e-8
+max_iterations = 100
+outer_iterations = 20
+outer_tolerance = 1e-10
+
+[verification]
+require_convergence = false
+"#,
+        t[0], t[1]
+    )
+}
+
+const GRAVITY: &str = "[gravity]\nvector = [0.0, -9.81, 0.0]\n";
+
+/// The rows of a csv history: its column names and its numbers.
+fn history(path: &Path) -> (Vec<String>, Vec<Vec<f64>>) {
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut lines = text.lines().filter(|l| !l.starts_with('#'));
+    let head = lines
+        .next()
+        .unwrap()
+        .split(',')
+        .map(str::to_string)
+        .collect();
+    let rows = lines
+        .map(|l| {
+            l.split(',')
+                .map(|v| v.parse().unwrap_or(f64::NAN))
+                .collect()
+        })
+        .collect();
+    (head, rows)
+}
+
+/// The gas of [`fog_box`] at the start as the merging and falling droplets
+/// see it.
+fn box_gas(case: &FlowCase, g: f64, factor: f64) -> foehncraft_kernels::coagulation::CoagInput {
+    use foehncraft_kernels::species as ks;
+    let r = foehncraft_flow::species::Resolved::of(case.species.as_ref().unwrap()).unwrap();
+    // the order of the names: the closure N2 last
+    let y = [0.022062, 0.001, 0.227626, 0.749312];
+    let mix = ks::mixture(&r.data, &y, 300.0);
+    // the gas constant of the mixture with its liquid (which has no moles)
+    let rho = 101_325.0 * mix.molar_mass / (ks::R * 300.0);
+    foehncraft_kernels::coagulation::CoagInput {
+        t: 300.0,
+        mu: mix.viscosity,
+        rho_g: rho,
+        rho_l: 998.0,
+        lambda: mix.viscosity / 101_325.0
+            * (std::f64::consts::PI * ks::R * 300.0 / (2.0 * mix.molar_mass)).sqrt(),
+        g,
+        eps: 0.0,
+        brownian: true,
+        factor,
+    }
+}
+
+/// Droplets of one size settle in still gas (C8): the floor takes ρ Y_l V A
+/// per second until the last of the clear layer that grows from the ceiling
+/// reaches it, the other walls take none, and the water, the mass and the
+/// energy of the closed box are kept.
+fn check_settling(scheme: &str) {
+    let text = fog_box(
+        "{ median_radius = 1e-5 }",
+        "[fog.drift]",
+        40,
+        GRAVITY,
+        scheme,
+        [0.02, 2.0],
+    );
+    let case = FlowCase::from_toml(&text, &dir()).unwrap();
+    let gas = box_gas(&case, 9.81, 1.0);
+    let v = foehncraft_kernels::coagulation::fall_speed(&gas, 1e-5);
+    assert!(v > 0.0115 && v < 0.0125, "fall speed {v}");
+    let o = out(&format!("fog_settling_{scheme}"));
+    let rep = run(&case, "fog_settling", &o, |_| {}).unwrap();
+    let expected = gas.rho_g * 1e-3 * v * 2e-4 * 2.0;
+    let text = std::fs::read_to_string(o.join("fog_deposition.csv")).unwrap();
+    let kg = |b: &str| -> f64 {
+        let l = text.lines().find(|l| l.starts_with(b)).unwrap();
+        l.split(',').nth(2).unwrap().parse().unwrap()
+    };
+    let floor = kg("ymin");
+    eprintln!("{scheme}: floor {floor:e} kg, exact {expected:e} kg");
+    assert!(
+        (floor / expected - 1.0).abs() < 3e-3,
+        "{floor:e} {expected:e}"
+    );
+    for b in ["xmin", "xmax", "ymax"] {
+        assert_eq!(kg(b), 0.0, "{b}");
+    }
+    // the water of the gas falls by what the floor took
+    let (head, rows) = history(&o.join("fog.csv"));
+    let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+    let (w, d) = (col("water_kg"), col("deposited_kg_s"));
+    let taken: f64 = rows[..rows.len() - 1].iter().map(|r| r[d] * 0.02).sum();
+    let lost = rows[0][w] - rows[rows.len() - 1][w];
+    assert!(
+        (lost / taken - 1.0).abs() < 1e-6,
+        "lost {lost:e}, taken {taken:e}"
+    );
+    assert_eq!(
+        rows.iter().map(|r| r[col("limited_cells")]).sum::<f64>(),
+        0.0
+    );
+    // the accounts of the run
+    let bal = rep.solves[0].balance.as_ref().unwrap();
+    let ledger = &bal.run.as_ref().unwrap().ledger;
+    for a in ledger {
+        if a.quantity == "mass" || a.quantity.starts_with("species ") {
+            assert!(a.relative.abs() < 1e-8, "{}: {:e}", a.quantity, a.relative);
+        }
+    }
+    let f = &bal.first_law_run[0];
+    assert!(f.relative.abs() < 1e-7, "first law {:e}", f.relative);
+    assert!(
+        f.rows
+            .iter()
+            .any(|r| r.name == names::FOG_DEPOSITION_ENTHALPY),
+        "{f:#?}"
+    );
+    let _ = std::fs::remove_dir_all(&o);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only")]
+fn a_settling_fog_reaches_the_floor_at_its_fall_speed_bdf1() {
+    check_settling("bdf1");
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only")]
+fn a_settling_fog_reaches_the_floor_at_its_fall_speed_bdf2() {
+    check_settling("bdf2");
+}
+
+/// Droplets of one size merge by Brownian motion (C8, sped up by `factor`):
+/// the number follows the moment equations integrated on their own with
+/// small steps, the liquid stays.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only")]
+fn a_merging_fog_loses_droplets_and_keeps_its_liquid() {
+    use foehncraft_kernels::{coagulation as cg, nucleation as nk};
+    let text = fog_box(
+        "{ median_radius = 5e-6 }",
+        "[fog.coagulation]\nfactor = 1e5",
+        2,
+        "",
+        "bdf1",
+        [0.5, 20.0],
+    );
+    let case = FlowCase::from_toml(&text, &dir()).unwrap();
+    let gas = box_gas(&case, 0.0, 1e5);
+    let r = 5e-6_f64;
+    let n0 = gas.rho_g * 1e-3 / (4.0 / 3.0 * std::f64::consts::PI * 998.0 * r.powi(3));
+    let mut m: Vec<f64> = (0..4).map(|k| n0 * r.powi(k)).collect();
+    // (to the start of the last step, whose row the history ends with)
+    let steps = 4000;
+    let h = 19.5 / steps as f64;
+    for _ in 0..steps {
+        let rate = |m: &[f64]| {
+            let q = nk::quadrature(m, 2);
+            let mut s = vec![0.0; 4];
+            cg::sources(&q, &cg::node_kernels(&gas, &q), &mut s);
+            s
+        };
+        let half: Vec<f64> = m
+            .iter()
+            .zip(rate(&m))
+            .map(|(m, s)| m + 0.5 * h * s)
+            .collect();
+        m = m.iter().zip(rate(&half)).map(|(m, s)| m + h * s).collect();
+    }
+    let o = out("fog_merging");
+    run(&case, "fog_merging", &o, |_| {}).unwrap();
+    let (head, rows) = history(&o.join("fog.csv"));
+    let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+    let last = &rows[rows.len() - 1];
+    let volume = 2e-5;
+    let (n, exact) = (last[col("number")] / volume, m[0]);
+    eprintln!("merging: {n:e} droplets per m3, exact {exact:e}, start {n0:e}");
+    assert!(
+        exact < 0.5 * n0,
+        "the droplets hardly merged: {exact:e} of {n0:e}"
+    );
+    assert!((n / exact - 1.0).abs() < 0.01, "{n:e} {exact:e}");
+    let l = col("liquid_kg");
+    assert!(
+        (last[l] / rows[0][l] - 1.0).abs() < 5e-3,
+        "{} {}",
+        last[l],
+        rows[0][l]
+    );
+    let _ = std::fs::remove_dir_all(&o);
+}
+
+#[test]
+fn the_reader_checks_the_drift_the_merging_and_the_given_sizes() {
+    let refused = |text: &str| -> String {
+        let e = FlowCase::from_toml(text, &dir()).expect_err("the case was accepted");
+        assert_eq!(diag::of_error(&e).code.to_string(), "FOG001", "{e:#}");
+        format!("{e:#}")
+    };
+    let of = |sizes: &str, tables: &str, more: &str| {
+        fog_box(sizes, tables, 4, more, "bdf1", [0.02, 0.1])
+    };
+    let one = "{ median_radius = 1e-5 }";
+    let ok = of(one, "[fog.drift]\n[fog.coagulation]", GRAVITY);
+    assert!(FlowCase::from_toml(&ok, &dir()).is_ok());
+    // nothing moves the droplets, nothing makes them meet
+    assert!(refused(&of(one, "[fog.drift]", "")).contains("[gravity]"));
+    let m = refused(&of(one, "[fog.coagulation]\nbrownian = false", ""));
+    assert!(m.contains("meet"), "{m}");
+    // a closed box of constant density has no room for a mass sink
+    let fixed = ok
+        .replace("density = \"variable\"\n", "")
+        .replace("thermodynamic_pressure = \"closed-volume\"\n", "");
+    assert!(refused(&fixed).contains("closed-volume"));
+    let none = fixed.replace("[fog.drift]", "[fog.drift]\ndeposition = \"none\"");
+    assert!(FlowCase::from_toml(&none, &dir()).is_ok());
+    // sizes in metres, of a gas that has fog
+    assert!(refused(&of("{ median_radius = 5.0 }", "", "")).contains("metres"));
+    let dry = of(one, "", "")
+        .replace("\"H2O(L)\" = 0.001, ", "")
+        .replace("0.749312", "0.750312");
+    assert!(refused(&dry).contains("fog liquid"));
+}

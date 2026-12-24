@@ -1,0 +1,122 @@
+# A settling chamber (fog track C8, D512; [fog.drift], [fog.coagulation]):
+# coarse fog enters at the top left, falls out of the slow flow on to the
+# floor, the large droplets first, and the finer rest leaves top right.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fog_settling_chamber.toml
+#
+# 4 m by 1 m, 100 x 40 cells, slots of 0.25 m, 0.8 m/s, 20 °C, saturated air
+# with 5 g of fog per kg of gas (6 g/m³) in droplets of 8 µm median radius
+# and a spread of 1.6 [fog.boundary]; the fog makes the gas heavier, so it
+# sinks as a whole as well (variable-density buoyancy). SST k-ω with wall
+# functions, BDF1, 3 volumes of the chamber (60 s).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [4.0, 1.0, 0.1]
+cells = [100, 40, 1]
+split = [ { boundary = "xmin", axis = "y", at = 0.75, name = "inlet" }, { boundary = "xmax", axis = "y", at = 0.75, name = "outlet" } ]
+
+[materials.gas]
+kind = "gas"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 293.15
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[buoyancy]
+model = "variable-density"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+velocity = [0.2, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[energy]
+initial = 293.15
+density = "variable"
+
+[species]
+names = ["H2O", "H2O(L)", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.014542, O2 = 0.229618, N2 = 0.75584 } }
+properties = "mixture"
+
+[fog]
+nucleation = "none"
+nodes = 2
+boundary = { inlet = { median_radius = 8e-6, spread = 1.6 } }
+
+[fog.coagulation]
+
+[fog.drift]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = [0.8, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 50.0
+[boundary.inlet.energy]
+temperature = 293.15
+[boundary.inlet.species]
+mass_fractions = { H2O = 0.014469, "H2O(L)" = 0.005, O2 = 0.228464, N2 = 0.752067 }
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 0.04
+end_time = 60.0
+
+[solver]
+tolerance = 1e-6
+max_iterations = 200
+outer_iterations = 4
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+derived = ["fog-optics"]
+
+[verification]
+require_convergence = false

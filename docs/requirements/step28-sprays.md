@@ -622,7 +622,22 @@ PR #292). What the code does:
   stage 7c keeps its mass fixed and refuses evaporation for the same
   reason), so the box has an outlet; a closed volume whose p₀ follows the
   mass the sources take out is open.
-- Not yet: other liquids, boiling, the fog cases with gallery (C4), the
+- Merging, settling and deposition (part C8, D512, `[fog.coagulation]`,
+  `[fog.drift]`, flow-keys "Merging, settling and deposition"): before the
+  fog step, the droplets first drift (each quadrature node at its fall
+  speed, first-order upwind, the gas flows back, both with their
+  enthalpy; at a wall the liquid stays) and then merge (Heun steps that
+  lose at most a tenth of the number). Deposition from a turbulent flow
+  after Wood (1981); his velocity belongs to the mean concentration of
+  the pipe, so the resistance of the core between it and the wall cell is
+  taken off (without this the plateau came out 40 % low). Findings: the
+  fog liquid diffused with the Schmidt number of a gas and ran ahead of
+  its droplets, now 1.5·10⁴ for every condensed species; the fog step of
+  droplets that evaporate near S = 1 ran out of sub-steps, because its
+  step length forgot the Kelvin term; the mass account of a closed box at
+  rest had a scale below its round-off (BAL001). Checks:
+  `tools/check/fog_coagulation.py`.
+- Not yet: other liquids, boiling, the
   GPU entry of the evaporation kernel, several processes, a parcel
   momentum sink of the gas for the handed-over liquid.
 
