@@ -576,13 +576,13 @@ const MELTING: &[Rule] = &[
     ),
     (
         "*_liquid_volume",
-        "m3",
+        "m³",
         "Volume of the liquid in {}",
         "melting",
     ),
     (
         "*_solid_volume",
-        "m3",
+        "m³",
         "Volume of the solid in {}",
         "melting",
     ),
