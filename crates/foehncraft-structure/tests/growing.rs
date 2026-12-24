@@ -279,3 +279,167 @@ fn the_tangent_is_the_derivative_of_the_stress() {
         }
     }
 }
+
+/// A flow run of a block that cools as a whole: field files with the
+/// temperatures `t` at 10, 20, … s and their `series.json`.
+fn cooling(name: &str, t: &[f64]) -> std::path::PathBuf {
+    use foehncraft_mesh::generate::{BoxSpec, Kind};
+    use foehncraft_mesh::vtkhdf::{self, CellField};
+    let dir =
+        std::env::temp_dir().join(format!("foehncraft-growing-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut spec = BoxSpec::new(Kind::Hex, 3, [4, 4, 4]);
+    spec.upper = [0.1, 0.05, 0.05];
+    let mesh = spec.generate().unwrap();
+    let mut entries = Vec::new();
+    for (i, &t) in t.iter().enumerate() {
+        let file = format!("fields_{:06}.vtkhdf", i + 1);
+        let values = vec![t; mesh.n_cells];
+        let field = CellField {
+            name: "temperature",
+            values: &values,
+        };
+        vtkhdf::write(&dir.join(&file), &mesh, &[field]).unwrap();
+        entries.push(format!(
+            r#"{{"step": {}, "time": {}, "files": {{"fields": "{file}"}}}}"#,
+            i + 1,
+            10 * (i + 1)
+        ));
+    }
+    let text = format!(r#"{{"entries": [{}]}}"#, entries.join(", "));
+    let path = dir.join("series.json");
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+/// A block that cools from 900 K and is solid below 800 K; `held`: its two
+/// ends cannot come closer.
+fn block_case(series: &std::path::Path, held: bool, more: &str) -> String {
+    let ends = if held {
+        "[[supports]]\npart = \"b\"\nsurface = \"xmax\"\nfix = [\"ux\"]\n"
+    } else {
+        ""
+    };
+    format!(
+        r#"
+[materials.alloy]
+young = 50e9
+poisson = 0.3
+density = 7000.0
+expansion = 2e-5
+yield_stress = [[293.0, 60e6]]
+hardening = 2e9
+solidus = 800.0
+[[solids]]
+name = "b"
+material = "alloy"
+block = {{ origin = [0.0, 0.0, 0.0], size = [0.1, 0.05, 0.05], divisions = [2, 1, 1] }}
+[[supports]]
+part = "b"
+surface = "xmin"
+fix = ["ux"]
+[[supports]]
+part = "b"
+surface = "ymin"
+fix = ["uy"]
+[[supports]]
+part = "b"
+surface = "zmin"
+fix = ["uz"]
+{ends}[solidification]
+series = '{}'
+initial = 900.0
+{more}
+[points]
+end = [0.1, 0.05, 0.05]
+"#,
+        series.display()
+    )
+}
+
+/// A bar held at its ends: from the solidus on its shrinkage α ΔT turns
+/// into stress, E α ΔT until it yields and (σ_y + H α ΔT)/(1 + H/E) after.
+#[test]
+fn a_held_bar_pulls_from_its_solidus_on() {
+    use foehncraft_structure::case::{Case, run};
+    let series = cooling("held", &[850.0, 790.0, 700.0]);
+    let [e, a, y, h] = [50e9, 2e-5, 60e6, 2e9];
+    for (more, t) in [
+        ("", 700.0),
+        ("cool_to = 300.0\ncool_steps = 5", 300.0),
+        ("solver = \"iterative\"", 700.0),
+    ] {
+        let out = run(&Case::from_toml(&block_case(&series, true, more)).unwrap()).unwrap();
+        let s = out.solidified.as_ref().unwrap();
+        let dt = 800.0 - t;
+        let exact = f64::min(e * a * dt, (y + h * a * dt) / (1.0 + h / e));
+        let last = s.states.last().unwrap();
+        for (stress, plastic, solid) in &last.nodes {
+            assert!((stress[0] / exact - 1.0).abs() < 1e-6, "{stress:?} {exact}");
+            assert!(stress[1..].iter().all(|v| v.abs() < 1e-6 * exact));
+            assert!((plastic - (a * dt - exact / e)).abs() < 1e-9, "{plastic}");
+            assert_eq!(*solid, 1.0);
+        }
+        // liquid at 850 K: no stress; the last step ends at the last file
+        assert_eq!(s.rows[0].max_von_mises, 0.0);
+        assert_eq!(s.rows[0].solid_fraction, 0.0);
+        assert_eq!(s.rows.last().unwrap().time, 30.0);
+        let j = out.to_json("held");
+        let p = &j["solidification"]["points"]["end"];
+        assert!((p["von_mises"].as_f64().unwrap() / exact - 1.0).abs() < 1e-6);
+        assert_eq!(s.to_csv().lines().count(), s.rows.len() + 1);
+    }
+    let _ = std::fs::remove_dir_all(series.parent().unwrap());
+}
+
+/// The same bar with free ends shrinks as a whole without stress, also when
+/// its end has to stay plane.
+#[test]
+fn a_free_block_shrinks_without_stress() {
+    use foehncraft_structure::case::{Case, run};
+    let series = cooling("free", &[790.0, 500.0]);
+    let flat = "flat = [{ part = \"b\", surface = \"xmax\", along = \"x\" }]";
+    for more in ["", flat] {
+        let out = run(&Case::from_toml(&block_case(&series, false, more)).unwrap()).unwrap();
+        let s = out.solidified.as_ref().unwrap();
+        let last = s.states.last().unwrap();
+        assert!(
+            last.nodes.iter().all(|n| von_mises(&n.0) < 1.0),
+            "{:?}",
+            last.nodes[0]
+        );
+        let end = out.built.points["end"];
+        let shrunk = -2e-5 * 300.0 * 0.1;
+        assert!((last.u[DOFS * end] / shrunk - 1.0).abs() < 1e-6);
+    }
+    let _ = std::fs::remove_dir_all(series.parent().unwrap());
+}
+
+/// Settings that do not fit end in STR001.
+#[test]
+fn solidification_refuses_what_does_not_fit() {
+    use foehncraft_structure::case::{Case, run};
+    let series = cooling("refused", &[790.0, 700.0]);
+    let base = block_case(&series, true, "");
+    for (a, b) in [
+        ("expansion = 2e-5\n", ""),
+        ("hardening = 2e9", "hardening = -1.0"),
+        ("solidus = 800.0", "solidus = 0.0"),
+        ("[[293.0, 60e6]]", "[[400.0, 60e6], [300.0, 70e6]]"),
+        ("initial = 900.0", "initial = -5.0"),
+        ("initial = 900.0", "steps_per_file = 0"),
+        ("initial = 900.0", "zones = [\"nowhere\"]"),
+        ("initial = 900.0", "offset = [1.0, 0.0, 0.0]"),
+        ("initial = 900.0", "tolerance = 2.0"),
+        (
+            "initial = 900.0",
+            "flat = [{ part = \"b\", surface = \"no\", along = \"x\" }]",
+        ),
+        ("series.json", "missing.json"),
+    ] {
+        assert!(base.contains(a), "{a}");
+        let e = Case::from_toml(&base.replacen(a, b, 1)).and_then(|c| run(&c).map(|_| ()));
+        assert_eq!(e.err().map(|e| e.code), Some("STR001"), "{a} -> {b}");
+    }
+    let _ = std::fs::remove_dir_all(series.parent().unwrap());
+}

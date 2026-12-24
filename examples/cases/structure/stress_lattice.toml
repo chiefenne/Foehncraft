@@ -1,0 +1,65 @@
+# The residual stress of a cast stress lattice (melting and solidification
+# stage R1, step 41).
+#
+#   foehn flow examples/cases/flow/stress_lattice_cooling.toml --out output/stress_lattice_cooling
+#   foehn call structure.run --input examples/cases/tools/structure_stress_lattice.json
+#
+# Three parallel bars, the middle one 30 mm and the outer ones 10 mm wide,
+# joined by a yoke at both ends, cast in an aluminium alloy. The thin bars
+# freeze and cool first; when the thick bar shrinks in its turn, they hold it.
+# In the cold casting the thick bar is in tension and the thin bars in
+# compression, although nothing pulls at the part. When the middle bar of a
+# real one is sawn through, the gap opens.
+#
+# [solidification] marches through the temperatures of the flow run: every
+# point starts without stress when it falls through the solidus, and yields
+# after von Mises with a yield stress that grows as the metal cools. The part
+# is an eighth of the lattice, 374 twenty-node hexahedra
+# (python3 -m tools.mesh.stress_lattice_msh).
+
+[structure]
+name = "stress_lattice"
+
+[materials.alloy]
+# a cast aluminium alloy with rounded values (not a grade)
+young = 70e9
+poisson = 0.33
+density = 2700.0
+expansion = 23e-6
+young_curve = [[293.0, 70e9], [573.0, 60e9], [823.0, 20e9]]
+yield_stress = [[293.0, 120e6], [473.0, 90e6], [623.0, 30e6], [823.0, 2e6]]
+hardening = 1e9
+solidus = 823.15
+
+[[solids]]
+name = "casting"
+mesh = "stress_lattice.msh"
+volumes = ["casting"]
+material = "alloy"
+
+# the planes of symmetry
+[[supports]]
+part = "casting"
+surface = "xmid"
+fix = ["ux"]
+[[supports]]
+part = "casting"
+surface = "ymid"
+fix = ["uy"]
+[[supports]]
+part = "casting"
+surface = "zmid"
+fix = ["uz"]
+
+[solidification]
+series = "../../../output/stress_lattice_cooling/series.json"
+zones = ["fluid"]          # the metal, not the sand
+initial = 973.15            # the temperature it was poured at
+cool_to = 293.15            # and the one it ends at
+cool_steps = 20
+output_every = 10
+
+[points]
+middle_bar = [0.0, 0.0, 0.01]
+outer_bar = [0.06, 0.0, 0.01]
+corner = [0.015, 0.08, 0.01]

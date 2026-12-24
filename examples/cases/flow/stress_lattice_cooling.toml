@@ -1,0 +1,90 @@
+# The cooling of a stress lattice in a sand mould: the temperatures for the
+# residual stress of a casting (melting and solidification stage R1, step 41).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/stress_lattice_cooling.toml
+#   foehn call structure.run --input examples/cases/tools/structure_stress_lattice.json
+#
+# A stress lattice is the foundry's test casting for residual stress: three
+# parallel bars, the middle one thick (30 mm), the outer ones thin (10 mm),
+# joined by a yoke at both ends. Here an aluminium alloy is poured at 700 °C
+# into sand at 20 °C. The thin bars freeze and cool first. The model is a
+# quarter of the plane section (planes of symmetry xmin and ymin); the melt is
+# at rest, and sand and metal share one energy matrix.
+#
+# The run writes a field file every 20 s. examples/cases/structure/
+# stress_lattice.toml marches through them.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.12, 0.16, 0.02]
+cells = [60, 80, 1]
+zones = [
+  { name = "core", lower = [0.015, 0.0, 0.0], upper = [0.05, 0.08, 0.02] },
+  { name = "side", lower = [0.06, 0.0, 0.0], upper = [0.12, 0.16, 0.02] },
+  { name = "top", lower = [0.0, 0.1, 0.0], upper = [0.06, 0.16, 0.02] },
+]
+
+[fluid]
+material = "alloy"
+
+[materials.alloy]
+kind = "liquid"
+description = "a cast aluminium alloy with rounded values (not a grade)"
+density = 2500.0
+viscosity = 1.0e-3
+specific_heat = 1100.0
+conductivity = 90.0
+[materials.alloy.melting]
+solidus = 823.15
+liquidus = 883.15
+latent_heat = 3.9e5
+solid = { specific_heat = 1000.0, conductivity = 160.0 }
+
+[materials.sand]
+kind = "solid"
+description = "moulding sand, rounded"
+density = 1600.0
+specific_heat = 1100.0
+conductivity = 0.7
+
+[regions.mould]
+kind = "solid"
+zones = ["core", "side", "top"]
+material = "sand"
+[regions.mould.initial]
+temperature = 293.15
+
+[energy]
+initial = 973.15
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 293.15
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 293.15
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 2.0
+end_time = 3600.0
+
+[output]
+wall_csv = false
+fields_every = 10
