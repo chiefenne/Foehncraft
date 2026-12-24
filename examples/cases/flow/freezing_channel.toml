@@ -46,6 +46,8 @@ body_force = [0.0, 20.0, 0.0]        # N/m³
 
 [energy]
 initial = "if(x < 0.004, 268.15 + 1250 * x, 273.15 + 10 * (x - 0.004) / 0.006)"
+[energy.melting]
+tolerance = 1e-9                     # closes the heat of every step to 1e-7
 
 [initial]
 velocity = [0.0, 0.0, 0.0]
