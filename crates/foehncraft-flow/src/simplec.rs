@@ -1810,6 +1810,10 @@ pub struct Flow {
     /// Work face buffer of the mass-flow driving (the flux of a unit
     /// increment of the driving force).
     unit_flux: Option<Buf>,
+    /// A boundary face of the module stands across the driving (a rib, a
+    /// tube, a fin): a uniform force then raises a pressure of its own.
+    drive_blocked: bool,
+    blocked: Option<BlockedDrive>,
     /// Buffers of the coupled algorithm (allocated at its first iteration).
     pub(crate) coupled: Option<crate::coupled::CoupledWork>,
     /// Outer iterations of the coupled algorithm in which the multigrid
@@ -1912,6 +1916,21 @@ pub(crate) struct PeriodicDriving {
     /// part that the pair belongs to, in a case of several parts): 1 or 0
     /// per cell, and the same times the cell volume.
     pub cells: Option<(Buf, Buf)>,
+}
+
+/// Work buffers of the driving of a periodic module with something in the
+/// way of the flow ([`Flow::blocked_unit_response`]).
+pub(crate) struct BlockedDrive {
+    /// The pressure φ that a unit driving force raises, one per pair; kept
+    /// from call to call as the start value of the next solve.
+    phi: Vec<Buf>,
+    /// The continuity defect of the uniform response and the residual of φ.
+    rhs: Buf,
+    residual: Buf,
+    /// The flux of the unit response that keeps continuity.
+    flux: Buf,
+    /// ∇φ.
+    grad: Buf3,
 }
 
 /// The connected parts of the cells of `disc` (joined by interior and
@@ -2492,6 +2511,27 @@ impl Flow {
             None
         };
         let comm = target.ranks.as_ref().map(|r| r.comm.clone());
+        let drive_blocked = {
+            let [sx, sy, sz] = [&disc.face_area.x, &disc.face_area.y, &disc.face_area.z];
+            let across = periodic.iter().any(|d| {
+                let t = d.direction;
+                matches!(d.drive, crate::bc::Drive::MassFlow(_))
+                    && (disc.n_interior..nf).any(|f| {
+                        let s = [sx[f], sy[f], sz[f]];
+                        let along = s[0] * t[0] + s[1] * t[1] + s[2] * t[2];
+                        let size = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+                        along.abs() > 1e-6 * size
+                    })
+            });
+            match &comm {
+                Some(c) => {
+                    let mut n = [i64::from(across)];
+                    c.all_sum_i64(&mut n);
+                    n[0] > 0
+                }
+                None => across,
+            }
+        };
         let global_cells = match &comm {
             Some(c) => {
                 let mut n = [disc.n_cells as i64];
@@ -2537,6 +2577,8 @@ impl Flow {
             periodic,
             part_masks,
             unit_flux,
+            drive_blocked,
+            blocked: None,
             coupled: None,
             sweep_fallbacks: 0,
             sweep_note: None,
@@ -2644,6 +2686,8 @@ impl Flow {
                 }
             }
             self.dev.delta_flux(w.gpc, unit)?;
+            let response = self.blocked_unit_response(i, unit)?;
+            let unit = response.map_or(unit, |(flux, _)| flux);
             let k = self.dev.dot(unit, d.plane)?;
             let q = self.dev.dot(w.mc, d.plane)?;
             anyhow::ensure!(
@@ -2655,9 +2699,89 @@ impl Flow {
             for (u, g) in f.u.all().into_iter().zip(w.gpc.all()) {
                 self.dev.lincomb(u, 1.0, u, db, g)?;
             }
+            if let Some((_, phi)) = response {
+                self.dev.lincomb(f.p, 1.0, f.p, db, phi)?;
+            }
             self.periodic[i].beta += db;
         }
         Ok(())
+    }
+
+    /// The response of a module with something in the way (a rib, a tube, a
+    /// fin, an immersed body) to a unit driving force: the uniform force
+    /// alone would push the flow through the walls, D^C t̂ breaks
+    /// continuity, and the mass-flow driving would add that defect in every
+    /// outer iteration. So the pressure φ of the unit force is solved
+    /// with the matrix of the pressure correction, ∇·(D^C (t̂ − ∇φ)) = 0,
+    /// and the velocity (`w.gpc`), the flux and the pressure follow the
+    /// force together. Returns the flux and φ; `None` for a straight
+    /// module, whose uniform response keeps continuity by itself.
+    fn blocked_unit_response(&mut self, i: usize, unit: Buf) -> Result<Option<(Buf, Buf)>> {
+        let other_rows = self.compressible.is_some()
+            || self.vof.is_some()
+            || self.two_fluid.is_some()
+            || self.spray_mass.is_some()
+            || self.fog_mass.is_some()
+            || self.volume_mass.is_some();
+        if other_rows || !(self.drive_blocked || self.immersed.is_some()) {
+            return Ok(None);
+        }
+        let w = self.w;
+        if self.blocked.is_none() {
+            let (nc, nf) = (self.disc.n_cells, self.disc.n_faces);
+            let mut phi = Vec::with_capacity(self.periodic.len());
+            for _ in 0..self.periodic.len() {
+                let b = self.dev.alloc(nc)?;
+                self.dev.fill(b, 0.0)?;
+                phi.push(b);
+            }
+            self.blocked = Some(BlockedDrive {
+                phi,
+                rhs: self.dev.alloc(nc)?,
+                residual: self.dev.alloc(nc)?,
+                flux: self.dev.alloc(nf)?,
+                grad: Buf3 {
+                    x: self.dev.alloc(nc)?,
+                    y: self.dev.alloc(nc)?,
+                    z: self.dev.alloc(nc)?,
+                },
+            });
+        }
+        let Some(b) = self.blocked.as_ref() else {
+            return Ok(None);
+        };
+        let (phi, rhs, residual, flux, grad) = (b.phi[i], b.rhs, b.residual, b.flux, b.grad);
+        // the matrix of the pressure correction again, with the pinned cells
+        self.dev.pressure_rows(w.cf, unit, w.pval, rhs)?;
+        for c in self.reference_cell.iter().chain(&self.part_references) {
+            let pos = self.disc.sell.pos(*c, 0);
+            self.dev.scale_entry(w.pval, pos, 2.0)?;
+        }
+        // φ changes little from one iteration to the next: solve only for
+        // what the last one leaves
+        self.dev.matrix_product(w.pval, phi, residual)?;
+        self.dev.lincomb(residual, 1.0, rhs, -1.0, residual)?;
+        let (left, all) = (self.dev.sum_sq(residual)?, self.dev.sum_sq(rhs)?);
+        if left > 1e-4 * all {
+            let (pc, cg) = self.pressure_krylov();
+            let s = &self.settings.pressure;
+            let limit = s.max_iter;
+            let tol = (1e-2 * (all / left).sqrt()).min(0.1);
+            self.dev.solve(w.pval, rhs, phi, pc, cg, tol, limit)?;
+            if let Some(shift) = self.reference_value(phi)? {
+                self.dev.subtract(phi, shift)?;
+            }
+        }
+        self.dev.correct_fluxes(w.cf, unit, phi, flux)?;
+        self.dev.gradient(
+            Lsq::Pressure,
+            phi,
+            Mask::PressureCorrection,
+            w.zero_boundary,
+            grad,
+        )?;
+        self.dev.correct_velocity(w.dc, grad, w.gpc)?;
+        Ok(Some((flux, phi)))
     }
 
     /// Sets the momentum source of a body force given by expressions
