@@ -413,7 +413,7 @@ motion back to the flow, the FSI part of MS6).
 <a id="residual-stress"></a>
 ## 515. A cast stress lattice: residual stress of a part that freezes
 
-<img src="../figures/gallery/residual_stress_lattice.png" alt="An eighth of a cast lattice, a thick bar at the left and a thin one at the right joined by a yoke: above the temperature after one, three and ten minutes and in the cold part, where the thin bar cools first; below the stress along the bars, which changes its sign until the thick bar is in tension and the thin one in compression" @@SIZE1@@>
+<img src="../figures/gallery/residual_stress_lattice.png" alt="An eighth of a cast lattice, a thick bar at the left and a thin one at the right joined by a yoke: above the temperature after 200, 1000 and 3600 seconds and in the cold part, where the thin bar is cooler at first; below the stress along the bars, which grows to tension in the thick bar and compression in the thin one, strongest at the inner side of the thin bar" width="1200" height="960">
 
 **A cold casting pulls at itself.** A stress lattice is the foundry's test
 casting for that: three parallel bars, the middle one 30 mm and the outer
@@ -421,9 +421,16 @@ ones 10 mm wide, joined by a yoke at both ends. The thin bars freeze and
 cool first. While the thick one is still soft, it follows; when it shrinks
 in its turn, the cold thin bars hold it. In the end the thick bar is in
 tension and the thin bars in compression although no force acts on the
-part. @@LATNUM@@
+part. Both stay
+nearly free of stress until the thick bar is solid after ten minutes.
+After an hour in the sand the mean stress along the thick bar is 5.4 MPa
+and along the thin one −8.6 MPa, and in the cold part 7.3 and −11.5 MPa.
+The largest von Mises stress, 50 MPa, sits in the inner corner of the
+yoke, where the metal has yielded by 0.1 %. The mesh has three to four
+cells across a bar, so these are numbers of an example, not of a
+converged study; the exact check is the slab below.
 
-<img src="../figures/gallery/residual_stress_history.png" alt="The mean stress in the thick and in the thin bar over the time in the mould and during the last cooling to 20 degrees: first the thin bar pulls and the thick one is pressed, then they change their roles" @@SIZE2@@>
+<img src="../figures/gallery/residual_stress_history.png" alt="The mean stress in the thick and in the thin bar over the time in the mould and during the last cooling to 20 degrees: both are free of stress until the thick bar is solid after ten minutes; then the thick bar pulls ever more and the thin one is pressed ever more" width="990" height="528">
 
 **Two runs.** `stress_lattice_cooling.toml` computes the temperatures: an
 aluminium alloy at 700 °C in a sand mould, with its latent heat between
