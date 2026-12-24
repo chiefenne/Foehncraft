@@ -4944,6 +4944,36 @@ gaps = [
 ]
 
 [[feature]]
+id = "multiphase.nozzle-handover"
+area = "Multiphase"
+title = "The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)"
+switch = "[[output.nozzle]], nozzle_file of an injector"
+decisions = ["D475", "D476"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/nozzle.rs::a_plug_flow_has_no_losses", what = "a plug flow through an outlet and through an inner plane: C_d, C_v and C_a are 1 (1e-6, 1e-6, 1e-8), mass flow and momentum flux to 1e-8, the half of a hole counted twice with flow_share = 0.5" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/nozzle.rs::a_parabola_contracts_to_five_sixths", what = "the parabolic profile of a plane channel: C_a = 5/6 to 5e-3 (found 3.7e-3 with 20 cells), C_d = C_a C_v to round-off" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/nozzle.rs::both_phases_carry_mass_and_momentum", what = "water with rising bubbles through a plane: mass flow and momentum flux are the sums over both phases to 1e-3, the gas fraction to 1e-2" },
+  { kind = "exact", test = "crates/foehncraft-particles/src/nozzle.rs::coefficients_of_a_contracted_jet", what = "the coefficients of a contracted jet from its mass flow and momentum flux" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/nozzle.rs::an_injector_reads_the_file", what = "the injector takes diameter, area contraction and mass flow from the file and its parcels leave at M/mdot to 1e-12; a key of the injector wins over the file" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/nozzle.rs::refusals", what = "NOZ001 for a wall or an unknown name as the exit, a name used twice, a flow_share above 1, a plane without faces or normal" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/broken_inputs.rs::nozzle_file_reader_survives_the_corpus", what = "damaged nozzle.json files give an error, never a panic" },
+  { kind = "reference-data", case = "two_fluid_cavitation_winklhofer", what = "the throttle U of Winklhofer et al. (2001): mass flow +7.4, +5.3, +6.5, +4.6 and +3.4 % against the measurement at pressure drops of 45, 60, 65, 70 and 80 bar; it stops rising at about 70 bar as measured (8.10 and 8.04 g/s at 70 and 80 bar, measured 7.74 and 7.77)", doc = "docs/gallery/multiphase.md#injector-nozzle-handover" },
+  { kind = "reference-data", case = "two_fluid_cavitation_spray_c", what = "a hole of the size of ECN Spray C (210037): it cavitates along the whole wall as measured, mass flow 10.36 g/s against 10.1 g/s measured (+2.5 %), C_d 0.691, C_v 1.003, C_a 0.688, vapour fraction at the exit 0.048", doc = "docs/gallery/multiphase.md#injector-nozzle-handover" },
+  { kind = "reference-data", case = "two_fluid_nozzle_spray_a", what = "a hole of the size of ECN Spray A (210675): C_d 0.904 against 0.90 measured, C_v 0.925 and C_a 0.977 against the 0.92 and 0.98 of the ECN page, no vapour", doc = "docs/gallery/multiphase.md#injector-nozzle-handover" },
+  { kind = "consistency", case = "spray_c_handover", what = "the parcels leave with the 10.36 g/s and 636 m/s of the nozzle file (nominal hole 10.1 g/s, 448 m/s); penetration 17.8 mm against 15.0 at 0.1 ms and 37.7 against 36.7 at 0.4 ms; drop sizes not compared with a measurement", doc = "docs/gallery/multiphase.md#injector-nozzle-handover" },
+  { kind = "contract", property = "schema", case = "spray_c_handover_injectors", what = "the included injector file of spray_c_handover, which reads spray_c_nozzle.json", doc = "docs/cases/flow.md#lagrangian-sprays" },
+  { kind = "contract", property = "schema", case = "spray_c_nominal_injectors", what = "the same hole without the nozzle run: nominal diameter, measured mass flow, no contraction", doc = "docs/cases/flow.md#lagrangian-sprays" },
+]
+gaps = [
+  "the throttle is a slab without side walls: its mass flow is 3 to 7 % above the measured one, of which the boundary layers on the side walls are estimated at 2 to 6 %",
+  "ECN Spray C: the means cover 0.8 us (half a passage of the hole); then the shed vapour collapses in the liquid-filled chamber and the run with its incompressible liquid breaks (18.2 to 18.6 us)",
+  "ECN Spray C is axisymmetric: X-ray pictures show thick cavitation on one side only, so the vapour fraction at the exit is not validated",
+  "one liquid density: at 1500 bar n-dodecane is about 12 % denser than at the exit",
+  "the hand-over holds time means; swings of the vapour sheet do not reach the spray",
+]
+
+[[feature]]
 id = "multiphase.wall-boiling"
 area = "Multiphase"
 title = "Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)"

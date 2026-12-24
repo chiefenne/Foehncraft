@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**269 features: 51 verified, 217 partial, 1 unverified.**
+**270 features: 51 verified, 218 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -275,6 +275,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)](#multiphase-two-fluid-phase-turbulence) | partial |
 | Multiphase | [Full enthalpy of every phase in the two-fluid model: a temperature per phase, heat exchange between the phases (Ranz-Marshall in series with an inside Nusselt number), density as constant, ideal gas or IF97 at the local pressure with the compressibility in the fractions and the pressure equation, flashing and condensation of water at the local saturation temperature (L3, MP5c)](#multiphase-two-fluid-energy) | partial |
 | Multiphase | [Cavitation in the two-fluid model: vapour bubbles that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size; the rate and volume sources corrected after the pressure solve, saturated vapour in the bubbles, sheet cavities up to 99 % vapour with the blending, the Delft venturi against X-ray void fractions; water and the liquids of the library (nitrogen, parahydrogen) with a thermal bound of the rate, dense clouds carried by small drops (step 36, CV1, CV2, CV2b)](#multiphase-two-fluid-cavitation) | partial |
+| Multiphase | [The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)](#multiphase-nozzle-handover) | partial |
 | Multiphase | [Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)](#multiphase-wall-boiling) | partial |
 | Multiphase | [Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)](#fog-qmom) | partial |
 | Multiphase | [Fog on condensation nuclei: kappa-Koehler and Fletcher activation, liquid carried once (C5, C6)](#fog-nuclei) | partial |
@@ -5214,6 +5215,36 @@ Gaps:
 - the collapse heat ledger is off by 6 %: the share of vapour volume that leaves through an open boundary while liquid enters (the boundary faces of the fraction transport, MP5a), not the cavitation
 - the Delft venturi at sigma 0.40 (bubbly shock) runs 20 ms and its sheet is still growing: cross-section means 0.288, 0.282, 0.258, 0.218, 0.147, 0.063 against 0.210, 0.252, 0.214, 0.158, 0.146, 0.099 measured at x/L 0.086 to 0.898 are those of a growing sheet, not of the shedding cycle (some 100 ms needed); last-step volume account 4.5e-5
 - the Delft venturi is a 2 degree wedge at sigma 1.0, averaged over 10 ms (about one cycle): near the throat the time-mean void is less than half the measured (0.007 against 0.090 at x/L 0.14, a thin sheet) and the shed clouds lie in a band at r/R 0.8 where the measured void is flat; the outer iterations stay at their cap of 10 there and the volume account of single steps reaches 5e-6 (the 20 ms run ends with RUN007, status 2)
+
+<a id="multiphase-nozzle-handover"></a>
+
+### The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)
+
+**partial** (gaps written) · id `multiphase.nozzle-handover` · switch `[[output.nozzle]], nozzle_file of an injector` · decisions D475, D476
+
+- exact: [`a_plug_flow_has_no_losses`](../../crates/foehncraft-flow/tests/nozzle.rs): a plug flow through an outlet and through an inner plane: C_d, C_v and C_a are 1 (1e-6, 1e-6, 1e-8), mass flow and momentum flux to 1e-8, the half of a hole counted twice with flow_share = 0.5
+- exact: [`a_parabola_contracts_to_five_sixths`](../../crates/foehncraft-flow/tests/nozzle.rs): the parabolic profile of a plane channel: C_a = 5/6 to 5e-3 (found 3.7e-3 with 20 cells), C_d = C_a C_v to round-off
+- exact: [`both_phases_carry_mass_and_momentum`](../../crates/foehncraft-flow/tests/nozzle.rs): water with rising bubbles through a plane: mass flow and momentum flux are the sums over both phases to 1e-3, the gas fraction to 1e-2
+- exact: [`coefficients_of_a_contracted_jet`](../../crates/foehncraft-particles/src/nozzle.rs): the coefficients of a contracted jet from its mass flow and momentum flux
+- exact: [`an_injector_reads_the_file`](../../crates/foehncraft-flow/tests/nozzle.rs): the injector takes diameter, area contraction and mass flow from the file and its parcels leave at M/mdot to 1e-12; a key of the injector wins over the file
+- contract (diagnostics): [`refusals`](../../crates/foehncraft-flow/tests/nozzle.rs): NOZ001 for a wall or an unknown name as the exit, a name used twice, a flow_share above 1, a plane without faces or normal
+- contract (diagnostics): [`nozzle_file_reader_survives_the_corpus`](../../crates/foehncraft-flow/tests/broken_inputs.rs): damaged nozzle.json files give an error, never a panic
+- reference-data: [`two_fluid_cavitation_winklhofer`](../../examples/cases/flow/two_fluid_cavitation_winklhofer.toml): the throttle U of Winklhofer et al. (2001): mass flow +7.4, +5.3, +6.5, +4.6 and +3.4 % against the measurement at pressure drops of 45, 60, 65, 70 and 80 bar; it stops rising at about 70 bar as measured (8.10 and 8.04 g/s at 70 and 80 bar, measured 7.74 and 7.77) (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#injector-nozzle-handover))
+- reference-data: [`two_fluid_cavitation_spray_c`](../../examples/cases/flow/two_fluid_cavitation_spray_c.toml): a hole of the size of ECN Spray C (210037): it cavitates along the whole wall as measured, mass flow 10.36 g/s against 10.1 g/s measured (+2.5 %), C_d 0.691, C_v 1.003, C_a 0.688, vapour fraction at the exit 0.048 (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#injector-nozzle-handover))
+- reference-data: [`two_fluid_nozzle_spray_a`](../../examples/cases/flow/two_fluid_nozzle_spray_a.toml): a hole of the size of ECN Spray A (210675): C_d 0.904 against 0.90 measured, C_v 0.925 and C_a 0.977 against the 0.92 and 0.98 of the ECN page, no vapour (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#injector-nozzle-handover))
+- consistency: [`spray_c_handover`](../../examples/cases/flow/spray_c_handover.toml): the parcels leave with the 10.36 g/s and 636 m/s of the nozzle file (nominal hole 10.1 g/s, 448 m/s); penetration 17.8 mm against 15.0 at 0.1 ms and 37.7 against 36.7 at 0.4 ms; drop sizes not compared with a measurement (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#injector-nozzle-handover))
+- contract (schema): [`spray_c_handover_injectors`](../../examples/cases/flow/spray_c_handover_injectors.toml): the included injector file of spray_c_handover, which reads spray_c_nozzle.json ([results](../cases/flow.md#lagrangian-sprays)) **missing**
+- contract (schema): [`spray_c_nominal_injectors`](../../examples/cases/flow/spray_c_nominal_injectors.toml): the same hole without the nozzle run: nominal diameter, measured mass flow, no contraction ([results](../cases/flow.md#lagrangian-sprays)) **missing**
+
+Gaps:
+
+- the throttle is a slab without side walls: its mass flow is 3 to 7 % above the measured one, of which the boundary layers on the side walls are estimated at 2 to 6 %
+- ECN Spray C: the means cover 0.8 us (half a passage of the hole); then the shed vapour collapses in the liquid-filled chamber and the run with its incompressible liquid breaks (18.2 to 18.6 us)
+- ECN Spray C is axisymmetric: X-ray pictures show thick cavitation on one side only, so the vapour fraction at the exit is not validated
+- one liquid density: at 1500 bar n-dodecane is about 12 % denser than at the exit
+- the hand-over holds time means; swings of the vapour sheet do not reach the spray
+- `spray_c_handover_injectors` has no run in the verification manual or in CI
+- `spray_c_nominal_injectors` has no run in the verification manual or in CI
 
 <a id="multiphase-wall-boiling"></a>
 
