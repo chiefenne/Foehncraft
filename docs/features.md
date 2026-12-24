@@ -151,6 +151,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   an air gap (three fluids, three solids, no inlet or outlet) passes 28.733
   W/m against the exact series of the developed laminar resistances,
   28.73 W/m.
+  The mass-flow drive also holds where solids block the unit, such as a
+  finned tube across the flow, steady or resolved in time
+  ([gallery 509](gallery/energy.md#finned-tube-gap)).
 - **Gravity and buoyancy.** `[gravity]` and the Boussinesq buoyancy
   (`[buoyancy] model = "boussinesq"`) in SIMPLEC and the coupled algorithm.
   The solver works with the reduced pressure p′ = p − ρ_ref g·(x − x_ref)

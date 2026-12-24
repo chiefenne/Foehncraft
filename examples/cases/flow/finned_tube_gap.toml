@@ -18,7 +18,7 @@
 #
 # Mean speed 1 m/s in the free gap (mass flow 8.825e-4 kg/s of a slice of
 # 10 mm), Re = 9100 on twice the gap height, SST with the first cell in the
-# viscous sublayer. The wake sheds eddies, so the residuals stop falling at
+# viscous sublayer. The wake is not steady, so the residuals stop falling at
 # about 1e-3: this run only gives the start fields. The first iterations are
 # upwind with little relaxation, the schedule goes on to second order.
 # Other designs: --fins straight or bare in the mesh script.

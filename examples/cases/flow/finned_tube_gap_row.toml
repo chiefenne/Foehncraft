@@ -3,14 +3,17 @@
 # finned_tube_gap.toml, where the geometry and the heat source are explained.
 #
 #   pip install gmsh shapely numpy
-#   python3 examples/meshes/finned_tube_gap.py --fins branched --units 4 --inlet 0.16 --outlet 0.32 #       --size 3.5e-3 --edge 9e-4 --wall 1.5e-4 --layers 12 --glass-cells 4 --out target/finned/row.msh
+#   python3 examples/meshes/finned_tube_gap.py --fins branched --units 4 --inlet 0.16 --outlet 0.32 \
+#       --size 3.5e-3 --edge 9e-4 --wall 1.5e-4 --layers 12 --glass-cells 4 --out target/finned/row.msh
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/finned_tube_gap_row.toml --out target/finned/row_steady
 #
 # Ambient air at 300 K enters with 1 m/s, 0.16 m before the first unit, and
 # leaves 0.32 m behind the last one; the plate is heated over the whole
-# length. The first units see cold air, the later ones approach the periodic
-# unit. Like finned_tube_gap.toml this is a start: the time-resolved run from
-# it, and the average, are in examples/studies/finned_tube_gap.py.
+# length. The first units see cold air and take little heat; the air needs
+# many more units than four to warm up to the state of the periodic unit. The
+# time-resolved run from these fields gives the same shares within half a
+# point of the heat of a unit; it and a row of twelve units are in
+# examples/studies/finned_tube_gap.py.
 
 case_format = "0.7"
 

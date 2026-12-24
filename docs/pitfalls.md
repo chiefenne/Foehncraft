@@ -2456,9 +2456,15 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   of 0.3 for the first 60 iterations gets over it; a `[[schedule]]` then
   goes to second order.
 - **A steady run of a shedding wake ends at the wrong heat flow.** The
-  residuals stop falling at about 1e-3, and the share of heat then drifts
-  with the iterations. Take it as the start of a time-resolved run and
-  average that.
+  residuals stop falling at about 1e-3. At 1 m/s the steady run of the
+  bare tube gave 25 % of the heat to the coolant, the average of the
+  time-resolved run 35 %. Fins break up the wake: there the steady share
+  was off by 1 to 3 % of its value. Take the steady run as the start of a
+  time-resolved run and average that.
+- **The first body behind an inlet sheds harder than a body in a periodic
+  unit.** The row of four units broke down after 0.14 s with the settings
+  that carry the periodic unit (2 ms, `amg_rebuild = 10`). Half the time
+  step and `amg_rebuild = 5` got it through.
 - **Scale the density of the solids, not the time.** With constant
   properties and no buoyancy the average temperature does not depend on
   the ρ c_p of the solids. With the true values the glass needs hours, with

@@ -4,7 +4,9 @@
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/finned_tube_gap_unsteady.toml --out target/finned/unsteady
 #
-# The wake sheds eddies, the results are averages over the last seconds. The
+# The wake of the bare tube and of straight fins sheds eddies (behind these
+# branched fins it hardly moves), so the results are averages over the last
+# seconds. The
 # temperature of the plate settles within the time the air needs to pass its
 # heat on, some 5 s, if the solids do not hold it back: their densities are
 # the true ones × 5e-4. That changes nothing in the average (the flow does
@@ -104,7 +106,7 @@ type = "symmetry"
 
 [time]
 time_step = 0.002
-end_time = 8.0
+end_time = 5.0
 
 [solver]
 algorithm = "piso"

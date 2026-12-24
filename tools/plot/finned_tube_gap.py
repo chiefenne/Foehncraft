@@ -6,11 +6,11 @@ the straight and the branched fins at 1 m/s at the end of the runs.
 finned_tube_gap_baselines.png: the share of the heat that reaches the
 coolant and the temperature of the plate against the speed, with radiation
 at bright and dark fins, and the conductance against the pressure drop.
-finned_tube_gap_row.png: the temperature in a row of four units with an
+finned_tube_gap_row.png: the temperature in a row of twelve units with an
 inlet and an outlet, and the share of every unit against the periodic one.
 
     pip install matplotlib h5py numpy
-    python3 -m tools.plot.finned_tube_gap OUT_DIR STUDY_DIR [ROW_RUN]
+    python3 -m tools.plot.finned_tube_gap OUT_DIR STUDY_DIR
 """
 import json
 import sys
@@ -152,8 +152,66 @@ def charts(results, png):
     for ax in (a, b, c):
         ax.grid(alpha=0.3)
         ax.set_ylim(bottom=0)
+    c.set_xlim(8e-4, 120.0)
+    c.set_ylim(top=30.0)
     fig.savefig(png, dpi=100)
     plt.close(fig)
+
+
+def warm_up(study, unit):
+    """The number of units over which the air of a row warms up (e-fold): the
+    heat the flow carries per kelvin over the heat the tube takes per kelvin
+    of the bulk temperature above the coolant, both of the periodic unit."""
+    polygons, data = section(study / "branched-1-coarse" / "fields.vtkhdf")
+    zone = wanted(data, "zone")
+    air = zone == zone_of_air(polygons, zone)
+    area = np.array([0.5 * abs(np.dot(p[:, 0], np.roll(p[:, 1], 1)) - np.dot(p[:, 1], np.roll(p[:, 0], 1)))
+                     for p in polygons])
+    flux = (area * wanted(data, "velocity")[:, 0])[air]
+    bulk = np.sum(flux * wanted(data, "temperature")[air]) / flux.sum()
+    return 8.825e-4 * 1006.0 * (bulk - 300.0) / (unit["share"] * 800.0 * 0.160 * 0.010)
+
+
+def row(study, results, png):
+    fig, axes = plt.subplots(3, 2, figsize=(14.0, 6.0), height_ratios=[1, 1, 2.6], width_ratios=[60, 1],
+                             constrained_layout=True)
+    polygons, data = section(study / "row12-1" / "fields.vtkhdf")
+    zone = wanted(data, "zone")
+    centre = np.array([p[:, 0].mean() for p in polygons])
+    # half of the row in each strip: inlet and units 1 to 6, units 7 to 12
+    for ax, first in zip(axes[:2, 0], (0.0, 1120.0)):
+        part = (centre > first) & (centre < first + 1120.0)
+        shown = [p for p, k in zip(polygons, part) if k]
+        t = paint(ax, shown, wanted(data, "temperature")[part], 300.0, 340.0)
+        outlines(ax, shown, zone[part], 0.5)
+        ax.set_xlim(first, first + 1120.0)
+    grid = axes[0, 0].get_subplotspec().get_gridspec()
+    for ax in axes[:, 1]:
+        ax.remove()
+    fig.colorbar(t, cax=fig.add_subplot(grid[:2, 1]), label="T (K)", extend="max")
+    axes[0, 0].set_title("Twelve units in a row, ambient air enters at 1 m/s: units 1 to 6", fontsize=11)
+    axes[1, 0].set_title("units 7 to 12", fontsize=11)
+    c, r, unit = axes[2, 0], results["row12-1"], results["branched-1-coarse"]
+    n = np.arange(1, len(r["units"]) + 1)
+    share = 100 * np.array(r["units"])
+    c.bar(n, share, 0.62, color=DESIGNS["branched"][1], alpha=0.85)
+    for i, y in zip(n, share):
+        inside = y > 8.0
+        c.text(i, 2.0 if inside else y + 0.8, f"{y:.0f} %" if y > 1 else f"{y:.1f} %", ha="center",
+               color="white" if inside else "black", fontsize=11)
+    c.axhline(100 * unit["share"], color="k", ls="--", lw=1.2, label="periodic unit, same mesh")
+    length = warm_up(study, unit)
+    c.plot(n, 100 * unit["share"] * (1 - np.exp(-(n + 0.5) / length)), "k:", lw=1.6,
+           label=f"estimate from the periodic unit: the air warms up over {length:.0f} units")
+    c.set_xticks(n, [f"unit {i}" for i in n])
+    c.set_xlim(0.4, len(n) + 0.6)
+    c.set_ylabel("heat to the coolant\n(% of the plate above)")
+    c.set_ylim(0, 110 * unit["share"])
+    c.legend(loc="center left", fontsize=10)
+    c.grid(axis="y", alpha=0.3)
+    fig.savefig(png, dpi=100)
+    plt.close(fig)
+    print(f"the air of the row warms up over {length:.1f} units")
 
 
 def main():
@@ -163,6 +221,7 @@ def main():
     results = json.loads((study / "results.json").read_text(encoding="utf-8"))
     fields(study, results, out / "finned_tube_gap_fields.png")
     charts(results, out / "finned_tube_gap_baselines.png")
+    row(study, results, out / "finned_tube_gap_row.png")
 
 
 if __name__ == "__main__":

@@ -2,12 +2,13 @@
 topology plan) on this machine.
 
     pip install gmsh shapely numpy
-    python3 tools/check/finned_tube_gap.py [--profile ci] [--study DIR]
+    python3 tools/check/finned_tube_gap.py [--profile ci] [--study DIR] [--only STEP ...]
 
 It builds foehn, makes the meshes with examples/meshes/finned_tube_gap.py,
 runs the start or the first steps of the four cases and prints one line per
 step: PASS or FAIL and the numbers that matter. The output of each step is
-kept in target/finned-tube-check/. The last line says whether every step
+kept in target/finned-tube-check/. `--only row laminar` runs these steps
+again on what is there. The last line says whether every step
 passed; the exit status is 0 only then. About 4 minutes on 4 cores after
 the build.
 
@@ -21,18 +22,22 @@ the build.
     laminar           50 steps from rest at 0.1 m/s, the same balance
     row               a row of four units with inlet and outlet, the steady
                       start: every tube takes heat
+    tests             the solver tests of the feature: a blocked periodic
+                      unit driven by its mass flow, a schedule in a case with
+                      a heated solid, the heat of the walls in heat.csv
 
 The averages of the gallery entry need the whole study (about 3 hours on 4
 cores, examples/studies/finned_tube_gap.py OUT). `--study OUT` checks its
 results.json: the drift of every average below 2 % of the heat of the
 plate, more heat captured with fins than without, and more with a higher
-speed.
+speed; the pictures are drawn from it.
 """
 
 import argparse
 import csv
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -44,6 +49,8 @@ WORK = TARGET / "finned-tube-check"
 CASES = REPO / "examples" / "cases" / "flow"
 TOTAL = 800.0 * 0.160 * 0.010      # W, the heat of the plate of one unit
 
+TESTS = ["a_ribbed_module_is_driven_by_its_mass_flow", "a_schedule_runs_with_a_heated_solid", "heated_wall_switched_on"]
+
 results = []
 
 
@@ -53,7 +60,9 @@ def step(name, action):
         ok, note = action()
     except (OSError, KeyError, ValueError, IndexError, subprocess.SubprocessError) as e:
         ok, note = False, f"{type(e).__name__}: {e}"
-    results.append(ok)
+    results.append((name, ok))
+    if not ok:
+        note += f" (logs in {WORK})"
     print(f"{'PASS' if ok else 'FAIL'}  {name:18s} {note}  [{time.time() - start:.0f} s]", flush=True)
 
 
@@ -97,6 +106,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--profile", default="release")
     ap.add_argument("--study", type=Path)
+    ap.add_argument("--only", nargs="*", default=[], metavar="STEP")
     a = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     foehn = TARGET / a.profile / ("foehn.exe" if os.name == "nt" else "foehn")
@@ -152,17 +162,31 @@ def main():
         faster = all(r[f"{d}-0.1"]["share"] < r[f"{d}-1"]["share"] < r[f"{d}-2"]["share"] for d in ("bare", "straight", "branched"))
         return drift < 0.02 and more and faster, f"{len(r)} averages, largest drift {drift:.3f} (0.02)"
 
-    step("build", build)
-    step("meshes", meshes)
-    step("steady start", start)
-    step("time-resolved", unsteady)
-    step("radiation", radiation)
-    step("laminar", laminar)
-    step("row", row)
+    def tests():
+        done = command("tests", ["cargo", "test", "--profile", a.profile, "-p", "foehncraft-flow", "--test", "flow",
+                                 "--test", "flow2", "--", *TESTS])
+        counts = [re.findall(r"(\d+) (passed|failed)", x) for x in done.stdout.splitlines() if x.startswith("test result")]
+        passed, bad = (sum(int(n) for c in counts for n, k in c if k == word) for word in ("passed", "failed"))
+        return done.returncode == 0 and passed == len(TESTS), f"{passed} passed, {bad} failed"
+
+    def pictures():
+        done = command("pictures", [sys.executable, "-m", "tools.plot.finned_tube_gap", WORK, a.study.resolve()])
+        drawn = list(WORK.glob("finned_tube_gap_*.png"))
+        return done.returncode == 0 and len(drawn) == 3, f"{len(drawn)} of 3 pictures"
+
+    steps = {"build": build, "meshes": meshes, "steady start": start, "time-resolved": unsteady,
+             "radiation": radiation, "laminar": laminar, "row": row, "tests": tests}
     if a.study:
-        step("study averages", study)
-    failed = results.count(False)
-    print(f"ALL {len(results)} STEPS PASSED" if not failed else f"{failed} OF {len(results)} STEPS FAILED")
+        steps |= {"study averages": study, "pictures": pictures}
+    unknown = [n for n in a.only if n not in steps]
+    if unknown:
+        ap.error(f"no step {unknown[0]!r}; the steps are: {', '.join(steps)}")
+    for name, action in steps.items():
+        if not a.only or name in a.only:
+            step(name, action)
+    failed = [n for n, ok in results if not ok]
+    print(f"ALL {len(results)} STEPS PASSED" if not failed
+          else f"{len(failed)} OF {len(results)} STEPS FAILED: {', '.join(failed)}")
     return 1 if failed else 0
 
 

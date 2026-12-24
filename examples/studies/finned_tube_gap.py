@@ -21,6 +21,7 @@ results.json):
               (T_plate − T_coolant). Without radiation the problem is linear
               in T, so U holds for any plate source, ambient and coolant
     dp        pressure drop of one unit
+    units     the same share for every tube of a row, with inlet and outlet
     drift     heat that leaves the plate minus heat the metal takes up, over
               the heat of the plate: 0 in a settled average
 """
@@ -48,6 +49,7 @@ DESIGNS = {
     "straight": ["--fins", "straight"],
     "branched": ["--fins", "branched"],
     "row": ["--fins", "branched", "--units", "4", "--inlet", "0.16", "--outlet", "0.32"],
+    "row12": ["--fins", "branched", "--units", "12", "--inlet", "0.16", "--outlet", "0.32"],
     # two smaller tubes would share the aluminium: half of the fins on each
     "two-tubes": ["--fins", "branched", "--tubes", "2", "--area", "160"],
 }
@@ -60,9 +62,10 @@ GRIDS = {
     "sst-fine": ["--size", "1.8e-3", "--edge", "4e-4", "--wall", "7e-5", "--layers", "21", "--ratio", "1.18"],
 }
 # the row in time: what finned_tube_gap_unsteady.toml has and the row's own
-# case, a steady start, has not
+# case, a steady start, has not. The first unit sheds hard: 2 ms with a
+# multigrid kept for 10 steps broke down after 0.14 s
 IN_TIME = [
-    "time.time_step=0.002", 'solver.algorithm="piso"', "solver.outer_iterations=2", "solver.amg_rebuild=10",
+    "time.time_step=0.001", 'solver.algorithm="piso"', "solver.outer_iterations=2", "solver.amg_rebuild=5",
     "schedule=[]", 'solver.momentum.scheme="linear-upwind"', "solver.momentum.relaxation=1.0",
     "solver.momentum.tolerance=1e-3", "solver.pressure.tolerance=1e-3", "solver.turbulence.tolerance=1e-3",
     "solver.energy.tolerance=1e-7", "output.monitor_every=10", "materials.plate-glass.density=1.25",
@@ -101,22 +104,26 @@ def runs():
     for d in ("bare", "straight", "branched"):
         add(f"{d}-0.1", d, "laminar", "finned_tube_gap_laminar", end=60.0 if d == "bare" else 40.0)
         # the air below the bare tube is hardly stirred and warms slowly
-        turbulent(f"{d}-1", d, "sst", 1.0, 20.0 if d == "bare" else 8.0)
-        turbulent(f"{d}-2", d, "sst", 2.0, 10.0 if d == "bare" else 4.0)
+        turbulent(f"{d}-1", d, "sst", 1.0, 15.0 if d == "bare" else 5.0)
+        turbulent(f"{d}-2", d, "sst", 2.0, 6.0 if d == "bare" else 2.5)
         for name, eps in EMISSIVITY.items():
             if d == "bare" and name == "bright":
                 continue            # no fins to coat
-            add(f"{d}-0.1-{name}", d, "laminar", "finned_tube_gap_laminar", radiation(eps), f"{d}-0.1", 85.0 if d == "bare" else 60.0, 0.2)
-            add(f"{d}-1-{name}", d, "sst", "finned_tube_gap_unsteady", radiation(eps), f"{d}-1", 32.0 if d == "bare" else 12.0, 0.2)
+            add(f"{d}-0.1-{name}", d, "laminar", "finned_tube_gap_laminar", radiation(eps), f"{d}-0.1", 85.0 if d == "bare" or name == "dark" else 60.0, 0.2)
+            add(f"{d}-1-{name}", d, "sst", "finned_tube_gap_unsteady", radiation(eps), f"{d}-1", 25.0 if d == "bare" else 11.0 if name == "dark" else 7.5, 0.2)
     # the periodic unit on the mesh of the row, and the row
-    turbulent("branched-1-coarse", "branched", "row", 1.0, 8.0)
+    turbulent("branched-1-coarse", "branched", "row", 1.0, 5.0)
     add("row-1-start", "row", "row", "finned_tube_gap_row")
-    add("row-1", "row", "row", "finned_tube_gap_row", IN_TIME, "row-1-start", 6.0, 0.5)
-    turbulent("two-tubes-1", "two-tubes", "sst", 1.0, 8.0)
+    add("row-1", "row", "row", "finned_tube_gap_row", IN_TIME, "row-1-start", 1.2, 0.5)
+    # the air needs many units to warm up; the steady run gives the same shares
+    add("row12-1", "row12", "row", "finned_tube_gap_row", [
+        f"boundary.coolant_{i}.{x}" for i in range(5, 13)
+        for x in ('type="wall"', "energy.heat_transfer_coefficient=3000.0", "energy.ambient_temperature=300.0")])
+    turbulent("two-tubes-1", "two-tubes", "sst", 1.0, 3.5)
     # the numerics: finer meshes, half the time step
     add("branched-0.1-fine", "branched", "sst", "finned_tube_gap_laminar", end=40.0)
-    turbulent("branched-1-fine", "branched", "sst-fine", 1.0, 8.0)
-    add("branched-1-step", "branched", "sst", "finned_tube_gap_unsteady", ["time.time_step=0.001"], "branched-1", 11.0, 0.2)
+    turbulent("branched-1-fine", "branched", "sst-fine", 1.0, 3.0)
+    add("branched-1-step", "branched", "sst", "finned_tube_gap_unsteady", ["time.time_step=0.001"], "branched-1", 5.8, 0.1)
     return out
 
 
@@ -131,6 +138,15 @@ def mean(t, v, start):
     v = v[t > start]
     batches = [b.mean() for b in np.array_split(v, 8)]
     return v.mean(), np.std(batches, ddof=1) / np.sqrt(8)
+
+
+def steady_row(folder):
+    """The share of every unit at the end of a steady run."""
+    solve = json.loads((folder / "flow.json").read_text(encoding="utf-8"))["solves"][0]
+    heat = {b["boundary"]: b["heat_flow"] for b in solve["scalars"][0]["boundaries"]}
+    n = sum(b.startswith("coolant_") for b in heat)
+    units = [-heat[f"coolant_{i + 1}"] / (SOURCE * PITCH * DEPTH) for i in range(n)]
+    return dict(units=units, units_error=[0.0] * n)
 
 
 def evaluate(folder, spec):
@@ -204,7 +220,7 @@ def main():
                 code = subprocess.run(cmd, stdout=log, stderr=log, check=False).returncode
             if not (folder / "flow.json").exists():
                 raise RuntimeError(f"{name} failed ({code}), see {folder / 'log.txt'}")
-        r = evaluate(folder, spec) if spec["end"] else {}
+        r = evaluate(folder, spec) if spec["end"] else steady_row(folder) if "row" in name else {}
         print(f"{name:22s}", "  ".join(f"{k} {np.round(v, 4)}" for k, v in r.items()), flush=True)
         return r
 

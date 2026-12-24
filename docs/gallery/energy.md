@@ -45,6 +45,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 403g | [Hydrogen pushes hot air along a tube in the low-Mach form: the contact keeps its temperatures and its speed](#low-mach-contact) | step 33 | `[species]` with `properties = "mixture"`, `[solver.scalar] limiter = "barth-jespersen"`, `examples/cases/flow/hydrogen_air_contact.toml`, `tools/plot/hydrogen_air_contact.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
+| 509 | [Finned tubes in a heated gap: what straight and branched fins capture, at which pressure drop, and what radiation adds](#finned-tube-gap) | step 30, F0 | `[boundary.<name>] type = "periodic"` with `mass_flow` across bodies, `[[energy.sources]]`, `[radiation]`, `coolant_heat` in `heat.csv` |
 
 ---
 
@@ -3513,3 +3514,109 @@ python3 -m tools.plot.wall_heat docs/figures/gallery/wall_heat_plate.png output/
 
 How to use them: [recipe 346](../recipes/energy.md#wall-heat).
 
+---
+
+<a id="finned-tube-gap"></a>
+## 509. Finned tubes in a heated gap: what straight and branched fins capture, at which pressure drop, and what radiation adds
+
+<img src="../figures/gallery/finned_tube_gap_fields.png" alt="Six section views of a gap 80 mm high with a tube in its middle, air flowing from left to right at 1 m/s, for a bare tube, a tube with 11 straight radial fins and one with 7 fins that fork into two. Left the temperature: over the bare tube the glass plate on top is red, near 350 K, and warm air fills the upper half of the gap; over the finned tubes the plate is near 330 K and the air is almost as cold as the coolant. Right the speed: the bare tube leaves a narrow wake; the finned tubes force the air through the narrow passages at the plate and at the wall at 4 to 7 m/s, with slow vortices between the fins and swirls behind them" width="800" height="676">
+
+**The question.** A glass plate over an air gap takes up 800 W/m². It loses
+heat upward to the ambient, and a tube with coolant in the gap picks up the
+rest through its fins. How much reaches the coolant, how warm does the
+plate get, and what does it cost in pressure drop? These runs are the
+baselines of the topology optimisation of step 30 (stage F0): no
+optimisation yet, only the designs that a later search has to beat.
+
+**The case.** The gap is 80 mm high between an insulated wall and a plate
+of 8 mm. A copper tube of 12 mm carries an extruded aluminium profile; the
+fins end 8 mm from the plate and from the wall. The finned designs have the
+same aluminium, 1.13 kg per metre of tube. One unit of 160 mm is periodic
+along the flow, and one cell deep along the tube. Air has constant
+properties, the coolant is at 300 K with 3000 W/(m² K) in the tube, the
+ambient at 300 K with 10 W/(m² K) on the plate. The flow is laminar at 0.1
+m/s (Re = 910 on twice the gap height) and k-ω SST at 1 and 2 m/s, all
+resolved in time.
+
+| Design | Speed (m/s) | Heat to the coolant | Plate, side of the gap | Conductance (W/(m² K)) | Pressure drop per unit (Pa) | With radiation, bare aluminium (ε 0.1) | With radiation, dark coating (ε 0.9) |
+|---|---|---|---|---|---|---|---|
+| bare tube | 0.1 | 10.9 % | 101 °C | 1.2 | 0.0037 | – | 25.9 % |
+| bare tube | 1 | 35.8 % | 79 °C | 5.5 | 0.26 | – | 44.7 % |
+| bare tube | 2 | 46.9 % | 70 °C | 8.8 | 0.98 | – | – |
+| 11 straight fins | 0.1 | 29.8 % | 84 °C | 4.1 | 0.15 | 39.7 % | 48.2 % |
+| 11 straight fins | 1 | 60.8 % | 58 °C | 15.8 | 11.9 | 64.9 % | 66.7 % |
+| 11 straight fins | 2 | 71.3 % | 48 °C | 26.7 | 45.2 | – | – |
+| 7 branched fins | 0.1 | 28.5 % | 85 °C | 3.9 | 0.13 | 38.6 % | 47.7 % |
+| 7 branched fins | 1 | 59.6 % | 59 °C | 15.0 | 9.3 | 63.8 % | 66.0 % |
+| 7 branched fins | 2 | 70.3 % | 49 °C | 25.6 | 35.6 | – | – |
+
+The conductance is the heat to the coolant per plate area over the
+temperature difference between plate and coolant. Without radiation the
+problem is linear in the temperature, so it holds for any heat, ambient and
+coolant temperature. In the radiation runs the glass and the insulated wall
+have an emissivity of 0.9.
+
+<img src="../figures/gallery/finned_tube_gap_baselines.png" alt="Three charts against the speed or the pressure drop. Left: the share of the heat that reaches the coolant rises with the speed, for the bare tube from 11 to 47 percent, for both finned tubes from about 29 to about 71 percent; circles for runs with radiation lie clearly higher at 0.1 m/s. Middle: the plate cools from about 100 to 70 degrees with the bare tube and from about 85 to 48 degrees with fins. Right: the conductance against the pressure drop, all three designs close to one rising curve" width="800" height="261">
+
+**What the fins do.** Fins raise the share of the heat that reaches the
+coolant from 35.8 % to 60.8 % at 1 m/s and keep the plate at 58 °C instead
+of 79 °C. The two finned designs are almost level at equal aluminium: the
+straight fins capture about one point more, the branched ones need a fifth
+less pressure drop (9.3 against 11.9 Pa per unit at 1 m/s). Against the
+pressure drop all three designs lie close to one curve (the bare tube needs
+ten times the speed for it), and that is the curve a search has to beat.
+Two tubes in a unit with half of the fins each capture 60.9 % at 10.5 Pa.
+
+**What radiation does.** At 0.1 m/s it matters as much as the flow: a dark
+coating takes the branched fins from 28.5 % to 47.7 %, and the bare tube
+from 10.9 % to 25.9 %, because the metal then takes heat straight from the
+plate and from the wall that the plate warms. At 1 m/s the dark coating
+still adds 6 points with fins and 9 with the bare tube, bare aluminium 4.
+Here radiation lifts both finned designs alike and does not change their
+order; designs that hide their fins from the plate would gain less, so a
+search without radiation needs this check at the end.
+
+<img src="../figures/gallery/finned_tube_gap_row.png" alt="The temperature in a row of twelve tubes with branched fins, in two strips of six units, air entering from the left at 300 K. In the first units the air is cold and only a thin warm layer lies under the glass plate, which is hottest near the inlet; from unit 5 on warm air reaches the fins. Below, bars with the share of the heat each tube takes, rising from 0.1 percent at unit 1 to 44 percent at unit 12, along a dotted estimate and below the dashed line of the periodic unit at 60 percent" width="800" height="343">
+
+**A unit deep in a row.** The periodic unit stands for a place where the
+air has long warmed up: its bulk temperature there is 11 K above the
+coolant. Ambient air that enters a row at the temperature of the coolant
+has nothing to give at first, and most of the heat leaves with the air. In
+a row of twelve units the tubes take 0.1, 4, 12, 17, 23, 26, 32, 36, 32,
+36, 39 and 44 % of the heat above them (a steady run; for four units it
+agrees with the run in time within half a point, the ups and downs behind
+unit 7 are those of the wake). From the periodic unit one can estimate how
+long that lasts, ṁ c_p over the conductance between air and coolant: 13
+units to 63 % of the final share, about 30 to 90 %. So the periodic unit
+ranks designs; the heat of a short row needs the row itself (or a coolant
+colder than the air). The pressure drop settles much sooner, it is about
+9.5 Pa per unit in a row of four and 9.4 Pa in the periodic unit on the
+same mesh.
+
+**How far the numbers hold.** On a mesh with 1.8 times the cells the
+branched fins capture 59.4 % at 1 m/s (59.6 % before), with half the time
+step 59.6 %; the pressure drop moves by 2 %. At 0.1 m/s a finer mesh gives
+28.0 % instead of 28.5 %. In every average the heat that leaves the plate
+downwards equals the heat of the coolant within about 1 % of the plate's
+heat. The steady run is not enough for the bare tube: it gives 25 % at 1
+m/s instead of 35.8 %, as its wake sheds eddies at 13 Hz; for the finned
+tubes it is off by 1 to 3 % of the share.
+
+**Limits.** No buoyancy: the warm plate lies above, so the air tends to
+form layers, which at 0.1 m/s (Gr/Re² of order 10) would mix less than
+computed here. The wake is two-dimensional, there is no condensation, and
+the joint between tube and profile is perfect. No measurement of such a
+unit is at hand; the balances and the numerical checks above are the
+evidence.
+
+```
+pip install gmsh shapely numpy matplotlib h5py
+cargo build --release -p foehncraft-cli
+python3 examples/studies/finned_tube_gap.py target/finned/study --jobs 4 --foehn target/release/foehn
+python3 -m tools.plot.finned_tube_gap docs/figures/gallery target/finned/study
+python3 tools/check/finned_tube_gap.py --study target/finned/study
+```
+
+The whole study takes about four hours on 4 cores; `--only branched-1`
+runs one design. How to set up your own unit:
+[recipe 509](../recipes/energy.md#finned-tube-gap).

@@ -3340,6 +3340,14 @@ python3 examples/studies/finned_tube_gap.py target/finned/study --jobs 4
 python3 tools/check/finned_tube_gap.py --study target/finned/study
 ```
 
+**6. A row with an inlet.** The periodic unit is a place deep in a long
+row. For a short one mesh the row (`--units 4 --inlet 0.16 --outlet 0.32`)
+and run `finned_tube_gap_row.toml`; each tube has its own wall
+`coolant_1`, `coolant_2`, … with its heat flow in the boundary table of the
+summary. Estimate first how far the row is from the periodic state: the
+air warms up over ṁ c_p / (Q_tube / (T_bulk − T_coolant)) units, all taken
+from the periodic run. Here that is about 13 units.
+
 **If it does not start.** A unit that is mostly blocked needs the gentle
 start of the steady case: `amg_rebuild = 1`, upwind, a momentum relaxation
 of 0.3, then a `[[schedule]]` to second order.
