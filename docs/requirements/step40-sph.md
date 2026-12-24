@@ -216,8 +216,9 @@ acceleration and one for the density rate in each step.
   until its pressure falls by that of the air. With 2 kPa the oil lets go of
   the teeth during the start, with 90 kPa only after it.
 - The gear in an oil bath misses its check. Module 3, 53 teeth, 24 mm wide,
-  a third in oil of 45 mm²/s: 0.09 N m in the second turn at 1000 rpm, against 0.28 of
-  the fit of Changenet & Velex 2007, and 0.19 against 0.73 at 3000 rpm. The
+  a third in oil of 45 mm²/s: 0.09 N m in the second turn at 1000 rpm, against about 0.41 of
+  the fit of Changenet & Velex 2007 for this box, and 0.19 against about 1.4
+  at 3000 rpm. The
   teeth empty during the start and turn in an open groove from then on. Not
   tried yet: finer particles at the teeth (2 mm are three over a tooth), and
   air, which needs moving walls in the coupling of S5.

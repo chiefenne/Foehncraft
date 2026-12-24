@@ -13,14 +13,14 @@
 # mean, and the droplets grow at the cell mean. With the cell mean
 # (`fog_humid_plume.toml`) the plume nucleates in a burst in its first
 # steps and then hardly again: its first fog keeps the saturation of the
-# cells below about 4, short of the rates that nucleate. Over the PDF the cold edge of the mixing layer, a few per cent
-# of jet gas whose cell mean is barely supersaturated, keeps nucleating in
-# its pockets near the peak of the mixing line (S about 8 at a seventh of
-# jet gas) to the end, so the fog holds about 10⁴ times the
-# droplets, of 0.05 to 0.7 µm instead of 1 to 5 µm, with the same liquid.
-# Axisymmetric (wedge of 2° about the x axis), SST k-ω, the variable
-# density of the mixture, BDF1, 4 outer iterations
-# per step. Fields `fog_mixture_fraction`, `fog_segregation`,
+# cells below about 4, short of the rates that nucleate. Over the PDF the
+# cold edge of the mixing layer, a few per cent of jet gas whose cell mean
+# is barely supersaturated, keeps nucleating in its pockets near the peak
+# of the mixing line (S about 8 at a seventh of jet gas) to the end, so
+# the fog holds about 300 times the droplets, of 0.4 to 1.3 µm instead of
+# 4 to 13 µm, with nearly the same liquid. Axisymmetric (wedge of 2° about
+# the x axis), SST k-ω, the variable density of the mixture, BDF1, 4 outer
+# iterations per step. Fields `fog_mixture_fraction`, `fog_segregation`,
 # `fog_pdf_saturation`, `fog_pdf_nucleation` and `fog_mean_nucleation`.
 
 case_format = "0.7"
