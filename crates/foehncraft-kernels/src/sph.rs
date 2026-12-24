@@ -896,8 +896,15 @@ pub fn momentum<
                 share[m] -= two * tau * (t[m] * off + nn[m] * along);
             }
         }
-        // a slip wall mirrors the tangential velocity
-        let carry = gw * dot(own.drift, d);
+        // a slip wall mirrors the tangential velocity. With the law of the
+        // wall the jump to the wall is no gradient of the field that the
+        // particle samples: carried against the shift it would brake a
+        // liquid that turns with its walls
+        let carry = if p.wall_law > R::ZERO {
+            R::ZERO
+        } else {
+            gw * dot(own.drift, d)
+        };
         let through = dot(dv, nn);
         for m in 0..3 {
             let jump = if p.no_slip != 0 {
