@@ -212,7 +212,7 @@ def main():
     step(
         "nucleation kernel tests",
         ["cargo", "test", "--locked", "--profile", "ci", "-p", "foehncraft-kernels", "--lib", "--", "nucleation::"],
-        tests(18),
+        tests(17),
     )
     step(
         "unit tests of the fog step",

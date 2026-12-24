@@ -4281,6 +4281,21 @@ impl Turbulence {
         Ok((k, e))
     }
 
+    /// The friction velocity and the y⁺ of the first cell per boundary
+    /// face, 0 off the walls (the deposition of fog droplets, fog track
+    /// C8).
+    pub(crate) fn wall_layer(&self, dev: &mut dyn FlowDevice) -> Result<Vec<[f64; 2]>> {
+        let mut u = vec![[0.0; 2]; self.nb];
+        if let Some(wd) = self.wd {
+            let ut = dev.download(wd.u_tau)?;
+            let yp = dev.download(wd.y_plus)?;
+            for (&f, v) in self.walls.stat.faces.iter().zip(ut.iter().zip(&yp)) {
+                u[f as usize - self.ni] = [*v.0, *v.1];
+            }
+        }
+        Ok(u)
+    }
+
     /// k and the second variable per cell as the host state holds them
     /// (ω of SST, ε of the k-ε family), and whether the second is ε: the
     /// turbulence the parcels of a spray read (GPU plan G8), without the

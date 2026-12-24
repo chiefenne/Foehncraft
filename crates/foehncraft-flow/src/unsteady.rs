@@ -1683,6 +1683,9 @@ fn run_one<F: FnMut(&str)>(
     // fog nucleation and growth in the cells (fog track C2): its step
     // before the flow of each time step
     let mut fog = crate::fog::Fog::of(&case, &geo0.cell_volume)?;
+    if let Some(f) = fog.as_mut() {
+        f.attach_drift(&case, mesh0, geo0);
+    }
     // the liquid as particles (step 40, S5)
     let mut sph = match crate::sph::Particles::of(&case, mesh0, geo0, &loc)? {
         Some((p, lines)) => {
@@ -2769,6 +2772,9 @@ fn run_one<F: FnMut(&str)>(
         }
         let mut r = balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth);
         crate::moisture::book_mass(&mut r, &fl);
+        if let Some(f) = fog.as_ref() {
+            f.book(&mut r, &fl, 0.0);
+        }
         if let Some(sp) = spray.as_ref().filter(|s| s.config().coupling.two_way()) {
             let gm = crate::spray::gas_momentum(&sol, &geo.cell_volume);
             crate::spray::book(
@@ -3809,12 +3815,20 @@ fn run_one<F: FnMut(&str)>(
         // monitors and the field output of the same step too: nothing between
         // them changes the flow (GPU plan G1a: one copy per step, not two)
         let mut kept_state: Option<crate::simplec::State> = None;
+        // the enthalpy of the fog that deposited on the walls (C8, D513)
+        let fog_heat = match fog.as_ref() {
+            Some(f) => f.deposition_enthalpy(&mut fl)?,
+            None => 0.0,
+        };
         let bal = {
             let sol = out_sol!();
             let mut r = crate::hostloop::run(fl.dev.as_ref(), fl.disc.n_faces, || {
                 balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth)
             });
             crate::moisture::book_mass(&mut r, &fl);
+            if let Some(f) = fog.as_ref() {
+                f.book(&mut r, &fl, fog_heat);
+            }
             if let Some(sp) = spray.as_ref().filter(|s| s.config().coupling.two_way()) {
                 let gm = crate::spray::gas_momentum(&sol, &geo.cell_volume);
                 crate::spray::book(
@@ -4453,7 +4467,22 @@ fn run_one<F: FnMut(&str)>(
                 r.liquid_kg, r.number, r.condensed_kg_s, r.latent_w, r.max_saturation
             ));
         }
-        if let Some(d) = fg.finding() {
+        if let Some(w) = fg.deposits() {
+            let mut f = String::from("boundary,area_m2,liquid_kg,droplets,rate_kg_s\n");
+            for d in &w {
+                f.push_str(&format!(
+                    "{},{:.9e},{:.9e},{:.9e},{:.9e}\n",
+                    d.boundary, d.area, d.liquid_kg, d.droplets, d.rate_kg_s
+                ));
+                lg.line(&format!(
+                    "fog on wall `{}`: {:.4e} kg liquid and {:.4e} droplets since the start of \
+                     the run, {:.4e} kg/s in the last step",
+                    d.boundary, d.liquid_kg, d.droplets, d.rate_kg_s
+                ));
+            }
+            std::fs::write(out.join("fog_deposition.csv"), f)?;
+        }
+        for d in [fg.finding(), fg.drift_finding()].into_iter().flatten() {
             lg.warn(&format!("{}: {}", d.code, d.message));
             warnings.push(d);
         }
@@ -4843,6 +4872,17 @@ fn run_one<F: FnMut(&str)>(
             .as_ref()
             .and_then(|d| d.compressible.as_ref()?.continuity)
             .unwrap_or(0.0),
+        // a closed volume (fog in a box, C8) has no boundary flow to scale
+        // the account by either: what the last step missed over the mass
+        // in the box
+        (Some(b), true) if density.as_ref().is_some_and(|d| d.closed_volume) => {
+            let m = density.as_ref().map_or(0.0, |d| d.mass);
+            if m > 0.0 {
+                b.mass.imbalance * tr.clock.dt_prev / m
+            } else {
+                0.0
+            }
+        }
         (Some(b), true) => b.mass.relative,
         _ if big > 0.0 => total / big,
         _ => 0.0,

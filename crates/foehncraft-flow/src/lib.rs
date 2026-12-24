@@ -67,6 +67,7 @@ pub mod expr;
 pub mod first_law;
 pub mod fluids;
 pub mod fog;
+pub mod fog_drift;
 pub mod frame;
 pub mod frozen;
 pub mod fuel;

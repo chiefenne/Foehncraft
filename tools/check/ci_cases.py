@@ -98,6 +98,8 @@ FLOW = {
         # batch PR 392: fog
         "fog_humid_plume", "fog_quench_duct", "fog_nuclei_plume", "fog_pdf_plume",
         "fog_optics_duct",
+        # fog that merges, settles and deposits (fog track C8)
+        "fog_settling_box", "fog_merging_box", "fog_deposition_pipe",
         "species_binary_diffusion", "species_coaxial_jet", "flame_methane_air_jl4",
         "jet_flame_edm_wd2",
         # hydrogen chemistry base (stage H0)
@@ -174,6 +176,8 @@ FLOW = {
         # compressible fog (fog track C10): the Barschdorff steam nozzle
         # (about 15 minutes) and the humid-air nozzle (about 10 minutes)
         "fog_steam_nozzle_barschdorff", "fog_humid_air_nozzle",
+        # the settling chamber (fog track C8), about 8 minutes
+        "fog_settling_chamber",
         # the Taylor-Green vortex at Re 1600 with the sigma model (step 37, LES1; three minutes)
         "les_taylor_green_re1600",
         # the same vortex with the explicit Runge-Kutta step (step 37, LES7; under a minute)
