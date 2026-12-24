@@ -2527,6 +2527,13 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   expansion enters the next one, the volume fraction the one after. What is
   still owed is in the restart file; forgetting it changes the mass by what
   two steps freeze.
+- **A front that rests on a face needs its friction there too.** The friction
+  of the melt was corrected beside a cell that holds the front only. Where
+  the front came to rest between two cells, the melt felt the solid at the
+  far cell centre again, slipped past the ice and brought 5 to 11 % more heat
+  in the cold pipe; the thinner ice was in balance with it, so the front
+  stayed on whole cells, 3.4 % outside the exact radius. A front that stands
+  on cell faces in a steady run is a sign of two rules that do not meet.
 - **Two front cells that end and wake each other store heat without end.**
   Beside a jump of the wall temperature (the start of a cold pipe) one cell
   ended its freezing, its neighbour its melting, and each took the other up
