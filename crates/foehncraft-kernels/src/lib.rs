@@ -30,6 +30,9 @@
 //!   supersaturated vapour (classical and self-consistent), the growth of
 //!   small droplets with the Kelvin and Fuchs-Sutugin corrections, and the
 //!   quadrature of moments (Wheeler) of the size distribution;
+//! - [`coagulation`]: fog (stage C8): the rates at which droplets merge
+//!   (Brownian, turbulent, gravitational), their fall speed and their
+//!   deposition velocity on walls;
 //! - [`breakup`]: droplet breakup of the sprays (SP6): the Kelvin-Helmholtz
 //!   and Rayleigh-Taylor waves of Reitz, the exact TAB oscillator and the
 //!   drag of a distorted drop;
@@ -105,6 +108,7 @@ pub mod boiling;
 pub mod breakup;
 pub mod cavitation;
 pub mod chemistry;
+pub mod coagulation;
 pub mod cubic;
 pub mod distortion;
 pub mod entry;

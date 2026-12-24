@@ -5,6 +5,8 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | # | Example | Stage | Feature |
 |---|---|---|---|
 | 508 | [A freezing front with an exact solution, and wax melting between fins](#latent-heat) | C1 | `[materials.<name>.melting]`, `[energy.melting]`, `melting.csv` |
+| 510 | [Octadecane that melts beside a warm wall, and water past growing ice](#melting-flow) | C2 | the melt flows; `drag`, `dendrite_spacing` |
+| @@C4@@ | [A sharp front inside the cell, against the enthalpy method](#melting-sharp-front) | C4 | `[energy.melting] front = "sharp"` |
 
 ---
 
@@ -23,8 +25,7 @@ longest: 62 % is liquid after 15 minutes. Wax and metal share one energy
 matrix although the metal conducts a thousand times better; the heat
 balance closes in every step to 10⁻⁹ of the heat flow or better. The run
 (14 400 cells, 180 steps) takes about half a minute on 4 threads. The
-liquid is held at rest here: the buoyant flow of the melt comes with stage
-C2.
+liquid is at rest here, without gravity.
 
 <img src="../figures/gallery/melting_neumann.png" alt="Left: the temperature through ice and water one hour after the wall went to -10 °C, the cells on the exact profile with its kink at the front. Middle: the thickness of the ice over the hour, on the exact square-root curve. Right: the L2 error of the temperature over the cell size, falling a little faster than first order" width="800" height="245">
 
@@ -48,9 +49,9 @@ The tests add Stefan's problem (water that starts at 0 °C), ice melting as
 a solid region, and an alloy that freezes between solidus and liquidus
 against its similarity solution.
 
-**What it does not do yet.** The melt does not move (stage C2), both phases
-have one density (stage C3), and a cell at the front has one temperature
-(the sharp front of stage C4 is to remove the first order).
+**What it does not do yet.** Both phases have one density (stage C3). A
+cell at the front has one temperature, hence the first order of the error;
+the [sharp front](#melting-sharp-front) of stage C4 removes most of it.
 
 ```
 cargo build --release -p foehncraft-cli
@@ -65,3 +66,121 @@ python3 -m tools.plot.melting docs/figures/gallery output/wax_fins output/neuman
 ```
 
 One command checks all of it: `python3 tools/check/melting.py`.
+
+---
+
+<a id="melting-flow"></a>
+## 510. Octadecane that melts beside a warm wall, and water past growing ice
+
+<img src="../figures/gallery/melting_octadecane.png" alt="Octadecane beside a warm wall at 10, 40, 90 and 130 minutes. Above the temperature, below the speed of the melt with the solid in grey: a thin film of melt along the wall first, then a melt that rises along the wall, crosses below the top and melts the solid from above, and in the end a small cone of solid at the bottom" width="640" height="960">
+
+**The measured case.** `octadecane_melting.toml` follows the experiment of
+Vogel & Bauer (Int. J. Heat Mass Transfer 127 (2018) 1264): a box 50 mm
+wide filled with n-octadecane, 1 K below its melting point of 28 °C at the
+start, both side walls 10 K above it from t = 0 on. The picture shows the
+left half. Heat conducts through a thin film of melt at first; then the melt
+rises along the warm wall, crosses below the top and gives its heat to the
+solid there. The front leans over, and the solid ends as a cone at the
+bottom.
+
+<img src="../figures/gallery/melting_octadecane_curve.png" alt="The liquid fraction over time: the run beside the fit of the measurement and its error band" width="800" height="476">
+
+The measured liquid fraction follows 1.04 erf(1.57 t/t_end) with
+t_end = 11 880 s; the authors give 0.027 to 0.054 as the error of one value.
+The band of ±0.06 was set before the run:
+
+| t/t_end | measured | run | difference |
+|---|---|---|---|
+| 0.25 | 0.438 | 0.411 | −0.027 |
+| 0.5 | 0.762 | 0.749 | −0.013 |
+| 0.75 | 0.940 | 0.944 | +0.003 |
+
+In the first minutes the run lies above the fit, on Stefan's solution for a
+film that only conducts (0.095 at 390 s, exact 0.096); the straight start of
+the fit is not physical there.
+
+The model is 2D, without the front and back wall of the box, with the mean
+of the two densities and no free surface: the real melt is 10 % lighter and
+rises over the solid (stage C3).
+
+**The exact check.** `freezing_channel.toml`: water between a wall at −5 °C
+and one at 10 °C, driven along the walls. The ice stops growing where the
+conduction through both layers is the same, at 6.471 mm of the 10 mm; the
+water flows through the gap that is left as between two plates. The tests
+stop at 200 s, while the ice still grows, and compare the kinetic energy of
+the water with that of Poiseuille's flow through the gap of that moment:
+
+| Cells across | C (kg/(m³ s)) | kinetic energy, run over exact |
+|---|---|---|
+| 40 | 10⁶ | 1.047 |
+| 80 | 10⁶ | 1.025 |
+| 80 | 10⁸ | 0.992 |
+
+The front lies inside a cell and the drag smears it over that cell: an
+error of first order, and larger than the influence of the drag constant.
+The [sharp front](#melting-sharp-front) of stage C4 removes it.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/octadecane_melting.toml --out output/octadecane
+target/release/foehn flow examples/cases/flow/freezing_channel.toml --out output/channel
+python3 -m tools.plot.melting_flow docs/figures/gallery output/octadecane
+```
+
+The first run took between one and two hours on 2 threads of a busy machine;
+add `--set time.end_time=1200.0` for a look at it.
+
+---
+
+<a id="melting-sharp-front"></a>
+## @@C4@@. A sharp front inside the cell, against the enthalpy method
+
+@@OCT@@
+
+**Why.** The enthalpy method knows how much of a cell is ice, not where. The
+cell conducts from its centre at the melting point, and the melt beside it
+feels the solid at a cell centre. With `front = "sharp"` the liquid fraction
+places the front as a plane across the cell, normal to the heat flow: heat
+crosses the layers of ice and water that are there, and the friction of the
+melt acts at the front.
+
+<img src="../figures/gallery/melting_sharp_error.png" alt="Left: the L2 error of the temperature of the freezing front over the cell size, right: the error of the flow past the ice, each with the enthalpy method in grey and the sharp front in red, which lies two to eleven times lower" width="1210" height="506">
+
+**Neumann's freezing front**, as in [gallery 508](#latent-heat) but in a
+bar of 0.2 m, so that its far end does not feel the front:
+
+| Cell size (mm) | L2 error, enthalpy (K) | L2 error, sharp (K) |
+|---|---|---|
+| 4 | 0.1335 | 0.0443 |
+| 2 | 0.0584 | 0.0123 |
+| 1 | 0.0174 | 0.0021 |
+| 0.5 | 0.0062 | 0.0027 |
+| 0.25 | 0.0022 | 0.0004 |
+
+The error of the sharp front does not fall evenly: it depends on where the
+front stands in its cell at the end.
+
+**Water past growing ice**, `freezing_channel.toml`: the flow through the
+gap that the ice leaves, over the exact one of that gap:
+
+| Cells across | enthalpy | sharp |
+|---|---|---|
+| 40 | 1.036 | 1.009 |
+| 80 | 1.031 | 1.003 |
+
+**What it costs.** About as many energy solves per step as before. Ice that
+is thinner than a cell is held too: in the tests it rests within the first
+cell at a cold plate.
+
+```
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow; F="target/release/foehn flow"
+for n in 50 100 200 400 800; do
+  for m in enthalpy sharp; do
+    $F $C/freezing_front_neumann.toml --out output/neumann_${n}_$m --set energy.melting.front=$m \
+        --set "mesh.generate.upper=[0.2, 0.001, 0.001]" --set "mesh.generate.cells=[$n, 1, 1]" \
+        --set verification.scalar_max_error=1
+  done
+done
+@@OCTRUN@@
+```

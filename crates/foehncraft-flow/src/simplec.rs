@@ -212,7 +212,7 @@ pub enum Remediation {
 #[serde(rename_all = "kebab-case")]
 pub enum PisoCorrector {
     /// `simplec` with outer iterations (`outer_iterations` > 1), `issa` for
-    /// plain PISO.
+    /// plain PISO and in cases where something melts.
     #[default]
     Auto,
     /// Issa's corrector: D = V/(a_P/α) and the neighbour correction
@@ -737,6 +737,14 @@ pub struct Settings {
     #[serde(skip)]
     #[schemars(skip)]
     pub reduction_defaults: bool,
+    /// Set from the whole case, not read: something melts, and the default
+    /// `corrector` is `issa` with outer iterations too. The SIMPLEC form
+    /// takes the velocity correction of the neighbours for that of the cell;
+    /// beside a solid that the drag holds at rest it overshoots, and the
+    /// flow grows from step to step (step 41, stage C4).
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub melting: bool,
 }
 
 /// `[solver] multigrid_refresh` (D498).
@@ -944,6 +952,7 @@ impl Default for Settings {
             outer_tolerance: 1e-6,
             extrapolation: true,
             reduction_defaults: false,
+            melting: false,
         }
     }
 }
@@ -979,7 +988,7 @@ impl Settings {
     /// PISO with the SIMPLEC-type corrector ([`PisoCorrector`]).
     pub fn simplec_corrector(&self) -> bool {
         match self.corrector {
-            PisoCorrector::Auto => self.outer_iterations > 1,
+            PisoCorrector::Auto => self.outer_iterations > 1 && !self.melting,
             PisoCorrector::Issa => false,
             PisoCorrector::Simplec => true,
         }
@@ -5225,6 +5234,11 @@ impl Flow {
         } else {
             None
         };
+        // the fog that leaves a closed volume (its walls, fog track C8)
+        if let Some(rows) = &self.fog_mass {
+            use foehncraft_core::exact::ExactSumIter as _;
+            d.lose_mass(-rows.iter().map(|r| r.1).exact_sum(), a, dt);
+        }
         self.density_time = Some((a, dt));
         self.compressible_step_start()?;
         self.refresh_density()

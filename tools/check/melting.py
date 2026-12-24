@@ -4,7 +4,8 @@ machine: the exact fronts, the heat balance and the restart.
     python3 tools/check/melting.py
 
 It builds foehn, runs the tests of the feature, runs the freezing front of
-Neumann's problem and the wax between fins, stops both and continues them
+Neumann's problem, the wax between fins and water that flows past growing
+ice (the first and the last also with the sharp front), stops them and the octadecane case and continues them
 (the same files as without a stop), and draws the pictures of the gallery
 entry. One line per step: PASS or FAIL and the numbers that matter. The
 whole output of a step is kept in target/melting-check/NN-step.log, the
@@ -72,6 +73,25 @@ def melted(folder):
     return judge
 
 
+def past_ice(folder, band):
+    """The mean speed of the water past the ice against Poiseuille's flow
+    through the gap that is left, within the `band` of the tests."""
+
+    def judge(status, out, err):
+        if status != 0:
+            return False, frame.last_line(out + err)
+        gap = 0.01 * float(rows(Path(folder) / "melting.csv")[-1]["fluid_liquid_fraction"])
+        line = rows(next(Path(folder).glob("line_profile*.csv")))
+        v = [float(r["v"]) for r in line]
+        mean = (sum(v) - 0.5 * (v[0] + v[-1])) / (len(v) - 1)
+        exact = 20.0 * gap**3 / (12.0 * 1.8e-3 * 0.01)
+        worst = closes(folder)
+        ok = abs(mean / exact - 1.0) < band and worst < 1e-7
+        return ok, f"gap {1e3 * gap:.3f} mm, flow {mean / exact:.3f} of the exact one; heat balance within {worst:.1e}"
+
+    return judge
+
+
 def same(status, out, err):
     return status == 0, frame.last_line(out + err)
 
@@ -104,7 +124,7 @@ def main():
         step(
             "melting tests",
             ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--test", "flow2", "--", "melting::"],
-            frame.tests(7),
+            frame.tests(12),
         )
         ice, wax = work / "neumann", work / "wax_fins"
         step(
@@ -119,14 +139,38 @@ def main():
             melted(wax),
             fresh=["wax_fins"],
         )
+        step(
+            "water past growing ice",
+            [foehn, "flow", f"{CASES}freezing_channel.toml", "--out", str(work / "channel")],
+            past_ice(work / "channel", 0.08),
+            fresh=["channel"],
+        )
+        sharp = ["--set", "energy.melting.front=sharp"]
+        step(
+            "freezing front, sharp",
+            [foehn, "flow", f"{CASES}freezing_front_neumann.toml", "--out", str(work / "neumann_sharp"), *sharp],
+            front(work / "neumann_sharp"),
+            fresh=["neumann_sharp"],
+        )
+        step(
+            "water past growing ice, sharp",
+            [foehn, "flow", f"{CASES}freezing_channel.toml", "--out", str(work / "channel_sharp"), *sharp],
+            past_ice(work / "channel_sharp", 0.01),
+            fresh=["channel_sharp"],
+        )
         for name, case, at, changes in (
             ("restart, freezing front", "freezing_front_neumann", 30, ["time.end_time=300.0"]),
             ("restart, wax between fins", "wax_fins_melting", 5, ["time.end_time=50.0"]),
+            ("restart, water past ice", "freezing_channel", 10, ["time.end_time=40.0"]),
+            ("restart, octadecane", "octadecane_melting", 10,
+             ["time.end_time=20.0", "mesh.generate.cells=[25, 40, 1]"]),
+            ("restart, sharp front past ice", "freezing_channel", 10,
+             ["time.end_time=40.0", "energy.melting.front=sharp"]),
         ):
             step(
                 name,
                 [python, "-m", "tools.check.restart_continues", foehn, f"{CASES}{case}.toml", str(at),
-                 str(work / f"restart_{case}"), *changes],
+                 str(work / name.replace(", ", "_").replace(" ", "_")), *changes],
                 same,
             )
         pictures = work / "pictures"

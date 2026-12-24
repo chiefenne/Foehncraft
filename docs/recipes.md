@@ -31,7 +31,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 417, 419, 421, 424, 430, 453 |
 | [Large-eddy simulation](recipes/les.md) | low-dissipation transient flow: `kinetic_energy_preserving`, `rhie_chow = "transient"`, reading the numerical dissipation from the ledger | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p |
 | [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406u |
-| [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d, 407x, 407y, 407z, 450 |
+| [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d, 407x, 407y, 407z, 450, 504 |
 | [Expressions and materials](recipes/properties.md) | values as expressions of x, y, z and t, constants and tables, wall mass flux, the material database, regions | 31, 32, 277 |
 | [Python](recipes/python.md) | the `foehncraft` package: cases, expressions, runs with callbacks, results, materials, studies | 33, 388a, 388c |
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
@@ -356,6 +356,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="sph-refine"></a>497 | [Put fine particles where they are needed](recipes/particles.md#sph-refine) | [Particles without a mesh](recipes/particles.md) |
 | <a id="sph-gear"></a>499a | [Get the churning torque of a gear](recipes/particles.md#sph-gear) | [Particles without a mesh](recipes/particles.md) |
 | <a id="sph-in-a-flow"></a>499b | [Put particles into a finite-volume flow](recipes/particles.md#sph-in-a-flow) | [Particles without a mesh](recipes/particles.md) |
+| <a id="fog-drift"></a>504 | [Let fog droplets merge, settle and deposit on the walls](recipes/fog.md#fog-drift) | [Fog in the gas](recipes/fog.md) |
 
 ## Adding a feature
 

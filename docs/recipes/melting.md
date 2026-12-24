@@ -5,6 +5,8 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 | # | Recipe |
 |---|---|
 | 508 | [Let a material melt or freeze](#latent-heat) |
+| 510 | [Melt that flows past its solid](#melting-flow) |
+| @@C4@@ | [A sharper front for water and other pure substances](#melting-sharp-front) |
 
 ---
 
@@ -70,7 +72,110 @@ target/release/foehn flow examples/cases/flow/freezing_front_neumann.toml --out 
 target/release/foehn flow examples/cases/flow/wax_fins_melting.toml --out output/wax_fins
 ```
 
-**Limits of this step.** The liquid is at rest: a melting fluid with inlets,
-gravity or moving walls is refused (`MEL002`) until stage C2 gives the solid
-its drag. No change of volume, steady runs, turbulence models, species,
+**Limits.** No change of volume, steady runs, turbulence models, species,
 sprays, radiation, porous regions of a melting material or ranks yet.
+
+---
+
+<a id="melting-flow"></a>
+## 510. Melt that flows past its solid
+
+**Nothing to switch on.** A melting `[fluid]` flows as every other fluid
+does, with inlets, moving walls, `[flow] body_force` or `[gravity]` with
+`[buoyancy]`. Where it is solid, a drag C (1 − f)²/(f³ + 0.001) holds the
+velocity, implicit in the momentum equations. The solid stands still.
+
+```toml
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[buoyancy]
+model = "boussinesq"
+expansion_coefficient = 8.9e-4
+```
+
+**The constant of the drag** matters little for a pure substance: the front
+is one cell wide. The default is 10⁶ kg/(m³ s). For an alloy the melt creeps
+through the zone between solidus and liquidus, and the constant has a
+meaning: give the spacing of the dendrites, C = 180 μ/λ² (Kozeny and
+Carman):
+
+```toml
+[materials.my-alloy.melting]
+solidus = 850.0
+liquidus = 890.0
+latent_heat = 3.9e5
+dendrite_spacing = 5.0e-5            # m; or drag = 1.0e6
+```
+
+**Time step.** It follows the front and the melt, seconds in both cases of
+the gallery. In a narrow gap such a step is far above Δx²/ν, and the default
+pressure corrector can diverge there, with or without ice: set
+
+```toml
+[solver]
+corrector = "simplec"
+```
+
+**The front costs up to a cell.** The flow sees the solid from the centre of
+the first solid cell on: a gap of 40 cells gives 5 % too much kinetic
+energy, one of 80 cells 2.5 %.
+
+**`MEL003` in a few steps** is a front cell that ends its change just at the
+tolerance; the heat balance in `heat.csv` tells whether it matters.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/freezing_channel.toml --out output/channel
+target/release/foehn flow examples/cases/flow/octadecane_melting.toml --out output/octadecane
+```
+
+**Limits.** Laminar, transient, one density for both phases, one rank; the
+solid does not float or sink.
+
+---
+
+<a id="melting-sharp-front"></a>
+## @@C4@@. A sharper front for water and other pure substances
+
+**One key.**
+
+```toml
+[energy.melting]
+front = "sharp"                      # default "enthalpy"
+```
+
+The cell that melts or freezes then holds the front as a plane at the place
+that its liquid fraction gives. Heat crosses the true thickness of ice and
+water on both sides of it, and the melt feels the solid at the front, not
+at a cell centre.
+
+**When to use it.** For a pure substance (`temperature` in its `melting`
+table) where the thickness of the solid, the temperature next to it or the
+flow through the gap beside it matters: the errors are two to eleven times
+smaller on the same mesh.
+For a mixture or an alloy (`solidus`, `liquidus`) it is refused with
+`MEL001`: the change is spread over many cells there, and the enthalpy
+method is the right one.
+
+**What it costs.** About as many energy solves per step as the enthalpy
+method: 5 to 7 for the freezing front, 12 for the octadecane that melts.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/freezing_channel.toml --out output/channel_sharp \
+    --set energy.melting.front=sharp
+```
+
+**With a flow** give the pressure and the front a second look at each other
+in every step:
+
+```toml
+[solver]
+outer_iterations = 2
+```
+
+The friction beside a sharp front is up to twice that of the enthalpy
+method; with one outer iteration the octadecane case grew unstable after
+1800 steps, with two it does not.
+
+**Limits.** Those of [recipe 510](#melting-flow).

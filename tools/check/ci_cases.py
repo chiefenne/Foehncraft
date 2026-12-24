@@ -98,6 +98,8 @@ FLOW = {
         # batch PR 392: fog
         "fog_humid_plume", "fog_quench_duct", "fog_nuclei_plume", "fog_pdf_plume",
         "fog_optics_duct",
+        # fog that merges, settles and deposits (fog track C8)
+        "fog_settling_box", "fog_merging_box", "fog_deposition_pipe",
         "species_binary_diffusion", "species_coaxial_jet", "flame_methane_air_jl4",
         "jet_flame_edm_wd2",
         # hydrogen chemistry base (stage H0)
@@ -174,6 +176,8 @@ FLOW = {
         # compressible fog (fog track C10): the Barschdorff steam nozzle
         # (about 15 minutes) and the humid-air nozzle (about 10 minutes)
         "fog_steam_nozzle_barschdorff", "fog_humid_air_nozzle",
+        # the settling chamber (fog track C8), about 8 minutes
+        "fog_settling_chamber",
         # the Taylor-Green vortex at Re 1600 with the sigma model (step 37, LES1; three minutes)
         "les_taylor_green_re1600",
         # the same vortex with the explicit Runge-Kutta step (step 37, LES7; under a minute)
@@ -225,8 +229,8 @@ FLOW = {
         "vof_drop_rebound", "vof_cylinder_impact", "vof_dye",
         # the liquid as particles (step 40, S5)
         "sph_sloshing", "sph_drop_into_pool",
-        # melting and solidification (step 41, C1)
-        "freezing_front_neumann", "wax_fins_melting",
+        # melting and solidification (step 41)
+        "freezing_front_neumann", "wax_fins_melting", "freezing_channel", "octadecane_melting",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -405,6 +409,8 @@ ARGS = {
     F + "sph_sloshing.toml": ["--set", "time.steps=100"],
     # half a minute in the gallery
     F + "wax_fins_melting.toml": ["--set", "time.end_time=50.0"],
+    F + "freezing_channel.toml": ["--set", "time.end_time=100.0"],
+    F + "octadecane_melting.toml": ["--set", "time.end_time=50.0"],
     F + "vof_hydraulic_jump.toml": ["--set", "time.steps=100"],
     F + "vof_drop_spread.toml": ["--set", "time.steps=100"],
     F + "vof_drop_rebound.toml": ["--set", "time.steps=100"],
