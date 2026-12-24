@@ -4885,7 +4885,7 @@ evidence = [
 ]
 gaps = [
   "the throttle is a slab without side walls: its mass flow is 3 to 7 % above the measured one, of which the boundary layers on the side walls are estimated at 2 to 6 %",
-  "ECN Spray C: the means cover 0.9 us (half a passage of the hole); then the shed vapour collapses in the liquid-filled chamber and the run with its incompressible liquid breaks (18.4 to 18.6 us)",
+  "ECN Spray C: the means cover 0.8 us (half a passage of the hole); then the shed vapour collapses in the liquid-filled chamber and the run with its incompressible liquid breaks (18.2 to 18.6 us)",
   "ECN Spray C is axisymmetric: X-ray pictures show thick cavitation on one side only, so the vapour fraction at the exit is not validated",
   "one liquid density: at 1500 bar n-dodecane is about 12 % denser than at the exit",
   "the hand-over holds time means; swings of the vapour sheet do not reach the spray",

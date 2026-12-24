@@ -15,22 +15,17 @@
 # tube of the measurement. The liquid has one density, that at the chamber
 # pressure (the reference of the published coefficients); at 1500 bar it
 # is about 12 % denser, which the run leaves out. One wedge of 2 degrees,
-# k-ω SST, nuclei as in two_fluid_cavitation_winklhofer.toml. Two settings
-# hold the thin vapour (28 000 times lighter than the liquid) together with
-# the liquid at 15 times the pressure of the throttle: the added mass of the
-# bubbles (`virtual_mass = 0.5`, spheres) and drops of 0.1 µm in the vapour.
-# They change the mass flow by less than 0.5 % and take 3 to 5 outer
-# iterations per step in place of 10.
+# k-ω SST, nuclei and drops as in two_fluid_cavitation_winklhofer.toml.
 #
 # Course of the run: the liquid starts from rest into a chamber at 1000 bar,
 # where nothing cavitates; the vortex of the start leaves the chamber after
 # about 10 µs. From 11 to 14 µs the chamber falls to 60 bar, with a shorter
 # time step from there on. At 16.5 µs the vapour sheet along the wall
 # reaches the exit and pushes out less liquid from then on; the means of the
-# hand-over file `nozzle.json` are those from 17.4 µs on.
+# hand-over file `nozzle.json` are those from 17.3 µs on.
 #
-# The run ends at 18.3 µs, half a passage of the hole later, on purpose:
-# from 18.4 µs on the vapour that left the hole collapses in the chamber,
+# The run ends at 18.1 µs, half a passage of the hole later, on purpose:
+# from 18.2 µs on the vapour that left the hole collapses in the chamber,
 # which is full of liquid. The liquid of this model cannot be compressed, so
 # the pressure there jumps by thousands of bar and the run breaks. In an
 # engine the jet enters a gas and no cloud collapses. With the full drop
@@ -57,13 +52,12 @@ viscosity_ratio = 10.0
 
 [two_fluid]
 surface_tension = 0.0217
-virtual_mass = 0.5
 lift = "none"
 wall_lubrication = "none"
 initial = 0.0
 
 [two_fluid.blending]
-liquid_diameter = 1.0e-7
+liquid_diameter = 1.0e-6
 
 [two_fluid.gas]
 name = "vapour"
@@ -125,7 +119,7 @@ log_every = 100
 [time]
 scheme = "bdf1"
 time_step = 8.0e-9
-end_time = 18.3e-6
+end_time = 18.1e-6
 
 [[schedule]]                      # the fall of the pressure and the vapour
 at_time = 11e-6
@@ -140,7 +134,7 @@ name = "hole"
 exit = { point = [1.0e-3, 0.0, 0.0], normal = [1.0, 0.0, 0.0] }
 inlet = "inlet"
 outlet = "outlet"
-from = 17.4e-6
+from = 17.3e-6
 
 [verification]
 require_convergence = false

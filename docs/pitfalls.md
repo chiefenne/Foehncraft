@@ -2383,20 +2383,21 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   assume: the flow is the same within 0.2 %, the run passes, and a step takes
   2 to 5 outer iterations instead of 10.
 - **At 1500 bar the shed vapour collapses in the chamber and ends the run.**
-  Spray C broke at 18.0 to 18.6 µs with every setting tried: half the time
+  Spray C broke at 18.2 to 18.6 µs with every setting tried: half the time
   step, momentum relaxation 0.5 to 0.7 with 30 outer iterations, pressure
   relaxation 0.5, 1000 pressure iterations, a full multigrid setup for every
-  stalled solve, limiters, first-order velocity (the longest, 18.59 µs). The
-  last fields show why: where the cloud that left the hole collapses in the
+  stalled solve, limiters, drops of 0.1 µm, first-order velocity. The last
+  fields show why: where the cloud that left the hole collapses in the
   liquid-filled chamber, neighbouring cells stand at +4200 and −1200 bar, the
   water hammer of a liquid that cannot be compressed. The hole does not
   notice. Take the means before the cloud collapses; a longer window needs a
   compressible liquid or a chamber of gas.
-- **`virtual_mass = 0.5` and drops of 0.1 µm calm such a run down.** The
-  continuity residual of Spray C at 18.2 µs fell from 3·10⁻² to 3·10⁻⁴ and a
-  step took 3 outer iterations, not 6 to 10. The bubbles then have the
-  inertia of the liquid they push aside. The mass flow changes by less than
-  0.5 %. With drops of 1 µm the added mass broke the run at once.
+- **Do not judge a cure by its residual.** `two_fluid.virtual_mass = 0.5`
+  with drops of 0.1 µm lowered the continuity residual of Spray C a
+  hundredfold and halved the outer iterations, and looked like the cure. The
+  run still broke in the collapse, and started before the pressure falls it
+  broke at 14.4 µs in the inlet radius, from a residual of 2·10⁻⁴ within one
+  step. A cure counts when the whole run from its start gets through.
 - **A growing sheet pushes liquid out of the hole.** The mass flow at the
   exit is then larger than what the hole takes in (by 2.6 g/s of 12.8 in
   Spray C, by 0.5 of 8.5 in the throttle). Average after the sheet has
