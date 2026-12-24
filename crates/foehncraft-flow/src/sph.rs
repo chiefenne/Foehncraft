@@ -250,8 +250,11 @@ pub struct Particles<'a> {
     plane: Option<f64>,
     /// Names of the walls.
     walls: Vec<String>,
+    #[cfg(feature = "hdf5")]
     spacing: f64,
+    #[cfg(feature = "hdf5")]
     smoothing_length: f64,
+    #[cfg(feature = "hdf5")]
     volume: f64,
     density: f64,
     fresh: bool,
@@ -391,8 +394,11 @@ impl<'a> Particles<'a> {
                 layers: (3.0 * dx / smallest).ceil() as usize + 2,
                 plane: planar.then(|| 0.5 * (lo[2] + hi[2])),
                 walls: c.wall.iter().map(|w| w.name.clone()).collect(),
+                #[cfg(feature = "hdf5")]
                 spacing: dx,
+                #[cfg(feature = "hdf5")]
                 smoothing_length: c.sph.smoothing() * dx,
+                #[cfg(feature = "hdf5")]
                 volume: dx.powi(dim as i32),
                 density: c.fluid.density,
                 fresh: true,

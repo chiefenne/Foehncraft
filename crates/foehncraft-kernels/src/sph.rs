@@ -429,6 +429,18 @@ fn stretch<R: Real>(half_spacing: R, d: [R; 3], n: [R; 4]) -> R {
     R::ONE + n[3] / di
 }
 
+/// The normal of a wall particle on the side of the liquid particle. Behind
+/// an edge or on the far side of a thin wall lie particles whose surface
+/// looks away; with their own normal what brakes the liquid would drive it.
+#[inline(always)]
+fn facing<R: Real>(d: [R; 3], n: [R; 4]) -> [R; 3] {
+    if dot(d, [n[0], n[1], n[2]]) < R::ZERO {
+        [-n[0], -n[1], -n[2]]
+    } else {
+        [n[0], n[1], n[2]]
+    }
+}
+
 /// Distance factors of a pair: r², 1/r, 1 − r/2h (0 outside the kernel) and
 /// G (1 − r/2h)³ V_j. Without a branch, so that the compiler can put the
 /// pairs of a chunk into vector registers.
@@ -713,8 +725,10 @@ fn walls_beside<R: PairReal, const LANED: bool, const ADAPT: bool>(
             t[4] += gw * n[1] * n[2];
             t[5] += gw * n[2] * n[0];
             all += gw;
-            let gap = dot(d, [n[0], n[1], n[2]]) - n[3];
-            if gap < out.gap && r2 * four < q.support2 {
+            let off = dot(d, [n[0], n[1], n[2]]);
+            let gap = off - n[3];
+            // (not the far side of a thin wall)
+            if off > zero && gap < out.gap && r2 * four < q.support2 {
                 out.gap = gap;
                 out.to = [n[0], n[1], n[2]];
             }
@@ -822,7 +836,7 @@ pub fn momentum<
         let (_, ir, _, gw) = factors(&q, d, xj[3]);
         let scale = q.scale;
         let (vj, n, aw) = (s.wv[j], s.wn[j], s.wa[j]);
-        let nn = [n[0], n[1], n[2]];
+        let nn = facing(d, n);
         let dv = [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]];
         let rel = [p.g[0] - aw[0], p.g[1] - aw[1], p.g[2] - aw[2]];
         // the pressure at the wall particle: hydrostatic from particle i
@@ -1056,7 +1070,7 @@ pub fn density<
         }
         let (r2, _, f, gw) = factors(&q, d, xj[3]);
         let (vj, n) = (s.wv[j], s.wn[j]);
-        let nn = [n[0], n[1], n[2]];
+        let nn = facing(d, n);
         let dv = [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]];
         // only the motion along the normal of the wall compresses
         let away = dot(dv, nn);
