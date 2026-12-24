@@ -5371,6 +5371,18 @@ impl Flow {
             let most = crate::melting::DRAG_LIMIT * self.phys.rho_at(c) / dt;
             *d = d.min(most) * v;
         }
+        // The pressure in held solid is whatever closes the fluxes of its
+        // cells, and D is nearly zero there. The plain Rhie–Chow flux takes
+        // the mean pressure gradient of the two cells times the mean D and
+        // so moves melt by the gradient inside the solid; single cells at
+        // its edge then speed up without end. The D-weighted form does not
+        // (with buoyancy `refresh_buoyancy` gives it the force).
+        if self.buoyancy.is_none() && self.vof.is_none() && self.dev.material_bufs().body.is_none()
+        {
+            let nc = self.disc.n_cells;
+            self.dev
+                .set_body_force(&std::array::from_fn(|_| vec![0.0; nc]))?;
+        }
         self.set_immersed(&drag)
     }
 
@@ -5390,6 +5402,7 @@ impl Flow {
         } else {
             self.fluid_temperature()?
         };
+        let mut melts = false;
         let t = match t {
             Some(mut t) => {
                 // the force is that of the melt, which is never colder than
@@ -5401,6 +5414,7 @@ impl Flow {
                         .map(|d| c.view.cell.iter().map(|&i| d[i as usize]).collect()),
                     None => self.scalars.as_ref().and_then(|s| s.melt_from()),
                 };
+                melts = from.is_some();
                 let from: Vec<f64> = from.unwrap_or_default();
                 for (t, from) in t.iter_mut().zip(from) {
                     *t = t.max(from);
@@ -5470,6 +5484,12 @@ impl Flow {
         self.phys.buoyancy = Some(std::sync::Arc::new(std::array::from_fn(|i| {
             a.source[i].iter().zip(vol).map(|(s, v)| s / v).collect()
         })));
+        // beside held solid the Rhie–Chow flux takes its D-weighted form
+        // ([`Self::refresh_melt_drag`]), with the plain offsets
+        if let (true, Some(body)) = (melts, self.phys.buoyancy.clone()) {
+            self.dev.set_body_force(&body)?;
+            return self.dev.set_balanced_force(&a.offset, &a.pb);
+        }
         self.dev.set_balanced_force(&a.jump, &a.pb)
     }
 
