@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, D540 to D547)
+# Step 41: melting and solidification (L35, D540 to D549)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -38,7 +38,7 @@ equation stores ρ(h_s(T) + L f).
 | C4 | sharp front for pure substances on the same mesh, compared with the enthalpy method | implemented |
 | C3 | density jump with a free surface | implemented |
 | I1 | ice in pipes, tanks and heat stores | planned |
-| R1 | residual stress, first laws | planned |
+| R1 | residual stress, first laws | implemented |
 
 ## Decisions
 
@@ -64,6 +64,12 @@ equation stores ρ(h_s(T) + L f).
   volume with one fluid keeps one density. The solid does not move, also not
   when the liquid below it grows: freezing from the top of a closed vessel
   needs a solid that carries stress.
+- **D549** The residual stress is computed after the flow, on the mesh of the
+  structure: a march through the field files of the run. A point carries no
+  stress above the solidus and starts with its shape of the moment it falls
+  through it; E(T), von Mises yield σ_y(T) with linear hardening. The stress
+  does not act back on the flow or the heat. Creep and relaxation are the
+  next laws.
 
 ## Limits of C1, C2 and C4
 

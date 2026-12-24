@@ -128,7 +128,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             liquid_stiffness: 1e-6,
-            tolerance: 1e-8,
+            tolerance: 1e-6,
             max_iterations: 40,
             solver: LinearSolver::Auto,
         }

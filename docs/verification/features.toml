@@ -4926,6 +4926,27 @@ gaps = [
 ]
 
 [[feature]]
+id = "structure.solidification"
+area = "Structures"
+title = "Residual stress of a part that freezes and cools: a march through the temperatures of a flow run with von Mises yield (step 41, stage R1)"
+switch = "structure.run with [solidification]"
+decisions = ["D549"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-structure/tests/growing.rs::a_solidifying_slab_has_the_stress_of_weiner_and_boley", what = "a slab that freezes from its surface against Weiner & Boley (1963): L2 error over the yield stress 1.3, 0.5 and 0.13 % on 10, 20 and 40 elements", doc = "docs/gallery/structure.md#residual-stress" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/growing.rs::a_held_bar_pulls_from_its_solidus_on", what = "a bar held at its ends, from the field files of a flow run: E α ΔT from the solidus on, then the hardening line, to 1e-6, by both linear solvers" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/growing.rs::a_free_block_shrinks_without_stress", what = "a free block that cools as a whole, also with a surface that stays plane: α ΔT and no stress" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/growing.rs::both_linear_solvers_give_the_same_stress", what = "factorisation and conjugate gradients agree to 1e-6 of the yield stress" },
+  { kind = "consistency", case = "stress_lattice_cooling", what = "a cast stress lattice in a sand mould: the thick bar ends in tension, the thin bars in compression", doc = "docs/gallery/structure.md#residual-stress" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-structure/tests/growing.rs::solidification_refuses_what_does_not_fit", what = "missing expansion, curves out of order, unknown zones, surfaces and files end in STR001" },
+]
+gaps = [
+  "no comparison with a measured residual stress",
+  "no creep or relaxation near the solidus, small strains, no gap between casting and mould",
+  "the stress does not act back on the flow or the heat",
+]
+
+[[feature]]
 id = "structure.temperature-field"
 area = "Structures"
 title = "Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)"
