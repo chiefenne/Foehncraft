@@ -3321,9 +3321,7 @@ impl Scalars {
         let Some(ml) = e.melt.as_deref() else {
             return Vec::new();
         };
-        if let (Some(w), Some(x), Some(name)) =
-            (&ml.free, &e.mats[0].melting, e.regions.first())
-        {
+        if let (Some(w), Some(x), Some(name)) = (&ml.free, &e.mats[0].melting, e.regions.first()) {
             let cells: Vec<_> = (ml.f.iter().zip(&w.alpha).zip(&e.volume))
                 .map(|((&f, &a), &v)| (f, a, v))
                 .collect();
@@ -7756,7 +7754,10 @@ fn refresh_energy(
                 let held = a * sum(&|t| w.heat(&e.h[0], x, t)) + (1.0 - a) * w.gas_capacity * dt;
                 corr[c] = e.volume[c] * (cap[c] * dt - held) / st.dt;
             }
-        } else if mix.is_some() || e.h.iter().any(|h| !h.is_constant()) || e.capacity_ratio.is_some() {
+        } else if mix.is_some()
+            || e.h.iter().any(|h| !h.is_constant())
+            || e.capacity_ratio.is_some()
+        {
             // on ranks `tv` holds the halo cells too (their material is
             // the fluid's, `mc`); the correction of a halo cell belongs to
             // its own rank
