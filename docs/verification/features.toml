@@ -4224,7 +4224,7 @@ gaps = [
   "at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 4 to 26 of 82 350 particles, down to -11 000 Pa and up to +29 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there",
   "the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm",
   "particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet",
-  "wall function: a disc in a closed housing (Daily & Nece 1960) has about a third less torque than the published fit at Re 1e6 with 24 particles per radius, closer than with 16; a gear in an oil bath has 0.09 N m at 1000 rpm and 0.19 at 3000 rpm, against 0.28 and 0.73 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth; finer particles and air not tried",
+  "wall function: a disc in a closed housing (Daily & Nece 1960) has about a third less torque than the published fit at Re 1e6 with 24 particles per radius, closer than with 16; a gear in an oil bath has 0.09 N m at 1000 rpm and 0.19 at 3000 rpm, against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth; finer particles and air not tried",
   "no surface tension; air only in the coupling with the finite volumes",
 ]
 

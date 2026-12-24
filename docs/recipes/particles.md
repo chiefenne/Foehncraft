@@ -192,7 +192,7 @@ distance = 0.001
 3. The torque is `gear_tz` in `sph.csv`, the mean since the row before. Leave
    out the first turn and take the mean of whole turns.
 4. Do not take the number for the loss of a gearbox: the oil leaves the
-   teeth and the torque is a quarter to a third of the measured one
+   teeth and the torque is about a fifth to a seventh of the fit of measured ones
    ([gallery 499a](../gallery/particles.md#sph-gear)).
 
 ```sh

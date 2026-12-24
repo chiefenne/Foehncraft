@@ -2016,6 +2016,9 @@ fn run_one<F: FnMut(&str)>(
             fl.compressible_restore(r.all_speed.as_ref(), r.amg_setups, path, false)?;
             tr.restore(&mut fl, &old, clock)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), path)?;
+            // the body force of the loaded temperature: the next step reads
+            // it before the energy equation refreshes it
+            fl.refresh_buoyancy()?;
             cycle_state = r.cht.as_ref().and_then(|c| c.cycle.clone());
             frozen_state = r.cht.as_ref().and_then(|c| c.frozen.clone());
             if (cycle_state.is_some() || frozen_state.is_some()) && !same {
@@ -2065,6 +2068,7 @@ fn run_one<F: FnMut(&str)>(
             // (refused: a steady file holds no volume fraction)
             fl.restore_vof(r.vof.as_ref(), path)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), path)?;
+            fl.refresh_buoyancy()?;
             // the all-speed form (stage AS4c): the density of the loaded
             // pressure, and the shock flux that the face memory leaves out
             fl.compressible_restore(r.all_speed.as_ref(), r.amg_setups, path, true)?;

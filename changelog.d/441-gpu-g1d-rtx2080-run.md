@@ -1,1 +1,0 @@
-- **G1d on an RTX 2080 (same card before and after)**: the 262k all-speed cavity runs 2.08x to 2.74x faster than the CPU (copies 82.7 to 57.7 cell fields per iteration), the sound burst 2.05x to 2.60x, the Sajben diffuser 5.73x to 6.26x; all 29 steps pass in both builds. Gallery 440.
