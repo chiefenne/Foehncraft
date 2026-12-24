@@ -40,6 +40,15 @@ def test_every_tool_through_call(tmp_path):
         spray_out
         / json.loads((spray_out / "series.json").read_text())["entries"][-1]["files"]["parcels"]
     )
+    # two fluids for a few steps, for the a-priori test of the subgrid models
+    mixing_out = tmp_path / "mixing"
+    r = fc.call(
+        "flow.run",
+        case=flow / "les_vof_rayleigh_taylor.toml",
+        out=mixing_out,
+        set=["mesh.generate.cells=[8,8,16]", "time.steps=2"],
+    )
+    assert r["status"] == "finished", r["diagnostics"]
     compare_case = tmp_path / "compare.toml"
     compare_case.write_text(
         "[compare]\n"
@@ -126,6 +135,11 @@ def test_every_tool_through_call(tmp_path):
         "post.derive": {"case": case, "out": out, "fields": ["vorticity"]},
         # the training-data export (D106) of the derived file just written
         "post.dataset": {"source": out / "derived.vtkhdf", "file": tmp_path / "sample.h5"},
+        "post.apriori": {
+            "source": mixing_out / "fields.vtkhdf",
+            "widths": [2],
+            "periodic": ["x", "y"],
+        },
         "post.datums": {"case": spray, "out": spray_out, "datums": ["x06", "outlet"]},
         "post.droplets": {"case": spray, "file": parcels, "datum": "nozzle_box"},
         "post.penetration": {"case": spray, "file": parcels},
