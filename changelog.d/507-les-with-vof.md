@@ -1,0 +1,7 @@
+- **Large-eddy simulation of two fluids (step 38, LM3)**: `[les]` works with `[vof]`, with every subgrid model of the single fluid. `[les.interface]` adds the terms that only an interface has, each behind its own switch: the subgrid flux of the volume fraction (scale similarity or bimodal), the subgrid surface tension, a damping of the subgrid viscosity and a cap on the central convection where the density jumps. On ranks and from a restart file it gives the same bits; the kernels are shared by CPU and GPU. New cases `les_vof_rayleigh_taylor.toml`, `les_vof_dam_break_obstacle.toml` (against the experiment of Kleefsman et al. 2005) and `les_vof_plunging_jet.toml`. Gallery 507, recipe 507.
+- **`[les] model = "k-equation"`**: one transport equation for the subgrid kinetic energy, for one fluid and for two.
+- **`foehn call post.apriori`** filters the fields of a fine run and compares the closures with the exact subgrid terms.
+- **`[[vof.gauge]]`** writes the height of the water on a vertical wire to `vof.csv`; **`[vof.inflow]`** takes an expression of the place, for a jet that enters through a part of a side.
+- `balance.csv` of a large-eddy simulation with two fluids has the subgrid dissipation of the mixed cells apart (`subgrid_dissipation_interface`), and the new limitation LIM012 names the subgrid terms that a case leaves out.
+- **Faster start**: start fields and regions given by expressions are computed on all threads.
+- **Fixed: a false warning BC031** for closed cases that only gravity drives.

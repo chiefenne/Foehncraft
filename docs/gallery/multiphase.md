@@ -548,7 +548,7 @@ python3 examples/studies/hord_ogive/compare.py output/two_fluid_cavitation/ogive
 `vof_rayleigh_taylor.toml` puts a fluid of density 3 above one of density 1 (Atwood number ½). The interface starts with four small waves. The left and the right side are a periodic pair: a plume or a bubble that crosses one side goes on at the other, with its interface, its vorticity and its curvature intact.
 
 What the run gives:
-- **Conservation:** the volume of the heavy fluid stays 0.01 m³ to 10⁻¹⁴ relative. The clipped volume adds up to 7.5·10⁻¹⁶ m³ over 1400 steps.
+- **Conservation:** the volume of the heavy fluid stays 0.01 m³ to 10⁻¹⁴ relative. The clipped volume adds up to 7.1·10⁻¹⁶ m³ over 1400 steps.
 - **Thin layers:** from about 3 s on the filaments are as thin as a cell. THINC keeps their volume, but their shape then depends on the mesh.
 
 The tests check the periodic pair and the restart against exact results:

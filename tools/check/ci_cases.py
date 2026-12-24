@@ -227,6 +227,8 @@ FLOW = {
         "vof_dam_break", "vof_scriven", "vof_film_boiling", "vof_rayleigh_taylor",
         "vof_dam_break_3d", "vof_wave_maker", "vof_hydraulic_jump", "vof_drop_spread",
         "vof_drop_rebound", "vof_cylinder_impact", "vof_dye",
+        # large-eddy simulation of two fluids (step 38, LM3)
+        "les_vof_rayleigh_taylor", "les_vof_dam_break_obstacle", "les_vof_plunging_jet",
         # the liquid as particles (step 40, S5)
         "sph_sloshing", "sph_drop_into_pool",
         # melting and solidification (step 41)
@@ -419,6 +421,10 @@ ARGS = {
     F + "vof_drop_rebound.toml": ["--set", "time.steps=100"],
     F + "vof_cylinder_impact.toml": ["--set", "time.steps=100"],
     F + "vof_dye.toml": ["--set", "time.steps=100"],
+    # LES of two fluids (step 38, LM3): 5 s, 3 s and 0.9 s in the gallery, the first steps here
+    F + "les_vof_rayleigh_taylor.toml": ["--set", "time.steps=40"],
+    F + "les_vof_dam_break_obstacle.toml": ["--set", "time.end_time=0.03"],
+    F + "les_vof_plunging_jet.toml": ["--set", "time.end_time=0.004"],
     # bubbly pipes (MP3): 4 s of flow in the gallery, the first 0.4 s here
     F + "bubbly_pipe_wang_jg01.toml": ["--set", "time.steps=200"],
     F + "bubbly_pipe_wang_jg04.toml": ["--set", "time.steps=200"],

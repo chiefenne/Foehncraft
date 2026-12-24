@@ -1,0 +1,114 @@
+# A dam breaks and hits a box, as a large-eddy simulation of two fluids
+# (step 38, LM3): the experiment of MARIN of Kleefsman, Fekken, Veldman,
+# Iwanowski & Buchner, J. Comput. Phys. 206, 363 (2005), a model of green
+# water on the deck of a ship.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_vof_dam_break_obstacle.toml
+#
+# The tank is 3.22 x 1 x 1 m, open at the top. The water, 1.228 m long and
+# 0.55 m high, stands at x = 0 and is let go at t = 0. The box, 0.161 x
+# 0.403 x 0.161 m, stands on the floor at x = 2.3955 m. The probes p1 and p2
+# are pressure gauges on its front, `h2` and `h3` water gauges at
+# x = 1.732 and 2.228 m (gauges H3 and H2 of the paper, which counts x from the
+# other end). tools/check/les_vof.py compares them with the measured curves
+# in les_vof_dam_break_obstacle.csv.
+#
+# 95,875 cells of 32 mm, five over the height of the box: a coarse mesh,
+# where the subgrid model has something to do.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+upper = [3.22, 1.0, 1.0]
+cells = [100, 31, 31]
+segments = { x = [ { to = 2.3955, cells = 74 }, { to = 2.5565, cells = 5 }, { to = 3.22, cells = 21 } ], y = [ { to = 0.2985, cells = 9 }, { to = 0.7015, cells = 13 }, { to = 1.0, cells = 9 } ], z = [ { to = 0.161, cells = 5 }, { to = 1.0, cells = 26 } ] }
+remove = [ { lower = [2.3955, 0.2985, 0.0], upper = [2.5565, 0.7015, 0.161], name = "box" } ]
+
+[fluid]
+density = 1.2
+viscosity = 1.82e-5
+operating_pressure = 101325.0
+
+[gravity]
+vector = [0.0, 0.0, -9.81]
+
+[pressure]
+reference_point = [1.6, 0.5, 0.98]
+reference_value = 101325.0
+
+[les]
+model = "k-equation"
+
+[les.interface]
+volume_fraction_flux = "scale-similarity"
+surface_tension = "scale-similarity"
+central_blending = 0.5
+
+[vof]
+scheme = "thinc"
+surface_tension = 0.072
+
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 1.0e-3
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.82e-5
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.228, 2.0, 0.55]
+
+[[vof.gauge]]
+name = "h2"
+point = [1.732, 0.5, 0.5]
+
+[[vof.gauge]]
+name = "h3"
+point = [2.228, 0.5, 0.5]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "wall"
+[boundary.box]
+type = "wall"
+[boundary.zmax]
+type = "wall"
+
+[solver]
+algorithm = "piso"
+log_every = 100
+
+[solver.momentum]
+scheme = "central"
+central_blending = 0.9
+
+[time]
+scheme = "bdf2"
+time_step = 1.0e-3
+end_time = 3.0
+adaptive = true
+max_cfl = 0.4
+max_time_step = 4.0e-3
+
+[output]
+fields_every = 200
+probes = [
+  { name = "p1", point = [2.38, 0.526, 0.025] },
+  { name = "p2", point = [2.38, 0.526, 0.063] },
+]
+
+[verification]
+require_convergence = false
