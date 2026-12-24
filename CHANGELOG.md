@@ -172,8 +172,8 @@ and ships a software bill of materials with every release.
 
 - SPH inside a finite-volume flow runs on the CPU, on one rank, without
   restart.
-- The SPH gear in oil gives only a quarter to a third of the torque of the fit
-  of measured ones; finer particles at the teeth are the next step.
+- The SPH gear in oil gives only about a fifth to a seventh of the torque of the
+  fit of measured ones; finer particles at the teeth are the next step.
 - The AMD backend (`backend.hip`) is still unverified on AMD hardware.
 
 ### All changes
@@ -499,7 +499,7 @@ and ships a software bill of materials with every release.
 - **Liquids as particles: fine particles where they are needed.** `[[refine]]` gives a wall or a shape its own spacing, down to an eighth of the coarsest; the zone moves with its wall, particles split and merge on the way in and out, and mass and momentum stay exact. In a drum with three bars the torque comes within 7 % of the run with fine particles everywhere, with a fifth of the particles. On the CPU and with the GPU kernels, also from a restart file. New case `drum_with_fine_bars.toml`. Gallery 497, recipe 497.
 - **Wall-modelled LES: a cheaper solve for the friction velocity**: the wall model takes one integral per Newton step and stops at the converged root, 6 integrals per wall face instead of 10.5 on average and 6 instead of 42 for the slowest in the channel at Re_τ 1000 (never more than 13 for h⁺ from 10⁻³ to 10⁶). The channel runs in 6.4 s instead of 9.1 s per 10 steps on four CPU cores; on an RTX 2080 the old solve took 44 to 49 % of the run. u_τ changes by at most 1e-12, so runs with `[les.wall_model]` are no longer bit for bit those of an earlier version; Re_τ 1015 before and 1013 after (Dean: 1016). The GPU sweep gets a wall-modelled channel of 262k cells. Gallery 479f, 449.
 - **Liquids as particles inside a finite-volume flow.** `[sph]` in a volume-of-fluid case makes all of the liquid, or that of a box, particles: they push the air and feel its pressure, and liquid crosses the sides of the box both ways and keeps its volume. A drop that falls into a pool, with the splash as particles and the calm water and the air on the mesh; the period of sloshing water within 2.2 % of the exact one. On the CPU, on one rank, without restart. New cases `sph_drop_into_pool.toml` and `sph_sloshing.toml`. Gallery 499b, recipe 499b.
-- **Liquids as particles: gears and other fast walls.** `walls = "wall-function"` takes the stress of the law of the wall where the boundary layer is thinner than a particle, `turbulence = "sigma"` adds the small eddies, and a wall comes up to its speed over `ramp`. Smooth round walls no longer brake a liquid that slides along them, containers full of liquid keep their mean pressure, and `sph.csv` has the mean loads between its rows. A gear runs through two turns in an oil bath, but its torque is only a quarter to a third of the fit of measured ones: the oil leaves the teeth. `tools/mesh/spur_gear_stl.py` writes spur gears. New case `gear_in_oil.toml`. Gallery 499a, recipe 499a.
+- **Liquids as particles: gears and other fast walls.** `walls = "wall-function"` takes the stress of the law of the wall where the boundary layer is thinner than a particle, `turbulence = "sigma"` adds the small eddies, and a wall comes up to its speed over `ramp`. Smooth round walls no longer brake a liquid that slides along them, containers full of liquid keep their mean pressure, and `sph.csv` has the mean loads between its rows. A gear runs through two turns in an oil bath, but its torque is only about a fifth to a seventh of the fit of measured ones: the oil leaves the teeth. `tools/mesh/spur_gear_stl.py` writes spur gears. New case `gear_in_oil.toml`. Gallery 499a, recipe 499a.
 Nothing yet.
 
 ---

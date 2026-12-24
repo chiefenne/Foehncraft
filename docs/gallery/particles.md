@@ -134,8 +134,11 @@ the gear:
 
 | Speed | Mean torque of the last full turn | Fit of measured torques (Changenet & Velex 2007) |
 |---|---:|---:|
-| 1000 rpm | 0.09 N m | 0.28 N m |
-| 3000 rpm | 0.19 N m | 0.73 N m |
+| 1000 rpm | 0.09 N m | about 0.41 N m |
+| 3000 rpm | 0.19 N m | about 1.4 N m |
+
+The fit is evaluated for the box and oil depth of this case, which is smaller
+and filled deeper than the test rig behind it, so it holds only roughly.
 
 The runs have no air, which in a real box flows into the groove and mixes
 with the oil, and three particles over the height of a tooth; and the wall
