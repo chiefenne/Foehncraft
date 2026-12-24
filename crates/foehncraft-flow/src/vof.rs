@@ -656,9 +656,10 @@ pub struct Vof {
     /// ρ per face on the device (the divisor of the volume fluxes).
     pub rho_f: Buf,
     grad: Buf3,
-    gnorm: Buf,
+    /// |∇α̃| per cell.
+    pub(crate) gnorm: Buf,
     clipped: Buf,
-    work: Buf,
+    pub(crate) work: Buf,
     work2: Buf,
     kappa: Buf,
     tension: Buf,
@@ -724,6 +725,9 @@ pub struct Vof {
     /// The normals of gradients below this length are zero: 10⁻⁶ over the
     /// mean cell size (1/m).
     delta: f64,
+    /// The subgrid terms of a large-eddy simulation (`[les.interface]`,
+    /// step 38, LM3).
+    pub(crate) subgrid: Option<crate::les_interface::Subgrid>,
 }
 
 /// The volume fraction that the particles of a coupled run give (step 40,
@@ -987,6 +991,7 @@ impl Vof {
             adjacent: Adjacent::default(),
             volume_old: None,
             wall_accel: None,
+            subgrid: None,
             section,
         };
         if p.iter()
@@ -1054,6 +1059,11 @@ impl Vof {
         let n = a.len().min(v.len());
         let [s] = hostloop::run(dev, n, || hostloop::accumulate(n, |c| [a[c] * v[c]]));
         (self.comm.as_ref()).map_or_else(|| s.value(), |c| c.sum_exact(&s))
+    }
+
+    /// The length of a gradient below which there is no interface (1/m).
+    pub(crate) fn smallest_gradient(&self) -> f64 {
+        self.delta
     }
 
     /// The exact sum of the values `x` of the own cells over all ranks.
@@ -1282,6 +1292,10 @@ impl Vof {
                 through.iter().zip(&af).map(|(fl, af)| fl * af * h),
             );
         }
+        // the subgrid flux of a large-eddy simulation over the whole step
+        if self.subgrid.as_ref().is_some_and(|s| s.moves_alpha()) {
+            self.subgrid_flux(dev, dt)?;
+        }
         self.totals.clipped_volume += clip;
         self.totals.substeps = n;
         self.totals.max_substeps = self.totals.max_substeps.max(n);
@@ -1301,6 +1315,48 @@ impl Vof {
             self.balance_given(g, &flux, dt);
         }
         Ok(af)
+    }
+
+    /// The smoothed α̃ of the present α (`smoothing` passes), its buffer, and
+    /// its gradient and norm in `grad` and `gnorm`.
+    pub(crate) fn smoothed(&self, dev: &mut dyn FlowDevice) -> Result<Buf> {
+        // (the passes alternate between two buffers)
+        let mut src = self.alpha;
+        let bufs = [self.work, self.work2];
+        for i in 0..self.section.passes() as usize {
+            let dst = bufs[i % 2];
+            dev.vof(
+                VofOp::Smooth,
+                &VofBufs {
+                    alpha: Some(src),
+                    out: Some(dst),
+                    ..Default::default()
+                },
+            )?;
+            src = dst;
+        }
+        dev.vof(
+            VofOp::Gradient,
+            &VofBufs {
+                alpha: Some(src),
+                out: Some(self.gnorm),
+                out3: Some(self.grad),
+                ..Default::default()
+            },
+        )?;
+        Ok(src)
+    }
+
+    /// Moves α with the subgrid flux of `[les.interface]` over the step.
+    fn subgrid_flux(&mut self, dev: &mut dyn FlowDevice, dt: f64) -> Result<()> {
+        let Some(s) = &self.subgrid else {
+            return Ok(());
+        };
+        if s.flux_needs_gradient() {
+            self.smoothed(dev)?;
+        }
+        s.move_alpha(dev, dt, self.alpha, (self.grad, self.gnorm), self.alpha_new)?;
+        dev.copy(self.alpha_new, self.alpha)
     }
 
     /// Sets α of the particles in the cells, and on the faces between two
@@ -1519,6 +1575,9 @@ impl Vof {
             self.totals = sv.totals;
             self.pc = sv.pc;
             dev.copy(self.alpha_start, self.alpha)?;
+            if let Some(s) = &self.subgrid {
+                s.step_back(dev)?;
+            }
             // the volume fluxes of the start of the step (ṁ/ρ_f of the
             // restored densities follow in `upload_faces`)
         }
@@ -1541,36 +1600,22 @@ impl Vof {
     }
 
     /// The surface-tension offsets σ κ_f (α_N − α_P) per face from the
-    /// current α (zero for σ = 0), into [`Vof::tension_offset`].
+    /// current α (zero for σ = 0), with the subgrid part of a large-eddy
+    /// simulation, into [`Vof::tension_offset`]; the damping of its
+    /// subgrid viscosity at the interface.
     pub fn refresh_tension(&mut self, dev: &mut dyn FlowDevice) -> Result<()> {
         let sigma = self.section.sigma();
+        let damps = self.subgrid.as_ref().is_some_and(|s| s.damps());
+        if sigma == 0.0 && !damps {
+            return Ok(());
+        }
+        let smooth = self.smoothed(dev)?;
+        if let Some(s) = &self.subgrid {
+            s.update_damping(dev, self.alpha, smooth, self.gnorm)?;
+        }
         if sigma == 0.0 {
             return Ok(());
         }
-        // α̃: `smoothing` passes, alternating between two buffers
-        let mut src = self.alpha;
-        let bufs = [self.work, self.work2];
-        for i in 0..self.section.passes() as usize {
-            let dst = bufs[i % 2];
-            dev.vof(
-                VofOp::Smooth,
-                &VofBufs {
-                    alpha: Some(src),
-                    out: Some(dst),
-                    ..Default::default()
-                },
-            )?;
-            src = dst;
-        }
-        dev.vof(
-            VofOp::Gradient,
-            &VofBufs {
-                alpha: Some(src),
-                out: Some(self.gnorm),
-                out3: Some(self.grad),
-                ..Default::default()
-            },
-        )?;
         // the interface under the contact angle in the cells at the walls
         let mut grad = self.grad;
         if let Some((cos, turned)) = self.contact {
@@ -1606,8 +1651,43 @@ impl Vof {
                 ..Default::default()
             },
         )?;
-        self.tension_offset = dev.download(self.tension)?;
+        let total = match &self.subgrid {
+            Some(s) => s.add_tension(
+                dev,
+                sigma,
+                (self.grad, self.gnorm),
+                self.kappa,
+                self.tension,
+            )?,
+            None => self.tension,
+        };
+        self.tension_offset = dev.download(total)?;
         Ok(())
+    }
+
+    /// The cells per diameter of a drop of the local curvature, 4/(|κ| Δ),
+    /// in the cells of the interface (0 elsewhere), Δ per cell in `delta`;
+    /// empty without a surface tension. Below about 4 the curvature is not
+    /// resolved.
+    pub(crate) fn cells_per_diameter(
+        &self,
+        dev: &mut dyn FlowDevice,
+        delta: &[f64],
+    ) -> Result<Vec<f64>> {
+        if self.section.sigma() == 0.0 {
+            return Ok(Vec::new());
+        }
+        let k = dev.download(self.kappa)?;
+        Ok((self.alpha_host.iter().zip(&k))
+            .zip(delta)
+            .map(|((&a, k), d)| {
+                if a > 1e-3 && a < 1.0 - 1e-3 {
+                    (4.0 / (k.abs() * d).max(1e-300)).min(1e6)
+                } else {
+                    0.0
+                }
+            })
+            .collect())
     }
 
     /// The curvature per cell of the last [`Vof::refresh_tension`].
@@ -2034,7 +2114,15 @@ struct SavedState {
 /// The volume of fluid of `fl` for a restart file (`None` without
 /// `[vof]`).
 pub fn restart_part(fl: &mut crate::simplec::Flow) -> Result<Option<crate::restart::VofRestart>> {
-    fl.vof.as_deref().map(Vof::restart_part).transpose()
+    let dev = fl.dev.as_mut();
+    let Some(v) = fl.vof.as_deref() else {
+        return Ok(None);
+    };
+    let flux = match &v.subgrid {
+        Some(s) => s.flux_values(dev)?,
+        None => None,
+    };
+    v.restart_part(flux).map(Some)
 }
 
 /// The volume of fluid `v` of the previous mesh on the next one of a sliding
@@ -2069,12 +2157,16 @@ pub(crate) fn carry(
 
 impl Vof {
     /// What a restart file keeps ([`crate::restart::VofRestart`]).
-    fn restart_part(&self) -> Result<crate::restart::VofRestart> {
+    /// `subgrid`: the fluxes of the subgrid model of α.
+    fn restart_part(&self, subgrid: Option<Vec<f64>>) -> Result<crate::restart::VofRestart> {
         let named = |n: &str, v: &[f64]| (n.to_string(), v.to_vec());
         // (the own cells: on ranks these arrays have the halo too)
         let own = self.volume.len();
         let mut cells = vec![named("alpha", &self.alpha_host[..own])];
-        let faces = vec![named("alpha_mean", &self.alpha_face)];
+        let mut faces = vec![named("alpha_mean", &self.alpha_face)];
+        if let Some(j) = subgrid {
+            faces.push(("subgrid_flux".into(), j));
+        }
         if let Some([n, n1]) = &self.old {
             cells.push(named("rho_old_0", &n[..own]));
             cells.push(named("rho_old_1", &n1[..own]));
@@ -2169,6 +2261,12 @@ impl Vof {
             pc.vap = get(&r.cells, "rate_vapour", nc)?;
             pc.liq = get(&r.cells, "rate_liquid", nc)?;
             pc.dt = s.phase_change_dt.unwrap_or(0.0);
+        }
+        // (a file of a run without the subgrid flux: none in the last step)
+        if let Some(sg) = &self.subgrid
+            && r.faces.iter().any(|(k, _)| k == "subgrid_flux")
+        {
+            sg.set_flux_values(dev, &get(&r.faces, "subgrid_flux", nf)?)?;
         }
         dev.upload(self.alpha, &a)?;
         dev.upload(self.alpha_f_mean, &af)?;

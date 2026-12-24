@@ -608,6 +608,7 @@ impl Transient {
             if let Some(t) = fl.turbulence.as_mut() {
                 t.rewind_levels(fl.dev.as_mut())?;
             }
+            crate::les_interface::rewind_levels(fl)?;
         }
         // uⁿ⁻² is gone
         self.clock.dt_prev2 = 0.0;
@@ -661,6 +662,7 @@ impl Transient {
         if let Some(t) = fl.turbulence.as_mut() {
             t.step_back(fl.dev.as_mut())?;
         }
+        crate::les_interface::step_back(fl)?;
         set_explicit_buffers(&mut fl.f, e.ids);
         self.l.g_old = e.old_ids;
         for (&a, &b) in e.g_old.iter().zip(&e.old_ids) {
@@ -842,7 +844,17 @@ impl Transient {
                 bdf2.then(|| dt / self.clock.dt_prev),
             )?;
         }
-        let scalar_step = if fl.scalars.is_some() || fl.turbulence.is_some() || fl.cht.is_some() {
+        // (and k of the one-equation subgrid model)
+        crate::les_interface::step_start(
+            fl,
+            self.clock.levels >= 1,
+            bdf2.then(|| dt / self.clock.dt_prev),
+        )?;
+        let scalar_step = if fl.scalars.is_some()
+            || fl.turbulence.is_some()
+            || fl.cht.is_some()
+            || crate::les_interface::has_k(fl)
+        {
             if let Some(sc) = fl.scalars.as_mut() {
                 sc.step_start(
                     fl.dev.as_mut(),
@@ -877,6 +889,17 @@ impl Transient {
             }
             fl.step_convective(ub1, ub2, [a0, a1, a2], dt)?;
         }
+        // two fluids by the volume-of-fluid method (L3): α of the new level
+        // and the mixture of the momentum rows; the old-level fluxes carry
+        // the face density, so they move to the new one (ρ_f^{n+1}/ρ_f^n).
+        // Before the explicit half of Crank–Nicolson, whose fluxes then
+        // carry the mass that moved in this step too: the two halves and
+        // the time term balance, and a uniform stream stays uniform
+        if let Some(r) = fl.vof_step_start(dt, a0)? {
+            for b in [l.x_cur, l.x_old, l.m_old, l.m_old2] {
+                fl.dev.quotient(b, 1.0, b, r)?;
+            }
+        }
         let ew = 1.0 - theta;
         if ew != 0.0 {
             // the subgrid viscosity of uⁿ (LES): from the gradients of the
@@ -908,14 +931,6 @@ impl Transient {
                 fl.dev.copy(a, b)?;
             }
         }
-        // two fluids by the volume-of-fluid method (L3): α of the new level
-        // and the mixture of the momentum rows; the old-level fluxes carry
-        // the face density, so they move to the new one (ρ_f^{n+1}/ρ_f^n)
-        if let Some(r) = fl.vof_step_start(dt)? {
-            for b in [l.x_cur, l.x_old, l.m_old, l.m_old2] {
-                fl.dev.quotient(b, 1.0, b, r)?;
-            }
-        }
         // Y = Σ (−a_k/a₀) X^k
         fl.dev.lincomb(l.y, -a1 / a0, l.x_cur, -a2 / a0, l.x_old)?;
         // the convecting flux of the new level (also for Crank–Nicolson: the
@@ -928,6 +943,9 @@ impl Transient {
                 .lincomb(l.conv, 1.0 + omega, l.m_old, -omega, l.m_old2)?;
             if let Some(ff) = fl.frame_flux() {
                 fl.dev.lincomb(l.conv, 1.0, l.conv, -1.0, ff)?;
+            }
+            if let Some((j, _)) = fl.subgrid_mass_flux() {
+                fl.dev.lincomb(l.conv, 1.0, l.conv, 1.0, j)?;
             }
             l.conv
         } else {

@@ -1013,6 +1013,7 @@ fn restart_part(
         two_fluid: crate::twofluid::restart_part(fl)?,
         vof: crate::vof::restart_part(fl)?,
         les_dynamic: crate::les::restart_part(fl)?,
+        les_k: crate::les_interface::restart_part(fl)?,
         multigrid: fl.multigrid_seeds(),
     })
 }
@@ -1984,6 +1985,7 @@ fn run_one<F: FnMut(&str)>(
             fl.restore_vof(r.vof.as_ref(), path)?;
             // the Lagrangian averages of the dynamic subgrid procedure
             crate::les::restore(&mut fl, r.les_dynamic.as_ref());
+            crate::les_interface::restore(&mut fl, r.les_k.as_ref())?;
             // the mass of a closed volume, p₀ and the densities of the
             // levels (engine stage EN1; a file without them continues
             // from the density of its temperature)
@@ -2531,6 +2533,24 @@ fn run_one<F: FnMut(&str)>(
         )?)
     } else {
         None
+    };
+    // a large-eddy simulation of them (step 38, LM3): `les_interface.csv`
+    let mut les_csv = if case.vof.is_empty() || case.les.is_none() {
+        None
+    } else {
+        Some(History::new(
+            out,
+            &suffix_name("les_interface", desc, last),
+            &crate::case::csv_preamble(
+                "les_interface",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                crate::les_interface::CSV_HEAD,
+            ),
+            crate::les_interface::CSV_HEAD,
+            cont,
+        )?)
     };
     // two fluids by the volume of fluid (L3): `vof.csv`
     let mut vof_csv = if case.vof.is_empty() {
@@ -3587,6 +3607,11 @@ fn run_one<F: FnMut(&str)>(
         if let (Some(v), Some(csv)) = (fl.vof.as_deref(), vof_csv.as_mut()) {
             csv.row(&v.csv_row(n, tr.clock.time, &fl.disc.cell_centroid));
         }
+        if let Some(csv) = les_csv.as_mut()
+            && let Some(i) = crate::les_interface::integrals(&mut fl)?
+        {
+            csv.row(&i.row(n, tr.clock.time));
+        }
         if let (Some(p), Some(csv)) = (sph.as_mut(), sph_csv.as_mut())
             && let Some(row) = p.csv_row()
         {
@@ -4070,6 +4095,7 @@ fn run_one<F: FnMut(&str)>(
             for f in [
                 spray_csv.as_mut(),
                 vof_csv.as_mut(),
+                les_csv.as_mut(),
                 chem_csv.as_mut(),
                 fog_csv.as_mut(),
                 sph_csv.as_mut(),
@@ -4382,6 +4408,9 @@ fn run_one<F: FnMut(&str)>(
         f.flush()?;
     }
     if let Some(f) = vof_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(f) = les_csv.as_mut() {
         f.flush()?;
     }
     if let Some(f) = two_fluid_csv.as_mut() {

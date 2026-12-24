@@ -13,7 +13,7 @@
 use super::{
     AllSpeedOp, AllSpeedStorage, BlendFaceArgs, BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3,
     CurvatureOps, Eps2, FlowDevice, FluxArgs, KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs,
-    MomentumRowArgs, ScalarFaceArgs, ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsDynOps,
+    MomentumRowArgs, ScalarFaceArgs, ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsDynOps, SgsInterfaceBufs, SgsInterfaceOp,
     SgsOps, SstCellOps, SyntheticInlet, TurbFaceOps, TwoFluidBufs, TwoFluidOp, VertexStencil,
     VofBufs, VofOp, WallCellOps, WallColumns, WallFaceOps, WallModelOps, WallStatic, ZetaFCellOps,
 };
@@ -2227,6 +2227,147 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         self.go::<e::SgsCells>(self.nc, &args)?;
         // (ν_sgs is read at the faces)
         self.x.exchange(&[a.nu])
+    }
+
+    fn sgs_interface(&mut self, op: SgsInterfaceOp, b: &SgsInterfaceBufs) -> Result<()> {
+        use SgsInterfaceOp as Op;
+        let vectors = [b.u, b.grad, b.tau, b.force];
+        let ins: Vec<Buf> = [
+            b.alpha, b.alpha_s, b.gnorm, b.kappa, b.delta, b.k, b.nu, b.power, b.face, b.give,
+            b.take,
+        ]
+        .into_iter()
+        .flatten()
+        .chain(vectors.into_iter().flatten().flat_map(|v| v.all()))
+        .chain(b.grad_u.iter().flatten().flat_map(|v| v.all()))
+        .collect();
+        let outs: Vec<Buf> = [b.out, b.out2]
+            .into_iter()
+            .flatten()
+            .chain(b.out3.into_iter().flat_map(|v| v.all()))
+            .collect();
+        check(&outs, &ins)?;
+        // what the operation reads and writes, by name
+        let have = |x: &[(bool, &str)]| -> Result<()> {
+            for (there, name) in x {
+                ensure!(
+                    *there,
+                    "flow device: the subgrid operation {op:?} needs {name}"
+                );
+            }
+            Ok(())
+        };
+        let (al, de) = (
+            (b.alpha.is_some(), "alpha"),
+            (b.delta.is_some(), "delta"),
+        );
+        let (gr, gn) = ((b.grad.is_some(), "grad"), (b.gnorm.is_some(), "gnorm"));
+        let (u, gu) = ((b.u.is_some(), "u"), (b.grad_u.is_some(), "grad_u"));
+        let (fa, k) = ((b.face.is_some(), "face"), (b.k.is_some(), "k"));
+        let (o, o2, o3) = (
+            (b.out.is_some(), "out"),
+            (b.out2.is_some(), "out2"),
+            (b.out3.is_some(), "out3"),
+        );
+        let f = |x: Option<Buf>| x.map_or(Raw::EMPTY, |x| self.r(x));
+        let v = |x: Option<Buf3>| x.map_or(Raw3::default(), |x| self.r3(x));
+        let args = e::SgsInterfaceArgs {
+            m: self.m,
+            grad_u: b.grad_u.map_or(
+                RawGrad {
+                    g: [Raw3::default(); 3],
+                },
+                |g| self.rg(&g),
+            ),
+            u: v(b.u),
+            alpha: f(b.alpha),
+            alpha_s: f(b.alpha_s),
+            grad: v(b.grad),
+            gnorm: f(b.gnorm),
+            kappa: f(b.kappa),
+            delta: f(b.delta),
+            k: f(b.k),
+            nu: f(b.nu),
+            tau: v(b.tau),
+            force: v(b.force),
+            power: f(b.power),
+            face: f(b.face),
+            give: f(b.give),
+            take: f(b.take),
+            weight: b.weight,
+            c: b.c,
+            c2: b.c2,
+            sigma: b.sigma,
+            dt: b.dt,
+            tiny: b.tiny,
+            mode: u64::from(b.mode),
+            out: f(b.out),
+            out2: f(b.out2),
+            out3: v(b.out3),
+        };
+        let (nc, nf) = (self.nc, self.nf);
+        match op {
+            Op::AlphaFlux => {
+                have(&[al, de, o3])?;
+                if b.mode == foehncraft_kernels::turb::sgs_interface::FLUX_BIMODAL {
+                    have(&[gr, gn, gu])?;
+                } else {
+                    have(&[u])?;
+                }
+                self.go::<e::SgsAlphaFlux>(nc, &args)?;
+            }
+            Op::AlphaFaces => {
+                have(&[(b.tau.is_some(), "tau"), o])?;
+                return self.go::<e::SgsAlphaFaces>(nf, &args);
+            }
+            Op::AlphaRoom => {
+                have(&[fa, al, o, o2])?;
+                self.go::<e::SgsAlphaRoom>(nc, &args)?;
+            }
+            Op::AlphaLimit => {
+                have(&[
+                    fa,
+                    (b.give.is_some(), "give"),
+                    (b.take.is_some(), "take"),
+                    o,
+                ])?;
+                return self.go::<e::SgsAlphaLimit>(nf, &args);
+            }
+            Op::AlphaUpdate => {
+                have(&[fa, al, o])?;
+                self.go::<e::SgsAlphaUpdate>(nc, &args)?;
+            }
+            Op::TensionCells => {
+                have(&[gr, gn, (b.kappa.is_some(), "kappa"), u, de, o, o3])?;
+                self.go::<e::SgsTensionCells>(nc, &args)?;
+            }
+            Op::TensionFaces => {
+                have(&[fa, (b.force.is_some(), "force"), o])?;
+                return self.go::<e::SgsTensionFaces>(nf, &args);
+            }
+            Op::Damping => {
+                have(&[al, (b.alpha_s.is_some(), "alpha_s"), gn, de, o])?;
+                self.go::<e::SgsInterfaceDamping>(nc, &args)?;
+            }
+            Op::KViscosity => {
+                have(&[k, de, o])?;
+                self.go::<e::SgsKViscosity>(nc, &args)?;
+            }
+            Op::KStart => {
+                have(&[gu, de, o])?;
+                self.go::<e::SgsKStart>(nc, &args)?;
+            }
+            Op::KSources => {
+                have(&[k, (b.nu.is_some(), "nu"), gu, de, o, o2])?;
+                return self.go::<e::SgsKSources>(nc, &args);
+            }
+            Op::Blend => {
+                have(&[al, o])?;
+                return self.go::<e::SgsInterfaceBlend>(nf, &args);
+            }
+        }
+        // (the faces read these cell values)
+        self.x.exchange(&outs)
     }
 
     fn sgs_dyn_germano(&mut self, a: &SgsDynOps) -> Result<()> {

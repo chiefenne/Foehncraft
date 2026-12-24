@@ -21,6 +21,8 @@
 //! - [`sgs`]: the equation-free subgrid models of large-eddy simulation
 //!   (σ, WALE, Vreman, AMD; step 37, LES1; Smagorinsky with the dynamic
 //!   procedure);
+//! - [`sgs_interface`]: the subgrid terms of an interface and the
+//!   one-equation model (step 38, LM3);
 //! - [`sgs_dynamic`]: the dynamic procedure of the subgrid models
 //!   (Germano identity, Lilly's least squares, Lagrangian averages; step
 //!   37, item 7);
@@ -40,6 +42,7 @@ pub mod invariants;
 pub mod keps;
 pub mod sgs;
 pub mod sgs_dynamic;
+pub mod sgs_interface;
 pub mod sst;
 pub mod thermal;
 pub mod wall;

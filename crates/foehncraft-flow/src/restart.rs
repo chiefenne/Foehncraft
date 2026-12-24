@@ -60,6 +60,8 @@
 //!   parcels (their positions, the injector counters and the tallies);
 //! - the dynamic subgrid procedure of LES with Lagrangian averages (step
 //!   37, item 7): per cell `les_dynamic_lm` and `les_dynamic_mm`;
+//! - k of the one-equation subgrid model (step 38, LM3) and its last
+//!   level: per cell `les_k` and `les_k_old`;
 //! - the volume of fluid (L3; see [`VofRestart`]): `vof_state` and
 //!   `vof_cell_<name>`, `vof_face_<name>`;
 //! - with `[solver] multigrid_refresh = "values"` (D498) the refresh plans
@@ -146,6 +148,9 @@ pub struct Restart {
     /// `les_dynamic_mm`: the averages of the last step, so a run continues
     /// bitwise.
     pub les_dynamic: Option<[Vec<f64>; 2]>,
+    /// k of the one-equation subgrid model and its last level (step 38,
+    /// LM3), datasets `les_k` and `les_k_old`.
+    pub les_k: Option<[Vec<f64>; 2]>,
     /// The refresh plans of the multigrid slots (`[solver]
     /// multigrid_refresh = "values"`, D498), datasets `multigrid_<d>_<s>_*`
     /// per device `d` (0 the flow, 1 the energy of a conjugate case) and
@@ -825,6 +830,10 @@ mod io {
                 ds(&g, "les_dynamic_lm", lm)?;
                 ds(&g, "les_dynamic_mm", mm)?;
             }
+            if let Some([k, old]) = &r.les_k {
+                ds(&g, "les_k", k)?;
+                ds(&g, "les_k_old", old)?;
+            }
             write_seeds(&g, &r.multigrid)?;
             if let Some(t) = &r.two_fluid {
                 put_named(&g, "two_fluid", &t.state, &t.cells, &t.faces)?;
@@ -1329,9 +1338,15 @@ mod io {
         } else {
             None
         };
+        let les_k = if g.link_exists("les_k") {
+            Some([rd(&g, "les_k")?, rd(&g, "les_k_old")?])
+        } else {
+            None
+        };
         Ok(Restart {
             multigrid: read_seeds(&g)?,
             les_dynamic,
+            les_k,
             geometry,
             spray,
             cht,
@@ -1672,9 +1687,8 @@ impl Restart {
                 },
             };
         }
-        if let Some([lm, mm]) = &mut self.les_dynamic {
-            *lm = m.cells(lm)?;
-            *mm = m.cells(mm)?;
+        for v in [&mut self.les_dynamic, &mut self.les_k].into_iter().flatten().flatten() {
+            *v = m.cells(v)?;
         }
         let two = self
             .two_fluid

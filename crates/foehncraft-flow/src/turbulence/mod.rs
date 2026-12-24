@@ -4897,6 +4897,7 @@ pub fn attach_with(
     // (on ranks the wall model comes with `les::wall_on_ranks`)
     let ranks = fl.dev.comm().is_some();
     fl.les = crate::les::Les::new(case, &fl.disc, mesh, ranks)?;
+    crate::les_interface::attach(fl, case, mesh, geo)?;
     if case.turbulence.is_laminar() {
         return Ok(());
     }

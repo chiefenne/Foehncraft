@@ -74,6 +74,7 @@ pub mod homogeneous;
 mod hostloop;
 pub mod immersed;
 pub mod les;
+pub mod les_interface;
 pub mod les_wall;
 pub mod limitations;
 pub mod limiter;

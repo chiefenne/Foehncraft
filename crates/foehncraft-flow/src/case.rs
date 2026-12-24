@@ -3135,6 +3135,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         two_fluid: None,
         vof: None,
         les_dynamic: None,
+        les_k: None,
         multigrid: fl.multigrid_seeds(),
     })
 }
@@ -6451,9 +6452,9 @@ pub(crate) fn write_fields(
         if let Some(l) = &les {
             l.units()
         } else if case.turbulence.hybrid.is_some() {
-            "; les_region 1; hybrid_length m"
+            "; les_region 1; hybrid_length m".into()
         } else {
-            ""
+            String::new()
         },
         crate::derived::Fields::units(&case.output.derived)
     );
