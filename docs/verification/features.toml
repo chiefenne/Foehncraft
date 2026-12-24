@@ -161,8 +161,11 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/quality.rs::the_lagged_gauss_gradient_settles_once_strong_wall_feedback_takes_the_cell_value", what = "with the wall pressure as the cell value where the feedback is 0.8 or more, the lagged Gauss gradient forgets its start (D478)" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/quality.rs::the_gauss_weights_give_the_exact_gradient_of_a_linear_field_without_skewness", what = "Gauss gradient exact for a linear field" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/quality.rs::raw_gmsh_tetrahedra_converge_with_the_remediation", what = "raw Gmsh tetrahedra converge with it and fail without it" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/joined_boundary.rs::the_pieces_of_a_wall_face_are_judged_as_one_face", what = "a thin cell whose wall face is four triangles round a middle point reads 0 degrees on its wall, not above 80 as each piece alone" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/joined_boundary.rs::a_steep_joined_face_counts_once", what = "a sheared thin cell has four faces at 76 degrees; the wall face in four pieces counts once" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/joined_boundary.rs::faces_on_two_sides_of_an_edge_of_the_wall_stay_apart", what = "two faces of a cell on one boundary that meet at a right angle keep their own angles, bit for bit" },
 ]
-gaps = ["no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)", "the divergence that D478 cures was seen only on a confidential industrial polyhedral mesh; no public mesh with a feedback above 1 reproduces it in a flow run yet"]
+gaps = ["no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)", "the divergence that D478 cures was seen only on a confidential industrial polyhedral mesh; no public mesh with a feedback above 1 reproduces it in a flow run yet", "the joined wall faces (#518) are tested on one cell; the KoflCraft meshes with curved walls (two tubes, a heat exchanger) were read by hand, no file of that kind is in the repository", "interior faces that two cells share in pieces are joined in the discretisation only, the quality report still takes each piece alone"]
 
 [[feature]]
 id = "mesh.operator-check"
@@ -1575,6 +1578,26 @@ evidence = [
   { kind = "consistency", case = "cht_heat_sink_turbulent", what = "a finned heat sink in a turbulent air channel: the heat balance closes" },
 ]
 gaps = ["no reference-data case (a heat sink or a conjugate channel against an experiment or a correlation)"]
+
+[[feature]]
+id = "cht.measured-heat-sink"
+area = "Conjugate heat transfer"
+title = "Measured printed heat sinks rebuilt: a pin array and topology-optimised fins in an air duct (step 30, V1)"
+switch = 'regions.<name>.kind = "solid" in 3D, laminar forced convection'
+decisions = ["D532"]
+model = true
+evidence = [
+  { kind = "reference-data", case = "cht_printed_heat_sink_pins", what = "the pin array of Park et al. (2025), 6 to 30 Pa: thermal resistance 3.0 to 4.0 % above the measured one (6.3 % at 15 Pa) on the medium mesh", doc = "docs/gallery/energy.md#printed-heat-sink" },
+  { kind = "reference-data", case = "cht_printed_heat_sink_optimised", what = "the topology-optimised sink of Park et al. (2025), fins traced from the published layout: thermal resistance 1.1 to 3.3 % above the measured one; gain over the pin array 31.7 to 37.2 % against 30.3 to 36.7 % measured, at 12 Pa 34.6 % against 33.4 %", doc = "docs/gallery/energy.md#printed-heat-sink" },
+]
+gaps = [
+  "the measured values are read from charts and the source states no uncertainty: an agreement closer than about 10 % cannot be told",
+  "the medium meshes of the comparison are not converged: the fine meshes raise the thermal resistance at 12 Pa by 1.4 % (pins) and 2.2 % (optimised), the extrapolation by 2.1 to 2.6 % and 4.2 to 4.8 %",
+  "the optimised fins are traced from a figure, good to 0.06 mm on each wall: fins thicker by that raise the thermal resistance at 12 Pa by 4.3 % and lower the air speed by 21 %; the computed speed of the optimised sink is 15 to 25 % above the published one",
+  "constant properties (properties that follow the temperature: +3.1 and +4.8 % at a given pressure drop), a parabolic inlet profile (flat: +2.9 and +7.9 %), laminar flow up to a duct Reynolds number of 4 000, a uniform heat flux in place of the thermoelectric generator, symmetry planes in place of the duct side walls, smooth walls",
+  "the wake of the pin array swings on the whole strip and a steady run does not settle; no time-accurate run with averaged heat transfer yet",
+  "a [[monitor]] cannot read a boundary of a solid region or a region interface (MON003): the sink temperature is read from flow.json after the run",
+]
 
 [[feature]]
 id = "cht.contact-thin-wall"
