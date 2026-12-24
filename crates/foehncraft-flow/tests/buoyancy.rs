@@ -295,3 +295,71 @@ fn a_density_curve_is_refused_where_it_does_not_fit() {
         assert_eq!(code, "BUO003", "{msg}");
     }
 }
+
+/// A flow that buoyancy drives, sixteen steps against eight and eight from
+/// the restart file: the same bits. (The body force of the loaded
+/// temperature must be there before the first momentum solve; a run
+/// continued with that of the start temperature kicks the flow.)
+#[cfg(feature = "hdf5")] // restart files are HDF5
+#[test]
+fn buoyant_restart_continues_bit_identically() {
+    use foehncraft_flow::restart;
+    let case = |extra: &str| {
+        parse(&format!(
+            r#"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.1, 0.1, 0.01]
+cells = [12, 12, 1]
+[fluid]
+viscosity = 1.8e-5
+temperature = 300.0
+[energy]
+initial = 300.0
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[buoyancy]
+model = "boussinesq"
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = 310.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 290.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[output]
+vtkhdf = false
+wall_csv = false
+[time]
+scheme = "bdf2"
+time_step = 0.05
+steps = 16
+{extra}
+"#
+        ))
+    };
+    let (da, db) = (out("buoyant_full"), out("buoyant_cont"));
+    let first = case("[run]\nrestart_at = [8]");
+    run(&first, "full", &da, |_| {}).unwrap();
+    let from = da.join("restart_000008.h5");
+    let second = case(&format!("[run]\nrestart = '{}'", from.display()));
+    run(&second, "cont", &db, |_| {}).unwrap();
+    let a = restart::read(&da.join("restart.h5")).unwrap();
+    let b = restart::read(&db.join("restart.h5")).unwrap();
+    assert!(a.state.u.y.iter().any(|v| v.abs() > 1e-3));
+    assert!(a.state.u == b.state.u, "the continued velocity differs");
+    assert_eq!(a.state.p, b.state.p);
+    assert_eq!(a.state.scalars, b.state.scalars);
+    let _ = std::fs::remove_dir_all(&da);
+    let _ = std::fs::remove_dir_all(&db);
+}

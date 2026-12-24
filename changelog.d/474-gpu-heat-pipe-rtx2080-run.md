@@ -1,1 +1,0 @@
-- **The heat pipe host loops on an RTX 2080 (same card before and after)**: the laptop heat pipe takes 2112 to 1633 ns per cell and iteration to convergence, the whole run 133 to 95 s with the same 405 iterations and thermal resistance; over 60 iterations 2509 to 2015 ns with files bit for bit the same. All 18 steps pass. The target of 1300 ns is not met. Gallery 464.

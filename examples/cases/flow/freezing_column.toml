@@ -96,6 +96,7 @@ type = "symmetry"
 
 [solver]
 algorithm = "piso"
+corrector = "simplec"                # no flow beside the ice; the surface moves with it
 outer_iterations = 5
 outer_tolerance = 1.0e-6
 log_every = 50

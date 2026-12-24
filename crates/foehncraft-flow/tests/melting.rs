@@ -1,5 +1,6 @@
-//! Melting and solidification, stages C1, C2 and C4 (step 41): latent heat on
-//! the fixed mesh, the melt that flows and the sharp front, docs/requirements/step41-melting-solidification.md.
+//! Melting and solidification, stages C1 to C4 (step 41): latent heat on the
+//! fixed mesh, the melt that flows, the density change with a free surface and
+//! the sharp front, docs/requirements/step41-melting-solidification.md.
 
 use foehncraft_flow::case::{FlowCase, FlowReport, run};
 use foehncraft_flow::diag;
@@ -582,6 +583,135 @@ fn a_restart_continues_the_front_bit_identically() {
                 .energy
         };
         assert_eq!(k(&r), k(&s), "{name}");
+    }
+}
+
+/// The last value of a column of a CSV file of the run.
+fn last(dir: &Path, file: &str, column: &str) -> f64 {
+    let t = std::fs::read_to_string(dir.join(file)).unwrap();
+    let mut lines = t.lines().filter(|l| !l.starts_with('#'));
+    let k = lines
+        .next()
+        .unwrap()
+        .split(',')
+        .position(|c| c == column)
+        .unwrap();
+    let row = lines.next_back().unwrap();
+    row.split(',').nth(k).unwrap().parse().unwrap()
+}
+
+/// Water that freezes from its bottom below air, with ice lighter than
+/// water: the ice of Neumann's solution, and the surface rises by the
+/// volume that the ice takes in excess of its water.
+#[test]
+fn a_freezing_column_lifts_its_surface() {
+    let base = text("freezing_column.toml");
+    let mut error = Vec::new();
+    for (cells, dt, steps) in [(50, 4.0, 218), (100, 2.0, 435)] {
+        let t = with(&base, "[1, 200, 1]", &format!("[1, {cells}, 1]"));
+        let t = with(&t, "time_step = 1.0", &format!("time_step = {dt:.1}"));
+        let t = with(&t, "steps = 870", &format!("steps = {steps}"));
+        let dir = out(&format!("column_{cells}"));
+        let r = run(&parse(&t), "column", &dir, |_| {}).unwrap();
+        // the exact front s = 2 λ √(a t) of the case
+        let time = last(&dir, "melting.csv", "time");
+        let s = 2.0 * 0.165_540_274_891_017_39 * (2.2 / (917.0 * 2100.0) * time).sqrt();
+        let area = 1e-6;
+        let ice = last(&dir, "melting.csv", "fluid_solid_volume") / area;
+        let water = last(&dir, "melting.csv", "fluid_liquid_volume") / area;
+        let top = last(&dir, "vof.csv", "volume") / area;
+        error.push([l2(&r), (ice - s).abs()]);
+        assert!((ice - s).abs() < 0.01 * s, "ice {ice} exact {s}");
+        // the surface stands over the ice and the water, and the mass is
+        // that of the start: 78 mm of water and 2 mm of ice
+        assert!((top - ice - water).abs() < 2e-5, "{top} {ice} {water}");
+        let start = last_start(&dir);
+        let mass = 917.0 * ice + 1000.0 * water;
+        assert!((mass / start - 1.0).abs() < 1e-3, "{mass} {start}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    eprintln!("{error:?}");
+    assert!(error[1][0] < 0.04, "{error:?}");
+    assert!(error[1][0] < 0.6 * error[0][0], "{error:?}");
+}
+
+/// The mass per area (kg/m²) after the first step of `melting.csv`.
+fn last_start(dir: &Path) -> f64 {
+    let t = std::fs::read_to_string(dir.join("melting.csv")).unwrap();
+    let mut lines = t.lines().filter(|l| !l.starts_with('#'));
+    let names: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let row: Vec<f64> = lines
+        .next()
+        .unwrap()
+        .split(',')
+        .map(|v| v.parse().unwrap())
+        .collect();
+    let at = |n: &str| row[names.iter().position(|c| *c == n).unwrap()] / 1e-6;
+    917.0 * at("fluid_solid_volume") + 1000.0 * at("fluid_liquid_volume")
+}
+
+/// Ice as heavy as water: nothing moves, and the surface stays.
+#[test]
+fn ice_of_the_density_of_water_moves_nothing() {
+    let t = with(
+        &text("freezing_column.toml"),
+        "density = 917.0",
+        "density = 1000.0",
+    );
+    let t = with(&t, "[1, 200, 1]", "[1, 50, 1]");
+    let t = with(&t, "steps = 870", "steps = 40");
+    let dir = out("same_density");
+    let r = run(&parse(&t), "same_density", &dir, |_| {}).unwrap();
+    let top = last(&dir, "vof.csv", "volume") / 1e-6;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!((top - 0.08).abs() < 1e-12, "{top}");
+    let k = &r.solves[0].balance.as_ref().unwrap().last.kinetic_energy;
+    assert!(k.energy < 1e-20, "{}", k.energy);
+}
+
+/// Ten steps of the column against five and five from the restart file:
+/// the volume that freezing still owes the surface is in the file.
+#[cfg(feature = "hdf5")] // restart files are HDF5
+#[test]
+fn a_restart_continues_the_rising_surface_bit_identically() {
+    use foehncraft_flow::restart;
+    let t = with(&text("freezing_column.toml"), "[1, 200, 1]", "[1, 50, 1]");
+    let t = with(&t, "steps = 870", "steps = 10");
+    let (a, b) = (out("column_whole"), out("column_second"));
+    let mut whole = parse(&t);
+    whole.run.restart_at = vec![5];
+    run(&whole, "column", &a, |_| {}).unwrap();
+    let mut second = parse(&t);
+    second.run.restart = Some(a.join("restart_000005.h5"));
+    run(&second, "column", &b, |_| {}).unwrap();
+    let [x, y] = [&a, &b].map(|d| restart::read(&d.join("restart.h5")).unwrap());
+    assert!(x.state.u.y.iter().any(|v| *v != 0.0));
+    assert!(x.state.u == y.state.u, "the velocity differs");
+    assert_eq!(x.state.scalars, y.state.scalars);
+    let volume = |d: &Path| last(d, "vof.csv", "volume");
+    assert_eq!(volume(&a), volume(&b));
+    for d in [a, b] {
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+/// What the free surface does not have yet.
+#[test]
+fn a_freezing_phase_refuses_what_it_does_not_have() {
+    let base = text("freezing_column.toml");
+    let code = |t: &str| {
+        let e = FlowCase::from_toml(t, &cases()).err().unwrap();
+        diag::of_error(&e).code.to_string()
+    };
+    for (a, b, want) in [
+        ("density = 917.0", "density = 300.0", "MEL001"),
+        (
+            "[solver]\n",
+            "[energy.melting]\nfront = \"sharp\"\n\n[solver]\n",
+            "MEL002",
+        ),
+    ] {
+        assert_eq!(code(&with(&base, a, b)), want, "{a} -> {b}");
     }
 }
 

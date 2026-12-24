@@ -196,7 +196,7 @@ def gear(out, run):
     d = table(run)
     turns = np.where(d["time"] < 0.03, d["time"] ** 2 / 0.06, d["time"] - 0.015) / 0.06
     a.plot(turns, -d["gear_tz"], color="#1f6fd0", lw=1, label="particles")
-    a.axhline(0.28, color="k", lw=1, label="fit of measured torques, Changenet & Velex 2007")
+    a.axhline(0.41, color="k", lw=1, label="fit of measured torques, Changenet & Velex 2007")
     a.set(xlabel="turns", ylabel="torque on the gear (N m)", ylim=(0, 0.7), xlim=(0, None))
     a.grid(alpha=0.3)
     a.legend()
