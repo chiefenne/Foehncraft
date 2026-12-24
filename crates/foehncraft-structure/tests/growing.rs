@@ -1,5 +1,7 @@
 //! Residual stress of a solidifying part (step 41, R1).
 
+#![allow(clippy::needless_range_loop)]
+
 use foehncraft_structure::growing::{Law, LinearSolver, March, Point, Settings, Table, update};
 use foehncraft_structure::model::{DOFS, Model};
 use foehncraft_structure::solid::{Kind, SolidProps, von_mises};
@@ -300,7 +302,7 @@ fn cooling(name: &str, t: &[f64]) -> std::path::PathBuf {
             name: "temperature",
             values: &values,
         };
-        vtkhdf::write(&dir.join(&file), &mesh, &[field]).unwrap();
+        vtkhdf::write(dir.join(&file), &mesh, &[field]).unwrap();
         entries.push(format!(
             r#"{{"step": {}, "time": {}, "files": {{"fields": "{file}"}}}}"#,
             i + 1,
