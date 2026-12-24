@@ -2511,6 +2511,14 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   repeats. Limits kept from earlier repeats then exclude the solution and
   the step runs into the limit of 50 solves. A secant that forgets limits
   which its neighbours have overtaken needs 5 to 12 solves.
+- **The SIMPLEC corrector overshoots beside held solid.** It takes the
+  velocity correction of the neighbours for that of the cell, D = V/(a_P −
+  Σ|a_N|), but a neighbour that the drag holds does not move. In a flow
+  that recirculates beside its solid the error grows from step to step (the
+  octadecane case blew up after 70 steps, water in a mould in the first).
+  Where something melts, `corrector = "auto"` is therefore Issa's form with
+  outer iterations too. The parallel flow of a narrow gap has no such
+  correction and may take `simplec`.
 - **Limit the drag of the solid.** A drag that is more than about 10⁶ times
   the other coefficients makes the coarse levels of the pressure multigrid
   lose their positive definiteness, and the pressure solve stops with
