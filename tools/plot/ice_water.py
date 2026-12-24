@@ -137,7 +137,19 @@ def front(out, run):
     plt.close(fig)
 
 
-def graetz(xi, n=120, m=300):
+def tridiagonal(low, middle, up, right):
+    """The solution of a system of one lower and one upper diagonal."""
+    a, b = up / middle, right / middle
+    for k in range(1, len(b)):
+        pivot = middle[k] - low[k] * a[k - 1]
+        a[k] = up[k] / pivot
+        b[k] = (right[k] - low[k] * b[k - 1]) / pivot
+    for k in range(len(b) - 2, -1, -1):
+        b[k] -= a[k] * b[k + 1]
+    return b
+
+
+def graetz(xi, n=300, m=400):
     """The slope of the temperature at the wall (over T_in − T_wall and the
     radius) of a laminar pipe flow at ξ = π α x/Q: finite volumes over the
     radius, implicit in ξ."""
@@ -150,7 +162,7 @@ def graetz(xi, n=120, m=300):
         low, up = -d * r[:-1] * n * n / e, -d * r[1:] * n * n / e
         middle = u - low - up
         middle[-1] = u[-1] - low[-1] + 2.0 * d * n * n / e[-1]
-        theta = np.linalg.solve(np.diag(middle) + np.diag(up[:-1], 1) + np.diag(low[1:], -1), u * theta)
+        theta = tridiagonal(low, middle, up, u * theta)
         slope.append(2.0 * theta[-1] * n)
     return np.interp(xi, at[1:], slope)
 

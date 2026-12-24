@@ -695,6 +695,32 @@ fn a_restart_continues_the_rising_surface_bit_identically() {
     }
 }
 
+/// Water through a cold pipe: the heat that a laminar flow gives to the
+/// wall per length does not depend on the radius that the ice leaves
+/// (Graetz), so the steady ice follows from ln(R₀/R) =
+/// k_s (T_m − T_w)/(k_l (T_in − T_m) G(ξ)) (Zerkle & Sunderland 1968). The
+/// mean of (R/R₀)² over the pipe is 0.4837. The jump of the wall temperature
+/// at the inlet must not drive a cell out of its bounds.
+#[cfg(feature = "hdf5")] // restart files are HDF5
+#[test]
+fn ice_in_a_pipe_rests_where_graetz_says() {
+    let t = with(
+        &text("freezing_pipe.toml"),
+        "cells = [100, 40, 1]",
+        "cells = [40, 20, 1]",
+    );
+    let dir = out("freezing_pipe");
+    run(&parse(&t), "freezing_pipe", &dir, |_| {}).unwrap();
+    let left = last(&dir, "melting.csv", "fluid_liquid_fraction");
+    let r = foehncraft_flow::restart::read(&dir.join("restart.h5")).unwrap();
+    let (f, _) = r.cht.unwrap().liquid.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let (low, high) = (f.iter()).fold((1.0f64, 0.0f64), |(a, b), &x| (a.min(x), b.max(x)));
+    assert!(low > -0.05 && high < 1.0 + 1e-9, "f from {low} to {high}");
+    println!("open {left}");
+    assert!((left / 0.4837 - 1.0).abs() < 0.03, "{left}");
+}
+
 /// What the free surface does not have yet.
 #[test]
 fn a_freezing_phase_refuses_what_it_does_not_have() {
