@@ -1,23 +1,29 @@
-# A spur gear churns in an oil bath (3D, step 40, stage S4).
+# A spur gear churns in an oil bath (3D, step 40, stages S4 and S6).
 #
 #   foehn call sph.run --input examples/cases/tools/sph_gear_in_oil.json
 #
-# Gear: module 3 mm, 53 teeth, 24 mm wide (spur_gear_m3_z53.stl, from
-# tools/mesh/spur_gear_stl.py, in mm), 1000 rpm, a third of its height in the
-# oil. Oil of 45 mm2/s. The boundary layer on the ends of the gear is about
-# 1 mm, thinner than the particles there: the wall function gives its stress.
+# The rig of Changenet & Velex (2008): a housing of 380 x 260 x 100 mm and
+# their gear 3 (module 3 mm, 53 teeth, 24 mm wide; spur_gear_m3_z53.stl, from
+# tools/mesh/spur_gear_stl.py, in mm) at 1000 rpm, in the oil up to half its
+# pitch radius: the oil stands 39.75 mm above the lowest point of the pitch
+# circle. Oil of 45 mm2/s. The paper gives the clearances as more than 27 mm
+# only: here the gear stands in the middle of the housing.
 #
-# Particles of 2 mm at the gear, 4 mm elsewhere.
+# Particles of 2 mm at the gear, 4 mm far from it: two to three of them lie
+# between two teeth, which is too few for the torque. The check
+# tools/check/sph_gear.py runs the case with 1 mm and 0.5 mm on a GPU, at
+# 1000 and 3000 rpm, and compares the torque with the measured one.
 
 case_format = "sph-0.1"
 
 [sph]
 dimension = 3
 spacing = 0.004
+growth = 0.1                # the spacing grows by 0.1 m per metre from the gear (the default)
 walls = "wall-function"
 turbulence = "sigma"
 gravity = [0.0, -9.81, 0.0]
-max_speed = 13.0            # one and a half times the speed of the tips
+max_speed = 12.9591         # one and a half times the speed of the tips
 
 [fluid]
 density = 885.0
@@ -26,15 +32,15 @@ tension = 9.0e4             # the pressure of the air: at more it cavitates (Pa)
 
 [[fill]]
 shape = "box"
-lower = [-0.124, -0.104, -0.04]
-upper = [0.124, -0.024, 0.04]
+lower = [-0.19, -0.13, -0.05]
+upper = [0.19, -0.03975, 0.05]
 
 [[wall]]
 name = "housing"
 shape = "box"
 solid = "outside"
-lower = [-0.124, -0.104, -0.04]
-upper = [0.124, 0.104, 0.04]
+lower = [-0.19, -0.13, -0.05]
+upper = [0.19, 0.13, 0.05]
 
 [[wall]]
 name = "gear"
@@ -47,7 +53,7 @@ ramp = 0.03                 # half a turn; at once it would tear the oil
 [[refine]]
 wall = "gear"
 spacing = 0.002
-distance = 0.001
+distance = 0.003            # this size up to 3 mm from the gear
 
 [time]
 end = 0.135                 # two turns after the start

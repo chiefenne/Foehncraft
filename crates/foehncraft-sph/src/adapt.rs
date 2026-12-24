@@ -174,6 +174,11 @@ impl Field {
 
     /// The wanted spacing at a point and a time.
     pub(crate) fn at(&self, x: [f64; 3], motions: &[Motion], time: f64) -> f64 {
+        self.within(x, motions, time, 0.0)
+    }
+
+    /// The smallest wanted spacing up to `reach` from a point.
+    pub(crate) fn within(&self, x: [f64; 3], motions: &[Motion], time: f64, reach: f64) -> f64 {
         let mut s = self.coarse;
         for z in &self.zones {
             let x = z.wall.map_or(x, |w| motions[w].at_rest(x, time));
@@ -181,7 +186,7 @@ impl Field {
                 Some(t) => t.at(x),
                 None => z.shape.distance(x),
             };
-            let d = z.sign * to - z.distance;
+            let d = z.sign * to - z.distance - reach;
             s = s.min(z.spacing + self.growth * d.max(0.0));
         }
         s
