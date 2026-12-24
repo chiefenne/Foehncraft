@@ -6,8 +6,8 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 |---|---|
 | 508 | [Let a material melt or freeze](#latent-heat) |
 | 510 | [Melt that flows past its solid](#melting-flow) |
-| @@C3@@ | [Freezing that lifts the surface](#melting-surface) |
-| @@C4@@ | [A sharper front for water and other pure substances](#melting-sharp-front) |
+| 514 | [Freezing that lifts the surface](#melting-surface) |
+| 512 | [A sharper front for water and other pure substances](#melting-sharp-front) |
 | 512 | [A sharper front for water and other pure substances](#melting-sharp-front) |
 
 ---
@@ -180,7 +180,7 @@ too. Steps of 0.5 s hold.
 ---
 
 <a id="melting-surface"></a>
-## @@C3@@. Freezing that lifts the surface
+## 514. Freezing that lifts the surface
 
 **The melting goes to the phase.** With `[vof]` the phase that freezes has
 the table, and its solid has a density:

@@ -6,8 +6,8 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 |---|---|---|---|
 | 508 | [A freezing front with an exact solution, and wax melting between fins](#latent-heat) | C1 | `[materials.<name>.melting]`, `[energy.melting]`, `melting.csv` |
 | 510 | [Octadecane that melts beside a warm wall, and water past growing ice](#melting-flow) | C2 | the melt flows; `drag`, `dendrite_spacing` |
-| @@C3@@ | [Ice that needs more room than its water](#melting-surface) | C3 | `[[vof.phase]] melting`, `solid.density` |
-| @@C4@@ | [A sharp front inside the cell, against the enthalpy method](#melting-sharp-front) | C4 | `[energy.melting] front = "sharp"` |
+| 514 | [Ice that needs more room than its water](#melting-surface) | C3 | `[[vof.phase]] melting`, `solid.density` |
+| 512 | [A sharp front inside the cell, against the enthalpy method](#melting-sharp-front) | C4 | `[energy.melting] front = "sharp"` |
 | 512 | [A sharp front inside the cell, against the enthalpy method](#melting-sharp-front) | C4 | `[energy.melting] front = "sharp"` |
 
 ---
@@ -190,7 +190,7 @@ done
 ---
 
 <a id="melting-surface"></a>
-## @@C3@@. Ice that needs more room than its water
+## 514. Ice that needs more room than its water
 
 @@CUPIMG@@
 
@@ -209,7 +209,18 @@ the growing ice, which adds a convection to Neumann's problem; it keeps its
 similarity solution with another root λ = 0.16554 (Carslaw & Jaeger 1959,
 section 11.2). After 15 minutes:
 
-@@COLTABLE@@
+| Cells | Ice (mm) | Rise of the surface (mm) | L2 error of T (K) |
+|---|---|---|---|
+| 50 | 10.549 | 0.709 | 0.076 |
+| 100 | 10.608 | 0.713 | 0.018 |
+| 200 | 10.616 | 0.714 | 0.024 |
+| 400 | 10.623 | 0.715 | 0.006 |
+| exact | 10.616 | 0.720 | |
+
+The run starts with 2.000 mm of ice, whole cells, where the exact front
+stands at 1.938 mm: 0.005 mm of the difference in the rise. The rest is the
+volume of the last steps, which the surface gets one step later. The mass of
+water and ice stays that of the start within 1.3·10⁻⁵.
 
 ```
 cargo build --release -p foehncraft-cli

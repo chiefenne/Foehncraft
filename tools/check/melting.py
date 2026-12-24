@@ -5,9 +5,10 @@ machine: the exact fronts, the heat balance and the restart.
 
 It builds foehn, runs the tests of the feature, runs the freezing front of
 Neumann's problem, the wax between fins and water that flows past growing
-ice (the first and the last also with the sharp front), stops them and the octadecane case and continues them
-(the same files as without a stop), and draws the pictures of the gallery
-entry. One line per step: PASS or FAIL and the numbers that matter. The
+ice (the first and the last also with the sharp front), and the column whose
+ice lifts the water. It stops them, the octadecane case and the ice in a
+mould and continues them (the same files as without a stop), and draws the
+pictures of the gallery entry. One line per step: PASS or FAIL and the numbers that matter. The
 whole output of a step is kept in target/melting-check/NN-step.log, the
 results below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
@@ -92,6 +93,25 @@ def past_ice(folder, band):
     return judge
 
 
+def risen(folder):
+    """The ice against the exact front within 0.1 %, the mass of water and
+    ice against that of the first step within 1e-3 as in the tests."""
+
+    def judge(status, out, err):
+        if status != 0:
+            return False, frame.last_line(out + err)
+        table = rows(Path(folder) / "melting.csv")
+        ice, water = (1e9 * float(table[-1][f"fluid_{k}_volume"]) for k in ("solid", "liquid"))
+        exact = 2e3 * 0.16554027489101739 * math.sqrt(2.2 / (917.0 * 2100.0) * float(table[-1]["time"]))
+        first = 1e9 * (0.917 * float(table[0]["fluid_solid_volume"]) + float(table[0]["fluid_liquid_volume"]))
+        surface = 1e9 * float(rows(Path(folder) / "vof.csv")[-1]["volume"])
+        mass = (0.917 * ice + water) / first - 1.0
+        ok = abs(ice / exact - 1.0) < 1e-3 and abs(mass) < 1e-3 and abs(surface - ice - water) < 0.02
+        return ok, f"ice {ice:.3f} mm, exact {exact:.3f} mm; surface at {surface:.3f} mm; mass within {abs(mass):.1e}"
+
+    return judge
+
+
 def same(status, out, err):
     return status == 0, frame.last_line(out + err)
 
@@ -124,7 +144,7 @@ def main():
         step(
             "melting tests",
             ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--test", "flow2", "--", "melting::"],
-            frame.tests(12),
+            frame.tests(16),
         )
         ice, wax = work / "neumann", work / "wax_fins"
         step(
@@ -158,6 +178,12 @@ def main():
             past_ice(work / "channel_sharp", 0.01),
             fresh=["channel_sharp"],
         )
+        step(
+            "freezing column that lifts its surface",
+            [foehn, "flow", f"{CASES}freezing_column.toml", "--out", str(work / "column")],
+            risen(work / "column"),
+            fresh=["column"],
+        )
         for name, case, at, changes in (
             ("restart, freezing front", "freezing_front_neumann", 30, ["time.end_time=300.0"]),
             ("restart, wax between fins", "wax_fins_melting", 5, ["time.end_time=50.0"]),
@@ -166,6 +192,8 @@ def main():
              ["time.end_time=20.0", "mesh.generate.cells=[25, 40, 1]"]),
             ("restart, sharp front past ice", "freezing_channel", 10,
              ["time.end_time=40.0", "energy.melting.front=sharp"]),
+            ("restart, freezing column", "freezing_column", 20, ["time.steps=40"]),
+            ("restart, ice in a mould", "ice_cup", 50, ["time.end_time=0.4"]),
         ):
             step(
                 name,

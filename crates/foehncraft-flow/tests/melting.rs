@@ -608,7 +608,7 @@ fn a_freezing_column_lifts_its_surface() {
     let base = text("freezing_column.toml");
     let mut error = Vec::new();
     for (cells, dt, steps) in [(50, 4.0, 218), (100, 2.0, 435)] {
-        let t = with(&base, "[200, 1, 1]", &format!("[{cells}, 1, 1]"));
+        let t = with(&base, "[1, 200, 1]", &format!("[1, {cells}, 1]"));
         let t = with(&t, "time_step = 1.0", &format!("time_step = {dt:.1}"));
         let t = with(&t, "steps = 870", &format!("steps = {steps}"));
         let dir = out(&format!("column_{cells}"));
@@ -658,7 +658,7 @@ fn ice_of_the_density_of_water_moves_nothing() {
         "density = 917.0",
         "density = 1000.0",
     );
-    let t = with(&t, "[200, 1, 1]", "[50, 1, 1]");
+    let t = with(&t, "[1, 200, 1]", "[1, 50, 1]");
     let t = with(&t, "steps = 870", "steps = 40");
     let dir = out("same_density");
     let r = run(&parse(&t), "same_density", &dir, |_| {}).unwrap();
@@ -675,7 +675,7 @@ fn ice_of_the_density_of_water_moves_nothing() {
 #[test]
 fn a_restart_continues_the_rising_surface_bit_identically() {
     use foehncraft_flow::restart;
-    let t = with(&text("freezing_column.toml"), "[200, 1, 1]", "[50, 1, 1]");
+    let t = with(&text("freezing_column.toml"), "[1, 200, 1]", "[1, 50, 1]");
     let t = with(&t, "steps = 870", "steps = 10");
     let (a, b) = (out("column_whole"), out("column_second"));
     let mut whole = parse(&t);
