@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**266 features: 51 verified, 214 partial, 1 unverified.**
+**267 features: 51 verified, 215 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -276,6 +276,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)](#multiphase-wall-boiling) | partial |
 | Multiphase | [Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)](#fog-qmom) | partial |
 | Multiphase | [Fog on condensation nuclei: kappa-Koehler and Fletcher activation, liquid carried once (C5, C6)](#fog-nuclei) | partial |
+| Multiphase | [Fog droplets that merge, settle and deposit on the walls (C8, D513)](#fog-drift) | partial |
 | Multiphase | [Fog in turbulent mixing: nucleation and activation over a presumed beta-PDF of the mixture fraction (C7, D488)](#fog-turbulence) | partial |
 | Multiphase | [Fog optics and the fog in the thermal radiation: Lorenz-Mie table of water, visibility, droplets that absorb and scatter (C9, D497)](#fog-optics) | partial |
 | Multiphase | [Compressible fog and wet steam: the fog in the all-speed form, droplet-temperature growth, Kantrowitz's non-isothermal rate (C10, D499)](#fog-compressible) | partial |
@@ -5222,8 +5223,45 @@ Gaps:
 
 - no measured fog on nuclei (droplet numbers, sizes, visibility of a plume) compared yet
 - without [fog.turbulence] activation and nucleation see the cell-mean saturation; with it the PDF of the mixture fraction (fog.turbulence, C7)
-- mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets; no coagulation or deposition (C8)
+- mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets
 - the moments keep the soft sink of 390d (f/dt), so an evaporating fog leaves a small remnant per step; an exact sink re-nucleated the quench duct (EQMOM or a positivity-preserving transport of the moments would cure both)
+
+<a id="fog-drift"></a>
+
+### Fog droplets that merge, settle and deposit on the walls (C8, D513)
+
+**partial** (a model without reference data; gaps written) · id `fog.drift` · switch `[fog.coagulation] brownian, turbulent, gravitational, factor; [fog.drift] settling, deposition; fog.initial, fog.boundary` · decisions D513
+
+- exact: [`a_constant_kernel_follows_smoluchowski`](../../crates/foehncraft-kernels/src/coagulation.rs): a constant kernel gives N = N0/(1 + beta N0 t/2) within 2e-3 with 2 and 3 nodes; the liquid is kept bit for bit
+- exact: [`a_shear_kernel_closes_in_the_moments`](../../crates/foehncraft-kernels/src/coagulation.rs): the number rate of the Saffman-Turner kernel is the closed form in the moments to 1e-6
+- exact: [`brownian_rates_have_both_limits`](../../crates/foehncraft-kernels/src/coagulation.rs): Fuchs' kernel meets the continuum limit (2e-3) and the free-molecular one (1e-3) and has its maximum between them
+- exact: [`brownian_coagulation_reaches_the_self_preserving_decay`](../../crates/foehncraft-kernels/src/coagulation.rs): Brownian merging reaches the self-preserving decay constant 2.147 (Friedlander and Wang 1966) within 1 %
+- exact: [`droplets_fall_at_the_measured_speeds`](../../crates/foehncraft-kernels/src/coagulation.rs): a drop of 0.1 mm falls within 10 % of the measured 0.27 m/s (Gunn and Kinzer 1949), droplets of 5 um at Stokes with slip
+- exact: [`the_larger_droplet_sweeps_the_smaller_with_its_efficiency`](../../crates/foehncraft-kernels/src/coagulation.rs): the gravitational kernel is pi (r_i + r_j)^2 |dV| E with Long's efficiency, none for equal droplets
+- exact: [`deposition_velocities_of_wood`](../../crates/foehncraft-kernels/src/coagulation.rs): the three regimes of Wood's deposition velocity
+- exact: [`the_core_of_the_pipe_is_taken_off_the_deposition`](../../crates/foehncraft-kernels/src/coagulation.rs): the deposition velocity moved from the mean of the pipe to the wall cell: unchanged for small rates, never above the friction velocity
+- exact: [`gravity_and_turbulence_share_the_wall_layer`](../../crates/foehncraft-kernels/src/coagulation.rs): floor less ceiling is the fall itself to 1e-6, a vertical wall the turbulent rate, no turbulence the fall alone
+- exact: [`a_settling_fog_reaches_the_floor_at_its_fall_speed_bdf1`](../../crates/foehncraft-flow/tests/fog.rs): still air: the floor takes the fog at rho Y_l V A with the terminal velocity, the other walls none, the books of mass and enthalpy close
+- exact: [`a_settling_fog_reaches_the_floor_at_its_fall_speed_bdf2`](../../crates/foehncraft-flow/tests/fog.rs): the same with BDF2 for the liquid
+- consistency: [`a_merging_fog_loses_droplets_and_keeps_its_liquid`](../../crates/foehncraft-flow/tests/fog.rs): a closed box: the number falls, the liquid stays
+- contract (diagnostics): [`the_reader_checks_the_drift_the_merging_and_the_given_sizes`](../../crates/foehncraft-flow/tests/fog.rs): broken [fog.drift], [fog.coagulation], fog.initial and fog.boundary tables are refused (FOG001)
+- exact: [`the_moments_follow_the_liquid_with_their_number_and_shape`](../../crates/foehncraft-flow/src/fog.rs): the moments tied to the liquid keep the number bit for bit and the relative widths of the size distribution to 1e-12
+- consistency: [`a_burst_of_nucleation_meets_the_droplets_followed_one_by_one`](../../crates/foehncraft-flow/src/fog.rs): a burst of nucleation in a closed cell at three mixtures, 1 ms in 1, 5 and 50 flow steps, against an independent integration that follows every cohort of droplets along the radius: number within 0.7 to 1.5, mean radius within 15 %, liquid within 2 %, temperature within 0.1 K
+- exact: [`newborns_grow_from_the_moment_of_their_birth`](../../crates/foehncraft-flow/src/fog.rs): the moments of droplets born at a constant rate and growing at a constant speed meet their integrals to 1e-12
+- exact: [`droplets_move_along_the_radius_and_vanish`](../../crates/foehncraft-flow/src/fog.rs): quadrature nodes move by their growth, an evaporated node leaves with its droplets, the volume change to 1e-9
+- exact: [`fog_settling_box`](../../examples/cases/flow/fog_settling_box.toml): the floor takes rho Y_l V A per second within 1 %, the other walls nothing (passes in CI (set linux), not yet in the manual) ([results](../gallery/fog.md#fog-drift))
+- consistency: [`fog_merging_box`](../../examples/cases/flow/fog_merging_box.toml): the number of droplets over a fall by five times meets Smoluchowski's equation solved on 60 size classes within 1 % (passes in CI (set linux), not yet in the manual) ([results](../gallery/fog.md#fog-drift))
+- consistency: [`fog_deposition_pipe`](../../examples/cases/flow/fog_deposition_pipe.toml): deposition velocity in a turbulent pipe at Re 50 000 for radii of 0.4 to 4 um within 6 to 16 % of Wood's (1981) fit to the measurements, the law that is built in: the check is of the wall treatment (passes in CI (set linux), not yet in the manual) ([results](../gallery/fog.md#fog-drift))
+- consistency: [`fog_settling_chamber`](../../examples/cases/flow/fog_settling_chamber.toml): a coarse fog blown through a chamber: the floor takes most of it, the large droplets first, the books close (passes in CI (set long), not yet in the manual) ([results](../gallery/fog.md#fog-drift))
+
+Gaps:
+
+- the pipe compares with Wood's fit, not with the single measurements of Liu and Agarwal (1974); no measured settling chamber or merging fog compared yet
+- no inertial impaction in bends or on obstacles, no thermophoresis, smooth walls only, no settling through open boundaries
+- turbulent merging and deposition need a RANS model; a mesh that resolves the wall layer under-predicts the deposition (use wall functions)
+- the drift does not run in the all-speed form, on several ranks or on a deforming mesh; fog droplets do not merge with spray parcels
+- first-order upwind in space and time for the fall; the deposited totals restart at zero
+- two quadrature nodes do not follow the ripening of a dense fine fog (large droplets growing on small ones over milliseconds): the closed cell with 1e17 droplets per m3 keeps up to 6 times too many after 5 ms
 
 <a id="fog-turbulence"></a>
 
@@ -5264,7 +5302,7 @@ Gaps:
 - consistency: [`optics_of_a_monodisperse_fog`](../../crates/foehncraft-flow/src/fog.rs): a monodisperse fog of 1e8 droplets/m3 at 5 um: Sauter diameter exact, green Q_ext near 2, Planck-mean Q_abs, Q_sca and g in their bands, the geometric limits, the cloud scaled with the fog liquid, no fog no cloud
 - consistency: [`fog_droplets_absorb_and_scatter_thermal_radiation`](../../crates/foehncraft-flow/tests/fog.rs): a fog box beside a wall at 400 K: the droplets absorb and scatter, the fog takes net power from the radiation, the ledger closes; with radiation = false the gas is transparent
 - contract (diagnostics): [`the_reader_refuses_broken_fog_optics`](../../crates/foehncraft-flow/tests/fog.rs): broken [fog.optics] tables are refused (FOG001): a table with the geometric model, a missing table, a clear-air visibility of 0
-- consistency: [`fog_optics_duct`](../../examples/cases/flow/fog_optics_duct.toml): the quench duct under a ceiling at 200 C: the fog absorbs (kappa up to 1.8 1/m, visibility down to 17 cm) and shields the floor by 12 % against the transparent fog (passes in CI (set linux), not yet in the manual) ([results](../gallery/fog.md#fog-optics))
+- consistency: [`fog_optics_duct`](../../examples/cases/flow/fog_optics_duct.toml): the quench duct under a ceiling at 200 C: the fog absorbs (kappa up to 2.1 1/m, visibility down to 44 cm) and shields the floor by 22 % against the transparent fog (passes in CI (set linux), not yet in the manual) ([results](../gallery/fog.md#fog-optics))
 
 Gaps:
 
@@ -5286,13 +5324,13 @@ Gaps:
 - exact: [`kantrowitz_lowers_the_rate_of_steam_by_its_factor`](../../crates/foehncraft-kernels/src/nucleation.rs): the non-isothermal correction divides the classical rate by 1 + phi
 - consistency: [`supersaturated_steam_condenses_to_saturation_in_the_all_speed_form`](../../crates/foehncraft-flow/tests/fog.rs): a closed box of pure steam at 330 K and 0.52 bar (S about 3) in the all-speed form condenses back to the Kelvin equilibrium of its droplets; the first law of the last step closes to 1e-6
 - contract (diagnostics): [`the_all_speed_form_takes_the_fog_but_not_its_handover`](../../crates/foehncraft-flow/tests/fog.rs): the all-speed form runs [fog] and refuses fog.handover_radius with CMP001
-- reference-data: [`fog_steam_nozzle_barschdorff`](../../examples/cases/flow/fog_steam_nozzle_barschdorff.toml): steam at 783.9 mbar and 107.4 C in the ITSM/Barschdorff arc nozzle: first droplets on the axis at 43 mm behind the throat against 45 mm measured (Int. J. Turbomach. Propuls. Power 8 (2023) 40); d32 0.097 um against about 0.07 um, 1.5e16 droplets per m3 against about 1e17 (passes in CI (set long), not yet in the manual) ([results](../gallery/fog.md#fog-compressible))
+- reference-data: [`fog_steam_nozzle_barschdorff`](../../examples/cases/flow/fog_steam_nozzle_barschdorff.toml): steam at 783.9 mbar and 107.4 C in the ITSM/Barschdorff arc nozzle: first droplets on the axis at 40 mm behind the throat against 45 mm measured (Int. J. Turbomach. Propuls. Power 8 (2023) 40); d32 0.136 um against about 0.07 um, 5.8e15 droplets per m3 against about 1e17 (passes in CI (set long), not yet in the manual) ([results](../gallery/fog.md#fog-compressible))
 - consistency: [`fog_humid_air_nozzle`](../../examples/cases/flow/fog_humid_air_nozzle.toml): humid air at 297 K and 68 % in a slender plane nozzle during its start (2.25 ms): onset 11 mm behind the throat, up to 8 g/kg of liquid, a pressure rise of 0.06 p0 over the frozen run (passes in CI (set long), not yet in the manual) ([results](../gallery/fog.md#fog-compressible))
 
 Gaps:
 
 - steam is an ideal gas with constant species properties: fine below about 1 bar, not for turbine wet steam at 10 to 100 bar (no IAPWS-IF97 in the all-speed form yet)
-- the classical rate with Kantrowitz gives about 6 times fewer droplets than measured in the Barschdorff nozzle and 30 % larger ones; no tuning factor applied
+- the classical rate with Kantrowitz gives about 17 times fewer droplets than measured in the Barschdorff nozzle and twice as large ones; no tuning factor applied
 - no Moses-Stein nozzle yet: its measured pressures are not openly available
 - slip walls and 2D only; the nozzle runs start from rest with a back-pressure ramp (a supersonic nozzle from rest at its design back pressure blows up at the outlet corner)
 - sprays and the fog handover to parcels do not run in the all-speed form

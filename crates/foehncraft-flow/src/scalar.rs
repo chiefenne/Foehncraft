@@ -1130,6 +1130,9 @@ struct MixtureEnthalpy {
     /// The liquid the fog hands over to parcels (C3, D400): the liquid
     /// species and the mass source per cell (cell, kg/s, ≤ 0).
     fog: Option<(foehncraft_kernels::species::Species, Vec<(u32, f64)>)>,
+    /// The sensible enthalpy the drift of the fog's droplets brings each
+    /// cell (W; C8); empty: none.
+    fog_heat: Vec<f64>,
     /// Per transported species per interior face (stage AS8b, the low-Mach
     /// forms since stage AS8c), the increment Y_f − Y_U of the face value
     /// that its convection takes over the upwind value (the linear-upwind
@@ -1563,6 +1566,23 @@ pub struct FogSink {
     pub field: String,
     /// (cell, m) with m ≥ 0 (kg/s).
     pub rows: Vec<(u32, f64)>,
+    /// The liquid that deposits on the walls in the step (fog track C8,
+    /// D513): a sink like that of `rows`.
+    pub deposit: Vec<(u32, f64)>,
+    /// The drift of the droplets relative to the gas (C8): per field its
+    /// net flow into every cell (kg/s times the field), explicit; the
+    /// mass flows of the species sum to zero in a cell. The deposited
+    /// moments are in it, the deposited liquid is not.
+    pub drift: Vec<(String, Vec<f64>)>,
+    /// The sensible enthalpy the drift brings a cell (W); empty: none.
+    pub heat: Vec<f64>,
+}
+
+impl FogSink {
+    /// The liquid that leaves the gas: to parcels, then to the walls.
+    pub fn sinks(&self) -> impl Iterator<Item = &(u32, f64)> {
+        self.rows.iter().chain(&self.deposit)
+    }
 }
 
 /// The sources of an evaporating spray in the species equations (SP4,
@@ -2303,8 +2323,7 @@ impl Scalars {
         ) {
             (Some(fs), Some(e)) => Some((
                 fs.field.clone(),
-                fs.rows
-                    .iter()
+                fs.sinks()
                     .map(|&(c, m)| {
                         let c = c as usize;
                         (c, m, e.cell_rho(c) * e.volume[c])
@@ -2312,6 +2331,18 @@ impl Scalars {
                     .collect(),
             )),
             _ => None,
+        };
+        // the drift of the fog's droplets (C8): the cells it reaches and
+        // their ρ V
+        let drift_rows: Vec<(u32, f64)> = match (
+            self.fog_sink.as_ref().filter(|s| !s.drift.is_empty()),
+            self.fields.iter().find_map(|f| f.energy.as_deref()),
+        ) {
+            (Some(fs), Some(e)) => (0..self.nc)
+                .filter(|&c| fs.drift.iter().any(|(_, v)| v[c] != 0.0))
+                .map(|c| (c as u32, e.cell_rho(c) * e.volume[c]))
+                .collect(),
+            _ => Vec::new(),
         };
         // the mixture (SF1) is that of the fields at the start of the solve
         // and is renewed at its end, so that it depends on the solved fields
@@ -2623,6 +2654,12 @@ impl Scalars {
                 // the vapour and the dilution of an evaporating spray
                 // (SP4, SP5): S_u and S_p per unit ρ V, the slope implicit
                 let fog = fog_rows.as_ref().filter(|_| f.energy.is_none());
+                let drift = self
+                    .fog_sink
+                    .as_ref()
+                    .filter(|_| fog.is_some())
+                    .and_then(|s| s.drift.iter().find(|d| d.0 == f.name))
+                    .map(|d| &d.1);
                 let vs = self.volume_species.as_ref().filter(|_| f.energy.is_none());
                 let (su, sp) = match (
                     self.spray_species.as_ref().filter(|_| f.energy.is_none()),
@@ -2650,6 +2687,7 @@ impl Scalars {
                                     .flat_map(|(_, rows)| rows.iter().map(|r| r.0 as u32)),
                             )
                             .chain(vs.iter().flat_map(|vs| vs.rows.iter().map(|r| r.0)))
+                            .chain(drift.iter().flat_map(|_| drift_rows.iter().map(|r| r.0)))
                             .collect();
                         cells.sort_unstable();
                         cells.dedup();
@@ -2697,6 +2735,15 @@ impl Scalars {
                                         p[c] -= m / (rv * y[c].max(1e-12));
                                     }
                                     u[c] += m * y[c] / rv;
+                                }
+                            }
+                            // the droplets that drift between the cells
+                            // (C8)
+                            if let Some(v) = drift {
+                                for &(c, rv) in &drift_rows {
+                                    if let Ok(i) = slot(c as usize) {
+                                        u[i] += v[c as usize] / rv;
+                                    }
                                 }
                             }
                             // the mass the volume sources put in (BFB-4a):
@@ -3603,7 +3650,7 @@ impl Scalars {
                     .iter()
                     .position(|&i| self.fields[i].name == fs.field);
                 match k.and_then(|k| sp.res.data.get(k).copied()) {
-                    Some(d) => Some((d, fs.rows.iter().map(|&(c, m)| (c, -m)).collect())),
+                    Some(d) => Some((d, fs.sinks().map(|&(c, m)| (c, -m)).collect())),
                     None => return Ok(None),
                 }
             }
@@ -3647,6 +3694,10 @@ impl Scalars {
             formation: self.formation_cells(dev)?,
             spray,
             fog,
+            fog_heat: self
+                .fog_sink
+                .as_ref()
+                .map_or_else(Vec::new, |s| s.heat.clone()),
             dy: Vec::new(),
         }))
     }
@@ -5298,6 +5349,17 @@ impl Scalars {
     /// without a handover or when the energy equation is not in the
     /// mixture's h-form.
     pub(crate) fn energy_fog_total(&self, t: &[f64]) -> Option<f64> {
+        self.fog_enthalpy(t, |s| &s.rows)
+    }
+
+    /// As [`energy_fog_total`](Self::energy_fog_total) for the liquid that
+    /// deposits on the walls (C8, D513).
+    pub(crate) fn energy_fog_deposition(&self, t: &[f64]) -> Option<f64> {
+        self.fog_enthalpy(t, |s| &s.deposit)
+    }
+
+    /// Σ −m h_s,l(T) of the fog liquid that leaves by the rows `of`.
+    fn fog_enthalpy(&self, t: &[f64], of: fn(&FogSink) -> &[(u32, f64)]) -> Option<f64> {
         let fs = self.fog_sink.as_ref()?;
         let sp = self.species.as_deref()?;
         let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
@@ -5310,7 +5372,7 @@ impl Scalars {
             .position(|&i| self.fields[i].name == fs.field)?;
         let l = sp.res.data.get(k).copied()?;
         Some(
-            fs.rows
+            of(fs)
                 .iter()
                 .map(|&(c, m)| -m * species_sensible(&l, t[c as usize]))
                 .exact_sum(),
@@ -7386,6 +7448,13 @@ fn refresh_energy(
                     }
                 }
             }
+            // the enthalpy the droplets that drift between the cells carry,
+            // with the gas that flows back (C8): −∇·(Σ h_i J_i)
+            if let Some(mx) = &mix {
+                for (c, q) in corr.iter_mut().zip(&mx.fog_heat) {
+                    *c += q;
+                }
+            }
             // the standard heat of reaction in place of −Σ h_i(T) ω_i
             if let Some(fm) = mix.as_ref().and_then(|mx| mx.formation.as_ref()) {
                 for c in 0..nc.min(fm.len()).min(e.reaction_cell.len()) {
@@ -8284,6 +8353,11 @@ pub struct EnergyBalance {
     /// and their exchange.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub volume_sources: Option<f64>,
+    /// The enthalpy (W, ≤ 0 above the reference temperature) of the fog
+    /// liquid that left the gas in the last step: to the walls (`[fog.drift]`,
+    /// C8) and to the parcels of a spray (C3).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fog: Option<f64>,
     /// The figures of a dryer with moist porous matrices.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dryer: Option<DryerSummary>,
@@ -9015,6 +9089,16 @@ pub(crate) fn summaries_on(
             // their heat
             if let Some(x) = sc.energy_volume_total(&phi) {
                 bal.volume_sources = Some(x);
+                largest = largest.max(x.abs());
+                out -= x;
+            }
+            // the fog liquid the walls and the parcels took (C8, C3)
+            if let Some(x) = sc
+                .energy_fog_deposition(&phi)
+                .zip(sc.energy_fog_total(&phi))
+                .map(|(a, b)| a + b)
+            {
+                bal.fog = Some(x);
                 largest = largest.max(x.abs());
                 out -= x;
             }

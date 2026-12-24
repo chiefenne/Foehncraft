@@ -629,7 +629,15 @@ that shrinks below its critical size leaves the fog at the end of the step
 shrinks below the larger of the Köhler critical radius of the mean nucleus
 of its droplets, 1.05 times their mean core and 1 nm frees its nuclei
 again and gives its liquid back to the vapour (a growing node never
-leaves); `fog.csv` counts them in `removed_s`. The sinks of the nuclei
+leaves); `fog.csv` counts them in `removed_s`. Within
+the step (fog track C8) every quadrature node moves along the radius at
+its own growth rate, newborn droplets grow from the moment of their
+birth, and the answer of the gas (the vapour it loses and the latent heat
+it gains) is solved exactly within each sub-step; a sub-step goes at most
+a fifth of the way to saturation, a fiftieth while a burst of nucleation
+lasts. Against droplets followed one by one through a burst of 1 ms the
+number comes out within 40 %, the liquid within 2 % and the temperature
+within 0.1 K, in one step of the flow as in fifty. The sinks of the nuclei
 fields sit on the diagonal with the rate that takes exactly the change of
 the step (a₀ f/((1 + f) Δt) for the part f with the leading BDF
 coefficient a₀), so a population cannot be activated twice. The moments
@@ -656,6 +664,10 @@ burst); flow, energy and species keep BDF2.
 | `fog.optics` | optics of the droplets (Lorenz-Mie), their visibility and their part in `[radiation]` (C9, D497; [below](#fog-optics)) |
 | `fog.growth` | the growth law of the droplets (C10, [below](#fog-compressible)): `auto` (default: `droplet-temperature` in the all-speed form and in a pure vapour, `mason` otherwise), `mason` (the droplet temperature linearised, C1–C9) or `droplet-temperature` (solved per droplet: Young/Gyarmathy in a pure vapour, Stefan flow through a carrier gas) |
 | `fog.non_isothermal` | the non-isothermal correction of Kantrowitz (1951) of the nucleation rate, J/(1 + φ) (C10; unset: on in a pure vapour, off with a carrier gas) |
+| `fog.coagulation` | droplets that meet and merge (C8, D513; [below](#fog-drift)): `brownian`, `turbulent`, `gravitational` (each on by default), `factor` on the rate (default 1) |
+| `fog.drift` | droplets that fall and deposit on the walls (C8, D513; [below](#fog-drift)): `settling` (default: on with `[gravity]`), `deposition` (`"wood"`, the default with a RANS model, `"settling"` or `"none"`) |
+| `fog.initial` | the sizes of the fog liquid the gas holds at the start: `median_radius` (m) and `spread` (geometric standard deviation, default 1: one size), a log-normal; the number follows from the liquid `H2O(L)` of `[species] initial` |
+| `fog.boundary` | the same per inlet, `boundary = { <name> = { median_radius, spread } }`, for the liquid of `[boundary.<name>.species]`: fog enters with the gas |
 
 <a id="fog-nuclei"></a>
 **Condensation nuclei** (fog track C6, [recipe 407x](../recipes/fog.md#fog-nuclei)).
@@ -836,6 +848,64 @@ and step: a fine mesh with a low threshold makes many parcels.
 A closed domain cannot give up the mass: with a constant density the sink
 goes into the continuity defect, and a closed volume (`thermodynamic_pressure
 = "closed-volume"`) holds its mass fixed; give a handover case an opening.
+
+<a id="fog-drift"></a>
+**Merging, settling and deposition** (fog track C8, D513, [recipe 504](../recipes/fog.md#fog-drift)).
+Without these tables the droplets go where the gas goes and keep their
+number. With them each time step first moves the droplets against the gas,
+then lets them merge, then takes the fog step above. Each quadrature node
+is one droplet size and moves at its own speed.
+
+- **Merging**, `[fog.coagulation]`. Smoluchowski's equation in the moments
+  of the volume: every pair of nodes meets at the rate β n_i n_j and gives
+  one droplet with the volume of both, so the liquid stays exactly and the
+  number falls. β is the sum of the Brownian kernel of Fuchs (1964), from
+  the free-molecular to the continuum regime; the turbulent kernel of Saffman
+  and Turner (1956) with the dissipation ε of the RANS model; and the
+  gravitational one, the difference of the fall speeds with Long's (1974)
+  collision efficiency. The step is split so that a sub-step loses at most
+  10 % of the droplets.
+- **Settling**, `[fog.drift] settling`. A droplet falls at Stokes' speed with
+  Cunningham's slip and the drag correction of Schiller and Naumann. The
+  fall is carried from cell to cell by first-order upwind; the gas it
+  pushes aside flows back, so the mass of a cell stays, and both take their
+  enthalpy along. What reaches a wall stays there.
+- **Deposition from turbulence**, `[fog.drift] deposition = "wood"`. The
+  eddies throw droplets through the wall layer. Their deposition velocity
+  is Wood's (1981) fit to the measurements on smooth pipe walls, V⁺ =
+  0.057 Sc^(−2/3) + 4.5·10⁻⁴ τ⁺² and at most 0.13, with the friction velocity of
+  the wall function and the relaxation time τ⁺ of the droplet. The fit is
+  over the mean concentration of the pipe; the resistance between the
+  first cell and the pipe's mean, Sc_t (20 − u⁺), is taken off. On an
+  inclined or horizontal wall the fall is added (Lai and Nazaroff's form).
+  `"settling"` keeps the fall alone, `"none"` lets no droplet touch a wall.
+
+The liquid on the walls leaves the gas: the continuity, the species, the
+moments and the enthalpy each lose it (ledger rows `fog deposition` and
+`fog deposition enthalpy`), and a closed volume grows lighter by it.
+Condensed species diffuse with a Schmidt number of 1.5·10⁴ unless
+`[species]` names another, like the moments: a droplet does not diffuse as
+a gas does.
+
+`fog.csv` gains `merged_s` (droplets lost by merging per second),
+`deposited_kg_s`, `deposited_s` and `limited_cells`; `fog_deposition.csv`
+holds per wall the area, the liquid and the droplets since the start of
+the run and the rate at its end. Cell fields: `fog_merging_rate`
+(1/(m³ s)), `fog_fall_speed` (m/s, over the liquid), and at the walls
+`fog_deposition_rate` (kg/(m² s)) and `fog_deposited` (kg/m²).
+
+A droplet size leaves a cell with at most 90 % of its content per step (25 %
+with BDF2); FOG003 warns when that cuts the drift. Take a time step in
+which the droplets fall less than a cell, and `scheme = "bdf1"`.
+
+Not yet: impaction in bends and on obstacles (the droplets have no inertia
+of their own away from the walls), thermophoresis, rough walls, merging of
+fog droplets with the parcels of a spray, turbulent merging and deposition
+without a RANS model (LES, laminar shear), settling through an open
+boundary. The drift does not run in the all-speed form, on several ranks or on
+a deforming mesh. Use wall functions (y⁺ of 30 or more): on a mesh that
+resolves the wall layer the turbulent deposition comes out too low. The
+deposited totals start at zero again after a restart.
 
 <a id="fog-compressible"></a>
 **Compressible fog and wet steam** (fog track C10, [recipe 450](../recipes/fog.md#fog-compressible)).
