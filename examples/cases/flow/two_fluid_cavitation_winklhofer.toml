@@ -24,7 +24,8 @@
 # of n-heptane stands in for it. Nuclei of 1 µm, 1.5e14 per m³ (a common
 # choice for injector flows), bubbles up to 10 µm; where the vapour is
 # continuous the liquid is drops of 5 µm. The liquid starts at rest and
-# passes the hole within 15 µs; the means are those from 30 µs on.
+# passes the hole within 15 µs, but the vortex of the start takes some 60 µs
+# to leave the chamber (shortened for that); the means are from 70 µs on.
 case_format = "0.7"
 
 [mesh]
@@ -109,7 +110,7 @@ log_every = 100
 
 [time]
 scheme = "bdf1"
-time_step = 1.5e-8
+time_step = 2.5e-8
 steps = 4000
 
 [output]
@@ -126,7 +127,7 @@ exit = { point = [1.0e-3, 0.0, 0.0], normal = [1.0, 0.0, 0.0] }
 inlet = "inlet"
 outlet = "outlet"
 flow_share = 0.5
-from = 3.0e-5
+from = 7.0e-5
 
 [verification]
 require_convergence = false

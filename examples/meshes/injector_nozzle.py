@@ -59,7 +59,7 @@ import sys
 
 UM = 1.0e-6
 PRESETS = {
-    # inlet and exit size, length, edge radius, first cell, sac and chamber size
+    # inlet and exit size, length, edge radius, first cell
     "winklhofer": dict(d_in=301.0 * UM, d_out=284.0 * UM, length=1.0e-3, radius=20.0 * UM, first=1.0 * UM),
     "spray-c": dict(d_in=186.0 * UM, d_out=205.0 * UM, length=1.0e-3, radius=40.0 * UM, first=0.5 * UM),
     "spray-a": dict(d_in=102.4 * UM, d_out=89.4 * UM, length=1.0e-3, radius=25.0 * UM, first=0.3 * UM),
@@ -313,8 +313,10 @@ def main():
     length, radius = option("--length", base["length"]), option("--radius", base["radius"])
     first = option("--first", base["first"]) / scale
     sac = option("--sac", 4.0 * d_in)
+    # a short chamber: the vortex of the start holds the pressure at the exit
+    # down until it has left
     block = plate_block(d_in, d_out, length, radius, scale, sac, sac)
-    write(sys.argv[1], block, False, option("--rows", 40), first, sac, option("--chamber", 10.0 * d_in), scale)
+    write(sys.argv[1], block, False, option("--rows", 40), first, sac, option("--chamber", 4.0 * d_in), scale)
 
 
 if __name__ == "__main__":

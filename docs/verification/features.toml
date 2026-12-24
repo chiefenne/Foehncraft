@@ -4870,7 +4870,7 @@ decisions = ["D475", "D476"]
 model = true
 evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/nozzle.rs::a_plug_flow_has_no_losses", what = "a plug flow through an outlet and through an inner plane: C_d, C_v and C_a are 1 (1e-6, 1e-6, 1e-8), mass flow and momentum flux to 1e-8, the half of a hole counted twice with flow_share = 0.5" },
-  { kind = "exact", test = "crates/foehncraft-flow/tests/nozzle.rs::a_parabola_contracts_to_five_sixths", what = "the parabolic profile of a plane channel: C_a = 5/6 to 5e-3, C_d = C_a C_v to round-off" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/nozzle.rs::a_parabola_contracts_to_five_sixths", what = "the parabolic profile of a plane channel: C_a = 5/6 to 5e-3 (found 3.7e-3 with 20 cells), C_d = C_a C_v to round-off" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/nozzle.rs::both_phases_carry_mass_and_momentum", what = "water with rising bubbles through a plane: mass flow and momentum flux are the sums over both phases to 1e-3, the gas fraction to 1e-2" },
   { kind = "exact", test = "crates/foehncraft-particles/src/nozzle.rs::coefficients_of_a_contracted_jet", what = "the coefficients of a contracted jet from its mass flow and momentum flux" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/nozzle.rs::an_injector_reads_the_file", what = "the injector takes diameter, area contraction and mass flow from the file and its parcels leave at M/mdot to 1e-12; a key of the injector wins over the file" },

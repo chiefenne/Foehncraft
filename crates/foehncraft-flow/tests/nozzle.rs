@@ -44,7 +44,7 @@ type = "symmetry"
 [boundary.zmax]
 type = "symmetry"
 [solver]
-iterations = 400
+max_iterations = 400
 [verification]
 require_convergence = false
 [output]
