@@ -565,6 +565,13 @@ Found with the vertex limiter of D237 (#211):
   difference on the coarse mesh drops by a third, and the two cases with
   an exact smooth solution move away from it. Do not switch a default on
   a sharp-front case alone; run the smooth ones too.
+- **What a step reads before it is refreshed belongs to the restart.** The
+  body force of buoyancy is refreshed after the energy equation, so the
+  first momentum solve of a continued run read the force of the start
+  temperature, and the flow took a kick (Courant number 28 in place of 4).
+  A field that one step leaves for the next must be stored or computed
+  again when the restart file is loaded; the test is sixteen steps against
+  eight and eight, bit by bit, for each driving force.
 - **A limiter with memory belongs in the restart file.** The relaxation
   of ψ makes the limiter value state: before #214 a restart started from
   ψ = 1, and in its first iteration the exchanger's air inlet nozzle went
@@ -2482,6 +2489,17 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   whose input differs in one bit: if these differ as much, the GPU is not
   the cause, but the sensitivity may still be a fault. The two-fluid model
   had the same fault, and its cases had been called chaotic for days.
+- **A dam break on a coarse mesh gains more kinetic energy than gravity
+  gives.** With 17 cells over the height of the water the surplus is 6 to
+  11 % in the first 0.15 s and then stays, with every time scheme, with and
+  without a subgrid model. Judge a balance of energy against a finer mesh,
+  not against 100 %.
+- **Compare a measured pressure peak with the same mean in time.** The peak
+  of the impact on a box lasts some milliseconds. As raw values the run was
+  14 % low, as means over 0.02 s 3 % low.
+- **Averaging two-fluid fields over a file with several blocks:** the points
+  of each block count from 0. Without the offsets of the blocks the cells get
+  wrong corners and no error is raised.
 
 <a id="gpu-serial-threads"></a>
 ## A GPU entry with one thread for a block of particles

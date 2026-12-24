@@ -2044,7 +2044,9 @@ impl FlowCase {
             laminar: self.turbulence.is_laminar(),
             transient: self.time.is_some(),
             potential_flow: self.initial.potential_flow,
-            body_force: self.uniform_body_force() != Some([0.0; 3]),
+            // (gravity on two fluids or on a density that changes drives too)
+            body_force: self.uniform_body_force() != Some([0.0; 3])
+                || self.gravity.as_ref().is_some_and(|g| g.vector != [0.0; 3]),
             zeta: self.turbulence.model.has_zeta(),
             interface: self
                 .sliding
@@ -3135,6 +3137,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         two_fluid: None,
         vof: None,
         les_dynamic: None,
+        les_k: None,
         multigrid: fl.multigrid_seeds(),
     })
 }
@@ -3627,6 +3630,7 @@ pub fn run_steered(
             fl.load(&r.state)?;
             fl.compressible_loaded(&r.state)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), &path)?;
+            fl.refresh_buoyancy()?;
             fl.iteration = r.iteration;
             if let Some(m) = &r.amg_matrix {
                 fl.restore_amg(m, r.amg_setups)?;
@@ -3853,7 +3857,7 @@ pub fn run_steered(
             &head,
             table_cont,
         )?;
-        let mut bhead = balance::csv_head(false, !case.turning().is_empty(), false);
+        let mut bhead = balance::csv_head(false, !case.turning().is_empty(), false, false);
         // the first-law summary of the domain (with the energy equation),
         // on the final row
         let first_law_cols = case.energy.is_some();
@@ -6451,9 +6455,9 @@ pub(crate) fn write_fields(
         if let Some(l) = &les {
             l.units()
         } else if case.turbulence.hybrid.is_some() {
-            "; les_region 1; hybrid_length m"
+            "; les_region 1; hybrid_length m".into()
         } else {
-            ""
+            String::new()
         },
         crate::derived::Fields::units(&case.output.derived)
     );

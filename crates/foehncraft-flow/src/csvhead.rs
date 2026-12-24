@@ -249,6 +249,12 @@ const BALANCE: &[Rule] = &[
         "Subgrid part of the viscous dissipation (large-eddy simulation)",
         "balance",
     ),
+    (
+        "subgrid_dissipation_interface",
+        "W",
+        "Subgrid dissipation at the interface of two fluids",
+        "balance",
+    ),
     ("E_in", "W", "Energy flowing in", "heat"),
     ("E_out", "W", "Energy flowing out", "heat"),
     ("E_source", "W", "Energy sources", "heat"),
@@ -953,6 +959,21 @@ const VOF: &[Rule] = &[
     ("evaporated", "kg", "Net mass evaporated", "phase"),
     ("phase_rate", "kg/s", "Phase change rate", "phase"),
     ("interface_cells", "-", "Interface cells", "phase"),
+    ("interface_area", "m²", "Interface area", "phase"),
+    ("surface_energy", "J", "Surface energy", "energy"),
+    ("subgrid_energy", "J", "Subgrid kinetic energy", "energy"),
+    (
+        "subgrid_tension_power",
+        "W",
+        "Work of the subgrid surface tension on the subgrid motion",
+        "power",
+    ),
+    (
+        "subgrid_weight_power",
+        "W",
+        "Work of gravity on the subgrid mass flux",
+        "power",
+    ),
     ("volume_*", "m³", "Volume of phase {}", "phase"),
     ("alpha_max_*", "-", "Largest volume fraction of {}", "phase"),
     ("wall_heat", "W", "Wall heat", "heat"),
@@ -1066,6 +1087,12 @@ const VOF: &[Rule] = &[
     ),
     ("density_*_min", "kg/m³", "Smallest density of {}", "phase"),
     ("density_*_max", "kg/m³", "Largest density of {}", "phase"),
+    (
+        "*_height",
+        "m",
+        "Height of phase 1 at the gauge {}",
+        "phase",
+    ),
 ];
 
 const FOG: &[Rule] = &[
@@ -1478,7 +1505,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "spray-histogram" => vec![SPRAY_HISTOGRAM],
         "datums" => vec![DATUMS],
         "chemistry" => vec![CHEMISTRY],
-        "vof" | "two_fluid" | "cavitation" => vec![VOF],
+        "vof" | "two_fluid" | "cavitation" | "les_interface" => vec![VOF],
         "fog" => vec![FOG],
         "statistics" => vec![STATISTICS],
         // the phase means of every series of the run's tables
@@ -1515,6 +1542,7 @@ pub const KINDS: &[&str] = &[
     "datums",
     "chemistry",
     "vof",
+    "les_interface",
     "two_fluid",
     "cavitation",
     "fog",

@@ -301,7 +301,7 @@ LES-VOF:
 - Turbulent Rayleigh–Taylor mixing: growth constant α_b ≈ 0.02 to 0.03
   (Dimonte et al. 2004), published number, periodic box (needs VOF on
   periodic boundaries).
-- Plunging jet: Deshpande, Trujillo & Kim (2012) mean void and velocity,
+- Plunging jet: Deshpande, Trujillo, Wu & Chahine (2012) mean void and velocity,
   as in Li et al. (2023); needs ranks.
 - Dam break with an obstacle: Kleefsman et al. (2005) water heights and
   pressures; licence of the data files to be checked; laminar today, LES
@@ -411,7 +411,7 @@ two-phase flows with regime-dependent inductive biases, arXiv 2604.23946
 (2026).
 Burns, Frank, Hamill & Shi, 5th Int. Conf. Multiphase Flow (2004).
 Deen, Solberg & Hjertager, Chem. Eng. Sci. 56 (2001).
-Deshpande, Trujillo & Kim, Int. J. Heat Fluid Flow 34 (2012).
+Deshpande, Trujillo, Wu & Chahine, Int. J. Heat Fluid Flow 34 (2012).
 Dhotre, Deen, Niceno, Khan & Joshi, Large eddy simulation for dispersed
 bubbly flows: a review, Int. J. Chem. Eng. 2013, 343276.
 Dimonte et al., Phys. Fluids 16 (2004).

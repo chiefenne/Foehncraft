@@ -510,6 +510,7 @@ pub fn before_run(case: &FlowCase) -> Vec<Limitation> {
             "one mesh only: the discretisation uncertainty is not estimated (a level sweep with `[verification] levels` gives the GCI)".into(),
         ));
     }
+    out.extend(subgrid_interface(case));
     if let Some(e) = &case.energy {
         if e.acceleration.is_some() {
             out.push(Limitation::new(
@@ -537,6 +538,19 @@ pub fn before_run(case: &FlowCase) -> Vec<Limitation> {
     out
 }
 
+/// LIM012: the subgrid terms that a large-eddy simulation of two fluids
+/// leaves out (D496).
+fn subgrid_interface(case: &FlowCase) -> Option<Limitation> {
+    let v = crate::les_interface::neglected(case);
+    (!v.is_empty()).then(|| {
+        Limitation::new(
+            diag::LIM_SUBGRID_INTERFACE,
+            Some("multiphase.vof-les"),
+            format!("subgrid terms at the interface left out: {}", v.join("; ")),
+        )
+    })
+}
+
 /// The limitations of a finished run.
 pub fn of_run(case: &FlowCase, rep: &FlowReport) -> Vec<Limitation> {
     let mut out = Vec::new();
@@ -561,6 +575,7 @@ pub fn of_run(case: &FlowCase, rep: &FlowReport) -> Vec<Limitation> {
             ),
         ));
     }
+    out.extend(subgrid_interface(case));
     // LIM002: validated ranges
     let values = measured(case, rep);
     let mut reported = Vec::new();

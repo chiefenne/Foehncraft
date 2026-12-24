@@ -1,0 +1,89 @@
+# Rayleigh-Taylor mixing of two fluids as a large-eddy simulation with an
+# interface (step 38, LM3): a heavy fluid above a light one, density ratio 3
+# (Atwood number 1/2), three-dimensional, with twelve waves of random phase.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_vof_rayleigh_taylor.toml
+#
+# The box is 1 m x 1 m wide and 2 m high, periodic to the sides, gravity is
+# 1 m/s^2. The waves have 3 to 6 periods in the box and together 8 mm of
+# root mean square height. The surface tension stops waves below 0.1 m, so
+# that a mesh of 64 x 64 x 128 cells resolves the interface: that run without
+# a subgrid model is the reference for this one (gallery).
+#
+#   foehn flow examples/cases/flow/les_vof_rayleigh_taylor.toml --out output/rt_fine \
+#       --set les.model=none --set les.interface.volume_fraction_flux=none \
+#       --set 'mesh.generate.cells=[64,64,128]' --set time.time_step=5e-3 \
+#       --set time.steps=1000
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+upper = [1.0, 1.0, 2.0]
+cells = [32, 32, 64]
+
+[fluid]
+density = 1.0
+viscosity = 3e-4
+
+[gravity]
+vector = [0.0, 0.0, -1.0]
+
+[les]
+model = "k-equation"
+
+[les.interface]
+volume_fraction_flux = "scale-similarity"
+
+[vof]
+scheme = "thinc"
+surface_tension = 5e-4
+
+[[vof.phase]]
+name = "heavy"
+density = 3.0
+viscosity = 9e-4
+
+[[vof.phase]]
+name = "light"
+density = 1.0
+viscosity = 3e-4
+
+[[vof.region]]
+shape = "field"
+fraction = "min(1, max(0, 0.5 + 1000*(z - 1 - 0.003266*(cos(18.84956*x + 0*y + 2.3398) + cos(25.13274*x + 0*y + 3.4416) + cos(12.56637*x + 25.13274*y + 0.3945) + cos(12.56637*x + 31.41593*y + 0.3745) + cos(12.56637*x - 31.41593*y + 1.2941) + cos(31.41593*x + 18.84956*y + 4.2751) + cos(12.56637*x - 25.13274*y + 2.6866) + cos(18.84956*x - 31.41593*y + 1.9738) + cos(18.84956*x + 18.84956*y + 3.6792) + cos(31.41593*x + 12.56637*y + 2.8474) + cos(31.41593*x - 12.56637*y + 1.8835) + cos(31.41593*x + 0*y + 4.9912)))))"
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "periodic"
+partner = "ymax"
+[boundary.ymax]
+type = "periodic"
+[boundary.zmin]
+type = "wall"
+[boundary.zmax]
+type = "wall"
+
+[solver]
+algorithm = "piso"
+rhie_chow = "transient"
+log_every = 50
+
+[solver.momentum]
+scheme = "central"
+kinetic_energy_preserving = true
+
+[time]
+scheme = "bdf2"
+time_step = 1e-2
+steps = 500
+
+[output]
+fields_every = 100
+
+[verification]
+require_convergence = false

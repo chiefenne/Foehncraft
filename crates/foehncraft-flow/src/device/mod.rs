@@ -309,6 +309,104 @@ pub struct SgsOps {
     pub wall: Option<Buf>,
 }
 
+/// The operations of [`FlowDevice::sgs_interface`]: the subgrid terms at an
+/// interface and the one-equation model of a large-eddy simulation (step
+/// 38, LM3, kernels [`foehncraft_kernels::turb::sgs_interface`]). Cell
+/// outputs that faces read get their halo on ranks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SgsInterfaceOp {
+    /// τ_α per cell (m/s) → `out3`: from `alpha`, `u` (scale similarity) or
+    /// `alpha`, `grad`, `gnorm`, `grad_u` (bimodal, `mode`); `delta`, `c`.
+    AlphaFlux,
+    /// τ_α·S per face from `tau` → `out`.
+    AlphaFaces,
+    /// The shares of the outflow (`out`) and the inflow (`out2`) per cell
+    /// that keep α in [0, 1] over `dt`, from `face`, `alpha`.
+    AlphaRoom,
+    /// The limited flux per face from `face`, `give`, `take` → `out`.
+    AlphaLimit,
+    /// α per cell after the fluxes `face` over `dt`, from `alpha` → `out`.
+    AlphaUpdate,
+    /// The subgrid surface tension per cell (N/m³) → `out3`, its power
+    /// (W/m³) → `out`, from `grad`, `gnorm`, `kappa`, `u`, `delta`, `sigma`,
+    /// `c`.
+    TensionCells,
+    /// The face offsets `face` with those of the force `force` → `out`.
+    TensionFaces,
+    /// The factor of ν_sgs per cell near the interface from `alpha`,
+    /// `alpha_s`, `gnorm`, `delta`, `c`, the side `mode` → `out`.
+    Damping,
+    /// ν_sgs = C_k Δ √k per cell from `k`, `delta`, `c` → `out`.
+    KViscosity,
+    /// The equilibrium value of k from `grad_u`, `delta`, `c`, `c2`, `tiny`
+    /// → `out`.
+    KStart,
+    /// S_u → `out` and S_p → `out2` of the equation of k from `k`, `nu`,
+    /// `grad_u`, `delta`, `c2`, `tiny`, with `power` and `tau` · `weight`
+    /// where they are given.
+    KSources,
+    /// The central fraction per face from `face` (or `c`), at most `c2` at
+    /// the interface of `alpha` → `out`.
+    Blend,
+}
+
+/// The buffers of one [`FlowDevice::sgs_interface`] call.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SgsInterfaceBufs {
+    /// Velocity gradients.
+    pub grad_u: Option<[Buf3; 3]>,
+    /// Cell velocity.
+    pub u: Option<Buf3>,
+    /// α per cell.
+    pub alpha: Option<Buf>,
+    /// The smoothed α̃ per cell.
+    pub alpha_s: Option<Buf>,
+    /// ∇α̃ per cell.
+    pub grad: Option<Buf3>,
+    /// |∇α̃| per cell.
+    pub gnorm: Option<Buf>,
+    /// The curvature per cell.
+    pub kappa: Option<Buf>,
+    /// The filter width per cell.
+    pub delta: Option<Buf>,
+    /// k per cell.
+    pub k: Option<Buf>,
+    /// ν_sgs per cell.
+    pub nu: Option<Buf>,
+    /// τ_α per cell.
+    pub tau: Option<Buf3>,
+    /// The subgrid surface-tension force per cell.
+    pub force: Option<Buf3>,
+    /// Its power per cell.
+    pub power: Option<Buf>,
+    /// A face array (see the operation).
+    pub face: Option<Buf>,
+    /// The share of the outflow per cell.
+    pub give: Option<Buf>,
+    /// The share of the inflow per cell.
+    pub take: Option<Buf>,
+    /// (ρ₁ − ρ₂) g.
+    pub weight: [f64; 3],
+    /// The first constant.
+    pub c: f64,
+    /// The second constant.
+    pub c2: f64,
+    /// σ (N/m).
+    pub sigma: f64,
+    /// The time step (s).
+    pub dt: f64,
+    /// The smallest gradient of an interface (1/m), or the floor of k.
+    pub tiny: f64,
+    /// The model or the side.
+    pub mode: u32,
+    /// Output.
+    pub out: Option<Buf>,
+    /// Second output.
+    pub out2: Option<Buf>,
+    /// Vector output.
+    pub out3: Option<Buf3>,
+}
+
 /// The inlet faces of one synthetic inflow ([`FlowDevice::synthetic_setup`];
 /// step 37, LES4, GPU plan G6).
 #[derive(Debug, Clone, Copy)]
@@ -2070,6 +2168,9 @@ pub trait FlowDevice {
     /// ν_sgs per cell of the subgrid model from the velocity gradient
     /// (step 37, LES6, kernels `sgs_cells`); on ranks with the halo filled.
     fn sgs_cells(&mut self, a: &SgsOps) -> Result<()>;
+    /// One operation of the subgrid terms at an interface or of the
+    /// one-equation model (step 38, LM3).
+    fn sgs_interface(&mut self, op: SgsInterfaceOp, b: &SgsInterfaceBufs) -> Result<()>;
     /// The face viscosity of a large-eddy simulation from ν_sgs:
     /// μ + ρ_f ν_sgs,f on the interior faces, μ on the boundary faces and
     /// μ_w on the faces of the wall model (kernels `sgs_faces`).

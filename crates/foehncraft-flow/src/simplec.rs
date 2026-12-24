@@ -2869,7 +2869,7 @@ impl Flow {
         if let Some(t) = self.turbulence.as_mut() {
             t.keep_valid(self.dev.as_mut())?;
         }
-        Ok(())
+        crate::les_interface::keep_valid(self)
     }
 
     /// Puts the last valid state of [`keep_valid`](Self::keep_valid) back
@@ -2892,6 +2892,7 @@ impl Flow {
         if let Some(t) = self.turbulence.as_mut() {
             t.rewind(self.dev.as_mut())?;
         }
+        crate::les_interface::rewind(self)?;
         self.iteration = it;
         // the kept hierarchies of the momentum sweeps belong to later
         // matrices
@@ -3570,6 +3571,20 @@ impl Flow {
     /// else the mesh-quality field, made once (again when its settings
     /// change), and the wiggle sensor of the current velocity on top.
     fn face_central(&mut self) -> Result<Option<Buf>> {
+        let base = self.face_central_base()?;
+        // (at most the fraction of `[les.interface]` at an interface)
+        let central = self.settings.momentum.central_blending;
+        match self.vof.as_deref() {
+            Some(v) => match &v.subgrid {
+                Some(s) => s.blend(self.dev.as_mut(), v.alpha, base, central),
+                None => Ok(base),
+            },
+            None => Ok(base),
+        }
+    }
+
+    /// [`Flow::face_central`] without the interface of two fluids.
+    fn face_central_base(&mut self) -> Result<Option<Buf>> {
         let m = &self.settings.momentum;
         if m.scheme != Scheme::Central || m.blending == Blending::Constant {
             return Ok(None);
@@ -4454,6 +4469,12 @@ impl Flow {
         res: &mut Residuals,
     ) -> Result<()> {
         self.solve_turbulence(step, res)?;
+        if crate::les_interface::has_k(self) {
+            let t = Instant::now();
+            crate::les_interface::solve(self, step)?;
+            self.dev.sync()?;
+            self.timings.turbulence += t.elapsed().as_secs_f64();
+        }
         if self.cht.is_some() {
             let (t, setups) = (Instant::now(), self.multigrid_seconds());
             crate::cht::solve(self, step, res)?;
@@ -5147,7 +5168,7 @@ impl Flow {
 
     /// The balanced-force arrays of gravity and surface tension of a
     /// volume-of-fluid case.
-    fn refresh_vof_forces(&mut self) -> Result<()> {
+    pub(crate) fn refresh_vof_forces(&mut self) -> Result<()> {
         let nc = self.disc.n_cells;
         let v = self.vof.as_deref_mut().expect("vof");
         v.refresh_tension(self.dev.as_mut())?;
@@ -5269,6 +5290,9 @@ impl Flow {
             return Ok(None);
         };
         v.start_step();
+        if let Some(s) = &v.subgrid {
+            s.step_start(self.dev.as_mut())?;
+        }
         let next = t.as_ref().and_then(|t| v.phase_convert(t, dt));
         let before = v.rho_face.clone();
         match (moved, self.grid.as_deref()) {
