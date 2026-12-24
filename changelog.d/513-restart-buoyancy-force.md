@@ -1,0 +1,1 @@
+- **A continued run with buoyancy starts with the right body force.** A transient case with `[buoyancy]` that was continued from `restart.h5` took its first step with the body force of the start temperature instead of the loaded one, and jumped. A continued run now equals an uninterrupted one bit for bit.
