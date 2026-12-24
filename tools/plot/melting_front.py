@@ -33,10 +33,13 @@ from tools.plot.turbulence_fields import read
 SPEED = 3.5  # mm/s, the top of the colours
 
 
-def fields(out, blunt, sharp, times=(1000.0, 3000.0, 5000.0, 8000.0)):
+def fields(out, blunt, sharp, times=(3000.0, 6000.0, 9000.0)):
     dt = case(blunt)["time"]["time_step"]
-    steps = sorted(int(re.search(r"(\d+)\.vtkhdf", p)[1]) for p in glob.glob(os.path.join(sharp, "fields_*.vtkhdf")))
-    fig, axes = plt.subplots(2, len(times), figsize=(9.6, 14.4), constrained_layout=True, sharex=True, sharey=True)
+    steps = set.intersection(*(
+        {int(re.search(r"(\d+)\.vtkhdf", p)[1]) for p in glob.glob(os.path.join(run, "fields_*.vtkhdf"))}
+        for run in (blunt, sharp)
+    ))
+    fig, axes = plt.subplots(2, len(times), figsize=(8.4, 13.6), constrained_layout=True, sharex=True, sharey=True)
     for row, run, name in zip(axes, (blunt, sharp), ("enthalpy method", "sharp front")):
         for ax, t in zip(row, times):
             step = min(steps, key=lambda s: abs(s * dt - t))
