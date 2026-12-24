@@ -33,6 +33,7 @@ entries! {
     sph_sort_walls => s::SortWalls,
     sph_extremes => s::Extremes,
     sph_totals => s::Totals,
+    sph_load_sum => s::LoadSum,
     sph_sort_f32 => s::Sort<f32>,
     sph_place_walls_f32 => s::PlaceWalls<f32>,
     sph_reaches_f32 => s::Reaches<f32>,

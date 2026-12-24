@@ -384,7 +384,10 @@ agree within their scatter. Both versions of the wall model run to t = 160:
 Re_τ 1 015 before and 1 013 after, with 20-unit averages between 1 010 and
 1 020 in either run; U⁺ within 0.06 of each other over the profile, the log
 law within 0.68 and 0.66. Ten steps take 9.1 s before and 6.4 s after on
-four cores (cloud machine, mean of three).
+four cores (cloud machine, mean of three). On an RTX 2080 the speed-up over
+the CPU, which got faster too, rises from 4.61x to 6.63x (heated walls 4.40x
+to 5.83x), and from 7.07x to 8.07x for the same channel with 262,144 cells
+and 16,384 wall faces.
 
 Run `python3 tools/check/les_wall_model.py` (kernel tests, two refusals and
 short runs with and without TSSC, about 1 minute after the build);

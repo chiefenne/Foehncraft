@@ -692,7 +692,7 @@ impl Body {
             Kind::Sphere { c, r2 } => {
                 let r = r2.sqrt();
                 (inside(sub(*c, [r; 3])) && inside([c[0] + r, c[1] + r, c[2] + r]))
-                    .then(|| 4.0 / 3.0 * std::f64::consts::PI * r * r * r)
+                    .then_some(4.0 / 3.0 * std::f64::consts::PI * r * r * r)
             }
             Kind::Box { lo: a, hi: b } => {
                 let v: f64 = (0..3)

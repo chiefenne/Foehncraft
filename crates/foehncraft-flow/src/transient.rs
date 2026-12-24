@@ -841,7 +841,7 @@ impl Transient {
             t.step_start(
                 fl.dev.as_mut(),
                 self.clock.levels >= 1,
-                bdf2.then(|| dt / self.clock.dt_prev),
+                bdf2.then_some(dt / self.clock.dt_prev),
             )?;
         }
         // (and k of the one-equation subgrid model)
@@ -859,7 +859,7 @@ impl Transient {
                 sc.step_start(
                     fl.dev.as_mut(),
                     self.clock.levels >= 1,
-                    bdf2.then(|| dt / self.clock.dt_prev),
+                    bdf2.then_some(dt / self.clock.dt_prev),
                 )?;
             }
             // the temperature of a conjugate case (stage 7d6): its levels
@@ -869,7 +869,7 @@ impl Transient {
                 sc.step_start(
                     dev,
                     self.clock.levels >= 1,
-                    bdf2.then(|| dt / self.clock.dt_prev),
+                    bdf2.then_some(dt / self.clock.dt_prev),
                 )?;
             }
             Some(crate::scalar::StepTime {
@@ -974,7 +974,7 @@ impl Transient {
                 fl.dev.as_mut(),
                 &c.shift,
                 self.clock.levels >= 1,
-                bdf2.then(|| dt / self.clock.dt_prev),
+                bdf2.then_some(dt / self.clock.dt_prev),
             )?;
         }
         let time = TimeTerms {
