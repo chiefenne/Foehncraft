@@ -1,0 +1,21 @@
+# Mass flow of the throttle U against the pressure drop, diesel at about
+# 300 K, 100 bar upstream: E. Winklhofer, E. Kull, E. Kelz, A. Morozov,
+# "Comprehensive hydraulic and flow field documentation in model throttle
+# experiments under cavitation conditions", ILASS-Europe 2001, Zurich.
+# The measured points as plotted in figure 1 of arXiv:1810.03283, read from
+# the vector graphics of that figure (the resolution of the reading is
+# better than 0.01 g/s; the scatter of the experiment is not given there).
+pressure_drop_bar,mass_flow_g_s
+19.21,4.147
+44.96,6.091
+58.20,6.997
+59.93,7.163
+62.95,7.232
+64.96,7.363
+66.98,7.529
+68.71,7.651
+70.07,7.738
+70.79,7.773
+74.75,7.772
+79.93,7.771
+84.68,7.771

@@ -125,7 +125,7 @@ fit).
 | CV2 | V4 (Rouse–McNown), V5 (Delft venturi), V7 (NACA 66) with the MP5b turbulence, blending for sheet cavities, cryogen properties and V13 (Hord); gallery, cases, recipes (**implemented 2026-12-12**: consistent volume account, saturated vapour, blending to 99 %, V5 at σ = 1.0; V4, V7, V13 and the divergence of dense clouds moved to CV2b) | CV1, MP5b | 1 to 2 h | 3 to 5 h |
 | CV2b | Dense vapour clouds (the slot at 8 kPa diverges with k-ω SST after about 3 ms, laminar it runs on: the turbulence in the cloud), V4 (Rouse–McNown, data digitised from the figures), V7 (NACA 66), cryogen properties and V13 (Hord) (**implemented 2026-12-12**: dense clouds run with drops of 10 µm, laminar broke too; nitrogen and parahydrogen, `density = "saturated"`, thermal bound of the rate; V13 run: liquid 0.67 K colder under the cavity, Hord 1.60 K; V5 at σ = 0.40 run 20 ms; V4 and V7 deferred by the maintainer) | CV2 | about 2 h | about 3 h |
 | CV3 | Thermal cavitation done properly: the nitrogen gap of V13, runs 312B and 312C, a parahydrogen case (Hord's run 349B) (**implemented 2026-12-21**, [gallery 454](../gallery/multiphase.md#two-fluid-cavitation-thermal): hydrogen wall temperatures as measured; every run passes the sheet onset with a momentum relaxation scheduled there; nitrogen's delay about half of Hord's in all three runs, cause the cell-mean liquid at the cavity surface, a model of that layer needs its own card) | CV2b | about 1 h | about 5 h |
-| CV4 | Nozzle hand-over file, injector table reader; V10 (Winklhofer), V11 and V12 (ECN Spray C, A) | CV1, CV2, SP6, step 28 | 1.5 to 2 h | 2 to 4 h |
+| CV4 | Nozzle hand-over file, injector table reader; V10 (Winklhofer), V11 and V12 (ECN Spray C, A) (**implemented 2026-12-24**, [gallery 502](../gallery/multiphase.md#injector-nozzle-handover): `[[output.nozzle]]` writes `nozzle.json`, `nozzle_file` of an injector reads it; throttle +3 to +7 % in mass flow and choked from about 70 bar as measured, Spray C 10.36 g/s against 10.1 measured, Spray A C_d 0.904 against 0.90) | CV1, CV2, SP6, step 28 | 1.5 to 2 h | 2 to 4 h |
 | MP6, MP5f | Size groups; rotating zones, ranks, GPU | MP plan | not sized yet | not sized yet |
 | CV6 | Erosion indicators (collapse pressure and energy) | CV2 | not sized yet | not sized yet |
 | CV5 | Pumps and propellers (PPTC), Twist-11 in 3D | MP5f | not sized yet | not sized yet |
@@ -144,8 +144,8 @@ runs after MP5c; long runs are tracked background tasks.
 | V4 | Hemispherical head form, pressure coefficient at several cavitation numbers | measurement | Rouse and McNown 1948 | deferred 2026-12-12 (source not reachable here) |
 | V5 | Axisymmetric venturi, re-entrant jet and bubbly shock, void fraction by X-ray tomography | measurement | Jahangir et al. 2018, 2019; 4TU data sets (the void fraction set is CC0; the licence of the nozzle set is still to read) | CV2 |
 | V7 | NACA 66 hydrofoil, pressure under a sheet cavity | measurement | Shen and Dimotakis 1989 | deferred 2026-12-12 (raw listings, no-commercial-reproduction note) |
-| V10 | Throttle channel: flow rate, pressure, vapour | measurement | Winklhofer et al. 2001 | CV4 |
-| V11, V12 | ECN Spray C (cavitating) and Spray A nozzles: C_d, C_a, exit vapour | measurement | ecn.sandia.gov; the geometry is never shipped in the repository (no redistribution licence); the axisymmetric wire frame is read from the page | CV4 |
+| V10 | Throttle channel: flow rate, pressure, vapour (done: mass flow at drops of 45, 60, 65, 70 and 80 bar) | measurement | Winklhofer et al. 2001 | CV4 |
+| V11, V12 | ECN Spray C (cavitating) and Spray A nozzles: C_d, C_a, exit vapour | measurement | ecn.sandia.gov; the geometry is never shipped in the repository (no redistribution licence); the public cases use round holes of rounded sizes (done) | CV4 |
 | V8 | Twist-11 hydrofoil in 3D, shedding frequency | measurement | Foeth 2008 | after MP5f |
 
 Every stage puts at least one of its cases in the gallery with 1 to 3
@@ -212,3 +212,8 @@ Verified against the publisher or institutional record unless marked
 - Som, S. & Aggarwal, S. K. (2010) Effects of primary breakup modeling on
   spray and combustion characteristics of compression ignition engines.
   Combust. Flame 157, 1179–1193 *(page numbers to check)*.
+- Payri, R., Garcia, J. M., Salvador, F. J. & Gimeno, J. (2005) Using spray
+  momentum flux measurements to understand the influence of diesel nozzle
+  geometry on spray characteristics. Fuel 84, 551–561.
+- Payri, R., Gimeno, J., Cuisano, J. & Arco, J. (2016) Hydraulic
+  characterization of diesel engine single-hole injectors. Fuel 180, 357–366.

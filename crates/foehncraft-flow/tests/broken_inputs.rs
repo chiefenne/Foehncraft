@@ -739,3 +739,62 @@ fn transfer_file_reader_survives_the_corpus() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The nozzle file of an injector (`nozzle_file`, step 36 stage CV4):
+/// damaged copies of the file end the case in an error with a code, or are
+/// files an injector can use (a damaged note).
+#[cfg(feature = "hdf5")]
+#[test]
+fn nozzle_file_reader_survives_the_corpus() {
+    use foehncraft_particles::nozzle::{NozzleFile, NozzleRecord};
+    let dir = scratch("nozzle-file");
+    let mut hole = NozzleRecord {
+        name: "a".into(),
+        area: 3e-8,
+        liquid_density: 700.0,
+        mass_flow: 0.01,
+        momentum_flux: 5.0,
+        upstream_pressure: 1.5e8,
+        downstream_pressure: 6e6,
+        vapour_fraction: 0.1,
+        k: Some(900.0),
+        epsilon: Some(1e10),
+        vapour_pressure: Some(400.0),
+        averaged: [1e-5, 2e-5],
+        samples: 100,
+        ..Default::default()
+    };
+    hole.complete();
+    let text = serde_json::to_string(&NozzleFile::new("corpus", vec![hole])).unwrap();
+    let case = "[mesh.generate]\ntype = \"hex\"\nupper = [1.0, 1.0, 1.0]\ncells = [2, 2, 2]\n\
+                [fluid]\ndensity = 1.2\nviscosity = 1.8e-5\n\
+                [boundary.xmin]\ntype = \"velocity-inlet\"\nvelocity = [1.0, 0.0, 0.0]\n\
+                [boundary.xmax]\ntype = \"static-pressure-outlet\"\npressure = 1.0e5\n\
+                [boundary.ymin]\ntype = \"wall\"\n[boundary.ymax]\ntype = \"wall\"\n\
+                [boundary.zmin]\ntype = \"wall\"\n[boundary.zmax]\ntype = \"wall\"\n\
+                [time]\ntime_step = 1e-3\nend_time = 1e-3\n\
+                [spray.liquid]\nlibrary = \"n-dodecane\"\ntemperature = 343.0\n\
+                [spray.breakup]\nmodel = \"kh-act\"\n\
+                [[spray.injector]]\nname = \"i\"\nposition = [0.1, 0.5, 0.5]\n\
+                direction = [1.0, 0.0, 0.0]\nparcels_per_second = 1000.0\n\
+                nozzle_file = \"nozzle.json\"\n";
+    let read = |label: &str, bytes: &[u8]| {
+        std::fs::write(dir.join("nozzle.json"), bytes).unwrap();
+        let d = dir.clone();
+        guarded(label, move || {
+            foehncraft_flow::case::FlowCase::from_toml(case, &d).map(|_| ())
+        })
+    };
+    assert_eq!(read("nozzle file, as written", text.as_bytes()), None);
+    let (mut refused, mut accepted) = (0, 0);
+    for (what, m) in json_mutations(&text) {
+        match read(&format!("nozzle file, {what}"), &m) {
+            Some(_) => refused += 1,
+            None => accepted += 1,
+        }
+    }
+    assert!(
+        refused > 100 && accepted < refused,
+        "{refused} refused, {accepted} accepted: is the damage seen?"
+    );
+}

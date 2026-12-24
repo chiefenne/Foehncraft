@@ -1,0 +1,100 @@
+# The spray of a cavitating nozzle (step 36, stage CV4, D475): the hole of
+# the size of ECN Spray C injects with the coefficients that a two-fluid
+# cavitation run through it wrote into `nozzle.json` (one-way hand-over).
+#
+#   foehn flow examples/cases/flow/two_fluid_cavitation_spray_c.toml --out NOZZLE
+#   foehn flow examples/cases/flow/spray_c_handover.toml --out OUT
+#   foehn flow examples/cases/flow/spray_c_handover.toml --out NOMINAL \
+#       --set spray.include=spray_c_nominal_injectors.toml
+#
+# The injector names the file of the nozzle run (`nozzle_file =
+# "spray_c_nozzle.json"`, a copy of NOZZLE/nozzle.json): it takes the exit
+# diameter, the mass flow, the area contraction and the turbulence of the
+# liquid at the exit from it, so the blobs leave with the mass and the
+# momentum flux of the nozzle run. The second injector file is the same
+# hole without that run: nominal diameter, the measured mass flow, no
+# contraction and the turbulence estimate of Huh and Gosman (1991).
+#
+# n-dodecane at 70 C from 1500 bar into nitrogen at rest at 22.8 kg/m³
+# (300 K, so the drops hardly evaporate; the density of the ECN
+# condition), a quarter of the chamber about the spray axis. KH-ACT
+# breakup, dynamic drag, two-way coupling and the k-ε model as in
+# spray_breakup.toml. The step of 1 µs moves the fresh blobs (about
+# 600 m/s) by less than one cell.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [0.08, 0.016, 0.016]
+cells = [100, 16, 16]
+grading = { y = { ratio = 6.0 }, z = { ratio = 6.0 } }
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 22.8
+viscosity = 1.8e-5
+pressure_values = "gauge"
+operating_pressure = 2.03e6
+
+# k-ε: in the still chamber the SST model does not build up turbulence in
+# the thin gas jet within the injection (k stays near its start value), so
+# the jet would not spread
+[turbulence]
+model = "k-epsilon"
+wall_treatment = "scalable"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.ymax]
+type = "total-pressure-outlet"
+total_pressure = 0.0
+[boundary.zmax]
+type = "total-pressure-outlet"
+total_pressure = 0.0
+
+[time]
+scheme = "bdf2"
+time_step = 1e-6
+end_time = 4e-4
+
+[spray]
+include = "spray_c_handover_injectors.toml"
+wall_mode = "stick"
+write_every = 50
+dispersion = "eddy-lifetime"
+penetration_fraction = 0.97
+
+[spray.coupling]
+mode = "two-way"
+passes = "converged"
+tolerance = 1e-3
+max_passes = 3
+
+[spray.breakup]
+model = "kh-act"
+drag = "dynamic"
+b0 = 0.61
+b1 = 10.0
+
+[solver]
+tolerance = 1e-6
+max_iterations = 300
+
+[verification]
+require_convergence = false
