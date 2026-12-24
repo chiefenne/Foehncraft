@@ -286,16 +286,16 @@ def rig(out, run):
 
     rpm = speed_of(run)
     tip = rpm * np.pi / 30 * 0.0825
-    fig = plt.figure(figsize=(12.5, 8.4), layout="constrained")
-    grid = fig.add_gridspec(2, 2, height_ratios=[1, 0.62], width_ratios=[1, 1])
+    fig = plt.figure(figsize=(12.5, 9.4), layout="constrained")
+    grid = fig.add_gridspec(2, 2, height_ratios=[1, 0.5], width_ratios=[1, 1])
     time, path = frames(run)[-1]
     x, liquid, v, volume = read(path, "velocity", "volume")
     size = np.cbrt(volume)
     cut = np.abs(x[:, 2]) < 0.5 * size
     axes = []
     for k, (lo, hi, name) in enumerate((
-        ((-0.19, -0.13), (0.19, 0.13), f"the housing, t = {time:.2f} s"),
-        ((-0.048, -0.098), (0.048, -0.034), "the teeth in the oil"),
+        ((-0.204, -0.144), (0.204, 0.144), f"the housing, t = {time:.2f} s"),
+        ((-0.048, -0.1), (0.048, -0.0322), "the teeth in the oil"),
     )):
         a = fig.add_subplot(grid[0, k])
         points = 72 * 5.6 / (hi[0] - lo[0])  # of the paper per metre

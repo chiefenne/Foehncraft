@@ -202,15 +202,17 @@ def run(backend, size, rpm, end, fresh):
 
     def mean(a, b):
         part = [q for t, q in rows if a < t <= b]
-        return sum(part) / len(part)
+        return sum(part) / len(part) if part else math.nan
 
     torque, before = mean(0.75 * end, end), mean(0.5 * end, 0.75 * end)
     drift = abs(torque - before) / abs(torque)
-    ok = s["lost"] == 0 and s["time"] >= end * (1 - 1e-9) and (end != SPEEDS[rpm] or drift <= SETTLED)
+    whole = end == SPEEDS[rpm]
+    ok = s["lost"] == 0 and s["time"] >= end * (1 - 1e-9) and (drift <= SETTLED or not whole)
     speed = s["particle_steps_per_second"] / 1e6
+    settled = f"torque {torque:.3f} N m, {100 * drift:.0f} % off the quarter before" if whole else f"torque at the end {rows[-1][1]:.3f} N m"
     text = (
         f"{s['particles']:,} particles of oil and {s['wall_particles']:,} of the walls, {s['steps']:,} steps, {s['lost']} lost, "
-        f"torque {torque:.3f} N m, {100 * drift:.0f} % off the quarter before, {speed:.1f} million particle steps per second, {s['device']}, {how}"
+        f"{settled}, {speed:.2f} million particle steps per second, {s['device']}, {how}"
     )
     report(ok, name, text, time.time() - t0)
     return {"size": size, "rpm": rpm, "torque": torque, "drift": drift, "summary": s, "out": out}

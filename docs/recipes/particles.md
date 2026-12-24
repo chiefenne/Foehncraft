@@ -233,3 +233,41 @@ scheme = "bdf1"
 ```sh
 target/release/foehn flow examples/cases/flow/sph_drop_into_pool.toml --out output/sph_drop_into_pool
 ```
+
+---
+
+<a id="sph-gear-check"></a>
+## 501. Check the torque of a gear against a measured one, on a GPU
+
+The gear case of the catalogue, `examples/cases/sph/gear_in_oil.toml`, is a
+measured rig (Changenet & Velex 2008: housing 380 x 260 x 100 mm, module
+3 mm, 53 teeth, 24 mm wide, oil up to half the pitch radius). One command
+runs it with particles of 2, 1 and 0.5 mm at the teeth, at 1000 rpm for 1 s
+and at 3000 rpm for 0.5 s, and compares the torque with the fit of the
+measured ones:
+
+```sh
+python3 tools/check/sph_gear.py                # NVIDIA GPU; --backend hip for AMD
+python3 tools/check/sph_gear.py --sizes 2,1    # the two coarse sizes only
+```
+
+1. The runs are long: the two with 0.5 mm take hours on a GPU. While a run
+   is at work, a line shows its time and what is left of it.
+2. Stop the command with Ctrl-C when the machine is needed: the run ends its
+   step and writes its restart file. Call the same command again and it goes
+   on from there; finished runs are kept. `--fresh` starts all of them again.
+3. Every run prints its particles, its torque (the mean of the last quarter
+   of the run), how far that is from the quarter before, and its speed. The
+   check passes when the finest size lies within 15 % of the fit at both
+   speeds and the two finest sizes within 10 % of each other.
+4. The pictures are in `target/sph-gear/`: the oil and the teeth of the
+   finest runs, and `torques.png` with the torque of every run over the
+   time. Make them again with `python3 -m tools.plot.sph rig OUT.png RUN`
+   and `python3 -m tools.plot.sph sizes OUT.png target/sph-gear`.
+5. For a gear of your own, copy the case, put in your STL file, housing, oil
+   and speed, and keep `[[refine]] distance` at about half the gap between
+   two teeth, so that the whole gap has the fine size. Ten particles between
+   two teeth is the practice of published work with this method; with two or
+   three the teeth run empty.
+6. Without a GPU, `--backend cpu --sizes 2 --trial 0.01` shows in some
+   minutes that the case runs; it does not judge the torque.
