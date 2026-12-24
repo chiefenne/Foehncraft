@@ -5483,7 +5483,7 @@ impl Flow {
     /// The drag of the solid of a melting fluid (step 41, stage C2) from the
     /// current liquid fraction into the sink of the momentum rows, before a
     /// momentum solve with the time step `dt`; nothing in a case that does
-    /// not melt. The drag is at most [`DRAG_LIMIT`](crate::melting::DRAG_LIMIT)
+    /// not melt. The drag is at most `DRAG_LIMIT`
     /// times the inertia ρ/Δt: the solid stands still with it, and the
     /// coefficients of the pressure equation stay within what multigrid
     /// takes.
