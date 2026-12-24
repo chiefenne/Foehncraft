@@ -29,6 +29,9 @@
 //! The mesh is a box of equal hexahedra. Coarse cells beside a boundary that
 //! is not periodic are left out: their stencils have no neighbour there.
 
+// without HDF5 there are no fields to read
+#![cfg_attr(not(feature = "hdf5"), allow(dead_code))]
+
 use crate::diag::{self, Diagnostic};
 use anyhow::Result;
 use foehncraft_kernels::turb::sgs_interface as si;
@@ -612,7 +615,6 @@ fn width(f: &Fields, m: usize, o: &Options) -> Result<Width> {
 
 /// Puts the cells of a mesh of equal hexahedra in order: the grid and, for
 /// each of its cells, the cell of the mesh.
-#[cfg_attr(not(feature = "hdf5"), allow(dead_code))]
 fn order(x: &[V3], volume: &[f64], periodic: [bool; 3]) -> Result<(Grid, Vec<usize>)> {
     let refuse = |what: String| {
         err(format!(
