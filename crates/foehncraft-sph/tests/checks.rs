@@ -1,5 +1,5 @@
 use foehncraft_sph::Error;
-use foehncraft_sph::case::{Backend, Case, Precision, StabilisationSpec, WallSpec};
+use foehncraft_sph::case::{Backend, Case, Precision, StabilisationSpec, TurbulenceSpec, WallSpec};
 use foehncraft_sph::fill;
 use foehncraft_sph::restart::Checkpoint;
 use foehncraft_sph::solve::{Frame, Monitor, Observer, Summary, resume, run};
@@ -9,6 +9,7 @@ use std::path::Path;
 #[derive(Default)]
 struct Keep {
     rows: Vec<Monitor>,
+    first: Option<Frame>,
     last: Option<Frame>,
 }
 
@@ -18,6 +19,7 @@ impl Observer for Keep {
         Ok(())
     }
     fn frame(&mut self, f: &Frame) -> Result<(), Error> {
+        self.first.get_or_insert_with(|| f.clone());
         self.last = Some(f.clone());
         Ok(())
     }
@@ -188,6 +190,36 @@ fn results_do_not_depend_on_the_threads() {
     assert_eq!(a.1, b.1);
 }
 
+/// A closed drum full of liquid that turns like a solid.
+fn full_drum() -> Case {
+    let text = "case_format = \"sph-0.1\"
+[sph]
+dimension = 2
+spacing = 0.005
+start = \"packed\"
+max_speed = 1.0
+[fluid]
+density = 1000.0
+pressure = 500.0
+[[fill]]
+shape = \"cylinder\"
+center = [0.0, 0.0, 0.0]
+axis = [0.0, 0.0, 1.0]
+radius = 0.1
+omega = [0.0, 0.0, 10.0]
+[[wall]]
+name = \"drum\"
+shape = \"cylinder\"
+solid = \"outside\"
+center = [0.0, 0.0, 0.0]
+axis = [0.0, 0.0, 1.0]
+radius = 0.1
+[time]
+end = 0.6283
+";
+    Case::from_toml(text, Path::new(".")).unwrap()
+}
+
 /// A run that stops and goes on from its restart file has the bits of a run
 /// that does not stop, on the CPU and with the GPU kernels, with walls that
 /// turn; the file goes through the disk.
@@ -213,9 +245,15 @@ fn a_restart_keeps_the_bits() {
         (Backend::CpuKernels, ""),
         (Backend::Cpu, fine),
         (Backend::CpuKernels, fine),
+        (Backend::Cpu, "full"),
+        (Backend::CpuKernels, "full"),
     ] {
         let time = "\n[time]\n";
-        let mut c = case("drum_with_bars.toml", &[(time, &format!("{more}{time}"))]);
+        let mut c = if more == "full" {
+            full_drum()
+        } else {
+            case("drum_with_bars.toml", &[(time, &format!("{more}{time}"))])
+        };
         c.time.end = 0.02;
         c.output.restart_every = 0.007;
         c.output.particles_every = 0.0;
@@ -304,12 +342,18 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
         ("still_water.toml", 0.3, Some(0.04)),
         ("drum_with_bars.toml", 0.05, None),
         ("column_on_block.toml", 0.1, Some(0.05)),
+        ("column_on_block.toml", 0.11, Some(0.05)),
         ("water_column.toml", 0.12, Some(0.004)),
+        ("full", 0.1, None),
     ] {
         let time = "\n[time]\n";
         let sizes = file.starts_with("still");
         let more = if sizes { FINE_CORNER } else { "" };
-        let mut c = case(file, &[(time, &format!("{more}{time}"))]);
+        let mut c = if file == "full" {
+            full_drum()
+        } else {
+            case(file, &[(time, &format!("{more}{time}"))])
+        };
         c.time.end = end;
         if let Some(dx) = spacing {
             c.sph.spacing = dx;
@@ -317,6 +361,14 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
         if file.starts_with("column") {
             c.sph.walls = WallSpec::NoSlip;
             c.fluid.viscosity = 1.0;
+            if end > 0.1 {
+                c.sph.walls = WallSpec::WallFunction;
+                c.sph.turbulence = TurbulenceSpec::Sigma;
+                c.fluid.viscosity = 0.001;
+            }
+        }
+        if file.starts_with("drum") {
+            c.fluid.tension = Some(20.0);
         }
         if file.starts_with("water") {
             c.sph.stabilisation = StabilisationSpec::Delta;
@@ -345,6 +397,10 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
             o
         };
         let (oa, ob) = (order(&fa), order(&fb));
+        if let Some(t) = c.fluid.tension {
+            let least = fa.p.iter().copied().fold(0.0, f64::min);
+            assert!((least + t).abs() < 1e-3 * t, "tension {least}");
+        }
         let mut far = 0.0_f64;
         for (&i, &j) in oa.iter().zip(&ob) {
             assert_eq!(fa.id[i], fb.id[j], "{file}: another order");
@@ -380,4 +436,79 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
             }
         }
     }
+}
+
+/// A liquid that turns in a round container without friction keeps turning:
+/// the wall is smooth, whatever lattice its particles make, and the reported
+/// torque is what the liquid has lost.
+#[test]
+fn a_smooth_wall_does_not_brake() {
+    for (shifting, loss) in [(false, 0.005), (true, 0.05)] {
+        let mut c = full_drum();
+        c.sph.shifting = shifting;
+        c.time.end = 0.6283;
+        let mut k = Keep::default();
+        run(&c, &mut k).unwrap();
+        let spin = |f: &Frame| {
+            let of = |(x, v): (&[f64; 3], &[f64; 3])| x[0] * v[1] - x[1] * v[0];
+            1000.0 * 2.5e-5 * f.x.iter().zip(&f.v).take(f.liquid).map(of).sum::<f64>()
+        };
+        let (first, last) = (
+            spin(k.first.as_ref().unwrap()),
+            spin(k.last.as_ref().unwrap()),
+        );
+        let torque: f64 = k
+            .rows
+            .windows(2)
+            .map(|w| (w[1].time - w[0].time) * w[1].loads[0].torque[2])
+            .sum();
+        assert!((last / first - 1.0).abs() < loss, "{first} {last}");
+        // (the shifting moves spin without a force)
+        assert!(torque.abs() < 0.005 * first, "{torque} of {first}");
+    }
+}
+
+/// Water at rest around a block: the sharp edges push nothing, and the block
+/// has its lift.
+#[test]
+fn still_water_stays_at_rest_beside_sharp_edges() {
+    let text = "case_format = \"sph-0.1\"
+[sph]
+dimension = 2
+spacing = 0.005
+gravity = [0.0, -9.81, 0.0]
+max_speed = 1.0
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+[[fill]]
+shape = \"box\"
+lower = [0.0, 0.0, 0.0]
+upper = [0.3, 0.2, 0.0]
+[[wall]]
+name = \"tank\"
+shape = \"box\"
+solid = \"outside\"
+lower = [0.0, 0.0, 0.0]
+upper = [0.3, 0.4, 0.0]
+[[wall]]
+name = \"body\"
+shape = \"box\"
+lower = [0.13, 0.1, 0.0]
+upper = [0.17, 0.14, 0.0]
+[time]
+end = 1.0
+[output]
+monitor_every = 0.02
+";
+    let c = Case::from_toml(text, Path::new(".")).unwrap();
+    let mut k = Keep::default();
+    run(&c, &mut k).unwrap();
+    let rows = &k.rows[5..];
+    let mean = |f: &dyn Fn(&Monitor) -> f64| rows.iter().map(f).sum::<f64>() / rows.len() as f64;
+    let lift = mean(&|m| m.loads[1].force[1]) / (1000.0 * 9.81 * 0.04 * 0.04);
+    let speed = (2.0 * mean(&|m| m.kinetic) / (1000.0 * 0.0584)).sqrt();
+    println!("lift {lift}, speed {speed}");
+    assert!((lift - 1.0).abs() < 0.03, "{lift}");
+    assert!(speed < 0.01, "{speed} m/s (rms)");
 }

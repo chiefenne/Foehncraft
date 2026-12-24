@@ -1,0 +1,57 @@
+# A spur gear churns in an oil bath (3D, step 40, stage S4).
+#
+#   foehn call sph.run --input examples/cases/tools/sph_gear_in_oil.json
+#
+# Gear: module 3 mm, 53 teeth, 24 mm wide (spur_gear_m3_z53.stl, from
+# tools/mesh/spur_gear_stl.py, in mm), 1000 rpm, a third of its height in the
+# oil. Oil of 45 mm2/s. The boundary layer on the ends of the gear is about
+# 1 mm, thinner than the particles there: the wall function gives its stress.
+#
+# Particles of 2 mm at the gear, 4 mm elsewhere.
+
+case_format = "sph-0.1"
+
+[sph]
+dimension = 3
+spacing = 0.004
+walls = "wall-function"
+turbulence = "sigma"
+gravity = [0.0, -9.81, 0.0]
+max_speed = 13.0            # one and a half times the speed of the tips
+
+[fluid]
+density = 885.0
+viscosity = 0.039825
+tension = 9.0e4             # the pressure of the air: at more it cavitates (Pa)
+
+[[fill]]
+shape = "box"
+lower = [-0.124, -0.104, -0.04]
+upper = [0.124, -0.024, 0.04]
+
+[[wall]]
+name = "housing"
+shape = "box"
+solid = "outside"
+lower = [-0.124, -0.104, -0.04]
+upper = [0.124, 0.104, 0.04]
+
+[[wall]]
+name = "gear"
+shape = "stl"
+file = "spur_gear_m3_z53.stl"
+scale = 0.001
+omega = [0.0, 0.0, 104.71975511965977]
+ramp = 0.03                 # half a turn; at once it would tear the oil
+
+[[refine]]
+wall = "gear"
+spacing = 0.002
+distance = 0.001
+
+[time]
+end = 0.135                 # two turns after the start
+
+[output]
+particles_every = 0.006
+monitor_every = 0.0012

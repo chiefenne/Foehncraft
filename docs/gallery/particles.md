@@ -6,6 +6,8 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 |---|---|---|---|
 | 471 | [Liquids that splash: a collapsing column, a drum with three bars, water on a block](#sph-splashing) | S1 to S3 | `sph.run`, `sph.fill`, `[[fill]]`, `[[wall]]`, `omega`, `start = "packed"`, `viscous`, `run.backend` |
 | 497 | [Fine particles that move with the bars](#sph-fine-zones) | S4 | `[[refine]]`, `growth` |
+| 499a | [A gear churns in an oil bath](#sph-gear) | S4 | `walls = "wall-function"`, `turbulence`, `ramp` |
+| 499b | [A drop falls into a pool, particles inside a finite-volume flow](#sph-in-a-flow) | S5 | `[sph]` of a flow case, `forcing`, `blend` |
 
 ---
 
@@ -112,3 +114,77 @@ around it: the floor carries the weight within 0.1 %, the pressure lies
 within 1.4 % (rms) of the hydrostatic one. The rotating cylinders with 1 mm particles at the inner
 wall and 2 mm elsewhere give the inner torque of 1 mm particles everywhere
 within 0.5 %, with 7 900 instead of 23 600 particles (0.2 s after the start).
+
+---
+
+<a id="sph-gear"></a>
+## 499a. A gear churns in an oil bath
+
+<img src="../figures/gallery/sph_gear_in_oil.png" alt="Three cuts through the middle of a gear that turns in a box with oil. After 30 ms the teeth drag a fast layer of oil along and up the side. After 72 and 126 ms the oil has left the teeth: an empty groove lies between the teeth and the oil. Below, the torque over two turns: 0.5 N m while the gear speeds up, then between 0.05 and 0.25, below the line of the fit at 0.28" width="1125" height="720">
+
+A spur gear (module 3 mm, 53 teeth, 24 mm wide) turns at 1000 rpm, a third
+of its height in oil of 45 mm²/s. The particles are 2 mm large at the gear
+and 4 mm elsewhere, 42 533 of oil at the start. The boundary layer on the
+ends of the gear is about 1 mm thick, so the wall function gives its stress.
+
+**The torque does not match the measurements.** While the gear comes up to
+its speed, the teeth fling the oil out of their gaps. After that a groove
+stays open around the teeth, and most of the torque comes from the ends of
+the gear:
+
+| Speed | Mean torque of the last full turn | Fit of measured torques (Changenet & Velex 2007) |
+|---|---:|---:|
+| 1000 rpm | 0.09 N m | 0.28 N m |
+| 3000 rpm | 0.19 N m | 0.73 N m |
+
+The runs have no air, which in a real box flows into the groove and mixes
+with the oil, and three particles over the height of a tooth; and the wall
+function alone gives about a third too little torque on a plain disc. How
+much each of these adds to the gap is not known yet. Use the case to see where the oil goes,
+not for the loss of a gearbox.
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn call sph.run --input examples/cases/tools/sph_gear_in_oil.json
+python3 -m tools.plot.sph gear gear.png output/sph_gear_in_oil
+```
+
+The two turns take 12 000 steps, an hour on two cores of a cloud machine.
+
+---
+
+<a id="sph-in-a-flow"></a>
+## 499b. A drop falls into a pool, particles inside a finite-volume flow
+
+<img src="../figures/gallery/sph_drop_into_pool.png" alt="Six pictures of a drop that falls into a pool. The water above the lower dashed line is drawn as particles, coloured by speed, the water below it lies on the mesh; the air around is grey, darker where it is fast. The drop hits, throws up a crown on both sides, opens a crater, and the water that flows back rises as a jet in the middle" width="800" height="904">
+
+`examples/cases/flow/sph_drop_into_pool.toml` computes the air and the calm
+water at the bottom as a volume of fluid on a mesh of 60 × 100 cells, and
+the water between the two dashed lines, where it splashes, as particles. The
+particles push the air, the air presses on them, and water that crosses the
+lower line changes from one to the other. The volume of the water stays the
+same to the last digits. Crater, crown and jet have the size and the timing
+of the run without particles; the crown breaks into drops here and smears
+over the cells there.
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/sph_drop_into_pool.toml --out output/sph_drop_into_pool
+python3 -m tools.plot.sph pool pool.png output/sph_drop_into_pool
+```
+
+The 700 steps take two minutes on one core of a cloud machine.
+
+<img src="../figures/gallery/sph_sloshing.png" alt="Left, the sloshing water as particles coloured by speed, at half a period, when it almost stands still, and at three quarters, when it is fastest near the surface. Right, the height of the first mode over three seconds against the exact cosine: the period is two per cent shorter and the height falls slowly" width="800" height="427">
+
+`sph_sloshing.toml` has all of its liquid as particles, under a gas of a
+fifth of its density, and swings in the first mode of a tank. The exact
+period of small waves counts both fluids: 1.447 s. The run gives 1.416 s,
+2.2 % less; under air it is 1.6 % less (1.164 against 1.183 s). The height
+falls by 11 and 7 % per period; the linear theory has no friction.
+
+**What to know.** The lower line lies in calm water, the hardest place for
+such a line: the two solvers disturb each other a little there, 0.04 m/s
+after 0.24 s, just before the drop, which comes with 2.6 m/s, hits. Put an open side where the
+liquid moves on, or some way below a splash
+([step 40](../requirements/step40-sph.md#findings-of-s5)).

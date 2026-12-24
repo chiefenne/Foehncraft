@@ -1,4 +1,4 @@
-"""Pictures of particle runs (step 40, L56; gallery 471).
+"""Pictures of particle runs (step 40, L56; gallery 471, 499).
 
     pip install matplotlib h5py numpy
     python3 -m tools.plot.sph column OUT.png RUN     water column against Martin & Moyce
@@ -6,8 +6,12 @@
     python3 -m tools.plot.sph fine OUT.png RUN       the drum with fine particles at the bars
     python3 -m tools.plot.sph cylinders OUT.png RUN  velocity against the exact profile
     python3 -m tools.plot.sph block OUT.png RUN      the 3D water column on a block
+    python3 -m tools.plot.sph gear OUT.png RUN       a gear in an oil bath, and its torque
+    python3 -m tools.plot.sph pool OUT.png RUN       a drop falls into a pool, particles in a flow
+    python3 -m tools.plot.sph sloshing OUT.png RUN   the first sloshing mode against the exact one
 
-RUN is the output folder of `sph.run`.
+RUN is the output folder of `sph.run`; of `foehn flow` for `pool` and
+`sloshing`.
 """
 import csv
 import json
@@ -167,8 +171,106 @@ def block(out, run):
     fig.savefig(out, dpi=DPI)
 
 
+def gear(out, run):
+    """A gear in an oil bath: the oil in the middle of its width, and the torque."""
+    fig = plt.figure(figsize=(12.5, 8), layout="constrained")
+    grid = fig.add_gridspec(2, 3, height_ratios=[1, 0.6])
+    axes = []
+    for k, t in enumerate((0.03, 0.072, 0.126)):
+        a = fig.add_subplot(grid[0, k])
+        time, path = nearest(run, t)
+        x, liquid, v, volume = read(path, "velocity", "volume")
+        size = np.cbrt(volume)
+        cut = np.abs(x[:, 2]) < 0.5 * size
+        points = 72 * 3.9 / 0.26  # of the paper per metre
+        wall = cut & ~liquid
+        a.scatter(x[wall, 0], x[wall, 1], s=(size[wall] * points) ** 2, lw=0, c="0.6")
+        oil = cut & liquid
+        speed = np.linalg.norm(v[oil], axis=1)
+        m = a.scatter(x[oil, 0], x[oil, 1], c=speed, s=(size[oil] * points) ** 2, lw=0, cmap=RAINBOW, vmin=0, vmax=8)
+        a.set(aspect="equal", xlim=(-0.13, 0.13), ylim=(-0.11, 0.11), title=f"t = {time * 1e3:.0f} ms")
+        a.axis("off")
+        axes.append(a)
+    fig.colorbar(m, ax=axes, label="speed of the oil (m/s)", orientation="horizontal", fraction=0.04)
+    a = fig.add_subplot(grid[1, :])
+    d = table(run)
+    turns = np.where(d["time"] < 0.03, d["time"] ** 2 / 0.06, d["time"] - 0.015) / 0.06
+    a.plot(turns, -d["gear_tz"], color="#1f6fd0", lw=1, label="particles")
+    a.axhline(0.28, color="k", lw=1, label="fit of measured torques, Changenet & Velex 2007")
+    a.set(xlabel="turns", ylabel="torque on the gear (N m)", ylim=(0, 0.7), xlim=(0, None))
+    a.grid(alpha=0.3)
+    a.legend()
+    fig.savefig(out, dpi=90)
+
+
+def cells(run, step, *names):
+    """Centres of the cells of a flow run, and the named cell fields."""
+    with h5py.File(os.path.join(run, f"fields_{step:06d}.vtkhdf"), "r") as f:
+        part = f["VTKHDF"]["internal"]
+        x = part["Points"][:][part["Connectivity"][:].reshape(-1, 8)].mean(axis=1)
+        return (x, *[part["CellData"][n][:] for n in names])
+
+
+def pool(out, run):
+    """A drop falls into a pool: air, water on the mesh and particles."""
+    fig, axes = plt.subplots(2, 3, figsize=(11.5, 13), layout="constrained")
+    for a, step in zip(axes.flat, (200, 280, 340, 460, 600, 700), strict=True):
+        x, alpha, u = cells(run, step, "volume_fraction", "velocity")
+        speed = np.linalg.norm(u, axis=1)
+        columns = np.unique(x[:, 0].round(6)).size
+        order = np.lexsort((x[:, 0], x[:, 1]))
+        box = (0, 0.6, 0, 1.0)
+        air = a.imshow(speed[order].reshape(-1, columns), origin="lower", extent=box, cmap="Greys", vmin=0, vmax=10,
+                       interpolation="bilinear")
+        below = np.where((alpha > 0.5) & (x[:, 1] < 0.12), speed, np.nan)
+        a.imshow(below[order].reshape(-1, columns), origin="lower", extent=box, cmap=RAINBOW, vmin=0, vmax=2.5)
+        q, liquid, v = read(os.path.join(run, "sph", f"particles_{step:06d}.vtkhdf"), "velocity")
+        inside = liquid & (q[:, 1] > 0.12)
+        m = a.scatter(q[inside, 0], q[inside, 1], c=np.linalg.norm(v[inside], axis=1), s=2.6, lw=0, cmap=RAINBOW,
+                      vmin=0, vmax=2.5)
+        for y in (0.12, 0.8):
+            a.axhline(y, color="k", lw=0.8, ls="--")
+        a.set(xlim=(0, 0.6), ylim=(0, 0.85), xticks=[], yticks=[], title=f"t = {step * 1e-3:.2f} s")
+    fig.colorbar(m, ax=axes[0], label="speed of the water (m/s)", fraction=0.03)
+    fig.colorbar(air, ax=axes[1], label="speed of the air (m/s)", fraction=0.03)
+    fig.savefig(out, dpi=80)
+
+
+def sloshing(out, run):
+    """The sloshing water at a quarter and at half a period, and its mode."""
+    fig = plt.figure(figsize=(12, 6.4), layout="constrained")
+    grid = fig.add_gridspec(2, 2, width_ratios=[1, 1.25])
+    for k, step in enumerate((360, 540)):
+        a = fig.add_subplot(grid[k, 0])
+        q, liquid, v = read(os.path.join(run, "sph", f"particles_{step:06d}.vtkhdf"), "velocity")
+        m = a.scatter(q[liquid, 0], q[liquid, 1], c=np.linalg.norm(v[liquid], axis=1), s=3, lw=0, cmap=RAINBOW,
+                      vmin=0, vmax=0.12)
+        a.set(xlim=(0, 1), ylim=(0, 0.62), aspect="equal", title=f"t = {step * 2e-3:.2f} s")
+        fig.colorbar(m, ax=a, label="speed (m/s)")
+    time, height = [], []
+    for step in range(0, 1501, 20):
+        path = os.path.join(run, "sph", f"particles_{step:06d}.vtkhdf")
+        if not os.path.exists(path):
+            continue
+        q, liquid = read(path)
+        time.append(step * 2e-3)
+        # a surface 0.5 + h cos(pi x) moves the centre of mass by -4 h / pi^2
+        height.append(1e3 * np.pi**2 / 4 * (0.5 - q[liquid, 0].mean()))
+    a = fig.add_subplot(grid[:, 1])
+    light, heavy, k = 200.0, 1000.0, np.pi
+    w = np.sqrt(9.81 * k * (heavy - light) / ((heavy + light) / np.tanh(k / 2)))
+    t = np.linspace(0, 3, 300)
+    a.plot(t, 30 * np.cos(w * t), "k-", lw=1, label="linear theory, no friction")
+    a.plot(time, height, "o-", ms=3, lw=1, color="#1f6fd0", label="particles in the flow")
+    a.set(xlabel="time (s)", ylabel="height of the first mode, from the centre of mass (mm)", xlim=(0, 3))
+    a.grid(alpha=0.3)
+    a.legend(loc="lower right")
+    fig.savefig(out, dpi=DPI)
+
+
 if __name__ == "__main__":
-    pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block}
+    pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block,
+                "gear": gear, "pool": pool, "sloshing": sloshing}
     if len(sys.argv) != 4 or sys.argv[1] not in pictures:
         raise SystemExit(__doc__)
     pictures[sys.argv[1]](sys.argv[2], sys.argv[3])

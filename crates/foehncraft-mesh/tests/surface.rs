@@ -298,6 +298,7 @@ fn signed_distance_converges_to_the_sphere() {
             // exact closest point of the hierarchy against brute force
             let b = s.bvh().brute_force(x).unwrap().distance;
             assert_eq!(d.abs(), b);
+            assert_eq!(d, s.signed_distance_clean(x));
             worst = worst.max((d - (r - 1.0)).abs());
         }
         // inscribed polyhedron: the error is the sagitta, h² / 8

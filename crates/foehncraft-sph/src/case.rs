@@ -20,6 +20,7 @@ pub struct Case {
     /// The liquid.
     pub fluid: Fluid,
     /// Where the liquid is at the start.
+    #[serde(default)]
     pub fill: Vec<Fill>,
     /// The walls.
     #[serde(default)]
@@ -93,13 +94,16 @@ pub struct Sph {
     /// their own size.
     #[serde(default)]
     pub domain: Option<[[f64; 3]; 2]>,
-    /// `slip` or `no-slip` walls.
+    /// `slip`, `no-slip` or `wall-function` walls.
     #[serde(default)]
     pub walls: WallSpec,
     /// The viscous force: `stress` (default with no-slip walls) or `pairs`
     /// (default with slip walls).
     #[serde(default)]
     pub viscous: Option<ViscousSpec>,
+    /// The eddies smaller than the particles: `none` or `sigma`.
+    #[serde(default)]
+    pub turbulence: TurbulenceSpec,
     /// Gravity (m/s²).
     #[serde(default)]
     pub gravity: [f64; 3],
@@ -117,7 +121,7 @@ impl Sph {
     /// The viscous force: from the stress where the friction at walls counts.
     pub fn viscous(&self) -> ViscousSpec {
         self.viscous.unwrap_or(match self.walls {
-            WallSpec::NoSlip => ViscousSpec::Stress,
+            WallSpec::NoSlip | WallSpec::WallFunction => ViscousSpec::Stress,
             WallSpec::Slip => ViscousSpec::Pairs,
         })
     }
@@ -181,6 +185,22 @@ pub enum WallSpec {
     Slip,
     /// The liquid moves with the wall.
     NoSlip,
+    /// The liquid moves with the wall, through a boundary layer thinner than
+    /// a particle: the stress comes from the law of the wall (Werner &
+    /// Wengle 1991), and from the linear profile where that is thicker.
+    WallFunction,
+}
+
+/// The eddies smaller than the particles (large-eddy simulation).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TurbulenceSpec {
+    /// No model.
+    #[default]
+    None,
+    /// The σ model (Nicoud et al. 2011), C = 1.35: no eddy viscosity in
+    /// plain shear, in solid rotation and at walls.
+    Sigma,
 }
 
 /// The viscous force.
@@ -203,6 +223,16 @@ pub struct Fluid {
     /// Dynamic viscosity (Pa s).
     #[serde(default)]
     pub viscosity: f64,
+    /// Pressure at the start on top of the hydrostatic one (Pa), for a
+    /// container full of liquid: high enough that the pressure of the flow
+    /// falls nowhere below 0. With a free surface it stays 0.
+    #[serde(default)]
+    pub pressure: f64,
+    /// The largest tension the liquid bears (Pa); at more it cavitates and
+    /// the pressure stays there. Without it the liquid holds on under any
+    /// tension, which hurls single particles away where a fast wall tears it.
+    #[serde(default)]
+    pub tension: Option<f64>,
 }
 
 /// `[[fill]]`: a shape full of liquid (less the walls).
@@ -214,6 +244,22 @@ pub struct Fill {
     /// Velocity at the start (m/s).
     #[serde(default)]
     pub velocity: [f64; 3],
+    /// Angular velocity at the start (rad/s), about `pivot`: the liquid
+    /// turns as a solid body.
+    #[serde(default)]
+    pub omega: [f64; 3],
+    /// Point of the axis of `omega` (m).
+    #[serde(default)]
+    pub pivot: [f64; 3],
+}
+
+impl Fill {
+    /// The velocity at the start at a point.
+    pub(crate) fn start(&self, x: [f64; 3]) -> [f64; 3] {
+        let r = [0, 1, 2].map(|d| x[d] - self.pivot[d]);
+        let u = crate::solve::cross(self.omega, r);
+        [0, 1, 2].map(|d| self.velocity[d] + u[d])
+    }
 }
 
 /// The side of a wall's surface that is solid.
@@ -248,6 +294,10 @@ pub struct Wall {
     /// of the torque (m).
     #[serde(default)]
     pub pivot: [f64; 3],
+    /// Time over which the wall comes up to its speed, evenly (s; 0: at
+    /// once). A wall that jumps to its speed in the liquid tears it.
+    #[serde(default)]
+    pub ramp: f64,
 }
 
 /// `[[refine]]`: smaller particles at a wall, with which the zone moves, or
@@ -353,8 +403,11 @@ impl Default for Output {
 /// table with a flattened shape).
 fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
     for (name, own) in [
-        ("fill", &["velocity"][..]),
-        ("wall", &["name", "solid", "velocity", "omega", "pivot"][..]),
+        ("fill", &["velocity", "omega", "pivot"][..]),
+        (
+            "wall",
+            &["name", "solid", "velocity", "omega", "pivot", "ramp"][..],
+        ),
         ("refine", &["wall", "spacing", "distance"][..]),
     ] {
         let Some(toml::Value::Array(list)) = t.get(name) else {
@@ -435,7 +488,21 @@ impl Case {
         if !pos(self.fluid.density) || !not_neg(self.fluid.viscosity) {
             return bad("the liquid needs a positive `density` and a `viscosity` of at least 0");
         }
-        if self.fill.is_empty() {
+        if (s.walls == WallSpec::WallFunction || s.turbulence != TurbulenceSpec::None)
+            && (self.fluid.viscosity == 0.0 || s.viscous() != ViscousSpec::Stress)
+        {
+            return bad(
+                "`sph.walls = \"wall-function\"` and `sph.turbulence` need a `viscosity` above 0 and `sph.viscous = \"stress\"`",
+            );
+        }
+        if !not_neg(self.fluid.pressure) {
+            return bad("`fluid.pressure` must not be negative");
+        }
+        if self.fluid.tension.is_some_and(|t| !not_neg(t)) {
+            return bad("`fluid.tension` must not be negative");
+        }
+        // (a coupled run may start without liquid: it comes in later)
+        if self.fill.is_empty() && self.sph.domain.is_none() {
             return bad("no `[[fill]]`: the case has no liquid");
         }
         if !pos(self.time.end) || !(pos(self.time.courant) && self.time.courant <= 1.0) {
@@ -449,13 +516,16 @@ impl Case {
             return bad("the output intervals must not be negative");
         }
         for f in &self.fill {
-            if !fin(&f.velocity) {
-                return bad("the `velocity` of a `[[fill]]` must be finite");
+            if !fin(&f.velocity) || !fin(&f.omega) || !fin(&f.pivot) {
+                return bad("`velocity`, `omega` and `pivot` of a `[[fill]]` must be finite");
             }
         }
         for (k, w) in self.wall.iter().enumerate() {
             if !fin(&w.velocity) || !fin(&w.omega) || !fin(&w.pivot) {
                 return bad(&format!("wall `{}`: the motion must be finite", w.name));
+            }
+            if !not_neg(w.ramp) {
+                return bad(&format!("wall `{}`: `ramp` must not be negative", w.name));
             }
             if self.wall[..k].iter().any(|o| o.name == w.name) {
                 return bad(&format!("two walls are named `{}`", w.name));

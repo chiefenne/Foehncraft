@@ -6,6 +6,8 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 |---|---|
 | 471 | [Run a liquid as particles](#sph-run) |
 | 497 | [Put fine particles where they are needed](#sph-refine) |
+| 499a | [Get the churning torque of a gear](#sph-gear) |
+| 499b | [Put particles into a finite-volume flow](#sph-in-a-flow) |
 
 ---
 
@@ -143,4 +145,91 @@ coarsest is refused.
 
 ```sh
 target/release/foehn call sph.run --input examples/cases/tools/sph_drum_with_fine_bars.json
+```
+
+---
+
+<a id="sph-gear"></a>
+## 499a. Get the churning torque of a gear
+
+Take the gear as an STL file; `tools/mesh/spur_gear_stl.py` writes a spur gear
+with involute flanks:
+
+```sh
+python3 -m tools.mesh.spur_gear_stl gear.stl --module 3 --teeth 53 --width 24
+```
+
+```toml
+[sph]
+dimension = 3
+spacing = 0.004
+walls = "wall-function"   # the boundary layer is thinner than a particle
+turbulence = "sigma"
+
+[fluid]
+density = 885.0
+viscosity = 0.0398
+tension = 9.0e4           # Pa; at more the oil cavitates
+
+[[wall]]
+name = "gear"
+shape = "stl"
+file = "gear.stl"
+scale = 0.001             # the file is in mm
+omega = [0.0, 0.0, 104.72]
+ramp = 0.03               # comes up to its speed in half a turn
+
+[[refine]]
+wall = "gear"
+spacing = 0.002
+distance = 0.001
+```
+
+1. Give the wall a `ramp` of about half a turn: a gear that jumps to its
+   speed tears the oil. The `tension` is the pressure of the
+   air: a smaller one lets the oil part from the teeth sooner.
+2. The finest particles must fit between two teeth, at least three across.
+3. The torque is `gear_tz` in `sph.csv`, the mean since the row before. Leave
+   out the first turn and take the mean of whole turns.
+4. Do not take the number for the loss of a gearbox: the oil leaves the
+   teeth and the torque is a quarter to a third of the measured one
+   ([gallery 499a](../gallery/particles.md#sph-gear)).
+
+```sh
+target/release/foehn call sph.run --input examples/cases/tools/sph_gear_in_oil.json
+```
+
+---
+
+<a id="sph-in-a-flow"></a>
+## 499b. Put particles into a finite-volume flow
+
+Start from a volume-of-fluid case that runs, with the liquid as the first
+phase, and write a particle case with the same density, viscosity and gravity
+([keys](../cases/sph.md#particles-in-a-flow)). Then add to the flow case:
+
+```toml
+[sph]
+case = "../sph/drop_into_pool.toml"
+lower = [0.0, 0.12, 0.0]  # the zone; without the corners all liquid is particles
+upper = [0.6, 0.8, 0.01]
+
+[time]
+scheme = "bdf1"
+```
+
+1. Take particles of half the size of a cell, or of its size at most.
+2. The walls of the particle case are those of the flow. Its `[[fill]]` holds
+   the liquid of the zone and of the layer around it at the start, the same as
+   the `[[vof.region]]` of the flow.
+3. A side of the zone lies on the edge of the mesh, or at least 4.4 spacings
+   (2D) inside: there the layer of particles that the flow leads has its place.
+   Such a side is open, and liquid goes through it both ways.
+4. Lay open sides where the liquid passes, or well below a splash. In calm
+   water they stir it slowly.
+5. `sph/` beside the fields holds the particles; the log tells how many came in
+   and went out.
+
+```sh
+target/release/foehn flow examples/cases/flow/sph_drop_into_pool.toml --out output/sph_drop_into_pool
 ```

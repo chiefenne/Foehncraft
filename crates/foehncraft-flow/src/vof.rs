@@ -694,6 +694,11 @@ pub struct Vof {
     saved: Option<Saved>,
     /// σ κ_f (α_N − α_P) per face of the last refresh.
     pub tension_offset: Vec<f64>,
+    /// α from the particles for the next advance.
+    pub given: Option<Given>,
+    /// Storage of mass of the last step (kg/s) where α was given: the one
+    /// that its mass fluxes balance.
+    pub mass_rate: Option<f64>,
     /// The totals of the run.
     pub totals: Totals,
     volume: Vec<f64>,
@@ -719,6 +724,18 @@ pub struct Vof {
     /// The normals of gradients below this length are zero: 10⁻⁶ over the
     /// mean cell size (1/m).
     delta: f64,
+}
+
+/// The volume fraction that the particles of a coupled run give (step 40,
+/// S5): cells, α there and its weight against the advected one.
+#[derive(Debug, Clone, Default)]
+pub struct Given {
+    /// Cells, ascending.
+    pub cells: Vec<u32>,
+    /// α of the particles.
+    pub alpha: Vec<f64>,
+    /// 0: the advected α stays, 1: that of the particles.
+    pub weight: Vec<f64>,
 }
 
 /// β of the ω equation in the damping of Egorov et al. (2004).
@@ -819,6 +836,9 @@ pub struct Totals {
     /// The interface cells held at T_sat in the current step.
     #[serde(default)]
     pub interface_cells: usize,
+    /// Volume of phase 1 that the particles of a coupled run added (m³, net).
+    #[serde(default)]
+    pub volume_given: f64,
 }
 
 /// The start field of α from `[vof] initial` and the regions.
@@ -954,6 +974,8 @@ impl Vof {
             old: None,
             saved: None,
             tension_offset: vec![0.0; nf],
+            given: None,
+            mass_rate: None,
             totals: Totals::default(),
             volume: disc.cell_volume[..nc].to_vec(),
             thermal: None,
@@ -1263,12 +1285,113 @@ impl Vof {
         self.totals.clipped_volume += clip;
         self.totals.substeps = n;
         self.totals.max_substeps = self.totals.max_substeps.max(n);
-        let a = dev.download_with_halo(self.alpha)?;
-        let af = dev.download(self.alpha_f_mean)?;
+        let mut a = dev.download_with_halo(self.alpha)?;
+        let mut af = dev.download(self.alpha_f_mean)?;
+        let given = self.given.take();
+        self.mass_rate = None;
+        if let Some(g) = &given {
+            self.take_given(dev, g, &mut a, &mut af);
+            dev.upload(self.alpha, &a)?;
+        }
         self.totals.volume = self.phase_volume(dev, &a);
         self.totals.alpha_range = self.range(&a);
         self.mix(dev, &a, &af);
+        if let Some(g) = &given {
+            let flux = dev.download(self.flux)?;
+            self.balance_given(g, &flux, dt);
+        }
         Ok(af)
+    }
+
+    /// Sets α of the particles in the cells, and on the faces between two
+    /// of them.
+    fn take_given(&mut self, dev: &dyn FlowDevice, g: &Given, a: &mut [f64], af: &mut [f64]) {
+        let mut set = vec![false; self.volume.len()];
+        let mut mixed = Vec::with_capacity(g.cells.len());
+        let (mut before, mut change) = (0.0, 0.0);
+        for ((c, x), w) in g.cells.iter().zip(&g.alpha).zip(&g.weight) {
+            let c = *c as usize;
+            let new = (w * x + (1.0 - w) * a[c]).clamp(0.0, 1.0);
+            before += self.volume[c] * a[c];
+            change += self.volume[c] * (new - a[c]);
+            mixed.push(new);
+            set[c] = true;
+        }
+        // the liquid of the start and of the boundaries, less what is
+        // outside of the zone, is what the zone has: the cells of the
+        // surface take up the difference, each by its α (1 − α)
+        let want = self.totals.volume_start - self.totals.volume_out;
+        let missing = want - (self.phase_volume(dev, a) + change);
+        let room = |s: f64, x: f64| (x + 4.0 * s * x * (1.0 - x)).clamp(0.0, 1.0);
+        let volume = |s: f64| {
+            (g.cells.iter().zip(&mixed))
+                .map(|(c, x)| self.volume[*c as usize] * room(s, *x))
+                .sum::<f64>()
+        };
+        let (mut lo, mut hi) = (-0.25, 0.25);
+        for _ in 0..40 {
+            let s = 0.5 * (lo + hi);
+            if volume(s) < before + change + missing {
+                lo = s;
+            } else {
+                hi = s;
+            }
+        }
+        let shift = 0.5 * (lo + hi);
+        let mut change = 0.0;
+        for (c, x) in g.cells.iter().zip(&mixed) {
+            let c = *c as usize;
+            let new = room(shift, *x);
+            change += self.volume[c] * (new - a[c]);
+            a[c] = new;
+        }
+        self.totals.volume_given += change;
+        let ni = self.neighbour.len();
+        for (f, af) in af.iter_mut().enumerate() {
+            let p = self.owner[f] as usize;
+            if !set.get(p).is_some_and(|s| *s) {
+                continue;
+            }
+            if f >= ni {
+                *af = a[p];
+                continue;
+            }
+            let n = self.neighbour[f] as usize;
+            if set.get(n).is_some_and(|s| *s) {
+                // the lighter side: what comes into a cell of gas then has the
+                // density of gas, and the density that `balance_given` finds
+                // stays positive up to a Courant number of 1
+                *af = a[p].min(a[n]);
+            }
+        }
+    }
+
+    /// The density of level n in the cells of the particles: the one that
+    /// the mass fluxes of the step balance, so that the time term of the
+    /// momentum is ρ Du/Dt and the given change of α pushes nothing.
+    fn balance_given(&mut self, g: &Given, flux: &[f64], dt: f64) {
+        let mut net = vec![0.0; self.volume.len()];
+        let ni = self.neighbour.len();
+        for (f, q) in flux.iter().enumerate() {
+            let m = q * self.rho_face[f];
+            if let Some(x) = net.get_mut(self.owner[f] as usize) {
+                *x += m;
+            }
+            if f < ni
+                && let Some(x) = net.get_mut(self.neighbour[f] as usize)
+            {
+                *x -= m;
+            }
+        }
+        if let Some(old) = &mut self.old {
+            for c in &g.cells {
+                let c = *c as usize;
+                old[0][c] = self.rho_cell[c] + dt / self.volume[c] * net[c];
+            }
+            let stored = (self.volume.iter().zip(&self.rho_cell).zip(&old[0]))
+                .map(|((v, now), old)| v * (now - old) / dt);
+            self.mass_rate = Some(stored.sum());
+        }
     }
 
     /// Starts a step: the density of now becomes level n (level n − 1 the

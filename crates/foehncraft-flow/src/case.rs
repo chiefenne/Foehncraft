@@ -1017,6 +1017,10 @@ pub struct FlowCase {
     /// `[vof]` with two `[[vof.phase]]` tables.
     #[serde(default, skip_serializing_if = "crate::vof::VofSection::is_empty")]
     pub vof: crate::vof::VofSection,
+    /// The liquid of a volume-of-fluid case as particles, everywhere or in
+    /// a box (step 40, S5): `[sph]`.
+    #[serde(default, skip_serializing_if = "crate::sph::SphSection::is_empty")]
+    pub sph: crate::sph::SphSection,
     /// Gas bubbles dispersed in the liquid of `[fluid]` by the two-fluid
     /// model (L3, MP3): `[two_fluid]` with `[two_fluid.gas]`.
     #[serde(
@@ -1284,6 +1288,7 @@ impl FlowCase {
             buoyancy: _,
             immersed: _,
             vof: _,
+            sph: _,
             two_fluid: _,
             spray: _,
             datums: _,
@@ -1470,6 +1475,7 @@ impl FlowCase {
         crate::expr::resolve_paths(&mut c.tables, dir);
         c.materials.resolve_paths(dir);
         c.spray.resolve_paths(dir);
+        c.sph.resolve_paths(dir);
         if let Some(ch) = c.chemistry.as_mut() {
             ch.resolve_paths(dir);
         }
@@ -1795,6 +1801,7 @@ impl FlowCase {
         crate::rotor::validate(self)?;
         crate::spray::validate(self)?;
         crate::vof::validate(self)?;
+        crate::sph::validate(self)?;
         crate::twofluid::validate(self)?;
         crate::immersed::check_case(self)?;
         crate::datum::validate(self)?;

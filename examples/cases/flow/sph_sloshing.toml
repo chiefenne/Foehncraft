@@ -1,0 +1,64 @@
+# Water as particles sloshes under a heavy gas in a closed tank (step 40,
+# stage S5): the finite volumes carry the gas, all of the water is particles.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/sph_sloshing.toml
+#
+# The first standing wave of two liquids of the depths h = 0.5 m has the
+# period 2 pi / w with w^2 = g k (r1 - r2) / (r1/tanh(kh) + r2/tanh(kh)),
+# k = pi / 1 m. The gas is a fifth as heavy as the water (as in a tank under
+# high pressure): the period is 1.447 s, and 1.182 s without gas. A coupling
+# that does not give the pressure of the gas to the particles misses it by
+# 18 %.
+#
+# Cells of 20 mm, particles of 10 mm, 2 ms per step.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 1.0, 0.02]
+cells = [50, 50, 1]
+[fluid]
+density = 200
+viscosity = 1.82e-5
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[vof]
+scheme = "thinc"
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 1.0e-3
+[[vof.phase]]
+name = "gas"
+density = 200
+viscosity = 1.82e-5
+[[vof.region]]
+shape = "field"
+fraction = "min(1, max(0, 0.5 + 50*(0.5 + 0.03*cos(3.141592653589793*x) - y)))"
+[sph]
+case = "../sph/sloshing_water.toml"
+[boundary.xmin]
+type = "slip-wall"
+[boundary.xmax]
+type = "slip-wall"
+[boundary.ymin]
+type = "slip-wall"
+[boundary.ymax]
+type = "slip-wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[solver]
+algorithm = "piso"
+log_every = 100
+[time]
+scheme = "bdf1"
+time_step = 2.0e-3
+steps = 1500
+[output]
+fields_every = 20
+[verification]
+require_convergence = false

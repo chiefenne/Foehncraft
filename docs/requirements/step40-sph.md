@@ -1,11 +1,14 @@
-# Step 40: smoothed particle hydrodynamics (L56, D500 to D509)
+# Step 40: smoothed particle hydrodynamics (L56, D500 to D511)
 
 Status: maintainer go of 2026-12-22 ("add an SPH module with the current
 best models but extendable"; "a full SPH and one coupled to finite
 volumes"; "CPU and GPU speed are key goals"). **Stages S1 (CPU) and
-S2 (GPU) implemented 2026-12-22, S3 (wall torque, restart) and the first
-half of S4 (particles of several sizes) 2026-12-23**, [gallery 471](../gallery/particles.md#sph-splashing). The
-stages below follow in this order; the finite-volume solver stays the core
+S2 (GPU) implemented 2026-12-22, S3 (wall torque, restart) 2026-12-23,
+S4 (particles of several sizes, wall function) and S5 (coupling with the
+finite volumes) 2026-12-24**; the gear check of S4 is not met (findings
+below), [gallery 471](../gallery/particles.md#sph-splashing) and
+[gallery 499](../gallery/particles.md#sph-in-a-flow). The stages below
+followed in this order; the finite-volume solver stays the core
 of Foehncraft, the particles are for liquids that splash, break up and meet
 moving parts (sloshing tanks, gear oil, wading), where a mesh is a burden.
 
@@ -20,10 +23,12 @@ acceleration and one for the density rate in each step.
 | Stabilisation | `riemann` (default): a linear Riemann problem per pair with the dissipation limiter η = 3; `delta`: density diffusion δ = 0.1 and artificial viscosity α = 0.02 | Zhang, Hu & Adams 2017; Molteni & Colagrossi 2009, Antuono et al. 2010 |
 | Density diffusion | without its hydrostatic part, so that water at rest stays at rest | Fourtakas et al. 2019 |
 | Tension | pairs under tension change the sign of the own pressure inside the liquid | Sun et al. 2018 |
-| Shifting | inside the liquid only; the velocity field is carried against the shift (the particle samples the field), the density is not | Lind et al. 2012; Sun et al. 2017 |
+| Shifting | inside the liquid only; the velocity field is carried against the shift (the particle samples the field; without the jump to a wall with a wall function), the density is not | Lind et al. 2012; Sun et al. 2017 |
 | Free surface | div r < 0.75 d; no tension there, and a drop on its own has no pressure | Lee et al. 2008 |
 | Viscosity | `stress` (default with no-slip walls): the stress of both particles from corrected velocity gradients, plus the pair force of what the velocity differs from the gradients; `pairs` (default with slip walls): the force along the pair alone | Randles & Libersky 1996, Bonet & Lok 1999, Fatehi & Manzari 2011; Monaghan & Gingold 1983 |
 | Walls | layers of wall particles with the normal and depth of the surface; one-sided Riemann problem along the normal; no-slip by the linear profile through the wall | Zhang, Hu & Adams 2017; Morris et al. 1997 |
+| Boundary layers | `walls = "wall-function"`: the wall stress of the power law, solved for the mean velocity of the first particles; `turbulence = "sigma"`: the σ model for the eddies smaller than the particles | Werner & Wengle 1991; Nicoud et al. 2011 |
+| Full containers | the mean pressure is held: the density error that the sums make for all particles together goes out again | own |
 | Time | position Verlet, two pair sums per step, (c₀ + v) Δt / h = 0.6 | Zhang, Rezavand & Hu 2020 |
 | Several sizes | `[[refine]]`: a particle a third too heavy splits in two, two that are too light merge; h follows the wanted spacing, a pair takes the kernel of its mean h | Yang & Kong 2019; Muta & Ramachandran 2022 |
 | Start | `lattice`, or `packed`: relaxed on the signed distance of the shapes, liquid and walls together | Zhu et al. 2021; Yu, Zhu & Hu 2022; Neher et al. 2025 |
@@ -76,6 +81,27 @@ acceleration and one for the density rate in each step.
   with every third neighbour list, so that mass and momentum stay exact.
   Walls keep the sizes of the start. One time step for all, of the finest
   h. On a GPU the host splits and merges; the lists and steps stay there.
+- **D510** Wall function: with `walls = "wall-function"` the liquid moves
+  with the wall, through a boundary layer thinner than a particle. The
+  viscosity of a pair of a liquid and a wall particle is raised by the ratio
+  of the stress of the power law (Werner & Wengle 1991) to that of the linear
+  profile, never below 1, so slow flows keep the exact no-slip stress. The
+  liquid beside the wall mixes with the eddy viscosity of the same law.
+  `turbulence = "sigma"` is the σ model, which is zero in plain shear and in
+  solid rotation. A wall comes up to its speed over `ramp`, the loads of
+  `sph.csv` are means between its rows, `[fluid] tension` is the largest
+  tension that the liquid bears before it cavitates, and `[fluid] pressure` is the
+  start pressure of a container that is full.
+- **D511** Coupling with the finite volumes: `[sph]` in a volume-of-fluid
+  case makes the liquid in a box, the zone, particles. The finite volumes
+  carry the gas everywhere and the liquid outside of the zone. The particles
+  give the cells their volume fraction, and a force K α ρ/Δt (u_p − u) gives
+  the flow their velocity (Di Mascio et al. 2021); the flow gives back the
+  pressure of the gas at the free surface. At an open side of the zone a
+  layer of particles goes with the flow (Federico et al. 2012; Tafuni et al.
+  2018) and carries the mean of the pressures of the two sides. The volume
+  of the liquid is held exactly. Particles on the CPU, `bdf1`, one mesh, no
+  restart, no ranks (`SPH007`).
 
 ## Stages
 
@@ -87,7 +113,6 @@ acceleration and one for the density rate in each step.
 | S4 | adaptive spacing and a wall model | a gear in an oil bath against measured torque | Opus |
 | S5 | two-way coupling with the finite volumes | a drop through the interface, sloshing with air | Opus, highest effort |
 
-No stage has a time estimate yet; S5 is the least certain.
 
 ## Findings of S1
 
@@ -138,6 +163,73 @@ No stage has a time estimate yet; S5 is the least certain.
   fell through the floor.
 - The rows next to a surface are kept at half a spacing from it while the
   start relaxes: the density error at the start falls from 6 to 0.8 % rms.
+
+- A smooth round wall braked the liquid: its particles do not lie exactly on
+  the surface, and the pairs push along it. The push of a wall particle now
+  goes along the wall normal alone where the walls beside a particle agree,
+  so a frictionless drum full of water in solid rotation loses 0.01 % of its
+  speed per turn. The first form of this rule took the wall particles at a
+  sharp edge for a smooth wall and pushed the water around a block at rest;
+  the limit that tells the two apart is a hundred times smaller now.
+- In a container without a free surface the mean pressure drifts, because
+  nothing ties it down; the liquid then comes under tension or the time
+  step suffers. Holding the mean density cures it, with the same bits in the
+  CPU solver and the GPU kernels.
+- A disc in a closed housing (gap 0.25 of the radius, Daily & Nece 1960) at
+  Re = 10⁶ gives a moment coefficient of 0.0034 to 0.0036 with 16 and
+  0.0037 to 0.0042 with 24 particles per radius, against 0.0056 of the published
+  fit; at Re = 10⁵ 0.0059 to 0.0060 with 16 against 0.0089 to 0.0102. So the
+  torque is about a third low and closes in slowly.
+- In that check the housing first took half the torque of the disc, and the
+  oil lost its spin. The shifting carries the velocity field against the
+  shift, `(δr·∇)v`; with a wall function the jump to the wall is no slope of
+  the field, and carried along it braked the oil. That share is left out
+  now with `walls = "wall-function"`, and both walls carry the same torque.
+- A gear that jumps to its speed tears the oil within 3 ms; hence `ramp`.
+- Single particles between the teeth became faster than the speed of sound of
+  the run. The kernel reaches through a tooth: there the particles on its far
+  side belong to a surface that looks away, and with their normal the
+  damping and the friction of the wall law pushed where they should brake.
+  They now act along the normal of the nearest surface. With their own
+  normal turned round, a drop that slid out of a gap past the edge to the
+  end of the gear was still compressed by the end face, up to 10 MPa.
+- `[fluid] tension` is the largest tension the liquid bears. Real oil holds
+  until its pressure falls by that of the air. With 2 kPa the oil lets go of
+  the teeth during the start, with 90 kPa only after it.
+- The gear in an oil bath misses its check. Module 3, 53 teeth, 24 mm wide,
+  a third in oil of 45 mm²/s: 0.09 N m in the second turn at 1000 rpm, against 0.28 of
+  the fit of Changenet & Velex 2007, and 0.19 against 0.73 at 3000 rpm. The
+  teeth empty during the start and turn in an open groove from then on. Not
+  tried yet: finer particles at the teeth (2 mm are three over a tooth), and
+  air, which needs moving walls in the coupling of S5.
+- The start pressure counted the depth from the highest particle of all
+  fills. A drop above a pool put 3.8 kPa on it at the start; each body of
+  liquid now has its own level.
+
+## Findings of S5
+
+- Where the particles set the volume fraction, the fluxes of the flow do not
+  balance its change. The density of the old level that they do balance is
+  positive only if a face of such a cell takes the smaller fraction of its
+  two sides; with the mean the gas layer blew up after 0.17 s of sloshing.
+- An open side in calm water is the hard part. A layer with the pressure of
+  the flow alone feeds back the force that makes the flow follow the
+  particles, and runs away. With the pressure of the particles alone the two
+  sides share a velocity and no pressure, and a wave between them grows with
+  a rate of 35/s. The mean of both, and K = 1 instead of 10, keep the water
+  calm for the first 0.1 s (1 mm/s); after 0.24 s 0.04 m/s of false motion are left in
+  a pool of 0.6 m × 0.35 m. Stronger forcing makes it worse (K = 10: 0.2 m/s,
+  K = 100: 0.5 m/s), a shorter time step too.
+- So an open side belongs where the liquid moves on, or some way below a
+  splash; water that shall stay calm for long is better all particles or all
+  finite volumes.
+- Sloshing with all of the liquid as particles (first mode, tank of 1 m,
+  5 000 particles, 50 × 50 cells): the period is 1.6 % (air) and 2.2 % (a gas of
+  200 kg/m³) shorter than that of the linear theory, the waves lose 7 and
+  11 % of their height per period.
+- A drop of 0.1 m that falls through a zone: all 314 particles come in and go
+  out again; its centre is 7 mm above that of free fall after 0.6 m, the
+  volume of fluid alone has it 11 mm below.
 
 ## Findings of S3
 

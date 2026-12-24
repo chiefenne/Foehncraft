@@ -75,6 +75,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "foehncraft-mesh",
             "foehncraft-fv",
             "foehncraft-particles",
+            // the liquid of a volume-of-fluid case as particles (step 40, S5)
+            "foehncraft-sph",
             // the water and steam circuits behind the walls (SF7c)
             "foehncraft-circuits",
             // MMA for the topology search (T1b)

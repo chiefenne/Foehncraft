@@ -164,8 +164,20 @@ impl Shape {
                     radial.max(end)
                 }
             }
-            Kind::Stl(s) => s.signed_distance(x),
+            Kind::Stl(s) => s.signed_distance_clean(x),
         }
+    }
+
+    /// The gradient of the distance at a point beside a triangle surface,
+    /// where one search gives it; `None` for the other shapes and on the
+    /// surface. `inside` tells the side of the point.
+    pub(crate) fn slope(&self, x: [f64; 3], inside: bool) -> Option<[f64; 3]> {
+        let Kind::Stl(s) = &self.kind else {
+            return None;
+        };
+        let (c, d) = s.nearest(x)?;
+        let sign = if inside { -1.0 } else { 1.0 };
+        (d > 0.0).then(|| [0, 1, 2].map(|m| sign * (x[m] - c[m]) / d))
     }
 
     /// The bounding box; an endless direction is infinite.

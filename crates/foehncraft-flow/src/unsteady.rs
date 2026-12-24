@@ -1682,6 +1682,16 @@ fn run_one<F: FnMut(&str)>(
     // fog nucleation and growth in the cells (fog track C2): its step
     // before the flow of each time step
     let mut fog = crate::fog::Fog::of(&case, &geo0.cell_volume)?;
+    // the liquid as particles (step 40, S5)
+    let mut sph = match crate::sph::Particles::of(&case, mesh0, geo0, &loc)? {
+        Some((p, lines)) => {
+            for l in &lines {
+                lg.line(l);
+            }
+            Some(p)
+        }
+        None => None,
+    };
     // the datums of the reports (SP1b, D262): the parcels see the same ones
     let datum_built = crate::datum::build(&case, mesh0, geo0)?;
     if let Some(sp) = spray.as_mut() {
@@ -2540,6 +2550,25 @@ fn run_one<F: FnMut(&str)>(
             cont,
         )?)
     };
+    let mut sph_csv = match &sph {
+        Some(p) => {
+            let head = p.csv_head();
+            Some(History::new(
+                out,
+                &suffix_name("sph", desc, last),
+                &crate::case::csv_preamble(
+                    "sph",
+                    name,
+                    crate::csvhead::Solve::Transient,
+                    None,
+                    &head,
+                ),
+                &head,
+                cont,
+            )?)
+        }
+        None => None,
+    };
     let mut two_fluid_csv = if case.two_fluid.is_empty() {
         None
     } else {
@@ -3149,6 +3178,9 @@ fn run_one<F: FnMut(&str)>(
             if let Some(fg) = fog.as_mut() {
                 fg.react(&mut fl, h, t0 + h)?;
             }
+            if let Some(p) = sph.as_mut() {
+                p.before_step(&mut fl, t0, h)?;
+            }
             let two_way = spray.as_ref().filter(|s| s.config().coupling.two_way());
             let r = match &frozen {
                 Some(f) if frozen_step => {
@@ -3554,6 +3586,11 @@ fn run_one<F: FnMut(&str)>(
         }
         if let (Some(v), Some(csv)) = (fl.vof.as_deref(), vof_csv.as_mut()) {
             csv.row(&v.csv_row(n, tr.clock.time, &fl.disc.cell_centroid));
+        }
+        if let (Some(p), Some(csv)) = (sph.as_mut(), sph_csv.as_mut())
+            && let Some(row) = p.csv_row()
+        {
+            csv.row(&row);
         }
         if let (Some(t), Some(csv)) = (fl.two_fluid.as_deref(), two_fluid_csv.as_mut()) {
             // flushed with every row: a failed step (an error, not only a
@@ -4035,6 +4072,7 @@ fn run_one<F: FnMut(&str)>(
                 vof_csv.as_mut(),
                 chem_csv.as_mut(),
                 fog_csv.as_mut(),
+                sph_csv.as_mut(),
                 mon_csv.as_mut(),
             ]
             .into_iter()
@@ -4226,6 +4264,13 @@ fn run_one<F: FnMut(&str)>(
                 if let Some(se) = series.as_mut() {
                     se.add(n, rp.time, "fields", &path)?;
                 }
+                #[cfg(feature = "hdf5")]
+                if let Some(p) = &sph
+                    && let Some(file) = p.write(out, name, n)?
+                    && let Some(se) = series.as_mut()
+                {
+                    se.add(n, rp.time, "particles", &file)?;
+                }
             }
         }
         // next time step, from the step just taken (h, which is shorter
@@ -4364,6 +4409,12 @@ fn run_one<F: FnMut(&str)>(
     }
     if let Some(f) = fog_csv.as_mut() {
         f.flush()?;
+    }
+    if let Some(f) = sph_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(l) = sph.as_ref().and_then(crate::sph::Particles::summary) {
+        lg.line(&l);
     }
     if let Some(fg) = fog.as_ref() {
         if let Some(r) = fg.rows.last() {

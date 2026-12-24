@@ -159,6 +159,30 @@ impl Shapes {
         best
     }
 
+    /// The gradient of [`Self::room`] where a triangle surface is the edge.
+    fn slope(&self, side: Side, x: [f64; 3]) -> Option<[f64; 3]> {
+        let (depth, wall) = self.depth(x);
+        // (liquid and what is around it end at a wall or at the filled shape)
+        let (shape, inside, sign) = {
+            let (filled, fill) = self.filled(x);
+            let edge = match side {
+                Side::Wall => None,
+                Side::Liquid if filled < -depth => Some(1.0),
+                Side::Around if -filled < -depth => Some(-1.0),
+                _ => None,
+            };
+            if let Some(sign) = edge {
+                (&self.fills[fill], filled > 0.0, -sign)
+            } else {
+                let (shape, solid) = &self.walls[wall as usize];
+                let out = if *solid == Solid::Inside { -1.0 } else { 1.0 };
+                let sign = if side == Side::Wall { out } else { -out };
+                (shape, (depth > 0.0) == (out < 0.0), sign)
+            }
+        };
+        shape.slope(x, inside).map(|g| g.map(|v| sign * v))
+    }
+
     /// Distance to the edge of a side, positive on it.
     fn room(&self, side: Side, x: [f64; 3]) -> f64 {
         match side {
@@ -222,7 +246,10 @@ pub fn start(c: &Case) -> Result<Start, Error> {
             .map(|w| Ok((Shape::new(&w.shape, planar, &c.base)?, w.solid)))
             .collect::<Result<_, Error>>()?,
     };
-    let [lo, hi, anchor] = extent(&sh)?;
+    let [lo, hi, anchor] = match (c.sph.domain, sh.fills.is_empty() && sh.walls.is_empty()) {
+        (Some([a, b]), true) => [a, b, a],
+        _ => extent(&sh)?,
+    };
     // walls as deep as the kernel; packing holds a second depth at rest
     let deep = support + 0.5 * dx;
     // (particles of several sizes are always packed)
@@ -339,7 +366,7 @@ pub fn start(c: &Case) -> Result<Start, Error> {
         match side {
             Side::Liquid => {
                 out.x.push(*x);
-                out.v.push(c.fill[sh.filled(*x).1].velocity);
+                out.v.push(c.fill[sh.filled(*x).1].start(*x));
                 if let Some(v) = volumes.get(i) {
                     out.volumes.push(*v);
                 }
@@ -362,7 +389,7 @@ pub fn start(c: &Case) -> Result<Start, Error> {
             Side::Around => {}
         }
     }
-    if out.x.is_empty() {
+    if out.x.is_empty() && !c.fill.is_empty() {
         return Err(Error::new(
             codes::FILL,
             "no particle lies in the liquid: check the `[[fill]]` shapes, the walls and the spacing",
@@ -495,6 +522,12 @@ fn settle_row(sh: &Shapes, p: &mut Point, dx: f64) {
 
 /// Moves a point away from the nearest surface.
 fn shove(sh: &Shapes, p: &mut Point, way: f64, dx: f64) {
+    if let Some(g) = sh.slope(p.1, p.0) {
+        for d in 0..3 {
+            p.0[d] += way * g[d];
+        }
+        return;
+    }
     let e = 1e-4 * dx;
     let mut g = [0.0; 3];
     for (d, v) in g.iter_mut().enumerate() {
