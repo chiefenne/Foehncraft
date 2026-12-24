@@ -157,7 +157,7 @@ def main():
     (WORK / "pictures").mkdir(parents=True, exist_ok=True)
     print(
         f"Injector nozzle check (step 36, stage CV4). Logs and results: {base.shown(WORK)}/. "
-        "A few minutes after the build with --quick, about an hour without, three hours with --long.\n"
+        "A few minutes after the build with --quick, one to two hours without, about eight hours with --long.\n"
     )
 
     def throttle(drop):

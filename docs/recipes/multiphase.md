@@ -880,7 +880,7 @@ at_time = 11e-6
 set = { time.time_step = 3.0e-9 }
 ```
 
-Two more settings keep a run with a long sheet alive and make it cheaper: `liquid_diameter = 1.0e-6` in `[two_fluid.blending]` (the thin vapour then moves with the liquid instead of racing through the sheet) and `solver.momentum.relaxation = 0.85`, switched on in the same `[[schedule]]`.
+Two more settings keep a run with a long sheet alive and make it cheaper: `liquid_diameter = 1.0e-6` in `[two_fluid.blending]` (the thin vapour then moves with the liquid instead of racing through the sheet) and `solver.momentum.relaxation = 0.85`, switched on in the same `[[schedule]]`. At the full pressure of a diesel injector (1500 bar) add the inertia of the liquid around the bubbles, `virtual_mass = 0.5` in `[two_fluid]`, and take drops of 0.1 µm. End the run before the shed vapour collapses in the chamber: the liquid cannot be compressed, so the pressure there runs away ([pitfalls](../pitfalls.md#cavitation-runs)).
 
 Start the averaging after the vortex has left and the vapour sheet has stopped growing. Look at a pressure field first: around the jet at the exit the pressure must be that of the outlet. A sheet that still grows pushes liquid out in front of it, so the exit shows more flow than the hole takes in: the vapour volume in `cavitation.csv` over time tells you (density times its growth per second is the surplus; times 180 on a wedge of 2°, times 2 on half a channel).
 
@@ -925,6 +925,6 @@ The file fills the keys you leave out: `hole_diameter`, `area_contraction`, the 
 
 **5. Compare.** `examples/studies/injector_nozzles/compare.py` sets the runs beside the measurements, `python3 -m tools.plot.nozzle` draws the fields, the throttle curve and the two sprays.
 
-**6. What it leaves out.** @LEAVES@
+**6. What it leaves out.** The link goes one way: the spray does not act back on the nozzle, and the file holds means, so swings of the vapour sheet do not reach the spray. The liquid has one density, that at the exit. A wedge spreads the vapour evenly around the hole, and a slab has no side walls. How the runs compare with the measurements is in [gallery 502](../gallery/multiphase.md#injector-nozzle-handover).
 
 **7. Check it on your machine.** `python3 tools/check/injector_nozzle.py` builds, runs the tests, writes the meshes again, runs the throttle at 70 bar and the spray with the file, and draws the pictures, one line per step (`--quick`: without the nozzle runs; `--long`: every pressure drop, Spray C and Spray A).
