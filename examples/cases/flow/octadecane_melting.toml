@@ -84,9 +84,9 @@ type = "symmetry"
 
 [time]
 scheme = "bdf2"
-time_step = 1.0
+time_step = 0.5                      # one pass per step: Courant number below 3
 end_time = 12000.0
 
 [output]
 wall_csv = false
-fields_every = 1000
+fields_every = 2000
