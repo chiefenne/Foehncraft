@@ -168,6 +168,25 @@ maintainer before starting more.
   not a representative test.
 
 <a id="observers"></a>
+### Wall faces written in pieces
+
+A polyhedral mesher that keeps a curved wall exact cannot write the wall
+face of a cell as one polygon: the solver fans a polygon about the mean of
+its corners, so the wall point in the middle would be lost and the wall
+would move inward. It writes small faces round that point instead (about
+twelve triangles for a wall-layer cell of KoflCraft). Each piece alone
+stands far beside the cell centre, and in a thin cell the line from the
+centre to its centroid is nearly parallel to the wall: counted piece by
+piece, 86,527 of 87,873 boundary faces of a two-tube mesh were above 70
+degrees, although its cells sit squarely on their walls (joined: 11). Do
+not read such a count as poor cells, and do not ask the mesher to merge
+the pieces. Since #518 the quality report judges the pieces of one cell
+that lie side by side on a smooth wall as one face
+(`quality::JoinedBoundary`), and its line "boundary faces that are pieces
+of one wall face" says how many there are. The fluxes need no such care:
+the coefficient of a piece is its area over its distance along the normal,
+and the corrections along the wall cancel over the pieces of a face.
+
 ### Polyhedra from Netgen tetrahedra
 
 Converting tetrahedra into polyhedra (`mesh.polyhedral = true`) can end the
