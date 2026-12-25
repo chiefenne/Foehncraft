@@ -198,7 +198,7 @@ liquid moves on, or some way below a splash
 <a id="sph-disc"></a>
 ## 521. A disc turns in a housing: the friction of walls that turn
 
-<img src="../figures/gallery/sph_disc_in_housing.png" alt="PLACEHOLDER-ALT-1">
+<img src="../figures/gallery/sph_disc_in_housing.png" alt="A disc under water in a closed housing, drawn in one plane through the axis: the particles coloured by their speed around the axis, from blue at the axis to red at the rim, and by the pressure; the turning rate of the water, 0.4 of that of the disc in every row; and the torques on the disc and on the housing over two turns, both within the band of 10 % around the measured value." width="800" height="563">
 
 A disc of 0.1 m radius turns at 955 rpm under water in a closed housing,
 with a gap of a quarter of the radius to the lid: Re = ω a²/ν = 10⁶. The
@@ -215,7 +215,7 @@ turning layer where the particle lies beyond it, laminar or turbulent,
 whichever is larger ([step 40](../requirements/step40-sph.md#findings-of-s7),
 D514).
 
-<img src="../figures/gallery/sph_disc_torques.png" alt="PLACEHOLDER-ALT-2">
+<img src="../figures/gallery/sph_disc_torques.png" alt="Moment coefficient of the disc against the Reynolds number on logarithmic axes: lines of the exact laminar solutions and of the measurements in a housing, and the four runs as dots on or just below them, 2.0 % below, 1.6 % above, 8.2 % below and 4.5 % below." width="800" height="521">
 
 | Run, 16 particles on the radius | Moment coefficient | Reference | Difference |
 |---|---:|---:|---:|

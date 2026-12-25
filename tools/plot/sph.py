@@ -244,6 +244,7 @@ def disc(out, run, reynolds=None):
         ax.text(0.05, gap + 0.0055, "lid and shroud of the housing, standing", ha="center", va="center", fontsize=9)
         ax.set(**box)
         ax.axis("off")
+        return ax.inset_axes([0.175, -0.17, 0.65, 0.075])   # the place of the colour bar
 
     # the particles of the last file, turned into one plane through the axis
     panels = (
@@ -253,17 +254,17 @@ def disc(out, run, reynolds=None):
     late = []
     for row, value, low, high, colours, label, title in panels:
         ax = fig.add_subplot(grid[row, 0])
-        walls(ax)
+        bar = walls(ax)
         norm = plt.Normalize(np.percentile(value, 3) if low is None else low, np.percentile(value, 97) if high is None else high)
-        fig.colorbar(plt.cm.ScalarMappable(norm, colours), ax=ax, label=label, orientation="horizontal", fraction=0.08, pad=0.02)
+        fig.colorbar(plt.cm.ScalarMappable(norm, colours), cax=bar, label=label, orientation="horizontal")
         if title:
             ax.set_title(title, fontsize=10)
         late.append((ax, value, norm, colours))
     ax = fig.add_subplot(grid[0, 1])
-    walls(ax)
+    bar = walls(ax)
     m = ax.imshow(ratio, origin="lower", extent=(0, nr * dx, 0, nz * dx), cmap=RAINBOW, vmin=0.2, vmax=0.6, interpolation="nearest")
     ax.set_title("mean over the second half of the run", fontsize=10)
-    fig.colorbar(m, ax=ax, label="turning rate of the liquid over that of the disc", orientation="horizontal", fraction=0.08, pad=0.02)
+    fig.colorbar(m, cax=bar, label="turning rate of the liquid over that of the disc", orientation="horizontal")
     ax = fig.add_subplot(grid[1, 1])
     rc = (np.arange(nr) + 0.5) * dx / a
     for k in range(nz):
