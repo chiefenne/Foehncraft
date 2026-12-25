@@ -168,6 +168,8 @@ FLOW = {
         "shock_tube_mach5", "detonation_tube", "hydrogen_container_detonation",
         # a flame that turns into a detonation (RV7): its first 0.5 of 30 ms (ARGS)
         "hydrogen_container_ddt",
+        # the container in 3D (RV8): its first 0.05 of 30 ms (ARGS)
+        "hydrogen_container_3d",
         # the relief plate on the block grid (stages BV2, BV3): the blowdown's
         # first 2 of 30 ms (it lifts, the smoother runs) and the hydrogen
         # container's first 5 of 250 ms
@@ -393,6 +395,7 @@ ARGS = {
     F + "hydrogen_container_relief_valve.toml": ["--set", "time.end_time=0.005"],
     F + "hydrogen_container_detonation.toml": ["--set", "time.end_time=0.0003"],
     F + "hydrogen_container_ddt.toml": ["--set", "time.end_time=0.0005"],
+    F + "hydrogen_container_3d.toml": ["--set", "time.end_time=0.00005"],
     # the relief plate on the block grid (BV3): the blowdown's first 2 of 30 ms
     # (100 steps) and the container's first 5 of 250 ms (50 steps)
     F + "relief_valve_block_blowdown.toml": ["--set", "time.end_time=0.002", "--set", "run.restart_times=[]"],

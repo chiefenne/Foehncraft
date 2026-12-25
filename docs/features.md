@@ -683,8 +683,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   moves is refused, MOV010, and warned about below three times it,
   MOV011). The mesh follows by morphing with a rigid zone: weights of the
   Laplace equation on the mesh edges (`harmonic`), a distance blend or
-  inverse distance weighting, computed once; the nodes of walls and
-  outlets hold still, those of symmetry planes slide; the three compared
+  inverse distance weighting, or by columns of cells along the axis for long
+  lifts off a flat seat (`column`, stage RV8), computed once; the nodes of walls and
+  outlets hold still, those of symmetry planes slide; the first three compared
   on the blowdown mesh. `[[mesh_motion.seal]]` makes interior faces walls
   while the body sits on its seat (no flux, the cells across left out of
   each other's least-squares and Gauss gradients), opened by the lift-off. `body_<name>.csv`, the

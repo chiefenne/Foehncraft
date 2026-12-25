@@ -154,7 +154,7 @@ pub struct MeshMotionSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
     /// With `body`: how the nodes between the body and the fixed
-    /// boundaries follow it (`harmonic`, default; `distance`; `idw`).
+    /// boundaries follow it (`harmonic`, default; `distance`; `idw`; `column`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub morphing: Option<crate::valve::Morphing>,
     /// With `body`: nodes closer than this to the body's faces (and closer

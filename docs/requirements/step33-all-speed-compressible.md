@@ -2488,6 +2488,28 @@ by itself. The place and the time of the ignition are therefore not a
 prediction. Open: the transition against a measured tube with obstacles
 (the owner's card 9 leaves the hero cases without a validation).
 
+### 9.20 Stage RV8 as built: the container in three dimensions (2026-12-25)
+
+The explicit path knew no dimension from the start; `hydrogen_container_3d.toml`
+is its first case in 3D: half of the container of RV7 with a width of 2.4 m,
+378 136 cells of 4 cm, a square vent and plate, two of the four stacks with
+an aisle along the middle.
+
+**The mesh for the lift.** The plan foresaw layers of cells that come and
+go under a plate that lifts far (MS1b). They are not needed for a plate that
+lifts off a flat seat: `[mesh_motion] morphing = "column"` gives every node
+the weight w = g(s)(1 − σ(r/R)), linear along the axis between seat, plate and
+the end of the domain, and falling to zero across it before the first wall.
+Nodes move along the axis only, so a hexahedron folds only when one of its
+edges along the axis vanishes, at a lift of the whole space above the plate.
+The gap cells stretch with the lift: their count stays, their resolution
+does not. The harmonic weights folded a 4 cm mesh at 3 cm of lift.
+
+**The springs.** Four conical coils of stage RV9; the case holds twice
+their table (half model). The pictures draw the wire in the shape its beam
+elements have at the lift of the plate, card 7's "visual first"; the gas does
+not see the wires.
+
 ## 10. Checks
 
 D201: exact solutions and measurements only; no numbers of other codes.
