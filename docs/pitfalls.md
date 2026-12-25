@@ -2575,6 +2575,10 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   viscosities are then the cap inside and the smallest value at the walls;
   a power law diverged in the first iteration. The viscosity of a face
   changes by at most a factor of 2 per outer iteration.
+- **A thick fluid in time needs the SIMPLEC corrector.** With ν Δt/Δx² of
+  a thousand and more, Issa's corrector of PISO diverged after about forty
+  steps in the slit that the SIMPLEC form runs without trouble; `auto`
+  takes the SIMPLEC form for a fluid with a law.
 - **A viscosity at its cap swings.** On the centre line of a power-law
   fluid the smallest change of the velocity moves the viscosity between
   the cap and a fraction of it; with an index of 0.3 the residuals stalled

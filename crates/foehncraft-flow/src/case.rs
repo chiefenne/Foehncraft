@@ -1512,6 +1512,7 @@ impl FlowCase {
         }
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
         c.solver.melting = !crate::melting::regions(&c).is_empty();
+        c.solver.law = crate::rheology::law(&c).ok().flatten().is_some();
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)
         if let Some(e) = &mut c.energy

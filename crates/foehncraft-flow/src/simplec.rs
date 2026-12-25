@@ -720,7 +720,7 @@ pub struct Settings {
     /// PISO: outer iterations per time step (1: plain PISO).
     pub outer_iterations: usize,
     /// PISO: the pressure corrector (`auto`: `simplec` with outer
-    /// iterations, `issa` for plain PISO).
+    /// iterations or a viscosity law, `issa` for plain PISO).
     pub corrector: PisoCorrector,
     /// PISO: an outer iteration ends the time step when the momentum and
     /// continuity residuals of its start are below this value.
@@ -745,6 +745,14 @@ pub struct Settings {
     #[serde(skip)]
     #[schemars(skip)]
     pub melting: bool,
+    /// Set by the case: a fluid with a viscosity law (step 41, P1). In a
+    /// thick fluid the viscous part of the momentum rows outweighs the time
+    /// term by orders of magnitude, and Issa's corrector, which leaves the
+    /// velocity correction of the neighbours to the next pass, diverges
+    /// within some tens of steps; `auto` is the SIMPLEC form there.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub law: bool,
 }
 
 /// `[solver] multigrid_refresh` (D498).
@@ -953,6 +961,7 @@ impl Default for Settings {
             extrapolation: true,
             reduction_defaults: false,
             melting: false,
+            law: false,
         }
     }
 }
@@ -988,7 +997,7 @@ impl Settings {
     /// PISO with the SIMPLEC-type corrector ([`PisoCorrector`]).
     pub fn simplec_corrector(&self) -> bool {
         match self.corrector {
-            PisoCorrector::Auto => self.outer_iterations > 1 && !self.melting,
+            PisoCorrector::Auto => self.law || (self.outer_iterations > 1 && !self.melting),
             PisoCorrector::Issa => false,
             PisoCorrector::Simplec => true,
         }

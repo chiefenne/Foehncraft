@@ -120,6 +120,31 @@ fn friction_heats_a_thinning_fluid_as_the_exact_profile() {
     assert!((1.8..=2.2).contains(&o[0]), "observed order {o:?}");
 }
 
+/// A thick fluid in time: ν Δt/Δx² is above a thousand, where Issa's
+/// corrector diverged after forty steps; `auto` is the SIMPLEC form.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_thick_fluid_runs_in_time() {
+    let t = with(
+        &text("power_law_slit.toml"),
+        "levels = [0, 1, 2]",
+        "levels = [0]",
+    );
+    let t = with(
+        &t,
+        "require_convergence = true",
+        "require_convergence = false",
+    );
+    let t = with(&t, "relaxation = 0.97", "relaxation = 1.0");
+    let t = t.replace("consistency = 0.1", "consistency = 100.0");
+    let t = with(&t, "max = 10.0", "max = 1.0e4");
+    let t = format!("{t}\n[time]\nscheme = \"bdf1\"\ntime_step = 0.05\nsteps = 200\n");
+    let rep = run_text(&t, "in_time");
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    let e = rep.solves[0].errors.as_ref().unwrap();
+    assert!(e.l2 < 0.01, "{e:?}");
+}
+
 #[test]
 fn a_law_refuses_what_it_does_not_have() {
     let t = text("power_law_slit.toml");
