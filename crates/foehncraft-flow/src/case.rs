@@ -6300,6 +6300,10 @@ pub(crate) fn write_fields(
     // and the density of each fluid (D194), with that of the solid regions
     let rho_out: Option<Vec<f64>> = fl.phys.rho_var.as_ref().map(|r| {
         let mut v = r.0.clone();
+        // (the gas itself, without the room of a spray's liquid, D316)
+        if let Some(e) = &fl.phys.gas_fraction {
+            v.iter_mut().zip(e.iter()).for_each(|(r, e)| *r /= e);
+        }
         if fl.phys.zones && v.len() == mesh.n_cells {
             for (name, reg) in &case.regions {
                 if reg.kind != crate::materials::RegionKind::Solid {
@@ -6322,6 +6326,18 @@ pub(crate) fn write_fields(
         fields.push(CellField {
             name: "density",
             values: r,
+        });
+    }
+    // the liquid volume fraction of a spray that displaces the gas (D316)
+    let liquid: Option<Vec<f64>> = fl
+        .phys
+        .gas_fraction
+        .as_ref()
+        .map(|e| e.iter().map(|e| 1.0 - e).collect());
+    if let Some(a) = &liquid {
+        fields.push(CellField {
+            name: "liquid_volume_fraction",
+            values: a,
         });
     }
     // the volume fraction of phase 1 of a volume-of-fluid case (L3)
