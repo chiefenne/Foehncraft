@@ -9452,6 +9452,9 @@ pub(crate) fn summaries_on(
         let streams = heat.is_some().then(|| sc.energy_streams()).flatten();
         let mut stream_flow =
             vec![crate::exchanger::StreamFlow::default(); streams.map_or(0, |s| s.1)];
+        // per fluid part the net Σ ṁ, Σ ṁ h, Σ ṁ T and the conduction of the
+        // boundary at hand
+        let mut through = vec![([0.0; 3], 0.0); stream_flow.len()];
         let mut by_region: Vec<RegionBalance> = if split {
             region_names
                 .iter()
@@ -9510,10 +9513,13 @@ pub(crate) fn summaries_on(
                     enthalpy -= m[f] * hv;
                     if let Some(s) = streams
                         .and_then(|s| s.0.get(fb))
-                        .and_then(|&k| stream_flow.get_mut(k as usize))
+                        .and_then(|&k| through.get_mut(k as usize))
                         .filter(|_| m[f] != 0.0)
                     {
-                        s.add(m[f], hv, tc, flux - flux0);
+                        s.0[0] += m[f];
+                        s.0[1] += m[f] * hv;
+                        s.0[2] += m[f] * tc;
+                        s.1 += flux - flux0;
                     }
                     // with a mixture: the enthalpy of the diffusing species
                     if let Some(mx) = &mixture_d {
@@ -9528,6 +9534,12 @@ pub(crate) fn summaries_on(
                     r.0 += flux - flux0;
                     r.1 += enthalpy - enthalpy0;
                     r.2 = true;
+                }
+            }
+            for (s, x) in stream_flow.iter_mut().zip(&mut through) {
+                let (net, q) = std::mem::take(x);
+                if net != [0.0; 3] {
+                    s.add(net, q);
                 }
             }
             for (reg, (c, h, on)) in by_region.iter_mut().zip(&rb) {
