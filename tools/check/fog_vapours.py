@@ -24,7 +24,7 @@ whole output of a step is kept in target/fog-vapours-check/NN-step.log, the
 runs and pictures below the same folder. The last line says whether every
 step passed; the exit status is 0 only then. It writes only below target/.
 
-The runs take about RUNTIME minutes on 4 cores; the numbers and the pictures
+The runs take about 35 minutes on 4 cores; the numbers and the pictures
 need `pip install matplotlib h5py numpy`. `--only WORDS` runs the build and
 then only the steps whose name contains one of the words (separated by
 commas), for example `--only exhaust`.

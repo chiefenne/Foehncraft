@@ -203,7 +203,7 @@ def nozzle(out, run, dry):
     panel(fig, axes[0], cen, field(d, "temperature"), RAINBOW, "temperature (K)", wall=wall, stretch=stretch)
     panel(fig, axes[1], cen, field(d, "fog_saturation"), "viridis", "saturation ratio (-)", lim=(1e-1, 1e5),
           log=True, wall=wall, stretch=stretch)
-    panel(fig, axes[2], cen, n, "cividis", "droplets per cm³", lim=(1e7, 1e13), log=True, wall=wall,
+    panel(fig, axes[2], cen, np.maximum(n, 1.001e7), "cividis", "droplets per cm³", lim=(1e7, 1e13), log=True, wall=wall,
           stretch=stretch)
     panel(fig, axes[3], cen, yl, "magma", "fog liquid (g/kg)", lim=(0.0, float(np.nanmax(yl))), wall=wall,
           stretch=stretch)

@@ -5542,7 +5542,7 @@ evidence = [
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog_vapours.rs::the_reader_checks_the_vapour_and_its_liquid", what = "a vapour without a liquid, numbers in the wrong unit, soluble nuclei and the Mie table of water with another vapour are refused (FOG001)" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog_vapours.rs::the_reader_refuses_fog_where_the_chemistry_has_no_liquid", what = "fog with a flame speed is refused (FOG001); a species outside the mechanism that is not the fog liquid still is" },
   { kind = "exact", case = "fog_hydrogen_exhaust", what = "a hydrogen exhaust that burns on in air at -35 C, 80 %: without droplets the highest saturation ratio behind 0.1 m is 1.826 against 1.830 on the exact mixing line of Schmidt and Appleman; in air at -20 C it stays below 1 and no fog forms", doc = "docs/gallery/fog.md#fog-vapours" },
-  { kind = "reference-data", case = "fog_heptane_nozzle", what = "NOZZLEWHAT", doc = "docs/gallery/fog.md#fog-vapours" },
+  { kind = "reference-data", case = "fog_heptane_nozzle", what = "n-heptane (440 Pa) in argon through a Laval nozzle of half angle 3.19 degrees: peak of the nucleation at 167.2 K and 84.7 Pa against 165.1 K and 83.6 Pa measured (Ogunronbi et al. 2018), rate 2.2e17 against 1.9e17 per cm3 and s, 1.6e12 against 7.9e11 droplets per cm3 at 7 cm; no fitted factor", doc = "docs/gallery/fog.md#fog-vapours" },
 ]
 gaps = [
   "one vapour per case: no binary nucleation, no solution droplets of two vapours, no second fog",

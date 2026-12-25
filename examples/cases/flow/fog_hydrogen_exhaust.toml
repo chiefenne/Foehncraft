@@ -21,6 +21,10 @@
 #
 # The droplets stay liquid here: they are supercooled, and the model has no
 # ice. Axisymmetric (wedge of 2°), SST k-ω, BDF1, about 6 min on 4 cores.
+#
+# Result (gallery 523): up to 0.16 g/kg of fog, 14 000 droplets per cm³ of 3 µm,
+# in a shell around the plume; without particles the saturation ratio peaks at
+# 1.826 behind x = 0.1 m, on the exact line at 1.830.
 
 case_format = "0.7"
 

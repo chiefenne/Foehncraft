@@ -4,11 +4,11 @@
 #   python3 examples/meshes/arc_nozzle.py examples/meshes/heptane_nozzle.su2 --throat 0.0085 --radius 0.05 --height 0.024 --half-angle 3.19 --upstream 0.025 --length 0.1 --nx 200 --ny 6   (committed)
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fog_heptane_nozzle.toml
 #
-# Argon with 1.46 % n-heptane at 30 °C and 30.1 kPa (440 Pa of vapour, less
-# than a tenth of its saturation pressure) expands through a Laval nozzle.
-# It cools by more than 100 K within 50 µs, and 1.5 cm behind the throat, at
-# a saturation ratio of about 10⁴, the vapour condenses at once into
-# droplets of a few nanometres.
+# Argon with 1.46 % n-heptane at 30 °C and 30.1 kPa (440 Pa of vapour, a
+# twentieth of its saturation pressure) expands through a Laval nozzle.
+# It cools by 135 K, and 2 cm behind the throat, at a saturation ratio of
+# nearly 10⁴, the vapour condenses at once into droplets of some ten
+# nanometres.
 #
 # Measured by Ogunronbi, Sepehri, Chen and Wyslouzil (2018), J. Chem. Phys.
 # 148, 144312, table I, the row with 440.1 Pa: 165.08 K and 83.58 Pa of
@@ -29,7 +29,10 @@
 # where the gas leaves faster than sound the run blows up from about 0.3
 # on (docs/pitfalls.md, "Fog in supersonic nozzles").
 #
-# RESULT
+# Result (gallery 523): the nucleation peaks 22 mm behind the throat at
+# 167.2 K and 84.7 Pa of vapour with 2.2e17 droplets per cm³ and s (measured
+# 1.94e17); 1.6e12 droplets per cm³ of 17 nm at 7 cm; the latent heat warms the
+# gas by 23 K. 3 000 steps, about 8 minutes on 2 cores.
 
 case_format = "0.7"
 
@@ -116,14 +119,21 @@ type = "symmetry"
 [time]
 scheme = "bdf1"
 time_step = 1.5e-7
-end_time = 3e-4
+end_time = 4.5e-4
 
 [solver]
 outer_iterations = 8
-outer_tolerance = 1e-7
+outer_tolerance = 1e-10
 
 [solver.pressure]
 max_iter = 1000
+
+# the last 20 steps with under-relaxed outer iterations: they close the mass
+# balance of a step to 1e-10 (8 plain ones leave 1e-5, and more of them do not
+# help: at this acoustic Courant number they do not contract)
+[[schedule]]
+at_time = 4.47e-4
+set = { solver.outer_iterations = 60, solver.momentum.relaxation = 0.7 }
 
 [verification]
 require_convergence = false

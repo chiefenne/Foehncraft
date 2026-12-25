@@ -1980,6 +1980,12 @@ Barschdorff nozzle and humid air in a slender plane nozzle, transient
   as the start field, with the vapour only before the throat, then starts
   such a nozzle in one flow-through: the vapour front condenses as it is
   blown through.
+- **More outer iterations alone do not close such a step.** In the same
+  nozzle the net mass flow of the last step stayed between 10⁻⁵ and 10⁻⁴ of
+  the inflow with 8, 16, 30 or 60 plain outer iterations and with 2 to 10
+  correctors. With `solver.momentum.relaxation = 0.7` and 60 iterations it
+  fell to 10⁻¹¹. A `[[schedule]]` that switches to these for the last 20
+  steps costs little and changes the fields by less than the plot shows.
 - **Outer iterations.** With 8 outer iterations per step the continuity of
   the last step stayed at 2·10⁻⁶ to 2·10⁻⁵ of the largest boundary flow,
   above the run check of 10⁻⁶; 12 pass. Test such a change on a restart of
