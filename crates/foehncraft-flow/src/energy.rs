@@ -963,6 +963,7 @@ pub(crate) fn side(b: &BoundaryCondition) -> Side {
         | B::StaticPressureInlet { .. }
         | B::TotalPressureInlet { .. } => Side::Inlet,
         B::StaticPressureOutlet { .. }
+        | B::FarField { .. }
         | B::TotalPressureOutlet { .. }
         | B::ConvectiveOutlet { .. } => Side::Outlet,
         B::Periodic { .. } => Side::Periodic,

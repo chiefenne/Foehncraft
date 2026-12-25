@@ -1538,6 +1538,7 @@ impl FlowCase {
     pub fn boundary_pressure(&self, name: &str) -> Option<f64> {
         match self.boundary.get(name)? {
             BoundaryCondition::StaticPressureInlet { pressure, .. }
+            | BoundaryCondition::FarField { pressure, .. }
             | BoundaryCondition::StaticPressureOutlet { pressure, .. } => pressure.number(),
             BoundaryCondition::TotalPressureInlet { total_pressure, .. }
             | BoundaryCondition::TotalPressureOutlet { total_pressure, .. } => {

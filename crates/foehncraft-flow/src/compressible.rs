@@ -660,6 +660,82 @@ enum EdgeKind {
     /// A velocity inlet; `fixed`: with `pressure`, the supersonic inflow
     /// that gives the whole state (stage AS3c).
     VelocityInlet { fixed: bool },
+    /// The far field (stage AS10a) with the static temperature (K) of the
+    /// stream; its pressure and velocity are the prescribed values of the
+    /// faces.
+    FarField { t: f64 },
+}
+
+/// The state of a far-field face ([`far_field`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FarFace {
+    /// Pressure (Pa, absolute).
+    pub p: f64,
+    /// Velocity along the outward normal (m/s).
+    pub un: f64,
+    /// The gas of the face is that of the stream (it enters); otherwise
+    /// that of the cell.
+    pub enters: bool,
+    /// The flow leaves the domain above the speed of sound: no wave comes
+    /// back, the face takes the state of the cell.
+    pub open: bool,
+}
+
+/// The state between a cell and the stream outside a far-field face (stage
+/// AS10a). `cell` and `stream` are the pressure (absolute), the speed of
+/// sound and the velocity along the outward normal of either side, `gamma`
+/// the ratio of the specific heats.
+///
+/// The wave of the cell and the wave of the stream meet at the face with
+/// one pressure p* and one velocity u*. Taking both as isentropic (the
+/// two-rarefaction solution of the Riemann problem, Toro 2009, section
+/// 9.4.1), with z = (γ − 1)/(2γ):
+///
+/// ```text
+/// p*^z = [c_i + c_∞ − (γ − 1)/2 (u_∞ − u_i)] / (c_i/p_i^z + c_∞/p_∞^z)
+/// u*   = u_i + 2/(γ − 1) c_i (1 − (p*/p_i)^z)
+/// ```
+///
+/// For one entropy on both sides these are the Riemann invariants
+/// u_i + 2c_i/(γ − 1) and u_∞ − 2c_∞/(γ − 1) of the usual far-field
+/// condition; with a hot or cold gas at the face (a contact surface) they
+/// keep the pressure and the velocity of the stream, which the invariants
+/// of the raw speeds of sound do not.
+pub fn far_field(cell: [f64; 3], stream: [f64; 3], gamma: f64) -> FarFace {
+    let ([pi, ci, ui], [ps, cs, us]) = (cell, stream);
+    let g = 0.5 * (gamma - 1.0);
+    let z = g / gamma;
+    let top = ci + cs - g * (us - ui);
+    // (the two sides move apart into a vacuum: the pressure of neither)
+    let ratio = (top / (ci + cs * (pi / ps).powf(z))).max(1e-3);
+    let p = pi * ratio.powf(1.0 / z);
+    let un = ui + ci * (1.0 - ratio) / g;
+    if un >= 0.0 {
+        // the tail or head of the wave that runs into the domain from the
+        // cell has left it when the gas leaves above the speed of sound
+        if ui >= ci {
+            return FarFace {
+                p: pi,
+                un: ui,
+                enters: false,
+                open: true,
+            };
+        }
+        FarFace {
+            p,
+            un,
+            enters: false,
+            open: false,
+        }
+    } else {
+        let (p, un) = if us <= -cs { (ps, us) } else { (p, un) };
+        FarFace {
+            p,
+            un,
+            enters: true,
+            open: false,
+        }
+    }
 }
 
 /// The limiter of the density gradient in the upwind-biased face density
@@ -1136,6 +1212,37 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                  temperature` (the static temperature of the inlet follows from the total one)"
             );
         }
+        if bc.is_far_field() {
+            if curve.cubic().is_some() {
+                return refuse(
+                    "a far-field boundary with a cubic equation of state yet (its waves are those \
+                     of an ideal gas)",
+                    &format!("boundary.{name}.type"),
+                );
+            }
+            crate::need!(
+                crate::turbulence::equations(case.turbulence.model).is_empty()
+                    || crate::turbulence::inlet::has_backflow_values(bc),
+                CASE_INCONSISTENT,
+                "[boundary.{name}] is a far field: with [turbulence] it needs the turbulence of \
+                 the gas that enters (`turbulence_intensity` with `viscosity_ratio` or \
+                 `turbulence_length_scale`, or `k` with `omega` or `epsilon`)"
+            );
+            crate::need!(
+                case.species.is_none() || case.boundary_species.contains_key(name),
+                CASE_INCONSISTENT,
+                "[boundary.{name}] is a far field: with [species] it needs the composition of the \
+                 gas that enters ([boundary.{name}.species])"
+            );
+            crate::need!(
+                case.boundary_energy
+                    .get(name)
+                    .is_none_or(|t| t.temperature.is_none()),
+                CASE_INCONSISTENT,
+                "[boundary.{name}] is a far field with its own `temperature`: remove \
+                 `[boundary.{name}.energy] temperature`"
+            );
+        }
         if bc.non_reflecting().is_some() && case.time.is_none() {
             return refuse(
                 "`non_reflecting` in a steady run: the characteristic form is that of a time \
@@ -1269,7 +1376,16 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
         );
     }
     for (name, bc) in &case.boundary {
-        let given = if bc.total_temperature().is_some() {
+        if let crate::bc::BoundaryCondition::FarField { temperature, .. } = bc {
+            crate::need!(
+                *temperature > 0.0 && temperature.is_finite(),
+                CASE_RANGE,
+                "[boundary.{name}] temperature must be > 0 (K)"
+            );
+        }
+        let given = if bc.is_far_field() {
+            Some("type = \"far-field\"")
+        } else if bc.total_temperature().is_some() {
             Some("total_temperature")
         } else if bc.is_supersonic_inlet() {
             // the static pressure of a supersonic inflow (stage AS3c)
@@ -1383,6 +1499,7 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
                 total: true,
                 t0: *total_temperature,
             },
+            B::FarField { temperature, .. } => EdgeKind::FarField { t: *temperature },
             B::MassFlowInlet { .. } => EdgeKind::MassInlet,
             B::VelocityInlet { pressure, .. } => EdgeKind::VelocityInlet {
                 fixed: pressure.is_some(),
@@ -1390,7 +1507,10 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
             _ => continue,
         };
         let relax = bc.non_reflecting().map(|l| l.unwrap_or(extent));
-        let fixes_pressure = !matches!(kind, EdgeKind::MassInlet | EdgeKind::VelocityInlet { .. });
+        let fixes_pressure = !matches!(
+            kind,
+            EdgeKind::MassInlet | EdgeKind::VelocityInlet { .. } | EdgeKind::FarField { .. }
+        );
         if fl.transient && relax.is_none() && fixes_pressure {
             reflecting.push(p.name.clone());
         }
@@ -2510,6 +2630,34 @@ impl Flow {
                             pb[fb] = p_b;
                             face_t.push((fb, tb));
                             e.choked += usize::from(choked);
+                        }
+                    }
+                    EdgeKind::FarField { t: t_s } => {
+                        let n = s.map(|s| s / area);
+                        let us: [f64; 3] = std::array::from_fn(|i| bc.ub[i][fb]);
+                        let ui: [f64; 3] = std::array::from_fn(|i| u[i][o]);
+                        let un_s = us[0] * n[0] + us[1] * n[1] + us[2] * n[2];
+                        let p_s = p_op + bc.pset[fb];
+                        let (gamma_s, r_s) = gamma_r(fb, t_s);
+                        let c_s = (gamma_s * r_s * t_s).sqrt();
+                        let gamma = 0.5 * (gamma_o + gamma_s);
+                        let b = far_field([p_op + p[o], c_o, un_o], [p_s, c_s, un_s], gamma);
+                        // the velocity along the face goes with the gas
+                        let (from, un) = if b.enters { (us, un_s) } else { (ui, un_o) };
+                        for i in 0..3 {
+                            ub[i][fb] = from[i] + (b.un - un) * n[i];
+                        }
+                        ub_changed = true;
+                        if m[fa] < 0.0 {
+                            let z = (gamma_s - 1.0) / gamma_s;
+                            face_t.push((fb, t_s * (b.p / p_s).powf(z)));
+                        }
+                        if b.open && m[fa] >= 0.0 {
+                            pb[fb] = p[o];
+                            open.push(fb);
+                            e.supersonic += 1;
+                        } else {
+                            pb[fb] = b.p - p_op;
                         }
                     }
                     EdgeKind::StaticInlet
