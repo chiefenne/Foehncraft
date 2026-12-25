@@ -27,7 +27,6 @@ WORDS` runs the build and then only the steps whose name contains one of the
 words; `--profile ci` builds with the `ci` profile instead of `release`.
 """
 
-import json
 import os
 import re
 import shutil
