@@ -1458,9 +1458,7 @@ impl FlowCase {
         crate::species::attach_mechanism_records(&mut c);
         c.notes = notes;
         c.overrides = sets.to_vec();
-        if let Some(f) = &c.mesh.file {
-            c.mesh.file = Some(dir.join(f));
-        }
+        c.mesh.resolve_paths(dir);
         if let Some(f) = &c.corrections.file {
             c.corrections.file = Some(dir.join(f));
         }
