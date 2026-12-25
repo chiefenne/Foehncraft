@@ -105,7 +105,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Energy | [Temperature, heat-flux, heat-flow and convection walls](#energy-wall-conditions) | verified |
 | Energy | [Wall heat flux, heat transfer coefficient and Nusselt number (derived fields)](#energy-wall-heat) | partial |
 | Energy | [Energy with a turbulence model (thermal wall function, Pr_t)](#energy-turbulent) | partial |
-| Energy | [Melting and solidification with latent heat (step 41, stages C1, C2 and C4)](#energy-melting) | partial |
+| Energy | [Melting and solidification with latent heat (step 41, stages C1 to C4)](#energy-melting) | partial |
 | Energy | [Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)](#energy-volume_sources) | partial |
 | Energy | [Water and steam of IAPWS-IF97: states, saturation, transport properties and the if97 material form (SF7a)](#materials-if97-water-steam) | partial |
 | Energy | [One-dimensional water and steam tube circuits of a boiler: two-phase pressure drop, flow boiling, CHF margin and natural circulation (steam furnace SF7b)](#circuits-water-steam) | partial |
@@ -1525,9 +1525,9 @@ Gaps:
 
 <a id="energy-melting"></a>
 
-### Melting and solidification with latent heat (step 41, stages C1, C2 and C4)
+### Melting and solidification with latent heat (step 41, stages C1 to C4)
 
-**partial** (gaps written) · id `energy.melting` · switch `[materials.<name>.melting]` · decisions D540, D541, D542, D543, D544, D545, D546
+**partial** (gaps written) · id `energy.melting` · switch `[materials.<name>.melting], [[vof.phase]] melting` · decisions D540, D541, D542, D543, D544, D545, D546, D547
 
 - exact: [`freezing_front_neumann`](../../examples/cases/flow/freezing_front_neumann.toml), [`the_freezing_front_follows_neumann`](../../crates/foehncraft-flow/tests/melting.rs): water at 5 degC freezes from a wall at -10 degC (Neumann, Carslaw & Jaeger 1959): 20.361 mm of ice after an hour against 20.363 mm on 200 cells, L2 error of T 0.0825, 0.0249, 0.0095, 0.0049 K on 50 to 400 cells ([results](../gallery/melting.md#latent-heat))
 - exact: [`water_at_the_melting_point_freezes_as_stefan`](../../crates/foehncraft-flow/tests/melting.rs): Stefan's one-phase problem: water that starts at 0 degC as liquid
@@ -1540,6 +1540,11 @@ Gaps:
 - exact: [`the_sharp_front_follows_neumann_closer`](../../crates/foehncraft-flow/tests/melting.rs): Neumann's front with `front = "sharp"`: L2 error of T 0.044, 0.012, 0.0021, 0.0027, 0.0004 K on cells of 4 to 0.25 mm against 0.13, 0.058, 0.017, 0.0062, 0.0022 K with the enthalpy method ([results](../gallery/melting.md#melting-sharp-front))
 - exact: [`the_sharp_front_rests_inside_a_cell_at_a_plate`](../../crates/foehncraft-flow/tests/melting.rs): a layer of ice thinner than a cell rests where the conduction through ice and water balances
 - exact: [`the_melt_feels_the_sharp_front_where_it_is`](../../crates/foehncraft-flow/tests/melting.rs): water past growing ice with the sharp front: the flow through the gap that is left within 0.9 % on 40 cells and 0.3 % on 80 (3.6 and 3.1 % with the enthalpy method) ([results](../gallery/melting.md#melting-sharp-front))
+- exact: [`freezing_column`](../../examples/cases/flow/freezing_column.toml), [`a_freezing_column_lifts_its_surface`](../../crates/foehncraft-flow/tests/melting.rs): water that freezes from below under air, ice 8.3 % lighter: 10.616 mm of ice after 15 minutes against 10.616 mm, the surface risen by 0.714 mm against 0.720 mm (0.715 mm from the whole cells of ice at the start), L2 error of T 0.076, 0.018, 0.024, 0.006 K on 50 to 400 cells, the mass within 1.3e-5 ([results](../gallery/melting.md#melting-surface))
+- consistency: [`ice_cup`](../../examples/cases/flow/ice_cup.toml): water that freezes in an open mould: the water left in the middle rises inside its rim of ice and freezes last and highest (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#melting-surface))
+- consistency: [`ice_of_the_density_of_water_moves_nothing`](../../crates/foehncraft-flow/tests/melting.rs): ice as heavy as water: the surface stays to 1e-12 m and nothing flows
+- contract (bitwise): [`a_restart_continues_the_rising_surface_bit_identically`](../../crates/foehncraft-flow/tests/melting.rs): the volume that freezing still owes the surface is in the restart file
+- contract (diagnostics): [`a_freezing_phase_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/melting.rs): a solid lighter than a third of its liquid and the sharp front in a phase are refused
 - contract (bitwise): [`a_restart_continues_the_front_bit_identically`](../../crates/foehncraft-flow/tests/melting.rs): a run continued from its restart file is that of an uninterrupted one bit for bit
 - contract (diagnostics): [`melting_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/melting.rs): the settings that do not work with melting yet end in MEL001 or MEL002
 
@@ -1547,7 +1552,8 @@ Gaps:
 
 - the measured case is 2D with one density: no front and back wall, no free surface
 - with the default enthalpy method the front is one cell wide for the heat and the flow, first order in the cell size; `front = "sharp"` places it inside the cell, for pure substances only
-- no density change, laminar, a solid at rest, one rank, transient runs only
+- laminar, a solid at rest (freezing from the top of a closed volume is not covered), one rank, transient runs only
+- the density change only for a phase of [vof], checked in one dimension; the hump of the ice in a mould is not compared with a measurement
 - not run on a GPU yet
 
 <a id="energy-volume_sources"></a>
