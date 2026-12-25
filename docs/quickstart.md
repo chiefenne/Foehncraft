@@ -191,7 +191,92 @@ meshes you can estimate the remaining error, the grid convergence index
 and [the T-junction study](recipes/flow.md#tjunction-mixing) does it for a laminar
 junction.
 
-## 6. What this case leaves out
+## 6. A mesh of blocks
+
+KoflCraft can also fill the junction with hexahedra in blocks. It finds the
+two pipes in the STL by itself and proposes 27 blocks. You look at them, and
+only then it builds the mesh. (This step needs a KoflCraft newer than 1.0.0.)
+Get the files for this step and the next one:
+
+```sh
+for f in mesh_block.json mesh_reference.json refine.py judge.py; do
+  curl -fLO https://raw.githubusercontent.com/chiefenne/Foehncraft/main/examples/quickstart/$f
+done
+kofl mesh t_junction.stl plan_block --patches patches_ready.json --mesher block --plan --settings mesh_block.json
+```
+
+Open `plan_block/blocks.svg` in a browser. The junction must be blue and the
+line below it must say *good*. Then confirm the blocks and run the case:
+
+```sh
+kofl mesh plan_block/blocks.json mesh_block --confirm
+foehn flow t_junction.toml --set 'mesh.file="mesh_block/foehncraft.vtkhdf"' --set solver.algorithm=coupled --out run_block
+```
+
+The plan and the mesh take about 1½ minutes each, the run 50 seconds and 198
+iterations. `solver.algorithm=coupled` solves speed and pressure together.
+Without it, this mesh does not converge in 1 000 iterations. The result does
+not depend on it.
+
+## 7. Refine only where it matters
+
+The finer mesh of step 5 is finer everywhere, also where nothing happens. The
+script `refine.py` reads the finished coarse run, finds the tenth of the pipe
+where a quantity is largest, and asks KoflCraft for cells of 1.4 mm there. Do
+it once with the pressure gradient and once with the turbulence intensity:
+
+```sh
+pip install numpy scipy h5py
+python3 refine.py run_coarse mesh_coarse.json mesh_p.json --by pressure-gradient
+kofl mesh t_junction.stl mesh_p --patches patches_ready.json --settings mesh_p.json
+foehn flow t_junction.toml --set 'mesh.file="mesh_p/foehncraft.vtkhdf"' --set solver.algorithm=coupled --out run_p
+
+python3 refine.py run_coarse mesh_coarse.json mesh_ti.json --by turbulence-intensity
+kofl mesh t_junction.stl mesh_ti --patches patches_ready.json --settings mesh_ti.json
+foehn flow t_junction.toml --set 'mesh.file="mesh_ti/foehncraft.vtkhdf"' --set solver.algorithm=coupled --out run_ti
+```
+
+Each round takes about 3 minutes. The turbulence intensity here is the
+fluctuating speed over the mean speed at the outlet. The script leaves out
+25 mm next to the inlets and the outlet, because the pressure given there
+disturbs the flow a little.
+
+<p align="center"><img src="figures/quickstart/blocks-and-refined.jpg" width="800" height="400" alt="The temperature behind the branch with the cells drawn in, four times: the coarse mesh, the blocks, the mesh refined by the pressure gradient with small cells where the hot jet enters the pipe, and the mesh refined by the turbulence intensity with small cells along the jet behind the branch"></p>
+
+**Which mesh is best?** A fifth mesh with 177 232 cells is the measure. It
+takes 2 minutes to make and 5 minutes to run:
+
+```sh
+kofl mesh t_junction.stl mesh_reference --patches patches_ready.json --settings mesh_reference.json
+foehn flow t_junction.toml --set 'mesh.file="mesh_reference/foehncraft.vtkhdf"' --set solver.algorithm=coupled --out run_reference
+python3 judge.py run_reference run_coarse run_block run_p run_ti run_fine
+```
+
+| Mesh | Cells | Mean error of the temperature up to 3 D behind the branch | from 3 D to 8 D | Pressure drop |
+|---|---|---|---|---|
+| Coarse | 26 434 | 2.6 K | 1.4 K | 298 Pa |
+| Blocks | 22 672 | 2.4 K | 1.2 K | 314 Pa |
+| Refined by pressure gradient | 55 173 | 1.3 K | 1.7 K | 293 Pa |
+| Refined by turbulence intensity | 60 069 | 1.1 K | 1.4 K | 295 Pa |
+| Finer everywhere | 87 055 | 0.9 K | 0.6 K | 291 Pa |
+| Reference | 177 232 | – | – | 288 Pa |
+
+- **Blocks** give about the temperature of the coarse mesh with 14 % fewer
+  cells, but the pressure drop is too high.
+- **The pressure gradient** is largest where the jet hits the main flow and
+  turns. The cells go there and into the mouth of the branch.
+- **The turbulence intensity** is largest in the layer between the jet and
+  the cold water. The cells follow the jet, which is where the two waters mix.
+- **Both refined meshes** halve the error near the branch with a third fewer
+  cells than the finer mesh. Further behind, where they added no cells, they
+  are no better than the coarse mesh. So refine where you need the answer:
+  for the temperature at the outlet of a long pipe, these two quantities
+  alone do not lead you to the right place.
+
+The reference is itself a computation on a finite mesh, so the errors are
+differences between meshes, not distances from the truth.
+
+## 8. What this case leaves out
 
 - **Buoyancy.** Warm water is lighter and rises a little. At these speeds the
   effect is small (Richardson number about 0.03), so the case has no gravity.
@@ -266,6 +351,18 @@ the numbers of the answer must be in it.
 For the mesh the assistant needs KoflCraft's server too, see
 [the KoflCraft page](https://github.com/chiefenne/KoflCraft/blob/main/docs/quickstart.md#part-b-with-an-ai-assistant).
 
+## 4. Ask for blocks and for a local refinement
+
+> *"Propose blocks for t_junction.stl with the settings in mesh_block.json and
+> show me the picture. Wait for my yes before you build the mesh."*
+
+> *"Refine the coarse mesh where the turbulence intensity of run_coarse is
+> large: use refine.py. Mesh it, run the case with the coupled algorithm and
+> compare it with run_coarse and run_fine."*
+
+For the second one the assistant must be allowed to run `refine.py` in your
+terminal. Ask it how many cells it added and where.
+
 # If something goes wrong
 
 | What you see | What to do |
@@ -276,6 +373,7 @@ For the mesh the assistant needs KoflCraft's server too, see
 | `BC001` … no boundary condition, `BC002` … the mesh has no such boundary | A name in the case file differs from the patch name in the mesh. The message lists the names of the mesh. |
 | The run diverged (`RUN014`) | The report `divergence.md` in the run folder names the place and the likely causes. Check first that `scale = 0.001` is there. On your own mesh, try `--set solver.momentum.relaxation=0.5`. |
 | The run stops at 1 000 iterations | It did not converge, and the exit code is not 0. Look at `residuals.svg`. Curves that still fall need more iterations: `--set solver.max_iterations=2000`. |
+| `MESH006` … for a mesh from `refine.py` | KoflCraft refuses a few combinations of sizes. Run `refine.py` again with a slightly different size, for example `--size 1.5` or `--size 1.7`. |
 | The run is much slower than here | Close other programs that compute. `--threads 4` sets the number of threads. A laptop on battery is slower. |
 | Not enough memory | The coarse run needs about 0.3 GB, so this is rare. Your own meshes: `--check` shows the estimate. |
 | The run does not use the graphics card | That is normal. The case runs on the processor; a graphics card pays off with millions of cells ([GPU recipes](recipes/gpu.md)). |

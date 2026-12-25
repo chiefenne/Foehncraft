@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the whole quick start (docs/quickstart.md) without a window and says
-# for every step whether it worked. About 6 minutes on 4 cores.
+# for every step whether it worked. About 15 minutes on 4 cores.
+# The refined meshes need python3 with numpy, scipy and h5py.
 #
 #   examples/quickstart/check.sh [WORK]
 #
@@ -12,7 +13,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 work="${1:-$(mktemp -d)}"
 KOFL="${KOFL:-kofl}"; FOEHN="${FOEHN:-foehn}"; MURMEL="${MURMEL:-murmel}"
 mkdir -p "$work"
-for f in t_junction.stl patches_ready.json mesh_coarse.json mesh_fine.json t_junction.toml name_patches.json look.json; do
+for f in t_junction.stl patches_ready.json mesh_coarse.json mesh_fine.json mesh_block.json t_junction.toml name_patches.json look.json refine.py; do
   cp "$here/$f" "$work/" || exit 1
 done
 cd "$work" || exit 1
@@ -31,11 +32,18 @@ cells() {
   grep -q '"inverted_faces": 0' "$1/mesh-evidence.json" && echo "$n cells, 0 inverted faces"
 }
 run() {
-  fresh "run_$1" && "$FOEHN" flow t_junction.toml --set "mesh.file=\"mesh_$1/foehncraft.vtkhdf\"" --out "run_$1" || return 1
+  local name="$1"; shift
+  fresh "run_$name" && "$FOEHN" flow t_junction.toml --set "mesh.file=\"mesh_$name/foehncraft.vtkhdf\"" "$@" --out "run_$name" || return 1
   # the outlet temperature must be that of the heat balance, 306.51 K
-  tail -n 1 "run_$1/monitors.csv" | awk -F, '{ d = $2 - 306.51; if (d < 0) d = -d
+  tail -n 1 "run_$name/monitors.csv" | awk -F, '{ d = $2 - 306.51; if (d < 0) d = -d
     printf "%d iterations, outlet %.2f K, pressure drop %.0f Pa\n", $1, $2, $3 - 101325; exit !(d < 0.05) }'
 }
+plan() {
+  fresh plan_block && "$KOFL" mesh t_junction.vtkhdf plan_block --mesher block --plan --settings mesh_block.json || return 1
+  grep -q '"complete": true' plan_block/proposal.json && echo "$(grep -c '"cells": \[' plan_block/blocks.json) blocks, the whole part"
+}
+blocks() { fresh mesh_block && "$KOFL" mesh plan_block/blocks.json mesh_block --confirm && cells mesh_block; }
+refine() { fresh "mesh_$1" && python3 refine.py run_coarse mesh_coarse.json "mesh_$1.json" --by "$2" && mesh "$1"; }
 look() { "$MURMEL" run --script look.json && [ -s temperature.png ] && [ -s streamlines.png ] && echo "temperature.png, streamlines.png"; }
 
 step "name the patches (MurmelCraft)" name.log name_patches
@@ -44,5 +52,13 @@ step "coarse run (Foehncraft)" run_coarse.log run coarse
 step "pictures (MurmelCraft)" look.log look
 step "finer mesh (KoflCraft)" mesh_fine.log mesh fine
 step "finer run (Foehncraft)" run_fine.log run fine
+coupled="--set solver.algorithm=coupled"
+step "propose blocks (KoflCraft)" plan_block.log plan
+step "block mesh (KoflCraft)" mesh_block.log blocks
+step "run on blocks (Foehncraft)" run_block.log run block $coupled
+step "refine by pressure gradient (KoflCraft)" mesh_p.log refine p pressure-gradient
+step "its run (Foehncraft)" run_p.log run p $coupled
+step "refine by turbulence intensity (KoflCraft)" mesh_ti.log refine ti turbulence-intensity
+step "its run (Foehncraft)" run_ti.log run ti $coupled
 echo "logs and results: $work"
 if [ "$failed" -eq 0 ]; then echo "ALL $steps STEPS PASSED"; else echo "$failed OF $steps STEPS FAILED"; exit 1; fi

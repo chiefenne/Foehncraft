@@ -3859,6 +3859,20 @@ KOFL=/path/to/kofl MURMEL=/path/to/murmel FOEHN=target/release/foehn \
   examples/quickstart/check.sh output/quickstart
 ```
 
-runs the whole chain without a window (about 5 minutes on 4 cores) and
-prints PASS or FAIL for each of its six steps. How to set up such a case:
+runs the whole chain without a window (about 15 minutes on 4 cores) and
+prints PASS or FAIL for each of its 13 steps.
+
+**Four ways to mesh it.** The same case on a mesh of 27 blocks that KoflCraft
+proposes from the STL, and on two meshes that a script refines where the
+coarse run has its largest pressure gradient or turbulence intensity:
+
+<img src="../figures/quickstart/blocks-and-refined.jpg" alt="The temperature behind the branch with the cells drawn in, four times: the coarse mesh, the blocks, the mesh refined by the pressure gradient, and the mesh refined by the turbulence intensity" width="800" height="400">
+
+Against a mesh of 177 232 cells, the mean error of the temperature in the
+first three diameters behind the branch is 2.6 K on the coarse mesh, 2.4 K
+on the blocks, 1.3 K and 1.1 K on the refined meshes (55 173 and 60 069
+cells) and 0.9 K on the mesh that is finer everywhere (87 055 cells).
+Further behind, only the last one is better than the coarse mesh
+([quick start, step 7](../quickstart.md#7-refine-only-where-it-matters)).
+ How to set up such a case:
 [recipe 528](../recipes/energy.md#quickstart-t-junction).
