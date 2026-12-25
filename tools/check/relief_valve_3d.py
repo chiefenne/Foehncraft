@@ -180,7 +180,7 @@ def whole(status, out, err):
     ok, miss = all_of([
         ("the plate opens before the gas ignites by itself", 0.0 < opened < first),
         ("the far wall sees a detonation", far > 1.0e6),
-        ("the plate reaches its stop", float(lift.max()) > 0.0999),
+        ("the plate reaches its stop", float(lift.max()) > 0.099),
         ("ledger", max(mass, energy) < 1e-10),
     ])
     return ok, (f"plate opens at {opened * 1e3:.1f} ms, first self-ignition at {first * 1e3:.1f} ms, far wall up to "

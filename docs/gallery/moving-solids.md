@@ -16,6 +16,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 453 | [The work of a piston in the first law of a closed gas: internal energy, heat to the walls and the open p–V loop](#piston-first-law) | L22, D88, D119 | first-law rows `work on the moving wall`, `pressure, −p₀ V`, `enthalpy` of the low-Mach closed volume, `tools/check/piston_first_law.py` |
 | 530 | [A detonation crosses the container before the relief plate has opened](#relief-valve-detonation) | RV6 (L52, D560, D561) | `[compressible] method = "explicit"`, `courant`, `[chemistry.detonation]`, `tools/check/relief_valve_detonation.py` |
 | 531 | [A flame between stacks of cargo turns into a detonation](#relief-valve-flame-to-detonation) | RV7 (L52, D561) | `[chemistry.deflagration] wrinkling`, `[chemistry.detonation]`, `tools/plot/detonation.py ddt` |
+| 533 | [A container in 3D: a detonation under a plate on four coil springs](#relief-valve-3d) | RV8 (L52, D286, D560) | `[mesh_motion] morphing = "column"`, `tools/plot/container_3d.py` |
 
 ---
 
@@ -1115,3 +1116,77 @@ python3 tools/check/relief_valve_detonation.py --only cargo
 ```
 
 Recipe: [531](../recipes/moving-solids.md#relief-valve-flame-to-detonation).
+
+<a id="relief-valve-3d"></a>
+
+## 533. A container in 3D: a detonation under a plate on four coil springs
+
+<img src="../figures/gallery/container_3d.png" alt="Four views of a transparent container 6 m long and 2.4 m wide with six brown blocks of cargo on the floor and a steel plate on four small conical coil springs over a vent in the roof. At 26.0 ms a blue balloon of burning gas at 2 bar fills the left end, runs over the first stack and hangs into the gap behind it. At 28.4 ms, plate lift 7 mm, the burning gas has filled the left half, green at 4 to 6 bar, and stands yellow and red at 10 to 30 bar against the tall third stack. At 29.0 ms, lift 19 mm, a red front of 20 to 50 bar has jumped over the third stack. At 29.6 ms, lift 39 mm, the front is a tall curved sheet at 10 to 20 bar close to the right wall, and hot gas and a pressure wave leave under the plate." width="800" height="549">
+
+Stage RV8, the relief valve of [417](#relief-valve-body) to
+[531](#relief-valve-flame-to-detonation) as a thing with a width: a 20 ft
+container 2.4 m wide, a square vent of 0.96 m in its roof, a plate of
+1.36 m on four conical coil springs, and four stacks of cargo, two of them
+with an aisle between them. 30 vol% hydrogen in air, lit by a burnt kernel of
+12 cm at the left end. The pictures show the surface of the burning gas,
+coloured by its pressure, and as a pale veil the front of the pressure wave.
+
+The flame needs 24 ms to climb over the first stack; then the plate lifts off.
+At 27.7 ms gas behind the first stack ignites by itself, at 28.5 ms gas at
+the edge of the vent ignites above the Chapman–Jouguet pressure, and a
+detonation runs over the third stack into the right part of the container.
+It strikes the far wall at 29.9 ms with 39 bar. By then the plate has lifted
+50 mm; it reaches its stop at 100 mm at 31.0 ms, when most of the gas has burnt.
+
+<img src="../figures/gallery/container_3d_springs.png" alt="Close view of the plate over the vent on four conical coil springs held by two steel frames. Left, at 24.0 ms, the plate is closed and the coils stand open. Right, at 31.0 ms, the plate has lifted 100 mm and the springs are pressed to half their height with their wide coils flat against the frame, while blue and green burning gas and pale pressure waves stream out on all sides under the plate." width="800" height="283">
+
+**The springs are those of [532](structure.md#coil-spring).** The
+force on the plate is the table that `structure.coilcurve` computed from the
+wire with beam elements, and the pictures draw the wire in the shape these
+beams have at the lift of the plate: the wide coils lie down first, and each
+spring pushes with 3.1 kN on the seat and 6.8 kN at the stop. The colour of
+the wire is how far it has moved from its free shape, from 0 (blue) to 300 mm
+(red). The gas does not see the wire.
+
+<img src="../figures/gallery/container_3d_history.png" alt="Three panels from 0 to 33 ms. Pressure on a logarithmic scale: below the plate it stays near 1 bar until 23 ms and climbs to 5 to 10 bar at 28 ms; at the far wall it stays at 1 bar until it jumps to 39 bar at 30 ms. Force of the four springs: 12.4 kN until 26 ms, then up to 27.4 kN at 31 ms. Plate lift: zero until 25 ms, 100 mm at 31.0 ms, a rebound to 89 mm and up again." width="800" height="780">
+
+<img src="../figures/gallery/container_3d.gif" alt="Animation of the transparent container: a small dark blue ball of burning gas grows slowly at the left end, swells over the first stack, turns green and yellow as the pressure rises, bursts over the tall third stack and crosses the right half in a few frames; the plate on its four springs rises, and burning gas and pressure waves spread over the roof." width="640" height="400">
+
+**What is new for 3D.** The explicit path of 530 needed nothing: it works on
+any hexahedral mesh. New is the way the mesh follows the plate.
+`morphing = "column"` lets every column of cells over the plate share the lift
+evenly; so a cell folds only when the lift has used up the whole space above
+the plate, while the harmonic weights fold cells of 4 cm after 3 cm of lift.
+The cells in the gap stretch from 1 to 6 cm, their number stays.
+
+**The same story as in 2D, 3 ms later.** The flame starts as a ball, not as a
+cylinder, and has a third direction to spread into, so it takes longer to
+reach the stacks (first self-ignition at 27.7 ms against 25.2 ms). 84 % of the
+hydrogen that burnt did so in the flame, 16 % by self-ignition. Over the last
+0.9 m the front runs at 2080 m/s, 4 % above the exact Chapman–Jouguet speed
+of 1991 m/s: it is still slowing down when it meets the wall. Mass and energy
+close to 1e-13 on the moving mesh.
+
+**Limits of stage RV8.** A demonstration (hero case) with the limits of 530
+and 531: the wrinkling factor of the burning speed is a set value, 4 cm
+cells on one mesh, rigid walls and cargo, no friction, no measurement to compare
+with. The plate only translates; it does not tilt. A single corner cell saw 238 bar for a moment; such
+a number belongs to the mesh. The run is one half of a container that is
+the same on both sides of its middle plane.
+
+Reproduce (about 35 minutes on 4 cores, 21 GB of field files):
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/hydrogen_container_3d.toml --out output/hydrogen_container_3d
+target/release/foehn call structure.coilcurve --input examples/cases/tools/relief_valve_coil.json
+python3 -m tools.plot.container_3d output/hydrogen_container_3d output/relief_valve_coil docs/figures/gallery
+```
+
+or with its numbers judged (without `--full` only the first millisecond):
+
+```sh
+python3 tools/check/relief_valve_3d.py --full
+```
+
+Recipe: [533](../recipes/moving-solids.md#relief-valve-3d).

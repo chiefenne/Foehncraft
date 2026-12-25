@@ -3499,7 +3499,7 @@ gaps = [
 [[feature]]
 id = "compressible.explicit"
 area = "Flow models"
-title = "Explicit density-based path for detonations and blast waves, with the induction-time detonation of hydrogen-air (relief valve stages RV6, RV7)"
+title = "Explicit density-based path for detonations and blast waves, with the induction-time detonation of hydrogen-air (relief valve stages RV6 to RV8)"
 switch = "[compressible] method = \"explicit\", [chemistry.detonation]"
 decisions = ["D560", "D561"]
 model = true
@@ -3513,7 +3513,8 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/explicit.rs::a_moving_mesh_leaves_gas_at_rest_alone", what = "gas at rest stays at rest while a body moves the mesh" },
   { kind = "consistency", case = "hydrogen_container_detonation", what = "a detonation in the container with the relief plate on a moving mesh: the wave reaches the far wall at 2.9 ms, mass and energy close to round-off (tools/check/relief_valve_detonation.py)", doc = "docs/gallery/moving-solids.md#relief-valve-detonation" },
   { kind = "consistency", case = "hydrogen_container_ddt", what = "a flame between stacks of cargo turns into a detonation without a switch between models: the front ends at 1979 m/s, the exact Chapman-Jouguet speed of the fresh gas is 1991 m/s (-0.6 %); mass and energy close to round-off (tools/check/relief_valve_detonation.py --only cargo)", doc = "docs/gallery/moving-solids.md#relief-valve-flame-to-detonation" },
-  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/explicit.rs::a_restart_and_the_threads_leave_the_bits", what = "restart and thread count leave the bits of the container run" },
+  { kind = "consistency", case = "hydrogen_container_3d", what = "stage RV8, the loaded container in 3D on 378 136 cells: the plate lifts off at 24.1 ms, the first self-ignition at 27.7 ms, the front over the last 0.9 m at 2080 m/s against the exact Chapman-Jouguet speed of 1991 m/s (+4 %, still slowing down), mass to 1.2e-13 and energy to 7e-15 on the moving mesh (tools/check/relief_valve_3d.py --full)", doc = "docs/gallery/moving-solids.md#relief-valve-3d" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/explicit.rs::a_restart_and_the_threads_leave_the_bits", what = "restart and thread count leave the bits of the container run; a continued run reports the highest pressure and the first ignition of the whole run" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/explicit.rs::the_explicit_path_says_what_it_does_not_run", what = "settings outside its scope are refused with CMP001" },
 ]
 gaps = [

@@ -200,7 +200,7 @@ type = "symmetry"
 
 [time]
 time_step = 1.0e-7
-end_time = 0.030
+end_time = 0.033
 
 [[output.probes]]
 name = "far_wall"

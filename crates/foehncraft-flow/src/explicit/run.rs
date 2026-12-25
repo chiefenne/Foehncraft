@@ -44,6 +44,20 @@ pub struct Ledger {
     pub burnt_by_ignition: f64,
 }
 
+/// An event of the run: the time (s) and the place (m).
+type Event = (f64, [f64; 3]);
+
+/// What a restart file keeps beside the fields: the totals and the events
+/// that a run names once.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Account {
+    ledger: Ledger,
+    /// The highest pressure (Pa) with its time and place.
+    peak: (f64, f64, [f64; 3]),
+    first_ignition: Option<Event>,
+    detonation: Option<Event>,
+}
+
 /// The distance of a shock tube from the exact Riemann solution: the mean
 /// over the volume of |value − exact| over the largest exact value.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, schemars::JsonSchema)]
@@ -486,6 +500,7 @@ pub fn run(
     let mut ignited = vec![-1.0; nc];
     let mut last_dt = 0.0;
     let continued = case.run.restart.is_some();
+    let mut before = Account::default();
     if let Some(path) = &case.run.restart {
         let r = restart::read(path, nc)?;
         ensure!(
@@ -494,7 +509,8 @@ pub fn run(
             path.display()
         );
         (step, time, last_dt) = (r.step, r.time, r.dt);
-        led = serde_json::from_str(&r.ledger).context("restart file: the ledger")?;
+        before = serde_json::from_str(&r.ledger).context("restart file: the ledger")?;
+        led = before.ledger;
         (s.u, peak, ignited) = (r.u, r.peak, r.ignited);
         if let Some(d) = &mut deform {
             d.put(time, r.points, r.body.as_deref())?;
@@ -653,9 +669,11 @@ pub fn run(
     let [sched_fields, _, sched_restart] = crate::unsteady::schedules(case);
     let mut summary = Summary {
         chapman_jouguet: cj,
+        peak_pressure: before.peak,
+        first_ignition: before.first_ignition,
+        detonation: before.detonation,
         ..Summary::default()
     };
-    let mut worst_peak = (0.0, 0.0, [0.0; 3]);
     let (mut dt_min, mut dt_max) = (f64::INFINITY, 0.0f64);
     let mut stopped = false;
     let mut u0: Vec<Cons> = Vec::new();
@@ -665,7 +683,7 @@ pub fn run(
                          d: &Option<Deforming>,
                          (step, time, dt): (usize, f64, f64),
                          (peak, ignited): (&[f64], &[f64]),
-                         led: &Ledger|
+                         (led, events): (&Ledger, &Summary)|
      -> Result<()> {
         restart::write(
             &out.join(file),
@@ -681,7 +699,12 @@ pub fn run(
                     .as_ref()
                     .and_then(Deforming::driven)
                     .map(crate::valve::Driven::restart_bytes),
-                ledger: serde_json::to_string(led)?,
+                ledger: serde_json::to_string(&Account {
+                    ledger: led.clone(),
+                    peak: events.peak_pressure,
+                    first_ignition: events.first_ignition,
+                    detonation: events.detonation,
+                })?,
                 mesh_hash: mesh_hash.clone(),
             },
         )
@@ -911,8 +934,8 @@ pub fn run(
         }
         // the highest pressure, where and when
         for (c, q) in s.q.iter().enumerate() {
-            if q[4] > worst_peak.0 {
-                worst_peak = (q[4], time, geo.cell_centroid[c]);
+            if q[4] > summary.peak_pressure.0 {
+                summary.peak_pressure = (q[4], time, geo.cell_centroid[c]);
             }
         }
         if let Some(b) = deform.as_ref().and_then(Deforming::driven) {
@@ -930,10 +953,17 @@ pub fn run(
         let timed = sched_restart.fired(t0, time, tol);
         if restart::AVAILABLE && (timed || asked || crossed(case.run.restart_every)) {
             let at = (step, time, last_dt);
-            write_restart("restart.h5", &s, &deform, at, (&peak, &ignited), &led)?;
+            write_restart(
+                "restart.h5",
+                &s,
+                &deform,
+                at,
+                (&peak, &ignited),
+                (&led, &summary),
+            )?;
             if timed {
                 let file = format!("restart_{step:06}.h5");
-                write_restart(&file, &s, &deform, at, (&peak, &ignited), &led)?;
+                write_restart(&file, &s, &deform, at, (&peak, &ignited), (&led, &summary))?;
             }
         }
         let req = control.check(step, 0);
@@ -970,7 +1000,14 @@ pub fn run(
     }
     if restart::AVAILABLE && (case.run.restart_final || stopped) {
         let at = (step, time, last_dt);
-        write_restart("restart.h5", &s, &deform, at, (&peak, &ignited), &led)?;
+        write_restart(
+            "restart.h5",
+            &s,
+            &deform,
+            at,
+            (&peak, &ignited),
+            (&led, &summary),
+        )?;
     }
 
     // the ledger
@@ -983,7 +1020,6 @@ pub fn run(
     summary.mass_defect = (mass + led.mass_out - led.mass_start) / led.mass_start;
     summary.energy_defect =
         (energy + led.energy_out + led.wall_work - led.energy_start) / par_exact_sum(&scale);
-    summary.peak_pressure = worst_peak;
     summary.exact = exact_errors(case, geo, &s.q, time);
     let steps = step - first;
     lg.line("");
@@ -992,9 +1028,9 @@ pub fn run(
          {:.4e} s, {:.3?} m",
         summary.mass_defect,
         summary.energy_defect,
-        worst_peak.0 / 1e5,
-        worst_peak.1,
-        worst_peak.2
+        summary.peak_pressure.0 / 1e5,
+        summary.peak_pressure.1,
+        summary.peak_pressure.2
     ));
     if let Some(e) = &summary.exact {
         lg.line(&format!(

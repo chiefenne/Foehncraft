@@ -2510,6 +2510,14 @@ their table (half model). The pictures draw the wire in the shape its beam
 elements have at the lift of the plate, card 7's "visual first"; the gas does
 not see the wires.
 
+**Result.** Lift-off 24.1 ms, first self-ignition 27.7 ms, far wall 39 bar at
+29.9 ms, stop 31.0 ms; the front runs at 2080 m/s over the last 0.9 m (CJ 1991).
+7009 steps, 35 minutes on 4 cores. In 2D the same events lie about 3 ms earlier.
+Not built: tilting of the plate, cell layering (MS1b), the wires in the gas
+(card 7's second part), GPU and ranks for the explicit path. The restart file
+now carries the highest pressure and the first ignition, which a continued
+run had named again.
+
 ## 10. Checks
 
 D201: exact solutions and measurements only; no numbers of other codes.

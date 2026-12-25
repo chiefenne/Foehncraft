@@ -16,6 +16,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 453 | [Read the work of a piston and the internal energy in the first law of a closed gas](#piston-first-law) |
 | 530 | [Run a detonation or a blast wave on the explicit path](#relief-valve-detonation) |
 | 531 | [Let a flame turn into a detonation](#relief-valve-flame-to-detonation) |
+| 533 | [Take a relief valve to three dimensions](#relief-valve-3d) |
 
 ---
 
@@ -1010,3 +1011,88 @@ python3 tools/check/relief_valve_detonation.py --only cargo
 ```
 
 Gallery: [531](../gallery/moving-solids.md#relief-valve-flame-to-detonation).
+
+<a id="relief-valve-3d"></a>
+
+## 533. Take a relief valve to three dimensions
+
+**From 2D to 3D in the case file.** The explicit path has no switch for the
+dimension. Give the box of the mesh a width with more than one layer of cells,
+give every block a range in z, and halve what the middle plane halves:
+
+```toml
+[mesh.generate]
+upper = [6.0, 5.0, 1.2]        # half of 2.4 m
+cells = [150, 100, 30]
+remove = [
+  { lower = [2.32, 2.52, -1.0], upper = [3.68, 2.56, 0.68], name = "plate" },
+  { lower = [1.0, -1.0, 0.16], upper = [1.6, 1.52, 2.0], name = "cargo" },   # an aisle to z = 0.16
+]
+
+[boundary.zmin]
+type = "symmetry"
+
+[[bodies]]
+mass = 20.0                    # half of the plate
+```
+
+Mass, springs, damper and preload in the case are those of the half; the
+force and the lift in `body_<name>.csv` belong to them. Check that every block
+ends on a line of the mesh: 4 cm cells need multiples of 4 cm.
+
+**The seal has three sides.** The plate rests on the edge of the vent, so
+the interior faces that close are a box on the left, one on the right and one
+along the width (`[[mesh_motion.seal]]` three times). The plate must stay on
+its seat with no gas leaving the vent before the lift-off; the run says how
+many faces it closed (`seal_faces`).
+
+**A long lift.** For a plate that lifts off a flat seat take
+
+```toml
+[mesh_motion]
+body = "relief_plate"
+morphing = "column"
+```
+
+Only nodes in the columns above and below the plate move, along the axis of
+the body. The lift may use most of the space above the plate; the first wall
+beside the plate limits how far the motion reaches sideways. For a body between
+walls that are not flat, keep `harmonic`.
+
+**Springs from the wire.** Compute one spring with
+[recipe 532](structure.md#coil-spring) and copy its table into
+`[[bodies.springs]]`, times the number of springs (here two of four for the
+half); `mass` too, `mass_share` as it is.
+
+**Try it short first.** 378 000 cells take 0.3 s per step on 4 cores. The first
+60 µs show whether the seal holds and which time step the cells allow:
+
+```sh
+foehn flow examples/cases/flow/hydrogen_container_3d.toml --out output/try --set time.end_time=6e-5
+```
+
+A snapshot has 126 MB: choose `fields_interval` for the disk. If the end comes
+too early, go on from the restart file instead of starting again:
+
+```sh
+foehn flow examples/cases/flow/hydrogen_container_3d.toml --out output/hydrogen_container_3d \
+  --set run.restart='"output/first/restart.h5"' --set time.end_time=0.033
+```
+
+**Pictures.** `tools/plot/container_3d.py` needs `pyvista`; on a machine without
+a screen install OSMesa or EGL as well (`libosmesa6 libegl1` on Ubuntu).
+
+```sh
+python3 -m tools.plot.container_3d output/hydrogen_container_3d output/relief_valve_coil target/pictures
+```
+
+`--at 28.4` draws one picture at that time (ms).
+
+**Check it with one command:**
+
+```sh
+python3 tools/check/relief_valve_3d.py          # tests, springs, the first millisecond, a picture
+python3 tools/check/relief_valve_3d.py --full   # the whole case as well
+```
+
+Gallery: [533](../gallery/moving-solids.md#relief-valve-3d).

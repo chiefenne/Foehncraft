@@ -727,7 +727,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   container with the relief plate detonates before the plate has opened
   ([gallery 530](gallery/moving-solids.md#relief-valve-detonation)); between
   stacks of cargo a flame turns into a detonation by itself (RV7,
-  [gallery 531](gallery/moving-solids.md#relief-valve-flame-to-detonation)).
+  [gallery 531](gallery/moving-solids.md#relief-valve-flame-to-detonation)),
+  also in 3D under a square plate on four conical coil springs drawn from
+  their beam computation (RV8,
+  [gallery 533](gallery/moving-solids.md#relief-valve-3d)).
   Demonstrations, not validated.
 - **The relief valve on a block grid (relief valve block-mesh stages BV2
   and BV3).** `[mesh.block]` builds the block grid of KoflCraft's shared

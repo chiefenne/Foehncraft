@@ -248,7 +248,7 @@ def animation(snaps, shapes, lift, out, slow):
             continue
         im = Image.fromarray(picture(read(path), shapes, lift(t), size=(1280, 800))).resize((640, 400), Image.LANCZOS)
         ImageDraw.Draw(im).text((12, 8), f"{t * 1e3:4.1f} ms   plate lift {lift(t) * 1e3:3.0f} mm", fill="white", font=font)
-        frames.append(im.quantize(128, dither=Image.Dither.NONE))
+        frames.append(im.quantize(256, dither=Image.Dither.NONE))
     p = os.path.join(out, "container_3d.gif")
     frames[0].save(p, save_all=True, append_images=frames[1:], duration=120, loop=0)
     print(p)
@@ -270,8 +270,8 @@ def main():
         print(f"t = {t * 1e3:.2f} ms, lift {lift(t) * 1e3:.1f} mm")
         return
     start = first_ignition(run) or 0.85 * snaps[-1][0]
-    fields_picture(run, snaps, shapes, lift, out, TIMES or (start - 3e-3, start - 0.4e-3, start + 0.6e-3, start + 1.2e-3))
-    springs_picture(snaps, shapes, lift, out, (start - 5e-3, start + 1.6e-3))
+    fields_picture(run, snaps, shapes, lift, out, TIMES or (start - 1.7e-3, start + 0.7e-3, start + 1.3e-3, start + 1.9e-3))
+    springs_picture(snaps, shapes, lift, out, (start - 3.7e-3, start + 3.3e-3))
     history_picture(run, out)
     animation(snaps, shapes, lift, out, start - 3e-3)
 

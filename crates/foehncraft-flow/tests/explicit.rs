@@ -246,6 +246,16 @@ fn a_restart_and_the_threads_leave_the_bits() {
             assert_eq!(last(&dirs[0], f), last(d, f), "{f}");
         }
     }
+    // the events of the whole run, also those before the restart file
+    let events = |d: &Path| {
+        let s = std::fs::read_to_string(d.join("flow.json")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&s).unwrap();
+        let e = &v["solves"][0]["explicit"];
+        let (p, i, x) = (&e["peak_pressure"], &e["first_ignition"], &e["detonation"]);
+        assert!(p.is_array() && i.is_array(), "{e}");
+        (p.clone(), i.clone(), x.clone())
+    };
+    assert_eq!(events(&dirs[0]), events(&dirs[1]));
     for d in &dirs {
         let _ = std::fs::remove_dir_all(d);
     }
