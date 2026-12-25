@@ -1197,7 +1197,7 @@ JET_TOTAL_TEMPERATURE = 1709.7
 
 
 def jet_start(result, solves):
-    """The under-expanded jet started from still air (stage AS9a): the run ends without a failure, no cell
+    """The under-expanded jet started from still air (stage AS9a): the run converges, no cell
     is limited in its last outer iteration (a run that still limits is not converged), no cell is hotter
     than the total temperature of the reservoir (to 0.5 %) or colder than 250 K (the air is at 300 K), the
     plume reaches Mach 2.5 to 3.5 in its first shock cell, and the step per cell has ramped to its
@@ -1209,6 +1209,7 @@ def jet_start(result, solves):
     mach = s["density"]["mach_max"]
     last = ls["last_pressure_limited"] + ls["last_temperature_limited"] + ls["last_clipped"]
     checks = [
+        ("converged", s["converged"]),
         ("no cell limited at the end", last == 0),
         ("no cell above the total temperature", t["max"] <= 1.005 * JET_TOTAL_TEMPERATURE),
         ("no cell below 250 K", t["min"] >= 250.0),
@@ -1231,6 +1232,7 @@ def round_jet(result, solves):
     ls = solves[0]["density"]["compressible"]["local_step"]
     last = ls["last_pressure_limited"] + ls["last_temperature_limited"] + ls["last_clipped"]
     checks = [
+        ("converged", s["converged"]),
         ("no cell limited at the end", last == 0),
         ("the disk within 5 % of the measured law", abs(d["x"] / d["measured"] - 1.0) < 0.05),
         ("Mach 4 to 5 ahead of it", 4.0 < d["mach_ahead"] < 5.0),

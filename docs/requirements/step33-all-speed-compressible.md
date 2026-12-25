@@ -2119,7 +2119,15 @@ AS9 with the items of the gap list that a start from rest needs.
   the hottest cell 1704.7 K against T₀ = 1709.7 K, the coldest 298.3 K.
   With the automatic global step of D177 the case stopped with CMP003 in
   its second outer iteration. No reference data: the
-  Mach disk against measurements is V10 (section 9.18).
+  Mach disk against measurements is V10 (section 9.18). **Changed with
+  stage AS9 (2026-12-25):** this plume was not steady: from 3000 to 3600
+  outer iterations its shear layers still widened (90 m/s at x = 1.7 m),
+  and its net mass flow passed the limit of 10⁻⁶ by chance (2·10⁻⁷ at
+  3000, 1.3·10⁻⁶ at 3600 with the same solver). With `k` and `omega` of
+  the entering air, `blending_threshold = 0.001` and the default
+  relaxation it converges to 10⁻⁷ in 1226 outer iterations: limits in
+  64 of them, peak Mach 2.89, lowest pressure 44.9 kPa, hottest cell
+  1704.9 K, net mass flow 4·10⁻¹¹.
 - **The steady all-speed cases again (D452).** The coupled cases changed:
   the gas film 36, 98 and 315 outer iterations on its three meshes (27, 74
   and 247 with the global step; the same mass flows), the TMR plate at

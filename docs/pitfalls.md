@@ -1902,6 +1902,8 @@ jet on meshes of 171 400 and 381 500 cells.
 - **A steady check by the shock positions, not the residuals.** The
   coarse plume at 3000 outer iterations had residuals of 10⁻⁴ and looked
   converged; its shock cells behind x = 0.86 m moved on for another 2000.
+  (The plume had no steady state to reach: see the next point. With the
+  turbulence of the entering air given the same case goes to 10⁻⁷.)
 - **Air that enters through an open boundary needs its own turbulence**
   (stage AS9, 2026-12-25). A jet draws surrounding air in through the
   pressure boundaries of its box. Without `k` and `omega` (or an

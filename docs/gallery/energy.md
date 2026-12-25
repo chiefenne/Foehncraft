@@ -2946,9 +2946,9 @@ python3 -m tools.plot.sajben_diffuser docs/figures/gallery output/sajben_weak ou
 <a id="all-speed-jet-start"></a>
 ## 403d. An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive
 
-<img src="../figures/gallery/jet_start_mach.png" alt="Three maps of the Mach number stacked, x from −0.28 to 1.6 m and y from −0.35 to 0.35 m, on a rainbow scale from 0 (blue) to 3 (red), white lines at Mach 1. On the left in each a plane nozzle narrows from 0.18 m to a throat at x = −0.15 m and widens to 0.1 m at its exit at x = 0. Top, after 100 outer iterations: the jet leaves the nozzle at about Mach 2 and spreads into an arrow-shaped head reaching x = 0.7 m, red and orange arms bending back to the top and bottom near x = 0.25 m, cyan and green gas round them, the air on the right still blue. Middle, after 300: a long red core at Mach 3 and more to x = 1.0 m ends at a bright shock, behind which the gas spreads in a wide yellow and green fan to the right edge; the air round the core dark blue. Bottom, at the end of the run: a straight plume about 0.2 m wide with dark red cells at x = 0.25 m and 0.9 m and narrower orange waists at 0.6 m and 1.25 m, framed by thin white sonic lines, the air round it blue" width="640" height="694">
+<img src="../figures/gallery/jet_start_mach.png" alt="Three maps of the Mach number stacked, on a rainbow scale from 0 (blue) to 3 (red), white lines at Mach 1. On the left in each a plane nozzle with its throat at x = −0.15 m and its exit at x = 0. Top, after 100 outer iterations: the jet has a long red core at Mach 2.5 to 3 and an arrow-shaped head at x = 1.5 m, green and cyan gas round it. Middle, after 300: a straight plume with red cells at x = 0.25 m and 0.9 m and orange waists at 0.6 m and 1.2 m, the air round it blue. Bottom, at the end of the run: the same plume, hardly changed." width="640" height="694">
 
-<img src="../figures/gallery/jet_start_temperature.png" alt="The temperature of the same plume at the end of the run on a rainbow scale from 150 K (blue) to 1750 K (red): the nozzle red at its inlet, orange behind the throat, yellow further on and green at the exit (about 800 K); the plume green and turquoise (600 to 900 K) with lighter diamond patterns at x = 0.3 m and 0.6 m and yellow-green spots at 0.6 m and 1.25 m, edged by turquoise and dark blue mixing layers that widen to the right; a thin black line marks the edge of the hot gas; the air round it dark blue at 300 K" width="800" height="332">
+<img src="../figures/gallery/jet_start_temperature.png" alt="The temperature of the same plume at the end of the run on a rainbow scale from 150 K (blue) to 1750 K (red): the nozzle red at its inlet, orange behind the throat and green at the exit (about 900 K); the plume with cool turquoise cells at x = 0.25 m and 0.9 m and warm yellow-green ones at 0.6 m and 1.2 m, edged by turquoise and dark blue mixing layers that widen to the right; a thin black line marks the edge of the hot gas; the air round it dark blue at 300 K" width="800" height="332">
 
 **A jet from rest (step 33, stage AS9a).** A plane converging–diverging
 nozzle (exit Mach 2.0) is fed from a reservoir at 13.9 times the ambient
@@ -2957,24 +2957,24 @@ into a box of still air at 1 bar and 300 K. The jet leaves the nozzle
 under-expanded (about 1.8 times the ambient pressure at the exit) and
 forms shock cells. A steady run has to march it there from rest: the
 head of the starting jet pushes a strong wave into the still air (top
-picture), the core over-expands to above Mach 3 before a shock closes it
-(middle), and the plume settles into its shock cells (bottom). Before
+picture) while the core over-expands to Mach 3, and the plume then settles
+into its shock cells (middle and bottom). Before
 this stage the run stopped with a negative pressure in its second outer
-iteration. Now it runs 3000 outer iterations on 31 284 cells in about
-13 minutes (three threads), with k-ω SST, the hybrid shock flux and the
-coupled algorithm. The limits act in 457 outer iterations, all during
+iteration. Now it converges on 31 284 cells in 1226 outer iterations
+(every residual below 10⁻⁷), with k-ω SST, the hybrid shock flux and the
+coupled algorithm. The limits act in 64 outer iterations, all during
 the start (the inlet in the first, then the jet head on its way to the
-outlet, the last near iteration 500), none at the end; the residuals
-fall to 9·10⁻⁵ (momentum) and 2 to 6·10⁻⁵ (continuity, turbulence) at
-3000, the mean of a turbulent plume that is nearly steady, and the net
-mass flow out of the box is 2·10⁻⁷ of the inflow (at 2000 it still
-swings by about 10⁻⁶). The plume reaches Mach 2.96 at most and
-40.9 kPa at the least, no cell is hotter than the total temperature of
-the inlet (1704.7 K at most against 1709.7 K), and the air stays above
-298 K. With `courant_acoustic_start = 5` (stage AS9b,
-[gallery 403h](#start-from-coarse)) the acoustic Courant number grows
-from 5 to 20 over 500 outer iterations: the limits act in 215, and the
-same plume settles about 500 outer iterations later.
+outlet), none at the end; the net mass flow out of the box is 4·10⁻¹¹ of
+the largest boundary flow. The plume reaches Mach 2.89 at most and
+44.9 kPa at the least, no cell is hotter than the total temperature of
+the inlet (1704.9 K at most against 1709.7 K), and the air stays above
+295 K. As first built the case had no turbulence values for the air
+that the jet draws in and the default shock sensor: its plume still
+widened after 3000 outer iterations, with residuals of 10⁻⁴; both
+settings came with the round jet of [gallery 524](#mach-disk). In the older
+set-up `courant_acoustic_start = 5` (stage AS9b,
+[gallery 403h](#start-from-coarse)) cut the limited outer iterations
+from 457 to 215.
 
 **What changed.** A steady run of the all-speed form with the coupled
 algorithm takes a pseudo-time step per cell,
