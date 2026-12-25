@@ -18,7 +18,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 534 | [Make one fluid region laminar beside a turbulent one, and give a region its own turbulent Prandtl number](#region-models) |
 | 541 | [Seal a gas or a liquid between solids beside other fluids, with its own gravity and pressure](#closed-parts) |
 | 543 | [Part two fluids by a thin wall without cells, and get duty, effectiveness, NTU and UA](#exchanger) |
-| NNN | [Model one cell of a tube-and-fin exchanger, and get the fin efficiency](#tube-fin-cell) |
+| 548 | [Model one cell of a tube-and-fin exchanger, and get the fin efficiency](#tube-fin-cell) |
 | 396 | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](#heat-pipe) |
 | 396f | [Read the heat pipe report: thermal resistance, equivalent conductivity, uniformity and the heat transport limits](#heat-pipe-report) |
 | 396g | [Tilt a heat pipe: gravity on the wick, the hydrostatic head and the capillary limit against gravity](#heat-pipe-tilt) |
@@ -1025,7 +1025,7 @@ target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/
 ```
 
 <a id="tube-fin-cell"></a>
-## NNN. Model one cell of a tube-and-fin exchanger, and get the fin efficiency
+## 548. Model one cell of a tube-and-fin exchanger, and get the fin efficiency
 
 **1. The cell.** Use the symmetries: from the axis of a tube to half the
 transverse pitch, from the middle of a fin to the middle of the gap, the

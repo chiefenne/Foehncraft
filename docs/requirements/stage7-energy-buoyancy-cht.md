@@ -920,7 +920,7 @@ run: the thin plate gives the duty of the meshed plate within 0.07 %
 (band 0.5 %). Open: storage and in-plane conduction of the wall (D189),
 radiation with thin walls between fluids.
 
-**V7.35, tube-and-fin cell, 2026-12-25 (#NNN)**: `cht_tube_fin_cell`, air
+**V7.35, tube-and-fin cell, 2026-12-25 (#548)**: `cht_tube_fin_cell`, air
 (laminar) and water (SST) with meshed aluminium fins and copper tubes. Fin
 efficiency 1.9 % below Schmidt's formula (band 2 %), the straight fin exact to
 0.005 %, GCI of the heat 0.4 %, water and air side equal to 1e-10. The fins

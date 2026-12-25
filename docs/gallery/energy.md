@@ -18,7 +18,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 534 | [Laminar air in a narrow gap beside turbulent water: a turbulence model per fluid region](#region-models) | 7 | `[regions.<name>] turbulence = "laminar"`, `turbulent_prandtl`, REG011 |
 | 541 | [A triple-glazed window in winter: argon and krypton sealed between the panes, each with its own pressure](#closed-parts) | 7 | closed fluid parts, `[regions.<name>.buoyancy]`, `thermodynamic_pressure = "closed-volume"`, `density.closed_parts` |
 | 543 | [Heat recovery between six air channels: corrugated foils as thin walls, and the numbers of the exchanger](#exchanger) | 7 | `[interfaces.<name>] thin_wall` between two fluids, `[[output.exchangers]]`, `exchanger.<name>.*`, EXC002 |
-| NNN | [Tube-and-fin heat exchanger: water, air, copper and aluminium in one cell](#tube-fin-cell) | 7 | two fluids and two solids, a laminar beside a turbulent region, meshed fins, fin efficiency, `[[output.exchangers]]` |
+| 548 | [Tube-and-fin heat exchanger: water, air, copper and aluminium in one cell](#tube-fin-cell) | 7 | two fluids and two solids, a laminar beside a turbulent region, meshed fins, fin efficiency, `[[output.exchangers]]` |
 | 396 | [Heat pipe: wall, wick and vapour with evaporation and condensation at the wick surface](#heat-pipe) | step 31 | `[interfaces.<name>] phase_change`, `porous.effective_conductivity`, variable density with several fluids |
 | 396b | [Laptop heat pipe: a flattened pipe in 3D with a two-layer wick, two chips and a fin stack](#laptop-heat-pipe) | step 31 | `[interfaces.<name>] phase_change` in 3D on a Gmsh mesh, two porous regions of one liquid |
 | 396f | [Heat pipe report: thermal resistance, equivalent conductivity, wall uniformity and the heat transport limits over the operating temperature](#heat-pipe-report) | step 31 | the `heat_pipe` block of `result.json` (HP4) |
@@ -1154,7 +1154,7 @@ python3 tools/check/heat_exchanger.py --only build plates    # the check in one 
 ```
 
 <a id="tube-fin-cell"></a>
-## NNN. Tube-and-fin heat exchanger: water, air, copper and aluminium in one cell
+## 548. Tube-and-fin heat exchanger: water, air, copper and aluminium in one cell
 
 <img src="../figures/gallery/cht_tube_fin_cell.png" alt="Three panels of two rows of three tubes in an air stream from the left. Top: the air in the middle of the gap between two fins, 300 K before the tubes, hot in the wakes that join tube to tube, cool in the free lanes between the rows. Middle: the speed, up to 5.7 m/s in the lanes and nearly still air between the tubes. Bottom: the temperature of the fin, 330 K at the tubes and 324 K at its front edge between the rows" width="800" height="950">
 
@@ -1205,7 +1205,7 @@ entry.
 **The solver.** Fins and tubes conduct so well that the energy equation needs
 no under-relaxation and the multigrid preconditioner: `[solver.energy]
 relaxation = 1.0`, `preconditioner = "reduction"` ([recipe
-NNN](../recipes/energy.md#tube-fin-cell)).
+548](../recipes/energy.md#tube-fin-cell)).
 
 ```
 cargo build --release -p foehncraft-cli
