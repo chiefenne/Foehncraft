@@ -1375,6 +1375,34 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.mould_cycle"
+area = "Flow"
+title = "Whole moulding cycles: the mould as plates with heat capacity behind the cavity walls, a coolant behind them, chained cycles, the heat account and the ejection time (step 41, stage P5)"
+switch = "[mould] walls, thickness, layers, conductivity, density, specific_heat, coolant_temperature, coolant_coefficient, initial, start_from, open_time, ejection_temperature, ejection_share"
+decisions = ["D562"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/mould.rs::a_steady_wall_stands_at_the_temperature_of_its_resistances", what = "a steady heat flow through 2 mm of melt, 10 mm of steel and the coolant film: the first steel layer against the three resistances in a row to 1e-6 K, the heat flows into the mould and to the coolant to 1e-8" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/mould.rs::a_closed_mould_keeps_the_books_of_its_heat", what = "a closed slab of melt between two mould halves: part + mould heat equal the heat of the start, and mould heat = held + coolant, in every row to 1e-9 of the whole" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/mould.rs::a_plate_under_a_steady_flux_ends_on_the_line_of_its_resistances", what = "the plate alone under a given flux: every layer on the exact line to 1e-7 K, and one step keeps the heat (stored change = (in - out) dt)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/mould.rs::the_next_cycle_starts_with_the_mould_of_the_last", what = "a second run starts with the heat the steel held at the end of the first; a pause with the mould open moves heat to the coolant alone; a walls file with another number of layers is refused (MLD003)" },
+  { kind = "exact", case = "mould_wall_steady", what = "the first steel layer at 331.979114 K and the heat flow 0.085443 W, both exact; tools/check/mould_cycle.py", doc = "docs/gallery/plastics.md#mould-cycle" },
+  { kind = "exact", case = "mould_cooled_box", what = "the books of the heat over 1500 steps to 1e-9 of the 3.6 J; tools/check/mould_cycle.py", doc = "docs/gallery/plastics.md#mould-cycle" },
+  { kind = "consistency", case = "mould_cycle_slit", what = "six chained cycles of the crystallising slit: the steel's books (held before + got - coolant = held) to 1e-9 in every cycle, the cavity side within 3 % (found 1.3 %), the heat the steel holds at the end within 2 % of the cycle before (periodic state), the coolant then takes what the mould gets within 2 %, the wall peak rises from cycle to cycle (51.5 to 58.2 C); tools/check/mould_cycle.py", doc = "docs/gallery/plastics.md#mould-cycle" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/mould.rs::a_mould_refuses_what_it_cannot_do", what = "MLD001 for a thickness of 0, no layers, a name that is no wall, a name twice, a pause without a run before and a wall with a thermal table of its own; MLD002 with a restart" },
+]
+gaps = [
+  "no measured mould temperature or measured cycle to compare with: the stage is checked against exact conduction and its own heat account only",
+  "the cavity side of the heat account misses 1.3 % of the heat that comes in (1.2 % without the compressible melt): lost while the cavity fills, cause not found; the band of 3 % was set after the first runs",
+  "with a pvt table the energy equation carries heat by volume with the constant density: the heat of the volume the melt gives up (5.6 % of a cycle in the slit) leaves its books, shown as shrinkage_heat; the part cools as if it were lighter by that share",
+  "no heat along the steel: one plate per wall face, so no spreading towards cooling channels and no hot corners; no cooling channels as geometry, one coolant temperature and coefficient for all walls",
+  "the gate is a boundary at the melt temperature and never cools; the ejection rule leaves it out by a volume share",
+  "the ejection is a time: no ejector pins, no ejection force, no stress in the part (stage R2)",
+  "the mould open between cycles loses heat to the coolant only, none to the air of the open cavity",
+  "no restart inside a cycle; the plates are advanced on the host; not run on a GPU yet; one rank",
+]
+
+[[feature]]
 id = "energy.volume_sources"
 area = "Energy"
 title = "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)"

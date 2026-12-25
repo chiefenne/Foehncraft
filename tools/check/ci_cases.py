@@ -252,6 +252,8 @@ FLOW = {
         # crystallisation by cooling rate (step 41, P4)
         "mould_crystallisation_slit", "crystallisation_isothermal", "crystallisation_insulated",
         "crystallisation_cooling",
+        # the mould with its coolant (step 41, P5)
+        "mould_cycle_slit", "mould_wall_steady", "mould_cooled_box",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",

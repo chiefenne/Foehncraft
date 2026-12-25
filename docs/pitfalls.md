@@ -2728,6 +2728,31 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   any other heat source, because the energy field allocates its source
   only for the features that are known to need it; a phase with a
   `crystallisation` table is now one of them.
+- **A mould behind a wall: the flux to the steel, the temperature to the
+  melt.** The steel takes the heat flux that the wall condition of the
+  energy solve took (2k/Δ (T_wall − T₁) with the wall temperature of the
+  solve and the layer temperature the solve saw), then steps; the melt
+  gets the new layer temperature as the far side of a convection
+  condition. That order keeps the heat to round-off and is stable with
+  any time step; a steel temperature given to the melt as a fixed wall
+  value, with the flux worked out afterwards, loses heat in every step.
+- **The energy equation of a compressible melt carries heat by volume.**
+  The `density` of a phase with a `pvt` table stays the density of its
+  heat capacity, so the heat of the volume the melt gives up as it
+  shrinks leaves the books, and the melt the holding pressure pushes in
+  brings its heat anew: 5.6 % of the heat of a cycle in the slit. The
+  account of the mould showed it (`shrinkage_heat`); before that it
+  looked like a leak of the gate account. Not repaired: the part cools as
+  if it were lighter by that share.
+- **A gate fed at the melt temperature never cools.** "The hottest place
+  of the part below the ejection temperature" was never true for the
+  slit: the cells at the gate stay at 180 °C by conduction from the
+  boundary. The ejection rule is a share of the volume
+  (`ejection_share`).
+- **A boundary named in a table of the case may be no wall.** The reader
+  of `[mould]` first gave every named boundary a thermal condition; a
+  symmetry plane among them then failed in the energy reader with its
+  code (THM003) before the mould could name the mistake (MLD001).
 - **The largest difference between the front directions of neighbours is
   not a weld line.** It marked the bent front along every wall. A weld
   cell is a cell that fills after two neighbours on opposite sides (a
