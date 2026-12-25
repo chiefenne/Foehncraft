@@ -1987,7 +1987,9 @@ impl Turbulence {
         // (the fine jet start: ω from 1e-7 to 2e17 in a few iterations).
         // The tangent linearisation (Patankar 1980, section 7.2) lets the
         // term at most double ω per iteration and has the same converged
-        // solution.
+        // solution. A negative cross diffusion is bounded by ten times
+        // the destruction (stage AS9, `CROSS_SINK_FACTOR`), or ω stays at
+        // its floor in cells that air with a large ω enters.
         if !transient && crate::compressible::wanted(case) {
             o.cross_newton = 1;
         }

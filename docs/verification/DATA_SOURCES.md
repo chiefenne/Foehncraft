@@ -814,6 +814,17 @@ Published reference values, quoted by the test
   E-function integrals over piecewise-constant layers and Richardson
   extrapolation; an analytic reference, no data.
 
+## 3s. Free jets (step 33, stage AS9, check V10)
+
+- H. Ashkenas, F. S. Sherman (1966), *The structure and utilization of
+  supersonic free jets in low density wind tunnels*, in Rarefied Gas
+  Dynamics, Proc. 4th Int. Symp., vol. II, ed. J. H. de Leeuw, Academic
+  Press, 84-105 (no DOI; **to verify** in the original): the Mach disk of
+  a round sonic jet at x/D = 0.67 √(p₀/pₐ).
+- S. Crist, P. M. Sherman, D. R. Glass (1966), *Study of the highly
+  underexpanded sonic jet*, AIAA J. 4 (1), 68-71, doi:10.2514/3.3386 (the
+  DOI resolves to the AIAA article): x/D = √(p₀/pₐ/2.4).
+
 ## 4. Rules for adding an entry
 
 1. A value goes into the repository only when a test or a validation page

@@ -43,6 +43,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 403a | [Hydrogen and air in the all-speed form: a shock rolls up a cylinder of hydrogen, a hydrogen-driven shock tube, and a closed vessel that burns to its exact equilibrium](#all-speed-species) | step 33 | `[species]` and `[chemistry]` with `density = "compressible"`, `[analytic]` `right_gas_constant`, `right_heat_capacity_ratio`, sound-pulse `density`, `tools/plot/two_gas_tube_exact.py`, `tools/plot/closed_vessel_exact.py` |
 | 403b | [A transonic diffuser with k-ω SST: a weak and a strong shock, and the layer that separates behind the strong one](#all-speed-turbulence) | step 33 | `[turbulence]` with `density = "compressible"`, `examples/meshes/sajben.py`, `tools/plot/sajben_diffuser.py` |
 | 403d | [An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive](#all-speed-jet-start) | step 33 | `[solver.pseudo_time]` `courant`, `courant_acoustic`, `courant_start`, `energy`, `[solver.limits]`, expressions in `[initial]` `velocity` and `pressure`, steady `fields_at`, `flow.json` `local_step`, CMP013, `examples/meshes/jet_plume.py`, `tools/plot/jet_start.py` |
+| 524 | [The Mach disk of a round under-expanded jet against its measured place](#mach-disk) | step 33, V10 | `[mesh] wedge`, `[compressible] blending_threshold`, `k` and `omega` of open boundaries, `examples/meshes/round_jet.py`, `tools/plot/round_jet.py` |
 | 403g | [Hydrogen pushes hot air along a tube in the low-Mach form: the contact keeps its temperatures and its speed](#low-mach-contact) | step 33 | `[species]` with `properties = "mixture"`, `[solver.scalar] limiter = "barth-jespersen"`, `examples/cases/flow/hydrogen_air_contact.toml`, `tools/plot/hydrogen_air_contact.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
@@ -3004,7 +3005,7 @@ temperature and the friction of van Driest (848 iterations, 906 before),
 the coupled cavity at Mach 0.003 the flow of SIMPLEC, and the gas film
 on two and four ranks the bits of one rank. All 56 tests of the
 all-speed form pass. The Mach-disk position of under-expanded jets
-against measurements is check V10 of stage AS9. More in
+against measurements is [gallery 524](#mach-disk). More in
 [recipe 403d](../recipes/energy.md#all-speed-jet-start).
 
 ```
@@ -3066,6 +3067,57 @@ target/release/foehn flow examples/cases/flow/hydrogen_air_contact.toml --out ou
     --set energy.initial=300.0
 pip install matplotlib
 python3 -m tools.plot.hydrogen_air_contact docs/figures/gallery output/h2_contact output/h2_contact_300
+```
+
+---
+
+<a id="mach-disk"></a>
+## 524. The Mach disk of a round under-expanded jet against its measured place
+
+<img src="../figures/gallery/round_jet_fields.png" alt="Two round jets, cut through the axis, Mach number above it and temperature below. Each jet bulges out of the nozzle, speeds up from Mach 1 to about 4 and cools from 300 to about 60 K, and ends in a flat shock across the axis that stands just behind the dashed line of the measured position; behind the shock a slow, warm core runs inside a fast ring." width="800" height="710">
+
+<img src="../figures/gallery/round_jet_disk.png" alt="Left: Mach number along the axis for 10 and 15 times the ambient pressure, rising along one common curve and falling through the disk close to the dashed measured positions. Right: computed distances of the disk against pressure ratio, a little above the two measured laws." width="800" height="331">
+
+**A jet with a measured shock (step 33, stage AS9, check V10).** Air at
+300 K from a reservoir at 10 or 15 times the ambient pressure leaves a
+round nozzle at Mach 1. Outside it expands to Mach 4 and more and cools
+to 61 K; the pressure of the still air turns it back in the barrel
+shock, and a shock square to the flow, the Mach disk, closes the barrel.
+Its distance from the exit follows a simple measured law,
+x/D = 0.67 √(p₀/pₐ) (Ashkenas & Sherman 1966), which makes this jet the
+standard check of a solver for strong expansions and shocks. The runs are
+axisymmetric on a wedge of 2 degrees, steady, with k-ω SST:
+
+| p₀/pₐ | measured x/D | 30 cells across the exit | 40 cells (the case) |
+|---|---|---|---|
+| 10 | 2.119 | 2.259 (+6.6 %) | 2.153 (+1.6 %) |
+| 15 | 2.595 | 2.706 (+4.3 %) | 2.681 (+3.3 %) |
+| 20 | 2.996 | 3.163 (+5.6 %) | does not settle |
+
+The computed disk stands a little downstream of the measured one and
+comes closer on the finer mesh: the shock is spread over about six cells.
+At a ratio of 20 the jet settles on 30 cells across the exit but not on
+40: the gas just ahead of the disk loses entropy near the axis and its
+Mach number spikes. That limit is open.
+
+**What it took.** Three findings on the way, all in
+[the step page, section 9.18](../requirements/step33-all-speed-compressible.md):
+the energy equation booked friction heat on the planes of the wedge,
+which have no shear, and the axis broke down; the still air needs its own
+turbulence values where the jet draws it in, or its eddy viscosity feeds
+itself and moves the disk 10 to 19 % downstream; and ω stuck at its lower
+limit in the cells where that air enters. With them the residuals of
+the two jets fall to 10⁻⁸ (ratio 15) and 10⁻⁵ (ratio 10). More in [recipe 524](../recipes/energy.md#mach-disk).
+
+```
+cargo build --release -p foehncraft-cli
+python3 examples/meshes/round_jet.py examples/meshes/round_jet.su2 --cells 40
+target/release/foehn flow examples/cases/flow/underexpanded_round_jet.toml --out output/jet_15 --threads 4
+target/release/foehn flow examples/cases/flow/underexpanded_round_jet.toml --out output/jet_10 --threads 4 \
+    --set boundary.nozzle_inlet.total_pressure=1013250.0
+python3 -m tools.plot.round_jet --disk output/jet_10 output/jet_15
+pip install matplotlib h5py numpy
+python3 -m tools.plot.round_jet docs/figures/gallery output/jet_10 output/jet_15
 ```
 
 ---

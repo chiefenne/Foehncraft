@@ -382,7 +382,7 @@ its steps to it.
 | AS8c | The face density of the species' face composition (the wiggles at a contact of two gases), and the low-Mach forms of a mixture: the energy of AS8b and the conservative species storage of AS7 (section 9.16) | moving hydrogen–air contacts in the all-speed and the low-Mach form | built 2026-12-09; merged into dev-integration 2026-12-09 (maintainer's "merge", without his Mac run) |
 | AS9a | The jet start (D450 to D452): the pseudo-time step per cell of steady coupled runs with the total enthalpy on the step, the positivity of steady runs (CMP013), start velocity and pressure as expressions, fields of steady runs at chosen iterations, the CMP003 report with the temperature and the lowest cell (section 9.15). The Mach disk V10 stays in AS9 | the jet started from still air; the coupled steady cases again | built 2026-12-09, waits for the maintainer's test |
 | AS9b | The start of a fine mesh (D453 to D456): the acoustic Courant number from `courant_acoustic_start` over `courant_acoustic_ramp` outer iterations (off unless given), the turbulence step bounded in gas at rest and the positive cross diffusion of SST implicit in steady all-speed runs, the start from a run on another mesh by the conservative transfer of EN1 (`[initial.from]`, RUN027, RUN028), the coarse plume to 5000 outer iterations (section 9.17) | the gas film started from its coarse mesh; the AS9a cases with their counts; the plume on 31 284, 171 400 and 381 500 cells | built 2026-12-09, waits for the maintainer's test |
-| AS9 | Under-expanded jet; poppet valve on a flow bench and in blow-down (needs the engine mesher) | V9, V10 | not sized yet |
+| AS9 | Under-expanded round jet (section 9.18); poppet valve on a flow bench and in blow-down (needs the engine mesher) | V9, V10 | the jet built 2026-12-25; the valve open |
 | AS10 | Far field, plenum, liquids with a sound speed (water hammer), the semi-implicit variant | V11 | not sized yet |
 
 Order: AS1 with AS1b, then AS2 to AS4 in sequence (AS3b and AS3c after
@@ -2119,7 +2119,7 @@ AS9 with the items of the gap list that a start from rest needs.
   the hottest cell 1704.7 K against T₀ = 1709.7 K, the coldest 298.3 K.
   With the automatic global step of D177 the case stopped with CMP003 in
   its second outer iteration. No reference data: the
-  Mach disk against measurements is V10 (AS9).
+  Mach disk against measurements is V10 (section 9.18).
 - **The steady all-speed cases again (D452).** The coupled cases changed:
   the gas film 36, 98 and 315 outer iterations on its three meshes (27, 74
   and 247 with the global step; the same mass flows), the TMR plate at
@@ -2395,6 +2395,72 @@ four items.
   `two_su2_meshes_hand_over_and_report_a_partial_cover` and
   `the_moment_measure_does_not_depend_on_the_origin`.
 
+### 9.18 Stage AS9, first part, as built: the Mach disk of a round jet (2026-12-25)
+
+The owner's go of 2026-12-25 covers the stages left of this step (AS9,
+AS10) and a reacting afterburner built on them. This part is check V10;
+the poppet valve (V9) follows when the engine mesher can make its mesh.
+
+- **The case.** `underexpanded_round_jet.toml`: air at 300 K from 15 bar
+  through a round converging nozzle of 10 mm into still air at 1 bar, on a
+  wedge of 2 degrees (`examples/meshes/round_jet.py`), k-ω SST, the
+  coupled algorithm and the step per cell of AS9a. The reference is the
+  measured law x/D = 0.67 √(p₀/pₐ) of Ashkenas & Sherman (1966); Crist,
+  Sherman & Glass (1966) give a law 3.7 % shorter. The disk is where the
+  Mach number on the axis falls through 1. No computed results of others
+  are used (D201).
+- **Result.** Distance of the disk from the exit over the exit diameter,
+  steady runs with every residual below 10⁻⁵ unless noted:
+
+| p₀/pₐ | measured x/D | 20 cells across the exit | 30 cells | 40 cells (the case) | 60 cells |
+|---|---|---|---|---|---|
+| 10 | 2.119 | 2.655 (+25 %) | 2.259 (+6.6 %) | 2.153 (+1.6 %) | not run |
+| 15 | 2.595 | 2.856 (+10 %) | 2.706 (+4.3 %) | 2.681 (+3.3 %) | @N60_15@ |
+| 20 | 2.996 | 3.206 (+7.0 %) | 3.163 (+5.6 %) | does not settle | not run |
+
+  A captured shock is spread over about six cells and its sonic point lies
+  at the downstream end of them, so the disk comes closer to the exit on
+  a finer mesh. The check asks for 5 % at the ratio 15 on 21 280 cells.
+- **Friction heat on planes without shear.** The energy equation took
+  τ·u from every boundary face. On a symmetry or wedge plane and on an
+  open boundary there is no shear, but the face velocity lags the pressure
+  correction, so μ Δu/d was not zero; on the thin cells at the axis of a
+  wedge and with an eddy viscosity the axis broke down (total temperatures
+  of 112 to 494 K in gas of 300 K). Only faces with a given velocity
+  (`MOM_FIXED`) do friction work now, on the host and in the kernel.
+  Plane jets and meshes without an axis did not show it.
+- **Turbulence of the air that enters.** The jet draws air in through the
+  pressure boundaries around it. Without turbulence values there the air
+  takes those of the cell behind the face, which feeds itself: ν_t of the
+  still air grew to 1 m²/s and the disk moved 10 % (ratio 10) to 19 %
+  (ratio 20) downstream. The case gives `k` and `omega`.
+- **ω at its floor where air enters.** A negative cross diffusion of SST
+  is a sink C/ω. Where the entering air has less k and much more ω than
+  the cell, the sink beats every inflow once ω of the cell is small; the
+  cells under the upper boundary stayed at the floor (4·10⁻⁵ 1/s, 10⁴ in
+  the entering air), the ω residual at 1 and the jet unsteady. In steady
+  all-speed runs, which have the tangent cross diffusion since AS9b, the
+  sink is now at most ten times the destruction β ω²
+  (`CROSS_SINK_FACTOR`); in turbulent layers the ratio is of order one,
+  so the term is the published one there. Before it none of the jets
+  with turbulence values in the outside air converged.
+- **The sensor.** With the default `blending_threshold` of 0.005 the gas
+  ahead of the disk ripples and the jets of ratio 20 on 40 cells do not
+  settle (cells limited to the end); the case sets 0.001, with which they settle on 30 cells across
+  the exit. The default stays: it is the one of the exact checks V2, V3, V5
+  and V7 (section 9.5), and 0.001 marks more of a weak shock.
+- **Open: strong disks on fine meshes.** At the ratio 20 on 40 cells the
+  run stays at residuals of 10⁻³ also with 0.001. The gas in front of the
+  disk loses entropy near the axis and the Mach number jumps from 4.5 to
+  6.7 there: the defect of the fine plume of section 9.17, an entropy the
+  pressure switch does not see. A sensor that watches the entropy is the
+  next candidate.
+- **Open, smaller.** The disk at the ratio 10 on 30 cells has a small bubble of
+  reversed flow behind it that the finer mesh does not have. The shock
+  flux acts in a strip of cells ahead of the disk and a shear layer that
+  is not aligned with the mesh. Ratios above 20, a laminar jet and ranks
+  or a GPU were not run.
+
 ## 10. Checks
 
 D201: exact solutions and measurements only; no numbers of other codes.
@@ -2412,7 +2478,7 @@ D201: exact solutions and measurements only; no numbers of other codes.
 | V7 | Moving mesh: (a) uniform state on a swinging mesh; (b) closed piston, isentropic; (c) piston pushed into a gas at constant speed (exact shock); (d) piston pulled away (exact rarefaction) | exact | AS4 | round-off for (a); p V^γ and entropy for (b); shock speed for (c); mass and total energy to round-off; the wall work row. **AS4:** (a) `compressible_moving_mesh_free_stream.toml`, 200 perturbed cells that swing 3 cm 2000 times per second (faces up to 377 m/s) in a stream of 100 m/s: after 50 steps 2·10⁻¹² m/s, 5·10⁻¹⁰ Pa and 9·10⁻¹³ K from uniform on two lines, the mass to 2·10⁻¹⁵ (the low-Mach form of the same case: 4·10⁻¹¹ m/s and 2·10⁻⁶ Pa, ±90 Pa before the fix of 9.7). (b) `compressible_piston_adiabatic.toml`, compression 4 in 0.5 s and back: 705.38 kPa and 522.12 K at the top dead centre with 100 steps per period (isentrope 705.50 kPa, 522.21 K: 1.7·10⁻⁴ below; 5.0·10⁻⁵ with 200 steps, second order), +6·10⁻⁵ after the period, the mass to 10⁻¹², the first law of every step to 3·10⁻¹⁰ of the work of the piston. (c) `compressible_piston_shock.toml`, a piston at 200 m/s, shock Mach number 1.4036, 400 cells, hybrid flux: after 1.4 ms the shock is 0.06 cells from its exact place (0.6823 m), 215.99 kPa and 376.99 K behind it (exact 216.01 kPa, 377.08 K), the gas at 199.98 m/s, 3.0 % of the jump as overshoot, the mass to 5·10⁻⁹; the work of the piston, 0.37857 J, is the change of the total energy to 3·10⁻⁹ J. (d) `compressible_piston_expansion.toml`, a piston pulled away at 150 m/s (reached in 0.4 ms), 400 cells: after 2 ms the mean differences from the exact simple wave are 1.3·10⁻⁴ p₁, 0.04 m/s and 0.014 K (largest at the head of the wave: 2.8·10⁻³ p₁), 53 830.9 Pa at the piston (exact 53 830.8), the entropy within −0.4 and +0.9 J/(kg K); the gas does 0.09282 J on the piston, the fall of its total energy to 2·10⁻⁹ J. (The numbers of (a), (c) and (d) are those after the corrector of stage AS4c, section 9.8; before it the shock of (c) stood 0.03 cells from its place with 2.7 % overshoot) |
 | V8 | Vessel emptying through a choked nozzle | exact for an isentropic vessel with the nozzle of V3 | AS4c | pressure history, the time when choking ends. **AS4c:** `vessel_emptying_nozzle.toml`, a vessel of 52.7 cm³ at 2 atm and 300 K in front of the nozzle of V3 (throat 1 mm, plane, 10 mm deep; 180 cells in a row), opened to 1 atm at t = 0, hybrid flux, 20 ms in steps of 10 µs: the pressure of the vessel falls from 202.65 to 123.61 kPa (law from the state at 4 ms: 123.58 kPa; time scale τ = 53.1 ms); from 4 ms on it follows p₀(t)/p₀(t₁) = (1 + (γ − 1)/2 (t − t₁)/τ)^(−2γ/(γ − 1)) within 1.3·10⁻³ (the ringing of the sudden opening; 2·10⁻⁴ in the last millisecond), the temperature within 4·10⁻⁴, the vessel stays on its isentrope within 7·10⁻⁵; the cells beside the throat are at Mach 0.978 and 1.019; the shock stands at 2.225 l after 7 ms and at 1.939 l after 20 ms (quasi-steady exact flow for the pressure ratio of the moment: 2.213 l and 1.928 l; a cell is 0.025 l), the Mach number along the nozzle within 0.005 of it away from the shock; continuity of the run −2·10⁻¹⁰, first law −3·10⁻⁹. The throat stays sonic down to 102.0 kPa in the vessel, which the law reaches after 27.8 ms: computed, the run ends before |
 | V9 | Poppet valve: steady bench and blow-down | Winroth, Ford & Alfredsson (2018) | AS9 | discharge coefficient, steady and dynamic |
-| V10 | Under-expanded jet | measured Mach-disk position (Ashkenas & Sherman 1966; Crist, Sherman & Glass 1966) | AS9 | Mach-disk distance against pressure ratio |
+| V10 | Under-expanded jet | measured Mach-disk position (Ashkenas & Sherman 1966; Crist, Sherman & Glass 1966) | AS9 | Mach-disk distance against pressure ratio. **AS9:** `underexpanded_round_jet.toml`, a round sonic nozzle on a wedge, k-ω SST, 21 280 cells: x/D 2.681 at the ratio 15 against 2.595 (+3.3 %), 2.153 at 10 against 2.119 (+1.6 %); the ratio 20 settles on 30 cells across the exit only (+5.6 %) (section 9.18) |
 | V11 | Water hammer in a pipe | exact (Joukowsky) | AS10 | pressure rise ρ c Δu, wave speed |
 | V12 | Closed vessel with heat release; first acoustic mode of a cylinder | exact thermodynamics; analytic mode frequency | AS7 | end pressure, frequency. **AS7:** `hydrogen_closed_vessel.toml`, lean hydrogen and air (equivalence ratio 0.5) at 1 000 K and 1 bar, the hydrogen step of Jones–Lindstedt, BDF1: 2 532.947 K, 231 628.5 Pa and Y_H2 = 2.1149·10⁻⁴ at the end against the exact equilibrium at the internal energy of the start (`tools/plot/closed_vessel_exact.py`) to 1·10⁻⁴ K, 4·10⁻⁸ and 5·10⁻⁷; elements H and O to 10⁻⁶, mass to 10⁻¹². Instead of the mode of a cylinder the pulse `sound_pulse_hydrogen_air.toml` in stoichiometric hydrogen and air: at the speed of its composition, 408.78 m/s, the velocity error is 1.2·10⁻³ (air 1.0·10⁻³) |
 | V13 | Ledgers and parity | – | all | mass, momentum and total energy closed every step; CPU and GPU to rounding (since 2026-11-23 the GPU keeps block sums; `tools/check/gpu_same.py`, 10⁻³ of the range of each field) |
