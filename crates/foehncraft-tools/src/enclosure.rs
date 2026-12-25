@@ -557,10 +557,10 @@ struct Order {
 impl Order {
     fn new(e: &EnclosureSpec, s: &Setup, g: &EnclosureGases) -> Self {
         let mut at = vec![0; s.mesh.n_cells];
-        for c in 0..s.mesh.n_cells {
+        for (c, p) in s.geo.cell_centroid.iter().enumerate() {
             let i: [usize; 3] = std::array::from_fn(|k| {
                 let h = e.size[k] / e.cells[k] as f64;
-                ((s.geo.cell_centroid[c][k] / h).max(0.0) as usize).min(e.cells[k] - 1)
+                ((p[k] / h).max(0.0) as usize).min(e.cells[k] - 1)
             });
             at[i[0] + e.cells[0] * (i[1] + e.cells[1] * i[2])] = c;
         }
@@ -875,8 +875,8 @@ fn lines_csv(e: &EnclosureSpec, lines: &[Vec<f64>]) -> String {
             let p = spec.at(i);
             let _ = write!(o, "{},{:.6},{:.6},{:.6}", spec.name, p[0], p[1], p[2]);
             // the lines of a model follow each other, model after model
-            for m in 0..e.model.len() {
-                let _ = write!(o, ",{:.6e}", lines[m * e.line.len() + l][i]);
+            for of_model in lines.chunks(e.line.len()) {
+                let _ = write!(o, ",{:.6e}", of_model[l][i]);
             }
             o.push('\n');
         }
