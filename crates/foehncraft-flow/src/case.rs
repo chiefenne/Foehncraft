@@ -2318,6 +2318,63 @@ pub struct Solve {
     /// column of `monitors.csv`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub monitors: Vec<crate::monitors::MonitorValue>,
+    /// The explicit path of the compressible form (relief valve plan,
+    /// stage RV6): its ledger, highest pressure and detonation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explicit: Option<crate::explicit::Summary>,
+}
+
+impl Solve {
+    /// A solve on the mesh `mesh` of `cells` cells with nothing in it yet.
+    pub(crate) fn empty(mesh: String, mesh_hash: String, cells: usize) -> Self {
+        Self {
+            mesh,
+            mesh_hash,
+            device: String::new(),
+            cells,
+            iterations: 0,
+            converged: false,
+            residuals: Residuals::default(),
+            timings: Timings::default(),
+            amg_setups: 0,
+            sweep_setups: 0,
+            turbulence_setups: 0,
+            ns_per_cell_iteration: 0.0,
+            errors: None,
+            reference: None,
+            boundaries: Vec::new(),
+            mass_imbalance: 0.0,
+            coefficients: None,
+            rotors: None,
+            nozzles: Vec::new(),
+            transient: None,
+            datums: None,
+            spray: None,
+            spray_steady: None,
+            circuits: None,
+            bed: None,
+            phase_change: Vec::new(),
+            heat_pipe: Vec::new(),
+            radiation: None,
+            sources: Vec::new(),
+            benchmark: None,
+            balance: None,
+            remediation: None,
+            operators: None,
+            scalars: Vec::new(),
+            periodic: Vec::new(),
+            wall_probes: Vec::new(),
+            wall_crossings: Vec::new(),
+            turbulence: None,
+            statistics: None,
+            density: None,
+            immersed: Vec::new(),
+            chemistry: None,
+            topology: None,
+            monitors: Vec::new(),
+            explicit: None,
+        }
+    }
 }
 
 /// The value of a wall probe at the end of a solve.
@@ -3341,6 +3398,9 @@ pub fn run_steered(
     steer: &mut Steer,
     log: impl FnMut(&str),
 ) -> Result<FlowReport> {
+    if crate::explicit::wanted(case) {
+        return crate::explicit::run(case, name, out, steer, log);
+    }
     if case.time.is_some() {
         return crate::unsteady::run(case, name, out, steer, log);
     }
@@ -5150,6 +5210,7 @@ pub fn run_steered(
             }
         }
         rep.solves.push(Solve {
+            explicit: None,
             monitors: monitors
                 .as_ref()
                 .map_or_else(Vec::new, |m| m.values(&mon_last)),

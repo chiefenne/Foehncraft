@@ -713,8 +713,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   moves is refused, MOV010, and warned about below three times it,
   MOV011). The mesh follows by morphing with a rigid zone: weights of the
   Laplace equation on the mesh edges (`harmonic`), a distance blend or
-  inverse distance weighting, computed once; the nodes of walls and
-  outlets hold still, those of symmetry planes slide; the three compared
+  inverse distance weighting, or by columns of cells along the axis for long
+  lifts off a flat seat (`column`, stage RV8), computed once; the nodes of walls and
+  outlets hold still, those of symmetry planes slide; the first three compared
   on the blowdown mesh. `[[mesh_motion.seal]]` makes interior faces walls
   while the body sits on its seat (no flux, the cells across left out of
   each other's least-squares and Gauss gradients), opened by the lift-off. `body_<name>.csv`, the
@@ -741,6 +742,26 @@ validated range, one mesh only, …) in its report and its JSON result.
   deflagration through a spring relief plate in the roof
   ([gallery 421](gallery/moving-solids.md#relief-valve-deflagration)); a
   demonstration, not validated.
+- **Detonations and blast waves on an explicit path (relief valve stage
+  RV6, D560, D561).** `[compressible] method = "explicit"` solves the Euler
+  equations of a mixture by a Godunov scheme (HLLC, HLL at strong shocks,
+  limited linear reconstruction, two-stage Runge–Kutta) beside the
+  all-speed form, on the same case file, with a body that moves the mesh,
+  its seal, probes, bitwise restart and thread counts; about a microsecond
+  per cell and step, mass and energy closed to round-off.
+  `[chemistry.detonation]` ignites shocked hydrogen-air after the induction
+  time of a detailed mechanism (a shipped table) and burns it to
+  equilibrium: a detonation runs within 0.4 % of the exact
+  Chapman–Jouguet speed of its gas on cells of millimetres to centimetres.
+  No friction, heat conduction, turbulence, gravity, GPU or ranks. The
+  container with the relief plate detonates before the plate has opened
+  ([gallery 530](gallery/moving-solids.md#relief-valve-detonation)); between
+  stacks of cargo a flame turns into a detonation by itself (RV7,
+  [gallery 531](gallery/moving-solids.md#relief-valve-flame-to-detonation)),
+  also in 3D under a square plate on four conical coil springs drawn from
+  their beam computation (RV8,
+  [gallery 533](gallery/moving-solids.md#relief-valve-3d)).
+  Demonstrations, not validated.
 - **The relief valve on a block grid (relief valve block-mesh stages BV2
   and BV3).** `[mesh.block]` builds the block grid of KoflCraft's shared
   crate `block-smoother` (a container section with a relief plate on a
