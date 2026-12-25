@@ -954,9 +954,11 @@ turbulent_prandtl = 0.9          # a region may have its own Pr_t too
 the cells of a laminar part the rows of k, ω (or ε and ζ) are held, the
 eddy viscosity is exactly zero, and its walls take the molecular shear and
 heat flux without wall functions; the other part does not notice. The
-tests compare each fluid with a run in which every region has that model:
-pressure to 10⁻⁵ of its value and outlet temperature to 10⁻⁴ K, for
-k-ω SST, k-ε and k-ε-ζ-f. The log names the model of each part:
+tests compare each fluid with a run in which every region has that model,
+for k-ω SST, k-ε and k-ε-ζ-f: the turbulent one agrees to 10⁻⁵ K, the
+laminar one has the same pressure gradient and differs only on the cells
+at its inlet and outlet, where a case with a turbulence model has the
+transposed part of the viscous stress and a laminar case has not. The log names the model of each part:
 
 ```
 [REG005]   part 1: 2000 cells, regions gas, fluid air at 325 K, laminar, boundaries xmin, xmax, ...
