@@ -1014,6 +1014,15 @@ A disc in a housing had a third too little torque with the particle solver
   thinner than the particle, the particle's velocity is not the velocity at
   the edge of the layer; the difference is the displacement thickness over
   the size of the particle, 5 to 25 % of the slip here.
+- **The exact root of the `Real` numbers does not belong into a pair
+  loop.** `sqrt_of` is the correctly rounded root in software, an integer
+  root with divisions, so that case-file expressions give the same bits
+  everywhere. The law of the wall took it for every wall particle in reach,
+  and with the new layer on top it was half the time of a run. In a pair
+  loop take the root from `PairReal::rsqrt`, and work out what is the same
+  for all the particles of a wall once. A profile shows it in a minute
+  (`gdb -p <pid> -batch -ex "thread apply all bt 6"`, forty times, after
+  the particles are packed).
 - **A closed housing needs tens of turns to its balance.** A short run from
   a guessed swirl measures the law at that swirl, not the torque of the
   housing. Judge such a case where the torques of the turning and of the

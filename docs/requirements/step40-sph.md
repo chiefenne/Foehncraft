@@ -102,7 +102,7 @@ acceleration and one for the density rate in each step.
   integrals with the 1/7 power profiles and a core that turns; the larger of
   the two counts. The rate at which the liquid turns is half the curl of its
   velocity from its liquid neighbours. Without turning the law of D510
-  stays as it is, to the bit. Three more rules belong to it: the slope of the
+  stays as it is. Three more rules belong to it: the slope of the
   velocity that the strain rate sees at the wall fades beyond the layer; the
   pressure at a wall goes on along the wall with the acceleration of the
   liquid, not of the wall; and the particle on the wall carries the mean
@@ -263,6 +263,20 @@ GPU share.
   layer (0.783 μu/τ on the disc, 0.5 in the Ekman layer, an eighth of the
   turbulent layer) the run is 2 % low.
 
+The first version of the cures took 2.2 times as long as before on the
+disc case, where every particle lies beside a wall. A profile showed that
+half of the time went into square roots: the law of the wall, already that
+of D510, took the exact root of `foehncraft_core::math` (an integer root
+with divisions) for each wall particle in reach of each liquid particle,
+some eighty per particle, twice in every step. Now the law takes the fast
+root of the pair sums; the layer of a wall is worked out once for all its
+particles in reach where they give the same speed, distance and turning to
+nine digits, which they do on a flat wall; and the turning rate of the
+liquid comes from the same pass over the neighbours as the forces. On four
+cores the disc case runs 30 % faster than before S7 (one thread: 74 000
+against 57 000 particle steps per second), the gear in oil 14 % faster
+(0.42 against 0.37 million).
+
 Results with 16 particles on the radius and 4 across the gap of 0.25
 radius (`tools/check/sph_disc.py`, moment coefficient of two sides):
 
@@ -270,8 +284,8 @@ radius (`tools/check/sph_disc.py`, moment coefficient of two sides):
 |---|---:|---:|---:|
 | laminar disc in oil at rest, Re = 10⁴ | 0.0376 | 0.0383, exact for the swirl of the oil in the run (0.05) | −2.0 % |
 | laminar disc under oil at 0.33 of its rate, Re = 10⁵ | 0.01043 | 0.01026, exact | +1.6 % |
-| disc in the housing, Re = 10⁵, torques in balance | 0.00935 | 0.01019, Daily & Nece, laminar | −8.2 % |
-| disc in the housing, Re = 10⁶, torques in balance | 0.00535 | 0.00560, Daily & Nece, turbulent | −4.5 % |
+| disc in the housing, Re = 10⁵, torques in balance | 0.00933 | 0.01019, Daily & Nece, laminar | −8.4 % |
+| disc in the housing, Re = 10⁶, torques in balance | 0.00536 | 0.00560, Daily & Nece, turbulent | −4.2 % |
 
 Before S7 the last two were 0.0077 (falling) and 0.0035.
 

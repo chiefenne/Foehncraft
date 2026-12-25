@@ -215,19 +215,19 @@ turning layer where the particle lies beyond it, laminar or turbulent,
 whichever is larger ([step 40](../requirements/step40-sph.md#findings-of-s7),
 D514).
 
-<img src="../figures/gallery/sph_disc_torques.png" alt="Moment coefficient of the disc against the Reynolds number on logarithmic axes: lines of the exact laminar solutions and of the measurements in a housing, and the four runs as dots on or just below them, 2.0 % below, 1.6 % above, 8.2 % below and 4.5 % below." width="800" height="521">
+<img src="../figures/gallery/sph_disc_torques.png" alt="Moment coefficient of the disc against the Reynolds number on logarithmic axes: lines of the exact laminar solutions and of the measurements in a housing, and the four runs as dots on or just below them, 2.0 % below, 1.6 % above, 8.4 % below and 4.2 % below." width="800" height="521">
 
 | Run, 16 particles on the radius | Moment coefficient | Reference | Difference |
 |---|---:|---:|---:|
 | laminar disc in oil at rest, Re = 10⁴ | 0.0376 | 0.0383, exact (von Kármán 1921) for the swirl of the oil in the run | −2.0 % |
 | laminar disc under oil that turns at a third of its rate, Re = 10⁵ | 0.01043 | 0.01026, exact | +1.6 % |
-| disc in the housing, thin oil, Re = 10⁵ | 0.00935 | 0.01019, measured (Daily & Nece 1960) | −8.2 % |
-| disc in the housing, water, Re = 10⁶ | 0.00535 | 0.00560, measured | −4.5 % |
+| disc in the housing, thin oil, Re = 10⁵ | 0.00933 | 0.01019, measured (Daily & Nece 1960) | −8.4 % |
+| disc in the housing, water, Re = 10⁶ | 0.00536 | 0.00560, measured | −4.2 % |
 
 Before this stage the last two runs gave 0.0077 and 0.0035.
 
 ```sh
-python3 tools/check/sph_disc.py                  # the four runs, 7 minutes on four cores
+python3 tools/check/sph_disc.py                  # the four runs, 4 minutes on four cores
 python3 tools/check/sph_disc.py --backend cuda   # on an NVIDIA GPU, and against the CPU
 
 cargo build --release -p foehncraft-cli

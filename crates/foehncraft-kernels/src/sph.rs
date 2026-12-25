@@ -66,7 +66,7 @@
 //! Mech. 1) and Bödewadt's turning liquid (1940, ibid. 20), turbulent from
 //! von Kármán's momentum integrals with the 1/7 power profiles, here with a
 //! turning core. The turning of the liquid is half the curl of its velocity
-//! from the liquid neighbours alone ([`spin_of`]).
+//! from the liquid neighbours alone (`spin_of`).
 //!
 //! # Particles of several sizes
 //!
@@ -133,6 +133,14 @@ impl PairReal for f32 {
     }
 }
 
+/// √x from [`PairReal::rsqrt`], for the law of the wall, which takes roots
+/// for every wall particle in reach: to 1e-7 in 32 bits and to 1e-15 in 64,
+/// and zero for zero.
+#[inline(always)]
+fn root<R: PairReal>(x: R) -> R {
+    x * x.max_of(R::from_f64(1e-30)).rsqrt()
+}
+
 /// The constants of the pair sums.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -192,10 +200,10 @@ fn wall_eddy<R: Real>(plus: R) -> R {
 /// two layers of Werner & Wengle (1991), u⁺ = y⁺ up to 11.81 and
 /// u⁺ = 8.3 y⁺^(1/7) above, solved for the stress: Re^(3/4)/8.3^(7/4).
 #[inline(always)]
-pub fn wall_factor<R: Real>(re: R) -> R {
-    let q = re.sqrt_of();
+pub fn wall_factor<R: PairReal>(re: R) -> R {
+    let q = root(re);
     // 8.3^(−7/4)
-    (q * q.sqrt_of() * R::from_f64(0.024_638_9)).max_of(R::ONE)
+    (q * root(q) * R::from_f64(0.024_638_9)).max_of(R::ONE)
 }
 
 /// The friction of a wall and its layer at the particle: how many times the
@@ -244,48 +252,57 @@ pub fn wall_factor<R: Real>(re: R) -> R {
 /// distance, (δ/y)². A slope as steep as the stress would there tear the
 /// particle next to the wall from its neighbours.
 #[inline(always)]
-pub fn wall_layer<R: Real>(speed: R, y: R, size: R, law: R, wall: R, core: R) -> (R, R, R) {
+pub fn wall_layer<R: PairReal>(speed: R, y: R, size: R, law: R, wall: R, core: R) -> (R, R, R) {
     let re = speed * y * law;
-    let q = re.sqrt_of();
+    let q = root(re);
     // 8.3^(−7/4)
     let c = R::from_f64(0.024_638_9);
-    let flat = q * q.sqrt_of() * c;
+    let flat = q * root(q) * c;
     let (ww, cc) = (wall * wall, core * core);
     if ww + cc == R::ZERO {
         let more = flat.max_of(R::ONE);
-        let eddy = wall_eddy((more * re).sqrt_of());
+        let eddy = wall_eddy(root(more * re));
         return (more, eddy, more / (R::ONE + eddy));
     }
     // (a core that turns against the wall counts as one at rest)
     let both = (wall * core).max_of(R::ZERO);
-    let lambda = (R::from_f64(0.1439) * ww + R::from_f64(0.4993) * both + R::from_f64(0.3569) * cc)
-        .sqrt_of();
+    let lambda =
+        root(R::from_f64(0.1439) * ww + R::from_f64(0.4993) * both + R::from_f64(0.3569) * cc);
     let z2 = y * y * law * lambda;
     let share = ww / (ww + cc);
-    let laminar =
-        share * (R::ONE + z2).sqrt_of() + (R::ONE - share) * (R::ONE + z2 * z2).sqrt_of().sqrt_of();
+    let laminar = share * root(R::ONE + z2) + (R::ONE - share) * root(root(R::ONE + z2 * z2));
     let (k, rate) = if ww > cc {
-        (both / ww, ww.sqrt_of())
+        (both / ww, root(ww))
     } else {
-        (R::ONE, cc.sqrt_of())
+        (R::ONE, root(cc))
     };
     let g = R::from_f64(1.091_09)
         + k * (R::from_f64(1.056_59) + k * (R::from_f64(-0.614_61) + k * R::from_f64(0.273_03)));
-    let x = (re * re * re * y * y * law * rate).max_of(R::from_f64(1e-30));
-    let thin = c * g * (R::from_f64(0.2) * x.ln_of()).exp_of();
-    let turbulent = flat.max_of(thin);
+    // thin > flat is g⁵ y² Ω/ν > Re^(3/4): the fifth root is taken only
+    // where the layer of the turning can be the thinner one
+    let g5 = g * g * g * g * g * R::from_f64(1.000_001);
+    let turbulent = if c * g5 * (y * y * law * rate) > flat {
+        let x = (re * re * re * y * y * law * rate).max_of(R::from_f64(1e-30));
+        flat.max_of(c * g * (R::from_f64(0.2) * x.ln_of()).exp_of())
+    } else {
+        flat
+    };
     if turbulent > laminar {
         // (δ/y)^(1/4), and y⁺ of the edge of the layer
         let edge = flat / turbulent;
         let e4 = edge * edge * edge * edge;
-        let eddy = wall_eddy((turbulent * re).sqrt_of() * e4);
+        let eddy = wall_eddy(root(turbulent * re) * e4);
         let fade = e4 * e4;
         // the stress goes with the 8/5th power of the speed at the edge
         // (nothing where the layer reaches the particle: the law as it is)
         // δ₁ = δ/8; δ is 0.72 (K = 0) to 1.04 (K → 1) of the thickness that
         // the power law of Werner & Wengle gives the same stress with
         let eighth = R::from_f64(0.0904) + R::from_f64(0.0394) * k;
-        let more = (R::ONE - e4) * (edge_speed(y, size, eighth * e4 * y) - R::ONE);
+        let more = if e4 < R::ONE {
+            (R::ONE - e4) * (edge_speed(y, size, eighth * e4 * y) - R::ONE)
+        } else {
+            R::ZERO
+        };
         let up = R::ONE + more * (R::from_f64(1.6) + R::from_f64(0.48) * more);
         (
             up * turbulent,
@@ -298,9 +315,50 @@ pub fn wall_layer<R: Real>(speed: R, y: R, size: R, law: R, wall: R, core: R) ->
         let x = (ww - cc) / (ww + cc + both + both);
         let thick = R::from_f64(0.5)
             + x * (R::from_f64(0.31) + x * (R::from_f64(-0.0355) + R::from_f64(0.0085) * x));
-        let up = edge_speed(y, size, thick * y / z2.sqrt_of().max_of(R::from_f64(1e-12)));
+        let up = edge_speed(y, size, thick * y / root(z2).max_of(R::from_f64(1e-12)));
         // 1/(1 + z²)
         (up * laminar, R::ZERO, R::ONE / (laminar * laminar))
+    }
+}
+
+/// [`wall_layer`] for the wall particles in the reach of one liquid
+/// particle. All the particles of a flat wall give the same layer, so it is
+/// worked out anew only where the speed, the distance or the turning differ
+/// from the last ones by more than one part in 10⁹: once per wall and not
+/// once per wall particle, of which there are some eighty. Without turning
+/// the law is cheap and is taken as it is, to the bit.
+#[derive(Clone, Copy)]
+struct Layer<R> {
+    seen: [R; 4],
+    kept: (R, R, R),
+}
+
+impl<R: PairReal> Layer<R> {
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            // (a speed is never negative)
+            seen: [R::from_f64(-1.0); 4],
+            kept: (R::ONE, R::ZERO, R::ONE),
+        }
+    }
+
+    #[inline(always)]
+    fn at(&mut self, speed: R, y: R, size: R, law: R, wall: R, core: R) -> (R, R, R) {
+        if wall == R::ZERO && core == R::ZERO {
+            return wall_layer(speed, y, size, law, wall, core);
+        }
+        let now = [speed, y, wall, core];
+        let mut same = true;
+        for m in 0..4 {
+            let far = (now[m] - self.seen[m]).abs();
+            same &= far <= R::from_f64(1e-9) * (now[m].abs() + self.seen[m].abs());
+        }
+        if !same {
+            self.kept = wall_layer(speed, y, size, law, wall, core);
+            self.seen = now;
+        }
+        self.kept
     }
 }
 
@@ -316,7 +374,8 @@ fn edge_speed<R: Real>(y: R, size: R, d: R) -> R {
     let (a, b) = ((y - half).max_of(R::ZERO), y + half);
     let d = d.max_of(R::from_f64(1e-6) * size);
     let missing = |at: R| (-(at / d).min_of(R::from_f64(60.0))).exp_of();
-    let mean = d * (missing(a) - missing(b)) / (b - a);
+    let first = if a > R::ZERO { missing(a) } else { R::ONE };
+    let mean = d * (first - missing(b)) / (b - a);
     (R::ONE - missing(y)) / (R::ONE - mean).max_of(R::from_f64(1e-3))
 }
 
@@ -990,10 +1049,28 @@ pub fn momentum<
         drift,
     };
     let row = s.row(i);
-    let mut a =
-        over_liquid::<R, 3, LANED, STRESS, ADAPT>(i, p, s, row, |k, d, dv, pj, volume, t| {
-            liquid_force::<R, RIEMANN, STRESS>(p, k, &own, d, dv, pj, volume, t)
-        });
+    // beside a wall with its law the same pass over the liquid also gathers
+    // how the liquid turns there, for the law of the wall
+    let (mut a, spin) = if p.wall_law > R::ZERO && row.all > row.liquid {
+        let all =
+            over_liquid::<R, 18, LANED, STRESS, ADAPT>(i, p, s, row, |k, d, dv, pj, volume, t| {
+                let f = liquid_force::<R, RIEMANN, STRESS>(p, k, &own, d, dv, pj, volume, t);
+                let (_, _, _, gw) = factors(k, d, volume);
+                let m = moments(d, dv, gw);
+                core::array::from_fn(|n| if n < 3 { f[n] } else { m[n - 3] })
+            });
+        (
+            [all[0], all[1], all[2]],
+            spin_of(&core::array::from_fn(|n| all[n + 3]), p.flat),
+        )
+    } else {
+        (
+            over_liquid::<R, 3, LANED, STRESS, ADAPT>(i, p, s, row, |k, d, dv, pj, volume, t| {
+                liquid_force::<R, RIEMANN, STRESS>(p, k, &own, d, dv, pj, volume, t)
+            }),
+            [R::ZERO; 3],
+        )
+    };
     let hi = s.h::<ADAPT>(i);
     let nearest = half_spacing::<R, ADAPT>(p, hi);
     // a wall particle takes the stress of the particle
@@ -1005,17 +1082,7 @@ pub fn momentum<
     // a wall does not push along the directions in which it goes on: the pull
     // of single wall particles there is the roughness of their lattice
     let beside = walls_beside::<R, LANED, ADAPT>(i, p, s, &row);
-    // how the liquid turns beside the walls, for the law of the wall
-    let spin = if p.wall_law > R::ZERO && row.all > row.liquid {
-        let sums =
-            over_liquid::<R, 15, LANED, false, ADAPT>(i, p, s, row, |k, d, dv, _, volume, _| {
-                let (_, _, _, gw) = factors(k, d, volume);
-                moments(d, dv, gw)
-            });
-        spin_of(&sums, p.flat)
-    } else {
-        [R::ZERO; 3]
-    };
+    let mut layer = Layer::new();
     for k in row.liquid..row.all {
         let (j, c) = unpack(s.list[row.first + k * row.step]);
         let xj = s.wx[j];
@@ -1093,14 +1160,7 @@ pub fn momentum<
             let t: [R; 3] = core::array::from_fn(|m| slip[m] - through * nn[m]);
             let turns = dot(w, nn);
             let size = nearest + nearest;
-            let (factor, ..) = wall_layer(
-                dot(t, t).sqrt_of(),
-                y,
-                size,
-                p.wall_law,
-                turns,
-                dot(spin, nn),
-            );
+            let (factor, ..) = layer.at(root(dot(t, t)), y, size, p.wall_law, turns, dot(spin, nn));
             let more = factor - R::ONE;
             let tau = half * own.stress * more / y * gw;
             let along = dot(t, d);
@@ -1162,6 +1222,7 @@ pub fn strain<R: PairReal, const LANED: bool, const ADAPT: bool>(
     };
     // the nearest wall: its distance and the eddy viscosity of its layer
     let mut beside = (R::from_f64(1e30), R::ZERO);
+    let mut layer = Layer::new();
     for k in row.liquid..row.all {
         let (j, c) = unpack(s.list[row.first + k * row.step]);
         let xj = s.wx[j];
@@ -1188,8 +1249,8 @@ pub fn strain<R: PairReal, const LANED: bool, const ADAPT: bool>(
             let t: [R; 3] = core::array::from_fn(|m| rel[m] - through * n[m]);
             let normal = [n[0], n[1], n[2]];
             let turns = dot([w[0], w[1], w[2]], normal);
-            let (_, eddy, slope) = wall_layer(
-                dot(t, t).sqrt_of(),
+            let (_, eddy, slope) = layer.at(
+                root(dot(t, t)),
                 y,
                 nearest + nearest,
                 p.wall_law,
@@ -1663,7 +1724,7 @@ mod tests {
             let re = speed * y * law;
             let (more, eddy, slope) = wall_layer(speed, y, 2.0 * y, law, 0.0, 0.0);
             assert_eq!(more, wall_factor(re));
-            assert_eq!(eddy, wall_eddy((more * re).sqrt()));
+            assert_eq!(eddy, wall_eddy(root(more * re)));
             assert_eq!(slope, more / (1.0 + eddy));
         }
         // laminar: τ y/(μ u) → y √(Λ/ν), here with ν = 0.01 and y √(ω/ν) = 20
