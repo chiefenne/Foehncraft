@@ -148,21 +148,22 @@ pub struct MeshMotionSection {
     /// their weights, and `[engine]` turns time into the crank angle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle: Option<PathBuf>,
+    /// The `[[structures]]` entry whose surface the mesh follows (stage MS6,
+    /// `docs/cases/structures.md`): an elastic structure that the flow
+    /// deforms, coupled inside every time step. `morphing`, `rigid` and
+    /// `pin` act for it as for `body`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structure: Option<String>,
     /// The `[[bodies]]` entry whose motion the mesh follows (relief valve
     /// stage RV2, `docs/cases/bodies.md`): the body is moved by the flow, and
     /// the nodes follow it by morphing with a rigid zone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
-    /// The `[[structures]]` entry whose surface the mesh follows (stage MS6,
-    /// `docs/cases/structures.md`): an elastic structure that the flow
-    /// deforms, coupled inside every time step.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub structure: Option<String>,
-    /// With `body` or `structure`: how the nodes between it and the fixed
+    /// With `body`: how the nodes between the body and the fixed
     /// boundaries follow it (`harmonic`, default; `distance`; `idw`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub morphing: Option<crate::valve::Morphing>,
-    /// With `body` or `structure`: nodes closer than this to its faces (and closer
+    /// With `body`: nodes closer than this to the body's faces (and closer
     /// to it than to a fixed boundary) move rigidly with it (m, default 0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rigid: Option<f64>,
@@ -181,7 +182,7 @@ pub struct MeshMotionSection {
     /// file (`[[mesh_motion.seal]]`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seal: Vec<crate::valve::SealSection>,
-    /// With `body` or `structure`: boxes of nodes that never move (weight 0), in the
+    /// With `body`: boxes of nodes that never move (weight 0), in the
     /// coordinates of the mesh file (`[[mesh_motion.pin]]`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pin: Vec<crate::valve::PinSection>,
