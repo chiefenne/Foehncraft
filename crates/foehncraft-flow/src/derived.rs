@@ -1679,6 +1679,10 @@ pub fn scales(
 ) -> [f64; 5] {
     let tiny = 1e-300;
     let k = k.max(0.0);
+    // a solid cell of a conjugate case has no turbulence
+    if k == 0.0 && w == 0.0 {
+        return [0.0; 5];
+    }
     let (eps, omega) = if epsilon {
         (w, w / (c_mu * k).max(tiny))
     } else {

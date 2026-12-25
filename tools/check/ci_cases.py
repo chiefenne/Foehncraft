@@ -121,6 +121,8 @@ FLOW = {
         "cht_heated_wall", "cht_turbulent_channel", "cht_contact_transient",
         "cht_heated_wall_transient", "cht_orthotropic_patch", "cht_circuit_board",
         "cht_heated_wall_accelerated",         "cht_pulsating_channel_cycle", "cht_counterflow_two_fluids", "cht_two_fluids_absolute",
+        "cht_laminar_gas_turbulent_water",
+        "cht_triple_glazing",
         "cht_two_fluids_start", "cht_channel_walls_periodic", "cht_two_fluids_periodic", "cht_concentric_pipes_periodic",
         "cht_concentric_pipes_radiation_periodic", "cht_honeycomb_channel_radiation", "cht_flue_gas_duct_fsck",
         "cht_flue_gas_channel_wsgg", "radiation_flue_gas_channel_walls", "radiation_staged_channel_local_wsgg",
@@ -240,6 +242,7 @@ FLOW = {
         "vof_drop_rebound", "vof_cylinder_impact", "vof_dye",
         # large-eddy simulation of two fluids (step 38, LM3)
         "les_vof_rayleigh_taylor", "les_vof_dam_break_obstacle", "les_vof_plunging_jet",
+        "les_vof_decaying_turbulence",
         # the liquid as particles (step 40, S5)
         "sph_sloshing", "sph_drop_into_pool",
         # melting and solidification (step 41)
@@ -444,6 +447,7 @@ ARGS = {
     F + "vof_dye.toml": ["--set", "time.steps=100"],
     # LES of two fluids (step 38, LM3): 5 s, 3 s and 0.9 s in the gallery, the first steps here
     F + "les_vof_rayleigh_taylor.toml": ["--set", "time.steps=40"],
+    F + "les_vof_decaying_turbulence.toml": ["--set", "time.steps=40"],
     F + "les_vof_dam_break_obstacle.toml": ["--set", "time.end_time=0.03"],
     F + "les_vof_plunging_jet.toml": ["--set", "time.end_time=0.004"],
     # bubbly pipes (MP3): 4 s of flow in the gallery, the first 0.4 s here

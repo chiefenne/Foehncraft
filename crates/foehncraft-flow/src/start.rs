@@ -305,14 +305,17 @@ pub fn flow_fields(
         }
     }
     // the start pressure of every part from its own boundaries: not with a
-    // case-wide start pressure or a reference cell, and not yet with
-    // gravity (its hydrostatic start comes with MF-B)
+    // case-wide start pressure or a reference cell. With gravity only for
+    // several fluid parts outside a heat pipe: the pressure is then the
+    // reduced one of each part, so its boundary value is the hydrostatic
+    // start
     let given = case
         .pressure_frame
         .as_deref()
         .is_some_and(|f| f.initial_given);
-    if !given && !reference && case.gravity.is_none() {
-        let comp = crate::pressure_values::components(case, mesh);
+    let comp = crate::pressure_values::components(case, mesh);
+    let level = case.gravity.is_none() || (comp.n > 1 && !crate::phase::any(case));
+    if !given && !reference && level {
         // the report speaks the file's convention: absolute values with
         // the operating pressure of the part added back
         let frame = case.pressure_frame.as_deref().filter(|f| f.absolute());

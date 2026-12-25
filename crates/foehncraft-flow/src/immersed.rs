@@ -1255,6 +1255,37 @@ fn rule(n: usize) -> Vec<([f64; 3], f64)> {
     out
 }
 
+/// The value of a field body where it is the same at all probes of cell `c`:
+/// its nodes, its face centroids and the points `q` of each tetrahedron.
+fn constant_in(
+    body: &Body,
+    q: &[([f64; 3], f64)],
+    mesh: &Mesh,
+    geo: &Geometry,
+    c: usize,
+) -> Option<f64> {
+    let xc = geo.cell_centroid[c];
+    let value = body.value(xc);
+    let same = |x: [f64; 3]| body.value(x).to_bits() == value.to_bits();
+    let all = mesh.cell_face_iter(c).all(|(f, _)| {
+        let nodes = mesh.face(f);
+        let xf = geo.face_centroid[f];
+        let point = |i: usize| mesh.points[nodes[i % nodes.len()] as usize];
+        same(xf)
+            && (0..nodes.len()).all(|e| {
+                let (p, r) = (point(e), point(e + 1));
+                let (e1, e2, e3) = (sub(xf, xc), sub(p, xf), sub(r, p));
+                same(p)
+                    && q.iter().all(|(z, _)| {
+                        same(std::array::from_fn(|i| {
+                            xc[i] + z[0] * e1[i] + z[1] * e2[i] + z[2] * e3[i]
+                        }))
+                    })
+            })
+    });
+    all.then_some(value)
+}
+
 /// The solid fraction χ of every local cell, one array per body: sampled
 /// for the primitive and field bodies, exact for STL bodies (the inside
 /// volume of the cut moments of stage 0 over the cell volume).
@@ -1283,8 +1314,35 @@ pub fn fractions(bodies: &[Body], samples: usize, mesh: &Mesh, geo: &Geometry) -
     if sampled.is_empty() {
         return out;
     }
-    // (thousands of evaluations of an expression per cell: on all threads)
+    // (thousands of evaluations of an expression per cell: on all threads,
+    // and only where it changes)
+    let probes = rule(2);
+    let level: Vec<Vec<Option<f64>>> = sampled
+        .iter()
+        .map(|&b| match bodies[b].kind {
+            Kind::Field(_) => (0..nc)
+                .into_par_iter()
+                .with_min_len(64)
+                .map(|c| constant_in(&bodies[b], &probes, mesh, geo, c))
+                .collect(),
+            _ => Vec::new(),
+        })
+        .collect();
+    // the one value of a field in a cell and its neighbours
+    let settled = |level: &[Option<f64>], c: usize| {
+        let v = level.get(c).copied().flatten()?;
+        let same = mesh.cell_face_iter(c).all(|(f, _)| {
+            let n = match mesh.neighbour.get(f) {
+                Some(&n) if mesh.owner[f] as usize == c => n as usize,
+                Some(_) => mesh.owner[f] as usize,
+                None => c,
+            };
+            level.get(n).copied().flatten().map(f64::to_bits) == Some(v.to_bits())
+        });
+        same.then_some(v)
+    };
     let per_cell = |c: usize| {
+        let known: Vec<Option<f64>> = level.iter().map(|l| settled(l, c)).collect();
         let mut inside = vec![0.0; sampled.len()];
         let xc = geo.cell_centroid[c];
         let mut vol = 0.0;
@@ -1301,9 +1359,17 @@ pub fn fractions(bodies: &[Body], samples: usize, mesh: &Mesh, geo: &Geometry) -
                     continue;
                 }
                 vol += v;
-                for (inside, &b) in inside.iter_mut().zip(&sampled) {
+                for ((inside, &b), known) in inside.iter_mut().zip(&sampled).zip(&known) {
                     let body = &bodies[b];
                     let mut frac = 0.0;
+                    if let Some(value) = known {
+                        // (the sum below, to the bit)
+                        for (_, w) in &q {
+                            frac += w * value;
+                        }
+                        *inside += v * frac;
+                        continue;
+                    }
                     for (z, w) in &q {
                         let x = [
                             xc[0] + z[0] * e1[0] + z[1] * e2[0] + z[2] * e3[0],
@@ -2375,5 +2441,54 @@ mod tests {
         }
         assert!(errs[2] < 5e-3, "{errs:?}");
         assert!(errs[2] < errs[0], "{errs:?}");
+    }
+
+    /// Cells where a field is constant skip the dense sampling: the
+    /// fractions have the bits of the sampling of every cell, and few cells
+    /// are sampled.
+    #[test]
+    fn a_field_is_sampled_only_where_it_changes() {
+        let spec: foehncraft_mesh::generate::BoxSpec =
+            toml::from_str("upper = [1.0, 1.0, 1.0]\ncells = [12, 12, 12]").expect("spec");
+        let mesh = spec.generate().expect("mesh");
+        let geo = Geometry::compute(&mesh);
+        let mut s = cyl(0.2);
+        s.body[0].shape = Shape::Field;
+        s.body[0].centre = None;
+        s.body[0].radius = None;
+        s.body[0].fraction = Some(crate::expr::Scalar::Expr(
+            "min(1, max(0, 0.5 + 200*(z - 0.5 - 0.06*cos(9*x + 5*y))))".into(),
+        ));
+        let bs = bodies(&s).expect("bodies");
+        let x = fractions(&bs, 6, &mesh, &geo);
+        let q = rule(6);
+        for (c, x) in x[0].iter().enumerate() {
+            let xc = geo.cell_centroid[c];
+            let (mut inside, mut vol) = (0.0, 0.0);
+            for (f, _) in mesh.cell_face_iter(c) {
+                let (nodes, xf) = (mesh.face(f), geo.face_centroid[f]);
+                for e in 0..nodes.len() {
+                    let p = mesh.points[nodes[e] as usize];
+                    let r = mesh.points[nodes[(e + 1) % nodes.len()] as usize];
+                    let (e1, e2, e3) = (sub(xf, xc), sub(p, xf), sub(r, p));
+                    let v = dot(sub(xf, xc), cross(sub(p, xc), sub(r, xc))).abs() / 6.0;
+                    vol += v;
+                    let mut frac = 0.0;
+                    for (z, w) in &q {
+                        frac += w * bs[0].value(std::array::from_fn(|i| {
+                            xc[i] + z[0] * e1[i] + z[1] * e2[i] + z[2] * e3[i]
+                        }));
+                    }
+                    inside += v * frac;
+                }
+            }
+            let all = (inside / vol).clamp(0.0, 1.0);
+            assert_eq!(x.to_bits(), all.to_bits(), "cell {c}: {x} and {all}");
+        }
+        let probes = rule(2);
+        let constant = (0..mesh.n_cells)
+            .filter(|&c| constant_in(&bs[0], &probes, &mesh, &geo, c).is_some())
+            .count();
+        assert!(constant > mesh.n_cells / 2, "{constant}");
     }
 }

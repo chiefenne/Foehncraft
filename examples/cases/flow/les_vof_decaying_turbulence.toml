@@ -1,0 +1,97 @@
+# Turbulence that decays around two flat interfaces, as a large-eddy
+# simulation (step 38, LM5): a layer of one fluid in another of the same
+# density and viscosity, with surface tension between them, after Trontin et
+# al. (2010) and Saeedipour & Schneiderbauer (2021).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_vof_decaying_turbulence.toml
+#
+# The box is 1 m wide and periodic in all directions; the layer fills
+# 0.25 < z < 0.75. The flow starts from 24 waves of random direction and phase
+# without divergence, 1 to 2.4 periods in the box, 1 m/s of root mean square
+# per component. They break up into turbulence, wrinkle the interfaces and
+# tear drops off. With equal densities nothing but the surface tension tells
+# the two fluids apart.
+
+case_format = "0.7"
+
+[constants]
+q = "2 * pi"
+
+[mesh.generate]
+type = "hex"
+upper = [1.0, 1.0, 1.0]
+cells = [36, 36, 36]
+
+[fluid]
+density = 1.0
+viscosity = 1e-3
+
+[les]
+model = "k-equation"
+
+[les.interface]
+volume_fraction_flux = "scale-similarity"
+
+[vof]
+scheme = "thinc"
+surface_tension = 0.02
+
+[[vof.phase]]
+name = "layer"
+density = 1.0
+viscosity = 1e-3
+
+[[vof.phase]]
+name = "outside"
+density = 1.0
+viscosity = 1e-3
+
+[[vof.region]]
+shape = "box"
+lower = [0.0, 0.0, 0.25]
+upper = [1.0, 1.0, 0.75]
+
+[initial]
+velocity = [
+  "0.39060*cos(q*(x+2*y+z)+3.0899) -0.24572*cos(q*(x-2*z)+3.4759) -0.42688*cos(q*(y+2*z)+0.6677) -0.39787*cos(q*(x+y-z)+5.4310) -0.00134*cos(q*(x+y)+1.7511) +0.02879*cos(q*(2*x+y)+2.8094) -0.34128*cos(q*(2*y+z)+0.3598) +0.44702*cos(q*(x+y-2*z)+0.0172) +0.11474*cos(q*(y-2*z)+1.2262) +0.42756*cos(q*(x-y+2*z)+2.1468) +0.03832*cos(q*(x+2*z)+5.8315) +0.00000*cos(q*(2*x)+5.5903) +0.07336*cos(q*(2*x-z)+3.0191) -0.02814*cos(q*(x+y+2*z)+2.8573) +0.00000*cos(q*(x)+4.1908) +0.30956*cos(q*(x-2*y+z)+5.3957) -0.42492*cos(q*(2*y-z)+2.1193) +0.13984*cos(q*(2*x+z)+4.9867) +0.06558*cos(q*(2*x+y+z)+2.5069) +0.33129*cos(q*(x-2*y)+3.7326) -0.37733*cos(q*(x+2*y)+4.6336) -0.32147*cos(q*(x-z)+3.1501) +0.26193*cos(q*(x+y+z)+4.3403) +0.44884*cos(q*(x+2*y-z)+4.3813)",
+  "-0.27616*cos(q*(x+2*y+z)+3.0899) -0.41985*cos(q*(x-2*z)+3.4759) +0.24396*cos(q*(y+2*z)+0.6677) +0.11031*cos(q*(x+y-z)+5.4310) +0.00134*cos(q*(x+y)+1.7511) -0.05757*cos(q*(2*x+y)+2.8094) +0.16365*cos(q*(2*y+z)+0.3598) -0.20815*cos(q*(x+y-2*z)+0.0172) +0.43398*cos(q*(y-2*z)+1.2262) +0.25901*cos(q*(x-y+2*z)+2.1468) +0.49806*cos(q*(x+2*z)+5.8315) -0.01740*cos(q*(2*x)+5.5903) -0.47153*cos(q*(2*x-z)+3.0191) -0.43876*cos(q*(x+y+2*z)+2.8573) -0.34169*cos(q*(x)+4.1908) -0.03923*cos(q*(x-2*y+z)+5.3957) -0.12187*cos(q*(2*y-z)+2.1193) +0.38714*cos(q*(2*x+z)+4.9867) +0.27410*cos(q*(2*x+y+z)+2.5069) +0.16564*cos(q*(x-2*y)+3.7326) +0.18866*cos(q*(x+2*y)+4.6336) +0.20857*cos(q*(x-z)+3.1501) -0.40385*cos(q*(x+y+z)+4.3403) -0.23649*cos(q*(x+2*y-z)+4.3813)",
+  "0.16173*cos(q*(x+2*y+z)+3.0899) -0.12286*cos(q*(x-2*z)+3.4759) -0.12198*cos(q*(y+2*z)+0.6677) -0.28756*cos(q*(x+y-z)+5.4310) -0.49038*cos(q*(x+y)+1.7511) +0.48633*cos(q*(2*x+y)+2.8094) -0.32730*cos(q*(2*y+z)+0.3598) +0.11944*cos(q*(x+y-2*z)+0.0172) +0.21699*cos(q*(y-2*z)+1.2262) -0.08427*cos(q*(x-y+2*z)+2.1468) -0.01916*cos(q*(x+2*z)+5.8315) +0.49008*cos(q*(2*x)+5.5903) +0.14673*cos(q*(2*x-z)+3.0191) +0.23345*cos(q*(x+y+2*z)+2.8573) -0.35792*cos(q*(x)+4.1908) -0.38801*cos(q*(x-2*y+z)+5.3957) -0.24374*cos(q*(2*y-z)+2.1193) -0.27968*cos(q*(2*x+z)+4.9867) -0.40526*cos(q*(2*x+y+z)+2.5069) -0.33572*cos(q*(x-2*y)+3.7326) -0.27337*cos(q*(x+2*y)+4.6336) -0.32147*cos(q*(x-z)+3.1501) +0.14192*cos(q*(x+y+z)+4.3403) -0.02415*cos(q*(x+2*y-z)+4.3813)",
+]
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+[boundary.xmax]
+type = "periodic"
+
+[boundary.ymin]
+type = "periodic"
+partner = "ymax"
+[boundary.ymax]
+type = "periodic"
+
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+
+[solver]
+algorithm = "piso"
+rhie_chow = "transient"
+log_every = 50
+
+[solver.momentum]
+scheme = "central"
+kinetic_energy_preserving = true
+
+[time]
+scheme = "bdf2"
+time_step = 2.5e-3
+steps = 480
+
+[output]
+fields_every = 40
+
+[verification]
+require_convergence = false
