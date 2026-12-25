@@ -202,6 +202,13 @@ def closer(measure, of, base, runs):
     return judge
 
 
+def picture(path):
+    def judge(status, out, err):
+        return status == 0 and path.is_file(), frame.shown(path) if status == 0 else frame.last_line(out + err)
+
+    return judge
+
+
 def main():
     if "-h" in sys.argv or "--help" in sys.argv:
         sys.exit(__doc__)
@@ -244,12 +251,15 @@ def main():
                  [foehn, *comparison(flow, folder / "fine", [("itself", folder / "fine")], folder / "itself.json")],
                  with_itself)
             for m in ratios:
-                outs = [(c, folder / f"{m}-{c}") for c in chosen]
+                outs = [(c, folder / f"{fine // m}-{c}") for c in chosen]
                 step(f"{flow}: runs at mesh ratio {m}",
                      [command(foehn, flow, out, fine // m, CLOSURES[c], end) for c, out in outs],
                      ran([out for _, out in outs]))
                 step(f"{flow}: closures at mesh ratio {m}",
                      [foehn, *comparison(flow, folder / "fine", outs, folder / f"{m}.json")], judged[flow])
+        for flow, t in (("mixing", "2.5"), ("turbulence", "0.5")):
+            step(f"{flow}: picture", [sys.executable, "-m", "tools.plot.les_vof", "meshes", str(work), str(work), flow, t,
+                                      "none", "k", "k+bimodal"], picture(work / f"les_vof_meshes_{flow}.png"))
     failed = [name for name, passed, _ in frame.results if not passed]
     print()
     if failed:

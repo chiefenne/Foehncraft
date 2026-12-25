@@ -375,8 +375,9 @@ def meshes(out, folder, flow, time, names):
     fine = volume_and_velocity(at_times(base / "fine", [time])[0])
     cells = [n for n in ((36, 18, 12) if mixing else (36, 18)) if (base / f"{n}-{names[0]}").is_dir()]
     tall = fine.shape[2] / fine.shape[0]
+    low, high = (0.3, 1.5) if mixing else (0.0, tall)
     top = 3.0 if mixing else float(np.percentile(np.linalg.norm(fine[..., 1:], axis=-1), 99.5))
-    fig, axes = plt.subplots(len(cells), 1 + len(names), figsize=(3.2 * (1 + len(names)) + 1.0, 3.2 * tall * len(cells) + 0.6),
+    fig, axes = plt.subplots(len(cells), 1 + len(names), figsize=(3.2 * (1 + len(names)) + 1.0, 3.2 * (high - low) * len(cells) + 0.6),
                              constrained_layout=True, squeeze=False, sharex=True, sharey=True)
     label = {k: t for k, t, *_ in SHOWN}
     for i, (row, n) in enumerate(zip(axes, cells, strict=True)):
@@ -389,7 +390,7 @@ def meshes(out, folder, flow, time, names):
         for ax, (name, f) in zip(row, shown, strict=True):
             im = plane(ax, f, tall, mixing, top)
             ax.set_title(f"{name}\nmesh ratio {m}" if i == 0 else f"mesh ratio {m}", fontsize=11)
-        row[0].set_ylabel("z (m)")
+        row[0].set(ylabel="z (m)", ylim=(low, high))
     for ax in axes[-1]:
         ax.set_xlabel("x (m)")
     fig.colorbar(im, ax=axes, location="right", shrink=0.5, label="density (kg/m³)" if mixing else "speed (m/s)",

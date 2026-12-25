@@ -847,25 +847,32 @@ height of the water on a wire through that point to `vof.csv` in every step.
 <a id="les-vof-closures"></a>
 ## 522. Choose the closures of two fluids for your mesh, and prove the choice
 
-**Take `model = "k-equation"` and leave `[les.interface]` empty. Then make one
+**Take `model = "k-equation"`. Add the flux of the volume fraction where
+gravity mixes the fluids, leave the other interface terms off. Then make one
 fine run of a small piece of your flow and compare.**
 
 ```toml
 [les]
 model = "k-equation"
+
+[les.interface]                        # only where gravity mixes the fluids
+volume_fraction_flux = "bimodal"
+flux_constant = 1.0                    # twice the default: for cells 3 times or more too coarse
 ```
 
-- **The subgrid model is what counts.** In both flows of
-  [gallery 522](../gallery/les.md#les-vof-closures) it decides the energy at
-  every mesh ratio, and the coarser the mesh the more it matters.
-- **The flux of the volume fraction** (`scale-similarity`, `bimodal`) follows
-  the exact term well when you test it on a filtered field
-  ([recipe 507](#les-vof)). That does not yet make the run better: look at the
-  interface area and the mixed volume of the comparison below before you
-  switch it on.
+- **Turbulence that folds and tears an interface:** the subgrid model decides
+  the energy at every mesh ratio, the k equation best of all
+  ([gallery 522](../gallery/les.md#les-vof-closures)). The flux of the volume
+  fraction changes little there and smears the interface a bit.
+- **A heavy fluid that sinks into a light one:** without the flux the layer
+  grows too slowly and the k equation knows nearly nothing of the energy below
+  the mesh, because the work of gravity on the small folds is what feeds it.
+  The flux gives both. It cannot repair a start that the mesh does not hold:
+  give the shortest wave that starts the mixing at least six cells.
 - **Do not damp ν_sgs at the interface, and do not cap the central share
   there,** unless your comparison asks for it: the first leaves too much
   energy, the second takes the small scales away.
+- **The subgrid surface tension** changes nothing you would notice.
 - **Nothing here gives back the drops and folds that the mesh cannot hold.**
   If they matter to you, refine.
 
