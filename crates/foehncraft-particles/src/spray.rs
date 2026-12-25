@@ -2443,6 +2443,17 @@ impl Spray {
         h
     }
 
+    /// Mean temperature of the parcels in the flow by their mass (K).
+    pub fn mean_temperature(&self) -> f64 {
+        let (mut mt, mut m) = (0.0, 0.0);
+        for i in self.by_id() {
+            let mi = self.parcel_mass(i);
+            m += mi;
+            mt += mi * self.parcels.temp[i];
+        }
+        mt / m
+    }
+
     /// Momentum of the parcels in the flow (kg m/s), summed in the order of
     /// their identities.
     pub fn momentum(&self) -> [f64; 3] {

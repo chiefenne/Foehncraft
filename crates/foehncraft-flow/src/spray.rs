@@ -1253,6 +1253,8 @@ pub fn csv_row(
         .stats(&foehncraft_particles::HistSpec::default())
         .d32;
     let t_mean = match sp.mass_in_flow() {
+        // (sugar and film have their own specific heats: the mean by mass)
+        m if m > 0.0 && sp.is_wet() => sp.mean_temperature(),
         m if m > 0.0 => sp.enthalpy() / (m * sp.config().liquid.specific_heat),
         _ => f64::NAN,
     };
