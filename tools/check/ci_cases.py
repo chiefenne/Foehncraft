@@ -104,7 +104,7 @@ FLOW = {
         "jet_flame_edm_wd2",
         # hydrogen chemistry base (stage H0)
         "flame_hydrogen_air_konnov",
-        "taylor_green_error", "adjoint_residual_cavity", "cylinder_potential", "cavity_re100_budget", "taylor_green_bdf2",
+        "taylor_green_error", "adjoint_residual_cavity", "adjoint_bend", "cylinder_potential", "cavity_re100_budget", "taylor_green_bdf2",
         "taylor_green_cn", "poiseuille_mixed", "cavity_re100_transient", "session_cavity_teacher", "taylor_green_space",
         "cavity_re100_poly3d", "cavity_re100_tet3d", "pipe_wedge", "poiseuille_expression",
         # swirl in axisymmetric wedges (stage H5, D469)

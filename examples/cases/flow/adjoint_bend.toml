@@ -80,5 +80,8 @@ max_iterations = 4000
 [solver.momentum]
 scheme = "linear-upwind"
 
+[verification]
+require_convergence = true
+
 [output]
 vtkhdf = true
