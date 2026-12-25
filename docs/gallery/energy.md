@@ -3859,7 +3859,7 @@ KOFL=/path/to/kofl MURMEL=/path/to/murmel FOEHN=target/release/foehn \
   examples/quickstart/check.sh output/quickstart
 ```
 
-runs the whole chain without a window (about 15 minutes on 4 cores) and
+runs the whole chain without a window (about 13 minutes on 4 cores) and
 prints PASS or FAIL for each of its 13 steps.
 
 **Four ways to mesh it.** The same case on a mesh of 27 blocks that KoflCraft

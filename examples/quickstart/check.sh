@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the whole quick start (docs/quickstart.md) without a window and says
-# for every step whether it worked. About 15 minutes on 4 cores.
+# for every step whether it worked. About 13 minutes on 4 cores.
 # The refined meshes need python3 with numpy, scipy and h5py.
 #
 #   examples/quickstart/check.sh [WORK]
