@@ -169,6 +169,7 @@ fn laws(case: &Case, built: &Built) -> Result<Vec<Law>, Error> {
             yield_stress: table(&m.yield_stress, &format!("[materials.{name}] yield_stress"))?,
             hardening: m.hardening,
             solidus: m.solidus,
+            relaxation: None,
         });
     }
     out.into_iter()
