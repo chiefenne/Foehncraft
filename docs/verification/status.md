@@ -105,7 +105,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Energy | [Temperature, heat-flux, heat-flow and convection walls](#energy-wall-conditions) | verified |
 | Energy | [Wall heat flux, heat transfer coefficient and Nusselt number (derived fields)](#energy-wall-heat) | partial |
 | Energy | [Energy with a turbulence model (thermal wall function, Pr_t)](#energy-turbulent) | partial |
-| Energy | [Melting and solidification with latent heat (step 41, stage C1)](#energy-melting) | partial |
+| Energy | [Melting and solidification with latent heat (step 41, stages C1 and C2)](#energy-melting) | partial |
 | Energy | [Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)](#energy-volume_sources) | partial |
 | Energy | [Water and steam of IAPWS-IF97: states, saturation, transport properties and the if97 material form (SF7a)](#materials-if97-water-steam) | partial |
 | Energy | [One-dimensional water and steam tube circuits of a boiler: two-phase pressure drop, flow boiling, CHF margin and natural circulation (steam furnace SF7b)](#circuits-water-steam) | partial |
@@ -1525,23 +1525,27 @@ Gaps:
 
 <a id="energy-melting"></a>
 
-### Melting and solidification with latent heat (step 41, stage C1)
+### Melting and solidification with latent heat (step 41, stages C1 and C2)
 
-**partial** (a model without reference data; gaps written) · id `energy.melting` · switch `[materials.<name>.melting]` · decisions D540, D541, D542, D543
+**partial** (gaps written) · id `energy.melting` · switch `[materials.<name>.melting]` · decisions D540, D541, D542, D543, D544, D545
 
 - exact: [`freezing_front_neumann`](../../examples/cases/flow/freezing_front_neumann.toml), [`the_freezing_front_follows_neumann`](../../crates/foehncraft-flow/tests/melting.rs): water at 5 degC freezes from a wall at -10 degC (Neumann, Carslaw & Jaeger 1959): 20.361 mm of ice after an hour against 20.363 mm on 200 cells, L2 error of T 0.0825, 0.0249, 0.0095, 0.0049 K on 50 to 400 cells ([results](../gallery/melting.md#latent-heat))
 - exact: [`water_at_the_melting_point_freezes_as_stefan`](../../crates/foehncraft-flow/tests/melting.rs): Stefan's one-phase problem: water that starts at 0 degC as liquid
 - exact: [`a_solid_region_melts_as_neumann`](../../crates/foehncraft-flow/tests/melting.rs): ice as a solid region melts on the exact front
 - exact: [`a_melting_range_follows_its_similarity_solution`](../../crates/foehncraft-flow/tests/melting.rs): an alloy between solidus and liquidus against its similarity solution: L2 error 0.0183, 0.0105, 0.0016, 0.00054 K on 100 to 800 cells, order about 1.7 from 100 to 400
 - consistency: [`wax_fins_melting`](../../examples/cases/flow/wax_fins_melting.toml), [`wax_melts_along_fins`](../../crates/foehncraft-flow/tests/melting.rs): wax between aluminium fins in one matrix: the liquid only grows, the heat of every step closes
+- exact: [`freezing_channel`](../../examples/cases/flow/freezing_channel.toml), [`water_flows_past_the_ice`](../../crates/foehncraft-flow/tests/melting.rs): water past growing ice: the kinetic energy of Poiseuille's flow through the gap that is left within 4.7 % on 40 cells and 2.5 % on 80, 0.8 % low with a drag 100 times larger ([results](../gallery/melting.md#melting-flow))
+- reference-data: [`octadecane_melting`](../../examples/cases/flow/octadecane_melting.toml): octadecane beside a wall 10 K above its melting point against the measured liquid fraction of Vogel & Bauer (2018): 0.411, 0.728, 0.924 at a quarter, a half and three quarters of the melting time against 0.438, 0.762, 0.940 (error of one measured value 0.027 to 0.054; band set before the run 0.06) (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#melting-flow))
+- consistency: [`convection_melts_the_top_first`](../../crates/foehncraft-flow/tests/melting.rs): the buoyant melt of octadecane melts more than conduction alone, the heat of every step closes
 - contract (bitwise): [`a_restart_continues_the_front_bit_identically`](../../crates/foehncraft-flow/tests/melting.rs): a run continued from its restart file is that of an uninterrupted one bit for bit
 - contract (diagnostics): [`melting_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/melting.rs): the settings that do not work with melting yet end in MEL001 or MEL002
 
 Gaps:
 
-- no comparison with a measurement yet (conduction only; stage C2 brings the measured cavity)
+- the measured case is 2D with one density: no front and back wall, no free surface
+- the flow sees the front smeared over a cell, first order in the cell size (stage C4)
 - a front cell has one temperature: the temperature near the front of a pure substance is first order in the cell size (stage C4)
-- the melt does not move, no density change, one rank, transient runs only
+- no density change, laminar, a solid at rest, one rank, transient runs only
 - not run on a GPU yet
 
 <a id="energy-volume_sources"></a>
