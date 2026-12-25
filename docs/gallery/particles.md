@@ -9,7 +9,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 499a | [A gear churns in an oil bath](#sph-gear) | S4 | `walls = "wall-function"`, `turbulence`, `ramp` |
 | 499b | [A drop falls into a pool, particles inside a finite-volume flow](#sph-in-a-flow) | S5 | `[sph]` of a flow case, `forcing`, `blend` |
 | 521 | [A disc turns in a housing: the friction of walls that turn](#sph-disc) | S7 | `walls = "wall-function"` on turning walls |
-| NNN | [A second measured gear rig: one wheel and a pair of gears](#sph-gear-second-rig) | S7b | two turning `[[wall]]`s with `pivot`, gears with a profile shift from `tools/mesh/spur_gear_stl.py` |
+| 553 | [A second measured gear rig: one wheel and a pair of gears](#sph-gear-second-rig) | S7b | two turning `[[wall]]`s with `pivot`, gears with a profile shift from `tools/mesh/spur_gear_stl.py` |
 
 ---
 
@@ -253,7 +253,7 @@ times the stress.
 
 ---
 <a id="sph-gear-second-rig"></a>
-## NNN. A second measured gear rig: one wheel and a pair of gears
+## 553. A second measured gear rig: one wheel and a pair of gears
 
 <img src="../figures/gallery/sph_gear_fzg_pair.png" alt="Two meshing gears in a housing, cut through the middle: the smaller pinion on the left and the wheel on the right have each dug a trough into the oil and throw it up their own side wall, the particles coloured by their speed up to 2 m/s; beside it a close-up of the dry mesh of the teeth; below, the loss torque over the time, which rises to 0.1 N m while the gears come up to speed and then stays near 0.07 N m, just under the line of the measured 0.085 N m and inside the grey band of 0.1 N m around it." width="800" height="602">
 

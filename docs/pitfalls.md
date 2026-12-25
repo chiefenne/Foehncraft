@@ -1044,7 +1044,7 @@ A disc in a housing had a third too little torque with the particle solver
 ## A pair of gears as particle walls
 
 From the second measured gear rig of the particle solver
-([step 40](requirements/step40-sph.md), D515, #NNN):
+([step 40](requirements/step40-sph.md), D515, #553):
 
 - **The flanks of a real pair touch.** Two gears at their working centre
   distance leave no gap for a particle, and none for a cell. Scale both to

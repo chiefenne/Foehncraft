@@ -681,7 +681,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   has its cases and its check command; at its lowest speed the loss torques
   lie within the accuracy of the rig's torque sensor, the higher speeds
   wait for runs on a GPU
-  ([gallery NNN](gallery/particles.md#sph-gear-second-rig)).
+  ([gallery 553](gallery/particles.md#sph-gear-second-rig)).
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push
   and which presses on them, and the liquid around the box; liquid crosses

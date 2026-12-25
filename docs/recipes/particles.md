@@ -8,7 +8,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 497 | [Put fine particles where they are needed](#sph-refine) |
 | 499a | [Get the churning torque of a gear](#sph-gear) |
 | 499b | [Put particles into a finite-volume flow](#sph-in-a-flow) |
-| NNN | [Check a wheel and a pair of gears against a second measured rig](#sph-gear-second-rig) |
+| 553 | [Check a wheel and a pair of gears against a second measured rig](#sph-gear-second-rig) |
 | 521 | [Get the friction of a turning wall](#sph-disc) |
 
 ---
@@ -274,7 +274,7 @@ python3 tools/check/sph_gear.py --sizes 2,1    # the two coarse sizes only
 6. Without a GPU, `--backend cpu --sizes 2 --trial 0.01` shows in some
    minutes that the case runs; it does not judge the torque.
 <a id="sph-gear-second-rig"></a>
-## NNN. Check a wheel and a pair of gears against a second measured rig
+## 553. Check a wheel and a pair of gears against a second measured rig
 
 The cases `examples/cases/sph/gear_fzg_wheel.toml` and `gear_fzg_pair.toml`
 are the no-load loss rig of the FZG in Munich with its type C gears, as
