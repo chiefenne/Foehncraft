@@ -1517,6 +1517,7 @@ impl FlowCase {
         c.solver.melting = !crate::melting::regions(&c).is_empty();
         c.solver.law = crate::rheology::law(&c).ok().flatten().is_some();
         c.solver.thick = crate::rheology::phase(&c).is_some();
+        crate::crystallisation::declare(&mut c);
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)
         if let Some(e) = &mut c.energy
@@ -1738,6 +1739,7 @@ impl FlowCase {
         crate::melting::validate(self)?;
         crate::rheology::validate(self)?;
         crate::pvt::phase(self)?;
+        crate::crystallisation::phase(self)?;
         crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;

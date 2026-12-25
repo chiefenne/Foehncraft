@@ -271,6 +271,8 @@ codes! {
     RHEOLOGY_UNSUPPORTED = "RHE002", Error, "A setting that does not work with a viscosity law yet (step 41, stage P1): a turbulence model, `[les]`, `[vof]`, `[two_fluid]`, `[species]`, `[regions]`, a material that melts, a variable density, a Runge–Kutta scheme, the coupled algorithm or several ranks.";
     PVT = "PVT001", Error, "An invalid law of the specific volume of a phase (`[vof.phase.pvt]`, step 41, stage P3): a value its `model` needs is missing or not > 0, a key of the other model, an `expansion` without `reference_temperature`, or a melt that is denser than the solid at the transition.";
     PVT_UNSUPPORTED = "PVT002", Error, "A setting that does not work with a phase that can be compressed (`[vof.phase.pvt]`, step 41, stage P3): a `pvt` table in both phases, a phase without a `rheology` table, a volume that follows the temperature without `[energy]`, or `[vof.phase_change]`.";
+    CRYSTALLISATION = "CRY001", Error, "An invalid crystallisation of a phase (`[vof.phase.crystallisation]`, step 41, stage P4): a value its `model` needs is missing or not > 0, a key of the other model, an `exponent` below 1, a `glass_temperature` − 30 K that is not below the `melting_temperature`, an `ultimate` outside (0, 1], a negative `heat`, or a viscosity factor without all three of its numbers.";
+    CRYSTALLISATION_UNSUPPORTED = "CRY002", Error, "A setting that does not work with a phase that crystallises (`[vof.phase.crystallisation]`, step 41, stage P4): a table in both phases, a case without `[energy]` or without `[time]`, a `viscosity_factor` in a phase without a `rheology` table, `[vof.phase_change]`, `[energy.cycle]`, or several ranks.";
     MELTING_UNCONVERGED = "MEL003", Warning, "The liquid fraction was still moving by more than `[energy.melting] tolerance` when an energy solve reached `iterations`: the properties at the front lag the solution in those steps; use a smaller time step or more iterations.";
     SPECIES = "SPE001", Error, "Invalid `[species]` settings or compositions: an unknown species (the GRI-Mech 3.0 set), a species named twice, a closure species not in `names`, fractions that do not sum to 1 or leave the closure species negative, both or neither of `mole_fractions` and `mass_fractions`, an inlet without `[boundary.<name>.species]`, `properties = \"mixture\"` or `diffusion = \"lewis\"` without `[energy]`, or a variable density without an ideal-gas fluid with its molar mass.";
     SPECIES_UNSUPPORTED = "SPE002", Error, "A setting that does not yet work with species (stage SF1): regions (solids, several fluids, porous regions); conjugate walls come with SF5.";
@@ -690,7 +692,7 @@ mod tests {
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
                     "SES", "FOG", "ENG", "CMP", "MON", "FUE", "SRC", "CAV", "LES", "BOD", "SPH",
-                    "MEL", "NOZ", "RHE", "PVT",
+                    "MEL", "NOZ", "RHE", "PVT", "CRY",
                 ]
                 .contains(&p),
                 "{}",

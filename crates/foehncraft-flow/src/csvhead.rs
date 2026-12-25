@@ -443,6 +443,12 @@ const PROBES: &[Rule] = &[
     ("*_w", "m/s", "Velocity at {}, z", "probe"),
     ("*_p", "Pa", "Pressure at {}", "probe"),
     ("*_T", "K", "Temperature at {}", "probe"),
+    (
+        "*_crystallinity",
+        "-",
+        "Mass share of crystal at {}",
+        "probe",
+    ),
 ];
 
 const FORCES: &[Rule] = &[

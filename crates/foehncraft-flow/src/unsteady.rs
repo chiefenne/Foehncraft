@@ -2214,6 +2214,8 @@ fn run_one<F: FnMut(&str)>(
         (Probes::new(&case, &extra, &loc, &v.geo), v)
     });
     let probe_temperature = case.energy.is_some();
+    // the mass share of crystal of a phase that crystallises (step 41, P4)
+    let probe_crystal = crate::crystallisation::phase(&case)?.map(|(_, law)| law);
     let resumed = acc.is_some();
     let cont = (restart_from.is_some() || resumed).then_some(first_step);
     // (the files of the step of an event were written on the mesh before)
@@ -2491,6 +2493,9 @@ fn run_one<F: FnMut(&str)>(
         }
         if probe_temperature {
             let _ = write!(ph, ",{n}_T");
+        }
+        if probe_crystal.is_some() {
+            let _ = write!(ph, ",{n}_crystallinity");
         }
     }
     let mut probe_csv = if monitors && !probes.names.is_empty() {
@@ -4346,6 +4351,18 @@ fn run_one<F: FnMut(&str)>(
                     (Some((fp, v)), Some(st)) => (fp.values(st, &v.geo), fp.temperatures(st)),
                     _ => (pr.values(&sol, geo), pr.temperatures(&sol)),
                 };
+                let grown = probe_crystal.as_ref().map(|law| {
+                    let name = crate::crystallisation::SCALAR;
+                    let theta = match (&full_probes, &full_fields) {
+                        (Some((fp, _)), Some(st)) => fp.scalar(st, name),
+                        _ => pr.scalar(&sol, name),
+                    };
+                    let x = law.ultimate();
+                    theta
+                        .iter()
+                        .map(|&t| x * law.relative(t))
+                        .collect::<Vec<f64>>()
+                });
                 if let Some(pc) = probe_csv.as_mut() {
                     let rel = frames.as_ref().map(|f| pr.relative(f, mesh, &vals));
                     let mut row = format!("{n},{:e}", rp.time);
@@ -4356,6 +4373,9 @@ fn run_one<F: FnMut(&str)>(
                         }
                         if probe_temperature {
                             let _ = write!(row, ",{:e}", temps[k]);
+                        }
+                        if let Some(x) = &grown {
+                            let _ = write!(row, ",{:e}", x[k]);
                         }
                     }
                     pc.row(&row);

@@ -1368,6 +1368,9 @@ pub struct Physics {
     /// solve (step 41, P3): its density (kg/m³) and the shrinkage still to
     /// come (-), for the output.
     pub packing: Option<std::sync::Arc<(Vec<f64>, Vec<f64>)>>,
+    /// The mass share of crystal of a phase that crystallises (step 41,
+    /// P4) of the last update ([`crate::crystallisation::update`]).
+    pub crystallinity: Option<std::sync::Arc<Vec<f64>>>,
     /// The net boundary volume flow of both phases of a two-fluid case
     /// (MP3) relative to half the boundary throughflow, as last stepped:
     /// the mass check of the run (the mass of each phase in the domain
@@ -1447,6 +1450,7 @@ impl Physics {
             vof_volume_made: None,
             vof_vented: None,
             packing: None,
+            crystallinity: None,
             two_fluid_volume: None,
             gas_velocity: None,
             reaction_fields: None,
@@ -1858,6 +1862,8 @@ pub struct Flow {
     pub(crate) les: Option<crate::les::Les>,
     /// The viscosity law of the fluid (step 41, P1).
     pub(crate) rheology: Option<Box<crate::rheology::Rheology>>,
+    /// The crystallisation of a phase (step 41, P4).
+    pub(crate) crystallisation: Option<Box<crate::crystallisation::Crystallisation>>,
     /// The number of uploads of the whole set boundary velocity
     /// ([`Flow::set_boundary_velocity`]).
     pub(crate) ub_uploads: u64,
@@ -2636,6 +2642,7 @@ impl Flow {
             turbulence: None,
             les: None,
             rheology: None,
+            crystallisation: None,
             ub_uploads: 0,
             synthetic: None,
             periodic,

@@ -179,6 +179,11 @@ pub struct RheologySection {
     /// The largest viscosity (Pa s) the law returns; default 1e12.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
+    /// The no-flow temperature (K): below it the law returns its `max`,
+    /// whatever the shear rate (the melt has set; step 41, P4). Default
+    /// none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_flow_temperature: Option<f64>,
     /// Under-relaxation of the viscosity between outer iterations, 0 < ω ≤
     /// 1 (default 1: the viscosity of the current velocity).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -242,6 +247,8 @@ pub struct Law {
     rate_floor: f64,
     min: f64,
     max: f64,
+    /// Below this temperature (K) the law returns `max`.
+    no_flow: f64,
     /// Under-relaxation between outer iterations.
     pub relaxation: f64,
 }
@@ -460,13 +467,19 @@ impl Law {
             rate_floor: positive("min_shear_rate", s.min_shear_rate.or(Some(1e-6)))?,
             min,
             max,
+            no_flow: match s.no_flow_temperature {
+                Some(_) => positive("no_flow_temperature", s.no_flow_temperature)?,
+                None => 0.0,
+            },
             relaxation,
         })
     }
 
     /// True when the viscosity follows the temperature.
     pub fn thermal(&self) -> bool {
-        self.thermal != Thermal::None || matches!(self.curve, Curve::CrossWlf { .. })
+        self.thermal != Thermal::None
+            || matches!(self.curve, Curve::CrossWlf { .. })
+            || self.no_flow > 0.0
     }
 
     /// True when the viscosity follows the pressure.
@@ -493,9 +506,17 @@ impl Law {
         a_t * (self.beta * (p - self.p_ref)).exp()
     }
 
+    /// The largest viscosity (Pa s) the law returns.
+    pub fn cap(&self) -> f64 {
+        self.max
+    }
+
     /// η (Pa s) at the shear rate `rate` (1/s), the temperature `t` (K) and
     /// the absolute pressure `p` (Pa).
     pub fn viscosity(&self, rate: f64, t: f64, p: f64) -> f64 {
+        if t < self.no_flow {
+            return self.max;
+        }
         let rate = rate.max(self.rate_floor);
         let eta = if let Curve::CrossWlf {
             d1,
@@ -807,12 +828,16 @@ fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
         Vec::new()
     };
     let (t0, p0) = (r.temperature, r.operating_pressure);
+    // the factor of a phase that crystallises (step 41, P4)
+    let grown = (fl.crystallisation.as_deref()).and_then(|c| c.viscosity_factors());
+    let cap = r.law.cap();
+    let thick = |c: usize| grown.as_ref().and_then(|g| g.get(c)).copied().unwrap_or(1.0);
     let t_at = |c: usize| t.get(c).copied().unwrap_or(t0);
     let p_at = |c: usize| p0 + p.get(c).copied().unwrap_or(0.0);
     // the cells: the fields of the output
     let rate = shear_rate(&g, nc);
     let eta: Vec<f64> = (0..nc)
-        .map(|c| r.law.viscosity(rate[c], t_at(c), p_at(c)))
+        .map(|c| (thick(c) * r.law.viscosity(rate[c], t_at(c), p_at(c))).min(cap))
         .collect();
     // the faces: the shear rate of the interpolated gradient with the
     // compact difference along the line of the centroids, so that the wall
@@ -823,7 +848,7 @@ fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
         .map(|f| {
             let o = d.owner[f] as usize;
             let mut gf = [[0.0; 3]; 3];
-            let (dx, du, tf, pf, compact);
+            let (dx, du, tf, pf, compact, grown_f);
             if f < ni {
                 let n = d.neighbour[f] as usize;
                 let w = d.weight[f];
@@ -843,6 +868,7 @@ fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
                 du = [u[0][n] - u[0][o], u[1][n] - u[1][o], u[2][n] - u[2][o]];
                 tf = w * t_at(o) + (1.0 - w) * t_at(n);
                 pf = w * p_at(o) + (1.0 - w) * p_at(n);
+                grown_f = w * thick(o) + (1.0 - w) * thick(n);
                 // the velocity beyond a turned periodic pair is turned too
                 compact = !(turned && f >= d.periodic);
             } else {
@@ -860,6 +886,7 @@ fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
                 ];
                 tf = t_at(o);
                 pf = p_at(o);
+                grown_f = thick(o);
                 compact = true;
             }
             let d2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
@@ -878,7 +905,7 @@ fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
                     s += e * e;
                 }
             }
-            r.law.viscosity((2.0 * s).sqrt(), tf, pf)
+            (grown_f * r.law.viscosity((2.0 * s).sqrt(), tf, pf)).min(cap)
         })
         .collect();
     let w = r.law.relaxation;

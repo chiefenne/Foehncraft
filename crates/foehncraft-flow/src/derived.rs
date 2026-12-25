@@ -31,6 +31,7 @@
 //! | `curvature-correction` | `rotation_function` | f_r1 of the curvature correction of SST (D170; 1 in pure shear, above 1 where curvature or rotation destabilise, below where they stabilise); needs `turbulence.curvature_correction` | - |
 //! | `cell-diagnostics` | `mass_imbalance`, `skewness`, `non_orthogonality`, `volume_ratio` | where a run has trouble: the net mass flux out of each cell over the largest flux through one of its faces (0 where the flux field is continuous), and the worst face skewness (D50), non-orthogonality (degrees) and volume ratio to a neighbour of the cell | -, -, °, - |
 //! | `filling` | `weld_angle`, `air_trap` | a filling of `[vof]` (step 41, P2) from its `fill_time` t. Two fronts met in a cell that filled after two neighbours N₁, N₂ on opposite sides of it; the fronts came along n = ∇t/\|∇t\|, and the meeting angle is 180° − ∠(n(N₁), n(N₂)): 0° where two fronts met head-on, towards 180° where they ran side by side (a weld line below about 135°, a meld line above; 180° in every other cell). `air_trap` is 1 where the cell filled after all of its neighbours, the last place of a region to fill, where air is caught without a vent | °, - |
+//! | `crystallinity` | `crystallinity` | a phase of `[vof]` with a `crystallisation` table (step 41, P4): the mass share of crystal X∞ (1 − exp(−θⁿ)) from the scalar `nakamura` (θ); 0 in cells that hold less than half of the phase | - |
 //! | `packing` | `melt_density`, `volumetric_shrinkage` | a phase of `[vof]` with a `pvt` table (step 41, P3): its density 1/v(T, p) by the law, at the temperature and the pressure of the cell, and the share of its volume it still loses until it has the ambient temperature at the reference pressure, 1 − v_ambient/v (negative where the part is packed beyond its volume at rest); both 0 in cells that hold less than half of the phase | kg/m³, - |
 //!
 //! Boundary face fields, on the boundary blocks of the file (zero on boundaries
@@ -202,11 +203,14 @@ pub enum Derived {
     /// The state of a melt with a `pvt` table: its density and the
     /// shrinkage that is still to come (kg/m³, -; step 41, P3).
     Packing,
+    /// The mass share of crystal of a phase that crystallises (-; step
+    /// 41, P4).
+    Crystallinity,
 }
 
 impl Derived {
     /// Every derived field, in the order they are written.
-    pub const ALL: [Derived; 31] = [
+    pub const ALL: [Derived; 32] = [
         Derived::Vorticity,
         Derived::QCriterion,
         Derived::Lambda2,
@@ -238,6 +242,7 @@ impl Derived {
         Derived::CellDiagnostics,
         Derived::Filling,
         Derived::Packing,
+        Derived::Crystallinity,
     ];
 
     /// The name in the case file.
@@ -274,6 +279,7 @@ impl Derived {
             Derived::CellDiagnostics => "cell-diagnostics",
             Derived::Filling => "filling",
             Derived::Packing => "packing",
+            Derived::Crystallinity => "crystallinity",
         }
     }
 
@@ -375,6 +381,7 @@ impl Derived {
             Derived::SolidFraction => &[("solid_fraction", "-")],
             Derived::Filling => &[("weld_angle", "°"), ("air_trap", "-")],
             Derived::Packing => &[("melt_density", "kg/m³"), ("volumetric_shrinkage", "-")],
+            Derived::Crystallinity => &[("crystallinity", "-")],
             Derived::CellDiagnostics => &[
                 ("mass_imbalance", "-"),
                 ("skewness", "-"),
@@ -741,6 +748,13 @@ pub fn validate_list(case: &FlowCase, list: &[Derived]) -> Result<()> {
             CASE_INCONSISTENT,
             "derived field `filling` needs a filling: [vof] with [vof.venting] or with a \
              `rheology` in one phase"
+        );
+    }
+    if list.contains(&Derived::Crystallinity) {
+        crate::need!(
+            crate::crystallisation::phase(case)?.is_some(),
+            CASE_INCONSISTENT,
+            "derived field `crystallinity` needs a phase of [vof] with a `crystallisation` table"
         );
     }
     if list.contains(&Derived::Packing) {
@@ -1506,6 +1520,16 @@ pub fn compute(
                 let (weld, trap) = filling(mesh, geo, t);
                 out.cells.push(("weld_angle", weld));
                 out.cells.push(("air_trap", trap));
+            }
+            Derived::Crystallinity => {
+                let x = (fl.phys.crystallinity.as_deref()).cloned().ok_or_else(|| {
+                    crate::diag::err(crate::diag::Diagnostic::new(
+                        crate::diag::CASE_INCONSISTENT,
+                        "derived field `crystallinity` needs a phase of [vof] with a \
+                         `crystallisation` table",
+                    ))
+                })?;
+                out.cells.push(("crystallinity", x));
             }
             Derived::Packing => {
                 let (density, shrinkage) =
