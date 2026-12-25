@@ -18,8 +18,8 @@ les_vof_dam_break_gauges.png against the measured curves. jet:
 les_vof_plunging_jet.png, the plunging jet in its middle plane, and
 les_vof_plunging_jet_gauges.png, the passing of the cavities. closures:
 les_vof_apriori.png, the correlation of each closure with the exact term.
-ratios: les_vof_ratios.png, energy, small scales and interface area of every
-closure over the mesh ratio, from the folder of
+ratios: les_vof_ratios.png, energy, small scales or thickness of the layer,
+interface area and number of drops of the closures over the mesh ratio, from the folder of
 `tools/check/les_vof_closures.py --study`. meshes: les_vof_meshes_<flow>.png,
 one plane of the fine run filtered to each mesh beside the runs NAME on it.
 times: les_vof_times_<flow>.png, the same plane of the fine run at several times.
@@ -313,7 +313,7 @@ SHOWN = (("none", "no model", "#7f8c8d", "--"),
          ("k+similarity", "k, flux: scale similarity", "#c0392b", "-"),
          ("k+bimodal", "k, flux: bimodal", "#1e8449", "-"),
          ("k+tension", "k, surface tension", "#7d3c98", "-"))
-WINDOWS = {"mixing": ("Rayleigh–Taylor mixing", 2.0, 3.0), "turbulence": ("decaying turbulence", 0.4, 1.2)}
+WINDOWS = {"mixing": ("Rayleigh–Taylor mixing", 2.0, 3.0), "turbulence": ("decaying turbulence", 0.4, 0.8)}
 
 
 def study_means(path, window):
@@ -324,28 +324,40 @@ def study_means(path, window):
     for c in r.get("result", r)["runs"]:
         inside = [m for m in c["moments"] if window[0] - 1e-6 <= m["time"] <= window[1] + 1e-6]
         means = {k: float(np.mean([m[k] for m in inside])) for k, v in inside[0].items() if isinstance(v, float)}
+        number = {k: sum(m[k][d]["number"] for m in inside for d in ("drops_1", "drops_2")) for k in ("run", "fine")}
+        means["drops_ratio"] = number["run"] / max(number["fine"], 1)
         out.setdefault(c["name"].split(" ", 1)[1], {})[c["mesh_ratio"]] = means
     return out
 
 
 def ratios(out, folder):
-    panels = (("kinetic_energy_ratio", "resolved kinetic energy"),
-              ("small_scales_ratio", "energy of the small scales"),
-              ("interface_area_ratio", "interface area"))
+    measures = {"kinetic_energy_ratio": "resolved kinetic energy", "small_scales_ratio": "energy of the small scales",
+                "layer_thickness_ratio": "thickness of the layer", "interface_area_ratio": "interface area",
+                "drops_ratio": "number of drops"}
+    # (the layer of the turbulence fills the box, its thickness says nothing)
+    left_out = {"mixing": "small_scales_ratio", "turbulence": "layer_thickness_ratio"}
     flows = [f for f in WINDOWS if (Path(folder) / f"{f}.json").is_file()]
-    fig, axes = plt.subplots(len(flows), 3, figsize=(13.0, 4.3 * len(flows) + 0.7), constrained_layout=True,
+    fig, axes = plt.subplots(len(flows), 4, figsize=(15.0, 4.0 * len(flows) + 0.7), constrained_layout=True,
                              squeeze=False, sharex=True)
     for row, flow in zip(axes, flows, strict=True):
         title, *window = WINDOWS[flow]
         means = study_means(Path(folder) / f"{flow}.json", window)
-        for ax, (key, label) in zip(row, panels, strict=True):
+        for ax, key in zip(row, [k for k in measures if k != left_out[flow]], strict=True):
             ax.axhline(1.0, color="black", lw=1.0)
             for name, text, colour, line in SHOWN:
                 m = means.get(name, {})
                 ax.plot(sorted(m), [m[r][key] for r in sorted(m)], color=colour, ls=line, lw=2.0, marker="o", ms=5,
                         label=text)
-            ax.set_title(f"{title}: {label}", fontsize=11)
+            ax.set_title(f"{title}:\n{measures[key]}", fontsize=11)
             ax.set_xticks([2, 3, 4, 6])
+            if key in ("kinetic_energy_ratio", "small_scales_ratio"):
+                ax.set_yscale("log")
+                low, high = ax.get_ylim()
+                ticks = [t for t in (0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0) if low <= t <= high]
+                ax.set_yticks(ticks, [f"{t:g}" for t in ticks])
+                ax.minorticks_off()
+            else:
+                ax.set_ylim(bottom=0.0)
             ax.grid(alpha=0.3)
         row[0].set_ylabel("run / filtered fine run")
     for ax in axes[-1]:

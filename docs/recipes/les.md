@@ -23,6 +23,7 @@ simulation (step 37; keys on the
 | 479p | [Let a DDES shear layer become turbulent early](#les-grey-area) |
 | 479o | [Let the subgrid model find its own coefficient](#les-dynamic) |
 | 507 | [Run a large-eddy simulation of two fluids](#les-vof) |
+| 522 | [Choose the closures of two fluids for your mesh, and prove the choice](#les-vof-closures) |
 
 ---
 
@@ -842,3 +843,64 @@ height of the water on a wire through that point to `vof.csv` in every step.
 - `python3 tools/check/les_vof.py` checks the whole feature. Cases
   `les_vof_rayleigh_taylor.toml`, `les_vof_dam_break_obstacle.toml`,
   `les_vof_plunging_jet.toml`; keys [here](../cases/flow-keys.md#les-interface).
+
+<a id="les-vof-closures"></a>
+## 522. Choose the closures of two fluids for your mesh, and prove the choice
+
+**Take `model = "k-equation"` and leave `[les.interface]` empty. Then make one
+fine run of a small piece of your flow and compare.**
+
+```toml
+[les]
+model = "k-equation"
+```
+
+- **The subgrid model is what counts.** In both flows of
+  [gallery 522](../gallery/les.md#les-vof-closures) it decides the energy at
+  every mesh ratio, and the coarser the mesh the more it matters.
+- **The flux of the volume fraction** (`scale-similarity`, `bimodal`) follows
+  the exact term well when you test it on a filtered field
+  ([recipe 507](#les-vof)). That does not yet make the run better: look at the
+  interface area and the mixed volume of the comparison below before you
+  switch it on.
+- **Do not damp ν_sgs at the interface, and do not cap the central share
+  there,** unless your comparison asks for it: the first leaves too much
+  energy, the second takes the small scales away.
+- **Nothing here gives back the drops and folds that the mesh cannot hold.**
+  If they matter to you, refine.
+
+**Compare your own runs.** Make a fine run without a model and the coarse runs,
+each on a uniform box mesh whose cells are blocks of 2, 3, 4, … fine cells, and
+write the fields at the same times (`output.fields_every` times the step). Then:
+
+```sh
+cat > compare.json <<'JSON'
+{ "reference": "output/fine",
+  "runs": [ {"name": "none", "directory": "output/coarse_none"},
+            {"name": "k",    "directory": "output/coarse_k"} ],
+  "density": [3.0, 1.0], "periodic": ["x", "y"], "axis": "z" }
+JSON
+target/release/foehn call post.aposteriori --input compare.json
+```
+
+It filters the fine run to the mesh of each coarse one and prints for every
+common time, both as numbers and as ratios:
+
+| Read | What it tells |
+|---|---|
+| `kinetic_energy_ratio` | above 1: the closures take too little energy |
+| `small_scales_ratio`, `spectrum_error` | energy piles up at the mesh (above 1) or the scheme eats it (below 1) |
+| `subgrid_energy` of `fine` and `run` | does the k equation know how much energy is below the mesh? |
+| `interface_area_ratio`, `mixed_volume_ratio` | below 1 and above 1: the interface is smeared |
+| `layer_thickness_ratio`, `profile_error` | how far the fluids have mixed |
+| `drops_1`, `drops_2` | number, volume and diameters of the drops of each phase |
+| `field_correlation` | how long the coarse run follows the fine one eddy by eddy; it falls in every turbulent flow and is no fault |
+
+- **Is the fine run fine enough?** Look at `numerical_dissipation` in its
+  `balance.csv`: it must be small against `viscous_dissipation`.
+- **One time proves little.** Compare over a stretch of time, and at two mesh
+  ratios at least.
+- `python3 tools/check/les_vof_closures.py` checks the feature,
+  `--study` makes the runs of the gallery. Case
+  `les_vof_decaying_turbulence.toml`; keys
+  [here](../cases/flow-keys.md#les-interface).

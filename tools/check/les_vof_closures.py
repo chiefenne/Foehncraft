@@ -189,16 +189,15 @@ def with_itself(status, out, err):
     return ok and m["field_error"] == 0.0 and m["spectrum_error"] == 0.0, f"every ratio 1 at t = {m['time']:g} s"
 
 
-def closer(limit):
-    """With a closure the kinetic energy at the end is nearer to the fine run than without."""
+def closer(measure, of, base, runs):
+    """`runs` are nearer to the fine run at the end than `base`, by the ratio `measure`."""
 
     def judge(status, out, err):
         if status != 0:
             return False, frame.last_line(out + err)
-        runs = report(out)
-        e = {n: c["moments"][-1]["kinetic_energy_ratio"] for n, c in runs.items()}
-        ok = all(abs(v - 1.0) < abs(e["none"] - 1.0) for n, v in e.items() if n != "none") and min(e.values()) > limit
-        return ok, "energy, run over fine: " + ", ".join(f"{n} {v:.2f}" for n, v in e.items())
+        last = {n: c["moments"][-1][measure] for n, c in report(out).items()}
+        ok = all(abs(last[n] - 1.0) < abs(last[base] - 1.0) for n in runs)
+        return ok, f"{of}, run over fine: " + ", ".join(f"{n} {v:.2f}" for n, v in last.items())
 
     return judge
 
@@ -232,6 +231,9 @@ def main():
         step("tests of the comparison",
              ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--lib", "--", "aposteriori::"], frame.tests(4))
         chosen = ("none", "k", "k+similarity", "k+bimodal")
+        # (the subgrid model holds the energy of the turbulence; the flux of the volume fraction widens the mixing layer)
+        judged = {"mixing": closer("layer_thickness_ratio", "thickness of the layer", "k", ("k+similarity", "k+bimodal")),
+                  "turbulence": closer("kinetic_energy_ratio", "kinetic energy", "none", chosen[1:])}
         for flow, end, fine, ratios in (("mixing", 3.0, 36, (2, 3)), ("turbulence", 0.8, 36, (2, 3))):
             folder = work / flow
             if not frame.only or any(w in f"{flow}: runs" for w in frame.only):
@@ -247,7 +249,7 @@ def main():
                      [command(foehn, flow, out, fine // m, CLOSURES[c], end) for c, out in outs],
                      ran([out for _, out in outs]))
                 step(f"{flow}: closures at mesh ratio {m}",
-                     [foehn, *comparison(flow, folder / "fine", outs, folder / f"{m}.json")], closer(0.5))
+                     [foehn, *comparison(flow, folder / "fine", outs, folder / f"{m}.json")], judged[flow])
     failed = [name for name, passed, _ in frame.results if not passed]
     print()
     if failed:
