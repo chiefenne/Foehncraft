@@ -443,7 +443,8 @@ validated range, one mesh only, …) in its report and its JSON result.
   scrambled Sobol points, the exact path length in every cell, integer
   tallies with an energy account that closes exactly, bitwise the same on
   any number of threads and ranks; the bundle transport also runs on
-  NVIDIA GPUs. Checked against six exact cases (slab, enclosure, parallel
+  NVIDIA GPUs, on a Tesla T4 with the bits of the CPU and 5 to 15 times
+  faster than two CPU threads. Checked against six exact cases (slab, enclosure, parallel
   plates, cube of grey gas) and shown on a box furnace with cooled tubes
   ([gallery 259](gallery/radiation.md#furnace)), where chosen bundles
   of the call are traced and drawn over the net flux into the walls
@@ -574,6 +575,14 @@ validated range, one mesh only, …) in its report and its JSON result.
   other ([gallery 393c](gallery/radiation.md#kdist-multigroup)); the controller of
   the radiation calls sums the change of the emission with its sign over
   blocks of neighbouring cells, so a thick gas settles like a thin one.
+- **Benchmark enclosures of the gas models (RA4).** `radiation.enclosure`
+  solves a 2D or 3D box with prescribed temperature and H₂O/CO₂ fields
+  with several gas models side by side, by Monte Carlo and, between black
+  walls, along rays without noise. On the eight published enclosures of
+  Goutière et al. (2000) and Coelho (2002) FSCK and SLW give the wall flux
+  within about 5 % of the narrow-band results, multi-group FSCK within 2.5 % in
+  the long flame, and the WSGG sets are 7 to 23 % high in the flames
+  ([gallery 525](gallery/radiation.md#gas-benchmarks)).
 - **Scattering particles in the Monte Carlo radiation (fog track C9,
   D497).** A cloud of particles (absorption, scattering coefficient and
   asymmetry factor per cell) adds its absorption to every grey gas and

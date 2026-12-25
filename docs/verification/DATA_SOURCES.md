@@ -545,8 +545,8 @@ databases is in the repository; each table names its source in
 Published benchmark cases for FSCK, SLW and WSGG in H₂O/CO₂ mixtures. Only
 the case definitions (geometry, temperature and concentration profiles,
 wall conditions) and scalar results quoted on a validation page go into
-the repository; no tables are copied in full. All citations below are
-**to verify** against the papers before a test quotes them.
+the repository; no tables or curves are copied. The papers themselves stay
+out of the repository.
 
 - Bordbar, M. H., Węcel, G. & Hyppänen, T., *A line by line based weighted
   sum of gray gases model for inhomogeneous CO₂–H₂O mixture in oxy-fired
@@ -559,16 +559,33 @@ the repository; no tables are copied in full. All citations below are
   solution of the same slabs is the primary target; the published
   line-by-line values are the cross-check.
 - Goutière, V., Liu, F. & Charette, A., *An assessment of real-gas
-  modelling in 2D enclosures*, JQSRT 64, 299–326 (2000) (**to verify**),
-  and Coelho, P. J., *Numerical simulation of radiative heat transfer from
+  modelling in 2D enclosures*, JQSRT 64, 299–326 (2000) (**verified**
+  against the paper, 2026-12-25): five enclosures of 1 m × 0.5 m. The
+  repository quotes the statistical narrow-band wall fluxes and source
+  terms of its Tables 2 to 6 at two or three points per case (gallery 525,
+  `enclosure_2d_*.toml`, `crates/foehncraft-radiation/tests/enclosure.rs`).
+  Table 6 prints two positions that its Fig. 8 contradicts: 21 630 W/m² is
+  the maximum of the top wall at x = 0.24 (printed: 0.5), −796 kW/m³ the
+  peak at x = 0.107 (printed: 0.24).
+- Coelho, P. J., *Numerical simulation of radiative heat transfer from
   non-gray gases in three-dimensional enclosures*, JQSRT 74, 307–328
-  (2002) (**to verify**). Two- and three-dimensional enclosures with
-  prescribed temperature and H₂O/CO₂ fields. Their reference solutions are
-  statistical narrow-band model results solved with a discrete ordinates
-  or similar solver, that is the authors' own model results. Under rule 5
-  they are **not targets until the owner decides**: the proposal is to use
-  the case definitions with our own RA3 line-by-line solution as the
-  target and to show the published narrow-band values only as context.
+  (2002) (**verified** against the paper, 2026-12-25), with the cases and
+  narrow-band results of Liu, F., J. Heat Transfer 121, 200–203 (1999)
+  (**to verify**, read only through Coelho): three boxes of 2 m × 2 m ×
+  4 m. Its results are curves in figures; the repository holds none of
+  them, only our mean deviations. Its temperature field of the flame is
+  printed with (T_c − 400) in place of (T_c − 800); we use the form that
+  gives the 1800 K peak and the 800 K end stated in the text, as Bordbar
+  et al. (2014) print it.
+- Class of both: results of the authors' narrow-band model, not data and
+  not exact. **Owner decision 2026-12-25: single published values with
+  their citation may stand in tests and docs.** They are check values with
+  a band, not targets to tune to. Our own line-by-line box with HITRAN2020
+  lines lands within 0.4 to 2.4 % (20 % H₂O) and 1.4 to 5.5 % (10 % CO₂) of
+  them at 1000 K.
+- HITRAN2020 lines: Gordon, I. E. et al., JQSRT 277, 107949 (2022),
+  hitran.org, used for our own look-up tables at 1000 K
+  (`lbl_hitran_1000k_tables.toml`); the lines are not in the repository.
 - Methods only (no data): the spectral line-based WSGG (SLW) of Denison,
   M. K. & Webb, B. W., J. Heat Transfer 115, 1004–1012 (1993); the
   rank-correlated SLW of Solovjov, V. P., André, F., Lemonnier, D. &
