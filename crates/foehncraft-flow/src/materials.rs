@@ -578,6 +578,10 @@ pub struct MaterialSection {
     /// solid. The other keys are then those of the liquid.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub melting: Option<crate::melting::MeltingSection>,
+    /// The viscosity by shear rate, temperature and pressure (step 41,
+    /// P1): a melt, a paste or a solution. `viscosity` is then not used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rheology: Option<crate::rheology::RheologySection>,
 }
 
 /// `[materials]` of a case: the case's own materials by name and the user
@@ -1093,6 +1097,7 @@ fn lookup_layer(name: &str, lib: &CaseMaterials) -> Result<(MaterialSection, usi
         out.emissivity = m.emissivity.or(out.emissivity);
         out.absorption_coefficient = m.absorption_coefficient.or(out.absorption_coefficient);
         out.melting = m.melting.or(out.melting);
+        out.rheology = m.rheology.or(out.rheology);
     }
     out.base = None;
     let (layer, label) = found.unwrap_or((0, String::new()));
@@ -1587,7 +1592,9 @@ pub fn resolve_material(
             ("density", &m.density, rho_given),
             ("viscosity", &m.viscosity, mu_given),
         ] {
-            if own.is_none() && !given {
+            // a viscosity law (step 41, P1) is the material's viscosity
+            let law = what == "viscosity" && m.rheology.is_some();
+            if own.is_none() && !given && !law {
                 return Err(mat_err(
                     diag::MAT_FORM,
                     &format!("{owner}.{what}"),

@@ -261,6 +261,8 @@ pub struct MomentumFaceArgs {
     pub transposed: f64,
     /// 1 for its trace-free form (cell-quality remediation, D50).
     pub trace_free: f64,
+    /// 1 with the transposed stress also on outflow faces (step 41, P1).
+    pub outflow_stress: f64,
     /// Output c_P.
     pub cp: Buf,
     /// Output c_N.

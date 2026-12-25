@@ -1,0 +1,95 @@
+# Slit flow of a power-law fluid heated by its own friction: shear heating
+# with a viscosity law (step 41, stage P1, D550).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/power_law_slit_heating.toml
+#
+# The fluid of power_law_slit.toml (η = K γ̇ⁿ⁻¹, K = 0.1 Pa sⁿ, n = 0.5)
+# between two walls at T₀ = 300 K, periodic along x and driven by its mass
+# flow (U_m = 1 m/s). The friction heats the fluid with Φ = η γ̇² = τ γ̇ per
+# unit volume. The shear stress is linear in the distance s = |y − H/2|
+# from the centre line, τ = G s, and γ̇ = (G s/K)^(1/n), so with n = 0.5 the
+# heat is Φ = G³ s³/K² and the developed temperature is
+#
+#   T = T₀ + G³/(20 K² k) ((H/2)⁵ − s⁵),   G = K (4 U_m)^(1/2)/(H/2)^(3/2).
+#
+# Here G = 0.566 Pa/m and, with k = 0.1 W/(m K), the centre line is 0.283 K
+# above the walls. A Newtonian fluid with the same pressure gradient heats
+# most at the walls too, but less sharply: the thinning fluid shears, and
+# heats, in a thin layer at each wall. Three nested meshes: the L2 error of
+# T falls at second order (1.8 to 2.2).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.0, 1.0, 0.1]
+cells = [16, 16, 1]
+perturb = 0.0
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+material = "thinning"
+pressure_values = "gauge"
+
+[materials.thinning]
+density = 1.0
+specific_heat = 1000.0
+conductivity = 0.1
+
+[materials.thinning.rheology]
+model = "power_law"
+consistency = 0.1      # K (Pa sⁿ)
+index = 0.5            # n
+max = 10.0             # Pa s, where nothing shears
+
+[constants]
+T0 = 300.0
+K_f = 0.1
+k_f = 0.1
+U_m = 1.0
+G = "K_f * (4 * U_m)^0.5 / 0.5^1.5"
+
+[energy]
+initial = 300.0
+viscous_heating = true
+exact = "T0 + G^3 / (20 * K_f^2 * k_f) * (0.5^5 - abs(y - 0.5)^5)"
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+mass_flow = 0.1          # ρ U_m H times the depth 0.1 m
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 300.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 300.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-10
+max_iterations = 3000
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-10
+max_iter = 200
+
+[verification]
+levels = [0, 1, 2]
+scalar_order = [1.8, 2.2]
+require_convergence = true
+
+[output]
+vtkhdf = false
+wall_csv = false

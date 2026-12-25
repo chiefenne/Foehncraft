@@ -267,6 +267,8 @@ codes! {
     POROUS_UNSUPPORTED = "POR002", Error, "A setting that does not yet work with porous regions (porous plan, D279): with the energy equation a cycle-averaged or accelerated energy mode or a density that varies, passive scalars, a turbulence model, a rotating zone, or direction-dependent resistances whose axes are turned against the mesh axes.";
     MELTING = "MEL001", Error, "An invalid melting material (`[materials.<name>.melting]`, step 41): a latent heat that is not > 0, neither or both of `temperature` and the pair `solidus` and `liquidus`, a solidus that is not below the liquidus; or an `[energy.melting]` with values out of range or in a case without a material that melts.";
     MELTING_UNSUPPORTED = "MEL002", Error, "A setting that does not work with melting and solidification yet (step 41): a steady run, a turbulence model, a Runge–Kutta scheme, a moving mesh, rotating zones, a variable density, species, scalars, sprays, a `[fluid]` that melts beside `[vof]` (there the phase melts, `[[vof.phase]] melting`), two phases that melt, the sharp front in a phase, two fluids, radiation, porous regions of a melting material, an accelerated, cycle-averaged or frozen-flow energy march, a conductivity per direction, or ranks.";
+    RHEOLOGY = "RHE001", Error, "An invalid viscosity law (`[materials.<name>.rheology]`, step 41, stage P1): a value its `model` needs is missing or not > 0, a key of another model, a `shift` without its values or `reference_temperature`, limits that do not fit (`min` < `max`, 0 < `relaxation` ≤ 1), or `[fluid] viscosity` beside the law.";
+    RHEOLOGY_UNSUPPORTED = "RHE002", Error, "A setting that does not work with a viscosity law yet (step 41, stage P1): a turbulence model, `[les]`, `[vof]`, `[two_fluid]`, `[species]`, `[regions]`, a material that melts, a variable density, a Runge–Kutta scheme, the coupled algorithm or several ranks.";
     MELTING_UNCONVERGED = "MEL003", Warning, "The liquid fraction was still moving by more than `[energy.melting] tolerance` when an energy solve reached `iterations`: the properties at the front lag the solution in those steps; use a smaller time step or more iterations.";
     SPECIES = "SPE001", Error, "Invalid `[species]` settings or compositions: an unknown species (the GRI-Mech 3.0 set), a species named twice, a closure species not in `names`, fractions that do not sum to 1 or leave the closure species negative, both or neither of `mole_fractions` and `mass_fractions`, an inlet without `[boundary.<name>.species]`, `properties = \"mixture\"` or `diffusion = \"lewis\"` without `[energy]`, or a variable density without an ideal-gas fluid with its molar mass.";
     SPECIES_UNSUPPORTED = "SPE002", Error, "A setting that does not yet work with species (stage SF1): regions (solids, several fluids, porous regions); conjugate walls come with SF5.";
@@ -686,7 +688,7 @@ mod tests {
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
                     "SES", "FOG", "ENG", "CMP", "MON", "FUE", "SRC", "CAV", "LES", "BOD", "SPH",
-                    "MEL", "NOZ",
+                    "MEL", "NOZ", "RHE",
                 ]
                 .contains(&p),
                 "{}",

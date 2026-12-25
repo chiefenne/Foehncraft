@@ -31,6 +31,7 @@ mod quality;
 mod radiation_device;
 mod radiation_local_wsgg;
 mod radiation_single_fluid;
+mod rheology;
 mod run_ranks;
 mod schedule;
 mod session;

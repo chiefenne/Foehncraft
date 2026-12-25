@@ -2213,6 +2213,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             convection: a.convection,
             transposed: a.transposed,
             trace_free: a.trace_free,
+            outflow_stress: a.outflow_stress,
             cp: self.r(a.cp),
             cn: self.r(a.cn),
             bf: self.r3(a.bf),

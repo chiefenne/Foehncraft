@@ -107,6 +107,7 @@ pub mod real_gas;
 pub mod replay;
 pub mod residual;
 pub mod restart;
+pub mod rheology;
 pub mod rk;
 pub mod rotor;
 pub mod scalar;

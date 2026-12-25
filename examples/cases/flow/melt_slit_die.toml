@@ -1,0 +1,107 @@
+# A polymer melt pressed from a reservoir through a slit die: the viscosity
+# by shear rate, temperature and pressure, with shear heating (step 41, stage
+# P1, D550).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/melt_slit_die.toml
+#
+# A melt at 230 °C flows from a reservoir 8 mm high into a slit 2 mm high and
+# 24 mm long (a 4:1 contraction, the die of an extruder or the gate of a
+# mould), with 0.2 m/s as the mean speed in the slit. Its viscosity follows
+# the Cross law with the zero-shear viscosity after Williams, Landel and
+# Ferry (`model = "cross_wlf"`): about 1700 Pa s at rest at 230 °C, a few
+# tens of Pa s at the wall of the slit, where the melt shears at about a
+# thousand 1/s. The friction heats the melt in a thin layer at each wall of
+# the slit although the walls are held at 230 °C, and the warmer melt is
+# thinner again; the pressure of some MPa in the reservoir makes it a little
+# thicker (`d3`).
+#
+# The values of the law are round numbers in the range of an amorphous
+# thermoplastic. They are not a grade and come from no database: take the
+# values of your own material from its data sheet or from a fit of measured
+# curves.
+#
+# The slit is cut out of the box mesh by two blocks ([immersed] method =
+# "cut"); the mesh lines lie on their faces.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.040, 0.008, 0.001]
+cells = [200, 64, 1]
+
+[immersed]
+method = "cut"
+[[immersed.body]]
+name = "lower_die"
+shape = "box"
+lower = [0.016, -0.001, -0.001]
+upper = [0.041, 0.003, 0.002]
+[[immersed.body]]
+name = "upper_die"
+shape = "box"
+lower = [0.016, 0.005, -0.001]
+upper = [0.041, 0.009, 0.002]
+
+[fluid]
+material = "melt"
+
+[materials.melt]
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+
+[materials.melt.rheology]
+model = "cross_wlf"
+d1 = 1.0e11              # Pa s
+d2 = 373.15              # K
+d3 = 2.0e-7              # K/Pa
+a1 = 25.0
+a2 = 51.6                # K
+critical_stress = 3.0e4  # Pa
+index = 0.3
+source = "round numbers in the range of an amorphous thermoplastic, not a grade"
+
+[energy]
+initial = 503.15
+viscous_heating = true
+
+[initial]
+velocity = [0.05, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.05, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 503.15
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 503.15
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 503.15
+[boundary.lower_die]
+type = "wall"
+[boundary.lower_die.energy]
+temperature = 503.15
+[boundary.upper_die]
+type = "wall"
+[boundary.upper_die.energy]
+temperature = 503.15
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-6
+max_iterations = 3000
+
+[output]
+wall_csv = false

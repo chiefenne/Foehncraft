@@ -1263,6 +1263,9 @@ pub struct EnergyLink {
     /// The face viscosity of the momentum equations (μ, or μ + μ_t with a
     /// turbulence model).
     pub mu_face: Buf,
+    /// A viscosity law sets the face viscosity (step 41, P1): the μ(T) of
+    /// the material stays out.
+    pub law: bool,
 }
 
 /// The heat-flux mode of one scalar on one periodic pair (D109 (1), (2)).
@@ -7551,7 +7554,7 @@ fn refresh_energy(
     // turbulence model, which adds μ_t to it)
     // (D194: per face the μ(T) of its fluid; a fluid whose viscosity does
     // not follow T keeps its values)
-    if dep && e.mats.iter().any(|m| m.mu.is_some()) {
+    if dep && !link.is_some_and(|l| l.law) && e.mats.iter().any(|m| m.mu.is_some()) {
         let target = turb.map(|tc| tc.mu).or(link.map(|l| l.mu_face));
         if let Some(b) = target {
             let single = e.mats.len() == 1;
