@@ -4617,6 +4617,28 @@ gaps = [
 ]
 
 [[feature]]
+id = "structure.coil"
+area = "Structures"
+title = "Coil springs of beam elements, cylindrical and conical, with coils that land on rigid plates, and their force curve as the spring of a body (L52, relief valve stage RV9)"
+switch = "structure.coilcurve with [[beams]] helix, [spring_curve]"
+decisions = ["D289"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-structure/tests/coils.rs::the_stiffness_is_that_of_the_curved_wire", what = "stiffness of a cylinder and a cone against the exact solution of the curved wire: 0.4 % on 48 beams per turn, second order down to 0.024 % on 192" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/coils.rs::the_coils_of_a_cone_land_one_after_another", what = "a nesting cone against the closed law of a conical spring: within 3 % from the free length to 85 % of it, 11 times stiffer at the end; no node inside a plate" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/coils.rs::a_cylinder_ends_where_its_coils_touch", what = "a cylinder closes at 85 to 100 % of the pitch less the wire" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/coils.rs::the_surge_has_its_frequency", what = "the first axial mode of a coil with both ends held against the text book surge: within 3 %" },
+  { kind = "consistency", test = "crates/foehncraft-structure/tests/coils.rs::the_table_makes_the_spring_of_a_body", what = "the written table read back as the spring of a body: the same force within 1e-5" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-structure/tests/coils.rs::coils_say_what_is_wrong", what = "STR001 for a coil without turns, a negative diameter, a curve without its beam line and other wrong keys" },
+]
+gaps = [
+  "small rotations: the equilibrium is that of the undeformed coil; steep pitches and large twists need the corotational formulation of MS9",
+  "no contact between coils: the curve ends where two would touch",
+  "a static curve: no surge of the coils in the moving valve, no friction on the plates, no yielding, no stress output",
+  "no comparison with a measured spring",
+]
+
+[[feature]]
 id = "structure.body"
 area = "Structures"
 title = "Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)"
@@ -4645,7 +4667,7 @@ gaps = [
   "explicit Runge-Kutta in sub-steps with event location instead of the generalised-alpha of D288; no added-mass stabiliser (needed with liquids, RV2 and later)",
   "the spring mass is a constant effective share (Rayleigh's 1/3, a cone from its coil law); no surge modes of the coils, no spring mass on hinged bodies, in series stacks or on springs with a gap",
   "no linear state-space block, no FMI or WebAssembly user models (D288 MS2b, MS2c)",
-  "the conical spring is the continuous-coil model (coils close one after another along a linear radius); no Wahl stress correction, no pitch-angle term, no coil inertia (surge)",
+  "the conical spring is the continuous-coil model (coils close one after another along a linear radius); no Wahl stress correction, no pitch-angle term, no coil inertia (surge); structure.coilcurve computes the static curve from the wire (structure.coil)",
   "a series stack holds only elastic elements and takes the smallest member preload as its preload",
   "the ledger is a work account of the body alone; it joins the flow's mechanical-energy account (D119) with RV2",
 ]

@@ -14,6 +14,7 @@
 
 mod beams;
 mod bodies;
+mod coils;
 mod contact;
 mod dynamics;
 mod growing;
