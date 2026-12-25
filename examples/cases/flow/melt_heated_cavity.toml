@@ -1,0 +1,104 @@
+# A melt heated in a closed cavity: the pressure it builds (step 41, stage
+# P3, D556).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/melt_heated_cavity.toml
+#
+# A closed box 5 mm by 1 mm full of melt at 500 K; the walls go to 600 K.
+# The melt cannot expand, so its pressure rises by
+#
+#   Δp = β ΔT / κ = 1e-5 · 100 / 1e-9 = 10 bar
+#
+# once it is warm through (8 s). The run gives 9.998 bar (the middle is
+# still 0.05 K short of the walls), and the mass in the box stays the
+# same to eight digits. The other way round this is what a cooling part
+# does in a mould after the gate has frozen.
+
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.005, 0.001, 0.001]
+cells = [20, 8, 1]
+
+[fluid]
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0
+index = 1.0
+source = "round numbers, no grade"
+
+[vof.phase.pvt]                # v = v_ref exp(β (T - T_ref) - κ (p - p_ref))
+compressibility = 1.0e-9       # 1/Pa
+expansion = 1.0e-5             # 1/K
+reference_temperature = 500.0  # K
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+
+[energy]
+initial = 500.0
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = 600.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 600.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 600.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 600.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 0.01
+steps = 800
+
+[output]
+fields_every = 800
+derived = ["packing"]
+
+[[output.probes]]
+name = "centre"
+point = [0.002625, 0.0005625, 0.0005]
+
+[verification]
+require_convergence = false

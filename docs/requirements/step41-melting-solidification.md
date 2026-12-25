@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, L24, D540 to D551)
+# Step 41: melting and solidification (L35, L24, D540 to D551, D556)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -130,6 +130,22 @@ the user's: the material database has no polymer grades yet.
   time, its angle that of the directions from which the two fronts came;
   an air trap is a cell that fills after all its neighbours
   (`derived = ["filling"]`). The gas stays incompressible in this stage.
+- **D556** Packing and holding are the same run with a melt that can be
+  compressed (`[vof.phase.pvt]`: the two-domain Tait equation, or a
+  constant compressibility and expansion; stage P3). A cell of melt loses
+  the share 1 − v(T, p)/v_old of its volume per step; the rate and its
+  slope enter the pressure rows as the open vents do, and the volume
+  fraction takes the same sink. The melt carries no tension: below the
+  reference pressure of its law the gas takes the room it gives up
+  (voids). The pressure correction of such a phase uses D = A⁻¹V, the
+  answer of the momentum rows to a unit pressure gradient, as mobility
+  (summed over a gap the conductance H³/(12 η) of a melt that sticks to
+  the walls) in place of the row-sum form Δt/ρ, from three cells behind
+  the front on. The convective part of the density change is left out.
+  The pressure coefficient of the viscosity stays the constant of P1
+  (the shear-dependent form of a commercial code is under patent and is
+  not used). Fields `melt_density`, `volumetric_shrinkage`
+  (`derived = ["packing"]`), column `pvt_mass`.
 
 ## Limits of C1, C2 and C4
 

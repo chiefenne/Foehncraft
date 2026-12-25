@@ -1,0 +1,146 @@
+# Packing and holding: a melt that is pressed into the full cavity while it
+# cools (step 41, stage P3, D556).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_packing_slit.toml
+#
+# The cold slit of the short shot, 2 mm high: 40 mm long, walls at 50 °C,
+# a Cross-WLF melt of 230 °C. The gate fills at 80 bar (0.03 s), switches
+# to a holding pressure of 400 bar at 0.3 s and lets go at 3 s. The melt
+# has a `pvt` table (the two-domain Tait law), so it is compressible and
+# shrinks as it cools: the holding pressure presses more melt in, 5.8 %
+# of the part's mass after the fill, and the pressure at the end of the
+# cavity falls behind that at the gate as the melt between them thickens
+# (320 bar of 398 at 3 s). When the gate lets go, melt runs back out
+# (the gate has not frozen), the pressure in the cavity falls to that of
+# the air within a second, and from there the melt comes off the wall:
+# voids, 0.24 % of the volume by 4 s.
+#
+# `[output] derived = ["packing"]` writes `melt_density` and
+# `volumetric_shrinkage` (how much a cell still shrinks on its way to the
+# ambient state); the column `pvt_mass` of vof.csv is the part's weight.
+# The numbers of the laws are round and no grade; "frozen" is the cap
+# `max` of the viscosity (stage P4 brings a no-flow temperature).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.040, 0.002, 0.001]
+cells = [80, 8, 1]
+
+[fluid]                        # the air that the slit holds
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+
+[vof.phase.rheology]
+model = "cross_wlf"
+d1 = 1.0e11                    # Pa s
+d2 = 373.15                    # K
+d3 = 0.0                       # K/Pa
+a1 = 25.0
+a2 = 51.6                      # K
+critical_stress = 3.0e4        # Pa
+index = 0.3
+max = 1.0e7                    # Pa s: the frozen layer
+source = "round numbers in the range of an amorphous thermoplastic, not a grade"
+
+[vof.phase.pvt]                # two-domain Tait law, volumes in m³/kg
+model = "tait"
+b1m = 1.0e-3
+b2m = 6.0e-7
+b3m = 1.5e8
+b4m = 4.0e-3
+b1s = 1.0e-3
+b2s = 2.0e-7
+b3s = 2.5e8
+b4s = 3.0e-3
+b5 = 373.15                    # K: the glass transition at no pressure
+b6 = 3.0e-7                    # K/Pa
+source = "round numbers in the range of an amorphous thermoplastic, not a grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]                 # melt in the first 6 mm
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.006, 1.0, 1.0]
+
+[vof.venting]
+open = true
+everywhere = true
+
+[vof.inflow]
+xmin = 1.0
+
+[energy]
+initial = 503.15
+
+[boundary.xmin]
+type = "static-pressure-inlet"
+pressure = "101325 + 8.0e6*min(t/0.02, 1) + 3.2e7*min(max((t - 0.3)/0.05, 0), 1) - 4.0e7*min(max((t - 3.0)/0.05, 0), 1)"
+[boundary.xmin.energy]
+temperature = 503.15
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 323.15
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 323.15
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 323.15
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 500
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-4
+end_time = 4.0
+adaptive = true
+max_cfl = 0.5
+max_time_step = 2.0e-3
+
+[output]
+fields_every = 100000          # the fields at the end
+derived = ["filling", "packing"]
+
+[verification]
+require_convergence = false
+
+[[output.probes]]
+name = "gate"
+point = [0.002, 0.001, 0.0005]
+[[output.probes]]
+name = "middle"
+point = [0.020, 0.001, 0.0005]
+[[output.probes]]
+name = "end"
+point = [0.038, 0.001, 0.0005]

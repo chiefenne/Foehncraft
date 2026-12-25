@@ -2662,6 +2662,54 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   the walls, 1/(ρ/Δt + η/d²): the melt at rest has the cap of its law as
   viscosity, and the first step failed. Packing (stage P3) needs a
   pressure equation that knows the friction.
+- **The mobility of a melt between walls is the answer of its momentum
+  rows, not their row sum.** What cured the slow levelling: D = A⁻¹V,
+  one more solve of the momentum matrix with the cell volumes on the
+  right, per outer iteration. Summed over a gap it is H³/(12 η), the
+  conductance of the lubrication theory, and a pressure then spreads
+  through a compressible melt as the exact diffusion law says (1.5 % on
+  8 cells across; 17 % with Δt/ρ). Two things it needs. It must not
+  reach the front: used in every cell it put the gate pressure of a
+  filling 7 % low and a cold slit diverged; with one layer of melt
+  around a cell 5 % low; with three layers the fillings give the numbers
+  they gave. And it is on only for a phase with a `pvt` table, so that
+  nothing else moves.
+- **A sink of the melt belongs in the advance of the volume fraction
+  too.** The volume a compressible melt gives up is taken out of the
+  pressure rows; left out of the advance of α, the fraction of full
+  cells drifted above one in a heated box and the clipping ate mass.
+  With the same rate in both, α stays one to 1e-11 and the mass of a
+  closed box to 3e-9.
+- **A melt carries no tension, and the rule for it took three tries.** A
+  part that cools after the pressure is gone would fall to −50 bar and
+  lower in a closed cavity (the law goes on linearly below its reference
+  pressure). Now the gas phase takes the room there. (1) A rate by the
+  distance below the reference pressure alone, stiff and in the pressure
+  rows with its slope, kept a cooled box exact but turned a dip of the
+  pressure at the gate of a hot part let go quickly into gas at once: 2 %
+  of the melt was blown out. (2) Bounded by the room that the cooling
+  melt of the cell gives up, with no slope where the bound holds, the
+  rule switched on and off between outer iterations and the cooled box
+  diverged; bounded by exactly that room, a pressure that had fallen
+  below never came back (0.3 bar below the air). (3) What stands: a band
+  of 1000 Pa around the reference pressure, no gas above it, twice the
+  shrink rate of the cell below it, exactly the shrink rate in its
+  middle, and the slope in the pressure rows all through. The cooled box
+  stays within a hundredth of a pascal of the air and leaves the exact
+  void. Book the gas in the volume account as the pressure rows took it:
+  a bound applied afterwards put the account of a run 1.4e-5 off.
+- **The thermal shrinkage must not be lost between two pressure
+  solves.** The temperature moves after the pressure solve of a step.
+  Taking the old volume from the new temperature dropped the thermal
+  part of the change; the volume is now measured from the temperature
+  and pressure that the last pressure solve saw, so the shrinkage arrives
+  one step late and whole.
+- **The Tait law jumps at its transition under pressure.** With b6 > 0
+  the melt branch and the solid branch do not meet at T_t(p) for p > 0.
+  A row of cells that passes it together changes its volume at once: the
+  weight of a held part dips by 0.03 % and the pressure inside lies above
+  the gate for a moment. It is the law, not the solver; a check that asks
+  for a weight that never falls fails on it.
 - **The largest difference between the front directions of neighbours is
   not a weld line.** It marked the bent front along every wall. A weld
   cell is a cell that fills after two neighbours on opposite sides (a

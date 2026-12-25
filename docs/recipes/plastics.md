@@ -7,6 +7,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 519 | [Give a melt its viscosity law](#melt-viscosity) |
 | 544 | [Fill a mould with a melt](#mould-filling) |
 | 547 | [Fill at a given pressure; find weld lines, air traps and short shots](#weld-lines-short-shots) |
+| 555 | [Pack and hold: give the melt its pvT law](#packing-holding) |
 
 ---
 
@@ -304,3 +305,113 @@ is the next stage.
 Cases: `mould_filling_two_gates.toml`, `mould_filling_short_shot.toml`,
 `mould_filling_pin.toml`; check `python3 tools/check/mould_filling.py`;
 [gallery 547](../gallery/plastics.md#weld-lines-short-shots).
+
+---
+
+<a id="packing-holding"></a>
+## 555. Pack and hold: give the melt its pvT law
+
+**The table.** A melt that is to be packed needs a volume that follows
+the pressure and the temperature. Give the melt phase of a filling a
+`pvt` table beside its `rheology` table:
+
+```toml
+[[vof.phase]]
+name = "melt"
+density = 1000.0               # its inertia and heat capacity
+specific_heat = 2000.0
+conductivity = 0.2
+
+[vof.phase.rheology]
+model = "cross_wlf"
+# ...
+
+[vof.phase.pvt]
+model = "tait"                 # volumes in m³/kg, pressures in Pa, kelvin
+b1m = 1.0e-3
+b2m = 6.0e-7
+b3m = 1.5e8
+b4m = 4.0e-3
+b1s = 1.0e-3
+b2s = 2.0e-7
+b3s = 2.5e8
+b4s = 3.0e-3
+b5 = 373.15
+b6 = 3.0e-7
+source = "where the numbers come from"
+```
+
+| `model` | Specific volume | Keys |
+|---|---|---|
+| `tait` | v₀(T) (1 − 0.0894 ln(1 + p/B(T))) + v_t; above T_t = b5 + b6 p: v₀ = b1m + b2m (T − b5), B = b3m exp(−b4m (T − b5)); below: the same with b1s to b4s and v_t = b7 exp(b8 (T − b5) − b9 p) | `b1m` to `b4m`, `b1s` to `b4s`, `b5`; `b6`, `b7`, `b8`, `b9` (0) |
+| `constant` (default) | v_ref exp(β (T − T_ref) − κ (p − p_ref)), v_ref = 1/`density` | `compressibility`; `expansion` (0) with `reference_temperature` |
+
+These are the thirteen numbers of a data sheet's "two-domain Tait"
+table; mind its units (data sheets often give cm³/g and MPa). p counts
+from `reference_pressure` (default 101 325 Pa). A table in both phases, a
+melt without a `rheology` table, or a volume that follows the temperature
+in a case without `[energy]` is refused (`PVT002`); a law with a missing
+or negative number, or a melt denser than its solid at the transition,
+`PVT001`.
+
+**The gate.** The filling, the switch to the holding pressure and the
+release are one expression of the time at the gate; every step gets a
+ramp of some hundredths of a second:
+
+```toml
+[boundary.gate]
+type = "static-pressure-inlet"
+# fill at 80 bar, hold 400 bar from 0.3 s, let go at 3 s
+pressure = "101325 + 8.0e6*min(t/0.02, 1) + 3.2e7*min(max((t - 0.3)/0.05, 0), 1) - 4.0e7*min(max((t - 3.0)/0.05, 0), 1)"
+```
+
+**The time step.** A filling takes steps of a tenth of a millisecond, a
+hold lasts seconds. Let the step grow once the melt stands:
+
+```toml
+[time]
+scheme = "bdf1"
+time_step = 2.0e-4
+end_time = 4.0
+adaptive = true
+max_cfl = 0.5
+max_time_step = 2.0e-3
+```
+
+Keep `outer_iterations = 3` and the vents of the filling
+(`[vof.venting] open = true`, `everywhere = true`).
+
+**What to read.**
+
+- Probes at the gate, in the middle and at the end of the flow path give
+  the cavity pressure curves (`probes.csv`, `<name>_p`). The pressure at
+  the end falls behind the gate as the part freezes; where it falls to
+  that of the air while the gate still holds, the holding no longer
+  reaches that place.
+- `pvt_mass` in `vof.csv` is the weight of the part (kg). Hold for longer
+  and longer: the weight after the release stops rising once the gate is
+  frozen. A gate that is a boundary of the mesh never freezes; put the
+  runner and the gate into the mesh to see it.
+- `[output] derived = ["packing"]` writes `melt_density` (kg/m³) and
+  `volumetric_shrinkage`, the share of its volume a cell still loses on
+  the way to `ambient_temperature` (default 293.15 K) at the reference
+  pressure. Even shrinkage warps less; the hot core and the region at the
+  gate shrink most.
+- `volume` in `vof.csv` falls below the volume of the cavity once the
+  pressure is gone and the part still cools: the difference is voids (in
+  a real part, sink marks where the skin gives way).
+
+**Check the law first.** `melt_heated_cavity.toml` with your table in
+place of the constant law shows what pressure your melt builds per
+kelvin; `melt_pressure_diffusion.toml` how fast a pressure travels
+through it.
+
+**Limits.** See [gallery 555](../gallery/plastics.md#packing-holding):
+no gate freeze without a runner in the mesh, frozen means the cap of the
+viscosity, voids have no shape, no stress in the frozen layer, host
+terms (no GPU run yet), one rank.
+
+Cases: `mould_packing_slit.toml`, `melt_pressure_diffusion.toml`,
+`melt_heated_cavity.toml`; check
+`python3 tools/check/mould_packing.py`;
+[gallery 555](../gallery/plastics.md#packing-holding).

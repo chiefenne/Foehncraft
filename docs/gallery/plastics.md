@@ -7,6 +7,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 519 | [A melt through a slit die, and power-law fluids on their exact profiles](#melt-viscosity) | P1 | `[materials.<name>.rheology]`, fields `viscosity`, `shear_rate` |
 | 544 | [A melt fills a mould: the frozen layer, two fronts that meet, and the exact pressure](#mould-filling) | P2 | `[[vof.phase]] rheology`, `[vof.venting]`, field `fill_time` |
 | 547 | [Weld lines, trapped air and short shots: a mould filled at a given pressure](#weld-lines-short-shots) | P2 | `[vof.venting] open`, `derived = ["filling"]`: fields `weld_angle`, `air_trap` |
+| 555 | [Packing and holding: a melt that can be compressed](#packing-holding) | P3 | `[vof.phase.pvt]` (Tait law), `derived = ["packing"]`: fields `melt_density`, `volumetric_shrinkage` |
 
 ---
 
@@ -292,8 +293,8 @@ build up pressure and heat, it stops the melt at once (use
 over some steps: a pressure that stands at the gate from the first step
 diverges in it. Once a cavity is full the pressure behind the gates
 levels out only over many time steps (0.2 s after the fronts met the
-middle of the slit still lies 0.4 bar of 5 below the gates); the packing
-stage needs better. The fields of the
+middle of the slit still lies 0.4 bar of 5 below the gates); a melt with
+a `pvt` table settles at once ([555](#packing-holding)). The fields of the
 weld line come from the fill time alone: the temperature of the two
 fronts where they met, which decides the strength of a weld, is not
 stored yet. The vent terms are assembled on the host; not run on a GPU
@@ -303,3 +304,126 @@ Cases: `mould_filling_two_gates.toml`, `mould_filling_short_shot.toml`,
 `mould_filling_pin.toml`; one check command
 `python3 tools/check/mould_filling.py`;
 [recipe 547](../recipes/plastics.md#weld-lines-short-shots).
+
+---
+
+<a id="packing-holding"></a>
+## 555. Packing and holding: a melt that can be compressed
+
+A cavity that is full is not a finished part. The melt shrinks by a tenth
+of its volume on the way to room temperature, so the machine keeps
+pressing: the holding pressure pushes more melt in while the part cools,
+until the gate freezes. For that the melt needs what the filling could do
+without, a volume that follows the pressure and the temperature. A phase
+with a `pvt` table has it: the two-domain Tait law of the data sheets, or
+a constant compressibility and expansion for the exact checks.
+`[output] derived = ["packing"]` writes the density of the melt and the
+shrinkage that is still to come; the column `pvt_mass` of `vof.csv` is the
+weight of the part.
+
+<img src="../figures/gallery/mould_packing_cycle.png" alt="Above: the pressure at three places in the cavity over four seconds. All three rise to 80 bar at once, step to 400 bar at 0.3 s and stay close together at first; then the curve of the middle and still more that of the end bend down, to 350 and 320 bar at 3 s, while the gate stays at 400 bar. At 3 s the gate falls to zero at once, the middle and the end follow within 0.7 s. Middle: the weight of the part jumps to 75 mg in the filling, rises slowly to 80 mg during the hold and drops by 1 mg when the gate lets go. Below: the slit coloured by the shrinkage still to come, dark at the walls with under 1 %, green in the middle with 3 to 4 %, yellow at the gate with 6 %" width="800" height="600">
+
+**One cycle.** `mould_packing_slit.toml`: a slit 40 mm long and 2 mm high
+with walls at 50 °C, the Cross-WLF melt of [544](#mould-filling) at 230 °C
+with a Tait law of round numbers. The gate fills at 80 bar, holds 400 bar
+from 0.3 s and lets go at 3 s; the run takes 44 s on one thread.
+
+| Time | Gate | Middle | End | Melt in the middle | Weight |
+|---|---|---|---|---|---|
+| 0.25 s, full since 0.06 s | 80 bar | 76 bar | 75 bar | 230 °C | 75.85 mg |
+| 0.5 s | 400 bar | 396 bar | 394 bar | 228 °C | 78.25 mg |
+| 1 s | 399 bar | 394 bar | 391 bar | 219 °C | 78.81 mg |
+| 2 s | 399 bar | 380 bar | 370 bar | 189 °C | 79.67 mg |
+| 3 s, the gate lets go | 398 bar | 350 bar | 320 bar | 160 °C | 80.26 mg |
+| 3.2 s | 4 bar | 70 bar | 125 bar | 154 °C | 79.25 mg |
+| 4 s | 1 bar | 0 | 0 | 136 °C | 79.25 mg |
+
+The step to 400 bar reaches the end of the cavity at once: the melt is
+still thin, and compressing it takes 3 % more of it. Then the frozen
+layers grow, the melt between them thickens, and the pressure that
+arrives at the end falls behind, by 80 bar after 2.7 s of holding. This
+is the curve a pressure sensor in a cavity draws. When the gate lets go,
+the melt that the pressure had stored runs back out (the gate of this
+case is as wide as the part and has not frozen), the pressure in the
+cavity is gone within 0.8 s, and from there the cooling melt comes off
+the wall: voids, 0.24 % of the volume one second after the release.
+
+<img src="../figures/gallery/mould_packing_weight.png" alt="The weight of the part over the time for holding pressures of 200, 400 and 600 bar: three curves that jump to 77, 78 and 79 mg at 0.3 s, rise in parallel to 79.4, 80.3 and 80.9 mg at 3 s and then fall within a tenth of a second to nearly the same weight, 79.1 to 79.2 mg" width="800" height="297">
+
+**Weight against holding pressure.** The same case at three holding
+pressures:
+
+| Holding pressure | Weight gained in the hold | Weight at 3 s | After the gate let go | Voids at 4 s |
+|---|---|---|---|---|
+| 200 bar | 4.7 % | 79.43 mg | 79.13 mg | 0.37 % |
+| 400 bar (the case) | 5.8 % | 80.26 mg | 79.25 mg | 0.24 % |
+| 600 bar | 6.7 % | 80.92 mg | 79.28 mg | 0.22 % |
+
+More pressure, more weight, as long as it is held. Let go before the
+gate has frozen, the three parts end within 0.2 % of each other: what the
+pressure had pressed in comes back out. A moulder finds the gate freeze
+time just so, by weighing parts held for longer and longer; here the run
+says it for a gate that is too wide to freeze in 3 s.
+
+<img src="../figures/gallery/melt_pressure_diffusion.png" alt="Left: the pressure over the time at 10, 20 and 40 mm from the gate; the gate rises to 5 bar within 0.02 s, the three places follow late, the farthest starting after 0.03 s and reaching 4.1 bar at 0.2 s; circles of the run lie on the lines of the exact law. Right: the pressure along the slit at 0.1 s and 0.2 s, falling from 5 bar at the gate to 2.5 and 4.1 bar at the closed end, circles on lines, the circles a little above the lines towards the end" width="800" height="319">
+
+**The exact checks.** A melt between two walls can only creep, so a
+pressure does not arrive at once in a compressible melt, it spreads like
+heat: ∂p/∂t = D ∂²p/∂x² with D = H²/(12 η κ) for a Newtonian melt in a
+slit. `melt_pressure_diffusion.toml` (5000 Pa s, a compressibility ten
+times that of a real melt, so that the spreading takes many steps) follows
+the exact curve within 1.5 % of the gate pressure on 8 cells across, and
+within 0.4 % on 16. `melt_heated_cavity.toml` heats a melt in a closed
+box by 100 K: the pressure rises by 9.998 bar, β ΔT/κ gives the same to
+four digits, and the mass in the box stays the same to eight. The same box
+cooled by 100 K stays at the pressure of the air to a hundredth of a
+pascal and leaves a void of 0.0999 % of its volume, 1 − exp(−β ΔT).
+
+**How it is solved.** Two things are new in the pressure equation of a
+phase with a `pvt` table, and only there (the fillings of 544 and 547 give
+the numbers they gave).
+
+*The volume.* A cell of melt loses the share 1 − v(T, p)/v_old of its
+volume in a step. That rate enters the pressure rows together with its
+slope, the compressibility over the time step, the same way the open
+vents of [547](#weld-lines-short-shots) do, and the volume fraction is
+moved with the same sink. Where the pressure would fall below the
+reference pressure of the law (the air), the melt gives up volume
+instead of taking tension: the gas phase takes the room, at most twice
+as fast as the cooling melt of the cell gives it up.
+
+*The mobility.* The pressure correction of a time step moves a cell by
+Δt/ρ per pressure gradient. That is right for water and wrong by four
+orders of magnitude for a melt between two walls, which moves by
+H²/(12 η): the corrected speeds were a plug sliding along the wall, and
+the pressure of a full cavity took hundreds of steps to settle (the limit
+named in 547). For a phase with a `pvt` table the mobility is now the
+answer of the momentum rows themselves to a unit pressure gradient, one
+more solve with the momentum matrix per outer iteration; summed over a
+gap it is the conductance H³/(12 η) of the lubrication theory. It is
+used three cells and more behind the front; at the front the old one
+stays, which keeps the fillings as they were.
+
+The viscosity keeps the pressure coefficient of stage P1 as a constant.
+
+**Limits.** The gate is a boundary, not a channel that freezes: gate
+freeze needs a runner in the mesh, and "frozen" is still the cap of the
+viscosity (a no-flow temperature and the heat of crystallisation come
+with stage P4). The convective part of the density change (u·∇v) is left
+out, 0.2 % of the mass gain in the exact check. After the release the
+melt stays at the pressure of the air within 0.04 bar at the probes and
+0.13 bar in the frozen cells at the walls (50 bar below without the void
+rule). A void has the pressure of the air and no surface of its own: it appears as a volume fraction
+just below one where the melt is hottest, not as a bubble. A row of
+cells that passes the transition of the Tait law under pressure changes
+its volume at once; the weight curve shows it as dips of 0.03 %. The
+frozen layer does not carry stress and the mould does not give way: the
+part's stress and its shrinkage after ejection are stage R2. The new
+terms are assembled on the host; not run on a GPU yet, one rank. The Tait
+numbers are round ones, not a grade, and there is no measured cavity
+pressure curve to hold the cycle against yet.
+
+Cases: `mould_packing_slit.toml`, `melt_pressure_diffusion.toml`,
+`melt_heated_cavity.toml`; one check command
+`python3 tools/check/mould_packing.py`;
+[recipe 555](../recipes/plastics.md#packing-holding).

@@ -1038,9 +1038,29 @@
     "no measured case: no short-shot or weld-line experiment with free material data found yet",
     "the gas is incompressible: a pocket without a vent stops the melt at once and builds up no pressure or heat",
     "a gate pressure that stands from the first step diverges in it: it has to rise over some steps",
-    "a full cavity levels its pressure out only over some hundred time steps (the corrector knows the inertia of the melt, not its friction at the walls): not fit for packing pressures",
+    "without a pvt table a full cavity levels its pressure out only over some hundred time steps (the corrector knows the inertia of the melt, not its friction at the walls); with one it settles at once (flow.mould_packing)",
     "the weld fields come from the fill time alone: no temperature of the fronts where they met",
     "the vent terms of the pressure rows are assembled on the host; not run on a GPU yet; one rank"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.mould_packing",
+   "title": "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured case: no cavity pressure curve with free material data found yet; the Tait numbers of the cases are round ones, not a grade",
+    "the gate is a boundary and never freezes: gate freeze needs the runner in the mesh; frozen is the cap of the viscosity (no no-flow temperature before stage P4)",
+    "the convective part of the density change (u grad v) is left out: 0.2 % of the mass gain in the diffusion check",
+    "a void has the pressure of the air and no shape of its own (a volume fraction just below one where the melt is hottest)",
+    "a row of cells that passes the transition of the Tait law under pressure changes its volume at once: dips of 0.03 % in the weight",
+    "the frozen layer carries no stress and the mould does not give way (stage R2)",
+    "the pvT law, the mobility and the sink are evaluated on the host; not run on a GPU yet; one rank",
+    "the pressure diffusion is 1.5 % off on 8 cells across; only the Newtonian law has an exact answer here"
    ],
    "range": {}
   },

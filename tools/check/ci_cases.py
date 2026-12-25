@@ -247,6 +247,8 @@ FLOW = {
         "mould_filling_slit", "mould_filling_cold_slit", "mould_filling_pin",
         # weld lines and short shots (step 41, P2 part two)
         "mould_filling_two_gates", "mould_filling_short_shot",
+        # packing and holding (step 41, P3)
+        "mould_packing_slit", "melt_pressure_diffusion", "melt_heated_cavity",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",

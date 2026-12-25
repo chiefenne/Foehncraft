@@ -2338,17 +2338,22 @@ impl Vof {
                 let ratio = q.law.volume(t, pa) / q.v_old[c];
                 q.rate[c] = a * (1.0 - ratio) / q.dt;
                 q.slope[c] = a * q.law.compressibility(t, pa) * ratio / q.dt;
-                // a melt carries no tension: below the reference pressure
-                // of its law the shrinking melt comes off the wall, and gas
-                // takes the room (a void), as fast as the pressure lies
-                // below
-                let under = q.floor - p[c];
-                q.give[c] = if under > 0.0 {
-                    a / (VOID_SCALE * VOID_STEPS * q.dt)
+                // a melt carries no tension: around the reference
+                // pressure of its law the shrinking melt comes off the
+                // wall, and gas takes the room (a void): nothing above
+                // the band of [`VOID_BAND`], [`VOID_SHARE`] times the
+                // rate at which the melt of the cell gives its room up
+                // below it, and exactly that rate in its middle, the
+                // reference pressure. A dip of the pressure in a fast
+                // release then cannot blow the melt out, and a pressure
+                // that fell below comes back.
+                let most = VOID_SHARE * q.rate[c].max(0.0);
+                let depth = (q.floor - p[c]) / VOID_BAND + 0.5;
+                (q.inflow[c], q.give[c]) = if depth > 0.0 {
+                    (most * depth.min(1.0), most / VOID_BAND)
                 } else {
-                    0.0
+                    (0.0, 0.0)
                 };
-                q.inflow[c] = q.give[c] * under;
                 out.push((
                     c,
                     (q.rate[c] - q.inflow[c]) * self.volume[c],
@@ -2372,6 +2377,8 @@ impl Vof {
                 *r += s * pc;
                 *p += pc;
             }
+            // (as the pressure rows took it, with no bound: the volume
+            // account of the run books what the solve did)
             for ((i, g), pc) in q.inflow.iter_mut().zip(&q.give).zip(pc) {
                 *i -= g * pc;
             }
@@ -2578,7 +2585,7 @@ impl Vof {
     /// `val` holds the momentum rows with the diagonal `diag` of the
     /// components (the smallest of the three counts: the flow along a
     /// plane of symmetry). Only cells of the melt with
-    /// [`FRONT_MARGIN`] cells of melt around them take it; nearer to the
+    /// `FRONT_MARGIN` cells of melt around them take it; nearer to the
     /// front the row sum stays. Returns the iterations of the solve.
     pub fn wall_mobility(
         &mut self,
@@ -2720,12 +2727,13 @@ struct Squeeze {
     give: Vec<f64>,
 }
 
-/// A void opens at the rate that fills the cell within [`VOID_STEPS`] time
-/// steps per [`VOID_SCALE`] pascal below the floor: the pressure of a melt
-/// that shrinks with nothing to feed it stays within a few hundred pascal
-/// of the floor.
-const VOID_SCALE: f64 = 1000.0;
-const VOID_STEPS: f64 = 4.0;
+/// The band of pressures (Pa) around the reference pressure of the law
+/// over which a void opens: the pressure of a melt that shrinks with
+/// nothing to feed it stays within half of it.
+const VOID_BAND: f64 = 1000.0;
+/// The most gas a void takes per volume the melt of its cell gives up, at
+/// the lower end of the band.
+const VOID_SHARE: f64 = 2.0;
 
 /// The cells that share a face, per cell in the order of the faces (on ranks
 /// the halo cells too).

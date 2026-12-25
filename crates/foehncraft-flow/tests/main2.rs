@@ -24,6 +24,7 @@ mod mass_flow_inlet;
 mod melting;
 mod monitors;
 mod mrf;
+mod packing;
 mod periodic;
 mod porous;
 mod porous_pm3;
