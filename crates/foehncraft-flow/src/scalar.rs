@@ -1484,6 +1484,10 @@ pub struct Scalars {
     /// The species of a mixture (stage SF1): their fields among the
     /// scalars and the mixture of the last refresh.
     species: Option<Box<crate::species::Link>>,
+    /// The phase change of a fog in a reacting flow (C11):
+    /// [`Self::set_phase_reaction`].
+    #[allow(clippy::type_complexity)]
+    phase_reaction: Option<(Vec<Vec<f64>>, Vec<f64>)>,
     /// The source buffer of a species with the explicit part of the
     /// mixture-averaged diffusion (stage H0) added.
     extra_su: Option<Buf>,
@@ -2005,6 +2009,7 @@ impl Scalars {
             vert_side,
             eps_cell,
             species: None,
+            phase_reaction: None,
             extra_su: None,
             les_wall: crate::les::WallHeat::default(),
             spray_species: None,
@@ -5128,6 +5133,13 @@ impl Scalars {
         heat: Vec<f64>,
     ) -> Result<()> {
         let nc = self.nc;
+        let (mut species, mut heat) = (species, heat);
+        if let Some((ys, q)) = &self.phase_reaction {
+            for (r, s) in species.iter_mut().zip(ys) {
+                r.iter_mut().zip(s).for_each(|(r, s)| *r += s);
+            }
+            heat.iter_mut().zip(q).for_each(|(h, q)| *h += q);
+        }
         let idx: Vec<usize> = self
             .species
             .as_deref()
@@ -5182,6 +5194,14 @@ impl Scalars {
             e.reaction_linear = None;
         }
         Ok(())
+    }
+
+    /// The phase change of a fog in a reacting flow (fog track C11): the
+    /// sources dY/dt per transported species and cell (1/s) and the heat
+    /// (W/m³) that every later call of [`Self::set_reaction_with`] adds to
+    /// those of the reactions, until the next call.
+    pub(crate) fn set_phase_reaction(&mut self, species: Vec<Vec<f64>>, heat: Vec<f64>) {
+        self.phase_reaction = Some((species, heat));
     }
 
     /// Sets the mass fractions of the transported species per cell (in

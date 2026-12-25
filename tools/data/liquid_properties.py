@@ -12,7 +12,8 @@ t = 1 - T/Tc and Tr = T/Tc:
     specific heat    c_l = a + b/t + c t + d t^2
     latent heat      L = t^0.38 (a + b t + c t^2 + d t^3)                 (Watson)
     surface tension  sigma = t^e (a + b t + c t^2 + d t^3), e = 1.26 (1.06 for
-                     parahydrogen, whose surface tension falls nearly linearly)
+                     parahydrogen, whose surface tension falls nearly linearly,
+                     1.2 for methanol and ammonia)
     viscosity        ln mu = sum a_k Tr^e_k, e = 0, -1, -2, -3, -4, 1
 
 Density, latent heat and surface tension are fitted up to Tr = 0.98, the
@@ -39,17 +40,20 @@ FLUIDS = {
     # the cryogens of cavitation (step 36, CV2b): Hord's ogives
     "nitrogen": ("C7727379", 0.0280134, 63.151, 126.15, 0.5),
     "parahydrogen": ("B5000001", 0.00201588, 13.8033, 32.93, 0.1),
+    # vapours of the fog (fog track C11)
+    "methanol": ("C67561", 0.03204216, 175.61, 512.6, 1),
+    "ammonia": ("C7664417", 0.01703052, 195.5, 405.4, 1),
 }
 
 # the exponent e of the surface tension, 1.26 unless named here
-SIGMA_EXP = {"parahydrogen": 1.06}
+SIGMA_EXP = {"parahydrogen": 1.06, "methanol": 1.2, "ammonia": 1.2}
 
 DENSITY_EXP = [0.35, 2 / 3, 1.0, 4 / 3, 5 / 3, 16 / 3]
 VISCOSITY_EXP = [0.0, -1.0, -2.0, -3.0, -4.0, 1.0]
 R = 8.314462618
 
 URL = (
-    "https://webbook.nist.gov/cgi/fluid.cgi?Action=Data&Wide=on&ID={id}&Type=SatT"
+    "https://webbook.nist.gov/cgi/fluid.cgi?Action=Data&Wide=on&ID={id}&Type=SatP"
     "&Digits=6&THigh={hi}&TLow={lo}&TInc={inc}&RefState=DEF&TUnit=K&PUnit=MPa"
     "&DUnit=kg%2Fm3&HUnit=kJ%2Fkg&WUnit=m%2Fs&VisUnit=Pa*s&STUnit=N%2Fm"
 )

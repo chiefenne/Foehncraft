@@ -14,14 +14,16 @@
 //! - specific heat: c_l = a + b/t + c t + d t²;
 //! - latent heat (Watson form): L = t^0.38 (a + b t + c t² + d t³);
 //! - surface tension: σ = t^e (a + b t + c t² + d t³), e = 1.26 (1.06 for
-//!   parahydrogen);
+//!   parahydrogen, 1.2 for methanol and ammonia);
 //! - viscosity: ln μ = Σ a_k T_r^e_k, e = 0, −1, −2, −3, −4, 1.
 //!
 //! The largest relative error of each fit is written with each liquid.
 //! Below `t_min` the functions are evaluated at `t_min`; the specific heat
 //! and the viscosity are fitted up to 0.95 T_c, density, latent heat and
 //! surface tension up to 0.98 T_c, the vapour pressure to T_c, and every
-//! function is evaluated at 0.999 T_c at most.
+//! function is evaluated at 0.999 T_c at most. The `supercooled_*`
+//! functions continue the vapour pressure and the surface tension below
+//! `t_min` for the droplets of a fog (fog track C11).
 //!
 //! These are properties of the pure liquid at its own vapour pressure:
 //! with Raoult's law (an ideal gas over the droplet) they hold at low
@@ -65,7 +67,8 @@ pub struct LiquidData {
     pub latent: [f64; 4],
     /// Surface tension a, b, c, d (N/m).
     pub sigma: [f64; 4],
-    /// The exponent e of the surface tension (1.26; 1.06 for parahydrogen).
+    /// The exponent e of the surface tension (1.26; 1.06 for parahydrogen,
+    /// 1.2 for methanol and ammonia).
     pub sigma_exp: f64,
     /// Viscosity a₁ … a₆ (ln of Pa s).
     pub viscosity: [f64; 6],
@@ -204,6 +207,92 @@ impl LiquidData {
         }
         t
     }
+
+    /// The lowest temperature of the supercooled liquid functions (K):
+    /// half of [`Self::t_min`].
+    #[inline(always)]
+    pub fn t_supercooled(&self) -> f64 {
+        0.5 * self.t_min
+    }
+
+    /// θ = 1 − T/T_c and T_r of the supercooled liquid at `t`.
+    #[inline(always)]
+    fn reduced_supercooled(&self, t: f64) -> (f64, f64) {
+        let t = t.max_of(self.t_supercooled()).min_of(0.999 * self.tc);
+        let tr = t / self.tc;
+        (1.0 - tr, tr)
+    }
+
+    /// ln(p_sat/p_c) and its slope d/dT (1/K) of the supercooled liquid.
+    #[inline]
+    fn ln_pressure_supercooled(&self, t: f64) -> (f64, f64) {
+        let (th, tr) = self.reduced_supercooled(t);
+        let a = &self.psat;
+        let s = th.sqrt_of();
+        let th2 = th * th;
+        let sum = a[0] * th + a[1] * th * s + a[2] * th2 * s + a[3] * th2 * th2 * th;
+        let dsum = a[0] + 1.5 * a[1] * s + 2.5 * a[2] * th * s + 5.0 * a[3] * th2 * th2;
+        (sum / tr, (-dsum * tr - sum) / (self.tc * tr * tr))
+    }
+
+    /// Vapour pressure (Pa) of the liquid at `t` (K), below the triple
+    /// point that of the supercooled liquid: the Wagner form of the fit
+    /// continued to [`Self::t_supercooled`] (the droplets of a fog stay
+    /// liquid far below the triple point; fog track C11). For n-heptane
+    /// it stays within 10 % of the vapour pressure that Ogunronbi et al.
+    /// (2018) use at 145 to 168 K. [`Self::saturation_pressure`] holds the
+    /// value of `t_min` there.
+    #[inline]
+    pub fn supercooled_pressure(&self, t: f64) -> f64 {
+        if t >= self.tc {
+            return self.pc;
+        }
+        self.pc * self.ln_pressure_supercooled(t).0.exp_of()
+    }
+
+    /// The temperature (K) at which [`Self::supercooled_pressure`] is `p`
+    /// (Newton's method in ln p over 1/T); T_c at and above p_c, 0 at
+    /// p ≤ 0.
+    #[inline]
+    pub fn supercooled_saturation_temperature(&self, p: f64) -> f64 {
+        if p.is_nan() || p <= 0.0 {
+            return 0.0;
+        }
+        if p >= self.pc {
+            return self.tc;
+        }
+        let lo = self.t_supercooled();
+        let hi = 0.999 * self.tc;
+        let lp = (p / self.pc).ln_of();
+        let mut t = self.tb;
+        let mut i = 0;
+        while i < 40 {
+            let (l, g) = self.ln_pressure_supercooled(t);
+            // ln p is nearly linear in x = 1/T: dx = (lp − l)/(dl/dx)
+            let x = 1.0 / t - (lp - l) / (g * t * t);
+            let new = if x > 0.0 { 1.0 / x } else { hi };
+            let new = new.max_of(lo).min_of(hi);
+            let step = (new - t).abs();
+            t = new;
+            if step < 1e-11 * t {
+                break;
+            }
+            i += 1;
+        }
+        t
+    }
+
+    /// Surface tension (N/m) at `t` (K) with the fit continued below the
+    /// triple point to [`Self::t_supercooled`]; 0 at and above T_c.
+    #[inline]
+    pub fn supercooled_surface_tension(&self, t: f64) -> f64 {
+        if t >= self.tc {
+            return 0.0;
+        }
+        let (th, _) = self.reduced_supercooled(t);
+        let a = &self.sigma;
+        powf(th, self.sigma_exp) * (a[0] + th * (a[1] + th * (a[2] + th * a[3])))
+    }
 }
 
 /// The liquids of the library, by the name of `[spray.liquid] library`.
@@ -221,6 +310,8 @@ pub fn by_index(i: u32) -> &'static LiquidData {
         3 => &ISO_OCTANE,
         4 => &NITROGEN,
         5 => &PARAHYDROGEN,
+        6 => &METHANOL,
+        7 => &AMMONIA,
         _ => &WATER,
     }
 }
@@ -231,13 +322,15 @@ pub fn index_of(name: &str) -> Option<u32> {
 }
 
 /// Every liquid of the library.
-pub const ALL: [&LiquidData; 6] = [
+pub const ALL: [&LiquidData; 8] = [
     &WATER,
     &N_HEPTANE,
     &N_DODECANE,
     &ISO_OCTANE,
     &NITROGEN,
     &PARAHYDROGEN,
+    &METHANOL,
+    &AMMONIA,
 ];
 
 // Written by tools/data/liquid_properties.py from the NIST WebBook
@@ -611,6 +704,130 @@ pub const PARAHYDROGEN: LiquidData = LiquidData {
     ],
 };
 
+/// methanol: largest relative errors of the fits against the NIST table:
+/// vapour pressure 1.8e-03 to 0.9 Tc, 2.7e-03 to 512 K.
+/// density 1.1e-03 to 0.9 Tc, 1.9e-03 to 502 K.
+/// specific heat (Tr < 0.95) 5.1e-03 to 0.9 Tc, 1.7e-02 to 487 K.
+/// latent heat 9.8e-03 to 0.9 Tc, 1.3e-02 to 502 K.
+/// surface tension 3.0e-03 to 0.9 Tc, 1.5e-02 to 502 K.
+/// viscosity (Tr < 0.95) 3.9e-02 to 0.9 Tc, 3.9e-02 to 487 K.
+#[allow(clippy::excessive_precision)]
+pub const METHANOL: LiquidData = LiquidData {
+    name: "methanol",
+    molar_mass: 0.03204216,
+    tc: 512.61,
+    pc: 8105390.0,
+    rho_c: 273.315500,
+    vc: 1.172351e-04,
+    zc: 0.222951,
+    omega: 0.564438,
+    tb: 337.6276,
+    t_min: 175.61,
+    psat: [
+        -8.7306617434e+00,
+        1.4568412086e+00,
+        -2.8505330112e+00,
+        -5.1166133372e-01,
+    ],
+    density: [
+        2.1138994278e+00,
+        6.5555289284e-01,
+        2.3569908404e+00,
+        -6.3873463269e+00,
+        4.1048313889e+00,
+        5.0434581674e-01,
+    ],
+    cp: [
+        4.1904810532e+03,
+        1.2322302340e+02,
+        -6.9946940149e+03,
+        5.6035327218e+03,
+    ],
+    latent: [
+        1.5873429140e+06,
+        8.7568632278e+05,
+        -2.5630168838e+06,
+        1.7095877958e+06,
+    ],
+    sigma: [
+        1.0891553537e-01,
+        -1.5519475769e-01,
+        9.2196499630e-02,
+        3.9072374434e-02,
+    ],
+    sigma_exp: 1.2,
+    viscosity: [
+        4.3698481853e+01,
+        -5.5213896591e+01,
+        2.9921760688e+01,
+        -7.7380741264e+00,
+        7.9828262965e-01,
+        -2.1297323526e+01,
+    ],
+};
+
+/// ammonia: largest relative errors of the fits against the NIST table:
+/// vapour pressure 1.1e-03 to 0.9 Tc, 1.1e-03 to 404 K.
+/// density 1.3e-04 to 0.9 Tc, 1.9e-04 to 396 K.
+/// specific heat (Tr < 0.95) 2.3e-03 to 0.9 Tc, 2.9e-03 to 384 K.
+/// latent heat 3.0e-03 to 0.9 Tc, 7.0e-03 to 396 K.
+/// surface tension 1.5e-03 to 0.9 Tc, 1.8e-03 to 396 K.
+/// viscosity (Tr < 0.95) 3.2e-03 to 0.9 Tc, 7.8e-03 to 384 K.
+#[allow(clippy::excessive_precision)]
+pub const AMMONIA: LiquidData = LiquidData {
+    name: "ammonia",
+    molar_mass: 0.01703052,
+    tc: 405.5,
+    pc: 11351300.0,
+    rho_c: 233.317500,
+    vc: 7.299290e-05,
+    zc: 0.245754,
+    omega: 0.255918,
+    tb: 239.8338,
+    t_min: 195.5,
+    psat: [
+        -7.2650600715e+00,
+        1.5255387157e+00,
+        -1.8190411144e+00,
+        -2.3807172400e+00,
+    ],
+    density: [
+        1.7310109015e+00,
+        2.1717111376e+00,
+        -3.4608624438e+00,
+        4.1433204137e+00,
+        -1.7091342928e+00,
+        3.1366026027e-01,
+    ],
+    cp: [
+        3.7505700656e+03,
+        2.5622480763e+02,
+        3.9999046610e+02,
+        -5.1162813528e+02,
+    ],
+    latent: [
+        1.7766643443e+06,
+        1.4290999260e+06,
+        -4.0989152727e+06,
+        3.6010587597e+06,
+    ],
+    sigma: [
+        9.9318561370e-02,
+        9.8995623671e-03,
+        6.0313168435e-03,
+        -6.5684654165e-02,
+    ],
+    sigma_exp: 1.2,
+    viscosity: [
+        1.3394241997e+02,
+        -1.6993788040e+02,
+        1.0105589949e+02,
+        -2.9580710702e+01,
+        3.4555325976e+00,
+        -4.9125655383e+01,
+    ],
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -640,7 +857,7 @@ mod tests {
 
     /// (T K, p Pa, ρ kg/m³, c_l J/(kg K), L J/kg, σ N/m, μ Pa s): points of
     /// the NIST WebBook saturation tables (SRD 69).
-    const NIST: [(&LiquidData, [f64; 7]); 6] = [
+    const NIST: [(&LiquidData, [f64; 7]); 10] = [
         (
             &WATER,
             [
@@ -713,6 +930,48 @@ mod tests {
                 0.000261062,
             ],
         ),
+        (
+            &METHANOL,
+            [
+                229.61, 145.732, 851.132, 2257.0, 1258607.0, 0.0283505, 0.00192899,
+            ],
+        ),
+        (
+            &METHANOL,
+            [
+                399.61,
+                765626.0,
+                679.098,
+                3485.98,
+                945807.0,
+                0.0129683,
+                0.000172073,
+            ],
+        ),
+        (
+            &AMMONIA,
+            [
+                219.5,
+                32711.3,
+                706.046,
+                4387.89,
+                1427208.0,
+                0.038794,
+                0.000350396,
+            ],
+        ),
+        (
+            &AMMONIA,
+            [
+                329.5,
+                2389460.0,
+                551.902,
+                5173.71,
+                1017769.0,
+                0.0135349,
+                9.42268e-05,
+            ],
+        ),
     ];
 
     #[test]
@@ -748,6 +1007,38 @@ mod tests {
         for (i, l) in ALL.iter().enumerate() {
             assert_eq!(by_index(i as u32).name, l.name);
             assert_eq!(index_of(l.name), Some(i as u32));
+        }
+    }
+
+    #[test]
+    fn the_supercooled_liquid_continues_the_fits() {
+        for l in ALL {
+            // the same function above the triple point …
+            for t in [1.01 * l.t_min, l.tb, 0.9 * l.tc] {
+                let r = l.supercooled_pressure(t) / l.saturation_pressure(t);
+                assert!((r - 1.0).abs() < 1e-12, "{} {t} {r}", l.name);
+                let r = l.supercooled_surface_tension(t) / l.surface_tension(t);
+                assert!((r - 1.0).abs() < 1e-12, "{} {t} {r}", l.name);
+            }
+            // … a falling pressure and a rising surface tension below it,
+            // and the inverse of the pressure
+            for f in [0.99, 0.9, 0.8] {
+                let t = f * l.t_min;
+                assert!(l.supercooled_pressure(t) < 0.95 * l.saturation_pressure(t));
+                assert!(l.supercooled_surface_tension(t) > l.surface_tension(t));
+                let back = l.supercooled_saturation_temperature(l.supercooled_pressure(t));
+                assert!((back - t).abs() < 1e-7 * t, "{} {t} {back}", l.name);
+            }
+            for t in [l.tb, 0.98 * l.tc] {
+                let back = l.supercooled_saturation_temperature(l.supercooled_pressure(t));
+                assert!((back - t).abs() < 1e-7 * t, "{} {t} {back}", l.name);
+            }
+        }
+        // supercooled water against the IAPWS form of the evaporation
+        for t in [240.0, 255.0, 270.0] {
+            let r =
+                WATER.supercooled_pressure(t) / crate::evaporation::water::saturation_pressure(t);
+            assert!((r - 1.0).abs() < 0.02, "{t} {r}");
         }
     }
 

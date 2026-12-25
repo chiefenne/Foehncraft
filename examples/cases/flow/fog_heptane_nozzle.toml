@@ -1,0 +1,93 @@
+case_format = "0.7"
+
+[constants]
+p0 = 30100.0
+t0 = 303.15
+
+[tables.back_pressure]
+x = [0.0, 0.0015]
+y = [29498.0, 3000.0]
+
+[mesh]
+file = "../../meshes/heptane_nozzle.su2"
+thickness = 0.01
+
+[materials.gas]
+kind = "gas"
+description = "start values of argon as an ideal gas; the mixture replaces c_p, k and mu"
+molar_mass = 0.039948
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 520.3
+conductivity = 0.0177
+viscosity = 2.27e-5
+
+[fluid]
+material = "gas"
+temperature = 303.15
+operating_pressure = 30100.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+pressure = "p0"
+
+[energy]
+initial = "t0"
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[species]
+names = ["NC7H16", "NC7H16(L)", "AR"]
+initial = { mole_fractions = { NC7H16 = 0.0146, AR = 0.9854 } }
+diffusion = "schmidt"
+schmidt = 0.7
+properties = "mixture"
+
+[fog]
+vapour = "NC7H16"
+liquid_density = 795.0
+max_sub_steps = 2000
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 30100.0
+total_temperature = 303.15
+[boundary.inlet.species]
+mole_fractions = { NC7H16 = 0.0146, AR = 0.9854 }
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = "back_pressure(t)"
+[boundary.wall]
+type = "slip-wall"
+[boundary.axis]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 1e-6
+end_time = 2.2e-3
+
+[solver]
+outer_iterations = 12
+outer_tolerance = 1e-7
+
+[verification]
+require_convergence = false
+
+[[output.lines]]
+name = "axis"
+from = [-0.02475, 0.0003, 0.005]
+to = [0.07475, 0.0003, 0.005]
+points = 200
+
+[output]
+wall_csv = false
+derived = ["fog-saturation"]

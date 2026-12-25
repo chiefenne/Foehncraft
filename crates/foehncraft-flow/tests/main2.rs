@@ -14,6 +14,7 @@ mod droplet_validation;
 mod eb;
 mod expressions;
 mod fog;
+mod fog_vapours;
 mod host_transfers;
 mod impinging_jet;
 mod keps;

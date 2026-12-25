@@ -1,0 +1,145 @@
+# Fog in a reacting gas: the white plume of a hydrogen exhaust in winter air
+# (fog track C11; [fog] with [chemistry]).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fog_hydrogen_exhaust.toml
+#
+# A lean hydrogen burner (equivalence ratio 0.3) takes in air at -35 °C and
+# 80 % relative humidity over supercooled water, burns 60 % of its hydrogen
+# and blows the gas at 515 °C through a round nozzle of 5 mm radius at 30 m/s
+# into a coflow of the same air. The rest of the hydrogen burns in the plume
+# (one global step at the mixing rate of the eddy dissipation model), and
+# where the plume has mixed with some hundred times its mass of cold air the
+# water condenses on the soluble particles of that air. Both act in the same
+# time step.
+#
+# All the heat of the hydrogen stays in the gas, so with Lewis number 1 every
+# mixture of the burnt plume with the air lies on the line of Schmidt (1941)
+# and Appleman (1953), p_v = p_v,air + G (T - T_air) with G = 12.2 Pa/K. It
+# passes the saturation pressure of water where the air is colder than
+# -24.8 °C (at 80 %): in warmer air the same exhaust stays clear.
+# examples/cases/flow/fog_hydrogen_exhaust.toml with the values that
+# tools/check/fog_vapours.py sets runs that at -20 °C.
+#
+# The droplets stay liquid here: they are supercooled, and the model has no
+# ice. Axisymmetric (wedge of 2°), SST k-ω, BDF1, about 6 min on 4 cores.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.2, 0.2, 0.01]
+cells = [110, 50, 1]
+segments = { x = [ { to = 1.2, cells = 110, ratio = 8.0 } ], y = [ { to = 0.005, cells = 8, ratio = 1.0 }, { to = 0.2, cells = 42, ratio = 14.0 } ] }
+split = [ { boundary = "xmin", axis = "y", at = 0.005, name = "coflow" } ]
+wedge = 2.0
+
+[materials.gas]
+kind = "gas"
+description = "start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.6e-5
+
+[fluid]
+material = "gas"
+temperature = 238.15
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+velocity = [2.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[energy]
+initial = 238.15
+density = "variable"
+
+# the turbulent Schmidt number is the turbulent Prandtl number (0.85): heat
+# and water spread alike
+[species]
+names = ["H2", "O2", "H2O", "H2O(L)", "N2"]
+initial = { mass_fractions = { H2O = 0.0001555, O2 = 0.23288 } }
+diffusion = "lewis"
+turbulent_schmidt = 0.85
+properties = "mixture"
+
+[chemistry]
+mechanism = "hydrogen-global-1"
+interaction = "edm"
+
+# the mixing limits the burning of the hot plume, no kinetics
+[chemistry.edm]
+kinetic_limit = false
+
+[fog]
+max_sub_steps = 2000
+
+# the particles of clean winter air
+[[fog.nuclei]]
+name = "aerosol"
+number = 1e9
+median_radius = 5e-8
+spread = 1.8
+kappa = 0.6
+boundary = { xmin = 0.0 }
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [30.0, 0.0, 0.0]
+turbulence_intensity = 0.1
+turbulence_length_scale = 0.0007
+[boundary.xmin.energy]
+temperature = 788.5
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.00349, O2 = 0.1893, H2O = 0.04694 }
+
+[boundary.coflow]
+type = "velocity-inlet"
+velocity = [2.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+[boundary.coflow.energy]
+temperature = 238.15
+[boundary.coflow.species]
+mass_fractions = { H2O = 0.0001555, O2 = 0.23288 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[time]
+scheme = "bdf1"
+time_step = 1e-3
+end_time = 0.8
+
+[solver]
+tolerance = 1e-6
+max_iterations = 300
+outer_iterations = 4
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+derived = ["fog-saturation"]
+
+[verification]
+require_convergence = false
