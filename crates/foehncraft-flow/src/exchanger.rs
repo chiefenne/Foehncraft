@@ -526,7 +526,7 @@ mod tests {
         assert!(unbalanced(&[x(320.0)]).is_empty());
         let w = unbalanced(&[x(319.0)]);
         assert_eq!(w[0].code, "EXC002");
-        assert!(w[0].message.contains("2.0000e2"), "{}", w[0].message);
+        assert!(w[0].message.contains("2.0000E+02"), "{}", w[0].message);
     }
 
     #[test]
