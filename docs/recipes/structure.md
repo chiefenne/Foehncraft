@@ -9,6 +9,7 @@ Part of the [Recipes](../recipes.md): the linear structural solver `foehncraft-s
 | 299 | [Run a structure in time, with damping, load histories and temperatures](#structure-transient) |
 | 300 | [Model a thick part as a solid, from Gmsh or as a block](#structure-solid) |
 | 302 | [Let a reed touch its seat and its stop](#structure-contact) |
+| 515 | [Compute the residual stress of a part that freezes](#structure-solidification) |
 | 308 | [Load a structure with the temperatures of a flow case](#structure-temperature-field) |
 
 ---
@@ -373,3 +374,62 @@ Part of the [Recipes](../recipes.md): the linear structural solver `foehncraft-s
 
    Compare the node range with the cell range: a node range much wider
    than the cells' means extrapolation far outside the zones.
+
+---
+
+<a id="structure-solidification"></a>
+## 515. Compute the residual stress of a part that freezes
+
+1. Run the flow case with the melting material and `[output] fields_every`,
+   so that a field file is written every few steps
+   ([recipe 508](melting.md#latent-heat)): the stress follows the
+   temperatures of these files, linear in time between them.
+
+2. Give the material of the structure its curves over the temperature and
+   the solidus:
+
+   ```toml
+   [materials.alloy]
+   young = 70e9
+   poisson = 0.33
+   density = 2700.0
+   expansion = 23e-6
+   young_curve = [[293.0, 70e9], [823.0, 20e9]]      # K, Pa
+   yield_stress = [[293.0, 120e6], [823.0, 2e6]]
+   hardening = 1e9
+   solidus = 823.15
+   ```
+
+   Keep the yield stress at the solidus above zero and give a little
+   `hardening`: a solid that offers no resistance has no unique shape.
+
+3. Add the march:
+
+   ```toml
+   [solidification]
+   series = "../../../output/stress_lattice_cooling/series.json"
+   zones = ["fluid"]        # the zones of the metal in the flow mesh
+   initial = 973.15         # K, everything liquid at the time 0
+   cool_to = 293.15         # K, after the last file
+   output_every = 10
+   ```
+
+   Name the `zones` of the metal: with the mould's cells in the fits the
+   surface of the part is far too cold. The zone of cells in no
+   `[mesh.generate] zones` box is `fluid`.
+
+4. Hold the part against every rigid motion and against nothing else
+   (planes of symmetry, or three points): a support that hinders the
+   shrinkage makes a stress of its own. For the cut through a long part
+   let the cut stay plane with
+   `flat = [{ part = "slab", surface = "xmax", along = "x" }]`.
+
+5. Read the result: `solidification.csv` has the solid share, the largest
+   stresses and the largest plastic strain of every step, `result.json` the
+   stress at the `[points]` in the end, `solidification_<step>.vtk` the
+   fields (`stress_xx` … `stress_zx`, `von_mises`, `largest_principal`,
+   `plastic_strain`, `temperature`, `solid`).
+
+6. If a step ends in `STR005`, take more steps (`steps_per_file`,
+   `cool_steps`). Large compact parts go to the iterative solver by
+   themselves; `solver = "direct"` names an unknown that is free to move.

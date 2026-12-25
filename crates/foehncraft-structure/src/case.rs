@@ -88,6 +88,22 @@ pub struct Material {
     /// Linear thermal expansion coefficient α (1/K), for `[[temperatures]]`.
     #[serde(default)]
     pub expansion: Option<f64>,
+    /// `[solidification]`: Young's modulus over T, [[K, Pa], …] (linear
+    /// between the points, constant outside); default `young`.
+    #[serde(default)]
+    pub young_curve: Option<Vec<[f64; 2]>>,
+    /// `[solidification]`: yield stress over T, [[K, Pa], …]; default none
+    /// (elastic).
+    #[serde(default)]
+    pub yield_stress: Option<Vec<[f64; 2]>>,
+    /// `[solidification]`: hardening modulus H (Pa), the slope of the yield
+    /// stress over the plastic strain.
+    #[serde(default)]
+    pub hardening: f64,
+    /// `[solidification]`: liquid above this temperature (K); default solid
+    /// from the start.
+    #[serde(default)]
+    pub solidus: Option<f64>,
 }
 
 /// Shape of a section.
@@ -603,7 +619,7 @@ pub enum Axis {
 }
 
 impl Axis {
-    fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         self as usize
     }
 }
@@ -696,6 +712,78 @@ pub struct LineLoadKeys {
     pub history: Option<String>,
 }
 
+/// `[solidification]`: the stress of solids that freeze and cool, in steps
+/// of time through the temperatures of a transient flow run
+/// ([`crate::growing`], step 41 stage R1).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SolidificationKeys {
+    /// The `series.json` of the flow run (relative to the case file): its
+    /// field files give the temperature, linear in time between them.
+    pub series: String,
+    /// The cell field (`temperature`).
+    #[serde(default = "default_temperature_field")]
+    pub field: String,
+    /// The zones of the flow mesh it comes from; empty: every cell.
+    #[serde(default)]
+    pub zones: Vec<String>,
+    /// Added to the structural coordinates to reach the flow mesh (m).
+    #[serde(default)]
+    pub offset: [f64; 3],
+    /// Nearest cell centres in each linear fit (20).
+    #[serde(default)]
+    pub neighbours: Option<usize>,
+    /// The uniform temperature at the time 0, before the first file (K);
+    /// default: the march starts at the first file, and what is solid there
+    /// is free of stress.
+    #[serde(default)]
+    pub initial: Option<f64>,
+    /// Steps from one field file to the next (1).
+    #[serde(default = "one")]
+    pub steps_per_file: usize,
+    /// A uniform temperature to cool to after the last file (K): the
+    /// residual stress of the cold part.
+    #[serde(default)]
+    pub cool_to: Option<f64>,
+    /// Steps of that cooling (20).
+    #[serde(default = "twenty")]
+    pub cool_steps: usize,
+    /// Surfaces that stay plane and parallel: their nodes move along the
+    /// axis together (the cut through a long part).
+    #[serde(default)]
+    pub flat: Vec<FlatSurface>,
+    /// `auto` (default), `direct` or `iterative`.
+    #[serde(default)]
+    pub solver: crate::growing::LinearSolver,
+    /// Out-of-balance forces over the element forces at the end of a step.
+    #[serde(default)]
+    pub tolerance: Option<f64>,
+    /// Write `solidification_<step>.vtk` every that many steps (0: only the
+    /// end).
+    #[serde(default)]
+    pub output_every: usize,
+}
+
+/// A surface of a solid that stays plane.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlatSurface {
+    /// The solid.
+    pub part: String,
+    /// Its named surface.
+    pub surface: String,
+    /// The displacement its nodes share.
+    pub along: Axis,
+}
+
+fn one() -> usize {
+    1
+}
+
+fn twenty() -> usize {
+    20
+}
+
 /// A structural case file.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -763,6 +851,9 @@ pub struct Case {
     /// `[contact]`.
     #[serde(default)]
     pub contact: ContactSettings,
+    /// `[solidification]`.
+    #[serde(default)]
+    pub solidification: Option<SolidificationKeys>,
     /// `[points]`: named points whose results are reported.
     #[serde(default)]
     pub points: BTreeMap<String, [f64; 3]>,
@@ -809,6 +900,14 @@ impl Case {
         Ok(c)
     }
 
+    /// A path of the case file, relative to its folder.
+    pub(crate) fn resolve(&self, p: &str) -> std::path::PathBuf {
+        match &self.base {
+            Some(b) => b.join(p),
+            None => std::path::PathBuf::from(p),
+        }
+    }
+
     /// The mesh files the case reads, resolved.
     pub fn mesh_paths(&self) -> Vec<std::path::PathBuf> {
         self.solids
@@ -822,14 +921,13 @@ impl Case {
     }
 
     /// The flow result files of the `[[temperature_fields]]`, relative to
-    /// the case folder.
+    /// the case folder, then the series of `[solidification]`.
     pub fn field_paths(&self) -> Vec<std::path::PathBuf> {
         self.temperature_fields
             .iter()
-            .map(|t| match &self.base {
-                Some(b) => b.join(&t.file),
-                None => std::path::PathBuf::from(&t.file),
-            })
+            .map(|t| &t.file)
+            .chain(self.solidification.iter().map(|s| &s.series))
+            .map(|f| self.resolve(f))
             .collect()
     }
 }
@@ -1844,6 +1942,8 @@ pub struct Outcome {
     pub transient: Option<Transient>,
     /// The contact state of the static result.
     pub contact: Option<StaticContact>,
+    /// The stress of the solidified part.
+    pub solidified: Option<crate::solidify::Solidified>,
 }
 
 /// The contact of a static solution.
@@ -2104,9 +2204,14 @@ fn transient(case: &Case, tk: &TransientKeys, built: &Built) -> Result<Transient
 /// Runs the analyses of a case.
 pub fn run(case: &Case) -> Result<Outcome, Error> {
     let built = build(case)?;
-    if !case.analysis.statics && case.analysis.modes == 0 && case.transient.is_none() {
+    if !case.analysis.statics
+        && case.analysis.modes == 0
+        && case.transient.is_none()
+        && case.solidification.is_none()
+    {
         return Err(bad(
-            "[analysis] asks for nothing: set `static = true` or `modes`, or add `[transient]`",
+            "[analysis] asks for nothing: set `static = true` or `modes`, or add `[transient]` or \
+             `[solidification]`",
         ));
     }
     let (statics, contact) = if !case.analysis.statics {
@@ -2162,7 +2267,12 @@ pub fn run(case: &Case) -> Result<Outcome, Error> {
         Some(tk) => Some(transient(case, tk, &built)?),
         None => None,
     };
+    let solidified = match &case.solidification {
+        Some(k) => Some(crate::solidify::run(case, k, &built)?),
+        None => None,
+    };
     Ok(Outcome {
+        solidified,
         built,
         statics,
         modal,
@@ -2397,6 +2507,9 @@ impl Outcome {
             }
             out["transient"] = j;
         }
+        if let Some(s) = &self.solidified {
+            out["solidification"] = s.to_json(&self.built);
+        }
         out["warnings"] = Value::Array(warnings);
         out
     }
@@ -2434,6 +2547,20 @@ impl Outcome {
     /// to a largest translation of 1 (`mode_<n>`, and `mode_<n>_rotation`
     /// with the same factor).
     pub fn to_vtk(&self, name: &str) -> String {
+        let (mut s, grid) = self.vtk_mesh(name);
+        self.vtk_fields(&mut s, grid);
+        s
+    }
+
+    /// A state of the solidification as a legacy VTK file.
+    pub fn state_to_vtk(&self, name: &str, state: &crate::solidify::State) -> String {
+        let (mut s, _) = self.vtk_mesh(name);
+        state.point_data(&mut s);
+        s
+    }
+
+    /// The mesh up to `POINT_DATA`, and whether it is an unstructured grid.
+    fn vtk_mesh(&self, name: &str) -> (String, bool) {
         use std::fmt::Write;
         let m = &self.built.model;
         let mut s = String::new();
@@ -2491,6 +2618,12 @@ impl Outcome {
             }
         }
         let _ = writeln!(s, "POINT_DATA {}", m.nodes.len());
+        (s, grid)
+    }
+
+    fn vtk_fields(&self, s: &mut String, grid: bool) {
+        use std::fmt::Write;
+        let m = &self.built.model;
         if !self.built.mapped.is_empty() {
             // the mapped temperature (K), NaN off the mapped parts
             let _ = writeln!(s, "SCALARS temperature double 1\nLOOKUP_TABLE default");
@@ -2512,8 +2645,8 @@ impl Outcome {
             }
         };
         if let Some(st) = &self.statics {
-            vector(&mut s, "displacement", &st.u, 0, 1.0);
-            vector(&mut s, "rotation", &st.u, 3, 1.0);
+            vector(s, "displacement", &st.u, 0, 1.0);
+            vector(s, "rotation", &st.u, 3, 1.0);
             if grid {
                 let _ = writeln!(s, "SCALARS von_mises double 1\nLOOKUP_TABLE default");
                 for v in self.solid_von_mises(&st.u) {
@@ -2527,22 +2660,15 @@ impl Outcome {
                     .map(|n| crate::beam::norm(node_vec(&mo.shape, n, 0)))
                     .fold(0.0, f64::max);
                 let sc = if big > 0.0 { 1.0 / big } else { 1.0 };
-                vector(&mut s, &format!("mode_{}", i + 1), &mo.shape, 0, sc);
-                vector(
-                    &mut s,
-                    &format!("mode_{}_rotation", i + 1),
-                    &mo.shape,
-                    3,
-                    sc,
-                );
+                vector(s, &format!("mode_{}", i + 1), &mo.shape, 0, sc);
+                vector(s, &format!("mode_{}_rotation", i + 1), &mo.shape, 3, sc);
             }
         }
         if let Some(tr) = &self.transient {
-            vector(&mut s, "transient_end", &tr.last, 0, 1.0);
+            vector(s, "transient_end", &tr.last, 0, 1.0);
             for (i, (_, u)) in tr.snapshots.iter().enumerate() {
-                vector(&mut s, &format!("transient_{}", i + 1), u, 0, 1.0);
+                vector(s, &format!("transient_{}", i + 1), u, 0, 1.0);
             }
         }
-        s
     }
 }

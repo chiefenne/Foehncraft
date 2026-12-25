@@ -588,6 +588,15 @@ validated range, one mesh only, …) in its report and its JSON result.
   bits of the CPU threads (GPU plan G5). The fog droplets of `[fog.optics]`
   are its first user
   ([gallery 407z](gallery/fog.md#fog-optics)).
+- **Residual stress of a part that freezes (step 41, R1, D549).**
+  `[solidification]` of a structural case marches through the temperatures
+  of a transient flow run: a point starts without stress when it falls
+  through the solidus, shrinks, and yields after von Mises with E(T) and
+  σ_y(T); Newton's method with the exact tangent, factorised or by conjugate
+  gradients for large parts. The solidifying slab of Weiner & Boley (1963)
+  within 0.13 % of its yield stress on 40 elements; a cast stress lattice
+  ends with its thick bar in tension
+  ([gallery 515](gallery/structure.md#residual-stress), recipe 515).
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element
   solver for reed valves and other parts the flow moves (L53):
   Euler–Bernoulli and Timoshenko beams, MITC4 and MITC3+ shells (plates

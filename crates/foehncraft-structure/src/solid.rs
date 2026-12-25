@@ -313,14 +313,14 @@ pub fn elasticity(p: &SolidProps) -> [[f64; 6]; 6] {
 
 /// Shape functions, their gradients in global axes and the Jacobian
 /// determinant at a point.
-type Gradients = ([f64; MAX_NODES], [[f64; 3]; MAX_NODES], f64);
+pub(crate) type Gradients = ([f64; MAX_NODES], [[f64; 3]; MAX_NODES], f64);
 
 /// Stiffness, mass (row-major) and thermal load of an element.
 pub type ElementMatrices = (Vec<f64>, Vec<f64>, Vec<f64>);
 
 /// Gradients of the shape functions in global axes and the Jacobian
 /// determinant at a point.
-fn gradients(kind: Kind, x: &[[f64; 3]], p: [f64; 3]) -> Result<Gradients, String> {
+pub(crate) fn gradients(kind: Kind, x: &[[f64; 3]], p: [f64; 3]) -> Result<Gradients, String> {
     let nn = kind.nodes();
     let (n, dn) = shape(kind, p);
     // J[i][k] = ∂x_k/∂ξ_i
@@ -372,7 +372,7 @@ fn gradients(kind: Kind, x: &[[f64; 3]], p: [f64; 3]) -> Result<Gradients, Strin
 }
 
 /// The strain-displacement rows of node `a` (6 × 3).
-fn b_node(g: [f64; 3]) -> [[f64; 3]; 6] {
+pub(crate) fn b_node(g: [f64; 3]) -> [[f64; 3]; 6] {
     [
         [g[0], 0.0, 0.0],
         [0.0, g[1], 0.0],

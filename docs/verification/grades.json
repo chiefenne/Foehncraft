@@ -3618,6 +3618,21 @@
    "range": {}
   },
   {
+   "id": "structure.solidification",
+   "title": "Residual stress of a part that freezes and cools: a march through the temperatures of a flow run with von Mises yield (step 41, stage R1)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured residual stress",
+    "no creep or relaxation near the solidus, small strains, no gap between casting and mould",
+    "the stress does not act back on the flow or the heat"
+   ],
+   "range": {}
+  },
+  {
    "id": "structure.temperature-field",
    "title": "Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)",
    "grade": "partial",
