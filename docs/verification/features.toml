@@ -4088,9 +4088,31 @@ evidence = [
 ]
 gaps = [
   "only hexahedra are refined; tetrahedra, prisms, pyramids and polyhedra are kept whole (and may then meet cells two levels finer)",
-  "static: marked by the distance to the bodies only, before the run; no coarsening, no solution-driven marking, no repartitioning (L14 on this kernel)",
+  "static: marked by the distance to the bodies only, before the run; no coarsening, no repartitioning (L14 on this kernel; marking by a result: feature mesh.refine-by-result)",
   "the lift of the cylinder needs a fine band of about 0.8 D; with 0.2 D it is 5 % below the reference range",
   "one rank only, like the cut; the GPU path is not checked on refined meshes",
+]
+
+[[feature]]
+id = "mesh.refine-by-result"
+area = "Meshes"
+title = "Refinement of hexahedra where a finished run asks for it (first step of L14)"
+switch = "[mesh.refine] result, by, share, levels, keep_height, keep"
+decisions = ["D57", "D93"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/adapt.rs::each_quantity_halves_its_layer", what = "a box of 10 x 10 x 10 cells with p = x^2/2 and k = y: a tenth of the volume is the last layer in x for grad(p) and the last layer in y for k; the volume is kept to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/adapt.rs::two_quantities_share_the_volume", what = "both quantities together halve parts of both layers, in all the volume of one layer" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/adapt.rs::cells_on_walls_keep_their_height", what = "keep_height: the centres of the cells on two walls keep their distance from the wall to 1e-12, the cells along the corner of the walls are halved along it only; closed cells also with three levels on warped hexahedra" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/refine.rs::walls_that_change_sides_meet_in_a_whole_face", what = "two neighbours on different walls keep the face between them whole; every cell closed, volume and boundary areas kept" },
+  { kind = "consistency", test = "crates/foehncraft-mesh/tests/adapt.rs::another_mesh_steers_and_levels_nest", what = "a result on a coarser and on a finer mesh marks the same layers; the second level takes the better half of the first" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-mesh/tests/adapt.rs::bad_settings_are_refused", what = "every setting out of range, an unknown boundary, a wedge, a mesh without hexahedra, a missing field and a missing result file end in an error that names the cause" },
+]
+gaps = [
+  "no case with an exact or measured flow yet: on the heated T-junction the refined block meshes stay about 2 K (mean, three diameters behind the branch) from a polyhedral reference mesh, however the cells are placed; wall shape and first-cell height were ruled out, the cause is open (gallery 557)",
+  "the marking is a ranking, not an error estimate: nothing says when the mesh is fine enough",
+  "only hexahedra are halved; new wall nodes lie on the faces of the input mesh, not on the curved wall",
+  "between runs only: no coarsening, no refinement during a run; not tested on ranks or a GPU",
 ]
 
 [[feature]]

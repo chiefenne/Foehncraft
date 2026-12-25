@@ -131,9 +131,9 @@ fn cells_on_walls_keep_their_height() {
     let on_a_wall = (N * (N - 1) + 2 * N) * 4;
     let whole = 7 * N * N;
     assert_eq!(m.n_cells, whole + inside + on_a_wall + 2 * N);
-    for (wall, axis, at) in [("ymax", 1, 1.0), ("zmin", 2, 0.0)] {
+    for (wall, axis, at) in [("ymax", 1, 1.0f64), ("zmin", 2, 0.0)] {
         for f in m.boundary(wall).unwrap().range() {
-            let d = (g.cell_centroid[m.owner[f] as usize][axis] - at as f64).abs();
+            let d = (g.cell_centroid[m.owner[f] as usize][axis] - at).abs();
             assert!((d - 0.05).abs() < 1e-12, "{wall}: {d}");
         }
     }

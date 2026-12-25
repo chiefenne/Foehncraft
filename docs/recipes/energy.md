@@ -3847,6 +3847,8 @@ To use it for a junction of your own:
   size boxes for KoflCraft; `judge.py` measures the runs against one on a
   fine mesh. Refine where you read the answer: the cells help there and
   nowhere else.
+- **Refine the blocks.** `[mesh.refine]` splits the hexahedra where a finished
+  run asks for it ([recipe 557](meshes.md#refine-by-result)).
 - **Check.** Work out the mixing temperature from the inlets and compare it
   with the monitor `t_outlet`.
 

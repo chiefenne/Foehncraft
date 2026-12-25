@@ -4009,8 +4009,8 @@ KOFL=/path/to/kofl MURMEL=/path/to/murmel FOEHN=target/release/foehn \
   examples/quickstart/check.sh output/quickstart
 ```
 
-runs the whole chain without a window (about 13 minutes on 4 cores) and
-prints PASS or FAIL for each of its 13 steps.
+runs the whole chain without a window (about 15 minutes on 4 cores) and
+prints PASS or FAIL for each of its 14 steps.
 
 **Four ways to mesh it.** The same case on a mesh of 27 blocks that KoflCraft
 proposes from the STL, and on two meshes that a script refines where the
@@ -4024,5 +4024,6 @@ on the blocks, 1.3 K and 1.1 K on the refined meshes (55 173 and 60 069
 cells) and 0.9 K on the mesh that is finer everywhere (87 055 cells).
 Further behind, only the last one is better than the coarse mesh
 ([quick start, step 7](../quickstart.md#7-refine-only-where-it-matters)).
+The blocks refined by splitting their cells: [gallery 557](meshes.md#refine-by-result).
  How to set up such a case:
 [recipe 528](../recipes/energy.md#quickstart-t-junction).
