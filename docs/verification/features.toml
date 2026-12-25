@@ -2518,6 +2518,29 @@ evidence = [
 ]
 
 [[feature]]
+id = "run.settings-search"
+area = "Runs and results"
+title = "Settings search: the fastest solver settings with the same answer, Pareto front, check on a finer mesh"
+switch = "foehn study settings, tool study.settings"
+decisions = ["D566"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-opt/src/pareto.rs::fronts_of_a_small_set", what = "non-dominated sorting and the crowding distance on sets with a known front" },
+  { kind = "consistency", test = "crates/foehncraft-cli/tests/settings_search.rs::the_search_finds_cheaper_settings_with_the_same_answer", what = "a cavity with a slow relaxation: nothing on the front is dominated, the recommended settings have the same answer with over 20 % fewer iterations, their run by hand is the run of the candidate, the same seed gives the same search", doc = "docs/gallery/runs.md#settings-search" },
+  { kind = "consistency", test = "crates/foehncraft-cli/tests/settings_search.rs::the_validator_refuses_before_a_run_and_the_finer_mesh_is_checked", what = "a value outside its range is refused as a case before any run, the recommended settings hold on the finer mesh" },
+  { kind = "consistency", test = "crates/foehncraft-cli/tests/settings_search.rs::a_gain_from_stopping_earlier_is_named", what = "a gain bought with a looser stopping tolerance is named, with the gain at the stopping test of the case beside it" },
+  { kind = "consistency", test = "crates/foehncraft-cli/tests/settings_search.rs::a_case_that_does_not_hold_on_the_finer_mesh_confirms_nothing", what = "a case that does not converge on the finer mesh confirms nothing (verdict not-confirmed)" },
+  { kind = "consistency", test = "crates/foehncraft-cli/tests/settings_search.rs::a_search_needs_a_budget_and_real_keys", what = "TOOL008 without a budget of evaluations, for a key that is not a case key (before any run) and for objectives without a cost" },
+  { kind = "consistency", test = "crates/foehncraft-tools/src/settings.rs::deviation_uses_the_scale_of_the_group", what = "the deviation of a quantity against the scale of its group; walls carry no mass flow and symmetry planes no force in the answer" },
+]
+gaps = [
+  "wall times are those of one machine: the three searches of gallery 535 ran three at a time on four cores, one thread each",
+  "no search with several threads, MPI ranks or a GPU: the best settings may differ there",
+  "the answer is judged on boundary and integral quantities and monitors, not on fields",
+  "one seed per search: the spread of the result over seeds is not measured",
+  "the check on a finer mesh is one mesh; a gain is not followed over a mesh series",
+]
+
+[[feature]]
 id = "run.gci"
 area = "Runs and results"
 title = "Grid convergence index of every mesh sweep"

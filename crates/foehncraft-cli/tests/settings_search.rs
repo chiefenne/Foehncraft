@@ -180,8 +180,8 @@ fn the_search_finds_cheaper_settings_with_the_same_answer() {
     assert_eq!(cands[0]["origin"], "baseline");
     assert_eq!(cands[0]["status"], "ok");
     assert!(cands[0]["set"].as_array().unwrap().is_empty());
-    assert!(cands.len() <= 1 + 9, "{}", cands.len());
-    assert!(cands.len() >= 1 + 5, "{}", cands.len());
+    assert!(cands.len() <= 10, "{}", cands.len());
+    assert!(cands.len() > 5, "{}", cands.len());
     // no design twice
     let mut designs: Vec<String> = cands.iter().map(|c| c["design"].to_string()).collect();
     designs.sort();

@@ -174,6 +174,14 @@ def test_every_tool_through_call(tmp_path):
             "case": ROOT / "examples/cases/bench/g1_ci_small.toml",
             "out": tmp_path / "g1",
         },
+        # a settings search (D566) of two candidates, counted in iterations
+        "study.settings": {
+            "case": case,
+            "out": tmp_path / "settings",
+            "evaluations": 2,
+            "objectives": ["iterations", "deviation"],
+            "parameters": [{"key": "solver.amg_rebuild", "values": [5, 20]}],
+        },
         "sph.run": {"case": sph_case, "out": tmp_path / "sph"},
         "sph.fill": {"case": sph_case, "out": tmp_path / "sph_fill"},
         "structure.run": {

@@ -15,7 +15,7 @@ import os
 import sys
 
 BLUE, ORANGE, GREEN, GREY, RED = "#2f6fd0", "#d0582f", "#2e9a5a", "#9a9a9a", "#b3261e"
-PW, PH, EH = 430, 300, 250  # panel width, height of the front, of the effects
+PW, PH, ROW = 430, 300, 15  # panel width, height of the front, of a row of the effects
 
 
 def esc(s):
@@ -72,7 +72,8 @@ def front_panel(o, x0, y0, title):
     for k in range(ylo, yhi + 1):
         y = fy(10.0 ** k)
         out.append(f'<line x1="{l}" x2="{l + w}" y1="{y:.1f}" y2="{y:.1f}" stroke="#e6e6e6"/>')
-        out.append(f'<text x="{l - 6}" y="{y + 4:.1f}" text-anchor="end">1e{k}</text>')
+        low = k == ylo and any(c["deviation"] < floor for c in cands)
+        out.append(f'<text x="{l - 6}" y="{y + 4:.1f}" text-anchor="end">{"≤ " if low else ""}1e{k}</text>')
     for v in ticks(lo, hi):
         x = fx(v)
         out.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{t}" y2="{t + h}" stroke="#e6e6e6"/>')
@@ -127,11 +128,11 @@ def front_panel(o, x0, y0, title):
 def effects_panel(o, x0, y0):
     out = []
     rows = [e for e in o["effects"]]
-    l, w = x0 + 250, PW - 300
+    l, w = x0 + 226, PW - 256
     out.append(f'<text x="{x0 + PW / 2:.0f}" y="{y0 + 14}" text-anchor="middle" font-size="12.5">one setting changed alone: change of the cost</text>')
     vals = [abs(e["cost_change"]) for e in rows if e.get("cost_change") is not None]
     big = max(vals + [0.1])
-    row = min(15.0, (EH - 40) / max(len(rows), 1))
+    row = ROW
     mid = l + w / 2
     out.append(f'<line x1="{mid:.1f}" x2="{mid:.1f}" y1="{y0 + 22}" y2="{y0 + 24 + row * len(rows):.1f}" stroke="#444"/>')
     for i, e in enumerate(rows):
@@ -166,26 +167,43 @@ def main(argv):
             o = json.load(f)
         searches.append((title or os.path.basename(o["case"]), o))
     n = len(searches)
-    W, H = PW * n + 10, PH + EH + 44
+    legend = [
+        ("square", ORANGE, "the case as it is"),
+        ("dot", BLUE, "on the Pareto front"),
+        ("ring", GREY, "other candidates"),
+        ("triangle", GREEN, "recommended"),
+        ("square", GREEN, "one setting: cheaper, same answer"),
+        ("square", GREY, "one setting: answer changed"),
+    ]
+    W = PW * n + 10
+    # the legend in as many lines as the width needs
+    lines, x = [[]], 20
+    for item in legend:
+        wide = 30 + 6.6 * len(item[2])
+        if x + wide > W - 10 and lines[-1]:
+            lines.append([])
+            x = 20
+        lines[-1].append((x, item))
+        x += wide
+    EH = 34 + ROW * max(len(s["effects"]) for _, s in searches)
+    H = PH + EH + 12 + 18 * len(lines)
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
          f'font-family="sans-serif" font-size="11.5">', '<rect width="100%" height="100%" fill="white"/>']
     for i, (title, s) in enumerate(searches):
         o += front_panel(s, 5 + PW * i, 4, title)
         o += effects_panel(s, 5 + PW * i, PH + 4)
-    # legend
-    y = H - 14
-    x = 20
-    for mark, text in [
-        (f'<rect x="{{x}}" y="{y - 9}" width="10" height="10" fill="{ORANGE}"/>', "the case as it is"),
-        (f'<circle cx="{{x5}}" cy="{y - 4}" r="4" fill="{BLUE}"/>', "on the Pareto front"),
-        (f'<circle cx="{{x5}}" cy="{y - 4}" r="3" fill="none" stroke="{GREY}" stroke-width="1.3"/>', "other candidates"),
-        (f'<polygon points="{{x5}},{y - 11} {{x11}},{y + 1} {{xm1}},{y + 1}" fill="{GREEN}"/>', "recommended"),
-        (f'<rect x="{{x}}" y="{y - 9}" width="10" height="10" fill="{GREEN}"/>', "cheaper, same answer"),
-        (f'<rect x="{{x}}" y="{y - 9}" width="10" height="10" fill="{GREY}"/>', "answer changed"),
-    ]:
-        o.append(mark.format(x=x, x5=x + 5, x11=x + 11.5, xm1=x - 1.5))
-        o.append(f'<text x="{x + 16}" y="{y}">{text}</text>')
-        x += 30 + 7 * len(text)
+    for k, line in enumerate(lines):
+        y = PH + EH + 22 + 18 * k
+        for x, (mark, colour, text) in line:
+            if mark == "square":
+                o.append(f'<rect x="{x}" y="{y - 9}" width="10" height="10" fill="{colour}"/>')
+            elif mark == "dot":
+                o.append(f'<circle cx="{x + 5}" cy="{y - 4}" r="4" fill="{colour}"/>')
+            elif mark == "ring":
+                o.append(f'<circle cx="{x + 5}" cy="{y - 4}" r="3" fill="none" stroke="{colour}" stroke-width="1.3"/>')
+            else:
+                o.append(f'<polygon points="{x + 5},{y - 11} {x + 11.5},{y + 1} {x - 1.5},{y + 1}" fill="{colour}"/>')
+            o.append(f'<text x="{x + 16}" y="{y}">{text}</text>')
     o.append("</svg>")
     with open(dst, "w") as f:
         f.write("\n".join(o) + "\n")
