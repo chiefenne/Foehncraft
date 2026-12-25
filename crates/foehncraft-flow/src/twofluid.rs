@@ -47,10 +47,12 @@
 //! `[solver] outer_iterations` couple the phases.
 
 use crate::device::{
-    BlendBufs, Buf, Buf3, EliminateBufs, EliminatePhase, Lsq, Mask, MaterialBufs, TransportBufs,
-    TransportPhase, TwoFluidBufs, TwoFluidOp, VofBufs, VofOp,
+    BlendBufs, Buf, Buf3, EliminateBufs, EliminatePhase, ForceBufs, Lsq, Mask, MaterialBufs,
+    TransportBufs, TransportPhase, TwoFluidBufs, TwoFluidOp, VofBufs, VofOp, WeightBufs,
+    WeightPhase,
 };
 use crate::diag::{self, Diagnostic};
+use crate::expr::{self, Scalar, Vars};
 use crate::simplec::{Fields, Flow, Residuals, Work};
 use anyhow::{Context, Result};
 use foehncraft_core::exact::ExactSumIter;
@@ -123,6 +125,29 @@ impl Transport {
     }
 }
 
+/// The pressure force of the phases' momentum equations (D555).
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum PressureForce {
+    /// The gradient of the pressure at the cell centre less the weight of
+    /// the phase (MP3).
+    #[default]
+    Cell,
+    /// Built from the faces: each face's pressure jump less the hydrostatic
+    /// jump of the mixture, so that a layered mixture at rest (oil on
+    /// water, a steam dome over a pool) has no force left in the cells
+    /// beside its interface.
+    Face,
+}
+
+impl PressureForce {
+    fn is_default(&self) -> bool {
+        *self == PressureForce::Cell
+    }
+}
+
 /// `[two_fluid.gas]`: the dispersed phase.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -172,9 +197,10 @@ pub struct PhaseSection {
     /// that of `[two_fluid]`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface_tension: Option<f64>,
-    /// α of the phase at the start (default 0).
+    /// α of the phase at the start (default 0): a number or an expression
+    /// of x, y, z.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initial: Option<f64>,
+    pub initial: Option<Scalar>,
     /// The inflow of the phase per boundary (a boundary named by any phase
     /// is an inflow of all phases; a phase without an entry there has α = 0).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -214,7 +240,7 @@ pub struct Dispersed {
     /// σ against the liquid (default: that of `[two_fluid]`).
     pub surface_tension: Option<f64>,
     /// α at the start.
-    pub initial: f64,
+    pub initial: Scalar,
     /// Inflow per boundary.
     pub inflow: BTreeMap<String, InflowSection>,
     /// Lift.
@@ -351,9 +377,10 @@ pub struct TwoFluidSection {
     /// Surface tension σ (N/m) of the Eötvös numbers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface_tension: Option<f64>,
-    /// α_g at the start (default 0).
+    /// α_g at the start (default 0): a number or an expression of x, y, z,
+    /// e.g. a layer `"if(y > 0.05, 1, 0)"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initial: Option<f64>,
+    pub initial: Option<Scalar>,
     /// The inflow of gas per boundary (default: none).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub inflow: BTreeMap<String, InflowSection>,
@@ -386,6 +413,12 @@ pub struct TwoFluidSection {
     /// order, the fractions of all phases keep the sum 1; MP5a).
     #[serde(default, skip_serializing_if = "Transport::is_default")]
     pub transport: Transport,
+    /// The pressure force of the phases (default `cell`; `face`: built from
+    /// the pressure jumps of the faces less the weight of the mixture, which
+    /// leaves no false currents at a sharp interface between two
+    /// continuous phases).
+    #[serde(default, skip_serializing_if = "PressureForce::is_default")]
+    pub pressure_force: PressureForce,
     /// C_VM of the virtual mass force between each dispersed phase and the
     /// liquid (default 0: none; 0.5 for spheres; MP5a).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -435,7 +468,7 @@ impl TwoFluidSection {
                 viscosity: g.viscosity,
                 diameter: g.diameter,
                 surface_tension: self.surface_tension,
-                initial: self.initial.unwrap_or(0.0),
+                initial: self.initial.clone().unwrap_or_default(),
                 inflow: self.inflow.clone(),
                 lift: self.lift,
                 lift_coefficient: self.lift_coefficient,
@@ -452,7 +485,7 @@ impl TwoFluidSection {
                 viscosity: p.viscosity,
                 diameter: p.diameter,
                 surface_tension: p.surface_tension.or(self.surface_tension),
-                initial: p.initial.unwrap_or(0.0),
+                initial: p.initial.clone().unwrap_or_default(),
                 inflow: p.inflow.clone(),
                 lift: lift(p.lift),
                 lift_coefficient: p.lift_coefficient.or(self.lift_coefficient),
@@ -555,7 +588,10 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                 ),
             ));
         }
-        if !(0.0..1.0).contains(&g.initial) {
+        // (an expression is checked cell by cell when the run starts)
+        if let Scalar::Expr(_) = &g.initial {
+            expr::value(&g.initial, &case.env()?, Vars::SPACE, "two_fluid.initial")?;
+        } else if !(0.0..1.0).contains(&g.initial.number().unwrap_or(f64::NAN)) {
             return Err(bad(
                 "two_fluid.initial",
                 format!(
@@ -605,7 +641,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         }
     }
     // the total dispersed fraction must leave room for the liquid
-    let total0: f64 = phases.iter().map(|g| g.initial).sum();
+    let total0: f64 = phases.iter().filter_map(|g| g.initial.number()).sum();
     if total0 >= 1.0 {
         return Err(bad(
             "two_fluid.initial",
@@ -657,6 +693,14 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                 format!("[two_fluid] {key} {v} must be >= 0"),
             ));
         }
+    }
+    if t.pressure_force == PressureForce::Face && t.transport == Transport::Upwind {
+        return Err(bad(
+            "two_fluid.pressure_force",
+            "[two_fluid] pressure_force = \"face\" needs transport = \"bounded\" (or \
+             \"bounded-upwind\"): the fractions of the faces then add up to one"
+                .into(),
+        ));
     }
     if let Some(b) = &t.blending {
         let (a0, a1) = b.range();
@@ -1122,6 +1166,9 @@ pub struct TwoFluid {
     /// and a cell buffer for ρ_mix − ρ_l; `None` where every such face is
     /// parallel to gravity ([`wall_rows`]).
     wall_hydro: Option<(Buf3, Buf)>,
+    /// The face-based pressure force (D555, `pressure_force = "face"`): its
+    /// buffers and g·d per face.
+    force: Option<(ForceBufs, Buf)>,
     /// The totals.
     pub totals: Totals,
     /// The seconds of the parts of the steps.
@@ -1358,8 +1405,20 @@ impl TwoFluid {
         std::mem::swap(&mut fl.w, &mut d.w);
     }
 
-    /// The face fractions α_k,f upwind of the current phase fluxes.
+    /// The face fractions α_k,f of the volume balance: upwind of the
+    /// current phase fluxes, or with the face-based pressure force (D555)
+    /// interpolated linearly. At a sharp interface at rest the residual
+    /// fraction of each phase drifts towards its own side, so both upwind
+    /// fractions of the face come from the cell where the phase is absent:
+    /// they add up to zero, the face drops out of the pressure equation and
+    /// the pressures of the two layers lose their link. The linear ones add
+    /// up to one on every face.
     fn face_fractions(&self, fl: &mut Flow) -> Result<()> {
+        let scheme = if self.force.is_some() {
+            foehncraft_kernels::vof::SCHEME_LINEAR
+        } else {
+            foehncraft_kernels::vof::SCHEME_UPWIND
+        };
         let g0 = self.disp[0].grad_alpha;
         let dev = fl.dev.as_mut();
         let mut list: Vec<(Phase, Buf, Buf, Buf3)> = self
@@ -1377,7 +1436,7 @@ impl TwoFluid {
                     alpha: Some(ph.alpha),
                     grad: Some(grad),
                     alpha_b: Some(ab),
-                    scheme: foehncraft_kernels::vof::SCHEME_UPWIND,
+                    scheme,
                     dt: 0.0,
                     beta: 1.0,
                     out: Some(ph.alpha_f),
@@ -1940,6 +1999,30 @@ impl TwoFluid {
                 }
             }
         }
+        // the weight and the density of the mixture that the face-based
+        // pressure force sees (D555, [`k::mixture_weight`]), with the
+        // eliminated D_k of the last iteration (of the last step in the
+        // first one) and the slip of the step start, then the jumps and
+        // densities of the faces
+        if let Some((b, _)) = &self.force {
+            let weight = |ph: &Phase, d: Buf, kv: Buf| WeightPhase {
+                alpha: ph.alpha,
+                d,
+                rho: ph.rho,
+                kv,
+                u: ph.u_old,
+            };
+            let w = WeightBufs {
+                g: self.k.g,
+                alpha_min: self.k.alpha_min,
+                phases: (self.disp.iter())
+                    .map(|d| weight(&d.ph, d.w.d, d.kv))
+                    .collect(),
+                liquid: weight(&self.liq, fl.w.d, self.disp[0].kv),
+            };
+            dev.two_fluid_weight(&w, b)?;
+            dev.two_fluid_jump(b)?;
+        }
         if several && first {
             dev.copy(self.disp[0].kv, self.kv_sum)?;
             dev.copy(self.disp[0].mu_bit, self.mu_bit_sum)?;
@@ -1996,9 +2079,58 @@ impl TwoFluid {
                 dev.lincomb(self.liq.mat.jump, 1.0, self.liq.mat.jump, 1.0, self.tmp_f)?;
             }
         }
+        // (D555: the offsets of the fluxes take the weight of the mixture in
+        // place of the phase's own; the difference drives the slip, which the
+        // cell velocities carry)
+        if let Some((b, gd)) = &self.force {
+            for d in &self.disp {
+                let j = d.ph.mat.jump;
+                dev.lincomb(j, 1.0, j, d.k.rho_l - d.k.rho_g, *gd)?;
+                dev.lincomb(j, 1.0, j, 1.0, b.offset)?;
+            }
+            let j = self.liq.mat.jump;
+            dev.lincomb(j, 1.0, j, 1.0, b.offset)?;
+        }
         // (MP5b: the phases with their own turbulence take their own eddy
         // viscosity)
-        phase_turbulence::phase_viscosity(fl, self)
+        phase_turbulence::phase_viscosity(fl, self)?;
+        // (D555: no stress of a phase across the interface where it ends)
+        if self.force.is_some() {
+            for ph in self.disp.iter().map(|d| &d.ph).chain([&self.liq]) {
+                fl.dev.two_fluid_stress(ph.alpha, ph.mat.mu)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The face-based pressure force (D555) in place of the pressure
+    /// gradient of the flow's fields: ∇p → G + B with G the part of the
+    /// faces' jumps that the weight B of the mixture leaves
+    /// ([`k::face_force`]). The rows then take α_k (G + B − (ρ_k − ρ_l) g):
+    /// the acceleration of the mixture, zero at rest in every cell, plus
+    /// the buoyancy of the phase in the mixture, which moves no net volume
+    /// and vanishes where a phase is alone.
+    fn pressure_force(&self, fl: &mut Flow) -> Result<()> {
+        if let Some((b, _)) = &self.force {
+            let f = fl.f;
+            fl.dev
+                .two_fluid_force(b, true, f.p, Mask::Pressure, f.pb, f.grad_p)?;
+        }
+        Ok(())
+    }
+
+    /// The cell force of the Rhie–Chow flux of a phase of density `rho` in
+    /// the device's material buffers (D555): the weight of the mixture in
+    /// place of the phase's own, as its face offsets.
+    fn flux_body(&self, fl: &mut Flow, d: &MaterialBufs, rho: f64) -> Result<()> {
+        let (Some((b, _)), Some(body)) = (&self.force, d.body) else {
+            return Ok(());
+        };
+        for ((x, m), g) in (body.all().into_iter()).zip(b.body.all()).zip(self.k.g) {
+            fl.dev.lincomb(x, 1.0, x, 1.0, m)?;
+            fl.dev.subtract(x, (rho - self.liq.rho) * g)?;
+        }
+        Ok(())
     }
 
     /// The momentum equation of dispersed phase `which` (`Some(i)`, its
@@ -2023,6 +2155,7 @@ impl TwoFluid {
         let t = Instant::now();
         fl.update_boundaries()?;
         fl.gradients()?;
+        self.pressure_force(fl)?;
         if alpha < 1.0 {
             fl.relaxation_term(alpha)?;
         }
@@ -2031,7 +2164,7 @@ impl TwoFluid {
             let dev = fl.dev.as_mut();
             // the convecting flux α_k,f ṁ_k and the sink K V − Σ α_k,f ṁ_k
             let vm = self.section.virtual_mass.unwrap_or(0.0);
-            if vm > 0.0 {
+            if vm > 0.0 || self.force.is_some() {
                 // (with virtual mass α_k,f upwind of the CURRENT flux of the
                 // outer iteration, not of the step start: where the flux
                 // of a face turned in the iterations, the step-start α_k,f
@@ -2045,7 +2178,9 @@ impl TwoFluid {
                 // inertia multiplies that flux by C_VM ρ_l/ρ_k, 400-800
                 // for gas in water, so this matters only with it; without
                 // virtual mass the step-start fractions stay (results bit
-                // for bit as before).)
+                // for bit as before). With the face-based pressure force the
+                // fractions of the step start are the linear ones of the
+                // volume balance, D555.)
                 let (ab, grad) = match which {
                     Some(i) => (self.disp[i].alpha_b, self.disp[i].grad_alpha),
                     None => (self.alpha_lb, self.disp[0].grad_alpha),
@@ -2311,25 +2446,32 @@ impl TwoFluid {
     /// The predicted flux of the phase in the flow's fields into `w.m`
     /// and its pressure coefficients, after the elimination (the D of
     /// `w` carry α_k).
-    fn phase_flux(fl: &mut Flow, ph: &Phase, d: &MaterialBufs, alpha: f64) -> Result<()> {
+    fn phase_flux(&self, fl: &mut Flow, ph: &Phase, d: &MaterialBufs, alpha: f64) -> Result<()> {
         Self::select(fl, &ph.mat, d)?;
+        self.flux_body(fl, d, ph.rho)?;
         fl.update_boundaries()?;
         let w = fl.w;
         let relax = if alpha < 1.0 { w.relax } else { w.zero_face };
         // (the time-step term of the flux with the old-level difference)
         let a = fl.flux_args(Some(w.d), relax, Some((w.ds, ph.x_old, alpha)));
+        if let Some((b, _)) = &self.force {
+            return (fl.dev).two_fluid_flux(b, &a, ph.alpha, Some((w.dc, ph.cf)), w.m);
+        }
         fl.dev.mass_flux(&a, w.m)?;
         fl.dev.pressure_faces(w.dc, ph.cf)
     }
 
     /// The old-level Rhie–Chow difference ṁ − ρ ū·S of the phase in the
     /// flow's fields into `x_old`.
-    fn finish_phase(fl: &mut Flow, ph: &Phase, d: &MaterialBufs) -> Result<()> {
+    fn finish_phase(&self, fl: &mut Flow, ph: &Phase, d: &MaterialBufs) -> Result<()> {
         Self::select(fl, &ph.mat, d)?;
         fl.update_boundaries()?;
         fl.gradients()?;
         let a = fl.flux_args(None, fl.w.zero_face, None);
-        fl.dev.mass_flux(&a, ph.x_old)?;
+        match &self.force {
+            Some((b, _)) => fl.dev.two_fluid_flux(b, &a, ph.alpha, None, ph.x_old)?,
+            None => fl.dev.mass_flux(&a, ph.x_old)?,
+        }
         fl.dev
             .scaled_difference(ph.x_old, 1.0, fl.f.mass_flux, ph.x_old)
     }
@@ -2339,8 +2481,9 @@ impl TwoFluid {
         self.disp.iter().map(|d| d.name.clone()).collect()
     }
 
-    /// The host copies of α and the velocities, the totals.
-    fn download(&mut self, fl: &mut Flow) -> Result<()> {
+    /// The host copies of α and the velocities, the totals; `dt` is the step
+    /// that ended (`None` at the start).
+    fn download(&mut self, fl: &mut Flow, dt: Option<f64>) -> Result<()> {
         let n = self.disp.len();
         let dev = fl.dev.as_mut();
         for d in &mut self.disp {
@@ -2412,7 +2555,12 @@ impl TwoFluid {
         // scale is at least 10⁻¹² of the volume flux through the interior
         // faces; any case with an inflow keeps its own)
         let inner = 0.5 * q[..fl.disc.n_interior].iter().map(|x| x.abs()).exact_sum();
-        let big = (0.5 * qb.iter().map(|x| x.abs()).exact_sum()).max(1e-12 * inner);
+        let mut big = (0.5 * qb.iter().map(|x| x.abs()).exact_sum()).max(1e-12 * inner);
+        // (layers at rest, D555: nothing flows inside either, so the scale
+        // is at least a billionth of the volume of the box per step)
+        if let (Some(dt), Some(_)) = (dt, &self.force) {
+            big = big.max(1e-9 * self.volume.iter().copied().exact_sum() / dt);
+        }
         // (the volume the phase change makes leaves too, MP4)
         let made = match self.volume_source() {
             Some(b) => -dev.download(b)?.into_iter().exact_sum(),
@@ -2523,6 +2671,39 @@ fn wall_rows(fl: &Flow, geo: &Geometry, g: [f64; 3]) -> Option<[Vec<f64>; 3]> {
     any.then_some(h)
 }
 
+/// The fraction of every dispersed phase per cell at the start: the numbers
+/// of the case, or its expressions at the cell centres (each from 0 to 1,
+/// together at most 1; TWF001).
+fn start_fractions(
+    case: &crate::case::FlowCase,
+    specs: &[Dispersed],
+    geo: &Geometry,
+    nc: usize,
+) -> Result<Vec<Vec<f64>>> {
+    let env = case.env()?;
+    let mut out = Vec::with_capacity(specs.len());
+    let mut total = vec![0.0; nc];
+    for g in specs {
+        let v = expr::value(&g.initial, &env, Vars::SPACE, "two_fluid.initial")?;
+        let a: Vec<f64> = (0..nc).map(|c| v.at(geo.cell_centroid[c], 0.0)).collect();
+        for (c, (x, t)) in a.iter().zip(&mut total).enumerate() {
+            *t += x;
+            if !(0.0..=1.0).contains(x) || *t > 1.0 + 1e-12 {
+                return Err(bad(
+                    "two_fluid.initial",
+                    format!(
+                        "[two_fluid] `{}`: initial is {x} at {:?} (all phases to here {t}); a \
+                         fraction must be from 0 to 1 and the fractions add up to at most 1",
+                        g.name, geo.cell_centroid[c]
+                    ),
+                ));
+            }
+        }
+        out.push(a);
+    }
+    Ok(out)
+}
+
 /// Attaches `[two_fluid]` of `case` to the flow (after the start fields
 /// and the turbulence model; nothing without `[two_fluid]`).
 pub fn attach(
@@ -2604,12 +2785,20 @@ pub fn attach(
         ),
     };
     let volume = fl.disc.cell_volume[..nc].to_vec();
+    let start = start_fractions(case, &specs, geo, nc)?;
     let mut slots = Vec::new();
     for _ in 0..np {
         slots.push(fl.phase_slot()?);
     }
-    let hydro = wall_rows(fl, geo, kc.g);
-    let lf = fl.f;
+    // (the face-based pressure force has the hydrostatic part of the wall
+    // rows in its faces, D555)
+    let by_faces = sec.pressure_force == PressureForce::Face;
+    let hydro = if by_faces {
+        None
+    } else {
+        wall_rows(fl, geo, kc.g)
+    };
+    let (lf, lw) = (fl.f, fl.w);
     let dev = fl.dev.as_mut();
     // the device material buffers with a cell force and offsets
     dev.set_body_force(&[vec![0.0; nc], vec![0.0; nc], vec![0.0; nc]])?;
@@ -2727,7 +2916,7 @@ pub fn attach(
     for (p, ((g, kp), (gas_f, gas_w))) in specs.iter().zip(&kcs).zip(slots).enumerate() {
         let ph = phase(dev, kp.rho_g)?;
         dev.fill(ph.x_old, 0.0)?;
-        dev.fill(ph.alpha, g.initial)?;
+        dev.upload(ph.alpha, &start[p])?;
         let alpha_b = dev.alloc(nb)?;
         dev.upload(alpha_b, &at_faces(&|i| ab[p][i]))?;
         // the phase: the liquid's start velocity plus its terminal rise;
@@ -2779,7 +2968,7 @@ pub fn attach(
             share: if blend { Some(cell(dev)?) } else { None },
             kv_row: if pairs { Some(cell(dev)?) } else { None },
             u_lag: if pairs { Some(cell3(dev)?) } else { None },
-            alpha_host: vec![g.initial; nc],
+            alpha_host: start[p].clone(),
             velocity: [Vec::new(), Vec::new(), Vec::new()],
             totals: PhaseTotals {
                 name: g.name.clone(),
@@ -2787,7 +2976,7 @@ pub fn attach(
             },
         });
     }
-    let a0: f64 = specs.iter().map(|g| g.initial).sum();
+    let a0: Vec<f64> = (0..nc).map(|c| start.iter().map(|a| a[c]).sum()).collect();
     // the blending (MP5e): the liquid's share of the inflows from their
     // fractions
     let blend = match &sec.blending {
@@ -2835,6 +3024,29 @@ pub fn attach(
             })
         }
     };
+    let force = if by_faces {
+        let b = ForceBufs {
+            body: cell3(dev)?,
+            rho: cell(dev)?,
+            offset: face(dev)?,
+            rho_f: face(dev)?,
+        };
+        // g·d per face: the jump of a cell force g
+        let gd = face(dev)?;
+        for (x, g) in b.body.all().into_iter().zip(kc.g) {
+            dev.fill(x, g)?;
+        }
+        dev.fill(b.rho, kc.rho_l)?;
+        dev.two_fluid_jump(&b)?;
+        dev.copy(b.offset, gd)?;
+        // (before the first momentum equations: the density of the mixture)
+        for d in disp.iter().map(|d| d.w.d).chain([lw.d]) {
+            dev.fill(d, 1.0)?;
+        }
+        Some((b, gd))
+    } else {
+        None
+    };
     let tf = TwoFluid {
         section: sec,
         k: kc,
@@ -2874,6 +3086,7 @@ pub fn attach(
             }
             None => None,
         },
+        force,
         boil: None,
         energy: None,
         blend,
@@ -2883,7 +3096,7 @@ pub fn attach(
             dispersed: vec![0.0; np],
             ..Default::default()
         },
-        alpha_host: vec![a0; nc],
+        alpha_host: a0,
         gas_velocity: [Vec::new(), Vec::new(), Vec::new()],
     };
     let mut tf = Box::new(tf);
@@ -2914,7 +3127,7 @@ pub fn attach(
     }
     tf.face_fractions(fl)?;
     phase_turbulence::attach_own(fl, &mut tf, case, mesh, geo)?;
-    tf.download(fl)?;
+    tf.download(fl, None)?;
     if tf.energy.is_some() {
         heat::download(fl, &mut tf, true)?;
         tf.totals.energy = tf.energy.as_ref().map(|e| e.totals.clone());
@@ -2951,12 +3164,19 @@ struct Saved {
 /// take up their slip with their added mass over the first milliseconds.
 /// Without the virtual mass nothing changes: the phases keep the terminal
 /// rise speed alone as start value (they have no inertia to speak of and
-/// follow the drag within the first step), bit for bit as before.
+/// follow the drag within the first step), bit for bit as before. Phases
+/// started from an expression (layers) start with the liquid too: a layer
+/// that starts with the rise speed of its drops runs into the lid.
 pub fn start_with_liquid(fl: &mut Flow) -> Result<()> {
     let Some(tf) = fl.two_fluid.as_ref() else {
         return Ok(());
     };
-    if tf.section.virtual_mass.unwrap_or(0.0) <= 0.0 {
+    let layered = tf
+        .section
+        .dispersed()
+        .iter()
+        .any(|g| g.initial.number().is_none());
+    if tf.section.virtual_mass.unwrap_or(0.0) <= 0.0 && !layered {
         return Ok(());
     }
     let pairs: Vec<(Buf, Buf)> = tf
@@ -2966,6 +3186,19 @@ pub fn start_with_liquid(fl: &mut Flow) -> Result<()> {
         .collect();
     for (l, g) in pairs {
         fl.dev.copy(l, g)?;
+    }
+    // (the fluxes of the start still hold the terminal rise; they move the
+    // fractions in the first step)
+    if layered {
+        let lm = fl.f.mass_flux;
+        let fluxes: Vec<(Buf, f64)> = tf
+            .disp
+            .iter()
+            .map(|g| (g.f.mass_flux, g.ph.rho / tf.liq.rho))
+            .collect();
+        for (m, r) in fluxes {
+            fl.dev.lincomb(m, r, lm, 0.0, lm)?;
+        }
     }
     Ok(())
 }
@@ -3037,6 +3270,13 @@ pub fn restart_part(fl: &mut Flow) -> Result<Option<crate::restart::TwoFluidRest
             // interphase forces: the transport of the next step's start
             // uses them before the forces are evaluated again
             faces.push((format!("td_{i}"), dev.download(d.td)?));
+            // (D555: the density of the mixture takes the D of the last step)
+            if tf.force.is_some() {
+                cells.push((format!("d_{i}"), dev.download(d.w.d)?));
+            }
+        }
+        if tf.force.is_some() {
+            cells.push(("d_l".to_string(), dev.download(fl.w.d)?));
         }
         faces.push(("x_old_l".to_string(), dev.download(tf.liq.x_old)?));
         faces.push(("alpha_f_l".to_string(), dev.download(tf.liq.alpha_f)?));
@@ -3139,6 +3379,14 @@ pub fn restore(
                     dev.upload(d.td, &get(&r.faces, &td, nf)?)?;
                 }
             }
+            // (D555; a file written with the cell form lacks them: the first
+            // step takes the density of the mixture)
+            if tf.force.is_some() && r.cells.iter().any(|(k, _)| k == "d_l") {
+                for (i, d) in tf.disp.iter().enumerate() {
+                    dev.upload(d.w.d, &get(&r.cells, &format!("d_{i}"), nc)?)?;
+                }
+                dev.upload(fl.w.d, &get(&r.cells, "d_l", nc)?)?;
+            }
             dev.upload(tf.liq.x_old, &get(&r.faces, "x_old_l", nf)?)?;
             dev.upload(tf.liq.alpha_f, &get(&r.faces, "alpha_f_l", nf)?)?;
             dev.upload(tf.mu_eff, &get(&r.faces, "mu_eff", nf)?)?;
@@ -3170,7 +3418,7 @@ pub fn restore(
         }
         tf.totals = saved.totals;
         tf.refresh_fractions(fl)?;
-        tf.download(fl)
+        tf.download(fl, None)
     })();
     fl.two_fluid = Some(tf);
     res
@@ -3314,12 +3562,12 @@ fn step_inner(
         for i in 0..np {
             let g = tf.disp[i].ph;
             tf.swap(fl, i);
-            let r = TwoFluid::phase_flux(fl, &g, &d, alpha);
+            let r = tf.phase_flux(fl, &g, &d, alpha);
             tf.swap(fl, i);
             r?;
         }
         let l = tf.liq;
-        TwoFluid::phase_flux(fl, &l, &d, alpha)?;
+        tf.phase_flux(fl, &l, &d, alpha)?;
         tf.totals.gas_residual = tf
             .disp
             .iter()
@@ -3392,6 +3640,17 @@ fn step_inner(
                 w.zero_boundary,
                 w.gpc,
             )?;
+            // (D555: the cells take the correction as their faces do)
+            if let Some((b, _)) = &tf.force {
+                dev.two_fluid_force(
+                    b,
+                    false,
+                    w.pc,
+                    Mask::PressureCorrection,
+                    w.zero_boundary,
+                    w.gpc,
+                )?;
+            }
             dev.correct_fluxes(tf.liq.cf, w.m, w.pc, w.mc)?;
             dev.correct_velocity(w.dc, w.gpc, fl.f.u)?;
             for g in &tf.disp {
@@ -3458,15 +3717,15 @@ fn step_inner(
     for i in 0..np {
         let g = tf.disp[i].ph;
         tf.swap(fl, i);
-        let r = TwoFluid::finish_phase(fl, &g, &d);
+        let r = tf.finish_phase(fl, &g, &d);
         tf.swap(fl, i);
         r?;
     }
     let l = tf.liq;
-    TwoFluid::finish_phase(fl, &l, &d)?;
+    tf.finish_phase(fl, &l, &d)?;
     boiling::energy(fl, tf, dt)?;
     heat::energy(fl, tf, dt)?;
-    tf.download(fl)?;
+    tf.download(fl, Some(dt))?;
     tf.timing.rest += (clock_rest.elapsed().as_secs_f64() - in_loop).max(0.0);
     let cfl = tr.courant(fl, dt)?;
     fl.timings.gradients += t.elapsed().as_secs_f64();
