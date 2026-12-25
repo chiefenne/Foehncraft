@@ -534,13 +534,15 @@ the line:
 The line puts the limit at −24.8 °C. In the first centimetres, where a
 cell can lie between gas at 600 °C and air at −35 °C, single cells reach 2.0.
 
-**n-Heptane in a supersonic nozzle.** Wyslouzil's group measures how fast vapours
-nucleate in small Laval nozzles, with a pressure probe for the state of the
-gas and X-ray scattering for the droplets. `fog_heptane_nozzle.toml` rebuilds
-one of their runs: argon with 1.46 % n-heptane at 30 °C and 30 kPa. The vapour
-starts at a twentieth of its saturation pressure; 22 mm behind the throat the
-gas has cooled by 135 K, the vapour is 7 500 times supersaturated, and within
-some 15 µs it is all droplets of 17 nm. Their latent heat warms the gas by 23 K.
+**n-Heptane in a supersonic nozzle.** Wyslouzil's group measures how fast
+vapours nucleate in small Laval nozzles, with a pressure probe for the state
+of the gas and X-ray scattering for the droplets. `fog_heptane_nozzle.toml`
+rebuilds one of their runs: argon with 1.46 % n-heptane at 30 °C and 30 kPa.
+The vapour starts at a twentieth of its saturation pressure. 22 mm behind the
+throat the gas has cooled by 135 K and the vapour is 7 500 times
+supersaturated. The burst of nucleation lasts 13 µs; some 40 µs later all the
+vapour is in droplets of 17 nm, and their latent heat has warmed the gas by 23
+K.
 
 | n-Heptane, 440 Pa at the inlet | Measured (Ogunronbi et al. 2018) | Run |
 |---|---|---|

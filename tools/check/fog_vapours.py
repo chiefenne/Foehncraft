@@ -218,8 +218,8 @@ def main():
     step("formatting", ["cargo", "fmt", "--all", "--check"], exit_ok("cargo fmt clean"))
     step("records of the liquids", [sys.executable, "tools/data/condensed_species.py", "--check"], exit_ok("species-condensed.toml matches the library"))
     cargo = ["cargo", "test", "--locked", "--profile", "ci", "-p"]
-    step("kernel tests of the liquids", [*cargo, "foehncraft-kernels", "--lib", "--", "liquids::"], tests(8))
-    step("kernel tests of nucleation", [*cargo, "foehncraft-kernels", "--lib", "--", "nucleation::"], tests(15))
+    step("kernel tests of the liquids", [*cargo, "foehncraft-kernels", "--lib", "--", "liquids::"], tests(6))
+    step("kernel tests of nucleation", [*cargo, "foehncraft-kernels", "--lib", "--", "nucleation::"], tests(21))
     step("fog tests of the flow crate", [*cargo, "foehncraft-flow", "--test", "flow2", "--", "fog"], tests(24))
 
     def flow(case, name, *settings):
