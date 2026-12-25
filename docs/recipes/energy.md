@@ -829,14 +829,16 @@ Rules the run checks before it starts:
   solid region (REG004). Two regions of the same fluid may touch; they are
   one part of the flow.
 - Fluid cells connected through faces form a **fluid part**. In a case of
-  several parts every part needs a pressure boundary (an outlet or a
-  pressure inlet) of its own (REG003). The log lists the parts with their
+  several parts every part with an inlet or an outlet needs a pressure
+  boundary (an outlet or a pressure inlet) of its own (REG003); a part
+  without either is closed ([recipe 541](#closed-parts)). The log lists the parts with their
   regions, fluids and boundaries (REG005): check that each part has the
   boundaries you meant.
-- Not yet with several fluids (REG006): the variable density, gravity, a
-  rotating zone or frame, passive scalars, convective outlets and periodic
-  boundaries. Both SIMPLEC and the coupled solver run several fluids. They come with the next stages (MF-B
-  variable density per part, MF-C models per region).
+- Not yet with several fluids (REG006): static pressure values with
+  gravity, a rotating zone or frame, passive scalars and convective
+  outlets. Both SIMPLEC and the coupled solver run
+  several fluids.
+- One fluid laminar, the other turbulent: [recipe 534](#region-models).
 
 The report gives the heat flow through every interface
 (`interface-<solid>` for the `[fluid]`, `interface-<fluid region>-<solid>`
@@ -846,6 +848,102 @@ counterflow exchanger against ε–NTU.
 
 ```
 target/release/foehn flow examples/cases/flow/cht_counterflow_two_fluids.toml --out output/two_fluids
+```
+
+<a id="region-models"></a>
+## 534. Make one fluid region laminar beside a turbulent one, and give a region its own turbulent Prandtl number
+
+`[turbulence]` sets the model of the case. A fluid region may switch it
+off, or change the turbulent Prandtl number of its fluid:
+
+```toml
+[turbulence]
+model = "k-omega-sst"
+
+[regions.oil]
+kind = "fluid"
+zones = ["tube_side"]
+material = "light-oil"
+turbulence = "laminar"           # no eddy viscosity and no wall functions here
+
+[regions.air]
+kind = "fluid"
+zones = ["shell_side"]
+turbulent_prandtl = 0.9          # default: [energy] turbulent_prandtl
+```
+
+- **Decide by the Reynolds number of each stream**, on its hydraulic
+  diameter: below about 2300 in a duct it is laminar. A turbulence model
+  does not find that out by itself: in the air gap of gallery 534
+  (Re = 1489) SST raises the pressure drop by 23 % and the heat by 16 %.
+- A region is laminar or takes the model of `[turbulence]`; two different
+  turbulence models in one run are refused (REG011).
+- The model is that of a whole fluid part. Regions of the same fluid that
+  touch must be laminar together (REG011 names a face where they are not).
+- The log names the model of every part (REG005). The field `nu_t` is
+  exactly zero in a laminar region, and k, ω or ε are written as zero there.
+- Inlets of a laminar region need no turbulence values; given ones are
+  ignored with the warning BC009.
+- Not with `[les]`, `[[mrf]]` or `[[sliding]]` (REG011).
+
+```
+target/release/foehn flow examples/cases/flow/cht_laminar_gas_turbulent_water.toml --out output/region_models
+```
+
+<a id="closed-parts"></a>
+## 541. Seal a gas or a liquid between solids beside other fluids, with its own gravity and pressure
+
+A fluid part without any inlet or outlet is **closed**. It needs no
+pressure boundary: the solver pins its pressure in a cell of its own, and
+the log says `closed (pressure level of a reference cell)` for it (REG005).
+
+```toml
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[buoyancy]
+model = "variable-density"       # or "boussinesq"
+
+[energy]
+density = "variable"             # not with "boussinesq"
+thermodynamic_pressure = "closed-volume"
+
+[regions.argon]
+kind = "fluid"
+zones = ["gap"]
+material = "argon-fill"
+temperature = 293.15             # with operating_pressure: the state of the fill
+operating_pressure = 101325.0
+
+[regions.oil.buoyancy]           # optional, per fluid
+model = "none"                   # no body force in this fluid
+[regions.water.buoyancy]
+reference_temperature = 300.0    # default: the temperature of the region
+```
+
+- **The mass** of a closed gas is that of its fill: its material at its start
+  temperature (`[energy] initial`) and its operating pressure. Its pressure
+  p₀ then follows the temperatures. The log and `flow.json`
+  (`density.closed_parts`) give p₀, the fill pressure and the mass of
+  every closed part.
+- With `density = "variable"` a closed gas needs `thermodynamic_pressure =
+  "closed-volume"` (BUO005). Open parts keep their operating pressure. A
+  closed *liquid* of variable density is refused (ENE009): it has no gas
+  that takes its expansion; use the Boussinesq model for it.
+- **Buoyancy.** Every fluid takes ρ_ref and β from its own material at the
+  temperature of its region. `[regions.<name>.buoyancy]` changes them for
+  one fluid or switches its buoyancy off. It takes the model of
+  `[buoyancy]` or `none` (REG011).
+- **Pressure values** at the boundaries are reduced pressures (without the
+  weight of the column of that fluid); `pressure_kind = "static"` is
+  refused with several fluids and gravity (REG006).
+- **No steady state?** Tall gaps turn unsteady above Ra ≈ 5600 to 8000 on
+  the gap width (gases). When the residuals stop at 10⁻⁶ there, run in
+  time (`[time]`); closed parts and their restart work in time as well.
+- Closed parts run on one rank and on the CPU, as every conjugate case.
+
+```
+target/release/foehn flow examples/cases/flow/cht_triple_glazing.toml --out output/triple_glazing
 ```
 
 <a id="buoyancy"></a>
@@ -3804,6 +3902,14 @@ To use it for a junction of your own:
 - **Start.** `[initial] potential_flow = true` and `solver.amg_rebuild = 1`.
   With the default of 10 the finer mesh diverged in iteration 10
   ([pitfalls](../pitfalls.md#periodic-unit-bodies)).
+- **Blocks.** On the block mesh of KoflCraft SIMPLEC did not converge in
+  1 000 iterations: the residuals fell ever more slowly while the jet behind
+  the branch still moved. `--set solver.algorithm=coupled` converged in 198.
+- **Refine locally.** `refine.py RUN SETTINGS NEW_SETTINGS --by
+  pressure-gradient` (or `turbulence-intensity`) turns a finished run into
+  size boxes for KoflCraft; `judge.py` measures the runs against one on a
+  fine mesh. Refine where you read the answer: the cells help there and
+  nowhere else.
 - **Check.** Work out the mixing temperature from the inlets and compare it
   with the monitor `t_outlet`.
 

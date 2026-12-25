@@ -923,6 +923,156 @@ pip install matplotlib h5py numpy
 python3 -m tools.plot.cht_two_fluids docs/figures/gallery output/two_fluids
 ```
 
+<a id="region-models"></a>
+## 534. Laminar air in a narrow gap beside turbulent water: a turbulence model per fluid region
+
+<img src="../figures/gallery/cht_laminar_gas_turbulent_water.png" alt="Four panels over a plate 0.5 m long, the height stretched 14 times: air flows to the right through the lower gap of 2 mm, water to the left above a steel plate of 1 mm. Top: the temperature, the air cools from 350 K at the left to about 314 K at the right, the plate and the water stay near 300 K. Second: the ratio of eddy to molecular viscosity with the gap laminar: zero in the gap and the plate, up to 39 in the water, growing along its path. Third: the same ratio with k-omega SST in both fluids: the water unchanged, a faint band of eddy viscosity of a few times the molecular one in the gap. Bottom: the bulk temperature of the air along the gap: the dots of the laminar gap lie on the line of the exact laminar thermal entry problem, the dots of the run with SST everywhere up to 6 K below it" width="990" height="1035">
+
+**The case.** Many exchangers pair a stream in narrow passages, which is
+laminar, with a turbulent one. `cht_laminar_gas_turbulent_water.toml` is
+one plate of a gas cooler: air at 350 K and 6.75 m/s in a gap of 2 mm
+(Re = 1489 on the hydraulic diameter, below the 2300 of transition)
+against water at 300 K and 1 m/s in a channel of 10 mm (Re = 2.3·10⁴),
+with a steel plate of 1 mm between them. The case has one turbulence
+model, and the air region switches it off (D194, stage MF-C):
+
+```toml
+[turbulence]
+model = "k-omega-sst"
+
+[regions.gas]
+kind = "fluid"
+zones = ["gas"]
+material = "air"
+turbulence = "laminar"
+
+[regions.water]
+kind = "fluid"
+zones = ["water"]
+turbulent_prandtl = 0.9          # a region may have its own Pr_t too
+```
+
+**What the solver does.** The fluids are separate parts of the flow. In
+the cells of a laminar part the rows of k, ω (or ε and ζ) are held, the
+eddy viscosity is exactly zero, and its walls take the molecular shear and
+heat flux without wall functions; the other part does not notice. The
+tests compare each fluid with a run in which every region has that model,
+for k-ω SST, k-ε and k-ε-ζ-f: the turbulent one agrees to 10⁻⁵ K, the
+laminar one has the same pressure gradient and differs only on the cells
+at its inlet and outlet, where a case with a turbulence model has the
+transposed part of the viscous stress and a laminar case has not. The log names the model of each part:
+
+```
+[REG005]   part 1: 2000 cells, regions gas, fluid air at 325 K, laminar, boundaries xmin, xmax, ...
+[REG005]   part 2: 4000 cells, regions water, fluid water at 300 K, k-omega-sst, boundaries ymax, ...
+```
+
+**Result.** The bulk temperature of the air follows the exact solution of
+the laminar thermal entry problem (Graetz, with the resistance of the
+plate) within 0.12 K along the whole gap. The Nusselt number over the last
+fifth is 4.854 against 4.861 of the developed flow (one side isothermal,
+the other insulated; Shah and London 1978), and the pressure drop of
+197.7 Pa is within 1 % of 12 μ U L/h² = 199.5 Pa.
+
+| | gap laminar | k-ω SST in both fluids |
+|---|---|---|
+| pressure drop of the air | 197.7 Pa | 242.4 Pa (+23 %) |
+| heat per mm of depth | 0.530 W | 0.616 W (+16 %) |
+| Nu over the last fifth | 4.854 | 7.148 |
+| largest error of the bulk temperature | 0.12 K | 6.0 K |
+| pressure drop of the water | 370.92 Pa | 370.92 Pa |
+
+One model for the whole case is therefore wrong by a sixth of the heat
+here, and nothing in the run says so: a turbulence model stays turbulent
+at Reynolds numbers at which the real flow is laminar. The run converges
+in 721 SIMPLEC iterations (25 s on 6400 cells).
+
+A region is laminar or takes the model of `[turbulence]`; two different
+turbulence models in one run are refused (REG011).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/cht_laminar_gas_turbulent_water.toml --out output/region_models
+target/release/foehn flow examples/cases/flow/cht_laminar_gas_turbulent_water.toml \
+    --set 'regions.gas.turbulence="k-omega-sst"' --out output/region_models_sst
+pip install matplotlib h5py numpy
+python3 -m tools.plot.cht_region_models docs/figures/gallery output/region_models output/region_models_sst
+python3 tools/check/heat_exchanger.py          # the checks in one command
+```
+
+<a id="closed-parts"></a>
+## 541. A triple-glazed window in winter: argon and krypton sealed between the panes, each with its own pressure
+
+<img src="../figures/gallery/cht_triple_glazing.png" alt="Three panels of a window section 76 mm wide and 500 mm high: pane, argon, pane, krypton, pane, outdoor air. Left: the temperature falls from about 18 °C at the room side to -10 °C in the outdoor air, the gaps warmer at the top than at the bottom. Middle: the vertical velocity: the argon and the krypton rise along their warm pane and sink along the cold one at up to 50 and 67 mm/s, the outdoor air rises everywhere at 2 m/s. Right: the temperature across the window at three heights: straight lines through the gaps at mid height, S-shaped near the ends, with the pressures 986 mbar in the argon, 940 mbar in the krypton and 1013 mbar outside" width="1170" height="648">
+
+**The case.** `cht_triple_glazing.toml` is a window 0.5 m high with two
+sealed gaps: 14 mm of argon and 10 mm of krypton between three panes of
+4 mm. The room is at 20 °C (h = 7.7 W/(m² K)), outdoor air at −10 °C rises
+along the outside at 2 m/s. Radiation and the frame are left out. Three
+fluids, two of them closed, one of them turbulent, in one conjugate case
+(D194, stage MF-B):
+
+```toml
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[buoyancy]
+model = "variable-density"
+[energy]
+density = "variable"
+thermodynamic_pressure = "closed-volume"
+
+[regions.argon]
+kind = "fluid"
+zones = ["argon"]
+material = "argon-fill"
+temperature = 293.15               # of the fill, with 1.01325 bar
+turbulence = "laminar"
+```
+
+**What the solver does.** Every fluid part has its own pressure level. The
+open part takes that of its outlet; each closed part takes a reference
+cell. The body force is (ρ − ρ_ref) g with the reference density of each
+fluid, so a heavy gas beside a light one needs no large pressure to carry
+its own weight. Each closed gas keeps the mass it was filled with, and its
+thermodynamic pressure p₀ follows from that mass and its temperatures,
+p₀ = m R/(M ∫ dV/T).
+
+**Result.**
+
+| | argon | krypton |
+|---|---|---|
+| mean temperature of the two panes | 17.8 and 6.4 °C | 6.4 and −8.8 °C |
+| pressure (filled at 1013.25 mbar) | 985.8 mbar | 939.5 mbar |
+| difference to the outside | −27 mbar | −74 mbar |
+| Rayleigh number on the gap width | 4220 | 7530 |
+| Nusselt number | 1.189 | 1.193 |
+| conduction regime, 1 + Ra/(720 H/L) | 1.164 | 1.209 |
+
+The pressures agree with the formula above to all printed digits. The
+Nusselt numbers are within 2.2 % of the conduction regime of a tall cavity
+(Batchelor 1954): between the ends the heat crosses by conduction, and the
+circulation carries Ra k ΔT/720 of heat upwards, which enters and leaves at
+the ends. The heat into the room side pane is 16.3 W/m² (U = 0.543 W/(m² K)
+without radiation), and the outdoor air takes the same heat to 2·10⁻⁴.
+The pressure differences are the load that bends the panes of a real
+window (a difference of 74 mbar is 7.4 kN/m² on rigid panes; real panes
+give way until most of it is gone).
+
+The run converges in 322 SIMPLEC iterations (21 s on 12 000 cells). With
+wider gaps (18 mm and 12 mm) the residuals stop at 10⁻⁶: above Ra ≈ 5600
+to 8000 the flow in a tall gap turns into a stack of drifting cells, and a
+steady run finds no steady state. That is the flow, not the solver; such a
+gap needs a run in time.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/cht_triple_glazing.toml --out output/triple_glazing
+pip install matplotlib h5py numpy
+python3 -m tools.plot.cht_triple_glazing docs/figures/gallery output/triple_glazing
+python3 -m tools.plot.cht_triple_glazing --check output/triple_glazing
+python3 tools/check/heat_exchanger.py          # the checks in one command
+```
+
 <a id="heat-pipe"></a>
 ## 396. A flat heat pipe: wall, wick and vapour with evaporation and condensation at the wick surface
 
@@ -3911,6 +4061,20 @@ KOFL=/path/to/kofl MURMEL=/path/to/murmel FOEHN=target/release/foehn \
   examples/quickstart/check.sh output/quickstart
 ```
 
-runs the whole chain without a window (about 5 minutes on 4 cores) and
-prints PASS or FAIL for each of its six steps. How to set up such a case:
+runs the whole chain without a window (about 13 minutes on 4 cores) and
+prints PASS or FAIL for each of its 13 steps.
+
+**Four ways to mesh it.** The same case on a mesh of 27 blocks that KoflCraft
+proposes from the STL, and on two meshes that a script refines where the
+coarse run has its largest pressure gradient or turbulence intensity:
+
+<img src="../figures/quickstart/blocks-and-refined.jpg" alt="The temperature behind the branch with the cells drawn in, four times: the coarse mesh, the blocks, the mesh refined by the pressure gradient, and the mesh refined by the turbulence intensity" width="800" height="400">
+
+Against a mesh of 177 232 cells, the mean error of the temperature in the
+first three diameters behind the branch is 2.6 K on the coarse mesh, 2.4 K
+on the blocks, 1.3 K and 1.1 K on the refined meshes (55 173 and 60 069
+cells) and 0.9 K on the mesh that is finer everywhere (87 055 cells).
+Further behind, only the last one is better than the coarse mesh
+([quick start, step 7](../quickstart.md#7-refine-only-where-it-matters)).
+ How to set up such a case:
 [recipe 528](../recipes/energy.md#quickstart-t-junction).

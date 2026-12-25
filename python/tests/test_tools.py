@@ -46,7 +46,7 @@ def test_every_tool_through_call(tmp_path):
         "flow.run",
         case=flow / "les_vof_rayleigh_taylor.toml",
         out=mixing_out,
-        set=["mesh.generate.cells=[8,8,16]", "time.steps=2"],
+        set=["mesh.generate.cells=[8,8,16]", "time.steps=2", "output.fields_every=1"],
     )
     assert r["status"] == "finished", r["diagnostics"]
     compare_case = tmp_path / "compare.toml"
@@ -152,6 +152,12 @@ def test_every_tool_through_call(tmp_path):
             "widths": [2],
             "periodic": ["x", "y"],
         },
+        "post.aposteriori": {
+            "reference": mixing_out,
+            "runs": [{"name": "itself", "directory": mixing_out}],
+            "density": [3.0, 1.0],
+            "periodic": ["x", "y"],
+        },
         "post.datums": {"case": spray, "out": spray_out, "datums": ["x06", "outlet"]},
         "post.droplets": {"case": spray, "file": parcels, "datum": "nozzle_box"},
         "post.penetration": {"case": spray, "file": parcels},
@@ -202,6 +208,11 @@ def test_every_tool_through_call(tmp_path):
             "out": tmp_path / "circuits",
         },
         # bodies on spring laws without flow (relief valve stage RV1)
+        # the force curve of a coil spring from its wire (relief valve RV9)
+        "structure.coilcurve": {
+            "case": ROOT / "examples/cases/structure/relief_valve_coil.toml",
+            "out": tmp_path / "coil",
+        },
         "body.run": {
             "case": ROOT / "examples/cases/body/relief_plate_pop_off.toml",
             "out": tmp_path / "body",
@@ -297,6 +308,9 @@ def test_every_tool_through_call(tmp_path):
     assert results["circuits.run"]["format"] == "foehncraft.circuit-result"
     assert abs(results["body.run"]["bodies"][0]["first_lift_off"] - 0.03) < 1e-12
     assert results["body.springcurve"]["preload"] == 300.0
+    coil = results["structure.coilcurve"]
+    assert abs(coil["stiffness"] / coil["textbook"] - 1.0) < 0.03
+    assert (tmp_path / "coil" / "spring.toml").exists()
     assert results["motion.replay"]["passed"]
     assert len(results["motion.replay"]["report"]["checks"]) == 13
     assert (tmp_path / "bundle" / "motion.json").exists()
