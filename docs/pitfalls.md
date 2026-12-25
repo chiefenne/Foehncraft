@@ -59,6 +59,7 @@ instead.
 - [A GPU entry with one thread for a block of particles](#gpu-serial-threads)
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
 - [Heat sinks against measurements (metal and air on one mesh)](#measured-heat-sinks)
+- [Settings searches: what makes a gain look larger than it is](#settings-searches)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2769,3 +2770,45 @@ Lessons of the printed heat sinks of gallery 511.
 - **Read first what the reference part is.** The planning text called the
   reference of the source a sink with straight fins; its drawings show an
   array of rectangular pins. The dimensions decide, not the summary.
+
+<a id="settings-searches"></a>
+## Settings searches: what makes a gain look larger than it is
+
+Lessons of the three searches of gallery 535 (`foehn study settings`, D566).
+Each one first gave a wrong or flattering number; the tool now guards
+against all of them, and they apply to any comparison of settings by hand.
+
+- **A quantity that is zero but for round-off has no relative deviation.**
+  The mass flow through a wall (10⁻³⁵ kg/s), the pressure force on a
+  symmetry plane, the pressures of plane Couette flow (10⁻¹³ Pa) and a force
+  component across the flow gave "deviations" of order 1 to 100 between two
+  runs that agree to twelve digits. A quantity is measured against the
+  scale of its group (for pressures and temperatures the spread, not the
+  level), walls carry no mass flow and symmetry planes no load in the
+  answer, and pressures that differ by less than 10⁻⁸ of the largest stress
+  on a boundary are one pressure.
+- **Wall times on a machine that does other work move by 10 to 20 %.** The
+  first run of the case as it is took 11.4 s, its two repeats 9.6 s. Run the
+  case as it is and the candidates that matter again, in turn, take the
+  median, and let no gain count that is within the spread of the case as it
+  is. Measure that spread on each mesh: one slow first run on the search
+  mesh must not decide what holds on the finer one. A cost counted in
+  iterations has no such noise.
+- **A finer mesh at the same time step is another problem.** The start of
+  the cavity with two pressure corrections per step and a time step of 0.1 s
+  holds on 128 × 128 cells (Courant number 12) and not on 256 × 256: the
+  kinetic energy came out three times too high and the run failed its own
+  check against Ghia (RUN007), while the reference with three corrections
+  and tight linear solves was right. Halve the time step with the cell
+  size. A search that finds the case as it is off its own reference on the
+  finer mesh confirms nothing there, whatever the candidate does.
+- **A gain bought by stopping earlier is not a gain of the settings.** With
+  `solver.tolerance` among the settings the fastest candidate is nearly
+  always one that stops earlier, at a deviation that is still inside the
+  bar. Report the gain at the stopping test of the case beside it; on the
+  coupled backward-facing step that second number is zero.
+- **A conservative case file is an easy baseline.** The conjugate cases of
+  the catalogue ask for an energy solve to 10⁻¹⁰ in up to 300 iterations
+  (see [Heat sinks against measurements](#measured-heat-sinks)); most of
+  the gain on the heated wall is that solve cut short. Say what the
+  baseline was before quoting the gain.

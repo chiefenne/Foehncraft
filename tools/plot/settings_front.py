@@ -15,7 +15,7 @@ import os
 import sys
 
 BLUE, ORANGE, GREEN, GREY, RED = "#2f6fd0", "#d0582f", "#2e9a5a", "#9a9a9a", "#b3261e"
-PW, PH, ROW = 430, 300, 15  # panel width, height of the front, of a row of the effects
+PW, PH, ROW = 450, 340, 17  # panel width, height of the front, of a row of the effects
 
 
 def esc(s):
@@ -61,10 +61,10 @@ def front_panel(o, x0, y0, title):
     ylo, yhi = math.floor(min(ys)), math.ceil(max(ys) + 0.05)
     if yhi <= ylo:
         yhi = ylo + 1
-    l, t, w, h = x0 + 62, y0 + 34, PW - 86, PH - 84
+    l, t, w, h = x0 + 70, y0 + 68, PW - 94, PH - 122
     fx = lambda v: l + (v - lo) / (hi - lo) * w
     fy = lambda v: t + (yhi - math.log10(v)) / (yhi - ylo) * h
-    out.append(f'<text x="{x0 + PW / 2:.0f}" y="{y0 + 18}" text-anchor="middle" font-size="14">{esc(title)}</text>')
+    out.append(f'<text x="{x0 + PW / 2:.0f}" y="{y0 + 19}" text-anchor="middle" font-size="16.5">{esc(title)}</text>')
     # the band of "the same answer"
     yb = fy(o["threshold"])
     out.append(f'<rect x="{l}" y="{yb:.1f}" width="{w}" height="{t + h - yb:.1f}" fill="#e9f4ec"/>')
@@ -77,10 +77,10 @@ def front_panel(o, x0, y0, title):
     for v in ticks(lo, hi):
         x = fx(v)
         out.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{t}" y2="{t + h}" stroke="#e6e6e6"/>')
-        out.append(f'<text x="{x:.1f}" y="{t + h + 16}" text-anchor="middle">{v:g}</text>')
+        out.append(f'<text x="{x:.1f}" y="{t + h + 17}" text-anchor="middle">{v:g}</text>')
     out.append(f'<line x1="{l}" x2="{l + w}" y1="{yb:.1f}" y2="{yb:.1f}" stroke="{GREEN}" stroke-dasharray="5 3"/>')
-    out.append(f'<text x="{l + w - 4}" y="{yb + 13:.1f}" text-anchor="end" fill="{GREEN}">same answer below</text>')
-    out.append(f'<text x="{l + w / 2:.0f}" y="{t + h + 34}" text-anchor="middle">{cost_name(o)}</text>')
+    out.append(f'<text x="{l + w - 4}" y="{yb + 15:.1f}" text-anchor="end" fill="{GREEN}">same answer below</text>')
+    out.append(f'<text x="{l + w / 2:.0f}" y="{t + h + 37}" text-anchor="middle">{cost_name(o)}</text>')
     out.append(f'<text x="{x0 + 14}" y="{t + h / 2:.0f}" text-anchor="middle" transform="rotate(-90 {x0 + 14} {t + h / 2:.0f})">deviation from the reference</text>')
     # the front as a staircase, cheapest first
     front = sorted((p for p in pts if p[2]["id"] in o["front"]), key=lambda p: p[0])
@@ -113,43 +113,45 @@ def front_panel(o, x0, y0, title):
         for c in lost:
             kinds[c["status"]] = kinds.get(c["status"], 0) + 1
         note += " (" + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())) + ")"
-    out.append(f'<text x="{l + 6}" y="{t + 14}" fill="#555">{esc(note)}</text>')
+    out.append(f'<text x="{x0 + PW / 2:.0f}" y="{y0 + 38}" text-anchor="middle" fill="#555">{esc(note)}</text>')
     r = o.get("recommended")
     tr = o.get("transfer")
     line = "the settings of the case stay"
     if r:
         line = f'recommended: {100 * r["gain"]:.0f} % less'
-        if tr and tr.get("gain") is not None:
+        if tr and tr.get("holds") and tr.get("gain") is not None:
             line += f', {100 * tr["gain"]:.0f} % on the finer mesh'
-    out.append(f'<text x="{l + 6}" y="{t + 29}" fill="#555">{esc(line)}</text>')
+        elif tr:
+            line += ", not confirmed on the finer mesh"
+    out.append(f'<text x="{x0 + PW / 2:.0f}" y="{y0 + 55}" text-anchor="middle" fill="#555">{esc(line)}</text>')
     return out
 
 
 def effects_panel(o, x0, y0):
     out = []
     rows = [e for e in o["effects"]]
-    l, w = x0 + 226, PW - 256
-    out.append(f'<text x="{x0 + PW / 2:.0f}" y="{y0 + 14}" text-anchor="middle" font-size="12.5">one setting changed alone: change of the cost</text>')
+    l, w = x0 + 252, PW - 286
+    out.append(f'<text x="{x0 + PW / 2:.0f}" y="{y0 + 16}" text-anchor="middle" font-size="14">one setting changed alone: change of the cost</text>')
     vals = [abs(e["cost_change"]) for e in rows if e.get("cost_change") is not None]
     big = max(vals + [0.1])
     row = ROW
     mid = l + w / 2
-    out.append(f'<line x1="{mid:.1f}" x2="{mid:.1f}" y1="{y0 + 22}" y2="{y0 + 24 + row * len(rows):.1f}" stroke="#444"/>')
+    out.append(f'<line x1="{mid:.1f}" x2="{mid:.1f}" y1="{y0 + 26}" y2="{y0 + 28 + row * len(rows):.1f}" stroke="#444"/>')
     for i, e in enumerate(rows):
-        y = y0 + 24 + row * i
+        y = y0 + 28 + row * i
         key = e["key"].replace("solver.", "")
-        out.append(f'<text x="{l - 8}" y="{y + row - 4:.1f}" text-anchor="end" font-size="10.5">{esc(key)} = {esc(e["value"])}</text>')
+        out.append(f'<text x="{l - 8}" y="{y + row - 4:.1f}" text-anchor="end" font-size="12">{esc(key)} = {esc(e["value"])}</text>')
         c = e.get("cost_change")
         if c is None:
-            out.append(f'<text x="{mid + 4:.1f}" y="{y + row - 4:.1f}" font-size="10.5" fill="{RED}">{esc(e["status"])}</text>')
+            out.append(f'<text x="{mid + 4:.1f}" y="{y + row - 4:.1f}" font-size="12" fill="{RED}">{esc(e["status"])}</text>')
             continue
-        bw = abs(c) / big * (w / 2 - 34)
+        bw = abs(c) / big * (w / 2 - 40)
         same = e.get("deviation") is not None and e["deviation"] <= o["threshold"]
         colour = (GREEN if c < 0 else ORANGE) if same else GREY
         bx = mid - bw if c < 0 else mid
         out.append(f'<rect x="{bx:.1f}" y="{y + 2:.1f}" width="{max(bw, 0.5):.1f}" height="{row - 4:.1f}" fill="{colour}"/>')
         tx = mid - bw - 3 if c < 0 else mid + bw + 3
-        out.append(f'<text x="{tx:.1f}" y="{y + row - 4:.1f}" text-anchor="{"end" if c < 0 else "start"}" font-size="10.5">{100 * c:+.0f} %</text>')
+        out.append(f'<text x="{tx:.1f}" y="{y + row - 4:.1f}" text-anchor="{"end" if c < 0 else "start"}" font-size="12">{100 * c:+.0f} %</text>')
     return out
 
 
@@ -179,16 +181,16 @@ def main(argv):
     # the legend in as many lines as the width needs
     lines, x = [[]], 20
     for item in legend:
-        wide = 30 + 6.6 * len(item[2])
+        wide = 32 + 7.4 * len(item[2])
         if x + wide > W - 10 and lines[-1]:
             lines.append([])
             x = 20
         lines[-1].append((x, item))
         x += wide
-    EH = 34 + ROW * max(len(s["effects"]) for _, s in searches)
+    EH = 42 + ROW * max(len(s["effects"]) for _, s in searches)
     H = PH + EH + 12 + 18 * len(lines)
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
-         f'font-family="sans-serif" font-size="11.5">', '<rect width="100%" height="100%" fill="white"/>']
+         f'font-family="sans-serif" font-size="13">', '<rect width="100%" height="100%" fill="white"/>']
     for i, (title, s) in enumerate(searches):
         o += front_panel(s, 5 + PW * i, 4, title)
         o += effects_panel(s, 5 + PW * i, PH + 4)
