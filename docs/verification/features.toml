@@ -4872,9 +4872,36 @@ evidence = [
 ]
 gaps = [
   "the blending fractions (0.3 and 0.7) and the drop size of the liquid are choices, not measured; no packed layer, phase inversion or settling time is compared with measurements; the steam core of the pipe and the settling box are demonstrations",
-  "spurious currents at a sharp interface: in the settling box the cell velocities at the interface reach 3 cm/s after 10 s and 9 cm/s at 30 s while the face fluxes keep the layers in place (the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure); a face-based force as D293 (5) of the volume of fluid is not built; the stratified channel and the B-9 boiling case of the plan are not run",
+  "with the default force of the cells spurious currents stay at a sharp interface (3 cm/s after 10 s, 9 cm/s at 30 s in the settling box); pressure_force = \"face\" removes them (multiphase.two-fluid-face-force); the stratified channel and the B-9 boiling case of the plan are not run",
   "one velocity field per phase: the liquid's drops in a packed layer and the liquid around bubbles share one velocity; a second liquid is a dispersed phase lighter than [fluid] (TWF001 refuses a heavier one)",
   "the drag between two dispersed phases uses the other phases' velocities of the start of the outer iteration (lagged in the rows, exact in the elimination); transient BDF1, one process; the GPU (PTX) entry two_fluid_blend is built but was never run on a GPU",
+]
+
+[[feature]]
+id = "multiphase.two-fluid-face-force"
+area = "Multiphase"
+title = "Face-based pressure force of the two-fluid model: layers at rest stay at rest at every density ratio; start fractions as expressions (L3, D555)"
+switch = "[two_fluid] pressure_force = \"face\""
+decisions = ["D555"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::layers_at_rest_have_no_force", what = "air over oil over water on cells of unequal heights: no force in any cell, at both interfaces and both walls, to 1e-9 N/m3" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::an_interface_accelerates_as_one_body", what = "a common acceleration of air and water gives each cell its own density times the acceleration, also in the two cells at the interface" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::the_weight_of_a_mixture_moves_no_volume", what = "the weight of one phase alone, of locked phases (mean) and of freely falling ones (harmonic mean); at that pressure gradient the eliminated velocities of air and drops at four pairs of drag and slip leave the volume flux unchanged to 1e-9" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::the_flux_of_a_phase_at_the_end_of_its_layer", what = "in a uniform mixture the flux of the single-phase Rhie-Chow kernel to 1e-14; at the end of a layer the velocity of the layer alone and the mobility of the two half cells in series" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::a_phase_carries_no_stress_beyond_its_end", what = "the share of the viscous stress is 1 in a uniform mixture, 0 where the phase ends, the series value between" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::layers_at_rest_stay_at_rest", what = "air and oil over water with a sharp interface, 60 steps from rest: the mixture stays below 2e-5 and 2e-6 m/s and the fractions of the layers within 1e-6", doc = "docs/gallery/multiphase.md#two-fluid-face-force" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::a_two_layer_wave_swings_at_the_period_of_theory", what = "air over water in a closed box, coarse mesh: level within 0.1 of the start height after a quarter of the period of two layers (Lamb), tilted the other way by 0.85 to 1.02 of it after half", doc = "docs/gallery/multiphase.md#two-fluid-face-force" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::the_face_force_keeps_the_column_and_the_restart", what = "the bubble column keeps the drag-balance slip to 2e-3, and 20 + 20 steps from restart.h5 give the profiles of 40 in one to 1e-9" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::face_force_refusals", what = "TWF001 for the face force with the first-order transport and for a start expression outside 0 to 1" },
+  { kind = "exact", case = "two_fluid_sloshing_layers", what = "period 0.6235 s against 0.6258 s of linear theory (-0.4 %; 0.6266 s on 40 x 20 cells and 2 ms, 0.6238 s at 0.5 ms), 0.86 of the height left after one swing, water volume kept to 1e-14", doc = "docs/gallery/multiphase.md#two-fluid-face-force" },
+  { kind = "consistency", case = "two_fluid_oil_water_layers", what = "oil and water after they separated: the largest speed of the mixture 0.75 mm/s at 30 s and falling (94 mm/s with the force of the cells)", doc = "docs/gallery/multiphase.md#two-fluid-face-force" },
+]
+gaps = [
+  "no measurement is compared (the stratified channel is not run); the wave theory holds for layers that do not slip, so the box takes 0.1 mm drops and bubbles, whose drag locks the phases in the cells of the surface; with 1 mm the wave loses more than half its height in half a swing, and a drag law for a large sharp surface is not built",
+  "small eddies in the air above the steps of the sloshing surface, up to about twice the speed of the main flow",
+  "drops that fall through more than about one cell per step break a run at the density ratio of air and water (1 mm drops, 1 ms, 2.5 mm cells); explicit transport of the fractions",
+  "tested on orthogonal meshes only in the runs (unequal cell heights in the kernel tests); transient BDF1, one process; the GPU (PTX) entries are built but were never run on a GPU",
 ]
 
 [[feature]]

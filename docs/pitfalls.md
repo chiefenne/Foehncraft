@@ -1134,6 +1134,31 @@ Found with the circuits behind the walls (SF7c, #356):
   virtual mass fail earlier (0.64 s against 0.77 s). The packed steam
   layer needs the continuous-phase blending of MP5e.
 
+- **An absent phase still has a velocity, and it must not reach the
+  interface.** In a cell of pure water the air carries the rise speed of
+  its last bubble, in a cell of pure air the water falls at metres per
+  second. Three ways it stirred layers at rest: through the distance
+  weights of the face velocity (take the fractions into the weights),
+  through the linear face fraction in the viscous stress (take the two
+  half cells in series), and through the start fluxes, which held the
+  terminal rise although the velocities had been set to zero (#526).
+- **Do not weigh falling drops as part of the air.** With the density of
+  the mixture in the hydrostatic jump, 0.1 % of water in the air above a
+  water surface lowered the pressure there and pulled the water up; the
+  growth did not depend on the time step, so it looked like physics. The
+  drops load the air only through their drag. Leaving that drag out was
+  wrong too: the layers came apart again and the sloshing wave grew above
+  its start height (#526, D555).
+- **Upwind face fractions can add up to zero.** At a sharp interface at
+  rest each phase drifts towards its own side, so both upwind fractions
+  come from the cell where the phase is absent, the face drops out of the
+  pressure equation, and the two layers lose their link. The volume
+  balance takes linear fractions with the face force (#526).
+- **A wave of two layers needs phases that do not slip.** With 1 mm drops
+  and bubbles the sloshing box was 5 % slow and lost half its height in
+  half a swing; that was the drag of the model, not the force. Lock the
+  phases (0.1 mm) before comparing with a theory of one velocity (#526).
+
 - **"Bit for bit" includes the order of the sums of the booking.** The
   first version added the boundary volume of a step to `volume_out` once
   per step instead of once per α sub-step: the solution and every field
