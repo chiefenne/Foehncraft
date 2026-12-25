@@ -1001,7 +1001,7 @@ adds them up. The log and `flow.json` (`exchangers`) give, per exchanger:
 
 | Value | Definition |
 |---|---|
-| inlet and outlet temperature | mean over the open faces, weighted with the mass flow |
+| inlet and outlet temperature | mean over the inlets and over the outlets, weighted with the mass flow; what flows back in at an outlet is taken off there |
 | C | capacity rate ṁ c̄_p from the enthalpies and the temperatures of the stream |
 | duty Q | mean of the heat the hot stream gives and the cold one takes; `unbalanced` is the difference |
 | effectiveness ε | Q/(C_min (T_hot,in − T_cold,in)) |

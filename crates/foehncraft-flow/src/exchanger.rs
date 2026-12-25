@@ -77,12 +77,13 @@ impl ExchangerSection {
 }
 
 /// What one stream carries through its open boundaries: Σ ṁ (kg/s), Σ ṁ h
-/// (W) and Σ ṁ T (kg K/s) of the inflow and of the outflow faces.
+/// (W) and Σ ṁ T (kg K/s) of the boundaries it enters and of those it
+/// leaves by.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct StreamFlow {
-    /// The faces with flow into the domain.
+    /// The boundaries with a net flow into the domain.
     pub inflow: [f64; 3],
-    /// The faces with flow out of it.
+    /// The boundaries with a net flow out of it.
     pub outflow: [f64; 3],
     /// The heat (W) that conduction brings in through these faces (a fixed
     /// inlet temperature passes some against a slow stream).
@@ -90,18 +91,20 @@ pub struct StreamFlow {
 }
 
 impl StreamFlow {
-    /// Adds a face: the mass flow out of the domain, h, T and the heat
-    /// conducted in.
-    pub fn add(&mut self, m: f64, h: f64, t: f64, q: f64) {
+    /// Adds a boundary: the net Σ ṁ, Σ ṁ h and Σ ṁ T out of the domain and
+    /// the heat conducted in. A boundary is an inlet or an outlet as a
+    /// whole: what a vortex carries back in through an outlet lowers the
+    /// flow that leaves and is no second inlet.
+    pub fn add(&mut self, net: [f64; 3], q: f64) {
         self.conduction += q;
-        let (side, m) = if m < 0.0 {
-            (&mut self.inflow, -m)
+        let (side, sign) = if net[0] < 0.0 {
+            (&mut self.inflow, -1.0)
         } else {
-            (&mut self.outflow, m)
+            (&mut self.outflow, 1.0)
         };
-        side[0] += m;
-        side[1] += m * h;
-        side[2] += m * t;
+        for (s, n) in side.iter_mut().zip(net) {
+            *s += sign * n;
+        }
     }
 
     fn join(&mut self, o: &Self) {
@@ -122,7 +125,8 @@ pub struct Stream {
     pub mass_flow: f64,
     /// The mass-flow weighted temperature of the inflow (K).
     pub inlet_temperature: f64,
-    /// The mass-flow weighted temperature of the outflow (K).
+    /// The mass-flow weighted temperature of the outflow (K), net of what
+    /// flows back in at an outlet.
     pub outlet_temperature: f64,
     /// ṁ c̄_p (W/K), c̄_p the mean between inlet and outlet.
     pub capacity_rate: f64,
@@ -450,8 +454,9 @@ mod tests {
     /// A stream of ṁ c_p = `c` (c_p = 1000) from `a` to `b`.
     fn stream(c: f64, a: f64, b: f64) -> StreamFlow {
         let mut s = StreamFlow::default();
-        s.add(-c / 1000.0, 1000.0 * (a - 298.15), a, 0.0);
-        s.add(c / 1000.0, 1000.0 * (b - 298.15), b, 0.0);
+        let m = c / 1000.0;
+        s.add([-m, -c * (a - 298.15), -m * a], 0.0);
+        s.add([m, c * (b - 298.15), m * b], 0.0);
         s
     }
 
@@ -484,6 +489,28 @@ mod tests {
             &stream(10.0, 300.0, 300.0 + q / 10.0),
         );
         assert!((x.ntu - 1.0).abs() < 1e-10, "{}", x.ntu);
+    }
+
+    /// Air that a vortex carries back in through the outlet changes neither
+    /// the inlet temperature nor the capacity rate.
+    #[test]
+    fn backflow_at_an_outlet_is_no_inlet() {
+        let (m, cp, t) = (0.01, 1000.0, [300.0, 320.0]);
+        let mut s = StreamFlow::default();
+        s.add([-m, -m * cp * t[0], -m * t[0]], 0.0);
+        // 1.2 m leaves at 320 K, 0.2 m comes back at 325 K
+        let out = [(1.2 * m, t[1]), (-0.2 * m, 325.0)];
+        let sum = |f: &dyn Fn(f64, f64) -> f64| out.iter().map(|&(m, t)| f(m, t)).sum::<f64>();
+        s.add(
+            [sum(&|m, _| m), sum(&|m, t| m * cp * t), sum(&|m, t| m * t)],
+            0.0,
+        );
+        let x = Stream::of("air", &s, false);
+        assert!((x.mass_flow - m).abs() < 1e-15);
+        assert_eq!(x.inlet_temperature, 300.0);
+        assert!((x.outlet_temperature - 319.0).abs() < 1e-9);
+        assert!((x.capacity_rate - m * cp).abs() < 1e-9);
+        assert!((x.heat - 190.0).abs() < 1e-9);
     }
 
     /// EXC002 where 5 % of the heat of the hot stream does not arrive.
