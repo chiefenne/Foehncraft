@@ -895,8 +895,18 @@ run, V7.35).
 laminar and a turbulent region in one fluid part, and region models with
 `[les]` or (laminar regions) rotating zones. Each fluid equals the run in
 which every region has its model (SST, k-ε, k-ε-ζ-f). Conjugate cases now
-write the turbulence fields. The buoyancy model per region follows with
-gravity for several fluids.
+write the turbulence fields.
+
+**Stage MF-B completed 2026-12-25 (#541)**: a part without an inlet or an
+outlet is closed and gets a reference cell in the flow solver (SIMPLEC and
+coupled); REG003 stays for a part with an inlet or an outlet and no
+pressure boundary. Every fluid has its own buoyancy law from its material,
+changed or switched off by `[regions.<name>.buoyancy]`. With
+`thermodynamic_pressure = "closed-volume"` every closed gas keeps the mass
+of its fill and gets its own p₀, in steady runs, in time and through a
+restart. V7.34: three parts and four materials in one case, each equal to
+its run alone (heat to 1e-5, p₀ to 1e-6). Open: closed liquids of variable
+density (ENE009), the static pressure field with several fluids, ranks.
 
 Added 2026-11-20 at the maintainer's request: conjugate heat transfer must
 model tube-and-fin and other heat exchangers, with several fluid regions of

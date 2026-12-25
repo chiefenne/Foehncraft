@@ -1,7 +1,7 @@
 """One command that checks the heat exchanger stages (D194, stage 7 page
 §9c) on this machine.
 
-    pip install numpy
+    pip install numpy h5py
     python3 tools/check/heat_exchanger.py [--profile ci] [--only STEP ...]
 
 It builds foehn, runs the solver tests of the stages and the cases of the
@@ -12,14 +12,17 @@ whether every step passed; the exit status is 0 only then. About 2 minutes
 on 4 cores after the build.
 
     build             cargo build of the solver
-    tests             the tests of the fluid parts and of the models per
-                      fluid region
+    tests             the tests of the fluid parts, of the models per fluid
+                      region and of the closed parts
     gap               laminar air beside turbulent water (stage MF-C): the
                       pressure drop of the air is that of Poiseuille flow
                       (2 %), the heat the air gives equals the heat the
                       water takes (1e-6)
     gap, one model    the same with SST in the gap too: more pressure drop
                       and more heat, the water side unchanged (1e-4)
+    window            two sealed gases beside outdoor air (stage MF-B): the
+                      pressure of each gas from its mass (1e-5), Nu against
+                      the conduction regime (3 %), the heat balance (1e-3)
 """
 
 import argparse
@@ -32,10 +35,14 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+from tools.plot import cht_triple_glazing  # noqa: E402
+
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
 WORK = TARGET / "heat-exchanger-check"
 CASES = REPO / "examples" / "cases" / "flow"
 TESTS = ["fluids::", "region_models::"]
+TESTS2 = ["closed_parts::"]
 
 results = []
 
@@ -94,11 +101,15 @@ def main():
         return done.returncode == 0, "cargo build"
 
     def tests():
-        done = command("tests", ["cargo", "test", "--profile", a.profile, "-p", "foehncraft-flow", "--test", "flow",
-                                 "--", *TESTS])
-        counts = [re.findall(r"(\d+) (passed|failed)", x) for x in done.stdout.splitlines() if x.startswith("test result")]
-        passed, bad = (sum(int(n) for c in counts for n, k in c if k == word) for word in ("passed", "failed"))
-        return done.returncode == 0 and passed > 0, f"{passed} passed, {bad} failed"
+        passed, bad, ok = 0, 0, True
+        for program, names in (("flow", TESTS), ("flow2", TESTS2)):
+            done = command(f"tests-{program}", ["cargo", "test", "--profile", a.profile, "-p", "foehncraft-flow",
+                                                "--test", program, "--", *names])
+            counts = [re.findall(r"(\d+) (passed|failed)", x) for x in done.stdout.splitlines()
+                      if x.startswith("test result")]
+            n, m = (sum(int(n) for c in counts for n, k in c if k == word) for word in ("passed", "failed"))
+            passed, bad, ok = passed + n, bad + m, ok and done.returncode == 0 and n > 0
+        return ok, f"{passed} passed, {bad} failed"
 
     def gap():
         s = flow(foehn, "gap", "cht_laminar_gas_turbulent_water")
@@ -118,7 +129,15 @@ def main():
         return p > 1.1 * p0 and q > 1.05 * q0 and abs(w / w0 - 1) < 1e-4, (
             f"pressure drop of the air x {p / p0:.3f}, heat x {q / q0:.3f}, water x {w / w0:.6f}")
 
-    steps = {"build": build, "tests": tests, "gap": gap, "gap, one model": one_model}
+    def window():
+        s = flow(foehn, "window", "cht_triple_glazing")
+        rows, walls, q = cht_triple_glazing.gaps(WORK / "window")
+        wrong = cht_triple_glazing.out_of_band(rows, walls)
+        text = ", ".join(f"{g['name']} {g['p0'] / 100:.1f} mbar, Nu {g['nu']:.3f} ({g['nu_theory']:.3f})" for g in rows)
+        return s["converged"] and not wrong, f"{s['iterations']} iterations, {q:.2f} W/m², {text}" + (
+            f"; out of its band: {', '.join(wrong)}" if wrong else "")
+
+    steps = {"build": build, "tests": tests, "gap": gap, "gap, one model": one_model, "window": window}
     unknown = [n for n in a.only if n not in steps]
     if unknown:
         ap.error(f"no step {unknown[0]!r}; the steps are: {', '.join(steps)}")

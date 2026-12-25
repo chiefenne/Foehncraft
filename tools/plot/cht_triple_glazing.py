@@ -79,24 +79,30 @@ def gaps(run):
     return rows, walls, q
 
 
-def check(run):
-    """The numbers of the example; the list of what is out of its band."""
-    rows, walls, q = gaps(run)
+def out_of_band(rows, walls):
+    """The names of the numbers that are out of their bands."""
     wrong = []
-    print(f"heat through the window {q:.2f} W/m² (without radiation), U = {q / 30.0:.3f} W/(m² K)")
-    balance = walls["interface-panes"] / walls["xmin"] - 1.0
-    print(f"into the air against out of the room {balance:+.2e}")
-    if abs(balance) > 1e-3:
+    if abs(walls["interface-panes"] / walls["xmin"] - 1.0) > 1e-3:
         wrong.append("ledger")
     for g in rows:
-        print(f"{g['name']}: p0 {g['p0']:.1f} Pa ({(g['p0'] - FILL_P) / 100.0:+.1f} mbar), from mass and temperatures "
-              f"{g['p0_mass']:.1f} Pa; {g['warm'] - 273.15:.2f} to {g['cold'] - 273.15:.2f} °C, Ra {g['ra']:.0f}, "
-              f"Nu {g['nu']:.3f}, conduction regime {g['nu_theory']:.3f}")
         if abs(g["p0"] / g["p0_mass"] - 1.0) > 1e-5:
             wrong.append(f"p0 of {g['name']}")
         if abs(g["nu"] / g["nu_theory"] - 1.0) > 0.03:
             wrong.append(f"Nu of {g['name']}")
     return wrong
+
+
+def check(run):
+    """Prints the numbers of the example; returns what is out of its band."""
+    rows, walls, q = gaps(run)
+    print(f"heat through the window {q:.2f} W/m² (without radiation), U = {q / 30.0:.3f} W/(m² K)")
+    balance = walls["interface-panes"] / walls["xmin"] - 1.0
+    print(f"into the air against out of the room {balance:+.2e}")
+    for g in rows:
+        print(f"{g['name']}: p0 {g['p0']:.1f} Pa ({(g['p0'] - FILL_P) / 100.0:+.1f} mbar), from mass and temperatures "
+              f"{g['p0_mass']:.1f} Pa; {g['warm'] - 273.15:.2f} to {g['cold'] - 273.15:.2f} °C, Ra {g['ra']:.0f}, "
+              f"Nu {g['nu']:.3f}, conduction regime {g['nu_theory']:.3f}")
+    return out_of_band(rows, walls)
 
 
 def image(out, run):

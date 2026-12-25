@@ -998,6 +998,79 @@ python3 -m tools.plot.cht_region_models docs/figures/gallery output/region_model
 python3 tools/check/heat_exchanger.py          # the checks in one command
 ```
 
+<a id="closed-parts"></a>
+## 541. A triple-glazed window in winter: argon and krypton sealed between the panes, each with its own pressure
+
+<img src="../figures/gallery/cht_triple_glazing.png" alt="Three panels of a window section 76 mm wide and 500 mm high: pane, argon, pane, krypton, pane, outdoor air. Left: the temperature falls from about 18 °C at the room side to -10 °C in the outdoor air, the gaps warmer at the top than at the bottom. Middle: the vertical velocity: the argon and the krypton rise along their warm pane and sink along the cold one at up to 50 and 67 mm/s, the outdoor air rises everywhere at 2 m/s. Right: the temperature across the window at three heights: straight lines through the gaps at mid height, S-shaped near the ends, with the pressures 986 mbar in the argon, 940 mbar in the krypton and 1013 mbar outside" width="1170" height="648">
+
+**The case.** `cht_triple_glazing.toml` is a window 0.5 m high with two
+sealed gaps: 14 mm of argon and 10 mm of krypton between three panes of
+4 mm. The room is at 20 °C (h = 7.7 W/(m² K)), outdoor air at −10 °C rises
+along the outside at 2 m/s. Radiation and the frame are left out. Three
+fluids, two of them closed, one of them turbulent, in one conjugate case
+(D194, stage MF-B):
+
+```toml
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[buoyancy]
+model = "variable-density"
+[energy]
+density = "variable"
+thermodynamic_pressure = "closed-volume"
+
+[regions.argon]
+kind = "fluid"
+zones = ["argon"]
+material = "argon-fill"
+temperature = 293.15               # of the fill, with 1.01325 bar
+turbulence = "laminar"
+```
+
+**What the solver does.** Every fluid part has its own pressure level. The
+open part takes that of its outlet; each closed part takes a reference
+cell. The body force is (ρ − ρ_ref) g with the reference density of each
+fluid, so a heavy gas beside a light one needs no large pressure to carry
+its own weight. Each closed gas keeps the mass it was filled with, and its
+thermodynamic pressure p₀ follows from that mass and its temperatures,
+p₀ = m R/(M ∫ dV/T).
+
+**Result.**
+
+| | argon | krypton |
+|---|---|---|
+| mean temperature of the two panes | 17.8 and 6.4 °C | 6.4 and −8.8 °C |
+| pressure (filled at 1013.25 mbar) | 985.8 mbar | 939.5 mbar |
+| difference to the outside | −27 mbar | −74 mbar |
+| Rayleigh number on the gap width | 4220 | 7530 |
+| Nusselt number | 1.189 | 1.193 |
+| conduction regime, 1 + Ra/(720 H/L) | 1.164 | 1.209 |
+
+The pressures agree with the formula above to all printed digits. The
+Nusselt numbers are within 2.2 % of the conduction regime of a tall cavity
+(Batchelor 1954): between the ends the heat crosses by conduction, and the
+circulation carries Ra k ΔT/720 of heat upwards, which enters and leaves at
+the ends. The heat into the room side pane is 16.3 W/m² (U = 0.543 W/(m² K)
+without radiation), and the outdoor air takes the same heat to 2·10⁻⁴.
+The pressure differences are the load that bends the panes of a real
+window (a difference of 74 mbar is 7.4 kN/m² on rigid panes; real panes
+give way until most of it is gone).
+
+The run converges in 322 SIMPLEC iterations (21 s on 12 000 cells). With
+wider gaps (18 mm and 12 mm) the residuals stop at 10⁻⁶: above Ra ≈ 5600
+to 8000 the flow in a tall gap turns into a stack of drifting cells, and a
+steady run finds no steady state. That is the flow, not the solver; such a
+gap needs a run in time.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/cht_triple_glazing.toml --out output/triple_glazing
+pip install matplotlib h5py numpy
+python3 -m tools.plot.cht_triple_glazing docs/figures/gallery output/triple_glazing
+python3 -m tools.plot.cht_triple_glazing --check output/triple_glazing
+python3 tools/check/heat_exchanger.py          # the checks in one command
+```
+
 <a id="heat-pipe"></a>
 ## 396. A flat heat pipe: wall, wick and vapour with evaporation and condensation at the wick surface
 

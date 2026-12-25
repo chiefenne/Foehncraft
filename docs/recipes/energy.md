@@ -827,13 +827,14 @@ Rules the run checks before it starts:
   solid region (REG004). Two regions of the same fluid may touch; they are
   one part of the flow.
 - Fluid cells connected through faces form a **fluid part**. In a case of
-  several parts every part needs a pressure boundary (an outlet or a
-  pressure inlet) of its own (REG003). The log lists the parts with their
+  several parts every part with an inlet or an outlet needs a pressure
+  boundary (an outlet or a pressure inlet) of its own (REG003); a part
+  without either is closed ([recipe 541](#closed-parts)). The log lists the parts with their
   regions, fluids and boundaries (REG005): check that each part has the
   boundaries you meant.
-- Not yet with several fluids (REG006): a closed volume of a variable
-  density, gravity outside a heat pipe, a rotating zone or frame, passive
-  scalars and convective outlets. Both SIMPLEC and the coupled solver run
+- Not yet with several fluids (REG006): static pressure values with
+  gravity, a rotating zone or frame, passive scalars and convective
+  outlets. Both SIMPLEC and the coupled solver run
   several fluids.
 - One fluid laminar, the other turbulent: [recipe 534](#region-models).
 
@@ -885,6 +886,62 @@ turbulent_prandtl = 0.9          # default: [energy] turbulent_prandtl
 
 ```
 target/release/foehn flow examples/cases/flow/cht_laminar_gas_turbulent_water.toml --out output/region_models
+```
+
+<a id="closed-parts"></a>
+## 541. Seal a gas or a liquid between solids beside other fluids, with its own gravity and pressure
+
+A fluid part without any inlet or outlet is **closed**. It needs no
+pressure boundary: the solver pins its pressure in a cell of its own, and
+the log says `closed (pressure level of a reference cell)` for it (REG005).
+
+```toml
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[buoyancy]
+model = "variable-density"       # or "boussinesq"
+
+[energy]
+density = "variable"             # not with "boussinesq"
+thermodynamic_pressure = "closed-volume"
+
+[regions.argon]
+kind = "fluid"
+zones = ["gap"]
+material = "argon-fill"
+temperature = 293.15             # with operating_pressure: the state of the fill
+operating_pressure = 101325.0
+
+[regions.oil.buoyancy]           # optional, per fluid
+model = "none"                   # no body force in this fluid
+[regions.water.buoyancy]
+reference_temperature = 300.0    # default: the temperature of the region
+```
+
+- **The mass** of a closed gas is that of its fill: its material at its start
+  temperature (`[energy] initial`) and its operating pressure. Its pressure
+  p₀ then follows the temperatures. The log and `flow.json`
+  (`density.closed_parts`) give p₀, the fill pressure and the mass of
+  every closed part.
+- With `density = "variable"` a closed gas needs `thermodynamic_pressure =
+  "closed-volume"` (BUO005). Open parts keep their operating pressure. A
+  closed *liquid* of variable density is refused (ENE009): it has no gas
+  that takes its expansion; use the Boussinesq model for it.
+- **Buoyancy.** Every fluid takes ρ_ref and β from its own material at the
+  temperature of its region. `[regions.<name>.buoyancy]` changes them for
+  one fluid or switches its buoyancy off. It takes the model of
+  `[buoyancy]` or `none` (REG011).
+- **Pressure values** at the boundaries are reduced pressures (without the
+  weight of the column of that fluid); `pressure_kind = "static"` is
+  refused with several fluids and gravity (REG006).
+- **No steady state?** Tall gaps turn unsteady above Ra ≈ 5600 to 8000 on
+  the gap width (gases). When the residuals stop at 10⁻⁶ there, run in
+  time (`[time]`); closed parts and their restart work in time as well.
+- Closed parts run on one rank and on the CPU, as every conjugate case.
+
+```
+target/release/foehn flow examples/cases/flow/cht_triple_glazing.toml --out output/triple_glazing
 ```
 
 <a id="buoyancy"></a>
