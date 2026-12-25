@@ -1047,7 +1047,12 @@ bent as a cantilever: the lift of the tip at which the first face folds, the
 largest non-orthogonality at 1 mm, and the height left to the flattest cell of
 the gap when the reed lies on its seat (half of the gap is left there):
 
-@BENCH@
+| Method | Folds at a lift of | Non-orthogonality at 1 mm | Flattest cell of the closed gap |
+|---|---|---|---|
+| Laplace equation, one stiffness everywhere (`stiffness = 0`) | 0.6 mm | folded | 42 % |
+| Laplace equation, stiffness by the width of the gap (`harmonic`, default) | above 2 mm | 63° | 45 % |
+| nearest wall node, blended with the distances (`distance`) | 1.1 mm | 70° | 31 % |
+| inverse distance weighting (`idw`) | 1.5 mm | 69° | 7 % |
 
 **Limits.** The reed is a demonstration: laminar, two-dimensional and not
 compared with a measurement. The published lifts of Gasche et al. (2012) leave

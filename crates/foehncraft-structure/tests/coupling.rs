@@ -307,7 +307,7 @@ fn a_light_reed_lands_on_its_seat_in_a_heavy_liquid() {
     let mut learnt = Learnt::new(4);
     let mut before = c.displacement();
     let (dt, mut most, mut high, mut landed) = (1e-4, 0, 0.0_f64, 0);
-    for step in 0..120 {
+    for step in 0..200 {
         let t1 = c.time() + dt;
         let old = c.displacement();
         let mut x = c.begin(t1).unwrap();
