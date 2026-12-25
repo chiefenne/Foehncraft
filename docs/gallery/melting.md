@@ -8,6 +8,7 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | 510 | [Octadecane that melts beside a warm wall, and water past growing ice](#melting-flow) | C2 | the melt flows; `drag`, `dendrite_spacing` |
 | 512 | [A sharp front inside the cell, against the enthalpy method](#melting-sharp-front) | C4 | `[energy.melting] front = "sharp"` |
 | 514 | [Ice that needs more room than its water](#melting-surface) | C3 | `[[vof.phase]] melting`, `solid.density` |
+| 516 | [Ice in a store, in a pipe and on a cold wall beside warm water](#ice-water) | I1 | `[buoyancy] expansion = "curve"` |
 
 ---
 
@@ -249,4 +250,94 @@ C=examples/cases/flow; F="target/release/foehn flow"
 $F $C/freezing_column.toml --out output/freezing_column
 $F $C/ice_cup.toml --out output/ice_cup
 python3 -m tools.plot.melting_surface docs/figures/gallery output/ice_cup output/freezing_column
+```
+
+---
+
+<a id="ice-water"></a>
+## 516. Ice in tanks, pipes and stores: water that is densest at 4 °C
+
+<img src="../figures/gallery/ice_store.png" alt="An ice store after 2, 8, 30 and 120 minutes. Above the temperature, below the speed of the water with the ice pale: rings of ice grow around five pipes, warm water collects at the bottom once the tank is below 4 °C, the rings touch after half an hour, and after two hours only two corners at the top are still water" width="800" height="343">
+
+**An ice store is charged.** `ice_store.toml`: five pipes of 16 mm in two
+staggered rows stand at −8 °C in a tank of water at 6 °C; the model is the
+cut through them. Water is densest at 4 °C. The first cold water
+sinks; after 8 minutes the tank is near 2 °C and it is the other way round:
+the coldest water rises past the pipes, and the warmest that is left lies at
+the bottom. After half an hour all water is at 0 °C and nothing flows any
+more; from then on the store freezes by conduction alone:
+
+| Time | Share of ice |
+|---|---|
+| 2 min | 9.6 % |
+| 8 min | 20.8 % |
+| 30 min | 52.2 % |
+| 60 min | 76.1 % |
+| 120 min | 93.5 % |
+
+The thicker the ice, the slower: the last quarter takes longer than the
+first three. The heat balance closes to
+3e-6 of the heat flow in the worst of the 14 400 steps, early on when many
+cells begin to freeze at once.
+
+The buoyancy takes the density curve of the water as it is
+(`[buoyancy] expansion = "curve"`, D548) in place of one expansion
+coefficient, which would have the wrong sign on one side of 4 °C. The pipes
+are cut out of a box mesh.
+
+<img src="../figures/gallery/ice_front_convection.png" alt="Ice on a cold wall beside warm water. Left the speed of the water with the ice pale: along the ice the cold water rises, above it warmer water sinks, and both leave the ice as one jet that falls slantwise through the cell. Right the thickness of the ice over the height: the run and the measured points have the same shape, thin at the top, thickest a little above half height; the run is a tenth thinner there" width="1210" height="572">
+
+**Against a measurement.** `ice_front_convection.toml`: a cell of 240 mm,
+one side at −10 °C, the other at +10 °C (Wang, Jiang, Du, Sun &
+Calzavarini, arXiv 2012.12078). The bounds were set
+before the run: the mean thickness within 0.03 of the side, the root mean
+square of the difference over the height within 0.04.
+
+| Thickness of the ice over the side of the cell | Run | Measured | Difference |
+|---|---|---|---|
+| Mean over the height | 0.158 | 0.180 | −0.021 (bound 0.03) |
+| Thickest place | 0.220 at 0.55 of the height | 0.244 at 0.55 | −0.024 |
+| Root mean square of the difference | | | 0.030 (bound 0.04) |
+
+Below 4 °C the water along the ice rises, above it the water sinks. Where
+both meet they leave the ice as one jet, and the ice turns from thick to
+thin. The run puts that turn 0.05 of the height higher than the measurement,
+and its ice is thinner: by 10 % in the middle, a quarter at the bottom and
+40 % at the very top. The measured points are read off a figure of the paper. The run is
+2D; the cell of the experiment is 60 mm deep, and the friction of its front
+and back wall slows the water. Whether that is the reason for the thinner
+ice has not been tried. The mean still grew by 0.0002 in the last 500 s of
+20 000 s.
+
+<img src="../figures/gallery/freezing_pipe.png" alt="Ice in a pipe with a cold wall. Above the temperature over length and radius with the ice front in white, below the radius that is left: it falls from 10 mm to 6 mm along 200 mm, and the run lies on the curve from the heat transfer of Graetz" width="800" height="512">
+
+**A cold pipe.** `freezing_pipe.toml`: water enters a pipe of 20 mm with
+5 °C and 2 cm/s; its wall is at −2 °C. The heat that a laminar flow gives to
+the wall per length does not depend on the radius that is left (Graetz), so
+the steady ice follows from ln(R₀/R) = k_s (T_m − T_w)/(k_l (T_in − T_m)
+G(ξ)) (Zerkle & Sunderland, J. Heat Transfer 90 (1968) 183). After 200 mm only 6 of the
+10 mm radius are open.
+
+| Cells over the radius | Mean of (R/R₀)² | Difference to 0.484 |
+|---|---|---|
+| 20 | 0.530 | +9.6 % |
+| 40 | 0.501 | +3.5 % |
+| 80 | 0.498 | +2.9 % |
+
+The rest that does not vanish belongs to the theory: it leaves out the
+conduction along the pipe, which counts at the entry. Behind the entry the
+radius is right within 1.6 %.
+
+**The slot between walls on both sides of the density maximum** is the exact
+check of the body force alone (`tests/buoyancy.rs`): a fluid that is densest
+in the middle is lighter at both walls and rises on both sides,
+v = (a² b θ² g/12 ν)(1 − ξ⁴) with half the width a and half the temperature
+difference θ, where a linear law would let one side sink. The kinetic energy
+is right within 1 % on 32 cells and converges with second order.
+
+```
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow; F="target/release/foehn flow"
+for c in ice_store ice_front_convection freezing_pipe; do $F $C/$c.toml --out output/$c; done
+python3 -m tools.plot.ice_water docs/figures/gallery output/ice_store output/ice_front_convection output/freezing_pipe
 ```

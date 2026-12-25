@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, D540 to D547)
+# Step 41: melting and solidification (L35, D540 to D548)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -37,7 +37,7 @@ equation stores ρ(h_s(T) + L f).
 | C2 | melting with flow: drag of the solid, buoyancy of the melt | implemented |
 | C4 | sharp front for pure substances on the same mesh, compared with the enthalpy method | implemented |
 | C3 | density jump with a free surface | implemented |
-| I1 | ice in pipes, tanks and heat stores | planned |
+| I1 | ice in pipes, tanks and heat stores | implemented |
 | R1 | residual stress, first laws | planned |
 
 ## Decisions
@@ -64,6 +64,9 @@ equation stores ρ(h_s(T) + L f).
   volume with one fluid keeps one density. The solid does not move, also not
   when the liquid below it grows: freezing from the top of a closed vessel
   needs a solid that carries stress.
+- **D548** Water near 4 °C by its density curve in the body force only
+  (`[buoyancy] expansion = "curve"`): the flow keeps one density in every
+  other term, as in the Boussinesq model with one coefficient.
 
 ## Limits of C1, C2 and C4
 

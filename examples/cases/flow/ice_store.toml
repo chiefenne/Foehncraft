@@ -1,0 +1,124 @@
+# An ice store that is charged: ice grows around cold pipes in a tank of
+# water (step 41, stage I1).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/ice_store.toml
+#
+# Five pipes of 16 mm in two staggered rows stand at -8 °C in water of 6 °C.
+# The model is the cut through them, 120 mm x 84 mm, with insulated tank walls. The
+# water is densest at 4 °C: the first cold water sinks; once the tank is below
+# 4 °C the coldest rises, and the warmest water left lies at the bottom.
+# The pipes are cut out of the box mesh ([immersed] method = "cut").
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.12, 0.084, 0.001]
+cells = [100, 70, 1]
+
+[fluid]
+material = "water"
+temperature = 277.15
+
+[materials.water]
+kind = "liquid"
+description = "water from 0 to 12 °C"
+specific_heat = 4200.0
+conductivity = 0.57
+[materials.water.density]
+form = "expression"
+expression = "999.972 * (1 - 9.297173e-6 * abs(T - 277.17933)^1.894816)"
+source = "Gebhart & Mollendorf, Deep-Sea Res. 24 (1977) 831"
+[materials.water.viscosity]
+form = "expression"
+expression = "2.414e-5 * 10^(247.8 / (T - 140))"
+[materials.water.melting]
+temperature = 273.15
+latent_heat = 3.34e5
+solid = { specific_heat = 2100.0, conductivity = 2.2 }
+
+[immersed]
+method = "cut"
+[[immersed.body]]
+name = "pipe_1"
+shape = "cylinder"
+centre = [0.02, 0.025, 0.0]
+radius = 0.008
+[[immersed.body]]
+name = "pipe_2"
+shape = "cylinder"
+centre = [0.06, 0.025, 0.0]
+radius = 0.008
+[[immersed.body]]
+name = "pipe_3"
+shape = "cylinder"
+centre = [0.1, 0.025, 0.0]
+radius = 0.008
+[[immersed.body]]
+name = "pipe_4"
+shape = "cylinder"
+centre = [0.04, 0.059, 0.0]
+radius = 0.008
+[[immersed.body]]
+name = "pipe_5"
+shape = "cylinder"
+centre = [0.08, 0.059, 0.0]
+radius = 0.008
+
+[energy]
+initial = 279.15
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[buoyancy]
+model = "boussinesq"
+expansion = "curve"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.pipe_1]
+type = "wall"
+[boundary.pipe_1.energy]
+temperature = 265.15
+[boundary.pipe_2]
+type = "wall"
+[boundary.pipe_2.energy]
+temperature = 265.15
+[boundary.pipe_3]
+type = "wall"
+[boundary.pipe_3.energy]
+temperature = 265.15
+[boundary.pipe_4]
+type = "wall"
+[boundary.pipe_4.energy]
+temperature = 265.15
+[boundary.pipe_5]
+type = "wall"
+[boundary.pipe_5.energy]
+temperature = 265.15
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 0.5
+end_time = 7200.0
+
+[output]
+wall_csv = false
+fields_every = 240
+
+[verification]
+require_convergence = false
