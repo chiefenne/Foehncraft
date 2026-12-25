@@ -59,6 +59,7 @@ instead.
 - [A GPU entry with one thread for a block of particles](#gpu-serial-threads)
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
 - [Heat sinks against measurements (metal and air on one mesh)](#measured-heat-sinks)
+- [A light structure in a liquid, and its contacts](#structure-in-a-liquid)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2769,3 +2770,31 @@ Lessons of the printed heat sinks of gallery 511.
 - **Read first what the reference part is.** The planning text called the
   reference of the source a sink with straight fins; its drawings show an
   array of rectangular pins. The dimensions decide, not the summary.
+
+<a id="structure-in-a-liquid"></a>
+## A light structure in a liquid, and its contacts
+
+Stage MS6 (#529): a steel reed in water, whose added mass is many times its
+own.
+
+- **Solve the contact with the added mass in it.** In a pass of the coupling
+  the reed alone, light and under a force that was computed for another
+  position, hit 40 to 50 nodes of its seat, others in every pass, and 30
+  passes did not agree on the first step of the landing; a contact penalty a
+  thousand times softer brought it to 12. With what the passes show of the
+  flow's answer to the motion in the contact solve, as a low-rank stiffness,
+  it takes 6 with the full penalty.
+- **The answer of the flow is not symmetric.** The symmetric part alone
+  (added mass) stalls at a residual of some 10⁻³, because the pressure drop
+  of the narrow gap depends on the tip and acts on the whole reed. Keep the
+  rest of the secants too.
+- **A mesh stiffness by the distance from the moving wall folds a closing
+  gap.** It leaves the whole squeeze to the layer at the seat, which is gone
+  when a third of the gap is. Use the distance from the moving wall plus that
+  from the nearest wall that stays: in a gap it is constant.
+- **A coupling that cannot reach its solution looks like a stiff flow.** The
+  solver shortens a displacement that folds the mesh. The shortened first
+  guess stopped the whole reed, and the water answered with 7 kN instead of
+  50 N. When the force jumps, compare the displacement of the pass with the
+  one asked for before you touch the flow or the contact; `MOV014` now says
+  when the mesh was the reason.
