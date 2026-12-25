@@ -1026,6 +1026,10 @@ pub struct FlowCase {
     /// `[vof]` with two `[[vof.phase]]` tables.
     #[serde(default, skip_serializing_if = "crate::vof::VofSection::is_empty")]
     pub vof: crate::vof::VofSection,
+    /// The mould behind the cavity walls of a moulding, with its coolant
+    /// (step 41, P5): `[mould]`.
+    #[serde(default, skip_serializing_if = "crate::mould::MouldSection::is_empty")]
+    pub mould: crate::mould::MouldSection,
     /// The liquid of a volume-of-fluid case as particles, everywhere or in
     /// a box (step 40, S5): `[sph]`.
     #[serde(default, skip_serializing_if = "crate::sph::SphSection::is_empty")]
@@ -1297,6 +1301,7 @@ impl FlowCase {
             buoyancy: _,
             immersed: _,
             vof: _,
+            mould: _,
             sph: _,
             two_fluid: _,
             spray: _,
@@ -1518,6 +1523,10 @@ impl FlowCase {
         c.solver.law = crate::rheology::law(&c).ok().flatten().is_some();
         c.solver.thick = crate::rheology::phase(&c).is_some();
         crate::crystallisation::declare(&mut c);
+        if let Some(f) = c.mould.start_from.as_mut() {
+            *f = dir.join(&*f);
+        }
+        crate::mould::declare(&mut c)?;
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)
         if let Some(e) = &mut c.energy
@@ -1740,6 +1749,7 @@ impl FlowCase {
         crate::rheology::validate(self)?;
         crate::pvt::phase(self)?;
         crate::crystallisation::phase(self)?;
+        crate::mould::plate(self)?;
         crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;

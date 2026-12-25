@@ -24,6 +24,7 @@ mod log_tables;
 mod mass_flow_inlet;
 mod melting;
 mod monitors;
+mod mould;
 mod mrf;
 mod packing;
 mod periodic;

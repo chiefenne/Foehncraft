@@ -273,6 +273,9 @@ codes! {
     PVT_UNSUPPORTED = "PVT002", Error, "A setting that does not work with a phase that can be compressed (`[vof.phase.pvt]`, step 41, stage P3): a `pvt` table in both phases, a phase without a `rheology` table, a volume that follows the temperature without `[energy]`, or `[vof.phase_change]`.";
     CRYSTALLISATION = "CRY001", Error, "An invalid crystallisation of a phase (`[vof.phase.crystallisation]`, step 41, stage P4): a value its `model` needs is missing or not > 0, a key of the other model, an `exponent` below 1, a `glass_temperature` − 30 K that is not below the `melting_temperature`, an `ultimate` outside (0, 1], a negative `heat`, or a viscosity factor without all three of its numbers.";
     CRYSTALLISATION_UNSUPPORTED = "CRY002", Error, "A setting that does not work with a phase that crystallises (`[vof.phase.crystallisation]`, step 41, stage P4): a table in both phases, a case without `[energy]` or without `[time]`, a `viscosity_factor` in a phase without a `rheology` table, `[vof.phase_change]`, `[energy.cycle]`, or several ranks.";
+    MOULD = "MLD001", Error, "An invalid `[mould]` (step 41, stage P5): `thickness`, `conductivity`, `density`, `specific_heat`, `coolant_temperature`, `coolant_coefficient`, `initial` or `ejection_temperature` missing or not > 0, `open_time` below 0 or without `start_from`, `layers` outside 1 to 1000, no `walls`, a name in `walls` that is no wall boundary of the case or of the mesh or appears twice, or a `[boundary.<name>.energy]` table for a wall of the mould.";
+    MOULD_UNSUPPORTED = "MLD002", Error, "A setting that does not work with `[mould]` (step 41, stage P5): a case without `[energy]`, `[time]` or a filling (`[vof]`), `[run] restart`, `[energy.cycle]`, `[regions]`, or several ranks.";
+    MOULD_START = "MLD003", Error, "`[mould] start_from` names a folder whose `mould_walls.csv` cannot be read or does not fit: a wall that is not in `walls`, another number of faces or of layers, or a temperature that is no number > 0.";
     MELTING_UNCONVERGED = "MEL003", Warning, "The liquid fraction was still moving by more than `[energy.melting] tolerance` when an energy solve reached `iterations`: the properties at the front lag the solution in those steps; use a smaller time step or more iterations.";
     SPECIES = "SPE001", Error, "Invalid `[species]` settings or compositions: an unknown species (the GRI-Mech 3.0 set), a species named twice, a closure species not in `names`, fractions that do not sum to 1 or leave the closure species negative, both or neither of `mole_fractions` and `mass_fractions`, an inlet without `[boundary.<name>.species]`, `properties = \"mixture\"` or `diffusion = \"lewis\"` without `[energy]`, or a variable density without an ideal-gas fluid with its molar mass.";
     SPECIES_UNSUPPORTED = "SPE002", Error, "A setting that does not yet work with species (stage SF1): regions (solids, several fluids, porous regions); conjugate walls come with SF5.";
@@ -692,7 +695,7 @@ mod tests {
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
                     "SES", "FOG", "ENG", "CMP", "MON", "FUE", "SRC", "CAV", "LES", "BOD", "SPH",
-                    "MEL", "NOZ", "RHE", "PVT", "CRY",
+                    "MEL", "NOZ", "RHE", "PVT", "CRY", "MLD",
                 ]
                 .contains(&p),
                 "{}",

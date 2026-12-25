@@ -1,0 +1,106 @@
+# The mould as a wall with heat capacity and a coolant behind it: the
+# exact wall temperature of a steady heat flow (step 41, stage P5, D561).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_wall_steady.toml
+#
+# A layer of melt 2 mm thick at rest. Its upper wall is held at 230 °C,
+# behind its lower wall lies the mould: 10 mm of steel (`[mould]`) and a
+# coolant of 50 °C with 5000 W/(m² K). When nothing changes any more the
+# heat crosses three resistances in a row, the melt 0.002/0.2, the steel
+# 0.010/30 and the film 1/5000 m² K/W:
+#
+#   q = 180 K / (0.01 + 0.000333 + 0.0002) m² K/W = 17 088.6 W/m²
+#
+# and the first of the ten layers of steel (half a layer behind the wall)
+# stands at 50 °C + q (1/5000 + 0.0095/30) = 58.829 °C. The table
+# mould.csv gives both: `ymin_surface_T` 331.979 K and `ymin_heat` =
+# `ymin_coolant_heat` = 0.08544 W on the 5 mm² of wall, to ten digits.
+
+
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.005, 0.002, 0.001]
+cells = [20, 8, 1]
+
+[fluid]
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0
+index = 1.0
+source = "round numbers, no grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+
+[energy]
+initial = 503.15
+
+[mould]                        # steel between the cavity and the coolant
+walls = ["ymin"]
+thickness = 0.010              # m
+layers = 10
+conductivity = 30.0            # W/(m K)
+density = 7800.0               # kg/m³
+specific_heat = 460.0          # J/(kg K)
+coolant_temperature = 323.15   # K
+coolant_coefficient = 5000.0   # W/(m² K)
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 503.15
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 1.0
+steps = 600
+
+[output]
+fields_every = 600
+
+[[output.probes]]
+name = "centre"
+point = [0.002625, 0.001125, 0.0005]
+
+[verification]
+require_convergence = false

@@ -4915,6 +4915,7 @@ pub fn attach_with(
     crate::les_interface::attach(fl, case, mesh, geo)?;
     crate::rheology::attach(fl, case)?;
     crate::crystallisation::attach(fl, case)?;
+    crate::mould::attach(fl, case, mesh)?;
     if case.turbulence.is_laminar() {
         return Ok(());
     }

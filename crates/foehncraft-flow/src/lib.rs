@@ -94,6 +94,7 @@ pub mod monitor;
 pub mod monitors;
 pub mod motion;
 pub mod motion_device;
+pub mod mould;
 mod nearest;
 pub mod nozzle;
 pub mod operators;

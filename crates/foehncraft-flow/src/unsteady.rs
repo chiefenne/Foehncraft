@@ -2627,6 +2627,25 @@ fn run_one<F: FnMut(&str)>(
             cont,
         )?)
     };
+    let mut mould_csv = match fl.mould.as_deref() {
+        Some(m) => {
+            let head = m.csv_head();
+            Some(History::new(
+                out,
+                &suffix_name("mould", desc, last),
+                &crate::case::csv_preamble(
+                    "mould",
+                    name,
+                    crate::csvhead::Solve::Transient,
+                    None,
+                    &head,
+                ),
+                &head,
+                cont,
+            )?)
+        }
+        None => None,
+    };
     let mut sph_csv = match &sph {
         Some(p) => {
             let head = p.csv_head();
@@ -3696,6 +3715,13 @@ fn run_one<F: FnMut(&str)>(
         if let (Some(v), Some(csv)) = (fl.vof.as_deref(), vof_csv.as_mut()) {
             csv.row(&v.csv_row(n, tr.clock.time, &fl.disc.cell_centroid));
         }
+        // the mould takes the heat of the step (step 41, P5)
+        if fl.mould.is_some() {
+            crate::mould::advance(&mut fl, tr.clock.dt_prev, tr.clock.time)?;
+            if let (Some(m), Some(csv)) = (fl.mould.as_deref(), mould_csv.as_mut()) {
+                csv.row(&m.csv_row(n, tr.clock.time));
+            }
+        }
         if let Some(csv) = les_csv.as_mut()
             && let Some(i) = crate::les_interface::integrals(&mut fl)?
         {
@@ -4198,6 +4224,7 @@ fn run_one<F: FnMut(&str)>(
             for f in [
                 spray_csv.as_mut(),
                 vof_csv.as_mut(),
+                mould_csv.as_mut(),
                 les_csv.as_mut(),
                 chem_csv.as_mut(),
                 fog_csv.as_mut(),
@@ -4533,6 +4560,13 @@ fn run_one<F: FnMut(&str)>(
     }
     if let Some(f) = vof_csv.as_mut() {
         f.flush()?;
+    }
+    if let Some(f) = mould_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(m) = fl.mould.as_deref() {
+        m.save(out)?;
+        lg.note(&m.summary());
     }
     if let Some(f) = les_csv.as_mut() {
         f.flush()?;
