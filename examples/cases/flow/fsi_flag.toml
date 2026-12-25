@@ -1,0 +1,52 @@
+case_format = "0.7"
+
+[mesh]
+file = "fsi_flag.su2"
+thickness = 0.01
+
+[fluid]
+pressure_values = "gauge"
+density = 1000.0
+viscosity = 1.0
+
+[mesh_motion]
+structure = "flag"
+morphing = "harmonic"
+
+[[structures]]
+name = "flag"
+case = "../structure/fsi_flag.toml"
+boundaries = ["flag"]
+width = 0.01
+mode = "static"
+release = 8.0
+
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = ["1.5 * 0.2 * 4 * y * (0.41 - y) / 0.41^2", 0.0, 0.0]
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.walls]
+type = "wall"
+[boundary.cylinder]
+type = "wall"
+[boundary.flag]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 0.1
+end_time = 12.0
+
+[solver]
+outer_iterations = 3
+[solver.pressure]
+relaxation = 1.0
+
+[verification]
+require_convergence = false

@@ -15,6 +15,7 @@
 mod beams;
 mod bodies;
 mod contact;
+mod coupling;
 mod dynamics;
 mod growing;
 mod mapping;

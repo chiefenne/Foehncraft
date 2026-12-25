@@ -474,7 +474,7 @@ impl History {
         self.offset + a * (2.0 * std::f64::consts::PI * f * t + self.phase.to_radians()).sin()
     }
 
-    fn check(&self, name: &str) -> Result<(), Error> {
+    pub(crate) fn check(&self, name: &str) -> Result<(), Error> {
         match (&self.table, self.amplitude, self.frequency) {
             (Some(tab), None, None) => {
                 if tab.is_empty() || tab.windows(2).any(|w| w[1][0] <= w[0][0]) {
@@ -550,7 +550,7 @@ pub struct DampingKeys {
 }
 
 impl DampingKeys {
-    fn rayleigh(&self) -> Result<Rayleigh, Error> {
+    pub(crate) fn rayleigh(&self) -> Result<Rayleigh, Error> {
         match (self.rayleigh, self.ratios) {
             (Some(_), Some(_)) => Err(bad("[damping]: give `rayleigh` or `ratios`, not both")),
             (Some([a, b]), None) => {
@@ -1996,9 +1996,9 @@ pub struct Transient {
 
 /// The load vectors (free unknowns) of each history: `None` constant.
 /// A load vector and the history that scales it (`None`: constant).
-type LoadGroup = (Option<String>, Vec<f64>);
+pub(crate) type LoadGroup = (Option<String>, Vec<f64>);
 
-fn load_groups(case: &Case) -> Result<Vec<LoadGroup>, Error> {
+pub(crate) fn load_groups(case: &Case) -> Result<Vec<LoadGroup>, Error> {
     let mut keys: Vec<Option<String>> = vec![None];
     let used = case
         .loads

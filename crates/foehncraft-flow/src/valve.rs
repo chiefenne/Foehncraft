@@ -243,20 +243,32 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         }
         if case.mesh_motion.as_ref().is_some_and(|m| {
             !m.seal.is_empty()
-                || m.morphing.is_some()
-                || m.rigid.is_some()
+                || (m.structure.is_none()
+                    && (m.morphing.is_some() || m.rigid.is_some() || !m.pin.is_empty()))
+                || (m.structure.is_none() && m.stiffness.is_some())
                 || m.grid.is_some()
                 || m.smooth_lift.is_some()
                 || m.slide.is_some()
         }) {
             return Err(config(
-                "[mesh_motion]: `morphing`, `rigid`, `seal`, `grid`, `smooth_lift` and `slide` \
-                 go with `body`",
+                "[mesh_motion]: `morphing`, `rigid` and `pin` go with `body` or `structure`, \
+                 `stiffness` with `structure`, `seal`, `grid`, `smooth_lift` and `slide` with \
+                 `body`",
                 "mesh_motion",
             ));
         }
         return Ok(());
     };
+    if case
+        .mesh_motion
+        .as_ref()
+        .is_some_and(|m| m.stiffness.is_some())
+    {
+        return Err(config(
+            "[mesh_motion]: `stiffness` goes with `structure`",
+            "mesh_motion.stiffness",
+        ));
+    }
     if case.bodies.len() != 1 {
         return Err(config(
             format!(
@@ -511,13 +523,13 @@ fn roles(
     }
 }
 
-fn smoothstep(s: f64) -> f64 {
+pub(crate) fn smoothstep(s: f64) -> f64 {
     let s = s.clamp(0.0, 1.0);
     s * s * (3.0 - 2.0 * s)
 }
 
 /// The edges of the faces of `mesh` (each once, i < j).
-fn edges(mesh: &Mesh) -> Vec<(usize, usize)> {
+pub(crate) fn edges(mesh: &Mesh) -> Vec<(usize, usize)> {
     let mut e: Vec<(usize, usize)> = Vec::new();
     for f in 0..mesh.n_faces() {
         let nodes = mesh.face(f);
@@ -1186,11 +1198,17 @@ pub struct MovedQuality {
 
 /// The quality of `mesh` moved by `weight` along `axis` by `shift`.
 pub fn moved_quality(mesh: &Mesh, weight: &[f64], axis: [f64; 3], shift: f64) -> MovedQuality {
+    let moved: Vec<[f64; 3]> = weight.iter().map(|w| axis.map(|a| shift * w * a)).collect();
+    displaced_quality(mesh, &moved)
+}
+
+/// The quality of `mesh` with its nodes displaced by `moved`.
+pub fn displaced_quality(mesh: &Mesh, moved: &[[f64; 3]]) -> MovedQuality {
     let geo0 = Geometry::compute(mesh);
     let mut m = mesh.clone();
-    for (x, w) in m.points.iter_mut().zip(weight) {
+    for (x, u) in m.points.iter_mut().zip(moved) {
         for k in 0..3 {
-            x[k] += shift * w * axis[k];
+            x[k] += u[k];
         }
     }
     let geo = Geometry::compute(&m);

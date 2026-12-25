@@ -28,6 +28,7 @@ use crate::ldlt::Ldlt;
 use crate::model::{Model, System};
 use crate::sparse::{Assembly, SymCsc, dot};
 use crate::{Error, codes};
+use std::borrow::Borrow;
 
 /// Rayleigh damping C = α M + β K.
 #[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
@@ -112,8 +113,11 @@ impl State {
 }
 
 /// The generalised-α integrator of one system and one time step.
-pub struct GenAlpha<'a> {
-    sys: &'a System,
+///
+/// `S` is how it holds the system: a reference, or an `Arc` for an
+/// integrator that is kept next to its system (the coupling of MS6).
+pub struct GenAlpha<S: Borrow<System>> {
+    sys: S,
     damping: Rayleigh,
     dt: f64,
     am: f64,
@@ -126,16 +130,10 @@ pub struct GenAlpha<'a> {
     s_scale: f64,
 }
 
-impl<'a> GenAlpha<'a> {
+impl<S: Borrow<System>> GenAlpha<S> {
     /// The integrator for the step `dt` and the spectral radius `rho_inf`
     /// at infinite frequency (0 to 1).
-    pub fn new(sys: &'a System, damping: Rayleigh, dt: f64, rho_inf: f64) -> Result<Self, Error> {
-        if !(dt > 0.0 && dt.is_finite()) {
-            return Err(Error::new(
-                codes::CASE,
-                format!("the time step must be positive (got {dt})"),
-            ));
-        }
+    pub fn new(system: S, damping: Rayleigh, dt: f64, rho_inf: f64) -> Result<Self, Error> {
         if !(0.0..=1.0).contains(&rho_inf) {
             return Err(Error::new(
                 codes::CASE,
@@ -146,6 +144,31 @@ impl<'a> GenAlpha<'a> {
         let af = rho_inf / (rho_inf + 1.0);
         let gamma = 0.5 - am + af;
         let beta = 0.25 * (1.0 - am + af).powi(2);
+        Self::with(system, damping, dt, [am, af, gamma, beta])
+    }
+
+    /// Backward Euler, u₁ = u₀ + Δt v₁ and v₁ = v₀ + Δt a₁ for a state
+    /// whose acceleration is set to zero: the first step from a start whose
+    /// acceleration is not known (a structure let go in a fluid, whose
+    /// pressure answers to the acceleration).
+    pub fn first_step(system: S, damping: Rayleigh, dt: f64) -> Result<Self, Error> {
+        Self::with(system, damping, dt, [0.0, 0.0, 1.0, 1.0])
+    }
+
+    /// The scheme with the weights αm, αf, γ, β.
+    fn with(
+        system: S,
+        damping: Rayleigh,
+        dt: f64,
+        [am, af, gamma, beta]: [f64; 4],
+    ) -> Result<Self, Error> {
+        let sys = system.borrow();
+        if !(dt > 0.0 && dt.is_finite()) {
+            return Err(Error::new(
+                codes::CASE,
+                format!("the time step must be positive (got {dt})"),
+            ));
+        }
         // S = cm M + ck K
         let cm = (1.0 - am) + (1.0 - af) * gamma * dt * damping.alpha;
         let ck = (1.0 - af) * gamma * dt * damping.beta + (1.0 - af) * beta * dt * dt;
@@ -163,7 +186,7 @@ impl<'a> GenAlpha<'a> {
             )
         })?;
         Ok(GenAlpha {
-            sys,
+            sys: system,
             damping,
             dt,
             am,
@@ -181,12 +204,31 @@ impl<'a> GenAlpha<'a> {
         self.dt
     }
 
+    /// The coefficients (β, γ) of the Newmark updates and α_f.
+    pub fn coefficients(&self) -> (f64, f64, f64) {
+        (self.beta, self.gamma, self.af)
+    }
+
+    /// The Newmark predictors ũ and ṽ of a step from `s`: the displacement
+    /// and velocity at its end for a zero acceleration there, so that
+    /// u = ũ + β Δt² a and v = ṽ + γ Δt a.
+    pub fn predictors(&self, s: &State) -> (Vec<f64>, Vec<f64>) {
+        let (dt, g, b) = (self.dt, self.gamma, self.beta);
+        let u = (0..s.u.len())
+            .map(|i| s.u[i] + dt * s.v[i] + dt * dt * (0.5 - b) * s.a[i])
+            .collect();
+        let v = (0..s.v.len())
+            .map(|i| s.v[i] + dt * (1.0 - g) * s.a[i])
+            .collect();
+        (u, v)
+    }
+
     /// The state at `t0` from displacements, velocities and the load: the
     /// acceleration from M a = f − C v − K u. A unit of the model without
     /// mass (the drilling rotation of a flat shell) gets the acceleration
     /// of a mass 10⁻¹² of the largest.
     pub fn initial(&self, t0: f64, u: Vec<f64>, v: Vec<f64>, f: &[f64]) -> Result<State, Error> {
-        let sys = self.sys;
+        let sys = self.sys.borrow();
         let n = sys.free.len();
         let ku = sys.k.apply(&u);
         let cv = self.damping.apply(&sys.k, &sys.m, &v);
@@ -220,7 +262,7 @@ impl<'a> GenAlpha<'a> {
     /// The predictors of a step, ũ and ṽ, and the right-hand side of
     /// (cm M + ck K) a = rhs.
     fn predict(&self, s: &State, f_n: &[f64], f_next: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
-        let sys = self.sys;
+        let sys = self.sys.borrow();
         let (dt, am, af, g, b) = (self.dt, self.am, self.af, self.gamma, self.beta);
         let n = s.u.len();
         let ut: Vec<f64> = (0..n)
@@ -259,7 +301,7 @@ impl<'a> GenAlpha<'a> {
         };
         let (a, cs) = crate::contact::step(
             model,
-            self.sys,
+            self.sys.borrow(),
             c,
             &self.base,
             self.s_scale,
@@ -283,7 +325,7 @@ impl<'a> GenAlpha<'a> {
 
     /// One step from `s` (load `f_n`) to `s.t + dt` (load `f_next`).
     pub fn step(&self, s: &State, f_n: &[f64], f_next: &[f64]) -> State {
-        let sys = self.sys;
+        let sys = self.sys.borrow();
         let (dt, am, af, g, b) = (self.dt, self.am, self.af, self.gamma, self.beta);
         let n = s.u.len();
         let ut: Vec<f64> = (0..n)

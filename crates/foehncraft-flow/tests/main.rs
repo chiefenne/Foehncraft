@@ -50,6 +50,7 @@ mod spray_evaporation;
 mod spray_steady;
 mod stage4;
 mod start_values;
+mod structure_coupling;
 mod symmetry_stress;
 mod table_stream;
 mod transient;

@@ -70,6 +70,7 @@ pub mod fog;
 pub mod fog_drift;
 pub mod frame;
 pub mod frozen;
+pub mod fsi;
 pub mod fuel;
 pub mod handover;
 pub mod homogeneous;

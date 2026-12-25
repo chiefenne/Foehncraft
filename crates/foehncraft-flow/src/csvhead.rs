@@ -1413,6 +1413,71 @@ const CYCLE_FACES: &[Rule] = &[
     ),
 ];
 
+/// `structure_<name>.csv`: an elastic structure in the flow (stage MS6).
+const STRUCTURE: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "passes",
+        "-",
+        "Passes through flow and structure in the step",
+        "structure",
+    ),
+    (
+        "residual",
+        "-",
+        "Residual of the coupling over the displacement of the step",
+        "residual",
+    ),
+    (
+        "force_*",
+        "N",
+        "Force of the flow on the structure along {} (on its modelled width in 2D)",
+        "structure",
+    ),
+    ("ux_*", "m", "x-displacement of the point {}", "structure"),
+    ("uy_*", "m", "y-displacement of the point {}", "structure"),
+    ("uz_*", "m", "z-displacement of the point {}", "structure"),
+    ("contact_*", "N", "Force of the contact {}", "structure"),
+    (
+        "work_flow",
+        "J",
+        "Work of the flow on the structure",
+        "structure",
+    ),
+    (
+        "work_loads",
+        "J",
+        "Work of the loads of the structural case",
+        "structure",
+    ),
+    (
+        "work_contact",
+        "J",
+        "Work of the contacts on the structure",
+        "structure",
+    ),
+    (
+        "kinetic",
+        "J",
+        "Kinetic energy of the structure",
+        "structure",
+    ),
+    ("strain", "J", "Strain energy of the structure", "structure"),
+    (
+        "damped",
+        "J",
+        "Energy taken by the damping of the structure",
+        "structure",
+    ),
+    (
+        "numerical",
+        "J",
+        "Energy taken by the time scheme of the structure",
+        "structure",
+    ),
+];
+
 /// `body_<name>.csv`: a body that moves the mesh (relief valve stage RV2).
 const BODY: &[Rule] = &[
     INDEX_STEP,
@@ -1597,6 +1662,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "cycle_faces" => vec![CYCLE_FACES],
         "events" => vec![EVENTS],
         "body" => vec![BODY],
+        "structure" => vec![STRUCTURE],
         "circuit" => vec![CIRCUIT],
         "topology" => vec![TOPOLOGY],
         "monitors" => vec![MONITORS],
@@ -1637,6 +1703,7 @@ pub const KINDS: &[&str] = &[
     "cycle_faces",
     "events",
     "body",
+    "structure",
     "circuit",
     "topology",
     "monitors",

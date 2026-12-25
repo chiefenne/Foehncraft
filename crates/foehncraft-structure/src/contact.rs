@@ -308,6 +308,22 @@ pub struct StepCache {
     pub factorisations: usize,
 }
 
+impl StepCache {
+    /// The contact force of each pair at the end of the last step (N;
+    /// empty before the first).
+    pub fn last(&self) -> &[f64] {
+        &self.last
+    }
+
+    /// Puts the contact forces of the last step back: a step that is
+    /// repeated under another load (the coupling of MS6), a restart.
+    pub fn set_last(&mut self, force: &[f64]) {
+        self.active = vec![false; force.len()];
+        self.factor = None;
+        self.last = force.to_vec();
+    }
+}
+
 /// The end of a generalised-α step: the displacement at a = 0 (the
 /// predictor), its coefficient of the acceleration, and α_f.
 pub struct StepEnd<'a> {

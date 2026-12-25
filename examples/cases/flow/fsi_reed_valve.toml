@@ -1,0 +1,52 @@
+case_format = "0.7"
+
+[mesh]
+file = "fsi_reed_valve.su2"
+thickness = 1e-3
+
+[fluid]
+pressure_values = "gauge"
+density = 1000.0
+viscosity = 1e-3
+
+[mesh_motion]
+structure = "reed"
+morphing = "harmonic"
+
+[[structures]]
+name = "reed"
+case = "../structure/fsi_reed_valve.toml"
+boundaries = ["reed"]
+width = 1.0
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = "4000 * sin(2 * pi * t / 0.04)"
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.port]
+type = "wall"
+[boundary.seat]
+type = "wall"
+[boundary.reed]
+type = "wall"
+[boundary.clamp]
+type = "wall"
+[boundary.top]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+outer_iterations = 2
+
+[time]
+scheme = "bdf2"
+time_step = 1e-4
+end_time = 0.04
+
+[verification]
+require_convergence = false

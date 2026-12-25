@@ -1,0 +1,62 @@
+# The elastic bottom of a liquid layer (stage MS6, check of the two-way
+# coupling): a strip 1 m long, 10 mm thick and 1 m wide with ends that move
+# up and down but do not turn, held at the middle. Loads of opposite sign on
+# its halves, put on at t = 0, excite the mode cos(pi x). Read by
+# examples/cases/flow/fsi_liquid_beam.toml.
+
+[structure]
+name = "liquid_beam"
+
+[materials.soft]
+young = 1.0e9
+poisson = 0.3
+density = 1000.0
+
+[sections.strip]
+shape = "rectangle"
+width = 1.0          # local y = global z
+thickness = 0.01     # local z = global y
+
+[[beams]]
+name = "left"
+from = [0.0, 0.0, 0.0]
+to = [0.5, 0.0, 0.0]
+elements = 20
+section = "strip"
+material = "soft"
+theory = "euler-bernoulli"
+y_axis = [0.0, 0.0, 1.0]
+
+[[beams]]
+name = "right"
+from = [0.5, 0.0, 0.0]
+to = [1.0, 0.0, 0.0]
+elements = 20
+section = "strip"
+material = "soft"
+theory = "euler-bernoulli"
+y_axis = [0.0, 0.0, 1.0]
+
+[[supports]]
+at = [0.0, 0.0, 0.0]
+fix = ["ux", "uz", "rx", "ry", "rz"]
+
+[[supports]]
+at = [1.0, 0.0, 0.0]
+fix = ["ux", "uz", "rx", "ry", "rz"]
+
+[[supports]]
+at = [0.5, 0.0, 0.0]
+fix = ["uy"]
+
+[[line_loads]]
+beam = "left"
+force_per_length = [0.0, 6.0, 0.0]
+
+[[line_loads]]
+beam = "right"
+force_per_length = [0.0, -6.0, 0.0]
+
+[points]
+end = [0.0, 0.0, 0.0]
+quarter = [0.25, 0.0, 0.0]
