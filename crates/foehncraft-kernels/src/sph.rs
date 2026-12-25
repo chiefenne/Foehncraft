@@ -226,7 +226,17 @@ pub fn wall_factor<R: Real>(re: R) -> R {
 ///   closed form.
 ///
 /// The larger of the two counts, as with the two layers of the law without
-/// turning. Whether the layer has become turbulent is not modelled.
+/// turning. Whether the layer has become turbulent is not modelled: a disc
+/// in a liquid at rest stays laminar up to Re_r = 2.6 · 10⁵ (Lingwood 1995,
+/// J. Fluid Mech. 299), where this law is turbulent from 3.5 · 10⁴ on.
+///
+/// A particle carries the mean velocity of its slice of the liquid, `size`
+/// thick. Where the layer is thinner than the slice, the speed at the edge
+/// of the layer is larger than the particle's: by δ₁/`size` of it for the
+/// particle on the wall, δ₁ the displacement thickness of the layer
+/// (0.783, 0.5 and 0.146 times μ u/τ for the disc, the Ekman layer and the
+/// turning liquid; an eighth of the turbulent layer). The stress goes with
+/// the speed at the edge.
 ///
 /// Inside the layer the stress is the same at any distance, so the slope is
 /// the stress over the viscosity with its eddies. Beyond the layer the
@@ -234,7 +244,7 @@ pub fn wall_factor<R: Real>(re: R) -> R {
 /// distance, (δ/y)². A slope as steep as the stress would there tear the
 /// particle next to the wall from its neighbours.
 #[inline(always)]
-pub fn wall_layer<R: Real>(speed: R, y: R, law: R, wall: R, core: R) -> (R, R, R) {
+pub fn wall_layer<R: Real>(speed: R, y: R, size: R, law: R, wall: R, core: R) -> (R, R, R) {
     let re = speed * y * law;
     let q = re.sqrt_of();
     // 8.3^(−7/4)
@@ -270,11 +280,44 @@ pub fn wall_layer<R: Real>(speed: R, y: R, law: R, wall: R, core: R) -> (R, R, R
         let e4 = edge * edge * edge * edge;
         let eddy = wall_eddy((turbulent * re).sqrt_of() * e4);
         let fade = e4 * e4;
-        (turbulent, fade * eddy, fade * turbulent / (R::ONE + eddy))
+        // the stress goes with the 8/5th power of the speed at the edge
+        // (nothing where the layer reaches the particle: the law as it is)
+        // δ₁ = δ/8; δ is 0.72 (K = 0) to 1.04 (K → 1) of the thickness that
+        // the power law of Werner & Wengle gives the same stress with
+        let eighth = R::from_f64(0.0904) + R::from_f64(0.0394) * k;
+        let more = (R::ONE - e4) * (edge_speed(y, size, eighth * e4 * y) - R::ONE);
+        let up = R::ONE + more * (R::from_f64(1.6) + R::from_f64(0.48) * more);
+        (
+            up * turbulent,
+            fade * eddy,
+            fade * turbulent / (R::ONE + eddy),
+        )
     } else {
+        // δ₁ τ/(μ u) of the similarity solutions within 0.01, from the disc
+        // (+1) over the Ekman layer (0) to the turning liquid (−1)
+        let x = (ww - cc) / (ww + cc + both + both);
+        let thick = R::from_f64(0.5)
+            + x * (R::from_f64(0.31) + x * (R::from_f64(-0.0355) + R::from_f64(0.0085) * x));
+        let up = edge_speed(y, size, thick * y / z2.sqrt_of().max_of(R::from_f64(1e-12)));
         // 1/(1 + z²)
-        (laminar, R::ZERO, R::ONE / (laminar * laminar))
+        (up * laminar, R::ZERO, R::ONE / (laminar * laminar))
     }
+}
+
+/// How many times the velocity at the distance `y` from a wall is the mean
+/// velocity of the slice of the liquid around it, `size` thick and cut off
+/// at the wall, in a layer of the displacement thickness `d` whose missing
+/// velocity falls off like e^(−y/d). 1 where the slice is thin against the
+/// layer, 1/(1 − d/size) for the particle on the wall of a thin layer, 1
+/// again for the particles beyond it.
+#[inline(always)]
+fn edge_speed<R: Real>(y: R, size: R, d: R) -> R {
+    let half = R::from_f64(0.5) * size;
+    let (a, b) = ((y - half).max_of(R::ZERO), y + half);
+    let d = d.max_of(R::from_f64(1e-6) * size);
+    let missing = |at: R| (-(at / d).min_of(R::from_f64(60.0))).exp_of();
+    let mean = d * (missing(a) - missing(b)) / (b - a);
+    (R::ONE - missing(y)) / (R::ONE - mean).max_of(R::from_f64(1e-3))
 }
 
 /// Half the curl of the velocity of the liquid, from the sums of
@@ -1049,7 +1092,15 @@ pub fn momentum<
             let through = dot(slip, nn);
             let t: [R; 3] = core::array::from_fn(|m| slip[m] - through * nn[m]);
             let turns = dot(w, nn);
-            let (factor, ..) = wall_layer(dot(t, t).sqrt_of(), y, p.wall_law, turns, dot(spin, nn));
+            let size = nearest + nearest;
+            let (factor, ..) = wall_layer(
+                dot(t, t).sqrt_of(),
+                y,
+                size,
+                p.wall_law,
+                turns,
+                dot(spin, nn),
+            );
             let more = factor - R::ONE;
             let tau = half * own.stress * more / y * gw;
             let along = dot(t, d);
@@ -1137,8 +1188,14 @@ pub fn strain<R: PairReal, const LANED: bool, const ADAPT: bool>(
             let t: [R; 3] = core::array::from_fn(|m| rel[m] - through * n[m]);
             let normal = [n[0], n[1], n[2]];
             let turns = dot([w[0], w[1], w[2]], normal);
-            let (_, eddy, slope) =
-                wall_layer(dot(t, t).sqrt_of(), y, p.wall_law, turns, dot(spin, normal));
+            let (_, eddy, slope) = wall_layer(
+                dot(t, t).sqrt_of(),
+                y,
+                nearest + nearest,
+                p.wall_law,
+                turns,
+                dot(spin, normal),
+            );
             if y < beside.0 {
                 beside = (y, eddy);
             }
@@ -1604,7 +1661,7 @@ mod tests {
             let (y, law) = (0.01, 1e5);
             let speed = re / (y * law);
             let re = speed * y * law;
-            let (more, eddy, slope) = wall_layer(speed, y, law, 0.0, 0.0);
+            let (more, eddy, slope) = wall_layer(speed, y, 2.0 * y, law, 0.0, 0.0);
             assert_eq!(more, wall_factor(re));
             assert_eq!(eddy, wall_eddy((more * re).sqrt()));
             assert_eq!(slope, more / (1.0 + eddy));
@@ -1612,19 +1669,19 @@ mod tests {
         // laminar: τ y/(μ u) → y √(Λ/ν), here with ν = 0.01 and y √(ω/ν) = 20
         let (y, law, omega) = (0.2_f64, 100.0_f64, 100.0_f64);
         let far = y * (omega * law).sqrt();
-        let (disc, eddy, slope) = wall_layer(1e-3, y, law, omega, 0.0);
+        let (disc, eddy, slope) = wall_layer(1e-3, y, 0.1 * y, law, omega, 0.0);
         assert!((disc / (0.6159 * far) - 1.0).abs() < 5e-3, "{disc}");
         assert_eq!(eddy, 0.0);
         // beyond the layer the velocity has no slope left
         assert!(slope < 0.01, "{slope}");
-        let (liquid, ..) = wall_layer(1e-3, y, law, 0.0, omega);
+        let (liquid, ..) = wall_layer(1e-3, y, 0.1 * y, law, 0.0, omega);
         assert!((liquid / (0.7729 * far) - 1.0).abs() < 5e-3, "{liquid}");
-        let (ekman, ..) = wall_layer(1e-3, y, law, omega, omega);
+        let (ekman, ..) = wall_layer(1e-3, y, 0.1 * y, law, omega, omega);
         assert!((ekman / far - 1.0).abs() < 5e-3, "{ekman}");
         // and the linear profile next to the wall
-        let (near, _, slope) = wall_layer(1e-3, 1e-4 * y, law, omega, 0.0);
+        let (near, _, slope) = wall_layer(1e-3, 1e-4 * y, 2e-4 * y, law, omega, 0.0);
         assert!(
-            (near - 1.0).abs() < 1e-5 && (slope - 1.0).abs() < 1e-5,
+            (near - 1.0).abs() < 1e-3 && (slope - 1.0).abs() < 1e-5,
             "{near} {slope}"
         );
         // turbulent: the free disc, τ = 0.0267 ρ (ω r)^1.8 (ν/r)^0.2 along
@@ -1635,7 +1692,7 @@ mod tests {
         let mut stress = [0.0; 2];
         // (the layer is 4.6 mm thick there)
         for (m, y) in [6e-3, 2e-2].into_iter().enumerate() {
-            let (more, eddy, slope) = wall_layer(u, y, 1.0 / nu, omega, 0.0);
+            let (more, eddy, slope) = wall_layer(u, y, 0.1 * y, 1.0 / nu, omega, 0.0);
             stress[m] = more * nu * u / y;
             assert!(
                 (stress[m] / karman - 1.0).abs() < 0.01,
@@ -1645,24 +1702,50 @@ mod tests {
             // eddies and slope fade beyond the layer
             assert!(eddy > 0.0 && slope < [1.0, 0.01][m] * more / (1.0 + eddy));
         }
-        assert!((stress[0] / stress[1] - 1.0).abs() < 1e-12);
+        assert!((stress[0] / stress[1] - 1.0).abs() < 1e-5);
         // inside the layer the law of the wall stays as it is
         let (speed, law) = (0.9 * u, 1.0 / nu);
         assert_eq!(
-            wall_layer(speed, 2e-3, law, omega, 0.0).0,
+            wall_layer(speed, 2e-3, 4e-3, law, omega, 0.0).0,
             wall_factor(speed * 2e-3 * law)
         );
         // a core that turns with the wall thins the layer: more stress for
         // the same slip, and the same law from both sides where they meet
-        let (alone, ..) = wall_layer(0.6 * u, 1e-2, 1.0 / nu, omega, 0.0);
-        let (core, ..) = wall_layer(0.6 * u, 1e-2, 1.0 / nu, omega, 0.4 * omega);
+        let (alone, ..) = wall_layer(0.6 * u, 1e-2, 1e-3, 1.0 / nu, omega, 0.0);
+        let (core, ..) = wall_layer(0.6 * u, 1e-2, 1e-3, 1.0 / nu, omega, 0.4 * omega);
         assert!(
             (core / alone - 1.4312 / 1.0827).abs() < 0.02,
             "{}",
             core / alone
         );
-        let (below, ..) = wall_layer(0.01 * u, 1e-2, 1.0 / nu, omega, 0.999 * omega);
-        let (above, ..) = wall_layer(0.01 * u, 1e-2, 1.0 / nu, 0.999 * omega, omega);
+        // the particle on the wall carries the mean of its slice: the edge of
+        // the layer is faster by the displacement thickness over the slice,
+        // 1.2714 √(ν/ω) on the disc, 0.5 in the Ekman layer; an eighth of
+        // the turbulent layer, with the 8/5th power of the speed
+        let (y, law, omega) = (0.2_f64, 100.0_f64, 100.0_f64);
+        let root = (1.0 / (law * omega)).sqrt();
+        for (wall, core, thick) in [(omega, 0.0, 1.2714), (omega, omega, 0.5)] {
+            let (alone, ..) = wall_layer(1e-3, y, 0.1 * y, law, wall, core);
+            let (on, ..) = wall_layer(1e-3, y, 2.0 * y, law, wall, core);
+            let exact = 1.0 / (1.0 - thick * root / (2.0 * y));
+            assert!((on / alone / exact - 1.0).abs() < 2e-3, "{}", on / alone);
+            // and nothing in a layer that the particles resolve
+            let (fine, ..) = wall_layer(1e-3, 0.01 * root, 0.02 * root, law, wall, core);
+            assert!((fine - 1.0).abs() < 4e-3, "{fine}");
+        }
+        let (omega, y) = (10.0_f64, 2e-2);
+        let (alone, ..) = wall_layer(u, y, 0.1 * y, 1.0 / nu, omega, 0.0);
+        let (on, ..) = wall_layer(u, y, 2.0 * y, 1.0 / nu, omega, 0.0);
+        let layer = 0.526 * u.powf(0.6) * nu.powf(0.2) / omega.powf(0.8);
+        let same = layer * 0.7276 / 0.526;
+        let exact = (1.0 - same / y) * (1.0 / (1.0 - layer / (16.0 * y)) - 1.0);
+        assert!(
+            (on / alone - (1.0 + exact).powf(1.6)).abs() < 2e-3,
+            "{}",
+            on / alone
+        );
+        let (below, ..) = wall_layer(0.01 * u, 1e-2, 1e-3, 1.0 / nu, omega, 0.999 * omega);
+        let (above, ..) = wall_layer(0.01 * u, 1e-2, 1e-3, 1.0 / nu, 0.999 * omega, omega);
         assert!((below / above - 1.0).abs() < 2e-3, "{below} {above}");
     }
 

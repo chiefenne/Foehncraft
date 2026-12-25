@@ -649,7 +649,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   boundary layers thinner than a particle there is a wall function, and the
   σ model for the eddies smaller than the particles: a gear in an oil bath,
   whose torque is still far below the measured one
-  ([gallery 499a](gallery/particles.md#sph-gear)).
+  ([gallery 499a](gallery/particles.md#sph-gear)). On walls that turn and
+  under liquids that turn the wall function takes the stress of the turning
+  layer, laminar or turbulent: a disc in a closed housing lies 4 and 8 %
+  below the measured torques at Re = 10⁶ and 10⁵, laminar discs within 2 %
+  of the exact solutions, with four particles across the gap
+  ([gallery 521](gallery/particles.md#sph-disc)).
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push
   and which presses on them, and the liquid around the box; liquid crosses

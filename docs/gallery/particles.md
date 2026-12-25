@@ -8,6 +8,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 497 | [Fine particles that move with the bars](#sph-fine-zones) | S4 | `[[refine]]`, `growth` |
 | 499a | [A gear churns in an oil bath](#sph-gear) | S4 | `walls = "wall-function"`, `turbulence`, `ramp` |
 | 499b | [A drop falls into a pool, particles inside a finite-volume flow](#sph-in-a-flow) | S5 | `[sph]` of a flow case, `forcing`, `blend` |
+| 521 | [A disc turns in a housing: the friction of walls that turn](#sph-disc) | S7 | `walls = "wall-function"` on turning walls |
 
 ---
 
@@ -191,3 +192,55 @@ such a line: the two solvers disturb each other a little there, 0.04 m/s
 after 0.24 s, just before the drop, which comes with 2.6 m/s, hits. Put an open side where the
 liquid moves on, or some way below a splash
 ([step 40](../requirements/step40-sph.md#findings-of-s5)).
+
+---
+
+<a id="sph-disc"></a>
+## 521. A disc turns in a housing: the friction of walls that turn
+
+<img src="../figures/gallery/sph_disc_in_housing.png" alt="PLACEHOLDER-ALT-1">
+
+A disc of 0.1 m radius turns at 955 rpm under water in a closed housing,
+with a gap of a quarter of the radius to the lid: Re = ω a²/ν = 10⁶. The
+boundary layer on the disc is about 1 mm thick, the particles are 6 mm
+large, four across the gap. All of the torque is therefore the work of the
+wall function. The picture shows the particles of one run turned into one
+plane through the axis: the water turns as a whole at 0.4 of the disc's
+rate, row by row, and the torques of the disc and of the housing are in
+balance at 4 % below the measured one.
+
+On a wall that turns, and under a liquid that turns, the layer cannot grow
+as thick as on a flat plate; the wall function takes the stress of the
+turning layer where the particle lies beyond it, laminar or turbulent,
+whichever is larger ([step 40](../requirements/step40-sph.md#findings-of-s7),
+D514).
+
+<img src="../figures/gallery/sph_disc_torques.png" alt="PLACEHOLDER-ALT-2">
+
+| Run, 16 particles on the radius | Moment coefficient | Reference | Difference |
+|---|---:|---:|---:|
+| laminar disc in oil at rest, Re = 10⁴ | 0.0376 | 0.0383, exact (von Kármán 1921) for the swirl of the oil in the run | −2.0 % |
+| laminar disc under oil that turns at a third of its rate, Re = 10⁵ | 0.01043 | 0.01026, exact | +1.6 % |
+| disc in the housing, thin oil, Re = 10⁵ | 0.00935 | 0.01019, measured (Daily & Nece 1960) | −8.2 % |
+| disc in the housing, water, Re = 10⁶ | 0.00535 | 0.00560, measured | −4.5 % |
+
+Before this stage the last two runs gave 0.0077 and 0.0035.
+
+```sh
+python3 tools/check/sph_disc.py                  # the four runs, 7 minutes on four cores
+python3 tools/check/sph_disc.py --backend cuda   # on an NVIDIA GPU, and against the CPU
+
+cargo build --release -p foehncraft-cli
+target/release/foehn call sph.run --input examples/cases/tools/sph_disc_in_housing.json
+python3 -m tools.plot.sph disc disc.png output/sph_disc_in_housing 1e6
+```
+
+**What to know.** The liquid of a closed housing needs about 40 turns from
+rest until the torques of disc and housing are in balance; the case starts
+near the balance. With the thin oil the balance lies 8 % low: the oil turns
+at 0.42 of the disc's rate where about 0.36 is measured, because the fast
+layer that runs from the disc along the shroud is thinner than a particle.
+The law takes the larger of the laminar and the turbulent stress. A disc
+in a liquid at rest stays laminar up to a local Reynolds number of
+2.6 · 10⁵; there the law is turbulent from 3.5 · 10⁴ on and gives up to 1.6
+times the stress.
