@@ -1017,6 +1017,11 @@ pub(crate) fn load_restart(
     if let Some((sc, dev)) = energy_fields(fl) {
         sc.load(dev, &states)?;
     }
+    // the density of these temperatures (the flow state is loaded before
+    // them: its density was that of the start temperature)
+    if fl.density.is_some() {
+        fl.refresh_density()?;
+    }
     // μ(T) as the energy last passed it to the flow (else the first
     // momentum solve would take the viscosity of the case temperature)
     if let Some(mu) = &r.viscosity

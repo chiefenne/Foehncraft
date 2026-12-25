@@ -5134,6 +5134,9 @@ pub fn run_steered(
             &mut rep.warnings,
         )?;
         let density = crate::density::summary_on(&mut fl, &mut rep.warnings, on.as_ref())?;
+        for l in density.iter().flat_map(crate::density::Summary::lines) {
+            lg.line(&l);
+        }
         if single && (case.run.restart_final || stopped) && restart::AVAILABLE {
             let rs = restart_of(&mut fl, smesh, name, on.as_ref())?;
             if lead {

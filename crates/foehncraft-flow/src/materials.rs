@@ -959,6 +959,12 @@ pub struct RegionSection {
     /// metal takes 1.5 to 4 where air takes 0.85.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turbulent_prandtl: Option<f64>,
+    /// The buoyancy of a fluid region (D194, MF1): its own reference
+    /// temperature, expansion coefficient and reference density, or none;
+    /// default the model of `[buoyancy]` with the region's own material at
+    /// the region's own temperature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buoyancy: Option<crate::buoyancy::RegionBuoyancy>,
     /// The start values of the region (D238): velocity, pressure,
     /// temperature and turbulence of a fluid region, the temperature of a
     /// solid one; before the case-wide `[initial]` and `[energy] initial`.

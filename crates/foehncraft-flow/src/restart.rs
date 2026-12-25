@@ -333,6 +333,9 @@ pub struct DensityRestart {
     /// ρ per cell at the old time levels n and n − 1 (none before the
     /// first step).
     pub old: Vec<Vec<f64>>,
+    /// The closed parts of several fluids (D194): mass (kg), p₀ and p₀ at
+    /// the levels n and n − 1 (Pa) of each; dataset `density_parts`.
+    pub parts: Vec<[f64; 4]>,
 }
 
 /// The energy equation of a conjugate case in a restart file: datasets
@@ -865,6 +868,9 @@ mod io {
                 for (k, v) in d.old.iter().enumerate() {
                     ds(&g, &format!("density_old_{k}"), v)?;
                 }
+                if !d.parts.is_empty() {
+                    ds(&g, "density_parts", &d.parts.concat())?;
+                }
             }
             if let Some(a) = &r.all_speed {
                 attr(&g, "all_speed", &1u8)?;
@@ -1236,6 +1242,13 @@ mod io {
                     .take_while(|n| g.link_exists(n))
                     .map(|n| rd(&g, &n))
                     .collect::<Result<_>>()?,
+                parts: if g.link_exists("density_parts") {
+                    (rd(&g, "density_parts")?.chunks_exact(4))
+                        .map(|p| [p[0], p[1], p[2], p[3]])
+                        .collect()
+                } else {
+                    Vec::new()
+                },
             })
         } else {
             None

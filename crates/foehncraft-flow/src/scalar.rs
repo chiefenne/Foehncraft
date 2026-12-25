@@ -1105,6 +1105,9 @@ pub struct VarRho {
     pub drho_dt: Vec<f64>,
     /// dp₀/dt (Pa/s), the heat source of the pressure work in the fluid.
     pub pressure_work: f64,
+    /// dp₀/dt per cell in place of the one value: the closed parts of
+    /// several fluids, each with its own p₀ (empty without them).
+    pub pressure_work_cells: Vec<f64>,
 }
 
 /// The properties of a species mixture for the energy equation and the
@@ -4308,6 +4311,7 @@ impl Scalars {
                     rho: g.cells(&v.rho)?,
                     drho_dt,
                     pressure_work: v.pressure_work,
+                    pressure_work_cells: v.pressure_work_cells.clone(),
                 }));
             }
         }
@@ -4991,6 +4995,7 @@ impl Scalars {
                 rho,
                 drho_dt: Vec::new(),
                 pressure_work: 0.0,
+                pressure_work_cells: Vec::new(),
             });
             e.mixture = Some(mix);
         }
@@ -7743,6 +7748,17 @@ fn refresh_energy(
                 }
             }
             e.compression = (v.pressure_work, v.pressure_work * vol.iter().exact_sum());
+        } else if let Some(v) = (e.var_rho.as_ref()).filter(|v| !v.pressure_work_cells.is_empty()) {
+            // closed parts with their own p₀
+            let w = &v.pressure_work_cells;
+            for (h, w) in heat.iter_mut().zip(w) {
+                *h += w;
+            }
+            let largest = w
+                .iter()
+                .fold(0.0, |m: f64, &x| if x.abs() > m.abs() { x } else { m });
+            let sum = w.iter().zip(&e.volume).map(|(w, v)| w * v).exact_sum();
+            e.compression = (largest, sum);
         }
         // the all-speed form (step 33): pressure change, kinetic energy
         // and the work of the viscous stress, from the flow
