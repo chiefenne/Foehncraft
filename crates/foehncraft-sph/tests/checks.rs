@@ -80,6 +80,138 @@ fn still_water_keeps_the_hydrostatic_pressure() {
     }
 }
 
+/// Two fluids at rest in a closed tank stay at rest, each with its
+/// hydrostatic pressure, and the surface between them stays flat: water under
+/// air and under oil, with both stabilisations and both precisions.
+#[test]
+fn two_layers_stay_at_rest() {
+    let air = "[fluids.air]\ndensity = 1.2\nviscosity = 1.8e-5\n";
+    let oil = "[fluids.air]\ndensity = 900.0\nviscosity = 0.03\n";
+    for (light, fluid, extra) in [
+        (1.2, air, ""),
+        (1.2, air, "stabilisation = \"delta\"\n"),
+        (1.2, air, "precision = \"f64\"\n"),
+        (900.0, oil, ""),
+        (900.0, oil, "stabilisation = \"delta\"\n"),
+    ] {
+        let c = case(
+            "two_layers.toml",
+            &[
+                ("spacing = 0.01\n", &format!("spacing = 0.01\n{extra}")),
+                (air, fluid),
+            ],
+        );
+        let (k, _) = go(&c);
+        let f = k.last.unwrap();
+        let g = 9.81;
+        let bottom = g * 0.25 * (1000.0 + light);
+        let exact = |y: f64| {
+            if y > 0.25 {
+                g * light * (0.5 - y)
+            } else {
+                g * (light * 0.25 + 1000.0 * (0.25 - y))
+            }
+        };
+        let (mut square, mut high, mut low) = (0.0, 0.0f64, 1.0f64);
+        for i in 0..f.liquid {
+            square += ((f.p[i] - exact(f.x[i][1])) / bottom).powi(2);
+            if f.fluid[i] == 0 {
+                high = high.max(f.x[i][1]);
+            } else {
+                low = low.min(f.x[i][1]);
+            }
+        }
+        let rms = (square / f.liquid as f64).sqrt();
+        let b = k.rows.last().unwrap();
+        let weight = b.loads[0].force[1] / -(g * 0.125 * (1000.0 + light));
+        println!(
+            "{light} {extra:?}: pressure {rms:.4}, speed {:.4}, weight {weight:.4}, water up to {high:.4}, the other down to {low:.4}",
+            b.max_speed
+        );
+        // of the pressure at the bottom, of 2 √(g H) = 4.4 m/s, one spacing
+        assert!(rms < 0.02, "{light} {extra}: {rms}");
+        assert!(b.max_speed < 0.13, "{light} {extra}: {}", b.max_speed);
+        assert!((weight - 1.0).abs() < 0.03, "{light} {extra}: {weight}");
+        assert!(high < 0.26 && low > 0.24, "{light} {extra}: {high} {low}");
+    }
+}
+
+/// Keeps the height of the first mode of the water in a tank 1 m wide: a
+/// surface 0.5 + a cos(π x) has its centre of mass at x = 0.5 − 4 a/π².
+#[derive(Default)]
+struct Mode {
+    rows: Vec<(f64, f64)>,
+    fastest: f64,
+}
+
+impl Observer for Mode {
+    fn monitor(&mut self, m: &Monitor) -> Result<(), Error> {
+        self.fastest = self.fastest.max(m.max_speed);
+        Ok(())
+    }
+    fn frame(&mut self, f: &Frame) -> Result<(), Error> {
+        let (mut sum, mut n) = (0.0, 0);
+        for i in 0..f.liquid {
+            if f.fluid.get(i).is_none_or(|k| *k == 0) {
+                sum += f.x[i][0];
+                n += 1;
+            }
+        }
+        let pi = std::f64::consts::PI;
+        self.rows
+            .push((f.time, pi * pi / 4.0 * (0.5 - sum / f64::from(n))));
+        Ok(())
+    }
+}
+
+impl Mode {
+    /// The period from the passes through zero, and the height after the
+    /// first period over that of the start.
+    fn period_and_height(&self) -> (f64, f64) {
+        let r = &self.rows;
+        let zeros: Vec<f64> = (1..r.len())
+            .filter(|&k| r[k - 1].1 * r[k].1 < 0.0)
+            .map(|k| r[k - 1].0 + (r[k].0 - r[k - 1].0) * r[k - 1].1 / (r[k - 1].1 - r[k].1))
+            .collect();
+        assert!(zeros.len() >= 4, "{zeros:?}");
+        let period = 2.0 * (zeros[zeros.len() - 1] - zeros[0]) / (zeros.len() - 1) as f64;
+        let after = r
+            .iter()
+            .filter(|(t, _)| (t - period).abs() < 0.25 * period)
+            .map(|(_, a)| *a)
+            .fold(0.0, f64::max);
+        (period, after / r[0].1)
+    }
+}
+
+/// Water sloshes under a gas as particles: the period of the first mode
+/// against that of the linear theory of two fluids, with a gas a fifth as
+/// heavy as the water and with air.
+#[test]
+fn sloshing_under_a_gas_keeps_the_period() {
+    let (g, k) = (9.81, std::f64::consts::PI);
+    for (light, name) in [(200.0, "a heavy gas"), (1.2, "air")] {
+        let c = case(
+            "sloshing_two_fluids.toml",
+            &[("density = 200.0", &format!("density = {light:?}"))],
+        );
+        let mut m = Mode::default();
+        let s = run(&c, &mut m).unwrap();
+        assert_eq!(s.lost, 0);
+        let w2: f64 = g * k * (1000.0 - light) / ((1000.0 + light) / (0.5 * k).tanh());
+        let exact = 2.0 * std::f64::consts::PI / w2.sqrt();
+        let (period, height) = m.period_and_height();
+        println!(
+            "{name}: period {period:.4} s, exact {exact:.4} s ({:+.2} %), height after a period {height:.3}, fastest {:.3} m/s",
+            100.0 * (period / exact - 1.0),
+            m.fastest
+        );
+        assert!((m.rows[0].1 - 0.03).abs() < 1e-3, "{}", m.rows[0].1);
+        assert!((period / exact - 1.0).abs() < 0.03, "{name}: {period}");
+        assert!(height > 0.85 && height < 1.02, "{name}: {height}");
+    }
+}
+
 /// The torque on two cylinders with liquid between them against the exact
 /// 4 π μ Ω r₁² r₂² / (r₂² − r₁²), and the velocity profile.
 #[test]
@@ -591,4 +723,96 @@ monitor_every = 0.02
     println!("lift {lift}, speed {speed}");
     assert!((lift - 1.0).abs() < 0.03, "{lift}");
     assert!(speed < 0.01, "{speed} m/s (rms)");
+}
+
+struct Trace;
+impl Observer for Trace {
+    fn monitor(&mut self, _: &Monitor) -> Result<(), Error> {
+        Ok(())
+    }
+    fn frame(&mut self, f: &Frame) -> Result<(), Error> {
+        let mut best = (0.0f64, 0);
+        for i in 0..f.liquid {
+            let s = (f.v[i][0].powi(2) + f.v[i][1].powi(2)).sqrt();
+            if s > best.0 {
+                best = (s, i);
+            }
+        }
+        let i = best.1;
+        let (mut pa, mut pw, mut na, mut nw) = (0.0, 0.0, 0, 0);
+        let (mut ra, mut rw) = ((f64::MAX, f64::MIN), (f64::MAX, f64::MIN));
+        for j in 0..f.liquid {
+            if f.fluid[j] == 0 {
+                pw += f.p[j];
+                nw += 1;
+                rw = (rw.0.min(f.rho[j]), rw.1.max(f.rho[j]));
+            } else {
+                pa += f.p[j];
+                na += 1;
+                ra = (ra.0.min(f.rho[j]), ra.1.max(f.rho[j]));
+            }
+        }
+        println!(
+            "t {:.3} vmax {:.3} at ({:.3}, {:.3}) fluid {} p {:.1} rho {:.4}; mean p water {:.1} other {:.1}; rho water {:.2}..{:.2} other {:.4}..{:.4}",
+            f.time, best.0, f.x[i][0], f.x[i][1], f.fluid[i], f.p[i], f.rho[i],
+            pw / nw as f64, pa / na as f64, rw.0, rw.1, ra.0, ra.1
+        );
+        if std::env::var("NEAR").is_ok() && best.0 > 0.03 {
+            for j in 0..f.liquid {
+                let d = ((f.x[j][0] - f.x[i][0]).powi(2) + (f.x[j][1] - f.x[i][1]).powi(2)).sqrt();
+                if d < 0.025 {
+                    println!(
+                        "    {} ({:.4}, {:.4}) v ({:.3}, {:.3}) p {:.1} rho {:.4} surface {}",
+                        f.fluid[j], f.x[j][0], f.x[j][1], f.v[j][0], f.v[j][1], f.p[j], f.rho[j], f.surface[j]
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[test]
+#[ignore]
+fn trace_two_layers() {
+    let spec = std::env::var("TRACE").unwrap_or_default();
+    let mut change: Vec<(String, String)> = vec![(
+        "particles_every = 0.5".into(),
+        "particles_every = 0.02".into(),
+    )];
+    for part in spec.split(';').filter(|s| !s.is_empty()) {
+        let (a, b) = part.split_once("=>").unwrap();
+        change.push((a.replace("\\n", "\n"), b.replace("\\n", "\n")));
+    }
+    let refs: Vec<(&str, &str)> = change.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let c = case("two_layers.toml", &refs);
+    let r = run(&c, &mut Trace);
+    println!("{:?}", r.map(|s| s.lost));
+}
+
+#[test]
+#[ignore]
+fn trace_sloshing() {
+    let file = std::env::var("CASE").unwrap_or("sloshing_two_fluids.toml".into());
+    let spec = std::env::var("TRACE").unwrap_or_default();
+    let mut change: Vec<(String, String)> = Vec::new();
+    for part in spec.split(';').filter(|s| !s.is_empty()) {
+        let (a, b) = part.split_once("=>").unwrap();
+        change.push((a.replace("\\n", "\n"), b.replace("\\n", "\n")));
+    }
+    let refs: Vec<(&str, &str)> = change.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let c = case(&file, &refs);
+    let mut m = Mode::default();
+    let r = run(&c, &mut m);
+    let (period, height) = m.period_and_height();
+    println!(
+        "{file} {spec}: period {period:.4} s, height after a period {height:.3}, fastest {:.3} m/s, {:?}",
+        m.fastest,
+        r.map(|s| s.lost)
+    );
+    if std::env::var("ROWS").is_ok() {
+        for (t, a) in m.rows.iter().step_by(5) {
+            println!("  {t:.2} {:.2}", 1e3 * a);
+        }
+    }
 }

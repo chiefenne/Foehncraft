@@ -4,6 +4,7 @@ use crate::shape::ShapeSpec;
 use crate::{Error, codes};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Version of the case format.
@@ -19,6 +20,10 @@ pub struct Case {
     pub sph: Sph,
     /// The liquid.
     pub fluid: Fluid,
+    /// Further fluids by name, `[fluids.air]`: a gas above the liquid, a
+    /// second liquid. A `[[fill]]` names the one it holds.
+    #[serde(default)]
+    pub fluids: BTreeMap<String, OtherFluid>,
     /// Where the liquid is at the start.
     #[serde(default)]
     pub fill: Vec<Fill>,
@@ -235,12 +240,46 @@ pub struct Fluid {
     pub tension: Option<f64>,
 }
 
-/// `[[fill]]`: a shape full of liquid (less the walls).
+/// `[fluids.<name>]`: a further fluid. All fluids have the speed of sound
+/// of the run; a pair of particles of two fluids weighs its two sides by
+/// their densities (Rezavand, Zhang & Hu 2020, J. Comput. Phys. 402).
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OtherFluid {
+    /// Density (kg/m³).
+    pub density: f64,
+    /// Dynamic viscosity (Pa s).
+    #[serde(default)]
+    pub viscosity: f64,
+    /// The largest tension the fluid bears (Pa), as `fluid.tension`.
+    #[serde(default)]
+    pub tension: Option<f64>,
+}
+
+/// A fluid of the run: that of `[fluid]` first, then those of `[fluids]` in
+/// the order of their names.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Material {
+    /// Name; that of `[fluid]` is `fluid`.
+    pub name: String,
+    /// Density (kg/m³).
+    pub density: f64,
+    /// Dynamic viscosity (Pa s).
+    pub viscosity: f64,
+    /// The largest tension it bears (Pa).
+    pub tension: Option<f64>,
+}
+
+/// `[[fill]]`: a shape full of liquid (less the walls). Where two overlap,
+/// the later one holds its fluid.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct Fill {
     /// The shape.
     #[serde(flatten)]
     pub shape: ShapeSpec,
+    /// Name of a fluid of `[fluids]`; without it the liquid of `[fluid]`.
+    #[serde(default)]
+    pub fluid: Option<String>,
     /// Velocity at the start (m/s).
     #[serde(default)]
     pub velocity: [f64; 3],
@@ -403,7 +442,7 @@ impl Default for Output {
 /// table with a flattened shape).
 fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
     for (name, own) in [
-        ("fill", &["velocity", "omega", "pivot"][..]),
+        ("fill", &["fluid", "velocity", "omega", "pivot"][..]),
         (
             "wall",
             &["name", "solid", "velocity", "omega", "pivot", "ramp"][..],
@@ -488,8 +527,31 @@ impl Case {
         if !pos(self.fluid.density) || !not_neg(self.fluid.viscosity) {
             return bad("the liquid needs a positive `density` and a `viscosity` of at least 0");
         }
+        for (name, f) in &self.fluids {
+            if name.is_empty() || name == "fluid" {
+                return bad("a fluid of `[fluids]` needs a name other than `fluid`");
+            }
+            if !pos(f.density) || !not_neg(f.viscosity) || f.tension.is_some_and(|t| !not_neg(t)) {
+                return bad(&format!(
+                    "`[fluids.{name}]` needs a positive `density`, a `viscosity` of at least 0 and no negative `tension`"
+                ));
+            }
+        }
+        if self.fluids.len() > 15 {
+            return bad("a case takes at most 15 fluids beside that of `[fluid]`");
+        }
+        for f in &self.fill {
+            if let Some(name) = &f.fluid
+                && !self.fluids.contains_key(name)
+            {
+                return bad(&format!(
+                    "a `[[fill]]` holds `{name}`, which `[fluids]` does not have"
+                ));
+            }
+        }
+        let thin = self.materials().iter().any(|m| m.viscosity == 0.0);
         if (s.walls == WallSpec::WallFunction || s.turbulence != TurbulenceSpec::None)
-            && (self.fluid.viscosity == 0.0 || s.viscous() != ViscousSpec::Stress)
+            && (thin || s.viscous() != ViscousSpec::Stress)
         {
             return bad(
                 "`sph.walls = \"wall-function\"` and `sph.turbulence` need a `viscosity` above 0 and `sph.viscous = \"stress\"`",
@@ -560,6 +622,30 @@ impl Case {
             return bad("a 2D case has no z component of gravity or velocity");
         }
         Ok(())
+    }
+
+    /// The fluids of the case: that of `[fluid]`, then those of `[fluids]`
+    /// in the order of their names.
+    pub fn materials(&self) -> Vec<Material> {
+        let first = Material {
+            name: "fluid".into(),
+            density: self.fluid.density,
+            viscosity: self.fluid.viscosity,
+            tension: self.fluid.tension,
+        };
+        let more = self.fluids.iter().map(|(name, f)| Material {
+            name: name.clone(),
+            density: f.density,
+            viscosity: f.viscosity,
+            tension: f.tension,
+        });
+        std::iter::once(first).chain(more).collect()
+    }
+
+    /// The number of the fluid of a fill in [`Case::materials`].
+    pub fn fluid_of(&self, f: &Fill) -> u8 {
+        let at = |name: &String| self.fluids.keys().position(|k| k == name);
+        f.fluid.as_ref().and_then(at).map_or(0, |k| k as u8 + 1)
     }
 
     /// The STL files of the case.

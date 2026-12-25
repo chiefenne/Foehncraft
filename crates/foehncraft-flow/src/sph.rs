@@ -602,7 +602,7 @@ impl<'a> Particles<'a> {
             self.spacing,
             self.smoothing_length,
             self.volume,
-            self.density,
+            &[self.density],
         )
         .map_err(|e| anyhow::anyhow!(e))?;
         Ok(Some(path))
