@@ -1037,6 +1037,9 @@ pub struct FlowCase {
     /// Lagrangian parcels of the sprays (L12): `[spray]`.
     #[serde(skip_serializing_if = "foehncraft_particles::SpraySection::is_empty")]
     pub spray: foehncraft_particles::SpraySection,
+    /// Nuclei of cavitation as bubble parcels (step 36, CV7): `[nuclei]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nuclei: Option<foehncraft_particles::nuclei::NucleiSection>,
     /// Datums of the reports (SP1b, D262): `[[datum]]` tables, named planes,
     /// boundaries, interfaces, surfaces and volumes whose gas and liquid
     /// flows go to `datums.csv`.
@@ -1297,6 +1300,7 @@ impl FlowCase {
             sph: _,
             two_fluid: _,
             spray: _,
+            nuclei: _,
             datums: _,
             monitors: _,
             monitors_cadence: _,
@@ -1808,6 +1812,7 @@ impl FlowCase {
         crate::motion::validate(self)?;
         crate::rotor::validate(self)?;
         crate::spray::validate(self)?;
+        crate::nuclei::validate(self)?;
         crate::vof::validate(self)?;
         crate::sph::validate(self)?;
         crate::twofluid::validate(self)?;
@@ -2247,6 +2252,9 @@ pub struct Solve {
     /// The sprays at the end of the run (SP1b, D265, D267).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spray: Option<crate::spray::SpraySummary>,
+    /// The nuclei of cavitation at the end of the run (step 36, CV7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nuclei: Option<crate::nuclei::NucleiSummary>,
     /// The steady spray (D260, SP2s): the final stream pass of a steady
     /// run.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2955,6 +2963,8 @@ fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
         "`[two_fluid]`"
     } else if !case.spray.is_empty() {
         "a spray"
+    } else if case.nuclei.is_some() {
+        "`[nuclei]`"
     } else if case.species.is_some() || case.chemistry.is_some() {
         "species or chemistry"
     } else if case.radiation.is_some() {
@@ -3154,6 +3164,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         geometry: None,
         cht: crate::cht::restart_part(fl, None, None)?,
         spray: None,
+        nuclei: None,
         density: None,
         all_speed: fl.compressible_restart(),
         two_fluid: None,
@@ -5176,6 +5187,7 @@ pub fn run_steered(
             transient: None,
             datums: None,
             spray: None,
+            nuclei: None,
             spray_steady: spray_final.map(|x| x.0),
             circuits: circuit_final.map(|x| x.0),
             bed: bed_final.map(|x| x.0),

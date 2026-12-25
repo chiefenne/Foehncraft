@@ -21,6 +21,9 @@
 //! - [`coupling`]: the records, the sorted per-cell sums and the books of
 //!   the two-way coupling (SP2, D247 to D252).
 //!
+//! - [`nuclei`]: the nuclei of cavitation as bubble parcels whose radius
+//!   follows Keller and Miksis (step 36, stage CV7).
+//!
 //! One-way coupling by default; `[spray.coupling] mode = "two-way"` makes
 //! the drag a source of the gas momentum (SP2). One process: parcel
 //! migration between ranks is SP3.
@@ -33,6 +36,7 @@ pub mod datum;
 pub mod device;
 pub mod equilibrium;
 pub mod nozzle;
+pub mod nuclei;
 pub mod sizes;
 pub mod spray;
 

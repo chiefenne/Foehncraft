@@ -96,6 +96,7 @@ pub mod motion;
 pub mod motion_device;
 mod nearest;
 pub mod nozzle;
+pub mod nuclei;
 pub mod operators;
 pub mod phase;
 pub mod plot;

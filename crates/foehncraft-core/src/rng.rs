@@ -54,6 +54,8 @@ pub mod stream {
     pub const RADIATION: u64 = 7;
     /// The line-by-line Monte Carlo reference of spectral radiation (RA3).
     pub const SPECTRAL_REFERENCE: u64 = 8;
+    /// Nuclei of cavitation: places, sizes and times of release (CV7).
+    pub const NUCLEI: u64 = 9;
     /// Every stream with its name, for the documentation and the test that
     /// keeps the numbers distinct.
     pub const ALL: &[(u64, &str)] = &[
@@ -66,6 +68,7 @@ pub mod stream {
         (AMG_START, "amg-start"),
         (RADIATION, "radiation"),
         (SPECTRAL_REFERENCE, "spectral-reference"),
+        (NUCLEI, "nuclei"),
     ];
 }
 

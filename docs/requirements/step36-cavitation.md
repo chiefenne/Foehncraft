@@ -129,7 +129,7 @@ fit).
 | MP6, MP5f | Size groups; rotating zones, ranks, GPU | MP plan | not sized yet | not sized yet |
 | CV6 | Erosion indicators (collapse pressure and energy) | CV2 | not sized yet | not sized yet |
 | CV5 | Pumps and propellers (PPTC), Twist-11 in 3D | MP5f | not sized yet | not sized yet |
-| CV7 | Euler–Lagrange nuclei, hybrid with the dispersed vapour | particles, CV2 | not sized yet | not sized yet |
+| CV7 | Euler–Lagrange nuclei, hybrid with the dispersed vapour (**implemented 2026-12-25**, [gallery 558](../gallery/multiphase.md#cavitation-nuclei): `[nuclei]` with the equation of Keller and Miksis per parcel, `[nuclei.hybrid]`; in the slot orifice Blake's threshold sorts the sizes; the hybrid makes the sheet from nuclei; no measurement compared) | particles, CV2 | – | – |
 
 First milestone CV0 to CV2 and CV4: about 8 to 11.5 h of code and 7 to 12 h of
 runs after MP5c; long runs are tracked background tasks.
@@ -217,3 +217,18 @@ Verified against the publisher or institutional record unless marked
   geometry on spray characteristics. Fuel 84, 551–561.
 - Payri, R., Gimeno, J., Cuisano, J. & Arco, J. (2016) Hydraulic
   characterization of diesel engine single-hole injectors. Fuel 180, 357–366.
+- Keller, J. B. & Miksis, M. (1980) Bubble oscillations of large amplitude.
+  J. Acoust. Soc. Am. 68, 628–633.
+- Johnson, V. E. & Hsieh, T. (1966) The influence of the trajectories of gas
+  nuclei on cavitation inception. 6th Symposium on Naval Hydrodynamics,
+  Washington *(pages to check)*.
+- Hsiao, C.-T. & Chahine, G. L. (2004) Prediction of tip vortex cavitation
+  inception using coupled spherical and nonspherical bubble models and
+  Navier–Stokes computations. J. Mar. Sci. Technol. 8, 99–108.
+- Hsiao, C.-T., Ma, J. & Chahine, G. L. (2017) Multiscale two-phase flow
+  modeling of sheet and cloud cavitation. Int. J. Multiphase Flow 90,
+  102–117.
+- Ghahramani, E., Ström, H. & Bensow, R. E. (2021) Numerical simulation and
+  analysis of multi-scale cavitating flows. J. Fluid Mech. 922, A22.
+- Hairer, E. & Wanner, G. (1996) Solving Ordinary Differential Equations II:
+  Stiff and Differential-Algebraic Problems. 2nd ed., Springer.
