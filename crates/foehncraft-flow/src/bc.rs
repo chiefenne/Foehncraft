@@ -2286,7 +2286,7 @@ pub fn check<'a>(
         // (a boundary of a laminar region, stage MF-C)
         let of_laminar_region = !ctx.laminar_zones.is_empty()
             && mesh.boundaries.iter().any(|p| {
-                &p.name == name
+                p.name == *name
                     && p.range().all(|f| {
                         let z = mesh.cell_zone[mesh.owner[f] as usize] as usize;
                         ctx.laminar_zones.contains(&mesh.zones[z])
