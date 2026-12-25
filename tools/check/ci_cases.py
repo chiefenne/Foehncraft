@@ -136,6 +136,8 @@ FLOW = {
         # oil and water separating with the blending of the continuous phase (MP5e)
         "vof_static_drop", "vof_stefan", "two_fluid_column", "two_fluid_column_three_phase",
         "two_fluid_oil_water_settling",
+        # layers at rest and a sloshing surface with the face-based pressure force (D555)
+        "two_fluid_oil_water_layers", "two_fluid_sloshing_layers",
         # the temperature of every phase, densities of p and T, flashing (MP5c)
         "two_fluid_heat_relaxation", "two_fluid_flashing_box", "two_fluid_expanding_column",
         # cavitation: Rayleigh-Plesset growth and the bubble number density (step 36, CV1);

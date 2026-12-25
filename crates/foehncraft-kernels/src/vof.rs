@@ -42,6 +42,10 @@ pub const SCHEME_UPWIND: u32 = 0;
 pub const SCHEME_THINC: u32 = 1;
 /// Face scheme of α: CICSAM.
 pub const SCHEME_CICSAM: u32 = 2;
+/// The linear interpolation of the cell values, whatever the sign of the
+/// flux (the volume balance of the two-fluid model with the face-based
+/// pressure force, D555); not a scheme for the advection.
+pub const SCHEME_LINEAR: u32 = 3;
 
 #[inline(always)]
 fn dot<T: Real>(a: [T; 3], b: [T; 3]) -> T {
@@ -171,6 +175,9 @@ pub struct FaceIn<'a, T> {
     pub grad: &'a Vec3<'a, T>,
     /// α of the inflow per boundary face ([`CLOSED`]: no flow).
     pub alpha_b: &'a [T],
+    /// The owner's interpolation weight per face (read by
+    /// [`SCHEME_LINEAR`]).
+    pub weight: &'a [T],
     /// Face scheme.
     pub scheme: u32,
     /// The sub-step Δt.
@@ -203,6 +210,10 @@ pub unsafe fn face_alpha<T: Real>(f: usize, a: &FaceIn<'_, T>) -> T {
             };
         }
         let n = ld(a.topo.neighbour, f) as usize;
+        if a.scheme == SCHEME_LINEAR {
+            let w = ld(a.weight, f);
+            return w * ld(a.alpha, p) + (T::ONE - w) * ld(a.alpha, n);
+        }
         let xp = a.cell_centroid.at(p);
         let xn = neighbour_centroid(f, n, a.topo, a.cell_centroid, a.shift);
         let (u, dn, gu, d) = if fl >= T::ZERO {

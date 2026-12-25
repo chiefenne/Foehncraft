@@ -1,0 +1,58 @@
+# Benchmark enclosure, H2O with a peak in the middle (1200 to 1600 K,
+# 4 to 20 %), case 4
+# (Goutière, Liu & Charette, JQSRT 64 (2000) 299-326): a
+# 1 m x 0.5 m rectangle between cold black walls, 1 atm, the rest N2. The
+# references are the statistical narrow-band results of the paper.
+#
+#   foehn call radiation.enclosure --input examples/cases/tools/enclosure_2d_h2o_peak.json
+
+[constants]
+t0 = 1200.0
+c0 = 0.04
+
+[enclosure]
+size = [1.0, 0.5, 0.1]
+cells = [61, 31, 1]              # one cell in z: a two-dimensional enclosure
+temperature = "t0 * (0.3333*(1 - 2*abs(x - 0.5)) * (1 - 4*abs(y - 0.25)) + 1)"
+x_h2o = "c0 * (4*(1 - 2*abs(x - 0.5)) * (1 - 4*abs(y - 0.25)) + 1)"
+x_co2 = 0.0
+wall = { temperature = 0.0 }     # black and cold
+bundles = 4000000
+
+[[enclosure.model]]
+name = "WSGG Bordbar 2014"
+wsgg = "bordbar2014"
+
+[[enclosure.model]]
+name = "WSGG Ehlme 2025 H2O"
+wsgg = "ehlme2025_h2o"
+
+[[enclosure.probe]]
+name = "top wall centre"
+point = [0.5, 0.5, 0.05]
+side = "ymax"
+reference = 17270.0
+
+[[enclosure.probe]]
+name = "end wall centre"
+point = [1.0, 0.25, 0.05]
+side = "xmax"
+reference = 13205.0
+
+[[enclosure.probe]]
+name = "source centre"
+point = [0.5, 0.25, 0.05]
+reference = -304000.0
+
+[[enclosure.line]]
+name = "top wall"
+from = [0.0082, 0.5, 0.05]
+to = [0.9918, 0.5, 0.05]
+points = 61
+side = "ymax"
+
+[[enclosure.line]]
+name = "centre line"
+from = [0.0082, 0.25, 0.05]
+to = [0.9918, 0.25, 0.05]
+points = 61
