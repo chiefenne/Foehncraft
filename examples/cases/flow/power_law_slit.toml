@@ -12,7 +12,9 @@
 # Armstrong & Hassager, Dynamics of Polymeric Liquids, vol. 1, 1987). The
 # viscosity is evaluated in every outer iteration from the velocity
 # gradients; on the centre line nothing shears and the law has no viscosity
-# at rest, so `max` caps it there. The inlet carries the exact profile, and
+# at rest, so `max` caps it there; the viscosity there swings with the
+# smallest change of the velocity, and `relaxation` calms it on the randomly
+# moved mesh points of this check. The inlet carries the exact profile, and
 # the errors of the velocity and the pressure against the exact fields must
 # fall with the mesh at second order.
 
@@ -41,6 +43,7 @@ model = "power_law"
 consistency = 0.1      # K (Pa sⁿ)
 index = 0.5            # n
 max = 10.0             # Pa s, where nothing shears
+relaxation = 0.5       # of the viscosity between outer iterations
 
 [boundary.xmin]
 type = "velocity-inlet"
@@ -61,8 +64,9 @@ type = "symmetry"
 tolerance = 1e-9
 max_iterations = 5000
 
+# a slow, thick flow: close to 1 the steady march is shorter
 [solver.momentum]
-relaxation = 0.9
+relaxation = 0.97
 
 [analytic]
 type = "power-law-slit"

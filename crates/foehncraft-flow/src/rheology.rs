@@ -23,11 +23,11 @@
 //! a_T after Arrhenius, exp(E/R (1/T − 1/T_ref)), or after Williams, Landel
 //! and Ferry, 10^(−C₁ (T − T_ref)/(C₂ + T − T_ref)).
 //!
-//! The viscosity is evaluated per cell from the velocity gradients of the
-//! outer iteration (and the temperature and pressure of the last one), goes
-//! to the faces by the interpolation weights and replaces the face viscosity
-//! of the momentum equations; shear heating (`[energy] viscous_heating`)
-//! reads the same values.
+//! The viscosity is evaluated per face from the velocity gradients of the
+//! outer iteration (and the temperature and pressure of the last one) and
+//! replaces the face viscosity of the momentum equations; shear heating
+//! (`[energy] viscous_heating`) reads the same values. The cell values are
+//! the fields of the output.
 
 use crate::case::FlowCase;
 use crate::materials::RegionKind;
@@ -565,8 +565,20 @@ pub fn law(case: &FlowCase) -> Result<Option<Law>> {
 /// `[fluid]`: the start value of a run and the reference of its Reynolds
 /// numbers (`None`: the fluid has no law).
 pub fn reference_viscosity(case: &FlowCase) -> Result<Option<f64>> {
+    let (t, p) = conditions(case);
+    Ok(law(case)?.map(|l| l.viscosity(1.0, t, p)))
+}
+
+/// The temperature (K) and the absolute pressure (Pa) at which a run
+/// starts: the start temperature of `[energy]` when it is one number, else
+/// the temperature of `[fluid]`; the operating pressure.
+fn conditions(case: &FlowCase) -> (f64, f64) {
     let cond = case.fluid.conditions();
-    Ok(law(case)?.map(|l| l.viscosity(1.0, cond.temperature, cond.pressure)))
+    let t = match case.energy.as_ref().map(|e| &e.initial) {
+        Some(crate::expr::Scalar::Number(t)) => *t,
+        _ => cond.temperature,
+    };
+    (t, cond.pressure)
 }
 
 /// Checks a case whose fluid has a viscosity law (RHE001, RHE002).
@@ -661,7 +673,7 @@ pub struct Rheology {
     temperature: f64,
     /// What turns the solver's pressure into the absolute one (Pa).
     operating_pressure: f64,
-    /// η of the last update per cell (the under-relaxation).
+    /// η of the last update per face (the under-relaxation).
     last: Vec<f64>,
 }
 
@@ -675,11 +687,11 @@ pub fn attach(fl: &mut Flow, case: &FlowCase) -> Result<()> {
         RHEOLOGY_UNSUPPORTED,
         "a viscosity law ([materials.<name>.rheology]) does not work yet with: several ranks"
     );
-    let cond = case.fluid.conditions();
+    let (temperature, operating_pressure) = conditions(case);
     fl.rheology = Some(Box::new(Rheology {
         law,
-        temperature: cond.temperature,
-        operating_pressure: cond.pressure,
+        temperature,
+        operating_pressure,
         last: Vec::new(),
     }));
     Ok(())
@@ -713,58 +725,132 @@ pub fn update(fl: &mut Flow) -> Result<()> {
     out
 }
 
+/// The largest factor by which the viscosity of a face changes in one outer
+/// iteration of a steady run: a run that starts from a uniform velocity has
+/// no shear inside and all of it at the walls, a jump of the viscosity that
+/// the deferred part of the stress does not take in one step.
+const STEADY_STEP: f64 = 2.0;
+
 fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
-    let nc = fl.disc.n_cells;
+    let d = &fl.disc;
+    let (nc, nf, ni) = (d.n_cells, d.n_faces, d.n_interior);
+    let dev = fl.dev.as_mut();
     let mut g: [[Vec<f64>; 3]; 3] = Default::default();
     for (i, b) in fl.f.grad_u.iter().enumerate() {
-        g[i] = [
-            fl.dev.download(b.x)?,
-            fl.dev.download(b.y)?,
-            fl.dev.download(b.z)?,
-        ];
+        g[i] = [dev.download(b.x)?, dev.download(b.y)?, dev.download(b.z)?];
     }
-    let rate = shear_rate(&g, nc);
+    let u = [
+        dev.download(fl.f.u.x)?,
+        dev.download(fl.f.u.y)?,
+        dev.download(fl.f.u.z)?,
+    ];
+    let ub = [
+        dev.download(fl.f.ub.x)?,
+        dev.download(fl.f.ub.y)?,
+        dev.download(fl.f.ub.z)?,
+    ];
     let t = match (r.law.thermal(), fl.scalars.as_ref()) {
-        (true, Some(s)) => s.energy_temperature(fl.dev.as_mut())?,
+        (true, Some(s)) => s.energy_temperature(dev)?,
         _ => Vec::new(),
     };
     let p = if r.law.piezo() {
-        fl.dev.download(fl.f.p)?
+        dev.download(fl.f.p)?
     } else {
         Vec::new()
     };
-    let (t0, p0, w) = (r.temperature, r.operating_pressure, r.law.relaxation);
-    let mut eta: Vec<f64> = (0..nc)
-        .map(|c| {
-            let t = t.get(c).copied().unwrap_or(t0);
-            r.law
-                .viscosity(rate[c], t, p0 + p.get(c).copied().unwrap_or(0.0))
+    let (t0, p0) = (r.temperature, r.operating_pressure);
+    let t_at = |c: usize| t.get(c).copied().unwrap_or(t0);
+    let p_at = |c: usize| p0 + p.get(c).copied().unwrap_or(0.0);
+    // the cells: the fields of the output
+    let rate = shear_rate(&g, nc);
+    let eta: Vec<f64> = (0..nc)
+        .map(|c| r.law.viscosity(rate[c], t_at(c), p_at(c)))
+        .collect();
+    // the faces: the shear rate of the interpolated gradient with the
+    // compact difference along the line of the centroids, so that the wall
+    // friction η(γ̇) γ̇ is that of the difference to the wall it is used with
+    let (xc, xf) = (&d.cell_centroid, &d.face_centroid);
+    let turned = !d.turn.is_empty();
+    let mut face: Vec<f64> = (0..nf)
+        .map(|f| {
+            let o = d.owner[f] as usize;
+            let mut gf = [[0.0; 3]; 3];
+            let (dx, du, tf, pf, compact);
+            if f < ni {
+                let n = d.neighbour[f] as usize;
+                let w = d.weight[f];
+                for (i, row) in gf.iter_mut().enumerate() {
+                    for (j, v) in row.iter_mut().enumerate() {
+                        *v = w * g[i][j][o] + (1.0 - w) * g[i][j][n];
+                    }
+                }
+                let mut x = [xc.x[n] - xc.x[o], xc.y[n] - xc.y[o], xc.z[n] - xc.z[o]];
+                if f >= d.periodic {
+                    let k = f - d.periodic;
+                    x[0] += d.shift.x[k];
+                    x[1] += d.shift.y[k];
+                    x[2] += d.shift.z[k];
+                }
+                dx = x;
+                du = [u[0][n] - u[0][o], u[1][n] - u[1][o], u[2][n] - u[2][o]];
+                tf = w * t_at(o) + (1.0 - w) * t_at(n);
+                pf = w * p_at(o) + (1.0 - w) * p_at(n);
+                // the velocity beyond a turned periodic pair is turned too
+                compact = !(turned && f >= d.periodic);
+            } else {
+                let fb = f - ni;
+                for (i, row) in gf.iter_mut().enumerate() {
+                    for (j, v) in row.iter_mut().enumerate() {
+                        *v = g[i][j][o];
+                    }
+                }
+                dx = [xf.x[f] - xc.x[o], xf.y[f] - xc.y[o], xf.z[f] - xc.z[o]];
+                du = [
+                    ub[0][fb] - u[0][o],
+                    ub[1][fb] - u[1][o],
+                    ub[2][fb] - u[2][o],
+                ];
+                tf = t_at(o);
+                pf = p_at(o);
+                compact = true;
+            }
+            let d2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
+            if compact && d2 > 0.0 {
+                for (row, du) in gf.iter_mut().zip(du) {
+                    let c = (du - row[0] * dx[0] - row[1] * dx[1] - row[2] * dx[2]) / d2;
+                    for (v, x) in row.iter_mut().zip(dx) {
+                        *v += c * x;
+                    }
+                }
+            }
+            let mut s = 0.0;
+            for i in 0..3 {
+                for j in 0..3 {
+                    let e = 0.5 * (gf[i][j] + gf[j][i]);
+                    s += e * e;
+                }
+            }
+            r.law.viscosity((2.0 * s).sqrt(), tf, pf)
         })
         .collect();
-    if w < 1.0 {
+    let w = r.law.relaxation;
+    let steady = !fl.transient;
+    if w < 1.0 || steady {
         // the first update starts from the value the run started with
         let start = r.law.viscosity(1.0, t0, p0);
-        for (c, e) in eta.iter_mut().enumerate() {
-            let old = r.last.get(c).copied().unwrap_or(start);
-            *e = old + w * (*e - old);
+        for (f, e) in face.iter_mut().enumerate() {
+            let old = r.last.get(f).copied().unwrap_or(start);
+            let mut new = old + w * (*e - old);
+            if steady {
+                new = new.clamp(old / STEADY_STEP, old * STEADY_STEP);
+            }
+            *e = new;
         }
     }
-    let d = &fl.disc;
-    let face: Vec<f64> = (0..d.n_faces)
-        .map(|f| {
-            let o = eta[d.owner[f] as usize];
-            if f < d.n_interior {
-                let w = d.weight[f];
-                w * o + (1.0 - w) * eta[d.neighbour[f] as usize]
-            } else {
-                o
-            }
-        })
-        .collect();
     let target = fl.dev.face_viscosity();
     fl.dev.upload(target, &face)?;
+    r.last.clone_from(&face);
     fl.phys.mu_face = Some(Arc::new(face));
-    r.last.clone_from(&eta);
     fl.phys.rheology = Some(Arc::new(RheologyFields {
         viscosity: eta,
         shear_rate: rate,
@@ -877,10 +963,9 @@ mod tests {
         };
         let l = Law::new(&w, "m").unwrap();
         let a = 10f64.powf(-8.86 * 20.0 / 121.6);
-        close(
-            l.viscosity(1e-6, 520.0, p0) / l.viscosity(1e-6, 500.0, p0),
-            a,
-        );
+        // on the plateau, which the Cross law reaches to 1e-5 at this rate
+        let ratio = l.viscosity(1e-6, 520.0, p0) / l.viscosity(1e-6, 500.0, p0);
+        assert!((ratio / a - 1.0).abs() < 1e-4, "{ratio} vs {a}");
         // glass: the ceiling
         close(l.viscosity(1.0, 390.0, p0), CEILING);
     }

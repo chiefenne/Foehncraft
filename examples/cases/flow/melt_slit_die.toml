@@ -8,12 +8,12 @@
 # 24 mm long (a 4:1 contraction, the die of an extruder or the gate of a
 # mould), with 0.2 m/s as the mean speed in the slit. Its viscosity follows
 # the Cross law with the zero-shear viscosity after Williams, Landel and
-# Ferry (`model = "cross_wlf"`): about 1700 Pa s at rest at 230 °C, a few
-# tens of Pa s at the wall of the slit, where the melt shears at about a
-# thousand 1/s. The friction heats the melt in a thin layer at each wall of
-# the slit although the walls are held at 230 °C, and the warmer melt is
-# thinner again; the pressure of some MPa in the reservoir makes it a little
-# thicker (`d3`).
+# Ferry (`model = "cross_wlf"`): about 1800 Pa s at rest at 230 °C and about
+# 100 Pa s at the wall of the slit, where the melt shears at about 900 1/s.
+# The friction heats the melt by 3 K in a thin layer at each wall of the
+# slit although the walls are held at 230 °C, and the warmer melt is thinner
+# again; the pressure of 2.7 MPa in the reservoir makes it a little thicker
+# (`d3`).
 #
 # The values of the law are round numbers in the range of an amorphous
 # thermoplastic. They are not a grade and come from no database: take the

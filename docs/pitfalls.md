@@ -2551,6 +2551,35 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   4e-9 with 1e-5 per pass).
 
 <a id="cavitation-runs"></a>
+## Viscosity laws: faces, outlets and the start
+
+- **Evaluate the viscosity on the faces, not in the cells.** Cell values
+  of η(γ̇) that are interpolated to the faces gave orders of 1.2 and 1.7 for
+  a power-law fluid in a slit; the law evaluated on each face, from the
+  interpolated gradient corrected with the difference of the two cell
+  values along the line between them, gave 1.93 and 1.90. The stress is
+  η times a gradient, and both must belong to the same place.
+- **An outflow face needs the transposed stress too.** Where the momentum
+  equation has μ ∇uᵀ inside (it must with a viscosity that varies), an
+  outlet without that term on its own faces pulls at the sheared profile:
+  a kink in the last cells and an error that does not fall with the mesh.
+  The momentum kernel has the term behind the input `outflow_stress`,
+  switched on for a fluid with a law only, so that other flows keep their
+  bits. In creeping flow the fault is large, at high Reynolds numbers small.
+- **A melt has no viscosity at room temperature.** `[fluid] temperature`
+  is 20 °C by default; a Cross-WLF melt is glass there and its viscosity
+  the cap of 10¹² Pa s. A run that started with it looked like a divergence
+  of the law (temperatures of millions of kelvin from the friction heat).
+  The start viscosity is taken at the start temperature of `[energy]`.
+- **A steady run starts from a velocity without shear.** The first
+  viscosities are then the cap inside and the smallest value at the walls;
+  a power law diverged in the first iteration. The viscosity of a face
+  changes by at most a factor of 2 per outer iteration.
+- **A viscosity at its cap swings.** On the centre line of a power-law
+  fluid the smallest change of the velocity moves the viscosity between
+  the cap and a fraction of it; with an index of 0.3 the residuals stalled
+  at 10⁻⁶. `relaxation = 0.5` of the viscosity ends it.
+
 ## Cavitation runs: the sheet onset and the cavity pressure
 
 - **The first steps of a sheet are the hardest of a cavitation run.**

@@ -131,7 +131,7 @@ fn a_law_refuses_what_it_does_not_have() {
     );
     assert_eq!(code(&both), "RHE001");
     // a key of another law
-    let key = with(&t, "index = 0.5", "index = 0.5\nzero_shear = 3.0");
+    let key = with(&t, "max = 10.0", "max = 10.0\nzero_shear = 3.0");
     assert_eq!(code(&key), "RHE001");
     // a turbulence model
     let turb = format!("{t}\n[turbulence]\nmodel = \"k-omega-sst\"\n");
