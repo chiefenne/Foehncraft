@@ -233,7 +233,7 @@ use foehncraft_fv::disc::Discretisation;
 #[path = "compressible_device.rs"]
 mod device;
 use foehncraft_fv::solver::{Preconditioner, Scheme};
-use foehncraft_kernels::flow::{PB_OUTLET, PB_TOTAL};
+use foehncraft_kernels::flow::{MOM_FIXED, PB_OUTLET, PB_TOTAL};
 use foehncraft_kernels::unpack_face;
 
 /// The state of the all-speed form of a flow.
@@ -3387,12 +3387,17 @@ impl Flow {
                 } else {
                     0.5 * (vb[0] * vb[0] + vb[1] * vb[1] + vb[2] * vb[2])
                 };
-                let s2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
-                let du = [vb[0] - u[0][o], vb[1] - u[1][o], vb[2] - u[2][o]];
-                let dn = (du[0] * s[0] + du[1] * s[1] + du[2] * s[2]) / s2;
+                // (only where the momentum row has a wall stress: a symmetry
+                // or wedge plane and an outlet carry none, and the boundary
+                // velocity lags the pressure correction)
                 let mut work = 0.0;
-                for i in 0..3 {
-                    work += mu[f] * d.dgeo[f] * (du[i] - dn * s[i]) * vb[i];
+                if self.bc.mom_kind[b] == MOM_FIXED {
+                    let s2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
+                    let du = [vb[0] - u[0][o], vb[1] - u[1][o], vb[2] - u[2][o]];
+                    let dn = (du[0] * s[0] + du[1] * s[1] + du[2] * s[2]) / s2;
+                    for i in 0..3 {
+                        work += mu[f] * d.dgeo[f] * (du[i] - dn * s[i]) * vb[i];
+                    }
                 }
                 out[f] = work - m[f] * (kf - ko);
                 parts.viscous_work[b] = work;

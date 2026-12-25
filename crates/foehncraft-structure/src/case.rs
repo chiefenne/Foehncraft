@@ -154,7 +154,8 @@ pub struct Section {
     pub kappa_z: Option<f64>,
 }
 
-/// `[[beams]]`: a straight line divided into equal elements.
+/// `[[beams]]`: a straight line divided into equal elements, or with
+/// `helix` a coil about that line.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BeamLine {
@@ -177,6 +178,10 @@ pub struct BeamLine {
     /// z as close to global z as possible.
     #[serde(default)]
     pub y_axis: Option<[f64; 3]>,
+    /// The line from `from` to `to` is the axis of a coil: the wire winds
+    /// about it ([`crate::coil`]).
+    #[serde(default)]
+    pub helix: Option<crate::coil::Helix>,
 }
 
 /// Element of a plate.
@@ -851,6 +856,9 @@ pub struct Case {
     /// `[contact]`.
     #[serde(default)]
     pub contact: ContactSettings,
+    /// `[spring_curve]`: the force of a coil over its deflection.
+    #[serde(default)]
+    pub spring_curve: Option<crate::coil::CurveKeys>,
     /// `[solidification]`.
     #[serde(default)]
     pub solidification: Option<SolidificationKeys>,
@@ -1077,8 +1085,12 @@ pub fn build(case: &Case) -> Result<Built, Error> {
     // merge tolerance: end points closer than this are one node
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
+    let mut paths = Vec::with_capacity(case.beams.len());
     for b in &case.beams {
-        for p in [b.from, b.to] {
+        paths.push(crate::coil::path(b)?);
+    }
+    for path in &paths {
+        for p in [path[0], path[path.len() - 1]] {
             for d in 0..3 {
                 lo[d] = lo[d].min(p[d]);
                 hi[d] = hi[d].max(p[d]);
@@ -1104,15 +1116,9 @@ pub fn build(case: &Case) -> Result<Built, Error> {
     // per beam line: α and the section's heights along local y and z
     let mut line_thermal: BTreeMap<String, LineThermal> = BTreeMap::new();
     let mut plate_thermal: BTreeMap<String, (Option<f64>, f64)> = BTreeMap::new();
-    for b in &case.beams {
+    for (b, path) in case.beams.iter().zip(&paths) {
         if !seen.insert(b.name.clone()) {
             return Err(bad(format!("two `[[beams]]` are named `{}`", b.name)));
-        }
-        if b.elements == 0 {
-            return Err(bad(format!(
-                "beam `{}`: `elements` must be at least 1",
-                b.name
-            )));
         }
         let sec = case.sections.get(&b.section).ok_or_else(|| {
             bad(format!(
@@ -1132,27 +1138,26 @@ pub fn build(case: &Case) -> Result<Built, Error> {
         let width = (sec.shape == Shape::Rectangle)
             .then_some(sec.width)
             .flatten();
-        let a = node_at(&mut model, &mut widths, &mut ends, b.from);
-        let z = node_at(&mut model, &mut widths, &mut ends, b.to);
+        let a = node_at(&mut model, &mut widths, &mut ends, path[0]);
+        let z = node_at(&mut model, &mut widths, &mut ends, path[b.elements]);
         if a == z {
             return Err(bad(format!("beam `{}` has no length", b.name)));
         }
         let first = model.beams.len();
         let mut prev = a;
-        for i in 1..=b.elements {
+        for (i, &x) in path.iter().enumerate().skip(1) {
             let next = if i == b.elements {
                 z
             } else {
-                let t = i as f64 / b.elements as f64;
-                let x = [
-                    b.from[0] + t * (b.to[0] - b.from[0]),
-                    b.from[1] + t * (b.to[1] - b.from[1]),
-                    b.from[2] + t * (b.to[2] - b.from[2]),
-                ];
                 widths.push(None);
                 model.add_node(x)
             };
-            model.add_beam(prev, next, pi, b.y_axis).ok_or_else(|| {
+            // a rectangular wire lies with its width along the radius
+            let y_axis = match &b.helix {
+                Some(_) => Some(crate::coil::radius(b, model.nodes[prev], model.nodes[next])),
+                None => b.y_axis,
+            };
+            model.add_beam(prev, next, pi, y_axis).ok_or_else(|| {
                 bad(format!(
                     "beam `{}`: `y_axis` is parallel to the beam (or zero)",
                     b.name

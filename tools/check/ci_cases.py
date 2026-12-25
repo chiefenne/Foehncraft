@@ -231,8 +231,10 @@ FLOW = {
         "hydrogen_bubble_shock",
         # the transonic diffuser with k-ω SST (step 33, stage AS8, check V4; twelve minutes)
         "sajben_diffuser",
-        # an under-expanded jet started from still air (step 33, stages AS9a and AS9b; thirteen minutes)
+        # an under-expanded jet started from still air (step 33, stages AS9a and AS9b; six minutes)
         "underexpanded_jet_start",
+        # the Mach disk of a round under-expanded jet (step 33, stage AS9, check V10; 13 min on one core)
+        "underexpanded_round_jet",
         # the reacting staged furnace with radiation, WSGG of the local
         # composition (step 35, BFB-3; 4000 iterations, about ten minutes)
         "furnace_staged_reacting_radiation",

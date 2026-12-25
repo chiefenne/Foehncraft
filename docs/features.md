@@ -192,7 +192,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   (without a driving; also with species and chemistry): a flame shifted
   across the pair gives the shifted fields to 3.5·10⁻⁷ K
   (gallery [hydrogen-cellular-flame-h1](gallery/species.md#hydrogen-cellular-flame-h1)).
-- **All-speed compressible flow, first stages (step 33, AS1 to AS5, AS7, AS8 and AS9a).** `[energy]
+- **All-speed compressible flow, first stages (step 33, AS1 to AS5, AS7, AS8, AS9a and the jet of AS9).** `[energy]
   density = "compressible"`: the density of an ideal gas follows the
   local pressure, ρ(p_op + p, T), and the pressure equation carries the
   storage and the convection of the density (Karki & Patankar 1989;
@@ -343,7 +343,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   its second iteration before, starts from still air into a plume with
   shock cells ([gallery 403d](gallery/energy.md#all-speed-jet-start)).
   Start velocity and pressure take expressions of x, y and z; SIMPLEC
-  keeps its relaxation.
+  keeps its relaxation. The Mach disk of a round jet from a sonic nozzle
+  (stage AS9) stands 2 to 4 % from the measured law of Ashkenas &
+  Sherman (1966) ([gallery 524](gallery/energy.md#mach-disk)).
   Laminar and RANS, SIMPLEC, PISO and the coupled algorithm, CPU and one GPU, up to
   Mach 3.3 in the nozzle; on small meshes ranks are slower than one rank. A time step with a shock must be converged
   with a tolerance, and needs a momentum relaxation above an acoustic
@@ -612,6 +614,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   within 0.13 % of its yield stress on 40 elements; a cast stress lattice
   ends with its thick bar in tension
   ([gallery 515](gallery/structure.md#residual-stress), recipe 515).
+- **Coil springs from their wire (relief valve stage RV9).** `helix` winds a
+  beam line into a cylindrical or conical coil, and `structure.coilcurve`
+  presses it between two plates: coils land one after another, and the
+  spring stiffens by itself. It writes the force curve, the spring as a table
+  for a body or a flow case, and the shape of the wire at every deflection
+  ([gallery 532](gallery/structure.md#coil-spring)). Small rotations; no
+  contact between coils.
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element
   solver for reed valves and other parts the flow moves (L53):
   Euler–Bernoulli and Timoshenko beams, MITC4 and MITC3+ shells (plates
@@ -664,7 +673,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   boundary layers thinner than a particle there is a wall function, and the
   σ model for the eddies smaller than the particles: a gear in an oil bath,
   whose torque is still far below the measured one
-  ([gallery 499a](gallery/particles.md#sph-gear)).
+  ([gallery 499a](gallery/particles.md#sph-gear)). On walls that turn and
+  under liquids that turn the wall function takes the stress of the turning
+  layer, laminar or turbulent: a disc in a closed housing lies 4 and 8 %
+  below the measured torques at Re = 10⁶ and 10⁵, laminar discs within 2 %
+  of the exact solutions, with four particles across the gap
+  ([gallery 521](gallery/particles.md#sph-disc)).
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push
   and which presses on them, and the liquid around the box; liquid crosses
