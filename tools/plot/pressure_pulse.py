@@ -3,16 +3,15 @@ its far field, against the exact solution of linear acoustics (step 33,
 stage AS10a; the benchmark of Tam & Webb 1993, J. Comput. Phys. 107).
 
 pressure_pulse_far_field.png: the pressure of the far-field run at three
-times (above) and of the same box with a fixed pressure on its sides
-(below).
+times (above) and of the same box with a velocity inlet and fixed
+pressures (below).
 
     pip install matplotlib h5py numpy
     python3 -m tools.plot.pressure_pulse OUT_DIR FAR_RUN FIXED_RUN
 
 with the output directories of
-examples/cases/flow/pressure_pulse_far_field.toml, FIXED_RUN with
-
-    --set boundary.xmin.type=... (see recipe 525)
+examples/cases/flow/pressure_pulse_far_field.toml and
+examples/cases/flow/pressure_pulse_fixed_outlets.toml.
 
 `python3 -m tools.plot.pressure_pulse --errors RUN ...` prints the largest
 and the root mean square difference from the exact pressure at every

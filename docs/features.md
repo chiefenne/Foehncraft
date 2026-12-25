@@ -192,7 +192,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   (without a driving; also with species and chemistry): a flame shifted
   across the pair gives the shifted fields to 3.5·10⁻⁷ K
   (gallery [hydrogen-cellular-flame-h1](gallery/species.md#hydrogen-cellular-flame-h1)).
-- **All-speed compressible flow, first stages (step 33, AS1 to AS5, AS7, AS8, AS9a and the jet of AS9).** `[energy]
+- **All-speed compressible flow, first stages (step 33, AS1 to AS5, AS7, AS8, AS9a, the jet of AS9 and AS10a).** `[energy]
   density = "compressible"`: the density of an ideal gas follows the
   local pressure, ρ(p_op + p, T), and the pressure equation carries the
   storage and the convection of the density (Karki & Patankar 1989;
@@ -346,6 +346,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   keeps its relaxation. The Mach disk of a round jet from a sonic nozzle
   (stage AS9) stands 2 to 4 % from the measured law of Ashkenas &
   Sherman (1966) ([gallery 524](gallery/energy.md#mach-disk)).
+  `type = "far-field"` (stage AS10a) closes a box in the open air: each
+  face solves the meeting of the cell's gas with the stream far away, so
+  the gas enters or leaves by itself below and above the speed of sound,
+  and waves that arrive along the normal of the face leave without an
+  echo; a diamond airfoil at Mach 2 has the exact lift to 0.2 % and the
+  exact wave drag to 0.4 % ([gallery NNN](gallery/energy.md#far-field)).
   Laminar and RANS, SIMPLEC, PISO and the coupled algorithm, CPU and one GPU, up to
   Mach 3.3 in the nozzle; on small meshes ranks are slower than one rank. A time step with a shock must be converged
   with a tolerance, and needs a momentum relaxation above an acoustic

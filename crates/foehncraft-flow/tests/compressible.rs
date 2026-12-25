@@ -5061,10 +5061,8 @@ fn far_field_lets_the_pulse_leave() {
     let rep = run_case(&case, "far_field_tube");
     let s = &rep.solves[0];
     let e = s.errors.as_ref().unwrap();
-    println!("l2 {} linf {}", e.l2, e.linf);
     assert!(e.linf < 0.024, "{} and {}", e.l2, e.linf);
     let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
-    println!("{} {}", c.pressure_min - P_OP, c.pressure_max - P_OP);
     assert!(c.reflecting.is_empty(), "{:?}", c.reflecting);
     assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
     assert!(rep.failures.is_empty(), "{:?}", rep.failures);
@@ -5108,13 +5106,6 @@ fn far_field_brings_the_stream_into_the_box() {
         let rep = run_case(&parse(&t), &format!("far_field_box_{mach}"));
         let s = &rep.solves[0];
         let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
-        println!(
-            "Mach {mach}: {} it., p {} to {}, Mach {:?}",
-            s.iterations,
-            c.pressure_min,
-            c.pressure_max,
-            s.density.as_ref().unwrap().mach_max
-        );
         assert!(s.converged, "Mach {mach}: not converged");
         assert!(
             (c.pressure_min - P_OP).abs() < 1.0 && (c.pressure_max - P_OP).abs() < 1.0,
