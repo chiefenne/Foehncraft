@@ -3,7 +3,9 @@
 //! file of the format of [`crate::restart`] with the attribute
 //! `explicit` = 1.
 
-use super::flux::{Cons, NV};
+use super::flux::Cons;
+#[cfg(feature = "hdf5")]
+use super::flux::NV;
 use anyhow::Result;
 use std::path::Path;
 

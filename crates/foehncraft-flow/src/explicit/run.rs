@@ -1,7 +1,7 @@
 //! The run of the explicit path: the start state, the time loop, the
 //! moving body and the files.
 
-use super::flux::{Cons, FIRST, NV, Prim, Side, THETA, wall_pressure};
+use super::flux::{Cons, FIRST, NV, Prim, Side, wall_pressure};
 use super::gas::{Fractions, Gas, MAX_SPECIES};
 use super::grid::{Face, Stencil};
 use super::solver::{Outside, Reaction, Solver, Volumes};
@@ -379,7 +379,10 @@ fn write_fields(
     }
     if reacting {
         fields.push(("reaction_progress".into(), s.progress.clone()));
-        fields.push(("induction_progress".into(), of(&|c| s.q[c][THETA])));
+        fields.push((
+            "induction_progress".into(),
+            of(&|c| s.q[c][super::flux::THETA]),
+        ));
         fields.push(("ignition_time".into(), ignited.to_vec()));
     }
     let cells: Vec<CellField> = fields
@@ -578,6 +581,9 @@ pub fn run(
         },
     };
     let mut series = crate::series::Series::new(out, name, continued.then_some(step + 1));
+    // (field files need the `hdf5` feature)
+    #[cfg(not(feature = "hdf5"))]
+    let _ = (&names, &mut series);
     lg.line(&format!(
         "explicit compressible path: {nc} cells ({desc}), HLLC fluxes, two-stage Runge-Kutta, \
          acoustic Courant number {}",
