@@ -1989,6 +1989,40 @@ jet on meshes of 171 400 and 381 500 cells.
 - **A steady check by the shock positions, not the residuals.** The
   coarse plume at 3000 outer iterations had residuals of 10⁻⁴ and looked
   converged; its shock cells behind x = 0.86 m moved on for another 2000.
+  (The plume had no steady state to reach: see the next point. With the
+  turbulence of the entering air given the same case goes to 10⁻⁷.)
+- **Air that enters through an open boundary needs its own turbulence**
+  (stage AS9, 2026-12-25). A jet draws surrounding air in through the
+  pressure boundaries of its box. Without `k` and `omega` (or an
+  intensity) there, the entering air takes the turbulence of the cell
+  behind the face, and that feeds itself: ν_t of the still air grew to
+  1 m²/s, 60 000 times its viscosity, and the Mach disk of a round jet
+  stood 10 to 19 % too far downstream. Nothing fails and the residuals
+  look normal; look at `nu_t` in the still gas. Give every outside
+  boundary its values (`examples/cases/flow/underexpanded_round_jet.toml`).
+- **Friction heat on a symmetry or wedge plane** (stage AS9). The energy
+  source took τ·u from every boundary face, also from planes without
+  shear: their face velocity lags the pressure correction by an
+  iteration, so μ Δu/d is not zero there. On the thin cells at the axis
+  of a wedge with an eddy viscosity this heated and cooled the gas (total
+  temperatures of 112 to 494 K in air of 300 K). Only faces with a given
+  velocity do friction work now. A quantity that is zero by a boundary
+  condition must be left out, not computed.
+- **A wedge of a mesh of several blocks was refused** (stage AS9). The
+  revolution of a 2D mesh took the faces of a cell as stored; their
+  normals point out of the owner and into the neighbour, and the builder
+  needs one orientation per cell. With cells numbered row by row the
+  volume had the right sign by luck; a mesh of several blocks ended in
+  BC023 ("the wedge boundary is not planar"). The faces are turned
+  outward now; a test revolves a shuffled mesh.
+- **ω stuck at its floor where air enters** (stage AS9). In SST a
+  negative cross diffusion is a sink C/ω. Air with a small k and a large
+  ω that enters a cell with more k makes C negative; once ω of the cell
+  is small the sink beats every inflow, ω stays at its floor (4·10⁻⁵ 1/s
+  against 10⁴ in the entering air) and the scaled residual of ω at 1. In
+  the steady all-speed form, which has the tangent cross diffusion since
+  AS9b, the sink is at most ten times β ω² (`CROSS_SINK_FACTOR`). An ω
+  residual that stays at 1 while the others fall means such cells.
 
 <a id="fog-moments"></a>
 ## Moments of a droplet size distribution
