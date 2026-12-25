@@ -3741,6 +3741,14 @@ To use it for a junction of your own:
 - **Start.** `[initial] potential_flow = true` and `solver.amg_rebuild = 1`.
   With the default of 10 the finer mesh diverged in iteration 10
   ([pitfalls](../pitfalls.md#periodic-unit-bodies)).
+- **Blocks.** On the block mesh of KoflCraft SIMPLEC did not converge in
+  1 000 iterations: the residuals fell ever more slowly while the jet behind
+  the branch still moved. `--set solver.algorithm=coupled` converged in 198.
+- **Refine locally.** `refine.py RUN SETTINGS NEW_SETTINGS --by
+  pressure-gradient` (or `turbulence-intensity`) turns a finished run into
+  size boxes for KoflCraft; `judge.py` measures the runs against one on a
+  fine mesh. Refine where you read the answer: the cells help there and
+  nowhere else.
 - **Check.** Work out the mixing temperature from the inlets and compare it
   with the monitor `t_outlet`.
 
