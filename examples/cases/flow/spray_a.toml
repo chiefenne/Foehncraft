@@ -1,0 +1,152 @@
+# ECN Spray A, the inert diesel reference spray, against its measurements
+# (Spray A, SA6): n-dodecane at 363 K and 150 MPa through one hole of
+# 84 µm into nitrogen at 900 K and 22.8 kg/m³ (6.09 MPa), for 1.4 ms.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/spray_a.toml
+#
+# A quarter of the space about the spray axis (symmetry planes y = 0 and
+# z = 0), 60 mm long and 20 mm wide. The cells are 0.125 mm over the first
+# 10 mm and the first 1 mm from the axis: a jet of 84 µm laid over cells of
+# 0.5 mm starts almost 2 mm wide and is far too slow. The measured data and
+# the comparison: python3 -m tools.plot.spray_a (it downloads them from
+# ecn.sandia.gov).
+#
+# What the measurements fix: the injection (spray_a_injectors.toml), the
+# state of the gas and its turbulence at rest, 0.7 m/s rms in each
+# direction (k = 1.5 · 0.7² m²/s²; Siebers 1998, Naber and Siebers 1996).
+# What was chosen here, with the runs in the gallery:
+#   epsilon = 516                  a length of 0.2 mm, the scale of the jet.
+#                                  The eddies of the vessel are larger; with
+#                                  them k-ε makes the jet too thick
+#   c_epsilon1 = 1.52              the round-jet value; 1.44 spreads too fast
+#   KH-RT, b1 = 40, c_rt = 0.5     KH-ACT makes drops below 1 µm within 2 mm,
+#                                  which stop at once; c_rt sets the liquid
+#                                  length
+#   outer_iterations = 8           one (the default) leaves false velocities
+#                                  of 10 m/s in the whole vessel
+#   max_temperature_change = 10    three times faster than 2 K, same length
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [0.06, 0.02, 0.02]
+cells = [140, 28, 28]
+[mesh.generate.segments]
+x = [ { to = 0.01, cells = 80 }, { to = 0.06, cells = 60, ratio = 14.0 } ]
+y = [ { to = 0.001, cells = 8 }, { to = 0.02, cells = 20, ratio = 18.0 } ]
+z = [ { to = 0.001, cells = 8 }, { to = 0.02, cells = 20, ratio = 18.0 } ]
+
+[mesh]
+renumber = "rcm"
+
+[materials.gas]
+kind = "gas"
+description = "nitrogen of the vessel; the mixture sets c_p, k and mu"
+molar_mass = 0.0280134
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1153.0
+conductivity = 0.0613
+viscosity = 3.9e-5
+
+[fluid]
+material = "gas"
+temperature = 900.0
+pressure_values = "gauge"
+operating_pressure = 6.09e6
+
+[turbulence]
+model = "k-epsilon"
+wall_treatment = "scalable"
+constants = { c_epsilon1 = 1.52 }
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+k = 0.735
+epsilon = 516.0
+
+[energy]
+initial = 900.0
+density = "variable"
+
+[species]
+names = ["NC12H26", "N2"]
+initial = { mass_fractions = { NC12H26 = 0.0, N2 = 1.0 } }
+diffusion = "schmidt"
+schmidt = { NC12H26 = 2.2, N2 = 0.7 }
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmax]
+type = "wall"
+[boundary.zmax.energy]
+heat_flux = 0.0
+
+# 2 µs: 0.5, 1 and 2 µs give the same penetration to 0.04 ms with these
+# drops
+[time]
+scheme = "bdf2"
+time_step = 2e-6
+end_time = 1.4e-3
+
+[spray]
+include = "spray_a_injectors.toml"
+wall_mode = "stick"
+write_every = 1000
+dispersion = "eddy-lifetime"
+
+[spray.ecn]
+vapour_fraction = 1e-3
+
+[spray.evaporation]
+model = "abramzon-sirignano"
+max_temperature_change = 10.0
+equilibrium = "peng-robinson"
+
+[spray.evaporation.peng_robinson]
+ambient = { N2 = 1.0 }
+
+[spray.coupling]
+mode = "two-way"
+passes = "converged"
+tolerance = 1e-3
+max_passes = 3
+spreading_radius = 1.25e-4
+liquid_volume = "displaces-gas"
+
+[spray.collision]
+model = "ntc"
+outcomes = "post"
+cell = 5e-4
+
+[spray.breakup]
+model = "kh-rt"
+drag = "corrected-distortion"
+b0 = 0.61
+b1 = 40.0
+breakup_length = 10.0
+c_rt = 0.5
+
+[solver]
+tolerance = 1e-6
+max_iterations = 300
+outer_iterations = 8
+
+[solver.scalar]
+limiter = "mlp"
+
+[verification]
+require_convergence = false
