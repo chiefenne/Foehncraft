@@ -1293,6 +1293,12 @@ against the experiment. Keys on the
 [507](../recipes/les.md#les-vof), plan
 [step 38](../requirements/step38-les-multiphase.md).
 
+**On a GPU** (NVIDIA Quadro RTX 4000, 25 December 2026): ten steps of the dam
+break on 95 775 cells give the same fields as on the CPU, to 1.6·10⁻¹⁰ of their
+range. A cell and step takes 1 473 ns instead of 7 599 ns on the CPU of that
+machine, 5.2 times as fast; copies between the two take 0.4 % of the run. The
+row is `python3 tools/check/gpu_sweep.py --no-sizes --only "VOF: LES"`.
+
 * **One mesh ratio.** The coarse runs have half the resolution of the fine
   one; how the closures do at larger ratios is stage LM5.
 * **Not with** the dynamic procedure or a wall model (LES001); the flux of the
