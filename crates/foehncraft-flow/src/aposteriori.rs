@@ -226,7 +226,7 @@ fn drops(g: &Grid, inside: impl Fn(usize) -> bool) -> Drops {
     let sum = |p: i32| diameters.iter().map(|d| d.powi(p)).sum::<f64>();
     Drops {
         number: diameters.len(),
-        volume: sizes.iter().skip(1).map(|&s| s as f64 * v).sum(),
+        volume: sizes.iter().skip(1).sum::<usize>() as f64 * v,
         d32: over(sum(3), sum(2)),
         diameters,
     }
