@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 534 | [Laminar air in a narrow gap beside turbulent water: a turbulence model per fluid region](#region-models) | 7 | `[regions.<name>] turbulence = "laminar"`, `turbulent_prandtl`, REG011 |
 | 541 | [A triple-glazed window in winter: argon and krypton sealed between the panes, each with its own pressure](#closed-parts) | 7 | closed fluid parts, `[regions.<name>.buoyancy]`, `thermodynamic_pressure = "closed-volume"`, `density.closed_parts` |
 | 543 | [Heat recovery between six air channels: corrugated foils as thin walls, and the numbers of the exchanger](#exchanger) | 7 | `[interfaces.<name>] thin_wall` between two fluids, `[[output.exchangers]]`, `exchanger.<name>.*`, EXC002 |
+| NNN | [Tube-and-fin heat exchanger: water, air, copper and aluminium in one cell](#tube-fin-cell) | 7 | two fluids and two solids, a laminar beside a turbulent region, meshed fins, fin efficiency, `[[output.exchangers]]` |
 | 396 | [Heat pipe: wall, wick and vapour with evaporation and condensation at the wick surface](#heat-pipe) | step 31 | `[interfaces.<name>] phase_change`, `porous.effective_conductivity`, variable density with several fluids |
 | 396b | [Laptop heat pipe: a flattened pipe in 3D with a two-layer wick, two chips and a fin stack](#laptop-heat-pipe) | step 31 | `[interfaces.<name>] phase_change` in 3D on a Gmsh mesh, two porous regions of one liquid |
 | 396f | [Heat pipe report: thermal resistance, equivalent conductivity, wall uniformity and the heat transport limits over the operating temperature](#heat-pipe-report) | step 31 | the `heat_pipe` block of `result.json` (HP4) |
@@ -1150,6 +1151,70 @@ target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/
 pip install matplotlib h5py numpy pillow
 python3 -m tools.plot.cht_plate_stack docs/figures/gallery output/stack_fine output/stack_flat
 python3 tools/check/heat_exchanger.py --only build plates    # the check in one command
+```
+
+<a id="tube-fin-cell"></a>
+## NNN. Tube-and-fin heat exchanger: water, air, copper and aluminium in one cell
+
+<img src="../figures/gallery/cht_tube_fin_cell.png" alt="Three panels of two rows of three tubes in an air stream from the left. Top: the air in the middle of the gap between two fins, 300 K before the tubes, hot in the wakes that join tube to tube, cool in the free lanes between the rows. Middle: the speed, up to 5.7 m/s in the lanes and nearly still air between the tubes. Bottom: the temperature of the fin, 330 K at the tubes and 324 K at its front edge between the rows" width="800" height="950">
+
+**The case.** `cht_tube_fin_cell.toml` is the coil of an air heater: copper
+tubes of 10 mm in rows of three along the air (22 mm apart, 25 mm across),
+aluminium fins of 0.2 mm every 2.5 mm. Air arrives at 300 K and 2 m/s, water
+at 330 K and 1 m/s. Symmetry leaves a quarter: half the transverse pitch,
+from the middle of a fin to the middle of the gap (D194, check V7.35).
+
+Two fluids and two solids are in one run, each fluid with its own flow model
+(stage MF-C): the air between the fins is laminar, the water (Re = 18 000)
+runs with k-ω SST. Fins and tube walls have cells, so the fin efficiency is a
+result, no input.
+
+**Result.**
+
+| | 18 333 cells | 56 920 | 192 105 |
+|---|---|---|---|
+| heat of the cell | 0.5945 W | 0.5909 W | 0.5890 W |
+| air-side pressure drop | 20.2 Pa | 20.2 Pa | 20.1 Pa |
+| iterations, time (2 threads) | 400, 2 min | 390, 7 min | 376, 26 min |
+
+- **Grid**: order 1.6, uncertainty (GCI) of the heat 0.4 % on the finest
+  mesh (band 2 %).
+- **Balance**: the water gives what the air takes to 10⁻¹⁰, although 12 kW
+  flow through the cell with it and it gives 0.6 W of them. (0.1 % of the
+  heat reaches the water by conduction through its inlet, which is at a fixed
+  temperature; the exchanger counts it.)
+- **Fin efficiency**: 0.911 against 0.928 by the formula of Schmidt (1949)
+  for plate fins, 1.9 % lower (band 2 %), on the coarse and on the middle
+  mesh. The formula takes one h for the whole fin; here h is highest at the
+  front edge, farthest from the tube. A straight fin with a given h meets the
+  exact tanh(mL)/(mL) to 0.005 % (test `fins`).
+- 94 % of the heat enters the air through the fins.
+
+**What the pictures show.** The wakes join tube to tube: the air between the
+tubes hardly moves and is almost as warm as the water, so the tubes behind
+the first and the fin around them give little. The free lanes between the
+rows leave at 310 K. Staggered tubes would cut into these lanes.
+
+**Limits.** The flow is steady and laminar, also in the wake behind the fins,
+where a real one would swing. The wake reaches the outlet; an outflow four
+times as long changes the heat by 0.2 %. Air that comes back in through the outlet is
+taken off the outflow in the numbers of the exchanger. The water enters every cell with a
+uniform profile, so its thermal resistance (2 % of the total) is that of an
+entry.
+
+**The solver.** Fins and tubes conduct so well that the energy equation needs
+no under-relaxation and the multigrid preconditioner: `[solver.energy]
+relaxation = 1.0`, `preconditioner = "reduction"` ([recipe
+NNN](../recipes/energy.md#tube-fin-cell)).
+
+```
+cargo build --release -p foehncraft-cli
+mkdir -p target/tube_fin
+python3 examples/meshes/tube_fin_cell.py target/tube_fin/cell.msh           # --n 0.667, --n 1.5 for the study
+target/release/foehn flow examples/cases/flow/cht_tube_fin_cell.toml --out output/tube_fin
+pip install matplotlib h5py numpy pillow
+python3 -m tools.plot.cht_tube_fin_cell docs/figures/gallery output/tube_fin
+python3 tools/check/heat_exchanger.py --only build fins      # the check in one command, coarse mesh
 ```
 
 <a id="heat-pipe"></a>

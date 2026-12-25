@@ -1081,7 +1081,7 @@
    ],
    "gaps": [
     "V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; a thin wall between two fluids has no storage and no conduction along itself, and is refused with radiation)",
-    "V7.35 (tube-and-fin cell) not run yet",
+    "V7.35 (tube-and-fin cell) with meshed fins only: fins as shells joined to the tube walls need the in-plane conduction of thin walls (D189); no measured coil compared yet",
     "rotating zones, passive scalars, convective outlets and static pressure values with gravity refused with several fluids (REG006); a closed liquid of variable density refused (ENE009)",
     "no static_pressure field with several fluids",
     "a region is laminar or takes the one turbulence model of the case (REG011); no laminar region with rotating zones, no region models with LES",

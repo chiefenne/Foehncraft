@@ -14,6 +14,7 @@ mod datums;
 mod droplet_validation;
 mod eb;
 mod expressions;
+mod fins;
 mod fog;
 mod host_transfers;
 mod impinging_jet;

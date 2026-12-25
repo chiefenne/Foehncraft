@@ -8,8 +8,8 @@ It builds foehn, runs the solver tests of the stages and the cases of the
 gallery, and prints one line per step: PASS or FAIL and the numbers that
 matter. The output of each step is kept in target/heat-exchanger-check/.
 `--only gap` runs that step again on what is built. The last line says
-whether every step passed; the exit status is 0 only then. About 2 minutes
-on 4 cores after the build.
+whether every step passed; the exit status is 0 only then. About 6 minutes
+on 4 cores after the build, 4 of them for `fins`.
 
     build             cargo build of the solver
     tests             the tests of the fluid parts, of the models per fluid
@@ -28,6 +28,11 @@ on 4 cores after the build.
                       gives what the cold air takes (1e-3), the flat stack
                       has the effectiveness of a model in one dimension
                       (5 %), the corrugated one more
+    fins              one cell of a tube-and-fin exchanger (check V7.35) on
+                      its coarse mesh, as it is and with fins and tubes that
+                      conduct a hundred times better: the water gives what
+                      the air takes (2e-3), the fin efficiency of Schmidt's
+                      formula (2 %)
 """
 
 import argparse
@@ -41,13 +46,13 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-from tools.plot import cht_plate_stack, cht_triple_glazing  # noqa: E402
+from tools.plot import cht_plate_stack, cht_triple_glazing, cht_tube_fin_cell  # noqa: E402
 
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
 WORK = TARGET / "heat-exchanger-check"
 CASES = REPO / "examples" / "cases" / "flow"
 TESTS = ["fluids::", "region_models::"]
-TESTS2 = ["closed_parts::", "thin_walls::"]
+TESTS2 = ["closed_parts::", "thin_walls::", "fins::"]
 
 results = []
 
@@ -155,8 +160,22 @@ def main():
         return ok, (f"effectiveness {x['effectiveness']:.4f} corrugated, {y['effectiveness']:.4f} flat "
                     f"(model {theory:.4f}), NTU {x['ntu']:.3f} and {y['ntu']:.3f}, balance {open_:.1e}")
 
+    def fins():
+        mesh = WORK / "tube_fin_coarse.msh"
+        command("fins-mesh", [sys.executable, REPO / "examples" / "meshes" / "tube_fin_cell.py", mesh, "--n", "0.667"])
+        here = f'mesh.file="{mesh.as_posix()}"'
+        s = flow(foehn, "fins", "cht_tube_fin_cell", here)
+        i = flow(foehn, "fins-isothermal", "cht_tube_fin_cell", here, "materials.fin-aluminium.conductivity=22000.0",
+                 "materials.tube-copper.conductivity=39000.0")
+        x = s["exchangers"][0]
+        h, eta, schmidt = cht_tube_fin_cell.fin_efficiency(WORK / "fins", WORK / "fins-isothermal")
+        open_ = abs(x["unbalanced"] / x["duty"])
+        ok = s["converged"] and i["converged"] and open_ < 2e-3 and abs(eta / schmidt - 1) < 0.02
+        return ok, (f"{s['iterations']} iterations, {x['duty']:.4f} W, balance {open_:.1e}, h {h:.1f} W/(m² K), "
+                    f"fin efficiency {eta:.4f} (Schmidt {schmidt:.4f})")
+
     steps = {"build": build, "tests": tests, "gap": gap, "gap, one model": one_model, "window": window,
-             "plates": plates}
+             "plates": plates, "fins": fins}
     unknown = [n for n in a.only if n not in steps]
     if unknown:
         ap.error(f"no step {unknown[0]!r}; the steps are: {', '.join(steps)}")

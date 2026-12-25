@@ -153,7 +153,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   argon and krypton gaps, V7.34); a thin wall without cells may part two
   fluids, a no-slip wall with its own wall treatment for each (stage MF-D),
   and `[[output.exchangers]]` gives duty, effectiveness, NTU and UA
-  between two streams; a water / oil counterflow exchanger
+  between two streams (a tube-and-fin coil with laminar air, turbulent
+  water, aluminium fins and copper tubes in one case); a water / oil
+  counterflow exchanger
   across a steel plate meets ε–NTU to 0.07 %, with the plate as a thin
   wall within 0.07 % of the meshed one, and a shell and tube
   exchanger runs hot air, water and steel in one case on 0.48 M

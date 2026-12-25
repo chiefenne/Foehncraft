@@ -18,6 +18,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 534 | [Make one fluid region laminar beside a turbulent one, and give a region its own turbulent Prandtl number](#region-models) |
 | 541 | [Seal a gas or a liquid between solids beside other fluids, with its own gravity and pressure](#closed-parts) |
 | 543 | [Part two fluids by a thin wall without cells, and get duty, effectiveness, NTU and UA](#exchanger) |
+| NNN | [Model one cell of a tube-and-fin exchanger, and get the fin efficiency](#tube-fin-cell) |
 | 396 | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](#heat-pipe) |
 | 396f | [Read the heat pipe report: thermal resistance, equivalent conductivity, uniformity and the heat transport limits](#heat-pipe-report) |
 | 396g | [Tilt a heat pipe: gravity on the wick, the hydrostatic head and the capillary limit against gravity](#heat-pipe-tilt) |
@@ -1022,6 +1023,59 @@ rate (water beside air) hides an open balance in its residual, so use
 ```
 target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/stack
 ```
+
+<a id="tube-fin-cell"></a>
+## NNN. Model one cell of a tube-and-fin exchanger, and get the fin efficiency
+
+**1. The cell.** Use the symmetries: from the axis of a tube to half the
+transverse pitch, from the middle of a fin to the middle of the gap, the
+whole depth of the fin in the flow direction, about one tube pitch before it
+and one and a half behind it. `examples/meshes/tube_fin_cell.py` makes such
+a mesh (standard library only); change the lengths at its top.
+
+```
+mkdir -p target/tube_fin
+python3 examples/meshes/tube_fin_cell.py target/tube_fin/cell.msh
+target/release/foehn flow examples/cases/flow/cht_tube_fin_cell.toml --out output/tube_fin
+```
+
+**2. The regions.** Air and water are two fluid regions, fin and tube two
+solid ones. Between fins the air is laminar as a rule (Re on the gap below
+about 2000), the water in the tubes turbulent, so the air region takes
+`turbulence = "laminar"` ([recipe 534](#region-models)). Give the fin cells,
+two across half its thickness: it conducts along itself, which a `thin_wall`
+does not.
+
+**3. The solver.** Fins and tubes conduct so well, and the water carries so
+much heat past the cell, that three settings are needed:
+
+```toml
+[solver]
+algorithm = "coupled"
+tolerance = 1e-8              # the enthalpy of the water hides an open balance
+
+[solver.energy]
+relaxation = 1.0              # with 0.9 the balance was open by a factor of two after 800 iterations
+preconditioner = "reduction"  # 4 to 6 linear iterations; the default stops at 50 and the run diverged
+```
+
+With `[[output.exchangers]]` the run warns when the water does not give what
+the air takes (EXC002).
+
+**4. The fin efficiency.** Run the case again with fins and tubes that
+conduct 100 times better (nearly isothermal):
+
+```
+target/release/foehn flow examples/cases/flow/cht_tube_fin_cell.toml --out output/tube_fin_iso \
+    --set materials.fin-aluminium.conductivity=22000.0 --set materials.tube-copper.conductivity=39000.0
+python3 -c "from tools.plot.cht_tube_fin_cell import fin_efficiency; print(fin_efficiency('output/tube_fin', 'output/tube_fin_iso'))"
+```
+
+The ratio of the two UA of the air side, −C ln((T_tube − T_out)/(T_tube −
+T_in)), is the surface efficiency η_o, and η_f = 1 − (1 − η_o) A/A_fin. The
+three numbers printed are h (W/(m² K)), η_f and the η_f of Schmidt's formula.
+The step `fins` of `tools/check/heat_exchanger.py` does all this on the
+coarse mesh.
 
 <a id="buoyancy"></a>
 ## 186. Switch on gravity and buoyancy; which pressure do my boundary values mean

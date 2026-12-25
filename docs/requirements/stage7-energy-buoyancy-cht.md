@@ -918,7 +918,14 @@ effectiveness, NTU, UA and the bulk temperatures of two streams (log,
 `flow.json`, columns `exchanger.<name>.*`; EXC001, EXC002). V7.33, second
 run: the thin plate gives the duty of the meshed plate within 0.07 %
 (band 0.5 %). Open: storage and in-plane conduction of the wall (D189),
-radiation with thin walls between fluids, V7.35 (tube-and-fin cell, next).
+radiation with thin walls between fluids.
+
+**V7.35, tube-and-fin cell, 2026-12-25 (#NNN)**: `cht_tube_fin_cell`, air
+(laminar) and water (SST) with meshed aluminium fins and copper tubes. Fin
+efficiency 1.9 % below Schmidt's formula (band 2 %), the straight fin exact to
+0.005 %, GCI of the heat 0.4 %, water and air side equal to 1e-10. The fins
+have cells: fins as shells joined to the tube walls wait for the in-plane
+conduction of thin walls (D189). Stages MF-A to MF-D are complete.
 
 Added 2026-11-20 at the maintainer's request: conjugate heat transfer must
 model tube-and-fin and other heat exchangers, with several fluid regions of
