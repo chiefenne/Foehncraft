@@ -168,6 +168,36 @@ not fall below 1 − `max_liquid_fraction` (0.6 by default); the cells held
 there are counted in `spray.csv` (`liquid_capped_cells`), as the largest
 share (`liquid_share_max`).
 
+## 3b. Real gas in the gas solver (D317, SA5)
+
+`[species] equation_of_state = "peng-robinson"` gives the mixture of the
+low-Mach gas solver the Peng-Robinson equation of the droplet surface (D311:
+van der Waals one-fluid mixing, the same critical data and k_ij), as one
+phase, the vapour root of the cubic, at the thermodynamic pressure p₀:
+
+    ρ = p₀ M / (Z R T),   Z = Z(T, Y, p₀)
+    h(T, Y) = Σ_i Y_i h_i^ig(T) + d(T, Y),   d = (h − h^ig)/M,   c_p = ∂h/∂T
+
+The energy equation stays conservative in h(T, Y) through the h-form
+correction of mixtures (D150): storage and convection take h with the
+departure d, a species that diffuses (or that the scheme reconstructs at a
+face) carries its partial value h_i^ig + d̄_i with d̄_i = −R T² ∂ln φ_i/∂T / M_i,
+and the matrix in T the real c_p. At convergence the residual is that of
+
+    ∂(ρ h)/∂t + ∇·(ρ u h) = ∇·(λ ∇T) − ∇·(Σ_i h̄_i J_i) + Q_spray.
+
+*The spray.* A parcel gives its vapour the enthalpy c_l T_p + L(T_p, p₀)
+(D312). The gas books what arrives and holds the vapour at h_i^ig + d̄_i, so
+the departure of the dense vapour is a departure enthalpy now, no longer a
+deficit of sensible heat; no term is added.
+
+*Limits.* μ and λ stay those of kinetic theory at low pressure (at 6 MPa the
+dense-fluid factors of nitrogen at 900 K are 1.01 to 1.05, D313, and the
+turbulent transport is far larger). The gas does not split into two phases;
+a composition inside the two-phase region (Z > Z_sat = 0.357 on the mixing
+line) takes the state of the frozen line. p₀ is constant; chemistry, fog,
+volume sources and the all-speed form are refused.
+
 ## 4. Checks
 
 | Check | Content | Passes when |
@@ -181,6 +211,7 @@ share (`liquid_share_max`).
 | VA.7 | Order independence with Peng-Robinson (V28.1) | bitwise on 1 and 4 threads |
 | VA.10 | Dense spray (D316): weights add up to 1, the mean of a linear field is the field, a quarter domain gives the exchange of the whole; the gas mass that leaves a box is the volume of the liquid times the gas density; the books of an evaporating duct with both terms | round-off; pairs zero to the bit; the same bits on 1 and 4 threads |
 | VA.11 | Mesh dependence of the liquid length and the vapour penetration of Spray A with and without the spreading | quoted for two meshes. **Done (#527):** 0.5 and 0.25 mm meshes at 0.1 ms: 8.8 and 8.4 mm of liquid, 9.1 and 8.7 mm of vapour over the sphere of 0.5 mm; in the own cell both runs diverge at 0.04 ms |
+| VA.12 | A box where liquid n-dodecane (363 K) evaporates into nitrogen at 900 K and 6 MPa (one cell with an outlet, so the gas stays on the mixing line) with the ideal and the Peng-Robinson mixture | temperature and density on the adiabatic mixing line of the same equation of state (VA.4) at the mass fraction reached |
 | VA.8 | Spray A inert, 900 K, 22.8 kg/m³ | liquid length (ECN5 and PLV) against 10.4 and 11.2 mm, vapour penetration against schlieren, mixture fraction against Rayleigh; bands set with the case from the measurement uncertainty |
 | VA.9 | Spray A temperature variants | the measured trend of liquid length with temperature |
 
@@ -193,7 +224,7 @@ share (`liquid_share_max`).
 | SA2 | High-pressure film properties (D313); VA.5 moved to SA1 part 2. **Done (#324):** the real-fluid film of the Peng-Robinson surface (`[spray.evaporation.peng_robinson] film`, default `real-fluid`): Peng-Robinson density and c_p, Chung et al. (1988) dense-fluid factors on the kinetic-theory viscosity and conductivity, Riazi and Whitson (1993) on the diffusivity (Takahashi 1975 not built: a chart); NIST nitrogen within 1.3 % and 4.8 % on the factors; the surface table's early "critical" end from a cold start fixed; gallery 324. The coefficient tables are **to verify** against the printed sources | SA1, sources read |
 | SA3 | ECN diagnostics (D315). **Part 1 (#319):** `[spray.ecn]`, liquid length from the projected liquid volume at the two thresholds of the modelling standard and vapour penetration at 0.1 % fuel, per injector and step in `spray.csv` and `result.json`, keyed for bitwise results; gallery 319 (water into still hot air). Still to come: the ECN5 path-averaged liquid volume fraction, the time- and Favre-averaged fields on the ECN output grid, the mixture-fraction profiles. | – |
 | SA4 | Dense-spray effects (D316). **Part 1 (#326):** the Corrected Distortion model of Nguyen et al. (2022), `[spray.breakup] drag = "corrected-distortion"`: the drag, heat and mass transfer of the TAB spheroid with the internal circulation of a viscous drop (Feng and Michaelides 2001a, 2001b) and the shape ratios of Richter and Nikrityuk (2012), as factors on the sphere laws; gallery 326 with a first Spray A run (quarter domain, both drag laws). Also fixed there: the saturation limiter above the critical mixing temperature, and the `[spray.ecn]` projection of half and quarter domains (mirror images). **Part 2 (#527):** the liquid volume in the gas equations and the exchange over a sphere (section 3a; `[spray.coupling] spreading_radius`, `liquid_volume`, `max_liquid_fraction`), run together with the collisions of D331, D378 and D379; VA.10, VA.11; gallery 527. Also fixed there: the gas booked its vapour with the latent heat of the Peng-Robinson surface at the gas temperature (D312) | card (D316) |
-| SA5 | Real gas in the gas phase if chosen (D317) | card |
+| SA5 | Real gas in the gas phase (D317). **Done (#NNN):** `[species] equation_of_state = "peng-robinson"`, `k_ij` (section 3b); VA.12: a box in which liquid n-dodecane evaporates lies on the adiabatic mixing line within 2.3 K (ideal gas) and 1.5 K (Peng-Robinson), the density within 0.4 % and 0.3 %; gallery NNN, a jet of supercritical n-dodecane | card (D317) |
 | SA6 | The Spray A case: mesh, injection, runs at 900 K and the variants, VA.8, VA.9; gallery with liquid, vapour and mixture-fraction fields | breakup model and SA1 to SA4 |
 
 ## 6. Maintainer cards

@@ -46,6 +46,7 @@ use crate::expr::Scalar;
 use crate::scalar::{ScalarBoundary, ScalarSection, ThermalWallFunction};
 use anyhow::Result;
 use foehncraft_core::exact::ExactSumIter as _;
+use foehncraft_kernels::realfluid as rf;
 use foehncraft_kernels::species as ks;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -258,6 +259,28 @@ pub enum PropertyModel {
     Fluid,
 }
 
+/// `[species] equation_of_state`: the density and the enthalpy of the
+/// mixture (Spray A, SA5, D317).
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum MixtureEos {
+    /// The ideal gas, ρ = p₀ M/(R T), h(T, Y) = Σ Y_i h_i(T).
+    #[default]
+    IdealGas,
+    /// Peng and Robinson (1976) with van der Waals one-fluid mixing at the
+    /// thermodynamic pressure: ρ = p₀ M/(Z R T), the enthalpy and c_p with
+    /// their departure from the ideal gas.
+    PengRobinson,
+}
+
+impl MixtureEos {
+    fn is_ideal(&self) -> bool {
+        *self == Self::IdealGas
+    }
+}
+
 /// The Schmidt or Lewis number of a condensed species that `schmidt` or
 /// `lewis` does not name: droplets do not diffuse like the molecules of a
 /// gas. It gives about 10⁻⁹ m²/s in air, the default diffusivity of the
@@ -328,6 +351,16 @@ pub struct SpeciesSection {
     /// Where c_p, λ and μ come from.
     #[serde(default)]
     pub properties: PropertyModel,
+    /// The equation of state of the mixture: `"ideal-gas"` (default) or
+    /// `"peng-robinson"` (N2, O2, CO2, H2O, AR and NC12H26; with
+    /// `[energy] density = "variable"` and `properties = "mixture"`).
+    #[serde(default, skip_serializing_if = "MixtureEos::is_ideal")]
+    pub equation_of_state: MixtureEos,
+    /// Binary interaction parameters k_ij of `equation_of_state =
+    /// "peng-robinson"` by pair, `{ "NC12H26-N2" = 0.205 }` (default: the
+    /// built-in value of a fuel with a gas, else 0).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub k_ij: BTreeMap<String, f64>,
     /// Thermal diffusion (the Soret effect) of the light species H and H₂
     /// (W < 5 g/mol) with `diffusion = "mixture-averaged"`: the thermal
     /// diffusion ratios Θ_k of kinetic theory (Chapman & Cowling), which
@@ -394,6 +427,144 @@ pub struct Resolved {
     pub number: Vec<f64>,
     /// The section.
     pub section: SpeciesSection,
+    /// The Peng-Robinson mixture of `equation_of_state = "peng-robinson"`.
+    pub real: Option<RealMixture>,
+}
+
+/// The gas mixture of `[species] equation_of_state = "peng-robinson"`
+/// (D317): one phase, the vapour root of the cubic, at the thermodynamic
+/// pressure p₀. Its enthalpy is h(T, Y) = Σ_i Y_i h_i^ig(T) + d(T, Y) with
+/// the departure d of the equation of state, and c_p = ∂h/∂T.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RealMixture {
+    mix: rf::Mixture,
+    /// The thermodynamic pressure p₀ (Pa).
+    pub pressure: f64,
+}
+
+impl RealMixture {
+    /// The mixture of the species `names` with the molar masses of `data`,
+    /// at the pressure of [`with_pressure`](Self::with_pressure).
+    fn of(s: &SpeciesSection, names: &[String], data: &[ks::Species]) -> Result<Option<Self>> {
+        if s.equation_of_state == MixtureEos::IdealGas {
+            if !s.k_ij.is_empty() {
+                return Err(bad(
+                    "species.k_ij",
+                    "[species] k_ij needs equation_of_state = \"peng-robinson\"",
+                ));
+            }
+            return Ok(None);
+        }
+        if names.len() > rf::MAX {
+            return Err(bad(
+                "species.equation_of_state",
+                format!(
+                    "[species] equation_of_state = \"peng-robinson\" takes at most {} species",
+                    rf::MAX
+                ),
+            ));
+        }
+        let mut c = Vec::with_capacity(names.len());
+        for (n, d) in names.iter().zip(data) {
+            let known =
+                rf::gases::by_name(n).or_else(|| rf::fuels::by_name(n).map(|f| f.component));
+            let Some(k) = known else {
+                return Err(bad(
+                    "species.equation_of_state",
+                    format!(
+                        "[species] equation_of_state = \"peng-robinson\": no critical data for \
+                         the species `{n}`; known: N2, O2, CO2, H2O, AR, NC12H26"
+                    ),
+                ));
+            };
+            // one molar mass per species: that of the species data
+            c.push(rf::Component {
+                molar_mass: d.molar_mass,
+                ..k
+            });
+        }
+        let mut mix = rf::Mixture::new(&c);
+        for (i, a) in names.iter().enumerate() {
+            for (j, b) in names.iter().enumerate() {
+                if let (true, Some(f)) = (i != j, rf::fuels::by_name(a)) {
+                    let k = f.k_with(b);
+                    if k != 0.0 {
+                        mix.set_k(i, j, k);
+                    }
+                }
+            }
+        }
+        for (pair, k) in &s.k_ij {
+            let at = pair.split_once('-').and_then(|(a, b)| {
+                let i = |x: &str| names.iter().position(|n| n == x);
+                Some((i(a)?, i(b)?))
+            });
+            match at {
+                Some((i, j)) if i != j && k.is_finite() && k.abs() < 1.0 => mix.set_k(i, j, *k),
+                _ => {
+                    return Err(bad(
+                        "species.k_ij",
+                        format!(
+                            "[species] k_ij: `{pair}` = {k} is not a pair `A-B` of two species \
+                             of the mixture with |k_ij| < 1"
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(Some(Self {
+            mix,
+            pressure: 101_325.0,
+        }))
+    }
+
+    /// The mole fractions and the molar mass of mass fractions, each held
+    /// at ≥ 0.
+    fn moles(&self, y: &dyn Fn(usize) -> f64) -> ([f64; rf::MAX], f64) {
+        let mut x = [0.0; rf::MAX];
+        let (mut mass, mut sum) = (0.0, 0.0);
+        for (i, x) in x.iter_mut().enumerate().take(self.mix.n) {
+            let y = y(i).max(0.0);
+            *x = y / self.mix.c[i].molar_mass;
+            mass += y;
+            sum += *x;
+        }
+        x.iter_mut().for_each(|x| *x /= sum);
+        (x, mass / sum)
+    }
+
+    /// The compressibility factor Z at `t` of the mass fractions `y`.
+    pub fn z(&self, y: &dyn Fn(usize) -> f64, t: f64) -> f64 {
+        let (x, _) = self.moles(y);
+        self.mix.phase(&x, t, self.pressure, rf::Root::Vapour).z
+    }
+
+    /// The departure of the enthalpy from the ideal gas (J/kg).
+    pub fn departure(&self, y: &dyn Fn(usize) -> f64, t: f64) -> f64 {
+        let (x, m) = self.moles(y);
+        self.mix.phase(&x, t, self.pressure, rf::Root::Vapour).h_dep / m
+    }
+
+    /// The departure of c_p from the ideal gas (J/(kg K)).
+    pub fn cp_departure(&self, y: &dyn Fn(usize) -> f64, t: f64) -> f64 {
+        let (x, m) = self.moles(y);
+        self.mix
+            .cp_departure(&x, t, self.pressure, rf::Root::Vapour)
+            / m
+    }
+
+    /// The partial departure enthalpies of the species (J/kg of each), whose
+    /// mean weighted with Y is the [`departure`](Self::departure).
+    pub fn partial(&self, y: &dyn Fn(usize) -> f64, t: f64) -> [f64; rf::MAX] {
+        let (x, _) = self.moles(y);
+        let mut h = self
+            .mix
+            .partial_h_dep(&x, t, self.pressure, rf::Root::Vapour);
+        for (h, c) in h.iter_mut().zip(&self.mix.c).take(self.mix.n) {
+            *h /= c.molar_mass;
+        }
+        h
+    }
 }
 
 /// Standard atomic weights (kg/mol), as in GRI-Mech 3.0.
@@ -528,8 +699,10 @@ impl Resolved {
                 "[species] turbulent_schmidt must be > 0",
             ));
         }
+        let data: Vec<ks::Species> = recs.iter().map(|r| r.kernel()).collect();
         Ok(Self {
-            data: recs.iter().map(|r| r.kernel()).collect(),
+            real: RealMixture::of(s, &names, &data)?,
+            data,
             names,
             elements,
             number,
@@ -915,6 +1088,27 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         ));
     }
     let variable = crate::density::wanted(case);
+    if s.equation_of_state == MixtureEos::PengRobinson {
+        let key = "species.equation_of_state";
+        let refuse = |what: &str| {
+            Err(bad(
+                key,
+                format!("[species] equation_of_state = \"peng-robinson\" {what}"),
+            ))
+        };
+        let e = case.energy.as_ref();
+        if s.properties != PropertyModel::Mixture
+            || e.is_none_or(|e| e.density != crate::density::DensityModel::Variable)
+        {
+            return refuse("needs [energy] density = \"variable\" and properties = \"mixture\"");
+        }
+        if e.is_some_and(|e| !e.thermodynamic_pressure.is_default()) {
+            return refuse("takes a constant thermodynamic pressure (no closed volume yet)");
+        }
+        if case.chemistry.is_some() || case.fog.is_some() || !case.sources.is_empty() {
+            return refuse("is not coupled to [chemistry], [fog] or [[sources]] yet");
+        }
+    }
     if s.properties == PropertyModel::Mixture && case.energy.is_none() {
         return Err(bad(
             "species.properties",
@@ -1025,6 +1219,9 @@ pub struct Link {
     pub cell: Vec<ks::Mixture>,
     /// The mixture per face.
     pub face: Vec<ks::Mixture>,
+    /// The compressibility factor per cell and per boundary face of a
+    /// real-gas mixture (D317; empty: an ideal gas).
+    z: (Vec<f64>, Vec<f64>),
     /// The smallest closure fraction before it is held at zero (the sum of
     /// the transported fractions above 1 by this much).
     pub closure_min: f64,
@@ -1076,6 +1273,7 @@ impl Link {
             y_bface: Vec::new(),
             cell: Vec::new(),
             face: Vec::new(),
+            z: (Vec::new(), Vec::new()),
             closure_min: 0.0,
             pairs: Vec::new(),
             pressure: 101_325.0,
@@ -1294,11 +1492,61 @@ impl Link {
                 ks::mixture_with(sp, pairs, &yy[..n], tfv)
             })
             .collect();
+        self.real_gas(&tc, &|fb, o| {
+            t.map_or(tf, |(_, tb)| tb.get(fb).copied().unwrap_or(tc(o)))
+        });
         if self.mixture_averaged() {
             let tcv: Vec<f64> = (0..nc).map(tc).collect();
             let tbv: Vec<f64> = (0..nb).map(|fb| t.map_or(tf, |(_, tb)| tb[fb])).collect();
             self.mixture_averaged_fluxes(&tcv, &tbv);
         }
+    }
+
+    /// The compressibility factors and the c_p of a real-gas mixture (D317)
+    /// at the temperatures `tc` per cell and `tb` per boundary face (with
+    /// its owner cell).
+    fn real_gas(
+        &mut self,
+        tc: &(dyn Fn(usize) -> f64 + Sync),
+        tb: &(dyn Fn(usize, usize) -> f64 + Sync),
+    ) {
+        let Some(real) = &self.res.real else {
+            return;
+        };
+        let ni = self.neighbour.len();
+        let (yc, yb) = (&self.y_cell, &self.y_bface);
+        let cell: Vec<(f64, f64)> = (0..self.cell.len())
+            .into_par_iter()
+            .map(|c| {
+                let y = |i: usize| yc[i][c];
+                (real.z(&y, tc(c)), real.cp_departure(&y, tc(c)))
+            })
+            .collect();
+        let (owner, neighbour, weight) = (&self.owner, &self.neighbour, &self.weight);
+        let face: Vec<(f64, f64)> = (0..self.face.len())
+            .into_par_iter()
+            .map(|f| {
+                let o = owner[f] as usize;
+                if f < ni {
+                    // interior faces: the c_p of the cells, interpolated
+                    let (w, n) = (weight[f], neighbour[f] as usize);
+                    return (1.0, w * cell[o].1 + (1.0 - w) * cell[n].1);
+                }
+                let y = |i: usize| yb[i][f - ni];
+                let t = tb(f - ni, o);
+                (real.z(&y, t), real.cp_departure(&y, t))
+            })
+            .collect();
+        for (m, r) in self.cell.iter_mut().zip(&cell) {
+            m.cp += r.1;
+        }
+        for (m, r) in self.face.iter_mut().zip(&face) {
+            m.cp += r.1;
+        }
+        self.z = (
+            cell.iter().map(|r| r.0).collect(),
+            face[ni..].iter().map(|r| r.0).collect(),
+        );
     }
 
     /// ρ D_i per face of transported species `i` (μ/Sc_i or λ/(c_p Le_i):
@@ -1386,14 +1634,20 @@ impl Link {
         (out, held)
     }
 
-    /// The factor M/M_fluid of the density per cell and per boundary face,
-    /// with a variable density.
+    /// The factor M/M_fluid (over Z of a real-gas mixture) of the density
+    /// per cell and per boundary face, with a variable density.
     pub fn molar_factor(&self) -> Option<(Vec<f64>, Vec<f64>)> {
         let mf = self.m_fluid?;
         let ni = self.neighbour.len();
+        let factor = |m: &[ks::Mixture], z: &[f64]| -> Vec<f64> {
+            m.iter()
+                .enumerate()
+                .map(|(i, m)| m.molar_mass / mf / z.get(i).copied().unwrap_or(1.0))
+                .collect()
+        };
         Some((
-            self.cell.iter().map(|m| m.molar_mass / mf).collect(),
-            self.face[ni..].iter().map(|m| m.molar_mass / mf).collect(),
+            factor(&self.cell, &self.z.0),
+            factor(&self.face[ni..], &self.z.1),
         ))
     }
 }
@@ -2111,6 +2365,8 @@ mod tests {
             lewis: default_le(),
             turbulent_schmidt: 0.7,
             properties: PropertyModel::Mixture,
+            equation_of_state: MixtureEos::IdealGas,
+            k_ij: BTreeMap::new(),
             soret: false,
             exact: BTreeMap::new(),
             records: BTreeMap::new(),
