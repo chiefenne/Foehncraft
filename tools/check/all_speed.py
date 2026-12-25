@@ -1,5 +1,5 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS5, AS7, AS8, AS8b, AS8c, AS9a and AS9b) on this machine.
+stages AS1 to AS5, AS7, AS8, AS8b, AS8c, AS9a, AS9b and AS9) on this machine.
 
     python3 tools/check/all_speed.py
     python3 tools/check/all_speed.py --gpu    (on a machine with an NVIDIA GPU, stage AS5)
@@ -22,7 +22,8 @@ on the TMR flat plate at Mach 0.2 and 0.8 and in the transonic diffuser
 with a weak and a strong shock; a strong under-expanded jet started from
 still air with the pseudo-time step per cell; stage AS9b: the tests of the
 start from a run on a coarser mesh, of the ramp of the acoustic Courant
-number and of the implicit cross diffusion of k-ω SST) and their pictures, and
+number and of the implicit cross diffusion of k-ω SST; stage AS9: the Mach disk
+of a round under-expanded jet against its measured place) and their pictures, and
 prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
@@ -30,7 +31,7 @@ pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-thirteen picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+fourteen picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -71,6 +72,7 @@ from tools.plot import hydrogen_air_contact as low_mach_contact
 from tools.plot import nozzle_exact as nozzle
 from tools.plot import piston_exact as piston
 from tools.plot import real_gas_exact as real_gas
+from tools.plot import round_jet as mach_disk
 from tools.plot import sajben_diffuser as diffuser
 from tools.plot import shock_tube_exact as riemann
 from tools.plot import two_gas_tube_exact as two_gas
@@ -1195,7 +1197,7 @@ JET_TOTAL_TEMPERATURE = 1709.7
 
 
 def jet_start(result, solves):
-    """The under-expanded jet started from still air (stage AS9a): the run ends without a failure, no cell
+    """The under-expanded jet started from still air (stage AS9a): the run converges, no cell
     is limited in its last outer iteration (a run that still limits is not converged), no cell is hotter
     than the total temperature of the reservoir (to 0.5 %) or colder than 250 K (the air is at 300 K), the
     plume reaches Mach 2.5 to 3.5 in its first shock cell, and the step per cell has ramped to its
@@ -1207,6 +1209,7 @@ def jet_start(result, solves):
     mach = s["density"]["mach_max"]
     last = ls["last_pressure_limited"] + ls["last_temperature_limited"] + ls["last_clipped"]
     checks = [
+        ("converged", s["converged"]),
         ("no cell limited at the end", last == 0),
         ("no cell above the total temperature", t["max"] <= 1.005 * JET_TOTAL_TEMPERATURE),
         ("no cell below 250 K", t["min"] >= 250.0),
@@ -1219,6 +1222,22 @@ def jet_start(result, solves):
         f"Mach {mach:.2f} at most, T {t['min']:.0f} to {t['max']:.0f} K, lowest p {c['pressure_min'] / 1e3:.1f} kPa, "
         f"cells limited in {ls['iterations_limited']} of {s['iterations']} it., {last} at the end{missed}"
     )
+
+
+def round_jet(result, solves):
+    """The Mach disk of the round under-expanded jet (stage AS9, check V10): its distance from the exit
+    within 5 % of the measured law x/D = 0.67 sqrt(p0/pa) (Ashkenas & Sherman 1966) and no cell limited in
+    the last outer iteration."""
+    d = mach_disk.disk(str(WORK / "underexpanded_round_jet"))
+    ls = solves[0]["density"]["compressible"]["local_step"]
+    last = ls["last_pressure_limited"] + ls["last_temperature_limited"] + ls["last_clipped"]
+    checks = [
+        ("no cell limited at the end", last == 0),
+        ("the disk within 5 % of the measured law", abs(d["x"] / d["measured"] - 1.0) < 0.05),
+        ("Mach 4 to 5 ahead of it", 4.0 < d["mach_ahead"] < 5.0),
+    ]
+    ok, missed = all_of(checks)
+    return ok, mach_disk.describe(str(WORK / "underexpanded_round_jet")) + missed
 
 
 def restart(case_file, at, folder, settings=()):
@@ -1676,6 +1695,11 @@ def main():
             "jet start from still air",
             *case("underexpanded_jet_start", jet_start, allowed=("BAL001", "BAL004")),
         )
+        # stage AS9, check V10: a turbulent jet with a nearly steady mean, as the one above
+        step(
+            "Mach disk of a round jet",
+            *case("underexpanded_round_jet", round_jet, allowed=("BAL001", "BAL004")),
+        )
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -1758,6 +1782,11 @@ def main():
             "pictures of the jet start",
             plot + ["tools.plot.jet_start", out("pictures"), out("underexpanded_jet_start")],
             pictures(["jet_start_mach.png", "jet_start_temperature.png"]),
+        )
+        step(
+            "pictures of the round jet",
+            plot + ["tools.plot.round_jet", out("pictures"), out("underexpanded_round_jet")],
+            pictures(["round_jet_fields.png", "round_jet_disk.png"]),
         )
     finish()
 

@@ -51,6 +51,7 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `sph_drum_with_bars.json` | `sph.run` | three bars in a drum of oil, as particles, into `output/sph_drum_with_bars` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_drum_with_fine_bars.json` | `sph.run` | the same drum with fine particles at the bars, into `output/sph_drum_with_fine_bars` ([gallery 497](../gallery/particles.md#sph-fine-zones)) |
 | `sph_gear_in_oil.json` | `sph.run` | a spur gear in an oil bath, 3D particles, into `output/sph_gear_in_oil` ([gallery 499a](../gallery/particles.md#sph-gear)) |
+| `sph_disc_in_housing.json` | `sph.run` | a disc in a closed housing, 3D particles with the wall function of turning walls, into `output/sph_disc_in_housing` ([gallery 521](../gallery/particles.md#sph-disc)) |
 | `sph_rotating_cylinders.json` | `sph.run`, `sph.fill` | oil between two cylinders, as particles, into `output/sph_rotating_cylinders` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_still_water.json` | `sph.run`, `sph.fill` | water at rest, as particles, into `output/sph_still_water` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `structure_reed_beam.json` | `structure.run` | the reed valve beam with a rigid clamp: static deflection and eight modes into `output/reed_beam` ([gallery 295](../gallery/structure.md#reed-beam)) |
@@ -63,6 +64,7 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `structure_heat_sink_hot.json` | `structure.run` | the heat sink loaded by the temperatures of the turbulent CHT case (run that first) into `output/heat_sink_hot` ([gallery 308](../gallery/structure.md#heat-sink-hot)) |
 | `structure_stress_lattice.json` | `structure.run` | the residual stress of the cast stress lattice (run `stress_lattice_cooling.toml` first) into `output/stress_lattice` ([gallery 515](../gallery/structure.md#residual-stress)) |
 | `structure_fit_clamp.json` | `structure.fitclamp` | the rotational clamp spring that puts the reed's first mode at a measured 150 Hz |
+| `relief_valve_coil.json` | `structure.coilcurve` | the force curve, the spring table and the shapes of the relief plate's conical coil spring into `output/relief_valve_coil` ([gallery 532](../gallery/structure.md#coil-spring)) |
 
 The folder `mcp/` holds what an assistant session through `foehn mcp`
 (L18) needs ([gallery 175](../gallery/runs.md#mcp),

@@ -1528,7 +1528,6 @@
    "title": "Hybrid flux of the all-speed form: a central shock flux in the cells of a shock (stage AS3b)",
    "grade": "partial",
    "why": [
-    "a model without reference data",
     "gaps written"
    ],
    "gaps": [
@@ -1541,18 +1540,18 @@
     "6 to 7 % of the jump are left as an overshoot behind the shocks of the Lax tube and of the pressure ratio 30; in the nozzle the pressure leaves the exact curve two cells in front of the shock",
     "the tube with two rarefactions keeps wiggles of the start in its middle, and the shock flux acts weakly on four faces at the inner ends of the rarefactions",
     "the observed order at a shock and the entropy condition (check V2) are not measured",
-    "no check with the coupled algorithm, on a stretched or an unstructured mesh, or of a shear layer that is not aligned with the mesh (where the compression gate could open)",
+    "no exact check with the coupled algorithm or on a stretched or unstructured mesh; in the shear layer of the round jet, which is not aligned with the mesh, the compression gate opens in patches (blending_threshold 0.001)",
     "a weak oblique shock across the mesh (Mach 1.27 normal to it) keeps the blending between 0.2 and 1, and a steady run cycles; the run holds the blending after 200 iterations without progress and says so (CMP008): a tenth of the jump stays as an overshoot, and the shock offset and the overshoot depend in their last digits on the iteration the hold falls on",
     "one oblique shock only (10° at Mach 2); no stronger one, no detached shock, no reflected shock",
     "the default pressure switch (blending_threshold 0.005) misses the weak oblique shocks that cross on the axis of a plane jet on a fine mesh (the plume on 171 400 cells, stage AS9b): the gas there loses entropy (148 J/(kg K) below the jet core after 90 outer iterations) and runs away in second order; 0.001 keeps the run; the sensor does not check the entropy",
     "the sensor follows the outer iterations: relaxed by 0.5 in a steady run, only growing within a time step, so the faces a step marks depend on its iterates (a face marked by an early iterate stays marked for that step)",
     "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, several ranks, the GPU",
-    "no reference-data case"
+    "one reference-data case (a round free jet); its disk stands 2 to 4 % downstream of the measured one on 40 cells across the exit; at a pressure ratio of 20 that mesh does not settle, the gas ahead of the disk loses entropy on the axis (a coarser one does settle)"
    ],
    "range": {
     "mach": [
      0.0,
-     2.5
+     4.7
     ]
    }
   },
@@ -1662,7 +1661,6 @@
     "gaps written"
    ],
    "gaps": [
-    "no reference data of the jet: the Mach-disk check V10 (measured positions) comes with stage AS9",
     "the turbulent plume of the check case does not converge below about 10⁻⁴ (a mean that is nearly steady); the nearly inviscid (laminar) plume does not become steady at all: its shear layers keep cells limited",
     "the gas film takes about 30 % more outer iterations than with the global step (315 against 247 on the finest mesh)",
     "SIMPLEC and SIMPLE keep their relaxation (D452 asked for the step in every steady all-speed run): with the step as well their shock checks took two to three times the outer iterations, with the step on the energy alone the wedge diverged; the maintainer kept the narrower default (D452, card of 2026-12-09)",
@@ -3168,7 +3166,7 @@
   },
   {
    "id": "sph.liquid",
-   "title": "Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4)",
+   "title": "Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4 and S7)",
    "grade": "partial",
    "why": [
     "gaps written"
@@ -3180,7 +3178,8 @@
     "at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 4 to 26 of 82 350 particles, down to -11 000 Pa and up to +29 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there",
     "the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm",
     "particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet",
-    "wall function: a disc in a closed housing (Daily & Nece 1960) has about a third less torque than the published fit at Re 1e6 with 24 particles per radius, closer than with 16; a gear in an oil bath has 0.09 N m at 1000 rpm and 0.19 at 3000 rpm, against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth; finer particles and air not tried",
+    "wall function: a gear in an oil bath has 0.14 N m at 1000 rpm and 0.32 at 3000 rpm (0.09 and 0.19 before the layers of turning walls, D514), against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth where they enter it; finer particles and air not tried",
+    "wall function on turning walls (D514): in a closed housing with laminar layers (Re 1e5) the liquid turns at 0.42 of the disc's rate where about 0.36 is measured, so the torque in balance is 8 % low (5 % with 24 particles on the radius): the layer along the shroud is thinner than a particle; whether a layer is turbulent is not modelled, the larger stress counts, which is up to 1.6 times too much on a disc in a liquid at rest between local Reynolds numbers of 3.5e4 and 2.6e5; a wall slower than 0.23 of the liquid above it takes the layer of a liquid only a little faster than the wall; the flow along the walls that the layers drive is not resolved; not run on a GPU yet",
     "no surface tension; air only in the coupling with the finite volumes"
    ],
    "range": {}
@@ -3373,6 +3372,22 @@
    "range": {}
   },
   {
+   "id": "structure.coil",
+   "title": "Coil springs of beam elements, cylindrical and conical, with coils that land on rigid plates, and their force curve as the spring of a body (L52, relief valve stage RV9)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "small rotations: the equilibrium is that of the undeformed coil; steep pitches and large twists need the corotational formulation of MS9",
+    "no contact between coils: the curve ends where two would touch",
+    "a static curve: no surge of the coils in the moving valve, no friction on the plates, no yielding, no stress output",
+    "no comparison with a measured spring"
+   ],
+   "range": {}
+  },
+  {
    "id": "structure.body",
    "title": "Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)",
    "grade": "partial",
@@ -3384,7 +3399,7 @@
     "explicit Runge-Kutta in sub-steps with event location instead of the generalised-alpha of D288; no added-mass stabiliser (needed with liquids, RV2 and later)",
     "the spring mass is a constant effective share (Rayleigh's 1/3, a cone from its coil law); no surge modes of the coils, no spring mass on hinged bodies, in series stacks or on springs with a gap",
     "no linear state-space block, no FMI or WebAssembly user models (D288 MS2b, MS2c)",
-    "the conical spring is the continuous-coil model (coils close one after another along a linear radius); no Wahl stress correction, no pitch-angle term, no coil inertia (surge)",
+    "the conical spring is the continuous-coil model (coils close one after another along a linear radius); no Wahl stress correction, no pitch-angle term, no coil inertia (surge); structure.coilcurve computes the static curve from the wire (structure.coil)",
     "a series stack holds only elastic elements and takes the smallest member preload as its preload",
     "the ledger is a work account of the body alone; it joins the flow's mechanical-energy account (D119) with RV2"
    ],
