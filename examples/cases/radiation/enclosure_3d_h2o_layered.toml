@@ -1,0 +1,73 @@
+# Benchmark enclosure, H2O in N2 at 1000 K, x_H2O = z (1 - z/4), case 2
+# (geometry and fields of Liu, J. Heat Transfer 121 (1999) 200-203, as
+# given by Coelho, JQSRT 74 (2002) 307-328):
+# 2 m x 2 m x 4 m between black walls at 300 K, 1 atm.
+# The FSCK and SLW tables come from HITRAN lines (lbl_hitran_1000k_tables.toml).
+#
+#   foehn call radiation.enclosure --input examples/cases/tools/enclosure_3d_h2o_layered.json
+
+[enclosure]
+size = [2.0, 2.0, 4.0]
+cells = [11, 11, 25]
+temperature = 1000.0
+x_h2o = "z * (1 - z/4)"
+x_co2 = 0.0
+wall = { temperature = 300.0 }   # black
+bundles = 8000000
+directions = 20                 # of the rays, enough within 0.2 %
+
+[[enclosure.model]]
+name = "WSGG Bordbar 2014"
+wsgg = "bordbar2014"
+
+[[enclosure.model]]
+name = "WSGG Ehlme 2025 H2O"
+wsgg = "ehlme2025_h2o"
+
+[[enclosure.model]]
+name = "FSCK"
+table = "hitran_h2o_fsck.json"
+
+[[enclosure.model]]
+name = "SLW"
+table = "hitran_h2o_slw.json"
+
+[[enclosure.probe]]
+name = "source z 0.24"
+point = [1, 1, 0.24]
+
+[[enclosure.probe]]
+name = "source z 1.0"
+point = [1, 1, 1.0]
+
+[[enclosure.probe]]
+name = "source z 2.0"
+point = [1, 1, 2.0]
+
+[[enclosure.probe]]
+name = "side wall z 0.24"
+point = [2, 1, 0.24]
+side = "xmax"
+
+[[enclosure.probe]]
+name = "side wall z 1.0"
+point = [2, 1, 1.0]
+side = "xmax"
+
+[[enclosure.probe]]
+name = "side wall z 2.0"
+point = [2, 1, 2.0]
+side = "xmax"
+
+[[enclosure.line]]
+name = "side wall"
+from = [2.0, 1.0, 0.08]
+to = [2.0, 1.0, 3.92]
+points = 25
+side = "xmax"
+
+[[enclosure.line]]
+name = "centre line"
+from = [1.0, 1.0, 0.08]
+to = [1.0, 1.0, 3.92]
+points = 25

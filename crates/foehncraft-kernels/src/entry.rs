@@ -1217,6 +1217,43 @@ pub struct MassFluxArgs {
     pub out: Raw<f64>,
 }
 
+impl MassFluxArgs {
+    /// The inputs of the kernels.
+    ///
+    /// # Safety
+    /// The arrays are live for the call ([`Raw::get`]).
+    #[inline(always)]
+    unsafe fn inputs(&self) -> k::FluxInputs<'_, f64> {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            k::FluxInputs {
+                topo: self.m.topo(),
+                geo: self.m.geo(),
+                rho_face: self.m.rho_face.get(),
+                u: self.u.v(),
+                grad: self.grad_u.v(),
+                p: self.p.get(),
+                grad_p: self.grad_p.v(),
+                pb: self.pb.get(),
+                pset: self.m.pset.get(),
+                ub: self.ub.v(),
+                flux_kind: self.m.flux_kind.get(),
+                mom_kind: self.m.mom_kind.get(),
+                d: self.d.get(),
+                relax: self.relax.get(),
+                transient: self.transient != 0,
+                ds: self.ds.get(),
+                time: self.time.get(),
+                alpha: self.alpha,
+                psi: self.psi.v(),
+                bounded: self.bounded != 0,
+                jump_offset: self.m.jump_offset.get(),
+                body: self.m.body.v(),
+            }
+        }
+    }
+}
+
 /// Rhie–Chow face mass flux ([`k::face_mass_flux`]).
 pub struct MassFlux;
 impl Entry for MassFlux {
@@ -1226,31 +1263,7 @@ impl Entry for MassFlux {
     unsafe fn run(f: usize, a: &MassFluxArgs) {
         // SAFETY: guaranteed by the caller.
         unsafe {
-            let inp = k::FluxInputs {
-                topo: a.m.topo(),
-                geo: a.m.geo(),
-                rho_face: a.m.rho_face.get(),
-                u: a.u.v(),
-                grad: a.grad_u.v(),
-                p: a.p.get(),
-                grad_p: a.grad_p.v(),
-                pb: a.pb.get(),
-                pset: a.m.pset.get(),
-                ub: a.ub.v(),
-                flux_kind: a.m.flux_kind.get(),
-                mom_kind: a.m.mom_kind.get(),
-                d: a.d.get(),
-                relax: a.relax.get(),
-                transient: a.transient != 0,
-                ds: a.ds.get(),
-                time: a.time.get(),
-                alpha: a.alpha,
-                psi: a.psi.v(),
-                bounded: a.bounded != 0,
-                jump_offset: a.m.jump_offset.get(),
-                body: a.m.body.v(),
-            };
-            *a.out.out().add(f) = k::face_mass_flux(f, &inp);
+            *a.out.out().add(f) = k::face_mass_flux(f, &a.inputs());
         }
     }
 }
@@ -4522,6 +4535,7 @@ impl Entry for VofFaces {
                 alpha: a.alpha.get(),
                 grad: &g,
                 alpha_b: a.alpha_b.get(),
+                weight: a.m.weight.get(),
                 scheme: a.scheme as u32,
                 dt: a.dt,
                 beta: a.beta,
@@ -4900,6 +4914,237 @@ impl Entry for TwoFluidFaces {
             *a.off_g.out().add(f) = r.off_g;
             *a.off_l.out().add(f) = r.off_l;
             *a.td.out().add(f) = r.td;
+        }
+    }
+}
+
+/// Arguments of the face-based pressure force of the two-fluid model
+/// ([`TwoFluidJump`], [`TwoFluidForce`], D555).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct TwoFluidForceArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// The weight B of the mixture per cell (for [`TwoFluidForce`] empty: B
+    /// is not added).
+    pub body: Raw3,
+    /// The density of the mixture per cell.
+    pub rho: Raw<f64>,
+    /// The hydrostatic jump of the mixture per face (output of
+    /// [`TwoFluidJump`], input of [`TwoFluidForce`]; empty: none).
+    pub offset: Raw<f64>,
+    /// The density of the mixture per face (as `offset`).
+    pub rho_f: Raw<f64>,
+    /// The least-squares weights of the pressure gradient.
+    pub w: Raw3,
+    /// The pressure or the pressure correction per cell.
+    pub phi: Raw<f64>,
+    /// Boundary coefficient a (the zero-gradient mask).
+    pub bc_a: Raw<f64>,
+    /// Boundary constant b.
+    pub bc_b: Raw<f64>,
+    /// The force in place of the gradient of `phi` per cell (output).
+    pub out: Raw3,
+}
+
+/// The hydrostatic jump and the density of the mixture of face `f`
+/// ([`crate::twofluid::mixture_jump`]).
+pub struct TwoFluidJump;
+impl Entry for TwoFluidJump {
+    type Args = TwoFluidForceArgs;
+    const NAME: &'static str = "two_fluid_jump";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &TwoFluidForceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let (o, r) = crate::twofluid::mixture_jump(
+                f,
+                &a.m.topo(),
+                a.m.weight.get(),
+                &a.m.cell_centroid.v(),
+                &a.m.face_centroid.v(),
+                &a.m.shift.v(),
+                &a.body.v(),
+                a.rho.get(),
+            );
+            *a.offset.out().add(f) = o;
+            *a.rho_f.out().add(f) = r;
+        }
+    }
+}
+
+/// The face-based pressure force of cell `c`
+/// ([`crate::twofluid::face_force`]).
+pub struct TwoFluidForce;
+impl Entry for TwoFluidForce {
+    type Args = TwoFluidForceArgs;
+    const NAME: &'static str = "two_fluid_force";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidForceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let bc = Boundary {
+                a: a.bc_a.get(),
+                b: a.bc_b.get(),
+                jump: &[],
+            };
+            let v = crate::twofluid::face_force(
+                c,
+                &a.m.topo(),
+                &a.w.v(),
+                a.phi.get(),
+                &bc,
+                a.offset.get(),
+                a.rho_f.get(),
+                a.rho.get(),
+                &a.body.v(),
+            );
+            *a.out.x.out().add(c) = v[0];
+            *a.out.y.out().add(c) = v[1];
+            *a.out.z.out().add(c) = v[2];
+        }
+    }
+}
+
+/// Arguments of [`TwoFluidWeight`].
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TwoFluidWeightArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// The number of dispersed phases (1 to `MAX_DISP`).
+    pub nd: u32,
+    /// Gravity.
+    pub g: [f64; 3],
+    /// The residual fraction of the rows.
+    pub alpha_min: f64,
+    /// ρ_k of the dispersed phases.
+    pub rho_d: [f64; crate::twofluid::MAX_DISP],
+    /// ρ_l.
+    pub rho_l: f64,
+    /// α_k per cell of the dispersed phases.
+    pub alpha: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// α_l per cell.
+    pub alpha_l: Raw<f64>,
+    /// D_k per cell of the dispersed phases.
+    pub d: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// D_l per cell.
+    pub d_l: Raw<f64>,
+    /// K_k V per cell.
+    pub kv: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// The velocities of the dispersed phases at the start of the step.
+    pub u: [Raw3; crate::twofluid::MAX_DISP],
+    /// The velocity of the liquid at the start of the step.
+    pub ul: Raw3,
+    /// The weight of the mixture per cell (output).
+    pub body: Raw3,
+    /// The density of the mixture per cell (output).
+    pub rho: Raw<f64>,
+}
+
+/// The weight and the density of the mixture of cell `c`
+/// ([`crate::twofluid::mixture_weight`]).
+pub struct TwoFluidWeight;
+impl Entry for TwoFluidWeight {
+    type Args = TwoFluidWeightArgs;
+    const NAME: &'static str = "two_fluid_weight";
+    #[inline(always)]
+    #[allow(clippy::needless_range_loop)]
+    unsafe fn run(c: usize, a: &TwoFluidWeightArgs) {
+        use crate::twofluid::{MAX_DISP, PhaseWeight, mixture_weight};
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let nd = (a.nd as usize).min(MAX_DISP);
+            let v = a.m.volume.read(c);
+            let ul = a.ul.v().at(c);
+            let mut ph = [PhaseWeight {
+                alpha: a.alpha_l.read(c).max(a.alpha_min),
+                d: a.d_l.read(c),
+                rho: a.rho_l,
+                drag: [0.0; 3],
+            }; MAX_DISP + 1];
+            for k in 0..nd {
+                let (q, u) = (a.kv[k].read(c) / v, a.u[k].v().at(c));
+                ph[k] = PhaseWeight {
+                    alpha: a.alpha[k].read(c).max(a.alpha_min),
+                    d: a.d[k].read(c),
+                    rho: a.rho_d[k],
+                    drag: [q * (ul[0] - u[0]), q * (ul[1] - u[1]), q * (ul[2] - u[2])],
+                };
+            }
+            let (b, r) = mixture_weight(&ph[..nd + 1], a.g);
+            *a.body.x.out().add(c) = b[0];
+            *a.body.y.out().add(c) = b[1];
+            *a.body.z.out().add(c) = b[2];
+            *a.rho.out().add(c) = r;
+        }
+    }
+}
+
+/// The viscosity of a phase per face with the fraction that carries its
+/// stress ([`crate::twofluid::stress_share`]): `out` = μ_f times the share,
+/// from α_k per cell (`x`); `out` is updated in place, boundary faces stay
+/// as they are.
+pub struct TwoFluidStress;
+impl Entry for TwoFluidStress {
+    type Args = UnaryArgs;
+    const NAME: &'static str = "two_fluid_stress";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &UnaryArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let t = a.m.topo();
+            if f < t.n_interior {
+                let (p, n) = (a.m.owner.read(f) as usize, a.m.neighbour.read(f) as usize);
+                let (ap, an) = (a.x.read(p), a.x.read(n));
+                let s = crate::twofluid::stress_share(a.m.weight.read(f), ap, an);
+                *a.out.out().add(f) *= s;
+            }
+        }
+    }
+}
+
+/// Arguments of [`TwoFluidFlux`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct TwoFluidFluxArgs {
+    /// The Rhie–Chow flux of the phase (`out`: the face mass flux).
+    pub flux: MassFluxArgs,
+    /// α_k per cell.
+    pub alpha: Raw<f64>,
+    /// ρ_mix per cell.
+    pub rho: Raw<f64>,
+    /// ρ_mix per face.
+    pub rho_f: Raw<f64>,
+    /// D^C per cell (empty: `cf` is not written).
+    pub dc: Raw<f64>,
+    /// The pressure coefficient per face (output).
+    pub cf: Raw<f64>,
+}
+
+/// The mass flux and the pressure coefficient of a phase at face `f` with
+/// the face-based pressure force ([`crate::twofluid::phase_flux`]).
+pub struct TwoFluidFlux;
+impl Entry for TwoFluidFlux {
+    type Args = TwoFluidFluxArgs;
+    const NAME: &'static str = "two_fluid_flux";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &TwoFluidFluxArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let inp = crate::twofluid::PhaseFluxInputs {
+                flux: a.flux.inputs(),
+                alpha: a.alpha.get(),
+                rho: a.rho.get(),
+                rho_f: a.rho_f.get(),
+                dc: a.dc.get(),
+                closed: a.flux.m.closed.get(),
+            };
+            let (m, cf) = crate::twofluid::phase_flux(f, &inp);
+            *a.flux.out.out().add(f) = m;
+            if !inp.dc.is_empty() {
+                *a.cf.out().add(f) = cf;
+            }
         }
     }
 }
@@ -6035,7 +6280,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 127] = [
+pub const NAMES: [&str; 132] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -6117,6 +6362,11 @@ pub const NAMES: [&str; 127] = [
     VofReconstruct::NAME,
     TwoFluidCells::NAME,
     TwoFluidFaces::NAME,
+    TwoFluidJump::NAME,
+    TwoFluidWeight::NAME,
+    TwoFluidStress::NAME,
+    TwoFluidForce::NAME,
+    TwoFluidFlux::NAME,
     TwoFluidEliminate::NAME,
     TwoFluidBlend::NAME,
     TwoFluidTransport::NAME,
@@ -6212,6 +6462,9 @@ mod tests {
             size_of::<QcrArgs>(),
             size_of::<QuadGradArgs>(),
             size_of::<TwoFluidArgs>(),
+            size_of::<TwoFluidWeightArgs>(),
+            size_of::<TwoFluidForceArgs>(),
+            size_of::<TwoFluidFluxArgs>(),
             size_of::<TwoFluidElimArgs>(),
             size_of::<TwoFluidBlendArgs>(),
             size_of::<TwoFluidTransportArgs>(),
@@ -6645,7 +6898,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 127);
+        assert_eq!(NAMES.len(), 132);
         // Σ|x − y| and Σ|x| per block (D498 stage D)
         let (mut num, mut den) = ([0.0; 1], [0.0; 1]);
         let a = ChangeArgs {

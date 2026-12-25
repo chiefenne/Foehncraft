@@ -135,6 +135,8 @@ FLOW = {
         # oil and water separating with the blending of the continuous phase (MP5e)
         "vof_static_drop", "vof_stefan", "two_fluid_column", "two_fluid_column_three_phase",
         "two_fluid_oil_water_settling",
+        # layers at rest and a sloshing surface with the face-based pressure force (D555)
+        "two_fluid_oil_water_layers", "two_fluid_sloshing_layers",
         # the temperature of every phase, densities of p and T, flashing (MP5c)
         "two_fluid_heat_relaxation", "two_fluid_flashing_box", "two_fluid_expanding_column",
         # cavitation: Rayleigh-Plesset growth and the bubble number density (step 36, CV1);
@@ -235,6 +237,7 @@ FLOW = {
         "vof_drop_rebound", "vof_cylinder_impact", "vof_dye",
         # large-eddy simulation of two fluids (step 38, LM3)
         "les_vof_rayleigh_taylor", "les_vof_dam_break_obstacle", "les_vof_plunging_jet",
+        "les_vof_decaying_turbulence",
         # the liquid as particles (step 40, S5)
         "sph_sloshing", "sph_drop_into_pool",
         # melting and solidification (step 41)
@@ -441,6 +444,7 @@ ARGS = {
     F + "vof_dye.toml": ["--set", "time.steps=100"],
     # LES of two fluids (step 38, LM3): 5 s, 3 s and 0.9 s in the gallery, the first steps here
     F + "les_vof_rayleigh_taylor.toml": ["--set", "time.steps=40"],
+    F + "les_vof_decaying_turbulence.toml": ["--set", "time.steps=40"],
     F + "les_vof_dam_break_obstacle.toml": ["--set", "time.end_time=0.03"],
     F + "les_vof_plunging_jet.toml": ["--set", "time.end_time=0.004"],
     # bubbly pipes (MP3): 4 s of flow in the gallery, the first 0.4 s here

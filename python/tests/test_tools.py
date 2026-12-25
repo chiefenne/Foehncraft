@@ -46,7 +46,7 @@ def test_every_tool_through_call(tmp_path):
         "flow.run",
         case=flow / "les_vof_rayleigh_taylor.toml",
         out=mixing_out,
-        set=["mesh.generate.cells=[8,8,16]", "time.steps=2"],
+        set=["mesh.generate.cells=[8,8,16]", "time.steps=2", "output.fields_every=1"],
     )
     assert r["status"] == "finished", r["diagnostics"]
     compare_case = tmp_path / "compare.toml"
@@ -94,6 +94,18 @@ def test_every_tool_through_call(tmp_path):
         'solver = "exact"\n'
         'layers = [{ thickness = 0.5, state = "hot", parts = 4 }]\n'
     )
+    enclosure_case = tmp_path / "enclosure.toml"
+    enclosure_case.write_text(
+        "[enclosure]\n"
+        "size = [1.0, 0.5, 0.1]\n"
+        "cells = [8, 4, 1]\n"
+        'temperature = "1000 + 200*x"\n'
+        "x_h2o = 0.2\nx_co2 = 0.1\n"
+        "wall = { temperature = 300.0 }\n"
+        "bundles = 20000\ndirections = 8\n"
+        '[[enclosure.model]]\nname = "WSGG"\nwsgg = "bordbar2014"\n'
+        '[[enclosure.probe]]\nname = "top"\npoint = [0.5, 0.5, 0.05]\nside = "ymax"\n'
+    )
     inputs = {
         "system.info": {},
         "system.backends": {},
@@ -138,6 +150,12 @@ def test_every_tool_through_call(tmp_path):
         "post.apriori": {
             "source": mixing_out / "fields.vtkhdf",
             "widths": [2],
+            "periodic": ["x", "y"],
+        },
+        "post.aposteriori": {
+            "reference": mixing_out,
+            "runs": [{"name": "itself", "directory": mixing_out}],
+            "density": [3.0, 1.0],
             "periodic": ["x", "y"],
         },
         "post.datums": {"case": spray, "out": spray_out, "datums": ["x06", "outlet"]},
@@ -231,6 +249,8 @@ def test_every_tool_through_call(tmp_path):
         "chemistry.table": {"case": table_case, "output": tmp_path / "table.json"},
         # the line-by-line reference of gas radiation (RA3), a tiny slab
         "radiation.lbl": {"case": lbl_case, "out": tmp_path / "lbl"},
+        # a benchmark enclosure of the non-grey gas models (RA4), coarse
+        "radiation.enclosure": {"case": enclosure_case, "out": tmp_path / "enclosure"},
         # the Mie table of fog droplets (fog track C9), a few radii only
         "radiation.mie": {
             "output": tmp_path / "mie.json",
@@ -288,6 +308,8 @@ def test_every_tool_through_call(tmp_path):
     assert (tmp_path / "bundle" / "motion.json").exists()
     assert results["chemistry.reactor"]["failures"] == []
     assert 2690.0 < results["chemistry.equilibrium"]["state"]["temperature"] < 2705.0
+    top = results["radiation.enclosure"]["models"][0]["probes"][0]
+    assert abs(top["value"] - top["monte_carlo"]) < 6.0 * top["error"]
     assert results["radiation.lbl"]["slab"]["exact_wall_net"][0] > 0.0
     assert results["fuel.surrogate"]["largest_element_difference"] < 1e-12
     assert (tmp_path / "bed.toml").exists()

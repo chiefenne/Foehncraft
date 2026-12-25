@@ -24,6 +24,7 @@ keys on the [key page](../cases/flow-keys.md#les-numerics)).
 | 479o | [The subgrid model finds its own coefficient](#les-dynamic) | item 7 (P17) | `[les.dynamic]` (`averaging` lagrangian, volume, planes, local; `homogeneous`, `filter_ratio`, `max_coefficient`, `lagrangian_theta`), `[les] model = "smagorinsky"`, field `sgs_dynamic_coefficient`, restart datasets `les_dynamic_lm`, `les_dynamic_mm`, kernels `sgs_dyn_*`; `tools/check/les_dynamic.py` |
 | 479p | [The grey area of DDES behind a backward-facing step](#les-grey-area) | LES3 (D482), item 7 | `[turbulence.hybrid] length` max-extent against sla on a separated shear layer, inlet `profile = "table"` with `u_n`, `k`, `omega` from a 2D RANS precursor, `[output.statistics] homogeneous = ["z"]`; `tools/check/les_grey_area.py` |
 | 507 | [Two fluids that mix, a dam that breaks onto a box, a jet that plunges into a pool](#les-vof) | LM3 of [step 38](../requirements/step38-les-multiphase.md) (D490, D491, D493, D496) | `[les]` with `[vof]`, `[les.interface]` (`volume_fraction_flux`, `surface_tension`, `damping`, `central_blending`), `model = "k-equation"`, `[[vof.gauge]]`, `[vof.inflow]` as an expression, `foehn call post.apriori`, LIM012; `tools/check/les_vof.py` |
+| 522 | [Which closure for two fluids, on meshes two to six times too coarse](#les-vof-closures) | LM5 of [step 38](../requirements/step38-les-multiphase.md) (D490) | `foehn call post.aposteriori`, `les_vof_decaying_turbulence.toml`; `tools/check/les_vof_closures.py` |
 
 ---
 
@@ -1293,8 +1294,144 @@ against the experiment. Keys on the
 [507](../recipes/les.md#les-vof), plan
 [step 38](../requirements/step38-les-multiphase.md).
 
+**On a GPU** (NVIDIA Quadro RTX 4000, 25 December 2026): ten steps of the dam
+break on 95 775 cells give the same fields as on the CPU, to 1.6·10⁻¹⁰ of their
+range. A cell and step takes 1 473 ns instead of 7 599 ns on the CPU of that
+machine, 5.2 times as fast; copies between the two take 0.4 % of the run. The
+row is `python3 tools/check/gpu_sweep.py --no-sizes --only "VOF: LES"`.
+
 * **One mesh ratio.** The coarse runs have half the resolution of the fine
-  one; how the closures do at larger ratios is stage LM5.
+  one; larger ratios are in [entry 522](#les-vof-closures).
 * **Not with** the dynamic procedure or a wall model (LES001); the flux of the
   volume fraction not with the energy equation. The run names what it leaves
   out (LIM012).
+
+<a id="les-vof-closures"></a>
+## 522. Which closure for two fluids, on meshes two to six times too coarse
+
+[Entry 507](#les-vof) tested the closures of a large-eddy simulation of two
+fluids on filtered fields, and in runs with half the resolution. Here every
+closure runs on meshes with cells 2, 3, 4 and 6 times as large as those of a
+fine run, in two flows: 84 runs in all. `foehn call post.aposteriori` filters
+the fine run to each coarse mesh and compares energy, spectra, interface,
+layer and drops at every common time.
+
+**Turbulence that decays around two flat interfaces**
+(`les_vof_decaying_turbulence.toml`), after Trontin et al. (2010) and
+Saeedipour & Schneiderbauer (2021): a layer of one fluid in another of the same
+density and viscosity, so that nothing but the surface tension tells them
+apart. The fine run has 72³ cells and no model; its numerical scheme takes
+0.1 % of the energy, so it resolves the flow.
+
+<img src="../figures/gallery/les_vof_times_turbulence.png" alt="Speed in a vertical plane of the fine run with the two interfaces as black lines. At 0.1 s large red and green patches up to 3 m/s and two smooth waves; at 0.3 s the interfaces are folded and the patches stretched; at 0.5 s many small folds and closed loops, mostly below 2 m/s; at 1.2 s nearly everything is slow and blue, with a few round drops." width="1380" height="380">
+
+<img src="../figures/gallery/les_vof_meshes_turbulence.png" alt="Speed at 0.5 s in the same plane, four columns: the fine run filtered, no model, σ model, k equation. At mesh ratio 2, above, all three runs show the folds of the fine run at nearly the same places, the one without a model with more red. At mesh ratio 4, below, the run without a model is red over a third of the plane, the other two have the colours of the fine run and a smoother interface with fewer closed loops." width="1380" height="700">
+
+Mean of 0.4 to 0.8 s, run over the filtered fine run:
+
+| Resolved kinetic energy at mesh ratio | 2 | 3 | 4 | 6 |
+|---|---:|---:|---:|---:|
+| No model | 1.28 | 1.56 | 1.92 | 2.87 |
+| σ model | 1.14 | 1.24 | 1.27 | 1.38 |
+| k equation | 1.11 | 1.17 | 1.18 | 1.21 |
+| k equation, flux by scale similarity | 1.11 | 1.17 | 1.19 | 1.22 |
+| k equation, bimodal flux | 1.12 | 1.18 | 1.19 | 1.22 |
+| k equation, surface tension | 1.09 | 1.16 | 1.18 | 1.21 |
+| k equation, surface tension × 4 | – | 1.15 | 1.17 | 1.21 |
+| k equation, ν_sgs damped at the interface | – | 1.29 | 1.39 | 1.62 |
+| k equation, half upwind at the interface | – | 1.11 | 1.09 | 1.01 |
+| Flux by scale similarity without a subgrid model | – | 1.56 | 1.93 | 2.88 |
+
+- **The subgrid viscosity does the work, and the more the coarser the mesh.**
+  The k equation holds the energy at every ratio, and its own subgrid energy
+  is right where it matters: 1.1 and 0.9 times the exact one at ratios 4 and
+  6 (1.8 at ratio 2, where little is left to model).
+- **Half upwind at the interface looks best and is not.** It takes the energy
+  out of the small scales, down to 0.4 to 0.5 of what they should have; the
+  k equation alone has 0.7 to 1.5.
+- **Damping ν_sgs at the interface is wrong here.** With equal densities the
+  interface is no wall for the eddies.
+- **What is missing is below the mesh.** Up to 0.8 s the fine run spends 0.29 J
+  of its 1.5 J on stretching the interface against the surface tension. The
+  runs with the k equation see 0.22, 0.15, 0.10 and 0.06 J of it at ratios 2,
+  3, 4 and 6, so energy stays in the flow that should have gone into folds and
+  drops. The model of the subgrid surface tension gives back a tenth of the
+  difference even with four times its coefficient.
+- **Drops.** Their mean size (d₃₂) comes out within 10 % at every ratio with
+  the k equation, their number does not: right at ratio 2, half at ratio 3,
+  40 % at ratio 4, a quarter at ratio 6.
+- **The flux of the volume fraction** carries the layer across the folds. In
+  the first 0.3 s the layer is 5 to 6 % too thin at ratio 6 with the k equation
+  alone, 2 to 4 % with a flux model and within 1.5 % with the bimodal flux at
+  twice its constant. Later it only smears the interface a little more.
+
+**Mixing by gravity** (`les_vof_rayleigh_taylor.toml`, density ratio 3), the
+flow of entry 507 with a fine run of 72 × 72 × 144 cells.
+
+<img src="../figures/gallery/les_vof_meshes_mixing.png" alt="Density in a vertical plane at 2.5 s, four columns: the fine run filtered, no model, k equation, k equation with the bimodal flux; three rows for the mesh ratios 2, 4 and 6. At ratio 2 all runs show the fingers and the round cap of the fine run. At ratio 4 the fingers are plain columns that end a little higher. At ratio 6 the fine run still fills 0.5 to 1.3 m with mixed fluid, the runs show only a wavy surface between 0.8 and 1.2 m." width="1380" height="1212">
+
+| Run over the filtered fine run, at mesh ratio | 2 | 3 | 4 | 6 |
+|---|---:|---:|---:|---:|
+| **Thickness of the mixed layer**, mean of 2 to 3 s | | | | |
+| No model | 0.98 | 0.89 | 0.74 | 0.53 |
+| σ model | 0.97 | 0.87 | 0.72 | 0.51 |
+| k equation | 0.97 | 0.88 | 0.74 | 0.52 |
+| k equation, flux by scale similarity | 0.99 | 0.91 | 0.77 | 0.55 |
+| k equation, bimodal flux | 1.01 | 0.93 | 0.79 | 0.56 |
+| k equation, bimodal flux × 2 | – | 0.98 | 0.84 | 0.60 |
+| **Resolved kinetic energy** at 3 s | | | | |
+| No model | 1.35 | 1.42 | 1.21 | 0.96 |
+| σ model | 1.22 | 1.19 | 0.95 | 0.73 |
+| k equation | 1.19 | 1.18 | 1.00 | 0.86 |
+| k equation, flux by scale similarity | 1.16 | 1.09 | 0.85 | 0.63 |
+| k equation, bimodal flux | 1.15 | 1.07 | 0.83 | 0.68 |
+| k equation, bimodal flux × 2 | – | 1.00 | 0.75 | 0.63 |
+
+- **A coarse mesh starts late.** The shortest of the twelve waves at the start
+  is 0.17 m long: 12 cells of the fine mesh, 6, 4, 3 and 2 of the coarse ones.
+  At 2 s the layer is 7, 20, 35 and 57 % too thin without a model, and a
+  subgrid viscosity makes it a little thinner still. So the energies at ratios
+  4 and 6 are right or wrong for the wrong reason: too little potential energy
+  has been set free, and too little of it dissipated.
+- **Here the flux of the volume fraction pays.** It is the only closure that
+  widens the layer, the bimodal one with twice its constant most.
+- **It also feeds the k equation.** Alone, the equation has 0.7 of the exact
+  subgrid energy at ratio 2, but 0.3, 0.13 and 0.02 at ratios 3, 4 and 6: what
+  feeds the small scales here is gravity, through that flux. With the bimodal
+  flux it is 1.6, 0.95, 0.6 and 0.2.
+- **The surface tension model and the damping** take the k equation back to
+  nearly nothing; those runs are close to the one without a model.
+- **Drops** are out of reach: a tenth to a third of their number at every mesh
+  ratio, with every closure.
+
+**All of it in one chart:**
+
+<img src="../figures/gallery/les_vof_ratios.png" alt="Eight charts over the mesh ratio 2 to 6, run over filtered fine run, six closures each. Mixing: the kinetic energy falls from about 1.1 to 0.5 to 0.65, the thickness of the layer from 1 to 0.5 to 0.56, highest with the bimodal flux, the interface area from 0.95 to 0.72, the number of drops is 0.3 or less. Turbulence: the kinetic energy without a model climbs from 1.3 to 2.9, with the σ model from 1.15 to 1.38, with the k equation from 1.1 to 1.2 whatever interface term is added; the small scales without a model from 2.5 to 12.6, with the k equation from 0.7 to 1.5; the interface area stays at 0.6 to 0.8; the number of drops falls from about 1 to 0.2." width="1500" height="870">
+
+**What to use:** the k equation; with it the bimodal flux where gravity mixes
+the fluids, with `flux_constant = 1.0` when the cells are three times too
+coarse or more; none of the other terms. The defaults (every interface term
+off) stay. A good correlation on filtered fields (entry 507) is not enough: in
+the turbulence the same flux that correlates well changes the energy by 1 %.
+
+* **Two flows are no proof for all.** The density ratios are 1 and 3; for air
+  and water the comparison is still to be made.
+* **The fine run of the mixing** is itself coarse for its drops: their number
+  depends on its mesh.
+* **Only averages count.** After about 0.4 s of the turbulence a coarse run
+  no longer follows the fine one eddy by eddy.
+
+```sh
+python3 tools/check/les_vof_closures.py --study
+S=target/les-vof-closures/study
+python3 -m tools.plot.les_vof ratios output/pictures $S
+python3 -m tools.plot.les_vof times output/pictures $S turbulence 0.1 0.3 0.5 1.2
+python3 -m tools.plot.les_vof meshes output/pictures $S turbulence 0.5 none sigma k
+python3 -m tools.plot.les_vof meshes output/pictures $S mixing 2.5 none k k+bimodal
+```
+
+The study takes about four hours on four cores. Run
+`python3 tools/check/les_vof_closures.py` for a small version of it with one
+line per step. Recipe [522](../recipes/les.md#les-vof-closures), keys on the
+[key page](../cases/flow-keys.md#les-interface), plan
+[step 38](../requirements/step38-les-multiphase.md).

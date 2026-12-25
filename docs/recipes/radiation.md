@@ -19,6 +19,7 @@ Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bu
 | 406r | [Let the gas of a case without solid regions radiate: walls with their emissivity and thermal condition](#radiation-single-fluid) |
 | 406s | [Let WSGG follow the local H₂O and CO₂ of every cell](#radiation-local-wsgg) |
 | 406t | [Let a reacting furnace radiate to its walls](#furnace-radiation) |
+| 525 | [Compare the gas models on an enclosure with prescribed temperature and H₂O/CO₂](#gas-benchmarks) |
 
 ---
 
@@ -63,7 +64,9 @@ foehncraft_radiation::output::write_vtkhdf("radiation.vtkhdf", &mesh, &sol, &[])
   The CPU = GPU check is `python3 -m tools.bench.radiation_cloud` on a
   machine with an NVIDIA GPU, or the notebook
   `tools/notebooks/radiation_colab.ipynb` on a free Colab T4 (Runtime,
-  Change runtime type, T4 GPU, then Run all).
+  Change runtime type, T4 GPU, then Run all). On a T4 all four cases are
+  bitwise equal and 5 to 15 times faster than the 2 CPU threads there
+  (gallery 259).
 
 Check the build against the exact solutions and look at the furnace of
 gallery 259:
@@ -1024,3 +1027,81 @@ python3 tools/check/furnace_radiation.py   # with and without radiation, the led
 ```
 
 [Gallery 406t](../gallery/species.md#furnace-radiation) · [↑ back to top](#thermal-radiation)
+
+<a id="gas-benchmarks"></a>
+## 525. Compare the gas models on an enclosure with prescribed temperature and H₂O/CO₂
+
+**When.** Before a flow run, to see how much the choice of the gas model
+(WSGG set, FSCK, SLW, one grey gas) changes the wall flux and the source at
+your temperatures and mole fractions, or to check a new table against a
+published case.
+
+```toml
+[constants]                          # optional names for the expressions
+hot = 1600.0
+
+[enclosure]
+size = [1.0, 0.5, 0.1]               # m, from the origin
+cells = [60, 30, 1]                  # one cell in z: two-dimensional, endless in z
+temperature = "800 + (hot - 800)*exp(-((x - 0.3)/0.2)^2 - ((y - 0.2)/0.15)^2)"
+x_h2o = 0.12                         # number or expression, also x_co2
+x_co2 = 0.08
+wall = { temperature = 600.0 }       # emissivity = 1 when left out
+sides = { ymin = { temperature = 900.0 } }   # single walls that differ
+bundles = 4000000
+
+[[enclosure.model]]
+name = "WSGG"
+wsgg = "bordbar2014"
+
+[[enclosure.model]]
+name = "FSCK, 4 groups"
+table = "hitemp_fsck_groups.json"    # relative to the case file
+
+[[enclosure.probe]]
+name = "roof"
+point = [0.3, 0.5, 0.05]
+side = "ymax"                        # wall flux; without side the source
+reference = 20000.0                  # optional: the deviation is reported
+
+[[enclosure.line]]
+name = "roof line"
+from = [0.0083, 0.5, 0.05]
+to = [0.9917, 0.5, 0.05]
+points = 60
+side = "ymax"
+```
+
+```
+target/release/foehn call radiation.enclosure --input my_enclosure.json   # { "case": "my_enclosure.toml" }
+```
+
+**What it writes.** `enclosure.json` (every probe: `value`, `monte_carlo`,
+`error`, `deviation`), `cells.csv` and `walls.csv` (the Monte Carlo fields
+of every model) and `lines.csv`.
+
+**Two solutions.** With black walls `value` and the lines come from rays
+with a fixed set of directions (`directions`, 40 polar and 160 azimuthal per
+hemisphere): no noise, the mean over the cell or wall face. `monte_carlo`
+is the solver of the flow. If they differ by more than about four `error`s,
+raise `directions`. With a grey wall only Monte Carlo is left. In thick gas
+the source of Monte Carlo is noisy (emission and absorption nearly cancel);
+trust the rays there.
+
+**Outside the table.** `clamped` counts look-ups held at the edge of the
+table. For a gas richer in H₂O or CO₂ than the table set `dilute = true` on
+the model: the mixture is looked up diluted at the same ratio and κ scaled
+back. That loses the self-broadening, 3 % of the wall flux for 20 % H₂O in
+a table that ends at 15 %. A temperature above the table stays clamped.
+
+**Which model.** From the benchmarks of gallery 525: FSCK or SLW from a
+table that covers the gas (wall flux within about 5 % of narrow-band results),
+with spectral groups where hot gas radiates through cold; WSGG for a quick
+answer in mixtures (7 to 23 % high in the flames); for water vapour or CO₂
+alone the one-gas sets `ehlme2025_h2o` and `ehlme2025_co2`, not the mixture
+sets.
+
+**Check it all** (tests, the eight benchmark enclosures, the pictures; about
+ten minutes): `python3 tools/check/gas_benchmarks.py`.
+
+[Gallery 525](../gallery/radiation.md#gas-benchmarks) · [↑ back to top](#thermal-radiation)
