@@ -254,7 +254,8 @@ pub struct QuantityOut {
 /// One run of the search.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct RunOut {
-    /// `ok`, `not-converged`, `capped`, `failed` or `invalid`.
+    /// `ok`, `not-converged`, `capped`, `failed-checks` (a check of the
+    /// case fails that the case as it is passes), `failed` or `invalid`.
     pub status: String,
     /// Wall time in s (the median of the repeats).
     pub seconds: Option<f64>,
@@ -270,6 +271,9 @@ pub struct RunOut {
     pub worst: Option<String>,
     /// Why it did not run or did not finish.
     pub note: Option<String>,
+    /// The first check of the case that the run fails, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checks: Option<String>,
     /// Its output directory.
     pub dir: Option<PathBuf>,
 }
@@ -375,16 +379,28 @@ pub struct SettingsOutput {
     pub front: Vec<usize>,
     /// The deviation up to which a candidate has the same answer.
     pub threshold: f64,
+    /// The share of the cost that a gain has to exceed: `noise`, or the
+    /// spread of the wall time of the case as it is over its repeats when
+    /// that is larger.
+    pub noise: f64,
     /// The fastest candidate with the same answer, when it beats the
     /// baseline by more than the noise.
     pub recommended: Option<Recommended>,
+    /// When the recommended settings loosen `solver.tolerance`: the
+    /// fastest candidate with the same answer that keeps the stopping
+    /// test of the case, when it beats the baseline by more than the
+    /// noise. The gain without stopping earlier.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub same_stopping: Option<Recommended>,
     /// The effect of every setting changed alone.
     pub effects: Vec<Effect>,
     /// The check on the finer mesh.
     pub transfer: Option<TransferOut>,
     /// `defaults-stay` (nothing beats the case as it is),
     /// `faster-settings` (found, not checked on a finer mesh),
-    /// `confirmed` or `not-confirmed` (by the finer mesh), `stopped`.
+    /// `confirmed`, `weaker-on-finer-mesh` (same answer, but the gain
+    /// falls below `min_gain` there) or `not-confirmed` (by the finer
+    /// mesh), `stopped`.
     pub verdict: String,
     /// The gain reached `min_gain`, on the finer mesh too when it was run.
     pub passed: bool,
@@ -472,6 +488,12 @@ impl Levels {
 }
 
 /// The usual settings of a case, by its algorithm.
+/// A value without the tail of a product in binary: `1e-5`, not
+/// `9.999999999999999e-6`.
+fn round(x: f64) -> f64 {
+    format!("{x:.12e}").parse().unwrap_or(x)
+}
+
 fn preset(resolved: &toml::Value) -> Vec<Parameter> {
     let p = |key: &str, values: Value| Parameter {
         key: key.into(),
@@ -503,7 +525,7 @@ fn preset(resolved: &toml::Value) -> Vec<Parameter> {
     }
     v.push(p(
         "solver.tolerance",
-        serde_json::json!([tol, 10.0 * tol, 100.0 * tol]),
+        serde_json::json!([tol, round(10.0 * tol), round(100.0 * tol)]),
     ));
     if coupled {
         v.push(p(
@@ -650,6 +672,9 @@ fn overrides(levels: &[Levels], design: &[usize]) -> Vec<String> {
 /// round-off has no relative deviation of its own.
 const SMALL: f64 = 0.01;
 
+/// A scale below this is round-off in any unit of practice.
+const NOISE: f64 = 1e-30;
+
 /// A number of the answer.
 #[derive(Debug, Clone)]
 struct Quantity {
@@ -696,14 +721,18 @@ fn quantities(solve: &Value) -> Vec<Quantity> {
             true,
             &b["mean_pressure"],
         );
-        push(
-            format!("boundary.{n}.mass_flow"),
-            "mass flow",
-            false,
-            &b["mass_flow"],
-        );
+        let kind = b["kind"].as_str().unwrap_or("");
+        // nothing flows through a wall or a symmetry plane but round-off
+        if !(kind.contains("wall") || kind.contains("symmetry")) {
+            push(
+                format!("boundary.{n}.mass_flow"),
+                "mass flow",
+                false,
+                &b["mass_flow"],
+            );
+        }
         // the pressure on a symmetry plane is no load of the case
-        if b["kind"].as_str().is_some_and(|k| k.contains("symmetry")) {
+        if kind.contains("symmetry") {
             continue;
         }
         for (i, axis) in ["x", "y", "z"].iter().enumerate() {
@@ -824,7 +853,7 @@ fn answer(reference: &[Quantity], choice: &[MonitorChoice]) -> Result<Vec<Quanti
         };
         if s > 0.0 { s } else { 1.0 }
     };
-    Ok(chosen
+    let answer: Vec<QuantityOut> = chosen
         .into_iter()
         .map(|(q, scale)| QuantityOut {
             name: q.name.clone(),
@@ -832,7 +861,16 @@ fn answer(reference: &[Quantity], choice: &[MonitorChoice]) -> Result<Vec<Quanti
             reference: q.value,
             scale: scale.filter(|s| *s > 0.0).unwrap_or_else(|| scale_of(q)),
         })
-        .collect())
+        // a whole group at round-off (10⁻³⁰ in any unit of practice) has
+        // no deviation to measure
+        .filter(|q| q.scale >= NOISE)
+        .collect();
+    if answer.is_empty() {
+        return Err(input_error(
+            "every quantity of the answer is zero but for round-off: give the case a `[[monitor]]`",
+        ));
+    }
+    Ok(answer)
 }
 
 /// Largest deviation of a run from the answer and the quantity it is in.
@@ -930,6 +968,7 @@ impl Search<'_, '_> {
             deviation: None,
             worst: None,
             note: None,
+            checks: None,
             dir: Some(dir.clone()),
         };
         let input = self.input(set, &dir);
@@ -1005,6 +1044,16 @@ impl Search<'_, '_> {
                     }
                     Status::Finished | Status::FailedChecks => {
                         out.status = "ok".into();
+                        if s.status == Status::FailedChecks {
+                            out.checks = Some(
+                                s.diagnostics
+                                    .iter()
+                                    .find(|d| d.severity == diag::Severity::Error)
+                                    .map_or("a check of the case fails".to_owned(), |d| {
+                                        format!("{}: {}", d.code, d.message)
+                                    }),
+                            );
+                        }
                         if let Some(l) = last {
                             quantities = quantities_of(l);
                         }
@@ -1151,7 +1200,7 @@ fn search(a: &SettingsInput, ctx: &mut Ctx<'_>) -> Result<SettingsOutput> {
     };
     let accept = a.accept.unwrap_or(1e-3);
     let cap = a.cap.unwrap_or(1.5);
-    let noise = a.noise.unwrap_or(if cost == Objective::WallTime {
+    let mut noise = a.noise.unwrap_or(if cost == Objective::WallTime {
         0.05
     } else {
         0.0
@@ -1303,6 +1352,12 @@ fn search(a: &SettingsInput, ctx: &mut Ctx<'_>) -> Result<SettingsOutput> {
     let base_cost = cost_of(cost, &base.out).unwrap_or(0.0);
     let base_deviation = base.out.deviation.unwrap_or(0.0);
     let threshold = accept.max(1.05 * base_deviation);
+    let base_checks = base.out.checks.is_some();
+    if let Some(c) = &base.out.checks {
+        limitations.push(format!(
+            "the case as it is fails a check of its own ({c}): candidates are not judged by the checks of the case"
+        ));
+    }
     if base_deviation > accept {
         limitations.push(format!(
             "the case as it is deviates from the reference by {base_deviation:.2e}, more than `accept` = {accept:.1e}: its own deviation is the bar"
@@ -1374,6 +1429,10 @@ fn search(a: &SettingsInput, ctx: &mut Ctx<'_>) -> Result<SettingsOutput> {
             run_set.extend(limit_set.iter().cloned());
             let mut m = s.run(&format!("c{id:03}"), &run_set);
             judge(&mut m);
+            if m.out.status == "ok" && m.out.checks.is_some() && !base_checks {
+                m.out.status = "failed-checks".into();
+                m.out.note = m.out.checks.clone();
+            }
             *stopped |= m.halt;
             if m.out.status != "invalid" {
                 evaluated += 1;
@@ -1491,35 +1550,73 @@ fn search(a: &SettingsInput, ctx: &mut Ctx<'_>) -> Result<SettingsOutput> {
     if repeats > 1 && !stopped {
         let mut again: Vec<usize> = vec![0];
         again.extend(front.iter().copied().filter(|&i| i != 0));
-        for id in again {
-            let mut times: Vec<f64> = cands[id].run.seconds.into_iter().collect();
-            for r in 1..repeats {
-                let m = s.run(&format!("c{id:03}-r{r}"), &cands[id].set.clone());
+        // round by round, so that a machine that drifts over minutes
+        // slows every candidate of a round alike
+        let mut times: Vec<Vec<f64>> = again
+            .iter()
+            .map(|&id| cands[id].run.seconds.into_iter().collect())
+            .collect();
+        s.ctx.line(&format!(
+            "wall times again: {} candidates, {} more round(s) ...",
+            again.len(),
+            repeats - 1
+        ));
+        for r in 1..repeats {
+            for (k, &id) in again.iter().enumerate() {
+                let mut set = cands[id].set.clone();
+                if id != 0 {
+                    set.extend(limit_set.iter().cloned());
+                }
+                let m = s.run(&format!("c{id:03}-r{r}"), &set);
                 stopped |= m.halt;
                 if m.out.status == "ok" {
-                    times.extend(m.out.seconds);
+                    times[k].extend(m.out.seconds);
                 }
             }
-            cands[id].run.seconds = median(times);
+        }
+        // the spread of the baseline over the rounds is the noise of this
+        // machine: a gain has to be larger
+        if cost == Objective::WallTime
+            && times[0].len() > 1
+            && let Some(m) = median(times[0].clone())
+            && m > 0.0
+        {
+            let (lo, hi) = times[0]
+                .iter()
+                .fold((f64::INFINITY, 0.0_f64), |(lo, hi), &t| {
+                    (lo.min(t), hi.max(t))
+                });
+            noise = noise.max((hi - lo) / m);
+        }
+        for (k, &id) in again.iter().enumerate() {
+            cands[id].run.seconds = median(std::mem::take(&mut times[k]));
         }
         front = rank_all(&mut cands, &objectives, threshold);
     }
     let base_cost = cost_of(cost, &cands[0].run).unwrap_or(base_cost);
 
     // the fastest candidate with the same answer
-    let best = cands
-        .iter()
-        .filter(|c| c.run.status == "ok" && c.run.deviation.is_some_and(|d| d <= threshold))
-        .filter_map(|c| cost_of(cost, &c.run).map(|x| (x, c.id)))
-        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let recommended = best
-        .filter(|(x, id)| *id != 0 && *x < (1.0 - noise) * base_cost && base_cost > 0.0)
-        .map(|(x, id)| Recommended {
-            candidate: id,
-            set: cands[id].set.clone(),
-            gain: 1.0 - x / base_cost,
-            deviation: cands[id].run.deviation.unwrap_or(0.0),
-        });
+    let stops_earlier = stops_earlier_set;
+    let fastest = |same_stopping: bool| -> Option<Recommended> {
+        cands
+            .iter()
+            .filter(|c| c.run.status == "ok" && c.run.deviation.is_some_and(|d| d <= threshold))
+            .filter(|c| !(same_stopping && stops_earlier(&c.set)))
+            .filter_map(|c| cost_of(cost, &c.run).map(|x| (x, c.id)))
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .filter(|(x, id)| *id != 0 && *x < (1.0 - noise) * base_cost && base_cost > 0.0)
+            .map(|(x, id)| Recommended {
+                candidate: id,
+                set: cands[id].set.clone(),
+                gain: 1.0 - x / base_cost,
+                deviation: cands[id].run.deviation.unwrap_or(0.0),
+            })
+    };
+    let recommended = fastest(false);
+    let same_stopping = recommended
+        .as_ref()
+        .filter(|r| stops_earlier(&r.set))
+        .and_then(|_| fastest(true));
 
     // the effect of every setting alone
     let effects: Vec<Effect> = cands[1..screened.min(cands.len())]
@@ -1562,6 +1659,27 @@ fn search(a: &SettingsInput, ctx: &mut Ctx<'_>) -> Result<SettingsOutput> {
         let mut b = s.run("t-baseline", &with(&[]));
         let mut c = s.run("t-recommended", &with(&rec.set));
         stopped |= r.halt || b.halt || c.halt;
+        // more rounds for the wall time, the two in turn
+        let (mut tb, mut tc): (Vec<f64>, Vec<f64>) = (
+            b.out.seconds.into_iter().collect(),
+            c.out.seconds.into_iter().collect(),
+        );
+        for round in 1..repeats {
+            if stopped || b.out.status != "ok" || c.out.status != "ok" {
+                break;
+            }
+            let b2 = s.run(&format!("t-baseline-r{round}"), &with(&[]));
+            let c2 = s.run(&format!("t-recommended-r{round}"), &with(&rec.set));
+            stopped |= b2.halt || c2.halt;
+            if b2.out.status == "ok" {
+                tb.extend(b2.out.seconds);
+            }
+            if c2.out.status == "ok" {
+                tc.extend(c2.out.seconds);
+            }
+        }
+        b.out.seconds = median(tb).or(b.out.seconds);
+        c.out.seconds = median(tc).or(c.out.seconds);
         if let Some(fa) = &fine_answer {
             for m in [&mut b, &mut c] {
                 if m.out.status == "ok"
@@ -1578,8 +1696,38 @@ fn search(a: &SettingsInput, ctx: &mut Ctx<'_>) -> Result<SettingsOutput> {
             }
             _ => None,
         };
-        let bar = accept.max(1.05 * b.out.deviation.unwrap_or(0.0));
-        let holds = gain.is_some_and(|g| g > noise) && c.out.deviation.is_some_and(|d| d <= bar);
+        // the case as it is has to hold on the finer mesh before anything
+        // can be confirmed there
+        let fine_deviation = b.out.deviation.unwrap_or(f64::INFINITY);
+        let sound = b.out.status == "ok" && fine_deviation <= threshold;
+        if !sound && !stopped {
+            limitations.push(match (&b.out.deviation, b.out.status.as_str()) {
+                (Some(d), "ok") => format!(
+                    "on the finer mesh the case as it is deviates from its tight reference by {d:.1e} ({}), above the bar of {threshold:.1e}: its own settings do not hold there (time step, corrections or tolerances), so nothing is confirmed on that mesh",
+                    b.out.worst.as_deref().unwrap_or("-")
+                ),
+                _ => format!(
+                    "on the finer mesh the case as it is ends as `{}`: nothing is confirmed on that mesh",
+                    b.out.status
+                ),
+            });
+        }
+        let checks = c.out.checks.is_none() || b.out.checks.is_some();
+        let holds = sound
+            && checks
+            && gain.is_some_and(|g| g > noise)
+            && c.out.deviation.is_some_and(|d| d <= threshold);
+        if holds
+            && let (Some(g), Some(r)) = (gain, &recommended)
+            && g < min_gain
+            && r.gain >= min_gain
+        {
+            limitations.push(format!(
+                "the gain shrinks on the finer mesh: {:.0} % there, {:.0} % on the mesh of the search",
+                100.0 * g,
+                100.0 * r.gain
+            ));
+        }
         transfer = Some(TransferOut {
             set: a.transfer.clone(),
             reference: r.out,
@@ -1597,7 +1745,15 @@ fn search(a: &SettingsInput, ctx: &mut Ctx<'_>) -> Result<SettingsOutput> {
         match (&recommended, &transfer) {
             (None, _) => "defaults-stay",
             (Some(_), None) => "faster-settings",
-            (Some(_), Some(t)) if t.holds => "confirmed",
+            (Some(r), Some(t)) if t.holds => {
+                // a gain that falls below `min_gain` on the finer mesh is
+                // not the gain of the search
+                if r.gain >= min_gain && t.gain.is_some_and(|g| g < min_gain) {
+                    "weaker-on-finer-mesh"
+                } else {
+                    "confirmed"
+                }
+            }
             (Some(_), Some(_)) => "not-confirmed",
         }
     };
@@ -1610,6 +1766,22 @@ fn search(a: &SettingsInput, ctx: &mut Ctx<'_>) -> Result<SettingsOutput> {
             "wall times are those of this machine while the search ran ({} run(s) per candidate); a gain below {:.0} % does not count",
             repeats,
             100.0 * noise
+        ));
+    }
+    if let Some(r) = &recommended
+        && let Some(t) = r.set.iter().find(|x| x.starts_with("solver.tolerance="))
+    {
+        limitations.push(format!(
+            "the recommended settings stop the run earlier (`{t}`): part of the gain is bought with the deviation of {:.1e}; {}",
+            r.deviation,
+            match &same_stopping {
+                Some(k) => format!(
+                    "with the stopping test of the case the gain is {:.0} % (candidate {})",
+                    100.0 * k.gain,
+                    k.candidate
+                ),
+                None => "with the stopping test of the case no candidate beats the case as it is by more than the noise".to_owned(),
+            }
         ));
     }
     if recommended.is_some() && transfer.is_none() && !stopped {
@@ -1659,7 +1831,9 @@ fn search(a: &SettingsInput, ctx: &mut Ctx<'_>) -> Result<SettingsOutput> {
         candidates: cands,
         front,
         threshold,
+        noise,
         recommended,
+        same_stopping,
         effects,
         transfer,
         verdict: verdict.into(),
@@ -1694,6 +1868,10 @@ fn answer_like(answer: &[QuantityOut], reference: &[Quantity]) -> Option<Vec<Qua
         })
         .collect();
     self::answer(reference, &choice).ok()
+}
+
+fn stops_earlier_set(set: &[String]) -> bool {
+    set.iter().any(|x| x.starts_with("solver.tolerance="))
 }
 
 fn cost_label(cost: Objective) -> &'static str {
@@ -1738,6 +1916,23 @@ fn summary_lines(o: &SettingsOutput, cost: Objective) -> Vec<String> {
                 r.deviation
             ));
             v.push(format!("  --set {}", r.set.join(" --set ")));
+            if stops_earlier_set(&r.set) {
+                match &o.same_stopping {
+                    Some(k) => {
+                        v.push(format!(
+                            "with the stopping test of the case: c{:03}, {:.0} % less at deviation {:.1e}",
+                            k.candidate,
+                            100.0 * k.gain,
+                            k.deviation
+                        ));
+                        v.push(format!("  --set {}", k.set.join(" --set ")));
+                    }
+                    None => v.push(
+                        "with the stopping test of the case: nothing beats the case as it is"
+                            .into(),
+                    ),
+                }
+            }
         }
         None => v.push(
             "no candidate with the same answer beats the case as it is: the defaults stay".into(),
@@ -1802,6 +1997,33 @@ fn report(o: &SettingsOutput, cost: Objective) -> String {
                     .collect::<Vec<_>>()
                     .join(" --set ")
             );
+            if stops_earlier_set(&r.set) {
+                match &o.same_stopping {
+                    Some(k) => {
+                        let _ = writeln!(
+                            s,
+                            "These settings stop the run earlier. With the stopping test of the case: candidate {} with {} {} ({:.0} % less), deviation {:.1e}.\n\n```sh\nfoehn flow {} --set {}\n```\n",
+                            k.candidate,
+                            fmt_cost(cost, &o.candidates[k.candidate].run),
+                            cost_label(cost),
+                            100.0 * k.gain,
+                            k.deviation,
+                            o.case,
+                            k.set
+                                .iter()
+                                .map(|x| format!("'{x}'"))
+                                .collect::<Vec<_>>()
+                                .join(" --set ")
+                        );
+                    }
+                    None => {
+                        let _ = writeln!(
+                            s,
+                            "These settings stop the run earlier. With the stopping test of the case, no candidate is cheaper than the case as it is by more than the noise.\n"
+                        );
+                    }
+                }
+            }
         }
         None => {
             let _ = writeln!(
@@ -2116,8 +2338,10 @@ mod tests {
         let solve = |p_in: f64, p_out: f64, fx: f64, fz: f64| {
             serde_json::json!({
                 "boundaries": [
-                    {"name": "in", "mean_pressure": p_in, "mass_flow": -1.0, "force": [fx, 0.0, fz]},
-                    {"name": "out", "mean_pressure": p_out, "mass_flow": 1.0, "force": [0.0, 0.0, 0.0]},
+                    {"name": "in", "kind": "velocity-inlet", "mean_pressure": p_in, "mass_flow": -1.0, "force": [fx, 0.0, fz]},
+                    {"name": "out", "kind": "static-pressure-outlet", "mean_pressure": p_out, "mass_flow": 1.0, "force": [0.0, 0.0, 0.0]},
+                    {"name": "side", "kind": "wall", "mean_pressure": p_out, "mass_flow": 1e-35, "force": [0.0, 0.0, 0.0]},
+                    {"name": "front", "kind": "symmetry", "mean_pressure": p_out, "mass_flow": 0.0, "force": [0.0, 0.0, 50.0]},
                 ],
             })
         };
@@ -2129,6 +2353,13 @@ mod tests {
             .find(|q| q.name == "boundary.in.mean_pressure")
             .unwrap();
         assert!((p.scale - 100.0).abs() < 1e-9);
+        // nothing of a wall's mass flow or a symmetry plane's force
+        assert!(!ans.iter().any(|q| q.name == "boundary.side.mass_flow"));
+        assert!(
+            !ans.iter()
+                .any(|q| q.name.starts_with("boundary.front.force"))
+        );
+        assert!(ans.iter().any(|q| q.name == "boundary.out.mass_flow"));
         // 1 Pa off is 1 % of the drop; the noise force z does not count
         let run = quantities(&solve(100_101.0, 100_000.0, 2.0, 3e-18));
         let (d, worst) = deviation(&ans, &run).unwrap();
