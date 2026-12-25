@@ -2000,6 +2000,12 @@ jet on meshes of 171 400 and 381 500 cells.
   stood 10 to 19 % too far downstream. Nothing fails and the residuals
   look normal; look at `nu_t` in the still gas. Give every outside
   boundary its values (`examples/cases/flow/underexpanded_round_jet.toml`).
+- **A scalar that enters with the value of the cell has no level**
+  (stage AS10a). Where fluid enters through an outlet without a value for
+  its scalars, nothing outside fixes them, and a steady solve can grow
+  until the numbers overflow. Such a run once passed as converged,
+  because a finite residual over an infinite scale is zero. Give the
+  value at the outlet (`[boundary.<name>.scalar.<scalar>]`).
 - **Friction heat on a symmetry or wedge plane** (stage AS9). The energy
   source took τ·u from every boundary face, also from planes without
   shear: their face velocity lags the pressure correction by an

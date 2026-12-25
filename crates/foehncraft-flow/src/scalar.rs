@@ -3025,7 +3025,13 @@ impl Scalars {
                     (it, r0, scale)
                 };
                 if sweep == 0 {
-                    res = r0 / scale;
+                    // a field that grew out of range has an infinite scale,
+                    // which would read as a residual of zero
+                    res = if scale.is_finite() {
+                        r0 / scale
+                    } else {
+                        f64::NAN
+                    };
                     if time.is_some() {
                         first = dev.sum_sq(w_order)?.round() as usize;
                     }
