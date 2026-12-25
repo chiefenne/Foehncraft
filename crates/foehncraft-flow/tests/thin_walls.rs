@@ -160,7 +160,18 @@ fn a_thin_wall_parts_two_streams_of_one_fluid() {
     let r = run_case(&t, "one_fluid");
     let x = exchanger(&r);
     near(x.hot.heat, x.cold.heat, 1e-4, "hot against cold");
-    assert!(x.effectiveness > 0.5 && x.effectiveness < 1.0);
+    // C_r = 0.408 (the capacity rates of the two inlets) and NTU = 9.8
+    // (Nu = 5.385 on both sides): ε = 0.998; the duty holds 0.2 % that the
+    // fixed inlet temperature conducts into the slow stream
+    let (cr, ntu) = (x.capacity_ratio, 9.8f64);
+    near(cr, 0.408, 2e-3, "C_r");
+    let e = (-ntu * (1.0 - cr)).exp();
+    near(
+        x.effectiveness,
+        (1.0 - e) / (1.0 - cr * e),
+        3e-3,
+        "ε against ε–NTU",
+    );
 }
 
 /// The exchanger columns of the log and the report do not change the run.
