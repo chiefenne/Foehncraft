@@ -160,7 +160,7 @@ pub struct MeshMotionSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
     /// With `body`: how the nodes between the body and the fixed
-    /// boundaries follow it (`harmonic`, default; `distance`; `idw`).
+    /// boundaries follow it (`harmonic`, default; `distance`; `idw`; `column`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub morphing: Option<crate::valve::Morphing>,
     /// With `body`: nodes closer than this to the body's faces (and closer
@@ -1485,6 +1485,28 @@ impl Deforming {
         }
         self.time = t;
         Ok(None)
+    }
+
+    /// Puts the mesh at the nodes `points` of the time `t` with the state
+    /// `body` of the body that moves it: the restart of the explicit path,
+    /// which needs no earlier level.
+    pub(crate) fn put(&mut self, t: f64, points: Vec<[f64; 3]>, body: Option<&[u8]>) -> Result<()> {
+        anyhow::ensure!(
+            points.len() == self.mesh.points.len(),
+            "the restart file holds {} nodes, the mesh has {}",
+            points.len(),
+            self.mesh.points.len()
+        );
+        if let (Source::Body(b), Some(bytes)) = (&mut self.source, body) {
+            b.restore(bytes)?;
+        }
+        self.place(t, false)?;
+        self.mesh.points = points;
+        self.geo = Geometry::compute(&self.mesh);
+        self.vol_prev.clear();
+        self.swept_prev.clear();
+        self.time = t;
+        self.check_volumes(t)
     }
 
     /// The body that moves the mesh (relief valve stage RV2), if any.

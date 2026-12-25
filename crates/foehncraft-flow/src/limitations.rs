@@ -258,7 +258,9 @@ pub fn features_in_use(case: &FlowCase) -> Vec<&'static str> {
             f.push("energy.turbulent");
         }
     }
-    if crate::compressible::wanted(case) {
+    if crate::explicit::wanted(case) {
+        f.push("compressible.explicit");
+    } else if crate::compressible::wanted(case) {
         f.push("compressible.all_speed");
         f.push("compressible.total_energy");
         if case.time.is_none() && case.solver.algorithm == Some(Algorithm::Coupled) {
@@ -1020,6 +1022,7 @@ mod tests {
             "compressible.coupled",
             "compressible.boundaries",
             "compressible.hybrid_flux",
+            "compressible.explicit",
             "compressible.moving_mesh",
             "compressible.real_gas",
             "cht.transient",

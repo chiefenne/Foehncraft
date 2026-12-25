@@ -1475,6 +1475,8 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
             rho: now_new,
             old: vec![older.clone(), older],
             parts: d.parts.clone(),
+            // (the sprays give theirs in the next step)
+            gas_fraction: Vec::new(),
         }
     });
 

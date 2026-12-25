@@ -32,6 +32,7 @@ Part of the [Example gallery](../gallery.md): droplets as Lagrangian parcels in 
 | 390a | [Humid air dried by a cold water spray](#spray-condensation) | SP5, A | condensation on cold droplets (B_M < 0), `gas + liquid` first-law summary with the latent heat row, mixture h-form correction with sprays, derived field `humidity` (relative humidity, saturation ratio, dew point, humidity ratio) |
 | 396c | [Wet sugar crystals in a flash dryer](#sugar-flash-dryer) | sugar drying A | `[spray.wet_solid]` (`film`, `cdc`, `rea`): wet solid parcels with a core and a film of water and dissolved sugar, Norrish activity, crystallisation with WLF mobility, Gordon-Taylor glass transition, stickiness, `result.json` `spray.wet_solids` (product and sticky wall hits) |
 | 396d | [Sugar solution in a spray dryer](#sugar-spray-dryer) | sugar drying A | `[spray.wet_solid] film = "solution"`: droplets of solution without a core dry to amorphous particles, `shrinkage_curve` (shell diameter), `capture_sticky` and `capture_speed` (wall deposits, `deposited_kg`) |
+| 527 | [A dense fuel spray: liquid volume, exchange over a sphere, collisions](#spray-dense) | SA4 | `[spray.coupling] spreading_radius` and `liquid_volume = "displaces-gas"` (D316): the gas fills what the liquid leaves, the exchange does not follow the cells; with NTC collisions; ECN Spray A on two meshes |
 
 ---
 
@@ -1247,7 +1248,9 @@ Files: `spray.csv`, `spray/parcels_<step>.vtkhdf`, `fields_<step>.vtkhdf`.
 *The runs of this entry were made before #344 (D348: the KH-ACT children
 have the KH radius). With the new children the case diverges at 2 µs and
 now runs at 0.5 µs; it has not been rerun to 0.6 ms
-([gallery 344](#spray-child-size)).*
+([gallery 344](#spray-child-size)). They also carry an error corrected in
+#527: with the Peng-Robinson surface the gas stayed too hot, which shortens
+the liquid length ([gallery 527](#spray-dense)).*
 
 The KH-ACT breakup of gallery 318 makes every drop a TAB oscillator: its
 distortion y flattens it across the flow (y > 0) or stretches it along
@@ -2174,3 +2177,107 @@ Files: `spray/parcels_<step>.vtkhdf` (`moisture_dry_basis`, `solid_mass`,
 `fields.vtkhdf`, `result.json` (`spray.wet_solids`).
 [Recipe 396d](../recipes/sprays.md#sugar-spray-dryer),
 [case rows](../cases/flow.md#lagrangian-sprays).
+
+---
+
+<a id="spray-dense"></a>
+## 527. A dense fuel spray: liquid volume, exchange over a sphere, collisions
+
+<img src="../figures/gallery/spray_a_dense.png" alt="Four panels of ECN Spray A with the exchange over a sphere of 0.5 mm at 0.1 ms, the 0.5 mm mesh above the axis and the 0.25 mm mesh below it. Top left: the vapour mass fraction, up to 55 percent on the axis over the first 5 mm, 20 to 30 percent in a head at 7 to 8.5 mm that is 2 to 2.5 mm wide; the drops as white dots form a dense cone over the first 2 mm and a thin cap around the head. Bottom left: the gas temperature, about 420 K on the axis, 580 K in the head, 900 K outside; the finer mesh resolves the layer around the jet that the coarse one shows in three steps. Right: the liquid length and the vapour penetration over 0.1 ms; the two sphere curves lie on each other to 0.07 ms and end 5 percent apart at 8.8 and 8.4 mm of liquid, while both own-cell runs run ahead and stop at crosses at 0.04 ms." width="1600" height="700">
+
+<img src="../figures/gallery/spray_a_dense_gas.png" alt="Two panels of the first 8 mm from the nozzle, the 0.5 mm mesh above the axis and the 0.25 mm mesh below it. Left: the gas speed, up to 240 m/s along the axis and again in the head at 7.5 mm. Right: the liquid volume fraction the gas equations took, on a logarithmic scale, about 0.5 percent in the first millimetre, 0.1 percent along the axis and under 0.01 percent in the cloud around the head." width="1600" height="500">
+
+Next to the nozzle of ECN Spray A the liquid fills a good part of a cell,
+and 2.4 g/s of fuel at some 550 m/s meet a few micrograms of gas. Two
+things go wrong in the usual coupling there: the gas does not notice that
+the liquid takes its room, and a parcel hands its momentum, heat and vapour
+to one cell, so a finer mesh gives less gas the same load.
+`spray_a_dense.toml` runs the case with the three dense-spray terms of D316:
+
+- **Exchange over a sphere** (`spreading_radius = 5e-4`, after Torelli et
+  al. 2014): a parcel sees the mean gas within 0.5 mm and gives its
+  exchange to all cells there, by their volume in the sphere. Symmetry
+  planes and slip walls mirror the sphere, so a quarter of the spray acts
+  as the whole.
+- **The liquid takes room** (`liquid_volume = "displaces-gas"`): every gas
+  equation is solved for the gas share 1 − α of the cell. Liquid that
+  enters pushes its volume of gas out.
+- **Collisions** by the no-time-counter method with the Post outcomes on
+  collision cells of 0.5 mm (galleries 335, 363 and 369).
+
+```toml
+[spray.coupling]
+mode = "two-way"
+spreading_radius = 5e-4
+liquid_volume = "displaces-gas"
+```
+
+The gas is an ideal-gas mixture of variable density here (900 K,
+22.8 kg/m³), with KH-ACT breakup, the Corrected Distortion drag, the
+Peng-Robinson surface and 10⁷ parcels per second, in steps of 0.5 µs.
+
+**The sphere decides whether the case runs at all.** With the exchange in
+the parcel's own cell the run diverges on both meshes, after 42 to 45 µs.
+Eight coupling passes instead of three do not help (41 µs), and neither
+does leaving out the liquid volume (45 µs). The drops of one cell then
+carry up to 2.6 (0.5 mm mesh) and 8.7 (0.25 mm mesh) times the momentum the gas of that cell can answer in a
+step (`coupling_max`); over the sphere it is 0.36 and 0.45.
+
+| At 0.1 ms, exchange over the sphere | 0.5 mm mesh | 0.25 mm mesh | Difference |
+|---|---|---|---|
+| Liquid length, PLV 0.2·10⁻³ mm³/mm² | 8.8 mm | 8.4 mm | 5 % |
+| Vapour penetration (0.1 % fuel) | 9.1 mm | 8.7 mm | 4 % |
+| Sauter mean diameter in the flow | 0.83 µm | 0.70 µm | 16 % |
+| Largest liquid volume fraction of a gas cell during the run | 3.8 % | 4.2 % | |
+
+The two meshes have 7 840 and 62 720 cells, a factor of two in every
+direction. The sphere spreads the liquid too: its largest share in a cell
+of the fine mesh is 60 % (the limit) in the own cell and 4 % over the
+sphere, so in this case the room of the liquid matters little. The spray
+tip starts slower over the sphere (2.8 mm at 40 µs against 3.5 to 3.8 mm).
+The liquid length still grows at 0.1 ms; the measured quasi-steady value
+(11.2 mm) belongs to the validation case (SA6).
+
+**Also fixed: the gas stayed too hot.** With `equilibrium =
+"peng-robinson"` the gas booked the enthalpy of its vapour with the latent
+heat of the surface at the gas temperature, which is zero above the critical
+mixing temperature (651 K at 6 MPa). In a box where all of the fuel
+evaporates the gas ended at 847.5 K; now it ends at 828.4 K, as with
+Raoult's law (828.4 K), since the end state does not depend on the
+surface. The runs of [gallery 326](#spray-a-distortion) were made before
+the fix.
+
+**What is checked.**
+
+- The weights of every sphere add up to 1 to 1e-12; the mean of a linear
+  gas is the gas; a tiny sphere is the exchange in the own cell.
+- A quarter domain with two symmetry planes exchanges as the whole domain.
+- 60 kg of drops at the gas temperature in a box of 1 m³ push out exactly
+  their volume of gas (to 1e-6).
+- An evaporating duct with both terms: the pairs of vapour, momentum and
+  heat between gas and parcels cancel to the bit, the gas mass of every
+  step closes to 1e-5 or better.
+- The same bits on 1 and 4 threads.
+
+**What this version does not do.** The parcels feel no pressure-gradient
+force, and the diffusive fluxes of the gas take no share of the liquid. Drops
+packed above `max_liquid_fraction` (0.6) are counted, not pushed apart. Most
+steps end at three passes with a coupling lag above the tolerance of 10⁻³
+(SPR006). The parcel passes run on the CPU also in a GPU run, and they set
+the run time (about 25 s per step on one thread at 0.1 ms): a drop below
+1 µm heats up so fast that every sub-step has to be cut until its
+temperature moves by less than 2 K. `[spray.evaporation]
+max_temperature_change = 10` made a restart at 0.1 ms three times faster
+and changed its liquid length by 10⁻⁵ and its evaporation by 0.6 % after
+four steps; these runs still have the default. One run per mesh, no ensemble; not a
+validation yet.
+
+```bash
+python3 tools/check/spray_dense.py
+```
+
+Files: `spray.csv` (`liquid_share_max`, `liquid_capped_cells`,
+`coupling_max`), `fields.vtkhdf` (`liquid_volume_fraction`).
+[Recipe 527](../recipes/sprays.md#spray-dense),
+[case row](../cases/flow.md#lagrangian-sprays),
+[plan](../requirements/step28-spray-a.md).

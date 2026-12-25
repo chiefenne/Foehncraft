@@ -62,7 +62,7 @@ impl Schedule<'_> {
 }
 
 /// The schedules of fields, monitors and restart files in simulated time.
-fn schedules(case: &FlowCase) -> [Schedule<'_>; 3] {
+pub(crate) fn schedules(case: &FlowCase) -> [Schedule<'_>; 3] {
     let (o, r) = (&case.output, &case.run);
     [
         Schedule {
@@ -5551,6 +5551,7 @@ fn run_one<F: FnMut(&str)>(
         }
     }
     let solve = Solve {
+        explicit: None,
         monitors: user_mons
             .as_ref()
             .map_or_else(Vec::new, |m| m.values(&mon_last)),

@@ -734,6 +734,18 @@ const SPRAY: &[Rule] = &[
         "spray",
     ),
     (
+        "liquid_share_max",
+        "-",
+        "Largest liquid volume fraction in the gas equations",
+        "spray",
+    ),
+    (
+        "liquid_capped_cells",
+        "-",
+        "Cells held at max_liquid_fraction",
+        "spray",
+    ),
+    (
         "parcels_per_cell_max",
         "-",
         "Most parcels in a cell",
