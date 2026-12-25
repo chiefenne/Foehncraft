@@ -1,6 +1,6 @@
 """A jet of n-dodecane above its critical point into hot nitrogen at 6 MPa
 with the Peng-Robinson mixture and with the ideal gas (Spray A, SA5, D317;
-gallery and recipe of the SA5 pull request).
+gallery and recipe 540).
 
 fuel_jet_supercritical.png: the density (left) and the temperature (right)
 of the two steady runs with the same fuel mass flow, mirrored at

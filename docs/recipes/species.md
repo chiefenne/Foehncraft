@@ -24,7 +24,7 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | 406k | [Follow one solid fuel particle as it dries, releases its volatiles and burns its char](#fuel-particle) |
 | 406o | [Hold a fluidized bed at its preset temperature and couple it to the freeboard](#bed-reduced) |
 | 406u | [Use our CO burnout fit, or fit a global mechanism to a detailed one](#fuel-gas-refit) |
-| NNN | [Give a species mixture a real-gas equation of state](#real-gas-mixture) |
+| 540 | [Give a species mixture a real-gas equation of state](#real-gas-mixture) |
 
 ---
 
@@ -1597,7 +1597,7 @@ Edit `CASE` in the script to fit another fuel or matrix. Keep the reverse steps 
 ---
 
 <a id="real-gas-mixture"></a>
-## NNN. Give a species mixture a real-gas equation of state
+## 540. Give a species mixture a real-gas equation of state
 
 **One key.** At several megapascals a heavy vapour is far from an ideal gas:
 n-dodecane at 700 K and 6 MPa is twice as dense as p M/(R T) says. The
@@ -1629,6 +1629,13 @@ equation_of_state = "peng-robinson"    # default "ideal-gas"
   chemistry, fog and volume sources are refused.
 - Viscosity and conductivity stay those of the dilute gas mixture.
 - The scalars cost about three times as much, a whole run about twice.
+- **Start a dense jet as a steady run.** The sudden start in time of a jet
+  16 times denser than the gas in front of it diverges within the outer
+  iterations of a step, with the second-order transport of the species and
+  the energy; smaller steps and relaxation do not cure it. If you need the
+  start, take `[solver.scalar] scheme = "upwind"` and `[solver.energy]
+  scheme = "upwind"` with `outer_iterations = 20`. A spray is not concerned:
+  its vapour enters the gas gradually.
 
 Compare with the ideal gas in one line, and check the feature in one command:
 

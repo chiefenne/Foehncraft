@@ -61,6 +61,7 @@ instead.
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
 - [Heat sinks against measurements (metal and air on one mesh)](#measured-heat-sinks)
 - [Judging the closures of two fluids](#two-fluid-closures)
+- [Supercritical jets and dense sprays](#real-gas-and-dense-sprays)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2923,3 +2924,25 @@ Lessons of the 84 runs of gallery 522.
 - **Half upwind at the interface** gives the best energy at ratio 6 in the
   turbulence and takes half of the small scales away. Look at the spectrum.
 
+<a id="real-gas-and-dense-sprays"></a>
+## Supercritical jets and dense sprays
+
+Lessons of the real-gas mixture of gallery 540.
+
+- **The sudden start of a dense jet needs first-order scalars.** The first
+  setup of the case started a jet of 351 kg/m³ into gas of 22 kg/m³ at rest.
+  The run went to its end, and yet its velocity field was wrong: gas flowed
+  back at 20 m/s ahead of the jet and the Courant number peaked at 9. The
+  sign was in `history.csv`: the residuals of the outer iterations did not
+  fall within a step, and with 20 instead of 5 outer iterations the run
+  diverged. Relaxation, other limiters, smaller steps and a ramp of the
+  inlet did not help; upwind for the species and the energy did. With the
+  ideal gas (ratio 8) the second-order run converges. Always repeat a
+  variable-density start with more outer iterations before you trust it.
+- **Scalars on the exact line do not prove the flow.** In the same wrong
+  run every cell lay on the exact mixing line, because mass and heat mix
+  alike in any velocity field. Look at the velocity too.
+- **The steady jet stays unsettled for a long time and then converges at
+  once.** Its residuals stand near 10⁻³ until the old gas has left the
+  domain (1400 of 1635 iterations). A picture taken before that shows cells
+  far below the mixing line.
