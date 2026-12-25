@@ -24,6 +24,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 483 | [Carry a dye or another scalar with two fluids](#vof-scalars) |
 | 484 | [Stir two fluids: rotating zones and sliding meshes](#vof-rotating-zones) |
 | 502 | [From the hole of an injector to its spray](#injector-nozzle-handover) |
+| 526 | [Keep the layers of two phases still (face-based pressure force)](#two-fluid-face-force) |
 
 ---
 
@@ -928,3 +929,40 @@ The file fills the keys you leave out: `hole_diameter`, `area_contraction`, the 
 **6. What it leaves out.** The link goes one way: the spray does not act back on the nozzle, and the file holds means, so swings of the vapour sheet do not reach the spray. The liquid has one density, that at the exit. A wedge spreads the vapour evenly around the hole, and a slab has no side walls. How the runs compare with the measurements is in [gallery 502](../gallery/multiphase.md#injector-nozzle-handover).
 
 **7. Check it on your machine.** `python3 tools/check/injector_nozzle.py` builds, runs the tests, writes the meshes again, runs the throttle at 70 bar and the spray with the file, and draws the pictures, one line per step (`--quick`: without the nozzle runs; `--long`: every pressure drop, Spray C and Spray A).
+
+<a id="two-fluid-face-force"></a>
+## 526. Keep the layers of two phases still (face-based pressure force)
+
+Use this when a two-fluid run holds a sharp, flat interface: oil settling on water, a steam dome over a pool, a tank that sloshes. With the default force false currents of centimetres per second stay along such an interface, and with air on water they destroy it.
+
+**1. Switch it on.** It needs the bounded transport, and the blending so that each layer is its own continuous phase.
+
+```toml
+[two_fluid]
+transport = "bounded"
+pressure_force = "face"          # default "cell"
+
+[two_fluid.blending]
+liquid_diameter = 1.0e-3         # m: drops of the liquid in the other layer
+```
+
+**2. Start from layers.** `initial` takes a number or an expression of x, y and z, here air above 50 mm:
+
+```toml
+[[two_fluid.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 1.0e-3
+initial = "if(y > 0.05, 1, 0)"
+```
+
+Every cell must get a value from 0 to 1 and all phases together at most 1 (TWF001 names the first cell that does not). Phases that start from an expression start with the liquid's velocity, not with the rise speed of their bubbles.
+
+**3. Choose the drop and bubble sizes with the surface in mind.** They set the drag in the cells of the interface. Small ones (0.1 mm) lock the two phases together there, and a wave swings as on a real surface; with 1 mm the phases slip past each other and the wave dies down much faster.
+
+**4. Mind the time step.** Drops in air fall fast, 1 mm drops at about 4 to 5 m/s. Keep their Courant number below about 1.
+
+**5. Read the results.** The speed of the mixture, α u_gas + (1 − α) u, is the one to look at: the fields of a phase show a velocity also where the phase is absent, that of its last drop.
+
+**6. Check it on your machine.** `python3 tools/check/two_fluid_face_force.py` builds, runs the tests, the settling box with both forces and the sloshing box, draws the pictures and prints one line per step. The results are in [gallery 526](../gallery/multiphase.md#two-fluid-face-force).

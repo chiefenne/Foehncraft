@@ -27,6 +27,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 484 | [Oil and water in a vessel with three stirrers](#vof-oil-water) | L3, D182 | `[vof]` with `[[sliding]]` and `[[mrf]]` |
 | 492 | [Bubbles in a pipe without a false swirl](#two-fluid-closed-faces) | MP3 | `[two_fluid]` with `type = "wedge"` |
 | 502 | [Cavitation in injector nozzles, handed over to the spray](#injector-nozzle-handover) | CV4 | `[[output.nozzle]]`, `nozzle.json`, `nozzle.csv`, `nozzle_file`, `nozzle_name`, `rate_shape`, `examples/meshes/injector_nozzle.py`, `examples/studies/injector_nozzles/compare.py`, `tools.plot.nozzle` |
+| 526 | [Layers at rest stay at rest, and a water surface sloshes at the right period](#two-fluid-face-force) | D555 | `[two_fluid] pressure_force = "face"`, `initial = "<expression>"`, `tools.plot.two_fluid layers`, `sloshing` |
 
 ---
 
@@ -282,7 +283,7 @@ In the pipe the steam core of the start-up packs to 0.90, the water in it become
 What is open, and said plainly:
 
 - **The fractions 0.3 and 0.7 and the drop size are choices.** No measured packed layer or inversion is compared; the steam core of the pipe is not validated, and the settling box is a demonstration of a qualitative behaviour (the layers form, the water drains from the oil), not of a measured settling time.
-- **Spurious currents at a sharp interface.** At the interface of the box the cell velocities of both phases reach 3 cm/s after 10 s and 9 cm/s at 30 s (vortex pairs along it), while the face fluxes keep the layers in place: the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure. The volume of fluid solves this with a face-based force (D293 (5)); the two-fluid model does not yet. It matters for the stratified channel of the plan, which is not run, nor is the B-9 boiling case.
+- **Spurious currents at a sharp interface.** At the interface of the box the cell velocities of both phases reach 3 cm/s after 10 s and 9 cm/s at 30 s (vortex pairs along it), while the face fluxes keep the layers in place: the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure. `pressure_force = "face"` removes them ([526](#two-fluid-face-force)). The stratified channel of the plan is not run, nor is the B-9 boiling case.
 - One velocity field per phase still: a second liquid is a dispersed phase lighter than `[fluid]` (TWF001 refuses a heavier one), and the water drops of a packed layer and the water around bubbles share one velocity. Transient BDF1, one process; the GPU entry of the new kernel is built but was never run on a GPU.
 
 ```sh
@@ -809,4 +810,47 @@ target/release/foehn flow examples/cases/flow/spray_c_handover.toml --out output
 python3 -m tools.plot.nozzle fields docs/figures/gallery/nozzle_throttle_fields.png output/nozzle/throttle80 "Throttle U of Winklhofer et al., 100 bar to 20 bar"
 python3 -m tools.plot.nozzle fields docs/figures/gallery/nozzle_spray_c_fields.png output/nozzle/spray_c "Hole of the size of ECN Spray C, 1500 to 60 bar" -100 1300 160
 python3 -m tools.plot.nozzle spray docs/figures/gallery/nozzle_spray_handover.png output/nozzle/handover output/nozzle/nominal
+```
+
+<a id="two-fluid-face-force"></a>
+## 526. Layers at rest stay at rest, and a water surface sloshes at the right period
+
+<img src="../figures/gallery/two_fluid_layers.png" alt="Oil on water in a closed box 40 mm wide and 100 mm high, 30 s after a mix of half and half. Left, the speed on a logarithmic scale with the force of the faces: violet, below 0.00001 m/s, in the oil above 60 mm, green, a few tenths of a millimetre per second, in the cells of the interface at 50 mm, pale blue in the water below, where one slow pair of vortices is left. Middle, with the force of the cells: dark red, 0.03 to 0.1 m/s, along the interface, orange and yellow vortices through most of the box. Right, the largest speed over time: the red line of the cells jumps from 0.03 to 0.09 m/s at 11 s and stays there, the blue line of the faces falls from 0.003 m/s at 11 s to 0.00075 m/s at 30 s." width="800" height="501">
+
+<img src="../figures/gallery/two_fluid_sloshing.png" alt="Air over water sloshing in a closed box 200 mm wide and 100 mm high. Four maps of the speed at 0.08, 0.16, 0.39 and 0.47 s, blue in the four corners, green to yellow in the middle, with arrows: the air flows one way over the white line of the water surface and the water the other way below it, first the air to the left, then to the right; red patches of up to 0.1 m/s sit in the air right above the surface. Below, the tilt of the surface over time: the blue line of the model follows the dashed cosine of linear theory from 4 mm through zero at 0.16 s, to minus 3.7 mm at 0.31 s, zero at 0.47 s and 3.5 mm at 0.62 s." width="800" height="581">
+
+A layer of oil on water, or of air on water, should lie still. In the two-fluid model it did not. A cell beside the interface takes the gradient of the pressure from its neighbours on both sides, so it averages the slope in the water and the slope in the oil, and that average matches the weight of neither. What is left over drives vortices that never die down: 9 cm/s in the settling box of [375b](#two-fluid-blending). `[two_fluid] pressure_force = "face"` builds the pressure force from the faces instead (D555):
+
+- **The weight comes off at the face.** Each face knows the pressure jump that the mixture of its two half cells makes by its weight. Only what is left of the jump accelerates the fluid, each face divided by its own density. At rest nothing is left in any cell, whatever the density ratio. Lids and floors need no extra term.
+- **Which weight?** Not simply that of the mixture. Drops that fall through air at their final speed hang on the air by their drag, and the air carries their weight; drops that have just begun to fall do not load it yet. The model takes the pressure slope at which the cell's volume flux stays as it is, from the drag solve of the cell. With the plain mixture weight a thousandth of water in the air above a pool sucked the pool up.
+- **A phase that is not there has no say.** A cell without water still carries a velocity for it, that of its last drop. The face takes the velocities weighted by the fractions, and a phase passes no viscous stress into a cell where it ends.
+
+`initial` now also takes an expression of x, y and z, so a run can start from layers.
+
+| Check | Force of the cells | Force of the faces |
+|---|---|---|
+| Air on water at rest, 0.3 s, largest speed of the mixture | 12 m/s, the layers are destroyed | 1.3·10⁻⁵ m/s |
+| Oil on water at rest (850 and 998 kg/m³), 0.3 s | 7.5 cm/s | 1.5·10⁻⁷ m/s |
+| Oil and water after they separated, 30 s (first image) | 9.4 cm/s | 0.75 mm/s and falling |
+| Air over water sloshing (second image), period 0.6258 s in linear theory | stops in the second step | 0.6235 s (−0.4 %); 0.6266 s on half the cells per direction and twice the step, 0.6238 s with half the step |
+| Height of the wave after half a swing and a whole one | – | 0.94 and 0.86 of the start |
+| Uniform bubble column | exact slip | exact slip, within the same 0.2 % |
+| Water, air and steam pipe of 375b, 2.5 s | steam 0.239, air 0.045 at the axis at L/D = 35 | steam 0.240, air 0.045; runs to its end |
+
+The default stays `"cell"`, and cases without the key give the same numbers as before, bit for bit (nine cases compared).
+
+What is open, and said plainly:
+
+- **The theory is that of two layers which do not slip.** The box takes drops and bubbles of 0.1 mm, whose drag locks the phases together in the cells of the surface. With 1 mm the phases slip past each other there and the wave loses more than half its height in half a swing. That is what two velocities with this drag do, not a wrong force; a drag law for a large, sharp surface is not built.
+- **Air whirls above the steps of the surface.** The surface crosses the rows of cells in steps, and the light air shows small eddies above them, at up to about twice the speed of the main flow.
+- **The time step.** The drops must not cross more than about one cell per step. With 1 mm drops, which fall at 5 m/s, the sloshing box broke down at 1 ms and ran at 0.5 ms.
+- It needs `transport = "bounded"` (or `"bounded-upwind"`; TWF001 otherwise). Transient BDF1, one process; the GPU entries are built but were never run on a GPU. No measurement is compared: the stratified channel is still to come.
+
+```sh
+python3 tools/check/two_fluid_face_force.py        # every check above but the pipe, one line per step
+target/release/foehn flow examples/cases/flow/two_fluid_oil_water_layers.toml --out output/two_fluid_layers/settling
+target/release/foehn flow examples/cases/flow/two_fluid_oil_water_layers.toml --out output/two_fluid_layers/settling_cell --set two_fluid.pressure_force=cell
+python3 -m tools.plot.two_fluid layers docs/figures/gallery output/two_fluid_layers/settling output/two_fluid_layers/settling_cell
+target/release/foehn flow examples/cases/flow/two_fluid_sloshing_layers.toml --out output/two_fluid_layers/sloshing
+python3 -m tools.plot.two_fluid sloshing docs/figures/gallery output/two_fluid_layers/sloshing
 ```
