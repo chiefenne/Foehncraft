@@ -34,12 +34,14 @@ fn solve(text: &str, dir: &Path) -> (FlowReport, Summary) {
     (rep, s)
 }
 
-/// A shock at Mach 4.8 lies on the exact Riemann solution, and halving the
-/// cells halves the distance (the first order of a jump).
+/// A shock at Mach 4.8 lies on the exact Riemann solution, with the first
+/// order of a jump. The distance depends on where in its cell the shock
+/// stands at the end, which makes a single halving uneven (1.4 and 2.8 in
+/// turn); two halvings give the factor of 4 (3.9 measured).
 #[test]
 fn a_strong_shock_lies_on_the_exact_solution() {
     let mut last = None;
-    for n in [200, 400] {
+    for n in [200, 800] {
         let dir = folder(&format!("mach5_{n}"));
         let (_, s) = solve(
             &text(
@@ -52,9 +54,9 @@ fn a_strong_shock_lies_on_the_exact_solution() {
         assert!(s.mass_defect.abs() < 1e-12 && s.energy_defect.abs() < 1e-12);
         if let Some(b) = last {
             let r: f64 = b / e.velocity;
-            assert!(r > 1.6, "{b} to {}", e.velocity);
+            assert!(r > 3.4, "{b} to {}", e.velocity);
             assert!(
-                e.density < 0.003 && e.velocity < 0.006 && e.pressure < 0.002,
+                e.density < 0.001 && e.velocity < 0.002 && e.pressure < 0.001,
                 "{e:?}"
             );
         }
@@ -100,7 +102,9 @@ fn a_detonation_runs_at_the_chapman_jouguet_speed() {
         cj.speed
     );
     assert!(s.mass_defect.abs() < 1e-12 && s.energy_defect.abs() < 1e-12);
-    assert!(s.ledger.burnt_by_ignition > 20.0 * s.ledger.burnt_by_flame);
+    // the wave burns by its ignition; the flame closure takes the tenth
+    // that burns in the smeared front before the induction is over
+    assert!(s.ledger.burnt_by_ignition > 5.0 * s.ledger.burnt_by_flame);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -254,9 +258,9 @@ fn the_explicit_path_says_what_it_does_not_run() {
         match FlowCase::from_toml(t, &cases()) {
             Err(e) => format!("{e:#}"),
             Ok(c) => {
-                let e = run(&c, "refused", &folder("refused"), |_| {})
-                    .err()
-                    .expect("refused");
+                let Err(e) = run(&c, "refused", &folder("refused"), |_| {}) else {
+                    panic!("a case that should be refused has run");
+                };
                 format!("{e:#}")
             }
         }

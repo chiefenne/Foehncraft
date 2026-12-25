@@ -711,6 +711,21 @@ validated range, one mesh only, …) in its report and its JSON result.
   deflagration through a spring relief plate in the roof
   ([gallery 421](gallery/moving-solids.md#relief-valve-deflagration)); a
   demonstration, not validated.
+- **Detonations and blast waves on an explicit path (relief valve stage
+  RV6, D560, D561).** `[compressible] method = "explicit"` solves the Euler
+  equations of a mixture by a Godunov scheme (HLLC, HLL at strong shocks,
+  limited linear reconstruction, two-stage Runge–Kutta) beside the
+  all-speed form, on the same case file, with a body that moves the mesh,
+  its seal, probes, bitwise restart and thread counts; about a microsecond
+  per cell and step, mass and energy closed to round-off.
+  `[chemistry.detonation]` ignites shocked hydrogen-air after the induction
+  time of a detailed mechanism (a shipped table) and burns it to
+  equilibrium: a detonation runs within 0.4 % of the exact
+  Chapman–Jouguet speed of its gas on cells of millimetres to centimetres.
+  No friction, heat conduction, turbulence, gravity, GPU or ranks. The
+  container with the relief plate detonates before the plate has opened
+  ([gallery 530](gallery/moving-solids.md#relief-valve-detonation)); a
+  demonstration, not validated.
 - **The relief valve on a block grid (relief valve block-mesh stages BV2
   and BV3).** `[mesh.block]` builds the block grid of KoflCraft's shared
   crate `block-smoother` (a container section with a relief plate on a

@@ -91,11 +91,11 @@ def tube(out, run):
         k = np.argsort(x)
         for ax, name, f in ((axes[0], "pressure", 1e-5), (axes[1], "temperature", 1.0)):
             ax.plot(x[k], field(d, name, path)[k] * f, color=c, lw=1.2, label=f"{t * 1e3:.1f} ms")
-    axes[0].axhline(cj["pressure"] / 1e5, color=RED, lw=1.0, ls="--")
-    axes[1].axhline(cj["temperature"], color=RED, lw=1.0, ls="--", label="Chapman-Jouguet")
+    axes[0].axhline(cj["pressure"] / 1e5, color=RED, lw=1.0, ls="--", label="Chapman-Jouguet")
+    axes[1].axhline(cj["temperature"], color=RED, lw=1.0, ls="--")
     axes[0].set_ylabel("pressure (bar)")
     axes[1].set_ylabel("temperature (K)")
-    axes[1].legend(fontsize=7)
+    axes[0].legend(fontsize=8, ncol=3, loc="upper left")
     for ax in axes[:2]:
         ax.set_xlabel("x (m)")
     x, t = front(run)

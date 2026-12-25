@@ -14,6 +14,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 424 | [Move a relief plate on a block grid: one topology, the smoother during the run, sliding walls](#relief-valve-block-mesh) |
 | 430 | [Run a body that moves the mesh on a GPU, and see where the time goes](#relief-valve-gpu) |
 | 453 | [Read the work of a piston and the internal energy in the first law of a closed gas](#piston-first-law) |
+| 530 | [Run a detonation or a blast wave on the explicit path](#relief-valve-detonation) |
 
 ---
 
@@ -640,8 +641,8 @@ python3 -m tools.plot.relief_valve_deflagration valve docs/figures/gallery outpu
 container pressure, the `fields_<step>.vtkhdf` files the animation.
 
 **Limits.** The flame model constants are tuned values; a 2D flame
-accelerates differently from a 3D one; no detonation or transition to
-detonation (stages RV6 and RV7); the container walls are rigid. The case
+accelerates differently from a 3D one; for a detonation take the explicit
+path of [recipe 530](#relief-valve-detonation); the container walls are rigid. The case
 is a demonstration, not a validated vented deflagration.
 
 **Check the whole feature with one command:**
@@ -838,3 +839,104 @@ keeps the enthalpy table too, with V dp₀/dt inside `heat sources`. In
 volume follow this table.
 
 Gallery: [453](../gallery/moving-solids.md#piston-first-law).
+
+<a id="relief-valve-detonation"></a>
+## 530. Run a detonation or a blast wave on the explicit path
+
+**When to take it.** For waves whose time step is that of the sound
+anyway: blast waves, strong shocks, detonations, fast flames. For slow
+flow, walls with friction and heat, turbulence, steady states or a GPU
+stay with the all-speed form (`density = "compressible"` alone).
+
+**Switch the path on.** One key; the mesh, `[[bodies]]`,
+`[mesh_motion]`, probes and field files stay as they are:
+
+```toml
+[energy]
+density = "compressible"
+
+[compressible]
+method = "explicit"
+courant = 0.5                # acoustic Courant number of the step (default)
+```
+
+The step follows from `courant`; `[time]` gives `end_time`, and `scheme`
+is not read. Walls are smooth and adiabatic, a `static-pressure-outlet` is
+open air at its pressure and the start's temperature and composition. What
+the path does not run with (viscosity models, gravity, radiation, sprays,
+ranks, a GPU, ...) it refuses with CMP001 and the name of the key.
+
+**Try it on a shock with an exact solution** (a second of run time):
+
+```sh
+foehn flow examples/cases/flow/shock_tube_mach5.toml --out output/shock_tube_mach5
+```
+
+**Let hydrogen detonate.** Take the flame-speed closure of
+[recipe 421](#relief-valve-deflagration) and add the ignition of
+shocked gas:
+
+```toml
+[species]
+names = ["H2", "O2", "H2O", "N2"]
+
+[chemistry]
+mechanism = "hydrogen-global-1"
+interaction = "flame-speed"
+
+[chemistry.deflagration]
+laminar_speed = 2.1
+
+[chemistry.detonation]       # ignition delays of konnov-h2, ships with foehn
+excitation_time = 1.0e-6     # s, the time a cell burns in (default)
+```
+
+Start the wave with a hot, compressed pocket in the start fields. It must
+be strong and large enough, or its shock runs ahead without igniting
+anything: 2 cm at 50 bar and 3000 K start a tube; 5 cm at 30 bar and
+2500 K do not; the container needs 30 cm at 100 bar to detonate at once.
+
+```toml
+[initial]
+pressure = "if(sqrt(x^2 + (y - 0.8)^2) < 0.3, 1.0e7, 101325.0)"
+
+[energy]
+initial = "if(sqrt(x^2 + (y - 0.8)^2) < 0.3, 3000.0, 300.0)"
+```
+
+**Read the result.** The report gives the first ignition, the highest
+pressure with its place and time, the defects of mass and energy, and the
+exact Chapman–Jouguet state of the start mixture: in a tube the wave must
+run at that speed. The field `ignition_time` holds when each cell
+ignited, `peak_pressure` the highest pressure it saw, `induction_progress`
+how close the fresh gas is to ignition.
+
+```sh
+foehn flow examples/cases/flow/detonation_tube.toml --out output/detonation_tube
+python3 -m tools.plot.detonation tube docs/figures/gallery output/detonation_tube
+foehn flow examples/cases/flow/hydrogen_container_detonation.toml --out output/hydrogen_container_detonation
+python3 -m tools.plot.detonation container docs/figures/gallery output/hydrogen_container_detonation
+```
+
+**A valve on this path.** Give the gap under the seated plate a height
+that suits the mesh (2 cm in the container): a face of
+`[[mesh_motion.seal]]` is open by the share lift/(lift + gap), so the leak
+is that of the real lift, and no thin cells set the time step. Keep an
+eye on the time step in the log while the plate lifts: when it falls to a
+tenth, the morphing is about to fold a cell beside the plate; lower the
+stop or give those cells more height.
+
+**Another ignition table.** `cargo run --release -p foehncraft-flow
+--example detonation_table` writes the table of the detailed mechanism
+again.
+
+**Limits.** Hydrogen in air only; the cellular structure of a detonation
+is not resolved; a demonstration, not a validated blast load.
+
+**Check the whole feature with one command:**
+
+```sh
+python3 tools/check/relief_valve_detonation.py
+```
+
+Gallery: [530](../gallery/moving-solids.md#relief-valve-detonation).

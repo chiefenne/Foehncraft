@@ -14,6 +14,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 424 | [A relief plate lifts on a block grid of one topology that a variational smoother keeps valid during the run](#relief-valve-block-mesh) | BV2, BV3 (L52, D286) | `[mesh.block]`, `[mesh_motion] grid = "block"`, `smooth_lift`, `slide`, KoflCraft crate `block-smoother`, `tools/check/relief_valve_block_mesh.py` |
 | 430 | [The relief valve runs on a GPU: the flow on the device, the body and the mesh motion on the host](#relief-valve-gpu) | RV2g (L52, D286) | `[run] backend = "cuda"` with `[mesh_motion] body`, `tools/check/motion_gpu.py` |
 | 453 | [The work of a piston in the first law of a closed gas: internal energy, heat to the walls and the open p–V loop](#piston-first-law) | L22, D88, D119 | first-law rows `work on the moving wall`, `pressure, −p₀ V`, `enthalpy` of the low-Mach closed volume, `tools/check/piston_first_law.py` |
+| 530 | [A detonation crosses the container before the relief plate has opened](#relief-valve-detonation) | RV6 (L52, D560, D561) | `[compressible] method = "explicit"`, `courant`, `[chemistry.detonation]`, `tools/check/relief_valve_detonation.py` |
 
 ---
 
@@ -711,7 +712,7 @@ continuity of the last step is −5.7 · 10⁻⁴ of the largest boundary flow
 (its only failed end check, accepted in CI), and the first-law balance
 of the run closes to 2.3 %. Harmonic morphing folds the mesh past about
 22 cm of lift, so the stop is at 15 cm (cell layering is MS1b). No
-detonation and no transition to detonation (RV6, RV7, deferred); rigid
+detonation: that is [530](#relief-valve-detonation); rigid
 container walls; explicit coupling of the plate as in [419](#relief-valve-flow).
 
 Reproduce (the box about 8 minutes, the container about 70 minutes on 4
@@ -970,3 +971,83 @@ python3 -m tools.plot.piston_first_law docs/figures/gallery output/adiabatic out
 ```
 
 Recipe: [453](../recipes/moving-solids.md#piston-first-law). Case files: `examples/cases/flow/motion_piston_adiabatic.toml`, `motion_piston_cooled_walls.toml`.
+
+<a id="relief-valve-detonation"></a>
+## 530. A detonation crosses the container before the relief plate has opened
+
+<img src="../figures/gallery/container_detonation_fields.png" alt="Four panels of a 2D container section 6 m wide and 2.4 m high with a relief plate over a 1 m roof vent and open air above. Pressure at 1.4 ms on a logarithmic scale: a steep, slightly wrinkled front at x = 3 m with 20 bar behind it, still air at 1 bar ahead of it, reflected waves crossing behind it, the plate on its seat. Temperature at 1.4 ms: 2700 to 3100 K behind the front, 300 K ahead. Pressure at 3.4 ms: the wave reflected from the right wall runs back with 25 to 40 bar behind it, the plate has lifted and two round blast waves leave under its edges into the open air. Highest pressure of the run: a net of diamond-shaped lines between 10 and 40 bar over the whole container, the highest at the far wall and in the corners, and a half-round blast footprint of 1 to 4 bar above the roof." width="800" height="560">
+
+Stage RV6 of the hydrogen relief valve plan, the contrast to the slow
+flame of [421](#relief-valve-deflagration): the same 6 m container section
+with the same spring relief plate over its 1 m roof vent, now filled with
+30 vol% hydrogen in air and started by a strong igniter at the left wall
+(a pocket of 30 cm at 100 bar and 3000 K). A detonation runs through the
+container at about 2000 m/s. It
+passes below the plate at 1.5 ms with 24 bar and reaches the far wall at
+2.9 ms, where its reflection stands at 51 bar for a moment. The gas pushes
+the plate with up to 2.4 MN per metre, two hundred times its spring's
+preload of 12 kN, and it still needs its time: 45 mm of lift when the wave
+hits the far wall, the stop at 100 mm at 3.7 ms. Its own inertia, not
+the spring, sets the pace. A relief valve sized for the slow flame does
+nothing for the pressure of a detonation; what leaves the vent afterwards
+is a blast wave into the open air.
+
+<img src="../figures/gallery/container_detonation_history.png" alt="Three panels over 12 ms. Top: the pressure below the plate jumps from 1 to 24 bar at 1.6 ms and falls to 5 bar, the pressure at the far wall jumps to 51 bar at 2.9 ms and falls with a second peak of 34 bar at 3.5 ms; the returning wave passes the plate at 5.2 ms. Middle: the force of the flow on the plate rises from zero to 2.4 MN per metre at 2 ms while the spring force stays a flat line near zero. Bottom: the plate lift leaves zero at 1.5 ms, has 45 mm at 2.9 ms and strikes the 100 mm stop at 3.7 ms, rebounds to 82 mm and returns." width="800" height="800">
+
+<img src="../figures/gallery/container_detonation.gif" alt="Animation of the pressure in the container section on a logarithmic colour scale: a curved front runs from the igniter on the left to the right wall, reflects there, and the reflected wave runs back; the plate rises off the roof while a blast wave spreads from the vent into the open air above." width="640" height="470">
+
+**An explicit path for waves like this one** (`[compressible] method =
+"explicit"`, D560). The all-speed solver steps implicitly over the sound
+and pays for it with outer iterations; a detonation needs the time step of
+the sound anyway. The explicit path solves the Euler equations of the
+mixture by a Godunov scheme (HLLC flux, HLL at strong shocks, limited linear
+reconstruction, two Runge–Kutta stages) on the same case file, with the
+moving plate, its morphing mesh and its seal. It takes about one
+microsecond per cell and step; mass and energy close to round-off
+although the gas burns and the mesh moves.
+
+**Ignition by induction time** (`[chemistry.detonation]`, D561). The
+reaction zone of the wave is 0.2 mm long, the cells are 2 cm. So the gas
+carries an induction progress that grows with the ignition delay of its
+temperature and pressure (a table of the detailed mechanism `konnov-h2`);
+when it is over, the cell burns to the equilibrium of its products, with
+the dissociation of water. The speed of the wave is then a matter of
+the conservation laws alone. In a 2 m tube it runs at 1993 m/s against the
+exact Chapman–Jouguet speed of its gas of 1986 m/s (+0.35 %; 1975 m/s
+with every species of the mechanism):
+
+<img src="../figures/gallery/detonation_tube.png" alt="Three panels of a detonation in a 2 m tube of stoichiometric hydrogen-air. Left: pressure over the length at ten times from 0.1 to 1.0 ms: each curve is a sharp front at 23 to 24 bar followed by a fall through the Chapman-Jouguet pressure of 16 bar to a plateau of 6 bar; the last one has hit the end wall at 47 bar. Middle: the temperature, 298 K ahead of the front, 3100 K at it, falling to a plateau of 2650 K. Right: the time of ignition over the length, a straight line of 1993 m/s on top of the dashed line of the Chapman-Jouguet speed, 1986 m/s." width="800" height="258">
+
+A shock tube with a shock at Mach 4.8, the strength of the one that leads
+the detonation, lies within 0.15 % (density), 0.42 % (velocity) and 0.10 %
+(pressure) of the exact Riemann solution on 400 cells, as the mean over
+the tube.
+
+**Limits of stage RV6.** A demonstration (hero case), not a validated
+blast: 2D, rigid container walls, no friction and no heat loss, a stop
+that holds whatever hits it. The cells do not resolve the cellular
+structure of a detonation: the net of lines in the picture of the highest
+pressure looks like a soot foil, but its size follows the mesh. The
+igniter is a strong one by choice; how a slow flame turns into a
+detonation is stage RV7. The stop is at 10 cm, since the morphing folds
+this mesh past 12 cm.
+
+Reproduce (the tubes in seconds, the container in about 15 minutes on 4
+cores):
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/shock_tube_mach5.toml --out output/shock_tube_mach5
+target/release/foehn flow examples/cases/flow/detonation_tube.toml --out output/detonation_tube
+target/release/foehn flow examples/cases/flow/hydrogen_container_detonation.toml --out output/hydrogen_container_detonation
+python3 -m tools.plot.detonation tube docs/figures/gallery output/detonation_tube
+python3 -m tools.plot.detonation container docs/figures/gallery output/hydrogen_container_detonation
+```
+
+or check the whole feature with one command:
+
+```sh
+python3 tools/check/relief_valve_detonation.py
+```
+
+Recipe: [530](../recipes/moving-solids.md#relief-valve-detonation).

@@ -163,6 +163,9 @@ FLOW = {
         # RV5): the closed box, its first 10 of 120 ms, and the vented
         # container, its first 5 of 250 ms (the gallery has the whole runs)
         "hydrogen_deflagration_closed_box", "hydrogen_container_relief_valve",
+        # the explicit path (relief valve stage RV6): a Mach 4.8 shock and a
+        # detonation in tubes (seconds), the container's first 0.3 of 12 ms (ARGS)
+        "shock_tube_mach5", "detonation_tube", "hydrogen_container_detonation",
         # the relief plate on the block grid (stages BV2, BV3): the blowdown's
         # first 2 of 30 ms (it lifts, the smoother runs) and the hydrogen
         # container's first 5 of 250 ms
@@ -386,6 +389,7 @@ ARGS = {
     # (200 steps) and the container's first 5 of 250 ms (50 steps), each under a minute
     F + "hydrogen_deflagration_closed_box.toml": ["--set", "time.end_time=0.01", "--set", "output.fields_times=[]"],
     F + "hydrogen_container_relief_valve.toml": ["--set", "time.end_time=0.005"],
+    F + "hydrogen_container_detonation.toml": ["--set", "time.end_time=0.0003"],
     # the relief plate on the block grid (BV3): the blowdown's first 2 of 30 ms
     # (100 steps) and the container's first 5 of 250 ms (50 steps)
     F + "relief_valve_block_blowdown.toml": ["--set", "time.end_time=0.002", "--set", "run.restart_times=[]"],

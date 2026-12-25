@@ -46,7 +46,7 @@ pub(super) struct Reaction {
 #[inline(always)]
 fn cell_state(gas: &Gas, u: &Cons, q: &mut Prim, guess: f64) -> Result<(f64, f64), &'static str> {
     let r = u[0];
-    if !(r > 0.0) {
+    if r.is_nan() || r <= 0.0 {
         return Err("the density");
     }
     let ri = 1.0 / r;
@@ -63,7 +63,7 @@ fn cell_state(gas: &Gas, u: &Cons, q: &mut Prim, guess: f64) -> Result<(f64, f64
     q[THETA] = u[THETA] * ri;
     let e = u[4] * ri - 0.5 * (q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
     let (t, cv) = gas.temperature(&y, e, guess);
-    if !(t > 0.0) {
+    if t.is_nan() || t <= 0.0 {
         return Err("the temperature");
     }
     let rg = gas.rgas(&y);

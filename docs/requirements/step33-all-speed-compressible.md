@@ -2439,7 +2439,7 @@ constant-volume reactors (`data/detonation-konnov-h2.txt`, written by
 `excitation_time` (after Ettner, Vollmer & Sattelmayer 2014). T_u is the
 temperature the fresh gas would have at the enthalpy of the cell, so a
 half-burnt flame cell does not ignite by its mean temperature. Complete
-combustion to water made the wave 5.5 % too fast; the cell therefore
+burning to water made the wave 5.5 % too fast; the cell therefore
 burns to the share λ_eq(T, p, X_H2) that has the enthalpy of the full
 equilibrium with its OH, H and O, and burns on as it cools. With that the
 Chapman–Jouguet wave of the four species of the flow (1986 m/s, 16.0 bar at
@@ -2456,7 +2456,7 @@ stoichiometry) lies within 0.7 % of the one of the full equilibrium
 | gas at rest on a moving mesh | stays at rest to round-off |
 | run and restart, one and several threads | the same bits |
 | container with the plate, moving mesh | mass and energy to about 10⁻¹⁵ |
-| cost | about 1 µs per cell and step on 3 to 4 cores |
+| cost | about 1 µs per cell and step on 4 cores alone, 1.8 µs while sharing them |
 
 **Limits.** No viscosity, heat conduction, turbulence model, gravity,
 radiation, liquid, GPU or ranks; at most four species; an ignition table
