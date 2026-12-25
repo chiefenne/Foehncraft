@@ -9,6 +9,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 547 | [Weld lines, trapped air and short shots: a mould filled at a given pressure](#weld-lines-short-shots) | P2 | `[vof.venting] open`, `derived = ["filling"]`: fields `weld_angle`, `air_trap` |
 | 555 | [Packing and holding: a melt that can be compressed](#packing-holding) | P3 | `[vof.phase.pvt]` (Tait law), `derived = ["packing"]`: fields `melt_density`, `volumetric_shrinkage` |
 | 560 | [Crystallisation by cooling rate: a crystalline skin, a core kept warm by its own heat](#crystallisation) | P4 | `[vof.phase.crystallisation]`, scalar `nakamura`, `derived = ["crystallinity"]`, `no_flow_temperature` |
+| 562 | [A whole moulding cycle: steel, coolant, and a mould that warms up to its periodic state](#mould-cycle) | P5 | `[mould]`: walls, steel, coolant, `start_from`, `open_time`, `ejection_temperature`; table `mould.csv` |
 
 ---
 
@@ -544,3 +545,99 @@ Cases: `mould_crystallisation_slit.toml`, `crystallisation_isothermal.toml`,
 check command
 `python3 tools/check/crystallisation.py`;
 [recipe 560](../recipes/plastics.md#crystallisation).
+
+---
+
+<a id="mould-cycle"></a>
+## 562. A whole moulding cycle: steel, coolant, and a mould that warms up to its periodic state
+
+Until here the cavity walls had a temperature that the case gave them. A
+real mould is steel that takes the heat of every shot, holds part of it
+and passes it to a coolant, and it is warmer in the hundredth cycle than
+in the first. `[mould]` puts that steel behind the walls of a cavity: a
+plate per wall face, cut into layers with their heat capacity, and a
+coolant with its heat transfer coefficient behind the plate. A run is one
+cycle; the next starts from the steel that the one before left
+(`start_from`), after a pause with the mould open (`open_time`). The
+table `mould.csv` is the heat account of the cycle, and
+`ejection_temperature` names the time from which the part can be taken
+out.
+
+<img src="../figures/gallery/mould_cycle.png" alt="Above: the part, 40 mm long and 2 mm thick, between two plates of steel 10 mm thick, at the end of the sixth cycle. The part is dark (50 to 90 °C) with a bright spot of 180 °C at the gate on the left; the steel is brightest next to the part (52 °C, and 75 °C beside the gate) and darkest (41 °C) at its far side, where the coolant is. Middle: the temperature of the cavity wall over six cycles of 12 s with pauses of 3 s: a saw-tooth that jumps up when the melt arrives and falls for the rest of the cycle, climbing from 40 °C to a top of 51 °C in the first cycle and 58 °C from the fourth on. Below: bars per cycle of the heat that came in with the melt (43 J), went to the mould (34 J), was left in the part (5 to 6 J), left with the volume given up (2 J) and went to the coolant: 15 J in the first cycle, 29 J in the second, 34 J from the fourth on, as much as the mould gets." width="800" height="771">
+
+**Six cycles.** `mould_cycle_slit.toml` is the crystallising slit of
+[560](#crystallisation) (melt of 230 °C, filled at 80 bar, held at
+400 bar until 10 s, mould opens at 12 s) between 10 mm of steel
+(30 W/(m K), 7800 kg/m³, 460 J/(kg K)) with a coolant of 40 °C and
+5000 W/(m² K) behind it; the mould stands open for 3 s between two
+cycles. Each cycle is a run of two minutes on one thread.
+
+| Cycle | Cavity wall when the shot comes | Hottest | Steel holds at the end | Coolant takes | 95 % of the part below 90 °C from |
+|---|---|---|---|---|---|
+| 1 | 40.0 °C | 51.5 °C | 20.1 J | 14.6 J | 10.9 s |
+| 2 | 46.5 °C | 56.4 °C | 25.4 J | 28.9 J | 11.4 s |
+| 3 | 48.2 °C | 57.7 °C | 26.8 J | 32.6 J | 11.5 s |
+| 4 | 48.6 °C | 58.0 °C | 27.1 J | 33.6 J | 11.6 s |
+| 6 | 48.7 °C | 58.2 °C | 27.2 J | 33.9 J | 11.5 s |
+
+The mould needs four cycles to find its periodic state. From then on the
+coolant takes in a cycle what the part gives the steel (33.9 J), the wall
+swings between 49 and 58 °C, and the part is ready to come out 0.6 s later
+than in the cold mould of the first shot: a first shot says little about
+the cycle time of a running machine.
+
+**The heat account of a cycle** (cycle 6, joules above the coolant
+temperature):
+
+| | J |
+|---|---|
+| came in with the melt (through the gate, with the heat its crystals can set free) | 42.57 |
+| went into the mould | 33.92 |
+| still in the part when the mould opens (mean 75 °C) | 5.73 |
+| left the books with the volume the melt gave up (`shrinkage_heat`) | 2.37 |
+| missing | 0.55 (1.3 %) |
+
+The mould side of the account is exact: what crosses the cavity wall is
+what enters the steel, and steel and coolant keep their books to
+round-off (10⁻¹¹ of the heat of a cycle). The cavity side is not: 1.3 %
+of the heat that comes in is missing, all of it lost while the cavity
+fills (the same case without the compressible melt misses 1.2 %), and
+nothing more afterwards. And the energy equation carries heat by volume
+with the constant `density` of the phase: the melt that the holding
+pressure pushes in to make up the shrinkage brings its heat, and the heat
+of the volume given up leaves the books (5.6 % here). The column
+`shrinkage_heat` says how much; the part cools as if it were lighter by
+that share.
+
+<img src="../figures/gallery/mould_checks.png" alt="Left: the temperature in 10 mm of steel under a steady heat flow, ten dots on a straight line from 59 °C at the cavity wall to 53.4 °C at the far side, the coolant at 50 °C as a dashed line below. Right: the heat of a closed mould over 30 s as three bands: the heat in the part shrinks from 3.6 J to nothing within 20 s, the heat held by the steel grows to 2.2 J at 6 s and shrinks again, the heat taken by the coolant grows to 3 J; the dashed line of the sum is level." width="800" height="319">
+
+**The exact checks.**
+
+| Case | Exact | Run |
+|---|---|---|
+| `mould_wall_steady.toml`: melt 2 mm, steel 10 mm and the coolant film in a row, 230 °C against 50 °C | q = 180 K/(0.01 + 0.000333 + 0.0002) m² K/W = 17 088.6 W/m²; first steel layer at 331.979114 K | 331.979114 K; heat flow into the mould and to the coolant within 10⁻⁹ of the exact one |
+| `mould_cooled_box.toml`: a closed slab of melt between two mould halves | part + mould = 3.6 J at every step; mould = held + coolant | both to 10⁻¹² J over 1500 steps |
+
+**How it works.** The two-fluid solver knows no solid regions, so the
+steel is a wall model: one plate per wall face, heat only along its
+normal. The energy equation sees the wall as a convection condition
+towards the first layer of the plate, 2k/Δ (T₁ − T_wall), implicit in its
+matrix; after the step the flux that this condition took is the given
+flux of the plate, which takes one implicit step of its own. The flux
+goes to the steel and the temperature to the melt, so the heat is kept
+exactly whatever the time step.
+
+**What it does not do yet.** No heat along the steel (a plate per face:
+no spreading towards a cooling channel, no hot corner between two walls),
+and no cooling channels as geometry: one coolant temperature and one
+coefficient for all walls. The gate is a boundary at the melt temperature
+and stays hot (the bright spot in the picture); `ejection_share` leaves it
+out of the ejection rule. The ejection is a time, not a force: ejector
+pins and the stress of the part come with stage R2. No measured mould
+temperature or cycle found to compare with. The plates are advanced on
+the host; not run on a GPU yet, one rank, no restart inside a cycle.
+
+Cases: `mould_cycle_slit.toml`, `mould_wall_steady.toml`,
+`mould_cooled_box.toml`; one check command
+`python3 tools/check/mould_cycle.py`;
+[recipe 562](../recipes/plastics.md#mould-cycle).

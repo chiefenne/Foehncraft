@@ -1042,7 +1042,7 @@ const MOULD: &[Rule] = &[
     (
         "gate_heat",
         "J",
-        "Heat that came through the open boundaries since the start, above the coolant temperature",
+        "Heat that came through the open boundaries since the start, by the flow (above the coolant temperature, with the heat of crystallisation it carries) and by conduction",
         "account",
     ),
     (
@@ -1051,9 +1051,21 @@ const MOULD: &[Rule] = &[
         "Heat the part holds above the coolant temperature, with the heat its crystals can still set free",
         "part",
     ),
+    (
+        "shrinkage_heat",
+        "J",
+        "Heat of the volume the melt gave up as it shrank since the start, which the energy equation does not keep",
+        "account",
+    ),
     ("part_volume", "m³", "Volume of the part", "part"),
     ("part_mean_T", "K", "Mean temperature of the part", "part"),
     ("part_max_T", "K", "Hottest place of the part", "part"),
+    (
+        "part_cold_share",
+        "-",
+        "Volume share of the part below the ejection temperature",
+        "part",
+    ),
 ];
 
 const VOF: &[Rule] = &[

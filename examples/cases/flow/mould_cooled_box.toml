@@ -1,5 +1,5 @@
 # A closed mould that cools its part: where the heat goes (step 41,
-# stage P5, D561).
+# stage P5, D562).
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_cooled_box.toml
 #
@@ -11,7 +11,7 @@
 # The table mould.csv is the account, in joules against the coolant
 # temperature: `part_heat` falls from 3.6 J to 0.05 J in 30 s,
 # `mould_heat` is what crossed the walls, `mould_stored` what the steel
-# holds (1.5 J at 13 s, the most) and `coolant_heat` what the coolant took.
+# holds (2.2 J at 6 s, the most) and `coolant_heat` what the coolant took.
 # The books close to round-off: what the part lost is what the mould got,
 # and what the mould got is what it holds plus what the coolant took. The
 # file mould_walls.csv holds the steel temperatures at the end; the next

@@ -1,4 +1,4 @@
-//! The mould of a moulding cycle (step 41, stage P5, D561): `[mould]`,
+//! The mould of a moulding cycle (step 41, stage P5, D562): `[mould]`,
 //! docs/requirements/step41-melting-solidification.md.
 
 use foehncraft_flow::case::{FlowCase, run};
@@ -90,7 +90,11 @@ fn a_steady_wall_stands_at_the_temperature_of_its_resistances() {
 /// takes it holds or has passed on to the coolant, in every row.
 #[test]
 fn a_closed_mould_keeps_the_books_of_its_heat() {
-    let t = with(&text("mould_cooled_box.toml"), "steps = 1500", "steps = 300");
+    let t = with(
+        &text("mould_cooled_box.toml"),
+        "steps = 1500",
+        "steps = 300",
+    );
     let dir = ran(&t, "box");
     let col = |name: &str| column(&dir, "mould.csv", name);
     let (part, mould, coolant, stored) = (
@@ -125,7 +129,11 @@ fn a_closed_mould_keeps_the_books_of_its_heat() {
 /// with the mould open cools the steel towards the coolant alone.
 #[test]
 fn the_next_cycle_starts_with_the_mould_of_the_last() {
-    let t = with(&text("mould_cooled_box.toml"), "steps = 1500", "steps = 100");
+    let t = with(
+        &text("mould_cooled_box.toml"),
+        "steps = 1500",
+        "steps = 100",
+    );
     let first = ran(&t, "first");
     let held = last(&first, "mould_stored");
     let folder = first.display().to_string().replace('\\', "/");

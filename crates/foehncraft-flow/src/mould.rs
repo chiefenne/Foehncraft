@@ -91,10 +91,17 @@ pub struct MouldSection {
     /// `start_from` lose heat to the coolant alone for that long. Default 0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub open_time: Option<f64>,
-    /// The temperature (K) below which the part can be ejected: the report
-    /// names the time at which its hottest place fell below it.
+    /// The temperature (K) below which the part can be ejected: the column
+    /// `part_cold_share` of mould.csv is the share of the part below it,
+    /// and the log names the time from which `ejection_share` of the part
+    /// is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ejection_temperature: Option<f64>,
+    /// The share of the part's volume (0 to 1) that must be below
+    /// `ejection_temperature`; default 1, the whole part. A gate that a
+    /// hot nozzle keeps warm never cools: a share below 1 leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ejection_share: Option<f64>,
 }
 
 impl MouldSection {
@@ -223,6 +230,13 @@ pub fn plate(case: &FlowCase) -> Result<Option<Plate>> {
             "[mould] needs `ejection_temperature` > 0"
         );
     }
+    if let Some(x) = s.ejection_share {
+        crate::need!(
+            x > 0.0 && x <= 1.0 && s.ejection_temperature.is_some(),
+            MOULD,
+            "[mould] needs `ejection_share` above 0 and at most 1, with `ejection_temperature`"
+        );
+    }
     if let Some(t) = s.open_time {
         crate::need!(
             t >= 0.0 && t.is_finite(),
@@ -265,6 +279,13 @@ pub(crate) fn declare(case: &mut FlowCase) -> Result<()> {
         return Ok(());
     };
     for w in case.mould.walls.clone() {
+        // a name that is no wall is the mistake that `plate` names
+        if !matches!(
+            case.boundary.get(&w),
+            Some(crate::bc::BoundaryCondition::Wall { .. })
+        ) {
+            continue;
+        }
         crate::need!(
             !case.boundary_energy.contains_key(&w),
             MOULD,
@@ -297,12 +318,21 @@ pub struct Account {
     /// What the part holds (the phase of the melt; with the heat its
     /// crystals have not set free yet).
     pub part_heat: f64,
+    /// What the volume held that the melt gave up since the start as it
+    /// shrank and gave way to the pressure. The energy equation carries
+    /// the heat by volume, with the constant `density` of the phase: the
+    /// heat of that volume leaves its books, and the melt that the
+    /// holding pressure pushes in to make it up brings its heat anew.
+    pub shrinkage_heat: f64,
     /// The volume of the part (m³).
     pub part_volume: f64,
     /// The mean temperature of the part (K).
     pub part_mean: f64,
     /// The hottest place of the part (K).
     pub part_max: f64,
+    /// The share of the part's volume below the ejection temperature (1
+    /// without one).
+    pub part_cold: f64,
 }
 
 /// The mould of a run.
@@ -314,20 +344,24 @@ pub struct Mould {
     faces: Vec<usize>,
     /// The area of every face (m²).
     area: Vec<f64>,
+    /// The centre of every face (m).
+    centre: Vec<[f64; 3]>,
     /// The layer temperatures of every face (K), `layers` per face.
     t: Vec<f64>,
     /// Per wall of the last step: the heat flow from the cavity and to the
     /// coolant (W).
     rates: Vec<[f64; 2]>,
-    /// The open boundary faces (all faces that are no wall): face and
-    /// boundary face.
-    open: Vec<(usize, usize)>,
+    /// The open boundary faces (all faces that are no wall): face,
+    /// boundary face, the cell behind it and the face area over the
+    /// distance of the cell from the face (m).
+    open: Vec<(usize, usize, usize, f64)>,
     /// The phase of the part, its ρ c (J/(m³ K)).
     part: (usize, f64),
     account: Account,
     /// The time at which the part fell below the ejection temperature.
     ejectable: Option<f64>,
     eject_below: Option<f64>,
+    eject_share: f64,
 }
 
 impl Mould {
@@ -338,8 +372,8 @@ impl Mould {
             let _ = write!(h, ",{name}_surface_T,{name}_heat,{name}_coolant_heat");
         }
         h.push_str(
-            ",mould_heat,coolant_heat,mould_stored,gate_heat,part_heat,part_volume,part_mean_T,\
-             part_max_T",
+            ",mould_heat,coolant_heat,mould_stored,gate_heat,part_heat,shrinkage_heat,part_volume,\
+             part_mean_T,part_max_T,part_cold_share",
         );
         h
     }
@@ -364,15 +398,17 @@ impl Mould {
         let a = &self.account;
         let _ = write!(
             row,
-            ",{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e}",
+            ",{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e}",
             a.mould_heat,
             a.coolant_heat,
             a.stored,
             a.gate_heat,
             a.part_heat,
+            a.shrinkage_heat,
             a.part_volume,
             a.part_mean,
-            a.part_max
+            a.part_max,
+            a.part_cold
         );
         row
     }
@@ -401,11 +437,17 @@ impl Mould {
                 Some(t) => {
                     let _ = write!(
                         text,
-                        "; below the ejection temperature {limit} K from {t:.4} s"
+                        "; {:.4} of it below the ejection temperature {limit} K from {t:.4} s",
+                        self.eject_share
                     );
                 }
                 None => {
-                    let _ = write!(text, "; not below the ejection temperature {limit} K");
+                    let _ = write!(
+                        text,
+                        "; {:.4} of it below the ejection temperature {limit} K at the end, {:.4} \
+                         asked",
+                        a.part_cold, self.eject_share
+                    );
                 }
             }
         }
@@ -434,11 +476,13 @@ impl Mould {
     /// Writes the plate temperatures into `mould_walls.csv` of `out`.
     pub fn save(&self, out: &Path) -> Result<()> {
         let n = self.plate.layers;
-        let mut text =
-            String::from("# foehncraft mould walls 1: wall, face, layer temperatures (K)\n");
+        let mut text = String::from(
+            "# foehncraft mould walls 1: wall, face, x, y, z of the face centre (m), layer temperatures (K) from the cavity to the coolant\n",
+        );
         for (name, faces) in &self.walls {
             for (k, i) in faces.clone().enumerate() {
-                let _ = write!(text, "{name},{k}");
+                let [x, y, z] = self.centre[i];
+                let _ = write!(text, "{name},{k},{x:e},{y:e},{z:e}");
                 for t in &self.t[i * n..(i + 1) * n] {
                     let _ = write!(text, ",{t:e}");
                 }
@@ -488,6 +532,7 @@ impl Mould {
                 )));
             };
             let values: Vec<f64> = parts
+                .skip(3)
                 .map(|v| v.parse::<f64>())
                 .collect::<std::result::Result<_, _>>()
                 .map_err(|_| misfit(format!("the line `{line}` holds no numbers")))?;
@@ -533,6 +578,7 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
         (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
     };
     let (mut walls, mut faces, mut area) = (Vec::new(), Vec::new(), Vec::new());
+    let mut centre = Vec::new();
     for w in &case.mould.walls {
         let Some(b) = mesh.boundaries.iter().find(|b| &b.name == w) else {
             crate::need!(
@@ -546,6 +592,11 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
         for f in b.start..b.start + b.len {
             faces.push(f - ni);
             area.push(size(f));
+            centre.push([
+                d.face_centroid.x[f],
+                d.face_centroid.y[f],
+                d.face_centroid.z[f],
+            ]);
         }
         walls.push((w.clone(), first..faces.len()));
     }
@@ -562,7 +613,17 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
                 )
             )
         })
-        .flat_map(|b| (b.start..b.start + b.len).map(|f| (f, f - ni)))
+        .flat_map(|b| b.start..b.start + b.len)
+        .map(|f| {
+            let c = d.owner[f] as usize;
+            let a = size(f);
+            // the distance of the cell from the face along its normal
+            let reach = ((d.face_centroid.x[f] - d.cell_centroid.x[c]) * d.face_area.x[f]
+                + (d.face_centroid.y[f] - d.cell_centroid.y[c]) * d.face_area.y[f]
+                + (d.face_centroid.z[f] - d.cell_centroid.z[c]) * d.face_area.z[f])
+                / a;
+            (f, f - ni, c, a / reach.abs().max(f64::MIN_POSITIVE))
+        })
         .collect();
     // the part: the phase with a viscosity law, else the first
     let phase = crate::rheology::phase(case).map_or(0, |(i, _)| i);
@@ -574,11 +635,13 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
         walls,
         faces,
         area,
+        centre,
         open,
         part: (phase, p.density * p.specific_heat.unwrap_or(0.0)),
         account: Account::default(),
         ejectable: None,
         eject_below: case.mould.ejection_temperature,
+        eject_share: case.mould.ejection_share.unwrap_or(1.0),
     };
     if let Some(folder) = &case.mould.start_from {
         m.load(folder)?;
@@ -642,13 +705,29 @@ fn book(fl: &mut Flow, m: &mut Mould, dt: f64, time: f64) -> Result<()> {
             m.account.mould_heat += taken * dt;
             m.account.coolant_heat += given * dt;
         }
-        // the heat that came through the open boundaries: ṁ c_p (T_b − T_c)
+        // the heat that came through the open boundaries: the enthalpy of
+        // what flows, ṁ c_p (T_b − T_c), with the heat that the crystals
+        // of the melt can still set free, and the conduction k (T_b − T_P)
         if !m.open.is_empty()
-            && let Some((_, mix)) = v.thermal_mixture()
+            && let Some((cp, k)) = v.thermal
         {
             let flux = dev.download(fl.f.mass_flux)?;
+            let latent = fl.crystallisation.as_deref();
+            let melt = |a: f64| if m.part.0 == 0 { a } else { 1.0 - a };
             let gate: f64 = (m.open.iter())
-                .map(|&(f, fb)| -flux[f] * mix.cp_face[f] * (tb[fb] - p.coolant))
+                .map(|&(f, fb, c, reach)| {
+                    let a = v.alpha_face[f];
+                    let volume = -flux[f] / v.rho_face[f];
+                    let rc = a * v.rho[0] * cp[0] + (1.0 - a) * v.rho[1] * cp[1];
+                    // melt that comes in has no crystals yet
+                    let left = latent.map_or(0.0, |l| {
+                        l.latent_left(if volume > 0.0 { usize::MAX } else { c })
+                    });
+                    let ac = v.alpha_host[c];
+                    let kc = 1.0 / (ac / k[0] + (1.0 - ac) / k[1]);
+                    volume * (rc * (tb[fb] - p.coolant) + melt(a) * left)
+                        + kc * reach * (tb[fb] - t[c])
+                })
                 .sum();
             m.account.gate_heat += gate * dt;
         }
@@ -663,6 +742,7 @@ fn book(fl: &mut Flow, m: &mut Mould, dt: f64, time: f64) -> Result<()> {
     let (phase, rc) = m.part;
     let latent = fl.crystallisation.as_deref();
     let (mut heat, mut volume, mut sum, mut top) = (0.0, 0.0, 0.0, f64::NEG_INFINITY);
+    let (mut cold, mut given_up) = (0.0, 0.0);
     for (c, vol) in v.volume.iter().enumerate() {
         let a = v.alpha_host.get(c).copied().unwrap_or(0.0);
         let a = if phase == 0 { a } else { 1.0 - a };
@@ -671,18 +751,26 @@ fn book(fl: &mut Flow, m: &mut Mould, dt: f64, time: f64) -> Result<()> {
         }
         let left = latent.map_or(0.0, |l| l.latent_left(c));
         heat += a * vol * (rc * (t[c] - p.coolant) + left);
+        // the rate holds the share of the phase in the cell already
+        given_up += v.shrink_rate(c) * vol * (rc * (t[c] - p.coolant) + left);
         volume += a * vol;
         sum += a * vol * t[c];
+        if m.eject_below.is_none_or(|limit| t[c] < limit) {
+            cold += a * vol;
+        }
         if a >= 0.5 {
             top = top.max(t[c]);
         }
     }
     m.account.part_heat = heat;
+    m.account.shrinkage_heat += given_up * dt;
     m.account.part_volume = volume;
     m.account.part_mean = if volume > 0.0 { sum / volume } else { f64::NAN };
     m.account.part_max = if top.is_finite() { top } else { f64::NAN };
-    if let Some(limit) = m.eject_below {
-        if top.is_finite() && top < limit {
+    m.account.part_cold = if volume > 0.0 { cold / volume } else { 0.0 };
+    if m.eject_below.is_some() {
+        // a share of 1 asks for every cell: round-off of the sums aside
+        if volume > 0.0 && m.account.part_cold >= m.eject_share - 1e-12 {
             m.ejectable.get_or_insert(time);
         } else {
             m.ejectable = None;

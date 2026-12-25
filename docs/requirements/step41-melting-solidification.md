@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560)
+# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560, D562)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -51,7 +51,7 @@ after the other; the special processes need their own go.
 | P2 | mould filling: frozen skin, weld lines, air traps, short shots | implemented (#544, #547): the filling with a law, venting walls, the fill time, the frozen layer; a gate at a pressure in a closed cavity with open vents, weld-line angle, air traps, short shots |
 | P3 | compressible melt, packing, gate freeze, shrinkage, sink marks | implemented (#555): the pvT law of a phase, holding pressure, gate freeze, voids, density and shrinkage fields; no sink marks (the frozen layer carries no stress before R2) |
 | P4 | crystallisation by cooling rate | implemented (#560): Nakamura's model carried with the melt, rates after Hoffman and Lauritzen or a bell curve, the heat of crystallisation, a viscosity factor, a no-flow temperature |
-| P5 | the whole cycle with mould, coolant and ejection | planned |
+| P5 | the whole cycle with mould, coolant and ejection | implemented (#562, D562): `[mould]`, steel plates behind the walls, coolant, chained cycles, the heat account `mould.csv`, the ejection time |
 | R2 | pressure frozen in, ejection, small warpage, relaxation | planned |
 | P6 | short-fibre orientation | planned |
 | R4 | large deflection, buckling, fibre direction | planned |
@@ -160,6 +160,23 @@ the user's: the material database has no polymer grades yet.
   `no_flow_temperature`. The rate does not follow the pressure or the
   shear, and the pvT law does not follow χ. Field `crystallinity`
   (`derived = ["crystallinity"]`), probe column `_crystallinity`.
+- **D562** The mould of a cycle is a wall model (`[mould]`; stage P5):
+  behind every face of the named cavity walls a plate of the mould
+  material, cut into layers with their heat capacity, heat only along its
+  normal, and the coolant h_c (T − T_c) on its far side. The two-fluid
+  solver takes no solid regions; what a cycle needs of the mould is its
+  heat capacity and its coolant. The coupling is staggered: the energy
+  equation has the convection condition 2k/Δ (T₁ − T_wall) towards the
+  first layer in its matrix; after the step the flux that the condition
+  took is the given flux of the plate, which takes one implicit step.
+  What leaves the cavity enters the steel to round-off. A run is one
+  cycle; `mould_walls.csv` carries the steel to the next (`start_from`),
+  `open_time` is the pause with the mould open. `mould.csv` is the heat
+  account (gate, mould, coolant, steel, part), with `shrinkage_heat` for
+  the heat of the volume a compressible melt gives up, which the energy
+  equation (heat by volume, constant `density`) does not keep.
+  `ejection_temperature` and `ejection_share` give the time of ejection;
+  ejector pins and their forces are not part of this stage.
 
 ## Limits of C1, C2 and C4
 

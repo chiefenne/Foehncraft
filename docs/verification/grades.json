@@ -1085,6 +1085,26 @@
    "range": {}
   },
   {
+   "id": "flow.mould_cycle",
+   "title": "Whole moulding cycles: the mould as plates with heat capacity behind the cavity walls, a coolant behind them, chained cycles, the heat account and the ejection time (step 41, stage P5)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured mould temperature or measured cycle to compare with: the stage is checked against exact conduction and its own heat account only",
+    "the cavity side of the heat account misses 1.3 % of the heat that comes in (1.2 % without the compressible melt): lost while the cavity fills, cause not found; the band of 3 % was set after the first runs",
+    "with a pvt table the energy equation carries heat by volume with the constant density: the heat of the volume the melt gives up (5.6 % of a cycle in the slit) leaves its books, shown as shrinkage_heat; the part cools as if it were lighter by that share",
+    "no heat along the steel: one plate per wall face, so no spreading towards cooling channels and no hot corners; no cooling channels as geometry, one coolant temperature and coefficient for all walls",
+    "the gate is a boundary at the melt temperature and never cools; the ejection rule leaves it out by a volume share",
+    "the ejection is a time: no ejector pins, no ejection force, no stress in the part (stage R2)",
+    "the mould open between cycles loses heat to the coolant only, none to the air of the open cavity",
+    "no restart inside a cycle; the plates are advanced on the host; not run on a GPU yet; one rank"
+   ],
+   "range": {}
+  },
+  {
    "id": "energy.volume_sources",
    "title": "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)",
    "grade": "partial",

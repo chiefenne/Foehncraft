@@ -1,5 +1,5 @@
 # The mould as a wall with heat capacity and a coolant behind it: the
-# exact wall temperature of a steady heat flow (step 41, stage P5, D561).
+# exact wall temperature of a steady heat flow (step 41, stage P5, D562).
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_wall_steady.toml
 #

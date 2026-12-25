@@ -1,0 +1,182 @@
+# A whole moulding cycle with its mould: steel with heat capacity behind
+# the cavity walls, a coolant behind the steel, and the ejection (step 41,
+# stage P5, D562).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_cycle_slit.toml
+#
+# The crystallising slit (mould_crystallisation_slit.toml: 40 mm by 2 mm,
+# melt of 230 °C, fill at 80 bar, hold at 400 bar until 10 s, 12 s in all)
+# in a mould in place of walls at a given temperature: `[mould]` puts
+# 10 mm of steel behind the walls, cut into ten layers, and a coolant of
+# 40 °C with 5000 W/(m² K) behind the steel.
+#
+# A run is one cycle. The file mould_walls.csv of its output holds the
+# steel at the end; the next cycle starts from it:
+#
+#   foehn flow mould_cycle_slit.toml --out cycle_2 \
+#       --set 'mould.start_from="cycle_1"' --set mould.open_time=3.0
+#
+# (`open_time`: the mould stands open and empty for 3 s between two
+# cycles). From a cold mould the cavity wall reaches 51 °C in the first
+# cycle; after five cycles the mould repeats itself: 58 °C at its hottest,
+# 49 °C when the next shot comes, and the coolant takes the 34 J that the
+# part gives the steel in a cycle. 95 % of the part is below the ejection
+# temperature of 90 °C from 10.9 s in the cold mould and from 11.5 s in
+# the warm one.
+#
+# The table mould.csv is the heat account of the cycle in joules against
+# the coolant temperature: 42.6 J come in with the melt, 33.9 J go to the
+# mould, 5.7 J are still in the part when the mould opens, 2.4 J leave the
+# books with the volume the melt gives up as it shrinks (`shrinkage_heat`;
+# the energy equation carries heat by volume), and 1.3 % are missing, all
+# of it from the filling. The numbers of the laws are round and no grade.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.040, 0.002, 0.001]
+cells = [80, 8, 1]
+
+[fluid]                        # the air that the slit holds
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+
+[vof.phase.rheology]
+model = "cross_wlf"
+d1 = 1.0e11                    # Pa s
+d2 = 373.15                    # K
+d3 = 0.0                       # K/Pa
+a1 = 25.0
+a2 = 51.6                      # K
+critical_stress = 3.0e4        # Pa
+index = 0.3
+max = 1.0e7                    # Pa s: the frozen layer
+source = "round numbers in the range of an amorphous thermoplastic, not a grade"
+
+[vof.phase.pvt]                # two-domain Tait law, volumes in m³/kg
+model = "tait"
+b1m = 1.0e-3
+b2m = 6.0e-7
+b3m = 1.5e8
+b4m = 4.0e-3
+b1s = 1.0e-3
+b2s = 2.0e-7
+b3s = 2.5e8
+b4s = 3.0e-3
+b5 = 373.15                    # K: the glass transition at no pressure
+b6 = 3.0e-7                    # K/Pa
+source = "round numbers in the range of an amorphous thermoplastic, not a grade"
+
+[vof.phase.crystallisation]     # χ = 1 − exp(−θ³), dθ/dt = K(T)
+exponent = 3.0
+rate = 2.0e8                   # 1/s: K = 0.96/s at 359 K, 0.2/s at the wall
+glass_temperature = 263.15     # K
+melting_temperature = 483.15   # K
+nucleation = 5.0e5             # K²
+ultimate = 0.5                 # mass share of crystal at the end
+heat = 2.0e5                   # J/kg of crystal: 50 K of the melt's heat in all
+viscosity_factor = 1.0e4       # η · (1 + f exp(−h/χᵐ)): the crystals lock the melt
+viscosity_h = 0.2
+viscosity_m = 2.0
+source = "round numbers, no grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]                 # melt in the first 6 mm
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.006, 1.0, 1.0]
+
+[vof.venting]
+open = true
+everywhere = true
+
+[vof.inflow]
+xmin = 1.0
+
+[energy]
+initial = 503.15
+
+[mould]                        # steel between the cavity and the coolant
+walls = ["ymin", "ymax", "xmax"]
+thickness = 0.010              # m
+layers = 10
+conductivity = 30.0            # W/(m K)
+density = 7800.0               # kg/m³
+specific_heat = 460.0          # J/(kg K)
+coolant_temperature = 313.15   # K
+coolant_coefficient = 5000.0   # W/(m² K)
+ejection_temperature = 363.15  # K
+ejection_share = 0.95
+
+[boundary.xmin]
+type = "static-pressure-inlet"
+pressure = "101325 + 8.0e6*min(t/0.02, 1) + 3.2e7*min(max((t - 0.3)/0.05, 0), 1) - 4.0e7*min(max((t - 10.0)/0.05, 0), 1)"
+[boundary.xmin.energy]
+temperature = 503.15
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 500
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-4
+end_time = 12.0
+adaptive = true
+max_cfl = 0.5
+max_time_step = 2.0e-3
+
+[output]
+fields_every = 500             # a frame per second once the cavity is full
+derived = ["filling", "packing", "crystallinity"]
+
+[verification]
+require_convergence = false
+
+[[output.probes]]
+name = "gate"
+point = [0.002, 0.001, 0.0005]
+[[output.probes]]
+name = "middle"
+point = [0.020, 0.001, 0.0005]
+[[output.probes]]
+name = "end"
+point = [0.038, 0.001, 0.0005]
+
+[[output.probes]]
+name = "skin"
+point = [0.020, 0.000125, 0.0005]
+[[output.probes]]
+name = "core"
+point = [0.020, 0.001125, 0.0005]
