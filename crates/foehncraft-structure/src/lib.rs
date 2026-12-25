@@ -5,6 +5,7 @@ pub mod beam;
 pub mod body;
 pub mod case;
 pub mod clamp;
+pub mod coil;
 pub mod contact;
 pub mod dynamics;
 pub mod eigen;

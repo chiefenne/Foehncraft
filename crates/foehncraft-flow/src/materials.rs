@@ -947,6 +947,24 @@ pub struct RegionSection {
     /// fluid part (the water at 1 bar beside the air at 1.5 bar).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operating_pressure: Option<f64>,
+    /// The turbulence model of a fluid region (D194, MF1): `laminar` for a
+    /// laminar fluid beside a turbulent one (oil in the tubes, air around
+    /// them), or the model of `[turbulence]`, the default. A laminar region
+    /// has no eddy viscosity and no wall functions; it must not share faces
+    /// with a turbulent one (REG011).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turbulence: Option<crate::turbulence::TurbulenceModel>,
+    /// The turbulent Prandtl number of a fluid region (D194, MF1), of the
+    /// `constant` model; default `[energy] turbulent_prandtl`. A liquid
+    /// metal takes 1.5 to 4 where air takes 0.85.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turbulent_prandtl: Option<f64>,
+    /// The buoyancy of a fluid region (D194, MF1): its own reference
+    /// temperature, expansion coefficient and reference density, or none;
+    /// default the model of `[buoyancy]` with the region's own material at
+    /// the region's own temperature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buoyancy: Option<crate::buoyancy::RegionBuoyancy>,
     /// The start values of the region (D238): velocity, pressure,
     /// temperature and turbulence of a fluid region, the temperature of a
     /// solid one; before the case-wide `[initial]` and `[energy] initial`.

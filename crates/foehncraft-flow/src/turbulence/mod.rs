@@ -1696,6 +1696,8 @@ pub struct Turbulence {
     wd: Option<WallDev>,
     fix_mask: Buf,
     fix_val: Buf,
+    /// The cells of the laminar fluid regions (D194, stage MF-C).
+    off: Option<OffCells>,
     wall_pk: Buf,
     prod_mask: Buf,
     zero_face: Buf,
@@ -1894,6 +1896,23 @@ struct CellFluids {
     rho_b: Vec<f64>,
 }
 
+/// The cells of the fluid regions that are laminar in a case with a
+/// turbulence model (`[regions.<name>] turbulence = "laminar"`, D194, stage
+/// MF-C). Such a region is a whole fluid part, so its rows of the
+/// turbulence equations couple to no other: they hold their variables at a
+/// value next to the floors, and ν_t is set to exactly 0 there, which makes
+/// the momentum and the energy rows those of a laminar flow. Its walls are
+/// no walls of the turbulence model (no wall function).
+#[derive(Debug, Clone, Copy)]
+struct OffCells {
+    /// 0 in the laminar cells, 1 elsewhere.
+    active: Buf,
+    /// 1 in the laminar cells, 0 elsewhere.
+    mask: Buf,
+    /// The held values of k, ω or ε, and ζ (0 in the other cells).
+    values: [Buf; 3],
+}
+
 /// ν and ρ of a flow whose fluid changes from cell to cell.
 #[derive(Debug, Clone, Default)]
 pub struct FluidCells {
@@ -2077,7 +2096,9 @@ impl Turbulence {
             faces,
         };
         // the walls, on cut bodies with the exact first-cell distance
-        let mut walls = Walls::new(mesh, geo, &case.boundary, eps);
+        // (not those of the laminar regions, D194 stage MF-C)
+        let laminar = crate::fluids::laminar_cells(case, mesh)?;
+        let mut walls = Walls::new(mesh, geo, &case.boundary, eps, laminar.as_deref());
         if let Some(wb) = crate::immersed::WallBodies::of(case)? {
             walls.set_cut_walls(mesh, geo, &wb);
         }
@@ -2439,6 +2460,7 @@ impl Turbulence {
             wd,
             fix_mask,
             fix_val: dev.alloc(nc)?,
+            off: None,
             wall_pk: up(dev, &vec![0.0; nc])?,
             prod_mask: up(dev, &vec![0.0; nc])?,
             zero_face: dev.alloc(nf)?,
@@ -2526,6 +2548,12 @@ impl Turbulence {
             dev.fill(z.f.phi, if model.is_eb() { 1.0 } else { 0.0 })?;
             z.z.floor = kzf::ZETA_MIN;
         }
+        // (a laminar region has no part in the scale of k)
+        if let Some(l) = &laminar {
+            for (k, _) in k0.iter_mut().zip(l).filter(|(_, l)| **l) {
+                *k = 0.0;
+            }
+        }
         let ne = equations(model).len();
         t.health.floor_iterations = vec![0; ne];
         t.health.floor_iterations_late = vec![0; ne];
@@ -2549,7 +2577,77 @@ impl Turbulence {
         } else {
             t.k.floor / (1e-2 * nu)
         };
+        if let Some(l) = &laminar {
+            t.set_laminar_cells(dev, l)?;
+        }
         Ok(t)
+    }
+
+    /// Holds the turbulence variables of the cells `laminar` (stage MF-C):
+    /// twice the floor of k, and the ω or ε of ν_t/ν = 10⁻² with it, so
+    /// that neither the floors nor the cap of ν_t count these cells.
+    fn set_laminar_cells(&mut self, dev: &mut dyn FlowDevice, laminar: &[bool]) -> Result<()> {
+        let k = 2.0 * self.k.floor;
+        let nu = |c: usize| self.fluids.as_ref().map_or(self.nu, |f| f.nu[c]);
+        let of = |x: &dyn Fn(usize) -> f64| -> Vec<f64> {
+            laminar
+                .iter()
+                .enumerate()
+                .map(|(c, &l)| if l { x(c) } else { 0.0 })
+                .collect()
+        };
+        let second = |c: usize| {
+            let v = if self.eps {
+                self.c_mu * k * k / (1e-2 * nu(c))
+            } else {
+                k / (1e-2 * nu(c))
+            };
+            v.max(2.0 * self.w.floor)
+        };
+        let active: Vec<f64> = laminar.iter().map(|&l| f64::from(u8::from(!l))).collect();
+        let mask = of(&|_| 1.0);
+        let w = of(&second);
+        // the near-wall cells of the second variable share the arrays of
+        // its fixed values
+        dev.upload(self.fix_mask, &mask)?;
+        dev.upload(self.fix_val, &w)?;
+        self.off = Some(OffCells {
+            active: up(dev, &active)?,
+            mask: up(dev, &mask)?,
+            values: [
+                up(dev, &of(&|_| k))?,
+                up(dev, &w)?,
+                up(dev, &of(&|_| 2.0 / 3.0))?,
+            ],
+        });
+        self.hold_laminar(dev)
+    }
+
+    /// Sets the held values in the laminar cells of all variables (at the
+    /// start and after a restart, whose fields may be those of a run with
+    /// the turbulence model everywhere).
+    fn hold_laminar(&self, dev: &mut dyn FlowDevice) -> Result<()> {
+        let Some(o) = self.off else { return Ok(()) };
+        let mut vars = vec![(self.k, o.values[0]), (self.w, o.values[1])];
+        if let Some(z) = self.zf {
+            vars.push((z.z, o.values[2]));
+        }
+        for (v, held) in vars {
+            let old = v.old.map(|(o1, _, _)| o1);
+            for b in [Some(v.phi), old].into_iter().flatten() {
+                dev.product(b, 1.0, b, o.active)?;
+                dev.lincomb(b, 1.0, b, 1.0, held)?;
+            }
+        }
+        self.mask_nu_t(dev)
+    }
+
+    /// ν_t = 0 in the laminar cells.
+    fn mask_nu_t(&self, dev: &mut dyn FlowDevice) -> Result<()> {
+        match self.off {
+            Some(o) => dev.product(self.nu_t, 1.0, self.nu_t, o.active),
+            None => Ok(()),
+        }
     }
 
     /// The largest inlet k (at the prescribed boundary velocity).
@@ -3207,8 +3305,15 @@ impl Turbulence {
         Ok(())
     }
 
-    /// The model per cell: with `sources`, also the source split.
+    /// The model per cell: with `sources`, also the source split; ν_t = 0
+    /// in the laminar regions.
     fn cells(&self, dev: &mut dyn FlowDevice, sources: bool) -> Result<()> {
+        self.model_cells(dev, sources)?;
+        self.mask_nu_t(dev)
+    }
+
+    /// The model per cell, in every cell of the flow.
+    fn model_cells(&self, dev: &mut dyn FlowDevice, sources: bool) -> Result<()> {
         if let Some(z) = self.zf {
             let wall = if sources {
                 self.production_weights(dev, self.wd.is_some() && self.wall_cells)?
@@ -3621,6 +3726,7 @@ impl Turbulence {
         self.cells(dev, false)?;
         if let Some(h) = &self.hybrid {
             h.blend(dev, self.gu, self.nu_t)?;
+            self.mask_nu_t(dev)?;
         }
         self.faces(dev)?;
         self.modified_pressure(dev, bc)
@@ -3723,7 +3829,11 @@ impl Turbulence {
             .enumerate()
         {
             let (su, sp) = (self.src[2 * e], self.src[2 * e + 1]);
-            let fix = (e == 1 && fix_second).then_some((self.fix_mask, self.fix_val));
+            let fix = if e == 1 && fix_second {
+                Some((self.fix_mask, self.fix_val))
+            } else {
+                self.off.map(|o| (o.mask, o.values[e]))
+            };
             let r = self.transport(
                 dev,
                 v,
@@ -3761,7 +3871,7 @@ impl Turbulence {
                 z.z,
                 z.gamma_z,
                 (z.src[0], z.src[1]),
-                None,
+                self.off.map(|o| (o.mask, o.values[2])),
                 mass_flux,
                 step,
                 alpha,
@@ -3777,6 +3887,7 @@ impl Turbulence {
         // the stress blend of shielded-sigma (LES3)
         if let Some(h) = &self.hybrid {
             h.blend(dev, self.gu, self.nu_t)?;
+            self.mask_nu_t(dev)?;
         }
         if let Some(prev) = self.nu_t_prev {
             let a = s.viscosity_relaxation;
@@ -4533,6 +4644,7 @@ impl Turbulence {
             self.apply_backflow(dev, &st)?;
         }
         self.amg_restore(dev, &s.amg)?;
+        self.hold_laminar(dev)?;
         self.boundary_values(dev)?;
         if let Some(wd) = self.wd {
             let ut: Vec<f64> = self
@@ -4586,7 +4698,7 @@ impl Turbulence {
             b[f as usize - ni] = yp[i];
         }
         let b = g.boundary(&b)?;
-        let walls = Walls::new(mesh, geo, bcs, self.eps);
+        let walls = Walls::new(mesh, geo, bcs, self.eps, None);
         let gi = mesh.n_interior_faces();
         let yp: Vec<f64> = walls
             .stat
@@ -4724,12 +4836,14 @@ impl Turbulence {
         }
         let (mut m, mut at) = (0.0, 0);
         for (c, &x) in v.iter().enumerate() {
-            if x > m {
-                m = x;
+            // (the ratio of each cell's own fluid: ν differs between them)
+            let r = x / nu.as_ref().map_or(self.nu, |n| n[c]);
+            if r > m {
+                m = r;
                 at = c;
             }
         }
-        Ok((m / nu.map_or(self.nu, |n| n[at]), at))
+        Ok((m, at))
     }
 }
 
