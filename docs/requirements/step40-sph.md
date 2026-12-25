@@ -368,6 +368,43 @@ What stays open:
 - From rest the oil of the housing takes about 40 turns to its balance
   (8 s of the flow for a rate of 10 rad/s); the check starts near it.
 
+## Findings of S7b
+
+The second measured rig (D515) is set up and runs: the wheel alone and the
+pair, with `tools/check/sph_gear_fzg.py`. The gears come from
+`tools/mesh/spur_gear_stl.py` with their profile shifts (0.1715 and 0.1817)
+and shortened tips; turned through one pitch against each other the two
+outlines never cut and come within 0.001 mm, so shift, tip circles and
+centre distance belong together, and within 0.74 mm when both are scaled to
+98 %.
+
+Run so far, on the CPU with 2 mm at the teeth and 4 mm far from them, at
+10 m/s:
+
+| Run | Particles of oil | Steps | Loss torque | Measured churning torque |
+|---|---:|---:|---:|---:|
+| wheel | 15 303 | 65 916 | 0.023 N m | 0.005 N m |
+| pair | 28 134 | 88 713 | 0.068 N m (wheel 0.045, pinion 0.023) | 0.085 N m |
+
+No particle is lost. Both runs lie within the band, but at this speed the
+measured torques are smaller than the band of 0.1 N m themselves: the runs
+show that the cases work. The band tells something from 20 m/s on (wheel
+0.04, 0.165 and 0.215 N m at 20, 30 and 40 m/s; pair 0.38 and 0.62 N m at 20
+and 30 m/s).
+
+- The wheel digs a trough in the run-up and then skims the oil. Its torque
+  has a peak once in a turn, always at the same angle of the wheel: a few
+  particles of oil ride in one gap of the teeth, held by the tension that
+  the liquid may take, and strike the oil once in a turn.
+- In the pair the teeth come to the mesh from above, so they arrive dry at
+  this speed. Single particles leave the mesh at up to 37 m/s, three times
+  the speed of the tips; the bound on the speed of the pair (twice the tip
+  speed) is there for them.
+- Not run yet: 1 mm at the teeth, the speeds from 20 m/s on, a GPU. With
+  1 mm the runs take about 0.6, 2, 3 and 5 hours for the wheel at 10 to
+  40 m/s on a GPU with 25 million particle steps per second, since the time
+  step falls with the speed and the run-up takes up to a second.
+
 ## Findings of S5
 
 - Where the particles set the volume fraction, the fluxes of the flow do not

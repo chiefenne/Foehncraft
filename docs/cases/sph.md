@@ -11,7 +11,7 @@ Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh 
 | `drum_with_fine_bars.toml` | the same drum with fine particles that move with the bars | 3 189 | [gallery 497](../gallery/particles.md#sph-fine-zones) |
 | `gear_in_oil.toml` | a spur gear turns in an oil bath (3D), churning torque | 42 533 | [gallery 499](../gallery/particles.md#sph-gear) |
 | `gear_fzg_wheel.toml` | one gear wheel of a second measured rig churns in oil (3D), loss torque against the measured one | 15 303 | [gallery NNN](../gallery/particles.md#sph-gear-second-rig) |
-| `gear_fzg_pair.toml` | the pair of gears of that rig, both scaled to 98 % (3D), loss torque at the shaft of the wheel | PPP | [gallery NNN](../gallery/particles.md#sph-gear-second-rig) |
+| `gear_fzg_pair.toml` | the pair of gears of that rig, both scaled to 98 % (3D), loss torque at the shaft of the wheel | 28 134 | [gallery NNN](../gallery/particles.md#sph-gear-second-rig) |
 | `disc_in_housing.toml` | a disc turns under water in a closed housing (3D), boundary layers thinner than the particles, measured torque | 3 248 | [gallery 521](../gallery/particles.md#sph-disc) |
 | `drop_into_pool.toml`, `sloshing_water.toml` | the particles of the [coupled cases](flow.md) `sph_drop_into_pool.toml` and `sph_sloshing.toml` | 6 208, 5 000 | [gallery 499](../gallery/particles.md#sph-in-a-flow) |
 | `column_on_block.toml` | a water column runs onto a block (3D), the tank of Kleefsman et al. 2005 | 82 350 | [gallery 471](../gallery/particles.md#sph-splashing) |
