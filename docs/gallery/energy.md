@@ -44,7 +44,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 403b | [A transonic diffuser with k-ω SST: a weak and a strong shock, and the layer that separates behind the strong one](#all-speed-turbulence) | step 33 | `[turbulence]` with `density = "compressible"`, `examples/meshes/sajben.py`, `tools/plot/sajben_diffuser.py` |
 | 403d | [An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive](#all-speed-jet-start) | step 33 | `[solver.pseudo_time]` `courant`, `courant_acoustic`, `courant_start`, `energy`, `[solver.limits]`, expressions in `[initial]` `velocity` and `pressure`, steady `fields_at`, `flow.json` `local_step`, CMP013, `examples/meshes/jet_plume.py`, `tools/plot/jet_start.py` |
 | 524 | [The Mach disk of a round under-expanded jet against its measured place](#mach-disk) | step 33, V10 | `[mesh] wedge`, `[compressible] blending_threshold`, `k` and `omega` of open boundaries, `examples/meshes/round_jet.py`, `tools/plot/round_jet.py` |
-| NNN | [A far field: an airfoil at Mach 2 in a box of one boundary type, and a sound pulse that leaves without an echo](#far-field) | step 33 | `type = "far-field"`, `examples/meshes/diamond_airfoil.py`, `tools/plot/diamond_airfoil.py`, `tools/plot/pressure_pulse.py` |
+| 536 | [A far field: an airfoil at Mach 2 in a box of one boundary type, and a sound pulse that leaves without an echo](#far-field) | step 33 | `type = "far-field"`, `examples/meshes/diamond_airfoil.py`, `tools/plot/diamond_airfoil.py`, `tools/plot/pressure_pulse.py` |
 | 403g | [Hydrogen pushes hot air along a tube in the low-Mach form: the contact keeps its temperatures and its speed](#low-mach-contact) | step 33 | `[species]` with `properties = "mixture"`, `[solver.scalar] limiter = "barth-jespersen"`, `examples/cases/flow/hydrogen_air_contact.toml`, `tools/plot/hydrogen_air_contact.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
@@ -3275,7 +3275,7 @@ python3 -m tools.plot.round_jet docs/figures/gallery output/jet_10 output/jet_15
 ---
 
 <a id="far-field"></a>
-## NNN. A far field: an airfoil at Mach 2, and a sound pulse that leaves without an echo
+## 536. A far field: an airfoil at Mach 2, and a sound pulse that leaves without an echo
 
 <img src="../figures/gallery/diamond_airfoil_fields.png" alt="Mach number around a thin diamond airfoil in a stream of Mach 2 that comes from slightly below: a slower band behind the shock at the nose on each side, stronger below, then a fast band fanning out from the middle of the airfoil, all leaving the box undisturbed along the dashed exact lines." width="800" height="633">
 
@@ -3303,7 +3303,7 @@ sound. Both pictures have an exact solution:
   the ring comes back, and the difference grows to 22 %.
 
 Settings, and where not to use it (behind a body and around a jet in
-still air), in [recipe NNN](../recipes/energy.md#far-field).
+still air), in [recipe 536](../recipes/energy.md#far-field).
 
 ```
 cargo build --release -p foehncraft-cli

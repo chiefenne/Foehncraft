@@ -45,7 +45,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 403g | [Check that a species mixture of variable density carries a contact cleanly: a moving hydrogen–air contact in the low-Mach form](#low-mach-contact) |
 | 403h | [Start a fine mesh from a run on a coarser one: the conservative hand-over of the fields, and the start of a strong jet on a fine mesh](#start-from-coarse) |
 | 524 | [Compute an under-expanded jet with its Mach disk: mesh, still air around it, shock sensor](#mach-disk) |
-| NNN | [Close a box in the open air with a far field](#far-field) |
+| 536 | [Close a box in the open air with a far field](#far-field) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 | 528 | [Take a pipe junction from its STL to a turbulent flow with heat](#quickstart-t-junction) |
@@ -2889,10 +2889,10 @@ judges it (within 5 %).
 ---
 
 <a id="far-field"></a>
-## NNN. Close a box in the open air with a far field
+## 536. Close a box in the open air with a far field
 
 **When.** A body in a stream at any speed, or sound that must leave the
-box ([gallery NNN](../gallery/energy.md#far-field)). All-speed form only.
+box ([gallery 536](../gallery/energy.md#far-field)). All-speed form only.
 
 **How.**
 

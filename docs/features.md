@@ -351,7 +351,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   the gas enters or leaves by itself below and above the speed of sound,
   and waves that arrive along the normal of the face leave without an
   echo; a diamond airfoil at Mach 2 has the exact lift to 0.2 % and the
-  exact wave drag to 0.4 % ([gallery NNN](gallery/energy.md#far-field)).
+  exact wave drag to 0.4 % ([gallery 536](gallery/energy.md#far-field)).
   Laminar and RANS, SIMPLEC, PISO and the coupled algorithm, CPU and one GPU, up to
   Mach 3.3 in the nozzle; on small meshes ranks are slower than one rank. A time step with a shock must be converged
   with a tolerance, and needs a momentum relaxation above an acoustic
