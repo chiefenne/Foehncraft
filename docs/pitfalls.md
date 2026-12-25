@@ -2205,6 +2205,29 @@ Relief valve stages RV4 and RV5 (PR #421).
   per step drove the temperature of a cell at the vent edge negative
   (CMP003) when continued from the vented run's restart.
 
+<a id="detonation"></a>
+## Detonations on coarse meshes
+
+Relief valve stage RV6 (PR #530).
+
+- **An igniter can be too small or too weak without a word.** A pocket of
+  5 cm at 30 bar and 2500 K in a tube, or 15 cm at 50 bar in a container,
+  sends out a shock that ignites nothing, or a wave that fades and starts
+  again at a wall. Look at the front speed over the first metre before
+  the picture.
+- **Complete burning to water makes the wave 5.5 % too fast.** Behind the
+  wave the water is partly dissociated; the cell has to burn to the
+  extent of the full equilibrium and go on burning as it cools.
+- **One halving of the mesh does not show the order at a shock.** The
+  mean distance from the exact shock tube falls by 1.4 and 2.8 in turn,
+  because the shock stands somewhere inside its cell at the end. Compare
+  over two halvings.
+- **A time step that collapses is a mesh about to fold.** With a plate that
+  lifts, the step of the explicit path fell from 1.3 µs to 0.05 µs and the
+  temperature ran to 9800 K before anything refused: a cell beside the
+  plate's corner had almost no volume. The stop is at 10 cm; the
+  morphing alone folds this mesh past 12 cm.
+
 <a id="turned-periodic-axis"></a>
 ## Turned periodic pairs near an axis
 
