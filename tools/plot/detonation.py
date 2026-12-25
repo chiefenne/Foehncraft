@@ -115,6 +115,12 @@ def tube(out, run):
     print(p)
 
 
+def cargo(ax):
+    """The stacks of hydrogen_container_ddt.toml."""
+    for x0, top in ((1.0, 1.5), (2.2, 1.1), (3.4, 1.7), (4.6, 1.3)):
+        ax.add_patch(Rectangle((x0, 0.0), 0.6, top, facecolor="#8a6d4b", edgecolor="#4a3a28", lw=0.8, zorder=3))
+
+
 def show(ax, path, name, norm, cmap, lift, f=1.0, window=((0.0, 6.0), (0.0, 4.0))):
     q, d = quads_of(path)
     v = field(d, name, path) * f
@@ -196,12 +202,95 @@ def container(out, run):
     print(p)
 
 
+def last_front(run, y=2.0, lower=4.5, upper=5.9):
+    """The speed (m/s) of the self-ignition along the row of cells at height
+    `y` over the last stack, and the times it passes `lower` and `upper`."""
+    q, d = quads_of(snapshots(run)[-1][1])
+    c, t = q.mean(axis=1), field(d, "ignition_time", run)
+    row = np.unique(np.abs(c[:, 1] - y).round(6))[0]
+    k = (np.abs(np.abs(c[:, 1] - y) - row) < 1e-5) & (c[:, 0] > lower) & (c[:, 0] < upper) & (t > 0) & (c[:, 1] <= y)
+    a, b = np.polyfit(t[k], c[k, 0], 1)
+    return a, (lower - b) / a, (upper - b) / a
+
+
+def ddt(out, run):
+    body = table(os.path.join(run, "body_relief_plate.csv"))
+    probes = table(os.path.join(run, "probes.csv"))
+    tb, lb = column(body, "time"), column(body, "lift")
+
+    def lift(t):
+        return float(np.interp(t, tb, lb))
+
+    snaps = [s for s in snapshots(run) if s[0] <= 0.03001]
+    pressure, heat = LogNorm(0.8, 60.0), Normalize(300, 3200)
+    fig, axes = plt.subplots(3, 2, figsize=(12.0, 12.4), constrained_layout=True)
+    for ax, (t, name, norm, cmap, label, f) in zip(axes.flat, (
+        (23.0e-3, "temperature", heat, "inferno", "temperature (K)", 1.0),
+        (25.0e-3, "temperature", heat, "inferno", "temperature (K)", 1.0),
+        (26.2e-3, "temperature", heat, "inferno", "temperature (K)", 1.0),
+        (26.2e-3, "pressure", pressure, RAINBOW, "pressure (bar)", 1e-5),
+        (26.6e-3, "pressure", pressure, RAINBOW, "pressure (bar)", 1e-5),
+        (30.0e-3, "peak_pressure", LogNorm(1.0, 100.0), RAINBOW, "highest pressure of the run (bar)", 1e-5),
+    )):
+        at, path = nearest(snaps, t)
+        pc = show(ax, path, name, norm, cmap, lift(at), f)
+        cargo(ax)
+        fig.colorbar(pc, ax=ax, shrink=0.75, label=label)
+        ax.set_title(f"t = {at * 1e3:.1f} ms, plate lift {lift(at) * 1e3:.0f} mm", fontsize=10)
+    fig.suptitle("A flame between stacks of cargo turns into a detonation", fontsize=12)
+    p = os.path.join(out, "container_ddt_fields.png")
+    fig.savefig(p, dpi=130)
+    plt.close(fig)
+    print(p)
+
+    speed, start, _ = last_front(run)
+    fig, axes = plt.subplots(2, 1, figsize=(8.0, 5.8), sharex=True, constrained_layout=True)
+    tp = column(probes, "time") * 1e3
+    axes[0].semilogy(tp, column(probes, "far_wall_p") / 1e5, color=RED, lw=1.2, label="far wall")
+    axes[0].semilogy(tp, column(probes, "below_plate_p") / 1e5, color=BLUE, lw=1.2, label="below the plate")
+    axes[0].set_ylabel("pressure (bar)")
+    axes[1].plot(tb * 1e3, lb * 1e3, color=BLUE, lw=1.5)
+    axes[1].set_ylabel("plate lift (mm)")
+    axes[1].set_xlabel("time (ms)")
+    for ax in axes:
+        ax.axvline(start * 1e3, color="0.4", lw=1.0, ls=":", label=f"detonation over the last stack, {speed:.0f} m/s")
+        ax.set_xlim(15.0, 30.0)
+    axes[0].legend(fontsize=8, loc="upper left")
+    p = os.path.join(out, "container_ddt_history.png")
+    fig.savefig(p, dpi=150)
+    plt.close(fig)
+    print(p)
+
+    from PIL import Image
+
+    frames = []
+    for i, (t, path) in enumerate(snaps):
+        if t < 0.0219 and i % 5:
+            continue
+        fig = plt.figure(figsize=(6.4, 8.8), dpi=80)
+        for k, (name, norm, cmap, f, label) in enumerate((
+            ("temperature", heat, "inferno", 1.0, "temperature"),
+            ("pressure", pressure, RAINBOW, 1e-5, "pressure"),
+        )):
+            ax = fig.add_axes([0.02, 0.5 - 0.49 * k, 0.96, 0.45])
+            show(ax, path, name, norm, cmap, lift(t), f)
+            cargo(ax)
+            ax.set_axis_off()
+            ax.set_title(f"{label}, t = {t * 1e3:4.1f} ms, plate lift {lift(t) * 1e3:5.1f} mm", fontsize=10)
+        fig.canvas.draw()
+        frames.append(Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[:, :, :3]))
+        plt.close(fig)
+    p = os.path.join(out, "container_ddt.gif")
+    frames[0].save(p, save_all=True, append_images=frames[1:], duration=130, loop=0)
+    print(p)
+
+
 def main():
-    if len(sys.argv) != 4 or sys.argv[1] not in ("tube", "container"):
+    if len(sys.argv) != 4 or sys.argv[1] not in ("tube", "container", "ddt"):
         sys.exit(__doc__)
     what, out, run = sys.argv[1:]
     os.makedirs(out, exist_ok=True)
-    {"tube": tube, "container": container}[what](out, run)
+    {"tube": tube, "container": container, "ddt": ddt}[what](out, run)
 
 
 if __name__ == "__main__":

@@ -428,8 +428,9 @@ impl Solver {
     /// dt/t_i, and gas whose induction is over burns within the excitation
     /// time. The mass and the total energy of a cell stay as they are.
     /// Writes the time `time` to `ignited` where a cell ignites by itself;
-    /// returns the fuel burnt by the flame and by self-ignition (kg) and the
-    /// cells that ignited.
+    /// returns the fuel burnt in gas the flame burns and in gas that has
+    /// ignited by itself (kg, less what the equilibrium sets free again), and
+    /// the cells that ignited.
     pub fn react(
         &mut self,
         (mesh, geo, st): (&Mesh, &Geometry, &Stencil),
@@ -473,7 +474,7 @@ impl Solver {
                 flame =
                     (dt * rho_u * s * grad * (fu - fb) / rho).min(deflagration::STEP_SHARE * room);
             }
-            let (mut own, mut start) = (0.0, false);
+            let (mut own, mut start, mut by_itself) = (0.0, false, false);
             if let Some((ind, tau)) = &r.ignition {
                 let mut theta = q[THETA];
                 if theta < 1.0 {
@@ -488,13 +489,14 @@ impl Solver {
                 // keeps such a cell just below one) or by the flame, goes
                 // to the extent of its equilibrium and follows it as it
                 // cools
+                by_itself = theta >= 1.0 - 1e-6;
                 let full = fu - fb;
                 let now = 1.0 - (room - flame) / full;
-                if theta >= 1.0 - 1e-6 || now > 0.9 {
+                if by_itself || now > 0.9 {
                     let x = detonation::hydrogen_in_air(fu);
                     let target = extent(gas, ind, (u, q), (*t, x), (jf, jo, jw), (full, now));
                     // (the front of a flame burns by its speed alone)
-                    let target = if theta >= 1.0 - 1e-6 || now > 0.95 * target {
+                    let target = if by_itself || now > 0.95 * target {
                         target
                     } else {
                         now
@@ -510,7 +512,12 @@ impl Solver {
                 (*t, *a) = cell_state(gas, u, q, *t)?;
             }
             let v = geo.cell_volume[c] * rho;
-            Ok((v * flame, v * own, start))
+            let burnt = v * (flame + own);
+            Ok(if by_itself {
+                (0.0, burnt, start)
+            } else {
+                (burnt, 0.0, start)
+            })
         };
         let out: Vec<Result<(f64, f64, bool), &'static str>> = self
             .u
