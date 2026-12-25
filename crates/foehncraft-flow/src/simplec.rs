@@ -633,6 +633,10 @@ pub const COUPLED_RELAXATION: f64 = 0.98;
 /// at 0.995), so it keeps 0.98.
 pub const COUPLED_RELAXATION_REDUCTION: f64 = 0.995;
 
+/// The least limit of the iterations of a momentum solve with a thick
+/// phase ([`Settings::thick`]).
+pub const THICK_MOMENTUM_ITERATIONS: usize = 500;
+
 /// `[solver]` settings of a flow case.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -753,6 +757,18 @@ pub struct Settings {
     #[serde(skip)]
     #[schemars(skip)]
     pub law: bool,
+    /// The law is that of a phase of `[vof]` (step 41, P2: a thick melt
+    /// under a gas, set by the case). A time step then takes one pressure
+    /// correction per outer iteration: the second one, which hands the
+    /// velocity correction of the neighbours on, has no measure across a
+    /// front where the mobility jumps by the ratio of the viscosities and
+    /// leaves wiggles there. And the momentum solves may take at least
+    /// [`THICK_MOMENTUM_ITERATIONS`] iterations: the rows of the melt are
+    /// those of a diffusion with coefficients 10⁷ times those of the gas,
+    /// and a solve that stops at the usual limit leaves the gas wrong.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub thick: bool,
 }
 
 /// `[solver] multigrid_refresh` (D498).
@@ -962,6 +978,7 @@ impl Default for Settings {
             reduction_defaults: false,
             melting: false,
             law: false,
+            thick: false,
         }
     }
 }
@@ -992,6 +1009,23 @@ impl Settings {
         self.pressure
             .tolerance
             .unwrap_or(if transient { 1e-8 } else { 1e-2 })
+    }
+
+    /// The pressure corrections of an outer iteration of a time step
+    /// (`correctors`; one with a thick phase, see [`Self::thick`]).
+    pub fn piso_correctors(&self) -> usize {
+        if self.thick { 1 } else { self.correctors }
+    }
+
+    /// The limit of the iterations of a momentum solve
+    /// (`[solver.momentum] max_iter`; with a thick phase at least
+    /// [`THICK_MOMENTUM_ITERATIONS`]).
+    pub fn momentum_max_iter(&self) -> usize {
+        if self.thick {
+            self.momentum.max_iter.max(THICK_MOMENTUM_ITERATIONS)
+        } else {
+            self.momentum.max_iter
+        }
     }
 
     /// PISO with the SIMPLEC-type corrector ([`PisoCorrector`]).
@@ -1319,6 +1353,9 @@ pub struct Physics {
     /// The phase-change rate per cell of a volume-of-fluid case (MP2,
     /// kg/(m³ s), evaporation positive), for the field output.
     pub vof_phase_change: Option<std::sync::Arc<Vec<f64>>>,
+    /// The fill time per cell of a filling by the volume-of-fluid method
+    /// (step 41, P2; s, −1 where the melt has not come), for the output.
+    pub fill_time: Option<std::sync::Arc<Vec<f64>>>,
     /// The volume the phase change adds per second in the continuity rows
     /// of the current step (m³/s, MP2): the volume account of the run
     /// checks the net boundary volume flow against it.
@@ -1398,6 +1435,7 @@ impl Physics {
             grid_flux: None,
             vof_alpha: None,
             vof_phase_change: None,
+            fill_time: None,
             vof_volume_made: None,
             two_fluid_volume: None,
             gas_velocity: None,
@@ -3544,6 +3582,7 @@ impl Flow {
         time: Option<TimeTerms>,
     ) -> Result<f64> {
         let (f, w) = (self.f, self.w);
+        let step = time.as_ref().map(|t| (t.a[0], t.dt));
         self.dev.momentum_rows(&MomentumRowArgs {
             cp: w.cp,
             cn: w.cn,
@@ -3562,6 +3601,13 @@ impl Flow {
             dc: w.dc,
             diag: w.diag,
         })?;
+        // a thick melt under a gas (step 41, P2): the mobility of the
+        // corrector with the density of the new time
+        if let (Some(v), Some((a0, dt))) = (self.vof.as_deref(), step) {
+            if v.thick() && self.settings.simplec_corrector() {
+                v.bound_mobility(self.dev.as_mut(), w.dc, a0, dt)?;
+            }
+        }
         if let Some(src) = self.source {
             for (r, q) in w.rhs.all().into_iter().zip(src.all()) {
                 self.dev.lincomb(r, 1.0, r, 1.0, q)?;
@@ -3793,7 +3839,7 @@ impl Flow {
         let (f, w) = (self.f, self.w);
         let sym = self.per_component_diagonal();
         let s = &self.settings;
-        let (tol, max) = (s.momentum_tol(self.transient), s.momentum.max_iter);
+        let (tol, max) = (s.momentum_tol(self.transient), s.momentum_max_iter());
         for i in 0..3 {
             if sym {
                 // the diagonal of this component (symmetry planes)
@@ -3830,7 +3876,7 @@ impl Flow {
     fn momentum_solve_turned(&mut self, scale: f64, res: &mut Residuals) -> Result<()> {
         let (f, w) = (self.f, self.w);
         let s = &self.settings;
-        let (tol, max) = (s.momentum_tol(self.transient), s.momentum.max_iter);
+        let (tol, max) = (s.momentum_tol(self.transient), s.momentum_max_iter());
         let d = &self.disc;
         let n = d.n_cells;
         let val = self.dev.download(w.val)?;
@@ -5079,6 +5125,7 @@ impl Flow {
         let mu = v.mu_face(self.dev.as_ref(), &af);
         self.phys.vof_alpha = Some(std::sync::Arc::new(v.alpha_host.clone()));
         self.phys.vof_phase_change = v.phase_rate_density().map(std::sync::Arc::new);
+        self.phys.fill_time = v.fill_time().map(|t| std::sync::Arc::new(t.to_vec()));
         self.phys.vof_volume_made = src.as_ref().map(|x| -v.sum(x));
         self.phys.mass_rate = v.mass_rate;
         let mix = v.thermal_mixture();

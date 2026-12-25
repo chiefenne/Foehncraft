@@ -779,6 +779,12 @@ pub struct Vof {
     pub offset: Buf,
     /// ρ per cell (device).
     pub rho_c: Buf,
+    /// A phase has a viscosity law (step 41, P2): a thick fluid.
+    thick: bool,
+    /// A filling (venting walls or a phase with a viscosity law): the
+    /// phase that fills and the time at which its fraction in a cell first
+    /// reached one half (s; −1: not yet), the field `fill_time`.
+    fill: Option<(usize, Vec<f64>)>,
     /// The balanced body force B_P per unit volume (device).
     pub body: Buf3,
     /// Scratch of the volume-based pressure rows: c_f/ρ_f.
@@ -1108,6 +1114,8 @@ impl Vof {
             tension: face(dev)?,
             offset: face(dev)?,
             rho_c: cell(dev)?,
+            thick: false,
+            fill: None,
             body: Buf3 {
                 x: cell(dev)?,
                 y: cell(dev)?,
@@ -2205,6 +2213,62 @@ impl Vof {
         })
     }
 
+    /// Starts the account of the fill time for the phase `phase`: the
+    /// cells it holds now count as filled at the time zero.
+    pub(crate) fn start_fill(&mut self, phase: usize) {
+        if self.fill.is_none() {
+            self.fill = Some((phase, vec![-1.0; self.alpha_host.len()]));
+            self.record_fill(0.0);
+        }
+    }
+
+    /// Notes the cells that the filling phase has reached by the time
+    /// `time` (the end of an accepted step).
+    pub fn record_fill(&mut self, time: f64) {
+        let Some((phase, at)) = self.fill.as_mut() else {
+            return;
+        };
+        for (t, a) in at.iter_mut().zip(&self.alpha_host) {
+            let a = if *phase == 0 { *a } else { 1.0 - *a };
+            if *t < 0.0 && a >= 0.5 {
+                *t = time;
+            }
+        }
+    }
+
+    /// The fill time per cell of a filling (s; −1 where the filling phase
+    /// has not come), for the field output.
+    pub fn fill_time(&self) -> Option<&[f64]> {
+        self.fill.as_ref().map(|f| f.1.as_slice())
+    }
+
+    /// A phase has a viscosity law (step 41, P2).
+    pub fn thick(&self) -> bool {
+        self.thick
+    }
+
+    /// Bounds the mobility D^C_P = V/(a_P + Σ a_N) of the SIMPLEC-type
+    /// corrector of a time step by Δt/(a₀ ρ_P) with the density of the new
+    /// time. The row sum of a cell is its time term less the mass it
+    /// gains, ρ_P V/Δt + Σ ṁ_f = ρ_Pⁿ V/Δt: in a cell that the melt has
+    /// just entered that is the density of the air that was there, and the
+    /// correction of the cell's velocity, which the reconstruction of the
+    /// pressure force scales with the new density, comes out too large by
+    /// the ratio of the two (a hundredfold at a melt front).
+    pub fn bound_mobility(
+        &self,
+        dev: &mut dyn FlowDevice,
+        dc: Buf,
+        a0: f64,
+        dt: f64,
+    ) -> Result<()> {
+        let mut d = dev.download(dc)?;
+        for (d, rho) in d.iter_mut().zip(&self.rho_cell) {
+            *d = d.min(dt / (a0 * rho));
+        }
+        dev.upload(dc, &d)
+    }
+
     /// The cap of the pressure reconstruction ([`crate::device::VofOp::
     /// Reconstruct`]): 1 with a phase change (MP2), 0 without (MP1 rows
     /// unchanged).
@@ -2447,6 +2511,9 @@ impl Vof {
         if let Some(j) = subgrid {
             faces.push(("subgrid_flux".into(), j));
         }
+        if let Some((_, t)) = &self.fill {
+            cells.push(named("fill_time", &t[..own]));
+        }
         if let Some([n, n1]) = &self.old {
             cells.push(named("rho_old_0", &n[..own]));
             cells.push(named("rho_old_1", &n1[..own]));
@@ -2525,6 +2592,12 @@ impl Vof {
         };
         let a = get(&r.cells, "alpha", nc)?;
         let af = get(&r.faces, "alpha_mean", nf)?;
+        // (a file of before the fill time: the cells count from now on)
+        if let Some((_, t)) = self.fill.as_mut() {
+            if r.cells.iter().any(|(k, _)| k == "fill_time") {
+                *t = get(&r.cells, "fill_time", nc)?;
+            }
+        }
         self.old = if r.cells.iter().any(|(k, _)| k == "rho_old_0") {
             Some([
                 get(&r.cells, "rho_old_0", nc)?,
@@ -2777,6 +2850,8 @@ fn attach_with(
         let pressure = s.pressure.map_or(0.0, |p| p - operating);
         if let Some(v) = fl.vof.as_deref_mut() {
             v.set_vent(s, cells, pressure);
+            let gas = usize::from(v.rho[1] < v.rho[0]);
+            v.start_fill(1 - gas);
         }
     }
     // a phase with a viscosity law starts with the value at 1/s
@@ -2786,6 +2861,8 @@ fn attach_with(
         fl.vof.as_deref_mut(),
     ) {
         v.mu[i] = mu;
+        v.thick = true;
+        v.start_fill(i);
     }
     Ok(())
 }

@@ -1070,12 +1070,12 @@ impl Transient {
             fl.dev.sync()?;
             fl.timings.pressure_assembly += t.elapsed().as_secs_f64();
 
-            for j in 1..=s.correctors {
+            for j in 1..=s.piso_correctors() {
                 let rebuild = rebuild_step && k == 1 && j == 1;
                 res.pressure_iterations += fl.pressure_correction(w.m, rebuild)?;
                 let t = Instant::now();
                 fl.corrections(w.m, alpha_p)?;
-                if j < s.correctors {
+                if j < s.piso_correctors() {
                     // u' = δ − D∇p' of this corrector (δ = 0 in the first)
                     if j == 1 {
                         for b in l.ucorr.all() {
@@ -1174,6 +1174,10 @@ impl Transient {
         fl.timings.gradients += t.elapsed().as_secs_f64();
         self.clock.time += dt;
         self.clock.step += 1;
+        if let Some(v) = fl.vof.as_deref_mut() {
+            v.record_fill(self.clock.time);
+            fl.phys.fill_time = v.fill_time().map(|t| std::sync::Arc::new(t.to_vec()));
+        }
         self.clock.dt_prev2 = self.clock.dt_prev;
         self.clock.dt_prev = dt;
         self.clock.levels = (self.clock.levels + 1).min(2);
@@ -1428,6 +1432,10 @@ impl Transient {
         fl.timings.gradients += t.elapsed().as_secs_f64();
         self.clock.time += dt;
         self.clock.step += 1;
+        if let Some(v) = fl.vof.as_deref_mut() {
+            v.record_fill(self.clock.time);
+            fl.phys.fill_time = v.fill_time().map(|t| std::sync::Arc::new(t.to_vec()));
+        }
         self.clock.dt_prev2 = self.clock.dt_prev;
         self.clock.dt_prev = dt;
         self.clock.levels = (self.clock.levels + 1).min(2);

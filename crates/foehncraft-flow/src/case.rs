@@ -1513,6 +1513,7 @@ impl FlowCase {
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
         c.solver.melting = !crate::melting::regions(&c).is_empty();
         c.solver.law = crate::rheology::law(&c).ok().flatten().is_some();
+        c.solver.thick = crate::rheology::phase(&c).is_some();
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)
         if let Some(e) = &mut c.energy
@@ -6349,6 +6350,13 @@ pub(crate) fn write_fields(
     if let Some(a) = &fl.phys.vof_phase_change {
         fields.push(CellField {
             name: "phase_change_rate",
+            values: a,
+        });
+    }
+    // the fill time of a filling (step 41, P2)
+    if let Some(a) = &fl.phys.fill_time {
+        fields.push(CellField {
+            name: "fill_time",
             values: a,
         });
     }

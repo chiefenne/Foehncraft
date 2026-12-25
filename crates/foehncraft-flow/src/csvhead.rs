@@ -370,6 +370,7 @@ const LINE: &[Rule] = &[
     ("nu_t", "m²/s", "Turbulent viscosity", "field"),
     ("viscosity", "Pa s", "Viscosity of the fluid's law", "field"),
     ("shear_rate", "1/s", "Shear rate", "field"),
+    ("fill_time", "s", "Fill time", "field"),
     ("wall_distance", "m", "Wall distance", "field"),
     ("zeta", "-", "zeta", "field"),
     ("f", "1/s", "Elliptic relaxation f", "field"),
