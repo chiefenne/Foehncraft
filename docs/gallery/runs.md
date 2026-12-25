@@ -1060,7 +1060,7 @@ more than halved the time. (--set mesh.renumber=rcm)
 ```
 
 The command works while the run goes on, also from another terminal, and as
-the tool `run.timing` for scripts and assistants. It knows these causes:
+the tool `post.timing` for scripts and assistants. It knows these causes:
 
 | Finding | What the clocks show |
 |---|---|

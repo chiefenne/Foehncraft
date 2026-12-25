@@ -1,4 +1,4 @@
-//! `post.derive`: derived fields from a restart file (D72); `run.timing`:
+//! `post.derive`: derived fields from a restart file (D72); `post.timing`:
 //! where the wall time of a run goes.
 
 use crate::{Action, Category, Ctx, Tool};
@@ -627,7 +627,7 @@ impl Tool for SprayPenetration {
     }
 }
 
-/// Input of `run.timing`, the argument of `foehn post timing`.
+/// Input of `post.timing`, the argument of `foehn post timing`.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimingInput {
@@ -635,11 +635,11 @@ pub struct TimingInput {
     pub directory: PathBuf,
 }
 
-/// `run.timing`.
+/// `post.timing`.
 pub struct Timing;
 
 impl Tool for Timing {
-    const ID: &'static str = "run.timing";
+    const ID: &'static str = "post.timing";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "Where the wall time of a flow run goes, also while it runs: seconds per phase, busy cores, slow iterations, and the settings that help.";
     const CATEGORY: Category = Category::Post;

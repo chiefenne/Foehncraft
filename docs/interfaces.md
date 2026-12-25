@@ -28,7 +28,7 @@ code by `foehn schema --markdown`).
 | `foehn run --script FILE` | Replays the tool calls of a journal or a run record in order (`--keep-going` past a call that ends differently from its record); exit 1 when one does; see [Journal and replay](#journal-and-replay-d197). |
 | `foehn mcp --read-root DIR --write-root DIR` | Serves every tool to an assistant as an MCP server on standard input and output (L18); refuses to start without both roots; see [MCP server](#mcp-server-l18) and [agents.md](agents.md). |
 | `foehn post derive CASE` | Writes the fields with derived fields (D72) from a restart file of the case (`--restart`, default `latest`), the file the run writes with `[output] derived` at that iteration or step (byte for byte). `--fields a,b` picks the fields (default `output.derived`, or all), `--file` the output (default `derived.vtkhdf`, `derived_<N>.vtkhdf` for `restart_<N>.h5`, next to the restart file). `--set`, `--out`, `--read-root` and `--write-root` as for `flow`. |
-| `foehn post timing DIR` | Where the wall time of a flow run goes, also while it runs: seconds per phase, busy cores, slow iterations, and the settings that help (tool `run.timing`; reads `timing.json` of the output directory `DIR`). |
+| `foehn post timing DIR` | Where the wall time of a flow run goes, also while it runs: seconds per phase, busy cores, slow iterations, and the settings that help (tool `post.timing`; reads `timing.json` of the output directory `DIR`). |
 
 ## Exit codes (D64)
 

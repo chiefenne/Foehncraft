@@ -775,7 +775,7 @@ target/release/foehn flow examples/cases/flow/monitors_taylor_couette.toml --out
 
    It prints the seconds per phase, the busy cores and, when something
    stands out, a finding with the setting that helps. An assistant gets the
-   same from the tool `run.timing`.
+   same from the tool `post.timing`.
 2. Look at single iterations in `output/my_case/timing.csv` (one row each)
    or as a picture:
 

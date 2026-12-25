@@ -2,7 +2,7 @@
 //! phase per outer iteration (steady) or time step (`timing.csv`), a
 //! message for an iteration that takes much longer than the ones before
 //! with the phase and the likely reason (`RUN029`), and the findings with
-//! the settings that help (`timing.json`, the log, the tool `run.timing`).
+//! the settings that help (`timing.json`, the log, the tool `post.timing`).
 //!
 //! The numbers are read from the solver's own clocks ([`Timings`]) and, on
 //! Linux, from `/proc/self/stat` (busy cores, pages read back from the
