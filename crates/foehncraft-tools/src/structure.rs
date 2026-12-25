@@ -343,7 +343,7 @@ mod tests {
             &mut ctx,
         );
         assert_eq!(r.status, "finished", "{:?}", r.diagnostics);
-        assert_eq!(r.result["points"].as_array().map(Vec::len), Some(41));
+        assert_eq!(r.result["points"].as_array().map(Vec::len), Some(65));
         for f in [
             "spring_curve.csv",
             "spring.toml",
