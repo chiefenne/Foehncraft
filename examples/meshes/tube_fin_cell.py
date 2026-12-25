@@ -145,7 +145,7 @@ def main() -> None:
     names = ["air_in", "air_out", "water_in", "water_out", "mid_fin", "mid_gap", "axis", "mid_pitch"]
     surfaces = {n: [] for n in names}
     for a, b in edges.values():
-        (xa, ya), (xb, yb) = pts[a], pts[b]
+        (xa, ya), (_, yb) = pts[a], pts[b]
         if abs(ya) < 1e-6 and abs(yb) < 1e-6:
             n = "axis"
         elif abs(ya - H) < 1e-6 and abs(yb - H) < 1e-6:

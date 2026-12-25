@@ -85,6 +85,7 @@ tolerance = 1e-9
 max_iterations = 2000
 [solver.energy]
 relaxation = 1.0
+preconditioner = "reduction"
 "#;
     let case = FlowCase::from_toml(text, Path::new(".")).unwrap();
     let dir = std::env::temp_dir().join(format!("foehncraft_straight_fin_{}", std::process::id()));
