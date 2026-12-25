@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**275 features: 51 verified, 223 partial, 1 unverified.**
+**276 features: 51 verified, 224 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -252,7 +252,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Immersed bodies | [Near-body refinement of hexahedra with hanging-node faces (L13 stage 2f)](#immersed-refine) | partial |
 | Immersed bodies | [STL bodies, cut out of the mesh or penalised, with sharp edges and face points (L13 stage 2)](#immersed-stl) | partial |
 | Immersed bodies | [Density-field topology search with the Brinkman penalisation, iso-surface by marching tetrahedra (L13 stage 1)](#immersed-topology) | partial |
-| Particles without a mesh | [Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4)](#sph-liquid) | partial |
+| Particles without a mesh | [Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4 and S7)](#sph-liquid) | partial |
 | Particles without a mesh | [Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)](#sph-coupled) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
@@ -261,6 +261,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Structures | [Thermal strain loads on beams and shells from a temperature change and a difference across the thickness (L53, MS5 part 3)](#structure-thermal) | partial |
 | Structures | [Quadratic solids: ten-node tetrahedra and twenty-node hexahedra from a second-order Gmsh file or a block (L53, MS5 part 3b)](#structure-solids) | partial |
 | Structures | [Unilateral contact with rigid seats and stops: exact in statics, penalty at the end of each generalised-α step (L53, MS5 part 4)](#structure-contact) | partial |
+| Structures | [Coil springs of beam elements, cylindrical and conical, with coils that land on rigid plates, and their force curve as the spring of a body (L52, relief valve stage RV9)](#structure-coil) | partial |
 | Structures | [Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)](#structure-body) | partial |
 | Structures | [A body on its spring law moved by the flow, with mesh morphing and a seal (relief valve stage RV2, MS1, MS3)](#structure-body_flow) | partial |
 | Structures | [A relief plate moved by the flow on a block grid of one topology, smoothed during the run, with sliding walls (relief valve block-mesh stages BV2, BV3)](#structure-body_flow_block) | partial |
@@ -2086,6 +2087,7 @@ Range: mach 0 … 2.1.
 
 **partial** (a model without reference data; gaps written) · id `compressible.total_energy` · switch `[energy] density = "compressible"` · decisions D415
 
+- exact: [`energy_source_faces`](../../crates/foehncraft-kernels/src/allspeed.rs): the face terms of the energy source against hand values; a boundary face without shear (symmetry, wedge, open) does no friction work even where its velocity differs from the cell's (stage AS9)
 - exact: [`sound_pulse_tube`](../../examples/cases/flow/sound_pulse_tube.toml): sound at the isentropic speed √(γ R T/M) = 347.2 m/s (velocity error 1.0·10⁻³, order 1.99); the two pulses 42 mK warm and the gas of the start pulse 85 mK cold, each particle on its isentrope; the total energy of the closed tube kept to 2·10⁻¹⁴ J of 0.62 J over 420 steps (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#all-speed-total-energy))
 - exact: [`sound_pulse_runs_at_the_speed_of_sound`](../../crates/foehncraft-flow/tests/compressible.rs): the speed, the temperature of the pulses and of the cold spot to 3·10⁻⁴ K, the total energy to 10⁻¹¹
 - exact: [`closed_tube_keeps_its_total_energy`](../../crates/foehncraft-flow/tests/compressible.rs): a pulse of 20 kPa (waves of Mach number 0.06 that steepen): total energy and mass of the closed tube to 10⁻¹¹ (measured 4·10⁻¹⁵ J and 10⁻¹³), the warmest gas on the isentrope to 5·10⁻³ K
@@ -2152,8 +2154,9 @@ Range: mach 0 … 3.3.
 
 ### Hybrid flux of the all-speed form: a central shock flux in the cells of a shock (stage AS3b)
 
-**partial** (a model without reference data; gaps written) · id `compressible.hybrid_flux` · switch `[energy] density = "compressible" with [compressible] flux = "hybrid"` · decisions D414
+**partial** (gaps written) · id `compressible.hybrid_flux` · switch `[energy] density = "compressible" with [compressible] flux = "hybrid"` · decisions D414
 
+- reference-data: [`underexpanded_round_jet`](../../examples/cases/flow/underexpanded_round_jet.toml): check V10, stage AS9: the Mach disk of a round sonic jet at p₀/pₐ = 15 (Mach 4.4 ahead of it, k-ω SST, a wedge of 21 280 cells, the coupled algorithm) at x/D = 2.681 against the measured law 0.67 √(p₀/pₐ) = 2.595 of Ashkenas & Sherman (1966); the ratio 10 and coarser and finer meshes on the step page (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#mach-disk))
 - exact: [`shock_tube_sod`](../../examples/cases/flow/shock_tube_sod.toml): the shock tube of Sod on 400 cells against the exact Riemann solution (check V2): mean errors of density, velocity and pressure 0.26 %, 0.50 % and 0.20 %, the shock 0.02 cells from its exact place, the pressure behind it 1.7 % of the jump too high (34 % and half a cell with the pressure-based flux); the closed tube keeps its mass to 3·10⁻¹⁰ and its total energy to 5·10⁻¹⁰ J (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#all-speed-shock-flux))
 - exact: [`sod_shock_tube_follows_the_exact_solution`](../../crates/foehncraft-flow/tests/compressible.rs): mean errors, shock within a quarter of a cell, overshoot below 4 %, mass to 10⁻⁷ and total energy to 10⁻⁸ J, no warning of the mass account, the faces of the shock flux listed (CMP008); the pressure-based flux leaves more than 20 %
 - exact: [`shock_tube_lax`](../../examples/cases/flow/shock_tube_lax.toml): the shock tube of Lax (a strong contact surface, a moving left state): mean errors 1.35 %, 0.27 % and 0.29 %, the shock 0.01 cells from its place, 6.5 % overshoot (27 % with the pressure-based flux) (passes in CI (set linux), not yet in the manual) ([results](../cases/flow.md#all-speed-compressible-flow))
@@ -2182,15 +2185,15 @@ Gaps:
 - 6 to 7 % of the jump are left as an overshoot behind the shocks of the Lax tube and of the pressure ratio 30; in the nozzle the pressure leaves the exact curve two cells in front of the shock
 - the tube with two rarefactions keeps wiggles of the start in its middle, and the shock flux acts weakly on four faces at the inner ends of the rarefactions
 - the observed order at a shock and the entropy condition (check V2) are not measured
-- no check with the coupled algorithm, on a stretched or an unstructured mesh, or of a shear layer that is not aligned with the mesh (where the compression gate could open)
+- no exact check with the coupled algorithm or on a stretched or unstructured mesh; in the shear layer of the round jet, which is not aligned with the mesh, the compression gate opens in patches (blending_threshold 0.001)
 - a weak oblique shock across the mesh (Mach 1.27 normal to it) keeps the blending between 0.2 and 1, and a steady run cycles; the run holds the blending after 200 iterations without progress and says so (CMP008): a tenth of the jump stays as an overshoot, and the shock offset and the overshoot depend in their last digits on the iteration the hold falls on
 - one oblique shock only (10° at Mach 2); no stronger one, no detached shock, no reflected shock
 - the default pressure switch (blending_threshold 0.005) misses the weak oblique shocks that cross on the axis of a plane jet on a fine mesh (the plume on 171 400 cells, stage AS9b): the gas there loses entropy (148 J/(kg K) below the jet core after 90 outer iterations) and runs away in second order; 0.001 keeps the run; the sensor does not check the entropy
 - the sensor follows the outer iterations: relaxed by 0.5 in a steady run, only growing within a time step, so the faces a step marks depend on its iterates (a face marked by an early iterate stays marked for that step)
 - what the all-speed form itself does not have yet (compressible.all_speed): turbulence, several ranks, the GPU
-- no reference-data case
+- one reference-data case (a round free jet); its disk stands 2 to 4 % downstream of the measured one on 40 cells across the exit; at a pressure ratio of 20 that mesh does not settle, the gas ahead of the disk loses entropy on the axis (a coarser one does settle)
 
-Range: mach 0 … 2.5.
+Range: mach 0 … 4.7.
 
 <a id="compressible-moving_mesh"></a>
 
@@ -2320,14 +2323,13 @@ Range: mach 0 … 1.4.
 - exact: [`adiabatic_plate_at_mach_0_8_has_the_recovery_temperature_and_the_friction_of_van_driest`](../../crates/foehncraft-flow/tests/compressible.rs): the TMR plate at Mach 0.8 with k-ω SST and the step per cell: the recovery factor and the friction of van Driest II within the bands of stage AS8, 848 outer iterations (906 with the global step; more than 2000 with the whole largest speed as the cut-off of the reference speed)
 - consistency: [`coupled_algorithm_gives_the_simplec_solution`](../../crates/foehncraft-flow/tests/compressible.rs): the lid cavity at Mach 0.003: the coupled algorithm with the step per cell gives the centre-line velocities of SIMPLEC to 10⁻⁷
 - consistency: [`ranks_find_the_bits_of_one_rank`](../../crates/foehncraft-flow/tests/compressible.rs): the gas film (coupled, with the step per cell) on two and four ranks byte for byte as on one rank
-- consistency: [`underexpanded_jet_start`](../../examples/cases/flow/underexpanded_jet_start.toml): a plane nozzle at 13.9 times the ambient pressure and 1709.7 K (exit Mach 2.0) started from still air with k-ω SST on 31 284 cells: no failure, the limits only during the start (457 of 3000 outer iterations; 215 with courant_acoustic_start = 5), none at the end, residuals 9·10⁻⁵ (momentum) to 2·10⁻⁵ and a net mass flow of 2·10⁻⁷ of the inflow after 3000 (Mach 2.96, lowest pressure 40.9 kPa); no cell above the total temperature of the inlet. With the global step the case stopped with a negative pressure in its second outer iteration (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#all-speed-jet-start))
+- consistency: [`underexpanded_jet_start`](../../examples/cases/flow/underexpanded_jet_start.toml): a plane nozzle at 13.9 times the ambient pressure and 1709.7 K (exit Mach 2.0) started from still air with k-ω SST on 31 284 cells: no failure, the limits only during the start (64 outer iterations), none at the end, every residual below 10⁻⁷ after 1226 (Mach 2.89, lowest pressure 44.9 kPa); no cell above the total temperature of the inlet. With the global step the case stopped with a negative pressure in its second outer iteration (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#all-speed-jet-start))
 - consistency: [`steady_restart_continues_bit_identically`](../../crates/foehncraft-flow/tests/compressible.rs): steady all-speed runs (wedge, nozzle, cavity, coupled cavity) continue from their restart file bit for bit, with the Courant number, its ramp and the factors of the cut cells in the file
 - exact: [`the_acoustic_courant_number_grows_geometrically_to_its_end`](../../crates/foehncraft-flow/src/local_step.rs): the acoustic Courant number grows from courant_acoustic_start to courant_acoustic over courant_acoustic_ramp outer iterations (the geometric mean half way), never falls, and is courant_acoustic from the first iteration without a ramp (stage AS9b, D454)
 - consistency: recorded run (the AS9a cases with the ramp of the acoustic Courant number (stage AS9b, 2026-12-09, CPU, tools/check/all_speed.py)): with a ramp from 5 over 500 outer iterations as the default the gas film took 35, 98 and 316 outer iterations (36, 98, 315 before), the plates at Mach 0.2 and 0.8 641 and 839 (639, 848), the diffusers 2511 and 2585 (2507, 2586), but the supersonic nozzle of coupled_algorithm_finds_the_same_shock 322 (178) and the check jet settled 500 outer iterations later; so the ramp is off unless courant_acoustic_start is given: the nozzle 178 again, the gas film 36, 98 and 315, the plates 641 and 821 (639, 848), the weak diffuser 2511 (2507), within 3 % ([results](../requirements/step33-all-speed-compressible.md#917-stage-as9b-as-built-the-start-of-a-fine-mesh-2026-12-09))
 
 Gaps:
 
-- no reference data of the jet: the Mach-disk check V10 (measured positions) comes with stage AS9
 - the turbulent plume of the check case does not converge below about 10⁻⁴ (a mean that is nearly steady); the nearly inviscid (laminar) plume does not become steady at all: its shear layers keep cells limited
 - the gas film takes about 30 % more outer iterations than with the global step (315 against 247 on the finest mesh)
 - SIMPLEC and SIMPLE keep their relaxation (D452 asked for the step in every steady all-speed run): with the step as well their shock checks took two to three times the outer iterations, with the step on the energy alone the wedge diverged; the maintainer kept the narrower default (D452, card of 2026-12-09)
@@ -2346,7 +2348,7 @@ Range: mach 0 … 3.
 - exact: [`falls_are_cut_to_the_rate`](../../crates/foehncraft-flow/src/local_step.rs): a fall above positivity_rate is cut to exactly that fraction and counted, a smaller fall and a rise pass, rate 0 and the first outer iteration cut nothing
 - exact: [`values_are_clipped_to_the_limits`](../../crates/foehncraft-flow/src/local_step.rs): negative pressures and temperatures and a hot spot are set to pressure_min, temperature_min and temperature_max
 - consistency: [`limit_line_names_counts_and_cell`](../../crates/foehncraft-flow/src/local_step.rs): CMP013 names the counts and the cell with the largest fall
-- consistency: [`underexpanded_jet_start`](../../examples/cases/flow/underexpanded_jet_start.toml): the jet start limits cells in 457 of 3000 outer iterations (468 of 2000 in AS9a: 266 cells at the inlet in the first one, the jet head and its arrival at the outlet later, the last logged at 500; 215 with courant_acoustic_start = 5) and none at the end; flow.json says so (local_step) (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#all-speed-jet-start))
+- consistency: [`underexpanded_jet_start`](../../examples/cases/flow/underexpanded_jet_start.toml): the jet start limits cells in 64 of 1226 outer iterations (the inlet in the first one, the jet head and its arrival at the outlet later) and none at the end; flow.json says so (local_step) (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#all-speed-jet-start))
 - consistency: [`supersonic_inflow_without_its_pressure_is_listed`](../../crates/foehncraft-flow/tests/compressible.rs): a run that still fails (the global step, one pressure iteration) stops with CMP003, names the unconverged pressure solves and leaves the report of D63
 
 Gaps:
@@ -4614,9 +4616,9 @@ Gaps:
 
 <a id="sph-liquid"></a>
 
-### Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4)
+### Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4 and S7)
 
-**partial** (gaps written) · id `sph.liquid` · switch `sph.run, sph.fill` · decisions D500, D501, D502, D503, D504, D505, D507, D509, D510
+**partial** (gaps written) · id `sph.liquid` · switch `sph.run, sph.fill` · decisions D500, D501, D502, D503, D504, D505, D507, D509, D510, D514
 
 - exact: [`still_water_keeps_the_hydrostatic_pressure`](../../crates/foehncraft-sph/tests/checks.rs): water at rest for 1 s: pressure within 2 % rms of the bottom pressure, both stabilisations, both precisions, with and without shifting; the tank carries the weight within 3 %
 - exact: [`rotating_cylinders_torque_and_profile`](../../crates/foehncraft-sph/tests/checks.rs): circular Couette flow with 12 particles across the gap: torque of both walls within 5 %, velocity within 0.5 % rms of the wall speed (viscous stress from corrected gradients)
@@ -4627,6 +4629,10 @@ Gaps:
 - exact: [`a_smooth_wall_does_not_brake`](../../crates/foehncraft-sph/tests/checks.rs): a frictionless drum full of water in solid rotation keeps its spin within 0.5 % (without shifting) and 5 % (with)
 - exact: [`still_water_stays_at_rest_beside_sharp_edges`](../../crates/foehncraft-sph/tests/checks.rs): water at rest around a block with sharp edges stays at rest
 - exact: [`a_pair_of_two_sizes_keeps_the_momentum`](../../crates/foehncraft-kernels/src/sph.rs): the forces of two particles of different size are equal and opposite (1e-12)
+- exact: [`the_layer_of_a_turning_wall`](../../crates/foehncraft-kernels/src/sph.rs): the wall function of turning walls (D514): without turning the law of the flat plate bit for bit; far from the wall the laminar stress of von Karman's disc (0.6159), of Boedewadt's turning liquid (0.7729) and of the Ekman layer (1) within 0.5 %; von Karman's turbulent disc, 0.0267 rho (omega r)^1.8 (nu/r)^0.2, within 1 % and the same at any distance beyond the layer; the particle on the wall as the mean of its slice within 0.2 %
+- exact: [`spin_of_a_turning_liquid`](../../crates/foehncraft-kernels/src/sph.rs): the turning rate of the liquid from neighbours on one side: a solid rotation with a shear gives half its curl (1e-12)
+- exact: [`a_turning_disc_has_the_torque_of_its_layer`](../../crates/foehncraft-sph/tests/checks.rs): a laminar disc in a housing under oil that turns at a third of its rate, Re = 1e5, 16 particles on the radius and boundary layers a fifth of a particle thick: the torque within 5 % of the exact similarity solution for the swirl of the oil in the run (1.1 % measured) ([results](../gallery/particles.md#sph-disc))
+- reference-data: recorded run (the four runs of tools/check/sph_disc.py on the CPU, 16 particles on the radius): the disc in a closed housing (gap 0.25 radius) with the torques of disc and housing in balance within 5 %: moment coefficient 4.2 % (Re = 1e6) and 8.4 % (Re = 1e5) below the fits of the measurements of Daily & Nece 1960 (band 10 %); a laminar disc in oil at rest (Re = 1e4) 2.0 % below von Karman's exact solution (band 5 %); with 24 particles on the radius 4.6, 5.4 and 2.1 %; not in CI ([results](../gallery/particles.md#sph-disc))
 
 Gaps:
 
@@ -4636,7 +4642,8 @@ Gaps:
 - at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 4 to 26 of 82 350 particles, down to -11 000 Pa and up to +29 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there
 - the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm
 - particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet
-- wall function: a disc in a closed housing (Daily & Nece 1960) has about a third less torque than the published fit at Re 1e6 with 24 particles per radius, closer than with 16; a gear in an oil bath has 0.09 N m at 1000 rpm and 0.19 at 3000 rpm, against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth; finer particles and air not tried
+- wall function: a gear in an oil bath has 0.14 N m at 1000 rpm and 0.32 at 3000 rpm (0.09 and 0.19 before the layers of turning walls, D514), against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth where they enter it; finer particles and air not tried
+- wall function on turning walls (D514): in a closed housing with laminar layers (Re 1e5) the liquid turns at 0.42 of the disc's rate where about 0.36 is measured, so the torque in balance is 8 % low (5 % with 24 particles on the radius): the layer along the shroud is thinner than a particle; whether a layer is turbulent is not modelled, the larger stress counts, which is up to 1.6 times too much on a disc in a liquid at rest between local Reynolds numbers of 3.5e4 and 2.6e5; a wall slower than 0.23 of the liquid above it takes the layer of a liquid only a little faster than the wall; the flow along the walls that the layers drive is not resolved; not run on a GPU yet
 - no surface tension; air only in the coupling with the finite volumes
 
 <a id="sph-coupled"></a>
@@ -4808,6 +4815,26 @@ Gaps:
 - an impact is not resolved in time: no step cut at contact changes (plan 5.4) and no energy-conserving contact scheme; the energy of the reed example decays but is not checked against a balance
 - the active-set loop refactors the matrix whenever the set changes (1990 factorisations in 2400 steps of the example)
 
+<a id="structure-coil"></a>
+
+### Coil springs of beam elements, cylindrical and conical, with coils that land on rigid plates, and their force curve as the spring of a body (L52, relief valve stage RV9)
+
+**partial** (a model without reference data; gaps written) · id `structure.coil` · switch `structure.coilcurve with [[beams]] helix, [spring_curve]` · decisions D289
+
+- exact: [`the_stiffness_is_that_of_the_curved_wire`](../../crates/foehncraft-structure/tests/coils.rs): stiffness of a cylinder and a cone against the exact solution of the curved wire: 0.4 % on 48 beams per turn, second order down to 0.024 % on 192
+- exact: [`the_coils_of_a_cone_land_one_after_another`](../../crates/foehncraft-structure/tests/coils.rs): a nesting cone against the closed law of a conical spring: within 3 % from the free length to 85 % of it, 11 times stiffer at the end; no node inside a plate
+- exact: [`a_cylinder_ends_where_its_coils_touch`](../../crates/foehncraft-structure/tests/coils.rs): a cylinder closes at 85 to 100 % of the pitch less the wire
+- exact: [`the_surge_has_its_frequency`](../../crates/foehncraft-structure/tests/coils.rs): the first axial mode of a coil with both ends held against the text book surge: within 3 %
+- consistency: [`the_table_makes_the_spring_of_a_body`](../../crates/foehncraft-structure/tests/coils.rs): the written table read back as the spring of a body: the same force within 1e-5
+- contract (diagnostics): [`coils_say_what_is_wrong`](../../crates/foehncraft-structure/tests/coils.rs): STR001 for a coil without turns, a negative diameter, a curve without its beam line and other wrong keys
+
+Gaps:
+
+- small rotations: the equilibrium is that of the undeformed coil; steep pitches and large twists need the corotational formulation of MS9
+- no contact between coils: the curve ends where two would touch
+- a static curve: no surge of the coils in the moving valve, no friction on the plates, no yielding, no stress output
+- no comparison with a measured spring
+
 <a id="structure-body"></a>
 
 ### Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)
@@ -4837,7 +4864,7 @@ Gaps:
 - explicit Runge-Kutta in sub-steps with event location instead of the generalised-alpha of D288; no added-mass stabiliser (needed with liquids, RV2 and later)
 - the spring mass is a constant effective share (Rayleigh's 1/3, a cone from its coil law); no surge modes of the coils, no spring mass on hinged bodies, in series stacks or on springs with a gap
 - no linear state-space block, no FMI or WebAssembly user models (D288 MS2b, MS2c)
-- the conical spring is the continuous-coil model (coils close one after another along a linear radius); no Wahl stress correction, no pitch-angle term, no coil inertia (surge)
+- the conical spring is the continuous-coil model (coils close one after another along a linear radius); no Wahl stress correction, no pitch-angle term, no coil inertia (surge); structure.coilcurve computes the static curve from the wire (structure.coil)
 - a series stack holds only elastic elements and takes the smallest member preload as its preload
 - the ledger is a work account of the body alone; it joins the flow's mechanical-energy account (D119) with RV2
 
