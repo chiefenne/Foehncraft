@@ -28,14 +28,14 @@ turn (left picture). The objectives are two monitors, the static pressure
 drop and the force on the walls in x. The case has 4,896 cells; the pictures
 are of a mesh twice as fine (19,584 cells).
 
-**The numbers.** On 4,896 cells the pressure drop is 0.6534 Pa. In the last
+**The numbers.** On 4,896 cells the pressure drop is 0.6532 Pa. In the last
 column, one per cent more of the input changes the drop by so many per cent:
 
 | Input | dJ/dp | per cent per per cent |
 |---|---|---|
-| `constants.speed` | 1.1631 Pa s/m | +1.780 |
-| `fluid.viscosity` | 57.34 Pa/(Pa s) | +0.220 |
-| `fluid.density` | 0.5098 Pa m³/kg | +0.780 |
+| `constants.speed` | 1.1631 Pa s/m | +1.781 |
+| `fluid.viscosity` | 57.34 Pa/(Pa s) | +0.219 |
+| `fluid.density` | 0.5099 Pa m³/kg | +0.781 |
 
 Pressure drop over ρU² can depend on the Reynolds number only, so the first
 two of the last column must add up to 2 and the last two to 1. They do, to
@@ -67,8 +67,8 @@ finite differences within 3 × 10⁻⁹; the
 [measurement note](../verification/adjoint-a1.md) has all 41 derivatives of
 the four check cases.
 
-**What it costs.** On 4,896 cells the flow takes 480 iterations and about
-5 s, each adjoint 144 to 156 iterations and about 1 s on 4 threads. The number of
+**What it costs.** On 4,896 cells the flow takes 481 iterations and 7 s
+on one core, the adjoints 157 and 146 iterations and 2 s each. The number of
 parameters costs almost nothing.
 
 **What it does not cover yet.** Steady laminar flow of constant density on

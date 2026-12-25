@@ -12,7 +12,7 @@
 # behind it, where the flow has attached again and leaves without backflow.
 # The objectives are monitors: the static pressure drop between inlet and
 # outlet (mass-flow averages) and the force on the walls in x. The flow run
-# takes about 5 s and each adjoint 1 s.
+# takes about 7 s on one core and each adjoint 2 s.
 
 case_format = "0.7"
 

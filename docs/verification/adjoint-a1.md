@@ -88,8 +88,13 @@ measures the error of the difference by a second one four times as wide.
 |---|---|---|
 | iterations of the flow solver | 481 | 1 303 |
 | iterations of the adjoint, pressure drop and wall force | 157, 146 | 228, 196 |
+| threads | 1 | 4 |
+| time of the flow with Newton's method | 7 s | 62 s |
+| time of the adjoint, pressure drop and wall force | 2.0 s, 1.9 s | 8.5 s, 7.4 s |
 
-TIMES
+On a virtual machine with four cores, nothing else running. Four times the
+cells need about 1.4 times the iterations of the linear solver. The table has
+two meshes of one case, not a scaling study.
 
 ## 5. Open
 
