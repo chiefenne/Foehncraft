@@ -3940,6 +3940,8 @@ pub struct ScalarTurbArgs {
     pub prt_model: u32,
     /// Its constant value.
     pub prt: f64,
+    /// Its value per face instead (or [`Raw::EMPTY`]).
+    pub prt_face: Raw<f64>,
     /// Output ρ(Γ + ν_t/Pr_t) per face.
     pub gamma: Raw<f64>,
     /// Output (per boundary face, flux faces off the walls): q d_n/Γ_f.
@@ -3964,7 +3966,12 @@ impl Entry for ScalarTurbFaces {
                 let mu = ld(a.mu.get(), f);
                 let mt = foehncraft_core::math::pmax(ld(a.mu_eff.get(), f) - mu, 0.0);
                 let pr = mu / g0;
-                let prt = crate::turb::thermal::prandtl_t(a.prt_model, a.prt, mt / mu, pr);
+                let prt = if a.prt_face.len > 0 {
+                    ld(a.prt_face.get(), f)
+                } else {
+                    a.prt
+                };
+                let prt = crate::turb::thermal::prandtl_t(a.prt_model, prt, mt / mu, pr);
                 g = g0 + mt / prt;
             }
             *a.gamma.out().add(f) = g;
@@ -3997,6 +4004,8 @@ pub struct ScalarWallArgs {
     pub law: u32,
     /// Pr_t of the log layer.
     pub prt: f64,
+    /// Its value per face instead (or [`Raw::EMPTY`]).
+    pub prt_face: Raw<f64>,
     /// The y⁺ at which T⁺ is taken at least: 11.06 with the scalable
     /// momentum treatment (its log law at ỹ⁺ = max(y⁺, 11.06), section 4.3
     /// of the stage-6 specification), 0 otherwise.
@@ -4029,13 +4038,18 @@ impl Entry for ScalarWallFaces {
             let pr = mu / ld(a.gamma0.get(), f);
             let yp = ld(a.y_plus.get(), i);
             let yt = yp.max(a.y_floor);
-            let g = crate::turb::thermal::wall_conductance_at(a.law, mu, yp, yt, pr, a.prt);
+            let prt = if a.prt_face.len > 0 {
+                ld(a.prt_face.get(), f)
+            } else {
+                a.prt
+            };
+            let g = crate::turb::thermal::wall_conductance_at(a.law, mu, yp, yt, pr, prt);
             *a.gamma.out().add(f) = g;
             if ld(a.bc_a.get(), fb) > 0.5 {
                 *a.bc_b.out().add(fb) = ld(a.fq.get(), fb) / g;
             }
             if a.t_plus.len > 0 {
-                *a.t_plus.out().add(i) = crate::turb::thermal::t_plus(a.law, yt, pr, a.prt);
+                *a.t_plus.out().add(i) = crate::turb::thermal::t_plus(a.law, yt, pr, prt);
             }
         }
     }

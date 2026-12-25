@@ -1,7 +1,8 @@
 //! Core types shared by every Foehncraft crate.
 //!
 //! The crate is `no_std`, so that the same definitions can be compiled for
-//! the CPU and for GPU targets (see `gpu/ptx-kernels`).
+//! the CPU and for GPU targets (see `gpu/ptx-kernels`); on a CPU it links
+//! `std` for the square root of the processor alone ([`math::sqrt`]).
 //!
 //! - [`Real`]: the floating-point type is a generic parameter of the code
 //!   (requirement D7). The reference path is `f64`.
@@ -19,6 +20,9 @@
 //! - [`rng`]: counter-based random numbers keyed by identity, step and event,
 //!   independent of thread or rank order (requirement D47).
 #![no_std]
+
+#[cfg(not(any(target_arch = "nvptx64", target_arch = "amdgpu")))]
+extern crate std;
 
 pub mod date;
 pub mod dual;

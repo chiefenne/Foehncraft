@@ -1776,6 +1776,9 @@ fn boundary_plane(
 pub struct CheckContext {
     /// Laminar flow (turbulence values unused).
     pub laminar: bool,
+    /// The cell zones of the laminar regions of a case with a turbulence
+    /// model (D194, stage MF-C).
+    pub laminar_zones: Vec<String>,
     /// A transient case (`[time]`).
     pub transient: bool,
     /// The potential-flow start (D52).
@@ -2280,7 +2283,28 @@ pub fn check<'a>(
             _ => {}
         }
         let t = bc.turbulence().given();
-        if laminar && !t.is_empty() {
+        // (a boundary of a laminar region, stage MF-C)
+        let of_laminar_region = !ctx.laminar_zones.is_empty()
+            && mesh.boundaries.iter().any(|p| {
+                p.name == *name
+                    && p.range().all(|f| {
+                        let z = mesh.cell_zone[mesh.owner[f] as usize] as usize;
+                        ctx.laminar_zones.contains(&mesh.zones[z])
+                    })
+            });
+        if of_laminar_region {
+            if !t.is_empty() {
+                push(
+                    Level::Warning,
+                    diag::BC_TURBULENCE_UNUSED,
+                    Some(name),
+                    format!(
+                        "{} unused: the fluid region of this boundary is laminar",
+                        t.join(", ")
+                    ),
+                );
+            }
+        } else if laminar && !t.is_empty() {
             push(
                 Level::Warning,
                 diag::BC_TURBULENCE_UNUSED,
@@ -2829,9 +2853,10 @@ pub struct BoundaryArrays {
     pub convection: Vec<f64>,
     /// The driving of the periodic pairs (D29), one per pair of the mesh.
     pub drives: Vec<PeriodicDrive>,
-    /// The mesh has the walls of a phase-change interface
-    /// ([`crate::phase`]): closed fluid parts take a reference cell each.
-    pub phase_walls: bool,
+    /// The flow of a conjugate case, whose fluid parts may be closed: every
+    /// part without a pressure boundary takes a reference cell (the closed
+    /// parts of [`crate::fluids`] and of a phase-change interface).
+    pub closed_parts: bool,
 }
 
 /// The driving of one periodic pair on the mesh.
@@ -2880,10 +2905,11 @@ pub fn arrays<'a>(
         p_points: BTreeMap::new(),
         convection: vec![0.0; nb],
         drives: Vec::new(),
-        phase_walls: mesh
-            .boundaries
-            .iter()
-            .any(|p| p.name.starts_with(crate::phase::PREFIX)),
+        // (rotating zones join their parts through the interfaces)
+        closed_parts: mesh.boundaries.iter().any(|p| {
+            p.name.starts_with(crate::phase::PREFIX)
+                || (at.turning.is_empty() && p.name.starts_with(crate::cht::INTERFACE))
+        }),
     };
     if let Some(per) = &mesh.periodic {
         let cases = periodic_pairs(bcs)?;

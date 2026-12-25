@@ -104,7 +104,18 @@ pub fn revolve(m: &Mesh, angle: f64) -> Result<Mesh, String> {
         soup.set_zone_names(m.zones.clone());
     }
     for c in 0..m.n_cells {
-        let faces: Vec<Vec<u32>> = m.cell_face_iter(c).filter_map(|(f, _)| face(f)).collect();
+        // every face outward: the stored normal points into the neighbour,
+        // and the soup needs one orientation for the whole cell
+        let faces: Vec<Vec<u32>> = m
+            .cell_face_iter(c)
+            .filter_map(|(f, inward)| {
+                let mut v = face(f)?;
+                if inward {
+                    v.reverse();
+                }
+                Some(v)
+            })
+            .collect();
         let zone = m.cell_zone.get(c).copied().unwrap_or(0);
         soup.add_cell_in_zone(faces.iter().map(|v| &v[..]), zone);
     }
@@ -196,6 +207,39 @@ mod tests {
                         assert!(d < 1e-12, "{kind:?} {name}: normal off by {d}");
                     }
                 }
+            }
+        }
+    }
+
+    /// The cells of a mesh file come in any order, so a cell has faces
+    /// whose stored normals point into it. The wedge of a shuffled mesh is
+    /// a valid mesh with the same volumes and planar side planes (stage
+    /// AS9: the band of a mesh of several blocks was refused as BC023).
+    #[test]
+    fn wedges_of_shuffled_cells() {
+        let mut m2 = spec(Kind::Hex, 0.2).generate().unwrap();
+        let ordered = Geometry::compute(&revolve(&m2, 2.0).unwrap()).cell_volume;
+        let perm = crate::renumber::shuffled(m2.n_cells, 5);
+        m2 = crate::renumber::apply(&m2, &perm).unwrap();
+        let m = revolve(&m2, 2.0).unwrap();
+        m.validate().unwrap();
+        let g = Geometry::compute(&m);
+        assert!(g.cell_volume[..m.n_cells].iter().all(|&v| v > 0.0));
+        let sum = |v: &[f64]| v.iter().sum::<f64>();
+        assert!((sum(&g.cell_volume) - sum(&ordered)).abs() < 1e-14);
+        for name in ["zmin", "zmax"] {
+            let p = m.boundary(name).unwrap();
+            let unit = |f: usize| {
+                let a = g.face_area[f];
+                let n = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+                a.map(|x| x / n)
+            };
+            let first = unit(p.start);
+            for f in p.range() {
+                let d = (0..3)
+                    .map(|i| (unit(f)[i] - first[i]).abs())
+                    .fold(0.0, f64::max);
+                assert!(d < 1e-12, "{name}: normal off by {d}");
             }
         }
     }

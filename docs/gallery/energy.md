@@ -43,6 +43,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 403a | [Hydrogen and air in the all-speed form: a shock rolls up a cylinder of hydrogen, a hydrogen-driven shock tube, and a closed vessel that burns to its exact equilibrium](#all-speed-species) | step 33 | `[species]` and `[chemistry]` with `density = "compressible"`, `[analytic]` `right_gas_constant`, `right_heat_capacity_ratio`, sound-pulse `density`, `tools/plot/two_gas_tube_exact.py`, `tools/plot/closed_vessel_exact.py` |
 | 403b | [A transonic diffuser with k-ω SST: a weak and a strong shock, and the layer that separates behind the strong one](#all-speed-turbulence) | step 33 | `[turbulence]` with `density = "compressible"`, `examples/meshes/sajben.py`, `tools/plot/sajben_diffuser.py` |
 | 403d | [An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive](#all-speed-jet-start) | step 33 | `[solver.pseudo_time]` `courant`, `courant_acoustic`, `courant_start`, `energy`, `[solver.limits]`, expressions in `[initial]` `velocity` and `pressure`, steady `fields_at`, `flow.json` `local_step`, CMP013, `examples/meshes/jet_plume.py`, `tools/plot/jet_start.py` |
+| 524 | [The Mach disk of a round under-expanded jet against its measured place](#mach-disk) | step 33, V10 | `[mesh] wedge`, `[compressible] blending_threshold`, `k` and `omega` of open boundaries, `examples/meshes/round_jet.py`, `tools/plot/round_jet.py` |
 | 403g | [Hydrogen pushes hot air along a tube in the low-Mach form: the contact keeps its temperatures and its speed](#low-mach-contact) | step 33 | `[species]` with `properties = "mixture"`, `[solver.scalar] limiter = "barth-jespersen"`, `examples/cases/flow/hydrogen_air_contact.toml`, `tools/plot/hydrogen_air_contact.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
@@ -920,6 +921,156 @@ cargo build --release -p foehncraft-cli
 target/release/foehn flow examples/cases/flow/cht_counterflow_two_fluids.toml --out output/two_fluids
 pip install matplotlib h5py numpy
 python3 -m tools.plot.cht_two_fluids docs/figures/gallery output/two_fluids
+```
+
+<a id="region-models"></a>
+## 534. Laminar air in a narrow gap beside turbulent water: a turbulence model per fluid region
+
+<img src="../figures/gallery/cht_laminar_gas_turbulent_water.png" alt="Four panels over a plate 0.5 m long, the height stretched 14 times: air flows to the right through the lower gap of 2 mm, water to the left above a steel plate of 1 mm. Top: the temperature, the air cools from 350 K at the left to about 314 K at the right, the plate and the water stay near 300 K. Second: the ratio of eddy to molecular viscosity with the gap laminar: zero in the gap and the plate, up to 39 in the water, growing along its path. Third: the same ratio with k-omega SST in both fluids: the water unchanged, a faint band of eddy viscosity of a few times the molecular one in the gap. Bottom: the bulk temperature of the air along the gap: the dots of the laminar gap lie on the line of the exact laminar thermal entry problem, the dots of the run with SST everywhere up to 6 K below it" width="990" height="1035">
+
+**The case.** Many exchangers pair a stream in narrow passages, which is
+laminar, with a turbulent one. `cht_laminar_gas_turbulent_water.toml` is
+one plate of a gas cooler: air at 350 K and 6.75 m/s in a gap of 2 mm
+(Re = 1489 on the hydraulic diameter, below the 2300 of transition)
+against water at 300 K and 1 m/s in a channel of 10 mm (Re = 2.3·10⁴),
+with a steel plate of 1 mm between them. The case has one turbulence
+model, and the air region switches it off (D194, stage MF-C):
+
+```toml
+[turbulence]
+model = "k-omega-sst"
+
+[regions.gas]
+kind = "fluid"
+zones = ["gas"]
+material = "air"
+turbulence = "laminar"
+
+[regions.water]
+kind = "fluid"
+zones = ["water"]
+turbulent_prandtl = 0.9          # a region may have its own Pr_t too
+```
+
+**What the solver does.** The fluids are separate parts of the flow. In
+the cells of a laminar part the rows of k, ω (or ε and ζ) are held, the
+eddy viscosity is exactly zero, and its walls take the molecular shear and
+heat flux without wall functions; the other part does not notice. The
+tests compare each fluid with a run in which every region has that model,
+for k-ω SST, k-ε and k-ε-ζ-f: the turbulent one agrees to 10⁻⁵ K, the
+laminar one has the same pressure gradient and differs only on the cells
+at its inlet and outlet, where a case with a turbulence model has the
+transposed part of the viscous stress and a laminar case has not. The log names the model of each part:
+
+```
+[REG005]   part 1: 2000 cells, regions gas, fluid air at 325 K, laminar, boundaries xmin, xmax, ...
+[REG005]   part 2: 4000 cells, regions water, fluid water at 300 K, k-omega-sst, boundaries ymax, ...
+```
+
+**Result.** The bulk temperature of the air follows the exact solution of
+the laminar thermal entry problem (Graetz, with the resistance of the
+plate) within 0.12 K along the whole gap. The Nusselt number over the last
+fifth is 4.854 against 4.861 of the developed flow (one side isothermal,
+the other insulated; Shah and London 1978), and the pressure drop of
+197.7 Pa is within 1 % of 12 μ U L/h² = 199.5 Pa.
+
+| | gap laminar | k-ω SST in both fluids |
+|---|---|---|
+| pressure drop of the air | 197.7 Pa | 242.4 Pa (+23 %) |
+| heat per mm of depth | 0.530 W | 0.616 W (+16 %) |
+| Nu over the last fifth | 4.854 | 7.148 |
+| largest error of the bulk temperature | 0.12 K | 6.0 K |
+| pressure drop of the water | 370.92 Pa | 370.92 Pa |
+
+One model for the whole case is therefore wrong by a sixth of the heat
+here, and nothing in the run says so: a turbulence model stays turbulent
+at Reynolds numbers at which the real flow is laminar. The run converges
+in 721 SIMPLEC iterations (25 s on 6400 cells).
+
+A region is laminar or takes the model of `[turbulence]`; two different
+turbulence models in one run are refused (REG011).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/cht_laminar_gas_turbulent_water.toml --out output/region_models
+target/release/foehn flow examples/cases/flow/cht_laminar_gas_turbulent_water.toml \
+    --set 'regions.gas.turbulence="k-omega-sst"' --out output/region_models_sst
+pip install matplotlib h5py numpy
+python3 -m tools.plot.cht_region_models docs/figures/gallery output/region_models output/region_models_sst
+python3 tools/check/heat_exchanger.py          # the checks in one command
+```
+
+<a id="closed-parts"></a>
+## 541. A triple-glazed window in winter: argon and krypton sealed between the panes, each with its own pressure
+
+<img src="../figures/gallery/cht_triple_glazing.png" alt="Three panels of a window section 76 mm wide and 500 mm high: pane, argon, pane, krypton, pane, outdoor air. Left: the temperature falls from about 18 °C at the room side to -10 °C in the outdoor air, the gaps warmer at the top than at the bottom. Middle: the vertical velocity: the argon and the krypton rise along their warm pane and sink along the cold one at up to 50 and 67 mm/s, the outdoor air rises everywhere at 2 m/s. Right: the temperature across the window at three heights: straight lines through the gaps at mid height, S-shaped near the ends, with the pressures 986 mbar in the argon, 940 mbar in the krypton and 1013 mbar outside" width="1170" height="648">
+
+**The case.** `cht_triple_glazing.toml` is a window 0.5 m high with two
+sealed gaps: 14 mm of argon and 10 mm of krypton between three panes of
+4 mm. The room is at 20 °C (h = 7.7 W/(m² K)), outdoor air at −10 °C rises
+along the outside at 2 m/s. Radiation and the frame are left out. Three
+fluids, two of them closed, one of them turbulent, in one conjugate case
+(D194, stage MF-B):
+
+```toml
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[buoyancy]
+model = "variable-density"
+[energy]
+density = "variable"
+thermodynamic_pressure = "closed-volume"
+
+[regions.argon]
+kind = "fluid"
+zones = ["argon"]
+material = "argon-fill"
+temperature = 293.15               # of the fill, with 1.01325 bar
+turbulence = "laminar"
+```
+
+**What the solver does.** Every fluid part has its own pressure level. The
+open part takes that of its outlet; each closed part takes a reference
+cell. The body force is (ρ − ρ_ref) g with the reference density of each
+fluid, so a heavy gas beside a light one needs no large pressure to carry
+its own weight. Each closed gas keeps the mass it was filled with, and its
+thermodynamic pressure p₀ follows from that mass and its temperatures,
+p₀ = m R/(M ∫ dV/T).
+
+**Result.**
+
+| | argon | krypton |
+|---|---|---|
+| mean temperature of the two panes | 17.8 and 6.4 °C | 6.4 and −8.8 °C |
+| pressure (filled at 1013.25 mbar) | 985.8 mbar | 939.5 mbar |
+| difference to the outside | −27 mbar | −74 mbar |
+| Rayleigh number on the gap width | 4220 | 7530 |
+| Nusselt number | 1.189 | 1.193 |
+| conduction regime, 1 + Ra/(720 H/L) | 1.164 | 1.209 |
+
+The pressures agree with the formula above to all printed digits. The
+Nusselt numbers are within 2.2 % of the conduction regime of a tall cavity
+(Batchelor 1954): between the ends the heat crosses by conduction, and the
+circulation carries Ra k ΔT/720 of heat upwards, which enters and leaves at
+the ends. The heat into the room side pane is 16.3 W/m² (U = 0.543 W/(m² K)
+without radiation), and the outdoor air takes the same heat to 2·10⁻⁴.
+The pressure differences are the load that bends the panes of a real
+window (a difference of 74 mbar is 7.4 kN/m² on rigid panes; real panes
+give way until most of it is gone).
+
+The run converges in 322 SIMPLEC iterations (21 s on 12 000 cells). With
+wider gaps (18 mm and 12 mm) the residuals stop at 10⁻⁶: above Ra ≈ 5600
+to 8000 the flow in a tall gap turns into a stack of drifting cells, and a
+steady run finds no steady state. That is the flow, not the solver; such a
+gap needs a run in time.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/cht_triple_glazing.toml --out output/triple_glazing
+pip install matplotlib h5py numpy
+python3 -m tools.plot.cht_triple_glazing docs/figures/gallery output/triple_glazing
+python3 -m tools.plot.cht_triple_glazing --check output/triple_glazing
+python3 tools/check/heat_exchanger.py          # the checks in one command
 ```
 
 <a id="heat-pipe"></a>
@@ -2946,9 +3097,9 @@ python3 -m tools.plot.sajben_diffuser docs/figures/gallery output/sajben_weak ou
 <a id="all-speed-jet-start"></a>
 ## 403d. An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive
 
-<img src="../figures/gallery/jet_start_mach.png" alt="Three maps of the Mach number stacked, x from −0.28 to 1.6 m and y from −0.35 to 0.35 m, on a rainbow scale from 0 (blue) to 3 (red), white lines at Mach 1. On the left in each a plane nozzle narrows from 0.18 m to a throat at x = −0.15 m and widens to 0.1 m at its exit at x = 0. Top, after 100 outer iterations: the jet leaves the nozzle at about Mach 2 and spreads into an arrow-shaped head reaching x = 0.7 m, red and orange arms bending back to the top and bottom near x = 0.25 m, cyan and green gas round them, the air on the right still blue. Middle, after 300: a long red core at Mach 3 and more to x = 1.0 m ends at a bright shock, behind which the gas spreads in a wide yellow and green fan to the right edge; the air round the core dark blue. Bottom, at the end of the run: a straight plume about 0.2 m wide with dark red cells at x = 0.25 m and 0.9 m and narrower orange waists at 0.6 m and 1.25 m, framed by thin white sonic lines, the air round it blue" width="640" height="694">
+<img src="../figures/gallery/jet_start_mach.png" alt="Three maps of the Mach number stacked, on a rainbow scale from 0 (blue) to 3 (red), white lines at Mach 1. On the left in each a plane nozzle with its throat at x = −0.15 m and its exit at x = 0. Top, after 100 outer iterations: the jet has a long red core at Mach 2.5 to 3 and an arrow-shaped head at x = 1.5 m, green and cyan gas round it. Middle, after 300: a straight plume with red cells at x = 0.25 m and 0.9 m and orange waists at 0.6 m and 1.2 m, the air round it blue. Bottom, at the end of the run: the same plume, hardly changed." width="640" height="694">
 
-<img src="../figures/gallery/jet_start_temperature.png" alt="The temperature of the same plume at the end of the run on a rainbow scale from 150 K (blue) to 1750 K (red): the nozzle red at its inlet, orange behind the throat, yellow further on and green at the exit (about 800 K); the plume green and turquoise (600 to 900 K) with lighter diamond patterns at x = 0.3 m and 0.6 m and yellow-green spots at 0.6 m and 1.25 m, edged by turquoise and dark blue mixing layers that widen to the right; a thin black line marks the edge of the hot gas; the air round it dark blue at 300 K" width="800" height="332">
+<img src="../figures/gallery/jet_start_temperature.png" alt="The temperature of the same plume at the end of the run on a rainbow scale from 150 K (blue) to 1750 K (red): the nozzle red at its inlet, orange behind the throat and green at the exit (about 900 K); the plume with cool turquoise cells at x = 0.25 m and 0.9 m and warm yellow-green ones at 0.6 m and 1.2 m, edged by turquoise and dark blue mixing layers that widen to the right; a thin black line marks the edge of the hot gas; the air round it dark blue at 300 K" width="800" height="332">
 
 **A jet from rest (step 33, stage AS9a).** A plane converging–diverging
 nozzle (exit Mach 2.0) is fed from a reservoir at 13.9 times the ambient
@@ -2957,24 +3108,24 @@ into a box of still air at 1 bar and 300 K. The jet leaves the nozzle
 under-expanded (about 1.8 times the ambient pressure at the exit) and
 forms shock cells. A steady run has to march it there from rest: the
 head of the starting jet pushes a strong wave into the still air (top
-picture), the core over-expands to above Mach 3 before a shock closes it
-(middle), and the plume settles into its shock cells (bottom). Before
+picture) while the core over-expands to Mach 3, and the plume then settles
+into its shock cells (middle and bottom). Before
 this stage the run stopped with a negative pressure in its second outer
-iteration. Now it runs 3000 outer iterations on 31 284 cells in about
-13 minutes (three threads), with k-ω SST, the hybrid shock flux and the
-coupled algorithm. The limits act in 457 outer iterations, all during
+iteration. Now it converges on 31 284 cells in 1226 outer iterations
+(every residual below 10⁻⁷), with k-ω SST, the hybrid shock flux and the
+coupled algorithm. The limits act in 64 outer iterations, all during
 the start (the inlet in the first, then the jet head on its way to the
-outlet, the last near iteration 500), none at the end; the residuals
-fall to 9·10⁻⁵ (momentum) and 2 to 6·10⁻⁵ (continuity, turbulence) at
-3000, the mean of a turbulent plume that is nearly steady, and the net
-mass flow out of the box is 2·10⁻⁷ of the inflow (at 2000 it still
-swings by about 10⁻⁶). The plume reaches Mach 2.96 at most and
-40.9 kPa at the least, no cell is hotter than the total temperature of
-the inlet (1704.7 K at most against 1709.7 K), and the air stays above
-298 K. With `courant_acoustic_start = 5` (stage AS9b,
-[gallery 403h](#start-from-coarse)) the acoustic Courant number grows
-from 5 to 20 over 500 outer iterations: the limits act in 215, and the
-same plume settles about 500 outer iterations later.
+outlet), none at the end; the net mass flow out of the box is 4·10⁻¹¹ of
+the largest boundary flow. The plume reaches Mach 2.89 at most and
+44.9 kPa at the least, no cell is hotter than the total temperature of
+the inlet (1704.9 K at most against 1709.7 K), and the air stays above
+295 K. As first built the case had no turbulence values for the air
+that the jet draws in and the default shock sensor: its plume still
+widened after 3000 outer iterations, with residuals of 10⁻⁴; both
+settings came with the round jet of [gallery 524](#mach-disk). In the older
+set-up `courant_acoustic_start = 5` (stage AS9b,
+[gallery 403h](#start-from-coarse)) cut the limited outer iterations
+from 457 to 215.
 
 **What changed.** A steady run of the all-speed form with the coupled
 algorithm takes a pseudo-time step per cell,
@@ -3005,7 +3156,7 @@ temperature and the friction of van Driest (848 iterations, 906 before),
 the coupled cavity at Mach 0.003 the flow of SIMPLEC, and the gas film
 on two and four ranks the bits of one rank. All 56 tests of the
 all-speed form pass. The Mach-disk position of under-expanded jets
-against measurements is check V10 of stage AS9. More in
+against measurements is [gallery 524](#mach-disk). More in
 [recipe 403d](../recipes/energy.md#all-speed-jet-start).
 
 ```
@@ -3067,6 +3218,57 @@ target/release/foehn flow examples/cases/flow/hydrogen_air_contact.toml --out ou
     --set energy.initial=300.0
 pip install matplotlib
 python3 -m tools.plot.hydrogen_air_contact docs/figures/gallery output/h2_contact output/h2_contact_300
+```
+
+---
+
+<a id="mach-disk"></a>
+## 524. The Mach disk of a round under-expanded jet against its measured place
+
+<img src="../figures/gallery/round_jet_fields.png" alt="Two round jets, cut through the axis, Mach number above it and temperature below. Each jet bulges out of the nozzle, speeds up from Mach 1 to about 4 and cools from 300 to about 60 K, and ends in a flat shock across the axis that stands just behind the dashed line of the measured position; behind the shock a slow, warm core runs inside a fast ring." width="800" height="710">
+
+<img src="../figures/gallery/round_jet_disk.png" alt="Left: Mach number along the axis for 10 and 15 times the ambient pressure, rising along one common curve and falling through the disk close to the dashed measured positions. Right: computed distances of the disk against pressure ratio, a little above the two measured laws." width="800" height="331">
+
+**A jet with a measured shock (step 33, stage AS9, check V10).** Air at
+300 K from a reservoir at 10 or 15 times the ambient pressure leaves a
+round nozzle at Mach 1. Outside it expands to Mach 4 and more and cools
+to 61 K; the pressure of the still air turns it back in the barrel
+shock, and a shock square to the flow, the Mach disk, closes the barrel.
+Its distance from the exit follows a simple measured law,
+x/D = 0.67 √(p₀/pₐ) (Ashkenas & Sherman 1966), which makes this jet the
+standard check of a solver for strong expansions and shocks. The runs are
+axisymmetric on a wedge of 2 degrees, steady, with k-ω SST:
+
+| p₀/pₐ | measured x/D | 30 cells across the exit | 40 cells (the case) |
+|---|---|---|---|
+| 10 | 2.119 | 2.259 (+6.6 %) | 2.153 (+1.6 %) |
+| 15 | 2.595 | 2.706 (+4.3 %) | 2.681 (+3.3 %) |
+| 20 | 2.996 | 3.163 (+5.6 %) | does not settle |
+
+The computed disk stands a little downstream of the measured one and
+comes closer on the finer mesh: the shock is spread over about six cells.
+At a ratio of 20 the jet settles on 30 cells across the exit but not on
+40: the gas just ahead of the disk loses entropy near the axis and its
+Mach number spikes. That limit is open.
+
+**What it took.** Three findings on the way, all in
+[the step page, section 9.18](../requirements/step33-all-speed-compressible.md):
+the energy equation booked friction heat on the planes of the wedge,
+which have no shear, and the axis broke down; the still air needs its own
+turbulence values where the jet draws it in, or its eddy viscosity feeds
+itself and moves the disk 10 to 19 % downstream; and ω stuck at its lower
+limit in the cells where that air enters. With them the residuals of
+the two jets fall to 10⁻⁸ (ratio 15) and 10⁻⁵ (ratio 10). More in [recipe 524](../recipes/energy.md#mach-disk).
+
+```
+cargo build --release -p foehncraft-cli
+python3 examples/meshes/round_jet.py examples/meshes/round_jet.su2 --cells 40
+target/release/foehn flow examples/cases/flow/underexpanded_round_jet.toml --out output/jet_15 --threads 4
+target/release/foehn flow examples/cases/flow/underexpanded_round_jet.toml --out output/jet_10 --threads 4 \
+    --set boundary.nozzle_inlet.total_pressure=1013250.0
+python3 -m tools.plot.round_jet --disk output/jet_10 output/jet_15
+pip install matplotlib h5py numpy
+python3 -m tools.plot.round_jet docs/figures/gallery output/jet_10 output/jet_15
 ```
 
 ---
@@ -3859,6 +4061,20 @@ KOFL=/path/to/kofl MURMEL=/path/to/murmel FOEHN=target/release/foehn \
   examples/quickstart/check.sh output/quickstart
 ```
 
-runs the whole chain without a window (about 5 minutes on 4 cores) and
-prints PASS or FAIL for each of its six steps. How to set up such a case:
+runs the whole chain without a window (about 13 minutes on 4 cores) and
+prints PASS or FAIL for each of its 13 steps.
+
+**Four ways to mesh it.** The same case on a mesh of 27 blocks that KoflCraft
+proposes from the STL, and on two meshes that a script refines where the
+coarse run has its largest pressure gradient or turbulence intensity:
+
+<img src="../figures/quickstart/blocks-and-refined.jpg" alt="The temperature behind the branch with the cells drawn in, four times: the coarse mesh, the blocks, the mesh refined by the pressure gradient, and the mesh refined by the turbulence intensity" width="800" height="400">
+
+Against a mesh of 177 232 cells, the mean error of the temperature in the
+first three diameters behind the branch is 2.6 K on the coarse mesh, 2.4 K
+on the blocks, 1.3 K and 1.1 K on the refined meshes (55 173 and 60 069
+cells) and 0.9 K on the mesh that is finer everywhere (87 055 cells).
+Further behind, only the last one is better than the coarse mesh
+([quick start, step 7](../quickstart.md#7-refine-only-where-it-matters)).
+ How to set up such a case:
 [recipe 528](../recipes/energy.md#quickstart-t-junction).

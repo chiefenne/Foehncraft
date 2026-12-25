@@ -238,6 +238,9 @@ struct TurbField {
     law: u32,
     prt_model: u32,
     prt: f64,
+    /// Pr_t per face of the fluid regions with one of their own (D194,
+    /// stage MF-C); the energy equation alone.
+    prt_face: Option<Buf>,
     /// d_n per boundary face.
     dn: Vec<f64>,
     /// ρ Γ per face with the turbulent part of the current turbulence, as
@@ -247,6 +250,21 @@ struct TurbField {
     /// turbulent diffusion of the species with it
     /// ([`Scalars::species_turbulent_gamma`]).
     gamma_turbulent: Vec<f64>,
+}
+
+/// Pr_t per face from its value per cell: the owner's on the boundary, and
+/// between two regions of one fluid with different values the mean of the
+/// turbulent diffusivities they give.
+fn face_prandtl(mesh: &Mesh, cell: &[f64], other: f64) -> Vec<f64> {
+    let at = |c: u32| cell.get(c as usize).copied().unwrap_or(other);
+    let ni = mesh.n_interior_faces();
+    (0..mesh.n_faces())
+        .map(|f| {
+            let p = at(mesh.owner[f]);
+            let n = if f < ni { at(mesh.neighbour[f]) } else { p };
+            if p == n { p } else { 2.0 / (1.0 / p + 1.0 / n) }
+        })
+        .collect()
 }
 
 /// `[boundary.<name>.scalar.<scalar>]`: the condition of a scalar on a
@@ -939,6 +957,9 @@ struct EnergyField {
     /// The thermal law, its Pr_t (of the log layer) and the floor of ỹ⁺ at
     /// the interfaces.
     iface_law: (u32, f64),
+    /// Pr_t per cell of the fluid regions with one of their own (D194,
+    /// stage MF-C).
+    prt_cell: Option<Vec<f64>>,
     /// Per interface face of the last refresh: the conductance of the fluid
     /// side times d_n (the `k_P/(1 − w)` of the series), for the face
     /// temperature of the report.
@@ -1084,6 +1105,9 @@ pub struct VarRho {
     pub drho_dt: Vec<f64>,
     /// dp₀/dt (Pa/s), the heat source of the pressure work in the fluid.
     pub pressure_work: f64,
+    /// dp₀/dt per cell in place of the one value: the closed parts of
+    /// several fluids, each with its own p₀ (empty without them).
+    pub pressure_work_cells: Vec<f64>,
 }
 
 /// The properties of a species mixture for the energy equation and the
@@ -1854,6 +1878,7 @@ impl Scalars {
                     law: s.wall_function.law(s.turbulent_prandtl_model),
                     prt_model: s.turbulent_prandtl_model.code(),
                     prt: s.turbulent_prandtl_model.log_layer(s.turbulent_prandtl),
+                    prt_face: None,
                     dn: dn.clone(),
                     gamma_turbulent: Vec::new(),
                 }
@@ -2535,6 +2560,7 @@ impl Scalars {
                     fq: f.turb.fq,
                     bc_a: f.bc_a,
                     prt: (f.turb.prt_model, f.turb.prt),
+                    prt_face: f.turb.prt_face,
                     gamma: f.gamma,
                     bc_b: f.bc_b,
                 })?;
@@ -2547,6 +2573,7 @@ impl Scalars {
                         bc_a: f.bc_a,
                         law: f.turb.law,
                         prt: f.turb.prt,
+                        prt_face: f.turb.prt_face,
                         y_floor: tc.y_floor,
                         gamma: f.gamma,
                         bc_b: f.bc_b,
@@ -3820,6 +3847,7 @@ impl Scalars {
                 fq: f.turb.fq,
                 bc_a: f.bc_a,
                 prt: (f.turb.prt_model, f.turb.prt),
+                prt_face: f.turb.prt_face,
                 gamma: g,
                 bc_b: b,
             })?;
@@ -3832,6 +3860,7 @@ impl Scalars {
                     bc_a: f.bc_a,
                     law: f.turb.law,
                     prt: f.turb.prt,
+                    prt_face: f.turb.prt_face,
                     y_floor: tc.y_floor,
                     gamma: g,
                     bc_b: b,
@@ -4285,6 +4314,7 @@ impl Scalars {
                     rho: g.cells(&v.rho)?,
                     drho_dt,
                     pressure_work: v.pressure_work,
+                    pressure_work_cells: v.pressure_work_cells.clone(),
                 }));
             }
         }
@@ -4968,6 +4998,7 @@ impl Scalars {
                 rho,
                 drho_dt: Vec::new(),
                 pressure_work: 0.0,
+                pressure_work_cells: Vec::new(),
             });
             e.mixture = Some(mix);
         }
@@ -6578,12 +6609,25 @@ impl Scalars {
         };
 
         let psi = put(&vec![1.0; nc])?;
+        // Pr_t per fluid region (D194, stage MF-C): the value of the face's
+        // cell (a face joins cells of one fluid part, or is a wall)
+        let prt0 = sec.turbulent_prandtl_model.log_layer(sec.turbulent_prandtl);
+        let prt_cell: Option<Vec<f64>> =
+            crate::fluids::zone_turbulent_prandtl(case, mesh).map(|z| {
+                (0..nc)
+                    .map(|c| z[mesh.cell_zone[c] as usize].unwrap_or(prt0))
+                    .collect()
+            });
         let turb = TurbField {
             gamma0: put(&vec![k0; nf])?,
             fq: put(&vec![0.0; nb])?,
             law: sec.wall_function.law(sec.turbulent_prandtl_model),
             prt_model: sec.turbulent_prandtl_model.code(),
-            prt: sec.turbulent_prandtl_model.log_layer(sec.turbulent_prandtl),
+            prt: prt0,
+            prt_face: match &prt_cell {
+                Some(p) => Some(put(&face_prandtl(mesh, p, prt0))?),
+                None => None,
+            },
             dn: dn.clone(),
             gamma_turbulent: Vec::new(),
         };
@@ -6718,6 +6762,7 @@ impl Scalars {
             h: enthalpy,
             iface: None,
             iface_law: (turb.law, turb.prt),
+            prt_cell,
             iface_g: Vec::new(),
             cond,
             periodic: Vec::new(),
@@ -7355,7 +7400,7 @@ fn refresh_energy(
                         yp,
                         yp.max(iw.y_floor),
                         muc / kf,
-                        e.iface_law.1,
+                        e.prt_cell.as_ref().map_or(e.iface_law.1, |p| p[cf]),
                     );
                     let g = gw / iw.y[i] * iw.dn[i];
                     iface_g[i] = g;
@@ -7706,6 +7751,17 @@ fn refresh_energy(
                 }
             }
             e.compression = (v.pressure_work, v.pressure_work * vol.iter().exact_sum());
+        } else if let Some(v) = (e.var_rho.as_ref()).filter(|v| !v.pressure_work_cells.is_empty()) {
+            // closed parts with their own p₀
+            let w = &v.pressure_work_cells;
+            for (h, w) in heat.iter_mut().zip(w) {
+                *h += w;
+            }
+            let largest = w
+                .iter()
+                .fold(0.0, |m: f64, &x| if x.abs() > m.abs() { x } else { m });
+            let sum = w.iter().zip(&e.volume).map(|(w, v)| w * v).exact_sum();
+            e.compression = (largest, sum);
         }
         // the all-speed form (step 33): pressure change, kinetic energy
         // and the work of the viscous stress, from the flow
