@@ -4948,7 +4948,8 @@ fn run_one<F: FnMut(&str)>(
         .as_ref()
         .and(sol.phys.rho_var.as_ref())
         .map(|r| {
-            let made = sol.phys.vof_volume_made.unwrap_or(0.0);
+            // (less the gas that open venting walls took, step 41)
+            let made = sol.phys.vof_volume_made.unwrap_or(0.0) - sol.phys.vof_vented.unwrap_or(0.0);
             let ni = mesh.n_interior_faces();
             let q: Vec<f64> = (ni..mesh.n_faces())
                 .map(|f| sol.mass_flux[f] / r.1[f])

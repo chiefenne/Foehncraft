@@ -1360,6 +1360,10 @@ pub struct Physics {
     /// of the current step (m³/s, MP2): the volume account of the run
     /// checks the net boundary volume flow against it.
     pub vof_volume_made: Option<f64>,
+    /// The volume that leaves through open venting walls per second at
+    /// the last pressure solve (m³/s; step 41, P2): the other part of that
+    /// account in a cavity without an outlet.
+    pub vof_vented: Option<f64>,
     /// The net boundary volume flow of both phases of a two-fluid case
     /// (MP3) relative to half the boundary throughflow, as last stepped:
     /// the mass check of the run (the mass of each phase in the domain
@@ -1437,6 +1441,7 @@ impl Physics {
             vof_phase_change: None,
             fill_time: None,
             vof_volume_made: None,
+            vof_vented: None,
             two_fluid_volume: None,
             gas_velocity: None,
             reaction_fields: None,
@@ -4149,6 +4154,7 @@ impl Flow {
         if let Some(v) = self.vof.as_deref_mut().filter(|v| v.vent_open()) {
             let pc = self.dev.download(w.pc)?;
             v.vent_correct(&pc);
+            self.phys.vof_vented = Some(v.vented());
         }
         self.dev.sync()?;
         self.timings.pressure_solve += t.elapsed().as_secs_f64();

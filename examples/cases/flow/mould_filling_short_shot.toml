@@ -7,13 +7,14 @@
 # holds 40 bar above the air (ramped up over the first 0.02 s) behind a
 # melt of 230 °C with the Cross law after Williams, Landel and Ferry. The
 # melt runs fast at first, cools at the walls, the frozen layers grow
-# towards each other, and after 0.3 s the front stands at 18.6 mm, less
-# than half of the cavity: a short shot. With 15 bar it stands at 10.5 mm
+# towards each other, and after 0.5 s the front stands at 18.5 mm, less
+# than half of the cavity: a short shot. With 15 bar it stands at 10.5 mm,
+# with 80 bar at 29.4 mm
 # (`--set` the pressure of `boundary.xmin`): the flow length of a melt
 # against the pressure, as the spiral test of a moulding shop measures it.
 #
 # "Frozen" is the cap `max` of the viscosity here (no flow below it but a
-# creep of some hundredths of a millimetre per second); a no-flow
+# creep of about a tenth of a millimetre per second); a no-flow
 # temperature and the heat of crystallisation come with stage P4.
 
 case_format = "0.7"

@@ -2274,6 +2274,19 @@ impl Vof {
         }
     }
 
+    /// The volume that leaves through open venting walls at the rates of
+    /// the last pressure solve (m³/s), for the volume account of the run.
+    pub(crate) fn vented(&self) -> f64 {
+        (self.vent.as_ref().filter(|x| x.open)).map_or(0.0, |x| {
+            sum_over(
+                &self.comm,
+                x.cells
+                    .iter()
+                    .map(|&c| x.rate[c as usize] * self.volume[c as usize]),
+            )
+        })
+    }
+
     /// After the advance of a step `dt`: the volume `made` by the solid of
     /// the last step (over the cell volume; step 41, C3) enters the
     /// continuity rows of this one.

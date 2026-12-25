@@ -8,7 +8,9 @@
 # the hole, and the two fronts meet behind it. Where they meet the part has
 # its weld line; the field `fill_time` (the time at which the melt reached a
 # cell) shows it as the notch in the lines of equal time behind the pin,
-# which closes again some pin diameters further on.
+# which closes again some pin diameters further on. `derived = ["filling"]`
+# adds the field `weld_angle`: the two fronts meet at 34° right behind the
+# pin and at more than 135° from 4 mm on (a weld line, then a meld line).
 #
 # The mesh holds the upper half of the thickness (4 cells, the middle plane
 # is a plane of symmetry), so the friction at the cavity wall is in the flow
@@ -100,6 +102,7 @@ steps = 280                    # 0.28 s: the front at 58 mm
 
 [output]
 fields_every = 70
+derived = ["filling"]          # weld_angle and air_trap
 
 [verification]
 require_convergence = false

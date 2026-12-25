@@ -1019,10 +1019,28 @@
    "gaps": [
     "no measured case yet: the published filling experiments found rest on material data of commercial libraries",
     "the stress of a filling has no transposed part (every form tried diverged at the front)",
-    "the heat balance of the report does not close in a filling (about half of the heat flows in the cold slit; cause not found): the temperatures are not checked against an exact solution",
+    "the heat balance of the report does not close in a filling (about half of the heat flows in the cold slit: the ledger counts storage and inflow with the heat capacity of the gas): the temperatures are not checked against an exact solution",
     "the front stays nearly flat across a slit: the angle at which a front meets the wall is not modelled",
-    "no weld-line field, no account of trapped air, no short shots yet; the mass balance warns because the vented air is not in it",
+    "the mass balance warns because the vented air is not in it",
     "one rank; evaluated on the host in every outer iteration; not run on a GPU yet"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.mould_filling_welds",
+   "title": "Mould filling at a given pressure: open vents, weld lines, air traps, short shots (step 41, stage P2, part two)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured case: no short-shot or weld-line experiment with free material data found yet",
+    "the gas is incompressible: a pocket without a vent stops the melt at once and builds up no pressure or heat",
+    "a gate pressure that stands from the first step diverges in it: it has to rise over some steps",
+    "a full cavity levels its pressure out only over some hundred time steps (the corrector knows the inertia of the melt, not its friction at the walls): not fit for packing pressures",
+    "the weld fields come from the fill time alone: no temperature of the fronts where they met",
+    "the vent terms of the pressure rows are assembled on the host; not run on a GPU yet; one rank"
    ],
    "range": {}
   },

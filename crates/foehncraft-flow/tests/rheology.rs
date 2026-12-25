@@ -282,7 +282,7 @@ fn a_given_pressure_fills_a_closed_cavity_and_stops() {
     let dir = out("closed");
     let rep = run(&parse(&t), "closed", &dir, |_| {}).unwrap();
     assert!(rep.failures.is_empty(), "{:?}", rep.failures);
-    let (length, h, depth, dt) = (0.040, 0.002, 0.001, 4.0e-4);
+    let (length, h, depth, dt) = (0.040_f64, 0.002_f64, 0.001_f64, 4.0e-4_f64);
     let volume = column(&dir, "vof.csv", "volume");
     let _ = std::fs::remove_dir_all(&dir);
     // the law with the ramp of the gate pressure, in steps of a microsecond
@@ -352,8 +352,11 @@ cells = [21, 11, 1]
         let last = on(p[1], 0.55) && on(p[0], 2.05);
         assert_eq!(trap[c] == 1.0, last, "cell at {p:?}");
     }
-    // head-on: the times rise towards the plane x = 1.05
-    let t: Vec<f64> = x.iter().map(|c| 2.0 - (c[0] - 1.05).abs()).collect();
+    // head-on: the times rise towards the plane x = 1.05 (by whole columns,
+    // so that the cells of a column fill at one time to the last digit)
+    let t: Vec<f64> = (x.iter())
+        .map(|c| 2.0 - 0.1 * ((c[0] - 1.05) / 0.1).round().abs())
+        .collect();
     let (weld, trap) = foehncraft_flow::derived::filling(&mesh, &geo, &t);
     for (c, p) in x.iter().enumerate() {
         let met = on(p[0], 1.05);

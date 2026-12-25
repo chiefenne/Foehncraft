@@ -48,7 +48,7 @@ after the other; the special processes need their own go.
 | Stage | Content | State |
 |---|---|---|
 | P1 | viscosity by shear rate, temperature and pressure, with shear heating | implemented (#519) |
-| P2 | mould filling: frozen skin, weld lines, air traps, short shots | part one implemented (#544): the filling with a law, venting walls, the fill time, the frozen layer; weld-line field, air traps and short shots follow |
+| P2 | mould filling: frozen skin, weld lines, air traps, short shots | implemented (#544, #547): the filling with a law, venting walls, the fill time, the frozen layer; a gate at a pressure in a closed cavity with open vents, weld-line angle, air traps, short shots |
 | P3 | compressible melt, packing, gate freeze, shrinkage, sink marks | planned |
 | P4 | crystallisation by cooling rate | planned |
 | P5 | the whole cycle with mould, coolant and ejection | planned |
@@ -124,7 +124,12 @@ the user's: the material database has no polymer grades yet.
   mould do: a sink of the gas in the cells at the walls, by the pressure
   above that behind the vents. The frozen layer is the cap of the law
   below the temperature at which it lets the melt flow; no second model.
-  The stress of a filling has no transposed part (P2).
+  The stress of a filling has no transposed part (P2). A closed cavity is
+  filled through open vents (`open`, `everywhere`), whose rate enters the
+  pressure equation with its slope. A weld line is a ridge of the fill
+  time, its angle that of the directions from which the two fronts came;
+  an air trap is a cell that fills after all its neighbours
+  (`derived = ["filling"]`). The gas stays incompressible in this stage.
 
 ## Limits of C1, C2 and C4
 

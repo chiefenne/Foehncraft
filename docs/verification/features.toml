@@ -1286,10 +1286,33 @@ evidence = [
 gaps = [
   "no measured case yet: the published filling experiments found rest on material data of commercial libraries",
   "the stress of a filling has no transposed part (every form tried diverged at the front)",
-  "the heat balance of the report does not close in a filling (about half of the heat flows in the cold slit; cause not found): the temperatures are not checked against an exact solution",
+  "the heat balance of the report does not close in a filling (about half of the heat flows in the cold slit: the ledger counts storage and inflow with the heat capacity of the gas): the temperatures are not checked against an exact solution",
   "the front stays nearly flat across a slit: the angle at which a front meets the wall is not modelled",
-  "no weld-line field, no account of trapped air, no short shots yet; the mass balance warns because the vented air is not in it",
+  "the mass balance warns because the vented air is not in it",
   "one rank; evaluated on the host in every outer iteration; not run on a GPU yet",
+]
+
+[[feature]]
+id = "flow.mould_filling_welds"
+area = "Flow"
+title = "Mould filling at a given pressure: open vents, weld lines, air traps, short shots (step 41, stage P2, part two)"
+switch = "[vof.venting] open, everywhere; [output] derived = [\"filling\"]"
+decisions = ["D551"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::a_given_pressure_fills_a_closed_cavity_and_stops", what = "a power-law melt fills a closed slit from a gate at a given pressure: the front between its exact law and 1.5 mm ahead of it, the volume of the melt that of the cavity to 1e-6, no mass flow through any boundary at the end" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::fronts_that_meet_leave_their_angle", what = "weld_angle and air_trap on fill times with a known answer: 120 degrees for two fronts closing at 30 degrees each, 0 degrees and the last cells for fronts that meet head-on, nothing where no melt came" },
+  { kind = "consistency", case = "mould_filling_two_gates", what = "two gates fill a closed slit: a weld line one cell wide in the middle, 9 degrees at mid-height and 162 degrees at the walls, the air traps at the walls of that column, the cavity full to ten digits and the melt at rest", doc = "docs/gallery/plastics.md#weld-lines-short-shots" },
+  { kind = "consistency", case = "mould_filling_pin", what = "the weld line behind the core pin: 34 degrees behind the pin, past 135 degrees after 4 mm, 171 degrees and more from 7 mm on; nothing below 135 degrees away from that line", doc = "docs/gallery/plastics.md#weld-lines-short-shots" },
+  { kind = "consistency", case = "mould_filling_short_shot", what = "a Cross-WLF melt in a cold slit 1 mm high stops short: 10.5, 18.5 and 29.4 mm of 40 mm at 15, 40 and 80 bar, the fronts creeping by less than 1 % in the last 0.1 s", doc = "docs/gallery/plastics.md#weld-lines-short-shots" },
+]
+gaps = [
+  "no measured case: no short-shot or weld-line experiment with free material data found yet",
+  "the gas is incompressible: a pocket without a vent stops the melt at once and builds up no pressure or heat",
+  "a gate pressure that stands from the first step diverges in it: it has to rise over some steps",
+  "a full cavity levels its pressure out only over some hundred time steps (the corrector knows the inertia of the melt, not its friction at the walls): not fit for packing pressures",
+  "the weld fields come from the fill time alone: no temperature of the fronts where they met",
+  "the vent terms of the pressure rows are assembled on the host; not run on a GPU yet; one rank",
 ]
 
 [[feature]]

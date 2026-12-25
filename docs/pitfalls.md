@@ -2632,6 +2632,48 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   the edges of the cavity, the front is that of a deep channel (the middle
   half a width ahead of the walls) and a long layer of air lies along the
   edges. Mesh the thickness.
+- **A closed cavity needs the vent in the pressure equation.** Two gates
+  and no outlet diverged in the first steps: the air has nowhere to go,
+  and a vent that acts as a source of the old pressure lets the pressure
+  of the enclosed air swing without bound. The open vents
+  (`[vof.venting] open = true`) put the slope of their rate by the
+  pressure on the diagonal of the pressure rows (`Flow::vent_rows`), and
+  the pocket settles just above the vent pressure within the step.
+- **Vents at the walls leave a sheet of air where two fronts meet.** The
+  bulging fronts touch in the middle of the gap first and enclose air at
+  both sides of it, away from the cells that a wall vent reaches when the
+  cells at the wall are already half full (fraction 0.64 stayed in the
+  meeting plane). `everywhere = true` vents every cell. The gas cannot be
+  compressed here, so a pocket without a vent stops the melt at once.
+- **A gate pressure that stands from the first step diverges in it.** A
+  constant `static-pressure-inlet` of some bar on a cavity at rest failed
+  in step 1, with the operating pressure given too; the same pressure as
+  an expression that rises within 0.02 s runs. Not solved, only avoided:
+  the cases ramp. A case whose pressures are all expressions needs
+  `[fluid] operating_pressure`.
+- **A full cavity levels its pressure out slowly.** After two gates at
+  5 bar had filled the slit, the middle lay 1.8 bar below the gates 0.03 s
+  later, 0.4 bar after 0.23 s and 0.25 bar after 0.43 s, although nothing
+  flowed any more. The corrector of a time step moves the melt with the
+  mobility Δt/ρ of a plug that slides along the walls, ten thousand times
+  that of a melt that sticks to them; the momentum equation takes most of
+  each correction back, and the pressure creeps to its level over some
+  hundred steps. Tried and dropped: a mobility bounded by the friction at
+  the walls, 1/(ρ/Δt + η/d²): the melt at rest has the cap of its law as
+  viscosity, and the first step failed. Packing (stage P3) needs a
+  pressure equation that knows the friction.
+- **The largest difference between the front directions of neighbours is
+  not a weld line.** It marked the bent front along every wall. A weld
+  cell is a cell that fills after two neighbours on opposite sides (a
+  ridge of the fill time); its angle comes from the directions on the two
+  sides. Fill times of whole time steps make the ridge two cells wide and
+  the angles coarse: the time is taken within the step, where the
+  fraction passes one half.
+- **The heat balance of the report counts a filling with the heat
+  capacity of the gas.** The ledger of the first law takes the storage and
+  the heat that comes in with the mass flow at the specific heat of
+  `[fluid]`, also where the melt is; in a filling the balance lacks about
+  half of the flows. The temperatures themselves use the mixture. Open.
 
 ## Cavitation runs: the sheet onset and the cavity pressure
 
