@@ -33,6 +33,7 @@ pub mod acceleration;
 #[cfg(test)]
 mod adjoint_tests;
 pub mod analytic;
+pub mod aposteriori;
 pub mod apriori;
 pub mod balance;
 pub mod banner_art;
