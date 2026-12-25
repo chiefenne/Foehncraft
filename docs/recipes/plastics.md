@@ -8,6 +8,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 544 | [Fill a mould with a melt](#mould-filling) |
 | 547 | [Fill at a given pressure; find weld lines, air traps and short shots](#weld-lines-short-shots) |
 | 555 | [Pack and hold: give the melt its pvT law](#packing-holding) |
+| 560 | [Let the melt crystallise](#crystallisation) |
 
 ---
 
@@ -434,3 +435,83 @@ Cases: `mould_packing_slit.toml`, `mould_packing_gate.toml`,
 `melt_pressure_diffusion.toml`, `melt_heated_cavity.toml`; check
 `python3 tools/check/mould_packing.py`;
 [gallery 555](../gallery/plastics.md#packing-holding).
+
+---
+
+<a id="crystallisation"></a>
+## 560. Let the melt crystallise
+
+**The table.** Give the melt phase of a case with `[energy]` and `[time]`
+a `crystallisation` table:
+
+```toml
+[[vof.phase]]
+name = "melt"
+density = 900.0
+specific_heat = 2100.0
+conductivity = 0.2
+
+[vof.phase.crystallisation]
+model = "hoffman_lauritzen"    # the default; or "gaussian"
+exponent = 3.0                 # Avrami's n
+rate = 7.0e4                   # 1/s: K0
+undercooling_factor = 0.052    # 1/K: more nuclei at lower temperature (default 0)
+activation_energy = 6284.0     # J/mol (default 6270)
+glass_temperature = 273.15     # K: nothing moves below T_g - 30 K
+melting_temperature = 483.15   # K: nothing crystallises above
+nucleation = 5.5e5             # K²
+correction = false             # without the factor 2T/(T + T_m) (default true)
+ultimate = 0.5                 # mass share of crystal at the end (default 1)
+heat = 2.0e5                   # J/kg of crystal (default 0)
+viscosity_factor = 1.0e4       # optional: η · (1 + f exp(-h/χ^m))
+viscosity_h = 0.2
+viscosity_m = 2.0
+source = "where the numbers come from"
+```
+
+The rate is K = K0 exp(c (T_m − T)) exp(−U/(R (T − T∞))) exp(−K_g/(f T
+(T_m − T))) with T∞ = T_g − 30 K. `model = "gaussian"` takes `rate` (the
+largest rate), `peak_temperature` and `half_width` (K) in place of the
+five numbers of Hoffman and Lauritzen.
+
+**From a half time.** Data sheets and papers give the half time t½ of
+the crystallisation at a temperature. The rate there is
+K = (ln 2)^(1/n)/t½. From nuclei N (1/m³) and a growth rate G (m/s):
+K = (4π N/3)^(1/3) G for n = 3.
+
+**What the run carries.** The scalar `nakamura` (θ = ∫ K dt) appears in
+`[scalars]` of the resolved case by itself: it moves with the melt,
+starts at 0 and comes in as 0. Do not declare a scalar of that name.
+
+**The output.**
+
+- `[output] derived = ["crystallinity"]`: the field `crystallinity`, the
+  mass share of crystal X∞ χ, 0 outside the melt. The field `nakamura` is
+  θ.
+- every probe gets the column `<name>_crystallinity`.
+- the heat of the crystals is in the temperature; `heat = 0` switches it
+  off for a comparison.
+
+**A no-flow temperature** for a melt that sets without crystals:
+
+```toml
+[vof.phase.rheology]
+# ...
+no_flow_temperature = 373.15   # K: below it the viscosity is `max`
+```
+
+**Check your numbers first** in a box: `crystallisation_cooling.toml`
+with your table shows at which temperature your melt crystallises at a
+cooling rate (`--set energy.source=...`, the cooling rate times ρ c_p),
+`crystallisation_isothermal.toml` its half time at a temperature.
+
+**Limits.** See [gallery 560](../gallery/plastics.md#crystallisation):
+no flow-induced crystallisation, no pressure in the rate, the `pvt`
+table does not follow the crystallinity, one crystal form, host terms (no
+GPU run yet), one rank. Refused (CRY002): both phases with a table, no
+`[energy]`, no `[time]`, `[vof.phase_change]`, `[energy.cycle]`.
+
+Cases: `mould_crystallisation_slit.toml`, `crystallisation_isothermal.toml`,
+`crystallisation_insulated.toml`, `crystallisation_cooling.toml`; check
+`python3 tools/check/crystallisation.py`;
+[gallery 560](../gallery/plastics.md#crystallisation).

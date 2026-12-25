@@ -1345,6 +1345,36 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.crystallisation"
+area = "Flow"
+title = "Crystallisation of a melt by its cooling rate: Nakamura's model carried with the melt, the heat of crystallisation, a viscosity factor, a no-flow temperature (step 41, stage P4)"
+switch = "[vof.phase.crystallisation] model, exponent, rate, glass_temperature, melting_temperature, nucleation, undercooling_factor, ultimate, heat, viscosity_factor; [materials.<name>.rheology] no_flow_temperature; [output] derived = [\"crystallinity\"]"
+decisions = ["D560"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/crystallisation.rs::a_melt_at_a_constant_temperature_follows_avramis_curve", what = "a box of melt held at 400 K: the crystallinity after 6 s against 1 - exp(-(K t)^3) to 1e-6" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/crystallisation.rs::an_insulated_melt_warms_by_the_heat_of_its_crystals", what = "an insulated box of melt: warmer by X_inf dH / c_p times the share that has crystallised, to 2e-3 K of 20 K" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/crystallisation.rs::a_melt_cooled_at_a_constant_rate_follows_the_integral_of_its_rate", what = "a polypropylene cooled at 6000 K/min by a heat sink: the crystallinity at the end (a few per cent) against the trapezoid integral of K over the ramp to 1 %" },
+  { kind = "exact", case = "crystallisation_isothermal", what = "the whole Avrami curve over 20 s to 1e-6 (found 3e-14), the half time 6.55 s within a time step; tools/check/crystallisation.py", doc = "docs/gallery/plastics.md#crystallisation" },
+  { kind = "exact", case = "crystallisation_insulated", what = "the temperature rise 25.00005 K of X_inf dH / c_p = 25 K, and the balance between temperature and crystallinity at every step to 2e-3 of the rise; tools/check/crystallisation.py", doc = "docs/gallery/plastics.md#crystallisation" },
+  { kind = "exact", case = "crystallisation_cooling", what = "cooling at 5, 20 and 600 K/min: the curve of the crystallinity over the temperature against the quadrature of the model to 0.02 (found 0.009), the temperature of the fastest crystallisation to 0.15 K (found 0.05 K); tools/check/crystallisation.py", doc = "docs/gallery/plastics.md#crystallisation" },
+  { kind = "reference-data", case = "crystallisation_cooling", what = "published kinetics of an isotactic polypropylene (Koscher & Fulchiron, Polymer 43 (2002) 6931) against the fit of measured calorimeter peaks of another polypropylene (Polymers 12 (2020) 1515, eq. 19): the peak 3.6 K above at 5 K/min and 2.2 K above at 20 K/min, band 10 K set before the comparison; tools/check/crystallisation.py", doc = "docs/gallery/plastics.md#crystallisation" },
+  { kind = "consistency", case = "mould_crystallisation_slit", what = "the packing slit with a melt that crystallises, with and without its heat: the wall layer sets before half the time of the core (2.4 s and 9.5 s), the core sets more than 1 s later with the heat (7.2 s without), its temperature while it sets stays within half of the fall without the heat, more than 10 bar stay locked in after the gate lets go; tools/check/crystallisation.py", doc = "docs/gallery/plastics.md#crystallisation" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/crystallisation.rs::a_crystallisation_table_refuses_what_it_does_not_have", what = "CRY001 for an Avrami exponent below 1 and for a key of the other model, CRY002 without [energy] and for a table in both phases" },
+]
+gaps = [
+  "the measured band is not met in fast cooling: at 600 K/min the model's peak is 14 K below the measured one (band 10 K); the kinetics were measured in slow cooling, and the wall layer of a moulding cools faster still",
+  "the measured comparison holds kinetics of one polypropylene grade against calorimeter peaks of another; no fast-calorimetry curve with kinetics of the same grade found yet",
+  "the rate does not follow the pressure or the shear: no flow-induced crystallisation, which rules the skin of a moulding",
+  "the specific volume of the pvt table does not follow the crystallinity: its Tait law switches at its own transition temperature",
+  "one crystal form and one Avrami exponent; no induction time",
+  "the heat of a step enters the energy equation one outer iteration late",
+  "the viscosity factor and the no-flow temperature have unit tests and the mould case, no exact flow check",
+  "the mould case uses round numbers, not a grade",
+  "the crystallinity, its heat and the viscosity factor are evaluated on the host; not run on a GPU yet; one rank",
+]
+
+[[feature]]
 id = "energy.volume_sources"
 area = "Energy"
 title = "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)"

@@ -1,0 +1,101 @@
+# A melt that crystallises in an insulated box: the heat it sets free
+# (step 41, stage P4, D560).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/crystallisation_insulated.toml
+#
+# A closed box of melt at 380 K, walls that pass no heat. Half of the melt
+# can crystallise (`ultimate = 0.5`), a kilogram of crystal sets free
+# 100 kJ, so the melt warms by
+#
+#   ΔT = X∞ ΔH / c_p = 0.5 · 1e5 / 2000 = 25 K
+#
+# as it crystallises, and the crystallisation slows itself down on the
+# way (the rate falls from 0.60/s at 380 K to 0.09/s at 405 K). The run
+# ends at 405.00005 K with a crystallinity of 0.5.
+
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.005, 0.001, 0.001]
+cells = [20, 8, 1]
+
+[fluid]
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0
+index = 1.0
+source = "round numbers, no grade"
+
+[vof.phase.crystallisation]     # χ = 1 − exp(−θ³), dθ/dt = K(T)
+exponent = 3.0
+rate = 2.0e8                   # 1/s: K = 0.135/s at 400 K, 0.96/s at 359 K
+glass_temperature = 263.15     # K
+melting_temperature = 483.15   # K
+nucleation = 5.0e5             # K²
+ultimate = 0.5                 # mass share of crystal at the end
+heat = 1.0e5                   # J/kg of crystal
+source = "round numbers, no grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+
+[energy]
+initial = 380.0
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 0.02
+steps = 1500
+
+[output]
+fields_every = 1500
+derived = ["crystallinity"]
+
+[[output.probes]]
+name = "centre"
+point = [0.002625, 0.0005625, 0.0005]
+
+[verification]
+require_convergence = false

@@ -1,0 +1,108 @@
+# A melt that crystallises at a constant temperature: the Avrami curve
+# (step 41, stage P4, D560).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/crystallisation_isothermal.toml
+#
+# A closed box of melt at 400 K, walls at 400 K, no heat of
+# crystallisation. The rate of Hoffman and Lauritzen is K = 0.13514/s
+# there, so the relative crystallinity follows
+#
+#   χ(t) = 1 − exp(−(K t)³),   half at t = (ln 2)^(1/3)/K = 6.55 s.
+#
+# The run carries θ = ∫ K dt as the scalar `nakamura`; the probe column
+# `centre_crystallinity` is X∞ χ, and `[output] derived =
+# ["crystallinity"]` writes it as a field. The run gives the curve to
+# seven digits (θ grows by K Δt in every step).
+
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.005, 0.001, 0.001]
+cells = [20, 8, 1]
+
+[fluid]
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0
+index = 1.0
+source = "round numbers, no grade"
+
+[vof.phase.crystallisation]     # χ = 1 − exp(−θ³), dθ/dt = K(T)
+exponent = 3.0
+rate = 2.0e8                   # 1/s: K = 0.135/s at 400 K, 0.96/s at 359 K
+glass_temperature = 263.15     # K
+melting_temperature = 483.15   # K
+nucleation = 5.0e5             # K²
+source = "round numbers, no grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+
+[energy]
+initial = 400.0
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = 400.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 400.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 400.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 400.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 0.02
+steps = 1000
+
+[output]
+fields_every = 1000
+derived = ["crystallinity"]
+
+[[output.probes]]
+name = "centre"
+point = [0.002625, 0.0005625, 0.0005]
+
+[verification]
+require_convergence = false

@@ -438,8 +438,7 @@ pub fn phase(case: &FlowCase) -> Result<Option<(usize, Law)>> {
         p.name
     );
     crate::need!(
-        case.vof.phase_change.is_none()
-            && case.energy.as_ref().is_none_or(|e| e.cycle.is_none()),
+        case.vof.phase_change.is_none() && case.energy.as_ref().is_none_or(|e| e.cycle.is_none()),
         CRYSTALLISATION_UNSUPPORTED,
         "[[vof.phase]] `{}` crystallisation does not work yet with: [vof.phase_change], [energy.cycle]",
         p.name
@@ -451,8 +450,12 @@ pub fn phase(case: &FlowCase) -> Result<Option<(usize, Law)>> {
 /// diffusion to speak of, 0 at the start and at the inlets, the source K(T). A table
 /// with a mistake is left to [`phase`], which the check of the case calls.
 pub(crate) fn declare(case: &mut FlowCase) {
-    let Some(law) = (case.vof.phase.iter())
-        .find_map(|p| Law::new(p.crystallisation.as_ref()?, &p.name).ok())
+    // without `[energy]` there is no `T` for the source: [`phase`] says so
+    if case.energy.is_none() {
+        return;
+    }
+    let Some(law) =
+        (case.vof.phase.iter()).find_map(|p| Law::new(p.crystallisation.as_ref()?, &p.name).ok())
     else {
         return;
     };
@@ -645,8 +648,9 @@ mod tests {
         ] {
             let l = Law::new(&s, "melt").unwrap();
             let env = crate::expr::Env::default().with_fields(vec!["T".into()]);
-            let e = crate::expr::compile(&l.expression(), &env, crate::expr::Vars(u32::MAX), "source")
-                .unwrap();
+            let e =
+                crate::expr::compile(&l.expression(), &env, crate::expr::Vars(u32::MAX), "source")
+                    .unwrap();
             for t in [200.0, 233.15, 300.0, 350.0, 420.0, 483.15, 520.0] {
                 let (a, b) = (e.eval_vars(&[0.0, 0.0, 0.0, 0.0, t]), l.rate(t));
                 assert!((a - b).abs() <= 1e-10 * b.abs(), "{t}: {a} vs {b}");

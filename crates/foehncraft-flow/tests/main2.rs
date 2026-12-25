@@ -7,6 +7,7 @@ mod cht_frozen;
 mod cht_periodic;
 mod corrections;
 mod coupled;
+mod crystallisation;
 mod csv_header;
 mod dataset;
 mod datums;

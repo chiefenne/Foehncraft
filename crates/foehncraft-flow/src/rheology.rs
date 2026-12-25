@@ -831,7 +831,13 @@ fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
     // the factor of a phase that crystallises (step 41, P4)
     let grown = (fl.crystallisation.as_deref()).and_then(|c| c.viscosity_factors());
     let cap = r.law.cap();
-    let thick = |c: usize| grown.as_ref().and_then(|g| g.get(c)).copied().unwrap_or(1.0);
+    let thick = |c: usize| {
+        grown
+            .as_ref()
+            .and_then(|g| g.get(c))
+            .copied()
+            .unwrap_or(1.0)
+    };
     let t_at = |c: usize| t.get(c).copied().unwrap_or(t0);
     let p_at = |c: usize| p0 + p.get(c).copied().unwrap_or(0.0);
     // the cells: the fields of the output
@@ -969,6 +975,27 @@ mod tests {
         assert!(!l.thermal() && !l.piezo());
         // nothing shears: the floor of the shear rate keeps it finite
         close(l.viscosity(0.0, 300.0, 1e5), 2.0 * 1e3);
+    }
+
+    #[test]
+    fn below_the_no_flow_temperature_the_law_returns_its_cap() {
+        let s = RheologySection {
+            consistency: Some(2.0),
+            index: Some(0.5),
+            max: Some(1.0e6),
+            no_flow_temperature: Some(400.0),
+            ..section(Model::PowerLaw)
+        };
+        let l = Law::new(&s, "m").unwrap();
+        assert!(l.thermal());
+        close(l.viscosity(4.0, 400.0, 1e5), 1.0);
+        close(l.viscosity(4.0, 399.9, 1e5), 1.0e6);
+        close(l.cap(), 1.0e6);
+        let bad = RheologySection {
+            no_flow_temperature: Some(-1.0),
+            ..s
+        };
+        assert!(Law::new(&bad, "m").is_err());
     }
 
     #[test]

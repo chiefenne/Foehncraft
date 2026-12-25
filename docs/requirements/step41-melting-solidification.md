@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, L24, D540 to D551, D556)
+# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -49,8 +49,8 @@ after the other; the special processes need their own go.
 |---|---|---|
 | P1 | viscosity by shear rate, temperature and pressure, with shear heating | implemented (#519) |
 | P2 | mould filling: frozen skin, weld lines, air traps, short shots | implemented (#544, #547): the filling with a law, venting walls, the fill time, the frozen layer; a gate at a pressure in a closed cavity with open vents, weld-line angle, air traps, short shots |
-| P3 | compressible melt, packing, gate freeze, shrinkage, sink marks | planned |
-| P4 | crystallisation by cooling rate | planned |
+| P3 | compressible melt, packing, gate freeze, shrinkage, sink marks | implemented (#555): the pvT law of a phase, holding pressure, gate freeze, voids, density and shrinkage fields; no sink marks (the frozen layer carries no stress before R2) |
+| P4 | crystallisation by cooling rate | implemented (#560): Nakamura's model carried with the melt, rates after Hoffman and Lauritzen or a bell curve, the heat of crystallisation, a viscosity factor, a no-flow temperature |
 | P5 | the whole cycle with mould, coolant and ejection | planned |
 | R2 | pressure frozen in, ejection, small warpage, relaxation | planned |
 | P6 | short-fibre orientation | planned |
@@ -146,6 +146,20 @@ the user's: the material database has no polymer grades yet.
   (the shear-dependent form of a commercial code is under patent and is
   not used). Fields `melt_density`, `volumetric_shrinkage`
   (`derived = ["packing"]`), column `pvt_mass`.
+- **D560** Crystallisation is the model of Nakamura carried with the
+  melt (`[vof.phase.crystallisation]`; stage P4): the run transports
+  θ = ∫ K(T) dt as a scalar per unit mass (`nakamura`, declared by the
+  reader), the relative crystallinity is χ = 1 − exp(−θⁿ). θ and not χ,
+  because the source of θ does not depend on θ: no start value, no stiff
+  term. K(T) after Hoffman and Lauritzen (with an optional factor
+  exp(c ΔT) for nuclei that grow in number with the undercooling) or a
+  bell curve. The heat enters the energy equation per cell as that of the
+  step θ just made, ρ α V X∞ ΔH (χ(θ) − χ(θ − K Δt))/Δt, so that the heat
+  of a run sums to the crystallinity it made. The viscosity law of the
+  phase is multiplied by 1 + f exp(−h/χᵐ). A viscosity law also takes a
+  `no_flow_temperature`. The rate does not follow the pressure or the
+  shear, and the pvT law does not follow χ. Field `crystallinity`
+  (`derived = ["crystallinity"]`), probe column `_crystallinity`.
 
 ## Limits of C1, C2 and C4
 

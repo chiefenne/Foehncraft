@@ -249,6 +249,9 @@ FLOW = {
         "mould_filling_two_gates", "mould_filling_short_shot",
         # packing and holding (step 41, P3)
         "mould_packing_slit", "mould_packing_gate", "melt_pressure_diffusion", "melt_heated_cavity",
+        # crystallisation by cooling rate (step 41, P4)
+        "mould_crystallisation_slit", "crystallisation_isothermal", "crystallisation_insulated",
+        "crystallisation_cooling",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",

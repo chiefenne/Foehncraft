@@ -1065,6 +1065,26 @@
    "range": {}
   },
   {
+   "id": "flow.crystallisation",
+   "title": "Crystallisation of a melt by its cooling rate: Nakamura's model carried with the melt, the heat of crystallisation, a viscosity factor, a no-flow temperature (step 41, stage P4)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the measured band is not met in fast cooling: at 600 K/min the model's peak is 14 K below the measured one (band 10 K); the kinetics were measured in slow cooling, and the wall layer of a moulding cools faster still",
+    "the measured comparison holds kinetics of one polypropylene grade against calorimeter peaks of another; no fast-calorimetry curve with kinetics of the same grade found yet",
+    "the rate does not follow the pressure or the shear: no flow-induced crystallisation, which rules the skin of a moulding",
+    "the specific volume of the pvt table does not follow the crystallinity: its Tait law switches at its own transition temperature",
+    "one crystal form and one Avrami exponent; no induction time",
+    "the heat of a step enters the energy equation one outer iteration late",
+    "the viscosity factor and the no-flow temperature have unit tests and the mould case, no exact flow check",
+    "the mould case uses round numbers, not a grade",
+    "the crystallinity, its heat and the viscosity factor are evaluated on the host; not run on a GPU yet; one rank"
+   ],
+   "range": {}
+  },
+  {
    "id": "energy.volume_sources",
    "title": "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)",
    "grade": "partial",

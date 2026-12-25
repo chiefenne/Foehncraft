@@ -2710,6 +2710,24 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   weight of a held part dips by 0.03 % and the pressure inside lies above
   the gate for a moment. It is the law, not the solver; a check that asks
   for a weight that never falls fails on it.
+- **Carry the integral of the crystallisation rate, not the
+  crystallinity.** The rate form of Nakamura's model, ∂χ/∂t = n K (1 − χ)
+  (−ln(1 − χ))^((n−1)/n), is 0 at χ = 0 and never starts without a seed,
+  and it is stiff near χ = 1. θ = ∫ K(T) dt has a source that does not
+  depend on θ; it rides as an ordinary transported scalar (per unit mass,
+  so the air in a cell does not count) and χ = 1 − exp(−θⁿ) comes after.
+  The Avrami curve then holds to round-off with any time step.
+- **The heat of crystallisation is the heat of the step the scalar just
+  made.** Taken as χ(θ) − χ(θ − K Δt) over Δt, the heat of a run sums to
+  the crystallinity it made: an insulated melt warms by 25.00005 K of
+  25 K. The rate form n K θⁿ⁻¹ exp(−θⁿ) at the new state would only meet
+  that to the order of the time step.
+- **A transported scalar needs a diffusivity above zero, and a heat per
+  cell needs the source buffer of the energy field.** The scalar of the
+  crystallisation gets 1e-30 m²/s. Its heat did nothing in a case without
+  any other heat source, because the energy field allocates its source
+  only for the features that are known to need it; a phase with a
+  `crystallisation` table is now one of them.
 - **The largest difference between the front directions of neighbours is
   not a weld line.** It marked the bent front along every wall. A weld
   cell is a cell that fills after two neighbours on opposite sides (a

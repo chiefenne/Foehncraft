@@ -8,6 +8,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 544 | [A melt fills a mould: the frozen layer, two fronts that meet, and the exact pressure](#mould-filling) | P2 | `[[vof.phase]] rheology`, `[vof.venting]`, field `fill_time` |
 | 547 | [Weld lines, trapped air and short shots: a mould filled at a given pressure](#weld-lines-short-shots) | P2 | `[vof.venting] open`, `derived = ["filling"]`: fields `weld_angle`, `air_trap` |
 | 555 | [Packing and holding: a melt that can be compressed](#packing-holding) | P3 | `[vof.phase.pvt]` (Tait law), `derived = ["packing"]`: fields `melt_density`, `volumetric_shrinkage` |
+| 560 | [Crystallisation by cooling rate: a crystalline skin, a core kept warm by its own heat](#crystallisation) | P4 | `[vof.phase.crystallisation]`, scalar `nakamura`, `derived = ["crystallinity"]`, `no_flow_temperature` |
 
 ---
 
@@ -455,3 +456,91 @@ Cases: `mould_packing_slit.toml`, `mould_packing_gate.toml`,
 command
 `python3 tools/check/mould_packing.py`;
 [recipe 555](../recipes/plastics.md#packing-holding).
+
+---
+
+<a id="crystallisation"></a>
+## 560. Crystallisation by cooling rate: a crystalline skin, a core kept warm by its own heat
+
+Polyethylene, polypropylene, the polyamides: most moulded plastics
+crystallise as they cool, and how much and when depends on how fast. A
+phase with a `crystallisation` table carries the model of Nakamura with
+the melt: θ = ∫ K(T) dt as the transported scalar `nakamura`, the relative
+crystallinity χ = 1 − exp(−θⁿ), the rate K(T) after Hoffman and Lauritzen
+or as a bell curve. The crystals set their heat of fusion free in the
+energy equation, and they thicken the melt (the viscosity law times
+1 + f exp(−h/χᵐ)). `[output] derived = ["crystallinity"]` writes the mass
+share of crystal; the probes have it as a column.
+
+<img src="../figures/gallery/mould_crystallisation.png" alt="Above: the slit, 40 mm long and 2 mm high, coloured by the mass share of crystal at 4.6 s: the layers at both walls are yellow (0.5, fully set), the next layers green, the core dark (melt). Below it the temperature at the same time: 50 °C at the walls, 130 °C in the core, 200 °C at the gate. Below: temperature and crystallinity over twelve seconds at the wall and in the middle. The wall layer falls to 93 °C within a second, stays there for half a second while its crystallinity rises to 0.5, and cools on. The core falls to 117 °C by six seconds, stays there for three seconds while it crystallises, and cools on; a grey curve without the heat of crystallisation falls straight through and crystallises two seconds earlier." width="800" height="600">
+
+**In the mould.** `mould_crystallisation_slit.toml` is the packing slit of
+[555](#packing-holding) (walls at 50 °C, melt of 230 °C, held at 400 bar
+until 10 s) with a melt of which half can crystallise, 200 kJ per
+kilogram of crystal; the run takes 110 s on one thread.
+
+| Place | Reaches its plateau | Plateau | Set at | Without the heat |
+|---|---|---|---|---|
+| layer at the wall | 1.1 s | 93 °C | 2.4 s | 2.3 s |
+| core | 5.8 s | 117 °C | 9.5 s | 7.2 s |
+
+The skin is quenched: it crosses the range of fast crystallisation in a
+second and sets at 93 °C. The core cools through the wall layers, reaches
+the range slowly and then feeds on its own heat: three seconds at 117 °C,
+2.3 s longer in the mould than the same melt without a heat of
+crystallisation. The crystals lock the melt, so the pressure that is
+still in the cavity when the core has set stays there when the gate lets
+go at 10 s: about 100 bar in the middle and 145 bar at the end at 12 s, the pressure that stage R2 will turn
+into stress.
+
+<img src="../figures/gallery/crystallisation_checks.png" alt="Three graphs, each with a thick grey exact curve under a thin coloured curve of the run that covers it. Left: the relative crystallinity at 400 K over 20 s, an S-shaped curve from 0 to 1 with its half at 6.5 s. Middle: the temperature of an insulated melt, from 380 K up to 405 K within ten seconds. Right: the crystallinity of a polypropylene over the temperature for cooling at 5, 20 and 600 K per minute: steps from 0 to 1 at 117, 108 and 72 °C; triangles for the measured peaks at 113, 105 and 86 °C." width="800" height="248">
+
+**The exact checks.** Three boxes of melt at rest:
+
+| Case | Exact | Run |
+|---|---|---|
+| `crystallisation_isothermal.toml`: 400 K held | χ = 1 − exp(−(K t)³), K = 0.13514/s | the curve to 3e-14; half at 6.56 s (6.55 s) |
+| `crystallisation_insulated.toml`: 380 K, no heat out | warmer by X∞ ΔH/c_p = 25 K | 25.00005 K; on the way within 0.0001 K of the balance |
+| `crystallisation_cooling.toml`: 210 °C cooled at 5, 20, 600 K/min | the integral of K over the ramp, by quadrature | fastest crystallisation at 117.1, 107.7, 71.5 °C, each within 0.05 K of the integral |
+
+**Against measurements.** The cooling case has the published kinetics of
+an isotactic polypropylene (Koscher & Fulchiron, Polymer 43 (2002) 6931,
+as printed in Boutaous, Brahmia & Bourgin, C. R. Mécanique 338 (2010)
+78): growth after Hoffman and Lauritzen and nuclei whose number grows
+with the undercooling. Calorimeter peaks of another polypropylene from 2
+to 6000 K/min have the fit 122.73 − 5.76 ln(rate in K/min) °C (Polymers
+12 (2020) 1515, eq. 19). The band, set before the first comparison: the
+peak within 10 K.
+
+| Cooling rate | Model | Measured (fit) | Difference |
+|---|---|---|---|
+| 5 K/min | 117.1 °C | 113.5 °C | +3.6 K |
+| 20 K/min | 107.7 °C | 105.5 °C | +2.2 K |
+| 600 K/min | 71.5 °C | 85.9 °C | −14.4 K, outside the band |
+
+At the rates of an ordinary calorimeter the model is inside the band,
+with kinetics of one grade against peaks of another. At 600 K/min it is
+not: the kinetics were measured in slow cooling, and fast cooling brings
+nuclei and a second crystal form that this model does not have. The wall
+layer of a moulding cools faster still; its crystallinity is to be read
+with that in mind.
+
+**What it does not do yet.** The rate does not follow the pressure or the
+shear (flow-induced crystallisation, which rules the skin of a real
+moulding). The specific volume of the `pvt` table does not follow the
+crystallinity: its Tait law still switches at its own transition
+temperature. One crystal form, one Avrami exponent. The mould case uses
+round numbers, not a grade. The heat of a step enters the energy equation
+one outer iteration late (the cases use three). The crystallinity and its
+heat are evaluated on the host; not run on a GPU yet, one rank.
+
+**A no-flow temperature.** `no_flow_temperature` in a `rheology` table
+sets the viscosity to its `max` below that temperature whatever the shear
+rate: the simple switch of the moulding handbooks for melts that set
+without crystals (it was promised with [555](#packing-holding)).
+
+Cases: `mould_crystallisation_slit.toml`, `crystallisation_isothermal.toml`,
+`crystallisation_insulated.toml`, `crystallisation_cooling.toml`; one
+check command
+`python3 tools/check/crystallisation.py`;
+[recipe 560](../recipes/plastics.md#crystallisation).
