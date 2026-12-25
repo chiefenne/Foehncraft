@@ -75,10 +75,12 @@ def spray_run(name, steps, bands):
 
 
 LIQUID, VAPOUR = "spray-a.liquid_length_1_m", "spray-a.vapour_penetration_m"
-# label, column, window (s), band (mm). Measured, ECN: liquid by Mie
-# scattering 10.0 mm (0.5 to 1.4 ms) and by projected liquid volume 11.2 mm
-# (1 to 4 ms); vapour by schlieren 33.6 mm at 0.5 ms and 55.1 mm at 1.4 ms.
-LONG = []
+# label, column, window (s), band (mm). Measured, ECN: liquid 10.0 mm by Mie
+# scattering and 11.1 mm by projected liquid volume; vapour by schlieren
+# 32.3 and 33.6 mm at 0.5 ms and 55.1 mm at 1.4 ms (two sets of images)
+LONG = [("liquid", LIQUID, 5e-4, 1.4e-3, 9.0, 12.0),
+        ("vapour at 0.5 ms", VAPOUR, 4.9e-4, 5.1e-4, 30.5, 35.5),
+        ("vapour at 1.4 ms", VAPOUR, 1.39e-3, 1.4e-3, 50.0, 60.0)]
 
 
 def main():

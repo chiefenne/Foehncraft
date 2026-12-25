@@ -32,6 +32,7 @@ Part of the [Recipes](../recipes.md): droplets that move with and through the ga
 | 396c | [Dry wet solid particles: sugar crystals in a flash dryer](#sugar-flash-dryer) |
 | 396d | [Spray dry a sugar solution: shrinking shells and sticky wall deposits](#sugar-spray-dryer) |
 | 527 | [Let a dense spray take its room and spread its exchange](#spray-dense) |
+| 545 | [Set up a diesel spray and compare it with measurements](#spray-a-validation) |
 
 ---
 
@@ -1401,3 +1402,102 @@ python3 tools/check/spray_dense.py
 
 See the [gallery entry](../gallery/sprays.md#spray-dense) for the mesh
 study.
+
+<a id="spray-a-validation"></a>
+## 545. Set up a diesel spray and compare it with measurements
+
+**From the data of the experiment to a case, in the order of their effect.**
+The example is `examples/cases/flow/spray_a.toml`, ECN Spray A.
+
+1. **The injection as measured.** The hole, its coefficients and the rate
+   over time, ramp included; no `speed` and `diameter`, so that mass and
+   momentum both fit the hole (recipe 318):
+
+```toml
+[[injector]]
+hole_diameter = 8.37e-5            # m, the measured hole, not the nominal one
+area_contraction = 0.98
+discharge_coefficient = 0.89
+rate = [[0.0, 0.0], [2e-5, 2.28e-3], [7e-4, 2.45e-3], [1.45e-3, 2.29e-3], [1.5e-3, 0.0]]
+```
+
+2. **Fine cells at the nozzle, a sphere of the same size.** The young jet is
+   0.1 mm wide. Laid over cells of 0.5 mm it starts 2 mm wide and far too
+   slow. Take about 1.5 times the hole for the first 10 mm, grade outwards,
+   and give the exchange the same length:
+
+```toml
+[mesh.generate.segments]
+x = [ { to = 0.01, cells = 80 }, { to = 0.06, cells = 60, ratio = 14.0 } ]
+y = [ { to = 0.001, cells = 8 }, { to = 0.02, cells = 20, ratio = 18.0 } ]
+z = [ { to = 0.001, cells = 8 }, { to = 0.02, cells = 20, ratio = 18.0 } ]
+
+[spray.coupling]
+spreading_radius = 1.25e-4         # m
+liquid_volume = "displaces-gas"
+```
+
+3. **The turbulence of the vessel.** A tiny initial k leaves the jet laminar
+   behind the nozzle, and the liquid runs half as far again as measured.
+   Take the measured fluctuation (`k = 1.5 u'²`) and a length of the size of
+   the jet, not of the vessel:
+
+```toml
+[turbulence]
+model = "k-epsilon"
+wall_treatment = "scalable"
+constants = { c_epsilon1 = 1.52 }  # a round jet; 1.44 spreads too fast
+
+[initial]
+k = 0.735                          # 0.7 m/s in each direction
+epsilon = 516.0                    # a length of 0.2 mm
+```
+
+4. **Converge the gas within the step.** The default of a transient run is
+   one outer iteration. A spray at 600 m/s then leaves false velocities of
+   10 m/s in the whole vessel, also ahead of the jet:
+
+```toml
+[solver]
+outer_iterations = 8
+```
+
+5. **Breakup last.** Fit the vapour penetration first: it follows the
+   momentum and the mixing, hardly the drops. Then set the size of the drops
+   by `c_rt` until the liquid length fits:
+
+```toml
+[spray.breakup]
+model = "kh-rt"
+drag = "corrected-distortion"
+b1 = 40.0
+breakup_length = 10.0
+c_rt = 0.5                         # smaller drops, shorter liquid
+```
+
+6. **Compare like with like.** `[spray.ecn]` writes both lengths by the
+   definitions of the experiments into `spray.csv` (recipe 319).
+
+Run it, download the measured data and draw both:
+
+```bash
+cargo run --release -p foehncraft-cli -- flow examples/cases/flow/spray_a.toml --out output/spray_a
+python3 -m tools.plot.spray_a output/pictures output/spray_a output/ecn
+```
+
+**A long run on a shared machine**: `--set run.restart_every=50` writes
+restart files to go on from.
+
+**Another temperature**: change `[fluid] temperature`, `[energy] initial`
+and the operating pressure together, so that the gas density stays
+(p = ρ R T / M).
+
+One command checks the case (first 40 µs, about ten minutes; `--long` runs
+all of it against the measurements):
+
+```bash
+python3 tools/check/spray_a.py
+```
+
+See the [gallery entry](../gallery/sprays.md#spray-a-validation) for the
+comparison.

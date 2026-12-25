@@ -19,7 +19,7 @@
 #                                  The eddies of the vessel are larger; with
 #                                  them k-ε makes the jet too thick
 #   c_epsilon1 = 1.52              the round-jet value; 1.44 spreads too fast
-#   KH-RT, b1 = 40, c_rt = 0.5     KH-ACT makes drops below 1 µm within 2 mm,
+#   KH-RT, b1 = 40, c_rt = 0.7     KH-ACT makes drops below 1 µm within 2 mm,
 #                                  which stop at once; c_rt sets the liquid
 #                                  length
 #   outer_iterations = 8           one (the default) leaves false velocities
@@ -138,7 +138,7 @@ drag = "corrected-distortion"
 b0 = 0.61
 b1 = 40.0
 breakup_length = 10.0
-c_rt = 0.5
+c_rt = 0.7
 
 [solver]
 tolerance = 1e-6

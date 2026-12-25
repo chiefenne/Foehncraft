@@ -2994,3 +2994,30 @@ Lessons of the real-gas mixture of gallery 540.
   once.** Its residuals stand near 10⁻³ until the old gas has left the
   domain (1400 of 1635 iterations). A picture taken before that shows cells
   far below the mixing line.
+
+Lessons of the Spray A validation of gallery 545.
+
+- **One outer iteration is not enough for a spray into gas at rest.** The
+  default of a transient run is `outer_iterations = 1`; the passes of the
+  parcels raise it to 3. The gas then moved at up to 10 m/s everywhere in
+  the vessel, also ahead of the jet, and the jet itself looked fine. With 8
+  the gas far away is at rest. Look at the velocity where nothing should
+  move.
+- **The jet is born at the size of the cells.** On cells of 0.5 mm an 84 µm
+  jet starts almost 2 mm wide, its momentum moves too much gas, and the
+  vapour comes far too late, whatever the breakup model. Refine the first
+  10 mm before you touch a constant.
+- **A vessel at rest is not laminar.** With a start value of k near 10⁻⁴
+  m²/s² the first centimetre of the jet stays laminar and the liquid runs 15
+  to 19 mm instead of 10. The measured fluctuation of the vessel (0.7 m/s)
+  cures that; the length scale matters too: with 1 mm or more in place of
+  0.2 mm the jet spreads too fast behind the transition.
+- **Drops that are too small stop the spray and then the run.** KH-ACT
+  breaks this spray to drops below 1 µm within 2 mm; they stop at once. With
+  KH-RT and `c_rt = 0.3`, or `b1 = 20`, part of the drops falls far below
+  0.1 µm; within one time step gas and drops then drive each other to
+  impossible speeds (thousands of m/s), every parcel needs up to 100 000
+  sub-steps, and the run seems to hang instead of reporting a divergence.
+  Look at the percentiles of the drop diameter, not only at the Sauter mean.
+- **Change the drops last.** `c_rt` 0.5 or 0.7 moves the liquid length from
+  8.7 to 10.4 mm and the vapour penetration by 0.1 mm at most.
