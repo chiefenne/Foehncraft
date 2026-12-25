@@ -45,8 +45,8 @@ def air_side(run):
     t = next(x for x in s["scalars"] if x["name"] == "temperature")
     b = {x["boundary"]: x for x in t["boundaries"]}
     area = {x["name"]: x["area"] for x in s["boundaries"]}
-    foot, out = b["interface-fin-tube"]["mean"], b["air_out"]["mixed_mean"]
-    c = s["exchangers"][0]["cold"]["capacity_rate"]
+    foot, air = b["interface-fin-tube"]["mean"], s["exchangers"][0]["cold"]
+    c, out = air["capacity_rate"], air["outlet_temperature"]
     fin = area["interface-fin"]
     return -c * math.log((foot - out) / (foot - AIR_IN)), fin + area["interface-tube"], fin
 
