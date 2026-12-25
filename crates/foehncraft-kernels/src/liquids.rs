@@ -342,7 +342,7 @@ pub const ALL: [&LiquidData; 8] = [
 /// specific heat (Tr < 0.95) 1.7e-03 to 0.9 Tc, 1.7e-03 to 615 K.
 /// latent heat 9.6e-03 to 0.9 Tc, 9.6e-03 to 634 K.
 /// surface tension 2.0e-03 to 0.9 Tc, 2.0e-03 to 634 K.
-/// viscosity (Tr < 0.95) 9.5e-03 to 0.9 Tc, 9.5e-03 to 615 K.
+/// viscosity (Tr < 0.95) 3.4e-03 to 0.9 Tc, 9.9e-03 to 614 K, from the table with 1 K steps.
 #[allow(clippy::excessive_precision)]
 pub const WATER: LiquidData = LiquidData {
     name: "water",
@@ -389,12 +389,12 @@ pub const WATER: LiquidData = LiquidData {
     ],
     sigma_exp: 1.26,
     viscosity: [
-        1.4123940799e+02,
-        -1.9029023379e+02,
-        1.1936679900e+02,
-        -3.6712655786e+01,
-        4.4967876724e+00,
-        -4.7857194958e+01,
+        7.4005020839e+01,
+        -1.0046249083e+02,
+        6.0439701509e+01,
+        -1.7756350638e+01,
+        2.1079587984e+00,
+        -2.8066954116e+01,
     ],
 };
 /// n-heptane: largest relative errors of the fits against the NIST table:
@@ -403,7 +403,7 @@ pub const WATER: LiquidData = LiquidData {
 /// specific heat (Tr < 0.95) 1.5e-02 to 0.9 Tc, 1.5e-02 to 513 K.
 /// latent heat 9.1e-03 to 0.9 Tc, 9.1e-03 to 529 K.
 /// surface tension 9.5e-03 to 0.9 Tc, 9.5e-03 to 529 K.
-/// viscosity (Tr < 0.95) 1.3e-02 to 0.9 Tc, 1.3e-02 to 513 K.
+/// viscosity (Tr < 0.95) 6.9e-03 to 0.9 Tc, 2.1e-02 to 513 K, from the table with 1 K steps.
 #[allow(clippy::excessive_precision)]
 pub const N_HEPTANE: LiquidData = LiquidData {
     name: "n-heptane",
@@ -450,12 +450,12 @@ pub const N_HEPTANE: LiquidData = LiquidData {
     ],
     sigma_exp: 1.26,
     viscosity: [
-        1.3203078790e+02,
-        -1.6884677266e+02,
-        1.0097705493e+02,
-        -2.9396695474e+01,
-        3.3366035836e+00,
-        -4.8114926137e+01,
+        2.9742631759e+01,
+        -3.8703088101e+01,
+        2.0367163607e+01,
+        -5.1936118194e+00,
+        5.3632133023e-01,
+        -1.6707766008e+01,
     ],
 };
 /// n-dodecane: largest relative errors of the fits against the NIST table:
@@ -464,7 +464,7 @@ pub const N_HEPTANE: LiquidData = LiquidData {
 /// specific heat (Tr < 0.95) 5.8e-03 to 0.9 Tc, 5.8e-03 to 625 K.
 /// latent heat 3.3e-03 to 0.9 Tc, 4.6e-03 to 645 K.
 /// surface tension 3.6e-02 to 0.9 Tc, 3.6e-02 to 645 K.
-/// viscosity (Tr < 0.95) 1.4e-02 to 0.9 Tc, 1.4e-02 to 625 K.
+/// viscosity (Tr < 0.95) 1.2e-02 to 0.9 Tc, 2.4e-02 to 625 K, from the table with 1 K steps.
 #[allow(clippy::excessive_precision)]
 pub const N_DODECANE: LiquidData = LiquidData {
     name: "n-dodecane",
@@ -511,12 +511,12 @@ pub const N_DODECANE: LiquidData = LiquidData {
     ],
     sigma_exp: 1.26,
     viscosity: [
-        3.5820097678e+02,
-        -4.6239907431e+02,
-        2.9063562653e+02,
-        -9.0073493199e+01,
-        1.1006906645e+01,
-        -1.1761633174e+02,
+        1.0963775139e+02,
+        -1.2853035333e+02,
+        7.0701882979e+01,
+        -1.9185128781e+01,
+        2.0915078763e+00,
+        -4.4879909973e+01,
     ],
 };
 /// iso-octane: largest relative errors of the fits against the table of isooctane_table.py:
@@ -984,6 +984,21 @@ mod tests {
             assert!(e(l.latent_heat(t), lat) < 1e-2, "{} L {t}", l.name);
             assert!(e(l.surface_tension(t), sig) < 4e-2, "{} sigma {t}", l.name);
             assert!(e(l.viscosity(t), mu) < 1.5e-2, "{} mu {t}", l.name);
+        }
+    }
+
+    #[test]
+    fn the_viscosity_of_cold_liquids_meets_the_nist_tables() {
+        for (l, t, mu) in [
+            (&WATER, 274.16, 0.00173064),
+            (&WATER, 296.16, 0.000931927),
+            (&N_HEPTANE, 205.6, 0.00175754),
+            (&N_HEPTANE, 250.6, 0.00071601),
+            (&N_DODECANE, 270.6, 0.00241097),
+            (&N_DODECANE, 290.6, 0.00156033),
+        ] {
+            let e = (l.viscosity(t) / mu - 1.0).abs();
+            assert!(e < 1.5e-2, "{} mu {t}: {e}", l.name);
         }
     }
 
