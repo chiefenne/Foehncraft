@@ -15,6 +15,9 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 202 | [A thin-skin wall under a pulsating channel: the skin swing, fully coupled cycles at the end and the CHT restart](#cht-cycle-skin) | 7 | `[energy.cycle]` `skin`, `skin_harmonics`, `resolved_cycles`, `cycle_faces.csv` `t_wall_amplitude`, CHT `restart.h5` |
 | 208 | [A heated wall warmed up with the flow held, and a pulsating channel warmed up by the cycle loop](#cht-frozen-flow) | 7 | `[energy.frozen_flow]` `time_step`, `refresh_change`, `start`, `result.json` `frozen_flow`; `[energy.cycle] solid = "transient"`, `march_cycles`, `march_steps`, `cycle_coupling.csv` `march_jump` |
 | 206 | [Water and oil in counterflow across a steel plate: two fluids in one conjugate case](#two-fluids) | 7 | `[regions.<name>] kind = "fluid"` with `material`, `temperature`, fluid parts, REG003–REG006 |
+| 534 | [Laminar air in a narrow gap beside turbulent water: a turbulence model per fluid region](#region-models) | 7 | `[regions.<name>] turbulence = "laminar"`, `turbulent_prandtl`, REG011 |
+| 541 | [A triple-glazed window in winter: argon and krypton sealed between the panes, each with its own pressure](#closed-parts) | 7 | closed fluid parts, `[regions.<name>.buoyancy]`, `thermodynamic_pressure = "closed-volume"`, `density.closed_parts` |
+| 543 | [Heat recovery between six air channels: corrugated foils as thin walls, and the numbers of the exchanger](#exchanger) | 7 | `[interfaces.<name>] thin_wall` between two fluids, `[[output.exchangers]]`, `exchanger.<name>.*`, EXC002 |
 | 396 | [Heat pipe: wall, wick and vapour with evaporation and condensation at the wick surface](#heat-pipe) | step 31 | `[interfaces.<name>] phase_change`, `porous.effective_conductivity`, variable density with several fluids |
 | 396b | [Laptop heat pipe: a flattened pipe in 3D with a two-layer wick, two chips and a fin stack](#laptop-heat-pipe) | step 31 | `[interfaces.<name>] phase_change` in 3D on a Gmsh mesh, two porous regions of one liquid |
 | 396f | [Heat pipe report: thermal resistance, equivalent conductivity, wall uniformity and the heat transport limits over the operating temperature](#heat-pipe-report) | step 31 | the `heat_pipe` block of `result.json` (HP4) |
@@ -1070,6 +1073,83 @@ pip install matplotlib h5py numpy
 python3 -m tools.plot.cht_triple_glazing docs/figures/gallery output/triple_glazing
 python3 -m tools.plot.cht_triple_glazing --check output/triple_glazing
 python3 tools/check/heat_exchanger.py          # the checks in one command
+```
+
+<a id="exchanger"></a>
+## 543. Heat recovery between six air channels: corrugated foils as thin walls, and the numbers of the exchanger
+
+<img src="../figures/gallery/cht_plate_stack.png" alt="Three panels of a stack of six wavy channels, 84 mm long and 18 mm high. Top: the temperature, warm air at 295 K enters three channels at the left and cools towards the right, cold air at 275 K enters the other three at the right and warms towards the left. Middle: the speed, a fast core of 2 m/s winds from crest to crest and leaves slow air in the hollows. Bottom: the bulk temperatures of the two streams along the stack fall almost in straight lines, with corrugated plates a little faster than with flat ones: effectiveness 0.449 against 0.426" width="800" height="669">
+
+**The case.** `cht_plate_stack.toml` is a small heat recovery unit: warm room
+air (295 K) and cold outdoor air (275 K) in counterflow through six channels
+of 3 mm, 84 mm long, at 0.8 m/s (Re = 330, laminar). Plastic foils of 0.4 mm
+part them, with waves of 12 mm length and 2 mm amplitude. The foils have
+**no cells**: the meshes of the two streams touch, and one entry makes every
+face between them a wall (D194, stage MF-D). A second entry asks for the
+numbers of the exchanger:
+
+```toml
+[interfaces.foil]
+regions = ["warm", "cold"]
+thin_wall = { thickness = 4e-4, conductivity = 0.2 }
+
+[[output.exchangers]]
+name = "recovery"
+hot = "warm"
+cold = "cold"
+```
+
+In the flow each foil is a no-slip wall of either stream; in the energy
+equation its faces carry t/k in series with the two fluid sides. The warm
+stream is three separate channels and so is the cold one; the exchanger adds
+them up.
+
+**Result** on 45 696 cells (in brackets on the 11 424 of the case file):
+
+| | corrugated | flat |
+|---|---|---|
+| effectiveness ε | 0.449 (0.464) | 0.426 (0.424) |
+| NTU | 0.814 (0.867) | 0.741 (0.735) |
+| UA per metre of depth | 7.30 W/K | 6.64 W/K |
+| pressure drop | 8.4 Pa | 1.9 Pa |
+| warm air leaves at | 286.0 K | 286.5 K |
+
+A third mesh of 182 784 cells gives ε = 0.444 with corrugated foils: order
+1.8, grid uncertainty (GCI) 0.5 %.
+
+The heat the warm air gives and the heat the cold air takes agree to better
+than 10⁻⁶. The flat stack follows a model in one dimension (six streams
+that exchange heat through 1/U = 1/h + t/k + 1/h, with the developed Nusselt
+numbers 8.235 and 5.385 of Shah & London and the entry correction of
+Edwards, Denny & Mills): ε = 0.414, 3 % below the solver.
+
+**What the waves are worth.** They add 20 % of foil area and 10 % of UA, for
+4.4 times the pressure drop. The picture of the speed shows why: at this
+Reynolds number the air runs in a core that cuts from crest to crest, and
+the hollows fill with slow air that insulates the foil. Waves in phase pay
+once the flow becomes unsteady or when crossed corrugations stir it.
+
+**The thin wall against a wall with cells.** The water / oil exchanger of
+[206](#two-fluids) with its steel plate as a thin wall gives the duty of the
+meshed plate within 0.07 % and its NTU within 0.3 % (check V7.33, band
+0.5 %); two turbulent air streams on a plastic plate, with wall functions on
+both sides, agree within 0.01 %.
+
+**The solver.** The cells lean by up to 46° where the foils are steepest. The
+coupled algorithm converges on every mesh (116 iterations, 13 s in the case
+file); SIMPLEC converges on the coarse mesh and does not settle on the finer
+one.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/stack
+python3 examples/meshes/plate_stack.py target/plate_stack_fine.msh --level 1
+python3 examples/meshes/plate_stack.py target/plate_stack_flat.msh --level 1 --flat
+target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/stack_fine --set 'mesh.file="../../../target/plate_stack_fine.msh"'
+target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/stack_flat --set 'mesh.file="../../../target/plate_stack_flat.msh"'
+pip install matplotlib h5py numpy pillow
+python3 -m tools.plot.cht_plate_stack docs/figures/gallery output/stack_fine output/stack_flat
+python3 tools/check/heat_exchanger.py --only build plates    # the check in one command
 ```
 
 <a id="heat-pipe"></a>

@@ -867,9 +867,7 @@ pub fn region_curves(case: &crate::case::FlowCase) -> Result<Vec<(String, Curve,
     let env = case.env()?;
     let mut out = Vec::new();
     for (name, r) in &case.regions {
-        if r.kind != RegionKind::Fluid
-            || !(crate::energy::own_fluid(case, name) || r.temperature.is_some())
-        {
+        if r.kind != RegionKind::Fluid || !crate::fluids::a_fluid_of_its_own(case, name) {
             continue;
         }
         let mut cond = case.fluid.conditions();
