@@ -424,6 +424,7 @@ pressure drops, medium meshes:
 | 24 | 5.616 | 5.803 | +3.3 % | 3.583 | 3.672 | +2.5 % | 36.2 % | 36.7 % |
 | 27 | 5.434 | 5.602 | +3.1 % | 3.455 | 3.530 | +2.2 % | 36.4 % | 37.0 % |
 | 30 | 5.268 | 5.428 | +3.0 % | 3.334 | 3.407 | +2.2 % | 36.7 % | 37.2 % |
+| 528 | [Quick start: hot water from a branch mixes into cold water in a pipe](#quickstart-t-junction) | docs | `[energy]` with `k-omega-sst` and wall functions on a KoflCraft mesh, `[initial] potential_flow`, `solver.amg_rebuild`, `[[output.lines]]`, `[[monitor]]` |
 
 The computed thermal resistance of the pin array is 3.0 to 4.0 % above
 the measured one (6.3 % at 15 Pa, where the measured point lies below its
@@ -3822,3 +3823,42 @@ python3 tools/check/finned_tube_gap.py --study target/finned/study
 The whole study takes about four hours on 4 cores; `--only branched-1`
 runs one design. How to set up your own unit:
 [recipe 509](../recipes/energy.md#finned-tube-gap).
+
+<a id="quickstart-t-junction"></a>
+## 528. Quick start: hot water from a branch mixes into cold water in a pipe
+
+The case of the [quick start](../quickstart.md), which leads from an STL
+file to a picture with MurmelCraft, KoflCraft and Foehncraft. Water of 60 °C
+enters a pipe (D = 50 mm, 0.5 m/s, 20 °C, Re = 31 000) through a branch
+(28 mm, 0.8 m/s). Steady k-ω SST with wall functions, half of the junction
+with a symmetry plane, insulated walls, constant properties, no buoyancy
+(Ri about 0.03).
+
+<img src="../figures/quickstart/mixing.jpg" alt="Streamlines of the hot water, coloured by temperature: they enter through the branch, bend into the pipe and mix" width="800" height="481">
+
+<img src="../figures/quickstart/coarse-and-finer.jpg" alt="The temperature behind the branch on both meshes with the cells drawn in: on the finer mesh the layer between hot and cold water is thinner and the hot core reaches further" width="800" height="475">
+
+| | Coarse | Finer |
+|---|---|---|
+| Cells | 26 434 | 87 055 |
+| Mean first-cell y⁺ | 33 | 32 |
+| Iterations, time on 4 cores | 153, 37 s | 196, 2 min |
+| Outlet temperature (heat balance: 306.51 K) | 306.51 K | 306.51 K |
+| Pressure drop | 298 Pa | 291 Pa |
+
+<img src="../figures/quickstart/profiles.png" alt="Temperature over the height of the pipe, two and six diameters behind the branch, on both meshes" width="800" height="373">
+
+Between the two meshes the temperature profile two diameters behind the
+branch moves by 2.3 K on average and at most 5.5 K, six diameters behind it
+by 0.9 K and 1.6 K. **Limits.** Two meshes give no error estimate, and there
+is no measurement to compare with: the case teaches the steps and validates
+nothing.
+
+```
+KOFL=/path/to/kofl MURMEL=/path/to/murmel FOEHN=target/release/foehn \
+  examples/quickstart/check.sh output/quickstart
+```
+
+runs the whole chain without a window (about 5 minutes on 4 cores) and
+prints PASS or FAIL for each of its six steps. How to set up such a case:
+[recipe 528](../recipes/energy.md#quickstart-t-junction).

@@ -1299,6 +1299,48 @@ pub struct TwoFluidBufs {
     pub share_g: Option<Buf>,
 }
 
+/// The buffers of the face-based pressure force of the two-fluid model
+/// ([`FlowDevice::two_fluid_jump`], [`FlowDevice::two_fluid_force`], D555).
+#[derive(Debug, Clone, Copy)]
+pub struct ForceBufs {
+    /// The weight B of the mixture per cell.
+    pub body: Buf3,
+    /// The density of the mixture per cell.
+    pub rho: Buf,
+    /// The hydrostatic jump of the mixture per face.
+    pub offset: Buf,
+    /// The density of the mixture per face.
+    pub rho_f: Buf,
+}
+
+/// One dispersed phase of [`WeightBufs`].
+#[derive(Debug, Clone, Copy)]
+pub struct WeightPhase {
+    /// α_k.
+    pub alpha: Buf,
+    /// D_k of the eliminated system.
+    pub d: Buf,
+    /// ρ_k.
+    pub rho: f64,
+    /// K_k V.
+    pub kv: Buf,
+    /// The velocity at the start of the step.
+    pub u: Buf3,
+}
+
+/// Inputs of [`FlowDevice::two_fluid_weight`] (D555).
+#[derive(Debug, Clone)]
+pub struct WeightBufs {
+    /// Gravity.
+    pub g: [f64; 3],
+    /// The residual fraction of the rows.
+    pub alpha_min: f64,
+    /// The dispersed phases.
+    pub phases: Vec<WeightPhase>,
+    /// The liquid (`kv` is not read).
+    pub liquid: WeightPhase,
+}
+
 /// The boiling operations (L3, stage MP4): which body of
 /// `foehncraft_kernels::boiling` [`FlowDevice::boiling`] runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2282,6 +2324,42 @@ pub trait FlowDevice {
         op: TwoFluidOp,
         b: &TwoFluidBufs,
         k: &foehncraft_kernels::twofluid::Constants<f64>,
+    ) -> Result<()>;
+    /// `mu` per face times the share of the linear face fraction of a phase
+    /// (`alpha` per cell) that carries its stress
+    /// (`foehncraft_kernels::twofluid::stress_share`, D555).
+    fn two_fluid_stress(&mut self, alpha: Buf, mu: Buf) -> Result<()>;
+    /// The weight `out.body` and the density `out.rho` of the mixture per
+    /// cell (`foehncraft_kernels::twofluid::mixture_weight`, D555).
+    fn two_fluid_weight(&mut self, b: &WeightBufs, out: &ForceBufs) -> Result<()>;
+    /// The jump `offset` that the weight `body` of the mixture makes and
+    /// its density `rho_f` per face from `body` and `rho`
+    /// (`foehncraft_kernels::twofluid::mixture_jump`, D555).
+    fn two_fluid_jump(&mut self, b: &ForceBufs) -> Result<()>;
+    /// The face-based pressure force of the cells in place of the gradient
+    /// of `phi` with the boundary treatment `mask`, `value`
+    /// (`foehncraft_kernels::twofluid::face_force`, D555); `hydrostatic`:
+    /// with the jumps of the mixture and its weight (the pressure), else
+    /// without (the pressure correction).
+    fn two_fluid_force(
+        &mut self,
+        b: &ForceBufs,
+        hydrostatic: bool,
+        phi: Buf,
+        mask: Mask,
+        value: Buf,
+        out: Buf3,
+    ) -> Result<()>;
+    /// The face mass flux `out` of a phase of fraction `alpha` and, with
+    /// `coefficient` = (D^C, c_f), its pressure coefficients
+    /// (`foehncraft_kernels::twofluid::phase_flux`, D555).
+    fn two_fluid_flux(
+        &mut self,
+        b: &ForceBufs,
+        a: &FluxArgs,
+        alpha: Buf,
+        coefficient: Option<(Buf, Buf)>,
+        out: Buf,
     ) -> Result<()>;
     /// The partial elimination of the drag (MP3, D353; MP5, D380): per cell
     /// the solved velocities of the dispersed phases and the liquid are

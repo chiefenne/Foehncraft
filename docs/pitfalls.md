@@ -114,7 +114,13 @@ instead.
   of 100 iterations in the second iteration, and the run diverged in the
   third or fourth. `amg_rebuild = 1` with upwind and a momentum relaxation
   of 0.3 for the first 60 iterations gets over it; a `[[schedule]]` then
-  goes to second order.
+  goes to second order. The same happened without any drive in the
+  T-junction of the quick start (87 055 polyhedra, potential-flow start):
+  the pressure solve reached its 100 iterations in iteration 5 and the run
+  diverged in iteration 10. `amg_rebuild = 1` alone cures it (196
+  iterations). The report of the divergence names the boundary condition
+  and the relaxation, not the pressure solve: look at the column of the
+  pressure iterations first.
 - **A steady run of a shedding wake ends at the wrong heat flow.** The
   residuals stop falling at about 1e-3. At 1 m/s the steady run of the
   bare tube gave 25 % of the heat to the coolant, the average of the
@@ -1134,6 +1140,35 @@ Found with the circuits behind the walls (SF7c, #356):
   A smooth fade of both between 30 % and 10 % liquid made the pipe with
   virtual mass fail earlier (0.64 s against 0.77 s). The packed steam
   layer needs the continuous-phase blending of MP5e.
+
+- **An absent phase still has a velocity, and it must not reach the
+  interface.** In a cell of pure water the air carries the rise speed of
+  its last bubble, in a cell of pure air the water falls at metres per
+  second. Three ways it stirred layers at rest: through the distance
+  weights of the face velocity (take the fractions into the weights),
+  through the linear face fraction in the viscous stress (take the two
+  half cells in series), and through the start fluxes, which held the
+  terminal rise although the velocities had been set to zero (#526).
+  Sampling has the same trap: a line interpolates α and the velocities one
+  by one, and their product between an air cell and a water cell gave
+  6 cm/s in a box where every cell moved at 2·10⁻⁸ m/s. Form the velocity
+  of the mixture in the cells.
+- **Do not weigh falling drops as part of the air.** With the density of
+  the mixture in the hydrostatic jump, 0.1 % of water in the air above a
+  water surface lowered the pressure there and pulled the water up; the
+  growth did not depend on the time step, so it looked like physics. The
+  drops load the air only through their drag. Leaving that drag out was
+  wrong too: the layers came apart again and the sloshing wave grew above
+  its start height (#526, D555).
+- **Upwind face fractions can add up to zero.** At a sharp interface at
+  rest each phase drifts towards its own side, so both upwind fractions
+  come from the cell where the phase is absent, the face drops out of the
+  pressure equation, and the two layers lose their link. The volume
+  balance takes linear fractions with the face force (#526).
+- **A wave of two layers needs phases that do not slip.** With 1 mm drops
+  and bubbles the sloshing box was 5 % slow and lost half its height in
+  half a swing; that was the drag of the model, not the force. Lock the
+  phases (0.1 mm) before comparing with a theory of one velocity (#526).
 
 - **"Bit for bit" includes the order of the sums of the booking.** The
   first version added the boundary volume of a step to `volume_out` once
