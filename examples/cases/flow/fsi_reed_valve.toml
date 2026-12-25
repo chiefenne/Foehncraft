@@ -1,3 +1,14 @@
+# A reed valve in water (stage MS6): a strip of spring steel, 30 mm long
+# and 0.2 mm thick, clamped at its left end, lies 0.2 mm over a plate with
+# a 6 mm port under its free half. The total pressure below the port follows
+# a sine of 4 kPa and 40 ms: the first half wave opens the valve against a
+# stop at 1 mm lift, the second pulls it back onto its seat.
+#
+# The water around the reed outweighs it many times, so flow and structure
+# are repeated in every time step until they agree (3 to 5 passes, about 10
+# while the reed strikes the stop). A demonstration: laminar, 2D, not
+# compared with a measurement. The mesh is written by
+# tools/mesh/fsi_su2.py. @TIME@
 case_format = "0.7"
 
 [mesh]
@@ -11,13 +22,14 @@ viscosity = 1e-3
 
 [mesh_motion]
 structure = "reed"
-morphing = "harmonic"
+morphing = "harmonic"         # stiffer near the reed: `stiffness`, default 2
 
 [[structures]]
 name = "reed"
 case = "../structure/fsi_reed_valve.toml"
 boundaries = ["reed"]
-width = 1.0
+width = 1.0                   # the structure is 1 m wide, the mesh 1 mm deep
+rho_infinity = 0.5            # damps the chatter of the strike on the stop
 
 [boundary.inlet]
 type = "total-pressure-inlet"
@@ -47,6 +59,9 @@ outer_iterations = 2
 scheme = "bdf2"
 time_step = 1e-4
 end_time = 0.04
+
+[output]
+fields_times = [0.006, 0.01, 0.015, 0.02, 0.023, 0.028]
 
 [verification]
 require_convergence = false

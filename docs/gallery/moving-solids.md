@@ -14,6 +14,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 424 | [A relief plate lifts on a block grid of one topology that a variational smoother keeps valid during the run](#relief-valve-block-mesh) | BV2, BV3 (L52, D286) | `[mesh.block]`, `[mesh_motion] grid = "block"`, `smooth_lift`, `slide`, KoflCraft crate `block-smoother`, `tools/check/relief_valve_block_mesh.py` |
 | 430 | [The relief valve runs on a GPU: the flow on the device, the body and the mesh motion on the host](#relief-valve-gpu) | RV2g (L52, D286) | `[run] backend = "cuda"` with `[mesh_motion] body`, `tools/check/motion_gpu.py` |
 | 453 | [The work of a piston in the first law of a closed gas: internal energy, heat to the walls and the open p–V loop](#piston-first-law) | L22, D88, D119 | first-law rows `work on the moving wall`, `pressure, −p₀ V`, `enthalpy` of the low-Mach closed volume, `tools/check/piston_first_law.py` |
+| 529 | [Water bends a steel reed open and lets it close, and an elastic flag behind a cylinder](#structure-coupling) | MS6 (L53, D289 to D292) | `[[structures]]`, `[structures.coupling]`, `[mesh_motion] structure`, `stiffness`, MOV012 to MOV014, `structure_<name>.csv`, `tools/check/structure_coupling.py` |
 
 ---
 
@@ -970,3 +971,88 @@ python3 -m tools.plot.piston_first_law docs/figures/gallery output/adiabatic out
 ```
 
 Recipe: [453](../recipes/moving-solids.md#piston-first-law). Case files: `examples/cases/flow/motion_piston_adiabatic.toml`, `motion_piston_cooled_walls.toml`.
+
+---
+
+<a id="structure-coupling"></a>
+## 529. Water bends a steel reed open and lets it close, and an elastic flag behind a cylinder
+
+@IMGREED@
+
+A reed valve is a thin strip of spring steel over a port. The flow lifts it,
+the strip pushes back, and in a liquid the water around it outweighs it many
+times. Neither side can be solved first: the force depends on the motion and
+the motion on the force. Stage MS6 solves both together. Every time step is
+repeated from the same start, with the wall where the structure went in the
+pass before, until the two agree.
+
+- **Structure.** The linear finite elements of the
+  [structural cases](structure.md): beams, shells or solids with clamps, a
+  seat and a stop. The flow case names the structural case file and the walls
+  that are its surface.
+- **Interface.** The displacement of a wall node is a fixed combination of
+  the structure's degrees of freedom. The transpose of the same map takes the
+  forces back, so the work on both sides is equal to round-off.
+- **Iteration.** The interface quasi-Newton method with a least-squares model
+  (Degroote, Bathe & Vierendeels 2009, *Computers & Structures* 87) learns
+  from the passes of this and earlier steps. Three to five passes are normal.
+- **Mesh.** The nodes between the reed and the walls follow a Laplace
+  equation on the mesh edges, stiffer near the reed (Jasak & Tuković 2006).
+
+**The reed valve.** @REEDTEXT@
+
+@IMGHIST@
+
+**Check 1, an exact motion.** The elastic bottom of a liquid layer, 1 m long
+and 10 mm thick, is set swinging by loads put on at t = 0. In potential flow
+the liquid adds the mass ρ tanh(kH)/k, here 29 times that of the strip, and
+the period grows from 0.22 s to 1.212 s. The coupled run on 40 × 20 cells
+with 121 steps per period stays within 0.57 % of the amplitude of the exact
+motion over two periods, with 3.4 passes per step. With one flow correction
+per pass (`outer_iterations = 1`) the error is 9 %. With one pass per step the
+run blows up, as theory says it must for a liquid that outweighs the
+structure (Causin, Gerbeau & Nobile 2005).
+
+@IMGFLAG@
+
+**Check 2, a published benchmark.** FSI1 of Turek & Hron (2006, LNCSE 53): a
+flag of soft material behind a cylinder in a channel at Re = 20, 6 662 cells.
+
+| | This run | Reference | Difference |
+|---|---|---|---|
+| drag of cylinder and flag (N/m) | 14.278 | 14.295 | −0.12 % |
+| lift (N/m) | 0.7602 | 0.7638 | −0.47 % |
+| lift of the tip (mm) | 0.8109 | 0.8209 | −1.2 % |
+| travel of the tip along the channel (mm) | 0.0234 | 0.0227 | +3.2 % |
+
+The last row is larger because a linear structure does not shorten when it
+turns.
+
+**Which mesh motion lasts longest?** The four methods on the mesh of the reed,
+bent as a cantilever, with the lift of the tip at which the first face folds
+and the largest non-orthogonality at 1 mm:
+
+@BENCH@
+
+**Limits.** The reed is a demonstration: laminar, two-dimensional and not
+compared with a measurement. The published lifts of Gasche et al. (2012) leave
+out the length, the width and the material of their reed. The structure is
+linear, so rotations must stay small. A closed reed keeps a thin open gap in
+the mesh, through which a little water leaks. One structure, one rank and a
+constant density in this version; the GPU path is not checked.
+
+Reproduce (about 15 minutes on four cores):
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/fsi_liquid_beam.toml --out output/beam --threads 1
+target/release/foehn flow examples/cases/flow/fsi_flag.toml --out output/flag
+target/release/foehn flow examples/cases/flow/fsi_reed_valve.toml --out output/reed
+pip install matplotlib h5py numpy
+python3 -m tools.plot.structure_coupling docs/figures/gallery output/beam output/flag output/reed
+```
+
+or everything with one command, `python3 tools/check/structure_coupling.py`.
+
+Recipe: [529](../recipes/moving-solids.md#structure-coupling). Keys:
+[elastic structures in a flow](../cases/structures.md).

@@ -1,4 +1,13 @@
-# An elastic plate strip under a liquid layer
+# The elastic bottom of a liquid layer (stage MS6): a strip 1 m long and
+# 10 mm thick under 0.5 m of water-like liquid with a constant pressure on
+# top. Loads put on at t = 0 excite the shape cos(pi x). The liquid moves
+# with the strip and adds 29 times its mass: a coupling with one pass per
+# time step is unstable here, whatever the step.
+#
+# Exact (potential flow, thin beam): the added mass per area is
+# rho tanh(k H) / k with k = pi, the period 1.2118 s, the amplitude at the
+# end 1.88 mm. This case: 0.57 % of the amplitude over two periods; about
+# 20 s on one core (`--threads 1`, the mesh is small).
 case_format = "0.7"
 
 [mesh.generate]

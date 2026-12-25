@@ -3393,6 +3393,21 @@
    "range": {}
   },
   {
+   "id": "structure.flow",
+   "title": "Elastic beams, shells and solids moved by the flow and moving its mesh, coupled inside every time step (L53, stage MS6)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured reed: the published lifts of Gasche et al. 2012 leave out the reed's length, width and material, and the flow is three-dimensional and turbulent",
+    "linear structure: small rotations only; the lift of FSI1 is 1.2 % low and its tip moves 3 % too far along the channel because the shortening by the rotation is missing; FSI2 and FSI3 need stage MS9",
+    "a closed reed keeps a thin open gap: no sealing faces for a structure yet; contact is with rigid planes that the flow does not see",
+    "one structure, one rank, density that follows neither pressure nor temperature; the GPU path is not checked"
+   ],
+   "range": {}
+  },
+  {
    "id": "structure.body_flow_block",
    "title": "A relief plate moved by the flow on a block grid of one topology, smoothed during the run, with sliding walls (relief valve block-mesh stages BV2, BV3)",
    "grade": "partial",

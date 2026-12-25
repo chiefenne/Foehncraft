@@ -1191,7 +1191,7 @@ impl Fsi {
     ) -> Result<Option<Vec<f64>>> {
         let f = self.node_forces(flow.0, flow.1, flow.2);
         self.force = [0.0; 3];
-        for n in f.chunks_exact(3) {
+        for n in f.as_chunks::<3>().0 {
             for k in 0..3 {
                 self.force[k] += n[k];
             }

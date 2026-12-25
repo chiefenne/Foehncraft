@@ -121,8 +121,9 @@ impl Accelerator {
 
     fn quasi_newton(&self, x: &[f64], gx: &[f64], r: &[f64]) -> Vec<f64> {
         // modified Gram–Schmidt, newest column first
-        let (mut q, mut rr, mut w): (Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<&Vec<f64>>) =
-            (Vec::new(), Vec::new(), Vec::new());
+        let mut q: Vec<Vec<f64>> = Vec::new();
+        let mut rr: Vec<Vec<f64>> = Vec::new();
+        let mut w: Vec<&Vec<f64>> = Vec::new();
         for (v, dg) in self.now.iter().chain(self.past.iter().flatten()) {
             if q.len() >= x.len() {
                 break;

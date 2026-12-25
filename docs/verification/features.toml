@@ -4549,6 +4549,7 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-structure/tests/contact.rs::block_on_a_seat_is_the_block_held_where_it_touches", what = "hex20 block on a seat under a uniform pressure: the block on rollers at the 22 mid-side nodes that touch (the corners of the quad8 faces lift off) to 1e-6 of the largest displacement, every roller pushing; total force equals the load to 1e-9; a node starting inside is refused" },
   { kind = "exact", test = "crates/foehncraft-structure/tests/contact.rs::impact_on_a_stop_converges_to_the_elastic_bounce", what = "mass on a spring driven against a stop, trapezoidal: back at rest at the start after 2t₁ + τ of the penalty model in continuous time, 5.9e-3 to 5.5e-5 of the gap over 200 to 1600 steps (monotone); penetration within 5 % of the penalty model's for penalties 1e2 to 1e6, falling as 1/√penalty" },
   { kind = "consistency", test = "crates/foehncraft-structure/tests/contact.rs::reed_hits_its_stop_and_falls_back_on_its_seat", what = "plate reed lifted by a pressure pulse against a stop, falling back on its seat: tip between the planes within the penetration (< 2e-5 m), both planes carry force, CSV columns contact_seat and contact_stop; the modal method with contact refused" },
+  { kind = "consistency", test = "crates/foehncraft-structure/tests/contact.rs::the_contact_set_settles_when_many_nodes_land_at_once", what = "60 beam elements pressed onto their seat by 180 uneven loads in steps of 0.01 to 1 ms: the set of touching nodes settles in every one, also where the plain change of the set goes in circles (line search on the convex energy, softer penalties first)" },
   { kind = "consistency", test = "crates/foehncraft-tools/src/structure.rs::catalogue_cases_run_and_the_fit_matches", what = "the reed valve example through the registry: both planes carry force, penetration below 1e-8 m" },
 ]
 gaps = [
@@ -4621,6 +4622,33 @@ gaps = [
   "the GPU check gates the valve lift at 2e-3 relative and prints the field differences: the valve is sensitive, a change of the spring preload by 1e-12 moves the 10 ms lift on the CPU alone by about 1e-3, so the rounding of the GPU sums can move the path of the plate; at 6 900 cells the GPU is no faster than one CPU thread (1.02e5 ns per cell step on the GPU against 1.07e5 on the CPU), and the host part of the mesh motion is larger on the GPU (38 s against 9 s)",
   "the seal is a set of interior faces switched to walls while the body is seated; heat still conducts across them; no minimum gap with a leak flow",
   "the body's work ledger is its own; it does not join the flow's mechanical-energy account (D119) yet",
+]
+
+[[feature]]
+id = "structure.flow"
+area = "Structures"
+title = "Elastic beams, shells and solids moved by the flow and moving its mesh, coupled inside every time step (L53, stage MS6)"
+switch = "[[structures]] with [mesh_motion] structure"
+decisions = ["D289", "D290", "D291", "D292"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-structure/tests/coupling.rs::the_map_keeps_rigid_motion_and_work", what = "the interface map: a rigid motion of the structure moves the wall nodes rigidly, and the transposed map gives the structure the work of the wall forces for any displacement, to round-off" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-structure/tests/coupling.rs::a_wall_off_the_structure_is_refused", what = "a wall node further from the structure than `reach` is an error that names its place" },
+  { kind = "consistency", test = "crates/foehncraft-structure/tests/coupling.rs::the_energy_of_a_coupled_march_closes", what = "work of the flow = kinetic + strain energy to round-off with rho_infinity = 1; the scheme's own damping below 1 % with 0.8" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-structure/tests/coupling.rs::a_restart_goes_on_bit_for_bit", what = "the saved state of the coupled structure continues bit for bit; the static structure ends at the mean of the dynamic one" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/structure_coupling.rs::elastic_bottom_of_a_liquid_moves_as_the_exact_solution", what = "an elastic strip under a liquid with 29 times its mass, one period on 20 x 10 cells: within 4 % of the amplitude of the exact motion; the mass of the domain closes with the volume the walls sweep; Aitken's relaxation reaches the same motion with more passes" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/structure_coupling.rs::one_pass_per_step_fails_under_a_heavy_liquid", what = "the explicit coupling (one pass per step) blows up under the added mass, as theory says (Causin, Gerbeau and Nobile 2005)" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/structure_coupling.rs::structure_restart_continues_bit_identically", what = "a run continued from its restart file, with the structure and the memory of the coupling, ends bit for bit as the run without a stop" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/structure_coupling.rs::structure_settings_are_checked", what = "MOV012 for an unknown structure, a boundary that is not a wall, values out of range, several ranks" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fsi.rs::mesh_motion_benchmark_of_a_bending_reed", what = "mesh motion benchmark on the reed valve mesh: the lift of the tip at which a face folds for the harmonic motion with an even and with a wall-distance stiffness, the distance blend and inverse distance weighting" },
+  { kind = "exact", case = "fsi_liquid_beam", what = "the same strip on 40 x 20 cells with 121 steps per period: 0.57 % of the amplitude over two periods, 3.4 passes per step, energy of the structure to 1e-4 (tools/check/structure_coupling.py)", doc = "docs/gallery/moving-solids.md#structure-coupling" },
+  { kind = "reference-data", case = "fsi_flag", what = "FSI1 of Turek and Hron 2006 on 6 662 cells: drag 14.278 N/m (14.295, -0.12 %), lift 0.7602 N/m (0.7638, -0.47 %), lift of the tip 0.8109 mm (0.8209, -1.2 %), its travel along the channel 0.02343 mm (0.0227, +3.2 %)", doc = "docs/gallery/moving-solids.md#structure-coupling" },
+  { kind = "consistency", case = "fsi_reed_valve", what = "@REED@", doc = "docs/gallery/moving-solids.md#structure-coupling" },
+]
+gaps = [
+  "no measured reed: the published lifts of Gasche et al. 2012 leave out the reed's length, width and material, and the flow is three-dimensional and turbulent",
+  "linear structure: small rotations only; the lift of FSI1 is 1.2 % low and its tip moves 3 % too far along the channel because the shortening by the rotation is missing; FSI2 and FSI3 need stage MS9",
+  "a closed reed keeps a thin open gap: no sealing faces for a structure yet; contact is with rigid planes that the flow does not see",
+  "one structure, one rank, density that follows neither pressure nor temperature; the GPU path is not checked",
 ]
 
 [[feature]]

@@ -14,6 +14,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 424 | [Move a relief plate on a block grid: one topology, the smoother during the run, sliding walls](#relief-valve-block-mesh) |
 | 430 | [Run a body that moves the mesh on a GPU, and see where the time goes](#relief-valve-gpu) |
 | 453 | [Read the work of a piston and the internal energy in the first law of a closed gas](#piston-first-law) |
+| 529 | [Let the flow bend an elastic structure: a reed, a flag, a flexible wall](#structure-coupling) |
 
 ---
 
@@ -838,3 +839,67 @@ keeps the enthalpy table too, with V dp₀/dt inside `heat sources`. In
 volume follow this table.
 
 Gallery: [453](../gallery/moving-solids.md#piston-first-law).
+
+---
+
+<a id="structure-coupling"></a>
+## 529. Let the flow bend an elastic structure: a reed, a flag, a flexible wall
+
+**Write the structure as its own case.** It is a normal
+[structural case](../cases/structure.md): run it alone first with
+`foehn call structure.run` to see its weight, its first frequency and its
+contacts. Name the points whose motion you want to follow:
+
+```toml
+[points]
+tip = [0.03, 0.3e-3, 0.0]
+```
+
+**Name it in the flow case.** The walls in `boundaries` are the wet surface
+of the structure in the mesh at rest:
+
+```toml
+[mesh_motion]
+structure = "reed"
+
+[[structures]]
+name = "reed"
+case = "../structure/fsi_reed_valve.toml"
+boundaries = ["reed"]
+width = 1.0                  # 2D: the width the structural case models (m)
+
+[solver]
+outer_iterations = 2         # 2 or 3: the pressure follows the moving wall
+```
+
+**Run it:**
+
+```sh
+foehn flow examples/cases/flow/fsi_reed_valve.toml --out output/reed
+```
+
+`structure_reed.csv` shows the lift, the forces and the number of passes
+per step. Three to six passes are normal.
+
+**Steady answer.** With `mode = "static"` the structure takes its static
+deflection in every step, and `release` holds it until the flow has
+developed (`fsi_flag.toml`).
+
+**When something goes wrong**
+
+| What you see | What helps |
+|---|---|
+| `MOV013`, the coupling diverges | a smaller time step; a smaller `relaxation` for the first pass; `reuse = 0` when the flow changes fast |
+| `MOV014`, steps stop at `max_iterations` | tighter `[solver.pressure] tolerance`: the passes cannot agree better than the flow is solved |
+| `MOV002`, the mesh folds at a tip | a larger `[mesh_motion] stiffness`, a coarser mesh around the tip, or a stop that limits the lift |
+| the motion is a few per cent slow or late | `outer_iterations = 3`, then a smaller time step |
+
+**Mesh.** `tools/mesh/fsi_su2.py` writes the two meshes of the examples;
+start from it for your own reed. Keep three or more cells in the smallest
+gap, and leave a gap also where the valve is closed.
+
+**Check everything at once** (about 15 minutes):
+
+```sh
+python3 tools/check/structure_coupling.py
+```
