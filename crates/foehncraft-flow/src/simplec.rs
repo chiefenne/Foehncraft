@@ -1364,6 +1364,10 @@ pub struct Physics {
     /// the last pressure solve (m³/s; step 41, P2): the other part of that
     /// account in a cavity without an outlet.
     pub vof_vented: Option<f64>,
+    /// The fields of a phase with a `pvt` table after the last pressure
+    /// solve (step 41, P3): its density (kg/m³) and the shrinkage still to
+    /// come (-), for the output.
+    pub packing: Option<std::sync::Arc<(Vec<f64>, Vec<f64>)>>,
     /// The net boundary volume flow of both phases of a two-fluid case
     /// (MP3) relative to half the boundary throughflow, as last stepped:
     /// the mass check of the run (the mass of each phase in the domain
@@ -1442,6 +1446,7 @@ impl Physics {
             fill_time: None,
             vof_volume_made: None,
             vof_vented: None,
+            packing: None,
             two_fluid_volume: None,
             gas_velocity: None,
             reaction_fields: None,
@@ -3863,6 +3868,17 @@ impl Flow {
             res.momentum[i] = r0 / scale;
             res.momentum_iterations[i] = it;
         }
+        // a melt that can be compressed (step 41, P3): the mobility of the
+        // corrector from the momentum rows, which know the walls
+        if self.settings.simplec_corrector()
+            && let Some(v) = self.vof.as_deref_mut().filter(|v| v.squeezes())
+        {
+            let diag = sym.then(|| w.diag.all());
+            v.wall_mobility(self.dev.as_mut(), w.val, diag, w.dc, max)?;
+            if sym {
+                self.dev.set_diagonal(w.val, w.diag.all()[2])?;
+            }
+        }
         Ok(())
     }
 
@@ -4155,6 +4171,7 @@ impl Flow {
             let pc = self.dev.download(w.pc)?;
             v.vent_correct(&pc);
             self.phys.vof_vented = Some(v.vented());
+            self.phys.packing = v.packing_fields().map(std::sync::Arc::new);
         }
         self.dev.sync()?;
         self.timings.pressure_solve += t.elapsed().as_secs_f64();
@@ -4174,7 +4191,11 @@ impl Flow {
             return Ok(());
         };
         let p = self.dev.download(self.f.p)?;
-        let terms = v.vent_rows(&p);
+        let t = match (v.squeeze_thermal(), self.scalars.as_ref()) {
+            (true, Some(s)) => Some(s.energy_temperature(self.dev.as_mut())?),
+            _ => None,
+        };
+        let terms = v.vent_rows(&p, t.as_deref().filter(|t| !t.is_empty()));
         if terms.is_empty() {
             return Ok(());
         }
@@ -5165,6 +5186,9 @@ impl Flow {
         self.phys.vof_alpha = Some(std::sync::Arc::new(v.alpha_host.clone()));
         self.phys.vof_phase_change = v.phase_rate_density().map(std::sync::Arc::new);
         self.phys.fill_time = v.fill_time().map(|t| std::sync::Arc::new(t.to_vec()));
+        if self.phys.packing.is_none() {
+            self.phys.packing = v.packing_fields().map(std::sync::Arc::new);
+        }
         self.phys.vof_volume_made = src.as_ref().map(|x| -v.sum(x));
         self.phys.mass_rate = v.mass_rate;
         let mix = v.thermal_mixture();
@@ -5460,7 +5484,11 @@ impl Flow {
         }
         if v.vents() {
             let p = self.dev.download(self.f.p)?;
-            v.vent_rates(&p, dt);
+            let t = match (v.squeeze_thermal(), self.scalars.as_ref()) {
+                (true, Some(s)) => Some(s.energy_temperature(self.dev.as_mut())?),
+                _ => None,
+            };
+            v.vent_rates(&p, t.as_deref().filter(|t| !t.is_empty()), dt);
         }
         let after = &v.rho_face;
         let ratio = hostloop::map_light(self.dev.as_ref(), after.len(), |f| before[f] / after[f]);

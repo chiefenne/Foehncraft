@@ -171,6 +171,11 @@ pub struct PhaseSection {
     /// 41, P2; [`crate::rheology`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rheology: Option<crate::rheology::RheologySection>,
+    /// The specific volume of this phase by pressure and temperature: the
+    /// phase gives way to the pressure and shrinks as it cools (a melt in
+    /// the packing stage; step 41, P3; [`crate::pvt`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pvt: Option<crate::pvt::PvtSection>,
     /// Specific heat c_p (J/(kg K)); needed with `[energy]` (MP2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub specific_heat: Option<f64>,
@@ -820,6 +825,14 @@ pub struct Vof {
     pub rho_c: Buf,
     /// A phase has a viscosity law (step 41, P2): a thick fluid.
     thick: bool,
+    /// The phase with the law.
+    thick_phase: usize,
+    /// A phase whose volume follows the pressure and the temperature
+    /// (`[vof.phase.pvt]`; step 41, P3).
+    squeeze: Option<Squeeze>,
+    /// Scratch of [`Vof::wall_mobility`] on the device: the cell volumes,
+    /// the mobility and the diagonal of its rows.
+    mobility: Option<(Buf, Buf, Buf)>,
     /// A filling (venting walls or a phase with a viscosity law): the
     /// phase that fills and the time at which its fraction in a cell first
     /// reached one half (s; −1: not yet), the field `fill_time`.
@@ -1154,6 +1167,9 @@ impl Vof {
             offset: face(dev)?,
             rho_c: cell(dev)?,
             thick: false,
+            thick_phase: 0,
+            squeeze: None,
+            mobility: None,
             fill: None,
             body: Buf3 {
                 x: cell(dev)?,
@@ -1415,11 +1431,16 @@ impl Vof {
                 *o -= r * dt;
             }
         }
-        if self.melt.is_some() || self.vent.is_some() {
+        if self.melt.is_some() || self.vent.is_some() || self.squeeze.is_some() {
             let mut s = vec![0.0; self.volume.len()];
             if let Some(x) = self.melt.as_ref().filter(|x| x.phase == 0) {
                 for (s, r) in s.iter_mut().zip(&x.rate) {
                     *s -= r;
+                }
+            }
+            if let Some(q) = self.squeeze.as_ref().filter(|q| q.phase == 0) {
+                for (s, r) in s.iter_mut().zip(&q.rate) {
+                    *s += r;
                 }
             }
             // the gas that left through venting walls (step 41, P2): out
@@ -1494,8 +1515,11 @@ impl Vof {
                     flux: Some(self.flux),
                     alpha_f: Some(self.alpha_f),
                     alpha: Some(self.alpha),
-                    kappa: (self.pc.is_some() || self.melt.is_some() || self.vent.is_some())
-                        .then_some(self.sink),
+                    kappa: (self.pc.is_some()
+                        || self.melt.is_some()
+                        || self.vent.is_some()
+                        || self.squeeze.is_some())
+                    .then_some(self.sink),
                     gnorm: self.volume_old,
                     beta: i as f64 / n as f64,
                     s: (i + 1) as f64 / n as f64,
@@ -2201,13 +2225,40 @@ impl Vof {
 
     /// True with venting walls.
     pub(crate) fn vents(&self) -> bool {
-        self.vent.is_some()
+        self.vent.is_some() || self.squeeze.is_some()
     }
 
     /// After the advance of a step `dt`: the rate at which the gas of the
     /// cells at venting walls leaves in this step, from the pressure `p`
     /// of the cells.
-    pub(crate) fn vent_rates(&mut self, p: &[f64], dt: f64) {
+    ///
+    /// A phase with a `pvt` table: the specific volume of its cells at the
+    /// start of the step, from the pressure `p` and the temperature that
+    /// the last pressure solve saw (`t`, the temperature of now, in the
+    /// first step).
+    pub(crate) fn vent_rates(&mut self, p: &[f64], t: Option<&[f64]>, dt: f64) {
+        if let Some(q) = &mut self.squeeze {
+            q.dt = dt;
+            if q.seen.is_empty() {
+                q.seen = match t {
+                    Some(t) => t[..q.rate.len()].to_vec(),
+                    None => vec![q.temperature; q.rate.len()],
+                };
+            }
+            for ((v, t), p) in q.v_old.iter_mut().zip(&q.seen).zip(p) {
+                *v = q.law.volume(*t, q.operating + p);
+            }
+        }
+        self.vent_rates_now(p, dt);
+    }
+
+    /// True when the pressure rows need the temperature
+    /// ([`Vof::vent_rows`]).
+    pub(crate) fn squeeze_thermal(&self) -> bool {
+        self.squeeze.as_ref().is_some_and(|q| q.law.thermal())
+    }
+
+    fn vent_rates_now(&mut self, p: &[f64], dt: f64) {
         let Some(x) = &mut self.vent else {
             return;
         };
@@ -2239,6 +2290,7 @@ impl Vof {
     /// ([`VentingSection::open`]).
     pub(crate) fn vent_open(&self) -> bool {
         self.vent.as_ref().is_some_and(|x| x.open && x.dt > 0.0)
+            || self.squeeze.as_ref().is_some_and(|q| q.dt > 0.0)
     }
 
     /// Open venting walls, before a pressure solve: the rates from the
@@ -2246,19 +2298,62 @@ impl Vof {
     /// leaves at this pressure (m³/s) and its change with the pressure
     /// (m³/(s Pa)), for the right-hand side and the diagonal of the
     /// pressure rows.
-    pub(crate) fn vent_rows(&mut self, p: &[f64]) -> Vec<(usize, f64, f64)> {
+    ///
+    /// A phase with a `pvt` table loses the share 1 − v(T, p)/v_old of its
+    /// volume in the step, with the temperature `t` of now, and κ v/v_old
+    /// more per pascal: the compressibility of the phase in the pressure
+    /// rows.
+    pub(crate) fn vent_rows(&mut self, p: &[f64], t: Option<&[f64]>) -> Vec<(usize, f64, f64)> {
         let dt = self.vent.as_ref().map_or(0.0, |x| x.dt);
-        self.vent_rates(p, dt);
-        let Some(x) = &self.vent else {
-            return Vec::new();
-        };
-        let mut slope = x.slope.iter().peekable();
-        let mut out = Vec::with_capacity(x.cells.len());
-        for &c in &x.cells {
-            let s = slope.next_if(|s| s.0 == c).map_or(0.0, |s| s.1);
-            let (c, v) = (c as usize, self.volume[c as usize]);
-            if x.rate[c] != 0.0 || s != 0.0 {
-                out.push((c, x.rate[c] * v, s * v));
+        if self.vent.as_ref().is_some_and(|x| x.open) {
+            self.vent_rates_now(p, dt);
+        }
+        let mut out = Vec::new();
+        if let Some(x) = self.vent.as_ref().filter(|x| x.open) {
+            let mut slope = x.slope.iter().peekable();
+            for &c in &x.cells {
+                let s = slope.next_if(|s| s.0 == c).map_or(0.0, |s| s.1);
+                let (c, v) = (c as usize, self.volume[c as usize]);
+                if x.rate[c] != 0.0 || s != 0.0 {
+                    out.push((c, x.rate[c] * v, s * v));
+                }
+            }
+        }
+        if let Some(q) = &mut self.squeeze {
+            if let Some(t) = t {
+                let n = q.seen.len();
+                q.seen.copy_from_slice(&t[..n]);
+            }
+            let n = q.p_seen.len();
+            q.p_seen.copy_from_slice(&p[..n]);
+            for c in 0..q.rate.len() {
+                let a = self.alpha_host[c].clamp(0.0, 1.0);
+                let a = if q.phase == 0 { a } else { 1.0 - a };
+                if a <= 1e-9 {
+                    (q.rate[c], q.slope[c]) = (0.0, 0.0);
+                    (q.inflow[c], q.give[c]) = (0.0, 0.0);
+                    continue;
+                }
+                let (t, pa) = (q.seen[c], q.operating + p[c]);
+                let ratio = q.law.volume(t, pa) / q.v_old[c];
+                q.rate[c] = a * (1.0 - ratio) / q.dt;
+                q.slope[c] = a * q.law.compressibility(t, pa) * ratio / q.dt;
+                // a melt carries no tension: below the reference pressure
+                // of its law the shrinking melt comes off the wall, and gas
+                // takes the room (a void), as fast as the pressure lies
+                // below
+                let under = q.floor - p[c];
+                q.give[c] = if under > 0.0 {
+                    a / (VOID_SCALE * VOID_STEPS * q.dt)
+                } else {
+                    0.0
+                };
+                q.inflow[c] = q.give[c] * under;
+                out.push((
+                    c,
+                    (q.rate[c] - q.inflow[c]) * self.volume[c],
+                    (q.slope[c] + q.give[c]) * self.volume[c],
+                ));
             }
         }
         out
@@ -2272,19 +2367,38 @@ impl Vof {
                 x.rate[c as usize] += s * pc[c as usize];
             }
         }
+        if let Some(q) = &mut self.squeeze {
+            for (((r, s), p), pc) in (q.rate.iter_mut().zip(&q.slope)).zip(&mut q.p_seen).zip(pc) {
+                *r += s * pc;
+                *p += pc;
+            }
+            for ((i, g), pc) in q.inflow.iter_mut().zip(&q.give).zip(pc) {
+                *i -= g * pc;
+            }
+        }
     }
 
-    /// The volume that leaves through open venting walls at the rates of
-    /// the last pressure solve (m³/s), for the volume account of the run.
+    /// The volume that leaves through open venting walls and that a phase
+    /// with a `pvt` table loses, at the rates of the last pressure solve
+    /// (m³/s), for the volume account of the run.
     pub(crate) fn vented(&self) -> f64 {
-        (self.vent.as_ref().filter(|x| x.open)).map_or(0.0, |x| {
+        let squeezed = self.squeeze.as_ref().map_or(0.0, |q| {
             sum_over(
                 &self.comm,
-                x.cells
-                    .iter()
-                    .map(|&c| x.rate[c as usize] * self.volume[c as usize]),
+                (q.rate.iter().zip(&q.inflow))
+                    .zip(&self.volume)
+                    .map(|((r, i), v)| (r - i) * v),
             )
-        })
+        });
+        squeezed
+            + (self.vent.as_ref().filter(|x| x.open)).map_or(0.0, |x| {
+                sum_over(
+                    &self.comm,
+                    x.cells
+                        .iter()
+                        .map(|&c| x.rate[c as usize] * self.volume[c as usize]),
+                )
+            })
     }
 
     /// After the advance of a step `dt`: the volume `made` by the solid of
@@ -2397,6 +2511,144 @@ impl Vof {
         dev.upload(dc, &d)
     }
 
+    /// The specific volume of the phase with a `pvt` table in the cell `c`
+    /// as the last pressure solve left it (m³/kg), and its volume
+    /// fraction.
+    fn squeezed(&self, q: &Squeeze, c: usize) -> (f64, f64) {
+        let a = self.alpha_host[c].clamp(0.0, 1.0);
+        let a = if q.phase == 0 { a } else { 1.0 - a };
+        let v = match q.seen.get(c) {
+            Some(&t) => q.law.volume(t, q.operating + q.p_seen[c]),
+            None => q.law.volume(q.temperature, q.operating),
+        };
+        (v, a)
+    }
+
+    /// The mass of the phase with a `pvt` table (kg): Σ α V/v(T, p).
+    pub fn pvt_mass(&self) -> Option<f64> {
+        let q = self.squeeze.as_ref()?;
+        Some(sum_over(
+            &self.comm,
+            (0..self.volume.len()).map(|c| {
+                let (v, a) = self.squeezed(q, c);
+                a * self.volume[c] / v
+            }),
+        ))
+    }
+
+    /// The fields of `derived = ["packing"]` per cell: the density of the
+    /// phase with a `pvt` table (kg/m³) and the shrinkage that is still
+    /// to come (-), 0 where the cell holds less than half of the phase.
+    pub fn packing_fields(&self) -> Option<(Vec<f64>, Vec<f64>)> {
+        let q = self.squeeze.as_ref()?;
+        let n = self.volume.len();
+        let (mut density, mut shrinkage) = (vec![0.0; n], vec![0.0; n]);
+        for c in 0..n {
+            let (v, a) = self.squeezed(q, c);
+            if a >= 0.5 {
+                density[c] = 1.0 / v;
+                shrinkage[c] = match q.seen.get(c) {
+                    Some(&t) => q.law.shrinkage(t, q.operating + q.p_seen[c]),
+                    None => q.law.shrinkage(q.temperature, q.operating),
+                };
+            }
+        }
+        Some((density, shrinkage))
+    }
+
+    /// True when a phase has a `pvt` table (step 41, P3).
+    pub fn squeezes(&self) -> bool {
+        self.squeeze.is_some()
+    }
+
+    /// The mobility of the corrector inside a thick melt as the answer of
+    /// the momentum rows to a pressure gradient that is the same in all
+    /// cells, D = A⁻¹ V, in place of the row-sum form V/(a_P + Σ a_N)
+    /// (step 41, P3). The row sum is that answer far from walls: Δt/ρ, a
+    /// plug that slides. Between the walls of a cavity a melt answers a
+    /// pressure gradient with its viscosity, ten thousand times less, and
+    /// a correction with the row sum is taken back by the next momentum
+    /// solve: the pressure of a full cavity took a thousand time steps to
+    /// level out. With D = A⁻¹ V the pressure rows are those of the flow
+    /// between the walls (Σ D over a gap is h³/(12 η) for a constant
+    /// viscosity, the conductance of the Hele-Shaw flow), also with a
+    /// frozen layer, and with the compressibility of the melt they carry
+    /// the pressure into the cavity at the right speed.
+    ///
+    /// `val` holds the momentum rows with the diagonal `diag` of the
+    /// components (the smallest of the three counts: the flow along a
+    /// plane of symmetry). Only cells of the melt with
+    /// [`FRONT_MARGIN`] cells of melt around them take it; nearer to the
+    /// front the row sum stays. Returns the iterations of the solve.
+    pub fn wall_mobility(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        val: Buf,
+        diag: Option<[Buf; 3]>,
+        dc: Buf,
+        max: usize,
+    ) -> Result<usize> {
+        let mut d = dev.download(dc)?;
+        let (vol, x, least) = match self.mobility {
+            Some(b) => b,
+            None => {
+                let mut v = vec![0.0; d.len()];
+                v[..self.volume.len()].copy_from_slice(&self.volume);
+                let b = (
+                    dev.alloc(d.len())?,
+                    dev.alloc(d.len())?,
+                    dev.alloc(d.len())?,
+                );
+                dev.upload(b.0, &v)?;
+                dev.upload(b.1, &d)?;
+                self.mobility = Some(b);
+                b
+            }
+        };
+        if let Some(diag) = diag {
+            let mut low = dev.download(diag[0])?;
+            for b in &diag[1..] {
+                for (l, o) in low.iter_mut().zip(dev.download(*b)?) {
+                    *l = l.min(o);
+                }
+            }
+            dev.upload(least, &low)?;
+            dev.set_diagonal(val, least)?;
+        }
+        let (it, _) = dev.solve(
+            val,
+            vol,
+            x,
+            foehncraft_fv::solver::Preconditioner::Jacobi,
+            false,
+            1e-6,
+            max,
+        )?;
+        let found = dev.download(x)?;
+        let melt = |a: f64| if self.thick_phase == 0 { a } else { 1.0 - a };
+        let nc = self.volume.len();
+        let mut inside: Vec<bool> = (0..nc).map(|c| melt(self.alpha_host[c]) > 0.999).collect();
+        for _ in 0..FRONT_MARGIN {
+            let was = inside.clone();
+            for c in 0..nc {
+                if was[c]
+                    && (self.adjacent.of(c).iter()).any(|&o| (o as usize) < nc && !was[o as usize])
+                {
+                    inside[c] = false;
+                }
+            }
+        }
+        for c in 0..nc {
+            // (a solve that stopped short may leave a cell at a wall below
+            // zero: never less than a millionth of the row sum)
+            if inside[c] {
+                d[c] = d[c].min(found[c].max(1e-6 * d[c]));
+            }
+        }
+        dev.upload(dc, &d)?;
+        Ok(it)
+    }
+
     /// The cap of the pressure reconstruction ([`crate::device::VofOp::
     /// Reconstruct`]): 1 with a phase change (MP2), 0 without (MP1 rows
     /// unchanged).
@@ -2421,6 +2673,59 @@ impl Vof {
         )
     }
 }
+
+/// Cells of melt between a cell and the front, below which the corrector
+/// keeps the row-sum mobility ([`Vof::wall_mobility`]). With none or one
+/// the gate pressure of a filling at a given speed came out 5 % low (the
+/// venting of the cells at the walls of the front follows their pressure);
+/// with three it is that of the row sum.
+const FRONT_MARGIN: usize = 3;
+
+/// A phase whose specific volume follows the pressure and the temperature
+/// (`[vof.phase.pvt]`; step 41, P3). The continuity rows are those of the
+/// volume: a cell loses the share 1 − v/v_old of the volume of the phase
+/// in a step, where v_old is the specific volume at the start of the step.
+/// The loss enters the pressure rows with its slope by the pressure, the
+/// compressibility ([`Vof::vent_rows`]), and leaves the fraction of the
+/// phase in the next advance, so that a full cell stays full. Only the
+/// change in the cell counts: what the melt carries with it from where it
+/// came (u·∇v) does not.
+#[derive(Debug)]
+struct Squeeze {
+    phase: usize,
+    law: crate::pvt::Pvt,
+    /// The absolute pressure of the pressure field's zero (Pa).
+    operating: f64,
+    /// The temperature of a run without `[energy]` (K).
+    temperature: f64,
+    dt: f64,
+    /// The specific volume at the start of the step (m³/kg).
+    v_old: Vec<f64>,
+    /// The temperature the last pressure solve saw (K; empty before the
+    /// first step).
+    seen: Vec<f64>,
+    /// The pressure of the last pressure solve (Pa, as the pressure
+    /// field).
+    p_seen: Vec<f64>,
+    /// Volume lost per cell volume and second.
+    rate: Vec<f64>,
+    /// Its change with the pressure (1/(Pa s)).
+    slope: Vec<f64>,
+    /// The pressure below which a void opens (Pa, as the pressure field):
+    /// the reference pressure of the law.
+    floor: f64,
+    /// Gas that takes the room of the shrinking melt there, per cell
+    /// volume and second, and its change with the pressure (1/(Pa s)).
+    inflow: Vec<f64>,
+    give: Vec<f64>,
+}
+
+/// A void opens at the rate that fills the cell within [`VOID_STEPS`] time
+/// steps per [`VOID_SCALE`] pascal below the floor: the pressure of a melt
+/// that shrinks with nothing to feed it stays within a few hundred pascal
+/// of the floor.
+const VOID_SCALE: f64 = 1000.0;
+const VOID_STEPS: f64 = 4.0;
 
 /// The cells that share a face, per cell in the order of the faces (on ranks
 /// the halo cells too).
@@ -2661,6 +2966,11 @@ impl Vof {
             cells.push(named("melt_owed", &x.owed));
             cells.push(named("melt_rate", &x.rate));
         }
+        if let Some(q) = self.squeeze.as_ref().filter(|q| !q.seen.is_empty()) {
+            cells.push(named("pvt_rate", &q.rate));
+            cells.push(named("pvt_pressure", &q.p_seen));
+            cells.push(named("pvt_temperature", &q.seen));
+        }
         let names = |l: &[(String, Vec<f64>)]| l.iter().map(|(n, _)| n.clone()).collect();
         let state = SavedState {
             phases: self.section.phase.iter().map(|p| p.name.clone()).collect(),
@@ -2752,6 +3062,14 @@ impl Vof {
         if let Some(x) = self.melt.as_mut() {
             x.owed = get(&r.cells, "melt_owed", nc)?;
             x.rate = get(&r.cells, "melt_rate", nc)?;
+        }
+        // (a file written before the first step has neither)
+        if let Some(q) = self.squeeze.as_mut()
+            && r.cells.iter().any(|(n, _)| n == "pvt_rate")
+        {
+            q.rate = get(&r.cells, "pvt_rate", nc)?;
+            q.p_seen = get(&r.cells, "pvt_pressure", nc)?;
+            q.seen = get(&r.cells, "pvt_temperature", nc)?;
         }
         // (a file of a run without the subgrid flux: none in the last step)
         if let Some(sg) = &self.subgrid
@@ -2945,6 +3263,9 @@ pub fn csv_head(v: &VofSection) -> String {
     for g in &v.gauge {
         s.push_str(&format!(",{}_height", g.name));
     }
+    if v.phase.iter().any(|p| p.pvt.is_some()) {
+        s.push_str(",pvt_mass");
+    }
     s
 }
 
@@ -2987,6 +3308,7 @@ fn attach_with(
             v.start_fill(1 - gas);
         }
     }
+    let mut pinned = true;
     // a phase with a viscosity law starts with the value at 1/s
     if let (Some((i, _)), Some(mu), Some(v)) = (
         crate::rheology::phase(case),
@@ -2995,7 +3317,36 @@ fn attach_with(
     ) {
         v.mu[i] = mu;
         v.thick = true;
+        v.thick_phase = i;
+        if let Some((phase, law)) = crate::pvt::phase(case)? {
+            let n = v.volume.len();
+            let (temperature, operating) = crate::rheology::conditions(case);
+            v.squeeze = Some(Squeeze {
+                phase,
+                law,
+                operating,
+                temperature,
+                dt: 0.0,
+                v_old: vec![0.0; n],
+                seen: Vec::new(),
+                p_seen: vec![0.0; n],
+                rate: vec![0.0; n],
+                slope: vec![0.0; n],
+                floor: law.reference_pressure() - operating,
+                inflow: vec![0.0; n],
+                give: vec![0.0; n],
+            });
+            // (the compressibility fixes the level of the pressure, also
+            // in a cavity that no boundary opens)
+            pinned = false;
+        }
+        if v.adjacent.ptr.is_empty() {
+            v.adjacent = Adjacent::new(&fl.disc);
+        }
         v.start_fill(i);
+    }
+    if !pinned {
+        fl.reference_cell = None;
     }
     Ok(())
 }
@@ -3147,6 +3498,9 @@ impl Vof {
         for g in &self.gauges {
             let h = g.iter().map(|&(c, w)| w * self.alpha_host[c as usize]);
             row.push_str(&format!(",{:e}", sum_over(&self.comm, h)));
+        }
+        if let Some(m) = self.pvt_mass() {
+            row.push_str(&format!(",{m:e}"));
         }
         row
     }

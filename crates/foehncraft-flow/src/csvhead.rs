@@ -1175,6 +1175,12 @@ const VOF: &[Rule] = &[
         "Height of phase 1 at the gauge {}",
         "phase",
     ),
+    (
+        "pvt_mass",
+        "kg",
+        "Mass of the phase with a pvt table",
+        "phase",
+    ),
 ];
 
 const FOG: &[Rule] = &[

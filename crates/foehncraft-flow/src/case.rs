@@ -845,7 +845,8 @@ pub struct OutputSection {
     /// run has trouble), flashback (the wall velocity gradient and its
     /// margin to boundary layer flashback, with `[output.flashback]`),
     /// filling (the meeting angle of the fronts and the last places to
-    /// fill, with a filling of `[vof]`).
+    /// fill, with a filling of `[vof]`), packing (the density of a melt
+    /// with a `pvt` table and the shrinkage that is still to come).
     pub derived: Vec<crate::derived::Derived>,
     /// Reference values of the pressure coefficient and the Nusselt number.
     pub reference: crate::derived::ReferenceValues,
@@ -1736,6 +1737,7 @@ impl FlowCase {
         crate::moisture::validate(self)?;
         crate::melting::validate(self)?;
         crate::rheology::validate(self)?;
+        crate::pvt::phase(self)?;
         crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
