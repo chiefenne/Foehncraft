@@ -145,7 +145,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   fluids that touch only through solids are separate parts of the flow,
   each with its own pressure level, and with a variable density each
   fluid follows its own density curve at its own operating pressure
-  (stage MF-B); a water / oil counterflow exchanger
+  (stage MF-B); a fluid region can be laminar beside turbulent ones and
+  have its own turbulent Prandtl number (stage MF-C: laminar air beside
+  turbulent water within 0.12 K of the exact laminar solution); a closed
+  fluid part has its own reference cell, every fluid its own buoyancy and
+  every closed gas its own thermodynamic pressure (a window with sealed
+  argon and krypton gaps, V7.34); a water / oil counterflow exchanger
   across a steel plate meets ε–NTU to 0.07 %, and a shell and tube
   exchanger runs hot air, water and steel in one case on 0.48 M
   tetrahedra (application 203, a demonstration on one mesh). Periodic
