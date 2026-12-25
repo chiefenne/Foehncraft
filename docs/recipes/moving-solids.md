@@ -474,7 +474,7 @@ preload = 2.5e4
 
 [mesh_motion]
 body = "relief_plate"
-morphing = "harmonic"        # or "distance", "idw"
+morphing = "harmonic"        # or "distance", "idw", "column"
 rigid = 0.005                # m: nodes this close to the body move with it
 
 [[mesh_motion.seal]]         # interior faces that are walls while the body is seated
@@ -501,8 +501,10 @@ symmetry planes hold still; those of the symmetry planes along the axis
 mesh edges) is the default and scales to large meshes; `distance` and
 `idw` are explicit. The gallery entry compares them on the blowdown mesh
 at the stop: none folds a face there, harmonic folds the first face at a
-lift 60 times the gap, the other two at 80. For a longer travel the mesh
-needs cell layers (stage MS1b). A run stops with GEN001 when a face folds.
+lift 60 times the gap, the other two at 80. For a longer travel of a
+plate that lifts off a flat seat take `morphing = "column"`: every column
+of cells above the plate takes the lift evenly and shrinks by the factor
+1 − lift/space above the plate, no more. A run stops with GEN001 when a face folds.
 
 **Run it** like any time-dependent flow; the body adds `body_<name>.csv`
 (time, lift, velocity, acceleration, the flow force, the spring force,
