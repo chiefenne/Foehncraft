@@ -113,7 +113,13 @@ instead.
   of 100 iterations in the second iteration, and the run diverged in the
   third or fourth. `amg_rebuild = 1` with upwind and a momentum relaxation
   of 0.3 for the first 60 iterations gets over it; a `[[schedule]]` then
-  goes to second order.
+  goes to second order. The same happened without any drive in the
+  T-junction of the quick start (87 055 polyhedra, potential-flow start):
+  the pressure solve reached its 100 iterations in iteration 5 and the run
+  diverged in iteration 10. `amg_rebuild = 1` alone cures it (196
+  iterations). The report of the divergence names the boundary condition
+  and the relaxation, not the pressure solve: look at the column of the
+  pressure iterations first.
 - **A steady run of a shedding wake ends at the wrong heat flow.** The
   residuals stop falling at about 1e-3. At 1 m/s the steady run of the
   bare tube gave 25 % of the heat to the coolant, the average of the
