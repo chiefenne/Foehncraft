@@ -4,8 +4,9 @@
 # at Mach 0.5 along the diagonal of the box spreads as a ring; the ring
 # reaches the sides obliquely and must leave without a wave coming back.
 # The exact solution of linear acoustics is an integral
-# (tools/plot/pressure_pulse.py). `--set` of the four boundary types to
-# "static-pressure-outlet" shows the reflections of a fixed pressure.
+# (tools/plot/pressure_pulse.py); every cell stays within 4 % of the
+# pulse. pressure_pulse_fixed_outlets.toml is the same pulse with the
+# usual conditions, which send it back.
 #
 #   target/release/foehn flow examples/cases/flow/pressure_pulse_far_field.toml
 #   python3 -m tools.plot.pressure_pulse --errors output/pressure_pulse_far_field

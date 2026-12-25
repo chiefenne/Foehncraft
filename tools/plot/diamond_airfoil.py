@@ -76,15 +76,15 @@ def coefficients(pressures, mach, alpha, g):
 
 
 def computed(run):
-    """The mean pressure of each face over that of the stream (all cells of a face are equal along the chord)."""
+    """The mean pressure of each face over that of the stream (`boundaries.csv`, relative to the operating
+    pressure in the forces)."""
     _, _, _, p_op = setup(run)
     faces = {}
-    for side in ("upper", "lower"):
-        with open(os.path.join(run, f"wall_airfoil_{side}.csv"), encoding="utf-8") as f:
-            rows = list(csv.DictReader(line for line in f if not line.startswith("#")))
-        for part, inside in (("front", lambda x: x < 0.5), ("back", lambda x: x > 0.5)):
-            p = [float(q["p"]) for q in rows if inside(float(q["x"]))]
-            faces[f"{side} {part}"] = 1.0 + sum(p) / len(p) / p_op
+    with open(os.path.join(run, "boundaries.csv"), encoding="utf-8") as f:
+        for q in csv.DictReader(line for line in f if not line.startswith("#")):
+            name = q["boundary"].replace("_", " ")
+            if name in FACES:
+                faces[name] = float(q["mean_pressure"]) / p_op
     return faces
 
 

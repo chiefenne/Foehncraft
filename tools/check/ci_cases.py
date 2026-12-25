@@ -159,6 +159,8 @@ FLOW = {
         "nozzle_shock", "nozzle_plane", "compressible_tube_mass_inflow", "sound_pulse_open_tube",
         "shock_tube_sod", "shock_tube_lax", "shock_tube_two_rarefactions", "shock_tube_strong",
         "wedge_mach2", "expansion_corner_mach2",
+        # the far field (step 33, stage AS10a): an airfoil at Mach 2 and a pulse in a stream
+        "diamond_airfoil_mach2", "pressure_pulse_far_field", "pressure_pulse_fixed_outlets",
         "compressible_moving_mesh_free_stream", "compressible_piston_adiabatic",
         "compressible_piston_shock", "compressible_piston_expansion", "vessel_emptying_nozzle",
         # a relief plate moved by the flow (relief valve stage RV2): its first 2 of 80 ms

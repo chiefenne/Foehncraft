@@ -70,9 +70,13 @@ type = "far-field"
 pressure = 101325.0
 temperature = 300.0
 velocity = ["speed*cos(incidence)", "speed*sin(incidence)", 0.0]
-[boundary.airfoil_upper]
+[boundary.upper_front]
 type = "slip-wall"
-[boundary.airfoil_lower]
+[boundary.upper_back]
+type = "slip-wall"
+[boundary.lower_front]
+type = "slip-wall"
+[boundary.lower_back]
 type = "slip-wall"
 [boundary.zmin]
 type = "symmetry"

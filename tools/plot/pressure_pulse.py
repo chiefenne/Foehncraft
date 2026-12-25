@@ -31,8 +31,8 @@ import glob
 import math
 import os
 import sys
+import tomllib
 
-import h5py
 import numpy as np
 
 AMPLITUDE, WIDTH, MACH = 100.0, 0.06, 0.5
@@ -65,9 +65,10 @@ def fields(run):
     from tools.plot.turbulence_fields import read
 
     found = []
+    with open(os.path.join(run, "case.resolved.toml"), "rb") as f:
+        dt = tomllib.load(f)["time"]["time_step"]
     for path in sorted(glob.glob(os.path.join(run, "fields_*.vtkhdf"))):
-        with h5py.File(path, "r") as f:
-            t = float(np.ravel(f["VTKHDF"].attrs.get("Time", np.nan))[0])
+        t = dt * int(os.path.basename(path)[len("fields_") : -len(".vtkhdf")])
         quads, _, data = read(path)
         if "pressure" not in data:
             sys.exit(f"{path} has no field 'pressure'; it has: {', '.join(sorted(data))}")

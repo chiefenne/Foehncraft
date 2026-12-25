@@ -2496,11 +2496,24 @@ whether gas enters or leaves, below or above the speed of sound.
   values or the composition of the stream when the case needs them.
 - **An airfoil at Mach 2, exact.** `diamond_airfoil_mach2.toml`: a
   diamond of 10 % thickness at 3 degrees in a box of four far fields, the
-  incidence only in the velocity of the stream. @AIRFOIL@
+  incidence only in the velocity of the stream. On 17 280 cells
+  (80 along the chord) the run converges to 10⁻⁸ in 662 outer iterations.
+  Pressures of the four faces over that of the stream: upper front 1.1626
+  (exact 1.1624), upper back 0.5928 (0.5949), lower front 1.5983
+  (1.5974), lower back 0.8534 (0.8577); lift 0.1230 against 0.1232
+  (−0.2 %), wave drag 0.02995 against 0.02984 (+0.4 %). The check asks
+  for 2 %.
 - **A pulse that leaves, exact.** `pressure_pulse_far_field.toml`: the
   benchmark of Tam & Webb (1993), a round pressure pulse in a stream of
   Mach 0.5 along the diagonal of the box, so that the ring meets the
-  sides at every angle. @PULSE@
+  sides at every angle. Largest difference from
+  the exact solution, over the height of the pulse: 2.2 % before the ring
+  reaches the sides (1 ms), 4.0 % at the end (2 ms); root mean square
+  0.8 %. A condition that looks along the normal of the face only returns
+  (1 − cos θ)/(1 + cos θ) of a wave that arrives at the angle θ, 17 % at
+  45°, of a ring that has fallen to a seventh of the pulse by then. With
+  the usual conditions (`pressure_pulse_fixed_outlets.toml`) the
+  difference is 22 %. The check asks for 5 %.
 - **Where not to use it.** A jet that draws gas in from the side or a
   wake that leaves: the far field holds the stream there and pushes
   against both. Take `static-pressure-outlet` behind the body, and around

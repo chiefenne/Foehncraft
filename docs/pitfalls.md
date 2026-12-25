@@ -2015,6 +2015,11 @@ jet on meshes of 171 400 and 381 500 cells.
   volume had the right sign by luck; a mesh of several blocks ended in
   BC023 ("the wedge boundary is not planar"). The faces are turned
   outward now; a test revolves a shuffled mesh.
+- **Gas that enters through an outlet keeps the composition of the cell
+  behind it** (stage AS10a) unless the outlet says otherwise: beside a
+  burning jet the box slowly fills with burnt gas, with small residuals.
+  Give `[boundary.<name>.species]` on every pressure outlet that can draw
+  gas in; a far field asks for it.
 - **ω stuck at its floor where air enters** (stage AS9). In SST a
   negative cross diffusion is a sink C/ω. Air with a small k and a large
   ω that enters a cell with more k makes C negative; once ω of the cell

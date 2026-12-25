@@ -9,10 +9,10 @@ atan(T) in front and behind. The box: -1 <= x <= 2.5, -1.5 <= y <= 1.5.
 The mesh has one block above and one below y = 0, which share the nodes of
 y = 0 ahead of and behind the airfoil. The lines are vertical; N cells
 (default 80) along the chord, growing towards the ends of the box, and
-0.6 N rows on each side, uniform.
+0.6 N rows on each side, growing from 0.6/N at the airfoil.
 
-Markers: airfoil_upper, airfoil_lower, far_left, far_right, far_top,
-far_bottom.
+Markers: upper_front, upper_back, lower_front, lower_back (the four faces),
+far_left, far_right, far_top, far_bottom.
 """
 
 import argparse
@@ -51,6 +51,7 @@ def main():
     back = growing(1.0, BACK, h, round(0.75 * n))
     xs = front + [i * h for i in range(1, n)] + back
     rows = round(0.6 * n)
+    levels = [y / HEIGHT for y in growing(0.0, HEIGHT, 0.6 * h, rows)]
     nose, tail = len(front) - 1, len(front) - 1 + n
 
     def surface(x):
@@ -64,7 +65,7 @@ def main():
         if key not in index:
             y0 = surface(xs[i])
             index[key] = len(points)
-            points.append((xs[i], side * (y0 + (HEIGHT - y0) * j / rows)))
+            points.append((xs[i], side * (y0 + (HEIGHT - y0) * levels[j])))
         return index[key]
 
     cells = []
@@ -75,8 +76,11 @@ def main():
                 cells.append(q if side == 1 else q[::-1])
     last = len(xs) - 1
     markers = {
-        "airfoil_upper": [(node(i, 0, 1), node(i + 1, 0, 1)) for i in range(nose, tail)],
-        "airfoil_lower": [(node(i, 0, -1), node(i + 1, 0, -1)) for i in range(nose, tail)],
+        **{
+            f"{side}_{part}": [(node(i, 0, s), node(i + 1, 0, s)) for i in face]
+            for side, s in (("upper", 1), ("lower", -1))
+            for part, face in (("front", range(nose, nose + n // 2)), ("back", range(nose + n // 2, tail)))
+        },
         "far_left": [(node(0, j, s), node(0, j + 1, s)) for s in (1, -1) for j in range(rows)],
         "far_right": [(node(last, j, s), node(last, j + 1, s)) for s in (1, -1) for j in range(rows)],
         "far_top": [(node(i, rows, 1), node(i + 1, rows, 1)) for i in range(last)],
@@ -84,11 +88,11 @@ def main():
     }
     with open(a.out, "w", encoding="ascii") as f:
         f.write(f"NDIME= 2\nNELEM= {len(cells)}\n")
-        for q in cells:
-            f.write("9 " + " ".join(str(v) for v in q) + "\n")
+        for k, q in enumerate(cells):
+            f.write("9 " + " ".join(str(v) for v in q) + f" {k}\n")
         f.write(f"NPOIN= {len(points)}\n")
-        for x, y in points:
-            f.write(f"{x:.10g} {y:.10g}\n")
+        for k, (x, y) in enumerate(points):
+            f.write(f"{x:.10g} {y:.10g} {k}\n")
         f.write(f"NMARK= {len(markers)}\n")
         for name, edges in markers.items():
             f.write(f"MARKER_TAG= {name}\nMARKER_ELEMS= {len(edges)}\n")

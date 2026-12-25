@@ -3277,9 +3277,9 @@ python3 -m tools.plot.round_jet docs/figures/gallery output/jet_10 output/jet_15
 <a id="far-field"></a>
 ## NNN. A far field: an airfoil at Mach 2, and a sound pulse that leaves without an echo
 
-<img src="../figures/gallery/diamond_airfoil_mach2.png" alt="@ALTA@" width="800" height="@HA@">
+<img src="../figures/gallery/diamond_airfoil_fields.png" alt="Mach number around a thin diamond airfoil in a stream of Mach 2 that comes from slightly below: a slower band behind the shock at the nose on each side, stronger below, then a fast band fanning out from the middle of the airfoil, all leaving the box undisturbed along the dashed exact lines." width="800" height="633">
 
-<img src="../figures/gallery/pressure_pulse_far_field.png" alt="@ALTB@" width="800" height="@HB@">
+<img src="../figures/gallery/pressure_pulse_far_field.png" alt="Six pressure maps of a square box. Upper row, far field: a red ring with a green ring inside grows, drifts to the upper right and leaves the box, with almost nothing behind it. Lower row, fixed pressure: blue bands come back from the top and the right side when the ring reaches them." width="800" height="522">
 
 **One boundary for the open air (step 33, stage AS10).** A flow in the
 open needs a box that ends somewhere, and the end must not be felt.
@@ -3290,11 +3290,17 @@ sound. Both pictures have an exact solution:
 - **A diamond airfoil** (10 % thick) at Mach 2 and 3 degrees of
   incidence. All four sides of the box are the same far field, and the
   incidence is only in its velocity: turning the wing needs no new mesh.
-  @AIRFOIL_G@
+  The pressures on the four faces are 1.163, 0.593, 1.598 and
+  0.853 of that of the stream (exact 1.162, 0.595, 1.597, 0.858), the lift
+  0.2 % below and the wave drag 0.4 % above the exact shock-expansion
+  solution.
 - **A round pressure pulse** in a stream of Mach 0.5 along the diagonal of
   the box, the benchmark of Tam & Webb (1993) for open boundaries.
-  @PULSE_G@ The lower row has the usual fixed pressure on the sides: the
-  pulse comes back from it.
+  Over 2 ms the pressure stays within 4 % of the pulse of the exact
+  solution at every point of the box (0.8 % root mean square), although the
+  ring meets the sides at every angle. The lower row has the usual conditions, a given
+  velocity where the stream enters and a given pressure where it leaves:
+  the ring comes back, and the difference grows to 22 %.
 
 Settings, and where not to use it (behind a body and around a jet in
 still air), in [recipe NNN](../recipes/energy.md#far-field).
@@ -3306,10 +3312,10 @@ target/release/foehn flow examples/cases/flow/diamond_airfoil_mach2.toml
 python3 -m tools.plot.diamond_airfoil --forces output/diamond_airfoil_mach2
 target/release/foehn flow examples/cases/flow/pressure_pulse_far_field.toml
 python3 -m tools.plot.pressure_pulse --errors output/pressure_pulse_far_field
-@FIXED@
+target/release/foehn flow examples/cases/flow/pressure_pulse_fixed_outlets.toml
 pip install matplotlib h5py
 python3 -m tools.plot.diamond_airfoil docs/figures/gallery output/diamond_airfoil_mach2
-python3 -m tools.plot.pressure_pulse docs/figures/gallery output/pressure_pulse_far_field output/pulse_fixed
+python3 -m tools.plot.pressure_pulse docs/figures/gallery output/pressure_pulse_far_field output/pressure_pulse_fixed_outlets
 ```
 
 ---

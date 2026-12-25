@@ -1495,6 +1495,25 @@
    }
   },
   {
+   "id": "bc.far-field",
+   "title": "Far field of the all-speed form: a stream far away whose faces find out by themselves whether gas enters or leaves, below or above the speed of sound (stage AS10a)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no vortex correction for the lift of a subsonic airfoil in a small box; no subsonic airfoil was run",
+    "no real gas; not run on several ranks or a GPU"
+   ],
+   "range": {
+    "mach": [
+     0.0,
+     2.4
+    ]
+   }
+  },
+  {
    "id": "compressible.boundaries",
    "title": "Boundaries of the all-speed form: total state, mass flow, supersonic inflow and outlets, non-reflecting ends; upwind-biased face density (stages AS3, AS3c)",
    "grade": "partial",
