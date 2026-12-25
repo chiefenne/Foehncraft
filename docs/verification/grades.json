@@ -3774,6 +3774,19 @@
    "range": {}
   },
   {
+   "id": "multiphase.two-fluid-rotating-zones",
+   "title": "Rotating zones and turned periodic pairs in the two-fluid model: relative fluxes, Coriolis force and added mass per phase (step 36, CV5, part of MP5f)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no measurement is compared: the aerated vessel is a slab without gravity",
+    "sliding interfaces, a turning domain (flow.frame_rotation), driven periodic pairs and the face pressure force with a turned pair are refused (TWF002); one process; the GPU (PTX) entries are built but were never run on a GPU"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.two-fluid-phase-turbulence",
    "title": "Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)",
    "grade": "partial",

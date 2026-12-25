@@ -219,10 +219,12 @@ neighbour's vectors taken as across a translated pair) the swirl enters
 `zmin` 45° off the circle and the velocity error stays at 9 to 12 %: the
 dashed lines of the right panel, measured once that way.
 
-Steady laminar incompressible flow and passive scalars, on the CPU. A turned pair takes no `mass_flow` or `pressure_gradient`; the rest
-(a turbulence model, a transient run, energy, rotating zones, ranks, a
-GPU, …) is refused by
-name with BC030 until it is checked.
+Incompressible flow and passive scalars. A turned pair takes no
+`mass_flow` or `pressure_gradient`. Runs in time, `k-omega-sst`, rotating
+zones and the two-fluid model came with [entry
+551](multiphase.md#two-fluid-rotating-zone); the rest (other turbulence
+models, energy, ranks, …) is refused by name with BC030 until it is
+checked.
 
 ```
 target/release/foehn flow examples/cases/flow/taylor_couette_sector.toml --out output/sector --set output.vtkhdf=true

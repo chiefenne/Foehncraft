@@ -30,6 +30,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 526 | [Layers at rest stay at rest, and a water surface sloshes at the right period](#two-fluid-face-force) | D555 | `[two_fluid] pressure_force = "face"`, `initial = "<expression>"`, `tools.plot.two_fluid layers`, `sloshing` |
 | 558 | [The nuclei decide which water cavitates](#cavitation-nuclei) | CV7 | `[nuclei]`, `[nuclei.hybrid]`, `nuclei.csv`, `nuclei/parcels_*.vtkhdf`, `tools.plot.nuclei` |
 | 554 | [Where a cavitating flow erodes its walls](#cavitation-erosion) | CV6 | `[two_fluid.cavitation.erosion]`, `erosion.csv`, `erosion_<wall>.csv`, `examples/meshes/radial_nozzle.py`, `examples/studies/radial_nozzle/compare.py`, `tools.plot.erosion` |
+| 551 | [Bubbles in a rotating zone: a stirred vessel with air, and one blade in place of all](#two-fluid-rotating-zone) | CV5 (part), MP5f | `[[mrf]]` and `type = "periodic"` with `[two_fluid]`, `rotation_angle` in time and with `k-omega-sst`, `examples/studies/mixer/aerated.toml`, `tools.plot.aerated` |
 
 ---
 
@@ -953,4 +954,38 @@ python3 tools/check/cavitation_erosion.py --quick     # tests, mesh and the firs
 target/release/foehn flow examples/cases/flow/two_fluid_cavitation_erosion.toml --out output/erosion     # two to three hours
 python3 examples/studies/radial_nozzle/compare.py output/erosion --chart wall.png
 python3 -m tools.plot.erosion damage damage.png output/erosion
+<a id="two-fluid-rotating-zone"></a>
+## 551. Bubbles in a rotating zone: a stirred vessel with air, and one blade in place of all
+
+<img src="../figures/gallery/two_fluid_stirred_air.png" alt="Two views of a round stirred vessel from above, with three blades and three baffles. Left: the gas fraction, with pockets of air behind each blade and small ones in the eddies behind the baffles. Right: the speed of the water, highest between the blades, with arrows that show the bubbles slipping towards the hub" width="800" height="382">
+
+A stirrer, a pump and a propeller throw the water outwards, and what is lighter than water goes the other way. Until now the two-fluid model could not run with a rotor. Now `[[mrf]]` works with `[two_fluid]`: the cells around the rotor take the equations of a frame that turns with it.
+
+- **Each phase by itself.** Air and water move at different speeds, so each has its own flux relative to the turning zone and its own Coriolis force. The files show the absolute velocities of both.
+- **The added mass turns too.** A bubble that is speeded up drags some water along. In a turning frame part of that acceleration comes from the turning itself, and the model counts it.
+- **One blade is enough.** The two cut sides of a sector are a periodic pair with an angle (`rotation_angle`). Vectors of both phases turn when they cross. For one fluid such pairs ran steady and laminar only ([425](boundary-conditions.md#periodic-sector)); now they also run in time, with k-ω SST and with rotating zones. A pump or propeller needs the mesh of one passage.
+
+The picture shows a vessel of 0.2 m with three blades and three baffles, at 20 rad/s, that starts with 1 % of air everywhere in bubbles of 0.5 mm. After 1.2 s (3.8 turns) the inner quarter of the area (r < 50 mm) holds 58 % of the air. It gathers where the pressure is low: behind the three blades (10 to 16 %) and in the eddies behind the baffles. The bubbles slip through the water at 0.03 m/s in the middle of the range and at 0.14 m/s at most.
+
+| Check | Found |
+|---|---|
+| Water that turns as a solid body with 0.2 mm bubbles, in a rotating zone at 20 rad/s | water within 0.2 % of Ω r; the bubbles drift to the axis within 1 % of the speed at which the drag of Ishii & Zuber (1979) holds (ρ_l − ρ_g) Ω² r |
+| The sideways part of that drift with the added mass (Coriolis force) | within 1.5·10⁻⁴ m/s of the exact balance |
+| Restart in the middle of a run | same fields as one run |
+| Bubbles in a sector of 72° | the same drift on every ray, also next to the cut sides; the rays agree to six digits |
+| One fluid, k-ω SST in time in a rotating zone, with five waves that cross the cuts: sector against the whole ring | velocities and k equal to 2·10⁻¹⁰ |
+
+What is open, and said plainly:
+
+- **A frozen rotor.** The blades stand still against the baffles. For the beat of the two a sliding interface is needed, which `[two_fluid]` does not take yet (TWF002).
+- **Places that fill with air.** Right at the hub 55 cells hold more than half air, and there the picture is only a hint: a model of bubbles in water does not describe a gas pocket. With 3 % of air in bubbles of 1 mm single cells filled completely after about 0.5 s and the run stopped, at every time step tried. The gas volume grows by 0.23 % over the run, because fractions are cut off at zero and one.
+- **The vessel is a slab without gravity**, so the air cannot rise and leave. It shows where a rotor sends the air. It is not compared with a measurement.
+- One process; the GPU entries are built but were never run on a GPU.
+
+```sh
+python3 tools/check/two_fluid_rotating_zone.py     # every check of the table, one line per step
+pip install gmsh
+python3 examples/meshes/mixer.py --blades 3 --baffles 3 --size 2.4e-3
+target/release/foehn flow examples/studies/mixer/aerated.toml --out output/aerated
+python3 -m tools.plot.aerated docs/figures/gallery/two_fluid_stirred_air.png output/aerated
 ```

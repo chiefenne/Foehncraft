@@ -521,6 +521,13 @@ pub fn attach(
             t.set_curvature_frames(&mut *fl.dev, &om, &vel)?;
         }
     }
+    // the two-fluid model (step 36, CV5): S·V of the faces, the frame
+    // velocity and Ω of the cells
+    if let Some(tf) = fl.two_fluid.as_mut() {
+        let unit: Vec<f64> = ff.flux.iter().map(|m| m / rho).collect();
+        let (om, vel) = cell_rotation(&entries, &cell_zone, &fl.disc)?;
+        tf.set_rotation(fl.dev.as_mut(), &unit, &om, &vel)?;
+    }
     let work = Buf3 {
         x: fl.dev.alloc(nc)?,
         y: fl.dev.alloc(nc)?,
@@ -563,6 +570,31 @@ pub fn attach(
         notes.diagnostics.push(d);
     }
     Ok(Some(notes))
+}
+
+/// Ω and the frame velocity **V** = Ω × (x − o) of the cells of the rotating
+/// zones (0 elsewhere).
+#[allow(clippy::type_complexity)]
+fn cell_rotation(
+    entries: &[MrfSection],
+    cell_zone: &[Option<usize>],
+    disc: &foehncraft_fv::Discretisation,
+) -> Result<(Vec<[f64; 3]>, Vec<[f64; 3]>)> {
+    let omegas: Vec<[f64; 3]> = entries
+        .iter()
+        .map(MrfSection::omega_vector)
+        .collect::<Result<_>>()?;
+    let c = &disc.cell_centroid;
+    Ok((0..disc.n_cells)
+        .map(|i| match cell_zone[i] {
+            Some(z) => {
+                let o = entries[z].origin;
+                let x = [c.x[i] - o[0], c.y[i] - o[1], c.z[i] - o[2]];
+                (omegas[z], cross(omegas[z], x))
+            }
+            None => ([0.0; 3], [0.0; 3]),
+        })
+        .unzip())
 }
 
 /// The zone entries of the own cells `own` (local order) and of the halo
