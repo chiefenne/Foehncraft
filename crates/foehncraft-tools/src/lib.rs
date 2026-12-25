@@ -454,6 +454,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<control::Stop>(),
         entry::<control::Set>(),
         entry::<post::Derive>(),
+        entry::<post::Timing>(),
         entry::<post::Dataset>(),
         entry::<post::Apriori>(),
         entry::<post::Aposteriori>(),

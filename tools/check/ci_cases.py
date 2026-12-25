@@ -47,7 +47,7 @@ F = "examples/cases/flow/"
 FLOW = {
     # the pull-request pool: dealt over the jobs linux-1, linux-2, linux-3
     "linux": [
-        "cavity_re100", "cavity_re100_columns", "cavity_re100_energy", "cavity_re100_log_steps", "cavity_re100_schedule", "monitors_taylor_couette", "cavity_re1000_poly3d", "couette_hex",
+        "cavity_re100", "cavity_re100_columns", "cavity_re100_energy", "cavity_re100_log_steps", "cavity_re100_schedule", "duct_run_timing", "monitors_taylor_couette", "cavity_re1000_poly3d", "couette_hex",
         "couette_mixed", "couette_poly", "couette_tet", "channel_slip", "poiseuille_table",
         "couette_derived", "couette_viscosity", "couette_transpiration", "poiseuille_water",
         "pipe_gmsh_raw", "channel_heated", "channel_sst", "channel_keps", "channel_zeta_f",

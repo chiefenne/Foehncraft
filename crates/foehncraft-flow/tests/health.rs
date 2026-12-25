@@ -242,6 +242,63 @@ fn steady_divergence_gives_the_report() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// Every iteration has a row in `timing.csv` whose phases add up to its
+/// wall time, `timing.json` holds the analysis, and a diverged run keeps
+/// its rows. SIMPLEC with a pressure solver at its limit is named as the
+/// cause, with SIMPLE as the fix.
+#[test]
+fn the_clock_of_a_run_and_the_simplec_cause() {
+    let rows = |d: &std::path::Path, file: &str| -> Vec<Vec<String>> {
+        std::fs::read_to_string(d.join(file))
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .skip(1)
+            .map(|l| l.split(',').map(str::to_string).collect())
+            .collect()
+    };
+    let d = out("clock");
+    // log_every above the iterations: the tables hold every one of them
+    let c = cavity(16, "[solver]\nmax_iterations = 12\nlog_every = 100");
+    run(&c, "cavity", &d, |_| {}).unwrap();
+    let t = rows(&d, "timing.csv");
+    assert_eq!(t.len(), 12);
+    for (k, r) in t.iter().enumerate() {
+        assert_eq!(r[0], (k + 1).to_string());
+        let v: Vec<f64> = r[1..12].iter().map(|x| x.parse().unwrap()).collect();
+        // four decimals per number
+        assert!((v[0] - v[1..].iter().sum::<f64>()).abs() < 1e-3, "{r:?}");
+    }
+    let a = foehncraft_flow::run_timing::read(&d).unwrap();
+    assert_eq!((a.count, a.at, a.cells), (12, 12, 256));
+    assert_eq!(a.threads, Some(1));
+    let e = foehncraft_flow::run_timing::read(&d.join("no")).unwrap_err();
+    assert_eq!(diag::of_error(&e).code, diag::RUN_NO_TIMING);
+    let _ = std::fs::remove_dir_all(&d);
+
+    let d = out("clock_diverge");
+    let mut c = cavity(
+        32,
+        "[solver]\nmax_iterations = 200\nlog_every = 100\n[solver.momentum]\nrelaxation = 0.99\n[solver.pressure]\nrelaxation = 1.0\nmax_iter = 2\ntolerance = 1e-10",
+    );
+    c.fluid.viscosity = Some(0.0001.into());
+    let e = run(&c, "cavity", &d, |_| {}).unwrap_err();
+    assert_eq!(diag::of_error(&e).code, diag::RUN_DIVERGED, "{e:#}");
+    let j: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(d.join("divergence.json")).unwrap()).unwrap();
+    let causes = j["causes"].as_array().unwrap();
+    let c = causes
+        .iter()
+        .find(|c| c["code"] == diag::DIV_SIMPLEC)
+        .unwrap_or_else(|| panic!("{causes:?}"));
+    assert_eq!(c["fix"][0], "solver.algorithm=simple");
+    // the residuals up to the last whole iteration are on the disk
+    let n = rows(&d, "residuals.csv").len();
+    assert!(n > 1);
+    assert_eq!(rows(&d, "timing.csv").len(), n);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// D63, transient: a time step far above the stable range; the most likely
 /// cause is the time step, with a smaller one as the fix.
 #[test]

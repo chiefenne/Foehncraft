@@ -318,6 +318,19 @@ enum Post {
     /// fields of rotors and turbulence models) from a restart file of the
     /// case, the same numbers as `[output] derived` at write time.
     Derive(DeriveArgs),
+    /// Where the wall time of a flow run goes, also while it runs: seconds
+    /// per phase, busy cores, slow iterations, and the settings that help
+    /// (from `timing.json`; every iteration is in `timing.csv`).
+    Timing(TimingArgs),
+}
+
+#[derive(clap::Args)]
+struct TimingArgs {
+    /// Output directory of the run.
+    directory: PathBuf,
+    /// Allow reading only below this directory (repeatable, D82).
+    #[arg(long, value_name = "DIR")]
+    read_root: Vec<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -941,6 +954,9 @@ fn main() {
         Command::Post {
             post: Post::Derive(a),
         } => derive(a, out),
+        Command::Post {
+            post: Post::Timing(a),
+        } => timing(a, out),
         Command::Motion {
             motion: MotionCmd::Replay(a),
         } => typed::<tools::motion::Replay>(
@@ -1156,6 +1172,22 @@ fn derive(a: DeriveArgs, out: Out) -> Result<Done> {
     };
     let (o, code) = tools::run::<tools::post::Derive>(input, &mut ctx(out).roots(roots))?;
     Ok(Done { code, json: o })
+}
+
+/// `foehn post timing`.
+fn timing(a: TimingArgs, out: Out) -> Result<Done> {
+    let roots = Roots {
+        read: a.read_root,
+        write: Vec::new(),
+    };
+    let input = tools::post::TimingInput {
+        directory: a.directory,
+    };
+    let (o, code) = tools::run::<tools::post::Timing>(input, &mut ctx(out).roots(roots))?;
+    Ok(Done {
+        code,
+        json: serde_json::to_value(o)?,
+    })
 }
 
 /// The features of this build.

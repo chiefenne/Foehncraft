@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): adjoint-ready kernels, runs that a
 | 181 | [An assistant runs a study: the fin pitch of a heat sink](#heat-sink-study) | 7 | four fin pitches of the heat sink of gallery 158 run through `foehn mcp` by an assistant, under run limits and a study budget, with the refusals (no limits, a folder outside the write root, a mesh over the cell cap), live status, histories read in pages, a closing report with its limitations, and the journal a person replays (L18, L19, D197, D198) |
 | 316 | [An assistant sizes a spray cooler from one question](#spray-cooler-chat) | 7 | one engineering question, answered through `foehn mcp`: the assistant writes the case and the nozzles, runs it, reads the outlet with `post.datums`, interpolates the water flow for 150 °C, checks it with a run, reports the hot layers at the walls and the limitations; the journal of the session (L18, D197, D198) |
 | 402 | [Monitors a viewer can read: torque, flows and heat as tables that grow](#monitors) | 7 | `[[monitor]]` quantities in `monitors.csv` with units in its TOML header, `monitor.<name>` log columns, tables on disk with every log line, a log a program can read, table rows through the control port; the torque of Taylor–Couette flow against the exact value (D425) |
+| NNN | [Where the time goes: a run that says why it is slow](#run-timing) | 5 | seconds per phase of every iteration in `timing.csv`, a message for each slow iteration with its reason, findings with the settings that help, `foehn post timing` during and after the run |
 
 ---
 
@@ -1020,6 +1021,75 @@ run directory of this kind for the readers.
 ```
 target/release/foehn flow examples/cases/flow/monitors_taylor_couette.toml --out output/monitors_tc
 python3 -m tools.plot.monitors_chart output/monitors_tc docs/figures/gallery/monitors_taylor_couette.png
+```
+
+[↑ back to top](#run-control-health-and-adjoint-readiness)
+
+<a id="run-timing"></a>
+## NNN. Where the time goes: a run that says why it is slow
+
+<img src="../figures/gallery/run_timing_duct.svg" alt="Seconds per phase of every iteration as stacked bars for three runs of a turbulent duct: cells in random order, cells renumbered, and renumbered with the multigrid rebuilt every fifth iteration">
+
+The same turbulent duct (294 912 cells, k-ω SST) runs three times on 4
+cores. On the left its cells lie in random order in memory, in the middle
+they are renumbered, on the right the multigrid of the pressure equation is
+also rebuilt every fifth iteration only. The solution is the same up to the
+tolerance of the linear solvers; the time per iteration falls from MED1 s to
+MED2 s and MED3 s.
+
+No profiler is needed to find this. Every run writes the seconds of its
+phases per iteration to `timing.csv`, and says at its end, and after 20
+iterations when these took more than a minute, what costs time and what
+helps:
+
+```
+$ foehn post timing output/duct_run_timing
+OUTPUT
+```
+
+The command works while the run goes on, also from another terminal, and as
+the tool `run.timing` for scripts and assistants. It knows these causes:
+
+| Finding | What the clocks show |
+|---|---|
+| `cell-order` | neighbouring cells lie far apart in memory |
+| `idle-cores` | fewer than 60 % of the threads work (Linux) |
+| `memory` | the machine reads memory back from the disk (Linux) |
+| `multigrid-setup` | the setup takes more than 35 % of the time and is rebuilt often |
+| `refresh` | the pressure solver needs many more iterations after a refreshed multigrid than after a full setup |
+| `pressure-limit` | the pressure solver often stops at its iteration limit |
+| `other` | output, monitors, radiation or chemistry take more than 30 % |
+| `slow-iterations` | single iterations far above the median cost more than 5 % |
+
+An iteration that takes much longer than the ones before (1.8 times the
+median and at least a second more) gets a message with its reason:
+
+```
+RUN029: iteration 20 took 40.0 s instead of 10.0 s; most of it in the pressure solver:
+34.0 s instead of 4.0 s, 90 pressure iterations instead of 12 on a multigrid that was only refreshed
+```
+
+A run whose iterations are slow also shows a row of the log at least every
+half minute, whatever `[solver] log_every` says, and its tables reach the
+disk with that row. When a run diverges, the rows up to the last iteration
+are kept, and the report names SIMPLEC as a cause when its pressure solver
+stood at the limit (`DIV007`, with SIMPLE as the fix).
+
+| | |
+|---|---|
+| Code | `crates/foehncraft-flow/src/run_timing.rs`, `case.rs`, `unsteady.rs`, `divergence.rs`; `crates/foehncraft-tools/src/post.rs` |
+| Tests | `src/run_timing.rs`, `tests/health.rs` |
+| Check | `python3 tools/check/run_timing.py` |
+| Case file | `flow/duct_run_timing.toml` |
+
+```
+C=examples/cases/flow/duct_run_timing.toml
+target/release/foehn flow $C --out output/duct_run_timing
+target/release/foehn flow $C --set mesh.renumber=rcm --out output/duct_run_timing_rcm
+target/release/foehn flow $C --set mesh.renumber=rcm --set solver.amg_rebuild=5 --out output/duct_run_timing_fast
+python3 -m tools.plot.run_timing_chart docs/figures/gallery/run_timing_duct.svg \
+    "output/duct_run_timing=random order" "output/duct_run_timing_rcm=renumbered" \
+    "output/duct_run_timing_fast=and fewer rebuilds"
 ```
 
 [↑ back to top](#run-control-health-and-adjoint-readiness)

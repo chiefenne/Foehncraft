@@ -1,0 +1,70 @@
+# Where the time of a run goes (gallery NNN): a square duct with turbulent
+# flow, set up slowly on purpose. The cells are in random order, so the
+# neighbours of a cell lie far away in memory, and the multigrid of the
+# pressure equation is rebuilt in every iteration. The run names the cell
+# order at its end, with the setting that helps; the seconds per phase show
+# what the rebuild costs:
+#
+#   foehn post timing output/duct_run_timing
+#   foehn flow examples/cases/flow/duct_run_timing.toml \
+#       --set mesh.renumber=rcm --set solver.amg_rebuild=5 --out output/duct_run_timing_fast
+#
+# The tolerance is loose: the case is about the time, not about the flow.
+case_format = "0.7"
+
+[mesh]
+renumber = "shuffle"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [4.0, 1.0, 1.0]
+cells = [128, 48, 48]
+grading = { y = { ratio = 10.0, symmetric = true }, z = { ratio = 10.0, symmetric = true } }
+
+[fluid]
+density = 1.0
+viscosity = 2e-5
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [1.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 50.0
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 50.0
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymin]
+type = "wall"
+
+[boundary.ymax]
+type = "wall"
+
+[boundary.zmin]
+type = "wall"
+
+[boundary.zmax]
+type = "wall"
+
+[solver]
+amg_rebuild = 1
+log_every = 5
+tolerance = 3e-3
+max_iterations = 100
+
+[solver.pressure]
+tolerance = 1e-3
+
+[output]
+directory = "output/duct_run_timing"

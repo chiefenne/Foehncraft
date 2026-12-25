@@ -2541,6 +2541,26 @@ evidence = [
 ]
 
 [[feature]]
+id = "run.timing"
+area = "Runs and results"
+title = "Run time analysis: seconds per phase of every iteration, slow iterations, findings"
+switch = "timing.csv, timing.json, foehn post timing DIR"
+decisions = ["D198"]
+infrastructure = true
+contracts = ["diagnostics"]
+evidence = [
+  { kind = "consistency", case = "duct_run_timing", what = "a duct with its cells in random order is told so, with the setting that helps", doc = "docs/gallery/runs.md#run-timing" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/run_timing.rs::each_cause_is_named", what = "every finding for a history made for it, none for a healthy one" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/run_timing.rs::a_slow_iteration_names_its_phase", what = "RUN029 names the phase and the pressure iterations of a slow iteration" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/health.rs::the_clock_of_a_run_and_the_simplec_cause", what = "one row per iteration whose phases add up to the wall time, also after a divergence; DIV007 for SIMPLEC with the pressure solver at its limit" },
+]
+gaps = [
+  "busy cores and pages read from the disk are measured on Linux only",
+  "the finding on refreshed multigrids is tested with made histories; no case of the catalogue shows it",
+  "not measured on more than 4 cores",
+]
+
+[[feature]]
 id = "run.gci"
 area = "Runs and results"
 title = "Grid convergence index of every mesh sweep"

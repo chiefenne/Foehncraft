@@ -818,6 +818,36 @@ pub fn analyse(
             });
         }
     }
+    // DIV007: SIMPLEC divides by a_P/α less the neighbour coefficients,
+    // which is small in cells with little storage: on meshes with very flat
+    // or skewed cells its pressure equation can be so badly conditioned
+    // that no iteration limit helps
+    if !transient
+        && s.algorithm(false) == crate::simplec::Algorithm::Simplec
+        && let Some(n) = [Some(&ctx.residuals), ctx.last_residuals.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(|r| r.pressure_iterations)
+            .max()
+            .filter(|&n| n >= s.pressure.max_iter)
+    {
+        causes.push(Cause {
+            code: diag::DIV_SIMPLEC,
+            cause: "SIMPLEC pressure equation",
+            score: 0.85,
+            evidence: format!(
+                "steady SIMPLEC, and the pressure solver stopped at its limit of {n} iterations"
+            ),
+            advice: "Use SIMPLE, whose pressure equation is better conditioned, with its \
+                     lower relaxation factors."
+                .into(),
+            fix: vec![
+                "solver.algorithm=simple".into(),
+                "solver.momentum.relaxation=0.7".into(),
+                "solver.pressure.relaxation=0.3".into(),
+            ],
+        });
+    }
     causes.sort_by(|a, b| b.score.total_cmp(&a.score));
     (
         Report {

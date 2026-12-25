@@ -360,6 +360,9 @@ codes! {
     // the start from a run on another mesh (step 33, stage AS9b, D456)
     RUN_START_FROM = "RUN027", Error, "`[initial.from]` cannot be used: a file is missing or of another kind, the fields file lacks a field the case needs, the transfer file is for other meshes (cell counts), its overlaps do not close against the two meshes within `closure`, or the case is transient, restarts, runs on ranks or starts from potential flow; the message names which.";
     RUN_START_MAPPED = "RUN028", Note, "The case starts from the fields of a run on another mesh (`[initial.from]`), handed over by the conservative overlap transfer: the closure of the overlaps (the largest share of a cell that the other mesh does not cover) and the cells whose gradient the limiter cut.";
+    // where the wall time goes
+    RUN_SLOW = "RUN029", Note, "An iteration or step took much longer than the ones before: the phase that took the time and the likely reason.";
+    RUN_NO_TIMING = "RUN030", Error, "The directory holds no run time analysis (`timing.json`): not the output directory of a flow run, or one of a version before the analysis existed.";
     // the causes of a divergence (D63)
     DIV_TIME_STEP = "DIV001", Note, "Divergence cause: the Courant number near the failing cells is large; reduce the time step.";
     DIV_RELAXATION = "DIV002", Note, "Divergence cause: under-relaxation factors too large for the case.";
@@ -367,6 +370,7 @@ codes! {
     DIV_BOUNDARY = "DIV004", Note, "Divergence cause: a boundary condition next to the failing cells.";
     DIV_INITIAL_STATE = "DIV005", Note, "Divergence cause: the run failed within its first steps or iterations, from the initial state.";
     DIV_LINEAR_SOLVER = "DIV006", Note, "Divergence cause: a linear solve that stopped at its iteration limit.";
+    DIV_SIMPLEC = "DIV007", Note, "Divergence cause: SIMPLEC with a pressure equation that the linear solver cannot solve; SIMPLE has the better conditioned equation.";
     // the conservation ledger (D88, D89, D90)
     BAL_MASS_STEP = "BAL001", Warning, "A relative mass imbalance of a step or iteration above `[balance] tolerance_step` (D89).";
     BAL_MASS_RUN = "BAL002", Warning, "A relative mass imbalance over the run above `[balance] tolerance_run` (D89).";
