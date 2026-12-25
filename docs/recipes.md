@@ -25,7 +25,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
 | [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b |
-| [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514 |
+| [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308 |
 | [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 417, 419, 421, 424, 430, 453 |
@@ -365,6 +365,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="printed-heat-sink"></a>511 | [Set a heat sink against a measured thermal resistance](recipes/energy.md#printed-heat-sink) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="melting-sharp-front"></a>512 | [A sharper front for water and other pure substances](recipes/melting.md#melting-sharp-front) | [Melting and solidification](recipes/melting.md) |
 | <a id="melting-surface"></a>514 | [Freezing that lifts the surface](recipes/melting.md#melting-surface) | [Melting and solidification](recipes/melting.md) |
+| <a id="ice-water"></a>516 | [Ice and water near 4 °C: tanks, pipes, stores](recipes/melting.md#ice-water) | [Melting and solidification](recipes/melting.md) |
 
 ## Adding a feature
 

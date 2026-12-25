@@ -105,7 +105,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Energy | [Temperature, heat-flux, heat-flow and convection walls](#energy-wall-conditions) | verified |
 | Energy | [Wall heat flux, heat transfer coefficient and Nusselt number (derived fields)](#energy-wall-heat) | partial |
 | Energy | [Energy with a turbulence model (thermal wall function, Pr_t)](#energy-turbulent) | partial |
-| Energy | [Melting and solidification with latent heat (step 41, stages C1 to C4)](#energy-melting) | partial |
+| Energy | [Melting and solidification with latent heat (step 41, stages C1 to C4 and I1)](#energy-melting) | partial |
 | Energy | [Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)](#energy-volume_sources) | partial |
 | Energy | [Water and steam of IAPWS-IF97: states, saturation, transport properties and the if97 material form (SF7a)](#materials-if97-water-steam) | partial |
 | Energy | [One-dimensional water and steam tube circuits of a boiler: two-phase pressure drop, flow boiling, CHF margin and natural circulation (steam furnace SF7b)](#circuits-water-steam) | partial |
@@ -1525,9 +1525,9 @@ Gaps:
 
 <a id="energy-melting"></a>
 
-### Melting and solidification with latent heat (step 41, stages C1 to C4)
+### Melting and solidification with latent heat (step 41, stages C1 to C4 and I1)
 
-**partial** (gaps written) · id `energy.melting` · switch `[materials.<name>.melting], [[vof.phase]] melting` · decisions D540, D541, D542, D543, D544, D545, D546, D547
+**partial** (gaps written) · id `energy.melting` · switch `[materials.<name>.melting], [[vof.phase]] melting, [buoyancy] expansion` · decisions D540, D541, D542, D543, D544, D545, D546, D547, D548
 
 - exact: [`freezing_front_neumann`](../../examples/cases/flow/freezing_front_neumann.toml), [`the_freezing_front_follows_neumann`](../../crates/foehncraft-flow/tests/melting.rs): water at 5 degC freezes from a wall at -10 degC (Neumann, Carslaw & Jaeger 1959): 20.361 mm of ice after an hour against 20.363 mm on 200 cells, L2 error of T 0.0825, 0.0249, 0.0095, 0.0049 K on 50 to 400 cells ([results](../gallery/melting.md#latent-heat))
 - exact: [`water_at_the_melting_point_freezes_as_stefan`](../../crates/foehncraft-flow/tests/melting.rs): Stefan's one-phase problem: water that starts at 0 degC as liquid
@@ -1545,6 +1545,11 @@ Gaps:
 - consistency: [`ice_of_the_density_of_water_moves_nothing`](../../crates/foehncraft-flow/tests/melting.rs): ice as heavy as water: the surface stays to 1e-12 m and nothing flows
 - contract (bitwise): [`a_restart_continues_the_rising_surface_bit_identically`](../../crates/foehncraft-flow/tests/melting.rs): the volume that freezing still owes the surface is in the restart file
 - contract (diagnostics): [`a_freezing_phase_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/melting.rs): a solid lighter than a third of its liquid and the sharp front in a phase are refused
+- exact: [`freezing_pipe`](../../examples/cases/flow/freezing_pipe.toml), [`ice_in_a_pipe_rests_where_graetz_says`](../../crates/foehncraft-flow/tests/melting.rs): ice in a pipe with a cold wall against the heat transfer of Graetz: mean open cross-section 9.6, 3.5 and 2.9 % above the theory on 20, 40 and 80 cells; radius within 1.6 % behind the entry ([results](../gallery/melting.md#ice-water))
+- reference-data: [`ice_front_convection`](../../examples/cases/flow/ice_front_convection.toml): the steady ice on a cold wall beside water of 10 °C against the measurement of Wang et al. (arXiv 2012.12078): mean thickness 0.158 of the side, measured 0.180 (bound 0.03, set before the run), root mean square of the difference 0.030 (bound 0.04) (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#ice-water))
+- consistency: [`ice_store`](../../examples/cases/flow/ice_store.toml): an ice store with five cold pipes, two hours: 93.5 % ice, the heat balance closed to 3e-6 in the worst step, no false speeds beside the ice (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#ice-water))
+- exact: [`a_fluid_densest_in_the_middle_rises_at_both_walls`](../../crates/foehncraft-flow/tests/buoyancy.rs): a slot between walls on both sides of the temperature of the largest density (`expansion = "curve"`): the kinetic energy of the exact profile within 1 % on 32 cells, second order
+- contract (diagnostics): [`a_density_curve_is_refused_where_it_does_not_fit`](../../crates/foehncraft-flow/tests/buoyancy.rs): a coefficient beside the curve, a constant density and another model end in BUO003
 - contract (bitwise): [`a_restart_continues_the_front_bit_identically`](../../crates/foehncraft-flow/tests/melting.rs): a run continued from its restart file is that of an uninterrupted one bit for bit
 - contract (diagnostics): [`melting_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/melting.rs): the settings that do not work with melting yet end in MEL001 or MEL002
 
