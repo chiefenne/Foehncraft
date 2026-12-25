@@ -1,0 +1,166 @@
+# A triple-glazed window in winter: three fluids beside each other, two of
+# them sealed in (D194, stage MF-B, check V7.34).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cht_triple_glazing.toml
+#
+# From the left: the room (20 °C, h = 7.7 W/(m² K)), a pane, 14 mm of
+# argon, a pane, 10 mm of krypton, a pane, and the outdoor air at -10 °C
+# that rises along the window at 2 m/s in a slot of 40 mm (half of it is
+# modelled, up to the plane of symmetry). The window is 0.5 m high; frame
+# and radiation are left out.
+#
+# Every fluid is a part of the flow of its own:
+# - the argon and the krypton are closed. Each has a reference cell for its
+#   pressure level, its own buoyancy (ρ − ρ_ref) g with its own reference
+#   density, and with `thermodynamic_pressure = "closed-volume"` its own
+#   p₀: filled at 20 °C and 1.01325 bar, the gas cools, and with its mass
+#   fixed its pressure falls. That difference to the outside bends panes;
+# - the outdoor air is open, keeps its operating pressure and is turbulent
+#   (k-ω SST); the gas gaps are laminar (stage MF-C).
+#
+# Checks (tools/plot/cht_triple_glazing.py --check): p₀ = m R / (M ∫ dV/T)
+# of each gap; the heat into the room side pane equals the heat into the air
+# (the ledger); the Nusselt number of each gap against the conduction regime
+# of a tall cavity, Nu = 1 + Ra/(720 H/L).
+#
+# The gaps are as narrow as in a real window for a second reason: above
+# Ra = 5600 or so (gases) the flow in a tall gap turns into a stack of
+# drifting cells and has no steady state. With 18 mm of argon and 12 mm of
+# krypton the residuals stay at 1e-6, and the heat is the same to 0.03 %.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.076, 0.5, 0.001]
+cells = [96, 125, 1]
+segments = { x = [
+  { to = 0.004, cells = 4, ratio = 1.0 },
+  { to = 0.018, cells = 24, ratio = 1.0 },
+  { to = 0.022, cells = 4, ratio = 1.0 },
+  { to = 0.032, cells = 20, ratio = 1.0 },
+  { to = 0.036, cells = 4, ratio = 1.0 },
+  { to = 0.076, cells = 40, ratio = 30.0 },
+] }
+split = [
+  { boundary = "ymin", axis = "x", at = 0.036, name = "air_in" },
+  { boundary = "ymax", axis = "x", at = 0.036, name = "air_out" },
+]
+zones = [
+  { name = "pane_room", lower = [0.0, 0.0, 0.0], upper = [0.004, 0.5, 0.001] },
+  { name = "argon", lower = [0.004, 0.0, 0.0], upper = [0.018, 0.5, 0.001] },
+  { name = "pane_middle", lower = [0.018, 0.0, 0.0], upper = [0.022, 0.5, 0.001] },
+  { name = "krypton", lower = [0.022, 0.0, 0.0], upper = [0.032, 0.5, 0.001] },
+  { name = "pane_outside", lower = [0.032, 0.0, 0.0], upper = [0.036, 0.5, 0.001] },
+  { name = "air", lower = [0.036, 0.0, 0.0], upper = [0.076, 0.5, 0.001] },
+]
+
+# the gases with the values of EN 673 at 10 °C
+[materials.argon-fill]
+kind = "gas"
+description = "argon, EN 673 at 10 °C"
+molar_mass = 0.039948
+density = { form = "ideal-gas" }
+viscosity = 2.164e-5
+specific_heat = 519.0
+conductivity = 0.01684
+
+[materials.krypton-fill]
+kind = "gas"
+description = "krypton, EN 673 at 10 °C"
+molar_mass = 0.083798
+density = { form = "ideal-gas" }
+viscosity = 2.4e-5
+specific_heat = 245.0
+conductivity = 0.0090
+
+[materials.pane-glass]
+kind = "solid"
+description = "soda-lime glass"
+density = 2500.0
+specific_heat = 750.0
+conductivity = 1.0
+
+[fluid]
+material = "air"
+temperature = 263.15
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+
+[regions.air]
+kind = "fluid"
+zones = ["air"]
+[regions.air.initial]
+velocity = [0.0, 2.0, 0.0]
+temperature = 263.15
+
+[regions.argon]
+kind = "fluid"
+zones = ["argon"]
+material = "argon-fill"
+temperature = 293.15               # of the fill, with 1.01325 bar
+turbulence = "laminar"
+
+[regions.krypton]
+kind = "fluid"
+zones = ["krypton"]
+material = "krypton-fill"
+temperature = 293.15
+turbulence = "laminar"
+
+[regions.panes]
+kind = "solid"
+zones = ["pane_room", "pane_middle", "pane_outside"]
+material = "pane-glass"
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[buoyancy]
+model = "variable-density"
+
+[energy]
+density = "variable"
+thermodynamic_pressure = "closed-volume"
+initial = 293.15
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_transfer_coefficient = 7.7
+ambient_temperature = 293.15
+
+[boundary.air_in]
+type = "velocity-inlet"
+velocity = [0.0, 2.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+[boundary.air_in.energy]
+temperature = 263.15
+[boundary.air_out]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.xmax]
+type = "symmetry"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-7
+max_iterations = 1000
+[solver.energy]
+relaxation = 0.99                  # the panes hold the slowest error
+
+[output]
+derived = ["turbulence-scales"]

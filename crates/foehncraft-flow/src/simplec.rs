@@ -2423,10 +2423,10 @@ impl Flow {
         } else {
             None
         };
-        // several fluid parts with periodic pairs (one rank): the closed
-        // parts get reference cells, the driving acts on its own part
-        let phase_walls = bc.phase_walls;
-        let (part, n_parts) = if (bc.drives.is_empty() && !phase_walls) || target.ranks.is_some() {
+        // several fluid parts (one rank): the closed parts get reference
+        // cells, the driving of a periodic pair acts on its own part
+        let closed_parts = bc.closed_parts;
+        let (part, n_parts) = if (bc.drives.is_empty() && !closed_parts) || target.ranks.is_some() {
             (Vec::new(), 1)
         } else {
             cell_parts(&disc)
@@ -2450,7 +2450,7 @@ impl Flow {
                 closed_periodic[part[disc.owner[f] as usize] as usize] = true;
             }
             for k in 0..n_parts {
-                if (closed_periodic[k] || phase_walls)
+                if (closed_periodic[k] || closed_parts)
                     && !pinned[k]
                     && let Some(c) = part.iter().position(|&p| p as usize == k)
                 {
@@ -4650,16 +4650,14 @@ impl Flow {
             self.dev.set_density(&d.rho, &d.rho_face)?;
         }
         self.phys.rho_var = Some(std::sync::Arc::new((d.rho.clone(), d.rho_face.clone())));
-        let (mut src, dp) = match self.density_time {
-            Some((a, dt)) => (
+        let (mut src, dp, dp_cells) = match self.density_time {
+            Some((a, dt)) if d.pressure_work => (
                 d.mass_source(a, dt),
-                if d.pressure_work {
-                    d.dp0_dt(a, dt)
-                } else {
-                    0.0
-                },
+                d.dp0_dt(a, dt),
+                d.dp0_dt_cells(a, dt).unwrap_or_default(),
             ),
-            None => (None, 0.0),
+            Some((a, dt)) => (d.mass_source(a, dt), 0.0, Vec::new()),
+            None => (None, 0.0, Vec::new()),
         };
         // the storage of mass of the step for the ledger (a fixed mesh;
         // on several ranks that of all ranks, step 33 stage AS4d)
@@ -4760,7 +4758,11 @@ impl Flow {
             } else {
                 vec![0.0; n]
             };
+            let mut dps = vec![0.0; if dp_cells.is_empty() { 0 } else { n }];
             for (i, &g) in c.view.cell.iter().enumerate() {
+                if let Some(x) = dp_cells.get(i) {
+                    dps[g as usize] = *x;
+                }
                 r[g as usize] = rho[i];
                 if !drho_dt.is_empty() {
                     dr[g as usize] = drho_dt[i];
@@ -4771,6 +4773,7 @@ impl Flow {
                     rho: r,
                     drho_dt: dr,
                     pressure_work: dp,
+                    pressure_work_cells: dps,
                 }));
             }
         } else if let Some(s) = self.scalars.as_mut() {
@@ -4782,6 +4785,7 @@ impl Flow {
                 rho,
                 drho_dt,
                 pressure_work: dp,
+                pressure_work_cells: dp_cells,
             }));
         }
         Ok(())

@@ -1225,6 +1225,8 @@ the density and the viscosity of the mixture of each face. The section adds
 the terms that only an interface has, each behind its own switch. The ones
 that are left out are named in the log and in `result.json` (LIM012)
 ([gallery 507](../gallery/les.md#les-vof), [recipe 507](../recipes/les.md#les-vof)).
+Which of them to switch on, for cells two to six times too coarse:
+[recipe 522](../recipes/les.md#les-vof-closures).
 
 | Key | Default | Meaning |
 |---|---|---|

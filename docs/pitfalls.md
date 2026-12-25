@@ -59,6 +59,8 @@ instead.
 - [A GPU entry with one thread for a block of particles](#gpu-serial-threads)
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
 - [Heat sinks against measurements (metal and air on one mesh)](#measured-heat-sinks)
+- [Derivatives and their checks](#gradients)
+- [Judging the closures of two fluids](#two-fluid-closures)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2817,3 +2819,20 @@ Lessons of the adjoint (gallery 537).
   Compare gradients with a step near 10⁻⁵ of the parameter on states solved
   to round-off, and show that the difference converges as the step falls
   (`gradient.check` does both).
+
+<a id="two-fluid-closures"></a>
+## Judging the closures of two fluids (large-eddy simulation)
+
+Lessons of the 84 runs of gallery 522.
+
+- **A closure that correlates well on filtered fields need not improve a
+  run.** The flux of the volume fraction correlates 0.6 to 0.9 with the exact
+  term. In decaying turbulence it changes the energy by 1 %, in a mixing
+  driven by gravity it matters. Compare runs with `post.aposteriori`.
+- **One flow and one mesh ratio mislead.** At mesh ratio 2 the mixing asks for
+  more dissipation, at ratios 4 and 6 a run without a model has the energy of
+  the fine run at 3 s, because it started late and dissipates too little. Look
+  at the thickness of the layer beside the energy.
+- **Half upwind at the interface** gives the best energy at ratio 6 in the
+  turbulence and takes half of the small scales away. Look at the spectrum.
+
