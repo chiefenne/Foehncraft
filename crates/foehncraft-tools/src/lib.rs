@@ -30,6 +30,7 @@ pub mod case;
 pub mod chemistry;
 pub mod circuits;
 pub mod control;
+pub mod enclosure;
 pub mod expression;
 pub mod flow;
 pub mod fuel;
@@ -492,6 +493,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<fuel::Bed>(),
         entry::<radiation::Lbl>(),
         entry::<radiation::Mie>(),
+        entry::<enclosure::Enclosure>(),
     ]
 }
 

@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 876" width="800" height="876" font-family="Helvetica, Arial, sans-serif" font-size="12">
 <rect width="800" height="876" fill="white"/>
-<text x="400.0" y="22" text-anchor="middle" font-size="15" font-weight="bold">Verification grades of 273 features (D199)</text>
+<text x="400.0" y="22" text-anchor="middle" font-size="15" font-weight="bold">Verification grades of 275 features (D199)</text>
 <rect x="230" y="36" width="14" height="14" fill="#2e9d5b"/>
 <text x="250" y="48">verified (51)</text>
 <rect x="380" y="36" width="14" height="14" fill="#e9a23b"/>
-<text x="400" y="48">partial (221)</text>
+<text x="400" y="48">partial (223)</text>
 <rect x="530" y="36" width="14" height="14" fill="#d64541"/>
 <text x="550" y="48">unverified (1)</text>
 <text x="220" y="84.0" text-anchor="end">Meshes</text>
@@ -71,8 +71,8 @@
 <rect x="230.0" y="406" width="530.0" height="20" fill="#e9a23b"/>
 <text x="495.0" y="420.0" text-anchor="middle" fill="white" font-weight="bold">38</text>
 <text x="220" y="448.0" text-anchor="end">Radiation</text>
-<rect x="230.0" y="434" width="111.6" height="20" fill="#e9a23b"/>
-<text x="285.8" y="448.0" text-anchor="middle" fill="white" font-weight="bold">8</text>
+<rect x="230.0" y="434" width="125.5" height="20" fill="#e9a23b"/>
+<text x="292.8" y="448.0" text-anchor="middle" fill="white" font-weight="bold">9</text>
 <text x="220" y="476.0" text-anchor="end">Buoyancy</text>
 <rect x="230.0" y="462" width="27.9" height="20" fill="#2e9d5b"/>
 <text x="243.9" y="476.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
@@ -114,8 +114,8 @@
 <rect x="230.0" y="714" width="41.8" height="20" fill="#e9a23b"/>
 <text x="250.9" y="728.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
 <text x="220" y="756.0" text-anchor="end">Multiphase</text>
-<rect x="230.0" y="742" width="265.0" height="20" fill="#e9a23b"/>
-<text x="362.5" y="756.0" text-anchor="middle" fill="white" font-weight="bold">19</text>
+<rect x="230.0" y="742" width="278.9" height="20" fill="#e9a23b"/>
+<text x="369.5" y="756.0" text-anchor="middle" fill="white" font-weight="bold">20</text>
 <text x="220" y="784.0" text-anchor="end">Turbulence</text>
 <rect x="230.0" y="770" width="139.5" height="20" fill="#e9a23b"/>
 <text x="299.7" y="784.0" text-anchor="middle" fill="white" font-weight="bold">10</text>
