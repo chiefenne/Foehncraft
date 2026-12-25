@@ -31,6 +31,7 @@ foehncraft-particles.workspace = true
 foehncraft-sph.workspace = true
 foehncraft-circuits.workspace = true
 foehncraft-opt.workspace = true
+foehncraft-adjoint.workspace = true
 foehncraft-radiation.workspace = true
 foehncraft-structure.workspace = true
 foehncraft-parallel.workspace = true

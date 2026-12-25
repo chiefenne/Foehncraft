@@ -401,6 +401,8 @@ codes! {
     SES_UNKNOWN = "SES002", Error, "A flow session id that is not open in this process (closed, never opened, or opened on another thread); `session.list` lists the open ones.";
     SES_FIELD = "SES003", Error, "A field of a flow session that does not exist, cannot be set (cell geometry, ν_t), has the wrong number of values (one per cell) or a value that is not finite or out of range.";
     SES_SNAPSHOT = "SES004", Error, "A snapshot of a flow session that does not exist; `session.info` lists the snapshots.";
+    // the discrete adjoint (L17)
+    ADJ_UNSUPPORTED = "ADJ001", Error, "A run that the adjoint (`adjoint.solve`, L17) does not cover yet: time steps, several ranks, turbulence, energy or scalars, a variable density, two phases, periodic boundaries, convective outlets, rotating zones, porous regions, sources, buoyancy, a moving mesh, or a limiter without a smooth derivative.";
     // the MCP server and the approvals of agent calls (L18, D198)
     MCP_ROOTS = "MCP001", Error, "`foehn mcp` started without `--read-root` and `--write-root`, or with an action table (`--policy`) inside a write root, where a tool could rewrite it.";
     MCP_LIMITS = "MCP002", Error, "A run started through MCP without `[run.limits] max_wall_time` and `max_output`; the fix sets them with `set`.";

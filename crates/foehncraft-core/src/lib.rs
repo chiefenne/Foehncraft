@@ -5,6 +5,8 @@
 //!
 //! - [`Real`]: the floating-point type is a generic parameter of the code
 //!   (requirement D7). The reference path is `f64`.
+//! - [`complex`]: complex numbers for the complex-step derivative, the
+//!   independent check of a derivative code (D222).
 //! - [`date`]: calendar dates from Unix time (D84).
 //! - [`dual`]: forward-mode dual numbers, a [`Real`] whose kernels return
 //!   exact derivatives next to their results (requirement D59).
@@ -20,6 +22,7 @@
 //!   independent of thread or rank order (requirement D47).
 #![no_std]
 
+pub mod complex;
 pub mod date;
 pub mod dual;
 pub mod exact;
@@ -30,6 +33,7 @@ pub mod real;
 pub mod repro;
 pub mod rng;
 
+pub use complex::Complex;
 pub use dual::Dual;
 pub use index::{GlobalIndex, LocalIndex};
 pub use real::Real;
