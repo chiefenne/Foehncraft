@@ -1,0 +1,89 @@
+# Water flows past a layer of ice that it keeps from growing: the exact
+# check of the drag of the solid, melting and solidification stage C2
+# (step 41).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/freezing_channel.toml
+#
+# A channel 10 mm wide, the wall x = 0 at -5 °C, the other at 10 °C, driven
+# by a constant force along y and periodic in y. At the end the heat goes
+# through both layers by conduction alone, so the ice is
+#
+#   s = H k_s (T_m - T_c) / (k_s (T_m - T_c) + k_l (T_h - T_m)) = 6.4706 mm
+#
+# thick, and the water flows between the ice and the warm wall as between two
+# plates b = H - s = 3.5294 mm apart: the mean velocity over the whole
+# channel is F b³/(12 μ H) = 4.0708e-3 m/s, the largest speed F b²/(8 μ) =
+# 1.7301e-2 m/s. The front lies inside a cell; the drag on that cell makes
+# the first-order error of the flow.
+#
+# tests/melting.rs: the mesh sweep and the drag constant.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.01, 0.01, 0.001]
+cells = [80, 8, 1]
+
+[fluid]
+material = "water-constant"
+
+[materials.water-constant]
+kind = "liquid"
+description = "rounded constants of water and ice near 0 °C, one density"
+density = 1000.0
+viscosity = 1.8e-3
+specific_heat = 4200.0
+conductivity = 0.6
+[materials.water-constant.melting]
+temperature = 273.15
+latent_heat = 3.34e5
+solid = { specific_heat = 2100.0, conductivity = 2.2 }
+
+[flow]
+body_force = [0.0, 20.0, 0.0]        # N/m³
+
+[energy]
+initial = "if(x < 0.004, 268.15 + 1250 * x, 273.15 + 10 * (x - 0.004) / 0.006)"
+[energy.melting]
+tolerance = 1e-9                     # closes the heat of every step to 1e-7
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = 268.15
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 283.15
+[boundary.ymin]
+type = "periodic"
+partner = "ymax"
+[boundary.ymax]
+type = "periodic"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 2.0
+end_time = 2000.0
+
+[solver]
+corrector = "simplec"                # Δt is 230 Δx²/ν: "issa" (the default) grows
+
+[solver.energy]
+tolerance = 1e-12
+max_iter = 300
+
+[output]
+wall_csv = false
+lines = [
+  { name = "profile", from = [0.0, 0.0025, 0.0005], to = [0.01, 0.0025, 0.0005], points = 201 },
+]

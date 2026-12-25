@@ -1,0 +1,84 @@
+# Step 41: melting and solidification (L35, D540 to D549)
+
+Status: maintainer request of 2026-12-24 (water and ice, plastics with what
+injection moulding needs, metals, residual stress), planned in fifteen
+decisions; **go for the ice block C1, C2, C4, C3, I1, R1**, the plastics and
+metals each need their own go. **Stage C1 implemented 2026-12-24 (#508)**,
+[gallery 508](../gallery/melting.md#latent-heat); **stage C2 implemented
+2026-12-24 (#510)**, [gallery 510](../gallery/melting.md#melting-flow).
+
+## Method
+
+The enthalpy method on the fixed mesh (Voller & Prakash 1987; Voller &
+Swaminathan 1991): each cell carries its liquid fraction f, the energy
+equation stores ρ(h_s(T) + L f).
+
+| Part | Choice |
+|---|---|
+| Latent term | ρVL(a₀f + a₁fⁿ + a₂fⁿ⁻¹)/Δt with the coefficients of the time scheme, a source linearised in T about the temperature that belongs to f |
+| Pure substance | a changing cell is held at T_m by a stiff slope; f follows from the heat balance |
+| Mixture, alloy | f linear between solidus and liquidus, the true slope |
+| Which cells change | an active set, renewed after each solve; from the seventh solve of a call on, of two neighbours only the one further past its end (all at once can cycle) |
+| Sensible heat | h_s of the solid below, of the liquid above, continuous at T_m; the h-form correction of D150 |
+| Conductivity | between two cells the mean ∫k dT/ΔT (Kirchhoff) over the phases between their temperatures. The blend k_s + f(k_l − k_s) of a front cell held the front back (ice 1 % too thin on 200 cells), and a k that depends on which cell is changing jumps, so that some steps had no solution |
+| Start of a step | the last level, not an extrapolation |
+| Solid in the flow (C2) | at rest by the drag C (1 − f)²/(f³ + 10⁻³) per volume and velocity, implicit in the momentum rows of the CPU and GPU kernels (the sink of the immersed bodies), at most 10⁴ ρ/Δt so that the pressure multigrid keeps its positive definiteness |
+| Sharp front (C4) | `[energy.melting] front = "sharp"`: the front as a plane across the cell that changes, normal to the heat flow, placed by the liquid fraction f; the layers of ice and water between the front (at T_m) and the faces conduct in series with the neighbours, so the conductance of each face of the cell takes a factor for each side |
+| Place of the front (C4) | the place and f have to agree: a secant search inside the repeats of the energy solve, with limits that are dropped when the neighbours have moved |
+| Sharp front in the flow (C4) | the cell that holds the front is at rest; the friction of its faces to the melt takes the distance to the front in place of that to the cell centre |
+| Density change (C3) | the phase of `[vof]` that freezes: the ice is a share of the cell's volume, with its own density; the surface of the liquid moves with the volume (1 − ρ_s/ρ_l) that each step freezes, a source of volume in the pressure equation. The solid takes its volume one time step after the heat that froze it |
+| Latent heat in the flow (C2) | with one density and a solid at rest the convected latent heat ∇·(ρ**u**L) is zero, so no extra term |
+
+## Stages of the ice block
+
+| Stage | Content | State |
+|---|---|---|
+| C1 | latent heat, exact fronts | implemented |
+| C2 | melting with flow: drag of the solid, buoyancy of the melt | implemented |
+| C4 | sharp front for pure substances on the same mesh, compared with the enthalpy method | implemented |
+| C3 | density jump with a free surface | implemented |
+| I1 | ice in pipes, tanks and heat stores | implemented |
+| R1 | residual stress, first laws | implemented |
+
+## Decisions
+
+- **D540** Enthalpy method on the fixed mesh as the base for all media, and
+  a sharp front for pure substances as a second method (C4).
+- **D541** The material says what melts (`[materials.<name>.melting]`): the
+  same model for the fluid and for solid regions, and no switch in the case.
+- **D542** 3D first; a shell solver for thin parts is a later option.
+- **D543** Every flow stage on the CPU and one GPU, ranks after the ice
+  block, stress on the CPU; an exact check per stage and one measured case
+  per track, with the pass band set beforehand.
+- **D544** The solid is held by a drag, not by fixed velocities: one form
+  for the front of a pure substance and for the zone between solidus and
+  liquidus of an alloy, with C a number or from the dendrite spacing.
+- **D545** The solid stands still in the ice block; solid that floats or
+  sinks needs its own go.
+
+- **D546** The sharp front is a choice beside the enthalpy method, which
+  stays the default: it holds for pure substances only, and an alloy has no
+  front. It moves within the fixed mesh; no cell is cut and no mesh moves.
+- **D547** The change of volume needs a surface that can move: it belongs to
+  the phase of `[vof]` that melts (`[[vof.phase]] melting`), and a closed
+  volume with one fluid keeps one density. The solid does not move, also not
+  when the liquid below it grows: freezing from the top of a closed vessel
+  needs a solid that carries stress.
+- **D548** Water near 4 °C by its density curve in the body force only
+  (`[buoyancy] expansion = "curve"`): the flow keeps one density in every
+  other term, as in the Boussinesq model with one coefficient.
+- **D549** The residual stress is computed after the flow, on the mesh of the
+  structure: a march through the field files of the run. A point carries no
+  stress above the solidus and starts with its shape of the moment it falls
+  through it; E(T), von Mises yield σ_y(T) with linear hardening. The stress
+  does not act back on the flow or the heat. Creep and relaxation are the
+  next laws.
+
+## Limits of C1, C2 and C4
+
+One density, one rank, transient only; refused
+with `MEL002`: turbulence models, Runge–Kutta schemes, moving meshes, species, scalars, sprays, two fluids,
+radiation, porous regions of a melting material, orthotropic conductivity,
+the accelerated, cycle-averaged and frozen-flow marches. The run on a GPU
+uses the host rows of the energy refresh as volume sources do; it has not
+been run on a GPU yet.

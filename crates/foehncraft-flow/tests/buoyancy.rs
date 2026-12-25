@@ -218,3 +218,169 @@ fn buoyancy_needs_gravity_and_energy() {
         refused(&base.replace("model = \"boussinesq\"", "model = \"variable-density\""));
     assert_eq!(code, "ENE009", "{msg}");
 }
+
+/// The slot with a fluid that is densest at the mean temperature (water at
+/// 4 °C, `expansion = "curve"`): ρ = ρ₀ (1 − b (T − T_m)²).
+fn densest_in_the_middle(cells: usize) -> String {
+    let t = text("buoyancy_slot.toml");
+    let cut = |t: &str, from: &str, to: &str| {
+        let (a, b) = (t.find(from).unwrap(), t.find(to).unwrap());
+        format!("{}{}", &t[..a], &t[b..])
+    };
+    let t = cut(&t, "[fluid]\n", "[energy]\n");
+    let t = cut(&t, "[analytic]\n", "[boundary.xmin]\n");
+    let t = cut(&t, "[verification]\n", "[output]\n");
+    let t = t
+        .replace("cells = [8, 2, 1]", &format!("cells = [{cells}, 2, 1]"))
+        .replace("expansion_coefficient = 0.01", "expansion = \"curve\"");
+    format!(
+        r#"{t}
+[fluid]
+material = "curved"
+temperature = 300.5
+[materials.curved]
+kind = "liquid"
+description = "densest at 300.5 K"
+viscosity = 0.01
+specific_heat = 1000.0
+conductivity = 1.0
+[materials.curved.density]
+form = "polynomial"
+coefficients = [-9029.025, 60.1, -0.1]  # 1 - 0.1 (T - 300.5)^2
+source = "test"
+"#
+    )
+}
+
+/// Both walls are warmer or colder than the densest layer in the middle:
+/// the fluid rises at both, v = (a² b θ² g/(12 ν)) (1 − ξ⁴) with half the
+/// width a and half the temperature difference θ. A linear law about the
+/// mean would let it sink at one of them.
+#[test]
+fn a_fluid_densest_in_the_middle_rises_at_both_walls() {
+    let v = 0.25 * 0.1 * 0.25 / (12.0 * 0.01);
+    let exact = 0.5 * v * v * (32.0 / 45.0) * 0.0125;
+    let error = [16, 32].map(|n| {
+        let name = format!("densest_{n}");
+        let r = run(
+            &parse(&densest_in_the_middle(n)),
+            &name,
+            &out(&name),
+            |_| {},
+        )
+        .unwrap();
+        let _ = std::fs::remove_dir_all(out(&name));
+        let k = &r.solves[0].balance.as_ref().unwrap().last.kinetic_energy;
+        (k.energy / exact - 1.0).abs()
+    });
+    assert!(error[1] < 0.01, "{error:?}");
+    let order = (error[0] / error[1]).log2();
+    assert!((1.7..2.4).contains(&order), "{error:?}: order {order}");
+}
+
+/// Water beside ice with a stair-shaped edge: the pressure inside the held
+/// ice must not drive it. With a flux that let it, the kinetic energy grew
+/// 2.5 times per step from 20 s on and was 260 times too large at 25 s.
+#[test]
+fn a_held_solid_does_not_stir_the_water_beside_it() {
+    let good = text("ice_store.toml");
+    let short = good.replace("end_time = 7200.0", "end_time = 25.0");
+    assert_ne!(good, short);
+    let dir = out("held_ice");
+    let r = run(&parse(&short), "held_ice", &dir, |_| {}).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let k = &r.solves[0].balance.as_ref().unwrap().last.kinetic_energy;
+    println!("kinetic energy {:e} J", k.energy);
+    assert!((2e-11..2e-10).contains(&k.energy), "{:e} J", k.energy);
+}
+
+/// `expansion = "curve"` needs a density that depends on T and takes no
+/// coefficient beside it.
+#[test]
+fn a_density_curve_is_refused_where_it_does_not_fit() {
+    let good = densest_in_the_middle(8);
+    parse(&good);
+    let line = "expansion = \"curve\"";
+    for bad in [
+        good.replace(line, &format!("{line}\nexpansion_coefficient = 1e-3")),
+        good.replace("[-9029.025, 60.1, -0.1]", "[1.0]"),
+        good.replace("model = \"boussinesq\"", "model = \"variable-density\""),
+    ] {
+        assert_ne!(bad, good);
+        let (code, msg) = refused(&bad);
+        assert_eq!(code, "BUO003", "{msg}");
+    }
+}
+
+/// A flow that buoyancy drives, sixteen steps against eight and eight from
+/// the restart file: the same bits. (The body force of the loaded
+/// temperature must be there before the first momentum solve; a run
+/// continued with that of the start temperature kicks the flow.)
+#[cfg(feature = "hdf5")] // restart files are HDF5
+#[test]
+fn buoyant_restart_continues_bit_identically() {
+    use foehncraft_flow::restart;
+    let case = |extra: &str| {
+        parse(&format!(
+            r#"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.1, 0.1, 0.01]
+cells = [12, 12, 1]
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1005.0
+conductivity = 0.026
+temperature = 300.0
+[energy]
+initial = 300.0
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[buoyancy]
+model = "boussinesq"
+expansion_coefficient = 3.3e-3
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = 310.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 290.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[output]
+vtkhdf = false
+wall_csv = false
+[time]
+scheme = "bdf2"
+time_step = 0.05
+steps = 16
+{extra}
+"#
+        ))
+    };
+    let (da, db) = (out("buoyant_full"), out("buoyant_cont"));
+    let first = case("[run]\nrestart_at = [8]");
+    run(&first, "full", &da, |_| {}).unwrap();
+    let from = da.join("restart_000008.h5");
+    let second = case(&format!("[run]\nrestart = '{}'", from.display()));
+    run(&second, "cont", &db, |_| {}).unwrap();
+    let a = restart::read(&da.join("restart.h5")).unwrap();
+    let b = restart::read(&db.join("restart.h5")).unwrap();
+    assert!(a.state.u.y.iter().any(|v| v.abs() > 1e-3));
+    let same = a.state.u.x == b.state.u.x && a.state.u.y == b.state.u.y;
+    assert!(same, "the continued velocity differs");
+    assert_eq!(a.state.p, b.state.p);
+    assert_eq!(a.state.scalars, b.state.scalars);
+    let _ = std::fs::remove_dir_all(&da);
+    let _ = std::fs::remove_dir_all(&db);
+}

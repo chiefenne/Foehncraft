@@ -1217,6 +1217,43 @@ pub struct MassFluxArgs {
     pub out: Raw<f64>,
 }
 
+impl MassFluxArgs {
+    /// The inputs of the kernels.
+    ///
+    /// # Safety
+    /// The arrays are live for the call ([`Raw::get`]).
+    #[inline(always)]
+    unsafe fn inputs(&self) -> k::FluxInputs<'_, f64> {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            k::FluxInputs {
+                topo: self.m.topo(),
+                geo: self.m.geo(),
+                rho_face: self.m.rho_face.get(),
+                u: self.u.v(),
+                grad: self.grad_u.v(),
+                p: self.p.get(),
+                grad_p: self.grad_p.v(),
+                pb: self.pb.get(),
+                pset: self.m.pset.get(),
+                ub: self.ub.v(),
+                flux_kind: self.m.flux_kind.get(),
+                mom_kind: self.m.mom_kind.get(),
+                d: self.d.get(),
+                relax: self.relax.get(),
+                transient: self.transient != 0,
+                ds: self.ds.get(),
+                time: self.time.get(),
+                alpha: self.alpha,
+                psi: self.psi.v(),
+                bounded: self.bounded != 0,
+                jump_offset: self.m.jump_offset.get(),
+                body: self.m.body.v(),
+            }
+        }
+    }
+}
+
 /// Rhie–Chow face mass flux ([`k::face_mass_flux`]).
 pub struct MassFlux;
 impl Entry for MassFlux {
@@ -1226,31 +1263,7 @@ impl Entry for MassFlux {
     unsafe fn run(f: usize, a: &MassFluxArgs) {
         // SAFETY: guaranteed by the caller.
         unsafe {
-            let inp = k::FluxInputs {
-                topo: a.m.topo(),
-                geo: a.m.geo(),
-                rho_face: a.m.rho_face.get(),
-                u: a.u.v(),
-                grad: a.grad_u.v(),
-                p: a.p.get(),
-                grad_p: a.grad_p.v(),
-                pb: a.pb.get(),
-                pset: a.m.pset.get(),
-                ub: a.ub.v(),
-                flux_kind: a.m.flux_kind.get(),
-                mom_kind: a.m.mom_kind.get(),
-                d: a.d.get(),
-                relax: a.relax.get(),
-                transient: a.transient != 0,
-                ds: a.ds.get(),
-                time: a.time.get(),
-                alpha: a.alpha,
-                psi: a.psi.v(),
-                bounded: a.bounded != 0,
-                jump_offset: a.m.jump_offset.get(),
-                body: a.m.body.v(),
-            };
-            *a.out.out().add(f) = k::face_mass_flux(f, &inp);
+            *a.out.out().add(f) = k::face_mass_flux(f, &a.inputs());
         }
     }
 }
@@ -1728,6 +1741,509 @@ impl Entry for SgsDynCells {
             let d = a.delta.read(c);
             let cf = a.coef.read(c).max(0.0).min(a.cmax);
             *a.nu.out().add(c) = cf * d * d * crate::turb::sgs::operator(a.model as u32, &t);
+        }
+    }
+}
+
+/// Arguments of the entries of the subgrid terms at an interface and of the
+/// one-equation model (step 38, LM3; [`crate::turb::sgs_interface`]). An
+/// entry reads the arrays its text names.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct SgsInterfaceArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// Velocity gradient.
+    pub grad_u: RawGrad,
+    /// Cell velocity.
+    pub u: Raw3,
+    /// α per cell.
+    pub alpha: Raw<f64>,
+    /// The smoothed α̃ per cell.
+    pub alpha_s: Raw<f64>,
+    /// ∇α̃ per cell.
+    pub grad: Raw3,
+    /// |∇α̃| per cell.
+    pub gnorm: Raw<f64>,
+    /// The curvature per cell.
+    pub kappa: Raw<f64>,
+    /// The filter width Δ per cell.
+    pub delta: Raw<f64>,
+    /// The subgrid kinetic energy k per cell.
+    pub k: Raw<f64>,
+    /// ν_sgs per cell.
+    pub nu: Raw<f64>,
+    /// The subgrid flux τ_α of the volume fraction per cell (m/s).
+    pub tau: Raw3,
+    /// The subgrid surface-tension force per cell (N/m³).
+    pub force: Raw3,
+    /// Its power on the subgrid motion per cell (W/m³).
+    pub power: Raw<f64>,
+    /// A face array: the flux τ_α·S before the limiter, the offsets of the
+    /// resolved surface tension, the central fraction before the interface.
+    pub face: Raw<f64>,
+    /// The share of the outflow that a cell can give ([`SgsAlphaRoom`]).
+    pub give: Raw<f64>,
+    /// The share of the inflow that a cell can take.
+    pub take: Raw<f64>,
+    /// (ρ₁ − ρ₂) g (N/m³).
+    pub weight: [f64; 3],
+    /// The first constant (of the model of the entry).
+    pub c: f64,
+    /// The second one.
+    pub c2: f64,
+    /// σ (N/m).
+    pub sigma: f64,
+    /// The time step (s).
+    pub dt: f64,
+    /// The gradient below which there is no interface (1/m), or the floor
+    /// of k.
+    pub tiny: f64,
+    /// The model or the side of the damping.
+    pub mode: u64,
+    /// Output.
+    pub out: Raw<f64>,
+    /// Second output.
+    pub out2: Raw<f64>,
+    /// Vector output.
+    pub out3: Raw3,
+}
+
+/// The moments of a stencil (a cell and its face neighbours) about its
+/// weighted centre, as [`SgsDynGermano`].
+struct Moments {
+    w: f64,
+    s1: [f64; 3],
+    s2: f64,
+}
+
+impl Moments {
+    #[inline(always)]
+    fn of(w: f64) -> Self {
+        Self {
+            w,
+            s1: [0.0; 3],
+            s2: 0.0,
+        }
+    }
+
+    #[inline(always)]
+    fn add(&mut self, w: f64, xc: [f64; 3], x: [f64; 3]) {
+        let r = [x[0] - xc[0], x[1] - xc[1], x[2] - xc[2]];
+        self.w += w;
+        self.s1[0] += w * r[0];
+        self.s1[1] += w * r[1];
+        self.s1[2] += w * r[2];
+        self.s2 += w * (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+    }
+
+    #[inline(always)]
+    fn second(&self) -> f64 {
+        let i = 1.0 / self.w;
+        let [a, b, c] = self.s1;
+        (self.s2 * i - (a * a + b * b + c * c) * i * i).max(0.0)
+    }
+}
+
+/// τ_α of cell `c` into `out3` from `alpha`, `u` (similarity) or `alpha`,
+/// `grad`, `gnorm`, `grad_u` (bimodal), times the constant `c`.
+pub struct SgsAlphaFlux;
+impl Entry for SgsAlphaFlux {
+    type Args = SgsInterfaceArgs;
+    const NAME: &'static str = "sgs_alpha_flux";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsInterfaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            use crate::turb::sgs_interface as si;
+            let t = if a.mode as u32 == si::FLUX_BIMODAL {
+                let g = a.grad_u.v();
+                si::bimodal_flux(
+                    a.c,
+                    a.alpha.read(c),
+                    a.grad.v().at(c),
+                    a.gnorm.read(c),
+                    a.tiny,
+                    a.delta.read(c),
+                    &[g.x.at(c), g.y.at(c), g.z.at(c)],
+                )
+            } else {
+                let vc = a.m.volume.read(c);
+                let xc = a.m.cell_centroid.v().at(c);
+                let mut mo = Moments::of(vc);
+                // velocities relative to the cell: no difference of large
+                // numbers in a fast uniform stream
+                let u0 = a.u.v().at(c);
+                let a0 = a.alpha.read(c);
+                let (mut sa, mut su, mut sau) = (0.0f64, [0.0f64; 3], [0.0f64; 3]);
+                let (lo, hi) = (
+                    a.m.cell_ptr.read(c) as usize,
+                    a.m.cell_ptr.read(c + 1) as usize,
+                );
+                let mut e = lo;
+                while e < hi {
+                    if let Some((n, xn)) = stencil_cell(&a.m, a.m.cell_faces.read(e)) {
+                        let vn = a.m.volume.read(n);
+                        let un = a.u.v().at(n);
+                        let da = a.alpha.read(n) - a0;
+                        sa += vn * da;
+                        let mut i = 0;
+                        while i < 3 {
+                            let du = un[i] - u0[i];
+                            su[i] += vn * du;
+                            sau[i] += vn * da * du;
+                            i += 1;
+                        }
+                        mo.add(vn, xc, xn);
+                    }
+                    e += 1;
+                }
+                let inv = 1.0 / mo.w;
+                let s = a.c * si::similarity_scale(a.delta.read(c), mo.second());
+                let f = |i: usize| s * (sau[i] * inv - sa * inv * (su[i] * inv));
+                [f(0), f(1), f(2)]
+            };
+            *a.out3.x.out().add(c) = t[0];
+            *a.out3.y.out().add(c) = t[1];
+            *a.out3.z.out().add(c) = t[2];
+        }
+    }
+}
+
+/// The volume flux τ_α·S of phase 1 through face `f` (m³/s) from `tau`, 0
+/// on the boundary.
+pub struct SgsAlphaFaces;
+impl Entry for SgsAlphaFaces {
+    type Args = SgsInterfaceArgs;
+    const NAME: &'static str = "sgs_alpha_faces";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &SgsInterfaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            *a.out.out().add(f) = if f < a.m.n_interior as usize {
+                let p = a.m.owner.read(f) as usize;
+                let n = a.m.neighbour.read(f) as usize;
+                let w = a.m.weight.read(f);
+                let (tp, tn) = (a.tau.v().at(p), a.tau.v().at(n));
+                let s = a.m.area.v().at(f);
+                let t = |i: usize| (w * tp[i] + (1.0 - w) * tn[i]) * s[i];
+                t(0) + t(1) + t(2)
+            } else {
+                0.0
+            };
+        }
+    }
+}
+
+/// The shares of the subgrid fluxes `face` that keep α of cell `c` between
+/// 0 and 1 over the step `dt` (the limiter of flux-corrected transport,
+/// Zalesak, J. Comput. Phys. 31, 335 (1979)): of the outflow into `out`,
+/// of the inflow into `out2`.
+pub struct SgsAlphaRoom;
+impl Entry for SgsAlphaRoom {
+    type Args = SgsInterfaceArgs;
+    const NAME: &'static str = "sgs_alpha_room";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsInterfaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let (mut out, mut inn) = (0.0f64, 0.0f64);
+            let (lo, hi) = (
+                a.m.cell_ptr.read(c) as usize,
+                a.m.cell_ptr.read(c + 1) as usize,
+            );
+            let mut e = lo;
+            while e < hi {
+                let (f, is_nb) = crate::unpack_face(a.m.cell_faces.read(e));
+                let j = a.face.read(f);
+                let j = if is_nb { -j } else { j };
+                if j > 0.0 {
+                    out += j;
+                } else {
+                    inn -= j;
+                }
+                e += 1;
+            }
+            let v = a.m.volume.read(c) / a.dt;
+            let al = a.alpha.read(c);
+            let share = |room: f64, flux: f64| {
+                let room = room.max(0.0) * v;
+                if flux > room { room / flux } else { 1.0 }
+            };
+            *a.out.out().add(c) = share(al, out);
+            *a.out2.out().add(c) = share(1.0 - al, inn);
+        }
+    }
+}
+
+/// The limited subgrid flux of face `f`: `face` times the smaller of the
+/// shares of the giving and the taking cell (`give`, `take`).
+pub struct SgsAlphaLimit;
+impl Entry for SgsAlphaLimit {
+    type Args = SgsInterfaceArgs;
+    const NAME: &'static str = "sgs_alpha_limit";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &SgsInterfaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            *a.out.out().add(f) = if f < a.m.n_interior as usize {
+                let p = a.m.owner.read(f) as usize;
+                let n = a.m.neighbour.read(f) as usize;
+                let j = a.face.read(f);
+                let (from, to) = if j > 0.0 { (p, n) } else { (n, p) };
+                j * a.give.read(from).min(a.take.read(to))
+            } else {
+                0.0
+            };
+        }
+    }
+}
+
+/// α of cell `c` after the subgrid fluxes `face` over `dt`, into `out`.
+/// The limiter keeps it between 0 and 1 to round-off, which is cut.
+pub struct SgsAlphaUpdate;
+impl Entry for SgsAlphaUpdate {
+    type Args = SgsInterfaceArgs;
+    const NAME: &'static str = "sgs_alpha_update";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsInterfaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let mut s = 0.0f64;
+            let (lo, hi) = (
+                a.m.cell_ptr.read(c) as usize,
+                a.m.cell_ptr.read(c + 1) as usize,
+            );
+            let mut e = lo;
+            while e < hi {
+                let (f, is_nb) = crate::unpack_face(a.m.cell_faces.read(e));
+                let j = a.face.read(f);
+                s += if is_nb { -j } else { j };
+                e += 1;
+            }
+            let v = a.alpha.read(c) - a.dt * s / a.m.volume.read(c);
+            *a.out.out().add(c) = v.clamp(0.0, 1.0);
+        }
+    }
+}
+
+/// The subgrid surface tension of cell `c` by scale similarity with means
+/// weighted by |∇α̃| (constant `c`): the force into `out3`, and its power on
+/// the subgrid motion ⟨f·u⟩ − ⟨f⟩·⟨u⟩ into `out`, from `grad`, `gnorm`,
+/// `kappa`, `u` and `sigma`.
+pub struct SgsTensionCells;
+impl Entry for SgsTensionCells {
+    type Args = SgsInterfaceArgs;
+    const NAME: &'static str = "sgs_tension_cells";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsInterfaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let vc = a.m.volume.read(c);
+            let xc = a.m.cell_centroid.v().at(c);
+            let mut mo = Moments::of(vc);
+            // sums weighted with V |∇α̃|: the weight itself, κ, n and κ n;
+            // with V: f and f·u (u relative to the cell)
+            let u0 = a.u.v().at(c);
+            let (mut w, mut wk, mut wn, mut wkn) = (0.0f64, 0.0f64, [0.0f64; 3], [0.0f64; 3]);
+            let (mut su, mut sfu) = ([0.0f64; 3], 0.0f64);
+            let mut add = |i: usize, v: f64| {
+                let g = a.grad.v().at(i);
+                let k = a.kappa.read(i);
+                let u = a.u.v().at(i);
+                w += v * a.gnorm.read(i);
+                wk += v * a.gnorm.read(i) * k;
+                let mut d = 0;
+                while d < 3 {
+                    let du = u[d] - u0[d];
+                    wn[d] += v * g[d];
+                    wkn[d] += v * k * g[d];
+                    su[d] += v * du;
+                    sfu += v * k * g[d] * du;
+                    d += 1;
+                }
+            };
+            add(c, vc);
+            let (lo, hi) = (
+                a.m.cell_ptr.read(c) as usize,
+                a.m.cell_ptr.read(c + 1) as usize,
+            );
+            let mut e = lo;
+            while e < hi {
+                if let Some((n, xn)) = stencil_cell(&a.m, a.m.cell_faces.read(e)) {
+                    let vn = a.m.volume.read(n);
+                    add(n, vn);
+                    mo.add(vn, xc, xn);
+                }
+                e += 1;
+            }
+            let inv = 1.0 / mo.w;
+            let s = a.sigma
+                * a.c
+                * crate::turb::sgs_interface::similarity_scale(a.delta.read(c), mo.second());
+            let (mut f, mut power) = ([0.0f64; 3], 0.0f64);
+            if w * inv > a.tiny {
+                let km = wk / w;
+                let mut mean = 0.0;
+                let mut d = 0;
+                while d < 3 {
+                    f[d] = s * inv * (wkn[d] - km * wn[d]);
+                    mean += wkn[d] * inv * (su[d] * inv);
+                    d += 1;
+                }
+                power = s * (sfu * inv - mean);
+            }
+            *a.out3.x.out().add(c) = f[0];
+            *a.out3.y.out().add(c) = f[1];
+            *a.out3.z.out().add(c) = f[2];
+            *a.out.out().add(c) = power;
+        }
+    }
+}
+
+/// The jump of the pressure across face `f` that balances the surface
+/// tension: that of the resolved one (`face`) and the subgrid force `force`
+/// at the face along the line between the two cells.
+pub struct SgsTensionFaces;
+impl Entry for SgsTensionFaces {
+    type Args = SgsInterfaceArgs;
+    const NAME: &'static str = "sgs_tension_faces";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &SgsInterfaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let mut o = a.face.read(f);
+            if f < a.m.n_interior as usize {
+                let p = a.m.owner.read(f) as usize;
+                let n = a.m.neighbour.read(f) as usize;
+                let w = a.m.weight.read(f);
+                let cc = a.m.cell_centroid.v();
+                let xp = cc.at(p);
+                let xn = fv::neighbour_centroid(f, n, &a.m.topo(), &cc, &a.m.shift.v());
+                let (fp, fnb) = (a.force.v().at(p), a.force.v().at(n));
+                let t = |i: usize| (w * fp[i] + (1.0 - w) * fnb[i]) * (xn[i] - xp[i]);
+                o += t(0) + t(1) + t(2);
+            }
+            *a.out.out().add(f) = o;
+        }
+    }
+}
+
+/// The factor of ν_sgs of cell `c` near the interface into `out`
+/// ([`crate::turb::sgs_interface::damping`]) from `alpha`, `alpha_s`,
+/// `gnorm`, the constant `c` and the side `mode`.
+pub struct SgsInterfaceDamping;
+impl Entry for SgsInterfaceDamping {
+    type Args = SgsInterfaceArgs;
+    const NAME: &'static str = "sgs_interface_damping";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsInterfaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            *a.out.out().add(c) = crate::turb::sgs_interface::damping(
+                a.c,
+                a.mode as u32,
+                a.alpha.read(c),
+                a.alpha_s.read(c),
+                a.gnorm.read(c),
+                a.delta.read(c),
+            );
+        }
+    }
+}
+
+/// ν_sgs = C_k Δ √k of cell `c` into `out` (`c` = C_k).
+pub struct SgsKViscosity;
+impl Entry for SgsKViscosity {
+    type Args = SgsInterfaceArgs;
+    const NAME: &'static str = "sgs_k_viscosity";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsInterfaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            *a.out.out().add(c) =
+                crate::turb::sgs_interface::k_viscosity(a.c, a.delta.read(c), a.k.read(c));
+        }
+    }
+}
+
+/// The start value of k of cell `c` where production and dissipation
+/// balance, into `out` (`c` = C_k, `c2` = C_ε, floor `tiny`).
+pub struct SgsKStart;
+impl Entry for SgsKStart {
+    type Args = SgsInterfaceArgs;
+    const NAME: &'static str = "sgs_k_start";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsInterfaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            use crate::turb::sgs_interface as si;
+            let g = a.grad_u.v();
+            let s2 = si::strain_squared(&[g.x.at(c), g.y.at(c), g.z.at(c)]);
+            *a.out.out().add(c) = si::k_equilibrium(a.c, a.c2, a.delta.read(c), s2).max(a.tiny);
+        }
+    }
+}
+
+/// The sources S_u (`out`, m²/s³) and S_p (`out2`, 1/s) of the equation of
+/// k in cell `c` (`c2` = C_ε, floor `tiny`) from `k`, `nu`, `grad_u`, with
+/// the work of the subgrid surface tension (`power`) and of the weight
+/// `weight` on the subgrid flux `tau` (each where the array is there).
+pub struct SgsKSources;
+impl Entry for SgsKSources {
+    type Args = SgsInterfaceArgs;
+    const NAME: &'static str = "sgs_k_sources";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsInterfaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            use crate::turb::sgs_interface as si;
+            let g = a.grad_u.v();
+            let s2 = si::strain_squared(&[g.x.at(c), g.y.at(c), g.z.at(c)]);
+            let mut p = 0.0;
+            if a.power.len > 0 {
+                p += a.power.read(c);
+            }
+            if a.tau.x.len > 0 {
+                let t = a.tau.v().at(c);
+                p += a.weight[0] * t[0] + a.weight[1] * t[1] + a.weight[2] * t[2];
+            }
+            let (su, sp) = si::k_sources(
+                a.c2,
+                a.delta.read(c),
+                a.k.read(c),
+                a.tiny,
+                a.nu.read(c),
+                s2,
+                p / a.m.rho.read(c),
+            );
+            *a.out.out().add(c) = su;
+            *a.out2.out().add(c) = sp;
+        }
+    }
+}
+
+/// The central fraction of the momentum convection at face `f` near the
+/// interface: `face` (empty: `c`) away from it, at most `c2` on it, by the
+/// share of [`crate::turb::sgs_interface::interface_share`], into `out`.
+pub struct SgsInterfaceBlend;
+impl Entry for SgsInterfaceBlend {
+    type Args = SgsInterfaceArgs;
+    const NAME: &'static str = "sgs_interface_blend";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &SgsInterfaceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let b = if a.face.len > 0 { a.face.read(f) } else { a.c };
+            *a.out.out().add(f) = if f < a.m.n_interior as usize {
+                let p = a.m.owner.read(f) as usize;
+                let n = a.m.neighbour.read(f) as usize;
+                let w =
+                    crate::turb::sgs_interface::interface_share(a.alpha.read(p), a.alpha.read(n));
+                (1.0 - w) * b + w * b.min(a.c2)
+            } else {
+                b
+            };
         }
     }
 }
@@ -4016,6 +4532,7 @@ impl Entry for VofFaces {
                 alpha: a.alpha.get(),
                 grad: &g,
                 alpha_b: a.alpha_b.get(),
+                weight: a.m.weight.get(),
                 scheme: a.scheme as u32,
                 dt: a.dt,
                 beta: a.beta,
@@ -4394,6 +4911,237 @@ impl Entry for TwoFluidFaces {
             *a.off_g.out().add(f) = r.off_g;
             *a.off_l.out().add(f) = r.off_l;
             *a.td.out().add(f) = r.td;
+        }
+    }
+}
+
+/// Arguments of the face-based pressure force of the two-fluid model
+/// ([`TwoFluidJump`], [`TwoFluidForce`], D555).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct TwoFluidForceArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// The weight B of the mixture per cell (for [`TwoFluidForce`] empty: B
+    /// is not added).
+    pub body: Raw3,
+    /// The density of the mixture per cell.
+    pub rho: Raw<f64>,
+    /// The hydrostatic jump of the mixture per face (output of
+    /// [`TwoFluidJump`], input of [`TwoFluidForce`]; empty: none).
+    pub offset: Raw<f64>,
+    /// The density of the mixture per face (as `offset`).
+    pub rho_f: Raw<f64>,
+    /// The least-squares weights of the pressure gradient.
+    pub w: Raw3,
+    /// The pressure or the pressure correction per cell.
+    pub phi: Raw<f64>,
+    /// Boundary coefficient a (the zero-gradient mask).
+    pub bc_a: Raw<f64>,
+    /// Boundary constant b.
+    pub bc_b: Raw<f64>,
+    /// The force in place of the gradient of `phi` per cell (output).
+    pub out: Raw3,
+}
+
+/// The hydrostatic jump and the density of the mixture of face `f`
+/// ([`crate::twofluid::mixture_jump`]).
+pub struct TwoFluidJump;
+impl Entry for TwoFluidJump {
+    type Args = TwoFluidForceArgs;
+    const NAME: &'static str = "two_fluid_jump";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &TwoFluidForceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let (o, r) = crate::twofluid::mixture_jump(
+                f,
+                &a.m.topo(),
+                a.m.weight.get(),
+                &a.m.cell_centroid.v(),
+                &a.m.face_centroid.v(),
+                &a.m.shift.v(),
+                &a.body.v(),
+                a.rho.get(),
+            );
+            *a.offset.out().add(f) = o;
+            *a.rho_f.out().add(f) = r;
+        }
+    }
+}
+
+/// The face-based pressure force of cell `c`
+/// ([`crate::twofluid::face_force`]).
+pub struct TwoFluidForce;
+impl Entry for TwoFluidForce {
+    type Args = TwoFluidForceArgs;
+    const NAME: &'static str = "two_fluid_force";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidForceArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let bc = Boundary {
+                a: a.bc_a.get(),
+                b: a.bc_b.get(),
+                jump: &[],
+            };
+            let v = crate::twofluid::face_force(
+                c,
+                &a.m.topo(),
+                &a.w.v(),
+                a.phi.get(),
+                &bc,
+                a.offset.get(),
+                a.rho_f.get(),
+                a.rho.get(),
+                &a.body.v(),
+            );
+            *a.out.x.out().add(c) = v[0];
+            *a.out.y.out().add(c) = v[1];
+            *a.out.z.out().add(c) = v[2];
+        }
+    }
+}
+
+/// Arguments of [`TwoFluidWeight`].
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TwoFluidWeightArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// The number of dispersed phases (1 to `MAX_DISP`).
+    pub nd: u32,
+    /// Gravity.
+    pub g: [f64; 3],
+    /// The residual fraction of the rows.
+    pub alpha_min: f64,
+    /// ρ_k of the dispersed phases.
+    pub rho_d: [f64; crate::twofluid::MAX_DISP],
+    /// ρ_l.
+    pub rho_l: f64,
+    /// α_k per cell of the dispersed phases.
+    pub alpha: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// α_l per cell.
+    pub alpha_l: Raw<f64>,
+    /// D_k per cell of the dispersed phases.
+    pub d: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// D_l per cell.
+    pub d_l: Raw<f64>,
+    /// K_k V per cell.
+    pub kv: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// The velocities of the dispersed phases at the start of the step.
+    pub u: [Raw3; crate::twofluid::MAX_DISP],
+    /// The velocity of the liquid at the start of the step.
+    pub ul: Raw3,
+    /// The weight of the mixture per cell (output).
+    pub body: Raw3,
+    /// The density of the mixture per cell (output).
+    pub rho: Raw<f64>,
+}
+
+/// The weight and the density of the mixture of cell `c`
+/// ([`crate::twofluid::mixture_weight`]).
+pub struct TwoFluidWeight;
+impl Entry for TwoFluidWeight {
+    type Args = TwoFluidWeightArgs;
+    const NAME: &'static str = "two_fluid_weight";
+    #[inline(always)]
+    #[allow(clippy::needless_range_loop)]
+    unsafe fn run(c: usize, a: &TwoFluidWeightArgs) {
+        use crate::twofluid::{MAX_DISP, PhaseWeight, mixture_weight};
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let nd = (a.nd as usize).min(MAX_DISP);
+            let v = a.m.volume.read(c);
+            let ul = a.ul.v().at(c);
+            let mut ph = [PhaseWeight {
+                alpha: a.alpha_l.read(c).max(a.alpha_min),
+                d: a.d_l.read(c),
+                rho: a.rho_l,
+                drag: [0.0; 3],
+            }; MAX_DISP + 1];
+            for k in 0..nd {
+                let (q, u) = (a.kv[k].read(c) / v, a.u[k].v().at(c));
+                ph[k] = PhaseWeight {
+                    alpha: a.alpha[k].read(c).max(a.alpha_min),
+                    d: a.d[k].read(c),
+                    rho: a.rho_d[k],
+                    drag: [q * (ul[0] - u[0]), q * (ul[1] - u[1]), q * (ul[2] - u[2])],
+                };
+            }
+            let (b, r) = mixture_weight(&ph[..nd + 1], a.g);
+            *a.body.x.out().add(c) = b[0];
+            *a.body.y.out().add(c) = b[1];
+            *a.body.z.out().add(c) = b[2];
+            *a.rho.out().add(c) = r;
+        }
+    }
+}
+
+/// The viscosity of a phase per face with the fraction that carries its
+/// stress ([`crate::twofluid::stress_share`]): `out` = μ_f times the share,
+/// from α_k per cell (`x`); `out` is updated in place, boundary faces stay
+/// as they are.
+pub struct TwoFluidStress;
+impl Entry for TwoFluidStress {
+    type Args = UnaryArgs;
+    const NAME: &'static str = "two_fluid_stress";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &UnaryArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let t = a.m.topo();
+            if f < t.n_interior {
+                let (p, n) = (a.m.owner.read(f) as usize, a.m.neighbour.read(f) as usize);
+                let (ap, an) = (a.x.read(p), a.x.read(n));
+                let s = crate::twofluid::stress_share(a.m.weight.read(f), ap, an);
+                *a.out.out().add(f) *= s;
+            }
+        }
+    }
+}
+
+/// Arguments of [`TwoFluidFlux`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct TwoFluidFluxArgs {
+    /// The Rhie–Chow flux of the phase (`out`: the face mass flux).
+    pub flux: MassFluxArgs,
+    /// α_k per cell.
+    pub alpha: Raw<f64>,
+    /// ρ_mix per cell.
+    pub rho: Raw<f64>,
+    /// ρ_mix per face.
+    pub rho_f: Raw<f64>,
+    /// D^C per cell (empty: `cf` is not written).
+    pub dc: Raw<f64>,
+    /// The pressure coefficient per face (output).
+    pub cf: Raw<f64>,
+}
+
+/// The mass flux and the pressure coefficient of a phase at face `f` with
+/// the face-based pressure force ([`crate::twofluid::phase_flux`]).
+pub struct TwoFluidFlux;
+impl Entry for TwoFluidFlux {
+    type Args = TwoFluidFluxArgs;
+    const NAME: &'static str = "two_fluid_flux";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &TwoFluidFluxArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let inp = crate::twofluid::PhaseFluxInputs {
+                flux: a.flux.inputs(),
+                alpha: a.alpha.get(),
+                rho: a.rho.get(),
+                rho_f: a.rho_f.get(),
+                dc: a.dc.get(),
+                closed: a.flux.m.closed.get(),
+            };
+            let (m, cf) = crate::twofluid::phase_flux(f, &inp);
+            *a.flux.out.out().add(f) = m;
+            if !inp.dc.is_empty() {
+                *a.cf.out().add(f) = cf;
+            }
         }
     }
 }
@@ -5481,6 +6229,7 @@ impl Entry for TwoFluidCavitationNumber {
 
 send_sync!(
     LinArgs,
+    SgsInterfaceArgs,
     VofArgs,
     TwoFluidArgs,
     TwoFluidElimArgs,
@@ -5528,7 +6277,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 115] = [
+pub const NAMES: [&str; 132] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -5610,6 +6359,11 @@ pub const NAMES: [&str; 115] = [
     VofReconstruct::NAME,
     TwoFluidCells::NAME,
     TwoFluidFaces::NAME,
+    TwoFluidJump::NAME,
+    TwoFluidWeight::NAME,
+    TwoFluidStress::NAME,
+    TwoFluidForce::NAME,
+    TwoFluidFlux::NAME,
     TwoFluidEliminate::NAME,
     TwoFluidBlend::NAME,
     TwoFluidTransport::NAME,
@@ -5637,6 +6391,18 @@ pub const NAMES: [&str; 115] = [
     SgsDynLocal::NAME,
     SgsDynLagrangian::NAME,
     SgsDynCells::NAME,
+    SgsAlphaFlux::NAME,
+    SgsAlphaFaces::NAME,
+    SgsAlphaRoom::NAME,
+    SgsAlphaLimit::NAME,
+    SgsAlphaUpdate::NAME,
+    SgsTensionCells::NAME,
+    SgsTensionFaces::NAME,
+    SgsInterfaceDamping::NAME,
+    SgsKViscosity::NAME,
+    SgsKStart::NAME,
+    SgsKSources::NAME,
+    SgsInterfaceBlend::NAME,
     HybridTilting::NAME,
     HybridLength::NAME,
     HybridBlend::NAME,
@@ -5686,12 +6452,16 @@ mod tests {
             size_of::<KepsCellArgs>(),
             size_of::<ZetaFCellArgs>(),
             size_of::<TurbFaceArgs>(),
+            size_of::<SgsInterfaceArgs>(),
             size_of::<WallFaceArgs>(),
             size_of::<WallCellArgs>(),
             size_of::<FloorArgs>(),
             size_of::<QcrArgs>(),
             size_of::<QuadGradArgs>(),
             size_of::<TwoFluidArgs>(),
+            size_of::<TwoFluidWeightArgs>(),
+            size_of::<TwoFluidForceArgs>(),
+            size_of::<TwoFluidFluxArgs>(),
             size_of::<TwoFluidElimArgs>(),
             size_of::<TwoFluidBlendArgs>(),
             size_of::<TwoFluidTransportArgs>(),
@@ -6125,7 +6895,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 115);
+        assert_eq!(NAMES.len(), 132);
         // Σ|x − y| and Σ|x| per block (D498 stage D)
         let (mut num, mut den) = ([0.0; 1], [0.0; 1]);
         let a = ChangeArgs {

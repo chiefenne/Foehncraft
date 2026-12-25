@@ -608,6 +608,7 @@ impl Transient {
             if let Some(t) = fl.turbulence.as_mut() {
                 t.rewind_levels(fl.dev.as_mut())?;
             }
+            crate::les_interface::rewind_levels(fl)?;
         }
         // uⁿ⁻² is gone
         self.clock.dt_prev2 = 0.0;
@@ -661,6 +662,7 @@ impl Transient {
         if let Some(t) = fl.turbulence.as_mut() {
             t.step_back(fl.dev.as_mut())?;
         }
+        crate::les_interface::step_back(fl)?;
         set_explicit_buffers(&mut fl.f, e.ids);
         self.l.g_old = e.old_ids;
         for (&a, &b) in e.g_old.iter().zip(&e.old_ids) {
@@ -842,7 +844,17 @@ impl Transient {
                 bdf2.then_some(dt / self.clock.dt_prev),
             )?;
         }
-        let scalar_step = if fl.scalars.is_some() || fl.turbulence.is_some() || fl.cht.is_some() {
+        // (and k of the one-equation subgrid model)
+        crate::les_interface::step_start(
+            fl,
+            self.clock.levels >= 1,
+            bdf2.then_some(dt / self.clock.dt_prev),
+        )?;
+        let scalar_step = if fl.scalars.is_some()
+            || fl.turbulence.is_some()
+            || fl.cht.is_some()
+            || crate::les_interface::has_k(fl)
+        {
             if let Some(sc) = fl.scalars.as_mut() {
                 sc.step_start(
                     fl.dev.as_mut(),
@@ -932,6 +944,9 @@ impl Transient {
             if let Some(ff) = fl.frame_flux() {
                 fl.dev.lincomb(l.conv, 1.0, l.conv, -1.0, ff)?;
             }
+            if let Some((j, _)) = fl.subgrid_mass_flux() {
+                fl.dev.lincomb(l.conv, 1.0, l.conv, 1.0, j)?;
+            }
             l.conv
         } else {
             fl.relative_flux(f.mass_flux)?
@@ -1002,6 +1017,8 @@ impl Transient {
             }
             // the subgrid viscosity of the iterate (step 37, LES1)
             crate::les::update(fl, self.clock.step, dt)?;
+            // the drag of the solid of a melting fluid (step 41, C2)
+            fl.refresh_melt_drag(dt)?;
             fl.dev.sync()?;
             fl.timings.gradients += t.elapsed().as_secs_f64();
             if let Some(h) = hook.as_deref_mut() {

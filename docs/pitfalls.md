@@ -9,6 +9,7 @@ instead.
 ## Contents
 
 - [Steady runs: budget and stopping](#steady-runs)
+- [Bodies in a periodic unit: the drive, the start and the average](#periodic-unit-bodies)
 - [Coupled solver: experiments not to repeat](#coupled-solver)
 - [Multi-rank: local geometry must be canonical](#multi-rank)
 - [Skewed Gmsh tetrahedra](#skewed-tets)
@@ -31,6 +32,7 @@ instead.
 - [Sprays on a sector of an injector](#spray-sectors)
 - [Long-lived branches and the one test program per crate](#stale-branches)
 - [Wall functions on cut cells](#cut-wall-functions)
+- [Wall functions of particles on turning walls](#sph-turning-walls)
 - [Natural circulation loops behind a coupled wall](#circuit-branches)
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
@@ -53,9 +55,11 @@ instead.
 - [Turned periodic pairs near an axis](#turned-periodic-axis)
 - [CI caches and case sets](#ci-caches-case-sets)
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
+- [Melting: the front cell](#melting-front-cell)
 - [Cavitation runs: the sheet onset and the cavity pressure](#cavitation-runs)
 - [A GPU entry with one thread for a block of particles](#gpu-serial-threads)
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
+- [Heat sinks against measurements (metal and air on one mesh)](#measured-heat-sinks)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -94,6 +98,49 @@ instead.
   started with the inflow speed everywhere) upsets the first SIMPLEC
   iterations. This is an open finding; until it is fixed, start such cases
   from rest, as the heat-sink case does.
+
+<a id="periodic-unit-bodies"></a>
+## Bodies in a periodic unit: the drive, the start and the average
+
+- **A uniform force does not keep continuity where something blocks the
+  unit.** The mass-flow drive (D29) added the velocity a unit force gives,
+  D t̂, in every outer iteration. In a straight channel that velocity keeps
+  continuity. With a finned tube across the unit it pushed through the
+  metal, and the run diverged within ten iterations. The same case with a
+  fixed `pressure_gradient` ran, which showed that the drive was the cause.
+  Now the pressure the force raises is solved with it.
+- **A violent start changes the pressure matrix faster than the multigrid
+  is rebuilt.** With `amg_rebuild = 10` the pressure solve sat at its limit
+  of 100 iterations in the second iteration, and the run diverged in the
+  third or fourth. `amg_rebuild = 1` with upwind and a momentum relaxation
+  of 0.3 for the first 60 iterations gets over it; a `[[schedule]]` then
+  goes to second order. The same happened without any drive in the
+  T-junction of the quick start (87 055 polyhedra, potential-flow start):
+  the pressure solve reached its 100 iterations in iteration 5 and the run
+  diverged in iteration 10. `amg_rebuild = 1` alone cures it (196
+  iterations). The report of the divergence names the boundary condition
+  and the relaxation, not the pressure solve: look at the column of the
+  pressure iterations first.
+- **A steady run of a shedding wake ends at the wrong heat flow.** The
+  residuals stop falling at about 1e-3. At 1 m/s the steady run of the
+  bare tube gave 25 % of the heat to the coolant, the average of the
+  time-resolved run 35 %. Fins break up the wake: there the steady share
+  was off by 1 to 3 % of its value. Take the steady run as the start of a
+  time-resolved run and average that.
+- **The first body behind an inlet sheds harder than a body in a periodic
+  unit.** The row of four units broke down after 0.14 s with the settings
+  that carry the periodic unit (2 ms, `amg_rebuild = 10`). Half the time
+  step and `amg_rebuild = 5` got it through.
+- **Scale the density of the solids, not the time.** With constant
+  properties and no buoyancy the average temperature does not depend on
+  the ρ c_p of the solids. With the true values the glass needs hours, with
+  ρ × 5e-4 it follows the air within seconds. The heat that leaves the
+  plate and the heat the coolant takes (`<boundary>_heat` in `heat.csv`)
+  must agree before anything is read off.
+- **The default tolerances of a time step can be far tighter than its
+  error.** The momentum solves ran into their limit of 50 iterations at
+  1e-8. With 1e-3 the heat flows agreed to four digits for 60 % of the
+  cost.
 
 <a id="coupled-solver"></a>
 ## Coupled solver: experiments not to repeat
@@ -168,6 +215,25 @@ maintainer before starting more.
   not a representative test.
 
 <a id="observers"></a>
+### Wall faces written in pieces
+
+A polyhedral mesher that keeps a curved wall exact cannot write the wall
+face of a cell as one polygon: the solver fans a polygon about the mean of
+its corners, so the wall point in the middle would be lost and the wall
+would move inward. It writes small faces round that point instead (about
+twelve triangles for a wall-layer cell of KoflCraft). Each piece alone
+stands far beside the cell centre, and in a thin cell the line from the
+centre to its centroid is nearly parallel to the wall: counted piece by
+piece, 86,527 of 87,873 boundary faces of a two-tube mesh were above 70
+degrees, although its cells sit squarely on their walls (joined: 11). Do
+not read such a count as poor cells, and do not ask the mesher to merge
+the pieces. Since #518 the quality report judges the pieces of one cell
+that lie side by side on a smooth wall as one face
+(`quality::JoinedBoundary`), and its line "boundary faces that are pieces
+of one wall face" says how many there are. The fluxes need no such care:
+the coefficient of a piece is its area over its distance along the normal,
+and the corrections along the wall cancel over the pieces of a face.
+
 ### Polyhedra from Netgen tetrahedra
 
 Converting tetrahedra into polyhedra (`mesh.polyhedral = true`) can end the
@@ -564,6 +630,13 @@ Found with the vertex limiter of D237 (#211):
   difference on the coarse mesh drops by a third, and the two cases with
   an exact smooth solution move away from it. Do not switch a default on
   a sharp-front case alone; run the smooth ones too.
+- **What a step reads before it is refreshed belongs to the restart.** The
+  body force of buoyancy is refreshed after the energy equation, so the
+  first momentum solve of a continued run read the force of the start
+  temperature, and the flow took a kick (Courant number 28 in place of 4).
+  A field that one step leaves for the next must be stored or computed
+  again when the restart file is loaded; the test is sixteen steps against
+  eight and eight, bit by bit, for each driving force.
 - **A limiter with memory belongs in the restart file.** The relaxation
   of ψ makes the limiter value state: before #214 a restart started from
   ψ = 1, and in its first iteration the exchanger's air inlet nozzle went
@@ -915,6 +988,56 @@ Found with the start-up bound of the turbulence (#334):
   coefficient floor); the laminar case and a plate along the mesh were
   fine. Start with the velocity along the body.
 
+<a id="sph-turning-walls"></a>
+## Wall functions of particles on turning walls
+
+A disc in a housing had a third too little torque with the particle solver
+(#499). It took five cures, each found only after the one before
+([step 40](requirements/step40-sph.md#findings-of-s7), #521):
+
+- **The layer of a turning wall is not as thick as the particle is far.**
+  A law of the wall that takes the distance of the first particle or cell
+  as the thickness of the layer is right on a plate and too low on a disc,
+  where the turning ends the layer at about 1 % of the radius. Take the
+  stress of the turning layer beyond it.
+- **A slope of the wall velocity as steep as the stress tears the rows
+  apart.** The strain rate of the particle on the wall took the slope from
+  the stress, seven times the linear one. The torque started right and fell
+  to a quarter within half a turn, with the first row ahead of its
+  neighbours and the second behind. Beyond the layer the slope is that of
+  the outer flow.
+- **A liquid that slips does not have the acceleration of the wall.** The
+  pressure at a wall was carried on with the wall's acceleration also along
+  the wall. Beside a turning disc that held the slipping liquid on its
+  circle as if it turned with the disc, and the rows on the disc flowed
+  towards the axis. The sign of the flow along the walls is the check:
+  outwards on the faster wall.
+- **A measure made from the neighbours on one side needs its own limits.**
+  The turning rate of the liquid was faded out below a fill that every
+  particle on a wall has. Print the measure for a particle on a flat wall
+  before choosing the limit.
+- **The particle on the wall is the mean of its slice.** With a layer
+  thinner than the particle, the particle's velocity is not the velocity at
+  the edge of the layer; the difference is the displacement thickness over
+  the size of the particle, 5 to 25 % of the slip here.
+- **The exact root of the `Real` numbers does not belong into a pair
+  loop.** `sqrt_of` is the correctly rounded root in software, an integer
+  root with divisions, so that case-file expressions give the same bits
+  everywhere. The law of the wall took it for every wall particle in reach,
+  and with the new layer on top it was half the time of a run. In a pair
+  loop take the root from `PairReal::rsqrt`, and work out what is the same
+  for all the particles of a wall once. A profile shows it in a minute
+  (`gdb -p <pid> -batch -ex "thread apply all bt 6"`, forty times, after
+  the particles are packed).
+- **A closed housing needs tens of turns to its balance.** A short run from
+  a guessed swirl measures the law at that swirl, not the torque of the
+  housing. Judge such a case where the torques of the turning and of the
+  standing walls are equal, and start near that swirl.
+- **Do not start a disc check where the layers change over.** At Re = 10⁵
+  a disc in a liquid at rest is laminar in the experiment and turbulent in
+  a law that takes the larger stress: 20 % too much torque that no cure of
+  the law removes. The exact laminar check runs at Re = 10⁴.
+
 <a id="circuit-branches"></a>
 ## Natural circulation loops behind a coupled wall
 
@@ -1067,6 +1190,35 @@ Found with the circuits behind the walls (SF7c, #356):
   A smooth fade of both between 30 % and 10 % liquid made the pipe with
   virtual mass fail earlier (0.64 s against 0.77 s). The packed steam
   layer needs the continuous-phase blending of MP5e.
+
+- **An absent phase still has a velocity, and it must not reach the
+  interface.** In a cell of pure water the air carries the rise speed of
+  its last bubble, in a cell of pure air the water falls at metres per
+  second. Three ways it stirred layers at rest: through the distance
+  weights of the face velocity (take the fractions into the weights),
+  through the linear face fraction in the viscous stress (take the two
+  half cells in series), and through the start fluxes, which held the
+  terminal rise although the velocities had been set to zero (#526).
+  Sampling has the same trap: a line interpolates α and the velocities one
+  by one, and their product between an air cell and a water cell gave
+  6 cm/s in a box where every cell moved at 2·10⁻⁸ m/s. Form the velocity
+  of the mixture in the cells.
+- **Do not weigh falling drops as part of the air.** With the density of
+  the mixture in the hydrostatic jump, 0.1 % of water in the air above a
+  water surface lowered the pressure there and pulled the water up; the
+  growth did not depend on the time step, so it looked like physics. The
+  drops load the air only through their drag. Leaving that drag out was
+  wrong too: the layers came apart again and the sloshing wave grew above
+  its start height (#526, D555).
+- **Upwind face fractions can add up to zero.** At a sharp interface at
+  rest each phase drifts towards its own side, so both upwind fractions
+  come from the cell where the phase is absent, the face drops out of the
+  pressure equation, and the two layers lose their link. The volume
+  balance takes linear fractions with the face force (#526).
+- **A wave of two layers needs phases that do not slip.** With 1 mm drops
+  and bubbles the sloshing box was 5 % slow and lost half its height in
+  half a swing; that was the drag of the model, not the force. Lock the
+  phases (0.1 mm) before comparing with a theory of one velocity (#526).
 
 - **"Bit for bit" includes the order of the sums of the booking.** The
   first version added the boundary volume of a step to `volume_out` once
@@ -2379,6 +2531,111 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   small cases rise while those of the 162k mesh fall. Quote both, with
   the cell and parcel counts.
 
+<a id="melting-front-cell"></a>
+## Melting: the front cell
+
+- **Do not blend the conductivities of a front cell by its liquid
+  fraction.** The cell sits at T_m; what conducts to a colder neighbour is
+  solid, to a warmer one liquid. The blend k_s + f (k_l − k_s) made the ice
+  1 % too thin on 200 cells, and a switch by the state of the cell jumps,
+  so that some steps have no solution. The mean ∫k dT/ΔT between the two
+  temperatures (Kirchhoff) has neither fault (0.01 %).
+- **Cells that change phase take turns.** When every cell past the end of
+  its change switches at once, two neighbours at the front can switch back
+  and forth without end, and the heat of that step does not close. After six
+  passes only the one of each neighbouring group that is furthest past its
+  end switches. A cell that switched six times in one step has no solution in
+  either state; it stays in its change and keeps the heat beyond the end for
+  the next step. Without this an ice store lost 4·10⁻⁴ of its heat flow in
+  such steps, with it 2·10⁻⁶; more passes did not help. And a solve of
+  relative tolerance 10⁻⁵ per pass was too loose for 10⁻⁷ in the heat
+  balance: 10⁻⁶.
+- **A melt in a narrow gap needs `[solver] corrector = "simplec"`.** With
+  one outer iteration the default corrector diverges when ν Δt/Δx² is
+  large, also in a plain channel without ice (at 29 with cells of aspect
+  ratio 10). The time step of a freezing front is seconds, that of the
+  viscous flow in its gap is far below that.
+- **A sharp front starts at the wall, not in the cell centre.** With
+  `front = "sharp"` a cell whose centre stays warmer than T_m can still
+  hold a thin layer of ice at a cold plate: the face starts the front. And
+  a thin layer conducts so well that the first solve melts or freezes the
+  whole cell; a cell may end its change only when the place of the front has
+  reached that end too.
+- **A bracket around the place of the front goes out of date.** The heat
+  flow of a front cell depends on its neighbours, which move in the same
+  repeats. Limits kept from earlier repeats then exclude the solution and
+  the step runs into the limit of 50 solves. A secant that forgets limits
+  which its neighbours have overtaken needs 5 to 12 solves.
+  The same again in 2D: one end of the bracket no longer held, the front
+  stood 0.01 of a cell short of its place until the 50 solves were over, in
+  every step of the cold pipe (`MEL003`), while the heat closed to 10⁻⁸. A
+  bracket much narrower than the error left starts anew. A run that needs
+  all its iterations in every step is a fault to look for, also when the
+  balance is right.
+- **Two pressure correctors, two cases.** With a free surface above ice in
+  a mould the SIMPLEC corrector diverges in the first step, and in a column
+  that freezes from below, where the water moves up as a whole, Issa's does
+  with more than one outer iteration. Try the other one before the time
+  step.
+- **The volume that freezing takes comes a step late.** The heat of a step
+  tells how much froze only after its pressure equation was solved. The
+  expansion enters the next one, the volume fraction the one after. What is
+  still owed is in the restart file; forgetting it changes the mass by what
+  two steps freeze.
+- **A front that rests on a face needs its friction there too.** The friction
+  of the melt was corrected beside a cell that holds the front only. Where
+  the front came to rest between two cells, the melt felt the solid at the
+  far cell centre again, slipped past the ice and brought 5 to 11 % more heat
+  in the cold pipe; the thinner ice was in balance with it, so the front
+  stayed on whole cells, 3.4 % outside the exact radius. A front that stands
+  on cell faces in a steady run is a sign of two rules that do not meet.
+- **Two front cells that end and wake each other store heat without end.**
+  Beside a jump of the wall temperature (the start of a cold pipe) one cell
+  ended its freezing, its neighbour its melting, and each took the other up
+  again in the same call. Nothing bounded their liquid fractions then: they
+  went to −197 and +142 while the heat balance closed. A cell that ends once
+  in a call goes on by the enthalpy method, which bounds it. Look at the
+  extremes of every field, not at the balance alone.
+- **The SIMPLEC corrector overshoots beside held solid.** It takes the
+  velocity correction of the neighbours for that of the cell, D = V/(a_P −
+  Σ|a_N|), but a neighbour that the drag holds does not move. In a flow
+  that recirculates beside its solid the error grows from step to step (the
+  octadecane case blew up after 70 steps, water in a mould in the first).
+  Where something melts, `corrector = "auto"` is therefore Issa's form with
+  outer iterations too. The parallel flow of a narrow gap has no such
+  correction and may take `simplec`.
+- **Keep the pressure inside held solid away from the melt.** The pressure of
+  a cell that stands still is whatever closes the fluxes of its faces. The
+  plain Rhie–Chow flux takes the mean pressure gradient of two cells times
+  their mean D, so a face between solid and melt moved the melt by the
+  gradient inside the solid: around ice with a stair-shaped edge the kinetic
+  energy grew 2.5 times per step and water ran at 80 mm/s where 1 mm/s was
+  right. The D-weighted flux (each cell's gradient times its own D) cured
+  it. Time step, scheme, corrector and tolerances changed nothing. The heat
+  balance closed all the time: compare the speeds with √(g Δρ/ρ L), and look
+  at the pressure work in `balance.csv`.
+- **Cold solid must not lend its buoyancy to the melt.** The body force of a
+  cell enters the face values of its neighbours, and ice at −8 °C has by the
+  density curve of the water twelve times the force of the water beside it.
+  The force is that of the melt, at the melting point at least.
+- **One pass per step has a Courant limit.** The higher-order part of the
+  convection is explicit in a single pass. The octadecane case broke down at
+  1420 s with a step of 1 s (Courant number near 5), after 1300 s without a
+  sign; the numerical dissipation in `balance.csv` turned negative some 80
+  steps before. With 0.5 s it holds.
+- **Where nothing flows, do not solve for the pressure.** Before the first
+  cell has melted the drag damps the speeds to 1e-30 m/s and below, and the
+  CG breaks down on a system of nothing but round-off. Net fluxes that small
+  now count as rest.
+- **Limit the drag of the solid.** A drag that is more than about 10⁶ times
+  the other coefficients makes the coarse levels of the pressure multigrid
+  lose their positive definiteness, and the pressure solve stops with
+  garbage or a breakdown. Limited to 10⁴ ρ/Δt the solid still stands still
+  (10⁻⁴ of the velocity) and the solver holds.
+- **Repeat the energy solve to a tight tolerance.** With a loose linear
+  tolerance per pass the imbalance adds up (1.5e-7 of the heat flow against
+  4e-9 with 1e-5 per pass).
+
 <a id="cavitation-runs"></a>
 ## Cavitation runs: the sheet onset and the cavity pressure
 
@@ -2405,6 +2662,47 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   the CSV files.** The times of the earlier fields are then only in
   `series.json`; scripts that map steps to times read it first
   (`examples/studies/hord_ogive/compare.py`).
+- **An injector nozzle at the full pressure drop from rest starts with a
+  vortex that spoils the run.** The jet's front rolls up in the chamber,
+  its core falls below the vapour pressure and a vapour cavity forms there.
+  In the Winklhofer throttle it held the pressure at the hole's exit at 20
+  instead of 30 bar; Spray A diverged in it. Start with a chamber pressure
+  at which nothing cavitates, let the first vortex leave, then lower the
+  outlet pressure with a table of time (`[tables.…]`) and shorten the step
+  with a `[[schedule]]` (`two_fluid_cavitation_winklhofer.toml`).
+- **Look at the worst cells of `divergence.md` before blaming the vapour.**
+  The throttle at 60 and 70 bar failed at the same time, just when the sheet
+  was expected. The cells named were in the sac on the axis, slanted by up to
+  79°. A mesh whose lines meet the wall and the axis at right angles (largest
+  slant 13°) runs through.
+- **In a sheet at injector pressures the vapour runs away from the liquid.**
+  Vapour of 0.03 kg/m³ in a pressure gradient of 10⁹ Pa/m reaches thousands
+  of m/s when only drops of 5 µm hold it back. The throttle at 80 bar broke
+  on it at 133 µs, half the time step and a momentum relaxation of 0.85
+  moved that by 1 µs. Drops of 1 µm (`two_fluid.blending.liquid_diameter`)
+  keep the two together, as the homogeneous mixture models of nozzle flows
+  assume: the flow is the same within 0.2 %, the run passes, and a step takes
+  2 to 5 outer iterations instead of 10.
+- **At 1500 bar the shed vapour collapses in the chamber and ends the run.**
+  Spray C broke at 18.2 to 18.6 µs with every setting tried: half the time
+  step, momentum relaxation 0.5 to 0.7 with 30 outer iterations, pressure
+  relaxation 0.5, 1000 pressure iterations, a full multigrid setup for every
+  stalled solve, limiters, drops of 0.1 µm, first-order velocity. The last
+  fields show why: where the cloud that left the hole collapses in the
+  liquid-filled chamber, neighbouring cells stand at +4200 and −1200 bar, the
+  water hammer of a liquid that cannot be compressed. The hole does not
+  notice. Take the means before the cloud collapses; a longer window needs a
+  compressible liquid or a chamber of gas.
+- **Do not judge a cure by its residual.** `two_fluid.virtual_mass = 0.5`
+  with drops of 0.1 µm lowered the continuity residual of Spray C a
+  hundredfold and halved the outer iterations, and looked like the cure. The
+  run still broke in the collapse, and started before the pressure falls it
+  broke at 14.4 µs in the inlet radius, from a residual of 2·10⁻⁴ within one
+  step. A cure counts when the whole run from its start gets through.
+- **A growing sheet pushes liquid out of the hole.** The mass flow at the
+  exit is then larger than what the hole takes in (by 2.6 g/s of 12.8 in
+  Spray C, by 0.5 of 8.5 in the throttle). Average after the sheet has
+  reached the exit, or check the vapour volume in `cavitation.csv`.
 
 
 <a id="host-round-trips"></a>
@@ -2481,6 +2779,17 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   whose input differs in one bit: if these differ as much, the GPU is not
   the cause, but the sensitivity may still be a fault. The two-fluid model
   had the same fault, and its cases had been called chaotic for days.
+- **A dam break on a coarse mesh gains more kinetic energy than gravity
+  gives.** With 17 cells over the height of the water the surplus is 6 to
+  11 % in the first 0.15 s and then stays, with every time scheme, with and
+  without a subgrid model. Judge a balance of energy against a finer mesh,
+  not against 100 %.
+- **Compare a measured pressure peak with the same mean in time.** The peak
+  of the impact on a box lasts some milliseconds. As raw values the run was
+  14 % low, as means over 0.02 s 3 % low.
+- **Averaging two-fluid fields over a file with several blocks:** the points
+  of each block count from 0. Without the offsets of the blocks the cells get
+  wrong corners and no error is raised.
 
 <a id="gpu-serial-threads"></a>
 ## A GPU entry with one thread for a block of particles
@@ -2513,3 +2822,36 @@ change of the sources.
   stable`; the other branches then take `main` and run again.
 - `then_some` evaluates its value in both cases: check that each one the
   lint asks for cannot panic (floating point only here).
+
+<a id="measured-heat-sinks"></a>
+## Heat sinks against measurements (metal and air on one mesh)
+
+Lessons of the printed heat sinks of gallery 511.
+
+- **The energy solve of metal and air needs the multigrid preconditioner.**
+  Printed aluminium conducts 5 000 times better than air. With the default
+  Jacobi preconditioner the energy solve hit its limit of 300 iterations in
+  every outer iteration, and took most of the run time. `[solver.energy]
+  preconditioner = "reduction"` needs about 20 iterations and gives the
+  same result.
+- **A steady run of an array of blunt fins may never settle, and that need
+  not hurt.** On the whole strip of the pin array the wake behind the last
+  pin swings from side to side on the medium mesh at every speed. The
+  residuals stay near 10⁻³, the run ends as not converged, the pressure
+  drop swings by 1.4 % and the thermal resistance by 0.04 %. The coarse
+  mesh hides the swing and converges. Look at the monitors before you
+  trust or reject such a run; where the fin row is its own mirror image,
+  half a row between two symmetry planes holds the steady flow and gives
+  the same thermal resistance to 0.1 %.
+- **A monitor reads boundaries of the flow mesh only.** The boundaries of
+  a solid region and the faces between two regions (`interface-<region>`)
+  are unknown to `[[monitor]]` (MON003). Their mean temperature and heat
+  flow are in `flow.json` (`solves[0].scalars[0].boundaries`) at the end of
+  the run.
+- **A published air speed may be a point reading.** The source converts a
+  pitot reading in the middle of the duct with an assumed profile. Set the
+  run against the measured pressure drop, which needs no such assumption,
+  and report the speeds as a result.
+- **Read first what the reference part is.** The planning text called the
+  reference of the source a sink with straight fins; its drawings show an
+  array of rectangular pins. The dimensions decide, not the summary.

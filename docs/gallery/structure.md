@@ -9,6 +9,7 @@ Part of the [Example gallery](../gallery.md): the linear structural solver of th
 | 299 | [A reed struck by a pressure pulse, and a hot reed](#reed-dynamics) | MS5 | `[transient]`, `[damping]`, `[histories]`, `[[temperatures]]` |
 | 300 | [A curved reed stop as a solid, read from Gmsh](#reed-stop) | MS5 | `[[solids]]` |
 | 302 | [A reed valve between its seat and its stop](#reed-valve-contact) | MS5 | `[[contacts]]`, `[contact]` |
+| 515 | [A cast stress lattice: residual stress of a part that freezes](#residual-stress) | R1 | `[solidification]`, `yield_stress`, `solidus` |
 | 308 | [A heat sink warmed by its chip: the flow case's temperatures as the load](#heat-sink-hot) | MS6 | `[[temperature_fields]]` |
 
 ---
@@ -405,3 +406,83 @@ The picture is made with `python3 -m tools.plot.structure_heat_sink`
 result file, scaled by a history), the temperature-dependent moduli,
 `.vtu` results (VTKHDF only), and mapping the other way (the structure's
 motion back to the flow, the FSI part of MS6).
+
+
+---
+
+<a id="residual-stress"></a>
+## 515. A cast stress lattice: residual stress of a part that freezes
+
+<img src="../figures/gallery/residual_stress_lattice.png" alt="An eighth of a cast lattice, a thick bar at the left and a thin one at the right joined by a yoke: above the temperature after 200, 1000 and 3600 seconds and in the cold part, where the thin bar is cooler at first; below the stress along the bars, which grows to tension in the thick bar and compression in the thin one, strongest at the inner side of the thin bar" width="1200" height="960">
+
+**A cold casting pulls at itself.** A stress lattice is the foundry's test
+casting for that: three parallel bars, the middle one 30 mm and the outer
+ones 10 mm wide, joined by a yoke at both ends. The thin bars freeze and
+cool first. While the thick one is still soft, it follows; when it shrinks
+in its turn, the cold thin bars hold it. In the end the thick bar is in
+tension and the thin bars in compression although no force acts on the
+part. Both stay
+nearly free of stress until the thick bar is solid after ten minutes.
+After an hour in the sand the mean stress along the thick bar is 5.4 MPa
+and along the thin one −8.6 MPa, and in the cold part 7.3 and −11.5 MPa.
+The largest von Mises stress, 50 MPa, sits in the inner corner of the
+yoke, where the metal has yielded by 0.1 %. The mesh has three to four
+cells across a bar, so these are numbers of an example, not of a
+converged study; the exact check is the slab below.
+
+<img src="../figures/gallery/residual_stress_history.png" alt="The mean stress in the thick and in the thin bar over the time in the mould and during the last cooling to 20 degrees: both are free of stress until the thick bar is solid after ten minutes; then the thick bar pulls ever more and the thin one is pressed ever more" width="990" height="528">
+
+**Two runs.** `stress_lattice_cooling.toml` computes the temperatures: an
+aluminium alloy at 700 °C in a sand mould, with its latent heat between
+solidus and liquidus ([gallery 508](melting.md#latent-heat)) and metal and
+sand in one energy matrix, a field file every 20 s.
+`examples/cases/structure/stress_lattice.toml` marches through these files:
+
+```toml
+[materials.alloy]
+young_curve = [[293.0, 70e9], [573.0, 60e9], [823.0, 20e9]]
+yield_stress = [[293.0, 120e6], [473.0, 90e6], [623.0, 30e6], [823.0, 2e6]]
+hardening = 1e9
+solidus = 823.15
+
+[solidification]
+series = "../../../output/stress_lattice_cooling/series.json"
+zones = ["fluid"]           # the metal, not the sand
+initial = 973.15
+cool_to = 293.15
+```
+
+**How.** A point of the metal carries no stress while it is liquid. When it
+falls through the solidus, its shape of that moment is its shape without
+stress; from there on it shrinks by α ΔT, is elastic with E(T) and yields
+after von Mises with a yield stress σ_y(T) + H ε_p. Each step is solved by
+Newton's method with the exact tangent of the return to the yield surface
+(Simo & Taylor 1985); the linear systems are factorised, or solved by
+conjugate gradients with an incomplete factorisation where the part is
+large and compact.
+
+**The exact check** is the slab of Weiner & Boley (J. Mech. Phys. Solids 11
+(1963) 145): a melt freezes from its cold surface, the solid may shrink in
+its plane but not bend, and its yield stress falls to zero at the melting
+point. The skin yields in compression, the layer at the front in tension,
+between them it is elastic. The error of the stress over the yield stress
+of the cold surface:
+
+| Elements across | Steps | L2 error |
+|---|---|---|
+| 10 | 20 | 1.3 % |
+| 20 | 40 | 0.5 % |
+| 40 | 80 | 0.13 % |
+
+**What it leaves out.** Creep and relaxation: near the solidus a real alloy
+gives way slowly, so the stress of the first minutes is an upper limit. The
+gap that opens between metal and sand and its lower heat transfer. Small
+strains, no failure. The material values are rounded and not those of a
+grade; there is no comparison with a measurement yet.
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/stress_lattice_cooling.toml --out output/stress_lattice_cooling
+target/release/foehn call structure.run --input examples/cases/tools/structure_stress_lattice.json
+python3 -m tools.plot.residual_stress docs/figures/gallery output/stress_lattice
+```

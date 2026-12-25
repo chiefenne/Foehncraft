@@ -23,6 +23,8 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 482 | [Put a body into a two-fluid case without a body-fitted mesh](#vof-immersed-bodies) |
 | 483 | [Carry a dye or another scalar with two fluids](#vof-scalars) |
 | 484 | [Stir two fluids: rotating zones and sliding meshes](#vof-rotating-zones) |
+| 502 | [From the hole of an injector to its spray](#injector-nozzle-handover) |
+| 526 | [Keep the layers of two phases still (face-based pressure force)](#two-fluid-face-force) |
 
 ---
 
@@ -847,3 +849,120 @@ python3 -m tools.plot.vof_oil_water output/pictures output/oil_water
 ```
 
 It works on ranks with the same bits, and with a turbulence model and passive scalars.
+
+---
+
+<a id="injector-nozzle-handover"></a>
+## 502. From the hole of an injector to its spray
+
+A run through the hole of an injector gives what a spray needs at the exit: how much liquid leaves, how fast, over which part of the hole, and how turbulent it is. The run writes these numbers into `nozzle.json`, and the injector of a spray case reads the file (step 36, stage CV4; one way, D475).
+
+**1. Mesh the hole.** `examples/meshes/injector_nozzle.py` writes the sac, the rounded inlet edge, the hole and a chamber as an SU2 file; the faces at the exit lie in one plane:
+
+```sh
+python3 examples/meshes/injector_nozzle.py hole.su2 --diameter-in 186e-6 --diameter-out 205e-6 --length 1e-3 --radius 40e-6
+```
+
+The three presets (`--preset winklhofer`, `spray-c`, `spray-a`) are the meshes of the cases. `--profile FILE.csv` takes a measured wall (x and radius in mm), such as the wire frame file of Spray C on the ECN page; `--from -1.70` starts it behind the needle seat. A round hole is one wedge (`[mesh] wedge = 2.0`), a plane channel a slab (`thickness`).
+
+**2. Set up the run.** Give the total pressure upstream and the static pressure of the chamber, both absolute, start at rest at the chamber pressure, and use cavitation with the fuel's vapour pressure from the liquid library (recipe [407n](#two-fluid-cavitation-cryogen)). Choose the time step from the Bernoulli speed U_B = √(2Δp/ρ): 20 ns at 100 bar, 3 ns at 1500 bar on these meshes. The liquid needs about 2 L/U_B to speed up.
+
+Do not put the full pressure drop on at the first step. The start sends a vortex through the chamber, and at the full drop its core is one large vapour cavity: it holds the pressure at the exit down (by 10 bar in the throttle), and runs broke there. Keep the chamber short (four hole diameters, the default of the script) so that the vortex leaves soon, settle the flow at a chamber pressure at which nothing cavitates, then let the chamber pressure fall with a table over time and shorten the step for the vapour:
+
+```toml
+[tables.opening]                  # 3 s² − 2 s³ with s = (t − 11 µs)/(3 µs)
+x = [0.0e-6, 11.0e-6, 11.375e-6, 11.75e-6, 12.125e-6, 12.5e-6, 12.875e-6, 13.25e-6, 13.625e-6, 14.0e-6]
+y = [0.0, 0.000000, 0.042969, 0.156250, 0.316406, 0.500000, 0.683594, 0.843750, 0.957031, 1.000000]
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = "1.0e8 - 9.4e7 * opening(t)"   # from 1000 to 60 bar
+[[schedule]]
+at_time = 11e-6
+set = { time.time_step = 3.0e-9 }
+```
+
+Two more settings keep a run with a long sheet alive and make it cheaper: `liquid_diameter = 1.0e-6` in `[two_fluid.blending]` (the thin vapour then moves with the liquid instead of racing through the sheet) and `solver.momentum.relaxation = 0.85`, switched on in the same `[[schedule]]`. At the full pressure of a diesel injector (1500 bar) end the run before the shed vapour collapses in the chamber: the liquid cannot be compressed, so the pressure there runs away ([pitfalls](../pitfalls.md#cavitation-runs)).
+
+Start the averaging after the vortex has left and the vapour sheet has stopped growing. Look at a pressure field first: around the jet at the exit the pressure must be that of the outlet. A sheet that still grows pushes liquid out in front of it, so the exit shows more flow than the hole takes in: the vapour volume in `cavitation.csv` over time tells you (density times its growth per second is the surplus; times 180 on a wedge of 2°, times 2 on half a channel).
+
+**3. Name the exit.**
+
+```toml
+[[output.nozzle]]
+name = "hole"
+exit = { point = [1.0e-3, 0.0, 0.0], normal = [1.0, 0.0, 0.0] }   # or the name of a boundary
+inlet = "inlet"                   # its total pressure is p1
+outlet = "outlet"                 # its static pressure is p2
+from = 6.0e-6                     # the averaging starts here (default: half of the run)
+```
+
+A wedge gives the values of the whole hole by itself; for the half of a symmetric channel add `flow_share = 0.5`. `nozzle.csv` has the mass flow, the momentum flux, the two pressures, C_d, C_a and the vapour fraction over time; look at it before you trust the means. The means are taken of the mass flow ṁ, the momentum flux M and the pressures, and the coefficients follow from them:
+
+| Value | Meaning |
+|---|---|
+| `discharge_coefficient` | C_d = ṁ/(A ρ U_B) |
+| `velocity_coefficient` | C_v = U/U_B with the exit velocity U = M/ṁ |
+| `area_contraction` | C_a = ṁ²/(ρ M A), so C_d = C_a C_v |
+| `vapour_fraction` | area mean at the exit |
+| `k`, `epsilon` | turbulence of the liquid that leaves |
+| `cavitation_number` | K = (p₁ − p_v)/(p₁ − p₂) |
+| `averaged`, `samples`, `mass_flow_deviation` | the time and the scatter of the means |
+
+**4. Give the file to the injector.**
+
+```toml
+[[injector]]
+name = "hole"
+position = [0.0005, 1e-5, 1e-5]
+direction = [1.0, 0.0, 0.0]
+half_angle = 8.0
+flow_share = 0.25                 # a quarter of the chamber
+nozzle_file = "spray_c_nozzle.json"
+rate_shape = [[0.0, 0.0], [5e-5, 1.0], [1.45e-3, 1.0], [1.5e-3, 0.0]]   # 1 = the full flow of the file
+parcels_per_second = 1e6
+```
+
+The file fills the keys you leave out: `hole_diameter`, `area_contraction`, the mass flow (constant, or `rate_shape` times it), and for `kh-act` the turbulence at the exit (`nozzle_k`, `nozzle_epsilon`; with a `hole_length` the estimate of Huh and Gosman stays and takes the C_d of the file). A key you give wins. The parcels leave with ṁ/(ρ C_a A) = M/ṁ, the exit velocity of the nozzle run, so the spray starts with its mass and its momentum. With several holes in the file, `nozzle_name` picks one; the holes of a device take the record with their own name. `case.resolved.toml` shows the values the injector took.
+
+**5. Compare.** `examples/studies/injector_nozzles/compare.py` sets the runs beside the measurements, `python3 -m tools.plot.nozzle` draws the fields, the throttle curve and the two sprays.
+
+**6. What it leaves out.** The link goes one way: the spray does not act back on the nozzle, and the file holds means, so swings of the vapour sheet do not reach the spray. The liquid has one density, that at the exit. A wedge spreads the vapour evenly around the hole, and a slab has no side walls. How the runs compare with the measurements is in [gallery 502](../gallery/multiphase.md#injector-nozzle-handover).
+
+**7. Check it on your machine.** `python3 tools/check/injector_nozzle.py` builds, runs the tests, writes the meshes again, runs the throttle at 70 bar and the spray with the file, and draws the pictures, one line per step (`--quick`: without the nozzle runs; `--long`: every pressure drop, Spray C and Spray A).
+
+<a id="two-fluid-face-force"></a>
+## 526. Keep the layers of two phases still (face-based pressure force)
+
+Use this when a two-fluid run holds a sharp, flat interface: oil settling on water, a steam dome over a pool, a tank that sloshes. With the default force false currents of centimetres per second stay along such an interface, and with air on water they destroy it.
+
+**1. Switch it on.** It needs the bounded transport, and the blending so that each layer is its own continuous phase.
+
+```toml
+[two_fluid]
+transport = "bounded"
+pressure_force = "face"          # default "cell"
+
+[two_fluid.blending]
+liquid_diameter = 1.0e-3         # m: drops of the liquid in the other layer
+```
+
+**2. Start from layers.** `initial` takes a number or an expression of x, y and z, here air above 50 mm:
+
+```toml
+[[two_fluid.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 1.0e-3
+initial = "if(y > 0.05, 1, 0)"
+```
+
+Every cell must get a value from 0 to 1 and all phases together at most 1 (TWF001 names the first cell that does not). Phases that start from an expression start with the liquid's velocity, not with the rise speed of their bubbles.
+
+**3. Choose the drop and bubble sizes with the surface in mind.** They set the drag in the cells of the interface. Small ones (0.1 mm) lock the two phases together there, and a wave swings as on a real surface; with 1 mm the phases slip past each other and the wave dies down much faster.
+
+**4. Mind the time step.** Drops in air fall fast, 1 mm drops at about 4 to 5 m/s. Keep their Courant number below about 1.
+
+**5. Read the results.** The speed of the mixture, α u_gas + (1 − α) u, is the one to look at: the fields of a phase show a velocity also where the phase is absent, that of its last drop.
+
+**6. Check it on your machine.** `python3 tools/check/two_fluid_face_force.py` builds, runs the tests, the settling box with both forces and the sloshing box, draws the pictures and prints one line per step. The results are in [gallery 526](../gallery/multiphase.md#two-fluid-face-force).

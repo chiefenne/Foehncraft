@@ -384,7 +384,7 @@ no open geometry files were found for any of them.
 | Source | Part | Reported |
 |---|---|---|
 | Ozguc et al. 2025 | printed liquid cold plate with a pin-fin field (family 7), eight heat sources | prediction against measurement: 5.5 % in pressure drop, 9.7 % in thermal resistance (mean absolute) |
-| Park et al. 2025 | printed air-cooled sink of 20 × 20 mm for a thermoelectric generator; a 2D layout extruded to 7 mm | thermal resistance 33.5 % below a sink with six straight fins at a pressure drop of 12 Pa; charts from 6 to 30 Pa |
+| Park et al. 2025 | printed air-cooled sink of 20 × 20 mm for a thermoelectric generator; a 2D layout extruded to 7 mm | thermal resistance 33.5 % below an array of rectangular pins (eight rows of six) at a pressure drop of 12 Pa; charts from 6 to 30 Pa |
 | Shi et al. 2025 | eight machined liquid-cooled sinks, two of them topology optimised | temperatures and pressure drop, in charts |
 | Li et al. 2019 | liquid-cooled sink, several objectives | experiment and simulation |
 | Lazarov et al. 2018 | natural-convection coolers | a table only |
@@ -397,12 +397,28 @@ measured values in tables: the cold plate of Ozguc et al. has the best
 experiment, with stated uncertainties, but its pin-diameter field is a
 colour map. The maintainer chose the air-cooled sink of Park et al., whose
 preprint is under CC BY 4.0: its 2D layout is traced from the figure and
-extruded, and the straight-fin reference is built from its dimensions. The
+extruded, and the reference is built from its dimensions (an array of
+rectangular pins, not straight fins as first recorded here). The
 target is the **measured gain** in thermal resistance against the reference,
 33.5 % at 12 Pa, and its trend from 6 to 30 Pa; a gain between two parts in
 the same rig cancels most unknowns of the test. Limits, recorded with the
 case: the layout is as exact as the figure, the measured values are read
 from charts, and the paper states no uncertainty.
+
+*Implemented 2026-12-24 (stage V1,
+[gallery 511](../gallery/energy.md#printed-heat-sink)):* both sinks run as
+conjugate cases over 6 to 30 Pa. On the medium meshes the computed thermal
+resistance is 3 to 4 % (pin array) and 1 to 3 % (optimised sink) above the
+measured one, and the gain at 12 Pa is 34.6 % against 33.4 % read from the
+chart. The fine meshes add 1.4 and 2.2 %, properties that follow the
+temperature 3 to 5 %, fins thicker by the tolerance of the tracing 4 %;
+on the fine meshes the gain at 12 Pa is 34.1 %. The claim that the
+measurement supports is an agreement within about 10 % in the thermal
+resistance and within 2 to 3 points in the gain. For the
+searches this means: a laminar, steady conjugate run ranks two layouts
+whose measured thermal resistances differ by a third correctly and gets
+the size of the difference right; differences of a few per cent between
+two designs are below what this comparison can confirm.
 
 ### 13.4 Decisions of the maintainer (2026-12-24)
 
@@ -420,7 +436,7 @@ from charts, and the paper states no uncertainty.
 | 10 | Radiation in the finned-tube case | the baselines run with and without surface radiation; the searches are convective at first; radiation then joins the exact-wall re-check and the ranking, with the emissivity of the fins as a parameter | D529 |
 | 11 | 3D target | cluster scale, 10⁸ cells and more, so the penalised energy and the adjoint are designed for several ranks with GPUs from the start (the maintainer went beyond the proposal of one GPU) | D530 |
 | 12 | Thermal stress, phase change, forecasting | a thermal stress run of every final design with the structure solver; melting and neural forecasting stay outside this plan; no stress limit inside the search | D531 |
-| 13 | Validation beyond section 7 | one measured optimised part rebuilt (13.3); after the check of the papers: the air-cooled sink of Park et al. 2025, traced from its figure, with the measured gain against its straight-fin reference as the target | D532 |
+| 13 | Validation beyond section 7 | one measured optimised part rebuilt (13.3); after the check of the papers: the air-cooled sink of Park et al. 2025, traced from its figure, with the measured gain against its reference, an array of pins, as the target | D532 |
 | 14 | Order and first go | the order of [section 15](#15-stage-order-from-2026-12-24); go for this update, the baselines F0 and the rebuild V1; every later stage needs its own go | D533 |
 
 What the decisions add to the general core of section 4:
@@ -508,8 +524,8 @@ above that of a real plate would answer.
 
 ### 14.3 First estimates
 
-From textbook correlations for air at about 300 K; stage F0 replaces them by
-runs.
+From textbook correlations for air at about 300 K. The runs of stage F0 are
+in [14.5](#145-what-the-baselines-gave-stage-f0).
 
 | Quantity | Estimate | Consequence |
 |---|---|---|
@@ -525,7 +541,7 @@ runs.
 
 | Stage | Content | Needs |
 |---|---|---|
-| F0 | baselines without optimisation: bare tubes, straight fins and a generic branched-fin family in the periodic gap and in a finite row; laminar at low speed and RANS at higher speeds; with and without radiation; heat balance, captured share, plate temperature, pressure drop | nothing new in the solver: cases, gallery, recipe |
+| F0 | baselines without optimisation: bare tubes, straight fins and a generic branched-fin family in the periodic gap and in a finite row; laminar at low speed and RANS at higher speeds; with and without radiation; heat balance, captured share, plate temperature, pressure drop. **Built** (#509, [14.5](#145-what-the-baselines-gave-stage-f0)) | nothing new was planned; the mass-flow drive of a blocked unit had to be corrected |
 | F1 | laminar search of the extruded cross-section (freeform) with the robust length scale and the aluminium mass per metre; several speeds in one search | T1d, T2, T3 |
 | F2 | primitives: straight fins and branched-fin families (B2) fitted to F1 and optimised, with the price of manufacturability; radiation in the re-check and the ranking | T4b, T4c |
 | F3 | buoyancy as the drive of the cross flow (mixed convection), with the direction of gravity as a case input | two-way coupled adjoint |
@@ -537,6 +553,28 @@ optimisation of fins with a streamwise periodic solver (Anand 2025), and
 level-set topology optimisation of heat-transfer surfaces in a finite-volume
 code (Chen, Kumar, Kametani & Hasegawa 2023).
 
+### 14.5 What the baselines gave (stage F0)
+
+*Implemented 2026-12-24 (#509).* Mesh script, four cases, study and check:
+[gallery 509](../gallery/energy.md#finned-tube-gap). Consequences for the
+stages that follow:
+
+- **The bar for a search.** At 1 m/s 11 straight fins capture 61 % of the
+  heat at 11.9 Pa per unit, 7 branched fins with the same aluminium
+  (1.13 kg/m) 60 % at 9.3 Pa, the bare tube 36 % at 0.26 Pa. The conductance
+  from plate to coolant is 4, 15 and 26 W/(m² K) with fins at 0.1, 1 and
+  2 m/s. A search needs the pressure drop as a constraint or a second
+  objective: against it the three designs lie close to one curve.
+- **Radiation** adds 19 points with a dark coating at 0.1 m/s and 6 at
+  1 m/s, and keeps the order of the two finned designs, which supports D529.
+- **Ranking with RANS (T7a, F4)** can use steady runs for finned tubes (off
+  by 1 to 3 % of the share), not for the bare tube, whose wake sheds.
+- **The periodic unit is the state deep in a row.** With an inlet of
+  ambient air at the temperature of the coolant, unit 4 captures 17 % and
+  unit 12 44 % where the periodic unit captures 60 %; the air warms up over
+  about 13 units. The re-check in a row (D521) therefore compares with a row
+  of the baseline, not with the periodic unit.
+
 ## 15. Stage order from 2026-12-24
 
 Decided (D533). It replaces the order of the open stages in
@@ -546,7 +584,7 @@ The go of 2026-12-24 covers the first two rows. Sizes: not sized yet.
 | Order | Stages | Content | New solver code |
 |---|---|---|---|
 | 1 | T0b | this update | none |
-| 2 | F0, V1 | baselines of the finned tube in a heated gap (14.4); rebuild of one measured optimised part (13.3) | none: cases, gallery, recipes |
+| 2 | F0, V1 | baselines of the finned tube in a heated gap (14.4; built, #509); rebuild of one measured optimised part (13.3) | none: cases, gallery, recipes |
 | 3 | T1d | robust length scale (D526) and manufacturing rules (D527) on the flow-only search that exists, shown on the bend cases | filters and constraints |
 | 4 | T2, T3 | penalised energy in the design region; adjoint A1 and A4-lite; the functionals, drives, constraint sweeps and operating points of D528; device kernels and ranks from the start (D530) | the largest stage |
 | 5 | T4, T4b, T4c | chip heat sink in 2D and pseudo-3D: Pareto front, exact-wall re-check, straight-fin baseline, thermal stress run (D531); primitives; bionic seeds and families (B1, B2) | preset, tools, primitives |

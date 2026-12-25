@@ -8,6 +8,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 497 | [Put fine particles where they are needed](#sph-refine) |
 | 499a | [Get the churning torque of a gear](#sph-gear) |
 | 499b | [Put particles into a finite-volume flow](#sph-in-a-flow) |
+| 521 | [Get the friction of a turning wall](#sph-disc) |
 
 ---
 
@@ -271,3 +272,60 @@ python3 tools/check/sph_gear.py --sizes 2,1    # the two coarse sizes only
    three the teeth run empty.
 6. Without a GPU, `--backend cpu --sizes 2 --trial 0.01` shows in some
    minutes that the case runs; it does not judge the torque.
+<a id="sph-disc"></a>
+## 521. Get the friction of a turning wall
+
+A disc, the end of a gear or a drum turns fast in a liquid, and its boundary
+layer is thinner than any particle you can afford. The wall function gives
+the stress of that layer:
+
+```toml
+[sph]
+dimension = 3
+spacing = 0.00625
+walls = "wall-function"   # the stress of the layer on a turning wall
+turbulence = "sigma"
+shifting = false          # in a full container: shifting brakes a turning liquid
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+pressure = 1.0e5          # a full container: above the suction at the axis
+
+[[wall]]
+name = "rotor"
+shape = "cylinder"
+solid = "inside"
+center = [0.0, 0.0, -0.025]
+axis = [0.0, 0.0, 1.0]
+radius = 0.125
+length = 0.05
+omega = [0.0, 0.0, 100.0]
+```
+
+1. Nothing else is to set: the law reads the rate of the wall from its
+   `omega` and the rate of the liquid from the velocities of the particles.
+   On walls and under liquids that do not turn it is the law of the flat
+   plate.
+2. Three or four particles across a gap are enough for the torque. They do
+   not show the thin flow along the walls (out on the disc, back on the
+   lid).
+3. Let a disc reach under the wall around it, as `radius = 0.125` does under
+   the shroud of 0.1 m: then the liquid at the rim has all of the face of
+   the disc below it.
+4. The torque is `rotor_tz` in `sph.csv`, the mean since the row before.
+   For the moment coefficient of the two sides of a disc divide the torque
+   of one side by ρ ω² a⁵/4.
+5. A closed housing comes into balance slowly, in about 40 turns from rest.
+   Start the liquid with the swirl you expect (`omega` of the `[[fill]]`,
+   0.4 of the disc's rate for a turbulent layer) and check that the torque
+   of the housing equals that of the disc.
+6. On a disc in a liquid at rest with a local Reynolds number ω r²/ν between
+   3.5 · 10⁴ and 2.6 · 10⁵ the law is turbulent where the real layer is
+   still laminar: up to 1.6 times the stress
+   ([gallery 521](../gallery/particles.md#sph-disc)).
+
+```sh
+target/release/foehn call sph.run --input examples/cases/tools/sph_disc_in_housing.json
+python3 tools/check/sph_disc.py
+```

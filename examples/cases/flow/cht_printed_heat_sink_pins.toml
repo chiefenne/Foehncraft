@@ -1,0 +1,148 @@
+# A printed heat sink in a flat air duct, measured: the array of rectangular
+# pins that Park et al. (2025) tested next to their topology-optimised sink
+# (the reference of gallery and recipe 511; the optimised sink is
+# cht_printed_heat_sink_optimised.toml).
+#
+#   pip install gmsh
+#   python3 examples/meshes/printed_heat_sink.py pins
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cht_printed_heat_sink_pins.toml
+#
+# The sink is 20 x 20 mm of printed AlSi10Mg: a base 2 mm thick with eight
+# rows of six pins 7 mm tall, each 2.3 mm long and 1 mm wide, 1.24 mm apart
+# along the air and 1.5 mm between the rows. It sits in a duct 7 mm high and
+# 20 mm wide, so the pins reach the lid, and air at 20 °C is drawn through.
+# A row of pins is its own mirror image, so the mesh holds half a row,
+# 1.25 mm wide, between the symmetry plane through the middle of the pins
+# and the one half way to the next row, with 10 mm of duct before and behind
+# the sink.
+#
+# - The duct before the test section is 500 mm long, so the air arrives with
+#   a developed profile between floor and lid: a parabola over z, whose
+#   `max_velocity` is 1.5 times the mean speed. 1.8 m/s is the mean speed
+#   measured at a pressure drop of 12 Pa.
+# - The heat enters through the underside of the base: 20 kW/m² are 8 W for
+#   the sink, the order of the measured heat flow. Properties are constant,
+#   so the thermal resistance does not depend on this value.
+# - Reynolds number of the duct (hydraulic diameter 10.4 mm): 1 250 at
+#   1.8 m/s, 2 150 at the highest measured speed of 3.1 m/s. Laminar, steady.
+# - On the whole strip (`printed_heat_sink.py pins-full`, `--set
+#   mesh.file=...`) the wake behind the last pin swings from side to side
+#   and a steady run does not settle; the half row holds the steady flow.
+#
+# Monitor: `pressure_drop` (Pa, static, inlet minus outlet). The thermal
+# resistance of the whole sink (K/W) is (T_sink - T_air)/Q with Q = 8 W, as
+# the source defines it; T_sink is the mean of the underside of the base,
+# which the result of the run holds (see below the boundaries). The measured
+# values and their limits are in the gallery entry.
+#
+# Source of geometry and measurements: J. Park, H. Yu, K. M. Bang, W. Kim,
+# H. Jin, Additive-manufactured topology-optimized heat sinks for enhancing
+# thermoelectric generator conversion efficiency, engrXiv preprint 4142
+# (2025), CC BY 4.0.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/printed_heat_sink_pins.msh"   # metres; zones and boundaries of the mesh script
+renumber = "rcm"
+
+[fluid]
+material = "air"
+temperature = 293.15
+pressure_values = "gauge"
+
+[materials.alsi10mg-printed]
+kind = "solid"
+description = "AlSi10Mg from laser powder bed fusion at room temperature: conductivity 130 W/(m K) as in Park et al. (2025)"
+density = 2670.0
+specific_heat = 900.0
+conductivity = 130.0
+
+[regions.air]
+kind = "fluid"
+zones = ["air"]
+material = "air"
+
+[regions.sink]
+kind = "solid"
+zones = ["fins", "base"]
+material = "alsi10mg-printed"
+
+[energy]
+initial = 293.15
+temperature_dependent = false
+
+[initial]
+potential_flow = true                 # from rest the coarse mesh diverges at the higher speeds
+
+[boundary.inlet]
+type = "velocity-inlet"
+profile = "parabolic"                 # developed between floor and lid
+profile_axes = ["z"]
+max_velocity = 2.7                   # m/s: 1.5 times the mean speed of 1.8 m/s
+[boundary.inlet.energy]
+temperature = 293.15
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.duct]
+type = "wall"                         # floor before and behind the sink, and the lid: adiabatic
+[boundary.duct.energy]
+heat_flux = 0.0
+[boundary.fin_tips]
+type = "wall"                         # the pins end at the lid: adiabatic
+[boundary.fin_tips.energy]
+heat_flux = 0.0
+[boundary.base_ends]
+type = "wall"                         # the base sits in an insulating block
+[boundary.base_ends.energy]
+heat_flux = 0.0
+[boundary.base_bottom]
+type = "wall"
+[boundary.base_bottom.energy]
+heat_flux = 20000.0                   # W/m²: 8 W over 20 x 20 mm
+[boundary.side_low]
+type = "symmetry"
+[boundary.side_high]
+type = "symmetry"
+
+[[monitor]]
+name = "inlet_pressure"
+quantity = "area_average"
+field = "pressure"
+boundaries = ["inlet"]
+
+[[monitor]]
+name = "outlet_pressure"
+quantity = "area_average"
+field = "pressure"
+boundaries = ["outlet"]
+
+[[monitor]]
+name = "pressure_drop"
+expression = "inlet_pressure - outlet_pressure"
+
+# The mean temperature of the heated face is in the result of the run:
+# `flow.json`, solves[0].scalars[0].boundaries, entry `base_bottom`, key `mean`
+# (a `[[monitor]]` reads boundaries of the flow mesh only). The thermal
+# resistance of the whole sink is (mean - 293.15 K) / 8 W.
+
+[monitors]
+every = 10
+
+[solver]
+tolerance = 1e-7
+max_iterations = 2500                 # check the run at 2 000 to 3 000 iterations
+log_every = 100
+
+[solver.momentum]
+relaxation = 0.7
+
+[solver.energy]
+relaxation = 1.0
+preconditioner = "reduction"          # multigrid: the metal conducts 5 000 times better than the air
+tolerance = 1e-6
+
+[output]
+vtkhdf = true
+wall_csv = false

@@ -162,8 +162,9 @@ pub struct TransientSummary {
 }
 
 /// The heat balance of one time step (stage 7d6): the balance of the
-/// energy equation and the heat flow through each interface of a
-/// conjugate case (W, into the fluid, the order of `heat.csv`).
+/// energy equation and the heat flow through each interface and each
+/// heated or cooled wall of a conjugate case (W, into the fluid or the
+/// solid, the order of `heat.csv`).
 #[derive(Debug, Clone, Serialize)]
 struct StepHeat {
     #[serde(flatten)]
@@ -1013,6 +1014,7 @@ fn restart_part(
         two_fluid: crate::twofluid::restart_part(fl)?,
         vof: crate::vof::restart_part(fl)?,
         les_dynamic: crate::les::restart_part(fl)?,
+        les_k: crate::les_interface::restart_part(fl)?,
         multigrid: fl.multigrid_seeds(),
     })
 }
@@ -1987,6 +1989,7 @@ fn run_one<F: FnMut(&str)>(
             fl.restore_vof(r.vof.as_ref(), path)?;
             // the Lagrangian averages of the dynamic subgrid procedure
             crate::les::restore(&mut fl, r.les_dynamic.as_ref());
+            crate::les_interface::restore(&mut fl, r.les_k.as_ref())?;
             // the mass of a closed volume, p₀ and the densities of the
             // levels (engine stage EN1; a file without them continues
             // from the density of its temperature)
@@ -2016,6 +2019,9 @@ fn run_one<F: FnMut(&str)>(
             fl.compressible_restore(r.all_speed.as_ref(), r.amg_setups, path, false)?;
             tr.restore(&mut fl, &old, clock)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), path)?;
+            // the body force of the loaded temperature: the next step reads
+            // it before the energy equation refreshes it
+            fl.refresh_buoyancy()?;
             cycle_state = r.cht.as_ref().and_then(|c| c.cycle.clone());
             frozen_state = r.cht.as_ref().and_then(|c| c.frozen.clone());
             if (cycle_state.is_some() || frozen_state.is_some()) && !same {
@@ -2065,6 +2071,7 @@ fn run_one<F: FnMut(&str)>(
             // (refused: a steady file holds no volume fraction)
             fl.restore_vof(r.vof.as_ref(), path)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), path)?;
+            fl.refresh_buoyancy()?;
             // the all-speed form (stage AS4c): the density of the loaded
             // pressure, and the shock flux that the face memory leaves out
             fl.compressible_restore(r.all_speed.as_ref(), r.amg_setups, path, true)?;
@@ -2259,7 +2266,7 @@ fn run_one<F: FnMut(&str)>(
     )?;
     // the heat balance of every step (stage 7d6): what the boundaries and
     // the sources bring in, what each region stores, what goes through
-    // the interfaces of a conjugate case
+    // the interfaces and the heated or cooled walls of a conjugate case
     let heat_regions: Vec<String> = match fl.cht.as_deref() {
         Some(c) => c.fe.scalars.as_ref().map(|s| s.energy_storage_names()),
         None => fl.scalars.as_ref().map(|s| s.energy_storage_names()),
@@ -2268,7 +2275,19 @@ fn run_one<F: FnMut(&str)>(
     let heat_interfaces: Vec<String> = fl
         .cht
         .as_deref()
-        .map(|c| c.view.interfaces.clone())
+        .map(|c| {
+            let full = &c.view.full_case;
+            let walls = c.view.mesh.boundaries.iter().filter(|p| {
+                full.boundary_energy.contains_key(&p.name)
+                    && matches!(
+                        full.boundary.get(&p.name),
+                        Some(BoundaryCondition::Wall { .. })
+                    )
+            });
+            let mut names = c.view.interfaces.clone();
+            names.extend(walls.map(|p| p.name.clone()));
+            names
+        })
         .unwrap_or_default();
     let mut heat_relative_max: Option<f64> = acc.as_ref().and_then(|a| a.heat_relative_max);
     let accel_csv = case
@@ -2303,6 +2322,38 @@ fn run_one<F: FnMut(&str)>(
         )?)
     } else {
         None
+    };
+    // melting materials (step 41): the solid and the liquid per region
+    let melting_regions: Vec<String> = if last && case.energy.is_some() {
+        crate::cht::energy_fields_any(&mut fl)
+            .map(|(sc, _)| sc.melting_report().into_iter().map(|r| r.region).collect())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let mut melting_csv = if melting_regions.is_empty() {
+        None
+    } else {
+        let mut head = String::from("step,time,energy_solves");
+        for r in &melting_regions {
+            let _ = write!(
+                head,
+                ",{r}_liquid_fraction,{r}_liquid_volume,{r}_solid_volume,{r}_latent_heat"
+            );
+        }
+        Some(History::new(
+            out,
+            "melting.csv",
+            &crate::case::csv_preamble(
+                "melting",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                &head,
+            ),
+            &head,
+            cont,
+        )?)
     };
     // the thermal stores (D275, porous plan PM3): stored heat, utilisation,
     // thermocline, and the heat transfer of the channels
@@ -2489,7 +2540,12 @@ fn run_one<F: FnMut(&str)>(
     // the conservation ledger (D88, D89, D90 part 4), booked every step
     // from the state at the start or the restart
     let nonorth = case.solver.nonorth_correction;
-    let mut bhead = balance::csv_head(true, !case.turning().is_empty(), case.les.is_some());
+    let mut bhead = balance::csv_head(
+        true,
+        !case.turning().is_empty(),
+        case.les.is_some(),
+        case.les.is_some() && !case.vof.is_empty(),
+    );
     // the first-law summary of the domain on every row with a heat balance
     // (with the energy equation)
     let first_law_cols = case.energy.is_some();
@@ -2535,21 +2591,34 @@ fn run_one<F: FnMut(&str)>(
     } else {
         None
     };
-    // two fluids by the volume of fluid (L3): `vof.csv`
-    let mut vof_csv = if case.vof.is_empty() {
+    // a large-eddy simulation of them (step 38, LM3): `les_interface.csv`
+    let mut les_csv = if case.vof.is_empty() || case.les.is_none() {
         None
     } else {
         Some(History::new(
             out,
-            &suffix_name("vof", desc, last),
+            &suffix_name("les_interface", desc, last),
             &crate::case::csv_preamble(
-                "vof",
+                "les_interface",
                 name,
                 crate::csvhead::Solve::Transient,
                 None,
-                crate::vof::CSV_HEAD,
+                crate::les_interface::CSV_HEAD,
             ),
-            crate::vof::CSV_HEAD,
+            crate::les_interface::CSV_HEAD,
+            cont,
+        )?)
+    };
+    // two fluids by the volume of fluid (L3): `vof.csv`
+    let mut vof_csv = if case.vof.is_empty() {
+        None
+    } else {
+        let head = crate::vof::csv_head(&case.vof);
+        Some(History::new(
+            out,
+            &suffix_name("vof", desc, last),
+            &crate::case::csv_preamble("vof", name, crate::csvhead::Solve::Transient, None, &head),
+            &head,
             cont,
         )?)
     };
@@ -2669,6 +2738,18 @@ fn run_one<F: FnMut(&str)>(
     let mut limiter_warned = false;
     let mut reports = (last && !datum_built.is_empty())
         .then(|| crate::datum::Reports::new(datum_built, out, name, cont));
+    let mut nozzles = if last {
+        crate::nozzle::Nozzles::new(
+            &case,
+            mesh,
+            geo,
+            &fl,
+            tr.clock.time,
+            Some((out, name, cont)),
+        )?
+    } else {
+        None
+    };
     let mut series = last.then(|| crate::series::Series::new(out, name, series_cont));
     // the injector devices (D345): written once, listed as static
     if last && let Some(p) = crate::spray::write_devices(&case.spray, out)? {
@@ -3369,6 +3450,9 @@ fn run_one<F: FnMut(&str)>(
                 if let Some(f) = cavitation_csv.as_mut() {
                     f.flush()?;
                 }
+                if let Some(z) = nozzles.as_mut() {
+                    z.flush()?;
+                }
                 lg.sync(&mut steer.record);
                 steer.record.flush();
                 std::fs::write(out.join("flow.log"), &lg.text)?;
@@ -3458,6 +3542,20 @@ fn run_one<F: FnMut(&str)>(
         } else {
             None
         };
+        if let Some(mc) = melting_csv.as_mut()
+            && n.is_multiple_of(case.output.history_every)
+            && let Some((sc, _)) = crate::cht::energy_fields_any(&mut fl)
+        {
+            let mut row = format!("{n},{:e},{}", rp.time, sc.melt().map_or(0, |m| m.passes));
+            for r in sc.melting_report() {
+                let _ = write!(
+                    row,
+                    ",{:e},{:e},{:e},{:e}",
+                    r.liquid_fraction, r.liquid_volume, r.solid_volume, r.latent_heat
+                );
+            }
+            mc.row(&row);
+        }
         if let Some(mc) = moisture_csv.as_mut()
             && n.is_multiple_of(case.output.history_every)
             && let Some(sc) = fl.scalars.as_ref()
@@ -3592,6 +3690,11 @@ fn run_one<F: FnMut(&str)>(
         }
         if let (Some(v), Some(csv)) = (fl.vof.as_deref(), vof_csv.as_mut()) {
             csv.row(&v.csv_row(n, tr.clock.time, &fl.disc.cell_centroid));
+        }
+        if let Some(csv) = les_csv.as_mut()
+            && let Some(i) = crate::les_interface::integrals(&mut fl)?
+        {
+            csv.row(&i.row(n, tr.clock.time));
         }
         if let (Some(p), Some(csv)) = (sph.as_mut(), sph_csv.as_mut())
             && let Some(row) = p.csv_row()
@@ -4059,6 +4162,9 @@ fn run_one<F: FnMut(&str)>(
             if let Some(f) = moisture_csv.as_mut() {
                 f.flush()?;
             }
+            if let Some(f) = melting_csv.as_mut() {
+                f.flush()?;
+            }
             if let Some(f) = storage_csv.as_mut() {
                 f.flush()?;
             }
@@ -4067,6 +4173,9 @@ fn run_one<F: FnMut(&str)>(
             }
             if let Some(f) = cavitation_csv.as_mut() {
                 f.flush()?;
+            }
+            if let Some(z) = nozzles.as_mut() {
+                z.flush()?;
             }
             if let Some(f) = forces.as_mut() {
                 f.flush()?;
@@ -4084,6 +4193,7 @@ fn run_one<F: FnMut(&str)>(
             for f in [
                 spray_csv.as_mut(),
                 vof_csv.as_mut(),
+                les_csv.as_mut(),
                 chem_csv.as_mut(),
                 fog_csv.as_mut(),
                 sph_csv.as_mut(),
@@ -4130,6 +4240,12 @@ fn run_one<F: FnMut(&str)>(
         if datum_now && let Some(r) = reports.as_mut() {
             let sol = out_sol!();
             r.row(n, rp.time, &case, &sol, mesh, geo, spray.as_mut())?;
+        }
+        // the exits of an injector's holes (step 36, CV4)
+        if datum_now && let Some(z) = nozzles.as_mut() {
+            let phases = z.phases(&mut fl)?;
+            let sol = out_sol!();
+            z.sample(n, rp.time, &sol, geo, &phases);
         }
         let o = &case.output;
         let fields_now = last
@@ -4398,11 +4514,17 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = vof_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = les_csv.as_mut() {
+        f.flush()?;
+    }
     if let Some(f) = two_fluid_csv.as_mut() {
         f.flush()?;
     }
     if let Some(f) = cavitation_csv.as_mut() {
         f.flush()?;
+    }
+    if let Some(z) = nozzles.as_mut() {
+        z.flush()?;
     }
     if let Some(t) = fl.two_fluid.as_deref() {
         lg.line(&t.timing.line(&t.names()));
@@ -4483,8 +4605,25 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = moisture_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = melting_csv.as_mut() {
+        f.flush()?;
+    }
     if let Some(f) = storage_csv.as_mut() {
         f.flush()?;
+    }
+    // energy solves that ended with the liquid fraction still moving
+    let melt = crate::cht::energy_fields_any(&mut fl)
+        .and_then(|(sc, _)| sc.melt().map(|m| (m.unconverged, m.change)));
+    if let Some((n, change)) = melt.filter(|m| m.0 > 0) {
+        let d = crate::diag::Diagnostic::new(
+            crate::diag::MELTING_UNCONVERGED,
+            format!(
+                "melting: {n} energy solves ended at [energy.melting] iterations with the liquid \
+                 fraction still moving (by {change:.1e} in the last solve of the run)"
+            ),
+        );
+        lg.warn(&format!("{}: {}", d.code, d.message));
+        warnings.push(d);
     }
     // a porous Nusselt table held at the end of its range (POR004)
     if let Some(pm) = fl
@@ -4771,6 +4910,10 @@ fn run_one<F: FnMut(&str)>(
     }
     let boundaries = boundary_summaries(&sol, mesh, geo, &case);
     let rotor_values = crate::case::rotor_report(&sol, mesh, geo, &case, lg, warnings);
+    let nozzle_values = match &nozzles {
+        Some(z) => crate::nozzle::report(z, Some(out), name, lg, warnings)?,
+        None => Vec::new(),
+    };
     let wall_probe_values = crate::case::wall_probes(&case, mesh, geo, &sol);
     let wall_crossing_values = crate::case::wall_crossings(&case, mesh, geo, &sol);
     let total: f64 = boundaries.iter().map(|p| p.mass_flow).exact_sum()
@@ -5241,6 +5384,7 @@ fn run_one<F: FnMut(&str)>(
         mass_imbalance,
         coefficients,
         rotors: rotor_values,
+        nozzles: nozzle_values,
         transient: Some(TransientSummary {
             scheme: time0.scheme.label().into(),
             steps: nsteps,

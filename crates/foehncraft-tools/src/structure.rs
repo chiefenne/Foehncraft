@@ -92,6 +92,27 @@ impl Tool for Run {
         if let Some(csv) = out.to_csv() {
             std::fs::write(dir.join("transient.csv"), csv)?;
         }
+        if let Some(sol) = &out.solidified {
+            std::fs::write(dir.join("solidification.csv"), sol.to_csv())?;
+            if c.output.vtk {
+                for state in &sol.states {
+                    std::fs::write(
+                        dir.join(format!("solidification_{:05}.vtk", state.step)),
+                        out.state_to_vtk(&name, state),
+                    )?;
+                }
+            }
+            if let Some(r) = sol.rows.last() {
+                ctx.line(&format!(
+                    "{name}: {} steps of solidification, solid {:.1} %, largest von Mises stress \
+                     {:.4e} Pa, largest principal stress {:.4e} Pa",
+                    sol.rows.len(),
+                    100.0 * r.solid_fraction,
+                    r.max_von_mises,
+                    r.max_principal
+                ));
+            }
+        }
         if c.output.vtk {
             std::fs::write(dir.join("structure.vtk"), out.to_vtk(&name))?;
         }

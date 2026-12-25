@@ -37,11 +37,21 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `lbl_hitemp_slab.json` | `radiation.lbl` | the slab with real H2O/CO2 from HITEMP, exact against multi-group FSCK, SLW and WSGG, into `output/lbl_hitemp_slab` (needs the HITEMP lists) |
 | `lbl_hitemp_tables_groups.json` | `radiation.lbl` | the multi-group FSCK table of real flue gas into `output/lbl_hitemp_tables_groups` (needs the HITEMP lists) |
 | `lbl_synthetic_box.json` | `radiation.lbl` | spectral Monte Carlo in a box with a hot zone into `output/lbl_synthetic_box` ([gallery 383](../gallery/radiation.md#line-by-line)) |
+| `lbl_hitran_1000k_tables.json` | `radiation.lbl` | four tables of steam and of CO2 at 1000 K into `output/lbl_hitran_1000k_tables` (needs the HITRAN lines; [gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_2d_co2_uniform.json` | `radiation.enclosure` | benchmark enclosure, 10 % CO2 at 1000 K, 2D, into `output/enclosure_2d_co2_uniform` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_2d_co2_peak.json` | `radiation.enclosure` | benchmark enclosure, CO2 with a hot peak, 2D, into `output/enclosure_2d_co2_peak` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_2d_h2o_uniform.json` | `radiation.enclosure` | benchmark enclosure, 20 % H2O at 1000 K, 2D, into `output/enclosure_2d_h2o_uniform` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_2d_h2o_peak.json` | `radiation.enclosure` | benchmark enclosure, H2O with a hot peak, 2D, into `output/enclosure_2d_h2o_peak` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_2d_flame.json` | `radiation.enclosure` | benchmark enclosure, a flame in H2O and CO2, 2D, into `output/enclosure_2d_flame` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_3d_h2o_uniform.json` | `radiation.enclosure` | benchmark enclosure, steam at 1000 K, 3D, into `output/enclosure_3d_h2o_uniform` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_3d_h2o_layered.json` | `radiation.enclosure` | benchmark enclosure, H2O in N2 with a varying mole fraction, 3D, into `output/enclosure_3d_h2o_layered` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_3d_flame.json` | `radiation.enclosure` | benchmark enclosure, a flame in H2O and CO2, 3D, into `output/enclosure_3d_flame` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
 | `sph_water_column.json` | `sph.run` | a water column collapses, as particles, into `output/sph_water_column` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_column_on_block.json` | `sph.run` | a water column runs onto a block, 3D particles, into `output/sph_column_on_block` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_drum_with_bars.json` | `sph.run` | three bars in a drum of oil, as particles, into `output/sph_drum_with_bars` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_drum_with_fine_bars.json` | `sph.run` | the same drum with fine particles at the bars, into `output/sph_drum_with_fine_bars` ([gallery 497](../gallery/particles.md#sph-fine-zones)) |
 | `sph_gear_in_oil.json` | `sph.run` | a spur gear in an oil bath, 3D particles, into `output/sph_gear_in_oil` ([gallery 499a](../gallery/particles.md#sph-gear)) |
+| `sph_disc_in_housing.json` | `sph.run` | a disc in a closed housing, 3D particles with the wall function of turning walls, into `output/sph_disc_in_housing` ([gallery 521](../gallery/particles.md#sph-disc)) |
 | `sph_rotating_cylinders.json` | `sph.run`, `sph.fill` | oil between two cylinders, as particles, into `output/sph_rotating_cylinders` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_still_water.json` | `sph.run`, `sph.fill` | water at rest, as particles, into `output/sph_still_water` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `structure_reed_beam.json` | `structure.run` | the reed valve beam with a rigid clamp: static deflection and eight modes into `output/reed_beam` ([gallery 295](../gallery/structure.md#reed-beam)) |
@@ -52,6 +62,7 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `structure_reed_stop.json` | `structure.run` | the curved reed stop as twenty-node hexahedra read from Gmsh into `output/reed_stop` ([gallery 300](../gallery/structure.md#reed-stop)) |
 | `structure_reed_valve_stop.json` | `structure.run` | the reed petal between its seat and its stop, lifted by a pressure pulse, into `output/reed_valve_stop` ([gallery 302](../gallery/structure.md#reed-valve-contact)) |
 | `structure_heat_sink_hot.json` | `structure.run` | the heat sink loaded by the temperatures of the turbulent CHT case (run that first) into `output/heat_sink_hot` ([gallery 308](../gallery/structure.md#heat-sink-hot)) |
+| `structure_stress_lattice.json` | `structure.run` | the residual stress of the cast stress lattice (run `stress_lattice_cooling.toml` first) into `output/stress_lattice` ([gallery 515](../gallery/structure.md#residual-stress)) |
 | `structure_fit_clamp.json` | `structure.fitclamp` | the rotational clamp spring that puts the reed's first mode at a measured 150 Hz |
 
 The folder `mcp/` holds what an assistant session through `foehn mcp`

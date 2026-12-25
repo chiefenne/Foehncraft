@@ -26,6 +26,8 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 483 | [Dyed water collapses into clear water](#vof-dye) | L3 | `[scalars.<name>]` with `[vof]`, `[vof.scalar_diffusivity]` |
 | 484 | [Oil and water in a vessel with three stirrers](#vof-oil-water) | L3, D182 | `[vof]` with `[[sliding]]` and `[[mrf]]` |
 | 492 | [Bubbles in a pipe without a false swirl](#two-fluid-closed-faces) | MP3 | `[two_fluid]` with `type = "wedge"` |
+| 502 | [Cavitation in injector nozzles, handed over to the spray](#injector-nozzle-handover) | CV4 | `[[output.nozzle]]`, `nozzle.json`, `nozzle.csv`, `nozzle_file`, `nozzle_name`, `rate_shape`, `examples/meshes/injector_nozzle.py`, `examples/studies/injector_nozzles/compare.py`, `tools.plot.nozzle` |
+| 526 | [Layers at rest stay at rest, and a water surface sloshes at the right period](#two-fluid-face-force) | D555 | `[two_fluid] pressure_force = "face"`, `initial = "<expression>"`, `tools.plot.two_fluid layers`, `sloshing` |
 
 ---
 
@@ -281,7 +283,7 @@ In the pipe the steam core of the start-up packs to 0.90, the water in it become
 What is open, and said plainly:
 
 - **The fractions 0.3 and 0.7 and the drop size are choices.** No measured packed layer or inversion is compared; the steam core of the pipe is not validated, and the settling box is a demonstration of a qualitative behaviour (the layers form, the water drains from the oil), not of a measured settling time.
-- **Spurious currents at a sharp interface.** At the interface of the box the cell velocities of both phases reach 3 cm/s after 10 s and 9 cm/s at 30 s (vortex pairs along it), while the face fluxes keep the layers in place: the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure. The volume of fluid solves this with a face-based force (D293 (5)); the two-fluid model does not yet. It matters for the stratified channel of the plan, which is not run, nor is the B-9 boiling case.
+- **Spurious currents at a sharp interface.** At the interface of the box the cell velocities of both phases reach 3 cm/s after 10 s and 9 cm/s at 30 s (vortex pairs along it), while the face fluxes keep the layers in place: the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure. `pressure_force = "face"` removes them ([526](#two-fluid-face-force)). The stratified channel of the plan is not run, nor is the B-9 boiling case.
 - One velocity field per phase still: a second liquid is a dispersed phase lighter than `[fluid]` (TWF001 refuses a heavier one), and the water drops of a packed layer and the water around bubbles share one velocity. Transient BDF1, one process; the GPU entry of the new kernel is built but was never run on a GPU.
 
 ```sh
@@ -548,7 +550,7 @@ python3 examples/studies/hord_ogive/compare.py output/two_fluid_cavitation/ogive
 `vof_rayleigh_taylor.toml` puts a fluid of density 3 above one of density 1 (Atwood number ½). The interface starts with four small waves. The left and the right side are a periodic pair: a plume or a bubble that crosses one side goes on at the other, with its interface, its vorticity and its curvature intact.
 
 What the run gives:
-- **Conservation:** the volume of the heavy fluid stays 0.01 m³ to 10⁻¹⁴ relative. The clipped volume adds up to 7.5·10⁻¹⁶ m³ over 1400 steps.
+- **Conservation:** the volume of the heavy fluid stays 0.01 m³ to 10⁻¹⁴ relative. The clipped volume adds up to 7.1·10⁻¹⁶ m³ over 1400 steps.
 - **Thin layers:** from about 3 s on the filaments are as thin as a cell. THINC keeps their volume, but their shape then depends on the mesh.
 
 The tests check the periodic pair and the restart against exact results:
@@ -739,4 +741,116 @@ What it changes:
 target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam.toml --out output/bubbly_pipe/air_steam
 # BEFORE: the same case with a build of the commit before this change
 python3 -m tools.plot.two_fluid swirl docs/figures/gallery BEFORE output/bubbly_pipe/air_steam
+```
+
+---
+
+<a id="injector-nozzle-handover"></a>
+## 502. Cavitation in injector nozzles, handed over to the spray
+
+<img src="../figures/gallery/nozzle_throttle_fields.png" alt="Liquid speed, pressure and vapour fraction in the throttle of Winklhofer at 100 to 20 bar: the jet contracts behind the inlet, runs at about 150 m/s, and vapour fills the layer along both walls almost to the exit" width="800" height="961">
+
+<img src="../figures/gallery/nozzle_throttle_curve.png" alt="Two charts over the pressure drop. Left: the mass flow of the throttle, computed and measured, both level from about 70 bar on, the computed one 3 to 7 % higher. Right: the discharge, velocity and area coefficients of the hand-over file; between 70 and 80 bar the area coefficient falls from 0.96 to 0.82 while the velocity coefficient rises to 1.0" width="800" height="320">
+
+<img src="../figures/gallery/nozzle_spray_c_fields.png" alt="Liquid speed, pressure and vapour fraction in a hole of the size of ECN Spray C at 1500 to 60 bar: a thin vapour sheet along the whole wall, the liquid jet at about 640 m/s inside it, and small vapour clouds that drift into the chamber behind the exit" width="800" height="692">
+
+<img src="../figures/gallery/nozzle_spray_handover.png" alt="Top: gas speed and drops of two sprays 0.4 ms after the start, above the axis the one that takes the file of the nozzle run, below it the one with the nominal hole; both reach about 40 mm. Bottom: the spray with the nozzle file gets ahead early and ends 1 mm longer, and its drops are less than half as large" width="800" height="507">
+
+A fuel spray starts with what leaves the hole of its injector: how much liquid, how fast, over which part of the hole. In a cavitating hole a vapour sheet lies along the wall and takes part of the opening. Until now a spray case had to assume these numbers. Stage CV4 of step 36 ([requirements](../requirements/step36-cavitation.md)) computes them: a run through the hole with the cavitation model of [407c](#two-fluid-cavitation) writes them into `nozzle.json`, and the injector of the spray reads the file ([recipe 502](../recipes/multiphase.md#injector-nozzle-handover)). The link goes one way: the spray does not act back on the nozzle.
+
+What the file holds, as means over a time window:
+- the mass flow ṁ and the momentum flux M through the exit, summed over liquid and vapour;
+- the discharge coefficient C_d = ṁ/(A ρ U_B), the velocity coefficient C_v = U/U_B with U = M/ṁ, and the area contraction C_a = ṁ²/(ρ M A), so C_d = C_a C_v (U_B = √(2Δp/ρ), the speed without losses);
+- the vapour fraction at the exit and the turbulence of the liquid there, which KH-ACT needs for the first breakup.
+
+The spray then leaves with exactly the mass flow and the momentum flux of the nozzle run.
+
+**The throttle of Winklhofer.** Diesel flows from 100 bar through a plane channel 1 mm long and 0.3 mm wide. When the pressure behind it falls, the flow first rises; from a drop of about 70 bar on it stays the same, because a vapour sheet along both walls has grown to the end of the channel. The model finds this limit at the same pressure drop:
+
+| Pressure drop | Mass flow | Measured | Difference | C_d | C_v | C_a |
+|---|---|---|---|---|---|---|
+| 45 bar | 6.55 g/s | 6.10 g/s | +7 % | 0.884 | 0.921 | 0.960 |
+| 60 bar | 7.55 g/s | 7.17 g/s | +5 % | 0.882 | 0.917 | 0.962 |
+| 65 bar | 7.85 g/s | 7.37 g/s | +6 % | 0.881 | 0.915 | 0.962 |
+| 70 bar | 8.10 g/s | 7.74 g/s | +5 % | 0.876 | 0.912 | 0.961 |
+| 80 bar | 8.04 g/s | 7.77 g/s | +3 % | 0.813 | 0.997 | 0.815 |
+
+The flow is 3 to 7 % too high at every drop. The model has no side walls, while the real channel is only 0.3 mm deep; from the boundary layers on them the estimate is 2 to 6 %. Between 70 and 80 bar the coefficients change although the flow does not: at 70 bar the sheet is short and the liquid fills the exit again (C_a 0.961), at 80 bar the sheet covers most of the wall and the liquid leaves faster through a smaller part of the exit (C_a 0.815, C_v 0.997). A spray that only knew the mass flow would miss this.
+
+**Two injector holes of the Engine Combustion Network**, n-dodecane from 1500 to 60 bar, axisymmetric:
+
+| Hole | | Run | Measured |
+|---|---|---|---|
+| size of Spray C (210037): 186 µm at the inlet, 205 µm at the exit, cavitates | mass flow | 10.36 g/s | 10.1 g/s |
+| | C_d, C_v, C_a | 0.691, 1.003, 0.688 | – |
+| | vapour at the exit | 4.8 % | – |
+| size of Spray A (210675): 102 to 89.4 µm, does not cavitate | C_d | 0.904 | 0.90 |
+| | C_v, C_a | 0.925, 0.977 | 0.92, 0.98 (estimate of the ECN page) |
+| | vapour at the exit | none | none |
+
+In the hole of Spray C the sheet starts at the inlet edge and covers the wall down to the exit, where small clouds of vapour break off. It takes room from the liquid: the jet fills only 69 % of the exit, but leaves at the speed without losses (C_v 1.00), since it hardly touches the wall. The mass flow is 2.5 % above the measured one. The hole of Spray A narrows towards its exit, so the pressure stays above the vapour pressure and the liquid fills the exit.
+
+**The spray.** `spray_c_handover.toml` injects with the file of the Spray C run; its twin uses the nominal 200 µm, the measured mass flow and no contraction. With the file the liquid leaves at 636 m/s instead of 448 m/s. The spray starts faster (17.8 instead of 15.0 mm after 0.1 ms); as the gas brakes both, the lead shrinks to 3 % at 0.4 ms (37.7 and 36.7 mm). The drops become smaller, 0.27 µm instead of 0.72 µm in the Sauter mean, because the faster jet and its turbulence from the nozzle run break the liquid up sooner. The sizes are those of the breakup model with its standard constants and are not compared with a measurement here.
+
+**How sure the nozzle numbers are.** Ten times fewer nuclei change the mass flow of the throttle at 70 bar by less than 0.1 % and the vapour volume by 4 %. Drops of 1 or 5 µm where the vapour is continuous give the same flow within 0.2 %, but with 5 µm the thin vapour races through the sheet and the runs broke once the sheet was long. The same holds for Spray C, where drops of 0.1 to 5 µm change the mass flow by less than 0.5 % ([pitfalls](../pitfalls.md#cavitation-runs)).
+
+What is open:
+- **Side walls and azimuth.** The throttle is a slab, the round holes are wedges of 2°. X-ray pictures show that the real Spray C cavitates thickly on one side, where its inlet edge is sharper; an axisymmetric run spreads the vapour around the hole.
+- **A short window for Spray C.** The means cover 0.8 µs, about half a passage of the hole. Then the vapour that left the hole collapses in the chamber, which is full of liquid, and a liquid that cannot be compressed answers with pressures of thousands of bar: the run breaks there. A longer window needs a compressible liquid or gas in the chamber.
+- **One density for the liquid.** At 1500 bar dodecane is about 12 % denser than at the exit. The coefficients refer to the density at the exit, as the published ones do.
+- **Public geometry.** The holes have rounded sizes of the ECN nozzles, not their measured shape, whose files may not be shipped. `injector_nozzle.py --profile` takes the measured wall if you have it.
+- **One way.** The file holds means. Swings of the sheet, such as those at 80 bar (±2 %), do not reach the spray.
+
+```sh
+python3 tools/check/injector_nozzle.py           # tests, meshes, throttle at 70 bar, the hand-over; --long: every run of this entry
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_winklhofer.toml --out output/nozzle/throttle80 --set constants.back_pressure=20e5
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_spray_c.toml --out output/nozzle/spray_c
+target/release/foehn flow examples/cases/flow/spray_c_handover.toml --out output/nozzle/handover
+target/release/foehn flow examples/cases/flow/spray_c_handover.toml --out output/nozzle/nominal --set spray.include=spray_c_nominal_injectors.toml
+python3 -m tools.plot.nozzle fields docs/figures/gallery/nozzle_throttle_fields.png output/nozzle/throttle80 "Throttle U of Winklhofer et al., 100 bar to 20 bar"
+python3 -m tools.plot.nozzle fields docs/figures/gallery/nozzle_spray_c_fields.png output/nozzle/spray_c "Hole of the size of ECN Spray C, 1500 to 60 bar" -100 1300 160
+python3 -m tools.plot.nozzle spray docs/figures/gallery/nozzle_spray_handover.png output/nozzle/handover output/nozzle/nominal
+```
+
+<a id="two-fluid-face-force"></a>
+## 526. Layers at rest stay at rest, and a water surface sloshes at the right period
+
+<img src="../figures/gallery/two_fluid_layers.png" alt="Oil on water in a closed box 40 mm wide and 100 mm high, 30 s after a mix of half and half. Left, the speed on a logarithmic scale with the force of the faces: violet, below 0.00001 m/s, in the oil above 60 mm, green, a few tenths of a millimetre per second, in the cells of the interface at 50 mm, pale blue in the water below, where one slow pair of vortices is left. Middle, with the force of the cells: dark red, 0.03 to 0.1 m/s, along the interface, orange and yellow vortices through most of the box. Right, the largest speed over time: the red line of the cells jumps from 0.03 to 0.09 m/s at 11 s and stays there, the blue line of the faces falls from 0.003 m/s at 11 s to 0.00075 m/s at 30 s." width="800" height="501">
+
+<img src="../figures/gallery/two_fluid_sloshing.png" alt="Air over water sloshing in a closed box 200 mm wide and 100 mm high. Four maps of the speed at 0.08, 0.16, 0.39 and 0.47 s, blue in the four corners, green to yellow in the middle, with arrows: the air flows one way over the white line of the water surface and the water the other way below it, first the air to the left, then to the right; red patches of up to 0.1 m/s sit in the air right above the surface. Below, the tilt of the surface over time: the blue line of the model follows the dashed cosine of linear theory from 4 mm through zero at 0.16 s, to minus 3.7 mm at 0.31 s, zero at 0.47 s and 3.5 mm at 0.62 s." width="800" height="581">
+
+A layer of oil on water, or of air on water, should lie still. In the two-fluid model it did not. A cell beside the interface takes the gradient of the pressure from its neighbours on both sides, so it averages the slope in the water and the slope in the oil, and that average matches the weight of neither. What is left over drives vortices that never die down: 9 cm/s in the settling box of [375b](#two-fluid-blending). `[two_fluid] pressure_force = "face"` builds the pressure force from the faces instead (D555):
+
+- **The weight comes off at the face.** Each face knows the pressure jump that the mixture of its two half cells makes by its weight. Only what is left of the jump accelerates the fluid, each face divided by its own density. At rest nothing is left in any cell, whatever the density ratio. Lids and floors need no extra term.
+- **Which weight?** Not simply that of the mixture. Drops that fall through air at their final speed hang on the air by their drag, and the air carries their weight; drops that have just begun to fall do not load it yet. The model takes the pressure slope at which the cell's volume flux stays as it is, from the drag solve of the cell. With the plain mixture weight a thousandth of water in the air above a pool sucked the pool up.
+- **A phase that is not there has no say.** A cell without water still carries a velocity for it, that of its last drop. The face takes the velocities weighted by the fractions, and a phase passes no viscous stress into a cell where it ends.
+
+`initial` now also takes an expression of x, y and z, so a run can start from layers.
+
+| Check | Force of the cells | Force of the faces |
+|---|---|---|
+| Air on water at rest, 0.3 s, largest speed of the mixture | 12 m/s, the layers are destroyed | 1.3·10⁻⁵ m/s |
+| Oil on water at rest (850 and 998 kg/m³), 0.3 s | 7.5 cm/s | 1.5·10⁻⁷ m/s |
+| Oil and water after they separated, 30 s (first image) | 9.4 cm/s | 0.75 mm/s and falling |
+| Air over water sloshing (second image), period 0.6258 s in linear theory | stops in the second step | 0.6235 s (−0.4 %); 0.6266 s on half the cells per direction and twice the step, 0.6238 s with half the step |
+| Height of the wave after half a swing and a whole one | – | 0.94 and 0.86 of the start |
+| Uniform bubble column | exact slip | exact slip, within the same 0.2 % |
+| Water, air and steam pipe of 375b, 2.5 s | steam 0.239, air 0.045 at the axis at L/D = 35 | steam 0.240, air 0.045; runs to its end |
+
+The default stays `"cell"`, and cases without the key give the same numbers as before, bit for bit (nine cases compared).
+
+What is open, and said plainly:
+
+- **The theory is that of two layers which do not slip.** The box takes drops and bubbles of 0.1 mm, whose drag locks the phases together in the cells of the surface. With 1 mm the phases slip past each other there and the wave loses more than half its height in half a swing. That is what two velocities with this drag do, not a wrong force; a drag law for a large, sharp surface is not built.
+- **Air whirls above the steps of the surface.** The surface crosses the rows of cells in steps, and the light air shows small eddies above them, at up to about twice the speed of the main flow.
+- **The time step.** The drops must not cross more than about one cell per step. With 1 mm drops, which fall at 5 m/s, the sloshing box broke down at 1 ms and ran at 0.5 ms.
+- It needs `transport = "bounded"` (or `"bounded-upwind"`; TWF001 otherwise). Transient BDF1, one process; the GPU entries are built but were never run on a GPU. No measurement is compared: the stratified channel is still to come.
+
+```sh
+python3 tools/check/two_fluid_face_force.py        # every check above but the pipe, one line per step
+target/release/foehn flow examples/cases/flow/two_fluid_oil_water_layers.toml --out output/two_fluid_layers/settling
+target/release/foehn flow examples/cases/flow/two_fluid_oil_water_layers.toml --out output/two_fluid_layers/settling_cell --set two_fluid.pressure_force=cell
+python3 -m tools.plot.two_fluid layers docs/figures/gallery output/two_fluid_layers/settling output/two_fluid_layers/settling_cell
+target/release/foehn flow examples/cases/flow/two_fluid_sloshing_layers.toml --out output/two_fluid_layers/sloshing
+python3 -m tools.plot.two_fluid sloshing docs/figures/gallery output/two_fluid_layers/sloshing
 ```

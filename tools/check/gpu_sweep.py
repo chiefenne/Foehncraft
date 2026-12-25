@@ -163,6 +163,7 @@ PARITY = (
     ("VOF: cut body, cylinder", "vof_cylinder_impact", until(0.006), LIMIT_TRANSIENT),
     ("VOF: scalar, dye", "vof_dye", until(0.008), LIMIT_TRANSIENT),
     ("VOF: sliding mesh, two layers", "taylor_couette_imprint@two-fluids", steps(20), LIMIT_TRANSIENT),
+    ("VOF: LES, k equation and interface terms", "les_vof_dam_break_obstacle", steps(10), LIMIT_TRANSIENT),
     ("VOF: phase change, film boiling", "vof_film_boiling", steps(15), LIMIT_TRANSIENT),
     ("two-fluid: bubble column", "two_fluid_column", steps(40), LIMIT_TRANSIENT),
     ("two-fluid: bubbly pipe", "bubbly_pipe_air_steam", steps(40), LIMIT_TRANSIENT),

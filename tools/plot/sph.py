@@ -9,6 +9,9 @@
     python3 -m tools.plot.sph gear OUT.png RUN       a gear in an oil bath, and its torque
     python3 -m tools.plot.sph rig OUT.png RUN        the gear in the measured rig: the oil, the teeth close up, the torque
     python3 -m tools.plot.sph sizes OUT.png FOLDER   the torques of the runs of tools/check/sph_gear.py against the fit
+    python3 -m tools.plot.sph disc OUT.png RUN [RE]  a disc in a housing: swirl, flow along the walls, torque
+                                                     (RE = omega a2/nu draws the measured torque)
+    python3 -m tools.plot.sph torques OUT.png DIR    the disc torques of tools/check/sph_disc.py (DIR: target/sph-disc)
     python3 -m tools.plot.sph pool OUT.png RUN       a drop falls into a pool, particles in a flow
     python3 -m tools.plot.sph sloshing OUT.png RUN   the first sloshing mode against the exact one
 
@@ -206,6 +209,127 @@ def gear(out, run):
     fig.savefig(out, dpi=90)
 
 
+def disc(out, run, reynolds=None):
+    """A disc in a housing: the swirl of the liquid, its flow along the walls, the torques."""
+    a, gap = 0.1, 0.025
+    d = table(run)
+    files = frames(run)
+    x, liquid, v, volume, pressure = read(files[-1][1], "velocity", "volume", "pressure")
+    r = np.hypot(x[:, 0], x[:, 1])
+    swirl = (x[:, 0] * v[:, 1] - x[:, 1] * v[:, 0]) / np.maximum(r, 1e-9)
+    # the rate of the disc, from the speed of its particles
+    turning = ~liquid & (np.abs(swirl) > 0)
+    omega = np.median(swirl[turning] / r[turning])
+    rim = omega * a
+    dx = np.cbrt(np.median(volume[liquid]))
+    # means over the second half of the run in rings, a particle wide and high
+    nr, nz = round(a / dx), round(gap / dx)
+    sums = np.zeros((2, nz, nr))
+    for _, path in files[len(files) // 2 :]:
+        q, wet, u = read(path, "velocity")
+        q, u = q[wet], u[wet]
+        rr = np.maximum(np.hypot(q[:, 0], q[:, 1]), 1e-9)
+        i, j = np.clip((q[:, 2] / dx).astype(int), 0, nz - 1), np.clip((rr / dx).astype(int), 0, nr - 1)
+        around = (q[:, 0] * u[:, 1] - q[:, 1] * u[:, 0]) / rr
+        np.add.at(sums[0], (i, j), 1.0)
+        np.add.at(sums[1], (i, j), around / (omega * rr))
+    ratio = sums[1] / np.maximum(sums[0], 1)
+
+    fig = plt.figure(figsize=(12.5, 8.8), layout="constrained")
+    grid = fig.add_gridspec(3, 2, height_ratios=[1, 1, 1.1])
+    box = dict(aspect="equal", xlim=(-0.002, 0.113), ylim=(-0.011, gap + 0.011))
+
+    def walls(ax):
+        ax.add_patch(plt.Rectangle((-0.002, -0.011), 0.115, 0.011, color="0.4", lw=0))
+        ax.add_patch(plt.Rectangle((-0.002, gap), 0.115, 0.011, color="0.78", lw=0))
+        ax.add_patch(plt.Rectangle((a, 0), 0.013, gap, color="0.78", lw=0))
+        ax.text(0.05, -0.0055, "disc, turning", ha="center", va="center", color="w", fontsize=9)
+        ax.text(0.05, gap + 0.0055, "lid and shroud of the housing, standing", ha="center", va="center", fontsize=9)
+        ax.set(**box)
+        ax.axis("off")
+        return ax.inset_axes([0.175, -0.17, 0.65, 0.075])   # the place of the colour bar
+
+    # the particles of the last file, turned into one plane through the axis
+    panels = (
+        (0, swirl[liquid], 0.0, 0.5 * rim, RAINBOW, "speed around the axis (m/s)", "the particles at the end, all in one plane through the axis"),
+        (1, pressure[liquid] / 1e3, None, None, "viridis", "pressure (kPa)", None),
+    )
+    late = []
+    for row, value, low, high, colours, label, title in panels:
+        ax = fig.add_subplot(grid[row, 0])
+        bar = walls(ax)
+        norm = plt.Normalize(np.percentile(value, 3) if low is None else low, np.percentile(value, 97) if high is None else high)
+        fig.colorbar(plt.cm.ScalarMappable(norm, colours), cax=bar, label=label, orientation="horizontal")
+        if title:
+            ax.set_title(title, fontsize=10)
+        late.append((ax, value, norm, colours))
+    ax = fig.add_subplot(grid[0, 1])
+    bar = walls(ax)
+    m = ax.imshow(ratio, origin="lower", extent=(0, nr * dx, 0, nz * dx), cmap=RAINBOW, vmin=0.2, vmax=0.6, interpolation="nearest")
+    ax.set_title("mean over the second half of the run", fontsize=10)
+    fig.colorbar(m, cax=bar, label="turning rate of the liquid over that of the disc", orientation="horizontal")
+    ax = fig.add_subplot(grid[1, 1])
+    rc = (np.arange(nr) + 0.5) * dx / a
+    for k in range(nz):
+        shade = plt.cm.copper(k / max(nz - 1, 1))
+        label = "next to the disc" if k == 0 else "next to the lid" if k == nz - 1 else None
+        ax.plot(rc, ratio[k], "o-", ms=3, lw=1.2, color=shade, label=label)
+    ax.set(xlabel="radius over that of the disc", ylabel="turning rate over that of the disc", xlim=(0, 1), ylim=(0, 1))
+    ax.set_title("the same, row by row of the particles", fontsize=10)
+    ax.grid(alpha=0.3)
+    ax.legend(loc="upper left", fontsize=9)
+    fig.canvas.draw()
+    order = np.random.default_rng(1).permutation(int(liquid.sum()))
+    for ax, value, norm, colours in late:
+        points = ax.get_window_extent().width * 72 / fig.dpi / 0.115
+        ax.scatter(r[liquid][order], x[liquid, 2][order], c=value[order], s=(dx * points) ** 2, lw=0, cmap=colours, norm=norm)
+
+    ax = fig.add_subplot(grid[2, :])
+    unit = 0.25 * 1000.0 * omega**2 * a**5
+    turns = d["time"] * omega / (2 * np.pi)
+    smooth = lambda y: np.convolve(y, np.ones(9) / 9, mode="same")
+    ax.plot(turns[4:-4], smooth(-d["rotor_tz"] / unit)[4:-4], color="#1f6fd0", lw=1.4, label="torque on the disc")
+    ax.plot(turns[4:-4], smooth(d["housing_tz"] / unit)[4:-4], color="#d9541e", lw=1.4, label="torque on the housing")
+    if reynolds:
+        reynolds = float(reynolds)
+        g = (gap / a) ** 0.1
+        fit = max(3.70 * g / reynolds**0.5, 0.102 * g / reynolds**0.2)
+        ax.axhline(fit, color="k", lw=1, label=f"measured, Daily & Nece 1960 (Re = 10$^{{{np.log10(reynolds):.0f}}}$), and 10 % around it")
+        ax.axhspan(0.9 * fit, 1.1 * fit, color="k", alpha=0.07, lw=0)
+    ax.set(xlabel="turns of the disc", ylabel="moment coefficient $C_m$ of two sides", xlim=(0, turns[-1]), ylim=(0, None))
+    ax.grid(alpha=0.3)
+    ax.legend(loc="lower right")
+    fig.savefig(out, dpi=DPI)
+
+
+def torques(out, work):
+    """The disc torques of tools/check/sph_disc.py against the exact and the measured ones."""
+    with open(os.path.join(work, "torques.json"), encoding="utf-8") as f:
+        runs = json.load(f)
+    fig, ax = plt.subplots(figsize=(8.6, 5.6), layout="constrained")
+    re = np.logspace(3.7, 6.3, 100)
+    g = 0.25**0.1
+    ax.loglog(re, 2 * np.pi * 0.6159 / np.sqrt(re), "-", color="#2a9d3c", lw=1.2, label="exact, laminar, liquid at rest (von Kármán 1921)")
+    ax.loglog(re, 2 * np.pi * 0.687 * 0.7632 / np.sqrt(re), "--", color="#2a9d3c", lw=1.2, label="exact, laminar, liquid at 0.313 of the disc")
+    ax.loglog(re, 3.70 * g / np.sqrt(re), "k-", lw=1.2, label="measured in a housing, laminar (Daily & Nece 1960)")
+    ax.loglog(re, 0.102 * g / re**0.2, "k--", lw=1.2, label="measured in a housing, turbulent")
+    # the labels of the two runs at Re = 1e5 lie on both sides of their points
+    places = iter(((10, 4, "left"), (12, 14, "left"), (-12, -26, "right"), (-10, 16, "right")))
+    for name, n in runs.items():
+        exact = n["kind"] == "exact"
+        ax.loglog(n["reynolds"], n["reference"], "s", ms=11, mfc="none", mec="#2a9d3c" if exact else "k", mew=1.2)
+        ax.loglog(n["reynolds"], n["disc"], "o", ms=7, color="#1f6fd0")
+        dx, dy, side = next(places, (10, 4, "left"))
+        ax.annotate(f"{name}\n{100 * (n['disc'] / n['reference'] - 1):+.1f} %", (n["reynolds"], n["disc"]), textcoords="offset points", xytext=(dx, dy), ha=side, fontsize=8.5)
+    count = next(iter(runs.values())).get("particles", 16)
+    ax.plot([], [], "o", ms=7, color="#1f6fd0", label=f"particles, {count} on the radius")
+    ax.plot([], [], "s", ms=11, mfc="none", mec="0.3", mew=1.2, label="what each run is compared with")
+    ax.set(xlabel=r"Re = $\omega a^2/\nu$", ylabel="moment coefficient $C_m$ of two sides", xlim=(5e3, 2e6), ylim=(3e-3, 7e-2))
+    ax.grid(alpha=0.3, which="both")
+    ax.legend(fontsize=8.5, loc="lower left")
+    fig.savefig(out, dpi=DPI)
+
+
 def cells(run, step, *names):
     """Centres of the cells of a flow run, and the named cell fields."""
     with h5py.File(os.path.join(run, f"fields_{step:06d}.vtkhdf"), "r") as f:
@@ -351,7 +475,8 @@ def sizes(out, folder):
 
 if __name__ == "__main__":
     pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block,
-                "gear": gear, "rig": rig, "sizes": sizes, "pool": pool, "sloshing": sloshing}
-    if len(sys.argv) != 4 or sys.argv[1] not in pictures:
+                "gear": gear, "rig": rig, "sizes": sizes, "disc": disc, "torques": torques, "pool": pool,
+                "sloshing": sloshing}
+    if len(sys.argv) not in (4, 5 if sys.argv[1:2] == ["disc"] else 4) or sys.argv[1] not in pictures:
         raise SystemExit(__doc__)
-    pictures[sys.argv[1]](sys.argv[2], sys.argv[3])
+    pictures[sys.argv[1]](*sys.argv[2:])

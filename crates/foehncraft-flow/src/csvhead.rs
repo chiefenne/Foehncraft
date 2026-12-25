@@ -249,6 +249,12 @@ const BALANCE: &[Rule] = &[
         "Subgrid part of the viscous dissipation (large-eddy simulation)",
         "balance",
     ),
+    (
+        "subgrid_dissipation_interface",
+        "W",
+        "Subgrid dissipation at the interface of two fluids",
+        "balance",
+    ),
     ("E_in", "W", "Energy flowing in", "heat"),
     ("E_out", "W", "Energy flowing out", "heat"),
     ("E_source", "W", "Energy sources", "heat"),
@@ -501,7 +507,7 @@ const HEAT: &[Rule] = &[
     (
         "*_heat",
         "W",
-        "Heat through interface {} into the fluid",
+        "Heat through {} into the fluid or the solid",
         "heat",
     ),
 ];
@@ -556,6 +562,41 @@ const MOISTURE: &[Rule] = &[
         "K",
         "Mean gas temperature of {}",
         "moisture",
+    ),
+];
+
+const MELTING: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "energy_solves",
+        "",
+        "Energy solves of the last outer iteration of the step",
+        "melting",
+    ),
+    (
+        "*_liquid_fraction",
+        "",
+        "Mean liquid fraction of {} by volume",
+        "melting",
+    ),
+    (
+        "*_liquid_volume",
+        "m³",
+        "Volume of the liquid in {}",
+        "melting",
+    ),
+    (
+        "*_solid_volume",
+        "m³",
+        "Volume of the solid in {}",
+        "melting",
+    ),
+    (
+        "*_latent_heat",
+        "J",
+        "Latent heat held by the liquid in {}",
+        "melting",
     ),
 ];
 
@@ -906,6 +947,49 @@ const CHEMISTRY: &[Rule] = &[
     ),
 ];
 
+/// `nozzle.csv` (`[[output.nozzle]]`, step 36 stage CV4).
+const NOZZLE: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    ("*.mass_flow", "kg/s", "Mass flow of nozzle {}", "monitor"),
+    (
+        "*.momentum_flux",
+        "N",
+        "Momentum flux of nozzle {}",
+        "monitor",
+    ),
+    (
+        "*.upstream_pressure",
+        "Pa",
+        "Total pressure upstream of nozzle {}",
+        "monitor",
+    ),
+    (
+        "*.downstream_pressure",
+        "Pa",
+        "Static pressure downstream of nozzle {}",
+        "monitor",
+    ),
+    (
+        "*.discharge_coefficient",
+        "-",
+        "Discharge coefficient of nozzle {}",
+        "monitor",
+    ),
+    (
+        "*.area_contraction",
+        "-",
+        "Area contraction of nozzle {}",
+        "monitor",
+    ),
+    (
+        "*.vapour_fraction",
+        "-",
+        "Vapour fraction at the exit of nozzle {}",
+        "monitor",
+    ),
+];
+
 const VOF: &[Rule] = &[
     INDEX_STEP,
     TIME,
@@ -953,6 +1037,21 @@ const VOF: &[Rule] = &[
     ("evaporated", "kg", "Net mass evaporated", "phase"),
     ("phase_rate", "kg/s", "Phase change rate", "phase"),
     ("interface_cells", "-", "Interface cells", "phase"),
+    ("interface_area", "m²", "Interface area", "phase"),
+    ("surface_energy", "J", "Surface energy", "energy"),
+    ("subgrid_energy", "J", "Subgrid kinetic energy", "energy"),
+    (
+        "subgrid_tension_power",
+        "W",
+        "Work of the subgrid surface tension on the subgrid motion",
+        "power",
+    ),
+    (
+        "subgrid_weight_power",
+        "W",
+        "Work of gravity on the subgrid mass flux",
+        "power",
+    ),
     ("volume_*", "m³", "Volume of phase {}", "phase"),
     ("alpha_max_*", "-", "Largest volume fraction of {}", "phase"),
     ("wall_heat", "W", "Wall heat", "heat"),
@@ -1066,6 +1165,12 @@ const VOF: &[Rule] = &[
     ),
     ("density_*_min", "kg/m³", "Smallest density of {}", "phase"),
     ("density_*_max", "kg/m³", "Largest density of {}", "phase"),
+    (
+        "*_height",
+        "m",
+        "Height of phase 1 at the gauge {}",
+        "phase",
+    ),
 ];
 
 const FOG: &[Rule] = &[
@@ -1474,11 +1579,13 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "forces" => vec![FORCES],
         "heat" => vec![HEAT],
         "moisture" => vec![MOISTURE],
+        "melting" => vec![MELTING],
         "spray" => vec![SPRAY],
         "spray-histogram" => vec![SPRAY_HISTOGRAM],
         "datums" => vec![DATUMS],
         "chemistry" => vec![CHEMISTRY],
-        "vof" | "two_fluid" | "cavitation" => vec![VOF],
+        "vof" | "two_fluid" | "cavitation" | "les_interface" => vec![VOF],
+        "nozzle" => vec![NOZZLE],
         "fog" => vec![FOG],
         "statistics" => vec![STATISTICS],
         // the phase means of every series of the run's tables
@@ -1510,13 +1617,16 @@ pub const KINDS: &[&str] = &[
     "forces",
     "heat",
     "moisture",
+    "melting",
     "spray",
     "spray-histogram",
     "datums",
     "chemistry",
     "vof",
+    "les_interface",
     "two_fluid",
     "cavitation",
+    "nozzle",
     "fog",
     "statistics",
     "statistics_phase",

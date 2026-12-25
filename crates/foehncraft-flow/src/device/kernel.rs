@@ -14,8 +14,9 @@ use super::{
     AllSpeedOp, AllSpeedStorage, BlendFaceArgs, BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3,
     CurvatureOps, Eps2, FlowDevice, FluxArgs, KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs,
     MomentumRowArgs, ScalarFaceArgs, ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsDynOps,
-    SgsOps, SstCellOps, SyntheticInlet, TurbFaceOps, TwoFluidBufs, TwoFluidOp, VertexStencil,
-    VofBufs, VofOp, WallCellOps, WallColumns, WallFaceOps, WallModelOps, WallStatic, ZetaFCellOps,
+    SgsInterfaceBufs, SgsInterfaceOp, SgsOps, SstCellOps, SyntheticInlet, TurbFaceOps,
+    TwoFluidBufs, TwoFluidOp, VertexStencil, VofBufs, VofOp, WallCellOps, WallColumns, WallFaceOps,
+    WallModelOps, WallStatic, ZetaFCellOps,
 };
 use anyhow::{Result, ensure};
 use foehncraft_core::repro::{BLOCK, combine_block_sums};
@@ -831,6 +832,55 @@ impl<E: Exec> KernelFlow<E> {
 
     fn lin<K: Entry<Args = e::LinArgs>>(&mut self, n: usize, a: e::LinArgs) -> Result<()> {
         self.go::<K>(n, &a)
+    }
+
+    /// The arguments of the Rhie–Chow flux into `out`.
+    fn flux_args(&self, a: &FluxArgs, out: Buf) -> Result<e::MassFluxArgs> {
+        let mut ins = vec![a.p, a.pb, a.relax];
+        ins.extend(a.u.all());
+        ins.extend(a.grad_p.all());
+        ins.extend(a.ub.all());
+        for g in &a.grad_u {
+            ins.extend(g.all());
+        }
+        ins.extend(a.d);
+        if let Some(psi) = a.bounded {
+            ins.extend(psi.all());
+        }
+        if let Some((ds, y, _)) = a.time {
+            ins.push(ds);
+            ins.push(y);
+        }
+        check(&[out], &ins)?;
+        let (transient, ds, time, alpha) = match a.time {
+            Some((ds, y, al)) => (1, self.r(ds), self.r(y), al),
+            None => (0, Raw::EMPTY, Raw::EMPTY, 1.0),
+        };
+        Ok(e::MassFluxArgs {
+            m: self.m,
+            u: self.r3(a.u),
+            grad_u: self.rg(&a.grad_u),
+            p: self.r(a.p),
+            grad_p: self.r3(a.grad_p),
+            pb: self.r(a.pb),
+            ub: self.r3(a.ub),
+            d: self.r(a.d.unwrap_or(self.zero_cells)),
+            relax: self.r(a.relax),
+            transient,
+            ds,
+            time,
+            alpha,
+            psi: a.bounded.map_or(
+                Raw3 {
+                    x: Raw::EMPTY,
+                    y: Raw::EMPTY,
+                    z: Raw::EMPTY,
+                },
+                |b| self.r3(b),
+            ),
+            bounded: u32::from(a.bounded.is_some()),
+            out: self.r(out),
+        })
     }
 
     fn unary<K: Entry<Args = e::UnaryArgs>>(
@@ -2136,51 +2186,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
     }
 
     fn mass_flux(&mut self, a: &FluxArgs, out: Buf) -> Result<()> {
-        let mut ins = vec![a.p, a.pb, a.relax];
-        ins.extend(a.u.all());
-        ins.extend(a.grad_p.all());
-        ins.extend(a.ub.all());
-        for g in &a.grad_u {
-            ins.extend(g.all());
-        }
-        ins.extend(a.d);
-        if let Some(psi) = a.bounded {
-            ins.extend(psi.all());
-        }
-        if let Some((ds, y, _)) = a.time {
-            ins.push(ds);
-            ins.push(y);
-        }
-        check(&[out], &ins)?;
-        let (transient, ds, time, alpha) = match a.time {
-            Some((ds, y, al)) => (1, self.r(ds), self.r(y), al),
-            None => (0, Raw::EMPTY, Raw::EMPTY, 1.0),
-        };
-        let args = e::MassFluxArgs {
-            m: self.m,
-            u: self.r3(a.u),
-            grad_u: self.rg(&a.grad_u),
-            p: self.r(a.p),
-            grad_p: self.r3(a.grad_p),
-            pb: self.r(a.pb),
-            ub: self.r3(a.ub),
-            d: self.r(a.d.unwrap_or(self.zero_cells)),
-            relax: self.r(a.relax),
-            transient,
-            ds,
-            time,
-            alpha,
-            psi: a.bounded.map_or(
-                Raw3 {
-                    x: Raw::EMPTY,
-                    y: Raw::EMPTY,
-                    z: Raw::EMPTY,
-                },
-                |b| self.r3(b),
-            ),
-            bounded: u32::from(a.bounded.is_some()),
-            out: self.r(out),
-        };
+        let args = self.flux_args(a, out)?;
         self.go::<e::MassFlux>(self.nf, &args)
     }
 
@@ -2227,6 +2233,144 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         self.go::<e::SgsCells>(self.nc, &args)?;
         // (ν_sgs is read at the faces)
         self.x.exchange(&[a.nu])
+    }
+
+    fn sgs_interface(&mut self, op: SgsInterfaceOp, b: &SgsInterfaceBufs) -> Result<()> {
+        use SgsInterfaceOp as Op;
+        let vectors = [b.u, b.grad, b.tau, b.force];
+        let ins: Vec<Buf> = [
+            b.alpha, b.alpha_s, b.gnorm, b.kappa, b.delta, b.k, b.nu, b.power, b.face, b.give,
+            b.take,
+        ]
+        .into_iter()
+        .flatten()
+        .chain(vectors.into_iter().flatten().flat_map(|v| v.all()))
+        .chain(b.grad_u.iter().flatten().flat_map(|v| v.all()))
+        .collect();
+        let outs: Vec<Buf> = [b.out, b.out2]
+            .into_iter()
+            .flatten()
+            .chain(b.out3.into_iter().flat_map(|v| v.all()))
+            .collect();
+        check(&outs, &ins)?;
+        // what the operation reads and writes, by name
+        let have = |x: &[(bool, &str)]| -> Result<()> {
+            for (there, name) in x {
+                ensure!(
+                    *there,
+                    "flow device: the subgrid operation {op:?} needs {name}"
+                );
+            }
+            Ok(())
+        };
+        let (al, de) = ((b.alpha.is_some(), "alpha"), (b.delta.is_some(), "delta"));
+        let (gr, gn) = ((b.grad.is_some(), "grad"), (b.gnorm.is_some(), "gnorm"));
+        let (u, gu) = ((b.u.is_some(), "u"), (b.grad_u.is_some(), "grad_u"));
+        let (fa, k) = ((b.face.is_some(), "face"), (b.k.is_some(), "k"));
+        let (o, o2, o3) = (
+            (b.out.is_some(), "out"),
+            (b.out2.is_some(), "out2"),
+            (b.out3.is_some(), "out3"),
+        );
+        let f = |x: Option<Buf>| x.map_or(Raw::EMPTY, |x| self.r(x));
+        let v = |x: Option<Buf3>| x.map_or(Raw3::default(), |x| self.r3(x));
+        let args = e::SgsInterfaceArgs {
+            m: self.m,
+            grad_u: b.grad_u.map_or(
+                RawGrad {
+                    g: [Raw3::default(); 3],
+                },
+                |g| self.rg(&g),
+            ),
+            u: v(b.u),
+            alpha: f(b.alpha),
+            alpha_s: f(b.alpha_s),
+            grad: v(b.grad),
+            gnorm: f(b.gnorm),
+            kappa: f(b.kappa),
+            delta: f(b.delta),
+            k: f(b.k),
+            nu: f(b.nu),
+            tau: v(b.tau),
+            force: v(b.force),
+            power: f(b.power),
+            face: f(b.face),
+            give: f(b.give),
+            take: f(b.take),
+            weight: b.weight,
+            c: b.c,
+            c2: b.c2,
+            sigma: b.sigma,
+            dt: b.dt,
+            tiny: b.tiny,
+            mode: u64::from(b.mode),
+            out: f(b.out),
+            out2: f(b.out2),
+            out3: v(b.out3),
+        };
+        let (nc, nf) = (self.nc, self.nf);
+        match op {
+            Op::AlphaFlux => {
+                have(&[al, de, o3])?;
+                if b.mode == foehncraft_kernels::turb::sgs_interface::FLUX_BIMODAL {
+                    have(&[gr, gn, gu])?;
+                } else {
+                    have(&[u])?;
+                }
+                self.go::<e::SgsAlphaFlux>(nc, &args)?;
+            }
+            Op::AlphaFaces => {
+                have(&[(b.tau.is_some(), "tau"), o])?;
+                return self.go::<e::SgsAlphaFaces>(nf, &args);
+            }
+            Op::AlphaRoom => {
+                have(&[fa, al, o, o2])?;
+                self.go::<e::SgsAlphaRoom>(nc, &args)?;
+            }
+            Op::AlphaLimit => {
+                have(&[
+                    fa,
+                    (b.give.is_some(), "give"),
+                    (b.take.is_some(), "take"),
+                    o,
+                ])?;
+                return self.go::<e::SgsAlphaLimit>(nf, &args);
+            }
+            Op::AlphaUpdate => {
+                have(&[fa, al, o])?;
+                self.go::<e::SgsAlphaUpdate>(nc, &args)?;
+            }
+            Op::TensionCells => {
+                have(&[gr, gn, (b.kappa.is_some(), "kappa"), u, de, o, o3])?;
+                self.go::<e::SgsTensionCells>(nc, &args)?;
+            }
+            Op::TensionFaces => {
+                have(&[fa, (b.force.is_some(), "force"), o])?;
+                return self.go::<e::SgsTensionFaces>(nf, &args);
+            }
+            Op::Damping => {
+                have(&[al, (b.alpha_s.is_some(), "alpha_s"), gn, de, o])?;
+                self.go::<e::SgsInterfaceDamping>(nc, &args)?;
+            }
+            Op::KViscosity => {
+                have(&[k, de, o])?;
+                self.go::<e::SgsKViscosity>(nc, &args)?;
+            }
+            Op::KStart => {
+                have(&[gu, de, o])?;
+                self.go::<e::SgsKStart>(nc, &args)?;
+            }
+            Op::KSources => {
+                have(&[k, (b.nu.is_some(), "nu"), gu, de, o, o2])?;
+                return self.go::<e::SgsKSources>(nc, &args);
+            }
+            Op::Blend => {
+                have(&[al, o])?;
+                return self.go::<e::SgsInterfaceBlend>(nf, &args);
+            }
+        }
+        // (the faces read these cell values)
+        self.x.exchange(&outs)
     }
 
     fn sgs_dyn_germano(&mut self, a: &SgsDynOps) -> Result<()> {
@@ -3941,6 +4085,132 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             args.d_d[k] = p.d.map(|x| self.r(x));
         }
         self.go::<e::TwoFluidEliminate>(self.nc, &args)
+    }
+
+    fn two_fluid_stress(&mut self, alpha: Buf, mu: Buf) -> Result<()> {
+        self.not_on_ranks("the two-fluid model")?;
+        self.unary::<e::TwoFluidStress>(self.nf, 1.0, alpha, mu)
+    }
+
+    fn two_fluid_weight(&mut self, b: &super::WeightBufs, out: &super::ForceBufs) -> Result<()> {
+        use foehncraft_kernels::twofluid::MAX_DISP;
+        self.not_on_ranks("the two-fluid model")?;
+        let nd = b.phases.len();
+        ensure!(
+            (1..=MAX_DISP).contains(&nd),
+            "flow device: {nd} dispersed phases (1 to {MAX_DISP} are supported)"
+        );
+        let l = &b.liquid;
+        let mut ins = vec![l.alpha, l.d];
+        ins.extend(l.u.all());
+        for p in &b.phases {
+            ins.extend([p.alpha, p.d, p.kv]);
+            ins.extend(p.u.all());
+        }
+        check(&[out.body.x, out.body.y, out.body.z, out.rho], &ins)?;
+        let mut args = e::TwoFluidWeightArgs {
+            m: self.m,
+            nd: nd as u32,
+            g: b.g,
+            alpha_min: b.alpha_min,
+            rho_d: [0.0; MAX_DISP],
+            rho_l: l.rho,
+            alpha: [Raw::EMPTY; MAX_DISP],
+            alpha_l: self.r(l.alpha),
+            d: [Raw::EMPTY; MAX_DISP],
+            d_l: self.r(l.d),
+            kv: [Raw::EMPTY; MAX_DISP],
+            u: [Raw3::default(); MAX_DISP],
+            ul: self.r3(l.u),
+            body: self.r3(out.body),
+            rho: self.r(out.rho),
+        };
+        for (k, p) in b.phases.iter().enumerate() {
+            args.rho_d[k] = p.rho;
+            args.alpha[k] = self.r(p.alpha);
+            args.d[k] = self.r(p.d);
+            args.kv[k] = self.r(p.kv);
+            args.u[k] = self.r3(p.u);
+        }
+        self.go::<e::TwoFluidWeight>(self.nc, &args)
+    }
+
+    fn two_fluid_jump(&mut self, b: &super::ForceBufs) -> Result<()> {
+        self.not_on_ranks("the two-fluid model")?;
+        check(&[b.offset, b.rho_f], &[b.rho, b.body.x, b.body.y, b.body.z])?;
+        let args = e::TwoFluidForceArgs {
+            m: self.m,
+            body: self.r3(b.body),
+            rho: self.r(b.rho),
+            offset: self.r(b.offset),
+            rho_f: self.r(b.rho_f),
+            w: Raw3::default(),
+            phi: Raw::EMPTY,
+            bc_a: Raw::EMPTY,
+            bc_b: Raw::EMPTY,
+            out: Raw3::default(),
+        };
+        self.go::<e::TwoFluidJump>(self.nf, &args)
+    }
+
+    fn two_fluid_force(
+        &mut self,
+        b: &super::ForceBufs,
+        hydrostatic: bool,
+        phi: Buf,
+        mask: Mask,
+        value: Buf,
+        out: Buf3,
+    ) -> Result<()> {
+        self.not_on_ranks("the two-fluid model")?;
+        check(&out.all(), &[phi, value, b.rho, b.offset, b.rho_f])?;
+        check(&out.all(), &b.body.all())?;
+        self.constants(mask, value)?;
+        let args = e::TwoFluidForceArgs {
+            m: self.m,
+            body: if hydrostatic {
+                self.r3(b.body)
+            } else {
+                Raw3::default()
+            },
+            rho: self.r(b.rho),
+            offset: if hydrostatic {
+                self.r(b.offset)
+            } else {
+                Raw::EMPTY
+            },
+            rho_f: self.r(b.rho_f),
+            w: self.lsq_p,
+            phi: self.r(phi),
+            bc_a: self.r(self.mask(mask)),
+            bc_b: self.r(self.scratch),
+            out: self.r3(out),
+        };
+        self.go::<e::TwoFluidForce>(self.nc, &args)
+    }
+
+    fn two_fluid_flux(
+        &mut self,
+        b: &super::ForceBufs,
+        a: &FluxArgs,
+        alpha: Buf,
+        coefficient: Option<(Buf, Buf)>,
+        out: Buf,
+    ) -> Result<()> {
+        self.not_on_ranks("the two-fluid model")?;
+        check(&[out], &[alpha, b.rho, b.rho_f])?;
+        if let Some((dc, cf)) = coefficient {
+            check(&[cf], &[dc, out, alpha, b.rho, b.rho_f])?;
+        }
+        let args = e::TwoFluidFluxArgs {
+            flux: self.flux_args(a, out)?,
+            alpha: self.r(alpha),
+            rho: self.r(b.rho),
+            rho_f: self.r(b.rho_f),
+            dc: coefficient.map_or(Raw::EMPTY, |(dc, _)| self.r(dc)),
+            cf: coefficient.map_or(Raw::EMPTY, |(_, cf)| self.r(cf)),
+        };
+        self.go::<e::TwoFluidFlux>(self.nf, &args)
     }
 
     fn two_fluid_blend(&mut self, b: &super::BlendBufs) -> Result<()> {

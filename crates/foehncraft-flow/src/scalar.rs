@@ -1000,6 +1000,11 @@ struct EnergyField {
     /// The matrix temperatures of the porous regions (D271), solved with
     /// the energy rows in one system.
     porous: Option<Box<crate::porous_energy::Matrix>>,
+    /// The liquid fraction of melting materials (step 41, C1) with its
+    /// latent rows.
+    melt: Option<Box<crate::melting::Melt>>,
+    /// ∫k dT of each melting material over its phases.
+    kint: Vec<Option<crate::energy::Enthalpy>>,
     /// The heat of a two-way coupled spray (SP2b, D250), per spray cell
     /// (cell, Q + G T*, G): S = Q − G (T − T*) in W, G on the diagonal.
     spray_heat: Option<Vec<(u32, f64, f64)>>,
@@ -1665,6 +1670,15 @@ impl SpraySpecies {
             -sc * y
         }
     }
+}
+
+/// What a solid that melts does to the flow (step 41, C2 and C4).
+pub(crate) struct MeltDrag {
+    /// The drag per volume and velocity in every cell (kg/(m³ s)).
+    pub drag: Vec<f64>,
+    /// With a sharp front: the factor on the friction of every interior
+    /// face.
+    pub friction: Option<Vec<f64>>,
 }
 
 impl Scalars {
@@ -2368,8 +2382,10 @@ impl Scalars {
                 .as_deref()
                 .is_some_and(|sp| !sp.fields.is_empty());
         let energy_ix = self.fields.iter().position(|f| f.energy.is_some());
-        let order = self.solve_order(tr);
-        for idx in order {
+        let mut queue: std::collections::VecDeque<usize> = self.solve_order(tr).into();
+        // the repeats of the energy equation of a case that melts (step 41)
+        let mut pass = 0;
+        while let Some(idx) = queue.pop_front() {
             if species_first && Some(idx) == energy_ix {
                 refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)?;
                 Self::species_turbulent_gamma(
@@ -2440,8 +2456,16 @@ impl Scalars {
                         || e.phase_heat.is_some()
                         || e.radiation_heat.is_some()
                         || e.volume_heat.is_some()
+                        || e.melt.is_some()
                 })
                 .and_then(|e| e.robin_sp);
+            // a melting case solves the energy equation again until the
+            // liquid fraction stands still, each time from the last result:
+            // a loose tolerance per solve ends at the same residual
+            let tol = match f.energy.as_deref() {
+                Some(e) if e.melt.is_some() => s.tol(tr).max(crate::melting::PASS_TOLERANCE),
+                _ => s.tol(tr),
+            };
             let mut mus = turb.map(|tc| (tc.mu, tc.mu_eff));
             let jump_b = f.jump;
             if let Some(e) = f.energy.as_deref_mut() {
@@ -2468,6 +2492,7 @@ impl Scalars {
                         )),
                         _ => None,
                     },
+                    pass == 0,
                 )?;
                 conv = e.cflux;
                 capacity = Some(e.capacity);
@@ -2883,7 +2908,7 @@ impl Scalars {
                         f.phi,
                         alpha,
                         time.map(|t| (t.inv_dt, t.a)),
-                        s.tol(tr),
+                        tol,
                         s.max_iter,
                     )?
                 } else {
@@ -2905,8 +2930,7 @@ impl Scalars {
                     } else {
                         Preconditioner::Jacobi
                     };
-                    let (it, r0) =
-                        dev.solve(w_val, w_rhs, f.phi, pc, false, s.tol(tr), s.max_iter)?;
+                    let (it, r0) = dev.solve(w_val, w_rhs, f.phi, pc, false, tol, s.max_iter)?;
                     if amg {
                         dev.amg_select(0)?;
                     }
@@ -2930,9 +2954,48 @@ impl Scalars {
             {
                 cd.settle(dev, phi_b)?;
             }
-            out.residual.push(res);
-            out.iterations.push(its);
-            out.first_order.push(first);
+            // the liquid fraction at the solved temperature: the energy
+            // equation again until it stands still (step 41, C1)
+            let phi_t = f.phi;
+            let mut repeated = false;
+            if let Some(e) = f.energy.as_deref_mut()
+                && let Some(ml) = e.melt.as_deref_mut()
+            {
+                repeated = pass > 0;
+                let t = dev.download(phi_t)?;
+                let t_old = match (ml.wants_front(), f.old) {
+                    (true, Some((o1, _, _))) => dev.download(o1)?,
+                    _ => Vec::new(),
+                };
+                let (mats, mat_cell) = (&e.mats, &e.mat_cell);
+                let model = |c: usize| mats[mat_cell[c] as usize].melting.as_ref();
+                let ni = e.neighbour.len();
+                let faces = (&e.owner[..ni], &e.neighbour[..]);
+                // (below a free surface f counts the volume of the solid)
+                let cp: Vec<f64> = match (&ml.free, &e.var_rho) {
+                    (Some(w), Some(v)) => (e.cp_cell.iter().zip(&v.rho))
+                        .map(|(x, r)| x * r / w.rho[1])
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                let cp = if cp.is_empty() { &e.cp_cell } else { &cp };
+                if ml.update(&t, &t_old, cp, &model, faces, pass) {
+                    queue.push_front(idx);
+                    pass += 1;
+                } else {
+                    pass = 0;
+                }
+            }
+            if repeated {
+                // (the residual is that of the first solve)
+                if let Some(n) = out.iterations.last_mut() {
+                    *n += its;
+                }
+            } else {
+                out.residual.push(res);
+                out.iterations.push(its);
+                out.first_order.push(first);
+            }
             // the level of a steady heat-flux field: its bulk value where
             // it is given (a transient run keeps the level of its start)
             if let (Some(hf), false) = (&f.heat_flux, tr) {
@@ -3022,7 +3085,10 @@ impl Scalars {
         // start value overshoots it, and the latent heat of the matrix rows,
         // linearised at that start value, would pin the matrix temperature
         // to it; such runs start each step from the values of the last
-        let extrapolate = if self.porous_matrix().is_some_and(|pm| pm.moisture.is_some()) {
+        // (and a melting cell is held at its temperature the same way)
+        let extrapolate = if self.porous_matrix().is_some_and(|pm| pm.moisture.is_some())
+            || self.melt().is_some()
+        {
             None
         } else {
             extrapolate
@@ -3034,6 +3100,9 @@ impl Scalars {
                 .and_then(|e| e.porous.as_deref_mut())
             {
                 pm.step_start(has_old, extrapolate);
+            }
+            if let Some(ml) = f.energy.as_deref_mut().and_then(|e| e.melt.as_deref_mut()) {
+                ml.step_start(has_old);
             }
             let Some((o1, o2, keep)) = f.old else {
                 continue;
@@ -3089,6 +3158,9 @@ impl Scalars {
             {
                 pm.step_back();
             }
+            if let Some(ml) = f.energy.as_deref_mut().and_then(|e| e.melt.as_deref_mut()) {
+                ml.step_back();
+            }
             let Some((o1, o2, keep)) = f.old else {
                 continue;
             };
@@ -3115,6 +3187,9 @@ impl Scalars {
             {
                 pm.keep_valid();
             }
+            if let Some(ml) = f.energy.as_deref_mut().and_then(|e| e.melt.as_deref_mut()) {
+                ml.keep_valid();
+            }
         }
         Ok(())
     }
@@ -3128,6 +3203,9 @@ impl Scalars {
                 .and_then(|e| e.porous.as_deref_mut())
             {
                 pm.rewind();
+            }
+            if let Some(ml) = f.energy.as_deref_mut().and_then(|e| e.melt.as_deref_mut()) {
+                ml.rewind();
             }
             if let Some(v) = f.valid {
                 dev.copy(v, f.phi)?;
@@ -3146,6 +3224,9 @@ impl Scalars {
             {
                 pm.rewind_levels();
             }
+            if let Some(ml) = f.energy.as_deref_mut().and_then(|e| e.melt.as_deref_mut()) {
+                ml.rewind_levels();
+            }
             if let Some((o1, o2, _)) = f.old {
                 dev.copy(o2, o1)?;
             }
@@ -3153,9 +3234,149 @@ impl Scalars {
         Ok(())
     }
 
+    /// The liquid fraction of melting materials (step 41).
+    pub(crate) fn melt(&self) -> Option<&crate::melting::Melt> {
+        self.fields
+            .iter()
+            .find_map(|f| f.energy.as_deref())
+            .and_then(|e| e.melt.as_deref())
+    }
+
+    /// The latent heat stored in the last time step (W, step 41).
+    fn melting_rate(&self) -> Option<f64> {
+        let st = self.last_step?;
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        let ml = e.melt.as_deref()?;
+        Some(
+            ml.cells
+                .iter()
+                .filter_map(|&c| {
+                    let c = c as usize;
+                    let m = &e.mats[e.mat_cell[c] as usize];
+                    let l = m.melting.as_ref()?.latent;
+                    let rho = ml.free.as_ref().map_or(m.rho, |w| w.rho[1]);
+                    Some(rho * e.volume[c] * l * ml.rate(c, st.a) / st.dt)
+                })
+                .exact_sum(),
+        )
+    }
+
+    /// The drag of the solid on the melt per volume and velocity in every
+    /// cell (kg/(m³ s), step 41, stage C2; [`crate::melting`]): None when no
+    /// fluid of the case melts.
+    pub(crate) fn melt_drag(&mut self, dev: &mut dyn FlowDevice) -> Result<Option<MeltDrag>> {
+        let Some((phi, e)) = self
+            .fields
+            .iter_mut()
+            .find_map(|f| f.energy.as_deref_mut().map(|e| (f.phi, e)))
+        else {
+            return Ok(None);
+        };
+        let Some(ml) = e.melt.as_deref_mut() else {
+            return Ok(None);
+        };
+        if !e.mats.iter().any(|m| m.fluid && m.melting.is_some()) {
+            return Ok(None);
+        }
+        let (mats, mat_cell) = (&e.mats, &e.mat_cell);
+        // the cell that holds a sharp front is at rest, and the melt beside
+        // it feels the front at its true distance
+        let front = if ml.wants_front() {
+            let t = dev.download(phi)?;
+            ml.friction(&t, &|c| mats[mat_cell[c] as usize].melting.as_ref())
+                .map(|(x, holds)| (x.to_vec(), holds))
+        } else {
+            None
+        };
+        let holds = |c: usize| front.as_ref().is_some_and(|(_, h)| h[c]);
+        let drag =
+            ml.f.iter()
+                .zip(mat_cell)
+                .enumerate()
+                .map(|(c, (&f, &m))| {
+                    let m = &mats[m as usize];
+                    match &m.melting {
+                        Some(x) if m.fluid => x.resistance(if holds(c) {
+                            0.0
+                        } else if ml.free.is_some() {
+                            ml.liquid(c)
+                        } else {
+                            f
+                        }),
+                        _ => 0.0,
+                    }
+                })
+                .collect();
+        Ok(Some(MeltDrag {
+            drag,
+            friction: front.map(|(x, _)| x),
+        }))
+    }
+
+    /// The temperature from which on there is melt in every cell (K, step 41,
+    /// stage C2), −∞ where nothing melts: None when no fluid of the case
+    /// melts.
+    pub(crate) fn melt_from(&self) -> Option<Vec<f64>> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        e.melt.as_deref()?;
+        if !e.mats.iter().any(|m| m.fluid && m.melting.is_some()) {
+            return None;
+        }
+        let from = |m: &u32| {
+            let m = &e.mats[*m as usize];
+            match &m.melting {
+                Some(x) if m.fluid => x.solidus,
+                _ => f64::NEG_INFINITY,
+            }
+        };
+        Some(e.mat_cell.iter().map(from).collect())
+    }
+
+    /// The solid and the liquid of every region that melts (step 41).
+    pub(crate) fn melting_report(&self) -> Vec<crate::melting::RegionMelt> {
+        let Some(e) = self.fields.iter().find_map(|f| f.energy.as_deref()) else {
+            return Vec::new();
+        };
+        let Some(ml) = e.melt.as_deref() else {
+            return Vec::new();
+        };
+        if let (Some(w), Some(x), Some(name)) = (&ml.free, &e.mats[0].melting, e.regions.first()) {
+            let cells: Vec<_> = (ml.f.iter().zip(&w.alpha).zip(&e.volume))
+                .map(|((&f, &a), &v)| (f, a, v))
+                .collect();
+            let heat = w.rho[0] * x.latent;
+            return vec![crate::melting::region_free(name, &cells, heat)];
+        }
+        let mut per = vec![Vec::new(); e.regions.len()];
+        for &c in &ml.cells {
+            let c = c as usize;
+            let m = e.mat_cell[c] as usize;
+            if let Some(x) = &e.mats[m].melting {
+                per[m].push((ml.f[c], e.volume[c], e.cell_rho(c) * x.latent));
+            }
+        }
+        e.regions
+            .iter()
+            .zip(&per)
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(n, v)| crate::melting::region(n, v))
+            .collect()
+    }
+
     /// Host copies (restart, output).
     pub fn states(&self, dev: &mut dyn FlowDevice) -> Result<Vec<ScalarState>> {
         let mut out = self.field_states(dev)?;
+        // the liquid fraction of melting materials (step 41)
+        if let Some(ml) = self.melt() {
+            let (phi, old) = ml.state();
+            out.push(ScalarState {
+                name: crate::melting::FIELD.to_string(),
+                phi,
+                old: Some(old),
+                psi: None,
+                wall: None,
+            });
+        }
         // the matrix temperature of the porous regions (D271): its rows on
         // the energy cells, the gas temperature elsewhere
         if let Some((f, pm)) = self.fields.iter().find_map(|f| {
@@ -3270,6 +3491,17 @@ impl Scalars {
                     }
                 }
                 None => missing.push(f.name.clone()),
+            }
+        }
+        if let Some(ml) = self
+            .fields
+            .iter_mut()
+            .find_map(|f| f.energy.as_deref_mut())
+            .and_then(|e| e.melt.as_deref_mut())
+        {
+            match states.iter().find(|s| s.name == crate::melting::FIELD) {
+                Some(s) => ml.load(&s.phi, s.old.as_deref()),
+                None => missing.push(crate::melting::FIELD.to_string()),
             }
         }
         if let Some(pm) = self.porous_matrix_mut() {
@@ -4069,6 +4301,27 @@ impl Scalars {
                 Some(mx) if m == 0 => mx.cell_old(k, c, x),
                 _ => h.at(x),
             };
+            if let (Some(w), Some(x)) = (
+                e.melt.as_deref().and_then(|ml| ml.free.as_ref()),
+                &e.mats[m].melting,
+            ) {
+                // a phase that melts below a free surface: the heat of what
+                // is in the cell, and that of the water which took the place
+                // of the gas in the step, both from the melting point on
+                let heat = |t: f64| w.heat(h, x, t);
+                let gas = |t: f64| w.gas_capacity * (t - x.solidus);
+                let sum = |g: &dyn Fn(f64) -> f64| {
+                    a0 * g(t[c]) + a1 * g(t1[c]) + if a2 != 0.0 { a2 * g(t2[c]) } else { 0.0 }
+                };
+                let (a, was) = (w.alpha[c], w.before[c]);
+                per[m] += volume[c] / st.dt
+                    * (a * sum(&heat)
+                        + (1.0 - a) * sum(&gas)
+                        + (a - was) * (heat(t[c]) - gas(t[c])));
+                let ml = e.melt.as_deref().map_or(0.0, |ml| ml.rate(c, st.a));
+                per[m] += w.rho[1] * volume[c] * x.latent * ml / st.dt;
+                continue;
+            }
             let mut l = a0 * hn(t[c]) + a1 * ho(1, t1[c]);
             if a2 != 0.0 {
                 l += a2 * ho(2, t2[c]);
@@ -4082,6 +4335,10 @@ impl Scalars {
                     per[m] += volume[c] * (v.rho[c] * l / st.dt + hn(t[c]) * d);
                 }
                 None => per[m] += e.mats[m].rho * volume[c] * l / st.dt,
+            }
+            // the latent heat of a melting material (step 41; one rank)
+            if let (Some(ml), Some(x)) = (e.melt.as_deref(), &e.mats[m].melting) {
+                per[m] += e.mats[m].rho * volume[c] * x.latent * ml.rate(c, st.a) / st.dt;
             }
         }
         // with a thermal acceleration (D213) the equation stores f times
@@ -4710,6 +4967,16 @@ impl Scalars {
                 pressure_work: 0.0,
             });
             e.mixture = Some(mix);
+        }
+    }
+
+    /// The free surface above a melting phase (step 41, C3).
+    pub(crate) fn set_melt_free(&mut self, w: crate::melting::Free) {
+        for f in &mut self.fields {
+            if let Some(ml) = f.energy.as_deref_mut().and_then(|e| e.melt.as_deref_mut()) {
+                ml.set_free(w);
+                return;
+            }
         }
     }
 
@@ -6251,14 +6518,33 @@ impl Scalars {
         let source = (src.constant() != Some(0.0)).then_some(src);
         let enthalpy: Vec<crate::energy::Enthalpy> = mats
             .iter()
-            .map(|m| {
-                if sec.temperature_dependent {
-                    crate::energy::Enthalpy::of(&m.cp)
-                } else {
-                    crate::energy::Enthalpy::constant(m.cp.at(m.t_ref))
-                }
-            })
+            .map(|m| m.enthalpy(sec.temperature_dependent))
             .collect();
+        // the liquid fraction of melting materials (step 41, C1)
+        let melt = mats.iter().any(|m| m.melting.is_some()).then(|| {
+            let mut shape = vec![0.0; nc];
+            for f in 0..nf {
+                for c in [Some(mesh.owner[f]), mesh.neighbour.get(f).copied()]
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(x) = shape.get_mut(c as usize) {
+                        *x += disc.dgeo[f];
+                    }
+                }
+            }
+            let mut melt = crate::melting::Melt::new(
+                sec.melting.clone().unwrap_or_default(),
+                &phi0,
+                &|c| mats[mat_cell[c] as usize].melting.as_ref(),
+                &|c| f64::from(u8::from(mats[mat_cell[c] as usize].fluid)),
+                shape,
+            );
+            if melt.wants_front() {
+                melt.set_front(crate::melting_front::Geometry::new(disc, &mat_cell));
+            }
+            Box::new(melt)
+        });
         let su = if source.is_some()
             || sec.viscous_heating
             || !sec.sources.is_empty()
@@ -6439,7 +6725,10 @@ impl Scalars {
             inertia: vec![1.0; mats.len()],
             frozen: None,
             held: None,
-            robin_sp: None,
+            robin_sp: match melt {
+                Some(_) => Some(dev.alloc(nc)?),
+                None => None,
+            },
             extra_heat: None,
             spray_heat: None,
             volume_heat: None,
@@ -6457,6 +6746,11 @@ impl Scalars {
             capacity_ratio: None,
             shock_faces: None,
             porous,
+            melt,
+            kint: mats
+                .iter()
+                .map(|m| m.conduction_integral(sec.temperature_dependent))
+                .collect(),
             mats,
             mat_cell,
             regions,
@@ -6801,6 +7095,7 @@ fn energy_levels(
 fn light_refresh(dev: &dyn FlowDevice, e: &EnergyField) -> bool {
     let fixed = |c: &crate::materials::Curve| !e.dependent || c.is_constant();
     dev.comm().is_none()
+        && e.melt.is_none()
         && e.mats.len() == 1
         && e.mats
             .iter()
@@ -6839,6 +7134,7 @@ fn refresh_energy(
     turb: Option<TurbCoupling>,
     link: Option<EnergyLink>,
     step: Option<(StepTime, Buf, Buf)>,
+    melt_first: bool,
 ) -> Result<()> {
     let nc = e.volume.len();
     let nf = e.owner.len();
@@ -6903,6 +7199,35 @@ fn refresh_energy(
         };
     }
     let dep = e.dependent;
+    // the sharp front of a pure substance: its factors on the conductances
+    let near = match e.melt.as_deref_mut() {
+        Some(ml) => {
+            let (mats, mat_cell) = (&e.mats, &e.mat_cell);
+            let of = |c: usize| &mats[mat_cell[c] as usize];
+            ml.conductance(
+                &tv,
+                &tf,
+                &|c| of(c).melting.as_ref(),
+                &|c, f| of(c).k_at(if dep { tv[c] } else { of(c).t_ref }, f),
+                &|f| {
+                    let Some(&n) = e.neighbour.get(f) else {
+                        return tf[f];
+                    };
+                    // the two half cells in series
+                    let (o, n, w) = (e.owner[f] as usize, n as usize, e.weight[f]);
+                    let k = |c: usize| {
+                        let t = if dep { tv[c] } else { of(c).t_ref };
+                        of(c).k_at(t, if of(c).fluid { 1.0 } else { 0.0 })
+                    };
+                    let (gp, gn) = (k(o) / (1.0 - w), k(n) / w);
+                    (gp * tv[o] + gn * tv[n]) / (gp + gn)
+                },
+                melt_first,
+            )
+            .map(<[_]>::to_vec)
+        }
+        None => None,
+    };
     // the material of a cell; a halo cell (on ranks, one material only, see
     // `add_energy`) has the fluid's
     let mc = |c: usize| e.mat_cell.get(c).copied().unwrap_or(0);
@@ -6912,10 +7237,30 @@ fn refresh_energy(
     let at = |m: &crate::energy::Material, c: &crate::materials::Curve, x: f64| {
         c.at(if dep { x } else { m.t_ref })
     };
-    e.cp_cell = hostloop::map(dev, nc, |c| {
+    // c_p and k of a cell; a melting material has those of its phases
+    let liquid = e.melt.as_deref().map(|ml| &ml.f);
+    let frac = |c: usize| liquid.map_or(1.0, |f| f[c].clamp(0.0, 1.0));
+    let cell_cp = |c: usize| {
         let m = &mats[mc(c) as usize];
-        at(m, &m.cp, tv[c])
-    });
+        m.cp_at(if dep { tv[c] } else { m.t_ref }, frac(c))
+    };
+    let cell_k = |c: usize| {
+        let m = &mats[mc(c) as usize];
+        m.k_at(if dep { tv[c] } else { m.t_ref }, frac(c))
+    };
+    // the mean conductivity between the temperature of cell `c` and `x`,
+    // ∫k dT/ΔT over the phases between them: what conducts from a cell at
+    // T_m to a colder one is solid, to a warmer one liquid, wherever the
+    // front lies in it, and nothing jumps when a cell ends its change
+    let kint = &e.kint;
+    let mean_k = |c: usize, x: f64| {
+        let t = tv[c];
+        match &kint[mc(c) as usize] {
+            Some(k) if (x - t).abs() > 1e-9 * t => (k.at(x) - k.at(t)) / (x - t),
+            _ => cell_k(c),
+        }
+    };
+    e.cp_cell = hostloop::map(dev, nc, cell_cp);
     // c_p and k inside the regions; the loop below sets k on the faces
     // between two of them and in orthotropic solids
     let of_owner = hostloop::map(dev, nf, |f| {
@@ -6923,6 +7268,13 @@ fn refresh_energy(
         let series = f < ni && mc(e.neighbour[f] as usize) != mc(e.owner[f] as usize);
         let k = if series || (!e.normals.is_empty() && m.aniso.is_some()) {
             0.0
+        } else if m.melting.is_some() {
+            let o = e.owner[f] as usize;
+            if f < ni {
+                let (w, n) = (e.weight[f], e.neighbour[f] as usize);
+                return (w * cell_cp(o) + (1.0 - w) * cell_cp(n), mean_k(o, tv[n]));
+            }
+            return (cell_cp(o), mean_k(o, tf[f]));
         } else {
             at(m, &m.k, tf[f])
         };
@@ -6961,8 +7313,24 @@ fn refresh_energy(
                 (fa.normal, fa.area / fa.dgeo, fa.spec)
             };
             let mn = &mats[mc(n) as usize];
-            let kp = mo.k_normal(tt(mo, tv[o]), nrm);
-            let kn = mn.k_normal(tt(mn, tv[n]), nrm);
+            let side = |c: usize, m: &crate::energy::Material| match &m.melting {
+                Some(_) => cell_k(c),
+                None => m.k_normal(tt(m, tv[c]), nrm),
+            };
+            let (mut kp, mut kn) = (side(o, mo), side(n, mn));
+            if mo.melting.is_some() || mn.melting.is_some() {
+                // a melting side: the mean between its cell and the
+                // interface, whose temperature the two halves give
+                let [xp, xn] = near.as_ref().map_or([1.0; 2], |x| x[f]);
+                let (gp, gn) = (kp * xp / (1.0 - w), kn * xn / w);
+                let ti = (gp * tv[o] + gn * tv[n]) / (gp + gn);
+                if mo.melting.is_some() {
+                    kp = mean_k(o, ti) * xp;
+                }
+                if mn.melting.is_some() {
+                    kn = mean_k(n, ti) * xn;
+                }
+            }
             let rc = spec.map_or(0.0, |i| cd.specs[i].at(tt(mo, 0.5 * (tv[o] + tv[n]))));
             let (mut r_p, mut r_n) = ((1.0 - w) * dn / kp, w * dn / kn);
             match e.iface.as_ref().map(|(iw, slot)| (iw, slot[f])) {
@@ -7028,6 +7396,13 @@ fn refresh_energy(
     if let Some(cd) = e.cond.as_mut() {
         cd.cross = cross;
     }
+    if let Some(x) = &near {
+        for (f, k) in k_face.iter_mut().enumerate() {
+            if f >= ni || mc(e.neighbour[f] as usize) == mc(e.owner[f] as usize) {
+                *k *= x[f][0];
+            }
+        }
+    }
     e.iface_g = iface_g;
     e.cp_face = cp_face;
     e.k_face = k_face;
@@ -7039,6 +7414,30 @@ fn refresh_energy(
             e.cp_face.copy_from_slice(&mx.cp_face);
             e.k_face.copy_from_slice(&mx.k_face);
         }
+    }
+    if let Some((ml, w)) = e.melt.as_deref().and_then(|m| Some((m, m.free.as_ref()?))) {
+        // a phase that melts below a free surface (step 41, C3): the
+        // capacity of its solid and liquid beside the gas, and its
+        // conduction in series with that of the gas
+        let m = &mats[0];
+        for c in 0..nc {
+            let t = if dep { tv[c] } else { m.t_ref };
+            let cp = [m.cp_at(t, 0.0), m.cp_at(t, 1.0)];
+            e.cp_cell[c] = w.capacity(w.alpha[c], ml.f[c], cp) / e.cell_rho(c);
+        }
+        e.k_face = hostloop::map(dev, nf, |f| {
+            let o = e.owner[f] as usize;
+            let half = |c: usize, k: f64| {
+                let a = w.alpha[c].max(1.0 - ml.f[c]).clamp(0.0, 1.0);
+                a / k + (1.0 - a) / w.gas_k
+            };
+            if f >= ni {
+                return 1.0 / half(o, mean_k(o, tf[f]));
+            }
+            let (n, x) = (e.neighbour[f] as usize, e.weight[f]);
+            let k = mean_k(o, tv[n]);
+            1.0 / ((1.0 - x) * half(o, k) + x * half(n, k))
+        });
     }
     // a real gas (step 33, stage AS4b): the c_p of its equation of state in
     // the heat capacity of the matrix, c_p^ig times the ratio of the cell
@@ -7350,7 +7749,34 @@ fn refresh_energy(
         // material's, the enthalpy of the diffusing species and the
         // standard heat of reaction
         let mix = e.mix_h.take();
-        if mix.is_some() || e.h.iter().any(|h| !h.is_constant()) || e.capacity_ratio.is_some() {
+        let free = e.melt.as_deref().and_then(|m| m.free.as_ref());
+        if let (Some(w), Some(x), Some((st, o1, o2))) = (free, &mats[0].melting, step) {
+            // a phase that melts below a free surface: its heat between two
+            // temperatures is that of the solid below the melting range and
+            // of the liquid above it, whatever the cell holds now
+            let t1 = dev.download(o1)?;
+            let t2 = if st.a[2] != 0.0 {
+                dev.download(o2)?
+            } else {
+                vec![0.0; nc]
+            };
+            for c in 0..nc {
+                let ts = [tv[c], t1[c], t2[c]];
+                let sum = |g: &dyn Fn(f64) -> f64| -> f64 {
+                    (st.a.iter().zip(ts))
+                        .filter(|(a, _)| **a != 0.0)
+                        .map(|(a, t)| a * g(t))
+                        .sum()
+                };
+                let dt = sum(&|t| t);
+                let a = w.alpha[c].clamp(0.0, 1.0);
+                let held = a * sum(&|t| w.heat(&e.h[0], x, t)) + (1.0 - a) * w.gas_capacity * dt;
+                corr[c] = e.volume[c] * (cap[c] * dt - held) / st.dt;
+            }
+        } else if mix.is_some()
+            || e.h.iter().any(|h| !h.is_constant())
+            || e.capacity_ratio.is_some()
+        {
             // on ranks `tv` holds the halo cells too (their material is
             // the fluid's, `mc`); the correction of a halo cell belongs to
             // its own rank
@@ -7540,6 +7966,29 @@ fn refresh_energy(
                 vh.mixture = on;
             }
         }
+        // the latent heat of melting materials (step 41, C1)
+        if let (Some(ml), Some((st, _, _))) = (e.melt.as_deref_mut(), step) {
+            let mats = &e.mats;
+            let of = |c: usize| &mats[e.mat_cell[c] as usize];
+            // (below a free surface f counts the volume of the solid)
+            let solid = ml.free.as_ref().map(|w| vec![w.rho[1]; nc]);
+            ml.refresh(
+                &crate::melting::RowInput {
+                    model: &|c| of(c).melting.as_ref(),
+                    cap: &cap,
+                    rho: solid.as_ref().unwrap_or(&rho),
+                    k: &|c| {
+                        let m = of(c);
+                        let t = if dep { tv[c] } else { m.t_ref };
+                        m.k_at(t, 0.0).max(m.k_at(t, 1.0))
+                    },
+                    volume: &e.volume,
+                    a: st.a,
+                    dt: st.dt,
+                },
+                melt_first,
+            );
+        }
         let mut v: Vec<f64> = (0..nc)
             .map(|c| (heat[c] + corr[c] / e.volume[c]) / cap[c])
             .collect();
@@ -7557,7 +8006,8 @@ fn refresh_energy(
                 || e.spray_heat.is_some()
                 || e.phase_heat.is_some()
                 || e.radiation_heat.is_some()
-                || e.volume_heat.is_some())
+                || e.volume_heat.is_some()
+                || e.melt.is_some())
         {
             let mut sp = vec![0.0; nc];
             let rows = robin.iter().flat_map(|(_, rs)| rs.iter());
@@ -7566,6 +8016,7 @@ fn refresh_energy(
                 .chain(e.phase_heat.iter().flatten())
                 .chain(e.radiation_heat.iter().flat_map(|r| r.0.iter()))
                 .chain(e.volume_heat.iter().flat_map(|v| v.last.iter()))
+                .chain(e.melt.iter().flat_map(|m| m.rows.iter()))
             {
                 let c = c as usize;
                 let w = e.volume[c] * cap[c];
@@ -8353,6 +8804,13 @@ pub struct EnergyBalance {
     /// and their exchange.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub volume_sources: Option<f64>,
+    /// Of `storage`, the latent heat of melting materials (W, step 41;
+    /// positive while they melt).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latent_storage: Option<f64>,
+    /// The solid and the liquid of every region that melts (step 41).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub melting: Vec<crate::melting::RegionMelt>,
     /// The enthalpy (W, ≤ 0 above the reference temperature) of the fog
     /// liquid that left the gas in the last step: to the walls (`[fog.drift]`,
     /// C8) and to the parcels of a spray (C3).
@@ -9044,6 +9502,11 @@ pub(crate) fn summaries_on(
                 if rs.iter().any(|r| r.inertia_scaling != 0.0) {
                     bal.inertia_scaling = Some(rs.iter().map(|r| r.inertia_scaling).sum());
                 }
+            }
+            // the latent part of the storage (step 41)
+            if sc.melt().is_some() {
+                bal.latent_storage = sc.melting_rate();
+                bal.melting = sc.melting_report();
             }
             // the held cells of the cycle loop (D204): what flows into them
             // is not stored; the Robin heat comes from outside the mesh

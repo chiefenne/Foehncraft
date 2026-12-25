@@ -911,6 +911,13 @@ pub(crate) fn restart_part(
         .iter()
         .find(|s| s.name == crate::porous_energy::FIELD)
         .cloned();
+    let liquid = states
+        .iter()
+        .find(|s| s.name == crate::melting::FIELD)
+        .map(|s| {
+            let f = s.phi.clone();
+            (f.clone(), s.old.clone().unwrap_or(f))
+        });
     let Some(st) = states.into_iter().find(|s| s.name == crate::energy::FIELD) else {
         return Ok(None);
     };
@@ -921,6 +928,7 @@ pub(crate) fn restart_part(
     Ok(Some(crate::restart::ChtRestart {
         matrix,
         matrix_old,
+        liquid,
         cell_id,
         t: st.phi,
         t_old: st.old,
@@ -993,6 +1001,15 @@ pub(crate) fn load_restart(
             name: crate::porous_energy::FIELD.into(),
             phi: remap(m),
             old: r.matrix_old.as_deref().map(remap),
+            psi: None,
+            wall: None,
+        });
+    }
+    if let Some((f, o)) = &r.liquid {
+        states.push(crate::scalar::ScalarState {
+            name: crate::melting::FIELD.into(),
+            phi: remap(f),
+            old: Some(remap(o)),
             psi: None,
             wall: None,
         });

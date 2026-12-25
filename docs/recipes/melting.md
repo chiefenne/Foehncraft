@@ -1,0 +1,265 @@
+# Melting and solidification
+
+Part of the [Recipes](../recipes.md): materials that change between solid and liquid ([step 41](../requirements/step41-melting-solidification.md)).
+
+| # | Recipe |
+|---|---|
+| 508 | [Let a material melt or freeze](#latent-heat) |
+| 510 | [Melt that flows past its solid](#melting-flow) |
+| 512 | [A sharper front for water and other pure substances](#melting-sharp-front) |
+| 514 | [Freezing that lifts the surface](#melting-surface) |
+| 516 | [Ice and water near 4 °C: tanks, pipes, stores](#ice-water) |
+
+---
+
+<a id="latent-heat"></a>
+## 508. Let a material melt or freeze
+
+**The material says it.** A material with a `melting` table changes phase
+wherever the case uses it, as the `[fluid]` or as the material of a solid
+region. Its own keys are those of the liquid; `solid` has what differs in
+the solid:
+
+```toml
+[fluid]
+material = "wax"
+
+[materials.wax]
+density = 800.0                      # one density for both phases
+viscosity = 4.0e-3
+specific_heat = 2200.0
+conductivity = 0.15
+[materials.wax.melting]
+solidus = 300.15                     # a mixture or an alloy melts over a range
+liquidus = 302.15
+latent_heat = 2.0e5                  # J/kg
+solid = { specific_heat = 2000.0, conductivity = 0.25 }
+```
+
+A pure substance takes `temperature = 273.15` in place of the range. The
+properties may follow the temperature, in both phases, with the forms of
+every material. The database has `water-ice` and `gallium`. The plain
+`water` does not freeze.
+
+**The case.** It needs `[time]` and `[energy]`. The start temperature says
+what is solid; cells that start exactly at the melting temperature of a pure
+substance are liquid, or ice with
+
+```toml
+[energy.melting]
+initial_liquid_fraction = 0.0
+```
+
+**The output.** `melting.csv` has per step and region the mean liquid
+fraction, the volumes of liquid and solid and the latent heat held by the
+liquid; the fields have `liquid_fraction`; the report has the same under
+`energy.melting`, and `latent_storage`, the part of the stored heat that
+melts (positive) or freezes.
+
+**Mesh and time step.** The front is one cell wide for a pure substance.
+Its position is found finer than a cell, the temperature next to it with
+the accuracy of a cell. A front that crosses less than about a cell per
+step is resolved well in time; larger steps stay stable and conserve the
+heat, and take more energy solves (`energy_solves` in `melting.csv`,
+about 8 per step in the wax case). If it says `MEL003`, the step was too large for the
+`iterations` of `[energy.melting]`.
+
+**With a metal beside it,** set
+`[solver.energy] preconditioner = "reduction"`: the wax between aluminium
+fins ran 2.7 times faster with it than with the default.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/freezing_front_neumann.toml --out output/neumann
+target/release/foehn flow examples/cases/flow/wax_fins_melting.toml --out output/wax_fins
+```
+
+**Limits.** No change of volume, steady runs, turbulence models, species,
+sprays, radiation, porous regions of a melting material or ranks yet.
+
+---
+
+<a id="melting-flow"></a>
+## 510. Melt that flows past its solid
+
+**Nothing to switch on.** A melting `[fluid]` flows as every other fluid
+does, with inlets, moving walls, `[flow] body_force` or `[gravity]` with
+`[buoyancy]`. Where it is solid, a drag C (1 − f)²/(f³ + 0.001) holds the
+velocity, implicit in the momentum equations. The solid stands still.
+
+```toml
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[buoyancy]
+model = "boussinesq"
+expansion_coefficient = 8.9e-4
+```
+
+**The constant of the drag** matters little for a pure substance: the front
+is one cell wide. The default is 10⁶ kg/(m³ s). For an alloy the melt creeps
+through the zone between solidus and liquidus, and the constant has a
+meaning: give the spacing of the dendrites, C = 180 μ/λ² (Kozeny and
+Carman):
+
+```toml
+[materials.my-alloy.melting]
+solidus = 850.0
+liquidus = 890.0
+latent_heat = 3.9e5
+dendrite_spacing = 5.0e-5            # m; or drag = 1.0e6
+```
+
+**Time step.** It follows the front and the melt, seconds in both cases of
+the gallery. In a narrow gap such a step is far above Δx²/ν, and the default
+pressure corrector can diverge there, with or without ice: set
+
+```toml
+[solver]
+corrector = "simplec"
+```
+
+**The front costs up to a cell.** The flow sees the solid from the centre of
+the first solid cell on: a gap of 40 cells gives 5 % too much kinetic
+energy, one of 80 cells 2.5 %.
+
+**`MEL003` in a few steps** is a front cell that ends its change just at the
+tolerance; the heat balance in `heat.csv` tells whether it matters.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/freezing_channel.toml --out output/channel
+target/release/foehn flow examples/cases/flow/octadecane_melting.toml --out output/octadecane
+```
+
+**Limits.** Laminar, transient, one density for both phases, one rank; the
+solid does not float or sink.
+
+---
+
+<a id="melting-sharp-front"></a>
+## 512. A sharper front for water and other pure substances
+
+**One key.**
+
+```toml
+[energy.melting]
+front = "sharp"                      # default "enthalpy"
+```
+
+The cell that melts or freezes then holds the front as a plane at the place
+that its liquid fraction gives. Heat crosses the true thickness of ice and
+water on both sides of it, and the melt feels the solid at the front, not
+at a cell centre.
+
+**When to use it.** For a pure substance (`temperature` in its `melting`
+table) where the thickness of the solid, the temperature next to it or the
+flow through the gap beside it matters: the errors are two to eleven times
+smaller on the same mesh.
+For a mixture or an alloy (`solidus`, `liquidus`) it is refused with
+`MEL001`: the change is spread over many cells there, and the enthalpy
+method is the right one.
+
+**What it costs.** About as many energy solves per step as the enthalpy
+method: 5 to 7 for the freezing front, 12 for the octadecane that melts.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/freezing_channel.toml --out output/channel_sharp \
+    --set energy.melting.front=sharp
+```
+
+**With a flow** keep the Courant number of the melt below about 4, with
+either method. In the octadecane case steps of 1 s (Courant number near 5)
+break down after some 1400 steps; steps of 0.5 s hold.
+
+**Limits.** Those of [recipe 510](#melting-flow).
+
+**`liquid_fraction` a little outside 0 to 1.** In a cell that the sharp
+front has just reached or is about to leave, the field can pass 0 or 1 by up
+to 0.01: that heat is on its way to the next cell.
+
+---
+
+<a id="melting-surface"></a>
+## 514. Freezing that lifts the surface
+
+**The melting goes to the phase.** With `[vof]` the phase that freezes has
+the table, and its solid has a density:
+
+```toml
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 1.8e-3
+specific_heat = 4200.0
+conductivity = 0.6
+[vof.phase.melting]
+temperature = 273.15
+latent_heat = 3.34e5
+solid = { density = 917.0, specific_heat = 2100.0, conductivity = 2.2 }
+```
+
+Leave `density` of the solid out and the ice is as heavy as the water.
+Metals and waxes shrink on freezing: a solid heavier than its liquid draws
+the surface down, which is the pipe on top of a casting.
+
+**Time step.** The ice allows seconds, the waves of the free surface do not:
+keep it below √(Δy/g) of the smallest cell (5 ms at 0.25 mm). Where the
+surface only moves up and down as a whole, as in the column, seconds work;
+there set `corrector = "simplec"`.
+
+**Leave the liquid a way out.** The solid stands still. Ice that closes over
+the water, as in a bottle that freezes from the top, leaves the water no
+room for its 9 %: the pressure solve then has no solution. That case needs
+the stress of the ice and is not covered.
+
+**Read the result.** `melting.csv` has the volumes of ice and water,
+`vof.csv` the volume of both below the surface. The field `volume_fraction`
+is water and ice together, `liquid_fraction` 1 minus the share of ice in the
+cell.
+
+**Limits.** One of the two phases melts; no sharp front, no evaporation of
+the same phase, laminar, one rank.
+
+---
+
+<a id="ice-water"></a>
+## 516. Ice and water near 4 °C: tanks, pipes, stores
+
+**Let water be densest at 4 °C.** One expansion coefficient has the wrong
+sign on one side of 4 °C, and the ice then grows in the wrong place. Give
+the water its density over the temperature and let the body force use it:
+
+```toml
+[materials.water.density]
+form = "expression"
+expression = "999.972 * (1 - 9.297173e-6 * abs(T - 277.17933)^1.894816)"
+source = "Gebhart & Mollendorf, Deep-Sea Res. 24 (1977) 831"
+
+[fluid]
+material = "water"
+temperature = 277.15                 # the density of every other term
+
+[buoyancy]
+model = "boussinesq"
+expansion = "curve"                  # no expansion_coefficient
+```
+
+The formula holds from 0 to 20 °C. An expression in T is sampled every
+0.5 K and joined by straight lines; if your density bends much within that,
+give it as a polynomial. The curve moves the melt only; the volume
+that freezing takes is [recipe 514](#melting-surface).
+
+**Only the steady ice matters?** It does not depend on the latent heat: set
+a tenth of it and the ice grows much faster. The water still takes its own
+time to reach the temperature of its middle; start with the one you expect
+there. Do not read times from such a run.
+
+**Cold pipes in a tank** are cut out of a box mesh with `[immersed]
+method = "cut"` and one `[[immersed.body]]` each; the boundary has the name
+of the body.
+
+**Flow through a cold pipe.** Set `corrector = "simplec"` and keep one outer
+iteration: at a large Courant number several of them swing to and fro. When
+the ice closes the pipe the inlet has nowhere to push the water to; drive
+the flow by a pressure difference if that can happen.

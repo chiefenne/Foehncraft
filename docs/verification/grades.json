@@ -125,7 +125,9 @@
    ],
    "gaps": [
     "no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)",
-    "the divergence that D478 cures was seen only on a confidential industrial polyhedral mesh; no public mesh with a feedback above 1 reproduces it in a flow run yet"
+    "the divergence that D478 cures was seen only on a confidential industrial polyhedral mesh; no public mesh with a feedback above 1 reproduces it in a flow run yet",
+    "the joined wall faces (#518) are tested on one cell; the KoflCraft meshes with curved walls (two tubes, a heat exchanger) were read by hand, no file of that kind is in the repository",
+    "interior faces that two cells share in pieces are joined in the discretisation only, the quality report still takes each piece alone"
    ],
    "range": {}
   },
@@ -975,6 +977,22 @@
    "range": {}
   },
   {
+   "id": "energy.melting",
+   "title": "Melting and solidification with latent heat (step 41, stages C1 to C4 and I1)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the measured case is 2D with one density: no front and back wall, no free surface",
+    "with the default enthalpy method the front is one cell wide for the heat and the flow, first order in the cell size; `front = \"sharp\"` places it inside the cell, for pure substances only",
+    "laminar, a solid at rest (freezing from the top of a closed volume is not covered), one rank, transient runs only",
+    "the density change only for a phase of [vof], checked in one dimension; the hump of the ice in a mould is not compared with a measurement",
+    "not run on a GPU yet"
+   ],
+   "range": {}
+  },
+  {
    "id": "energy.volume_sources",
    "title": "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)",
    "grade": "partial",
@@ -1124,6 +1142,21 @@
    "range": {}
   },
   {
+   "id": "cht.finned-tube-gap",
+   "title": "Finned tubes in a heated gap: a periodic unit and a finite row, laminar and k-ω SST, resolved in time",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured finned tube in a gap",
+    "two-dimensional wakes, no buoyancy"
+   ],
+   "range": {}
+  },
+  {
    "id": "cht.radiation",
    "title": "Thermal radiation across gas gaps and enclosures of a conjugate case: Monte Carlo bundles coupled to the energy equation, periodic wrap (R1b)",
    "grade": "partial",
@@ -1133,7 +1166,7 @@
    "gaps": [
     "a case without solid regions radiates through radiation.single_fluid (BFB-3a)",
     "grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)",
-    "one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host; run on GPU hardware only by tools/check/gpu_radiation.py (RTX 2080, 2026-12-23: nine meshes the same bits as the threads), and on meshes below 10 000 cells the device is mostly slower than the threads",
+    "one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host; the coupled runs ran on GPU hardware only by tools/check/gpu_radiation.py (RTX 2080, 2026-12-23: nine meshes the same bits as the threads), and on meshes below 10 000 cells the device is mostly slower than the threads",
     "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)",
     "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))",
     "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case",
@@ -1227,7 +1260,7 @@
    "gaps": [
     "the tests use synthetic lines only; ALBDF tables of real H2O/CO2 only as the look-up tables of gallery 387f",
     "rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)",
-    "no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)",
+    "published enclosures only through the look-up tables (radiation.enclosure); the slabs of Bordbar et al. 2014 not compared",
     "ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387); in the flow cht.radiation.kdist"
    ],
    "range": {}
@@ -1245,7 +1278,23 @@
     "a multi-group table groups the spectrum by the reference mixture at its lowest and highest temperature: mixtures far from the reference are grouped less well (not measured yet)",
     "one pressure per table; no pressure axis",
     "states outside the table are clamped to its edge (counted, not extrapolated)",
-    "no comparison with published FSCK/SLW tables or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002"
+    "no comparison with published FSCK/SLW tables; the enclosures of Goutière et al. 2000 and Coelho 2002 in radiation.enclosure, Bordbar et al. 2014 not compared"
+   ],
+   "range": {}
+  },
+  {
+   "id": "radiation.enclosure",
+   "title": "Gas models side by side in a box with prescribed temperature and H2O/CO2: Monte Carlo and rays without noise, against published narrow-band enclosures (RA4)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the published values are results of a narrow-band model, good to a few per cent (our own line-by-line box with HITRAN lines at 1000 K lands 0.4 to 5.5 % from them), not exact references",
+    "no line-by-line solution of the hot cases: the HITEMP lists are needed on the user's machine",
+    "FSCK and SLW not run for the hot single-gas cases (2 and 4), the oxy case and the slabs of Bordbar et al. 2014: no table covers them",
+    "the flame looks 20 % H2O and 10 % CO2 up diluted (about 3 % less wall flux) and holds the cells above 1700 K at the edge of the table",
+    "rays between black walls only; boxes of equal cells; no soot, no scattering"
    ],
    "range": {}
   },
@@ -1260,7 +1309,7 @@
     "tables of real H2O/CO2 for one range only (300 to 1700 K, x_H2O 0.05 to 0.15, x_CO2 0.03 to 0.09, 1 atm, lines above 1e-25 cm/molecule); other ranges need the HITEMP lists on the user's machine (recipe 387f)",
     "one uniform composition and pressure over the radiating regions (no species fields)",
     "rank-correlated FSCK and SLW with one reference state: multi-scale FSCK (one g per bundle) and SLW-1 are not built yet",
-    "no comparison with the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify)",
+    "compared with published enclosures at prescribed temperature only (radiation.enclosure), no published coupled case",
     "no soot, no scattering",
     "one rank; the bundles on the device as in cht.radiation (GPU plan G5)"
    ],
@@ -1276,6 +1325,24 @@
    ],
    "gaps": [
     "no reference-data case (a heat sink or a conjugate channel against an experiment or a correlation)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "cht.measured-heat-sink",
+   "title": "Measured printed heat sinks rebuilt: a pin array and topology-optimised fins in an air duct (step 30, V1)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "gaps written"
+   ],
+   "gaps": [
+    "the measured values are read from charts and the source states no uncertainty: an agreement closer than about 10 % cannot be told",
+    "the medium meshes of the comparison are not converged: the fine meshes raise the thermal resistance at 12 Pa by 1.4 % (pins) and 2.2 % (optimised), the extrapolation by 2.1 to 2.6 % and 4.2 to 4.8 %",
+    "the optimised fins are traced from a figure, good to 0.06 mm on each wall: fins thicker by that raise the thermal resistance at 12 Pa by 4.3 % and lower the air speed by 21 %; the computed speed of the optimised sink is 15 to 25 % above the published one",
+    "constant properties (properties that follow the temperature: +3.1 and +4.8 % at a given pressure drop), a parabolic inlet profile (flat: +2.9 and +7.9 %), laminar flow up to a duct Reynolds number of 4 000, a uniform heat flux in place of the thermoelectric generator, symmetry planes in place of the duct side walls, smooth walls",
+    "the wake of the pin array swings on the whole strip and a steady run does not settle; no time-accurate run with averaged heat transfer yet",
+    "a [[monitor]] cannot read a boundary of a solid region or a region interface (MON003): the sink temperature is read from flow.json after the run"
    ],
    "range": {}
   },
@@ -3101,7 +3168,7 @@
   },
   {
    "id": "sph.liquid",
-   "title": "Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4)",
+   "title": "Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4 and S7)",
    "grade": "partial",
    "why": [
     "gaps written"
@@ -3113,7 +3180,8 @@
     "at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 4 to 26 of 82 350 particles, down to -11 000 Pa and up to +29 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there",
     "the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm",
     "particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet",
-    "wall function: a disc in a closed housing (Daily & Nece 1960) has about a third less torque than the published fit at Re 1e6 with 24 particles per radius, closer than with 16; a gear in an oil bath has 0.09 N m at 1000 rpm and 0.19 at 3000 rpm, against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth; finer particles and air not tried",
+    "wall function: a gear in an oil bath has 0.14 N m at 1000 rpm and 0.32 at 3000 rpm (0.09 and 0.19 before the layers of turning walls, D514), against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth where they enter it; finer particles and air not tried",
+    "wall function on turning walls (D514): in a closed housing with laminar layers (Re 1e5) the liquid turns at 0.42 of the disc's rate where about 0.36 is measured, so the torque in balance is 8 % low (5 % with 24 particles on the radius): the layer along the shroud is thinner than a particle; whether a layer is turbulent is not modelled, the larger stress counts, which is up to 1.6 times too much on a disc in a liquid at rest between local Reynolds numbers of 3.5e4 and 2.6e5; a wall slower than 0.23 of the liquid above it takes the layer of a liquid only a little faster than the wall; the flow along the walls that the layers drive is not resolved; not run on a GPU yet",
     "no surface tension; air only in the coupling with the finite volumes"
    ],
    "range": {}
@@ -3368,11 +3436,27 @@
    "gaps": [
     "the dam-break front runs 5 to 17 % ahead of the measurements on meshes a/16 and a/32 alike (the early part of the gap may be the lifting time of the experiment's gate); the measured points are read from the text of the paper and still to be checked against the scan",
     "the static drop keeps spurious currents of 0.18 m/s (Ca ~ 3e-3) and a Laplace jump 8 % low: the curvature is from twice-smoothed alpha, no height functions yet",
-    "no turbulence model with an elliptic equation, no hybrid RANS-LES or LES, species, sprays, penalised immersed bodies, sliding meshes in conformal stepping, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)",
+    "no turbulence model with an elliptic equation, no hybrid RANS-LES, species, sprays, penalised immersed bodies, sliding meshes in conformal stepping, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)",
     "on a GPU (RTX 2080, 2026-12-23) the nine rows of the sweep ran 2.2 to 5.9 times as fast as the CPU above 7,000 cells; seven agree with the CPU to 1.1e-9 of the range. The drop on a wall and film boiling differed by 4.2e-3 and 4.7e-4, as much as two CPU runs one bit apart; the cause is fixed (gallery 490), the two rows have not yet run on a GPU again",
     "with the default solver.rhie_chow the cell velocity at the interface of a slug that is pushed lags behind the flux by 8 % (14 % on a squeezed mesh); 0.5 to 0.8 % with \"transient\"",
     "two sheared layers of different viscosity converge a little slower than first order (one mean viscosity at the face of the interface); with nu dt/dx^2 far above 1 and a jump of the viscosity one outer iteration per step can diverge, because the transposed stress is explicit (three are stable)",
     "the kinetic-energy balance (BAL003) is not adapted to the variable density of the mixture and may warn"
+   ],
+   "range": {}
+  },
+  {
+   "id": "multiphase.vof-les",
+   "title": "Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori tool (step 38, LM3, D490, D493, D496)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one mesh ratio: the coarse runs have half the resolution of the fine one; larger ratios and the comparison of the closures in decaying turbulence are stage LM5",
+    "the subgrid surface tension by scale similarity correlates only 0.1 to 0.3 with the exact term in the mixing run and needs a coefficient of 2 to 12: off by default",
+    "in the dam break the numerical dissipation (0.52 kJ) is larger than the subgrid one (0.30 kJ), and the water gains 6 to 11 % more kinetic energy than gravity gives in the first 0.15 s, with and without a subgrid model",
+    "no dynamic procedure (LM4) or wall model with two fluids; the subgrid flux of the volume fraction not with the energy equation; on a GPU only ten steps of the dam break have run (Quadro RTX 4000: CPU = GPU to 1.6e-10 of the range, 5.2 times as fast), not the mixing run or the jet",
+    "the period of the cavities of the plunging jet is not compared with a published number: the run of 0.6 s is too short for one"
    ],
    "range": {}
   },
@@ -3458,9 +3542,25 @@
    ],
    "gaps": [
     "the blending fractions (0.3 and 0.7) and the drop size of the liquid are choices, not measured; no packed layer, phase inversion or settling time is compared with measurements; the steam core of the pipe and the settling box are demonstrations",
-    "spurious currents at a sharp interface: in the settling box the cell velocities at the interface reach 3 cm/s after 10 s and 9 cm/s at 30 s while the face fluxes keep the layers in place (the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure); a face-based force as D293 (5) of the volume of fluid is not built; the stratified channel and the B-9 boiling case of the plan are not run",
+    "with the default force of the cells spurious currents stay at a sharp interface (3 cm/s after 10 s, 9 cm/s at 30 s in the settling box); pressure_force = \"face\" removes them (multiphase.two-fluid-face-force); the stratified channel and the B-9 boiling case of the plan are not run",
     "one velocity field per phase: the liquid's drops in a packed layer and the liquid around bubbles share one velocity; a second liquid is a dispersed phase lighter than [fluid] (TWF001 refuses a heavier one)",
     "the drag between two dispersed phases uses the other phases' velocities of the start of the outer iteration (lagged in the rows, exact in the elimination); transient BDF1, one process; the GPU (PTX) entry two_fluid_blend is built but was never run on a GPU"
+   ],
+   "range": {}
+  },
+  {
+   "id": "multiphase.two-fluid-face-force",
+   "title": "Face-based pressure force of the two-fluid model: layers at rest stay at rest at every density ratio; start fractions as expressions (L3, D555)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measurement is compared (the stratified channel is not run); the wave theory holds for layers that do not slip, so the box takes 0.1 mm drops and bubbles, whose drag locks the phases in the cells of the surface; with 1 mm the wave loses more than half its height in half a swing, and a drag law for a large sharp surface is not built",
+    "small eddies in the air above the steps of the sloshing surface, up to about twice the speed of the main flow",
+    "drops that fall through more than about one cell per step break a run at the density ratio of air and water (1 mm drops, 1 ms, 2.5 mm cells); explicit transport of the fractions",
+    "tested on orthogonal meshes only in the runs (unequal cell heights in the kernel tests); transient BDF1, one process; the GPU (PTX) entries are built but were never run on a GPU"
    ],
    "range": {}
   },
@@ -3516,6 +3616,24 @@
    "range": {}
   },
   {
+   "id": "multiphase.nozzle-handover",
+   "title": "The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the throttle is a slab without side walls: its mass flow is 3 to 7 % above the measured one, of which the boundary layers on the side walls are estimated at 2 to 6 %",
+    "ECN Spray C: the means cover 0.8 us (half a passage of the hole); then the shed vapour collapses in the liquid-filled chamber and the run with its incompressible liquid breaks (18.2 to 18.6 us)",
+    "ECN Spray C is axisymmetric: X-ray pictures show thick cavitation on one side only, so the vapour fraction at the exit is not validated",
+    "one liquid density: at 1500 bar n-dodecane is about 12 % denser than at the exit",
+    "the hand-over holds time means; swings of the vapour sheet do not reach the spray",
+    "`spray_c_handover_injectors` has no run in the verification manual or in CI",
+    "`spray_c_nominal_injectors` has no run in the verification manual or in CI"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.wall-boiling",
    "title": "Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)",
    "grade": "partial",
@@ -3529,6 +3647,21 @@
     "water only (IAPWS-IF97 at one system pressure), heat flux walls only (no conjugate wall), one bubble size per cell from the subcooling; transient BDF1, one process; the GPU (PTX) entries are built but not yet run on a GPU",
     "one mesh per case (12 radial cells of 0.5 mm, about half a departure bubble), no mesh study; 0.25 mm wall cells filled with vapour and diverged",
     "Bartolomei B-9 (6.8 MPa, 2 MW/m2, void beyond 0.7) has no case: it diverges after 0.5 s at 0.5 ms (backflow through the outlet into the boiling wall cells; backflow = \"suppress\" did not cure it) and after 1.1 s at 0.25 ms, as the flow leaves the bubbly regime of the closures; its measured points stay in the study"
+   ],
+   "range": {}
+  },
+  {
+   "id": "structure.solidification",
+   "title": "Residual stress of a part that freezes and cools: a march through the temperatures of a flow run with von Mises yield (step 41, stage R1)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured residual stress",
+    "no creep or relaxation near the solidus, small strains, no gap between casting and mould",
+    "the stress does not act back on the flow or the heat"
    ],
    "range": {}
   },

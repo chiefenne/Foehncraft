@@ -90,6 +90,9 @@ pub enum SgsModel {
     Amd,
     /// Smagorinsky, C = 0.17 (the classic model of the dynamic procedure).
     Smagorinsky,
+    /// A transport equation of the subgrid kinetic energy k, ν = C_k Δ √k
+    /// with C_k = 0.094 (Yoshizawa & Horiuti 1985; step 38, LM3).
+    KEquation,
     /// No model (implicit LES).
     None,
 }
@@ -102,7 +105,7 @@ impl SgsModel {
             Self::Vreman => Some(sgs::VREMAN),
             Self::Amd => Some(sgs::AMD),
             Self::Smagorinsky => Some(sgs::SMAGORINSKY),
-            Self::None => None,
+            Self::KEquation | Self::None => None,
         }
     }
 
@@ -114,6 +117,7 @@ impl SgsModel {
             Self::Vreman => "vreman",
             Self::Amd => "amd",
             Self::Smagorinsky => "smagorinsky",
+            Self::KEquation => "k-equation",
             Self::None => "none",
         }
     }
@@ -136,12 +140,14 @@ pub enum FilterWidth {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LesSection {
-    /// The subgrid model: `sigma` (default), `wale`, `vreman`, `amd` or
+    /// The subgrid model: `sigma` (default), `wale`, `vreman`, `amd`,
+    /// `smagorinsky`, `k-equation` (one transport equation, step 38) or
     /// `none` (implicit LES).
     #[serde(default)]
     pub model: SgsModel,
     /// The model constant (default: the published value: σ 1.35, WALE
-    /// 0.325, Vreman 0.07, AMD 0.3).
+    /// 0.325, Vreman 0.07, AMD 0.3, Smagorinsky 0.17, C_k of `k-equation`
+    /// 0.094).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constant: Option<f64>,
     /// The filter width: `cube-root` (default), `max-extent` or
@@ -156,6 +162,14 @@ pub struct LesSection {
     /// `[les.dynamic]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dynamic: Option<DynamicSection>,
+    /// The settings of `model = "k-equation"` (step 38, LM3):
+    /// `[les.k_equation]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub k_equation: Option<crate::les_interface::KEquationSection>,
+    /// The subgrid terms of an interface with `[vof]` (step 38, LM3):
+    /// `[les.interface]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface: Option<crate::les_interface::InterfaceSection>,
 }
 
 /// How the dynamic procedure averages L:M and M:M.
@@ -212,8 +226,11 @@ fn refused(case: &FlowCase) -> Option<&'static str> {
     if !case.regions.is_empty() {
         return Some("regions (conjugate heat transfer, several fluids, porous regions)");
     }
-    if !case.vof.is_empty() || !case.two_fluid.is_empty() {
-        return Some("a multiphase model");
+    if !case.two_fluid.is_empty() {
+        return Some("the two-fluid model ([two_fluid])");
+    }
+    if let Some(what) = crate::les_interface::refused(case) {
+        return Some(what);
     }
     if crate::compressible::wanted(case) {
         return Some("the all-speed form");
@@ -294,6 +311,7 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             ));
         }
     }
+    crate::les_interface::validate(case)?;
     if let Some(w) = &c.wall_model {
         if case.run.ranks.iter().any(|&r| r > 1) {
             return Err(bad(
@@ -361,6 +379,15 @@ pub struct LesFields {
     /// The coefficient C of the dynamic procedure per cell (empty without
     /// `[les.dynamic]`).
     pub coefficient: Vec<f64>,
+    /// k per cell of the one-equation model (m²/s²; empty without it).
+    pub k: Vec<f64>,
+    /// The factor of ν_sgs at the interface per cell (empty without
+    /// `[les.interface] damping`).
+    pub damping: Vec<f64>,
+    /// The cells per diameter of a drop of the local curvature, 4/(|κ| Δ)
+    /// in the cells of the interface, 0 elsewhere (empty without a surface
+    /// tension; D496).
+    pub resolution: Vec<f64>,
 }
 
 impl LesFields {
@@ -371,19 +398,33 @@ impl LesFields {
             ("filter_width", self.filter_width.as_slice()),
             ("sgs_viscosity_ratio", self.ratio.as_slice()),
         ];
-        if !self.coefficient.is_empty() {
-            v.push(("sgs_dynamic_coefficient", self.coefficient.as_slice()));
+        for (name, values) in [
+            ("sgs_dynamic_coefficient", &self.coefficient),
+            ("k_sgs", &self.k),
+            ("sgs_interface_damping", &self.damping),
+            ("cells_per_drop_diameter", &self.resolution),
+        ] {
+            if !values.is_empty() {
+                v.push((name, values.as_slice()));
+            }
         }
         v
     }
 
     /// The units of [`Self::output`] for the field file.
-    pub fn units(&self) -> &'static str {
-        if self.coefficient.is_empty() {
-            "; nu_sgs m2/s; filter_width m; sgs_viscosity_ratio 1"
-        } else {
-            "; nu_sgs m2/s; filter_width m; sgs_viscosity_ratio 1; sgs_dynamic_coefficient 1"
-        }
+    pub fn units(&self) -> String {
+        self.output()
+            .iter()
+            .map(|(name, _)| {
+                let unit = match *name {
+                    "nu_sgs" => "m2/s",
+                    "filter_width" => "m",
+                    "k_sgs" => "m2/s2",
+                    _ => "1",
+                };
+                format!("; {name} {unit}")
+            })
+            .collect()
     }
 }
 
@@ -416,6 +457,14 @@ pub struct Les {
     fields_current: bool,
     /// The dynamic procedure (`[les.dynamic]`).
     dynamic: Option<Dynamic>,
+    /// Δ per cell on the device ([`filter_buffer`]).
+    delta_buf: Option<crate::device::Buf>,
+    /// The one-equation model (`model = "k-equation"`).
+    pub(crate) k_model: Option<crate::les_interface::KModel>,
+    /// The cell volumes on the device ([`crate::les_interface::integrals`]).
+    pub(crate) volume_buf: Option<crate::device::Buf>,
+    /// The laminar face viscosity that is on the device.
+    mu_sent: Option<Arc<Vec<f64>>>,
 }
 
 /// The state of the dynamic procedure.
@@ -524,6 +573,10 @@ impl Les {
             wall_on_device: false,
             sizes: (d.n_interior, d.n_faces - d.n_interior),
             fields_current: false,
+            delta_buf: None,
+            k_model: None,
+            volume_buf: None,
+            mu_sent: None,
             dynamic: c.dynamic.as_ref().and_then(|dy| {
                 let model = kernel?;
                 let c0 = sgs::static_coefficient(
@@ -586,6 +639,11 @@ impl Les {
             d.have_old = false;
             d.step = None;
         }
+    }
+
+    /// ν_sgs per cell on the device (`None` before the first update).
+    pub(crate) fn viscosity_buffer(&self) -> Option<crate::device::Buf> {
+        self.bufs.map(|b| b.nu)
     }
 
     /// The coupling of the energy equation and the passive scalars to the
@@ -867,15 +925,27 @@ pub fn update(fl: &mut crate::simplec::Flow, step: usize, dt: f64) -> Result<()>
     let b = match les.bufs {
         Some(b) => {
             // (a viscosity that varies with the temperature or the fluid)
-            if fl.phys.mu_face.is_some() {
+            let sent = match (&fl.phys.mu_face, &les.mu_sent) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, _) => true,
+                _ => false,
+            };
+            if !sent {
                 let mu = lam(fl);
                 fl.dev.upload(b.mu, &mu)?;
+                if let Some(l) = fl.les.as_mut() {
+                    l.mu_sent = fl.phys.mu_face.clone();
+                }
             }
             b
         }
         None => {
-            let delta = fl.dev.alloc(nc)?;
-            fl.dev.upload(delta, &les.delta)?;
+            let Some(delta) = filter_buffer(fl)? else {
+                return Ok(());
+            };
+            let Some(les) = fl.les.as_ref() else {
+                return Ok(());
+            };
             let nu = fl.dev.alloc(nc)?;
             let mu = fl.dev.alloc(nf)?;
             let mask = fl.dev.alloc(nf - ni)?;
@@ -896,6 +966,7 @@ pub fn update(fl: &mut crate::simplec::Flow, step: usize, dt: f64) -> Result<()>
             };
             if let Some(l) = fl.les.as_mut() {
                 l.bufs = Some(b);
+                l.mu_sent = fl.phys.mu_face.clone();
             }
             b
         }
@@ -918,6 +989,14 @@ pub fn update(fl: &mut crate::simplec::Flow, step: usize, dt: f64) -> Result<()>
         } else {
             fl.dev.sgs_cells(&ops)?;
         }
+    }
+    let grad_u = fl.f.grad_u;
+    if let Some(k) = fl.les.as_mut().and_then(|l| l.k_model.as_mut()) {
+        k.viscosity(fl.dev.as_mut(), b.delta, grad_u, b.nu)?;
+    }
+    // the damping at the interface of two fluids (step 38, LM3)
+    if let Some(f) = fl.vof.as_deref().and_then(|v| v.subgrid.as_ref()?.factor()) {
+        fl.dev.product(b.nu, 1.0, b.nu, f)?;
     }
     // the wall model (LES5): the wall-face viscosities, and the corrected
     // ν_sgs below the exchange points with tssc. On one rank the columns
@@ -1022,6 +1101,19 @@ pub fn update(fl: &mut crate::simplec::Flow, step: usize, dt: f64) -> Result<()>
         l.fields_current = false;
     }
     Ok(())
+}
+
+/// The filter width Δ per cell on the device (`None` without `[les]`).
+pub(crate) fn filter_buffer(fl: &mut crate::simplec::Flow) -> Result<Option<crate::device::Buf>> {
+    let Some(l) = fl.les.as_mut() else {
+        return Ok(None);
+    };
+    if l.delta_buf.is_none() {
+        let b = fl.dev.alloc(fl.disc.n_cells)?;
+        fl.dev.upload(b, &l.delta)?;
+        l.delta_buf = Some(b);
+    }
+    Ok(l.delta_buf)
 }
 
 /// ν_sgs of the dynamic procedure into `b.nu` (with its halo on ranks).
@@ -1308,9 +1400,18 @@ pub fn refresh_fields(fl: &mut crate::simplec::Flow) -> Result<()> {
     }
     // the own cells (the halo entries only served the faces)
     nu.truncate(d.n_cells);
+    // the laminar viscosity per cell: of the mixture with two fluids
+    let mixture = fl
+        .vof
+        .as_deref()
+        .map(|v| (v.properties().1, v.alpha_host.as_slice()));
+    let mu_cell = |c: usize| match mixture {
+        Some(([m1, m2], a)) => a[c] * m1 + (1.0 - a[c]) * m2,
+        None => fl.phys.mu,
+    };
     let ratio: Vec<f64> = (0..nu.len())
         .map(|c| {
-            let nul = fl.phys.mu / fl.phys.rho_at(c);
+            let nul = mu_cell(c) / fl.phys.rho_at(c);
             if nul > 0.0 { nu[c] / nul } else { 0.0 }
         })
         .collect();
@@ -1321,7 +1422,24 @@ pub fn refresh_fields(fl: &mut crate::simplec::Flow) -> Result<()> {
         Some(cb) => fl.dev.download(cb)?,
         None => Vec::new(),
     };
+    let k = match les.k_model.as_ref().map(|k| k.k) {
+        Some(b) => fl.dev.download(b)?,
+        None => Vec::new(),
+    };
+    let (damping, resolution) = match fl.vof.as_deref() {
+        Some(v) => {
+            let f = match v.subgrid.as_ref().and_then(|s| s.factor()) {
+                Some(b) => fl.dev.download(b)?,
+                None => Vec::new(),
+            };
+            (f, v.cells_per_diameter(fl.dev.as_mut(), &delta)?)
+        }
+        None => Default::default(),
+    };
     let fields = LesFields {
+        k,
+        damping,
+        resolution,
         model,
         filter_width: delta,
         nu_sgs: nu,

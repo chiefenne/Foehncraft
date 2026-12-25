@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**267 features: 51 verified, 215 partial, 1 unverified.**
+**275 features: 51 verified, 223 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -105,6 +105,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Energy | [Temperature, heat-flux, heat-flow and convection walls](#energy-wall-conditions) | verified |
 | Energy | [Wall heat flux, heat transfer coefficient and Nusselt number (derived fields)](#energy-wall-heat) | partial |
 | Energy | [Energy with a turbulence model (thermal wall function, Pr_t)](#energy-turbulent) | partial |
+| Energy | [Melting and solidification with latent heat (step 41, stages C1 to C4 and I1)](#energy-melting) | partial |
 | Energy | [Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)](#energy-volume_sources) | partial |
 | Energy | [Water and steam of IAPWS-IF97: states, saturation, transport properties and the if97 material form (SF7a)](#materials-if97-water-steam) | partial |
 | Energy | [One-dimensional water and steam tube circuits of a boiler: two-phase pressure drop, flow boiling, CHF margin and natural circulation (steam furnace SF7b)](#circuits-water-steam) | partial |
@@ -117,10 +118,12 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Conjugate heat transfer | [Several fluids and materials in one case (fluid parts)](#cht-several-fluids) | partial |
 | Conjugate heat transfer | [Heat pipes: phase-change interface between a wick and its vapour (D401, D403)](#cht-heat-pipe) | partial |
 | Conjugate heat transfer | [Periodic conjugate heat transfer: pairs through fluids and solids, the developed temperature per fluid](#cht-periodic) | partial |
+| Conjugate heat transfer | [Finned tubes in a heated gap: a periodic unit and a finite row, laminar and k-ω SST, resolved in time](#cht-finned-tube-gap) | partial |
 | Conjugate heat transfer | [Thermal radiation across gas gaps and enclosures of a conjugate case: Monte Carlo bundles coupled to the energy equation, periodic wrap (R1b)](#cht-radiation) | partial |
 | Conjugate heat transfer | [Weighted sum of grey gases for H2O/CO2 gas in coupled radiation: published sets or an own table, one Monte Carlo call per grey gas (RA2, R1f)](#cht-radiation-wsgg) | partial |
 | Conjugate heat transfer | [FSCK and SLW look-up tables in coupled radiation: one Monte Carlo call per g point (RA4, part 2)](#cht-radiation-kdist) | partial |
 | Conjugate heat transfer | [Conjugate heat transfer with a turbulence model](#cht-turbulent) | partial |
+| Conjugate heat transfer | [Measured printed heat sinks rebuilt: a pin array and topology-optimised fins in an air duct (step 30, V1)](#cht-measured-heat-sink) | partial |
 | Conjugate heat transfer | [Contact resistances and thin walls](#cht-contact-thin-wall) | verified |
 | Conjugate heat transfer | [Orthotropic solids (axes per region)](#cht-orthotropic) | verified |
 | Conjugate heat transfer | [Heat sources per region](#cht-region-source) | partial |
@@ -168,6 +171,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Radiation | [k-distribution tables, the FSCK slab and our own WSGG fit from line-by-line spectra (RA3, part 2)](#radiation-kdist) | partial |
 | Radiation | [SLW model and ALBDF tables from line-by-line spectra (RA4 groundwork)](#radiation-slw) | partial |
 | Radiation | [FSCK and SLW look-up tables from line-by-line spectra (RA4, part 1)](#radiation-kdist_tables) | partial |
+| Radiation | [Gas models side by side in a box with prescribed temperature and H2O/CO2: Monte Carlo and rays without noise, against published narrow-band enclosures (RA4)](#radiation-enclosure) | partial |
 | Radiation | [A reacting furnace radiates to its walls: Monte Carlo radiation with local WSGG beside reacting flows, membrane walls and black openings, an energy-conserving coupling and a per-face wall table (step 35, BFB-3)](#radiation-reacting_furnace) | partial |
 | Radiation | [Scattering particles in the Monte Carlo radiation: Henyey-Greenstein, absorption added to every grey gas (C9, D497)](#radiation-scattering) | partial |
 | Buoyancy | [Gravity and the Boussinesq buoyancy (balanced force)](#buoyancy-boussinesq) | partial |
@@ -260,19 +264,23 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Structures | [Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)](#structure-body) | partial |
 | Structures | [A body on its spring law moved by the flow, with mesh morphing and a seal (relief valve stage RV2, MS1, MS3)](#structure-body_flow) | partial |
 | Structures | [A relief plate moved by the flow on a block grid of one topology, smoothed during the run, with sliding walls (relief valve block-mesh stages BV2, BV3)](#structure-body_flow_block) | partial |
+| Structures | [Residual stress of a part that freezes and cools: a march through the temperatures of a flow run with von Mises yield (step 41, stage R1)](#structure-solidification) | partial |
 | Structures | [Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)](#structure-temperature-field) | partial |
 | Moving meshes and solids | [Deforming meshes with a prescribed node displacement, and the piston (stage MS0)](#mesh-deforming) | partial |
 | Moving meshes and solids | [Mesh motion from a motion bundle of the mesher, and the replay of a bundle without flow (engine stage EN0)](#engine-motion-bundle) | partial |
 | Moving meshes and solids | [Hand-over of the solution between the epoch meshes of a motion bundle at an event (engine stage EN1)](#engine-epoch-handover) | partial |
 | Multiphase | [Two fluids by the volume of fluid: THINC, CICSAM, balanced gravity and surface tension (L3, MP1, D293)](#multiphase-vof) | partial |
+| Multiphase | [Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori tool (step 38, LM3, D490, D493, D496)](#multiphase-vof-les) | partial |
 | Multiphase | [Energy and phase change in the volume of fluid: mixture energy, interface cells held at T_sat, volume source in the continuity (L3, MP2, SF14, D351)](#multiphase-vof-phase-change) | partial |
 | Multiphase | [Two-fluid (Euler-Euler) model of dispersed bubbles: two momentum equations, one volume-continuity pressure, drag by partial elimination, lift, wall lubrication, dispersion, bubble-induced viscosity (L3, MP3, D352 to D356)](#multiphase-two-fluid) | partial |
 | Multiphase | [N dispersed phases in the two-fluid model: phase list, exact drag elimination (arrowhead, O(N)), one volume-continuity pressure, closures on the total dispersed fraction, sum check (L3, MP5, D380 to D383)](#multiphase-two-fluid-phases) | partial |
 | Multiphase | [Numerics base of the two-fluid model: bounded second-order transport of the fractions in the mixture form with exact sum, virtual mass, restart, timing line (L3, MP5a)](#multiphase-two-fluid-numerics-base) | partial |
 | Multiphase | [Blending of the continuous phase in the two-fluid model: every phase continuous by its own fraction, drag of every pair of phases, N x N drag solve per cell, forces of bubbles faded with the liquid's weight, hydrostatic rows of walls across gravity (L3, MP5e)](#multiphase-two-fluid-blending) | partial |
+| Multiphase | [Face-based pressure force of the two-fluid model: layers at rest stay at rest at every density ratio; start fractions as expressions (L3, D555)](#multiphase-two-fluid-face-force) | partial |
 | Multiphase | [Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)](#multiphase-two-fluid-phase-turbulence) | partial |
 | Multiphase | [Full enthalpy of every phase in the two-fluid model: a temperature per phase, heat exchange between the phases (Ranz-Marshall in series with an inside Nusselt number), density as constant, ideal gas or IF97 at the local pressure with the compressibility in the fractions and the pressure equation, flashing and condensation of water at the local saturation temperature (L3, MP5c)](#multiphase-two-fluid-energy) | partial |
 | Multiphase | [Cavitation in the two-fluid model: vapour bubbles that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size; the rate and volume sources corrected after the pressure solve, saturated vapour in the bubbles, sheet cavities up to 99 % vapour with the blending, the Delft venturi against X-ray void fractions; water and the liquids of the library (nitrogen, parahydrogen) with a thermal bound of the rate, dense clouds carried by small drops (step 36, CV1, CV2, CV2b)](#multiphase-two-fluid-cavitation) | partial |
+| Multiphase | [The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)](#multiphase-nozzle-handover) | partial |
 | Multiphase | [Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)](#multiphase-wall-boiling) | partial |
 | Multiphase | [Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)](#fog-qmom) | partial |
 | Multiphase | [Fog on condensation nuclei: kappa-Koehler and Fletcher activation, liquid carried once (C5, C6)](#fog-nuclei) | partial |
@@ -440,11 +448,16 @@ Gaps:
 - consistency: [`the_lagged_gauss_gradient_settles_once_strong_wall_feedback_takes_the_cell_value`](../../crates/foehncraft-flow/tests/quality.rs): with the wall pressure as the cell value where the feedback is 0.8 or more, the lagged Gauss gradient forgets its start (D478)
 - exact: [`the_gauss_weights_give_the_exact_gradient_of_a_linear_field_without_skewness`](../../crates/foehncraft-flow/tests/quality.rs): Gauss gradient exact for a linear field
 - consistency: [`raw_gmsh_tetrahedra_converge_with_the_remediation`](../../crates/foehncraft-flow/tests/quality.rs): raw Gmsh tetrahedra converge with it and fail without it
+- exact: [`the_pieces_of_a_wall_face_are_judged_as_one_face`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): a thin cell whose wall face is four triangles round a middle point reads 0 degrees on its wall, not above 80 as each piece alone
+- exact: [`a_steep_joined_face_counts_once`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): a sheared thin cell has four faces at 76 degrees; the wall face in four pieces counts once
+- exact: [`faces_on_two_sides_of_an_edge_of_the_wall_stay_apart`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): two faces of a cell on one boundary that meet at a right angle keep their own angles, bit for bit
 
 Gaps:
 
 - no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)
 - the divergence that D478 cures was seen only on a confidential industrial polyhedral mesh; no public mesh with a feedback above 1 reproduces it in a flow run yet
+- the joined wall faces (#518) are tested on one cell; the KoflCraft meshes with curved walls (two tubes, a heat exchanger) were read by hand, no file of that kind is in the repository
+- interior faces that two cells share in pieces are joined in the discretisation only, the quality report still takes each piece alone
 
 <a id="mesh-operator-check"></a>
 
@@ -1008,6 +1021,7 @@ Gaps:
 
 - exact: [`poiseuille_periodic`](../../examples/cases/flow/poiseuille_periodic.toml): periodic Poiseuille flow, second order (manual: observed order in space (finest pair) 1.8 – 2.2) ([results](stage6.md#periodic-boundaries-part-6p))
 - exact: [`periodic_poiseuille_equals_the_open_channel`](../../crates/foehncraft-flow/tests/periodic.rs): equals the open channel
+- consistency: [`a_ribbed_module_is_driven_by_its_mass_flow`](../../crates/foehncraft-flow/tests/periodic.rs): a module with a rib across the flow: the pressure gradient found by the mass-flow drive gives that mass flow back to 10⁻⁵
 - consistency: [`periodic_restart_continues_bit_identically`](../../crates/foehncraft-flow/tests/periodic.rs): restart continues bitwise
 
 <a id="bc-periodic_turned"></a>
@@ -1512,6 +1526,44 @@ Gaps:
 
 - no reference-data case of the energy equation with turbulence (the passive-scalar path has them; the energy path is checked against it)
 
+<a id="energy-melting"></a>
+
+### Melting and solidification with latent heat (step 41, stages C1 to C4 and I1)
+
+**partial** (gaps written) · id `energy.melting` · switch `[materials.<name>.melting], [[vof.phase]] melting, [buoyancy] expansion` · decisions D540, D541, D542, D543, D544, D545, D546, D547, D548
+
+- exact: [`freezing_front_neumann`](../../examples/cases/flow/freezing_front_neumann.toml), [`the_freezing_front_follows_neumann`](../../crates/foehncraft-flow/tests/melting.rs): water at 5 degC freezes from a wall at -10 degC (Neumann, Carslaw & Jaeger 1959): 20.361 mm of ice after an hour against 20.363 mm on 200 cells, L2 error of T 0.0825, 0.0249, 0.0095, 0.0049 K on 50 to 400 cells ([results](../gallery/melting.md#latent-heat))
+- exact: [`water_at_the_melting_point_freezes_as_stefan`](../../crates/foehncraft-flow/tests/melting.rs): Stefan's one-phase problem: water that starts at 0 degC as liquid
+- exact: [`a_solid_region_melts_as_neumann`](../../crates/foehncraft-flow/tests/melting.rs): ice as a solid region melts on the exact front
+- exact: [`a_melting_range_follows_its_similarity_solution`](../../crates/foehncraft-flow/tests/melting.rs): an alloy between solidus and liquidus against its similarity solution: L2 error 0.0183, 0.0105, 0.0016, 0.00054 K on 100 to 800 cells, order about 1.7 from 100 to 400
+- consistency: [`wax_fins_melting`](../../examples/cases/flow/wax_fins_melting.toml), [`wax_melts_along_fins`](../../crates/foehncraft-flow/tests/melting.rs): wax between aluminium fins in one matrix: the liquid only grows, the heat of every step closes
+- exact: [`freezing_channel`](../../examples/cases/flow/freezing_channel.toml), [`water_flows_past_the_ice`](../../crates/foehncraft-flow/tests/melting.rs): water past growing ice: the kinetic energy of Poiseuille's flow through the gap that is left within 4.7 % on 40 cells and 2.5 % on 80, 0.8 % low with a drag 100 times larger ([results](../gallery/melting.md#melting-flow))
+- reference-data: [`octadecane_melting`](../../examples/cases/flow/octadecane_melting.toml): octadecane beside a wall 10 K above its melting point against the measured liquid fraction of Vogel & Bauer (2018): 0.411, 0.728, 0.924 at a quarter, a half and three quarters of the melting time against 0.438, 0.762, 0.940 (error of one measured value 0.027 to 0.054; band set before the run 0.06) (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#melting-flow))
+- consistency: [`convection_melts_the_top_first`](../../crates/foehncraft-flow/tests/melting.rs): the buoyant melt of octadecane melts more than conduction alone, the heat of every step closes
+- exact: [`the_sharp_front_follows_neumann_closer`](../../crates/foehncraft-flow/tests/melting.rs): Neumann's front with `front = "sharp"`: L2 error of T 0.044, 0.012, 0.0021, 0.0027, 0.0004 K on cells of 4 to 0.25 mm against 0.13, 0.058, 0.017, 0.0062, 0.0022 K with the enthalpy method ([results](../gallery/melting.md#melting-sharp-front))
+- exact: [`the_sharp_front_rests_inside_a_cell_at_a_plate`](../../crates/foehncraft-flow/tests/melting.rs): a layer of ice thinner than a cell rests where the conduction through ice and water balances
+- exact: [`the_melt_feels_the_sharp_front_where_it_is`](../../crates/foehncraft-flow/tests/melting.rs): water past growing ice with the sharp front: the flow through the gap that is left within 0.9 % on 40 cells and 0.3 % on 80 (3.6 and 3.1 % with the enthalpy method) ([results](../gallery/melting.md#melting-sharp-front))
+- exact: [`freezing_column`](../../examples/cases/flow/freezing_column.toml), [`a_freezing_column_lifts_its_surface`](../../crates/foehncraft-flow/tests/melting.rs): water that freezes from below under air, ice 8.3 % lighter: 10.616 mm of ice after 15 minutes against 10.616 mm, the surface risen by 0.714 mm against 0.720 mm (0.715 mm from the whole cells of ice at the start), L2 error of T 0.076, 0.018, 0.024, 0.006 K on 50 to 400 cells, the mass within 1.3e-5 ([results](../gallery/melting.md#melting-surface))
+- consistency: [`ice_cup`](../../examples/cases/flow/ice_cup.toml): water that freezes in an open mould: the water left in the middle rises inside its rim of ice and freezes last and highest (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#melting-surface))
+- consistency: [`ice_of_the_density_of_water_moves_nothing`](../../crates/foehncraft-flow/tests/melting.rs): ice as heavy as water: the surface stays to 1e-12 m and nothing flows
+- contract (bitwise): [`a_restart_continues_the_rising_surface_bit_identically`](../../crates/foehncraft-flow/tests/melting.rs): the volume that freezing still owes the surface is in the restart file
+- contract (diagnostics): [`a_freezing_phase_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/melting.rs): a solid lighter than a third of its liquid and the sharp front in a phase are refused
+- exact: [`freezing_pipe`](../../examples/cases/flow/freezing_pipe.toml), [`ice_in_a_pipe_rests_where_graetz_says`](../../crates/foehncraft-flow/tests/melting.rs): ice in a pipe with a cold wall against the heat transfer of Graetz: mean open cross-section 9.6, 3.5 and 2.9 % above the theory on 20, 40 and 80 cells; radius within 1.6 % behind the entry ([results](../gallery/melting.md#ice-water))
+- reference-data: [`ice_front_convection`](../../examples/cases/flow/ice_front_convection.toml): the steady ice on a cold wall beside water of 10 °C against the measurement of Wang et al. (arXiv 2012.12078): mean thickness 0.158 of the side, measured 0.180 (bound 0.03, set before the run), root mean square of the difference 0.030 (bound 0.04) (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#ice-water))
+- consistency: [`ice_store`](../../examples/cases/flow/ice_store.toml): an ice store with five cold pipes, two hours: 93.5 % ice, the heat balance closed to 3e-6 in the worst step, no false speeds beside the ice (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#ice-water))
+- exact: [`a_fluid_densest_in_the_middle_rises_at_both_walls`](../../crates/foehncraft-flow/tests/buoyancy.rs): a slot between walls on both sides of the temperature of the largest density (`expansion = "curve"`): the kinetic energy of the exact profile within 1 % on 32 cells, second order
+- contract (diagnostics): [`a_density_curve_is_refused_where_it_does_not_fit`](../../crates/foehncraft-flow/tests/buoyancy.rs): a coefficient beside the curve, a constant density and another model end in BUO003
+- contract (bitwise): [`a_restart_continues_the_front_bit_identically`](../../crates/foehncraft-flow/tests/melting.rs): a run continued from its restart file is that of an uninterrupted one bit for bit
+- contract (diagnostics): [`melting_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/melting.rs): the settings that do not work with melting yet end in MEL001 or MEL002
+
+Gaps:
+
+- the measured case is 2D with one density: no front and back wall, no free surface
+- with the default enthalpy method the front is one cell wide for the heat and the flow, first order in the cell size; `front = "sharp"` places it inside the cell, for pure substances only
+- laminar, a solid at rest (freezing from the top of a closed volume is not covered), one rank, transient runs only
+- the density change only for a phase of [vof], checked in one dimension; the hump of the ice in a mould is not compared with a measurement
+- not run on a GPU yet
+
 <a id="energy-volume_sources"></a>
 
 ### Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)
@@ -1783,6 +1835,22 @@ Gaps:
 - laminar cases only, no turbulent or 3D-flow reference case (a finned or ribbed module against a correlation)
 - radiation across gaps: feature cht.radiation (R1b)
 
+<a id="cht-finned-tube-gap"></a>
+
+### Finned tubes in a heated gap: a periodic unit and a finite row, laminar and k-ω SST, resolved in time
+
+**partial** (no exact or manufactured solution; a model without reference data; gaps written) · id `cht.finned-tube-gap` · switch `examples/studies/finned_tube_gap.py`
+
+- consistency: [`finned_tube_gap`](../../examples/cases/flow/finned_tube_gap.toml): the steady start: the mass flow held, the heat the plate gives down equals the heat of the coolant within 2 % (tools/check/finned_tube_gap.py) (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#finned-tube-gap))
+- consistency: [`finned_tube_gap_unsteady`](../../examples/cases/flow/finned_tube_gap_unsteady.toml): the heat balance closes in every step to 1e-5, without and with radiation (tools/check/finned_tube_gap.py) (passes in CI (set long), not yet in the manual)
+- consistency: [`finned_tube_gap_laminar`](../../examples/cases/flow/finned_tube_gap_laminar.toml): the heat balance closes in every step to 1e-5 (tools/check/finned_tube_gap.py) (passes in CI (set long), not yet in the manual)
+- consistency: [`finned_tube_gap_row`](../../examples/cases/flow/finned_tube_gap_row.toml): a row of four units with inlet and outlet against the periodic unit (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#finned-tube-gap))
+
+Gaps:
+
+- no comparison with a measured finned tube in a gap
+- two-dimensional wakes, no buoyancy
+
 <a id="cht-radiation"></a>
 
 ### Thermal radiation across gas gaps and enclosures of a conjugate case: Monte Carlo bundles coupled to the energy equation, periodic wrap (R1b)
@@ -1801,6 +1869,7 @@ Gaps:
 - contract (bitwise): [`cht_concentric_pipes_radiation_periodic`](../../examples/cases/flow/cht_concentric_pipes_radiation_periodic.toml), [`concentric_pipes_on_the_device_path_are_the_run_on_the_threads`](../../crates/foehncraft-flow/tests/radiation_device.rs): GPU plan G5: the coupling lends one device to every call ([radiation] device); with the CPU device data path (same argument block as the PTX entry) the run gives the bits of the run with the bundles on the threads, one launch per call; tools/check/gpu_radiation.py repeats it for seven coupled cases (grey, WSGG, FSCK table, transient honeycomb, local WSGG, fog) and on a GPU ([results](../gallery/benchmarks.md#gpu-g5))
 - contract (bitwise): [`cht_flue_gas_channel_wsgg`](../../examples/cases/flow/cht_flue_gas_channel_wsgg.toml), [`a_wsgg_gas_on_the_device_path_is_the_run_on_the_threads`](../../crates/foehncraft-flow/tests/radiation_device.rs): GPU plan G5: a WSGG flue gas on the device path gives the bits of the threads, one launch per grey gas and call
 - contract (bitwise): [`case4_ledger_and_threads`](../../crates/foehncraft-radiation/tests/cases.rs): GPU plan G5, emission on the device: a mixed case (emitting gas, grey and black walls, an opening) through the device data path with the bundles emitted by the kernel from the records of their emitters, in several launches, with Sobol and with pseudo-random points, and with the bundles emitted on the host: all the bits of the CPU threads; the byte book is exact (40 bytes per emitter, the shapes of the mesh once, 184 bytes per bundle with the emission on the host) ([results](../gallery/benchmarks.md#gpu-g5-emission))
+- contract (bitwise): recorded run (python3 -m tools.bench.radiation_cloud on a Tesla T4 (Google Colab, 2026-12-25)): R1a, D259: slab, isothermal enclosure and parallel plates with 1 million bundles and 33 046 polyhedra with mixed walls and 4 million bundles: every tally of the GPU the bits of the CPU threads, every ledger closed; 5.4, 12.0, 15.4 and 10.2 times faster than the 2 CPU threads there ([results](../gallery/radiation.md#furnace))
 - exact: [`a_launch_finds_the_emitter_of_every_bundle`](../../crates/foehncraft-kernels/src/radiation.rs): the bisection of a launch finds the emitter and the index of every bundle; the bundles of an emitter carry exactly its quanta
 - contract (diagnostics): [`the_reader_takes_the_device_key`](../../crates/foehncraft-flow/tests/radiation_device.rs): [radiation] device reads auto, cpu and cpu-device-path, refuses other names and is echoed only when it is not the default
 
@@ -1808,7 +1877,7 @@ Gaps:
 
 - a case without solid regions radiates through radiation.single_fluid (BFB-3a)
 - grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)
-- one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host; run on GPU hardware only by tools/check/gpu_radiation.py (RTX 2080, 2026-12-23: nine meshes the same bits as the threads), and on meshes below 10 000 cells the device is mostly slower than the threads
+- one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host; the coupled runs ran on GPU hardware only by tools/check/gpu_radiation.py (RTX 2080, 2026-12-23: nine meshes the same bits as the threads), and on meshes below 10 000 cells the device is mostly slower than the threads
 - no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)
 - the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))
 - transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case
@@ -1851,7 +1920,7 @@ Gaps:
 - tables of real H2O/CO2 for one range only (300 to 1700 K, x_H2O 0.05 to 0.15, x_CO2 0.03 to 0.09, 1 atm, lines above 1e-25 cm/molecule); other ranges need the HITEMP lists on the user's machine (recipe 387f)
 - one uniform composition and pressure over the radiating regions (no species fields)
 - rank-correlated FSCK and SLW with one reference state: multi-scale FSCK (one g per bundle) and SLW-1 are not built yet
-- no comparison with the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify)
+- compared with published enclosures at prescribed temperature only (radiation.enclosure), no published coupled case
 - no soot, no scattering
 - one rank; the bundles on the device as in cht.radiation (GPU plan G5)
 
@@ -1868,6 +1937,24 @@ Gaps:
 Gaps:
 
 - no reference-data case (a heat sink or a conjugate channel against an experiment or a correlation)
+
+<a id="cht-measured-heat-sink"></a>
+
+### Measured printed heat sinks rebuilt: a pin array and topology-optimised fins in an air duct (step 30, V1)
+
+**partial** (no exact or manufactured solution; gaps written) · id `cht.measured-heat-sink` · switch `regions.<name>.kind = "solid" in 3D, laminar forced convection` · decisions D532
+
+- reference-data: [`cht_printed_heat_sink_pins`](../../examples/cases/flow/cht_printed_heat_sink_pins.toml): the pin array of Park et al. (2025), 6 to 30 Pa: thermal resistance 3.0 to 4.0 % above the measured one (6.3 % at 15 Pa) on the medium mesh (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#printed-heat-sink))
+- reference-data: [`cht_printed_heat_sink_optimised`](../../examples/cases/flow/cht_printed_heat_sink_optimised.toml): the topology-optimised sink of Park et al. (2025), fins traced from the published layout: thermal resistance 1.1 to 3.3 % above the measured one; gain over the pin array 31.7 to 37.2 % against 30.3 to 36.7 % measured, at 12 Pa 34.6 % against 33.4 % (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#printed-heat-sink))
+
+Gaps:
+
+- the measured values are read from charts and the source states no uncertainty: an agreement closer than about 10 % cannot be told
+- the medium meshes of the comparison are not converged: the fine meshes raise the thermal resistance at 12 Pa by 1.4 % (pins) and 2.2 % (optimised), the extrapolation by 2.1 to 2.6 % and 4.2 to 4.8 %
+- the optimised fins are traced from a figure, good to 0.06 mm on each wall: fins thicker by that raise the thermal resistance at 12 Pa by 4.3 % and lower the air speed by 21 %; the computed speed of the optimised sink is 15 to 25 % above the published one
+- constant properties (properties that follow the temperature: +3.1 and +4.8 % at a given pressure drop), a parabolic inlet profile (flat: +2.9 and +7.9 %), laminar flow up to a duct Reynolds number of 4 000, a uniform heat flux in place of the thermoelectric generator, symmetry planes in place of the duct side walls, smooth walls
+- the wake of the pin array swings on the whole strip and a steady run does not settle; no time-accurate run with averaged heat transfer yet
+- a [[monitor]] cannot read a boundary of a solid region or a region interface (MON003): the sink temperature is read from flow.json after the run
 
 <a id="cht-contact-thin-wall"></a>
 
@@ -2922,7 +3009,7 @@ Gaps:
 
 - the tests use synthetic lines only; ALBDF tables of real H2O/CO2 only as the look-up tables of gallery 387f
 - rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)
-- no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)
+- published enclosures only through the look-up tables (radiation.enclosure); the slabs of Bordbar et al. 2014 not compared
 - ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387); in the flow cht.radiation.kdist
 
 <a id="radiation-kdist_tables"></a>
@@ -2944,7 +3031,34 @@ Gaps:
 - a multi-group table groups the spectrum by the reference mixture at its lowest and highest temperature: mixtures far from the reference are grouped less well (not measured yet)
 - one pressure per table; no pressure axis
 - states outside the table are clamped to its edge (counted, not extrapolated)
-- no comparison with published FSCK/SLW tables or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002
+- no comparison with published FSCK/SLW tables; the enclosures of Goutière et al. 2000 and Coelho 2002 in radiation.enclosure, Bordbar et al. 2014 not compared
+
+<a id="radiation-enclosure"></a>
+
+### Gas models side by side in a box with prescribed temperature and H2O/CO2: Monte Carlo and rays without noise, against published narrow-band enclosures (RA4)
+
+**partial** (gaps written) · id `radiation.enclosure` · switch `tool radiation.enclosure; [enclosure]` · decisions D201, D367, D368, D371
+
+- exact: [`rays_match_the_exact_slab`](../../crates/foehncraft-radiation/tests/enclosure.rs): the rays in a rectangle 400 times longer than wide: wall flux within 2·10⁻³ of σT⁴(1 − 2E₃(τ)), source in the middle within 3·10⁻³ of −4κσT⁴E₂(τ/2) for τ 0.1, 1 and 10; the mean source of a thick cell at the wall within 3·10⁻³ of the exact difference of fluxes
+- consistency: [`rays_and_monte_carlo_agree`](../../crates/foehncraft-radiation/tests/enclosure.rs): 80 cells and 112 wall faces of a box with varying temperature and mixture (HITEMP FSCK table, warm walls): Monte Carlo against the independent rays, no deviation above 6 standard errors, mean square below 1.6
+- consistency: [`isothermal_benchmarks_with_fsck_and_slw`](../../crates/foehncraft-radiation/tests/enclosure.rs): 20 % H2O at 1000 K (Goutière et al. 2000, case 3): wall fluxes within 3 % and source within 4 % of the published narrow-band values with FSCK and SLW from our HITRAN tables (−2.0/−1.9/−2.4 % and −1.6/−1.4/−2.3 %) ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: [`isothermal_benchmarks_with_fsck_and_slw`](../../crates/foehncraft-radiation/tests/enclosure.rs): 10 % CO2 at 1000 K (case 1): wall fluxes within 5 %, source within 9 % (−4.1/−4.0/−7.7 % and −3.8/−3.8/−7.3 %) ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: [`flame_benchmark_with_every_model`](../../crates/foehncraft-radiation/tests/enclosure.rs): a flame of 400 to 1800 K in 20 % H2O and 10 % CO2 (case 5): top wall within 2 %, end wall within 5 %, source in the middle within 3 % and at the peak within 20 % with the HITEMP FSCK, SLW and multi-group FSCK tables; Bordbar 2014 within 13 % on the walls ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: recorded run (foehn call radiation.enclosure, enclosure_2d_co2_peak.toml (cloud, 2026-12-25)): CO2 with a hot peak (case 2), WSGG: walls +10 to +16 % with Bordbar 2014, +4 to +16 % with the CO2 set of Ehlmé 2025 ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: recorded run (foehn call radiation.enclosure, enclosure_2d_h2o_peak.toml (cloud, 2026-12-25)): H2O with a hot peak (case 4), WSGG: walls +52 to +55 % with Bordbar 2014 (outside its molar ratios), +16 to +17 % with the H2O set of Ehlmé 2025 ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: recorded run (foehn call radiation.enclosure, enclosure_3d_h2o_uniform.toml (cloud, 2026-12-25)): steam alone at 1000 K in 2 m x 2 m x 4 m (Coelho 2002, case 1): mean deviation from the narrow-band curves 1.3 % on the side wall and 4.6 % for the source on the centre line with FSCK and SLW (run 2026-12-25) ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: recorded run (foehn call radiation.enclosure, enclosure_3d_h2o_layered.toml (cloud, 2026-12-25)): H2O in N2 with x = z(1 − z/4) at 1000 K (case 2): 4.5 % on the side wall, 3.1 % for the source with FSCK (run 2026-12-25) ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: recorded run (foehn call radiation.enclosure, enclosure_3d_flame.toml (cloud, 2026-12-25)): the flame box (case 3): side wall 5.0 % with FSCK, 5.3 % with SLW, 2.5 % with 4 spectral groups, 12 % with Bordbar 2014, 6.8 % with Ehlmé 2025 (run 2026-12-25) ([results](../gallery/radiation.md#gas-benchmarks))
+- exact: [`a_rich_mixture_is_looked_up_diluted`](../../crates/foehncraft-radiation/tests/enclosure.rs): dilute: twice the largest mole fractions give twice the absorption coefficients of the edge of the table and the same weights; without it the state is clamped and counted
+- contract (diagnostics): [`broken_cases_end_in_rad011`](../../crates/foehncraft-tools/src/enclosure.rs): 17 broken cases (cells, temperature, mole fractions, pressure, models, walls, lines, TOML) end in RAD011
+
+Gaps:
+
+- the published values are results of a narrow-band model, good to a few per cent (our own line-by-line box with HITRAN lines at 1000 K lands 0.4 to 5.5 % from them), not exact references
+- no line-by-line solution of the hot cases: the HITEMP lists are needed on the user's machine
+- FSCK and SLW not run for the hot single-gas cases (2 and 4), the oxy case and the slabs of Bordbar et al. 2014: no table covers them
+- the flame looks 20 % H2O and 10 % CO2 up diluted (about 3 % less wall flux) and holds the cells above 1700 K at the edge of the table
+- rays between black walls only; boxes of equal cells; no soot, no scattering
 
 <a id="radiation-reacting_furnace"></a>
 
@@ -4765,6 +4879,25 @@ Gaps:
 - the full 250 ms hydrogen run on the block grid is not part of the check (the owner's run)
 - the blowdown's last step continuity is -1.1e-6 of the largest boundary flow, just above the 1e-6 of the end check (20 outer iterations)
 
+<a id="structure-solidification"></a>
+
+### Residual stress of a part that freezes and cools: a march through the temperatures of a flow run with von Mises yield (step 41, stage R1)
+
+**partial** (a model without reference data; gaps written) · id `structure.solidification` · switch `structure.run with [solidification]` · decisions D549
+
+- exact: [`a_solidifying_slab_has_the_stress_of_weiner_and_boley`](../../crates/foehncraft-structure/tests/growing.rs): a slab that freezes from its surface against Weiner & Boley (1963): L2 error over the yield stress 1.3, 0.5 and 0.13 % on 10, 20 and 40 elements ([results](../gallery/structure.md#residual-stress))
+- exact: [`a_held_bar_pulls_from_its_solidus_on`](../../crates/foehncraft-structure/tests/growing.rs): a bar held at its ends, from the field files of a flow run: E α ΔT from the solidus on, then the hardening line, to 1e-6, by both linear solvers
+- exact: [`a_free_block_shrinks_without_stress`](../../crates/foehncraft-structure/tests/growing.rs): a free block that cools as a whole, also with a surface that stays plane: α ΔT and no stress
+- exact: [`both_linear_solvers_give_the_same_stress`](../../crates/foehncraft-structure/tests/growing.rs): factorisation and conjugate gradients agree to 1e-6 of the yield stress
+- consistency: [`stress_lattice_cooling`](../../examples/cases/flow/stress_lattice_cooling.toml): a cast stress lattice in a sand mould: the thick bar ends in tension, the thin bars in compression (passes in CI (set long), not yet in the manual) ([results](../gallery/structure.md#residual-stress))
+- contract (diagnostics): [`solidification_refuses_what_does_not_fit`](../../crates/foehncraft-structure/tests/growing.rs): missing expansion, curves out of order, unknown zones, surfaces and files end in STR001
+
+Gaps:
+
+- no comparison with a measured residual stress
+- no creep or relaxation near the solidus, small strains, no gap between casting and mould
+- the stress does not act back on the flow or the heat
+
 <a id="structure-temperature-field"></a>
 
 ### Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)
@@ -4941,11 +5074,41 @@ Gaps:
 
 - the dam-break front runs 5 to 17 % ahead of the measurements on meshes a/16 and a/32 alike (the early part of the gap may be the lifting time of the experiment's gate); the measured points are read from the text of the paper and still to be checked against the scan
 - the static drop keeps spurious currents of 0.18 m/s (Ca ~ 3e-3) and a Laplace jump 8 % low: the curvature is from twice-smoothed alpha, no height functions yet
-- no turbulence model with an elliptic equation, no hybrid RANS-LES or LES, species, sprays, penalised immersed bodies, sliding meshes in conformal stepping, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)
+- no turbulence model with an elliptic equation, no hybrid RANS-LES, species, sprays, penalised immersed bodies, sliding meshes in conformal stepping, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)
 - on a GPU (RTX 2080, 2026-12-23) the nine rows of the sweep ran 2.2 to 5.9 times as fast as the CPU above 7,000 cells; seven agree with the CPU to 1.1e-9 of the range. The drop on a wall and film boiling differed by 4.2e-3 and 4.7e-4, as much as two CPU runs one bit apart; the cause is fixed (gallery 490), the two rows have not yet run on a GPU again
 - with the default solver.rhie_chow the cell velocity at the interface of a slug that is pushed lags behind the flux by 8 % (14 % on a squeezed mesh); 0.5 to 0.8 % with "transient"
 - two sheared layers of different viscosity converge a little slower than first order (one mean viscosity at the face of the interface); with nu dt/dx^2 far above 1 and a jump of the viscosity one outer iteration per step can diverge, because the transposed stress is explicit (three are stable)
 - the kinetic-energy balance (BAL003) is not adapted to the variable density of the mixture and may warn
+
+<a id="multiphase-vof-les"></a>
+
+### Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori tool (step 38, LM3, D490, D493, D496)
+
+**partial** (gaps written) · id `multiphase.vof-les` · switch `[les] with [vof], [les.interface], [les] model = "k-equation"` · decisions D490, D491, D493, D496
+
+- exact: [`the_bimodal_flux_is_exact_for_a_plane_in_a_linear_velocity`](../../crates/foehncraft-kernels/src/turb/sgs_interface.rs): the bimodal subgrid flux of alpha of a plane interface in a linear velocity
+- exact: [`scale_similarity_is_exact_for_smooth_fields`](../../crates/foehncraft-flow/src/apriori.rs): the a-priori tool: the scale-similarity flux of smooth fields against the exact subgrid flux
+- exact: [`the_bimodal_flux_is_exact_at_planes`](../../crates/foehncraft-flow/src/apriori.rs): the a-priori tool: the bimodal flux of plane interfaces against the exact subgrid flux
+- exact: [`a_drop_at_rest_has_its_curvature_and_no_energy`](../../crates/foehncraft-flow/src/apriori.rs): the a-priori tool: the curvature of a drop at rest within 8 %, no subgrid energy
+- exact: [`k_at_rest_decays_as_its_equation_says`](../../crates/foehncraft-flow/tests/les_vof.rs): the subgrid energy of a fluid at rest against the exact decay, second order in the time step
+- consistency: [`the_subgrid_terms_keep_volume_and_momentum`](../../crates/foehncraft-flow/tests/les_vof.rs): every closure together: both volumes and the momentum kept, alpha in [0, 1]
+- consistency: [`a_uniform_stream_has_no_subgrid_flux`](../../crates/foehncraft-flow/tests/les_vof.rs): two fluids that move with one velocity have no subgrid terms
+- consistency: [`an_adaptive_run_keeps_the_volume`](../../crates/foehncraft-flow/tests/les_vof.rs): a rejected step leaves alpha, k and the subgrid fluxes as before it
+- contract (bitwise): [`restart_continues_bitwise`](../../crates/foehncraft-flow/tests/les_vof.rs): stopped and continued with BDF2 and Crank-Nicolson: the same bits
+- contract (bitwise): [`ranks_write_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/les_vof.rs): three ranks write the files of one
+- contract (diagnostics): [`the_ledger_and_the_limitations_tell_the_interface`](../../crates/foehncraft-flow/tests/les_vof.rs): the subgrid dissipation at the interface is a column of balance.csv; LIM012 names the terms that are left out
+- contract (diagnostics): [`refusals`](../../crates/foehncraft-flow/tests/les_vof.rs): LES001 for the dynamic procedure, wall models and wrong settings
+- consistency: [`les_vof_rayleigh_taylor`](../../examples/cases/flow/les_vof_rayleigh_taylor.toml): Rayleigh-Taylor mixing at density ratio 3 on 32 x 32 x 64 cells against 64 x 64 x 128 without a model, t = 3 s: kinetic energy 5 % high (26 % without a model), energy dissipated 61 mJ against 60 (51 without a model), height of the bubbles 7 % high (13 %) (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-vof))
+- reference-data: [`les_vof_dam_break_obstacle`](../../examples/cases/flow/les_vof_dam_break_obstacle.toml): the dam break onto a box of Kleefsman et al. (2005), 95,775 cells, 3 s: first pressure peaks 3 % low and 1 % high (means over 0.02 s), 0.02 s late at most; water heights within 25 mm rms (32 mm without a model) (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-vof))
+- consistency: [`les_vof_plunging_jet`](../../examples/cases/flow/les_vof_plunging_jet.toml): a water jet of Re 1.6e5 plunges into a pool at 12.5 degrees and cuts off a large air cavity and then smaller ones under its rolling crest, as Deshpande et al. (2012) describe; the water volume equals the flow through the boundaries to 1e-13 m3 (passes in CI (set long), not yet in the manual) ([results](../gallery/les.md#les-vof))
+
+Gaps:
+
+- one mesh ratio: the coarse runs have half the resolution of the fine one; larger ratios and the comparison of the closures in decaying turbulence are stage LM5
+- the subgrid surface tension by scale similarity correlates only 0.1 to 0.3 with the exact term in the mixing run and needs a coefficient of 2 to 12: off by default
+- in the dam break the numerical dissipation (0.52 kJ) is larger than the subgrid one (0.30 kJ), and the water gains 6 to 11 % more kinetic energy than gravity gives in the first 0.15 s, with and without a subgrid model
+- no dynamic procedure (LM4) or wall model with two fluids; the subgrid flux of the volume fraction not with the energy equation; on a GPU only ten steps of the dam break have run (Quadro RTX 4000: CPU = GPU to 1.6e-10 of the range, 5.2 times as fast), not the mixing run or the jet
+- the period of the cavities of the plunging jet is not compared with a published number: the run of 0.6 s is too short for one
 
 <a id="multiphase-vof-phase-change"></a>
 
@@ -5068,9 +5231,34 @@ Gaps:
 Gaps:
 
 - the blending fractions (0.3 and 0.7) and the drop size of the liquid are choices, not measured; no packed layer, phase inversion or settling time is compared with measurements; the steam core of the pipe and the settling box are demonstrations
-- spurious currents at a sharp interface: in the settling box the cell velocities at the interface reach 3 cm/s after 10 s and 9 cm/s at 30 s while the face fluxes keep the layers in place (the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure); a face-based force as D293 (5) of the volume of fluid is not built; the stratified channel and the B-9 boiling case of the plan are not run
+- with the default force of the cells spurious currents stay at a sharp interface (3 cm/s after 10 s, 9 cm/s at 30 s in the settling box); pressure_force = "face" removes them (multiphase.two-fluid-face-force); the stratified channel and the B-9 boiling case of the plan are not run
 - one velocity field per phase: the liquid's drops in a packed layer and the liquid around bubbles share one velocity; a second liquid is a dispersed phase lighter than [fluid] (TWF001 refuses a heavier one)
 - the drag between two dispersed phases uses the other phases' velocities of the start of the outer iteration (lagged in the rows, exact in the elimination); transient BDF1, one process; the GPU (PTX) entry two_fluid_blend is built but was never run on a GPU
+
+<a id="multiphase-two-fluid-face-force"></a>
+
+### Face-based pressure force of the two-fluid model: layers at rest stay at rest at every density ratio; start fractions as expressions (L3, D555)
+
+**partial** (a model without reference data; gaps written) · id `multiphase.two-fluid-face-force` · switch `[two_fluid] pressure_force = "face"` · decisions D555
+
+- exact: [`layers_at_rest_have_no_force`](../../crates/foehncraft-kernels/src/twofluid.rs): air over oil over water on cells of unequal heights: no force in any cell, at both interfaces and both walls, to 1e-9 N/m3
+- exact: [`an_interface_accelerates_as_one_body`](../../crates/foehncraft-kernels/src/twofluid.rs): a common acceleration of air and water gives each cell its own density times the acceleration, also in the two cells at the interface
+- exact: [`the_weight_of_a_mixture_moves_no_volume`](../../crates/foehncraft-kernels/src/twofluid.rs): the weight of one phase alone, of locked phases (mean) and of freely falling ones (harmonic mean); at that pressure gradient the eliminated velocities of air and drops at four pairs of drag and slip leave the volume flux unchanged to 1e-9
+- exact: [`the_flux_of_a_phase_at_the_end_of_its_layer`](../../crates/foehncraft-kernels/src/twofluid.rs): in a uniform mixture the flux of the single-phase Rhie-Chow kernel to 1e-14; at the end of a layer the velocity of the layer alone and the mobility of the two half cells in series
+- exact: [`a_phase_carries_no_stress_beyond_its_end`](../../crates/foehncraft-kernels/src/twofluid.rs): the share of the viscous stress is 1 in a uniform mixture, 0 where the phase ends, the series value between
+- exact: [`layers_at_rest_stay_at_rest`](../../crates/foehncraft-flow/tests/twofluid.rs): air and oil over water with a sharp interface, 60 steps from rest: the mixture stays below 1e-6 and 1e-8 m/s and the fractions of the layers within 1e-6 ([results](../gallery/multiphase.md#two-fluid-face-force))
+- exact: [`a_two_layer_wave_swings_at_the_period_of_theory`](../../crates/foehncraft-flow/tests/twofluid.rs): air over water in a closed box, coarse mesh: level within 0.1 of the start height after a quarter of the period of two layers (Lamb), tilted the other way by 0.85 to 1.02 of it after half ([results](../gallery/multiphase.md#two-fluid-face-force))
+- exact: [`the_face_force_keeps_the_column_and_the_restart`](../../crates/foehncraft-flow/tests/twofluid.rs): the bubble column keeps the drag-balance slip to 2e-3, and 20 + 20 steps from restart.h5 give the profiles of 40 in one to 1e-9
+- exact: [`face_force_refusals`](../../crates/foehncraft-flow/tests/twofluid.rs): TWF001 for the face force with the first-order transport and for a start expression outside 0 to 1
+- exact: [`two_fluid_sloshing_layers`](../../examples/cases/flow/two_fluid_sloshing_layers.toml): period 0.6235 s against 0.6258 s of linear theory (-0.4 %; 0.6266 s on 40 x 20 cells and 2 ms, 0.6238 s at 0.5 ms), 0.86 of the height left after one swing, water volume kept to 1e-14 (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-face-force))
+- consistency: [`two_fluid_oil_water_layers`](../../examples/cases/flow/two_fluid_oil_water_layers.toml): oil and water after they separated: the largest speed of the mixture 0.75 mm/s at 30 s and falling (94 mm/s with the force of the cells) (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-face-force))
+
+Gaps:
+
+- no measurement is compared (the stratified channel is not run); the wave theory holds for layers that do not slip, so the box takes 0.1 mm drops and bubbles, whose drag locks the phases in the cells of the surface; with 1 mm the wave loses more than half its height in half a swing, and a drag law for a large sharp surface is not built
+- small eddies in the air above the steps of the sloshing surface, up to about twice the speed of the main flow
+- drops that fall through more than about one cell per step break a run at the density ratio of air and water (1 mm drops, 1 ms, 2.5 mm cells); explicit transport of the fractions
+- tested on orthogonal meshes only in the runs (unequal cell heights in the kernel tests); transient BDF1, one process; the GPU (PTX) entries are built but were never run on a GPU
 
 <a id="multiphase-two-fluid-phase-turbulence"></a>
 
@@ -5159,6 +5347,36 @@ Gaps:
 - the collapse heat ledger is off by 6 %: the share of vapour volume that leaves through an open boundary while liquid enters (the boundary faces of the fraction transport, MP5a), not the cavitation
 - the Delft venturi at sigma 0.40 (bubbly shock) runs 20 ms and its sheet is still growing: cross-section means 0.288, 0.282, 0.258, 0.218, 0.147, 0.063 against 0.210, 0.252, 0.214, 0.158, 0.146, 0.099 measured at x/L 0.086 to 0.898 are those of a growing sheet, not of the shedding cycle (some 100 ms needed); last-step volume account 4.5e-5
 - the Delft venturi is a 2 degree wedge at sigma 1.0, averaged over 10 ms (about one cycle): near the throat the time-mean void is less than half the measured (0.007 against 0.090 at x/L 0.14, a thin sheet) and the shed clouds lie in a band at r/R 0.8 where the measured void is flat; the outer iterations stay at their cap of 10 there and the volume account of single steps reaches 5e-6 (the 20 ms run ends with RUN007, status 2)
+
+<a id="multiphase-nozzle-handover"></a>
+
+### The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)
+
+**partial** (gaps written) · id `multiphase.nozzle-handover` · switch `[[output.nozzle]], nozzle_file of an injector` · decisions D475, D476
+
+- exact: [`a_plug_flow_has_no_losses`](../../crates/foehncraft-flow/tests/nozzle.rs): a plug flow through an outlet and through an inner plane: C_d, C_v and C_a are 1 (1e-6, 1e-6, 1e-8), mass flow and momentum flux to 1e-8, the half of a hole counted twice with flow_share = 0.5
+- exact: [`a_parabola_contracts_to_five_sixths`](../../crates/foehncraft-flow/tests/nozzle.rs): the parabolic profile of a plane channel: C_a = 5/6 to 5e-3 (found 3.7e-3 with 20 cells), C_d = C_a C_v to round-off
+- exact: [`both_phases_carry_mass_and_momentum`](../../crates/foehncraft-flow/tests/nozzle.rs): water with rising bubbles through a plane: mass flow and momentum flux are the sums over both phases to 1e-3, the gas fraction to 1e-2
+- exact: [`coefficients_of_a_contracted_jet`](../../crates/foehncraft-particles/src/nozzle.rs): the coefficients of a contracted jet from its mass flow and momentum flux
+- exact: [`an_injector_reads_the_file`](../../crates/foehncraft-flow/tests/nozzle.rs): the injector takes diameter, area contraction and mass flow from the file and its parcels leave at M/mdot to 1e-12; a key of the injector wins over the file
+- contract (diagnostics): [`refusals`](../../crates/foehncraft-flow/tests/nozzle.rs): NOZ001 for a wall or an unknown name as the exit, a name used twice, a flow_share above 1, a plane without faces or normal
+- contract (diagnostics): [`nozzle_file_reader_survives_the_corpus`](../../crates/foehncraft-flow/tests/broken_inputs.rs): damaged nozzle.json files give an error, never a panic
+- reference-data: [`two_fluid_cavitation_winklhofer`](../../examples/cases/flow/two_fluid_cavitation_winklhofer.toml): the throttle U of Winklhofer et al. (2001): mass flow +7.4, +5.3, +6.5, +4.6 and +3.4 % against the measurement at pressure drops of 45, 60, 65, 70 and 80 bar; it stops rising at about 70 bar as measured (8.10 and 8.04 g/s at 70 and 80 bar, measured 7.74 and 7.77) (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#injector-nozzle-handover))
+- reference-data: [`two_fluid_cavitation_spray_c`](../../examples/cases/flow/two_fluid_cavitation_spray_c.toml): a hole of the size of ECN Spray C (210037): it cavitates along the whole wall as measured, mass flow 10.36 g/s against 10.1 g/s measured (+2.5 %), C_d 0.691, C_v 1.003, C_a 0.688, vapour fraction at the exit 0.048 (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#injector-nozzle-handover))
+- reference-data: [`two_fluid_nozzle_spray_a`](../../examples/cases/flow/two_fluid_nozzle_spray_a.toml): a hole of the size of ECN Spray A (210675): C_d 0.904 against 0.90 measured, C_v 0.925 and C_a 0.977 against the 0.92 and 0.98 of the ECN page, no vapour (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#injector-nozzle-handover))
+- consistency: [`spray_c_handover`](../../examples/cases/flow/spray_c_handover.toml): the parcels leave with the 10.36 g/s and 636 m/s of the nozzle file (nominal hole 10.1 g/s, 448 m/s); penetration 17.8 mm against 15.0 at 0.1 ms and 37.7 against 36.7 at 0.4 ms; drop sizes not compared with a measurement (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#injector-nozzle-handover))
+- contract (schema): [`spray_c_handover_injectors`](../../examples/cases/flow/spray_c_handover_injectors.toml): the included injector file of spray_c_handover, which reads spray_c_nozzle.json ([results](../cases/flow.md#lagrangian-sprays)) **missing**
+- contract (schema): [`spray_c_nominal_injectors`](../../examples/cases/flow/spray_c_nominal_injectors.toml): the same hole without the nozzle run: nominal diameter, measured mass flow, no contraction ([results](../cases/flow.md#lagrangian-sprays)) **missing**
+
+Gaps:
+
+- the throttle is a slab without side walls: its mass flow is 3 to 7 % above the measured one, of which the boundary layers on the side walls are estimated at 2 to 6 %
+- ECN Spray C: the means cover 0.8 us (half a passage of the hole); then the shed vapour collapses in the liquid-filled chamber and the run with its incompressible liquid breaks (18.2 to 18.6 us)
+- ECN Spray C is axisymmetric: X-ray pictures show thick cavitation on one side only, so the vapour fraction at the exit is not validated
+- one liquid density: at 1500 bar n-dodecane is about 12 % denser than at the exit
+- the hand-over holds time means; swings of the vapour sheet do not reach the spray
+- `spray_c_handover_injectors` has no run in the verification manual or in CI
+- `spray_c_nominal_injectors` has no run in the verification manual or in CI
 
 <a id="multiphase-wall-boiling"></a>
 

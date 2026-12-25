@@ -135,6 +135,8 @@ FLOW = {
         # oil and water separating with the blending of the continuous phase (MP5e)
         "vof_static_drop", "vof_stefan", "two_fluid_column", "two_fluid_column_three_phase",
         "two_fluid_oil_water_settling",
+        # layers at rest and a sloshing surface with the face-based pressure force (D555)
+        "two_fluid_oil_water_layers", "two_fluid_sloshing_layers",
         # the temperature of every phase, densities of p and T, flashing (MP5c)
         "two_fluid_heat_relaxation", "two_fluid_flashing_box", "two_fluid_expanding_column",
         # cavitation: Rayleigh-Plesset growth and the bubble number density (step 36, CV1);
@@ -143,6 +145,9 @@ FLOW = {
         "two_fluid_cavitation_hord_ogive",
         # liquid hydrogen on the same ogive (CV3)
         "two_fluid_cavitation_hord_ogive_hydrogen",
+        # injector nozzles that write their hand-over file, and a spray that reads one (CV4)
+        "two_fluid_cavitation_winklhofer", "two_fluid_cavitation_spray_c", "two_fluid_nozzle_spray_a",
+        "spray_c_handover",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
         "engine_piston_bundle", "engine_piston_expression", "engine_piston_layer_events",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
@@ -184,6 +189,9 @@ FLOW = {
         "les_taylor_green_rk3",
         # thermal mixing in a T-junction (step 37, LES8): its mesh is made by Gmsh, not run in CI
         "les_tjunction_thermal_mixing",
+        "finned_tube_gap", "finned_tube_gap_unsteady", "finned_tube_gap_laminar", "finned_tube_gap_row",
+        # the measured printed heat sinks (step 30, V1): their meshes are made by Gmsh, not run in CI
+        "cht_printed_heat_sink_pins", "cht_printed_heat_sink_optimised",
         # the channel LES at Re_tau 180 (step 37, LES2): its first 10 of 150 time units
         "les_channel_re180",
         # the channel at Re_tau 1000 with IDDES on SST (step 37, LES3): its first 10 of 160 time units
@@ -227,8 +235,14 @@ FLOW = {
         "vof_dam_break", "vof_scriven", "vof_film_boiling", "vof_rayleigh_taylor",
         "vof_dam_break_3d", "vof_wave_maker", "vof_hydraulic_jump", "vof_drop_spread",
         "vof_drop_rebound", "vof_cylinder_impact", "vof_dye",
+        # large-eddy simulation of two fluids (step 38, LM3)
+        "les_vof_rayleigh_taylor", "les_vof_dam_break_obstacle", "les_vof_plunging_jet",
         # the liquid as particles (step 40, S5)
         "sph_sloshing", "sph_drop_into_pool",
+        # melting and solidification (step 41)
+        "freezing_front_neumann", "wax_fins_melting", "freezing_channel", "octadecane_melting",
+        "freezing_column", "ice_cup", "stress_lattice_cooling",
+        "ice_store", "freezing_pipe", "ice_front_convection",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -311,6 +325,12 @@ NEEDS_SLOW_TABLE = {
 # the named check script: in a set, so that --check sees them, not run in CI.
 NEEDS_MESH = {
     F + "les_tjunction_thermal_mixing.toml": "tools/check/les_tjunction.py",
+    F + "finned_tube_gap.toml": "tools/check/finned_tube_gap.py",
+    F + "finned_tube_gap_unsteady.toml": "tools/check/finned_tube_gap.py",
+    F + "finned_tube_gap_laminar.toml": "tools/check/finned_tube_gap.py",
+    F + "finned_tube_gap_row.toml": "tools/check/finned_tube_gap.py",
+    F + "cht_printed_heat_sink_pins.toml": "tools/check/printed_heat_sink.py",
+    F + "cht_printed_heat_sink_optimised.toml": "tools/check/printed_heat_sink.py",
 }
 
 # Files named *_injectors.toml are included by a case (D246), not run.
@@ -405,11 +425,24 @@ ARGS = {
     # particles in a flow: 0.7 s and 3 s in the gallery
     F + "sph_drop_into_pool.toml": ["--set", "time.steps=60"],
     F + "sph_sloshing.toml": ["--set", "time.steps=100"],
+    # half a minute in the gallery
+    F + "wax_fins_melting.toml": ["--set", "time.end_time=50.0"],
+    F + "freezing_channel.toml": ["--set", "time.end_time=100.0"],
+    F + "octadecane_melting.toml": ["--set", "time.end_time=50.0"],
+    F + "ice_cup.toml": ["--set", "time.end_time=1.0"],
+    F + "stress_lattice_cooling.toml": ["--set", "time.end_time=100.0"],
+    F + "ice_store.toml": ["--set", "time.end_time=20.0"],
+    F + "freezing_pipe.toml": ["--set", "time.end_time=20.0"],
+    F + "ice_front_convection.toml": ["--set", "time.end_time=20.0"],
     F + "vof_hydraulic_jump.toml": ["--set", "time.steps=100"],
     F + "vof_drop_spread.toml": ["--set", "time.steps=100"],
     F + "vof_drop_rebound.toml": ["--set", "time.steps=100"],
     F + "vof_cylinder_impact.toml": ["--set", "time.steps=100"],
     F + "vof_dye.toml": ["--set", "time.steps=100"],
+    # LES of two fluids (step 38, LM3): 5 s, 3 s and 0.9 s in the gallery, the first steps here
+    F + "les_vof_rayleigh_taylor.toml": ["--set", "time.steps=40"],
+    F + "les_vof_dam_break_obstacle.toml": ["--set", "time.end_time=0.03"],
+    F + "les_vof_plunging_jet.toml": ["--set", "time.end_time=0.004"],
     # bubbly pipes (MP3): 4 s of flow in the gallery, the first 0.4 s here
     F + "bubbly_pipe_wang_jg01.toml": ["--set", "time.steps=200"],
     F + "bubbly_pipe_wang_jg04.toml": ["--set", "time.steps=200"],
@@ -430,6 +463,11 @@ ARGS = {
     F + "two_fluid_cavitation_hord_ogive.toml": ["--set", "time.steps=100"],
     # Hord's ogive in liquid hydrogen (CV3): 2.22 ms in the gallery, the first 100 steps here
     F + "two_fluid_cavitation_hord_ogive_hydrogen.toml": ["--set", "time.end_time=1.85e-5"],
+    # injector nozzles (CV4): 4700 to 5600 steps in the gallery, the first 100 here
+    F + "two_fluid_cavitation_winklhofer.toml": ["--set", "time.steps=100"],
+    F + "two_fluid_cavitation_spray_c.toml": ["--set", "time.steps=100"],
+    F + "two_fluid_nozzle_spray_a.toml": ["--set", "time.steps=100"],
+    F + "spray_c_handover.toml": ["--set", "time.end_time=4e-5"],
     # wall boiling (MP4): 2 s of flow in the gallery, the first 0.1 s here
     F + "boiling_pipe_bartolomei_b5.toml": ["--set", "time.steps=200"],
     F + "boiling_pipe_bartolomei_b7.toml": ["--set", "time.steps=200"],

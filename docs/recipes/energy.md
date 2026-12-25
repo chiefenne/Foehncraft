@@ -9,6 +9,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 158 | [Couple a turbulent flow with a solid (turbulent conjugate heat transfer)](#cht-turbulent) |
 | 159 | [Follow how a solid and a fluid heat up together (transient conjugate heat transfer)](#cht-transient) |
 | 160 | [Put a contact resistance between two parts, orient an orthotropic solid, heat a component](#cht-contact) |
+| 511 | [Set a heat sink against a measured thermal resistance](#printed-heat-sink) |
 | 180 | [Bring the solids of a transient conjugate run to their state sooner (thermal acceleration)](#cht-acceleration) |
 | 190 | [Couple a periodic flow with slow solids by cycle averages (exhaust manifolds, pulsating flows)](#cht-cycle) |
 | 202 | [Get the swing of the wall temperature from the cycle loop, and restart a conjugate run](#cht-cycle-skin) |
@@ -20,6 +21,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 396h | [Let a heat pipe dry out: a drained wick, the dry share of the wick surface and the saturation field](#heat-pipe-dryout) |
 | 396i | [Check the boiling limit of a heat pipe: the nucleation radius, the wall superheat and the face that decides it](#heat-pipe-boiling) |
 | 379 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
+| 509 | [Compare finned tubes in a heated gap: heat captured, plate temperature and pressure drop of one unit of a row](#finned-tube-gap) |
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
 | 387c | [Check the energy of a run in first-law form, per region and over the run](#first-law) |
@@ -44,6 +46,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 403h | [Start a fine mesh from a run on a coarser one: the conservative hand-over of the fields, and the start of a strong jet on a fine mesh](#start-from-coarse) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
+| 528 | [Take a pipe junction from its STL to a turbulent flow with heat](#quickstart-t-junction) |
 
 ---
 
@@ -345,8 +348,9 @@ the fluid.
 - `heat.csv`: the heat balance of every step, what the boundaries bring
   in by conduction and with the flow, the sources, the heat stored in the
   step per region (`fluid_storage`, `<region>_storage`), the heat flow
-  through every interface (`interface-<region>_heat`, into the fluid),
-  the imbalance and its ratio to the largest flow. The run record
+  through every interface (`interface-<region>_heat`, into the fluid)
+  and, with solids, through every heated or cooled wall
+  (`<boundary>_heat`, into the solid or the fluid), the imbalance and its ratio to the largest flow. The run record
   (`run.jsonl`) carries the same per step under `heat`.
 - `probes.csv`: `<probe>_T`, the temperature of the probe's cell, also in
   a solid (velocity and pressure are zero there, as in the fields).
@@ -3273,6 +3277,88 @@ target/release/foehn flow examples/cases/flow/cht_two_fluids_periodic.toml --out
 target/release/foehn flow examples/cases/flow/cht_channel_walls_periodic.toml --out output/walls
 ```
 
+<a id="finned-tube-gap"></a>
+## 509. Compare finned tubes in a heated gap: heat captured, plate temperature and pressure drop of one unit of a row
+
+**When.** A tube with fins stands across an air flow between a heated plate
+and a wall, one of a long row, and you want to know which share of the heat
+reaches the coolant, how warm the plate gets and what the pressure drop is.
+The same steps serve any body in a periodic unit whose wake sheds eddies.
+
+**1. The mesh.** Gmsh makes it from the shape of the fins; one cell layer
+along the tube:
+
+```
+pip install gmsh shapely numpy matplotlib h5py
+python3 examples/meshes/finned_tube_gap.py --fins branched --out target/finned/branched.msh
+```
+
+`--fins bare | straight | branched`, `--stems`, `--levels` (forks), `--area`
+(cross-section of the fins, so the aluminium per metre), `--tubes` (per
+unit), `--units`, `--inlet` and `--outlet` (a finite row). The first line
+of the output lists the cells, the thickness of the fins and the mass.
+
+**2. A start, then the run in time.** The steady run does not converge, its
+wake sheds; it gives the start of the time-resolved one:
+
+```
+target/release/foehn flow examples/cases/flow/finned_tube_gap.toml --out target/finned/steady
+target/release/foehn flow examples/cases/flow/finned_tube_gap_unsteady.toml --out target/finned/unsteady
+```
+
+At 0.1 m/s `finned_tube_gap_laminar.toml` starts from rest and needs no
+steady run. Another speed is `--set boundary.air_in.mass_flow=…`
+(8.825e-4 kg/s per m/s) with a time step that falls with it.
+
+**3. The average.** `heat.csv` has one row per step: `coolant_heat` and
+`glass_top_heat`, the heat that enters through the bore of the tube and the
+top of the plate (both negative here). With the heat of the plate Q = 1.28 W
+
+- the share captured is −coolant_heat/Q,
+- the share the plate gives to the gap is 1 + glass_top_heat/Q.
+
+Average only where both agree. `forces.csv` gives the pressure drop: the
+sum of the `_fx` columns over the cross-section of the gap.
+
+**4. Radiation.** Clear air, grey surfaces; the emissivity of a solid is a
+key of its material, that of the insulated wall one of `[radiation]`:
+
+```toml
+[radiation]
+regions = ["fluid"]
+interval = 200                 # energy solves between two calls
+average = 4
+[radiation.emissivity]
+floor = 0.9
+# and emissivity = 0.9 in [materials.plate-glass], 0.1 or 0.9 in [materials.fin-aluminium]
+```
+
+**5. All designs.** The study meshes and runs everything of
+[gallery 509](../gallery/energy.md#finned-tube-gap) and writes report.md;
+finished runs are kept, `--only NAME …` takes some of them:
+
+```
+python3 examples/studies/finned_tube_gap.py target/finned/study --jobs 4
+python3 tools/check/finned_tube_gap.py --study target/finned/study
+```
+
+**6. A row with an inlet.** The periodic unit is a place deep in a long
+row. For a short one mesh the row (`--units 4 --inlet 0.16 --outlet 0.32`)
+and run `finned_tube_gap_row.toml`; each tube has its own wall
+`coolant_1`, `coolant_2`, … with its heat flow in the boundary table of the
+summary. Estimate first how far the row is from the periodic state: the
+air warms up over ṁ c_p / (Q_tube / (T_bulk − T_coolant)) units, all taken
+from the periodic run. Here that is about 13 units.
+
+**If it does not start.** A unit that is mostly blocked needs the gentle
+start of the steady case: `amg_rebuild = 1`, upwind, a momentum relaxation
+of 0.3, then a `[[schedule]]` to second order.
+
+**Limits.** No buoyancy, although it matters in a real gap at 0.1 m/s; a 2D
+wake (no eddies along the tube); no condensation; no contact resistance
+between tube and profile (add it with
+`[interfaces.<name>] contact_resistance`, [recipe 160](#cht-contact)).
+
 <a id="ledger"></a>
 ## 238. Read the conservation ledger of a run as data, and book a module's rows on it
 
@@ -3533,3 +3619,129 @@ does for the flat plate:
 python3 -m tools.plot.wall_heat wall_heat.png output/plate_heated_laminar
 ```
 
+
+<a id="printed-heat-sink"></a>
+## 511. Set a heat sink against a measured thermal resistance
+
+**When.** You have a heat sink with a measured thermal resistance
+R_th = (T_sink − T_air)/Q over the pressure drop or the fan speed, and you
+want to know how well a conjugate run meets it, for example before an
+optimisation is trusted. [Gallery 511](../gallery/energy.md#printed-heat-sink)
+does it for two printed sinks.
+
+**The mesh.** One conformal mesh of air and metal with a cell zone per
+material; the faces between the zones need no name, the solver finds them
+(`interface-<region>`). Use the symmetry of the sink: a strip between two
+symmetry planes is enough for a regular row of fins. Keep some duct before
+and behind the sink (here half the sink length on both sides), so that the
+inlet profile can settle and the outlet does not sit in the wakes.
+
+```
+pip install gmsh
+python3 examples/meshes/printed_heat_sink.py pins
+python3 examples/meshes/printed_heat_sink.py optimised
+```
+
+**The case.** Air as a fluid region, the metal as a solid region, the heat
+as a `heat_flux` on the underside of the base, every other wall adiabatic:
+
+```toml
+[regions.air]
+kind = "fluid"
+zones = ["air"]
+[regions.sink]
+kind = "solid"
+material = "alsi10mg-printed"
+zones = ["fins", "base"]
+
+[boundary.inlet]
+type = "velocity-inlet"
+profile = "parabolic"          # developed between floor and lid
+profile_axes = ["z"]
+max_velocity = 2.7             # 1.5 times the mean speed
+[boundary.base_bottom.energy]
+heat_flux = 20000.0            # W/m²
+
+[solver.energy]
+preconditioner = "reduction"   # multigrid: metal conducts 5 000 times better than air
+tolerance = 1e-6
+```
+
+With Jacobi the energy solve of such a case hits its iteration limit in
+every outer iteration; the multigrid preconditioner needs about 20
+iterations.
+
+**Sweep the speed, compare at the pressure drop.** A rig sets the blower
+and measures the pressure drop; the speed is often derived (here from a
+pitot tube and an assumed profile). So run a few speeds that span the
+measured pressure drops and read the computed curve at the measured
+pressure drops:
+
+```
+for v in 1.1 1.8 2.6 3.6; do
+  target/release/foehn flow examples/cases/flow/cht_printed_heat_sink_pins.toml \
+      --out output/pins_$v --set boundary.inlet.max_velocity=$(python3 -c "print(1.5*$v)")
+done
+for v in 1.7 3.0 4.2 6.4; do
+  target/release/foehn flow examples/cases/flow/cht_printed_heat_sink_optimised.toml \
+      --out output/optimised_$v --set boundary.inlet.max_velocity=$(python3 -c "print(1.5*$v)")
+done
+python3 examples/studies/printed_heat_sink/compare.py \
+    --pins output/pins_1.1,output/pins_1.8,output/pins_2.6,output/pins_3.6 \
+    --optimised output/optimised_1.7,output/optimised_3.0,output/optimised_4.2,output/optimised_6.4 \
+    --chart printed_heat_sink_measured.png
+```
+
+**Where the numbers are.** The pressure drop is a monitor
+(`area_average` of `pressure` on inlet and outlet and an `expression` of
+the two). A `[[monitor]]` reads boundaries of the flow mesh only, so the
+temperature of the heated face is taken from the result of the run:
+`flow.json`, `solves[0].scalars[0].boundaries`, the entry of the boundary,
+key `mean` (also its `flux` and `heat_flow`). With constant properties the
+thermal resistance does not depend on the heat you put in.
+
+**If a steady run does not settle.** Behind blunt fins the wake can swing
+from side to side on a mesh that is fine enough; the residuals then stay
+near 10⁻³ and the run ends as not converged. Look at the monitor: here the
+pressure drop swung by 1.4 % and the thermal resistance by 0.04 %. Where
+the fin row is its own mirror image, cut the mesh through the middle of the
+fins (`printed_heat_sink.py pins` does); the half row holds the steady flow
+and gives the same thermal resistance to 0.1 %.
+
+**If the geometry is traced from a figure.** State how well the walls are
+known and run that tolerance: `printed_heat_sink.py optimised --offset 0.06`
+moves every traced fin wall out by 0.06 mm (`-0.06`: in). In narrow passages
+the pressure drop follows the gap width to the third power, the thermal
+resistance at a given pressure drop changes much less.
+
+**One command for all of it:** `python3 tools/check/printed_heat_sink.py`.
+
+<a id="quickstart-t-junction"></a>
+## 528. Take a pipe junction from its STL to a turbulent flow with heat
+
+The [quick start](../quickstart.md) explains every step. In short, with the
+files of [examples/quickstart](../../examples/quickstart):
+
+```
+kofl mesh t_junction.stl mesh_coarse --patches patches_ready.json --settings mesh_coarse.json
+foehn flow t_junction.toml --check
+foehn flow t_junction.toml --out run_coarse
+kofl mesh t_junction.stl mesh_fine --patches patches_ready.json --settings mesh_fine.json
+foehn flow t_junction.toml --set 'mesh.file="mesh_fine/foehncraft.vtkhdf"' --out run_fine
+python3 compare.py run_coarse run_fine
+```
+
+To use it for a junction of your own:
+
+- **Names.** The `[boundary.<name>]` tables take the patch names of the mesh.
+- **First layer.** With wall functions keep the mean y⁺ at 30 or more
+  (`layers.first_height` of the mesh settings), and keep that height when
+  you refine the inside. A height with y⁺ near 13 put this pipe into the
+  buffer layer, where the wall friction is about 15 % off.
+- **Start.** `[initial] potential_flow = true` and `solver.amg_rebuild = 1`.
+  With the default of 10 the finer mesh diverged in iteration 10
+  ([pitfalls](../pitfalls.md#periodic-unit-bodies)).
+- **Check.** Work out the mixing temperature from the inlets and compare it
+  with the monitor `t_outlet`.
+
+Results and pictures: [gallery 528](../gallery/energy.md#quickstart-t-junction).

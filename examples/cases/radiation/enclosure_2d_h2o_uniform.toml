@@ -1,0 +1,62 @@
+# Benchmark enclosure, 20 % H2O at 1000 K, case 3
+# (Goutière, Liu & Charette, JQSRT 64 (2000) 299-326): a
+# 1 m x 0.5 m rectangle between cold black walls, 1 atm, the rest N2. The
+# references are the statistical narrow-band results of the paper.
+# The FSCK and SLW tables come from HITRAN lines (lbl_hitran_1000k_tables.toml).
+#
+#   foehn call radiation.enclosure --input examples/cases/tools/enclosure_2d_h2o_uniform.json
+
+[enclosure]
+size = [1.0, 0.5, 0.1]
+cells = [61, 31, 1]              # one cell in z: a two-dimensional enclosure
+temperature = 1000.0
+x_h2o = 0.20
+x_co2 = 0.0
+wall = { temperature = 0.0 }     # black and cold
+bundles = 4000000
+
+[[enclosure.model]]
+name = "WSGG Bordbar 2014"
+wsgg = "bordbar2014"
+
+[[enclosure.model]]
+name = "WSGG Ehlme 2025 H2O"
+wsgg = "ehlme2025_h2o"
+
+[[enclosure.model]]
+name = "FSCK"
+table = "hitran_h2o_fsck.json"
+
+[[enclosure.model]]
+name = "SLW"
+table = "hitran_h2o_slw.json"
+
+[[enclosure.probe]]
+name = "top wall centre"
+point = [0.5, 0.5, 0.05]
+side = "ymax"
+reference = 10640.0
+
+[[enclosure.probe]]
+name = "end wall centre"
+point = [1.0, 0.25, 0.05]
+side = "xmax"
+reference = 10495.0
+
+[[enclosure.probe]]
+name = "source centre"
+point = [0.5, 0.25, 0.05]
+reference = -40000.0
+
+[[enclosure.line]]
+name = "top wall"
+from = [0.0082, 0.5, 0.05]
+to = [0.9918, 0.5, 0.05]
+points = 61
+side = "ymax"
+
+[[enclosure.line]]
+name = "centre line"
+from = [0.0082, 0.25, 0.05]
+to = [0.9918, 0.25, 0.05]
+points = 61

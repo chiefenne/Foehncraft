@@ -1,0 +1,343 @@
+# Melting and solidification
+
+Part of the [Example gallery](../gallery.md): materials that change between solid and liquid ([step 41](../requirements/step41-melting-solidification.md)). The latent heat is part of the energy equation on the fixed mesh; the front is where the liquid fraction lies between 0 and 1.
+
+| # | Example | Stage | Feature |
+|---|---|---|---|
+| 508 | [A freezing front with an exact solution, and wax melting between fins](#latent-heat) | C1 | `[materials.<name>.melting]`, `[energy.melting]`, `melting.csv` |
+| 510 | [Octadecane that melts beside a warm wall, and water past growing ice](#melting-flow) | C2 | the melt flows; `drag`, `dendrite_spacing` |
+| 512 | [A sharp front inside the cell, against the enthalpy method](#melting-sharp-front) | C4 | `[energy.melting] front = "sharp"` |
+| 514 | [Ice that needs more room than its water](#melting-surface) | C3 | `[[vof.phase]] melting`, `solid.density` |
+| 516 | [Ice in a store, in a pipe and on a cold wall beside warm water](#ice-water) | I1 | `[buoyancy] expansion = "curve"` |
+
+---
+
+<a id="latent-heat"></a>
+## 508. A freezing front with an exact solution, and wax melting between fins
+
+<img src="../figures/gallery/melting_wax_fins.png" alt="Wax in a box on an aluminium base with four fins of different heights, at 3, 10 and 15 minutes after the base went to 70 °C. Left the temperature, right the liquid fraction: liquid wax grows in layers around the base and the fins and joins between the two that stand close, solid wax stays longest between the far ones" width="800" height="549">
+
+**Wax between aluminium fins.** `wax_fins_melting.toml` is a heat store
+with latent heat: a box of 90 mm × 40 mm of solid wax at 20 °C stands on an
+aluminium base with four fins of different heights. The underside of the
+base goes to 70 °C at t = 0. The wax melts between 27 and 29 °C and takes
+200 kJ/kg; it melts in layers along the metal, the layers join between the
+fins that stand close, and the wax between the far ones stays solid
+longest: 62 % is liquid after 15 minutes. Wax and metal share one energy
+matrix although the metal conducts a thousand times better; the heat
+balance closes in every step to 10⁻⁹ of the heat flow or better. The run
+(14 400 cells, 180 steps) takes about half a minute on 4 threads. The
+liquid is at rest here, without gravity.
+
+<img src="../figures/gallery/melting_neumann.png" alt="Left: the temperature through ice and water one hour after the wall went to -10 °C, the cells on the exact profile with its kink at the front. Middle: the thickness of the ice over the hour, on the exact square-root curve. Right: the L2 error of the temperature over the cell size, falling a little faster than first order" width="800" height="245">
+
+**Neumann's freezing front.** `freezing_front_neumann.toml`: water at rest
+at 5 °C, a wall that goes to −10 °C. The exact solution (Carslaw & Jaeger
+1959, §11.2) has the front at 2λ√(α_s t) and an erf profile in each phase,
+with four times the conductivity in the ice. After an hour the exact ice is
+20.363 mm thick:
+
+| Cells | Cell size (mm) | Ice (mm) | L2 error of T (K) |
+|---|---|---|---|
+| 50 | 2 | 20.315 | 0.0825 |
+| 100 | 1 | 20.346 | 0.0249 |
+| 200 | 0.5 | 20.361 | 0.0095 |
+| 400 | 0.25 | 20.361 | 0.0049 |
+
+The error of the temperature falls with an order between 1 and 1.7: the
+front lies somewhere in a cell, and the cell has one temperature. The front
+itself is found much finer than a cell, for the latent heat is conserved.
+The tests add Stefan's problem (water that starts at 0 °C), ice melting as
+a solid region, and an alloy that freezes between solidus and liquidus
+against its similarity solution.
+
+**What it does not do yet.** Both phases have one density (stage C3). A
+cell at the front has one temperature, hence the first order of the error;
+the [sharp front](#melting-sharp-front) of stage C4 removes most of it.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/wax_fins_melting.toml --out output/wax_fins
+target/release/foehn flow examples/cases/flow/freezing_front_neumann.toml --out output/neumann
+for n in 50 100 400; do
+  target/release/foehn flow examples/cases/flow/freezing_front_neumann.toml --out output/neumann_$n \
+      --set "mesh.generate.cells=[$n, 1, 1]" --set verification.scalar_max_error=0.1
+done
+python3 -m tools.plot.melting docs/figures/gallery output/wax_fins output/neumann \
+    output/neumann_50 output/neumann_100 output/neumann_400
+```
+
+One command checks all of it: `python3 tools/check/melting.py`.
+
+---
+
+<a id="melting-flow"></a>
+## 510. Octadecane that melts beside a warm wall, and water past growing ice
+
+<img src="../figures/gallery/melting_octadecane.png" alt="Octadecane beside a warm wall at 17, 50, 83 and 133 minutes. Above the temperature, below the speed of the melt with the solid in grey: a thin film of melt along the wall first, then a melt that rises along the wall, crosses below the top and melts the solid from above, and in the end a small cone of solid at the bottom" width="640" height="960">
+
+**The measured case.** `octadecane_melting.toml` follows the experiment of
+Vogel & Bauer (Int. J. Heat Mass Transfer 127 (2018) 1264): a box 50 mm
+wide filled with n-octadecane, 1 K below its melting point of 28 °C at the
+start, both side walls 10 K above it from t = 0 on. The picture shows the
+left half. Heat conducts through a thin film of melt at first; then the melt
+rises along the warm wall, crosses below the top and gives its heat to the
+solid there. The front leans over, and the solid ends as a cone at the
+bottom.
+
+<img src="../figures/gallery/melting_octadecane_curve.png" alt="The liquid fraction over time: the run beside the fit of the measurement and its error band" width="800" height="476">
+
+The measured liquid fraction follows 1.04 erf(1.57 t/t_end) with
+t_end = 11 880 s; the authors give 0.027 to 0.054 as the error of one value.
+The band of ±0.06 was set before the run:
+
+| t/t_end | measured | run | difference |
+|---|---|---|---|
+| 0.25 | 0.438 | 0.411 | −0.027 |
+| 0.5 | 0.762 | 0.728 | −0.034 |
+| 0.75 | 0.940 | 0.924 | −0.016 |
+
+In the first minutes the run lies above the fit, on Stefan's solution for a
+film that only conducts (0.095 at 390 s, exact 0.096); the straight start of
+the fit is not physical there.
+
+The model is 2D, without the front and back wall of the box, with the mean
+of the two densities and no free surface: the real melt is 10 % lighter and
+rises over the solid (stage C3).
+
+**The exact check.** `freezing_channel.toml`: water between a wall at −5 °C
+and one at 10 °C, driven along the walls. The ice stops growing where the
+conduction through both layers is the same, at 6.471 mm of the 10 mm; the
+water flows through the gap that is left as between two plates. The tests
+stop at 200 s, while the ice still grows, and compare the kinetic energy of
+the water with that of Poiseuille's flow through the gap of that moment:
+
+| Cells across | C (kg/(m³ s)) | kinetic energy, run over exact |
+|---|---|---|
+| 40 | 10⁶ | 1.047 |
+| 80 | 10⁶ | 1.025 |
+| 80 | 10⁸ | 0.992 |
+
+The front lies inside a cell and the drag smears it over that cell: an
+error of first order, and larger than the influence of the drag constant.
+The [sharp front](#melting-sharp-front) of stage C4 removes it.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/octadecane_melting.toml --out output/octadecane
+target/release/foehn flow examples/cases/flow/freezing_channel.toml --out output/channel
+python3 -m tools.plot.melting_flow docs/figures/gallery output/octadecane
+```
+
+The first run took one and a half hours on one core;
+add `--set time.end_time=1200.0` for a look at it.
+
+---
+
+<a id="melting-sharp-front"></a>
+## 512. A sharp front inside the cell, against the enthalpy method
+
+<img src="../figures/gallery/melting_sharp_octadecane.png" alt="Octadecane beside a warm wall after 50, 100 and 150 minutes, above by the enthalpy method, below with the sharp front: both leave a leaning front and in the end a cone of solid at the bottom, with the sharp front a little more of it" width="640" height="1036">
+
+**The measured case again.** The octadecane of [gallery 510](#melting-flow)
+with both methods, same mesh and time step, against the measured liquid
+fraction (band ±0.06, set before the runs):
+
+| t/t_end | measured | enthalpy | sharp |
+|---|---|---|---|
+| 0.25 | 0.438 | 0.411 | 0.401 |
+| 0.5 | 0.762 | 0.728 | 0.716 |
+| 0.75 | 0.940 | 0.924 | 0.918 |
+
+The two agree within 0.012, far less than the error of the measurement, so
+this case does not tell which is better; the exact ones below do. Both melt
+a little more slowly than the experiment. The model leaves out that the
+solid is denser than the melt, and the front and back wall of the box.
+
+**Why.** The enthalpy method knows how much of a cell is ice, not where. The
+cell conducts from its centre at the melting point, and the melt beside it
+feels the solid at a cell centre. With `front = "sharp"` the liquid fraction
+places the front as a plane across the cell, normal to the heat flow: heat
+crosses the layers of ice and water that are there, and the friction of the
+melt acts at the front.
+
+<img src="../figures/gallery/melting_sharp_error.png" alt="Left: the L2 error of the temperature of the freezing front over the cell size, right: the error of the flow past the ice, each with the enthalpy method in grey and the sharp front in red, which lies two to eleven times lower" width="1210" height="506">
+
+**Neumann's freezing front**, as in [gallery 508](#latent-heat) but in a
+bar of 0.2 m, so that its far end does not feel the front:
+
+| Cell size (mm) | L2 error, enthalpy (K) | L2 error, sharp (K) |
+|---|---|---|
+| 4 | 0.1335 | 0.0443 |
+| 2 | 0.0584 | 0.0123 |
+| 1 | 0.0174 | 0.0021 |
+| 0.5 | 0.0062 | 0.0027 |
+| 0.25 | 0.0022 | 0.0004 |
+
+The error of the sharp front does not fall evenly: it depends on where the
+front stands in its cell at the end.
+
+**Water past growing ice**, `freezing_channel.toml`: the flow through the
+gap that the ice leaves, over the exact one of that gap:
+
+| Cells across | enthalpy | sharp |
+|---|---|---|
+| 40 | 1.036 | 1.009 |
+| 80 | 1.031 | 1.003 |
+
+**What it costs.** About as many energy solves per step as before. Ice that
+is thinner than a cell is held too: in the tests it rests within the first
+cell at a cold plate.
+
+```
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow; F="target/release/foehn flow"
+for n in 50 100 200 400 800; do
+  for m in enthalpy sharp; do
+    $F $C/freezing_front_neumann.toml --out output/neumann_${n}_$m --set energy.melting.front=$m \
+        --set "mesh.generate.upper=[0.2, 0.001, 0.001]" --set "mesh.generate.cells=[$n, 1, 1]" \
+        --set verification.scalar_max_error=1
+  done
+done
+for m in enthalpy sharp; do
+  $F $C/octadecane_melting.toml --out output/octadecane_$m --set energy.melting.front=$m
+done
+python3 -m tools.plot.melting_front docs/figures/gallery output/octadecane_enthalpy output/octadecane_sharp
+```
+
+---
+
+<a id="melting-surface"></a>
+## 514. Ice that needs more room than its water
+
+<img src="../figures/gallery/melting_ice_cup.png" alt="Half a mould after 20, 80, 150 and 280 seconds: above ice in light blue that grows from the bottom and the wall around the water in dark blue, whose surface rises over the dotted line of the start until the ice ends higher in the middle than at the wall; below the temperature from −20 °C at the wall to +2 °C in the water" width="1200" height="800">
+
+**Water freezes in an open mould.** `ice_cup.toml`: a mould 24 mm wide holds
+10 mm of water at 2 °C, its bottom and walls are at −20 °C, air is above.
+Ice takes 9 % more volume than its water. The rim freezes first at the old
+height; the water inside is lifted by the ice that grows below it and at its
+sides, freezes higher and higher, and the ice ends with a hump in the
+middle, as every ice cube does. After 280 s
+1.2 % of the water is left; the surface stands at 10.9 mm in the middle and
+at 10.4 mm beside the wall. Water and ice together keep their mass within
+4·10⁻⁵ from 20 s to the end. The cells are a third of a millimetre, so the
+hump is one to two cells high: right in its cause, not a converged shape.
+
+<img src="../figures/gallery/melting_column.png" alt="Left: the height of the ice and of the water surface over a quarter of an hour, both on the exact curves; the surface rises by 0.7 mm. Right: the temperature through ice, water and air at the end, on the exact profile with its kink at the front" width="1210" height="506">
+
+**A column with an exact solution.** `freezing_column.toml`: 80 mm of water
+at 5 °C freeze from a plate at −10 °C below them. The water is pushed up by
+the growing ice, which adds a convection to Neumann's problem; it keeps its
+similarity solution with another root λ = 0.16554 (Carslaw & Jaeger 1959,
+section 11.2). After 15 minutes:
+
+| Cells | Ice (mm) | Rise of the surface (mm) | L2 error of T (K) |
+|---|---|---|---|
+| 50 | 10.549 | 0.709 | 0.076 |
+| 100 | 10.608 | 0.713 | 0.018 |
+| 200 | 10.616 | 0.714 | 0.024 |
+| 400 | 10.623 | 0.715 | 0.006 |
+| exact | 10.616 | 0.720 | |
+
+The run starts with 2.000 mm of ice, whole cells, where the exact front
+stands at 1.938 mm: 0.005 mm of the difference in the rise. The rest is the
+volume of the last steps, which the surface gets one step later. The mass of
+water and ice stays that of the start within 1.3·10⁻⁵.
+
+```
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow; F="target/release/foehn flow"
+$F $C/freezing_column.toml --out output/freezing_column
+$F $C/ice_cup.toml --out output/ice_cup
+python3 -m tools.plot.melting_surface docs/figures/gallery output/ice_cup output/freezing_column
+```
+
+---
+
+<a id="ice-water"></a>
+## 516. Ice in tanks, pipes and stores: water that is densest at 4 °C
+
+<img src="../figures/gallery/ice_store.png" alt="An ice store after 2, 8, 30 and 120 minutes. Above the temperature, below the speed of the water with the ice pale: rings of ice grow around five pipes, warm water collects at the bottom once the tank is below 4 °C, the rings touch after half an hour, and after two hours only two corners at the top are still water" width="800" height="343">
+
+**An ice store is charged.** `ice_store.toml`: five pipes of 16 mm in two
+staggered rows stand at −8 °C in a tank of water at 6 °C; the model is the
+cut through them. Water is densest at 4 °C. The first cold water
+sinks; after 8 minutes the tank is near 2 °C and it is the other way round:
+the coldest water rises past the pipes, and the warmest that is left lies at
+the bottom. After half an hour all water is at 0 °C and nothing flows any
+more; from then on the store freezes by conduction alone:
+
+| Time | Share of ice |
+|---|---|
+| 2 min | 9.6 % |
+| 8 min | 20.8 % |
+| 30 min | 52.2 % |
+| 60 min | 76.1 % |
+| 120 min | 93.5 % |
+
+The thicker the ice, the slower: the last quarter takes longer than the
+first three. The heat balance closes to
+3e-6 of the heat flow in the worst of the 14 400 steps, early on when many
+cells begin to freeze at once.
+
+The buoyancy takes the density curve of the water as it is
+(`[buoyancy] expansion = "curve"`, D548) in place of one expansion
+coefficient, which would have the wrong sign on one side of 4 °C. The pipes
+are cut out of a box mesh.
+
+<img src="../figures/gallery/ice_front_convection.png" alt="Ice on a cold wall beside warm water. Left the speed of the water with the ice pale: along the ice the cold water rises, above it warmer water sinks, and both leave the ice as one jet that falls slantwise through the cell. Right the thickness of the ice over the height: the run and the measured points have the same shape, thin at the top, thickest a little above half height; the run is a tenth thinner there" width="1210" height="572">
+
+**Against a measurement.** `ice_front_convection.toml`: a cell of 240 mm,
+one side at −10 °C, the other at +10 °C (Wang, Jiang, Du, Sun &
+Calzavarini, arXiv 2012.12078). The bounds were set
+before the run: the mean thickness within 0.03 of the side, the root mean
+square of the difference over the height within 0.04.
+
+| Thickness of the ice over the side of the cell | Run | Measured | Difference |
+|---|---|---|---|
+| Mean over the height | 0.158 | 0.180 | −0.021 (bound 0.03) |
+| Thickest place | 0.220 at 0.55 of the height | 0.244 at 0.55 | −0.024 |
+| Root mean square of the difference | | | 0.030 (bound 0.04) |
+
+Below 4 °C the water along the ice rises, above it the water sinks. Where
+both meet they leave the ice as one jet, and the ice turns from thick to
+thin. The run puts that turn 0.05 of the height higher than the measurement,
+and its ice is thinner: by 10 % in the middle, a quarter at the bottom and
+40 % at the very top. The measured points are read off a figure of the paper. The run is
+2D; the cell of the experiment is 60 mm deep, and the friction of its front
+and back wall slows the water. Whether that is the reason for the thinner
+ice has not been tried. The mean still grew by 0.0002 in the last 500 s of
+20 000 s.
+
+<img src="../figures/gallery/freezing_pipe.png" alt="Ice in a pipe with a cold wall. Above the temperature over length and radius with the ice front in white, below the radius that is left: it falls from 10 mm to 6 mm along 200 mm, and the run lies on the curve from the heat transfer of Graetz" width="800" height="512">
+
+**A cold pipe.** `freezing_pipe.toml`: water enters a pipe of 20 mm with
+5 °C and 2 cm/s; its wall is at −2 °C. The heat that a laminar flow gives to
+the wall per length does not depend on the radius that is left (Graetz), so
+the steady ice follows from ln(R₀/R) = k_s (T_m − T_w)/(k_l (T_in − T_m)
+G(ξ)) (Zerkle & Sunderland, J. Heat Transfer 90 (1968) 183). After 200 mm only 6 of the
+10 mm radius are open.
+
+| Cells over the radius | Mean of (R/R₀)² | Difference to 0.484 |
+|---|---|---|
+| 20 | 0.530 | +9.6 % |
+| 40 | 0.501 | +3.5 % |
+| 80 | 0.498 | +2.9 % |
+
+The rest that does not vanish belongs to the theory: it leaves out the
+conduction along the pipe, which counts at the entry. Behind the entry the
+radius is right within 1.6 %.
+
+**The slot between walls on both sides of the density maximum** is the exact
+check of the body force alone (`tests/buoyancy.rs`): a fluid that is densest
+in the middle is lighter at both walls and rises on both sides,
+v = (a² b θ² g/12 ν)(1 − ξ⁴) with half the width a and half the temperature
+difference θ, where a linear law would let one side sink. The kinetic energy
+is right within 1 % on 32 cells and converges with second order.
+
+```
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow; F="target/release/foehn flow"
+for c in ice_store ice_front_convection freezing_pipe; do $F $C/$c.toml --out output/$c; done
+python3 -m tools.plot.ice_water docs/figures/gallery output/ice_store output/ice_front_convection output/freezing_pipe
+```

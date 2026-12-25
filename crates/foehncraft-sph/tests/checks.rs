@@ -362,7 +362,8 @@ fn still_water_with_fine_particles_in_a_corner() {
 /// the same order of the particles after many lists and the same numbers to
 /// rounding. The drum has walls that turn and are sorted again, the 3D case
 /// lists and a viscous stress in three dimensions, the water column the
-/// other stabilisation.
+/// other stabilisation, the disc the wall function of a turning wall under
+/// a turning liquid.
 #[test]
 fn gpu_kernels_agree_with_the_cpu_solver() {
     for (file, end, spacing) in [
@@ -371,6 +372,7 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
         ("column_on_block.toml", 0.1, Some(0.05)),
         ("column_on_block.toml", 0.11, Some(0.05)),
         ("water_column.toml", 0.12, Some(0.004)),
+        ("disc_in_housing.toml", 0.01, Some(0.0125)),
         ("full", 0.1, None),
     ] {
         let time = "\n[time]\n";
@@ -463,6 +465,57 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
             }
         }
     }
+}
+
+/// A disc turns in a housing under oil that turns at 0.313 of its rate, with
+/// boundary layers a fifth of a particle thick (Re = 10⁵): the wall function
+/// gives the torque of the exact similarity solution for the swirl that the
+/// oil has in the run (−G′(0)/(1 − K) = 0.7632 at K = 0.313 and 0.7978 at
+/// 0.4), and the oil keeps its swirl.
+#[test]
+fn a_turning_disc_has_the_torque_of_its_layer() {
+    let c = case(
+        "disc_in_housing.toml",
+        &[
+            ("viscosity = 1.0e-3", "viscosity = 1.0e-2"),
+            ("omega = [0.0, 0.0, 40.0]", "omega = [0.0, 0.0, 31.3]"),
+            ("end = 0.15", "end = 0.04"),
+        ],
+    );
+    let (k, _) = go(&c);
+    let (a, omega, gap, dx) = (0.1_f64, 100.0_f64, 0.025, c.sph.spacing);
+    let late: Vec<&Monitor> = k.rows.iter().filter(|m| m.time > 0.015).collect();
+    // (the loads in the order of the case: housing, rotor)
+    let mean =
+        |w: usize| late.iter().map(|m| m.loads[w].torque[2]).sum::<f64>() / late.len() as f64;
+    // the oil away from the walls
+    let f = k.last.unwrap();
+    let (mut spin, mut inertia) = (0.0, 0.0);
+    for i in 0..f.liquid {
+        let (x, v) = (f.x[i], f.v[i]);
+        let r2 = x[0] * x[0] + x[1] * x[1];
+        if x[2] > dx && x[2] < gap - dx && r2 > 0.09 * a * a && r2 < 0.81 * a * a {
+            spin += x[0] * v[1] - x[1] * v[0];
+            inertia += r2;
+        }
+    }
+    let swirl = spin / inertia / omega;
+    let slope = 0.7632 + (swirl - 0.313) * (0.7978 - 0.7632) / (0.4 - 0.313);
+    let reynolds = 1000.0 * omega * a * a / c.fluid.viscosity;
+    // of one side: C_m/2 · ρ ω² a⁵/2 with C_m = 2π (1 − K) slope/√Re
+    let exact = 0.5 * std::f64::consts::PI * (1.0 - swirl) * slope / reynolds.sqrt()
+        * 1000.0
+        * omega
+        * omega
+        * a.powi(5);
+    let (disc, housing) = (-mean(1) / exact, mean(0) / exact);
+    println!(
+        "swirl {swirl:.3}, torque of the disc {disc:.3} and of the housing {housing:.3} of the exact"
+    );
+    assert!((swirl - 0.32).abs() < 0.03, "{swirl}");
+    assert!((disc - 1.0).abs() < 0.05, "{disc}");
+    // the housing does not carry it all yet: the oil still spins up
+    assert!(housing > 0.4 && housing < 1.0, "{housing}");
 }
 
 /// A liquid that turns in a round container without friction keeps turning:

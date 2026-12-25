@@ -1,0 +1,811 @@
+//! The stress of a part that solidifies (step 41, stage R1).
+//!
+//! A part that freezes grows: the material that is solid at the end was not
+//! solid all at once. Every layer starts without stress at the temperature
+//! where it froze, on a body that has already shrunk, and the differences
+//! that build up while everything cools to the same temperature stay in the
+//! part as its residual stress. One linear analysis between a hot and a cold
+//! state cannot give them. The march here goes through the cooling in steps
+//! of time with the temperature given at the nodes:
+//!
+//! - **Liquid points carry no stress.** An integration point above the
+//!   `solidus` of its material has the stress zero and a small stiffness
+//!   (`liquid_stiffness` times that of the solid), which only moves the
+//!   nodes of the liquid along with the solid.
+//! - **A point starts at its own state.** When the temperature of a point
+//!   falls through the solidus within a step, the strain at that moment
+//!   (linear within the step) becomes its stress-free state; from there on
+//!   its mechanical strain is ε − ε₀ − α (T − T_s) − ε_p. A point that melts
+//!   again forgets its history.
+//! - **Plastic flow** after von Mises with a yield stress that depends on
+//!   the temperature and grows with the plastic strain, σ_y(T) + H ε̄_p,
+//!   implicit in every step (radial return, Simo & Hughes 1998, box 3.2)
+//!   with its consistent tangent.
+//!
+//! Small strains, quasi-static, no loads but the temperature and the
+//! supports. Every step is solved by Newton's method; the linear systems go
+//! to the direct factorisation or, above [`DIRECT_LIMIT`] unknowns, to
+//! conjugate gradients ([`crate::iterative`]).
+//!
+//! Exact check: the slab that solidifies from its surface with an ideally
+//! plastic yield stress that falls to zero at the melting point (Weiner &
+//! Boley, J. Mech. Phys. Solids 11 (1963) 145).
+
+#![allow(clippy::needless_range_loop)] // index loops over tensor components read as the formulas
+
+use crate::model::{DOFS, Model};
+use crate::solid::{self, Kind, SolidProps};
+use crate::sparse::{SymCsc, dot};
+use crate::{Error, codes};
+
+/// Unknowns up to which the direct solver is taken by default.
+pub const DIRECT_LIMIT: usize = 6000;
+
+/// A property as a table over the temperature: linear between its points,
+/// constant outside them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Table(Vec<[f64; 2]>);
+
+impl Table {
+    /// A table of points [T, value] with increasing T; `None` when it is
+    /// empty, not increasing or not finite.
+    pub fn new(points: Vec<[f64; 2]>) -> Option<Self> {
+        let ok = !points.is_empty()
+            && points.iter().flatten().all(|v| v.is_finite())
+            && points.windows(2).all(|w| w[1][0] > w[0][0]);
+        ok.then_some(Self(points))
+    }
+
+    /// One value at every temperature.
+    pub fn constant(value: f64) -> Self {
+        Self(vec![[0.0, value]])
+    }
+
+    /// The value at `t`.
+    pub fn at(&self, t: f64) -> f64 {
+        let k = self.0.partition_point(|p| p[0] <= t);
+        if k == 0 {
+            return self.0[0][1];
+        }
+        let Some(b) = self.0.get(k) else {
+            return self.0[k - 1][1];
+        };
+        let a = self.0[k - 1];
+        a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0])
+    }
+
+    /// The values of the points.
+    pub fn values(&self) -> impl Iterator<Item = f64> + '_ {
+        self.0.iter().map(|p| p[1])
+    }
+}
+
+/// The law of a solid that grows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Law {
+    /// Young's modulus over T (Pa).
+    pub young: Table,
+    /// Poisson's ratio.
+    pub poisson: f64,
+    /// Linear expansion coefficient α (1/K), the mean one from the solidus.
+    pub expansion: f64,
+    /// Yield stress over T (Pa); `None`: elastic.
+    pub yield_stress: Option<Table>,
+    /// Hardening modulus H (Pa).
+    pub hardening: f64,
+    /// Above this temperature the material is liquid (K); `None`: solid from
+    /// the start, without stress at the first temperature.
+    pub solidus: Option<f64>,
+}
+
+/// Which linear solver a march takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinearSolver {
+    /// Direct up to [`DIRECT_LIMIT`] unknowns, iterative above.
+    #[default]
+    Auto,
+    /// LDLᵀ factorisation.
+    Direct,
+    /// Conjugate gradients with an incomplete Cholesky factor.
+    Iterative,
+}
+
+/// The settings of a march.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Settings {
+    /// Stiffness of the liquid over that of the solid.
+    pub liquid_stiffness: f64,
+    /// ‖out-of-balance forces‖ over ‖element forces‖ at the end of a step
+    /// (the element forces at least those of an elastic strain of 10⁻⁶, so
+    /// that a part without stress counts as balanced).
+    pub tolerance: f64,
+    /// Most Newton iterations of a step.
+    pub max_iterations: usize,
+    /// The linear solver.
+    pub solver: LinearSolver,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            liquid_stiffness: 1e-6,
+            tolerance: 1e-6,
+            max_iterations: 40,
+            solver: LinearSolver::Auto,
+        }
+    }
+}
+
+/// At a node: the stress (Voigt), the equivalent plastic strain and the
+/// solid share.
+pub type NodeState = ([f64; 6], f64, f64);
+
+/// The state of an integration point.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Point {
+    /// It carries stress (it is below the solidus).
+    pub solid: bool,
+    /// The temperature (K).
+    pub temperature: f64,
+    /// The stress-free temperature (K).
+    pub start: f64,
+    /// The total strain at the stress-free state (Voigt, engineering
+    /// shears).
+    pub origin: [f64; 6],
+    /// The plastic strain (Voigt, engineering shears).
+    pub plastic: [f64; 6],
+    /// The equivalent plastic strain.
+    pub equivalent: f64,
+    /// The stress (Pa; Voigt order xx, yy, zz, xy, yz, zx).
+    pub stress: [f64; 6],
+}
+
+/// What a step took.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Step {
+    /// Newton iterations.
+    pub iterations: usize,
+    /// Iterations of the linear solver over all of them (0: direct).
+    pub linear: usize,
+    /// Out-of-balance forces over the element forces at the end.
+    pub residual: f64,
+}
+
+/// The integration points of the march: two along each axis of a
+/// hexahedron, four of a tetrahedron. The strain of these elements is
+/// linear along an axis. With a third point a stress pattern exists that
+/// no node feels, and where the first layer of a cooled surface freezes
+/// within one element it grew to nine times the yield stress.
+pub fn rule(kind: Kind) -> Vec<([f64; 3], f64)> {
+    match kind {
+        Kind::Hex20 => {
+            let g = 1.0 / 3.0f64.sqrt();
+            (0..8)
+                .map(|i| ([0, 1, 2].map(|d| if i >> d & 1 == 1 { g } else { -g }), 1.0))
+                .collect()
+        }
+        Kind::Tet10 => {
+            let (a, b) = (0.138_196_601_125_010_5, 0.585_410_196_624_968_5);
+            [[a, a, a], [b, a, a], [a, b, a], [a, a, b]]
+                .map(|x| (x, 1.0 / 24.0))
+                .to_vec()
+        }
+    }
+}
+
+/// The elastic moduli K and G at a temperature.
+fn moduli(law: &Law, t: f64) -> (f64, f64) {
+    let e = law.young.at(t);
+    (
+        e / (3.0 * (1.0 - 2.0 * law.poisson)),
+        e / (2.0 * (1.0 + law.poisson)),
+    )
+}
+
+/// Moves a point from `old` (at the strain `eps0`) to the strain `eps1` and
+/// the temperature `t`: the new state and the tangent ∂σ/∂ε.
+pub fn update(
+    law: &Law,
+    old: &Point,
+    eps0: &[f64; 6],
+    eps1: &[f64; 6],
+    t: f64,
+    liquid_stiffness: f64,
+) -> (Point, [[f64; 6]; 6]) {
+    let mut p = *old;
+    p.temperature = t;
+    // the part of the step after the point froze: its strain counts, and
+    // so ∂(mechanical strain)/∂ε is this share
+    let mut share = 1.0;
+    if let Some(ts) = law.solidus {
+        if t >= ts {
+            let e = SolidProps {
+                young: law.young.at(ts) * liquid_stiffness,
+                poisson: law.poisson,
+                density: 0.0,
+            };
+            return (
+                Point {
+                    temperature: t,
+                    ..Point::default()
+                },
+                solid::elasticity(&e),
+            );
+        }
+        if !old.solid {
+            let from = old.temperature;
+            // (a point that starts below the solidus is solid at once)
+            let when = if from > ts {
+                (from - ts) / (from - t)
+            } else {
+                0.0
+            };
+            share = 1.0 - when;
+            p = Point {
+                solid: true,
+                temperature: t,
+                start: if from > ts { ts } else { from },
+                origin: std::array::from_fn(|i| eps0[i] + when * (eps1[i] - eps0[i])),
+                ..Point::default()
+            };
+        }
+    }
+    let (k, g) = moduli(law, t);
+    let thermal = law.expansion * (t - p.start);
+    let mut e: [f64; 6] = std::array::from_fn(|i| eps1[i] - p.origin[i] - p.plastic[i]);
+    for x in &mut e[..3] {
+        *x -= thermal;
+    }
+    let vol = e[0] + e[1] + e[2];
+    // the trial deviator
+    let mut s: [f64; 6] = std::array::from_fn(|i| {
+        if i < 3 {
+            2.0 * g * (e[i] - vol / 3.0)
+        } else {
+            g * e[i]
+        }
+    });
+    let len =
+        (s[0] * s[0] + s[1] * s[1] + s[2] * s[2] + 2.0 * (s[3] * s[3] + s[4] * s[4] + s[5] * s[5]))
+            .sqrt();
+    let q = 1.5f64.sqrt() * len;
+    let (mut beta, mut gamma, mut n) = (1.0, 0.0, [0.0; 6]);
+    if let Some(y) = &law.yield_stress {
+        let limit = (y.at(t) + law.hardening * p.equivalent).max(0.0);
+        if q > limit && q > 0.0 {
+            let dp = (q - limit) / (3.0 * g + law.hardening);
+            beta = 1.0 - 3.0 * g * dp / q;
+            n = s.map(|x| x / len);
+            for i in 0..6 {
+                let shear = if i < 3 { 1.0 } else { 2.0 };
+                p.plastic[i] += shear * 1.5 * dp * s[i] / q;
+                s[i] *= beta;
+            }
+            p.equivalent += dp;
+            gamma = 6.0 * g * g * (dp / q - 1.0 / (3.0 * g + law.hardening));
+        }
+    }
+    for (i, x) in s.iter().enumerate() {
+        p.stress[i] = x + if i < 3 { k * vol } else { 0.0 };
+    }
+    let mut d = [[0.0; 6]; 6];
+    for i in 0..6 {
+        for j in 0..6 {
+            let mut x = gamma * n[i] * n[j];
+            if i < 3 && j < 3 {
+                x += k - 2.0 * g * beta / 3.0;
+            }
+            if i == j {
+                x += if i < 3 { 2.0 * g * beta } else { g * beta };
+            }
+            d[i][j] = share * x;
+        }
+    }
+    (p, d)
+}
+
+/// The global matrix with the place of every entry of the element blocks.
+struct Matrix {
+    a: SymCsc,
+    /// Per element: the place in `a.vals` of its upper pairs (row ≤ column)
+    /// and the factor of the entry; `usize::MAX` for a fixed unknown.
+    place: Vec<Vec<(usize, f64)>>,
+}
+
+impl Matrix {
+    fn new(n: usize, dofs: &[Vec<Option<usize>>]) -> Self {
+        let mut cols: Vec<Vec<usize>> = (0..n).map(|j| vec![j]).collect();
+        for d in dofs {
+            for &i in d.iter().flatten() {
+                for &j in d.iter().flatten() {
+                    if i < j {
+                        cols[j].push(i);
+                    }
+                }
+            }
+            // (kept short: an unknown belongs to several elements)
+            for &j in d.iter().flatten() {
+                if cols[j].len() > 4000 {
+                    cols[j].sort_unstable();
+                    cols[j].dedup();
+                }
+            }
+        }
+        let mut colptr = Vec::with_capacity(n + 1);
+        let mut rowidx = Vec::new();
+        colptr.push(0);
+        for c in &mut cols {
+            c.sort_unstable();
+            c.dedup();
+            rowidx.extend_from_slice(c);
+            colptr.push(rowidx.len());
+        }
+        let place = dofs
+            .iter()
+            .map(|d| {
+                let mut v = Vec::with_capacity(d.len() * (d.len() + 1) / 2);
+                for a in 0..d.len() {
+                    for c in a..d.len() {
+                        let (Some(i), Some(j)) = (d[a], d[c]) else {
+                            v.push((usize::MAX, 0.0));
+                            continue;
+                        };
+                        let (r, k) = (i.min(j), i.max(j));
+                        let col = &rowidx[colptr[k]..colptr[k + 1]];
+                        let at = col.binary_search(&r).unwrap_or(0) + colptr[k];
+                        // two unknowns of the element on one global unknown
+                        // stand for both of their pairs
+                        v.push((at, if a != c && i == j { 2.0 } else { 1.0 }));
+                    }
+                }
+                v
+            })
+            .collect();
+        let vals = vec![0.0; rowidx.len()];
+        Self {
+            a: SymCsc {
+                n,
+                colptr,
+                rowidx,
+                vals,
+            },
+            place,
+        }
+    }
+
+    fn add(&mut self, e: usize, k: &[f64], nd: usize) {
+        let mut at = self.place[e].iter();
+        for a in 0..nd {
+            for c in a..nd {
+                if let Some(&(p, w)) = at.next()
+                    && p != usize::MAX
+                {
+                    self.a.vals[p] += w * k[a * nd + c];
+                }
+            }
+        }
+    }
+}
+
+/// A march through the cooling of a part.
+pub struct March<'a> {
+    model: &'a Model,
+    laws: &'a [Law],
+    settings: Settings,
+    /// Free index of every unknown of the model.
+    map: Vec<Option<usize>>,
+    dofs: Vec<Vec<Option<usize>>>,
+    matrix: Matrix,
+    direct: bool,
+    /// The least element forces that the balance is measured with.
+    least: f64,
+    /// The integration points of every element.
+    pub points: Vec<Vec<Point>>,
+    /// The displacements of every unknown of the model.
+    pub u: Vec<f64>,
+    /// The strain of every point at the last step.
+    strain: Vec<Vec<[f64; 6]>>,
+}
+
+impl<'a> March<'a> {
+    /// A march of the solids of `model` with one law per material of the
+    /// solids, from the temperatures `t` of the nodes. The unknowns of each
+    /// group of `ties` move together (a surface that stays plane).
+    pub fn new(
+        model: &'a Model,
+        laws: &'a [Law],
+        ties: &[Vec<usize>],
+        t: &[f64],
+        settings: Settings,
+    ) -> Result<Self, Error> {
+        let bad = |m: &str| Error::new(codes::CASE, m.into());
+        if model.solids.is_empty() || !model.beams.is_empty() || !model.shells.is_empty() {
+            return Err(bad(
+                "[solidification] takes solids only: no beams and no plates",
+            ));
+        }
+        if !(model.springs.is_empty()
+            && model.face_loads.is_empty()
+            && model.solid_thermal.is_empty()
+            && model.prescribed.is_empty()
+            && model.forces.iter().all(|f| *f == 0.0))
+        {
+            return Err(bad(
+                "[solidification] takes the temperature and rigid supports only: no springs, \
+                 loads, pressures or other temperatures",
+            ));
+        }
+        if laws.len() != model.solid_props.len() || t.len() != model.nodes.len() {
+            return Err(bad("one law per material and one temperature per node"));
+        }
+        // the free unknowns, tied ones on one index
+        let mut used = vec![false; model.dofs()];
+        for e in &model.solids {
+            for &n in e.used() {
+                used[DOFS * n..DOFS * n + 3].fill(true);
+            }
+        }
+        let mut leader: Vec<usize> = (0..model.dofs()).collect();
+        for g in ties {
+            let root = |l: &[usize], mut d: usize| {
+                while l[d] != d {
+                    d = l[d];
+                }
+                d
+            };
+            for w in g.windows(2) {
+                let (a, b) = (root(&leader, w[0]), root(&leader, w[1]));
+                leader[a.max(b)] = a.min(b);
+            }
+        }
+        for d in 0..leader.len() {
+            // (a leader has the smaller index: it is resolved already)
+            leader[d] = leader[leader[d]];
+        }
+        let mut held = vec![false; model.dofs()];
+        for d in 0..held.len() {
+            if model.fixed[d] {
+                held[leader[d]] = true;
+            }
+        }
+        let mut map: Vec<Option<usize>> = vec![None; model.dofs()];
+        let mut n = 0;
+        for d in 0..map.len() {
+            if used[d] && !held[leader[d]] {
+                if map[leader[d]].is_none() {
+                    map[leader[d]] = Some(n);
+                    n += 1;
+                }
+                map[d] = map[leader[d]];
+            }
+        }
+        if n == 0 {
+            return Err(bad("[solidification]: every unknown is fixed"));
+        }
+        let dofs: Vec<Vec<Option<usize>>> = model
+            .solids
+            .iter()
+            .map(|e| {
+                e.used()
+                    .iter()
+                    .flat_map(|&n| (0..3).map(move |d| DOFS * n + d))
+                    .map(|d| map[d])
+                    .collect()
+            })
+            .collect();
+        let mut points = Vec::with_capacity(model.solids.len());
+        for e in &model.solids {
+            let law = &laws[e.props];
+            points.push(
+                rule(e.kind)
+                    .iter()
+                    .map(|&(x, _)| {
+                        let (n, _) = solid::shape(e.kind, x);
+                        let t0: f64 = e.used().iter().zip(&n).map(|(&k, n)| n * t[k]).sum();
+                        Point {
+                            solid: law.solidus.is_none_or(|ts| t0 < ts),
+                            temperature: t0,
+                            start: t0,
+                            ..Point::default()
+                        }
+                    })
+                    .collect::<Vec<_>>(),
+            );
+        }
+        let mut least = 0.0;
+        for (e, el) in model.solids.iter().enumerate() {
+            let v = solid::volume(el.kind, &model.solid_coords(e))
+                .map_err(|m| Error::new(codes::CASE, format!("element {e}: {m}")))?;
+            let young = laws[el.props].young.values().fold(0.0, f64::max);
+            least += (1e-6 * young * v.cbrt() * v.cbrt()).powi(2);
+        }
+        let strain = points.iter().map(|p| vec![[0.0; 6]; p.len()]).collect();
+        Ok(Self {
+            model,
+            laws,
+            settings,
+            direct: match settings.solver {
+                LinearSolver::Auto => n <= DIRECT_LIMIT,
+                LinearSolver::Direct => true,
+                LinearSolver::Iterative => false,
+            },
+            matrix: Matrix::new(n, &dofs),
+            map,
+            dofs,
+            least: least.sqrt(),
+            points,
+            u: vec![0.0; model.dofs()],
+            strain,
+        })
+    }
+
+    /// The free unknowns.
+    pub fn unknowns(&self) -> usize {
+        self.matrix.a.n
+    }
+
+    /// True when the linear systems are factorised.
+    pub fn is_direct(&self) -> bool {
+        self.direct
+    }
+
+    /// The out-of-balance forces −f_int at the displacements `u` and the
+    /// node temperatures `t`, the norm of the element forces, and the new
+    /// states; with `tangent` the matrix too.
+    #[allow(clippy::type_complexity)]
+    fn evaluate(
+        &mut self,
+        u: &[f64],
+        t: &[f64],
+        tangent: bool,
+    ) -> Result<(Vec<f64>, f64, Vec<Vec<(Point, [f64; 6])>>), Error> {
+        if tangent {
+            self.matrix.a.vals.fill(0.0);
+        }
+        let mut r = vec![0.0; self.matrix.a.n];
+        let mut size = vec![0.0; self.matrix.a.n];
+        let mut next = Vec::with_capacity(self.points.len());
+        for (e, el) in self.model.solids.iter().enumerate() {
+            let nodes = el.used();
+            let (nn, nd) = (nodes.len(), 3 * nodes.len());
+            let x = self.model.solid_coords(e);
+            let law = &self.laws[el.props];
+            let mut f = vec![0.0; nd];
+            let mut k = vec![0.0; if tangent { nd * nd } else { 0 }];
+            let points = rule(el.kind);
+            let mut state = Vec::with_capacity(points.len());
+            for (i, &(pt, w)) in points.iter().enumerate() {
+                let (n, g, det) = solid::gradients(el.kind, &x, pt)
+                    .map_err(|m| Error::new(codes::CASE, format!("element {e}: {m}")))?;
+                let wd = w * det;
+                let mut eps = [0.0; 6];
+                let mut tp = 0.0;
+                for a in 0..nn {
+                    tp += n[a] * t[nodes[a]];
+                    let v: [f64; 3] = std::array::from_fn(|c| u[DOFS * nodes[a] + c]);
+                    let g = g[a];
+                    eps[0] += g[0] * v[0];
+                    eps[1] += g[1] * v[1];
+                    eps[2] += g[2] * v[2];
+                    eps[3] += g[1] * v[0] + g[0] * v[1];
+                    eps[4] += g[2] * v[1] + g[1] * v[2];
+                    eps[5] += g[2] * v[0] + g[0] * v[2];
+                }
+                let (p, d) = update(
+                    law,
+                    &self.points[e][i],
+                    &self.strain[e][i],
+                    &eps,
+                    tp,
+                    self.settings.liquid_stiffness,
+                );
+                let s = p.stress;
+                for a in 0..nn {
+                    let g = g[a];
+                    f[3 * a] += wd * (g[0] * s[0] + g[1] * s[3] + g[2] * s[5]);
+                    f[3 * a + 1] += wd * (g[1] * s[1] + g[0] * s[3] + g[2] * s[4]);
+                    f[3 * a + 2] += wd * (g[2] * s[2] + g[1] * s[4] + g[0] * s[5]);
+                }
+                if tangent {
+                    for b in 0..nn {
+                        let bb = solid::b_node(g[b]);
+                        let mut db = [[0.0; 3]; 6];
+                        for (row, d) in db.iter_mut().zip(&d) {
+                            for (c, v) in row.iter_mut().enumerate() {
+                                *v = wd * (0..6).map(|l| d[l] * bb[l][c]).sum::<f64>();
+                            }
+                        }
+                        for a in 0..=b {
+                            let g = g[a];
+                            for c in 0..3 {
+                                let col = 3 * b + c;
+                                k[3 * a * nd + col] +=
+                                    g[0] * db[0][c] + g[1] * db[3][c] + g[2] * db[5][c];
+                                k[(3 * a + 1) * nd + col] +=
+                                    g[1] * db[1][c] + g[0] * db[3][c] + g[2] * db[4][c];
+                                k[(3 * a + 2) * nd + col] +=
+                                    g[2] * db[2][c] + g[1] * db[4][c] + g[0] * db[5][c];
+                            }
+                        }
+                    }
+                }
+                state.push((p, eps));
+            }
+            for (d, f) in self.dofs[e].iter().zip(&f) {
+                if let Some(d) = d {
+                    r[*d] -= f;
+                    size[*d] += f.abs();
+                }
+            }
+            if tangent {
+                self.matrix.add(e, &k, nd);
+            }
+            next.push(state);
+        }
+        Ok((r, dot(&size, &size).sqrt().max(self.least), next))
+    }
+
+    fn solve(&self, r: &[f64]) -> Result<(Vec<f64>, usize), Error> {
+        let a = &self.matrix.a;
+        let singular = |i: usize| {
+            let d = self.map.iter().position(|m| *m == Some(i)).unwrap_or(0);
+            Error::new(
+                codes::SINGULAR,
+                format!(
+                    "the stiffness is singular at {}: the part is free to move there; add a \
+                     support",
+                    crate::analysis::dof_name(self.model, d)
+                ),
+            )
+        };
+        if self.direct {
+            let f = crate::ldlt::Ldlt::factor(a, crate::analysis::PIVOT_TOL)
+                .map_err(|z| singular(z.index))?;
+            return Ok((f.solve(r), 0));
+        }
+        let m = crate::iterative::Incomplete::factor(a).ok_or_else(|| singular(0))?;
+        match crate::iterative::solve(a, &m, r, 1e-6, 5000) {
+            Ok((x, s)) => Ok((x, s.iterations)),
+            Err(s) => Err(Error::new(
+                codes::MARCH,
+                format!(
+                    "the linear solver stopped at a residual of {:.1e} after {} iterations: is \
+                     the part held against every rigid motion? `solver = \"direct\"` names a \
+                     free unknown",
+                    s.residual, s.iterations
+                ),
+            )),
+        }
+    }
+
+    /// One step to the node temperatures `t`.
+    pub fn step(&mut self, t: &[f64]) -> Result<Step, Error> {
+        let mut u = self.u.clone();
+        let mut out = Step::default();
+        let (mut r, mut size, mut next) = self.evaluate(&u, t, true)?;
+        let ratio = |r: &[f64], size: f64| dot(r, r).sqrt() / size;
+        loop {
+            out.residual = ratio(&r, size);
+            if out.residual <= self.settings.tolerance {
+                break;
+            }
+            if out.iterations == self.settings.max_iterations || !out.residual.is_finite() {
+                return Err(Error::new(
+                    codes::MARCH,
+                    format!(
+                        "the step did not reach balance: out-of-balance forces {:.1e} of the \
+                         element forces after {} iterations; take a smaller time step",
+                        out.residual, out.iterations
+                    ),
+                ));
+            }
+            let (du, linear) = self.solve(&r)?;
+            out.iterations += 1;
+            out.linear += linear;
+            // The stresses follow from a potential (associated flow), so the
+            // work of the out-of-balance forces along `du` falls steadily
+            // with the length of the step: a step that goes past its zero is
+            // shortened to near it. Yielding makes the forces a line with
+            // kinks, on which the full steps can jump to and fro.
+            let start = dot(&r, &du);
+            let (mut lo, mut hi) = ((0.0, start), None);
+            let mut scale = 1.0;
+            for tries in 0.. {
+                let mut v = u.clone();
+                for (x, m) in v.iter_mut().zip(&self.map) {
+                    if let Some(i) = m {
+                        *x += scale * du[*i];
+                    }
+                }
+                (r, size, next) = self.evaluate(&v, t, true)?;
+                let work = dot(&r, &du);
+                if work >= -0.2 * start.abs() && (hi.is_none() || work <= 0.2 * start.abs())
+                    || tries == 12
+                    || ratio(&r, size) <= self.settings.tolerance
+                {
+                    u = v;
+                    break;
+                }
+                if work < 0.0 {
+                    hi = Some((scale, work));
+                } else {
+                    lo = (scale, work);
+                }
+                if let Some(h) = hi {
+                    // between the secant and the middle: it neither creeps
+                    // nor leaves the interval
+                    let secant = lo.0 + (h.0 - lo.0) * lo.1 / (lo.1 - h.1);
+                    scale = 0.5 * (secant + 0.5 * (lo.0 + h.0));
+                }
+            }
+        }
+        self.u = u;
+        for ((p, s), n) in self.points.iter_mut().zip(&mut self.strain).zip(next) {
+            for ((p, s), (np, ns)) in p.iter_mut().zip(s).zip(n) {
+                *p = np;
+                *s = ns;
+            }
+        }
+        Ok(out)
+    }
+
+    /// The solid share of the volume of the part.
+    pub fn solid_fraction(&self) -> f64 {
+        let (mut all, mut solid) = (0.0, 0.0);
+        for (e, el) in self.model.solids.iter().enumerate() {
+            let x = self.model.solid_coords(e);
+            for (p, (pt, w)) in self.points[e].iter().zip(rule(el.kind)) {
+                let v = w * solid::gradients(el.kind, &x, pt).map_or(0.0, |g| g.2);
+                all += v;
+                if p.solid {
+                    solid += v;
+                }
+            }
+        }
+        solid / all
+    }
+
+    /// Per node the mean over its elements of the state of the integration
+    /// point next to it: the stress, the equivalent plastic strain and the
+    /// solid share.
+    pub fn at_nodes(&self) -> Vec<NodeState> {
+        let mut out = vec![([0.0; 6], 0.0, 0.0); self.model.nodes.len()];
+        let mut count = vec![0.0; out.len()];
+        let near = |kind: Kind| -> Vec<usize> {
+            let points = rule(kind);
+            let far = |a: &[f64; 3], b: &[f64; 3]| -> f64 {
+                a.iter().zip(b).map(|(a, b)| (a - b) * (a - b)).sum()
+            };
+            kind.natural_nodes()
+                .iter()
+                .map(|x| {
+                    (0..points.len())
+                        .min_by(|&i, &j| far(&points[i].0, x).total_cmp(&far(&points[j].0, x)))
+                        .unwrap_or(0)
+                })
+                .collect()
+        };
+        let (hex, tet) = (near(Kind::Hex20), near(Kind::Tet10));
+        for (e, el) in self.model.solids.iter().enumerate() {
+            let near = if el.kind == Kind::Hex20 { &hex } else { &tet };
+            for (&n, &i) in el.used().iter().zip(near) {
+                let p = &self.points[e][i];
+                for (a, b) in out[n].0.iter_mut().zip(&p.stress) {
+                    *a += b;
+                }
+                out[n].1 += p.equivalent;
+                out[n].2 += f64::from(u8::from(p.solid));
+                count[n] += 1.0;
+            }
+        }
+        for (o, &c) in out.iter_mut().zip(&count) {
+            if c > 0.0 {
+                o.0 = o.0.map(|x| x / c);
+                o.1 /= c;
+                o.2 /= c;
+            }
+        }
+        out
+    }
+}

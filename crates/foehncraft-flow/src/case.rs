@@ -859,6 +859,11 @@ pub struct OutputSection {
     /// efficiency and Euler work between an inlet and an outlet (D184).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<crate::rotor::MachineSection>,
+    /// The holes of an injector: mass flow, momentum flux and the flow
+    /// coefficients at their exits, written into `nozzle.json` for the
+    /// injector of a spray (`nozzle_file`) (step 36, D475).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nozzle: Vec<crate::nozzle::NozzleSection>,
     /// Transient: running means, RMS and covariances of the fields and the
     /// statistics of the probes and force coefficients with batch-means
     /// confidence intervals and phase averages (D71).
@@ -889,6 +894,7 @@ impl Default for OutputSection {
             flashback: None,
             frame: None,
             machines: Vec::new(),
+            nozzle: Vec::new(),
             statistics: None,
         }
     }
@@ -1505,6 +1511,7 @@ impl FlowCase {
             }
         }
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
+        c.solver.melting = !crate::melting::regions(&c).is_empty();
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)
         if let Some(e) = &mut c.energy
@@ -1723,6 +1730,7 @@ impl FlowCase {
         crate::fluids::validate(self)?;
         crate::porous::validate(self)?;
         crate::moisture::validate(self)?;
+        crate::melting::validate(self)?;
         crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
@@ -1805,6 +1813,7 @@ impl FlowCase {
         crate::twofluid::validate(self)?;
         crate::immersed::check_case(self)?;
         crate::datum::validate(self)?;
+        crate::nozzle::validate(self)?;
         crate::monitors::validate(self)?;
         if let Some(d) = &self.fluid.density
             && let Some(v) = d.number()
@@ -2044,7 +2053,9 @@ impl FlowCase {
             laminar: self.turbulence.is_laminar(),
             transient: self.time.is_some(),
             potential_flow: self.initial.potential_flow,
-            body_force: self.uniform_body_force() != Some([0.0; 3]),
+            // (gravity on two fluids or on a density that changes drives too)
+            body_force: self.uniform_body_force() != Some([0.0; 3])
+                || self.gravity.as_ref().is_some_and(|g| g.vector != [0.0; 3]),
             zeta: self.turbulence.model.has_zeta(),
             interface: self
                 .sliding
@@ -2214,6 +2225,10 @@ pub struct Solve {
     /// the end (D184).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotors: Option<crate::rotor::Values>,
+    /// The holes of `[[output.nozzle]]` (step 36, CV4): the values of
+    /// `nozzle.json`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nozzles: Vec<foehncraft_particles::nozzle::NozzleRecord>,
     /// Transient run.
     pub transient: Option<crate::unsteady::TransientSummary>,
     /// The datums at the end of the run (SP1b, D267): the gas report of the
@@ -3135,6 +3150,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         two_fluid: None,
         vof: None,
         les_dynamic: None,
+        les_k: None,
         multigrid: fl.multigrid_seeds(),
     })
 }
@@ -3627,6 +3643,7 @@ pub fn run_steered(
             fl.load(&r.state)?;
             fl.compressible_loaded(&r.state)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), &path)?;
+            fl.refresh_buoyancy()?;
             fl.iteration = r.iteration;
             if let Some(m) = &r.amg_matrix {
                 fl.restore_amg(m, r.amg_setups)?;
@@ -3853,7 +3870,7 @@ pub fn run_steered(
             &head,
             table_cont,
         )?;
-        let mut bhead = balance::csv_head(false, !case.turning().is_empty(), false);
+        let mut bhead = balance::csv_head(false, !case.turning().is_empty(), false, false);
         // the first-law summary of the domain (with the energy equation),
         // on the final row
         let first_law_cols = case.energy.is_some();
@@ -4844,6 +4861,19 @@ pub fn run_steered(
         }
         lg.frame(&crate::logblocks::results(&boundaries));
         let rotor_values = rotor_report(sol, &mesh, &geo, &case, &mut lg, &mut rep.warnings);
+        let nozzle_values = match crate::nozzle::Nozzles::new(&case, &mesh, &geo, &fl, 0.0, None)? {
+            Some(mut z) => {
+                z.sample(0, 0.0, sol, &geo, &[]);
+                crate::nozzle::report(
+                    &z,
+                    (li == last).then_some(out),
+                    name,
+                    &mut lg,
+                    &mut rep.warnings,
+                )?
+            }
+            None => Vec::new(),
+        };
         if !phase_final.is_empty() {
             lg.frame(&crate::logblocks::phase_change(&phase_final));
             for s in &phase_final {
@@ -5130,6 +5160,7 @@ pub fn run_steered(
             mass_imbalance,
             coefficients,
             rotors: rotor_values,
+            nozzles: nozzle_values,
             transient: None,
             datums: None,
             spray: None,
@@ -6451,9 +6482,9 @@ pub(crate) fn write_fields(
         if let Some(l) = &les {
             l.units()
         } else if case.turbulence.hybrid.is_some() {
-            "; les_region 1; hybrid_length m"
+            "; les_region 1; hybrid_length m".into()
         } else {
-            ""
+            String::new()
         },
         crate::derived::Fields::units(&case.output.derived)
     );
@@ -6806,6 +6837,9 @@ impl FlowReport {
             }
             if let Some(r) = &v.rotors {
                 s.push_str(&crate::rotor::markdown(r));
+            }
+            if !v.nozzles.is_empty() {
+                s.push_str(&crate::nozzle::markdown(&v.nozzles));
             }
             let t = &v.timings;
             let mut sweeps = String::new();
