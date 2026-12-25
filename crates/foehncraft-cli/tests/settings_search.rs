@@ -341,7 +341,7 @@ fn the_command_reads_a_search_file() {
         format!(
             r#"
 [search]
-case = "{case}"
+case = '{case}'
 evaluations = 2
 objectives = ["iterations", "deviation"]
 
