@@ -15,6 +15,9 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 202 | [Get the swing of the wall temperature from the cycle loop, and restart a conjugate run](#cht-cycle-skin) |
 | 208 | [Warm up a conjugate run with the flow held, or the warm-up history of a periodic flow](#cht-frozen-flow) |
 | 206 | [Put several fluids in one conjugate case (water and air in a heat exchanger)](#two-fluids) |
+| 534 | [Make one fluid region laminar beside a turbulent one, and give a region its own turbulent Prandtl number](#region-models) |
+| 541 | [Seal a gas or a liquid between solids beside other fluids, with its own gravity and pressure](#closed-parts) |
+| 543 | [Part two fluids by a thin wall without cells, and get duty, effectiveness, NTU and UA](#exchanger) |
 | 396 | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](#heat-pipe) |
 | 396f | [Read the heat pipe report: thermal resistance, equivalent conductivity, uniformity and the heat transport limits](#heat-pipe-report) |
 | 396g | [Tilt a heat pipe: gravity on the wick, the hydrostatic head and the capillary limit against gravity](#heat-pipe-tilt) |
@@ -403,9 +406,9 @@ The face conductance is then the series
 §9.1); the heat flow is the same on both sides of the face, and the two
 face temperatures differ by q R″_c. A `thin_wall` here is a resistance
 without heat capacity; a `material` gives k(T) at the face temperature.
-Two fluids cannot have an interface (a wall between two fluids is the thin
-wall of D189, later), and an entry whose regions do not touch is refused
-(CHT004). Typical values: a thermal pad or grease 10⁻⁵ to 10⁻⁴ m²K/W, two
+Between two fluid regions an entry is always a `thin_wall`
+([recipe 543](#exchanger)), and an entry whose regions do not touch is
+refused (CHT004). Typical values: a thermal pad or grease 10⁻⁵ to 10⁻⁴ m²K/W, two
 machined metal faces pressed together 10⁻⁴ to 10⁻³, an oxide or paint
 layer t/k.
 
@@ -480,8 +483,7 @@ target/release/foehn flow examples/cases/flow/cht_orthotropic_patch.toml --out o
 **Limits of this step.** The cross terms of an orthotropic solid at a
 convection boundary are taken with the weight of the face value (exact
 at a fixed temperature, a flux boundary carries its given flux); thin walls
-with heat capacity, layers and in-plane conduction (D189), fluid–fluid
-walls, and the entropy production of a contact resistance in the
+with heat capacity, layers and in-plane conduction (D189), and the entropy production of a contact resistance in the
 second-law check come later. Periodic meshes with solids (the thick-walled
 channel of V7.10) are not yet possible (ENE006).
 
@@ -943,6 +945,82 @@ reference_temperature = 300.0    # default: the temperature of the region
 
 ```
 target/release/foehn flow examples/cases/flow/cht_triple_glazing.toml --out output/triple_glazing
+```
+
+<a id="exchanger"></a>
+## 543. Part two fluids by a thin wall without cells, and get duty, effectiveness, NTU and UA
+
+**A thin wall between two fluids.** Plates, foils and tubes that are thin
+beside the channels need no cells. Let the cells of the two streams touch
+in the mesh (shared nodes) and give the faces between them a wall:
+
+```toml
+[regions.warm]
+kind = "fluid"
+zones = ["warm"]
+[regions.cold]
+kind = "fluid"
+zones = ["cold"]
+
+[interfaces.foil]
+regions = ["warm", "cold"]
+thin_wall = { thickness = 4e-4, conductivity = 0.2 }   # or material = "<solid>"
+```
+
+- For the flow every such face is a no-slip wall of each stream; the walls
+  are called `interface-foil-warm` and `interface-foil-cold` in the report
+  and the wall files. With a turbulence model each side has its own y⁺ and
+  its own thermal wall function.
+- For the temperature the face carries t/k in series with the two fluid
+  sides. The wall stores no heat and conducts none along itself. That fits
+  as long as its conduction along the flow is small: k t/L beside the
+  capacity rate of the streams per width. Mesh the wall when it is not (a
+  thick copper plate, a slow liquid), or for a fin.
+- The two regions count as two fluids, also with the same material and
+  without a `temperature` of their own. Each needs its own outlet or is
+  closed ([recipe 541](#closed-parts)).
+- An entry has one resistance: put fouling into the thickness or the
+  conductivity (1/k_eff = 1/k + R″/t).
+- Not in this version: `[radiation]` in such a case, and the thermal
+  storage of the wall (CHT004, RAD001 say so).
+
+**The numbers of an exchanger.** Name one region of each stream:
+
+```toml
+[[output.exchangers]]
+name = "recovery"          # default "<hot>-<cold>"
+hot = "warm"
+cold = "cold"
+# arrangement = "parallel" # default "counterflow", also for cross flow
+```
+
+It works for every conjugate case, with meshed walls too. A stream is all
+the fluid connected with the region; a region of several separate channels
+adds them up. The log and `flow.json` (`exchangers`) give, per exchanger:
+
+| Value | Definition |
+|---|---|
+| inlet and outlet temperature | mean over the open faces, weighted with the mass flow |
+| C | capacity rate ṁ c̄_p from the enthalpies and the temperatures of the stream |
+| duty Q | mean of the heat the hot stream gives and the cold one takes; `unbalanced` is the difference |
+| effectiveness ε | Q/(C_min (T_hot,in − T_cold,in)) |
+| UA | Q/ΔT_lm with the log-mean of the two end differences; for cross flow it contains the factor F |
+| NTU | UA/C_min |
+
+`exchanger.<name>.duty`, `.effectiveness`, `.ntu` and `.ua` are columns for
+`[log] columns`; duty and effectiveness are there without asking. Their
+approach to a constant shows better than any residual that an exchanger has
+converged.
+
+**When the two heats differ** by more than 2 % the run warns (EXC002). Either
+heat goes elsewhere, or the temperatures are not converged: walls that are
+thin or conduct well need the energy equation without under-relaxation
+(`[solver.energy] relaxation = 1.0`), and a stream with a large capacity
+rate (water beside air) hides an open balance in its residual, so use
+`[solver] tolerance = 1e-8`.
+
+```
+target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/stack
 ```
 
 <a id="buoyancy"></a>

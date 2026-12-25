@@ -6,7 +6,7 @@
 #
 # Six channels of 3 mm, one above the other, warm and cold in turn and in
 # counterflow, 84 mm long with six corrugations of 12 mm wave length and
-# 1.2 mm amplitude (examples/meshes/plate_stack.py). Warm air enters at the
+# 2 mm amplitude (examples/meshes/plate_stack.py). Warm air enters at the
 # left at 295 K, cold air at the right at 275 K, 0.8 m/s in every channel:
 # Re = U 2B/ν = 330, laminar and steady.
 #
@@ -77,12 +77,22 @@ pressure = 0.0
 type = "wall"
 [boundary.top]
 type = "wall"
-[boundary.sides]
+[boundary.front]
+type = "symmetry"
+[boundary.back]
 type = "symmetry"
 
+# The cells lean by up to 46 degrees where the plates are steepest. The
+# coupled algorithm takes that on any mesh of the family; SIMPLEC does not
+# settle on the finer ones.
 [solver]
+algorithm = "coupled"
 tolerance = 1e-8
-max_iterations = 2000
+max_iterations = 1000
+
+[solver.energy]
+relaxation = 1.0
+preconditioner = "reduction"
 
 [[output.exchangers]]
 name = "recovery"

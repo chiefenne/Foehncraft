@@ -23,6 +23,11 @@ on 4 cores after the build.
     window            two sealed gases beside outdoor air (stage MF-B): the
                       pressure of each gas from its mass (1e-5), Nu against
                       the conduction regime (3 %), the heat balance (1e-3)
+    plates            six air channels in counterflow with foils as thin
+                      walls (stage MF-D), flat and corrugated: the warm air
+                      gives what the cold air takes (1e-3), the flat stack
+                      has the effectiveness of a model in one dimension
+                      (5 %), the corrugated one more
 """
 
 import argparse
@@ -36,13 +41,13 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-from tools.plot import cht_triple_glazing  # noqa: E402
+from tools.plot import cht_plate_stack, cht_triple_glazing  # noqa: E402
 
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
 WORK = TARGET / "heat-exchanger-check"
 CASES = REPO / "examples" / "cases" / "flow"
 TESTS = ["fluids::", "region_models::"]
-TESTS2 = ["closed_parts::"]
+TESTS2 = ["closed_parts::", "thin_walls::"]
 
 results = []
 
@@ -137,7 +142,21 @@ def main():
         return s["converged"] and not wrong, f"{s['iterations']} iterations, {q:.2f} W/m², {text}" + (
             f"; out of its band: {', '.join(wrong)}" if wrong else "")
 
-    steps = {"build": build, "tests": tests, "gap": gap, "gap, one model": one_model, "window": window}
+    def plates():
+        mesh = WORK / "plate_stack_flat.msh"
+        command("plates-mesh", [sys.executable, REPO / "examples" / "meshes" / "plate_stack.py", mesh, "--flat"])
+        s = flow(foehn, "plates", "cht_plate_stack")
+        f = flow(foehn, "plates-flat", "cht_plate_stack", f'mesh.file="{mesh.as_posix()}"')
+        x, y = s["exchangers"][0], f["exchangers"][0]
+        theory = cht_plate_stack.network(y["hot"]["capacity_rate"] / 3 / 1e-3, cht_plate_stack.K_AIR)
+        open_ = max(abs(e["unbalanced"] / e["duty"]) for e in (x, y))
+        ok = (s["converged"] and f["converged"] and open_ < 1e-3 and x["effectiveness"] > y["effectiveness"]
+              and abs(y["effectiveness"] / theory - 1) < 0.05)
+        return ok, (f"effectiveness {x['effectiveness']:.4f} corrugated, {y['effectiveness']:.4f} flat "
+                    f"(model {theory:.4f}), NTU {x['ntu']:.3f} and {y['ntu']:.3f}, balance {open_:.1e}")
+
+    steps = {"build": build, "tests": tests, "gap": gap, "gap, one model": one_model, "window": window,
+             "plates": plates}
     unknown = [n for n in a.only if n not in steps]
     if unknown:
         ap.error(f"no step {unknown[0]!r}; the steps are: {', '.join(steps)}")

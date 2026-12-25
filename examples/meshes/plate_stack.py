@@ -16,7 +16,7 @@ nodes, and the case gives the faces between them a thin wall. The channels
 0, 2, 4, ... are the cell zone `warm`, the channels 1, 3, 5, ... `cold`.
 One cell layer in z. The cells are clustered towards the plates (tanh).
 Boundaries: warm_in (left), warm_out (right), cold_in (right), cold_out
-(left), bottom, top, sides (z). Level L halves every interval L times.
+(left), bottom, top, front and back (z). Level L halves every interval L times.
 
 Needs only the Python standard library.
 """
@@ -25,8 +25,8 @@ import math
 import sys
 
 CHANNELS, B = 6, 3.0
-A, W, WAVES, L_END = 1.2, 12.0, 6, 6.0
-N_WAVE, N_END, N_J = 20, 8, 10
+A, W, WAVES, L_END = 2.0, 12.0, 6, 6.0
+N_WAVE, N_END, N_J = 20, 8, 14
 CLUSTER, DEPTH = 1.6, 1.0
 LENGTH = 2 * L_END + WAVES * W
 
@@ -85,10 +85,9 @@ def main() -> None:
     for n, j in (("bottom", 0), ("top", nj - 1)):
         surfaces[n] = [(node(i, j, 0), node(i + 1, j, 0), node(i + 1, j, 1), node(i, j, 1))
                        for i in range(ni - 1)]
-    surfaces["sides"] = [
-        (node(i, j, z), node(i + 1, j, z), node(i + 1, j + 1, z), node(i, j + 1, z))
-        for z in (0, 1) for j in range(nj - 1) for i in range(ni - 1)
-    ]
+    for n, z in (("front", 0), ("back", 1)):
+        surfaces[n] = [(node(i, j, z), node(i + 1, j, z), node(i + 1, j + 1, z), node(i, j + 1, z))
+                       for j in range(nj - 1) for i in range(ni - 1)]
 
     box = f"0 {-A} 0 {LENGTH} {B * CHANNELS + A} {DEPTH}"
     out = ["$MeshFormat", "4.1 0 8", "$EndMeshFormat", "$PhysicalNames",
