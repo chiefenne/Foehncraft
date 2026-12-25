@@ -52,6 +52,7 @@ instead.
 - [Volume sources and species next to a turbulent inlet](#volume-sources)
 - [Premixed flames by their speed on coarse meshes](#flame-speed)
 - [Turned periodic pairs near an axis](#turned-periodic-axis)
+- [A light structure in a liquid, and its contacts](#structure-in-a-liquid)
 - [CI caches and case sets](#ci-caches-case-sets)
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
 - [Melting: the front cell](#melting-front-cell)
@@ -59,7 +60,7 @@ instead.
 - [A GPU entry with one thread for a block of particles](#gpu-serial-threads)
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
 - [Heat sinks against measurements (metal and air on one mesh)](#measured-heat-sinks)
-- [A light structure in a liquid, and its contacts](#structure-in-a-liquid)
+- [Judging the closures of two fluids](#two-fluid-closures)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2262,6 +2263,34 @@ Relief valve stages RV4 and RV5 (PR #421).
   (its wedge cells have skewness 1.9): test turned pairs with the
   remediated schemes, not only the plain ones.
 
+<a id="structure-in-a-liquid"></a>
+## A light structure in a liquid, and its contacts
+
+Stage MS6 (#529): a steel reed in water, whose added mass is many times its
+own.
+
+- **Solve the contact with the added mass in it.** In a pass of the coupling
+  the reed alone, light and under a force that was computed for another
+  position, hit 40 to 50 nodes of its seat, others in every pass, and 30
+  passes did not agree on the first step of the landing; a contact penalty a
+  thousand times softer brought it to 12. With what the passes show of the
+  flow's answer to the motion in the contact solve, as a low-rank stiffness,
+  it takes 6 with the full penalty.
+- **The answer of the flow is not symmetric.** The symmetric part alone
+  (added mass) stalls at a residual of some 10⁻³, because the pressure drop
+  of the narrow gap depends on the tip and acts on the whole reed. Keep the
+  rest of the secants too.
+- **A mesh stiffness by the distance from the moving wall folds a closing
+  gap.** It leaves the whole squeeze to the layer at the seat, which is gone
+  when a third of the gap is. Use the distance from the moving wall plus that
+  from the nearest wall that stays: in a gap it is constant.
+- **A coupling that cannot reach its solution looks like a stiff flow.** The
+  solver shortens a displacement that folds the mesh. The shortened first
+  guess stopped the whole reed, and the water answered with 7 kN instead of
+  50 N. When the force jumps, compare the displacement of the pass with the
+  one asked for before you touch the flow or the contact; `MOV014` now says
+  when the mesh was the reason.
+
 <a id="ci-caches-case-sets"></a>
 ## CI caches and case sets
 
@@ -2806,30 +2835,19 @@ Lessons of the printed heat sinks of gallery 511.
   reference of the source a sink with straight fins; its drawings show an
   array of rectangular pins. The dimensions decide, not the summary.
 
-<a id="structure-in-a-liquid"></a>
-## A light structure in a liquid, and its contacts
+<a id="two-fluid-closures"></a>
+## Judging the closures of two fluids (large-eddy simulation)
 
-Stage MS6 (#529): a steel reed in water, whose added mass is many times its
-own.
+Lessons of the 84 runs of gallery 522.
 
-- **Solve the contact with the added mass in it.** In a pass of the coupling
-  the reed alone, light and under a force that was computed for another
-  position, hit 40 to 50 nodes of its seat, others in every pass, and 30
-  passes did not agree on the first step of the landing; a contact penalty a
-  thousand times softer brought it to 12. With what the passes show of the
-  flow's answer to the motion in the contact solve, as a low-rank stiffness,
-  it takes 6 with the full penalty.
-- **The answer of the flow is not symmetric.** The symmetric part alone
-  (added mass) stalls at a residual of some 10⁻³, because the pressure drop
-  of the narrow gap depends on the tip and acts on the whole reed. Keep the
-  rest of the secants too.
-- **A mesh stiffness by the distance from the moving wall folds a closing
-  gap.** It leaves the whole squeeze to the layer at the seat, which is gone
-  when a third of the gap is. Use the distance from the moving wall plus that
-  from the nearest wall that stays: in a gap it is constant.
-- **A coupling that cannot reach its solution looks like a stiff flow.** The
-  solver shortens a displacement that folds the mesh. The shortened first
-  guess stopped the whole reed, and the water answered with 7 kN instead of
-  50 N. When the force jumps, compare the displacement of the pass with the
-  one asked for before you touch the flow or the contact; `MOV014` now says
-  when the mesh was the reason.
+- **A closure that correlates well on filtered fields need not improve a
+  run.** The flux of the volume fraction correlates 0.6 to 0.9 with the exact
+  term. In decaying turbulence it changes the energy by 1 %, in a mixing
+  driven by gravity it matters. Compare runs with `post.aposteriori`.
+- **One flow and one mesh ratio mislead.** At mesh ratio 2 the mixing asks for
+  more dissipation, at ratios 4 and 6 a run without a model has the energy of
+  the fine run at 3 s, because it started late and dissipates too little. Look
+  at the thickness of the layer beside the energy.
+- **Half upwind at the interface** gives the best energy at ratio 6 in the
+  turbulence and takes half of the small scales away. Look at the spectrum.
+

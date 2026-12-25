@@ -2060,6 +2060,15 @@ impl FlowCase {
     pub fn check_context(&self) -> bc::CheckContext {
         bc::CheckContext {
             laminar: self.turbulence.is_laminar(),
+            laminar_zones: if crate::fluids::has_laminar_region(self) {
+                self.regions
+                    .values()
+                    .filter(|r| r.turbulence == Some(crate::turbulence::TurbulenceModel::Laminar))
+                    .flat_map(|r| r.zones.iter().cloned())
+                    .collect()
+            } else {
+                Vec::new()
+            },
             transient: self.time.is_some(),
             potential_flow: self.initial.potential_flow,
             // (gravity on two fluids or on a density that changes drives too)
@@ -5138,6 +5147,9 @@ pub fn run_steered(
             &mut rep.warnings,
         )?;
         let density = crate::density::summary_on(&mut fl, &mut rep.warnings, on.as_ref())?;
+        for l in density.iter().flat_map(crate::density::Summary::lines) {
+            lg.line(&l);
+        }
         if single && (case.run.restart_final || stopped) && restart::AVAILABLE {
             let rs = restart_of(&mut fl, smesh, name, on.as_ref())?;
             if lead {

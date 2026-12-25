@@ -90,6 +90,8 @@
   "examples/cases/flow/cht_heated_wall_periodic_accelerated.toml": 16,
   "examples/cases/flow/cht_heated_wall_transient.toml": 25,
   "examples/cases/flow/cht_honeycomb_channel_radiation.toml": 18,
+  "examples/cases/flow/cht_laminar_gas_turbulent_water.toml": 25,
+  "examples/cases/flow/cht_triple_glazing.toml": 21,
   "examples/cases/flow/cht_orthotropic_patch.toml": 0,
   "examples/cases/flow/cht_pulsating_channel_cycle.toml": 9,
   "examples/cases/flow/cht_pulsating_channel_skin.toml": 119,
