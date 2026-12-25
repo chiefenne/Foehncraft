@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, D540 to D545)
+# Step 41: melting and solidification (L35, D540 to D546)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -23,6 +23,9 @@ equation stores ρ(h_s(T) + L f).
 | Conductivity | between two cells the mean ∫k dT/ΔT (Kirchhoff) over the phases between their temperatures. The blend k_s + f(k_l − k_s) of a front cell held the front back (ice 1 % too thin on 200 cells), and a k that depends on which cell is changing jumps, so that some steps had no solution |
 | Start of a step | the last level, not an extrapolation |
 | Solid in the flow (C2) | at rest by the drag C (1 − f)²/(f³ + 10⁻³) per volume and velocity, implicit in the momentum rows of the CPU and GPU kernels (the sink of the immersed bodies), at most 10⁴ ρ/Δt so that the pressure multigrid keeps its positive definiteness |
+| Sharp front (C4) | `[energy.melting] front = "sharp"`: the front as a plane across the cell that changes, normal to the heat flow, placed by the liquid fraction f; the layers of ice and water between the front (at T_m) and the faces conduct in series with the neighbours, so the conductance of each face of the cell takes a factor for each side |
+| Place of the front (C4) | the place and f have to agree: a secant search inside the repeats of the energy solve, with limits that are dropped when the neighbours have moved |
+| Sharp front in the flow (C4) | the cell that holds the front is at rest; the friction of its faces to the melt takes the distance to the front in place of that to the cell centre |
 | Latent heat in the flow (C2) | with one density and a solid at rest the convected latent heat ∇·(ρ**u**L) is zero, so no extra term |
 
 ## Stages of the ice block
@@ -31,7 +34,7 @@ equation stores ρ(h_s(T) + L f).
 |---|---|---|
 | C1 | latent heat, exact fronts | implemented |
 | C2 | melting with flow: drag of the solid, buoyancy of the melt | implemented |
-| C4 | sharp front for pure substances on the same mesh, compared with the enthalpy method | next |
+| C4 | sharp front for pure substances on the same mesh, compared with the enthalpy method | implemented |
 | C3 | density jump with a free surface | planned |
 | I1 | ice in pipes, tanks and heat stores | planned |
 | R1 | residual stress, first laws | planned |
@@ -52,7 +55,11 @@ equation stores ρ(h_s(T) + L f).
 - **D545** The solid stands still in the ice block; solid that floats or
   sinks needs its own go.
 
-## Limits of C1 and C2
+- **D546** The sharp front is a choice beside the enthalpy method, which
+  stays the default: it holds for pure substances only, and an alloy has no
+  front. It moves within the fixed mesh; no cell is cut and no mesh moves.
+
+## Limits of C1, C2 and C4
 
 One density, one rank, transient only; refused
 with `MEL002`: turbulence models, Runge–Kutta schemes, moving meshes, species, scalars, sprays, two fluids,

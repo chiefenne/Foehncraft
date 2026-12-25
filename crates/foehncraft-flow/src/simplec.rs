@@ -40,6 +40,7 @@ use crate::device::{
     MomentumFaceArgs, MomentumRowArgs, Setup, TimeTerms,
 };
 use crate::hostloop;
+use crate::scalar::MeltDrag;
 use anyhow::{Context as _, Result};
 use foehncraft_fv::amg::AmgSettings;
 use foehncraft_fv::disc::{Discretisation, Soa3};
@@ -211,7 +212,7 @@ pub enum Remediation {
 #[serde(rename_all = "kebab-case")]
 pub enum PisoCorrector {
     /// `simplec` with outer iterations (`outer_iterations` > 1), `issa` for
-    /// plain PISO.
+    /// plain PISO and in cases where something melts.
     #[default]
     Auto,
     /// Issa's corrector: D = V/(a_P/α) and the neighbour correction
@@ -736,6 +737,14 @@ pub struct Settings {
     #[serde(skip)]
     #[schemars(skip)]
     pub reduction_defaults: bool,
+    /// Set from the whole case, not read: something melts, and the default
+    /// `corrector` is `issa` with outer iterations too. The SIMPLEC form
+    /// takes the velocity correction of the neighbours for that of the cell;
+    /// beside a solid that the drag holds at rest it overshoots, and the
+    /// flow grows from step to step (step 41, stage C4).
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub melting: bool,
 }
 
 /// `[solver] multigrid_refresh` (D498).
@@ -943,6 +952,7 @@ impl Default for Settings {
             outer_tolerance: 1e-6,
             extrapolation: true,
             reduction_defaults: false,
+            melting: false,
         }
     }
 }
@@ -978,7 +988,7 @@ impl Settings {
     /// PISO with the SIMPLEC-type corrector ([`PisoCorrector`]).
     pub fn simplec_corrector(&self) -> bool {
         match self.corrector {
-            PisoCorrector::Auto => self.outer_iterations > 1,
+            PisoCorrector::Auto => self.outer_iterations > 1 && !self.melting,
             PisoCorrector::Issa => false,
             PisoCorrector::Simplec => true,
         }
@@ -5488,18 +5498,37 @@ impl Flow {
     /// coefficients of the pressure equation stay within what multigrid
     /// takes.
     pub fn refresh_melt_drag(&mut self, dt: f64) -> Result<()> {
-        let drag = match self.cht.as_deref() {
-            Some(c) => {
-                c.fe.scalars
-                    .as_ref()
-                    .and_then(|s| s.melt_drag())
-                    .map(|d| c.view.cell.iter().map(|&i| d[i as usize]).collect())
-            }
-            None => self.scalars.as_ref().and_then(|s| s.melt_drag()),
+        let melt = match self.cht.as_deref_mut() {
+            Some(c) => match c.fe.scalars.as_mut() {
+                Some(s) => s.melt_drag(c.fe.dev.as_mut())?.map(|m| {
+                    let ni = self.disc.n_interior;
+                    MeltDrag {
+                        drag: c.view.cell.iter().map(|&i| m.drag[i as usize]).collect(),
+                        friction: m.friction.map(|x| {
+                            let faces = &c.view.face[..ni];
+                            faces.iter().map(|&i| x[i as usize]).collect()
+                        }),
+                    }
+                }),
+                None => None,
+            },
+            None => match self.scalars.as_mut() {
+                Some(s) => s.melt_drag(self.dev.as_mut())?,
+                None => None,
+            },
         };
-        let Some(mut drag) = drag else {
+        let Some(MeltDrag { mut drag, friction }) = melt else {
             return Ok(());
         };
+        if let Some(x) = friction {
+            let mut mu = match &self.phys.mu_face {
+                Some(m) => m.to_vec(),
+                None => vec![self.phys.mu; self.disc.n_faces],
+            };
+            mu.iter_mut().zip(&x).for_each(|(m, x)| *m *= x);
+            let target = self.dev.face_viscosity();
+            self.dev.upload(target, &mu)?;
+        }
         for (c, (d, v)) in drag.iter_mut().zip(&self.disc.cell_volume).enumerate() {
             let most = crate::melting::DRAG_LIMIT * self.phys.rho_at(c) / dt;
             *d = d.min(most) * v;

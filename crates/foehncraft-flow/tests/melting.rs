@@ -1,5 +1,5 @@
-//! Melting and solidification, stages C1 and C2 (step 41): latent heat on the
-//! fixed mesh and the melt that flows, docs/requirements/step41-melting-solidification.md.
+//! Melting and solidification, stages C1, C2 and C4 (step 41): latent heat on
+//! the fixed mesh, the melt that flows and the sharp front, docs/requirements/step41-melting-solidification.md.
 
 use foehncraft_flow::case::{FlowCase, FlowReport, run};
 use foehncraft_flow::diag;
@@ -402,6 +402,125 @@ fn convection_melts_the_top_first() {
     assert!(f(&r) > 1.3 * f(&still), "{} {}", f(&r), f(&still));
 }
 
+/// `text` with the sharp front (stage C4).
+fn sharp(text: &str) -> String {
+    if text.contains("[energy.melting]\n") {
+        return with(
+            text,
+            "[energy.melting]\n",
+            "[energy.melting]\nfront = \"sharp\"\n",
+        );
+    }
+    with(
+        text,
+        "[initial]\n",
+        "[energy.melting]\nfront = \"sharp\"\n\n[initial]\n",
+    )
+}
+
+/// Neumann's front by both methods on 25, 100 and 400 cells per 100 mm (a
+/// bar of 200 mm: at 100 mm its insulated end is felt in the fourth digit):
+/// the sharp front has at most half the error of the enthalpy method on
+/// each mesh, and it falls with an order above 1.4.
+#[test]
+fn the_sharp_front_follows_neumann_closer() {
+    let base = with(
+        &neumann(),
+        "upper = [0.1, 0.001, 0.001]",
+        "upper = [0.2, 0.001, 0.001]",
+    );
+    let base = with(&base, "scalar_max_error = 0.05", "scalar_max_error = 0.2");
+    let exact =
+        2.0 * lambda(2100.0, 2.2, 10.0, 4200.0, 0.6, 5.0) * (2.2f64 / 2.1e6 * 3600.0).sqrt();
+    let mut e = Vec::new();
+    for n in [50, 200, 800] {
+        let t = with(&base, "[100, 1, 1]", &format!("[{n}, 1, 1]"));
+        let t = with(&t, "time_step = 20.0", "time_step = 10.0");
+        let r = run_text(&sharp(&t), &format!("sharp{n}"));
+        closes(&r);
+        let x = front(balance(&r).melting[0].solid_volume);
+        let blunt = l2(&run_text(&t, &format!("blunt{n}")));
+        println!(
+            "{n} cells: ice {x} of {exact}, L2 {} sharp, {blunt}",
+            l2(&r)
+        );
+        assert!((x / exact - 1.0).abs() < 1e-3, "{x} against {exact}");
+        assert!(l2(&r) < 0.5 * blunt, "{} {blunt}", l2(&r));
+        e.push(l2(&r));
+    }
+    let order = (e[0] / e[2]).log2() / 4.0;
+    assert!(order > 1.4, "order {order}, errors {e:?}");
+}
+
+/// A steady front anywhere inside a cell: 0.4 mm of ice on a steel plate in
+/// cells of 1 mm, where the conduction through plate, ice and water is the
+/// same. The enthalpy method can only stop at a whole cell there.
+#[test]
+fn the_sharp_front_rests_inside_a_cell_at_a_plate() {
+    let t = with(
+        &neumann(),
+        "upper = [0.1, 0.001, 0.001]\ncells = [100, 1, 1]",
+        "upper = [0.012, 0.001, 0.001]\ncells = [12, 1, 1]\nzones = [{ name = \"plate\", lower = \
+         [0.0, 0.0, 0.0], upper = [0.002, 0.001, 0.001] }]",
+    );
+    let t = with(
+        &t,
+        "[constants]\n",
+        "[regions.plate]\nkind = \"solid\"\nzones = [\"plate\"]\nmaterial = \"steel\"\n\n\
+         [materials.steel]\nkind = \"solid\"\ndensity = 7800.0\nspecific_heat = 500.0\n\
+         conductivity = 20.0\n\n[constants]\n",
+    );
+    let s = 4e-4;
+    let q = 0.6 * 10.0 / (0.01 - s);
+    let cold = 273.15 - q * (0.002 / 20.0 + s / 2.2);
+    let t = with(&t, "Tw = 263.15", &format!("Tw = {cold:?}"));
+    let t = with(&t, "heat_flux = 0.0", "temperature = 283.15");
+    let t = with(
+        &t,
+        "initial = \"T0\"",
+        "initial = \"273.15 + 10 * max(x - 0.002, 0) / 0.01\"",
+    );
+    let at = t.find("exact = ").unwrap();
+    let end = at + t[at..].find('\n').unwrap() + 1;
+    let t = format!("{}{}", &t[..at], &t[end..]);
+    let t = with(&t, "scalar_max_error = 0.05", "");
+    let t = with(&t, "end_time = 3600.0", "end_time = 6000.0");
+    let r = run_text(&sharp(&t), "plate");
+    closes(&r);
+    let x = front(balance(&r).melting[0].solid_volume);
+    println!("ice {x} of {s}");
+    assert!((x / s - 1.0).abs() < 1e-3, "{x} against {s}");
+}
+
+/// The channel of `water_flows_past_the_ice` with the sharp front: the
+/// melt feels the ice where it is, not a cell further. It starts near the
+/// end of the growth, at 6.3 mm of ice: while the ice grows by 3 μm/s the
+/// flow lags the front by some 10 μm, 1 % of the kinetic energy.
+#[test]
+fn the_melt_feels_the_sharp_front_where_it_is() {
+    let base = with(
+        &sharp(&text("freezing_channel.toml")),
+        "end_time = 2000.0",
+        "end_time = 200.0",
+    );
+    let base = with(
+        &base,
+        "if(x < 0.004, 268.15 + 1250 * x, 273.15 + 10 * (x - 0.004) / 0.006)",
+        "if(x < 0.0063, 268.15 + 5 * x / 0.0063, 273.15 + 10 * (x - 0.0063) / 0.0037)",
+    );
+    for (n, band) in [(40, 0.03), (80, 0.01)] {
+        let t = with(&base, "[80, 8, 1]", &format!("[{n}, 8, 1]"));
+        let r = run_text(&t, &format!("sharp_channel_{n}"));
+        closes(&r);
+        let gap = balance(&r).melting[0].liquid_volume / 1e-5;
+        let exact = 0.5 * 1e3 * (20.0f64 / 3.6e-3).powi(2) * gap.powi(5) / 30.0 * 1e-5;
+        let k = r.solves[0].balance.as_ref().unwrap();
+        let k = k.last.kinetic_energy.energy / exact;
+        println!("{n} cells: gap {gap:.4e} m, energy {k}");
+        assert!((k - 1.0).abs() < band, "{k}");
+    }
+}
+
 /// Melt at its melting point freezes on a cold wall: nothing drives it,
 /// however cold the solid gets. (The buoyancy of the solid, ten times that
 /// of the warm melt in the case, must not reach the melt beside it.)
@@ -447,6 +566,14 @@ fn a_restart_continues_the_front_bit_identically() {
             "restart_channel",
             with(
                 &text("freezing_channel.toml"),
+                "end_time = 2000.0",
+                "end_time = 40.0",
+            ),
+        ),
+        (
+            "restart_sharp",
+            with(
+                &sharp(&text("freezing_channel.toml")),
                 "end_time = 2000.0",
                 "end_time = 40.0",
             ),
@@ -524,6 +651,12 @@ fn melting_refuses_what_it_does_not_have() {
     ] {
         assert_eq!(code(&with(&base, a, b)), want, "{a} -> {b}");
     }
+    let range = with(
+        &sharp(&base),
+        "temperature = 273.15\n",
+        "solidus = 270.0\nliquidus = 274.0\n",
+    );
+    assert_eq!(code(&range), "MEL001");
     let at = base.find("[time]").unwrap();
     let end = base.find("[solver.energy]").unwrap();
     let steady = format!("{}{}", &base[..at], &base[end..]);

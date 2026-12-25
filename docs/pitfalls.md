@@ -2469,6 +2469,45 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   large, also in a plain channel without ice (at 29 with cells of aspect
   ratio 10). The time step of a freezing front is seconds, that of the
   viscous flow in its gap is far below that.
+- **A sharp front starts at the wall, not in the cell centre.** With
+  `front = "sharp"` a cell whose centre stays warmer than T_m can still
+  hold a thin layer of ice at a cold plate: the face starts the front. And
+  a thin layer conducts so well that the first solve melts or freezes the
+  whole cell; a cell may end its change only when the place of the front has
+  reached that end too.
+- **A bracket around the place of the front goes out of date.** The heat
+  flow of a front cell depends on its neighbours, which move in the same
+  repeats. Limits kept from earlier repeats then exclude the solution and
+  the step runs into the limit of 50 solves. A secant that forgets limits
+  which its neighbours have overtaken needs 5 to 12 solves.
+  The same again in 2D: one end of the bracket no longer held, the front
+  stood 0.01 of a cell short of its place until the 50 solves were over, in
+  every step of the cold pipe (`MEL003`), while the heat closed to 10⁻⁸. A
+  bracket much narrower than the error left starts anew. A run that needs
+  all its iterations in every step is a fault to look for, also when the
+  balance is right.
+- **A front that rests on a face needs its friction there too.** The friction
+  of the melt was corrected beside a cell that holds the front only. Where
+  the front came to rest between two cells, the melt felt the solid at the
+  far cell centre again, slipped past the ice and brought 5 to 11 % more heat
+  in the cold pipe; the thinner ice was in balance with it, so the front
+  stayed on whole cells, 3.4 % outside the exact radius. A front that stands
+  on cell faces in a steady run is a sign of two rules that do not meet.
+- **Two front cells that end and wake each other store heat without end.**
+  Beside a jump of the wall temperature (the start of a cold pipe) one cell
+  ended its freezing, its neighbour its melting, and each took the other up
+  again in the same call. Nothing bounded their liquid fractions then: they
+  went to −197 and +142 while the heat balance closed. A cell that ends once
+  in a call goes on by the enthalpy method, which bounds it. Look at the
+  extremes of every field, not at the balance alone.
+- **The SIMPLEC corrector overshoots beside held solid.** It takes the
+  velocity correction of the neighbours for that of the cell, D = V/(a_P −
+  Σ|a_N|), but a neighbour that the drag holds does not move. In a flow
+  that recirculates beside its solid the error grows from step to step (the
+  octadecane case blew up after 70 steps, water in a mould in the first).
+  Where something melts, `corrector = "auto"` is therefore Issa's form with
+  outer iterations too. The parallel flow of a narrow gap has no such
+  correction and may take `simplec`.
 - **Keep the pressure inside held solid away from the melt.** The pressure of
   a cell that stands still is whatever closes the fluxes of its faces. The
   plain Rhie–Chow flux takes the mean pressure gradient of two cells times
