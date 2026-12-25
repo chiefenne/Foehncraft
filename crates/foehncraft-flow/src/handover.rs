@@ -1474,6 +1474,7 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
             mass: d.mass,
             rho: now_new,
             old: vec![older.clone(), older],
+            parts: d.parts.clone(),
         }
     });
 

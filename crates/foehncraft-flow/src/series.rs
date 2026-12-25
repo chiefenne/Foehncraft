@@ -122,6 +122,27 @@ impl Series {
     }
 }
 
+/// The times and the field files of the run in the folder `dir`, from its
+/// `series.json`.
+pub fn fields(dir: &Path) -> Result<Vec<(f64, PathBuf)>> {
+    let path = dir.join("series.json");
+    let bad = |e: String| {
+        crate::diag::err(crate::diag::Diagnostic::new(
+            crate::diag::DATA_EXPORT,
+            format!("{}: {e}", path.display()),
+        ))
+    };
+    let text = std::fs::read_to_string(&path).map_err(|e| bad(e.to_string()))?;
+    let f: File = serde_json::from_str(&text).map_err(|e| bad(e.to_string()))?;
+    let v: Vec<(f64, PathBuf)> = (f.entries.iter())
+        .filter_map(|e| Some((e.time, dir.join(e.files.get("fields")?))))
+        .collect();
+    if v.is_empty() {
+        return Err(bad("no fields file in it".into()));
+    }
+    Ok(v)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
