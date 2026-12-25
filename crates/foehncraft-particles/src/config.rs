@@ -88,8 +88,8 @@ pub struct Liquid {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vapour_pressure: Option<f64>,
     /// A liquid of the property library (D320): `"water"`, `"n-heptane"`,
-    /// `"n-dodecane"` (fits to the NIST WebBook saturation tables) or
-    /// `"iso-octane"` (fits to published correlations, see
+    /// `"n-dodecane"`, `"methanol"`, `"ammonia"` (fits to the NIST WebBook
+    /// saturation tables) or `"iso-octane"` (fits to published correlations, see
     /// docs/verification/DATA_SOURCES.md). It
     /// sets the vapour pressure law, the density and the specific heat (at
     /// `property_temperature`) and the latent heat (at

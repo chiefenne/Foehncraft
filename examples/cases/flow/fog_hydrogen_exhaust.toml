@@ -10,15 +10,14 @@
 # (one global step at the mixing rate of the eddy dissipation model), and
 # where the plume has mixed with some hundred times its mass of cold air the
 # water condenses on the soluble particles of that air. Both act in the same
-# time step.
+# time step. The air carries 10¹⁰ particles per kg, as in a town.
 #
 # All the heat of the hydrogen stays in the gas, so with Lewis number 1 every
 # mixture of the burnt plume with the air lies on the line of Schmidt (1941)
 # and Appleman (1953), p_v = p_v,air + G (T - T_air) with G = 12.2 Pa/K. It
 # passes the saturation pressure of water where the air is colder than
-# -24.8 °C (at 80 %): in warmer air the same exhaust stays clear.
-# examples/cases/flow/fog_hydrogen_exhaust.toml with the values that
-# tools/check/fog_vapours.py sets runs that at -20 °C.
+# -24.8 °C (at 80 %): in warmer air the same exhaust stays clear
+# (tools/check/fog_vapours.py runs that at -20 °C).
 #
 # The droplets stay liquid here: they are supercooled, and the model has no
 # ice. Axisymmetric (wedge of 2°), SST k-ω, BDF1, about 6 min on 4 cores.
@@ -85,7 +84,7 @@ max_sub_steps = 2000
 # the particles of clean winter air
 [[fog.nuclei]]
 name = "aerosol"
-number = 1e9
+number = 1e10
 median_radius = 5e-8
 spread = 1.8
 kappa = 0.6
@@ -128,7 +127,7 @@ type = "wedge"
 [time]
 scheme = "bdf1"
 time_step = 1e-3
-end_time = 0.8
+end_time = 0.5
 
 [solver]
 tolerance = 1e-6

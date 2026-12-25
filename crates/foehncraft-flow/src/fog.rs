@@ -2,9 +2,9 @@
 //! there (the fog track, part C2; assessment
 //! `foehncraft/assessments/spray-fog-nucleation-assessment.md`).
 //!
-//! The fog is part of the gas mixture: its liquid is the condensed species
-//! `H2O(L)` of `[species]` (a dusty gas: mass, c_p and enthalpy, no moles,
-//! no transport properties; `data/species-condensed.toml`), and its size
+//! The fog is part of the gas mixture: its liquid is a condensed species of
+//! `[species]`, `H2O(L)` for water (a dusty gas: mass, c_p and enthalpy, no
+//! moles, no transport properties; `data/species-condensed.toml`), and its size
 //! spread is carried by the moments μ_k = ∫ r^k n(r) dr (k = 0 … 2N − 1)
 //! of the number density n(r) per radius, transported as scalars of the gas
 //! (no slip: fog droplets below about 1 µm follow the gas). The moments are
@@ -25,9 +25,18 @@
 //! gas mass is unchanged, the energy equation gets its heat like that of a
 //! reaction (−Σ h_i(T) ω_i, the latent heat; with the mixture's h-form the
 //! standard heat of the "reaction", D150 for mixtures), and the first law
-//! lists it in the row `reaction heat release` (a case with `[fog]` has
-//! no `[chemistry]`, so the row is the standard heat of condensation of
-//! the fog alone; `fog.csv` has the latent heat at the cell temperature).
+//! lists it in the row `reaction heat release` (the standard heat of
+//! condensation; `fog.csv` has the latent heat at the cell temperature).
+//!
+//! The vapour need not be water (fog track C11): n-heptane, n-dodecane,
+//! iso-octane, methanol and ammonia take their vapour pressure and surface
+//! tension from the liquid library ([`foehncraft_kernels::liquids`],
+//! continued below the melting point for supercooled droplets), any other
+//! species from `[fog.liquid_properties]` ([`LiquidProperties`]), whose
+//! condensed species is made when the case is read ([`attach_liquid`]).
+//! With `[chemistry]` the fog step comes first; its sources and those of
+//! the reactions then act in the same time step on the same species rows,
+//! and the row `reaction heat release` holds the sum of the two heats.
 //!
 //! The vapour is shared with a spray: the fog takes at most the
 //! supersaturated excess ρ (Y_v − Y_v,sat(T)) of the start of the step

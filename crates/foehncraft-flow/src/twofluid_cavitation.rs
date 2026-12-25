@@ -54,7 +54,7 @@ pub enum VapourPressure {
     Liquid {
         /// The liquid: `"water"`, or a name of the liquid library
         /// (`"n-heptane"`, `"n-dodecane"`, `"iso-octane"`, `"nitrogen"`,
-        /// `"parahydrogen"`).
+        /// `"parahydrogen"`, `"methanol"`, `"ammonia"`).
         liquid: String,
     },
 }

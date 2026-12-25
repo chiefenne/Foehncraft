@@ -1,12 +1,55 @@
+# n-heptane condensing in a small supersonic nozzle (fog track C11: [fog]
+# with a vapour other than water).
+#
+#   python3 examples/meshes/arc_nozzle.py examples/meshes/heptane_nozzle.su2 --throat 0.0085 --radius 0.05 --height 0.024 --half-angle 3.19 --upstream 0.025 --length 0.1 --nx 200 --ny 6   (committed)
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fog_heptane_nozzle.toml
+#
+# Argon with 1.46 % n-heptane at 30 °C and 30.1 kPa (440 Pa of vapour, less
+# than a tenth of its saturation pressure) expands through a Laval nozzle.
+# It cools by more than 100 K within 50 µs, and 1.5 cm behind the throat, at
+# a saturation ratio of about 10⁴, the vapour condenses at once into
+# droplets of a few nanometres.
+#
+# Measured by Ogunronbi, Sepehri, Chen and Wyslouzil (2018), J. Chem. Phys.
+# 148, 144312, table I, the row with 440.1 Pa: 165.08 K and 83.58 Pa of
+# vapour at the peak of the nucleation, 7.92e11 droplets per cm³ in the
+# X-ray beam 7 cm behind the throat. From their paper: the half angle of the
+# nozzle, 3.19°. Not in it, so assumed here: the height of the throat,
+# 8.5 mm, which gives the density ratio 1.91 between the nucleation zone and
+# the beam that they list; the shape of the inlet; the total temperature,
+# 30 °C; two parallel side walls. Slip walls: the boundary layers, which
+# narrow the real nozzle, are left out, so the gas cools somewhat faster
+# than in theirs. The upper half, 200 × 6 cells.
+#
+# Start: the isentropic expansion of argon in one dimension (the tables
+# below), with the vapour in the part before the throat only. It is blown
+# through the nozzle in 0.2 ms and condenses on its way; vapour everywhere
+# at the start would nucleate in the whole cold part at once. The time step
+# of 0.15 µs keeps the acoustic Courant number of the outlet cells at 0.2:
+# where the gas leaves faster than sound the run blows up from about 0.3
+# on (docs/pitfalls.md, "Fog in supersonic nozzles").
+#
+# RESULT
+
 case_format = "0.7"
 
 [constants]
 p0 = 30100.0
 t0 = 303.15
 
-[tables.back_pressure]
-x = [0.0, 0.0015]
-y = [29498.0, 3000.0]
+# argon in the nozzle, one-dimensional and isentropic: speed (m/s),
+# pressure (Pa) and temperature (K) over x (m)
+[tables.u_start]
+x = [-0.025, -0.02, -0.015, -0.0125, -0.01, -0.0075, -0.005, -0.003, -0.0015, 0, 0.0015, 0.003, 0.005, 0.0075, 0.01, 0.015, 0.02, 0.025, 0.03, 0.035, 0.04, 0.05, 0.06, 0.07, 0.075]
+y = [72.619, 96.23, 128.18, 147.92, 170.32, 195.31, 222.54, 245.5, 263.12, 280.84, 298.43, 315.6, 332.19, 346.6, 357.75, 374.91, 388.06, 398.75, 407.74, 415.47, 422.23, 433.56, 442.76, 450.44, 453.84]
+
+[tables.p_start]
+x = [-0.025, -0.02, -0.015, -0.0125, -0.01, -0.0075, -0.005, -0.003, -0.0015, 0, 0.0015, 0.003, 0.005, 0.0075, 0.01, 0.015, 0.02, 0.025, 0.03, 0.035, 0.04, 0.05, 0.06, 0.07, 0.075]
+y = [28858, 27940, 26332, 25150, 23650, 21809, 19641, 17717, 16202, 14663, 13134, 11659, 10261, 9081.6, 8195.8, 6890.5, 5944.2, 5214.9, 4631.8, 4153.8, 3754.5, 3125.8, 2654.5, 2289.6, 2136.8]
+
+[tables.t_start]
+x = [-0.025, -0.02, -0.015, -0.0125, -0.01, -0.0075, -0.005, -0.003, -0.0015, 0, 0.0015, 0.003, 0.005, 0.0075, 0.01, 0.015, 0.02, 0.025, 0.03, 0.035, 0.04, 0.05, 0.06, 0.07, 0.075]
+y = [298.08, 294.25, 287.36, 282.13, 275.27, 266.49, 255.56, 245.24, 236.62, 227.36, 217.57, 207.44, 197.11, 187.71, 180.16, 168.09, 158.44, 150.36, 143.39, 137.28, 131.84, 122.52, 114.77, 108.18, 105.23]
 
 [mesh]
 file = "../../meshes/heptane_nozzle.su2"
@@ -30,11 +73,11 @@ operating_pressure = 30100.0
 convection = true
 
 [initial]
-velocity = [0.0, 0.0, 0.0]
-pressure = "p0"
+velocity = ["u_start(x)", 0.0, 0.0]
+pressure = "p_start(x)"
 
 [energy]
-initial = "t0"
+initial = "t_start(x)"
 density = "compressible"
 
 [compressible]
@@ -42,7 +85,7 @@ flux = "hybrid"
 
 [species]
 names = ["NC7H16", "NC7H16(L)", "AR"]
-initial = { mole_fractions = { NC7H16 = 0.0146, AR = 0.9854 } }
+initial = { mass_fractions = { NC7H16 = "if(x < 0.0, 0.0358322, 0.0)" } }
 diffusion = "schmidt"
 schmidt = 0.7
 properties = "mixture"
@@ -60,7 +103,7 @@ total_temperature = 303.15
 mole_fractions = { NC7H16 = 0.0146, AR = 0.9854 }
 [boundary.outlet]
 type = "static-pressure-outlet"
-pressure = "back_pressure(t)"
+pressure = 2137
 [boundary.wall]
 type = "slip-wall"
 [boundary.axis]
@@ -72,12 +115,15 @@ type = "symmetry"
 
 [time]
 scheme = "bdf1"
-time_step = 1e-6
-end_time = 2.2e-3
+time_step = 1.5e-7
+end_time = 3e-4
 
 [solver]
-outer_iterations = 12
+outer_iterations = 8
 outer_tolerance = 1e-7
+
+[solver.pressure]
+max_iter = 1000
 
 [verification]
 require_convergence = false

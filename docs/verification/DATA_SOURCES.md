@@ -229,6 +229,20 @@ the tables they are fitted to are not stored. Generators:
   E. W., McLinden, M. O., Friend, D. G.), https://webbook.nist.gov/chemistry/fluid/,
   1 K steps from the triple point region to T_c (URLs printed by
   `liquid_properties.py --urls`). The tests quote single table points.
+- Methanol (NIST id C67561) and ammonia (C7664417) (fog track C11, D550):
+  the same saturation tables, 1 K steps from the triple point to T_c; the
+  surface tension takes the exponent 1.2. Below the triple point all fits
+  are continued (supercooled liquid): an extrapolation, not data.
+- Condensed species `NC7H16(L)`, `NC12H26(L)`, `IC8H18(L)`, `CH3OH(L)`,
+  `NH3(L)`: made from the vapour's NASA record and these fits by
+  `tools/data/condensed_species.py` (constant specific heat slope, latent
+  heat within 2.1 %).
+- Nucleation rates of n-heptane: K. E. Ogunronbi, A. Sepehri, B. Chen and
+  B. E. Wyslouzil (2018), "Vapor phase nucleation of the short-chain
+  n-alkanes (n-pentane, n-hexane and n-heptane): Experiments and Monte
+  Carlo simulations", J. Chem. Phys. 148, 144312, doi:10.1063/1.5023567,
+  table I (accepted manuscript open at OSTI, 1506524). Single numbers are
+  quoted in the tests and in `tools/plot/fog_vapours.py`.
 - Nitrogen and parahydrogen (step 36, CV2b, the cryogens of Hord's
   cavitation tests): the saturation tables of the same NIST WebBook fluid
   system, 0.5 K steps from the triple point to T_c (nitrogen, CAS 7727-37-9)
