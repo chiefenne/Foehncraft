@@ -92,6 +92,26 @@ acceleration and one for the density rate in each step.
   `sph.csv` are means between its rows, `[fluid] tension` is the largest
   tension that the liquid bears before it cavitates, and `[fluid] pressure` is the
   start pressure of a container that is full.
+- **D514** Wall function on turning walls (stage S7, maintainer's go of
+  2026-12-25). On a wall that turns, and under a liquid that turns, the
+  boundary layer stays thinner than the turning lets it grow: about 1 % of
+  the radius on a disc at Re = 10⁶. A particle beyond it takes the stress of
+  that layer instead of the stress of a layer as thick as its distance:
+  laminar from the similarity solutions between von Kármán's disc (1921)
+  and Bödewadt's turning liquid (1940), turbulent from von Kármán's momentum
+  integrals with the 1/7 power profiles and a core that turns; the larger of
+  the two counts. The rate at which the liquid turns is half the curl of its
+  velocity from its liquid neighbours. Without turning the law of D510
+  stays as it is. Three more rules belong to it: the slope of the
+  velocity that the strain rate sees at the wall fades beyond the layer; the
+  pressure at a wall goes on along the wall with the acceleration of the
+  liquid, not of the wall; and the particle on the wall carries the mean
+  velocity of its slice, so the speed at the edge of a thin layer is larger
+  by the displacement thickness over the size of the particle. Check: a
+  laminar disc against the exact solution within 5 %, a disc in a housing
+  against the measurements of Daily & Nece (1960) within 10 % at two speeds
+  (`tools/check/sph_disc.py`). The constants come from
+  `tools/verification/sph_turning_layers.py`.
 - **D511** Coupling with the finite volumes: `[sph]` in a volume-of-fluid
   case makes the liquid in a box, the zone, particles. The finite volumes
   carry the gas everywhere and the liquid outside of the zone. The particles
@@ -179,7 +199,8 @@ acceleration and one for the density rate in each step.
   Re = 10⁶ gives a moment coefficient of 0.0034 to 0.0036 with 16 and
   0.0037 to 0.0042 with 24 particles per radius, against 0.0056 of the published
   fit; at Re = 10⁵ 0.0059 to 0.0060 with 16 against 0.0089 to 0.0102. So the
-  torque is about a third low and closes in slowly.
+  torque is about a third low and closes in slowly. (Cured in S7, see
+  below.)
 - In that check the housing first took half the torque of the disc, and the
   oil lost its spin. The shifting carries the velocity field against the
   shift, `(δr·∇)v`; with a wall function the jump to the wall is no slope of
@@ -199,13 +220,109 @@ acceleration and one for the density rate in each step.
 - The gear in an oil bath misses its check. Module 3, 53 teeth, 24 mm wide,
   a third in oil of 45 mm²/s: 0.09 N m in the second turn at 1000 rpm, against about 0.41 of
   the fit of Changenet & Velex 2007 for this box, and 0.19 against about 1.4
-  at 3000 rpm. The
+  at 3000 rpm (with the wall function of S7: 0.14 and 0.32). The
   teeth empty during the start and turn in an open groove from then on. Not
   tried yet: finer particles at the teeth (2 mm are three over a tooth), and
   air, which needs moving walls in the coupling of S5.
 - The start pressure counted the depth from the highest particle of all
   fills. A drop above a pool put 3.8 kPa on it at the start; each body of
   liquid now has its own level.
+
+## Findings of S7
+
+The disc in a housing of S4 was a third low for five reasons, found one
+after the other; each cure is in the kernels that the CPU threads and the
+GPU share.
+
+- The law of the wall took the distance of the particle as the thickness of
+  the layer. On a turning disc the layer ends far inside the first particle
+  (0.9 % of the radius at Re = 10⁶ with a core at 0.4 of the disc's rate,
+  against 3 % to the first particle with 16 on the radius), and a thinner
+  layer has more stress. D514 gives the law the stress of the turning layer.
+- With that stress alone the torque started right and fell to a quarter
+  within half a turn. The strain rate of the particle on the wall took the
+  slope of the wall velocity from the stress, seven times that of the linear
+  profile; the viscous stress of the liquid then pushed the first row of
+  particles ahead of its neighbours and the second row back. Beyond the
+  layer the liquid turns as a whole: the slope now fades there.
+- The row on the disc flowed towards the axis and the row on the lid away
+  from it, the reverse of what a disc drives. The pressure at a wall was
+  carried on with the acceleration of the wall, also along it; a liquid that
+  slips past a turning disc was held on its circle as if it turned with the
+  disc. Along the wall the liquid's own acceleration now counts,
+  ω_liquid × slip + ω_wall × v, through the wall that of the wall. With the
+  law of the wall only: with `no-slip` the old rule stays.
+- The turning rate of the liquid faded out where the liquid neighbours of a
+  particle fill half the space, which is every particle on a wall: it was
+  read at a third. The limit is ten times lower now (a film two particles
+  thick still has none).
+- A laminar disc in oil at rest was 11 % low, with the row on the disc at
+  0.3 of the disc's speed and the rows above it at 0.06. The particle on the
+  wall carries the mean velocity of its slice, layer included; the speed at
+  the edge of the layer is larger. With the displacement thickness of the
+  layer (0.783 μu/τ on the disc, 0.5 in the Ekman layer, an eighth of the
+  turbulent layer) the run is 2 % low.
+
+The first version of the cures took 2.2 times as long as before on the
+disc case, where every particle lies beside a wall. A profile showed that
+half of the time went into square roots: the law of the wall, already that
+of D510, took the exact root of `foehncraft_core::math` (an integer root
+with divisions) for each wall particle in reach of each liquid particle,
+some eighty per particle, twice in every step. Now the law takes the fast
+root of the pair sums; the layer of a wall is worked out once for all its
+particles in reach where they give the same speed, distance and turning to
+nine digits, which they do on a flat wall; and the turning rate of the
+liquid comes from the same pass over the neighbours as the forces. On four
+cores the disc case runs 30 % faster than before S7 (one thread: 74 000
+against 57 000 particle steps per second), the gear in oil 14 % faster
+(0.42 against 0.37 million).
+
+Results with 16 particles on the radius and 4 across the gap of 0.25
+radius (`tools/check/sph_disc.py`, moment coefficient of two sides):
+
+| Run | Particles | Reference | Difference | With 24 on the radius |
+|---|---:|---:|---:|---:|
+| laminar disc in oil at rest, Re = 10⁴ | 0.0376 | 0.0383, exact for the swirl of the oil in the run (0.05) | −2.0 % | −2.1 % |
+| laminar disc under oil at 0.33 of its rate, Re = 10⁵ | 0.01043 | 0.01026, exact | +1.6 % | +3.1 % |
+| disc in the housing, Re = 10⁵, torques in balance | 0.00933 | 0.01019, Daily & Nece, laminar | −8.4 % | −5.4 % |
+| disc in the housing, Re = 10⁶, torques in balance | 0.00536 | 0.00560, Daily & Nece, turbulent | −4.2 % | −4.6 % |
+
+With 12 particles on the radius, three across the gap, the two laminar
+discs are 5.4 and 3.7 % low: 16 is the least.
+
+Before S7 the last two were 0.0077 (falling) and 0.0035.
+
+The gear in oil of S4 has 0.14 N m at 1000 rpm and 0.32 at 3000 rpm in its
+second turn with the new law, where it had 0.09 and 0.19; the fit of the
+measurements gives about 0.41 and 1.4. More oil stays at the teeth below
+the gear and on the rising side; the groove where the teeth enter the oil
+is still open.
+
+What stays open:
+
+- In the housing at Re = 10⁵ the oil turns at 0.42 of the disc's rate in
+  the balance, where 0.36 was measured at a gap of 0.22 radius and
+  Re = 4 · 10⁴ (Daily & Nece, quoted in Harmand et al. 2013, Int. J. Therm.
+  Sci. 67) and 0.313 holds between infinite discs. The
+  disc's torque is right for the swirl, so the housing takes too little at
+  a given swirl: the layer that carries the fast oil from the disc along the
+  shroud is thinner than a particle, and the law there is that of a flat
+  wall. With 24 particles on the radius the balance lies at 0.0096 (−5.4 %).
+- The flow along the walls that the layers drive (out on the disc, back on
+  the lid) is carried by one row of particles each and is weak, 0.002 of
+  the speed of the rim in the mean; the rows keep the swirl of the core
+  within 0.02.
+- Whether a layer has become turbulent is not modelled: the larger stress
+  counts. In a housing that fits the regimes of Daily & Nece (their fits
+  cross at Re = 1.6 · 10⁵, the law changes over at a local Re_r of 9 · 10⁴
+  with a core at 0.4). A disc in a liquid at rest stays laminar up to
+  Re_r = 2.6 · 10⁵ (Lingwood 1995), and the law is turbulent from 3.5 · 10⁴
+  on: up to 1.6 times too much stress in between.
+- A wall that turns slower than 0.23 of the liquid above it has no
+  similarity solution; the law takes the layer of a liquid that turns only
+  a little faster than the wall, with the liquid's rate.
+- From rest the oil of the housing takes about 40 turns to its balance
+  (8 s of the flow for a rate of 10 rad/s); the check starts near it.
 
 ## Findings of S5
 
