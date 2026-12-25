@@ -390,8 +390,28 @@ Keep `outer_iterations = 3` and the vents of the filling
   reaches that place.
 - `pvt_mass` in `vof.csv` is the weight of the part (kg). Hold for longer
   and longer: the weight after the release stops rising once the gate is
-  frozen. A gate that is a boundary of the mesh never freezes; put the
-  runner and the gate into the mesh to see it.
+  frozen (the gate freeze time). A gate that is a boundary of the mesh
+  never freezes; put the gate into the mesh, as its own geometry or, for
+  a first look, as blocks cut out of a generated mesh:
+
+  ```toml
+  [immersed]
+  method = "cut"
+
+  [[immersed.body]]              # the steel below the gate
+  name = "gate_lower"
+  shape = "box"
+  lower = [-1.0, -1.0, -1.0]
+  upper = [0.004, 0.0007, 1.0]
+
+  [boundary.gate_lower]
+  type = "wall"
+  [boundary.gate_lower.energy]
+  temperature = 323.15
+  ```
+
+  (and the same above it). Do not put the faces of a block on faces of
+  the mesh.
 - `[output] derived = ["packing"]` writes `melt_density` (kg/m³) and
   `volumetric_shrinkage`, the share of its volume a cell still loses on
   the way to `ambient_temperature` (default 293.15 K) at the reference
@@ -407,11 +427,10 @@ kelvin; `melt_pressure_diffusion.toml` how fast a pressure travels
 through it.
 
 **Limits.** See [gallery 555](../gallery/plastics.md#packing-holding):
-no gate freeze without a runner in the mesh, frozen means the cap of the
-viscosity, voids have no shape, no stress in the frozen layer, host
+frozen means the cap of the viscosity, voids have no shape, no stress in the frozen layer, host
 terms (no GPU run yet), one rank.
 
-Cases: `mould_packing_slit.toml`, `melt_pressure_diffusion.toml`,
-`melt_heated_cavity.toml`; check
+Cases: `mould_packing_slit.toml`, `mould_packing_gate.toml`,
+`melt_pressure_diffusion.toml`, `melt_heated_cavity.toml`; check
 `python3 tools/check/mould_packing.py`;
 [gallery 555](../gallery/plastics.md#packing-holding).

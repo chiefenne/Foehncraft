@@ -7,16 +7,20 @@ mould_packing_weight.png: the weight of the part over the time for every
 HOLD directory given (one per holding pressure).
 melt_pressure_diffusion.png: the pressure that spreads through a
 compressible melt between two walls against the exact law.
+mould_packing_gate.png (with `--gate`): the cavity pressure behind a gate
+that freezes, and the weight of the part for every GATE directory given
+(one per time at which the gate pressure lets go).
 
     pip install matplotlib h5py numpy
-    python3 -m tools.plot.mould_packing OUT_DIR DIFFUSION CYCLE [HOLD ...]
+    python3 -m tools.plot.mould_packing OUT_DIR DIFFUSION CYCLE [HOLD ...] [--gate GATE [GATE ...]]
 
 with the output directories of
 
     target/release/foehn flow examples/cases/flow/melt_pressure_diffusion.toml --out DIFFUSION
     target/release/foehn flow examples/cases/flow/mould_packing_slit.toml --out CYCLE
 
-and HOLD the same case at other holding pressures. DIFFUSION may be `-`.
+and HOLD the same case at other holding pressures; GATE the outputs of
+mould_packing_gate.toml, the case itself first. DIFFUSION may be `-`.
 """
 
 import os
@@ -243,15 +247,86 @@ def weight(out, runs):
     plt.close(fig)
 
 
+def let_go(setup):
+    """The time at which the gate pressure of a case lets go (s): the start
+    of its last step."""
+    text = setup["boundary"]["xmin"]["pressure"]
+    return float(re.findall(r"\(t - ([0-9.]+)\)", text)[-1])
+
+
+def gate_freeze(out, runs):
+    setup = case(runs[0])
+    air = setup["fluid"]["operating_pressure"]
+    trace, vof = table(runs[0], "probes.csv"), table(runs[0], "vof.csv")
+    fig, (left, right) = plt.subplots(
+        1, 2, figsize=(14.0, 5.6), constrained_layout=True
+    )
+    for (name, x), colour in zip(probes(setup), COLOURS, strict=False):
+        left.plot(
+            trace["time"],
+            (trace[f"{name}_p"] - air) / 1e5,
+            color=colour,
+            lw=1.6,
+            label=f"{1e3 * x:.0f} mm from the inlet",
+        )
+    text = setup["boundary"]["xmin"]["pressure"]
+    machine = [
+        eval(text, {"__builtins__": {}, "min": min, "max": max, "t": t}) - air
+        for t in trace["time"]
+    ]
+    left.plot(
+        trace["time"],
+        np.array(machine) / 1e5,
+        color="0.5",
+        lw=0.9,
+        ls="--",
+        label="in front of the gate",
+    )
+    left.set_xlabel("time (s)")
+    left.set_ylabel("pressure above the air (bar)")
+    left.set_xlim(0.0, trace["time"][-1])
+    left.legend(frameon=False, loc="center right")
+    left.set_title("cavity pressure behind a gate that freezes")
+    ordered = sorted(runs, key=lambda r: let_go(case(r)))
+    shades = plt.get_cmap("plasma")(np.linspace(0.1, 0.85, len(ordered)))
+    for run, shade in zip(ordered, shades, strict=True):
+        v = table(run, "vof.csv")
+        right.plot(
+            v["time"],
+            1e6 * v["pvt_mass"],
+            color=shade,
+            lw=1.6,
+            label=f"let go at {let_go(case(run)):g} s",
+        )
+    lowest = min(table(r, "vof.csv")["pvt_mass"][-1] for r in runs)
+    right.set_ylim(1e6 * lowest * 0.985, 1e6 * vof["pvt_mass"].max() * 1.004)
+    right.set_xlim(0.0, vof["time"][-1])
+    right.set_xlabel("time (s)")
+    right.set_ylabel("weight of the part (mg)")
+    right.legend(frameon=False, loc="lower right")
+    right.set_title("weight of the part by the holding time")
+    for ax in (left, right):
+        ax.grid(alpha=0.25)
+    fig.savefig(os.path.join(out, "mould_packing_gate.png"), dpi=58)
+    plt.close(fig)
+
+
 def main():
     if len(sys.argv) < 4:
         sys.exit(__doc__)
-    out = sys.argv[1]
+    args = sys.argv[1:]
+    gates = []
+    if "--gate" in args:
+        k = args.index("--gate")
+        args, gates = args[:k], args[k + 1 :]
+    out = args[0]
     os.makedirs(out, exist_ok=True)
-    if sys.argv[2] != "-":
-        diffusion(out, sys.argv[2])
-    cycle(out, sys.argv[3])
-    weight(out, sys.argv[3:])
+    if args[1] != "-":
+        diffusion(out, args[1])
+    cycle(out, args[2])
+    weight(out, args[2:])
+    if gates:
+        gate_freeze(out, gates)
 
 
 if __name__ == "__main__":

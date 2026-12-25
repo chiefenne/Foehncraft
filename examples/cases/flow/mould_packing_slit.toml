@@ -12,7 +12,8 @@
 # cavity falls behind that at the gate as the melt between them thickens
 # (320 bar of 398 at 3 s). When the gate lets go, melt runs back out
 # (the gate has not frozen), the pressure in the cavity falls to that of
-# the air within a second, and from there the melt comes off the wall:
+# the air within a second (mould_packing_gate.toml has a gate that
+# freezes), and from there the melt comes off the wall:
 # voids, 0.24 % of the volume by 4 s.
 #
 # `[output] derived = ["packing"]` writes `melt_density` and

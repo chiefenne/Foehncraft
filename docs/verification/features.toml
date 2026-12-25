@@ -1330,11 +1330,12 @@ evidence = [
   { kind = "exact", case = "melt_heated_cavity", what = "the case as it is and with the temperatures swapped: 9.998 bar against beta dT/kappa of the temperature in the middle (3e-4), and a void of 0.0999 % of the volume at the pressure of the air; tools/check/mould_packing.py", doc = "docs/gallery/plastics.md#packing-holding" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/packing.rs::a_holding_pressure_presses_more_melt_into_the_full_cavity", what = "fill, hold and let go (cut short): the cavity full before the hold, 2 to 6 % more weight under 400 bar, the end of the cavity below the gate, melt running back when the gate lets go" },
   { kind = "consistency", case = "mould_packing_slit", what = "the cycle at 200, 400 and 600 bar holding pressure: weight gains of 4.7, 5.8 and 6.7 %, the pressure at the end of the cavity 118, 320 and 532 bar at 3 s, no pressure below the air after the release, voids of 0.2 to 0.4 % at 4 s; the density field against the weight, the shrinkage largest in the hot core", doc = "docs/gallery/plastics.md#packing-holding" },
+  { kind = "consistency", case = "mould_packing_gate", what = "a gate 0.6 mm high cut out of the mesh freezes after 0.7 s: the weight at 4 s 78.74, 80.83 and 80.89 mg for a release at 0.45, 0.9 and 3 s (the last two within 0.2 %), the cavity pressure at 2 s below a quarter of that at 0.5 s under a held gate pressure, no backflow at the release, voids of 1.3 %; tools/check/mould_packing.py", doc = "docs/gallery/plastics.md#packing-holding" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/packing.rs::a_pvt_table_refuses_what_it_does_not_have", what = "PVT001 for a negative compressibility, PVT002 for a table in both phases and for a volume that follows the temperature without [energy]" },
 ]
 gaps = [
   "no measured case: no cavity pressure curve with free material data found yet; the Tait numbers of the cases are round ones, not a grade",
-  "the gate is a boundary and never freezes: gate freeze needs the runner in the mesh; frozen is the cap of the viscosity (no no-flow temperature before stage P4)",
+  "frozen is the cap of the viscosity (no no-flow temperature yet): a frozen gate lets a creep of 0.05 % of the weight pass in two seconds; the gate of the case is two and a half cells high, its freeze time is not mesh-converged",
   "the convective part of the density change (u grad v) is left out: 0.2 % of the mass gain in the diffusion check",
   "a void has the pressure of the air and no shape of its own (a volume fraction just below one where the melt is hottest)",
   "a row of cells that passes the transition of the Tait law under pressure changes its volume at once: dips of 0.03 % in the weight",

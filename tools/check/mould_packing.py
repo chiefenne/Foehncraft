@@ -7,7 +7,8 @@ It builds foehn, runs the tests of the feature, lets a pressure spread
 through a compressible melt and holds it against the exact law, heats a
 melt in a closed cavity (the exact pressure) and cools it (the exact
 void), runs a cycle of filling, holding and letting go at three holding
-pressures, and draws the pictures of the gallery entry. One line per
+pressures and behind a gate that freezes at three holding times, and
+draws the pictures of the gallery entry. One line per
 step: PASS or FAIL and the numbers that matter. The whole output of a step
 is kept in target/mould-packing-check/NN-step.log, the results below the
 same folder. The last line says whether every step passed; the exit status
@@ -17,7 +18,7 @@ Needs Python 3 and cargo; the exact law and the pictures need `pip install
 matplotlib h5py numpy`. `--profile ci` takes the build profile of the CI in
 place of the release build. `--only WORDS` runs the build and then only
 the steps whose name contains one of the words (separated by commas).
-About 4 minutes on one thread after the build (the test step builds the
+About 7 minutes on one thread after the build (the test step builds the
 large test program first, 20 minutes more).
 
 The numbers are judged against the exact solutions and the bands below,
@@ -58,6 +59,9 @@ DIP = 1.0e-3
 # moment at which a place arrives there (found: 0.04 bar; without the rule
 # 50 bar)
 TENSION = 1.0e4
+# mould_packing_gate.toml: the volume of its cavity with the gate, and the
+# times at which the gate pressure lets go (s; the case has 3)
+GATED, LET_GO = 8.245e-8, (0.45, 0.9, 3.0)
 
 
 def gate(bar):
@@ -209,6 +213,66 @@ def cycle(work):
     return judge
 
 
+def late(time):
+    """The gate of the gate case with the pressure let go at another time."""
+    return (
+        'boundary.xmin.pressure="101325 + 8.0e6*min(t/0.02, 1)'
+        " + 3.2e7*min(max((t - 0.3)/0.05, 0), 1)"
+        f' - 4.0e7*min(max((t - {time})/0.05, 0), 1)"'
+    )
+
+
+def frozen(work):
+    """Behind a gate that freezes the weight after the release rises with
+    the holding time and then stands (0.9 s against 3 s); held for 3 s, the
+    part gains nothing after 1 s, its pressure falls to a quarter between
+    0.5 s and 2 s although the machine still pushes, nothing runs back at
+    the release, and the part ends with voids at the pressure of the air."""
+
+    def judge(status, out, err):
+        if status != 0:
+            return False, frame.last_line(out + err)
+        weights = [
+            float(table(work / f"gate_{t}", "vof.csv")[-1]["pvt_mass"]) for t in LET_GO
+        ]
+        folder = work / f"gate_{LET_GO[-1]}"
+        vof, probe = table(folder, "vof.csv"), table(folder, "probes.csv")
+        mass = [float(r["pvt_mass"]) for r in vof]
+        early, mid, held = at(vof, 0.5), at(vof, 1.0), at(vof, 2.9)
+        end = [float(r["end_p"]) - AIR for r in probe]
+        decay = end[at(vof, 2.0)] / end[early]
+        lowest = min(
+            float(r[f"{n}_p"]) - AIR
+            for r in probe[held:]
+            for n in ("gate", "middle", "end")
+        )
+        void = 1.0 - float(vof[-1]["volume"]) / GATED
+        creep = mass[held] / mass[mid] - 1.0
+        ok = (
+            weights == sorted(weights)
+            and weights[0] < 0.98 * weights[2]
+            and weights[1] > 0.998 * weights[2]
+            and abs(float(vof[at(vof, 0.25)]["volume"]) / GATED - 1.0) < 1e-6
+            and end[early] > 3.5e7
+            and 0.0 < decay < 0.25
+            and abs(creep) < 1e-3
+            and mass[-1] > mass[held] * (1.0 - 1e-3)
+            and lowest > -TENSION
+            and 0.005 < void < 0.03
+        )
+        return ok, (
+            "weight "
+            + ", ".join(
+                f"{1e6 * w:.2f} mg let go at {t} s"
+                for w, t in zip(weights, LET_GO, strict=True)
+            )
+            + f"; held 3 s: {end[early] / 1e5:.0f} bar at 0.5 s, {100 * decay:.0f} % of it at 2 s, "
+            f"weight {100 * creep:+.2f} % between 1 s and 2.9 s, voids {100 * void:.2f} % at the end"
+        )
+
+    return judge
+
+
 def fields(folder):
     """The fields of `derived = ["packing"]` at the end of the case: the
     density from the weight of the part, and the shrinkage still to come
@@ -247,7 +311,7 @@ def drawn(folder):
         files = sorted(folder.glob("*.png"))
         ok = (
             status == 0
-            and len(files) == 3
+            and len(files) == 4
             and all(f.stat().st_size > 10_000 for f in files)
         )
         return ok, ", ".join(
@@ -340,6 +404,18 @@ def main():
             fresh=[f"hold_{bar}" for bar in HELD],
         )  # fmt: skip
         step(
+            "a gate that freezes, three holding times",
+            [
+                [
+                    foehn, "flow", f"{CASES}mould_packing_gate.toml", "--out", str(work / f"gate_{t}"),
+                    "--set", late(t),
+                ]
+                for t in LET_GO
+            ],
+            frozen(work),
+            fresh=[f"gate_{t}" for t in LET_GO],
+        )  # fmt: skip
+        step(
             "density and shrinkage fields",
             [python, "-c", "pass"],
             fields(work / "hold_400"),
@@ -350,9 +426,10 @@ def main():
         step(
             "pictures",
             [python, "-m", "tools.plot.mould_packing", str(pictures), str(work / "spread"), str(work / "hold_400"),
-             *(str(work / f"hold_{bar}") for bar in HELD if bar != 400)],
+             *(str(work / f"hold_{bar}") for bar in HELD if bar != 400),
+             "--gate", *(str(work / f"gate_{t}") for t in reversed(LET_GO))],
             drawn(pictures),
-            needs=["spread", "hold_400"],
+            needs=["spread", "hold_400", f"gate_{LET_GO[-1]}"],
         )  # fmt: skip
     failed = [name for name, passed, _ in frame.results if not passed]
     print()

@@ -361,9 +361,34 @@ pressures:
 
 More pressure, more weight, as long as it is held. Let go before the
 gate has frozen, the three parts end within 0.2 % of each other: what the
-pressure had pressed in comes back out. A moulder finds the gate freeze
-time just so, by weighing parts held for longer and longer; here the run
-says it for a gate that is too wide to freeze in 3 s.
+pressure had pressed in comes back out, because this gate is as wide as
+the part and does not freeze in 3 s.
+
+<img src="../figures/gallery/mould_packing_gate.png" alt="Left: the pressure in the cavity over four seconds at three places, which lie on one curve: 70 bar in the filling, a step to 385 bar at 0.35 s, a short plateau to 0.6 s and then a steady fall to zero at 2.4 s, where the curve stays; a dashed line shows the pressure in front of the gate, which holds 400 bar until 3 s. Right: the weight of the part over the time for five holding times; all curves climb together to 80.8 mg at 0.8 s; the curve let go at 0.45 s falls back to 78.7 mg, the one let go at 0.6 s to 79.7 mg, the three let go at 0.9, 1.5 and 3 s stay at 80.8 to 80.9 mg" width="800" height="319">
+
+**A gate that freezes.** `mould_packing_gate.toml` puts a gate in front
+of the same cavity: 0.6 mm high and 4 mm long, two blocks cut out of the
+mesh at the temperature of the mould. Now the curve is that of a real
+cycle. The thin gate freezes first: 0.7 s after the start no melt comes
+through it and the weight of the part stands. From there the cavity is on
+its own, and its pressure falls with the cooling, from 385 bar to that of
+the air at 2.4 s, while the machine still pushes with 400 bar in front of
+the gate. Then the part shrinks away from the wall (voids, 1.3 % of the
+volume at 4 s). When the machine lets go at 3 s, nothing happens: no melt
+runs back.
+
+| Gate pressure let go at | Weight of the part at 4 s |
+|---|---|
+| 0.45 s | 78.74 mg |
+| 0.6 s | 79.71 mg |
+| 0.9 s | 80.83 mg |
+| 1.5 s | 80.85 mg |
+| 3 s (the case) | 80.89 mg |
+
+The weight stops rising with the holding time where the gate is frozen:
+holding longer than 0.9 s buys nothing here, holding 0.45 s loses 2.7 %
+of the part. (The last 0.07 % are the creep through the cap of the
+viscosity, which stands for "frozen" until stage P4.)
 
 <img src="../figures/gallery/melt_pressure_diffusion.png" alt="Left: the pressure over the time at 10, 20 and 40 mm from the gate; the gate rises to 5 bar within 0.02 s, the three places follow late, the farthest starting after 0.03 s and reaching 4.1 bar at 0.2 s; circles of the run lie on the lines of the exact law. Right: the pressure along the slit at 0.1 s and 0.2 s, falling from 5 bar at the gate to 2.5 and 4.1 bar at the closed end, circles on lines, the circles a little above the lines towards the end" width="800" height="319">
 
@@ -406,10 +431,12 @@ stays, which keeps the fillings as they were.
 
 The viscosity keeps the pressure coefficient of stage P1 as a constant.
 
-**Limits.** The gate is a boundary, not a channel that freezes: gate
-freeze needs a runner in the mesh, and "frozen" is still the cap of the
-viscosity (a no-flow temperature and the heat of crystallisation come
-with stage P4). The convective part of the density change (u·∇v) is left
+**Limits.** "Frozen" is still the cap of the viscosity: a frozen gate
+lets a creep of 0.05 % of the weight pass in two seconds (a no-flow
+temperature and the heat of crystallisation come later). The gate is cut
+out of a mesh of cells 0.25 mm high, so its 0.6 mm are two and a half
+cells: the freeze time of 0.7 s is that of this mesh, not a converged
+one. The convective part of the density change (u·∇v) is left
 out, 0.2 % of the mass gain in the exact check. After the release the
 melt stays at the pressure of the air within 0.04 bar at the probes and
 0.13 bar in the frozen cells at the walls (50 bar below without the void
@@ -423,7 +450,8 @@ terms are assembled on the host; not run on a GPU yet, one rank. The Tait
 numbers are round ones, not a grade, and there is no measured cavity
 pressure curve to hold the cycle against yet.
 
-Cases: `mould_packing_slit.toml`, `melt_pressure_diffusion.toml`,
-`melt_heated_cavity.toml`; one check command
+Cases: `mould_packing_slit.toml`, `mould_packing_gate.toml`,
+`melt_pressure_diffusion.toml`, `melt_heated_cavity.toml`; one check
+command
 `python3 tools/check/mould_packing.py`;
 [recipe 555](../recipes/plastics.md#packing-holding).
