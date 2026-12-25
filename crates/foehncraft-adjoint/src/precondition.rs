@@ -87,7 +87,11 @@ impl<'a> Simple<'a> {
         let coefficient = |f: usize, nb: bool| {
             let m = conv * lin.q.m[f];
             let dd = x.mu[f] * d.dgeo[f];
-            if nb { -m.max(0.0) - dd } else { m.min(0.0) - dd }
+            if nb {
+                -m.max(0.0) - dd
+            } else {
+                m.min(0.0) - dd
+            }
         };
         let mut dc = vec![0.0; nc];
         let mut rows: Vec<Vec<(u32, f64)>> = Vec::with_capacity(nc);
@@ -299,9 +303,8 @@ impl<'a> Simple<'a> {
     /// The transpose of [`Self::velocity_of`].
     fn velocity_transposed(&self, u: &[[f64; 3]]) -> Vec<f64> {
         let d = self.model.disc;
-        let scaled = |c: usize, f: usize| {
-            dot(u[c], d.face_area.get(f)) * self.d[c] / d.cell_volume[c]
-        };
+        let scaled =
+            |c: usize, f: usize| dot(u[c], d.face_area.get(f)) * self.d[c] / d.cell_volume[c];
         map(d.n_cells, |c| {
             let mut s = 0.0;
             for (_, f, nb) in self.model.faces_of(c) {

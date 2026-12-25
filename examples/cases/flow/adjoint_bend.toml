@@ -1,0 +1,84 @@
+# Laminar flow through a two-dimensional 90 degree bend and the derivatives
+# of its pressure drop by the discrete adjoint (L17 stage A1).
+#
+#   python3 examples/meshes/bend90.py examples/meshes/bend90.su2      (committed)
+#   foehn adjoint examples/cases/flow/adjoint_bend.toml               the derivatives
+#   foehn adjoint examples/cases/flow/adjoint_bend.toml --check       checked three ways
+#   foehn flow examples/cases/flow/adjoint_bend.toml                  the flow alone
+#
+# Duct height H = 1 m, mean speed U = 1 m/s, Re = rho U H / mu = 400: the
+# flow separates from the inner wall behind the turn. The inlet, 2 H before
+# the bend, has the parabola of a developed channel flow; the outlet is 8 H
+# behind it, where the flow has attached again and leaves without backflow.
+# The objectives are monitors: the static pressure drop between inlet and
+# outlet (mass-flow averages) and the force on the walls in x. The flow run
+# takes about 5 s and each adjoint 1 s.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/bend90.su2"
+thickness = 0.1
+renumber = "rcm"
+
+[constants]
+speed = 1.0          # mean speed (m/s)
+
+[fluid]
+density = 1.0
+viscosity = 2.5e-3
+pressure_values = "gauge"
+
+[initial]
+potential_flow = true
+
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = ["speed * 6 * (-0.3 - y) * (1.3 + y)", 0.0, 0.0]
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.inner]
+type = "wall"
+[boundary.outer]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[[monitor]]
+name = "p_in"
+quantity = "mass_average"
+boundaries = ["inlet"]
+field = "pressure"
+
+[[monitor]]
+name = "p_out"
+quantity = "mass_average"
+boundaries = ["outlet"]
+field = "pressure"
+
+[[monitor]]
+name = "static_drop"
+expression = "p_in - p_out"
+unit = "Pa"
+
+[[monitor]]
+name = "wall_force"
+quantity = "force"
+boundaries = ["inner", "outer"]
+
+[adjoint]
+objectives = ["static_drop", "wall_force.x"]
+parameters = ["constants.speed", "fluid.viscosity", "fluid.density"]
+
+[solver]
+tolerance = 1e-7
+max_iterations = 4000
+
+[solver.momentum]
+scheme = "linear-upwind"
+
+[output]
+vtkhdf = true

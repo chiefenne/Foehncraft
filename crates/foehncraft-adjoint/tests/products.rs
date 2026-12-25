@@ -4,6 +4,7 @@
 //! and update rule the adjoint covers, a random state and random inputs.
 
 use foehncraft_adjoint::model::{Inputs, Model, Vector};
+use foehncraft_adjoint::precondition::{Settings, Simple};
 use foehncraft_adjoint::reverse::Linearisation;
 use foehncraft_core::Complex;
 use foehncraft_fv::Discretisation;
@@ -70,12 +71,47 @@ impl Fixture {
         type Kind = (u32, u32, u32, u32, f64, f64);
         const KINDS: [Kind; 9] = [
             // wall, velocity inlet, symmetry plane
-            (k::MOM_FIXED, k::FLUX_FIXED, k::UB_FIXED, k::PB_EXTRAPOLATE, 0.0, 1.0),
-            (k::MOM_FIXED, k::FLUX_FIXED, k::UB_FIXED, k::PB_EXTRAPOLATE, 0.0, 0.0),
-            (k::MOM_SYMMETRY, k::FLUX_FIXED, k::UB_SYMMETRY, k::PB_EXTRAPOLATE, 0.0, 1.0),
+            (
+                k::MOM_FIXED,
+                k::FLUX_FIXED,
+                k::UB_FIXED,
+                k::PB_EXTRAPOLATE,
+                0.0,
+                1.0,
+            ),
+            (
+                k::MOM_FIXED,
+                k::FLUX_FIXED,
+                k::UB_FIXED,
+                k::PB_EXTRAPOLATE,
+                0.0,
+                0.0,
+            ),
+            (
+                k::MOM_SYMMETRY,
+                k::FLUX_FIXED,
+                k::UB_SYMMETRY,
+                k::PB_EXTRAPOLATE,
+                0.0,
+                1.0,
+            ),
             // pressure outlets: with the backflow treatments, plain
-            (k::MOM_OUTFLOW, k::FLUX_PRESSURE, k::UB_OUTLET, k::PB_OUTLET, 1.0, 0.0),
-            (k::MOM_OUTFLOW, k::FLUX_PRESSURE, k::UB_EXTRAPOLATE, k::PB_FIXED, 1.0, 0.0),
+            (
+                k::MOM_OUTFLOW,
+                k::FLUX_PRESSURE,
+                k::UB_OUTLET,
+                k::PB_OUTLET,
+                1.0,
+                0.0,
+            ),
+            (
+                k::MOM_OUTFLOW,
+                k::FLUX_PRESSURE,
+                k::UB_EXTRAPOLATE,
+                k::PB_FIXED,
+                1.0,
+                0.0,
+            ),
             (
                 k::MOM_OUTFLOW,
                 k::FLUX_PRESSURE_NO_BACKFLOW,
@@ -93,8 +129,22 @@ impl Fixture {
                 0.0,
             ),
             // pressure inlets: total and static
-            (k::MOM_FIXED, k::FLUX_PRESSURE, k::UB_FROM_FLUX, k::PB_TOTAL, 0.0, 0.0),
-            (k::MOM_FIXED, k::FLUX_PRESSURE, k::UB_FROM_FLUX, k::PB_FIXED, 0.0, 0.0),
+            (
+                k::MOM_FIXED,
+                k::FLUX_PRESSURE,
+                k::UB_FROM_FLUX,
+                k::PB_TOTAL,
+                0.0,
+                0.0,
+            ),
+            (
+                k::MOM_FIXED,
+                k::FLUX_PRESSURE,
+                k::UB_FROM_FLUX,
+                k::PB_FIXED,
+                0.0,
+                0.0,
+            ),
         ];
         // at most one face per cell whose pressure is extrapolated and read
         // by the gradient: with two the neighbours of a corner cell may not
@@ -105,8 +155,12 @@ impl Fixture {
                 let kind = r.pick(&KINDS);
                 let c = disc.owner[disc.n_interior + fb] as usize;
                 let extrapolates = kind.5 == 0.0
-                    && [k::PB_EXTRAPOLATE, k::PB_NO_BACKFLOW, k::PB_TOTAL_NO_BACKFLOW]
-                        .contains(&kind.3);
+                    && [
+                        k::PB_EXTRAPOLATE,
+                        k::PB_NO_BACKFLOW,
+                        k::PB_TOTAL_NO_BACKFLOW,
+                    ]
+                    .contains(&kind.3);
                 if extrapolates && std::mem::replace(&mut taken[c], true) {
                     KINDS[0]
                 } else {
@@ -203,7 +257,12 @@ fn schemes() -> [(&'static str, Scheme, bool, Option<(usize, f64)>); 4] {
     };
     [
         ("linear upwind", s, false, None),
-        ("Venkatakrishnan, bounded flux", Scheme { bounded: true, ..s }, true, None),
+        (
+            "Venkatakrishnan, bounded flux",
+            Scheme { bounded: true, ..s },
+            true,
+            None,
+        ),
         (
             "bounded central, limiter",
             Scheme {
@@ -240,14 +299,24 @@ fn the_reverse_sweep_is_the_transpose_of_the_tangent() {
         let lin = Linearisation::new(&model, &x, &q, true).unwrap();
         let mut worst = 0.0f64;
         for _ in 0..3 {
-            let (l, qd, xd) = (fx.vector(&mut r), fx.vector(&mut r), fx.inputs(&mut r, false));
+            let (l, qd, xd) = (
+                fx.vector(&mut r),
+                fx.vector(&mut r),
+                fx.inputs(&mut r, false),
+            );
             let (qb, xb) = lin.pullback(&l, None);
             for with_inputs in [false, true] {
                 let t = lin.push(&qd, with_inputs.then_some(&xd)).unwrap();
                 let left = dot(&l, &t);
                 let right = dot(&qb, &qd) + if with_inputs { xb.dot(&xd) } else { 0.0 };
                 let scale = l.zip(&t, |a, b| (a * b).abs());
-                let scale: f64 = scale.u.iter().flatten().chain(&scale.p).chain(&scale.m).sum();
+                let scale: f64 = scale
+                    .u
+                    .iter()
+                    .flatten()
+                    .chain(&scale.p)
+                    .chain(&scale.m)
+                    .sum();
                 worst = worst.max((left - right).abs() / scale);
             }
         }
@@ -292,7 +361,10 @@ fn the_reverse_sweep_is_bitwise_reproducible() {
     let model = fx.model(scheme, limited, reference);
     assert!(fx.disc.n_cells > 1024, "{} cells", fx.disc.n_cells);
     let bits = |threads: usize, store: bool| -> Vec<u64> {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap();
         pool.install(|| {
             let lin = Linearisation::new(&model, &x, &q, store).unwrap();
             let (a, b) = lin.pullback(&l, None);
@@ -312,4 +384,30 @@ fn the_reverse_sweep_is_bitwise_reproducible() {
     let one = bits(1, true);
     assert_eq!(one, bits(4, true));
     assert_eq!(one, bits(4, false));
+}
+
+/// With tight inner solves the preconditioner of the adjoint is the
+/// transpose of the forward one.
+#[test]
+fn the_preconditioners_are_transposes() {
+    let fx = Fixture::new(5);
+    let mut r = Rng(41);
+    let (q, x) = (fx.vector(&mut r), fx.inputs(&mut r, true));
+    let tight = Settings {
+        momentum_cycles: 80,
+        pressure_tolerance: 1e-13,
+        ..Settings::default()
+    };
+    for (name, scheme, limited, reference) in schemes() {
+        let model = fx.model(scheme, limited, reference);
+        let lin = Linearisation::new(&model, &x, &q, true).unwrap();
+        let p = Simple::new(&lin, tight).unwrap();
+        let (a, b) = (fx.vector(&mut r), fx.vector(&mut r));
+        let (left, right) = (dot(&a, &p.apply(&b)), dot(&p.apply_transposed(&a), &b));
+        println!("{name}: {left:e} {right:e}");
+        assert!(
+            (left - right).abs() < 1e-8 * left.abs().max(right.abs()),
+            "{name}: {left:e} against {right:e}"
+        );
+    }
 }

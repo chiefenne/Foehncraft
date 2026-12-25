@@ -403,6 +403,10 @@ codes! {
     SES_SNAPSHOT = "SES004", Error, "A snapshot of a flow session that does not exist; `session.info` lists the snapshots.";
     // the discrete adjoint (L17)
     ADJ_UNSUPPORTED = "ADJ001", Error, "A run that the adjoint (`adjoint.solve`, L17) does not cover yet: time steps, several ranks, turbulence, energy or scalars, a variable density, two phases, periodic boundaries, convective outlets, rotating zones, porous regions, sources, buoyancy, a moving mesh, or a limiter without a smooth derivative.";
+    ADJ_OBJECTIVE = "ADJ002", Error, "An objective of `[adjoint]` that is no monitor of the case, or a monitor without a smooth derivative (`min`, `max`, a heat flow).";
+    ADJ_PARAMETER = "ADJ003", Error, "A parameter of `[adjoint]` that is not a number in the case file, or that changes the mesh, a boundary kind or the scheme (the derivative by the shape is a later stage).";
+    ADJ_STATE = "ADJ004", Error, "The flow under the adjoint is not a solution of the steady equations: the solver stopped above its tolerance and Newton's method did not bring the residual down. A flow that is not steady has no steady derivative.";
+    ADJ_LINEAR = "ADJ005", Warning, "The linear solve of the adjoint stopped at `[adjoint] max_iterations` above its tolerance; the derivatives carry an error of about that size.";
     // the MCP server and the approvals of agent calls (L18, D198)
     MCP_ROOTS = "MCP001", Error, "`foehn mcp` started without `--read-root` and `--write-root`, or with an action table (`--policy`) inside a write root, where a tool could rewrite it.";
     MCP_LIMITS = "MCP002", Error, "A run started through MCP without `[run.limits] max_wall_time` and `max_output`; the fix sets them with `set`.";

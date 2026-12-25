@@ -23,6 +23,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+pub mod adjoint;
 pub mod approval;
 pub mod body;
 pub mod case;
@@ -100,6 +101,8 @@ pub enum Category {
     Radiation,
     /// Flow sessions: the stepping API (D105).
     Session,
+    /// Derivatives of a run by the discrete adjoint (L17).
+    Adjoint,
     /// Motion bundles of moving meshes (engine stage EN0).
     Motion,
     /// The benchmark suite (benchmarks/README.md).
@@ -133,6 +136,7 @@ impl Category {
             Self::Sph => "sph",
             Self::Radiation => "radiation",
             Self::Session => "session",
+            Self::Adjoint => "adjoint",
             Self::Motion => "motion",
             Self::Bench => "bench",
             Self::Fuel => "fuel",
@@ -449,6 +453,9 @@ pub fn registry() -> Vec<Entry> {
         entry::<session::Restore>(),
         entry::<session::Close>(),
         entry::<session::List>(),
+        entry::<adjoint::Solve>(),
+        entry::<adjoint::Check>(),
+        entry::<adjoint::Estimate>(),
         entry::<control::Status>(),
         entry::<control::Stop>(),
         entry::<control::Set>(),

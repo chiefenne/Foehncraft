@@ -19,6 +19,7 @@
 //! writes into its own temporary folder, so the files can share the process.
 
 mod adjoint;
+mod adjoint_gradients;
 mod bcs;
 mod broken_inputs;
 mod buoyancy;

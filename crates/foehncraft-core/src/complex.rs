@@ -264,7 +264,10 @@ mod tests {
             assert!((q.re - x.re).abs() < 1e-15 && (q.im - x.im).abs() < 1e-15);
         }
         // a real divisor and a real dividend: the real quotient
-        assert_eq!((Complex::from_f64(1.0) / Complex::from_f64(3.0)).re, 1.0 / 3.0);
+        assert_eq!(
+            (Complex::from_f64(1.0) / Complex::from_f64(3.0)).re,
+            1.0 / 3.0
+        );
     }
 
     #[test]

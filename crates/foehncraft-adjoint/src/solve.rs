@@ -80,7 +80,11 @@ impl Scales {
                 .map(|v| [v[0] * su, v[1] * su, v[2] * su])
                 .collect(),
             p: x[3 * n..4 * n].iter().map(|v| v * sp).collect(),
-            m: x[4 * n..].iter().zip(&self.m).map(|(v, &m)| v * s(m)).collect(),
+            m: x[4 * n..]
+                .iter()
+                .zip(&self.m)
+                .map(|(v, &m)| v * s(m))
+                .collect(),
         }
     }
 }
@@ -174,7 +178,10 @@ pub struct NewtonReport {
 }
 
 fn largest(v: &[f64]) -> f64 {
-    v.iter().fold(0.0, |m, x| if x.is_nan() { f64::NAN } else { m.max(x.abs()) })
+    v.iter().fold(
+        0.0,
+        |m, x| if x.is_nan() { f64::NAN } else { m.max(x.abs()) },
+    )
 }
 
 /// Newton's method on R(q; x) = 0 from a state near the solution, until the

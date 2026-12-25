@@ -20,8 +20,7 @@
 //! without a shift or a turn.
 
 use crate::flow::{
-    self, BoundaryInputs, FaceGeometry, FluxInputs, MOM_SYMMETRY,
-    MomentumInputs, VelocityGradient,
+    self, BoundaryInputs, FaceGeometry, FluxInputs, MOM_SYMMETRY, MomentumInputs, VelocityGradient,
 };
 use crate::fv::{Topology, Vec3};
 use foehncraft_core::Real;
@@ -48,7 +47,7 @@ pub struct Face {
 
 /// The switches of the momentum faces ([`MomentumInputs`]): the scheme of
 /// the run, the same on every face.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scheme {
     /// 1 for linear upwind, 0 for first-order upwind.
     pub blend: f64,
@@ -481,14 +480,31 @@ mod tests {
         let b = face(None);
         let wall = Side::velocity([0.4, 9.0, 0.0]);
         let kinds = (FLUX_FIXED, MOM_OUTFLOW);
-        let m = mass_flux(&b, &SCHEME, kinds, 1.2, &side(0.0), &wall, &at(0.0), &at(0.0));
+        let m = mass_flux(
+            &b,
+            &SCHEME,
+            kinds,
+            1.2,
+            &side(0.0),
+            &wall,
+            &at(0.0),
+            &at(0.0),
+        );
         assert!((m - 1.2 * 0.8).abs() < 1e-15);
         let mut s = side(0.0);
         s.u[1] = 5.0;
         let ub = boundary_velocity(&b, UB_OUTLET, [0.0; 3], -1.0, 1.0, &s);
         // the extrapolation is along the face: no change of u from ∂u/∂x
         assert_eq!(ub, [1.0, 0.0, 0.0]);
-        let pb = boundary_pressure(&b, flow::PB_EXTRAPOLATE, 0.0, 1.0, 1.0, 2.0, [-4.0, 1.0, 0.0]);
+        let pb = boundary_pressure(
+            &b,
+            flow::PB_EXTRAPOLATE,
+            0.0,
+            1.0,
+            1.0,
+            2.0,
+            [-4.0, 1.0, 0.0],
+        );
         assert!((pb - 0.1).abs() < 1e-15);
     }
 }

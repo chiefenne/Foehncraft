@@ -47,7 +47,9 @@ pub fn axpy(a: f64, x: &[f64], y: &mut [f64]) {
     if y.len() < 2 * CHUNK {
         one((y, x));
     } else {
-        y.par_chunks_mut(CHUNK).zip(x.par_chunks(CHUNK)).for_each(one);
+        y.par_chunks_mut(CHUNK)
+            .zip(x.par_chunks(CHUNK))
+            .for_each(one);
     }
 }
 
@@ -238,7 +240,10 @@ mod tests {
         };
         let (x, h) = fgmres(a, prec, &b, limits, |_, _| true);
         assert!(h.converged, "{:?}", h.last());
-        let e = x.iter().zip(&want).fold(0.0f64, |m, (a, b)| m.max((a - b).abs()));
+        let e = x
+            .iter()
+            .zip(&want)
+            .fold(0.0f64, |m, (a, b)| m.max((a - b).abs()));
         assert!(e < 1e-9, "{e:e}");
     }
 

@@ -11,9 +11,7 @@
 //! The switches (upwind side, limiter selection, closed faces) are frozen
 //! at the state, which is the derivative of the branch the residual takes.
 
-use crate::model::{
-    Fields, Inputs, Model, Selection, Vector, dot, each, map, reads_gradient,
-};
+use crate::model::{Fields, Inputs, Model, Selection, Vector, dot, each, map, reads_gradient};
 use anyhow::{Result, ensure};
 use foehncraft_core::Dual;
 use foehncraft_kernels::flow as k;
@@ -246,8 +244,7 @@ impl<'a> Linearisation<'a> {
             (lin.velocity_rule(fb), lin.pressure_rule(fb))
         });
         if store {
-            let (a, b): (Vec<_>, Vec<_>) =
-                map(d.n_faces, |f| lin.block(f)).into_iter().unzip();
+            let (a, b): (Vec<_>, Vec<_>) = map(d.n_faces, |f| lin.block(f)).into_iter().unzip();
             lin.stored = Some((a, b.into_iter().flatten().collect()));
         }
         Ok(lin)
@@ -752,11 +749,7 @@ impl<'a> Linearisation<'a> {
 
     /// The fields along the direction (q̇, ẋ), for the tangent of an
     /// objective.
-    pub fn push_fields(
-        &self,
-        qdot: &Vector<f64>,
-        xdot: &Inputs<f64>,
-    ) -> Result<Fields<Dual<1>>> {
+    pub fn push_fields(&self, qdot: &Vector<f64>, xdot: &Inputs<f64>) -> Result<Fields<Dual<1>>> {
         let q = self.q.zip(qdot, |a, b| Dual::new(a, [b]));
         let x = self.x.zip(xdot, |a, b| Dual::new(a, [b]));
         Ok(self.model.evaluate(&x, &q)?.0)

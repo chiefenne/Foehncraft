@@ -1,10 +1,19 @@
 //! The discrete adjoint of a steady laminar run (L17 stage A1): the
-//! problem of [`foehncraft_adjoint`] built from a [`Flow`].
+//! derivatives of monitors of a case by numbers of the same case.
 //!
 //! [`model`] borrows the mesh, the scheme and the boundary kinds of the
-//! solver; [`point`] copies its inputs (properties, boundary values,
-//! sources) and its state. What the residual does not cover is refused
-//! with ADJ001 and the reason, never left out silently.
+//! solver for the equations of [`foehncraft_adjoint`]; [`point`] copies its
+//! inputs (properties, boundary values, sources) and its state. What the
+//! residual does not cover is refused with ADJ001 and the reason, never
+//! left out silently. The objectives are monitors ([`objective`]), the
+//! parameters paths into the case file ([`parameters`]); [`run::solve`]
+//! takes the flow to the solution of its equations and solves one adjoint
+//! system per objective, [`run::check`] compares the derivatives with three
+//! other ways to compute them.
+
+pub mod objective;
+pub mod parameters;
+pub mod run;
 
 use crate::diag::{self, Diagnostic};
 use crate::simplec::{FaceVelocity, Flow};
@@ -12,6 +21,73 @@ use anyhow::Result;
 use foehncraft_adjoint::model::{Inputs, Model, Vector};
 use foehncraft_fv::solver::{LimiterKind, Scheme};
 use foehncraft_kernels::local;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// `[adjoint]`: the derivatives of monitors by numbers of the case
+/// (`foehn adjoint`, L17). A run of the flow alone does not read it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct AdjointSection {
+    /// The objectives: names of `[[monitor]]` tables, `<name>.x` for a
+    /// component of a force. One linear solve each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub objectives: Vec<String>,
+    /// The parameters: keys of the case file that hold a number or a list
+    /// of numbers (`fluid.viscosity`, `boundary.inlet.velocity[0]`,
+    /// `constants.speed`). Their number costs almost nothing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Vec<String>,
+    /// Reduction of the residual of the adjoint equations.
+    pub tolerance: f64,
+    /// Largest number of iterations of the linear solver per objective.
+    pub max_iterations: usize,
+    /// Directions the linear solver keeps before it restarts (memory: two
+    /// copies of the unknowns each).
+    pub restart: usize,
+}
+
+impl Default for AdjointSection {
+    fn default() -> Self {
+        Self {
+            objectives: Vec::new(),
+            parameters: Vec::new(),
+            tolerance: 1e-8,
+            max_iterations: 1000,
+            restart: 100,
+        }
+    }
+}
+
+impl AdjointSection {
+    /// True for a case without the table.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The ranges of the numbers.
+    pub fn validate(&self) -> Result<()> {
+        let bad = |key: &str, what: &str| {
+            Err(diag::err(
+                Diagnostic::new(
+                    diag::CASE_BAD_VALUE,
+                    format!("[adjoint] {key} must be {what}"),
+                )
+                .key(format!("adjoint.{key}")),
+            ))
+        };
+        if !(self.tolerance > 0.0 && self.tolerance < 1.0) {
+            return bad("tolerance", "between 0 and 1");
+        }
+        if self.max_iterations == 0 {
+            return bad("max_iterations", "at least 1");
+        }
+        if self.restart < 2 {
+            return bad("restart", "at least 2");
+        }
+        Ok(())
+    }
+}
 
 fn unsupported(what: &str) -> anyhow::Error {
     diag::err(Diagnostic::new(
@@ -56,11 +132,11 @@ pub fn supported(fl: &Flow) -> Result<()> {
         (fl.buoyancy.is_some(), "buoyancy"),
         (!fl.sealed.is_empty(), "sealed faces"),
         (fl.grid.is_some(), "a moving mesh"),
+        (!fl.part_references.is_empty(), "several closed fluid parts"),
         (
-            !fl.part_references.is_empty(),
-            "several closed fluid parts",
+            blended,
+            "a central blending that depends on the mesh or the flow",
         ),
-        (blended, "a central blending that depends on the mesh or the flow"),
         (
             matches!(
                 m.limiter,
@@ -154,6 +230,16 @@ pub fn inputs(fl: &Flow) -> Result<Inputs<f64>> {
             .map_or_else(|| vec![0.0; nc], |s| s.to_vec()),
         reference: 0.0,
     })
+}
+
+/// The inputs of the equations of a session, with the reference pressure of
+/// the case.
+pub(crate) fn inputs_of(s: &crate::session::Session) -> Result<Inputs<f64>> {
+    let mut x = inputs(&s.fl)?;
+    if s.fl.reference_cell.is_some() {
+        x.reference = s.case().pressure.reference_value;
+    }
+    Ok(x)
 }
 
 /// The inputs and the state of `fl`: the point the adjoint linearises at.

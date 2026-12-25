@@ -24,7 +24,7 @@ use rayon::prelude::*;
 pub const CHUNK: usize = 32;
 
 /// Three components in structure-of-arrays form.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Soa3 {
     /// x components.
     pub x: Vec<f64>,

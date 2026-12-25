@@ -229,13 +229,7 @@ fn face_values<T: Real>(
 
 impl Part {
     /// The sum at a state, its inputs and its fields.
-    pub fn value<T: Real>(
-        &self,
-        model: &Model,
-        x: &Inputs<T>,
-        q: &Vector<T>,
-        a: &Fields<T>,
-    ) -> T {
+    pub fn value<T: Real>(&self, model: &Model, x: &Inputs<T>, q: &Vector<T>, a: &Fields<T>) -> T {
         let terms: Vec<T> = match self {
             Self::Faces { term, faces } => map(faces.len(), |i| {
                 let at = &faces[i];

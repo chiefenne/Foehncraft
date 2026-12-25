@@ -94,8 +94,18 @@ impl<T: Real> Vector<T> {
                 .zip(&other.u)
                 .map(|(a, b)| [f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2])])
                 .collect(),
-            p: self.p.iter().zip(&other.p).map(|(&a, &b)| f(a, b)).collect(),
-            m: self.m.iter().zip(&other.m).map(|(&a, &b)| f(a, b)).collect(),
+            p: self
+                .p
+                .iter()
+                .zip(&other.p)
+                .map(|(&a, &b)| f(a, b))
+                .collect(),
+            m: self
+                .m
+                .iter()
+                .zip(&other.m)
+                .map(|(&a, &b)| f(a, b))
+                .collect(),
         }
     }
 }
@@ -390,7 +400,11 @@ impl Model<'_> {
                 continue;
             }
             any = true;
-            let (w, x, y) = (self.lsq_p.get(e), d.face_centroid.get(f), d.cell_centroid.get(c));
+            let (w, x, y) = (
+                self.lsq_p.get(e),
+                d.face_centroid.get(f),
+                d.cell_centroid.get(c),
+            );
             for i in 0..3 {
                 for j in 0..3 {
                     a[i][j] -= w[i] * (x[j] - y[j]);
@@ -669,8 +683,8 @@ impl Model<'_> {
         });
         let rows: Vec<([T; 3], T, T)> = map(nc, |c| {
             let v = T::from_f64(d.cell_volume[c]);
-            let mut r = [0, 1, 2]
-                .map(|i| x.source[c][i] - a.grad_p[c][i] * v - x.sink[c] * q.u[c][i]);
+            let mut r =
+                [0, 1, 2].map(|i| x.source[c][i] - a.grad_p[c][i] * v - x.sink[c] * q.u[c][i]);
             let (mut diagonal, mut net) = (x.sink[c], T::ZERO);
             for (_, f, nb) in self.faces_of(c) {
                 let b = &faces[f];
