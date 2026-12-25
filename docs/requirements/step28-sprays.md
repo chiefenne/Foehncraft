@@ -645,7 +645,7 @@ PR #292). What the code does:
   against droplets followed one by one (a unit test) the number is within
   40 %, the liquid within 2 %, for 1, 5 and 50 flow steps per ms. Checks:
   `tools/check/fog_coagulation.py`.
-- Other vapours and chemistry (part C11, D550, `[fog] vapour`,
+- Other vapours and chemistry (part C11, D551, `[fog] vapour`,
   `[fog.liquid_properties]`, flow-keys "Other vapours, and fog in a
   reacting gas"): the kernel takes the vapour pressure and the surface
   tension of the fog from water, from the liquid library of the sprays or

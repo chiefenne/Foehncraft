@@ -144,7 +144,13 @@ Status of R1a (coding started on the maintainer's go, 2026-11-24):
    259). One million bundles in the furnace take 84 s on one thread and
    20 s on four; on MPI ranks with one thread each the case of
    `mpi_radiation` speeds up 1.9 times on two and 3.6 times on four ranks.
-   The GPU time waits for the Colab run.
+   One million bundles on a Tesla T4 (Google Colab, the maintainer's run of
+   2026-12-25; CPU: the 2 threads of that machine, every GPU tally bitwise
+   the CPU's, every ledger closed; times with the emission on the host and
+   the transfers): slab 0.76 µs per bundle against 4.09 µs (5.4 times),
+   enclosure 1.46 against 17.5 µs (12 times), parallel plates 0.53 against
+   8.14 µs (15.4 times), and four million bundles on 33 046 polyhedra with
+   mixed walls 7.69 against 78.3 µs (10.2 times). D259 is met.
 5. **Paths of chosen bundles (the furnace showcase, maintainer's choice
    2026-11-24): #281.** `Domain::trace` emits chosen bundles as the call
    does (same emitters, weights and Sobol points) and moves them with the

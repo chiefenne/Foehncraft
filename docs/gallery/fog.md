@@ -570,4 +570,4 @@ not against a measured plume.
 [`examples/meshes/arc_nozzle.py`](../../examples/meshes/arc_nozzle.py)).
 Everything at once: `python3 tools/check/fog_vapours.py`.
 **Picture:** `tools/plot/fog_vapours.py`. Recipe:
-[523](../recipes/fog.md#fog-vapours). Decision D550.
+[523](../recipes/fog.md#fog-vapours). Decision D551.

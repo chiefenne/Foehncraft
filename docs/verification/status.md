@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**273 features: 51 verified, 221 partial, 1 unverified.**
+**274 features: 51 verified, 222 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -171,6 +171,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Radiation | [k-distribution tables, the FSCK slab and our own WSGG fit from line-by-line spectra (RA3, part 2)](#radiation-kdist) | partial |
 | Radiation | [SLW model and ALBDF tables from line-by-line spectra (RA4 groundwork)](#radiation-slw) | partial |
 | Radiation | [FSCK and SLW look-up tables from line-by-line spectra (RA4, part 1)](#radiation-kdist_tables) | partial |
+| Radiation | [Gas models side by side in a box with prescribed temperature and H2O/CO2: Monte Carlo and rays without noise, against published narrow-band enclosures (RA4)](#radiation-enclosure) | partial |
 | Radiation | [A reacting furnace radiates to its walls: Monte Carlo radiation with local WSGG beside reacting flows, membrane walls and black openings, an energy-conserving coupling and a per-face wall table (step 35, BFB-3)](#radiation-reacting_furnace) | partial |
 | Radiation | [Scattering particles in the Monte Carlo radiation: Henyey-Greenstein, absorption added to every grey gas (C9, D497)](#radiation-scattering) | partial |
 | Buoyancy | [Gravity and the Boussinesq buoyancy (balanced force)](#buoyancy-boussinesq) | partial |
@@ -1867,6 +1868,7 @@ Gaps:
 - contract (bitwise): [`cht_concentric_pipes_radiation_periodic`](../../examples/cases/flow/cht_concentric_pipes_radiation_periodic.toml), [`concentric_pipes_on_the_device_path_are_the_run_on_the_threads`](../../crates/foehncraft-flow/tests/radiation_device.rs): GPU plan G5: the coupling lends one device to every call ([radiation] device); with the CPU device data path (same argument block as the PTX entry) the run gives the bits of the run with the bundles on the threads, one launch per call; tools/check/gpu_radiation.py repeats it for seven coupled cases (grey, WSGG, FSCK table, transient honeycomb, local WSGG, fog) and on a GPU ([results](../gallery/benchmarks.md#gpu-g5))
 - contract (bitwise): [`cht_flue_gas_channel_wsgg`](../../examples/cases/flow/cht_flue_gas_channel_wsgg.toml), [`a_wsgg_gas_on_the_device_path_is_the_run_on_the_threads`](../../crates/foehncraft-flow/tests/radiation_device.rs): GPU plan G5: a WSGG flue gas on the device path gives the bits of the threads, one launch per grey gas and call
 - contract (bitwise): [`case4_ledger_and_threads`](../../crates/foehncraft-radiation/tests/cases.rs): GPU plan G5, emission on the device: a mixed case (emitting gas, grey and black walls, an opening) through the device data path with the bundles emitted by the kernel from the records of their emitters, in several launches, with Sobol and with pseudo-random points, and with the bundles emitted on the host: all the bits of the CPU threads; the byte book is exact (40 bytes per emitter, the shapes of the mesh once, 184 bytes per bundle with the emission on the host) ([results](../gallery/benchmarks.md#gpu-g5-emission))
+- contract (bitwise): recorded run (python3 -m tools.bench.radiation_cloud on a Tesla T4 (Google Colab, 2026-12-25)): R1a, D259: slab, isothermal enclosure and parallel plates with 1 million bundles and 33 046 polyhedra with mixed walls and 4 million bundles: every tally of the GPU the bits of the CPU threads, every ledger closed; 5.4, 12.0, 15.4 and 10.2 times faster than the 2 CPU threads there ([results](../gallery/radiation.md#furnace))
 - exact: [`a_launch_finds_the_emitter_of_every_bundle`](../../crates/foehncraft-kernels/src/radiation.rs): the bisection of a launch finds the emitter and the index of every bundle; the bundles of an emitter carry exactly its quanta
 - contract (diagnostics): [`the_reader_takes_the_device_key`](../../crates/foehncraft-flow/tests/radiation_device.rs): [radiation] device reads auto, cpu and cpu-device-path, refuses other names and is echoed only when it is not the default
 
@@ -1874,7 +1876,7 @@ Gaps:
 
 - a case without solid regions radiates through radiation.single_fluid (BFB-3a)
 - grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)
-- one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host; run on GPU hardware only by tools/check/gpu_radiation.py (RTX 2080, 2026-12-23: nine meshes the same bits as the threads), and on meshes below 10 000 cells the device is mostly slower than the threads
+- one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host; the coupled runs ran on GPU hardware only by tools/check/gpu_radiation.py (RTX 2080, 2026-12-23: nine meshes the same bits as the threads), and on meshes below 10 000 cells the device is mostly slower than the threads
 - no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)
 - the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))
 - transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case
@@ -1917,7 +1919,7 @@ Gaps:
 - tables of real H2O/CO2 for one range only (300 to 1700 K, x_H2O 0.05 to 0.15, x_CO2 0.03 to 0.09, 1 atm, lines above 1e-25 cm/molecule); other ranges need the HITEMP lists on the user's machine (recipe 387f)
 - one uniform composition and pressure over the radiating regions (no species fields)
 - rank-correlated FSCK and SLW with one reference state: multi-scale FSCK (one g per bundle) and SLW-1 are not built yet
-- no comparison with the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify)
+- compared with published enclosures at prescribed temperature only (radiation.enclosure), no published coupled case
 - no soot, no scattering
 - one rank; the bundles on the device as in cht.radiation (GPU plan G5)
 
@@ -3006,7 +3008,7 @@ Gaps:
 
 - the tests use synthetic lines only; ALBDF tables of real H2O/CO2 only as the look-up tables of gallery 387f
 - rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)
-- no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)
+- published enclosures only through the look-up tables (radiation.enclosure); the slabs of Bordbar et al. 2014 not compared
 - ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387); in the flow cht.radiation.kdist
 
 <a id="radiation-kdist_tables"></a>
@@ -3028,7 +3030,34 @@ Gaps:
 - a multi-group table groups the spectrum by the reference mixture at its lowest and highest temperature: mixtures far from the reference are grouped less well (not measured yet)
 - one pressure per table; no pressure axis
 - states outside the table are clamped to its edge (counted, not extrapolated)
-- no comparison with published FSCK/SLW tables or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002
+- no comparison with published FSCK/SLW tables; the enclosures of Goutière et al. 2000 and Coelho 2002 in radiation.enclosure, Bordbar et al. 2014 not compared
+
+<a id="radiation-enclosure"></a>
+
+### Gas models side by side in a box with prescribed temperature and H2O/CO2: Monte Carlo and rays without noise, against published narrow-band enclosures (RA4)
+
+**partial** (gaps written) · id `radiation.enclosure` · switch `tool radiation.enclosure; [enclosure]` · decisions D201, D367, D368, D371
+
+- exact: [`rays_match_the_exact_slab`](../../crates/foehncraft-radiation/tests/enclosure.rs): the rays in a rectangle 400 times longer than wide: wall flux within 2·10⁻³ of σT⁴(1 − 2E₃(τ)), source in the middle within 3·10⁻³ of −4κσT⁴E₂(τ/2) for τ 0.1, 1 and 10; the mean source of a thick cell at the wall within 3·10⁻³ of the exact difference of fluxes
+- consistency: [`rays_and_monte_carlo_agree`](../../crates/foehncraft-radiation/tests/enclosure.rs): 80 cells and 112 wall faces of a box with varying temperature and mixture (HITEMP FSCK table, warm walls): Monte Carlo against the independent rays, no deviation above 6 standard errors, mean square below 1.6
+- consistency: [`isothermal_benchmarks_with_fsck_and_slw`](../../crates/foehncraft-radiation/tests/enclosure.rs): 20 % H2O at 1000 K (Goutière et al. 2000, case 3): wall fluxes within 3 % and source within 4 % of the published narrow-band values with FSCK and SLW from our HITRAN tables (−2.0/−1.9/−2.4 % and −1.6/−1.4/−2.3 %) ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: [`isothermal_benchmarks_with_fsck_and_slw`](../../crates/foehncraft-radiation/tests/enclosure.rs): 10 % CO2 at 1000 K (case 1): wall fluxes within 5 %, source within 9 % (−4.1/−4.0/−7.7 % and −3.8/−3.8/−7.3 %) ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: [`flame_benchmark_with_every_model`](../../crates/foehncraft-radiation/tests/enclosure.rs): a flame of 400 to 1800 K in 20 % H2O and 10 % CO2 (case 5): top wall within 2 %, end wall within 5 %, source in the middle within 3 % and at the peak within 20 % with the HITEMP FSCK, SLW and multi-group FSCK tables; Bordbar 2014 within 13 % on the walls ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: recorded run (foehn call radiation.enclosure, enclosure_2d_co2_peak.toml (cloud, 2026-12-25)): CO2 with a hot peak (case 2), WSGG: walls +10 to +16 % with Bordbar 2014, +4 to +16 % with the CO2 set of Ehlmé 2025 ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: recorded run (foehn call radiation.enclosure, enclosure_2d_h2o_peak.toml (cloud, 2026-12-25)): H2O with a hot peak (case 4), WSGG: walls +52 to +55 % with Bordbar 2014 (outside its molar ratios), +16 to +17 % with the H2O set of Ehlmé 2025 ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: recorded run (foehn call radiation.enclosure, enclosure_3d_h2o_uniform.toml (cloud, 2026-12-25)): steam alone at 1000 K in 2 m x 2 m x 4 m (Coelho 2002, case 1): mean deviation from the narrow-band curves 1.3 % on the side wall and 4.6 % for the source on the centre line with FSCK and SLW (run 2026-12-25) ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: recorded run (foehn call radiation.enclosure, enclosure_3d_h2o_layered.toml (cloud, 2026-12-25)): H2O in N2 with x = z(1 − z/4) at 1000 K (case 2): 4.5 % on the side wall, 3.1 % for the source with FSCK (run 2026-12-25) ([results](../gallery/radiation.md#gas-benchmarks))
+- consistency: recorded run (foehn call radiation.enclosure, enclosure_3d_flame.toml (cloud, 2026-12-25)): the flame box (case 3): side wall 5.0 % with FSCK, 5.3 % with SLW, 2.5 % with 4 spectral groups, 12 % with Bordbar 2014, 6.8 % with Ehlmé 2025 (run 2026-12-25) ([results](../gallery/radiation.md#gas-benchmarks))
+- exact: [`a_rich_mixture_is_looked_up_diluted`](../../crates/foehncraft-radiation/tests/enclosure.rs): dilute: twice the largest mole fractions give twice the absorption coefficients of the edge of the table and the same weights; without it the state is clamped and counted
+- contract (diagnostics): [`broken_cases_end_in_rad011`](../../crates/foehncraft-tools/src/enclosure.rs): 17 broken cases (cells, temperature, mole fractions, pressure, models, walls, lines, TOML) end in RAD011
+
+Gaps:
+
+- the published values are results of a narrow-band model, good to a few per cent (our own line-by-line box with HITRAN lines at 1000 K lands 0.4 to 5.5 % from them), not exact references
+- no line-by-line solution of the hot cases: the HITEMP lists are needed on the user's machine
+- FSCK and SLW not run for the hot single-gas cases (2 and 4), the oxy case and the slabs of Bordbar et al. 2014: no table covers them
+- the flame looks 20 % H2O and 10 % CO2 up diluted (about 3 % less wall flux) and holds the cells above 1700 K at the edge of the table
+- rays between black walls only; boxes of equal cells; no soot, no scattering
 
 <a id="radiation-reacting_furnace"></a>
 

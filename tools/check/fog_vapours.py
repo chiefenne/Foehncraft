@@ -1,5 +1,5 @@
 """One command that checks the fog of other vapours and the fog in a
-reacting gas (fog track C11, D550) on this machine.
+reacting gas (fog track C11, D551) on this machine.
 
     python3 tools/check/fog_vapours.py
 
