@@ -3445,13 +3445,15 @@
   },
   {
    "id": "multiphase.vof-les",
-   "title": "Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori tool (step 38, LM3, D490, D493, D496)",
+   "title": "Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori and a-posteriori tools (step 38, LM3, LM5, D490, D493, D496)",
    "grade": "partial",
    "why": [
     "gaps written"
    ],
    "gaps": [
-    "one mesh ratio: the coarse runs have half the resolution of the fine one; larger ratios and the comparison of the closures in decaying turbulence are stage LM5",
+    "closures at mesh ratios 2 to 6 are compared in two flows only (mixing at density ratio 3, turbulence at density ratio 1), not at the density ratio of air and water",
+    "a mesh with fewer than about six cells over the shortest wave that starts a Rayleigh-Taylor mixing lets it start late: the layer is 20 to 57 % too thin at t = 2 s at mesh ratios 3 to 6, and no closure repairs that",
+    "no closure gives back the folds and drops below the mesh: in decaying turbulence half of the drops are there at mesh ratio 3 and a quarter at 6, and the interface area is 20 to 30 % too small",
     "the subgrid surface tension by scale similarity correlates only 0.1 to 0.3 with the exact term in the mixing run and needs a coefficient of 2 to 12: off by default",
     "in the dam break the numerical dissipation (0.52 kJ) is larger than the subgrid one (0.30 kJ), and the water gains 6 to 11 % more kinetic energy than gravity gives in the first 0.15 s, with and without a subgrid model",
     "no dynamic procedure (LM4) or wall model with two fluids; the subgrid flux of the volume fraction not with the energy equation; on a GPU only ten steps of the dam break have run (Quadro RTX 4000: CPU = GPU to 1.6e-10 of the range, 5.2 times as fast), not the mixing run or the jet",
