@@ -62,6 +62,7 @@ reference_density = 1.23375
 [turbulence]
 model = "k-omega-sst"
 wall_treatment = "automatic"
+max_viscosity_ratio = 1e8      # the eddies of the atmosphere: 1e6, over the default cap
 
 [initial]
 velocity = ["wind(z)", 0.0, 0.0]
@@ -146,7 +147,7 @@ adaptive = true
 time_step = 0.05
 max_cfl = 15.0
 max_growth = 1.5
-end_time = 150.0
+end_time = 90.0
 
 [solver]
 tolerance = 1e-6

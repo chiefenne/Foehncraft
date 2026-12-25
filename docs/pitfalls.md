@@ -2840,3 +2840,10 @@ Lessons of the printed heat sinks of gallery 511.
   air. A fixed step of 1 s (Courant number 14) diverged in the pressure
   equation; an adaptive one from 0.05 s that grows 1.5 times per step to the
   same Courant number runs.
+- **Raise the cap of the eddy viscosity.** 100 m over the ground a neutral
+  wind has ν_t = κ u* z of about 20 m²/s, a million times the viscosity of
+  air. The default cap `turbulence.max_viscosity_ratio = 1e5` held it at
+  1.4 m²/s in nearly every cell: the plume of Lünen hardly mixed, rose too
+  steeply, and looked plausible. Nothing warned; since then a cap that
+  still acts at the end gives TURB008. Look at ν_t of the undisturbed wind
+  before you compare a plume.

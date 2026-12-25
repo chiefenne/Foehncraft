@@ -64,6 +64,7 @@ reference_density = 1.20470
 [turbulence]
 model = "k-omega-sst"
 wall_treatment = "automatic"
+max_viscosity_ratio = 1e8      # the eddies of the atmosphere: 1e6, over the default cap
 
 [initial]
 velocity = ["wind(z)", 0.0, 0.0]
