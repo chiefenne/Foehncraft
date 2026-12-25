@@ -209,7 +209,8 @@ a rule above gets the next number.
 
 Two runs of the same case with the same build give byte-identical files,
 on any thread count and on CPU and GPU (D31), except the measured files
-`flow.log`, `flow.md`, `flow.json` and `run.jsonl`, which hold timings.
+`flow.log`, `flow.md`, `flow.json`, `run.jsonl`, `timing*.csv` and
+`timing*.json`, which hold timings.
 `result.json` holds nothing measured and is identical too; it lists every
 other output file with its size (`bytes`) and BLAKE3 hash (`blake3`;
 `sha256` in results of format 1.x, before 2026-11-24, and from a build
