@@ -29,6 +29,7 @@
 //! the energy it holds in the acceleration), zero to round-off with ρ∞ = 1
 //! after the first step, which is backward Euler.
 
+use crate::added_mass::LowRank;
 use crate::analysis::PIVOT_TOL;
 use crate::case::{self, Built, Case, LoadGroup};
 use crate::contact::{Contacts, StepCache};
@@ -296,13 +297,53 @@ impl Coupled {
     /// `force` of the flow on the points at its end (N); returns the
     /// displacement of the points. Repeating it starts from the same state.
     pub fn pass(&mut self, t1: f64, force: &[f64]) -> Result<Vec<f64>, Error> {
+        self.pass_in(t1, force, &[], &LowRank::default())
+    }
+
+    /// Whether a pass takes in what the flow answers to the motion
+    /// ([`pass_in`](Self::pass_in)): a dynamic structure with contacts.
+    pub fn takes_around(&self) -> bool {
+        self.dynamic && self.contacts.is_some()
+    }
+
+    /// [`pass`](Self::pass) for the force that the flow gave at the wall's
+    /// displacement `x`, with the change −A (d − x) of that force on the way
+    /// to the new displacement d (`around`: the model of A on the points,
+    /// [`crate::added_mass`]). At d = x it is the plain pass.
+    pub fn pass_in(
+        &mut self,
+        t1: f64,
+        force: &[f64],
+        x: &[f64],
+        around: &LowRank,
+    ) -> Result<Vec<f64>, Error> {
+        let flow = self.interface.collect(force, self.sys.free.len());
+        self.solve(t1, flow, x, around)
+    }
+
+    /// The structure at `t1` with the force `flow` on its freedoms.
+    fn solve(
+        &mut self,
+        t1: f64,
+        flow: Vec<f64>,
+        x: &[f64],
+        around: &LowRank,
+    ) -> Result<Vec<f64>, Error> {
         let n = self.sys.free.len();
         let dt = t1 - self.state.t;
-        let flow = self.interface.collect(force, n);
         let (own0, own1) = (self.own_loads(self.state.t), self.own_loads(t1));
         let add =
             |a: &[f64], b: &[f64]| -> Vec<f64> { a.iter().zip(b).map(|(x, y)| x + y).collect() };
-        let f1 = add(&own1, &flow);
+        let mut f1 = add(&own1, &flow);
+        let on = |c: &[Vec<f64>]| c.iter().map(|b| self.interface.collect(b, n)).collect();
+        let on = LowRank {
+            u: on(&around.u),
+            v: on(&around.v),
+        };
+        for (u, v) in on.u.iter().zip(&around.v) {
+            let c = dot(v, x);
+            f1.iter_mut().zip(u).for_each(|(f, u)| *f += c * u);
+        }
         let mut contact = Vec::new();
         let (state, af) = if self.dynamic {
             self.integrator(dt)?;
@@ -314,13 +355,13 @@ impl Coupled {
             let mut next = match &self.contacts {
                 Some(c) => {
                     self.cache.set_last(&self.contact);
-                    let (s, cs) = ga.step_contact(
+                    let (s, cs) = ga.step_contact_in(
                         &self.built.model,
                         c,
                         &mut self.cache,
                         &self.state,
-                        &f0,
-                        &f1,
+                        (&f0, &f1),
+                        &on,
                     )?;
                     contact = cs.force;
                     s
@@ -499,6 +540,12 @@ impl Coupled {
     /// Which pairs touch: a change of it is a change of the coupling.
     pub fn touching(&self) -> Vec<bool> {
         self.contact.iter().map(|f| *f > 0.0).collect()
+    }
+
+    /// Which pairs touch in the last pass of a step that is not done yet.
+    pub fn touching_in_pass(&self) -> Vec<bool> {
+        let contact = self.trial.as_ref().map_or(&self.contact, |t| &t.contact);
+        contact.iter().map(|f| *f > 0.0).collect()
     }
 
     /// The state for a restart file.

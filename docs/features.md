@@ -633,9 +633,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   or a constant factor, so a liquid that outweighs the structure is stable.
   The forces go to the structure by the transpose of the map that moves the
   walls, so no work is lost. The mesh follows by a Laplace equation that is
-  stiffer near the structure, by a distance blend or by inverse distance
-  weighting. Seat and stop contacts, `structure_<name>.csv` with the energy
-  book, bitwise restart. Checked against the exact motion of an elastic
+  stiffer near the structure and even across a gap, by a distance blend or by inverse distance
+  weighting. Seat and stop contacts, solved together with the added mass that
+  the passes have shown; `structure_<name>.csv` with the energy book, bitwise
+  restart. Checked against the exact motion of an elastic
   bottom under a liquid with 29 times its mass and against FSI1 of Turek and
   Hron; shown on a reed valve in water, which is not validated against a
   measurement ([gallery 529](gallery/moving-solids.md#structure-coupling)).

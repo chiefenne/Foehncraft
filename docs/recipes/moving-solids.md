@@ -891,7 +891,7 @@ developed (`fsi_flag.toml`).
 |---|---|
 | `MOV013`, the coupling diverges | a smaller time step; a smaller `relaxation` for the first pass; `reuse = 0` when the flow changes fast |
 | `MOV014`, steps stop at `max_iterations` | tighter `[solver.pressure] tolerance`: the passes cannot agree better than the flow is solved |
-| `MOV002`, the mesh folds at a tip | a larger `[mesh_motion] stiffness`, a coarser mesh around the tip, or a stop that limits the lift |
+| the mesh folds at a tip (`MOV002`, or `MOV014` says so) | a larger `[mesh_motion] stiffness`, a coarser mesh around the tip, or a stop that limits the lift |
 | the motion is a few per cent slow or late | `outer_iterations = 3`, then a smaller time step |
 
 **Mesh.** `tools/mesh/fsi_su2.py` writes the two meshes of the examples;

@@ -1,5 +1,6 @@
 //! A small linear structural finite element solver (L53, stage MS5 of the
 //! [moving solids plan](https://github.com/chiefenne/Foehncraft/blob/main/docs/assessments/moving-solids-reed-valves-plan.md)).
+pub mod added_mass;
 pub mod analysis;
 pub mod beam;
 pub mod body;

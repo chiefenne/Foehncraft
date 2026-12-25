@@ -4,6 +4,7 @@
 //! work on both sides is the same number), the coupled step against the
 //! structure's own time integration, its energy balance and its restart.
 
+use foehncraft_structure::added_mass::Learnt;
 use foehncraft_structure::case::{self, Case};
 use foehncraft_structure::coupling::{Coupled, March};
 use foehncraft_structure::interface::Interface;
@@ -267,4 +268,76 @@ fn a_restart_goes_on_bit_for_bit() {
         sum += d.named_points()[0][2] / f64::from(n);
     }
     assert!((sum / end - 1.0).abs() < 0.03, "{sum} against {end}");
+}
+
+/// A reed in a liquid with 40 times its mass, thrown back onto its seat by
+/// a load that turns round: with the answer of the liquid learnt from the
+/// passes the contact settles in a few of them, and the end is that of the
+/// coupled equations (the last pass repeats itself).
+#[test]
+fn a_light_reed_lands_on_its_seat_in_a_heavy_liquid() {
+    let text = "[[clamps]]\nat = [0.0, 0.0, 0.0]\nnormal = \"z\"\nline = \"y\"\n\
+        [[contacts]]\nname = \"seat\"\npart = \"reed\"\npoint = [0.0, 0.0, 0.0]\n\
+        normal = [0.0, 0.0, 1.0]\n";
+    let pts: Vec<[f64; 3]> = (0..=36)
+        .map(|i| [0.03 * f64::from(i) / 36.0, 0.0, 0.0])
+        .collect();
+    let march = March {
+        dynamic: true,
+        rho_infinity: 0.5,
+    };
+    let case = with(&BEAM.replace("elements = 12", "elements = 36"), text);
+    let mut c = Coupled::new(&case, &pts, None, march, 0.0).unwrap();
+    assert!(c.takes_around());
+    c.release();
+    let n = pts.len();
+    // 40 times the mass of the reed, spread over its neighbours too
+    let m = 40.0 * 7850.0 * 6e-3 * 0.2e-3 * 0.03 / n as f64;
+    let liquid = |c: &Coupled, x: &[f64], t1: f64| -> Vec<f64> {
+        let (_, a) = c.kinematics(x, t1);
+        let load = if t1 < 4e-3 { 0.1 } else { -0.1 };
+        let mut f = vec![0.0; 3 * n];
+        for i in 0..n {
+            let near = |j: usize| a.get(3 * j + 2).copied().unwrap_or(0.0);
+            let left = if i > 0 { near(i - 1) } else { 0.0 };
+            f[3 * i + 2] = load / n as f64 - m * (0.5 * near(i) + 0.25 * (left + near(i + 1)));
+        }
+        f
+    };
+    let mut learnt = Learnt::new(4);
+    let mut before = c.displacement();
+    let (dt, mut most, mut high, mut landed) = (1e-4, 0, 0.0_f64, 0);
+    for step in 0..120 {
+        let t1 = c.time() + dt;
+        let old = c.displacement();
+        let mut x = c.begin(t1).unwrap();
+        if c.touching().contains(&true) {
+            x = old.iter().zip(&before).map(|(a, b)| 2.0 * a - b).collect();
+        }
+        before = old.clone();
+        for pass in 1.. {
+            let f = liquid(&c, &x, t1);
+            learnt.see(&x, &f);
+            let g = c.pass_in(t1, &f, &x, &learnt.model()).unwrap();
+            let far = |a: &[f64], b: &[f64]| -> f64 {
+                a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f64>()
+            };
+            let done = far(&g, &x) <= 1e-8 * far(&g, &old) + 1e-24;
+            x = g;
+            if done {
+                most = most.max(pass);
+                break;
+            }
+            assert!(pass < 25, "step {step} does not settle");
+        }
+        learnt.finish();
+        c.accept();
+        let tip = c.named_points()[0][2];
+        high = high.max(tip);
+        assert!(tip > -2e-6, "step {step}: the tip at {tip}");
+        let shut = c.touching().iter().filter(|t| **t).count();
+        landed = landed.max(if step > 45 { shut } else { 0 });
+    }
+    println!("at most {most} passes, tip up to {high:e} m, {landed} contacts");
+    assert!(high > 1e-4 && landed > 10, "{high} {landed}");
 }

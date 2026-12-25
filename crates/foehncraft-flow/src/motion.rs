@@ -168,10 +168,12 @@ pub struct MeshMotionSection {
     pub rigid: Option<f64>,
     /// With `structure` and `harmonic`: how much stiffer the mesh is near the
     /// structure. The stiffness of an edge is 1/length times (d + d₀)^−n
-    /// with this exponent n, the distance d of the edge from the structure
-    /// and d₀ the size of the cells at it (default 2; 0: the same stiffness
-    /// everywhere). With 2 the cells at a tip move with it and the large
-    /// cells further away deform.
+    /// with this exponent n, d₀ the size of the cells at the structure and d
+    /// the width of the room at the edge: its distance from the structure
+    /// plus that from the nearest boundary that stays (default 3; 0: the
+    /// same stiffness everywhere). The cells at a tip move with it, the large
+    /// cells further away deform, and the layers of a closing gap share the
+    /// squeeze evenly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stiffness: Option<f64>,
     /// With `body`: the interior faces that are walls while the body rests

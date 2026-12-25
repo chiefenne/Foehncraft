@@ -47,7 +47,7 @@ the time step.
 |---|---|
 | `[mesh_motion] structure` | the `[[structures]]` entry that the mesh follows (one in this version) |
 | `[mesh_motion] morphing` | how the nodes between the structure and the other boundaries follow: `harmonic` (default), `distance` or `idw`, as for a [body](bodies.md#body-in-a-flow-case) |
-| `[mesh_motion] stiffness` | with `harmonic`: the exponent n of the stiffness (d + d₀)⁻ⁿ of the mesh, d the distance from the structure (default 2). The cells at a tip move with it and the large cells far away deform. 0 gives the same stiffness everywhere |
+| `[mesh_motion] stiffness` | with `harmonic`: the exponent n of the stiffness (d + d₀)⁻ⁿ of the mesh, d the width of the room there: the distance from the structure plus that from the nearest boundary that stays (default 3). The cells at a tip move with it, the large cells far away deform, and the layers of a closing gap share the squeeze evenly. 0 gives the same stiffness everywhere |
 | `[mesh_motion] rigid`, `[[mesh_motion.pin]]` | nodes this close to the structure move with it; boxes of nodes that never move |
 | `[[structures]] name`, `case` | its name, and the structural case file relative to the flow case |
 | `[[structures]] boundaries` | the walls of the flow mesh that are its surface. A node shared with another wall (the clamped end) holds still |
@@ -64,6 +64,16 @@ the time step.
 Set `[solver] outer_iterations` to 2 or 3. One flow correction per step
 leaves the pressure on the moving walls a little behind the motion: on the
 elastic bottom the error is then 9 % of the amplitude instead of 0.6 %.
+
+## Contact in a liquid
+
+A pass moves the structure under the force of a flow whose wall is
+somewhere else. A light reed in a liquid then goes many times too far, and
+at a seat it hits nodes that it never reaches. In steps with a contact the
+structure is therefore solved together with what the earlier passes have
+shown of the flow's answer to the motion, mostly the added mass; the end of
+the step is the same. It needs no key and comes with `iqn-ils` and
+`[[contacts]]` in the structural file.
 
 ## Output
 

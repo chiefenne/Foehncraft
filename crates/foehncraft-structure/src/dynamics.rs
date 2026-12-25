@@ -292,12 +292,28 @@ impl<S: Borrow<System>> GenAlpha<S> {
         f_n: &[f64],
         f_next: &[f64],
     ) -> Result<(State, crate::contact::State), Error> {
+        self.step_contact_in(model, c, cache, s, (f_n, f_next), &Default::default())
+    }
+
+    /// [`step_contact`](Self::step_contact) with a stiffness `around` the
+    /// structure that acts at the end of the step, for example what a fluid
+    /// answers to its motion.
+    pub fn step_contact_in(
+        &self,
+        model: &crate::model::Model,
+        c: &crate::contact::Contacts,
+        cache: &mut crate::contact::StepCache,
+        s: &State,
+        (f_n, f_next): (&[f64], &[f64]),
+        around: &crate::added_mass::LowRank,
+    ) -> Result<(State, crate::contact::State), Error> {
         let (dt, af, g, b) = (self.dt, self.af, self.gamma, self.beta);
         let (ut, vt, rhs) = self.predict(s, f_n, f_next);
         let at = crate::contact::StepEnd {
             u0: &ut,
             cu: b * dt * dt,
             af,
+            around,
         };
         let (a, cs) = crate::contact::step(
             model,

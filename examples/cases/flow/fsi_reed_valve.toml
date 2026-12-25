@@ -8,7 +8,7 @@
 # are repeated in every time step until they agree (3 to 5 passes, about 10
 # while the reed strikes the stop). A demonstration: laminar, 2D, not
 # compared with a measurement. The mesh is written by
-# tools/mesh/fsi_su2.py. @TIME@
+# tools/mesh/fsi_su2.py. About 10 minutes on two cores.
 case_format = "0.7"
 
 [mesh]

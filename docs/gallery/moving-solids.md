@@ -977,7 +977,7 @@ Recipe: [453](../recipes/moving-solids.md#piston-first-law). Case files: `exampl
 <a id="structure-coupling"></a>
 ## 529. Water bends a steel reed open and lets it close, and an elastic flag behind a cylinder
 
-@IMGREED@
+<img src="../figures/gallery/structure_coupling_reed.png" alt="Six panels of the water speed around a thin grey reed over a port in a grey plate, from blue (at rest) over green and yellow to red (3.5 m/s). At 6 ms the reed is 0.29 mm open and thin green streams run under it. At 10 ms, 0.74 mm open, a red jet starts under the tip. At 15 ms the tip is at its stop, 1.00 mm, and the red jet leaves the gap to the right and curls into a vortex. At 20 ms the reed is closing, 0.87 mm, the jet still runs. At 23 ms, 0.35 mm, the jet is weak and water flows back into the port. At 28 ms the reed lies on its seat and only the vortices are left." width="800" height="520">
 
 A reed valve is a thin strip of spring steel over a port. The flow lifts it,
 the strip pushes back, and in a liquid the water around it outweighs it many
@@ -997,11 +997,25 @@ pass before, until the two agree.
   (Degroote, Bathe & Vierendeels 2009, *Computers & Structures* 87) learns
   from the passes of this and earlier steps. Three to five passes are normal.
 - **Mesh.** The nodes between the reed and the walls follow a Laplace
-  equation on the mesh edges, stiffer near the reed (Jasak & Tuković 2006).
+  equation on the mesh edges, stiffer near the reed (after Jasak & Tuković
+  2006) and even across a narrow gap.
 
-**The reed valve.** @REEDTEXT@
+**The reed valve.** A steel reed, 30 mm long and 0.2 mm thick, covers a 6 mm port
+in water. A pressure pulse of 4 kPa opens it in 11 ms to its stop, 1 mm above
+the rest position. The jet under the tip reaches about 3.5 m/s and rolls up
+into a vortex. When the pressure turns round, the reed closes and lands on its
+seat at 26 ms. In the first 7 ms the total force on the reed points down: the
+water has to get into the widening gap, and its suction holds the reed back.
+All 400 steps converge, with 3.6 passes on average and at most 10, at the
+strike on the stop. The mass of the domain closes to 8 × 10⁻¹⁵.
 
-@IMGHIST@
+Two things make the landing work. In a pass the light reed alone would hit 40
+to 50 seat nodes that it never reaches in the water, others in every pass; so
+in steps with a contact the reed is solved together with the added mass that
+the earlier passes have shown. And the layers of the mesh in the gap share the
+squeeze evenly, because its stiffness follows the width of the gap.
+
+<img src="../figures/gallery/structure_coupling_histories.png" alt="Three graphs. Left: the displacement of the end of an elastic bottom over 2.5 s; red dots of the coupled run lie on the dark exact curve that swings twice between 0 and 1.9 mm; a thin blue curve without the liquid swings five times faster. Middle: the lift of the reed over 40 ms; the tip rises to the stop at 1 mm in 11 ms, stays until 19 ms, falls and reaches the seat at minus 0.1 mm at 26 ms; the point over the port follows with at most 0.86 mm. Right: the forces on the reed; the flow pushes with up to 285 N per metre while the reed is open, the stop pushes back with up to 70 N, and the seat carries 20 to 100 N after the landing." width="800" height="235">
 
 **Check 1, an exact motion.** The elastic bottom of a liquid layer, 1 m long
 and 10 mm thick, is set swinging by loads put on at t = 0. In potential flow
@@ -1013,7 +1027,7 @@ per pass (`outer_iterations = 1`) the error is 9 %. With one pass per step the
 run blows up, as theory says it must for a liquid that outweighs the
 structure (Causin, Gerbeau & Nobile 2005).
 
-@IMGFLAG@
+<img src="../figures/gallery/structure_coupling_flag.png" alt="Two panels of a channel with a grey cylinder and a grey flag behind it. Top: the speed, red (0.4 m/s) above and below the cylinder, blue at the walls and in the wake along the flag. Bottom: the pressure, red in front of the cylinder, blue at its shoulders and at the end of the flag. A dashed line shows the bend of the flag drawn 20 times, upwards." width="800" height="596">
 
 **Check 2, a published benchmark.** FSI1 of Turek & Hron (2006, LNCSE 53): a
 flag of soft material behind a cylinder in a channel at Re = 20, 6 662 cells.
@@ -1021,16 +1035,17 @@ flag of soft material behind a cylinder in a channel at Re = 20, 6 662 cells.
 | | This run | Reference | Difference |
 |---|---|---|---|
 | drag of cylinder and flag (N/m) | 14.278 | 14.295 | −0.12 % |
-| lift (N/m) | 0.7602 | 0.7638 | −0.47 % |
-| lift of the tip (mm) | 0.8109 | 0.8209 | −1.2 % |
+| lift (N/m) | 0.7604 | 0.7638 | −0.44 % |
+| lift of the tip (mm) | 0.8112 | 0.8209 | −1.2 % |
 | travel of the tip along the channel (mm) | 0.0234 | 0.0227 | +3.2 % |
 
 The last row is larger because a linear structure does not shorten when it
 turns.
 
 **Which mesh motion lasts longest?** The four methods on the mesh of the reed,
-bent as a cantilever, with the lift of the tip at which the first face folds
-and the largest non-orthogonality at 1 mm:
+bent as a cantilever: the lift of the tip at which the first face folds, the
+largest non-orthogonality at 1 mm, and the height left to the flattest cell of
+the gap when the reed lies on its seat (half of the gap is left there):
 
 @BENCH@
 

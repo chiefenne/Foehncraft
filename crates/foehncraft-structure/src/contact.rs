@@ -34,6 +34,7 @@
 //! direction of the node that the plane does not touch (the axial one of
 //! a beam) does not spoil the conditioning.
 
+use crate::added_mass::LowRank;
 use crate::analysis::{PIVOT_TOL, dof_name};
 use crate::ldlt::Ldlt;
 use crate::model::{DOFS, Model, System};
@@ -305,6 +306,7 @@ pub struct StepCache {
     factor: Option<Ldlt>,
     /// The penalty stiffness in the factor.
     k: f64,
+    around: Around,
     last: Vec<f64>,
     /// Factorisations so far.
     pub factorisations: usize,
@@ -335,6 +337,65 @@ pub struct StepEnd<'a> {
     pub cu: f64,
     /// α_f.
     pub af: f64,
+    /// A stiffness at the end of the step that is no part of the model (the
+    /// fluid around it, [`crate::added_mass`]).
+    pub around: &'a LowRank,
+}
+
+/// K⁻¹ for K + c U Vᵀ from the factor of K (Woodbury): K⁻¹ U, and the
+/// matrix 1/c + Vᵀ K⁻¹ U of the small system.
+#[derive(Debug, Clone, Default)]
+struct Around {
+    w: Vec<Vec<f64>>,
+    small: Vec<f64>,
+}
+
+impl Around {
+    fn new(k: &Ldlt, a: &LowRank, c: f64) -> Self {
+        let n = a.u.len();
+        let w: Vec<Vec<f64>> = a.u.iter().map(|u| k.solve(u)).collect();
+        let small = (0..n * n)
+            .map(|e| {
+                let (i, j) = (e / n, e % n);
+                dot(&a.v[i], &w[j]) + if i == j { 1.0 / c } else { 0.0 }
+            })
+            .collect();
+        Self { w, small }
+    }
+
+    /// x = K⁻¹ r becomes the solution with U Vᵀ.
+    fn correct(&self, a: &LowRank, x: &mut [f64]) {
+        let y = a.v.iter().map(|v| dot(v, x)).collect();
+        for (w, y) in self.w.iter().zip(&eliminate(self.small.clone(), y)) {
+            x.iter_mut().zip(w).for_each(|(x, w)| *x -= y * w);
+        }
+    }
+}
+
+/// The solution of a small dense system, by elimination with row pivots.
+fn eliminate(mut a: Vec<f64>, mut b: Vec<f64>) -> Vec<f64> {
+    let n = b.len();
+    for k in 0..n {
+        let p = (k..n)
+            .max_by(|&i, &j| a[i * n + k].abs().total_cmp(&a[j * n + k].abs()))
+            .unwrap_or(k);
+        if p != k {
+            (0..n).for_each(|j| a.swap(k * n + j, p * n + j));
+            b.swap(k, p);
+        }
+        for i in k + 1..n {
+            let m = a[i * n + k] / a[k * n + k];
+            (k..n).for_each(|j| a[i * n + j] -= m * a[k * n + j]);
+            b[i] -= m * b[k];
+        }
+    }
+    for k in (0..n).rev() {
+        for j in k + 1..n {
+            b[k] -= a[k * n + j] * b[j];
+        }
+        b[k] /= a[k * n + k];
+    }
+    b
 }
 
 /// Solves of [`step`] that take the whole way to the solution for the present
@@ -407,6 +468,10 @@ pub fn step(
     let (u0, cu, af) = (at.u0, at.cu, at.af);
     let nf = sys.free.len();
     let np = c.pairs.len();
+    // (the surroundings change from call to call)
+    if !at.around.is_empty() || !cache.around.w.is_empty() {
+        cache.factor = None;
+    }
     if cache.active.len() != np {
         cache.active = vec![false; np];
         cache.factor = None;
@@ -426,7 +491,9 @@ pub fn step(
                 1.0,
                 &c.penalty_matrix(nf, active, |_| (1.0 - af) * cu * k / ck),
             );
-            cache.factor = Some(factor(model, sys, &a)?);
+            let f = factor(model, sys, &a)?;
+            cache.around = Around::new(&f, at.around, (1.0 - af) * cu / ck);
+            cache.factor = Some(f);
             cache.active = active.to_vec();
             cache.k = k;
             cache.factorisations += 1;
@@ -441,8 +508,14 @@ pub fn step(
                 c.add_force(p, f0, &mut r);
             }
         }
-        let a = cache.factor.as_ref().map(|f| f.solve(&r));
-        Ok(a.unwrap_or_default().into_iter().map(|x| x / ck).collect())
+        at.around.add(af - 1.0, u0, &mut r);
+        let mut a = cache
+            .factor
+            .as_ref()
+            .map(|f| f.solve(&r))
+            .unwrap_or_default();
+        cache.around.correct(at.around, &mut a);
+        Ok(a.into_iter().map(|x| x / ck).collect())
     };
     let closed = |gaps: &[f64]| -> Vec<bool> { gaps.iter().map(|&g| g < 0.0).collect() };
     let done = |a: Vec<f64>, gaps: Vec<f64>, cache: &mut StepCache| {
@@ -490,7 +563,7 @@ pub fn step(
             }
             let d: Vec<f64> = a.iter().zip(&a0).map(|(x, y)| x - y).collect();
             let t = best_step(
-                ck * dot(&d, &base.apply(&d)),
+                ck * dot(&d, &base.apply(&d)) + (1.0 - af) * cu * at.around.energy(&d),
                 (1.0 - af) * k / cu,
                 &active,
                 (&g0, &gaps),

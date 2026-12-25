@@ -1351,6 +1351,7 @@ fn couple_step(
                 }
             }
         };
+        d.structure_mut().ok_or_else(none)?.folded = tries > 0;
         good.clone_from(&x);
         nfl.attach_grid(grid)?;
         af.update(case, &d.mesh, &d.geo, &mut nfl, t1)?;
@@ -3330,12 +3331,17 @@ fn run_one<F: FnMut(&str)>(
                 if !s.last.converged && s.unconverged() == 1 {
                     let m = format!(
                         "structure {}: the coupling of the step to t = {:.6e} s did not reach its \
-                         tolerance in {} passes (residual {:.2e} of the displacement of the step); \
+                         tolerance in {} passes (residual {:.2e} of the displacement of the step){}; \
                          later steps are only counted",
                         s.name,
                         t0 + h,
                         s.last.passes,
-                        s.last.residual
+                        s.last.residual,
+                        if s.folded {
+                            ", because the mesh folds on the way there"
+                        } else {
+                            ""
+                        }
                     );
                     lg.warn(&format!("{}: {m}", crate::diag::FSI_UNCONVERGED));
                     warnings.push(crate::diag::Diagnostic::new(

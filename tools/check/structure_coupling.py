@@ -81,8 +81,8 @@ def tests(least):
 
 
 def bench(done, out):
-    lines = re.findall(r"BENCH (\S+) ratio (\S+) nonorth (\S+) folded \d+ folds-at (\S+)", out)
-    note = "folds at a tip lift of: " + ", ".join(f"{n} {'above 2mm' if a == 'none' else a}" for n, _, _, a in lines)
+    lines = re.findall(r"BENCH (\S+) ratio (\S+) nonorth (\S+) folded \d+ folds-at (\S+) closed (\S+)", out)
+    note = "folds at a tip lift of: " + ", ".join(f"{n} {'above 2mm' if a == 'none' else a}" for n, _, _, a, _ in lines)
     return done.returncode == 0 and len(lines) == 4, note
 
 
@@ -156,7 +156,7 @@ def main():
         print("\nFAILED: 1 of 1 steps (the build); nothing else ran")
         return 1
     test = ["cargo", "test"] + cargo
-    step("test: map and structure", test + ["-p", "foehncraft-structure", "--test", "structure", "coupling::"], tests(4))
+    step("test: map and structure", test + ["-p", "foehncraft-structure", "--test", "structure", "coupling::"], tests(5))
     step("test: mesh motion of a reed", test + ["-p", "foehncraft-flow", "--lib", "fsi::", "--", "--nocapture"], bench)
     step("test: flow and structure", test + ["-p", "foehncraft-flow", "--test", "flow", "structure_coupling::"], tests(4))
     foehn = str(TARGET / profile / ("foehn.exe" if os.name == "nt" else "foehn"))

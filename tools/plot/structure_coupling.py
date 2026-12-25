@@ -104,14 +104,14 @@ def reed_picture(out, run):
     steps, times, lift = column(rows, "step"), column(rows, "time"), column(rows, "uy_tip")
     files = moved_fields(run)
     data = {n: read(p) for n, p in files.items()}
-    window = ((0.013, 0.040), (-0.004, 0.0075))
+    window = ((0.014, 0.040), (-0.0028, 0.0062))
     top = 0.0
     for n, p in files.items():
         quads, _, d = data[n]
         top = max(top, float(np.percentile(field(d, "speed", p), 99.8)))
     norm = matplotlib.colors.Normalize(0.0, top)
     n_rows = (len(files) + 1) // 2
-    fig, axes = plt.subplots(n_rows, 2, figsize=(10.4, 2.35 * n_rows + 0.6), sharex=True, sharey=True,
+    fig, axes = plt.subplots(n_rows, 2, figsize=(11.0, 2.15 * n_rows + 0.7), sharex=True, sharey=True,
                              constrained_layout=True, squeeze=False)
     for ax in axes.flat[len(files):]:
         ax.set_axis_off()
@@ -189,7 +189,7 @@ def histories(out, beam, reed):
     ax.set_xlabel("time (ms)")
     ax.set_ylabel("lift (mm)")
     ax.set_title("Lift of the reed", fontsize=9, loc="left")
-    ax.legend(fontsize=8, loc="lower center")
+    ax.legend(fontsize=8, loc="center right")
     ax = axes[2]
     ax.plot(t, column(rows, "force_y"), color=BLUE, lw=1.4, label="flow")
     ax.plot(t, -column(rows, "contact_stop"), color=RED, lw=1.1, label="stop")

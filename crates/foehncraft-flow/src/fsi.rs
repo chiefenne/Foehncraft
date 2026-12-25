@@ -48,15 +48,30 @@
 //! their plane, and the nodes between follow by one of the methods of the
 //! relief valve ([`crate::valve::Morphing`]), here for each component of
 //! the displacement: the discrete Laplace equation on the mesh edges with
-//! the stiffness 1/length · (d + d₀)^−`stiffness` (`harmonic`; d is the
-//! distance from the structure, so the cells at it move nearly rigidly and
-//! the far, large ones deform: Jasak & Tuković 2006, *Trans. FAMENA* 30(2)),
-//! the displacement of the nearest
-//! wall node blended with the distances (`distance`), or inverse distance
+//! the stiffness 1/length · (d + d₀)^−`stiffness` (`harmonic`), the
+//! displacement of the nearest wall node blended with the distances (`distance`), or inverse distance
 //! weighting (`idw`). Nodes closer than `rigid` to the structure move as
 //! the nearest node of its wall. A node that the structure shares with
 //! another wall or an opening (the clamped end) holds still and passes no
 //! force.
+//!
+//! The usual d is the distance from the moving wall (Jasak & Tuković 2006,
+//! *Trans. FAMENA* 30(2)): the cells at it move nearly rigidly, the far,
+//! large ones deform. In the gap under a closing reed that leaves the whole
+//! squeeze to the layer at the seat, which folds when a third of the gap is
+//! gone. Here d is the width of the room: the distance from the structure
+//! plus that from the nearest boundary that stays. It is the same all over
+//! a gap, whose layers then share the squeeze evenly, and grows away from
+//! the structure as the usual one.
+//!
+//! # Contact
+//!
+//! Where the structure touches a plane, or does so in a pass, the pass
+//! solves the structure and its contact with what the passes have shown of
+//! the flow's answer to the motion ([`foehncraft_structure::added_mass`]);
+//! the light structure alone would hit nodes that it never reaches in the
+//! liquid, others in every pass. The next displacement is then the end of
+//! that pass. The fixed point is the same.
 //!
 //! # Limits
 //!
@@ -71,6 +86,7 @@ use crate::diag::{self, Diagnostic};
 use crate::valve::Morphing;
 use anyhow::Result;
 use foehncraft_mesh::{Geometry, Mesh};
+use foehncraft_structure::added_mass::{Learnt, LowRank};
 use foehncraft_structure::coupling::{Coupled, Energy, March, Saved};
 use foehncraft_structure::iqn::{Accelerator, Method};
 use foehncraft_structure::ldlt::{Ldlt, rcm};
@@ -390,7 +406,7 @@ struct Factor {
 }
 
 /// `[mesh_motion] stiffness` where the case gives none.
-const STIFFNESS: f64 = 2.0;
+const STIFFNESS: f64 = 3.0;
 
 /// The largest profile of a factor (entries): above it the equation is
 /// solved by iteration.
@@ -517,10 +533,19 @@ impl Follower {
             let mut at_wall: Vec<f64> = wet.iter().map(|&n| shortest[n]).collect();
             at_wall.sort_by(f64::total_cmp);
             let near_size = at_wall.get(at_wall.len() / 2).copied().unwrap_or(1.0);
+            // the width of the room around a node: its distance from the
+            // structure and that from the nodes that stay. In a gap it is
+            // the same everywhere, so the layers of the gap share a squeeze
+            // evenly; the distance from the structure alone would leave it
+            // to the layer at the seat.
+            let room = |i: usize| {
+                let (d, fixed) = (near_wet[i].1, near_fixed[i]);
+                if fixed.is_finite() { d + fixed } else { d }
+            };
             for &(a, b) in &e {
                 let mut k = 1.0 / length(a, b);
                 if stiffness != 0.0 {
-                    let d = 0.5 * (near_wet[a].1 + near_wet[b].1);
+                    let d = 0.5 * (room(a) + room(b));
                     k *= (1.0 + d / near_size).powf(-stiffness);
                 }
                 near[at[a]] = (b as u32, k);
@@ -868,6 +893,11 @@ struct Restart {
     d: Vec<f64>,
     force: [f64; 3],
     columns: foehncraft_structure::iqn::Kept,
+    /// `d` one step earlier.
+    #[serde(default)]
+    before: Vec<f64>,
+    #[serde(default)]
+    learnt: foehncraft_structure::iqn::Kept,
     counts: Counts,
 }
 
@@ -881,6 +911,17 @@ pub struct Fsi {
     pub follower: Follower,
     coupling: CouplingSection,
     accelerator: Accelerator,
+    /// What the passes show about the flow's answer to the motion, for a
+    /// structure with contacts.
+    learnt: Option<Learnt>,
+    /// The structure touches a plane at the start or in a pass of this step.
+    touched: bool,
+    /// The mesh could not follow the displacement of the last pass all the
+    /// way.
+    pub folded: bool,
+    /// The best pass of this step of a structure that touches: x, the force
+    /// there and the residual.
+    best: Option<(Vec<f64>, Vec<f64>, f64)>,
     /// Wet faces with the indices of their nodes in the wet nodes.
     faces: Vec<(usize, Vec<u32>)>,
     /// Per boundary face (from the first one): its place in `faces`.
@@ -1029,6 +1070,7 @@ impl Fsi {
             CouplingMethod::Aitken => Method::Aitken,
             CouplingMethod::Constant => Method::Constant,
         };
+        let coupled_takes = coupled.takes_around() && method == Method::IqnIls;
         let n = 3 * wet.len();
         let np = mesh.points.len();
         let counts = Counts {
@@ -1041,6 +1083,10 @@ impl Fsi {
             follower,
             coupling: c,
             accelerator: Accelerator::new(method, c.relaxation, c.reuse, c.filter),
+            learnt: coupled_takes.then(|| Learnt::new(c.reuse.max(1))),
+            touched: false,
+            folded: false,
+            best: None,
             faces,
             place,
             wet,
@@ -1149,7 +1195,9 @@ impl Fsi {
             .zip(base)
             .map(|(p, b)| [p[0] - b[0], p[1] - b[1], p[2] - b[2]])
             .collect();
-        self.d_old = self.d.clone();
+        let before = std::mem::replace(&mut self.d_old, self.d.clone());
+        self.touched = self.coupled.touching().contains(&true);
+        self.best = None;
         let t0 = self.coupled.time();
         // (the release may lie anywhere in the step before)
         if !self.coupled.moving() && t0 >= self.release - 1e-9 * (t1 - t0) {
@@ -1158,9 +1206,18 @@ impl Fsi {
         if !self.coupled.moving() {
             return Ok(self.d.clone());
         }
-        self.coupled
-            .begin(t1)
-            .map_err(|e| structure_error(&self.name, e))
+        let mut x = self.coupled.begin(t1);
+        if self.touched && self.learnt.is_some() {
+            // near a contact the acceleration of the last step says little
+            // about this one: go on as in the last step
+            x = Ok(self
+                .d
+                .iter()
+                .zip(&before)
+                .map(|(a, b)| 2.0 * a - b)
+                .collect());
+        }
+        x.map_err(|e| structure_error(&self.name, e))
     }
 
     /// Puts the wall at the displacement `x` for the end of the step to
@@ -1205,10 +1262,27 @@ impl Fsi {
             };
             return Ok(None);
         }
-        let g = self
+        let mut g = self
             .coupled
             .pass(t1, &f)
             .map_err(|e| structure_error(&self.name, e))?;
+        // Where the structure touches a plane, its contact is solved with
+        // what the flow is known to answer to the motion: a light structure
+        // alone would hit nodes that it never reaches in the liquid.
+        let mut around = LowRank::default();
+        if let Some(l) = &mut self.learnt {
+            l.see(&self.d, &f);
+            self.touched |= self.coupled.touching_in_pass().contains(&true);
+            if self.touched {
+                around = l.model();
+            }
+        }
+        if !around.is_empty() {
+            g = self
+                .coupled
+                .pass_in(t1, &f, &self.d, &around)
+                .map_err(|e| structure_error(&self.name, e))?;
+        }
         let rms = |a: &[f64], b: &[f64]| -> f64 {
             let s: f64 = a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum();
             (s / self.wet.len() as f64).sqrt()
@@ -1243,13 +1317,32 @@ impl Fsi {
             let touched = self.coupled.touching();
             self.coupled.accept();
             self.accelerator.finish();
-            if self.coupled.touching() != touched {
+            if let Some(l) = &mut self.learnt {
+                l.finish();
+            }
+            if self.touched || self.coupled.touching() != touched {
                 // another set of contacts: another structure
                 self.accelerator.forget();
             }
             return Ok(None);
         }
-        Ok(Some(self.accelerator.next(&self.d, &g)))
+        if around.is_empty() {
+            return Ok(Some(self.accelerator.next(&self.d, &g)));
+        }
+        // the pass knows the flow's answer: its end is the next place to
+        // try; after a worse pass, the best one again with what the worse
+        // one taught
+        match &self.best {
+            Some((x, f, least)) if r >= *least => {
+                let (x, f) = (x.clone(), f.clone());
+                g = self
+                    .coupled
+                    .pass_in(t1, &f, &x, &around)
+                    .map_err(|e| structure_error(&self.name, e))?;
+            }
+            _ => self.best = Some((self.d.clone(), f, r)),
+        }
+        Ok(Some(g))
     }
 
     /// Books the step that ended.
@@ -1348,8 +1441,14 @@ impl Fsi {
             name: self.name.clone(),
             saved: self.coupled.save(),
             d: self.d.clone(),
+            before: self.d_old.clone(),
             force: self.force,
             columns: self.accelerator.kept().clone(),
+            learnt: self
+                .learnt
+                .as_ref()
+                .map(|l| l.kept().clone())
+                .unwrap_or_default(),
             counts: self.counts.clone(),
         })
         .unwrap_or_default()
@@ -1372,9 +1471,17 @@ impl Fsi {
         self.coupled
             .restore(r.saved)
             .map_err(|e| structure_error(&self.name, e))?;
+        self.d_old = if r.before.len() == r.d.len() {
+            r.before
+        } else {
+            r.d.clone()
+        };
         self.d = r.d;
         self.force = r.force;
         self.accelerator.restore(r.columns);
+        if let Some(l) = &mut self.learnt {
+            l.restore(r.learnt);
+        }
         self.counts = r.counts;
         self.field_old = vec![[0.0; 3]; self.field.len()];
         Ok(())
@@ -1388,10 +1495,13 @@ mod tests {
     /// The benchmark of the mesh motion around a bending structure (graphics
     /// rule of the project): the reed of `fsi_reed_valve.toml`, 0.2 mm over
     /// its seat plate, bent as a cantilever under a tip load. Prints one
-    /// `BENCH` line per method with the quality at 1 mm lift of the tip and
-    /// the lift (in steps of 0.1 mm, up to 2 mm) at which a face folds. With
-    /// one stiffness everywhere the cells at the tip fold below 1 mm; the
-    /// default keeps them well past the 1 mm that the stop of the case allows.
+    /// `BENCH` line per method with the quality at 1 mm lift of the tip, the
+    /// lift (in steps of 0.1 mm, up to 2 mm) at which a face folds, and the
+    /// part of its height that is left to the flattest cell when the reed
+    /// lies 0.1 mm lower, on its seat. With one stiffness everywhere the
+    /// cells at the tip fold below 1 mm; the default keeps them past the
+    /// 1 mm that the stop of the case allows, and in the closed gap it leaves
+    /// every layer about its share, a half.
     #[test]
     fn mesh_motion_benchmark_of_a_bending_reed() {
         let dir =
@@ -1423,8 +1533,17 @@ mod tests {
                 })
                 .collect()
         };
+        // shut: the clamp holds, the rest lies flat on the seat
+        let shut: Vec<f64> = wet
+            .iter()
+            .flat_map(|&n| {
+                let s = (mesh.points[n][0] / l / 0.6).min(1.0);
+                [0.0, -0.1e-3 * s * s * (3.0 - 2.0 * s), 0.0]
+            })
+            .collect();
         let none = vec![[0.0; 3]; on.len()];
         let mut folds = std::collections::BTreeMap::new();
+        let mut left = 0.0;
         for (name, method, stiffness) in [
             ("harmonic-even", Morphing::Harmonic, 0.0),
             ("harmonic", Morphing::Harmonic, STIFFNESS),
@@ -1441,8 +1560,14 @@ mod tests {
                 let v: Vec<[f64; 3]> = u.iter().map(|u| u.map(|c| s * c)).collect();
                 crate::valve::displaced_quality(&mesh, &v).folded_faces > 0
             });
+            let u = f.follow(&shut, &none).unwrap();
+            let closed = crate::valve::displaced_quality(&mesh, &u).volume_ratio;
+            if name == "harmonic" {
+                left = closed;
+            }
             println!(
-                "BENCH {name} ratio {:.4} nonorth {:.2} folded {} folds-at {} seconds {seconds:.4}",
+                "BENCH {name} ratio {:.4} nonorth {:.2} folded {} folds-at {} closed {closed:.3} \
+                 seconds {seconds:.4}",
                 q.volume_ratio,
                 q.non_orthogonality,
                 q.folded_faces,
@@ -1452,5 +1577,6 @@ mod tests {
         }
         assert!(folds["harmonic"] > 1.5, "{folds:?}");
         assert!(folds["harmonic-even"] < 1.0, "{folds:?}");
+        assert!(left > 0.35, "{left}");
     }
 }
