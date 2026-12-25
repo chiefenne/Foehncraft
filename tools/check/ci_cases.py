@@ -243,6 +243,8 @@ FLOW = {
         "ice_store", "freezing_pipe", "ice_front_convection",
         # viscosity laws of melts (step 41, P1)
         "power_law_slit", "power_law_slit_heating", "melt_slit_die",
+        # mould filling (step 41, P2): the pin on a quarter of its steps (ARGS)
+        "mould_filling_slit", "mould_filling_cold_slit", "mould_filling_pin",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -412,6 +414,7 @@ ARGS = {
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
     # the 3D honeycomb store (PM3, 15 minutes on 31,904 cells): 14 x 14 x 45 cells, 50 minutes of charging, about 15 s
     F + "porous_storage_stack_3d.toml": ["--set", "mesh.generate.cells=[14,14,45]", "--set", "time.end_time=3000"],
+    F + "mould_filling_pin.toml": ["--set", "time.steps=70"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
     F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],
     # film boiling (MP2): 1 s of boiling in the gallery, its first 0.04 s here

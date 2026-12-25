@@ -1271,6 +1271,28 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.mould_filling"
+area = "Flow"
+title = "Mould filling: a melt with a viscosity law fills a cavity under air (step 41, stage P2)"
+switch = "[[vof.phase]] rheology, [vof.venting]"
+decisions = ["D551"]
+model = true
+evidence = [
+  { kind = "exact", case = "mould_filling_slit", test = "crates/foehncraft-flow/tests/rheology.rs::a_melt_fills_a_slit_at_its_exact_pressure", what = "a power-law melt fills a slit under air: the pressure gradient behind the front against the exact one, -2.9 %, -1.4 % and -0.8 % on 8, 12 and 16 cells across; the front within its cell of the place the mean speed gives; the volume of the melt that of the inflow to 1e-6", doc = "docs/gallery/plastics.md#mould-filling" },
+  { kind = "consistency", case = "mould_filling_cold_slit", what = "a Cross-WLF melt at 230 C in a slit with walls at 50 C: the melt at the walls at the cap of its viscosity and at rest, the middle at the melt temperature, 49 bar at the gate against 32 bar between hot walls", doc = "docs/gallery/plastics.md#mould-filling" },
+  { kind = "consistency", case = "mould_filling_pin", what = "a thin 3D cavity with a core pin: filled without holes behind the front, the melt arrives later on the line behind the pin than beside it (the weld notch of the fill time)", doc = "docs/gallery/plastics.md#mould-filling" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/rheology.rs::a_phase_law_refuses_what_it_does_not_have", what = "a viscosity beside the law and a law in both phases end in RHE001 and RHE002" },
+]
+gaps = [
+  "no measured case yet: the published filling experiments found rest on material data of commercial libraries",
+  "the stress of a filling has no transposed part (every form tried diverged at the front)",
+  "the heat balance of the report does not close in a filling (about half of the heat flows in the cold slit; cause not found): the temperatures are not checked against an exact solution",
+  "the front stays nearly flat across a slit: the angle at which a front meets the wall is not modelled",
+  "no weld-line field, no account of trapped air, no short shots yet; the mass balance warns because the vented air is not in it",
+  "one rank; evaluated on the host in every outer iteration; not run on a GPU yet",
+]
+
+[[feature]]
 id = "energy.volume_sources"
 area = "Energy"
 title = "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)"

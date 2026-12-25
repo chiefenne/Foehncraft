@@ -2584,6 +2584,55 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   the cap and a fraction of it; with an index of 0.3 the residuals stalled
   at 10⁻⁶. `relaxation = 0.5` of the viscosity ends it.
 
+## Mould filling: a thick melt beside air
+
+- **The corrector of a cell the melt has just entered used the density of
+  the air.** The row sum of a momentum row is its time term less the mass
+  the cell gains, ρⁿ⁺¹V/Δt + Σ ṁ = ρⁿ V/Δt, so the SIMPLEC mobility
+  V/(a_P + Σ a_N) of a cell at the front is Δt over the density of the air
+  that was there, while the reconstruction of the pressure force of two
+  fluids scales with the new density. The velocity of such a cell was
+  corrected 134 times too strongly (15 to 500 m/s in the first step of a
+  filling at 0.2 m/s); the run then lived or died by the time step. The
+  mobility is bounded by Δt/(a₀ ρⁿ⁺¹) for a phase with a law
+  (`Vof::bound_mobility`). Runs of water and air use Issa's corrector and
+  do not show it.
+- **One pressure correction per outer iteration at a melt front.** The
+  second corrector of PISO hands the velocity correction of the neighbours
+  on; across a front where the mobility jumps by the ratio of the
+  viscosities it left wiggles of 1 m/s in the cells of the front.
+- **A momentum solve that stops at its limit is a wrong answer, not a
+  slow one.** The rows of a melt of 1000 Pa s beside air are a diffusion
+  with coefficients 10⁷ apart; the solver reached its 50 iterations, and
+  some steps later the air 10 mm ahead of the front ran away (490 m/s).
+  With 300 iterations the same run passed; the limit is at least 500 for a
+  phase with a law. Look at the iteration counts of the log before
+  anything else.
+- **One pass per time step leaves the pressure at the front behind.** The
+  correction of a time step knows the inertia ρ/Δt only; a thick melt
+  answers a pressure with its viscosity, and the pressure of short waves
+  (across the gap, at the front) builds up over many passes. The gradient
+  of the developed melt behind the front was right with one pass, the gate
+  pressure moved by 6 % with the time step; with three outer iterations by
+  1.4 %. Tried and dropped: adding −η ∇·ũ to the pressure (the rotational
+  form of projection methods) diverged at once with the mixture viscosity
+  of the front cells.
+- **Air stays at a wall that does not vent.** A front that rolls onto a
+  wall with no slip leaves the cells at the wall half full; the melt then
+  slides on a film of air and the pressure of a slit came out 22 % low. A
+  sink of a fixed rate only draws air from ahead of the front; the sink of
+  `[vof.venting]` acts where the pressure of the cell lies above that
+  behind the vents, which is where the melt presses.
+- **The transposed stress did not survive the front.** As a flux, with an
+  implicit share, with weights per face that end it at the front, and as a
+  force per cell from the gradient of the viscosity inside the melt: each
+  diverged where the viscosity jumps by seven orders at the density of
+  air. A filling runs without it.
+- **A plan view in two dimensions is not a thin part.** Its only walls are
+  the edges of the cavity, the front is that of a deep channel (the middle
+  half a width ahead of the walls) and a long layer of air lies along the
+  edges. Mesh the thickness.
+
 ## Cavitation runs: the sheet onset and the cavity pressure
 
 - **The first steps of a sheet are the hardest of a cavitation run.**

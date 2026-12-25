@@ -1009,6 +1009,24 @@
    "range": {}
   },
   {
+   "id": "flow.mould_filling",
+   "title": "Mould filling: a melt with a viscosity law fills a cavity under air (step 41, stage P2)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured case yet: the published filling experiments found rest on material data of commercial libraries",
+    "the stress of a filling has no transposed part (every form tried diverged at the front)",
+    "the heat balance of the report does not close in a filling (about half of the heat flows in the cold slit; cause not found): the temperatures are not checked against an exact solution",
+    "the front stays nearly flat across a slit: the angle at which a front meets the wall is not modelled",
+    "no weld-line field, no account of trapped air, no short shots yet; the mass balance warns because the vented air is not in it",
+    "one rank; evaluated on the host in every outer iteration; not run on a GPU yet"
+   ],
+   "range": {}
+  },
+  {
    "id": "energy.volume_sources",
    "title": "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)",
    "grade": "partial",

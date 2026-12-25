@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, L24, D540 to D550)
+# Step 41: melting and solidification (L35, L24, D540 to D551)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -48,7 +48,7 @@ after the other; the special processes need their own go.
 | Stage | Content | State |
 |---|---|---|
 | P1 | viscosity by shear rate, temperature and pressure, with shear heating | implemented (#519) |
-| P2 | mould filling: frozen skin, weld lines, air traps, short shots | planned |
+| P2 | mould filling: frozen skin, weld lines, air traps, short shots | part one implemented (#544): the filling with a law, venting walls, the fill time, the frozen layer; weld-line field, air traps and short shots follow |
 | P3 | compressible melt, packing, gate freeze, shrinkage, sink marks | planned |
 | P4 | crystallisation by cooling rate | planned |
 | P5 | the whole cycle with mould, coolant and ejection | planned |
@@ -118,6 +118,13 @@ the user's: the material database has no polymer grades yet.
 - **D550** The viscosity of a melt is a law of the material
   (`[materials.<name>.rheology]`): a generalised Newtonian fluid with the
   usual laws and shifts, evaluated per cell in every outer iteration (P1).
+- **D551** A filling is a volume-of-fluid run with the law in one phase
+  (`[[vof.phase]] rheology`). The walls let the gas out where the melt
+  presses on it (`[vof.venting]`), as the parting plane and the vents of a
+  mould do: a sink of the gas in the cells at the walls, by the pressure
+  above that behind the vents. The frozen layer is the cap of the law
+  below the temperature at which it lets the melt flow; no second model.
+  The stress of a filling has no transposed part (P2).
 
 ## Limits of C1, C2 and C4
 

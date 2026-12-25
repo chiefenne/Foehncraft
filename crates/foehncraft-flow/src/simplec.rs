@@ -3603,10 +3603,11 @@ impl Flow {
         })?;
         // a thick melt under a gas (step 41, P2): the mobility of the
         // corrector with the density of the new time
-        if let (Some(v), Some((a0, dt))) = (self.vof.as_deref(), step) {
-            if v.thick() && self.settings.simplec_corrector() {
-                v.bound_mobility(self.dev.as_mut(), w.dc, a0, dt)?;
-            }
+        if let (Some(v), Some((a0, dt))) = (self.vof.as_deref(), step)
+            && v.thick()
+            && self.settings.simplec_corrector()
+        {
+            v.bound_mobility(self.dev.as_mut(), w.dc, a0, dt)?;
         }
         if let Some(src) = self.source {
             for (r, q) in w.rhs.all().into_iter().zip(src.all()) {

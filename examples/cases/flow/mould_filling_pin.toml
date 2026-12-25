@@ -1,0 +1,105 @@
+# A melt fills a thin cavity around a core pin: two fronts meet (step 41,
+# stage P2, D551).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_filling_pin.toml
+#
+# A plate 60 mm long, 30 mm wide and 2 mm thick with a hole: the melt comes
+# in over the whole left edge at 0.2 m/s, parts at the core pin that forms
+# the hole, and the two fronts meet behind it. Where they meet the part has
+# its weld line; the field `fill_time` (the time at which the melt reached a
+# cell) shows it as the notch in the lines of equal time behind the pin,
+# which closes again some pin diameters further on.
+#
+# The mesh holds the upper half of the thickness (4 cells, the middle plane
+# is a plane of symmetry), so the friction at the cavity wall is in the flow
+# as it is in a moulded part. Every wall lets the air out (`[vof.venting]`).
+# The melt has the Cross law at 230 °C, with the round numbers of
+# melt_slit_die.toml; the walls have the temperature of the melt here
+# (mould_filling_cold_slit.toml has cold walls).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+upper = [0.060, 0.030, 0.001]
+cells = [120, 60, 4]
+
+[fluid]                        # the air that the cavity holds
+density = 1.2
+viscosity = 1.8e-5
+temperature = 503.15           # of the melt's law
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 1000.0
+
+[vof.phase.rheology]
+model = "cross_wlf"
+d1 = 1.0e11                    # Pa s
+d2 = 373.15                    # K
+d3 = 0.0                       # K/Pa
+a1 = 25.0
+a2 = 51.6                      # K
+critical_stress = 3.0e4        # Pa
+index = 0.3
+source = "round numbers in the range of an amorphous thermoplastic, not a grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+
+[[vof.region]]                 # melt in the first 2 mm
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.002, 1.0, 1.0]
+
+[vof.venting]
+
+[vof.inflow]
+xmin = 1.0
+
+[immersed]
+method = "cut"
+
+[[immersed.body]]
+name = "pin"
+shape = "cylinder"
+centre = [0.022, 0.013, 0.0]
+radius = 0.005
+
+[boundary.pin]
+type = "wall"
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.2, 0.0, 0.0]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]                # the middle plane of the plate
+type = "symmetry"
+[boundary.zmax]                # the cavity wall
+type = "wall"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 50
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-3
+steps = 280                    # 0.28 s: the front at 58 mm
+
+[output]
+fields_every = 70
+
+[verification]
+require_convergence = false

@@ -2593,10 +2593,10 @@ impl Vof {
         let a = get(&r.cells, "alpha", nc)?;
         let af = get(&r.faces, "alpha_mean", nf)?;
         // (a file of before the fill time: the cells count from now on)
-        if let Some((_, t)) = self.fill.as_mut() {
-            if r.cells.iter().any(|(k, _)| k == "fill_time") {
-                *t = get(&r.cells, "fill_time", nc)?;
-            }
+        if let Some((_, t)) = self.fill.as_mut()
+            && r.cells.iter().any(|(k, _)| k == "fill_time")
+        {
+            *t = get(&r.cells, "fill_time", nc)?;
         }
         self.old = if r.cells.iter().any(|(k, _)| k == "rho_old_0") {
             Some([

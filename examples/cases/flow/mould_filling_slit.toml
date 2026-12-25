@@ -1,0 +1,96 @@
+# A melt fills a slit under air: the exact check of the mould filling (step
+# 41, stage P2, D551).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_filling_slit.toml
+#
+# A melt that thins with shear, η = K γ̇ⁿ⁻¹ with n = 0.5, is pressed at
+# 0.2 m/s into a slit 2 mm high that holds air. Behind the front the melt
+# has the profile of the power law (power_law_slit.toml) and the pressure
+# falls along it with the exact gradient
+#
+#   G = K ((2n + 1)/n U)ⁿ / (H/2)ⁿ⁺¹ = 5.657 · 10⁷ Pa/m
+#
+# (Bird, Armstrong & Hassager, Dynamics of Polymeric Liquids, vol. 1, 1987),
+# the front moves with the mean speed, and the volume of the melt is the
+# volume that came in. At the front the melt of the middle turns to the
+# walls (the fountain flow), which costs a little more pressure than the
+# gradient times the length.
+#
+# `[[vof.phase]] rheology` gives the melt its law. `[vof.venting]` lets the
+# air out through the walls where the melt presses on it, as the parting
+# plane and the vents of a mould do: without it a film of air stays between
+# the melt and the walls, the melt slides on it and the pressure comes out a
+# fifth too low. Three outer iterations per time step: the pressure at the
+# front of a melt this thick does not settle in one.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.040, 0.002, 0.001]
+cells = [160, 16, 1]
+
+[fluid]                        # the air that the slit holds
+density = 1.2
+viscosity = 1.8e-5
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 1000.0
+
+[vof.phase.rheology]
+model = "power_law"
+consistency = 2000.0           # Pa sⁿ
+index = 0.5
+max = 1.0e4                    # Pa s, where nothing shears
+source = "round numbers, not a grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+
+[[vof.region]]                 # melt in the first 2 mm
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.002, 1.0, 1.0]
+
+[vof.venting]                  # every wall lets the air out
+
+[vof.inflow]
+xmin = 1.0
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.2, 0.0, 0.0]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-4
+steps = 800                    # 0.16 s: the front at 34 mm
+
+[output]
+fields_every = 200
+
+[verification]
+require_convergence = false
