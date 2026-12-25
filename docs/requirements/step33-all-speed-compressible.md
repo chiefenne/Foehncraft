@@ -2412,11 +2412,11 @@ the poppet valve (V9) follows when the engine mesher can make its mesh.
 - **Result.** Distance of the disk from the exit over the exit diameter,
   steady runs with every residual below 10⁻⁵ unless noted:
 
-| p₀/pₐ | measured x/D | 20 cells across the exit | 30 cells | 40 cells (the case) | 60 cells |
-|---|---|---|---|---|---|
-| 10 | 2.119 | 2.655 (+25 %) | 2.259 (+6.6 %) | 2.153 (+1.6 %) | not run |
-| 15 | 2.595 | 2.856 (+10 %) | 2.706 (+4.3 %) | 2.681 (+3.3 %) | @N60_15@ |
-| 20 | 2.996 | 3.206 (+7.0 %) | 3.163 (+5.6 %) | does not settle | not run |
+| p₀/pₐ | measured x/D | 20 cells across the exit | 30 cells | 40 cells (the case) |
+|---|---|---|---|---|
+| 10 | 2.119 | 2.655 (+25 %) | 2.259 (+6.6 %) | 2.153 (+1.6 %) |
+| 15 | 2.595 | 2.856 (+10 %) | 2.706 (+4.3 %) | 2.681 (+3.3 %) |
+| 20 | 2.996 | 3.206 (+7.0 %) | 3.163 (+5.6 %) | does not settle |
 
   A captured shock is spread over about six cells and its sonic point lies
   at the downstream end of them, so the disk comes closer to the exit on
