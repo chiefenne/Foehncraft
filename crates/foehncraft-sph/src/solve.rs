@@ -686,6 +686,10 @@ fn weights(
     out
 }
 
+/// A fluid lighter than the heaviest of the run by more than this factor is
+/// a gas: without a `tension` of its own in the case it bears none.
+pub(crate) const GAS: f64 = 10.0;
+
 /// Neighbour lists from one splitting and merging to the next.
 pub(crate) const LOOK: usize = 3;
 
@@ -889,13 +893,23 @@ impl<R: PairReal> Solver<R> {
         let materials = c.materials();
         let several_fluids = !start.fluid.is_empty();
         let kinds: Vec<Kind> = if several_fluids {
-            // (a gas is not stretched to more than twice its volume: its
-            // density would pass zero at the tension ρ₀ c₀²)
-            let of = |m: &crate::case::Material| Kind {
-                rho0: m.density,
-                viscosity: m.viscosity,
-                least: (m.density - m.tension.unwrap_or(f64::INFINITY) / (c0 * c0))
-                    .max(0.5 * m.density),
+            // A gas bears no tension unless the case gives it one: the
+            // pressures of the heaviest fluid at `max_speed`, a hundredth
+            // of ρ c₀², change the density of a fluid a tenth as heavy by a
+            // tenth, and that of air by more than its own. A tension of
+            // that size on a particle of so little mass hurls it into the
+            // next wall. Stretched, a gas leaves a gap, as a liquid does at
+            // its free surface. (No fluid is stretched to more than twice
+            // its volume: its density would pass zero at the tension ρ₀ c₀².)
+            let heaviest = materials.iter().map(|m| m.density).fold(0.0, f64::max);
+            let of = |m: &crate::case::Material| {
+                let gas = GAS * m.density < heaviest;
+                let tension = (m.tension).unwrap_or(if gas { 0.0 } else { f64::INFINITY });
+                Kind {
+                    rho0: m.density,
+                    viscosity: m.viscosity,
+                    least: (m.density - tension / (c0 * c0)).max(0.5 * m.density),
+                }
             };
             materials.iter().map(of).collect()
         } else {

@@ -252,6 +252,8 @@ pub struct OtherFluid {
     #[serde(default)]
     pub viscosity: f64,
     /// The largest tension the fluid bears (Pa), as `fluid.tension`.
+    /// Without it a gas, which is a fluid lighter than a tenth of the
+    /// heaviest of the run, bears none: stretched, it leaves a gap.
     #[serde(default)]
     pub tension: Option<f64>,
 }

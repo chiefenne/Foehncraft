@@ -1,0 +1,74 @@
+# A spur gear churns in an oil bath under air, both as particles (3D, step
+# 40, stage S8).
+#
+#   foehn call sph.run --input examples/cases/tools/sph_gear_in_oil_and_air.json
+#
+# The case of gear_in_oil.toml (the rig of Changenet & Velex 2008, their gear
+# 3 at 1000 rpm, oil of 45 mm2/s up to half the pitch radius) with the rest of
+# the housing full of air: the oil that the teeth throw off flies through
+# air, and the air goes around with the gear.
+#
+# All fluids have the speed of sound of the run (ten times `max_speed`), so
+# the air is 5 times softer than real air; its pressure stays within some
+# 100 Pa. Particles of 2 mm at the gear, 4 mm far from it.
+
+case_format = "sph-0.1"
+
+[sph]
+dimension = 3
+spacing = 0.004
+growth = 0.1                # the spacing grows by 0.1 m per metre from the gear (the default)
+walls = "wall-function"
+turbulence = "sigma"
+gravity = [0.0, -9.81, 0.0]
+max_speed = 12.9591         # one and a half times the speed of the tips
+
+[fluid]
+density = 885.0
+viscosity = 0.039825
+tension = 9.0e4             # the pressure of the air: at more it cavitates (Pa)
+
+# a further fluid: every fill names the fluid it holds
+[fluids.air]
+density = 1.2
+viscosity = 1.8e-5
+
+# the air fills the housing, the oil then takes its bath: where two fills
+# overlap, the later one holds its fluid
+[[fill]]
+shape = "box"
+lower = [-0.19, -0.13, -0.05]
+upper = [0.19, 0.13, 0.05]
+fluid = "air"
+
+[[fill]]
+shape = "box"
+lower = [-0.19, -0.13, -0.05]
+upper = [0.19, -0.03975, 0.05]
+
+[[wall]]
+name = "housing"
+shape = "box"
+solid = "outside"
+lower = [-0.19, -0.13, -0.05]
+upper = [0.19, 0.13, 0.05]
+
+[[wall]]
+name = "gear"
+shape = "stl"
+file = "spur_gear_m3_z53.stl"
+scale = 0.001
+omega = [0.0, 0.0, 104.71975511965977]
+ramp = 0.03                 # half a turn; at once it would tear the oil
+
+[[refine]]
+wall = "gear"
+spacing = 0.002
+distance = 0.003            # this size up to 3 mm from the gear
+
+[time]
+end = 0.135                 # two turns after the start
+
+[output]
+particles_every = 0.006
+monitor_every = 0.0012
