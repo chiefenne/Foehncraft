@@ -118,10 +118,9 @@ impl<'a> Simple<'a> {
                 let dh = if f < ni {
                     let w = d.weight[f];
                     w * dc[p] + (1.0 - w) * dc[d.neighbour[f] as usize]
-                } else if model.flux_kind[f - ni] == k::FLUX_FIXED {
-                    0.0
-                } else if model.flux_kind[f - ni] == k::FLUX_PRESSURE_NO_BACKFLOW
-                    && lin.fields.flux[f] == 0.0
+                } else if model.flux_kind[f - ni] == k::FLUX_FIXED
+                    || (model.flux_kind[f - ni] == k::FLUX_PRESSURE_NO_BACKFLOW
+                        && lin.fields.flux[f] == 0.0)
                 {
                     0.0
                 } else {

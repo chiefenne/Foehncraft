@@ -2769,3 +2769,16 @@ Lessons of the printed heat sinks of gallery 511.
 - **Read first what the reference part is.** The planning text called the
   reference of the source a sink with straight fins; its drawings show an
   array of rectangular pins. The dimensions decide, not the summary.
+
+<a id="gradients"></a>
+## Derivatives and their checks
+
+Lessons of the adjoint (gallery 537).
+
+- **A finite difference across an upwind switch is wrong, not noisy.** A
+  face whose flux changes its sign between the two runs changes its upwind
+  cell, and the objective has a kink there: a step of 1 % of an inlet speed
+  put 2 × 10⁻⁴ of error into a derivative that three exact ways agreed on.
+  Compare gradients with a step near 10⁻⁵ of the parameter on states solved
+  to round-off, and show that the difference converges as the step falls
+  (`gradient.check` does both).

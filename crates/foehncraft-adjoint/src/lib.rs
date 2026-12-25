@@ -19,6 +19,12 @@
 //!   small dense Jacobian blocks of each face made by dual numbers and
 //!   gathered over the inverse stencil (D221), so the numbers do not depend
 //!   on the number of threads (D31).
+//! - [`objective`]: sums over faces and cells and their derivatives, the
+//!   right-hand sides.
+//! - [`precondition`] and [`krylov`]: FGMRES with a SIMPLE step or its
+//!   transpose as the preconditioner.
+//! - [`solve`]: the adjoint and the tangent system, Newton's method in real
+//!   and in complex numbers.
 //!
 //! The crate does not know the solver that made the state: it sits below
 //! `foehncraft-flow`, which builds the [`model::Model`] from a run.

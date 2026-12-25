@@ -246,7 +246,10 @@ fn largest(a: &Vector<f64>) -> f64 {
         .fold(0.0, |s, v| s.max(v.abs()))
 }
 
-fn schemes() -> [(&'static str, Scheme, bool, Option<(usize, f64)>); 4] {
+/// Name, scheme, limiter on, cell and value of a fixed pressure.
+type Setting = (&'static str, Scheme, bool, Option<(usize, f64)>);
+
+fn schemes() -> [Setting; 4] {
     let s = Scheme {
         blend: 1.0,
         central: 0.0,

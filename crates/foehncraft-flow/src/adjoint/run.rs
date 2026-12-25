@@ -36,7 +36,7 @@ const INNER: f64 = 1e-4;
 /// again in every product instead of stored (about 1.3 kB per face).
 const STORE: usize = 1_000_000;
 
-/// What a call of [`solve`] or [`check`] asks for; empty lists take those
+/// What a call of [`solve()`] or [`check`] asks for; empty lists take those
 /// of `[adjoint]`.
 #[derive(Debug, Clone, Default)]
 pub struct Request {
@@ -353,7 +353,7 @@ fn prepare(request: &Request, host: &mut Host) -> Result<Ready> {
         primal.newton.len().saturating_sub(1),
         primal.seconds
     ));
-    if !(last <= SOLVED) {
+    if last.is_nan() || last > SOLVED {
         return Err(state_error(format!(
             "the flow is no solution of the steady equations: the solver stopped at a residual \
              of {residual:.2e} after {iterations} iterations and Newton's method at {last:.2e}. \
@@ -684,7 +684,7 @@ pub fn check(request: &Request, host: &mut Host) -> Result<CheckReport> {
             let (q, r) =
                 run.run(|| solve::newton(&model, &x, &ready.q, settings, limits, NEWTON, 20))?;
             let last = r.residuals.last().copied().unwrap_or(f64::NAN);
-            if !(last <= SOLVED) {
+            if last.is_nan() || last > SOLVED {
                 return Err(state_error(format!(
                     "no solution of the flow with `{}` = {:e} (residual {last:.2e})",
                     p.name,

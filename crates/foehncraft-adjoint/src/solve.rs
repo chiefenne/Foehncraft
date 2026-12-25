@@ -76,7 +76,9 @@ impl Scales {
         let n = self.cells;
         Vector {
             u: x[..3 * n]
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|v| [v[0] * su, v[1] * su, v[2] * su])
                 .collect(),
             p: x[3 * n..4 * n].iter().map(|v| v * sp).collect(),
@@ -159,7 +161,9 @@ impl Scales {
         let n = self.cells;
         Vector {
             u: x[..3 * n]
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|v| [v[0] * su, v[1] * su, v[2] * su])
                 .collect(),
             p: x[3 * n..4 * n].iter().map(|v| v * sm).collect(),
@@ -175,6 +179,12 @@ pub struct NewtonReport {
     pub residuals: Vec<f64>,
     /// Iterations of the linear solves together.
     pub linear_iterations: usize,
+}
+
+/// True while Newton's method makes progress: `size` is below the last
+/// residual (never true for a NaN).
+fn falls(size: f64, report: &NewtonReport) -> bool {
+    report.residuals.last().is_none_or(|&last| size < last)
 }
 
 fn largest(v: &[f64]) -> f64 {
@@ -206,9 +216,7 @@ pub fn newton(
             let lin = Linearisation::new(model, x, &q, false)?;
             let scales = Scales::of(&lin);
             size = largest(&scales.rows(&lin.residual));
-            if let Some(&last) = report.residuals.last()
-                && !(size < last)
-            {
+            if !falls(size, &report) {
                 break;
             }
             report.residuals.push(size);
@@ -224,7 +232,7 @@ pub fn newton(
         // the step counts only when it lowers the residual
         let lin = Linearisation::new(model, x, &step, false)?;
         let after = largest(&Scales::of(&lin).rows(&lin.residual));
-        if !(after < size) {
+        if !falls(after, &report) {
             break;
         }
         drop(lin);
@@ -262,9 +270,7 @@ pub fn complex(
         let (_, r) = model.evaluate(x, &z)?;
         let im = r.convert(|v| -v.im / step);
         let size = largest(&scales.rows(&im));
-        if let Some(&last) = report.residuals.last()
-            && !(size < last)
-        {
+        if !falls(size, &report) {
             break;
         }
         report.residuals.push(size);

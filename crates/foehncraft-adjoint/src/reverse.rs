@@ -562,8 +562,8 @@ impl<'a> Linearisation<'a> {
             }
         }
         // the velocity side: the outlets, the gradient, the other faces
-        for fb in 0..nb {
-            if reads_gradient(model.ub_rule[fb]) {
+        for (fb, &rule) in model.ub_rule.iter().enumerate() {
+            if reads_gradient(rule) {
                 self.boundary_velocity_reverse(fb, &mut out);
             }
         }
@@ -594,8 +594,8 @@ impl<'a> Linearisation<'a> {
                 out.ub[fb][i] += dot(w, out.grad_u[owner(fb)][i]);
             }
         }
-        for fb in 0..nb {
-            if !reads_gradient(model.ub_rule[fb]) {
+        for (fb, &rule) in model.ub_rule.iter().enumerate() {
+            if !reads_gradient(rule) {
                 self.boundary_velocity_reverse(fb, &mut out);
             }
         }
