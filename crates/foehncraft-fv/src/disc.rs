@@ -18,7 +18,6 @@ use anyhow::{Result, bail, ensure};
 use foehncraft_kernels::unpack_face;
 use foehncraft_mesh::geometry::{dot, norm, scale, sub};
 use foehncraft_mesh::{Geometry, Mesh};
-use rayon::prelude::*;
 
 /// Slice height of the sliced-ELL matrix: the warp width of NVIDIA GPUs.
 pub const CHUNK: usize = 32;
@@ -507,27 +506,31 @@ impl Discretisation {
     /// interior face of the cell.
     pub fn matrix_csr(&self, val: &[f64]) -> crate::amg::Csr {
         let s = &self.sell;
-        // rows in parallel (collected in order; `from_rows` sorts and sums
-        // each row alone, so the result is that of the sequential loop)
-        let rows = (0..self.n_cells)
-            .into_par_iter()
-            .with_min_len(4096)
-            .map(|c| {
-                let lo = self.cell_ptr[c] as usize;
-                let hi = self.cell_ptr[c + 1] as usize;
-                let len = 1 + self.cell_faces[lo..hi]
-                    .iter()
-                    .filter(|&&e| unpack_face(e).0 < self.n_interior)
-                    .count();
-                (0..len)
-                    .map(|j| {
-                        let k = s.pos(c, j);
-                        (s.col[k], val[k])
-                    })
-                    .collect()
-            })
-            .collect();
-        crate::amg::Csr::from_rows(self.n_cells, rows)
+        crate::amg::Csr::build_rows(self.n_cells, self.n_cells, Vec::new, |row, c, col, out| {
+            let lo = self.cell_ptr[c] as usize;
+            let hi = self.cell_ptr[c + 1] as usize;
+            let len = 1 + self.cell_faces[lo..hi]
+                .iter()
+                .filter(|&&e| unpack_face(e).0 < self.n_interior)
+                .count();
+            row.clear();
+            row.extend((0..len).map(|j| {
+                let k = s.pos(c, j);
+                (s.col[k], val[k])
+            }));
+            // columns ascending; two faces between the same cells add up in
+            // the order of the faces (a stable sort)
+            row.sort_by_key(|e: &(u32, f64)| e.0);
+            let start = col.len();
+            for &(j, v) in row.iter() {
+                if col.len() > start && col.last() == Some(&j) {
+                    *out.last_mut().expect("a value per column") += v;
+                } else {
+                    col.push(j);
+                    out.push(v);
+                }
+            }
+        })
     }
 
     /// Transpose map of the matrix storage (D59, see

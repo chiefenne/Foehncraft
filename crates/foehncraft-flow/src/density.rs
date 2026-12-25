@@ -15,6 +15,16 @@
 //! `[buoyancy] model = "variable-density"`; without it the density stays
 //! one number and every path is bit for bit as before.
 //!
+//! **Liquid in the cells** (Spray A, SA4 part 2, D316). With `[spray.coupling]
+//! liquid_volume = "displaces-gas"` the gas fills the share ε = 1 − α_l of
+//! a cell, and every equation takes ε ρ, the gas mass per unit volume of
+//! the cell, in place of ρ ([`Variable::set_gas_fraction`]): the
+//! continuity ∂(ερ)/∂t + ∇·(ερu) = S_m and with it the storage and the
+//! convection of momentum, energy, species and turbulence. The momentum
+//! equation keeps the whole ∇p, because the drag law of the parcels holds
+//! no force of the pressure gradient; gas and parcels together then feel
+//! ∇p once.
+//!
 //! `[energy] density = "compressible"` (step 33, stage AS1) uses the same
 //! cell and face densities, time levels and mass source with the local
 //! absolute pressure in place of p₀: ρ = ρ(T, p_op) (p_op + p)/p_op of an
@@ -123,7 +133,11 @@ pub struct Variable {
     pub(crate) mass_inlets: Vec<(std::ops::Range<usize>, Vec<f64>)>,
     /// The specific heat c_p(T) of the fluid (the speed of sound).
     cp: Curve,
-    /// ρ per cell of the last refresh.
+    /// The share ε of every cell the gas fills (`None`: 1; D316), and the
+    /// one before the last `start_step` (taking a step back).
+    gas_fraction: Option<Vec<f64>>,
+    gas_fraction_saved: Option<Vec<f64>>,
+    /// ρ per cell of the last refresh (ε ρ with a gas fraction).
     pub rho: Vec<f64>,
     /// ρ per face of the last refresh.
     pub rho_face: Vec<f64>,
@@ -481,16 +495,49 @@ impl Variable {
             .map_or(1.0, |(_, p)| p.get(fb).copied().unwrap_or(1.0))
     }
 
-    /// The molar factor of cell `c` (1 without species).
-    fn fc(&self, c: usize) -> f64 {
-        self.molar
+    /// Sets the share ε of every cell that the gas fills (`None`: all of
+    /// it), for the next refresh (D316).
+    pub fn set_gas_fraction(&mut self, e: Option<Vec<f64>>) {
+        self.gas_fraction = e;
+    }
+
+    /// The share of every cell that the gas fills (`None`: all of it).
+    pub fn gas_fraction(&self) -> Option<&[f64]> {
+        self.gas_fraction.as_deref()
+    }
+
+    /// The share ε of cell `c`.
+    fn ec(&self, c: usize) -> f64 {
+        self.gas_fraction
             .as_ref()
-            .map_or(1.0, |(m, _)| m.get(c).copied().unwrap_or(1.0))
+            .map_or(1.0, |e| e.get(c).copied().unwrap_or(1.0))
+    }
+
+    /// The density of the gas itself in cell `c` (kg/m³), without the share
+    /// of the cell the liquid takes.
+    pub fn gas_density(&self, c: usize) -> f64 {
+        self.rho[c] / self.ec(c)
+    }
+
+    /// The molar factor of cell `c` (1 without species), times the share of
+    /// the cell the gas fills (D316).
+    fn fc(&self, c: usize) -> f64 {
+        self.ec(c)
+            * self
+                .molar
+                .as_ref()
+                .map_or(1.0, |(m, _)| m.get(c).copied().unwrap_or(1.0))
     }
 
     /// The molar factor of boundary face `fb` (1 without species).
+    /// with the gas share of the cell at the face.
     fn fb(&self, fb: usize) -> f64 {
-        self.molar
+        let e = match &self.gas_fraction {
+            Some(_) => self.ec(self.owner[self.neighbour.len() + fb] as usize),
+            None => 1.0,
+        };
+        e * self
+            .molar
             .as_ref()
             .map_or(1.0, |(_, m)| m.get(fb).copied().unwrap_or(1.0))
     }
@@ -572,6 +619,7 @@ impl Variable {
     /// A new time step: the current density and p₀ become level n, level n
     /// becomes n − 1 (the first step starts both from the start state).
     pub fn start_step(&mut self) {
+        self.gas_fraction_saved = self.gas_fraction.clone();
         self.mass_before = None;
         let prev = self.old.take();
         self.saved = prev.clone().map(|o| (o, self.p0_old));
@@ -621,6 +669,7 @@ impl Variable {
             self.mass = m;
         }
         self.step_flux = None;
+        self.gas_fraction = self.gas_fraction_saved.clone();
         if let Some(o) = self.old.as_ref() {
             self.rho = o[0].clone();
             self.p0 = self.p0_old[0];
@@ -714,6 +763,7 @@ impl Variable {
             parts: (self.parts.iter())
                 .map(|p| [p.mass, p.p0, p.p0_old[0], p.p0_old[1]])
                 .collect(),
+            gas_fraction: self.gas_fraction.clone().unwrap_or_default(),
         }
     }
 
@@ -745,6 +795,12 @@ impl Variable {
             [a, b, ..] => Some([fit(a), fit(b)]),
         };
         self.rho = fit(&r.rho);
+        self.gas_fraction = (r.gas_fraction.len() >= n).then(|| {
+            let mut e = vec![1.0; self.rho.len()];
+            e[..n].copy_from_slice(&r.gas_fraction[..n]);
+            e
+        });
+        self.gas_fraction_saved = None;
         self.old = old;
         // (the all-speed form keeps the mass of its start state there)
         if self.closed || self.compressible {
@@ -1252,6 +1308,8 @@ pub fn setup(
         start_given: None,
         pressure_work,
         cp: fl.cp,
+        gas_fraction: None,
+        gas_fraction_saved: None,
         rho: Vec::new(),
         rho_face: Vec::new(),
         old: None,

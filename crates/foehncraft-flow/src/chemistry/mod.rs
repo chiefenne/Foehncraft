@@ -27,6 +27,7 @@
 
 pub mod compare;
 pub mod deflagration;
+pub mod detonation;
 pub mod device;
 pub mod edc;
 pub mod equilibrium;
