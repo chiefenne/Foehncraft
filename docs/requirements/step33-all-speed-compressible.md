@@ -31,7 +31,7 @@ ENE004 already warns above Mach 0.3. The decisions:
 
 | Id | Question | Decision |
 |---|---|---|
-| D414 | Which approach leads? | Pressure-based all-speed in conservative form, as an extension of the present solver, plus the hybrid central shock flux in the first milestone (stage AS3b). A density-based solver is not built; the semi-implicit variant stays a later option |
+| D414 | Which approach leads? | Pressure-based all-speed in conservative form, as an extension of the present solver, plus the hybrid central shock flux in the first milestone (stage AS3b). A density-based solver is not built; the semi-implicit variant stays a later option. *2026-12-25:* opened by D560 for detonations and blast waves only: the explicit path of section 9.18 |
 | D415 | Which energy form? | Specific total energy in conservative form, solved for the temperature increment |
 | D416 | Which algorithms? | PISO, SIMPLEC and the coupled algorithm from the start (stage AS1b); no speed study |
 | D417 | Scope of the first milestone? | Ideal gas up to about Mach 3 and real gas (cubic equations of state, property tables; stage AS4b). Far field and hypersonic flow later |
@@ -2395,6 +2395,77 @@ four items.
   `two_su2_meshes_hand_over_and_report_a_partial_cover` and
   `the_moment_measure_does_not_depend_on_the_origin`.
 
+### 9.18 Stage RV6 as built: the explicit path for detonations (D560, D561; 2026-12-25)
+
+The hydrogen relief valve (L52) needs a detonation: a wave at Mach 5 with a
+pressure ratio of 28 across its leading shock. The all-speed form carries
+such a shock in an inert tube (Mach 4.8 with 30 outer iterations: velocity
+within 4.8 % of the exact solution), at about 100 µs per cell and step,
+and the time step of a detonation is that of the sound anyway. So D414
+was opened for this one purpose: `[compressible] method = "explicit"`, in
+`crates/foehncraft-flow/src/explicit/`, beside the all-speed form, with
+the same case file, mesh, moving body, seal, flame-speed closure,
+probes and field files.
+
+**Equations.** The Euler equations of the mixture with
+U = (ρ, ρu, ρE, ρY_k, ρθ), E the internal energy with the enthalpy of
+formation plus ½|u|². A reaction moves mass between the species and
+leaves the rest of U alone, so the ledger of mass and energy closes to
+round-off whatever burns.
+
+- **Flux.** HLLC (Toro, Spruce & Speares 1994) with Einfeldt's wave
+  speeds; HLL on the faces of cells that touch a pressure ratio above 1.5
+  (Quirk 1994: HLLC alone lets a shock along the mesh lines grow a
+  carbuncle); the low-Mach correction of Thornber et al. (2008) elsewhere.
+- **Reconstruction.** ρ, u, p, Y and θ linear from the least-squares
+  gradients, limited by van Leer's function; two-stage Runge–Kutta of Shu &
+  Osher (1988); the step from the acoustic Courant number (`courant`,
+  default 0.5).
+- **Moving mesh.** The faces sweep the volumes that the mesh loses and
+  gains (the space conservation law of section 3.6), so a gas at rest
+  stays at rest. The body and the mesh move once every 8 steps.
+- **Seal.** A face of `[[mesh_motion.seal]]` is open by the share
+  lift/(lift + gap). The gap of the mesh can then be centimetres high,
+  and its cells do not set the time step.
+- **Open boundary.** Gas at the given pressure and the start's temperature
+  and composition stands outside; the flux between it and the cell is the
+  same HLLC flux.
+
+**Ignition (D561).** The reaction zone of a hydrogen–air detonation is
+about 0.2 mm long. The gas carries an induction progress θ that grows
+with 1/t_i(T_u, p, X_H2), a table of ignition delays of `konnov-h2` in
+constant-volume reactors (`data/detonation-konnov-h2.txt`, written by
+`examples/detonation_table.rs`); at θ = 1 the cell burns within
+`excitation_time` (after Ettner, Vollmer & Sattelmayer 2014). T_u is the
+temperature the fresh gas would have at the enthalpy of the cell, so a
+half-burnt flame cell does not ignite by its mean temperature. Complete
+combustion to water made the wave 5.5 % too fast; the cell therefore
+burns to the share λ_eq(T, p, X_H2) that has the enthalpy of the full
+equilibrium with its OH, H and O, and burns on as it cools. With that the
+Chapman–Jouguet wave of the four species of the flow (1986 m/s, 16.0 bar at
+stoichiometry) lies within 0.7 % of the one of the full equilibrium
+(1975 m/s, 15.9 bar). The run prints both.
+
+**Checks.**
+
+| check | result |
+|---|---|
+| shock tube at Mach 4.8, 400 cells, exact Riemann solution | mean distance: density 0.15 %, velocity 0.42 %, pressure 0.10 % |
+| detonation tube, 2 m, 800 cells | 1992 m/s at its end, 1986 m/s exact for its gas (+0.3 %); the same speed on 100 to 1600 cells |
+| closed 1 m box of 20 % hydrogen, slow flame | all hydrogen burnt; mass and energy to 4·10⁻¹³ |
+| gas at rest on a moving mesh | stays at rest to round-off |
+| run and restart, one and several threads | the same bits |
+| container with the plate, moving mesh | mass and energy to about 10⁻¹⁵ |
+| cost | about 1 µs per cell and step on 3 to 4 cores |
+
+**Limits.** No viscosity, heat conduction, turbulence model, gravity,
+radiation, liquid, GPU or ranks; at most four species; an ignition table
+from 700 K up for hydrogen in air only. The cells of centimetres do not
+resolve the cellular structure of the wave: the pattern in the peak
+pressure follows the mesh, not the 1 cm of a measured soot foil. An
+igniter must be strong and large enough: 5 cm at 30 bar and 2500 K sends
+out a shock that ignites nothing.
+
 ## 10. Checks
 
 D201: exact solutions and measurements only; no numbers of other codes.
@@ -2472,6 +2543,8 @@ abstracts and on the textbook form of the methods.
 - A. Kurganov & E. Tadmor, Journal of Computational Physics 160, 2000 (central scheme).
 - M. Kraposhin, A. Bovtrikova & S. Strijhak, Procedia Computer Science 66, 2015 (central flux blended with PISO; the idea of D414. The blending of section 9.5 is an own form, the paper's formulas were not used).
 - A. Jameson, W. Schmidt & E. Turkel, AIAA Paper 81-1259, 1981 (the pressure switch as a shock sensor).
+- E. F. Toro, M. Spruce & W. Speares, Shock Waves 4, 1994 (HLLC); B. Einfeldt, SIAM Journal on Numerical Analysis 25, 1988 (wave speeds); J. J. Quirk, International Journal for Numerical Methods in Fluids 18, 1994 (carbuncle); B. Thornber et al., Journal of Computational Physics 227, 2008 (low Mach); C.-W. Shu & S. Osher, Journal of Computational Physics 77, 1988 (Runge–Kutta) (section 9.18).
+- F. Ettner, K. G. Vollmer & T. Sattelmayer, Journal of Combustion 2014, 686347, doi 10.1155/2014/686347 (induction time on coarse cells, section 9.18).
 - G. A. Sod, Journal of Computational Physics 27, 1978; P. D. Lax, Communications on Pure and Applied Mathematics 7, 1954 (the shock tubes of check V2).
 - T. J. Poinsot & S. K. Lele, Journal of Computational Physics 101, 1992 (characteristic boundary conditions).
 - D. H. Rudy & J. C. Strikwerda, Journal of Computational Physics 36, 1980 (non-reflecting outflow with a relaxation of the pressure).

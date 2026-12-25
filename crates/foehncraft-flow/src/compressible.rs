@@ -532,6 +532,16 @@ pub struct Section {
     /// twice the value. Default 0.005. A larger value keeps the flux to
     /// stronger shocks and leaves more ringing behind them.
     pub blending_threshold: Option<f64>,
+    /// How the form advances in time (relief valve plan, stage RV6):
+    /// `"pressure-based"` (the default), implicit in the sound, for flow
+    /// from Mach 0 to about 3; or `"explicit"`, the density-based Godunov
+    /// scheme of [`crate::explicit`] for detonations and blast waves, whose
+    /// step follows the sound.
+    pub method: crate::explicit::Method,
+    /// With `method = "explicit"`: the acoustic Courant number of the time
+    /// step, Δt = `courant` · 2V/Σ_f (|u_n| + c) S_f of the worst cell, in
+    /// (0, 1] (default 0.5).
+    pub courant: Option<f64>,
 }
 
 /// The face flux of the all-speed form (`[compressible] flux`; stage
@@ -1198,6 +1208,12 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
              remove the key"
         );
     }
+    crate::need!(
+        crate::explicit::wanted(case) || case.compressible.is_none_or(|c| c.courant.is_none()),
+        CASE_INCONSISTENT,
+        "[compressible] courant is read with method = \"explicit\""
+    );
+    crate::explicit::validate(case)?;
     if let Some(c) = case.compressible
         && let Some(t) = c.blending_threshold
     {

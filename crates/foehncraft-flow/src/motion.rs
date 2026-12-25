@@ -1404,6 +1404,28 @@ impl Deforming {
         Ok(None)
     }
 
+    /// Puts the mesh at the nodes `points` of the time `t` with the state
+    /// `body` of the body that moves it: the restart of the explicit path,
+    /// which needs no earlier level.
+    pub(crate) fn put(&mut self, t: f64, points: Vec<[f64; 3]>, body: Option<&[u8]>) -> Result<()> {
+        anyhow::ensure!(
+            points.len() == self.mesh.points.len(),
+            "the restart file holds {} nodes, the mesh has {}",
+            points.len(),
+            self.mesh.points.len()
+        );
+        if let (Source::Body(b), Some(bytes)) = (&mut self.source, body) {
+            b.restore(bytes)?;
+        }
+        self.place(t, false)?;
+        self.mesh.points = points;
+        self.geo = Geometry::compute(&self.mesh);
+        self.vol_prev.clear();
+        self.swept_prev.clear();
+        self.time = t;
+        self.check_volumes(t)
+    }
+
     /// The body that moves the mesh (relief valve stage RV2), if any.
     pub fn driven(&self) -> Option<&crate::valve::Driven> {
         match &self.source {
