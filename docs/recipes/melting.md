@@ -7,6 +7,7 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 | 508 | [Let a material melt or freeze](#latent-heat) |
 | 510 | [Melt that flows past its solid](#melting-flow) |
 | 512 | [A sharper front for water and other pure substances](#melting-sharp-front) |
+| 514 | [Freezing that lifts the surface](#melting-surface) |
 
 ---
 
@@ -171,3 +172,46 @@ either method. In the octadecane case steps of 1 s (Courant number near 5)
 break down after some 1400 steps; steps of 0.5 s hold.
 
 **Limits.** Those of [recipe 510](#melting-flow).
+
+---
+
+<a id="melting-surface"></a>
+## 514. Freezing that lifts the surface
+
+**The melting goes to the phase.** With `[vof]` the phase that freezes has
+the table, and its solid has a density:
+
+```toml
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 1.8e-3
+specific_heat = 4200.0
+conductivity = 0.6
+[vof.phase.melting]
+temperature = 273.15
+latent_heat = 3.34e5
+solid = { density = 917.0, specific_heat = 2100.0, conductivity = 2.2 }
+```
+
+Leave `density` of the solid out and the ice is as heavy as the water.
+Metals and waxes shrink on freezing: a solid heavier than its liquid draws
+the surface down, which is the pipe on top of a casting.
+
+**Time step.** The ice allows seconds, the waves of the free surface do not:
+keep it below √(Δy/g) of the smallest cell (5 ms at 0.25 mm). Where the
+surface only moves up and down as a whole, as in the column, seconds work;
+there set `corrector = "simplec"`.
+
+**Leave the liquid a way out.** The solid stands still. Ice that closes over
+the water, as in a bottle that freezes from the top, leaves the water no
+room for its 9 %: the pressure solve then has no solution. That case needs
+the stress of the ice and is not covered.
+
+**Read the result.** `melting.csv` has the volumes of ice and water,
+`vof.csv` the volume of both below the surface. The field `volume_fraction`
+is water and ice together, `liquid_fraction` 1 minus the share of ice in the
+cell.
+
+**Limits.** One of the two phases melts; no sharp front, no evaporation of
+the same phase, laminar, one rank.

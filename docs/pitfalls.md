@@ -2486,6 +2486,16 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   bracket much narrower than the error left starts anew. A run that needs
   all its iterations in every step is a fault to look for, also when the
   balance is right.
+- **Two pressure correctors, two cases.** With a free surface above ice in
+  a mould the SIMPLEC corrector diverges in the first step, and in a column
+  that freezes from below, where the water moves up as a whole, Issa's does
+  with more than one outer iteration. Try the other one before the time
+  step.
+- **The volume that freezing takes comes a step late.** The heat of a step
+  tells how much froze only after its pressure equation was solved. The
+  expansion enters the next one, the volume fraction the one after. What is
+  still owed is in the restart file; forgetting it changes the mass by what
+  two steps freeze.
 - **A front that rests on a face needs its friction there too.** The friction
   of the melt was corrected beside a cell that holds the front only. Where
   the front came to rest between two cells, the melt felt the solid at the

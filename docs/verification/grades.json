@@ -978,7 +978,7 @@
   },
   {
    "id": "energy.melting",
-   "title": "Melting and solidification with latent heat (step 41, stages C1, C2 and C4)",
+   "title": "Melting and solidification with latent heat (step 41, stages C1 to C4)",
    "grade": "partial",
    "why": [
     "gaps written"
@@ -986,7 +986,8 @@
    "gaps": [
     "the measured case is 2D with one density: no front and back wall, no free surface",
     "with the default enthalpy method the front is one cell wide for the heat and the flow, first order in the cell size; `front = \"sharp\"` places it inside the cell, for pure substances only",
-    "no density change, laminar, a solid at rest, one rank, transient runs only",
+    "laminar, a solid at rest (freezing from the top of a closed volume is not covered), one rank, transient runs only",
+    "the density change only for a phase of [vof], checked in one dimension; the hump of the ice in a mould is not compared with a measurement",
     "not run on a GPU yet"
    ],
    "range": {}

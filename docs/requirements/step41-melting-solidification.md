@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, D540 to D546)
+# Step 41: melting and solidification (L35, D540 to D547)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -26,6 +26,7 @@ equation stores ρ(h_s(T) + L f).
 | Sharp front (C4) | `[energy.melting] front = "sharp"`: the front as a plane across the cell that changes, normal to the heat flow, placed by the liquid fraction f; the layers of ice and water between the front (at T_m) and the faces conduct in series with the neighbours, so the conductance of each face of the cell takes a factor for each side |
 | Place of the front (C4) | the place and f have to agree: a secant search inside the repeats of the energy solve, with limits that are dropped when the neighbours have moved |
 | Sharp front in the flow (C4) | the cell that holds the front is at rest; the friction of its faces to the melt takes the distance to the front in place of that to the cell centre |
+| Density change (C3) | the phase of `[vof]` that freezes: the ice is a share of the cell's volume, with its own density; the surface of the liquid moves with the volume (1 − ρ_s/ρ_l) that each step freezes, a source of volume in the pressure equation. The solid takes its volume one time step after the heat that froze it |
 | Latent heat in the flow (C2) | with one density and a solid at rest the convected latent heat ∇·(ρ**u**L) is zero, so no extra term |
 
 ## Stages of the ice block
@@ -35,7 +36,7 @@ equation stores ρ(h_s(T) + L f).
 | C1 | latent heat, exact fronts | implemented |
 | C2 | melting with flow: drag of the solid, buoyancy of the melt | implemented |
 | C4 | sharp front for pure substances on the same mesh, compared with the enthalpy method | implemented |
-| C3 | density jump with a free surface | planned |
+| C3 | density jump with a free surface | implemented |
 | I1 | ice in pipes, tanks and heat stores | planned |
 | R1 | residual stress, first laws | planned |
 
@@ -58,6 +59,11 @@ equation stores ρ(h_s(T) + L f).
 - **D546** The sharp front is a choice beside the enthalpy method, which
   stays the default: it holds for pure substances only, and an alloy has no
   front. It moves within the fixed mesh; no cell is cut and no mesh moves.
+- **D547** The change of volume needs a surface that can move: it belongs to
+  the phase of `[vof]` that melts (`[[vof.phase]] melting`), and a closed
+  volume with one fluid keeps one density. The solid does not move, also not
+  when the liquid below it grows: freezing from the top of a closed vessel
+  needs a solid that carries stress.
 
 ## Limits of C1, C2 and C4
 

@@ -5055,6 +5055,7 @@ impl Flow {
         self.phys.mass_rate = v.mass_rate;
         let mix = v.thermal_mixture();
         let rows = v.energy_rows();
+        let melting = v.melting_state();
         match self.turbulence.as_mut() {
             // (the effective viscosity from ν_t and the new mixture)
             Some(t) => v.turbulence_mixture(self.dev.as_mut(), &self.disc, t, &mu)?,
@@ -5086,6 +5087,9 @@ impl Flow {
                 sc.set_energy_vof(rho, m);
             }
             sc.set_energy_phase(self.dev.as_mut(), rows)?;
+            if let Some(w) = melting {
+                sc.set_melt_free(w);
+            }
             // the passive scalars per unit mass of the mixture
             let v = self.vof.as_deref().expect("vof");
             sc.set_passive_density(self.dev.as_mut(), &v.rho_face)?;
@@ -5313,6 +5317,11 @@ impl Flow {
         let Some(v) = self.vof.as_deref_mut() else {
             return Ok(None);
         };
+        let made = self
+            .scalars
+            .as_ref()
+            .and_then(|s| s.melt())
+            .and_then(crate::melting::Melt::expansion);
         v.start_step();
         if let Some(s) = &v.subgrid {
             s.step_start(self.dev.as_mut())?;
@@ -5331,6 +5340,9 @@ impl Flow {
         }
         if let (Some(t), Some(n)) = (&t, next) {
             v.phase_rows(self.dev.as_mut(), t, n, dt)?;
+        }
+        if let Some(m) = made {
+            v.melt_expands(&m, dt);
         }
         let after = &v.rho_face;
         let ratio = hostloop::map_light(self.dev.as_ref(), after.len(), |f| before[f] / after[f]);

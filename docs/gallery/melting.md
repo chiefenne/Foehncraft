@@ -7,6 +7,7 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | 508 | [A freezing front with an exact solution, and wax melting between fins](#latent-heat) | C1 | `[materials.<name>.melting]`, `[energy.melting]`, `melting.csv` |
 | 510 | [Octadecane that melts beside a warm wall, and water past growing ice](#melting-flow) | C2 | the melt flows; `drag`, `dendrite_spacing` |
 | 512 | [A sharp front inside the cell, against the enthalpy method](#melting-sharp-front) | C4 | `[energy.melting] front = "sharp"` |
+| 514 | [Ice that needs more room than its water](#melting-surface) | C3 | `[[vof.phase]] melting`, `solid.density` |
 
 ---
 
@@ -201,4 +202,51 @@ for m in enthalpy sharp; do
   $F $C/octadecane_melting.toml --out output/octadecane_$m --set energy.melting.front=$m
 done
 python3 -m tools.plot.melting_front docs/figures/gallery output/octadecane_enthalpy output/octadecane_sharp
+```
+
+---
+
+<a id="melting-surface"></a>
+## 514. Ice that needs more room than its water
+
+<img src="../figures/gallery/melting_ice_cup.png" alt="Half a mould after 20, 80, 150 and 280 seconds: above ice in light blue that grows from the bottom and the wall around the water in dark blue, whose surface rises over the dotted line of the start until the ice ends higher in the middle than at the wall; below the temperature from −20 °C at the wall to +2 °C in the water" width="1200" height="800">
+
+**Water freezes in an open mould.** `ice_cup.toml`: a mould 24 mm wide holds
+10 mm of water at 2 °C, its bottom and walls are at −20 °C, air is above.
+Ice takes 9 % more volume than its water. The rim freezes first at the old
+height; the water inside is lifted by the ice that grows below it and at its
+sides, freezes higher and higher, and the ice ends with a hump in the
+middle, as every ice cube does. After 280 s
+1.2 % of the water is left; the surface stands at 10.9 mm in the middle and
+at 10.4 mm beside the wall. Water and ice together keep their mass within
+4·10⁻⁵ from 20 s to the end. The cells are a third of a millimetre, so the
+hump is one to two cells high: right in its cause, not a converged shape.
+
+<img src="../figures/gallery/melting_column.png" alt="Left: the height of the ice and of the water surface over a quarter of an hour, both on the exact curves; the surface rises by 0.7 mm. Right: the temperature through ice, water and air at the end, on the exact profile with its kink at the front" width="1210" height="506">
+
+**A column with an exact solution.** `freezing_column.toml`: 80 mm of water
+at 5 °C freeze from a plate at −10 °C below them. The water is pushed up by
+the growing ice, which adds a convection to Neumann's problem; it keeps its
+similarity solution with another root λ = 0.16554 (Carslaw & Jaeger 1959,
+section 11.2). After 15 minutes:
+
+| Cells | Ice (mm) | Rise of the surface (mm) | L2 error of T (K) |
+|---|---|---|---|
+| 50 | 10.549 | 0.709 | 0.076 |
+| 100 | 10.608 | 0.713 | 0.018 |
+| 200 | 10.616 | 0.714 | 0.024 |
+| 400 | 10.623 | 0.715 | 0.006 |
+| exact | 10.616 | 0.720 | |
+
+The run starts with 2.000 mm of ice, whole cells, where the exact front
+stands at 1.938 mm: 0.005 mm of the difference in the rise. The rest is the
+volume of the last steps, which the surface gets one step later. The mass of
+water and ice stays that of the start within 1.3·10⁻⁵.
+
+```
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow; F="target/release/foehn flow"
+$F $C/freezing_column.toml --out output/freezing_column
+$F $C/ice_cup.toml --out output/ice_cup
+python3 -m tools.plot.melting_surface docs/figures/gallery output/ice_cup output/freezing_column
 ```
