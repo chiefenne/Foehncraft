@@ -1761,21 +1761,31 @@ Gaps:
 
 ### Several fluids and materials in one case (fluid parts)
 
-**partial** (no exact or manufactured solution; gaps written) · id `cht.several-fluids` · switch `[regions.<name>] kind = "fluid" with material, temperature` · decisions D194
+**partial** (gaps written) · id `cht.several-fluids` · switch `[regions.<name>] kind = "fluid" with material, temperature` · decisions D194
 
 - reference-data: [`cht_counterflow_two_fluids`](../../examples/cases/flow/cht_counterflow_two_fluids.toml): V7.33 (planar form): water / light-oil counterflow across a steel plate, C_r = 1: effectiveness 0.7756 against ε–NTU 0.7751 with the fully developed Nu = 5.385 (band 2 %); heat of water, plate and oil agree, ledger to 3·10⁻⁵ ([results](../gallery/energy.md#two-fluids))
 - consistency: [`counterflow_of_water_and_oil_follows_eps_ntu`](../../crates/foehncraft-flow/tests/fluids.rs): ε within 2 % of ε–NTU, the oil warms as much as the water cools (C_r = 1), water, plate and oil heat flows agree to 10⁻³
 - consistency: [`two_fluids_touching_are_refused`](../../crates/foehncraft-flow/tests/fluids.rs): REG004 for two fluids sharing a face
 - consistency: [`a_part_without_pressure_level_is_refused`](../../crates/foehncraft-flow/tests/fluids.rs): REG003 for a fluid part without a pressure boundary
 - consistency: [`variable_density_with_two_fluids_keeps_each_fluids_own_curve`](../../crates/foehncraft-flow/tests/fluids.rs): stage MF-B: with a variable density a gas and a liquid in one case each follow their own density curve at their own operating pressure
-- consistency: [`closed_volume_with_several_fluids_is_refused`](../../crates/foehncraft-flow/tests/fluids.rs): REG006 for a closed volume of a variable density with several fluids (without a phase-change interface)
+- exact: [`cht_laminar_gas_turbulent_water`](../../examples/cases/flow/cht_laminar_gas_turbulent_water.toml): stage MF-C: laminar air in a gap beside turbulent water (k-omega SST): the bulk temperature of the air within 0.12 K of the exact laminar thermal entry problem (Graetz with the plate's resistance) over a 36 K fall, developed Nu 4.854 against 4.861 (0.2 %), pressure drop within 1 % of Poiseuille flow (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#region-models))
+- consistency: [`laminar_region_beside_sst_equals_the_single_model_runs`](../../crates/foehncraft-flow/tests/region_models.rs): stage MF-C: a laminar region beside a turbulent one: the turbulent fluid equals the run in which every region has its model (1e-5 K), the laminar one the laminar run but for an end effect of the transposed stress at its inlet and outlet (0.006 Pa, 0.002 K); the same with k-epsilon and k-epsilon-zeta-f in the tests beside it
+- consistency: [`turbulent_prandtl_number_per_region`](../../crates/foehncraft-flow/tests/region_models.rs): a Pr_t of one region acts there only
+- consistency: [`wrong_region_models_are_refused`](../../crates/foehncraft-flow/tests/region_models.rs): REG011
+- exact: [`cht_triple_glazing`](../../examples/cases/flow/cht_triple_glazing.toml): stage MF-B, V7.34: a window with sealed argon and krypton gaps beside turbulent outdoor air: p0 of each gap equals m R/(M int dV/T) to 1e-7 (985.8 and 939.5 mbar, filled at 1013.25), Nu 1.189 and 1.193 against 1.164 and 1.209 of the conduction regime of a tall cavity (within 2.2 %), heat balance to 2.4e-4 (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#closed-parts))
+- consistency: [`closed_gases_of_their_own_pressure_equal_the_runs_alone`](../../crates/foehncraft-flow/tests/closed_parts.rs): V7.34: two closed gases beside an open oil channel, variable density: heat to 1e-5 and p0 to 1e-6 of the runs in which each gas is alone
+- consistency: [`boussinesq_of_every_fluid_equals_the_runs_alone`](../../crates/foehncraft-flow/tests/closed_parts.rs): V7.34 with the Boussinesq model: density, expansion coefficient and reference temperature per fluid, one fluid without buoyancy
+- consistency: [`transient_closed_gases_equal_the_runs_alone`](../../crates/foehncraft-flow/tests/closed_parts.rs): the same in time: the rise of p0 of each gas to 1e-3; closed_parts_continue_from_a_restart continues to 1e-9
+- consistency: [`wrong_closed_parts_are_refused`](../../crates/foehncraft-flow/tests/closed_parts.rs): BUO005 and REG011 for closed parts and region buoyancy
+- consistency: [`closed_volume_without_a_closed_part_is_refused`](../../crates/foehncraft-flow/tests/fluids.rs): ENE009 for a closed volume in a case whose fluid parts are all open
 
 Gaps:
 
 - V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; no thin-wall run: thin walls between fluids come with MF-D)
-- V7.34 (closed parts with their own reference and p₀) and V7.35 (tube-and-fin cell) not built yet (MF-B, MF-D)
-- variable density (outside a heat pipe), gravity (outside a heat pipe, and Boussinesq in one), rotating zones and passive scalars refused with several fluids (REG006)
-- one turbulence model for all fluids (models per region: MF-C)
+- V7.35 (tube-and-fin cell) not built yet (MF-D)
+- rotating zones, passive scalars, convective outlets and static pressure values with gravity refused with several fluids (REG006); a closed liquid of variable density refused (ENE009)
+- no static_pressure field with several fluids
+- a region is laminar or takes the one turbulence model of the case (REG011); no laminar region with rotating zones, no region models with LES
 - the shell and tube exchanger (application 203) is a demonstration: one mesh, the water-side heat flows swing by a few percent (C3), constant fluid properties, no comparison with a tube-bank correlation
 
 <a id="cht-heat-pipe"></a>
