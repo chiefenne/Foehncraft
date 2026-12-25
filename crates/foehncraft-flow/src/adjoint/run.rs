@@ -519,7 +519,7 @@ pub fn solve(request: &Request, host: &mut Host) -> Result<(Report, Session, Vec
                     parameter: p.name.clone(),
                     value: p.value,
                     derivative: d,
-                    relative: (j != 0.0 && p.value != 0.0).then(|| p.value / j * d),
+                    relative: (j != 0.0 && p.value != 0.0).then_some(p.value / j * d),
                 });
             }
         }
