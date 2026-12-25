@@ -3031,11 +3031,7 @@ fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
         "immersed bodies"
     } else if !case.mrf.is_empty() || !case.sliding.is_empty() {
         "rotating zones or sliding interfaces"
-    } else if case.mesh_motion.is_some()
-        || case.engine.is_some()
-        || !case.bodies.is_empty()
-        || !case.structures.is_empty()
-    {
+    } else if case.mesh_motion.is_some() || case.engine.is_some() || !case.bodies.is_empty() {
         "a moving mesh"
     } else if case.fog.is_some() || case.circuits.is_some() || case.bed.is_some() {
         "fog, circuits or a bed"

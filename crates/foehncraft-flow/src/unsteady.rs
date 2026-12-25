@@ -5169,12 +5169,12 @@ fn run_one<F: FnMut(&str)>(
     // account of the ledger
     let mass_imbalance = match (
         &last_balance,
-        case.chemistry.is_some()
+        // a structure moves walls and the mass in the domain with them
+        // (stage MS6): the outflow alone does not vanish
+        deform.as_ref().is_some_and(|d| d.structure().is_some())
+            || case.chemistry.is_some()
             || case.fog.is_some()
-            || (case.species.is_some() && density.is_some())
-            // a structure moves walls and the mass in the domain with them
-            // (stage MS6): the outflow alone does not vanish
-            || deform.as_ref().is_some_and(|d| d.structure().is_some()),
+            || (case.species.is_some() && density.is_some()),
     ) {
         _ if vof_volume.is_some() => vof_volume.unwrap_or(0.0),
         // two phases (MP3): the volume account of both
