@@ -3934,6 +3934,7 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/immersed.rs::penalised_poiseuille_converges_to_the_exact_mass_flow", what = "plane Poiseuille flow between two penalised walls off the cell faces: mass flow error 20.5, 8.5, 2.3 % on 16, 32, 64 cells across (about first order); the body forces carry the driving force to 1e-4" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/immersed.rs::coupled_and_simplec_give_the_same_penalised_flow", what = "SIMPLEC and the coupled solver give the same mass flow to 1e-5" },
   { kind = "exact", test = "crates/foehncraft-flow/src/immersed.rs::solid_volume_of_a_cylinder_converges", what = "the solid volume of a cylinder on a box mesh converges to π r² d with the number of sample points" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/src/immersed.rs::a_field_is_sampled_only_where_it_changes", what = "a start field given by an expression, sampled densely only where it changes: the same bits as with every cell sampled" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/immersed.rs::unsupported_settings_are_refused", what = "IMM101 for a missing permeability or a bad body, IMM102 for a turbulence model" },
   { kind = "manufactured", case = "immersed_mms", test = "crates/foehncraft-flow/tests/immersed.rs::manufactured_penalised_solution_converges_at_second_order", what = "manufactured solution of the penalised equations with a smooth `field` body (sink 100 times the viscous term): velocity order 2.00 on hexahedra, 2.05 on polygons (16² to 64²)", doc = "docs/gallery/immersed.md#topology-bend" },
   { kind = "reference-data", case = "immersed_stokes_sphere", test = "crates/foehncraft-flow/tests/immersed.rs::stokes_sphere_array_drag_approaches_the_series", what = "Stokes flow through a simple cubic array of penalised spheres (c = 0.0335): drag coefficient against the Hasimoto (1959) / Sangani & Acrivos (1982) series 2.152, 6.2 % and 5.5 % high on 16³ and 24³ with K = 0.01 h², the body carries G L³ to 1e-5", doc = "docs/gallery/immersed.md#topology-bend" },
@@ -4713,7 +4714,7 @@ gaps = [
 [[feature]]
 id = "multiphase.vof-les"
 area = "Multiphase"
-title = "Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori tool (step 38, LM3, D490, D493, D496)"
+title = "Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori and a-posteriori tools (step 38, LM3, LM5, D490, D493, D496)"
 switch = "[les] with [vof], [les.interface], [les] model = \"k-equation\""
 decisions = ["D490", "D491", "D493", "D496"]
 model = true
@@ -4722,6 +4723,9 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/src/apriori.rs::scale_similarity_is_exact_for_smooth_fields", what = "the a-priori tool: the scale-similarity flux of smooth fields against the exact subgrid flux" },
   { kind = "exact", test = "crates/foehncraft-flow/src/apriori.rs::the_bimodal_flux_is_exact_at_planes", what = "the a-priori tool: the bimodal flux of plane interfaces against the exact subgrid flux" },
   { kind = "exact", test = "crates/foehncraft-flow/src/apriori.rs::a_drop_at_rest_has_its_curvature_and_no_energy", what = "the a-priori tool: the curvature of a drop at rest within 8 %, no subgrid energy" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/aposteriori.rs::the_filtered_field_agrees_with_itself", what = "the a-posteriori tool: a run that is the filtered fine field agrees with it in every measure" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/aposteriori.rs::the_energies_add_up", what = "the a-posteriori tool: resolved and subgrid energy add up to the energy of the fine field, the spectrum to the resolved one" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/aposteriori.rs::drops_are_found_and_measured", what = "the a-posteriori tool: number, volume and diameters of drops of known size, also across a periodic side" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/les_vof.rs::k_at_rest_decays_as_its_equation_says", what = "the subgrid energy of a fluid at rest against the exact decay, second order in the time step" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/les_vof.rs::the_subgrid_terms_keep_volume_and_momentum", what = "every closure together: both volumes and the momentum kept, alpha in [0, 1]" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/les_vof.rs::a_uniform_stream_has_no_subgrid_flux", what = "two fluids that move with one velocity have no subgrid terms" },

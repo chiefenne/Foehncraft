@@ -79,7 +79,7 @@ FLOWS = {
         "height": 2,
         "end": 3.0,
         "every": 0.5,
-        "steps": {72: 110, 48: 75, 36: 55, 24: 50, 18: 50, 16: 50, 12: 50},
+        "steps": {72: 110, 36: 55, 24: 50, 18: 50, 12: 50},
         "compare": {"density": [3.0, 1.0], "periodic": ["x", "y"], "axis": "z"},
     },
     "turbulence": {
@@ -87,7 +87,7 @@ FLOWS = {
         "height": 1,
         "end": 1.2,
         "every": 0.1,
-        "steps": {72: 75, 48: 50, 36: 38, 24: 25, 18: 19, 16: 17, 12: 13},
+        "steps": {72: 75, 36: 38, 24: 25, 18: 19, 12: 13},
         "compare": {"density": [1.0, 1.0], "periodic": ["x", "y", "z"], "axis": "z"},
     },
 }
@@ -232,7 +232,7 @@ def main():
         step("tests of the comparison",
              ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--lib", "--", "aposteriori::"], frame.tests(4))
         chosen = ("none", "k", "k+similarity", "k+bimodal")
-        for flow, end, fine, ratios in (("mixing", 3.0, 48, (2, 3)), ("turbulence", 0.8, 48, (2, 3))):
+        for flow, end, fine, ratios in (("mixing", 3.0, 36, (2, 3)), ("turbulence", 0.8, 36, (2, 3))):
             folder = work / flow
             if not frame.only or any(w in f"{flow}: runs" for w in frame.only):
                 shutil.rmtree(folder, ignore_errors=True)

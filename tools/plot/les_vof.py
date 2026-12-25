@@ -8,6 +8,7 @@ and LM5; gallery and recipe of their pull requests).
     python3 -m tools.plot.les_vof closures OUT_DIR FIELDS [FIELDS ...]  (post.apriori output, JSON)
     python3 -m tools.plot.les_vof ratios OUT_DIR STUDY_DIR
     python3 -m tools.plot.les_vof meshes OUT_DIR STUDY_DIR FLOW TIME NAME [NAME ...]
+    python3 -m tools.plot.les_vof times OUT_DIR STUDY_DIR FLOW TIME [TIME ...]
 
 mixing: les_vof_mixing.png, the density of the Rayleigh-Taylor mixing in a
 plane at three times, fine and coarse, and les_vof_mixing_height.png, how far
@@ -21,6 +22,7 @@ ratios: les_vof_ratios.png, energy, small scales and interface area of every
 closure over the mesh ratio, from the folder of
 `tools/check/les_vof_closures.py --study`. meshes: les_vof_meshes_<flow>.png,
 one plane of the fine run filtered to each mesh beside the runs NAME on it.
+times: les_vof_times_<flow>.png, the same plane of the fine run at several times.
 """
 
 import csv
@@ -311,7 +313,7 @@ SHOWN = (("none", "no model", "#7f8c8d", "--"),
          ("k+similarity", "k, flux: scale similarity", "#c0392b", "-"),
          ("k+bimodal", "k, flux: bimodal", "#1e8449", "-"),
          ("k+tension", "k, surface tension", "#7d3c98", "-"))
-WINDOWS = {"mixing": ("Rayleigh–Taylor mixing", 2.0, 3.5), "turbulence": ("decaying turbulence", 0.4, 1.5)}
+WINDOWS = {"mixing": ("Rayleigh–Taylor mixing", 2.0, 3.0), "turbulence": ("decaying turbulence", 0.4, 1.2)}
 
 
 def study_means(path, window):
@@ -354,42 +356,82 @@ def ratios(out, folder):
 
 
 def meshes(out, folder, flow, time, names):
-    """The speed in a plane, with the interface: the fine run, filtered, and the runs on each mesh."""
+    """One plane, the fine run filtered to each mesh and the runs on it: the density of the mixing, the speed
+    of the turbulence with the interface."""
     base = Path(folder) / flow
-    (x, _, z), d, _ = lattice(at_times(base / "fine", [time])[0], ["volume_fraction", "velocity"])
-    fine = np.concatenate([d["volume_fraction"][..., None], d["velocity"]], axis=-1)
-    cells = [n for n in (36, 24, 18, 12) if (base / f"{n}-{names[0]}").is_dir()]
-    top = float(np.percentile(np.linalg.norm(fine[..., 1:], axis=-1), 99.5))
-    tall = len(z) / len(x)
+    mixing = flow == "mixing"
+    fine = volume_and_velocity(at_times(base / "fine", [time])[0])
+    cells = [n for n in ((36, 18, 12) if mixing else (36, 18)) if (base / f"{n}-{names[0]}").is_dir()]
+    tall = fine.shape[2] / fine.shape[0]
+    top = 3.0 if mixing else float(np.percentile(np.linalg.norm(fine[..., 1:], axis=-1), 99.5))
     fig, axes = plt.subplots(len(cells), 1 + len(names), figsize=(3.2 * (1 + len(names)) + 1.0, 3.2 * tall * len(cells) + 0.6),
                              constrained_layout=True, squeeze=False, sharex=True, sharey=True)
-    for row, n in zip(axes, cells, strict=True):
+    label = {k: t for k, t, *_ in SHOWN}
+    for i, (row, n) in enumerate(zip(axes, cells, strict=True)):
         m = fine.shape[0] // n
         s = [k // m for k in fine.shape[:3]]
         shown = [("fine run, filtered", fine.reshape(s[0], m, s[1], m, s[2], m, 4).mean(axis=(1, 3, 5)))]
         for name in names:
-            _, d, _ = lattice(at_times(base / f"{n}-{name.replace(' ', '-')}", [time])[0], ["volume_fraction", "velocity"])
-            shown.append((dict((k, t) for k, t, *_ in SHOWN).get(name, name),
-                          np.concatenate([d["volume_fraction"][..., None], d["velocity"]], axis=-1)))
-        e = [np.linspace(0.0, 1.0, s[0] + 1), np.linspace(0.0, tall, s[2] + 1)]
-        c = [0.5 * (e[1:] + e[:-1]) for e in e]
+            run = base / f"{n}-{name.replace(' ', '-')}"
+            shown.append((label.get(name, name), volume_and_velocity(at_times(run, [time])[0])))
         for ax, (name, f) in zip(row, shown, strict=True):
-            plane = f[:, s[1] // 3]
-            im = ax.pcolormesh(*e, np.linalg.norm(plane[..., 1:], axis=-1).T, cmap=RAINBOW, vmin=0.0, vmax=top)
-            ax.contour(*c, plane[..., 0].T, levels=[0.5], colors="black", linewidths=1.3)
-            ax.set_aspect("equal")
-            ax.set_title(f"{name}\nratio {m}" if row is axes[0] else f"ratio {m}", fontsize=11)
+            im = plane(ax, f, tall, mixing, top)
+            ax.set_title(f"{name}\nmesh ratio {m}" if i == 0 else f"mesh ratio {m}", fontsize=11)
         row[0].set_ylabel("z (m)")
     for ax in axes[-1]:
         ax.set_xlabel("x (m)")
-    fig.colorbar(im, ax=axes, location="right", shrink=0.5, label="speed (m/s)", extend="max")
+    fig.colorbar(im, ax=axes, location="right", shrink=0.5, label="density (kg/m³)" if mixing else "speed (m/s)",
+                 extend="neither" if mixing else "max")
     fig.savefig(os.path.join(out, f"les_vof_meshes_{flow}.png"), dpi=100)
+    plt.close(fig)
+
+
+def volume_and_velocity(path):
+    _, d, _ = lattice(path, ["volume_fraction", "velocity"])
+    return np.concatenate([d["volume_fraction"][..., None], d["velocity"]], axis=-1)
+
+
+def plane(ax, f, tall, mixing, top):
+    """The plane at a third of the depth, the colour between the cell centres interpolated."""
+    f = f[:, f.shape[1] // 3]
+    # (the box is periodic in x: one cell more on each side fills the picture)
+    f = np.concatenate([f[-1:], f, f[:1]])
+    f = np.concatenate([f[:, :1], f, f[:, -1:]], axis=1)
+    x = (np.arange(f.shape[0]) - 0.5) / (f.shape[0] - 2)
+    z = (np.arange(f.shape[1]) - 0.5) / (f.shape[1] - 2) * tall
+    value = 1.0 + 2.0 * f[..., 0] if mixing else np.linalg.norm(f[..., 1:], axis=-1)
+    im = ax.pcolormesh(x, z, value.T, cmap=RAINBOW, vmin=1.0 if mixing else 0.0, vmax=top, shading="gouraud")
+    if not mixing:
+        ax.contour(x, z, f[..., 0].T, levels=[0.5], colors="black", linewidths=1.4)
+    ax.set(xlim=(0.0, 1.0), ylim=(0.0, tall), aspect="equal")
+    return im
+
+
+def times(out, folder, flow, at):
+    """The fine run at several times."""
+    base = Path(folder) / flow / "fine"
+    paths = at_times(base, at)
+    shown = [volume_and_velocity(p) for p in paths]
+    at = [lattice(p, [])[2] for p in paths]
+    tall = shown[0].shape[2] / shown[0].shape[0]
+    mixing = flow == "mixing"
+    top = 3.0 if mixing else float(np.percentile(np.linalg.norm(shown[0][..., 1:], axis=-1), 99.5))
+    fig, axes = plt.subplots(1, len(at), figsize=(3.2 * len(at) + 1.0, 3.2 * tall + 0.6), constrained_layout=True,
+                             sharex=True, sharey=True, squeeze=False)
+    for ax, f, t in zip(axes[0], shown, at, strict=True):
+        im = plane(ax, f, tall, mixing, top)
+        ax.set_title(f"t = {t:g} s", fontsize=11)
+        ax.set_xlabel("x (m)")
+    axes[0, 0].set_ylabel("z (m)")
+    fig.colorbar(im, ax=axes, location="right", shrink=0.8, label="density (kg/m³)" if mixing else "speed (m/s)",
+                 extend="neither" if mixing else "max")
+    fig.savefig(os.path.join(out, f"les_vof_times_{flow}.png"), dpi=100)
     plt.close(fig)
 
 
 def main():
     a = sys.argv[1:]
-    least = {"mixing": 3, "dam": 3, "jet": 3, "closures": 3, "ratios": 3, "meshes": 6}
+    least = {"mixing": 3, "dam": 3, "jet": 3, "closures": 3, "ratios": 3, "meshes": 6, "times": 5}
     if not a or len(a) < least.get(a[0], 99):
         raise SystemExit(__doc__)
     os.makedirs(a[1], exist_ok=True)
@@ -403,6 +445,8 @@ def main():
         ratios(a[1], a[2])
     elif a[0] == "meshes":
         meshes(a[1], a[2], a[3], float(a[4]), a[5:])
+    elif a[0] == "times":
+        times(a[1], a[2], a[3], [float(t) for t in a[4:]])
     else:
         closures(a[1], a[2:])
 
