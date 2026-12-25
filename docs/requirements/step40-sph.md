@@ -220,7 +220,7 @@ acceleration and one for the density rate in each step.
 - The gear in an oil bath misses its check. Module 3, 53 teeth, 24 mm wide,
   a third in oil of 45 mm²/s: 0.09 N m in the second turn at 1000 rpm, against about 0.41 of
   the fit of Changenet & Velex 2007 for this box, and 0.19 against about 1.4
-  at 3000 rpm. The
+  at 3000 rpm (with the wall function of S7: 0.14 and 0.32). The
   teeth empty during the start and turn in an open groove from then on. Not
   tried yet: finer particles at the teeth (2 mm are three over a tooth), and
   air, which needs moving walls in the coupling of S5.
@@ -280,14 +280,23 @@ against 57 000 particle steps per second), the gear in oil 14 % faster
 Results with 16 particles on the radius and 4 across the gap of 0.25
 radius (`tools/check/sph_disc.py`, moment coefficient of two sides):
 
-| Run | Particles | Reference | Difference |
-|---|---:|---:|---:|
-| laminar disc in oil at rest, Re = 10⁴ | 0.0376 | 0.0383, exact for the swirl of the oil in the run (0.05) | −2.0 % |
-| laminar disc under oil at 0.33 of its rate, Re = 10⁵ | 0.01043 | 0.01026, exact | +1.6 % |
-| disc in the housing, Re = 10⁵, torques in balance | 0.00933 | 0.01019, Daily & Nece, laminar | −8.4 % |
-| disc in the housing, Re = 10⁶, torques in balance | 0.00536 | 0.00560, Daily & Nece, turbulent | −4.2 % |
+| Run | Particles | Reference | Difference | With 24 on the radius |
+|---|---:|---:|---:|---:|
+| laminar disc in oil at rest, Re = 10⁴ | 0.0376 | 0.0383, exact for the swirl of the oil in the run (0.05) | −2.0 % | −2.1 % |
+| laminar disc under oil at 0.33 of its rate, Re = 10⁵ | 0.01043 | 0.01026, exact | +1.6 % | +3.1 % |
+| disc in the housing, Re = 10⁵, torques in balance | 0.00933 | 0.01019, Daily & Nece, laminar | −8.4 % | −5.4 % |
+| disc in the housing, Re = 10⁶, torques in balance | 0.00536 | 0.00560, Daily & Nece, turbulent | −4.2 % | −4.6 % |
+
+With 12 particles on the radius, three across the gap, the two laminar
+discs are 5.4 and 3.7 % low: 16 is the least.
 
 Before S7 the last two were 0.0077 (falling) and 0.0035.
+
+The gear in oil of S4 has 0.14 N m at 1000 rpm and 0.32 at 3000 rpm in its
+second turn with the new law, where it had 0.09 and 0.19; the fit of the
+measurements gives about 0.41 and 1.4. More oil stays at the teeth below
+the gear and on the rising side; the groove where the teeth enter the oil
+is still open.
 
 What stays open:
 
@@ -298,7 +307,7 @@ What stays open:
   disc's torque is right for the swirl, so the housing takes too little at
   a given swirl: the layer that carries the fast oil from the disc along the
   shroud is thinner than a particle, and the law there is that of a flat
-  wall. With 24 particles on the radius the balance lies at 0.0094 (−7 %).
+  wall. With 24 particles on the radius the balance lies at 0.0096 (−5.4 %).
 - The flow along the walls that the layers drive (out on the disc, back on
   the lid) is carried by one row of particles each and is weak, 0.002 of
   the speed of the rim in the mean; the rows keep the swirl of the core
