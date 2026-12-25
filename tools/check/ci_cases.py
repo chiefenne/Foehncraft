@@ -152,6 +152,8 @@ FLOW = {
         # injector nozzles that write their hand-over file, and a spray that reads one (CV4)
         "two_fluid_cavitation_winklhofer", "two_fluid_cavitation_spray_c", "two_fluid_nozzle_spray_a",
         "spray_c_handover",
+        # erosion indicators of the collapsing vapour on the radial rig (CV6)
+        "two_fluid_cavitation_erosion",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
         "engine_piston_bundle", "engine_piston_expression", "engine_piston_layer_events",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
@@ -491,6 +493,8 @@ ARGS = {
     F + "two_fluid_cavitation_nuclei.toml": ["--set", "time.steps=200"],
     F + "two_fluid_nozzle_spray_a.toml": ["--set", "time.steps=100"],
     F + "spray_c_handover.toml": ["--set", "time.end_time=4e-5"],
+    # the radial erosion rig (CV6): 8 600 steps in the gallery, the first 100 here
+    F + "two_fluid_cavitation_erosion.toml": ["--set", "time.steps=100"],
     # wall boiling (MP4): 2 s of flow in the gallery, the first 0.1 s here
     F + "boiling_pipe_bartolomei_b5.toml": ["--set", "time.steps=200"],
     F + "boiling_pipe_bartolomei_b7.toml": ["--set", "time.steps=200"],

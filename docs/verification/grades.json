@@ -3686,6 +3686,20 @@
    "range": {}
   },
   {
+   "id": "multiphase.cavitation-erosion",
+   "title": "Cavitation erosion indicators: the collapse energy of the vapour, sent to the walls by the solid angle of every face at the rate of the collapse or at its end, with mean power, aggressiveness, largest power and largest pressure per wall face (step 36, CV6)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the strongest attack on the LEGI rig lies about 7 mm inside the deepest measured damage: in the 2 degree wedge the sheet collapses as a whole (about 520 Hz) and no clouds travel outwards; a 3D sector was not run",
+    "one mesh of 7 952 cells (y+ about 8), one time step, 8 ms of averaging; the vapour fraction shows a small checkerboard inside the sheet",
+    "the energy leaves a cell evenly in all directions with no losses and no shadows; the jet of a bubble at the wall and the material are not modelled, so no depth or rate of the damage"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.nozzle-handover",
    "title": "The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)",
    "grade": "partial",

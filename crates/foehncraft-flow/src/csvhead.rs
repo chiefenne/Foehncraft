@@ -53,6 +53,7 @@ pub const UNITS: &[&str] = &[
     "Pa",
     "W",
     "W/m²",
+    "J/m²",
     "W/(m² K)",
     "J",
     "K",
@@ -959,6 +960,91 @@ const CHEMISTRY: &[Rule] = &[
     ),
 ];
 
+/// `erosion.csv` (`[two_fluid.cavitation.erosion]`, step 36 stage CV6).
+const EROSION: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "collapse_power",
+        "W",
+        "Power of the collapsing vapour",
+        "phase",
+    ),
+    (
+        "released_power",
+        "W",
+        "Power sent off by the collapses",
+        "phase",
+    ),
+    ("wall_power", "W", "Collapse power on the walls", "phase"),
+    (
+        "wall_power_max",
+        "W/m²",
+        "Largest collapse power on a wall face",
+        "phase",
+    ),
+    ("collapse_energy", "J", "Collapse energy so far", "phase"),
+    ("released_energy", "J", "Energy sent off so far", "phase"),
+    (
+        "returned_energy",
+        "J",
+        "Energy taken back by growing vapour so far",
+        "phase",
+    ),
+    (
+        "outflow_energy",
+        "J",
+        "Collapse energy carried out so far",
+        "phase",
+    ),
+    (
+        "held_energy",
+        "J",
+        "Collapse energy held by the bubbles",
+        "phase",
+    ),
+    (
+        "wall_energy",
+        "J",
+        "Collapse energy on the walls so far",
+        "phase",
+    ),
+    (
+        "wall_pressure_max",
+        "Pa",
+        "Largest wall pressure so far",
+        "phase",
+    ),
+];
+
+/// `erosion_<wall>.csv` (`[two_fluid.cavitation.erosion]`, stage CV6).
+const EROSION_WALL: &[Rule] = &[
+    ("x", "m", "Face centroid x", "index"),
+    ("y", "m", "Face centroid y", "geometry"),
+    ("z", "m", "Face centroid z", "geometry"),
+    ("area", "m²", "Area of the face", "geometry"),
+    ("energy", "J/m²", "Collapse energy on the wall", "phase"),
+    (
+        "power_mean",
+        "W/m²",
+        "Mean collapse power on the wall",
+        "phase",
+    ),
+    (
+        "aggressiveness",
+        "W/m²",
+        "Mean collapse power weighted with its energy",
+        "phase",
+    ),
+    (
+        "power_max",
+        "W/m²",
+        "Largest collapse power on the wall",
+        "phase",
+    ),
+    ("wall_pressure_max", "Pa", "Largest wall pressure", "phase"),
+];
+
 /// `nozzle.csv` (`[[output.nozzle]]`, step 36 stage CV4).
 const NOZZLE: &[Rule] = &[
     INDEX_STEP,
@@ -1635,6 +1721,8 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "nuclei" => vec![NUCLEI],
         "vof" | "two_fluid" | "cavitation" | "les_interface" => vec![VOF],
         "nozzle" => vec![NOZZLE],
+        "erosion" => vec![EROSION],
+        "erosion_wall" => vec![EROSION_WALL],
         "fog" => vec![FOG],
         "statistics" => vec![STATISTICS],
         // the phase means of every series of the run's tables
@@ -1676,6 +1764,8 @@ pub const KINDS: &[&str] = &[
     "two_fluid",
     "cavitation",
     "nuclei",
+    "erosion",
+    "erosion_wall",
     "nozzle",
     "fog",
     "statistics",

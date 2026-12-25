@@ -2713,6 +2713,27 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
 <a id="cavitation-runs"></a>
 ## Cavitation runs: the sheet onset and the cavity pressure
 
+- **Let the liquid give way when a cavity closes for good.** When the last
+  vapour of a cycle collapses, a liquid of constant density stops within one
+  time step, and the pressure of that step has no bound. The erosion rig
+  (`two_fluid_cavitation_erosion.toml`) ended there at 3.14 ms: −9·10¹² Pa in
+  the next step. For water set `liquid_density = "if97"` in
+  `[two_fluid.energy]`: the compressibility enters the pressure equation, the
+  collapse gives a water hammer of about 100 bar that dies out, and the run
+  goes on.
+- **Half pressure steps carry a run over a rebound.** The same rig broke at
+  3.3 ms, when the first sheet had collapsed and the water sprang back.
+  `[solver.pressure] relaxation = 0.5` with 8 outer iterations passed.
+- **A failed volume check at the end can be a matter of the last step.** With
+  loose tolerances the volume account of a step lags by 2·10⁻⁴ to 5·10⁻⁴ of
+  the flow while there is vapour, and `foehn` ends with a failed check; a run
+  that happens to stop without vapour passes. Converged steps (40 outer
+  iterations, pressure tolerance 1e-4) closed it to 6·10⁻⁹, so nothing is
+  lost. Let `[[schedule]]` converge the last few steps.
+- **Loose tolerances pay.** With vapour in the domain most of the time goes
+  into the pressure equation. `[solver.pressure] tolerance = 1e-3` and 5
+  outer iterations took 1.07 s per step where 1e-8 and 10 took 2.8 s, and the
+  vapour volume differed by 0.2 %.
 - **The first steps of a sheet are the hardest of a cavitation run.**
   Vapour fills cells within a few steps next to a steep pressure rise; the
   outer iterations of such a step stall at their cap and the next step

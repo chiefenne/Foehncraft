@@ -26,6 +26,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 502 | [From the hole of an injector to its spray](#injector-nozzle-handover) |
 | 526 | [Keep the layers of two phases still (face-based pressure force)](#two-fluid-face-force) |
 | 558 | [Follow the nuclei of cavitation one by one](#cavitation-nuclei) |
+| 554 | [Where a cavitating flow erodes its walls](#cavitation-erosion) |
 
 ---
 
@@ -1037,3 +1038,52 @@ python3 -m tools.plot.nuclei hybrid hybrid.png output/hybrid
 ```
 
 **6. Check it on your machine.** `python3 tools/check/cavitation_nuclei.py` builds, runs the tests and both cases and draws the pictures, one line per step (`--quick`: only the tests).
+<a id="cavitation-erosion"></a>
+## 554. Where a cavitating flow erodes its walls
+
+Cavitation bubbles that collapse near a wall can pit it. The erosion indicators (step 36, stage CV6) show where: they add up the energy that the vapour gives up when it collapses, and the share of it that reaches every wall face. They only observe the run; the flow is the same with and without them.
+
+**1. Set up the cavitating flow first** (recipes [407c](#two-fluid-cavitation), [407m](#two-fluid-cavitation-venturi)). The vapour must come and go in the run as it does in the machine, so the case is transient, and the mesh and the time step must carry the shed clouds. A cloud that never leaves the sheet does no damage. Let the water be compressible (`liquid_density = "if97"` in `[two_fluid.energy]`): when the last vapour of a cycle collapses, a liquid of constant density answers with a pressure without bound and the run ends.
+
+**2. Switch the indicators on.**
+
+```toml
+[two_fluid.cavitation.erosion]
+driving_pressure = 10.1e5     # Pa, absolute: the pressure that closes the cavity
+release = "rate"              # default; or "collapse-end"
+from = 4.0e-3                 # s: leave out the start of the flow
+# walls = ["plate"]           # default: every wall
+```
+
+- `driving_pressure`: vapour of the volume V holds the energy (p_d − p_v) V. For p_d take the pressure of the region where the clouds collapse, often that of the outlet. `"mean"` takes the time mean of the pressure in each cell, for a flow whose pressure differs a lot from place to place. `"local"` takes the pressure of the moment; inside a cloud that is close to the vapour pressure, so it gives a lower bound.
+- `release`: `"rate"` sends the energy off where and when the vapour condenses. `"collapse-end"` keeps it with the bubbles and sends it off when they have shrunk to their nuclei, which is where a bubble gives off its pressure wave; vapour that grows again takes the energy back.
+- `from`: the first vapour of a start from rest is not that of the running flow.
+
+**3. Read the results.**
+
+| Output | What it holds |
+|---|---|
+| `erosion.csv` | per step: the power of the collapse, sent off and on the walls (W), and the energies so far (J). `collapse_energy` = `released_energy` + `returned_energy` + `outflow_energy` + `held_energy` |
+| `erosion_<wall>.csv` | per wall face, written with the fields: `energy` (J/m²), `power_mean`, `aggressiveness` and `power_max` (W/m²), `wall_pressure_max` (Pa) |
+| field `collapse_energy` | where in the flow the vapour collapsed (J/m³) |
+| fields `wall_collapse_energy`, `wall_aggressiveness` | the two indicators in the cells at the walls |
+
+`aggressiveness` is the mean power weighted with the energy, ∫ė² dt / ∫ė dt. It is large where the energy comes in a few strong collapses, and small where the same energy trickles in. No threshold has to be chosen.
+
+**4. Compare places and designs, not depths.** The energy leaves a cell in all directions, and a wall face takes the part of the sphere that it covers. In a wedge the face is the whole ring, in a plane case an endless strip. What the model leaves out: walls that lie in the shadow of others, losses on the way, the jet of a collapse at the wall, and the material. So the map says where the wall is hit and which of two designs is hit harder. It does not say how deep the pits are.
+
+**5. Run long enough.** The map must stop changing its shape: compare `erosion_<wall>.csv` from two output times. Some ten shedding cycles are a good start.
+
+**6. The radial rig as an example.** `two_fluid_cavitation_erosion.toml` is the rig of LEGI Grenoble, in which the plate erodes between radii of 19 and 32 mm:
+
+```sh
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_erosion.toml --out output/erosion
+python3 examples/studies/radial_nozzle/compare.py output/erosion --chart wall.png
+python3 -m tools.plot.erosion damage damage.png output/erosion
+```
+
+The case starts with half pressure steps (`solver.pressure.relaxation = 0.5`, eight outer iterations): with full ones the first rebound of the sheet ends the run at 3.3 ms. At 8 ms, when the sheet beats evenly, `[[schedule]]` goes back to full ones with five outer iterations, which is faster. With these loose tolerances the volume account of a step lags by 0.02 to 0.05 % of the flow while there is vapour. The last steps therefore converge fully (40 outer iterations), and the account at the end closes to 10⁻⁸.
+
+How it compares with the experiment is in [gallery 554](../gallery/multiphase.md#cavitation-erosion). `examples/meshes/radial_nozzle.py --scale 1` writes a finer mesh; take the time step shorter by the same factor.
+
+**7. Check it on your machine.** `python3 tools/check/cavitation_erosion.py` builds, runs the tests, writes the mesh again, runs the rig and draws the pictures, one line per step (`--quick`: only the first steps of the rig).

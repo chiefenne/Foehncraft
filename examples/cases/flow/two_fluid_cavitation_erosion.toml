@@ -1,0 +1,145 @@
+# Where a cavitating flow erodes a wall: the radial rig of LEGI, Grenoble
+# (step 36, stage CV6). Water comes down a pipe 16 mm wide, meets a plate
+# and leaves through the gap of 2.5 mm between the plate and the upper wall.
+# Behind the rounded inlet edge (1 mm) the pressure falls below the vapour
+# pressure, a vapour sheet grows along the upper wall, sheds clouds, and
+# these collapse further out, where the pressure has risen again.
+#
+# The operating point is the one of the erosion tests: 31 m/s in the pipe
+# and 10.1 bar at the outlet (radius 100 mm), a cavitation number of 0.9.
+# In the experiment the plate erodes between radii of 19 and 32 mm.
+#
+# [two_fluid.cavitation.erosion] books the energy that the vapour gives up
+# when it collapses and the share that reaches each wall face:
+# erosion.csv (the run over time), erosion_plate.csv and erosion_upper.csv
+# (per face at each fields output), and the fields collapse_energy,
+# wall_collapse_energy and wall_aggressiveness.
+#
+#   foehn flow examples/cases/flow/two_fluid_cavitation_erosion.toml --out OUT
+#   python3 examples/studies/radial_nozzle/compare.py OUT --chart wall.png
+#
+# Mesh: examples/meshes/radial_nozzle.py, one wedge of 2 degrees.
+#
+# The water is compressible (liquid_density = "if97"). With a constant
+# density the run ends at 3.14 ms: there the last vapour of a cycle
+# collapses, and a liquid that cannot give way answers with a pressure that
+# has no bound.
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/radial_nozzle.su2"
+wedge = 2.0
+
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+pressure = 10.1e5
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[two_fluid]
+surface_tension = 0.0728
+lift = "none"
+wall_lubrication = "none"
+initial = 0.0
+
+[two_fluid.turbulence]
+bubble_induced = "ma2017"
+dispersed = "liquid"
+
+[two_fluid.blending]
+liquid_diameter = 1.0e-5
+
+[two_fluid.gas]
+name = "vapour"
+density = 0.02
+viscosity = 1.0e-5
+diameter = 5.0e-5
+
+[two_fluid.inflow.inlet]
+alpha = 0.0
+
+[two_fluid.energy]
+liquid_specific_heat = 4182.0
+liquid_conductivity = 0.6
+liquid_density = "if97"
+initial_temperature = 293.15
+inflow_temperature = { inlet = 293.15 }
+
+[two_fluid.energy.phase.vapour]
+specific_heat = 1900.0
+conductivity = 0.019
+density = "if97"
+
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = 2339.0
+# nuclei per m3 of liquid, and their size
+nuclei_density = 1.0e13
+nucleus_diameter = 2.0e-6
+maximum_diameter = 5.0e-5
+
+[two_fluid.cavitation.erosion]
+# the pressure where the clouds collapse, that of the outlet (Pa, absolute)
+driving_pressure = 10.1e5
+# the first vapour of the start does not count (s)
+from = 4.0e-3
+
+# the flow speeds up over 1 ms
+[tables.ramp]
+x = [0.0, 1.0e-3]
+y = [0.0, 1.0]
+
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = ["31.0 * ramp(t)", 0.0, 0.0]
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 10.1e5
+[boundary.upper]
+type = "wall"
+[boundary.plate]
+type = "wall"
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 8
+outer_tolerance = 1.0e-4
+log_every = 100
+
+[solver.pressure]
+tolerance = 1.0e-3
+relaxation = 0.5                    # half a pressure step per outer iteration: with full ones the first rebound of the sheet, at 3.3 ms, ends the run
+
+# from here on the sheet beats evenly: full pressure steps with fewer outer iterations are faster
+[[schedule]]
+at_time = 8.0e-3
+set = { solver.pressure.relaxation = 1.0, solver.outer_iterations = 5 }
+
+# the last steps converge fully: the volume account at the end is then that of the model, not of loose tolerances
+[[schedule]]
+at_time = 1.1994e-2
+set = { solver.outer_iterations = 40, solver.outer_tolerance = 1.0e-7, solver.pressure.tolerance = 1.0e-4 }
+
+[time]
+scheme = "bdf1"
+time_step = 1.4e-6
+end_time = 1.2e-2
+
+[output]
+fields_interval = 2.0e-4
+
+[verification]
+require_convergence = false

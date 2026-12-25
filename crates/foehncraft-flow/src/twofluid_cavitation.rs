@@ -30,6 +30,10 @@
 //!    its bubble size α/n), with n = `nuclei_density` at the inlets (the
 //!    nuclei the liquid brings).
 
+#[path = "twofluid_erosion.rs"]
+pub mod erosion;
+pub use erosion::{ErosionSection, ErosionTotals};
+
 use super::{Energy, TwoFluid};
 use crate::device::{Buf, CavitationBufs, CavitationConsts, CavitationOp};
 use crate::diag::{self, Diagnostic};
@@ -86,6 +90,9 @@ pub struct CavitationSection {
     /// cavity becomes the continuous phase).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vapour_max: Option<f64>,
+    /// Erosion indicators: the energy of the collapses on the walls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub erosion: Option<ErosionSection>,
 }
 
 /// The totals of cavitation per step.
@@ -109,6 +116,9 @@ pub struct CavitationTotals {
     pub diameter_max: f64,
     /// The sub-steps of the number density's transport.
     pub iterations: usize,
+    /// The erosion indicators (CV6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub erosion: Option<ErosionTotals>,
 }
 
 /// The state of cavitation.
@@ -129,6 +139,8 @@ pub struct Cav {
     /// has not seen yet, and the share of it that a step takes
     /// (`[nuclei.hybrid]`, CV7).
     pub(super) exchange: Option<(Buf, f64)>,
+    /// The erosion indicators (CV6).
+    pub(super) erosion: Option<Box<erosion::Erosion>>,
 }
 
 fn bad(code: &'static str, key: &str, msg: String) -> anyhow::Error {
@@ -311,7 +323,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             format!("[two_fluid.cavitation] condensation_floor {f} must be in [0, 1)"),
         ));
     }
-    Ok(())
+    erosion::validate(case, c)
 }
 
 /// True for a boundary through which the liquid and its nuclei enter.
@@ -402,6 +414,10 @@ pub(super) fn attach(
     let flux = dev.alloc(nf)?;
     let inflow = dev.alloc(nb)?;
     dev.upload(inflow, &b)?;
+    let erosion = match &c.erosion {
+        Some(e) => Some(Box::new(erosion::attach(dev, case, e, mesh, nc, nb)?)),
+        None => None,
+    };
     Ok(Some(Cav {
         phase,
         k,
@@ -413,6 +429,7 @@ pub(super) fn attach(
         flux,
         inflow,
         exchange,
+        erosion,
     }))
 }
 
@@ -588,6 +605,8 @@ pub(super) fn transport(
         dt: dt / steps as f64,
         ..consts(en, cav, dt)
     };
+    // (CV6: the energy the collapsing bubbles hold moves with them)
+    let carried = cav.erosion.as_deref().filter(|e| e.carries());
     for _ in 0..steps {
         dev.two_fluid_cavitation(
             CavitationOp::Number,
@@ -601,6 +620,20 @@ pub(super) fn transport(
             &k,
         )?;
         dev.copy(cav.number_new, cav.number)?;
+        if let Some(e) = carried {
+            dev.two_fluid_cavitation(
+                CavitationOp::Number,
+                &CavitationBufs {
+                    flux: Some(cav.flux),
+                    inflow: Some(e.none_in),
+                    number: Some(e.held),
+                    number_new: Some(e.held_new),
+                    ..Default::default()
+                },
+                &k,
+            )?;
+            dev.copy(e.held_new, e.held)?;
+        }
     }
     Ok(steps)
 }
@@ -649,6 +682,50 @@ pub(super) fn exchange(
     dev.upload(cav.number, &n)?;
     dev.upload(pending, &moved)?;
     Ok((out, clipped))
+}
+
+/// After [`grow`]: the energy of the vapour that condensed in the step and
+/// its share on the walls (CV6).
+pub(super) fn collapse(
+    fl: &mut Flow,
+    tf: &TwoFluid,
+    en: &Energy,
+    cav: &mut Cav,
+    dt: f64,
+) -> Result<()> {
+    let Some(e) = cav.erosion.as_deref_mut() else {
+        return Ok(());
+    };
+    let dev = fl.dev.as_mut();
+    let mut p = dev.download(fl.f.p)?;
+    for (p, b) in p.iter_mut().zip(dev.download(en.p_base)?) {
+        *p += b;
+    }
+    let p_v: Vec<f64> = dev
+        .download(en.liquid.t)?
+        .into_iter()
+        .map(|t| kc::vapour_pressure(&cav.k, t))
+        .collect();
+    let v0 = std::f64::consts::PI * cav.k.d0.powi(3) / 6.0;
+    let nuclei: Vec<f64> = dev
+        .download(cav.number)?
+        .into_iter()
+        .map(|n| n * v0)
+        .collect();
+    let alpha = dev.download(tf.disp[cav.phase].ph.alpha)?;
+    let dalpha = dev.download(cav.dalpha)?;
+    e.step(
+        dev,
+        &erosion::Cells {
+            vol: &fl.disc.cell_volume,
+            p: &p,
+            p_v: &p_v,
+            alpha: &alpha,
+            dalpha: &dalpha,
+            nuclei: &nuclei,
+        },
+        dt,
+    )
 }
 
 /// The vapour made and condensed in the step of size `dt` with the rate
@@ -703,6 +780,9 @@ pub(super) fn download(
     fields.push(("bubble_diameter".to_string(), d));
     fields.push(("mass_transfer".to_string(), g));
     fields.push(("pressure_above_vapour".to_string(), margin));
+    if let Some(e) = &cav.erosion {
+        e.fields(fields);
+    }
     Ok(())
 }
 
@@ -737,15 +817,22 @@ impl Cav {
         if let Some((x, _)) = self.exchange {
             out.push(("cavitation_exchange".to_string(), dev.download(x)?));
         }
+        if let Some(e) = &self.erosion {
+            out.extend(e.restart_cells(dev)?);
+        }
         Ok(out)
     }
 
     /// Takes the arrays of [`Self::restart_cells`] by name from `get`.
     pub(super) fn restore_cells(
-        &self,
+        &mut self,
         dev: &mut dyn crate::device::FlowDevice,
         get: &mut dyn FnMut(&str) -> Result<Vec<f64>>,
+        totals: Option<&CavitationTotals>,
     ) -> Result<()> {
+        if let Some(e) = self.erosion.as_deref_mut() {
+            e.restore(dev, get, totals.and_then(|t| t.erosion.as_ref()))?;
+        }
         dev.upload(self.number, &get("cavitation_number")?)?;
         dev.upload(self.dalpha, &get("cavitation_dalpha")?)?;
         dev.upload(self.diam, &get("cavitation_diameter")?)?;

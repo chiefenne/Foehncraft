@@ -1586,6 +1586,153 @@ fn bubbles_collapse_above_the_vapour_pressure() {
     assert!(e.abs() < 1e-2, "vapour mass off by {e}");
 }
 
+/// The collapse box with the erosion indicators of `extra`.
+fn erosion_case(steps: usize, extra: &str) -> FlowCase {
+    let table = format!(
+        "[two_fluid.cavitation.erosion]\ndriving_pressure = 5000.0\n{extra}\n[boundary.xmin]"
+    );
+    cavitation_case(
+        steps,
+        &[
+            ("pressure = 1000.0", "pressure = 5000.0"),
+            ("initial = 0.0\n", "initial = 0.01\n"),
+            ("[boundary.xmin]", &table),
+        ],
+    )
+}
+
+fn erosion_last(dir: &Path, name: &str) -> f64 {
+    let (head, rows) = table(&dir.join("erosion.csv"));
+    let c = head.iter().position(|h| h == name).unwrap();
+    rows.last().unwrap()[c]
+}
+
+/// Erosion indicators (CV6): vapour that collapses at 5000 Pa gives the
+/// energy (p_d − p_v) V of the vapour condensed, whichever way it is
+/// released; the books close, the three walls of the open box take their
+/// solid angle of it, the wall files sum to the same energy, and the flow
+/// is the flow without the indicators, bit for bit.
+#[test]
+fn collapse_energy_reaches_the_walls() {
+    let plain = out("ero_plain");
+    let base = cavitation_case(
+        80,
+        &[
+            ("pressure = 1000.0", "pressure = 5000.0"),
+            ("initial = 0.0\n", "initial = 0.01\n"),
+        ],
+    );
+    run(&base, "ero_plain", &plain, |_| {}).unwrap();
+    let vapour = cavitation_column(&plain, "vapour_volume");
+    let rho_v = last_of(&plain, "density_vapour_max");
+    let condensed = *cavitation_column(&plain, "condensed_sum").last().unwrap() / rho_v;
+    let mut wall = Vec::new();
+    for (name, release) in [("rate", "rate"), ("end", "collapse-end")] {
+        let dir = out(&format!("ero_{name}"));
+        let case = erosion_case(80, &format!("release = \"{release}\""));
+        run(&case, "ero", &dir, |_| {}).unwrap();
+        assert_eq!(cavitation_column(&dir, "vapour_volume"), vapour, "{name}");
+        let get = |k: &str| erosion_last(&dir, k);
+        let exact = (5000.0 - 2339.0) * condensed;
+        let made = get("collapse_energy");
+        assert!(
+            (made / exact - 1.0).abs() < 1e-3,
+            "{name}: {made} against {exact}"
+        );
+        let books = get("released_energy")
+            + get("returned_energy")
+            + get("outflow_energy")
+            + get("held_energy");
+        assert!(
+            (books / made - 1.0).abs() < 1e-10,
+            "{name}: books {books}, {made}"
+        );
+        // four cells about the centre, three of the four sides are walls
+        let share = get("wall_energy") / get("released_energy");
+        assert!(share > 0.5 && share < 0.95, "{name}: share {share}");
+        let mut sum = 0.0;
+        for w in ["xmin", "xmax", "ymin"] {
+            let (h, rows) = table(&dir.join(format!("erosion_{w}.csv")));
+            let at = |n: &str| h.iter().position(|x| x == n).unwrap();
+            for r in &rows {
+                sum += r[at("area")] * r[at("energy")];
+                assert!(r[at("aggressiveness")] <= r[at("power_max")] * (1.0 + 1e-12));
+                assert!(r[at("aggressiveness")] >= r[at("power_mean")]);
+                assert!((r[at("wall_pressure_max")] - 5000.0).abs() < 100.0);
+            }
+        }
+        assert!((sum / get("wall_energy") - 1.0).abs() < 1e-10);
+        wall.push(get("wall_power_max"));
+        if name == "end" {
+            // nothing leaves before the bubbles are nuclei (0.47 ms)
+            let (h, rows) = table(&dir.join("erosion.csv"));
+            let c = h.iter().position(|x| x == "released_energy").unwrap();
+            assert_eq!(rows[30][c], 0.0);
+            assert!(get("released_energy") > 0.5 * made);
+        }
+    }
+}
+
+/// A restart continues the erosion indicators: 20 + 60 steps against 80,
+/// and starts them when the first run had none.
+#[test]
+fn restart_continues_the_erosion_indicators() {
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let release = "release = \"collapse-end\"";
+    let whole = out("ero_whole");
+    run(&erosion_case(80, release), "ero_whole", &whole, |_| {}).unwrap();
+    let a = out("ero_a");
+    let mut first = erosion_case(20, release);
+    first.run.restart_final = true;
+    run(&first, "ero_a", &a, |_| {}).unwrap();
+    let mut second = erosion_case(80, release);
+    second.run.restart = Some(a.join("restart.h5"));
+    let b = out("ero_b");
+    run(&second, "ero_b", &b, |_| {}).unwrap();
+    for name in [
+        "collapse_energy",
+        "released_energy",
+        "outflow_energy",
+        "wall_energy",
+    ] {
+        let (x, y) = (erosion_last(&whole, name), erosion_last(&b, name));
+        assert!((x - y).abs() <= 1e-9 * x.abs(), "{name}: {x} against {y}");
+    }
+    let mut none = first.clone();
+    none.two_fluid.cavitation.as_mut().unwrap().erosion = None;
+    let c = out("ero_c");
+    run(&none, "ero_c", &c, |_| {}).unwrap();
+    second.run.restart = Some(c.join("restart.h5"));
+    let d = out("ero_d");
+    run(&second, "ero_d", &d, |_| {}).unwrap();
+    let (x, y) = (
+        erosion_last(&whole, "collapse_energy"),
+        erosion_last(&d, "collapse_energy"),
+    );
+    assert!(y > 0.0 && y < x, "{y} against {x}");
+}
+
+/// The settings `[two_fluid.cavitation.erosion]` refuses.
+#[test]
+fn erosion_refusals() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_cavitation_box.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    for table in [
+        "driving_pressure = -1.0",
+        "driving_pressure = 1e5\nfrom = -1.0",
+        "driving_pressure = \"mean\"\nwalls = [\"ymax\"]",
+    ] {
+        let text = base.replace(
+            "[boundary.xmin]",
+            &format!("[two_fluid.cavitation.erosion]\n{table}\n[boundary.xmin]"),
+        );
+        assert_eq!(refused(&text), "CAV001", "{table}");
+    }
+}
+
 /// A restart continues cavitation: 50 + 50 steps give the vapour, the
 /// bubbles and their size of 100.
 #[test]
