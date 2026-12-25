@@ -938,6 +938,8 @@ pub struct ScalarTurbOps {
     pub bc_a: Buf,
     /// Model of Pr_t (`turb::thermal::PRT_*`) and its constant.
     pub prt: (u32, f64),
+    /// Its constant per face instead (a Pr_t per fluid region, D194).
+    pub prt_face: Option<Buf>,
     /// Output: the face diffusivity.
     pub gamma: Buf,
     /// Output: b of the flux faces (per boundary face).
@@ -961,6 +963,8 @@ pub struct ScalarWallOps {
     pub law: u32,
     /// Pr_t of the log layer.
     pub prt: f64,
+    /// Pr_t per face instead (a Pr_t per fluid region, D194).
+    pub prt_face: Option<Buf>,
     /// T⁺ is taken at ỹ⁺ = max(y⁺, `y_floor`) (11.06 with the scalable
     /// momentum treatment, else 0).
     pub y_floor: f64,

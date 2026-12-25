@@ -1776,6 +1776,9 @@ fn boundary_plane(
 pub struct CheckContext {
     /// Laminar flow (turbulence values unused).
     pub laminar: bool,
+    /// The cell zones of the laminar regions of a case with a turbulence
+    /// model (D194, stage MF-C).
+    pub laminar_zones: Vec<String>,
     /// A transient case (`[time]`).
     pub transient: bool,
     /// The potential-flow start (D52).
@@ -2280,7 +2283,28 @@ pub fn check<'a>(
             _ => {}
         }
         let t = bc.turbulence().given();
-        if laminar && !t.is_empty() {
+        // (a boundary of a laminar region, stage MF-C)
+        let of_laminar_region = !ctx.laminar_zones.is_empty()
+            && mesh.boundaries.iter().any(|p| {
+                &p.name == name
+                    && p.range().all(|f| {
+                        let z = mesh.cell_zone[mesh.owner[f] as usize] as usize;
+                        ctx.laminar_zones.contains(&mesh.zones[z])
+                    })
+            });
+        if of_laminar_region {
+            if !t.is_empty() {
+                push(
+                    Level::Warning,
+                    diag::BC_TURBULENCE_UNUSED,
+                    Some(name),
+                    format!(
+                        "{} unused: the fluid region of this boundary is laminar",
+                        t.join(", ")
+                    ),
+                );
+            }
+        } else if laminar && !t.is_empty() {
             push(
                 Level::Warning,
                 diag::BC_TURBULENCE_UNUSED,

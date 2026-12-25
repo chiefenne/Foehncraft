@@ -452,7 +452,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `BC006` | error | `profile = "parabolic"` without `max_velocity` or `profile_axes`. |
 | `BC007` | warning | `max_velocity` or `profile_axes` without a parabolic profile. |
 | `BC008` | warning | A mass-flow inlet with a negative mass flow. |
-| `BC009` | warning | Turbulence values in a laminar case. |
+| `BC009` | warning | Turbulence values in a laminar case, or on a boundary of a laminar fluid region. |
 | `BC010` | warning | A wall velocity with a component normal to the wall. |
 | `BC011` | note | The exact solution leaves the domain through a velocity inlet. |
 | `BC012` | warning | A velocity inlet whose velocity points out of the domain. |
@@ -625,6 +625,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `LES003` | error | An invalid Runge–Kutta step `[time] scheme = "rk3"` or `"rk3-imex"` (step 37, LES7): a turbulence model, regions, a multiphase model, a variable density or the all-speed form, sprays or fog, a moving mesh, rotating frames, immersed bodies, convective outlets, an algorithm other than `piso`, or `error_tolerance`. |
 | `REG009` | error | `temperature = "inlet"` in `[regions.<name>.initial]` for a region whose fluid part has no inlet with `[boundary.<name>.energy] temperature`. |
 | `REG010` | note | The start values of the regions and fluid parts and where they come from: given, a boundary value, a Laplace solve between the pressure boundaries of a part, or the inlets. |
+| `REG011` | error | A model of a fluid region that cannot be (D194, MF1): `turbulence` other than `laminar` or the model of `[turbulence]`, a laminar and a turbulent region of one fluid part, a `turbulent_prandtl` that is not > 0 or beside another model of Pr_t, turbulence start values in a laminar region, or a region model with `[les]`, `[[mrf]]` or `[[sliding]]`. |
 | `PRS001` | error | An absolute pressure value (`[fluid] pressure_values = "absolute"`, the default from case format 0.7, D239) that is zero or negative: a boundary `pressure` or `total_pressure`, `[initial] pressure`, `[pressure] reference_value` or an operating pressure; set `pressure_values = "gauge"` for values relative to the operating pressure. |
 | `PRS002` | warning | An absolute pressure below 1 kPa in a gas (density below 50 kg/m³): it looks like a gauge value; set `[fluid] pressure_values = "gauge"` if it is one. |
 | `PRS003` | error | A fluid part whose operating pressure cannot be taken from its pressure boundaries (absolute values, D239): their values are expressions only; give `[fluid] operating_pressure` or `[regions.<name>] operating_pressure`. |

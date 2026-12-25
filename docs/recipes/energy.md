@@ -831,10 +831,11 @@ Rules the run checks before it starts:
   pressure inlet) of its own (REG003). The log lists the parts with their
   regions, fluids and boundaries (REG005): check that each part has the
   boundaries you meant.
-- Not yet with several fluids (REG006): the variable density, gravity, a
-  rotating zone or frame, passive scalars, convective outlets and periodic
-  boundaries. Both SIMPLEC and the coupled solver run several fluids. They come with the next stages (MF-B
-  variable density per part, MF-C models per region).
+- Not yet with several fluids (REG006): a closed volume of a variable
+  density, gravity outside a heat pipe, a rotating zone or frame, passive
+  scalars and convective outlets. Both SIMPLEC and the coupled solver run
+  several fluids.
+- One fluid laminar, the other turbulent: [recipe PRNUM](#region-models).
 
 The report gives the heat flow through every interface
 (`interface-<solid>` for the `[fluid]`, `interface-<fluid region>-<solid>`
@@ -844,6 +845,46 @@ counterflow exchanger against ε–NTU.
 
 ```
 target/release/foehn flow examples/cases/flow/cht_counterflow_two_fluids.toml --out output/two_fluids
+```
+
+<a id="region-models"></a>
+## PRNUM. Make one fluid region laminar beside a turbulent one, and give a region its own turbulent Prandtl number
+
+`[turbulence]` sets the model of the case. A fluid region may switch it
+off, or change the turbulent Prandtl number of its fluid:
+
+```toml
+[turbulence]
+model = "k-omega-sst"
+
+[regions.oil]
+kind = "fluid"
+zones = ["tube_side"]
+material = "light-oil"
+turbulence = "laminar"           # no eddy viscosity and no wall functions here
+
+[regions.air]
+kind = "fluid"
+zones = ["shell_side"]
+turbulent_prandtl = 0.9          # default: [energy] turbulent_prandtl
+```
+
+- **Decide by the Reynolds number of each stream**, on its hydraulic
+  diameter: below about 2300 in a duct it is laminar. A turbulence model
+  does not find that out by itself: in the air gap of gallery PRNUM
+  (Re = 1489) SST raises the pressure drop by 23 % and the heat by 16 %.
+- A region is laminar or takes the model of `[turbulence]`; two different
+  turbulence models in one run are refused (REG011).
+- The model is that of a whole fluid part. Regions of the same fluid that
+  touch must be laminar together (REG011 names a face where they are not).
+- The log names the model of every part (REG005). The field `nu_t` is
+  exactly zero in a laminar region, and k, ω or ε are written as zero there.
+- Inlets of a laminar region need no turbulence values; given ones are
+  ignored with the warning BC009.
+- Not with `[les]`, `[[mrf]]` or `[[sliding]]` (REG011).
+
+```
+target/release/foehn flow examples/cases/flow/cht_laminar_gas_turbulent_water.toml --out output/region_models
 ```
 
 <a id="buoyancy"></a>

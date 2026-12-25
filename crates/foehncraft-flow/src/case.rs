@@ -2051,6 +2051,15 @@ impl FlowCase {
     pub fn check_context(&self) -> bc::CheckContext {
         bc::CheckContext {
             laminar: self.turbulence.is_laminar(),
+            laminar_zones: if crate::fluids::has_laminar_region(self) {
+                self.regions
+                    .values()
+                    .filter(|r| r.turbulence == Some(crate::turbulence::TurbulenceModel::Laminar))
+                    .flat_map(|r| r.zones.iter().cloned())
+                    .collect()
+            } else {
+                Vec::new()
+            },
             transient: self.time.is_some(),
             potential_flow: self.initial.potential_flow,
             // (gravity on two fluids or on a density that changes drives too)

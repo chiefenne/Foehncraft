@@ -4978,10 +4978,9 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
     }
 
     fn scalar_turb_faces(&mut self, a: &ScalarTurbOps) -> Result<()> {
-        check(
-            &[a.gamma, a.bc_b],
-            &[a.mu, a.mu_eff, a.gamma0, a.wall, a.fq, a.bc_a],
-        )?;
+        let mut ins = vec![a.mu, a.mu_eff, a.gamma0, a.wall, a.fq, a.bc_a];
+        ins.extend(a.prt_face);
+        check(&[a.gamma, a.bc_b], &ins)?;
         let args = e::ScalarTurbArgs {
             m: self.m,
             mu: self.r(a.mu),
@@ -4992,6 +4991,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             bc_a: self.r(a.bc_a),
             prt_model: a.prt.0,
             prt: a.prt.1,
+            prt_face: a.prt_face.map_or(Raw::EMPTY, |b| self.r(b)),
             gamma: self.r(a.gamma),
             bc_b: self.r(a.bc_b),
         };
@@ -5004,7 +5004,9 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         };
         let mut outs = vec![a.gamma, a.bc_b];
         outs.extend(a.t_plus);
-        check(&outs, &[a.y_plus, a.mu, a.gamma0, a.fq, a.bc_a])?;
+        let mut ins = vec![a.y_plus, a.mu, a.gamma0, a.fq, a.bc_a];
+        ins.extend(a.prt_face);
+        check(&outs, &ins)?;
         let args = e::ScalarWallArgs {
             m: self.m,
             faces,
@@ -5015,6 +5017,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             bc_a: self.r(a.bc_a),
             law: a.law,
             prt: a.prt,
+            prt_face: a.prt_face.map_or(Raw::EMPTY, |b| self.r(b)),
             y_floor: a.y_floor,
             gamma: self.r(a.gamma),
             bc_b: self.r(a.bc_b),

@@ -1311,5 +1311,56 @@ pub fn full_state(
     ] {
         *dst = v.boundary_faces_to_full(src, fni, 0.0);
     }
+    s.turbulence = fluid
+        .turbulence
+        .as_ref()
+        .map(|t| full_turbulence(v, t, fni));
     Ok(s)
+}
+
+/// The turbulence of the fluid view on the full mesh for the output: k, ω
+/// or ε, ν_t and the rest are 0 in the solids.
+fn full_turbulence(
+    v: &FluidView,
+    t: &crate::turbulence::TurbState,
+    fni: usize,
+) -> crate::turbulence::TurbState {
+    let cells = |x: &[f64]| v.cells_to_full(x, 0.0);
+    let faces = |x: &[f64]| v.boundary_faces_to_full(x, fni, 0.0);
+    crate::turbulence::TurbState {
+        epsilon: t.epsilon,
+        k: cells(&t.k),
+        omega: cells(&t.omega),
+        nu_t: cells(&t.nu_t),
+        k_old: None,
+        omega_old: None,
+        mu_eff: v.faces_to_full(&t.mu_eff, false, 0.0),
+        k_b: faces(&t.k_b),
+        omega_b: faces(&t.omega_b),
+        u_tau: faces(&t.u_tau),
+        y_plus: faces(&t.y_plus),
+        wall_blending: t.wall_blending.as_deref().map(faces),
+        p_modified: cells(&t.p_modified),
+        pb_modified: faces(&t.pb_modified),
+        wall_distance: if t.wall_distance.is_empty() {
+            Vec::new()
+        } else {
+            cells(&t.wall_distance)
+        },
+        zeta: t.zeta.as_ref().map(|z| crate::turbulence::ZetaState {
+            zeta: cells(&z.zeta),
+            f: cells(&z.f),
+            zeta_old: None,
+            zeta_b: faces(&z.zeta_b),
+            f_b: faces(&z.f_b),
+            t: cells(&z.t),
+        }),
+        amg: Vec::new(),
+        fr1: t.fr1.as_deref().map(cells),
+        hybrid: t
+            .hybrid
+            .iter()
+            .map(|(n, x)| (n.clone(), cells(x)))
+            .collect(),
+    }
 }
