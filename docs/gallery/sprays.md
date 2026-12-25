@@ -2404,7 +2404,10 @@ carries them to the weir. `spray_sugar_fluid_bed.toml` is a slice of a
 small one, 0.8 m long. 18 g/s of wet crystals (0.35 to 0.9 mm, 55 °C, 0.3 %
 moisture as a film of saturated syrup) fall in on the left. Air of 100 °C
 blows at 0.7 m/s below the first half and of 15 °C at 0.55 m/s below the
-second, about three times what the crystals need to float.
+second, about three times what the crystals need to float. The crystals
+leave over a weir of 60 mm through an airlock, which lets no air out: with
+an open outlet there the air dragged them along and half of the bed was gone
+after three seconds.
 
 The crystals are the wet solid parcels of
 [gallery 396c](#sugar-flash-dryer). There they were a thin cloud; here they
@@ -2467,7 +2470,7 @@ steps of this track. A crowded cell can pass close packing by some per cent
 for a few steps (@MAX here). Eight parcels per cell leave noise in the
 solids share, and cells of 6.7 mm in a bed of about 50 mm show only the
 largest bubbles; the 2D slice also lets bubbles grow larger than in a real
-bed. No measured bed is compared yet. The run uses the CPU, @T on three
+bed. No measured bed is compared yet. The run uses the CPU, @T on four
 threads.
 
 ```bash

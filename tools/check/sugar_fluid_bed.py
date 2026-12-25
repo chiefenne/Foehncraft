@@ -15,7 +15,7 @@ Needs Python 3, cargo and `pip install h5py numpy matplotlib` (matplotlib
 for the pictures of `--long` only). `--profile ci` takes the build profile of the CI in place of
 the release build. `--only WORDS` runs the build and then only the steps
 whose name contains one of the words (separated by commas). `--long` adds
-the six velocities of the fluidisation curve, the dryer-cooler to 10 s and
+the six velocities of the fluidisation curve, the dryer-cooler to 6 s and
 the pictures of the gallery (about two hours in all).
 """
 
@@ -177,7 +177,7 @@ def main():
         step("dryer-cooler, first 0.1 s", [foehn, "flow", DRYER, "--set", "time.end_time=0.1", "--out", out("short")],
              dryer("short", 100), fresh=["short"])
         if long:
-            step("dryer-cooler, 10 s", [foehn, "flow", DRYER, "--out", out("dryer")], dryer("dryer", 10000), fresh=["dryer"])
+            step("dryer-cooler, 6 s", [foehn, "flow", DRYER, "--out", out("dryer")], dryer("dryer", 6000), fresh=["dryer"])
             step("pictures",
                  [sys.executable, "-m", "tools.plot.sugar_fluid_bed", out("pictures"), out("dryer"), out("curve")],
                  pictures(["sugar_fluid_bed.png", "sugar_fluid_bed_profile.png", "fluidisation_curve.png"]),

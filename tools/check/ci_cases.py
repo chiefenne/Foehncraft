@@ -421,7 +421,7 @@ ARGS = {
     F + "spray_a_dense.toml": ["--set", "time.end_time=3e-5"],
     F + "spray_a.toml": ["--set", "time.end_time=1e-5"],
     F + "fuel_jet_supercritical.toml": ["--set", "solver.max_iterations=100"],
-    # the dense beds: 200 of 800 steps, and 100 of the 10 000 of the dryer-cooler
+    # the dense beds: 200 of 800 steps, and 100 of the 6000 of the dryer-cooler
     F + "spray_fluidisation.toml": ["--set", "time.end_time=0.2"],
     F + "spray_sugar_fluid_bed.toml": ["--set", "time.end_time=0.1"],
     # the cellular hydrogen flame (H1): 200 of its 2000 steps (4 ms, the cells form)

@@ -1524,7 +1524,7 @@ close_packing = 0.63               # solids share of particles poured at random
 
 [[spray.fill]]                     # the bed at the start
 lower = [0.0, 0.0, 0.0]
-upper = [0.4, 0.04, 0.01]
+upper = [0.4, 0.05, 0.01]
 solid_fraction = 0.55
 parcels_per_cell = 8
 size = { distribution = "rosin-rammler", mean = 6e-4, spread = 4.0, min = 3.5e-4, max = 9e-4 }
@@ -1548,12 +1548,15 @@ mode = "rebound"
    time should lie near `close_packing`, with short peaks above it in a
    bubbling bed.
 5. **Let the coupling converge or give it two passes.** `passes =
-   "converged"` with `tolerance = 5e-3` and `max_passes = 2` to 4;
+   "converged"` with `tolerance = 5e-3` and `max_passes = 3` or 4;
    `coupling_lag` in `spray.csv` is what is left.
 6. **Wet solids** ([recipe 396c](#sugar-flash-dryer)) work in the bed as in
    a dilute stream; `[[spray.fill]] moisture` and `temperature` start a bed
    near its working state, which saves the start-up time.
-7. `[spray.dense]` switches `liquid_volume = "displaces-gas"` on by itself
+7. **Let the solids out through a wall.** A real bed discharges through an
+   airlock: a `wall` for the gas with `[spray.boundary.<name>] mode =
+   "escape"` for the particles. A pressure outlet there blows the bed out.
+8. `[spray.dense]` switches `liquid_volume = "displaces-gas"` on by itself
    and has its own exchange with the cells around a parcel, so it takes no
    `spreading_radius`. It runs on the CPU.
 

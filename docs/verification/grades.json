@@ -4276,9 +4276,24 @@
    "gaps": [
     "no measured drying curve of a sugar crystal or a sugar droplet compared yet; the crystallisation constants are orders of magnitude and need calibration",
     "water diffusion inside the amorphous layer is not resolved; no nucleation in solution droplets (they dry amorphous)",
-    "dilute flow only: no particle contacts, no packing, no deposit growth on the walls (variants B and C); CPU only",
+    "no deposit growth on the walls (variant C), no cohesion of moist crystals; CPU only",
     "`spray_sugar_flash_dryer_injectors` has no run in the verification manual or in CI",
     "`spray_sugar_spray_dryer_injectors` has no run in the verification manual or in CI"
+   ],
+   "range": {}
+  },
+  {
+   "id": "spray.dense_bed",
+   "title": "Dense particle flow (MP-PIC): beds of particles with the drag of a crowd, particle stress and collision damping (sugar drying variant B)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured bed compared yet: bubble size, bed expansion and segregation are not validated; a single sphere with Beetstra's drag at Re 400 has 43 % more drag than Schiller and Naumann",
+    "no static friction (a heap has no angle of repose), no heat conduction through contacts, no heat transfer to immersed plates, no cohesion of moist crystals, no rotating drum",
+    "a crowded cell passes close packing by some per cent for a few steps (single cells up to 0.78 in a violently bubbling bed); CPU only"
    ],
    "range": {}
   }

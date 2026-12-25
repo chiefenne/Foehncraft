@@ -8,7 +8,7 @@
 # of 15 °C at 0.55 m/s into the second (cooler), about three times what the
 # crystals need to float. 18 g/s of wet sugar (0.35 to 0.9 mm, 55 °C, 0.3 %
 # moisture as a film of saturated syrup) falls in on the left; the bed
-# carries it to the weir of 60 mm on the right.
+# carries it to the weir of 60 mm on the right and an airlock behind it.
 #
 # The crystals are parcels with the film physics of
 # spray_sugar_flash_dryer.toml. `[spray.dense]` lets them fill the bed:
@@ -20,7 +20,7 @@
 # state after some seconds.
 #
 # Cells of 6.7 mm are eleven crystals wide: bubbles of a few cells, no
-# single contacts. 10 s take about an hour on 3 threads.
+# single contacts. 6 s take about 45 minutes on 4 threads.
 
 case_format = "0.7"
 
@@ -94,9 +94,11 @@ mass_fractions = { H2O = 0.006, O2 = 0.2316, N2 = 0.7624 }
 [boundary.ymax]
 type = "static-pressure-outlet"
 pressure = 0.0
+# the discharge above the weir: an airlock, so crystals leave and no air
 [boundary.xmax]
-type = "static-pressure-outlet"
-pressure = 0.0
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
 [boundary.xmin]
 type = "wall"
 [boundary.xmin.energy]
@@ -117,7 +119,7 @@ type = "symmetry"
 [time]
 scheme = "bdf2"
 time_step = 0.001
-end_time = 10.0
+end_time = 6.0
 
 [spray]
 wall_mode = "rebound"
@@ -157,6 +159,8 @@ sticky_temperature_difference = 10.0
 mode = "rebound"
 [spray.boundary.cold_air]
 mode = "rebound"
+[spray.boundary.xmax]
+mode = "escape"
 
 # close packing, stress and restitution keep their defaults (0.63, 10 Pa, 0.9)
 [spray.dense]
@@ -164,7 +168,7 @@ drag = "gidaspow"
 
 [[spray.fill]]
 lower = [0, 0.0, 0.0]
-upper = [0.2, 0.04, 0.01]
+upper = [0.2, 0.05, 0.01]
 solid_fraction = 0.55
 parcels_per_cell = 8
 size = { distribution = "rosin-rammler", mean = 0.6e-3, spread = 4.0, min = 0.35e-3, max = 0.9e-3 }
@@ -173,7 +177,7 @@ temperature = 328.15
 
 [[spray.fill]]
 lower = [0.2, 0.0, 0.0]
-upper = [0.4, 0.04, 0.01]
+upper = [0.4, 0.05, 0.01]
 solid_fraction = 0.55
 parcels_per_cell = 8
 size = { distribution = "rosin-rammler", mean = 0.6e-3, spread = 4.0, min = 0.35e-3, max = 0.9e-3 }
@@ -182,7 +186,7 @@ temperature = 338.15
 
 [[spray.fill]]
 lower = [0.4, 0.0, 0.0]
-upper = [0.6, 0.04, 0.01]
+upper = [0.6, 0.05, 0.01]
 solid_fraction = 0.55
 parcels_per_cell = 8
 size = { distribution = "rosin-rammler", mean = 0.6e-3, spread = 4.0, min = 0.35e-3, max = 0.9e-3 }
@@ -191,7 +195,7 @@ temperature = 330.15
 
 [[spray.fill]]
 lower = [0.6, 0.0, 0.0]
-upper = [0.8, 0.04, 0.01]
+upper = [0.8, 0.05, 0.01]
 solid_fraction = 0.55
 parcels_per_cell = 8
 size = { distribution = "rosin-rammler", mean = 0.6e-3, spread = 4.0, min = 0.35e-3, max = 0.9e-3 }
@@ -202,7 +206,7 @@ temperature = 315.15
 mode = "two-way"
 passes = "converged"
 tolerance = 5e-3
-max_passes = 2
+max_passes = 3
 
 [solver]
 tolerance = 1e-6
