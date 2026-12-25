@@ -19,7 +19,7 @@ them:
                              minutes)
     flame between cargo      a slow flame opens the plate, then turns into a
                              detonation that ends within 3 % of the
-                             Chapman-Jouguet speed (15 minutes)
+                             Chapman-Jouguet speed (10 minutes)
 
 then draws the gallery pictures and the animation. It prints one line per
 step: PASS or FAIL and the numbers. Logs and results go to
@@ -198,7 +198,7 @@ def cargo_flame(status, out, err):
         ("the front runs within 3 % of the Chapman-Jouguet speed", abs(speed / cj - 1.0) < 0.03),
         ("the plate opens before the detonation", opened < start),
         ("the plate has not reached its stop by then", then < 0.09),
-        ("both ways of burning take part", min(e["burnt_by_flame"], e["burnt_by_ignition"]) > 0.0),
+        ("both ways of burning take part", min(e["ledger"]["burnt_by_flame"], e["ledger"]["burnt_by_ignition"]) > 0.0),
         ("ledger", max(mass, energy) < 1e-10),
     ])
     return ok, (f"plate opens at {opened * 1e3:.1f} ms, detonation in the last metre at {start * 1e3:.1f} ms with "

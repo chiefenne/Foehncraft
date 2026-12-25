@@ -1070,8 +1070,8 @@ of it, and at 25.2 ms some of this gas ignites by itself, first in the slot
 under the plate's edge, then in the corners between the second and the
 third stack. From there a detonation starts: 2400 m/s at first, 1979 m/s in
 the last metre. It strikes the far wall at 26.8 ms with 43 bar, while the
-plate stands at 66 of its 100 mm. The last third of the container burns in 1 ms;
-the first two thirds took 26.
+plate stands at 66 of its 100 mm. After 23 ms a twelfth of the
+hydrogen had burnt; from 26 to 27 ms more than a third of it burns.
 
 <img src="../figures/gallery/container_ddt_history.png" alt="Two panels from 15 to 30 ms. Top: the pressure below the plate rises slowly from 1 bar at 15 ms to 1.4 bar at 23 ms, then to 6 bar at 25 ms and 8 bar at 25.8 ms; the pressure at the far wall stays at 1.1 bar until it jumps to 43 bar at 26.8 ms. A dotted line at 26.3 ms marks the detonation in the last metre, 1979 m/s. Bottom: the plate lift leaves zero at about 21 ms, passes 46 mm at the dotted line and strikes the 100 mm stop at 27.5 ms." width="800" height="580">
 
@@ -1100,7 +1100,7 @@ ignition move with the factor and with the mesh.
 measurement to compare with. A single corner cell saw 350 bar for a moment;
 such a number belongs to the mesh.
 
-Reproduce (about 15 minutes on 4 cores):
+Reproduce (about 8 minutes on 4 cores):
 
 ```sh
 cargo build --release -p foehncraft-cli
