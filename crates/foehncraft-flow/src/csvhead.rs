@@ -51,6 +51,7 @@ pub const UNITS: &[&str] = &[
     "N",
     "N m",
     "Pa",
+    "Pa s",
     "W",
     "W/m²",
     "W/(m² K)",
