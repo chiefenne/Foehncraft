@@ -1243,9 +1243,7 @@ mod io {
                     .map(|n| rd(&g, &n))
                     .collect::<Result<_>>()?,
                 parts: if g.link_exists("density_parts") {
-                    (rd(&g, "density_parts")?.chunks_exact(4))
-                        .map(|p| [p[0], p[1], p[2], p[3]])
-                        .collect()
+                    rd(&g, "density_parts")?.as_chunks::<4>().0.to_vec()
                 } else {
                     Vec::new()
                 },
