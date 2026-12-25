@@ -336,6 +336,9 @@ pub struct DensityRestart {
     /// The closed parts of several fluids (D194): mass (kg), p₀ and p₀ at
     /// the levels n and n − 1 (Pa) of each; dataset `density_parts`.
     pub parts: Vec<[f64; 4]>,
+    /// The share of every cell the gas fills beside the liquid of a spray
+    /// (D316; dataset `gas_fraction`); empty: all of it.
+    pub gas_fraction: Vec<f64>,
 }
 
 /// The energy equation of a conjugate case in a restart file: datasets
@@ -871,6 +874,9 @@ mod io {
                 if !d.parts.is_empty() {
                     ds(&g, "density_parts", &d.parts.concat())?;
                 }
+                if !d.gas_fraction.is_empty() {
+                    ds(&g, "gas_fraction", &d.gas_fraction)?;
+                }
             }
             if let Some(a) = &r.all_speed {
                 attr(&g, "all_speed", &1u8)?;
@@ -1244,6 +1250,11 @@ mod io {
                     .collect::<Result<_>>()?,
                 parts: if g.link_exists("density_parts") {
                     rd(&g, "density_parts")?.as_chunks::<4>().0.to_vec()
+                } else {
+                    Vec::new()
+                },
+                gas_fraction: if g.link_exists("gas_fraction") {
+                    rd(&g, "gas_fraction")?
                 } else {
                     Vec::new()
                 },
@@ -1744,6 +1755,9 @@ impl Restart {
         if let Some(d) = &mut self.density {
             d.rho = m.cells(&d.rho)?;
             d.old = d.old.iter().map(|v| m.cells(v)).collect::<Result<_>>()?;
+            if !d.gas_fraction.is_empty() {
+                d.gas_fraction = m.cells(&d.gas_fraction)?;
+            }
         }
         if let Some(a) = &mut self.all_speed {
             use anyhow::Context as _;

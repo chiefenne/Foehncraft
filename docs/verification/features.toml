@@ -3159,7 +3159,34 @@ gaps = [
   "the Spray A liquid length is 24 % (dynamic drag) and 32 % (Corrected Distortion) short of the measured 11.2 mm: the untuned KH-ACT constants give drops of about 1 um; the model shortens the liquid length as in the paper, away from the measurement here",
   "one run per law on a coarse mesh (0.5 mm along the axis, ECN asks for 0.25 mm), no ensemble; the difference between the laws (0.9 mm) lies within the scatter of the Corrected Distortion run (s.d. 1.6 mm)",
   "the correlations of Feng and Michaelides (2001) and of Richter and Nikrityuk (2012) are taken as Nguyen et al. (2022) print them, not yet checked against the originals",
-  "SA4 part 2 not done: the liquid volume does not displace the gas and the sources are not spread over a fixed radius; no collisions",
+  "the runs were made before #527, which corrected the vapour enthalpy of the gas with the Peng-Robinson surface (the gas stayed too hot, which shortens the liquid length); not rerun",
+]
+
+[[feature]]
+id = "sprays.dense"
+area = "Sprays"
+title = "Dense sprays: the liquid volume in the gas equations and the exchange over a sphere (Spray A, SA4 part 2, D316)"
+switch = "[spray.coupling] spreading_radius, liquid_volume = \"displaces-gas\""
+decisions = ["D316"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-particles/tests/spreading.rs::the_weights_add_up_and_a_small_sphere_is_the_cell", what = "the weights of every sphere add up to 1 (1e-12); a sphere far smaller than the cells is the exchange in the parcel's own cell" },
+  { kind = "exact", test = "crates/foehncraft-particles/tests/spreading.rs::the_mean_of_a_linear_gas_is_the_gas", what = "the mean over a sphere inside a uniform mesh of a linear gas field is the field" },
+  { kind = "consistency", test = "crates/foehncraft-particles/tests/spreading.rs::a_quarter_domain_exchanges_as_the_whole", what = "a quarter domain with two symmetry planes gives the exchange of the whole domain" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-particles/tests/spreading.rs::the_books_close_and_the_bits_do_not_depend_on_the_threads", what = "gas and parcels get equal and opposite momentum, heat and vapour, the same bits on 1 and 4 threads" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-particles/tests/spreading.rs::planes_without_a_finite_set_of_images_are_refused", what = "two parallel planes within the reach of the sphere are refused" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/spray_coupling.rs::the_liquid_pushes_its_volume_of_gas_out", what = "60 kg of drops in 1 m3 of gas of the same temperature push out exactly their volume of gas (6 %, 1e-6), the gas mass account closes to 1e-9" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/spray_evaporation.rs::the_dense_duct_closes_its_books", what = "an evaporating duct with both terms: pairs of vapour, momentum and heat zero to the bit, the parcel accounts to 1e-12, the gas mass of every step to 1e-5 with twelve outer iterations" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/spray_evaporation.rs::the_dense_duct_gives_the_same_bits_on_any_number_of_threads", what = "the same spray.csv bitwise on 1 and 4 threads" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/spray_evaporation.rs::both_surface_laws_cool_the_gas_alike", what = "a box where all of the liquid evaporates ends at one gas temperature with the Peng-Robinson surface and with Raoult's law (0.2 K); before #527 the Peng-Robinson one ended 19 K too hot" },
+  { kind = "contract", property = "diagnostics", case = "spray_a_dense", what = "ECN Spray A as a dense spray to 0.1 ms on a 0.5 and a 0.25 mm mesh: the liquid length 5 % and the vapour penetration 4 % apart with the exchange over a sphere of 0.5 mm; in the own cell both runs diverge", doc = "docs/gallery/sprays.md#spray-dense" },
+  { kind = "contract", property = "schema", case = "spray_a_dense_injectors", what = "the included injector file of spray_a_dense", doc = "docs/cases/flow.md#lagrangian-sprays" },
+]
+gaps = [
+  "with the exchange in the own cell and a variable gas density Spray A diverges at 0.04 ms (0.5 and 0.25 mm meshes, also with eight passes); the cause beyond the high load of the cell is not studied",
+  "Spray A on two meshes to 0.1 ms only; the liquid length differs by 5 %, no measurement compared (SA6)",
+  "the parcels feel no pressure-gradient force and the diffusive fluxes of the gas take no share of the liquid",
+  "the averaged gas is formed on the CPU threads: with either key a GPU run tracks its parcels on the host",
 ]
 
 [[feature]]

@@ -281,7 +281,7 @@ FLOW = {
         "immersed_stokes_sphere", "immersed_cut_stl_sphere_array", "spray_saturation_steady",
         "spray_breakup", "spray_brno", "spray_chamber_ecn", "motion_piston_cooled_walls", "spray_g_g1",
         "spray_g_g1_grid_aligned", "spray_g_g1_grid_turned",
-        "ranks_cylinder_species_statistics", "spray_a_distortion",
+        "ranks_cylinder_species_statistics", "spray_a_distortion", "spray_a_dense",
         "immersed_cut_plate_keps", "immersed_cut_plate_fitted", "immersed_cut_pin_cht",
         "immersed_cut_blown_cylinder", "immersed_cut_taylor_couette",
         "immersed_refine_cylinder_re20", "immersed_refine_mms",
@@ -363,7 +363,8 @@ ALLOWED_FAILURE = {
 }
 # Extra arguments of a case in CI: the ECN Spray G run (1.2 ms, about 30
 # minutes on 4 threads) and the Spray A run (0.6 ms, about 30 minutes on 2
-# threads) run their first 0.1 ms there; the gallery has the whole runs.
+# threads) run their first 0.1 ms there (the dense one 0.03 ms); the gallery
+# has the whole runs.
 ARGS = {
     # the channel LES (LES2): 200 of its 4000 steps; the statistics start at t = 5
     F + "les_channel_re180.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
@@ -381,6 +382,7 @@ ARGS = {
     F + "spray_g_g1_grid_aligned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_g_g1_grid_turned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_distortion.toml": ["--set", "time.end_time=1e-4"],
+    F + "spray_a_dense.toml": ["--set", "time.end_time=3e-5"],
     # the cellular hydrogen flame (H1): 200 of its 2000 steps (4 ms, the cells form)
     F + "flame_hydrogen_cellular_konnov.toml": ["--set", "time.steps=200"],
     # the low-Mach hydrogen-air contact (stage AS8c): its first 5 of 20 ms, half a minute

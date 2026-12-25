@@ -880,6 +880,22 @@ Found with the Spray A runs of SA4 (#326):
   `max_temperature_change`), not by the gas: 27 to 36 minutes for 0.6 ms
   on 2 threads.
 
+Found with the dense Spray A (#527):
+- **An enthalpy of formation of the vapour belongs to the gas model, not to
+  the surface.** The gas booked its vapour with the latent heat of the
+  Peng-Robinson surface at the gas temperature, zero above the critical
+  mixing temperature, and stayed 19 K too hot in a closed balance. All
+  ledger pairs were zero, because both sides used the same wrong number.
+  Test the end state of a box where all liquid evaporates: it cannot depend
+  on the surface law.
+- **A finer mesh can break a two-way spray.** With the exchange in the
+  parcel's own cell the gas of a cell gets less as the cell shrinks and the
+  load does not. Look at `coupling_max` in `spray.csv`; above about 1 use
+  `[spray.coupling] spreading_radius` with a physical length.
+- **Two runs must not share an output directory.** A run that still ended
+  in the background mixed its last rows into the `spray.csv` of the next
+  one. Take a new directory per run.
+
 <a id="cut-cells"></a>
 ## Cut cells: check what the solver takes, cell by cell
 

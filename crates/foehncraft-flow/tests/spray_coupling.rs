@@ -641,3 +641,76 @@ fn k_loses_the_work_the_eddies_do_on_the_drops() {
         "k {k0} -> {k1}, work {w1} J: ratio {drop}"
     );
 }
+
+/// The cloud in an ideal gas of its own temperature, the liquid pushing the
+/// gas aside (D316).
+fn displaced_case(z: f64, dt: f64, end: f64) -> String {
+    heat_case(z, dt, end, "\"converged\"")
+        .replace(&format!("temperature = {T_LIQ}"), "temperature = 300.0")
+        .replace(
+            &format!("[energy]\ninitial = {T_GAS}\n"),
+            "[energy]\ninitial = 300.0\ndensity = \"variable\"\n",
+        )
+        .replace(
+            &format!(
+                "[fluid]\nspecific_heat = {CP_G}\nconductivity = 0.026\ndensity = {RHO_G}\n\
+                 viscosity = {MU}\n"
+            ),
+            &format!(
+                "[materials.gas]\nkind = \"gas\"\nmolar_mass = 0.028964\nspecific_heat = {CP_G}\n\
+                 conductivity = 0.026\nviscosity = {MU}\ndensity = {{ form = \"ideal-gas\", \
+                 source = \"ideal gas\" }}\n[fluid]\nmaterial = \"gas\"\ntemperature = 300.0\n\
+                 operating_pressure = 103340.0\npressure_values = \"gauge\"\n"
+            ),
+        )
+        .replace(
+            "mode = \"two-way\"\n",
+            "mode = \"two-way\"\nliquid_volume = \"displaces-gas\"\n",
+        )
+}
+
+#[test]
+fn the_liquid_pushes_its_volume_of_gas_out() {
+    // 60 kg of drops in 1 m³ take 6 % of the room; gas and drops have one
+    // temperature, so the gas that leaves through the outlet is the gas the
+    // drops displace
+    let d = out("displaced");
+    let z = 50.0;
+    let case = FlowCase::from_toml(&displaced_case(z, 0.01, 0.1), Path::new(".")).unwrap();
+    let r = run(&case, "displaced", &d, |_| {}).unwrap();
+    let s = r.solves.last().unwrap();
+    let ledger = &s.balance.as_ref().unwrap().run.as_ref().unwrap().ledger;
+    let m = ledger
+        .iter()
+        .find(|a| a.quantity == "mass" && a.region == "domain")
+        .unwrap();
+    let room = z * RHO_G / RHO_L;
+    let rho = 103340.0 * 0.028964 / (8.314462618 * 300.0);
+    // 1 m³: the gas pushed out over the run
+    let (out_kg, expected) = (-m.storage, rho * room);
+    eprintln!(
+        "gas pushed out {out_kg} kg, expected {expected}, account {:e}",
+        m.relative
+    );
+    assert!(
+        (out_kg / expected - 1.0).abs() < 1e-6,
+        "{out_kg} against {expected}"
+    );
+    assert!(m.relative.abs() < 1e-9, "gas mass account {:e}", m.relative);
+    let c = s.spray.as_ref().unwrap().coupling.as_ref().unwrap();
+    assert!(
+        (c.liquid_share_max / room - 1.0).abs() < 1e-9,
+        "{}",
+        c.liquid_share_max
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn displaced_gas_needs_a_variable_density() {
+    let text = displaced_case(1.0, 0.01, 0.02).replace("density = \"variable\"\n", "");
+    let e = FlowCase::from_toml(&text, Path::new("."))
+        .and_then(|c| run(&c, "fixeddensity", &out("fixeddensity"), |_| {}).map(|_| ()))
+        .expect_err("displaced gas at a constant density was accepted");
+    assert!(e.to_string().contains("density"), "{e}");
+}
