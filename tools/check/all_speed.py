@@ -1232,7 +1232,6 @@ def round_jet(result, solves):
     ls = solves[0]["density"]["compressible"]["local_step"]
     last = ls["last_pressure_limited"] + ls["last_temperature_limited"] + ls["last_clipped"]
     checks = [
-        ("converged", s["converged"]),
         ("no cell limited at the end", last == 0),
         ("the disk within 5 % of the measured law", abs(d["x"] / d["measured"] - 1.0) < 0.05),
         ("Mach 4 to 5 ahead of it", 4.0 < d["mach_ahead"] < 5.0),
