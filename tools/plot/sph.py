@@ -567,9 +567,11 @@ def wave(out, run, flow=""):
     if flow:
         a.plot(*first_mode(flow), "s-", ms=3, lw=1, color="#e0a020", label="water as particles, gas as finite volumes")
     a.plot(time, height, "o-", ms=3, lw=1, color="#1f6fd0", label="water and gas as particles")
-    a.set(xlabel="time (s)", ylabel="height of the first mode, from the centre of mass (mm)", xlim=(0, time[-1]))
+    top = 1.1 * abs(height[0])
+    a.set(xlabel="time (s)", ylabel="height of the first mode, from the centre of mass (mm)", xlim=(0, time[-1]),
+          ylim=(-top, 1.45 * top))
     a.grid(alpha=0.3)
-    a.legend(loc="lower right")
+    a.legend(loc="upper right")
     fig.savefig(out, dpi=DPI)
 
 

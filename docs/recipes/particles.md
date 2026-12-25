@@ -9,6 +9,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 499a | [Get the churning torque of a gear](#sph-gear) |
 | 499b | [Put particles into a finite-volume flow](#sph-in-a-flow) |
 | 521 | [Get the friction of a turning wall](#sph-disc) |
+| 556 | [Put air or a second liquid into a particle run](#sph-two-fluids) |
 
 ---
 
@@ -329,3 +330,77 @@ omega = [0.0, 0.0, 100.0]
 target/release/foehn call sph.run --input examples/cases/tools/sph_disc_in_housing.json
 python3 tools/check/sph_disc.py
 ```
+
+---
+
+<a id="sph-two-fluids"></a>
+## 556. Put air or a second liquid into a particle run
+
+Without it, the space around the liquid of a particle run is empty. Name a
+further fluid and fill it in, and the liquid moves under air, or under
+another liquid:
+
+```toml
+[sph]
+dimension = 2
+spacing = 0.01
+gravity = [0.0, -9.81, 0.0]
+
+[fluid]                 # the first fluid, as before
+density = 1000.0
+viscosity = 1.0e-3
+
+[fluids.air]            # a further fluid; any name
+density = 1.2
+viscosity = 1.8e-5
+
+[[fill]]                # the air fills all of the tank
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.5, 0.0]
+fluid = "air"
+
+[[fill]]                # the water takes the lower half out of it
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.25, 0.0]
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.5, 0.0]
+```
+
+1. A `[[fill]]` without `fluid` holds the fluid of `[fluid]`. Where two
+   fills overlap, the later one holds its fluid: fill the whole container
+   with the light fluid first, then the liquid into it.
+2. Close the container: the checks have closed ones, a gas with an open
+   side is not tried.
+3. All fluids have the speed of sound of the run, ten times `max_speed`, so
+   air costs no smaller time step, only its particles: 219 000 instead of
+   72 000 in the gear case.
+4. Keep a gas on top. Its pressure must stay below about a tenth of its
+   density times the square of the speed of sound, which is 10 times its
+   own density times `max_speed`²: air under 0.5 m of water needs
+   `max_speed = 20` instead of 4.4. A start pressure (`fluid.pressure`) is
+   not for runs with a gas.
+5. A gas, which is a fluid lighter than a tenth of the heaviest, bears no
+   tension: stretched, it leaves a gap. `tension` under `[fluids.<name>]`
+   gives it one.
+6. The particle files carry the field `fluid` (0 for `[fluid]`, then the
+   further ones by name), and the density of each particle is that of its
+   fluid. The loads of the walls in `sph.csv` are those of all fluids.
+7. Two fluids of similar weight cost the waves between them height (28 % in
+   a period under a gas a fifth as heavy as the water). For water under a
+   heavy gas, take the particles inside a finite-volume flow
+   ([recipe 499b](#sph-in-a-flow)).
+
+```sh
+target/release/foehn call sph.run --input examples/cases/tools/sph_two_layers.json
+python3 -m tools.plot.sph layers layers.png output/sph_two_layers
+python3 tools/check/sph_fluids.py
+```
+
+([gallery 556](../gallery/particles.md#sph-two-fluids))

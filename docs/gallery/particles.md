@@ -9,6 +9,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 499a | [A gear churns in an oil bath](#sph-gear) | S4 | `walls = "wall-function"`, `turbulence`, `ramp` |
 | 499b | [A drop falls into a pool, particles inside a finite-volume flow](#sph-in-a-flow) | S5 | `[sph]` of a flow case, `forcing`, `blend` |
 | 521 | [A disc turns in a housing: the friction of walls that turn](#sph-disc) | S7 | `walls = "wall-function"` on turning walls |
+| 556 | [Two fluids as particles: water under air, and a gear in oil and air](#sph-two-fluids) | S8 | `[fluids.<name>]`, `fill.fluid` |
 
 ---
 
@@ -249,3 +250,87 @@ The law takes the larger of the laminar and the turbulent stress. A disc
 in a liquid at rest stays laminar up to a local Reynolds number of
 2.6 · 10⁵; there the law is turbulent from 3.5 · 10⁴ on and gives up to 1.6
 times the stress.
+
+---
+
+<a id="sph-two-fluids"></a>
+## 556. Two fluids as particles: water under air, and a gear in oil and air
+
+<img src="../figures/gallery/sph_two_layers.png" alt="Left, a closed tank with particles coloured by their pressure: blue in the air of the upper half, then from blue at the surface of the water to red at the bottom, in level bands. Right, the pressure of every particle over the height: the air on a line at zero, the water on the straight line of the hydrostatic pressure up to 2450 Pa." width="1265" height="594">
+
+Until now the particles were one liquid, and where there was none there was
+nothing. Now a case names further fluids, and every particle carries its
+own:
+
+```toml
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+
+[fluids.air]
+density = 1.2
+viscosity = 1.8e-5
+
+[[fill]]          # the air fills the tank
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.5, 0.0]
+fluid = "air"
+
+[[fill]]          # the water then takes the lower half
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.25, 0.0]
+```
+
+A particle of water and one of air meet with the pressure and the velocity
+that their densities weigh (Rezavand, Zhang & Hu 2020): the air meets the
+water as a wall that moves, the water the air as a free surface under its
+pressure. All fluids have the speed of sound of the run, so the air costs no
+smaller time step. The first picture is water under air after 2 s at rest:
+the pressure is the hydrostatic one within 0.33 % of that at the bottom, the
+fastest particle has 15 mm/s, and the tank carries the weight of both within
+0.06 %. With oil of 900 kg/m³ above the water it is 0.96 %.
+
+<img src="../figures/gallery/sph_sloshing_under_air.png" alt="Left, two pictures of a closed tank 1 m wide, half water and half air, all particles coloured by their speed: at 0.30 s the water flows to the right below the level surface and the air back above it, both red at the surface; at 0.60 s the surface is tilted and nearly all is at rest. Right, the height of the first sloshing mode over 3 s: the particles follow the cosine of the linear theory, a little faster, and reach 27 of 30 mm after one period." width="1320" height="704">
+
+Water sloshes in the same way under air: the tilted surface swings with a
+period of 1.167 s, where the linear theory of two fluids has 1.183 s, and
+after one period the wave has 88 % of its height. The water alone, with
+nothing above it, has 89 %.
+
+<!-- GEAR_PART -->
+
+| Check (`tools/check/sph_fluids.py`) | Result | Band |
+|---|---:|---:|
+| two layers at rest, water under air: pressure | 0.33 % | 2 % |
+| two layers at rest, water under oil: pressure | 0.96 % | 2 % |
+| the tank carries the weight of both | within 0.12 % | 3 % |
+| sloshing under air: period | 1.4 % short | 3 % |
+| sloshing under air: height after one period | 88 % | at least 85 % |
+| sloshing under a gas of 200 kg/m³: period | 1.7 % short | 3 % |
+
+```sh
+python3 tools/check/sph_fluids.py                 # layers and sloshing, 2 minutes on four cores
+python3 tools/check/sph_fluids.py --gear 0.135    # and two turns of the gear with and without air
+python3 tools/check/sph_fluids.py --backend cuda  # on an NVIDIA GPU, and against the CPU
+
+cargo build --release -p foehncraft-cli
+target/release/foehn call sph.run --input examples/cases/tools/sph_two_layers.json
+python3 -m tools.plot.sph layers layers.png output/sph_two_layers
+target/release/foehn call sph.run --input examples/cases/tools/sph_sloshing_two_fluids.json
+python3 -m tools.plot.sph wave wave.png output/sph_sloshing_two_fluids
+```
+
+**What to know.** A gas lies on top of the liquid. The pressure of a gas
+must stay below about a tenth of its ρ c₀², or its particles are hurled
+about and the run stops (`SPH003`): air under a column of water, or a closed
+container with a start pressure, needs a larger `max_speed`. A gas bears no
+tension: where it is stretched it leaves a gap. With one speed of sound for
+all, the air is softer than real air (5 times in the gear case). A second
+fluid of similar weight costs the waves height: under a gas of 200 kg/m³ the
+sloshing wave keeps 72 % over a period, where it keeps 85 % with the gas as
+finite volumes ([gallery 499b](#sph-in-a-flow)); that is the work of a later
+stage ([step 40](../requirements/step40-sph.md#findings-of-s8)). The fluids
+do not mix and have no surface tension yet, and particles inside a
+finite-volume flow stay one fluid. No GPU has run several fluids yet.

@@ -1,13 +1,17 @@
-# Water sloshes under a heavy gas in a closed tank, both as particles (step
-# 40, stage S8): the case of examples/cases/flow/sph_sloshing.toml without
-# finite volumes. A tank 1 m wide and high, half full, with the surface
+# Water sloshes under air in a closed tank, both as particles (step 40,
+# stage S8). A tank 1 m wide and high, half full, with the surface
 # y = 0.5 m + 0.03 m cos(pi x / 1 m) at the start (2D), as 50 strips of two
-# particles; the gas fills the rest.
+# particles; the air fills the rest.
+#
+#   foehn call sph.run --input examples/cases/tools/sph_sloshing_two_fluids.json
 #
 # The first standing wave of two fluids of the depths h = 0.5 m has the
 # period 2 pi / w with w^2 = g k (r1 - r2) / ((r1 + r2) / tanh(k h)),
-# k = pi / 1 m. With a gas a fifth as heavy as the water (as in a tank under
-# high pressure) the period is 1.447 s, with air (1.2 kg/m3) 1.183 s.
+# k = pi / 1 m: 1.183 s under air. With a gas a fifth as heavy as the water
+# (`density = 200.0`, as in a tank under high pressure: the case of
+# examples/cases/flow/sph_sloshing.toml without finite volumes) it is
+# 1.447 s; there the wave loses 28 % of its height in a period, a limit of
+# the method (docs/requirements/step40-sph.md, findings of S8).
 
 case_format = "sph-0.1"
 
@@ -78,7 +82,7 @@ density = 1000.0
 viscosity = 1.0e-3
 
 [fluids.gas]
-density = 200.0
+density = 1.2
 viscosity = 1.82e-5
 
 [[wall]]

@@ -1,4 +1,4 @@
-# Step 40: smoothed particle hydrodynamics (L56, D500 to D512)
+# Step 40: smoothed particle hydrodynamics (L56, D500 to D516)
 
 Status: maintainer go of 2026-12-22 ("add an SPH module with the current
 best models but extendable"; "a full SPH and one coupled to finite
@@ -31,6 +31,7 @@ acceleration and one for the density rate in each step.
 | Full containers | the mean pressure is held: the density error that the sums make for all particles together goes out again | own |
 | Time | position Verlet, two pair sums per step, (c₀ + v) Δt / h = 0.6 | Zhang, Rezavand & Hu 2020 |
 | Several sizes | `[[refine]]`: a particle a third too heavy splits in two, two that are too light merge; h follows the wanted spacing, a pair takes the kernel of its mean h | Yang & Kong 2019; Muta & Ramachandran 2022 |
+| Several fluids | `[fluids.<name>]`: every particle carries its fluid, all with the speed of sound of the run; a pair of two fluids meets with the pressure and the velocity that their densities weigh, and with the harmonic mean of their viscosities; a gas bears no tension | Rezavand, Zhang & Hu 2020 |
 | Start | `lattice`, or `packed`: relaxed on the signed distance of the shapes, liquid and walls together | Zhu et al. 2021; Yu, Zhu & Hu 2022; Neher et al. 2025 |
 
 ## Decisions
@@ -136,6 +137,30 @@ acceleration and one for the density rate in each step.
   one check command that goes on from the restart file of a run. A second
   measured gear (the rig of Mauz 1988) joins when the width of its gear is
   known; the open sources do not give it.
+- **D516** Several fluids as particles (stage S8; maintainer's choices
+  "air as particles" of 2026-12-24 and of 2026-12-25). `[fluids.<name>]`
+  names a further fluid with its density and viscosity, a `[[fill]]` names
+  the fluid it holds, and where two fills overlap the later one holds its
+  fluid. Every particle carries its fluid, and all fluids have the speed of
+  sound of the run. A pair of two fluids meets with the pressure
+  (ρ_i p_j + ρ_j p_i)/(ρ_i + ρ_j), at rest the hydrostatic pressure halfway
+  between them, and with the velocity that the densities weigh
+  (Rezavand, Zhang & Hu 2020): the light fluid meets the heavy one as a wall
+  that moves, the heavy one the light one as a free surface under its
+  pressure. The viscosity of the pair is the harmonic mean of the two. A
+  fluid lighter than a tenth of the heaviest is a gas: it bears no tension
+  unless the case gives it one, and leaves a gap where it is stretched. A
+  run with one fluid takes the pair sums of before. The fluids run on the
+  CPU and on GPUs, with several sizes and in restart files; particles
+  inside a finite-volume flow stay one fluid. Checks
+  (`tools/check/sph_fluids.py`): two layers at rest within 2 % of the
+  hydrostatic pressure, with the weight of both on the tank within 3 %;
+  water that sloshes under air within 3 % of the period of the linear
+  theory of two fluids and with 85 % of its height after a period; the gear
+  in oil with air as particles within 15 % of the torque without air. Under
+  a gas a fifth as heavy as the water only the period is checked: the wave
+  loses 28 % of its height in the first period, a limit of the method that
+  stage S11 cures (maintainer's choice of 2026-12-25).
 
 ## Stages
 
@@ -151,6 +176,7 @@ acceleration and one for the density rate in each step.
 | S8 | several fluids, air as particles, CPU and GPU | two layers at rest, sloshing with air against the exact period and against S5, the gear with air | Fable or Opus, highest effort |
 | S9 | surface tension and wetting | an oscillating drop, a contact angle | Opus |
 | S10 | a time step of its own for every size | the same results in less time | Opus |
+| S11 | pressures relative to the lightest fluid in a full container, so that a heavy second fluid does not cost the waves their height | water that sloshes under a gas a fifth as heavy keeps 85 % of its height over a period; the checks of S8 as before | Fable or Opus, highest effort |
 
 
 ## Findings of S1
@@ -342,6 +368,64 @@ What stays open:
   a little faster than the wall, with the liquid's rate.
 - From rest the oil of the housing takes about 40 turns to its balance
   (8 s of the flow for a rate of 10 rad/s); the check starts near it.
+
+## Findings of S8
+
+- With the weights of Rezavand, Zhang & Hu (2020) alone, water under air
+  blew up after 0.08 s: the odd and the even particles of the top row of
+  the water swung against each other. The pressure difference of a pair
+  evens out in the density rate with the weight 2 ρ_i/(ρ_i + ρ_j), which is
+  2 for water beside air; with half of its neighbours air the row needs two
+  thirds of the time step. The weight is now at most 1, as between two
+  particles of one fluid.
+- The sum div r that finds the free surface counts a neighbour of another
+  fluid in full if that is at least half as heavy, and else by ρ_j/(ρ_i − ρ_j):
+  water under air has a surface, where it is not shifted into the air, and
+  two liquids have none. The density is held at ρ₀ only where nothing at
+  all lies beyond the surface.
+- A gas under tension is hurled away. The first run of the gear in oil and
+  air stopped after 0.012 s with a particle at the speed of sound of the
+  run: the oil behind a tooth is under a tension of 30 kPa and more, the air
+  can bear ρ_air c₀² = 20 kPa at the most, and a single air particle between
+  oil and teeth was stretched to that limit within 0.2 ms and pulled into
+  the wall at more than 100 m/s. A gas now bears no tension (D516); with
+  that the air stays below 15 m/s there.
+- A gas must not stand under pressure either. The force on a particle is
+  its own pressure over its density times what the kernel sum of its
+  neighbours lacks of zero, and a gas has little density. Two layers at rest
+  with a start pressure of 0.1 ρ_air c₀² keep calm, with particles of
+  0.24 m/s where there were 0.015; with 0.3 ρ_air c₀² the run stops after
+  0.56 s, with ρ_air c₀² after 19 steps (`SPH003`). So the gas lies on top of
+  the liquid, where its pressure is its own weight; under a column of liquid
+  it needs a `max_speed` that keeps ρ_liquid g H below a tenth of
+  ρ_gas c₀².
+- Waves lose height where two fluids of similar weight slosh. With 100
+  particles on the width of 1 m and over three periods:
+
+  | Sloshing, first mode, 30 mm | Period against the linear theory | Height after one period |
+  |---|---:|---:|
+  | water alone, free surface | −1.4 % | 89 % |
+  | water under air, both particles | −1.4 % | 88 % |
+  | water under a gas of 200 kg/m³, both particles | −1.7 % | 72 % |
+  | the same, the gas as finite volumes (S5) | −2.2 % | 85 % |
+
+  The loss grows with the level of the pressure: particles lose energy where
+  their lattice is sheared under pressure. With 1000 Pa more at the start
+  the wave under the heavy gas keeps 62 % of its height, with 3000 Pa 43 %.
+  It is not the stabilisation (70 % with `delta`), not the shifting (69 %
+  without), not the walls and not a slip at the surface between the fluids;
+  5 mm particles keep 77 %. Under air the pressure at the surface is that of
+  the air's own weight, and nothing is lost over the water alone. A cure
+  would be pressures relative to the lightest fluid in a full container;
+  that is stage S11.
+- Two layers at rest for 2 s, 50 particles on 0.5 m: the pressure stays
+  within 0.33 % (air above) and 0.96 % (oil of 900 kg/m³ above) of that at
+  the bottom, the fastest particle has 15 and 16 mm/s, the tank carries the
+  weight of both within 0.12 %, and the surface between the two stays within
+  the band of one spacing.
+- The GPU kernels, run on the CPU threads, give the run of the CPU solver
+  for the sloshing of two fluids, and a restart file of two fluids goes on
+  with the bits of the run that never stopped. No GPU has run them yet.
 
 ## Findings of S5
 

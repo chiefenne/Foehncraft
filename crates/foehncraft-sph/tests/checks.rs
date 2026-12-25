@@ -248,7 +248,7 @@ fn sloshing_under_a_gas_keeps_the_period() {
     for (light, name) in [(200.0, "a heavy gas"), (1.2, "air")] {
         let c = case(
             "sloshing_two_fluids.toml",
-            &[("density = 200.0", &format!("density = {light:?}"))],
+            &[("density = 1.2", &format!("density = {light:?}"))],
         );
         let mut m = Mode::default();
         let s = run(&c, &mut m).unwrap();

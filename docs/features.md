@@ -649,7 +649,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   that stays stress-free ([gallery 308](gallery/structure.md#heat-sink-hot)).
   The two-way coupling with the flow (FSI) is the rest of MS6.
 - **Liquids as particles, without a mesh (L56, step 40, stages S1
-  to S5).**
+  to S5, S7 and S8).**
   Smoothed particle hydrodynamics for liquids that splash, break up and
   meet moving parts, in 2D and 3D: weakly compressible, with a Riemann or a
   density-diffusion stabilisation, particle shifting, a free surface, slip
@@ -677,6 +677,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   below the measured torques at Re = 10⁶ and 10⁵, laminar discs within 2 %
   of the exact solutions, with four particles across the gap
   ([gallery 521](gallery/particles.md#sph-disc)).
+  A case can name further fluids (`[fluids.<name>]`), air among them:
+  every particle carries its fluid, and two fluids meet with the pressure
+  and the velocity that their densities weigh. Water under air or oil stays
+  at rest within 1 % of the hydrostatic pressure and sloshes under air
+  within 1.4 % of the period of the linear theory. A gas has to lie on top
+  of the liquid, and a second fluid of similar weight costs the waves height
+  ([gallery 556](gallery/particles.md#sph-two-fluids)).
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push
   and which presses on them, and the liquid around the box; liquid crosses
