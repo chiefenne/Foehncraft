@@ -1145,12 +1145,12 @@ pub fn build(case: &Case) -> Result<Built, Error> {
         }
         let first = model.beams.len();
         let mut prev = a;
-        for i in 1..=b.elements {
+        for (i, &x) in path.iter().enumerate().skip(1) {
             let next = if i == b.elements {
                 z
             } else {
                 widths.push(None);
-                model.add_node(path[i])
+                model.add_node(x)
             };
             // a rectangular wire lies with its width along the radius
             let y_axis = match &b.helix {

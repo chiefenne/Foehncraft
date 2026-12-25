@@ -94,12 +94,12 @@ fn exact(diameters: [f64; 2], turns: f64, length: f64) -> f64 {
                 ([0.0; 3], e)
             }
         };
-        for a in 0..6 {
+        for (a, row) in c.iter_mut().enumerate() {
             let (fa, ma) = load(a);
-            for b in 0..6 {
+            for (b, c) in row.iter_mut().enumerate() {
                 let (fb, mb) = load(b);
                 let (na, nb, ta, tb) = (dot(fa, t), dot(fb, t), dot(ma, t), dot(mb, t));
-                c[a][b] += w
+                *c += w
                     * (na * nb / (YOUNG * area)
                         + (dot(fa, fb) - na * nb) / (kappa * g * area)
                         + ta * tb / (2.0 * g * i)
