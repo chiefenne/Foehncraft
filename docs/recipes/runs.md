@@ -18,7 +18,7 @@ Part of the [Recipes](../recipes.md): restart, stop and steer runs, drive runs f
 | 181 | [Let an assistant run a parameter study](#heat-sink-study) |
 | 316 | [Ask an assistant an engineering question: size a spray cooler](#spray-cooler-chat) |
 | 402 | [Follow quantities of your own while a run goes](#monitors) |
-| NNN | [Find out why a run is slow, and make it faster](#run-timing) |
+| 550 | [Find out why a run is slow, and make it faster](#run-timing) |
 
 ---
 
@@ -765,7 +765,7 @@ target/release/foehn flow examples/cases/flow/monitors_taylor_couette.toml --out
 [↑ back to top](#run-control-and-health)
 
 <a id="run-timing"></a>
-## NNN. Find out why a run is slow, and make it faster
+## 550. Find out why a run is slow, and make it faster
 
 1. Ask the run, also while it still runs:
 

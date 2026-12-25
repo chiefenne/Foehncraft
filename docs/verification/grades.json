@@ -1992,6 +1992,20 @@
    "range": {}
   },
   {
+   "id": "run.timing",
+   "title": "Run time analysis: seconds per phase of every iteration, slow iterations, findings",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "busy cores and pages read from the disk are measured on Linux only",
+    "the finding on refreshed multigrids is tested with made histories; no case of the catalogue shows it",
+    "not measured on more than 4 cores"
+   ],
+   "range": {}
+  },
+  {
    "id": "run.gci",
    "title": "Grid convergence index of every mesh sweep",
    "grade": "verified",

@@ -1,4 +1,4 @@
-# Where the time of a run goes (gallery NNN): a square duct with turbulent
+# Where the time of a run goes (gallery 550): a square duct with turbulent
 # flow, set up slowly on purpose. The cells are in random order, so the
 # neighbours of a cell lie far away in memory, and the multigrid of the
 # pressure equation is rebuilt in every iteration. The run names the cell
