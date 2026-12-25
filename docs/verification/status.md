@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**272 features: 51 verified, 220 partial, 1 unverified.**
+**273 features: 51 verified, 221 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -263,6 +263,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Structures | [Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)](#structure-body) | partial |
 | Structures | [A body on its spring law moved by the flow, with mesh morphing and a seal (relief valve stage RV2, MS1, MS3)](#structure-body_flow) | partial |
 | Structures | [A relief plate moved by the flow on a block grid of one topology, smoothed during the run, with sliding walls (relief valve block-mesh stages BV2, BV3)](#structure-body_flow_block) | partial |
+| Structures | [Residual stress of a part that freezes and cools: a march through the temperatures of a flow run with von Mises yield (step 41, stage R1)](#structure-solidification) | partial |
 | Structures | [Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)](#structure-temperature-field) | partial |
 | Moving meshes and solids | [Deforming meshes with a prescribed node displacement, and the piston (stage MS0)](#mesh-deforming) | partial |
 | Moving meshes and solids | [Mesh motion from a motion bundle of the mesher, and the replay of a bundle without flow (engine stage EN0)](#engine-motion-bundle) | partial |
@@ -4847,6 +4848,25 @@ Gaps:
 - the corner cells keep 0.5 mm at every lift: an adaptive step at Courant 0.8 gets short after the lift-off; the blowdown runs a fixed 20 microsecond step
 - the full 250 ms hydrogen run on the block grid is not part of the check (the owner's run)
 - the blowdown's last step continuity is -1.1e-6 of the largest boundary flow, just above the 1e-6 of the end check (20 outer iterations)
+
+<a id="structure-solidification"></a>
+
+### Residual stress of a part that freezes and cools: a march through the temperatures of a flow run with von Mises yield (step 41, stage R1)
+
+**partial** (a model without reference data; gaps written) · id `structure.solidification` · switch `structure.run with [solidification]` · decisions D549
+
+- exact: [`a_solidifying_slab_has_the_stress_of_weiner_and_boley`](../../crates/foehncraft-structure/tests/growing.rs): a slab that freezes from its surface against Weiner & Boley (1963): L2 error over the yield stress 1.3, 0.5 and 0.13 % on 10, 20 and 40 elements ([results](../gallery/structure.md#residual-stress))
+- exact: [`a_held_bar_pulls_from_its_solidus_on`](../../crates/foehncraft-structure/tests/growing.rs): a bar held at its ends, from the field files of a flow run: E α ΔT from the solidus on, then the hardening line, to 1e-6, by both linear solvers
+- exact: [`a_free_block_shrinks_without_stress`](../../crates/foehncraft-structure/tests/growing.rs): a free block that cools as a whole, also with a surface that stays plane: α ΔT and no stress
+- exact: [`both_linear_solvers_give_the_same_stress`](../../crates/foehncraft-structure/tests/growing.rs): factorisation and conjugate gradients agree to 1e-6 of the yield stress
+- consistency: [`stress_lattice_cooling`](../../examples/cases/flow/stress_lattice_cooling.toml): a cast stress lattice in a sand mould: the thick bar ends in tension, the thin bars in compression (passes in CI (set long), not yet in the manual) ([results](../gallery/structure.md#residual-stress))
+- contract (diagnostics): [`solidification_refuses_what_does_not_fit`](../../crates/foehncraft-structure/tests/growing.rs): missing expansion, curves out of order, unknown zones, surfaces and files end in STR001
+
+Gaps:
+
+- no comparison with a measured residual stress
+- no creep or relaxation near the solidus, small strains, no gap between casting and mould
+- the stress does not act back on the flow or the heat
 
 <a id="structure-temperature-field"></a>
 
