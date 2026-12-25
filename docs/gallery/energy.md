@@ -921,6 +921,81 @@ pip install matplotlib h5py numpy
 python3 -m tools.plot.cht_two_fluids docs/figures/gallery output/two_fluids
 ```
 
+<a id="region-models"></a>
+## 534. Laminar air in a narrow gap beside turbulent water: a turbulence model per fluid region
+
+<img src="../figures/gallery/cht_laminar_gas_turbulent_water.png" alt="Four panels over a plate 0.5 m long, the height stretched 14 times: air flows to the right through the lower gap of 2 mm, water to the left above a steel plate of 1 mm. Top: the temperature, the air cools from 350 K at the left to about 314 K at the right, the plate and the water stay near 300 K. Second: the ratio of eddy to molecular viscosity with the gap laminar: zero in the gap and the plate, up to 39 in the water, growing along its path. Third: the same ratio with k-omega SST in both fluids: the water unchanged, a faint band of eddy viscosity of a few times the molecular one in the gap. Bottom: the bulk temperature of the air along the gap: the dots of the laminar gap lie on the line of the exact laminar thermal entry problem, the dots of the run with SST everywhere up to 6 K below it" width="990" height="1035">
+
+**The case.** Many exchangers pair a stream in narrow passages, which is
+laminar, with a turbulent one. `cht_laminar_gas_turbulent_water.toml` is
+one plate of a gas cooler: air at 350 K and 6.75 m/s in a gap of 2 mm
+(Re = 1489 on the hydraulic diameter, below the 2300 of transition)
+against water at 300 K and 1 m/s in a channel of 10 mm (Re = 2.3·10⁴),
+with a steel plate of 1 mm between them. The case has one turbulence
+model, and the air region switches it off (D194, stage MF-C):
+
+```toml
+[turbulence]
+model = "k-omega-sst"
+
+[regions.gas]
+kind = "fluid"
+zones = ["gas"]
+material = "air"
+turbulence = "laminar"
+
+[regions.water]
+kind = "fluid"
+zones = ["water"]
+turbulent_prandtl = 0.9          # a region may have its own Pr_t too
+```
+
+**What the solver does.** The fluids are separate parts of the flow. In
+the cells of a laminar part the rows of k, ω (or ε and ζ) are held, the
+eddy viscosity is exactly zero, and its walls take the molecular shear and
+heat flux without wall functions; the other part does not notice. The
+tests compare each fluid with a run in which every region has that model:
+pressure to 10⁻⁵ of its value and outlet temperature to 10⁻⁴ K, for
+k-ω SST, k-ε and k-ε-ζ-f. The log names the model of each part:
+
+```
+[REG005]   part 1: 2000 cells, regions gas, fluid air at 325 K, laminar, boundaries xmin, xmax, ...
+[REG005]   part 2: 4000 cells, regions water, fluid water at 300 K, k-omega-sst, boundaries ymax, ...
+```
+
+**Result.** The bulk temperature of the air follows the exact solution of
+the laminar thermal entry problem (Graetz, with the resistance of the
+plate) within 0.12 K along the whole gap. The Nusselt number over the last
+fifth is 4.854 against 4.861 of the developed flow (one side isothermal,
+the other insulated; Shah and London 1978), and the pressure drop of
+197.7 Pa is within 1 % of 12 μ U L/h² = 199.5 Pa.
+
+| | gap laminar | k-ω SST in both fluids |
+|---|---|---|
+| pressure drop of the air | 197.7 Pa | 242.4 Pa (+23 %) |
+| heat per mm of depth | 0.530 W | 0.616 W (+16 %) |
+| Nu over the last fifth | 4.854 | 7.148 |
+| largest error of the bulk temperature | 0.12 K | 6.0 K |
+| pressure drop of the water | 370.92 Pa | 370.92 Pa |
+
+One model for the whole case is therefore wrong by a sixth of the heat
+here, and nothing in the run says so: a turbulence model stays turbulent
+at Reynolds numbers at which the real flow is laminar. The run converges
+in 721 SIMPLEC iterations (25 s on 6400 cells).
+
+A region is laminar or takes the model of `[turbulence]`; two different
+turbulence models in one run are refused (REG011).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/cht_laminar_gas_turbulent_water.toml --out output/region_models
+target/release/foehn flow examples/cases/flow/cht_laminar_gas_turbulent_water.toml \
+    --set 'regions.gas.turbulence="k-omega-sst"' --out output/region_models_sst
+pip install matplotlib h5py numpy
+python3 -m tools.plot.cht_region_models docs/figures/gallery output/region_models output/region_models_sst
+python3 tools/check/heat_exchanger.py          # the checks in one command
+```
+
 <a id="heat-pipe"></a>
 ## 396. A flat heat pipe: wall, wick and vapour with evaporation and condensation at the wick surface
 

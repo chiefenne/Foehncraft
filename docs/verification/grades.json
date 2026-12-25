@@ -1077,14 +1077,13 @@
    "title": "Several fluids and materials in one case (fluid parts)",
    "grade": "partial",
    "why": [
-    "no exact or manufactured solution",
     "gaps written"
    ],
    "gaps": [
     "V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; no thin-wall run: thin walls between fluids come with MF-D)",
     "V7.34 (closed parts with their own reference and p₀) and V7.35 (tube-and-fin cell) not built yet (MF-B, MF-D)",
     "variable density (outside a heat pipe), gravity (outside a heat pipe, and Boussinesq in one), rotating zones and passive scalars refused with several fluids (REG006)",
-    "one turbulence model for all fluids (models per region: MF-C)",
+    "a region is laminar or takes the one turbulence model of the case (REG011); no laminar region with rotating zones, no region models with LES",
     "the shell and tube exchanger (application 203) is a demonstration: one mesh, the water-side heat flows swing by a few percent (C3), constant fluid properties, no comparison with a tube-bank correlation"
    ],
    "range": {}

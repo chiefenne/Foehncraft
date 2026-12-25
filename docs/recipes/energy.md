@@ -835,7 +835,7 @@ Rules the run checks before it starts:
   density, gravity outside a heat pipe, a rotating zone or frame, passive
   scalars and convective outlets. Both SIMPLEC and the coupled solver run
   several fluids.
-- One fluid laminar, the other turbulent: [recipe PRNUM](#region-models).
+- One fluid laminar, the other turbulent: [recipe 534](#region-models).
 
 The report gives the heat flow through every interface
 (`interface-<solid>` for the `[fluid]`, `interface-<fluid region>-<solid>`
@@ -848,7 +848,7 @@ target/release/foehn flow examples/cases/flow/cht_counterflow_two_fluids.toml --
 ```
 
 <a id="region-models"></a>
-## PRNUM. Make one fluid region laminar beside a turbulent one, and give a region its own turbulent Prandtl number
+## 534. Make one fluid region laminar beside a turbulent one, and give a region its own turbulent Prandtl number
 
 `[turbulence]` sets the model of the case. A fluid region may switch it
 off, or change the turbulent Prandtl number of its fluid:
@@ -871,7 +871,7 @@ turbulent_prandtl = 0.9          # default: [energy] turbulent_prandtl
 
 - **Decide by the Reynolds number of each stream**, on its hydraulic
   diameter: below about 2300 in a duct it is laminar. A turbulence model
-  does not find that out by itself: in the air gap of gallery PRNUM
+  does not find that out by itself: in the air gap of gallery 534
   (Re = 1489) SST raises the pressure drop by 23 % and the heat by 16 %.
 - A region is laminar or takes the model of `[turbulence]`; two different
   turbulence models in one run are refused (REG011).
