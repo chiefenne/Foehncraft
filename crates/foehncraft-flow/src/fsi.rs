@@ -313,6 +313,13 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             ));
         }
     }
+    if motion.and_then(|m| m.morphing) == Some(Morphing::Column) {
+        return Err(config(
+            "[mesh_motion] morphing = \"column\" lifts a rigid plate along one axis and cannot \
+             follow a structure that bends: use `harmonic`, `distance` or `idw`",
+            "mesh_motion.morphing",
+        ));
+    }
     let positive = |v: f64| v.is_finite() && v > 0.0;
     let c = &s.coupling;
     let wrong = if s.width.is_some_and(|v| !positive(v)) {

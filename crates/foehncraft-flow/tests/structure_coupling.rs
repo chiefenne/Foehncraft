@@ -222,6 +222,12 @@ fn structure_settings_are_checked() {
             "stiffness",
         ),
         (
+            "column",
+            "structure = \"strip\"",
+            "structure = \"strip\"\nmorphing = \"column\"",
+            "column",
+        ),
+        (
             "ranks",
             "[output]",
             "[run]\nrank_count = 2\n\n[output]",
