@@ -752,12 +752,7 @@ const SPRAY: &[Rule] = &[
         "Largest solids share of a dense flow",
         "spray",
     ),
-    (
-        "stress_max_pa",
-        "Pa",
-        "Largest particle stress",
-        "spray",
-    ),
+    ("stress_max_pa", "Pa", "Largest particle stress", "spray"),
     (
         "collision_loss_j",
         "J",

@@ -1248,8 +1248,9 @@ pub struct DenseFlow {
     pub drag: DenseDrag,
     /// Heat and vapour transfer: `gunn` (default) or `ranz-marshall`.
     pub transfer: DenseTransfer,
-    /// The solids share of close packing, which the particles never pass
-    /// (default 0.63, spheres poured at random).
+    /// The solids share of close packing (default 0.63, spheres poured at
+    /// random). The stress holds the particles below it; a crowded cell can
+    /// pass it by some per cent for a few steps.
     pub close_packing: f64,
     /// The constant P_s of the particle stress P_s φ^β/(φ_cp − φ) (Pa,
     /// default 10): larger values keep a resting bed looser.
@@ -2574,7 +2575,7 @@ impl SpraySection {
         }
         for (k, f) in self.fills.iter().enumerate() {
             let what = format!("[[spray.fill]] {}", k + 1);
-            if (0..3).any(|i| !(f.upper[i] > f.lower[i])) {
+            if !(0..3).all(|i| f.upper[i] > f.lower[i]) {
                 bail!("{what}: upper must lie above lower in every direction");
             }
             let most = self.dense.as_ref().map_or(0.75, |d| d.close_packing);
@@ -2585,7 +2586,9 @@ impl SpraySection {
                 bail!("{what}: parcels_per_cell must be at least 1");
             }
             match &f.size {
-                Some(s) => s.validate().map_err(|e| anyhow::anyhow!("{what}: size: {e}"))?,
+                Some(s) => s
+                    .validate()
+                    .map_err(|e| anyhow::anyhow!("{what}: size: {e}"))?,
                 None if !pos(f.diameter) => {
                     bail!("{what}: give a positive diameter (m) or a size distribution")
                 }

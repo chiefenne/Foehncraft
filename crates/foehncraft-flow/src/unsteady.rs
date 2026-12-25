@@ -2212,14 +2212,14 @@ fn run_one<F: FnMut(&str)>(
         // a bed in the start state leaves the gas its pores
         if let Some(sp) = spray.as_ref() {
             crate::spray::start_room(
-                    &mut fl,
-                    sp,
-                    &foehncraft_particles::Env {
-                        mesh: mesh0,
-                        geo: geo0,
-                        loc: &loc,
-                    },
-                )?;
+                &mut fl,
+                sp,
+                &foehncraft_particles::Env {
+                    mesh: mesh0,
+                    geo: geo0,
+                    loc: &loc,
+                },
+            )?;
         }
         let (u, p) = match analytic0.filter(|a| a.is_transient() || case.initial.from_analytic) {
             Some(a) => {
@@ -5373,8 +5373,8 @@ fn run_one<F: FnMut(&str)>(
             }
         });
     // reactions, a fog and a species mixture of variable density (whose
-    // mass in the domain changes as the gases move, stage AS8c): the mass
-    // account of the ledger
+    // mass in the domain changes as the gases move, stage AS8c), a spray that
+    // takes room from the gas: the mass account of the ledger
     let mass_imbalance = match (
         &last_balance,
         // a structure moves walls and the mass in the domain with them
@@ -5382,7 +5382,7 @@ fn run_one<F: FnMut(&str)>(
         deform.as_ref().is_some_and(|d| d.structure().is_some())
             || case.chemistry.is_some()
             || case.fog.is_some()
-            || (case.species.is_some() && density.is_some()),
+            || (density.is_some() && (case.species.is_some() || case.spray.displaces_gas())),
     ) {
         _ if vof_volume.is_some() => vof_volume.unwrap_or(0.0),
         // two phases (MP3): the volume account of both

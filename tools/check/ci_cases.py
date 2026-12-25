@@ -315,6 +315,8 @@ FLOW = {
         "immersed_refine_cylinder_re20", "immersed_refine_mms",
         # sugar drying variant A: wet solid parcels
         "spray_sugar_flash_dryer", "spray_sugar_spray_dryer",
+        # sugar drying variant B: dense particle flow (MP-PIC)
+        "spray_fluidisation", "spray_sugar_fluid_bed",
     ],
     "quick": [
         "cavity_re100_budget", "couette_hex", "couette_mixed", "couette_poly", "couette_tet",
@@ -419,6 +421,9 @@ ARGS = {
     F + "spray_a_dense.toml": ["--set", "time.end_time=3e-5"],
     F + "spray_a.toml": ["--set", "time.end_time=1e-5"],
     F + "fuel_jet_supercritical.toml": ["--set", "solver.max_iterations=100"],
+    # the dense beds: 200 of 800 steps, and 100 of the 10 000 of the dryer-cooler
+    F + "spray_fluidisation.toml": ["--set", "time.end_time=0.2"],
+    F + "spray_sugar_fluid_bed.toml": ["--set", "time.end_time=0.1"],
     # the cellular hydrogen flame (H1): 200 of its 2000 steps (4 ms, the cells form)
     F + "flame_hydrogen_cellular_konnov.toml": ["--set", "time.steps=200"],
     # the low-Mach hydrogen-air contact (stage AS8c): its first 5 of 20 ms, half a minute

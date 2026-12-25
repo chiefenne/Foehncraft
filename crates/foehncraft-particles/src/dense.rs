@@ -34,9 +34,17 @@
 //! solution never reaches it, whatever Δt. The equation is solved for τ by
 //! Newton's method (φ is a concave function of τ, so the iterates approach
 //! the root from one side) with conjugate gradients inside. The faces give
-//! the velocity change −Δt ∇τ/(ρ_p φ) with the share of the cell the
-//! particles come from; a parcel takes the field that is linear in its cell
+//! the velocity change −Δt ∇τ/(ρ_p φ) with the share φ at the face, the mean
+//! of its two cells; a parcel takes the field that is linear in its cell
 //! and has these face values. No solids pass a wall; an outlet has τ = 0.
+//!
+//! The stress is a pair of equal and opposite forces between two cells, so
+//! only the walls may change the momentum of the bed. The field alone does
+//! not see to that (the parcels of a cell do not sit where its faces assume
+//! them): what a cell lacks against −Δt Σ τ_f A_f over its faces is given to
+//! the parcels with the weights of the solids share. τ_f is the value that
+//! accelerates the two sides of the face alike, so the stress of a full cell
+//! does not throw the few particles of an empty neighbour.
 //! The parcels are not displaced: they move with the new velocity in the
 //! next step, through the tracking with its walls and datums.
 //!
@@ -64,6 +72,11 @@ const MAX_CG: u32 = 2000;
 const TOLERANCE: f64 = 1e-5;
 /// The share below which a cell holds no crowd.
 const DILUTE: f64 = 1e-9;
+
+/// A parcel to share: cell, identity, position, volume.
+pub(crate) type Share = (u32, u64, [f64; 3], f64);
+/// The nodes of a parcel with their weights.
+type Weights = [(u32, f64); 4];
 
 /// The weights that share the volume of a parcel among the cells around it
 /// (module documentation), and the face data of the stress on one mesh.
@@ -168,7 +181,7 @@ impl Deposit {
     /// The four nodes a point of cell `c` shares its amount among, with
     /// their weights (at the apex of the cell when it is in no tetrahedron
     /// of the cell).
-    fn weights(&self, env: &Env, c: u32, x: [f64; 3]) -> [(u32, f64); 4] {
+    fn weights(&self, env: &Env, c: u32, x: [f64; 3]) -> Weights {
         let Some(Position {
             cell, face, edge, ..
         }) = env.loc.position_in(c as usize, x)
@@ -197,10 +210,19 @@ impl Deposit {
         points: &[(u32, [f64; 3])],
         q: &[[f64; N]],
     ) -> Vec<[f64; N]> {
-        let w: Vec<[(u32, f64); 4]> = points
+        self.spread_with(&self.weights_of(env, points), q)
+    }
+
+    /// The weights of points (cell, position).
+    fn weights_of(&self, env: &Env, points: &[(u32, [f64; 3])]) -> Vec<Weights> {
+        points
             .par_iter()
             .map(|&(c, x)| self.weights(env, c, x))
-            .collect();
+            .collect()
+    }
+
+    /// [`Self::spread`] with the weights at hand.
+    fn spread_with<const N: usize>(&self, w: &[Weights], q: &[[f64; N]]) -> Vec<[f64; N]> {
         let mut node = vec![[0.0; N]; self.ptr.len() - 1];
         for (w, q) in w.iter().zip(q) {
             for &(n, w) in w {
@@ -224,16 +246,32 @@ impl Deposit {
         out
     }
 
+    /// The mean of the cell values `q` over the cells each point shares its
+    /// amount among: the transpose of [`Self::spread_with`].
+    fn gather(&self, w: &[Weights], q: &[[f64; 3]]) -> Vec<[f64; 3]> {
+        let node: Vec<[f64; 3]> = (0..self.ptr.len() - 1)
+            .into_par_iter()
+            .map(|n| {
+                let mut a = [0.0; 3];
+                for i in self.ptr[n] as usize..self.ptr[n + 1] as usize {
+                    for (a, q) in a.iter_mut().zip(&q[self.cells[i] as usize]) {
+                        *a += self.share[i] * q;
+                    }
+                }
+                a
+            })
+            .collect();
+        w.par_iter()
+            .map(|w| std::array::from_fn(|k| w.iter().map(|&(n, w)| w * node[n as usize][k]).sum()))
+            .collect()
+    }
+
     /// The weights of the exchange with the gas (module documentation) for
     /// the parcels (cell, identity, position, volume): per cell with parcels
     /// the cells that take part, ascending, with their shares.
-    pub(crate) fn exchange(
-        &self,
-        env: &Env,
-        mut v: Vec<(u32, u64, [f64; 3], f64)>,
-    ) -> Vec<(u32, Vec<u32>, Vec<f64>)> {
+    pub(crate) fn exchange(&self, env: &Env, mut v: Vec<Share>) -> Vec<(u32, Vec<u32>, Vec<f64>)> {
         v.sort_unstable_by_key(|x| (x.0, x.1));
-        let groups: Vec<&[(u32, u64, [f64; 3], f64)]> = v.chunk_by(|a, b| a.0 == b.0).collect();
+        let groups: Vec<&[Share]> = v.chunk_by(|a, b| a.0 == b.0).collect();
         let merge = |mut a: Vec<(u32, f64)>| -> Vec<(u32, f64)> {
             // (stable: the sums run in the order of the identities)
             a.sort_by_key(|x| x.0);
@@ -276,7 +314,7 @@ impl Deposit {
     /// The solids volume per cell (m³; the cells that hold any, ascending)
     /// of the particle volumes `v` (cell, identity, position, volume), in
     /// any order.
-    pub fn solids(&self, env: &Env, mut v: Vec<(u32, u64, [f64; 3], f64)>) -> Vec<(u32, f64)> {
+    pub fn solids(&self, env: &Env, mut v: Vec<Share>) -> Vec<(u32, f64)> {
         v.sort_unstable_by_key(|x| x.1);
         let points: Vec<(u32, [f64; 3])> = v.iter().map(|x| (x.0, x.2)).collect();
         let q: Vec<[f64; 1]> = v.iter().map(|x| [x.3]).collect();
@@ -292,9 +330,12 @@ impl Deposit {
 /// What the dense flow did in one step.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct DenseStep {
-    /// The impulse the walls gave the particles through the stress
-    /// (kg m/s): what the stress adds to the momentum of the parcels.
+    /// What the stress adds to the momentum of the parcels (kg m/s).
     pub impulse: [f64; 3],
+    /// The impulse the walls and the outlets gave the particles through the
+    /// stress, −Δt Σ τ A over the boundary faces (kg m/s): equal to
+    /// `impulse`.
+    pub reaction: [f64; 3],
     /// Largest solids share at the end of the step.
     pub solids_max: f64,
     /// Largest particle stress (Pa).
@@ -332,8 +373,9 @@ pub fn step(
     let points: Vec<(u32, [f64; 3])> = order.iter().map(|&i| (p.cell[i], p.x[i])).collect();
     // the solids share where the parcels are: the collisions
     let volumes: Vec<[f64; 1]> = order.iter().map(|&i| [vol(p, i)]).collect();
+    let weights = dep.weights_of(env, &points);
     let phi: Vec<f64> = dep
-        .spread(env, &points, &volumes)
+        .spread_with(&weights, &volumes)
         .iter()
         .zip(&dep.volume)
         .map(|(a, v)| a[0] / v)
@@ -348,7 +390,7 @@ pub fn step(
             [v, mass[i], v * u[0], v * u[1], v * u[2]]
         })
         .collect();
-    let s = dep.spread(env, &points, &q);
+    let s = dep.spread_with(&weights, &q);
     let field = Stress::solve(env, dep, cfg, &s, dt);
     out.newton = field.newton;
     out.cg = field.cg;
@@ -369,15 +411,39 @@ pub fn step(
         }
         v
     };
-    for &i in &order {
-        if let Some(f) = of[p.cell[i] as usize] {
-            let dv = f.at(p.x[i]);
-            for k in 0..3 {
-                p.v[i][k] += dv[k];
-                out.impulse[k] += mass[i] * dv[k];
+    let mut dv: Vec<[f64; 3]> = order
+        .par_iter()
+        .map(|&i| of[p.cell[i] as usize].map_or([0.0; 3], |f| f.at(p.x[i])))
+        .collect();
+    // what every cell lacks against the stress on its faces
+    let given: Vec<[f64; 3]> = order
+        .iter()
+        .zip(&dv)
+        .map(|(&i, u)| u.map(|u| mass[i] * u))
+        .collect();
+    let given = dep.spread_with(&weights, &given);
+    let lack: Vec<[f64; 3]> = (0..dep.n_cells)
+        .map(|c| {
+            let m = s[c][1];
+            if m > 0.0 {
+                std::array::from_fn(|k| (field.impulse[c][k] - given[c][k]) / m)
+            } else {
+                [0.0; 3]
             }
+        })
+        .collect();
+    for (u, l) in dv.iter_mut().zip(dep.gather(&weights, &lack)) {
+        for (u, l) in u.iter_mut().zip(l) {
+            *u += l;
         }
     }
+    for (&i, u) in order.iter().zip(&dv) {
+        for k in 0..3 {
+            p.v[i][k] += u[k];
+            out.impulse[k] += mass[i] * u[k];
+        }
+    }
+    out.reaction = field.reaction;
     out
 }
 
@@ -452,6 +518,10 @@ struct Stress {
     /// The normal velocity change of the particles per face, out of the
     /// owner (m/s).
     speed: Vec<f64>,
+    /// The impulse of the stress on the particles of each cell (kg m/s).
+    impulse: Vec<[f64; 3]>,
+    /// The part of the boundary faces in it.
+    reaction: [f64; 3],
     newton: u32,
     cg: u32,
     unconverged: bool,
@@ -556,32 +626,66 @@ impl Stress {
                 *t = (*t + x).max(0.01 * *t).max(floor);
             }
         }
+        // the parts of the distance between the centres on either side of an
+        // interior face
+        let geo = env.geo;
+        let parts = |f: usize, o: usize, n: usize| {
+            let along = |c: usize| {
+                let (x, y) = (geo.cell_centroid[c], geo.face_centroid[f]);
+                dot(area[f], [y[0] - x[0], y[1] - x[1], y[2] - x[2]]).abs()
+            };
+            let (a, b) = (along(o), along(n));
+            (a / (a + b), b / (a + b))
+        };
         let speed = (0..nf)
             .map(|f| {
                 if k[f] == 0.0 {
                     return 0.0;
                 }
                 let o = m.owner[f] as usize;
-                let to = tau[o];
-                let (tn, n) = if f < ni {
+                // the volume pushed through the face, over the share there
+                let (phi, tn) = if f < ni {
                     let n = m.neighbour[f] as usize;
-                    (tau[n], n)
+                    let (a, b) = parts(f, o, n);
+                    (a * s[o][0] / vol[o] + b * s[n][0] / vol[n], tau[n])
                 } else {
-                    (0.0, o)
+                    (s[o][0] / vol[o], 0.0)
                 };
-                // the volume pushed through the face, over the share of the
-                // cell it comes from
-                let from = if to >= tn { o } else { n };
-                let phi = s[from][0] / vol[from];
                 if phi <= DILUTE {
                     return 0.0;
                 }
-                k[f] * (to - tn) / (dt * phi * dot(area[f], area[f]).sqrt())
+                k[f] * (tau[o] - tn) / (dt * phi * dot(area[f], area[f]).sqrt())
             })
             .collect();
+        // −Δt Σ τ_f A_f
+        let mut impulse = vec![[0.0; 3]; nc];
+        let mut reaction = [0.0; 3];
+        for f in 0..nf {
+            let o = m.owner[f] as usize;
+            if f < ni {
+                let n = m.neighbour[f] as usize;
+                let (a, b) = parts(f, o, n);
+                let (a, b) = (a * s[o][1] / vol[o], b * s[n][1] / vol[n]);
+                if a + b > 0.0 {
+                    let t = dt * (tau[o] * b + tau[n] * a) / (a + b);
+                    for i in 0..3 {
+                        impulse[o][i] -= t * area[f][i];
+                        impulse[n][i] += t * area[f][i];
+                    }
+                }
+            } else if dep.conduct[f] == 0.0 && s[o][1] > 0.0 {
+                for i in 0..3 {
+                    let q = dt * tau[o] * area[f][i];
+                    impulse[o][i] -= q;
+                    reaction[i] -= q;
+                }
+            }
+        }
         Self {
             tau,
             speed,
+            impulse,
+            reaction,
             newton,
             cg,
             unconverged,

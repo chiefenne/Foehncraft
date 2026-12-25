@@ -838,6 +838,21 @@ Found with the IAPWS-IF97 states of SF7a (#277):
 ## Spray diagnostics and small test sprays
 
 Found with the ECN diagnostics of SA3 (#319):
+- **Dense beds: the exchange must use the weights that made the solids
+  share.** With the solids share spread linearly to the nodes and the drag
+  exchanged with the own cell only, the share and the force disagree by up
+  to 60 % between neighbouring cells and the bed boils at a gas velocity
+  where it should rest; with the same weights for both the noise is 4 %.
+  Check a resting bed first: inside it the pressure gradient is Ergun's.
+- **A book that records what was applied finds no error.** The impulse of
+  the particle stress was booked as the reaction of the walls, so the
+  account always closed while a bubbling bed got a net force of 13 % of
+  its weight. Compute the reaction from the stress on the walls and compare
+  it with what the parcels got. The outside check that found it: the
+  pressure drop of a bubbling bed is its weight per area, at any velocity.
+- **A tighter bed is a time step too long.** `solids_max` far above
+  `close_packing` for many steps comes from particles that crossed too much
+  of a cell per step, not from the constants of the particle stress.
 - **A PLV threshold below one parcel measures the farthest parcel.** The
   projected liquid volume of a bin is the parcels' volume over the bin
   area; when one parcel alone exceeds the threshold, the "liquid length"

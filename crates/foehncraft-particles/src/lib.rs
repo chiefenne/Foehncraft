@@ -48,9 +48,10 @@ pub mod spreading;
 
 pub use config::{
     BoundaryMode, Breakup, BreakupModel, Collision, CollisionModel, Coupling, CouplingMode,
-    DenseDrag, DenseFlow, DenseTransfer, Dispersion, DragLaw, Ecn, Equilibrium, Evaporation, EvaporationModel, Fill, Film, FilmFluid,
-    Injector, Liquid, LiquidVolume, Passes, PassesName, Penetration, PengRobinson, Sample, Samples,
-    Saturation, SprayBoundary, SpraySection, Steady, Tracker, TurbulenceCoupling,
+    DenseDrag, DenseFlow, DenseTransfer, Dispersion, DragLaw, Ecn, Equilibrium, Evaporation,
+    EvaporationModel, Fill, Film, FilmFluid, Injector, Liquid, LiquidVolume, Passes, PassesName,
+    Penetration, PengRobinson, Sample, Samples, Saturation, SprayBoundary, SpraySection, Steady,
+    Tracker, TurbulenceCoupling,
 };
 pub use coupling::{CellSources, Delta, Record, StepBooks, limiter_factor};
 pub use datum::{Bound, Datum, DatumTally, HistSpec, Moments, Shape, Stats, Surface, Volume};

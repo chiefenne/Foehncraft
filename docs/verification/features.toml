@@ -6020,5 +6020,33 @@ evidence = [
 gaps = [
   "no measured drying curve of a sugar crystal or a sugar droplet compared yet; the crystallisation constants are orders of magnitude and need calibration",
   "water diffusion inside the amorphous layer is not resolved; no nucleation in solution droplets (they dry amorphous)",
-  "dilute flow only: no particle contacts, no packing, no deposit growth on the walls (variants B and C); CPU only",
+  "no deposit growth on the walls (variant C), no cohesion of moist crystals; CPU only",
 ]
+
+[[feature]]
+id = "spray.dense_bed"
+area = "Lagrangian sprays"
+title = "Dense particle flow (MP-PIC): beds of particles with the drag of a crowd, particle stress and collision damping (sugar drying variant B)"
+switch = "[spray.dense], [[spray.fill]]"
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/dense_bed.rs::ergun_gives_the_pressure_drop_of_a_fixed_bed", what = "the drag factor of Ergun gives the pressure gradient of a fixed bed" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/dense_bed.rs::the_drag_laws_end_at_the_single_sphere", what = "Wen-Yu, Gidaspow and Beetstra end at the drag of one sphere when the bed gets thin" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/dense_bed.rs::gunn_ends_at_the_sphere_at_rest", what = "Gunn's transfer ends at a Nusselt number of 2 for one sphere at rest" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/dense_bed.rs::the_slope_is_the_derivative_of_the_stress", what = "the slope of the particle stress used by the Newton solve is its derivative" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/dense_bed.rs::haffs_law_in_one_step_and_in_many", what = "the collision damping follows Haff's cooling law, the same in one step and in many" },
+  { kind = "exact", test = "crates/foehncraft-particles/tests/dense.rs::an_even_bed_has_one_solids_share_in_cells_of_any_shape", what = "an even bed has one solids share on hexahedra (2.2 %), tetrahedra (3.5 %) and polyhedra (4.4 %), its volume to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-particles/tests/dense.rs::a_falling_bed_packs_and_the_floor_carries_it", what = "a falling bed settles at a share of 0.63 on hexahedra (close packing 0.63) and the floor carries its weight to 0.4 %; the impulse the stress gives the parcels is the reaction of the walls to 1e-9 in every step" },
+  { kind = "exact", test = "crates/foehncraft-particles/tests/dense.rs::collisions_follow_haffs_law_and_keep_the_momentum", what = "parcels in a box lose their fluctuations after Haff's law to 1e-6 and keep their momentum" },
+  { kind = "exact", test = "crates/foehncraft-particles/tests/dense.rs::every_cell_feels_its_own_gas_and_the_exchange_adds_up", what = "every cell answers its own gas and the exchange of all cells adds up to that of the parcels" },
+  { kind = "exact", test = "crates/foehncraft-particles/tests/dense.rs::the_drag_of_a_bed_is_that_of_ergun", what = "the force of a uniform gas on a filled bed is Ergun's" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-particles/tests/dense.rs::threads_and_a_restart_leave_the_bits", what = "the same bits on any thread count and after a restart" },
+  { kind = "consistency", case = "spray_fluidisation", what = "a bed of 0.5 mm glass beads: the pressure gradient inside the resting bed is 97 to 99 % of Ergun, above the minimum fluidisation velocity the gas carries the weight of the bed (-6 % at 0.2 m/s, -1.9 % at 0.3 m/s, -0.4 % at 0.5 m/s)", doc = "docs/gallery/sprays.md#sugar-fluid-bed" },
+  { kind = "consistency", case = "spray_sugar_fluid_bed", what = "a sugar fluid bed dryer-cooler for 10 s: @H", doc = "docs/gallery/sprays.md#sugar-fluid-bed" },
+]
+gaps = [
+  "no measured bed compared yet: bubble size, bed expansion and segregation are not validated; a single sphere with Beetstra's drag at Re 400 has 43 % more drag than Schiller and Naumann",
+  "no static friction (a heap has no angle of repose), no heat conduction through contacts, no heat transfer to immersed plates, no cohesion of moist crystals, no rotating drum",
+  "a crowded cell passes close packing by some per cent for a few steps (single cells up to 0.78 in a violently bubbling bed); CPU only",
+]
+

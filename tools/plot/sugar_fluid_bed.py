@@ -50,13 +50,36 @@ def fields(ax, quads, values, label, title, **colours):
     return pc
 
 
+def at_nodes(quads, values):
+    """Cell values averaged to the corners of the cells, for a smooth picture."""
+    points, node = np.unique(quads.reshape(-1, 2).round(7), axis=0, return_inverse=True)
+    node = node.reshape(-1, 4)
+    total, count = np.zeros(len(points)), np.zeros(len(points))
+    np.add.at(total, node, values[:, None])
+    np.add.at(count, node, 1.0)
+    return points, node, total / count
+
+
+def smooth(ax, quads, values, label, title, clim):
+    points, node, v = at_nodes(quads, values)
+    triangles = np.concatenate([node[:, [0, 1, 2]], node[:, [0, 2, 3]]])
+    mesh = ax.tripcolor(points[:, 0], points[:, 1], triangles, v, shading="gouraud", cmap=RAINBOW,
+                        vmin=clim[0], vmax=clim[1])
+    ax.figure.colorbar(mesh, ax=ax, label=label, pad=0.01)
+    ax.set_title(title, fontsize=10, loc="left")
+    ax.set_xlim(quads[..., 0].min(), quads[..., 0].max())
+    ax.set_ylim(quads[..., 1].min(), quads[..., 1].max())
+    ax.set_aspect("equal")
+    ax.set_ylabel("height (m)")
+
+
 def overview(out, run):
     quads, _, d = read(os.path.join(run, "fields.vtkhdf"))
     q = np.array(quads, dtype=float)
     x, p, _ = parcel_fields(sorted(glob.glob(os.path.join(run, "spray", "parcels_*.vtkhdf")))[-1], NAMES)
     fig, axes = plt.subplots(3, 1, figsize=(10.5, 11.5), constrained_layout=True)
-    fields(axes[0], q, field(d, "solid_volume_fraction"), "solids share", "solids share of the bed",
-           cmap=RAINBOW, clim=(0.0, 0.65))
+    smooth(axes[0], q, field(d, "solid_volume_fraction"), "solids share",
+           "solids share of the bed (cell values averaged to the nodes)", (0.0, 0.65))
     fields(axes[1], q, field(d, "temperature") - 273.15, "gas temperature (°C)", "gas temperature",
            cmap=RAINBOW)
     axes[2].add_collection(PolyCollection(q, facecolors=DARK, edgecolors="none"))

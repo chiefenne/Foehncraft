@@ -2,8 +2,8 @@
 
 use crate::config::{BoundaryMode, Dispersion, Injector, Penetration, SpraySection};
 use crate::coupling::{CellSources, Record, StepBooks};
-use crate::dense::Deposit;
 use crate::datum::{Crossing, Datum, DatumTally, Moments, Shape, Surface, plane_crossing};
+use crate::dense::Deposit;
 use crate::equilibrium::{SurfacePoint, SurfaceTable};
 use anyhow::{Result, bail};
 use foehncraft_core::Real;
@@ -1757,7 +1757,11 @@ impl Spray {
                 self.track(env, gas, p, time, t1, TrackOpts::default())
             })
             .collect();
-        let local = self.cfg.dense.is_some().then(|| spread.as_ref().map(|g| g.local()));
+        let local = self
+            .cfg
+            .dense
+            .is_some()
+            .then(|| spread.as_ref().map(|g| g.local()));
         self.pass_of(env, release, tracked, local.flatten(), t1, dt)
     }
 
@@ -1903,7 +1907,10 @@ impl Spray {
             .iter()
             .filter(|o| o.fate == Fate::Active)
             .map(|o| &o.p);
-        self.volume_of(env, active.map(|p| (p.cell as u32, p.id, p.x, p.count, p.d)))
+        self.volume_of(
+            env,
+            active.map(|p| (p.cell as u32, p.id, p.x, p.count, p.d)),
+        )
     }
 
     /// As [`Spray::liquid_volume`] of the parcels as they are.
@@ -1923,7 +1930,9 @@ impl Spray {
         let volume = |n: f64, d: f64| n * std::f64::consts::PI / 6.0 * d * d * d;
         // a dense flow: a share that changes smoothly as a parcel moves
         if let Some(dep) = self.deposit(env) {
-            let v = of.map(|(c, id, x, n, d)| (c, id, x, volume(n, d))).collect();
+            let v = of
+                .map(|(c, id, x, n, d)| (c, id, x, volume(n, d)))
+                .collect();
             return Ok(dep.solids(env, v));
         }
         let mut v: Vec<(u32, u64, f64)> =
@@ -2261,7 +2270,7 @@ impl Spray {
             let s = crate::dense::step(&mut kept, &mass, env, &dep, d, self.planar, pass_dt);
             for k in 0..3 {
                 books.end[k] += s.impulse[k];
-                books.walls[k] += s.impulse[k];
+                books.walls[k] += s.reaction[k];
             }
             books.dense = s;
         }
@@ -2542,7 +2551,10 @@ impl Spray {
                 }
             }
             if !any {
-                bail!("[[spray.fill]] {}: no cell has its centre in the box", n + 1);
+                bail!(
+                    "[[spray.fill]] {}: no cell has its centre in the box",
+                    n + 1
+                );
             }
         }
         Ok(())
@@ -2927,17 +2939,20 @@ impl Spray {
                 (e.state, n * e.vapour, n * e.latent, decay)
             }
             None if gs.has_heat() => {
-                let h = heat_step_nu(&HeatInput {
-                    tp: p.temp,
-                    tg: gs.t,
-                    re,
-                    pr: gs.mu * gs.cp / gs.k,
-                    k_g: gs.k,
-                    d: p.d,
-                    rho_p: self.rho_one(p),
-                    cp_p: s0.heat_capacity(wm) / s0.mass().max(1e-300),
-                    dt,
-                }, self.nusselt_of(&gs, re));
+                let h = heat_step_nu(
+                    &HeatInput {
+                        tp: p.temp,
+                        tg: gs.t,
+                        re,
+                        pr: gs.mu * gs.cp / gs.k,
+                        k_g: gs.k,
+                        d: p.d,
+                        rho_p: self.rho_one(p),
+                        cp_p: s0.heat_capacity(wm) / s0.mass().max(1e-300),
+                        dt,
+                    },
+                    self.nusselt_of(gs, re),
+                );
                 (
                     foehncraft_kernels::wet_particle::WetState { t: h.tp, ..s0 },
                     0.0,
@@ -3293,17 +3308,20 @@ impl Spray {
                 let (tp1, heat_decay) = match &ev {
                     Some(e) => (e.tp, e.decay),
                     None if gs.has_heat() => {
-                        let h = heat_step_nu(&HeatInput {
-                            tp: p.temp,
-                            tg: gs.t,
-                            re,
-                            pr: gs.mu * gs.cp / gs.k,
-                            k_g: gs.k,
-                            d: p.d,
-                            rho_p,
-                            cp_p,
-                            dt,
-                        }, self.nusselt_of(&gs, re));
+                        let h = heat_step_nu(
+                            &HeatInput {
+                                tp: p.temp,
+                                tg: gs.t,
+                                re,
+                                pr: gs.mu * gs.cp / gs.k,
+                                k_g: gs.k,
+                                d: p.d,
+                                rho_p,
+                                cp_p,
+                                dt,
+                            },
+                            self.nusselt_of(&gs, re),
+                        );
                         (h.tp, h.decay)
                     }
                     None => (p.temp, 1.0),

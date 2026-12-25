@@ -231,7 +231,10 @@ mod tests {
             // the lattice-Boltzmann fit, made for crowds, has its own
             // single sphere: above Schiller and Naumann, 43 % at Re = 400
             let b = beetstra(1.0, re) / one;
-            assert!((0.93..1.0 + 0.1 * f64::max(re, 1.0).ln()).contains(&b), "{re}: {b}");
+            assert!(
+                (0.93..1.0 + 0.1 * f64::max(re, 1.0).ln()).contains(&b),
+                "{re}: {b}"
+            );
         }
         // dense: Gidaspow is Ergun, and Beetstra's Stokes limit is Carman's
         // 180 φ²/ε³ to the order φ² of its second term
