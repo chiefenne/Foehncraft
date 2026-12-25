@@ -176,7 +176,8 @@ shock, and the amount is a row of the first-law summary.
 | Static-pressure outlet | the pressure is imposed while the outflow is subsonic and extrapolated when it is supersonic (`CMP006`); backflow with total conditions |
 | Non-reflecting inlet and outlet | characteristic form (Poinsot & Lele 1992) with a relaxation length; needed for ports, since a fixed pressure reflects every wave |
 | Walls, symmetry, periodic, conjugate and sliding interfaces | unchanged in kind; a moving wall does the work p V̇_f, booked in the ledger |
-| Plenum (an outlet tied to a lumped volume), far field (Riemann invariants) | later |
+| Far field (`far-field`, stage AS10) | the waves of the cell and of the stream meet at the face; every face finds its direction and whether it is supersonic (section 9.19) |
+| Plenum (an outlet tied to a lumped volume) | later |
 
 ### 3.6 Moving meshes and the ledger (stage AS4)
 
@@ -2468,6 +2469,49 @@ the poppet valve (V9) follows when the engine mesher can make its mesh.
   flux acts in a strip of cells ahead of the disk and a shear layer that
   is not aligned with the mesh. Ratios above 20, a laminar jet and ranks
   or a GPU were not run.
+
+### 9.19 Stage AS10, first part, as built: the far field (2026-12-25)
+
+`type = "far-field"` closes a box in the open: a given stream (`pressure`,
+`velocity`, `temperature`, with turbulence its values and with
+`[species]` its composition) far away, and every face finds out by itself
+whether gas enters or leaves, below or above the speed of sound.
+
+- **The face state.** The wave of the cell and the wave of the stream
+  meet at the face with one pressure and one velocity, both taken as
+  isentropic: the two-rarefaction solution of the Riemann problem (Toro
+  2009, section 9.4.1), in closed form. For one entropy on both sides it
+  is the pair of Riemann invariants u ± 2c/(γ − 1) of the usual
+  characteristic condition; where hot or cold gas touches the boundary,
+  the invariants of the raw speeds of sound would push the pressure away
+  from that of the stream, this solution does not. Entering gas has the
+  temperature on the isentrope of the stream, its composition and its
+  turbulence; leaving gas those of the cell. Above the speed of sound the
+  face takes the state of the upstream side alone.
+- **In the solver** a far field is a pressure boundary whose value is
+  renewed in every outer iteration, so SIMPLEC, PISO and the coupled
+  algorithm, steady and transient runs take it without a form of its own.
+- **Refused:** without the all-speed form, with a cubic equation of
+  state (its waves are not those of an ideal gas), without the turbulence
+  values or the composition of the stream when the case needs them.
+- **An airfoil at Mach 2, exact.** `diamond_airfoil_mach2.toml`: a
+  diamond of 10 % thickness at 3 degrees in a box of four far fields, the
+  incidence only in the velocity of the stream. @AIRFOIL@
+- **A pulse that leaves, exact.** `pressure_pulse_far_field.toml`: the
+  benchmark of Tam & Webb (1993), a round pressure pulse in a stream of
+  Mach 0.5 along the diagonal of the box, so that the ring meets the
+  sides at every angle. @PULSE@
+- **Where not to use it.** A jet that draws gas in from the side or a
+  wake that leaves: the far field holds the stream there and pushes
+  against both. Take `static-pressure-outlet` behind the body, and around
+  a jet into still air.
+- **Tests** (`crates/foehncraft-flow/tests/compressible.rs`):
+  `far_field_faces_take_the_waves_of_both_sides`,
+  `far_field_lets_the_pulse_leave`,
+  `far_field_brings_the_stream_into_the_box`,
+  `far_field_settings_are_checked`.
+- **Open.** No vortex correction for the lift of a subsonic airfoil in a
+  small box; no real gas; not run on several ranks or a GPU.
 
 ## 10. Checks
 

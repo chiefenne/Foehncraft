@@ -1221,8 +1221,7 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                 );
             }
             crate::need!(
-                crate::turbulence::equations(case.turbulence.model).is_empty()
-                    || crate::turbulence::inlet::has_backflow_values(bc),
+                case.turbulence.is_laminar() || crate::turbulence::inlet::has_backflow_values(bc),
                 CASE_INCONSISTENT,
                 "[boundary.{name}] is a far field: with [turbulence] it needs the turbulence of \
                  the gas that enters (`turbulence_intensity` with `viscosity_ratio` or \
