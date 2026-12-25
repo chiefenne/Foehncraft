@@ -2032,3 +2032,84 @@ require_convergence = false
         }
     }
 }
+
+/// A two-fluid run that starts from the restart file of a steady run of the
+/// liquid alone takes its velocity for the bubbles too: after one short
+/// step both phases have the developed profile of the channel.
+#[test]
+fn a_steady_run_of_the_liquid_starts_a_two_fluid_run() {
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let base = r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.05, 0.01, 0.01]
+cells = [20, 10, 1]
+[fluid]
+density = 998.2
+viscosity = 0.1
+[initial]
+velocity = [0.1, 0.0, 0.0]
+pressure = 101325.0
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.1, 0.0, 0.0]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[verification]
+require_convergence = false
+[[output.lines]]
+name = "across"
+from = [0.03875, 0.0005, 0.005]
+to = [0.03875, 0.0095, 0.005]
+points = 10
+"#;
+    let steady = format!(
+        "{base}\n[solver]\nalgorithm = \"simplec\"\nmax_iterations = 200\n[run]\nrestart_final = true\n"
+    );
+    let (a, b) = (out("steady_liquid"), out("steady_bubbles"));
+    let case = FlowCase::from_toml(&steady, &cases()).unwrap();
+    run(&case, "steady_liquid", &a, |_| {}).unwrap();
+    let bubbles = format!(
+        "{base}\n[solver]\nalgorithm = \"piso\"\n[time]\nscheme = \"bdf1\"\ntime_step = 1.0e-6\n\
+         steps = 1\n[two_fluid]\nsurface_tension = 0.072\nlift = \"none\"\nwall_lubrication = \"none\"\n\
+         initial = 0.01\ntransport = \"bounded\"\nvirtual_mass = 0.5\n[two_fluid.gas]\ndensity = 1.2\n\
+         viscosity = 1.8e-5\ndiameter = 1.0e-3\n[two_fluid.inflow.xmin]\nalpha = 0.01\n"
+    );
+    let mut case = FlowCase::from_toml(&bubbles, &cases()).unwrap();
+    case.run.restart = Some(a.join("restart.h5"));
+    run(&case, "steady_bubbles", &b, |_| {}).unwrap();
+    let (h1, one) = table(&a.join("line_across.csv"));
+    let (h2, two) = table(&b.join("line_across.csv"));
+    let at = |h: &[String], n: &str| h.iter().position(|x| x == n).unwrap();
+    let (u1, u2, g2) = (at(&h1, "u"), at(&h2, "u"), at(&h2, "u_gas"));
+    // a profile, not the plug of the inlet
+    let peak = one.iter().map(|r| r[u1]).fold(0.0, f64::max);
+    assert!(peak > 0.13, "{peak}");
+    for (r, s) in one.iter().zip(&two) {
+        assert!(
+            (r[u1] - s[u2]).abs() < 1e-3 * peak,
+            "liquid {} {}",
+            r[u1],
+            s[u2]
+        );
+        assert!(
+            (r[u1] - s[g2]).abs() < 0.02 * peak,
+            "bubbles {} {}",
+            r[u1],
+            s[g2]
+        );
+    }
+}

@@ -3787,6 +3787,21 @@
    "range": {}
   },
   {
+   "id": "multiphase.cavitating-propeller",
+   "title": "Cavitating pumps and propellers: one blade passage in the frame of the blade, frame fluxes that close in twisted cells, a two-fluid run that starts from a steady run of the liquid (step 36, CV5)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one operating point of three; the shapes of the cavities are not compared with the photographs of the tunnel",
+    "the thrust falls by a fifth of the measured loss; no finer mesh run with cavitation",
+    "104 000 cells for one passage: the tip vortex is thick and its vapour ends soon behind the blade",
+    "uniform inflow; no sliding mesh, so no wake of a ship and no inclined shaft"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.two-fluid-phase-turbulence",
    "title": "Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)",
    "grade": "partial",

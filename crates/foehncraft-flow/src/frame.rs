@@ -36,7 +36,11 @@
 //!   expression of D53) has the absolute flux ρ **S**·**u**_wall = ρ **S**·**V**
 //!   and so the relative flux 0.
 //! - Σ_f ρ **S**·**V**(**x**_f) = 0 for every closed cell with planar faces
-//!   (**V** is linear in **x** and divergence free), so the relative flux
+//!   (**V** is linear in **x** and divergence free). A warped face adds
+//!   ρ **Ω**·∫(**x** − **x**_f) × d**S**
+//!   ([`foehncraft_mesh::geometry::face_twist`]), which makes the sum zero
+//!   for cells with warped faces too: the twisted layers round a propeller
+//!   blade missed 30 % without it, and a run in time broke there. So the relative flux
 //!   is divergence free like the absolute one wherever all faces of a cell
 //!   have their exact frame flux: inside a zone, on boundaries and at an
 //!   interface that is a surface of revolution. Next to any other
@@ -314,6 +318,7 @@ pub fn frame_fluxes(
     entries: &[MrfSection],
     cell_zone: &[Option<usize>],
     disc: &foehncraft_fv::Discretisation,
+    mesh: &Mesh,
     rho: f64,
 ) -> Result<FrameFluxes> {
     let omegas: Vec<[f64; 3]> = entries
@@ -329,6 +334,7 @@ pub fn frame_fluxes(
             None => [0.0; 3],
         }
     };
+    let spin = |c: usize| cell_zone[c].map_or([0.0; 3], |z| omegas[z]);
     let nf = disc.n_faces;
     let mut flux = vec![0.0; nf];
     // (on ranks the halo cells take the sums of the faces they share with
@@ -355,7 +361,17 @@ pub fn frame_fluxes(
                 v[i] = 0.5 * (v[i] + vn[i]);
             }
         }
-        let m = rho * (v[0] * s[0] + v[1] * s[1] + v[2] * s[2]);
+        let mut m = rho * (v[0] * s[0] + v[1] * s[1] + v[2] * s[2]);
+        // a warped face inside the mesh: what its centroid misses. Not on a
+        // boundary, where a wall that turns with the frame has the flux of
+        // the velocity at its centroid
+        if f < disc.n_interior {
+            let t = foehncraft_mesh::geometry::face_twist(mesh, f, s, x);
+            if t != [0.0; 3] {
+                let (a, b) = (spin(p), spin(disc.neighbour[f] as usize));
+                m += rho * (0..3).map(|i| 0.5 * (a[i] + b[i]) * t[i]).sum::<f64>();
+            }
+        }
         // the scale of the closure error: ρ |V| |S|, not |ρ V·S| (which
         // is rounding noise on a face that the frame velocity slides along)
         let scale = rho * norm(v) * norm(s);
@@ -439,7 +455,7 @@ pub fn attach(
         cell_zone = halo_zones(fl, &cell_zone)?;
     }
     let rho = fl.phys.rho;
-    let mut ff = frame_fluxes(&entries, &cell_zone, &fl.disc, rho)?;
+    let mut ff = frame_fluxes(&entries, &cell_zone, &fl.disc, mesh, rho)?;
     if let Some(c) = &comm {
         // the closure of the cells of all ranks
         ff.worst_imbalance = c.max(ff.worst_imbalance);

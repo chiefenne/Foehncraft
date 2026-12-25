@@ -148,6 +148,7 @@ runs after MP5c; long runs are tracked background tasks.
 | V11, V12 | ECN Spray C (cavitating) and Spray A nozzles: C_d, C_a, exit vapour | measurement | ecn.sandia.gov; the geometry is never shipped in the repository (no redistribution licence); the public cases use round holes of rounded sizes (done) | CV4 |
 | V14 | Radial nozzle of LEGI Grenoble at σ = 0.9: eroded radii of the plate (19 to 32 mm) and of the upper wall | measurement | Franc et al. 2011, quoted by Arabnejad et al. 2021 | CV6 (run; 7 to 8 mm too close to the inlet) |
 | V8 | Twist-11 hydrofoil in 3D, shedding frequency | measurement | Foeth 2008 | after MP5f |
+| V15 | Potsdam propeller VP1304 (PPTC): thrust and torque with and without cavitation, case 2.3.1 | measurement | SVA Potsdam, reports 3752 and 3753, smp'11 workshop (downloaded by the user; not in the repository) | CV5 (J = 1.019 run) |
 
 Every stage puts at least one of its cases in the gallery with 1 to 3
 colourful field images (vapour fraction, pressure coefficient, void profile),
@@ -238,3 +239,7 @@ Verified against the publisher or institutional record unless marked
   analysis of multi-scale cavitating flows. J. Fluid Mech. 922, A22.
 - Hairer, E. & Wanner, G. (1996) Solving Ordinary Differential Equations II:
   Stiff and Differential-Algebraic Problems. 2nd ed., Springer.
+- Barkmann, U., Heinke, H.-J. & Lübke, L. (2011) Potsdam Propeller Test Case
+  (PPTC), test case description. 2nd Int. Symposium on Marine Propulsors
+  (smp'11), Hamburg; SVA Potsdam reports 3752 (open water) and 3753
+  (cavitation), https://www.sva-potsdam.de.

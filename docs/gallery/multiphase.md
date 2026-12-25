@@ -31,6 +31,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 558 | [The nuclei decide which water cavitates](#cavitation-nuclei) | CV7 | `[nuclei]`, `[nuclei.hybrid]`, `nuclei.csv`, `nuclei/parcels_*.vtkhdf`, `tools.plot.nuclei` |
 | 554 | [Where a cavitating flow erodes its walls](#cavitation-erosion) | CV6 | `[two_fluid.cavitation.erosion]`, `erosion.csv`, `erosion_<wall>.csv`, `examples/meshes/radial_nozzle.py`, `examples/studies/radial_nozzle/compare.py`, `tools.plot.erosion` |
 | 551 | [Bubbles in a rotating zone: a stirred vessel with air, and one blade in place of all](#two-fluid-rotating-zone) | CV5 (part), MP5f | `[[mrf]]` and `type = "periodic"` with `[two_fluid]`, `rotation_angle` in time and with `k-omega-sst`, `examples/studies/mixer/aerated.toml`, `tools.plot.aerated` |
+| 561 | [A propeller that cavitates](#cavitating-propeller) | CV5 | `[[mrf]]` with `[two_fluid.cavitation]`, `--restart` of a steady run, `examples/studies/pptc_propeller/`, `examples/meshes/pptc_propeller.py`, `tools.plot.propeller` |
 
 ---
 
@@ -988,4 +989,52 @@ pip install gmsh
 python3 examples/meshes/mixer.py --blades 3 --baffles 3 --size 2.4e-3
 target/release/foehn flow examples/studies/mixer/aerated.toml --out output/aerated
 python3 -m tools.plot.aerated docs/figures/gallery/two_fluid_stirred_air.png output/aerated
+```
+
+<a id="cavitating-propeller"></a>
+## 561. A propeller that cavitates
+
+<img src="../figures/gallery/propeller_cavitation.png" alt="The five-bladed propeller seen from upstream and from downstream, coloured by the pressure coefficient. From upstream the blades are green and blue, and a white sheet of vapour runs along the leading edge from the middle of the blade to the tip; white tails leave the tips and a small white pocket sits at each root. From downstream the blades are red and orange, the side that pushes, with no vapour on them." width="800" height="406">
+
+<img src="../figures/gallery/propeller_cavitation_cut.png" alt="Means round the ring over length and radius. Top, the axial speed: the propeller speeds the water up from green, 1.0, to orange, 1.4 times the inflow, in a jet as wide as the blades. Middle, the pressure: green to light blue at the hub between the blades, orange behind them, and a deep blue core behind the hub. Bottom, the share of vapour: a faint arc along the leading edge, a bright spot at the tip and one at the hub." width="800" height="900">
+
+<img src="../figures/gallery/propeller_cavitation_thrust.png" alt="Top, the vapour on one blade over time: it starts at 6.5 ms, when the pressure behind the propeller has fallen, peaks at 2.3 cubic centimetres at 10.5 ms, falls to 1.4 at 18 ms and settles at 1.7. Bottom, the thrust coefficient: it swings between 0.37 and 0.41 while the pressure falls and from 20 ms on lies flat, just below the dashed line of the run without cavitation." width="800" height="533">
+
+A ship's propeller pulls the water so hard over its blades that the pressure falls to the vapour pressure and the water boils cold. The vapour costs thrust, makes noise and wears the blades. The Potsdam propeller VP1304 is the public test case for this: five blades, 250 mm in diameter, measured in the cavitation tunnel of SVA Potsdam.
+
+The run holds one blade passage of 72° in the frame of the blade, 104 000 hexahedra, k-ω SST. It is case 2.3.1 of the workshop of 2011: 25 turns per second, water at 6.37 m/s (J = 1.019), cavitation number σ_n = 2.024. First the propeller runs without cavitation, steady. From that flow the pressure behind it falls from 2 bar to 42 kPa.
+
+| J = 1.019 | Computed | Measured |
+|---|---|---|
+| Thrust coefficient K_T without cavitation | 0.393 (152 000 cells: 0.387) | 0.387 |
+| Change of K_T with cavitation | −0.4 % | −1.8 % |
+| Change of the torque coefficient K_Q | −0.8 % | −0.7 % |
+| Vapour on one blade | 1.8 cm³ | – |
+
+The computed change is the mean from 22 to 30 ms against the steady run on the same mesh. The measured change is that of the tunnel tests at nearly the same loading (J = 0.995), from σ_n = 5.08 to 2.07 (report 3753 of SVA Potsdam).
+
+**The vapour sits in three places:** as a thin sheet behind the leading edge on the suction side of the outer blade, in the vortex that leaves the tip, and in a small pocket at the root, next to the hub. **Thrust and torque fall a little**, as in the tunnel: the pressure under the sheet cannot fall below that of the vapour, so the blade pulls less. The torque falls as measured, the thrust less than measured. From 22 ms on both are steady to 0.3 %: the sheet stays where it is and sheds no clouds.
+
+Two things in the solver had to change for it:
+
+- **The turning frame in twisted cells.** The flux of the rotation through a warped cell face was taken at its centre. In the twisted layers round a blade the sum over a cell then missed by up to 30 %, and a run in time broke. It is now exact for any face.
+- **A start from the steady flow.** A two-fluid run can start from the restart file of a steady run of the liquid.
+
+What is open, and said plainly:
+
+- **The loss of thrust is about a fifth of the measured one.** Both are small: 1.8 % is 0.007 in K_T, about as much as the step from this mesh to the finer one changes K_T without cavitation. A finer mesh with vapour is the next thing to run.
+- **Loose tolerances.** The volume account of a step misses by 2·10⁻⁵ to 8·10⁻⁵ of the flow, and `foehn` reports that as a failed check. Full convergence costs two minutes per step.
+- **The mesh is coarse for the tip vortex.** A tip vortex keeps its low pressure over a long way behind the blade; here the vapour in it ends close to the tip, where the cells grow.
+- **One operating point.** The workshop has two more (J = 1.269 and 1.408), and the pictures of the vapour from the tunnel are not compared yet.
+- **Hub and tunnel are simplified.** Shaft, hub and cap are one round body that runs out into a thin rod, and the square tunnel became a round one of the same area.
+
+The CAD file of the propeller belongs to SVA Potsdam, which offers it for download with the measurements ([Potsdam Propeller Test Case](https://www.sva-potsdam.de/en/potsdam-propeller-test-case-pptc/)). It is not part of this repository, and neither is a mesh made from it. The measured values are data courtesy of SVA Potsdam.
+
+```sh
+python3 tools/check/propeller.py                                  # the tests, one line per step
+python3 examples/meshes/pptc_propeller.py BLADE.stp examples/studies/pptc_propeller/pptc_propeller.su2
+target/release/foehn flow examples/studies/pptc_propeller/steady.toml --out pptc/steady
+target/release/foehn flow examples/studies/pptc_propeller/cavitation.toml --restart pptc/steady/restart.h5 --out pptc/cavitation
+python3 examples/studies/pptc_propeller/compare.py pptc/steady pptc/cavitation --from 0.022 --out thrust.png
+python3 -m tools.plot.propeller blades blades.png pptc/cavitation "Potsdam propeller, J = 1.019"
 ```

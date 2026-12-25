@@ -5272,6 +5272,25 @@ gaps = [
 ]
 
 [[feature]]
+id = "multiphase.cavitating-propeller"
+area = "Multiphase"
+title = "Cavitating pumps and propellers: one blade passage in the frame of the blade, frame fluxes that close in twisted cells, a two-fluid run that starts from a steady run of the liquid (step 36, CV5)"
+switch = "[[mrf]] with [two_fluid.cavitation], --restart of a steady run"
+decisions = ["D477"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/mrf.rs::the_relative_flux_closes_in_twisted_cells", what = "the flux of the turning frame sums to zero in cells with warped faces, to 1e-14; the centroid rule misses there" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/twofluid.rs::a_steady_run_of_the_liquid_starts_a_two_fluid_run", what = "liquid and bubbles start with the velocities of the steady run" },
+  { kind = "reference-data", run = "examples/studies/pptc_propeller, steady.toml and cavitation.toml, 104 104 cells, 1 200 steps", what = "Potsdam propeller VP1304 at J = 1.019 (SVA Potsdam, smp'11 case 2.3.1): K_T without cavitation 0.393 on 104 000 cells and 0.387 on 152 000 (measured 0.387); with cavitation K_T -0.4 % and K_Q -0.8 % (measured -1.8 % and -0.7 %), mean of 22 to 30 ms", doc = "docs/gallery/multiphase.md#cavitating-propeller" },
+]
+gaps = [
+  "one operating point of three; the shapes of the cavities are not compared with the photographs of the tunnel",
+  "the thrust falls by a fifth of the measured loss; no finer mesh run with cavitation",
+  "104 000 cells for one passage: the tip vortex is thick and its vapour ends soon behind the blade",
+  "uniform inflow; no sliding mesh, so no wake of a ship and no inclined shaft",
+]
+
+[[feature]]
 id = "multiphase.two-fluid-phase-turbulence"
 area = "Multiphase"
 title = "Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)"
