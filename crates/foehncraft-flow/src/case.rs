@@ -3164,7 +3164,12 @@ pub fn physics(case: &FlowCase) -> Result<Physics> {
     Ok(Physics::constant(
         p.density(),
         // a viscosity law (step 41, P1): its value at the shear rate 1/s
-        crate::rheology::reference_viscosity(case)?.unwrap_or(p.reference_viscosity()),
+        // (of the fluid; the law of a phase of [vof] enters with its mixture)
+        match crate::rheology::phase(case) {
+            Some(_) => None,
+            None => crate::rheology::reference_viscosity(case)?,
+        }
+        .unwrap_or(p.reference_viscosity()),
         // a momentum correction (D104) takes the body force the per-cell way
         case.uniform_body_force()
             .filter(|_| !case.corrections.momentum())

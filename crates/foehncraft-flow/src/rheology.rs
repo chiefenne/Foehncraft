@@ -552,8 +552,17 @@ impl Law {
     }
 }
 
-/// The law of the `[fluid]` material, if it has one.
+/// The phase of `[vof]` with a viscosity law: its number and the table.
+pub(crate) fn phase(case: &FlowCase) -> Option<(usize, &RheologySection)> {
+    (case.vof.phase.iter().enumerate()).find_map(|(i, p)| Some((i, p.rheology.as_ref()?)))
+}
+
+/// The law of the `[fluid]` material or of a phase of `[vof]`, if one has
+/// one.
 pub fn law(case: &FlowCase) -> Result<Option<Law>> {
+    if let Some((i, s)) = phase(case) {
+        return Law::new(s, &case.vof.phase[i].name).map(Some);
+    }
     let Some(name) = case.fluid.material.as_deref() else {
         return Ok(None);
     };
@@ -572,7 +581,7 @@ pub fn reference_viscosity(case: &FlowCase) -> Result<Option<f64>> {
 /// The temperature (K) and the absolute pressure (Pa) at which a run
 /// starts: the start temperature of `[energy]` when it is one number, else
 /// the temperature of `[fluid]`; the operating pressure.
-fn conditions(case: &FlowCase) -> (f64, f64) {
+pub(crate) fn conditions(case: &FlowCase) -> (f64, f64) {
     let cond = case.fluid.conditions();
     let t = match case.energy.as_ref().map(|e| &e.initial) {
         Some(crate::expr::Scalar::Number(t)) => *t,
@@ -598,11 +607,39 @@ pub fn validate(case: &FlowCase) -> Result<()> {
              this version takes it for the fluid of [fluid] only"
         );
     }
+    // the laws of the phases of [vof] (step 41, P2)
+    let laws = case.vof.phase.iter().filter(|p| p.rheology.is_some());
+    crate::need!(
+        laws.clone().count() <= 1,
+        RHEOLOGY_UNSUPPORTED,
+        "[[vof.phase]] rheology in both phases: this version takes a viscosity law for one phase"
+    );
+    for p in laws {
+        crate::need!(
+            p.viscosity == 0.0,
+            RHEOLOGY,
+            "[[vof.phase]] `{}`: viscosity beside rheology: the law gives the viscosity, leave \
+             `viscosity` out",
+            p.name
+        );
+        crate::need!(
+            p.melting.is_none(),
+            RHEOLOGY_UNSUPPORTED,
+            "[[vof.phase]] `{}`: a viscosity law does not work yet with: a phase that melts",
+            p.name
+        );
+    }
+    let fluid_law = case
+        .fluid
+        .material
+        .as_deref()
+        .and_then(|m| crate::materials::lookup(m, &case.materials).ok())
+        .is_some_and(|m| m.rheology.is_some());
     if law(case)?.is_none() {
         return Ok(());
     }
     crate::need!(
-        case.fluid.viscosity.is_none(),
+        case.fluid.viscosity.is_none() || !fluid_law,
         RHEOLOGY,
         "[fluid] viscosity beside a material with a viscosity law: the law gives the viscosity, \
          leave `viscosity` out"
@@ -618,7 +655,14 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         "a turbulence model",
     );
     add(case.les.is_some(), "[les]");
-    add(!case.vof.is_empty(), "[vof]");
+    add(
+        !case.vof.is_empty() && fluid_law,
+        "[vof] (there a phase has the law: [[vof.phase]] rheology)",
+    );
+    add(
+        phase(case).is_some() && case.time.is_none(),
+        "a steady run with [vof]",
+    );
     add(!case.two_fluid.is_empty(), "[two_fluid]");
     add(case.species.is_some(), "[species]");
     add(!case.regions.is_empty(), "[regions]");
@@ -675,6 +719,9 @@ pub struct Rheology {
     operating_pressure: f64,
     /// η of the last update per face (the under-relaxation).
     last: Vec<f64>,
+    /// With `[vof]`: the phase that has the law, and the viscosity of the
+    /// other one (Pa s).
+    phase: Option<(usize, f64)>,
 }
 
 /// Gives `fl` the viscosity law of the case's fluid (nothing without one).
@@ -693,6 +740,7 @@ pub fn attach(fl: &mut Flow, case: &FlowCase) -> Result<()> {
         temperature,
         operating_pressure,
         last: Vec::new(),
+        phase: phase(case).map(|(i, _)| (i, case.vof.phase[1 - i].viscosity)),
     }));
     Ok(())
 }
@@ -847,9 +895,17 @@ fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
             *e = new;
         }
     }
+    r.last.clone_from(&face);
+    // two fluids: the law is that of one phase, mixed by α like a constant
+    if let (Some((i, other)), Some(v)) = (r.phase, fl.vof.as_deref()) {
+        let af = v.face_alpha();
+        for (e, a) in face.iter_mut().zip(&af) {
+            let a = if i == 0 { *a } else { 1.0 - *a };
+            *e = a * *e + (1.0 - a) * other;
+        }
+    }
     let target = fl.dev.face_viscosity();
     fl.dev.upload(target, &face)?;
-    r.last.clone_from(&face);
     fl.phys.mu_face = Some(Arc::new(face));
     fl.phys.rheology = Some(Arc::new(RheologyFields {
         viscosity: eta,

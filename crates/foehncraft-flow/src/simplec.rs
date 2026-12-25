@@ -3741,7 +3741,7 @@ impl Flow {
                 && (self.turbulence.is_some()
                     || self.density.is_some()
                     || self.les.is_some()
-                    || self.rheology.is_some())
+                    || (self.rheology.is_some() && self.vof.is_none()))
             {
                 1.0
             } else {
@@ -3756,7 +3756,7 @@ impl Flow {
             },
             // a viscosity law (step 41, P1): slow, thick flows, where the
             // stress on the outlet counts
-            outflow_stress: if !compact && self.rheology.is_some() {
+            outflow_stress: if !compact && self.rheology.is_some() && self.vof.is_none() {
                 1.0
             } else {
                 0.0
@@ -5362,6 +5362,10 @@ impl Flow {
         }
         if let Some(m) = made {
             v.melt_expands(&m, dt);
+        }
+        if v.vents() {
+            let p = self.dev.download(self.f.p)?;
+            v.vent_rates(&p, dt);
         }
         let after = &v.rho_face;
         let ratio = hostloop::map_light(self.dev.as_ref(), after.len(), |f| before[f] / after[f]);
