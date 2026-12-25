@@ -30,9 +30,9 @@ import glob
 import math
 import os
 import sys
-import tomllib
 
 import numpy as np
+import tomllib
 
 AMPLITUDE, WIDTH, MACH = 100.0, 0.06, 0.5
 P_OP, T0 = 101325.0, 300.0
@@ -66,7 +66,7 @@ def fields(run):
     found = []
     with open(os.path.join(run, "case.resolved.toml"), "rb") as f:
         dt = tomllib.load(f)["time"]["time_step"]
-    for path in sorted(glob.glob(os.path.join(run, "fields_*.vtkhdf"))):
+    for path in sorted(glob.glob(os.path.join(run, "fields_[0-9]*.vtkhdf"))):
         t = dt * int(os.path.basename(path)[len("fields_") : -len(".vtkhdf")])
         quads, _, data = read(path)
         if "pressure" not in data:
