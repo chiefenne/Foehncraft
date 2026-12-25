@@ -852,6 +852,191 @@ fn blending_separates_oil_and_water() {
     );
 }
 
+/// `name` of the example cases with the edits `(from, to)`, every one of
+/// which must find its text.
+fn edited(name: &str, edits: &[(&str, &str)]) -> FlowCase {
+    let mut text = std::fs::read_to_string(cases().join(name))
+        .unwrap()
+        .replace("\r\n", "\n");
+    for (from, to) in edits {
+        assert!(text.contains(from), "{name} has no `{from}`");
+        text = text.replace(from, to);
+    }
+    FlowCase::from_toml(&text, &cases()).unwrap()
+}
+
+/// A light layer over water at rest stays at rest with the face-based
+/// pressure force (D555): air (density ratio 832) and oil (1.17), a sharp
+/// interface from `initial`. With the force of the cells the air stirs
+/// the box at metres per second within the same time.
+#[test]
+fn layers_at_rest_stay_at_rest() {
+    for (rho, bound) in [("1.2", 2e-5), ("850.0", 2e-6)] {
+        let case = edited(
+            "two_fluid_sloshing_layers.toml",
+            &[
+                ("cells = [80, 40, 1]", "cells = [16, 20, 1]"),
+                ("density = 1.2\n", &format!("density = {rho}\n")),
+                (
+                    "clamp((y - 0.05 - 0.004*cos(pi*x/0.2))/0.0025 + 0.5, 0, 1)",
+                    "if(y > 0.05, 1, 0)",
+                ),
+                ("steps = 700", "steps = 60"),
+                ("fields_every = 10", "fields_every = 60"),
+            ],
+        );
+        let dir = out(&format!("layers_{rho}"));
+        run(&case, "layers", &dir, |_| {}).unwrap();
+        let (head, rows) = table(&dir.join("line_left.csv"));
+        let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+        // the velocity of the mixture: an absent phase carries the slip of
+        // its last drop
+        let mut worst: f64 = 0.0;
+        for r in &rows {
+            let (a, sharp) = (r[col("alpha_gas")], (r[col("y")] - 0.05).abs() > 2.6e-3);
+            for (l, g) in [("u", "u_gas"), ("v", "v_gas")] {
+                worst = worst.max(((1.0 - a) * r[col(l)] + a * r[col(g)]).abs());
+            }
+            let layer = f64::from(r[col("y")] > 0.05);
+            assert!(!sharp || (a - layer).abs() < 1e-6, "alpha {a} at {r:?}");
+        }
+        println!("layers at rest, {rho} kg/m3 over water: {worst:.1e} m/s after 60 ms");
+        assert!(worst < bound, "{rho} kg/m3: {worst:e} m/s");
+    }
+}
+
+/// Air over water in a closed box swings at the period of two layers in
+/// linear theory (Lamb; `two_fluid_sloshing_layers.toml` on a coarse
+/// mesh, D555): after half a period the surface is tilted the other way by
+/// nearly the start height, at a quarter of it, it is level.
+#[test]
+fn a_two_layer_wave_swings_at_the_period_of_theory() {
+    let (length, h, g) = (0.2_f64, 0.05_f64, 9.81_f64);
+    let (rho_w, rho_a) = (998.2_f64, 1.2_f64);
+    let k = std::f64::consts::PI / length;
+    let w2 = g * k * (rho_w - rho_a) * (k * h).tanh() / (rho_w + rho_a);
+    let period = 2.0 * std::f64::consts::PI / w2.sqrt();
+    // the tilt (h_left − h_right)/2 of the surface after `steps` steps, in
+    // parts of the start, from the water on the lines at both walls
+    let tilt = |steps: usize| -> f64 {
+        let case = edited(
+            "two_fluid_sloshing_layers.toml",
+            &[
+                ("cells = [80, 40, 1]", "cells = [40, 20, 1]"),
+                ("/0.0025 + 0.5", "/0.005 + 0.5"),
+                ("time_step = 1.0e-3", "time_step = 2.0e-3"),
+                ("steps = 700", &format!("steps = {steps}")),
+                ("fields_every = 10", "fields_every = 1000"),
+                ("[0.00125, 0.0, 0.0005]", "[0.0025, 0.0, 0.0005]"),
+                ("[0.00125, 0.1, 0.0005]", "[0.0025, 0.1, 0.0005]"),
+                ("[0.19875, 0.0, 0.0005]", "[0.1975, 0.0, 0.0005]"),
+                ("[0.19875, 0.1, 0.0005]", "[0.1975, 0.1, 0.0005]"),
+            ],
+        );
+        let dir = out(&format!("sloshing_{steps}"));
+        run(&case, "sloshing", &dir, |_| {}).unwrap();
+        let water = |name: &str| -> f64 {
+            let (head, rows) = table(&dir.join(name));
+            let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+            let mean: f64 = rows
+                .windows(2)
+                .map(|w| {
+                    let (a, b) = (&w[0], &w[1]);
+                    (b[col("y")] - a[col("y")])
+                        * (1.0 - 0.5 * (a[col("alpha_gas")] + b[col("alpha_gas")]))
+                })
+                .sum();
+            mean
+        };
+        (water("line_left.csv") - water("line_right.csv")) / (2.0 * 0.004)
+    };
+    let quarter = (0.25 * period / 2e-3).round() as usize;
+    let (q, half) = (tilt(quarter), tilt(2 * quarter));
+    println!("two layers, period {period:.4} s: tilt {q:.3} after a quarter, {half:.3} after half");
+    // (level at a quarter: 0.06 is 1 % of the period)
+    assert!(q.abs() < 0.1, "tilt {q} after a quarter of the period");
+    assert!(
+        (-1.02..-0.85).contains(&half),
+        "tilt {half} after half a period"
+    );
+}
+
+/// The bubble column keeps its drag balance with the face-based pressure
+/// force (D555), and a restart goes on where the run stopped.
+#[test]
+fn the_face_force_keeps_the_column_and_the_restart() {
+    let case = |steps: usize| {
+        let mut c = edited(
+            "two_fluid_column.toml",
+            &[(
+                "[two_fluid]\n",
+                "[two_fluid]\ntransport = \"bounded\"\npressure_force = \"face\"\n",
+            )],
+        );
+        c.time.as_mut().unwrap().steps = Some(steps);
+        c
+    };
+    let whole = out("face_whole");
+    run(&case(200), "face_whole", &whole, |_| {}).unwrap();
+    let (head, rows) = table(&whole.join("line_axis.csv"));
+    let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+    let ut = 2.0_f64.sqrt() * (9.81 * (998.2 - 1.2) * 0.072_f64).powf(0.25) / 998.2_f64.sqrt();
+    let mut n = 0;
+    for r in rows
+        .iter()
+        .filter(|r| r[col("y")] > 0.02 && r[col("y")] < 0.18)
+    {
+        let slip = r[col("v_gas")] - r[col("v")];
+        let exact = ut * (1.0 - r[col("alpha_gas")]).sqrt();
+        assert!(
+            (slip - exact).abs() < 2e-3 * exact,
+            "slip {slip} against {exact}"
+        );
+        n += 1;
+    }
+    assert!(n > 20, "too few points in the filled column ({n})");
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let mut first = case(20);
+    first.run.restart_final = true;
+    let a = out("face_a");
+    run(&first, "face_a", &a, |_| {}).unwrap();
+    let one = out("face_one");
+    run(&case(40), "face_one", &one, |_| {}).unwrap();
+    let mut second = case(40);
+    second.run.restart = Some(a.join("restart.h5"));
+    let b = out("face_b");
+    run(&second, "face_b", &b, |_| {}).unwrap();
+    let (_, r1) = table(&one.join("line_axis.csv"));
+    let (_, r2) = table(&b.join("line_axis.csv"));
+    let mut worst: f64 = 0.0;
+    for (x, y) in r1.iter().flatten().zip(r2.iter().flatten()) {
+        worst = worst.max((x - y).abs());
+    }
+    println!("restart with the face force: profiles differ by {worst:.1e}");
+    assert!(worst < 1e-9, "the profiles differ by {worst:.3e}");
+}
+
+/// The refusals of the face-based pressure force and of a start fraction
+/// given as an expression (D555).
+#[test]
+fn face_force_refusals() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_sloshing_layers.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    // the fractions of the first-order transport do not add up to one
+    let upwind = base.replace("transport = \"bounded\"\n", "");
+    assert_eq!(refused(&upwind), "TWF001");
+    // a fraction outside 0 to 1 in some cell
+    for bad in ["y/0.05", "-0.1"] {
+        let i = base.find("initial = ").unwrap();
+        let j = i + base[i..].find('\n').unwrap();
+        let text = format!("{}initial = \"{bad}\"{}", &base[..i], &base[j..]);
+        assert_eq!(refused(&text), "TWF001", "initial = {bad}");
+    }
+}
+
 /// The bubble column of `two_fluid_column.toml` with the standard k-ε for
 /// the liquid and `[two_fluid.turbulence]` (MP5b, `setting` its keys),
 /// started and fed at the equilibrium of the bubble-induced turbulence of

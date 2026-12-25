@@ -1,0 +1,103 @@
+# Air over water sloshes in a closed box: the standing wave of two layers
+# in the two-fluid model, against the period of linear theory (D555).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_fluid_sloshing_layers.toml --out output/two_fluid_layers/sloshing
+#
+# A box 200 mm wide and 100 mm high with walls that let the fluid slip,
+# half full of water, starts at rest with the water surface tilted along
+# half a cosine of 4 mm. Both phases are layers from the start: `initial`
+# of [two_fluid] takes an expression of x, y and z. The drops of water in
+# air and the bubbles of air in water are 0.1 mm, small enough that the
+# drag locks the two phases together in the cells of the surface; with
+# drops and bubbles of 1 mm they slip past each other there, and the wave
+# loses more than half of its height in half a swing.
+#
+# Linear theory (Lamb, Hydrodynamics, art. 231): two layers of depth h
+# between a floor and a lid swing with
+#
+#   omega^2 = g k (rho_w - rho_a) / ((rho_w + rho_a) coth(k h)),  k = pi/L
+#
+# here 0.6258 s per swing. The surface tension only enters the drag laws;
+# with it the period would be 0.1 % shorter.
+#
+# Checks (tools/check/two_fluid_face_force.py): the period within 1.5 % of
+# the theory, the height after one swing above 80 % of the start and never
+# above it, no volume lost. The default pressure force of the cells stops
+# this case in its second time step with GEN001. Keep the Courant number of
+# the phases below about 1: with 1 mm drops, which fall at 5 m/s, the same
+# box needs 0.5 ms. About 50 s.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.2, 0.1, 0.001]
+cells = [80, 40, 1]
+
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[two_fluid]
+surface_tension = 0.072
+lift = "none"
+wall_lubrication = "none"
+transport = "bounded"
+pressure_force = "face"
+
+[two_fluid.blending]
+liquid_diameter = 1.0e-4
+
+[[two_fluid.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 1.0e-4
+# the fraction of each cell above the surface y = 50 mm + 4 mm cos(k x)
+# (2.5 mm: the height of a cell)
+initial = "clamp((y - 0.05 - 0.004*cos(pi*x/0.2))/0.0025 + 0.5, 0, 1)"
+
+[boundary.xmin]
+type = "slip-wall"
+[boundary.xmax]
+type = "slip-wall"
+[boundary.ymin]
+type = "slip-wall"
+[boundary.ymax]
+type = "slip-wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-6
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-3
+steps = 700
+
+[output]
+fields_every = 10
+
+[[output.lines]]
+name = "left"
+from = [0.00125, 0.0, 0.0005]
+to = [0.00125, 0.1, 0.0005]
+points = 81
+
+[[output.lines]]
+name = "right"
+from = [0.19875, 0.0, 0.0005]
+to = [0.19875, 0.1, 0.0005]
+points = 81
+
+[verification]
+require_convergence = false
