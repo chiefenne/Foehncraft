@@ -14,6 +14,7 @@ x_h2o = 1.0
 x_co2 = 0.0
 wall = { temperature = 300.0 }   # black
 bundles = 8000000
+directions = 20                 # of the rays, enough within 0.2 %
 
 [[enclosure.model]]
 name = "WSGG Bordbar 2014"

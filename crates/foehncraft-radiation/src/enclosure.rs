@@ -304,7 +304,7 @@ impl RayBox<'_> {
     /// x+, 2 y−, …), with `n` polar and 4 n azimuthal directions.
     pub fn incident(&self, side: usize, p: [f64; 3], n: usize) -> f64 {
         let (mut tr, mut out) = (vec![0.0; self.gases.len()], vec![0.0; self.gases.len()]);
-        for (d, mu, w) in Self::hemisphere(side / 2, side % 2 == 0, n) {
+        for (d, mu, w) in Self::hemisphere(side / 2, side.is_multiple_of(2), n) {
             self.look(p, d, w * mu, &mut tr, &mut out);
         }
         out.iter().sum()

@@ -90,7 +90,16 @@ def panel(fig, ax, data, label, title, xlabel, ylabel, scale=1.0, **kw):
 def fields(out, file):
     two = table(out, "2d_flame", "cells.csv")
     three = table(out, "3d_flame", "cells.csv")
-    walls = [r for r in table(out, "3d_flame", "walls.csv") if r["side"] == "xmax"]
+    # the four side walls see the same flame: their mean, and that of the
+    # mirrored halves, has less noise than one wall
+    walls = {}
+    for r in table(out, "3d_flame", "walls.csv"):
+        if r["side"][0] == "z":
+            continue
+        across = float(r["y"] if r["side"][0] == "x" else r["x"])
+        for v in (across, 2.0 - across):
+            walls.setdefault((round(float(r["z"]), 5), round(v, 5)), []).append(float(r[f"net {FIELD_MODEL}"]))
+    walls = [{"z": z, "y": v, "net": sum(q) / len(q)} for (z, v), q in walls.items()]
     y = column(three, "y")
     middle = [r for r, v in zip(three, y) if abs(v - 1.0) < 1e-6]
     fig, ax = plt.subplots(2, 2, figsize=(13, 6.6), layout="constrained")
@@ -100,8 +109,8 @@ def fields(out, file):
           "Radiative source (absorbed minus emitted), FSCK with 4 groups", "x (m)", "y (m)", 1e-3)
     panel(fig, ax[1, 0], grid(middle, "z", "x", "temperature"), "K",
           "Flame in the box 2 m × 2 m × 4 m: gas temperature on the mid-plane", "z (m)", "x (m)")
-    panel(fig, ax[1, 1], grid(walls, "z", "y", f"net {FIELD_MODEL}"), "kW/m²",
-          "Net flux into the side wall at 300 K, FSCK with 4 groups", "z (m)", "y (m)", 1e-3)
+    panel(fig, ax[1, 1], grid(walls, "z", "y", "net"), "kW/m²",
+          "Net flux into a side wall at 300 K (mean of the four), FSCK with 4 groups", "z (m)", "y (m)", 1e-3)
     fig.savefig(file, dpi=130)
     plt.close(fig)
 
@@ -158,7 +167,9 @@ def lines(out, file):
     ax.set_ylabel("deviation of the wall flux (%)")
     ax.set_title("Deviation from the published narrow-band wall fluxes: top wall (plain) and end wall (hatched)", fontsize=10)
     ax.grid(alpha=0.3, axis="y")
-    ax.legend(fontsize=8, ncol=2, loc="upper right")
+    handles = dict(zip(*reversed(ax.get_legend_handles_labels())))
+    order = [n for n in COLOURS if n in handles]
+    ax.legend([handles[n] for n in order], order, fontsize=8, ncol=2, loc="upper right")
     fig.savefig(file, dpi=130)
     plt.close(fig)
 

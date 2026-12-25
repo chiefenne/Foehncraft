@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo t
 | 393c | [Multi-group FSCK: a hot core radiating through cold layers, within 1 to 2 % of line by line](#kdist-multigroup) | RA4 | tool `radiation.lbl`; `[lbl.slab] fsck` `groups`, `correlation`; `[[lbl.table]]` `groups` |
 | 406r | [The flue-gas pass without a solid region: the wall a boundary condition that carries the radiation](#radiation-single-fluid) | BFB-3a | `[radiation]` without solid regions; `emissivity.<boundary>` with any wall condition; `wall_<boundary>.csv` `temperature_wall` |
 | 406s | [A staged pass: WSGG of the local H₂O and CO₂, flue gas beside air](#radiation-local-wsgg) | BFB-3c | `[radiation.gas] composition = "local"`; `result.json` `radiation.spectral.local` |
+| 525 | [Benchmark enclosures: WSGG, FSCK and SLW against published narrow-band results](#gas-benchmarks) | RA4 | tool `radiation.enclosure`; `[enclosure]` `temperature`, `x_h2o`, `x_co2`, `[[enclosure.model]]` `wsgg`, `table`, `dilute`, `grey`; `[[enclosure.probe]]`, `[[enclosure.line]]` |
 
 ---
 
@@ -1201,4 +1202,119 @@ target/release/foehn flow $C --out output/staged_local
 target/release/foehn flow $C --out output/staged_uniform --set 'radiation.gas.composition="uniform"' --set radiation.gas.x_h2o=0.09 --set radiation.gas.x_co2=0.045
 pip install matplotlib numpy h5py
 python3 -m tools.plot.radiation_local_wsgg_channel output/staged_local output/staged_uniform docs/figures/gallery
+```
+
+---
+
+<a id="gas-benchmarks"></a>
+## 525. Benchmark enclosures: WSGG, FSCK and SLW against published narrow-band results
+
+<img src="../figures/gallery/enclosure_fields.png" alt="Four coloured fields. Top left: the gas temperature of a flame in a box 1 m long and 0.5 m high, 400 K at the left wall, a peak of 1800 K at x = 0.1 m on the middle line, falling to 800 K at the right end. Top right: its radiative source, strongly negative at the peak and slightly positive in the cold gas on the left. Bottom left: the temperature on the mid-plane of the flame in a box 4 m long and 2 m wide. Bottom right: the net flux into the side wall of that box, largest about 1 m from the start of the flame" width="800" height="406">
+
+<img src="../figures/gallery/enclosure_models.png" alt="Top left: the flux into the cold top wall of the flame enclosure along x with six gas models; FSCK, SLW and FSCK with 4 groups pass through the published value at x = 0.24, the WSGG sets lie above it. Top right: the radiative source along the middle line with the two published values. Bottom: bars of the deviation of the wall fluxes from the published values in the five two-dimensional cases; FSCK and SLW stay within 5 percent, the WSGG sets reach from 0 to 55 percent" width="800" height="517">
+
+**The cases.** Two papers give enclosures with prescribed temperature and
+H₂O/CO₂ fields at 1 atm between black walls, solved with a statistical
+narrow-band model: five rectangles of 1 m × 0.5 m (Goutière, Liu &
+Charette 2000) and three boxes of 2 m × 2 m × 4 m (Liu 1999, as given by
+Coelho 2002). Two of the rectangles and two of the boxes hold gas at
+1000 K, two rectangles a peak of temperature and of one gas in the middle,
+and one of each a flame of up to 1800 K in 20 % H₂O and 10 % CO₂.
+
+**The tool.** `radiation.enclosure` takes the fields as numbers or
+expressions and solves every gas model of the case side by side: a grey
+gas, the published WSGG sets, and the FSCK and SLW look-up tables of
+`radiation.lbl`. It solves twice. The Monte Carlo solution is the one the
+flow uses, one call per grey gas. Between black walls each probe and line
+is also integrated along rays through the cells with a fixed set of
+directions, without noise. The two share nothing but the grey gases, so
+each checks the other; they agree within the standard errors. The
+comparisons below use the rays.
+
+**The tables.** The flame uses the HITEMP tables of galleries 387f and
+393c. They end at 15 % H₂O, 9 % CO₂ and 1700 K, so the richer gas is
+looked up diluted at the same ratio (`dilute = true`), and a few cells at
+the peak are held at 1700 K. The gases at 1000 K use four small new tables
+from the open HITRAN2020 lines (`lbl_hitran_1000k_tables.toml`). HITRAN
+misses weak hot lines: against our HITEMP table the emission is 7 to 9 %
+low near 1000 K but 19 % low at 1500 K, so the two single-gas cases with a
+hot peak are shown with WSGG only.
+
+**Result, two dimensions.** Deviation from the published narrow-band
+values of Goutière et al. (2000): flux at the middle of the top wall,
+flux at the middle of the end wall, radiative source in the middle.
+
+| Case | published | Bordbar 2014 | Ehlmé 2025 | FSCK | SLW |
+|---|---|---|---|---|---|
+| 1. 10 % CO₂, 1000 K | 5537, 5479 W/m², −12.59 kW/m³ | +9.0, +10.3, +0.8 % | +0.1, −0.4, −2.6 % | −4.1, −4.0, −7.7 % | −3.8, −3.8, −7.3 % |
+| 2. CO₂ peak | 11 581, 9230 W/m², −187 kW/m³ | +16.4, +10.4, +14.6 % | +16.1, +3.5, +36.4 % | | |
+| 3. 20 % H₂O, 1000 K | 10 640, 10 495 W/m², −40.0 kW/m³ | +42.5, +42.6, +28.6 % | +14.7, +13.1, +28.2 % | −2.0, −1.9, −2.4 % | −1.6, −1.4, −2.3 % |
+| 4. H₂O peak | 17 270, 13 205 W/m², −304 kW/m³ | +51.8, +55.3, +30.0 % | +17.1, +16.3, +16.1 % | | |
+
+| 5. Flame | published | Bordbar 2014 | Bordbar 2021 | Ehlmé 2025 | FSCK | SLW | FSCK, 4 groups |
+|---|---|---|---|---|---|---|---|
+| top wall, maximum | 21 630 W/m² | +12.0 % | +14.8 % | +23.3 % | −0.5 % | +0.2 % | +0.5 % |
+| end wall, middle | 12 668 W/m² | +12.0 % | +14.2 % | +12.8 % | +3.7 % | +4.1 % | +0.5 % |
+| source, peak | −796 kW/m³ | −3.0 % | 0.0 % | +10.1 % | +16.7 % | +17.9 % | +17.2 % |
+| source, middle | −226 kW/m³ | +9.8 % | +13.3 % | +22.9 % | +0.7 % | +1.5 % | +2.1 % |
+
+**Result, three dimensions.** Mean deviation from the narrow-band curves
+in the figures of Coelho (2002), which we read off for this comparison and
+do not reproduce here. For scale, the best band model of that paper (a
+correlated-k model) is within 1 to 5 % of the same curves and its WSGG 6 to
+12 % off on the side wall and 22 to 30 % along the centre line.
+
+| Case | line | Bordbar 2014 | Ehlmé 2025 | FSCK | SLW | FSCK, 4 groups |
+|---|---|---|---|---|---|---|
+| steam alone, 1000 K | side wall flux | 8.9 % | 4.2 % | 1.3 % | 1.3 % | |
+| | source on the centre line | 3.5 % | 5.1 % | 4.6 % | 4.6 % | |
+| H₂O in N₂, x = z (1 − z/4), 1000 K | side wall flux | 21 % | 4.4 % | 4.5 % | 4.6 % | |
+| | source on the centre line | 11 % | 5.8 % | 3.1 % | 3.1 % | |
+| flame | side wall flux | 12 % | 6.8 % | 5.0 % | 5.3 % | **2.5 %** |
+| | source on the centre line behind the peak | 11 % | 12 % | 3.7 % | 3.7 % | 3.9 % |
+
+**What it says.**
+
+- FSCK and SLW give the wall flux of all cases within about 5 % (in three
+  dimensions the mean along the line), and the
+  spectral groups halve what is left in the long flame, where hot gas
+  radiates through cold gas.
+- The source at the flame peak is 17 to 18 % above the published value with FSCK and SLW.
+  The peak is one cell wide and hotter than the table; at 1800 K HITEMP
+  also holds more hot lines than the band data of 2000. We cannot tell the
+  two apart here.
+- WSGG is made for mixtures. In the flames it is 7 to 23 % high on the
+  walls. For water vapour alone the Bordbar 2014 set is far outside its
+  molar ratios (held at 4) and 40 to 55 % too high: use `ehlme2025_h2o`
+  there, which is 13 to 17 % high.
+
+**Against our own line-by-line solution.** The narrow-band values are a
+model's results, not exact ones. Our spectral Monte Carlo (`[lbl.box]`)
+with the HITRAN lines gives −2.4, −2.1 and −0.4 % for case 3 and −4.8, −5.5
+and −1.4 % for case 1, so the published values are good to a few per
+cent, and a deviation below that says nothing about a model.
+
+**Two positions in the paper.** Table 6 of Goutière et al. prints the flame
+values at (0.5, 1) on the top wall and at (0.24, 0.25) for the source. Its
+own figure 8 shows that they are the maximum of the wall flux at x = 0.24
+and the peak of the source at x = 0.107. We compare there.
+
+**The diluted look-up.** 20 % H₂O looked up as 15 % loses the broadening
+of the lines by the water itself: the wall flux of case 3 drops by 3 %
+against the full table. The FSCK and SLW fluxes of the flames would be
+higher by about that much with a table that covers the gas.
+
+**Limits.** The oxy case and the slabs of Bordbar et al. (2014) are not
+compared: their results are printed as pictures only, and FSCK and SLW
+need HITEMP tables up to 85 % CO₂, which need the line lists on the user's
+machine. The papers stay out of the repository; the numbers above are
+single published values with their source.
+
+```
+cargo build --release -p foehncraft-cli
+for c in 2d_co2_uniform 2d_co2_peak 2d_h2o_uniform 2d_h2o_peak 2d_flame 3d_h2o_uniform 3d_h2o_layered 3d_flame; do
+  target/release/foehn call radiation.enclosure --input examples/cases/tools/enclosure_$c.json
+done
+pip install matplotlib numpy
+python3 -m tools.plot.enclosures output docs/figures/gallery
 ```

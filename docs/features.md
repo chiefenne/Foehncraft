@@ -575,6 +575,14 @@ validated range, one mesh only, …) in its report and its JSON result.
   other ([gallery 393c](gallery/radiation.md#kdist-multigroup)); the controller of
   the radiation calls sums the change of the emission with its sign over
   blocks of neighbouring cells, so a thick gas settles like a thin one.
+- **Benchmark enclosures of the gas models (RA4).** `radiation.enclosure`
+  solves a 2D or 3D box with prescribed temperature and H₂O/CO₂ fields
+  with several gas models side by side, by Monte Carlo and, between black
+  walls, along rays without noise. On the eight published enclosures of
+  Goutière et al. (2000) and Coelho (2002) FSCK and SLW give the wall flux
+  within about 5 % of the narrow-band results, multi-group FSCK within 2.5 % in
+  the long flame, and the WSGG sets are 7 to 23 % high in the flames
+  ([gallery 525](gallery/radiation.md#gas-benchmarks)).
 - **Scattering particles in the Monte Carlo radiation (fog track C9,
   D497).** A cloud of particles (absorption, scattering coefficient and
   asymmetry factor per cell) adds its absorption to every grey gas and
