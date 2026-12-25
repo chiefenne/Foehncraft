@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**274 features: 51 verified, 222 partial, 1 unverified.**
+**275 features: 51 verified, 223 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -276,6 +276,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [N dispersed phases in the two-fluid model: phase list, exact drag elimination (arrowhead, O(N)), one volume-continuity pressure, closures on the total dispersed fraction, sum check (L3, MP5, D380 to D383)](#multiphase-two-fluid-phases) | partial |
 | Multiphase | [Numerics base of the two-fluid model: bounded second-order transport of the fractions in the mixture form with exact sum, virtual mass, restart, timing line (L3, MP5a)](#multiphase-two-fluid-numerics-base) | partial |
 | Multiphase | [Blending of the continuous phase in the two-fluid model: every phase continuous by its own fraction, drag of every pair of phases, N x N drag solve per cell, forces of bubbles faded with the liquid's weight, hydrostatic rows of walls across gravity (L3, MP5e)](#multiphase-two-fluid-blending) | partial |
+| Multiphase | [Face-based pressure force of the two-fluid model: layers at rest stay at rest at every density ratio; start fractions as expressions (L3, D555)](#multiphase-two-fluid-face-force) | partial |
 | Multiphase | [Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)](#multiphase-two-fluid-phase-turbulence) | partial |
 | Multiphase | [Full enthalpy of every phase in the two-fluid model: a temperature per phase, heat exchange between the phases (Ranz-Marshall in series with an inside Nusselt number), density as constant, ideal gas or IF97 at the local pressure with the compressibility in the fractions and the pressure equation, flashing and condensation of water at the local saturation temperature (L3, MP5c)](#multiphase-two-fluid-energy) | partial |
 | Multiphase | [Cavitation in the two-fluid model: vapour bubbles that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size; the rate and volume sources corrected after the pressure solve, saturated vapour in the bubbles, sheet cavities up to 99 % vapour with the blending, the Delft venturi against X-ray void fractions; water and the liquids of the library (nitrogen, parahydrogen) with a thermal bound of the rate, dense clouds carried by small drops (step 36, CV1, CV2, CV2b)](#multiphase-two-fluid-cavitation) | partial |
@@ -5230,9 +5231,34 @@ Gaps:
 Gaps:
 
 - the blending fractions (0.3 and 0.7) and the drop size of the liquid are choices, not measured; no packed layer, phase inversion or settling time is compared with measurements; the steam core of the pipe and the settling box are demonstrations
-- spurious currents at a sharp interface: in the settling box the cell velocities at the interface reach 3 cm/s after 10 s and 9 cm/s at 30 s while the face fluxes keep the layers in place (the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure); a face-based force as D293 (5) of the volume of fluid is not built; the stratified channel and the B-9 boiling case of the plan are not run
+- with the default force of the cells spurious currents stay at a sharp interface (3 cm/s after 10 s, 9 cm/s at 30 s in the settling box); pressure_force = "face" removes them (multiphase.two-fluid-face-force); the stratified channel and the B-9 boiling case of the plan are not run
 - one velocity field per phase: the liquid's drops in a packed layer and the liquid around bubbles share one velocity; a second liquid is a dispersed phase lighter than [fluid] (TWF001 refuses a heavier one)
 - the drag between two dispersed phases uses the other phases' velocities of the start of the outer iteration (lagged in the rows, exact in the elimination); transient BDF1, one process; the GPU (PTX) entry two_fluid_blend is built but was never run on a GPU
+
+<a id="multiphase-two-fluid-face-force"></a>
+
+### Face-based pressure force of the two-fluid model: layers at rest stay at rest at every density ratio; start fractions as expressions (L3, D555)
+
+**partial** (a model without reference data; gaps written) · id `multiphase.two-fluid-face-force` · switch `[two_fluid] pressure_force = "face"` · decisions D555
+
+- exact: [`layers_at_rest_have_no_force`](../../crates/foehncraft-kernels/src/twofluid.rs): air over oil over water on cells of unequal heights: no force in any cell, at both interfaces and both walls, to 1e-9 N/m3
+- exact: [`an_interface_accelerates_as_one_body`](../../crates/foehncraft-kernels/src/twofluid.rs): a common acceleration of air and water gives each cell its own density times the acceleration, also in the two cells at the interface
+- exact: [`the_weight_of_a_mixture_moves_no_volume`](../../crates/foehncraft-kernels/src/twofluid.rs): the weight of one phase alone, of locked phases (mean) and of freely falling ones (harmonic mean); at that pressure gradient the eliminated velocities of air and drops at four pairs of drag and slip leave the volume flux unchanged to 1e-9
+- exact: [`the_flux_of_a_phase_at_the_end_of_its_layer`](../../crates/foehncraft-kernels/src/twofluid.rs): in a uniform mixture the flux of the single-phase Rhie-Chow kernel to 1e-14; at the end of a layer the velocity of the layer alone and the mobility of the two half cells in series
+- exact: [`a_phase_carries_no_stress_beyond_its_end`](../../crates/foehncraft-kernels/src/twofluid.rs): the share of the viscous stress is 1 in a uniform mixture, 0 where the phase ends, the series value between
+- exact: [`layers_at_rest_stay_at_rest`](../../crates/foehncraft-flow/tests/twofluid.rs): air and oil over water with a sharp interface, 60 steps from rest: the mixture stays below 1e-6 and 1e-8 m/s and the fractions of the layers within 1e-6 ([results](../gallery/multiphase.md#two-fluid-face-force))
+- exact: [`a_two_layer_wave_swings_at_the_period_of_theory`](../../crates/foehncraft-flow/tests/twofluid.rs): air over water in a closed box, coarse mesh: level within 0.1 of the start height after a quarter of the period of two layers (Lamb), tilted the other way by 0.85 to 1.02 of it after half ([results](../gallery/multiphase.md#two-fluid-face-force))
+- exact: [`the_face_force_keeps_the_column_and_the_restart`](../../crates/foehncraft-flow/tests/twofluid.rs): the bubble column keeps the drag-balance slip to 2e-3, and 20 + 20 steps from restart.h5 give the profiles of 40 in one to 1e-9
+- exact: [`face_force_refusals`](../../crates/foehncraft-flow/tests/twofluid.rs): TWF001 for the face force with the first-order transport and for a start expression outside 0 to 1
+- exact: [`two_fluid_sloshing_layers`](../../examples/cases/flow/two_fluid_sloshing_layers.toml): period 0.6235 s against 0.6258 s of linear theory (-0.4 %; 0.6266 s on 40 x 20 cells and 2 ms, 0.6238 s at 0.5 ms), 0.86 of the height left after one swing, water volume kept to 1e-14 (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-face-force))
+- consistency: [`two_fluid_oil_water_layers`](../../examples/cases/flow/two_fluid_oil_water_layers.toml): oil and water after they separated: the largest speed of the mixture 0.75 mm/s at 30 s and falling (94 mm/s with the force of the cells) (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-face-force))
+
+Gaps:
+
+- no measurement is compared (the stratified channel is not run); the wave theory holds for layers that do not slip, so the box takes 0.1 mm drops and bubbles, whose drag locks the phases in the cells of the surface; with 1 mm the wave loses more than half its height in half a swing, and a drag law for a large sharp surface is not built
+- small eddies in the air above the steps of the sloshing surface, up to about twice the speed of the main flow
+- drops that fall through more than about one cell per step break a run at the density ratio of air and water (1 mm drops, 1 ms, 2.5 mm cells); explicit transport of the fractions
+- tested on orthogonal meshes only in the runs (unequal cell heights in the kernel tests); transient BDF1, one process; the GPU (PTX) entries are built but were never run on a GPU
 
 <a id="multiphase-two-fluid-phase-turbulence"></a>
 

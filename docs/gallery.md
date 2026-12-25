@@ -23,7 +23,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Boundary conditions](gallery/boundary-conditions.md) | slip walls, axisymmetric wedges, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute pressure values (D239) | 21, 67, 425, 426, 220 |
 | [Lagrangian sprays](gallery/sprays.md) | droplets as Lagrangian parcels in the gas flow: injectors, drag, gravity, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 306b, 318, 314, 319, 320, 321, 325, 324, 323, 326, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d |
 | [Porous regions](gallery/porous.md) | flow through porous matrices with a direction-dependent Darcy–Forchheimer resistance: a ceramic honeycomb, the exact pressure drop of a block | 273, 275, 407p, 392d |
-| [Two fluids (volume of fluid)](gallery/multiphase.md) | water and air with a sharp interface: a water column collapsing against Martin & Moyce, Zalesak's disk, a static drop | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 492, 502 |
+| [Two fluids (volume of fluid)](gallery/multiphase.md) | water and air with a sharp interface: a water column collapsing against Martin & Moyce, Zalesak's disk, a static drop | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 492, 502, 526 |
 | [Particles without a mesh](gallery/particles.md) | liquids that splash and break up as particles (smoothed particle hydrodynamics): a collapsing column, a stirred drum, water on a block | 471, 497, 499a, 499b |
 | [Melting and solidification](gallery/melting.md) | materials that melt and freeze: the exact freezing front, wax between aluminium fins | 508, 510, 512, 514, 516 |
 | [Structures](gallery/structure.md) | the linear structural solver for reeds and other parts the flow moves: beams, MITC shells and quadratic solids, clamp springs and their fit to a measured frequency, contact with a seat and a stop, static, modal and transient analyses, thermal loads, temperatures mapped from a flow case (MS5, MS6) | 295, 297, 299, 300, 302, 308, 515 |
@@ -360,6 +360,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="residual-stress"></a>515 | [A cast stress lattice: residual stress of a part that freezes](gallery/structure.md#residual-stress) | [Structures](gallery/structure.md) |
 | <a id="ice-water"></a>516 | [Ice in tanks, pipes and stores: water that is densest at 4 °C](gallery/melting.md#ice-water) | [Melting and solidification](gallery/melting.md) |
 | <a id="gas-benchmarks"></a>525 | [Benchmark enclosures: WSGG, FSCK and SLW against published narrow-band results](gallery/radiation.md#gas-benchmarks) | [Thermal radiation](gallery/radiation.md) |
+| <a id="two-fluid-face-force"></a>526 | [Layers at rest stay at rest, and a water surface sloshes at the right period](gallery/multiphase.md#two-fluid-face-force) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="quickstart-t-junction"></a>528 | [Quick start: hot water from a branch mixes into cold water in a pipe](gallery/energy.md#quickstart-t-junction) | [Energy equation and heat transfer](gallery/energy.md) |
 
 ## Adding a feature
