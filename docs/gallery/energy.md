@@ -1114,6 +1114,9 @@ them up.
 | pressure drop | 8.4 Pa | 1.9 Pa |
 | warm air leaves at | 286.0 K | 286.5 K |
 
+A third mesh of 182 784 cells gives ε = 0.444 with corrugated foils: order
+1.8, grid uncertainty (GCI) 0.5 %.
+
 The heat the warm air gives and the heat the cold air takes agree to better
 than 10⁻⁶. The flat stack follows a model in one dimension (six streams
 that exchange heat through 1/U = 1/h + t/k + 1/h, with the developed Nusselt

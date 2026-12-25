@@ -231,8 +231,7 @@ fn air(meshed: bool) -> String {
     let (d, plate) = if meshed { (1e-3, 4) } else { (0.0, 0) };
     let (lo, hi, top) = (0.01, 0.01 + d, 0.02 + d);
     let wall = if meshed {
-        format!(
-            r#"
+        r#"
 [regions.plate]
 kind = "solid"
 zones = ["plate"]
@@ -242,7 +241,7 @@ type = "wall"
 [boundary.plate_right]
 type = "wall"
 "#
-        )
+        .to_string()
     } else {
         r#"
 [interfaces.plate]
