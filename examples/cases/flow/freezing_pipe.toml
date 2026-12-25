@@ -1,0 +1,82 @@
+# Water that flows through a pipe colder than its melting point: how much
+# ice stays on the wall, and what is left for the water (step 41, stage I1).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/freezing_pipe.toml
+#
+# Water enters a pipe of 20 mm with 5 °C and a parabolic profile (2 cm/s in
+# the mean, Re = 235); from the inlet on the wall is at -2 °C. Ice grows until
+# the heat that the water brings is that which the ice conducts to the wall.
+# The heat that a laminar flow gives to the wall per length of pipe does not
+# depend on the radius that is left (Graetz's problem in ξ = π α x/Q), so the
+# steady ice follows from it (Zerkle & Sunderland, J. Heat Transfer 90 (1968)
+# 183):
+#
+#   ln(R_0/R(x)) = k_s (T_m - T_w)/(k_l (T_in - T_m) G(ξ)),
+#
+# G(ξ) the slope of Graetz's temperature at the wall. Gravity is left out.
+# The steady ice does not depend on the latent heat; the case takes a tenth
+# of it and gets there ten times faster.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.2, 0.01, 0.001]
+cells = [100, 40, 1]
+wedge = 2.0
+
+[fluid]
+material = "water"
+
+[materials.water]
+kind = "liquid"
+description = "water near 2 °C"
+density = 1000.0
+viscosity = 1.7e-3
+specific_heat = 4200.0
+conductivity = 0.57
+[materials.water.melting]
+temperature = 273.15
+latent_heat = 33400.0                # a tenth of 334 kJ/kg, see above
+solid = { specific_heat = 2100.0, conductivity = 2.2 }
+
+[energy]
+initial = 278.15
+[energy.melting]
+front = "sharp"
+
+[initial]
+velocity = ["0.04 * (1 - (y / 0.01)^2)", 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["0.04 * (1 - (y / 0.01)^2)", 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 278.15
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 271.15
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+corrector = "simplec"
+
+[time]
+scheme = "bdf1"
+time_step = 0.5
+end_time = 600.0
+
+[output]
+wall_csv = false
+fields_every = 200
+
+[verification]
+require_convergence = false

@@ -5,13 +5,14 @@ machine: the exact fronts, the heat balance and the restart.
 
 It builds foehn, runs the tests of the feature, runs the freezing front of
 Neumann's problem, the wax between fins and water that flows past growing
-ice (the first and the last also with the sharp front), and the column whose
-ice lifts the water. It stops them, the octadecane case and the ice in a
-mould and continues them (the same files as without a stop), and draws the
-pictures of the gallery entry. One line per step: PASS or FAIL and the numbers that matter. The
-whole output of a step is kept in target/melting-check/NN-step.log, the
-results below the same folder. The last line says whether every step
-passed; the exit status is 0 only then. It writes only below target/.
+ice (the first and the last also with the sharp front), the column whose ice
+lifts the water and the ice in a cold pipe. It stops them, the octadecane
+case, the ice in a mould and the ice store and continues them (the same files
+as without a stop), and draws the pictures of the gallery entry. One line per
+step: PASS or FAIL and the numbers that matter. The whole output of a step is
+kept in target/melting-check/NN-step.log, the results below the same folder.
+The last line says whether every step passed; the exit status is 0 only then.
+It writes only below target/.
 
 Needs Python 3 and cargo; the pictures need `pip install matplotlib h5py
 numpy`. `--profile ci` takes the build profile of the CI in place of the
@@ -112,6 +113,33 @@ def risen(folder):
     return judge
 
 
+def graetz(folder):
+    """The mean of (R/R0)^2 that the ice leaves against the exact 0.4837
+    (Graetz's heat transfer) within 5 % (gallery 516: 3.5 % on 40 cells)."""
+
+    def judge(status, out, err):
+        if status != 0:
+            return False, frame.last_line(out + err)
+        left = float(rows(Path(folder) / "melting.csv")[-1]["fluid_liquid_fraction"])
+        return abs(left / 0.4837 - 1.0) < 0.05, f"open {left:.4f} of the pipe, exact 0.4837"
+
+    return judge
+
+
+def stored(folder):
+    """Pipes that freeze a tank: many cells begin and end their change at
+    once, and the heat of every step still closes (gallery 516: 2.4e-6)."""
+
+    def judge(status, out, err):
+        if status != 0:
+            return False, frame.last_line(out + err)
+        ice = 1.0 - float(rows(Path(folder) / "melting.csv")[-1]["fluid_liquid_fraction"])
+        worst = closes(folder)
+        return ice > 0.0 and worst < 1e-5, f"ice {ice:.4f} of the tank; heat balance within {worst:.1e}"
+
+    return judge
+
+
 def same(status, out, err):
     return status == 0, frame.last_line(out + err)
 
@@ -144,7 +172,12 @@ def main():
         step(
             "melting tests",
             ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--test", "flow2", "--", "melting::"],
-            frame.tests(16),
+            frame.tests(17),
+        )
+        step(
+            "water densest at 4 degrees, tests",
+            ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--test", "flow", "--", "buoyancy::a_"],
+            frame.tests(2),
         )
         ice, wax = work / "neumann", work / "wax_fins"
         step(
@@ -184,6 +217,19 @@ def main():
             risen(work / "column"),
             fresh=["column"],
         )
+        step(
+            "ice in a cold pipe",
+            [foehn, "flow", f"{CASES}freezing_pipe.toml", "--out", str(work / "pipe")],
+            graetz(work / "pipe"),
+            fresh=["pipe"],
+        )
+        step(
+            "heat balance of an ice store",
+            [foehn, "flow", f"{CASES}ice_store.toml", "--set", "time.end_time=20.0", "--out",
+             str(work / "store")],
+            stored(work / "store"),
+            fresh=["store"],
+        )
         for name, case, at, changes in (
             ("restart, freezing front", "freezing_front_neumann", 30, ["time.end_time=300.0"]),
             ("restart, wax between fins", "wax_fins_melting", 5, ["time.end_time=50.0"]),
@@ -194,6 +240,7 @@ def main():
              ["time.end_time=40.0", "energy.melting.front=sharp"]),
             ("restart, freezing column", "freezing_column", 20, ["time.steps=40"]),
             ("restart, ice in a mould", "ice_cup", 50, ["time.end_time=0.4"]),
+            ("restart, ice in a store", "ice_store", 20, ["time.end_time=20.0"]),
         ):
             step(
                 name,

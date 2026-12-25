@@ -1210,9 +1210,9 @@ gaps = ["no reference-data case of the energy equation with turbulence (the pass
 [[feature]]
 id = "energy.melting"
 area = "Energy"
-title = "Melting and solidification with latent heat (step 41, stages C1 to C4)"
-switch = "[materials.<name>.melting], [[vof.phase]] melting"
-decisions = ["D540", "D541", "D542", "D543", "D544", "D545", "D546", "D547"]
+title = "Melting and solidification with latent heat (step 41, stages C1 to C4 and I1)"
+switch = "[materials.<name>.melting], [[vof.phase]] melting, [buoyancy] expansion"
+decisions = ["D540", "D541", "D542", "D543", "D544", "D545", "D546", "D547", "D548"]
 model = true
 evidence = [
   { kind = "exact", case = "freezing_front_neumann", test = "crates/foehncraft-flow/tests/melting.rs::the_freezing_front_follows_neumann", what = "water at 5 degC freezes from a wall at -10 degC (Neumann, Carslaw & Jaeger 1959): 20.361 mm of ice after an hour against 20.363 mm on 200 cells, L2 error of T 0.0825, 0.0249, 0.0095, 0.0049 K on 50 to 400 cells", doc = "docs/gallery/melting.md#latent-heat" },
@@ -1231,6 +1231,11 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/melting.rs::ice_of_the_density_of_water_moves_nothing", what = "ice as heavy as water: the surface stays to 1e-12 m and nothing flows" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/melting.rs::a_restart_continues_the_rising_surface_bit_identically", what = "the volume that freezing still owes the surface is in the restart file" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/melting.rs::a_freezing_phase_refuses_what_it_does_not_have", what = "a solid lighter than a third of its liquid and the sharp front in a phase are refused" },
+  { kind = "exact", case = "freezing_pipe", test = "crates/foehncraft-flow/tests/melting.rs::ice_in_a_pipe_rests_where_graetz_says", what = "ice in a pipe with a cold wall against the heat transfer of Graetz: mean open cross-section 9.6, 3.5 and 2.9 % above the theory on 20, 40 and 80 cells; radius within 1.6 % behind the entry", doc = "docs/gallery/melting.md#ice-water" },
+  { kind = "reference-data", case = "ice_front_convection", what = "the steady ice on a cold wall beside water of 10 °C against the measurement of Wang et al. (arXiv 2012.12078): mean thickness 0.158 of the side, measured 0.180 (bound 0.03, set before the run), root mean square of the difference 0.030 (bound 0.04)", doc = "docs/gallery/melting.md#ice-water" },
+  { kind = "consistency", case = "ice_store", what = "an ice store with five cold pipes, two hours: 93.5 % ice, the heat balance closed to 3e-6 in the worst step, no false speeds beside the ice", doc = "docs/gallery/melting.md#ice-water" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/buoyancy.rs::a_fluid_densest_in_the_middle_rises_at_both_walls", what = "a slot between walls on both sides of the temperature of the largest density (`expansion = \"curve\"`): the kinetic energy of the exact profile within 1 % on 32 cells, second order" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/buoyancy.rs::a_density_curve_is_refused_where_it_does_not_fit", what = "a coefficient beside the curve, a constant density and another model end in BUO003" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/melting.rs::a_restart_continues_the_front_bit_identically", what = "a run continued from its restart file is that of an uninterrupted one bit for bit" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/melting.rs::melting_refuses_what_it_does_not_have", what = "the settings that do not work with melting yet end in MEL001 or MEL002" },
 ]

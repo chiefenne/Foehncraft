@@ -37,7 +37,7 @@ equation stores ρ(h_s(T) + L f).
 | C2 | melting with flow: drag of the solid, buoyancy of the melt | implemented |
 | C4 | sharp front for pure substances on the same mesh, compared with the enthalpy method | implemented |
 | C3 | density jump with a free surface | implemented |
-| I1 | ice in pipes, tanks and heat stores | planned |
+| I1 | ice in pipes, tanks and heat stores | implemented |
 | R1 | residual stress, first laws | implemented |
 
 ## Decisions
@@ -64,6 +64,9 @@ equation stores ρ(h_s(T) + L f).
   volume with one fluid keeps one density. The solid does not move, also not
   when the liquid below it grows: freezing from the top of a closed vessel
   needs a solid that carries stress.
+- **D548** Water near 4 °C by its density curve in the body force only
+  (`[buoyancy] expansion = "curve"`): the flow keeps one density in every
+  other term, as in the Boussinesq model with one coefficient.
 - **D549** The residual stress is computed after the flow, on the mesh of the
   structure: a march through the field files of the run. A point carries no
   stress above the solidus and starts with its shape of the moment it falls
