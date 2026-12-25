@@ -2287,7 +2287,7 @@ Files: `spray.csv` (`liquid_share_max`, `liquid_capped_cells`,
 ## 545. ECN Spray A against its measurements
 
 <p align="center">
-  <img src="../figures/gallery/spray_a.png" alt="Left: the n-dodecane vapour of ECN Spray A with its drops as white dots in the first 10 mm, and the gas temperature, at 1.4 ms in the plane through the axis; the jet opens to a cone of about 20 mm width at 50 mm from the nozzle. Right: the computed vapour penetration and liquid length over time next to the measured curves with their error bands" width="1000" height="462">
+  <img src="../figures/gallery/spray_a.png" alt="Left: the n-dodecane vapour of ECN Spray A with its drops as white dots in the first 10 mm, and the gas temperature, at 1.4 ms in the plane through the axis; the jet opens to about 15 mm width at 45 mm from the nozzle. Right: the computed vapour penetration and liquid length over time next to the measured curves with their error bands" width="1000" height="462">
 </p>
 
 **The question.** Spray A is the reference spray of the Engine Combustion
