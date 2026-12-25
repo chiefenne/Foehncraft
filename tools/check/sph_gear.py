@@ -106,7 +106,7 @@ def step(name, command, judge):
     sys.stdout.flush()
     t0 = time.time()
     r = subprocess.run([str(c) for c in command], cwd=ROOT, capture_output=True, text=True, check=False)
-    log = WORK / f"{name.replace(' ', '-')}.log"
+    log = WORK / (re.sub(r"[^\w.,-]+", "-", name) + ".log")
     log.write_text(f"$ {command}\n[exit {r.returncode}]\n{r.stdout}\n--- stderr\n{r.stderr}\n", encoding="utf-8")
     try:
         ok, text = judge(r) if r.returncode == 0 else (False, (r.stderr or r.stdout).strip()[-400:])
@@ -159,11 +159,23 @@ def run(backend, size, rpm, end, fresh):
     """A run of the gear, from its start, from its restart file, or kept."""
     name = f"{size * 1e3:g} mm, {rpm} rpm"
     key = f"{backend}-{size * 1e3:g}mm-{rpm}rpm" + ("" if end == SPEEDS[rpm] else f"-{end:g}s")
+    r = run_case(name, key, case_text(size, rpm, end, backend), end, end == SPEEDS[rpm], fresh)
+    return r and r | {"size": size, "rpm": rpm}
+
+
+def run_case(name, key, text, end, whole, fresh, loss=lambda row: -float(row["gear_tz"]), window=None, settled=None):
+    """A run of a case text, from its start, from its restart file, or kept.
+
+    `loss` takes the loss torque from a row of the monitor file. Its mean
+    over the last part of `window` (three times; without it the last two
+    quarters of the run) is the torque of the run; the part before shows
+    whether the run has settled: within SETTLED of the torque, or within
+    `settled` (N m) where that is given.
+    """
     out = WORK / key
     if fresh and out.exists():
         shutil.rmtree(out)
     case = WORK / f"{key}.toml"
-    text = case_text(size, rpm, end, backend)
     if case.exists() and out.exists() and settings(case.read_text(encoding="utf-8")) != settings(text):
         # the case has changed: its old run does not count, but stays on the disk
         old = out.with_name(f"{out.name}-old-{int(time.time())}")
@@ -207,26 +219,32 @@ def run(backend, size, rpm, end, fresh):
             return None
     s = summary(out)
     with (out / "sph.csv").open(encoding="utf-8") as f:
-        rows = [(float(r["time"]), -float(r["gear_tz"])) for r in csv.DictReader(f)]
+        rows = [(float(r["time"]), loss(r)) for r in csv.DictReader(f)]
 
     def mean(a, b):
         part = [q for t, q in rows if a < t <= b]
         return sum(part) / len(part) if part else math.nan
 
-    torque, before = mean(0.75 * end, end), mean(0.5 * end, 0.75 * end)
+    t0w, t1w, t2w = window or (0.5 * end, 0.75 * end, end)
+    torque, before = mean(t1w, t2w), mean(t0w, t1w)
     drift = abs(torque - before) / abs(torque)
-    whole = end == SPEEDS[rpm]
-    ok = s["lost"] == 0 and s["time"] >= end * (1 - 1e-9) and (drift <= SETTLED or not whole)
+    calm = drift <= SETTLED if settled is None else abs(torque - before) <= settled
+    ok = s["lost"] == 0 and s["time"] >= end * (1 - 1e-9) and (calm or not whole)
     speed = s["particle_steps_per_second"] / 1e6
     # (the neighbour lists; with them the particles split and merge, on the host also in a GPU run)
     share = 100 * s["seconds"]["lists"] / max(sum(v for k, v in s["seconds"].items() if k != "start"), 1e-9)
-    settled = f"torque {torque:.3f} N m, {100 * drift:.0f} % off the quarter before" if whole else f"torque at the end {rows[-1][1]:.3f} N m"
+    if not whole:
+        told = f"torque at the end {rows[-1][1]:.3f} N m"
+    elif settled is None:
+        told = f"torque {torque:.3f} N m, {100 * drift:.0f} % off the quarter before"
+    else:
+        told = f"torque {before:.3f} and then {torque:.3f} N m in the two halves of the averaged time"
     text = (
         f"{s['particles']:,} particles of oil and {s['wall_particles']:,} of the walls, {s['steps']:,} steps, {s['lost']} lost, "
-        f"{settled}, {speed:.2f} million particle steps per second ({share:.0f} % of the time for the lists and the sizes), {s['device']}, {how}"
+        f"{told}, {speed:.2f} million particle steps per second ({share:.0f} % of the time for the lists and the sizes), {s['device']}, {how}"
     )
     report(ok, name, text, time.time() - t0)
-    return {"size": size, "rpm": rpm, "torque": torque, "drift": drift, "summary": s, "out": out}
+    return {"torque": torque, "before": before, "drift": drift, "summary": s, "out": out}
 
 
 def main():

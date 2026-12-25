@@ -1,4 +1,4 @@
-# Step 40: smoothed particle hydrodynamics (L56, D500 to D512)
+# Step 40: smoothed particle hydrodynamics (L56, D500 to D515)
 
 Status: maintainer go of 2026-12-22 ("add an SPH module with the current
 best models but extendable"; "a full SPH and one coupled to finite
@@ -133,9 +133,33 @@ acceleration and one for the density rate in each step.
   every particle carries its fluid, with one speed of sound for all of them,
   after Rezavand, Zhang & Hu 2020), surface tension and wetting (S9), and a
   time step of its own for every size (S10). The long runs go to a GPU, with
-  one check command that goes on from the restart file of a run. A second
-  measured gear (the rig of Mauz 1988) joins when the width of its gear is
-  known; the open sources do not give it.
+  one check command that goes on from the restart file of a run. The second
+  measured rig is that of D515; the rig of Mauz (1988) stays out, since the
+  open sources give its gear and its torques but not its housing.
+- **D515** A second measured gear rig (maintainer's choices of 2026-12-25):
+  the no-load loss rig of the FZG in Munich with its type C gears, as H. Liu
+  describes and measures it (Numerische Berechnung der Ölströmung und der
+  Leerlaufverluste von Stirnrädern, TU München 2025,
+  <https://mediatum.ub.tum.de/doc/1772121/document.pdf>). One wheel (24 teeth
+  of module 4.5 mm, 14 mm wide) and the pair with its pinion of 16 teeth turn
+  in a housing of 268 x 180 x 56 mm, in mineral oil FVA 3 that stands 3
+  modules above the lowest tooth tip. A run takes its wall up to the speed at
+  40 m/s² and goes on for 0.345 s, as the runs of the thesis do. It passes
+  when the mean loss torque of these 0.345 s lies within 0.1 N m of the
+  measured churning torque, which is the stated accuracy of the torque sensor
+  of the rig, and when the torque rises from each speed to the next: the
+  wheel at 10, 20, 30 and 40 m/s at the pitch circle, the pair at 10, 20 and
+  30 m/s. The band is not widened afterwards; the 15 % of D512 stay for the
+  first rig. The measured churning torque is the loss with oil less the loss
+  of the same gears without oil, so runs without air compare with it; with
+  air as particles (S8) the loss less that of the bare shaft is the
+  reference. The thesis does not give the height of the housing and the oil
+  temperature of these runs: 180 mm with the axes in the middle, read from
+  its pictures, and 40 degrees (95 mm²/s) are taken. In the pair both gears
+  are scaled to 98 % about their axes, as in the finite volume runs of the
+  thesis (after Concli & Gorla 2012): real flanks touch, and neither a cell
+  nor a particle fits between them. Check command
+  `python3 tools/check/sph_gear_fzg.py`.
 
 ## Stages
 
@@ -148,6 +172,7 @@ acceleration and one for the density rate in each step.
 | S5 | two-way coupling with the finite volumes | a drop through the interface, sloshing with air | Opus, highest effort |
 | S6 | the gear in the measured rig, 1 mm and 0.5 mm at the teeth, runs of about a second on a GPU | torque within 15 % of the fit at 1000 and 3000 rpm, 1 mm against 0.5 mm within 10 % | Fable |
 | S7 | friction at the walls | a disc in a housing within 10 % at two speeds, a laminar disc against the exact solution | Fable or Opus |
+| S7b | a second measured gear rig (D515): one wheel and a pair of gears | loss torque within 0.1 N m of the measured churning torque, rising with the speed | Fable or Opus |
 | S8 | several fluids, air as particles, CPU and GPU | two layers at rest, sloshing with air against the exact period and against S5, the gear with air | Fable or Opus, highest effort |
 | S9 | surface tension and wetting | an oscillating drop, a contact angle | Opus |
 | S10 | a time step of its own for every size | the same results in less time | Opus |

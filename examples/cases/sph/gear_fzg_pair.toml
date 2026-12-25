@@ -1,0 +1,85 @@
+# A pair of gears churns in the oil of a second measured rig (3D, step 40).
+#
+#   foehn call sph.run --input examples/cases/tools/sph_gear_fzg_pair.json
+#
+# The rig of gear_fzg_wheel.toml with both gears of the FZG type C pair
+# (H. Liu, TU München 2025, https://mediatum.ub.tum.de/doc/1772121/document.pdf):
+# a pinion of 16 teeth (profile shift 0.1817, tip circle 82.45 mm) on the
+# left axis and the wheel of 24 teeth on the right one, 91.5 mm apart. The
+# oil stands 3 modules above the lowest tip of the pinion, 62.3 mm deep.
+#
+# Both gears are scaled to 98 % about their axes, as in the finite volume
+# runs of the thesis (after Concli & Gorla 2012): real flanks touch, and no
+# particle and no cell fits between them. The gap in the mesh is then 0.7 mm
+# and more, and the oil that the teeth squeeze out of each other's gaps has
+# an easier way than in the rig. The pinion is turned by half a pitch so that
+# its gap meets a tooth of the wheel (fzg_c_wheel_z24_98.stl and
+# fzg_c_pinion_z16_98.stl, from tools/mesh/spur_gear_stl.py, in mm).
+#
+# 10 m/s at the pitch circles, the wheel counter-clockwise, run up at
+# 40 m/s2. The loss torque at the shaft of the wheel is the power that both
+# gears lose over the speed of the wheel: -gear_tz + 1.5 pinion_tz of the
+# monitor file. Measured: about 0.085 N m at 10 m/s, 0.38 at 20 and 0.62 at
+# 30 m/s (tools/check/sph_gear_fzg.py).
+
+case_format = "sph-0.1"
+
+[sph]
+dimension = 3
+spacing = 0.004
+growth = 0.1
+walls = "wall-function"
+turbulence = "sigma"
+gravity = [0.0, -9.81, 0.0]
+max_speed = 22.0768         # twice the speed of the tips of the pinion: the mesh squeezes the oil out faster
+
+[fluid]
+density = 864.0             # 880 kg/m3 at 15 degrees
+viscosity = 0.08208         # 95 mm2/s
+tension = 9.0e4             # the pressure of the air: at more it cavitates (Pa)
+
+[[fill]]
+shape = "box"
+lower = [-0.17975, -0.09, -0.028]
+upper = [0.08825, -0.027725, 0.028]
+
+[[wall]]
+name = "housing"
+shape = "box"
+solid = "outside"
+lower = [-0.17975, -0.09, -0.028]
+upper = [0.08825, 0.09, 0.028]
+
+[[wall]]
+name = "gear"
+shape = "stl"
+file = "fzg_c_wheel_z24_98.stl"
+scale = 0.001
+omega = [0.0, 0.0, 182.14936247723134]
+ramp = 0.25                 # 40 m/s2 at the pitch circle
+
+[[wall]]
+name = "pinion"
+shape = "stl"
+file = "fzg_c_pinion_z16_98.stl"
+scale = 0.001
+omega = [0.0, 0.0, -273.224043715847]   # 24/16 of the wheel, the other way round
+pivot = [-0.0915, 0.0, 0.0]
+ramp = 0.25
+
+[[refine]]
+wall = "gear"
+spacing = 0.002
+distance = 0.003            # this size up to 3 mm from the wheel
+
+[[refine]]
+wall = "pinion"
+spacing = 0.002
+distance = 0.003
+
+[time]
+end = 0.595                 # 0.345 s after the run-up
+
+[output]
+particles_every = 0.0595
+monitor_every = 0.00069     # 50 in a turn of the wheel

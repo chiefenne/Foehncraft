@@ -33,6 +33,7 @@ instead.
 - [Long-lived branches and the one test program per crate](#stale-branches)
 - [Wall functions on cut cells](#cut-wall-functions)
 - [Wall functions of particles on turning walls](#sph-turning-walls)
+- [A pair of gears as particle walls](#sph-gear-pair)
 - [Natural circulation loops behind a coupled wall](#circuit-branches)
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
@@ -1037,6 +1038,33 @@ A disc in a housing had a third too little torque with the particle solver
   a disc in a liquid at rest is laminar in the experiment and turbulent in
   a law that takes the larger stress: 20 % too much torque that no cure of
   the law removes. The exact laminar check runs at Re = 10⁴.
+
+<a id="sph-gear-pair"></a>
+## A pair of gears as particle walls
+
+From the second measured gear rig of the particle solver
+([step 40](requirements/step40-sph.md), D515, #NNN):
+
+- **The flanks of a real pair touch.** Two gears at their working centre
+  distance leave no gap for a particle, and none for a cell. Scale both to
+  98 % about their axes, as the finite volume runs of gear pairs do; with
+  module 4.5 mm that leaves 0.7 mm. Say so in the case, because the oil then
+  leaves the gaps of the teeth more easily than in the rig.
+- **Check the two outlines against each other before the run.** A profile
+  shift moves the tooth thickness, the root and the tip circle, and the
+  partner must be turned by half a pitch. Turn both outlines through one
+  pitch in a script and look for the least distance: it is zero without the
+  scaling when the shift, the tip circles and the centre distance belong
+  together.
+- **A trial of a pair must turn it by more than one pitch.** At 10 ms of a
+  slow start the gears have turned two degrees and nothing has meshed yet.
+- **The direction of the turning decides what the mesh sees.** When the
+  teeth come to the mesh from above, they arrive dry at low speed; the
+  other way round they carry the oil of the sump into it.
+- **A cut through wall particles needs a layer, not a plane.** The layers of
+  a wall of even width lie on both sides of its middle plane, so a cut of
+  "nearer than half a size to the plane" shows a few stray particles and no
+  gear. Take one layer beside the plane.
 
 <a id="circuit-branches"></a>
 ## Natural circulation loops behind a coupled wall

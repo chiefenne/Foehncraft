@@ -9,6 +9,8 @@
     python3 -m tools.plot.sph gear OUT.png RUN       a gear in an oil bath, and its torque
     python3 -m tools.plot.sph rig OUT.png RUN        the gear in the measured rig: the oil, the teeth close up, the torque
     python3 -m tools.plot.sph sizes OUT.png FOLDER   the torques of the runs of tools/check/sph_gear.py against the fit
+    python3 -m tools.plot.sph fzg OUT.png RUN        a wheel or a pair of gears in the second measured rig: the oil,
+                                                     the teeth close up, the loss torque against the measured one
     python3 -m tools.plot.sph disc OUT.png RUN [RE]  a disc in a housing: swirl, flow along the walls, torque
                                                      (RE = omega a2/nu draws the measured torque)
     python3 -m tools.plot.sph torques OUT.png DIR    the disc torques of tools/check/sph_disc.py (DIR: target/sph-disc)
@@ -443,6 +445,63 @@ def rig(out, run):
     fig.savefig(out, dpi=90)
 
 
+def fzg(out, run):
+    """A wheel or a pair of gears in the second measured rig (the no-load
+    loss rig of the FZG, H. Liu 2025): the oil at the end of the run, the
+    teeth close up, and the loss torque against the measured one."""
+    from tools.check.sph_gear_fzg import AVERAGED, MEASURED, PITCH_WHEEL, RATIO, RUN_UP
+
+    with open(os.path.join(run, "result.json"), encoding="utf-8") as f:
+        found = re.search(r"(\d+)ms", json.load(f)["case"])
+    speed = int(found.group(1)) if found else 10
+    d = table(run)
+    what = "pair" if "pinion_tz" in d else "wheel"
+    fig = plt.figure(figsize=(12.5, 9.4), layout="constrained")
+    grid = fig.add_gridspec(2, 2, height_ratios=[1, 0.5], width_ratios=[1.25, 1])
+    time, path = frames(run)[-1]
+    x, liquid, v, volume = read(path, "velocity", "volume")
+    size = np.cbrt(volume)
+    # one layer of particles beside the middle plane (the layers of a gear lie on both sides of it)
+    cut = (x[:, 2] > -1e-9) & (x[:, 2] < size)
+    close = ((-0.0915 - 0.034, -0.03), (-0.0915 + 0.07, 0.03), "the mesh of the two gears") if what == "pair" else ((-0.045, -0.09), (0.045, -0.03), "the teeth in the oil")
+    # the colours end where the fastest hundredth of the oil begins, at a round number
+    fast = float(np.percentile(np.linalg.norm(v[liquid & cut], axis=1), 99)) if np.any(liquid & cut) else 1.0
+    top_speed = min(max(float(np.ceil(fast)), 1.0), float(speed))
+    axes = []
+    for k, (lo, hi, name) in enumerate((((-0.188, -0.098), (0.0965, 0.098), f"the housing, {speed} m/s at the pitch circle, t = {time:.2f} s"), close)):
+        a = fig.add_subplot(grid[0, k])
+        points = 72 * (6.6 if k == 0 else 5.3) / (hi[0] - lo[0])  # of the paper per metre
+        here = cut & np.all((x[:, :2] > np.array(lo) - 0.004) & (x[:, :2] < np.array(hi) + 0.004), axis=1)
+        wall = here & ~liquid
+        a.scatter(x[wall, 0], x[wall, 1], s=(size[wall] * points) ** 2, lw=0, c="0.6")
+        oil = here & liquid
+        m = a.scatter(x[oil, 0], x[oil, 1], c=np.linalg.norm(v[oil], axis=1), s=(size[oil] * points) ** 2, lw=0,
+                      cmap=RAINBOW, vmin=0, vmax=top_speed)
+        a.set(aspect="equal", xlim=(lo[0], hi[0]), ylim=(lo[1], hi[1]), title=name)
+        a.axis("off")
+        axes.append(a)
+    fig.colorbar(m, ax=axes, label="speed of the oil (m/s)", orientation="horizontal", fraction=0.04, extend="max" if top_speed < speed else "neither")
+    a = fig.add_subplot(grid[1, :])
+    loss = -d["gear_tz"] + (RATIO * d["pinion_tz"] if what == "pair" else 0.0)
+    # the mean over a turn of the wheel at full speed, so that the teeth do not show
+    n = max(round(np.pi * PITCH_WHEEL / speed / np.median(np.diff(d["time"]))), 1)
+    a.plot(d["time"], loss, color="#9cc3ee", lw=0.6, label="particles")
+    a.plot(d["time"][n - 1:], np.convolve(loss, np.ones(n) / n, mode="valid"), color="#1f6fd0", lw=1.6, label="particles, mean over a turn of the wheel")
+    ramp = speed / RUN_UP
+    measured = MEASURED[what].get(speed)
+    if measured is not None:
+        a.plot([ramp, ramp + AVERAGED], [measured, measured], color="k", lw=1.6, label="measured churning torque (H. Liu 2025)")
+        a.fill_between([ramp, ramp + AVERAGED], measured - 0.1, measured + 0.1, color="k", alpha=0.08, lw=0, label="accuracy of the torque sensor, 0.1 N m")
+    a.axvline(ramp, color="0.4", lw=0.8, ls="--")
+    late = loss[d["time"] > 0.5 * ramp]
+    top = max(0.3, 1.6 * ((measured or 0) + 0.1), 1.3 * float(np.percentile(late, 98)) if len(late) else 0)
+    a.text(ramp, top * 0.97, " full speed", va="top", fontsize=9, color="0.3")
+    a.set(xlabel="time (s)", ylabel="loss torque at the shaft of the wheel (N m)", ylim=(-0.1 * top, top), xlim=(0, None))
+    a.grid(alpha=0.3)
+    a.legend(loc="upper left", ncols=2)
+    fig.savefig(out, dpi=90)
+
+
 def sizes(out, folder):
     """The torque of every finished run of the check over the time, one panel
     for each speed, with the fit of the measured torques and its band."""
@@ -475,8 +534,8 @@ def sizes(out, folder):
 
 if __name__ == "__main__":
     pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block,
-                "gear": gear, "rig": rig, "sizes": sizes, "disc": disc, "torques": torques, "pool": pool,
-                "sloshing": sloshing}
+                "gear": gear, "rig": rig, "sizes": sizes, "fzg": fzg, "disc": disc, "torques": torques,
+                "pool": pool, "sloshing": sloshing}
     if len(sys.argv) not in (4, 5 if sys.argv[1:2] == ["disc"] else 4) or sys.argv[1] not in pictures:
         raise SystemExit(__doc__)
     pictures[sys.argv[1]](*sys.argv[2:])
