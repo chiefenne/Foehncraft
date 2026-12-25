@@ -57,6 +57,9 @@ examples/meshes/*.su2
 # the small mesh of the under-expanded jet of stage AS9a (step 33; 31 284
 # cells, 1.9 MB), written by jet_plume.py --small, read by underexpanded_jet_start.toml
 !examples/meshes/jet_start.su2
+# the round nozzle and its box of the Mach-disk check V10 (step 33, stage AS9; 21 280 cells,
+# 1.5 MB), written by round_jet.py --cells 40, read by underexpanded_round_jet.toml
+!examples/meshes/round_jet.su2
 # the vessel in front of that nozzle of the all-speed check V8 (stage AS4c; 180 cells,
 # 19 kB), read by vessel_emptying_nozzle.toml
 !examples/meshes/nozzle_vessel.su2

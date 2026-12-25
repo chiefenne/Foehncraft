@@ -14,12 +14,15 @@
 # the same case stopped with a negative pressure (CMP003) in its second
 # outer iteration.
 #
-# The plume is turbulent (k-ω SST); the limits act only during the start
-# (457 of 3000 outer iterations, the last near 500), and the residuals
-# fall to 9·10⁻⁵ (momentum) and 2 to 6·10⁻⁵ at 3000 (a turbulent plume
-# with a nearly steady mean). At 2000 its net mass flow still swings by
-# about 10⁻⁶ of the inflow, the size of the mass check of a case; at 3000
-# it is 2·10⁻⁷ (stage AS9b). `fields_at` writes the starting jet.
+# The plume is turbulent (k-ω SST); the limits act only during the start.
+# Two settings let it settle (stage AS9, 2026-12-25; before, the plume
+# still widened at 3000 outer iterations, with residuals of 1e-4):
+# - `k` and `omega` of the air on every pressure boundary: the jet draws
+#   air in, and without them it brings the turbulence of the cell behind
+#   the face, so the eddy viscosity around the jet grows without end;
+# - `blending_threshold = 0.001`: the shock flux also takes the oblique
+#   shocks that cross on the axis.
+# `fields_at` writes the starting jet.
 #
 # Mesh: python3 examples/meshes/jet_plume.py examples/meshes/jet_start.su2 --small
 # (31 284 cells, the box 2.0 m long and 2.0 m high, one layer in z).
@@ -63,6 +66,7 @@ density = "compressible"
 
 [compressible]
 flux = "hybrid"
+blending_threshold = 0.001
 limiter = "venkatakrishnan"
 
 [boundary.nozzle_inlet]
@@ -79,21 +83,29 @@ type = "slip-wall"
 type = "static-pressure-outlet"
 pressure = 101325.0
 total_temperature = 300.0
+k = 1.0
+omega = 1e3
 
 [boundary.ambient_top]
 type = "static-pressure-outlet"
 pressure = 101325.0
 total_temperature = 300.0
+k = 1.0
+omega = 1e3
 
 [boundary.ambient_bottom]
 type = "static-pressure-outlet"
 pressure = 101325.0
 total_temperature = 300.0
+k = 1.0
+omega = 1e3
 
 [boundary.outlet]
 type = "static-pressure-outlet"
 pressure = 101325.0
 total_temperature = 300.0
+k = 1.0
+omega = 1e3
 
 [boundary.zmin]
 type = "symmetry"
@@ -103,20 +115,9 @@ type = "symmetry"
 
 [solver]
 algorithm = "coupled"
-max_iterations = 3000
-tolerance = 1e-8
+max_iterations = 2000
+tolerance = 1e-7
 log_every = 50
-
-[solver.momentum]
-limiter = "venkatakrishnan"
-relaxation = 0.7
-
-[solver.pressure]
-relaxation = 0.3
-max_iter = 1200
-
-[verification]
-require_convergence = false
 
 [output]
 wall_csv = false
