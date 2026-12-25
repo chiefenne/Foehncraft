@@ -597,6 +597,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   within 0.13 % of its yield stress on 40 elements; a cast stress lattice
   ends with its thick bar in tension
   ([gallery 515](gallery/structure.md#residual-stress), recipe 515).
+- **Coil springs from their wire (relief valve stage RV9).** `helix` winds a
+  beam line into a cylindrical or conical coil, and `structure.coilcurve`
+  presses it between two plates: coils land one after another, and the
+  spring stiffens by itself. It writes the force curve, the spring as a table
+  for a body or a flow case, and the shape of the wire at every deflection
+  ([gallery 532](gallery/structure.md#coil-spring)). Small rotations; no
+  contact between coils.
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element
   solver for reed valves and other parts the flow moves (L53):
   Euler–Bernoulli and Timoshenko beams, MITC4 and MITC3+ shells (plates
