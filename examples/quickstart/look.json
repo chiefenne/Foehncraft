@@ -1,0 +1,14 @@
+[
+  {"tool": "mesh.open", "input": {"path": "run_coarse/fields.vtkhdf"}},
+  {"tool": "display.render_mode", "input": {"mode": "shaded"}},
+  {"tool": "display.color_by", "input": {"by": "field", "field": "temperature"}},
+  {"tool": "view.standard", "input": {"view": "right"}},
+  {"tool": "export.image", "input": {"path": "temperature.png", "scale": 2}},
+  {"tool": "stream.set", "input": {"new": true, "seed": "patch", "patch": "inlet_hot", "count": 25, "look": "tubes", "color": "field", "color_field": "temperature"}},
+  {"tool": "stream.set", "input": {"new": true, "seed": "patch", "patch": "inlet_cold", "count": 25, "look": "tubes", "color": "field", "color_field": "temperature"}},
+  {"tool": "view.standard", "input": {"view": "iso"}},
+  {"tool": "export.image", "input": {"path": "streamlines.png", "scale": 2}},
+  {"tool": "stream.clear", "input": {}},
+  {"tool": "probe.add", "input": {"at": {"point": [-0.001, 0.1, 0.0]}}},
+  {"tool": "session.save", "input": {"path": "t_junction.murmel"}}
+]

@@ -46,6 +46,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 403h | [Start a fine mesh from a run on a coarser one: the conservative hand-over of the fields, and the start of a strong jet on a fine mesh](#start-from-coarse) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
+| 528 | [Take a pipe junction from its STL to a turbulent flow with heat](#quickstart-t-junction) |
 
 ---
 
@@ -3714,3 +3715,33 @@ the pressure drop follows the gap width to the third power, the thermal
 resistance at a given pressure drop changes much less.
 
 **One command for all of it:** `python3 tools/check/printed_heat_sink.py`.
+
+<a id="quickstart-t-junction"></a>
+## 528. Take a pipe junction from its STL to a turbulent flow with heat
+
+The [quick start](../quickstart.md) explains every step. In short, with the
+files of [examples/quickstart](../../examples/quickstart):
+
+```
+kofl mesh t_junction.stl mesh_coarse --patches patches_ready.json --settings mesh_coarse.json
+foehn flow t_junction.toml --check
+foehn flow t_junction.toml --out run_coarse
+kofl mesh t_junction.stl mesh_fine --patches patches_ready.json --settings mesh_fine.json
+foehn flow t_junction.toml --set 'mesh.file="mesh_fine/foehncraft.vtkhdf"' --out run_fine
+python3 compare.py run_coarse run_fine
+```
+
+To use it for a junction of your own:
+
+- **Names.** The `[boundary.<name>]` tables take the patch names of the mesh.
+- **First layer.** With wall functions keep the mean y⁺ at 30 or more
+  (`layers.first_height` of the mesh settings), and keep that height when
+  you refine the inside. A height with y⁺ near 13 put this pipe into the
+  buffer layer, where the wall friction is about 15 % off.
+- **Start.** `[initial] potential_flow = true` and `solver.amg_rebuild = 1`.
+  With the default of 10 the finer mesh diverged in iteration 10
+  ([pitfalls](../pitfalls.md#periodic-unit-bodies)).
+- **Check.** Work out the mixing temperature from the inlets and compare it
+  with the monitor `t_outlet`.
+
+Results and pictures: [gallery 528](../gallery/energy.md#quickstart-t-junction).

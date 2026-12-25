@@ -1166,7 +1166,7 @@
    "gaps": [
     "a case without solid regions radiates through radiation.single_fluid (BFB-3a)",
     "grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)",
-    "one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host; run on GPU hardware only by tools/check/gpu_radiation.py (RTX 2080, 2026-12-23: nine meshes the same bits as the threads), and on meshes below 10 000 cells the device is mostly slower than the threads",
+    "one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host; the coupled runs ran on GPU hardware only by tools/check/gpu_radiation.py (RTX 2080, 2026-12-23: nine meshes the same bits as the threads), and on meshes below 10 000 cells the device is mostly slower than the threads",
     "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)",
     "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))",
     "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case",
@@ -1260,7 +1260,7 @@
    "gaps": [
     "the tests use synthetic lines only; ALBDF tables of real H2O/CO2 only as the look-up tables of gallery 387f",
     "rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)",
-    "no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)",
+    "published enclosures only through the look-up tables (radiation.enclosure); the slabs of Bordbar et al. 2014 not compared",
     "ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387); in the flow cht.radiation.kdist"
    ],
    "range": {}
@@ -1278,7 +1278,23 @@
     "a multi-group table groups the spectrum by the reference mixture at its lowest and highest temperature: mixtures far from the reference are grouped less well (not measured yet)",
     "one pressure per table; no pressure axis",
     "states outside the table are clamped to its edge (counted, not extrapolated)",
-    "no comparison with published FSCK/SLW tables or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002"
+    "no comparison with published FSCK/SLW tables; the enclosures of Goutière et al. 2000 and Coelho 2002 in radiation.enclosure, Bordbar et al. 2014 not compared"
+   ],
+   "range": {}
+  },
+  {
+   "id": "radiation.enclosure",
+   "title": "Gas models side by side in a box with prescribed temperature and H2O/CO2: Monte Carlo and rays without noise, against published narrow-band enclosures (RA4)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the published values are results of a narrow-band model, good to a few per cent (our own line-by-line box with HITRAN lines at 1000 K lands 0.4 to 5.5 % from them), not exact references",
+    "no line-by-line solution of the hot cases: the HITEMP lists are needed on the user's machine",
+    "FSCK and SLW not run for the hot single-gas cases (2 and 4), the oxy case and the slabs of Bordbar et al. 2014: no table covers them",
+    "the flame looks 20 % H2O and 10 % CO2 up diluted (about 3 % less wall flux) and holds the cells above 1700 K at the edge of the table",
+    "rays between black walls only; boxes of equal cells; no soot, no scattering"
    ],
    "range": {}
   },
@@ -1293,7 +1309,7 @@
     "tables of real H2O/CO2 for one range only (300 to 1700 K, x_H2O 0.05 to 0.15, x_CO2 0.03 to 0.09, 1 atm, lines above 1e-25 cm/molecule); other ranges need the HITEMP lists on the user's machine (recipe 387f)",
     "one uniform composition and pressure over the radiating regions (no species fields)",
     "rank-correlated FSCK and SLW with one reference state: multi-scale FSCK (one g per bundle) and SLW-1 are not built yet",
-    "no comparison with the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify)",
+    "compared with published enclosures at prescribed temperature only (radiation.enclosure), no published coupled case",
     "no soot, no scattering",
     "one rank; the bundles on the device as in cht.radiation (GPU plan G5)"
    ],
@@ -3526,9 +3542,25 @@
    ],
    "gaps": [
     "the blending fractions (0.3 and 0.7) and the drop size of the liquid are choices, not measured; no packed layer, phase inversion or settling time is compared with measurements; the steam core of the pipe and the settling box are demonstrations",
-    "spurious currents at a sharp interface: in the settling box the cell velocities at the interface reach 3 cm/s after 10 s and 9 cm/s at 30 s while the face fluxes keep the layers in place (the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure); a face-based force as D293 (5) of the volume of fluid is not built; the stratified channel and the B-9 boiling case of the plan are not run",
+    "with the default force of the cells spurious currents stay at a sharp interface (3 cm/s after 10 s, 9 cm/s at 30 s in the settling box); pressure_force = \"face\" removes them (multiphase.two-fluid-face-force); the stratified channel and the B-9 boiling case of the plan are not run",
     "one velocity field per phase: the liquid's drops in a packed layer and the liquid around bubbles share one velocity; a second liquid is a dispersed phase lighter than [fluid] (TWF001 refuses a heavier one)",
     "the drag between two dispersed phases uses the other phases' velocities of the start of the outer iteration (lagged in the rows, exact in the elimination); transient BDF1, one process; the GPU (PTX) entry two_fluid_blend is built but was never run on a GPU"
+   ],
+   "range": {}
+  },
+  {
+   "id": "multiphase.two-fluid-face-force",
+   "title": "Face-based pressure force of the two-fluid model: layers at rest stay at rest at every density ratio; start fractions as expressions (L3, D555)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measurement is compared (the stratified channel is not run); the wave theory holds for layers that do not slip, so the box takes 0.1 mm drops and bubbles, whose drag locks the phases in the cells of the surface; with 1 mm the wave loses more than half its height in half a swing, and a drag law for a large sharp surface is not built",
+    "small eddies in the air above the steps of the sloshing surface, up to about twice the speed of the main flow",
+    "drops that fall through more than about one cell per step break a run at the density ratio of air and water (1 mm drops, 1 ms, 2.5 mm cells); explicit transport of the fractions",
+    "tested on orthogonal meshes only in the runs (unequal cell heights in the kernel tests); transient BDF1, one process; the GPU (PTX) entries are built but were never run on a GPU"
    ],
    "range": {}
   },
