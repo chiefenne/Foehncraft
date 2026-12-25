@@ -464,6 +464,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<sph::Fill>(),
         entry::<structure::Run>(),
         entry::<structure::FitClamp>(),
+        entry::<structure::CoilCurve>(),
         entry::<circuits::Run>(),
         entry::<body::Run>(),
         entry::<body::SpringCurve>(),
