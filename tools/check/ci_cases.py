@@ -121,6 +121,8 @@ FLOW = {
         "cht_heated_wall", "cht_turbulent_channel", "cht_contact_transient",
         "cht_heated_wall_transient", "cht_orthotropic_patch", "cht_circuit_board",
         "cht_heated_wall_accelerated",         "cht_pulsating_channel_cycle", "cht_counterflow_two_fluids", "cht_two_fluids_absolute",
+        "cht_laminar_gas_turbulent_water",
+        "cht_triple_glazing",
         "cht_two_fluids_start", "cht_channel_walls_periodic", "cht_two_fluids_periodic", "cht_concentric_pipes_periodic",
         "cht_concentric_pipes_radiation_periodic", "cht_honeycomb_channel_radiation", "cht_flue_gas_duct_fsck",
         "cht_flue_gas_channel_wsgg", "radiation_flue_gas_channel_walls", "radiation_staged_channel_local_wsgg",
@@ -222,8 +224,10 @@ FLOW = {
         "hydrogen_bubble_shock",
         # the transonic diffuser with k-ω SST (step 33, stage AS8, check V4; twelve minutes)
         "sajben_diffuser",
-        # an under-expanded jet started from still air (step 33, stages AS9a and AS9b; thirteen minutes)
+        # an under-expanded jet started from still air (step 33, stages AS9a and AS9b; six minutes)
         "underexpanded_jet_start",
+        # the Mach disk of a round under-expanded jet (step 33, stage AS9, check V10; 13 min on one core)
+        "underexpanded_round_jet",
         # the reacting staged furnace with radiation, WSGG of the local
         # composition (step 35, BFB-3; 4000 iterations, about ten minutes)
         "furnace_staged_reacting_radiation",

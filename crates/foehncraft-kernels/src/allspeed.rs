@@ -691,14 +691,22 @@ impl Entry for AllSpeedEnergy {
                         } else {
                             0.5 * (vb[0] * vb[0] + vb[1] * vb[1] + vb[2] * vb[2])
                         };
-                        let s2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
-                        let uo = u.at(o);
-                        let du = [vb[0] - uo[0], vb[1] - uo[1], vb[2] - uo[2]];
-                        let dn = (du[0] * s[0] + du[1] * s[1] + du[2] * s[2]) / s2;
-                        let dgeo = ld(a.m.dgeo.get(), f);
+                        // (only where the momentum row has a wall stress: the
+                        // boundary velocity is that before the pressure
+                        // correction, and on a symmetry or wedge plane next to
+                        // the cell centre its lag gave a friction heat
+                        // μ Δu |S|/d that kept a jet on a 2° wedge from
+                        // settling)
                         let mut work = 0.0;
-                        for i in 0..3 {
-                            work += mu * dgeo * (du[i] - dn * s[i]) * vb[i];
+                        if ld(a.m.mom_kind.get(), b) == crate::flow::MOM_FIXED {
+                            let s2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
+                            let uo = u.at(o);
+                            let du = [vb[0] - uo[0], vb[1] - uo[1], vb[2] - uo[2]];
+                            let dn = (du[0] * s[0] + du[1] * s[1] + du[2] * s[2]) / s2;
+                            let dgeo = ld(a.m.dgeo.get(), f);
+                            for i in 0..3 {
+                                work += mu * dgeo * (du[i] - dn * s[i]) * vb[i];
+                            }
                         }
                         *a.out.out().add(f) = work - m * (kf - ko);
                         *a.parts.out().add(b) = work;
@@ -890,7 +898,10 @@ mod tests {
         let (fx, fy, fz) = ([1.0, 0.0, 2.0], [0.5; 3], [0.5; 3]);
         let volume = [1.0, 1.0];
         let dgeo = [1.0, 2.0, 2.0];
+        let wall = [crate::flow::MOM_FIXED; 2];
+        let plane = [crate::flow::MOM_FIXED, crate::flow::MOM_SYMMETRY];
         let m = Mesh {
+            mom_kind: Raw::new(wall.as_ptr() as u64, 2),
             n_cells: 2,
             n_faces: 3,
             n_interior: 1,
@@ -987,6 +998,13 @@ mod tests {
         assert_eq!(parts[1], 9.0);
         assert_eq!(out[2], 9.0 - 2.0 * (8.0 - 8.0));
         assert_eq!(parts[3], -2.0 * 8.0);
+        // the same velocities on a symmetry or wedge plane: no friction,
+        // whatever the boundary velocity lags behind that of the cell
+        a.m.mom_kind = Raw::new(plane.as_ptr() as u64, 2);
+        go(&a, 3);
+        assert_eq!((parts[0], parts[1], out[2]), (0.0, 0.0, 0.0));
+        a.m.mom_kind = Raw::new(wall.as_ptr() as u64, 2);
+        go(&a, 3);
         a.op = ENERGY_CELLS;
         go(&a, 2);
         assert_eq!(q, [out[0] + out[1], into[0] + out[2]]);

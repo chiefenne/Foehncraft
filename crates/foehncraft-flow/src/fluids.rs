@@ -14,10 +14,17 @@
 //!   face: that would be a two-phase interface, which needs a multiphase
 //!   model (L3), so the case is refused with REG004. Regions of the same
 //!   fluid may touch: they are one part.
-//! - In a case of several parts every part needs its own pressure level:
-//!   a pressure boundary (REG003); a closed part with its own reference
-//!   cell and thermodynamic pressure comes with stage MF-B.
+//! - In a case of several parts every part has its own pressure level: that
+//!   of a pressure boundary or, when nothing flows in or out, of a
+//!   reference cell. A part with an inlet or an outlet but no pressure
+//!   boundary is refused (REG003). With `thermodynamic_pressure =
+//!   "closed-volume"` every closed part of a gas keeps its mass and gets
+//!   its own p₀.
 //! - The log lists the parts, their regions and fluids (REG005).
+//! - The turbulence model is that of `[turbulence]`; a fluid region may be
+//!   laminar instead (`turbulence = "laminar"`: oil in the tubes beside
+//!   turbulent air) and may have a turbulent Prandtl number of its own
+//!   (`turbulent_prandtl`, stage MF-C).
 //! - With `[energy] density = "variable"` every fluid follows its own
 //!   ρ(T) at its own operating pressure (stage MF-B, [`crate::density`]);
 //!   a fluid of one number keeps it.
@@ -26,6 +33,7 @@ use crate::bc::BoundaryCondition;
 use crate::case::FlowCase;
 use crate::diag::{self, Diagnostic};
 use crate::materials::RegionKind;
+use crate::turbulence::TurbulenceModel;
 use anyhow::Result;
 use foehncraft_core::exact::ExactSumIter as _;
 use foehncraft_mesh::Mesh;
@@ -128,29 +136,202 @@ pub fn several(case: &FlowCase) -> bool {
     })
 }
 
+/// True when a fluid region is laminar in a case with a turbulence model
+/// (stage MF-C).
+pub fn has_laminar_region(case: &FlowCase) -> bool {
+    !case.turbulence.is_laminar()
+        && case
+            .regions
+            .values()
+            .any(|r| r.turbulence == Some(TurbulenceModel::Laminar))
+}
+
+/// The laminar cells of `mesh` in a case with a turbulence model: those of
+/// the regions with `turbulence = "laminar"` (stage MF-C); `None` without
+/// such a region. A laminar cell next to a turbulent one is refused
+/// (REG011): the model of a fluid part is one, laminar or turbulent.
+pub fn laminar_cells(case: &FlowCase, mesh: &Mesh) -> Result<Option<Vec<bool>>> {
+    if !has_laminar_region(case) {
+        return Ok(None);
+    }
+    let zone: Vec<bool> = mesh
+        .zones
+        .iter()
+        .map(|z| {
+            case.regions
+                .values()
+                .any(|r| r.zones.contains(z) && r.turbulence == Some(TurbulenceModel::Laminar))
+        })
+        .collect();
+    // (the solid cells of the full mesh of a conjugate case have no model)
+    let solid: Vec<bool> = mesh
+        .zones
+        .iter()
+        .map(|z| {
+            case.regions
+                .values()
+                .any(|r| r.kind == RegionKind::Solid && r.zones.contains(z))
+        })
+        .collect();
+    let at = |v: &[bool], c: usize| v[mesh.cell_zone[c] as usize];
+    for f in 0..mesh.n_interior_faces() {
+        let (o, n) = (mesh.owner[f] as usize, mesh.neighbour[f] as usize);
+        if at(&zone, o) != at(&zone, n) && !at(&solid, o) && !at(&solid, n) {
+            return Err(model_error(format!(
+                "a laminar fluid region shares faces with a turbulent one (one at {:?}): the \
+                 model is that of a whole fluid part; set turbulence = \"laminar\" on every \
+                 region of the part, or on none",
+                face_centroid(mesh, f)
+            )));
+        }
+    }
+    Ok(Some((0..mesh.n_cells).map(|c| at(&zone, c)).collect()))
+}
+
+/// The Pr_t of every fluid region that sets one of its own (stage MF-C):
+/// per cell zone of `mesh`, `None` where no region does.
+pub fn zone_turbulent_prandtl(case: &FlowCase, mesh: &Mesh) -> Option<Vec<Option<f64>>> {
+    let v: Vec<Option<f64>> = mesh
+        .zones
+        .iter()
+        .map(|z| {
+            case.regions
+                .values()
+                .find(|r| r.zones.contains(z))
+                .and_then(|r| r.turbulent_prandtl)
+        })
+        .collect();
+    (!case.turbulence.is_laminar() && v.iter().any(Option::is_some)).then_some(v)
+}
+
+fn model_error(message: String) -> anyhow::Error {
+    diag::err(Diagnostic::new(diag::REG_MODEL, message).key("regions"))
+}
+
+/// The models of the fluid regions (D194, MF1; REG011).
+fn validate_models(case: &FlowCase) -> Result<()> {
+    let own = case.turbulence.model;
+    for (name, r) in &case.regions {
+        let at = format!("[regions.{name}]");
+        if r.kind != RegionKind::Fluid && (r.turbulence.is_some() || r.turbulent_prandtl.is_some())
+        {
+            return Err(model_error(format!(
+                "{at} turbulence and turbulent_prandtl are models of a fluid region"
+            )));
+        }
+        if let Some(m) = r.turbulence
+            && m != TurbulenceModel::Laminar
+            && m != own
+        {
+            return Err(model_error(format!(
+                "{at} turbulence = \"{}\": a region is laminar or takes the model of \
+                 [turbulence] ({}); one run solves one turbulence model. Set [turbulence] model \
+                 = \"{}\" and turbulence = \"laminar\" on the laminar regions",
+                m.name(),
+                own.name(),
+                m.name()
+            )));
+        }
+        if let Some(p) = r.turbulent_prandtl {
+            if !(p > 0.0 && p.is_finite()) {
+                return Err(model_error(format!(
+                    "{at} turbulent_prandtl must be > 0, is {p}"
+                )));
+            }
+            let Some(e) = &case.energy else {
+                return Err(model_error(format!(
+                    "{at} turbulent_prandtl needs the energy equation ([energy])"
+                )));
+            };
+            if e.turbulent_prandtl_model != crate::scalar::PrandtlModel::Constant {
+                return Err(model_error(format!(
+                    "{at} turbulent_prandtl belongs to the constant model of Pr_t; the case \
+                     sets another [energy] turbulent_prandtl_model"
+                )));
+            }
+        }
+        if let Some(b) = &r.buoyancy {
+            let model = case.buoyancy.model;
+            let bad = |x: Option<f64>| x.is_some_and(|x| !(x.is_finite() && x > 0.0));
+            let wrong = if r.kind != RegionKind::Fluid {
+                Some("buoyancy is a model of a fluid region")
+            } else if model == crate::buoyancy::Model::None {
+                Some("buoyancy needs a [buoyancy] model of the case")
+            } else if b
+                .model
+                .is_some_and(|m| m != model && m != crate::buoyancy::Model::None)
+            {
+                Some("buoyancy.model is \"none\" or the model of [buoyancy]")
+            } else if crate::phase::any(case) {
+                Some("buoyancy: the parts of a heat pipe take their own reference densities")
+            } else if bad(b.reference_temperature) || bad(b.reference_density) {
+                Some("buoyancy: reference_temperature and reference_density must be > 0")
+            } else if b.expansion_coefficient.is_some_and(|x| !x.is_finite()) {
+                Some("buoyancy.expansion_coefficient must be finite")
+            } else {
+                None
+            };
+            if let Some(w) = wrong {
+                return Err(model_error(format!("{at} {w}")));
+            }
+        }
+        if r.turbulence == Some(TurbulenceModel::Laminar)
+            && own != TurbulenceModel::Laminar
+            && let Some(i) = &r.initial
+            && (i.k.is_some() || i.omega.is_some() || i.epsilon.is_some())
+        {
+            return Err(model_error(format!(
+                "{at} is laminar and takes no start values of the turbulence \
+                 ([regions.{name}.initial] k, omega, epsilon)"
+            )));
+        }
+    }
+    let laminar = has_laminar_region(case);
+    let prt = case.regions.values().any(|r| r.turbulent_prandtl.is_some());
+    let what = if (laminar || prt) && case.les.is_some() {
+        Some("large-eddy simulation ([les])")
+    } else if laminar && (!case.mrf.is_empty() || !case.sliding.is_empty()) {
+        Some("a rotating zone ([[mrf]] or [[sliding]])")
+    } else {
+        None
+    };
+    match what {
+        Some(w) => Err(model_error(format!(
+            "models per fluid region (turbulence, turbulent_prandtl) do not yet work with {w}"
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// The settings that do not yet work with several fluids (REG006).
 pub fn validate(case: &FlowCase) -> Result<()> {
+    validate_models(case)?;
     if !several(case) {
         return Ok(());
     }
+    let phase = crate::phase::any(case);
     let closed = case.energy.as_ref().is_some_and(|e| {
         e.thermodynamic_pressure == crate::density::ThermodynamicPressure::ClosedVolume
     });
-    let what = if crate::density::wanted(case) && closed {
+    let what = if crate::density::wanted(case) && closed && phase {
         Some(
-            "a closed volume of a variable density (the thermodynamic pressure of each closed \
-             part comes with the phase-change interface of the heat pipe stage)",
+            "a closed volume of a variable density in a heat pipe (its vapour takes the \
+             saturation pressure of the phase-change interface)",
         )
-    } else if case.gravity.is_some() && !crate::phase::any(case) {
+    } else if case.gravity.is_some()
+        && phase
+        && case.buoyancy.model == crate::buoyancy::Model::Boussinesq
+    {
+        Some("the Boussinesq model in a heat pipe; use model = \"variable-density\" or none")
+    } else if case.gravity.is_some()
+        && case
+            .boundary
+            .values()
+            .any(|b| b.pressure_kind() == Some(crate::buoyancy::PressureKind::Static))
+    {
         Some(
-            "gravity and buoyancy outside a heat pipe (closed fluid parts of a phase-change \
-             interface take gravity with a reference density per part, stage HP6; a buoyancy \
-             model per fluid comes with stage MF-C)",
-        )
-    } else if case.gravity.is_some() && case.buoyancy.model == crate::buoyancy::Model::Boussinesq {
-        Some(
-            "the Boussinesq model (one density and one expansion coefficient for all fluids); \
-             use model = \"variable-density\" or none",
+            "pressure_kind = \"static\" with gravity: every fluid has its own reference density; \
+             give the reduced pressure (the default, an ambient at rest)",
         )
     } else if !case.mrf.is_empty() || !case.sliding.is_empty() {
         Some("a rotating zone ([[mrf]] or [[sliding]])")
@@ -240,15 +421,21 @@ pub struct PartInfo {
     pub regions: Vec<String>,
     /// The fluids (material at its temperature).
     pub fluids: Vec<String>,
+    /// The turbulence model of the part (`laminar` in a laminar region).
+    pub turbulence: String,
     /// The boundaries that touch the part.
     pub boundaries: Vec<String>,
     /// A boundary of the part fixes the pressure level.
     pub pressure: bool,
+    /// No boundary of the part lets fluid in or out: its pressure level is
+    /// that of a reference cell.
+    pub closed: bool,
 }
 
 /// The fluid parts of the flow mesh `mesh` of `case` (the fluid view of a
 /// conjugate case): REG004 when two fluids share a face, REG003 when a
-/// part of several has no pressure boundary.
+/// part of several has an inlet or an outlet but no pressure boundary. A
+/// closed part takes a reference cell of its own in the flow solver.
 pub fn check(case: &FlowCase, mesh: &Mesh) -> Result<Vec<PartInfo>> {
     let (of_zone, labels) = zone_fluids(case, mesh);
     let fluid_of = |c: usize| of_zone[mesh.cell_zone[c] as usize];
@@ -262,14 +449,36 @@ pub fn check(case: &FlowCase, mesh: &Mesh) -> Result<Vec<PartInfo>> {
                 .map_or_else(|| "fluid".to_string(), |(n, _)| n.clone())
         })
         .collect();
-    // one fluid: nothing to check (the parts of a single fluid, such as a
-    // rotor behind a sliding interface, are joined by their interfaces)
-    if labels.len() <= 1 {
+    // one fluid: nothing to check without solids (the parts of a single
+    // fluid, such as a rotor behind a sliding interface, are joined by their
+    // interfaces)
+    let p = parts(mesh);
+    if labels.len() <= 1
+        && (case.fluid_view.is_none()
+            || p.n < 2
+            || !case.sliding.is_empty()
+            || !case.mrf.is_empty())
+    {
         return Ok(Vec::new());
     }
+    let (laws, law_of) = crate::buoyancy::laws(case, &mesh.zones)?;
     for f in 0..mesh.n_interior_faces() {
         let (o, n) = (mesh.owner[f] as usize, mesh.neighbour[f] as usize);
         let (a, b) = (fluid_of(o), fluid_of(n));
+        if !laws.is_empty() && a == b {
+            let law = |c: usize| laws[law_of[mesh.cell_zone[c] as usize] as usize].constants;
+            let (x, y) = (law(o), law(n));
+            if (x.rho_ref, x.g) != (y.rho_ref, y.g) {
+                return Err(model_error(format!(
+                    "two regions of one fluid part have different buoyancy (reference density \
+                     {} and {} kg/m³) and share faces (one at {:?}): the reduced pressure of a \
+                     part has one reference",
+                    x.rho_ref,
+                    y.rho_ref,
+                    face_centroid(mesh, f)
+                )));
+            }
+        }
         if a != b {
             let ro = &region_of_zone[mesh.cell_zone[o] as usize];
             let rn = &region_of_zone[mesh.cell_zone[n] as usize];
@@ -289,19 +498,24 @@ pub fn check(case: &FlowCase, mesh: &Mesh) -> Result<Vec<PartInfo>> {
             ));
         }
     }
-    let p = parts(mesh);
+    let laminar = laminar_cells(case, mesh)?;
     let mut out: Vec<PartInfo> = (0..p.n)
         .map(|_| PartInfo {
             cells: 0,
             regions: Vec::new(),
             fluids: Vec::new(),
+            turbulence: case.turbulence.model.name().to_string(),
             boundaries: Vec::new(),
             pressure: false,
+            closed: true,
         })
         .collect();
     for c in 0..mesh.n_cells {
         let i = &mut out[p.part[c] as usize];
         i.cells += 1;
+        if laminar.as_ref().is_some_and(|l| l[c]) {
+            i.turbulence = TurbulenceModel::Laminar.name().to_string();
+        }
         let r = &region_of_zone[mesh.cell_zone[c] as usize];
         if !i.regions.contains(r) {
             i.regions.push(r.clone());
@@ -316,6 +530,7 @@ pub fn check(case: &FlowCase, mesh: &Mesh) -> Result<Vec<PartInfo>> {
             .boundary
             .get(&b.name)
             .is_some_and(BoundaryCondition::is_pressure);
+        let open = (case.boundary.get(&b.name)).is_some_and(BoundaryCondition::is_open);
         let mut seen = vec![false; p.n];
         for f in b.range() {
             seen[p.part[mesh.owner[f] as usize] as usize] = true;
@@ -324,6 +539,7 @@ pub fn check(case: &FlowCase, mesh: &Mesh) -> Result<Vec<PartInfo>> {
             if *s {
                 out[k].boundaries.push(b.name.clone());
                 out[k].pressure |= pressure;
+                out[k].closed &= !open;
             }
         }
     }
@@ -331,28 +547,16 @@ pub fn check(case: &FlowCase, mesh: &Mesh) -> Result<Vec<PartInfo>> {
         i.regions.sort();
         i.fluids.sort();
     }
-    // a closed part driven through a periodic pair takes a reference cell
-    // of its own (the flow solver pins its pressure level)
-    let mut periodic = vec![false; p.n];
-    for f in mesh.periodic_start()..mesh.n_interior_faces() {
-        periodic[p.part[mesh.owner[f] as usize] as usize] = true;
-    }
     if p.n > 1
-        && let Some((k, i)) = out.iter().enumerate().find(|(k, i)| {
-            !i.pressure
-                    && !periodic[*k]
-                    // the closed liquid and vapour parts of a phase-change
-                    // interface take a reference cell each
-                    && !i.boundaries.iter().any(|b| b.starts_with(crate::phase::PREFIX))
-        })
+        && let Some((k, i)) = (out.iter().enumerate()).find(|(_, i)| !i.pressure && !i.closed)
     {
         return Err(diag::err(
             Diagnostic::new(
                 diag::REG_PART_REFERENCE,
                 format!(
-                    "fluid part {} of {} (regions {}, {} cells, boundaries {}) has no pressure \
-                     boundary: in a case of several fluid parts each part needs one (a pressure \
-                     outlet or inlet) to fix its pressure level",
+                    "fluid part {} of {} (regions {}, {} cells, boundaries {}) has an inlet or an \
+                     outlet but no pressure boundary: in a case of several fluid parts each open \
+                     part needs one (a pressure outlet or inlet) to fix its pressure level",
                     k + 1,
                     p.n,
                     i.regions.join(", "),
@@ -396,11 +600,17 @@ pub fn notes(parts: &[PartInfo]) -> Vec<String> {
     )];
     for (k, p) in parts.iter().enumerate() {
         v.push(format!(
-            "[REG005]   part {}: {} cells, regions {}, fluid {}, boundaries {}",
+            "[REG005]   part {}: {} cells, regions {}, fluid {}, {}, {}boundaries {}",
             k + 1,
             p.cells,
             p.regions.join(", "),
             p.fluids.join(", "),
+            p.turbulence,
+            if p.closed {
+                "closed (pressure level of a reference cell), "
+            } else {
+                ""
+            },
             p.boundaries.join(", ")
         ));
     }
