@@ -861,6 +861,9 @@ struct EnergyField {
     /// Refresh c_p, k and μ every outer iteration.
     dependent: bool,
     viscous_heating: bool,
+    /// The potential −g·x (J/kg) of the cells and of the faces, for
+    /// `pressure_work = "hydrostatic"` (empty without it).
+    potential: (Vec<f64>, Vec<f64>),
     /// q''' (W/m³), if not zero.
     source: Option<Value>,
     /// ρ c_p per cell.
@@ -6540,6 +6543,19 @@ impl Scalars {
             .iter()
             .map(|m| m.enthalpy(sec.temperature_dependent))
             .collect();
+        // the work of the hydrostatic pressure (fog track C12, D570)
+        let hydrostatic = case
+            .gravity
+            .as_ref()
+            .filter(|_| sec.pressure_work == Some(crate::density::PressureWork::Hydrostatic));
+        let potential = hydrostatic.map_or_else(Default::default, |g| {
+            let phi =
+                |x: &[f64; 3]| -(g.vector[0] * x[0] + g.vector[1] * x[1] + g.vector[2] * x[2]);
+            (
+                geo.cell_centroid[..nc].iter().map(phi).collect(),
+                geo.face_centroid[..nf].iter().map(phi).collect(),
+            )
+        });
         // the liquid fraction of melting materials (step 41, C1)
         let melt = mats.iter().any(|m| m.melting.is_some()).then(|| {
             let mut shape = vec![0.0; nc];
@@ -6567,6 +6583,7 @@ impl Scalars {
         });
         let su = if source.is_some()
             || sec.viscous_heating
+            || hydrostatic.is_some()
             || !sec.sources.is_empty()
             || enthalpy.iter().any(|h| !h.is_constant())
             || sec.cycle.is_some()
@@ -6709,6 +6726,7 @@ impl Scalars {
             face_temperature: Vec::new(),
             dependent: sec.temperature_dependent,
             viscous_heating: sec.viscous_heating,
+            potential,
             source,
             capacity,
             cflux: dev.alloc(nf)?,
@@ -7115,6 +7133,7 @@ fn energy_levels(
 fn light_refresh(dev: &dyn FlowDevice, e: &EnergyField) -> bool {
     let fixed = |c: &crate::materials::Curve| !e.dependent || c.is_constant();
     dev.comm().is_none()
+        && e.potential.0.is_empty()
         && e.melt.is_none()
         && e.mats.len() == 1
         && e.mats
@@ -7723,6 +7742,24 @@ fn refresh_energy(
                 }
             }
             e.compression = (v.pressure_work, v.pressure_work * vol.iter().exact_sum());
+        }
+        // the work ρ g·u of the hydrostatic pressure as −Σ ṁ_f (φ_f − φ_P),
+        // φ = −g·x: over the cells it adds up to the potential energy that
+        // the flow carries through the boundaries
+        if !e.potential.0.is_empty() {
+            let (pc, pf) = &e.potential;
+            let mut work = vec![0.0; nc];
+            for f in 0..nf {
+                let o = e.owner[f] as usize;
+                work[o] -= m[f] * (pf[f] - pc[o]);
+                if f < ni {
+                    let n = e.neighbour[f] as usize;
+                    work[n] += m[f] * (pf[f] - pc[n]);
+                }
+            }
+            for ((h, w), v) in heat.iter_mut().zip(&work).zip(&e.volume) {
+                *h += w / v;
+            }
         }
         // the all-speed form (step 33): pressure change, kinetic energy
         // and the work of the viscous stress, from the flow

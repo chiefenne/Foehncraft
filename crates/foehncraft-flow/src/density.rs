@@ -83,6 +83,11 @@ pub enum PressureWork {
     /// volume. The default with `thermodynamic_pressure = "closed-volume"`,
     /// where leaving it out would heat a gas with c_p instead of c_v.
     Thermodynamic,
+    /// The work of the hydrostatic pressure, ρ g·u: gas that rises expands
+    /// and cools by g/c_p (9.8 K per km in dry air), gas that sinks warms,
+    /// and h_s − g·x is conserved. For flows as tall as the plume of a stack
+    /// or a cooling tower (D570); needs `[gravity]` and an open domain.
+    Hydrostatic,
 }
 
 /// The variable density of a flow: the equation of state, p₀, the cell and
@@ -1024,7 +1029,7 @@ pub fn setup(
     let closed = e.thermodynamic_pressure == ThermodynamicPressure::ClosedVolume;
     let pressure_work = match e.pressure_work {
         Some(PressureWork::Thermodynamic) => true,
-        Some(PressureWork::None) => false,
+        Some(PressureWork::None | PressureWork::Hydrostatic) => false,
         None => closed,
     };
     let ni = d.n_interior;

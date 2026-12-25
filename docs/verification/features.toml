@@ -1746,6 +1746,20 @@ gaps = [
 ]
 
 [[feature]]
+id = "buoyancy.hydrostatic-work"
+area = "Buoyancy"
+title = "Rising gas cools: the work of the hydrostatic pressure (D570)"
+switch = "[energy] pressure_work = \"hydrostatic\""
+decisions = ["D570"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/variable_density.rs::a_rising_gas_cools_by_the_dry_adiabatic_rate", what = "a gas that rises 1000 m in a shaft without heat: the work is ṁ g L to 1e-8, the outlet cools by g/c_p per metre within 0.03 K of 9.7 K; without [gravity] it is refused" },
+]
+gaps = [
+  "one thermodynamic pressure in the whole domain: density and saturation do not see the lower pressure aloft (1.2 % per 100 m)",
+  "not on ranks yet (MPI step W7)",
+]
+
+[[feature]]
 id = "buoyancy.closed-volume"
 area = "Buoyancy"
 title = "Thermodynamic pressure of a closed volume"

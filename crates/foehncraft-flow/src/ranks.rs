@@ -2316,6 +2316,12 @@ pub fn supported_run(case: &FlowCase) -> Result<()> {
             "the thermal acceleration, the cycle loop or the frozen-flow march of [energy]",
         ),
         (
+            case.energy.as_ref().is_some_and(|e| {
+                e.pressure_work == Some(crate::density::PressureWork::Hydrostatic)
+            }),
+            "the work of the hydrostatic pressure ([energy] pressure_work)",
+        ),
+        (
             !case.run.ranks.is_empty(),
             "the check of [run] ranks (a run on ranks is not checked against itself)",
         ),

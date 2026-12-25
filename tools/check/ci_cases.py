@@ -186,6 +186,8 @@ FLOW = {
         # fog of n-heptane in a small Laval nozzle (about 8 minutes) and
         # in the reacting exhaust of a hydrogen burner (about 6 minutes; fog track C11)
         "fog_heptane_nozzle", "fog_hydrogen_exhaust",
+        # cooling tower plumes (fog track C12): the meshes are made by a script, not run in CI
+        "fog_tower_luenen", "fog_tower_gardanne",
         # the Taylor-Green vortex at Re 1600 with the sigma model (step 37, LES1; three minutes)
         "les_taylor_green_re1600",
         # the same vortex with the explicit Runge-Kutta step (step 37, LES7; under a minute)
@@ -334,6 +336,8 @@ NEEDS_MESH = {
     F + "finned_tube_gap_row.toml": "tools/check/finned_tube_gap.py",
     F + "cht_printed_heat_sink_pins.toml": "tools/check/printed_heat_sink.py",
     F + "cht_printed_heat_sink_optimised.toml": "tools/check/printed_heat_sink.py",
+    F + "fog_tower_luenen.toml": "tools/check/fog_towers.py",
+    F + "fog_tower_gardanne.toml": "tools/check/fog_towers.py",
 }
 
 # Files named *_injectors.toml are included by a case (D246), not run.
