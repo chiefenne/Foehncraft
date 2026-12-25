@@ -133,6 +133,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "foehncraft-particles",
             // the line-by-line reference of gas radiation (RA3)
             "foehncraft-radiation",
+            // fronts and offspring of the settings search (D566)
+            "foehncraft-opt",
         ],
     ),
     // The front ends. `foehncraft-flow` for its types (diagnostics, build
