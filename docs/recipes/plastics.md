@@ -92,6 +92,10 @@ law without a plateau needs it where the viscosity sits at its cap (an
 index of 0.3 stalled at a residual of 10⁻⁶ without it and converged in 560
 iterations with it).
 
+**A run in time.** With a law the pressure corrector of a transient run
+is the SIMPLEC form by itself (`[solver] corrector = "auto"`): the other
+one diverges in a thick fluid within some tens of time steps.
+
 **The start temperature matters.** The start value of the viscosity is
 taken at the start temperature of `[energy]` (one number), else at
 `[fluid] temperature`, which is 20 °C by default: a thermoplastic is glass

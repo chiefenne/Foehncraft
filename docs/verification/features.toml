@@ -1260,6 +1260,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/rheology.rs::the_index_one_is_newtonian", what = "a power law with the index 1 gives the flow of the same constant viscosity" },
   { kind = "exact", case = "power_law_slit_heating", test = "crates/foehncraft-flow/tests/rheology.rs::friction_heats_a_thinning_fluid_as_the_exact_profile", what = "the friction heat of the thinning fluid between two cold walls against the exact temperature: L2 error 6.50e-3, 1.46e-3, 3.60e-4 K at a rise of 0.283 K, observed orders 2.15 and 2.02", doc = "docs/gallery/plastics.md#melt-viscosity" },
   { kind = "consistency", case = "melt_slit_die", what = "a Cross-WLF melt through a 4:1 slit die with shear heating: 103 to 1765 Pa s, 3.07 K above the walls, the heat balance closed to 3e-8", doc = "docs/gallery/plastics.md#melt-viscosity" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::a_thick_fluid_runs_in_time", what = "a transient run of a fluid a thousand times thicker (viscous number of the time step above a thousand) ends on the exact profile, L2 error 3.8e-3 on 512 cells" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/rheology.rs::a_law_refuses_what_it_does_not_have", what = "the settings that do not work with a law yet end in RHE001 or RHE002" },
 ]
 gaps = [
