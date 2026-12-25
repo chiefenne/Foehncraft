@@ -1142,6 +1142,10 @@ Found with the circuits behind the walls (SF7c, #356):
   through the linear face fraction in the viscous stress (take the two
   half cells in series), and through the start fluxes, which held the
   terminal rise although the velocities had been set to zero (#526).
+  Sampling has the same trap: a line interpolates α and the velocities one
+  by one, and their product between an air cell and a water cell gave
+  6 cm/s in a box where every cell moved at 2·10⁻⁸ m/s. Form the velocity
+  of the mixture in the cells.
 - **Do not weigh falling drops as part of the air.** With the density of
   the mixture in the hydrostatic jump, 0.1 % of water in the air above a
   water surface lowered the pressure there and pulled the water up; the

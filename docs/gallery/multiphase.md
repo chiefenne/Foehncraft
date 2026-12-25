@@ -830,7 +830,7 @@ A layer of oil on water, or of air on water, should lie still. In the two-fluid 
 | Check | Force of the cells | Force of the faces |
 |---|---|---|
 | Air on water at rest, 0.3 s, largest speed of the mixture | 12 m/s, the layers are destroyed | 1.3·10⁻⁵ m/s |
-| Oil on water at rest (850 and 998 kg/m³) | 7.5 cm/s after 3 s | 1.5·10⁻⁷ m/s after 0.3 s |
+| Oil on water at rest (850 and 998 kg/m³), 0.3 s | 7.5 cm/s | 1.5·10⁻⁷ m/s |
 | Oil and water after they separated, 30 s (first image) | 9.4 cm/s | 0.75 mm/s and falling |
 | Air over water sloshing (second image), period 0.6258 s in linear theory | stops in the second step | 0.6235 s (−0.4 %); 0.6266 s on half the cells per direction and twice the step, 0.6238 s with half the step |
 | Height of the wave after half a swing and a whole one | – | 0.94 and 0.86 of the start |

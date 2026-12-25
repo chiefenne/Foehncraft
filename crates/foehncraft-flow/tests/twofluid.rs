@@ -871,7 +871,7 @@ fn edited(name: &str, edits: &[(&str, &str)]) -> FlowCase {
 /// the box at metres per second within the same time.
 #[test]
 fn layers_at_rest_stay_at_rest() {
-    for (rho, bound) in [("1.2", 2e-5), ("850.0", 2e-6)] {
+    for (rho, bound) in [("1.2", 1e-6), ("850.0", 1e-8)] {
         let case = edited(
             "two_fluid_sloshing_layers.toml",
             &[
@@ -883,10 +883,19 @@ fn layers_at_rest_stay_at_rest() {
                 ),
                 ("steps = 700", "steps = 60"),
                 ("fields_every = 10", "fields_every = 60"),
+                // the centres of a column of cells: between two of them the line
+                // interpolates α and the velocities one by one, and their
+                // product at the interface is not the velocity of the mixture
+                (
+                    "from = [0.00125, 0.0, 0.0005]\nto = [0.00125, 0.1, 0.0005]\npoints = 81",
+                    "from = [0.00625, 0.0025, 0.0005]\nto = [0.00625, 0.0975, 0.0005]\npoints = 20",
+                ),
             ],
         );
         let dir = out(&format!("layers_{rho}"));
-        run(&case, "layers", &dir, |_| {}).unwrap();
+        let rep = run(&case, "layers", &dir, |_| {}).unwrap();
+        // nothing flows, which is no imbalance of the volume
+        assert!(rep.failures.is_empty(), "{:?}", rep.failures);
         let (head, rows) = table(&dir.join("line_left.csv"));
         let col = |n: &str| head.iter().position(|h| h == n).unwrap();
         // the velocity of the mixture: an absent phase carries the slip of

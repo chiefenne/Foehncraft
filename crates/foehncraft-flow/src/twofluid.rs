@@ -2481,8 +2481,9 @@ impl TwoFluid {
         self.disp.iter().map(|d| d.name.clone()).collect()
     }
 
-    /// The host copies of α and the velocities, the totals.
-    fn download(&mut self, fl: &mut Flow) -> Result<()> {
+    /// The host copies of α and the velocities, the totals; `dt` is the step
+    /// that ended (`None` at the start).
+    fn download(&mut self, fl: &mut Flow, dt: Option<f64>) -> Result<()> {
         let n = self.disp.len();
         let dev = fl.dev.as_mut();
         for d in &mut self.disp {
@@ -2554,7 +2555,12 @@ impl TwoFluid {
         // scale is at least 10⁻¹² of the volume flux through the interior
         // faces; any case with an inflow keeps its own)
         let inner = 0.5 * q[..fl.disc.n_interior].iter().map(|x| x.abs()).exact_sum();
-        let big = (0.5 * qb.iter().map(|x| x.abs()).exact_sum()).max(1e-12 * inner);
+        let mut big = (0.5 * qb.iter().map(|x| x.abs()).exact_sum()).max(1e-12 * inner);
+        // (layers at rest, D555: nothing flows inside either, so the scale
+        // is at least a billionth of the volume of the box per step)
+        if let (Some(dt), Some(_)) = (dt, &self.force) {
+            big = big.max(1e-9 * self.volume.iter().copied().exact_sum() / dt);
+        }
         // (the volume the phase change makes leaves too, MP4)
         let made = match self.volume_source() {
             Some(b) => -dev.download(b)?.into_iter().exact_sum(),
@@ -3121,7 +3127,7 @@ pub fn attach(
     }
     tf.face_fractions(fl)?;
     phase_turbulence::attach_own(fl, &mut tf, case, mesh, geo)?;
-    tf.download(fl)?;
+    tf.download(fl, None)?;
     if tf.energy.is_some() {
         heat::download(fl, &mut tf, true)?;
         tf.totals.energy = tf.energy.as_ref().map(|e| e.totals.clone());
@@ -3412,7 +3418,7 @@ pub fn restore(
         }
         tf.totals = saved.totals;
         tf.refresh_fractions(fl)?;
-        tf.download(fl)
+        tf.download(fl, None)
     })();
     fl.two_fluid = Some(tf);
     res
@@ -3719,7 +3725,7 @@ fn step_inner(
     tf.finish_phase(fl, &l, &d)?;
     boiling::energy(fl, tf, dt)?;
     heat::energy(fl, tf, dt)?;
-    tf.download(fl)?;
+    tf.download(fl, Some(dt))?;
     tf.timing.rest += (clock_rest.elapsed().as_secs_f64() - in_loop).max(0.0);
     let cfl = tr.courant(fl, dt)?;
     fl.timings.gradients += t.elapsed().as_secs_f64();
