@@ -22,7 +22,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Boundary conditions](recipes/boundary-conditions.md) | slip walls, wedges for axisymmetric flow, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute or gauge pressure values (D239) | 29, 67, 425, 426, 220 |
 | [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d |
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275, 407p |
-| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502 |
+| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502, 526 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
 | [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b |
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516 |
@@ -368,6 +368,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="structure-solidification"></a>515 | [Compute the residual stress of a part that freezes](recipes/structure.md#structure-solidification) | [Structures](recipes/structure.md) |
 | <a id="ice-water"></a>516 | [Ice and water near 4 °C: tanks, pipes, stores](recipes/melting.md#ice-water) | [Melting and solidification](recipes/melting.md) |
 | <a id="gas-benchmarks"></a>525 | [Compare the gas models on an enclosure with prescribed temperature and H₂O/CO₂](recipes/radiation.md#gas-benchmarks) | [Thermal radiation](recipes/radiation.md) |
+| <a id="two-fluid-face-force"></a>526 | [Keep the layers of two phases still (face-based pressure force)](recipes/multiphase.md#two-fluid-face-force) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="quickstart-t-junction"></a>528 | [Take a pipe junction from its STL to a turbulent flow with heat](recipes/energy.md#quickstart-t-junction) | [Energy equation and heat transfer](recipes/energy.md) |
 
 ## Adding a feature
