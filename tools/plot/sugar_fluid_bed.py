@@ -93,11 +93,11 @@ def overview(out, run):
     axes[2].set_aspect("equal")
     axes[2].set_ylabel("height (m)")
     axes[2].set_xlabel("length (m)   hot air enters below the first half, cold air below the second")
-    fig.savefig(os.path.join(out, "sugar_fluid_bed.png"), dpi=110)
+    fig.savefig(os.path.join(out, "sugar_fluid_bed.png"), dpi=125)
     plt.close(fig)
 
 
-def profile(out, run, frames=8):
+def profile(out, run, frames=4):
     files = sorted(glob.glob(os.path.join(run, "spray", "parcels_*.vtkhdf")))[-frames:]
     parts = [parcel_fields(f, NAMES)[:2] for f in files]
     x = np.concatenate([a[:, 0] for a, _ in parts])
@@ -118,9 +118,11 @@ def profile(out, run, frames=8):
     right = ax.twinx()
     b = right.plot(mid, mean(p["temperature"]) - 273.15, "s-", color="#d1495b", label="crystal temperature")
     right.set_ylabel("temperature (°C)")
+    # (a span that does not make a slope of a difference of one kelvin)
+    right.set_ylim(40.0, 70.0)
     ax.axvline(0.4, color="0.6", lw=1.0, ls="--")
     ax.legend(handles=a + b, loc="upper right", frameon=False)
-    fig.savefig(os.path.join(out, "sugar_fluid_bed_profile.png"), dpi=110)
+    fig.savefig(os.path.join(out, "sugar_fluid_bed_profile.png"), dpi=125)
     plt.close(fig)
 
 
@@ -167,7 +169,7 @@ def curve(out, folder):
         ax.set_title(f"{x:g} m/s", fontsize=10)
         ax.set_xticks([0.0, 0.05])
     fig.colorbar(pc, ax=axes[1:], label="solids share", shrink=0.8)
-    fig.savefig(os.path.join(out, "fluidisation_curve.png"), dpi=110)
+    fig.savefig(os.path.join(out, "fluidisation_curve.png"), dpi=125)
     plt.close(fig)
 
 

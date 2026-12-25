@@ -2396,7 +2396,7 @@ Files: `spray.csv` (`spray-a.liquid_length_1_m`,
 <a id="sugar-fluid-bed"></a>
 ## 549. A sugar fluid bed dryer-cooler: dense particle flow (MP-PIC)
 
-@IMG1
+<img src="../figures/gallery/sugar_fluid_bed.png" alt="Three panels of the fluid bed after 6 s, 0.8 m long and 0.3 m high. Top: the solids share, a bed about 45 mm high with bubbles as light spots in the left half, denser near the floor, and the thin stream of the feed falling in at the left. Middle: the gas temperature; the air of 100 °C and of 15 °C reaches the temperature of the crystals, about 54 °C, within the lowest two rows of cells, and above the bed it is even. Bottom: the crystals coloured by their moisture, red in the feed stream at 0.3 %, yellow and green over the first 0.1 m, blue behind it." width="1312" height="1437">
 
 A fluid bed dryer-cooler is the last machine of a sugar line: hot air from
 below dries the wet crystals, cold air cools them, and the bed itself
@@ -2428,9 +2428,27 @@ fill up to 60 % of the room, which `[spray.dense]` makes possible:
 - **Collisions** damp the velocity differences in a cell at the rate of
   Haff (1983) for a restitution of 0.9 and leave the momentum alone.
 
-@RESULT
+**What the run shows.** After 6 s the bed holds 200 g, about eleven
+seconds of feed, and loses water at 0.047 g/s, 86 % of what the feed
+brings: close to its working state, not yet in it.
 
-@IMG2
+| Mean of 4.5 to 6 s | 0 to 0.1 m | 0.1 to 0.2 m | 0.3 to 0.4 m | 0.4 to 0.5 m | 0.7 to 0.8 m |
+|---|---|---|---|---|---|
+| Crystal moisture (wet basis) | 0.14 % | 0.061 % | 0.033 % | 0.025 % | 0.015 % |
+| Crystal temperature | 53.4 °C | 54.0 °C | 55.5 °C | 54.6 °C | 54.4 °C |
+
+- **The dryer works.** Three quarters of the water leave in the first
+  0.2 m. The crystals hardly warm up there, because the heat of the air
+  goes into the evaporation.
+- **The air reaches the temperature of the crystals within two cells**
+  (13 mm) of the floor. More height would not use it better; more air would.
+- **The cooler hardly cools, and the energy balance says why.** 2.7 g/s of
+  cold air meet 18 g/s of sugar. The air can warm up by 40 K, which takes
+  110 W, or 5 K from the sugar. Real coolers blow several times more air per
+  kilogram of sugar or put cooling plates into the bed. Since the crystals
+  leave at 54 °C, their film is still above its sticky point.
+
+<img src="../figures/gallery/sugar_fluid_bed_profile.png" alt="Moisture and temperature of the crystals along the bed, mean of 4.5 to 6 s: the moisture falls from 0.17 % at the feed to 0.04 % at 0.25 m and below 0.02 % at the weir; the temperature stays between 53 and 56 °C." width="1062" height="525">
 
 **The check of the bed.** Glass beads of 0.5 mm in a column, blown from
 below at six velocities (`spray_fluidisation.toml`). At rest the pressure
@@ -2449,7 +2467,7 @@ the pressure drop stays at its weight per area, 2022 Pa:
 At 0.2 m/s, just above the minimum, the floor still carries 6 % of the
 bed.
 
-<img src="../figures/gallery/fluidisation_curve.png" alt="Left: the pressure drop of a bed of 0.5 mm glass beads against the gas velocity; three points rise along the line of Ergun's equation up to 0.15 m/s, the points at 0.2, 0.3 and 0.5 m/s lie at the weight of the bed, 2.0 kPa. Right: the solids share in the column of 50 mm by 300 mm at three velocities: at 0.1 m/s an even bed 0.13 m high, at 0.3 m/s 0.15 m high with loose spots near the top, at 0.5 m/s 0.19 m high with bubbles." width="1320" height="506">
+<img src="../figures/gallery/fluidisation_curve.png" alt="Left: the pressure drop of a bed of 0.5 mm glass beads against the gas velocity; three points rise along the line of Ergun's equation up to 0.15 m/s, the points at 0.2, 0.3 and 0.5 m/s lie at the weight of the bed, 2.0 kPa. Right: the solids share in the column of 50 mm by 300 mm at three velocities: at 0.1 m/s an even bed 0.13 m high, at 0.3 m/s 0.15 m high with loose spots near the top, at 0.5 m/s 0.19 m high with bubbles." width="1500" height="575">
 
 **What else is checked.**
 
@@ -2467,10 +2485,10 @@ heap has no angle of repose and a resting bed flows until it is level.
 There is no heat conduction through contacts, no cooling plate in the bed,
 no cohesion of moist crystals and no rotating drum; these are the next
 steps of this track. A crowded cell can pass close packing by some per cent
-for a few steps (@MAX here). Eight parcels per cell leave noise in the
+for a few steps (0.76 at the start of this run; the fullest cell has 0.65 on average). Eight parcels per cell leave noise in the
 solids share, and cells of 6.7 mm in a bed of about 50 mm show only the
 largest bubbles; the 2D slice also lets bubbles grow larger than in a real
-bed. No measured bed is compared yet. The run uses the CPU, @T on four
+bed. No measured bed is compared yet. The run uses the CPU, 51 minutes on four
 threads.
 
 ```bash

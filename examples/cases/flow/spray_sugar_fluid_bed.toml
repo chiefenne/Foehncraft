@@ -20,7 +20,7 @@
 # state after some seconds.
 #
 # Cells of 6.7 mm are eleven crystals wide: bubbles of a few cells, no
-# single contacts. 6 s take about 45 minutes on 4 threads.
+# single contacts. 6 s take about 50 minutes on 4 threads.
 
 case_format = "0.7"
 
