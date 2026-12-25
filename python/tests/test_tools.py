@@ -46,7 +46,7 @@ def test_every_tool_through_call(tmp_path):
         "flow.run",
         case=flow / "les_vof_rayleigh_taylor.toml",
         out=mixing_out,
-        set=["mesh.generate.cells=[8,8,16]", "time.steps=2"],
+        set=["mesh.generate.cells=[8,8,16]", "time.steps=2", "output.fields_every=1"],
     )
     assert r["status"] == "finished", r["diagnostics"]
     compare_case = tmp_path / "compare.toml"
@@ -150,6 +150,12 @@ def test_every_tool_through_call(tmp_path):
         "post.apriori": {
             "source": mixing_out / "fields.vtkhdf",
             "widths": [2],
+            "periodic": ["x", "y"],
+        },
+        "post.aposteriori": {
+            "reference": mixing_out,
+            "runs": [{"name": "itself", "directory": mixing_out}],
+            "density": [3.0, 1.0],
             "periodic": ["x", "y"],
         },
         "post.datums": {"case": spray, "out": spray_out, "datums": ["x06", "outlet"]},
