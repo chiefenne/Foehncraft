@@ -72,7 +72,7 @@ path (SF4); RA5 is needed by SF11 and SF16.
 | Capability | State | Needed by |
 |---|---|---|
 | Grey absorbing-emitting gas, grey diffuse walls, mirrors, open boundaries, track-length estimator, Sobol emission, integer tallies, ledger | done (R1a) | everything |
-| Multi-rank hand-over, bitwise 1 to 4 ranks; GPU kernel with integer atomics | done (R1a, D258, D259, D269); real CPU = GPU run on a GPU still waits for the Colab check | SF9 package boiler |
+| Multi-rank hand-over, bitwise 1 to 4 ranks; GPU kernel with integer atomics | done (R1a, D258, D259, D269); CPU = GPU on a Tesla T4 bitwise in four cases, 5.4 to 15.4 times the 2 CPU threads (Colab, 2026-12-25) | SF9 package boiler |
 | Paths of chosen bundles (`Domain::trace`) | done (#281) | gallery |
 | Coupling to the energy equation, linearised emission, CHT wall flux | specified (R1b) | SF4, SF5, honeycomb |
 | Scattering, next-event estimation | specified (R1c) | SF11, SF15, SF16 |

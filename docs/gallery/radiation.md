@@ -111,9 +111,22 @@ several times between the grey walls before Russian roulette ends it. On
 MPI ranks with one thread each, the polyhedral case of the example
 `mpi_radiation` (2 431 cells, one million bundles) takes 22.1 s on one
 rank, 11.8 s on two and 6.2 s on four, with 1.8 million hand-overs
-between the ranks, and the tallies are bitwise those of one rank. The
-time on a GPU comes with the CPU = GPU check of the Colab notebook
-`tools/notebooks/radiation_colab.ipynb`.
+between the ranks, and the tallies are bitwise those of one rank.
+
+**CPU = GPU.** On a Tesla T4 (Google Colab, 2026-12-25) every tally of the
+GPU is bitwise the CPU's and every energy account closes. The CPU column
+is the 2 threads of the Colab machine; the times include the emission on
+the host and the transfers.
+
+| Case | Cells | Bundles | CPU, 2 threads | GPU | Speed-up |
+|---|---|---|---|---|---|
+| slab, κL = 1 (case 1) | 160 | 1 000 000 | 4.09 µs per bundle | 0.76 µs | 5.4 |
+| isothermal enclosure (case 2) | 5 760 | 999 992 | 17.5 µs | 1.46 µs | 12.0 |
+| parallel plates (case 3) | 567 | 999 993 | 8.14 µs | 0.53 µs | 15.4 |
+| mixed walls, polyhedra | 33 046 | 3 999 919 | 78.3 µs | 7.69 µs | 10.2 |
+
+Repeat it with the notebook `tools/notebooks/radiation_colab.ipynb`
+([recipe 259](../recipes/radiation.md#radiation-call)).
 
 ```
 pip install gmsh matplotlib numpy

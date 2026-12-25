@@ -63,7 +63,9 @@ foehncraft_radiation::output::write_vtkhdf("radiation.vtkhdf", &mesh, &sol, &[])
   The CPU = GPU check is `python3 -m tools.bench.radiation_cloud` on a
   machine with an NVIDIA GPU, or the notebook
   `tools/notebooks/radiation_colab.ipynb` on a free Colab T4 (Runtime,
-  Change runtime type, T4 GPU, then Run all).
+  Change runtime type, T4 GPU, then Run all). On a T4 all four cases are
+  bitwise equal and 5 to 15 times faster than the 2 CPU threads there
+  (gallery 259).
 
 Check the build against the exact solutions and look at the furnace of
 gallery 259:

@@ -443,7 +443,8 @@ validated range, one mesh only, …) in its report and its JSON result.
   scrambled Sobol points, the exact path length in every cell, integer
   tallies with an energy account that closes exactly, bitwise the same on
   any number of threads and ranks; the bundle transport also runs on
-  NVIDIA GPUs. Checked against six exact cases (slab, enclosure, parallel
+  NVIDIA GPUs, on a Tesla T4 with the bits of the CPU and 5 to 15 times
+  faster than two CPU threads. Checked against six exact cases (slab, enclosure, parallel
   plates, cube of grey gas) and shown on a box furnace with cooled tubes
   ([gallery 259](gallery/radiation.md#furnace)), where chosen bundles
   of the call are traced and drawn over the net flux into the walls
