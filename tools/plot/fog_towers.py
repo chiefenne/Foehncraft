@@ -143,17 +143,19 @@ def pictures(out, runs):
             (row[1], f["warm"], RAINBOW, "temperature above the air at that height (K)", 0.0, 12.0),
         ):
             high = high or float(np.percentile(v[v > 0.5], 97))
+            ax.set_facecolor(plt.get_cmap(cmap)(0.0))  # below the first cell centres
             c = ax.contourf(x, z, np.clip(v, low, high), np.linspace(low, high, 41), cmap=cmap)
             fig.colorbar(c, ax=ax, label=label, ticks=np.linspace(low, high, 5).round(1))
             ax.contour(x, z, f["largest"], [VISIBLE], colors="white" if ax is row[0] else "black", linewidths=1.8)
-            ax.plot([], [], color="0.6" if ax is row[0] else "black", lw=1.8, label=f"computed, {VISIBLE:g} g/kg")
+            ax.plot([], [], color="white" if ax is row[0] else "black", lw=1.8, label=f"computed, {VISIBLE:g} g/kg")
             px, pz = zip(*OBSERVED[name])
             ax.plot(px, pz, "--" if name == "luenen" else "o", color="orangered" if ax is row[0] else "magenta",
                     lw=2.0, ms=6, label="observed outline" if name == "luenen" else "observed, photogrammetry")
             ax.fill(*shell(name), color="0.55", zorder=3)
             ax.set(xlim=VIEW[name][:2], ylim=VIEW[name][2:], xlabel="downwind of the tower (m)",
                    ylabel="height (m)", aspect="equal")
-            ax.legend(loc="upper left", fontsize=8)
+            ax.legend(loc="upper left", fontsize=8, facecolor="0.4" if ax is row[0] else "white",
+                      labelcolor="white" if ax is row[0] else "black")
         row[0].set_title(LABEL[name])
         row[1].set_title("in the middle plane")
     fig.tight_layout()

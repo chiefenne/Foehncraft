@@ -1,0 +1,138 @@
+# Droplets that nucleate in a turbulent jet (fog track C12): hot nitrogen
+# with a trace of dibutyl phthalate (DBP) blows into cold air, the experiment
+# of Lesniewski and Friedlander (Proc. R. Soc. Lond. A 454, 1998, 2477).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fog_dbp_jet.toml
+#
+# Jet: 2.35 mm nozzle, 51.5 m/s, 413 K, DBP mole fraction 3.8e-4, in an
+# insulator of 27 mm outer diameter; around it air at 299 K and 0.18 m/s in a
+# chamber of 150 mm (set-up as in Pesmazoglou, Kempf and Navarro-Martinez
+# 2014, core.ac.uk 76990933). Axisymmetric wedge of 2 degrees, SST k-omega.
+# Liquid: vapour pressure, density and surface tension of the same source
+# (Okuyama's measurements, not the surface tension scaled there to fit).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.30, 0.075, 0.0026]
+cells = [130, 60, 1]
+segments = { x = [ { to = 0.30, cells = 130, ratio = 12.0 } ], y = [ { to = 0.001175, cells = 10, ratio = 0.5 }, { to = 0.0135, cells = 30, ratio = 12.0 }, { to = 0.075, cells = 20, ratio = 4.0 } ] }
+split = [ { boundary = "xmin", axis = "y", at = 0.0135, name = "coflow" }, { boundary = "xmin", axis = "y", at = 0.001175, name = "insulator" } ]
+wedge = 2.0
+
+[materials.gas]
+kind = "gas"
+description = "start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 299.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+velocity = [0.18, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[energy]
+initial = 299.0
+density = "variable"
+turbulent_prandtl = 0.7
+
+[species]
+names = ["C16H22O4", "C16H22O4(L)", "O2", "N2"]
+initial = { mass_fractions = { O2 = 0.2331, N2 = 0.7669 } }
+diffusion = "schmidt"
+schmidt = 0.7
+turbulent_schmidt = 0.7
+properties = "mixture"
+
+[fog]
+vapour = "C16H22O4"
+nucleation = "self-consistent"
+liquid_density = 1020.0        # at 325 K
+max_sub_steps = 2000
+[fog.liquid_properties]
+antoine = [4.1909, 2214.5, -109.51]   # ln(p/mmHg) = 16.27 - 5099/(T - 109.51)
+surface_tension = 0.03314             # 35.3 - 0.0863 (T - 273) mN/m
+critical_temperature = 781.0
+specific_heat = 1714.0                # NIST WebBook, 300 K
+[fog.turbulence]
+model = "beta-pdf"
+stream = ["xmin"]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [51.5, 0.0, 0.0]
+turbulence_intensity = 0.05
+turbulence_length_scale = 1.6e-4
+[boundary.xmin.energy]
+temperature = 413.0
+[boundary.xmin.species]
+mass_fractions = { C16H22O4 = 0.003763, N2 = 0.996237 }
+
+[boundary.insulator]
+type = "wall"
+[boundary.insulator.energy]
+heat_flux = 0.0
+
+[boundary.coflow]
+type = "velocity-inlet"
+velocity = [0.18, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+[boundary.coflow.energy]
+temperature = 299.0
+[boundary.coflow.species]
+mass_fractions = { O2 = 0.2331, N2 = 0.7669 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[time]
+scheme = "bdf1"
+adaptive = true
+time_step = 2e-6
+max_cfl = 20.0
+max_growth = 1.3
+end_time = 0.15
+
+[solver]
+tolerance = 1e-6
+max_iterations = 300
+outer_iterations = 4
+
+[solver.pressure]
+max_iter = 300
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+derived = ["fog-saturation"]
+
+[verification]
+require_convergence = false

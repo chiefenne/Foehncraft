@@ -43,3 +43,17 @@ coefficients = [
 geometry = "nonlinear"
 well_depth = 585.22
 diameter = 7.6447
+
+# di-n-butyl phthalate (fog track C12): Cp,gas estimated from groups after Joback and Reid 1987 (no measured one in the NIST WebBook), dfH gas NIST WebBook (Taylor et al. 1947); Tc, pc, omega rounded values of property tables, estimates; largest c_p error of the fit 1.2e-07; acentric factor 0.8690
+# entropy constant a7 not set (no standard entropy in the source): not for chemical equilibrium
+[species."C16H22O4"]
+composition = { C = 16.0, H = 22.0, O = 4.0 }
+molar_mass = 0.27834348
+temperature = [273.15, 1000.0, 1500.0]
+coefficients = [
+  [2.3520455135e+00, 1.5344827329e-01, -7.4756442519e-05, 7.8898112050e-09, 1.0786649175e-17, -8.9419599506e+04, 0.0000000000e+00],
+  [2.3520455135e+00, 1.5344827329e-01, -7.4756442519e-05, 7.8898112050e-09, 1.0786649175e-17, -8.9419599506e+04, 0.0000000000e+00],
+]
+geometry = "nonlinear"
+well_depth = 733.06
+diameter = 8.1211

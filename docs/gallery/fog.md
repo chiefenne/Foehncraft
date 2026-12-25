@@ -13,6 +13,7 @@ distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 | 450 | [Wet steam and humid air condensing in a supersonic nozzle](#fog-compressible) | C10 | `[fog]` in the all-speed form: the local pressure in each cell's fog step, the latent heat in the total energy, droplets that grow after the droplet-temperature law (Young/Gyarmathy in pure steam, Stefan flow through air), Kantrowitz's non-isothermal nucleation rate, the condensation shock against the measured onset of the ITSM/Barschdorff nozzle |
 | 504 | [Fog droplets that merge, settle and deposit on the walls](#fog-drift) | C8 | `[fog.coagulation]`: Brownian, turbulent and gravitational merging on the quadrature nodes; `[fog.drift]`: every droplet size falls at its own speed and deposits on the walls, from a turbulent flow after Wood (1981); fog that enters with an inlet (`fog.boundary`); `fog_deposition.csv`, ledger rows for the liquid on the walls |
 | 523 | [Fog of another vapour, and fog in a gas that still reacts](#fog-vapours) | C11 | `[fog]` with `[chemistry]`: reactions and condensation in one time step; `fog.vapour` with the liquids of n-heptane, n-dodecane, iso-octane, methanol and ammonia, `[fog.liquid_properties]` for any other; the derived field `fog-saturation`; a hydrogen exhaust on the exact mixing line of Schmidt and Appleman, n-heptane in a supersonic nozzle against measured nucleation |
+| C12NUM | [The plumes of two cooling towers against photographs](#fog-towers) | C12 | `[fog]` in the open air: droplets that leave a tower grow and evaporate in the measured sounding of the day; `energy.pressure_work = "hydrostatic"`, the cooling of rising air by g/c_p; the visible plumes of Lünen (1972) and Gardanne (1975) against photographs, nothing fitted |
 
 ---
 
@@ -571,3 +572,54 @@ not against a measured plume.
 Everything at once: `python3 tools/check/fog_vapours.py`.
 **Picture:** `tools/plot/fog_vapours.py`. Recipe:
 [523](../recipes/fog.md#fog-vapours). Decision D551.
+
+<a id="fog-towers"></a>
+## C12NUM. The plumes of two cooling towers against photographs
+
+<img src="../figures/gallery/fog_towers.png" alt="ALT1">
+
+<img src="../figures/gallery/fog_towers_visible.png" alt="ALT2">
+
+A cooling tower breathes out saturated air at 20 to 25 °C. In the cold air
+outside it makes the same fog as the plumes above, a thousand times larger,
+and it stays visible until enough dry air has mixed in to take up the
+droplets. How far that is, is a question neighbours and planners ask.
+Two towers were photographed while balloons measured the temperature, the
+humidity and the wind over the height (Policastro and Wastag, EPRI CS-1683,
+1981):
+
+- **Lünen**, 30 November 1972: 109 m high, 25 °C, 4.4 m/s, in a strong wind
+  (7.6 m/s at the rim) and rather dry air of 54 to 64 % humidity;
+- **Gardanne**, 9 December 1975: 120 m high, 14 K above the air, 2.8 m/s, in
+  a light wind and humid air of 83 to 93 %.
+
+RESULTTABLE
+
+DISCUSSION
+
+**What rising air does.** A plume that climbs 100 m expands and cools by
+1 K, also without mixing. The solver now has this work of the pressure
+(`energy.pressure_work = "hydrostatic"`, D570). It meets g/c_p in a shaft
+of 1000 m: 9.7 K. VARIANTS
+
+**What was assumed.** The report has no measured liquid at the exit for
+these two days, so the cases take values from the same report (1.7 g/kg, the
+winter mean of the Neurath tower, and the authors' estimate of 2.9 g/kg),
+in droplets of 2 µm median radius. The air above the ground has the
+turbulence of a neutral wind over open country. The tower is a closed body:
+the air it draws in at its foot is not in the model. A plume counts as
+visible from 0.1 g of liquid per kg of air; the second picture shows how
+little that choice matters.
+
+**Limits.** One pressure for density and saturation: at 200 m over the rim
+the real one is 2.4 % lower. The turbulence model has no production by
+buoyancy. MESH The observed outlines are read off printed figures, to about
+5 m (Lünen) and 15 m (Gardanne); at Gardanne only the upper edge was
+measured.
+
+**Cases:** [`examples/cases/flow/fog_tower_luenen.toml`](../../examples/cases/flow/fog_tower_luenen.toml)
+and [`examples/cases/flow/fog_tower_gardanne.toml`](../../examples/cases/flow/fog_tower_gardanne.toml),
+meshes by [`examples/meshes/cooling_tower.py`](../../examples/meshes/cooling_tower.py)
+(not committed). Everything at once: `python3 tools/check/fog_towers.py`.
+**Picture:** `tools/plot/fog_towers.py`. Recipe:
+[C12NUM](../recipes/fog.md#fog-towers). Decision D570.

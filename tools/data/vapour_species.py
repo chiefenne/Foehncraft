@@ -31,6 +31,23 @@ import numpy as np
 R = 8.314462618
 WEIGHTS = {"H": 1.00794, "C": 12.0107, "O": 15.9994, "N": 14.0067}
 
+
+def joback():
+    """T (K), c_p (J/(mol K)) of dibutyl phthalate gas from the groups of
+    Joback and Reid (1987, Chem. Eng. Commun. 57, 233): 4 aromatic =CH-,
+    2 aromatic =C<, 2 ester COO, 6 CH2, 2 CH3; good to a few per cent."""
+    groups = (
+        (4, -2.14, 5.74e-2, -1.64e-6, -1.59e-8),
+        (2, -8.25, 1.01e-1, -1.42e-4, 6.78e-8),
+        (2, 24.5, 4.02e-2, 4.02e-5, -4.52e-8),
+        (6, -0.909, 9.50e-2, -5.44e-5, 1.19e-8),
+        (2, 19.5, -8.08e-3, 1.53e-4, -9.67e-8),
+    )
+    a, b, c, d = (sum(g[0] * g[k] for g in groups) for k in range(1, 5))
+    t = np.linspace(273.15, 1000.0, 40)
+    return np.column_stack([t, a - 37.93 + (b + 0.210) * t + (c - 3.91e-4) * t**2 + (d + 2.06e-7) * t**3])
+
+
 # name: (file, composition, dfH298 J/mol, S298 J/(mol K) or None, Tc K, pc Pa, omega, source)
 SPECIES = {
     "NC7H16": ("heptane", {"C": 7, "H": 16}, -187.8e3, None, 540.2, 2.73576e6, 0.349216,  # omega of the liquid fit (D320)
@@ -40,6 +57,8 @@ SPECIES = {
                "iso-octane: Cp,gas Scott 1974, dfH Prosen and Rossini 1945, Tc and pc NIST WebBook; omega from the NIST Antoine data at 0.7 Tc"),
     "NC12H26": ("dodecane", {"C": 12, "H": 26}, -290.9e3, 622.50, 658.65, 1.83e6, 0.573,
                 "n-dodecane: Cp,gas Scott 1974 by the CH2 increment (tools/data/dodecane_ideal_gas.py), dfH Prosen and Rossini 1945, S298 Stull 1969 (NIST WebBook); Tc, pc, omega Ambrose and Walton 1989"),
+    "C16H22O4": (joback, {"C": 16, "H": 22, "O": 4}, -686.3e3, None, 781.0, 1.75e6, 0.869,
+                 "di-n-butyl phthalate (fog track C12): Cp,gas estimated from groups after Joback and Reid 1987 (no measured one in the NIST WebBook), dfH gas NIST WebBook (Taylor et al. 1947); Tc, pc, omega rounded values of property tables, estimates"),
 }
 T_MID = 1000.0
 
@@ -96,7 +115,7 @@ def main(d, only=()):
     for name, (f, comp, dfh, s298, tc, pc, om, src) in SPECIES.items():
         if only and name not in only:
             continue
-        data = np.loadtxt(f"{d}/{f}_cpgas.csv", delimiter=",")
+        data = f() if callable(f) else np.loadtxt(f"{d}/{f}_cpgas.csv", delimiter=",")
         t, cp_r = data[:, 0], data[:, 1] / R
         lo, hi, err = single(t, cp_r)
         if err > 2e-3:
