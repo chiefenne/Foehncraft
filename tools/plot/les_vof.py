@@ -1,11 +1,13 @@
-"""Large-eddy simulation of two fluids by the volume of fluid (step 38, LM3;
-gallery and recipe of its pull request).
+"""Large-eddy simulation of two fluids by the volume of fluid (step 38, LM3
+and LM5; gallery and recipe of their pull requests).
 
     pip install matplotlib h5py numpy
     python3 -m tools.plot.les_vof mixing OUT_DIR FINE NAME=RUN [NAME=RUN ...]
     python3 -m tools.plot.les_vof dam OUT_DIR NAME=RUN [NAME=RUN ...]
     python3 -m tools.plot.les_vof jet OUT_DIR RUN
     python3 -m tools.plot.les_vof closures OUT_DIR FIELDS [FIELDS ...]  (post.apriori output, JSON)
+    python3 -m tools.plot.les_vof ratios OUT_DIR STUDY_DIR
+    python3 -m tools.plot.les_vof meshes OUT_DIR STUDY_DIR FLOW TIME NAME [NAME ...]
 
 mixing: les_vof_mixing.png, the density of the Rayleigh-Taylor mixing in a
 plane at three times, fine and coarse, and les_vof_mixing_height.png, how far
@@ -15,6 +17,10 @@ les_vof_dam_break_gauges.png against the measured curves. jet:
 les_vof_plunging_jet.png, the plunging jet in its middle plane, and
 les_vof_plunging_jet_gauges.png, the passing of the cavities. closures:
 les_vof_apriori.png, the correlation of each closure with the exact term.
+ratios: les_vof_ratios.png, energy, small scales and interface area of every
+closure over the mesh ratio, from the folder of
+`tools/check/les_vof_closures.py --study`. meshes: les_vof_meshes_<flow>.png,
+one plane of the fine run filtered to each mesh beside the runs NAME on it.
 """
 
 import csv
@@ -298,9 +304,93 @@ def closures(out, reports):
     plt.close(fig)
 
 
+# the closures of the chart: name in the study, label, colour, line
+SHOWN = (("none", "no model", "#7f8c8d", "--"),
+         ("sigma", "σ model", "#b9770e", "-"),
+         ("k", "k equation", "#2471a3", "-"),
+         ("k+similarity", "k, flux: scale similarity", "#c0392b", "-"),
+         ("k+bimodal", "k, flux: bimodal", "#1e8449", "-"),
+         ("k+tension", "k, surface tension", "#7d3c98", "-"))
+WINDOWS = {"mixing": ("Rayleigh–Taylor mixing", 2.0, 3.5), "turbulence": ("decaying turbulence", 0.4, 1.5)}
+
+
+def study_means(path, window):
+    """{closure: {mesh ratio: {measure: mean over the window}}} of a report of post.aposteriori."""
+    with open(path, encoding="utf-8") as f:
+        r = json.load(f)
+    out = {}
+    for c in r.get("result", r)["runs"]:
+        inside = [m for m in c["moments"] if window[0] - 1e-6 <= m["time"] <= window[1] + 1e-6]
+        means = {k: float(np.mean([m[k] for m in inside])) for k, v in inside[0].items() if isinstance(v, float)}
+        out.setdefault(c["name"].split(" ", 1)[1], {})[c["mesh_ratio"]] = means
+    return out
+
+
+def ratios(out, folder):
+    panels = (("kinetic_energy_ratio", "resolved kinetic energy"),
+              ("small_scales_ratio", "energy of the small scales"),
+              ("interface_area_ratio", "interface area"))
+    flows = [f for f in WINDOWS if (Path(folder) / f"{f}.json").is_file()]
+    fig, axes = plt.subplots(len(flows), 3, figsize=(13.0, 4.3 * len(flows) + 0.7), constrained_layout=True,
+                             squeeze=False, sharex=True)
+    for row, flow in zip(axes, flows, strict=True):
+        title, *window = WINDOWS[flow]
+        means = study_means(Path(folder) / f"{flow}.json", window)
+        for ax, (key, label) in zip(row, panels, strict=True):
+            ax.axhline(1.0, color="black", lw=1.0)
+            for name, text, colour, line in SHOWN:
+                m = means.get(name, {})
+                ax.plot(sorted(m), [m[r][key] for r in sorted(m)], color=colour, ls=line, lw=2.0, marker="o", ms=5,
+                        label=text)
+            ax.set_title(f"{title}: {label}", fontsize=11)
+            ax.set_xticks([2, 3, 4, 6])
+            ax.grid(alpha=0.3)
+        row[0].set_ylabel("run / filtered fine run")
+    for ax in axes[-1]:
+        ax.set_xlabel("mesh ratio (coarse cell / fine cell)")
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=3, frameon=False)
+    fig.savefig(os.path.join(out, "les_vof_ratios.png"), dpi=100)
+    plt.close(fig)
+
+
+def meshes(out, folder, flow, time, names):
+    """The speed in a plane, with the interface: the fine run, filtered, and the runs on each mesh."""
+    base = Path(folder) / flow
+    (x, _, z), d, _ = lattice(at_times(base / "fine", [time])[0], ["volume_fraction", "velocity"])
+    fine = np.concatenate([d["volume_fraction"][..., None], d["velocity"]], axis=-1)
+    cells = [n for n in (36, 24, 18, 12) if (base / f"{n}-{names[0]}").is_dir()]
+    top = float(np.percentile(np.linalg.norm(fine[..., 1:], axis=-1), 99.5))
+    tall = len(z) / len(x)
+    fig, axes = plt.subplots(len(cells), 1 + len(names), figsize=(3.2 * (1 + len(names)) + 1.0, 3.2 * tall * len(cells) + 0.6),
+                             constrained_layout=True, squeeze=False, sharex=True, sharey=True)
+    for row, n in zip(axes, cells, strict=True):
+        m = fine.shape[0] // n
+        s = [k // m for k in fine.shape[:3]]
+        shown = [("fine run, filtered", fine.reshape(s[0], m, s[1], m, s[2], m, 4).mean(axis=(1, 3, 5)))]
+        for name in names:
+            _, d, _ = lattice(at_times(base / f"{n}-{name.replace(' ', '-')}", [time])[0], ["volume_fraction", "velocity"])
+            shown.append((dict((k, t) for k, t, *_ in SHOWN).get(name, name),
+                          np.concatenate([d["volume_fraction"][..., None], d["velocity"]], axis=-1)))
+        e = [np.linspace(0.0, 1.0, s[0] + 1), np.linspace(0.0, tall, s[2] + 1)]
+        c = [0.5 * (e[1:] + e[:-1]) for e in e]
+        for ax, (name, f) in zip(row, shown, strict=True):
+            plane = f[:, s[1] // 3]
+            im = ax.pcolormesh(*e, np.linalg.norm(plane[..., 1:], axis=-1).T, cmap=RAINBOW, vmin=0.0, vmax=top)
+            ax.contour(*c, plane[..., 0].T, levels=[0.5], colors="black", linewidths=1.3)
+            ax.set_aspect("equal")
+            ax.set_title(f"{name}\nratio {m}" if row is axes[0] else f"ratio {m}", fontsize=11)
+        row[0].set_ylabel("z (m)")
+    for ax in axes[-1]:
+        ax.set_xlabel("x (m)")
+    fig.colorbar(im, ax=axes, location="right", shrink=0.5, label="speed (m/s)", extend="max")
+    fig.savefig(os.path.join(out, f"les_vof_meshes_{flow}.png"), dpi=100)
+    plt.close(fig)
+
+
 def main():
     a = sys.argv[1:]
-    if len(a) < 3 or a[0] not in ("mixing", "dam", "jet", "closures"):
+    least = {"mixing": 3, "dam": 3, "jet": 3, "closures": 3, "ratios": 3, "meshes": 6}
+    if not a or len(a) < least.get(a[0], 99):
         raise SystemExit(__doc__)
     os.makedirs(a[1], exist_ok=True)
     if a[0] == "mixing":
@@ -309,6 +399,10 @@ def main():
         dam(a[1], named(a[2:]))
     elif a[0] == "jet":
         jet(a[1], a[2])
+    elif a[0] == "ratios":
+        ratios(a[1], a[2])
+    elif a[0] == "meshes":
+        meshes(a[1], a[2], a[3], float(a[4]), a[5:])
     else:
         closures(a[1], a[2:])
 
