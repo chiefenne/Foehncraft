@@ -64,6 +64,7 @@ pub mod diag;
 pub mod divergence;
 pub mod energy;
 pub mod engine;
+pub mod explicit;
 pub mod expr;
 pub mod first_law;
 pub mod fluids;

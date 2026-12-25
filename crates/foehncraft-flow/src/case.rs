@@ -2324,6 +2324,63 @@ pub struct Solve {
     /// column of `monitors.csv`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub monitors: Vec<crate::monitors::MonitorValue>,
+    /// The explicit path of the compressible form (relief valve plan,
+    /// stage RV6): its ledger, highest pressure and detonation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explicit: Option<crate::explicit::Summary>,
+}
+
+impl Solve {
+    /// A solve on the mesh `mesh` of `cells` cells with nothing in it yet.
+    pub(crate) fn empty(mesh: String, mesh_hash: String, cells: usize) -> Self {
+        Self {
+            mesh,
+            mesh_hash,
+            device: String::new(),
+            cells,
+            iterations: 0,
+            converged: false,
+            residuals: Residuals::default(),
+            timings: Timings::default(),
+            amg_setups: 0,
+            sweep_setups: 0,
+            turbulence_setups: 0,
+            ns_per_cell_iteration: 0.0,
+            errors: None,
+            reference: None,
+            boundaries: Vec::new(),
+            mass_imbalance: 0.0,
+            coefficients: None,
+            rotors: None,
+            nozzles: Vec::new(),
+            transient: None,
+            datums: None,
+            spray: None,
+            spray_steady: None,
+            circuits: None,
+            bed: None,
+            phase_change: Vec::new(),
+            heat_pipe: Vec::new(),
+            radiation: None,
+            sources: Vec::new(),
+            benchmark: None,
+            balance: None,
+            remediation: None,
+            operators: None,
+            scalars: Vec::new(),
+            periodic: Vec::new(),
+            wall_probes: Vec::new(),
+            wall_crossings: Vec::new(),
+            turbulence: None,
+            statistics: None,
+            density: None,
+            immersed: Vec::new(),
+            chemistry: None,
+            topology: None,
+            monitors: Vec::new(),
+            explicit: None,
+        }
+    }
 }
 
 /// The value of a wall probe at the end of a solve.
@@ -3347,6 +3404,9 @@ pub fn run_steered(
     steer: &mut Steer,
     log: impl FnMut(&str),
 ) -> Result<FlowReport> {
+    if crate::explicit::wanted(case) {
+        return crate::explicit::run(case, name, out, steer, log);
+    }
     if case.time.is_some() {
         return crate::unsteady::run(case, name, out, steer, log);
     }
@@ -5156,6 +5216,7 @@ pub fn run_steered(
             }
         }
         rep.solves.push(Solve {
+            explicit: None,
             monitors: monitors
                 .as_ref()
                 .map_or_else(Vec::new, |m| m.values(&mon_last)),
@@ -6306,6 +6367,10 @@ pub(crate) fn write_fields(
     // and the density of each fluid (D194), with that of the solid regions
     let rho_out: Option<Vec<f64>> = fl.phys.rho_var.as_ref().map(|r| {
         let mut v = r.0.clone();
+        // (the gas itself, without the room of a spray's liquid, D316)
+        if let Some(e) = &fl.phys.gas_fraction {
+            v.iter_mut().zip(e.iter()).for_each(|(r, e)| *r /= e);
+        }
         if fl.phys.zones && v.len() == mesh.n_cells {
             for (name, reg) in &case.regions {
                 if reg.kind != crate::materials::RegionKind::Solid {
@@ -6328,6 +6393,18 @@ pub(crate) fn write_fields(
         fields.push(CellField {
             name: "density",
             values: r,
+        });
+    }
+    // the liquid volume fraction of a spray that displaces the gas (D316)
+    let liquid: Option<Vec<f64>> = fl
+        .phys
+        .gas_fraction
+        .as_ref()
+        .map(|e| e.iter().map(|e| 1.0 - e).collect());
+    if let Some(a) = &liquid {
+        fields.push(CellField {
+            name: "liquid_volume_fraction",
+            values: a,
         });
     }
     // the volume fraction of phase 1 of a volume-of-fluid case (L3)

@@ -1687,6 +1687,52 @@ pub struct Coupling {
     /// "eddy-lifetime"`; not in the steady mode). Drops small next to the
     /// eddies only damp the turbulence, strongly in a dense spray.
     pub turbulence: TurbulenceCoupling,
+    /// The radius R (m) of the sphere over which the parcels see the gas
+    /// and give their momentum, heat and vapour to it (D316, after Torelli
+    /// et al. 2014): the cells within R of the parcel's cell, weighted by
+    /// their volume in the sphere, in place of the cell alone. Near a
+    /// nozzle the exchange then does not follow the cell size. Left out
+    /// (default): the parcel's own cell. Needs `mode = "two-way"`; not in
+    /// the steady mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spreading_radius: Option<f64>,
+    /// Whether the liquid takes room from the gas (D316): `neglected`
+    /// (default) or `displaces-gas`, the gas fills only the share 1 − α_l
+    /// of a cell in its continuity, momentum, energy, species and
+    /// turbulence equations, with α_l from the volume of the parcels
+    /// (spread over `spreading_radius` when set). Needs `mode = "two-way"`
+    /// and `[energy] density = "variable"`; not in the steady mode.
+    #[serde(skip_serializing_if = "LiquidVolume::is_neglected")]
+    pub liquid_volume: LiquidVolume,
+    /// The largest liquid volume fraction the gas equations take with
+    /// `liquid_volume = "displaces-gas"` (default 0.6, about the packing of
+    /// touching spheres); cells above it are counted.
+    #[serde(skip_serializing_if = "is_default_fraction")]
+    pub max_liquid_fraction: f64,
+}
+
+/// The default of `[spray.coupling] max_liquid_fraction`.
+const MAX_LIQUID_FRACTION: f64 = 0.6;
+
+fn is_default_fraction(x: &f64) -> bool {
+    *x == MAX_LIQUID_FRACTION
+}
+
+/// Whether the liquid of the parcels takes room from the gas (D316).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum LiquidVolume {
+    /// The gas fills the whole cell (dilute spray).
+    #[default]
+    Neglected,
+    /// The gas fills the share the liquid leaves.
+    DisplacesGas,
+}
+
+impl LiquidVolume {
+    fn is_neglected(&self) -> bool {
+        *self == LiquidVolume::Neglected
+    }
 }
 
 impl Default for Coupling {
@@ -1698,6 +1744,9 @@ impl Default for Coupling {
             max_passes: 3,
             max_reynolds_change: 0.2,
             turbulence: TurbulenceCoupling::None,
+            spreading_radius: None,
+            liquid_volume: LiquidVolume::Neglected,
+            max_liquid_fraction: MAX_LIQUID_FRACTION,
         }
     }
 }
@@ -1706,6 +1755,11 @@ impl Coupling {
     /// True with two-way coupling.
     pub fn two_way(&self) -> bool {
         self.mode == CouplingMode::TwoWay
+    }
+
+    /// True when the liquid takes room from the gas (D316).
+    pub fn displaces_gas(&self) -> bool {
+        self.liquid_volume == LiquidVolume::DisplacesGas
     }
 
     /// The largest number of passes of a step, and whether they end on the
@@ -2315,6 +2369,32 @@ impl SpraySection {
                      steady spray mode yet ([spray.steady]); run the case in time"
                 );
             }
+        }
+        if let Some(r) = c.spreading_radius {
+            if !pos(r) {
+                bail!("[spray.coupling] spreading_radius must be a positive length (m), got {r}");
+            }
+            if !c.two_way() {
+                bail!(
+                    "[spray.coupling] spreading_radius needs mode = \"two-way\": it spreads what \
+                     the parcels give the gas"
+                );
+            }
+        }
+        if c.displaces_gas() && !c.two_way() {
+            bail!(
+                "[spray.coupling] liquid_volume = \"displaces-gas\" needs mode = \"two-way\": \
+                 the gas must feel the parcels"
+            );
+        }
+        if !(c.max_liquid_fraction > 0.0 && c.max_liquid_fraction < 1.0) {
+            bail!("[spray.coupling] max_liquid_fraction must lie between 0 and 1");
+        }
+        if self.steady.is_some() && (c.spreading_radius.is_some() || c.displaces_gas()) {
+            bail!(
+                "[spray.coupling] spreading_radius and liquid_volume are not available in the \
+                 steady spray mode ([spray.steady]); run the case in time"
+            );
         }
         if self.max_substeps == 0 {
             bail!("[spray] max_substeps must be at least 1");

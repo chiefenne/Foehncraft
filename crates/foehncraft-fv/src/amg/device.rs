@@ -15,7 +15,7 @@
 //! bodies and combine the block sums on the host in the same fixed tree,
 //! so they give the same hierarchy bit for bit (D31).
 
-use super::csr::{Csr, SellMatrix};
+use super::csr::{Csr, SellMatrix, par_clone};
 use super::reduction::{self, RdLevel, ReductionSettings};
 use super::setup::{self, Hierarchy, Level, STRUCTURE_DRIFT, SaLevel};
 use super::{AmgSettings, Precision};
@@ -66,7 +66,7 @@ impl Pat {
         Ok(Pat {
             n_cols: a.n_cols,
             ptr: a.row_ptr.par_iter().map(|&p| p as u32).collect(),
-            col: a.col.clone(),
+            col: par_clone(&a.col),
         })
     }
 
@@ -101,8 +101,13 @@ impl Pat {
         Csr {
             n_rows: self.rows(),
             n_cols: self.n_cols,
-            row_ptr: self.ptr.iter().map(|&p| p as usize).collect(),
-            col: self.col.clone(),
+            row_ptr: self
+                .ptr
+                .par_iter()
+                .with_min_len(4096)
+                .map(|&p| p as usize)
+                .collect(),
+            col: par_clone(&self.col),
             val,
         }
     }
@@ -147,10 +152,10 @@ impl Pat {
     /// The sliced-ELL slot map of this pattern (for each slot of
     /// `SellMatrix::from_csr` the entry it holds, `NONE` for padding).
     pub(crate) fn sell_map(&self) -> Vec<u32> {
-        let idx = self.csr((1..=self.nnz()).map(|q| q as f64).collect());
+        let idx = self.csr((1..=self.nnz()).into_par_iter().map(|q| q as f64).collect());
         SellMatrix::<f64>::from_csr(&idx)
             .val
-            .iter()
+            .par_iter()
             .map(|&v| if v == 0.0 { k::NONE } else { v as u32 - 1 })
             .collect()
     }
