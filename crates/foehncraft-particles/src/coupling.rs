@@ -298,6 +298,9 @@ impl CellSources {
 /// division by Δt): what the ledger rows of D244 are made of.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct StepBooks {
+    /// The collisions and the stress of a dense flow (`[spray.dense]`);
+    /// its impulse is in `walls`.
+    pub dense: crate::dense::DenseStep,
     /// Momentum of the parcels in the flow at the start of the step.
     pub start: [f64; 3],
     /// At the end (after the closing step).

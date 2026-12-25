@@ -2189,6 +2189,17 @@ fn run_one<F: FnMut(&str)>(
             if let Some(sy) = sy.as_mut() {
                 sy.update(&mut fl, time0.start_time)?;
             }
+            if let Some(sp) = spray.as_ref() {
+                crate::spray::start_room(
+                    &mut fl,
+                    sp,
+                    &foehncraft_particles::Env {
+                        mesh: mesh0,
+                        geo: geo0,
+                        loc: &loc,
+                    },
+                )?;
+            }
             tr.start(&mut fl)?;
             lg.note(&format!(
                 "start from the steady solution of {} (iteration {}) at t = {:.6e} s",
@@ -2198,6 +2209,18 @@ fn run_one<F: FnMut(&str)>(
             ));
         }
     } else {
+        // a bed in the start state leaves the gas its pores
+        if let Some(sp) = spray.as_ref() {
+            crate::spray::start_room(
+                    &mut fl,
+                    sp,
+                    &foehncraft_particles::Env {
+                        mesh: mesh0,
+                        geo: geo0,
+                        loc: &loc,
+                    },
+                )?;
+        }
         let (u, p) = match analytic0.filter(|a| a.is_transient() || case.initial.from_analytic) {
             Some(a) => {
                 let mut u = Soa3::zeros(nc);

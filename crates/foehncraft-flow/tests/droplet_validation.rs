@@ -52,6 +52,7 @@ fn rate(sp: &Spray, tg: f64, d0: f64) -> (f64, f64) {
     let mu = n2.viscosity(tg);
     // the far-field gas: N2 at tg (the film = "far-field" takes these)
     let gs = GasState {
+        void: 1.0,
         u: [0.0; 3],
         rho: P0 * n2.molar_mass / (8.314_462_618 * tg),
         mu,

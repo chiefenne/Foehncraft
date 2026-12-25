@@ -33,6 +33,7 @@ struct Cell {
 impl Gas for Cell {
     fn at(&self, _: usize, _: [f64; 3]) -> GasState {
         GasState {
+            void: 1.0,
             u: [0.0; 3],
             rho: self.rho,
             mu: 1.85e-5,

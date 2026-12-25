@@ -19,6 +19,9 @@
 //! - [`parcel_track`]: the sub-steps of one parcel through a pass of the
 //!   sprays (GPU plan G8): tracking, drag, heat and the exchange records of
 //!   the parcels it covers, the others reported for the host tracker;
+//! - [`dense_bed`]: dense gas-solid flow with parcels (sugar drying,
+//!   variant B): drag, heat and vapour transfer in a bed, the particle
+//!   stress near close packing, the collision damping;
 //! - [`evaporation`]: droplet evaporation of the sprays (SP5): the d² law
 //!   and the exact temperature relaxation with frozen coefficients, Ranz and
 //!   Marshall and Abramzon and Sirignano, the vapour pressure of water;
@@ -114,6 +117,7 @@ pub mod cavitation;
 pub mod chemistry;
 pub mod coagulation;
 pub mod cubic;
+pub mod dense_bed;
 pub mod distortion;
 pub mod entry;
 pub mod evaporation;

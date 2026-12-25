@@ -6464,7 +6464,11 @@ pub(crate) fn write_fields(
         .map(|e| e.iter().map(|e| 1.0 - e).collect());
     if let Some(a) = &liquid {
         fields.push(CellField {
-            name: "liquid_volume_fraction",
+            name: if case.spray.dense.is_some() {
+                "solid_volume_fraction"
+            } else {
+                "liquid_volume_fraction"
+            },
             values: a,
         });
     }

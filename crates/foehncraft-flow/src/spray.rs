@@ -135,7 +135,7 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             ));
         }
     }
-    if s.coupling.displaces_gas()
+    if s.displaces_gas()
         && case
             .energy
             .as_ref()
@@ -144,8 +144,8 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         return Err(err(
             diag::SPRAY_CONFIG,
             "spray.coupling.liquid_volume",
-            "[spray.coupling] liquid_volume = \"displaces-gas\" needs [energy] density = \
-             \"variable\": the room of the liquid enters through the density of the gas"
+            "[spray.coupling] liquid_volume = \"displaces-gas\" and [spray.dense] need [energy] \
+             density = \"variable\": the room of the parcels enters through the density of the gas"
                 .into(),
         ));
     }
@@ -309,6 +309,7 @@ struct StillGas<'a> {
 impl Gas for StillGas<'_> {
     fn at(&self, cell: usize, _x: [f64; 3]) -> GasState {
         let mut g = GasState::isothermal([0.0; 3], self.phys.gas_density_at(cell), self.phys.mu);
+        g.void = self.phys.gas_fraction.as_ref().map_or(1.0, |e| e[cell]);
         if let Some(h) = self.heat {
             g.t = h.t[cell];
             g.cp = h.cp[cell];
@@ -682,6 +683,7 @@ impl Gas for FlowGas<'_> {
             self.fields.phys.gas_density_at(cell),
             self.fields.phys.mu,
         );
+        g.void = (self.fields.phys.gas_fraction.as_ref()).map_or(1.0, |e| e[cell]);
         if let Some(h) = self.heat {
             g.t = h.t[cell];
             g.cp = h.cp[cell];
@@ -757,8 +759,11 @@ pub fn csv_head(sp: &foehncraft_particles::Spray) -> String {
             ",collisions,coalescences,drop_collisions,merged_parcels,collision_capped_cells",
         );
     }
-    if sp.config().coupling.displaces_gas() {
+    if sp.config().displaces_gas() {
         h.push_str(",liquid_share_max,liquid_capped_cells");
+    }
+    if sp.config().dense.is_some() {
+        h.push_str(",solids_max,stress_max_pa,collision_loss_j,stress_newton,stress_cg");
     }
     h
 }
@@ -1202,7 +1207,30 @@ pub fn create(
             )
         })?;
     }
+    sp.fill(&env, 0.0)
+        .map_err(|e| err(diag::SPRAY_CONFIG, "spray.fill", format!("{e:#}")))?;
     Ok(Some(sp))
+}
+
+/// Gives the gas of the start state the room the parcels leave it (a bed of
+/// `[[spray.fill]]`), before the first step, so that the bed does not push
+/// its volume of gas out at once.
+pub fn start_room(
+    fl: &mut crate::simplec::Flow,
+    sp: &foehncraft_particles::Spray,
+    env: &foehncraft_particles::Env,
+) -> Result<()> {
+    if !sp.config().displaces_gas() || sp.parcels.is_empty() {
+        return Ok(());
+    }
+    let volume = sp.liquid_volume_now(env)?;
+    if let Some(d) = fl.density.as_deref_mut() {
+        let most = sp.config().max_displaced();
+        let (e, _) = gas_fraction(&volume, &env.geo.cell_volume, d.rho.len(), most);
+        d.set_gas_fraction(Some(e));
+        fl.refresh_density()?;
+    }
+    Ok(())
 }
 
 /// The state for a restart file.
@@ -1298,9 +1326,16 @@ pub fn csv_row(
             t.collision_capped_cells
         ));
     }
-    if sp.config().coupling.displaces_gas() {
+    if sp.config().displaces_gas() {
         let (a, n) = c.map_or((0.0, 0), |c| (c.liquid_share_max, c.liquid_capped_cells));
         extra.push_str(&format!(",{a:e},{n}"));
+    }
+    if sp.config().dense.is_some() {
+        let d = c.map(|c| c.books.dense).unwrap_or_default();
+        extra.push_str(&format!(
+            ",{:e},{:e},{:e},{},{}",
+            d.solids_max, d.stress_max, d.collision_loss, d.newton, d.cg
+        ));
     }
     format!(
         "{step},{:e},{},{:e},{:e},{:e},{:e},{:e},{},{},{}{extra}",
@@ -2322,7 +2357,7 @@ pub(crate) fn device_pass(
 ) -> Result<Option<foehncraft_particles::spray::Tracks>> {
     // the averaged gas and the room of the liquid (D316) are the host's
     let c = &sp.config().coupling;
-    if c.spreading_radius.is_some() || c.displaces_gas() {
+    if c.spreading_radius.is_some() || sp.config().displaces_gas() {
         return Ok(None);
     }
     let mut tracks = foehncraft_particles::spray::Tracks::default();
@@ -2483,7 +2518,7 @@ impl crate::transient::OuterHook for TwoWay<'_> {
             self.limited = (n, back / self.dt);
         }
         // the room the liquid of this pass leaves the gas (D316)
-        if self.sp.config().coupling.displaces_gas() {
+        if self.sp.config().displaces_gas() {
             self.capped = self.make_room(fl, &pass)?;
         }
         // the frozen velocity of the spray cells: of the host copy, or
@@ -2606,7 +2641,7 @@ impl TwoWay<'_> {
         pass: &foehncraft_particles::Pass,
     ) -> Result<u32> {
         let volume = self.sp.liquid_volume(&self.env, pass)?;
-        let most = self.sp.config().coupling.max_liquid_fraction;
+        let most = self.sp.config().max_displaced();
         let Some(d) = fl.density.as_deref_mut() else {
             return Ok(0);
         };
