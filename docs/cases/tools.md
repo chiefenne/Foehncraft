@@ -63,6 +63,7 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `structure_heat_sink_hot.json` | `structure.run` | the heat sink loaded by the temperatures of the turbulent CHT case (run that first) into `output/heat_sink_hot` ([gallery 308](../gallery/structure.md#heat-sink-hot)) |
 | `structure_stress_lattice.json` | `structure.run` | the residual stress of the cast stress lattice (run `stress_lattice_cooling.toml` first) into `output/stress_lattice` ([gallery 515](../gallery/structure.md#residual-stress)) |
 | `structure_fit_clamp.json` | `structure.fitclamp` | the rotational clamp spring that puts the reed's first mode at a measured 150 Hz |
+| `relief_valve_coil.json` | `structure.coilcurve` | the force curve, the spring table and the shapes of the relief plate's conical coil spring into `output/relief_valve_coil` ([gallery 532](../gallery/structure.md#coil-spring)) |
 
 The folder `mcp/` holds what an assistant session through `foehn mcp`
 (L18) needs ([gallery 175](../gallery/runs.md#mcp),

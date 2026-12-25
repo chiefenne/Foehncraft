@@ -1,0 +1,40 @@
+# The conical coil spring of the relief plate (relief valve plan, stage RV9):
+# its force over the deflection from beam elements, and the table that the
+# spring of a body reads.
+#
+#   foehn call structure.coilcurve --input examples/cases/tools/relief_valve_coil.json
+#
+# One of four springs that hold the plate of the container's roof vent shut
+# (each a quarter of the 60 kN/m and 12 kN of hydrogen_container_detonation.toml
+# per metre of depth): a wire of 16 mm in 4.5 turns, 300 mm wide on its base and
+# 100 mm at the plate. The coils nest into each other, so the spring can be
+# pressed nearly flat, and they land on the base one after another from the
+# largest on. The spring is installed 200 mm short of its free length: that is
+# the preload of the plate.
+
+[structure]
+name = "relief_valve_coil"
+
+[materials.spring_steel]
+young = 206e9
+poisson = 0.3
+density = 7850.0
+
+[sections.wire]
+shape = "circle"
+diameter = 0.016
+
+[[beams]]
+name = "coil"
+from = [0.0, 0.0, 0.0]       # the axis, at the centre of the wire
+to = [0.0, 0.0, 0.42]
+helix = { diameter = 0.30, end_diameter = 0.10, turns = 4.5 }
+elements = 216               # 48 per turn: the stiffness within 0.4 %
+section = "wire"
+material = "spring_steel"
+
+[spring_curve]
+beam = "coil"
+stroke = 0.32
+points = 65
+installed = 0.20
