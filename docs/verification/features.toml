@@ -4284,9 +4284,9 @@ gaps = [
 [[feature]]
 id = "sph.liquid"
 area = "Particles without a mesh"
-title = "Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4)"
+title = "Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4 and S7)"
 switch = "sph.run, sph.fill"
-decisions = ["D500", "D501", "D502", "D503", "D504", "D505", "D507", "D509", "D510"]
+decisions = ["D500", "D501", "D502", "D503", "D504", "D505", "D507", "D509", "D510", "D514"]
 model = true
 evidence = [
   { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::still_water_keeps_the_hydrostatic_pressure", what = "water at rest for 1 s: pressure within 2 % rms of the bottom pressure, both stabilisations, both precisions, with and without shifting; the tank carries the weight within 3 %" },
@@ -4298,6 +4298,10 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::a_smooth_wall_does_not_brake", what = "a frictionless drum full of water in solid rotation keeps its spin within 0.5 % (without shifting) and 5 % (with)" },
   { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::still_water_stays_at_rest_beside_sharp_edges", what = "water at rest around a block with sharp edges stays at rest" },
   { kind = "exact", test = "crates/foehncraft-kernels/src/sph.rs::a_pair_of_two_sizes_keeps_the_momentum", what = "the forces of two particles of different size are equal and opposite (1e-12)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/sph.rs::the_layer_of_a_turning_wall", what = "the wall function of turning walls (D514): without turning the law of the flat plate bit for bit; far from the wall the laminar stress of von Karman's disc (0.6159), of Boedewadt's turning liquid (0.7729) and of the Ekman layer (1) within 0.5 %; von Karman's turbulent disc, 0.0267 rho (omega r)^1.8 (nu/r)^0.2, within 1 % and the same at any distance beyond the layer; the particle on the wall as the mean of its slice within 0.2 %" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/sph.rs::spin_of_a_turning_liquid", what = "the turning rate of the liquid from neighbours on one side: a solid rotation with a shear gives half its curl (1e-12)" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::a_turning_disc_has_the_torque_of_its_layer", what = "a laminar disc in a housing under oil that turns at a third of its rate, Re = 1e5, 16 particles on the radius and boundary layers a fifth of a particle thick: the torque within 5 % of the exact similarity solution for the swirl of the oil in the run (1.1 % measured)", doc = "docs/gallery/particles.md#sph-disc" },
+  { kind = "reference-data", run = "the four runs of tools/check/sph_disc.py on the CPU, 16 particles on the radius", what = "the disc in a closed housing (gap 0.25 radius) with the torques of disc and housing in balance within 5 %: moment coefficient 4.2 % (Re = 1e6) and 8.4 % (Re = 1e5) below the fits of the measurements of Daily & Nece 1960 (band 10 %); a laminar disc in oil at rest (Re = 1e4) 2.0 % below von Karman's exact solution (band 5 %); with 24 particles on the radius 4.6, 5.4 and 2.1 %; not in CI", doc = "docs/gallery/particles.md#sph-disc" },
 ]
 gaps = [
   "GPU (stage S2, `run.backend`): checked on one NVIDIA GPU (Tesla T4, 2026-12-23, the first 0.05 s of the 3D column with 10,500 to 348,480 particles: the same steps, energies, extents and loads within 0.001 % of the CPU solver); no AMD GPU yet",
@@ -4306,7 +4310,8 @@ gaps = [
   "at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 4 to 26 of 82 350 particles, down to -11 000 Pa and up to +29 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there",
   "the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm",
   "particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet",
-  "wall function: a disc in a closed housing (Daily & Nece 1960) has about a third less torque than the published fit at Re 1e6 with 24 particles per radius, closer than with 16; a gear in an oil bath has 0.09 N m at 1000 rpm and 0.19 at 3000 rpm, against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth; finer particles and air not tried",
+  "wall function: a gear in an oil bath has 0.14 N m at 1000 rpm and 0.32 at 3000 rpm (0.09 and 0.19 before the layers of turning walls, D514), against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth where they enter it; finer particles and air not tried",
+  "wall function on turning walls (D514): in a closed housing with laminar layers (Re 1e5) the liquid turns at 0.42 of the disc's rate where about 0.36 is measured, so the torque in balance is 8 % low (5 % with 24 particles on the radius): the layer along the shroud is thinner than a particle; whether a layer is turbulent is not modelled, the larger stress counts, which is up to 1.6 times too much on a disc in a liquid at rest between local Reynolds numbers of 3.5e4 and 2.6e5; a wall slower than 0.23 of the liquid above it takes the layer of a liquid only a little faster than the wall; the flow along the walls that the layers drive is not resolved; not run on a GPU yet",
   "no surface tension; air only in the coupling with the finite volumes",
 ]
 
