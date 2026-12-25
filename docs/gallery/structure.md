@@ -10,6 +10,7 @@ Part of the [Example gallery](../gallery.md): the linear structural solver of th
 | 300 | [A curved reed stop as a solid, read from Gmsh](#reed-stop) | MS5 | `[[solids]]` |
 | 302 | [A reed valve between its seat and its stop](#reed-valve-contact) | MS5 | `[[contacts]]`, `[contact]` |
 | 515 | [A cast stress lattice: residual stress of a part that freezes](#residual-stress) | R1 | `[solidification]`, `yield_stress`, `solidus` |
+| 532 | [The coil spring of the relief plate: coils that land one after another](#coil-spring) | RV9 | `structure.coilcurve`, `[[beams]] helix`, `[spring_curve]` |
 | 308 | [A heat sink warmed by its chip: the flow case's temperatures as the load](#heat-sink-hot) | MS6 | `[[temperature_fields]]` |
 
 ---
@@ -486,3 +487,69 @@ target/release/foehn flow examples/cases/flow/stress_lattice_cooling.toml --out 
 target/release/foehn call structure.run --input examples/cases/tools/structure_stress_lattice.json
 python3 -m tools.plot.residual_stress docs/figures/gallery output/stress_lattice
 ```
+
+<a id="coil-spring"></a>
+## 532. The coil spring of the relief plate: coils that land one after another
+
+<img src="../figures/gallery/relief_valve_coil_shapes.png" alt="A conical coil spring of 4.5 turns between a wide round base plate and a small round top plate, drawn four times and coloured by the displacement of its wire from dark blue (0 mm) over green to dark red (300 mm). Free length: a tall cone. Installed at 3.1 kN: half as tall, the largest coil close to the base. At 50 mm of plate lift and 4.4 kN the lowest coil rests on the base. At 100 mm and 6.8 kN the lower coils lie nested in each other on the base and only the two smallest still stand free." width="800" height="318">
+
+Stage RV9 of the hydrogen relief valve plan. The bodies of
+[417](moving-solids.md#relief-valve-body) take springs by formula; a real
+one is a piece of bent wire. `helix` winds a `[[beams]]` line into a coil,
+cylindrical or conical, and `structure.coilcurve` presses it between two
+plates and gives its force over the deflection. The example is one of four
+springs for the roof vent of the container of the hydrogen cases: a wire
+of 16 mm in 4.5 turns, 300 mm wide at the base and 100 mm at the plate,
+installed 200 mm short of its free length.
+
+**The coils land.** Nothing in the case says that this spring is
+progressive. The large coils are the soft ones; they reach the base first,
+and what lies on the base no longer bends. The spring starts with
+14.6 kN/m; between the seat and the stop of the plate its force rises from
+3.1 to 6.8 kN, 2.6 times as much as the first stiffness would give.
+
+<img src="../figures/gallery/relief_valve_coil_curve.png" alt="Two panels over the deflection from 0 to 320 mm. Top: the force of the beam elements as dots on the red line of the closed law, straight with 14.58 kN/m up to 180 mm, then bending upwards to 8.3 kN at 320 mm while the dashed line of the free coils ends at 4.7 kN; the stroke of the plate from 200 to 300 mm is shaded. Bottom: the turns that lie on the base, zero up to 170 mm, a few nodes up to 240 mm, then rising in small steps to 1.4 turns." width="800" height="653">
+
+**Against the closed law.** Text books take the wire as a row of small
+torsion springs that close one by one. The beams lie within −2.7 % and
++2.4 % of it over the whole stroke. The difference is real: the closed law
+lets each piece close by itself, while the wire touches the base first at
+one point and rolls onto it.
+
+<img src="../figures/gallery/relief_valve_coil.gif" alt="Animation of the conical spring through one stroke of the plate: the plate comes down by 100 mm and goes back while the coils nest into each other on the base and rise again; the colours show the displacement of the wire." width="396" height="432">
+
+**How it is solved.** Both plates are rigid planes that no node of the wire
+passes. Between two contacts the solution is linear in the deflection, so
+the solver steps exactly from one event to the next: a node lands, or a
+contact force falls to zero (a parametric linear complementarity problem,
+Cottle, Pang & Stone 1992). One factorisation serves the whole curve, 65
+points in a tenth of a second.
+
+**What it writes.** `spring_curve.csv`, the spring as a table for a flow or
+body case (`spring.toml`, with its mass and the share that moves with the
+plate), and `spring_shapes.json`, the wire at every point of the curve, so
+a picture of the flow can show the spring at the lift of its plate.
+
+**Checks.** The stiffness of cylinders and cones converges at second order
+to the exact solution of the curved wire: 0.4 % off with 48 beams per turn,
+0.024 % with 192. A cylinder closes where its coils touch. The surge of a
+spring with both ends held lies 2.2 % below the text book frequency.
+
+**What it leaves out.** Small rotations: the equilibrium is that of the
+undeformed coil. No friction on the plates, no contact between coils (the
+curve ends where two would touch), no yielding, and no surge in the moving
+valve: the table is a static curve.
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn call structure.coilcurve --input examples/cases/tools/relief_valve_coil.json
+python3 -m tools.plot.coil_spring output/relief_valve_coil docs/figures/gallery
+```
+
+or check the whole feature with one command:
+
+```sh
+python3 tools/check/relief_valve_spring.py
+```
+
+Recipe: [532](../recipes/structure.md#coil-spring).
