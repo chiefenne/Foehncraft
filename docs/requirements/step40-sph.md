@@ -157,10 +157,15 @@ acceleration and one for the density rate in each step.
   hydrostatic pressure, with the weight of both on the tank within 3 %;
   water that sloshes under air within 3 % of the period of the linear
   theory of two fluids and with 85 % of its height after a period; the gear
-  in oil with air as particles within 15 % of the torque without air. Under
+  in oil with air as particles within 15 % of the torque without air, over
+  the second turn after the start. Under
   a gas a fifth as heavy as the water only the period is checked: the wave
   loses 28 % of its height in the first period, a limit of the method that
-  stage S11 cures (maintainer's choice of 2026-12-25).
+  stage S11 cures (maintainer's choice of 2026-12-25). Two more limits are
+  stated, not cured: a gas must not stand under a pressure of more than
+  about a tenth of its ρ c₀², so it lies on top of the liquid; and air that
+  a body squeezes against the liquid can reach the speed of sound of the
+  run, which stops it ([findings of S8](#findings-of-s8)).
 
 ## Stages
 
@@ -399,6 +404,32 @@ What stays open:
   the liquid, where its pressure is its own weight; under a column of liquid
   it needs a `max_speed` that keeps ρ_liquid g H below a tenth of
   ρ_gas c₀².
+- The gear in oil and air (the rig of S6 at 1000 rpm, 2 mm at the teeth,
+  two turns after the start, CPU): 219 335 particles of oil and air where
+  the oil alone has 71 929, 12 379 steps, none lost, 107 minutes on four
+  cores (40 without the air). The torque on the gear over the second turn is
+  0.171 N m with the air and 0.152 N m without, 12 % more (band 15 %); over
+  the first turn after the start-up it is 0.300 and 0.310 N m. Both runs
+  still fall then: the gear digs its trough, the gaps between the teeth
+  hold 0.04 g of oil where they held 11 g at the start, and the oil alone
+  drops to 0.12 N m at 0.09 s, the one with air more evenly. The teeth take
+  a film of air down into the oil, and with the air the gear has thrown
+  15 % less oil above the level after 0.084 s. In the particle files the
+  air has 0 to 2.2 kPa and stays below 20 m/s.
+- Air that a body traps against the liquid is squeezed out faster than a
+  run sized on the speed of the body can hold. In the gear run single
+  particles reach 49 m/s, six times the speed of the tips (6 of 113 rows of
+  the monitor above 20 m/s; 16 m/s without the air); the speed of sound of
+  the run is 130 m/s. A flat wheel with teeth in oil under air (2D, 20 000
+  particles) shows the cause: a tooth that enters the oil shuts air in
+  against it and squeezes it to 22 kPa, 2.1 times its density, before it
+  breaks out at 74 m/s (18 m/s without the air). With `max_speed` doubled
+  it breaks out at 101 m/s. In nature the air leaves at up to
+  √(ρ_oil/ρ_air) = 27 times the speed of the liquid that squeezes it, so no
+  speed of sound that a run can afford holds it. In 2D the air cannot leave
+  to the side, which makes the flat wheel the worst case. No particle
+  reached the speed of sound in the two turns of the gear; in a long run
+  one may, and the run then stops (`SPH003`).
 - Waves lose height where two fluids of similar weight slosh. With 100
   particles on the width of 1 m and over three periods:
 

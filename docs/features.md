@@ -681,8 +681,11 @@ validated range, one mesh only, …) in its report and its JSON result.
   every particle carries its fluid, and two fluids meet with the pressure
   and the velocity that their densities weigh. Water under air or oil stays
   at rest within 1 % of the hydrostatic pressure and sloshes under air
-  within 1.4 % of the period of the linear theory. A gas has to lie on top
-  of the liquid, and a second fluid of similar weight costs the waves height
+  within 1.4 % of the period of the linear theory; the gear in oil with air
+  around it has 12 % more torque over its second turn than with the oil
+  alone. A gas has to lie on top of the liquid, air that a body squeezes
+  against the liquid gets fast enough to stop a run, and a second fluid of
+  similar weight costs the waves height
   ([gallery 556](gallery/particles.md#sph-two-fluids)).
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push

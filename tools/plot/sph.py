@@ -599,22 +599,25 @@ def air(out, run, oil=""):
         a.axis("off")
         return a, here & liquid, points
 
-    a, both, points = panel(0, (-0.204, -0.144), (0.204, 0.144), f"oil and air, t = {time * 1e3:.0f} ms")
-    m = a.scatter(x[both, 0], x[both, 1], c=np.linalg.norm(v[both], axis=1), s=(size[both] * points) ** 2, lw=0,
-                  cmap=RAINBOW, vmin=0, vmax=round(tip))
+    a, both, points = panel(0, (-0.204, -0.144), (0.204, 0.144), f"oil (with a rim) and air, t = {time * 1e3:.0f} ms")
+    # (the oil with a dark rim, so that it stands out from the air)
+    for k, rim in ((1, 0.0), (0, 0.5)):
+        one = both & (fluid == k)
+        m = a.scatter(x[one, 0], x[one, 1], c=np.linalg.norm(v[one], axis=1), s=(size[one] * points) ** 2, lw=rim,
+                      edgecolors="0.1", cmap=RAINBOW, vmin=0, vmax=round(tip))
     fig.colorbar(m, ax=a, label="speed (m/s)", orientation="horizontal", fraction=0.04)
-    a, both, points = panel(1, (-0.11, -0.1), (-0.014, -0.0322), "the teeth enter the oil")
+    a, both, points = panel(1, (-0.110, -0.070), (-0.042, -0.022), "the teeth enter the oil")
     for k, (colour, name) in enumerate((("#c9821b", "oil"), ("#6db7ea", "air"))):
         one = both & (fluid == k)
         a.scatter(x[one, 0], x[one, 1], s=(size[one] * points) ** 2, lw=0, c=colour, label=name)
-    a.legend(loc="lower left", markerscale=1.5, ncols=2)
+    a.legend(loc="lower left", markerscale=0.6, ncols=2)
     a = fig.add_subplot(grid[1, :])
     d = table(run)
     a.plot(d["time"], -d["gear_tz"], color="#1f6fd0", lw=1, label="oil and air as particles")
     if oil:
         d = table(oil)
         a.plot(d["time"], -d["gear_tz"], color="#d1495b", lw=1, label="oil alone")
-    a.set(xlabel="time (s)", ylabel="torque on the gear (N m)", ylim=(0, 1), xlim=(0, None))
+    a.set(xlabel="time (s)", ylabel="torque on the gear (N m)", ylim=(0, 0.7), xlim=(0, None))
     a.grid(alpha=0.3)
     a.legend()
     fig.savefig(out, dpi=90)

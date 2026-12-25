@@ -9,8 +9,13 @@
 # air, and the air goes around with the gear.
 #
 # All fluids have the speed of sound of the run (ten times `max_speed`), so
-# the air is 5 times softer than real air; its pressure stays within some
-# 100 Pa. Particles of 2 mm at the gear, 4 mm far from it.
+# the air is 7 times softer than real air; its pressure stays within some
+# kPa. Particles of 2 mm at the gear, 4 mm far from it: 219 000 instead of
+# the 72 000 of the oil alone, two turns in 107 minutes on four cores.
+#
+# Air that the teeth shut in against the oil breaks out fast: single
+# particles reach 49 m/s in these two turns (the speed of sound of the run
+# is 130 m/s; a particle that reaches it stops the run, SPH003).
 
 case_format = "sph-0.1"
 

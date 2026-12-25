@@ -4330,11 +4330,13 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-sph/tests/checks.rs::gpu_kernels_agree_with_the_cpu_solver", what = "the GPU kernels on the CPU threads against the CPU solver for the sloshing of two fluids: the same order of the particles and the same fluid of each, numbers to rounding" },
   { kind = "consistency", test = "crates/foehncraft-sph/tests/checks.rs::a_restart_keeps_the_bits", what = "a run of two fluids continued from its restart file has the bits of the run that never stopped, on the CPU solver and with the GPU kernels" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/sph.rs::refusals", what = "a flow case whose particles have several fluids is refused" },
+  { kind = "consistency", run = "python3 tools/check/sph_fluids.py --gear 0.135 (cloud, CPU, 2026-12-25)", what = "the gear in oil at 1000 rpm, 2 mm at the teeth, two turns, with the housing full of air as particles (219 335 particles) and without (71 929): torque over the second turn 0.171 against 0.152 N m, 12 % more (band 15 %), no particle lost; not in CI", doc = "docs/gallery/particles.md#sph-two-fluids" },
 ]
 gaps = [
   "under a second fluid of similar weight the waves lose height: water under a gas of 200 kg/m3 keeps 72 % of the height of its first mode over one period (88 % under air, 85 % with the gas as finite volumes), more with a higher pressure level; the cure is stage S11",
   "a gas must not stand under pressure: two layers at rest with a start pressure of 0.1 rho_gas c0^2 are noisy (0.24 m/s against 0.015), with 0.3 the run stops; so the gas lies on top of the liquid, and gas under a column of liquid needs a larger `max_speed`",
-  "all fluids have the speed of sound of the run, so air is softer than real air (5 times at the speed of sound of the gear case), and a gas bears no tension",
+  "all fluids have the speed of sound of the run, so air is softer than real air (7 times at the speed of sound of the gear case), and a gas bears no tension",
+  "air that a body traps against the liquid is squeezed out at many times the speed of the body (in nature up to 27 times for oil and air): in two turns of the gear single particles reach 49 m/s at a speed of sound of 130 m/s (16 m/s without air), on a flat wheel in 2D 74 m/s; a particle that reaches the speed of sound stops the run, and a larger `max_speed` raises the speed with it; the gear with air is compared with the run without only over two turns after the start, not at a steady torque",
   "no GPU has run several fluids yet (the kernels are the same and agree on the CPU threads); not inside a finite-volume flow; no surface tension between the fluids",
 ]
 

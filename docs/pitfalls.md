@@ -1069,6 +1069,20 @@ Found with air as particles
   particle file every 0.1 ms, and the pressure, density, mass and nearest
   wall of the fastest particle through the frames before, showed all of the
   above in ten minutes.
+- **Squeezed air is far faster than what squeezes it.** A tooth that enters
+  the oil shuts air in against it, and the air breaks out at up to
+  √(ρ_liquid/ρ_gas) times the speed of the liquid, 27 times for oil and air.
+  A speed of sound of ten times the speed of the teeth does not hold that:
+  single particles reached 49 m/s in two turns of the gear, 74 m/s on a
+  flat wheel in 2D, where the air cannot leave to the side; with twice the
+  `max_speed` it was 101 m/s. Look at the largest speed in the monitor file
+  of a run with a gas, not only at its particle files, which miss the
+  moments.
+- **A case of seconds shows what a run of hours hides.** The fast particles
+  of the gear came once in a hundred minutes. A flat wheel with teeth in a
+  box of oil and air, 20 000 particles and 2.5 minutes, had them at a fixed
+  time; a particle file every 0.1 ms around it showed the air between tooth
+  and oil at twice its density before it broke out.
 - **Particles lose energy where their lattice is sheared under pressure.**
   The first sloshing mode under a gas a fifth as heavy as the water lost
   28 % of its height in a period, 38 % with 1000 Pa more everywhere, and

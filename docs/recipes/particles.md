@@ -396,11 +396,19 @@ upper = [0.5, 0.5, 0.0]
    a period under a gas a fifth as heavy as the water). For water under a
    heavy gas, take the particles inside a finite-volume flow
    ([recipe 499b](#sph-in-a-flow)).
+8. Where a body shuts air in against the liquid, as the teeth of a gear do
+   when they enter the oil, the air breaks out at many times the speed of
+   the body. Look at the column `max_speed` of `sph.csv`: a particle that
+   reaches the speed of sound of the run stops it (`SPH003`), and a larger
+   `max_speed` in the case raises the speed of the air with it.
 
 ```sh
 target/release/foehn call sph.run --input examples/cases/tools/sph_two_layers.json
 python3 -m tools.plot.sph layers layers.png output/sph_two_layers
 python3 tools/check/sph_fluids.py
+# the gear in oil and air against the gear in oil alone, two turns
+python3 tools/check/sph_fluids.py --gear 0.135
+python3 -m tools.plot.sph air gear.png target/sph-gear/cpu-2mm-1000rpm-0.135s-air target/sph-gear/cpu-2mm-1000rpm-0.135s
 ```
 
 ([gallery 556](../gallery/particles.md#sph-two-fluids))
