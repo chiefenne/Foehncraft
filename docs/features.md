@@ -612,6 +612,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   within 0.13 % of its yield stress on 40 elements; a cast stress lattice
   ends with its thick bar in tension
   ([gallery 515](gallery/structure.md#residual-stress), recipe 515).
+- **Coil springs from their wire (relief valve stage RV9).** `helix` winds a
+  beam line into a cylindrical or conical coil, and `structure.coilcurve`
+  presses it between two plates: coils land one after another, and the
+  spring stiffens by itself. It writes the force curve, the spring as a table
+  for a body or a flow case, and the shape of the wire at every deflection
+  ([gallery 532](gallery/structure.md#coil-spring)). Small rotations; no
+  contact between coils.
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element
   solver for reed valves and other parts the flow moves (L53):
   Euler–Bernoulli and Timoshenko beams, MITC4 and MITC3+ shells (plates
@@ -664,7 +671,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   boundary layers thinner than a particle there is a wall function, and the
   σ model for the eddies smaller than the particles: a gear in an oil bath,
   whose torque is still far below the measured one
-  ([gallery 499a](gallery/particles.md#sph-gear)).
+  ([gallery 499a](gallery/particles.md#sph-gear)). On walls that turn and
+  under liquids that turn the wall function takes the stress of the turning
+  layer, laminar or turbulent: a disc in a closed housing lies 4 and 8 %
+  below the measured torques at Re = 10⁶ and 10⁵, laminar discs within 2 %
+  of the exact solutions, with four particles across the gap
+  ([gallery 521](gallery/particles.md#sph-disc)).
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push
   and which presses on them, and the liquid around the box; liquid crosses

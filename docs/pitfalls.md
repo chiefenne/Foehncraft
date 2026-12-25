@@ -32,6 +32,7 @@ instead.
 - [Sprays on a sector of an injector](#spray-sectors)
 - [Long-lived branches and the one test program per crate](#stale-branches)
 - [Wall functions on cut cells](#cut-wall-functions)
+- [Wall functions of particles on turning walls](#sph-turning-walls)
 - [Natural circulation loops behind a coupled wall](#circuit-branches)
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
@@ -987,6 +988,56 @@ Found with the start-up bound of the turbulence (#334):
   cut cells and the pressure CG broke down in iteration 1 (the SIMPLEC
   coefficient floor); the laminar case and a plate along the mesh were
   fine. Start with the velocity along the body.
+
+<a id="sph-turning-walls"></a>
+## Wall functions of particles on turning walls
+
+A disc in a housing had a third too little torque with the particle solver
+(#499). It took five cures, each found only after the one before
+([step 40](requirements/step40-sph.md#findings-of-s7), #521):
+
+- **The layer of a turning wall is not as thick as the particle is far.**
+  A law of the wall that takes the distance of the first particle or cell
+  as the thickness of the layer is right on a plate and too low on a disc,
+  where the turning ends the layer at about 1 % of the radius. Take the
+  stress of the turning layer beyond it.
+- **A slope of the wall velocity as steep as the stress tears the rows
+  apart.** The strain rate of the particle on the wall took the slope from
+  the stress, seven times the linear one. The torque started right and fell
+  to a quarter within half a turn, with the first row ahead of its
+  neighbours and the second behind. Beyond the layer the slope is that of
+  the outer flow.
+- **A liquid that slips does not have the acceleration of the wall.** The
+  pressure at a wall was carried on with the wall's acceleration also along
+  the wall. Beside a turning disc that held the slipping liquid on its
+  circle as if it turned with the disc, and the rows on the disc flowed
+  towards the axis. The sign of the flow along the walls is the check:
+  outwards on the faster wall.
+- **A measure made from the neighbours on one side needs its own limits.**
+  The turning rate of the liquid was faded out below a fill that every
+  particle on a wall has. Print the measure for a particle on a flat wall
+  before choosing the limit.
+- **The particle on the wall is the mean of its slice.** With a layer
+  thinner than the particle, the particle's velocity is not the velocity at
+  the edge of the layer; the difference is the displacement thickness over
+  the size of the particle, 5 to 25 % of the slip here.
+- **The exact root of the `Real` numbers does not belong into a pair
+  loop.** `sqrt_of` is the correctly rounded root in software, an integer
+  root with divisions, so that case-file expressions give the same bits
+  everywhere. The law of the wall took it for every wall particle in reach,
+  and with the new layer on top it was half the time of a run. In a pair
+  loop take the root from `PairReal::rsqrt`, and work out what is the same
+  for all the particles of a wall once. A profile shows it in a minute
+  (`gdb -p <pid> -batch -ex "thread apply all bt 6"`, forty times, after
+  the particles are packed).
+- **A closed housing needs tens of turns to its balance.** A short run from
+  a guessed swirl measures the law at that swirl, not the torque of the
+  housing. Judge such a case where the torques of the turning and of the
+  standing walls are equal, and start near that swirl.
+- **Do not start a disc check where the layers change over.** At Re = 10⁵
+  a disc in a liquid at rest is laminar in the experiment and turbulent in
+  a law that takes the larger stress: 20 % too much torque that no cure of
+  the law removes. The exact laminar check runs at Re = 10⁴.
 
 <a id="circuit-branches"></a>
 ## Natural circulation loops behind a coupled wall
