@@ -413,8 +413,8 @@ fn spin_of<R: Real>(a: &[R; 15], flat: R) -> [R; 3] {
 
 /// The constants as the particle of a fluid of reference density `f[0]` and
 /// dynamic viscosity `f[1]` reads them (`MULTI`): the walls and the particle's
-/// own terms take them, a pair with another fluid adds what [`liquid_force`]
-/// and [`liquid_density`] say.
+/// own terms take them, a pair with another fluid adds what `liquid_force`
+/// and `liquid_density` say.
 #[inline(always)]
 pub fn own_params<R: Real>(p: &Params<R>, f: [R; 2]) -> Params<R> {
     let two = R::from_f64(2.0);
@@ -832,6 +832,7 @@ fn liquid_force<R: PairReal, const RIEMANN: bool, const STRESS: bool, const MULT
 /// Share of a liquid pair in the density sums: rate, diffusion, div r and
 /// the concentration gradient.
 #[inline(always)]
+#[allow(clippy::too_many_arguments)]
 fn liquid_density<R: PairReal, const RIEMANN: bool, const SHIFT: bool, const MULTI: bool>(
     p: &Params<R>,
     k: &Reach<R>,
@@ -1478,7 +1479,7 @@ pub struct DensitySums<R> {
     pub rate: R,
     /// div r: the number of dimensions inside the liquid, less at a free
     /// surface (Lee et al. 2008, J. Comput. Phys. 227). With several fluids
-    /// a much lighter neighbour counts little ([`seen`]): less at the
+    /// a much lighter neighbour counts little (`seen`): less at the
     /// surface to a gas too.
     pub div_r: R,
     /// div r with every fluid in full: less than the number of dimensions
