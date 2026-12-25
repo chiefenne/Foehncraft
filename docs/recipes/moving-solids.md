@@ -15,6 +15,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 430 | [Run a body that moves the mesh on a GPU, and see where the time goes](#relief-valve-gpu) |
 | 453 | [Read the work of a piston and the internal energy in the first law of a closed gas](#piston-first-law) |
 | 530 | [Run a detonation or a blast wave on the explicit path](#relief-valve-detonation) |
+| 531 | [Let a flame turn into a detonation](#relief-valve-flame-to-detonation) |
 
 ---
 
@@ -940,3 +941,70 @@ python3 tools/check/relief_valve_detonation.py
 ```
 
 Gallery: [530](../gallery/moving-solids.md#relief-valve-detonation).
+
+<a id="relief-valve-flame-to-detonation"></a>
+## 531. Let a flame turn into a detonation
+
+**The physics in the case file.** Take the case of
+[recipe 530](#relief-valve-detonation) with both `[chemistry.deflagration]`
+and `[chemistry.detonation]`, and start it with a burnt kernel at the
+pressure of the rest instead of a compressed pocket:
+
+```toml
+[energy]
+initial = "if(sqrt((x - 0.3)^2 + (y - 0.8)^2) < 0.08, 2400.0, 300.0)"
+
+[species]
+names = ["H2", "O2", "H2O", "N2"]
+# ... burnt gas in the kernel, 30 vol% hydrogen in air around it
+```
+
+Four cells of radius are enough for the kernel to grow.
+
+**Obstacles.** A flame in an empty box does not get fast enough. Take
+blocks out of the mesh and give them a name:
+
+```toml
+[mesh.generate]
+remove = [
+  { lower = [1.0, -1.0, -1.0], upper = [1.6, 1.5, 1.0], name = "cargo" },
+]
+```
+
+**The burning speed decides.** The flow between the stacks wrinkles the
+flame on scales the mesh does not see. `wrinkling` stands for it; it grows
+with the distance from the ignition point:
+
+```toml
+[chemistry.deflagration]
+laminar_speed = 2.1
+wrinkling = { ignition = [0.3, 0.8, 0.01], radius = 0.1, max_wrinkling = 16.0, exponent = 0.8 }
+```
+
+It is a set value: run the case with two or three of them and report the
+range, not one time of transition. Up to 6 no detonation started in this
+container on cells of 4 cm.
+
+```sh
+foehn flow examples/cases/flow/hydrogen_container_ddt.toml --out output/hydrogen_container_ddt
+python3 -m tools.plot.detonation ddt docs/figures/gallery output/hydrogen_container_ddt
+```
+
+**Is it a detonation?** The log says where the first gas ignites by itself
+and whether its pressure lies above the Chapman–Jouguet pressure. That is
+the state of one cell. A detonation is a front that keeps running: look at
+`ignition_time` over the length (its slope must be close to the
+Chapman–Jouguet speed in the report) and at the split of the burnt
+hydrogen between the flame and self-ignition. The script above fits the
+speed in the last metre.
+
+**Limits.** As in recipe 530. The case shows a mechanism; it does not
+predict a transition.
+
+**Check it with one command:**
+
+```sh
+python3 tools/check/relief_valve_detonation.py --only cargo
+```
+
+Gallery: [531](../gallery/moving-solids.md#relief-valve-flame-to-detonation).

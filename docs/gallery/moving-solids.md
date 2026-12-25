@@ -15,6 +15,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 430 | [The relief valve runs on a GPU: the flow on the device, the body and the mesh motion on the host](#relief-valve-gpu) | RV2g (L52, D286) | `[run] backend = "cuda"` with `[mesh_motion] body`, `tools/check/motion_gpu.py` |
 | 453 | [The work of a piston in the first law of a closed gas: internal energy, heat to the walls and the open p–V loop](#piston-first-law) | L22, D88, D119 | first-law rows `work on the moving wall`, `pressure, −p₀ V`, `enthalpy` of the low-Mach closed volume, `tools/check/piston_first_law.py` |
 | 530 | [A detonation crosses the container before the relief plate has opened](#relief-valve-detonation) | RV6 (L52, D560, D561) | `[compressible] method = "explicit"`, `courant`, `[chemistry.detonation]`, `tools/check/relief_valve_detonation.py` |
+| 531 | [A flame between stacks of cargo turns into a detonation](#relief-valve-flame-to-detonation) | RV7 (L52, D561) | `[chemistry.deflagration] wrinkling`, `[chemistry.detonation]`, `tools/plot/detonation.py ddt` |
 
 ---
 
@@ -1028,8 +1029,8 @@ blast: 2D, rigid container walls, no friction and no heat loss, a stop
 that holds whatever hits it. The cells do not resolve the cellular
 structure of a detonation: the net of lines in the picture of the highest
 pressure looks like a soot foil, but its size follows the mesh. The
-igniter is a strong one by choice; how a slow flame turns into a
-detonation is stage RV7. The stop is at 10 cm, since the morphing folds
+igniter is a strong one by choice; how a flame turns into a detonation by
+itself is shown in [531](#relief-valve-flame-to-detonation). The stop is at 10 cm, since the morphing folds
 this mesh past 12 cm.
 
 Reproduce (the tubes in seconds, the container in about 15 minutes on 4
@@ -1051,3 +1052,66 @@ python3 tools/check/relief_valve_detonation.py
 ```
 
 Recipe: [530](../recipes/moving-solids.md#relief-valve-detonation).
+
+<a id="relief-valve-flame-to-detonation"></a>
+## 531. A flame between stacks of cargo turns into a detonation
+
+<img src="../figures/gallery/container_ddt_fields.png" alt="Six panels of a 2D container section 6 m wide and 2.4 m high with four brown stacks of cargo of different heights on the floor, a relief plate over the roof vent and open air above. Temperature at 23 ms: a flame tongue of 2500 K has filled the left end, runs over the first stack and curls into the gap behind it, the rest is cold, the plate has lifted 1 mm. At 25 ms the flame has passed the second stack and touches the open plate, 10 mm of lift. At 26.2 ms a round front of 3200 K stands right of the third stack and a second burnt pocket in the gap before it, hot gas puffs out under both edges of the plate, 42 mm of lift. Pressure at 26.2 ms on a logarithmic scale: 4 bar in the burnt left part, 20 to 50 bar behind the round front, still air at 1 bar ahead of it. At 26.6 ms the front has nearly reached the right wall and turns down into the last gap. Highest pressure of the run: 5 to 10 bar in the left half, 15 to 100 bar in the right half, the most in the corners." width="800" height="827">
+
+Stage RV7, the case between the slow flame of
+[421](#relief-valve-deflagration), for which a relief valve is made, and the
+detonation of [530](#relief-valve-detonation), for which it is useless. The
+same container, vent, plate and spring with 30 vol% hydrogen in air, four
+stacks of cargo on the floor, and only a small burnt kernel of 8 cm to start
+from. For 20 ms nothing seems to happen. Then the flame runs over the first
+stack, is drawn into the gaps and gets faster with every stack. The plate
+does its work: it lifts at 21 ms. But the flame pushes the fresh gas ahead
+of it, and at 25.2 ms some of this gas ignites by itself, first in the slot
+under the plate's edge, then in the corners between the second and the
+third stack. From there a detonation starts: 2400 m/s at first, 1979 m/s in
+the last metre. It strikes the far wall at 26.8 ms with 43 bar, while the
+plate stands at 66 of its 100 mm. The last third of the container burns in 1 ms;
+the first two thirds took 26.
+
+<img src="../figures/gallery/container_ddt_history.png" alt="Two panels from 15 to 30 ms. Top: the pressure below the plate rises slowly from 1 bar at 15 ms to 1.4 bar at 23 ms, then to 6 bar at 25 ms and 8 bar at 25.8 ms; the pressure at the far wall stays at 1.1 bar until it jumps to 43 bar at 26.8 ms. A dotted line at 26.3 ms marks the detonation in the last metre, 1979 m/s. Bottom: the plate lift leaves zero at about 21 ms, passes 46 mm at the dotted line and strikes the 100 mm stop at 27.5 ms." width="800" height="580">
+
+<img src="../figures/gallery/container_ddt.gif" alt="Animation of the container with four stacks of cargo, temperature above and pressure below: a small flame ball grows at the left wall, runs over the stacks and into the gaps, the plate begins to lift, then bright round fronts start between the stacks and cross the right part of the container in a few frames; blast waves leave under both edges of the plate." width="512" height="704">
+
+**Nothing switches from one model to the other.** The flame burns at its
+burning speed (`[chemistry.deflagration]`), and all fresh gas carries its
+induction progress (`[chemistry.detonation]`). Where the flame compresses
+and heats the gas ahead of it for long enough, the gas ignites; where
+enough of it ignites at once, the pressure wave ignites its neighbour, and
+that is the detonation. Its speed is a result: it starts overdriven and
+settles at 1979 m/s, 0.6 % below the exact Chapman–Jouguet speed of the
+fresh gas, 1991 m/s.
+
+**What is set, not computed.** The factor of the flow on the burning speed.
+Cells of 2 cm do not see how the flow between the stacks wrinkles the
+flame front; the case lets this factor grow with the radius of the flame up
+to 16 times the laminar speed of 2.1 m/s. With at most 6 the flame, on
+cells of 4 cm, had burnt nearly all of the gas before the last corner
+ignited, and no detonation ran. So the case shows how such an accident goes, not whether it
+happens in a given container, and the place and the time of the first
+ignition move with the factor and with the mesh.
+
+**Limits of stage RV7.** A demonstration (hero case) with the limits of
+530: 2D, rigid walls and cargo, no friction, no turbulence model, no
+measurement to compare with. A single corner cell saw 350 bar for a moment;
+such a number belongs to the mesh.
+
+Reproduce (about 15 minutes on 4 cores):
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/hydrogen_container_ddt.toml --out output/hydrogen_container_ddt
+python3 -m tools.plot.detonation ddt docs/figures/gallery output/hydrogen_container_ddt
+```
+
+or with its numbers judged:
+
+```sh
+python3 tools/check/relief_valve_detonation.py --only cargo
+```
+
+Recipe: [531](../recipes/moving-solids.md#relief-valve-flame-to-detonation).

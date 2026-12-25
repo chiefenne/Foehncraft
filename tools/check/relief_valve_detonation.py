@@ -1,12 +1,13 @@
 """One command that checks the explicit compressible path and the detonation
-of relief valve stage RV6 (gallery and recipe 530) on this machine.
+of relief valve stages RV6 and RV7 (gallery and recipes 530, 531) on this
+machine.
 
     python3 tools/check/relief_valve_detonation.py
 
 It builds foehn, runs the unit tests of the fluxes, the gas and the
 ignition table and the tests of the path (a shock on the exact solution, the
 detonation speed, gas at rest on a moving mesh, restart and threads bit for
-bit, the refused settings), then three cases through the CLI and judges
+bit, the refused settings), then four cases through the CLI and judges
 them:
 
     shock tube               a shock at Mach 4.8 on the exact Riemann solution
@@ -16,6 +17,9 @@ them:
                              detonation, before the plate has opened far; mass
                              and energy close on the moving mesh (5 to 15
                              minutes)
+    flame between cargo      a slow flame opens the plate, then turns into a
+                             detonation that ends within 3 % of the
+                             Chapman-Jouguet speed (15 minutes)
 
 then draws the gallery pictures and the animation. It prints one line per
 step: PASS or FAIL and the numbers. Logs and results go to
@@ -179,6 +183,28 @@ def container(status, out, err):
                 f"{float(far.max()) / 1e5:.0f} bar, mass {mass:.0e}, energy {energy:.0e}{miss}")
 
 
+def cargo_flame(status, out, err):
+    if status != 0:
+        return False, last_line(err or out)
+    run = WORK / "ddt"
+    e = plot.solve(run)["explicit"]
+    cj = e["chapman_jouguet"]["speed"]
+    speed, start, _ = plot.last_front(str(run))
+    body = plot.table(str(run / "body_relief_plate.csv"))
+    tb, lift = plot.column(body, "time"), plot.column(body, "lift")
+    opened, then = float(tb[(lift > 1e-5).argmax()]), float(lift[abs(tb - start).argmin()])
+    mass, energy = closed(run)
+    ok, miss = all_of([
+        ("the front runs within 3 % of the Chapman-Jouguet speed", abs(speed / cj - 1.0) < 0.03),
+        ("the plate opens before the detonation", opened < start),
+        ("the plate has not reached its stop by then", then < 0.09),
+        ("both ways of burning take part", min(e["burnt_by_flame"], e["burnt_by_ignition"]) > 0.0),
+        ("ledger", max(mass, energy) < 1e-10),
+    ])
+    return ok, (f"plate opens at {opened * 1e3:.1f} ms, detonation in the last metre at {start * 1e3:.1f} ms with "
+                f"{speed:.0f} m/s (Chapman-Jouguet {cj:.0f} m/s), mass {mass:.0e}, energy {energy:.0e}{miss}")
+
+
 def main():
     global FOEHN
     profile = "release"
@@ -196,18 +222,22 @@ def main():
     def case(name, run):
         return [FOEHN, "--quiet", "flow", str(CASES / f"{name}.toml"), "--out", str(WORK / run)]
 
-    print(f"The explicit path and the detonation (RV6). Logs and results: {shown(WORK)}/.\n")
+    print(f"The explicit path and the detonation (RV6, RV7). Logs and results: {shown(WORK)}/.\n")
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
         step("flux, gas and ignition table", flow + ["--lib", "--", "explicit::", "detonation::"], tests(6))
         step("tests of the explicit path", flow + ["--test", "flow", "explicit::"], tests(5))
         step("shock tube at Mach 4.8", case("shock_tube_mach5", "shock"), shock)
         step("detonation tube", case("detonation_tube", "tube"), tube)
         step("container with the plate", case("hydrogen_container_detonation", "container"), container)
+        step("flame between cargo", case("hydrogen_container_ddt", "ddt"), cargo_flame)
         draw = [sys.executable, "-m", "tools.plot.detonation"]
         step("pictures", [draw + ["tube", str(WORK / "pictures"), str(WORK / "tube")],
                           draw + ["container", str(WORK / "pictures"), str(WORK / "container")]],
              pictures(["detonation_tube.png", "container_detonation_fields.png", "container_detonation_history.png",
                        "container_detonation.gif"]), needs=("container/result.json",))
+        step("pictures of the flame between cargo", draw + ["ddt", str(WORK / "pictures"), str(WORK / "ddt")],
+             pictures(["container_ddt_fields.png", "container_ddt_history.png", "container_ddt.gif"]),
+             needs=("ddt/result.json",))
     failed = [name for name, passed, _ in results if not passed]
     print()
     if failed:

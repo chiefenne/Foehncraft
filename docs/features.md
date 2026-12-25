@@ -724,8 +724,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   Chapman–Jouguet speed of its gas on cells of millimetres to centimetres.
   No friction, heat conduction, turbulence, gravity, GPU or ranks. The
   container with the relief plate detonates before the plate has opened
-  ([gallery 530](gallery/moving-solids.md#relief-valve-detonation)); a
-  demonstration, not validated.
+  ([gallery 530](gallery/moving-solids.md#relief-valve-detonation)); between
+  stacks of cargo a flame turns into a detonation by itself (RV7,
+  [gallery 531](gallery/moving-solids.md#relief-valve-flame-to-detonation)).
+  Demonstrations, not validated.
 - **The relief valve on a block grid (relief valve block-mesh stages BV2
   and BV3).** `[mesh.block]` builds the block grid of KoflCraft's shared
   crate `block-smoother` (a container section with a relief plate on a

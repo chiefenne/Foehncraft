@@ -2466,6 +2466,28 @@ pressure follows the mesh, not the 1 cm of a measured soot foil. An
 igniter must be strong and large enough: 5 cm at 30 bar and 2500 K sends
 out a shock that ignites nothing.
 
+### 9.19 Stage RV7 as built: from a flame to a detonation (D561; 2026-12-25)
+
+No new model: the flame-speed closure burns the front, all fresh gas carries
+its induction progress, and gas that the flame has compressed for long
+enough ignites by itself. `hydrogen_container_ddt.toml` puts four stacks of
+cargo into the container of RV6 and lights it with a burnt kernel of 8 cm.
+
+| event | time | plate lift |
+|---|---|---|
+| lift-off | 20.7 ms | 0 |
+| first self-ignition, in the slot under the plate's edge | 25.2 ms | 12 mm |
+| detonation in the last metre, 1979 m/s (exact Chapman–Jouguet speed 1991 m/s) | 26.3 ms | 46 mm |
+| wave at the far wall, 43 bar | 26.8 ms | 66 mm |
+| plate at its stop | 27.5 ms | 100 mm |
+
+The burning speed decides whether a detonation comes: the wrinkling factor
+of at most 16 stands for the flow between the stacks, which cells of 2 cm do
+not resolve. With at most 6, on cells of 4 cm, only the last corner ignited
+by itself. The place and the time of the ignition are therefore not a
+prediction. Open: the transition against a measured tube with obstacles
+(the owner's card 9 leaves the hero cases without a validation).
+
 ## 10. Checks
 
 D201: exact solutions and measurements only; no numbers of other codes.

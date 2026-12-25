@@ -1,21 +1,26 @@
-"""Shocks and detonations of the explicit path (relief valve plan, stage
-RV6): the detonation tube and the container.
+"""Shocks and detonations of the explicit path (relief valve plan, stages
+RV6 and RV7): the detonation tube, the container and the container with
+cargo.
 
     pip install matplotlib h5py numpy pillow
     python3 -m tools.plot.detonation tube OUT_DIR TUBE_RUN
     python3 -m tools.plot.detonation container OUT_DIR CONTAINER_RUN
+    python3 -m tools.plot.detonation ddt OUT_DIR DDT_RUN
 
 with the output directories of
 
     target/release/foehn flow examples/cases/flow/detonation_tube.toml --out TUBE_RUN
     target/release/foehn flow examples/cases/flow/hydrogen_container_detonation.toml --out CONTAINER_RUN
+    target/release/foehn flow examples/cases/flow/hydrogen_container_ddt.toml --out DDT_RUN
 
 `tube` draws detonation_tube.png: the pressure and the temperature along
 the tube at several times and the path of the front against the
 Chapman-Jouguet speed. `container` draws container_detonation_fields.png
 (pressure, temperature, Mach number and the highest pressure each place
 saw), container_detonation_history.png (pressure at two places, plate lift
-and force) and container_detonation.gif. If a field is missing the script
+and force) and container_detonation.gif. `ddt` draws the same for the flame
+that turns into a detonation between stacks of cargo: container_ddt_fields.png,
+container_ddt_history.png and container_ddt.gif. If a field is missing the script
 lists those the file has.
 """
 
@@ -202,9 +207,10 @@ def container(out, run):
     print(p)
 
 
-def last_front(run, y=2.0, lower=4.5, upper=5.9):
+def last_front(run, y=2.0, lower=5.1, upper=5.8):
     """The speed (m/s) of the self-ignition along the row of cells at height
-    `y` over the last stack, and the times it passes `lower` and `upper`."""
+    `y` in the last metre before the far wall, and the times it passes
+    `lower` and `upper`."""
     q, d = quads_of(snapshots(run)[-1][1])
     c, t = q.mean(axis=1), field(d, "ignition_time", run)
     row = np.unique(np.abs(c[:, 1] - y).round(6))[0]
@@ -253,7 +259,7 @@ def ddt(out, run):
     axes[1].set_ylabel("plate lift (mm)")
     axes[1].set_xlabel("time (ms)")
     for ax in axes:
-        ax.axvline(start * 1e3, color="0.4", lw=1.0, ls=":", label=f"detonation over the last stack, {speed:.0f} m/s")
+        ax.axvline(start * 1e3, color="0.4", lw=1.0, ls=":", label=f"detonation in the last metre, {speed:.0f} m/s")
         ax.set_xlim(15.0, 30.0)
     axes[0].legend(fontsize=8, loc="upper left")
     p = os.path.join(out, "container_ddt_history.png")
