@@ -847,7 +847,7 @@ Category `adjoint`, action `start-run`, version 1.
 
 Checks the derivatives of the adjoint on a case: against the tangent solve, a full solve in complex numbers and finite differences of full solves, for every objective and parameter; writes nothing.
 
-Category `adjoint`, action `read`, version 1.
+Category `gradient`, action `read`, version 1.
 
 ### Input
 

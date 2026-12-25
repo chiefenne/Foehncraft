@@ -162,7 +162,7 @@ impl Tool for Check {
     const ID: &'static str = "gradient.check";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "Checks the derivatives of the adjoint on a case: against the tangent solve, a full solve in complex numbers and finite differences of full solves, for every objective and parameter; writes nothing.";
-    const CATEGORY: Category = Category::Adjoint;
+    const CATEGORY: Category = Category::Gradient;
     const ACTION: Action = Action::Read;
     type Input = AdjointInput;
     type Output = CheckReport;

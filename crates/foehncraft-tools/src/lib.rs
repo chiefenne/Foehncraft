@@ -103,6 +103,8 @@ pub enum Category {
     Session,
     /// Derivatives of a run by the discrete adjoint (L17).
     Adjoint,
+    /// Checks of derivatives (D222, D223).
+    Gradient,
     /// Motion bundles of moving meshes (engine stage EN0).
     Motion,
     /// The benchmark suite (benchmarks/README.md).
@@ -137,6 +139,7 @@ impl Category {
             Self::Radiation => "radiation",
             Self::Session => "session",
             Self::Adjoint => "adjoint",
+            Self::Gradient => "gradient",
             Self::Motion => "motion",
             Self::Bench => "bench",
             Self::Fuel => "fuel",
