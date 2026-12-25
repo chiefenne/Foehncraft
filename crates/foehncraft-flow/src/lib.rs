@@ -63,6 +63,7 @@ pub mod diag;
 pub mod divergence;
 pub mod energy;
 pub mod engine;
+pub mod exchanger;
 pub mod expr;
 pub mod first_law;
 pub mod fluids;

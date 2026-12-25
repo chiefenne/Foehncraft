@@ -1,0 +1,90 @@
+# Heat recovery between two air streams in a stack of corrugated plates:
+# thin walls between two fluids and the numbers of the exchanger (D194,
+# stage MF-D).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cht_plate_stack.toml
+#
+# Six channels of 3 mm, one above the other, warm and cold in turn and in
+# counterflow, 84 mm long with six corrugations of 12 mm wave length and
+# 1.2 mm amplitude (examples/meshes/plate_stack.py). Warm air enters at the
+# left at 295 K, cold air at the right at 275 K, 0.8 m/s in every channel:
+# Re = U 2B/ν = 330, laminar and steady.
+#
+# The plates are plastic foils of 0.4 mm (k = 0.2 W/(m K)). They have no
+# cells: the mesh of the two streams touches, and [interfaces.foil] makes
+# every face between them a wall of each stream with t/k = 0.002 m² K/W in
+# the energy equation.
+#
+# The warm stream is three channels, and so is the cold one: a region may
+# have any number of separate fluid parts. [[output.exchangers]] adds them
+# up and gives duty, effectiveness, NTU and UA in the log and flow.json.
+#
+# Checks: the heat of the two streams is equal (the ledger), and the
+# exchanger of the same stack with flat plates (plate_stack.py --flat)
+# follows from ε–NTU with the Nusselt numbers of a flat duct
+# (tools/check/heat_exchanger.py, gallery).
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/plate_stack.msh"
+scale = 0.001
+
+[fluid]
+material = "air"
+temperature = 285.0
+pressure_values = "gauge"
+
+[regions.warm]
+kind = "fluid"
+zones = ["warm"]
+[regions.warm.initial]
+velocity = [0.8, 0.0, 0.0]
+temperature = 290.0
+
+[regions.cold]
+kind = "fluid"
+zones = ["cold"]
+[regions.cold.initial]
+velocity = [-0.8, 0.0, 0.0]
+temperature = 280.0
+
+[interfaces.foil]
+regions = ["warm", "cold"]
+thin_wall = { thickness = 4e-4, conductivity = 0.2 }
+
+[energy]
+initial = 285.0
+temperature_dependent = false
+
+[boundary.warm_in]
+type = "velocity-inlet"
+velocity = [0.8, 0.0, 0.0]
+[boundary.warm_in.energy]
+temperature = 295.0
+[boundary.warm_out]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.cold_in]
+type = "velocity-inlet"
+velocity = [-0.8, 0.0, 0.0]
+[boundary.cold_in.energy]
+temperature = 275.0
+[boundary.cold_out]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.bottom]
+type = "wall"
+[boundary.top]
+type = "wall"
+[boundary.sides]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-8
+max_iterations = 2000
+
+[[output.exchangers]]
+name = "recovery"
+hot = "warm"
+cold = "cold"

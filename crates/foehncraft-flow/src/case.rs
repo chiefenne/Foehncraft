@@ -859,6 +859,10 @@ pub struct OutputSection {
     /// efficiency and Euler work between an inlet and an outlet (D184).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<crate::rotor::MachineSection>,
+    /// Heat exchangers: duty, effectiveness, NTU and UA between a hot and a
+    /// cold stream of a conjugate case (D194).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exchangers: Vec<crate::exchanger::ExchangerSection>,
     /// The holes of an injector: mass flow, momentum flux and the flow
     /// coefficients at their exits, written into `nozzle.json` for the
     /// injector of a spray (`nozzle_file`) (step 36, D475).
@@ -894,6 +898,7 @@ impl Default for OutputSection {
             flashback: None,
             frame: None,
             machines: Vec::new(),
+            exchangers: Vec::new(),
             nozzle: Vec::new(),
             statistics: None,
         }
@@ -1807,6 +1812,7 @@ impl FlowCase {
         crate::sliding::validate(self)?;
         crate::motion::validate(self)?;
         crate::rotor::validate(self)?;
+        crate::exchanger::validate(self)?;
         crate::spray::validate(self)?;
         crate::vof::validate(self)?;
         crate::sph::validate(self)?;
@@ -2234,6 +2240,9 @@ pub struct Solve {
     /// the end (D184).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotors: Option<crate::rotor::Values>,
+    /// The heat exchangers of `[[output.exchangers]]` at the end (D194).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exchangers: Vec<crate::exchanger::Exchanger>,
     /// The holes of `[[output.nozzle]]` (step 36, CV4): the values of
     /// `nozzle.json`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -3933,6 +3942,7 @@ pub fn run_steered(
         let mut res = Residuals::default();
         let ts = Instant::now();
         let mut cols = crate::logcols::Columns::build(&case, &mesh, &geo, &loc, false)?;
+        let exchangers = crate::exchanger::Exchangers::new(&mut fl, &case, &mesh)?;
         let mut table = cols.table("Iter", case.log.style, case.log.header_every);
         if steer.record.on() {
             steer.record.row(&cols.record_header("iteration", "Iter"));
@@ -4271,6 +4281,15 @@ pub fn run_steered(
                     &mut |m| lg.warn(m),
                     steer,
                 );
+                let exchanger_row = match exchangers.as_ref().filter(|_| cols.needs_exchangers()) {
+                    Some(x) => {
+                        let (d, on) = (dimension(&case), on.as_ref());
+                        x.values(&crate::scalar::summaries_on(
+                            &mut fl, &case, &mesh, &geo, d, 0.0, on,
+                        )?)
+                    }
+                    None => Vec::new(),
+                };
                 let sol = if cols.needs_state() {
                     Some(out_sol!())
                 } else {
@@ -4286,6 +4305,7 @@ pub fn run_steered(
                         time: None,
                         sol: sol.as_ref(),
                         rotors: rotors.as_ref(),
+                        exchangers: &exchanger_row,
                         monitors: monitors
                             .as_ref()
                             .filter(|_| !mon_last.is_empty())
@@ -5025,6 +5045,14 @@ pub fn run_steered(
         )?;
         // the air that leaves a dryer (moist porous matrices)
         crate::moisture::outlet_air(&case, &mut scalars);
+        let exchanger_final = (exchangers.as_ref()).map_or_else(Vec::new, |x| x.values(&scalars));
+        if !exchanger_final.is_empty() {
+            lg.frame(&crate::exchanger::frame(&exchanger_final));
+            for d in crate::exchanger::unbalanced(&exchanger_final) {
+                lg.warn(&format!("{}: {}", d.code, d.message));
+                rep.warnings.push(d);
+            }
+        }
         // the volume sources (BFB-4a)
         let source_reports = crate::sources::reports(&mut fl)?;
         for l in crate::sources::report_lines(&source_reports) {
@@ -5172,6 +5200,7 @@ pub fn run_steered(
             mass_imbalance,
             coefficients,
             rotors: rotor_values,
+            exchangers: exchanger_final,
             nozzles: nozzle_values,
             transient: None,
             datums: None,

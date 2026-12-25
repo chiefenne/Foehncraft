@@ -42,6 +42,7 @@ mod stage5;
 mod statistics;
 mod steam;
 mod thermal;
+mod thin_walls;
 mod turbulence_derived;
 mod twofluid;
 mod uncertainty;
