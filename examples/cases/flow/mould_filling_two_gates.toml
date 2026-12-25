@@ -1,0 +1,104 @@
+# Two gates fill a closed slit against each other: the weld line (step 41,
+# stage P2, D551).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_filling_two_gates.toml
+#
+# A slit 40 mm long and 2 mm high, closed all round, with a gate at each
+# end. Both gates hold 5 bar above the air (ramped up over the first
+# 0.02 s), so the melt comes in as fast as the pressure drives it: the two
+# fronts slow down as they go, x³ = x₀³ + 3 B t with the exact flow of a
+# power-law melt in a slit, meet in the middle after 0.16 s and stop. The
+# cavity has no outlet: the walls are open to the air (`open`), and the air
+# leaves from every cell (`everywhere`), so the melt fills the cavity to the
+# last cell.
+#
+# `derived = ["filling"]` writes where the fronts met: `weld_angle` is 180°
+# in the cells that one front filled and the meeting angle of the two
+# fronts where they met, a few degrees in the middle of the gap (head-on)
+# and towards 180° at the walls, where the bent fronts touch side by side.
+# `air_trap` marks the last places to fill, here the cells at the walls in
+# the meeting plane.
+#
+# Once the cavity is full the pressure levels out to that of the gates
+# only over some tenths of a second of time steps (a limit of the pressure
+# step in a thick fluid, docs/pitfalls.md); the melt is at rest by then.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.040, 0.002, 0.001]
+cells = [160, 16, 1]
+
+[fluid]                        # the air that the slit holds
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 1000.0
+[vof.phase.rheology]
+model = "power_law"
+consistency = 2000.0           # Pa sⁿ
+index = 0.5
+max = 1.0e4                    # Pa s, where nothing shears
+source = "round numbers, not a grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+
+[[vof.region]]                 # melt in the first 4 mm at each gate
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.004, 1.0, 1.0]
+[[vof.region]]
+shape = "box"
+lower = [0.036, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+
+[vof.venting]
+open = true                    # the air leaves through the walls ...
+everywhere = true              # ... from every cell
+
+[vof.inflow]
+xmin = 1.0
+xmax = 1.0
+
+[boundary.xmin]
+type = "static-pressure-inlet"
+pressure = "101325 + 5.0e5*min(t/0.02, 1)"
+[boundary.xmax]
+type = "static-pressure-inlet"
+pressure = "101325 + 5.0e5*min(t/0.02, 1)"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-4
+steps = 1000                   # 0.2 s: the fronts meet after 0.16 s
+
+[output]
+fields_every = 250
+derived = ["filling"]
+
+[verification]
+require_convergence = false

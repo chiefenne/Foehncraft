@@ -248,3 +248,120 @@ fn a_phase_law_refuses_what_it_does_not_have() {
     );
     assert_eq!(code(&both), "RHE002");
 }
+
+/// A column of the table `file` of a run.
+fn column(dir: &Path, file: &str, column: &str) -> Vec<f64> {
+    let t = std::fs::read_to_string(dir.join(file)).unwrap();
+    let mut lines = t.lines().filter(|l| !l.starts_with('#'));
+    let k = lines
+        .next()
+        .unwrap()
+        .split(',')
+        .position(|c| c == column)
+        .unwrap();
+    lines
+        .map(|row| row.split(',').nth(k).unwrap().parse().unwrap())
+        .collect()
+}
+
+/// Two gates at a given pressure fill a closed slit (stage P2, part two):
+/// the walls are open to the air, so the cavity needs no outlet. Each
+/// front follows the exact law of a power-law melt that a pressure drives,
+/// dx/dt = n/(2n + 1) (h/2)^(1 + 1/n) (Δp/(K x))^(1/n), up to the part of
+/// the front itself, which costs less pressure than the same length of
+/// developed flow (the front is ahead of the law, by a millimetre here);
+/// the melt fills the cavity to the last cell and then stands still.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_given_pressure_fills_a_closed_cavity_and_stops() {
+    let t = text("mould_filling_two_gates.toml");
+    let t = with(&t, "cells = [160, 16, 1]", "cells = [80, 8, 1]");
+    let t = with(&t, "time_step = 2.0e-4", "time_step = 4.0e-4");
+    let t = with(&t, "steps = 1000 ", "steps = 550 ");
+    let t = with(&t, "fields_every = 250", "fields_every = 550");
+    let dir = out("closed");
+    let rep = run(&parse(&t), "closed", &dir, |_| {}).unwrap();
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    let (length, h, depth, dt) = (0.040, 0.002, 0.001, 4.0e-4);
+    let volume = column(&dir, "vof.csv", "volume");
+    let _ = std::fs::remove_dir_all(&dir);
+    // the law with the ramp of the gate pressure, in steps of a microsecond
+    let (k, n, dp) = (2000.0_f64, 0.5_f64, 5.0e5_f64);
+    let at = 250;
+    let (mut x, mut time) = (0.004_f64, 0.0_f64);
+    while time < at as f64 * dt {
+        let p = dp * (time / 0.02).min(1.0);
+        x += 1e-6 * n / (2.0 * n + 1.0)
+            * (h / 2.0).powf(1.0 + 1.0 / n)
+            * (p / (k * x)).powf(1.0 / n);
+        time += 1e-6;
+    }
+    let front = volume[at - 1] / (2.0 * h * depth);
+    assert!(
+        front >= x && front - x < 1.5e-3,
+        "front at {front:.5} m after {at} steps, the law gives {x:.5} m"
+    );
+    let full = *volume.last().unwrap() / (length * h * depth);
+    assert!(
+        (full - 1.0).abs() < 1e-6,
+        "the melt fills {full:.8} of the cavity"
+    );
+    for b in &rep.solves[0].boundaries {
+        assert!(
+            b.mass_flow.abs() < 1e-8,
+            "{} still lets {:.3e} kg/s through",
+            b.name,
+            b.mass_flow
+        );
+    }
+}
+
+/// The fields of `derived = ["filling"]` on fill times with a known answer
+/// (stage P2, part two): two fronts that run along x and close in on the
+/// line y = ½ at 30° each meet at 180° − 2 · 30° = 120°; two fronts that
+/// meet head-on meet at 0°, and their meeting plane is the last place to
+/// fill.
+#[test]
+fn fronts_that_meet_leave_their_angle() {
+    use foehncraft_mesh::Geometry;
+    use foehncraft_mesh::case::{MeshSection, build_mesh};
+    let sec: MeshSection = toml::from_str(
+        r#"
+[generate]
+type = "hex"
+dimension = 2
+upper = [2.1, 1.1, 0.1]
+cells = [21, 11, 1]
+"#,
+    )
+    .unwrap();
+    let (mesh, _, _) = build_mesh(&sec).unwrap();
+    let geo = Geometry::compute(&mesh);
+    let x = &geo.cell_centroid;
+    let on = |v: f64, at: f64| (v - at).abs() < 1e-9;
+    // side by side: the times fall away from the line y = 0.55
+    let theta = 30.0_f64.to_radians();
+    let t: Vec<f64> = (x.iter())
+        .map(|c| 1.0 + c[0] * theta.cos() - (c[1] - 0.55).abs() * theta.sin())
+        .collect();
+    let (weld, trap) = foehncraft_flow::derived::filling(&mesh, &geo, &t);
+    for (c, p) in x.iter().enumerate() {
+        let want = if on(p[1], 0.55) { 120.0 } else { 180.0 };
+        assert!((weld[c] - want).abs() < 1e-6, "cell at {p:?}: {}", weld[c]);
+        // (only the far end of the line fills after all of its neighbours)
+        let last = on(p[1], 0.55) && on(p[0], 2.05);
+        assert_eq!(trap[c] == 1.0, last, "cell at {p:?}");
+    }
+    // head-on: the times rise towards the plane x = 1.05
+    let t: Vec<f64> = x.iter().map(|c| 2.0 - (c[0] - 1.05).abs()).collect();
+    let (weld, trap) = foehncraft_flow::derived::filling(&mesh, &geo, &t);
+    for (c, p) in x.iter().enumerate() {
+        let met = on(p[0], 1.05);
+        let want = if met { 0.0 } else { 180.0 };
+        assert!((weld[c] - want).abs() < 1e-6, "cell at {p:?}: {}", weld[c]);
+        assert_eq!(trap[c] == 1.0, met, "cell at {p:?}");
+    }
+    // nothing meets where the melt has not come
+    let (weld, trap) = foehncraft_flow::derived::filling(&mesh, &geo, &vec![-1.0; t.len()]);
+    assert!(weld.iter().all(|w| *w == 180.0) && trap.iter().all(|a| *a == 0.0));
+}

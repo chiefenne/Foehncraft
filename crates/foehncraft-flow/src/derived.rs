@@ -30,6 +30,7 @@
 //! | `fog-optics` | `fog_number_density`, `fog_liquid_content`, `fog_d32`, `fog_extinction`, `fog_visibility`, `fog_absorption`, `fog_scattering`, `fog_asymmetry` | the optics of the droplets of `[fog]` (fog track C9, D497) from the quadrature of their moments, the number scaled so that the droplets hold the conserved liquid ρ Y_l: the number, the liquid, the Sauter diameter 2 Σ w r³/Σ w r², the extinction β = Σ π r² Q_ext w of green light (0.50 to 0.60 µm), Koschmieder's visibility 3.912/β (at most `[fog.optics] clear_visibility`), and the Planck-mean absorption and scattering coefficients and asymmetry factor at the cell temperature that the radiation sees (`[fog.optics]`: the Mie table of liquid water or the geometric limit) | 1/m³, kg/m³, m, 1/m, m, 1/m, 1/m, - |
 //! | `curvature-correction` | `rotation_function` | f_r1 of the curvature correction of SST (D170; 1 in pure shear, above 1 where curvature or rotation destabilise, below where they stabilise); needs `turbulence.curvature_correction` | - |
 //! | `cell-diagnostics` | `mass_imbalance`, `skewness`, `non_orthogonality`, `volume_ratio` | where a run has trouble: the net mass flux out of each cell over the largest flux through one of its faces (0 where the flux field is continuous), and the worst face skewness (D50), non-orthogonality (degrees) and volume ratio to a neighbour of the cell | -, -, °, - |
+//! | `filling` | `weld_angle`, `air_trap` | a filling of `[vof]` (step 41, P2) from its `fill_time` t. Two fronts met in a cell that filled after two neighbours N₁, N₂ on opposite sides of it; the fronts came along n = ∇t/\|∇t\|, and the meeting angle is 180° − ∠(n(N₁), n(N₂)): 0° where two fronts met head-on, towards 180° where they ran side by side (a weld line below about 135°, a meld line above; 180° in every other cell). `air_trap` is 1 where the cell filled after all of its neighbours, the last place of a region to fill, where air is caught without a vent | °, - |
 //!
 //! Boundary face fields, on the boundary blocks of the file (zero on boundaries
 //! that are not walls), from the same wall values as `wall_<boundary>.csv`:
@@ -194,11 +195,14 @@ pub enum Derived {
     /// Where a run has trouble: the continuity imbalance of each cell and
     /// its worst face skewness, non-orthogonality and volume ratio (-).
     CellDiagnostics,
+    /// Where the fronts of a filling met and where it ended: the meeting
+    /// angle and the last places to fill (°, -; step 41, P2).
+    Filling,
 }
 
 impl Derived {
     /// Every derived field, in the order they are written.
-    pub const ALL: [Derived; 29] = [
+    pub const ALL: [Derived; 30] = [
         Derived::Vorticity,
         Derived::QCriterion,
         Derived::Lambda2,
@@ -228,6 +232,7 @@ impl Derived {
         Derived::Humidity,
         Derived::FogOptics,
         Derived::CellDiagnostics,
+        Derived::Filling,
     ];
 
     /// The name in the case file.
@@ -262,6 +267,7 @@ impl Derived {
             Derived::Humidity => "humidity",
             Derived::FogOptics => "fog-optics",
             Derived::CellDiagnostics => "cell-diagnostics",
+            Derived::Filling => "filling",
         }
     }
 
@@ -361,6 +367,7 @@ impl Derived {
             ],
             Derived::CurvatureCorrection => &[("rotation_function", "-")],
             Derived::SolidFraction => &[("solid_fraction", "-")],
+            Derived::Filling => &[("weld_angle", "°"), ("air_trap", "-")],
             Derived::CellDiagnostics => &[
                 ("mass_imbalance", "-"),
                 ("skewness", "-"),
@@ -721,6 +728,14 @@ pub fn validate_list(case: &FlowCase, list: &[Derived]) -> Result<()> {
              in [species] names"
         );
     }
+    if list.contains(&Derived::Filling) {
+        crate::need!(
+            case.vof.venting.is_some() || crate::rheology::phase(case).is_some(),
+            CASE_INCONSISTENT,
+            "derived field `filling` needs a filling: [vof] with [vof.venting] or with a \
+             `rheology` in one phase"
+        );
+    }
     if list.contains(&Derived::FogOptics) {
         crate::need!(
             case.fog.is_some(),
@@ -996,6 +1011,122 @@ pub fn symmetric_eigenvalues(a: [[f64; 3]; 3]) -> [f64; 3] {
     let mut e = [m[0][0], m[1][1], m[2][2]];
     e.sort_by(f64::total_cmp);
     e
+}
+
+/// The fields of [`Derived::Filling`] per cell from the fill time `t` (s;
+/// below zero where the melt has not come): the meeting angle of the
+/// fronts (°) and the mark of the last places to fill.
+///
+/// The front came to a cell along n = ∇t/|∇t| (least squares over the
+/// filled neighbours). Two fronts met in a cell that filled after two
+/// neighbours on opposite sides of it, a ridge of the fill time; inside
+/// one front the time rises from one side of a cell to the other (also in
+/// the bent front at a wall, where the normals of neighbours differ much).
+/// The meeting angle is the angle between the two fronts,
+/// 180° − ∠(n₁, n₂) of the two neighbours: 0° for a head-on meeting,
+/// towards 180° where the fronts ran side by side.
+pub fn filling(mesh: &Mesh, geo: &Geometry, t: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let nc = mesh.n_cells;
+    let inner = mesh.periodic_start();
+    // the filled neighbours of a cell: the cell and the way to it
+    let around = |c: usize| {
+        mesh.cell_face_iter(c)
+            .filter(move |(f, _)| *f < inner)
+            .map(move |(f, is_neighbour)| {
+                (if is_neighbour {
+                    mesh.owner[f]
+                } else {
+                    mesh.neighbour[f]
+                }) as usize
+            })
+    };
+    let normal: Vec<Option<[f64; 3]>> = (0..nc)
+        .map(|c| {
+            if t[c] < 0.0 {
+                return None;
+            }
+            let (mut a, mut b) = ([[0.0f64; 3]; 3], [0.0f64; 3]);
+            for o in around(c).filter(|&o| t[o] >= 0.0) {
+                let d = sub(geo.cell_centroid[o], geo.cell_centroid[c]);
+                let w = 1.0 / dot(d, d);
+                for i in 0..3 {
+                    b[i] += w * d[i] * (t[o] - t[c]);
+                    for j in 0..3 {
+                        a[i][j] += w * d[i] * d[j];
+                    }
+                }
+            }
+            // (a direction without neighbours, as the third of a 2D mesh,
+            // has no gradient)
+            let eps = 1.0e-9 * (a[0][0] + a[1][1] + a[2][2]);
+            if eps <= 0.0 {
+                return None;
+            }
+            for (i, row) in a.iter_mut().enumerate() {
+                row[i] += eps;
+            }
+            let g = solve3(a, b)?;
+            let n = norm(g);
+            (n > 0.0).then(|| [g[0] / n, g[1] / n, g[2] / n])
+        })
+        .collect();
+    let mut weld = vec![180.0f64; nc];
+    let mut trap = vec![0.0f64; nc];
+    let mut earlier: Vec<([f64; 3], [f64; 3])> = Vec::new();
+    for c in 0..nc {
+        if t[c] < 0.0 {
+            continue;
+        }
+        earlier.clear();
+        let (mut last, mut later) = (true, false);
+        for o in around(c) {
+            last &= t[o] >= 0.0 && t[o] <= t[c];
+            later |= t[o] >= 0.0 && t[o] < t[c];
+            if t[o] >= 0.0
+                && t[o] < t[c]
+                && let Some(n) = normal[o]
+            {
+                let d = sub(geo.cell_centroid[o], geo.cell_centroid[c]);
+                let l = norm(d);
+                earlier.push(([d[0] / l, d[1] / l, d[2] / l], n));
+            }
+        }
+        if last && later {
+            trap[c] = 1.0;
+        }
+        for (i, (di, ni)) in earlier.iter().enumerate() {
+            for (dj, nj) in &earlier[i + 1..] {
+                if dot(*di, *dj) < -0.5 {
+                    let meet = 180.0 - dot(*ni, *nj).clamp(-1.0, 1.0).acos().to_degrees();
+                    weld[c] = weld[c].min(meet);
+                }
+            }
+        }
+    }
+    (weld, trap)
+}
+
+/// The solution of the 3 × 3 system a x = b by Cramer's rule (none for a
+/// singular matrix).
+fn solve3(a: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
+    let det = |m: [[f64; 3]; 3]| {
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+    };
+    let d = det(a);
+    if d == 0.0 || !d.is_finite() {
+        return None;
+    }
+    let mut x = [0.0; 3];
+    for (k, x) in x.iter_mut().enumerate() {
+        let mut m = a;
+        for i in 0..3 {
+            m[i][k] = b[i];
+        }
+        *x = det(m) / d;
+    }
+    Some(x)
 }
 
 /// The fields of [`Derived::FogOptics`] per cell (C9): number density,
@@ -1350,6 +1481,17 @@ pub fn compute(
                 out.cells.push(("skewness", cq.skewness));
                 out.cells.push(("non_orthogonality", cq.non_orthogonality));
                 out.cells.push(("volume_ratio", cq.volume_ratio));
+            }
+            Derived::Filling => {
+                let t = fl.phys.fill_time.as_deref().ok_or_else(|| {
+                    crate::diag::err(crate::diag::Diagnostic::new(
+                        crate::diag::CASE_INCONSISTENT,
+                        "derived field `filling` needs the fill time of a filling ([vof])",
+                    ))
+                })?;
+                let (weld, trap) = filling(mesh, geo, t);
+                out.cells.push(("weld_angle", weld));
+                out.cells.push(("air_trap", trap));
             }
             Derived::FogOptics => {
                 let [a, b, c, d, e, f, g, h] = fog_optics(case, fl, nc)?;

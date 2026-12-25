@@ -366,6 +366,26 @@ pub struct VentingSection {
     /// The time steps in which the gas of a cell leaves (default 4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<f64>,
+    /// The walls are open to the gas wherever it stands: a cell at a
+    /// venting wall loses its gas also where it holds no melt yet, at the
+    /// rate (1 − α)/(`steps` Δt) (p − `pressure`)/`pressure_scale` with the
+    /// pressure of this very step (the term is in the pressure rows), so
+    /// the gas ahead of the front leaves through the walls at a pressure
+    /// just above that of the vents. For a cavity that has no outlet: the
+    /// melt of a gate with a given pressure then fills it to the last
+    /// cell and stops. Default false: only the gas that the melt presses
+    /// on leaves, and the gas ahead of the front needs an outlet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open: bool,
+    /// The gas leaves from every cell, not only from the cells at the
+    /// venting walls: the gas is a void that the melt takes the place of,
+    /// the usual model of a filling of a thin cavity, where no cell is far
+    /// from a wall. Without it gas that two fronts enclose between them
+    /// away from the walls stays where it is (the phases do not
+    /// compress); where air would be caught shows the field `air_trap`
+    /// of `[output] derived = ["filling"]`. Default false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub everywhere: bool,
 }
 
 /// The venting walls of a run ([`VentingSection`]).
@@ -383,6 +403,13 @@ struct Vent {
     steps: f64,
     /// The volume that leaves per cell volume and time (1/s), per cell.
     rate: Vec<f64>,
+    /// [`VentingSection::open`].
+    open: bool,
+    /// The time step of the rates (s; 0 before the first step).
+    dt: f64,
+    /// With `open`: the cells whose rate follows the pressure, and the
+    /// rate per pressure (1/(s Pa)).
+    slope: Vec<(u32, f64)>,
 }
 
 impl VofSection {
@@ -747,6 +774,18 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     Ok(())
 }
 
+/// The account of a filling: which phase fills, and when it reached each
+/// cell.
+struct Fill {
+    /// The phase that fills (0 or 1).
+    phase: usize,
+    /// The time at which its fraction in a cell first reached one half
+    /// (s; −1: not yet).
+    at: Vec<f64>,
+    /// The fraction α at the end of the step before.
+    before: Vec<f64>,
+}
+
 /// The volume-of-fluid state of a flow.
 pub struct Vof {
     /// The settings.
@@ -784,7 +823,7 @@ pub struct Vof {
     /// A filling (venting walls or a phase with a viscosity law): the
     /// phase that fills and the time at which its fraction in a cell first
     /// reached one half (s; −1: not yet), the field `fill_time`.
-    fill: Option<(usize, Vec<f64>)>,
+    fill: Option<Fill>,
     /// The balanced body force B_P per unit volume (device).
     pub body: Buf3,
     /// Scratch of the volume-based pressure rows: c_f/ρ_f.
@@ -2123,8 +2162,10 @@ impl Vof {
                     *s -= r * v;
                 }
             }
-            // (gas that leaves through a venting wall: volume taken away)
-            if let Some(x) = &self.vent {
+            // (gas that leaves through a venting wall: volume taken away;
+            // open walls have their term in the pressure rows,
+            // `Flow::vent_rows`)
+            if let Some(x) = self.vent.as_ref().filter(|x| !x.open) {
                 for ((s, r), v) in s.iter_mut().zip(&x.rate).zip(&self.volume) {
                     *s += r * v;
                 }
@@ -2152,6 +2193,9 @@ impl Vof {
             scale: section.pressure_scale.unwrap_or(1000.0),
             steps: section.steps.unwrap_or(4.0),
             rate: vec![0.0; self.volume.len()],
+            open: section.open,
+            dt: 0.0,
+            slope: Vec::new(),
         });
     }
 
@@ -2168,16 +2212,65 @@ impl Vof {
             return;
         };
         x.rate.fill(0.0);
+        x.slope.clear();
+        x.dt = dt;
         for &c in &x.cells {
             let c = c as usize;
             let a = self.alpha_host[c].clamp(0.0, 1.0);
             let gas = if x.gas == 1 { 1.0 - a } else { a };
-            // (some of the other phase has arrived, and gas is left)
-            if gas < 1e-9 || gas > 0.99 {
+            // (some of the other phase has arrived, and gas is left; open
+            // walls: any gas)
+            if gas < 1e-9 || (gas > 0.99 && !x.open) {
                 continue;
             }
-            let push = ((p[c] - x.pressure) / x.scale).clamp(0.0, 1.0);
-            x.rate[c] = gas * push / (x.steps * dt);
+            let over = (p[c] - x.pressure) / x.scale;
+            x.rate[c] = gas * over.clamp(0.0, 1.0) / (x.steps * dt);
+            // below the full rate the pressure rows hold the rate as a
+            // term of the pressure of this step (also below the pressure
+            // of the vents, where the rows would have no solution in a
+            // closed cavity: the rate that comes out may then be inward)
+            if x.open && over < 1.0 {
+                x.slope.push((c as u32, gas / (x.scale * x.steps * dt)));
+            }
+        }
+    }
+
+    /// True with venting walls that are open to the gas
+    /// ([`VentingSection::open`]).
+    pub(crate) fn vent_open(&self) -> bool {
+        self.vent.as_ref().is_some_and(|x| x.open && x.dt > 0.0)
+    }
+
+    /// Open venting walls, before a pressure solve: the rates from the
+    /// pressure `p` of now. Returns per venting cell the volume that
+    /// leaves at this pressure (m³/s) and its change with the pressure
+    /// (m³/(s Pa)), for the right-hand side and the diagonal of the
+    /// pressure rows.
+    pub(crate) fn vent_rows(&mut self, p: &[f64]) -> Vec<(usize, f64, f64)> {
+        let dt = self.vent.as_ref().map_or(0.0, |x| x.dt);
+        self.vent_rates(p, dt);
+        let Some(x) = &self.vent else {
+            return Vec::new();
+        };
+        let mut slope = x.slope.iter().peekable();
+        let mut out = Vec::with_capacity(x.cells.len());
+        for &c in &x.cells {
+            let s = slope.next_if(|s| s.0 == c).map_or(0.0, |s| s.1);
+            let (c, v) = (c as usize, self.volume[c as usize]);
+            if x.rate[c] != 0.0 || s != 0.0 {
+                out.push((c, x.rate[c] * v, s * v));
+            }
+        }
+        out
+    }
+
+    /// Open venting walls, after a pressure solve: the rates with the
+    /// pressure correction `pc`, as the corrected fluxes hold them.
+    pub(crate) fn vent_correct(&mut self, pc: &[f64]) {
+        if let Some(x) = &mut self.vent {
+            for &(c, s) in &x.slope {
+                x.rate[c as usize] += s * pc[c as usize];
+            }
         }
     }
 
@@ -2217,29 +2310,51 @@ impl Vof {
     /// cells it holds now count as filled at the time zero.
     pub(crate) fn start_fill(&mut self, phase: usize) {
         if self.fill.is_none() {
-            self.fill = Some((phase, vec![-1.0; self.alpha_host.len()]));
-            self.record_fill(0.0);
+            let at = self
+                .alpha_host
+                .iter()
+                .map(|&a| {
+                    let a = if phase == 0 { a } else { 1.0 - a };
+                    if a >= 0.5 { 0.0 } else { -1.0 }
+                })
+                .collect();
+            self.fill = Some(Fill {
+                phase,
+                at,
+                before: self.alpha_host.clone(),
+            });
         }
     }
 
     /// Notes the cells that the filling phase has reached by the time
-    /// `time` (the end of an accepted step).
-    pub fn record_fill(&mut self, time: f64) {
-        let Some((phase, at)) = self.fill.as_mut() else {
+    /// `time`, the end of an accepted step of the length `dt`. The time
+    /// of a cell lies within the step, where its fraction passed one half
+    /// on the straight line between the two ends of the step: the front
+    /// normals of the weld lines ([`crate::derived`]) need fill times
+    /// that are finer than the time step.
+    pub fn record_fill(&mut self, time: f64, dt: f64) {
+        let Some(f) = self.fill.as_mut() else {
             return;
         };
-        for (t, a) in at.iter_mut().zip(&self.alpha_host) {
-            let a = if *phase == 0 { *a } else { 1.0 - *a };
-            if *t < 0.0 && a >= 0.5 {
-                *t = time;
+        let of = |a: f64| if f.phase == 0 { a } else { 1.0 - a };
+        for ((t, b), a) in f.at.iter_mut().zip(&mut f.before).zip(&self.alpha_host) {
+            let (was, now) = (of(*b), of(*a));
+            if *t < 0.0 && now >= 0.5 {
+                let late = if now > was {
+                    ((now - 0.5) / (now - was)).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                *t = (time - late * dt).max(0.0);
             }
+            *b = *a;
         }
     }
 
     /// The fill time per cell of a filling (s; −1 where the filling phase
     /// has not come), for the field output.
     pub fn fill_time(&self) -> Option<&[f64]> {
-        self.fill.as_ref().map(|f| f.1.as_slice())
+        self.fill.as_ref().map(|f| f.at.as_slice())
     }
 
     /// A phase has a viscosity law (step 41, P2).
@@ -2511,8 +2626,8 @@ impl Vof {
         if let Some(j) = subgrid {
             faces.push(("subgrid_flux".into(), j));
         }
-        if let Some((_, t)) = &self.fill {
-            cells.push(named("fill_time", &t[..own]));
+        if let Some(f) = &self.fill {
+            cells.push(named("fill_time", &f.at[..own]));
         }
         if let Some([n, n1]) = &self.old {
             cells.push(named("rho_old_0", &n[..own]));
@@ -2593,10 +2708,12 @@ impl Vof {
         let a = get(&r.cells, "alpha", nc)?;
         let af = get(&r.faces, "alpha_mean", nf)?;
         // (a file of before the fill time: the cells count from now on)
-        if let Some((_, t)) = self.fill.as_mut()
-            && r.cells.iter().any(|(k, _)| k == "fill_time")
-        {
-            *t = get(&r.cells, "fill_time", nc)?;
+        if let Some(f) = self.fill.as_mut() {
+            if r.cells.iter().any(|(k, _)| k == "fill_time") {
+                f.at = get(&r.cells, "fill_time", nc)?;
+            }
+            // (the fraction at the end of the last step is the one read)
+            f.before.clone_from(&a);
         }
         self.old = if r.cells.iter().any(|(k, _)| k == "rho_old_0") {
             Some([
@@ -2843,6 +2960,9 @@ fn attach_with(
                         .map(|f| fl.disc.owner[f]),
                 );
             }
+        }
+        if s.everywhere {
+            cells = (0..fl.disc.n_cells as u32).collect();
         }
         cells.sort_unstable();
         cells.dedup();

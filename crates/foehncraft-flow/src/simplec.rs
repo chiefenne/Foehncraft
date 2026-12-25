@@ -4079,6 +4079,7 @@ impl Flow {
             }
             None => self.dev.pressure_rows(w.cf, m, w.pval, w.prhs)?,
         }
+        self.vent_rows()?;
         if let Some(r) = self.reference_cell {
             let pos = self.disc.sell.pos(r, 0);
             self.dev.scale_entry(w.pval, pos, 2.0)?;
@@ -4145,9 +4146,40 @@ impl Flow {
         if let Some(shift) = self.reference_value(w.pc)? {
             self.dev.subtract(w.pc, shift)?;
         }
+        if let Some(v) = self.vof.as_deref_mut().filter(|v| v.vent_open()) {
+            let pc = self.dev.download(w.pc)?;
+            v.vent_correct(&pc);
+        }
         self.dev.sync()?;
         self.timings.pressure_solve += t.elapsed().as_secs_f64();
         Ok(it)
+    }
+
+    /// Venting walls that are open to the gas (step 41, P2,
+    /// [`crate::vof::VentingSection::open`]): the gas leaves a cell at
+    /// the rate r (p − p_vent), so the row of the cell gets r V on its
+    /// diagonal and the volume that leaves at the pressure of now on its
+    /// right-hand side. With the term in the rows a cavity without an
+    /// outlet has a solution, and the pressure of its gas follows from
+    /// the melt that comes in.
+    fn vent_rows(&mut self) -> Result<()> {
+        let w = self.w;
+        let Some(v) = self.vof.as_deref_mut().filter(|v| v.vent_open()) else {
+            return Ok(());
+        };
+        let p = self.dev.download(self.f.p)?;
+        let terms = v.vent_rows(&p);
+        if terms.is_empty() {
+            return Ok(());
+        }
+        let mut val = self.dev.download(w.pval)?;
+        let mut rhs = self.dev.download(w.prhs)?;
+        for (c, leaves, slope) in terms {
+            rhs[c] -= leaves;
+            val[self.disc.sell.pos(c, 0)] += slope;
+        }
+        self.dev.upload(w.pval, &val)?;
+        self.dev.upload(w.prhs, &rhs)
     }
 
     /// The value of the cell field `b` in the reference cell of the

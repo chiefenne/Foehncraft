@@ -1,0 +1,114 @@
+# A short shot: a melt that freezes before the cavity is full (step 41,
+# stage P2, D551).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_filling_short_shot.toml
+#
+# A closed slit 40 mm long and only 1 mm high with walls at 50 °C. The gate
+# holds 40 bar above the air (ramped up over the first 0.02 s) behind a
+# melt of 230 °C with the Cross law after Williams, Landel and Ferry. The
+# melt runs fast at first, cools at the walls, the frozen layers grow
+# towards each other, and after 0.3 s the front stands at 18.6 mm, less
+# than half of the cavity: a short shot. With 15 bar it stands at 10.5 mm
+# (`--set` the pressure of `boundary.xmin`): the flow length of a melt
+# against the pressure, as the spiral test of a moulding shop measures it.
+#
+# "Frozen" is the cap `max` of the viscosity here (no flow below it but a
+# creep of some hundredths of a millimetre per second); a no-flow
+# temperature and the heat of crystallisation come with stage P4.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.040, 0.001, 0.001]
+cells = [80, 8, 1]
+
+[fluid]                        # the air that the slit holds
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+
+[vof.phase.rheology]
+model = "cross_wlf"
+d1 = 1.0e11                    # Pa s
+d2 = 373.15                    # K
+d3 = 0.0                       # K/Pa
+a1 = 25.0
+a2 = 51.6                      # K
+critical_stress = 3.0e4        # Pa
+index = 0.3
+max = 1.0e5                    # Pa s: the frozen layer
+source = "round numbers in the range of an amorphous thermoplastic, not a grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]                 # melt in the first 6 mm
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.006, 1.0, 1.0]
+
+[vof.venting]
+open = true
+everywhere = true
+
+[vof.inflow]
+xmin = 1.0
+
+[energy]
+initial = 503.15
+
+[boundary.xmin]
+type = "static-pressure-inlet"
+pressure = "101325 + 4.0e6*min(t/0.02, 1)"
+[boundary.xmin.energy]
+temperature = 503.15
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 323.15
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 323.15
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 323.15
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 500
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-4
+steps = 2500                    # 0.5 s: the front has stopped
+
+[output]
+fields_every = 500
+derived = ["filling"]
+
+[verification]
+require_convergence = false
