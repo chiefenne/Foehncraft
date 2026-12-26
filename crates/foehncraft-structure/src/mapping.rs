@@ -19,6 +19,13 @@
 //! - the weights 1/(d² + ε²) favour the nearest centres; they do not
 //!   change the exactness for linear fields.
 //!
+//! Flat cells (a moulding of 3 mm by 0.1 mm cells) are measured in their own
+//! size: where the cells are, in the middle, more than three times as long
+//! along one axis as along another, the distances of the search and of the
+//! weights are taken in units of the cell along each axis. Without that a
+//! point between two columns of flat cells would take its value from a
+//! whole stack of one column and lose the curvature of the field.
+//!
 //! A point farther from the nearest centre than the size of that cell
 //! (the diagonal of its bounding box) or the given distance is refused: the
 //! structural mesh does not lie in the solid region (units, position).
@@ -34,6 +41,8 @@ pub struct Source {
     pub values: Vec<f64>,
     /// Size of each cell: the diagonal of its bounding box.
     pub sizes: Vec<f64>,
+    /// The bounding box of each cell (empty: the same along every axis).
+    pub boxes: Vec<[f64; 3]>,
 }
 
 /// What a source read from a file holds, for the report.
@@ -119,6 +128,7 @@ impl Source {
             }
             src.centres.push(geo.cell_centroid[c]);
             src.values.push(values[c]);
+            src.boxes.push([0, 1, 2].map(|d| hi[d] - lo[d]));
             src.sizes
                 .push((0..3).map(|d| (hi[d] - lo[d]).powi(2)).sum::<f64>().sqrt());
         }
@@ -152,6 +162,11 @@ pub struct Fit {
 #[derive(Debug, Clone)]
 pub struct Mapper {
     src: Source,
+    /// The centres in the units of the search.
+    at: Vec<[f64; 3]>,
+    /// These units: how often 1 m along each axis (1 for cells that are not
+    /// flat).
+    unit: [f64; 3],
     k: usize,
     lo: [f64; 3],
     h: f64,
@@ -168,9 +183,13 @@ impl Mapper {
     pub fn new(src: Source, k: usize) -> Self {
         let n = src.centres.len();
         let k = k.max(4).min(n.max(1));
+        let unit = units(&src.boxes);
+        let at: Vec<[f64; 3]> = (src.centres.iter())
+            .map(|p| [0, 1, 2].map(|d| p[d] * unit[d]))
+            .collect();
         let mut lo = [f64::INFINITY; 3];
         let mut hi = [f64::NEG_INFINITY; 3];
-        for p in &src.centres {
+        for p in &at {
             for d in 0..3 {
                 lo[d] = lo[d].min(p[d]);
                 hi[d] = hi[d].max(p[d]);
@@ -196,8 +215,7 @@ impl Mapper {
         let dims = [0, 1, 2].map(|d| ((ext[d] / h).floor() as usize + 1).min(1 << 10));
         let nb = dims[0] * dims[1] * dims[2];
         let mut count = vec![0usize; nb + 1];
-        let bucket: Vec<usize> = src
-            .centres
+        let bucket: Vec<usize> = at
             .iter()
             .map(|&p| {
                 let b = Self::bucket_of(lo, h, dims, p);
@@ -218,6 +236,8 @@ impl Mapper {
         }
         Self {
             src,
+            at,
+            unit,
             k,
             lo,
             h,
@@ -243,9 +263,22 @@ impl Mapper {
         &self.src
     }
 
-    /// The `k` nearest centres of `x`: (squared distance, centre), nearest
-    /// first.
+    /// The `k` nearest centres of `x`: (squared distance in m², centre),
+    /// nearest first (of flat cells: nearest in units of the cells).
     pub fn nearest(&self, x: [f64; 3]) -> Vec<(f64, usize)> {
+        let mut near = self.near(x);
+        if self.unit != [1.0; 3] {
+            for (d2, c) in &mut near {
+                let p = self.src.centres[*c];
+                *d2 = (0..3).map(|d| (p[d] - x[d]).powi(2)).sum();
+            }
+        }
+        near
+    }
+
+    /// [`Self::nearest`] with the distances in the units of the search.
+    fn near(&self, x: [f64; 3]) -> Vec<(f64, usize)> {
+        let x = [0, 1, 2].map(|d| x[d] * self.unit[d]);
         let n = self.src.centres.len();
         let mut best: Vec<(f64, usize)> = Vec::with_capacity(self.k + 1);
         if n == 0 {
@@ -277,7 +310,7 @@ impl Mapper {
                         }
                         let id = i + self.dims[0] * (j + self.dims[1] * k);
                         for &c in &self.order[self.start[id]..self.start[id + 1]] {
-                            let p = self.src.centres[c];
+                            let p = self.at[c];
                             let d2: f64 = (0..3).map(|d| (p[d] - x[d]).powi(2)).sum();
                             if best.len() < self.k || d2 < best[best.len() - 1].0 {
                                 let at = best.partition_point(|e| (e.0, e.1) < (d2, c));
@@ -299,8 +332,10 @@ impl Mapper {
 
     /// The linear least-squares fit at `x`.
     pub fn fit(&self, x: [f64; 3]) -> Fit {
-        let near = self.nearest(x);
-        let Some(&(d0, c0)) = near.first() else {
+        let near = self.near(x);
+        let far = x;
+        let x = [0, 1, 2].map(|d| x[d] * self.unit[d]);
+        let Some(&(_, c0)) = near.first() else {
             return Fit {
                 value: f64::NAN,
                 gradient: [0.0; 3],
@@ -315,7 +350,7 @@ impl Mapper {
         let mut tm = 0.0;
         for &(d2, c) in &near {
             let w = 1.0 / (d2 + eps2);
-            let p = self.src.centres[c];
+            let p = self.at[c];
             wsum += w;
             for d in 0..3 {
                 xm[d] += w * (p[d] - x[d]);
@@ -330,7 +365,7 @@ impl Mapper {
         let mut rhs = [0.0; 3];
         for &(d2, c) in &near {
             let w = 1.0 / (d2 + eps2);
-            let p = self.src.centres[c];
+            let p = self.at[c];
             let y = [0, 1, 2].map(|d| p[d] - x[d] - xm[d]);
             let dt = self.src.values[c] - tm;
             for a in 0..3 {
@@ -342,13 +377,34 @@ impl Mapper {
         }
         let g = pseudo_solve(cov, rhs);
         let value = tm - (0..3).map(|d| g[d] * xm[d]).sum::<f64>();
+        let p = self.src.centres[c0];
+        let d0: f64 = (0..3).map(|d| (p[d] - far[d]).powi(2)).sum();
         Fit {
             value,
-            gradient: g,
+            gradient: [0, 1, 2].map(|d| g[d] * self.unit[d]),
             distance: d0.sqrt(),
             size: self.src.sizes.get(c0).copied().unwrap_or(0.0),
         }
     }
+}
+
+/// 1 over the middle size of the cells along each axis, over the largest of
+/// the three; [1, 1, 1] where these differ by less than a factor of three.
+fn units(boxes: &[[f64; 3]]) -> [f64; 3] {
+    if boxes.is_empty() {
+        return [1.0; 3];
+    }
+    let size = [0, 1, 2].map(|d| {
+        let mut v: Vec<f64> = boxes.iter().map(|b| b[d]).collect();
+        let m = v.len() / 2;
+        *v.select_nth_unstable_by(m, f64::total_cmp).1
+    });
+    let most = size.iter().copied().fold(0.0, f64::max);
+    let least = size.iter().copied().fold(f64::INFINITY, f64::min);
+    if least <= 0.0 || most < 3.0 * least {
+        return [1.0; 3];
+    }
+    size.map(|s| most / s)
 }
 
 /// The minimum-norm solution of the symmetric positive semi-definite
@@ -417,6 +473,36 @@ fn jacobi3(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
 mod tests {
     use super::*;
 
+    /// A moulding: columns of flat cells and a temperature that falls to
+    /// both faces. A point between two columns takes the value of its own
+    /// layer, not the mean of a stack.
+    #[test]
+    fn flat_cells_keep_the_profile_across_them() {
+        let field = |x: [f64; 3]| 400.0 - 4e7 * (x[1] - 0.00125).powi(2) + 200.0 * x[0];
+        let (dx, dy) = (0.003, 0.000125);
+        let mut src = Source::default();
+        for i in 0..10 {
+            for j in 0..20 {
+                let c = [dx * (i as f64 + 0.5), dy * (j as f64 + 0.5), 0.0005];
+                src.values.push(field(c));
+                src.centres.push(c);
+                src.sizes.push(dx);
+                src.boxes.push([dx, dy, 0.001]);
+            }
+        }
+        let m = Mapper::new(src, 12);
+        for x in [0.0121, 0.0135, 0.0146] {
+            for y in [0.0004, 0.00125, 0.0019] {
+                let at = [x, y, 0.0005];
+                let f = m.fit(at);
+                assert!((f.value - field(at)).abs() < 1.0, "{x} {y} {}", f.value);
+                assert!((f.gradient[0] - 200.0).abs() < 50.0);
+                assert!((f.gradient[1] + 8e7 * (y - 0.00125)).abs() < 4e3);
+                assert!(f.distance < 0.6 * dx);
+            }
+        }
+    }
+
     #[test]
     fn jacobi_and_pseudo_inverse() {
         let a = [[4.0, 1.0, 0.5], [1.0, 3.0, 0.2], [0.5, 0.2, 2.0]];
@@ -450,6 +536,7 @@ mod tests {
             centres: centres.clone(),
             values: vec![0.0; n],
             sizes: vec![0.01; n],
+            boxes: Vec::new(),
         };
         let m = Mapper::new(src, 12);
         for _ in 0..50 {

@@ -229,6 +229,32 @@ the tables they are fitted to are not stored. Generators:
   E. W., McLinden, M. O., Friend, D. G.), https://webbook.nist.gov/chemistry/fluid/,
   1 K steps from the triple point region to T_c (URLs printed by
   `liquid_properties.py --urls`). The tests quote single table points.
+  The viscosity of these three comes from the same tables with 1 K steps
+  (read 2026-12-25; `tools/data/liquid_properties.py --viscosity`); the
+  first tables had steps in the pressure and too few rows at low
+  temperature.
+- Methanol (NIST id C67561) and ammonia (C7664417) (fog track C11, D551):
+  the same saturation tables, 1 K steps from the triple point to T_c; the
+  surface tension takes the exponent 1.2. Below the triple point all fits
+  are continued (supercooled liquid): an extrapolation, not data.
+- Condensed species `NC7H16(L)`, `NC12H26(L)`, `IC8H18(L)`, `CH3OH(L)`,
+  `NH3(L)`: made from the vapour's NASA record and these fits by
+  `tools/data/condensed_species.py` (constant specific heat slope, latent
+  heat within 2.1 %).
+- Nucleation rates of n-heptane: K. E. Ogunronbi, A. Sepehri, B. Chen and
+  B. E. Wyslouzil (2018), "Vapor phase nucleation of the short-chain
+  n-alkanes (n-pentane, n-hexane and n-heptane): Experiments and Monte
+  Carlo simulations", J. Chem. Phys. 148, 144312, doi:10.1063/1.5023567,
+  table I (accepted manuscript open at OSTI, 1506524). Single numbers are
+  quoted in the tests and in `tools/plot/fog_vapours.py`.
+- Cooling tower plumes (fog track C12): A. J. Policastro and M. Wastag,
+  "Studies on Mathematical Models for Characterizing Plume and Drift
+  Behavior From Cooling Towers", volume 1, EPRI CS-1683 (1981), open at
+  OSTI, 6663552: figures 3-7 (Gardanne, 9 December 1975, after Viollet) and
+  3-8 (Lünen, 30 November 1972, after the Eidgenössische
+  Kühlturm-Kommission): tower, exit state, sounding, visible outline.
+  Single points are read off the figures in `tools/plot/fog_towers.py`; the
+  curves other models gave there are not used.
 - Nitrogen and parahydrogen (step 36, CV2b, the cryogens of Hord's
   cavitation tests): the saturation tables of the same NIST WebBook fluid
   system, 0.5 K steps from the triple point to T_c (nitrogen, CAS 7727-37-9)
@@ -734,7 +760,7 @@ Published reference values, quoted by the test
   (2008): 2400 K at 298 K and 1 atm (**to verify** the table against the
   book; the test band is ± 25 K).
 
-## 3q. Cavitation (step 36, CV2, CV2b and CV4)
+## 3q. Cavitation (step 36, CV2, CV2b, CV4 and CV6)
 
 ### 3q.1 Void fractions in the Delft venturi (CV2)
 
@@ -795,6 +821,21 @@ Published reference values, quoted by the test
   measured shapes (STL, wire frame) are not in the repository: their page
   states no licence to pass them on.
 
+### 3q.5 Radial erosion rig of LEGI Grenoble (CV6, check V14)
+
+- Shape and operating point (pipe 16 mm, gap 2.5 mm, inlet edge 1 mm, 31 m/s
+  in the pipe, 10.1 bar at the outlet, cavitation number 0.9): A. Peters,
+  U. Lantermann, O. el Moctar (2020), J. Fluid Mech. 894, A19
+  (**verified**, read). The simulations of that paper are not used.
+- Eroded places of the experiment: J.-P. Franc, M. Riondet, A. Karimi, G. L.
+  Chahine (2011), *Impact load measurements in an erosive cavitating flow*,
+  J. Fluids Eng. 133, 121301, as quoted by M. H. Arabnejad, U. Svennberg,
+  R. E. Bensow (2021), Wear 464-465, 203529 (**verified**, read): on the
+  plate 19 to 32 mm, on the upper wall 17 to 27 mm and from the pipe exit to
+  11 mm. The deepest place at about 21 to 22 mm is quoted by the papers on
+  this rig (**to verify** against the original
+  paper, which could not be reached). Single numbers, no figures or files.
+
 ## 3r. Optics of fog droplets (fog track C9, D497)
 
 ### 3r.1 Refractive index of liquid water
@@ -830,6 +871,17 @@ Published reference values, quoted by the test
   `crates/foehncraft-radiation/src/exact.rs` (`slab_scattering`) with exact
   E-function integrals over piecewise-constant layers and Richardson
   extrapolation; an analytic reference, no data.
+
+## 3s. Free jets (step 33, stage AS9, check V10)
+
+- H. Ashkenas, F. S. Sherman (1966), *The structure and utilization of
+  supersonic free jets in low density wind tunnels*, in Rarefied Gas
+  Dynamics, Proc. 4th Int. Symp., vol. II, ed. J. H. de Leeuw, Academic
+  Press, 84-105 (no DOI; **to verify** in the original): the Mach disk of
+  a round sonic jet at x/D = 0.67 √(p₀/pₐ).
+- S. Crist, P. M. Sherman, D. R. Glass (1966), *Study of the highly
+  underexpanded sonic jet*, AIAA J. 4 (1), 68-71, doi:10.2514/3.3386 (the
+  DOI resolves to the AIAA article): x/D = √(p₀/pₐ/2.4).
 
 ## 4. Rules for adding an entry
 

@@ -150,7 +150,9 @@ fn json_result_and_byte_identical_files() {
         .collect();
     assert!(names.contains(&"fields.vtkhdf"), "{names:?}");
     assert!(
-        !names.contains(&"flow.log") && !names.contains(&"run.jsonl"),
+        !names.contains(&"flow.log")
+            && !names.contains(&"run.jsonl")
+            && !names.iter().any(|n| n.starts_with("timing")),
         "{names:?}"
     );
     // each with its size and BLAKE3 hash (format 2.0; SHA-256 before)
