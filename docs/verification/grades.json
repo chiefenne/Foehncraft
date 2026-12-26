@@ -3546,6 +3546,21 @@
    "range": {}
   },
   {
+   "id": "engine.measured-flows",
+   "title": "In-cylinder flow on an epoch mesh against measurements: a tumbling vortex and the jet around an open valve (engine stage EN4)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "square chamber: with the piston at 60 mm in the intake and at the bottom the vortex lies 15 and 23 mm too high in every cycle; 2, 4 and 8 cells across the jet give the same at 60 mm; the gate of the machine slides, the one of the run is there or not there, and the leak of the machine is not modelled",
+    "the averages rest on @@NCYCLES@@ cycles, the measured ones on many more",
+    "@@V5GAP@@",
+    "no wall heat transfer, no compression of the round cylinder (its valve is always open), no GPU run"
+   ],
+   "range": {}
+  },
+  {
    "id": "engine.crank-angle",
    "title": "Engine runs over the crank angle: keys and tables in degrees, the gas of the cylinder, engine.estimate and engine.report (engine stage EN3)",
    "grade": "partial",
