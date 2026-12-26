@@ -1,5 +1,5 @@
 # A hot melt fills a cold slit: the frozen layer of a mould filling (step 41,
-# stage P2, D551).
+# stage P2, D552).
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_filling_cold_slit.toml
 #
