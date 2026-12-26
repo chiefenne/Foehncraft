@@ -1,0 +1,113 @@
+# A slot in the thin wall of a very large vessel (step 33, stage AS9, check V17):
+# the plane jet whose width S. A. Chaplygin calculated exactly in 1902 (NACA
+# TM 1063). The pressure ratio 1.4286 gives Mach 0.73 in the jet, 0.679 as
+# wide as the slot. As in the solution the walls slip, the vessel is 60 half
+# heights high and there is no turbulence; a small set viscosity (Reynolds
+# number 3000 of the slot) smooths the edge of the jet, which rolls up into
+# vortices without any. Even so it never quite comes to rest: the flow holds
+# within 0.2 %, but the run can end with "net mass flow out of the domain" of
+# some 1e-6 and exit status 2. Half of the slot over a plane of symmetry,
+# 5 mm high.
+#
+#   target/release/foehn flow examples/cases/flow/sharp_edged_slot.toml
+#   python3 -m tools.plot.orifice --numbers output/sharp_edged_slot
+#
+# Another pressure ratio, at most 1.8929 (Mach 1 on the edge of the jet):
+#   --set boundary.inlet.total_pressure=191800
+#   --set initial.pressure="if(x < 0.0, 191800, 101325.0)"
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/slot.su2"
+thickness = 0.01
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and a set viscosity, 56 times that of air"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 1.396   # Prandtl number 0.72
+viscosity = 1e-3
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = [5.0, 0.0, 0.0]
+pressure = "if(x < 0.0, 144750.0, 101325.0)"
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "pressure-based"          # no shocks up to Mach 1
+limiter = "venkatakrishnan"
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 144750.0
+total_temperature = 300.0
+
+[boundary.vessel]
+type = "slip-wall"
+
+[boundary.plate]
+type = "slip-wall"
+
+[boundary.ambient]
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 300.0
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 300.0
+
+[boundary.axis]
+type = "symmetry"
+
+[boundary.zmin]
+type = "symmetry"
+
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "coupled"
+max_iterations = 800
+tolerance = 1e-8
+log_every = 50
+
+[solver.momentum]
+limiter = "venkatakrishnan"
+relaxation = 0.7
+
+[solver.pressure]
+relaxation = 0.3
+max_iter = 1200
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false
+
+# the default 0.9 holds the total energy of the slow gas round the jet back for
+# thousands of iterations: the balance then stays open by some percent
+[solver.energy]
+relaxation = 1.0
+
+# the flow through the opening over the iterations: judge the run by this
+[[monitor]]
+name = "flow"
+quantity = "mass_flow"
+boundaries = ["inlet"]

@@ -277,7 +277,8 @@ fn scalar_minus(s: &Scalar, op: f64) -> Scalar {
 /// source of the operating pressure (0: static-pressure outlet, …).
 fn pressure_of(bc: &BoundaryCondition) -> Option<(&Scalar, u8)> {
     match bc {
-        BoundaryCondition::StaticPressureOutlet { pressure, .. } => Some((pressure, 0)),
+        BoundaryCondition::StaticPressureOutlet { pressure, .. }
+        | BoundaryCondition::FarField { pressure, .. } => Some((pressure, 0)),
         BoundaryCondition::TotalPressureOutlet { total_pressure, .. } => Some((total_pressure, 1)),
         BoundaryCondition::StaticPressureInlet { pressure, .. } => Some((pressure, 2)),
         BoundaryCondition::TotalPressureInlet { total_pressure, .. } => Some((total_pressure, 3)),
@@ -293,6 +294,7 @@ fn pressure_of(bc: &BoundaryCondition) -> Option<(&Scalar, u8)> {
 fn pressure_of_mut(bc: &mut BoundaryCondition) -> Option<&mut Scalar> {
     match bc {
         BoundaryCondition::StaticPressureOutlet { pressure, .. }
+        | BoundaryCondition::FarField { pressure, .. }
         | BoundaryCondition::StaticPressureInlet { pressure, .. }
         | BoundaryCondition::VelocityInlet {
             pressure: Some(pressure),

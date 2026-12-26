@@ -1,0 +1,123 @@
+# Fluidisation of a bed of glass beads (dense particle flow,
+# `[spray.dense]`, sugar drying variant B): the pressure drop of the bed
+# against the gas velocity.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/spray_fluidisation.toml
+#
+# 41 cm³ of beads of 0.5 mm (2500 kg/m³) in a slice of 50 mm by 300 mm
+# (2D, 10 mm deep), air from below. At 0.1 m/s the bed rests: the pressure
+# drops as Ergun's equation says. Above the minimum fluidisation velocity
+# (0.17 m/s at the packing of this bed) the gas carries the bed and the
+# pressure drop is its weight per area, 2.0 kPa, at any velocity. Other
+# velocities (the inlet and the start field):
+#
+#   --set "boundary.ymin.velocity=[0.0, 0.5, 0.0]" --set "initial.velocity=[0.0, 0.5, 0.0]"
+#
+# tools/check/sugar_fluid_bed.py runs six of them.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.05, 0.3, 0.01]
+cells = [10, 60, 1]
+
+[materials.air]
+kind = "gas"
+description = "air, constant properties"
+molar_mass = 0.02896
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.026
+viscosity = 1.8e-5
+
+[fluid]
+material = "air"
+temperature = 294.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[initial]
+velocity = [0.0, 0.1, 0.0]
+
+[energy]
+initial = 294.0
+density = "variable"
+
+[boundary.ymin]
+type = "velocity-inlet"
+velocity = [0.0, 0.1, 0.0]
+
+[boundary.ymin.energy]
+temperature = 294.0
+
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.xmin]
+type = "wall"
+
+[boundary.xmin.energy]
+heat_flux = 0.0
+
+[boundary.xmax]
+type = "wall"
+
+[boundary.xmax.energy]
+heat_flux = 0.0
+
+[boundary.zmin]
+type = "symmetry"
+
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 0.001
+end_time = 0.8
+
+[spray]
+wall_mode = "rebound"
+restitution_normal = 0.5
+restitution_tangential = 0.9
+write_every = 200
+
+[spray.liquid]
+name = "glass"
+density = 2500.0
+specific_heat = 840.0
+temperature = 294.0
+
+# the air distributor (an inlet) holds the beads
+[spray.boundary.ymin]
+mode = "rebound"
+
+# close packing, stress and restitution keep their defaults (0.63, 10 Pa, 0.9)
+[spray.dense]
+drag = "gidaspow"
+
+[[spray.fill]]
+lower = [0.0, 0.0, 0.0]
+upper = [0.05, 0.15, 0.01]
+solid_fraction = 0.55
+parcels_per_cell = 12
+diameter = 5e-4
+
+[spray.coupling]
+mode = "two-way"
+passes = "converged"
+tolerance = 1e-3
+max_passes = 4
+
+[solver]
+tolerance = 1e-6
+max_iterations = 100
+
+[verification]
+require_convergence = false
