@@ -180,7 +180,20 @@ def lifts(frames):
     return lambda time: float(np.interp(time, t, lift))
 
 
-def encode(frames, out, fps):
+def ffmpeg():
+    return [os.environ.get("FFMPEG", "ffmpeg"), "-y", "-loglevel", "error"]
+
+
+def web(out):
+    """hero.webm and hero.webp of the website, from hero.mp4."""
+    source = ffmpeg() + ["-i", os.path.join(out, "hero.mp4")]
+    subprocess.run(source + ["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-crf", "32", "-b:v", "0",
+                             os.path.join(out, "hero.webm")], check=True)
+    subprocess.run(source + ["-vf", "fps=12,scale=900:-2:flags=lanczos", "-c:v", "libwebp", "-lossless", "0", "-q:v", "62",
+                             "-loop", "0", os.path.join(out, "hero.webp")], check=True)
+
+
+def encode(frames, out, fps, mp4_only=False):
     work = os.path.join(out, "video")
     with open(os.path.join(work, "jobs.json")) as f:
         jobs = json.load(f)["pictures"]
@@ -193,17 +206,17 @@ def encode(frames, out, fps):
             sys.exit(f"picture {n} of {len(jobs)} is missing: {j['out']}")
         caption(j["out"], os.path.join(titled, f"{n:05d}.png"), j, lift(j["time"]), font)
     pattern = os.path.join(titled, "%05d.png")
-    ff = ["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(fps), "-i", pattern]
-    subprocess.run(ff + ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "21", "-preset", "slow", "-movflags", "+faststart",
-                         os.path.join(out, "hero.mp4")], check=True)
-    subprocess.run(ff + ["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-crf", "32", "-b:v", "0", os.path.join(out, "hero.webm")], check=True)
-    subprocess.run(ff + ["-vf", "fps=12,scale=900:-2:flags=lanczos", "-c:v", "libwebp", "-lossless", "0", "-q:v", "62",
-                         "-loop", "0", os.path.join(out, "hero.webp")], check=True)
+    mp4 = os.path.join(out, "hero.mp4")
+    subprocess.run(ffmpeg() + ["-framerate", str(fps), "-i", pattern, "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                               "-crf", "21", "-preset", "slow", "-movflags", "+faststart", mp4], check=True)
+    if not mp4_only:
+        web(out)
     poster = min(range(len(jobs)), key=lambda n: (jobs[n]["part"] != "detonation", abs(jobs[n]["share"] - 0.62)))
     from PIL import Image
 
     Image.open(os.path.join(titled, f"{poster:05d}.png")).convert("RGB").save(os.path.join(out, "hero.jpg"), quality=88)
-    print(f"{len(jobs)} pictures, {len(jobs) / fps:.1f} s: hero.mp4, hero.webm, hero.webp, hero.jpg in {out}")
+    names = "hero.mp4, hero.jpg" if mp4_only else "hero.mp4, hero.webm, hero.webp, hero.jpg"
+    print(f"{len(jobs)} pictures, {len(jobs) / fps:.1f} s: {names} in {out}")
 
 
 def option(name, default=None):
@@ -233,7 +246,7 @@ def main():
     threads = option("--threads")
     device = option("--device")
     if what == "encode":
-        encode(frames, out, fps)
+        encode(frames, out, fps, "--mp4-only" in sys.argv)
         return
     exe = blender(option("--blender"))
     if what == "stills":

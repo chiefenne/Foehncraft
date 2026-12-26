@@ -3,10 +3,11 @@
     python3 tools/render/container_hero/gpu_remote.py HOST --gpu NAME [--test]
 
 Runs on the machine that has the frames (target/hero/frames, the coil shapes
-in target/hero/coil) and ffmpeg. HOST is reached by ssh and needs rsync,
+in target/hero/coil) and ffmpeg. The video is encoded on HOST, so that only
+the finished files come back. HOST is reached by ssh and needs rsync,
 python3 with venv, and an NVIDIA driver; no root rights. All dependencies go
-into ~/.venv there: the Python packages (numpy, matplotlib, pillow) when they
-are missing, and on the first call Blender 4.5 LTS from download.blender.org
+into ~/.venv there: the Python packages (numpy, matplotlib, pillow,
+imageio-ffmpeg for its ffmpeg) when they are missing, and on the first call Blender 4.5 LTS from download.blender.org
 (about 380 MB, checksum checked). The files of the render go to
 ~/hero-render; nothing else is changed. `--gpu` is a part of the card's name or
 its UUID; a card in use is refused. `--test` stops after five stills and the
@@ -116,6 +117,7 @@ def main():
         return there(f"""
             [ -x {python} ] || python3 -m venv $HOME/.venv
             {python} -c 'import numpy, PIL, matplotlib' 2>/dev/null || {python} -m pip install --quiet numpy matplotlib pillow
+            {python} -c 'import imageio_ffmpeg' 2>/dev/null || {python} -m pip install --quiet imageio-ffmpeg
             mkdir -p {home}/code/tools/render
             cd {home}
             if [ ! -x {blender} ]; then
@@ -171,9 +173,15 @@ def main():
         return f"{state[0]} pictures"
 
     def encoded():
-        copy(f"{a.host}:{AWAY}/out-{tag}/video/", os.path.join(out, "video") + "/", "--exclude", "vdb")
-        call([sys.executable, "-m", "tools.render.container_hero.movie", "encode", frames, coil, out,
-              "--fps", str(a.fps)], cwd=ROOT)
+        there(f"""
+            export FFMPEG=$({python} -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')
+            cd {home}/code
+            {python} -m tools.render.container_hero.movie encode {home}/frames {home}/coil {home}/out-{tag} --fps {a.fps} --mp4-only
+        """)
+        os.makedirs(out, exist_ok=True)
+        for name in ("hero.mp4", "hero.jpg"):
+            copy(f"{a.host}:{AWAY}/out-{tag}/{name}", os.path.join(out, name))
+        movie.web(out)
         size = os.path.getsize(os.path.join(out, "hero.mp4")) / 1e6
         return f"{os.path.relpath(os.path.join(out, 'hero.mp4'), ROOT)}, {size:.1f} MB"
 
@@ -183,7 +191,7 @@ def main():
     step("test stills", stills)
     if not a.test:
         step("render the video", video)
-        step("copy back and encode", encoded)
+        step("encode and copy back", encoded)
     print(f"\nALL {len(results)} STEPS PASSED")
 
 
