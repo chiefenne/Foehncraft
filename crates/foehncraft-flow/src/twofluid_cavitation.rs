@@ -54,7 +54,7 @@ pub enum VapourPressure {
     Liquid {
         /// The liquid: `"water"`, or a name of the liquid library
         /// (`"n-heptane"`, `"n-dodecane"`, `"iso-octane"`, `"nitrogen"`,
-        /// `"parahydrogen"`).
+        /// `"parahydrogen"`, `"methanol"`, `"ammonia"`).
         liquid: String,
     },
 }
@@ -125,6 +125,10 @@ pub struct Cav {
     flux: Buf,
     /// The bubbles per volume entering per boundary face (< 0: none).
     inflow: Buf,
+    /// The volume (m³) per cell that the nuclei brought and the continuity
+    /// has not seen yet, and the share of it that a step takes
+    /// (`[nuclei.hybrid]`, CV7).
+    pub(super) exchange: Option<(Buf, f64)>,
 }
 
 fn bad(code: &'static str, key: &str, msg: String) -> anyhow::Error {
@@ -348,6 +352,7 @@ pub(super) fn attach(
             0.0,
         ),
     };
+    let hybrid = case.nuclei.as_ref().is_some_and(|n| n.hybrid.is_some());
     let k = kc::CavitationConst {
         model,
         liquid,
@@ -356,7 +361,9 @@ pub(super) fn attach(
         d_max: c.maximum_diameter.unwrap_or(dispersed[phase].diameter),
         floor: c.condensation_floor.unwrap_or(0.0),
         dp_min: 10.0,
-        n0: c.nuclei_density,
+        // (in the hybrid the nuclei are parcels: the vapour phase starts
+        // and is fed without its own)
+        n0: if hybrid { 0.0 } else { c.nuclei_density },
         alpha_max: c
             .vapour_max
             .unwrap_or(if case.two_fluid.blending.is_some() {
@@ -388,6 +395,10 @@ pub(super) fn attach(
     let diam = cell(k.d0)?;
     let dalpha = cell(0.0)?;
     let diag_b = cell(0.0)?;
+    let exchange = match case.nuclei.as_ref().and_then(|n| n.hybrid.as_ref()) {
+        Some(h) => Some((cell(0.0)?, 1.0 / h.smoothing_steps)),
+        None => None,
+    };
     let flux = dev.alloc(nf)?;
     let inflow = dev.alloc(nb)?;
     dev.upload(inflow, &b)?;
@@ -401,6 +412,7 @@ pub(super) fn attach(
         diag: diag_b,
         flux,
         inflow,
+        exchange,
     }))
 }
 
@@ -593,6 +605,52 @@ pub(super) fn transport(
     Ok(steps)
 }
 
+/// The exchange of bubbles with the nuclei after a step (CV7), see
+/// [`super::nuclei_exchange`].
+pub(super) fn exchange(
+    fl: &mut Flow,
+    tf: &TwoFluid,
+    cav: &Cav,
+    given: &[crate::twofluid::CellBubbles],
+    back: impl Fn(usize, f64, f64) -> bool,
+) -> Result<(Vec<crate::twofluid::CellBubbles>, f64)> {
+    let Some((pending, _)) = cav.exchange else {
+        return Ok((Vec::new(), 0.0));
+    };
+    let vol = &fl.disc.cell_volume;
+    let dev = fl.dev.as_mut();
+    let vapour = tf.disp[cav.phase].ph.alpha;
+    let mut a = dev.download(vapour)?;
+    let mut l = dev.download(tf.liq.alpha)?;
+    let mut n = dev.download(cav.number)?;
+    let mut moved = dev.download(pending)?;
+    let mut out = Vec::new();
+    for c in 0..vol.len() {
+        if a[c] > 0.0 && n[c] > 0.0 && back(c, a[c], n[c]) {
+            out.push((c, a[c] * vol[c], n[c] * vol[c]));
+            moved[c] -= a[c] * vol[c];
+            l[c] += a[c];
+            a[c] = 0.0;
+            n[c] = 0.0;
+        }
+    }
+    let mut clipped = 0.0;
+    for &(c, volume, number) in given {
+        let room = (l[c] - (1.0 - cav.k.alpha_max)).max(0.0) * vol[c];
+        let v = volume.min(room);
+        clipped += volume - v;
+        a[c] += v / vol[c];
+        l[c] -= v / vol[c];
+        moved[c] += v;
+        n[c] += number / vol[c];
+    }
+    dev.upload(vapour, &a)?;
+    dev.upload(tf.liq.alpha, &l)?;
+    dev.upload(cav.number, &n)?;
+    dev.upload(pending, &moved)?;
+    Ok((out, clipped))
+}
+
 /// The vapour made and condensed in the step of size `dt` with the rate
 /// `gamma` (kg/(m³ s)) of the step, into `totals`.
 pub(super) fn sums(
@@ -671,11 +729,15 @@ impl Cav {
         &self,
         dev: &mut dyn crate::device::FlowDevice,
     ) -> Result<Vec<(String, Vec<f64>)>> {
-        Ok(vec![
+        let mut out = vec![
             ("cavitation_number".to_string(), dev.download(self.number)?),
             ("cavitation_dalpha".to_string(), dev.download(self.dalpha)?),
             ("cavitation_diameter".to_string(), dev.download(self.diam)?),
-        ])
+        ];
+        if let Some((x, _)) = self.exchange {
+            out.push(("cavitation_exchange".to_string(), dev.download(x)?));
+        }
+        Ok(out)
     }
 
     /// Takes the arrays of [`Self::restart_cells`] by name from `get`.
@@ -686,6 +748,13 @@ impl Cav {
     ) -> Result<()> {
         dev.upload(self.number, &get("cavitation_number")?)?;
         dev.upload(self.dalpha, &get("cavitation_dalpha")?)?;
-        dev.upload(self.diam, &get("cavitation_diameter")?)
+        dev.upload(self.diam, &get("cavitation_diameter")?)?;
+        // (a run may turn the hybrid on at a restart: nothing pending)
+        if let Some((x, _)) = self.exchange
+            && let Ok(v) = get("cavitation_exchange")
+        {
+            dev.upload(x, &v)?;
+        }
+        Ok(())
     }
 }

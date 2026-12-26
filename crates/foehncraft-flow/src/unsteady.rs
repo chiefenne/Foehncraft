@@ -62,7 +62,7 @@ impl Schedule<'_> {
 }
 
 /// The schedules of fields, monitors and restart files in simulated time.
-fn schedules(case: &FlowCase) -> [Schedule<'_>; 3] {
+pub(crate) fn schedules(case: &FlowCase) -> [Schedule<'_>; 3] {
     let (o, r) = (&case.output, &case.run);
     [
         Schedule {
@@ -996,6 +996,7 @@ fn restart_part(
     Ok(Restart {
         cht: crate::cht::restart_part(fl, cycle, frozen)?,
         spray: None,
+        nuclei: None,
         case: name.into(),
         cell_id: mesh.cell_id[..mesh.n_cells].to_vec(),
         face_id: mesh.face_id.clone(),
@@ -1679,6 +1680,8 @@ fn run_one<F: FnMut(&str)>(
     let loc = Locator::new(mesh0, geo0);
     let mut spray = crate::spray::create(&case, mesh0, geo0, &loc)?;
     crate::spray::device_warnings(&case, lg, warnings);
+    // the state of the nuclei of cavitation (CV7) from the restart file
+    let mut nuclei_state: Option<Vec<u8>> = None;
     // chemistry in the cells (SF2b): the reaction step of each time step
     let mut chem = crate::chemistry::flow::Chemistry::of(&case, &geo0.cell_volume)?;
     // fog nucleation and growth in the cells (fog track C2): its step
@@ -1947,6 +1950,7 @@ fn run_one<F: FnMut(&str)>(
             Some(o) => (o.scatter(r)?, true),
             None => r.to_local(&mesh.cell_id[..nc], &mesh.face_id, mesh.n_interior_faces())?,
         };
+        nuclei_state.clone_from(&r.nuclei);
         if let Some(sp) = spray.as_mut() {
             match &r.spray {
                 Some(b) => {
@@ -2682,6 +2686,63 @@ fn run_one<F: FnMut(&str)>(
             cont,
         )?)
     };
+    // the nuclei of cavitation (step 36, CV7): their state of the restart
+    // file, or the liquid filled with them
+    let mut nuclei = crate::nuclei::Run::of(&case, mesh0, geo0, &fl)?;
+    let mut nuclei_warned = false;
+    if let Some(run) = nuclei.as_mut() {
+        let d = foehncraft_particles::nuclei::Domain {
+            mesh: mesh0,
+            geo: geo0,
+            loc: &loc,
+        };
+        match &nuclei_state {
+            Some(b) => run.nuclei.restore(&d, b)?,
+            None => {
+                if !run.fill(&mut fl, mesh0, geo0, &loc, tr.clock.time)? {
+                    nuclei_warned = true;
+                    lg.warn(&format!(
+                        "{}: [nuclei] max_parcels is reached while the liquid is filled with \
+                         nuclei: raise nuclei_per_parcel or max_parcels",
+                        crate::diag::NUCLEI_FULL
+                    ));
+                }
+                lg.note(&format!(
+                    "{} parcels of nuclei in the liquid at the start (step 36, CV7)",
+                    run.nuclei.parcels.len()
+                ));
+            }
+        }
+    }
+    let mut nuclei_csv = match &nuclei {
+        None => None,
+        Some(_) => {
+            let head = crate::nuclei::CSV_HEAD;
+            Some(History::new(
+                out,
+                &suffix_name("nuclei", desc, last),
+                &crate::case::csv_preamble(
+                    "nuclei",
+                    name,
+                    crate::csvhead::Solve::Transient,
+                    None,
+                    head,
+                ),
+                head,
+                cont,
+            )?)
+        }
+    };
+    let mut nuclei_paths = match &case.nuclei {
+        Some(n) if n.paths > 0 => {
+            use std::io::Write as _;
+            let mut f =
+                std::io::BufWriter::new(std::fs::File::create(out.join("nuclei_paths.csv"))?);
+            writeln!(f, "time,id,x,y,z,diameter,pressure,wall_speed")?;
+            Some(f)
+        }
+        _ => None,
+    };
     let mut cavitation_csv = if case.two_fluid.cavitation.is_none() {
         None
     } else {
@@ -3402,6 +3463,7 @@ fn run_one<F: FnMut(&str)>(
                             on.as_ref(),
                         )?;
                         rs.spray = crate::spray::state(spray.as_ref())?;
+                        rs.nuclei = nuclei.as_ref().map(|n| n.nuclei.state()).transpose()?;
                         rs.geometry = deform
                             .as_ref()
                             .map(crate::motion::Deforming::restart_geometry);
@@ -3725,6 +3787,30 @@ fn run_one<F: FnMut(&str)>(
             {
                 c.row(&row);
                 c.flush()?;
+            }
+        }
+        if let (Some(run), Some(csv)) = (nuclei.as_mut(), nuclei_csv.as_mut()) {
+            run.step(&mut fl, mesh0, geo0, &loc, tr.clock.dt_prev)?;
+            csv.row(&run.csv_row(n));
+            csv.flush()?;
+            if let Some(f) = nuclei_paths.as_mut() {
+                use std::io::Write as _;
+                f.write_all(run.path_rows().as_bytes())?;
+            }
+            let every = run.nuclei.config().write_every;
+            if every > 0
+                && n.is_multiple_of(every)
+                && let (Some(f), Some(se)) = (run.write(out, name, n)?, series.as_mut())
+            {
+                se.add(n, tr.clock.time, "nuclei", &f)?;
+            }
+            if run.nuclei.totals.lost > 0.0 && !nuclei_warned {
+                nuclei_warned = true;
+                lg.warn(&format!(
+                    "{}: step {n}: nuclei lost (a failed walk or bubble equation); `nuclei.csv` \
+                     counts them",
+                    crate::diag::NUCLEI_FULL
+                ));
             }
         }
         if let (Some(ch), Some(csv)) = (chem.as_ref(), chem_csv.as_mut())
@@ -4221,6 +4307,7 @@ fn run_one<F: FnMut(&str)>(
             // (D425: every table that grows during the run)
             for f in [
                 spray_csv.as_mut(),
+                nuclei_csv.as_mut(),
                 vof_csv.as_mut(),
                 les_csv.as_mut(),
                 chem_csv.as_mut(),
@@ -4479,6 +4566,7 @@ fn run_one<F: FnMut(&str)>(
                 on.as_ref(),
             )?;
             rs.spray = crate::spray::state(spray.as_ref())?;
+            rs.nuclei = nuclei.as_ref().map(|n| n.nuclei.state()).transpose()?;
             rs.geometry = deform
                 .as_ref()
                 .map(crate::motion::Deforming::restart_geometry);
@@ -4538,6 +4626,13 @@ fn run_one<F: FnMut(&str)>(
         f.flush()?;
     }
     if let Some(f) = spray_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(f) = nuclei_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(f) = nuclei_paths.as_mut() {
+        use std::io::Write as _;
         f.flush()?;
     }
     if let Some(f) = vof_csv.as_mut() {
@@ -4609,6 +4704,16 @@ fn run_one<F: FnMut(&str)>(
             warnings.push(d);
         }
     }
+    let nuclei_summary = match nuclei.as_ref() {
+        Some(run) => {
+            let f = run.write(out, name, tr.clock.step)?;
+            if let (Some(f), Some(se)) = (f, series.as_mut()) {
+                se.add(tr.clock.step, tr.clock.time, "nuclei", &f)?;
+            }
+            Some(run.finish()?)
+        }
+        None => None,
+    };
     if let Some(sp) = spray.as_ref() {
         let f = crate::spray::write_parcels(sp, out, name, tr.clock.step)?;
         if let (Some(f), Some(se)) = (f, series.as_mut()) {
@@ -4739,6 +4844,7 @@ fn run_one<F: FnMut(&str)>(
             on.as_ref(),
         )?;
         rs.spray = crate::spray::state(spray.as_ref())?;
+        rs.nuclei = nuclei.as_ref().map(|n| n.nuclei.state()).transpose()?;
         // (the nodes and the epoch of a deforming mesh, as in the files
         // of the steps)
         rs.geometry = deform
@@ -5382,6 +5488,7 @@ fn run_one<F: FnMut(&str)>(
         }
     }
     let solve = Solve {
+        explicit: None,
         monitors: user_mons
             .as_ref()
             .map_or_else(Vec::new, |m| m.values(&mon_last)),
@@ -5450,6 +5557,7 @@ fn run_one<F: FnMut(&str)>(
         }),
         datums: datum_summary,
         spray: spray_summary,
+        nuclei: nuclei_summary,
         spray_steady: None,
         circuits: None,
         bed: None,

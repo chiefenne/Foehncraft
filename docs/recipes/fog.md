@@ -12,6 +12,7 @@ grow in a supersaturated gas (`[fog]`; the keys are on the
 | 407z | [Let fog absorb and scatter thermal radiation, and see its visibility](#fog-optics) |
 | 450 | [Let steam or humid air condense in a supersonic nozzle](#fog-compressible) |
 | 504 | [Let fog droplets merge, settle and deposit on the walls](#fog-drift) |
+| 523 | [Let another vapour condense, or make fog in a reacting gas](#fog-vapours) |
 
 ---
 
@@ -400,3 +401,99 @@ python3 tools/check/fog_coagulation.py   # tests, all runs with six sizes, the p
 ```
 
 Gallery: [504](../gallery/fog.md#fog-drift).
+
+<a id="fog-vapours"></a>
+## 523. Let another vapour condense, or make fog in a reacting gas
+
+**Another vapour.** Name it in `[fog]` and list it with its liquid in
+`[species]` (fog track C11; physics and keys on the
+[key page](../cases/flow-keys.md#fog-vapours)). n-Heptane (`NC7H16`),
+n-dodecane (`NC12H26`), iso-octane (`IC8H18`), methanol (`CH3OH`) and
+ammonia (`NH3`) bring their liquids along:
+
+```toml
+[species]
+names = ["NC7H16", "NC7H16(L)", "AR"]
+initial = { mole_fractions = { NC7H16 = 0.0146, AR = 0.9854 } }
+properties = "mixture"
+
+[fog]
+vapour = "NC7H16"
+liquid_density = 795.0         # at the temperature of the fog (here 165 K)
+```
+
+**A vapour the library does not know** needs its liquid in numbers. The
+NIST Chemistry WebBook lists the Antoine equation in this form (bar, K)
+under "Phase change data"; for propane near its boiling point:
+
+```toml
+[fog]
+vapour = "C3H8"                # a species of the data or of the mechanism
+liquid_density = 581.0
+
+[fog.liquid_properties]
+antoine = [3.98292, 819.296, -24.417]   # log10(p/bar) = A - B/(T + C)
+temperature = 231.0            # the numbers below hold here (default 298.15)
+surface_tension = 0.0156       # N/m
+critical_temperature = 369.9
+specific_heat = 2250.0
+latent_heat = 4.26e5           # J/kg; left out: from the Antoine equation
+```
+
+The solver makes the species `C3H8(L)` of it; put it into `[species]
+names`. The vapour itself must be in the species data or in the mechanism
+of `[chemistry]`.
+
+**Fog with chemistry.** Take a case that reacts, add the liquid to
+`[species] names` and a `[fog]` table. Nothing else: the liquid needs no
+place in the mechanism.
+
+```toml
+[species]
+names = ["H2", "O2", "H2O", "H2O(L)", "N2"]
+properties = "mixture"
+diffusion = "lewis"            # water and heat spread alike
+
+[chemistry]
+mechanism = "hydrogen-global-1"
+interaction = "edm"            # or laminar rates, "edc", "pasr"
+
+[fog]
+[[fog.nuclei]]                 # the particles of the outside air
+name = "aerosol"
+number = 1e10
+median_radius = 5e-8
+spread = 1.8
+kappa = 0.6
+boundary = { xmin = 0.0 }      # none in the hot exhaust
+```
+
+**Will my exhaust make fog?** Without a run: draw the straight line from
+the outside air to the exhaust in a chart of vapour pressure over
+temperature. Its slope is G = p c_p EI/(ε Q), with EI the kilograms of
+water per kilogram of fuel, Q the heating value and ε = 0.622; about
+12 Pa/K for hydrogen that keeps its heat in the gas. Where the line
+crosses the saturation curve of water there is fog. `Line` in
+`tools/plot/fog_vapours.py` does it with the solver's species data. Then
+look at the field `fog_saturation`:
+
+```toml
+[output]
+derived = ["fog-saturation"]   # fog_saturation, fog_dew_point
+```
+
+**Run and look.**
+
+```bash
+target/ci/foehn flow examples/cases/flow/fog_hydrogen_exhaust.toml --out output/fog_hydrogen_exhaust
+target/ci/foehn flow examples/cases/flow/fog_heptane_nozzle.toml --out output/fog_heptane_nozzle
+python3 tools/check/fog_vapours.py   # tests, both cases and their variants, the pictures, the bands
+```
+
+**A supersonic nozzle** that is supersonic up to its outlet starts best
+from the one-dimensional expansion of the carrier gas, with the vapour only
+in front of the throat, as `fog_heptane_nozzle.toml` does. Keep the time
+step below an acoustic Courant number of 0.2 in the outlet cells
+([pitfalls](../pitfalls.md#all-speed-fog-nozzles)).
+
+Gallery: [523](../gallery/fog.md#fog-vapours).

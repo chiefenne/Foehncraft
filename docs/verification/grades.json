@@ -2301,7 +2301,7 @@
     "the heat balance closes to round-off only with [species] properties = \"fluid\"; with the mixture properties the energy account keeps a few parts in a thousand (the T-form of the energy equation against the material enthalpy of the balance)",
     "the transient domain mass check fails for heated cases with variable density even without evaporation; the examples use constant density",
     "the momentum equation does not book the momentum the vapour brings separately (it comes with the parcel impulse) nor the dilution term u S_c",
-    "single-component liquids of the library only (water, n-heptane, n-dodecane, iso-octane, sprays.liquid-library); no boiling, no multicomponent liquids",
+    "single-component liquids of the library only (water, n-heptane, n-dodecane, iso-octane, methanol, ammonia, sprays.liquid-library); no boiling, no multicomponent liquids",
     "no GPU (PTX) entry for the evaporation kernel; one process",
     "V28.5 to V28.8 of section 5 not all run as named checks (the closed box and the crowded cell cover the bounds)",
     "`spray_evaporation_injectors` has no run in the verification manual or in CI",
@@ -2408,8 +2408,42 @@
     "the Spray A liquid length is 24 % (dynamic drag) and 32 % (Corrected Distortion) short of the measured 11.2 mm: the untuned KH-ACT constants give drops of about 1 um; the model shortens the liquid length as in the paper, away from the measurement here",
     "one run per law on a coarse mesh (0.5 mm along the axis, ECN asks for 0.25 mm), no ensemble; the difference between the laws (0.9 mm) lies within the scatter of the Corrected Distortion run (s.d. 1.6 mm)",
     "the correlations of Feng and Michaelides (2001) and of Richter and Nikrityuk (2012) are taken as Nguyen et al. (2022) print them, not yet checked against the originals",
-    "SA4 part 2 not done: the liquid volume does not displace the gas and the sources are not spread over a fixed radius; no collisions",
+    "the runs were made before #527, which corrected the vapour enthalpy of the gas with the Peng-Robinson surface (the gas stayed too hot, which shortens the liquid length); not rerun",
     "`spray_a_distortion_injectors` has no run in the verification manual or in CI"
+   ],
+   "range": {}
+  },
+  {
+   "id": "sprays.dense",
+   "title": "Dense sprays: the liquid volume in the gas equations and the exchange over a sphere (Spray A, SA4 part 2, D316)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "with the exchange in the own cell and a variable gas density Spray A diverges at 0.04 ms (0.5 and 0.25 mm meshes, also with eight passes); the cause beyond the high load of the cell is not studied",
+    "Spray A on two meshes to 0.1 ms only; the liquid length differs by 5 %, no measurement compared (SA6)",
+    "the parcels feel no pressure-gradient force and the diffusive fluxes of the gas take no share of the liquid",
+    "the averaged gas is formed on the CPU threads: with either key a GPU run tracks its parcels on the host",
+    "`spray_a_dense_injectors` has no run in the verification manual or in CI"
+   ],
+   "range": {}
+  },
+  {
+   "id": "species.real_gas_mixture",
+   "title": "Real-gas species mixtures in the low-Mach solver: Peng-Robinson density, enthalpy and c_p (Spray A, SA5, D317)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "one phase: the mixture does not split into liquid and vapour inside the two-phase region",
+    "the viscosity and the conductivity are those of the dilute gas (the dense-fluid factors are applied in the droplet film only)",
+    "no measured jet of a supercritical fuel compared yet; the Spray A validation case (SA6) is the first",
+    "constant pressure level; not with chemistry, fog, volume sources, the all-speed form",
+    "the sudden start in time of a jet 16 times denser than the gas around it diverges within the outer iterations with second-order species and energy transport; upwind transport converges, a steady run is not concerned"
    ],
    "range": {}
   },
@@ -2648,6 +2682,27 @@
    "range": {}
   },
   {
+   "id": "compressible.explicit",
+   "title": "Explicit density-based path for detonations and blast waves, with the induction-time detonation of hydrogen-air (relief valve stages RV6 to RV8)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "a demonstration for the container: no measured blast pressure or impulse is compared (owner decision, RV card 9)",
+    "Euler equations only: no friction, heat conduction, turbulence model or gravity; no GPU, no ranks; at most four species",
+    "the transition from a flame to a detonation is not predicted: the wrinkling factor of the burning speed is a set value, and the place and time of the first ignition move with it and with the mesh",
+    "the cellular structure of a detonation is not resolved: the pattern of the highest pressure follows the mesh, and a limit of propagation (narrow gaps, lean mixtures) is not predicted",
+    "ignition delays only for hydrogen in air from 700 K"
+   ],
+   "range": {
+    "mach": [
+     0.0,
+     5.0
+    ]
+   }
+  },
+  {
    "id": "chemistry.flame_speed",
    "title": "Premixed lean hydrogen that burns by its flame speed on the all-speed form, vented by a spring relief plate (relief valve stages RV4, RV5)",
    "grade": "partial",
@@ -2659,7 +2714,7 @@
     "a demonstration, not a validated vented deflagration: no measured overpressure is compared (owner decision, RV card 9); the leading-point factor and the wrinkling are set values",
     "one global step H2 + 1/2 O2 -> H2O; the burnt state is complete combustion, no dissociation (about 2240 K at 20 vol%)",
     "the flame is 2 to 3 cells thick on the mesh; the burning speed is not corrected for the resolved wrinkling and a 2D flame grows differently from a 3D one",
-    "no detonation and no transition to detonation (RV6, RV7 deferred by the owner)",
+    "no detonation on the all-speed form: it runs on the explicit path (compressible.explicit)",
     "the vented container converges its outer iterations only partly at 10 per step: continuity of the last step -5.7e-4 of the largest boundary flow (RUN007, accepted in CI), first-law balance of the run 2.3 %; 20 iterations made the jet at the vent edge unstable",
     "harmonic morphing folds the mesh past about 22 cm of lift: the container's stop is at 15 cm (cell layering MS1b)",
     "linear upwind species transport needs bounded faces (barth-jespersen, bounded = true) or it undershoots the fuel of the burnt gas (+1.3 % on the closed-box pressure)"
@@ -3054,9 +3109,25 @@
    ],
    "gaps": [
     "only hexahedra are refined; tetrahedra, prisms, pyramids and polyhedra are kept whole (and may then meet cells two levels finer)",
-    "static: marked by the distance to the bodies only, before the run; no coarsening, no solution-driven marking, no repartitioning (L14 on this kernel)",
+    "static: marked by the distance to the bodies only, before the run; no coarsening, no repartitioning (L14 on this kernel; marking by a result: feature mesh.refine-by-result)",
     "the lift of the cylinder needs a fine band of about 0.8 D; with 0.2 D it is 5 % below the reference range",
     "one rank only, like the cut; the GPU path is not checked on refined meshes"
+   ],
+   "range": {}
+  },
+  {
+   "id": "mesh.refine-by-result",
+   "title": "Refinement of hexahedra where a finished run asks for it (first step of L14)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no case with an exact or measured flow yet: on the heated T-junction the refined block meshes stay about 2 K (mean, three diameters behind the branch) from a polyhedral reference mesh, however the cells are placed; wall shape and first-cell height were ruled out, the cause is open (gallery 557)",
+    "the marking is a ranking, not an error estimate: nothing says when the mesh is fine enough",
+    "only hexahedra are halved; new wall nodes lie on the faces of the input mesh, not on the curved wall",
+    "between runs only: no coarsening, no refinement during a run; not tested on ranks or a GPU"
    ],
    "range": {}
   },
@@ -3429,7 +3500,7 @@
    "gaps": [
     "a demonstration, not validated: no measurement of a spring relief valve is compared (owner decision, RV card 9); the 0D band is an own model with a range of discharge coefficients",
     "explicit staggered coupling: the body moves with the flow force of the step before; no coupling inside the step (Aitken, IQN-ILS) and no added-mass stabiliser, so liquids and light bodies are refused (MOV010)",
-    "morphing only: one body that translates; cell layering for long lifts (MS1b), immersed moving bodies (MS1c) and hinged bodies in the flow not yet",
+    "morphing only: one body that translates; the column weights take long lifts off a flat seat, but the cells of the gap stretch with it and their number stays (no cell layering, MS1b); immersed moving bodies (MS1c) and hinged bodies in the flow not yet",
     "one rank; on a GPU the body, the morphing, the geometry and the rebuild of the solver stay on the host every step (transient.mesh_motion.host_seconds in flow.json); since GPU plan G3 the all-speed terms of the step run on the device as on a mesh at rest and the rebuild no longer loads the kernels again; the discretisation and the multigrid setup on the device are a later stage",
     "the GPU check gates the valve lift at 2e-3 relative and prints the field differences: the valve is sensitive, a change of the spring preload by 1e-12 moves the 10 ms lift on the CPU alone by about 1e-3, so the rounding of the GPU sums can move the path of the plate; at 6 900 cells the GPU is no faster than one CPU thread (1.02e5 ns per cell step on the GPU against 1.07e5 on the CPU), and the host part of the mesh motion is larger on the GPU (38 s against 9 s)",
     "the seal is a set of interior faces switched to walls while the body is seated; heat still conducts across them; no minimum gap with a leak flow",
@@ -3642,6 +3713,22 @@
     "the collapse heat ledger is off by 6 %: the share of vapour volume that leaves through an open boundary while liquid enters (the boundary faces of the fraction transport, MP5a), not the cavitation",
     "the Delft venturi at sigma 0.40 (bubbly shock) runs 20 ms and its sheet is still growing: cross-section means 0.288, 0.282, 0.258, 0.218, 0.147, 0.063 against 0.210, 0.252, 0.214, 0.158, 0.146, 0.099 measured at x/L 0.086 to 0.898 are those of a growing sheet, not of the shedding cycle (some 100 ms needed); last-step volume account 4.5e-5",
     "the Delft venturi is a 2 degree wedge at sigma 1.0, averaged over 10 ms (about one cycle): near the throat the time-mean void is less than half the measured (0.007 against 0.090 at x/L 0.14, a thin sheet) and the shed clouds lie in a band at r/R 0.8 where the measured void is flat; the outer iterations stay at their cap of 10 there and the volume account of single steps reaches 5e-6 (the 20 ms run ends with RUN007, status 2)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "multiphase.cavitation-nuclei",
+   "title": "Cavitation nuclei as parcels: gas bubbles of given sizes carried by a transient liquid flow, their radius from the equation of Keller and Miksis; the share of each size that cavitates; and the hybrid that hands large bubbles to the vapour phase of the two-fluid model and takes small ones back (step 36, CV7)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured inception number or a measured spectrum of nuclei",
+    "small parcels take no room in the liquid: their volume enters the continuity only when they become vapour, spread over smoothing_steps",
+    "no steady runs, rotating or moving meshes, periodic boundaries, volume of fluid or energy; bubbles do not merge, split or exchange gas with the liquid",
+    "runs on one process on the CPU"
    ],
    "range": {}
   },
@@ -4019,6 +4106,23 @@
     "slip walls and 2D only; the nozzle runs start from rest with a back-pressure ramp (a supersonic nozzle from rest at its design back pressure blows up at the outlet corner)",
     "sprays and the fog handover to parcels do not run in the all-speed form",
     "the humid-air nozzle stops at 2.25 ms, during its start: at about 2.45 ms the shock behind its growing supersonic pocket (Mach 1.5 to 1.9) stops converging, with and without fog (step continuity 2e-2), on 120 x 8 cells; not resolved, so no steady humid-air condensation shock yet"
+   ],
+   "range": {}
+  },
+  {
+   "id": "fog.vapours",
+   "title": "Fog of vapours other than water, and fog in a reacting gas (C11, D551)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one vapour per case: no binary nucleation, no solution droplets of two vapours, no second fog",
+    "supercooled liquid only: no freezing, so a plume at -35 C keeps liquid droplets where real ones would freeze",
+    "the reacting plume is checked against mixing theory, not against a measured exhaust fog; within a few cells of the nozzle lip S reaches 2.0 where the line allows 1.83 (coarse mesh, a cell between gas at 600 C and at -35 C)",
+    "the nozzle of the n-heptane case is rebuilt from the paper's numbers (half angle, density ratio): throat height, inlet shape and total temperature are assumed, slip walls, 2D",
+    "methanol, ammonia, n-dodecane and iso-octane: no measured nucleation rates compared; associating vapours can be off by many decades",
+    "liquid density is one number per case, not a function of the temperature"
    ],
    "range": {}
   },

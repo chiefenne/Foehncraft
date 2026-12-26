@@ -158,6 +158,11 @@ codes! {
     CAVITATION_CONFIG = "CAV001", Error, "A `[two_fluid.cavitation]` value that does not fit (step 36, CV1): a `phase` that is no dispersed phase of the case, a vapour phase whose `[two_fluid.energy.phase.<name>]` density is not `\"if97\"` or `\"saturated\"` (`\"saturated\"` for a liquid of the library, CV2b), a `vapour_pressure` that is not > 0 or names a liquid that is neither `\"water\"` nor in the liquid library, a `nuclei_density`, `nucleus_diameter` or `maximum_diameter` that is not > 0, a `maximum_diameter` below the `nucleus_diameter`, a `condensation_floor` outside [0, 1), or a `vapour_max` outside (0, 1) (CV2).";
     CAVITATION_UNSUPPORTED = "CAV002", Error, "A `[two_fluid.cavitation]` case with a setting this version (CV1) does not have: no `[two_fluid.energy]` (cavitation needs the temperatures and densities of the phases, D473), a `[two_fluid.energy] phase_change` as well (the vapour of cavitation makes its own phase change), or `[two_fluid.boiling]`.";
     CAVITATION_RANGE = "CAV003", Error, "The vapour pressure of `[two_fluid.cavitation]` out of the range of its fit (CV1): a temperature of the liquid at the start or an inflow outside 273.15 K to 647.096 K, where IAPWS-IF97 gives the vapour pressure of water (for a liquid of the library: outside its triple point to its critical temperature, CV2b), or a constant `vapour_pressure` above the critical pressure of water (22.064 MPa).";
+    // the nuclei of cavitation as bubble parcels (step 36, CV7)
+    NUCLEI_CONFIG = "NUC001", Error, "A `[nuclei]` value that does not fit (step 36, CV7): a `concentration`, `nuclei_per_parcel`, `reference_pressure`, `surface_tension`, `vapour_pressure`, `sound_speed`, `event_diameter`, `cavity_diameter`, `tolerance` or one of the `diameters` that is not > 0, `shares` that are not one number >= 0 per diameter, a `polytropic_exponent` below 1, a `from_vapour` that is not below `to_vapour`, no `vapour_pressure` without `[two_fluid.cavitation]`, a `cavity_diameter` with `[nuclei.hybrid]`, or `[nuclei.hybrid]` without `[two_fluid.cavitation]`.";
+    NUCLEI_UNSUPPORTED = "NUC002", Error, "`[nuclei]` with a setting this version (CV7) does not have: a steady case, `[[mrf]]` or `[[sliding]]`, a moving mesh, periodic boundaries, `[vof]`, solid regions or `[energy]`.";
+    NUCLEI_BOOK = "NUC003", Error, "The book of the nuclei does not close: released and returned nuclei differ from those in the domain, left, handed to the vapour phase and lost by more than round-off.";
+    NUCLEI_FULL = "NUC004", Warning, "The domain holds more nuclei than `[nuclei] max_parcels` parcels, or some were lost (a failed walk or bubble equation): the run goes on with fewer nuclei than `concentration` asks for; raise `nuclei_per_parcel` or `max_parcels`.";
     // the exit of a nozzle for the injector of a spray (step 36, CV4)
     NOZZLE_CONFIG = "NOZ001", Error, "An `[[output.nozzle]]` table that cannot be used (step 36, CV4): a name that is used twice or has other characters than letters, digits, `_` and `-`, an `inlet`, `outlet` or `exit` that is no inlet or outlet of the case or has no faces in the mesh, the same boundary as `inlet` and `outlet`, a plane without a normal, with a `radius` that is not > 0 or without interior faces of the mesh in it, or a `flow_share` outside (0, 1].";
     NOZZLE_UNSUPPORTED = "NOZ002", Error, "`[[output.nozzle]]` with a setting this version (CV4) does not have: a sliding or moving mesh, `[regions]`, `[vof]` or a variable density of `[energy]`.";
@@ -273,7 +278,7 @@ codes! {
     SPECIES = "SPE001", Error, "Invalid `[species]` settings or compositions: an unknown species (the GRI-Mech 3.0 set), a species named twice, a closure species not in `names`, fractions that do not sum to 1 or leave the closure species negative, both or neither of `mole_fractions` and `mass_fractions`, an inlet without `[boundary.<name>.species]`, `properties = \"mixture\"` or `diffusion = \"lewis\"` without `[energy]`, or a variable density without an ideal-gas fluid with its molar mass.";
     SPECIES_UNSUPPORTED = "SPE002", Error, "A setting that does not yet work with species (stage SF1): regions (solids, several fluids, porous regions); conjugate walls come with SF5.";
     SPECIES_CLOSURE = "SPE003", Warning, "The transported mass fractions summed to more than 1 somewhere by more than 1e-4, so the closure species was held at zero there: the solve is not converged, the tolerance of `[solver.scalar]` is too loose, or the limiter lets extrema pass (`limiter_epsilon`).";
-    FOG = "FOG001", Error, "Invalid `[fog]` settings: no `[energy]`, `[species]` without `properties = \"mixture\"`, the vapour or the liquid species (`H2O`, `H2O(L)`) not in `[species] names` or the liquid as the closure species, `nodes` outside 1 to 3, a factor or a liquid density that is not > 0, a steady case, `[solver] outer_iterations` below 2, `[chemistry]` in the same case (not yet), or a `handover_radius` (C3) that is not > 0 or above 1 mm, or without its parcels: a `[spray]` of water evaporating into the fog's vapour (`[spray.liquid] vapour = \"H2O\"`, evaporation on), `[spray.coupling] mode = \"two-way\"`, no `[spray.steady]`, and `[energy] mixture_enthalpy` on.";
+    FOG = "FOG001", Error, "Invalid `[fog]` settings: no `[energy]`, `[species]` without `properties = \"mixture\"`, the vapour or its liquid species (`H2O`, `H2O(L)`) not in `[species] names` or the liquid as the closure species, a vapour whose liquid is unknown (give `[fog.liquid_properties]` with `liquid_density`) or whose given numbers make no sense, soluble nuclei or the built-in Mie table with a vapour other than water, `nodes` outside 1 to 3, a factor or a liquid density that is not > 0, a steady case, `[solver] outer_iterations` below 2, `[chemistry]` with a flamelet table or a flame speed or together with `[fog.turbulence]`, or a `handover_radius` (C3) that is not > 0 or above 1 mm, or without its parcels: a `[spray]` of water evaporating into the fog's vapour (`[spray.liquid] vapour = \"H2O\"`, evaporation on), `[spray.coupling] mode = \"two-way\"`, no `[spray.steady]`, and `[energy] mixture_enthalpy` on.";
     FOG_SUBSTEPS = "FOG002", Warning, "The fog step of a cell (nucleation and growth over the time step) used all of `[fog] max_sub_steps` before the end of the step; the rest of the step had no fog sources in those cells. Counted in `fog.csv` (`capped_cells`); fix: a smaller time step or more sub-steps.";
     FOG_DRIFT_CUT = "FOG003", Warning, "`[fog.drift]`: droplets would have fallen or deposited out of their cell within one time step; at most nine tenths of the content of a cell leaves it per step (a quarter with `scheme = \"bdf2\"`), so there the fog settles or deposits too slowly. Counted in `fog.csv` (`limited_cells`), without the cells below 1e-4 of the densest fog; fix: a smaller time step (fall speed × time step below the cell height) or taller cells at the walls.";
     CHEMISTRY = "CHM001", Error, "An invalid chemistry mechanism or reactor input: an unknown built-in mechanism, a mechanism file that does not parse, a reaction that does not conserve the elements, a species without thermodynamic data, an unsupported rate form (pressure-dependent Arrhenius, Chebyshev, SRI fall-off, a specific collider) or unit, or a reactor input with an invalid composition, temperature, pressure or time.";
@@ -328,6 +333,7 @@ codes! {
     MESH_OPERATOR_LINEAR = "MESH004", Warning, "The operator check (D236): the least-squares gradient of a linear field is not exact on some cells (a degenerate or badly conditioned stencil); the cells are listed worst first.";
     MESH_OPERATOR_HESSIAN = "MESH005", Warning, "The operator check (D236): with `turbulence.curvature_correction`, the velocity Hessian (DS/Dt) is not consistent for a quadratic field on some cells (error above `solver.operator_tolerance`), so the correction does not converge with the mesh there; the cells are listed worst first.";
     MESH_OPERATOR_GRADIENT = "MESH006", Warning, "The operator check (D236): with `turbulence.qcr`, the velocity gradient is first order on some cells (error above `solver.operator_tolerance` for a quadratic field), so the divergence of the explicit QCR stress does not converge with the mesh there; the cells are listed worst first.";
+    MESH_REFINE = "MESH007", Error, "A `[mesh.refine]` table that cannot be used: no quantity, a share, a number of levels or a distance out of range, a boundary the mesh does not have, a wedge, or a mesh in which no hexahedron could be halved.";
     MESH_READ = "MESH003", Error, "A mesh file that cannot be read: missing, of an unknown format, truncated or damaged (the reader says where); D202.";
     // the run (D40, D62, D64, D83)
     RUN_STOP_FILE = "RUN001", Note, "Stopped by the `.stop` control file.";
@@ -628,7 +634,7 @@ macro_rules! need {
 /// The diagnostic of an error: the first one in its chain, with the full
 /// message of the chain (context included). An error without one gets its
 /// code from what failed (D202): a mesh file that cannot be read `MESH003`,
-/// a TOML error of a case file `CASE001`, `CASE002`, `CASE003` or `CASE009`
+/// a `[mesh.refine]` table that cannot be used `MESH007`, a TOML error of a case file `CASE001`, `CASE002`, `CASE003` or `CASE009`
 /// (the readers of the mesh, scalar, Poisson and benchmark cases), a file
 /// that cannot be read `CASE006`; `GEN001` otherwise.
 pub fn of_error(e: &anyhow::Error) -> Diagnostic {
@@ -641,6 +647,11 @@ pub fn of_error(e: &anyhow::Error) -> Diagnostic {
             e.chain()
                 .any(|c| c.is::<foehncraft_mesh::case::ReadError>())
                 .then(|| Diagnostic::new(MESH_READ, ""))
+        })
+        .or_else(|| {
+            e.chain()
+                .any(|c| c.is::<foehncraft_mesh::adapt::RefineError>())
+                .then(|| Diagnostic::new(MESH_REFINE, ""))
         })
         .or_else(|| {
             e.chain()
@@ -692,7 +703,7 @@ mod tests {
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
                     "SES", "FOG", "ENG", "CMP", "MON", "FUE", "SRC", "CAV", "LES", "BOD", "SPH",
-                    "MEL", "NOZ",
+                    "MEL", "NOZ", "NUC",
                 ]
                 .contains(&p),
                 "{}",

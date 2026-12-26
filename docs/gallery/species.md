@@ -25,6 +25,7 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | 406o | [A reduced fluidized bed holds its preset temperature under a radiating freeboard](#bed-reduced) | BFB-6a (D463) | `foehn fuel bed`, tool `fuel.bed`, `[bed.heat]` (`surface_area`, `emissivity`, `incident_radiation`, `tubes`, `walls`, `other`), `[bed]` of a flow case (`file`, `boundary`, `every`, `tolerance`, `relaxation`), `bed.csv`, `result.json` `bed` (FUE003 to FUE005), `tools/check/bed_reduced_bfb6.py` |
 | 406t | [The reacting furnace radiates to its membrane walls](#furnace-radiation) | BFB-3 (D460) | `[radiation]` with `[radiation.gas] composition = "local"`, `emissivity`, `surroundings` of the bed and the openings, `conserve = true`, `radiation_walls.csv`, `tools/check/furnace_radiation.py` |
 | 406u | [Our own fit of the CO burnout to GRI-Mech 3.0](#fuel-gas-refit) | BFB-2d (D461) | mechanism `fuel-gas-gri-refit`, `tools/data/fuel_gas_refit.py`, `compare_fuel_gas_refit.toml` and its hold-out, `tools/check/fuel_gas_refit.py` |
+| 540 | [A jet of supercritical fuel is twice as dense and colder than both streams: the Peng-Robinson mixture](#real-gas-mixture) | Spray A SA5 (D317) | `[species] equation_of_state = "peng-robinson"`, `k_ij`, `tools/check/real_gas_mixture.py` |
 
 ---
 
@@ -1836,3 +1837,57 @@ python3 -m tools.plot.fuel_gas refit docs/figures/gallery output/compare_fuel_ga
 ```
 
 [Recipe 406u](../recipes/species.md#fuel-gas-refit) · [↑ back to top](#species-and-reacting-flows)
+
+<a id="real-gas-mixture"></a>
+## 540. A jet of supercritical fuel is twice as dense and colder than both streams: the Peng-Robinson mixture
+
+<img src="../figures/gallery/fuel_jet_supercritical.png" alt="Two rows of jet fields, 40 mm long: above with the ideal gas, below with the Peng-Robinson equation of state. Left, the density: the ideal jet leaves the slot at 176 kg/m³ and thins out within 20 mm, the real-gas jet leaves at 351 kg/m³ and keeps a dense core over 30 mm. Middle, the temperature: the ideal jet lies between 700 and 900 K and spreads to a half-width of 6 mm, the real-gas jet is narrower and cools to 683 K, below the 700 K of the fuel. Right, the temperature of every cell over the n-dodecane mass fraction: both clouds of cells lie on the black mixing line of their equation of state; the real-gas line dips below 700 K near a mass fraction of 0.87." width="1600" height="520">
+
+`fuel_jet_supercritical.toml`: n-dodecane at 700 K leaves a slot of 1 mm
+into nitrogen at 900 K and 6 MPa that moves along at 5 m/s. The fuel is
+above its critical point (658 K, 1.82 MPa) and the mixture is one phase
+everywhere. Both runs feed the same fuel mass flow of 4 kg/s per metre of
+slot; one takes density, enthalpy and c_p from the ideal gas, the other
+from the Peng-Robinson equation of state (`equation_of_state =
+"peng-robinson"`), the one the droplet surface of a spray already uses.
+
+| | Ideal gas | Peng-Robinson |
+|---|---|---|
+| fuel density at the slot | 176 kg/m³ | 351 kg/m³ |
+| slot velocity at the same mass flow | 22.8 m/s | 11.4 m/s |
+| the axis falls below 95 % fuel at | 17 mm | 33 mm |
+| half-width of the fuel mass fraction at the exit (40 mm) | 3.3 mm | 2.4 mm |
+| coldest cell | 700 K | 683 K |
+| cells against the exact mixing line | mean 0.06 K, 99 % within 0.6 K | mean 0.14 K, 99 % within 1.1 K |
+
+**Why the mixture is colder than both streams.** A real dense vapour
+attracts itself: its enthalpy lies below that of the ideal gas. Mixed with
+nitrogen the molecules part, and that takes heat from the mixture. The line
+on the right is the exact adiabatic mixing line of the two streams, computed
+on its own from the same equation. The cells land on it because the turbulence
+mixes mass and heat alike here (Sc_t = Pr_t = 0.85). A few cells in the
+first 2 mm at the lip of the slot lie off the line, by up to 12 K (24 K with
+the ideal gas), where a single cell spans the whole jump.
+
+**The check that decides** is the box test of the same feature: liquid
+n-dodecane at 363 K evaporates in nitrogen at 900 K and ends on the mixing
+line within 1.4 K, the density within 0.4 %.
+
+Limitations:
+* **No measured jet yet.** This page shows that the solver solves the
+  equation of state it is given. The Spray A case against measurements
+  comes next.
+* **The sudden start in time is not covered.** A jet 16 times denser than
+  the gas in front of it diverges within the outer iterations of a time step
+  with second-order species and energy transport; upwind converges. This
+  case is steady.
+* **One phase:** no split into liquid and vapour inside the gas; viscosity
+  and conductivity are those of the dilute gas.
+* The real-gas run took 3.5 minutes on two cores, the ideal one 1.3 minutes
+  on four.
+
+```sh
+python3 tools/check/real_gas_mixture.py --long
+```
+
+[Recipe 540](../recipes/species.md#real-gas-mixture) · [↑ back to top](#species-and-reacting-flows)

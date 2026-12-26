@@ -66,6 +66,9 @@ examples/meshes/*.su2
 # nozzle.py), read by fog_steam_nozzle_barschdorff.toml and fog_humid_air_nozzle.toml
 !examples/meshes/arc_nozzle_barschdorff.su2
 !examples/meshes/nozzle_plane_fog.su2
+# the nozzle of the n-heptane fog of fog stage C11 (1 200 cells, 85 kB, arc_nozzle.py),
+# read by fog_heptane_nozzle.toml
+!examples/meshes/heptane_nozzle.su2
 # the corner meshes of the all-speed check V5 (step 33, stage AS3c; 5 400 cells, 0.35 MB each),
 # read by wedge_mach2.toml and expansion_corner_mach2.toml
 !examples/meshes/wedge_10.su2

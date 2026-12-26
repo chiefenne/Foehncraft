@@ -1172,7 +1172,17 @@ struct MixtureEnthalpy {
     /// hydrogen-rich side into the air beside it, which came out 48 K too
     /// hot (step page section 9.14).
     dy: Vec<Vec<f64>>,
+    /// A real-gas mixture (Spray A, SA5, D317): every enthalpy above is
+    /// h_s(T, Y) plus the departure of the equation of state, and the
+    /// enthalpy a species carries its partial value.
+    real: Option<crate::species::RealMixture>,
+    /// Of a real-gas mixture, the partial departure enthalpies of the
+    /// species (J/kg) per cell at the temperature of the refresh.
+    partial: Vec<[f64; foehncraft_kernels::realfluid::MAX]>,
 }
+
+/// The partial departure enthalpies of the species of a real-gas mixture.
+type Partial = [f64; foehncraft_kernels::realfluid::MAX];
 
 /// The weight of the mixture's h-form correction in steady refresh `k`
 /// (from 1) with the correction from iteration `start` on: 0 up to
@@ -1188,27 +1198,65 @@ fn mixture_weight(k: usize, start: usize) -> f64 {
 }
 
 impl MixtureEnthalpy {
-    fn of(y: &[Vec<f64>], i: usize, sp: &[foehncraft_kernels::species::Species], t: f64) -> f64 {
-        sp.iter()
+    fn of(&self, y: &[Vec<f64>], i: usize, t: f64) -> f64 {
+        let h: f64 = self
+            .species
+            .iter()
             .zip(y)
             .map(|(d, y)| y[i] * species_sensible(d, t))
-            .sum()
+            .sum();
+        match &self.real {
+            Some(r) => h + r.departure(&|k| y[k][i], t),
+            None => h,
+        }
+    }
+
+    /// The partial departure enthalpies of the fractions `y` at index `i`
+    /// (zero for an ideal gas).
+    fn partial_at(&self, y: &[Vec<f64>], i: usize, t: f64) -> Partial {
+        self.real
+            .as_ref()
+            .map_or_else(Partial::default, |r| r.partial(&|k| y[k][i], t))
+    }
+
+    /// Those of the interior face between the cells `o` and `n`: the mean
+    /// of the two.
+    fn partial_face(&self, o: usize, n: usize) -> Partial {
+        let mut p = Partial::default();
+        if let (Some(a), Some(b)) = (self.partial.get(o), self.partial.get(n)) {
+            for ((p, a), b) in p.iter_mut().zip(a).zip(b) {
+                *p = 0.5 * (a + b);
+            }
+        }
+        p
+    }
+
+    /// h_i − h_N of species `i` against the closure species at `t` with the
+    /// partial departures `p`.
+    fn over_closure(&self, i: usize, t: f64, p: &Partial) -> f64 {
+        let n = self.species.len() - 1;
+        let h = species_sensible(&self.species[i], t) - species_sensible(&self.species[n], t);
+        if self.real.is_some() {
+            h + p[i] - p[n]
+        } else {
+            h
+        }
     }
 
     /// h_s of cell `c` at T.
     fn cell(&self, c: usize, t: f64) -> f64 {
-        Self::of(&self.y, c, &self.species, t)
+        self.of(&self.y, c, t)
     }
 
     /// h_s of boundary face `fb` at T.
     fn face(&self, fb: usize, t: f64) -> f64 {
-        Self::of(&self.yb, fb, &self.species, t)
+        self.of(&self.yb, fb, t)
     }
 
     /// h_s of cell `c` at T with the mass fractions of old level `k` (1, 2).
     fn cell_old(&self, k: usize, c: usize, t: f64) -> f64 {
         match &self.old {
-            Some((y1, y2)) => Self::of(if k == 1 { y1 } else { y2 }, c, &self.species, t),
+            Some((y1, y2)) => self.of(if k == 1 { y1 } else { y2 }, c, t),
             None => self.cell(c, t),
         }
     }
@@ -1217,10 +1265,18 @@ impl MixtureEnthalpy {
     /// owner through face `f` (W): Σ_i (h_s,i − h_s,N)(T_f) (ρD_i
     /// |S|²/(d·S) (Y_i,N − Y_i,P) + the explicit mixture-averaged flux),
     /// the closure species N taking the rest of the mass flux; `y_n` the
-    /// neighbour's (or the boundary face's) fractions at index `j`.
-    fn diffusion(&self, f: usize, o: usize, y_n: &[Vec<f64>], j: usize, t: f64) -> f64 {
+    /// neighbour's (or the boundary face's) fractions at index `j`, `p` the
+    /// partial departures at the face.
+    fn diffusion(
+        &self,
+        f: usize,
+        o: usize,
+        y_n: &[Vec<f64>],
+        j: usize,
+        t: f64,
+        p: &Partial,
+    ) -> f64 {
         let n = self.species.len();
-        let hn = species_sensible(&self.species[n - 1], t);
         (0..n - 1)
             .map(|i| {
                 let d = self.diff[i][f];
@@ -1228,7 +1284,7 @@ impl MixtureEnthalpy {
                 if d == 0.0 && x == 0.0 {
                     return 0.0;
                 }
-                (species_sensible(&self.species[i], t) - hn) * (d * (y_n[i][j] - self.y[i][o]) + x)
+                self.over_closure(i, t, p) * (d * (y_n[i][j] - self.y[i][o]) + x)
             })
             .sum()
     }
@@ -1508,6 +1564,10 @@ pub struct Scalars {
     /// The species of a mixture (stage SF1): their fields among the
     /// scalars and the mixture of the last refresh.
     species: Option<Box<crate::species::Link>>,
+    /// The phase change of a fog in a reacting flow (C11):
+    /// [`Self::set_phase_reaction`].
+    #[allow(clippy::type_complexity)]
+    phase_reaction: Option<(Vec<Vec<f64>>, Vec<f64>)>,
     /// The source buffer of a species with the explicit part of the
     /// mixture-averaged diffusion (stage H0) added.
     extra_su: Option<Buf>,
@@ -2030,6 +2090,7 @@ impl Scalars {
             vert_side,
             eps_cell,
             species: None,
+            phase_reaction: None,
             extra_su: None,
             les_wall: crate::les::WallHeat::default(),
             spray_species: None,
@@ -3723,14 +3784,17 @@ impl Scalars {
         {
             return None;
         }
-        Some(
-            sp.res
-                .data
-                .iter()
-                .zip(&sp.y_bface)
-                .map(|(d, y)| y[fb] * species_sensible(d, t))
-                .sum(),
-        )
+        let h: f64 = sp
+            .res
+            .data
+            .iter()
+            .zip(&sp.y_bface)
+            .map(|(d, y)| y[fb] * species_sensible(d, t))
+            .sum();
+        Some(match &sp.res.real {
+            Some(r) => h + r.departure(&|k| sp.y_bface[k][fb], t),
+            None => h,
+        })
     }
 
     /// With reactions and `properties = "mixture"`: the heat release of the
@@ -3960,6 +4024,8 @@ impl Scalars {
                 .as_ref()
                 .map_or_else(Vec::new, |s| s.heat.clone()),
             dy: Vec::new(),
+            real: sp.res.real.clone(),
+            partial: Vec::new(),
         }))
     }
 
@@ -5159,6 +5225,13 @@ impl Scalars {
         heat: Vec<f64>,
     ) -> Result<()> {
         let nc = self.nc;
+        let (mut species, mut heat) = (species, heat);
+        if let Some((ys, q)) = &self.phase_reaction {
+            for (r, s) in species.iter_mut().zip(ys) {
+                r.iter_mut().zip(s).for_each(|(r, s)| *r += s);
+            }
+            heat.iter_mut().zip(q).for_each(|(h, q)| *h += q);
+        }
         let idx: Vec<usize> = self
             .species
             .as_deref()
@@ -5213,6 +5286,14 @@ impl Scalars {
             e.reaction_linear = None;
         }
         Ok(())
+    }
+
+    /// The phase change of a fog in a reacting flow (fog track C11): the
+    /// sources dY/dt per transported species and cell (1/s) and the heat
+    /// (W/m³) that every later call of [`Self::set_reaction_with`] adds to
+    /// those of the reactions, until the next call.
+    pub(crate) fn set_phase_reaction(&mut self, species: Vec<Vec<f64>>, heat: Vec<f64>) {
+        self.phase_reaction = Some((species, heat));
     }
 
     /// Sets the mass fractions of the transported species per cell (in
@@ -5526,13 +5607,17 @@ impl Scalars {
             && sp.y_cell.len() == sp.res.data.len()
             && sp.y_cell.first().is_some_and(|y| y.len() > c)
         {
-            return sp
+            let h: f64 = sp
                 .res
                 .data
                 .iter()
                 .zip(&sp.y_cell)
                 .map(|(d, y)| y[c] * species_sensible(d, t))
                 .sum();
+            return match &sp.res.real {
+                Some(r) => h + r.departure(&|k| sp.y_cell[k][c], t),
+                None => h,
+            };
         }
         e.h[e.mat_cell.get(c).copied().unwrap_or(0) as usize].at(t)
     }
@@ -7804,7 +7889,13 @@ fn refresh_energy(
         // a species mixture: h_s(T, Y) of the mixture in place of the
         // material's, the enthalpy of the diffusing species and the
         // standard heat of reaction
-        let mix = e.mix_h.take();
+        let mut mix = e.mix_h.take();
+        // a real-gas mixture (D317): the partial departures per cell
+        if let Some(mx) = mix.as_mut().filter(|m| m.real.is_some()) {
+            let n = mx.y.first().map_or(0, Vec::len).min(tv.len());
+            let p = hostloop::map(dev, n, |c| mx.partial_at(&mx.y, c, tv[c]));
+            mx.partial = p;
+        }
         let free = e.melt.as_deref().and_then(|m| m.free.as_ref());
         if let (Some(w), Some(x), Some((st, o1, o2))) = (free, &mats[0].melting, step) {
             // a phase that melts below a free surface: its heat between two
@@ -7873,10 +7964,14 @@ fn refresh_energy(
                             && mx.dy.len() + 1 == mx.species.len()
                             && mx.dy.iter().all(|d| d.len() >= ni) =>
                     {
-                        let n = mx.species.len();
-                        let hn = species_sensible(&mx.species[n - 1], tu);
-                        hu + (0..n - 1)
-                            .map(|i| mx.dy[i][f] * (species_sensible(&mx.species[i], tu) - hn))
+                        let up = if mf >= 0.0 {
+                            o
+                        } else {
+                            e.neighbour[f] as usize
+                        };
+                        let p = mx.partial.get(up).copied().unwrap_or_default();
+                        hu + (0..mx.species.len() - 1)
+                            .map(|i| mx.dy[i][f] * mx.over_closure(i, tu, &p))
                             .sum::<f64>()
                     }
                     _ => hu,
@@ -7885,9 +7980,11 @@ fn refresh_energy(
                 let jd = match &mix {
                     Some(mx) if mx.diff.first().is_some_and(|d| d.len() == nf) => {
                         if f < ni {
-                            mx.diffusion(f, o, &mx.y, e.neighbour[f] as usize, tf[f])
+                            let n = e.neighbour[f] as usize;
+                            mx.diffusion(f, o, &mx.y, n, tf[f], &mx.partial_face(o, n))
                         } else if mx.yb.first().is_some_and(|y| y.len() > f - ni) {
-                            mx.diffusion(f, o, &mx.yb, f - ni, tf[f])
+                            let p = mx.partial_at(&mx.yb, f - ni, tf[f]);
+                            mx.diffusion(f, o, &mx.yb, f - ni, tf[f], &p)
                         } else {
                             0.0
                         }
@@ -8485,6 +8582,9 @@ impl Scalars {
         let _ = rho;
         let mut link = crate::species::Link::new(res, fields, disc, t_fluid, (mu, k, cp), m_fluid);
         link.pressure = case.fluid.conditions().pressure;
+        if let Some(real) = link.res.real.as_mut() {
+            real.pressure = link.pressure;
+        }
         if link.mixture_averaged() {
             self.extra_su = Some(dev.alloc(self.nc)?);
         }
@@ -9462,7 +9562,8 @@ pub(crate) fn summaries_on(
                     enthalpy -= m[f] * hv;
                     // with a mixture: the enthalpy of the diffusing species
                     if let Some(mx) = &mixture_d {
-                        enthalpy += mx.diffusion(f, o, &mx.yb, fb, pf);
+                        let p = mx.partial_at(&mx.yb, fb, pf);
+                        enthalpy += mx.diffusion(f, o, &mx.yb, fb, pf, &p);
                     }
                 }
                 if held.is_some_and(|h| h.0[o]) {
