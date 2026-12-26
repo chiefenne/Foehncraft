@@ -10,6 +10,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 555 | [Pack and hold: give the melt its pvT law](#packing-holding) |
 | 560 | [Let the melt crystallise](#crystallisation) |
 | 562 | [Run whole cycles: the mould, its coolant, the ejection](#mould-cycle) |
+| 564 | [Get the stress, the shrinkage and the warpage of the part](#moulding-stress) |
 
 ---
 
@@ -610,3 +611,86 @@ the cavity side of the account misses about 1 % from the filling; with a
 Cases: `mould_cycle_slit.toml`, `mould_wall_steady.toml`,
 `mould_cooled_box.toml`; check `python3 tools/check/mould_cycle.py`;
 [gallery 562](../gallery/plastics.md#mould-cycle).
+
+---
+
+<a id="moulding-stress"></a>
+## 564. Get the stress, the shrinkage and the warpage of the part
+
+**Two runs.** The flow run moulds the part and writes its fields often
+enough to follow the pressure (here every 0.2 s); a structural case
+marches through them:
+
+```sh
+foehn flow examples/cases/flow/mould_cycle_slit.toml --out output/mould_cycle_slit \
+    --set output.fields_every=100
+foehn call structure.run --input examples/cases/tools/structure_moulded_strip.json
+```
+
+**The structural case** is the part as a solid (a generated block or a
+Gmsh mesh of second order), its material, and:
+
+```toml
+[materials.polymer]
+young = 2.0e9
+poisson = 0.35
+density = 1000.0
+expansion = 8.0e-5
+# relaxation_time = [[293.15, 1.0e6], [323.15, 30.0], [363.15, 3.0]]   # K, s
+
+[solidification]
+series = "../../../output/mould_cycle_slit/series.json"
+pressure = "pressure"          # the cell field of the melt pressure
+pressure_reference = 101325.0  # taken off it (the fields are absolute)
+set_field = "crystallinity"    # solid where this field is above ...
+set_above = 0.25               # ... this value
+steps_per_file = 2
+cool_to = 293.15               # the free part cools to this
+cool_steps = 4
+# cool_time = 600.0            # s, only for a relaxation time
+held = [                       # what the mould holds until it lets go
+    { part = "strip", surface = "ymin", fix = ["all"] },
+    { part = "strip", surface = "ymax", fix = ["all"] },
+    { part = "strip", surface = "xmin", fix = ["all"] },
+    { part = "strip", surface = "xmax", fix = ["all"] },
+    { part = "strip", surface = "zmin", fix = ["uz"] },
+    { part = "strip", surface = "zmax", fix = ["uz"] },
+]
+# release = 12.0               # s; default: when the fields end
+```
+
+1. **What decides "set".** With `set_field` the part is solid where that
+   field is above `set_above` (the crystallinity of a melt that
+   crystallises). Without it the `solidus` of the material decides, for an
+   amorphous melt its glass or no-flow temperature. What is still melt
+   when the fields end sets on the way to `cool_to`.
+2. **What the mould holds.** Name every face of the cavity in `held`; the
+   planes of a two-dimensional flow run hold `uz`. `[[supports]]` stay
+   for good: give the free part three nodes that stop it from drifting
+   and turning and hold nothing else (`at = [...]` with `all`, with two
+   and with one direction; see `moulded_strip.toml`).
+3. **Read the result.** `solidification_<step>.vtk` holds the state when
+   the mould has let go and the state at the end: `displacement` (the
+   shrinkage and the warpage, against the cavity), `stress_xx` …,
+   `frozen_pressure` (Pa, what the melt pressed with when the layer set)
+   and `set_temperature` (K). `result.json` has the same at the
+   `[points]`.
+4. **Check the layers.** The length of a strip follows from its layers,
+   each with (1 − 2ν) p_s / E + α (T_room − T_s), and its bow from
+   12/h³ ∫ ε (y − h/2) dy: `tools/check/moulding_stress.py` does both.
+
+**Warpage** needs nothing more: mould the part with unequal walls and
+run the same structural case on those fields
+(`moulded_strip_warped.toml`).
+
+**Limits.** See [gallery 564](../gallery/plastics.md#moulding-stress): the
+mould lets go of the whole part at once (no ejector pins, no ejection
+force, no friction); it holds the part even in tension; small strains;
+under a melt pressure an element sets as a whole, so take at least eight
+elements across a wall; no stress from the shear of the flow; no measured
+stress profile to compare with. `release` needs `held`, and `set_field`
+does not go with `initial` (STR001).
+
+Cases: `structure/moulded_strip.toml`, `structure/moulded_strip_warped.toml`;
+check `python3 tools/check/moulding_stress.py`;
+[gallery 564](../gallery/plastics.md#moulding-stress).

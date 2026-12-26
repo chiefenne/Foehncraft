@@ -10,6 +10,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 555 | [Packing and holding: a melt that can be compressed](#packing-holding) | P3 | `[vof.phase.pvt]` (Tait law), `derived = ["packing"]`: fields `melt_density`, `volumetric_shrinkage` |
 | 560 | [Crystallisation by cooling rate: a crystalline skin, a core kept warm by its own heat](#crystallisation) | P4 | `[vof.phase.crystallisation]`, scalar `nakamura`, `derived = ["crystallinity"]`, `no_flow_temperature` |
 | 562 | [A whole moulding cycle: steel, coolant, and a mould that warms up to its periodic state](#mould-cycle) | P5 | `[mould]`: walls, steel, coolant, `start_from`, `open_time`, `ejection_temperature`; table `mould.csv` |
+| 564 | [The stress a moulding keeps: frozen-in pressure, shrinkage and the bow of a strip](#moulding-stress) | R2 | structure `[solidification]`: `pressure`, `set_field`, `held`, `release`, `relaxation_time`; fields `frozen_pressure`, `set_temperature` |
 
 ---
 
@@ -641,3 +642,102 @@ Cases: `mould_cycle_slit.toml`, `mould_wall_steady.toml`,
 `mould_cooled_box.toml`; one check command
 `python3 tools/check/mould_cycle.py`;
 [recipe 562](../recipes/plastics.md#mould-cycle).
+
+---
+
+<a id="moulding-stress"></a>
+## 564. The stress a moulding keeps: frozen-in pressure, shrinkage and the bow of a strip
+
+<img src="../figures/gallery/moulding_stress.png" alt="Three long sections of a moulded strip 40 mm long and 2 mm thick, the gate at the left. Top the frozen-in pressure: nearly 400 bar in the layers at both walls, falling to about 200 bar in the core towards the far end. Middle the stress along the free strip at 20 °C: blue (compression, up to 6 MPa) in the layers at the walls, red (tension, up to 3 MPa) in the core. Bottom the strip moulded with its upper wall 30 K warmer, drawn with its bow 20 times too large: it hangs through like a bowl, hollow on its upper, warm side." width="800" height="512">
+
+<img src="../figures/gallery/moulding_stress_profiles.png" alt="Four graphs. Across the 2 mm of the strip, half way along: the frozen-in pressure, 390 bar at the walls and 250 bar inside for the cycle with its mould, and less even for the strip with a warm upper wall; the temperature the layers set at, 90 °C at the walls and 111 °C in the middle, and 105 to 115 °C in the upper half of the strip with the warm wall; the stress along the strip, from 5 MPa compression at the walls to 2.5 MPa tension in the middle. Right the line of the bowed strip, 161 µm below the line through its ends in the middle, on the line of a beam with the curvature of its layers." width="800" height="234">
+
+When the mould opens, a moulding is not at peace. Every layer of it set
+at another moment: the skin early, under the full holding pressure, the
+core seconds later, under what was left of it, and warmer. This stage
+(R2) computes what that leaves behind: the stress the part keeps, how
+much it shrinks, and how it bows when one side of the mould was warmer.
+
+**How.** The structure solver marches through the fields of the flow run
+(`[solidification]`, the march of [gallery 515](structure.md#residual-stress)),
+now with the melt pressure. The melt carries its pressure and nothing
+else. A point sets when its crystallinity passes a threshold
+(`set_field`, `set_above`; without them: when it falls through the
+`solidus` of its material), and it starts from the stress of the melt at
+that moment, the frozen-in pressure p_s
+(Baaijens 1991; Jansen and Titomanlio 1996):
+
+σ = −p_s I + C : (ε − ε_s − α (T − T_s))
+
+The mould holds the part on the surfaces named in `held` and lets go of
+all of them at once (`release`, default: when the fields end); then the
+part cools to `cool_to`. An optional `relaxation_time` over the
+temperature lets the stress deviator relax (one Maxwell element).
+
+```toml
+[solidification]
+series = "../../../output/mould_cycle_slit/series.json"
+pressure = "pressure"
+pressure_reference = 101325.0  # the fields hold absolute pressures
+set_field = "crystallinity"
+set_above = 0.25
+cool_to = 293.15
+held = [
+    { part = "strip", surface = "ymin", fix = ["all"] },
+    # ... the other faces of the cavity
+]
+```
+
+**The strip of the moulding cycle** (`moulded_strip.toml` on the fields of
+`mould_cycle_slit.toml`, [gallery 562](#mould-cycle); 320 twenty-node
+hexahedra, E = 2 GPa, ν = 0.35, α = 8·10⁻⁵/K, round values and no grade).
+Half way along, the layers at the walls set under 388 bar and at 90 °C,
+the core under 258 bar and at 111 °C. A layer that set under a higher
+pressure wants to grow more when the mould lets go, by
+(1 − 2ν) p_s / E, and one that set colder has less cooling ahead of it:
+the free strip at 20 °C carries 4.9 MPa of compression at its skin and
+2.5 MPa of tension in its core, adding up to nothing over the thickness,
+and nothing across. It is 84.7 µm (0.21 %) shorter than the cavity; the
+sum of its layers, each with its growth (1 − 2ν) p_s / E and its
+shrinkage α (T_room − T_s) read from the result, gives 82.9 µm.
+
+**With a relaxation time** (30 s at 50 °C, 3 s at 90 °C) the largest von
+Mises stress in the mould before it lets go falls from 27.1 to 18.9 MPa;
+the free strip keeps 4.5 MPa at its skin and is 80.9 µm shorter.
+
+**One wall 30 K warmer** (`moulded_strip_warped.toml`: the crystallising
+slit with its upper wall at 80 °C). The upper layers set later, under a
+lower pressure and warmer; they grow less and shrink more. The free strip
+bows towards the warm side: its middle stands 161 µm off the line through
+its ends, with a curvature of 0.838 per metre. A beam with the layers of
+the result, κ = 12/h³ ∫ ε(y) (y − h/2) dy, gives 0.843 per metre (right
+graph).
+
+**Checks.** Exact: a slab that sets layer by layer under a falling
+pressure keeps (1 − 2ν)/(1 − ν) (mean p_s − p_s) in its plane and the
+strain α ΔT + (1 − 2ν) mean p_s / E, both to 10⁻⁶; a strip that sets from
+one side bows with the curvature of its layers to 0.1 %; a block moulded
+through field files is born at the pressure and temperature of the moment
+its crystallinity passes the threshold, to 10⁻⁹; a held shear stress
+relaxes by exp(−t/λ) for any step. On the cases: the two layer formulas
+above, within the bands 5 % (length; found 2 %) and 10 % (curvature;
+found 0.5 %) that were set before the comparison.
+
+**What it does not do.** The mould lets go of the whole part in one step:
+there are **no ejector pins, no ejection force and no friction** in this
+stage (maintainer decision of 2026-12-25). The mould holds the part even
+where the part pulls away from it (no loss of contact, so no shrinkage
+in the mould under a falling pressure). Small strains; the stress does
+not act back on the flow, so no sink marks. Under a melt pressure an
+element sets as a whole, so the layers are as thick as the elements. The
+shear stress of the flow (frozen-in orientation, flow-induced stress) is
+left out, as are the dependence of E, ν and α on crystallinity and
+pressure. One Maxwell element, linear between the points of its table.
+No comparison with a measured stress profile: layer-removal measurements
+are published (Zoetelief, Douven and Ingen Housz 1996; Jansen and others
+1999), but a comparison needs the laws of their grades, which this stage
+does not have. Runs on the CPU.
+
+Cases: `structure/moulded_strip.toml`, `structure/moulded_strip_warped.toml`;
+one check command `python3 tools/check/moulding_stress.py`;
+[recipe 564](../recipes/plastics.md#moulding-stress).
