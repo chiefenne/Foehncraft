@@ -61,6 +61,7 @@ instead.
 - [Cavitation runs: the sheet onset and the cavity pressure](#cavitation-runs)
 - [A GPU entry with one thread for a block of particles](#gpu-serial-threads)
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
+- [Making large CPU runs faster](#run-time)
 - [Plumes in the atmosphere](#plumes-in-the-atmosphere)
 - [Heat sinks against measurements (metal and air on one mesh)](#measured-heat-sinks)
 - [Settings searches: what makes a gain look larger than it is](#settings-searches)
@@ -3095,6 +3096,22 @@ change of the sources.
   steeply, and looked plausible. Nothing warned; since then a cap that
   still acts at the end gives TURB008. Look at ν_t of the undisturbed wind
   before you compare a plume.
+
+<a id="run-time"></a>
+## Making large CPU runs faster
+
+- **Split work by matrix entries, not by rows.** On a stretched mesh a
+  coarse multigrid level has a few thousand rows with hundreds of entries
+  each. A rule "small levels on one core" that counts rows left most cores
+  idle there and cost much of the time of the pressure solver.
+- **Look for the windows in which one thread works.** `perf record -g` and
+  the share of time slices with samples of a single thread show the serial
+  parts at once; a list of the most expensive functions does not.
+- **Large pages and other allocators gave nothing** (15.1 to 15.7 s against
+  14.7 s).
+- **The order of the cells decides more than most settings:** 1 million
+  cells in random order took 2.5 times as long as in the order of the
+  mesher. The run names it (`cell-order`).
 
 <a id="measured-heat-sinks"></a>
 ## Heat sinks against measurements (metal and air on one mesh)
