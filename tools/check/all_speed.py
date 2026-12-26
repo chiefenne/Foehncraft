@@ -24,7 +24,8 @@ still air with the pseudo-time step per cell; stage AS9b: the tests of the
 start from a run on a coarser mesh, of the ramp of the acoustic Courant
 number and of the implicit cross diffusion of k-ω SST; stage AS9: the Mach disk
 of a round under-expanded jet against its measured place; stage AS10a: the
-far field, with an airfoil at Mach 2 and a pressure pulse) and their pictures, and
+far field, with an airfoil at Mach 2 and a pressure pulse; a
+reacting afterburner, lit and unlit) and their pictures, and
 prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
@@ -32,7 +33,7 @@ pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-eighteen picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+nineteen picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -68,6 +69,7 @@ sys.path.insert(0, str(REPO))
 
 # the exact nozzle flow, the exact shock tube, the exact flow past a corner,
 # the exact piston flows and the exact flows of a real gas (Python only)
+from tools.plot import afterburner as engine
 from tools.plot import closed_vessel_exact as hydrogen_vessel
 from tools.plot import diamond_airfoil as airfoil
 from tools.plot import hydrogen_air_contact as low_mach_contact
@@ -1272,6 +1274,44 @@ def fixed_pulse(result, solves):
     return big > 0.10, f"the ring comes back: {100 * big:.0f} % of the pulse, more than twice the far field's band"
 
 
+def afterburner_lit(result, solves):
+    """The lit afterburner: converged, the carbon and the heat of the gas at the nozzle exit against the
+    fuel, the exhaust gas and the reactions, and a flame that holds. No measurement of this geometry."""
+    v = engine.numbers(str(WORK / "afterburner"), True)
+    carbon, heat = v["carbon at the exit over that given"], v["heat of the gas over that of the reactions"]
+    burnt = v["share of the fuel's heat released"]
+    checks = [
+        ("converged", solves[0]["converged"]),
+        ("carbon within 2 %", abs(carbon - 1.0) < 0.02),
+        ("heat within 4 %", abs(heat - 1.0) < 0.04),
+        ("more than half of the fuel's heat released", burnt > 0.5),
+    ]
+    ok, missed = all_of(checks)
+    return ok, (
+        f"{v['total temperature at the exit (K)']:.0f} K at the nozzle exit, {100 * burnt:.0f} % of the heat released, "
+        f"carbon {100 * (carbon - 1):+.1f} %, heat {100 * (heat - 1):+.1f} %, {solves[0]['iterations']} it.{missed}"
+    )
+
+
+def afterburner_unlit(result, solves):
+    """The same engine unlit: the total temperature of the exhaust gas is kept, and the thrust per mass flow
+    of the lit run is larger by the square root of the total temperatures."""
+    cold, lit = engine.numbers(str(WORK / "afterburner_unlit"), False), engine.numbers(str(WORK / "afterburner"), True)
+    t0, t0_lit = (v["total temperature at the exit (K)"] for v in (cold, lit))
+    gain = lit["thrust per mass flow (N s/kg)"] / cold["thrust per mass flow (N s/kg)"]
+    law = math.sqrt(t0_lit / t0)
+    checks = [
+        ("converged", solves[0]["converged"]),
+        ("total temperature kept within 0.5 %", abs(t0 / 1000.0 - 1.0) < 0.005),
+        ("thrust per mass flow as the root of the total temperatures within 3 %", abs(gain / law - 1.0) < 0.03),
+    ]
+    ok, missed = all_of(checks)
+    return ok, (
+        f"thrust {cold['thrust (kN)']:.1f} kN, lit {lit['thrust (kN)']:.1f}; per mass flow x{gain:.3f}, "
+        f"root of the temperatures x{law:.3f}; {t0:.1f} K of 1000{missed}"
+    )
+
+
 def restart(case_file, at, folder, settings=()):
     """A step that runs a case to its end and again from its restart file
     of step `at` (stage AS4c): both ends have the same bytes."""
@@ -1736,6 +1776,9 @@ def main():
         step("airfoil in a far field", *case("diamond_airfoil_mach2", far_airfoil))
         step("pulse leaves through a far field", *case("pressure_pulse_far_field", far_pulse))
         step("pulse between fixed outlets", *case("pressure_pulse_fixed_outlets", fixed_pulse))
+        # the reacting afterburner: all parts together
+        step("reacting afterburner, lit", *case("afterburner", afterburner_lit, allowed=("BAL001", "BAL004")))
+        step("afterburner unlit, nozzle closed", *case("afterburner_unlit", afterburner_unlit, allowed=("BAL001", "BAL004")))
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -1834,6 +1877,11 @@ def main():
             plot + ["tools.plot.pressure_pulse", out("pictures"), out("pressure_pulse_far_field"),
                     out("pressure_pulse_fixed_outlets")],
             pictures(["pressure_pulse_far_field.png"]),
+        )
+        step(
+            "pictures of the afterburner",
+            plot + ["tools.plot.afterburner", out("pictures"), out("afterburner"), out("afterburner_unlit")],
+            pictures(["afterburner_lit.png", "afterburner_pipe.png", "afterburner_axis.png"]),
         )
     finish()
 

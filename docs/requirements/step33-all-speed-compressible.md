@@ -2649,6 +2649,39 @@ whether gas enters or leaves, below or above the speed of sound.
 - **Open.** No vortex correction for the lift of a subsonic airfoil in a
   small box; no real gas; not run on several ranks or a GPU.
 
+### 9.23 All parts together: a reacting afterburner (2026-12-25)
+
+The case the all-speed plan was made for beside the hydrogen work: a
+flame at Mach 0.2 and an under-expanded plume in one steady run
+([gallery 538](../gallery/species.md#reacting-afterburner)).
+
+- **The case.** `afterburner.toml`, a wedge of 2 degrees, 18 770 cells:
+  exhaust gas (3.1 bar, 1000 K, 17 % oxygen) in a pipe of 0.8 m, methane
+  from two rings, two V-shaped flame holders, a converging-diverging
+  nozzle (throat 0.56 m), the air at 11 km at Mach 0.8 through two far
+  fields and a pressure outlet behind the jet. k-ω SST, hybrid flux with
+  the threshold of stage AS9, eddy dissipation with the two steps of
+  Westbrook & Dryer. `afterburner_unlit.toml`: no fuel, the throat closed
+  to 0.455 m, the same air flow.
+- **Numbers.** Converged to 10⁻⁶ in 1068 and 635 outer iterations. Lit:
+  62.24 kg/s, 1973 K at the nozzle exit, 88.9 kN; unlit: 59.72 kg/s,
+  999 K, 60.3 kN. Thrust per mass flow 1.416 times larger, root of the
+  total temperatures 1.405. The first law of the lit run closes to
+  7·10⁻⁵ of the energy flows; read from the cells of one cross-section at the
+  nozzle exit, carbon is 0.7 % and the heat 2.1 % above what was given.
+  On 9 265, 18 770 and 36 162 cells the thrust is 88.6, 88.9
+  and 89.1 kN, the temperature 2007, 1973 and 1955 K, the released share 76 %.
+- **The solver fix.** Without `kinetic_limit` the eddy dissipation model
+  ran the reverse of the CO oxidation at the mixing rate. The first
+  reaction of a pair now runs alone; with the limit nothing changed.
+- **What failed.** Fuel rings on the radii of the flame holders: wakes at
+  twice the stoichiometric fuel, blow-out. The Arrhenius limit: blow-out,
+  the two-step scheme is too slow at 1000 K. A mesh of 75 080 cells from
+  the same rough start: the opening jet broke down on its axis after
+  113 outer iterations.
+- **Not a validation:** no measurement of this geometry. Checks are the
+  balances and the thrust law.
+
 ## 10. Checks
 
 D201: exact solutions and measurements only; no numbers of other codes.

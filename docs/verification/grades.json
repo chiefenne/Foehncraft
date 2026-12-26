@@ -1624,6 +1624,21 @@
    }
   },
   {
+   "id": "chemistry.afterburner",
+   "title": "Reacting flow from Mach 0.2 to an under-expanded plume on the all-speed solver: an afterburner with flame holders and nozzle, lit and unlit",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measurement of this geometry: a balance check, not a validation; the efficiency follows from the mixing model",
+    "the eddy dissipation model without its Arrhenius cap cannot tell whether a flame holds (with the cap the two-step scheme goes out here); no soot, no radiation, walls without friction or cooling",
+    "a mesh of 75 080 cells does not start from the rough start fields (the opening jet breaks down on the axis); it needs the start from a coarser result"
+   ],
+   "range": {}
+  },
+  {
    "id": "compressible.species",
    "title": "Species mixtures and reacting flows in the all-speed form: the gas of the composition of every cell (stage AS7)",
    "grade": "partial",
@@ -1634,7 +1649,7 @@
    "gaps": [
     "a contact of two gases of different temperatures moved at 100 m/s keeps wiggles of about ±2 % in velocity (hydrogen at 300 K, air at 560 K; ±0.2 % at one temperature): the part of the temperature, which one gas with the same density ratio shows as well (step page section 9.16)",
     "the contact of the two-gas tube is smeared over about five cells (the middle of the hydrogen mass fraction 2.7 cells behind the exact place, of its mole fraction 1.8 cells ahead)",
-    "the stiff reactor at the local pressure runs on a GPU since G7 (kernel bitwise with the CPU threads; the GPU run of the reacting all-speed cases waits for the maintainer's gryz01 run, tools/check/chemistry_gpu.py --gpu); flame-speed, edm and table run on the CPU threads beside a GPU flow; sprays and mixtures of real gases are refused (the fog runs since stage C10, fog.compressible); species with a turbulence model (allowed since stage AS8) have no check yet",
+    "the stiff reactor at the local pressure runs on a GPU since G7 (kernel bitwise with the CPU threads; the GPU run of the reacting all-speed cases waits for the maintainer's gryz01 run, tools/check/chemistry_gpu.py --gpu); flame-speed, edm and table run on the CPU threads beside a GPU flow; sprays and mixtures of real gases are refused (the fog runs since stage C10, fog.compressible); species with a turbulence model are checked in chemistry.supersonic_hydrogen and chemistry.afterburner",
     "a reaction faster than the time step needs BDF1: with BDF2 the closed vessel ended 159 K too hot, 9 % above its pressure",
     "molecular diffusion with Schmidt or Lewis numbers per species only: mixture-averaged diffusion coefficients come with the hydrogen stage H0 (D432)",
     "on a deforming mesh the species rows store ρY non-conservatively (not exactly conservative where the density changes fast), and the face density stays interpolated; rotating frames keep the interpolated face density too",
