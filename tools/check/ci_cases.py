@@ -158,7 +158,7 @@ FLOW = {
         "two_fluid_cavitation_erosion",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
         "engine_piston_bundle", "engine_piston_expression", "engine_piston_layer_events",
-        "engine_valve_cycle", "engine_valve_channel",
+        "engine_valve_cycle", "engine_valve_channel", "engine_crank_cycles",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
         # all-speed compressible flow (step 33, stages AS1 to AS4d and AS4b)
         "sound_pulse_tube", "compressible_tube_filling", "cavity_re100_compressible",
