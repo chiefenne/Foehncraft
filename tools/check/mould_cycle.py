@@ -45,7 +45,7 @@ EXACT = 1e-9
 # the cavity side (what came in against where it went) closes within this
 # share of what came in: the heat of the air and the sums of the table over
 # the steps (3 % until the energy equation moved with the fluxes of the
-# melt, D573; the band came down after a run of 2 s showed 0.08 %)
+# melt, D579; the band came down after a run of 2 s showed 0.08 %)
 CAVITY = 0.005
 # the periodic state: the heat the steel holds at the end of the last cycle
 # is within this share of that of the cycle before

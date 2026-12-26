@@ -175,11 +175,9 @@ seven orders. Behind the front of a slit it vanishes; at the front and
 around the pin it is missing. The front stays nearly flat across the slit:
 the walls take the air out as fast as the melt comes, and the angle at
 which a real front meets the wall is not modelled. The heat balance of the
-report does not close in a filling yet (it lacks about half of the heat
-flows in the cold slit: its ledger counts the stored heat and the heat
-that comes in with the heat capacity of the air), so the temperatures are
-checked by their plausibility only: the cooled layer has the thickness
-√(a t) that conduction gives. No measured case yet: the published filling
+report closes to round-off since [579](#mould-cycle) (4.5·10⁻¹³ in the
+cold slit); the temperatures themselves are checked by their plausibility
+only: the cooled layer has the thickness √(a t) that conduction gives. No measured case yet: the published filling
 experiments found so far rest on material data of commercial libraries.
 The weld-line field, trapped air and short shots are in
 [547](#weld-lines-short-shots). Evaluated on the host, one rank, not run on
@@ -261,7 +259,7 @@ same length of developed flow:
 
 The lead of about 1 mm (half the height of the slit) does not grow.
 
-<img src="../figures/gallery/mould_filling_short_shot.png" alt="Above: a slit 40 mm long and 1 mm high; the melt fills it from the left to 18.5 mm, black at the walls, orange in the middle, the rest of the cavity is empty. Below: the filled length over the time for three gate pressures: each curve rises steeply for 0.02 s and then turns flat, at 10.5 mm for 15 bar, 18.5 mm for 40 bar and 29.4 mm for 80 bar; a thin line marks the end of the cavity at 40 mm" width="812" height="348">
+<img src="../figures/gallery/mould_filling_short_shot.png" alt="Above: a slit 40 mm long and 1 mm high; the melt fills it from the left to 18.6 mm, black at the walls, orange in the middle, the rest of the cavity is empty. Below: the filled length over the time for three gate pressures: each curve rises steeply for 0.02 s and then turns flat, at 10.5 mm for 15 bar, 18.6 mm for 40 bar and 30.2 mm for 80 bar; a thin line marks the end of the cavity at 40 mm" width="812" height="348">
 
 **Short shots.** `mould_filling_short_shot.toml`: the Cross-WLF melt of
 544 at 230 °C in a slit 1 mm high with walls at 50 °C, the gate at 40 bar.
@@ -269,8 +267,8 @@ The lead of about 1 mm (half the height of the slit) does not grow.
 | Gate pressure | Filled length after 0.5 s (of 40 mm) |
 |---|---|
 | 15 bar | 10.5 mm |
-| 40 bar (the case) | 18.5 mm |
-| 80 bar | 29.4 mm |
+| 40 bar (the case) | 18.6 mm |
+| 80 bar | 30.2 mm |
 
 The melt runs for as long as the pressure rises (0.02 s) and then slows
 within a tenth of a second: the two layers at the walls stand at the cap
@@ -336,13 +334,13 @@ from 0.3 s and lets go at 3 s; the run takes 44 s on one thread.
 
 | Time | Gate | Middle | End | Melt in the middle | Weight |
 |---|---|---|---|---|---|
-| 0.25 s, full since 0.06 s | 80 bar | 76 bar | 75 bar | 230 °C | 75.85 mg |
-| 0.5 s | 400 bar | 396 bar | 394 bar | 228 °C | 78.25 mg |
-| 1 s | 399 bar | 394 bar | 391 bar | 219 °C | 78.81 mg |
-| 2 s | 399 bar | 380 bar | 370 bar | 189 °C | 79.67 mg |
+| 0.25 s, full since 0.06 s | 80 bar | 76 bar | 75 bar | 230 °C | 75.80 mg |
+| 0.5 s | 400 bar | 396 bar | 394 bar | 228 °C | 78.21 mg |
+| 1 s | 399 bar | 394 bar | 391 bar | 219 °C | 78.78 mg |
+| 2 s | 399 bar | 380 bar | 370 bar | 189 °C | 79.66 mg |
 | 3 s, the gate lets go | 398 bar | 350 bar | 320 bar | 160 °C | 80.26 mg |
-| 3.2 s | 4 bar | 70 bar | 125 bar | 154 °C | 79.25 mg |
-| 4 s | 1 bar | 0 | 0 | 136 °C | 79.25 mg |
+| 3.2 s | 4 bar | 71 bar | 124 bar | 154 °C | 79.24 mg |
+| 4 s | 1 bar | 0 | 0 | 136 °C | 79.24 mg |
 
 The step to 400 bar reaches the end of the cavity at once: the melt is
 still thin, and compressing it takes 3 % more of it. Then the frozen
@@ -352,7 +350,7 @@ is the curve a pressure sensor in a cavity draws. When the gate lets go,
 the melt that the pressure had stored runs back out (the gate of this
 case is as wide as the part and has not frozen), the pressure in the
 cavity is gone within 0.8 s, and from there the cooling melt comes off
-the wall: voids, 0.24 % of the volume one second after the release.
+the wall: voids, 0.25 % of the volume one second after the release.
 
 <img src="../figures/gallery/mould_packing_weight.png" alt="The weight of the part over the time for holding pressures of 200, 400 and 600 bar: three curves that jump to 77, 78 and 79 mg at 0.3 s, rise in parallel to 79.4, 80.3 and 80.9 mg at 3 s and then fall within a tenth of a second to nearly the same weight, 79.1 to 79.2 mg" width="800" height="297">
 
@@ -361,9 +359,9 @@ pressures:
 
 | Holding pressure | Weight gained in the hold | Weight at 3 s | After the gate let go | Voids at 4 s |
 |---|---|---|---|---|
-| 200 bar | 4.7 % | 79.43 mg | 79.13 mg | 0.37 % |
-| 400 bar (the case) | 5.8 % | 80.26 mg | 79.25 mg | 0.24 % |
-| 600 bar | 6.7 % | 80.92 mg | 79.28 mg | 0.22 % |
+| 200 bar | 4.8 % | 79.42 mg | 79.12 mg | 0.38 % |
+| 400 bar (the case) | 5.9 % | 80.25 mg | 79.24 mg | 0.25 % |
+| 600 bar | 6.8 % | 80.92 mg | 79.27 mg | 0.22 % |
 
 More pressure, more weight, as long as it is held. Let go before the
 gate has frozen, the three parts end within 0.2 % of each other: what the
@@ -377,7 +375,7 @@ of the same cavity: 0.6 mm high and 4 mm long, two blocks cut out of the
 mesh at the temperature of the mould. Now the curve is that of a real
 cycle. The thin gate freezes first: 0.7 s after the start no melt comes
 through it and the weight of the part stands. From there the cavity is on
-its own, and its pressure falls with the cooling, from 385 bar to that of
+its own, and its pressure falls with the cooling, from 380 bar to that of
 the air at 2.4 s, while the machine still pushes with 400 bar in front of
 the gate. Then the part shrinks away from the wall (voids, 1.3 % of the
 volume at 4 s). When the machine lets go at 3 s, nothing happens: no melt
@@ -385,8 +383,8 @@ runs back.
 
 | Gate pressure let go at | Weight of the part at 4 s |
 |---|---|
-| 0.45 s | 78.74 mg |
-| 0.6 s | 79.71 mg |
+| 0.45 s | 78.72 mg |
+| 0.6 s | 79.68 mg |
 | 0.9 s | 80.83 mg |
 | 1.5 s | 80.85 mg |
 | 3 s (the case) | 80.89 mg |
@@ -567,7 +565,7 @@ table `mould.csv` is the heat account of the cycle, and
 `ejection_temperature` names the time from which the part can be taken
 out.
 
-<img src="../figures/gallery/mould_cycle.png" alt="Above: the part, 40 mm long and 2 mm thick, between two plates of steel 10 mm thick, at the end of the sixth cycle. The part is dark (50 to 90 °C) with a bright spot of 180 °C at the gate on the left; the steel is brightest next to the part (52 °C, and 75 °C beside the gate) and darkest (41 °C) at its far side, where the coolant is. Middle: the temperature of the cavity wall over six cycles of 12 s with pauses of 3 s: a saw-tooth that jumps up when the melt arrives and falls for the rest of the cycle, climbing from 40 °C to a top of 51 °C in the first cycle and 58 °C from the fourth on. Below: bars per cycle of the heat that came in with the melt (43 J), went to the mould (34 J), was left in the part (5 to 6 J), left with the volume given up (2 J) and went to the coolant: 15 J in the first cycle, 29 J in the second, 34 J from the fourth on, as much as the mould gets." width="800" height="771">
+<img src="../figures/gallery/mould_cycle.png" alt="Above: the part, 40 mm long and 2 mm thick, between two plates of steel 10 mm thick, at the end of the sixth cycle. The part is dark (50 to 90 °C) with a bright spot of 180 °C at the gate on the left; the steel is brightest next to the part (52 °C, and 75 °C beside the gate) and darkest (41 °C) at its far side, where the coolant is. Middle: the temperature of the cavity wall over six cycles of 12 s with pauses of 3 s: a saw-tooth that jumps up when the melt arrives and falls for the rest of the cycle, climbing from 40 °C to a top of 52 °C in the first cycle and 58 °C from the fourth on. Below: bars per cycle of the heat that came in with the melt (43 J), went to the mould (34 J), was left in the part (6 J), left with the volume given up (2 to 3 J) and went to the coolant: 15 J in the first cycle, 29 J in the second, 34 J from the fourth on, as much as the mould gets." width="800" height="771">
 
 **Six cycles.** `mould_cycle_slit.toml` is the crystallising slit of
 [560](#crystallisation) (melt of 230 °C, filled at 80 bar, held at
@@ -578,15 +576,15 @@ cycles. Each cycle is a run of two minutes on one thread.
 
 | Cycle | Cavity wall when the shot comes | Hottest | Steel holds at the end | Coolant takes | 95 % of the part below 90 °C from |
 |---|---|---|---|---|---|
-| 1 | 40.0 °C | 51.5 °C | 20.1 J | 14.6 J | 10.9 s |
-| 2 | 46.5 °C | 56.4 °C | 25.4 J | 28.9 J | 11.4 s |
-| 3 | 48.2 °C | 57.7 °C | 26.8 J | 32.6 J | 11.5 s |
-| 4 | 48.6 °C | 58.0 °C | 27.1 J | 33.6 J | 11.6 s |
-| 6 | 48.7 °C | 58.2 °C | 27.2 J | 33.9 J | 11.5 s |
+| 1 | 40.0 °C | 51.6 °C | 20.3 J | 14.8 J | 10.9 s |
+| 2 | 46.5 °C | 56.6 °C | 25.6 J | 29.1 J | 11.4 s |
+| 3 | 48.2 °C | 57.9 °C | 27.0 J | 32.9 J | 11.5 s |
+| 4 | 48.6 °C | 58.2 °C | 27.3 J | 33.9 J | 11.6 s |
+| 6 | 48.8 °C | 58.3 °C | 27.4 J | 34.2 J | 11.6 s |
 
 The mould needs four cycles to find its periodic state. From then on the
-coolant takes in a cycle what the part gives the steel (33.9 J), the wall
-swings between 49 and 58 °C, and the part is ready to come out 0.6 s later
+coolant takes in a cycle what the part gives the steel (34.2 J), the wall
+swings between 49 and 58 °C, and the part is ready to come out 0.7 s later
 than in the cold mould of the first shot: a first shot says little about
 the cycle time of a running machine.
 
@@ -595,21 +593,22 @@ temperature):
 
 | | J |
 |---|---|
-| came in with the melt (through the gate, with the heat its crystals can set free) | 42.57 |
-| went into the mould | 33.92 |
-| still in the part when the mould opens (mean 75 °C) | 5.73 |
-| left the books with the volume the melt gave up (`shrinkage_heat`) | 2.37 |
-| missing | 0.55 (1.3 %) |
+| came in with the melt (through the gate, with the heat its crystals can set free) | 42.68 |
+| went into the mould | 34.23 |
+| still in the part when the mould opens (mean 75 °C) | 5.76 |
+| left the books with the volume the melt gave up (`shrinkage_heat`) | 2.65 |
+| missing | 0.05 (0.1 %) |
 
 The mould side of the account is exact: what crosses the cavity wall is
 what enters the steel, and steel and coolant keep their books to
-round-off (10⁻¹¹ of the heat of a cycle). The cavity side is not: 1.3 %
-of the heat that comes in is missing, all of it lost while the cavity
-fills (the same case without the compressible melt misses 1.2 %), and
-nothing more afterwards. And the energy equation carries heat by volume
+round-off (10⁻¹¹ of the heat of a cycle). The cavity side misses 0.1 %.
+Until [579](https://github.com/chiefenne/Foehncraft/pull/579) it missed
+1.3 %, all of it lost while the cavity fills: the melt front moved with
+the flux of one step and its heat with the flux of the next. Now both
+move with the same flux. The energy equation carries heat by volume
 with the constant `density` of the phase: the melt that the holding
 pressure pushes in to make up the shrinkage brings its heat, and the heat
-of the volume given up leaves the books (5.6 % here). The column
+of the volume given up leaves the books (6.2 % here). The column
 `shrinkage_heat` says how much; the part cools as if it were lighter by
 that share.
 
@@ -653,7 +652,7 @@ Cases: `mould_cycle_slit.toml`, `mould_wall_steady.toml`,
 
 <img src="../figures/gallery/moulding_stress.png" alt="Three long sections of a moulded strip 40 mm long and 2 mm thick, the gate at the left. Top the frozen-in pressure: nearly 400 bar in the layers at both walls, falling to about 200 bar in the core towards the far end. Middle the stress along the free strip at 20 °C: blue (compression, up to 6 MPa) in the layers at the walls, red (tension, up to 3 MPa) in the core. Bottom the strip moulded with its upper wall 30 K warmer, drawn with its bow 20 times too large: it hangs through like a bowl, hollow on its upper, warm side." width="800" height="512">
 
-<img src="../figures/gallery/moulding_stress_profiles.png" alt="Four graphs. Across the 2 mm of the strip, half way along: the frozen-in pressure, 390 bar at the walls and 250 bar inside for the cycle with its mould, and less even for the strip with a warm upper wall; the temperature the layers set at, 90 °C at the walls and 111 °C in the middle, and 105 to 115 °C in the upper half of the strip with the warm wall; the stress along the strip, from 5 MPa compression at the walls to 2.5 MPa tension in the middle. Right the line of the bowed strip, 161 µm below the line through its ends in the middle, on the line of a beam with the curvature of its layers." width="800" height="234">
+<img src="../figures/gallery/moulding_stress_profiles.png" alt="Four graphs. Across the 2 mm of the strip, half way along: the frozen-in pressure, 390 bar at the walls and 250 bar inside for the cycle with its mould, and less even for the strip with a warm upper wall; the temperature the layers set at, 90 °C at the walls and 111 °C in the middle, and 105 to 115 °C in the upper half of the strip with the warm wall; the stress along the strip, from 5 MPa compression at the walls to 2.6 MPa tension in the middle. Right the line of the bowed strip, 162 µm below the line through its ends in the middle, on the line of a beam with the curvature of its layers." width="800" height="234">
 
 When the mould opens, a moulding is not at peace. Every layer of it set
 at another moment: the skin early, under the full holding pressure, the
@@ -695,25 +694,25 @@ held = [
 `mould_cycle_slit.toml`, [gallery 562](#mould-cycle); 320 twenty-node
 hexahedra, E = 2 GPa, ν = 0.35, α = 8·10⁻⁵/K, round values and no grade).
 Half way along, the layers at the walls set under 388 bar and at 90 °C,
-the core under 258 bar and at 111 °C. A layer that set under a higher
+the core under 256 bar and at 111 °C. A layer that set under a higher
 pressure wants to grow more when the mould lets go, by
 (1 − 2ν) p_s / E, and one that set colder has less cooling ahead of it:
 the free strip at 20 °C carries 4.9 MPa of compression at its skin and
-2.5 MPa of tension in its core, adding up to nothing over the thickness,
-and nothing across. It is 84.7 µm (0.21 %) shorter than the cavity; the
+2.6 MPa of tension in its core, adding up to nothing over the thickness,
+and nothing across. It is 85.8 µm (0.21 %) shorter than the cavity; the
 sum of its layers, each with its growth (1 − 2ν) p_s / E and its
-shrinkage α (T_room − T_s) read from the result, gives 82.9 µm.
+shrinkage α (T_room − T_s) read from the result, gives 84.0 µm.
 
 **With a relaxation time** (30 s at 50 °C, 3 s at 90 °C) the largest von
 Mises stress in the mould before it lets go falls from 27.1 to 18.9 MPa;
-the free strip keeps 4.5 MPa at its skin and is 80.9 µm shorter.
+the free strip keeps 4.6 MPa at its skin and is 82.0 µm shorter.
 
 **One wall 30 K warmer** (`moulded_strip_warped.toml`: the crystallising
 slit with its upper wall at 80 °C). The upper layers set later, under a
 lower pressure and warmer; they grow less and shrink more. The free strip
-bows towards the warm side: its middle stands 161 µm off the line through
-its ends, with a curvature of 0.838 per metre. A beam with the layers of
-the result, κ = 12/h³ ∫ ε(y) (y − h/2) dy, gives 0.843 per metre (right
+bows towards the warm side: its middle stands 162 µm off the line through
+its ends, with a curvature of 0.842 per metre. A beam with the layers of
+the result, κ = 12/h³ ∫ ε(y) (y − h/2) dy, gives 0.845 per metre (right
 graph).
 
 **Checks.** Exact: a slab that sets layer by layer under a falling
@@ -987,11 +986,11 @@ does not flow any more.
 **A hot mould that fills and cures** (`mould_filling_cure.toml`, first
 picture). The slit of the moulding cases the other way round: the mould
 at 180 °C, the resin at 90 °C, pushed in with 1 bar. It is full after
-0.47 s and has hardly cured by then (0.001 at the wall). Then the heat
+0.50 s and has hardly cured by then (0.001 at the wall). Then the heat
 of the mould reaches in. The layers at the walls pass their gel point at
 9.3 s; the core, still at 0.18 at 10 s, takes off, passes its gel point
 at 12.0 s and overtakes the walls, because the heat of its own reaction
-has nowhere to go fast enough: it reaches 219 °C at 13.2 s, 39 K above
+has nowhere to go fast enough: it reaches 219 °C at 13.3 s, 39 K above
 the mould, before the walls cool it back. After 30 s the mean cure is
 0.97. The first millimetre at the gate stays cool and uncured, as in a
 cold runner. Too hot a core is what scorches thick rubber and resin

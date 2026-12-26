@@ -1019,7 +1019,7 @@
    "gaps": [
     "no measured case yet: the published filling experiments found rest on material data of commercial libraries",
     "the stress of a filling has no transposed part (every form tried diverged at the front)",
-    "the heat balance of the report does not close in a filling (about half of the heat flows in the cold slit: the ledger counts storage and inflow with the heat capacity of the gas): the temperatures are not checked against an exact solution",
+    "the temperatures of a filling are not checked against an exact solution, only the books of its heat",
     "the front stays nearly flat across a slit: the angle at which a front meets the wall is not modelled",
     "the mass balance warns because the vented air is not in it",
     "one rank; evaluated on the host in every outer iteration; not run on a GPU yet"
@@ -1094,8 +1094,7 @@
    ],
    "gaps": [
     "no measured mould temperature or measured cycle to compare with: the stage is checked against exact conduction and its own heat account only",
-    "the cavity side of the heat account misses 1.3 % of the heat that comes in (1.2 % without the compressible melt): lost while the cavity fills, cause not found; the band of 3 % was set after the first runs",
-    "with a pvt table the energy equation carries heat by volume with the constant density: the heat of the volume the melt gives up (5.6 % of a cycle in the slit) leaves its books, shown as shrinkage_heat; the part cools as if it were lighter by that share",
+    "with a pvt table the energy equation carries heat by volume with the constant density: the heat of the volume the melt gives up (6.2 % of a cycle in the slit) leaves its books, shown as shrinkage_heat; the part cools as if it were lighter by that share",
     "no heat along the steel: one plate per wall face, so no spreading towards cooling channels and no hot corners; no cooling channels as geometry, one coolant temperature and coefficient for all walls",
     "the gate is a boundary at the melt temperature and never cools; the ejection rule leaves it out by a volume share",
     "the ejection is a time: no ejector pins, no ejection force, no stress in the part (stage R2)",
@@ -4190,7 +4189,6 @@
     "the exact checks hold the kinetics and the heat in closed boxes at rest; the mould case is judged by rules (order of the gel points, overshoot, no flow after the gel point), not by a reference",
     "the heat of a step enters the next step: first order in time, the sum exact",
     "no diffusion control near the glass transition (the cure always ends at 1), no specific volume by cure (cure shrinkage), the cure is unknown to the stress march of the structure solver",
-    "heat.csv does not book the heat of the cure",
     "the step that cures the cells runs on the host: no GPU kernel, one rank"
    ],
    "range": {}

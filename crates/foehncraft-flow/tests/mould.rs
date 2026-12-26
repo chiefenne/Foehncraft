@@ -125,7 +125,7 @@ fn a_closed_mould_keeps_the_books_of_its_heat() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A filling keeps the books of its heat (D573): what comes in through the
+/// A filling keeps the books of its heat (D579): what comes in through the
 /// gate is in the part or went to the mould, but for the heat of the air
 /// (2 parts in 1000 at most), while the melt runs through a cold slit; and
 /// the heat balance of the energy equation closes to round-off, with the

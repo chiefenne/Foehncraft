@@ -2831,14 +2831,14 @@ this heat, and that of the crystals of P4, in its column `released`, as
 the solve of the step took it. (4) A power-law resin of 200 Pa sⁿ with
 n = 0.6 filled the 40 mm slit in 20 ms at 20 bar; shear thinning makes
 the fill time go with the pressure to the power −1/n. 1 bar gives the
-0.47 s of the case. (5) The probe at the wall sits in hot air until the
+0.50 s of the case. (5) The probe at the wall sits in hot air until the
 resin arrives: its first rows show the wall temperature, not the resin.
 (6) After a restart the viscosity factor of the cure is 1 for the first
 step (it is renewed when the cells cure at the end of a step).
 
-**The heat of two fluids (#573).** The surface and the temperature must
+**The heat of two fluids (#579).** The surface and the temperature must
 move with the same flux. α moves at the start of a step with the fluxes
-of the step before; until #573 the energy equation took the fluxes after
+of the step before; until #579 the energy equation took the fluxes after
 the pressure solve, and it stored the ρ c_p of the new α. A front cell
 that goes from air (ρ c_p = 1.2 kJ/(m³ K)) to melt (2 MJ/(m³ K)) then
 gets melt that is too cold: a filling lost 1.3 % of its heat, 6 % in its
