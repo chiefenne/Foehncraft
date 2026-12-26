@@ -4,10 +4,11 @@
 
 Runs on the machine that has the frames (target/hero/frames, the coil shapes
 in target/hero/coil) and ffmpeg. HOST is reached by ssh and needs rsync,
-python3 with numpy, matplotlib and pillow, and an NVIDIA driver. Everything
-goes to ~/hero-render there; nothing else is changed. The first call
-downloads Blender 4.5 LTS from download.blender.org into that folder
-(about 380 MB, checksum checked). `--gpu` is a part of the card's name or
+python3 with venv, and an NVIDIA driver; no root rights. All dependencies go
+into ~/.venv there: the Python packages (numpy, matplotlib, pillow) when they
+are missing, and on the first call Blender 4.5 LTS from download.blender.org
+(about 380 MB, checksum checked). The files of the render go to
+~/hero-render; nothing else is changed. `--gpu` is a part of the card's name or
 its UUID; a card in use is refused. `--test` stops after five stills and the
 estimate of the whole render. A call that was interrupted goes on where it
 stopped. The video is 4K (3840 x 2160); `--size 1920x1080` takes about a
@@ -76,12 +77,13 @@ def main():
 
     card = {}
     home = f"$HOME/{AWAY}"
-    blender = f"{home}/blender-{BLENDER}-linux-x64/blender"
+    blender = f"$HOME/.venv/blender-{BLENDER}-linux-x64/blender"
+    python = "$HOME/.venv/bin/python"
     tag = f"{a.size}-{a.samples}-{a.fps}"                                  # one folder per quality
     quality = f"--device gpu --size {a.size} --samples {a.samples} --fps {a.fps} --look {shlex.quote('{}')}"
 
     def movie_there(what, folder, more=""):
-        return (f"cd {home}/code && CUDA_VISIBLE_DEVICES={card['uuid']} python3 -m tools.render.container_hero.movie "
+        return (f"cd {home}/code && CUDA_VISIBLE_DEVICES={card['uuid']} {python} -m tools.render.container_hero.movie "
                 f"{what} {home}/frames {home}/coil {home}/{folder} --blender {blender} {quality} {more}")
 
     def gpu():
@@ -99,17 +101,19 @@ def main():
 
     def tools():
         return there(f"""
-            python3 -c 'import numpy, PIL, matplotlib'
+            [ -x {python} ] || python3 -m venv $HOME/.venv
+            {python} -c 'import numpy, PIL, matplotlib' 2>/dev/null || {python} -m pip install --quiet numpy matplotlib pillow
             mkdir -p {home}/code/tools/render
             cd {home}
             if [ ! -x {blender} ]; then
                 curl -sSfLO {URL}/blender-{BLENDER}-linux-x64.tar.xz
                 curl -sSfL {URL}/blender-{BLENDER}.sha256 | grep linux-x64.tar.xz | sha256sum -c --quiet
-                tar xf blender-{BLENDER}-linux-x64.tar.xz
+                tar xf blender-{BLENDER}-linux-x64.tar.xz -C $HOME/.venv
                 rm blender-{BLENDER}-linux-x64.tar.xz
             fi
+            {python} -c 'import numpy, PIL, matplotlib; print("numpy", numpy.__version__, end=", ")'
             {blender} --version | head -1
-        """).strip().splitlines()[-1]
+        """).strip().splitlines()[-1] + " (all in ~/.venv)"
 
     def data():
         if not os.path.isfile(os.path.join(frames, "frames.json")):
@@ -161,7 +165,7 @@ def main():
         return f"{os.path.relpath(os.path.join(out, 'hero.mp4'), ROOT)}, {size:.1f} MB"
 
     step("the GPU", gpu)
-    step("Blender 4.5 there", tools)
+    step("dependencies there", tools)
     step("copy the run there", data)
     step("test stills", stills)
     if not a.test:
