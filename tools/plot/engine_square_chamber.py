@@ -16,12 +16,15 @@ crank angle.
 with the output directories of runs of
 examples/cases/flow/engine_square_chamber.toml, the finest mesh first.
 
-The vortex centre is the extremum of Γ1, the mean sine of the angle between
-the velocity and the ray from the point, over a disc of 20 mm (Graftieaux,
-Michard & Grosjean, Meas. Sci. Technol. 12 (2001) 1422). The measured centres
-were read off the phase-averaged velocity fields of Borée, Maurel & Bazile,
-Phys. Fluids 14 (2002) 2543, as shown in case UFR 4-13 of the ERCOFTAC
-knowledge base; the reading is good to about 3 mm.
+The fields are averaged over the cycles of a run but the first, as the
+measured ones are over many cycles. The centre is the point about which the
+gas turns (the velocity is zero), which is how the measured ones were read off
+the published velocity fields (Borée, Maurel & Bazile, Phys. Fluids 14 (2002)
+2543, case UFR 4-13 of the ERCOFTAC knowledge base), good to about 3 mm. The
+distance is also given for the extremum of Γ1, the mean sine of the angle
+between the velocity and the ray from the point, over a disc of 20 mm
+(Graftieaux, Michard & Grosjean, Meas. Sci. Technol. 12 (2001) 1422), which
+the crossing jet does not shift.
 """
 import os
 import sys
@@ -100,6 +103,19 @@ def vortex(xs, ys, v, length):
     return at, float(g[k])
 
 
+def turning_point(xs, ys, v, near):
+    """The point about which the gas turns: where the velocity (linear
+    between the cells) is lowest within 30 mm of the vortex."""
+    gx, gy = np.linspace(xs[0], xs[-1], 300), np.linspace(ys[0], ys[-1], 300)
+    speed = 0.0
+    for d in range(2):
+        along = np.array([np.interp(gx, xs, v[:, j, d]) for j in range(len(ys))])
+        speed = speed + np.array([np.interp(gy, ys, along[:, i]) for i in range(300)]) ** 2
+    far = np.hypot(gx[:, None] - near[0], gy[None, :] - near[1]) > 0.03
+    i, j = np.unravel_index(np.argmin(np.where(far, np.inf, speed)), speed.shape)
+    return np.array([gx[i], gy[j]])
+
+
 def cycles_of(run):
     """The rows of `engine.csv` of every complete intake and compression, the
     angles counted from the top. The first one starts from gas at rest and is
@@ -148,16 +164,22 @@ def averaged(paths):
 
 def path_of(run):
     """Per measured position: sign of the piston speed, position, measured
-    centre, angle, centre in the field averaged over the cycles (mm), Γ1,
-    distance (mm), spread of the centres of the single cycles (mm)."""
+    centre, angle, turning point in the field averaged over the cycles (mm),
+    its distance (mm), Γ1, distance of the extremum of Γ1 (mm), spread of
+    the turning points of the single cycles (mm)."""
     rows = []
     for sign, mm, centre, angle, length, paths in shots(run):
         xs, ys, v = averaged(paths)
-        at, g = vortex(xs, ys, v, length)
-        at = at * 1e3
-        single = np.array([vortex(*plane(f), length)[0] for f in paths]) * 1e3
+        peak, g = vortex(xs, ys, v, length)
+        at = turning_point(xs, ys, v, peak) * 1e3
+        single = []
+        for f in paths:
+            one = plane(f)
+            single.append(turning_point(*one, vortex(*one, length)[0]) * 1e3)
+        single = np.array(single)
         spread = float(np.sqrt(((single - single.mean(0)) ** 2).sum(1).mean()))
-        rows.append((sign, mm, centre, angle, at, g, float(np.hypot(*(at - centre))), spread))
+        rows.append((sign, mm, centre, angle, at, float(np.hypot(*(at - centre))), g,
+                     float(np.hypot(*(peak * 1e3 - centre))), spread))
     return rows
 
 
@@ -178,7 +200,7 @@ def fields(out, run):
             along = np.array([np.interp(gx, xs, v[:, j, d]) for j in range(len(ys))])
             grid.append(np.array([np.interp(gy, ys, along[:, i]) for i in range(60)]).T)
         ax.streamplot(gx * 1e3, gy * 1e3, *grid, color="white", linewidth=0.6, density=0.9, arrowsize=0.7)
-        at, _ = vortex(xs, ys, v, length)
+        at = turning_point(xs, ys, v, vortex(xs, ys, v, length)[0])
         ax.plot(*(at * 1e3), "x", color="black", ms=11, mew=2.5, label="this run")
         ax.plot(*centre, "o", color="black", mfc="none", ms=12, mew=2.0, label="measured")
         ax.axvspan(length * 1e3, 104, color="0.62")
@@ -210,7 +232,7 @@ def curves(out, runs):
             rows = [r for r in path_of(run) if r[0] == sign]
             at = np.array([r[4] for r in rows])
             ax.plot(at[:, 0], at[:, 1], "x-", color=colour, lw=1.0, ms=8, mew=2,
-                    label=f"{cells(run)} cells: {np.mean([r[6] for r in rows]):.0f} mm off on average")
+                    label=f"{cells(run)} cells: {np.mean([r[5] for r in rows]):.0f} mm off on average")
         for (mm, c) in part.items():
             ax.annotate(f"{mm}", c, textcoords="offset points", xytext=(9, 6), fontsize=8)
         ax.set_xlim(0, 65)
@@ -253,10 +275,10 @@ def main():
     os.makedirs(out, exist_ok=True)
     for run in runs:
         print(f"{run}: average over {len(cycles_of(run))} cycles")
-        for sign, mm, centre, angle, at, g, off, spread in path_of(run):
+        for sign, mm, centre, angle, at, off, g, other, spread in path_of(run):
             print(f"{run}: {'intake' if sign > 0 else 'compression':11} piston {mm:3} mm ({angle:6.1f} deg): "
-                  f"centre ({at[0]:4.1f}, {at[1]:4.1f}) mm, measured {centre}, {off:4.1f} mm off, |G1| {abs(g):.2f}, "
-                  f"single cycles spread {spread:.1f} mm")
+                  f"centre ({at[0]:4.1f}, {at[1]:4.1f}) mm, measured {centre}, {off:4.1f} mm off "
+                  f"({other:4.1f} by G1, {abs(g):.2f}), single cycles spread {spread:.1f} mm")
     fields(out, runs[0])
     curves(out, runs)
 

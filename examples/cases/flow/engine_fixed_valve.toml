@@ -20,7 +20,9 @@
 #
 # The gap turns the inflow into a hollow jet that hits the wall and the
 # piston and rolls up into two ring vortices. The run makes four cycles; the
-# first one, which starts from rest, is left out.
+# first one, which starts from still air, is left out: its ring vortex stays
+# round and pulls the jet to the axis, while from the second cycle on the jet
+# follows the wall, as measured.
 #
 # What to look at: the mean and the fluctuation of the axial velocity over
 # the radius, 10, 20 and 30 mm below the head at 36 and 144 degrees, averaged
@@ -37,7 +39,7 @@ speed = 200.0         # rev/min
 cycle = 360.0         # one revolution, nothing is compressed
 start_angle = 0.0     # the piston at the top
 end_angle = 1440.0    # four cycles of one revolution
-step_angle = 0.25
+step_angle = 0.5      # Courant number 5 in the gap, about 1 in the jet below
 fields_angles = [36.0, 90.0, 144.0, 270.0]
 
 [engine.cylinder]
