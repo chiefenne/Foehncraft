@@ -47,7 +47,7 @@ F = "examples/cases/flow/"
 FLOW = {
     # the pull-request pool: dealt over the jobs linux-1, linux-2, linux-3
     "linux": [
-        "cavity_re100", "cavity_re100_columns", "cavity_re100_energy", "cavity_re100_log_steps", "cavity_re100_schedule", "monitors_taylor_couette", "cavity_re1000_poly3d", "couette_hex",
+        "cavity_re100", "cavity_re100_columns", "cavity_re100_energy", "cavity_re100_log_steps", "cavity_re100_schedule", "duct_run_timing", "monitors_taylor_couette", "cavity_re1000_poly3d", "couette_hex",
         "couette_mixed", "couette_poly", "couette_tet", "channel_slip", "poiseuille_table",
         "couette_derived", "couette_viscosity", "couette_transpiration", "poiseuille_water",
         "pipe_gmsh_raw", "channel_heated", "channel_sst", "channel_keps", "channel_zeta_f",
@@ -137,6 +137,8 @@ FLOW = {
         # oil and water separating with the blending of the continuous phase (MP5e)
         "vof_static_drop", "vof_stefan", "two_fluid_column", "two_fluid_column_three_phase",
         "two_fluid_oil_water_settling",
+        # bubbles in water that turns with a rotating zone (CV5)
+        "two_fluid_turning_box",
         # layers at rest and a sloshing surface with the face-based pressure force (D555)
         "two_fluid_oil_water_layers", "two_fluid_sloshing_layers",
         # the temperature of every phase, densities of p and T, flashing (MP5c)
@@ -206,6 +208,8 @@ FLOW = {
         # fog of n-heptane in a small Laval nozzle (about 8 minutes) and
         # in the reacting exhaust of a hydrogen burner (about 6 minutes; fog track C11)
         "fog_heptane_nozzle", "fog_hydrogen_exhaust",
+        # cooling tower plumes (fog track C12): the meshes are made by a script, not run in CI
+        "fog_tower_luenen", "fog_tower_gardanne",
         # the Taylor-Green vortex at Re 1600 with the sigma model (step 37, LES1; three minutes)
         "les_taylor_green_re1600",
         # the same vortex with the explicit Runge-Kutta step (step 37, LES7; under a minute)
@@ -366,6 +370,8 @@ NEEDS_MESH = {
     F + "cht_tube_fin_cell.toml": "tools/check/heat_exchanger.py",
     F + "cht_printed_heat_sink_pins.toml": "tools/check/printed_heat_sink.py",
     F + "cht_printed_heat_sink_optimised.toml": "tools/check/printed_heat_sink.py",
+    F + "fog_tower_luenen.toml": "tools/check/fog_towers.py",
+    F + "fog_tower_gardanne.toml": "tools/check/fog_towers.py",
 }
 
 # Files named *_injectors.toml are included by a case (D246), not run.

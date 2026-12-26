@@ -286,6 +286,36 @@ pub fn face_area_centroid<T: Coord>(mesh: &Mesh, points: &[[T; 3]], f: usize) ->
     }
 }
 
+/// The moment that the centroid of a warped face misses: ∫ (**x** − **x**_f)
+/// × d**S** over the fan of triangles about the mean of its nodes, the surface
+/// [`face_area_centroid`] takes its area vector from. With it the flux of a
+/// rigid rotation through the face is exact, ∫ (**Ω** × **x**)·d**S** =
+/// (**Ω** × **x**_f)·**S** + **Ω**·`face_twist`, and sums to zero over a closed
+/// cell. Zero for a triangle and, to rounding, for a planar face; `s` and
+/// `centroid` are those of the face.
+pub fn face_twist(mesh: &Mesh, f: usize, s: [f64; 3], centroid: [f64; 3]) -> [f64; 3] {
+    let (nodes, flipped) = mesh.face_global_order(f);
+    let k = nodes.len();
+    if k == 3 {
+        return [0.0; 3];
+    }
+    let m = node_average(&mesh.points, &nodes);
+    let mut t = [0.0; 3];
+    for i in 0..k {
+        let p = mesh.points[nodes[i] as usize];
+        let q = mesh.points[nodes[(i + 1) % k] as usize];
+        let area = scale(cross(sub(p, m), sub(q, m)), 0.5);
+        let x = scale(add(add(p, q), m), 1.0 / 3.0);
+        t = add(t, cross(sub(x, centroid), area));
+    }
+    // rounding of a planar face: no correction, so that nothing changes there
+    let (size, length) = (norm(s), norm(sub(mesh.points[nodes[0] as usize], centroid)));
+    if norm(t) <= 1e-9 * size * length {
+        return [0.0; 3];
+    }
+    if flipped { scale(t, -1.0) } else { t }
+}
+
 /// Interior point of a local cell used for its tetrahedral decomposition:
 /// the average of its face centroids.
 pub fn cell_apex<T: Coord>(mesh: &Mesh, face_centroid: &[[T; 3]], c: usize) -> [T; 3] {

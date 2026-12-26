@@ -18,6 +18,7 @@ Part of the [Recipes](../recipes.md): restart, stop and steer runs, drive runs f
 | 181 | [Let an assistant run a parameter study](#heat-sink-study) |
 | 316 | [Ask an assistant an engineering question: size a spray cooler](#spray-cooler-chat) |
 | 402 | [Follow quantities of your own while a run goes](#monitors) |
+| 550 | [Find out why a run is slow, and make it faster](#run-timing) |
 | 535 | [Search the solver settings of a case](#settings-search) |
 
 ---
@@ -764,6 +765,51 @@ target/release/foehn flow examples/cases/flow/monitors_taylor_couette.toml --out
 
 [↑ back to top](#run-control-and-health)
 
+<a id="run-timing"></a>
+## 550. Find out why a run is slow, and make it faster
+
+1. Ask the run, also while it still runs:
+
+   ```
+   foehn post timing output/my_case
+   ```
+
+   It prints the seconds per phase, the busy cores and, when something
+   stands out, a finding with the setting that helps. An assistant gets the
+   same from the tool `post.timing`.
+2. Look at single iterations in `output/my_case/timing.csv` (one row each)
+   or as a picture:
+
+   ```
+   python3 -m tools.plot.run_timing_chart timing.svg "output/my_case=my case"
+   ```
+
+   Slow iterations are also in the log, with their reason (`RUN029`).
+3. Try the setting for some iterations before you restart a long run, and
+   compare the medians:
+
+   ```
+   foehn flow my_case.toml --set mesh.renumber=rcm --set solver.max_iterations=20 --out output/try
+   foehn post timing output/try
+   ```
+
+What usually helps, most important first:
+
+| When | Setting |
+|---|---|
+| the cells are in a bad order (finding `cell-order`) | `mesh.renumber=rcm` |
+| the multigrid setup takes more than a third | `solver.amg_rebuild=5` or more; go back when the pressure iterations rise much |
+| the pressure solver needs far more iterations after a refresh | `solver.multigrid_refresh=full` |
+| few cores are busy | stop other programs; `--threads` no higher than the real cores |
+| the pressure solver stands at its limit | better cells first, then lower relaxation factors |
+| SIMPLEC diverges with the pressure solver at its limit (`DIV007`) | `solver.algorithm=simple`, relaxation 0.7 and 0.3 |
+
+Try it on the gallery example:
+
+```
+target/release/foehn flow examples/cases/flow/duct_run_timing.toml --out output/duct_run_timing
+target/release/foehn post timing output/duct_run_timing
+```
 <a id="settings-search"></a>
 ## 535. Search the solver settings of a case
 

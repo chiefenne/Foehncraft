@@ -5444,7 +5444,9 @@ impl Entry for TwoFluidTransport {
             } else {
                 let n = a.m.neighbour.read(f) as usize;
                 let cc = a.m.cell_centroid.v();
-                let (xp, xn) = (cc.at(p), cc.at(n));
+                let topo = a.m.topo();
+                let xp = cc.at(p);
+                let xn = fv::neighbour_centroid(f, n, &topo, &cc, &a.m.shift.v());
                 let d = [xn[0] - xp[0], xn[1] - xp[1], xn[2] - xp[2]];
                 let mut an = [0.0; MAX_DISP];
                 let mut sp = [0.0; MAX_DISP];
@@ -5452,7 +5454,7 @@ impl Entry for TwoFluidTransport {
                 for k in 0..nd {
                     an[k] = a.alpha[k].read(n);
                     let gr = a.grad[k].v();
-                    let (gp, gn) = (gr.at(p), gr.at(n));
+                    let (gp, gn) = (gr.at(p), crate::vof::across(f, n, &topo, &gr));
                     sp[k] = gp[0] * d[0] + gp[1] * d[1] + gp[2] * d[2];
                     sn[k] = gn[0] * d[0] + gn[1] * d[1] + gn[2] * d[2];
                 }

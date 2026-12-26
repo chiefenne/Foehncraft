@@ -764,6 +764,7 @@ switch = 'turbulence.model = "k-omega-sst"'
 decisions = ["D130"]
 model = true
 evidence = [
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/turbulence.rs::a_cap_that_acts_at_the_end_warns", what = "an eddy viscosity that still sits on max_viscosity_ratio at the end of the run warns (TURB008); the default cap is silent in the same channel" },
   { kind = "manufactured", test = "crates/foehncraft-flow/src/turbulence/mms.rs::sst_manufactured_solution_orders", what = "orders 2.04 to 2.17 of k and ω on hexahedra, polyhedra and tetrahedra", doc = "docs/verification/stage6.md#manufactured-solutions-of-every-model-spec-92-pr-148" },
   { kind = "reference-data", case = "tmr_plate_sst", what = "flat plate: C_f(0.97) +1.45 % from the Coles–Fernholz fit, GCI 1.76 %", doc = "docs/verification/stage6.md#tmr-flat-plate-re_l--510⁶" },
   { kind = "reference-data", case = "channel_sst", what = "channel at Re_τ 395: U_b⁺ −1.3 % from the DNS of Moser, Kim & Mansour (1999)", doc = "docs/verification/stage6.md#channel-re_τ--395" },
@@ -1812,6 +1813,20 @@ gaps = [
 ]
 
 [[feature]]
+id = "buoyancy.hydrostatic-work"
+area = "Buoyancy"
+title = "Rising gas cools: the work of the hydrostatic pressure (D570)"
+switch = "[energy] pressure_work = \"hydrostatic\""
+decisions = ["D570"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/variable_density.rs::a_rising_gas_cools_by_the_dry_adiabatic_rate", what = "a gas that rises 1000 m in a shaft without heat: the work is ṁ g L to 1e-8, the outlet cools by g/c_p per metre within 0.03 K of 9.7 K; without [gravity] it is refused" },
+]
+gaps = [
+  "one thermodynamic pressure in the whole domain: density and saturation do not see the lower pressure aloft (1.2 % per 100 m)",
+  "not on ranks yet (MPI step W7)",
+]
+
+[[feature]]
 id = "buoyancy.closed-volume"
 area = "Buoyancy"
 title = "Thermodynamic pressure of a closed volume"
@@ -2685,6 +2700,26 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-cli/tests/budgets.rs::diagnosis_stops_a_run_off_track", what = "a run off track stops with RUN017" },
   { kind = "consistency", test = "crates/foehncraft-cli/tests/budgets.rs::study_budget_stops_and_refuses", what = "the study ledger: a run stops at the budget, the next one does not start" },
   { kind = "exact", test = "crates/foehncraft-flow/src/budget.rs::trends_of_model_histories", what = "trend classes and the projected iteration of model residual histories" },
+]
+
+[[feature]]
+id = "run.timing"
+area = "Runs and results"
+title = "Run time analysis: seconds per phase of every iteration, slow iterations, findings"
+switch = "timing.csv, timing.json, foehn post timing DIR"
+decisions = ["D198"]
+infrastructure = true
+contracts = ["diagnostics"]
+evidence = [
+  { kind = "consistency", case = "duct_run_timing", what = "a duct with its cells in random order is told so, with the setting that helps", doc = "docs/gallery/runs.md#run-timing" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/run_timing.rs::each_cause_is_named", what = "every finding for a history made for it, none for a healthy one" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/run_timing.rs::a_slow_iteration_names_its_phase", what = "RUN029 names the phase and the pressure iterations of a slow iteration" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/health.rs::the_clock_of_a_run_and_the_simplec_cause", what = "one row per iteration whose phases add up to the wall time, also after a divergence; DIV007 for SIMPLEC with the pressure solver at its limit" },
+]
+gaps = [
+  "busy cores and pages read from the disk are measured on Linux only",
+  "the finding on refreshed multigrids is tested with made histories; no case of the catalogue shows it",
+  "not measured on more than 4 cores",
 ]
 
 [[feature]]
@@ -5266,6 +5301,44 @@ gaps = [
 ]
 
 [[feature]]
+id = "multiphase.two-fluid-rotating-zones"
+area = "Multiphase"
+title = "Rotating zones and turned periodic pairs in the two-fluid model: relative fluxes, Coriolis force and added mass per phase (step 36, CV5, part of MP5f)"
+switch = "[[mrf]] with [two_fluid]"
+decisions = ["D477"]
+model = false
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubbles_drift_inward_in_a_rotating_zone", what = "water in solid-body rotation: the inward drift of the bubbles where the drag holds (rho_l - rho_g) Omega^2 r, and with the virtual mass the sideways drift of the Coriolis force", doc = "docs/gallery/multiphase.md#two-fluid-rotating-zone" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubbles_cross_the_sides_of_a_turning_sector", what = "a sector of 72 degrees with a turned pair: the same drift on rays in the middle and next to the cut sides", doc = "docs/gallery/multiphase.md#two-fluid-rotating-zone" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/periodic.rs::a_turned_sector_runs_as_the_whole_ring", what = "one fluid in time with k-omega SST in a rotating zone, five waves around the ring: velocities and k of the sector equal those of the ring to 1e-5 (found 2e-10)", doc = "docs/gallery/multiphase.md#two-fluid-rotating-zone" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::restart_continues_a_rotating_zone", what = "two halves from restart.h5 against one run" },
+  { kind = "exact", case = "two_fluid_turning_box", what = "water within 0.2 % of Omega r, the drift of 0.2 mm bubbles within 1 % of the drag balance", doc = "docs/gallery/multiphase.md#two-fluid-rotating-zone" },
+]
+gaps = [
+  "no measurement is compared: the aerated vessel is a slab without gravity",
+  "sliding interfaces, a turning domain (flow.frame_rotation), driven periodic pairs and the face pressure force with a turned pair are refused (TWF002); one process; the GPU (PTX) entries are built but were never run on a GPU",
+]
+
+[[feature]]
+id = "multiphase.cavitating-propeller"
+area = "Multiphase"
+title = "Cavitating pumps and propellers: one blade passage in the frame of the blade, frame fluxes that close in twisted cells, a two-fluid run that starts from a steady run of the liquid (step 36, CV5)"
+switch = "[[mrf]] with [two_fluid.cavitation], --restart of a steady run"
+decisions = ["D477"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/mrf.rs::the_relative_flux_closes_in_twisted_cells", what = "the flux of the turning frame sums to zero in cells with warped faces, to 1e-14; the centroid rule misses there" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/twofluid.rs::a_steady_run_of_the_liquid_starts_a_two_fluid_run", what = "liquid and bubbles start with the velocities of the steady run" },
+  { kind = "reference-data", run = "examples/studies/pptc_propeller, steady.toml and cavitation.toml, 104 104 cells, 1 200 steps", what = "Potsdam propeller VP1304 at J = 1.019 (SVA Potsdam, smp'11 case 2.3.1): K_T without cavitation 0.393 on 104 000 cells and 0.387 on 152 000 (measured 0.387); with cavitation K_T -0.4 % and K_Q -0.8 % (measured -1.8 % and -0.7 %), mean of 22 to 30 ms", doc = "docs/gallery/multiphase.md#cavitating-propeller" },
+]
+gaps = [
+  "one operating point of three; the shapes of the cavities are not compared with the photographs of the tunnel",
+  "the thrust falls by a fifth of the measured loss; no finer mesh run with cavitation",
+  "104 000 cells for one passage: the tip vortex is thick and its vapour ends soon behind the blade",
+  "uniform inflow; no sliding mesh, so no wake of a ship and no inclined shaft",
+]
+
+[[feature]]
 id = "multiphase.two-fluid-phase-turbulence"
 area = "Multiphase"
 title = "Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)"
@@ -5991,6 +6064,24 @@ gaps = [
   "the nozzle of the n-heptane case is rebuilt from the paper's numbers (half angle, density ratio): throat height, inlet shape and total temperature are assumed, slip walls, 2D",
   "methanol, ammonia, n-dodecane and iso-octane: no measured nucleation rates compared; associating vapours can be off by many decades",
   "liquid density is one number per case, not a function of the temperature",
+]
+
+[[feature]]
+id = "fog.towers"
+area = "Multiphase"
+title = "The visible plume of a cooling tower in the measured air (C12, D570)"
+switch = "[fog] with [fog.boundary] in an open domain, [energy] pressure_work = \"hydrostatic\""
+decisions = ["D570"]
+model = true
+evidence = [
+  { kind = "reference-data", case = "fog_tower_luenen", what = "the cooling tower of Lünen, 30 November 1972: visible (0.1 g/kg) to 174 m downwind against 226 m on averaged photographs (EPRI CS-1683, 1981), its upper edge 22 m too high on average; nothing fitted, the liquid at the exit assumed", doc = "docs/gallery/fog.md#fog-towers" },
+  { kind = "reference-data", case = "fog_tower_gardanne", what = "the cooling tower of Gardanne, 9 December 1975: the upper edge of the visible plume right on average against photogrammetry up to 278 m downwind (28 m r.m.s.); the plume stays above 0.1 g/kg to the end of the domain (880 m) where the photograph ends near 330 m", doc = "docs/gallery/fog.md#fog-towers" },
+]
+gaps = [
+  "the droplets at the exit were not measured on these days and decide the length of the plume: without them the plume of Lünen ends at 70 m",
+  "in nearly saturated air (Gardanne, 90 %) the end of the visible plume is not predicted: it hangs on 0.1 g/kg of liquid over hundreds of metres",
+  "no production of turbulence by buoyancy, one thermodynamic pressure over the height, a closed tower body",
+  "the turbulent jet of dibutyl phthalate of Lesniewski and Friedlander (1998) is not compared: its measured points are not at hand as numbers",
 ]
 
 [[feature]]

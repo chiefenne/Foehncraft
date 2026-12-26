@@ -1442,6 +1442,19 @@
    "range": {}
   },
   {
+   "id": "buoyancy.hydrostatic-work",
+   "title": "Rising gas cools: the work of the hydrostatic pressure (D570)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one thermodynamic pressure in the whole domain: density and saturation do not see the lower pressure aloft (1.2 % per 100 m)",
+    "not on ranks yet (MPI step W7)"
+   ],
+   "range": {}
+  },
+  {
    "id": "buoyancy.closed-volume",
    "title": "Thermodynamic pressure of a closed volume",
    "grade": "verified",
@@ -2081,6 +2094,20 @@
    "grade": "verified",
    "why": [],
    "gaps": [],
+   "range": {}
+  },
+  {
+   "id": "run.timing",
+   "title": "Run time analysis: seconds per phase of every iteration, slow iterations, findings",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "busy cores and pages read from the disk are measured on Linux only",
+    "the finding on refreshed multigrids is tested with made histories; no case of the catalogue shows it",
+    "not measured on more than 4 cores"
+   ],
    "range": {}
   },
   {
@@ -3779,6 +3806,34 @@
    "range": {}
   },
   {
+   "id": "multiphase.two-fluid-rotating-zones",
+   "title": "Rotating zones and turned periodic pairs in the two-fluid model: relative fluxes, Coriolis force and added mass per phase (step 36, CV5, part of MP5f)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no measurement is compared: the aerated vessel is a slab without gravity",
+    "sliding interfaces, a turning domain (flow.frame_rotation), driven periodic pairs and the face pressure force with a turned pair are refused (TWF002); one process; the GPU (PTX) entries are built but were never run on a GPU"
+   ],
+   "range": {}
+  },
+  {
+   "id": "multiphase.cavitating-propeller",
+   "title": "Cavitating pumps and propellers: one blade passage in the frame of the blade, frame fluxes that close in twisted cells, a two-fluid run that starts from a steady run of the liquid (step 36, CV5)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one operating point of three; the shapes of the cavities are not compared with the photographs of the tunnel",
+    "the thrust falls by a fifth of the measured loss; no finer mesh run with cavitation",
+    "104 000 cells for one passage: the tip vortex is thick and its vapour ends soon behind the blade",
+    "uniform inflow; no sliding mesh, so no wake of a ship and no inclined shaft"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.two-fluid-phase-turbulence",
    "title": "Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)",
    "grade": "partial",
@@ -4250,6 +4305,22 @@
     "the nozzle of the n-heptane case is rebuilt from the paper's numbers (half angle, density ratio): throat height, inlet shape and total temperature are assumed, slip walls, 2D",
     "methanol, ammonia, n-dodecane and iso-octane: no measured nucleation rates compared; associating vapours can be off by many decades",
     "liquid density is one number per case, not a function of the temperature"
+   ],
+   "range": {}
+  },
+  {
+   "id": "fog.towers",
+   "title": "The visible plume of a cooling tower in the measured air (C12, D570)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "gaps written"
+   ],
+   "gaps": [
+    "the droplets at the exit were not measured on these days and decide the length of the plume: without them the plume of Lünen ends at 70 m",
+    "in nearly saturated air (Gardanne, 90 %) the end of the visible plume is not predicted: it hangs on 0.1 g/kg of liquid over hundreds of metres",
+    "no production of turbulence by buoyancy, one thermodynamic pressure over the height, a closed tower body",
+    "the turbulent jet of dibutyl phthalate of Lesniewski and Friedlander (1998) is not compared: its measured points are not at hand as numbers"
    ],
    "range": {}
   },

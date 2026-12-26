@@ -2184,6 +2184,9 @@ fn run_one<F: FnMut(&str)>(
             // the all-speed form (stage AS4c): the density of the loaded
             // pressure, and the shock flux that the face memory leaves out
             fl.compressible_restore(r.all_speed.as_ref(), r.amg_setups, path, true)?;
+            // the dispersed phases, of which a steady file knows nothing,
+            // start with the liquid (as after an initial condition)
+            crate::twofluid::start_with_liquid(&mut fl)?;
             af.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
             tv.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
             if let Some(sy) = sy.as_mut() {
@@ -2394,6 +2397,19 @@ fn run_one<F: FnMut(&str)>(
             &hhead,
         ),
         &hhead,
+        cont,
+    )?;
+    let mut clock = crate::run_timing::RunTiming::new(
+        hist_dir,
+        if last { "" } else { "_run" },
+        name,
+        crate::run_timing::Facts {
+            unit: "step",
+            cells: mesh.n_cells,
+            spread: crate::run_timing::spread(mesh),
+            ..Default::default()
+        },
+        &fl.dev.device(),
         cont,
     )?;
     // the heat balance of every step (stage 7d6): what the boundaries and
@@ -3767,6 +3783,7 @@ fn run_one<F: FnMut(&str)>(
                     }
                 };
                 let e = crate::divergence::keep_code(&first_error, e);
+                clock.flush()?;
                 history.flush()?;
                 balance_csv.flush()?;
                 if let Some(f) = heat_csv.as_mut() {
@@ -4414,8 +4431,23 @@ fn run_one<F: FnMut(&str)>(
                 }
             }
         }
-        let log_now = n == first_step + 1 || n.is_multiple_of(case.solver.log_every);
+        clock.settings(&case.solver);
+        if let Some(m) = clock.finished(n, &fl.timings, &fl.multigrid_slots(), r) {
+            if clock.prints_slow() {
+                lg.note(&format!("{}: {m}", crate::run_timing::SLOW));
+            }
+            steer.event(crate::run_timing::SLOW, n, &m);
+        }
+        for l in clock.early()? {
+            lg.note(&l);
+        }
+        // a slow run shows a row at least every half minute; on ranks the
+        // clock of rank 0 decides for all
+        let due = clock.log_due();
+        let due = on.as_ref().map_or(due, |o| o.agree(u32::from(due)) != 0);
+        let log_now = n == first_step + 1 || n.is_multiple_of(case.solver.log_every) || due;
         if log_now {
+            clock.flush()?;
             lg.sync(&mut steer.record);
             steer.record.flush();
             // `log.columns` changed during the run (D214): new columns, the
@@ -5536,6 +5568,9 @@ fn run_one<F: FnMut(&str)>(
         nsteps,
         "steps",
     ));
+    for l in clock.analysis()?.lines() {
+        lg.note(&l);
+    }
     if steer.record.on() {
         let mut row = balance::record_row(&run_balance);
         if let Some(m) = row.as_object_mut() {

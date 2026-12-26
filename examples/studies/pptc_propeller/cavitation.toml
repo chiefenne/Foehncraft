@@ -1,0 +1,152 @@
+# The Potsdam propeller VP1304 (PPTC) with cavitation (step 36, CV5): case
+# 2.3.1 of the propeller workshop of 2011, J = 1.019, sigma_n = 2.024.
+#
+#   foehn flow examples/studies/pptc_propeller/cavitation.toml --restart pptc/steady/restart.h5 --out pptc/cavitation
+#   python3 examples/studies/pptc_propeller/compare.py pptc/steady pptc/cavitation
+#
+# It starts from the run without cavitation (steady.toml) and lowers the
+# pressure behind the propeller from 2 bar to 42.2 kPa, the pressure of
+# sigma_n = (p - p_v)/(rho n^2 D^2/2), over 8 ms. The two-fluid model with
+# vapour from the equation of Rayleigh and Plesset (CV1), one blade passage
+# in the frame of the blade.
+#
+# `[solver.pressure] relaxation = 0.4`: the cells beside the thin blade edge
+# are skewed up to 83 degrees, and the full pressure correction with its
+# non-orthogonal part grew from one outer iteration to the next.
+# The bubbles and drops are small (20 um, 1 um), so that vapour and water
+# move together in cells that are almost full of vapour; with 100 um and
+# 10 um the vapour of such cells ran away.
+case_format = "0.7"
+
+[mesh]
+file = "pptc_propeller.su2"
+scale = 0.001
+polyhedral = false
+renumber = "rcm"
+
+[fluid]
+density = 997.44
+viscosity = 9.3131e-4
+operating_pressure = 101325.0
+
+[constants]
+spin = 157.0          # rad/s, about -x: 25 turns per second
+speed = 6.367         # J = 1.019
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[tables.opening]            # the outlet pressure: high until the flow round the blade has settled
+x = [0.0, 0.0005, 0.0025, 0.0085]
+y = [200000.0, 200000.0, 110000.0, 42200.0]
+
+[two_fluid]
+surface_tension = 0.0728
+lift = "none"
+wall_lubrication = "none"
+initial = 0.0
+transport = "bounded"
+max_courant = 0.9
+
+[two_fluid.blending]
+liquid_diameter = 1.0e-6
+
+[two_fluid.gas]
+name = "vapour"
+density = 0.02
+viscosity = 1.0e-5
+diameter = 1.0e-4
+
+[two_fluid.inflow.inlet]
+alpha = 0.0
+
+[two_fluid.energy]
+liquid_specific_heat = 4182.0
+liquid_conductivity = 0.6
+liquid_density = "if97"
+initial_temperature = 296.15
+inflow_temperature = { inlet = 296.15 }
+
+[two_fluid.energy.phase.vapour]
+specific_heat = 1900.0
+conductivity = 0.019
+density = "if97"
+
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = 2818.0
+nuclei_density = 1.0e12
+nucleus_diameter = 2.0e-6
+maximum_diameter = 2.0e-5
+
+[initial]
+pressure = 200000.0
+velocity = [6.367, 0.0, 0.0]
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+[[mrf]]
+axis = [1.0, 0.0, 0.0]
+omega = -157.0
+
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = ["speed", 0.0, 0.0]
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = "opening(t)"
+
+[boundary.tunnel]
+type = "symmetry"
+
+[boundary.hub]
+type = "wall"
+velocity = [0.0, "spin * z", "-spin * y"]
+
+[boundary.blade]
+type = "wall"
+velocity = [0.0, "spin * z", "-spin * y"]
+
+[boundary.side_a]
+type = "periodic"
+partner = "side_b"
+rotation_angle = 72.0
+rotation_axis = [1.0, 0.0, 0.0]
+
+[boundary.side_b]
+type = "periodic"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1e-4
+log_every = 10
+
+[solver.pressure]
+max_iter = 500
+relaxation = 0.4
+tolerance = 1e-3
+
+# without this the run broke at 18.8 ms in the small cavity between the blade root and the hub
+[[schedule]]
+at_time = 1.8e-2
+set = { solver.momentum.relaxation = 0.8, solver.outer_iterations = 6 }
+
+[time]
+scheme = "bdf1"
+time_step = 2.5e-5
+end_time = 0.03
+
+[run]
+restart_interval = 0.0025
+
+[output]
+vtkhdf = true
+fields_interval = 0.005
+
+[verification]
+require_convergence = false
