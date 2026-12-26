@@ -63,6 +63,9 @@ pub struct InterfaceSection {
     /// the full thin wall with layers is D189).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thin_wall: Option<ThinWallSection>,
+    /// The gap that opens between a casting and its mould (stage M1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub casting_gap: Option<CastingGapSection>,
     /// A phase-change interface between a liquid region (first) and a
     /// vapour region (second): the surface of the wick of a heat pipe
     /// ([`crate::phase`], D401).
@@ -84,9 +87,66 @@ pub struct ThinWallSection {
     pub material: Option<String>,
 }
 
+/// `casting_gap`: the heat transfer between a metal and its mould. Melt
+/// wets the mould with a high coefficient; the casting that has set shrinks
+/// away from it, and an air gap opens.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct CastingGapSection {
+    /// The heat transfer coefficient (W/(m² K)) while the metal at the
+    /// interface is liquid.
+    pub liquid: f64,
+    /// The coefficient once it is solid; between them it follows the liquid
+    /// fraction of the metal cell at the interface. Default: `liquid`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solid: Option<f64>,
+    /// The length (m) over which the solid casting shrinks away from this
+    /// face, for example half its width: a gap β L (T_s − T) opens below the
+    /// solidus T_s. Needs `expansion` and `gas_conductivity`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shrinkage_length: Option<f64>,
+    /// The linear expansion coefficient β (1/K) of the solid metal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expansion: Option<f64>,
+    /// The conductivity (W/(m K)) of the gas in the gap.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gas_conductivity: Option<f64>,
+}
+
+impl CastingGapSection {
+    /// What does not fit, in words.
+    pub(crate) fn mistake(&self) -> Option<String> {
+        let ok = |v: f64| v > 0.0 && v.is_finite();
+        if !ok(self.liquid) || !self.solid.is_none_or(ok) {
+            return Some("needs `liquid` > 0 and `solid` > 0 (W/(m² K))".to_string());
+        }
+        let parts = [self.shrinkage_length, self.expansion, self.gas_conductivity];
+        let given = parts.iter().flatten().count();
+        if given != 0 && given != 3 || !parts.iter().flatten().all(|v| ok(*v)) {
+            return Some(
+                "shrinkage_length, expansion and gas_conductivity go together, each > 0".into(),
+            );
+        }
+        None
+    }
+
+    /// R″ (m² K/W) beside metal with the liquid fraction `f` at the
+    /// temperature `t`, with the solidus `ts`.
+    pub(crate) fn resistance(&self, f: f64, t: f64, ts: f64) -> f64 {
+        let hs = self.solid.unwrap_or(self.liquid);
+        let r = 1.0 / (hs + f.clamp(0.0, 1.0) * (self.liquid - hs));
+        match (self.shrinkage_length, self.expansion, self.gas_conductivity) {
+            (Some(l), Some(b), Some(k)) => r + b * l * (ts - t).max(0.0) / k,
+            _ => r,
+        }
+    }
+}
+
 /// The resistance of an `[interfaces]` entry.
 #[derive(Debug, Clone)]
 pub(crate) enum Resistance {
+    /// The gap between a casting and its mould.
+    Gap(CastingGapSection),
     /// R″_c (m² K/W).
     Fixed(f64),
     /// t and k(T) of a thin wall.
@@ -94,9 +154,14 @@ pub(crate) enum Resistance {
 }
 
 impl Resistance {
-    /// R″ at the face temperature `t`.
-    pub fn at(&self, t: f64) -> f64 {
+    /// R″ at the face temperature `t`; `metal` is the liquid fraction, the
+    /// temperature and the solidus of the side that melts.
+    pub fn at(&self, t: f64, metal: Option<[f64; 3]>) -> f64 {
         match self {
+            Resistance::Gap(g) => {
+                let [f, t, ts] = metal.unwrap_or([1.0, t, 0.0]);
+                g.resistance(f, t, ts)
+            }
             Resistance::Fixed(r) => *r,
             Resistance::Wall(th, k) => th / k.at(t),
         }
