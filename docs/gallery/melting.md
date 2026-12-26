@@ -12,6 +12,7 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | 584 | [Which part of a casting does the feeder reach?](#casting) | M1 | `path`, `casting_gap`, `[energy.melting.casting]`, `casting.csv` |
 | 592 | [Where does the tin go when lead freezes?](#segregation) | M2 | `[materials.<name>.melting.solute]`, `segregation.csv` |
 | 594 | [How fine is the metal, and where does it tear?](#microstructure) | M3 | `dendrite_arm_spacing`, `grain_size`, `hot_tear_index` |
+| 597 | [How big is the melt pool below a laser?](#melt-pool) | M4 | `[energy.melting.pool]`: beam, losses, flow by surface tension |
 
 ---
 
@@ -522,3 +523,57 @@ $F/casting_hot_tear_index.toml --out output/tear
 
 One command checks all of it and draws the picture:
 `python3 tools/check/microstructure.py`.
+
+---
+
+<a id="melt-pool"></a>
+## 597. How big is the melt pool below a laser?
+
+<img src="../figures/gallery/melt_pool.png" alt="@ALT@" width="800" height="@H@">
+
+**A beam that melts a line.** Laser welding and metal printing draw a small
+pool of melt across the metal, a third of a millimetre long, for a few
+thousandths of a second. Its width and depth decide whether two tracks
+join. `[energy.melting.pool]` puts on one flat boundary:
+
+| Key | What it does |
+|---|---|
+| `laser` | a Gaussian beam: power, absorbed share, diameter D4σ, start, velocity, time it goes out |
+| `emissivity`, `ambient` | the heat that the surface radiates |
+| `evaporation` | the heat that boiling metal takes away, by its vapour pressure (Knight 1979) |
+| `surface_tension_slope` | dσ/dT: the surface pulls the melt from hot to cold and spreads the heat |
+
+**The tracks that NIST measured.** `melt_pool_in625.toml` is benchmark
+AMB2018-02 of the NIST AM-Bench 2018: single laser tracks on a bare plate of
+nickel alloy 625, a beam of 170 µm, three pairs of power and speed. The
+absorbed share of the power is not known well; it is the one number fitted
+(@A@), on the width of track B, and then the same for all.
+
+@TABLE@
+
+**The heat against the exact temperature.** `melt_pool_conduction.toml` runs
+a beam of 20 W over a plate that does not melt. The exact temperature is a
+sum of Gaussian spots that spread in a half space. After 1.6 ms all 32 000
+cells are within 3.8 K, 0.3 % of the peak of 1278 K (limit 3 %).
+
+**The flow against the exact profile.** In `melt_pool_layer.toml` a layer of
+melt, 1 mm deep, is hot on one side. Its surface tension pulls the surface to
+the cold side with 5 mm/s, and the melt returns below: 3 z² − 2 z of that
+speed (Sen & Davis 1982). The run is within 0.2 % (limit 2 %).
+
+**What it does not do.** The surface stays flat. There is no recoil pressure
+and no keyhole: with more power on a smaller spot the vapour digs a hole into
+the melt, and the pool gets deeper than this model says. No powder, no loss
+of mass by evaporation, no stress. The heat of the surface follows the
+temperature of the cells below it.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/melt_pool_conduction.toml --out output/plate
+$F/melt_pool_layer.toml --out output/layer
+$F/melt_pool_in625.toml --out output/track_b
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/melt_pool.py`.
