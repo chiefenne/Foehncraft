@@ -659,7 +659,22 @@ validated range, one mesh only, …) in its report and its JSON result.
   ([gallery 302](gallery/structure.md#reed-valve-contact)), the
   temperature mapping by linear fields mapped exactly and a free body
   that stays stress-free ([gallery 308](gallery/structure.md#heat-sink-hot)).
-  The two-way coupling with the flow (FSI) is the rest of MS6.
+- **An elastic structure moved by the flow (L53, stage MS6, D289 to
+  D291).** `[[structures]]` in a flow case names a structural case file and
+  the walls that are its surface; `[mesh_motion] structure` lets it move the
+  mesh. Each time step is repeated from the same start until flow and
+  structure agree, by the interface quasi-Newton method (`iqn-ils`), Aitken
+  or a constant factor, so a liquid that outweighs the structure is stable.
+  The forces go to the structure by the transpose of the map that moves the
+  walls, so no work is lost. The mesh follows by a Laplace equation that is
+  stiffer near the structure and even across a gap, by a distance blend or by inverse distance
+  weighting. Seat and stop contacts, solved together with the added mass that
+  the passes have shown; `structure_<name>.csv` with the energy book, bitwise
+  restart. Checked against the exact motion of an elastic
+  bottom under a liquid with 29 times its mass and against FSI1 of Turek and
+  Hron; shown on a reed valve in water, which is not validated against a
+  measurement ([gallery 529](gallery/moving-solids.md#structure-coupling)).
+  One structure, small rotations, constant density, one rank.
 - **Liquids as particles, without a mesh (L56, step 40, stages S1
   to S5).**
   Smoothed particle hydrodynamics for liquids that splash, break up and

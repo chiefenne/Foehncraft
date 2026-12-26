@@ -165,6 +165,9 @@ FLOW = {
         "compressible_piston_shock", "compressible_piston_expansion", "vessel_emptying_nozzle",
         # a relief plate moved by the flow (relief valve stage RV2): its first 2 of 80 ms
         "relief_valve_cold_blowdown",
+        # elastic structures that the flow bends (stage MS6): the bottom of a
+        # liquid layer, the flag of Turek and Hron, the reed's first 1 of 40 ms
+        "fsi_liquid_beam", "fsi_flag", "fsi_reed_valve",
         # lean hydrogen burns by its flame speed (relief valve stages RV4 and
         # RV5): the closed box, its first 10 of 120 ms, and the vented
         # container, its first 5 of 250 ms (the gallery has the whole runs)
@@ -405,6 +408,8 @@ ARGS = {
     F + "hydrogen_air_contact.toml": ["--set", "time.end_time=0.005"],
     # the relief plate moved by the flow (RV2): its first 2 of 80 ms (100 of 4000 steps, under a minute)
     F + "relief_valve_cold_blowdown.toml": ["--set", "time.end_time=0.002", "--set", "output.fields_times=[]"],
+    # the reed valve (MS6): its first 1 of 40 ms (10 of 400 steps)
+    F + "fsi_reed_valve.toml": ["--set", "time.end_time=0.001", "--set", "output.fields_times=[]"],
     # the hydrogen deflagrations (RV4, RV5): the closed box's first 10 of 120 ms
     # (200 steps) and the container's first 5 of 250 ms (50 steps), each under a minute
     F + "hydrogen_deflagration_closed_box.toml": ["--set", "time.end_time=0.01", "--set", "output.fields_times=[]"],

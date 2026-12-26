@@ -34,10 +34,11 @@
 //! direction of the node that the plane does not touch (the axial one of
 //! a beam) does not spoil the conditioning.
 
+use crate::added_mass::LowRank;
 use crate::analysis::{PIVOT_TOL, dof_name};
 use crate::ldlt::Ldlt;
 use crate::model::{DOFS, Model, System};
-use crate::sparse::{Assembly, SymCsc};
+use crate::sparse::{Assembly, SymCsc, dot};
 use crate::{Error, codes};
 
 /// A rigid plane.
@@ -303,9 +304,28 @@ pub fn solve_static(
 pub struct StepCache {
     active: Vec<bool>,
     factor: Option<Ldlt>,
+    /// The penalty stiffness in the factor.
+    k: f64,
+    around: Around,
     last: Vec<f64>,
     /// Factorisations so far.
     pub factorisations: usize,
+}
+
+impl StepCache {
+    /// The contact force of each pair at the end of the last step (N;
+    /// empty before the first).
+    pub fn last(&self) -> &[f64] {
+        &self.last
+    }
+
+    /// Puts the contact forces of the last step back: a step that is
+    /// repeated under another load (the coupling of MS6), a restart.
+    pub fn set_last(&mut self, force: &[f64]) {
+        self.active = vec![false; force.len()];
+        self.factor = None;
+        self.last = force.to_vec();
+    }
 }
 
 /// The end of a generalised-α step: the displacement at a = 0 (the
@@ -317,6 +337,117 @@ pub struct StepEnd<'a> {
     pub cu: f64,
     /// α_f.
     pub af: f64,
+    /// A stiffness at the end of the step that is no part of the model (the
+    /// fluid around it, [`crate::added_mass`]).
+    pub around: &'a LowRank,
+}
+
+/// K⁻¹ for K + c U Vᵀ from the factor of K (Woodbury): K⁻¹ U, and the
+/// matrix 1/c + Vᵀ K⁻¹ U of the small system.
+#[derive(Debug, Clone, Default)]
+struct Around {
+    w: Vec<Vec<f64>>,
+    small: Vec<f64>,
+}
+
+impl Around {
+    fn new(k: &Ldlt, a: &LowRank, c: f64) -> Self {
+        let n = a.u.len();
+        let w: Vec<Vec<f64>> = a.u.iter().map(|u| k.solve(u)).collect();
+        let small = (0..n * n)
+            .map(|e| {
+                let (i, j) = (e / n, e % n);
+                dot(&a.v[i], &w[j]) + if i == j { 1.0 / c } else { 0.0 }
+            })
+            .collect();
+        Self { w, small }
+    }
+
+    /// x = K⁻¹ r becomes the solution with U Vᵀ.
+    fn correct(&self, a: &LowRank, x: &mut [f64]) {
+        let y = a.v.iter().map(|v| dot(v, x)).collect();
+        for (w, y) in self.w.iter().zip(&eliminate(self.small.clone(), y)) {
+            x.iter_mut().zip(w).for_each(|(x, w)| *x -= y * w);
+        }
+    }
+}
+
+/// The solution of a small dense system, by elimination with row pivots.
+fn eliminate(mut a: Vec<f64>, mut b: Vec<f64>) -> Vec<f64> {
+    let n = b.len();
+    for k in 0..n {
+        let p = (k..n)
+            .max_by(|&i, &j| a[i * n + k].abs().total_cmp(&a[j * n + k].abs()))
+            .unwrap_or(k);
+        if p != k {
+            (0..n).for_each(|j| a.swap(k * n + j, p * n + j));
+            b.swap(k, p);
+        }
+        for i in k + 1..n {
+            let m = a[i * n + k] / a[k * n + k];
+            (k..n).for_each(|j| a[i * n + j] -= m * a[k * n + j]);
+            b[i] -= m * b[k];
+        }
+    }
+    for k in (0..n).rev() {
+        for j in k + 1..n {
+            b[k] -= a[k * n + j] * b[j];
+        }
+        b[k] /= a[k * n + k];
+    }
+    b
+}
+
+/// Solves of [`step`] that take the whole way to the solution for the present
+/// set (a handful settles nearly every step); then the parts of the penalty
+/// and the solves with a line search for each.
+const FULL_STEPS: usize = 20;
+const SOFTER: [f64; 5] = [1e-4, 1e-3, 1e-2, 1e-1, 1.0];
+const LINE_SEARCHES: usize = 50;
+
+/// Where on the way from the gaps `g0` (t = 0, the set `active` is theirs) to
+/// `g1` (t = 1, the solution for that set) the energy of the step is least:
+/// the root in (0, 1] of its derivative along the way, which grows with t and
+/// is linear between the places where a gap opens or closes. `smooth` is
+/// dᵀ S d of the part without contact, `k` the contact stiffness for the
+/// gaps.
+fn best_step(smooth: f64, k: f64, active: &[bool], (g0, g1): (&[f64], &[f64])) -> f64 {
+    let way: Vec<f64> = g1.iter().zip(g0).map(|(b, a)| b - a).collect();
+    // at t = 1 the derivative of the energy with the set held is zero
+    let held: f64 = (0..way.len())
+        .filter(|&p| active[p])
+        .map(|p| k * g1[p] * way[p])
+        .sum();
+    let slope = |t: f64| -> f64 {
+        let contact: f64 = g0
+            .iter()
+            .zip(&way)
+            .map(|(g, w)| k * (g + t * w).min(0.0) * w)
+            .sum();
+        smooth * (t - 1.0) - held + contact
+    };
+    let mut places: Vec<f64> = g0
+        .iter()
+        .zip(&way)
+        .filter(|(_, w)| **w != 0.0)
+        .map(|(g, w)| -g / w)
+        .filter(|t| *t > 0.0 && *t < 1.0)
+        .collect();
+    places.push(1.0);
+    places.sort_by(f64::total_cmp);
+    let (mut t0, mut s0) = (0.0, slope(0.0));
+    for t1 in places {
+        let s1 = slope(t1);
+        if s1 >= 0.0 {
+            return if s1 > s0 {
+                t0 - s0 * (t1 - t0) / (s1 - s0)
+            } else {
+                t1
+            };
+        }
+        (t0, s0) = (t1, s1);
+    }
+    1.0
 }
 
 /// One generalised-α step with contact: `base` is S/ck (K + cm/ck M),
@@ -337,55 +468,116 @@ pub fn step(
     let (u0, cu, af) = (at.u0, at.cu, at.af);
     let nf = sys.free.len();
     let np = c.pairs.len();
+    // (the surroundings change from call to call)
+    if !at.around.is_empty() || !cache.around.w.is_empty() {
+        cache.factor = None;
+    }
     if cache.active.len() != np {
         cache.active = vec![false; np];
         cache.factor = None;
         cache.last = vec![0.0; np];
     }
-    // start from the pairs that are closed at the predicted end
-    let mut active: Vec<bool> = (0..np).map(|p| c.gap(p, u0) < 0.0).collect();
-    for _ in 0..50 {
-        if cache.factor.is_none() || cache.active != active {
+    let gaps_at = |a: &[f64]| -> Vec<f64> {
+        let u: Vec<f64> = (0..nf).map(|i| u0[i] + cu * a[i]).collect();
+        (0..np).map(|p| c.gap(p, &u)).collect()
+    };
+    // The acceleration for one set and the penalty k: α_f λ_n, and
+    // (1 − α_f)(−k g) at a = 0 on the active pairs; the part in a is in the
+    // matrix.
+    let last = cache.last.clone();
+    let solve = |active: &[bool], k: f64, cache: &mut StepCache| -> Result<Vec<f64>, Error> {
+        if cache.factor.is_none() || cache.active != active || cache.k != k {
             let a = base.plus_scaled(
                 1.0,
-                &c.penalty_matrix(nf, &active, |_| (1.0 - af) * cu * c.k / ck),
+                &c.penalty_matrix(nf, active, |_| (1.0 - af) * cu * k / ck),
             );
-            cache.factor = Some(factor(model, sys, &a)?);
-            cache.active = active.clone();
+            let f = factor(model, sys, &a)?;
+            cache.around = Around::new(&f, at.around, (1.0 - af) * cu / ck);
+            cache.factor = Some(f);
+            cache.active = active.to_vec();
+            cache.k = k;
             cache.factorisations += 1;
         }
         let mut r = rhs.to_vec();
         for (p, &on) in active.iter().enumerate().take(np) {
-            // α_f λ_n, and (1 − α_f)(−k g) at a = 0 on the active pairs;
-            // the part in a is in the matrix
-            let mut f0 = af * cache.last[p];
+            let mut f0 = af * last[p];
             if on {
-                f0 -= (1.0 - af) * c.k * c.gap(p, u0);
+                f0 -= (1.0 - af) * k * c.gap(p, u0);
             }
             if f0 != 0.0 {
                 c.add_force(p, f0, &mut r);
             }
         }
-        let a: Vec<f64> = cache
+        at.around.add(af - 1.0, u0, &mut r);
+        let mut a = cache
             .factor
             .as_ref()
             .map(|f| f.solve(&r))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|x| x / ck)
-            .collect();
-        let u: Vec<f64> = (0..nf).map(|i| u0[i] + cu * a[i]).collect();
-        let gaps: Vec<f64> = (0..np).map(|p| c.gap(p, &u)).collect();
-        let next: Vec<bool> = gaps.iter().map(|&g| g < 0.0).collect();
+            .unwrap_or_default();
+        cache.around.correct(at.around, &mut a);
+        Ok(a.into_iter().map(|x| x / ck).collect())
+    };
+    let closed = |gaps: &[f64]| -> Vec<bool> { gaps.iter().map(|&g| g < 0.0).collect() };
+    let done = |a: Vec<f64>, gaps: Vec<f64>, cache: &mut StepCache| {
+        let force: Vec<f64> = gaps.iter().map(|&g| (-c.k * g).max(0.0)).collect();
+        cache.last.clone_from(&force);
+        Ok((a, State { force, gap: gaps }))
+    };
+    // start from the pairs that are closed at the predicted end; the set of
+    // the solution for this set, and so on, settles in a few solves as a rule
+    let mut active: Vec<bool> = (0..np).map(|p| c.gap(p, u0) < 0.0).collect();
+    for _ in 0..FULL_STEPS {
+        let a = solve(&active, c.k, cache)?;
+        let gaps = gaps_at(&a);
+        let next = closed(&gaps);
         if next == active {
-            let force: Vec<f64> = gaps.iter().map(|&g| (-c.k * g).max(0.0)).collect();
-            cache.last.clone_from(&force);
-            return Ok((a, State { force, gap: gaps }));
+            return done(a, gaps, cache);
         }
         active = next;
     }
+    // When it goes in circles: the step is the minimum of a convex energy
+    // that is quadratic for each set. From the solution without contact the
+    // best point on the way to the solution for the present set lowers the
+    // energy every time, so no set comes back; softer penalties first bring
+    // the set near the final one in few steps.
+    let mut a0 = solve(&vec![false; np], c.k, cache)?;
+    let mut g0 = gaps_at(&a0);
+    for soft in SOFTER {
+        let k = c.k * soft;
+        for _ in 0..LINE_SEARCHES {
+            let active = closed(&g0);
+            let a = solve(&active, k, cache)?;
+            let gaps = gaps_at(&a);
+            // (a node that touches to round-off may count either way)
+            let size = gaps.iter().fold(0.0f64, |a, g| a.max(g.abs()));
+            let settled = gaps
+                .iter()
+                .zip(&active)
+                .all(|(g, &on)| (*g < 0.0) == on || g.abs() <= 1e-12 * size);
+            if settled {
+                if soft == 1.0 {
+                    return done(a, gaps, cache);
+                }
+                (a0, g0) = (a, gaps);
+                break;
+            }
+            let d: Vec<f64> = a.iter().zip(&a0).map(|(x, y)| x - y).collect();
+            let t = best_step(
+                ck * dot(&d, &base.apply(&d)) + (1.0 - af) * cu * at.around.energy(&d),
+                (1.0 - af) * k / cu,
+                &active,
+                (&g0, &gaps),
+            );
+            for (x, d) in a0.iter_mut().zip(&d) {
+                *x += t * d;
+            }
+            g0 = gaps_at(&a0);
+        }
+    }
     Err(Error::new(
         codes::CASE,
-        "contact: the set of nodes in contact does not settle within a time step (50 solves); take a smaller `time_step`".into(),
+        "contact: the set of nodes in contact does not settle within a time step; take a smaller \
+         `time_step`"
+            .into(),
     ))
 }

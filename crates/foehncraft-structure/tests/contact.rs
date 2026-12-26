@@ -429,3 +429,70 @@ tip = [0.03, 0.0, 0.0]
     assert!(e.message.contains("direct"), "{e}");
     let _ = contact::State::default();
 }
+
+/// The set of touching nodes settles in every step, however many nodes land
+/// at once: a reed of 60 elements under uneven loads that press it onto its
+/// seat, with steps far longer than the periods of its short waves. The
+/// plain change of the set goes in circles in some of them (up to version
+/// 2.3.0 an error); the line search ends it.
+#[test]
+fn the_contact_set_settles_when_many_nodes_land_at_once() {
+    let c = Case::from_toml(
+        r#"
+[materials.steel]
+young = 206e9
+poisson = 0.3
+density = 7850.0
+[sections.strip]
+shape = "rectangle"
+width = 1.0
+thickness = 0.2e-3
+[[beams]]
+name = "reed"
+from = [0.0, 0.0, 0.0]
+to = [0.03, 0.0, 0.0]
+elements = 60
+section = "strip"
+material = "steel"
+y_axis = [0.0, 1.0, 0.0]
+[[supports]]
+at = [0.0, 0.0, 0.0]
+fix = ["all"]
+[[contacts]]
+name = "seat"
+part = "reed"
+point = [0.0, 0.0, -0.2e-3]
+normal = [0.0, 0.0, 1.0]
+offset = 0.1e-3
+"#,
+    )
+    .unwrap();
+    let b = case::build(&c).unwrap();
+    let sys = b.model.assemble();
+    let contacts = Contacts::new(&b.model, &sys, b.contacts.clone(), 1e3, 1e-9).unwrap();
+    let n = sys.free.len();
+    // a deterministic number in [-1, 1]
+    let noise = |i: usize| (12.9898 * i as f64).sin() * 43758.5453 % 1.0;
+    let (mut most, mut touched) = (0, 0);
+    for dt in [1e-5, 1e-4, 1e-3] {
+        let ga = GenAlpha::first_step(&sys, Rayleigh::default(), dt).unwrap();
+        for seed in 0..60 {
+            let f: Vec<f64> = (0..n)
+                .map(|i| match sys.free[i] % DOFS {
+                    2 => -0.5 + 5.0 * noise(1000 * seed + i),
+                    _ => 0.0,
+                })
+                .collect();
+            let start = ga.initial(0.0, vec![0.0; n], vec![0.0; n], &f).unwrap();
+            let mut cache = StepCache::default();
+            let (_, state) = ga
+                .step_contact(&b.model, &contacts, &mut cache, &start, &f, &f)
+                .unwrap_or_else(|e| panic!("step {dt}, load {seed}: {e}"));
+            most = most.max(cache.factorisations);
+            touched += state.force.iter().filter(|f| **f > 0.0).count();
+        }
+    }
+    eprintln!("up to {most} solves in a step, {touched} touching nodes in all");
+    assert!(touched > 0);
+    assert!(most > 20, "no step needed the line search");
+}

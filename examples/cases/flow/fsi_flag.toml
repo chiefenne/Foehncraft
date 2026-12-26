@@ -1,0 +1,63 @@
+# The elastic flag behind a cylinder: FSI1 of Turek and Hron 2006
+# (Proposal for numerical benchmarking of fluid-structure interaction
+# between an elastic object and laminar incompressible flow, LNCSE 53).
+# A channel of 2.5 m x 0.41 m, mean inflow 0.2 m/s, Re = 20; the flag is
+# 0.35 m x 0.02 m, E = 1.4 MPa, Poisson's ratio 0.4. The answer is steady:
+# the flag is held for 8 s while the flow develops, then takes its static
+# deflection in every step (`mode = "static"`).
+#
+# Reference: drag 14.295 N/m, lift 0.7638 N/m, the tip moves by
+# (0.0227, 0.8209) mm. This case: 14.278, 0.7602 and (0.0234, 0.8109) mm.
+# The mesh is written by tools/mesh/fsi_su2.py. About two minutes.
+case_format = "0.7"
+
+[mesh]
+file = "fsi_flag.su2"
+thickness = 0.01
+
+[fluid]
+pressure_values = "gauge"
+density = 1000.0
+viscosity = 1.0
+
+[mesh_motion]
+structure = "flag"
+morphing = "harmonic"
+
+[[structures]]
+name = "flag"
+case = "../structure/fsi_flag.toml"
+boundaries = ["flag"]
+width = 0.01              # the structure is one layer as deep as the mesh
+mode = "static"
+release = 8.0
+
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = ["1.5 * 0.2 * 4 * y * (0.41 - y) / 0.41^2", 0.0, 0.0]
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.walls]
+type = "wall"
+[boundary.cylinder]
+type = "wall"
+[boundary.flag]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 0.1
+end_time = 12.0
+
+[solver]
+outer_iterations = 3
+[solver.pressure]
+relaxation = 1.0
+
+[verification]
+require_convergence = false

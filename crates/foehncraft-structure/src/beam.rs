@@ -214,6 +214,36 @@ pub fn local_thermal_load(p: &BeamProps, strain: f64, curvature: [f64; 2]) -> [f
     f
 }
 
+/// The displacement and the section rotation (local axes) of a beam at
+/// ξ ∈ [0, 1] from its 12 local unknowns: 6 rows of 12, by the element's
+/// own shape functions (the ones of its stiffness and mass).
+pub fn local_interpolation(p: &BeamProps, len: f64, xi: f64) -> [[f64; 12]; 6] {
+    let mut n = [[0.0; 12]; 6];
+    // axial displacement and twist are linear
+    for d in [0, 3] {
+        n[d][d] = 1.0 - xi;
+        n[d][d + 6] = xi;
+    }
+    let timo = p.theory == Theory::Timoshenko;
+    for ((idx, sg), inertia, kappa, row_w, row_t) in [
+        (PLANE_XY, p.iz, p.kappa_y, 1, 5),
+        (PLANE_XZ, p.iy, p.kappa_z, 2, 4),
+    ] {
+        let phi = if timo {
+            12.0 * p.young * inertia / (kappa * p.shear * p.area * len * len)
+        } else {
+            0.0
+        };
+        let [nw, _, nt, _] = shapes(xi, len, phi);
+        for a in 0..4 {
+            n[row_w][idx[a]] = sg[a] * nw[a];
+            // (the rotation of the plane has the sign of its own unknowns)
+            n[row_t][idx[a]] = sg[1] * sg[a] * nt[a];
+        }
+    }
+    n
+}
+
 /// The rotation from global to local axes (rows: local x, y, z) of a beam
 /// from `a` to `b`; `y_hint` is a direction in the local x–y plane
 /// (the local y axis after orthogonalisation). Returns the length too.

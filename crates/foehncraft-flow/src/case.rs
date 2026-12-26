@@ -1114,6 +1114,11 @@ pub struct FlowCase {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(with = "Vec<serde_json::Value>")]
     pub bodies: Vec<foehncraft_structure::body::BodySection>,
+    /// Elastic structures whose surface is a wall of the flow (stage MS6,
+    /// `docs/cases/structures.md`): the `[[structures]]` tables, named in
+    /// `[mesh_motion] structure`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub structures: Vec<crate::fsi::StructureSection>,
     /// The settings of the all-speed compressible form (step 33; with
     /// `[energy] density = "compressible"`): the `[compressible]` table.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1324,6 +1329,7 @@ impl FlowCase {
             mesh_motion: _,
             engine: _,
             bodies: _,
+            structures: _,
             compressible: _,
             circuits: _,
             bed: _,
@@ -1479,6 +1485,9 @@ impl FlowCase {
         }
         if let Some(b) = c.mesh_motion.as_mut().and_then(|m| m.bundle.as_mut()) {
             *b = dir.join(&*b);
+        }
+        for s in &mut c.structures {
+            s.case = dir.join(&s.case);
         }
         if let Some(r) = &c.run.restart
             && r.as_os_str() != LATEST
