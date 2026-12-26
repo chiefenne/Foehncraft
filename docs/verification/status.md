@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**298 features: 51 verified, 246 partial, 1 unverified.**
+**299 features: 51 verified, 247 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -109,6 +109,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Energy | [Energy with a turbulence model (thermal wall function, Pr_t)](#energy-turbulent) | partial |
 | Energy | [Melting and solidification with latent heat (step 41, stages C1 to C4 and I1)](#energy-melting) | partial |
 | Energy | [Castings: freezing paths of alloys, the gap to the mould, solidification times and feeding (step 41, stage M1)](#energy-casting) | partial |
+| Energy | [Segregation: the solute that the melt of a freezing alloy carries (step 41, stage M2)](#energy-segregation) | partial |
 | Energy | [Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)](#energy-volume_sources) | partial |
 | Energy | [Water and steam of IAPWS-IF97: states, saturation, transport properties and the if97 material form (SF7a)](#materials-if97-water-steam) | partial |
 | Energy | [One-dimensional water and steam tube circuits of a boiler: two-phase pressure drop, flow boiling, CHF margin and natural circulation (steam furnace SF7b)](#circuits-water-steam) | partial |
@@ -1654,6 +1655,25 @@ Gaps:
 - not below a free surface, one rank, not run on a GPU
 - a restart is the same byte for byte with one region only; where the metal touches a solid region some cells differ by 1e-12 K (melting beside a conjugate region in general, with or without this stage)
 
+<a id="energy-segregation"></a>
+
+### Segregation: the solute that the melt of a freezing alloy carries (step 41, stage M2)
+
+**partial** (gaps written) · id `energy.segregation` · switch `[materials.<name>.melting.solute]` · decisions D592
+
+- exact: [`segregation_feeding`](../../examples/cases/flow/segregation_feeding.toml), [`melt_that_feeds_the_mush_leaves_the_exact_solute`](../../crates/foehncraft-flow/src/segregation.rs): melt that feeds a freezing mush (after Flemings & Nereo 1967): liquid fraction within 0.002, copper within 0.1 % over the mush after 200 steps, first order in time ([results](../gallery/melting.md#segregation))
+- reference-data: [`segregation_lead_tin`](../../examples/cases/flow/segregation_lead_tin.toml): the ingot of Hebditch & Hunt (1974), lead with 48 % tin: 3.6 percentage points off the tin measured at 24 places (band 7, set beforehand), correlation 0.96; 3.1 and 0.97 on 100 x 60 cells (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#segregation))
+- consistency: [`a_freezing_ingot_segregates_and_keeps_its_solute`](../../crates/foehncraft-flow/tests/segregation.rs): a closed ingot keeps its solute to 1e-11 while its melt moves it
+- contract (bitwise): [`a_restart_keeps_the_solute`](../../crates/foehncraft-flow/tests/segregation.rs): a run continued from its restart file is that without a stop
+- contract (diagnostics): [`segregation_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/segregation.rs): a solute without a fitting path or with values out of range ends in MEL001
+
+Gaps:
+
+- one density: shrinkage does not draw melt into the mush by itself
+- the grains do not move, so their settling is missing; one solute
+- the measured ingot is computed as a plane one, without the friction of its front and back wall
+- the solute runs on the host, no GPU kernel yet; laminar, one rank, not below a free surface
+
 <a id="energy-volume_sources"></a>
 
 ### Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)
@@ -2285,6 +2305,7 @@ Range: mach 0 … 2.4.
 
 **partial** (a model without reference data; gaps written) · id `compressible.boundaries` · switch `[energy] density = "compressible" with total_temperature, non_reflecting, a mass-flow inlet or a velocity inlet with pressure` · decisions D419
 
+- exact: [`sharp_edged_slot`](../../examples/cases/flow/sharp_edged_slot.toml): check V17, stage AS9: the plane jet of a gas out of a slot in the wall of a very large vessel (Chaplygin 1902, NACA TM 1063), separation at a sharp edge: flow coefficient 0.680 against 0.679 at the pressure ratio 1.43, 0.715 against 0.713 at 1.67, 0.747 against 0.745 at 1.89, Mach 1 on the edge of the jet (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#sharp-edged-orifice))
 - exact: [`nozzle_shock`](../../examples/cases/flow/nozzle_shock.toml): a converging-diverging nozzle on one row of 120 cells against the quasi-one-dimensional flow (check V3): the choked mass flow to 3.1·10⁻⁵, the normal shock at 2.107 l against 2.099 l (Mach 2.07 in front), the total pressure behind it 0.6879 against 0.6882 of the inlet's, the pressure within 1.4·10⁻³ in front of and 3·10⁻⁴ behind the shock and the total enthalpy within 2·10⁻⁴ outside the cells next to it (passes in CI (set linux), not yet in the manual) ([results](../cases/flow.md#all-speed-compressible-flow))
 - exact: [`nozzle_shock_stands_where_the_exact_flow_has_it`](../../crates/foehncraft-flow/tests/compressible.rs): mass flow to 10⁻⁴, shock within half a cell, pressures in front of and behind the shock, total pressure and total enthalpy; the limited faces are listed (CMP004)
 - exact: [`nozzle_shock_follows_the_back_pressure`](../../crates/foehncraft-flow/tests/compressible.rs): back pressures of 0.5 and 0.85 of the total pressure: the shock within half a cell of 2.340 l and 1.889 l, the same choked mass flow
@@ -2362,6 +2383,7 @@ Gaps:
 - a weak oblique shock across the mesh (Mach 1.27 normal to it) keeps the blending between 0.2 and 1, and a steady run cycles; the run holds the blending after 200 iterations without progress and says so (CMP008): a tenth of the jump stays as an overshoot, and the shock offset and the overshoot depend in their last digits on the iteration the hold falls on
 - one oblique shock only (10° at Mach 2); no stronger one, no detached shock, no reflected shock
 - the default pressure switch (blending_threshold 0.005) misses the weak oblique shocks that cross on the axis of a plane jet on a fine mesh (the plume on 171 400 cells, stage AS9b): the gas there loses entropy (148 J/(kg K) below the jet core after 90 outer iterations) and runs away in second order; 0.001 keeps the run; the sensor does not check the entropy
+- the sensor takes the steep fall of the pressure at a sharp edge for a shock: with blending_threshold 0.001 an orifice passes 8.5 % too much on a coarse mesh (check V17); 0.05 keeps the flux off there
 - the sensor follows the outer iterations: relaxed by 0.5 in a steady run, only growing within a time step, so the faces a step marks depend on its iterates (a face marked by an early iterate stays marked for that step)
 - what the all-speed form itself does not have yet (compressible.all_speed): turbulence, several ranks, the GPU
 - one reference-data case (a round free jet); its disk stands 2 to 4 % downstream of the measured one on 40 cells across the exit; at a pressure ratio of 20 that mesh does not settle, the gas ahead of the disk loses entropy on the axis (a coarser one does settle)
@@ -2389,7 +2411,7 @@ Range: mach 0 … 4.7.
 
 Gaps:
 
-- the mass flow of the opening valve of check V9 is 29 to 43 % above the measured one: the run is quasi-steady, the bench was not; the cause is not known
+- the mass flow of the opening valve of check V9 is 29 to 43 % above the measured one: the run is quasi-steady, the bench was not; the measured coefficient depends on the filling pressure and moves away from the fixed valve's at slower opening, which a choked gap does not explain, so these data cannot validate the run
 - a piston whose velocity jumps at the start leaves the cells next to it wrong for the rest of the run: the first three cells of the piston pushed in at 200 m/s stay 13, 11 and 9 K too warm and the first is 8 m/s slower than the piston; a piston pulled away at once leaves its first cell 8 K too warm and 35 m/s too slow (wall heating; the pressure is right). Start a piston smoothly
 - a motion bundle of several epochs is refused (CMP001): the hand-over at an event does not carry the pressure and the kinetic energy of the old time level; a bundle of one epoch goes through the same code as a displacement but has no case
 - no case with an inlet or an outlet on a boundary that moves, with heat transfer at a moving wall, or with friction at a moving wall as a number
@@ -2483,6 +2505,7 @@ Range: mach 0 … 1.2.
 
 **partial** (gaps written) · id `compressible.turbulence` · switch `[energy] density = "compressible" with [turbulence] model = "k-omega-sst", "k-epsilon" or "k-epsilon-zeta-f"` · decisions D414, D415, D420
 
+- reference-data: [`sharp_edged_orifice`](../../examples/cases/flow/sharp_edged_orifice.toml): check V17, stage AS9: a sharp-edged round orifice against Callaghan & Bowden (NACA TN 1947, flow meter accurate to 2 %), k-ω SST: flow coefficient 0.675, 0.745, 0.783 and 0.801 at the pressure ratios 1.5, 2, 2.5 and 3 against 0.669, 0.739, 0.778 and 0.805 (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#sharp-edged-orifice))
 - reference-data: [`poppet_valve_bench`](../../examples/cases/flow/poppet_valve_bench.toml): check V9, stage AS9: an exhaust valve on the flow bench of Winroth, Ford & Alfredsson (2018), choked, 300 kPa, k-ω SST: discharge coefficient 0.965 at a lift of 4 mm against the measured 0.910, 0.964 to 0.973 against 0.903 to 0.939 at 2, 3, 5 and 6 mm, 0.960 against 0.745 at 1 mm; cylinder over seat pressure within 9 % (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#exhaust-valve))
 - consistency: [`tmr_plate_sst_compressible`](../../examples/cases/flow/tmr_plate_sst_compressible.toml): the TMR flat plate in air at Mach 0.2 with k-ω SST (low-re walls, the mesh and Re of tmr_plate_sst): C_f at x = 0.97 m 2.6579·10⁻³ against 2.6680·10⁻³ of the incompressible plate (−0.38 %), 639 iterations (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#all-speed-turbulence))
 - consistency: [`turbulent_plate_at_mach_0_2_has_the_friction_of_the_incompressible_plate`](../../crates/foehncraft-flow/tests/compressible.rs): C_f of the plate at Mach 0.2 within 1 % of the incompressible plate, both converged
@@ -2493,7 +2516,7 @@ Range: mach 0 … 1.2.
 
 Gaps:
 
-- the exhaust valve of check V9 passes 3 to 7 % more than measured at lifts of 2 to 6 mm and 29 % more at 1 mm, whatever the mesh, the shock settings and the turbulence model; the cause is not known; the separation bubble behind the ledge of the seat closes too early with k-ω SST
+- the exhaust valve of check V9 passes 3 to 7 % more than measured at lifts of 2 to 6 mm and 29 % more at 1 mm, whatever the mesh, the shock settings and the turbulence model; a lift 0.13 to 0.22 mm smaller than stated would explain it, but it is not proven; the separation bubble behind the ledge of the seat closes too early with k-ω SST
 - the comparison of the diffuser with the measured wall pressures and shock positions of Bogar, Sajben & Kroutil was not made: the data stay out of the repository and the comparison waits for the maintainer's decision (A10 of the step page)
 - the term ⅔ρk of the Boussinesq relation is left out (the all-speed form solves the static pressure, TMR variant SSTm): up to 1.6 % of the total pressure in the shear layer of the strong-shock diffuser
 - the recovery factor of the plate at Mach 0.8 is 2.3 % below Pr^⅓ (0.8756 for 0.896)

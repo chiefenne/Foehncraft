@@ -126,6 +126,7 @@ pub mod scalar;
 pub mod schedule;
 pub mod schema;
 pub mod seals;
+pub mod segregation;
 pub mod series;
 pub mod session;
 pub mod simplec;
