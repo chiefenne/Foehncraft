@@ -953,7 +953,10 @@ struct EnergyField {
     /// The thermal wall function on the fluid side of the interface faces
     /// of a turbulent conjugate case (stage 7d5), with the slot of each
     /// face of the mesh (`u32::MAX`: none).
-    iface: Option<(InterfaceWall, Vec<u32>)>,
+    iface: Option<(InterfaceWall, Vec<[u32; 2]>)>,
+    /// Per boundary face the fluid part of its cell (`u32::MAX`: a solid)
+    /// and the number of parts, for `[[output.exchangers]]`.
+    streams: Option<(Vec<u32>, usize)>,
     /// The thermal law, its Pr_t (of the log layer) and the floor of ỹ⁺ at
     /// the interfaces.
     iface_law: (u32, f64),
@@ -4469,8 +4472,8 @@ impl Scalars {
     /// and the area-mean face temperature: (name, heat flow, area, mean
     /// temperature). Between the fluid and a solid region the name is
     /// `interface-<solid>`, the heat flows into the fluid and the
-    /// temperature is the fluid side's; between two solids
-    /// `interface-<a>-<b>`, into `a`.
+    /// temperature is the fluid side's; between two solids, or two fluids
+    /// with a thin wall between them, `interface-<a>-<b>`, into `a`.
     pub fn energy_interfaces(&self) -> Vec<(String, f64, f64, f64)> {
         self.fields
             .iter()
@@ -6220,6 +6223,30 @@ impl Scalars {
             .find_map(|f| f.energy.as_deref().and_then(|e| e.mu_face.as_deref()))
     }
 
+    /// μ at the thin walls between two fluids (stage MF-D): per face of
+    /// `faces` the viscosity of the fluid of its owner (`false`) or of its
+    /// neighbour (`true`), at the wall temperature of that side; `None`
+    /// where the viscosity does not follow the temperature.
+    pub(crate) fn energy_wall_viscosity(&self, faces: &[(u32, bool)]) -> Option<Vec<f64>> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        e.mu_face.as_ref()?;
+        let cd = e.cond.as_ref()?;
+        faces
+            .iter()
+            .map(|&(f, nb)| {
+                let i = *cd.slot.get(f as usize)? as usize;
+                let fa = cd.faces.get(i)?;
+                let (c, t) = if nb {
+                    (fa.n, cd.t_n[i])
+                } else {
+                    (fa.o, cd.t_o[i])
+                };
+                let m = &e.mats[e.mat_cell[c as usize] as usize];
+                Some(m.mu.as_ref()?.at(if e.dependent { t } else { m.t_ref }))
+            })
+            .collect()
+    }
+
     /// True when the energy equation gives the flow a viscosity that
     /// follows the temperature (μ(T) of the fluid, refreshed with T): the
     /// flow then depends on the temperature (the frozen flow of D118).
@@ -6230,6 +6257,19 @@ impl Scalars {
             .is_some_and(|e| e.dependent && e.mats.iter().any(|m| m.mu.is_some()))
     }
 
+    /// The fluid part of every boundary face: the heat balance then sums
+    /// what each of the `n` parts carries (`[[output.exchangers]]`).
+    pub(crate) fn set_energy_streams(&mut self, part: Vec<u32>, n: usize) {
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.streams = Some((part, n));
+        }
+    }
+
+    /// See [`Scalars::set_energy_streams`].
+    fn energy_streams(&self) -> Option<&(Vec<u32>, usize)> {
+        (self.fields.iter()).find_map(|f| f.energy.as_deref()?.streams.as_ref())
+    }
+
     /// The fluid side of the interface faces for the next energy solves
     /// (a turbulent conjugate case, stage 7d5): the faces and distances
     /// once, y* and μ of the fluid view every outer iteration.
@@ -6238,9 +6278,9 @@ impl Scalars {
             let slot = match e.iface.take() {
                 Some((_, slot)) => slot,
                 None => {
-                    let mut slot = vec![u32::MAX; e.owner.len()];
+                    let mut slot = vec![[u32::MAX; 2]; e.owner.len()];
                     for (i, &f) in w.faces.iter().enumerate() {
-                        slot[f as usize] = i as u32;
+                        slot[f as usize][usize::from(!w.fluid_owner[i])] = i as u32;
                     }
                     slot
                 }
@@ -6334,7 +6374,7 @@ impl Scalars {
         let mut regions = vec!["fluid".to_string()];
         for (name, r) in &case.regions {
             if r.kind != crate::materials::RegionKind::Fluid
-                || !(crate::energy::own_fluid(case, name) || r.temperature.is_some())
+                || !crate::fluids::a_fluid_of_its_own(case, name)
             {
                 continue;
             }
@@ -6846,6 +6886,7 @@ impl Scalars {
             iface_law: (turb.law, turb.prt),
             prt_cell,
             iface_g: Vec::new(),
+            streams: None,
             cond,
             periodic: Vec::new(),
             periodic_total: None,
@@ -7463,8 +7504,9 @@ fn refresh_energy(
             }
             let rc = spec.map_or(0.0, |i| cd.specs[i].at(tt(mo, 0.5 * (tv[o] + tv[n]))));
             let (mut r_p, mut r_n) = ((1.0 - w) * dn / kp, w * dn / kn);
-            match e.iface.as_ref().map(|(iw, slot)| (iw, slot[f])) {
-                Some((iw, i)) if i != u32::MAX => {
+            // (a thin wall between two fluids has one on each side)
+            for i in e.iface.as_ref().map_or([u32::MAX; 2], |(_, slot)| slot[f]) {
+                if let (true, Some((iw, _))) = (i != u32::MAX, e.iface.as_ref()) {
                     // a turbulent fluid side (§9.4): 1/h_w in place of
                     // δ_P/k_P, h_w = Γ_w/y_P with the wall diffusivity
                     // Γ_w = μ c_p y*/T⁺(ỹ*) of the thermal law (D135); the
@@ -7492,7 +7534,6 @@ fn refresh_energy(
                         r_n = dn / g;
                     }
                 }
-                _ => {}
             }
             k_face[f] = dn / (r_p + rc + r_n);
             let fa = &mut cd.faces[slot];
@@ -8997,6 +9038,10 @@ pub struct EnergyBalance {
     /// heat balance; empty otherwise.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub regions: Vec<RegionBalance>,
+    /// What each fluid part carries through its open boundaries, for
+    /// `[[output.exchangers]]` ([`crate::exchanger`]); empty without.
+    #[serde(skip)]
+    pub streams: Vec<crate::exchanger::StreamFlow>,
     /// The all-speed form (step 33, stage AS4; one rank): what the source
     /// of the total energy, a part of `source`, is made of. With it the
     /// heat balance reads as the first law of the total energy.
@@ -9504,6 +9549,12 @@ pub(crate) fn summaries_on(
             && held.is_none()
             && sc.porous_matrix().is_none()
             && sc.energy_extra_total().is_none();
+        let streams = heat.is_some().then(|| sc.energy_streams()).flatten();
+        let mut stream_flow =
+            vec![crate::exchanger::StreamFlow::default(); streams.map_or(0, |s| s.1)];
+        // per fluid part the net Σ ṁ, Σ ṁ h, Σ ṁ T and the conduction of the
+        // boundary at hand
+        let mut through = vec![([0.0; 3], 0.0); stream_flow.len()];
         let mut by_region: Vec<RegionBalance> = if split {
             region_names
                 .iter()
@@ -9560,6 +9611,16 @@ pub(crate) fn summaries_on(
                         .flatten()
                         .unwrap_or_else(|| h.at(tc));
                     enthalpy -= m[f] * hv;
+                    if let Some(s) = streams
+                        .and_then(|s| s.0.get(fb))
+                        .and_then(|&k| through.get_mut(k as usize))
+                        .filter(|_| m[f] != 0.0)
+                    {
+                        s.0[0] += m[f];
+                        s.0[1] += m[f] * hv;
+                        s.0[2] += m[f] * tc;
+                        s.1 += flux - flux0;
+                    }
                     // with a mixture: the enthalpy of the diffusing species
                     if let Some(mx) = &mixture_d {
                         let p = mx.partial_at(&mx.yb, fb, pf);
@@ -9574,6 +9635,12 @@ pub(crate) fn summaries_on(
                     r.0 += flux - flux0;
                     r.1 += enthalpy - enthalpy0;
                     r.2 = true;
+                }
+            }
+            for (s, x) in stream_flow.iter_mut().zip(&mut through) {
+                let (net, q) = std::mem::take(x);
+                if net != [0.0; 3] {
+                    s.add(net, q);
                 }
             }
             for (reg, (c, h, on)) in by_region.iter_mut().zip(&rb) {
@@ -9818,6 +9885,7 @@ pub(crate) fn summaries_on(
                 }
                 bal.regions = std::mem::take(&mut by_region);
             }
+            bal.streams = std::mem::take(&mut stream_flow);
             bal.total_energy = total_energy.clone();
             bal.compression = compression.clone();
             bal.clone()

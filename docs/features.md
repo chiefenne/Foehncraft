@@ -150,8 +150,14 @@ validated range, one mesh only, …) in its report and its JSON result.
   turbulent water within 0.12 K of the exact laminar solution); a closed
   fluid part has its own reference cell, every fluid its own buoyancy and
   every closed gas its own thermodynamic pressure (a window with sealed
-  argon and krypton gaps, V7.34); a water / oil counterflow exchanger
-  across a steel plate meets ε–NTU to 0.07 %, and a shell and tube
+  argon and krypton gaps, V7.34); a thin wall without cells may part two
+  fluids, a no-slip wall with its own wall treatment for each (stage MF-D),
+  and `[[output.exchangers]]` gives duty, effectiveness, NTU and UA
+  between two streams (a tube-and-fin coil with laminar air, turbulent
+  water, aluminium fins and copper tubes in one case); a water / oil
+  counterflow exchanger
+  across a steel plate meets ε–NTU to 0.07 %, with the plate as a thin
+  wall within 0.07 % of the meshed one, and a shell and tube
   exchanger runs hot air, water and steel in one case on 0.48 M
   tetrahedra (application 203, a demonstration on one mesh). Periodic
   conjugate heat transfer (D109 (1)): periodic pairs through fluids and

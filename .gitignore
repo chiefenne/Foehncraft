@@ -36,6 +36,8 @@ examples/meshes/*.su2
 !examples/meshes/pipe_gmsh_raw.msh
 # the coarse T-junction of gallery 196 (4 852 polyhedra, 0.9 MB), the CI case
 !examples/meshes/tjunction_gci_coarse.msh
+# the stack of corrugated plates (D194, MF-D): case, CI and gallery
+!examples/meshes/plate_stack.msh
 # the coarse diffuser meshes of gallery 199 (6 960 cells, 0.49 MB, and 8 400
 # cells with sharp corners, 0.6 MB), the CI cases
 !examples/meshes/diffuser_coarse.su2

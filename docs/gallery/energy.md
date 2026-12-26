@@ -15,6 +15,10 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 202 | [A thin-skin wall under a pulsating channel: the skin swing, fully coupled cycles at the end and the CHT restart](#cht-cycle-skin) | 7 | `[energy.cycle]` `skin`, `skin_harmonics`, `resolved_cycles`, `cycle_faces.csv` `t_wall_amplitude`, CHT `restart.h5` |
 | 208 | [A heated wall warmed up with the flow held, and a pulsating channel warmed up by the cycle loop](#cht-frozen-flow) | 7 | `[energy.frozen_flow]` `time_step`, `refresh_change`, `start`, `result.json` `frozen_flow`; `[energy.cycle] solid = "transient"`, `march_cycles`, `march_steps`, `cycle_coupling.csv` `march_jump` |
 | 206 | [Water and oil in counterflow across a steel plate: two fluids in one conjugate case](#two-fluids) | 7 | `[regions.<name>] kind = "fluid"` with `material`, `temperature`, fluid parts, REG003–REG006 |
+| 534 | [Laminar air in a narrow gap beside turbulent water: a turbulence model per fluid region](#region-models) | 7 | `[regions.<name>] turbulence = "laminar"`, `turbulent_prandtl`, REG011 |
+| 541 | [A triple-glazed window in winter: argon and krypton sealed between the panes, each with its own pressure](#closed-parts) | 7 | closed fluid parts, `[regions.<name>.buoyancy]`, `thermodynamic_pressure = "closed-volume"`, `density.closed_parts` |
+| 543 | [Heat recovery between six air channels: corrugated foils as thin walls, and the numbers of the exchanger](#exchanger) | 7 | `[interfaces.<name>] thin_wall` between two fluids, `[[output.exchangers]]`, `exchanger.<name>.*`, EXC002 |
+| 548 | [Tube-and-fin heat exchanger: water, air, copper and aluminium in one cell](#tube-fin-cell) | 7 | two fluids and two solids, a laminar beside a turbulent region, meshed fins, fin efficiency, `[[output.exchangers]]` |
 | 396 | [Heat pipe: wall, wick and vapour with evaporation and condensation at the wick surface](#heat-pipe) | step 31 | `[interfaces.<name>] phase_change`, `porous.effective_conductivity`, variable density with several fluids |
 | 396b | [Laptop heat pipe: a flattened pipe in 3D with a two-layer wick, two chips and a fin stack](#laptop-heat-pipe) | step 31 | `[interfaces.<name>] phase_change` in 3D on a Gmsh mesh, two porous regions of one liquid |
 | 396f | [Heat pipe report: thermal resistance, equivalent conductivity, wall uniformity and the heat transport limits over the operating temperature](#heat-pipe-report) | step 31 | the `heat_pipe` block of `result.json` (HP4) |
@@ -1071,6 +1075,147 @@ pip install matplotlib h5py numpy
 python3 -m tools.plot.cht_triple_glazing docs/figures/gallery output/triple_glazing
 python3 -m tools.plot.cht_triple_glazing --check output/triple_glazing
 python3 tools/check/heat_exchanger.py          # the checks in one command
+```
+
+<a id="exchanger"></a>
+## 543. Heat recovery between six air channels: corrugated foils as thin walls, and the numbers of the exchanger
+
+<img src="../figures/gallery/cht_plate_stack.png" alt="Three panels of a stack of six wavy channels, 84 mm long and 18 mm high. Top: the temperature, warm air at 295 K enters three channels at the left and cools towards the right, cold air at 275 K enters the other three at the right and warms towards the left. Middle: the speed, a fast core of 2 m/s winds from crest to crest and leaves slow air in the hollows. Bottom: the bulk temperatures of the two streams along the stack fall almost in straight lines, with corrugated plates a little faster than with flat ones: effectiveness 0.449 against 0.426" width="800" height="669">
+
+**The case.** `cht_plate_stack.toml` is a small heat recovery unit: warm room
+air (295 K) and cold outdoor air (275 K) in counterflow through six channels
+of 3 mm, 84 mm long, at 0.8 m/s (Re = 330, laminar). Plastic foils of 0.4 mm
+part them, with waves of 12 mm length and 2 mm amplitude. The foils have
+**no cells**: the meshes of the two streams touch, and one entry makes every
+face between them a wall (D194, stage MF-D). A second entry asks for the
+numbers of the exchanger:
+
+```toml
+[interfaces.foil]
+regions = ["warm", "cold"]
+thin_wall = { thickness = 4e-4, conductivity = 0.2 }
+
+[[output.exchangers]]
+name = "recovery"
+hot = "warm"
+cold = "cold"
+```
+
+In the flow each foil is a no-slip wall of either stream; in the energy
+equation its faces carry t/k in series with the two fluid sides. The warm
+stream is three separate channels and so is the cold one; the exchanger adds
+them up.
+
+**Result** on 45 696 cells (in brackets on the 11 424 of the case file):
+
+| | corrugated | flat |
+|---|---|---|
+| effectiveness ε | 0.449 (0.464) | 0.426 (0.424) |
+| NTU | 0.814 (0.867) | 0.741 (0.735) |
+| UA per metre of depth | 7.30 W/K | 6.64 W/K |
+| pressure drop | 8.4 Pa | 1.9 Pa |
+| warm air leaves at | 286.0 K | 286.5 K |
+
+A third mesh of 182 784 cells gives ε = 0.444 with corrugated foils: order
+1.8, grid uncertainty (GCI) 0.5 %.
+
+The heat the warm air gives and the heat the cold air takes agree to better
+than 10⁻⁶. The flat stack follows a model in one dimension (six streams
+that exchange heat through 1/U = 1/h + t/k + 1/h, with the developed Nusselt
+numbers 8.235 and 5.385 of Shah & London and the entry correction of
+Edwards, Denny & Mills): ε = 0.414, 3 % below the solver.
+
+**What the waves are worth.** They add 20 % of foil area and 10 % of UA, for
+4.4 times the pressure drop. The picture of the speed shows why: at this
+Reynolds number the air runs in a core that cuts from crest to crest, and
+the hollows fill with slow air that insulates the foil. Waves in phase pay
+once the flow becomes unsteady or when crossed corrugations stir it.
+
+**The thin wall against a wall with cells.** The water / oil exchanger of
+[206](#two-fluids) with its steel plate as a thin wall gives the duty of the
+meshed plate within 0.07 % and its NTU within 0.3 % (check V7.33, band
+0.5 %); two turbulent air streams on a plastic plate, with wall functions on
+both sides, agree within 0.01 %.
+
+**The solver.** The cells lean by up to 46° where the foils are steepest. The
+coupled algorithm converges on every mesh (116 iterations, 13 s in the case
+file); SIMPLEC converges on the coarse mesh and does not settle on the finer
+one.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/stack
+python3 examples/meshes/plate_stack.py target/plate_stack_fine.msh --level 1
+python3 examples/meshes/plate_stack.py target/plate_stack_flat.msh --level 1 --flat
+target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/stack_fine --set 'mesh.file="../../../target/plate_stack_fine.msh"'
+target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/stack_flat --set 'mesh.file="../../../target/plate_stack_flat.msh"'
+pip install matplotlib h5py numpy pillow
+python3 -m tools.plot.cht_plate_stack docs/figures/gallery output/stack_fine output/stack_flat
+python3 tools/check/heat_exchanger.py --only build plates    # the check in one command
+```
+
+<a id="tube-fin-cell"></a>
+## 548. Tube-and-fin heat exchanger: water, air, copper and aluminium in one cell
+
+<img src="../figures/gallery/cht_tube_fin_cell.png" alt="Three panels of two rows of three tubes in an air stream from the left. Top: the air in the middle of the gap between two fins, 300 K before the tubes, hot in the wakes that join tube to tube, cool in the free lanes between the rows. Middle: the speed, up to 5.7 m/s in the lanes and nearly still air between the tubes. Bottom: the temperature of the fin, 330 K at the tubes and 324 K at its front edge between the rows" width="800" height="950">
+
+**The case.** `cht_tube_fin_cell.toml` is the coil of an air heater: copper
+tubes of 10 mm in rows of three along the air (22 mm apart, 25 mm across),
+aluminium fins of 0.2 mm every 2.5 mm. Air arrives at 300 K and 2 m/s, water
+at 330 K and 1 m/s. Symmetry leaves a quarter: half the transverse pitch,
+from the middle of a fin to the middle of the gap (D194, check V7.35).
+
+Two fluids and two solids are in one run, each fluid with its own flow model
+(stage MF-C): the air between the fins is laminar, the water (Re = 18 000)
+runs with k-ω SST. Fins and tube walls have cells, so the fin efficiency is a
+result, no input.
+
+**Result.**
+
+| | 18 333 cells | 56 920 | 192 105 |
+|---|---|---|---|
+| heat of the cell | 0.5945 W | 0.5909 W | 0.5890 W |
+| air-side pressure drop | 20.2 Pa | 20.2 Pa | 20.1 Pa |
+| iterations, time (2 threads) | 400, 2 min | 390, 7 min | 376, 26 min |
+
+- **Grid**: order 1.6, uncertainty (GCI) of the heat 0.4 % on the finest
+  mesh (band 2 %).
+- **Balance**: the water gives what the air takes to 10⁻¹⁰, although 12 kW
+  flow through the cell with it and it gives 0.6 W of them. (0.1 % of the
+  heat reaches the water by conduction through its inlet, which is at a fixed
+  temperature; the exchanger counts it.)
+- **Fin efficiency**: 0.911 against 0.928 by the formula of Schmidt (1949)
+  for plate fins, 1.9 % lower (band 2 %), on the coarse and on the middle
+  mesh. The formula takes one h for the whole fin; here h is highest at the
+  front edge, farthest from the tube. A straight fin with a given h meets the
+  exact tanh(mL)/(mL) to 0.005 % (test `fins`).
+- 94 % of the heat enters the air through the fins.
+
+**What the pictures show.** The wakes join tube to tube: the air between the
+tubes hardly moves and is almost as warm as the water, so the tubes behind
+the first and the fin around them give little. The free lanes between the
+rows leave at 310 K. Staggered tubes would cut into these lanes.
+
+**Limits.** The flow is steady and laminar, also in the wake behind the fins,
+where a real one would swing. The wake reaches the outlet; an outflow four
+times as long changes the heat by 0.2 %. Air that comes back in through the outlet is
+taken off the outflow in the numbers of the exchanger. The water enters every cell with a
+uniform profile, so its thermal resistance (2 % of the total) is that of an
+entry.
+
+**The solver.** Fins and tubes conduct so well that the energy equation needs
+no under-relaxation and the multigrid preconditioner: `[solver.energy]
+relaxation = 1.0`, `preconditioner = "reduction"` ([recipe
+548](../recipes/energy.md#tube-fin-cell)).
+
+```
+cargo build --release -p foehncraft-cli
+mkdir -p target/tube_fin
+python3 examples/meshes/tube_fin_cell.py target/tube_fin/cell.msh           # --n 0.667, --n 1.5 for the study
+target/release/foehn flow examples/cases/flow/cht_tube_fin_cell.toml --out output/tube_fin
+pip install matplotlib h5py numpy pillow
+python3 -m tools.plot.cht_tube_fin_cell docs/figures/gallery output/tube_fin
+python3 tools/check/heat_exchanger.py --only build fins      # the check in one command, coarse mesh
 ```
 
 <a id="heat-pipe"></a>

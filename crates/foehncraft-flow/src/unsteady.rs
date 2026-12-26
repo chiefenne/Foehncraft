@@ -2288,7 +2288,28 @@ fn run_one<F: FnMut(&str)>(
                         Some(BoundaryCondition::Wall { .. })
                     )
             });
+            // the fluid–solid interfaces and the thin walls between fluids,
+            // by their names in the energy equation (a fluid region of its
+            // own is `interface-<region>-<solid>`)
+            let solid = |r: &String| {
+                (full.regions.get(r)).is_some_and(|x| x.kind == crate::materials::RegionKind::Solid)
+            };
+            let pairs: Vec<String> = (c.fe.scalars.as_ref())
+                .map(|s| {
+                    (s.energy_interfaces().into_iter())
+                        .zip(s.energy_interface_regions())
+                        .filter(|(_, r)| !r.iter().all(solid))
+                        .map(|(p, _)| p.0)
+                        .collect()
+                })
+                .unwrap_or_default();
             let mut names = c.view.interfaces.clone();
+            names.retain(|n| pairs.contains(n));
+            for p in pairs {
+                if !names.contains(&p) {
+                    names.push(p);
+                }
+            }
             names.extend(walls.map(|p| p.name.clone()));
             names
         })
@@ -2934,6 +2955,7 @@ fn run_one<F: FnMut(&str)>(
 
     let ts = Instant::now();
     let mut cols = crate::logcols::Columns::build(&case, mesh, geo, &loc, true)?;
+    let exchangers = crate::exchanger::Exchangers::new(&mut fl, &case, mesh)?;
     let mut table = cols.table("Step", case.log.style, case.log.header_every);
     if steer.record.on() {
         steer.record.row(&cols.record_header("step", "Step"));
@@ -4131,6 +4153,15 @@ fn run_one<F: FnMut(&str)>(
                 &mut |m| lg.warn(m),
                 steer,
             );
+            let exchanger_row = match exchangers.as_ref().filter(|_| cols.needs_exchangers()) {
+                Some(x) => {
+                    let (d, on) = (crate::case::dimension(&case), on.as_ref());
+                    x.values(&crate::scalar::summaries_on(
+                        &mut fl, &case, mesh, geo, d, rp.time, on,
+                    )?)
+                }
+                None => Vec::new(),
+            };
             let sol = if cols.needs_state() {
                 Some(out_sol!())
             } else {
@@ -4156,6 +4187,7 @@ fn run_one<F: FnMut(&str)>(
                     }),
                     sol: sol.as_ref(),
                     rotors: rotors.as_ref(),
+                    exchangers: &exchanger_row,
                 },
                 geo,
             );
@@ -4836,6 +4868,10 @@ fn run_one<F: FnMut(&str)>(
     )?;
     // the air that leaves a dryer (moist porous matrices)
     crate::moisture::outlet_air(&case, &mut scalars);
+    let exchanger_final = (exchangers.as_ref()).map_or_else(Vec::new, |x| x.values(&scalars));
+    if !exchanger_final.is_empty() {
+        lg.frame(&crate::exchanger::frame(&exchanger_final));
+    }
     // the volume sources (BFB-4a)
     let source_reports = crate::sources::reports(&mut fl)?;
     let periodic = crate::case::periodic_summaries(&mut fl, mesh, lg)?;
@@ -5491,6 +5527,7 @@ fn run_one<F: FnMut(&str)>(
         mass_imbalance,
         coefficients,
         rotors: rotor_values,
+        exchangers: exchanger_final,
         nozzles: nozzle_values,
         transient: Some(TransientSummary {
             scheme: time0.scheme.label().into(),
