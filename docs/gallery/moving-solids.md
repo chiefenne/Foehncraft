@@ -494,7 +494,7 @@ from the case files with 774 cells. Both flows are laminar and plane: they show 
 method, not the gas exchange of an engine.
 
 **Limits of stage EN2.** Prescribed valves on one rank (MOV015). The
-all-speed form does not pass events yet, so a blow-down cannot be computed.
+low-Mach form cannot compute a blow-down; the all-speed form does ([@@PR2@@](#engine-blowdown)).
 The step after an event with a seal is of first order in time. The bundles
 here are written by `foehn motion example`; the mesher's own closing valve
 is a stage of KoflCraft. No GPU run. The list is in

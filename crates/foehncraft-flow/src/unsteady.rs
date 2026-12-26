@@ -1553,6 +1553,7 @@ fn next_epoch<F: FnMut(&str)>(
         } else {
             None
         },
+        gas: crate::handover::IdealGas::of(case)?,
     };
     let (restart, mut record, target) = crate::handover::hand_over(restart, &event)?;
     record.from = from;

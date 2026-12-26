@@ -776,6 +776,237 @@ mod with_meshes {
         }
     }
 
+    /// The case text of a gas in the low-Mach form, with the all-speed form
+    /// in its place.
+    fn all_speed(t: &str) -> String {
+        with(
+            t,
+            "density = \"variable\"\nthermodynamic_pressure = \"closed-volume\"",
+            "density = \"compressible\"",
+        )
+    }
+
+    /// Mass and total energy of an event of the all-speed form.
+    fn energy_kept_by(e: &EventRecord, label: &str) {
+        assert!(rel(e.mass[1], e.mass[0]) < 1e-13, "{label}: {:?}", e.mass);
+        let [a, b] = e.total_energy.expect("the total energy of the gas");
+        assert!((b - a).abs() < 1e-13 * a.abs(), "{label}: {a} and {b} J");
+    }
+
+    /// The all-speed form through layer events. A uniform stream of gas
+    /// stays uniform to round-off in velocity, pressure and temperature.
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+    fn a_uniform_stream_of_gas_passes_layer_events_unchanged() {
+        let dir = layered("plug-gas", true);
+        let gas = all_speed(&text("engine_piston_layer_events.toml"));
+        let gas = &gas[gas.find("[materials.gas]").unwrap()..gas.find("[boundary.head]").unwrap()];
+        let t = with(
+            &plug_flow(&dir),
+            "[fluid]\ndensity = 1.2\nviscosity = 1.8e-5\n",
+            gas,
+        );
+        let t = with(
+            &t,
+            "pressure = 0.0\n",
+            "pressure = 0.0\n[boundary.head.energy]\ntemperature = 300.0\n",
+        );
+        let t = with(
+            &t,
+            "[boundary.piston]\ntype = \"wall\"\n",
+            "[boundary.piston]\ntype = \"wall\"\n[boundary.piston.energy]\nheat_flux = 0.0\n",
+        );
+        let (rep, out) = run_kept(&t, "plug-gas");
+        let m = motion_of(&rep);
+        assert_eq!(m.events.iter().map(|e| e.event).collect::<Vec<_>>(), [2, 3]);
+        for e in &m.events {
+            let label = format!("event {}", e.event);
+            energy_kept_by(e, &label);
+            assert_eq!(e.levels, 2, "{label}");
+        }
+        let (du, p) = off_the_stream(&out.join("restart.h5"));
+        let r = foehncraft_flow::restart::read(&out.join("restart.h5")).unwrap();
+        let dt = (r.state.scalars[0].phi.iter()).fold(0.0_f64, |a, t| a.max((t - 300.0).abs()));
+        println!("largest deviation {du:.1e} m/s, {p:.1e} Pa, {dt:.1e} K");
+        assert!(du < 1e-9, "the stream is off by {du:e} m/s");
+        assert!(p < 1e-6, "a pressure of {p:e} Pa");
+        assert!(dt < 1e-9, "the temperature is off by {dt:e} K");
+        for d in [&out, &dir] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// The closed compression by ten and the expansion with the all-speed
+    /// form through five layer events, on one rank and on two, and from a
+    /// restart file between two events: mass and total energy of every
+    /// event to round-off, the isentrope at the top dead centre and the
+    /// start pressure after the revolution as on one mesh.
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+    fn a_closed_gas_of_the_all_speed_form_passes_layer_events() {
+        let t = all_speed(&text("engine_piston_layer_events.toml"));
+        let t = with(
+            &t,
+            "[output]\nwall_csv = false",
+            "[[output.probes]]\nname = \"gas\"\npoint = [0.002, 0.043, \
+             0.043]\n\n[output]\nwall_csv = false",
+        );
+        let (rep, out) = run_kept(&t, "gas-layers");
+        assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+        let m = motion_of(&rep);
+        assert_eq!(
+            m.events.iter().map(|e| e.event).collect::<Vec<_>>(),
+            [2, 3, 4, 0, 1]
+        );
+        for e in &m.events {
+            let label = format!("event {}", e.event);
+            energy_kept_by(e, &label);
+            assert_eq!(e.levels, 2, "{label}");
+            if e.rows == 0 {
+                assert_eq!(e.faces_kept, e.faces, "{label}");
+                assert!(rel(e.kinetic_energy[1], e.kinetic_energy[0]) < 1e-12);
+            }
+        }
+        let gamma = CP / (CP - R_GAS);
+        let probe = columns(&out.join("probes.csv"), &["time", "gas_p"]);
+        let at = |time: f64| {
+            (probe.iter())
+                .find(|r| (r[0] - time).abs() < 1e-9)
+                .expect("a row of the probe")[1]
+        };
+        let top = P_OP * 10.0_f64.powf(gamma);
+        println!(
+            "pressure at the top {:.2} kPa (isentrope {:.2}), after the revolution {:.2} Pa",
+            1e-3 * (P_OP + at(0.025)),
+            1e-3 * top,
+            P_OP + at(0.05)
+        );
+        assert!(rel(P_OP + at(0.025), top) < 4e-3);
+        assert!(rel(P_OP + at(0.05), P_OP) < 5e-4);
+        let _ = std::fs::remove_dir_all(&out);
+
+        // two ranks and the restart, over the first two events
+        let until = |end: f64| with(&t, "end_time = 0.05", &format!("end_time = {end:e}"));
+        let state = |text: &str, name: &str| {
+            let (_, out) = run_kept(text, name);
+            (
+                foehncraft_flow::restart::read(&out.join("restart.h5")).unwrap(),
+                out,
+            )
+        };
+        let (one, a) = state(&until(0.016), "gas-one");
+        let (two, b) = state(
+            &format!("{}\n[run]\nrank_count = 2\nthreads = 2\n", until(0.016)),
+            "gas-two",
+        );
+        // ten steps of 0.25 ms after the event at 248.039 degrees
+        let stop = (248.039 - 180.0) / 7200.0 + 10.0 * 2.5e-4;
+        let (_, c) = state(&until(stop), "gas-stop");
+        let (next, d) = state(
+            &format!(
+                "{}\n[run]\nrestart = '{}'\n",
+                until(0.016),
+                c.join("restart.h5").display()
+            ),
+            "gas-next",
+        );
+        for (other, label) in [(&two, "two ranks"), (&next, "a restart")] {
+            assert_eq!(one.cell_id, other.cell_id, "{label}");
+            let off = |x: &[f64], y: &[f64]| {
+                let size = x.iter().fold(0.0_f64, |a, x| a.max(x.abs()));
+                x.iter()
+                    .zip(y)
+                    .fold(0.0_f64, |a, (x, y)| a.max((x - y).abs()))
+                    / size
+            };
+            let (du, dp) = (
+                off(&one.state.u.x, &other.state.u.x),
+                off(&one.state.p, &other.state.p),
+            );
+            println!("{label}: velocity to {du:.1e}, pressure to {dp:.1e}");
+            assert!(du < 1e-9 && dp < 1e-11, "{label}: {du:e}, {dp:e}");
+        }
+        for d in [a, b, c, d] {
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    /// A valve opens at 5 bar (all-speed form): nothing is equalised in the
+    /// event, the gas leaves through the gap at the speed of sound in the
+    /// steps after it. The gas that stays expands on the isentrope, and the
+    /// flow through the gap is between 0.7 and 1 of the ideal choked one.
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+    fn a_cylinder_at_five_bar_blows_down_through_the_opening_valve() {
+        let t = valve_case("engine_valve_blowdown.toml");
+        let t = with(&t, "start_angle = 530.0", "start_angle = 538.0");
+        let t = with(
+            &t,
+            "end_time = 0.0125 ",
+            "end_time = 1.3888888888888889e-3 ",
+        );
+        let (rep, out) = run_kept(&t, "blowdown");
+        assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+        let m = motion_of(&rep);
+        let [open] = &m.events[..] else {
+            panic!("{} events", m.events.len())
+        };
+        energy_kept_by(open, "opening");
+        assert_eq!(open.seals_opened, ["seat"]);
+        assert_eq!(open.pressure_jump, None, "nothing is equalised");
+        let e = columns(
+            &out.join("engine.csv"),
+            &[
+                "crank_angle",
+                "volume",
+                "pressure",
+                "mass",
+                "time",
+                "temperature",
+            ],
+        );
+        let gamma = CP / (CP - R_GAS);
+        // (the cells of the gap change sides at the event)
+        let start = e.iter().find(|r| r[0] > 540.5).unwrap();
+        let end = e.last().unwrap();
+        assert!((end[0] - 548.0).abs() < 1e-6);
+        let isentrope = start[2] * (end[3] / end[1] / (start[3] / start[1])).powf(gamma);
+        println!(
+            "{:.3e} to {:.3e} Pa, isentrope {isentrope:.3e}",
+            start[2], end[2]
+        );
+        assert!(end[2] < 0.96 * start[2]);
+        assert!(rel(end[2], isentrope) < 3e-3);
+        // choked: p √(γ/(R T)) (2/(γ + 1))^((γ + 1)/(2 (γ − 1))) per area;
+        // two gaps of 0.5 mm × 10 mm (the lift grows by 5 % to 548°)
+        let g = 0.5 * (gamma + 1.0) / (gamma - 1.0);
+        let ideal = |r: &[f64]| {
+            r[2] * (gamma / (R_GAS * r[5])).sqrt() * (2.0 / (gamma + 1.0)).powf(g) * 1e-5
+        };
+        let k = e.len() - 21;
+        let flow = (e[k][3] - end[3]) / (end[4] - e[k][4]);
+        let ratio = flow / ideal(end);
+        println!("flow through the gap {flow:.3e} kg/s, {ratio:.3} of the ideal choked one");
+        assert!((0.7..1.0).contains(&ratio), "{ratio}");
+        let _ = std::fs::remove_dir_all(&out);
+    }
+
+    /// The hand-over carries an ideal gas of the all-speed form, and names
+    /// the explicit method as what it does not carry.
+    #[test]
+    fn the_all_speed_form_says_what_it_does_not_hand_over() {
+        let t = all_speed(&text("engine_piston_layer_events.toml"));
+        let mut case = FlowCase::from_toml(&t, &cases()).unwrap();
+        assert_eq!(foehncraft_flow::handover::not_carried(&case), None);
+        let gas = foehncraft_flow::handover::IdealGas::of(&case).unwrap();
+        assert!(rel(gas.expect("a gas").r, R_GAS) < 1e-12);
+        case.compressible
+            .get_or_insert_with(Default::default)
+            .method = foehncraft_flow::explicit::Method::Explicit;
+        let what = foehncraft_flow::handover::not_carried(&case).expect("a refusal");
+        assert!(what.contains("explicit"), "{what}");
+    }
+
     /// A case of the valve examples with the bundle directory of the
     /// repository in it.
     fn valve_case(file: &str) -> String {
