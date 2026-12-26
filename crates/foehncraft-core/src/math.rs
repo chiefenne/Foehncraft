@@ -106,8 +106,29 @@ pub fn sign(x: f64) -> f64 {
     }
 }
 
-/// Square root, correctly rounded (integer square root of the significand).
+/// Square root, correctly rounded.
+///
+/// IEEE 754 prescribes the correctly rounded result, so the instruction of
+/// the processor gives the bits of the integer method [`sqrt_integer`] that
+/// a device uses (a test compares the two); it is some 30 times faster.
+#[cfg(not(any(target_arch = "nvptx64", target_arch = "amdgpu")))]
+#[inline(always)]
 pub fn sqrt(x: f64) -> f64 {
+    if x.is_nan() || x < 0.0 {
+        return f64::NAN;
+    }
+    x.sqrt()
+}
+
+/// Square root, correctly rounded ([`sqrt_integer`]).
+#[cfg(any(target_arch = "nvptx64", target_arch = "amdgpu"))]
+pub fn sqrt(x: f64) -> f64 {
+    sqrt_integer(x)
+}
+
+/// Square root, correctly rounded, from the integer square root of the
+/// significand.
+pub fn sqrt_integer(x: f64) -> f64 {
     if x.is_nan() || x < 0.0 {
         return f64::NAN;
     }
@@ -755,9 +776,15 @@ mod tests {
     fn sqrt_is_correctly_rounded() {
         for x in sweep(1e-3, 1e6, 20_000).chain([2.0, 3.0, 1e-310, 5e-324, 1.7e308, 0.5, 4.0]) {
             assert_eq!(sqrt(x).to_bits(), x.sqrt().to_bits(), "sqrt({x})");
+            assert_eq!(sqrt_integer(x).to_bits(), sqrt(x).to_bits(), "sqrt({x})");
         }
-        assert!(sqrt(-1.0).is_nan());
-        assert_eq!(sqrt(0.0), 0.0);
+        for f in [sqrt, sqrt_integer] {
+            // the sign bit of a NaN is not fixed by the language
+            assert!(f(-1.0).is_nan());
+            assert_eq!(f(0.0).to_bits(), 0.0f64.to_bits());
+            assert_eq!(f(-0.0).to_bits(), (-0.0f64).to_bits());
+            assert_eq!(f(f64::INFINITY), f64::INFINITY);
+        }
     }
 
     #[test]
