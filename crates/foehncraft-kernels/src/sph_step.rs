@@ -1230,7 +1230,8 @@ entry2!(
     |i, a| {
         let view = a.pairs.view();
         let film = a.pairs.film.get();
-        *a.out.out().add(i) = sph::film_bend::<R>(i, &a.pairs.params, &view, film);
+        let tension = a.pairs.tension.at(!view.fluid.is_empty());
+        *a.out.out().add(i) = sph::film_bend::<R>(i, &a.pairs.params, &view, film, tension);
     }
 );
 
@@ -1334,7 +1335,7 @@ entry2!(
         let r = <R as Real>::from_f64;
         let (riemann, shift) = (p.riemann != 0, a.gain != 0.0);
         let sums = sph::continuity::<R, false>(riemann, shift, i, &p.params, &view, r(rho));
-        let rate = sums.rate.to_f64();
+        let mut rate = sums.rate.to_f64();
         let surface = sums.div_r < p.params.surface;
         // (under another fluid the surface is not free: its pressure is that
         // of the fluid above, and a drop in it is not on its own)
@@ -1359,6 +1360,12 @@ entry2!(
         rho += a.half * rate + a.lift;
         if rho < least {
             rho = least;
+        }
+        // caught inside a wall (see `DensitySums::escape`)
+        let escape = sums.escape.map(Real::to_f64);
+        if dot(escape, escape) > 0.0 && rho > rho0 * sph::INSIDE_MOST {
+            (rho, rate) = (rho0 * sph::INSIDE_MOST, 0.0);
+            drift = escape.map(|v| a.cap * v);
         }
         if alone || (free && rho < rho0) {
             rho = rho0;

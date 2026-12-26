@@ -769,6 +769,49 @@ pub enum BoundaryCondition {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         zeta: Option<f64>,
     },
+    /// The far field of a flow past a body or of a wave (the all-speed
+    /// form, step 33, stage AS10a): a given uniform stream outside. The
+    /// pressure, velocity and temperature of each face are those of the
+    /// waves between the cell and the stream (the Riemann invariants of
+    /// the flow normal to the face): a wave that arrives square to the
+    /// boundary leaves without reflection, gas enters with the state of the
+    /// stream and leaves with its own, below and above the speed of sound.
+    /// Not for a boundary that a jet or a wake leaves through or that a jet
+    /// draws air in through: `static-pressure-outlet`.
+    FarField {
+        /// Static pressure of the stream (Pa): a number or an expression
+        /// (D53).
+        pressure: Scalar,
+        /// Velocity of the stream (m/s): numbers or expressions (D53);
+        /// default at rest.
+        #[serde(default)]
+        velocity: Vector,
+        /// Static temperature of the stream (K).
+        temperature: f64,
+        /// Turbulence of the gas that enters (stage 6); required with a
+        /// turbulence model.
+        #[serde(default)]
+        turbulence_intensity: Option<f64>,
+        /// Turbulence length scale (stage 6).
+        #[serde(default)]
+        turbulence_length_scale: Option<f64>,
+        /// Viscosity ratio (stage 6).
+        #[serde(default)]
+        viscosity_ratio: Option<f64>,
+        /// k (m²/s²) directly: a number or an expression (D53) (stage 6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        k: Option<Scalar>,
+        /// ω (1/s) directly, with `k` (stage 6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        omega: Option<Scalar>,
+        /// ε (m²/s³) directly, with `k` (the k-ε family; stage 6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        epsilon: Option<Scalar>,
+        /// ζ = v²/k (k-ε-ζ-f; φ of the elliptic-blending k-ε; default 2/3)
+        /// (stage 6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        zeta: Option<f64>,
+    },
     /// Prescribed static pressure, velocity extrapolated.
     StaticPressureOutlet {
         /// Static pressure (Pa): a number or an expression (D53), for
@@ -805,6 +848,12 @@ pub enum BoundaryCondition {
         /// default the largest extent of the domain.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         relaxation_length: Option<f64>,
+        /// A vessel behind the outlet that the flow fills and empties
+        /// (step 33, stage AS10b, [`crate::plenum`]): `pressure` is its
+        /// start pressure, and the pressure of the outlet follows its mass
+        /// and energy. All-speed form with a time step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plenum: Option<crate::plenum::PlenumSection>,
         /// Turbulence values of the backflow (stage 6).
         #[serde(default)]
         turbulence_intensity: Option<f64>,
@@ -974,6 +1023,14 @@ impl BoundaryCondition {
         )
     }
 
+    /// The vessel behind a static-pressure outlet (stage AS10b).
+    pub fn plenum(&self) -> Option<crate::plenum::PlenumSection> {
+        match self {
+            Self::StaticPressureOutlet { plenum, .. } => *plenum,
+            _ => None,
+        }
+    }
+
     /// True when the condition gives `relaxation_length`.
     pub fn has_relaxation_length(&self) -> bool {
         matches!(
@@ -996,6 +1053,7 @@ impl BoundaryCondition {
             Self::MassFlowInlet { .. } => "mass-flow-inlet",
             Self::StaticPressureInlet { .. } => "static-pressure-inlet",
             Self::TotalPressureInlet { .. } => "total-pressure-inlet",
+            Self::FarField { .. } => "far-field",
             Self::StaticPressureOutlet { .. } => "static-pressure-outlet",
             Self::TotalPressureOutlet { .. } => "total-pressure-outlet",
             Self::ConvectiveOutlet { .. } => "convective-outlet",
@@ -1012,6 +1070,7 @@ impl BoundaryCondition {
             self,
             Self::StaticPressureInlet { .. }
                 | Self::TotalPressureInlet { .. }
+                | Self::FarField { .. }
                 | Self::StaticPressureOutlet { .. }
                 | Self::TotalPressureOutlet { .. }
         )
@@ -1056,8 +1115,15 @@ impl BoundaryCondition {
     pub fn is_pressure_outlet(&self) -> bool {
         matches!(
             self,
-            Self::StaticPressureOutlet { .. } | Self::TotalPressureOutlet { .. }
+            Self::StaticPressureOutlet { .. }
+                | Self::TotalPressureOutlet { .. }
+                | Self::FarField { .. }
         )
+    }
+
+    /// True for the far field of the all-speed form (step 33, stage AS10a).
+    pub fn is_far_field(&self) -> bool {
+        matches!(self, Self::FarField { .. })
     }
 
     /// The turbulence values of an inlet or of the backflow of an outlet.
@@ -1094,6 +1160,16 @@ impl BoundaryCondition {
                 ..
             }
             | Self::TotalPressureInlet {
+                turbulence_intensity,
+                turbulence_length_scale,
+                viscosity_ratio,
+                k,
+                omega,
+                epsilon,
+                zeta,
+                ..
+            }
+            | Self::FarField {
                 turbulence_intensity,
                 turbulence_length_scale,
                 viscosity_ratio,
@@ -1421,6 +1497,17 @@ impl BoundaryCondition {
                     v.pressure = Some(one(p, "pressure", field)?);
                 }
             }
+            BoundaryCondition::FarField {
+                pressure, velocity, ..
+            } => {
+                v.velocity = Some(crate::expr::vector_value(
+                    velocity,
+                    env,
+                    field,
+                    &key("velocity"),
+                )?);
+                v.pressure = Some(one(pressure, "pressure", field)?);
+            }
             BoundaryCondition::MassFlowInlet { mass_flow, .. } => {
                 v.mass_flow = Some(one(mass_flow, "mass_flow", boundary_total)?);
             }
@@ -1465,6 +1552,7 @@ impl BoundaryCondition {
         match self {
             BoundaryCondition::StaticPressureInlet { pressure, .. }
             | BoundaryCondition::StaticPressureOutlet { pressure, .. }
+            | BoundaryCondition::FarField { pressure, .. }
             | BoundaryCondition::VelocityInlet {
                 pressure: Some(pressure),
                 ..
@@ -1794,7 +1882,8 @@ pub struct CheckContext {
     pub interface: Vec<String>,
     /// The flow has a drive that is no boundary condition: gravity on the
     /// two fluids of a volume-of-fluid case and their phase change (MP2),
-    /// or a moving mesh pushes the fluid out of an outlet.
+    /// a moving mesh pushes the fluid out of an outlet, or the start fields
+    /// of a transient all-speed run send waves.
     pub volume_source: bool,
     /// The all-speed compressible form (step 33): the pressure level of a
     /// domain without a pressure boundary follows from its mass. In a
@@ -2086,7 +2175,7 @@ pub fn check<'a>(
                     "no boundary condition: add a table [boundary.{}] with a `type` \
                      (wall, slip-wall, velocity-inlet, mass-flow-inlet, static-pressure-inlet, \
                      total-pressure-inlet, static-pressure-outlet, total-pressure-outlet, \
-                     convective-outlet, symmetry, wedge)",
+                     far-field, convective-outlet, symmetry, wedge)",
                     p.name
                 ),
             );
@@ -3035,6 +3124,22 @@ pub fn arrays<'a>(
                     a.flux_kind[fb] = flux;
                     a.pb_rule[fb] = pb;
                     a.pset[fb] = bc.pressure_at(vals, xf, at.t);
+                }
+                // the far field (step 33, stage AS10a): the all-speed form
+                // sets the pressure and velocity of its faces in every
+                // outer iteration, from the start values of the stream here
+                BoundaryCondition::FarField { velocity, .. } => {
+                    a.mom_kind[fb] = MOM_OUTFLOW;
+                    a.ub_rule[fb] = UB_FIXED;
+                    a.flux_kind[fb] = FLUX_PRESSURE;
+                    a.pb_rule[fb] = PB_FIXED;
+                    a.pset[fb] = bc.pressure_at(vals, xf, at.t);
+                    set_ub(vval(
+                        velocity,
+                        vals.and_then(|v| v.velocity.as_ref()),
+                        xf,
+                        at.t,
+                    ));
                 }
                 BoundaryCondition::TotalPressureOutlet { backflow, .. } => {
                     a.mom_kind[fb] = MOM_OUTFLOW;

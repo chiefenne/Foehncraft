@@ -800,7 +800,8 @@ fn still_water_with_fine_particles_in_a_corner() {
 /// rounding. The drum has walls that turn and are sorted again, the 3D case
 /// lists and a viscous stress in three dimensions, the water column the
 /// other stabilisation, the disc the wall function of a turning wall under
-/// a turning liquid, the sloshing under a gas the pairs of two fluids.
+/// a turning liquid, the sloshing under a gas the pairs of two fluids, the
+/// drop on a wall in air the surface tension between them.
 #[test]
 fn gpu_kernels_agree_with_the_cpu_solver() {
     for (file, end, spacing) in [
@@ -814,6 +815,9 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
         ("sloshing_heavy_gas.toml", 0.4, Some(0.02)),
         ("drop_on_wall.toml", 0.004, None),
         ("drop_swings_3d.toml", 0.01, Some(0.0002)),
+        // (shorter: after 2 ms the roughness of the surface with the air
+        // makes rounding differences grow tenfold in every 0.1 ms)
+        ("drop_on_wall_in_air.toml", 0.002, None),
         ("full", 0.1, None),
     ] {
         let time = "\n[time]\n";
@@ -843,7 +847,10 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
         if file.starts_with("water") {
             c.sph.stabilisation = StabilisationSpec::Delta;
         }
-        assert_eq!(file.contains("sloshing"), !c.fluids.is_empty());
+        assert_eq!(
+            file.contains("sloshing") || file.contains("in_air"),
+            !c.fluids.is_empty()
+        );
         assert_eq!(file.contains("heavy"), c.sph.reference_density > 0.0);
         c.sph.precision = Precision::F64;
         c.output.particles_every = 0.0;
@@ -1153,20 +1160,55 @@ fn a_drop_has_the_pressure_and_the_period_of_its_surface_tension() {
     }
 }
 
-/// A surface tension goes with one fluid: with `[fluids]` the case says so.
+/// A drop of water at rest in air, both as particles, 10 over the radius:
+/// the pressure in it over that of the air is about s/R (in the check of
+/// stage S12 with 20 and 40 over the radius), and the drop stays in its
+/// place (within half a spacing of these coarse particles).
 #[test]
-fn a_surface_tension_needs_one_fluid() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/sph");
-    let text = std::fs::read_to_string(dir.join("two_layers.toml"))
-        .unwrap()
-        .replace("\r\n", "\n");
-    let (old, new) = (
-        "viscosity = 1.0e-3\n",
-        "viscosity = 1.0e-3\nsurface_tension = 0.072\n",
+fn a_drop_in_air_has_the_pressure_of_its_surface_tension() {
+    let mut c = case(
+        "drop_in_air.toml",
+        &[("spacing = 5.0e-5", "spacing = 1.0e-4")],
     );
-    assert!(text.contains(old));
-    let e = Case::from_toml(&text.replacen(old, new, 1), &dir).unwrap_err();
-    assert!(e.message.contains("surface_tension"), "{e:?}");
+    c.time.end = 6.0e-3;
+    c.output.particles_every = 0.0;
+    let (k, _) = go(&c);
+    let f = k.last.unwrap();
+    let water: Vec<usize> = (0..f.liquid).filter(|&i| f.fluid[i] == 0).collect();
+    let middle = [0, 1].map(|d| water.iter().map(|&i| f.x[i][d]).sum::<f64>() / water.len() as f64);
+    assert!(middle[0].hypot(middle[1]) < 0.5e-4, "{middle:?}");
+    let far = |i: usize| (f.x[i][0] - middle[0]).hypot(f.x[i][1] - middle[1]);
+    let mean = |of: &[usize]| of.iter().map(|&i| f.p[i]).sum::<f64>() / of.len() as f64;
+    let inside: Vec<usize> = water.iter().copied().filter(|&i| far(i) < 5.0e-4).collect();
+    let outside: Vec<usize> = (0..f.liquid)
+        .filter(|&i| f.fluid[i] != 0 && far(i) > 1.6e-3)
+        .collect();
+    let jump = mean(&inside) - mean(&outside);
+    assert!((jump / 72.0 - 1.0).abs() < 0.5, "{jump} Pa, 72 exact");
+}
+
+/// A fill inside another one of another fluid starts with its own velocity:
+/// the drop in air with the rate of strain of 33 /s swings, the air is at
+/// rest.
+#[test]
+fn a_fill_inside_another_fluid_keeps_its_velocity() {
+    let mut c = case(
+        "drop_swings_in_air.toml",
+        &[("spacing = 5.0e-5", "spacing = 1.0e-4")],
+    );
+    c.time.end = 1.0e-5;
+    c.output.particles_every = 0.0;
+    let (k, _) = go(&c);
+    let f = k.last.unwrap();
+    let rate = |fluid: u8| {
+        let of = (0..f.liquid).filter(|&i| f.fluid[i] == fluid);
+        let (a, b) = of.fold((0.0, 0.0), |(a, b), i| {
+            (a + f.v[i][0] * f.x[i][0], b + f.x[i][0] * f.x[i][0])
+        });
+        a / b
+    };
+    assert!((rate(0) - 33.0).abs() < 3.0, "{}", rate(0));
+    assert!(rate(1).abs() < 3.0, "{}", rate(1));
 }
 
 /// The circle through points of a plane, by least squares of the

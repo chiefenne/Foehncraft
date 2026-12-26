@@ -1,0 +1,51 @@
+# A drop of water at rest in air, both as particles (2D, no gravity, step 40,
+# stage S12, docs/requirements/step40-sph.md): a disc of 1 mm radius, 20
+# particles over the radius. The surface tension holds the pressure inside at
+# s / R = 72 Pa over that of the air (s the surface tension, R the radius).
+#
+#   foehn call sph.run --input examples/cases/tools/sph_drop_in_air.json
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 5.0e-5
+# the particles off the rows of the lattice, then relaxed
+start = "shaken"
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+# against a gas (N/m)
+surface_tension = 0.072
+
+# the gas as particles of its own
+[fluids.air]
+density = 1.2
+viscosity = 1.8e-5
+
+# air everywhere in the tank, the water in it (the later fill holds)
+[[fill]]
+shape = "box"
+lower = [-0.0025, -0.0025, 0.0]
+upper = [0.0025, 0.0025, 0.0]
+fluid = "air"
+
+[[fill]]
+shape = "cylinder"
+center = [0.0, 0.0, 0.0]
+axis = [0.0, 0.0, 1.0]
+radius = 0.001
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [-0.0025, -0.0025, 0.0]
+upper = [0.0025, 0.0025, 0.0]
+
+[time]
+end = 0.01
+
+[output]
+monitor_every = 1.0e-4
+particles_every = 1.0e-3

@@ -207,7 +207,7 @@ dJ/dp = ∂J/∂p + λᵀ ∂R/∂p (and the same with x).
 
 ## 4. Stages
 
-*Amended 2026-11-29 ([step 30](step30-topology-design-optimisation.md), maintainer card):* the order is **field parameters before geometry**: A0b, A1, then **A4-lite** (one-way coupled adjoint of any transported scalar or the energy at a frozen velocity, followed by the flow adjoint with its source), then A2, A3, A4. The general topology search of L54 is the first customer; it needs no mesh derivatives.
+*Amended 2026-11-29 ([step 30](step30-topology-design-optimisation.md), maintainer card):* the order is **field parameters before geometry**: A1 (A0b was dropped on 2026-12-25, see below), then **A4-lite** (one-way coupled adjoint of any transported scalar or the energy at a frozen velocity, followed by the flow adjoint with its source), then A2, A3, A4. The general topology search of L54 is the first customer; it needs no mesh derivatives.
 
 Order follows the maintainer's wish "steady laminar first, then
 turbulence, CHT, transient". Each stage ends with: verification (section
@@ -229,7 +229,17 @@ Stages are pull requests or short series of them; sizes are agent time.
 - Size: code minutes to under two hours, runs minutes. **Not sized
   further** until measured.
 
-### A0b. Solver generic over `Real` (decision Q7)
+### A0b. Solver generic over `Real` (decision Q7): dropped 2026-12-25
+
+*2026-12-25 (maintainer card, "Drop A0b, use the complex solve"): not built.* Its purpose, one
+full solve in complex numbers as the exact check of a derivative, is met
+without it: `gradient.check` solves the same nonlinear equations at
+p + i·10⁻³⁰ with a complex Newton method on the residual of the adjoint,
+which is generic over `Real`, and agrees with the adjoint and the tangent to
+the tolerance of the linear solves (table in
+[adjoint-a1.md](../verification/adjoint-a1.md)). That the residual is the one
+the solver drives to zero is checked apart, by runs of the solver itself. The
+text of the plan for A0b, kept for the record:
 
 Make the flow solver (not only the kernels) generic over `Real` so a whole
 run can be complex-stepped; details and risks in
@@ -238,6 +248,19 @@ run can be complex-stepped; details and risks in
 **Not sized yet**; first slice measured in A0.
 
 ### A1. Steady laminar incompressible adjoint, parameters without shape
+
+**Built 2026-12-25 (#537)**: the crate `foehncraft-adjoint` (one residual
+generic over `f64`, dual and complex numbers, its reverse sweep, FGMRES with
+the transposed SIMPLE preconditioner, Newton's method) and
+`foehn adjoint` with the tools `adjoint.solve`, `gradient.check` and
+`adjoint.estimate`. Objectives are the `[[monitor]]` columns, parameters the
+keys of the case file. Rungs 1 to 5 and 8 of the ladder are green
+([adjoint-a1.md](../verification/adjoint-a1.md),
+[gallery 537](../gallery/adjoint.md#adjoint-bend)). Still to come as their
+own pull request: the twin experiment (D398) and the Python layer (D397,
+with the tools `adjoint.jvp` and `adjoint.vjp`). The correction fields of
+D104 belong to turbulent flow and come with A3; the momentum source per cell
+is there already (`adjoint_velocity`). The plan:
 
 - Reverse sweep (option A), FGMRES with transposed preconditioner,
   objectives: integrals over boundaries and regions from the D43 monitors
@@ -344,8 +367,8 @@ uses this stage. Size: **not sized yet**.
 
 A0 needs no solver change and runs beside the stage 7 work. Decision Q10:
 A1 starts right after the current stage 7 part, A2 and A3 before the
-later stage 7 items if the heat sink study needs gradients; A0b sits
-between A0 and the verification of A1. Tool wrappers of
+later stage 7 items if the heat sink study needs gradients (A0b, planned between A0
+and the verification of A1, was dropped). Tool wrappers of
 D205/D210 need A1 to have something to wrap.
 
 ## 5. Verification ladder
@@ -366,7 +389,8 @@ on small meshes and is a feature row in `features.toml` (D199).
    level: derivative to round-off with h = 1e-30, no subtraction error.
    This also tests the `Dual` implementation itself, since the two types
    share no code. A complex-step run of the whole *solver* needs a solver
-   generic over `Real`: decided yes (Q7), work item A0b (section 9.1).
+   generic over `Real` (Q7, work item A0b, dropped 2026-12-25): the full
+   solve in complex numbers is a Newton solve of the same residual.
 4. **Tangent-linear solve**: the same linear system solved forward
    (dual direction) and in reverse; dJ/dp from both must agree to the
    linear tolerance. Cheap, exact, catches errors in the reverse
@@ -472,7 +496,7 @@ there. Next free ids: D225, L52.
 |---|---|---|
 | D220 | Discrete adjoint on the D59 kernels | Section 1: discrete adjoint of the converged residual; exact (smooth) by default; frozen limiter or turbulence only as named options with a limitation; independent of the primal algorithm |
 | D221 | Reverse sweep from local dual Jacobians, scatter-free | Section 2 option A first, compiler reverse mode as a spike (A0); every reverse kernel is a gather over the inverse stencil, bitwise reproducible (D31, D93) |
-| D222 | Gradient verification ladder | Section 5: dot-product, local Jacobian, complex-step (residual level and, after A0b, the whole solve), tangent-linear, full-solve differences, shape derivative; a stage is "done" only with its rungs green or graded partial |
+| D222 | Gradient verification ladder | Section 5: dot-product, local Jacobian, complex-step (residual level and, by a complex Newton solve of the same equations, the whole solve), tangent-linear, full-solve differences, shape derivative; a stage is "done" only with its rungs green or graded partial |
 | D223 | Adjoint tools and gradient contract | Section 6: `adjoint.solve`, `adjoint.sensitivity`, `adjoint.jvp`/`vjp`, `gradient.check`, `adjoint.estimate`; fills `limitations`, error estimates, effects and budget |
 | D224 | Scope rule for the unsteady adjoint | Section 4 A5: non-chaotic windows only; chaotic and LES sensitivities are a separate research item |
 | L51 | Sensitivities of chaotic flows | Least-squares shadowing (Wang et al.) for LES/DES; open research; also differentiable grid-free radiation (differential walk on spheres) once L15 exists |
@@ -491,12 +515,15 @@ starts only on the maintainer's go (AGENTS.md).
 | Q4 | Primal algorithm | **Residual function** (recommended) | SIMPLEC and the coupled solver share one callable residual; the coupled solver's preconditioner is reused transposed; its speed work stays closed |
 | Q5 | First demonstration | **Laminar bend pressure drop** (recommended) | A1 demo with a coloured wall-sensitivity map; the heat sink study after A4 |
 | Q6 | Shape sensitivity form | **Exact node form first** (recommended) | A2: node sensitivities with morphing first, wall-face form checked against them |
-| Q7 | Whole-solver complex step | **Yes, make the solver generic** (*not* the recommendation) | New work item A0b below; rung 3 of section 5 extends to full-solve complex-step |
+| Q7 | Whole-solver complex step | **Yes, make the solver generic** (*not* the recommendation) | New work item A0b below; rung 3 of section 5 extends to full-solve complex-step. **Revised by the maintainer on 2026-12-25: A0b dropped**, the full solve in complex numbers is a Newton solve of the same residual (section 4) |
 | Q8 | Transient scope | **Non-chaotic windows only** (recommended) | D224, research item L51 |
 | Q9 | GPU | **CPU first, GPU after A1** (recommended) | Kernel structure GPU-capable from the start; bitwise parity after A1 |
 | Q10 | Priority against stage 7 | **Spike now, A1 soon** (recommended) | A0 beside stage 7, A1 right after the current stage 7 part; A2 and A3 before the later stage 7 items if the heat sink study needs gradients |
 
-### 9.1 Consequence of Q7: A0b, a solver generic over `Real`
+### 9.1 Consequence of Q7: A0b, a solver generic over `Real` (dropped 2026-12-25)
+
+*2026-12-25 (maintainer card, "Drop A0b, use the complex solve"): see A0b in section 4. The
+text below is the plan of 2026-11-22.*
 
 The maintainer wants a whole run to be complex-steppable, so the flow
 solver (orchestration, linear solvers, turbulence and energy hosts) must
