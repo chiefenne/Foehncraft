@@ -17,19 +17,19 @@
 #       --set 'mould.start_from="cycle_1"' --set mould.open_time=3.0
 #
 # (`open_time`: the mould stands open and empty for 3 s between two
-# cycles). From a cold mould the cavity wall reaches 51 °C in the first
+# cycles). From a cold mould the cavity wall reaches 52 °C in the first
 # cycle; after five cycles the mould repeats itself: 58 °C at its hottest,
 # 49 °C when the next shot comes, and the coolant takes the 34 J that the
 # part gives the steel in a cycle. 95 % of the part is below the ejection
-# temperature of 90 °C from 10.9 s in the cold mould and from 11.5 s in
+# temperature of 90 °C from 10.9 s in the cold mould and from 11.6 s in
 # the warm one.
 #
 # The table mould.csv is the heat account of the cycle in joules against
-# the coolant temperature: 42.6 J come in with the melt, 33.9 J go to the
-# mould, 5.7 J are still in the part when the mould opens, 2.4 J leave the
+# the coolant temperature: 42.7 J come in with the melt, 34.2 J go to the
+# mould, 5.8 J are still in the part when the mould opens, 2.6 J leave the
 # books with the volume the melt gives up as it shrinks (`shrinkage_heat`;
-# the energy equation carries heat by volume), and 1.3 % are missing, all
-# of it from the filling. The numbers of the laws are round and no grade.
+# the energy equation carries heat by volume), and 0.1 % is missing.
+# The numbers of the laws are round and no grade.
 
 case_format = "0.7"
 

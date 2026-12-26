@@ -125,6 +125,44 @@ fn a_closed_mould_keeps_the_books_of_its_heat() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A filling keeps the books of its heat (D579): what comes in through the
+/// gate is in the part or went to the mould, but for the heat of the air
+/// (2 parts in 1000 at most), while the melt runs through a cold slit; and
+/// the heat balance of the energy equation closes to round-off, with the
+/// heat that the crystals set free and that of the volume given up as rows.
+#[test]
+fn a_filling_keeps_the_books_of_its_heat() {
+    let t = with(
+        &text("mould_cycle_slit.toml"),
+        "end_time = 12.0",
+        "end_time = 0.03",
+    );
+    let dir = ran(&t, "filling");
+    let col = |name: &str| column(&dir, "mould.csv", name);
+    let (gate, part, mould, shrunk) = (
+        col("gate_heat"),
+        col("part_heat"),
+        col("mould_heat"),
+        col("shrinkage_heat"),
+    );
+    let held = |i: usize| part[i] + mould[i] + shrunk[i] - gate[i];
+    let n = gate.len() - 1;
+    // the slit is full and most of the heat came in by the gate
+    assert!(last(&dir, "part_volume") > 7.9e-8, "a short shot");
+    assert!(gate[n] > 4.0 * part[0]);
+    for i in 0..=n {
+        assert!(
+            (held(i) - held(0)).abs() < 2e-3 * gate[n],
+            "row {i}: {} J missing of {} J",
+            held(0) - held(i),
+            gate[n]
+        );
+    }
+    let off = column(&dir, "heat.csv", "relative");
+    assert!(off.iter().all(|x| *x < 1e-8), "{off:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The next cycle starts with the steel of the one before, and a pause
 /// with the mould open cools the steel towards the coolant alone.
 #[test]

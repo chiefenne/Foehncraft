@@ -43,9 +43,10 @@ CYCLES, PAUSE = 6, 3.0
 # the mould side of the account closes to round-off in every cycle
 EXACT = 1e-9
 # the cavity side (what came in against where it went) closes within this
-# share of what came in; the band was set after the first runs showed
-# 1.2 % for a filling (the heat of the front cells)
-CAVITY = 0.03
+# share of what came in: the heat of the air and the sums of the table over
+# the steps (3 % until the energy equation moved with the fluxes of the
+# melt, D579; the band came down after a run of 2 s showed 0.08 %)
+CAVITY = 0.005
 # the periodic state: the heat the steel holds at the end of the last cycle
 # is within this share of that of the cycle before
 PERIODIC = 0.02
@@ -224,7 +225,7 @@ def main():
         step(
             "mould tests",
             ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--test", "flow2", "--", "mould::"],
-            frame.tests(4),
+            frame.tests(5),
         )  # fmt: skip
         step(
             "steady wall: melt, steel and coolant film in a row",

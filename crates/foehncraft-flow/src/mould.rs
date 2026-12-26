@@ -711,7 +711,19 @@ fn book(fl: &mut Flow, m: &mut Mould, dt: f64, time: f64) -> Result<()> {
         if !m.open.is_empty()
             && let Some((cp, k)) = v.thermal
         {
-            let flux = dev.download(fl.f.mass_flux)?;
+            // the fluxes that the energy equation took
+            let flux = dev.download(v.m_moved.unwrap_or(fl.f.mass_flux))?;
+            // (melt that is pushed back out leaves with the temperature that
+            // the scheme carries out of its cell)
+            let back = sc.energy_outflow(dev)?;
+            let (xf, xc) = (&fl.disc.face_centroid, &fl.disc.cell_centroid);
+            let carried = |f: usize, fb: usize, c: usize| match &back {
+                Some(w) if flux[f] > 0.0 => {
+                    let r = [xf.x[f] - xc.x[c], xf.y[f] - xc.y[c], xf.z[f] - xc.z[c]];
+                    w.along(r, c, t[c], tb[fb])
+                }
+                _ => tb[fb],
+            };
             let latent = fl.crystallisation.as_deref();
             let melt = |a: f64| if m.part.0 == 0 { a } else { 1.0 - a };
             let gate: f64 = (m.open.iter())
@@ -725,7 +737,7 @@ fn book(fl: &mut Flow, m: &mut Mould, dt: f64, time: f64) -> Result<()> {
                     });
                     let ac = v.alpha_host[c];
                     let kc = 1.0 / (ac / k[0] + (1.0 - ac) / k[1]);
-                    volume * (rc * (tb[fb] - p.coolant) + melt(a) * left)
+                    volume * (rc * (carried(f, fb, c) - p.coolant) + melt(a) * left)
                         + kc * reach * (tb[fb] - t[c])
                 })
                 .sum();
