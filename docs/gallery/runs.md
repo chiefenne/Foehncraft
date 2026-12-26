@@ -1146,9 +1146,9 @@ converge on the finer mesh confirms nothing.
 The three searches above ran on the build of 2026-12-25, before the search
 got its own random stream (number 10; it had used 9, which the cavitation
 nuclei took at the merge). A repeat with this build has the same reference,
-baseline, screening and combined candidates, and draws other candidates in
-the generations, so its recommended set can differ from the one printed
-here; the wall times differ from run to run in any case.
+baseline and screening candidates and draws other candidates in the
+generations, so its recommended set can differ from the one printed here;
+the wall times differ from run to run in any case.
 
 Not shown: searches with several threads, on ranks or on a GPU (the best
 settings may differ there), more than one seed per search, and fields as
