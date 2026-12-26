@@ -11,6 +11,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 593 | [Close and open a valve during a run](#engine-valve-closure) |
 | @@PR@@ | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
 | @@PR2@@ | [Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes](#engine-blowdown) |
+| @@PR3@@ | [Hold an engine flow against a measurement: tumble in a square chamber, jet around a fixed valve](#engine-measurements) |
 | 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
 | 419 | [Let the flow move a body on its spring: morphing, seal and the plate's force](#relief-valve-flow) |
 | 421 | [Burn hydrogen in a vented container: the flame-speed deflagration and a plate with its spring's mass](#relief-valve-deflagration) |
@@ -609,6 +610,68 @@ python3 tools/check/engine_blowdown.py
 ```
 
 Gallery: [@@PR2@@](../gallery/moving-solids.md#engine-blowdown).
+
+---
+
+<a id="engine-measurements"></a>
+## @@PR3@@. Hold an engine flow against a measurement: tumble in a square chamber, jet around a fixed valve
+
+**When.** You want to know how far the flow in a cylinder can be trusted
+before you run your own engine, or you need a chamber with an intake for a
+study and have no mesh of it.
+
+**Write the moving mesh.** Two chambers come with the program:
+
+```sh
+# a square chamber, filled through a flat channel that a gate closes
+foehn motion example target/square_chamber/bundle --bore 0.1 --stroke 0.075 --rod 0.3 \
+    --compression-ratio 4 --layers 6,10,16 --gate '{}'
+# a round cylinder with a fixed open valve in the middle of its head
+foehn motion example target/fixed_valve/bundle --bore 0.075 --stroke 0.06 --rod 1000 \
+    --compression-ratio 3 --period 360 --keep 12 --layers 12,20,32 --fixed-valve '{}'
+```
+
+| Key | Meaning |
+|---|---|
+| `--layers 6,10,16` | cell layers between head and piston with the piston near the top, half way and near the bottom; the mesh changes in between |
+| `--keep 12` | layers next to the head that never move, over half of the smallest distance |
+| `--gate '{"cell": 0.0033, "channel_rows": 4}'` | finer cells; also `closes`, `opens` (degrees) and the dimensions of the channel |
+| `--fixed-valve '{"around": 64, "gap_cells": 6}'` | cells around the axis and across the gap; also the dimensions of valve, seat and port |
+| `--rod 1000` | a rod this long makes the piston move as a cosine |
+
+**Run.**
+
+```sh
+foehn flow examples/cases/flow/engine_square_chamber.toml
+foehn flow examples/cases/flow/engine_fixed_valve.toml
+```
+
+**Compare.**
+
+```sh
+python3 -m tools.plot.engine_square_chamber OUT output/engine_square_chamber
+python3 -m tools.plot.engine_fixed_valve OUT output/engine_fixed_valve
+```
+
+Both print the distance from the measurement and draw the pictures of the
+gallery entry.
+
+**What to take over to your own engine.**
+
+- Leave the first cycle out: it starts from still gas.
+- Write the fields at the angles of the measurement
+  (`engine.fields_angles`), then average over the cycles
+  (`foehn engine report`) and, in a round cylinder, around the axis.
+- A layer event keeps the mass but takes kinetic energy where the mesh gets
+  coarser: compare two meshes before you trust a fluctuation.
+
+**Check the whole feature with one command:**
+
+```sh
+python3 tools/check/engine_measurements.py
+```
+
+Gallery: [@@PR3@@](../gallery/moving-solids.md#engine-measurements).
 
 ---
 
