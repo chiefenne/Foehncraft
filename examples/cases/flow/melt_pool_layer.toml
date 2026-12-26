@@ -1,0 +1,77 @@
+# A layer of melt that its surface tension drives: the exact core flow
+# (step 41, stage M4, D595).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/melt_pool_layer.toml
+#
+# A flat layer of melt, 1 mm deep and 10 mm long, hot on the left and cold
+# on the right. The surface tension falls with the temperature, so that the
+# surface is pulled to the cold side with τ = |dσ/dT| ΔT/L and the melt
+# returns below. Far from the ends the flow is parallel (Sen and Davis
+# 1982, J. Fluid Mech. 121, 163):
+#
+#   u(z) = τ/(4 μ H) (3 z² − 2 H z),   u(H) = τ H/(4 μ)
+#
+# z from the bottom. The melt conducts so well that the flow does not
+# change its temperature.
+#
+# The check is `tools/check/melt_pool.py`.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.01, 0.001, 0.001]
+cells = [100, 20, 1]
+
+[fluid]
+material = "melt"
+
+[materials.melt]
+kind = "liquid"
+density = 7000.0
+viscosity = 5.0e-3
+specific_heat = 700.0
+conductivity = 1000.0
+[materials.melt.melting]
+solidus = 500.0
+liquidus = 600.0
+latent_heat = 2.7e5
+
+[energy]
+initial = "1010.0 - 1000.0*x"
+[energy.melting.pool]
+surface = "ymax"
+surface_tension_slope = -1.0e-4      # N/(m K): u(H) = 5 mm/s
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = 1010.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 1000.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "slip-wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 0.01
+end_time = 6.0
+
+[solver]
+algorithm = "piso"
+outer_iterations = 2
+
+[output]
+wall_csv = false
