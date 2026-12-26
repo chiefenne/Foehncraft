@@ -1,0 +1,85 @@
+# Short fibres in a uniform shear flow: the orientation along every
+# streamline against the law of Folgar and Tucker (step 41, stage P6).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fibres_shear_flow.toml
+#
+# A viscous fluid between two walls 10 mm apart that both move to the right,
+# the lower at 0.05 m/s and the upper at 0.15 m/s: u = 0.05 + 10 y, a shear
+# rate of 10 per second everywhere. Fibres enter at the left in all
+# directions (one third on the diagonal of the orientation tensor) and are
+# turned on their way. A fibre at the height y has been sheared for the time
+# x/u(y) when it is at x: the orientation there is the solution of
+#
+#   dA/dt = W·A − A·W + ξ (D·A + A·D − 2 A₄:D) + 2 C_I γ̇ (I − 3 A)
+#
+# at that time, with the hybrid closure and C_I = 0.01. Near the lower wall
+# the fibres have seen a strain of 8 at the outlet and lie along the flow
+# (`fibre_xx` near 0.8); near the upper wall they have seen less than 3.
+#
+# `[fibres]` adds the six scalars `fibre_xx`, `fibre_yy`, `fibre_zz`,
+# `fibre_xy`, `fibre_yz`, `fibre_zx`; they are fields of the result.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.040, 0.010, 0.001]
+cells = [80, 20, 1]
+
+[fluid]
+density = 1000.0
+viscosity = 0.1
+
+[fibres]
+interaction = 0.01             # C_I of Folgar and Tucker
+closure = "hybrid"
+
+[initial]
+velocity = [0.1, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["0.05 + 10*y", 0.0, 0.0]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "wall"
+velocity = [0.05, 0.0, 0.0]
+[boundary.ymax]
+type = "wall"
+velocity = [0.15, 0.0, 0.0]
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 2.5e-3
+end_time = 1.2                 # 1.5 times the longest way through
+
+[output]
+fields_every = 480
+
+[verification]
+require_convergence = false
+
+# cell centres near the inlet, half way and at the outlet, low and high
+[[output.probes]]
+name = "low_near"
+point = [0.00475, 0.00275, 0.0005]
+[[output.probes]]
+name = "low_far"
+point = [0.03975, 0.00275, 0.0005]
+[[output.probes]]
+name = "high_mid"
+point = [0.01975, 0.00775, 0.0005]
+[[output.probes]]
+name = "high_far"
+point = [0.03975, 0.00775, 0.0005]

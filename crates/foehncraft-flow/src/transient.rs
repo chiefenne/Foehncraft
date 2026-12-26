@@ -1017,6 +1017,8 @@ impl Transient {
             }
             // the subgrid viscosity of the iterate (step 37, LES1)
             crate::les::update(fl, self.clock.step, dt)?;
+            // the crystallinity of the iterate and its heat (step 41, P4)
+            crate::crystallisation::update(fl, dt)?;
             // the viscosity of a law at these gradients (step 41, P1)
             crate::rheology::update(fl)?;
             // the drag of the solid of a melting fluid (step 41, C2)
@@ -1070,12 +1072,12 @@ impl Transient {
             fl.dev.sync()?;
             fl.timings.pressure_assembly += t.elapsed().as_secs_f64();
 
-            for j in 1..=s.correctors {
+            for j in 1..=s.piso_correctors() {
                 let rebuild = rebuild_step && k == 1 && j == 1;
                 res.pressure_iterations += fl.pressure_correction(w.m, rebuild)?;
                 let t = Instant::now();
                 fl.corrections(w.m, alpha_p)?;
-                if j < s.correctors {
+                if j < s.piso_correctors() {
                     // u' = δ − D∇p' of this corrector (δ = 0 in the first)
                     if j == 1 {
                         for b in l.ucorr.all() {
@@ -1175,6 +1177,11 @@ impl Transient {
         crate::cht::casting_step(fl, self.clock.time + dt, dt)?;
         self.clock.time += dt;
         self.clock.step += 1;
+        fl.vof_step_end()?;
+        if let Some(v) = fl.vof.as_deref_mut() {
+            v.record_fill(self.clock.time, dt);
+            fl.phys.fill_time = v.fill_time().map(|t| std::sync::Arc::new(t.to_vec()));
+        }
         self.clock.dt_prev2 = self.clock.dt_prev;
         self.clock.dt_prev = dt;
         self.clock.levels = (self.clock.levels + 1).min(2);
@@ -1430,6 +1437,11 @@ impl Transient {
         crate::cht::casting_step(fl, self.clock.time + dt, dt)?;
         self.clock.time += dt;
         self.clock.step += 1;
+        fl.vof_step_end()?;
+        if let Some(v) = fl.vof.as_deref_mut() {
+            v.record_fill(self.clock.time, dt);
+            fl.phys.fill_time = v.fill_time().map(|t| std::sync::Arc::new(t.to_vec()));
+        }
         self.clock.dt_prev2 = self.clock.dt_prev;
         self.clock.dt_prev = dt;
         self.clock.levels = (self.clock.levels + 1).min(2);

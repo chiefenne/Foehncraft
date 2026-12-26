@@ -2885,6 +2885,272 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   the cap and a fraction of it; with an index of 0.3 the residuals stalled
   at 10⁻⁶. `relaxation = 0.5` of the viscosity ends it.
 
+## Mould filling: a thick melt beside air
+
+- **The corrector of a cell the melt has just entered used the density of
+  the air.** The row sum of a momentum row is its time term less the mass
+  the cell gains, ρⁿ⁺¹V/Δt + Σ ṁ = ρⁿ V/Δt, so the SIMPLEC mobility
+  V/(a_P + Σ a_N) of a cell at the front is Δt over the density of the air
+  that was there, while the reconstruction of the pressure force of two
+  fluids scales with the new density. The velocity of such a cell was
+  corrected 134 times too strongly (15 to 500 m/s in the first step of a
+  filling at 0.2 m/s); the run then lived or died by the time step. The
+  mobility is bounded by Δt/(a₀ ρⁿ⁺¹) for a phase with a law
+  (`Vof::bound_mobility`). Runs of water and air use Issa's corrector and
+  do not show it.
+- **One pressure correction per outer iteration at a melt front.** The
+  second corrector of PISO hands the velocity correction of the neighbours
+  on; across a front where the mobility jumps by the ratio of the
+  viscosities it left wiggles of 1 m/s in the cells of the front.
+- **A momentum solve that stops at its limit is a wrong answer, not a
+  slow one.** The rows of a melt of 1000 Pa s beside air are a diffusion
+  with coefficients 10⁷ apart; the solver reached its 50 iterations, and
+  some steps later the air 10 mm ahead of the front ran away (490 m/s).
+  With 300 iterations the same run passed; the limit is at least 500 for a
+  phase with a law. Look at the iteration counts of the log before
+  anything else.
+- **One pass per time step leaves the pressure at the front behind.** The
+  correction of a time step knows the inertia ρ/Δt only; a thick melt
+  answers a pressure with its viscosity, and the pressure of short waves
+  (across the gap, at the front) builds up over many passes. The gradient
+  of the developed melt behind the front was right with one pass, the gate
+  pressure moved by 6 % with the time step; with three outer iterations by
+  1.4 %. Tried and dropped: adding −η ∇·ũ to the pressure (the rotational
+  form of projection methods) diverged at once with the mixture viscosity
+  of the front cells.
+- **Air stays at a wall that does not vent.** A front that rolls onto a
+  wall with no slip leaves the cells at the wall half full; the melt then
+  slides on a film of air and the pressure of a slit came out 22 % low. A
+  sink of a fixed rate only draws air from ahead of the front; the sink of
+  `[vof.venting]` acts where the pressure of the cell lies above that
+  behind the vents, which is where the melt presses.
+- **The transposed stress did not survive the front.** As a flux, with an
+  implicit share, with weights per face that end it at the front, and as a
+  force per cell from the gradient of the viscosity inside the melt: each
+  diverged where the viscosity jumps by seven orders at the density of
+  air. A filling runs without it.
+- **A plan view in two dimensions is not a thin part.** Its only walls are
+  the edges of the cavity, the front is that of a deep channel (the middle
+  half a width ahead of the walls) and a long layer of air lies along the
+  edges. Mesh the thickness.
+- **A closed cavity needs the vent in the pressure equation.** Two gates
+  and no outlet diverged in the first steps: the air has nowhere to go,
+  and a vent that acts as a source of the old pressure lets the pressure
+  of the enclosed air swing without bound. The open vents
+  (`[vof.venting] open = true`) put the slope of their rate by the
+  pressure on the diagonal of the pressure rows (`Flow::vent_rows`), and
+  the pocket settles just above the vent pressure within the step.
+- **Vents at the walls leave a sheet of air where two fronts meet.** The
+  bulging fronts touch in the middle of the gap first and enclose air at
+  both sides of it, away from the cells that a wall vent reaches when the
+  cells at the wall are already half full (fraction 0.64 stayed in the
+  meeting plane). `everywhere = true` vents every cell. The gas cannot be
+  compressed here, so a pocket without a vent stops the melt at once.
+- **A gate pressure that stands from the first step diverges in it.** A
+  constant `static-pressure-inlet` of some bar on a cavity at rest failed
+  in step 1, with the operating pressure given too; the same pressure as
+  an expression that rises within 0.02 s runs. Not solved, only avoided:
+  the cases ramp. A case whose pressures are all expressions needs
+  `[fluid] operating_pressure`.
+- **A full cavity levels its pressure out slowly.** After two gates at
+  5 bar had filled the slit, the middle lay 1.8 bar below the gates 0.03 s
+  later, 0.4 bar after 0.23 s and 0.25 bar after 0.43 s, although nothing
+  flowed any more. The corrector of a time step moves the melt with the
+  mobility Δt/ρ of a plug that slides along the walls, ten thousand times
+  that of a melt that sticks to them; the momentum equation takes most of
+  each correction back, and the pressure creeps to its level over some
+  hundred steps. Tried and dropped: a mobility bounded by the friction at
+  the walls, 1/(ρ/Δt + η/d²): the melt at rest has the cap of its law as
+  viscosity, and the first step failed. Packing (stage P3) needs a
+  pressure equation that knows the friction.
+- **The mobility of a melt between walls is the answer of its momentum
+  rows, not their row sum.** What cured the slow levelling: D = A⁻¹V,
+  one more solve of the momentum matrix with the cell volumes on the
+  right, per outer iteration. Summed over a gap it is H³/(12 η), the
+  conductance of the lubrication theory, and a pressure then spreads
+  through a compressible melt as the exact diffusion law says (1.5 % on
+  8 cells across; 17 % with Δt/ρ). Two things it needs. It must not
+  reach the front: used in every cell it put the gate pressure of a
+  filling 7 % low and a cold slit diverged; with one layer of melt
+  around a cell 5 % low; with three layers the fillings give the numbers
+  they gave. And it is on only for a phase with a `pvt` table, so that
+  nothing else moves.
+- **A sink of the melt belongs in the advance of the volume fraction
+  too.** The volume a compressible melt gives up is taken out of the
+  pressure rows; left out of the advance of α, the fraction of full
+  cells drifted above one in a heated box and the clipping ate mass.
+  With the same rate in both, α stays one to 1e-11 and the mass of a
+  closed box to 3e-9.
+- **A melt carries no tension, and the rule for it took three tries.** A
+  part that cools after the pressure is gone would fall to −50 bar and
+  lower in a closed cavity (the law goes on linearly below its reference
+  pressure). Now the gas phase takes the room there. (1) A rate by the
+  distance below the reference pressure alone, stiff and in the pressure
+  rows with its slope, kept a cooled box exact but turned a dip of the
+  pressure at the gate of a hot part let go quickly into gas at once: 2 %
+  of the melt was blown out. (2) Bounded by the room that the cooling
+  melt of the cell gives up, with no slope where the bound holds, the
+  rule switched on and off between outer iterations and the cooled box
+  diverged; bounded by exactly that room, a pressure that had fallen
+  below never came back (0.3 bar below the air). (3) What stands: a band
+  of 1000 Pa around the reference pressure, no gas above it, twice the
+  shrink rate of the cell below it, exactly the shrink rate in its
+  middle, and the slope in the pressure rows all through. The cooled box
+  stays within a hundredth of a pascal of the air and leaves the exact
+  void. Book the gas in the volume account as the pressure rows took it:
+  a bound applied afterwards put the account of a run 1.4e-5 off.
+- **The thermal shrinkage must not be lost between two pressure
+  solves.** The temperature moves after the pressure solve of a step.
+  Taking the old volume from the new temperature dropped the thermal
+  part of the change; the volume is now measured from the temperature
+  and pressure that the last pressure solve saw, so the shrinkage arrives
+  one step late and whole.
+- **The Tait law jumps at its transition under pressure.** With b6 > 0
+  the melt branch and the solid branch do not meet at T_t(p) for p > 0.
+  A row of cells that passes it together changes its volume at once: the
+  weight of a held part dips by 0.03 % and the pressure inside lies above
+  the gate for a moment. It is the law, not the solver; a check that asks
+  for a weight that never falls fails on it.
+- **Carry the integral of the crystallisation rate, not the
+  crystallinity.** The rate form of Nakamura's model, ∂χ/∂t = n K (1 − χ)
+  (−ln(1 − χ))^((n−1)/n), is 0 at χ = 0 and never starts without a seed,
+  and it is stiff near χ = 1. θ = ∫ K(T) dt has a source that does not
+  depend on θ; it rides as an ordinary transported scalar (per unit mass,
+  so the air in a cell does not count) and χ = 1 − exp(−θⁿ) comes after.
+  The Avrami curve then holds to round-off with any time step.
+- **The heat of crystallisation is the heat of the step the scalar just
+  made.** Taken as χ(θ) − χ(θ − K Δt) over Δt, the heat of a run sums to
+  the crystallinity it made: an insulated melt warms by 25.00005 K of
+  25 K. The rate form n K θⁿ⁻¹ exp(−θⁿ) at the new state would only meet
+  that to the order of the time step.
+- **A transported scalar needs a diffusivity above zero, and a heat per
+  cell needs the source buffer of the energy field.** The scalar of the
+  crystallisation gets 1e-30 m²/s. Its heat did nothing in a case without
+  any other heat source, because the energy field allocates its source
+  only for the features that are known to need it; a phase with a
+  `crystallisation` table is now one of them.
+- **A mould behind a wall: the flux to the steel, the temperature to the
+  melt.** The steel takes the heat flux that the wall condition of the
+  energy solve took (2k/Δ (T_wall − T₁) with the wall temperature of the
+  solve and the layer temperature the solve saw), then steps; the melt
+  gets the new layer temperature as the far side of a convection
+  condition. That order keeps the heat to round-off and is stable with
+  any time step; a steel temperature given to the melt as a fixed wall
+  value, with the flux worked out afterwards, loses heat in every step.
+- **The energy equation of a compressible melt carries heat by volume.**
+  The `density` of a phase with a `pvt` table stays the density of its
+  heat capacity, so the heat of the volume the melt gives up as it
+  shrinks leaves the books, and the melt the holding pressure pushes in
+  brings its heat anew: 5.6 % of the heat of a cycle in the slit. The
+  account of the mould showed it (`shrinkage_heat`); before that it
+  looked like a leak of the gate account. Not repaired: the part cools as
+  if it were lighter by that share.
+- **A gate fed at the melt temperature never cools.** "The hottest place
+  of the part below the ejection temperature" was never true for the
+  slit: the cells at the gate stay at 180 °C by conduction from the
+  boundary. The ejection rule is a share of the volume
+  (`ejection_share`).
+- **A boundary named in a table of the case may be no wall.** The reader
+  of `[mould]` first gave every named boundary a thermal condition; a
+  symmetry plane among them then failed in the energy reader with its
+  code (THM003) before the mould could name the mistake (MLD001).
+- **The largest difference between the front directions of neighbours is
+  not a weld line.** It marked the bent front along every wall. A weld
+  cell is a cell that fills after two neighbours on opposite sides (a
+  ridge of the fill time); its angle comes from the directions on the two
+  sides. Fill times of whole time steps make the ridge two cells wide and
+  the angles coarse: the time is taken within the step, where the
+  fraction passes one half.
+- **The heat balance of the report counts a filling with the heat
+  capacity of the gas.** The ledger of the first law takes the storage and
+  the heat that comes in with the mass flow at the specific heat of
+  `[fluid]`, also where the melt is; in a filling the balance lacks about
+  half of the flows. The temperatures themselves use the mixture. Open.
+
+**Large deflection, buckling and fibres in the structural solver (step 41,
+stage R4, #568).** (1) A beam of solid elements checked against beam
+theory needs the reference that fits it: a bar held at both ends buckles
+between its points of inflection, half its length apart, and at ten
+thicknesses the shear takes 2 % off Euler's load (Engesser). The first
+run was 2.2 % low against Euler alone; the reference was wrong, not the
+solver. (2) The end of a cantilever bent far turns by a radian: a point
+on the edge of its end face is not on its axis any more (1 % of the
+length here). Compare the mean of two opposite edge points. (3) A part
+that is exactly flat stays flat in a large-deflection run past its
+buckling load, and nothing fails: the only sign is a negative pivot of
+the tangent (`negative_pivots`). It takes an `imperfection`. (4) The
+stress at a node between two elements with other fibres is the mean of
+two stresses that differ. Sums of nodal stresses over a section are not
+the balance of the elements (5 % off in the strip); judge the balance by
+the forces at the supports. (5) Twenty-node hexahedra have no node in the
+middle of a face: name edge points in `[points]`.
+
+**The stress of a moulding: the melt pressure in the stress march (R2,
+#564).** Three things failed before the march ran on the fields of a
+moulding. (1) The melt as a stress −p at its integration points leaves
+forces at nodes inside the melt wherever the pressure falls along the
+flow path; nothing in the march resists them (the melt has a stiffness of
+10⁻⁶), and the step never reaches balance. Those differences are the
+flow's: the march now takes ∫ N ∇p off, with p linear between the corners
+of an element so that the 2 × 2 × 2 rule integrates it exactly, and nodes
+that no solid element reaches carry no force. (2) An element that is
+solid at some of its points has shapes that strain no solid point; the
+pressure pushes on them, with a force v · ∇p that no stiffness answers
+(the step stalled at 1.5 · 10⁻⁶ of the forces, just above the limit).
+**Do instead:** under a melt pressure an element sets as a whole. Without
+a pressure the points set one by one as before (R1). (3) A relaxation
+table that is linear between 20 °C with 10⁹ s and 90 °C with 20 s gives
+half of 10⁹ s at 55 °C: nothing relaxes at mould temperature. Give the
+table a point at every decade. Which way relaxation moves the stress of
+the free part is not fixed (the layers that were solid longer give up
+more); only the stress in the held mould must fall.
+
+**Fibre orientation (P6, #566).** (1) The tensor is turned after the
+step, cell by cell, as an ordinary differential equation with substeps
+by strain; a source term in the scalar equations would tie the time step
+of the flow to the strain per step and lose the trace. (2) Runge-Kutta
+substeps of 0.1 of strain missed 10⁻⁶ in a stretch (the motion is
+exponential there); 0.05 holds it. (3) The cells of a generated mesh are
+not stored row by row: a check that reshapes a cell field into rows
+compares the wrong cells (it showed errors of 0.5). Use the cell centres
+of the file. (4) A section through the thickness shows the skins (shear)
+and a core that keeps what it came with; the fibres across the flow in
+the core of a real plate come from the spreading of the melt in the
+plane, which such a section does not have: it takes a second case in the
+plane, or three dimensions. (5) A fluid of 10 Pa s on
+0.5 mm cells diverged with the default corrector within 13 steps, as the
+thick melts of P2 did: `corrector = "simplec"`.
+
+**Resins that cure (P7, #572).** (1) The cure is advanced after the
+step, cell by cell, like the fibres: its rate depends on the cure
+itself, so it is no source that is a function of the temperature alone,
+as the Nakamura integral of P4 is. (2) The heat of a step enters the
+energy equation of the next step. The sum is exact (an insulated resin
+ends ΔH/c_p warmer), but the temperature lags the cure by one step: keep
+the step well below the time of the fastest cure. (3) `heat.csv` books
+this heat, and that of the crystals of P4, in its column `released`, as
+the solve of the step took it. (4) A power-law resin of 200 Pa sⁿ with
+n = 0.6 filled the 40 mm slit in 20 ms at 20 bar; shear thinning makes
+the fill time go with the pressure to the power −1/n. 1 bar gives the
+0.50 s of the case. (5) The probe at the wall sits in hot air until the
+resin arrives: its first rows show the wall temperature, not the resin.
+(6) After a restart the viscosity factor of the cure is 1 for the first
+step (it is renewed when the cells cure at the end of a step).
+
+**The heat of two fluids (#579).** The surface and the temperature must
+move with the same flux. α moves at the start of a step with the fluxes
+of the step before; until #579 the energy equation took the fluxes after
+the pressure solve, and it stored the ρ c_p of the new α. A front cell
+that goes from air (ρ c_p = 1.2 kJ/(m³ K)) to melt (2 MJ/(m³ K)) then
+gets melt that is too cold: a filling lost 1.3 % of its heat, 6 % in its
+first milliseconds. The rows now take the fluxes that moved α (`m_moved`)
+and the ρ c_p of level n, ((ρc_p)ⁿ(Tⁿ⁺¹ − Tⁿ))V/Δt + Σ Ċ_f (T_f − Tⁿ⁺¹):
+with Σ Ċ_f = −Δ(ρc_p)V/Δt this is the conservative step, as the passive
+scalars had it before. A scalar that runs beside the temperature (cure,
+crystals, fibres) moves the same way now. Cases with `[vof.phase_change]`
+or with ice below a free surface keep the old rows: their front cells are
+held at the temperature of the change.
+
 ## Cavitation runs: the sheet onset and the cavity pressure
 
 - **Let the liquid give way when a cavity closes for good.** When the last

@@ -278,6 +278,22 @@ FLOW = {
         "segregation_feeding", "segregation_lead_tin",
         # viscosity laws of melts (step 41, P1)
         "power_law_slit", "power_law_slit_heating", "melt_slit_die",
+        # mould filling (step 41, P2): the pin on a quarter of its steps (ARGS)
+        "mould_filling_slit", "mould_filling_cold_slit", "mould_filling_pin",
+        # weld lines and short shots (step 41, P2 part two)
+        "mould_filling_two_gates", "mould_filling_short_shot",
+        # packing and holding (step 41, P3)
+        "mould_packing_slit", "mould_packing_gate", "melt_pressure_diffusion", "melt_heated_cavity",
+        "mould_abs_strip",
+        # crystallisation by cooling rate (step 41, P4)
+        "mould_crystallisation_slit", "crystallisation_isothermal", "crystallisation_insulated",
+        "crystallisation_cooling",
+        # the mould with its coolant (step 41, P5)
+        "mould_cycle_slit", "mould_wall_steady", "mould_cooled_box",
+        # the orientation of short fibres (step 41, P6): the spreading flow on a tenth of its time (ARGS)
+        "fibres_shear_flow", "fibres_diverging_flow", "mould_filling_fibres",
+        # resins that cure (step 41, P7)
+        "cure_isothermal", "cure_insulated", "rubber_scorch_isothermal", "mould_filling_cure",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -486,6 +502,8 @@ ARGS = {
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
     # the 3D honeycomb store (PM3, 15 minutes on 31,904 cells): 14 x 14 x 45 cells, 50 minutes of charging, about 15 s
     F + "porous_storage_stack_3d.toml": ["--set", "mesh.generate.cells=[14,14,45]", "--set", "time.end_time=3000"],
+    F + "mould_filling_pin.toml": ["--set", "time.steps=70"],
+    F + "mould_abs_strip.toml": ["--set", "time.end_time=0.2"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
     F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],
     # film boiling (MP2): 1 s of boiling in the gallery, its first 0.04 s here
@@ -505,6 +523,7 @@ ARGS = {
     F + "octadecane_melting.toml": ["--set", "time.end_time=50.0"],
     F + "ice_cup.toml": ["--set", "time.end_time=1.0"],
     F + "stress_lattice_cooling.toml": ["--set", "time.end_time=100.0"],
+    F + "fibres_diverging_flow.toml": ["--set", "time.end_time=0.5"],
     F + "ice_store.toml": ["--set", "time.end_time=20.0"],
     F + "casting_boss_mould.toml": ["--set", "time.end_time=10.0"],
     F + "segregation_lead_tin.toml": ["--set", "time.end_time=10.0"],
