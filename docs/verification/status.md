@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**289 features: 51 verified, 237 partial, 1 unverified.**
+**290 features: 51 verified, 238 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -54,6 +54,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Pressure–velocity coupling | [PISO with outer correctors, transient](#coupling-piso) | verified |
 | Pressure–velocity coupling | [SIMPLEC-type correctors on thin wedge cells at an axis](#coupling-wedge-corrector) | verified |
 | Adjoint | [Adjoint stage A0: steady residual R(q) of both algorithms, reverse sweep of the momentum face](#adjoint-a0) | partial |
+| Adjoint | [Adjoint stage A1: derivatives of monitors of a steady laminar flow by numbers of its case](#adjoint-steady-laminar) | partial |
 | Time stepping | [BDF1 (backward Euler)](#time-bdf1) | verified |
 | Time stepping | [BDF2](#time-bdf2) | verified |
 | Time stepping | [Crank–Nicolson](#time-crank-nicolson) | verified |
@@ -787,9 +788,29 @@ Gaps:
 
 Gaps:
 
-- only the momentum face kernel has a reverse sweep; the gradient, limiter, boundary-value, Rhie-Chow and row kernels follow in A1, and with them the dot-product test on the whole R
-- periodic faces are not supported by the reverse sweep
-- no adjoint solve, objective or parameter yet (A1); laminar steady constant-density flow on one rank only
+- periodic faces are not supported by the reverse sweep of the momentum face
+
+<a id="adjoint-steady-laminar"></a>
+
+### Adjoint stage A1: derivatives of monitors of a steady laminar flow by numbers of its case
+
+**partial** (gaps written) · id `adjoint.steady-laminar` · switch `[adjoint], foehn adjoint, adjoint.solve, gradient.check` · decisions D220, D221, D222, D223
+
+- exact: [`the_reverse_sweep_is_the_transpose_of_the_tangent`](../../crates/foehncraft-adjoint/tests/products.rs): dot-product test of the whole residual for all inputs, four schemes, every boundary kind: below 1e-14 ([results](adjoint-a1.md))
+- exact: [`the_tangent_is_the_complex_step`](../../crates/foehncraft-adjoint/tests/products.rs): the residual on dual numbers against the complex step: below 1e-14
+- consistency: [`the_reverse_sweep_is_bitwise_reproducible`](../../crates/foehncraft-adjoint/tests/products.rs): the same bits on 1 and 4 threads, with stored and recomputed blocks
+- consistency: [`the_preconditioners_are_transposes`](../../crates/foehncraft-adjoint/tests/products.rs): the preconditioner of the adjoint is the transpose of the forward one
+- exact: [`duct_with_every_kind_of_objective`](../../crates/foehncraft-flow/tests/adjoint_gradients.rs): 25 derivatives (power, force component, coefficient, moment, mean speed by speed, viscosity, density, outlet pressure, wall velocity) against the tangent, a full solve in complex numbers and finite differences: 1e-9 ([results](adjoint-a1.md))
+- exact: [`limited_cavity_on_polygons`](../../crates/foehncraft-flow/tests/adjoint_gradients.rs): the cavity on perturbed polygons with the limiter on, pressure fixed at a point: 4e-10
+- exact: [`penalised_body_and_total_pressure`](../../crates/foehncraft-flow/tests/adjoint_gradients.rs): a penalised body, a total-pressure inlet and a body force: 2e-11
+- consistency: [`runs_of_the_solver_agree`](../../crates/foehncraft-flow/tests/adjoint_gradients.rs): central difference of two converged SIMPLEC runs of the solver itself: 1e-7
+- exact: [`adjoint_bend`](../../examples/cases/flow/adjoint_bend.toml): the 90 degree bend at Re 400: 6 derivatives within 5e-8; the relative derivatives by speed and viscosity add up to 2, those by viscosity and density to 1 (dimensional analysis), to 3e-9 (passes in CI (set linux), not yet in the manual) ([results](../gallery/adjoint.md#adjoint-bend))
+
+Gaps:
+
+- steady laminar flow of constant density on one rank and the CPU; turbulence, energy, scalars, periodic boundaries, porous regions, rotating zones and moving meshes are refused (ADJ001)
+- no derivative by the shape of the mesh (stage A2)
+- the monitors min, max and heat flow have no derivative (ADJ002), the limiter only in the form of Venkatakrishnan
 
 ## Time stepping
 

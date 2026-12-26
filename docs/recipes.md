@@ -34,7 +34,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d, 407x, 407y, 407z, 450, 504, 523 |
 | [Expressions and materials](recipes/properties.md) | values as expressions of x, y, z and t, constants and tables, wall mass flux, the material database, regions | 31, 32, 277 |
 | [Python](recipes/python.md) | the `foehncraft` package: cases, expressions, runs with callbacks, results, materials, studies | 33, 388a, 388c |
-| [Adjoint](recipes/adjoint.md) | derivatives of a pressure drop, a force or another monitor by the inputs of the case; check them |  |
+| [Adjoint](recipes/adjoint.md) | derivatives of a pressure drop, a force or another monitor by the inputs of the case; check them | 537 |
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
 | [Post-processing](recipes/post-processing.md) | derived fields with the output and from restart files (`foehn post derive`) | 30, 108, 110 |
 | [Engineering gallery](recipes/applications.md) | run an application of the Engineering Gallery and compare it with published data | 203, 396e |
@@ -384,6 +384,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="region-models"></a>534 | [Make one fluid region laminar beside a turbulent one, and give a region its own turbulent Prandtl number](recipes/energy.md#region-models) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="settings-search"></a>535 | [Search the solver settings of a case](recipes/runs.md#settings-search) | [Run control and health](recipes/runs.md) |
 | <a id="far-field"></a>536 | [Close a box in the open air with a far field](recipes/energy.md#far-field) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="adjoint-derivatives"></a>537 | [Get the derivatives of a pressure drop or a force](recipes/adjoint.md#adjoint-derivatives) | [Adjoint](recipes/adjoint.md) |
 | <a id="reacting-afterburner"></a>538 | [Burn fuel in a duct with a supersonic nozzle: an afterburner, a ramjet, a burner with a choked exit](recipes/species.md#reacting-afterburner) | [Species and reacting flows](recipes/species.md) |
 | <a id="water-hammer"></a>539 | [Run a water hammer, and put a vessel behind an outlet](recipes/energy.md#water-hammer) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="real-gas-mixture"></a>540 | [Give a species mixture a real-gas equation of state](recipes/species.md#real-gas-mixture) | [Species and reacting flows](recipes/species.md) |
