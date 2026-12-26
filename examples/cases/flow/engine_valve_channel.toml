@@ -1,0 +1,85 @@
+# A valve stops the flow through a channel and starts it again (engine
+# stage EN2, check V5b of step 32).
+#
+#   cargo run --release -p foehncraft-cli -- motion replay examples/bundles/channel_valve --out output/channel_valve_replay
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/engine_valve_channel.toml
+#
+# The bundle `examples/bundles/channel_valve` (written by `foehn motion
+# example --valve '{"cell":0.003,"gap_cells":2,"chamber_cells":16,"channel":true}'`)
+# is the port and the plate valve of `engine_valve_cycle.toml` above a
+# channel without a piston; 774 hexahedra. A total pressure of 0.3 Pa drives
+# a fluid of constant density from `manifold` to `outlet`; the Reynolds
+# number of the port is about 70. The valve is closed from 200 to 540
+# degrees (0.556 to 1.5 s).
+#
+# What to look at: `monitors.csv`. While the valve is closed no more than
+# 5e-19 kg/s pass, against 7.3e-5 kg/s with the valve open, and what enters
+# leaves to 2e-18 kg/s. Before the closing the flow turns: the rising valve
+# pushes fluid back into the port. With the gap left open at 0.5 mm
+# (`"seals": false`) 1.5e-7 kg/s would pass, 0.95 of the film flow of
+# lubrication theory (gallery `engine-valve-closure`).
+
+case_format = "0.7"
+
+[mesh_motion]
+bundle = "../../bundles/channel_valve"
+
+[engine]
+speed = 60.0        # rev/min: the cycle of 720 degrees takes 2 s
+start_angle = 0.0
+
+[fluid]
+density = 1.0
+viscosity = 1.0e-4
+pressure_values = "gauge"
+
+[boundary.manifold]
+type = "total-pressure-inlet"
+total_pressure = 0.3
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.front]
+type = "symmetry"
+[boundary.back]
+type = "symmetry"
+[boundary.port_wall]
+type = "wall"
+[boundary.head]
+type = "wall"
+[boundary.valve]
+type = "wall"
+[boundary.liner]
+type = "wall"
+
+# the two sides of the closed seal: walls from 200 to 540 degrees, not on
+# the mesh while the valve is open
+[boundary.seat_port]
+type = "wall"
+[boundary.seat_cylinder]
+type = "wall"
+
+[time]
+scheme = "bdf2"
+time_step = 5.555555555555556e-3   # 2 degrees
+end_time = 2.0
+
+[solver]
+outer_iterations = 20
+outer_tolerance = 1e-8
+
+[[monitor]]
+name = "inflow"
+quantity = "mass_flow"
+boundaries = ["manifold"]
+
+[[monitor]]
+name = "outflow"
+quantity = "mass_flow"
+boundaries = ["outlet"]
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false

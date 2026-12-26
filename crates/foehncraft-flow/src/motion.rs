@@ -142,8 +142,8 @@ pub struct MeshMotionSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub displacement: Option<Vector>,
     /// Directory of a motion bundle (format `koflcraft.motion-bundle`
-    /// 0.2, written by the mesher's `motion.build`), relative to the case
-    /// file. The mesh of the case is then the epoch mesh of the bundle
+    /// 0.2 to 0.4, written by the mesher's `motion.build`), relative to the
+    /// case file. The mesh of the case is then the epoch mesh of the bundle
     /// (give no `[mesh]` source), the nodes follow the moving bodies by
     /// their weights, and `[engine]` turns time into the crank angle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -214,6 +214,23 @@ pub struct EngineSection {
     /// Crank angle at t = 0 (degrees).
     #[serde(default)]
     pub start_angle: f64,
+    /// The largest relative pressure difference between two regions that an
+    /// opening valve joins (engine stage EN2; default 0.1): the low-Mach form
+    /// equalises it within the event; above it the run stops (MOV016).
+    #[serde(
+        default = "max_pressure_jump",
+        skip_serializing_if = "is_max_pressure_jump"
+    )]
+    pub max_pressure_jump: f64,
+}
+
+/// The default of `[engine] max_pressure_jump`.
+fn max_pressure_jump() -> f64 {
+    0.1
+}
+
+fn is_max_pressure_jump(x: &f64) -> bool {
+    *x == max_pressure_jump()
 }
 
 impl EngineSection {
@@ -391,11 +408,17 @@ impl Grid {
     /// V dp/dt − d(pV)/dt that face f gives
     /// ([`crate::scalar::CompressionWork`]). With a constant p it is
     /// −p Ḟ_f.
-    pub fn pressure_work(&self, a: [f64; 3], dt: f64, p_old: [f64; 2]) -> Vec<f64> {
+    pub fn pressure_work(
+        &self,
+        a: [f64; 3],
+        dt: f64,
+        p_old: impl Fn(usize) -> [f64; 2],
+    ) -> Vec<f64> {
         let two = a[2] != 0.0 && !self.swept[1].is_empty();
-        let now = a[1] * p_old[0] + a[2] * p_old[1];
         (0..self.swept[0].len())
             .map(|f| {
+                let p_old = p_old(f);
+                let now = a[1] * p_old[0] + a[2] * p_old[1];
                 let mut w = now * self.swept[0][f];
                 if two {
                     w += a[2] * p_old[1] * self.swept[1][f];
@@ -537,9 +560,10 @@ pub struct Deforming {
     /// Faces of the walls, and of the other boundaries with their names.
     walls: Vec<usize>,
     fixed: Vec<(usize, String)>,
-    /// A domain without a pressure boundary and with a constant density: its
-    /// volume must not change (MOV004).
-    closed_constant: bool,
+    /// With a constant density, the cells of every connected part of the
+    /// mesh without a pressure boundary: its volume must not change
+    /// (MOV004).
+    closed_constant: Vec<Vec<u32>>,
     /// The time of the current level.
     pub time: f64,
     /// The smallest ratio of a cell volume to its volume in the mesh file
@@ -617,6 +641,12 @@ fn engine_of(case: &FlowCase) -> Result<EngineSection> {
                 .into(),
         ));
     };
+    if e.max_pressure_jump.is_nan() || e.max_pressure_jump < 0.0 {
+        return Err(engine_error(format!(
+            "[engine] max_pressure_jump = {}: a relative pressure difference, 0 or more",
+            e.max_pressure_jump
+        )));
+    }
     if !(e.speed.is_finite() && e.speed > 0.0) || !e.start_angle.is_finite() {
         return Err(engine_error(format!(
             "[engine] speed = {} rev/min, start_angle = {} degrees: the speed must be a \
@@ -660,6 +690,7 @@ pub fn bundle_epoch(
     // the all-speed form (step 33, stage AS4): one epoch mesh; the
     // hand-over at an event does not carry its time levels yet
     crate::compressible::validate_bundle(case, bundle.index.epochs.len())?;
+    crate::seals::validate(case, &bundle)?;
     let theta = engine.theta(case.time.map_or(0.0, |t| t.start_time));
     let epoch = match epoch {
         Some(e) if e < bundle.index.epochs.len() => e,
@@ -795,6 +826,28 @@ pub fn validate(case: &FlowCase) -> Result<()> {
     Ok(())
 }
 
+/// The cells of every connected part of `mesh` that no pressure boundary of
+/// `case` touches.
+fn closed_parts(case: &FlowCase, mesh: &Mesh) -> Vec<Vec<u32>> {
+    let p = crate::fluids::parts(mesh);
+    let mut open = vec![false; p.n];
+    for b in &mesh.boundaries {
+        if (case.boundary.get(&b.name)).is_some_and(crate::bc::BoundaryCondition::is_pressure) {
+            for f in b.range() {
+                open[p.part[mesh.owner[f] as usize] as usize] = true;
+            }
+        }
+    }
+    let mut cells = vec![Vec::new(); p.n];
+    for (c, &k) in p.part.iter().enumerate() {
+        if !open[k as usize] {
+            cells[k as usize].push(c as u32);
+        }
+    }
+    cells.retain(|c| !c.is_empty());
+    cells
+}
+
 impl Deforming {
     /// The deforming mesh of `case` on the mesh `mesh` (`None` without
     /// `[mesh_motion]`), with the nodes at the start time `t0`.
@@ -855,12 +908,11 @@ impl Deforming {
                 Source::Bundle(Box::new(BundleSource::new(case, mesh, &walls, epoch, t0)?))
             }
         };
-        let open = mesh.boundaries.iter().any(|p| {
-            case.boundary
-                .get(&p.name)
-                .is_some_and(crate::bc::BoundaryCondition::is_pressure)
-        });
-        let closed_constant = !open && !crate::density::wanted(case);
+        let closed_constant = if crate::density::wanted(case) {
+            Vec::new()
+        } else {
+            closed_parts(case, mesh)
+        };
         let geo = Geometry::compute(mesh);
         let mut d = Self {
             source,
@@ -1273,9 +1325,9 @@ impl Deforming {
                 ));
             }
         }
-        if self.closed_constant {
-            let v0: f64 = vol_now.iter().copied().exact_sum();
-            let v1 = self.volume();
+        for cells in &self.closed_constant {
+            let sum = |v: &[f64]| cells.iter().map(|&c| v[c as usize]).exact_sum();
+            let (v0, v1) = (sum(&vol_now), sum(&self.geo.cell_volume));
             if (v1 - v0).abs() > 1e-9 * v0 {
                 return Err(diag::err(
                     Diagnostic::new(

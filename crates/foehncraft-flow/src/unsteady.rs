@@ -531,6 +531,11 @@ pub fn run(
             for n in crate::logblocks::notes(case)
                 .into_iter()
                 .chain(crate::fluids::notes(&parts))
+                .chain(
+                    crate::seals::bundle(case)?
+                        .iter()
+                        .flat_map(crate::seals::describe),
+                )
             {
                 if !any {
                     lg.line("");
@@ -1055,7 +1060,7 @@ fn new_flow(
     let phys = crate::case::physics_on(case, &phys, mesh, geo)?;
     let rho = phys.rho;
     let analytic = case.analytic_at(t);
-    let arrays = bc::arrays(
+    let mut arrays = bc::arrays(
         mesh,
         geo,
         &case.boundary,
@@ -1068,6 +1073,9 @@ fn new_flow(
             hydrostatic: crate::buoyancy::hydrostatic(case),
         },
     )?;
+    // (the regions of closed valves take reference cells of their own,
+    // engine stage EN2)
+    arrays.closed_parts |= crate::seals::bundle(case)?.is_some();
     let mut disc = simplec::discretisation(mesh, geo, &arrays)?;
     crate::immersed::wall_function_faces(case, mesh, geo, &mut disc.0)?;
     crate::valve::seal_discretisation(&mut disc, sealed)?;
@@ -1512,6 +1520,17 @@ fn next_epoch<F: FnMut(&str)>(
         closure_limit: limit,
         rho,
         temperature,
+        seals: if bundle.has_seals() {
+            Some(crate::handover::Seals {
+                event: ev,
+                old: crate::seals::regions(Some(case), bundle, &old.mesh)?,
+                new: crate::seals::regions(Some(case), bundle, &new.mesh)?,
+                operating_pressure: case.fluid.conditions().pressure,
+                max_jump: case.engine.map_or(0.0, |e| e.max_pressure_jump),
+            })
+        } else {
+            None
+        },
     };
     let (restart, mut record, target) = crate::handover::hand_over(restart, &event)?;
     record.from = from;
@@ -1519,6 +1538,9 @@ fn next_epoch<F: FnMut(&str)>(
     record.p0 = p0.map(|p| [p, p]);
     lg.line("");
     lg.line(&record.log_line());
+    for l in record.seal_lines() {
+        lg.line(&l);
+    }
     if grid.is_none() {
         lg.warn(&format!(
             "{}: epoch {to} of the motion bundle is not certified before the angle of the \
@@ -1527,7 +1549,7 @@ fn next_epoch<F: FnMut(&str)>(
             crate::diag::MOTION_BUNDLE_RANGE,
             record.crank_angle
         ));
-    } else if record.levels == 1 && levels >= 1 {
+    } else if record.levels == 1 && levels >= 1 && !ev.changes_seals() {
         lg.note(&format!(
             "event {index}: the level before lies outside the certified range of epoch {to} \
              (the last step covered more of the crank angle than the overlap of the epochs): \
@@ -1687,7 +1709,7 @@ fn run_one<F: FnMut(&str)>(
     let phys = crate::case::physics_on(&case, &phys, mesh, geo)?;
     let analytic0 = case.analytic_at(time0.start_time);
     let tv = TimeValues::new(&case)?;
-    let arrays = bc::arrays(
+    let mut arrays = bc::arrays(
         mesh,
         geo,
         &case.boundary,
@@ -1700,6 +1722,8 @@ fn run_one<F: FnMut(&str)>(
             hydrostatic: crate::buoyancy::hydrostatic(&case),
         },
     )?;
+    // (the regions of closed valves, engine stage EN2)
+    arrays.closed_parts |= crate::seals::bundle(&case)?.is_some();
     // a run on ranks (MPI step W7): this rank's part, its own arrays and
     // physics; the global ones stay for the output
     let mut on = match steer.ranks.clone() {
@@ -2382,6 +2406,10 @@ fn run_one<F: FnMut(&str)>(
     let vd_csv = crate::density::wanted(&case);
     if vd_csv {
         hhead.push_str(",p0,mass,rho_min,rho_max");
+        // the regions of a bundle whose valves close (engine stage EN2)
+        for n in (fl.density.as_deref().into_iter()).flat_map(|d| d.region_names()) {
+            let _ = write!(hhead, ",p0_{n}");
+        }
     }
     if deform.is_some() {
         hhead.push_str(",volume");
@@ -2579,9 +2607,13 @@ fn run_one<F: FnMut(&str)>(
     } else {
         None
     };
+    // (the sides of a closed seal are walls of some epochs only: the columns
+    // stay the same over the events, engine stage EN2)
+    let sometimes = crate::seals::patches(&case);
     let walls: Vec<String> = mesh
         .boundaries
         .iter()
+        .filter(|p| !sometimes.contains(&p.name))
         .filter(|p| {
             matches!(
                 case.boundary.get(&p.name),
@@ -3975,6 +4007,9 @@ fn run_one<F: FnMut(&str)>(
             if let (true, Some(d)) = (vd_csv, fl.density.as_deref()) {
                 let [p0, mass, lo, hi] = d.history_values(on.as_ref());
                 let _ = write!(sc, ",{p0:e},{mass:e},{lo:e},{hi:e}");
+                for p in d.region_values() {
+                    let _ = write!(sc, ",{p:e}");
+                }
             }
             if let Some(d) = &deform {
                 let _ = write!(sc, ",{:e}", d.volume());
@@ -4274,10 +4309,14 @@ fn run_one<F: FnMut(&str)>(
                     crate::fog::hands_over(&case),
                 );
             }
-            // the walls of a structure change the volume, and with the
+            // the walls of a deforming mesh change the volume, and with a
             // constant density the mass in it: ρ dV/dt with the volumes the
             // boundary faces sweep, as the continuity equation takes it
-            if deform.as_ref().is_some_and(|d| d.structure().is_some())
+            if deform.is_some()
+                && fl.density.is_none()
+                && fl.vof.is_none()
+                && case.two_fluid.is_empty()
+                && on.is_none()
                 && let Some(g) = fl.grid.as_deref()
             {
                 let swept = g.rate.iter().skip(mesh.n_interior_faces());
@@ -5409,9 +5448,9 @@ fn run_one<F: FnMut(&str)>(
     // takes room from the gas: the mass account of the ledger
     let mass_imbalance = match (
         &last_balance,
-        // a structure moves walls and the mass in the domain with them
-        // (stage MS6): the outflow alone does not vanish
-        deform.as_ref().is_some_and(|d| d.structure().is_some())
+        // a deforming mesh moves walls and the mass in the domain with
+        // them: the outflow alone does not vanish
+        deform.is_some()
             || case.chemistry.is_some()
             || case.fog.is_some()
             || (density.is_some() && (case.species.is_some() || case.spray.displaces_gas())),

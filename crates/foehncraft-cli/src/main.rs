@@ -628,6 +628,11 @@ struct MotionExampleArgs {
     /// instead of on a crank (the plug-flow check of the hand-over).
     #[arg(long)]
     ramp: bool,
+    /// A flat chamber with one plate valve that closes and opens (engine
+    /// stage EN2), with the keys of `chamber.valve` as a JSON object where
+    /// they differ from the defaults, as `{"cell": 0.001, "gap_cells": 4}`.
+    #[arg(long, value_name = "JSON", num_args = 0..=1, default_missing_value = "{}")]
+    valve: Option<String>,
 }
 
 #[derive(clap::Args)]
@@ -1441,6 +1446,10 @@ fn motion_example(a: MotionExampleArgs, out: Out) -> Result<Done> {
     }
     if a.ramp {
         chamber["ramp"] = serde_json::json!(true);
+    }
+    if let Some(v) = &a.valve {
+        chamber["valve"] =
+            serde_json::from_str(v).context("foehn motion example --valve takes a JSON object")?;
     }
     let input: tools::motion::ExampleInput =
         serde_json::from_value(serde_json::json!({"out": a.out, "chamber": chamber})).context(

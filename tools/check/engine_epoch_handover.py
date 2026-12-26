@@ -212,7 +212,7 @@ def replayed(status, out, err):
     checks = report["checks"]
     failed = [c["name"] for c in checks if not c["passed"]]
     closure = next(c for c in checks if c["name"] == "transfer_closure")
-    ok = status == 0 and answer["passed"] and not failed and len(checks) == 13
+    ok = status == 0 and answer["passed"] and not failed and len(checks) == 14
     note = f"{len(checks) - len(failed)} of {len(checks)} checks passed, transfers close to {closure['worst']:.0e}"
     return ok, note + ("" if not failed else "; FAILED: " + ", ".join(failed))
 

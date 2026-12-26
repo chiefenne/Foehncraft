@@ -8,6 +8,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 307 | [A breathing channel on three ranks, continued from a restart file](#deforming-mesh-ranks) | MS0 part 2 (D91, D93) | `[run] rank_count`, restart files of a moving mesh, GPU check |
 | engine-motion-bundle | [A motion bundle moves the mesh: a piston on a crank, and the mesher's valve replayed](#engine-motion-bundle) | EN0 (L55, D404, D405) | `[mesh_motion] bundle`, `[engine]`, `foehn motion replay`, `foehn motion example` |
 | engine-epoch-handover | [A run changes its mesh five times: the hand-over at the events of a motion bundle](#engine-epoch-handover) | EN1 (L55, D404) | transfer files of a bundle, `events.csv`, `foehn motion example --layers`, restart and ranks across events |
+| NNN | [A valve closes, the cylinder is compressed on its own, the valve opens again](#engine-valve-closure) | EN2 (L55, D404) | seals and regions of a motion bundle (format 0.4), `p0_<region>`, `[engine] max_pressure_jump`, `foehn motion example --valve`, MOV015, MOV016 |
 | 417 | [A relief plate on a spring law pops off at its preload, strikes the stop and reseats](#relief-valve-body) | RV1 (L52, MS2 core, D288) | `[[bodies]]`, `[[bodies.springs]]` (linear, progressive, conical, table, expression, damper, friction), `[bodies.spring_law]` series/parallel, `foehn body run`, `foehn body spring-curve`, tools `body.run`, `body.springcurve`, `tools/check/relief_valve_body.py` |
 | 419 | [The gas of a box lifts a relief plate off its seat, the mesh follows, the seal closes again](#relief-valve-flow) | RV2 (L52, MS1 and MS3 in part, D286 to D288) | `[[bodies]] boundary` in a flow case, `[mesh_motion] body`, `morphing`, `rigid`, `[[mesh_motion.seal]]`, `body_<name>.csv`, MOV010, MOV011, `tools/check/relief_valve_flow.py` |
 | 421 | [Lean hydrogen burns in a container and blows a spring plate off its roof vent](#relief-valve-deflagration) | RV4, RV5 (L52, D288) | `[chemistry] interaction = "flame-speed"`, `[chemistry.deflagration]`, mechanism `hydrogen-global-1`, `[[bodies.springs]] mass`, `mass_share`, `tools/check/relief_valve_deflagration.py` |
@@ -270,10 +271,9 @@ table. The replay writes `replay.json`, `replay.csv` (one row per epoch and
 angle, with a digest of everything the device computed) and VTKHDF frames
 of the moved mesh.
 
-**Limits of stage EN0.** A run uses one epoch: a bundle with several
-epochs is read and replayed, but a run stops at the end of its epoch
-(MOV007) until the hand-over of stage EN1 exists. Seals and closed valves
-are refused (EN2). The solver's operators are still built again in every
+**Limits of stage EN0.** The events between epochs came with stage EN1
+([engine-epoch-handover](#engine-epoch-handover)), closing valves with stage
+EN2 ([NNN](#engine-valve-closure)). The solver's operators are still built again in every
 step, as in stage MS0. The motion kernels are single-source (D31) and the
 CUDA and HIP launchers are written, but the motion device has not run on a
 GPU yet: `foehn motion replay DIR --backend cuda --check-host` is the check
@@ -403,13 +403,10 @@ defect from 10⁻⁵ to below 10⁻¹⁵ kg/s by the repair, kinetic energy
 between +0.5 % and −1.0 %.
 
 **Limits of stage EN1.** Events that change cell layers; closing valves
-(regions that split and join) are stage EN2. Not handed over and refused
+(regions that split and join) came with stage EN2 ([NNN](#engine-valve-closure)). Not handed over and refused
 before the run (MOV007): field statistics, volume of fluid, two-fluid,
 chemistry in the cells, fog. Wall quantities per face (wall films) have a
-reserved place in the transfer file and are not read. The mass ledger of a
-constant density does not book the change of the domain volume (older than
-this stage): the valve run ends with BAL001 although every event conserves
-the mass. The case file ends with the warning BAL003: the kinetic energy
+reserved place in the transfer file and are not read. The case file ends with the warning BAL003: the kinetic energy
 book of a closed revolution is off by 9 % of its largest term, which is
 small because the net work on the gas is almost zero (3 % on one mesh;
 both fall with the time step). The list is in
@@ -432,6 +429,85 @@ python3 -m tools.plot.engine_epoch_handover docs/figures/gallery output/handover
 ```
 
 Recipe: [engine-epoch-handover](../recipes/moving-solids.md#engine-epoch-handover). Case file: `examples/cases/flow/engine_piston_layer_events.toml`; bundle `examples/bundles/piston_box_layers`.
+
+---
+
+<a id="engine-valve-closure"></a>
+## NNN. A valve closes, the cylinder is compressed on its own, the valve opens again
+
+<img src="../figures/gallery/engine_valve_cycle.png" alt="Left: four views of a flat engine chamber 86 mm wide with a port 30 mm wide left of the middle of the head, a grey plate valve below the port and a grey piston. At 300 degrees the valve is closed; the gas in the cylinder is green at 428 K and the gas in the port blue at 300 K. At 360 degrees, the top dead centre, the cylinder is a slab 16 mm high, red at 653 K, and the port is still blue. At 630 degrees, in the exhaust stroke, the valve is open and two jets of up to 107 m/s leave through its gaps and join to a curved jet in the port. At 810 degrees, in the intake stroke, two jets of up to 88 m/s enter past the valve and roll up into two large vortices of unequal shape in the cylinder. Right, top: the pressure over the crank angle from 180 to 900 degrees; between 200 and 540 degrees, shaded grey, the cylinder rises to 15.4 bar at 360 degrees and falls back, on top of the wide line of the isentrope, while the port stays at 1 bar. Right, bottom: the mass of the gas over the crank angle; with the closing valve it is a flat line at 114 mg in the grey range, with a gap that stays open it falls to 29 mg at 360 degrees and rises again; after 540 degrees the two curves lie on each other." width="800" height="529">
+
+A valve that closes takes a region out of the flow. From that moment the
+cylinder has a mass of its own and a pressure of its own, and nothing may
+leak. Stage EN2 does this with the events of the motion bundle
+(L55, D404).
+
+**How a valve closes here.** The valve rests at the smallest lift of its
+law, 0.5 mm in this example. The mesh of the epoch in which it is closed is
+cut along the seat line: the faces between the cells of the gap there
+become two walls, the two sides of a **seal**. A face that is not there
+lets nothing through, so the leak is zero by construction. The cells are
+the same before and after, and the event changes neither the mass nor the
+momentum nor the kinetic energy of the gas. The closed gap keeps its small
+volume.
+
+**One pressure per region.** With the low-Mach form (`density =
+"variable"`) a region that has an inlet or an outlet stands at the
+operating pressure. A region without one is closed: its mass is fixed, and
+its thermodynamic pressure p₀ follows from this mass and its volume. While
+the valve is closed the port stays at 1 bar and the cylinder follows the
+isentrope of its volume to 15.42 bar, never more than 0.028 % off it
+(1° of crank angle per step). Its mass is constant to 2·10⁻¹⁶.
+
+**The opening.** At 540° the cylinder is 2.7 % below the ambient, because
+it was closed 20° after the bottom dead centre and opens at it. The
+low-Mach form equalises such a difference within the event: the density of
+every cell stays, the temperature follows the pressure. That is a good
+approximation for a small difference and a bad one for an exhaust valve
+that opens at several bar, which is a choked, compressible flow. Above
+`[engine] max_pressure_jump` (10 %) the run therefore stops with MOV016.
+
+**Without the closing** (the same valve, the gap left open at 0.5 mm) there
+is no compression at all: in the low-Mach form the open cylinder stays at
+the ambient pressure, and three quarters of the gas leave through the gap.
+
+<img src="../figures/gallery/engine_valve_channel.png" alt="Top: four views of the same port and valve above a channel 86 mm wide, coloured by the speed of the fluid. At 120 degrees the valve is closing; two thin jets of up to 0.57 m/s leave the gaps sideways and curl down along the walls, the right one longer than the left. At 210 degrees, 10 degrees after the closing, the port is at rest and one large and one small vortex still turn below the valve at up to 0.17 m/s. At 600 degrees the valve is opening again; short jets of 0.24 m/s start at the gaps and the old vortex has almost stopped. At 720 degrees the valve is fully open with jets of up to 0.65 m/s down both walls. Bottom left: the mass flow over the crank angle; it rises to 59 mg/s at 55 degrees, falls to a little below zero before the closing at 200 degrees, is zero in the grey range up to 540 degrees and rises to 73 mg/s at 720 degrees; the inflow and the outflow lie on each other. Bottom right: the size of the flow on a logarithmic axis; with the closing valve it falls from 10 to the minus 7 to below 10 to the minus 20 kg/s in the grey range, with the gap that stays open it is constant at 1.5 times 10 to the minus 7." width="800" height="506">
+
+**The same valve in a channel.** Here there is no piston; a pressure of
+0.3 Pa drives a fluid of constant density through the port and past the
+valve. The valve closes at 200° and opens at 540°. While it is closed at
+most 5·10⁻¹⁹ kg/s pass, against 7.3·10⁻⁵ kg/s with the valve open; the
+vortices in the channel go on turning and die away. With the gap left open
+at 0.5 mm, 1.48·10⁻⁷ kg/s pass, 0.95 of the film flow of lubrication
+theory, 2 h³ Δp b/(12 μ L). The flow turns slightly negative before the
+closing: the rising valve pushes fluid back into the port faster than the
+pressure drives it through the narrow gap.
+
+| | Valve closes | Gap stays open |
+|---|---|---|
+| Flow through the channel at rest at 370° (kg/s) | 0 to 5·10⁻¹⁹ | 1.48·10⁻⁷ |
+| Gas in port and cylinder at the top dead centre (mg) | 114 | 29 |
+| Pressure of the cylinder at the top dead centre (bar) | 15.42 | 1.01 |
+
+The views come from meshes of 2736 cells, the numbers and the curves
+from the case files with 774 cells. Both flows are laminar and plane: they show the
+method, not the gas exchange of an engine.
+
+**Limits of stage EN2.** Prescribed valves on one rank (MOV015). The
+all-speed form does not pass events yet, so a blow-down cannot be computed.
+The step after an event with a seal is of first order in time. The bundles
+here are written by `foehn motion example`; the mesher's own closing valve
+is a stage of KoflCraft. No GPU run. The list is in
+[step 32](../requirements/step32-engine-in-cylinder.md), sections 4c and 6.
+
+```sh
+python3 tools/check/engine_valve_closure.py     # builds, tests, runs and draws all of this; one PASS or FAIL line per step
+# the two case files by hand:
+target/release/foehn flow examples/cases/flow/engine_valve_cycle.toml
+target/release/foehn flow examples/cases/flow/engine_valve_channel.toml
+```
+
+Recipe: [NNN](../recipes/moving-solids.md#engine-valve-closure). Case files: `examples/cases/flow/engine_valve_cycle.toml`, `examples/cases/flow/engine_valve_channel.toml`; bundles `examples/bundles/piston_valve`, `examples/bundles/channel_valve`.
 
 ---
 

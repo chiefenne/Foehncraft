@@ -27,7 +27,8 @@ before the run.
 ## 2. Mesher and solver meet in files (D405)
 
 KoflCraft writes a **motion bundle** (format `koflcraft.motion-bundle`,
-owned by KoflCraft; this solver reads version 0.2 and refuses others):
+owned by KoflCraft; this solver reads versions 0.2 to 0.4 and refuses
+others; the seals and regions of closing valves belong to 0.4, section 4c):
 
 | File | Content |
 |---|---|
@@ -47,7 +48,7 @@ Solver (this repository):
 |---|---|---|
 | EN0 | Bundle reader; node motion by weights; geometry on the device; `motion.replay`; refresh of the solver's operators in place, measured against the rebuild | reader, motion, replay and example built (section 4); the refresh in place is open |
 | EN1 | Event: transfer of all fields and old time levels, limiter, flux repair, ledger rows of the event, restart across events, ranks | built for layer events of one fluid (section 4b); open points in section 6 |
-| EN2 | Closure and opening as epochs: regions split and joined, p₀ per closed region | not started |
+| EN2 | Closure and opening as epochs: regions split and joined, p₀ per closed region | built for prescribed valves on one rank (section 4c); open points in section 6 |
 | EN3 | Engine frame: crank angle as time axis in outputs, `engine.estimate`, `engine.report`, cycle statistics | not started |
 | EN4 | Validation on low-speed cases with exact results and published measurements | not started |
 | EN5 | GPU parity (bitwise against the CPU) and timing per step and per event; ranks | not started |
@@ -217,6 +218,82 @@ Evidence and gaps: `engine.epoch-handover` in
 [features.toml](../verification/features.toml); gallery and recipe
 `engine-epoch-handover`.
 
+## 4c. What stage EN2 built: valves that close
+
+A valve rests at the smallest lift of its law, and the mesh of the epoch in
+which it is closed is **cut along the seat line**: the faces between the
+cells of the last gap on that line become the two wall patches of a
+**seal**, with nodes of their own on each side. Nothing can flow through a
+face that is not there, so a closed valve does not leak, by construction
+and not by a small number.
+
+**Detail against D404.** D404 and the assessment say "a closed valve is an
+epoch without gap cells". Here the cells of the last gap stay in the mesh,
+each with the side of the seal it is on. The event then moves no gas: every
+cell is the same cell before and after, and mass, momentum and kinetic
+energy are unchanged to the last digits. The price is the volume of the gap
+at the smallest lift, which stays in the domain. A mesher that prefers to
+take the gap cells out can still do so: the transfer file of the event then
+has the overlaps of the cells that take over their volume, as at a layer
+event.
+
+- **Format 0.4** of the bundle: `seals` (name, body, patches), `regions`
+  (name, one patch that lies in it alone), `closed_seals` of an epoch, and
+  at an event `seals_closed`, `seals_opened`, `regions_split`,
+  `regions_joined`. The patches of a seal are on the meshes of the epochs
+  that name it closed and on no other. What an event says is held against
+  its two epochs (MOV005) and against the connectivity of their meshes
+  (MOV015); format 0.3, the transfer of polyhedral meshes with negative
+  sub-volumes, is read too.
+- **Regions** (`foehncraft_flow::seals`): the connected parts of the mesh of
+  an epoch. A region with an inlet or an outlet is open and stands at the
+  operating pressure. A region without one is closed: it has a mass of its
+  own and the thermodynamic pressure p₀ that this mass has in its volume
+  (`p0_<region>` in `history.csv`). The pressure equation of a closed region
+  has its own reference level.
+- **Closing.** The regions start with the p₀ of the region they were.
+- **Opening.** The low-Mach form has one p₀ per region, so regions of
+  different p₀ equalise within the event: every cell keeps its mass and its
+  density and takes the temperature T·p₀ⁿᵉʷ/p₀. Two closed regions keep
+  their internal energy, p₀ⁿᵉʷ = Σ p₀V / ΣV; a region that opens to an
+  ambient takes the operating pressure. A blow-down is a compressible flow:
+  a difference above `[engine] max_pressure_jump` (0.1) stops the run with
+  **MOV016**. The all-speed form (EN6) has no such event.
+- **Time.** At an event with a seal the walls are not those of the level
+  before; one time level goes over and the next step is of first order.
+- **Constant density.** A closed region cannot change its volume (MOV004,
+  asked per region); a valve in a channel or a port can close.
+- **Books.** The mass ledger of a constant density has its storage row
+  ρ dV/dt on a deforming mesh (open since stage EN1), and the storage of a
+  variable density on a deforming mesh takes the weights of the time
+  scheme.
+- **Fixtures** (`motion.example`, `--valve`): a flat chamber with a port, a
+  plate valve and a piston, or the same valve in a channel; committed as
+  `examples/bundles/piston_valve` and `examples/bundles/channel_valve`.
+  `"seals": false` leaves the gap open, for the comparison.
+- **Replay**: check 14, `seal_regions`.
+- **Refused** (MOV015): a side of a seal without a wall condition, a region
+  that has an inlet and no pressure boundary while the valve is closed, and
+  more than one rank.
+
+Checks (tests `engine_bundle::`, `seals::`; cases `engine_valve_cycle`,
+`engine_valve_channel`; check command
+`python3 tools/check/engine_valve_closure.py`):
+
+| Check | Result |
+|---|---|
+| V5b a valve closes in a channel with a pressure difference from end to end and opens again (constant density) | while it is closed at most 5·10⁻¹⁹ kg/s pass, against 7.3·10⁻⁵ kg/s with the valve open; what enters leaves to 2·10⁻¹⁸ kg/s; mass, volume and kinetic energy unchanged at both events; the flow comes back |
+| The same with the gap left open at 0.5 mm | 1.48·10⁻⁷ kg/s pass, 0.95 of the film flow 2 h³ Δp b/(12 μ L) of lubrication theory |
+| A cylinder with one valve over a cycle (1200 rev/min, 1° per step), closed from 200° to 540° | the mass of the cylinder is constant to 2·10⁻¹⁶ while the valve is closed; p₀ at most 0.028 % off the isentrope of its volume, 15.42 bar at the top dead centre; the port stays at the ambient |
+| The opening at 540° | the cylinder is 2.7 % below the ambient; equalised in the event, mass unchanged |
+| The same with the gap left open | no compression in the low-Mach form: a quarter of the gas is left at the top dead centre |
+| Restart from a file written while the valve is closed | the same p₀ at the opening to 10⁻¹¹ and the same mass at the end |
+| Two closed regions that join (unit test) | Σ p₀V and the mass kept |
+
+Evidence and gaps: `engine.valve-closure` in
+[features.toml](../verification/features.toml); gallery and recipe
+`engine-valve-closure`.
+
 ## 5. Walls and what lives on them
 
 Maintainer requirement 2026-12-04: a wall and its mesh are two things.
@@ -266,7 +343,7 @@ deposits (stage EN8; nothing of it is built).
    `/faces` of the transfer file for it (a later format version). Stage
    EN1 hands over cell quantities only and reads no `/faces`.
 
-## 6. Open after EN0 and EN1
+## 6. Open after EN0, EN1 and EN2
 
 - **Pressure at an accelerating wall (defect of stage MS0): fixed
   2026-12-04** on the maintainer's go. The least-squares pressure gradient
@@ -290,12 +367,16 @@ deposits (stage EN8; nothing of it is built).
 - **GPU run** of the motion device (`foehn motion replay DIR --backend
   cuda --check-host`), on the maintainer's GPU.
 - **Mass ledger of a constant density on a domain that changes its
-  volume** (found in stage EN1, older than it): the ledger books no
-  storage ρ dV/dt for a constant density, so a plug flow in front of a
-  piston ends with BAL001 and BAL002 although the fields are exact to
-  round-off. The variable density has its storage row. The fix belongs to
-  the ledger (the all-speed plan has a mass ledger of second order in its
-  stage AS4).
+  volume**: fixed with stage EN2 (section 4c).
+- **Valves on several ranks**: the pressure of each closed region is not
+  solved across ranks; refused (MOV015).
+- **Blow-down**: the pressure difference at an opening valve is equalised
+  within the event (section 4c); the flow itself needs the all-speed form
+  across events, which `density = "compressible"` does not have yet (it
+  runs on bundles of one epoch).
+- **Closing valve in the mesher**: KoflCraft writes the format from its
+  side (its stage KE3); until then the bundles are the fixtures of
+  `motion.example`.
 - **Kinetic energy at an event** is not conserved by a transfer of the
   momentum: it falls where the mesh gets coarser and the resolved part
   rises where it gets finer (numbers in section 4b). It is booked, not
@@ -314,5 +395,4 @@ deposits (stage EN8; nothing of it is built).
   per part (with EN5).
 - **Not handed over**: field statistics, volume of fluid, two-fluid,
   chemistry in the cells, fog, sprays, solid regions (refused, section
-  4b); wall quantities per face (`/faces`, section 5); regions that split
-  and join at a closing valve (EN2).
+  4b); wall quantities per face (`/faces`, section 5).

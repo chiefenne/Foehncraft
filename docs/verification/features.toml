@@ -4699,7 +4699,7 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/src/bundle.rs::the_rate_of_every_law_is_its_derivative", what = "ds/dθ of the four law kinds against a central difference" },
   { kind = "exact", test = "crates/foehncraft-kernels/src/motion.rs::a_cube_moved_by_a_weighted_lid_keeps_the_space_conservation_law", what = "the kernels x = x₀ + Σ w d, geometry and swept volumes: the swept volumes of the faces of every cell sum to the change of its volume to round-off" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/src/motion_device.rs::the_cpu_device_gives_the_bits_of_the_host_geometry", what = "the motion device (nodes, face areas and centres, cell volumes and centres, swept volumes) gives the bits of the host's geometry and swept-volume routines" },
-  { kind = "exact", test = "crates/foehncraft-flow/tests/engine_bundle.rs::replay_passes_for_every_cell_type", what = "example bundles of hex, tet, poly and mixed cells with nodes perturbed by 15 %: the checks of the replay pass (twelve of stage EN0, the thirteenth of stage EN1 holds the transfer files of the events), the space conservation law holds below 1e-12 at every angle, the certificate and the expected volumes of the bundle are met again, and every value of the device equals the host's bit for bit (device_against_host = 0)", doc = "docs/gallery/moving-solids.md#engine-motion-bundle" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/engine_bundle.rs::replay_passes_for_every_cell_type", what = "example bundles of hex, tet, poly and mixed cells with nodes perturbed by 15 %: the checks of the replay pass (twelve of stage EN0; the thirteenth of stage EN1 holds the transfer files of the events, the fourteenth of stage EN2 the regions of closed valves), the space conservation law holds below 1e-12 at every angle, the certificate and the expected volumes of the bundle are met again, and every value of the device equals the host's bit for bit (device_against_host = 0)", doc = "docs/gallery/moving-solids.md#engine-motion-bundle" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/engine_bundle.rs::committed_example_bundle_replays", what = "the committed bundle examples/bundles/piston_box has the digests of its index and replays; the chamber goes from its largest volume to a tenth of it to 1e-12" },
   { kind = "exact", case = "engine_piston_bundle", test = "crates/foehncraft-flow/tests/engine_bundle.rs::bundle_run_is_the_expression_run", what = "a closed gas volume compressed by a piston on a crank at 1200 rev/min: the run moved by the bundle agrees with the run moved by the same motion as an expression (p₀ to 1e-10, volume and mass to 1e-12; measured over the whole revolution 7e-15 in every step but the last and 4e-11 in the last, where the gas is at rest and round-off decides the number of outer iterations) and is on the isentrope p₀V^γ within 1e-3 after a quarter revolution; over the revolution p₀ at the top dead centre is 1.05e-3 below the isentrope with 200 steps, 2.6e-4 with 400 and 6.6e-5 with 800 (second order), back at the start pressure within 3.2e-5", doc = "docs/gallery/moving-solids.md#engine-motion-bundle" },
   { kind = "consistency", case = "engine_piston_expression", what = "the twin of engine_piston_bundle with the crank law written as [mesh_motion] displacement: the same ledger lines and the same p₀, volume and mass to round-off", doc = "docs/gallery/moving-solids.md#engine-motion-bundle" },
@@ -4716,7 +4716,7 @@ gaps = [
   "min_clearance and max_boundary_deviation of the certificate are the mesher's numbers: the replay does not compute them again",
   "the mesher's own bundles are not in this repository: the agreement with them is a recorded run, the tests use the fixtures of foehn motion example",
   "refused with MOV001 as for every deforming mesh: turning zones, regions, sprays, immersed bodies, periodic boundaries, level sweeps",
-  "valves that close (an epoch without gap cells), ports with inflow and the all-speed solver are later stages (EN2 to EN9)",
+  "the all-speed solver and measured engines are later stages (EN3 to EN9); valves that close are the row engine.valve-closure",
 ]
 
 [[feature]]
@@ -4741,14 +4741,39 @@ evidence = [
   { kind = "consistency", run = "the mesher's bundles cylinder-layers (ten events) and valve-layers (seven epochs) of KoflCraft's stage KE0 with a closed gas volume and with a through-flow (2026-12-04, CPU)", doc = "docs/gallery/moving-solids.md#engine-epoch-handover", what = "cylinder-layers, a closed cylinder compressed and expanded through ten layer events (2808 down to 312 cells and back): mass and p₀ unchanged to 7e-16 at every event, both time levels handed over, p₀ at the top dead centre 0.101 % below the isentrope; valve-layers, air at 2 m/s through a valve that lifts from 1 to 8 mm, six events with 3136 identity cells: mass and momentum unchanged at every event, the continuity defect from 1e-5 to below 1e-15 kg/s by the repair, kinetic energy +0.5 % to −1.0 %" },
 ]
 gaps = [
-  "the mass ledger of a constant density books no storage on a domain that changes its volume (older than this stage): a plug flow in front of a piston ends with BAL001 and BAL002 although its fields are exact to round-off",
   "the kinetic energy is not conserved at an event (the momentum is): it falls where the mesh gets coarser and its resolved part rises where it gets finer; booked as numerical dissipation, not repaired",
   "the level before on the new mesh uses overlaps fitted to the volumes of that level: exact where the cells of a column stretch evenly (layer events), not yet measured on polyhedral transfers of the mesher (its stage KE1)",
   "every rank carries out the transfer on the whole mesh: the memory of an event is that of the whole case on every rank",
   "not handed over, refused before the run (MOV007): field statistics, volume of fluid, two-fluid, chemistry in the cells, fog, the time-saving loops of the energy equation; sprays, solid regions and periodic boundaries are refused on every deforming mesh",
   "wall quantities per face (the /faces group of the transfer file, for wall films) are reserved by the format and not read",
-  "events of other kinds than cell layers (valves that open and close, regions that split and join) are stage EN2; no GPU run of an event yet",
+  "no GPU run of an event yet",
   "a steady restart with a variable density stays refused (ENE006); the first step after a restart on a deforming mesh starts its books from walls that are tight, so a wall with a mass flux of its own is booked without it in that step",
+]
+
+[[feature]]
+id = "engine.valve-closure"
+area = "Moving meshes and solids"
+title = "Valves that close and open at the events of a motion bundle: seals, regions and p₀ per closed region (engine stage EN2)"
+switch = "[mesh_motion] bundle of format 0.4 with seals; [engine] max_pressure_jump; history.csv p0_<region>"
+decisions = ["D404", "D405"]
+evidence = [
+  { kind = "exact", case = "engine_valve_channel", test = "crates/foehncraft-flow/tests/engine_bundle.rs::a_valve_stops_and_restarts_a_flow", what = "check V5b: a valve closes in a channel with a total pressure of 0.3 Pa across it (constant density) and opens again: while it is closed less than 1e-13 of the largest flow passes (measured 5.4e-19 of 7.3e-5 kg/s), what enters leaves to 1e-12 of it, both events keep mass, volume and kinetic energy to round-off, and the flow comes back", doc = "docs/gallery/moving-solids.md#engine-valve-closure" },
+  { kind = "exact", case = "engine_valve_cycle", test = "crates/foehncraft-flow/tests/engine_bundle.rs::a_closed_cylinder_is_compressed_on_the_isentrope", what = "a cylinder whose valve is closed from 200 to 540 degrees: its mass is constant to 1e-13 (measured 2e-16), its p₀ follows the isentrope of its own volume within 1e-3 (measured 2.8e-4 with 1 degree per step, 6.5e-5 with half of it on a finer mesh) up to 15.4 bar, the port stays at the operating pressure; the opening equalises 2.7 % with the mass unchanged; a restart from a file written while the valve is closed gives the same p₀ at the opening to 1e-11", doc = "docs/gallery/moving-solids.md#engine-valve-closure" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/seals.rs::two_closed_regions_that_join_keep_their_energy", what = "two closed regions of different p₀ become one: Σ p₀ V is kept and every cell takes the temperature that belongs to its density at the new pressure" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/seals.rs::a_region_that_opens_takes_the_operating_pressure", what = "a closed region that opens to an ambient takes the operating pressure; the jump is measured against the smaller of the two pressures and refused above the limit (MOV016)" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/seals.rs::a_closing_valve_leaves_the_pressure_as_it_was", what = "a region that splits leaves p₀ and the temperatures bit for bit as they were" },
+  { kind = "consistency", run = "the channel with the gap left open at its smallest lift of 0.5 mm (python3 tools/check/engine_valve_closure.py, 2026-12-26, CPU)", doc = "docs/gallery/moving-solids.md#engine-valve-closure", what = "1.48e-7 kg/s pass the open gap, 0.95 of the film flow 2 h³ Δp b/(12 μ L) of lubrication theory: the number a closed valve without a seal would leak" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/engine_bundle.rs::bundles_with_a_valve_are_replayed", what = "the committed bundles with a valve pass the 14 checks of the replay on both epochs; the regions of every event are those of the meshes; a region named by a patch that touches both sides of a closed valve fails the check" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/engine_bundle.rs::valves_that_close_have_their_refusals", what = "MOV015 before the run for a side of a seal without a wall condition, for more than one rank and for a region with a set inflow and no way out while the valve is closed; MOV004 for a closed cylinder of constant density that changes its volume; MOV016 at an opening above [engine] max_pressure_jump" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/bundle.rs::a_seal_belongs_to_the_epochs_that_name_it", what = "MOV005 for seals and regions that do not fit the epochs and events of the index, or that stand under a format version before 0.4" },
+]
+gaps = [
+  "one rank only: the pressure of each closed region is not solved across ranks (MOV015)",
+  "low-Mach form only: an opening valve equalises the pressures within the event; the all-speed form runs on bundles of one epoch, so a blow-down through an opening valve cannot be computed",
+  "the gap at the smallest lift stays in the mesh and in the volume of the domain; a bundle that takes the gap cells out has not been run",
+  "the step after an event with a seal is of first order in time",
+  "the bundles are fixtures of foehn motion example (flat, hexahedra); the mesher's closing valve is a stage of its own (KE3); no measured valve or engine yet",
+  "forces.csv has no columns for the two sides of a seal; no GPU run",
 ]
 
 [[feature]]

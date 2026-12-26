@@ -19,6 +19,7 @@
 //! | `certificate_*` | at the angles of the certificate the solver finds the numbers the mesher wrote, within the tolerances of section 7 of the format: the domain volume to 1e-12 relative, the volume ratio to 1e-10, the aspect ratio to 1e-9 relative, the non-orthogonality to 1e-4 degrees plus 1e-6 relative |
 //! | `event_domain_volume` | at an event both epoch meshes fill the same volume (to 1e-10 for exact cell layers; reported for other kinds) |
 //! | `transfer_closure` | the transfer file of an event closes against its two epoch meshes at the angle of the event: the overlaps of a new cell add up to its volume, those of an old cell to its volume and to its centroid, an identity cell has the same volume in both (to `certificate.limits.closure`, 1e-10 without it; engine stage EN1, [`crate::handover`]); an event without its transfer file is a note |
+//! | `seal_regions` | in a bundle whose valves close (engine stage EN2): the two epoch meshes of every event part and join the regions that the event names, and its transfer file carries nothing across a closed seal ([`crate::seals`]) |
 //! | `device_against_host` | with `check_host`: at every angle the device's positions, face areas and centroids, cell volumes and centroids and swept volumes have the bits of the host's reference geometry ([`foehncraft_mesh::geometry`]); the number of values that differ must be 0 (D31) |
 //!
 //! The numbers are those of section 7 of the format: the volume ratio of a
@@ -871,6 +872,31 @@ pub fn run(o: &Options, line: &mut dyn FnMut(&str)) -> Result<Report> {
         }
     }
 
+    // the closed valves (engine stage EN2): the meshes part and join the
+    // regions that the events name, and no transfer crosses a closed seal
+    let mut seals = Tally::new(
+        "seal_regions",
+        Some(0.0),
+        true,
+        "events whose epoch meshes do not part or join the regions that the event names, or \
+         whose transfer carries gas across a closed seal (their number must be 0)",
+    );
+    if bundle.has_seals() {
+        for l in crate::seals::describe(&bundle) {
+            line(&format!("  {l}"));
+        }
+        for ev in &ix.events {
+            let bad = match crate::seals::replay_event(&bundle, ev.index) {
+                Ok(()) => 0.0,
+                Err(e) => {
+                    notes.push(format!("{e:#}"));
+                    1.0
+                }
+            };
+            seals.take(bad, bad == 0.0, ev.from, ev.theta);
+        }
+    }
+
     let checks: Vec<Check> = [
         positive,
         gcl,
@@ -884,6 +910,7 @@ pub fn run(o: &Options, line: &mut dyn FnMut(&str)) -> Result<Report> {
         c_aspect,
         event,
         transfer,
+        seals,
         host_check,
     ]
     .into_iter()

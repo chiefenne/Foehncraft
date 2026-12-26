@@ -1951,7 +1951,7 @@ pub(crate) struct BlockedDrive {
 
 /// The connected parts of the cells of `disc` (joined by interior and
 /// periodic faces): the part of every cell and the number of parts.
-fn cell_parts(disc: &Discretisation) -> (Vec<u32>, usize) {
+pub(crate) fn cell_parts(disc: &Discretisation) -> (Vec<u32>, usize) {
     let nc = disc.n_cells;
     let mut up: Vec<u32> = (0..nc as u32).collect();
     fn root(up: &mut [u32], mut c: u32) -> u32 {
@@ -4711,6 +4711,16 @@ impl Flow {
                 let m = g.mass_flux(&d.rho_face);
                 let net = crate::motion::Grid::cell_sum(&self.disc, &m);
                 src = Some(rate.iter().zip(&net).map(|(r, n)| r - n).collect());
+                // (the storage of mass of the step for the ledger, with the
+                // weights of the time scheme as on a fixed mesh)
+                let mut sum = foehncraft_core::exact::ExactSum::new();
+                for &x in &rate {
+                    sum.add(x);
+                }
+                self.phys.mass_rate = Some(match self.dev.comm() {
+                    Some(comm) => comm.sum_exact(&sum),
+                    None => sum.value(),
+                });
                 ledger_rate = Some(rate);
                 match (g.flux, g.rate_buf) {
                     // (one rank: Ḟ_f ρ_f on the device, the bits of `m`, with
