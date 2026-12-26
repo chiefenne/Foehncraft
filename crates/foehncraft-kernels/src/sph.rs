@@ -2363,12 +2363,12 @@ fn surface<R: PairReal, const ADAPT: bool>(
 /// particles ([`skin_force`]) it keeps the momentum to the last bit.
 ///
 /// Every fluid carries its share of the skin in its own particles
-/// ([`surface`]). The vector of a particle follows the places of the
+/// (`surface`). The vector of a particle follows the places of the
 /// particles of the own fluid alone, which lie in rows at a surface under
 /// tension; those of a gas beside a liquid move about.
 ///
 /// A particle carries its stress through the pairs with the neighbours of
-/// its own fluid, each with the weight w of [`pull_weight`]: the tension
+/// its own fluid, each with the weight w of `pull_weight`: the tension
 /// through a cut across a row of particles is the stress times Σ w (r·t)² V
 /// along the row. The stress is divided by that sum, taken across the
 /// normal of the skin, so that a skin carries γ whatever the neighbours of
@@ -2439,7 +2439,7 @@ pub fn skin<R: PairReal, const ADAPT: bool>(
 /// in `film` and `curve`), −(1/ρ_i) Σ_j w (Π_i + Π_j)·r_ij over the
 /// neighbours of its own fluid, the divergence of the stress in the form
 /// that makes the forces of a pair equal and opposite, with the damping of
-/// [`SKIN_DAMPING`], and that of the walls where a surface meets them.
+/// `SKIN_DAMPING`, and that of the walls where a surface meets them.
 ///
 /// A skin that ends on a wall is held by it along the normal of the wall
 /// only: the pair with a wall particle is that with the particle's own
@@ -2448,7 +2448,7 @@ pub fn skin<R: PairReal, const ADAPT: bool>(
 /// of Young's law, γ cos θ for each length of the edge, to the side of the
 /// other fluid: the density γ cos θ δ_w δ_e of the contact angle θ with the
 /// distributions δ_w = 2 |Σ ∇W V| over the wall particles, across the wall,
-/// and δ_e of the surface ([`surface`], its part along the wall), across the
+/// and δ_e of the surface (`surface`, its part along the wall), across the
 /// edge. The edge moves until the surface has the angle at which that force
 /// and the pull of the skin along the wall are in balance. The particles of
 /// the surface near a wall bear less of the film than those away from it, the
@@ -2460,6 +2460,7 @@ pub fn skin<R: PairReal, const ADAPT: bool>(
 /// every wall particle, as in [`momentum`]: it is the pull of the surface on
 /// its wall.
 #[inline(always)]
+#[allow(clippy::too_many_arguments)]
 pub fn skin_force<R: PairReal, const ADAPT: bool>(
     i: usize,
     p: &Params<R>,
@@ -2497,7 +2498,7 @@ pub fn skin_force<R: PairReal, const ADAPT: bool>(
         for m in 0..3 {
             a[m] -= v[m];
         }
-        // the damping of the skin (see [`SKIN_DAMPING`]): a viscosity
+        // the damping of the skin (see `SKIN_DAMPING`): a viscosity
         // µ = β √(γ ρ Δx) on the velocity of the pair along its line, in the
         // form of Monaghan & Gingold (1983, J. Comput. Phys. 52)
         if ti.iter().chain(tj.iter()).any(|v| *v != R::ZERO) {
@@ -2533,68 +2534,67 @@ pub fn skin_force<R: PairReal, const ADAPT: bool>(
             wall(j, share);
         });
     }
-    if row.all > row.liquid {
-        if let Some(e) = edge::<R, ADAPT>(i, p, s) {
-            // Young's force where the surface meets the wall
-            let (c, side) = surface::<R, ADAPT>(i, p, s, &tension);
-            let up = dot(c, e.up);
-            let dry: [R; 3] = core::array::from_fn(|m| c[m] - up * e.up[m]);
-            let d2 = dot(dry, dry);
-            let mut whole = R::ZERO;
-            let mut to = [R::ZERO; 3];
-            over_walls::<R, ADAPT>(i, p, s, |_, gw, d| {
-                whole += gw;
-                for m in 0..3 {
-                    to[m] -= gw * d[m];
-                }
-            });
-            if d2 > R::from_f64(1e-30) {
-                let two = R::from_f64(2.0);
-                let unit = d2.rsqrt();
-                // the speed of the particle along the wall to the dry side
-                let mut u = R::ZERO;
-                for m in 0..3 {
-                    u += (s.v[i][m] - e.velocity[m]) * dry[m] * unit;
-                }
-                let near = two * half_spacing::<R, ADAPT>(p, hi);
-                let gamma = root(d2) * half_spacing::<R, ADAPT>(p, hi);
-                let slow2 = R::from_f64(EDGE_SPEED * EDGE_SPEED) * tension(i).max_of(gamma)
-                    / (fluid[0] * near);
-                let cos = (e.cos
-                    - e.spread * u * (u * u + slow2).max_of(R::from_f64(1e-30)).rsqrt())
+    if row.all > row.liquid
+        && let Some(e) = edge::<R, ADAPT>(i, p, s)
+    {
+        // Young's force where the surface meets the wall
+        let (c, side) = surface::<R, ADAPT>(i, p, s, &tension);
+        let up = dot(c, e.up);
+        let dry: [R; 3] = core::array::from_fn(|m| c[m] - up * e.up[m]);
+        let d2 = dot(dry, dry);
+        let mut whole = R::ZERO;
+        let mut to = [R::ZERO; 3];
+        over_walls::<R, ADAPT>(i, p, s, |_, gw, d| {
+            whole += gw;
+            for m in 0..3 {
+                to[m] -= gw * d[m];
+            }
+        });
+        if d2 > R::from_f64(1e-30) {
+            let two = R::from_f64(2.0);
+            let unit = d2.rsqrt();
+            // the speed of the particle along the wall to the dry side
+            let mut u = R::ZERO;
+            for m in 0..3 {
+                u += (s.v[i][m] - e.velocity[m]) * dry[m] * unit;
+            }
+            let near = two * half_spacing::<R, ADAPT>(p, hi);
+            let gamma = root(d2) * half_spacing::<R, ADAPT>(p, hi);
+            let slow2 =
+                R::from_f64(EDGE_SPEED * EDGE_SPEED) * tension(i).max_of(gamma) / (fluid[0] * near);
+            let cos = (e.cos - e.spread * u * (u * u + slow2).max_of(R::from_f64(1e-30)).rsqrt())
                 .max_of(-R::ONE)
                 .min_of(R::ONE);
-                // near the wall the liquid bears ¾ (1 + cos θ/π) of the film of
-                // a whole surface (the kernel integrals of the wedge, as in
-                // [`film_force`]), so the pull of this sum is weaker on a wall
-                // that the liquid does not wet. Only the part that depends on the
-                // angle is taken out: with the ¾ taken out as well, a liquid
-                // that wets its wall spreads far too far (the pressure at the
-                // line pulls in the same direction)
-                let angle = R::ONE + cos * R::from_f64(core::f64::consts::FRAC_1_PI);
-                let young = side * cos / angle * two * root(dot(to, to)) * inv;
-                for m in 0..3 {
-                    a[m] += young * dry[m];
-                }
-                over_walls::<R, ADAPT>(i, p, s, |j, gw, _| {
-                    let part = young * gw / whole;
-                    wall(j, core::array::from_fn(|m| part * dry[m]));
-                });
+            // near the wall the liquid bears ¾ (1 + cos θ/π) of the film of
+            // a whole surface (the kernel integrals of the wedge, as in
+            // [`film_force`]), so the pull of this sum is weaker on a wall
+            // that the liquid does not wet. Only the part that depends on the
+            // angle is taken out: with the ¾ taken out as well, a liquid
+            // that wets its wall spreads far too far (the pressure at the
+            // line pulls in the same direction)
+            let angle = R::ONE + cos * R::from_f64(core::f64::consts::FRAC_1_PI);
+            let young = side * cos / angle * two * root(dot(to, to)) * inv;
+            for m in 0..3 {
+                a[m] += young * dry[m];
             }
-            // the part of the force into the wall fades as the particle comes
-            // down to the face of the wall (as in [`film_force`]): the wall
-            // takes it
-            let half = half_spacing::<R, ADAPT>(p, hi);
-            let touch = (R::ONE - e.height / half).max_of(R::ZERO);
-            let into = touch * dot(a, e.up).min_of(R::ZERO);
-            if into < R::ZERO {
-                over_walls::<R, ADAPT>(i, p, s, |j, gw, _| {
-                    let part = -into * gw / whole;
-                    wall(j, [part * e.up[0], part * e.up[1], part * e.up[2]]);
-                });
-                for m in 0..3 {
-                    a[m] -= into * e.up[m];
-                }
+            over_walls::<R, ADAPT>(i, p, s, |j, gw, _| {
+                let part = young * gw / whole;
+                wall(j, core::array::from_fn(|m| part * dry[m]));
+            });
+        }
+        // the part of the force into the wall fades as the particle comes
+        // down to the face of the wall (as in [`film_force`]): the wall
+        // takes it
+        let half = half_spacing::<R, ADAPT>(p, hi);
+        let touch = (R::ONE - e.height / half).max_of(R::ZERO);
+        let into = touch * dot(a, e.up).min_of(R::ZERO);
+        if into < R::ZERO {
+            over_walls::<R, ADAPT>(i, p, s, |j, gw, _| {
+                let part = -into * gw / whole;
+                wall(j, [part * e.up[0], part * e.up[1], part * e.up[2]]);
+            });
+            for m in 0..3 {
+                a[m] -= into * e.up[m];
             }
         }
     }

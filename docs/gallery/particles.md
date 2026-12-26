@@ -13,7 +13,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 571 | [Surface tension: a drop swings, and drops take the contact angle of a wall](#sph-surface-tension) | S9 | `fluid.surface_tension`, `wall.contact_angle`, `contact_hysteresis`, `fill.stretch` |
 | 576 | [The same numbers in less time: where the time of a particle run goes](#sph-speed) | S10 | `summary.passes`, `tools/check/sph_speed.py` |
 | 580 | [A wave under a heavy gas keeps its height: a reference density for full containers](#sph-reference-density) | S11 | `reference_density`, `start = "shaken"` |
-| PRNUM | [Surface tension against a gas: a drop in air, water on walls, water in a tube](#sph-gas-surface) | S12 | `surface_tension` with `[fluids]`, `contact_angle` |
+| 596 | [Surface tension against a gas: a drop in air, water on walls, water in a tube](#sph-gas-surface) | S12 | `surface_tension` with `[fluids]`, `contact_angle` |
 
 ---
 
@@ -641,7 +641,7 @@ and no GPU has run it yet
 [recipe 580](../recipes/particles.md#sph-reference-density)).
 
 <a id="sph-gas-surface"></a>
-## PRNUM. Surface tension against a gas: a drop in air, water on walls, water in a tube
+## 596. Surface tension against a gas: a drop in air, water on walls, water in a tube
 
 <img src="../figures/gallery/sph_surface_in_air.png" alt="Six pictures of water and air as particles, the air pale blue, the walls grey, the water coloured by its pressure over that of the air. Top row, three drops on a floor: asked for 60 degrees a flat cap, orange, about 40 Pa over the air, with a black circle through its surface that meets the floor at 66 degrees at 40 ms; asked for 90 degrees a half disc, darker, about 70 Pa, 91 degrees; asked for 120 degrees a drop that stands on less than its width, dark red, about 90 Pa, 111 degrees. Bottom row, the water in a narrow channel of 2 mm under air: asked for 60 degrees a hollow surface, the water light blue, some 30 Pa below the air, 62 degrees; asked for 90 degrees a flat surface, green, no difference, 88 degrees; asked for 120 degrees a domed surface, red, some 36 Pa over the air, 114 degrees. Particles at the edges of the surfaces have noisy pressures." width="800" height="660">
 
@@ -696,7 +696,7 @@ start pressure and `sph.max_speed` high enough that it hardly squeezes the
 air (here 100 Pa and 4 m/s). The pull at the contact line is corrected for
 the angle in a way that was chosen on these runs
 ([step 40](../requirements/step40-sph.md#findings-of-s12),
-[recipe PRNUM](../recipes/particles.md#sph-gas-surface)).
+[recipe 596](../recipes/particles.md#sph-gas-surface)).
 
 ```sh
 python3 tools/check/sph_gas_surface.py                  # the CPU threads, 20 minutes on 4 cores

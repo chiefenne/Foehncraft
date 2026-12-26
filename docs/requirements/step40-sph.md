@@ -1,4 +1,4 @@
-# Step 40: smoothed particle hydrodynamics (L56, D500 to D518, D580, DNUM)
+# Step 40: smoothed particle hydrodynamics (L56, D500 to D518, D580, D596)
 
 Status: maintainer go of 2026-12-22 ("add an SPH module with the current
 best models but extendable"; "a full SPH and one coupled to finite
@@ -270,7 +270,7 @@ acceleration and one for the density rate in each step.
   density alone it keeps 84.2 %, so the band is met with both and is not
   widened ([findings of S11](#findings-of-s11)).
 
-- **DNUM** Surface tension between a liquid and a gas as particles (stage
+- **D596** Surface tension between a liquid and a gas as particles (stage
   S12; maintainer's choice "cure them in a stage after S11" of 2026-12-26,
   with the checks: a drop in air, water on a wall, a meniscus in a tube).
   With `[fluids]`, `surface_tension` is no longer refused. The surface
@@ -314,7 +314,7 @@ acceleration and one for the density rate in each step.
 | S9 | surface tension and wetting at the free surface of a liquid | an oscillating drop, a contact angle | Fable |
 | S10 | the same results in less time: the search for the neighbour lists, the loads on the walls, the seconds of the passes (planned as a time step of its own for every size, D518) | the same bytes and less time on the gear with 1 mm at the teeth, before against after | Fable |
 | S11 | a reference density for the pressure in a full container, so that a heavy second fluid does not cost the waves their height, and a start without rows (D580) | water that sloshes under a gas a fifth as heavy keeps 85 % of its height over a period; fluids at rest over a reference density with the bands of S8; the checks of S8 as before | Fable |
-| S12 | surface tension between a liquid and a gas as particles, in a form that keeps the momentum (DNUM) | a drop in air, water on walls, a meniscus in a tube | Sonnet or Opus |
+| S12 | surface tension between a liquid and a gas as particles, in a form that keeps the momentum (D596) | a drop in air, water on walls, a meniscus in a tube | Sonnet or Opus |
 
 
 ## Findings of S1

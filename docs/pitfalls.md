@@ -1248,7 +1248,7 @@ Found with water that sloshes under a heavy gas
 ## A surface tension between particles of two fluids
 
 Found with a drop in air and water on walls, both fluids as particles
-([step 40](requirements/step40-sph.md#findings-of-s12), #PRNUM):
+([step 40](requirements/step40-sph.md#findings-of-s12), #596):
 
 - **A surface stress needs the other fluid around it, and a weight that
   pushes apart close up.** The stress pairs particles with the tension, and

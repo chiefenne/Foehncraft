@@ -13,7 +13,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 571 | [Give a liquid its surface tension and a wall its contact angle](#sph-surface-tension) |
 | 576 | [See where the time of a particle run goes, and keep its numbers when you make it faster](#sph-speed) |
 | 580 | [Keep the waves in a full tank of two fluids: a reference density and a shaken start](#sph-reference-density) |
-| PRNUM | [Give a liquid its surface tension against a gas](#sph-gas-surface) |
+| 596 | [Give a liquid its surface tension against a gas](#sph-gas-surface) |
 
 ---
 
@@ -639,7 +639,7 @@ has run it yet.
 ([gallery 580](../gallery/particles.md#sph-reference-density))
 
 <a id="sph-gas-surface"></a>
-## PRNUM. Give a liquid its surface tension against a gas
+## 596. Give a liquid its surface tension against a gas
 
 Water and air both as particles ([recipe 556](#sph-two-fluids)), with the
 surface tension between them and the contact angle of the walls: a drop in
@@ -694,4 +694,4 @@ wall wetted by 30 degrees let a film climb it. The swinging drop damps about fou
 viscosity of water alone. Not inside a finite-volume flow, and no GPU has
 run it yet.
 
-([gallery PRNUM](../gallery/particles.md#sph-gas-surface))
+([gallery 596](../gallery/particles.md#sph-gas-surface))

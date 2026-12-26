@@ -4420,7 +4420,7 @@ id = "sph.gas_surface"
 area = "Particles without a mesh"
 title = "Surface tension between a liquid and a gas as particles (L56, step 40 stage S12)"
 switch = "fluid.surface_tension with [fluids], wall.contact_angle, wall.contact_hysteresis"
-decisions = ["DNUM"]
+decisions = ["D596"]
 model = true
 evidence = [
   { kind = "exact", test = "crates/foehncraft-kernels/src/sph.rs::a_skin_keeps_the_momentum_and_a_wall_takes_its_share", what = "the forces of the surface between two fluids on a drop on a floor add up to what they put on the floor: nothing is made or lost" },
