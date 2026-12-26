@@ -75,9 +75,9 @@ that are interpolated to the faces gave orders of 1.2 and 1.7 in the same
 check. The stress has its transposed part, at outlets too.
 
 **What it does not do yet.** No free surface: mould filling is the next
-stage. No turbulence, no regions, one rank (`RHE002` says so). The law is
-evaluated on the host in every outer iteration, so it runs with a GPU
-backend but has not been run on a GPU. Elastic effects of a melt (die
+stage. No turbulence, no regions, one rank (`RHE002` says so). The law runs in
+device kernels, the same functions on the CPU and a GPU; it has not been
+run on a GPU yet. Elastic effects of a melt (die
 swell, the vortex in the corner before a contraction) are not in a
 viscosity law of this kind.
 
@@ -180,8 +180,8 @@ cold slit); the temperatures themselves are checked by their plausibility
 only: the cooled layer has the thickness √(a t) that conduction gives. No measured case yet: the published filling
 experiments found so far rest on material data of commercial libraries.
 The weld-line field, trapped air and short shots are in
-[547](#weld-lines-short-shots). Evaluated on the host, one rank, not run on
-a GPU yet.
+[547](#weld-lines-short-shots). The mobility of the melt runs in a
+device kernel, one rank, not run on a GPU yet.
 
 Cases: `mould_filling_slit.toml`, `mould_filling_cold_slit.toml`,
 `mould_filling_pin.toml`; one check command
@@ -301,7 +301,8 @@ middle of the slit still lies 0.4 bar of 5 below the gates); a melt with
 a `pvt` table settles at once ([555](#packing-holding)). The fields of the
 weld line come from the fill time alone: the temperature of the two
 fronts where they met, which decides the strength of a weld, is not
-stored yet. The vent terms are assembled on the host; not run on a GPU
+stored yet. The vent terms are assembled on the
+device, those of a vent that opens or closes on the host; not run on a GPU
 yet, one rank. No measured case, as in 544.
 
 Cases: `mould_filling_two_gates.toml`, `mould_filling_short_shot.toml`,
@@ -450,7 +451,8 @@ cells that passes the transition of the Tait law under pressure changes
 its volume at once; the weight curve shows it as dips of 0.03 %. The
 frozen layer does not carry stress and the mould does not give way: the
 part's stress and its shrinkage after ejection are stage R2. The new
-terms are assembled on the host; not run on a GPU yet, one rank. The Tait
+terms run in device kernels, the energy rows of the two fluids on the
+host; not run on a GPU yet, one rank. The Tait
 numbers are round ones, not a grade, and there is no measured cavity
 pressure curve to hold the cycle against yet.
 
@@ -535,7 +537,7 @@ crystallinity: its Tait law still switches at its own transition
 temperature. One crystal form, one Avrami exponent. The mould case uses
 round numbers, not a grade. The heat of a step enters the energy equation
 one outer iteration late (the cases use three). The crystallinity and its
-heat are evaluated on the host; not run on a GPU yet, one rank.
+heat run in a device kernel; not run on a GPU yet, one rank.
 
 **A no-flow temperature.** `no_flow_temperature` in a `rheology` table
 sets the viscosity to its `max` below that temperature whatever the shear
@@ -819,8 +821,8 @@ force; Folgar and Tucker with these closures orients faster than a real
 compound and, with the hybrid closure, somewhat too strongly. No fibre
 breakage or fibre length. No comparison with a measured orientation:
 the centre-gated disc of Bay and Tucker (1992) needs a disc case and the
-laws of their compound. The step that turns the tensor runs on the host
-(no GPU kernel), one rank, transient cases only.
+laws of their compound. The step that turns the tensor runs in a device
+kernel (not run on a GPU yet), one rank, transient cases only.
 
 Cases: `fibres_shear_flow.toml`, `fibres_diverging_flow.toml`,
 `mould_filling_fibres.toml`; one check command
@@ -1017,8 +1019,8 @@ transition (no diffusion control), the resin does not shrink as it cures
 (no specific volume by cure), and the stress march of the structure
 solver does not know the cure. The heat of a step enters the next step
 (first order in time; the sum is exact); the heat table `heat.csv` books
-it in its column `released`. The step that cures the cells runs on
-the host (no GPU kernel), one rank, transient cases with `[vof]` only.
+it in its column `released`. The step that cures the cells runs in a
+device kernel (not run on a GPU yet), one rank, transient cases with `[vof]` only.
 
 Cases: `cure_isothermal.toml`, `cure_insulated.toml`,
 `rubber_scorch_isothermal.toml`, `mould_filling_cure.toml`; one check
