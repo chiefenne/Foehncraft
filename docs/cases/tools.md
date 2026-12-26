@@ -55,6 +55,8 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `structure_stress_lattice.json` | `structure.run` | the residual stress of the cast stress lattice (run `stress_lattice_cooling.toml` first) into `output/stress_lattice` ([gallery 515](../gallery/structure.md#residual-stress)) |
 | `structure_moulded_strip.json` | `structure.run` | the stress and the shrinkage of the moulded strip (run `mould_cycle_slit.toml` first) into `output/moulded_strip` ([gallery 564](../gallery/plastics.md#moulding-stress)) |
 | `structure_moulded_strip_warped.json` | `structure.run` | the bow of the strip moulded with one warm wall into `output/moulded_strip_warped` ([gallery 564](../gallery/plastics.md#moulding-stress)) |
+| `structure_fibre_plate_warpage.json` | `structure.run` | the plate with short fibres: buckling factors and warped shape (run `fibres_diverging_flow.toml` first) into `output/fibre_plate_warpage` ([gallery 568](../gallery/plastics.md#fibre-warpage)) |
+| `structure_fibre_strip_shrinkage.json` | `structure.run` | the shrinkage of the fibre-filled strip (run `mould_filling_fibres.toml` first) into `output/fibre_strip_shrinkage` ([gallery 568](../gallery/plastics.md#fibre-warpage)) |
 | `structure_fit_clamp.json` | `structure.fitclamp` | the rotational clamp spring that puts the reed's first mode at a measured 150 Hz |
 
 The folder `mcp/` holds what an assistant session through `foehn mcp`

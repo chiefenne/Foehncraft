@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560, D562, D564, D566)
+# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560, D562, D564, D566, D568)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -54,7 +54,7 @@ after the other; the special processes need their own go.
 | P5 | the whole cycle with mould, coolant and ejection | implemented (#562, D562): `[mould]`, steel plates behind the walls, coolant, chained cycles, the heat account `mould.csv`, the ejection time |
 | R2 | pressure frozen in, ejection, small warpage, relaxation | implemented (#564, D564): the melt pressure in the stress march, frozen-in pressure, `held` and `release`, relaxation time, shrinkage and small warpage; the mould lets go of the whole part at once: no ejector pins, no ejection force (maintainer decision) |
 | P6 | short-fibre orientation | implemented (#566, D566): `[fibres]`, the law of Folgar and Tucker for the orientation tensor with a hybrid, quadratic or linear closure, six transported scalars; no slowed kinetics, no effect on the viscosity |
-| R4 | large deflection, buckling, fibre direction | planned |
+| R4 | large deflection, buckling, fibre direction | implemented (#568, D568): stiffness and expansion of solids by fibre orientation (`fibres`, `[[fibre_fields]]`), `[analysis] buckling`, `large_deflection` with `imperfection`; solids only, not yet together with the stress march of R2 |
 | P7 | thermosets, rubber and resins that cure | planned |
 
 ### P1: the viscosity law
@@ -228,3 +228,24 @@ radiation, porous regions of a melting material, orthotropic conductivity,
 the accelerated, cycle-averaged and frozen-flow marches. The run on a GPU
 uses the host rows of the energy refresh as volume sources do; it has not
 been run on a GPU yet.
+- **D568** A part with short fibres (stage R4) is a solid whose elements
+  each have their own stiffness and expansion. The material with all
+  fibres one way is transversely isotropic, with the moduli of Halpin and
+  Tsai (ζ = 2 l/d along the fibres, 2 across, 1 for the shear along,
+  (K_m/G_m)/(K_m/G_m + 2) for the shear across) and the expansion
+  coefficients of Schapery. Its stiffness is averaged over the
+  orientation tensor of the element (Advani and Tucker 1987, equation 29;
+  the fourth tensor by the hybrid, quadratic or linear closure), its
+  expansion as ⟨C⟩⁻¹ : ⟨C : α⟩ (Camacho and others 1990). The orientation
+  comes from the flow stage P6 (`[[fibre_fields]]`, the cell nearest to
+  the centre of the element) or is given for a part. Warpage beyond the
+  small-deflection range has two analyses for models of solids. The
+  buckling factor is the smallest positive λ of (K + λ K_σ) φ = 0, K_σ
+  the stress stiffness of the linear answer under all loads; Lanczos on
+  K⁻¹(−K_σ) in the inner product of K. Large deflection is the total
+  Lagrangian form with E = ½ (FᵀF − I) and S = D (E − E_th), solved in
+  equal load steps by Newton's method with the material and the stress
+  stiffness; loads keep their direction. A flat part past its buckling
+  load needs an `imperfection`, taken from the first buckling shape. Not
+  in this stage: beams and plates, contact, arc length control, fibres in
+  the stress march of D564.

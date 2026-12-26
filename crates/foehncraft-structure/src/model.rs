@@ -159,6 +159,10 @@ pub struct Model {
     /// Thermal strains α ΔT of solid elements: element and the strain at
     /// each of its nodes.
     pub solid_thermal: Vec<(usize, Vec<f64>)>,
+    /// Solid elements whose stiffness depends on the direction (stage R4):
+    /// their elasticity matrix and thermal strain in place of the
+    /// isotropic ones of [`Self::solid_props`].
+    pub solid_anisotropy: std::collections::BTreeMap<usize, solid::Anisotropy>,
 }
 
 /// The assembled system on the free unknowns.
@@ -490,9 +494,15 @@ impl Model {
         for (e, el) in self.solids.iter().enumerate() {
             let x = self.solid_coords(e);
             // a distorted element is reported by `check_solids`
-            let Ok((kg, mg, fth)) =
-                solid::matrices(el.kind, &x, &self.solid_props[el.props], &strain[e])
-            else {
+            let (d, unit) = self.solid_law(e);
+            let Ok((kg, mg, fth)) = solid::matrices_with(
+                el.kind,
+                &x,
+                &d,
+                &unit,
+                self.solid_props[el.props].density,
+                &strain[e],
+            ) else {
                 continue;
             };
             let all: Vec<usize> = el
@@ -550,6 +560,19 @@ impl Model {
             k_all: ka.finish(),
             f_all,
             prescribed: up,
+        }
+    }
+
+    /// The elasticity matrix of solid element `e` and its thermal strain
+    /// per unit of α ΔT: isotropic, or by direction
+    /// ([`Self::solid_anisotropy`]).
+    pub fn solid_law(&self, e: usize) -> ([[f64; 6]; 6], [f64; 6]) {
+        match self.solid_anisotropy.get(&e) {
+            Some(a) => (a.d, a.expansion),
+            None => (
+                solid::elasticity(&self.solid_props[self.solids[e].props]),
+                solid::ISOTROPIC_STRAIN,
+            ),
         }
     }
 
