@@ -1,0 +1,108 @@
+# A jet of n-dodecane above its critical point into hot nitrogen at 6 MPa,
+# the density and the enthalpy of the mixture from the Peng-Robinson
+# equation of state (Spray A, SA5, D317).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fuel_jet_supercritical.toml
+#
+# The fuel leaves a slot of 1 mm at 700 K, 42 K above its critical
+# temperature and at 3.3 times its critical pressure: an ideal gas would
+# have 175 kg/m³ there, the equation of state gives about twice as much.
+# The nitrogen (900 K) is nearly ideal (Z = 1.02). Both streams are above
+# the critical mixing temperature (651 K at 6 MPa), so the mixture is one
+# phase everywhere. The nitrogen moves along at 5 m/s. Half of the jet
+# (symmetry plane y = 0), k-ε, steady.
+#
+# Steady on purpose: the sudden start of this jet in time (16 times denser
+# than the gas in front of it) does not converge within a time step with the
+# second-order transport of the species and the energy; upwind does.
+#
+# `--set species.equation_of_state=ideal-gas` runs the same jet with the
+# ideal gas.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.04, 0.012, 0.001]
+cells = [160, 60, 1]
+segments = { x = [ { to = 0.04, cells = 160 } ], y = [ { to = 0.0005, cells = 8 }, { to = 0.003, cells = 26 }, { to = 0.012, cells = 26, ratio = 6.0 } ] }
+split = [ { boundary = "xmin", axis = "y", at = 0.0005, name = "ambient" } ]
+
+[materials.gas]
+kind = "gas"
+description = "nitrogen; the mixture sets rho, c_p, k and mu"
+molar_mass = 0.0280134
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1167.0
+conductivity = 0.0613
+viscosity = 3.9e-5
+
+[fluid]
+material = "gas"
+temperature = 900.0
+pressure_values = "gauge"
+operating_pressure = 6.0e6
+
+[turbulence]
+model = "k-epsilon"
+wall_treatment = "scalable"
+
+[initial]
+velocity = [5.0, 0.0, 0.0]
+potential_flow = true
+k = 0.1
+epsilon = 30.0
+
+[energy]
+initial = 900.0
+density = "variable"
+
+[species]
+names = ["NC12H26", "N2"]
+initial = { mass_fractions = { NC12H26 = 0.0, N2 = 1.0 } }
+diffusion = "schmidt"
+schmidt = { NC12H26 = 2.2, N2 = 0.7 }
+equation_of_state = "peng-robinson"
+# the turbulence mixes mass and heat alike (Pr_t = 0.85), so the jet stays
+# on the adiabatic mixing line of its two streams
+turbulent_schmidt = 0.85
+
+[boundary.xmin]
+type = "mass-flow-inlet"
+mass_flow = 2.0e-3
+turbulence_intensity = 0.05
+turbulence_length_scale = 7e-5
+[boundary.xmin.energy]
+temperature = 700.0
+[boundary.xmin.species]
+mass_fractions = { NC12H26 = 1.0, N2 = 0.0 }
+[boundary.ambient]
+type = "velocity-inlet"
+velocity = [5.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+turbulence_length_scale = 5e-4
+[boundary.ambient.energy]
+temperature = 900.0
+[boundary.ambient.species]
+mass_fractions = { NC12H26 = 0.0, N2 = 1.0 }
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-6
+max_iterations = 3000
+
+[solver.scalar]
+limiter = "mlp"
+
+[verification]
+require_convergence = false
