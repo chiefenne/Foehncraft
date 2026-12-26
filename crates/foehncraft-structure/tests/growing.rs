@@ -2,7 +2,9 @@
 
 #![allow(clippy::needless_range_loop)]
 
-use foehncraft_structure::growing::{Law, LinearSolver, March, Point, Settings, Table, update};
+use foehncraft_structure::growing::{
+    Law, LinearSolver, Load, March, Point, Settings, Table, update, update_loaded,
+};
 use foehncraft_structure::model::{DOFS, Model};
 use foehncraft_structure::solid::{Kind, SolidProps, von_mises};
 use foehncraft_structure::solid_mesh;
@@ -162,6 +164,7 @@ fn slab_error(cells: usize, steps: usize, solver: LinearSolver) -> f64 {
         yield_stress: Table::new(vec![[300.0, s.yield0], [800.0, 0.0]]),
         hardening: 0.0,
         solidus: Some(800.0),
+        relaxation: None,
     }];
     // s(t) = 0.08 √t for t up to 1
     let at = |t: f64| -> Vec<f64> {
@@ -247,6 +250,7 @@ fn the_tangent_is_the_derivative_of_the_stress() {
         yield_stress: Table::new(vec![[300.0, 300e6], [1700.0, 5e6]]),
         hardening: 1e9,
         solidus: Some(1700.0),
+        relaxation: None,
     };
     let solid = Point {
         solid: true,
@@ -283,9 +287,332 @@ fn the_tangent_is_the_derivative_of_the_stress() {
     }
 }
 
+/// The elastic law of the moulding tests.
+fn polymer(relaxation: Option<Table>) -> Law {
+    Law {
+        young: Table::constant(2.5e9),
+        poisson: 0.38,
+        expansion: 8e-5,
+        yield_stress: None,
+        hardening: 0.0,
+        solidus: Some(400.0),
+        relaxation,
+    }
+}
+
+/// A slab that sets layer by layer in its mould under a melt pressure that
+/// falls, is let go and cools: the largest distance of its in-plane stress
+/// from (1 − 2ν)/(1 − ν) (mean p_s − p_s) over the fall of the pressure,
+/// and its in-plane strain over the exact α (T_end − T_s) + (1 − 2ν)
+/// mean p_s / E. p_s is the pressure at which a layer set: the frozen-in
+/// pressure of Jansen and Titomanlio.
+fn moulded_slab(cells: usize, steps: usize) -> (f64, f64) {
+    let (h, w) = (0.002, 0.002 / cells as f64);
+    let (m, ties) = column(cells, h);
+    let law = polymer(None);
+    let (ts, t_end, p_high, p_low) = (400.0, 300.0, 60e6, 20e6);
+    // in the mould: nothing moves in the plane, and both walls stand
+    let free = m.fixed.clone();
+    let mut m = m;
+    for n in 0..m.nodes.len() {
+        m.fixed[DOFS * n + 1] = true;
+        m.fixed[DOFS * n + 2] = true;
+        if m.nodes[n][0] > 0.999 * h {
+            m.fixed[DOFS * n] = true;
+        }
+    }
+    // the front s = h t crosses the slab from the wall x = 0 in t = 0..1;
+    // behind it the solid is colder by 5e4 K/m, ahead the melt is just above
+    let at = |t: f64| -> Vec<f64> {
+        m.nodes
+            .iter()
+            .map(|x| {
+                let s = h * t;
+                if x[0] < s {
+                    ts - 5.0e4 * (s - x[0])
+                } else {
+                    ts + 1e-6
+                }
+            })
+            .collect()
+    };
+    let pressure = |t: f64| p_high + (p_low - p_high) * t.min(1.0);
+    let nn = m.nodes.len();
+    let laws = [law.clone()];
+    let settings = Settings {
+        tolerance: 1e-9,
+        ..Settings::default()
+    };
+    let mut march = March::new(&m, &laws, &ties, &at(0.0), settings).unwrap();
+    march.set_pressure(&vec![pressure(0.0); nn]);
+    // a little past 1, so that the last layer has set
+    for k in 1..=steps + 2 {
+        let t = k as f64 / steps as f64;
+        march
+            .step_with(&at(t), &vec![pressure(t); nn], 1.0 / steps as f64)
+            .unwrap();
+    }
+    assert!((march.solid_fraction() - 1.0).abs() < 1e-12);
+    // in the mould every layer carries the same stress across: the melt
+    // pressure while there was melt, less since the last layer set and the
+    // slab shrinks between its walls
+    let across: Vec<f64> = march.points.iter().flatten().map(|p| p.stress[0]).collect();
+    for x in &across {
+        assert!(
+            (x - across[0]).abs() < 1e-6 * p_high,
+            "{x:e} {:e}",
+            across[0]
+        );
+    }
+    assert!(across[0] > -p_low && across[0] < 0.0, "{:e}", across[0]);
+    // the mould lets go; the part cools to one temperature
+    march.set_supports(&free).unwrap();
+    let last = at((steps + 2) as f64 / steps as f64);
+    for k in 1..=4 {
+        let wgt = f64::from(k) / 4.0;
+        let t: Vec<f64> = last.iter().map(|a| (1.0 - wgt) * a + wgt * t_end).collect();
+        march.step_with(&t, &vec![0.0; nn], 0.0).unwrap();
+    }
+    let nu = law.poisson;
+    let factor = (1.0 - 2.0 * nu) / (1.0 - nu);
+    // the mean of the pressures the layers were born with
+    let born: Vec<f64> = march.points.iter().flatten().map(|p| p.born).collect();
+    let mean = born.iter().sum::<f64>() / born.len() as f64;
+    let mut worst = 0.0f64;
+    for p in march.points.iter().flatten() {
+        // nothing across, the same in both directions of the plane
+        assert!(p.stress[0].abs() < 1e-6 * p_high, "{:e}", p.stress[0]);
+        assert!((p.stress[1] - p.stress[2]).abs() < 1e-6 * p_high);
+        worst = worst.max((p.stress[1] - factor * (mean - p.born)).abs());
+    }
+    // the pressures at birth are those of the front, linear across; an
+    // element sets as a whole, soon after the front has entered it
+    let mut off = 0.0f64;
+    for (e, el) in m.solids.iter().enumerate() {
+        for (p, (x, _)) in march.points[e]
+            .iter()
+            .zip(foehncraft_structure::growing::rule(Kind::Hex20))
+        {
+            let c = m.nodes[el.nodes[0]][0] + 0.5 * (x[0] + 1.0) * h / cells as f64;
+            off = off.max((p.born - pressure(c / h)).abs());
+        }
+    }
+    assert!(off < (p_high - p_low) / cells as f64, "{off:e}");
+    // the strain of the plane: a node of the tied side
+    let side = m
+        .nodes
+        .iter()
+        .position(|x| x[1] > 0.999 * w)
+        .expect("a node of the side");
+    let strain = march.u[DOFS * side + 1] / m.nodes[side][1];
+    let exact = law.expansion * (t_end - ts) + (1.0 - 2.0 * nu) * mean / 2.5e9;
+    (worst / (p_high - p_low), strain / exact - 1.0)
+}
+
+#[test]
+fn a_moulded_slab_keeps_the_pressure_its_layers_set_at() {
+    let (stress, strain) = moulded_slab(16, 64);
+    assert!(stress < 1e-6, "{stress:e}");
+    assert!(strain.abs() < 1e-6, "{strain:e}");
+}
+
+/// A strip that sets from one wall to the other while the melt pressure
+/// falls bows when the mould lets go: the layers that set under the higher
+/// pressure grow more. Its curvature is 12/h³ ∫ ε*(y) (y − h/2) dy with the
+/// growth ε* = (1 − 2ν) p_s / E of a layer, for a beam and for a plate
+/// alike.
+#[test]
+fn a_strip_bows_by_the_pressures_its_layers_set_at() {
+    let (l, h, w) = (0.04, 0.002, 0.001);
+    let (cells, layers) = (20, 4);
+    let b = solid_mesh::block([0.0; 3], [l, h, w], [cells, layers, 1], Kind::Hex20);
+    let mut m = Model::default();
+    m.solid_props.push(SolidProps {
+        young: 2.5e9,
+        poisson: 0.35,
+        density: 1000.0,
+    });
+    for &x in &b.nodes {
+        m.add_node(x);
+    }
+    for (_, e) in &b.elements {
+        m.add_solid(Kind::Hex20, e, 0);
+    }
+    let nodes = m.nodes.clone();
+    let node = |x: [f64; 3]| -> usize {
+        nodes
+            .iter()
+            .position(|n| (0..3).all(|d| (n[d] - x[d]).abs() < 1e-9))
+            .expect("a node")
+    };
+    // free: three nodes that stop it from drifting and turning
+    let mut free = vec![false; m.dofs()];
+    let (a, e, c) = (node([0.0; 3]), node([l, 0.0, 0.0]), node([0.0, h, 0.0]));
+    free[DOFS * a..DOFS * a + 3].fill(true);
+    free[DOFS * e + 1..DOFS * e + 3].fill(true);
+    free[DOFS * c + 2] = true;
+    // in the mould: nothing moves, but for one node of the far end, so
+    // that there is an unknown; it lies in the last layer to set
+    for n in 0..m.nodes.len() {
+        m.fixed[DOFS * n..DOFS * n + 3].fill(true);
+    }
+    m.fixed[DOFS * node([l, h, w])] = false;
+    let law = polymer(None);
+    let (ts, p_high, p_low) = (400.0, 60e6, 20e6);
+    // the front crosses from y = 0 in t = 0..1
+    let at = |t: f64| -> Vec<f64> {
+        m.nodes
+            .iter()
+            .map(|x| if x[1] < h * t { ts - 1e-6 } else { ts + 1e-6 })
+            .collect()
+    };
+    let pressure = |t: f64| p_high + (p_low - p_high) * t.min(1.0);
+    let nn = m.nodes.len();
+    let laws = [law.clone()];
+    let settings = Settings {
+        tolerance: 1e-9,
+        ..Settings::default()
+    };
+    let mut march = March::new(&m, &laws, &[], &at(0.0), settings).unwrap();
+    march.set_pressure(&vec![pressure(0.0); nn]);
+    let steps = 16;
+    for k in 1..=steps + 2 {
+        let t = f64::from(k) / f64::from(steps);
+        march
+            .step_with(&at(t), &vec![pressure(t); nn], 0.0)
+            .unwrap();
+    }
+    assert!((march.solid_fraction() - 1.0).abs() < 1e-12);
+    march.set_supports(&free).unwrap();
+    march
+        .step_with(&vec![ts - 1e-6; nn], &vec![0.0; nn], 0.0)
+        .unwrap();
+    // the growth of the layers, from the pressures they were born with
+    let (nu, young) = (law.poisson, 2.5e9);
+    let mut moment = 0.0;
+    for (el, points) in m.solids.iter().zip(&march.points) {
+        let y = el.used().iter().map(|&n| m.nodes[n][1]).sum::<f64>() / 20.0;
+        let born = points.iter().map(|p| p.born).sum::<f64>() / points.len() as f64;
+        moment += (1.0 - 2.0 * nu) * born / young * (y - 0.5 * h) * h
+            / f64::from(layers as u32)
+            / f64::from(cells as u32);
+    }
+    let exact = -12.0 / (h * h * h) * moment;
+    // the bow of the middle half
+    let uy = |x: f64| march.u[DOFS * node([x, 0.0, 0.0]) + 1];
+    let bow = (uy(0.25 * l) - 2.0 * uy(0.5 * l) + uy(0.75 * l)) / (0.25 * l * 0.25 * l);
+    assert!(exact > 0.1, "{exact}");
+    assert!((bow / exact - 1.0).abs() < 1e-3, "{bow} {exact}");
+}
+
+/// A melt point has the stress of its pressure; a point that sets in a
+/// step is born at the pressure of that moment.
+#[test]
+fn a_point_is_born_at_the_pressure_of_the_melt() {
+    let law = polymer(None);
+    let melt = Point {
+        temperature: 410.0,
+        ..Point::default()
+    };
+    let load = Load {
+        p0: 50e6,
+        p1: 30e6,
+        dt: 0.1,
+        set: None,
+    };
+    let zero = [0.0; 6];
+    let (p, _) = update_loaded(&law, &melt, &zero, &zero, 405.0, 1e-6, load);
+    assert!(!p.solid && p.stress == [-30e6, -30e6, -30e6, 0.0, 0.0, 0.0]);
+    // from 410 K to 390 K: it sets half way, at 40 MPa
+    let (p, _) = update_loaded(&law, &melt, &zero, &zero, 390.0, 1e-6, load);
+    assert!(p.solid && (p.born - 40e6).abs() < 1.0, "{}", p.born);
+    // held at its strain it is colder by 10 K: −p_s + 3 K α ΔT on every axis
+    let k = 2.5e9 / (3.0 * (1.0 - 2.0 * 0.38));
+    let want = -40e6 + 3.0 * k * 8e-5 * 10.0;
+    for i in 0..3 {
+        assert!(
+            (p.stress[i] - want).abs() < 1e-6 * want.abs(),
+            "{}",
+            p.stress[i]
+        );
+    }
+}
+
+/// A sheared point with a relaxation time loses its stress as exp(−t/λ),
+/// whatever the steps; its tangent is the derivative of its stress.
+#[test]
+fn a_held_shear_stress_relaxes_by_its_time() {
+    let law = polymer(Table::new(vec![[300.0, 1e6], [380.0, 2.0]]));
+    let g = 2.5e9 / (2.0 * 1.38);
+    let eps = [1e-3, -1e-3, 0.0, 2e-3, 0.0, 0.0];
+    for steps in [1usize, 7, 40] {
+        let mut p = Point {
+            solid: true,
+            temperature: 380.0,
+            start: 380.0,
+            ..Point::default()
+        };
+        // the strain is put on at once, without time
+        p = update_loaded(&law, &p, &[0.0; 6], &eps, 380.0, 1e-6, Load::default()).0;
+        assert!((p.stress[3] - g * 2e-3).abs() < 1e-6 * g);
+        let load = Load {
+            dt: 3.0 / steps as f64,
+            ..Load::default()
+        };
+        for _ in 0..steps {
+            p = update_loaded(&law, &p, &eps, &eps, 380.0, 1e-6, load).0;
+        }
+        let keep = (-1.5f64).exp();
+        assert!((p.stress[3] / (g * 2e-3) - keep).abs() < 1e-12, "{steps}");
+        assert!((p.stress[0] / (2.0 * g * 1e-3) - keep).abs() < 1e-12);
+        // cold, the time is a million seconds: nothing relaxes
+        let cold = update_loaded(&law, &p, &eps, &eps, 300.0, 1e-6, load).0;
+        assert!((cold.stress[3] / p.stress[3] - 1.0).abs() < 1e-5);
+    }
+    let old = Point {
+        solid: true,
+        temperature: 380.0,
+        start: 380.0,
+        ..Point::default()
+    };
+    let load = Load {
+        dt: 1.0,
+        ..Load::default()
+    };
+    let big = [-2e-3, 1e-3, 4e-4, 1e-3, -6e-4, 2e-4];
+    let (_, d) = update_loaded(&law, &old, &[0.0; 6], &big, 370.0, 1e-6, load);
+    for j in 0..6 {
+        let h = 1e-8;
+        let mut v = [big, big];
+        v[0][j] -= h;
+        v[1][j] += h;
+        let s = v.map(|v| {
+            update_loaded(&law, &old, &[0.0; 6], &v, 370.0, 1e-6, load)
+                .0
+                .stress
+        });
+        for i in 0..6 {
+            let fd = (s[1][i] - s[0][i]) / (2.0 * h);
+            assert!(
+                (fd - d[i][j]).abs() < 1e-5 * 2.5e9,
+                "{i} {j}: {fd} {}",
+                d[i][j]
+            );
+        }
+    }
+}
+
 /// A flow run of a block that cools as a whole: field files with the
 /// temperatures `t` at 10, 20, … s and their `series.json`.
 fn cooling(name: &str, t: &[f64]) -> std::path::PathBuf {
+    let states: Vec<[f64; 3]> = t.iter().map(|&t| [t, 0.0, 0.0]).collect();
+    moulding(name, &states)
+}
+
+/// The field files of a moulding and their series: per file a uniform
+/// temperature, melt pressure (`pressure`) and crystallinity (`set`), every
+/// 10 s.
+fn moulding(name: &str, states: &[[f64; 3]]) -> std::path::PathBuf {
     use foehncraft_mesh::generate::{BoxSpec, Kind};
     use foehncraft_mesh::vtkhdf::{self, CellField};
     let dir =
@@ -295,14 +622,15 @@ fn cooling(name: &str, t: &[f64]) -> std::path::PathBuf {
     spec.upper = [0.1, 0.05, 0.05];
     let mesh = spec.generate().unwrap();
     let mut entries = Vec::new();
-    for (i, &t) in t.iter().enumerate() {
+    for (i, state) in states.iter().enumerate() {
         let file = format!("fields_{:06}.vtkhdf", i + 1);
-        let values = vec![t; mesh.n_cells];
-        let field = CellField {
-            name: "temperature",
-            values: &values,
-        };
-        vtkhdf::write(dir.join(&file), &mesh, &[field]).unwrap();
+        let values = state.map(|v| vec![v; mesh.n_cells]);
+        let fields: Vec<CellField> = ["temperature", "pressure", "set"]
+            .iter()
+            .zip(&values)
+            .map(|(name, values)| CellField { name, values })
+            .collect();
+        vtkhdf::write(dir.join(&file), &mesh, &fields).unwrap();
         entries.push(format!(
             r#"{{"step": {}, "time": {}, "files": {{"fields": "{file}"}}}}"#,
             i + 1,
@@ -421,6 +749,90 @@ fn a_free_block_shrinks_without_stress() {
 }
 
 /// Settings that do not fit end in STR001.
+/// A block that sets in its mould when its crystallinity passes a
+/// threshold between two field files: it is born at the melt pressure and
+/// the temperature of that moment, and when the mould lets go and it has
+/// cooled it is free of stress and larger by (1 − 2ν) p_s / E than its
+/// cooling α (T_end − T_s) alone leaves it.
+#[test]
+fn a_moulded_block_keeps_the_pressure_it_set_at() {
+    use foehncraft_structure::case::{Case, run};
+    // temperature, absolute melt pressure, crystallinity
+    let series = moulding(
+        "moulded",
+        &[
+            [500.0, 60.1e6, 0.0],
+            [460.0, 40.1e6, 0.1],
+            [400.0, 30.1e6, 0.5],
+            [380.0, 0.1e6, 0.5],
+        ],
+    );
+    let (young, nu, alpha) = (2.0e9, 0.35, 8.0e-5);
+    let text = format!(
+        r#"
+[materials.polymer]
+young = {young}
+poisson = {nu}
+density = 1000.0
+expansion = {alpha}
+[[solids]]
+name = "b"
+material = "polymer"
+block = {{ origin = [0.0, 0.0, 0.0], size = [0.1, 0.05, 0.05], divisions = [2, 1, 1] }}
+[[supports]]
+part = "b"
+surface = "xmin"
+fix = ["ux"]
+[[supports]]
+part = "b"
+surface = "ymin"
+fix = ["uy"]
+[[supports]]
+part = "b"
+surface = "zmin"
+fix = ["uz"]
+[solidification]
+series = '{}'
+pressure = "pressure"
+pressure_reference = 0.1e6
+set_field = "set"
+set_above = 0.2
+steps_per_file = 3
+cool_to = 300.0
+cool_steps = 2
+tolerance = 1e-10
+held = [
+    {{ part = "b", surface = "xmax", fix = ["ux"] }},
+    {{ part = "b", surface = "ymax", fix = ["uy"] }},
+    {{ part = "b", surface = "zmax", fix = ["uz"] }},
+]
+[points]
+end = [0.1, 0.05, 0.05]
+"#,
+        series.display()
+    );
+    let out = run(&Case::from_toml(&text).unwrap()).unwrap();
+    let s = out.solidified.as_ref().unwrap();
+    // the crystallinity passes 0.2 a quarter of the way from the second
+    // file to the third
+    let (p_s, t_s) = (40e6 - 0.25 * 10e6, 460.0 - 0.25 * 60.0);
+    let last = s.states.last().unwrap();
+    assert!(!last.held);
+    for (n, (stress, _, solid)) in last.nodes.iter().enumerate() {
+        assert_eq!(*solid, 1.0);
+        assert!(stress.iter().all(|v| v.abs() < 1e-6 * p_s), "{stress:?}");
+        assert!((last.born[n] / p_s - 1.0).abs() < 1e-9, "{}", last.born[n]);
+        assert!((last.set_temperature[n] - t_s).abs() < 1e-9);
+    }
+    let strain = alpha * (300.0 - t_s) + (1.0 - 2.0 * nu) * p_s / young;
+    let j = out.to_json("moulded");
+    let u = &j["solidification"]["points"]["end"]["displacement"];
+    for (d, size) in [0.1, 0.05, 0.05].iter().enumerate() {
+        assert!((u[d].as_f64().unwrap() / (strain * size) - 1.0).abs() < 1e-8);
+    }
+    let _ = std::fs::remove_dir_all(series.parent().unwrap());
+}
+
 #[test]
 fn solidification_refuses_what_does_not_fit() {
     use foehncraft_structure::case::{Case, run};
@@ -441,6 +853,20 @@ fn solidification_refuses_what_does_not_fit() {
             "flat = [{ part = \"b\", surface = \"no\", along = \"x\" }]",
         ),
         ("series.json", "missing.json"),
+        // stage R2: a release without anything held, a rule for "set" that
+        // starts before the first file, a cooling time below zero, a
+        // relaxation time of zero, a held surface that is not there
+        ("tolerance = 1e-10", "release = 5.0"),
+        ("tolerance = 1e-10", "set_field = \"temperature\""),
+        ("tolerance = 1e-10", "cool_time = -1.0"),
+        (
+            "solidus = 800.0",
+            "solidus = 800.0\nrelaxation_time = [[300.0, 0.0]]",
+        ),
+        (
+            "tolerance = 1e-10",
+            "held = [{ part = \"b\", surface = \"no\", fix = [\"ux\"] }]",
+        ),
     ] {
         assert!(base.contains(a), "{a}");
         let e = Case::from_toml(&base.replacen(a, b, 1)).and_then(|c| run(&c).map(|_| ()));
