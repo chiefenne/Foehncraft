@@ -328,8 +328,8 @@ fn a_pvt_table_refuses_what_it_does_not_have() {
 /// Friction beside a frozen layer: the lower half of a slit is frozen (its
 /// viscosity is the cap, five million times that of the melt), the lid
 /// shears the upper half. The heat is τ γ̇ = η (U/g)² in the melt and
-/// nothing in the frozen layer; the gap g ends at the last centre of the
-/// melt cells, half a cell above the frozen layer. (The dissipation of the
+/// nothing in the frozen layer; the velocity reaches zero at the first centre
+/// of the frozen cells, so the gap g is half a cell wider than the melt. (The dissipation of the
 /// cell gradients put the cap on the shear of the melt here.)
 #[test]
 fn friction_heats_the_melt_and_not_the_frozen_layer_beside_it() {
@@ -343,6 +343,8 @@ fn friction_heats_the_melt_and_not_the_frozen_layer_beside_it() {
         "index = 1.0\nmax = 5.0e9\nno_flow_temperature = 450.0",
     );
     let head = with(&head, "cells = [20, 8, 1]", "cells = [20, 16, 1]");
+    // (almost no conduction: the cold layer would cool the melt beside it)
+    let head = with(&head, "conductivity = 0.2\n", "conductivity = 2.0e-4\n");
     let t = format!(
         r#"{head}[[vof.phase]]{middle}[energy]
 initial = "if(y < 0.0005, 400.0, 500.0)"
@@ -391,7 +393,7 @@ require_convergence = false
     let melt = last(&dir, "probes.csv", "melt_T") - 500.0;
     let frozen = last(&dir, "probes.csv", "frozen_T") - 400.0;
     let _ = std::fs::remove_dir_all(&dir);
-    let gap = 0.0005 - 0.5 * 0.001 / 16.0;
+    let gap = 0.0005 + 0.5 * 0.001 / 16.0;
     let exact = 1000.0 * (0.1_f64 / gap).powi(2) * 0.1 / (1000.0 * 2000.0);
     assert!(
         (melt / exact - 1.0).abs() < 0.02,

@@ -966,7 +966,9 @@ impl PvtLaw {
     /// −(1/r) ∂r/∂p of [`PvtLaw::room`] (1/Pa).
     #[inline(always)]
     pub fn room_compressibility(&self, t: f64, p: f64) -> f64 {
-        let open = if p > self.p_ref { self.give } else { 0.0 };
+        // (at the reference pressure itself the cavity opens: a melt that
+        // starts there and warms goes up)
+        let open = if p >= self.p_ref { self.give } else { 0.0 };
         self.compressibility(t, p) + open / (1.0 + self.widening(p))
     }
 }

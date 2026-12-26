@@ -1058,7 +1058,15 @@ pressure. The other two pressures and the stress are results.
 | Lowest stress | −8.0 and −7.2 MPa | −11.5 and −11.3 MPa | factor 2 |
 | Place of the lowest stress, over half the thickness | 0.90 and 0.94 | 1.00: **not met** | 0.80 to 0.98 |
 
-@WALL@
+**The limit that is not met.** Measured and computed stress fall together
+from the core to a tenth below the faces. In the computed strip the
+compression goes on to the very face; the calculation of the paper turns to
+tension there, probably because its outermost skin sets while the mould is
+still filling, under hardly any pressure. Here the skin sets under 45 MPa, just
+after the mould is full. Steps of 0.05 s in place of 0.125 s and 30
+cells in place of 20 over the thickness change the numbers of the table by
+less than 0.2 MPa. So it is not the resolution; which part of the model
+does it is open.
 
 **What it took.**
 
