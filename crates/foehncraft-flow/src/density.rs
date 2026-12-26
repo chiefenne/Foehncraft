@@ -184,9 +184,13 @@ pub struct Variable {
     /// fluid: every path is then bit for bit that of stage 7c).
     of_cell: Vec<u32>,
     of_bface: Vec<u32>,
-    /// The closed parts of a case of several fluids (D194) that hold an
-    /// ideal gas: each has its own mass and p₀.
+    /// The closed parts of a case of several fluids (D194), or of an epoch
+    /// mesh whose valves close (engine stage EN2), that hold an ideal gas:
+    /// each has its own mass and p₀.
     parts: Vec<ClosedPart>,
+    /// The regions that a motion bundle names (`cylinder`), each with the
+    /// closed part it is in, plus one (0: an open region).
+    named_regions: Vec<(String, u32)>,
     /// The closed part of each cell and boundary face, plus one (0: none);
     /// empty without closed parts.
     part_of_cell: Vec<u32>,
@@ -219,6 +223,9 @@ struct ClosedPart {
     /// `start_step`.
     p0_old: [f64; 2],
     saved: [f64; 2],
+    /// p₀ of the current level before the mesh moved (a deforming mesh):
+    /// level n of the next step.
+    moved: Option<f64>,
 }
 
 /// One closed fluid part in the report.
@@ -308,6 +315,38 @@ impl Variable {
                 mass: p.mass,
             })
             .collect()
+    }
+
+    /// The names of the regions of a motion bundle whose valves close, for
+    /// the columns `p0_<region>` of the history.
+    pub fn region_names(&self) -> impl Iterator<Item = &str> {
+        self.named_regions.iter().map(|(n, _)| n.as_str())
+    }
+
+    /// p₀ of each of these regions (Pa): that of its closed part, or the
+    /// operating pressure while it is open.
+    pub fn region_values(&self) -> impl Iterator<Item = f64> + '_ {
+        self.named_regions.iter().map(|&(_, i)| match i {
+            0 => self.p0,
+            i => self.parts[i as usize - 1].p0,
+        })
+    }
+
+    /// p₀ of the level n + 1 and of the old levels n, n − 1 for the closed
+    /// part of cell `c` (`None` in an open one, and without parts).
+    pub(crate) fn part_levels(&self, c: usize) -> Option<[f64; 3]> {
+        match self.part_of_cell.get(c) {
+            Some(&i) if i > 0 => {
+                let p = &self.parts[i as usize - 1];
+                Some([p.p0, p.p0_old[0], p.p0_old[1]])
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether some closed part has a p₀ of its own.
+    pub(crate) fn has_parts(&self) -> bool {
+        !self.parts.is_empty()
     }
 
     /// Sets the thermodynamic pressure of the fluid of region `region`
@@ -660,7 +699,8 @@ impl Variable {
         for p in &mut self.parts {
             p.saved = p.p0_old;
             let first = self.saved.is_none();
-            p.p0_old = [p.p0, if first { p.p0 } else { p.saved[0] }];
+            let now = p.moved.take().unwrap_or(p.p0);
+            p.p0_old = [now, if first { now } else { p.saved[0] }];
         }
         self.old = Some([rho_n, n1]);
         self.p0_old = [p_n, p1];
@@ -767,6 +807,9 @@ impl Variable {
     pub fn set_geometry(&mut self, d: &foehncraft_fv::disc::Discretisation, t: &[f64], tb: &[f64]) {
         // level n of the next step is the density before the move
         self.moved = Some((self.rho.clone(), self.p0));
+        for p in &mut self.parts {
+            p.moved = Some(p.p0);
+        }
         self.weight = d.weight.clone();
         self.volume = d.cell_volume[..d.n_cells].to_vec();
         self.refresh(t, tb);
@@ -839,6 +882,7 @@ impl Variable {
             p.mass = r[0];
             p.p0 = r[1];
             p.p0_old = [r[2], r[3]];
+            p.moved = None;
         }
         self.saved = None;
         self.moved = None;
@@ -1092,7 +1136,10 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     let open = case.boundary.values().any(|b| b.is_open());
     // several fluids: closed or open is a matter of each fluid part of the
     // mesh ([`closed_parts`])
-    let per_part = crate::fluids::several(case) && !crate::phase::any(case);
+    // (and of each region of an epoch mesh whose valves close, engine stage
+    // EN2)
+    let seals = crate::seals::bundle(case)?.is_some();
+    let per_part = (crate::fluids::several(case) && !crate::phase::any(case)) || seals;
     if closed && open && !per_part {
         return Err(diag::err(
             Diagnostic::new(
@@ -1117,7 +1164,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             .key("energy.thermodynamic_pressure"),
         ));
     }
-    if closed && !per_part && c.ideal_gas().is_none() {
+    if closed && (!per_part || seals) && c.ideal_gas().is_none() {
         return Err(diag::err(
             Diagnostic::new(
                 diag::VD_SETTINGS,
@@ -1212,7 +1259,10 @@ fn closed_parts(
     v: &Variable,
 ) -> Result<Vec<ClosedPart>> {
     if v.others.is_empty() || crate::phase::any(case) {
-        return Ok(Vec::new());
+        return Ok(match crate::seals::bundle(case)? {
+            Some(b) => closed_regions(&crate::seals::regions(Some(case), &b, mesh)?, v),
+            None => Vec::new(),
+        });
     }
     let info = crate::fluids::check(case, mesh)?;
     let asked = (case.energy.as_ref())
@@ -1270,6 +1320,7 @@ fn closed_parts(
             p0: p_op,
             p0_old: [p_op; 2],
             saved: [p_op; 2],
+            moved: None,
         });
     }
     if asked && out.is_empty() {
@@ -1284,6 +1335,27 @@ fn closed_parts(
         ));
     }
     Ok(out)
+}
+
+/// The closed regions of an epoch mesh whose valves close (engine stage
+/// EN2): each gets a p₀ of its own from its mass.
+fn closed_regions(r: &crate::seals::Regions, v: &Variable) -> Vec<ClosedPart> {
+    let mut out = Vec::new();
+    for (k, x) in r.list.iter().enumerate().filter(|(_, x)| !x.open) {
+        out.push(ClosedPart {
+            regions: x.name.clone(),
+            cells: (0..r.of_cell.len() as u32)
+                .filter(|&c| r.of_cell[c as usize] as usize == k)
+                .collect(),
+            p_op: v.p_op,
+            mass: 0.0,
+            p0: v.p_op,
+            p0_old: [v.p_op; 2],
+            saved: [v.p_op; 2],
+            moved: None,
+        });
+    }
+    out
 }
 
 /// The variable density of `case` on the discretisation `d` (`None`
@@ -1339,7 +1411,9 @@ pub fn setup(
     let cond = case.fluid.conditions();
     let asked = e.thermodynamic_pressure == ThermodynamicPressure::ClosedVolume;
     // (several fluids: the closed parts have their own mass and p₀)
-    let closed = asked && (others.is_empty() || crate::phase::any(case));
+    // (so do the regions of a motion bundle whose valves close)
+    let bundle = crate::seals::bundle(case)?;
+    let closed = asked && (others.is_empty() || crate::phase::any(case)) && bundle.is_none();
     let pressure_work = match e.pressure_work {
         Some(PressureWork::Thermodynamic) => true,
         Some(PressureWork::None | PressureWork::Hydrostatic) => false,
@@ -1381,6 +1455,7 @@ pub fn setup(
         of_cell,
         of_bface,
         parts: Vec::new(),
+        named_regions: Vec::new(),
         part_of_cell: Vec::new(),
         part_of_bface: Vec::new(),
         compressible: e.density == DensityModel::Compressible,
@@ -1403,6 +1478,17 @@ pub fn setup(
                 .map(|&o| v.part_of_cell[o as usize])
                 .collect();
             v.parts = parts;
+        }
+        if let Some(b) = &bundle {
+            let r = crate::seals::regions(Some(case), b, mesh)?;
+            v.named_regions = (r.named.iter())
+                .map(|(n, k)| {
+                    // (the region's first cell says which closed part it is)
+                    let c = r.of_cell.iter().position(|&x| x as usize == *k);
+                    let i = c.and_then(|c| v.part_of_cell.get(c)).copied();
+                    (n.clone(), i.unwrap_or(0))
+                })
+                .collect();
         }
     }
     // the start state at the operating pressure: its mass is that of the
