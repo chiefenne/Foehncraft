@@ -30,6 +30,7 @@ The catalogue is split by physics; each page has its own table of contents.
 | [Structural cases (`examples/cases/structure/`)](cases/structure.md) | the linear structural solver (L53, MS5): beams, shells, quadratic solids from Gmsh, clamp springs, contact with a seat and a stop, transient and thermal, static and modal analyses; structural keys |
 | [Particle cases (`examples/cases/sph/`)](cases/sph.md) | liquids as particles without a mesh (SPH, L56): still water, a collapsing column, rotating cylinders, a splashing drum; particle keys |
 | [Bodies moved by forces (`examples/cases/body/`)](cases/bodies.md) | bodies with one degree of freedom on a spring law, run without flow (RV1, MS2 core): pop-off of a relief plate, a pressure pulse, the spring library; body keys |
+| [Elastic structures in a flow (`[[structures]]`)](cases/structures.md) | walls of a flow that are the surface of a beam, shell or solid model, coupled both ways in every time step (MS6): the elastic bottom of a liquid layer, the flag of Turek and Hron, a reed valve |
 | [Tool inputs (`examples/cases/tools/`)](cases/tools.md) | JSON inputs of `foehn call`, one per tool of the registry (D196) |
 | [Engineering gallery (`examples/applications/`)](cases/applications.md) | the industrial and laboratory application cases: stirred tanks, the shell and tube heat exchanger |
 | [Benchmarks (`examples/cases/bench/`)](cases/benchmarks.md) | gate G1, the kernel benchmark; benchmark keys |

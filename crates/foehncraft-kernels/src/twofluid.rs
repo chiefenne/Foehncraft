@@ -1247,12 +1247,644 @@ pub unsafe fn face_arrays<T: Real>(f: usize, inp: &FaceIn<T>, k: &Constants<T>) 
     }
 }
 
+/// The part of the linear face fraction α_f = w α_P + (1 − w) α_N of a
+/// phase that carries its viscous stress (D555): the fraction of the two
+/// half cells in series, 1/((1 − w)/α_P + w/α_N), over α_f.
+///
+/// It is 1 in a uniform mixture and 0 where the phase ends at the face. With
+/// the linear fraction the stress of the water reached into the air cell
+/// above a water surface, where only the residual fraction of water is
+/// left, and handed the weight of that water on to the layer below (0.004
+/// m/s² of false acceleration between water and air at rest).
+#[inline(always)]
+pub fn stress_share<T: Real>(w: T, ap: T, an: T) -> T {
+    let (ap, an) = (ap.max_of(T::ZERO), an.max_of(T::ZERO));
+    let f = w * ap + (T::ONE - w) * an;
+    if f > T::ZERO {
+        (ap / f) * (an / f)
+    } else {
+        T::ZERO
+    }
+}
+
+/// One phase of a cell in [`mixture_weight`].
+#[derive(Clone, Copy, Debug)]
+pub struct PhaseWeight<T> {
+    /// α_k as the momentum rows take it (at least the residual fraction).
+    pub alpha: T,
+    /// D_k of the eliminated system ([`eliminate_d_many`]).
+    pub d: T,
+    /// ρ_k (kg/m³).
+    pub rho: T,
+    /// The drag of the liquid on the phase at the start of the step,
+    /// K (u_l − u_k) (N/m³; 0 for the liquid, which takes the reactions).
+    pub drag: [T; 3],
+}
+
+/// The weight B (N/m³) and the density of the mixture that the face-based
+/// pressure force sees in a cell (D555); the liquid is the last entry of
+/// `phases`.
+///
+/// B is the pressure gradient at which the cell's volume flux Σ α_k u_k
+/// stays as it is. With the elimination matrix A symmetric and D = A⁻¹ α V,
+/// forces F_k on the phases change the volume flux by Σ D_k F_k, so
+///
+/// B = Σ D_k (α_k (ρ_k − ρ_l) g + drag_k) / Σ D_k α_k.
+///
+/// * One phase alone: its own weight.
+/// * Phases locked by their drag have one D: the weight of the mixture.
+/// * Drops that fall at their terminal speed: the weight of the mixture
+///   (the drag hands the weight of the drops to the gas).
+/// * Drops that have just begun to fall: nearly the weight of the gas
+///   alone, D_k ~ 1/ρ_k. With the weight of the mixture in its place, a
+///   thousandth of water in the air beside a water surface pulled the water
+///   up.
+///
+/// The density has the same shares, ρ = Σ D_k α_k ρ_k / Σ D_k α_k: the
+/// inertia of the mixture against a change of its volume flux.
+#[inline(always)]
+pub fn mixture_weight<T: Real>(phases: &[PhaseWeight<T>], g: [T; 3]) -> ([T; 3], T) {
+    let Some(l) = phases.last() else {
+        return ([T::ZERO; 3], T::ZERO);
+    };
+    let (mut m, mut r, mut b) = (T::ZERO, T::ZERO, [T::ZERO; 3]);
+    for p in phases {
+        let da = p.d * p.alpha;
+        m += da;
+        r += da * (p.rho - l.rho);
+        let mut c = 0;
+        while c < 3 {
+            // (the liquid takes −Σ drag_k)
+            b[c] += (p.d - l.d) * p.drag[c];
+            c += 1;
+        }
+    }
+    let e = r / m;
+    (
+        [
+            e * g[0] + b[0] / m,
+            e * g[1] + b[1] / m,
+            e * g[2] + b[2] / m,
+        ],
+        l.rho + e,
+    )
+}
+
+/// The jump of the reduced pressure p = p_s − ρ_l g·x across face `f` that
+/// the weight of the mixture makes, seen from the owner, and the mixture
+/// density of the face (the face-based pressure force of the two-fluid
+/// model, D555):
+///
+/// o_f = B_P·(x_f − x_P) + B_N·(x_N − x_f), ρ_f = (1 − w) ρ_P + w ρ_N
+///
+/// with B and ρ of the cells from [`mixture_weight`]. Each cell's mixture
+/// weighs up to the face, so that p_N − p_P = o_f in a layered mixture at
+/// rest wherever its interface lies on the faces; ρ_f is the density that a
+/// common acceleration of the two half cells sees (w is the owner's
+/// interpolation weight, the neighbour's share of the distance). On a
+/// boundary face o_f = B_P·(x_f − x_P) and ρ_f = ρ_P.
+///
+/// # Safety
+/// The arrays have an entry for `f` and its cells (`rho` may be empty: the
+/// density is then 0).
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn mixture_jump<T: Real>(
+    f: usize,
+    topo: &Topology<'_>,
+    weight: &[T],
+    cell_centroid: &Vec3<'_, T>,
+    face_centroid: &Vec3<'_, T>,
+    shift: &Vec3<'_, T>,
+    body: &Vec3<'_, T>,
+    rho: &[T],
+) -> (T, T) {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let p = ld(topo.owner, f) as usize;
+        let xf = face_centroid.at(f);
+        let op = dot(body.at(p), sub(xf, cell_centroid.at(p)));
+        let at = |c| if rho.is_empty() { T::ZERO } else { ld(rho, c) };
+        if f >= topo.n_interior {
+            return (op, at(p));
+        }
+        let n = ld(topo.neighbour, f) as usize;
+        let xn = crate::fv::neighbour_centroid(f, n, topo, cell_centroid, shift);
+        let w = ld(weight, f);
+        (
+            op + dot(body.at(n), sub(xn, xf)),
+            (T::ONE - w) * at(p) + w * at(n),
+        )
+    }
+}
+
+/// The face-based pressure force of cell `c` (D555): the least-squares
+/// gradient of the pressure with the hydrostatic jump of the mixture taken
+/// off at each face and the rest divided by the density of the face,
+///
+/// G_P = ρ_P Σ_f w_f (φ_N − φ_P − o_f)/ρ_f,
+///
+/// with the weights w_f of the pressure gradient ([`crate::fv::lsq_gradient`]).
+/// G_P is zero in every cell of a mixture at rest, also in the two cells
+/// beside an interface, where the gradient of the cell averages the two
+/// slopes of the pressure and the cell force of its own fractions does not
+/// match that average. The ratio ρ_P/ρ_f gives a light cell beside a heavy
+/// one the acceleration of the face, not the pressure slope of the heavy
+/// side; where the mixture is uniform G_P is the gradient less B, on
+/// every mesh. Zero-gradient boundary faces (`bc.a` = 1) carry no jump: the
+/// force on a wall is the hydrostatic one. `offset` empty: none (the
+/// pressure correction); with `body` the cell's B_P is added, so that the
+/// result stands in place of ∇p.
+///
+/// # Safety
+/// As [`crate::fv::lsq_gradient`]; `offset` and `rho_f` have an entry per
+/// face, `rho` one per cell.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn face_force<T: Real>(
+    c: usize,
+    topo: &Topology<'_>,
+    w: &Vec3<'_, T>,
+    phi: &[T],
+    bc: &crate::fv::Boundary<'_, T>,
+    offset: &[T],
+    rho_f: &[T],
+    rho: &[T],
+    body: &Vec3<'_, T>,
+) -> [T; 3] {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let pc = ld(phi, c);
+        let lo = ld(topo.cell_ptr, c) as usize;
+        let hi = ld(topo.cell_ptr, c + 1) as usize;
+        let mut s = [T::ZERO; 3];
+        let mut k = lo;
+        while k < hi {
+            let (f, is_nb) = crate::unpack_face(ld(topo.cell_faces, k));
+            let o = if offset.is_empty() {
+                T::ZERO
+            } else {
+                ld(offset, f)
+            };
+            let d = if f < topo.n_interior {
+                if is_nb {
+                    ld(phi, ld(topo.owner, f) as usize) - pc + o
+                } else {
+                    ld(phi, ld(topo.neighbour, f) as usize) - pc - o
+                }
+            } else {
+                let fb = f - topo.n_interior;
+                bc.value(fb, pc) - pc - (T::ONE - ld(bc.a, fb)) * o
+            };
+            let a = d / ld(rho_f, f);
+            let wk = w.at(k);
+            s[0] += wk[0] * a;
+            s[1] += wk[1] * a;
+            s[2] += wk[2] * a;
+            k += 1;
+        }
+        let r = ld(rho, c);
+        let b = if body.x.is_empty() {
+            [T::ZERO; 3]
+        } else {
+            body.at(c)
+        };
+        [r * s[0] + b[0], r * s[1] + b[1], r * s[2] + b[2]]
+    }
+}
+
+/// Inputs of [`phase_flux`].
+#[derive(Clone, Copy)]
+pub struct PhaseFluxInputs<'a, T> {
+    /// The inputs of the Rhie–Chow flux of the phase (D-weighted form: the
+    /// pressure force of the cells is `grad_p` − `body`).
+    pub flux: crate::flow::FluxInputs<'a, T>,
+    /// α_k per cell.
+    pub alpha: &'a [T],
+    /// ρ_mix per cell.
+    pub rho: &'a [T],
+    /// ρ_mix per face ([`mixture_jump`]).
+    pub rho_f: &'a [T],
+    /// D^C per cell (empty: no pressure coefficient).
+    pub dc: &'a [T],
+    /// 1 on closed boundary faces ([`crate::flow::close_backflow`]).
+    pub closed: &'a [T],
+}
+
+/// Face mass flux of a phase (kg/s, out of the owner) and its pressure
+/// coefficient c_f with the face-based pressure force (D555).
+///
+/// Two weights differ from [`crate::flow::face_mass_flux`]:
+///
+/// * The cell values take the fraction of the phase into their weights,
+///   w_α = w α_P/(w α_P + (1 − w) α_N). A phase that is absent in a cell
+///   still has a velocity there, the slip of a last drop or bubble (several
+///   m/s for water in air); interpolated by distance alone it reaches the
+///   interface face, where the phase is present on the other side, and the
+///   layers never come to rest. With the linear face fraction α_f = w α_P +
+///   (1 − w) α_N the volume flux α_f ū_k,f is the interpolated α_k u_k, so
+///   that the sum over the phases is the interpolated volume flux of the
+///   mixture.
+/// * The face mobility is D_f = (w_α ρ_P D_P + (1 − w_α) ρ_N D_N)/ρ_f: two
+///   half cells moved by one pressure jump have the inertia of ρ_f. The
+///   mean of D alone is that of the light side, 400 times too large between
+///   air and water.
+///
+/// In a uniform mixture both are the usual ones. Boundary faces take
+/// [`crate::flow::face_mass_flux`] and [`crate::flow::pressure_face`].
+/// Turned periodic faces do not occur (a two-fluid run refuses them).
+///
+/// # Safety
+/// As [`crate::flow::face_mass_flux`]; `alpha`, `rho` and `dc` have an
+/// entry per cell, `rho_f` one per face.
+#[inline(always)]
+pub unsafe fn phase_flux<T: Real>(f: usize, inp: &PhaseFluxInputs<T>) -> (T, T) {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let i = &inp.flux;
+        let (t, geo) = (&i.topo, &i.geo);
+        if f >= t.n_interior {
+            let cf = if inp.dc.is_empty() {
+                T::ZERO
+            } else {
+                crate::flow::pressure_face(f, t, geo, i.flux_kind, i.rho_face, inp.dc, inp.closed)
+            };
+            return (crate::flow::face_mass_flux(f, i), cf);
+        }
+        let p = ld(t.owner, f) as usize;
+        let n = ld(t.neighbour, f) as usize;
+        let xp = geo.cell_centroid.at(p);
+        let xn = crate::fv::neighbour_centroid(f, n, t, &geo.cell_centroid, &geo.shift);
+        let xf = geo.face_centroid.at(f);
+        let w = ld(geo.weight, f);
+        let wn = T::ONE - w;
+        // (the floor leaves the weights of a phase absent on both sides)
+        let floor = T::from_f64(1e-12);
+        let ap = w * (ld(inp.alpha, p).max_of(T::ZERO) + floor);
+        let an = wn * (ld(inp.alpha, n).max_of(T::ZERO) + floor);
+        let ap = ap / (ap + an);
+        let an = T::ONE - ap;
+        // the velocity, moved from the line of the centres to the face with
+        // the (limited) gradients
+        let r = [
+            xf[0] - (w * xp[0] + wn * xn[0]),
+            xf[1] - (w * xp[1] + wn * xn[1]),
+            xf[2] - (w * xp[2] + wn * xn[2]),
+        ];
+        let (up, un) = (i.u.at(p), i.u.at(n));
+        let (gp, gn) = (i.grad.at(p), i.grad.at(n));
+        let (sp, sn) = if i.bounded {
+            (i.psi.at(p), i.psi.at(n))
+        } else {
+            ([T::ONE; 3], [T::ONE; 3])
+        };
+        let mut uf = [T::ZERO; 3];
+        let mut c = 0;
+        while c < 3 {
+            uf[c] = ap * (up[c] + sp[c] * dot(gp[c], r)) + an * (un[c] + sn[c] * dot(gn[c], r));
+            c += 1;
+        }
+        // the pressure forces of the cells and of the face
+        let d = sub(xn, xp);
+        let (fp, fnb) = (
+            sub(i.grad_p.at(p), i.body.at(p)),
+            sub(i.grad_p.at(n), i.body.at(n)),
+        );
+        let (bp, bn) = (
+            ap * ld(inp.rho, p) / ld(inp.rho_f, f),
+            an * ld(inp.rho, n) / ld(inp.rho_f, f),
+        );
+        let df = bp * ld(i.d, p) + bn * ld(i.d, n);
+        let cells = ap * ld(i.d, p) * dot(fp, d) + an * ld(i.d, n) * dot(fnb, d);
+        let jump = ld(i.p, n) - ld(i.p, p) - ld(i.jump_offset, f);
+        let (dgeo, rho) = (ld(geo.dgeo, f), ld(i.rho_face, f));
+        let s = geo.area.at(f);
+        let mut m = rho * (dot(uf, s) - dgeo * (df * jump - cells)) + ld(i.relax, f);
+        if i.transient {
+            let dsf = bp * ld(i.ds, p) + bn * ld(i.ds, n);
+            if dsf > T::ZERO {
+                m += i.alpha * (T::ONE - df / dsf) * ld(i.time, f);
+            }
+        }
+        let cf = if inp.dc.is_empty() {
+            T::ZERO
+        } else {
+            rho * (bp * ld(inp.dc, p) + bn * ld(inp.dc, n)) * dgeo
+        };
+        (m, cf)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
     use super::*;
     use std::vec;
     use std::vec::Vec;
+
+    /// A vertical stack of cells of unequal heights between two walls, with
+    /// the least-squares weights of the pressure gradient (the walls' rows
+    /// with the zero normal gradient).
+    struct Stack {
+        owner: Vec<u32>,
+        neighbour: Vec<u32>,
+        cell_ptr: Vec<u32>,
+        cell_faces: Vec<u32>,
+        yc: Vec<f64>,
+        yf: Vec<f64>,
+        weight: Vec<f64>,
+        w: Vec<f64>,
+    }
+
+    impl Stack {
+        fn new(heights: &[f64]) -> Self {
+            let n = heights.len();
+            let mut edge = vec![0.0];
+            for h in heights {
+                edge.push(edge[edge.len() - 1] + h);
+            }
+            let yc: Vec<f64> = (0..n).map(|i| 0.5 * (edge[i] + edge[i + 1])).collect();
+            // the interior faces 0..n−1 (face i between i and i + 1), then
+            // the bottom and the top wall
+            let mut yf: Vec<f64> = edge[1..n].to_vec();
+            yf.extend([edge[0], edge[n]]);
+            let mut owner: Vec<u32> = (0..n as u32 - 1).collect();
+            owner.extend([0, n as u32 - 1]);
+            let neighbour: Vec<u32> = (1..n as u32).collect();
+            let weight = (0..n - 1)
+                .map(|i| (yc[i + 1] - yf[i]) / (yc[i + 1] - yc[i]))
+                .collect();
+            let (mut cell_ptr, mut cell_faces, mut w) = (vec![0], Vec::new(), Vec::new());
+            for c in 0..n {
+                let below = if c > 0 {
+                    (crate::pack_face(c as u32 - 1, true), yc[c - 1] - yc[c])
+                } else {
+                    (crate::pack_face(n as u32 - 1, false), yf[n - 1] - yc[c])
+                };
+                let above = if c + 1 < n {
+                    (crate::pack_face(c as u32, false), yc[c + 1] - yc[c])
+                } else {
+                    (crate::pack_face(n as u32, false), yf[n] - yc[c])
+                };
+                // ω = 1/d²: G = Σ ω d² = 2, w = d/(2 d²)
+                for (f, d) in [below, above] {
+                    cell_faces.push(f);
+                    w.push(0.5 / d);
+                }
+                cell_ptr.push(cell_faces.len() as u32);
+            }
+            Self {
+                owner,
+                neighbour,
+                cell_ptr,
+                cell_faces,
+                yc,
+                yf,
+                weight,
+                w,
+            }
+        }
+
+        /// The jumps and densities of the faces and the force of the cells
+        /// for the fractions `eps` and the pressure `p` (y component).
+        fn force(&self, eps: &[f64], p: &[f64], hydrostatic: bool) -> Vec<f64> {
+            let (nc, nf) = (self.yc.len(), self.owner.len());
+            let topo = Topology {
+                owner: &self.owner,
+                neighbour: &self.neighbour,
+                cell_ptr: &self.cell_ptr,
+                cell_faces: &self.cell_faces,
+                n_interior: nc - 1,
+                periodic: nc - 1,
+                turn: &[],
+            };
+            let (zc, zf, zw) = (vec![0.0; nc], vec![0.0; nf], vec![0.0; self.w.len()]);
+            let v = |y, z| Vec3 { x: z, y, z };
+            let rho: Vec<f64> = eps.iter().map(|e| 1000.0 + e).collect();
+            let b: Vec<f64> = eps.iter().map(|e| -9.81 * e).collect();
+            let (mut o, mut rf) = (vec![0.0; nf], vec![0.0; nf]);
+            for f in 0..nf {
+                // SAFETY: the arrays have the sizes of the stack.
+                (o[f], rf[f]) = unsafe {
+                    mixture_jump(
+                        f,
+                        &topo,
+                        &self.weight,
+                        &v(&self.yc, &zc),
+                        &v(&self.yf, &zf),
+                        &v(&[], &[]),
+                        &v(&b, &zc),
+                        &rho,
+                    )
+                };
+            }
+            let bc = crate::fv::Boundary {
+                a: &[1.0, 1.0],
+                b: &[0.0, 0.0],
+                jump: &[],
+            };
+            let (off, body) = if hydrostatic {
+                (&o[..], v(&b, &zc))
+            } else {
+                (&[][..], v(&[], &[]))
+            };
+            (0..nc)
+                .map(|c| {
+                    // SAFETY: as above.
+                    let r = unsafe {
+                        face_force(c, &topo, &v(&self.w, &zw), p, &bc, off, &rf, &rho, &body)
+                    };
+                    r[1] - if hydrostatic { b[c] } else { 0.0 }
+                })
+                .collect()
+        }
+    }
+
+    /// Air over oil over water at rest on cells of unequal heights: the
+    /// face-based pressure force is zero in every cell, at the interfaces
+    /// and at both walls (D555); the gradient of the pressure less the
+    /// weight of the cell is half the jump of the weights there.
+    #[test]
+    fn layers_at_rest_have_no_force() {
+        let s = Stack::new(&[1.0, 2.0, 1.5, 0.5, 1.0, 3.0]);
+        let eps = [0.0, 0.0, -150.0, -150.0, -998.8, -998.8];
+        // the reduced pressure of the layers, integrated through the cells
+        let mut p = vec![0.0];
+        for i in 0..5 {
+            let dp = -9.81 * (eps[i] * (s.yf[i] - s.yc[i]) + eps[i + 1] * (s.yc[i + 1] - s.yf[i]));
+            p.push(p[i] + dp);
+        }
+        for (c, x) in s.force(&eps, &p, true).iter().enumerate() {
+            assert!(x.abs() < 1e-9, "cell {c}: {x:e} N/m3");
+        }
+    }
+
+    /// A mixture accelerating as one body: p_N − p_P − o_f = −ρ_f a d, and
+    /// each cell takes −ρ_P a, a light cell beside a heavy one too (D555).
+    #[test]
+    fn an_interface_accelerates_as_one_body() {
+        let s = Stack::new(&[1.0, 1.0, 1.0, 1.0]);
+        let eps = [0.0, 0.0, -998.8, -998.8];
+        let a = 3.0;
+        let mut p = vec![0.0];
+        for i in 0..3 {
+            let half = |c: usize, d: f64| ((-9.81) * eps[c] - (1000.0 + eps[c]) * a) * d;
+            p.push(p[i] + half(i, 0.5) + half(i + 1, 0.5));
+        }
+        let f = s.force(&eps, &p, true);
+        // (the wall rows of the outer cells hold the fluid at the wall)
+        for c in [1, 2] {
+            let x = -(1000.0 + eps[c]) * a;
+            assert!((f[c] - x).abs() < 1e-9 * x.abs().max(1.0), "{} {x}", f[c]);
+        }
+    }
+
+    /// The weight of a mixture (D555): one phase alone has its own, locked
+    /// phases the mean, phases that fall freely the harmonic mean; and at
+    /// that pressure gradient the eliminated velocities of air and drops
+    /// at any slip move no net volume.
+    #[test]
+    fn the_weight_of_a_mixture_moves_no_volume() {
+        let g = [0.0_f64, -9.81, 0.0];
+        let ph = |alpha, d, rho, drag| PhaseWeight {
+            alpha,
+            d,
+            rho,
+            drag: [0.0, drag, 0.0],
+        };
+        let (rg, rl) = (1.2, 998.2);
+        let alone = mixture_weight(&[ph(1.0, 0.8, rg, 0.0), ph(0.0, 0.0, rl, 0.0)], g);
+        assert!((alone.0[1] - (rg - rl) * g[1]).abs() < 1e-9 && (alone.1 - rg).abs() < 1e-12);
+        let locked = mixture_weight(&[ph(0.7, 0.3, rg, 0.0), ph(0.3, 0.3, rl, 0.0)], g);
+        let mix = 0.7 * rg + 0.3 * rl;
+        assert!((locked.0[1] - (mix - rl) * g[1]).abs() < 1e-9 && (locked.1 - mix).abs() < 1e-9);
+        let free = mixture_weight(&[ph(0.7, 1.0 / rg, rg, 0.0), ph(0.3, 1.0 / rl, rl, 0.0)], g);
+        let h = 1.0 / (0.7 / rg + 0.3 / rl);
+        assert!((free.0[1] - (h - rl) * g[1]).abs() < 1e-9 && (free.1 - h).abs() < 1e-9);
+        // a step of 1 ms from the slip s with the drag K: the rows
+        // a_k = α_k ρ_k/Δt with the forces α_k (b_k − B)
+        let (dt, ag, al) = (1e-3, 0.98, 0.02);
+        for (k, s) in [(0.0, 3.0), (30.0, 0.5), (6.0, 32.4), (1e6, 0.01)] {
+            let (diag_g, diag_l) = (ag * rg / dt + k, al * rl / dt + k);
+            // (the volume V = 1: d_k = V/a_k of the separate rows)
+            let (dg, dl) = eliminate_d(1.0, k, ag, 1.0 / diag_g, 1.0 / diag_l);
+            let phases = [
+                // the liquid falls with s through the resting gas
+                ph(ag, dg, rg, -k * s),
+                ph(al, dl, rl, 0.0),
+            ];
+            let (b, _) = mixture_weight(&phases, g);
+            let f = [ag * ((rg - rl) * g[1] - b[1]), -al * b[1]];
+            // a_g v_g − K v_l = α_g ρ_g/Δt·0 + f_g, the same for the liquid
+            let (rhs_g, rhs_l) = (f[0], al * rl / dt * (-s) + f[1]);
+            let det = diag_g * diag_l - k * k;
+            let vg = (rhs_g * diag_l + k * rhs_l) / det;
+            let vl = (rhs_l * diag_g + k * rhs_g) / det;
+            let change = ag * vg + al * (vl + s);
+            assert!(
+                change.abs() < 1e-9 * (1.0 + s),
+                "K {k} slip {s}: {change:e}"
+            );
+        }
+    }
+
+    /// The stress of a phase (D555): all of it in a uniform mixture, none
+    /// across the face where the phase ends.
+    #[test]
+    fn a_phase_carries_no_stress_beyond_its_end() {
+        assert!((stress_share(0.3_f64, 0.4, 0.4) - 1.0).abs() < 1e-15);
+        assert_eq!(stress_share(0.5_f64, 1.0, 0.0), 0.0);
+        assert_eq!(stress_share(0.5_f64, 0.0, 0.0), 0.0);
+        // two half cells in series
+        let (w, ap, an) = (0.25_f64, 0.2, 0.9);
+        let series = 1.0 / ((1.0 - w) / ap + w / an);
+        let linear = w * ap + (1.0 - w) * an;
+        assert!((stress_share(w, ap, an) * linear - series).abs() < 1e-15);
+    }
+
+    /// The flux of a phase (D555): between two cells of a uniform mixture
+    /// it is the flux of [`crate::flow::face_mass_flux`]; at the end of a
+    /// layer it takes the velocity of the layer alone, not that of the
+    /// absent phase, and the mobility of the two half cells in series.
+    #[test]
+    fn the_flux_of_a_phase_at_the_end_of_its_layer() {
+        let s = Stack::new(&[1.0, 1.0]);
+        let topo = Topology {
+            owner: &s.owner,
+            neighbour: &s.neighbour,
+            cell_ptr: &s.cell_ptr,
+            cell_faces: &s.cell_faces,
+            n_interior: 1,
+            periodic: 1,
+            turn: &[],
+        };
+        let (z2, z3, one) = ([0.0_f64; 2], [0.0_f64; 3], [1.0_f64; 3]);
+        let (u, gp, body, p) = ([0.2, -4.0], [3.0, 5.0], [1.0, 2.0], [0.0, 7.0]);
+        let v = |y, z| Vec3 { x: z, y, z };
+        let run = |alpha: [f64; 2], rho: [f64; 2], d: [f64; 2]| {
+            let flux = crate::flow::FluxInputs {
+                topo,
+                geo: crate::flow::FaceGeometry {
+                    area: v(&one, &z3),
+                    face_centroid: v(&s.yf, &z3),
+                    cell_centroid: v(&s.yc, &z2),
+                    dgeo: &one,
+                    k: v(&z3, &z3),
+                    weight: &s.weight,
+                    shift: v(&[], &[]),
+                },
+                rho_face: &one,
+                u: v(&u, &z2),
+                grad: crate::flow::VelocityGradient {
+                    x: v(&z2, &z2),
+                    y: v(&z2, &z2),
+                    z: v(&z2, &z2),
+                },
+                p: &p,
+                grad_p: v(&gp, &z2),
+                pb: &z2,
+                pset: &z2,
+                ub: v(&z2, &z2),
+                flux_kind: &[crate::flow::FLUX_FIXED; 2],
+                mom_kind: &[crate::flow::MOM_FIXED; 2],
+                d: &d,
+                relax: &z3,
+                transient: false,
+                ds: &[],
+                time: &[],
+                alpha: 1.0,
+                psi: v(&[], &[]),
+                bounded: false,
+                jump_offset: &z3,
+                body: v(&body, &z2),
+            };
+            let rho_f = [0.5 * (rho[0] + rho[1]), rho[0], rho[1]];
+            let inp = PhaseFluxInputs {
+                flux,
+                alpha: &alpha,
+                rho: &rho,
+                rho_f: &rho_f,
+                dc: &d,
+                closed: &[0.0, 0.0],
+            };
+            // SAFETY: the arrays have the sizes of the two cells.
+            unsafe { (phase_flux(0, &inp), crate::flow::face_mass_flux(0, &flux)) }
+        };
+        let ((m, cf), plain) = run([0.3, 0.3], [700.0, 700.0], [0.1, 0.3]);
+        assert!(
+            (m - plain).abs() < 1e-14 && (cf - 0.2).abs() < 1e-15,
+            "{m} {plain} {cf}"
+        );
+        // water below air: the water cell is alone in the flux
+        let (rl, rg) = (1000.0, 1.0);
+        let ((m, cf), _) = run([1.0, 0.0], [rl, rg], [1.0 / rl, 1.0 / rg]);
+        let rf = 0.5 * (rl + rg);
+        let want = 0.2 - (7.0 / rf - (3.0 - 1.0) / rl);
+        assert!(
+            (m - want).abs() < 1e-9 && (cf - 1.0 / rf).abs() < 1e-12,
+            "{m} {want} {cf}"
+        );
+    }
 
     /// With one dispersed phase the N-phase elimination is the pair of
     /// [`eliminate`] and [`eliminate_d`] bit for bit.

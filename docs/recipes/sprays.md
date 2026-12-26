@@ -31,6 +31,9 @@ Part of the [Recipes](../recipes.md): droplets that move with and through the ga
 | 390a | [Dry humid air with a cold spray (condensation)](#spray-condensation) |
 | 396c | [Dry wet solid particles: sugar crystals in a flash dryer](#sugar-flash-dryer) |
 | 396d | [Spray dry a sugar solution: shrinking shells and sticky wall deposits](#sugar-spray-dryer) |
+| 527 | [Let a dense spray take its room and spread its exchange](#spray-dense) |
+| 545 | [Set up a diesel spray and compare it with measurements](#spray-a-validation) |
+| 549 | [Fluidise a bed of particles: a sugar dryer-cooler (MP-PIC)](#sugar-fluid-bed) |
 
 ---
 
@@ -1341,3 +1344,241 @@ transition (maltodextrin) is a material change: try
 
 Case: `examples/cases/flow/spray_sugar_spray_dryer.toml`;
 [gallery entry](../gallery/sprays.md#sugar-spray-dryer).
+
+---
+
+<a id="spray-dense"></a>
+## 527. Let a dense spray take its room and spread its exchange
+
+**Two keys of the two-way coupling.** Close to the nozzle the liquid fills a
+good part of a small cell, and a finer mesh puts the whole exchange of a
+parcel into ever fewer cells. `[spray.coupling]` takes care of both:
+
+```toml
+[energy]
+density = "variable"               # the room of the liquid enters through it
+
+[spray.coupling]
+mode = "two-way"
+spreading_radius = 5e-4            # m: the exchange over a sphere of this radius
+liquid_volume = "displaces-gas"    # the gas fills what the liquid leaves
+max_liquid_fraction = 0.6          # (default) the most the gas equations take
+
+[spray.collision]                  # with drop collisions (recipe 335)
+model = "ntc"
+outcomes = "post"
+cell = 5e-4
+```
+
+- **`spreading_radius`**: a parcel sees the mean gas of the cells within
+  this radius of its cell and gives them its momentum, heat and vapour, by
+  their volume in the sphere (after Torelli et al. 2014). Take a physical
+  length, about the width of the spray where it breaks up, not a number of
+  cells: on cells larger than the sphere the exchange stays in the cell of
+  the parcel. Symmetry planes and slip walls mirror the sphere; two parallel
+  planes within its reach are refused.
+- **`liquid_volume = "displaces-gas"`**: the gas equations are solved for ε ρ
+  with ε = 1 − α, so new liquid pushes its volume of gas out of the cell.
+  `spray.csv` gets the largest share the gas equations took
+  (`liquid_share_max`) and the number of cells held at `max_liquid_fraction`
+  (`liquid_capped_cells`); `fields.vtkhdf` gets `liquid_volume_fraction`.
+- The parcels and the output always see the true gas density.
+- **When a run needs it.** With a variable gas density and cells of 0.25 to
+  0.5 mm, Spray A with the exchange in the own cell diverges; more passes
+  do not help, the sphere does. Watch `coupling_max` in `spray.csv`: above
+  about 1 the drops of one cell carry more than its gas can answer in a
+  step.
+- **Slow?** The parcel passes set the run time. Try `[spray.evaporation]
+  max_temperature_change = 10` (default 2 K): three times faster here with
+  the same liquid length.
+- Both need the two-way transient coupling; the parcels are then tracked by
+  the CPU threads in a GPU run too.
+
+The case `examples/cases/flow/spray_a_dense.toml` runs ECN Spray A with all
+three. One command checks the feature:
+
+```bash
+python3 tools/check/spray_dense.py
+```
+
+See the [gallery entry](../gallery/sprays.md#spray-dense) for the mesh
+study.
+
+<a id="spray-a-validation"></a>
+## 545. Set up a diesel spray and compare it with measurements
+
+**From the data of the experiment to a case, in the order of their effect.**
+The example is `examples/cases/flow/spray_a.toml`, ECN Spray A.
+
+1. **The injection as measured.** The hole, its coefficients and the rate
+   over time, ramp included; no `speed` and `diameter`, so that mass and
+   momentum both fit the hole (recipe 318):
+
+```toml
+[[injector]]
+hole_diameter = 8.37e-5            # m, the measured hole, not the nominal one
+area_contraction = 0.98
+discharge_coefficient = 0.89
+rate = [[0.0, 0.0], [2e-5, 2.28e-3], [7e-4, 2.45e-3], [1.45e-3, 2.29e-3], [1.5e-3, 0.0]]
+```
+
+2. **Fine cells at the nozzle, a sphere of the same size.** The young jet is
+   0.1 mm wide. Laid over cells of 0.5 mm it starts 2 mm wide and far too
+   slow. Take about 1.5 times the hole for the first 10 mm, grade outwards,
+   and give the exchange the same length:
+
+```toml
+[mesh.generate.segments]
+x = [ { to = 0.01, cells = 80 }, { to = 0.06, cells = 60, ratio = 14.0 } ]
+y = [ { to = 0.001, cells = 8 }, { to = 0.02, cells = 20, ratio = 18.0 } ]
+z = [ { to = 0.001, cells = 8 }, { to = 0.02, cells = 20, ratio = 18.0 } ]
+
+[spray.coupling]
+spreading_radius = 1.25e-4         # m
+liquid_volume = "displaces-gas"
+```
+
+3. **The turbulence of the vessel.** A tiny initial k leaves the jet laminar
+   behind the nozzle, and the liquid runs half as far again as measured.
+   Take the measured fluctuation (`k = 1.5 u'²`) and a length of the size of
+   the jet, not of the vessel:
+
+```toml
+[turbulence]
+model = "k-epsilon"
+wall_treatment = "scalable"
+constants = { c_epsilon1 = 1.52 }  # a round jet; 1.44 spreads too fast
+
+[initial]
+k = 0.735                          # 0.7 m/s in each direction
+epsilon = 516.0                    # a length of 0.2 mm
+```
+
+4. **Converge the gas within the step.** The default of a transient run is
+   one outer iteration. A spray at 600 m/s then leaves false velocities of
+   10 m/s in the whole vessel, also ahead of the jet:
+
+```toml
+[solver]
+outer_iterations = 8
+```
+
+5. **Breakup last.** Fit the vapour penetration first: it follows the
+   momentum and the mixing, hardly the drops. Then set the size of the drops
+   by `c_rt` until the liquid length fits:
+
+```toml
+[spray.breakup]
+model = "kh-rt"
+drag = "corrected-distortion"
+b1 = 40.0
+breakup_length = 10.0
+c_rt = 0.5                         # smaller drops, shorter liquid
+```
+
+6. **Compare like with like.** `[spray.ecn]` writes both lengths by the
+   definitions of the experiments into `spray.csv` (recipe 319).
+
+Run it, download the measured data and draw both:
+
+```bash
+cargo run --release -p foehncraft-cli -- flow examples/cases/flow/spray_a.toml --out output/spray_a
+python3 -m tools.plot.spray_a output/pictures output/spray_a output/ecn
+```
+
+**A long run on a shared machine**: `--set run.restart_every=50` writes
+restart files to go on from.
+
+**Another temperature**: change `[fluid] temperature`, `[energy] initial`
+and the operating pressure together, so that the gas density stays
+(p = ρ R T / M).
+
+One command checks the case (first 40 µs, about ten minutes; `--long` runs
+all of it against the measurements):
+
+```bash
+python3 tools/check/spray_a.py
+```
+
+See the [gallery entry](../gallery/sprays.md#spray-a-validation) for the
+comparison.
+---
+
+<a id="sugar-fluid-bed"></a>
+## 549. Fluidise a bed of particles: a sugar dryer-cooler (MP-PIC)
+
+Particles that fill a good part of the room: a fluid bed, a hopper outlet,
+the lower end of a riser. Three tables make a bed of any spray.
+
+```toml
+[energy]
+density = "variable"               # the room of the particles enters through it
+
+[spray.coupling]
+mode = "two-way"
+
+[spray.dense]                      # dense particle flow; every key has a default
+drag = "gidaspow"                  # wen-yu, beetstra or ergun
+transfer = "gunn"                  # heat and vapour transfer of a packed crowd
+close_packing = 0.63               # solids share of particles poured at random
+
+[[spray.fill]]                     # the bed at the start
+lower = [0.0, 0.0, 0.0]
+upper = [0.4, 0.05, 0.01]
+solid_fraction = 0.55
+parcels_per_cell = 8
+size = { distribution = "rosin-rammler", mean = 6e-4, spread = 4.0, min = 3.5e-4, max = 9e-4 }
+
+[spray.boundary.ymin]              # the air distributor is an inlet that holds the bed
+mode = "rebound"
+```
+
+1. **Pick the gas velocity from the minimum fluidisation velocity.** Set
+   Ergun's pressure gradient equal to the weight of the bed per volume,
+   (ρ_p − ρ) g φ. For 0.5 mm glass beads that is 0.17 m/s at a solids share
+   of 0.63 and 0.21 m/s at 0.60. Bubbling beds run at two to five times
+   that; the free fall velocity of the smallest particle is the upper limit.
+2. **Cells of about ten particle diameters.** The model follows a crowd,
+   not single contacts; a bubble needs several cells across.
+3. **Eight to twenty parcels per cell of the packed bed.** Fewer make the
+   solids share noisy.
+4. **Time step.** A particle should cross less than a fifth of a cell
+   per step: 1 ms here. Too long a step packs the bed above close packing.
+   `solids_max` in `spray.csv` (the fullest cell) shows it: its mean over
+   time should lie near `close_packing`, with short peaks above it in a
+   bubbling bed.
+5. **Let the coupling converge or give it two passes.** `passes =
+   "converged"` with `tolerance = 5e-3` and `max_passes = 3` or 4;
+   `coupling_lag` in `spray.csv` is what is left.
+6. **Wet solids** ([recipe 396c](#sugar-flash-dryer)) work in the bed as in
+   a dilute stream; `[[spray.fill]] moisture` and `temperature` start a bed
+   near its working state, which saves the start-up time.
+7. **Let the solids out through a wall.** A real bed discharges through an
+   airlock: a `wall` for the gas with `[spray.boundary.<name>] mode =
+   "escape"` for the particles. A pressure outlet there blows the bed out.
+8. `[spray.dense]` switches `liquid_volume = "displaces-gas"` on by itself
+   and has its own exchange with the cells around a parcel, so it takes no
+   `spreading_radius`. It runs on the CPU.
+
+`spray.csv` gets `solids_max`, `stress_max_pa`, `collision_loss_j` (the
+kinetic energy the collisions took), `stress_newton` and `stress_cg` (the
+iterations of the stress solve); `fields.vtkhdf` gets
+`solid_volume_fraction`.
+
+The pressure drop of a bed against the gas velocity, as a first check of
+your own particles:
+
+```bash
+foehn flow examples/cases/flow/spray_fluidisation.toml \
+  --set "boundary.ymin.velocity=[0.0, 0.3, 0.0]" --set "initial.velocity=[0.0, 0.3, 0.0]"
+foehn flow examples/cases/flow/spray_sugar_fluid_bed.toml
+```
+
+One command checks the feature:
+
+```bash
+python3 tools/check/sugar_fluid_bed.py
+```
+
+See the [gallery entry](../gallery/sprays.md#sugar-fluid-bed) for the
+results and the limits.

@@ -59,6 +59,13 @@
 //! event per particle and second ([`fletcher_dry_radius`]). The dry radii
 //! of a population are log-normal ([`LogNormal`]).
 //!
+//! **Other vapours** (stage C11). The equations hold for any vapour; the
+//! liquid ([`FogLiquid`]) is water, a liquid of the library
+//! ([`crate::liquids`]) or one given by its Antoine equation and its
+//! surface tension. The rates of the self-consistent form meet those that
+//! Ogunronbi, Sepehri, Chen and Wyslouzil (2018) measured for n-heptane in
+//! a supersonic nozzle within a factor of ten.
+//!
 //! **Moments.** The fog is the number density n(r) per unit volume; its
 //! moments μ_k = ∫ r^k n dr, k = 0 … 2N − 1, carry N quadrature nodes
 //! (Wheeler 1974; the quadrature method of moments of McGraw 1997). The
@@ -125,9 +132,121 @@ pub fn water_surface_tension(t: f64) -> f64 {
     235.8e-3 * (1.256 * tau.ln_of()).exp_of() * (1.0 - 0.625 * tau)
 }
 
+/// The liquid of the fog (fog track C11): its vapour pressure and surface
+/// tension as functions of the temperature, below the triple point those
+/// of the supercooled liquid.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum FogLiquid {
+    /// Water: the vapour pressure of the IAPWS-95 auxiliary equation
+    /// ([`crate::evaporation::water`]) and [`water_surface_tension`].
+    #[default]
+    Water,
+    /// A liquid of the library, by its index in [`crate::liquids::ALL`].
+    Library(u32),
+    /// A liquid given by its Antoine equation and its surface tension at
+    /// one temperature.
+    Given(AntoineLiquid),
+}
+
+/// A liquid given by a few numbers ([`FogLiquid::Given`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AntoineLiquid {
+    /// A, B, C of ln(p/Pa) = A − B/(T + C), T in K.
+    pub antoine: [f64; 3],
+    /// Surface tension (N/m) at `t_sigma`.
+    pub sigma: f64,
+    /// Temperature (K) of `sigma`.
+    pub t_sigma: f64,
+    /// Critical temperature (K).
+    pub t_critical: f64,
+}
+
+impl AntoineLiquid {
+    /// The lowest T + C (K) of the Antoine equation: its pole is held off.
+    const T_POLE: f64 = 1.0;
+
+    /// Vapour pressure (Pa) at `t` (K).
+    #[inline]
+    pub fn saturation_pressure(&self, t: f64) -> f64 {
+        let [a, b, c] = self.antoine;
+        (a - b / (t.min(self.t_critical) + c).max(Self::T_POLE)).exp_of()
+    }
+
+    /// The temperature (K) at which the vapour pressure is `p`.
+    #[inline]
+    pub fn saturation_temperature(&self, p: f64) -> f64 {
+        if p.is_nan() || p <= 0.0 {
+            return 0.0;
+        }
+        let [a, b, c] = self.antoine;
+        let d = a - p.ln_of();
+        if d <= 0.0 {
+            return self.t_critical;
+        }
+        (b / d - c).min(self.t_critical)
+    }
+
+    /// Surface tension (N/m) at `t` (K) after Guggenheim (1945),
+    /// σ ∝ (1 − T/T_c)^(11/9); 0 at and above T_c.
+    #[inline]
+    pub fn surface_tension(&self, t: f64) -> f64 {
+        if t >= self.t_critical {
+            return 0.0;
+        }
+        let x = (self.t_critical - t) / (self.t_critical - self.t_sigma);
+        self.sigma * (11.0 / 9.0 * x.ln_of()).exp_of()
+    }
+
+    /// Latent heat (J/kg) at `t` (K) of the Antoine equation with an ideal
+    /// vapour (Clausius–Clapeyron), L = (R/M) T² d ln p/dT.
+    #[inline]
+    pub fn latent_heat(&self, t: f64, molar_mass: f64) -> f64 {
+        let [_, b, c] = self.antoine;
+        let d = (t + c).max(Self::T_POLE);
+        R / molar_mass * b * (t / d) * (t / d)
+    }
+}
+
+impl FogLiquid {
+    /// Vapour pressure (Pa) of the liquid at `t` (K).
+    #[inline]
+    pub fn saturation_pressure(&self, t: f64) -> f64 {
+        match self {
+            FogLiquid::Water => crate::evaporation::water::saturation_pressure(t),
+            FogLiquid::Library(i) => crate::liquids::by_index(*i).supercooled_pressure(t),
+            FogLiquid::Given(l) => l.saturation_pressure(t),
+        }
+    }
+
+    /// The temperature (K) at which the vapour pressure is `p` (Pa).
+    #[inline]
+    pub fn saturation_temperature(&self, p: f64) -> f64 {
+        match self {
+            FogLiquid::Water => crate::evaporation::water::saturation_temperature(p),
+            FogLiquid::Library(i) => {
+                crate::liquids::by_index(*i).supercooled_saturation_temperature(p)
+            }
+            FogLiquid::Given(l) => l.saturation_temperature(p),
+        }
+    }
+
+    /// Surface tension (N/m) of the liquid against its vapour at `t` (K).
+    #[inline]
+    pub fn surface_tension(&self, t: f64) -> f64 {
+        match self {
+            FogLiquid::Water => water_surface_tension(t),
+            FogLiquid::Library(i) => crate::liquids::by_index(*i).supercooled_surface_tension(t),
+            FogLiquid::Given(l) => l.surface_tension(t),
+        }
+    }
+}
+
 /// The state of the gas and the liquid of one cell.
 #[derive(Clone, Copy, Debug)]
 pub struct FogInput {
+    /// The liquid (its vapour pressure at the droplet temperature,
+    /// [`droplet_growth`]).
+    pub liquid: FogLiquid,
     /// Gas temperature (K).
     pub t: f64,
     /// Partial pressure of the vapour (Pa).
@@ -302,7 +421,7 @@ pub fn droplet_growth(i: &FogInput, r: f64) -> (f64, f64) {
     // the saturation pressure the droplet's surface must have to be in
     // equilibrium with the vapour, and its temperature
     let p_eq = i.p_v / over;
-    let t_eq = crate::evaporation::water::saturation_temperature(p_eq);
+    let t_eq = i.liquid.saturation_temperature(p_eq);
     let pure = !(i.p > i.p_v * (1.0 + 1e-9));
     if pure {
         let f = gyarmathy(i.lambda, r);
@@ -312,7 +431,7 @@ pub fn droplet_growth(i: &FogInput, r: f64) -> (f64, f64) {
     let f = fuchs_sutugin(i.lambda / r);
     let p = i.p;
     let g = |td: f64| -> f64 {
-        let pvs = (crate::evaporation::water::saturation_pressure(td) * over).min(0.999_999 * p);
+        let pvs = (i.liquid.saturation_pressure(td) * over).min(0.999_999 * p);
         let tm = 0.5 * (i.t + td);
         let m = f * i.diff * p * i.m_v / (R * tm * r) * ((p - pvs) / (p - i.p_v)).ln_of();
         i.k_g * f * (td - i.t) / r - i.latent * m
@@ -779,6 +898,7 @@ mod tests {
     fn humid(t: f64, s: f64) -> FogInput {
         let p_sat = water::saturation_pressure(t);
         FogInput {
+            liquid: FogLiquid::Water,
             t,
             p_v: s * p_sat,
             p_sat,
@@ -1096,6 +1216,7 @@ mod nuclei_tests {
     fn air(t: f64, s: f64) -> FogInput {
         let p_sat = water::saturation_pressure(t);
         FogInput {
+            liquid: FogLiquid::Water,
             t,
             p_v: s * p_sat,
             p_sat,
@@ -1245,5 +1366,125 @@ mod nuclei_tests {
         assert_eq!(one.below(0.99e-7, 0), 0.0);
         assert_eq!(one.below(1.0e-7, 0), 1.0);
         assert_eq!(one.radius_at(0.3), 1e-7);
+    }
+
+    /// n-heptane vapour in argon at 30 kPa.
+    fn heptane(t: f64, p_v: f64) -> FogInput {
+        let liquid = FogLiquid::Library(crate::liquids::index_of("n-heptane").unwrap());
+        FogInput {
+            liquid,
+            p_v,
+            p_sat: liquid.saturation_pressure(t),
+            sigma: liquid.surface_tension(t),
+            rho_l: 795.0,
+            m_v: 0.100202,
+            latent: 4.2e5,
+            k_g: 0.010,
+            diff: 1.5e-5,
+            lambda: 2.0e-7,
+            p: 5.0e3,
+            ..air(t, 1.0)
+        }
+    }
+
+    #[test]
+    fn heptane_nucleates_at_the_measured_rates() {
+        // Ogunronbi, Sepehri, Chen and Wyslouzil, J. Chem. Phys. 148,
+        // 144312 (2018), Table I: n-heptane in argon in a supersonic
+        // nozzle, (T K, p_v Pa, J 1/(cm³ s))
+        let measured = [
+            (145.06, 18.08, 5.48e17),
+            (149.77, 25.94, 4.97e17),
+            (154.63, 41.74, 2.91e17),
+            (160.09, 58.10, 2.59e17),
+            (162.05, 69.22, 2.28e17),
+            (165.08, 83.58, 1.94e17),
+            (168.35, 107.47, 1.22e17),
+        ];
+        for (t, p_v, j) in measured {
+            let i = heptane(t, p_v);
+            let r = nucleation(&i).j / (1e6 * j);
+            assert!((0.1..10.0).contains(&r), "{t} K: J/J_measured {r}");
+            // the plain classical rate is far too low for an alkane here
+            let classical = nucleation(&FogInput {
+                model: model::CLASSICAL,
+                ..i
+            })
+            .j / (1e6 * j);
+            assert!(classical < 1e-5, "{t} K: {classical:e}");
+        }
+    }
+
+    #[test]
+    fn heptane_needs_the_measured_critical_supersaturation() {
+        // Katz (1970) as tabulated by Heist and He (1994): one droplet per
+        // cm³ and second forms at S of 3 to 13 between 295 and 240 K
+        let critical = |t: f64| {
+            let (mut lo, mut hi) = (1.01f64, 100.0f64);
+            for _ in 0..60 {
+                let s = 0.5 * (lo + hi);
+                let p_sat = heptane(t, 1.0).p_sat;
+                let i = FogInput {
+                    rho_l: 700.0,
+                    ..heptane(t, s * p_sat)
+                };
+                if nucleation(&i).j > 1e6 {
+                    hi = s;
+                } else {
+                    lo = s;
+                }
+            }
+            lo
+        };
+        let (warm, cold) = (critical(295.0), critical(240.0));
+        assert!((3.0..4.5).contains(&warm), "{warm}");
+        assert!((9.0..13.5).contains(&cold), "{cold}");
+    }
+
+    #[test]
+    fn a_given_liquid_meets_the_library() {
+        // n-heptane by its Antoine equation (NIST WebBook, Willingham et
+        // al. 1945: log10(p/bar) = 4.02832 − 1268.636/(T − 56.199)) and
+        // σ = 20.14 mN/m at 293.15 K
+        let ln10 = core::f64::consts::LN_10;
+        let given = AntoineLiquid {
+            antoine: [4.02832 * ln10 + 1e5f64.ln(), 1268.636 * ln10, -56.199],
+            sigma: 0.02014,
+            t_sigma: 293.15,
+            t_critical: 540.2,
+        };
+        let library = heptane(300.0, 1.0).liquid;
+        let l = FogLiquid::Given(given);
+        for t in [300.0, 340.0, 370.0] {
+            let r = l.saturation_pressure(t) / library.saturation_pressure(t);
+            assert!((r - 1.0).abs() < 5e-3, "{t} {r}");
+            let r = l.surface_tension(t) / library.surface_tension(t);
+            assert!((r - 1.0).abs() < 0.03, "{t} {r}");
+            let back = l.saturation_temperature(l.saturation_pressure(t));
+            assert!((back - t).abs() < 1e-9, "{t} {back}");
+        }
+        // Clausius–Clapeyron of the Antoine equation against the latent
+        // heat of the library, the vapour ideal
+        let lat = given.latent_heat(300.0, 0.100202);
+        let nist = crate::liquids::N_HEPTANE.latent_heat(300.0);
+        assert!((lat / nist - 1.0).abs() < 0.02, "{lat} {nist}");
+        assert_eq!(l.surface_tension(541.0), 0.0);
+        assert_eq!(l.saturation_temperature(0.0), 0.0);
+        assert!(l.saturation_pressure(20.0) >= 0.0);
+    }
+
+    #[test]
+    fn a_heptane_droplet_grows_at_its_own_saturation_temperature() {
+        // the droplet-temperature law with another liquid: T_d between the
+        // gas and the dew point of the vapour, and no growth at S = 1
+        let mut i = heptane(200.0, 0.0);
+        i.law = law::DROPLET_TEMPERATURE;
+        i.p_v = 5.0 * i.p_sat;
+        let (g, td) = droplet_growth(&i, 1e-6);
+        let dew = i.liquid.saturation_temperature(i.p_v);
+        assert!(g > 0.0 && td > i.t && td < dew, "{g:e} {td} {dew}");
+        i.p_v = i.p_sat;
+        let (g, _) = droplet_growth(&i, 1e-3);
+        assert!(g.abs() < 1e-9, "{g:e}");
     }
 }
