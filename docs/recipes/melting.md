@@ -9,6 +9,8 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 | 512 | [A sharper front for water and other pure substances](#melting-sharp-front) |
 | 514 | [Freezing that lifts the surface](#melting-surface) |
 | 516 | [Ice and water near 4 °C: tanks, pipes, stores](#ice-water) |
+| 584 | [Freeze a casting: alloy, mould gap, hot spots](#casting) |
+| 592 | [Let the melt carry the solute: segregation](#segregation) |
 
 ---
 
@@ -263,3 +265,118 @@ of the body.
 iteration: at a large Courant number several of them swing to and fro. When
 the ice closes the pipe the inlet has nowhere to push the water to; drive
 the flow by a pressure difference if that can happen.
+
+---
+
+<a id="casting"></a>
+## 584. Freeze a casting: alloy, mould gap, hot spots
+
+**The alloy.** Give the freezing path that fits it. For a binary alloy the
+phase diagram has all it needs:
+
+```toml
+[materials.al-cu.melting]
+solidus = 821.4                      # K, the eutectic
+liquidus = 919.0
+path = "scheil"                      # or "lever"
+solvent_temperature = 933.5          # the pure metal
+partition = 0.17                     # solute in the solid over that in the melt
+latent_heat = 3.9e5
+solid = { specific_heat = 1000.0, conductivity = 170.0 }
+```
+
+`"scheil"` for solutes that hardly move in the solid (copper or silicon in
+aluminium), `"lever"` for those that do (carbon in steel). For an alloy of
+many elements take the curve from a measurement or a phase-diagram program:
+
+```toml
+path = "table"
+table = [[821.4, 0.05], [900.0, 0.4], [919.0, 1.0]]   # [K, liquid fraction]
+```
+
+The first point is the solidus; what is still liquid there freezes at that
+temperature.
+
+**The mould** is a solid region, and the heat passes to it through a gap
+that opens as the casting shrinks:
+
+```toml
+[interfaces.metal-mould]
+regions = ["fluid", "mould"]
+casting_gap = { liquid = 2500.0, solid = 1200.0, shrinkage_length = 0.02, expansion = 2.4e-5, gas_conductivity = 0.05 }
+```
+
+`liquid` and `solid` are heat transfer coefficients (W/(m² K)), the second
+for metal that has just set. `shrinkage_length` is the length that pulls the
+casting off this wall, for example half its width; without it (and without
+`expansion` and `gas_conductivity`) no gap opens. Take the coefficients from
+measurements on your process: they decide the freezing time in a metal
+mould, and hardly count in sand.
+
+**The records.**
+
+```toml
+[energy.melting.casting]
+niyama_at = 0.1                      # criterion a tenth above the solidus
+feeding_limit = 0.3                  # melt still flows above this fraction
+```
+
+The fields are `solidification_time`, `local_solidification_time`,
+`solidification_cooling_rate` and `niyama` (−1 where the metal has not come
+so far). `casting.csv` has the pools of melt that do not touch and the melt
+in the largest. The log ends with the hot spots, the latest first.
+
+**How to read it.** More than one pool means that a part has lost its
+feeder; the hot spot names the place. Make the way to it thicker, move the
+feeder or chill the place, and run again until one pool stays, that of the
+feeder. The criterion of Niyama is in √(K s)/m; divide by 7746 for the
+√(K min)/mm of the foundry tables. Compare it with the critical value of your
+alloy and leave out cells beside a corner, where one gradient per cell is
+rough.
+
+**Time step.** So small that a place takes ten steps or more to cool
+through the range. The run stops
+nothing by itself: let it go on until the feeder is the only melt left.
+
+---
+
+<a id="segregation"></a>
+## 592. Let the melt carry the solute: segregation
+
+Start from a casting with `path = "lever"` or `"scheil"` ([recipe
+584](#casting)) and add the solute:
+
+```toml
+[materials.lead-tin.melting]
+path = "lever"
+solvent_temperature = 600.65         # the pure metal
+liquidus = 488.618                   # of the alloy as it is poured
+solidus = 456.1754                   # the eutectic
+partition = 0.307
+latent_heat = 5.35e4
+dendrite_spacing = 40.0e-6           # sets the drag of the mush
+solute = { initial = 0.48, expansion = 0.45 }
+```
+
+- `initial`: the mass fraction in the metal as it is poured. The slope of
+  the liquidus follows from it: (liquidus − solvent_temperature)/initial.
+- `expansion`: −(1/ρ) dρ/dC of the melt, for a mass fraction C. Positive for
+  a solute that makes the melt lighter (tin in lead), negative for one that
+  makes it heavier (copper in aluminium). It needs `[buoyancy]` with
+  `model = "boussinesq"` and an `expansion_coefficient` that is not zero.
+- `diffusivity`: in the melt (m²/s), 0 by default. Metals have about 3 · 10⁻⁹:
+  seldom of weight beside the flow.
+
+Results are the fields `solute` (of the metal) and `solute_melt` (of its
+melt) and the file `segregation.csv`; its `_mean` has to stay the same in a
+closed box.
+
+**The dendrite spacing decides.** The melt flows through the mush, and the
+permeability goes with the square of `dendrite_spacing`. Take it from a
+micrograph of the casting; half the spacing is about a quarter of the
+segregation at first.
+
+**Mesh and time step.** The rich melt moves in a layer behind the front, a
+few cells wide. Compare two meshes before you trust the number at one place;
+the pattern comes out on a coarse mesh already. Take steps in which a cell
+does not freeze through more than a tenth.

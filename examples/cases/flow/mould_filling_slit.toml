@@ -1,5 +1,5 @@
 # A melt fills a slit under air: the exact check of the mould filling (step
-# 41, stage P2, D551).
+# 41, stage P2, D552).
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_filling_slit.toml
 #

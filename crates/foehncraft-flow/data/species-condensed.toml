@@ -1,10 +1,10 @@
-# Condensed species carried in a gas mixture (the fog of [fog]): liquid
-# water as a NASA-7 entry with a constant c_p. They count in the mass, the
+# Condensed species carried in a gas mixture (the fog of [fog]): the liquid
+# of a vapour as a NASA-7 entry. They count in the mass, the
 # c_p and the enthalpy of the mixture but not in its molar mass, its mole
 # fractions or its transport properties (a dusty gas: the liquid has no
 # volume and no partial pressure).
 #
-# H2O(L): c_p = 75.33 J/(mol K) (4181 J/(kg K), the liquid at 25 °C to
+# H2O(L): constant c_p = 75.33 J/(mol K) (4181 J/(kg K), the liquid at 25 °C to
 # 60 °C within 0.3 %), standard enthalpy of formation −285.83 kJ/mol and
 # standard entropy 69.95 J/(mol K) at 298.15 K (CODATA key values, Cox,
 # Wagman and Medvedev 1989). With the gas H2O of GRI the latent heat is
@@ -19,6 +19,76 @@ temperature = [200.0, 373.15, 647.096]
 coefficients = [
   [9.0601165e+00, 0.0, 0.0, 0.0, 0.0, -3.7078721e+04, -4.3207839e+01],
   [9.0601165e+00, 0.0, 0.0, 0.0, 0.0, -3.7078721e+04, -4.3207839e+01],
+]
+geometry = "condensed"
+well_depth = 0.0
+diameter = 0.0
+
+# The liquids of the other vapours of the library (fog track C11), written by
+# tools/data/condensed_species.py; do not edit by hand. The enthalpy of the
+# vapour record minus that of the liquid is the latent heat of the liquid
+# library.
+
+# n-heptane: latent heat with the vapour NC7H16 within 1.0 %, c_p within 2.1 % of the liquid library (183 to 392 K)
+[species."NC7H16(L)"]
+composition = { C = 7.0, H = 16.0 }
+molar_mass = 0.10020194
+temperature = [182.55, 371.56, 391.56]
+coefficients = [
+  [1.5859373244e+01, 4.0005778231e-02, 0.0, 0.0, 0.0, -3.3455875236e+04, -4.5369650423e+01],
+  [1.5859373244e+01, 4.0005778231e-02, 0.0, 0.0, 0.0, -3.3455875236e+04, -4.5369650423e+01],
+]
+geometry = "condensed"
+well_depth = 0.0
+diameter = 0.0
+
+# n-dodecane: latent heat with the vapour NC12H26 within 0.9 %, c_p within 2.6 % of the liquid library (264 to 509 K)
+[species."NC12H26(L)"]
+composition = { C = 12.0, H = 26.0 }
+molar_mass = 0.17033484
+temperature = [263.60, 489.45, 509.45]
+coefficients = [
+  [1.8911553191e+01, 8.7439088801e-02, 0.0, 0.0, 0.0, -5.1906772041e+04, -7.5233150081e+01],
+  [1.8911553191e+01, 8.7439088801e-02, 0.0, 0.0, 0.0, -5.1906772041e+04, -7.5233150081e+01],
+]
+geometry = "condensed"
+well_depth = 0.0
+diameter = 0.0
+
+# iso-octane: latent heat with the vapour IC8H18 within 0.6 %, c_p within 6.3 % of the liquid library (265 to 392 K)
+[species."IC8H18(L)"]
+composition = { C = 8.0, H = 18.0 }
+molar_mass = 0.11422852
+temperature = [265.00, 372.34, 392.34]
+coefficients = [
+  [5.5191217691e+00, 7.9899311653e-02, 0.0, 0.0, 0.0, -3.6388382348e+04, -3.9525556720e+01],
+  [5.5191217691e+00, 7.9899311653e-02, 0.0, 0.0, 0.0, -3.6388382348e+04, -3.9525556720e+01],
+]
+geometry = "condensed"
+well_depth = 0.0
+diameter = 0.0
+
+# methanol: latent heat with the vapour CH3OH within 2.1 %, c_p within 9.2 % of the liquid library (176 to 358 K)
+[species."CH3OH(L)"]
+composition = { C = 1.0, H = 4.0, O = 1.0 }
+molar_mass = 0.03204186
+temperature = [175.61, 337.63, 357.63]
+coefficients = [
+  [4.3190044496e+00, 2.1255896368e-02, 0.0, 0.0, 0.0, -3.0899964406e+04, -1.5472690673e+01],
+  [4.3190044496e+00, 2.1255896368e-02, 0.0, 0.0, 0.0, -3.0899964406e+04, -1.5472690673e+01],
+]
+geometry = "condensed"
+well_depth = 0.0
+diameter = 0.0
+
+# ammonia: latent heat with the vapour NH3 within 0.9 %, c_p within 3.0 % of the liquid library (196 to 260 K)
+[species."NH3(L)"]
+composition = { N = 1.0, H = 3.0 }
+molar_mass = 0.01703052
+temperature = [195.50, 239.83, 259.83]
+coefficients = [
+  [7.4144548048e+00, 8.2783654812e-03, 0.0, 0.0, 0.0, -1.0589627841e+04, -3.2052820144e+01],
+  [7.4144548048e+00, 8.2783654812e-03, 0.0, 0.0, 0.0, -1.0589627841e+04, -3.2052820144e+01],
 ]
 geometry = "condensed"
 well_depth = 0.0
