@@ -12,8 +12,10 @@ imageio-ffmpeg for its ffmpeg) when they are missing, and on the first call Blen
 ~/hero-render; nothing else is changed. `--gpu` is a part of the card's name or
 its UUID; a card in use is refused. `--test` stops after five stills and the
 estimate of the whole render. A call that was interrupted goes on where it
-stopped. The video is 4K (3840 x 2160); `--size 1920x1080` takes about a
-quarter of the time. `--samples` and `--fps` set the quality too.
+stopped. The video is 4K (3840 x 2160) with 16 samples a pixel, about 20 to
+35 s a picture on a Quadro RTX 4000, and differs from 128 samples by about
+two grey levels of 255. `--samples 128 --look '{}'` is the full quality and
+five times as slow; `--size`, `--samples`, `--look` and `--fps` set it.
 
 One line per step, PASS or FAIL; the video is in target/hero/gpu/hero.mp4.
 """
@@ -21,12 +23,14 @@ One line per step, PASS or FAIL; the video is in target/hero/gpu/hero.mp4.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shlex
 import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 BLENDER = "4.5.18"
@@ -63,7 +67,8 @@ def main():
     ap.add_argument("--gpu", required=True)
     ap.add_argument("--test", action="store_true")
     ap.add_argument("--size", default="3840x2160")
-    ap.add_argument("--samples", type=int, default=128)
+    ap.add_argument("--samples", type=int, default=16)
+    ap.add_argument("--look", help="quality settings as JSON, default movie.VIDEO_LOOK; '{}' is the full look of the stills")
     ap.add_argument("--fps", type=int, default=24)
     ap.add_argument("--work", default=os.path.join(ROOT, "target", "hero"))
     a = ap.parse_args()
@@ -93,8 +98,9 @@ def main():
     home = f"$HOME/{AWAY}"
     blender = f"$HOME/.venv/blender-{BLENDER}-linux-x64/blender"
     python = "$HOME/.venv/bin/python"
-    tag = f"{a.size}-{a.samples}-{a.fps}"                                  # one folder per quality
-    quality = f"--device gpu --size {a.size} --samples {a.samples} --fps {a.fps} --look {shlex.quote('{}')}"
+    look = json.dumps(movie.VIDEO_LOOK) if a.look is None else a.look
+    tag = f"{a.size}-{a.samples}-{a.fps}-{zlib.crc32(look.encode()):08x}"      # one folder per quality
+    quality = f"--device gpu --size {a.size} --samples {a.samples} --fps {a.fps} --look {shlex.quote(look)}"
 
     def movie_there(what, folder, more=""):
         return (f"cd {home}/code && CUDA_VISIBLE_DEVICES={card['uuid']} {python} -m tools.render.container_hero.movie "
