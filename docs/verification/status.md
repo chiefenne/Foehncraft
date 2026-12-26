@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**296 features: 51 verified, 244 partial, 1 unverified.**
+**297 features: 51 verified, 245 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -112,6 +112,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Energy | [Water and steam of IAPWS-IF97: states, saturation, transport properties and the if97 material form (SF7a)](#materials-if97-water-steam) | partial |
 | Energy | [One-dimensional water and steam tube circuits of a boiler: two-phase pressure drop, flow boiling, CHF margin and natural circulation (steam furnace SF7b)](#circuits-water-steam) | partial |
 | Energy | [Water and steam circuits behind the walls of a steady flow, coupled implicitly by a Robin condition per face (steam furnace SF7c)](#circuits-walls) | partial |
+| Flow | [Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)](#flow-rheology) | partial |
 | Conjugate heat transfer | [Solid regions, steady](#cht-steady) | verified |
 | Conjugate heat transfer | [Transient conjugate heat transfer](#cht-transient) | verified |
 | Conjugate heat transfer | [Thermal acceleration of solids (scaled ρ c_p, restored)](#cht-thermal-acceleration) | partial |
@@ -1733,6 +1734,29 @@ Gaps:
 - one tube per wall boundary: several tube groups on one wall need the boundary split in the mesh
 - the water side is the steady 1D circuit of SF7b with its gaps (no measured void or wall temperature, Bowring CHF built in)
 - at small heat a natural-circulation loop can also converge to a reversed-flow steady state; the start flows of the circuit file pick the branch
+
+## Flow
+
+<a id="flow-rheology"></a>
+
+### Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)
+
+**partial** (a model without reference data; gaps written) · id `flow.rheology` · switch `[materials.<name>.rheology]` · decisions D550
+
+- exact: [`power_law_slit`](../../examples/cases/flow/power_law_slit.toml), [`a_thinning_fluid_takes_its_exact_slit_profile`](../../crates/foehncraft-flow/tests/rheology.rs): a power-law fluid with the index 0.5 between two plates against its exact profile on meshes with randomly moved points: L2 error of the velocity 3.63e-3, 9.53e-4, 2.55e-4 on 512 to 8192 cells, observed orders 1.93 and 1.90 ([results](../gallery/plastics.md#melt-viscosity))
+- exact: [`a_thickening_fluid_takes_its_exact_slit_profile`](../../crates/foehncraft-flow/tests/rheology.rs): the index 1.5: observed orders 1.85 and 1.95
+- consistency: [`the_index_one_is_newtonian`](../../crates/foehncraft-flow/tests/rheology.rs): a power law with the index 1 gives the flow of the same constant viscosity
+- exact: [`power_law_slit_heating`](../../examples/cases/flow/power_law_slit_heating.toml), [`friction_heats_a_thinning_fluid_as_the_exact_profile`](../../crates/foehncraft-flow/tests/rheology.rs): the friction heat of the thinning fluid between two cold walls against the exact temperature: L2 error 6.50e-3, 1.46e-3, 3.60e-4 K at a rise of 0.283 K, observed orders 2.15 and 2.02 ([results](../gallery/plastics.md#melt-viscosity))
+- consistency: [`melt_slit_die`](../../examples/cases/flow/melt_slit_die.toml): a Cross-WLF melt through a 4:1 slit die with shear heating: 103 to 1765 Pa s, 3.07 K above the walls, the heat balance closed to 3e-8 (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#melt-viscosity))
+- exact: [`a_thick_fluid_runs_in_time`](../../crates/foehncraft-flow/tests/rheology.rs): a transient run of a fluid a thousand times thicker (viscous number of the time step above a thousand) ends on the exact profile, L2 error 3.8e-3 on 512 cells
+- contract (diagnostics): [`a_law_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/rheology.rs): the settings that do not work with a law yet end in RHE001 or RHE002
+
+Gaps:
+
+- no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop
+- the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case
+- laminar single-phase flows without regions, one rank, steady or implicit transient runs
+- evaluated on the host in every outer iteration; not run on a GPU yet
 
 ## Conjugate heat transfer
 
