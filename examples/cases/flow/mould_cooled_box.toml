@@ -1,0 +1,105 @@
+# A closed mould that cools its part: where the heat goes (step 41,
+# stage P5, D562).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_cooled_box.toml
+#
+# A closed slab of melt, 2 mm thick and 230 °C hot, between two mould
+# halves: 10 mm of steel each (`[mould]`), a coolant of 50 °C with
+# 5000 W/(m² K) behind them. Nothing flows; the part gives its heat to the
+# steel, the steel holds it for a while and passes it to the coolant.
+#
+# The table mould.csv is the account, in joules against the coolant
+# temperature: `part_heat` falls from 3.6 J to 0.05 J in 30 s,
+# `mould_heat` is what crossed the walls, `mould_stored` what the steel
+# holds (2.2 J at 6 s, the most) and `coolant_heat` what the coolant took.
+# The books close to round-off: what the part lost is what the mould got,
+# and what the mould got is what it holds plus what the coolant took. The
+# file mould_walls.csv holds the steel temperatures at the end; the next
+# cycle starts from them with `[mould] start_from = "<this output>"`.
+
+
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.005, 0.002, 0.001]
+cells = [20, 8, 1]
+
+[fluid]
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0
+index = 1.0
+source = "round numbers, no grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+
+[energy]
+initial = 503.15
+
+[mould]                        # steel between the cavity and the coolant
+walls = ["ymin", "ymax"]
+thickness = 0.010              # m
+layers = 10
+conductivity = 30.0            # W/(m K)
+density = 7800.0               # kg/m³
+specific_heat = 460.0          # J/(kg K)
+coolant_temperature = 323.15   # K
+coolant_coefficient = 5000.0   # W/(m² K)
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 0.02
+steps = 1500
+
+[output]
+fields_every = 1500
+
+[[output.probes]]
+name = "centre"
+point = [0.002625, 0.001125, 0.0005]
+
+[verification]
+require_convergence = false

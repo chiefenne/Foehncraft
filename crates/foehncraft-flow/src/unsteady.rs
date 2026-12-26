@@ -2349,6 +2349,10 @@ fn run_one<F: FnMut(&str)>(
         (Probes::new(&case, &extra, &loc, &v.geo), v)
     });
     let probe_temperature = case.energy.is_some();
+    // the mass share of crystal of a phase that crystallises (step 41, P4)
+    let probe_crystal = crate::crystallisation::phase(&case)?.map(|(_, law)| law);
+    // the degree of cure of a phase that cures (step 41, P7)
+    let probe_cure = crate::cure::phase(&case)?.is_some();
     let resumed = acc.is_some();
     let cont = (restart_from.is_some() || resumed).then_some(first_step);
     // (the files of the step of an event were written on the mesh before)
@@ -2524,6 +2528,58 @@ fn run_one<F: FnMut(&str)>(
             cont,
         )?)
     };
+    // the pools of melt of a casting (stage M1)
+    let casts = case
+        .energy
+        .as_ref()
+        .and_then(|e| e.melting.as_ref())
+        .is_some_and(|m| m.casting.is_some());
+    let mut casting_csv = if melting_regions.is_empty() || !casts {
+        None
+    } else {
+        let mut head = String::from("step,time");
+        for r in &melting_regions {
+            let _ = write!(head, ",{r}_pools,{r}_largest_pool");
+        }
+        Some(History::new(
+            out,
+            "casting.csv",
+            &crate::case::csv_preamble(
+                "casting",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                &head,
+            ),
+            &head,
+            cont,
+        )?)
+    };
+    // the solute of an alloy (stage M2)
+    let solutes = crate::cht::energy_fields_any(&mut fl)
+        .and_then(|(sc, _)| sc.solute_report())
+        .map_or(0, |r| r.len());
+    let mut segregation_csv = if solutes == 0 || solutes != melting_regions.len() {
+        None
+    } else {
+        let mut head = String::from("step,time");
+        for r in &melting_regions {
+            let _ = write!(head, ",{r}_mean,{r}_min,{r}_max,{r}_deviation");
+        }
+        Some(History::new(
+            out,
+            "segregation.csv",
+            &crate::case::csv_preamble(
+                "segregation",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                &head,
+            ),
+            &head,
+            cont,
+        )?)
+    };
     // the thermal stores (D275, porous plan PM3): stored heat, utilisation,
     // thermocline, and the heat transfer of the channels
     let store_regions: Vec<String> = case
@@ -2557,8 +2613,18 @@ fn run_one<F: FnMut(&str)>(
     } else {
         None
     };
+    // two fluids: what crystals and curing set free, and what leaves with
+    // the volume that a phase gives up
+    let heat_released = fl.crystallisation.is_some() || fl.cure.is_some();
+    let heat_volume = fl.vof.as_deref().is_some_and(|v| v.keeps_heat());
     let mut heat_csv = if last && !heat_regions.is_empty() {
         let mut head = String::from("step,time,conduction,convection,source,storage");
+        if heat_released {
+            head.push_str(",released");
+        }
+        if heat_volume {
+            head.push_str(",volume_heat");
+        }
         for r in &heat_regions {
             let _ = write!(head, ",{r}_storage");
         }
@@ -2660,6 +2726,12 @@ fn run_one<F: FnMut(&str)>(
         }
         if probe_temperature {
             let _ = write!(ph, ",{n}_T");
+        }
+        if probe_crystal.is_some() {
+            let _ = write!(ph, ",{n}_crystallinity");
+        }
+        if probe_cure {
+            let _ = write!(ph, ",{n}_cure");
         }
     }
     let mut probe_csv = if monitors && !probes.names.is_empty() {
@@ -2810,6 +2882,25 @@ fn run_one<F: FnMut(&str)>(
             &head,
             cont,
         )?)
+    };
+    let mut mould_csv = match fl.mould.as_deref() {
+        Some(m) => {
+            let head = m.csv_head();
+            Some(History::new(
+                out,
+                &suffix_name("mould", desc, last),
+                &crate::case::csv_preamble(
+                    "mould",
+                    name,
+                    crate::csvhead::Solve::Transient,
+                    None,
+                    &head,
+                ),
+                &head,
+                cont,
+            )?)
+        }
+        None => None,
     };
     let mut sph_csv = match &sph {
         Some(p) => {
@@ -3847,6 +3938,11 @@ fn run_one<F: FnMut(&str)>(
                     e.source,
                     e.storage.unwrap_or(0.0)
                 );
+                for (on, x) in [(heat_released, e.released), (heat_volume, e.volume_heat)] {
+                    if on {
+                        let _ = write!(row, ",{:e}", x.unwrap_or(0.0));
+                    }
+                }
                 for r in &heat_regions {
                     let v = e
                         .storage_regions
@@ -3880,6 +3976,29 @@ fn run_one<F: FnMut(&str)>(
                     ",{:e},{:e},{:e},{:e}",
                     r.liquid_fraction, r.liquid_volume, r.solid_volume, r.latent_heat
                 );
+            }
+            mc.row(&row);
+        }
+        if let Some(mc) = segregation_csv.as_mut()
+            && n.is_multiple_of(case.output.history_every)
+            && let Some((sc, _)) = crate::cht::energy_fields_any(&mut fl)
+            && let Some(regions) = sc.solute_report()
+        {
+            let mut row = format!("{n},{:e}", rp.time);
+            for r in &regions {
+                let [lo, hi] = r.range;
+                let _ = write!(row, ",{:e},{lo:e},{hi:e},{:e}", r.mean, r.deviation);
+            }
+            mc.row(&row);
+        }
+        if let Some(mc) = casting_csv.as_mut()
+            && n.is_multiple_of(case.output.history_every)
+            && let Some((sc, _)) = crate::cht::energy_fields_any(&mut fl)
+            && let Some((pools, _)) = sc.casting_report()
+        {
+            let mut row = format!("{n},{:e}", rp.time);
+            for p in &pools {
+                let _ = write!(row, ",{},{:e}", p.count, p.largest);
             }
             mc.row(&row);
         }
@@ -4017,6 +4136,17 @@ fn run_one<F: FnMut(&str)>(
         }
         if let (Some(v), Some(csv)) = (fl.vof.as_deref(), vof_csv.as_mut()) {
             csv.row(&v.csv_row(n, tr.clock.time, &fl.disc.cell_centroid));
+        }
+        // the fibres turn in the flow of the step (step 41, P6)
+        crate::fibres::advance(&mut fl, tr.clock.dt_prev)?;
+        // the resin cures for the step (step 41, P7)
+        crate::cure::advance(&mut fl, tr.clock.dt_prev)?;
+        // the mould takes the heat of the step (step 41, P5)
+        if fl.mould.is_some() {
+            crate::mould::advance(&mut fl, tr.clock.dt_prev, tr.clock.time)?;
+            if let (Some(m), Some(csv)) = (fl.mould.as_deref(), mould_csv.as_mut()) {
+                csv.row(&m.csv_row(n, tr.clock.time));
+            }
         }
         if let Some(csv) = les_csv.as_mut()
             && let Some(i) = crate::les_interface::integrals(&mut fl)?
@@ -4560,6 +4690,12 @@ fn run_one<F: FnMut(&str)>(
             if let Some(f) = melting_csv.as_mut() {
                 f.flush()?;
             }
+            if let Some(f) = segregation_csv.as_mut() {
+                f.flush()?;
+            }
+            if let Some(f) = casting_csv.as_mut() {
+                f.flush()?;
+            }
             if let Some(f) = storage_csv.as_mut() {
                 f.flush()?;
             }
@@ -4595,6 +4731,7 @@ fn run_one<F: FnMut(&str)>(
                 spray_csv.as_mut(),
                 nuclei_csv.as_mut(),
                 vof_csv.as_mut(),
+                mould_csv.as_mut(),
                 les_csv.as_mut(),
                 chem_csv.as_mut(),
                 fog_csv.as_mut(),
@@ -4748,6 +4885,22 @@ fn run_one<F: FnMut(&str)>(
                     (Some((fp, v)), Some(st)) => (fp.values(st, &v.geo), fp.temperatures(st)),
                     _ => (pr.values(&sol, geo), pr.temperatures(&sol)),
                 };
+                let grown = probe_crystal.as_ref().map(|law| {
+                    let name = crate::crystallisation::SCALAR;
+                    let theta = match (&full_probes, &full_fields) {
+                        (Some((fp, _)), Some(st)) => fp.scalar(st, name),
+                        _ => pr.scalar(&sol, name),
+                    };
+                    let x = law.ultimate();
+                    theta
+                        .iter()
+                        .map(|&t| x * law.relative(t))
+                        .collect::<Vec<f64>>()
+                });
+                let cured = probe_cure.then(|| match (&full_probes, &full_fields) {
+                    (Some((fp, _)), Some(st)) => fp.scalar(st, crate::cure::SCALAR),
+                    _ => pr.scalar(&sol, crate::cure::SCALAR),
+                });
                 if let Some(pc) = probe_csv.as_mut() {
                     let rel = frames.as_ref().map(|f| pr.relative(f, mesh, &vals));
                     let mut row = format!("{n},{:e}", rp.time);
@@ -4758,6 +4911,12 @@ fn run_one<F: FnMut(&str)>(
                         }
                         if probe_temperature {
                             let _ = write!(row, ",{:e}", temps[k]);
+                        }
+                        if let Some(x) = &grown {
+                            let _ = write!(row, ",{:e}", x[k]);
+                        }
+                        if let Some(x) = &cured {
+                            let _ = write!(row, ",{:e}", x[k]);
                         }
                     }
                     pc.row(&row);
@@ -4928,6 +5087,13 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = vof_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = mould_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(m) = fl.mould.as_deref() {
+        m.save(out)?;
+        lg.note(&m.summary());
+    }
     if let Some(f) = les_csv.as_mut() {
         f.flush()?;
     }
@@ -5038,8 +5204,33 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = melting_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = segregation_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(f) = casting_csv.as_mut() {
+        f.flush()?;
+    }
     if let Some(f) = storage_csv.as_mut() {
         f.flush()?;
+    }
+    // the places of a casting that froze last (stage M1)
+    let spots = crate::cht::energy_fields_any(&mut fl)
+        .and_then(|(sc, _)| sc.casting_report())
+        .map(|x| x.1)
+        .unwrap_or_default();
+    if !spots.is_empty() {
+        lg.line("");
+        lg.line(&format!(
+            "Hot spots of the casting: {} place(s) froze later than all around them",
+            spots.len()
+        ));
+        for s in spots.iter().take(5) {
+            let [x, y, z] = s.place;
+            lg.line(&format!(
+                "    at ({x:.4e}, {y:.4e}, {z:.4e}) m after {:.4e} s",
+                s.time
+            ));
+        }
     }
     // energy solves that ended with the liquid fraction still moving
     let melt = crate::cht::energy_fields_any(&mut fl)
@@ -5386,7 +5577,8 @@ fn run_one<F: FnMut(&str)>(
         .as_ref()
         .and(sol.phys.rho_var.as_ref())
         .map(|r| {
-            let made = sol.phys.vof_volume_made.unwrap_or(0.0);
+            // (less the gas that open venting walls took, step 41)
+            let made = sol.phys.vof_volume_made.unwrap_or(0.0) - sol.phys.vof_vented.unwrap_or(0.0);
             let ni = mesh.n_interior_faces();
             let q: Vec<f64> = (ni..mesh.n_faces())
                 .map(|f| sol.mass_flux[f] / r.1[f])

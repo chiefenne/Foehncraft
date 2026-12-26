@@ -1,6 +1,7 @@
 //! The integration tests of foehncraft-flow, second of two test programs
 //! (`flow`, `tests/main.rs`, and `flow2`, this file). See `tests/main.rs`.
 
+mod casting;
 mod cht_acceleration;
 mod cht_cycle;
 mod cht_frozen;
@@ -8,12 +9,15 @@ mod cht_periodic;
 mod closed_parts;
 mod corrections;
 mod coupled;
+mod crystallisation;
 mod csv_header;
+mod cure;
 mod dataset;
 mod datums;
 mod droplet_validation;
 mod eb;
 mod expressions;
+mod fibres;
 mod fins;
 mod fog;
 mod fog_vapours;
@@ -26,8 +30,10 @@ mod log_tables;
 mod mass_flow_inlet;
 mod melting;
 mod monitors;
+mod mould;
 mod mrf;
 mod nuclei;
+mod packing;
 mod periodic;
 mod porous;
 mod porous_pm3;
@@ -36,8 +42,10 @@ mod radiation_device;
 mod radiation_local_wsgg;
 mod radiation_single_fluid;
 mod real_gas_mixture;
+mod rheology;
 mod run_ranks;
 mod schedule;
+mod segregation;
 mod session;
 mod sliding;
 mod species;
