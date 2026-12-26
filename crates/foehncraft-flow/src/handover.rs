@@ -38,6 +38,19 @@
 //! - **Not conserved quantities** (the pressure, ν_t, the elliptic f)
 //!   take the volume average with the same gradient and limiter.
 //!
+//! # A gas in the all-speed form
+//!
+//! With `density = "compressible"` (step 33) the third conserved density is
+//! the total energy ρ (e + ½|u|²) ([`IdealGas`]). The pressure takes the
+//! volume average: for a constant c_v it is the internal energy per volume,
+//! and a uniform pressure stays uniform, so an event makes no sound. The
+//! rest goes per unit mass into the temperature: the curvature of e(T) of a
+//! variable c_v and the kinetic energy the averaging of ρu takes. Then
+//! ρ = p/(R T) holds in every new cell and mass, momentum and total energy
+//! are those of the old cells to round-off. A region behind a closed valve
+//! needs no pressure of its own, and an opening valve equalises nothing
+//! (step 32, section 4e).
+//!
 //! # The level before
 //!
 //! A time scheme of second order needs the level n−1 on the new mesh, with
@@ -81,10 +94,11 @@
 //! is booked as one in the energy ledger of the run (D90).
 //!
 //! Not handed over (refused before the run, MOV007): field statistics per
-//! cell, sprays, regions and everything else the deforming mesh of stage
-//! MS0 refuses. Wall quantities per face (`/faces` of the transfer file)
-//! are reserved by the format and not built: a wall film belongs to its
-//! wall, not to the faces (step 32, section 5).
+//! cell, species, real gases and the explicit method of the all-speed form,
+//! sprays, regions and everything else the deforming mesh of stage MS0
+//! refuses. Wall quantities per face (`/faces` of the transfer file) are
+//! reserved by the format and not built: a wall film belongs to its wall,
+//! not to the faces (step 32, section 5).
 
 use crate::bundle::Transfer;
 use crate::diag::{self, Diagnostic};

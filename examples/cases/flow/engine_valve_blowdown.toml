@@ -1,4 +1,25 @@
-# HEAD
+# The blow-down of a cylinder through its opening valve in the all-speed
+# form: an exhaust valve opens at 5 bar (engine track, L55, D404, D407;
+# step 32, section 4e).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/engine_valve_blowdown.toml
+#
+# The bundle is that of `engine_valve_cycle.toml`: a flat chamber 86 mm wide
+# with a port, a plate valve (gap 0.5 mm when it opens, lift up to 8 mm) and
+# a piston on a crank; 774 hexahedra. The run starts 10 degrees before the
+# valve opens at 540 degrees, with burned gas of 5 bar and 900 K in the
+# cylinder and the ambient in the port, and ends at 620 degrees.
+#
+# With `density = "compressible"` nothing is equalised at the opening: the
+# event only joins the two sides of the seat, with mass and total energy
+# unchanged (`events.csv`), and the gas starts to flow in the next step. The
+# low-Mach form refuses this opening (MOV016).
+#
+# What to look at: `engine.csv` has the pressure and the mass of the
+# cylinder: 4.96 bar after the opening, 1.63 bar at 620 degrees, at most
+# 0.32 % off the isentrope of the gas that is left. The slope of the mass is
+# 0.72 to 0.83 of the ideal choked flow through the open gap. The jets are
+# supersonic (field `mach`). Two minutes on one core (gallery @@PR2@@).
 
 case_format = "0.7"
 
