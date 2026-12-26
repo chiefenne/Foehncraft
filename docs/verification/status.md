@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**290 features: 51 verified, 238 partial, 1 unverified.**
+**291 features: 51 verified, 239 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -315,6 +315,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Turbulence | [Thermal wall model of wall-modelled LES: wall heat flux from the exchange point (D172/D173 on L41)](#les-thermal-wall-model) | partial |
 | Turbulence | [Integrated thermal wall layer (D173, constant properties) and the high-Pr turbulent Prandtl number kays-crawford-hp (D172)](#thermal-integrated-wall-layer) | partial |
 | Lagrangian sprays | [Wet solid parcels: sugar crystals and sugar-solution droplets drying in hot air, stickiness and wall deposits (sugar drying variant A)](#spray-wet_solid) | partial |
+| Lagrangian sprays | [Dense particle flow (MP-PIC): beds of particles with the drag of a crowd, particle stress and collision damping (sugar drying variant B)](#spray-dense_bed) | partial |
 
 ## Meshes
 
@@ -6170,6 +6171,32 @@ Gaps:
 
 - no measured drying curve of a sugar crystal or a sugar droplet compared yet; the crystallisation constants are orders of magnitude and need calibration
 - water diffusion inside the amorphous layer is not resolved; no nucleation in solution droplets (they dry amorphous)
-- dilute flow only: no particle contacts, no packing, no deposit growth on the walls (variants B and C); CPU only
+- no deposit growth on the walls (variant C), no cohesion of moist crystals; CPU only
 - `spray_sugar_flash_dryer_injectors` has no run in the verification manual or in CI
 - `spray_sugar_spray_dryer_injectors` has no run in the verification manual or in CI
+
+<a id="spray-dense_bed"></a>
+
+### Dense particle flow (MP-PIC): beds of particles with the drag of a crowd, particle stress and collision damping (sugar drying variant B)
+
+**partial** (a model without reference data; gaps written) · id `spray.dense_bed` · switch `[spray.dense], [[spray.fill]]`
+
+- exact: [`ergun_gives_the_pressure_drop_of_a_fixed_bed`](../../crates/foehncraft-kernels/src/dense_bed.rs): the drag factor of Ergun gives the pressure gradient of a fixed bed
+- exact: [`the_drag_laws_end_at_the_single_sphere`](../../crates/foehncraft-kernels/src/dense_bed.rs): Wen-Yu, Gidaspow and Beetstra end at the drag of one sphere when the bed gets thin
+- exact: [`gunn_ends_at_the_sphere_at_rest`](../../crates/foehncraft-kernels/src/dense_bed.rs): Gunn's transfer ends at a Nusselt number of 2 for one sphere at rest
+- exact: [`the_slope_is_the_derivative_of_the_stress`](../../crates/foehncraft-kernels/src/dense_bed.rs): the slope of the particle stress used by the Newton solve is its derivative
+- exact: [`haffs_law_in_one_step_and_in_many`](../../crates/foehncraft-kernels/src/dense_bed.rs): the collision damping follows Haff's cooling law, the same in one step and in many
+- exact: [`an_even_bed_has_one_solids_share_in_cells_of_any_shape`](../../crates/foehncraft-particles/tests/dense.rs): an even bed has one solids share on hexahedra (2.2 %), tetrahedra (3.5 %) and polyhedra (4.4 %), its volume to 1e-12
+- exact: [`a_falling_bed_packs_and_the_floor_carries_it`](../../crates/foehncraft-particles/tests/dense.rs): a falling bed settles at a share of 0.63 on hexahedra (close packing 0.63) and the floor carries its weight to 0.4 %; the impulse the stress gives the parcels is the reaction of the walls to 1e-9 in every step
+- exact: [`collisions_follow_haffs_law_and_keep_the_momentum`](../../crates/foehncraft-particles/tests/dense.rs): parcels in a box lose their fluctuations after Haff's law to 1e-6 and keep their momentum
+- exact: [`every_cell_feels_its_own_gas_and_the_exchange_adds_up`](../../crates/foehncraft-particles/tests/dense.rs): every cell answers its own gas and the exchange of all cells adds up to that of the parcels
+- exact: [`the_drag_of_a_bed_is_that_of_ergun`](../../crates/foehncraft-particles/tests/dense.rs): the force of a uniform gas on a filled bed is Ergun's
+- contract (bitwise): [`threads_and_a_restart_leave_the_bits`](../../crates/foehncraft-particles/tests/dense.rs): the same bits on any thread count and after a restart
+- consistency: [`spray_fluidisation`](../../examples/cases/flow/spray_fluidisation.toml): a bed of 0.5 mm glass beads: the pressure gradient inside the resting bed is 97 to 99 % of Ergun, above the minimum fluidisation velocity the gas carries the weight of the bed (-6 % at 0.2 m/s, -1.9 % at 0.3 m/s, -0.4 % at 0.5 m/s) (passes in CI (set long), not yet in the manual) ([results](../gallery/sprays.md#sugar-fluid-bed))
+- consistency: [`spray_sugar_fluid_bed`](../../examples/cases/flow/spray_sugar_fluid_bed.toml): a sugar fluid bed dryer-cooler for 6 s: the crystals dry from 0.3 % to 0.015 % moisture along the bed, the evaporation reaches 86 % of the water of the feed, every check of the run passes (passes in CI (set long), not yet in the manual) ([results](../gallery/sprays.md#sugar-fluid-bed))
+
+Gaps:
+
+- no measured bed compared yet: bubble size, bed expansion and segregation are not validated; a single sphere with Beetstra's drag at Re 400 has 43 % more drag than Schiller and Naumann
+- no static friction (a heap has no angle of repose), no heat conduction through contacts, no heat transfer to immersed plates, no cohesion of moist crystals, no rotating drum
+- a crowded cell passes close packing by some per cent for a few steps (single cells up to 0.78 in a violently bubbling bed); CPU only
