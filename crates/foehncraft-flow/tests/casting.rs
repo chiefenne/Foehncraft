@@ -315,6 +315,12 @@ fn the_gap_of_a_casting_opens() {
 fn a_restart_keeps_the_solidification_times() {
     let t = with(&front(), "end_time = 10.0", "end_time = 2.0");
     let t = with(&t, "time_step = 0.05", "time_step = 0.0625");
+    // (one key of the structure of the metal brings all its records)
+    let t = with(
+        &t,
+        "[energy.melting.casting]",
+        "[energy.melting.casting]\nhot_tear_index = true",
+    );
     let mut whole = FlowCase::from_toml(&t, &cases()).unwrap();
     whole.run.restart_final = true;
     let (a, b, c) = (out("whole"), out("half"), out("rest"));
@@ -415,7 +421,7 @@ fn a_cell_keeps_the_structure_of_its_cooling() {
         let want = (when(0.01) - when(0.1)) / (when(0.1) - when(0.6));
         let end = (when(1e-9) / 0.01).ceil() * 0.01 + 0.5;
         let table = format!("path = \"scheil\"\nsolvent_temperature = {tm:?}\npartition = {k:?}");
-        let t = with(&one_cell(&table, end, 0.0), "scalar_max_error = 1e-3\n", "");
+        let t = with(&one_cell(&table, end, 0.0), "scalar_max_error = 1e-3", "#");
         let t = with(&t, "liquidus = 919.0", &format!("liquidus = {tl:?}"));
         let t = with(&t, "exact = 0.0\n", "");
         let t = with(
