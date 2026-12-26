@@ -3493,6 +3493,22 @@ impl Scalars {
         Some(e.mat_cell.iter().map(from).collect())
     }
 
+    /// The pull of the surface tension on a melt pool per cell of the flow
+    /// (N; stage M4); empty where nothing pulls.
+    pub(crate) fn pool_pull(&self, t: &[f64]) -> Vec<(u32, [f64; 3])> {
+        (self.fields.iter())
+            .find_map(|f| f.energy.as_deref()?.melt.as_deref())
+            .and_then(|m| Some(m.pool.as_deref()?.pull(t, &m.f)))
+            .unwrap_or_default()
+    }
+
+    /// True where `[energy.melting.pool]` has a `surface_tension_slope`.
+    pub(crate) fn pool_pulls(&self) -> bool {
+        (self.fields.iter())
+            .find_map(|f| f.energy.as_deref()?.melt.as_deref()?.pool.as_deref())
+            .is_some_and(|p| p.pulls())
+    }
+
     /// The end of a time step for `[energy.melting.casting]` (stage M1).
     pub(crate) fn casting_step(
         &mut self,
@@ -6943,6 +6959,9 @@ impl Scalars {
                     let centre = (0..nc).map(|c| disc.cell_centroid.get(c)).collect();
                     Box::new(crate::casting::Casting::new(s, geo, centre))
                 });
+            melt.pool = (sec.melting.as_ref())
+                .and_then(|s| s.pool.clone())
+                .map(|s| Box::new(crate::melt_pool::Pool::new(s, mesh, geo)));
             if mats
                 .iter()
                 .any(|m| m.melting.as_ref().is_some_and(|x| x.solute.is_some()))
@@ -8441,6 +8460,11 @@ fn refresh_energy(
                 vh.last = last;
                 vh.mixture = on;
             }
+        }
+        // the beam and the losses of a melt pool (step 41, M4), as the
+        // radiation of the accounts
+        if let Some(p) = e.melt.as_deref().and_then(|m| m.pool.as_deref()) {
+            e.radiation_heat = Some(p.heat(t, &tv));
         }
         // the latent heat of melting materials (step 41, C1)
         if let (Some(ml), Some((st, _, _))) = (e.melt.as_deref_mut(), step) {

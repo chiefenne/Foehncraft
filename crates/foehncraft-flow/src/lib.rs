@@ -91,6 +91,7 @@ pub mod local_step;
 pub mod logblocks;
 pub mod logcols;
 pub mod materials;
+pub mod melt_pool;
 pub mod melting;
 pub(crate) mod melting_front;
 pub(crate) mod mixture_gas;
