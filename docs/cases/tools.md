@@ -17,6 +17,7 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `water_at_330.json` | `materials.show` | water from the material database at 330 K |
 | `ramp_expression.json` | `expression.eval` | a ramped parabolic inlet profile with constants, at three points |
 | `scalar_mms.json` | `study.scalar` | the manufactured-solution sweep of scalar transport on polygons (observed order about 2) |
+| `settings_cavity.json` | `study.settings` | a small settings search (D566) of the lid-driven cavity at Re = 100 with the cost counted in iterations: 12 candidates over the usual settings of a steady case, into `output/tools/settings-cavity` ([gallery 535](../gallery/runs.md#settings-search)) |
 | `session_open_cavity.json` | `session.open` | opens the cavity of `flow/session_cavity_teacher.toml` as a flow session (D105); the session lives as long as the process, so from the command line it is useful inside a script |
 | `session_cavity_stepping.jsonl` | `journal.replay` | a script of the stepping API (D105): open, advance 100, snapshot, advance 50, restore, advance 50, get, info, close, all in one process with `foehn run --script` |
 | `cavity_session.jsonl` | `journal.replay` | a script of four calls (check, run, derive, read) for `foehn run --script` (D197); not an input of `foehn call` but its `script` |
@@ -112,3 +113,15 @@ that sizes a spray cooler from one question
 | `mcp/spray_cooler/spray_cooler_nozzles.toml`, `_3.5.toml`, `_3.55.toml` | the three nozzles with 3, 3.5 and 3.55 g/s of water in all, switched with `set spray.include=…` |
 | `mcp/spray_cooler/journal.jsonl` | the session as `foehn mcp` journaled it, refusals and slips included; `foehn run --script` replays it |
 | `mcp/spray_cooler/results.csv` | what the assistant read from each run: the mass-flow mean outlet temperature, the vapour, the water evaporated |
+
+The files `settings_*.toml` are search files of `foehn study settings`
+(D566, [gallery 535](../gallery/runs.md#settings-search),
+[recipe 535](../recipes/runs.md#settings-search)): a `[search]` table with the
+fields of the tool `study.settings`, run with
+`foehn study settings examples/cases/tools/<file>`:
+
+| File | Tool | Shows |
+|---|---|---|
+| `settings_cavity_transient.toml` | `study.settings` | search file of `foehn study settings`: the start of the transient cavity on 16 384 cells, 30 candidates, the check on 65 536 cells at the same Courant number ([gallery 535](../gallery/runs.md#settings-search)) |
+| `settings_heated_wall.toml` | `study.settings` | search file: the channel with a heated solid wall on 8 000 cells, 40 candidates over eight named settings with those of the energy solve, the check on 32 000 cells |
+| `settings_backstep_coupled.toml` | `study.settings` | search file: the backward-facing step with the coupled algorithm and k-ε-ζ-f₀ on 8 200 cells, 40 candidates, the check on 32 800 cells |

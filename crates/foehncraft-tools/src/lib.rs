@@ -42,6 +42,7 @@ pub mod mpi;
 pub mod post;
 pub mod radiation;
 pub mod session;
+pub mod settings;
 pub mod sph;
 pub mod spray;
 pub mod structure;
@@ -473,6 +474,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<study::Scalar>(),
         entry::<study::Poisson>(),
         entry::<study::G1>(),
+        entry::<settings::Settings>(),
         entry::<suite::Suite>(),
         entry::<journal::Replay>(),
         entry::<chemistry::Reactor>(),

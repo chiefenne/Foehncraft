@@ -870,6 +870,20 @@ validated range, one mesh only, …) in its report and its JSON result.
   input, a run keeps the call that started it in `run.jsonl`, and
   `foehn run --script` replays a journal or a run record without a window
   (D197).
+- **A search of the solver settings (D566).** `foehn study settings FILE`
+  (tool `study.settings`) looks for settings of a flow case that give the
+  same answer at less cost: a reference run with tight tolerances, the case
+  as it is, then candidates over case keys of your choice or the usual ones
+  of the kind of case, each read as a case before it runs and capped in
+  cost, under a required budget of evaluations. The result is the Pareto
+  front of cost (wall time, outer or linear iterations) against the
+  deviation of the answer, the effect of every setting alone, the fastest
+  settings with the same answer ready for `--set`, the gain at the stopping
+  test of the case where those settings stop earlier, and their check on a
+  finer mesh. A gain below the measured noise of the wall time does not
+  count, and "the settings of the case stay" is a result. Three searches
+  with their numbers: [gallery 535](gallery/runs.md#settings-search),
+  [recipe 535](recipes/runs.md#settings-search).
 - **An MCP server for assistants.** `foehn mcp` serves every tool to an
   assistant over the Model Context Protocol (L18): only inside the read and
   write roots it is started with, with an action table per project that

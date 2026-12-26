@@ -2054,6 +2054,22 @@
    "range": {}
   },
   {
+   "id": "run.settings-search",
+   "title": "Settings search: the fastest solver settings with the same answer, Pareto front, check on a finer mesh",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "wall times are those of one machine: the three searches of gallery 535 ran three at a time on four cores, one thread each",
+    "no search with several threads, MPI ranks or a GPU: the best settings may differ there",
+    "the answer is judged on boundary and integral quantities and monitors, not on fields",
+    "one seed per search: the spread of the result over seeds is not measured",
+    "the check on a finer mesh is one mesh; a gain is not followed over a mesh series"
+   ],
+   "range": {}
+  },
+  {
    "id": "run.gci",
    "title": "Grid convergence index of every mesh sweep",
    "grade": "verified",

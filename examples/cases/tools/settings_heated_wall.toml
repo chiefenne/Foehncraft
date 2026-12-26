@@ -1,0 +1,53 @@
+# Settings search (D566) of a conjugate heat transfer case: the channel
+# with a heated solid wall, on the mesh refined once (8 000 cells).
+#
+#   foehn study settings examples/cases/tools/settings_heated_wall.toml
+#
+# The settings are named here, with the energy equation among them: its
+# relaxation, the tolerance of its linear solve and its preconditioner.
+# The answer is the default one of a case without `[[monitor]]`: boundary
+# pressures, forces and mass flows, the kinetic energy, the range of the
+# temperature, its boundary means and the heat flows. `transfer` checks
+# the recommended settings on the mesh refined twice (32 000 cells).
+
+[search]
+case = "examples/cases/flow/cht_heated_wall.toml"
+set = ["verification.levels=[1]"]
+evaluations = 40
+objectives = ["wall-time", "iterations", "deviation"]
+repeats = 3
+threads = 1
+transfer = ["verification.levels=[2]"]
+out = "output/settings-heated-wall"
+
+[[search.parameters]]
+key = "solver.tolerance"
+values = [1e-8, 1e-7, 1e-6]
+
+[[search.parameters]]
+key = "solver.momentum.relaxation"
+values = [0.7, 0.8, 0.9, 0.95]
+
+[[search.parameters]]
+key = "solver.momentum.tolerance"
+values = [1e-1, 1e-3]
+
+[[search.parameters]]
+key = "solver.pressure.tolerance"
+values = [1e-1, 1e-3]
+
+[[search.parameters]]
+key = "solver.energy.tolerance"
+values = [1e-10, 1e-6, 1e-3]
+
+[[search.parameters]]
+key = "solver.energy.max_iter"
+values = [50, 300]
+
+[[search.parameters]]
+key = "solver.energy.preconditioner"
+values = ["jacobi", "reduction"]
+
+[[search.parameters]]
+key = "solver.amg_rebuild"
+values = [5, 10, 20, 50]
