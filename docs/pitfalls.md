@@ -61,6 +61,7 @@ instead.
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
 - [Heat sinks against measurements (metal and air on one mesh)](#measured-heat-sinks)
 - [Judging the closures of two fluids](#two-fluid-closures)
+- [Plumes in the atmosphere](#plumes-in-the-atmosphere)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2971,3 +2972,27 @@ Lessons of the 84 runs of gallery 522.
 - **Half upwind at the interface** gives the best energy at ratio 6 in the
   turbulence and takes half of the small scales away. Look at the spectrum.
 
+<a id="plumes-in-the-atmosphere"></a>
+## Plumes in the atmosphere (fog track C12)
+
+- **Real temperatures need the cooling of rising air.** Air with a measured
+  sounding cools with height and yet lies stable. Without
+  `energy.pressure_work = "hydrostatic"` the solver reads the same sounding
+  as unstable, and a plume keeps its heat: over 200 m that is 2 K, as much
+  as the whole excess of a diluted plume.
+- **The outlet needs the weight of the air around.** With a density that
+  changes over the height a uniform reduced pressure on the outlet drives a
+  false wind. Take g ∫ (ρ_ref − ρ) dz of the undisturbed air as a table over
+  z (`examples/meshes/cooling_tower.py NAME --profiles` prints it), with the
+  density as the solver takes it, at the one thermodynamic pressure.
+- **Start small.** The first steps push a warm column into standing cold
+  air. A fixed step of 1 s (Courant number 14) diverged in the pressure
+  equation; an adaptive one from 0.05 s that grows 1.5 times per step to the
+  same Courant number runs.
+- **Raise the cap of the eddy viscosity.** 100 m over the ground a neutral
+  wind has ν_t = κ u* z of about 20 m²/s, a million times the viscosity of
+  air. The default cap `turbulence.max_viscosity_ratio = 1e5` held it at
+  1.4 m²/s in nearly every cell: the plume of Lünen hardly mixed, rose too
+  steeply, and looked plausible. Nothing warned; since then a cap that
+  still acts at the end gives TURB008. Look at ν_t of the undisturbed wind
+  before you compare a plume.

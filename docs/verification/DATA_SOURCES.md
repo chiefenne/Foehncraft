@@ -243,6 +243,14 @@ the tables they are fitted to are not stored. Generators:
   Carlo simulations", J. Chem. Phys. 148, 144312, doi:10.1063/1.5023567,
   table I (accepted manuscript open at OSTI, 1506524). Single numbers are
   quoted in the tests and in `tools/plot/fog_vapours.py`.
+- Cooling tower plumes (fog track C12): A. J. Policastro and M. Wastag,
+  "Studies on Mathematical Models for Characterizing Plume and Drift
+  Behavior From Cooling Towers", volume 1, EPRI CS-1683 (1981), open at
+  OSTI, 6663552: figures 3-7 (Gardanne, 9 December 1975, after Viollet) and
+  3-8 (Lünen, 30 November 1972, after the Eidgenössische
+  Kühlturm-Kommission): tower, exit state, sounding, visible outline.
+  Single points are read off the figures in `tools/plot/fog_towers.py`; the
+  curves other models gave there are not used.
 - Nitrogen and parahydrogen (step 36, CV2b, the cryogens of Hord's
   cavitation tests): the saturation tables of the same NIST WebBook fluid
   system, 0.5 K steps from the triple point to T_c (nitrogen, CAS 7727-37-9)

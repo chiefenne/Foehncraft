@@ -483,7 +483,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `TURB005` | note | No wall boundary: the wall distance is infinite (F₁ = 0, F₂ = 0; the ζ-f and EB near-wall terms vanish). |
 | `TURB006` | error | A convection scheme or time scheme that is not bounded for a turbulence variable (central in a steady run, Crank–Nicolson). |
 | `TURB007` | warning | Model constants changed in `[turbulence.constants]`. |
-| `TURB008` | warning | The ν_t cap `max_viscosity_ratio` acted (cell count). |
+| `TURB008` | warning | The ν_t cap `max_viscosity_ratio` still acts at the end of the run (cell count). |
 | `TURB009` | note | Inlet turbulence defaulted to I = 0.05, r = 10 (boundary named). |
 | `TURB010` | note | The curvature correction of SST together with Kato–Launder production: both act on stagnation and swirl regions (the paper uses the standard production). |
 | `EXPR001` | error | An expression that cannot be parsed. |
