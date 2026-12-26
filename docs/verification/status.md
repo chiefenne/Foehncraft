@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**299 features: 51 verified, 247 partial, 1 unverified.**
+**308 features: 51 verified, 256 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -115,6 +115,13 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Energy | [One-dimensional water and steam tube circuits of a boiler: two-phase pressure drop, flow boiling, CHF margin and natural circulation (steam furnace SF7b)](#circuits-water-steam) | partial |
 | Energy | [Water and steam circuits behind the walls of a steady flow, coupled implicitly by a Robin condition per face (steam furnace SF7c)](#circuits-walls) | partial |
 | Flow | [Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)](#flow-rheology) | partial |
+| Flow | [Mould filling: a melt with a viscosity law fills a cavity under air (step 41, stage P2)](#flow-mould_filling) | partial |
+| Flow | [Mould filling at a given pressure: open vents, weld lines, air traps, short shots (step 41, stage P2, part two)](#flow-mould_filling_welds) | partial |
+| Flow | [Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)](#flow-mould_packing) | partial |
+| Flow | [Crystallisation of a melt by its cooling rate: Nakamura's model carried with the melt, the heat of crystallisation, a viscosity factor, a no-flow temperature (step 41, stage P4)](#flow-crystallisation) | partial |
+| Flow | [Whole moulding cycles: the mould as plates with heat capacity behind the cavity walls, a coolant behind them, chained cycles, the heat account and the ejection time (step 41, stage P5)](#flow-mould_cycle) | partial |
+| Flow | [The orientation of short fibres: the second-order orientation tensor carried by the flow and turned by the law of Folgar and Tucker with a hybrid, quadratic or linear closure (step 41, stage P6)](#flow-fibre_orientation) | partial |
+| Flow | [Resins that cure: the degree of cure carried by the flow with the rate of Kamal and Sourour, an induction time, the heat of the cure and a viscosity that rises to the gel point (step 41, stage P7)](#flow-cure) | partial |
 | Conjugate heat transfer | [Solid regions, steady](#cht-steady) | verified |
 | Conjugate heat transfer | [Transient conjugate heat transfer](#cht-transient) | verified |
 | Conjugate heat transfer | [Thermal acceleration of solids (scaled ρ c_p, restored)](#cht-thermal-acceleration) | partial |
@@ -282,6 +289,8 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Structures | [Elastic beams, shells and solids moved by the flow and moving its mesh, coupled inside every time step (L53, stage MS6)](#structure-flow) | partial |
 | Structures | [A relief plate moved by the flow on a block grid of one topology, smoothed during the run, with sliding walls (relief valve block-mesh stages BV2, BV3)](#structure-body_flow_block) | partial |
 | Structures | [Residual stress of a part that freezes and cools: a march through the temperatures of a flow run with von Mises yield (step 41, stage R1)](#structure-solidification) | partial |
+| Structures | [Solids with short fibres, the buckling factor and large deflections: stiffness and expansion by the orientation tensor, (K + lambda K_sigma) phi = 0, total Lagrangian form (step 41, stage R4)](#structure-fibre_warpage) | partial |
+| Structures | [The stress, the shrinkage and the small warpage of a moulded part: the stress march with the melt pressure, the frozen-in pressure of every layer, a mould that holds and lets go, a relaxation time (step 41, stage R2)](#structure-moulding_stress) | partial |
 | Structures | [Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)](#structure-temperature-field) | partial |
 | Moving meshes and solids | [Deforming meshes with a prescribed node displacement, and the piston (stage MS0)](#mesh-deforming) | partial |
 | Moving meshes and solids | [Mesh motion from a motion bundle of the mesher, and the replay of a bundle without flow (engine stage EN0)](#engine-motion-bundle) | partial |
@@ -1797,6 +1806,8 @@ Gaps:
 - consistency: [`melt_slit_die`](../../examples/cases/flow/melt_slit_die.toml): a Cross-WLF melt through a 4:1 slit die with shear heating: 103 to 1765 Pa s, 3.07 K above the walls, the heat balance closed to 3e-8 (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#melt-viscosity))
 - exact: [`a_thick_fluid_runs_in_time`](../../crates/foehncraft-flow/tests/rheology.rs): a transient run of a fluid a thousand times thicker (viscous number of the time step above a thousand) ends on the exact profile, L2 error 3.8e-3 on 512 cells
 - contract (diagnostics): [`a_law_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/rheology.rs): the settings that do not work with a law yet end in RHE001 or RHE002
+- consistency: [`the_laws_of_plastics_stay_on_the_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): the viscosity, the crystals, the cure and the fibres copy to the host only what the output reads (a steady run at the end, a run in time once per step for its balance) and nothing back
+- exact: [`the_compressibility_is_the_slope_of_the_volume`](../../crates/foehncraft-kernels/src/plastics.rs): the compressibility of the melt in the device kernel is the slope of its specific volume (Tait and constant), without a jump at the reference pressure
 
 Gaps:
 
@@ -1804,6 +1815,183 @@ Gaps:
 - the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case
 - laminar single-phase flows without regions, one rank, steady or implicit transient runs
 - evaluated on the host in every outer iteration; not run on a GPU yet
+
+<a id="flow-mould_filling"></a>
+
+### Mould filling: a melt with a viscosity law fills a cavity under air (step 41, stage P2)
+
+**partial** (a model without reference data; gaps written) · id `flow.mould_filling` · switch `[[vof.phase]] rheology, [vof.venting]` · decisions D552, D579
+
+- exact: [`mould_filling_slit`](../../examples/cases/flow/mould_filling_slit.toml), [`a_melt_fills_a_slit_at_its_exact_pressure`](../../crates/foehncraft-flow/tests/rheology.rs): a power-law melt fills a slit under air: the pressure gradient behind the front against the exact one, -2.9 %, -1.4 % and -0.8 % on 8, 12 and 16 cells across; the front within its cell of the place the mean speed gives; the volume of the melt that of the inflow to 1e-6 ([results](../gallery/plastics.md#mould-filling))
+- consistency: [`mould_filling_cold_slit`](../../examples/cases/flow/mould_filling_cold_slit.toml): a Cross-WLF melt at 230 C in a slit with walls at 50 C: the melt at the walls at the cap of its viscosity and at rest, the middle at the melt temperature, 49 bar at the gate against 32 bar between hot walls (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#mould-filling))
+- consistency: [`mould_filling_pin`](../../examples/cases/flow/mould_filling_pin.toml): a thin 3D cavity with a core pin: filled without holes behind the front, the melt arrives later on the line behind the pin than beside it (the weld notch of the fill time) (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#mould-filling))
+- contract (diagnostics): [`a_phase_law_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/rheology.rs): a viscosity beside the law and a law in both phases end in RHE001 and RHE002
+
+Gaps:
+
+- no measured case yet: the published filling experiments found rest on material data of commercial libraries
+- the stress of a filling has no transposed part (every form tried diverged at the front)
+- the temperatures of a filling are not checked against an exact solution, only the books of its heat
+- the front stays nearly flat across a slit: the angle at which a front meets the wall is not modelled
+- the mass balance warns because the vented air is not in it
+- one rank; evaluated on the host in every outer iteration; not run on a GPU yet
+
+<a id="flow-mould_filling_welds"></a>
+
+### Mould filling at a given pressure: open vents, weld lines, air traps, short shots (step 41, stage P2, part two)
+
+**partial** (a model without reference data; gaps written) · id `flow.mould_filling_welds` · switch `[vof.venting] open, everywhere; [output] derived = ["filling"]` · decisions D552
+
+- exact: [`a_given_pressure_fills_a_closed_cavity_and_stops`](../../crates/foehncraft-flow/tests/rheology.rs): a power-law melt fills a closed slit from a gate at a given pressure: the front between its exact law and 1.5 mm ahead of it, the volume of the melt that of the cavity to 1e-6, no mass flow through any boundary at the end
+- exact: [`fronts_that_meet_leave_their_angle`](../../crates/foehncraft-flow/tests/rheology.rs): weld_angle and air_trap on fill times with a known answer: 120 degrees for two fronts closing at 30 degrees each, 0 degrees and the last cells for fronts that meet head-on, nothing where no melt came
+- consistency: [`mould_filling_two_gates`](../../examples/cases/flow/mould_filling_two_gates.toml): two gates fill a closed slit: a weld line one cell wide in the middle, 9 degrees at mid-height and 162 degrees at the walls, the air traps at the walls of that column, the cavity full to ten digits and the melt at rest (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#weld-lines-short-shots))
+- consistency: [`mould_filling_pin`](../../examples/cases/flow/mould_filling_pin.toml): the weld line behind the core pin: 34 degrees behind the pin, past 135 degrees after 4 mm, 171 degrees and more from 7 mm on; nothing below 135 degrees away from that line (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#weld-lines-short-shots))
+- consistency: [`mould_filling_short_shot`](../../examples/cases/flow/mould_filling_short_shot.toml): a Cross-WLF melt in a cold slit 1 mm high stops short: 10.5, 18.6 and 30.2 mm of 40 mm at 15, 40 and 80 bar, the fronts creeping by less than 1 % in the last 0.1 s (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#weld-lines-short-shots))
+
+Gaps:
+
+- no measured case: no short-shot or weld-line experiment with free material data found yet
+- the gas is incompressible: a pocket without a vent stops the melt at once and builds up no pressure or heat
+- a gate pressure that stands from the first step diverges in it: it has to rise over some steps
+- without a pvt table a full cavity levels its pressure out only over some hundred time steps (the corrector knows the inertia of the melt, not its friction at the walls); with one it settles at once (flow.mould_packing)
+- the weld fields come from the fill time alone: no temperature of the fronts where they met
+- the vent terms of the pressure rows are assembled on the host; not run on a GPU yet; one rank
+
+<a id="flow-mould_packing"></a>
+
+### Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)
+
+**partial** (gaps written) · id `flow.mould_packing` · switch `[vof.phase.pvt] model, compressibility, expansion, b1m..b9; [output] derived = ["packing"]` · decisions D556
+
+- exact: [`pressure_spreads_through_a_compressible_melt_as_heat_does`](../../crates/foehncraft-flow/tests/packing.rs): the pressure of a gate spreads through a Newtonian compressible melt in a closed slit as the diffusion law with D = H^2/(12 eta kappa): three probes at 0.1 s within 2.5 % of the gate pressure on 8 cells across (found 1.45 %)
+- exact: [`a_heated_melt_in_a_closed_cavity_builds_its_exact_pressure`](../../crates/foehncraft-flow/tests/packing.rs): a melt heated by 100 K in a closed cavity: the pressure rise beta dT/kappa to 2e-3 (found 3e-4), the mass kept to 1e-6 (found 3e-9)
+- exact: [`a_cooled_melt_in_a_closed_cavity_leaves_a_void`](../../crates/foehncraft-flow/tests/packing.rs): the same cavity cooled by 100 K: the pressure within 1000 Pa of the air (found 0.004 Pa), the void 1 - exp(-beta dT) of the volume to 1 % (found 0.03 %), the mass kept to 1e-6
+- exact: [`melt_pressure_diffusion`](../../examples/cases/flow/melt_pressure_diffusion.toml): the three probes against the exact law over the whole run of 0.2 s (largest distance 1.45 % of the gate pressure, band 2.5 %); tools/check/mould_packing.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#packing-holding))
+- exact: [`melt_heated_cavity`](../../examples/cases/flow/melt_heated_cavity.toml): the case as it is and with the temperatures swapped: 9.998 bar against beta dT/kappa of the temperature in the middle (3e-4), and a void of 0.0999 % of the volume at the pressure of the air; tools/check/mould_packing.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#packing-holding))
+- consistency: [`a_holding_pressure_presses_more_melt_into_the_full_cavity`](../../crates/foehncraft-flow/tests/packing.rs): fill, hold and let go (cut short): the cavity full before the hold, 2 to 6 % more weight under 400 bar, the end of the cavity below the gate, melt running back when the gate lets go
+- consistency: [`mould_packing_slit`](../../examples/cases/flow/mould_packing_slit.toml): the cycle at 200, 400 and 600 bar holding pressure: weight gains of 4.7, 5.8 and 6.7 %, the pressure at the end of the cavity 118, 320 and 532 bar at 3 s, no pressure below the air after the release, voids of 0.2 to 0.4 % at 4 s; the density field against the weight, the shrinkage largest in the hot core (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#packing-holding))
+- consistency: [`mould_packing_gate`](../../examples/cases/flow/mould_packing_gate.toml): a gate 0.6 mm high cut out of the mesh freezes after 0.7 s: the weight at 4 s 78.72, 80.83 and 80.89 mg for a release at 0.45, 0.9 and 3 s (the last two within 0.2 %), the cavity pressure at 2 s below a quarter of that at 0.5 s under a held gate pressure, no backflow at the release, voids of 1.3 %; tools/check/mould_packing.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#packing-holding))
+- reference-data: [`mould_abs_strip`](../../examples/cases/flow/mould_abs_strip.toml): the cavity pressure of a moulded ABS strip (Zoetelief, Douven & Ingen Housz 1996) with the pressure of the first transducer given: 2.4 and 5.2 MPa off at the other two over 2 to 12 s (band 6 MPa, set before the run), 3 and 1 % at 2 s (band 10 %), the far one empty after 10.5 s in place of 12.2 s (band 15 %); tools/check/moulding_measured.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#measured-moulding))
+- consistency: [`a_pvt_table_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/packing.rs): PVT001 for a negative compressibility, PVT002 for a table in both phases and for a volume that follows the temperature without [energy]
+
+Gaps:
+
+- one measured cavity (an ABS strip in one plane); the give of its mould is read one of two ways that its source allows, the one that fits better
+- frozen is the cap of the viscosity (no no-flow temperature yet): a frozen gate lets a creep of 0.05 % of the weight pass in two seconds; the gate of the case is two and a half cells high, its freeze time is not mesh-converged
+- the convective part of the density change (u grad v) is left out: 0.2 % of the mass gain in the diffusion check
+- a void has the pressure of the air and no shape of its own (a volume fraction just below one where the melt is hottest)
+- a row of cells that passes the transition of the Tait law under pressure changes its volume at once: dips of 0.03 % in the weight
+- the frozen layer carries no stress (stage R2); the mould gives by one number for the whole cavity
+- the pvT law, the mobility and the sink are evaluated on the host; not run on a GPU yet; one rank
+- the pressure diffusion is 1.5 % off on 8 cells across; only the Newtonian law has an exact answer here
+
+<a id="flow-crystallisation"></a>
+
+### Crystallisation of a melt by its cooling rate: Nakamura's model carried with the melt, the heat of crystallisation, a viscosity factor, a no-flow temperature (step 41, stage P4)
+
+**partial** (gaps written) · id `flow.crystallisation` · switch `[vof.phase.crystallisation] model, exponent, rate, glass_temperature, melting_temperature, nucleation, undercooling_factor, ultimate, heat, viscosity_factor; [materials.<name>.rheology] no_flow_temperature; [output] derived = ["crystallinity"]` · decisions D553
+
+- exact: [`a_melt_at_a_constant_temperature_follows_avramis_curve`](../../crates/foehncraft-flow/tests/crystallisation.rs): a box of melt held at 400 K: the crystallinity after 6 s against 1 - exp(-(K t)^3) to 1e-6
+- exact: [`an_insulated_melt_warms_by_the_heat_of_its_crystals`](../../crates/foehncraft-flow/tests/crystallisation.rs): an insulated box of melt: warmer by X_inf dH / c_p times the share that has crystallised, to 2e-3 K of 20 K
+- exact: [`a_melt_cooled_at_a_constant_rate_follows_the_integral_of_its_rate`](../../crates/foehncraft-flow/tests/crystallisation.rs): a polypropylene cooled at 6000 K/min by a heat sink: the crystallinity at the end (a few per cent) against the trapezoid integral of K over the ramp to 1 %
+- exact: [`crystallisation_isothermal`](../../examples/cases/flow/crystallisation_isothermal.toml): the whole Avrami curve over 20 s to 1e-6 (found 3e-14), the half time 6.55 s within a time step; tools/check/crystallisation.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#crystallisation))
+- exact: [`crystallisation_insulated`](../../examples/cases/flow/crystallisation_insulated.toml): the temperature rise 25.00005 K of X_inf dH / c_p = 25 K, and the balance between temperature and crystallinity at every step to 2e-3 of the rise; tools/check/crystallisation.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#crystallisation))
+- exact: [`crystallisation_cooling`](../../examples/cases/flow/crystallisation_cooling.toml): cooling at 5, 20 and 600 K/min: the curve of the crystallinity over the temperature against the quadrature of the model to 0.02 (found 0.009), the temperature of the fastest crystallisation to 0.15 K (found 0.05 K); tools/check/crystallisation.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#crystallisation))
+- reference-data: [`crystallisation_cooling`](../../examples/cases/flow/crystallisation_cooling.toml): published kinetics of an isotactic polypropylene (Koscher & Fulchiron, Polymer 43 (2002) 6931) against the fit of measured calorimeter peaks of another polypropylene (Polymers 12 (2020) 1515, eq. 19): the peak 3.6 K above at 5 K/min and 2.2 K above at 20 K/min, band 10 K set before the comparison; tools/check/crystallisation.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#crystallisation))
+- consistency: [`mould_crystallisation_slit`](../../examples/cases/flow/mould_crystallisation_slit.toml): the packing slit with a melt that crystallises, with and without its heat: the wall layer sets before half the time of the core (2.4 s and 9.5 s), the core sets more than 1 s later with the heat (7.2 s without), its temperature while it sets stays within half of the fall without the heat, more than 10 bar stay locked in after the gate lets go; tools/check/crystallisation.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#crystallisation))
+- consistency: [`a_crystallisation_table_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/crystallisation.rs): CRY001 for an Avrami exponent below 1 and for a key of the other model, CRY002 without [energy] and for a table in both phases
+
+Gaps:
+
+- the measured band is not met in fast cooling: at 600 K/min the model's peak is 14 K below the measured one (band 10 K); the kinetics were measured in slow cooling, and the wall layer of a moulding cools faster still
+- the measured comparison holds kinetics of one polypropylene grade against calorimeter peaks of another; no fast-calorimetry curve with kinetics of the same grade found yet
+- the rate does not follow the pressure or the shear: no flow-induced crystallisation, which rules the skin of a moulding
+- the specific volume of the pvt table does not follow the crystallinity: its Tait law switches at its own transition temperature
+- one crystal form and one Avrami exponent; no induction time
+- the heat of a step enters the energy equation one outer iteration late
+- the viscosity factor and the no-flow temperature have unit tests and the mould case, no exact flow check
+- the mould case uses round numbers, not a grade
+- the crystallinity, its heat and the viscosity factor are evaluated on the host; not run on a GPU yet; one rank
+
+<a id="flow-mould_cycle"></a>
+
+### Whole moulding cycles: the mould as plates with heat capacity behind the cavity walls, a coolant behind them, chained cycles, the heat account and the ejection time (step 41, stage P5)
+
+**partial** (a model without reference data; gaps written) · id `flow.mould_cycle` · switch `[mould] walls, thickness, layers, conductivity, density, specific_heat, coolant_temperature, coolant_coefficient, initial, start_from, open_time, ejection_temperature, ejection_share` · decisions D562, D579
+
+- exact: [`a_steady_wall_stands_at_the_temperature_of_its_resistances`](../../crates/foehncraft-flow/tests/mould.rs): a steady heat flow through 2 mm of melt, 10 mm of steel and the coolant film: the first steel layer against the three resistances in a row to 1e-6 K, the heat flows into the mould and to the coolant to 1e-8
+- exact: [`a_closed_mould_keeps_the_books_of_its_heat`](../../crates/foehncraft-flow/tests/mould.rs): a closed slab of melt between two mould halves: part + mould heat equal the heat of the start, and mould heat = held + coolant, in every row to 1e-9 of the whole
+- exact: [`a_plate_under_a_steady_flux_ends_on_the_line_of_its_resistances`](../../crates/foehncraft-flow/src/mould.rs): the plate alone under a given flux: every layer on the exact line to 1e-7 K, and one step keeps the heat (stored change = (in - out) dt)
+- consistency: [`a_filling_keeps_the_books_of_its_heat`](../../crates/foehncraft-flow/tests/mould.rs): a slit that fills with melt against a mould: what comes in through the gate goes into the mould or stays in the part (D579), and heat.csv closes in every row
+- consistency: [`the_next_cycle_starts_with_the_mould_of_the_last`](../../crates/foehncraft-flow/tests/mould.rs): a second run starts with the heat the steel held at the end of the first; a pause with the mould open moves heat to the coolant alone; a walls file with another number of layers is refused (MLD003)
+- exact: [`mould_wall_steady`](../../examples/cases/flow/mould_wall_steady.toml): the first steel layer at 331.979114 K and the heat flow 0.085443 W, both exact; tools/check/mould_cycle.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#mould-cycle))
+- exact: [`mould_cooled_box`](../../examples/cases/flow/mould_cooled_box.toml): the books of the heat over 1500 steps to 1e-9 of the 3.6 J; tools/check/mould_cycle.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#mould-cycle))
+- consistency: [`mould_cycle_slit`](../../examples/cases/flow/mould_cycle_slit.toml): six chained cycles of the crystallising slit: the steel's books (held before + got - coolant = held) to 1e-9 in every cycle, the cavity side within 0.5 % (found 0.11 %), the heat the steel holds at the end within 2 % of the cycle before (periodic state), the coolant then takes what the mould gets within 2 %, the wall peak rises from cycle to cycle (51.6 to 58.3 C); tools/check/mould_cycle.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#mould-cycle))
+- consistency: [`a_mould_refuses_what_it_cannot_do`](../../crates/foehncraft-flow/tests/mould.rs): MLD001 for a thickness of 0, no layers, a name that is no wall, a name twice, a pause without a run before and a wall with a thermal table of its own; MLD002 with a restart
+
+Gaps:
+
+- no measured mould temperature or measured cycle to compare with: the stage is checked against exact conduction and its own heat account only
+- with a pvt table the energy equation carries heat by volume with the constant density: the heat of the volume the melt gives up (6.2 % of a cycle in the slit) leaves its books, shown as shrinkage_heat; the part cools as if it were lighter by that share
+- no heat along the steel: one plate per wall face, so no spreading towards cooling channels and no hot corners; no cooling channels as geometry, one coolant temperature and coefficient for all walls
+- the gate is a boundary at the melt temperature and never cools; the ejection rule leaves it out by a volume share
+- the ejection is a time: no ejector pins, no ejection force, no stress in the part (stage R2)
+- the mould open between cycles loses heat to the coolant only, none to the air of the open cavity
+- no restart inside a cycle; the plates are advanced on the host; not run on a GPU yet; one rank
+
+<a id="flow-fibre_orientation"></a>
+
+### The orientation of short fibres: the second-order orientation tensor carried by the flow and turned by the law of Folgar and Tucker with a hybrid, quadratic or linear closure (step 41, stage P6)
+
+**partial** (a model without reference data; gaps written) · id `flow.fibre_orientation` · switch `[fibres] interaction, aspect_ratio, closure, initial` · decisions D554
+
+- exact: [`aligned_fibres_turn_with_the_shear`](../../crates/foehncraft-flow/src/fibres.rs): fibres that all lie in one direction in a simple shear: every component against p = F p0 / |F p0| (Jeffery, slender body) to 1e-6 up to a strain of 6, quadratic closure
+- exact: [`aligned_fibres_turn_into_the_stretch`](../../crates/foehncraft-flow/src/fibres.rs): the same in a planar stretch up to a strain of 3, to 1e-6
+- exact: [`random_fibres_start_at_two_fifths_of_the_strain_rate`](../../crates/foehncraft-flow/src/fibres.rs): fibres in all directions start at dA/dt = (2/5) D with the linear and the hybrid closure (1e-14); a rigid rotation turns nothing; the trace of the rate is 0 for all closures
+- consistency: [`a_steady_shear_ends_in_a_steady_orientation`](../../crates/foehncraft-flow/src/fibres.rs): with interaction a steady shear ends in a steady orientation, the more aligned the smaller C_I, trace 1 to 1e-12
+- consistency: [`a_shear_flow_carries_out_the_orientation_of_its_streamlines`](../../crates/foehncraft-flow/tests/fibres.rs): through the solver: the flux-weighted mean of every component at the outlet of a uniform shear flow against the law integrated along the 20 streamlines, within 0.01; the inlet values exact; trace 1 to 1e-9
+- consistency: [`fibres_shear_flow`](../../examples/cases/flow/fibres_shear_flow.toml): every component of every one of the 1600 cells against the law of Folgar and Tucker integrated on its own (Python) along the streamline of the cell, strains up to 7.6: largest distance 0.007, band 0.02 set before the run; tools/check/fibre_orientation.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#fibre-orientation))
+- consistency: [`fibres_diverging_flow`](../../examples/cases/flow/fibres_diverging_flow.toml): a flow that spreads behind a narrow gate: 0.91 of the fibres across the flow in the middle of the cavity, 0.90 along it near the side walls, trace 1 to 1e-9, no negative diagonal component; tools/check/fibre_orientation.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#fibre-orientation))
+- consistency: [`mould_filling_fibres`](../../examples/cases/flow/mould_filling_fibres.toml): a slit that fills: two skins with 0.89 of the fibres along the flow around a core with 0.4 to 0.6, mean 0.81 between 10 and 20 mm (rule: above 0.7), trace 1, the air keeps the start orientation; tools/check/fibre_orientation.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#fibre-orientation))
+- contract (diagnostics): [`fibres_refuse_what_they_cannot_do`](../../crates/foehncraft-flow/tests/fibres.rs): FIB001 for a negative or missing interaction, an aspect ratio of 1 and an initial tensor with the trace 1.5; FIB002 for a case without [time]
+
+Gaps:
+
+- no comparison with a measured orientation (the centre-gated disc of Bay & Tucker 1992 needs a disc case and the laws of their compound)
+- the solver-level checks compare with the same law integrated independently (consistency of transport and splitting), exact solutions cover the law itself for aligned and for random fibres only
+- Folgar-Tucker with these closures orients faster than concentrated compounds; the reduced strain closure and its successors and anisotropic rotary diffusion are left out
+- the orientation does not act back on the flow (no anisotropic viscosity); no fibre length or breakage
+- the transport of the components is first order along the streamlines of the shear case (0.007 on 80 cells); no realisability fix beyond the trace
+- the skins (shear across the thickness) and the core across the flow (spreading in the plane) are shown by two cases in two planes: no three-dimensional plate with both at once
+- the turning step runs on the host (downloads and uploads per step); not run on a GPU; one rank; transient cases only
+
+<a id="flow-cure"></a>
+
+### Resins that cure: the degree of cure carried by the flow with the rate of Kamal and Sourour, an induction time, the heat of the cure and a viscosity that rises to the gel point (step 41, stage P7)
+
+**partial** (a model without reference data; gaps written) · id `flow.cure` · switch `[vof.phase.cure] rate, activation_energy, autocatalytic_rate, autocatalytic_energy, exponent_m, exponent_n, induction_time, induction_energy, heat, gel, viscosity_c1, viscosity_c2, initial` · decisions D572
+
+- exact: [`a_first_order_cure_follows_its_exponential`](../../crates/foehncraft-flow/src/cure.rs): the law alone, order one: 1 - exp(-k t) with an Arrhenius rate, to 1e-9 over 400 steps
+- exact: [`a_cure_that_speeds_itself_up_follows_the_logistic_curve`](../../crates/foehncraft-flow/src/cure.rs): the law alone, m = n = 1: the logistic curve to 1e-9, the fastest cure at (k2 - k1)/(2 k2)
+- consistency: [`a_general_cure_agrees_with_a_fine_integration`](../../crates/foehncraft-flow/src/cure.rs): m = 0.7, n = 1.4, two Arrhenius rates: steps of 1 s against a midpoint rule 2000 times finer, to 1e-6
+- exact: [`rubber_waits_its_induction_time_and_then_cures`](../../crates/foehncraft-flow/src/cure.rs): nothing during t0 exp(E/(R T)), then the exponential, to 1e-9, with steps that do not divide the wait; two half waits at two temperatures add up to 1
+- exact: [`the_viscosity_rises_to_the_gel_point`](../../crates/foehncraft-flow/src/cure.rs): the factor (g/(g - a))^(c1 + c2 a) at a point, 1 for a fresh resin, the cap from the gel point on
+- exact: [`a_resin_at_a_constant_temperature_follows_the_exact_cure_curve`](../../crates/foehncraft-flow/tests/cure.rs): through the solver: every probe row of 40 s against the logistic curve, to 1e-8
+- exact: [`an_insulated_resin_warms_by_the_heat_of_its_cure`](../../crates/foehncraft-flow/tests/cure.rs): through the solver: the temperature of each of 1500 steps against 380 K + dH/cp = 100 K times the cure of the step before, to 1e-6 K; cured to 0.99 at 75 s
+- exact: [`rubber_cures_after_its_induction_time`](../../crates/foehncraft-flow/tests/cure.rs): through the solver: induction time 13.27 s, then the exponential, every row to 1e-8
+- exact: [`cure_isothermal`](../../examples/cases/flow/cure_isothermal.toml): 1000 rows against the exact logistic curve: off by at most 1e-10 (band 1e-8 set before the run); tools/check/cure.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#cure))
+- exact: [`cure_insulated`](../../examples/cases/flow/cure_insulated.toml): the temperature of every step against 380 K + 100 K times the cure of the step before: 5e-11 K (band 1e-6 K set before the run); ends at 479.99 K; tools/check/cure.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#cure))
+- exact: [`rubber_scorch_isothermal`](../../examples/cases/flow/rubber_scorch_isothermal.toml): 600 rows against 0 during the induction time and the exponential after it: 2e-12; tools/check/cure.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#cure))
+- consistency: [`mould_filling_cure`](../../examples/cases/flow/mould_filling_cure.toml): a hot slit filled with cool resin: full at 0.50 s, gel point at the wall 9.3 s before the core 12.0 s, core 39 K above the mould at 13.3 s (rule: more than 20 K), no flow in the core after its gel point (below 1e-6 m/s), cure within 0 and 1, mean 0.97 at 30 s; tools/check/cure.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#cure))
+- contract (diagnostics): [`a_cure_table_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/cure.rs): CUR001 for a negative rate and a gel point without viscosity_c1; CUR002 for a case without [energy] and for a cure table in both phases
+
+Gaps:
+
+- no comparison with a measured cure or a measured moulding: the kinetics of the cases are round numbers; a published calorimeter fit of one compound with a measured cavity temperature is the missing reference
+- the exact checks hold the kinetics and the heat in closed boxes at rest; the mould case is judged by rules (order of the gel points, overshoot, no flow after the gel point), not by a reference
+- the heat of a step enters the next step: first order in time, the sum exact
+- no diffusion control near the glass transition (the cure always ends at 1), no specific volume by cure (cure shrinkage), the cure is unknown to the stress march of the structure solver
+- the step that cures the cells runs in a device kernel but has not been run on a GPU; one rank
 
 ## Conjugate heat transfer
 
@@ -5314,6 +5502,63 @@ Gaps:
 - no comparison with a measured residual stress
 - no creep or relaxation near the solidus, small strains, no gap between casting and mould
 - the stress does not act back on the flow or the heat
+
+<a id="structure-fibre_warpage"></a>
+
+### Solids with short fibres, the buckling factor and large deflections: stiffness and expansion by the orientation tensor, (K + lambda K_sigma) phi = 0, total Lagrangian form (step 41, stage R4)
+
+**partial** (a model without reference data; gaps written) · id `structure.fibre_warpage` · switch `structure.run with [materials.<name>.fibres], [[fibre_fields]] or orientation; [analysis] buckling, large_deflection, load_steps, imperfection` · decisions D568
+
+- exact: [`aligned_fibres_give_the_aligned_material`](../../crates/foehncraft-structure/src/fibre.rs): the orientation average of fibres that all point one way is the aligned material (stiffness to 1e-12, expansion to 1e-10), along x and along y; without fibres every orientation gives the isotropic matrix back; fibres every way alike give an isotropic material with C1111 = (3 C11 + 4 C12 + 8 C22 + 8 C66)/15; a turned orientation turns modulus and expansion with it
+- exact: [`a_block_with_fibres_expands_and_stretches_by_their_direction`](../../crates/foehncraft-structure/tests/finite.rs): a whole case: a free block cooled by 100 K shrinks by alpha_1 along its fibres and alpha_2 across to 1e-8 without stress, along a diagonal too; a pull gives sigma/E_1 and the strain -nu_12 of it across
+- exact: [`the_orientation_of_a_flow_result_reaches_the_elements`](../../crates/foehncraft-structure/tests/finite.rs): the six fields of a flow result file give the same answer as the key of the part to 1e-10; two halves with other fibres get their own law element by element
+- exact: [`a_bar_stretched_far_follows_st_venant_and_kirchhoff`](../../crates/foehncraft-structure/tests/finite.rs): a bar stretched by 30 %: length and lateral contraction of the St. Venant-Kirchhoff material to 1e-9, the reaction balances the load
+- exact: [`a_cantilever_bent_far_follows_the_elastica`](../../crates/foehncraft-structure/tests/finite.rs): a cantilever of 20 hexahedra with a tip load 3 EI/L^2 against the elastica integrated in the test (Bisshopp and Drucker 1945): rise of the tip 0.603 L and shortening within 1 % (band set before the run)
+- exact: [`a_column_buckles_at_eulers_load`](../../crates/foehncraft-structure/tests/finite.rs): a column held at one end: the first two buckling factors against pi^2 EI/(4 L^2) of the two axes of its section within 1 %; a pull has no factor (STR007)
+- exact: [`a_held_bar_buckles_when_it_is_heated`](../../crates/foehncraft-structure/tests/finite.rs): a bar held at both ends: the temperature rise at which it buckles against Euler's load with Engesser's shear correction within 1 % (found 0.3 %; against Euler alone 2.2 % low, the shear of a stocky bar)
+- exact: [`a_column_past_its_load_bends_like_the_elastica`](../../crates/foehncraft-structure/tests/finite.rs): a column loaded 20 % past Euler's load: perfect it stays straight with a negative pivot, with an imperfection of 1 mm its tip moves sideways as the elastica says, within 2 %
+- consistency: [`fibres_diverging_flow`](../../examples/cases/flow/fibres_diverging_flow.toml): structure case fibre_plate_warpage on the orientation of that flow: the small-deflection answer stays flat, the first buckling factor is 0.767 of the cooling, and the large-deflection run, which does not use the factor, leaves its plane in the load step from 0.7 to 0.8; no negative pivot on the path; tools/check/fibre_warpage.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#fibre-warpage))
+- consistency: [`mould_filling_fibres`](../../examples/cases/flow/mould_filling_fibres.toml): structure case fibre_strip_shrinkage: shrinkage 0.17 % along the flow and 0.85 % across the thickness, compression in the skins and tension in the core, the supports of the free strip carry nothing (1e-12 N) (passes in CI (set long), not yet in the manual)
+- contract (diagnostics): [`what_does_not_fit_is_refused`](../../crates/foehncraft-structure/tests/finite.rs): STR001 for an orientation without fibres, fibres without an orientation, a tensor whose trace is not 1, a volume share above 1, load_steps or imperfection without large_deflection, a fibre field for a part that is not there, a buckling analysis of beams
+
+Gaps:
+
+- no comparison with a measured warpage of a fibre-filled part
+- the two cases are judged by rules (flat, factor below 1, the path leaves the plane where the factor says), not against an independent solution
+- the moduli of the aligned material are those of Halpin and Tsai with Schapery's expansion; no Mori-Tanaka or Tandon-Weng
+- the stress march of a moulding (structure.moulding_stress) takes isotropic materials only: frozen-in pressure and fibres do not act together
+- an orientation field from a flow in the plane gives a plate one orientation through its thickness (no skins and core in one part)
+- solid elements only (no beams, no plates), no contact; loads keep their direction; St. Venant-Kirchhoff material (small strains)
+- equal load steps without arc length control: a path that snaps back is not followed
+- direct solver on the CPU only; no tetrahedra in the tests of the two analyses
+
+<a id="structure-moulding_stress"></a>
+
+### The stress, the shrinkage and the small warpage of a moulded part: the stress march with the melt pressure, the frozen-in pressure of every layer, a mould that holds and lets go, a relaxation time (step 41, stage R2)
+
+**partial** (gaps written) · id `structure.moulding_stress` · switch `structure.run with [solidification] pressure, pressure_reference, set_field, set_above, held, release, cool_time; material relaxation_time` · decisions D564, D549
+
+- exact: [`a_moulded_slab_keeps_the_pressure_its_layers_set_at`](../../crates/foehncraft-structure/tests/growing.rs): a slab that sets layer by layer in its mould while the melt pressure falls from 600 to 200 bar, is let go and cools: stress in the plane against (1 - 2 nu)/(1 - nu) (mean p_s - p_s) to 1e-6 of the fall, strain against alpha dT + (1 - 2 nu) mean p_s / E to 1e-6, nothing across (Jansen & Titomanlio 1996)
+- exact: [`a_strip_bows_by_the_pressures_its_layers_set_at`](../../crates/foehncraft-structure/tests/growing.rs): a strip 40 mm by 2 mm that sets from one wall to the other under a falling pressure: the curvature of its middle half against 12/h^3 times the first moment of the growth (1 - 2 nu) p_s / E of its layers to 1e-3
+- exact: [`a_moulded_block_keeps_the_pressure_it_set_at`](../../crates/foehncraft-structure/tests/growing.rs): a whole case through field files (temperature, absolute pressure, crystallinity): the block is born at the pressure and the temperature of the moment its crystallinity passes the threshold to 1e-9, is free of stress when the mould has let go, and its size follows alpha (T_end - T_s) + (1 - 2 nu) p_s / E to 1e-8
+- exact: [`a_point_is_born_at_the_pressure_of_the_melt`](../../crates/foehncraft-structure/tests/growing.rs): a melt point has the stress -p; a point that sets within a step starts from the pressure at that share of the step
+- exact: [`a_held_shear_stress_relaxes_by_its_time`](../../crates/foehncraft-structure/tests/growing.rs): a held shear stress falls by exp(-t/lambda) for any number of steps, and the strain it gave up is kept
+- consistency: [`mould_cycle_slit`](../../examples/cases/flow/mould_cycle_slit.toml): structure case moulded_strip, the strip of the moulding cycle (mould_cycle_slit with a field file every 0.2 s): compression at the skin (-7.0 MPa), tension in the core (+2.9 MPa), the stress along adds up to nothing over the thickness and nothing acts across (both within 2 % of the largest stress), the change of length (-89.6 um, 0.22 %) within 5 % of the sum of its layers read from the result (found 2.6 %); with a relaxation time the stress in the held mould falls (23.8 to 17.8 MPa); tools/check/moulding_stress.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#moulding-stress))
+- reference-data: [`mould_abs_strip`](../../examples/cases/flow/mould_abs_strip.toml): structure case mould_abs_slab: the stress left in a moulded ABS strip against the one measured by the removal of layers (Zoetelief, Douven & Ingen Housz 1996): 1.1 MPa off at 14 places over the thickness (band 4 MPa, set before the run), core 1.2 MPa against 2.0 (band 2 MPa), lowest -11.5 and -11.3 MPa against -8.0 and -7.2 (factor 2); tools/check/moulding_measured.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#measured-moulding))
+- consistency: [`mould_crystallisation_slit`](../../examples/cases/flow/mould_crystallisation_slit.toml): structure case moulded_strip_warped: the strip moulded with one wall 30 K warmer bows towards the warm side, 161 um over 40 mm: curvature 0.828 1/m against 0.828 1/m of a beam with the layers of the result (band 10 %, found 0.1 %); tools/check/moulding_stress.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#moulding-stress))
+- contract (diagnostics): [`solidification_refuses_what_does_not_fit`](../../crates/foehncraft-structure/tests/growing.rs): STR001 for a release without held surfaces, set_field with initial, a negative cool_time, a relaxation time of zero and a held surface that is not there
+
+Gaps:
+
+- one band of the measured profile is not met: the lowest stress lies at the face of the strip and not a twentieth of the thickness below it
+- one measured profile, of an amorphous melt; none of a crystalline one
+- no ejector pins, no ejection force, no friction or contact during ejection: the mould lets go of the whole part in one step (maintainer decision 2026-12-25; pins need a new decision)
+- the mould holds the part even where the part pulls away from it: no loss of contact, no shrinkage inside the mould under a falling pressure
+- small strains; the stress does not act back on the flow (no sink marks); no stress from the shear of the flow (frozen-in orientation)
+- under a melt pressure an element sets as a whole: the layers are as thick as the elements
+- E, nu and alpha do not follow the crystallinity or the pressure; one Maxwell element, its table linear between the points
+- the two cases are checked against layer formulas fed with the fields of the same result (consistency), not against an independent solution
+- CPU only
 
 <a id="structure-temperature-field"></a>
 

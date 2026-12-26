@@ -1054,6 +1054,119 @@
    "range": {}
   },
   {
+   "id": "flow.mould_filling",
+   "title": "Mould filling: a melt with a viscosity law fills a cavity under air (step 41, stage P2)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured case yet: the published filling experiments found rest on material data of commercial libraries",
+    "the stress of a filling has no transposed part (every form tried diverged at the front)",
+    "the temperatures of a filling are not checked against an exact solution, only the books of its heat",
+    "the front stays nearly flat across a slit: the angle at which a front meets the wall is not modelled",
+    "the mass balance warns because the vented air is not in it",
+    "one rank; evaluated on the host in every outer iteration; not run on a GPU yet"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.mould_filling_welds",
+   "title": "Mould filling at a given pressure: open vents, weld lines, air traps, short shots (step 41, stage P2, part two)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured case: no short-shot or weld-line experiment with free material data found yet",
+    "the gas is incompressible: a pocket without a vent stops the melt at once and builds up no pressure or heat",
+    "a gate pressure that stands from the first step diverges in it: it has to rise over some steps",
+    "without a pvt table a full cavity levels its pressure out only over some hundred time steps (the corrector knows the inertia of the melt, not its friction at the walls); with one it settles at once (flow.mould_packing)",
+    "the weld fields come from the fill time alone: no temperature of the fronts where they met",
+    "the vent terms of the pressure rows are assembled on the host; not run on a GPU yet; one rank"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.mould_packing",
+   "title": "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one measured cavity (an ABS strip in one plane); the give of its mould is read one of two ways that its source allows, the one that fits better",
+    "frozen is the cap of the viscosity (no no-flow temperature yet): a frozen gate lets a creep of 0.05 % of the weight pass in two seconds; the gate of the case is two and a half cells high, its freeze time is not mesh-converged",
+    "the convective part of the density change (u grad v) is left out: 0.2 % of the mass gain in the diffusion check",
+    "a void has the pressure of the air and no shape of its own (a volume fraction just below one where the melt is hottest)",
+    "a row of cells that passes the transition of the Tait law under pressure changes its volume at once: dips of 0.03 % in the weight",
+    "the frozen layer carries no stress (stage R2); the mould gives by one number for the whole cavity",
+    "the pvT law, the mobility and the sink are evaluated on the host; not run on a GPU yet; one rank",
+    "the pressure diffusion is 1.5 % off on 8 cells across; only the Newtonian law has an exact answer here"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.crystallisation",
+   "title": "Crystallisation of a melt by its cooling rate: Nakamura's model carried with the melt, the heat of crystallisation, a viscosity factor, a no-flow temperature (step 41, stage P4)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the measured band is not met in fast cooling: at 600 K/min the model's peak is 14 K below the measured one (band 10 K); the kinetics were measured in slow cooling, and the wall layer of a moulding cools faster still",
+    "the measured comparison holds kinetics of one polypropylene grade against calorimeter peaks of another; no fast-calorimetry curve with kinetics of the same grade found yet",
+    "the rate does not follow the pressure or the shear: no flow-induced crystallisation, which rules the skin of a moulding",
+    "the specific volume of the pvt table does not follow the crystallinity: its Tait law switches at its own transition temperature",
+    "one crystal form and one Avrami exponent; no induction time",
+    "the heat of a step enters the energy equation one outer iteration late",
+    "the viscosity factor and the no-flow temperature have unit tests and the mould case, no exact flow check",
+    "the mould case uses round numbers, not a grade",
+    "the crystallinity, its heat and the viscosity factor are evaluated on the host; not run on a GPU yet; one rank"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.mould_cycle",
+   "title": "Whole moulding cycles: the mould as plates with heat capacity behind the cavity walls, a coolant behind them, chained cycles, the heat account and the ejection time (step 41, stage P5)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured mould temperature or measured cycle to compare with: the stage is checked against exact conduction and its own heat account only",
+    "with a pvt table the energy equation carries heat by volume with the constant density: the heat of the volume the melt gives up (6.2 % of a cycle in the slit) leaves its books, shown as shrinkage_heat; the part cools as if it were lighter by that share",
+    "no heat along the steel: one plate per wall face, so no spreading towards cooling channels and no hot corners; no cooling channels as geometry, one coolant temperature and coefficient for all walls",
+    "the gate is a boundary at the melt temperature and never cools; the ejection rule leaves it out by a volume share",
+    "the ejection is a time: no ejector pins, no ejection force, no stress in the part (stage R2)",
+    "the mould open between cycles loses heat to the coolant only, none to the air of the open cavity",
+    "no restart inside a cycle; the plates are advanced on the host; not run on a GPU yet; one rank"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.fibre_orientation",
+   "title": "The orientation of short fibres: the second-order orientation tensor carried by the flow and turned by the law of Folgar and Tucker with a hybrid, quadratic or linear closure (step 41, stage P6)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured orientation (the centre-gated disc of Bay & Tucker 1992 needs a disc case and the laws of their compound)",
+    "the solver-level checks compare with the same law integrated independently (consistency of transport and splitting), exact solutions cover the law itself for aligned and for random fibres only",
+    "Folgar-Tucker with these closures orients faster than concentrated compounds; the reduced strain closure and its successors and anisotropic rotary diffusion are left out",
+    "the orientation does not act back on the flow (no anisotropic viscosity); no fibre length or breakage",
+    "the transport of the components is first order along the streamlines of the shear case (0.007 on 80 cells); no realisability fix beyond the trace",
+    "the skins (shear across the thickness) and the core across the flow (spreading in the plane) are shown by two cases in two planes: no three-dimensional plate with both at once",
+    "the turning step runs on the host (downloads and uploads per step); not run on a GPU; one rank; transient cases only"
+   ],
+   "range": {}
+  },
+  {
    "id": "energy.volume_sources",
    "title": "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)",
    "grade": "partial",
@@ -4058,6 +4171,46 @@
    "range": {}
   },
   {
+   "id": "structure.fibre_warpage",
+   "title": "Solids with short fibres, the buckling factor and large deflections: stiffness and expansion by the orientation tensor, (K + lambda K_sigma) phi = 0, total Lagrangian form (step 41, stage R4)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured warpage of a fibre-filled part",
+    "the two cases are judged by rules (flat, factor below 1, the path leaves the plane where the factor says), not against an independent solution",
+    "the moduli of the aligned material are those of Halpin and Tsai with Schapery's expansion; no Mori-Tanaka or Tandon-Weng",
+    "the stress march of a moulding (structure.moulding_stress) takes isotropic materials only: frozen-in pressure and fibres do not act together",
+    "an orientation field from a flow in the plane gives a plate one orientation through its thickness (no skins and core in one part)",
+    "solid elements only (no beams, no plates), no contact; loads keep their direction; St. Venant-Kirchhoff material (small strains)",
+    "equal load steps without arc length control: a path that snaps back is not followed",
+    "direct solver on the CPU only; no tetrahedra in the tests of the two analyses"
+   ],
+   "range": {}
+  },
+  {
+   "id": "structure.moulding_stress",
+   "title": "The stress, the shrinkage and the small warpage of a moulded part: the stress march with the melt pressure, the frozen-in pressure of every layer, a mould that holds and lets go, a relaxation time (step 41, stage R2)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one band of the measured profile is not met: the lowest stress lies at the face of the strip and not a twentieth of the thickness below it",
+    "one measured profile, of an amorphous melt; none of a crystalline one",
+    "no ejector pins, no ejection force, no friction or contact during ejection: the mould lets go of the whole part in one step (maintainer decision 2026-12-25; pins need a new decision)",
+    "the mould holds the part even where the part pulls away from it: no loss of contact, no shrinkage inside the mould under a falling pressure",
+    "small strains; the stress does not act back on the flow (no sink marks); no stress from the shear of the flow (frozen-in orientation)",
+    "under a melt pressure an element sets as a whole: the layers are as thick as the elements",
+    "E, nu and alpha do not follow the crystallinity or the pressure; one Maxwell element, its table linear between the points",
+    "the two cases are checked against layer formulas fed with the fields of the same result (consistency), not against an independent solution",
+    "CPU only"
+   ],
+   "range": {}
+  },
+  {
    "id": "structure.temperature-field",
    "title": "Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)",
    "grade": "partial",
@@ -4476,6 +4629,23 @@
     "no measured bed compared yet: bubble size, bed expansion and segregation are not validated; a single sphere with Beetstra's drag at Re 400 has 43 % more drag than Schiller and Naumann",
     "no static friction (a heap has no angle of repose), no heat conduction through contacts, no heat transfer to immersed plates, no cohesion of moist crystals, no rotating drum",
     "a crowded cell passes close packing by some per cent for a few steps (single cells up to 0.78 in a violently bubbling bed); CPU only"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.cure",
+   "title": "Resins that cure: the degree of cure carried by the flow with the rate of Kamal and Sourour, an induction time, the heat of the cure and a viscosity that rises to the gel point (step 41, stage P7)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured cure or a measured moulding: the kinetics of the cases are round numbers; a published calorimeter fit of one compound with a measured cavity temperature is the missing reference",
+    "the exact checks hold the kinetics and the heat in closed boxes at rest; the mould case is judged by rules (order of the gel points, overshoot, no flow after the gel point), not by a reference",
+    "the heat of a step enters the next step: first order in time, the sum exact",
+    "no diffusion control near the glass transition (the cure always ends at 1), no specific volume by cure (cure shrinkage), the cure is unknown to the stress march of the structure solver",
+    "the step that cures the cells runs in a device kernel but has not been run on a GPU; one rank"
    ],
    "range": {}
   }
