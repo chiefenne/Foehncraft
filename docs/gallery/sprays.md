@@ -2185,9 +2185,9 @@ Files: `spray/parcels_<step>.vtkhdf` (`moisture_dry_basis`, `solid_mass`,
 <a id="spray-dense"></a>
 ## 527. A dense fuel spray: liquid volume, exchange over a sphere, collisions
 
-<img src="../figures/gallery/spray_a_dense.png" alt="Four panels of ECN Spray A with the exchange over a sphere of 0.5 mm at 0.1 ms, the 0.5 mm mesh above the axis and the 0.25 mm mesh below it. Top left: the vapour mass fraction, up to 55 percent on the axis over the first 5 mm, 20 to 30 percent in a head at 7 to 8.5 mm that is 2 to 2.5 mm wide; the drops as white dots form a dense cone over the first 2 mm and a thin cap around the head. Bottom left: the gas temperature, about 420 K on the axis, 580 K in the head, 900 K outside; the finer mesh resolves the layer around the jet that the coarse one shows in three steps. Right: the liquid length and the vapour penetration over 0.1 ms; the two sphere curves lie on each other to 0.07 ms and end 5 percent apart at 8.8 and 8.4 mm of liquid, while both own-cell runs run ahead and stop at crosses at 0.04 ms." width="1600" height="700">
+<img src="../figures/gallery/spray_a_dense.png" alt="Four panels of ECN Spray A with the exchange over a sphere of 0.5 mm at 0.1 ms, the 0.5 mm mesh above the axis and the 0.25 mm mesh below it. Top left: the vapour mass fraction, up to 55 percent on the axis, 25 to 30 percent in the head of the finer mesh at 7 to 8.5 mm that is 2 to 2.5 mm wide, while the coarse mesh keeps 45 percent on the axis up to the tip; the drops as white dots form a dense cone over the first 2 mm and a thin cap around the head. Bottom left: the gas temperature, about 420 K on the axis, 580 K in the head of the finer mesh, 900 K outside; the finer mesh resolves the layer around the jet that the coarse one shows in three steps. Right: the liquid length and the vapour penetration over 0.1 ms; the two sphere curves lie on each other to 0.07 ms and end 6 percent apart at 9.1 and 8.6 mm of liquid, while both own-cell runs run ahead and stop at crosses." width="1600" height="700">
 
-<img src="../figures/gallery/spray_a_dense_gas.png" alt="Two panels of the first 8 mm from the nozzle, the 0.5 mm mesh above the axis and the 0.25 mm mesh below it. Left: the gas speed, up to 240 m/s along the axis and again in the head at 7.5 mm. Right: the liquid volume fraction the gas equations took, on a logarithmic scale, about 0.5 percent in the first millimetre, 0.1 percent along the axis and under 0.01 percent in the cloud around the head." width="1600" height="500">
+<img src="../figures/gallery/spray_a_dense_gas.png" alt="Two panels of the first 8 mm from the nozzle, the 0.5 mm mesh above the axis and the 0.25 mm mesh below it. Left: the gas speed, up to 240 m/s along the axis, on the finer mesh falling to 150 m/s at 6 mm and rising to 200 m/s in the head. Right: the liquid volume fraction the gas equations took, on a logarithmic scale, about 0.5 percent in the first millimetre, 0.1 percent along the axis and under 0.01 percent in the cloud around the head." width="1600" height="500">
 
 Next to the nozzle of ECN Spray A the liquid fills a good part of a cell,
 and 2.4 g/s of fuel at some 550 m/s meet a few micrograms of gas. Two
@@ -2216,21 +2216,26 @@ liquid_volume = "displaces-gas"
 
 The gas is an ideal-gas mixture of variable density here (900 K,
 22.8 kg/m³), with KH-ACT breakup, the Corrected Distortion drag, the
-Peng-Robinson surface and 10⁷ parcels per second, in steps of 0.5 µs.
+Peng-Robinson surface and 10⁷ parcels per second, in steps of 0.5 µs with
+twelve outer iterations. (The first version of this entry had three. They
+left 3.5·10⁻⁴ of the largest boundary flow open in the mass account of the
+gas; twelve leave 2·10⁻⁸ at most on the 0.5 mm mesh and 1.1·10⁻⁵ in the
+worst step on the 0.25 mm mesh. The liquid lengths were 2 to 3 % shorter.)
 
 **The sphere decides whether the case runs at all.** With the exchange in
-the parcel's own cell the run diverges on both meshes, after 42 to 45 µs.
-Eight coupling passes instead of three do not help (41 µs), and neither
-does leaving out the liquid volume (45 µs). The drops of one cell then
-carry up to 2.6 (0.5 mm mesh) and 8.7 (0.25 mm mesh) times the momentum the gas of that cell can answer in a
-step (`coupling_max`); over the sphere it is 0.36 and 0.45.
+the parcel's own cell the run diverges on both meshes, after 51 and 49 µs.
+Eight coupling passes instead of three did not help, and neither did
+leaving out the liquid volume (both tried with three outer iterations: 41
+and 45 µs). The drops of one cell then carry up to 2.6 (0.5 mm mesh) and
+11.6 (0.25 mm mesh) times the momentum the gas of that cell can answer in a
+step (`coupling_max`); over the sphere it is 0.37 and 0.41.
 
 | At 0.1 ms, exchange over the sphere | 0.5 mm mesh | 0.25 mm mesh | Difference |
 |---|---|---|---|
-| Liquid length, PLV 0.2·10⁻³ mm³/mm² | 8.8 mm | 8.4 mm | 5 % |
-| Vapour penetration (0.1 % fuel) | 9.1 mm | 8.7 mm | 4 % |
-| Sauter mean diameter in the flow | 0.83 µm | 0.70 µm | 16 % |
-| Largest liquid volume fraction of a gas cell during the run | 3.8 % | 4.2 % | |
+| Liquid length, PLV 0.2·10⁻³ mm³/mm² | 9.1 mm | 8.6 mm | 6 % |
+| Vapour penetration (0.1 % fuel) | 9.6 mm | 8.7 mm | 9 % |
+| Sauter mean diameter in the flow | 0.91 µm | 0.71 µm | 22 % |
+| Largest liquid volume fraction of a gas cell during the run | 3.9 % | 3.8 % | |
 
 The two meshes have 7 840 and 62 720 cells, a factor of two in every
 direction. The sphere spreads the liquid too: its largest share in a cell
