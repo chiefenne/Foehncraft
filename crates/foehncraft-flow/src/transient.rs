@@ -1017,6 +1017,8 @@ impl Transient {
             }
             // the subgrid viscosity of the iterate (step 37, LES1)
             crate::les::update(fl, self.clock.step, dt)?;
+            // the viscosity of a law at these gradients (step 41, P1)
+            crate::rheology::update(fl)?;
             // the drag of the solid of a melting fluid (step 41, C2)
             fl.refresh_melt_drag(dt)?;
             fl.dev.sync()?;
