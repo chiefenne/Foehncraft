@@ -1119,6 +1119,20 @@
    "range": {}
   },
   {
+   "id": "flow.two_melts",
+   "title": "Two melts, each with its viscosity law: co-injection and layers (step 41, stage P8)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured part; no air in the same run, so a mould that is not full yet cannot be computed",
+    "one melt only with cure, crystallisation, packing and venting; one rank; not run on a GPU yet"
+   ],
+   "range": {}
+  },
+  {
    "id": "flow.mould_packing",
    "title": "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)",
    "grade": "partial",
