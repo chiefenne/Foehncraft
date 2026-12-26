@@ -3,7 +3,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use foehncraft_structure::growing::{
-    Law, LinearSolver, Load, March, Point, Settings, Table, update, update_loaded,
+    Creep, Law, LinearSolver, Load, March, Point, Settings, Table, update, update_loaded,
 };
 use foehncraft_structure::model::{DOFS, Model};
 use foehncraft_structure::solid::{Kind, SolidProps, von_mises};
@@ -162,7 +162,8 @@ fn slab_error(cells: usize, steps: usize, solver: LinearSolver) -> f64 {
         poisson: 0.35,
         expansion: s.alpha,
         yield_stress: Table::new(vec![[300.0, s.yield0], [800.0, 0.0]]),
-        hardening: 0.0,
+        hardening: Table::constant(0.0),
+        creep: None,
         solidus: Some(800.0),
         relaxation: None,
     }];
@@ -248,7 +249,8 @@ fn the_tangent_is_the_derivative_of_the_stress() {
         poisson: 0.3,
         expansion: 1.5e-5,
         yield_stress: Table::new(vec![[300.0, 300e6], [1700.0, 5e6]]),
-        hardening: 1e9,
+        hardening: Table::constant(1e9),
+        creep: None,
         solidus: Some(1700.0),
         relaxation: None,
     };
@@ -287,6 +289,116 @@ fn the_tangent_is_the_derivative_of_the_stress() {
     }
 }
 
+/// A creeping metal (stage R3) that is held at a strain gives up its stress:
+/// q̇ = −3 G A (q/σ₀)ⁿ, so q¹⁻ⁿ grows evenly with the time.
+#[test]
+fn a_held_metal_creeps_its_stress_away() {
+    let (a, n, s0) = (1e-4, 4.0, 20e6);
+    let law = metal(Some(creep(a, n, s0, false)), None);
+    let g = 40e9 / (2.0 * 1.33);
+    let eps = [0.0, 0.0, 0.0, 1e-3, 0.0, 0.0];
+    let start = 3.0f64.sqrt() * g * 1e-3;
+    let time = 50.0;
+    let exact =
+        (start.powf(1.0 - n) + (n - 1.0) * 3.0 * g * a * s0.powf(-n) * time).powf(1.0 / (1.0 - n));
+    let end = |steps: usize| {
+        let mut p = Point {
+            solid: true,
+            temperature: 700.0,
+            start: 700.0,
+            ..Point::default()
+        };
+        p = update_loaded(&law, &p, &[0.0; 6], &eps, 700.0, 1e-6, Load::default()).0;
+        assert!((von_mises(&p.stress) / start - 1.0).abs() < 1e-9);
+        let load = Load {
+            dt: time / steps as f64,
+            ..Load::default()
+        };
+        for _ in 0..steps {
+            p = update_loaded(&law, &p, &eps, &eps, 700.0, 1e-6, load).0;
+        }
+        assert!(p.equivalent == 0.0, "creep does not harden");
+        von_mises(&p.stress) / exact - 1.0
+    };
+    let (coarse, fine) = (end(200), end(400));
+    assert!(fine.abs() < 5e-3, "{fine}");
+    assert!((coarse / fine - 2.0).abs() < 0.2, "{coarse} {fine}");
+}
+
+/// The tangent of creep alone, of creep with plastic flow, and of both with
+/// and without hardening.
+#[test]
+fn the_tangent_of_a_creeping_metal() {
+    let old = Point {
+        solid: true,
+        temperature: 700.0,
+        start: 700.0,
+        equivalent: 1e-3,
+        ..Point::default()
+    };
+    let load = Load {
+        dt: 0.5,
+        ..Load::default()
+    };
+    let big = [-2e-3, 1e-3, 4e-4, 1e-3, -6e-4, 2e-4];
+    for (sinh, limit, hardening) in [
+        (false, None, 0.0),
+        (true, None, 0.0),
+        (true, Some(12e6), 2e9),
+        (false, Some(12e6), 0.0),
+    ] {
+        let mut law = metal(Some(creep(1e-3, 5.0, 15e6, sinh)), limit);
+        law.hardening = Table::constant(hardening);
+        let (p, d) = update_loaded(&law, &old, &[0.0; 6], &big, 700.0, 1e-6, load);
+        if let Some(y) = limit {
+            let y = y + hardening * p.equivalent;
+            assert!(p.equivalent > 1e-3 && (von_mises(&p.stress) / y - 1.0).abs() < 1e-9);
+        }
+        for j in 0..6 {
+            let h = 1e-8;
+            let mut v = [big, big];
+            v[0][j] -= h;
+            v[1][j] += h;
+            let s = v.map(|v| {
+                update_loaded(&law, &old, &[0.0; 6], &v, 700.0, 1e-6, load)
+                    .0
+                    .stress
+            });
+            for i in 0..6 {
+                let fd = (s[1][i] - s[0][i]) / (2.0 * h);
+                assert!(
+                    (fd - d[i][j]).abs() < 1e-5 * 40e9,
+                    "{i} {j}: {fd} {}",
+                    d[i][j]
+                );
+            }
+        }
+    }
+}
+
+fn creep(rate: f64, exponent: f64, stress: f64, sinh: bool) -> Creep {
+    Creep {
+        rate,
+        stress,
+        exponent,
+        activation: 0.0,
+        sinh,
+    }
+}
+
+fn metal(creep: Option<Creep>, limit: Option<f64>) -> Law {
+    Law {
+        young: Table::constant(40e9),
+        poisson: 0.33,
+        expansion: 2.5e-5,
+        yield_stress: limit.map(Table::constant),
+        hardening: Table::constant(0.0),
+        solidus: None,
+        relaxation: None,
+        creep,
+    }
+}
+
 /// The elastic law of the moulding tests.
 fn polymer(relaxation: Option<Table>) -> Law {
     Law {
@@ -294,7 +406,8 @@ fn polymer(relaxation: Option<Table>) -> Law {
         poisson: 0.38,
         expansion: 8e-5,
         yield_stress: None,
-        hardening: 0.0,
+        hardening: Table::constant(0.0),
+        creep: None,
         solidus: Some(400.0),
         relaxation,
     }
@@ -862,6 +975,15 @@ fn solidification_refuses_what_does_not_fit() {
         (
             "solidus = 800.0",
             "solidus = 800.0\nrelaxation_time = [[300.0, 0.0]]",
+        ),
+        // stage R3: a creep law without a stress, a hardening below zero
+        (
+            "solidus = 800.0",
+            "solidus = 800.0\ncreep = { rate = 1.0, stress = 0.0, exponent = 3.0 }",
+        ),
+        (
+            "solidus = 800.0",
+            "solidus = 800.0\nhardening_curve = [[300.0, -1.0]]",
         ),
         (
             "tolerance = 1e-10",

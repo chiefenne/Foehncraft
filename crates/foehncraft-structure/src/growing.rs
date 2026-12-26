@@ -36,6 +36,15 @@
 //!   the stress decays as exp(−Δt/λ) in a step (one Maxwell element); the
 //!   strain it gives up is kept with the plastic strain.
 //!
+//! For a casting (stage R3) two things more:
+//!
+//! - **The hot metal creeps** ([`Creep`]): its stress follows from how fast it
+//!   is strained, not from how far. Creep and plastic flow act together,
+//!   implicit in every step.
+//! - **Only plastic flow hardens**, with a modulus that may depend on the
+//!   temperature. What a metal creeps while it is hot, it has forgotten when
+//!   it is cold.
+//!
 //! The supports can change within a march ([`March::set_supports`]): the mould
 //! lets go of the part.
 //!
@@ -108,13 +117,51 @@ pub struct Law {
     pub expansion: f64,
     /// Yield stress over T (Pa); `None`: elastic.
     pub yield_stress: Option<Table>,
-    /// Hardening modulus H (Pa).
-    pub hardening: f64,
+    /// Hardening modulus H over T (Pa).
+    pub hardening: Table,
     /// Above this temperature the material is liquid (K); `None`: solid from
     /// the start, without stress at the first temperature.
     pub solidus: Option<f64>,
     /// Relaxation time of the stress deviator over T (s); `None`: none.
     pub relaxation: Option<Table>,
+    /// Creep; `None`: none.
+    pub creep: Option<Creep>,
+}
+
+/// The creep of a metal (step 41, stage R3): the rate of the creep strain
+/// over the von Mises stress σ and the temperature,
+/// A exp(−Q/(R T)) f(σ/σ₀)ⁿ, with f(x) = x (Norton) or f(x) = sinh x
+/// (Garofalo).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Creep {
+    /// A (1/s).
+    pub rate: f64,
+    /// σ₀ (Pa).
+    pub stress: f64,
+    /// n.
+    pub exponent: f64,
+    /// Q/R (K).
+    pub activation: f64,
+    /// f is the hyperbolic sine.
+    pub sinh: bool,
+}
+
+impl Creep {
+    /// The rate of the equivalent creep strain (1/s) at the stress `q` (Pa)
+    /// and the temperature `t` (K), and its change with the stress.
+    pub fn at(&self, q: f64, t: f64) -> (f64, f64) {
+        if q <= 0.0 {
+            return (0.0, 0.0);
+        }
+        let x = q / self.stress;
+        let (f, slope) = if self.sinh {
+            (x.sinh(), x.cosh())
+        } else {
+            (x, 1.0)
+        };
+        let e = self.rate * (-self.activation / t).exp() * f.powf(self.exponent);
+        (e, self.exponent * e * slope / (f * self.stress))
+    }
 }
 
 /// Which linear solver a march takes.
@@ -240,6 +287,92 @@ fn moduli(law: &Law, t: f64) -> (f64, f64) {
     )
 }
 
+/// Where creep and plastic flow leave the von Mises stress.
+struct Flow {
+    /// The stress (Pa).
+    stress: f64,
+    /// Its change with the stress without either.
+    slope: f64,
+    /// The plastic strain of the step, without the creep.
+    plastic: f64,
+}
+
+/// The von Mises stress after a step `dt` at the temperature `t` that would
+/// end at the stress `trial` without creep and plastic flow, with the shear
+/// modulus `g`; `None` when neither happens. It solves
+/// q + 3 G (Δt ε̇(q) + ⟨q − σ_y⟩/H) = q_trial.
+fn flow(law: &Law, equivalent: f64, t: f64, g: f64, trial: f64, dt: f64) -> Option<Flow> {
+    if trial <= 0.0 {
+        return None;
+    }
+    let hardening = law.hardening.at(t);
+    let limit = (law.yield_stress.as_ref()).map_or(f64::INFINITY, |y| {
+        (y.at(t) + hardening * equivalent).max(0.0)
+    });
+    let creep = law.creep.as_ref().filter(|_| dt > 0.0);
+    let Some(creep) = creep else {
+        // plastic flow alone, in closed form
+        return (trial > limit).then(|| {
+            let plastic = (trial - limit) / (3.0 * g + hardening);
+            Flow {
+                stress: trial - 3.0 * g * plastic,
+                slope: hardening / (3.0 * g + hardening),
+                plastic,
+            }
+        });
+    };
+    // the root of a function that grows with q: Newton's method within the
+    // bounds that its sign gives
+    let root = |more: f64| {
+        let (mut low, mut high) = (0.0, trial);
+        let mut q = trial.min(limit);
+        for _ in 0..200 {
+            let (e, slope) = creep.at(q, t);
+            let over = q + 3.0 * g * (dt * e + more * (q - limit).max(0.0)) - trial;
+            if over > 0.0 {
+                high = q;
+            } else {
+                low = q;
+            }
+            let grown = 1.0 + 3.0 * g * (dt * slope + if q > limit { more } else { 0.0 });
+            let next = q - over / grown;
+            let next = if next > low && next < high {
+                next
+            } else {
+                0.5 * (low + high)
+            };
+            if (next - q).abs() <= 1e-14 * trial || high - low <= 1e-14 * trial {
+                return next;
+            }
+            q = next;
+        }
+        q
+    };
+    let q = root(0.0);
+    let bend = |q: f64, more: f64| 1.0 / (1.0 + 3.0 * g * (dt * creep.at(q, t).1 + more));
+    if q <= limit {
+        return Some(Flow {
+            stress: q,
+            slope: bend(q, 0.0),
+            plastic: 0.0,
+        });
+    }
+    if hardening <= 0.0 {
+        let plastic = (trial - limit) / (3.0 * g) - dt * creep.at(limit, t).0;
+        return Some(Flow {
+            stress: limit,
+            slope: 0.0,
+            plastic,
+        });
+    }
+    let q = root(1.0 / hardening);
+    Some(Flow {
+        stress: q,
+        slope: bend(q, 1.0 / hardening),
+        plastic: (q - limit).max(0.0) / hardening,
+    })
+}
+
 /// Moves a point from `old` (at the strain `eps0`) to the strain `eps1` and
 /// the temperature `t`: the new state and the tangent ∂σ/∂ε.
 pub fn update(
@@ -341,21 +474,19 @@ pub fn update_loaded(
         beta = keep;
     }
     let q = 1.5f64.sqrt() * len;
-    if let Some(y) = &law.yield_stress {
-        let limit = (y.at(t) + law.hardening * p.equivalent).max(0.0);
-        if q > limit && q > 0.0 {
-            let dp = (q - limit) / (3.0 * g + law.hardening);
-            let kept = beta;
-            beta = kept * (1.0 - 3.0 * g * dp / q);
-            n = s.map(|x| x / len);
-            for i in 0..6 {
-                let shear = if i < 3 { 1.0 } else { 2.0 };
-                p.plastic[i] += shear * 1.5 * dp * s[i] / q;
-                s[i] *= beta / kept;
-            }
-            p.equivalent += dp;
-            gamma = 6.0 * g * g * kept * (dp / q - 1.0 / (3.0 * g + law.hardening));
+    if let Some(flow) = flow(law, p.equivalent, t, g, q, share * load.dt) {
+        // the stress goes back along the deviator
+        let (kept, back) = (beta, flow.stress / q);
+        beta = kept * back;
+        n = s.map(|x| x / len);
+        let strain = (q - flow.stress) / (3.0 * g);
+        for i in 0..6 {
+            let shear = if i < 3 { 1.0 } else { 2.0 };
+            p.plastic[i] += shear * 1.5 * strain * s[i] / q;
+            s[i] *= back;
         }
+        p.equivalent += flow.plastic;
+        gamma = 2.0 * g * kept * (flow.slope - back);
     }
     for (i, x) in s.iter().enumerate() {
         p.stress[i] = x + if i < 3 { k * vol - p.born } else { 0.0 };

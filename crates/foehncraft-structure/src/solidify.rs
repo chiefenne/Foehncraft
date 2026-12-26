@@ -1,8 +1,8 @@
 //! `[solidification]` of a structural case: the march of
 //! [`crate::growing`] through the temperatures of a transient flow run.
 
-use crate::case::{Built, Case, SolidificationKeys};
-use crate::growing::{Law, March, NodeState, Settings, Table};
+use crate::case::{Built, Case, CreepKeys, CreepLaw, SolidificationKeys};
+use crate::growing::{Creep, Law, March, NodeState, Settings, Table};
 use crate::mapping::{Mapper, Source};
 use crate::model::DOFS;
 use crate::solid::von_mises;
@@ -124,6 +124,30 @@ fn series(path: &Path) -> Result<Vec<(f64, PathBuf)>, Error> {
     Ok(v)
 }
 
+/// The gas constant (J/(mol K)).
+const R: f64 = 8.314_462_618;
+
+fn creep(name: &str, c: &CreepKeys) -> Result<Creep, Error> {
+    let good = [c.rate, c.stress, c.exponent]
+        .iter()
+        .all(|v| *v > 0.0 && v.is_finite())
+        && c.activation_energy >= 0.0
+        && c.activation_energy.is_finite();
+    if !good {
+        return Err(bad(format!(
+            "[materials.{name}.creep]: `rate`, `stress` and `exponent` must be positive and \
+             `activation_energy` not negative"
+        )));
+    }
+    Ok(Creep {
+        rate: c.rate,
+        stress: c.stress,
+        exponent: c.exponent,
+        activation: c.activation_energy / R,
+        sinh: c.law == CreepLaw::Garofalo,
+    })
+}
+
 fn laws(case: &Case, built: &Built) -> Result<Vec<Law>, Error> {
     let table = |p: &Option<Vec<[f64; 2]>>, what: &str| -> Result<Option<Table>, Error> {
         p.as_ref()
@@ -173,7 +197,12 @@ fn laws(case: &Case, built: &Built) -> Result<Vec<Law>, Error> {
             poisson: m.poisson,
             expansion,
             yield_stress: table(&m.yield_stress, &format!("[materials.{name}] yield_stress"))?,
-            hardening: m.hardening,
+            hardening: table(
+                &m.hardening_curve,
+                &format!("[materials.{name}] hardening_curve"),
+            )?
+            .unwrap_or_else(|| Table::constant(m.hardening)),
+            creep: m.creep.as_ref().map(|c| creep(name, c)).transpose()?,
             solidus: m.solidus,
             relaxation: table(
                 &m.relaxation_time,

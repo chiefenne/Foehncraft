@@ -117,6 +117,14 @@ pub struct Material {
     /// stress over the plastic strain.
     #[serde(default)]
     pub hardening: f64,
+    /// `[solidification]`: the hardening modulus over T, [[K, Pa], …], in
+    /// place of `hardening` (stage R3).
+    #[serde(default)]
+    pub hardening_curve: Option<Vec<[f64; 2]>>,
+    /// `[materials.<name>.creep]`: the creep of a hot metal in
+    /// `[solidification]` (stage R3).
+    #[serde(default)]
+    pub creep: Option<CreepKeys>,
     /// `[solidification]`: liquid above this temperature (K); default solid
     /// from the start.
     #[serde(default)]
@@ -130,6 +138,37 @@ pub struct Material {
     /// is then their matrix (stage R4; solids only).
     #[serde(default)]
     pub fibres: Option<FibreKeys>,
+}
+
+/// `[materials.<name>.creep]`: the rate of the creep strain is
+/// rate · exp(−activation_energy/(R T)) · f(σ/stress)^exponent with the von
+/// Mises stress σ.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreepKeys {
+    /// `norton` (default): f(x) = x; `garofalo`: f(x) = sinh x.
+    #[serde(default)]
+    pub law: CreepLaw,
+    /// The factor A (1/s).
+    pub rate: f64,
+    /// The stress σ₀ (Pa).
+    pub stress: f64,
+    /// The exponent n.
+    pub exponent: f64,
+    /// The activation energy Q (J/mol); default 0.
+    #[serde(default)]
+    pub activation_energy: f64,
+}
+
+/// The form of a creep law.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CreepLaw {
+    /// A power of the stress.
+    #[default]
+    Norton,
+    /// A power of its hyperbolic sine.
+    Garofalo,
 }
 
 /// `[materials.<name>.fibres]`: the short fibres of a filled plastic. The
@@ -889,7 +928,8 @@ pub struct SolidificationKeys {
     #[serde(default)]
     pub release: Option<f64>,
     /// The time (s) that the cooling to `cool_to` takes, for a material
-    /// with a `relaxation_time`; default 0: nothing relaxes in it.
+    /// with a `relaxation_time` or `creep`; default 0: nothing relaxes or
+    /// creeps in it.
     #[serde(default)]
     pub cool_time: f64,
 }
