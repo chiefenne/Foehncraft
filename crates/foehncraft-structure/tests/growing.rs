@@ -605,6 +605,14 @@ fn a_held_shear_stress_relaxes_by_its_time() {
 /// A flow run of a block that cools as a whole: field files with the
 /// temperatures `t` at 10, 20, … s and their `series.json`.
 fn cooling(name: &str, t: &[f64]) -> std::path::PathBuf {
+    let states: Vec<[f64; 3]> = t.iter().map(|&t| [t, 0.0, 0.0]).collect();
+    moulding(name, &states)
+}
+
+/// The field files of a moulding and their series: per file a uniform
+/// temperature, melt pressure (`pressure`) and crystallinity (`set`), every
+/// 10 s.
+fn moulding(name: &str, states: &[[f64; 3]]) -> std::path::PathBuf {
     use foehncraft_mesh::generate::{BoxSpec, Kind};
     use foehncraft_mesh::vtkhdf::{self, CellField};
     let dir =
@@ -614,14 +622,15 @@ fn cooling(name: &str, t: &[f64]) -> std::path::PathBuf {
     spec.upper = [0.1, 0.05, 0.05];
     let mesh = spec.generate().unwrap();
     let mut entries = Vec::new();
-    for (i, &t) in t.iter().enumerate() {
+    for (i, state) in states.iter().enumerate() {
         let file = format!("fields_{:06}.vtkhdf", i + 1);
-        let values = vec![t; mesh.n_cells];
-        let field = CellField {
-            name: "temperature",
-            values: &values,
-        };
-        vtkhdf::write(dir.join(&file), &mesh, &[field]).unwrap();
+        let values = state.map(|v| vec![v; mesh.n_cells]);
+        let fields: Vec<CellField> = ["temperature", "pressure", "set"]
+            .iter()
+            .zip(&values)
+            .map(|(name, values)| CellField { name, values })
+            .collect();
+        vtkhdf::write(dir.join(&file), &mesh, &fields).unwrap();
         entries.push(format!(
             r#"{{"step": {}, "time": {}, "files": {{"fields": "{file}"}}}}"#,
             i + 1,
@@ -740,6 +749,90 @@ fn a_free_block_shrinks_without_stress() {
 }
 
 /// Settings that do not fit end in STR001.
+/// A block that sets in its mould when its crystallinity passes a
+/// threshold between two field files: it is born at the melt pressure and
+/// the temperature of that moment, and when the mould lets go and it has
+/// cooled it is free of stress and larger by (1 − 2ν) p_s / E than its
+/// cooling α (T_end − T_s) alone leaves it.
+#[test]
+fn a_moulded_block_keeps_the_pressure_it_set_at() {
+    use foehncraft_structure::case::{Case, run};
+    // temperature, absolute melt pressure, crystallinity
+    let series = moulding(
+        "moulded",
+        &[
+            [500.0, 60.1e6, 0.0],
+            [460.0, 40.1e6, 0.1],
+            [400.0, 30.1e6, 0.5],
+            [380.0, 0.1e6, 0.5],
+        ],
+    );
+    let (young, nu, alpha) = (2.0e9, 0.35, 8.0e-5);
+    let text = format!(
+        r#"
+[materials.polymer]
+young = {young}
+poisson = {nu}
+density = 1000.0
+expansion = {alpha}
+[[solids]]
+name = "b"
+material = "polymer"
+block = {{ origin = [0.0, 0.0, 0.0], size = [0.1, 0.05, 0.05], divisions = [2, 1, 1] }}
+[[supports]]
+part = "b"
+surface = "xmin"
+fix = ["ux"]
+[[supports]]
+part = "b"
+surface = "ymin"
+fix = ["uy"]
+[[supports]]
+part = "b"
+surface = "zmin"
+fix = ["uz"]
+[solidification]
+series = '{}'
+pressure = "pressure"
+pressure_reference = 0.1e6
+set_field = "set"
+set_above = 0.2
+steps_per_file = 3
+cool_to = 300.0
+cool_steps = 2
+tolerance = 1e-10
+held = [
+    {{ part = "b", surface = "xmax", fix = ["ux"] }},
+    {{ part = "b", surface = "ymax", fix = ["uy"] }},
+    {{ part = "b", surface = "zmax", fix = ["uz"] }},
+]
+[points]
+end = [0.1, 0.05, 0.05]
+"#,
+        series.display()
+    );
+    let out = run(&Case::from_toml(&text).unwrap()).unwrap();
+    let s = out.solidified.as_ref().unwrap();
+    // the crystallinity passes 0.2 a quarter of the way from the second
+    // file to the third
+    let (p_s, t_s) = (40e6 - 0.25 * 10e6, 460.0 - 0.25 * 60.0);
+    let last = s.states.last().unwrap();
+    assert!(!last.held);
+    for (n, (stress, _, solid)) in last.nodes.iter().enumerate() {
+        assert_eq!(*solid, 1.0);
+        assert!(stress.iter().all(|v| v.abs() < 1e-6 * p_s), "{stress:?}");
+        assert!((last.born[n] / p_s - 1.0).abs() < 1e-9, "{}", last.born[n]);
+        assert!((last.set_temperature[n] - t_s).abs() < 1e-9);
+    }
+    let strain = alpha * (300.0 - t_s) + (1.0 - 2.0 * nu) * p_s / young;
+    let j = out.to_json("moulded");
+    let u = &j["solidification"]["points"]["end"]["displacement"];
+    for (d, size) in [0.1, 0.05, 0.05].iter().enumerate() {
+        assert!((u[d].as_f64().unwrap() / (strain * size) - 1.0).abs() < 1e-8);
+    }
+    let _ = std::fs::remove_dir_all(series.parent().unwrap());
+}
+
 #[test]
 fn solidification_refuses_what_does_not_fit() {
     use foehncraft_structure::case::{Case, run};
@@ -760,6 +853,20 @@ fn solidification_refuses_what_does_not_fit() {
             "flat = [{ part = \"b\", surface = \"no\", along = \"x\" }]",
         ),
         ("series.json", "missing.json"),
+        // stage R2: a release without anything held, a rule for "set" that
+        // starts before the first file, a cooling time below zero, a
+        // relaxation time of zero, a held surface that is not there
+        ("tolerance = 1e-10", "release = 5.0"),
+        ("tolerance = 1e-10", "set_field = \"temperature\""),
+        ("tolerance = 1e-10", "cool_time = -1.0"),
+        (
+            "solidus = 800.0",
+            "solidus = 800.0\nrelaxation_time = [[300.0, 0.0]]",
+        ),
+        (
+            "tolerance = 1e-10",
+            "held = [{ part = \"b\", surface = \"no\", fix = [\"ux\"] }]",
+        ),
     ] {
         assert!(base.contains(a), "{a}");
         let e = Case::from_toml(&base.replacen(a, b, 1)).and_then(|c| run(&c).map(|_| ()));

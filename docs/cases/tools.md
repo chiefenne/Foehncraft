@@ -53,6 +53,8 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `structure_reed_valve_stop.json` | `structure.run` | the reed petal between its seat and its stop, lifted by a pressure pulse, into `output/reed_valve_stop` ([gallery 302](../gallery/structure.md#reed-valve-contact)) |
 | `structure_heat_sink_hot.json` | `structure.run` | the heat sink loaded by the temperatures of the turbulent CHT case (run that first) into `output/heat_sink_hot` ([gallery 308](../gallery/structure.md#heat-sink-hot)) |
 | `structure_stress_lattice.json` | `structure.run` | the residual stress of the cast stress lattice (run `stress_lattice_cooling.toml` first) into `output/stress_lattice` ([gallery 515](../gallery/structure.md#residual-stress)) |
+| `structure_moulded_strip.json` | `structure.run` | the stress and the shrinkage of the moulded strip (run `mould_cycle_slit.toml` first) into `output/moulded_strip` ([gallery 564](../gallery/plastics.md#moulding-stress)) |
+| `structure_moulded_strip_warped.json` | `structure.run` | the bow of the strip moulded with one warm wall into `output/moulded_strip_warped` ([gallery 564](../gallery/plastics.md#moulding-stress)) |
 | `structure_fit_clamp.json` | `structure.fitclamp` | the rotational clamp spring that puts the reed's first mode at a measured 150 Hz |
 
 The folder `mcp/` holds what an assistant session through `foehn mcp`

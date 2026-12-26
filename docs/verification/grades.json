@@ -3745,6 +3745,26 @@
    "range": {}
   },
   {
+   "id": "structure.moulding_stress",
+   "title": "The stress, the shrinkage and the small warpage of a moulded part: the stress march with the melt pressure, the frozen-in pressure of every layer, a mould that holds and lets go, a relaxation time (step 41, stage R2)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured stress profile: layer-removal measurements are published (Zoetelief, Douven & Ingen Housz 1996; Jansen and others 1999), a comparison needs the viscosity and pvT laws of their grades",
+    "no ejector pins, no ejection force, no friction or contact during ejection: the mould lets go of the whole part in one step (maintainer decision 2026-12-25; pins need a new decision)",
+    "the mould holds the part even where the part pulls away from it: no loss of contact, no shrinkage inside the mould under a falling pressure",
+    "small strains; the stress does not act back on the flow (no sink marks); no stress from the shear of the flow (frozen-in orientation)",
+    "under a melt pressure an element sets as a whole: the layers are as thick as the elements",
+    "E, nu and alpha do not follow the crystallinity or the pressure; one Maxwell element, its table linear between the points",
+    "the two cases are checked against layer formulas fed with the fields of the same result (consistency), not against an independent solution",
+    "CPU only"
+   ],
+   "range": {}
+  },
+  {
    "id": "structure.temperature-field",
    "title": "Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)",
    "grade": "partial",

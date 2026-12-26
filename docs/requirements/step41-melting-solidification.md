@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560, D562)
+# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560, D562, D564)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -52,7 +52,7 @@ after the other; the special processes need their own go.
 | P3 | compressible melt, packing, gate freeze, shrinkage, sink marks | implemented (#555): the pvT law of a phase, holding pressure, gate freeze, voids, density and shrinkage fields; no sink marks (the frozen layer carries no stress before R2) |
 | P4 | crystallisation by cooling rate | implemented (#560): Nakamura's model carried with the melt, rates after Hoffman and Lauritzen or a bell curve, the heat of crystallisation, a viscosity factor, a no-flow temperature |
 | P5 | the whole cycle with mould, coolant and ejection | implemented (#562, D562): `[mould]`, steel plates behind the walls, coolant, chained cycles, the heat account `mould.csv`, the ejection time |
-| R2 | pressure frozen in, ejection, small warpage, relaxation | planned |
+| R2 | pressure frozen in, ejection, small warpage, relaxation | implemented (#564, D564): the melt pressure in the stress march, frozen-in pressure, `held` and `release`, relaxation time, shrinkage and small warpage; the mould lets go of the whole part at once: no ejector pins, no ejection force (maintainer decision) |
 | P6 | short-fibre orientation | planned |
 | R4 | large deflection, buckling, fibre direction | planned |
 | P7 | thermosets, rubber and resins that cure | planned |
@@ -177,6 +177,31 @@ the user's: the material database has no polymer grades yet.
   equation (heat by volume, constant `density`) does not keep.
   `ejection_temperature` and `ejection_share` give the time of ejection;
   ejector pins and their forces are not part of this stage.
+- **D564** The stress of a moulding (stage R2) is the stress march of
+  D549 with the melt pressure of the flow run. Liquid points carry −p. A
+  point that sets starts from the pressure of that moment, the frozen-in
+  pressure p_s (Baaijens 1991; Jansen and Titomanlio 1996):
+  σ = −p_s I + C : (ε − ε_s − α (T − T_s)). What decides "set" is the
+  solidus of the material or a field above a threshold (`set_field`,
+  `set_above`: the crystallinity). The mould holds the `held` surfaces
+  and lets go of all of them at `release`; the part then cools to
+  `cool_to`. `relaxation_time` (K, s) relaxes the deviator by
+  exp(−Δt/λ(T)) per step, exact for any step at constant strain; what the
+  stress gives up is kept as a permanent strain. Two rules keep the
+  balance solvable. Under a melt pressure an element sets as a whole (by
+  the mean over its points): an element that is partly solid has shapes
+  that nothing solid resists. And the melt presses on what is solid only:
+  with the pressure linear between the corners of an element, the force
+  ∫ N ∇p that the pressure differences inside the melt leave over is
+  taken off exactly, and nodes that no solid element reaches carry no
+  force; those differences are balanced by the flow. Exact for a slab
+  after release: σ in the plane (1 − 2ν)/(1 − ν) (mean p_s − p_s), strain
+  α (T_end − T_s) + (1 − 2ν) mean p_s / E; curvature of a strip
+  12/h³ ∫ ε (y − h/2) dy with ε = (1 − 2ν) p_s / E + α (T_end − T_s).
+  The mould lets go of the whole part in one step. Ejector pins (their
+  number, place, shape and speed), ejection forces and a contact or
+  friction simulation of the ejection are left out by the maintainer's
+  decision of 2026-12-25 and need a new decision.
 
 ## Limits of C1, C2 and C4
 

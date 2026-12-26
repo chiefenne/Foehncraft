@@ -2766,6 +2766,26 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   `[fluid]`, also where the melt is; in a filling the balance lacks about
   half of the flows. The temperatures themselves use the mixture. Open.
 
+**The stress of a moulding: the melt pressure in the stress march (R2,
+#564).** Three things failed before the march ran on the fields of a
+moulding. (1) The melt as a stress −p at its integration points leaves
+forces at nodes inside the melt wherever the pressure falls along the
+flow path; nothing in the march resists them (the melt has a stiffness of
+10⁻⁶), and the step never reaches balance. Those differences are the
+flow's: the march now takes ∫ N ∇p off, with p linear between the corners
+of an element so that the 2 × 2 × 2 rule integrates it exactly, and nodes
+that no solid element reaches carry no force. (2) An element that is
+solid at some of its points has shapes that strain no solid point; the
+pressure pushes on them, with a force v · ∇p that no stiffness answers
+(the step stalled at 1.5 · 10⁻⁶ of the forces, just above the limit).
+**Do instead:** under a melt pressure an element sets as a whole. Without
+a pressure the points set one by one as before (R1). (3) A relaxation
+table that is linear between 20 °C with 10⁹ s and 90 °C with 20 s gives
+half of 10⁹ s at 55 °C: nothing relaxes at mould temperature. Give the
+table a point at every decade. Which way relaxation moves the stress of
+the free part is not fixed (the layers that were solid longer give up
+more); only the stress in the held mould must fall.
+
 ## Cavitation runs: the sheet onset and the cavity pressure
 
 - **The first steps of a sheet are the hardest of a cavitation run.**
