@@ -1110,7 +1110,7 @@ One command checks all of it and draws the picture:
 <a id="gas-assist"></a>
 ## 599. How thick is the skin that the gas leaves?
 
-<img src="../figures/gallery/gas_assist.png" alt="@ALT@" width="800" height="@H@">
+<img src="../figures/gallery/gas_assist.png" alt="Four cuts along a round channel at 20, 30, 40 and 50 ms: a light blue finger of gas runs through orange melt and leaves an even skin; below, the share of melt left behind over the capillary number in a flat and a round channel, computed points on the published curves" width="800" height="514">
 
 **Hollow on purpose.** A thick handle takes minutes to cool and sinks in at
 its surface. In gas assisted moulding nitrogen is blown into the melt: it
@@ -1129,7 +1129,17 @@ stress.
 Ca = μU/σ, with the speed U of the tip. The limits, 10 % of each value, were
 set before these runs.
 
-@TABLE@
+| Channel | Ca | Melt left on the wall | Published | Off by |
+|---|---|---|---|---|
+| flat | 0.52 | 31.8 % | 29.4 % | 8 % |
+| flat | 1.68 | 37.5 % | 37.0 % | 1 % |
+| flat | 5.51 | 40.7 % | 40.9 % | 0.5 % |
+| round | 0.43 | 49.4 % | 45.6 % | 8 % |
+| round | 1.57 | 56.9 % | 54.8 % | 4 % |
+
+Flat: the computed values of Halpern & Gaver (1994) in their closed form.
+Round: the measurements of Taylor (1961) in the form of Aussillous & Quéré
+(2000). The volume of the melt is kept to 1e-9.
 
 **A trick that is not one.** A melt creeps: its inertia is ten thousand times
 smaller than its friction. The time step of the solver, however, is limited

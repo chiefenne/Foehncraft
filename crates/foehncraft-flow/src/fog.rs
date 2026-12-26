@@ -2,9 +2,9 @@
 //! there (the fog track, part C2; assessment
 //! `foehncraft/assessments/spray-fog-nucleation-assessment.md`).
 //!
-//! The fog is part of the gas mixture: its liquid is the condensed species
-//! `H2O(L)` of `[species]` (a dusty gas: mass, c_p and enthalpy, no moles,
-//! no transport properties; `data/species-condensed.toml`), and its size
+//! The fog is part of the gas mixture: its liquid is a condensed species of
+//! `[species]`, `H2O(L)` for water (a dusty gas: mass, c_p and enthalpy, no
+//! moles, no transport properties; `data/species-condensed.toml`), and its size
 //! spread is carried by the moments μ_k = ∫ r^k n(r) dr (k = 0 … 2N − 1)
 //! of the number density n(r) per radius, transported as scalars of the gas
 //! (no slip: fog droplets below about 1 µm follow the gas). The moments are
@@ -25,9 +25,18 @@
 //! gas mass is unchanged, the energy equation gets its heat like that of a
 //! reaction (−Σ h_i(T) ω_i, the latent heat; with the mixture's h-form the
 //! standard heat of the "reaction", D150 for mixtures), and the first law
-//! lists it in the row `reaction heat release` (a case with `[fog]` has
-//! no `[chemistry]`, so the row is the standard heat of condensation of
-//! the fog alone; `fog.csv` has the latent heat at the cell temperature).
+//! lists it in the row `reaction heat release` (the standard heat of
+//! condensation; `fog.csv` has the latent heat at the cell temperature).
+//!
+//! The vapour need not be water (fog track C11): n-heptane, n-dodecane,
+//! iso-octane, methanol and ammonia take their vapour pressure and surface
+//! tension from the liquid library ([`foehncraft_kernels::liquids`],
+//! continued below the melting point for supercooled droplets), any other
+//! species from `[fog.liquid_properties]` ([`LiquidProperties`]), whose
+//! condensed species is made when the case is read ([`attach_liquid`]).
+//! With `[chemistry]` the fog step comes first; its sources and those of
+//! the reactions then act in the same time step on the same species rows,
+//! and the row `reaction heat release` holds the sum of the two heats.
 //!
 //! The vapour is shared with a spray: the fog takes at most the
 //! supersaturated excess ρ (Y_v − Y_v,sat(T)) of the start of the step
@@ -57,7 +66,6 @@
 
 use anyhow::{Context, Result};
 use foehncraft_kernels::beta_pdf as bp;
-use foehncraft_kernels::evaporation::water;
 use foehncraft_kernels::nucleation as nk;
 use foehncraft_kernels::species as ks;
 use schemars::JsonSchema;
@@ -109,13 +117,23 @@ pub enum Growth {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FogSection {
-    /// The vapour species (default `H2O`, the only one so far).
+    /// The vapour species (default `H2O`). Its liquid is known for `H2O`,
+    /// `NC7H16` (n-heptane), `NC12H26` (n-dodecane), `IC8H18`
+    /// (iso-octane), `CH3OH` (methanol) and `NH3` (ammonia); any other
+    /// species needs `[fog.liquid_properties]` (fog track C11).
     #[serde(default = "default_vapour")]
     pub vapour: String,
-    /// The condensed species that holds the fog liquid (default `H2O(L)`;
-    /// it must be in `[species] names`, not as the closure species).
-    #[serde(default = "default_liquid")]
-    pub liquid: String,
+    /// The condensed species that holds the fog liquid (default: the
+    /// vapour with `(L)`, `H2O(L)`; it must be in `[species] names`, not as
+    /// the closure species).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liquid: Option<String>,
+    /// The liquid of the vapour by its numbers (`[fog.liquid_properties]`,
+    /// fog track C11), for a vapour without a liquid of its own in the
+    /// library or in place of that. The solver makes the condensed species
+    /// of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liquid_properties: Option<LiquidProperties>,
     /// Nodes of the quadrature (1 to 3; 2N moments are transported,
     /// default 2).
     #[serde(default = "default_nodes")]
@@ -127,9 +145,13 @@ pub struct FogSection {
     /// orders of magnitude, so this is the knob of a calibration).
     #[serde(default = "one")]
     pub factor: f64,
-    /// Density of the fog liquid (kg/m³, default 998).
-    #[serde(default = "default_rho_l")]
-    pub liquid_density: f64,
+    /// Density of the fog liquid (kg/m³). Default: 998 for water, for a
+    /// liquid of the library its density at 25 °C (at the boiling point
+    /// where that is colder); for a fog far from there give the density at
+    /// its temperature (the nucleation rate depends on it). Required with
+    /// `[fog.liquid_properties]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liquid_density: Option<f64>,
     /// Molecular diffusivity of the moments (m²/s, default 1e-9: Brownian
     /// diffusion is negligible against the turbulent one).
     #[serde(default = "default_diffusivity")]
@@ -319,6 +341,17 @@ impl FogOpticsSetup {
         }
         let table = match cfg.model {
             OpticsModel::Geometric => None,
+            // (the built-in table is that of liquid water; C11)
+            OpticsModel::Mie if cfg.table.is_empty() && f.vapour != "H2O" => {
+                return Err(bad(
+                    "fog.optics.table",
+                    format!(
+                        "[fog.optics] the built-in Mie table is that of liquid water: a fog of \
+                         {} needs its own table (tool radiation.mie) or model = \"geometric\"",
+                        f.vapour
+                    ),
+                ));
+            }
             OpticsModel::Mie if cfg.table.is_empty() => Some(std::sync::Arc::new(
                 foehncraft_radiation::mie::MieTable::water().clone(),
             )),
@@ -332,8 +365,8 @@ impl FogOpticsSetup {
             table,
             nodes: f.nodes,
             nm: f.moments(),
-            rho_l: f.liquid_density,
-            liquid_field: crate::species::field_name(&f.liquid),
+            rho_l: f.rho_l(),
+            liquid_field: crate::species::field_name(&f.liquid()),
         })
     }
 
@@ -561,17 +594,11 @@ impl NucleiSection {
 fn default_vapour() -> String {
     "H2O".into()
 }
-fn default_liquid() -> String {
-    "H2O(L)".into()
-}
 fn default_nodes() -> usize {
     2
 }
 fn one() -> f64 {
     1.0
-}
-fn default_rho_l() -> f64 {
-    998.0
 }
 fn default_diffusivity() -> f64 {
     1e-9
@@ -584,11 +611,12 @@ impl Default for FogSection {
     fn default() -> Self {
         Self {
             vapour: default_vapour(),
-            liquid: default_liquid(),
+            liquid: None,
+            liquid_properties: None,
             nodes: default_nodes(),
             nucleation: Nucleation::default(),
             factor: 1.0,
-            liquid_density: default_rho_l(),
+            liquid_density: None,
             diffusivity: default_diffusivity(),
             max_sub_steps: default_sub_steps(),
             handover_radius: None,
@@ -605,7 +633,151 @@ impl Default for FogSection {
     }
 }
 
+/// `[fog.liquid_properties]`: the liquid of a vapour by its numbers (fog
+/// track C11).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LiquidProperties {
+    /// The Antoine equation of the vapour pressure as the NIST WebBook
+    /// lists it: A, B, C of log₁₀(p/bar) = A − B/(T + C), T in K. It is
+    /// continued below the freezing point for the supercooled droplets.
+    pub antoine: [f64; 3],
+    /// Surface tension (N/m) at `temperature`; at other temperatures
+    /// σ ∝ (1 − T/T_c)^(11/9) (Guggenheim 1945).
+    pub surface_tension: f64,
+    /// Critical temperature (K).
+    pub critical_temperature: f64,
+    /// Specific heat of the liquid (J/(kg K)).
+    pub specific_heat: f64,
+    /// Latent heat (J/kg) at `temperature`. Default: that of the Antoine
+    /// equation with an ideal vapour (Clausius–Clapeyron).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latent_heat: Option<f64>,
+    /// Temperature (K) of `surface_tension` and `latent_heat` (default
+    /// 298.15).
+    #[serde(default = "t_standard")]
+    pub temperature: f64,
+}
+
+fn t_standard() -> f64 {
+    298.15
+}
+
+impl LiquidProperties {
+    /// The liquid of the kernels.
+    fn liquid(&self) -> nk::AntoineLiquid {
+        let ln10 = core::f64::consts::LN_10;
+        let [a, b, c] = self.antoine;
+        nk::AntoineLiquid {
+            antoine: [a * ln10 + 1e5f64.ln(), b * ln10, c],
+            sigma: self.surface_tension,
+            t_sigma: self.temperature,
+            t_critical: self.critical_temperature,
+        }
+    }
+
+    /// The condensed species of the vapour record `v`: a constant c_p, the
+    /// enthalpy of the vapour less the latent heat at `temperature` (no
+    /// entropy constant: not for chemical equilibrium).
+    fn record(&self, v: &crate::species::Record) -> crate::species::Record {
+        let t = self.temperature;
+        let gas = v.kernel();
+        let latent = self
+            .latent_heat
+            .unwrap_or_else(|| self.liquid().latent_heat(t, v.molar_mass));
+        let r = ks::R / v.molar_mass;
+        let cp = self.specific_heat / r;
+        let h = gas.h_over_rt(t) * t - latent / r - cp * t;
+        let row = vec![cp, 0.0, 0.0, 0.0, 0.0, h, 0.0];
+        crate::species::Record {
+            composition: v.composition.clone(),
+            molar_mass: v.molar_mass,
+            temperature: vec![0.5 * t, t, self.critical_temperature],
+            coefficients: vec![row.clone(), row],
+            geometry: "condensed".into(),
+            well_depth: 0.0,
+            diameter: 0.0,
+            dipole: 0.0,
+            polarizability: 0.0,
+            rotational_relaxation: 0.0,
+        }
+    }
+}
+
+/// The vapours whose liquid the library has (C11): species, name of the
+/// liquid in [`foehncraft_kernels::liquids`].
+pub const LIBRARY: [(&str, &str); 5] = [
+    ("NC7H16", "n-heptane"),
+    ("NC12H26", "n-dodecane"),
+    ("IC8H18", "iso-octane"),
+    ("CH3OH", "methanol"),
+    ("NH3", "ammonia"),
+];
+
+/// Puts the condensed species that `[fog.liquid_properties]` describes into
+/// the species data of the case (C11). Settings that cannot make one are
+/// left to [`validate`].
+pub fn attach_liquid(case: &mut crate::case::FlowCase) {
+    let (Some(f), Some(s)) = (&case.fog, case.species.as_mut()) else {
+        return;
+    };
+    let Some(p) = &f.liquid_properties else {
+        return;
+    };
+    let v = s
+        .records
+        .get(&f.vapour)
+        .or_else(|| crate::species::database().get(&f.vapour));
+    if let Some(r) = v.map(|v| p.record(v)) {
+        s.records.insert(f.liquid(), r);
+    }
+}
+
 impl FogSection {
+    /// The condensed species of the fog liquid (`liquid`, or the vapour
+    /// with `(L)`).
+    pub fn liquid(&self) -> String {
+        self.liquid
+            .clone()
+            .unwrap_or_else(|| format!("{}(L)", self.vapour))
+    }
+
+    /// The library liquid of the vapour (C11), `None` for water and for a
+    /// vapour that is not in [`LIBRARY`].
+    fn library(&self) -> Option<&'static str> {
+        LIBRARY
+            .iter()
+            .find(|(v, _)| *v == self.vapour)
+            .map(|(_, l)| *l)
+    }
+
+    /// The vapour pressure and the surface tension of the fog liquid (C11);
+    /// `None` for a vapour without data.
+    pub fn liquid_law(&self) -> Option<nk::FogLiquid> {
+        if let Some(p) = &self.liquid_properties {
+            return Some(nk::FogLiquid::Given(p.liquid()));
+        }
+        if self.vapour == "H2O" {
+            return Some(nk::FogLiquid::Water);
+        }
+        self.library()
+            .and_then(foehncraft_kernels::liquids::index_of)
+            .map(nk::FogLiquid::Library)
+    }
+
+    /// Density of the fog liquid (kg/m³): `liquid_density` or its default.
+    pub fn rho_l(&self) -> f64 {
+        self.liquid_density.unwrap_or_else(|| {
+            match self
+                .library()
+                .and_then(foehncraft_kernels::liquids::by_name)
+            {
+                Some(l) => l.density(298.15f64.min(l.tb)),
+                None => 998.0,
+            }
+        })
+    }
+
     /// Number of transported moments, 2N.
     pub fn moments(&self) -> usize {
         2 * self.nodes
@@ -786,9 +958,6 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
              the first law of a fog box stays about 10⁻³ open (2 close it to 10⁻¹⁰)",
         ));
     }
-    if case.chemistry.is_some() {
-        return Err(bad("fog", "[fog] does not yet work with [chemistry]"));
-    }
     let Some(s) = &case.species else {
         return Err(bad(
             "fog",
@@ -801,9 +970,8 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             "[fog] needs [species] properties = \"mixture\" (the fog liquid is a species of the mixture)",
         ));
     }
-    if f.vapour != "H2O" {
-        return Err(bad("fog.vapour", "[fog] vapour: only H2O so far"));
-    }
+    validate_liquid(case, f)?;
+    let liquid = f.liquid();
     let r = crate::species::Resolved::of(s)?;
     let pos = |n: &str| r.names.iter().position(|x| x == n);
     if pos(&f.vapour).is_none() {
@@ -812,11 +980,11 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             format!("[fog] vapour `{}` is not in [species] names", f.vapour),
         ));
     }
-    match pos(&f.liquid) {
+    match pos(&liquid) {
         None => {
             return Err(bad(
                 "fog.liquid",
-                format!("[fog] liquid `{}` is not in [species] names", f.liquid),
+                format!("[fog] liquid `{liquid}` is not in [species] names"),
             ));
         }
         Some(i) if i + 1 == r.names.len() => {
@@ -828,7 +996,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         Some(i) if !r.data[i].is_condensed() => {
             return Err(bad(
                 "fog.liquid",
-                format!("[fog] liquid `{}` is not a condensed species", f.liquid),
+                format!("[fog] liquid `{liquid}` is not a condensed species"),
             ));
         }
         _ => {}
@@ -842,7 +1010,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     if !(f.factor > 0.0 && f.factor.is_finite()) {
         return Err(bad("fog.factor", "[fog] factor must be > 0"));
     }
-    if !(f.liquid_density > 0.0) || !(f.diffusivity >= 0.0) || f.max_sub_steps == 0 {
+    if !(f.rho_l() > 0.0) || !(f.diffusivity >= 0.0) || f.max_sub_steps == 0 {
         return Err(bad(
             "fog",
             "[fog] liquid_density must be > 0, diffusivity ≥ 0 and max_sub_steps ≥ 1",
@@ -854,6 +1022,28 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     validate_nuclei(case, f)?;
     if f.pdf().is_some() {
         streams(case)?;
+    }
+    if let Some(ch) = &case.chemistry {
+        use crate::chemistry::edc::Interaction;
+        if matches!(ch.interaction, Interaction::Table | Interaction::FlameSpeed) {
+            return Err(bad(
+                "chemistry.interaction",
+                format!(
+                    "[fog] works with the interactions laminar, edm, edc and pasr of \
+                     [chemistry], not with \"{}\": it holds the gas at burnt states without a \
+                     liquid",
+                    ch.interaction.name()
+                ),
+            ));
+        }
+        if f.pdf().is_some() {
+            return Err(bad(
+                "fog.turbulence.model",
+                "[fog.turbulence] model = \"beta-pdf\" takes the states of the pockets from the \
+                 mixing line of two streams, which reactions leave: use the cell mean (no \
+                 [fog.turbulence]) with [chemistry]",
+            ));
+        }
     }
     crate::fog_drift::validate(case)?;
     validate_sizes(case, f, &r)?;
@@ -869,6 +1059,84 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     Ok(())
 }
 
+/// The checks of the vapour and its liquid (FOG001, C11).
+pub(crate) fn validate_liquid(case: &crate::case::FlowCase, f: &FogSection) -> Result<()> {
+    const KEY: &str = "fog.liquid_properties";
+    let Some(p) = &f.liquid_properties else {
+        if f.liquid_law().is_none() {
+            let known: Vec<&str> = LIBRARY.iter().map(|l| l.0).collect();
+            return Err(bad(
+                "fog.vapour",
+                format!(
+                    "[fog] vapour `{}`: the library has the liquids of H2O, {}; give those of \
+                     another species in [fog.liquid_properties] (antoine, surface_tension, \
+                     critical_temperature, specific_heat) with [fog] liquid_density",
+                    f.vapour,
+                    known.join(", ")
+                ),
+            ));
+        }
+        return Ok(());
+    };
+    let key = |k: &str| format!("{KEY}.{k}");
+    if f.liquid_density.is_none() {
+        return Err(bad(
+            "fog.liquid_density",
+            "[fog.liquid_properties] needs the density of that liquid in [fog] liquid_density \
+             (kg/m³)",
+        ));
+    }
+    let [a, b, c] = p.antoine;
+    let t = p.temperature;
+    if !(p.critical_temperature > 0.0 && p.critical_temperature.is_finite())
+        || !(t > 0.0 && t < p.critical_temperature)
+    {
+        return Err(bad(
+            &key("critical_temperature"),
+            "[fog.liquid_properties] critical_temperature (K) must be above temperature, and \
+             that above 0",
+        ));
+    }
+    let psat = p.liquid().saturation_pressure(t);
+    if !(a.is_finite() && b > 0.0 && t + c > 0.0) || !(1e-6..1e8).contains(&psat) {
+        return Err(bad(
+            &key("antoine"),
+            format!(
+                "[fog.liquid_properties] antoine gives a vapour pressure of {psat:.3e} Pa at \
+                 {t} K: A, B, C must be those of log10(p/bar) = A − B/(T + C), T in K (the form \
+                 of the NIST WebBook)"
+            ),
+        ));
+    }
+    for (k, v) in [
+        ("surface_tension", Some(p.surface_tension)),
+        ("specific_heat", Some(p.specific_heat)),
+        ("latent_heat", p.latent_heat),
+    ] {
+        if v.is_some_and(|v| !(v > 0.0 && v.is_finite())) {
+            return Err(bad(
+                &key(k),
+                format!("[fog.liquid_properties] {k} must be > 0"),
+            ));
+        }
+    }
+    let known = case
+        .species
+        .as_ref()
+        .is_some_and(|s| s.records.contains_key(&f.vapour))
+        || crate::species::database().contains_key(&f.vapour);
+    if !known {
+        return Err(bad(
+            "fog.vapour",
+            format!(
+                "[fog] vapour `{}` is not in the species data or in the mechanism of [chemistry]",
+                f.vapour
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// The checks of `[fog.initial]` and `[fog.boundary.<name>]` (FOG001).
 fn validate_sizes(
     case: &crate::case::FlowCase,
@@ -878,7 +1146,7 @@ fn validate_sizes(
     let il = r
         .names
         .iter()
-        .position(|n| *n == f.liquid)
+        .position(|n| *n == f.liquid())
         .context("fog liquid")?;
     let one = |s: &DropletSizes, key: &str, c: Option<&crate::species::Composition>| {
         if !(s.median_radius >= 1e-9 && s.median_radius <= NODE_RADIUS_MAX) {
@@ -903,7 +1171,7 @@ fn validate_sizes(
                 format!(
                     "[{key}] gives the sizes of droplets, their number follows from the fog \
                      liquid: give the gas there a constant mass fraction of {} above 0",
-                    f.liquid
+                    f.liquid()
                 ),
             ));
         }
@@ -1067,7 +1335,7 @@ pub fn streams(case: &crate::case::FlowCase) -> Result<Streams> {
         }
     };
     let iv = r.names.iter().position(|n| *n == f.vapour);
-    let il = r.names.iter().position(|n| *n == f.liquid);
+    let il = r.names.iter().position(|n| *n == f.liquid());
     let water = |y: &[f64]| iv.map_or(0.0, |i| y[i]) + il.map_or(0.0, |i| y[i]);
     if (one.0 - zero.0).abs() < 1e-3 && (water(&one.1) - water(&zero.1)).abs() < 1e-7 {
         return Err(bad(
@@ -1148,6 +1416,16 @@ fn validate_nuclei(case: &crate::case::FlowCase, f: &FogSection) -> Result<()> {
         if !(n.kappa >= 0.0 && n.kappa <= 2.0) {
             return Err(bad(&key("kappa"), "[[fog.nuclei]] kappa must be 0 to 2"));
         }
+        if n.kappa > 0.0 && f.vapour != "H2O" {
+            return Err(bad(
+                &key("kappa"),
+                format!(
+                    "[[fog.nuclei]] kappa (the hygroscopicity) is defined for water: the nuclei \
+                     of a fog of {} are insoluble (kappa = 0 with contact_angle)",
+                    f.vapour
+                ),
+            ));
+        }
         match n.contact_angle {
             Some(_) if n.kappa > 0.0 => {
                 return Err(bad(
@@ -1198,7 +1476,10 @@ fn validate_handover(case: &crate::case::FlowCase, r: f64) -> Result<()> {
         )
     };
     if s.liquid.vapour.as_deref() != Some(case.fog.as_ref().map_or("H2O", |f| f.vapour.as_str())) {
-        return Err(need("[spray.liquid] vapour = \"H2O\" (the fog's vapour)"));
+        return Err(need(&format!(
+            "[spray.liquid] vapour = \"{}\" (the fog's vapour)",
+            case.fog.as_ref().map_or("H2O", |f| f.vapour.as_str())
+        )));
     }
     if !s.evaporation.on() {
         return Err(need(
@@ -1287,6 +1568,12 @@ pub struct Row {
 /// The fog of a case.
 pub struct Fog {
     cfg: FogSection,
+    /// The vapour pressure and surface tension of the liquid (C11).
+    liquid: nk::FogLiquid,
+    /// Density of the liquid (kg/m³).
+    rho_l: f64,
+    /// The gas reacts (`[chemistry]`, C11).
+    reacting: bool,
     /// The species data, the closure last.
     species: Vec<ks::Species>,
     /// Field names of the transported species (the closure has none).
@@ -1548,10 +1835,13 @@ impl Fog {
         let il = r
             .names
             .iter()
-            .position(|n| *n == cfg.liquid)
+            .position(|n| *n == cfg.liquid())
             .context("fog liquid")?;
         // C10: a pure vapour has no species but the vapour and the liquid
-        let pure = r.names.iter().all(|n| *n == cfg.vapour || *n == cfg.liquid);
+        let pure = r
+            .names
+            .iter()
+            .all(|n| *n == cfg.vapour || *n == cfg.liquid());
         let growth = match cfg.growth {
             Growth::Auto if pure || crate::compressible::wanted(case) => Growth::DropletTemperature,
             Growth::Auto => Growth::Mason,
@@ -1588,6 +1878,9 @@ impl Fog {
             }
         };
         Ok(Some(Self {
+            liquid: cfg.liquid_law().context("the fog's liquid")?,
+            rho_l: cfg.rho_l(),
+            reacting: case.chemistry.is_some(),
             cfg,
             species: r.data.clone(),
             fields,
@@ -1679,7 +1972,7 @@ impl Fog {
             t,
             mu: mix.viscosity,
             rho_g: rho,
-            rho_l: self.cfg.liquid_density,
+            rho_l: self.rho_l,
             lambda: mix.viscosity / p
                 * (core::f64::consts::PI * ks::R * t / (2.0 * mix.molar_mass)).sqrt(),
             g: self.g,
@@ -2128,7 +2421,12 @@ impl Fog {
         }
         self.rows.push(row);
         let sc = fl.scalars.as_mut().context("scalars")?;
-        sc.set_reaction(fl.dev.as_mut(), src, heat)?;
+        if self.reacting {
+            // the reaction step that follows adds them to its own (C11)
+            sc.set_phase_reaction(src, heat);
+        } else {
+            sc.set_reaction(fl.dev.as_mut(), src, heat)?;
+        }
         for (k, (s, p)) in msrc.into_iter().zip(msp).enumerate() {
             sc.set_field_reaction(fl.dev.as_mut(), &moment_field(k), s, Some(p))?;
         }
@@ -2347,7 +2645,7 @@ impl Fog {
     /// the liquid is carried once (C5), as the species H2O(L); see
     /// [`tie_moments`].
     fn tie_liquid(&self, mu: [f64; 2 * nk::MAX_NODES], liquid: f64) -> [f64; 2 * nk::MAX_NODES] {
-        let vol = 4.0 / 3.0 * core::f64::consts::PI * self.cfg.liquid_density;
+        let vol = 4.0 / 3.0 * core::f64::consts::PI * self.rho_l;
         tie_moments(mu, self.cfg.moments(), self.cfg.nodes, liquid / vol)
     }
 
@@ -2447,7 +2745,7 @@ impl Fog {
     ) -> CellStep {
         let nm = self.cfg.moments();
         let np = self.cfg.nuclei.len();
-        let rho_l = self.cfg.liquid_density;
+        let rho_l = self.rho_l;
         let vol = 4.0 / 3.0 * core::f64::consts::PI * rho_l;
         // the liquid is carried once (C5): the species H2O(L) holds it (its
         // books are those of the first law), so the transported moments,
@@ -2483,7 +2781,7 @@ impl Fog {
         };
         // the vapour fraction of saturation at T (same rest of the gas)
         let ysat = |t: f64| {
-            let x = (water::saturation_pressure(t) / p0).min(0.999);
+            let x = (self.liquid.saturation_pressure(t) / p0).min(0.999);
             // X_v = n_v/(n_v + rest) → n_v = X rest/(1 − X)
             x * rest / (1.0 - x) * sp_v.molar_mass
         };
@@ -2494,7 +2792,7 @@ impl Fog {
         // heat lifts T to the saturation temperature of the pressure
         let pure = !(rest > 0.0);
         let t_sat = if pure {
-            water::saturation_temperature(p0)
+            self.liquid.saturation_temperature(p0)
         } else {
             0.0
         };
@@ -2506,7 +2804,7 @@ impl Fog {
             }
         };
         let mut out = CellStep {
-            s0: pv(st.yv) / water::saturation_pressure(t),
+            s0: pv(st.yv) / self.liquid.saturation_pressure(t),
             ..Default::default()
         };
         nu.tie(st.mu[0], np);
@@ -2545,10 +2843,11 @@ impl Fog {
                 (0.0, 0.0)
             };
             nk::FogInput {
+                liquid: self.liquid,
                 t: st.t,
                 p_v: pv(st.yv),
-                p_sat: water::saturation_pressure(st.t),
-                sigma: nk::water_surface_tension(st.t),
+                p_sat: self.liquid.saturation_pressure(st.t),
+                sigma: self.liquid.surface_tension(st.t),
                 rho_l,
                 m_v: sp_v.molar_mass,
                 latent: latent(st.t),
@@ -2591,14 +2890,14 @@ impl Fog {
                 } else {
                     0.0
                 };
-                let psat = water::saturation_pressure(tj);
+                let psat = self.liquid.saturation_pressure(tj);
                 pts[j] = Pt {
                     w: pc.w[j],
                     inp: nk::FogInput {
                         t: tj,
                         p_v: pv,
                         p_sat: psat,
-                        sigma: nk::water_surface_tension(tj),
+                        sigma: self.liquid.surface_tension(tj),
                         ..base
                     },
                     s: if psat > 0.0 { pv / psat } else { 0.0 },
@@ -3783,7 +4082,7 @@ require_convergence = false
             .map(|i| y[i] / fog.species[i].molar_mass)
             .sum();
         let xv = y[fog.iv] / fog.species[fog.iv].molar_mass / moles;
-        fog.p0 * xv / water::saturation_pressure(t)
+        fog.p0 * xv / fog.liquid.saturation_pressure(t)
     }
 
     #[test]
@@ -3892,7 +4191,7 @@ require_convergence = false
     /// vapour and the temperature follow the liquid. Returns the number per
     /// m³, the mean radii μ₁/μ₀ and (μ₃/μ₀)^(1/3), the liquid (kg/m³) and T.
     fn cohorts(fog: &Fog, y: &[f64], t0: f64, rho: f64, end: f64) -> [f64; 5] {
-        let vol = 4.0 / 3.0 * core::f64::consts::PI * fog.cfg.liquid_density;
+        let vol = 4.0 / 3.0 * core::f64::consts::PI * fog.rho_l;
         let mut yy = [0.0; ks::MAX_SPECIES];
         yy[..y.len()].copy_from_slice(y);
         let mix = ks::mixture(&fog.species, &yy[..y.len()], t0);
@@ -3913,11 +4212,12 @@ require_convergence = false
             * (core::f64::consts::PI * ks::R * t0 / (2.0 * mix.molar_mass)).sqrt();
         let latent = |t: f64| fog.h(fog.iv, t) - fog.h(fog.il, t);
         let input = |yv: f64, t: f64| nk::FogInput {
+            liquid: fog.liquid,
             t,
             p_v: fog.p0 * (yv / mv) / (yv / mv + rest),
-            p_sat: water::saturation_pressure(t),
-            sigma: nk::water_surface_tension(t),
-            rho_l: fog.cfg.liquid_density,
+            p_sat: fog.liquid.saturation_pressure(t),
+            sigma: fog.liquid.surface_tension(t),
+            rho_l: fog.rho_l,
             m_v: mv,
             latent: latent(t),
             k_g: mix.conductivity,

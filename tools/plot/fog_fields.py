@@ -32,14 +32,23 @@ NUMBER_SCALE, RADIUS_SCALE = 1e-12, 1e6
 
 
 def cells(run):
-    """Cell centroids and the cell data of a run (2D or wedge)."""
+    """Cell centroids and the cell data of a run (2D or wedge). A run on
+    several threads writes one block per part, each with its own points and
+    offsets and with copies of its neighbours' cells, which are left out."""
     with h5py.File(os.path.join(run, "fields.vtkhdf"), "r") as f:
         g = f["VTKHDF/internal"]
-        pts = g["Points"][:]
-        conn = g["Connectivity"][:]
-        off = g["Offsets"][:]
+        pts, conn, off = g["Points"][:], g["Connectivity"][:], g["Offsets"][:]
         data = {k: g["CellData"][k][:] for k in g["CellData"]}
-    cen = np.array([pts[conn[a:b]].mean(axis=0) for a, b in zip(off[:-1], off[1:])])
+        blocks = zip(g["NumberOfPoints"][:], g["NumberOfConnectivityIds"][:], g["NumberOfCells"][:])
+        cen, p0, c0, o0 = [], 0, 0, 0
+        for points, ids, count in blocks:
+            p, c, o = pts[p0 : p0 + points], conn[c0 : c0 + ids], off[o0 : o0 + count + 1]
+            cen += [p[c[a:b]].mean(axis=0) for a, b in zip(o[:-1], o[1:])]
+            p0, c0, o0 = p0 + points, c0 + ids, o0 + count + 1
+    cen = np.array(cen).reshape(-1, 3)
+    if "vtkGhostType" in data:
+        own = data["vtkGhostType"] == 0
+        cen, data = cen[own], {k: v[own] for k, v in data.items()}
     return cen, data
 
 

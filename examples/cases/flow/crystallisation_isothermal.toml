@@ -1,5 +1,5 @@
 # A melt that crystallises at a constant temperature: the Avrami curve
-# (step 41, stage P4, D560).
+# (step 41, stage P4, D553).
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/crystallisation_isothermal.toml
 #
