@@ -13,6 +13,7 @@ distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 | 450 | [Wet steam and humid air condensing in a supersonic nozzle](#fog-compressible) | C10 | `[fog]` in the all-speed form: the local pressure in each cell's fog step, the latent heat in the total energy, droplets that grow after the droplet-temperature law (Young/Gyarmathy in pure steam, Stefan flow through air), Kantrowitz's non-isothermal nucleation rate, the condensation shock against the measured onset of the ITSM/Barschdorff nozzle |
 | 504 | [Fog droplets that merge, settle and deposit on the walls](#fog-drift) | C8 | `[fog.coagulation]`: Brownian, turbulent and gravitational merging on the quadrature nodes; `[fog.drift]`: every droplet size falls at its own speed and deposits on the walls, from a turbulent flow after Wood (1981); fog that enters with an inlet (`fog.boundary`); `fog_deposition.csv`, ledger rows for the liquid on the walls |
 | 523 | [Fog of another vapour, and fog in a gas that still reacts](#fog-vapours) | C11 | `[fog]` with `[chemistry]`: reactions and condensation in one time step; `fog.vapour` with the liquids of n-heptane, n-dodecane, iso-octane, methanol and ammonia, `[fog.liquid_properties]` for any other; the derived field `fog-saturation`; a hydrogen exhaust on the exact mixing line of Schmidt and Appleman, n-heptane in a supersonic nozzle against measured nucleation |
+| 569 | [The plumes of two cooling towers against photographs](#fog-towers) | C12 | `[fog]` in the open air: droplets that leave a tower grow and evaporate in the measured sounding of the day; `energy.pressure_work = "hydrostatic"`, the cooling of rising air by g/c_p; the visible plumes of Lünen (1972) and Gardanne (1975) against photographs, nothing fitted |
 
 ---
 
@@ -571,3 +572,76 @@ not against a measured plume.
 Everything at once: `python3 tools/check/fog_vapours.py`.
 **Picture:** `tools/plot/fog_vapours.py`. Recipe:
 [523](../recipes/fog.md#fog-vapours). Decision D551.
+
+<a id="fog-towers"></a>
+## 569. The plumes of two cooling towers against photographs
+
+<img src="../figures/gallery/fog_towers.png" alt="Side views of two cooling towers in a wind from the left, four panels. Lünen, fog liquid along the line of sight: a white and light blue plume bends out of the grey tower, rises to 188 m and dissolves at 174 m downwind; the orange dashed outline of the photographs starts lower and reaches 226 m. Lünen, temperature above the air: a red core at the tower turns yellow, green and blue within 200 m. Gardanne, fog liquid: a longer plume whose upper edge follows the orange points of the photograph up to 200 m downwind and lies below them further on; a thin rest of fog reaches the edge of the picture at 880 m. Gardanne, temperature: the warm core ends after about 400 m." width="800" height="526">
+
+<img src="../figures/gallery/fog_towers_visible.png" alt="Two charts over the liquid from which on a plume counts as visible, 0.01 to 1 g/kg. End of the plume: Lünen falls slowly from 197 m to 70 m, below the observed 226 m; Gardanne stays at 880 m up to 0.12 g/kg, then drops steeply and crosses the observed 330 m at 0.32 g/kg. Top of the plume: Lünen falls from 195 to 162 m around the observed 174 m, Gardanne from 453 to 214 m around the observed 327 m." width="800" height="305">
+
+A cooling tower breathes out saturated air at 20 to 25 °C. In the cold air
+outside it makes the same fog as the plumes above, a thousand times larger,
+and it stays visible until enough dry air has mixed in to take up the
+droplets. How far that is, is a question neighbours and planners ask.
+Two towers were photographed while balloons measured the temperature, the
+humidity and the wind over the height (Policastro and Wastag, EPRI CS-1683,
+1981):
+
+- **Lünen**, 30 November 1972: 109 m high, 25 °C, 4.4 m/s, in a strong wind
+  (7.6 m/s at the rim) and rather dry air of 54 to 64 % humidity;
+- **Gardanne**, 9 December 1975: 120 m high, 14 K above the air, 2.8 m/s, in
+  a light wind and humid air of 83 to 93 %.
+
+| | Lünen, photographs | Lünen, run | Gardanne, photograph | Gardanne, run |
+|---|---|---|---|---|
+| Upper edge 30 m downwind (Gardanne: 42 m) | 139 m | 164 m | 180 m | 198 m |
+| Upper edge 100 m downwind (Gardanne: 145 m) | 158 m | 185 m | 229 m | 238 m |
+| Upper edge 150 m downwind (Gardanne: 230 m) | 167 m | 188 m | 289 m | 260 m |
+| Upper edge, mean and r.m.s. difference | | +22 m, 23 m | | 0 m, 28 m |
+| End of the visible plume | 226 m | 174 m | about 330 m | beyond 880 m |
+
+Nothing is fitted. The rise comes out to about 25 m, the length only
+roughly. At Lünen the wind is almost twice as fast as the air that leaves
+the tower; on the photographs the plume is drawn down into the wake of the
+tower and starts below the rim, in the run it rises more steeply and
+dissolves earlier. At Gardanne the outside air is close to saturation: from
+300 m on the plume holds 0.1 to 0.4 g/kg over hundreds of metres, so a
+little less liquid, or a little drier air, ends it much sooner. Counted from
+0.3 g/kg instead of 0.1 it ends at 344 m. The photograph is one moment of a
+plume in gusts, the run a mean.
+
+**What rising air does.** A plume that climbs 100 m expands and cools by
+1 K, also without mixing. The solver now has this work of the pressure
+(`energy.pressure_work = "hydrostatic"`, D570). It meets g/c_p in a shaft
+of 1000 m: 9.7 K. At Lünen the plume
+without it is visible to 152 m instead of 174 m: the warmer plume keeps its
+droplets for a shorter time.
+
+**What leaves the tower decides.** Without droplets in the exit air the
+plume of Lünen has to make its fog on the particles of the air, and is
+visible to 70 m only.
+
+**What was assumed.** The report has no measured liquid at the exit for
+these two days, so the cases take values from the same report (1.7 g/kg, the
+winter mean of the Neurath tower, and the authors' estimate of 2.9 g/kg),
+in droplets of 2 µm median radius. The air above the ground has the
+turbulence of a neutral wind over open country. The tower is a closed body:
+the air it draws in at its foot is not in the model. A plume counts as
+visible from 0.1 g of liquid per kg of air; the second picture shows how
+much that choice matters: little at Lünen, a great deal at Gardanne.
+
+**Limits.** One pressure for density and saturation: at 200 m over the rim
+the real one is 2.4 % lower. The turbulence model has no production by
+buoyancy. The mesh is not the reason for the differences: with 285 296
+cells instead of 110 760 the plume of Lünen is visible to 178 m instead of
+174 m, and its upper edge stays 22 m too high. The observed outlines are read off printed figures, to about
+5 m (Lünen) and 15 m (Gardanne); at Gardanne only points on the edge were
+measured.
+
+**Cases:** [`examples/cases/flow/fog_tower_luenen.toml`](../../examples/cases/flow/fog_tower_luenen.toml)
+and [`examples/cases/flow/fog_tower_gardanne.toml`](../../examples/cases/flow/fog_tower_gardanne.toml),
+meshes by [`examples/meshes/cooling_tower.py`](../../examples/meshes/cooling_tower.py)
+(not committed). Everything at once: `python3 tools/check/fog_towers.py`.
+**Picture:** `tools/plot/fog_towers.py`. Recipe:
+[569](../recipes/fog.md#fog-towers). Decision D570.

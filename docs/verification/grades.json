@@ -1424,6 +1424,19 @@
    "range": {}
   },
   {
+   "id": "buoyancy.hydrostatic-work",
+   "title": "Rising gas cools: the work of the hydrostatic pressure (D570)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one thermodynamic pressure in the whole domain: density and saturation do not see the lower pressure aloft (1.2 % per 100 m)",
+    "not on ranks yet (MPI step W7)"
+   ],
+   "range": {}
+  },
+  {
    "id": "buoyancy.closed-volume",
    "title": "Thermodynamic pressure of a closed volume",
    "grade": "verified",
@@ -4232,6 +4245,22 @@
     "the nozzle of the n-heptane case is rebuilt from the paper's numbers (half angle, density ratio): throat height, inlet shape and total temperature are assumed, slip walls, 2D",
     "methanol, ammonia, n-dodecane and iso-octane: no measured nucleation rates compared; associating vapours can be off by many decades",
     "liquid density is one number per case, not a function of the temperature"
+   ],
+   "range": {}
+  },
+  {
+   "id": "fog.towers",
+   "title": "The visible plume of a cooling tower in the measured air (C12, D570)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "gaps written"
+   ],
+   "gaps": [
+    "the droplets at the exit were not measured on these days and decide the length of the plume: without them the plume of Lünen ends at 70 m",
+    "in nearly saturated air (Gardanne, 90 %) the end of the visible plume is not predicted: it hangs on 0.1 g/kg of liquid over hundreds of metres",
+    "no production of turbulence by buoyancy, one thermodynamic pressure over the height, a closed tower body",
+    "the turbulent jet of dibutyl phthalate of Lesniewski and Friedlander (1998) is not compared: its measured points are not at hand as numbers"
    ],
    "range": {}
   },

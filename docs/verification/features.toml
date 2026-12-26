@@ -764,6 +764,7 @@ switch = 'turbulence.model = "k-omega-sst"'
 decisions = ["D130"]
 model = true
 evidence = [
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/turbulence.rs::a_cap_that_acts_at_the_end_warns", what = "an eddy viscosity that still sits on max_viscosity_ratio at the end of the run warns (TURB008); the default cap is silent in the same channel" },
   { kind = "manufactured", test = "crates/foehncraft-flow/src/turbulence/mms.rs::sst_manufactured_solution_orders", what = "orders 2.04 to 2.17 of k and ω on hexahedra, polyhedra and tetrahedra", doc = "docs/verification/stage6.md#manufactured-solutions-of-every-model-spec-92-pr-148" },
   { kind = "reference-data", case = "tmr_plate_sst", what = "flat plate: C_f(0.97) +1.45 % from the Coles–Fernholz fit, GCI 1.76 %", doc = "docs/verification/stage6.md#tmr-flat-plate-re_l--510⁶" },
   { kind = "reference-data", case = "channel_sst", what = "channel at Re_τ 395: U_b⁺ −1.3 % from the DNS of Moser, Kim & Mansour (1999)", doc = "docs/verification/stage6.md#channel-re_τ--395" },
@@ -1781,6 +1782,20 @@ gaps = [
   "no reference-data case (a measured flow with a large temperature difference)",
   "not yet with passive scalars, a restart of a steady run, a periodic pair with a driving or in the heat-flux mode (a pair without a driving, the sides of a channel, runs since 2026-12-09), convective outlets, wall mass fluxes or rotating zones (ENE006)",
   "the turbulence outlet value ⅔ρk uses the reference density",
+]
+
+[[feature]]
+id = "buoyancy.hydrostatic-work"
+area = "Buoyancy"
+title = "Rising gas cools: the work of the hydrostatic pressure (D570)"
+switch = "[energy] pressure_work = \"hydrostatic\""
+decisions = ["D570"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/variable_density.rs::a_rising_gas_cools_by_the_dry_adiabatic_rate", what = "a gas that rises 1000 m in a shaft without heat: the work is ṁ g L to 1e-8, the outlet cools by g/c_p per metre within 0.03 K of 9.7 K; without [gravity] it is refused" },
+]
+gaps = [
+  "one thermodynamic pressure in the whole domain: density and saturation do not see the lower pressure aloft (1.2 % per 100 m)",
+  "not on ranks yet (MPI step W7)",
 ]
 
 [[feature]]
@@ -5963,6 +5978,24 @@ gaps = [
   "the nozzle of the n-heptane case is rebuilt from the paper's numbers (half angle, density ratio): throat height, inlet shape and total temperature are assumed, slip walls, 2D",
   "methanol, ammonia, n-dodecane and iso-octane: no measured nucleation rates compared; associating vapours can be off by many decades",
   "liquid density is one number per case, not a function of the temperature",
+]
+
+[[feature]]
+id = "fog.towers"
+area = "Multiphase"
+title = "The visible plume of a cooling tower in the measured air (C12, D570)"
+switch = "[fog] with [fog.boundary] in an open domain, [energy] pressure_work = \"hydrostatic\""
+decisions = ["D570"]
+model = true
+evidence = [
+  { kind = "reference-data", case = "fog_tower_luenen", what = "the cooling tower of Lünen, 30 November 1972: visible (0.1 g/kg) to 174 m downwind against 226 m on averaged photographs (EPRI CS-1683, 1981), its upper edge 22 m too high on average; nothing fitted, the liquid at the exit assumed", doc = "docs/gallery/fog.md#fog-towers" },
+  { kind = "reference-data", case = "fog_tower_gardanne", what = "the cooling tower of Gardanne, 9 December 1975: the upper edge of the visible plume right on average against photogrammetry up to 278 m downwind (28 m r.m.s.); the plume stays above 0.1 g/kg to the end of the domain (880 m) where the photograph ends near 330 m", doc = "docs/gallery/fog.md#fog-towers" },
+]
+gaps = [
+  "the droplets at the exit were not measured on these days and decide the length of the plume: without them the plume of Lünen ends at 70 m",
+  "in nearly saturated air (Gardanne, 90 %) the end of the visible plume is not predicted: it hangs on 0.1 g/kg of liquid over hundreds of metres",
+  "no production of turbulence by buoyancy, one thermodynamic pressure over the height, a closed tower body",
+  "the turbulent jet of dibutyl phthalate of Lesniewski and Friedlander (1998) is not compared: its measured points are not at hand as numbers",
 ]
 
 [[feature]]

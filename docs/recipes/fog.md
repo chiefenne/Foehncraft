@@ -13,6 +13,7 @@ grow in a supersaturated gas (`[fog]`; the keys are on the
 | 450 | [Let steam or humid air condense in a supersonic nozzle](#fog-compressible) |
 | 504 | [Let fog droplets merge, settle and deposit on the walls](#fog-drift) |
 | 523 | [Let another vapour condense, or make fog in a reacting gas](#fog-vapours) |
+| 569 | [Predict the visible plume of a cooling tower or stack](#fog-towers) |
 
 ---
 
@@ -497,3 +498,62 @@ step below an acoustic Courant number of 0.2 in the outlet cells
 ([pitfalls](../pitfalls.md#all-speed-fog-nozzles)).
 
 Gallery: [523](../gallery/fog.md#fog-vapours).
+
+<a id="fog-towers"></a>
+## 569. Predict the visible plume of a cooling tower or stack
+
+**1. The air of the day.** Take the temperature, the humidity and the wind
+over the height, from a balloon sounding or a weather model, as real
+temperatures (not potential ones). Put them into `[tables]` and use them on
+the inlet and as start values. `cooling_tower.py NAME --profiles` prints the
+tables, the turbulence of the wind and the reduced pressure for the outlet
+from the soundings at its head; add your own there.
+
+```bash
+python3 examples/meshes/cooling_tower.py luenen --profiles
+python3 examples/meshes/cooling_tower.py luenen examples/meshes/cooling_tower_luenen.su2
+```
+
+```toml
+[energy]
+initial = "temperature(z)"
+density = "variable"
+pressure_work = "hydrostatic"      # rising air cools by g/c_p
+
+[turbulence]
+model = "k-omega-sst"
+max_viscosity_ratio = 1e8          # the default 1e5 is far too low for the wind
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = "pressure(z)"           # g ∫ (ρ_ref - ρ) dz of the undisturbed air
+```
+
+**2. What leaves the tower.** Saturated air at the measured temperature, the
+liquid that comes with it, and the size of its droplets:
+
+```toml
+[boundary.tower_exit.species]
+mass_fractions = { H2O = 0.02005, "H2O(L)" = 0.0017, O2 = 0.22647 }
+[fog.boundary]
+tower_exit = { median_radius = 2e-6, spread = 1.3 }
+```
+
+The particles of the outside air go into `[[fog.nuclei]]`; without droplets
+from the tower the fog forms on them.
+
+**3. Run and look.** Start with a small step and let it grow
+(`time.adaptive`). The run is long enough when `liquid_kg` in `fog.csv`
+stays level.
+
+```bash
+target/ci/foehn flow examples/cases/flow/fog_tower_luenen.toml --out output/tower_luenen
+python3 -m tools.plot.fog_towers output/pictures output/tower_luenen
+python3 tools/check/fog_towers.py     # both towers, the variants, the pictures
+```
+
+If the report says TURB008, the eddy viscosity sits on its cap: the plume
+mixes too little and rises too steeply
+([pitfalls](../pitfalls.md#plumes-in-the-atmosphere)).
+
+Gallery: [569](../gallery/fog.md#fog-towers).
