@@ -1873,16 +1873,16 @@ def main():
             *case("sajben_diffuser", sajben("sajben_strong", True), "sajben_strong",
                   ["boundary.outlet.pressure=97216.0"]),
         )
-        # stage AS9a: the jet from still air with the step per cell (the plume is nearly steady, so the
-        # run does not converge; the start leaves the balances of mass and energy open)
+        # stage AS9a: the jet from still air with the step per cell. The first law must close
+        # at the end (no BAL004), here and in the round jet and the afterburner
         step(
             "jet start from still air",
-            *case("underexpanded_jet_start", jet_start, allowed=("BAL001", "BAL004")),
+            *case("underexpanded_jet_start", jet_start, allowed=("BAL001",)),
         )
         # stage AS9, check V10: a turbulent jet with a nearly steady mean, as the one above
         step(
             "Mach disk of a round jet",
-            *case("underexpanded_round_jet", round_jet, allowed=("BAL001", "BAL004")),
+            *case("underexpanded_round_jet", round_jet, allowed=("BAL001",)),
         )
         # stage AS9, check V9: an exhaust valve
         step(
@@ -1912,8 +1912,8 @@ def main():
         step("tube with a vessel at its end", *case("plenum_resonator", tube_with_vessel))
         step("nozzle fills a vessel", *case("nozzle_fills_vessel", filled_vessel, allowed=("BAL001",)))
         # the reacting afterburner: all parts together
-        step("reacting afterburner, lit", *case("afterburner", afterburner_lit, allowed=("BAL001", "BAL004")))
-        step("afterburner unlit, nozzle closed", *case("afterburner_unlit", afterburner_unlit, allowed=("BAL001", "BAL004")))
+        step("reacting afterburner, lit", *case("afterburner", afterburner_lit, allowed=("BAL001",)))
+        step("afterburner unlit, nozzle closed", *case("afterburner_unlit", afterburner_unlit, allowed=("BAL001",)))
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
