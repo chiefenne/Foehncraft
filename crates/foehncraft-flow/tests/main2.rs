@@ -16,6 +16,7 @@ mod datums;
 mod droplet_validation;
 mod eb;
 mod expressions;
+mod fibres;
 mod fins;
 mod fog;
 mod fog_vapours;
