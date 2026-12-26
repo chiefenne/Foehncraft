@@ -174,33 +174,29 @@ def profiles(out, runs):
     save(fig, out, "engine_fixed_valve_profiles.png")
 
 
+EDGES = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)]
+
+
 def section(path):
-    """The cells on both sides of the plane y = 0 as quadrilaterals in (x, z)
-    and their speed."""
+    """The polygons in (x, z), in mm, in which the plane y = 0 cuts the
+    cells, and the speed there."""
     p, c, u = cells(path)
     x = p[c]
     speed = np.linalg.norm(u, axis=1)
-    quads, value = [], []
-    # a cell is drawn where the plane cuts it: the mean of its corners on the
-    # near and the far side of the plane, which lie a cell apart
-    y0, y1 = x[:, :, 1].min(1), x[:, :, 1].max(1)
-    hit = (y0 <= 1e-9) & (y1 > 1e-9)
-    for q, s in zip(x[hit], speed[hit]):
-        low, high = q[:4], q[4:]
-        ends = []
-        for ring in (low, high):
-            cut = []
-            for i in range(4):
-                a, b = ring[i], ring[(i + 1) % 4]
-                if (a[1] <= 1e-9) != (b[1] <= 1e-9):
-                    t = (1e-9 - a[1]) / (b[1] - a[1])
-                    cut.append((a + t * (b - a))[[0, 2]])
-            if len(cut) == 2:
-                ends.append(sorted(cut, key=lambda v: v[0]))
-        if len(ends) == 2:
-            quads.append([ends[0][0], ends[0][1], ends[1][1], ends[1][0]])
-            value.append(s)
-    return np.array(quads) * 1e3, np.array(value)
+    near = 1e-9
+    below = x[:, :, 1] <= near
+    hit = below.any(1) & ~below.all(1)
+    polygons = []
+    for q in x[hit]:
+        cut = []
+        for i, j in EDGES:
+            a, b = q[i], q[j]
+            if (a[1] <= near) != (b[1] <= near):
+                cut.append((a + (near - a[1]) / (b[1] - a[1]) * (b - a))[[0, 2]])
+        cut = np.array(cut)
+        d = cut - cut.mean(0)
+        polygons.append(cut[np.argsort(np.arctan2(d[:, 1], d[:, 0]))] * 1e3)
+    return polygons, speed[hit]
 
 
 def speeds(out, run):
