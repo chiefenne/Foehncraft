@@ -2050,6 +2050,11 @@ jet on meshes of 171 400 and 381 500 cells.
   volume had the right sign by luck; a mesh of several blocks ended in
   BC023 ("the wedge boundary is not planar"). The faces are turned
   outward now; a test revolves a shuffled mesh.
+- **A valve that shuts at once rings** (stage AS10b): a front one cell
+  wide overshoots the pressure of a water hammer by half after its first
+  reflection. Shut it within some cells of travel (c Δt_valve ≥ 20 Δx);
+  the plateaus are the same. And give `compressible-liquid` the speed of
+  the pressure waves in the pipe, not of sound in the free liquid.
 - **Gas that enters through an outlet keeps the composition of the cell
   behind it** (stage AS10a) unless the outlet says otherwise: beside a
   burning jet the box slowly fills with burnt gas, with small residuals.

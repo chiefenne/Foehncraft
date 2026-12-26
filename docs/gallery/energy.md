@@ -49,6 +49,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 403d | [An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive](#all-speed-jet-start) | step 33 | `[solver.pseudo_time]` `courant`, `courant_acoustic`, `courant_start`, `energy`, `[solver.limits]`, expressions in `[initial]` `velocity` and `pressure`, steady `fields_at`, `flow.json` `local_step`, CMP013, `examples/meshes/jet_plume.py`, `tools/plot/jet_start.py` |
 | 524 | [The Mach disk of a round under-expanded jet against its measured place](#mach-disk) | step 33, V10 | `[mesh] wedge`, `[compressible] blending_threshold`, `k` and `omega` of open boundaries, `examples/meshes/round_jet.py`, `tools/plot/round_jet.py` |
 | 536 | [A far field: an airfoil at Mach 2 in a box of one boundary type, and a sound pulse that leaves without an echo](#far-field) | step 33 | `type = "far-field"`, `examples/meshes/diamond_airfoil.py`, `tools/plot/diamond_airfoil.py`, `tools/plot/pressure_pulse.py` |
+| 539 | [Water hammer, and a vessel that is not meshed](#water-hammer) | step 33 | `density = { form = "compressible-liquid" }`, `plenum` of an outlet, `tools/plot/water_hammer.py`, `tools/plot/plenum.py` |
 | 403g | [Hydrogen pushes hot air along a tube in the low-Mach form: the contact keeps its temperatures and its speed](#low-mach-contact) | step 33 | `[species]` with `properties = "mixture"`, `[solver.scalar] limiter = "barth-jespersen"`, `examples/cases/flow/hydrogen_air_contact.toml`, `tools/plot/hydrogen_air_contact.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
@@ -3415,6 +3416,52 @@ target/release/foehn flow examples/cases/flow/underexpanded_round_jet.toml --out
 python3 -m tools.plot.round_jet --disk output/jet_10 output/jet_15
 pip install matplotlib h5py numpy
 python3 -m tools.plot.round_jet docs/figures/gallery output/jet_10 output/jet_15
+```
+
+---
+
+<a id="water-hammer"></a>
+## 539. Water hammer, and a vessel that is not meshed
+
+<img src="../figures/gallery/water_hammer.png" alt="Left: a map of the pressure in a pipe over place and time, red and blue wedges in turn that start at the valve and run to the reservoir and back. Right: the pressure at the valve, a square wave between 5 and 35 bar on the dashed exact line." width="800" height="433">
+
+<img src="../figures/gallery/nozzle_fills_vessel.png" alt="Left: the Mach number along a nozzle over the time: supersonic colours behind the throat end at a shock that walks from the back of the nozzle towards the throat along the dashed exact line. Right: the pressure in the vessel rises on the straight exact line." width="800" height="433">
+
+**Liquids that carry sound, and vessels behind an outlet (step 33, stage
+AS10).** Two additions to the all-speed form, each against an exact
+solution:
+
+- **Water hammer.** Water flows with 1 m/s through a pipe of 10 m, and a
+  valve at its end shuts within a millisecond. The pressure behind the
+  front rises by ρ c Δu = 14.79 bar (Joukowsky 1898), the front runs to
+  the reservoir with the speed of sound and comes back with its sign
+  turned. Computed: the rise to 0.03 %, the fall to 0.1 %, the period
+  4 L/c to 0.07 %; the pressure at the valve differs from the exact one by
+  1.1 % of the rise (root mean square over two periods), with an overshoot
+  of 7 % for a few steps where the front ends.
+- **A vessel behind an outlet.** `plenum` gives a pressure outlet a volume
+  instead of a fixed pressure: a receiver, a manifold or a crank case
+  that needs no mesh. Here a nozzle fills one of 0.6 litres. The pressure
+  rises with 0.997 of the exact rate of the choked flow (the nozzle
+  itself fills as well, 0.7 % of the vessel), and the shock walks
+  back to the throat along its exact place. A tube with a vessel of its
+  own volume at the end (`plenum_resonator.toml`) swings with its exact
+  tone, tan(k L) = −k V/A, to 0.01 %, and with 99.95 % of its strength after two
+  periods.
+
+How to set both up: [recipe 539](../recipes/energy.md#water-hammer).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/water_hammer.toml
+python3 -m tools.plot.water_hammer --check output/water_hammer
+target/release/foehn flow examples/cases/flow/nozzle_fills_vessel.toml
+python3 -m tools.plot.plenum --filling output/nozzle_fills_vessel
+target/release/foehn flow examples/cases/flow/plenum_resonator.toml
+python3 -m tools.plot.plenum --resonator output/plenum_resonator
+pip install matplotlib h5py
+python3 -m tools.plot.water_hammer docs/figures/gallery output/water_hammer
+python3 -m tools.plot.plenum docs/figures/gallery output/nozzle_fills_vessel
 ```
 
 ---

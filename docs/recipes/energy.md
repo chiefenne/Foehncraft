@@ -50,6 +50,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 403h | [Start a fine mesh from a run on a coarser one: the conservative hand-over of the fields, and the start of a strong jet on a fine mesh](#start-from-coarse) |
 | 524 | [Compute an under-expanded jet with its Mach disk: mesh, still air around it, shock sensor](#mach-disk) |
 | 536 | [Close a box in the open air with a far field](#far-field) |
+| 539 | [Run a water hammer, and put a vessel behind an outlet](#water-hammer) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 | 528 | [Take a pipe junction from its STL to a turbulent flow with heat](#quickstart-t-junction) |
@@ -3017,6 +3018,70 @@ Mind:
 prints the place of the disk and the measured one;
 `python3 tools/check/all_speed.py --only disk` builds, runs the case and
 judges it (within 5 %).
+
+---
+
+<a id="water-hammer"></a>
+## 539. Run a water hammer, and put a vessel behind an outlet
+
+**When.** Pressure waves in a pipe with a liquid (a valve that shuts, a
+pump that stops, an injection line), or a gas flow into or out of a
+vessel whose inside does not matter ([gallery
+539](../gallery/energy.md#water-hammer)). All-speed form with time steps.
+
+**A liquid with a speed of sound.**
+
+```toml
+[materials.water]
+kind = "liquid"
+density = { form = "compressible-liquid", density = 998.2, sound_speed = 1482.0 }
+specific_heat = 4184.0           # a constant
+conductivity = 0.6
+viscosity = 1.0e-3
+
+[fluid]
+material = "water"
+temperature = 293.15
+operating_pressure = 2.0e6       # Pa: density and speed of sound are those here
+
+[energy]
+initial = 293.15
+density = "compressible"
+```
+
+- **An elastic pipe** slows its waves down: give the speed of Korteweg,
+  c/√(1 + K d/(E e)) (bulk modulus K = ρ c², diameter d, wall thickness e,
+  Young's modulus E), not that of the free liquid.
+- **Shut the valve in a time**, however short: a `velocity-inlet` that
+  points outwards with `velocity = ["max(0, 1 - t/0.001)", 0.0, 0.0]`. A
+  front one cell wide rings (50 % too high at the first reflection).
+- **Time step.** c Δt/Δx of about 0.5. A larger one damps the waves.
+- **Below zero** the run goes on with a tension that a real liquid does
+  not stand (CMP014 names it): it would boil there.
+- **Not for heating**: the liquid of this form expands with 1/T, about
+  fifteen times too much for water at 20 °C. Buoyancy and warm walls need the
+  ordinary liquid forms.
+
+**A vessel behind an outlet.**
+
+```toml
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 50662.5               # Pa, the vessel at the start
+plenum = { volume = 6.0e-4, temperature = 300.0 }
+```
+
+- `discharge_area` and `discharge_pressure` add a nozzle out of the
+  vessel (isentropic, choked where the pressures ask for it).
+- With a wedge or a half model give the share of the volume that belongs
+  to it.
+- What flows back has the temperature of the vessel. One ideal gas, no
+  `[species]` yet.
+- `flow.json` lists pressure, temperature and mass of each vessel at the
+  end; the restart file keeps them.
+
+**Check it.** `python3 tools/check/all_speed.py --only hammer,vessel`
+builds and runs the three cases against their exact solutions.
 
 ---
 

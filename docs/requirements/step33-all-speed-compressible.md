@@ -303,6 +303,7 @@ another meaning.
 | `CMP011` | error | AS3c | A velocity inlet with `pressure` (a supersonic inflow) whose inflow normal to some of its faces is subsonic: the message gives the number of faces and the lowest Mach number. A subsonic inflow takes its pressure from the domain: remove `pressure`, or use a total-pressure or a mass-flow inlet |
 | `CMP012` | note | AS3c | The inflow through faces of a velocity inlet without `pressure` is supersonic: the pressure of those faces is extrapolated from the cells and nothing fixes it. Listed in the limitations of the run (D199) with the number of faces; `pressure` on the inlet gives the missing quantity |
 | `CMP013` | warning | AS9a | The positivity of a steady all-speed run (`[solver.limits]`, D451) acted in an outer iteration: falls of the absolute pressure or the temperature cut to `positivity_rate`, values set to a limit; the step of those cells was halved. The message gives the counts and the cell with the largest fall; a run that still limits in its last outer iteration is not converged |
+| `CMP014` | note | AS10b | The pressure of a `compressible-liquid` in the all-speed form is negative at the end of the run: a real liquid would boil there (cavitation, column separation); the all-speed form has one phase, so the result holds only while the liquid stands the tension. |
 
 ENE004 (Mach number above 0.3 with the low-Mach density) stays and gains
 the fix `energy.density=compressible` once AS2 is merged. The validated
@@ -384,7 +385,7 @@ its steps to it.
 | AS9a | The jet start (D450 to D452): the pseudo-time step per cell of steady coupled runs with the total enthalpy on the step, the positivity of steady runs (CMP013), start velocity and pressure as expressions, fields of steady runs at chosen iterations, the CMP003 report with the temperature and the lowest cell (section 9.15). The Mach disk V10 stays in AS9 | the jet started from still air; the coupled steady cases again | built 2026-12-09, waits for the maintainer's test |
 | AS9b | The start of a fine mesh (D453 to D456): the acoustic Courant number from `courant_acoustic_start` over `courant_acoustic_ramp` outer iterations (off unless given), the turbulence step bounded in gas at rest and the positive cross diffusion of SST implicit in steady all-speed runs, the start from a run on another mesh by the conservative transfer of EN1 (`[initial.from]`, RUN027, RUN028), the coarse plume to 5000 outer iterations (section 9.17) | the gas film started from its coarse mesh; the AS9a cases with their counts; the plume on 31 284, 171 400 and 381 500 cells | built 2026-12-09, waits for the maintainer's test |
 | AS9 | Under-expanded round jet (section 9.18); poppet valve on a flow bench and in blow-down (needs the engine mesher) | V9, V10 | the jet built 2026-12-25; the valve open |
-| AS10 | Far field, plenum, liquids with a sound speed (water hammer), the semi-implicit variant | V11 | not sized yet |
+| AS10 | Far field, plenum, liquids with a sound speed (water hammer), the semi-implicit variant | V11 | Water hammer in a pipe | exact (Joukowsky) | AS10 | pressure rise ρ c Δu, wave speed. **AS10b:** `water_hammer.toml`, 400 cells: rise 1.0003 of ρ c Δu, period 0.9993 of 4 L/c (section 9.24) |
 
 Order: AS1 with AS1b, then AS2 to AS4 in sequence (AS3b and AS3c after
 AS3; AS4c, AS4d and AS4b after AS4); AS5 after AS4b (its T4 run when the maintainer has time for Colab); AS7 and
@@ -714,7 +715,7 @@ refused.
   both). A plane nozzle with a wall slope of 0.66 does not converge in
   2000 iterations. The backflow with `total_temperature`, the choked
   inlet and a mass-flow inlet in a steady run have no case of their own.
-  The plenum and the far field are not built (the supersonic inflow
+  The plenum and the far field came with stage AS10 (the supersonic inflow
   came with AS3c, section 9.6). The
   pressure of a line output is relative to the operating pressure while
   the fields file holds the absolute one (D239 did not reach the line
@@ -2681,6 +2682,60 @@ flame at Mach 0.2 and an under-expanded plume in one steady run
   113 outer iterations.
 - **Not a validation:** no measurement of this geometry. Checks are the
   balances and the thrust law.
+
+### 9.24 Stage AS10, second part, as built: liquids with a speed of sound, the plenum (2026-12-25)
+
+- **The liquid.** `density = { form = "compressible-liquid", density,
+  sound_speed }` is the stiffened gas ρ = (p + π)/((c_p − c_v) T),
+  h = c_p T (Le Métayer, Massoni & Saurel 2004). Its two constants follow
+  from the density and the speed of sound at the operating pressure and
+  the temperature of the case: γ = 1 + c²/(c_p T), π = ρ c²/γ − p. For
+  water at 20 °C and 20 bar γ = 2.791 and π = 7844 bar.
+- **In the solver** such a liquid is an ideal gas at the pressure p + π:
+  the operating pressure of the density is raised by π, every other
+  equation, the total energy included, stays as it is, and the reported
+  pressures are lowered by π. So the coupled algorithm, the boundaries
+  and the far field take liquids without a form of their own.
+- **Its limits.** The thermal expansion of the form is 1/T, about
+  fifteen times that of water at 20 °C: it is for pressure waves, not for
+  heating or buoyancy. One phase: below zero pressure the run goes on
+  with a tension and names it (CMP014). Refused outside the all-speed
+  form and with `[species]`.
+- **Water hammer, exact (check V11).** `water_hammer.toml`: water of
+  1 m/s in a pipe of 10 m, a valve that shuts within 1 ms. Pressure rise
+  1.0003 of ρ c Δu (Joukowsky 1898), fall after the reflection 0.9990,
+  period 0.9993 of 4 L/c; root mean square difference from the exact
+  pressure at the valve 1.1 % of the rise over two periods, largest
+  overshoot 6.7 %. A valve that shuts at once makes the same plateaus,
+  but the front is one cell wide and rings: +10 % at the start, +50 %
+  after the first reflection (the pressure-based flux has no dissipation
+  for a weak jump, and the switch of the hybrid flux follows the relative
+  jump of p + π, 0.2 % here).
+- **The plenum.** `plenum = { volume, temperature }` on a static-pressure
+  outlet replaces its fixed pressure by that of a vessel: mass and energy
+  of one well-mixed ideal gas, dM/dt = ṁ, dE/dt = Σ ṁ (h + ½ u²), taken
+  with the trapezoidal rule and renewed in every outer iteration with the
+  fluxes of that iteration, so vessel and flow close together. Gas that
+  flows back has the temperature of the vessel. `discharge_area` and
+  `discharge_pressure` add an isentropic nozzle out of it, choked where
+  the pressures ask for it. The state is part of the restart file, the
+  sums are the same bits on any number of ranks.
+- **A tube with a vessel, exact.** `plenum_resonator.toml`: the standing
+  wave of a closed tube with a vessel of its own volume, tan(k L) =
+  −k V/A: frequency to 10⁻⁴, amplitude 0.9995 after two periods.
+- **A nozzle fills a vessel, exact.** `nozzle_fills_vessel.toml`: dp/dt
+  0.9971 of γ R T₀ ṁ*/V (the nozzle stores 0.7 % of the vessel's volume
+  itself), the shock walks from 2.34 l to the throat along its
+  quasi-steady place.
+- **Tests:** `a_vessel_at_the_end_of_a_tube_sets_its_tone`,
+  `a_closing_valve_raises_the_pressure_by_joukowskys_law`,
+  `plenum_settings_are_checked`,
+  `compressible_liquid_settings_are_checked`, the case `plenum` of
+  `restart_continues_bit_identically`, and the unit tests of `plenum.rs`
+  and `materials.rs`.
+- **Open.** A plenum in a steady run, with a mixture, a real gas or a
+  liquid; a liquid with its own thermal expansion; the semi-implicit
+  variant of the stage stays a later option. Not run on a GPU.
 
 ## 10. Checks
 
