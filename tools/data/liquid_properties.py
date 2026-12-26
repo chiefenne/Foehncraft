@@ -22,13 +22,24 @@ each fit minimises the relative error.
 
     python3 tools/data/liquid_properties.py --urls
     python3 tools/data/liquid_properties.py DIR      # DIR holds <name>.txt tables
+    python3 tools/data/liquid_properties.py --viscosity DIR water n-heptane n-dodecane
+
+The last form prints the viscosity alone, over the critical temperature the
+library already has. The other coefficients of water, n-heptane and
+n-dodecane come from tables with steps in the pressure, whose few rows at low
+temperature are enough for them but not for the viscosity: it was 49 % too low
+for n-heptane at 205 K and 39 % for n-dodecane at 290 K.
 """
 
 import csv
 import math
+import re
 import sys
+from pathlib import Path
 
 import numpy as np
+
+LIBRARY = Path(__file__).parents[2] / "crates/foehncraft-kernels/src/liquids.rs"
 
 FLUIDS = {
     # name: (NIST id, molar mass kg/mol, T low, T high, T step)
@@ -139,6 +150,26 @@ def fit(name, path):
     return res, report
 
 
+def fit_viscosity(path, tc):
+    """The viscosity over Tr with a given Tc: coefficients, and the largest
+    relative errors up to 0.9 Tc and up to 0.95 Tc."""
+    d = read(path)
+    t_k = d["Temperature (K)"]
+    mu = d[[k for k in d if k.startswith("Viscosity (l")][0]]
+    m = (t_k < 0.95 * tc) & np.isfinite(mu)
+    tr = t_k[m] / tc
+    c, f = lsq([tr**e for e in VISCOSITY_EXP], np.log(mu[m]), np.ones(m.sum()))
+    r = np.abs(np.exp(f) / mu[m] - 1.0)
+    return c, np.max(r[tr <= 0.9]), np.max(r), t_k[m][-1]
+
+
+def library_tc(name):
+    """The critical temperature of a liquid in liquids.rs."""
+    text = open(LIBRARY).read()
+    block = text[text.index(f"pub const {name.upper().replace('-', '_')}: LiquidData") :]
+    return float(re.search(r"tc: ([\d.]+)", block)[1])
+
+
 def wagner(r, t_k):
     tr = t_k / r["tc"]
     t = 1.0 - tr
@@ -186,6 +217,12 @@ def main(argv):
                 print(n, "python3 tools/data/isooctane_table.py DIR")
             else:
                 print(n, URL.format(id=i, lo=lo, hi=hi, inc=inc))
+        return
+    if argv[1] == "--viscosity":
+        for n in argv[3:]:
+            c, e9, e95, t_end = fit_viscosity(f"{argv[2]}/{n}.txt", library_tc(n))
+            print(f"// {n}: viscosity (Tr < 0.95) {e9:.1e} to 0.9 Tc, {e95:.1e} to {t_end:.0f} K.")
+            print("    viscosity: [" + ", ".join(f"{x:.10e}" for x in c) + "],")
         return
     print("// Written by tools/data/liquid_properties.py from the NIST WebBook")
     print("// saturation tables (SRD 69) and, for iso-octane, isooctane_table.py;")
