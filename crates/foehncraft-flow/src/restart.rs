@@ -380,6 +380,12 @@ pub struct ChtRestart {
     /// The liquid fraction of melting materials (step 41) and its level
     /// before.
     pub liquid: Option<(Vec<f64>, Vec<f64>)>,
+    /// The solute of an alloy and the state of its path
+    /// ([`crate::segregation`]).
+    pub solute: Option<(Vec<f64>, Vec<f64>)>,
+    /// The records of a casting ([`crate::casting`]): each field and what
+    /// goes with it; empty without.
+    pub casting: Vec<Vec<f64>>,
 }
 
 /// Point coordinates and cell volumes of the time levels (D91): optional
@@ -812,6 +818,13 @@ mod io {
                 if let Some((f, o)) = &c.liquid {
                     ds(&g, "cht_liquid_fraction", f)?;
                     ds(&g, "cht_liquid_fraction_old", o)?;
+                }
+                if let Some((x, path)) = &c.solute {
+                    ds(&g, "cht_solute", x)?;
+                    ds(&g, "cht_solute_path", path)?;
+                }
+                for (i, v) in c.casting.iter().enumerate() {
+                    ds(&g, &format!("cht_casting_{i}"), v)?;
                 }
             }
             if let Some(b) = &r.spray {
@@ -1385,6 +1398,16 @@ mod io {
                 } else {
                     None
                 },
+                solute: if g.link_exists("cht_solute") {
+                    Some((rd(&g, "cht_solute")?, rd(&g, "cht_solute_path")?))
+                } else {
+                    None
+                },
+                casting: (0..2 * crate::casting::FIELDS.len())
+                    .map(|i| format!("cht_casting_{i}"))
+                    .take_while(|n| g.link_exists(n))
+                    .map(|n| rd(&g, &n))
+                    .collect::<Result<_>>()?,
             })
         } else {
             None

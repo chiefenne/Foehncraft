@@ -1270,6 +1270,78 @@ gaps = [
 ]
 
 [[feature]]
+id = "energy.casting"
+area = "Energy"
+title = "Castings: freezing paths of alloys, the gap to the mould, solidification times and feeding (step 41, stage M1)"
+switch = "[materials.<name>.melting] path, [interfaces.<name>] casting_gap, [energy.melting.casting]"
+decisions = ["D584"]
+model = true
+evidence = [
+  { kind = "exact", case = "casting_eutectic_front", test = "crates/foehncraft-flow/tests/casting.rs::an_alloy_freezes_with_two_fronts", what = "an alloy that freezes from a cold wall with a tenth of the melt left for the eutectic (Tien & Geiger 1967): L2 error of T 0.115, 0.037, 0.011 K on 100, 400 and 1600 cells; local solidification time and criterion of Niyama within 1.3 and 4.0 % of their closed forms on 1600 cells (6 and 8 % on 400)", doc = "docs/gallery/melting.md#casting" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/casting.rs::a_cell_follows_the_freezing_path", what = "one cell that loses heat at a constant rate follows the lever rule, Scheil's curve and a table to 1e-4 K, on the eutectic and below it too" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/casting.rs::the_gap_of_a_casting_opens", what = "a block that shrinks away from its mould cools as the closed formula of its growing resistance says, within 0.001 K after 40 s" },
+  { kind = "consistency", case = "casting_boss_mould", what = "a boss behind a plate of 10 mm: two pools of melt from 9 to 33 s and a hot spot in its middle; behind one of 34 mm one pool and none", doc = "docs/gallery/melting.md#casting" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/melting.rs::the_paths_and_their_inverse_agree", what = "f(T), T(f) and the slope of the four paths" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/casting.rs::a_cell_keeps_its_times_its_rate_and_the_criterion", what = "the records of three cells by hand, taking a step back, melting again" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/casting.rs::melt_that_is_cut_off_is_a_pool_of_its_own", what = "two pools in a row of six cells and the melt of the larger" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/casting.rs::a_hot_spot_freezes_after_all_its_neighbours", what = "hot spots of one and of several cells, none beside melt" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/casting.rs::a_restart_keeps_the_solidification_times", what = "the records of a run continued from its restart file are those of an uninterrupted one" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/casting.rs::casting_refuses_what_it_does_not_have", what = "paths without their values, tables that do not fit and wrong gaps end in MEL001 or CHT004" },
+]
+gaps = [
+  "no measured casting to compare with yet",
+  "the metal is at rest: neither the filling of the mould nor the flow of the feeder; no pore size, no gas",
+  "the specific heat in the mush goes linearly in the temperature between solid and liquid, not with the liquid fraction",
+  "the gap opens by one length per interface, without the stress of the casting",
+  "not below a free surface, one rank, not run on a GPU",
+  "a restart is the same byte for byte with one region only; where the metal touches a solid region some cells differ by 1e-12 K (melting beside a conjugate region in general, with or without this stage)",
+]
+
+[[feature]]
+id = "energy.segregation"
+area = "Energy"
+title = "Segregation: the solute that the melt of a freezing alloy carries (step 41, stage M2)"
+switch = "[materials.<name>.melting.solute]"
+decisions = ["D592"]
+model = true
+evidence = [
+  { kind = "exact", case = "segregation_feeding", test = "crates/foehncraft-flow/src/segregation.rs::melt_that_feeds_the_mush_leaves_the_exact_solute", what = "melt that feeds a freezing mush (after Flemings & Nereo 1967): liquid fraction within 0.002, copper within 0.1 % over the mush after 200 steps, first order in time", doc = "docs/gallery/melting.md#segregation" },
+  { kind = "reference-data", case = "segregation_lead_tin", what = "the ingot of Hebditch & Hunt (1974), lead with 48 % tin: 3.6 percentage points off the tin measured at 24 places (band 7, set beforehand), correlation 0.96; 3.1 and 0.97 on 100 x 60 cells", doc = "docs/gallery/melting.md#segregation" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/segregation.rs::a_freezing_ingot_segregates_and_keeps_its_solute", what = "a closed ingot keeps its solute to 1e-11 while its melt moves it" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/segregation.rs::a_restart_keeps_the_solute", what = "a run continued from its restart file is that without a stop" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/segregation.rs::segregation_refuses_what_it_does_not_have", what = "a solute without a fitting path or with values out of range ends in MEL001" },
+]
+gaps = [
+  "one density: shrinkage does not draw melt into the mush by itself",
+  "the grains do not move, so their settling is missing; one solute",
+  "the measured ingot is computed as a plane one, without the friction of its front and back wall",
+  "the solute runs on the host, no GPU kernel yet; laminar, one rank, not below a free surface",
+]
+
+[[feature]]
+id = "flow.rheology"
+area = "Flow"
+title = "Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)"
+switch = "[materials.<name>.rheology]"
+decisions = ["D550"]
+model = true
+evidence = [
+  { kind = "exact", case = "power_law_slit", test = "crates/foehncraft-flow/tests/rheology.rs::a_thinning_fluid_takes_its_exact_slit_profile", what = "a power-law fluid with the index 0.5 between two plates against its exact profile on meshes with randomly moved points: L2 error of the velocity 3.63e-3, 9.53e-4, 2.55e-4 on 512 to 8192 cells, observed orders 1.93 and 1.90", doc = "docs/gallery/plastics.md#melt-viscosity" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::a_thickening_fluid_takes_its_exact_slit_profile", what = "the index 1.5: observed orders 1.85 and 1.95" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/rheology.rs::the_index_one_is_newtonian", what = "a power law with the index 1 gives the flow of the same constant viscosity" },
+  { kind = "exact", case = "power_law_slit_heating", test = "crates/foehncraft-flow/tests/rheology.rs::friction_heats_a_thinning_fluid_as_the_exact_profile", what = "the friction heat of the thinning fluid between two cold walls against the exact temperature: L2 error 6.50e-3, 1.46e-3, 3.60e-4 K at a rise of 0.283 K, observed orders 2.15 and 2.02", doc = "docs/gallery/plastics.md#melt-viscosity" },
+  { kind = "consistency", case = "melt_slit_die", what = "a Cross-WLF melt through a 4:1 slit die with shear heating: 103 to 1765 Pa s, 3.07 K above the walls, the heat balance closed to 3e-8", doc = "docs/gallery/plastics.md#melt-viscosity" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::a_thick_fluid_runs_in_time", what = "a transient run of a fluid a thousand times thicker (viscous number of the time step above a thousand) ends on the exact profile, L2 error 3.8e-3 on 512 cells" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/rheology.rs::a_law_refuses_what_it_does_not_have", what = "the settings that do not work with a law yet end in RHE001 or RHE002" },
+]
+gaps = [
+  "no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop",
+  "the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case",
+  "laminar single-phase flows without regions, one rank, steady or implicit transient runs",
+  "evaluated on the host in every outer iteration; not run on a GPU yet",
+]
+
+[[feature]]
 id = "energy.volume_sources"
 area = "Energy"
 title = "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)"
@@ -1514,7 +1586,6 @@ evidence = [
 ]
 gaps = ["a case without solid regions radiates through radiation.single_fluid (BFB-3a)", "grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)", "one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host; the coupled runs ran on GPU hardware only by tools/check/gpu_radiation.py (RTX 2080, 2026-12-23: nine meshes the same bits as the threads), and on meshes below 10 000 cells the device is mostly slower than the threads", "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)", "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))", "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case", "the error estimate of the controller comes from unstratified batches (conservative)"]
 
-
 [[feature]]
 id = "radiation.single_fluid"
 area = "Radiation"
@@ -1560,6 +1631,7 @@ evidence = [
   { kind = "consistency", case = "cht_flue_gas_channel_wsgg", what = "RA2: a flue-gas pass (x_H2O 0.18, x_CO2 0.09, 1500 K inlet, steel walls cooled at 600 K), steady, converged in 698 iterations, radiation ledger closed: 210 kW/m into both walls with WSGG (88 % by radiation) against 211 kW/m with a grey gas at the mean beam length of the same set, 277 kW/m at its Planck mean and 23 kW/m without radiation", doc = "docs/gallery/radiation.md#radiation-wsgg" },
 ]
 gaps = ["one uniform composition unless composition = \"local\" (radiation.wsgg_local, BFB-3c); one pressure", "Bordbar 2021 only at its ten pressures (no interpolation between the fits)", "no soot, no scattering", "no published coupled WSGG case yet (the method is checked on the exact slab, the set on its table)"]
+
 [[feature]]
 id = "radiation.lbl"
 area = "Radiation"
@@ -1973,6 +2045,7 @@ decisions = ["D419"]
 model = true
 range = { mach = [0.0, 3.3] }
 evidence = [
+  { kind = "exact", case = "sharp_edged_slot", what = "check V17, stage AS9: the plane jet of a gas out of a slot in the wall of a very large vessel (Chaplygin 1902, NACA TM 1063), separation at a sharp edge: flow coefficient 0.680 against 0.679 at the pressure ratio 1.43, 0.715 against 0.713 at 1.67, 0.747 against 0.745 at 1.89, Mach 1 on the edge of the jet", doc = "docs/gallery/energy.md#sharp-edged-orifice" },
   { kind = "exact", case = "nozzle_shock", what = "a converging-diverging nozzle on one row of 120 cells against the quasi-one-dimensional flow (check V3): the choked mass flow to 3.1·10⁻⁵, the normal shock at 2.107 l against 2.099 l (Mach 2.07 in front), the total pressure behind it 0.6879 against 0.6882 of the inlet's, the pressure within 1.4·10⁻³ in front of and 3·10⁻⁴ behind the shock and the total enthalpy within 2·10⁻⁴ outside the cells next to it", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::nozzle_shock_stands_where_the_exact_flow_has_it", what = "mass flow to 10⁻⁴, shock within half a cell, pressures in front of and behind the shock, total pressure and total enthalpy; the limited faces are listed (CMP004)" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::nozzle_shock_follows_the_back_pressure", what = "back pressures of 0.5 and 0.85 of the total pressure: the shock within half a cell of 2.340 l and 1.889 l, the same choked mass flow" },
@@ -2050,6 +2123,7 @@ gaps = [
   "a weak oblique shock across the mesh (Mach 1.27 normal to it) keeps the blending between 0.2 and 1, and a steady run cycles; the run holds the blending after 200 iterations without progress and says so (CMP008): a tenth of the jump stays as an overshoot, and the shock offset and the overshoot depend in their last digits on the iteration the hold falls on",
   "one oblique shock only (10° at Mach 2); no stronger one, no detached shock, no reflected shock",
   "the default pressure switch (blending_threshold 0.005) misses the weak oblique shocks that cross on the axis of a plane jet on a fine mesh (the plume on 171 400 cells, stage AS9b): the gas there loses entropy (148 J/(kg K) below the jet core after 90 outer iterations) and runs away in second order; 0.001 keeps the run; the sensor does not check the entropy",
+  "the sensor takes the steep fall of the pressure at a sharp edge for a shock: with blending_threshold 0.001 an orifice passes 8.5 % too much on a coarse mesh (check V17); 0.05 keeps the flux off there",
   "the sensor follows the outer iterations: relaxed by 0.5 in a steady run, only growing within a time step, so the faces a step marks depend on its iterates (a face marked by an early iterate stays marked for that step)",
   "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, several ranks, the GPU",
   "one reference-data case (a round free jet); its disk stands 2 to 4 % downstream of the measured one on 40 cells across the exit; at a pressure ratio of 20 that mesh does not settle, the gas ahead of the disk loses entropy on the axis (a coarser one does settle)",
@@ -2078,7 +2152,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::bundle_of_several_epochs_is_refused", what = "a motion bundle of several epochs is refused with the all-speed form (CMP001); one epoch and the low-Mach form are not" },
 ]
 gaps = [
-  "the mass flow of the opening valve of check V9 is 29 to 43 % above the measured one: the run is quasi-steady, the bench was not; the cause is not known",
+  "the mass flow of the opening valve of check V9 is 29 to 43 % above the measured one: the run is quasi-steady, the bench was not; the measured coefficient depends on the filling pressure and moves away from the fixed valve's at slower opening, which a choked gap does not explain, so these data cannot validate the run",
   "a piston whose velocity jumps at the start leaves the cells next to it wrong for the rest of the run: the first three cells of the piston pushed in at 200 m/s stay 13, 11 and 9 K too warm and the first is 8 m/s slower than the piston; a piston pulled away at once leaves its first cell 8 K too warm and 35 m/s too slow (wall heating; the pressure is right). Start a piston smoothly",
   "a motion bundle of several epochs is refused (CMP001): the hand-over at an event does not carry the pressure and the kinetic energy of the old time level; a bundle of one epoch goes through the same code as a displacement but has no case",
   "no case with an inlet or an outlet on a boundary that moves, with heat transfer at a moving wall, or with friction at a moving wall as a number",
@@ -2178,6 +2252,7 @@ decisions = ["D414", "D415", "D420"]
 model = true
 range = { mach = [0.0, 1.4] }
 evidence = [
+  { kind = "reference-data", case = "sharp_edged_orifice", what = "check V17, stage AS9: a sharp-edged round orifice against Callaghan & Bowden (NACA TN 1947, flow meter accurate to 2 %), k-ω SST: flow coefficient 0.675, 0.745, 0.783 and 0.801 at the pressure ratios 1.5, 2, 2.5 and 3 against 0.669, 0.739, 0.778 and 0.805", doc = "docs/gallery/energy.md#sharp-edged-orifice" },
   { kind = "reference-data", case = "poppet_valve_bench", what = "check V9, stage AS9: an exhaust valve on the flow bench of Winroth, Ford & Alfredsson (2018), choked, 300 kPa, k-ω SST: discharge coefficient 0.965 at a lift of 4 mm against the measured 0.910, 0.964 to 0.973 against 0.903 to 0.939 at 2, 3, 5 and 6 mm, 0.960 against 0.745 at 1 mm; cylinder over seat pressure within 9 %", doc = "docs/gallery/energy.md#exhaust-valve" },
   { kind = "consistency", case = "tmr_plate_sst_compressible", what = "the TMR flat plate in air at Mach 0.2 with k-ω SST (low-re walls, the mesh and Re of tmr_plate_sst): C_f at x = 0.97 m 2.6579·10⁻³ against 2.6680·10⁻³ of the incompressible plate (−0.38 %), 639 iterations", doc = "docs/gallery/energy.md#all-speed-turbulence" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::turbulent_plate_at_mach_0_2_has_the_friction_of_the_incompressible_plate", what = "C_f of the plate at Mach 0.2 within 1 % of the incompressible plate, both converged" },
@@ -2187,7 +2262,7 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-kernels/src/turb/sst.rs::the_tangent_cross_diffusion_keeps_its_value_and_bounds_the_growth", what = "the tangent of the positive cross diffusion of SST (S_u = 2 CD, S_p = −CD/ω*, steady all-speed runs, stage AS9b) gives the source of the explicit form at ω = ω* and at most doubles ω in one solve where the explicit form grows it without a bound" },
 ]
 gaps = [
-  "the exhaust valve of check V9 passes 3 to 7 % more than measured at lifts of 2 to 6 mm and 29 % more at 1 mm, whatever the mesh, the shock settings and the turbulence model; the cause is not known; the separation bubble behind the ledge of the seat closes too early with k-ω SST",
+  "the exhaust valve of check V9 passes 3 to 7 % more than measured at lifts of 2 to 6 mm and 29 % more at 1 mm, whatever the mesh, the shock settings and the turbulence model; a lift 0.13 to 0.22 mm smaller than stated would explain it, but it is not proven; the separation bubble behind the ledge of the seat closes too early with k-ω SST",
   "the comparison of the diffuser with the measured wall pressures and shock positions of Bogar, Sajben & Kroutil was not made: the data stay out of the repository and the comparison waits for the maintainer's decision (A10 of the step page)",
   "the term ⅔ρk of the Boussinesq relation is left out (the all-speed form solves the static pressure, TMR variant SSTm): up to 1.6 % of the total pressure in the shear layer of the strong-shock diffuser",
   "the recovery factor of the plate at Mach 0.8 is 2.3 % below Pr^⅓ (0.8756 for 0.896)",
@@ -3347,7 +3422,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/spray_evaporation.rs::the_dense_duct_closes_its_books", what = "an evaporating duct with both terms: pairs of vapour, momentum and heat zero to the bit, the parcel accounts to 1e-12, the gas mass of every step to 1e-5 with twelve outer iterations" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/spray_evaporation.rs::the_dense_duct_gives_the_same_bits_on_any_number_of_threads", what = "the same spray.csv bitwise on 1 and 4 threads" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/spray_evaporation.rs::both_surface_laws_cool_the_gas_alike", what = "a box where all of the liquid evaporates ends at one gas temperature with the Peng-Robinson surface and with Raoult's law (0.2 K); before #527 the Peng-Robinson one ended 19 K too hot" },
-  { kind = "contract", property = "diagnostics", case = "spray_a_dense", what = "ECN Spray A as a dense spray to 0.1 ms on a 0.5 and a 0.25 mm mesh: the liquid length 5 % and the vapour penetration 4 % apart with the exchange over a sphere of 0.5 mm; in the own cell both runs diverge", doc = "docs/gallery/sprays.md#spray-dense" },
+  { kind = "contract", property = "diagnostics", case = "spray_a_dense", what = "ECN Spray A as a dense spray to 0.1 ms on a 0.5 and a 0.25 mm mesh: the liquid length 6 % and the vapour penetration 9 % apart with the exchange over a sphere of 0.5 mm; in the own cell both runs diverge", doc = "docs/gallery/sprays.md#spray-dense" },
   { kind = "contract", property = "schema", case = "spray_a_dense_injectors", what = "the included injector file of spray_a_dense", doc = "docs/cases/flow.md#lagrangian-sprays" },
   { kind = "reference-data", case = "spray_a", what = "VA.8, VA.9: ECN Spray A (900 K, 22.8 kg/m3, 1.4 ms): liquid length 10.4 mm against 10.0 mm (Mie) and 11.1 mm (projected liquid volume), c_rt fitted to it; vapour penetration 31.8 mm at 0.5 ms and 54.1 mm at 1.4 ms against 33.6/32.3 and 55.1/53.8 mm (two sets of schlieren images); mixture fraction on the axis 0.135 at 20 mm and 0.061 at 40 mm against 0.144 and 0.080 (Rayleigh); liquid length at 700 and 1200 K 19.3 and 5.6 mm against 16.3 and 7.4 mm", doc = "docs/gallery/sprays.md#spray-a-validation" },
   { kind = "contract", property = "schema", case = "spray_a_injectors", what = "the included injector file of spray_a (ECN nozzle 210677, recommended rate of injection)", doc = "docs/cases/flow.md#lagrangian-sprays" },
@@ -6166,4 +6241,3 @@ gaps = [
   "no static friction (a heap has no angle of repose), no heat conduction through contacts, no heat transfer to immersed plates, no cohesion of moist crystals, no rotating drum",
   "a crowded cell passes close packing by some per cent for a few steps (single cells up to 0.78 in a violently bubbling bed); CPU only",
 ]
-

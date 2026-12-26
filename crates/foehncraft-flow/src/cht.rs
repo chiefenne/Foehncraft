@@ -234,8 +234,38 @@ pub(crate) fn interface_specs(
                 ),
             ));
         }
-        let r = match (&sec.contact_resistance, &sec.thin_wall) {
-            (Some(r), None) => {
+        let melts = |n: &str| {
+            let m = match case.regions.get(n) {
+                Some(r) if r.kind == RegionKind::Fluid => {
+                    r.material.as_ref().or(case.fluid.material.as_ref())
+                }
+                Some(r) => r.material.as_ref(),
+                None => case.fluid.material.as_ref(),
+            };
+            m.and_then(|m| crate::materials::lookup(m, &case.materials).ok())
+                .is_some_and(|m| m.melting.is_some())
+        };
+        let gap = match &sec.casting_gap {
+            Some(g) => {
+                let one = usize::from(sec.contact_resistance.is_some())
+                    + usize::from(sec.thin_wall.is_some());
+                let wrong = if one > 0 {
+                    Some("goes without contact_resistance and thin_wall".to_string())
+                } else if melts(a) == melts(b) {
+                    Some("needs one side with a material that melts, the metal".to_string())
+                } else {
+                    g.mistake()
+                };
+                if let Some(w) = wrong {
+                    return Err(bad(name, format!("[interfaces.{name}] casting_gap {w}")));
+                }
+                Some(Resistance::Gap(g.clone()))
+            }
+            None => None,
+        };
+        let r = match (gap, &sec.contact_resistance, &sec.thin_wall) {
+            (Some(g), _, _) => g,
+            (None, Some(r), None) => {
                 if !(r.is_finite() && *r >= 0.0) {
                     return Err(bad(
                         name,
@@ -244,7 +274,7 @@ pub(crate) fn interface_specs(
                 }
                 Resistance::Fixed(*r)
             }
-            (None, Some(w)) => {
+            (None, None, Some(w)) => {
                 if !(w.thickness.is_finite() && w.thickness > 0.0) {
                     return Err(bad(
                         name,
@@ -297,8 +327,8 @@ pub(crate) fn interface_specs(
                 return Err(bad(
                     name,
                     format!(
-                        "[interfaces.{name}] needs one of `contact_resistance` (m²K/W) and \
-                         `thin_wall`"
+                        "[interfaces.{name}] needs one of `contact_resistance` (m²K/W), \
+                         `thin_wall` and `casting_gap`"
                     ),
                 ));
             }
@@ -946,6 +976,29 @@ pub(crate) fn energy_fields_any(
     Some((sc, dev))
 }
 
+/// The end of a time step for the records of a casting
+/// ([`crate::casting`]) and for its solute ([`crate::segregation`]).
+pub(crate) fn casting_step(fl: &mut crate::simplec::Flow, time: f64, dt: f64) -> Result<()> {
+    let solute = energy_fields_any(fl).is_some_and(|(sc, _)| sc.has_solute());
+    if solute {
+        let flux = match fl.cht.as_deref_mut() {
+            Some(c) => c.fe.dev.download(c.fe.f.mass_flux)?,
+            None => fl.dev.download(fl.f.mass_flux)?,
+        };
+        if let Some((sc, _)) = energy_fields_any(fl) {
+            sc.solute_step(&flux, dt);
+        }
+        // the force of the melt as the solute now lies: the next step reads
+        // it before its energy equation refreshes it, and so does a run
+        // that starts from the restart file of this step
+        fl.refresh_buoyancy()?;
+    }
+    match energy_fields_any(fl) {
+        Some((sc, dev)) => sc.casting_step(dev, time, dt),
+        None => Ok(()),
+    }
+}
+
 /// The energy equation of a conjugate case for a restart file: the
 /// temperature on the full mesh, its level before (transient) and the
 /// states of the cycle-averaged loop and of the frozen-flow march, if
@@ -980,6 +1033,18 @@ pub(crate) fn restart_part(
             let f = s.phi.clone();
             (f.clone(), s.old.clone().unwrap_or(f))
         });
+    let solute = states
+        .iter()
+        .find(|s| s.name == crate::segregation::FIELD)
+        .map(|s| {
+            let c = s.phi.clone();
+            (c.clone(), s.old.clone().unwrap_or(c))
+        });
+    let casting: Vec<_> = crate::casting::FIELDS
+        .iter()
+        .filter_map(|n| states.iter().find(|s| s.name == *n))
+        .flat_map(|s| std::iter::once(s.phi.clone()).chain(s.old.clone()))
+        .collect();
     let Some(st) = states.into_iter().find(|s| s.name == crate::energy::FIELD) else {
         return Ok(None);
     };
@@ -991,6 +1056,8 @@ pub(crate) fn restart_part(
         matrix,
         matrix_old,
         liquid,
+        solute,
+        casting,
         cell_id,
         t: st.phi,
         t_old: st.old,
@@ -1075,6 +1142,26 @@ pub(crate) fn load_restart(
             psi: None,
             wall: None,
         });
+    }
+    if let Some((c, path)) = &r.solute {
+        states.push(crate::scalar::ScalarState {
+            name: crate::segregation::FIELD.into(),
+            phi: remap(c),
+            old: Some(remap(path)),
+            psi: None,
+            wall: None,
+        });
+    }
+    if r.casting.len() == 2 * crate::casting::FIELDS.len() {
+        for (i, name) in crate::casting::FIELDS.iter().enumerate() {
+            states.push(crate::scalar::ScalarState {
+                name: name.to_string(),
+                phi: remap(&r.casting[2 * i]),
+                old: Some(remap(&r.casting[2 * i + 1])),
+                psi: None,
+                wall: None,
+            });
+        }
     }
     if let Some((sc, dev)) = energy_fields(fl) {
         sc.load(dev, &states)?;
