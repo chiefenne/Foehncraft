@@ -119,6 +119,6 @@ the stable toolchain or the GPU target.
   `None` for them now.
 - The transposed solve (FGMRES with the transposed coupled preconditioner),
   objectives, parameters and the `adjoint.*` tools of D223.
-- A0b (a solver generic over `Real`, decision Q7) is the next item of the
-  plan and is not started; its first slice will be measured before it is
-  sized.
+- A0b (a solver generic over `Real`, decision Q7) was dropped on
+  2026-12-25; the gaps above except the periodic faces are closed by stage A1
+  ([adjoint-a1.md](adjoint-a1.md)).

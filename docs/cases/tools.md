@@ -17,6 +17,7 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `water_at_330.json` | `materials.show` | water from the material database at 330 K |
 | `ramp_expression.json` | `expression.eval` | a ramped parabolic inlet profile with constants, at three points |
 | `scalar_mms.json` | `study.scalar` | the manufactured-solution sweep of scalar transport on polygons (observed order about 2) |
+| `settings_cavity.json` | `study.settings` | a small settings search (D566) of the lid-driven cavity at Re = 100 with the cost counted in iterations: 12 candidates over the usual settings of a steady case, into `output/tools/settings-cavity` ([gallery 535](../gallery/runs.md#settings-search)) |
 | `session_open_cavity.json` | `session.open` | opens the cavity of `flow/session_cavity_teacher.toml` as a flow session (D105); the session lives as long as the process, so from the command line it is useful inside a script |
 | `session_cavity_stepping.jsonl` | `journal.replay` | a script of the stepping API (D105): open, advance 100, snapshot, advance 50, restore, advance 50, get, info, close, all in one process with `foehn run --script` |
 | `cavity_session.jsonl` | `journal.replay` | a script of four calls (check, run, derive, read) for `foehn run --script` (D197); not an input of `foehn call` but its `script` |
@@ -37,11 +38,21 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `lbl_hitemp_slab.json` | `radiation.lbl` | the slab with real H2O/CO2 from HITEMP, exact against multi-group FSCK, SLW and WSGG, into `output/lbl_hitemp_slab` (needs the HITEMP lists) |
 | `lbl_hitemp_tables_groups.json` | `radiation.lbl` | the multi-group FSCK table of real flue gas into `output/lbl_hitemp_tables_groups` (needs the HITEMP lists) |
 | `lbl_synthetic_box.json` | `radiation.lbl` | spectral Monte Carlo in a box with a hot zone into `output/lbl_synthetic_box` ([gallery 383](../gallery/radiation.md#line-by-line)) |
+| `lbl_hitran_1000k_tables.json` | `radiation.lbl` | four tables of steam and of CO2 at 1000 K into `output/lbl_hitran_1000k_tables` (needs the HITRAN lines; [gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_2d_co2_uniform.json` | `radiation.enclosure` | benchmark enclosure, 10 % CO2 at 1000 K, 2D, into `output/enclosure_2d_co2_uniform` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_2d_co2_peak.json` | `radiation.enclosure` | benchmark enclosure, CO2 with a hot peak, 2D, into `output/enclosure_2d_co2_peak` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_2d_h2o_uniform.json` | `radiation.enclosure` | benchmark enclosure, 20 % H2O at 1000 K, 2D, into `output/enclosure_2d_h2o_uniform` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_2d_h2o_peak.json` | `radiation.enclosure` | benchmark enclosure, H2O with a hot peak, 2D, into `output/enclosure_2d_h2o_peak` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_2d_flame.json` | `radiation.enclosure` | benchmark enclosure, a flame in H2O and CO2, 2D, into `output/enclosure_2d_flame` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_3d_h2o_uniform.json` | `radiation.enclosure` | benchmark enclosure, steam at 1000 K, 3D, into `output/enclosure_3d_h2o_uniform` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_3d_h2o_layered.json` | `radiation.enclosure` | benchmark enclosure, H2O in N2 with a varying mole fraction, 3D, into `output/enclosure_3d_h2o_layered` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
+| `enclosure_3d_flame.json` | `radiation.enclosure` | benchmark enclosure, a flame in H2O and CO2, 3D, into `output/enclosure_3d_flame` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
 | `sph_water_column.json` | `sph.run` | a water column collapses, as particles, into `output/sph_water_column` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_column_on_block.json` | `sph.run` | a water column runs onto a block, 3D particles, into `output/sph_column_on_block` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_drum_with_bars.json` | `sph.run` | three bars in a drum of oil, as particles, into `output/sph_drum_with_bars` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_drum_with_fine_bars.json` | `sph.run` | the same drum with fine particles at the bars, into `output/sph_drum_with_fine_bars` ([gallery 497](../gallery/particles.md#sph-fine-zones)) |
 | `sph_gear_in_oil.json` | `sph.run` | a spur gear in an oil bath, 3D particles, into `output/sph_gear_in_oil` ([gallery 499a](../gallery/particles.md#sph-gear)) |
+| `sph_disc_in_housing.json` | `sph.run` | a disc in a closed housing, 3D particles with the wall function of turning walls, into `output/sph_disc_in_housing` ([gallery 521](../gallery/particles.md#sph-disc)) |
 | `sph_rotating_cylinders.json` | `sph.run`, `sph.fill` | oil between two cylinders, as particles, into `output/sph_rotating_cylinders` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_still_water.json` | `sph.run`, `sph.fill` | water at rest, as particles, into `output/sph_still_water` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `structure_reed_beam.json` | `structure.run` | the reed valve beam with a rigid clamp: static deflection and eight modes into `output/reed_beam` ([gallery 295](../gallery/structure.md#reed-beam)) |
@@ -58,6 +69,7 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `structure_fibre_plate_warpage.json` | `structure.run` | the plate with short fibres: buckling factors and warped shape (run `fibres_diverging_flow.toml` first) into `output/fibre_plate_warpage` ([gallery 568](../gallery/plastics.md#fibre-warpage)) |
 | `structure_fibre_strip_shrinkage.json` | `structure.run` | the shrinkage of the fibre-filled strip (run `mould_filling_fibres.toml` first) into `output/fibre_strip_shrinkage` ([gallery 568](../gallery/plastics.md#fibre-warpage)) |
 | `structure_fit_clamp.json` | `structure.fitclamp` | the rotational clamp spring that puts the reed's first mode at a measured 150 Hz |
+| `relief_valve_coil.json` | `structure.coilcurve` | the force curve, the spring table and the shapes of the relief plate's conical coil spring into `output/relief_valve_coil` ([gallery 532](../gallery/structure.md#coil-spring)) |
 
 The folder `mcp/` holds what an assistant session through `foehn mcp`
 (L18) needs ([gallery 175](../gallery/runs.md#mcp),
@@ -105,3 +117,15 @@ that sizes a spray cooler from one question
 | `mcp/spray_cooler/spray_cooler_nozzles.toml`, `_3.5.toml`, `_3.55.toml` | the three nozzles with 3, 3.5 and 3.55 g/s of water in all, switched with `set spray.include=…` |
 | `mcp/spray_cooler/journal.jsonl` | the session as `foehn mcp` journaled it, refusals and slips included; `foehn run --script` replays it |
 | `mcp/spray_cooler/results.csv` | what the assistant read from each run: the mass-flow mean outlet temperature, the vapour, the water evaporated |
+
+The files `settings_*.toml` are search files of `foehn study settings`
+(D566, [gallery 535](../gallery/runs.md#settings-search),
+[recipe 535](../recipes/runs.md#settings-search)): a `[search]` table with the
+fields of the tool `study.settings`, run with
+`foehn study settings examples/cases/tools/<file>`:
+
+| File | Tool | Shows |
+|---|---|---|
+| `settings_cavity_transient.toml` | `study.settings` | search file of `foehn study settings`: the start of the transient cavity on 16 384 cells, 30 candidates, the check on 65 536 cells at the same Courant number ([gallery 535](../gallery/runs.md#settings-search)) |
+| `settings_heated_wall.toml` | `study.settings` | search file: the channel with a heated solid wall on 8 000 cells, 40 candidates over eight named settings with those of the energy solve, the check on 32 000 cells |
+| `settings_backstep_coupled.toml` | `study.settings` | search file: the backward-facing step with the coupled algorithm and k-ε-ζ-f₀ on 8 200 cells, 40 candidates, the check on 32 800 cells |

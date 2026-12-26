@@ -1,0 +1,100 @@
+# A detonation in a tube (relief valve plan, stage RV6): the wave runs at
+# the Chapman-Jouguet speed and pressure of its gas.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/detonation_tube.toml
+#   python3 -m tools.plot.detonation tube target/pictures output/detonation_tube
+#
+# A closed tube of 2 m with stoichiometric hydrogen-air at 298 K and
+# 1 atm. A hot, compressed layer of 2 cm at the left end starts the wave,
+# which has forgotten its start after about a metre (a weaker layer, 30 bar
+# and 2500 K over 5 cm, sends out a shock that ignites nothing). The
+# explicit path of the compressible form solves the Euler equations; the
+# gas behind the leading shock ignites after the induction time that a
+# table holds for its temperature and pressure (Konnov's hydrogen
+# mechanism) and then burns to water. The run gives the exact
+# Chapman-Jouguet state of the same gas in its log, so the wave is checked
+# against the conservation laws, not against a measurement.
+
+case_format = "0.7"
+
+[constants]
+y_H2 = 0.0285136          # 29.58 vol% H2 in air (21 % O2, 79 % N2)
+y_O2 = 0.2262762
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.0, 0.0025, 0.0025]
+cells = [800, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas; the mixture of species replaces its molar mass and c_p"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 298.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+pressure = "if(x < 0.02, 5.0e6, 101325.0)"
+
+[energy]
+initial = "if(x < 0.02, 3000.0, 298.0)"
+density = "compressible"
+
+[compressible]
+method = "explicit"
+
+[species]
+names = ["H2", "O2", "H2O", "N2"]
+initial = { mass_fractions = { H2 = "y_H2", O2 = "y_O2", H2O = 0.0 } }
+
+[chemistry]
+mechanism = "hydrogen-global-1"
+interaction = "flame-speed"
+
+[chemistry.deflagration]
+laminar_speed = 2.1          # m/s, stoichiometric H2-air at 298 K, 1 atm
+
+[chemistry.detonation]       # the ignition delays of konnov-h2
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+time_step = 1.0e-8
+end_time = 1.0e-3
+
+[[output.probes]]
+name = "middle"
+point = [1.0, 0.00125, 0.00125]
+[[output.probes]]
+name = "end"
+point = [1.99875, 0.00125, 0.00125]
+
+[output]
+wall_csv = false
+fields_interval = 1.0e-4
