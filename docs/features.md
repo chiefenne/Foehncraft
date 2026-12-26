@@ -198,7 +198,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   (without a driving; also with species and chemistry): a flame shifted
   across the pair gives the shifted fields to 3.5·10⁻⁷ K
   (gallery [hydrogen-cellular-flame-h1](gallery/species.md#hydrogen-cellular-flame-h1)).
-- **All-speed compressible flow, first stages (step 33, AS1 to AS5, AS7, AS8, AS9a and the jet of AS9).** `[energy]
+- **All-speed compressible flow, first stages (step 33, AS1 to AS5, AS7, AS8, AS9a, the jet of AS9 and AS10a).** `[energy]
   density = "compressible"`: the density of an ideal gas follows the
   local pressure, ρ(p_op + p, T), and the pressure equation carries the
   storage and the convection of the density (Karki & Patankar 1989;
@@ -352,6 +352,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   keeps its relaxation. The Mach disk of a round jet from a sonic nozzle
   (stage AS9) stands 2 to 4 % from the measured law of Ashkenas &
   Sherman (1966) ([gallery 524](gallery/energy.md#mach-disk)).
+  `type = "far-field"` (stage AS10a) closes a box in the open air: each
+  face solves the meeting of the cell's gas with the stream far away, so
+  the gas enters or leaves by itself below and above the speed of sound,
+  and waves that arrive along the normal of the face leave without an
+  echo; a diamond airfoil at Mach 2 has the exact lift to 0.2 % and the
+  exact wave drag to 0.4 % ([gallery 536](gallery/energy.md#far-field)).
   Laminar and RANS, SIMPLEC, PISO and the coupled algorithm, CPU and one GPU, up to
   Mach 3.3 in the nozzle; on small meshes ranks are slower than one rank. A time step with a shock must be converged
   with a tolerance, and needs a momentum relaxation above an acoustic
@@ -659,7 +665,22 @@ validated range, one mesh only, …) in its report and its JSON result.
   ([gallery 302](gallery/structure.md#reed-valve-contact)), the
   temperature mapping by linear fields mapped exactly and a free body
   that stays stress-free ([gallery 308](gallery/structure.md#heat-sink-hot)).
-  The two-way coupling with the flow (FSI) is the rest of MS6.
+- **An elastic structure moved by the flow (L53, stage MS6, D289 to
+  D291).** `[[structures]]` in a flow case names a structural case file and
+  the walls that are its surface; `[mesh_motion] structure` lets it move the
+  mesh. Each time step is repeated from the same start until flow and
+  structure agree, by the interface quasi-Newton method (`iqn-ils`), Aitken
+  or a constant factor, so a liquid that outweighs the structure is stable.
+  The forces go to the structure by the transpose of the map that moves the
+  walls, so no work is lost. The mesh follows by a Laplace equation that is
+  stiffer near the structure and even across a gap, by a distance blend or by inverse distance
+  weighting. Seat and stop contacts, solved together with the added mass that
+  the passes have shown; `structure_<name>.csv` with the energy book, bitwise
+  restart. Checked against the exact motion of an elastic
+  bottom under a liquid with 29 times its mass and against FSI1 of Turek and
+  Hron; shown on a reed valve in water, which is not validated against a
+  measurement ([gallery 529](gallery/moving-solids.md#structure-coupling)).
+  One structure, small rotations, constant density, one rank.
 - **Liquids as particles, without a mesh (L56, step 40, stages S1
   to S5).**
   Smoothed particle hydrodynamics for liquids that splash, break up and

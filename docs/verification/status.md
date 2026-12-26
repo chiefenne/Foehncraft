@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**282 features: 51 verified, 230 partial, 1 unverified.**
+**283 features: 51 verified, 231 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -268,6 +268,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Structures | [Coil springs of beam elements, cylindrical and conical, with coils that land on rigid plates, and their force curve as the spring of a body (L52, relief valve stage RV9)](#structure-coil) | partial |
 | Structures | [Bodies with one degree of freedom moved by forces, with a spring library (L52, MS2 core, relief valve stage RV1)](#structure-body) | partial |
 | Structures | [A body on its spring law moved by the flow, with mesh morphing and a seal (relief valve stage RV2, MS1, MS3)](#structure-body_flow) | partial |
+| Structures | [Elastic beams, shells and solids moved by the flow and moving its mesh, coupled inside every time step (L53, stage MS6)](#structure-flow) | partial |
 | Structures | [A relief plate moved by the flow on a block grid of one topology, smoothed during the run, with sliding walls (relief valve block-mesh stages BV2, BV3)](#structure-body_flow_block) | partial |
 | Structures | [Residual stress of a part that freezes and cools: a march through the temperatures of a flow run with von Mises yield (step 41, stage R1)](#structure-solidification) | partial |
 | Structures | [Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)](#structure-temperature-field) | partial |
@@ -1804,12 +1805,20 @@ Gaps:
 - consistency: [`boussinesq_of_every_fluid_equals_the_runs_alone`](../../crates/foehncraft-flow/tests/closed_parts.rs): V7.34 with the Boussinesq model: density, expansion coefficient and reference temperature per fluid, one fluid without buoyancy
 - consistency: [`transient_closed_gases_equal_the_runs_alone`](../../crates/foehncraft-flow/tests/closed_parts.rs): the same in time: the rise of p0 of each gas to 1e-3; closed_parts_continue_from_a_restart continues to 1e-9
 - consistency: [`wrong_closed_parts_are_refused`](../../crates/foehncraft-flow/tests/closed_parts.rs): BUO005 and REG011 for closed parts and region buoyancy
+- consistency: [`the_thin_plate_gives_the_exchanger_of_the_meshed_plate`](../../crates/foehncraft-flow/tests/thin_walls.rs): stage MF-D, V7.33 second run: the plate of the water / oil exchanger as a thin wall without cells: duty within 0.07 % and NTU within 0.3 % of the meshed plate, effectiveness 0.7781 against 0.7751 of ε–NTU, the heat of both streams and through the plate equal to 1e-4
+- consistency: [`turbulent_streams_on_both_sides_of_a_thin_wall`](../../crates/foehncraft-flow/tests/thin_walls.rs): stage MF-D: turbulent air (SST, wall functions, μ(T)) on both sides of a plastic plate: duty with the thin wall within 0.01 % of the plate with cells
+- consistency: [`the_coupled_solver_takes_a_thin_wall_between_fluids`](../../crates/foehncraft-flow/tests/thin_walls.rs): the coupled solver gives the duty of SIMPLEC (1e-4)
+- exact: [`counterflow_effectiveness_gives_back_ntu`](../../crates/foehncraft-flow/src/exchanger.rs): NTU and UA from the bulk temperatures give back the NTU of the exact counterflow (and parallel) effectiveness
+- consistency: [`cht_plate_stack`](../../examples/cases/flow/cht_plate_stack.toml): stage MF-D: six air channels in counterflow between foils without cells: flat foils effectiveness 0.424 (11 424 cells) and 0.426 (45 696) against 0.414 of six streams in one dimension with developed Nusselt numbers and an entry correction; corrugated 0.464, 0.449 and 0.444 (182 784; order 1.8, GCI 0.5 %); the two heats agree to 1e-6 (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#exchanger))
+- reference-data: [`cht_tube_fin_cell`](../../examples/cases/flow/cht_tube_fin_cell.toml): V7.35: tube-and-fin cell, laminar air and turbulent water with meshed aluminium fins and copper tubes: fin efficiency 0.911 against 0.928 of Schmidt's formula for plate fins (1.9 %, band 2 %); heat 0.5945, 0.5909, 0.5890 W on 18 333, 56 920 and 192 105 cells (order 1.6, GCI 0.4 %); water and air side equal to 1e-10 (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#tube-fin-cell))
+- exact: [`a_straight_fin_has_the_efficiency_of_the_formula`](../../crates/foehncraft-flow/tests/fins.rs): V7.35: a straight fin with a given heat transfer coefficient against tanh(mL)/(mL): 0.005 %
+- consistency: [`exchangers_and_thin_walls_that_cannot_be_are_refused`](../../crates/foehncraft-flow/tests/thin_walls.rs): EXC001 and CHT004
 - consistency: [`closed_volume_without_a_closed_part_is_refused`](../../crates/foehncraft-flow/tests/fluids.rs): ENE009 for a closed volume in a case whose fluid parts are all open
 
 Gaps:
 
-- V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; no thin-wall run: thin walls between fluids come with MF-D)
-- V7.35 (tube-and-fin cell) not built yet (MF-D)
+- V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; a thin wall between two fluids has no storage and no conduction along itself, and is refused with radiation)
+- V7.35 (tube-and-fin cell) with meshed fins only: fins as shells joined to the tube walls need the in-plane conduction of thin walls (D189); no measured coil compared yet
 - rotating zones, passive scalars, convective outlets and static pressure values with gravity refused with several fluids (REG006); a closed liquid of variable density refused (ENE009)
 - no static_pressure field with several fluids
 - a region is laminar or takes the one turbulence model of the case (REG011); no laminar region with rotating zones, no region models with LES
@@ -4904,6 +4913,7 @@ Gaps:
 - exact: [`block_on_a_seat_is_the_block_held_where_it_touches`](../../crates/foehncraft-structure/tests/contact.rs): hex20 block on a seat under a uniform pressure: the block on rollers at the 22 mid-side nodes that touch (the corners of the quad8 faces lift off) to 1e-6 of the largest displacement, every roller pushing; total force equals the load to 1e-9; a node starting inside is refused
 - exact: [`impact_on_a_stop_converges_to_the_elastic_bounce`](../../crates/foehncraft-structure/tests/contact.rs): mass on a spring driven against a stop, trapezoidal: back at rest at the start after 2t₁ + τ of the penalty model in continuous time, 5.9e-3 to 5.5e-5 of the gap over 200 to 1600 steps (monotone); penetration within 5 % of the penalty model's for penalties 1e2 to 1e6, falling as 1/√penalty
 - consistency: [`reed_hits_its_stop_and_falls_back_on_its_seat`](../../crates/foehncraft-structure/tests/contact.rs): plate reed lifted by a pressure pulse against a stop, falling back on its seat: tip between the planes within the penetration (< 2e-5 m), both planes carry force, CSV columns contact_seat and contact_stop; the modal method with contact refused
+- consistency: [`the_contact_set_settles_when_many_nodes_land_at_once`](../../crates/foehncraft-structure/tests/contact.rs): 60 beam elements pressed onto their seat by 180 uneven loads in steps of 0.01 to 1 ms: the set of touching nodes settles in every one, also where the plain change of the set goes in circles (line search on the convex energy, softer penalties first)
 - consistency: [`catalogue_cases_run_and_the_fit_matches`](../../crates/foehncraft-tools/src/structure.rs): the reed valve example through the registry: both planes carry force, penetration below 1e-8 m
 
 Gaps:
@@ -4996,6 +5006,34 @@ Gaps:
 - the GPU check gates the valve lift at 2e-3 relative and prints the field differences: the valve is sensitive, a change of the spring preload by 1e-12 moves the 10 ms lift on the CPU alone by about 1e-3, so the rounding of the GPU sums can move the path of the plate; at 6 900 cells the GPU is no faster than one CPU thread (1.02e5 ns per cell step on the GPU against 1.07e5 on the CPU), and the host part of the mesh motion is larger on the GPU (38 s against 9 s)
 - the seal is a set of interior faces switched to walls while the body is seated; heat still conducts across them; no minimum gap with a leak flow
 - the body's work ledger is its own; it does not join the flow's mechanical-energy account (D119) yet
+
+<a id="structure-flow"></a>
+
+### Elastic beams, shells and solids moved by the flow and moving its mesh, coupled inside every time step (L53, stage MS6)
+
+**partial** (gaps written) · id `structure.flow` · switch `[[structures]] with [mesh_motion] structure` · decisions D289, D290, D291, D292
+
+- exact: [`the_map_keeps_rigid_motion_and_work`](../../crates/foehncraft-structure/tests/coupling.rs): the interface map: a rigid motion of the structure moves the wall nodes rigidly, and the transposed map gives the structure the work of the wall forces for any displacement, to round-off
+- contract (diagnostics): [`a_wall_off_the_structure_is_refused`](../../crates/foehncraft-structure/tests/coupling.rs): a wall node further from the structure than `reach` is an error that names its place
+- consistency: [`the_energy_of_a_coupled_march_closes`](../../crates/foehncraft-structure/tests/coupling.rs): work of the flow = kinetic + strain energy to round-off with rho_infinity = 1; the scheme's own damping below 1 % with 0.8
+- contract (bitwise): [`a_restart_goes_on_bit_for_bit`](../../crates/foehncraft-structure/tests/coupling.rs): the saved state of the coupled structure continues bit for bit; the static structure ends at the mean of the dynamic one
+- exact: [`elastic_bottom_of_a_liquid_moves_as_the_exact_solution`](../../crates/foehncraft-flow/tests/structure_coupling.rs): an elastic strip under a liquid with 29 times its mass, one period on 20 x 10 cells: within 4 % of the amplitude of the exact motion; the mass of the domain closes with the volume the walls sweep; Aitken's relaxation reaches the same motion with more passes
+- consistency: [`one_pass_per_step_fails_under_a_heavy_liquid`](../../crates/foehncraft-flow/tests/structure_coupling.rs): the explicit coupling (one pass per step) blows up under the added mass, as theory says (Causin, Gerbeau and Nobile 2005)
+- contract (bitwise): [`structure_restart_continues_bit_identically`](../../crates/foehncraft-flow/tests/structure_coupling.rs): a run continued from its restart file, with the structure and the memory of the coupling, ends bit for bit as the run without a stop
+- contract (diagnostics): [`structure_settings_are_checked`](../../crates/foehncraft-flow/tests/structure_coupling.rs): MOV012 for an unknown structure, a boundary that is not a wall, values out of range, several ranks
+- consistency: [`mesh_motion_benchmark_of_a_bending_reed`](../../crates/foehncraft-flow/src/fsi.rs): mesh motion benchmark on the reed valve mesh: the lift of the tip at which a face folds for the harmonic motion with an even stiffness and with one that follows the width of the room, the distance blend and inverse distance weighting, and the height left to the flattest cell of the gap when the reed is shut
+- exact: [`the_pairs_are_reproduced`](../../crates/foehncraft-structure/src/added_mass.rs): the model of the flow's answer to the motion that the contact solve takes in: exact for every pass it was learnt from, for a symmetric and an unsymmetric answer, and nowhere larger than a symmetric one
+- consistency: [`a_light_reed_lands_on_its_seat_in_a_heavy_liquid`](../../crates/foehncraft-structure/tests/coupling.rs): a reed under a liquid of 40 times its mass is thrown back onto its seat: every step settles, and no node goes through the seat by more than 2 micrometres
+- exact: [`fsi_liquid_beam`](../../examples/cases/flow/fsi_liquid_beam.toml): the same strip on 40 x 20 cells with 121 steps per period: 0.57 % of the amplitude over two periods, 3.4 passes per step, energy of the structure to 1e-4 (tools/check/structure_coupling.py) (passes in CI (set linux), not yet in the manual) ([results](../gallery/moving-solids.md#structure-coupling))
+- reference-data: [`fsi_flag`](../../examples/cases/flow/fsi_flag.toml): FSI1 of Turek and Hron 2006 on 6 662 cells: drag 14.278 N/m (14.295, -0.12 %), lift 0.7604 N/m (0.7638, -0.44 %), lift of the tip 0.8112 mm (0.8209, -1.2 %), its travel along the channel 0.02343 mm (0.0227, +3.2 %) (passes in CI (set linux), not yet in the manual) ([results](../gallery/moving-solids.md#structure-coupling))
+- consistency: [`fsi_reed_valve`](../../examples/cases/flow/fsi_reed_valve.toml): a steel reed in water opens to its stop, closes and lands on its seat; all 400 steps converge in 3.6 passes on average, the mass closes to 8e-15 (passes in CI (set linux), not yet in the manual) ([results](../gallery/moving-solids.md#structure-coupling))
+
+Gaps:
+
+- no measured reed: the published lifts of Gasche et al. 2012 leave out the reed's length, width and material, and the flow is three-dimensional and turbulent
+- linear structure: small rotations only; the lift of FSI1 is 1.2 % low and its tip moves 3 % too far along the channel because the shortening by the rotation is missing; FSI2 and FSI3 need stage MS9
+- a closed reed keeps a thin open gap: no sealing faces for a structure yet; contact is with rigid planes that the flow does not see
+- one structure, one rank, density that follows neither pressure nor temperature; the GPU path is not checked
 
 <a id="structure-body_flow_block"></a>
 

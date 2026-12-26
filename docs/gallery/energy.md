@@ -48,6 +48,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 403b | [A transonic diffuser with k-ω SST: a weak and a strong shock, and the layer that separates behind the strong one](#all-speed-turbulence) | step 33 | `[turbulence]` with `density = "compressible"`, `examples/meshes/sajben.py`, `tools/plot/sajben_diffuser.py` |
 | 403d | [An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive](#all-speed-jet-start) | step 33 | `[solver.pseudo_time]` `courant`, `courant_acoustic`, `courant_start`, `energy`, `[solver.limits]`, expressions in `[initial]` `velocity` and `pressure`, steady `fields_at`, `flow.json` `local_step`, CMP013, `examples/meshes/jet_plume.py`, `tools/plot/jet_start.py` |
 | 524 | [The Mach disk of a round under-expanded jet against its measured place](#mach-disk) | step 33, V10 | `[mesh] wedge`, `[compressible] blending_threshold`, `k` and `omega` of open boundaries, `examples/meshes/round_jet.py`, `tools/plot/round_jet.py` |
+| 536 | [A far field: an airfoil at Mach 2 in a box of one boundary type, and a sound pulse that leaves without an echo](#far-field) | step 33 | `type = "far-field"`, `examples/meshes/diamond_airfoil.py`, `tools/plot/diamond_airfoil.py`, `tools/plot/pressure_pulse.py` |
 | 403g | [Hydrogen pushes hot air along a tube in the low-Mach form: the contact keeps its temperatures and its speed](#low-mach-contact) | step 33 | `[species]` with `properties = "mixture"`, `[solver.scalar] limiter = "barth-jespersen"`, `examples/cases/flow/hydrogen_air_contact.toml`, `tools/plot/hydrogen_air_contact.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
@@ -3414,6 +3415,52 @@ target/release/foehn flow examples/cases/flow/underexpanded_round_jet.toml --out
 python3 -m tools.plot.round_jet --disk output/jet_10 output/jet_15
 pip install matplotlib h5py numpy
 python3 -m tools.plot.round_jet docs/figures/gallery output/jet_10 output/jet_15
+```
+
+---
+
+<a id="far-field"></a>
+## 536. A far field: an airfoil at Mach 2, and a sound pulse that leaves without an echo
+
+<img src="../figures/gallery/diamond_airfoil_fields.png" alt="Mach number around a thin diamond airfoil in a stream of Mach 2 that comes from slightly below: a slower band behind the shock at the nose on each side, stronger below, then a fast band fanning out from the middle of the airfoil, all leaving the box undisturbed along the dashed exact lines." width="800" height="633">
+
+<img src="../figures/gallery/pressure_pulse_far_field.png" alt="Six pressure maps of a square box. Upper row, far field: a red ring with a green ring inside grows, drifts to the upper right and leaves the box, with almost nothing behind it. Lower row, fixed pressure: blue bands come back from the top and the right side when the ring reaches them." width="800" height="522">
+
+**One boundary for the open air (step 33, stage AS10).** A flow in the
+open needs a box that ends somewhere, and the end must not be felt.
+`type = "far-field"` takes the stream far away and lets every face find
+out by itself whether gas enters or leaves, below or above the speed of
+sound. Both pictures have an exact solution:
+
+- **A diamond airfoil** (10 % thick) at Mach 2 and 3 degrees of
+  incidence. All four sides of the box are the same far field, and the
+  incidence is only in its velocity: turning the wing needs no new mesh.
+  The pressures on the four faces are 1.163, 0.593, 1.598 and
+  0.853 of that of the stream (exact 1.162, 0.595, 1.597, 0.858), the lift
+  0.2 % below and the wave drag 0.4 % above the exact shock-expansion
+  solution.
+- **A round pressure pulse** in a stream of Mach 0.5 along the diagonal of
+  the box, the benchmark of Tam & Webb (1993) for open boundaries.
+  Over 2 ms the pressure stays within 4 % of the pulse of the exact
+  solution at every point of the box (0.8 % root mean square), although the
+  ring meets the sides at every angle. The lower row has the usual conditions, a given
+  velocity where the stream enters and a given pressure where it leaves:
+  the ring comes back, and the difference grows to 22 %.
+
+Settings, and where not to use it (behind a body and around a jet in
+still air), in [recipe 536](../recipes/energy.md#far-field).
+
+```
+cargo build --release -p foehncraft-cli
+python3 examples/meshes/diamond_airfoil.py examples/meshes/diamond_airfoil.su2
+target/release/foehn flow examples/cases/flow/diamond_airfoil_mach2.toml
+python3 -m tools.plot.diamond_airfoil --forces output/diamond_airfoil_mach2
+target/release/foehn flow examples/cases/flow/pressure_pulse_far_field.toml
+python3 -m tools.plot.pressure_pulse --errors output/pressure_pulse_far_field
+target/release/foehn flow examples/cases/flow/pressure_pulse_fixed_outlets.toml
+pip install matplotlib h5py
+python3 -m tools.plot.diamond_airfoil docs/figures/gallery output/diamond_airfoil_mach2
+python3 -m tools.plot.pressure_pulse docs/figures/gallery output/pressure_pulse_far_field output/pressure_pulse_fixed_outlets
 ```
 
 ---

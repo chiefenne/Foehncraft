@@ -1,5 +1,5 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS5, AS7, AS8, AS8b, AS8c, AS9a, AS9b and AS9) on this machine.
+stages AS1 to AS5, AS7 to AS9 and AS10a) on this machine.
 
     python3 tools/check/all_speed.py
     python3 tools/check/all_speed.py --gpu    (on a machine with an NVIDIA GPU, stage AS5)
@@ -23,7 +23,8 @@ with a weak and a strong shock; a strong under-expanded jet started from
 still air with the pseudo-time step per cell; stage AS9b: the tests of the
 start from a run on a coarser mesh, of the ramp of the acoustic Courant
 number and of the implicit cross diffusion of k-ω SST; stage AS9: the Mach disk
-of a round under-expanded jet against its measured place) and their pictures, and
+of a round under-expanded jet against its measured place; stage AS10a: the
+far field, with an airfoil at Mach 2 and a pressure pulse) and their pictures, and
 prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
@@ -31,7 +32,7 @@ pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-fourteen picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+eighteen picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -68,9 +69,11 @@ sys.path.insert(0, str(REPO))
 # the exact nozzle flow, the exact shock tube, the exact flow past a corner,
 # the exact piston flows and the exact flows of a real gas (Python only)
 from tools.plot import closed_vessel_exact as hydrogen_vessel
+from tools.plot import diamond_airfoil as airfoil
 from tools.plot import hydrogen_air_contact as low_mach_contact
 from tools.plot import nozzle_exact as nozzle
 from tools.plot import piston_exact as piston
+from tools.plot import pressure_pulse as pulse
 from tools.plot import real_gas_exact as real_gas
 from tools.plot import round_jet as mach_disk
 from tools.plot import sajben_diffuser as diffuser
@@ -1240,6 +1243,35 @@ def round_jet(result, solves):
     return ok, mach_disk.describe(str(WORK / "underexpanded_round_jet")) + missed
 
 
+def far_airfoil(result, solves):
+    """The diamond airfoil at Mach 2 in a box of far fields (stage AS10a): lift and wave drag within 2 % of
+    the exact shock-expansion solution."""
+    run = str(WORK / "diamond_airfoil_mach2")
+    c = airfoil.compare(run)
+    (lift, drag), (lift_exact, drag_exact) = c["computed"], c["exact"]
+    checks = [
+        ("lift within 2 %", abs(lift / lift_exact - 1.0) < 0.02),
+        ("wave drag within 2 %", abs(drag / drag_exact - 1.0) < 0.02),
+    ]
+    ok, missed = all_of(checks)
+    return ok, airfoil.describe(run) + missed
+
+
+def far_pulse(result, solves):
+    """A pressure pulse leaves the box through far fields (stage AS10a): against the exact solution of Tam &
+    Webb (1993) over all the times written, within 5 % of the pulse at any cell (the oblique ring returns about 3 %)."""
+    found = pulse.errors(str(WORK / "pressure_pulse_far_field"))
+    big = max(e[1] for e in found)
+    ok, missed = all_of([("within 5 % of the pulse at every cell and time", big < 0.05)])
+    return ok, f"largest difference from the exact pulse {100 * big:.2f} % of it ({len(found)} times)" + missed
+
+
+def fixed_pulse(result, solves):
+    """The same box with a velocity inlet and fixed pressures, for comparison: the ring comes back."""
+    big = max(e[1] for e in pulse.errors(str(WORK / "pressure_pulse_fixed_outlets")))
+    return big > 0.10, f"the ring comes back: {100 * big:.0f} % of the pulse, more than twice the far field's band"
+
+
 def restart(case_file, at, folder, settings=()):
     """A step that runs a case to its end and again from its restart file
     of step `at` (stage AS4c): both ends have the same bytes."""
@@ -1700,6 +1732,10 @@ def main():
             "Mach disk of a round jet",
             *case("underexpanded_round_jet", round_jet, allowed=("BAL001", "BAL004")),
         )
+        # stage AS10a: the far field against two exact solutions
+        step("airfoil in a far field", *case("diamond_airfoil_mach2", far_airfoil))
+        step("pulse leaves through a far field", *case("pressure_pulse_far_field", far_pulse))
+        step("pulse between fixed outlets", *case("pressure_pulse_fixed_outlets", fixed_pulse))
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -1787,6 +1823,17 @@ def main():
             "pictures of the round jet",
             plot + ["tools.plot.round_jet", out("pictures"), out("underexpanded_round_jet")],
             pictures(["round_jet_fields.png", "round_jet_disk.png"]),
+        )
+        step(
+            "picture of the airfoil",
+            plot + ["tools.plot.diamond_airfoil", out("pictures"), out("diamond_airfoil_mach2")],
+            pictures(["diamond_airfoil_fields.png"]),
+        )
+        step(
+            "picture of the pulse",
+            plot + ["tools.plot.pressure_pulse", out("pictures"), out("pressure_pulse_far_field"),
+                    out("pressure_pulse_fixed_outlets")],
+            pictures(["pressure_pulse_far_field.png"]),
         )
     finish()
 

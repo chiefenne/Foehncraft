@@ -963,6 +963,7 @@ pub(crate) fn side(b: &BoundaryCondition) -> Side {
         | B::StaticPressureInlet { .. }
         | B::TotalPressureInlet { .. } => Side::Inlet,
         B::StaticPressureOutlet { .. }
+        | B::FarField { .. }
         | B::TotalPressureOutlet { .. }
         | B::ConvectiveOutlet { .. } => Side::Outlet,
         B::Periodic { .. } => Side::Periodic,
@@ -1356,6 +1357,7 @@ pub fn validate(case: &crate::case::FlowCase, env: &Env) -> Result<()> {
         // through the jump and fixes the level by its bulk temperature)
         let anchored = case.boundary.iter().any(|(b, bc)| {
             side(bc) == Side::Inlet
+                || bc.is_far_field()
                 || case.boundary_energy.get(b).is_some_and(|t| {
                     t.temperature.is_some()
                         || t.heat_transfer_coefficient.is_some()

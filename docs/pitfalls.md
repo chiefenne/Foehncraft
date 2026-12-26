@@ -53,6 +53,7 @@ instead.
 - [Volume sources and species next to a turbulent inlet](#volume-sources)
 - [Premixed flames by their speed on coarse meshes](#flame-speed)
 - [Turned periodic pairs near an axis](#turned-periodic-axis)
+- [A light structure in a liquid, and its contacts](#structure-in-a-liquid)
 - [CI caches and case sets](#ci-caches-case-sets)
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
 - [Melting: the front cell](#melting-front-cell)
@@ -2017,6 +2018,12 @@ jet on meshes of 171 400 and 381 500 cells.
   stood 10 to 19 % too far downstream. Nothing fails and the residuals
   look normal; look at `nu_t` in the still gas. Give every outside
   boundary its values (`examples/cases/flow/underexpanded_round_jet.toml`).
+- **A scalar that enters with the value of the cell has no level**
+  (stage AS10a). Where fluid enters through an outlet without a value for
+  its scalars, nothing outside fixes them, and a steady solve can grow
+  until the numbers overflow. Such a run once passed as converged,
+  because a finite residual over an infinite scale is zero. Give the
+  value at the outlet (`[boundary.<name>.scalar.<scalar>]`).
 - **Friction heat on a symmetry or wedge plane** (stage AS9). The energy
   source took τ·u from every boundary face, also from planes without
   shear: their face velocity lags the pressure correction by an
@@ -2032,6 +2039,11 @@ jet on meshes of 171 400 and 381 500 cells.
   volume had the right sign by luck; a mesh of several blocks ended in
   BC023 ("the wedge boundary is not planar"). The faces are turned
   outward now; a test revolves a shuffled mesh.
+- **Gas that enters through an outlet keeps the composition of the cell
+  behind it** (stage AS10a) unless the outlet says otherwise: beside a
+  burning jet the box slowly fills with burnt gas, with small residuals.
+  Give `[boundary.<name>.species]` on every pressure outlet that can draw
+  gas in; a far field asks for it.
 - **ω stuck at its floor where air enters** (stage AS9). In SST a
   negative cross diffusion is a sink C/ω. Air with a small k and a large
   ω that enters a cell with more k makes C negative; once ω of the cell
@@ -2403,6 +2415,34 @@ Relief valve stage RV6 (PR #530).
 - **A generated sector to the axis switches the mesh remediation on**
   (its wedge cells have skewness 1.9): test turned pairs with the
   remediated schemes, not only the plain ones.
+
+<a id="structure-in-a-liquid"></a>
+## A light structure in a liquid, and its contacts
+
+Stage MS6 (#529): a steel reed in water, whose added mass is many times its
+own.
+
+- **Solve the contact with the added mass in it.** In a pass of the coupling
+  the reed alone, light and under a force that was computed for another
+  position, hit 40 to 50 nodes of its seat, others in every pass, and 30
+  passes did not agree on the first step of the landing; a contact penalty a
+  thousand times softer brought it to 12. With what the passes show of the
+  flow's answer to the motion in the contact solve, as a low-rank stiffness,
+  it takes 6 with the full penalty.
+- **The answer of the flow is not symmetric.** The symmetric part alone
+  (added mass) stalls at a residual of some 10⁻³, because the pressure drop
+  of the narrow gap depends on the tip and acts on the whole reed. Keep the
+  rest of the secants too.
+- **A mesh stiffness by the distance from the moving wall folds a closing
+  gap.** It leaves the whole squeeze to the layer at the seat, which is gone
+  when a third of the gap is. Use the distance from the moving wall plus that
+  from the nearest wall that stays: in a gap it is constant.
+- **A coupling that cannot reach its solution looks like a stiff flow.** The
+  solver shortens a displacement that folds the mesh. The shortened first
+  guess stopped the whole reed, and the water answered with 7 kN instead of
+  50 N. When the force jumps, compare the displacement of the pass with the
+  one asked for before you touch the flow or the contact; `MOV014` now says
+  when the mesh was the reason.
 
 <a id="ci-caches-case-sets"></a>
 ## CI caches and case sets

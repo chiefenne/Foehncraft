@@ -1495,6 +1495,25 @@
    }
   },
   {
+   "id": "bc.far-field",
+   "title": "Far field of the all-speed form: a stream far away whose faces find out by themselves whether gas enters or leaves, below or above the speed of sound (stage AS10a)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no vortex correction for the lift of a subsonic airfoil in a small box; no subsonic airfoil was run",
+    "no real gas; not run on several ranks or a GPU"
+   ],
+   "range": {
+    "mach": [
+     0.0,
+     2.4
+    ]
+   }
+  },
+  {
    "id": "compressible.boundaries",
    "title": "Boundaries of the all-speed form: total state, mass flow, supersonic inflow and outlets, non-reflecting ends; upwind-biased face density (stages AS3, AS3c)",
    "grade": "partial",
@@ -3491,6 +3510,21 @@
     "the GPU check gates the valve lift at 2e-3 relative and prints the field differences: the valve is sensitive, a change of the spring preload by 1e-12 moves the 10 ms lift on the CPU alone by about 1e-3, so the rounding of the GPU sums can move the path of the plate; at 6 900 cells the GPU is no faster than one CPU thread (1.02e5 ns per cell step on the GPU against 1.07e5 on the CPU), and the host part of the mesh motion is larger on the GPU (38 s against 9 s)",
     "the seal is a set of interior faces switched to walls while the body is seated; heat still conducts across them; no minimum gap with a leak flow",
     "the body's work ledger is its own; it does not join the flow's mechanical-energy account (D119) yet"
+   ],
+   "range": {}
+  },
+  {
+   "id": "structure.flow",
+   "title": "Elastic beams, shells and solids moved by the flow and moving its mesh, coupled inside every time step (L53, stage MS6)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured reed: the published lifts of Gasche et al. 2012 leave out the reed's length, width and material, and the flow is three-dimensional and turbulent",
+    "linear structure: small rotations only; the lift of FSI1 is 1.2 % low and its tip moves 3 % too far along the channel because the shortening by the rotation is missing; FSI2 and FSI3 need stage MS9",
+    "a closed reed keeps a thin open gap: no sealing faces for a structure yet; contact is with rigid planes that the flow does not see",
+    "one structure, one rank, density that follows neither pressure nor temperature; the GPU path is not checked"
    ],
    "range": {}
   },
