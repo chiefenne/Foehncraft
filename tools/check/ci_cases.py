@@ -297,6 +297,8 @@ FLOW = {
         "supersonic_hydrogen_burrows_kurkov",
         # a reacting afterburner on the all-speed solver, lit and unlit (step 33)
         "afterburner", "afterburner_unlit",
+        # an exhaust valve on its flow bench and in blow-down (check V9)
+        "poppet_valve_bench", "poppet_valve_blowdown",
         # the TU Delft hydrogen swirl burner (stage H5, D469)
         "swirl_burner_hydrogen_tud",
         # flamelet tables with heat-loss levels (F1, F2): the cooled slot flames
@@ -373,6 +375,9 @@ ALLOWED_FAILURE = {
     F + "supersonic_hydrogen_burrows_kurkov.toml": "net mass flow out of the domain",
     # the lit afterburner after 100 of 1068 iterations: its jet still opens
     F + "afterburner.toml": "net mass flow out of the domain",
+    # the exhaust valve (V9), 200 of 2000 iterations and 15 of 470 steps: its jet still opens
+    F + "poppet_valve_bench.toml": "net mass flow out of the domain",
+    F + "poppet_valve_blowdown.toml": "net mass flow out of the domain",
     # the vented hydrogen container (relief valve stage RV5): 10 outer
     # iterations per step do not converge the continuity of every step
     # (-5.7e-4 of the largest boundary flow in its last step; 20 iterations
@@ -447,6 +452,9 @@ ARGS = {
     F + "supersonic_hydrogen_burrows_kurkov.toml": ["--set", "solver.max_iterations=40"],
     # the lit afterburner (step 33): 100 of its 1068 iterations, about a minute (the unlit one runs whole)
     F + "afterburner.toml": ["--set", "solver.max_iterations=100", "--set", "verification.require_convergence=false"],
+    # the exhaust valve (V9): 200 of 2000 iterations at a fixed lift, 15 of 470 steps of the blow-down
+    F + "poppet_valve_bench.toml": ["--set", "solver.max_iterations=200"],
+    F + "poppet_valve_blowdown.toml": ["--set", "time.end_time=1.5e-4", "--set", "output.fields_times=[]"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
     # the 3D honeycomb store (PM3, 15 minutes on 31,904 cells): 14 x 14 x 45 cells, 50 minutes of charging, about 15 s

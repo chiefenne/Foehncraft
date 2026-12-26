@@ -351,7 +351,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   Start velocity and pressure take expressions of x, y and z; SIMPLEC
   keeps its relaxation. The Mach disk of a round jet from a sonic nozzle
   (stage AS9) stands 2 to 4 % from the measured law of Ashkenas &
-  Sherman (1966) ([gallery 524](gallery/energy.md#mach-disk)).
+  Sherman (1966) ([gallery 524](gallery/energy.md#mach-disk)). An
+  exhaust valve on a flow bench passes 3 to 7 % more than measured by
+  Winroth, Ford & Alfredsson (2018) at lifts of 2 to 6 mm, and opens
+  while its cylinder empties ([gallery 552](gallery/energy.md#exhaust-valve)).
   `type = "far-field"` (stage AS10a) closes a box in the open air: each
   face solves the meeting of the cell's gas with the stream far away, so
   the gas enters or leaves by itself below and above the speed of sound,

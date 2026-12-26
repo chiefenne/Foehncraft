@@ -50,6 +50,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 403h | [Start a fine mesh from a run on a coarser one: the conservative hand-over of the fields, and the start of a strong jet on a fine mesh](#start-from-coarse) |
 | 524 | [Compute an under-expanded jet with its Mach disk: mesh, still air around it, shock sensor](#mach-disk) |
 | 536 | [Close a box in the open air with a far field](#far-field) |
+| 552 | [Compute the flow through a poppet valve, at a fixed lift and while it opens](#exhaust-valve) |
 | 539 | [Run a water hammer, and put a vessel behind an outlet](#water-hammer) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
@@ -3018,6 +3019,103 @@ Mind:
 prints the place of the disk and the measured one;
 `python3 tools/check/all_speed.py --only disk` builds, runs the case and
 judges it (within 5 %).
+
+---
+
+<a id="exhaust-valve"></a>
+## 552. Compute the flow through a poppet valve, at a fixed lift and while it opens
+
+**When.** The mass flow through an exhaust or intake valve, a check valve
+or a relief valve with a cone, choked or not ([gallery
+552](../gallery/energy.md#exhaust-valve)). The valve and its port are
+round, so a wedge is enough; two valves or a bent port need a 3D mesh.
+
+**The mesh.**
+
+```
+python3 examples/meshes/poppet_valve.py valve.su2 --lift 3
+```
+
+The dimensions are constants at the top of the script (seat and valve
+cones, rim, back, port). It prints the smallest open area. Keep small
+steps and ledges of the seat: the gas separates at them, and the bubble
+sets the pressure on the seat.
+
+**At a fixed lift.**
+
+```toml
+[mesh]
+file = "valve.su2"               # x along the pipe, y the radius
+wedge = 2.0
+
+[energy]
+initial = 293.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+blending_threshold = 0.01
+
+[boundary.cylinder]
+type = "total-pressure-inlet"    # the gas in the cylinder is nearly at rest
+total_pressure = 300000.0
+total_temperature = 293.0
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 293.0
+k = 1.0                          # of the gas that flows back in
+omega = 1e4
+
+[solver]
+algorithm = "coupled"
+max_iterations = 2000
+```
+
+- Take the flow of the `cylinder` boundary as the flow of the valve: the
+  shocks in the pipe settle last, and the outlet with them (0.4 % off
+  after 1500 iterations, 0.01 % after 2000).
+- Start with the high pressure up to the gap and the low one behind it
+  (`[initial] pressure` as an expression).
+
+**While it opens.** The whole cylinder is in the mesh, its wall is a
+`wall`, and the nodes follow the valve:
+
+```toml
+[constants]
+rest = 0.0015                    # the lift of the mesh
+
+[mesh_motion]
+displacement = ["-(lift(t) - rest) * w(x, y, z)", 0.0, 0.0]
+
+[time]
+scheme = "bdf2"
+time_step = 1e-5
+end_time = 4.7e-3
+
+[solver]
+outer_iterations = 10
+```
+
+- `lift(t)` and `w` stand for expressions, written out in
+  `examples/cases/flow/poppet_valve_blowdown.toml`: w = d_s/(d_s + d_v),
+  the distances along the valve's path to the seat and to the valve. It
+  is 1 on the valve and 0 on the seat, so the gap opens evenly.
+- **Store the mesh near the smallest lift** (1.5 mm for 1 to 7 mm).
+  Cells that are stretched stay valid; cells squeezed from a wide gap to
+  a narrow one fold at the corners.
+- **Start with the valve ajar** and with the gas in the gap already
+  falling in pressure and temperature along x. A step from 5 bar to 1 bar
+  between two cells of a narrow gap stops the first step (CMP003).
+- A valve that closes to a contact needs the sealed gap of the relief
+  valve, `[[mesh_motion.seal]]` ([recipe
+  419](moving-solids.md#relief-valve-flow)).
+
+**Check it.** `python3 tools/check/all_speed.py --only valve` builds and
+runs both cases against the measured values.
 
 ---
 
