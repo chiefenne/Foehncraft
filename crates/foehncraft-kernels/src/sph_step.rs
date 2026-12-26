@@ -1126,7 +1126,7 @@ entry2!(
         let r = <R as Real>::from_f64;
         let (riemann, shift) = (p.riemann != 0, a.gain != 0.0);
         let sums = sph::continuity::<R, false>(riemann, shift, i, &p.params, &view, r(rho));
-        let rate = sums.rate.to_f64();
+        let mut rate = sums.rate.to_f64();
         let surface = sums.div_r < p.params.surface;
         let alone = sums.div_r < r(0.25 * a.dim);
         let mut drift = [0.0; 3];
@@ -1148,6 +1148,12 @@ entry2!(
         rho += a.half * rate + a.lift;
         if rho < a.least {
             rho = a.least;
+        }
+        // caught inside a wall (see `DensitySums::escape`)
+        let escape = sums.escape.map(Real::to_f64);
+        if dot(escape, escape) > 0.0 && rho > a.rho0 * sph::INSIDE_MOST {
+            (rho, rate) = (a.rho0 * sph::INSIDE_MOST, 0.0);
+            drift = escape.map(|v| a.cap * v);
         }
         if alone || (surface && rho < a.rho0) {
             rho = a.rho0;
