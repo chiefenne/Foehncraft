@@ -49,6 +49,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 403g | [Check that a species mixture of variable density carries a contact cleanly: a moving hydrogen–air contact in the low-Mach form](#low-mach-contact) |
 | 403h | [Start a fine mesh from a run on a coarser one: the conservative hand-over of the fields, and the start of a strong jet on a fine mesh](#start-from-coarse) |
 | 524 | [Compute an under-expanded jet with its Mach disk: mesh, still air around it, shock sensor](#mach-disk) |
+| 536 | [Close a box in the open air with a far field](#far-field) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 | 528 | [Take a pipe junction from its STL to a turbulent flow with heat](#quickstart-t-junction) |
@@ -3016,6 +3017,47 @@ Mind:
 prints the place of the disk and the measured one;
 `python3 tools/check/all_speed.py --only disk` builds, runs the case and
 judges it (within 5 %).
+
+---
+
+<a id="far-field"></a>
+## 536. Close a box in the open air with a far field
+
+**When.** A body in a stream at any speed, or sound that must leave the
+box ([gallery 536](../gallery/energy.md#far-field)). All-speed form only.
+
+**How.**
+
+```toml
+[energy]
+density = "compressible"
+
+[boundary.farfield]
+type = "far-field"
+pressure = 22600.0               # Pa, the static pressure of the stream
+velocity = [236.0, 0.0, 0.0]     # m/s, any direction (default: still gas)
+temperature = 217.0              # K, static, not total
+k = 1.0                          # with a turbulence model
+omega = 1e3
+[boundary.farfield.species]      # with [species]
+mass_fractions = { O2 = 0.232 }
+```
+
+Mind:
+
+- **Give the same stream everywhere.** The incidence belongs into
+  `velocity`; the same mesh serves every angle.
+- **Not behind the body and not around a jet in still air.** A wake or a
+  jet that leaves has another velocity than the stream and the face would
+  push against it, and gas drawn in from the side has no given velocity.
+  Take `static-pressure-outlet` there.
+- **Box.** A supersonic stream carries nothing upstream: two chords are
+  enough. A subsonic wing with lift needs 20 chords or more; there is no
+  vortex correction.
+- **Steady start.** Start with the stream in the whole box.
+
+**Check it.** `python3 tools/check/all_speed.py --only field` builds and
+runs both cases against their exact solutions.
 
 ---
 

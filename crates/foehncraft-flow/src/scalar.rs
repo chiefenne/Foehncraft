@@ -273,7 +273,9 @@ fn face_prandtl(mesh: &Mesh, cell: &[f64], other: f64) -> Vec<f64> {
 #[serde(deny_unknown_fields)]
 pub struct ScalarBoundary {
     /// Fixed value of the scalar on the boundary: a number or an expression
-    /// of x, y, z and, in a transient case, t (D53). Inlets and walls.
+    /// of x, y, z and, in a transient case, t (D53). Inlets and walls; on a
+    /// static-pressure outlet or a far field the value of what enters
+    /// there (without it, what enters has the value of the cell).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Scalar>,
     /// Diffusive flux into the domain per unit area, Γ ∂φ/∂n (the unit of
@@ -549,10 +551,21 @@ fn side(b: &BoundaryCondition) -> Option<Side> {
         | B::StaticPressureInlet { .. }
         | B::TotalPressureInlet { .. } => Side::Inlet,
         B::StaticPressureOutlet { .. }
+        | B::FarField { .. }
         | B::TotalPressureOutlet { .. }
         | B::ConvectiveOutlet { .. } => Side::Outlet,
         B::Periodic { .. } => Side::Periodic,
     })
+}
+
+/// An outlet that may be given the scalars of what enters through it: gas is
+/// drawn in through the pressure boundary beside a jet, and the stream
+/// enters through a far field (step 33, stage AS10a).
+fn takes_backflow(b: &BoundaryCondition) -> bool {
+    matches!(
+        b,
+        BoundaryCondition::StaticPressureOutlet { .. } | BoundaryCondition::FarField { .. }
+    )
 }
 
 /// The environment of the sources of `[scalars]` (step 35, BFB-1b): the
@@ -713,6 +726,7 @@ pub fn validate(
             let allowed = match sd {
                 Some(Side::WallLike) => true,
                 Some(Side::Inlet) => t.value.is_some(),
+                Some(Side::Outlet) => takes_backflow(bc) && t.value.is_some(),
                 _ => false,
             };
             crate::need!(
@@ -721,6 +735,8 @@ pub fn validate(
                 "[{key}]: a {} takes {} (outlets keep a zero normal gradient)",
                 bc.type_name(),
                 match sd {
+                    Some(Side::Outlet) if takes_backflow(bc) =>
+                        "a `value` (of what enters there), not a flux",
                     Some(Side::Inlet) => "a `value`, not a flux",
                     Some(Side::Outlet) => "no scalar condition",
                     _ => "no scalar condition here",
@@ -788,6 +804,10 @@ enum FaceRule {
     Value(Value),
     /// Fixed diffusive flux into the domain; with d_n/Γ_f of the face.
     Flux(Value, f64),
+    /// The value of the gas that enters through an outlet or a far field: a
+    /// fixed value where the flow of the last iteration enters, a zero
+    /// normal gradient where it leaves ([`Scalars::refresh_backflow`]).
+    Backflow(Value),
 }
 
 /// One scalar on the device.
@@ -1855,6 +1875,14 @@ impl Scalars {
                 let t = tables.get(&p.name).and_then(|m| m.get(name));
                 let key = format!("boundary.{}.scalar.{name}", p.name);
                 let rule = match (bc.and_then(side), t) {
+                    (Some(Side::Outlet), Some(ScalarBoundary { value: Some(v), .. })) => {
+                        FaceRule::Backflow(expr::value(
+                            v,
+                            env,
+                            Vars::SPACE.with(time),
+                            &format!("{key}.value"),
+                        )?)
+                    }
                     (_, Some(ScalarBoundary { value: Some(v), .. })) => FaceRule::Value(
                         expr::value(v, env, Vars::SPACE.with(time), &format!("{key}.value"))?,
                     ),
@@ -1870,7 +1898,7 @@ impl Scalars {
                     _ => BoundaryKind::ZeroGradient,
                 };
                 match &rule {
-                    FaceRule::Value(v) | FaceRule::Flux(v, _) => {
+                    FaceRule::Value(v) | FaceRule::Flux(v, _) | FaceRule::Backflow(v) => {
                         time_dependent |= v.uses().time();
                     }
                     FaceRule::ZeroGradient => {}
@@ -2250,7 +2278,7 @@ impl Scalars {
                 .iter()
                 .zip(&self.xf)
                 .map(|(r, &x)| match r {
-                    FaceRule::ZeroGradient => 0.0,
+                    FaceRule::ZeroGradient | FaceRule::Backflow(_) => 0.0,
                     FaceRule::Value(v) => v.at(x, t),
                     FaceRule::Flux(v, dn_g) => v.at(x, t) * dn_g,
                 })
@@ -2302,6 +2330,38 @@ impl Scalars {
         Ok(())
     }
 
+    /// Sets the faces of outlets with a given value of what enters
+    /// ([`FaceRule::Backflow`]) by the direction of the flow through them:
+    /// that value where it enters, a zero normal gradient where it leaves.
+    fn refresh_backflow(&mut self, dev: &mut dyn FlowDevice, mass_flux: Buf, t: f64) -> Result<()> {
+        let nb = self.xf.len();
+        let mut out: Option<Vec<f64>> = None;
+        for f in &self.fields {
+            let given = |r: &FaceRule| matches!(r, FaceRule::Backflow(_));
+            if !f.rules.iter().any(given) {
+                continue;
+            }
+            if out.is_none() {
+                let m = dev.download(mass_flux)?;
+                out = Some(m[m.len() - nb..].to_vec());
+            }
+            let m = out.as_deref().unwrap_or_default();
+            let (mut a, mut b) = (dev.download(f.bc_a)?, dev.download(f.bc_b)?);
+            for (fb, r) in f.rules.iter().enumerate() {
+                if let FaceRule::Backflow(v) = r {
+                    (a[fb], b[fb]) = if m[fb] < 0.0 {
+                        (0.0, v.at(self.xf[fb], t))
+                    } else {
+                        (1.0, 0.0)
+                    };
+                }
+            }
+            dev.upload(f.bc_a, &a)?;
+            dev.upload(f.bc_b, &b)?;
+        }
+        Ok(())
+    }
+
     /// New fixed values of the field `name` on the boundary faces `faces`
     /// (indices among the boundary faces) that already hold a fixed value:
     /// the composition of a coupled bed inlet that changes during a steady
@@ -2333,7 +2393,7 @@ impl Scalars {
             .iter()
             .zip(&self.xf)
             .map(|(r, &x)| match r {
-                FaceRule::ZeroGradient => 0.0,
+                FaceRule::ZeroGradient | FaceRule::Backflow(_) => 0.0,
                 FaceRule::Value(v) => v.at(x, t),
                 FaceRule::Flux(v, dn_g) => v.at(x, t) * dn_g,
             })
@@ -2367,6 +2427,7 @@ impl Scalars {
         let tr = step.is_some();
         let time_now = step.map_or(0.0, |st| st.time);
         self.refresh_field_sources(dev, time_now)?;
+        self.refresh_backflow(dev, mass_flux, time_now)?;
         let mut out = ScalarResiduals::default();
         // the jumps of the heat-flux mode: Δ = Q/ṁ with the mass flow of
         // the current fluxes, so that the scalar balance of the module
@@ -3028,7 +3089,13 @@ impl Scalars {
                     (it, r0, scale)
                 };
                 if sweep == 0 {
-                    res = r0 / scale;
+                    // a field that grew out of range has an infinite scale,
+                    // which would read as a residual of zero
+                    res = if scale.is_finite() {
+                        r0 / scale
+                    } else {
+                        f64::NAN
+                    };
                     if time.is_some() {
                         first = dev.sum_sq(w_order)?.round() as usize;
                     }

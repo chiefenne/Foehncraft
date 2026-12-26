@@ -60,6 +60,9 @@ examples/meshes/*.su2
 # the round nozzle and its box of the Mach-disk check V10 (step 33, stage AS9; 21 280 cells,
 # 1.5 MB), written by round_jet.py --cells 40, read by underexpanded_round_jet.toml
 !examples/meshes/round_jet.su2
+# the diamond airfoil of the far field (step 33, stage AS10a; 17 280 cells, 1.0 MB),
+# written by diamond_airfoil.py, read by diamond_airfoil_mach2.toml
+!examples/meshes/diamond_airfoil.su2
 # the vessel in front of that nozzle of the all-speed check V8 (stage AS4c; 180 cells,
 # 19 kB), read by vessel_emptying_nozzle.toml
 !examples/meshes/nozzle_vessel.su2

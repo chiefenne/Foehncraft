@@ -1871,6 +1871,28 @@ gaps = [
 ]
 
 [[feature]]
+id = "bc.far-field"
+area = "Flow models"
+title = "Far field of the all-speed form: a stream far away whose faces find out by themselves whether gas enters or leaves, below or above the speed of sound (stage AS10a)"
+switch = "[boundary.<name>] type = \"far-field\" with [energy] density = \"compressible\""
+decisions = ["D419"]
+model = true
+range = { mach = [0.0, 2.4] }
+evidence = [
+  { kind = "exact", case = "diamond_airfoil_mach2", what = "a diamond airfoil at Mach 2 and 3 degrees in a box of four far fields on 17 280 cells: the pressures of the four faces within 0.5 %, the lift 0.2 % below and the wave drag 0.4 % above the exact shock-expansion solution", doc = "docs/gallery/energy.md#far-field" },
+  { kind = "exact", case = "pressure_pulse_far_field", what = "a round pressure pulse in a stream of Mach 0.5 leaves the box (Tam & Webb 1993): within 4 % of the pulse at every cell, 0.8 % root mean square", doc = "docs/gallery/energy.md#far-field" },
+  { kind = "consistency", case = "pressure_pulse_fixed_outlets", what = "the same pulse with a velocity inlet and fixed pressures comes back: 22 % of the pulse", doc = "docs/gallery/energy.md#far-field" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::far_field_faces_take_the_waves_of_both_sides", what = "the face state against the Riemann invariants, a contact surface, supersonic outflow and inflow" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::far_field_lets_the_pulse_leave", what = "a sound pulse leaves a tube through far fields on both ends" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::far_field_brings_the_stream_into_the_box", what = "a box starts with another state and takes the oblique stream of Mach 0.5 and 2 from its sides" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::far_field_settings_are_checked", what = "refused without the all-speed form, with a cubic equation of state, without the turbulence or the composition of the stream" },
+]
+gaps = [
+  "no vortex correction for the lift of a subsonic airfoil in a small box; no subsonic airfoil was run",
+  "no real gas; not run on several ranks or a GPU",
+]
+
+[[feature]]
 id = "compressible.boundaries"
 area = "Flow models"
 title = "Boundaries of the all-speed form: total state, mass flow, supersonic inflow and outlets, non-reflecting ends; upwind-biased face density (stages AS3, AS3c)"

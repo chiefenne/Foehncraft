@@ -2018,6 +2018,12 @@ jet on meshes of 171 400 and 381 500 cells.
   stood 10 to 19 % too far downstream. Nothing fails and the residuals
   look normal; look at `nu_t` in the still gas. Give every outside
   boundary its values (`examples/cases/flow/underexpanded_round_jet.toml`).
+- **A scalar that enters with the value of the cell has no level**
+  (stage AS10a). Where fluid enters through an outlet without a value for
+  its scalars, nothing outside fixes them, and a steady solve can grow
+  until the numbers overflow. Such a run once passed as converged,
+  because a finite residual over an infinite scale is zero. Give the
+  value at the outlet (`[boundary.<name>.scalar.<scalar>]`).
 - **Friction heat on a symmetry or wedge plane** (stage AS9). The energy
   source took τ·u from every boundary face, also from planes without
   shear: their face velocity lags the pressure correction by an
@@ -2033,6 +2039,11 @@ jet on meshes of 171 400 and 381 500 cells.
   volume had the right sign by luck; a mesh of several blocks ended in
   BC023 ("the wedge boundary is not planar"). The faces are turned
   outward now; a test revolves a shuffled mesh.
+- **Gas that enters through an outlet keeps the composition of the cell
+  behind it** (stage AS10a) unless the outlet says otherwise: beside a
+  burning jet the box slowly fills with burnt gas, with small residuals.
+  Give `[boundary.<name>.species]` on every pressure outlet that can draw
+  gas in; a far field asks for it.
 - **ω stuck at its floor where air enters** (stage AS9). In SST a
   negative cross diffusion is a sink C/ω. Air with a small k and a large
   ω that enters a cell with more k makes C negative; once ω of the cell
