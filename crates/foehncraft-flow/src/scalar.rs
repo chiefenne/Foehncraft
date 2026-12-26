@@ -3665,14 +3665,13 @@ impl Scalars {
             }
             // what [energy.melting.casting] keeps (stage M1)
             if let Some(k) = ml.casting.as_deref() {
-                out.extend(crate::casting::FIELDS.iter().enumerate().map(|(i, name)| {
-                    ScalarState {
-                        name: name.to_string(),
-                        phi: k.field(i),
-                        old: Some(k.way(i)),
-                        psi: None,
-                        wall: None,
-                    }
+                let names = crate::casting::FIELDS.iter().take(k.settings.fields());
+                out.extend(names.enumerate().map(|(i, name)| ScalarState {
+                    name: name.to_string(),
+                    phi: k.field(i),
+                    old: Some(k.way(i)),
+                    psi: None,
+                    wall: None,
                 }));
             }
         }
@@ -3809,7 +3808,8 @@ impl Scalars {
                 }
             }
             if let Some(k) = ml.casting.as_deref_mut() {
-                for (i, name) in crate::casting::FIELDS.iter().enumerate() {
+                let names = crate::casting::FIELDS.iter().take(k.settings.fields());
+                for (i, name) in names.enumerate() {
                     match states.iter().find(|s| s.name == *name) {
                         Some(s) => k.load(i, &s.phi, s.old.as_deref().unwrap_or(&s.phi)),
                         None => missing.push(name.to_string()),
