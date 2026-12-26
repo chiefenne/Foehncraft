@@ -9,7 +9,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | engine-motion-bundle | [Move the mesh with a motion bundle of the mesher, and replay a bundle without flow](#engine-motion-bundle) |
 | engine-epoch-handover | [Run through the events of a motion bundle: the hand-over between epoch meshes](#engine-epoch-handover) |
 | 593 | [Close and open a valve during a run](#engine-valve-closure) |
-| @@PR@@ | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
+| 606 | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
 | 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
 | 419 | [Let the flow move a body on its spring: morphing, seal and the plate's force](#relief-valve-flow) |
 | 421 | [Burn hydrogen in a vented container: the flame-speed deflagration and a plate with its spring's mass](#relief-valve-deflagration) |
@@ -236,7 +236,7 @@ foehn motion example output/piston_poly --kind poly --cells 8,6,6 --perturb 0.15
 | MOV007 | the run reaches an event that it cannot pass: the case has something the hand-over does not carry ([recipe engine-epoch-handover](#engine-epoch-handover)), or the crank angle leaves the certified range of its epoch |
 | MOV008 | a check of the replay failed |
 | MOV009 | the transfer file of an event is missing, damaged, or does not close against the two meshes |
-| ENG001 | `[engine]` without a bundle, a bundle without `[engine]`, a speed that is not positive, or keys in degrees that contradict those in seconds ([recipe @@PR@@](#engine-crank-angle)) |
+| ENG001 | `[engine]` without a bundle, a bundle without `[engine]`, a speed that is not positive, or keys in degrees that contradict those in seconds ([recipe 606](#engine-crank-angle)) |
 | MOV001 | both or none of `displacement` and `bundle`; a `[mesh]` source next to a bundle; a body patch that is not a wall |
 
 **On a GPU.** The node motion, the geometry and the swept volumes are the
@@ -439,7 +439,7 @@ Gallery: [593](../gallery/moving-solids.md#engine-valve-closure).
 ---
 
 <a id="engine-crank-angle"></a>
-## @@PR@@. Run, estimate and report an engine in degrees of crank angle
+## 606. Run, estimate and report an engine in degrees of crank angle
 
 **Say the run in degrees.** On a motion bundle with `[engine]` the keys in
 degrees stand for those in seconds (L55, stage EN3):
@@ -528,7 +528,7 @@ foehn engine report output/engine_crank_cycles --from-cycle 2 --out report    # 
 python3 tools/check/engine_crank_angle.py
 ```
 
-Gallery: [@@PR@@](../gallery/moving-solids.md#engine-crank-angle).
+Gallery: [606](../gallery/moving-solids.md#engine-crank-angle).
 
 ---
 

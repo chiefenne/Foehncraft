@@ -9,7 +9,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | engine-motion-bundle | [A motion bundle moves the mesh: a piston on a crank, and the mesher's valve replayed](#engine-motion-bundle) | EN0 (L55, D404, D405) | `[mesh_motion] bundle`, `[engine]`, `foehn motion replay`, `foehn motion example` |
 | engine-epoch-handover | [A run changes its mesh five times: the hand-over at the events of a motion bundle](#engine-epoch-handover) | EN1 (L55, D404) | transfer files of a bundle, `events.csv`, `foehn motion example --layers`, restart and ranks across events |
 | 593 | [A valve closes, the cylinder is compressed on its own, the valve opens again](#engine-valve-closure) | EN2 (L55, D404) | seals and regions of a motion bundle (format 0.4), `p0_<region>`, `[engine] max_pressure_jump`, `foehn motion example --valve`, MOV015, MOV016 |
-| @@PR@@ | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
+| 606 | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
 | 417 | [A relief plate on a spring law pops off at its preload, strikes the stop and reseats](#relief-valve-body) | RV1 (L52, MS2 core, D288) | `[[bodies]]`, `[[bodies.springs]]` (linear, progressive, conical, table, expression, damper, friction), `[bodies.spring_law]` series/parallel, `foehn body run`, `foehn body spring-curve`, tools `body.run`, `body.springcurve`, `tools/check/relief_valve_body.py` |
 | 419 | [The gas of a box lifts a relief plate off its seat, the mesh follows, the seal closes again](#relief-valve-flow) | RV2 (L52, MS1 and MS3 in part, D286 to D288) | `[[bodies]] boundary` in a flow case, `[mesh_motion] body`, `morphing`, `rigid`, `[[mesh_motion.seal]]`, `body_<name>.csv`, MOV010, MOV011, `tools/check/relief_valve_flow.py` |
 | 421 | [Lean hydrogen burns in a container and blows a spring plate off its roof vent](#relief-valve-deflagration) | RV4, RV5 (L52, D288) | `[chemistry] interaction = "flame-speed"`, `[chemistry.deflagration]`, mechanism `hydrogen-global-1`, `[[bodies.springs]] mass`, `mass_share`, `tools/check/relief_valve_deflagration.py` |
@@ -514,7 +514,7 @@ Recipe: [593](../recipes/moving-solids.md#engine-valve-closure). Case files: `ex
 ---
 
 <a id="engine-crank-angle"></a>
-## @@PR@@. Five cycles of an engine, planned, run and compared in degrees of crank angle
+## 606. Five cycles of an engine, planned, run and compared in degrees of crank angle
 
 <img src="../figures/gallery/engine_crank_tumble.png" alt="Six views of a flat engine chamber 86 mm wide with a port 30 mm wide left of the middle of the head, a grey plate valve below the port and a grey piston. Top row, the speed of the flow averaged over four cycles, with arrows. At 90 degrees, in the intake stroke, two jets of up to 43 m/s enter past the valve, run down along both side walls and turn up again in the middle, a small vortex on the left and a large one on the right. At 270 degrees, in the compression, the right vortex fills most of the chamber at up to 34 m/s. At 360 degrees, the top dead centre, a row of small vortices of unequal strength is left in a slab 16 mm high, the strongest on the right at 23 m/s. Bottom row, the root mean square change of the velocity from cycle to cycle: at 90 degrees up to 8 m/s, only at the lower right; at 270 degrees up to 20 m/s over the whole large vortex; at 360 degrees up to 18 m/s, strongest at the two ends of the slab." width="800" height="486">
 
@@ -587,7 +587,7 @@ target/release/foehn flow examples/cases/flow/engine_crank_cycles.toml
 target/release/foehn engine report output/engine_crank_cycles
 ```
 
-Recipe: [@@PR@@](../recipes/moving-solids.md#engine-crank-angle). Case file: `examples/cases/flow/engine_crank_cycles.toml`; bundle `examples/bundles/piston_valve`.
+Recipe: [606](../recipes/moving-solids.md#engine-crank-angle). Case file: `examples/cases/flow/engine_crank_cycles.toml`; bundle `examples/bundles/piston_valve`.
 
 ---
 

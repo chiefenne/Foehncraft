@@ -362,7 +362,7 @@ Checks (tests `engine_cycle::`, `engine_report::`; case
 
 Evidence and gaps: `engine.crank-angle` in
 [features.toml](../verification/features.toml); gallery and recipe
-@@PR@@.
+606.
 
 ## 5. Walls and what lives on them
 
