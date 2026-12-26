@@ -49,12 +49,15 @@ pub(crate) struct Walls {
 
 impl Walls {
     /// The wall faces of the conditions `bcs` on `mesh`; `rough_fixed`:
-    /// rough faces fix the cell value as smooth ones do (the k-ε family).
+    /// rough faces fix the cell value as smooth ones do (the k-ε family);
+    /// `laminar`: the cells of the laminar regions, whose walls the model
+    /// does not see (D194, stage MF-C).
     pub fn new(
         mesh: &Mesh,
         geo: &Geometry,
         bcs: &BTreeMap<String, BoundaryCondition>,
         rough_fixed: bool,
+        laminar: Option<&[bool]>,
     ) -> Self {
         let nc = mesh.n_cells;
         let ni = mesh.n_interior_faces();
@@ -71,6 +74,9 @@ impl Walls {
             let ks = bc.roughness();
             let cs = bc.roughness_constant();
             for f in p.range() {
+                if laminar.is_some_and(|l| l[mesh.owner[f] as usize]) {
+                    continue;
+                }
                 let s = geo.face_area[f];
                 let a = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
                 let n = [s[0] / a, s[1] / a, s[2] / a];
@@ -327,7 +333,7 @@ type = "wall"
         );
         let case = crate::case::FlowCase::from_toml(&text, std::path::Path::new(".")).unwrap();
         let (mesh, geo, _) = crate::case::mesh_for(&case, None).unwrap();
-        let facet = Walls::new(&mesh, &geo, &case.boundary, true);
+        let facet = Walls::new(&mesh, &geo, &case.boundary, true, None);
         let mut exact = facet.clone();
         let wb = crate::immersed::WallBodies::of(&case).unwrap().unwrap();
         let (n, change) = exact.set_cut_walls(&mesh, &geo, &wb);

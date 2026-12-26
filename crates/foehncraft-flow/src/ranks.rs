@@ -187,6 +187,7 @@ impl Solver {
             geometry: None,
             cht: None,
             spray: None,
+            nuclei: None,
             // the all-speed form (step 33, stage AS4d): the density of
             // its levels and its own state, as a run writes them
             density: match fl.compressible {
@@ -1049,6 +1050,7 @@ fn supported_solver(case: &FlowCase) -> Result<()> {
         ),
         (!case.two_fluid.is_empty(), "the two-fluid model"),
         (crate::spray::parcels(case), "sprays"),
+        (case.nuclei.is_some(), "nuclei of cavitation"),
         (!case.schedule.is_empty(), "a [[schedule]]"),
         (case.verification.levels.len() > 1, "a sweep over levels"),
         (
@@ -1780,7 +1782,7 @@ impl Layout {
 /// case's full mesh, the points of a moving mesh) are refused there.
 fn local_only(r: &crate::restart::Restart) -> Result<()> {
     anyhow::ensure!(
-        r.cht.is_none() && r.geometry.is_none() && r.spray.is_none(),
+        r.cht.is_none() && r.geometry.is_none() && r.spray.is_none() && r.nuclei.is_none(),
         "restart files of conjugate cases, moving meshes and sprays are not on ranks yet"
     );
     Ok(())
@@ -2314,6 +2316,12 @@ pub fn supported_run(case: &FlowCase) -> Result<()> {
                 e.acceleration.is_some() || e.cycle.is_some() || e.frozen_flow.is_some()
             }),
             "the thermal acceleration, the cycle loop or the frozen-flow march of [energy]",
+        ),
+        (
+            case.energy.as_ref().is_some_and(|e| {
+                e.pressure_work == Some(crate::density::PressureWork::Hydrostatic)
+            }),
+            "the work of the hydrostatic pressure ([energy] pressure_work)",
         ),
         (
             !case.run.ranks.is_empty(),

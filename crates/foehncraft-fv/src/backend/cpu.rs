@@ -10,7 +10,7 @@ use super::{Backend, FaceSettings, Limiter, V};
 use crate::amg::cycle::LevelOps;
 use crate::amg::dist::{DistHierarchy, LevelPlan, distribute};
 use crate::amg::{Hierarchy, Precision, SellMatrix};
-use crate::disc::Discretisation;
+use crate::disc::{CHUNK, Discretisation};
 use foehncraft_core::Real;
 use foehncraft_core::exact::{ExactSum, max_total, min_total};
 use foehncraft_kernels::fv::{self, FaceInputs, SellLayout, Vec3};
@@ -23,6 +23,14 @@ const GRAIN: usize = 1 << 14;
 
 /// Values per task of the exact reductions.
 const EXACT_GRAIN: usize = 1 << 12;
+
+/// Matrix entries a loop over the rows of a matrix must have before it is
+/// handed to the pool ([`Workers::grain`]): the entries of [`GRAIN`] rows of
+/// a fine matrix.
+const POOL_ENTRIES: usize = 7 * GRAIN;
+
+/// Fewest matrix entries of a task of such a loop.
+const TASK_ENTRIES: usize = 1 << 14;
 
 /// Exact dot product of `x` and `y` (D31 (1)): the exact sum of the rounded
 /// products, rounded once, so the bits depend neither on the thread count
@@ -108,6 +116,36 @@ impl Workers {
     fn install<R: Send>(&self, f: impl FnOnce() -> R + Send) -> R {
         self.pool.install(f)
     }
+
+    /// Rows per task of a loop over the `n` rows of a matrix with `entries`
+    /// stored entries; `None`: the loop runs on the calling thread.
+    ///
+    /// The rows alone say little about the work: on a stretched mesh a
+    /// coarse level of smoothed aggregation has a few thousand rows of
+    /// hundreds of entries each. Counted by rows such levels ran on one
+    /// thread and took a quarter of a run on four.
+    fn grain(&self, n: usize, entries: usize) -> Option<usize> {
+        if self.serial || n < 2 || (n <= GRAIN && entries <= POOL_ENTRIES) {
+            return None;
+        }
+        // about four tasks per thread, so that uneven rows share out
+        let tasks = (entries / TASK_ENTRIES).clamp(1, 4 * self.threads());
+        Some(n.div_ceil(tasks).clamp(1, GRAIN))
+    }
+}
+
+/// `dst` = `src` (of one length) on the threads of the pool.
+pub fn par_copy(w: &Workers, src: &[f64], dst: &mut [f64]) {
+    assert_eq!(src.len(), dst.len(), "copy between unequal lengths");
+    if w.inline(src.len()) {
+        dst.copy_from_slice(src);
+    } else {
+        w.install(|| {
+            dst.par_chunks_mut(GRAIN)
+                .zip(src.par_chunks(GRAIN))
+                .for_each(|(d, s)| d.copy_from_slice(s))
+        });
+    }
 }
 
 /// CPU backend.
@@ -188,9 +226,82 @@ fn par_fill<T: Real>(pool: &Workers, out: &mut [T], f: impl Fn(usize, T) -> T + 
     });
 }
 
+/// As [`par_fill`] for the rows of a dense matrix of `entries` entries: the
+/// tasks follow the entries ([`Workers::grain`]).
+fn par_rows<T: Real>(pool: &Workers, entries: usize, out: &mut [T], f: impl Fn(usize) -> T + Sync) {
+    let Some(grain) = pool.grain(out.len(), entries) else {
+        for (i, o) in out.iter_mut().enumerate() {
+            *o = f(i);
+        }
+        return;
+    };
+    pool.install(|| {
+        out.par_chunks_mut(grain).enumerate().for_each(|(c, ch)| {
+            for (j, o) in ch.iter_mut().enumerate() {
+                *o = f(c * grain + j);
+            }
+        })
+    });
+}
+
+/// `out[i] = f(i, (A x)ᵢ, out[i])` for the rows of `a`, a slice of the
+/// matrix at a time ([`spmv::sell_slice`]: the bits of the row gather), in
+/// tasks that follow the stored entries ([`Workers::grain`]).
+///
+/// # Safety
+/// `a` has slices of [`CHUNK`] rows, at least `out.len()` rows, and columns
+/// inside `x`.
+unsafe fn par_sell<T: Real>(
+    pool: &Workers,
+    a: &amg::Sell<'_, T>,
+    x: &[T],
+    out: &mut [T],
+    f: impl Fn(usize, T, T) -> T + Sync,
+) {
+    assert_eq!(a.chunk, CHUNK, "slice height");
+    let task = |first: usize, out: &mut [T]| {
+        let mut ax = [T::ZERO; CHUNK];
+        for (s, o) in out.chunks_mut(CHUNK).enumerate() {
+            let row = first + s * CHUNK;
+            // SAFETY: the slice of an existing row; guaranteed by the
+            // caller of `par_sell`.
+            unsafe {
+                spmv::sell_slice(
+                    row / CHUNK,
+                    a.slice_ptr,
+                    a.slice_len,
+                    a.col,
+                    a.val,
+                    x,
+                    &mut ax,
+                )
+            };
+            for (lane, o) in o.iter_mut().enumerate() {
+                *o = f(row + lane, ax[lane], *o);
+            }
+        }
+    };
+    match pool.grain(out.len(), a.val.len()) {
+        None => task(0, out),
+        Some(g) => {
+            let g = g.next_multiple_of(CHUNK);
+            pool.install(|| {
+                out.par_chunks_mut(g)
+                    .enumerate()
+                    .for_each(|(c, ch)| task(c * g, ch))
+            })
+        }
+    }
+}
+
 impl<T: Real> AmgData<T> {
     fn new(h: &Hierarchy) -> Self {
-        let cv = |v: &[f64]| v.iter().map(|&x| T::from_f64(x)).collect::<Vec<T>>();
+        let cv = |v: &[f64]| {
+            v.par_iter()
+                .with_min_len(GRAIN)
+                .map(|&x| T::from_f64(x))
+                .collect::<Vec<T>>()
+        };
         let levels: Vec<LevelData<T>> = h
             .levels
             .iter()
@@ -220,7 +331,12 @@ impl<T: Real> AmgData<T> {
     /// The part of a rank (MPI step W4): own rows with local columns, the
     /// level vectors in the local layouts (own entries, then ghosts).
     fn from_dist(h: &DistHierarchy) -> Self {
-        let cv = |v: &[f64]| v.iter().map(|&x| T::from_f64(x)).collect::<Vec<T>>();
+        let cv = |v: &[f64]| {
+            v.par_iter()
+                .with_min_len(GRAIN)
+                .map(|&x| T::from_f64(x))
+                .collect::<Vec<T>>()
+        };
         let levels: Vec<LevelData<T>> = h
             .levels
             .iter()
@@ -286,7 +402,8 @@ impl<T: Real> AmgData<T> {
         par_fill(pool, &mut self.d[l][..n], |i, _| unsafe {
             amg::smooth_first(i, dinv, b, c2)
         });
-        self.x[l][..n].copy_from_slice(&self.d[l][..n]);
+        let d = &self.d[l];
+        par_fill(pool, &mut self.x[l][..n], |i, _| d[i]);
     }
 
     fn smooth_step(&mut self, pool: &Workers, ranks: Option<&Ranks>, l: usize, c1: f64, c2: f64) {
@@ -297,9 +414,12 @@ impl<T: Real> AmgData<T> {
         let (a, dinv, b, x) = (lv.a.view(), &lv.dinv, &self.b[l], &self.x[l]);
         // SAFETY: A_l was built by `SellMatrix::from_csr` for these sizes;
         // its columns are inside the layout of x_l.
-        par_fill(pool, &mut self.d[l][..n], |i, di| unsafe {
-            amg::smooth_step(i, &a, dinv, b, x, di, c1, c2)
-        });
+        unsafe {
+            par_sell(pool, &a, x, &mut self.d[l][..n], |i, ax, di| {
+                // (`amg::smooth_step` with its product given)
+                c1 * di + c2 * (dinv[i] * (b[i] - ax))
+            })
+        };
         let d = &self.d[l];
         par_fill(pool, &mut self.x[l][..n], |i, xi| amg::add(xi, d[i]));
     }
@@ -310,17 +430,13 @@ impl<T: Real> AmgData<T> {
         let lv = &self.levels[l];
         let (a, b, x) = (lv.a.view(), &self.b[l], &self.x[l]);
         // SAFETY: as above.
-        par_fill(pool, &mut self.w[l][..n], |i, _| unsafe {
-            amg::residual(i, &a, b, x)
-        });
+        unsafe { par_sell(pool, &a, x, &mut self.w[l][..n], |i, ax, _| b[i] - ax) };
         self.exchange(ranks, l, true);
         let lv = &self.levels[l];
         let (r, w) = (lv.r.view(), &self.w[l]);
         // SAFETY: R_l has the own rows of level l + 1 and the columns of
         // level l.
-        par_fill(pool, &mut self.b[l + 1][..nc], |i, _| unsafe {
-            r.row(i, w)
-        });
+        unsafe { par_sell(pool, &r, w, &mut self.b[l + 1][..nc], |_, rw, _| rw) };
     }
 
     fn coarse(&mut self, pool: &Workers, ranks: Option<&Ranks>) {
@@ -339,7 +455,7 @@ impl<T: Real> AmgData<T> {
                 let mut xg = vec![T::ZERO; n];
                 let m = &self.coarse_inv;
                 // SAFETY: the dense inverse is n × n.
-                par_fill(pool, &mut xg, |i, _| unsafe {
+                par_rows(pool, n * n, &mut xg, |i| unsafe {
                     amg::dense_row(i, n, m, &bg)
                 });
                 for (k, &g) in plan.global.iter().enumerate() {
@@ -349,7 +465,7 @@ impl<T: Real> AmgData<T> {
             _ => {
                 let (m, b) = (&self.coarse_inv, &self.b[nl]);
                 // SAFETY: the dense inverse is n × n.
-                par_fill(pool, &mut self.x[nl], |i, _| unsafe {
+                par_rows(pool, n * n, &mut self.x[nl], |i| unsafe {
                     amg::dense_row(i, n, m, b)
                 });
             }
@@ -366,9 +482,7 @@ impl<T: Real> AmgData<T> {
         let (p, xc) = (self.levels[l].p.view(), &hi[0]);
         // SAFETY: P_l has the own rows of level l and the columns of level
         // l + 1.
-        par_fill(pool, &mut lo[l][..n], |i, xi| unsafe {
-            amg::prolong_add(i, &p, xc, xi)
-        });
+        unsafe { par_sell(pool, &p, xc, &mut lo[l][..n], |_, px, xi| xi + px) };
     }
 }
 
@@ -499,19 +613,39 @@ impl CpuBackend {
         self.scratch = s;
     }
 
+    /// Computes `out[i] = body(self, i, (A x)ᵢ)` for the own cells, as
+    /// [`CpuBackend::map_into`] with the product of the matrix.
+    fn product_into(&mut self, x: V, out: V, body: impl Fn(&Self, usize, f64) -> f64 + Sync) {
+        let len = self.vecs[out.index()].len();
+        let n = self.d.n_cells;
+        let mut s = std::mem::take(&mut self.scratch);
+        s.resize(len, 0.0);
+        s[n..].copy_from_slice(&self.vecs[out.index()][n..]);
+        let this = &*self;
+        let a = amg::Sell {
+            chunk: this.d.sell.chunk,
+            slice_ptr: &this.d.sell.slice_ptr,
+            slice_len: &this.d.sell.slice_len,
+            col: &this.d.sell.col,
+            val: &this.val,
+        };
+        // SAFETY: the structure was built by `sell_structure` for this
+        // mesh; every column is a cell index.
+        unsafe {
+            par_sell(&this.pool, &a, this.v(x), &mut s[..n], |i, ax, _| {
+                body(this, i, ax)
+            })
+        };
+        std::mem::swap(&mut s, &mut self.vecs[out.index()]);
+        self.scratch = s;
+    }
+
     fn grad_view(&self) -> Vec3<'_, f64> {
         Vec3 {
             x: self.v(V::Gx),
             y: self.v(V::Gy),
             z: self.v(V::Gz),
         }
-    }
-
-    fn sell_row(&self, r: usize, x: &[f64]) -> f64 {
-        let s = &self.d.sell;
-        // SAFETY: the structure was built by `sell_structure` for this
-        // mesh; every column is a cell index.
-        unsafe { spmv::sell_row(r, s.chunk, &s.slice_ptr, &s.slice_len, &s.col, &self.val, x) }
     }
 }
 
@@ -542,18 +676,21 @@ impl Backend for CpuBackend {
             t.len() == data.len() || (is_cell && data.len() == own),
             "upload of {v:?}: wrong length"
         );
-        t[..data.len()].copy_from_slice(data);
+        par_copy(&self.pool, data, &mut t[..data.len()]);
         Ok(())
     }
 
     fn download(&mut self, v: V) -> anyhow::Result<Vec<f64>> {
         // a cell vector without its halo
         let x = &self.vecs[v.index()];
-        Ok(if V::CELL.contains(&v) {
-            x[..self.d.n_cells].to_vec()
+        let x = if V::CELL.contains(&v) {
+            &x[..self.d.n_cells]
         } else {
-            x.clone()
-        })
+            &x[..]
+        };
+        let mut out = vec![0.0; x.len()];
+        par_copy(&self.pool, x, &mut out);
+        Ok(out)
     }
 
     fn sync(&mut self) -> anyhow::Result<()> {
@@ -735,13 +872,13 @@ impl Backend for CpuBackend {
 
     fn spmv(&mut self, x: V, out: V) -> anyhow::Result<()> {
         self.exchange(&[x]);
-        self.map_into(out, |s, r| s.sell_row(r, s.v(x)));
+        self.product_into(x, out, |_, _, ax| ax);
         Ok(())
     }
 
     fn residual(&mut self, x: V, b: V, out: V) -> anyhow::Result<()> {
         self.exchange(&[x]);
-        self.map_into(out, |s, r| s.v(b)[r] - s.sell_row(r, s.v(x)));
+        self.product_into(x, out, |s, r, ax| s.v(b)[r] - ax);
         Ok(())
     }
 
@@ -793,8 +930,13 @@ impl Backend for CpuBackend {
     }
 
     fn copy(&mut self, src: V, dst: V) -> anyhow::Result<()> {
-        let s = self.vecs[src.index()].clone();
-        self.vecs[dst.index()] = s;
+        if src != dst {
+            let mut d = std::mem::take(&mut self.vecs[dst.index()]);
+            let s = &self.vecs[src.index()];
+            d.resize(s.len(), 0.0);
+            par_copy(&self.pool, s, &mut d);
+            self.vecs[dst.index()] = d;
+        }
         Ok(())
     }
 
@@ -816,9 +958,13 @@ impl Backend for CpuBackend {
 
     fn set_matrix(&mut self, val: &[f64]) -> anyhow::Result<()> {
         anyhow::ensure!(val.len() == self.val.len(), "set_matrix: wrong length");
-        self.val.copy_from_slice(val);
-        let dinv = diagonal_inverse(&self.d, val);
-        self.vecs[V::Dinv.index()][..dinv.len()].copy_from_slice(&dinv);
+        par_copy(&self.pool, val, &mut self.val);
+        let (d, n) = (&self.d, self.d.n_cells);
+        par_fill(
+            &self.pool,
+            &mut self.vecs[V::Dinv.index()][..n],
+            |c, _: f64| 1.0 / val[d.sell.pos(c, 0)],
+        );
         Ok(())
     }
 
@@ -841,7 +987,7 @@ impl Backend for CpuBackend {
 
     fn amg_matrix(&mut self) -> anyhow::Result<crate::amg::Csr> {
         let Some(r) = &self.ranks else {
-            return Ok(self.d.matrix_csr(&self.val));
+            return Ok(self.pool.install(|| self.d.matrix_csr(&self.val)));
         };
         // the own rows with global columns, gathered on every rank: the
         // matrix of the one-rank run, rows and columns in global order
@@ -902,8 +1048,8 @@ impl Backend for CpuBackend {
             "hierarchy size does not match the mesh"
         );
         self.amg = Some(match h.precision {
-            Precision::Mixed => Amg::F32(AmgData::new(h)),
-            Precision::Double => Amg::F64(AmgData::new(h)),
+            Precision::Mixed => Amg::F32(self.pool.install(|| AmgData::new(h))),
+            Precision::Double => Amg::F64(self.pool.install(|| AmgData::new(h))),
         });
         Ok(())
     }
@@ -1055,14 +1201,14 @@ impl crate::amg::device::MgDevice for HostDevice {
     }
 
     fn mg_f64(&mut self, v: &[f64]) -> anyhow::Result<foehncraft_kernels::entry::Raw<f64>> {
-        let b: Box<[f64]> = v.into();
+        let b = crate::amg::csr::par_clone(v).into_boxed_slice();
         let r = foehncraft_kernels::entry::Raw::new(b.as_ptr() as u64, v.len());
         self.f64s.push(b);
         Ok(r)
     }
 
     fn mg_u32(&mut self, v: &[u32]) -> anyhow::Result<foehncraft_kernels::entry::Raw<u32>> {
-        let b: Box<[u32]> = v.into();
+        let b = crate::amg::csr::par_clone(v).into_boxed_slice();
         let r = foehncraft_kernels::entry::Raw::new(b.as_ptr() as u64, v.len());
         self.u32s.push(b);
         Ok(r)
@@ -1075,7 +1221,7 @@ impl crate::amg::device::MgDevice for HostDevice {
         );
         // SAFETY: `r` lies inside an array of this device (checked above),
         // which no launch writes now.
-        Ok(unsafe { r.get() }.to_vec())
+        Ok(crate::amg::csr::par_clone(unsafe { r.get() }))
     }
 
     fn mg_write(
@@ -1090,7 +1236,10 @@ impl crate::amg::device::MgDevice for HostDevice {
         if !v.is_empty() {
             // SAFETY: `r` lies inside an array of this device (checked
             // above) and holds v.len() entries; nothing else uses it now.
-            unsafe { std::slice::from_raw_parts_mut(r.out(), v.len()) }.copy_from_slice(v);
+            let to = unsafe { std::slice::from_raw_parts_mut(r.out(), v.len()) };
+            to.par_chunks_mut(GRAIN)
+                .zip(v.par_chunks(GRAIN))
+                .for_each(|(to, from)| to.copy_from_slice(from));
         }
         Ok(())
     }
