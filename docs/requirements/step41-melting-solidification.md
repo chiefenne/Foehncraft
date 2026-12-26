@@ -50,7 +50,7 @@ spacing, no resolved grains.
 |---|---|---|
 | M1 | freezing paths of alloys, the gap to the mould, solidification times, feeding | implemented (#584, [gallery 584](../gallery/melting.md#casting)) |
 | M2 | the solute that the melt carries: segregation | implemented (#592, [gallery 592](../gallery/melting.md#segregation)) |
-| M3 | grain size, dendrite spacing, hot-tear risk | go given |
+| M3 | grain size, dendrite spacing, hot-tear risk | implemented (#NNN, [gallery NNN](../gallery/melting.md#microstructure)) |
 | R3 | creep and hardening by temperature | go given |
 | M4 | melt pools of welding and additive manufacturing | go given |
 | M5 | continuous casting | go given |
@@ -106,6 +106,11 @@ What M1 does:
   sub-steps, with the mass fluxes of the flow: conservative to round-off,
   first order in time. Enriched melt drives the flow through one expansion
   coefficient. One density: shrinkage does not feed the mush by itself.
+- **DNNN** The structure of a casting comes from laws over the cooling
+  curve of each cell, no grain is resolved (maintainer card 10): arms by
+  their ripening time, grains by growth restriction and cooling rate, hot
+  tears by the ratio of times of Clyne and Davies. The numbers of the alloy
+  are given by the user; the index knows no strain.
 - **D549** The residual stress is computed after the flow, on the mesh of the
   structure: a march through the field files of the run. A point carries no
   stress above the solidus and starts with its shape of the moment it falls
