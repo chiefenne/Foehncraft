@@ -180,6 +180,10 @@ pub struct PhaseSection {
     /// semi-crystalline polymer; step 41, P4; [`crate::crystallisation`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crystallisation: Option<crate::crystallisation::CrystallisationSection>,
+    /// The cure of this phase by a chemical reaction (a thermoset, a
+    /// rubber, a casting resin; step 41, P7; [`crate::cure`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cure: Option<crate::cure::CureSection>,
     /// Specific heat c_p (J/(kg K)); needed with `[energy]` (MP2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub specific_heat: Option<f64>,

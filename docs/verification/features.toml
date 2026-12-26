@@ -5821,3 +5821,34 @@ gaps = [
   "water diffusion inside the amorphous layer is not resolved; no nucleation in solution droplets (they dry amorphous)",
   "dilute flow only: no particle contacts, no packing, no deposit growth on the walls (variants B and C); CPU only",
 ]
+
+[[feature]]
+id = "flow.cure"
+area = "Flow"
+title = "Resins that cure: the degree of cure carried by the flow with the rate of Kamal and Sourour, an induction time, the heat of the cure and a viscosity that rises to the gel point (step 41, stage P7)"
+switch = "[vof.phase.cure] rate, activation_energy, autocatalytic_rate, autocatalytic_energy, exponent_m, exponent_n, induction_time, induction_energy, heat, gel, viscosity_c1, viscosity_c2, initial"
+decisions = ["D572"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/cure.rs::a_first_order_cure_follows_its_exponential", what = "the law alone, order one: 1 - exp(-k t) with an Arrhenius rate, to 1e-9 over 400 steps" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/cure.rs::a_cure_that_speeds_itself_up_follows_the_logistic_curve", what = "the law alone, m = n = 1: the logistic curve to 1e-9, the fastest cure at (k2 - k1)/(2 k2)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/cure.rs::a_general_cure_agrees_with_a_fine_integration", what = "m = 0.7, n = 1.4, two Arrhenius rates: steps of 1 s against a midpoint rule 2000 times finer, to 1e-6" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/cure.rs::rubber_waits_its_induction_time_and_then_cures", what = "nothing during t0 exp(E/(R T)), then the exponential, to 1e-9, with steps that do not divide the wait; two half waits at two temperatures add up to 1" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/cure.rs::the_viscosity_rises_to_the_gel_point", what = "the factor (g/(g - a))^(c1 + c2 a) at a point, 1 for a fresh resin, the cap from the gel point on" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/cure.rs::a_resin_at_a_constant_temperature_follows_the_exact_cure_curve", what = "through the solver: every probe row of 40 s against the logistic curve, to 1e-8" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/cure.rs::an_insulated_resin_warms_by_the_heat_of_its_cure", what = "through the solver: the temperature of each of 1500 steps against 380 K + dH/cp = 100 K times the cure of the step before, to 1e-6 K; cured to 0.99 at 75 s" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/cure.rs::rubber_cures_after_its_induction_time", what = "through the solver: induction time 13.27 s, then the exponential, every row to 1e-8" },
+  { kind = "exact", case = "cure_isothermal", what = "1000 rows against the exact logistic curve: off by at most 1e-10 (band 1e-8 set before the run); tools/check/cure.py", doc = "docs/gallery/plastics.md#cure" },
+  { kind = "exact", case = "cure_insulated", what = "the temperature of every step against 380 K + 100 K times the cure of the step before: 5e-11 K (band 1e-6 K set before the run); ends at 479.99 K; tools/check/cure.py", doc = "docs/gallery/plastics.md#cure" },
+  { kind = "exact", case = "rubber_scorch_isothermal", what = "600 rows against 0 during the induction time and the exponential after it: 2e-12; tools/check/cure.py", doc = "docs/gallery/plastics.md#cure" },
+  { kind = "consistency", case = "mould_filling_cure", what = "a hot slit filled with cool resin: full at 0.47 s, gel point at the wall 9.3 s before the core 12.0 s, core 39 K above the mould at 13.2 s (rule: more than 20 K), no flow in the core after its gel point (below 1e-6 m/s), cure within 0 and 1, mean 0.97 at 30 s; tools/check/cure.py", doc = "docs/gallery/plastics.md#cure" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/cure.rs::a_cure_table_refuses_what_it_does_not_have", what = "CUR001 for a negative rate and a gel point without viscosity_c1; CUR002 for a case without [energy] and for a cure table in both phases" },
+]
+gaps = [
+  "no comparison with a measured cure or a measured moulding: the kinetics of the cases are round numbers; a published calorimeter fit of one compound with a measured cavity temperature is the missing reference",
+  "the exact checks hold the kinetics and the heat in closed boxes at rest; the mould case is judged by rules (order of the gel points, overshoot, no flow after the gel point), not by a reference",
+  "the heat of a step enters the next step: first order in time, the sum exact",
+  "no diffusion control near the glass transition (the cure always ends at 1), no specific volume by cure (cure shrinkage), the cure is unknown to the stress march of the structure solver",
+  "heat.csv does not book the heat of the cure",
+  "the step that cures the cells runs on the host: no GPU kernel, one rank",
+]

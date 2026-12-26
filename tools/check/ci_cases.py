@@ -256,6 +256,8 @@ FLOW = {
         "mould_cycle_slit", "mould_wall_steady", "mould_cooled_box",
         # the orientation of short fibres (step 41, P6): the spreading flow on a tenth of its time (ARGS)
         "fibres_shear_flow", "fibres_diverging_flow", "mould_filling_fibres",
+        # resins that cure (step 41, P7)
+        "cure_isothermal", "cure_insulated", "rubber_scorch_isothermal", "mould_filling_cure",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",

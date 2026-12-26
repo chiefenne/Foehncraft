@@ -54,6 +54,7 @@ pub mod corrections;
 pub mod coupled;
 pub mod crystallisation;
 pub mod csvhead;
+pub mod cure;
 pub mod cycle;
 pub mod dataset;
 pub mod datum;

@@ -13,6 +13,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 564 | [The stress a moulding keeps: frozen-in pressure, shrinkage and the bow of a strip](#moulding-stress) | R2 | structure `[solidification]`: `pressure`, `set_field`, `held`, `release`, `relaxation_time`; fields `frozen_pressure`, `set_temperature` |
 | 566 | [Short fibres: turned along the flow by shear, across it where the melt spreads](#fibre-orientation) | P6 | `[fibres]`: `interaction`, `aspect_ratio`, `closure`, `initial`; scalars `fibre_xx` … `fibre_zx` |
 | 568 | [A plate that buckles from the shrinkage of its own fibre pattern](#fibre-warpage) | R4 | structure `[materials.<name>.fibres]`, `[[fibre_fields]]`, `orientation`; `[analysis] buckling`, `large_deflection`, `imperfection` |
+| 572 | [A resin that cures in a hot mould: cured skins, then a core hotter than the mould](#cure) | P7 | `[vof.phase.cure]`: rate of Kamal and Sourour, induction time, `heat`, `gel`; scalars `cure`, `cure_induction` |
 
 ---
 
@@ -940,3 +941,87 @@ Cases: `structure/fibre_plate_warpage.toml`,
 `structure/fibre_strip_shrinkage.toml`; one check command
 `python3 tools/check/fibre_warpage.py`;
 [recipe 568](../recipes/plastics.md#fibre-warpage).
+
+---
+
+<a id="cure"></a>
+## 572. A resin that cures in a hot mould: cured skins, then a core hotter than the mould
+
+<img src="../figures/gallery/cure.png" alt="Three sections of a slit 40 mm long and 2 mm thick and a diagram. First section, 0.13 s: cool resin, dark, has filled the slit to 22 mm; only the layers at the hot walls and the front are warmer. Second section, 10 s, coloured by the degree of cure: green layers at both walls, above 0.6, a white line where the gel point is, and a blue core below 0.25; the first millimetre at the gate has not cured. Third section, 13 s, coloured by temperature: a bright yellow core above 210 °C between orange walls at 180 °C. The diagram over 30 s: the temperature at the wall rises quickly to the 180 °C of the mould, the temperature in the core follows slowly, then shoots up to 219 °C at 13 s and falls back; the cure at the wall passes the gel point at 9 s, the cure in the core stays low until 10 s, then rises steeply and overtakes the wall." width="800" height="752">
+
+<img src="../figures/gallery/cure_curves.png" alt="Three diagrams of the degree of cure over time. Left, a resin at a constant 400 K: an S-shaped curve from 0 to 1 in 100 s, the points of the run on the line of the exact logistic curve. Middle, an insulated resin: cure and temperature creep up for 40 s and then rise steeply together, the temperature from 380 K to 480 K, with points of the start temperature plus 100 K times the cure on the temperature line. Right, a rubber at 440 K: nothing for the induction time of 13.3 s, then an exponential rise, the points of the run on the exact line." width="800" height="258">
+
+Thermosets, rubber and casting resins do not set by cooling. They come
+into a hot mould cool and thin, and a chemical reaction sets them there.
+This stage (P7) carries the degree of cure α (0 the fresh resin, 1 fully
+cured) with the flow.
+
+**The law.** The rate of Kamal and Sourour (1973):
+
+dα/dt = (k₁ + k₂ αᵐ) (1 − α)ⁿ,   k_i = A_i exp(−E_i/(R T))
+
+```toml
+[vof.phase.cure]
+rate = 2.4e6                  # A₁ (1/s)
+activation_energy = 7.0e4     # E₁ (J/mol)
+autocatalytic_rate = 6.0e7    # A₂ (1/s): the cure speeds itself up
+autocatalytic_energy = 7.0e4  # E₂ (J/mol)
+exponent_m = 0.8
+exponent_n = 1.6
+heat = 1.5e5                  # J/kg for the whole cure
+gel = 0.6                     # the viscosity times (α_g/(α_g − α))^(C₁ + C₂ α)
+viscosity_c1 = 2.0
+viscosity_c2 = 2.0
+# induction_time = 1.0e-6     # rubber: t_i = t₀ exp(E_i/(R T)) before it cures
+# induction_energy = 6.0e4
+```
+
+Without the second rate it is a reaction of order n. The degree of cure
+is a transported scalar, `cure`, and a field of the result; after every
+time step every cell cures for the step at its own temperature. The heat
+of the cure goes into the energy equation. With a `gel` point the
+viscosity of the phase rises with the cure (Castro and Macosko 1982), and
+from the gel point on the resin has the largest viscosity of its law: it
+does not flow any more.
+
+**A hot mould that fills and cures** (`mould_filling_cure.toml`, first
+picture). The slit of the moulding cases the other way round: the mould
+at 180 °C, the resin at 90 °C, pushed in with 1 bar. It is full after
+0.47 s and has hardly cured by then (0.001 at the wall). Then the heat
+of the mould reaches in. The layers at the walls pass their gel point at
+9.3 s; the core, still at 0.18 at 10 s, takes off, passes its gel point
+at 12.0 s and overtakes the walls, because the heat of its own reaction
+has nowhere to go fast enough: it reaches 219 °C at 13.2 s, 39 K above
+the mould, before the walls cool it back. After 30 s the mean cure is
+0.97. The first millimetre at the gate stays cool and uncured, as in a
+cold runner. Too hot a core is what scorches thick rubber and resin
+parts; the picture shows where and when.
+
+**Three closed boxes against exact curves** (second picture).
+`cure_isothermal.toml`: at a constant temperature the rate with
+m = n = 1 has the logistic curve
+α = k₁ (e^{(k₁+k₂) t} − 1)/(k₂ + k₁ e^{(k₁+k₂) t}); the run follows it
+to 10⁻¹⁰ over all 1 000 steps. `cure_insulated.toml`: an insulated resin
+warms by ΔH/c_p = 100 K over its cure; the temperature of every step is
+the start plus 100 K times the cure of the step before to 5·10⁻¹¹ K, and
+the cure runs away (a tenth after 35 s, nine tenths 23 s later).
+`rubber_scorch_isothermal.toml`: a rubber compound waits its induction
+time (13.27 s at 440 K) and then cures, on the exact curve to 2·10⁻¹².
+At a temperature that changes the wait ends when ∫ dt/t_i(T) reaches 1
+(the scalar `cure_induction`).
+
+**What it does not do.** No comparison with a measured cure: the
+kinetics are round numbers, not a compound, and a measured mould (cavity
+temperature and cure of a rubber or epoxy part) with its own kinetics
+has not been set up. The cure does not stop early at the glass
+transition (no diffusion control), the resin does not shrink as it cures
+(no specific volume by cure), and the stress march of the structure
+solver does not know the cure. The heat of a step enters the next step
+(first order in time; the sum is exact). The heat table `heat.csv` does
+not book the heat of the cure. The step that cures the cells runs on
+the host (no GPU kernel), one rank, transient cases with `[vof]` only.
+
+Cases: `cure_isothermal.toml`, `cure_insulated.toml`,
+`rubber_scorch_isothermal.toml`, `mould_filling_cure.toml`; one check
+command `python3 tools/check/cure.py`;
+[recipe 572](../recipes/plastics.md#cure).

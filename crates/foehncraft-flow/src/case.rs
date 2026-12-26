@@ -1532,6 +1532,7 @@ impl FlowCase {
         c.solver.thick = crate::rheology::phase(&c).is_some();
         crate::crystallisation::declare(&mut c);
         crate::fibres::declare(&mut c);
+        crate::cure::declare(&mut c);
         if let Some(f) = c.mould.start_from.as_mut() {
             *f = dir.join(&*f);
         }
@@ -1760,6 +1761,7 @@ impl FlowCase {
         crate::crystallisation::phase(self)?;
         crate::mould::plate(self)?;
         crate::fibres::law(self)?;
+        crate::cure::phase(self)?;
         crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;

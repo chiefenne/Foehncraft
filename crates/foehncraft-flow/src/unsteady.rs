@@ -2216,6 +2216,8 @@ fn run_one<F: FnMut(&str)>(
     let probe_temperature = case.energy.is_some();
     // the mass share of crystal of a phase that crystallises (step 41, P4)
     let probe_crystal = crate::crystallisation::phase(&case)?.map(|(_, law)| law);
+    // the degree of cure of a phase that cures (step 41, P7)
+    let probe_cure = crate::cure::phase(&case)?.is_some();
     let resumed = acc.is_some();
     let cont = (restart_from.is_some() || resumed).then_some(first_step);
     // (the files of the step of an event were written on the mesh before)
@@ -2496,6 +2498,9 @@ fn run_one<F: FnMut(&str)>(
         }
         if probe_crystal.is_some() {
             let _ = write!(ph, ",{n}_crystallinity");
+        }
+        if probe_cure {
+            let _ = write!(ph, ",{n}_cure");
         }
     }
     let mut probe_csv = if monitors && !probes.names.is_empty() {
@@ -3717,6 +3722,8 @@ fn run_one<F: FnMut(&str)>(
         }
         // the fibres turn in the flow of the step (step 41, P6)
         crate::fibres::advance(&mut fl, tr.clock.dt_prev)?;
+        // the resin cures for the step (step 41, P7)
+        crate::cure::advance(&mut fl, tr.clock.dt_prev)?;
         // the mould takes the heat of the step (step 41, P5)
         if fl.mould.is_some() {
             crate::mould::advance(&mut fl, tr.clock.dt_prev, tr.clock.time)?;
@@ -4392,6 +4399,10 @@ fn run_one<F: FnMut(&str)>(
                         .map(|&t| x * law.relative(t))
                         .collect::<Vec<f64>>()
                 });
+                let cured = probe_cure.then(|| match (&full_probes, &full_fields) {
+                    (Some((fp, _)), Some(st)) => fp.scalar(st, crate::cure::SCALAR),
+                    _ => pr.scalar(&sol, crate::cure::SCALAR),
+                });
                 if let Some(pc) = probe_csv.as_mut() {
                     let rel = frames.as_ref().map(|f| pr.relative(f, mesh, &vals));
                     let mut row = format!("{n},{:e}", rp.time);
@@ -4404,6 +4415,9 @@ fn run_one<F: FnMut(&str)>(
                             let _ = write!(row, ",{:e}", temps[k]);
                         }
                         if let Some(x) = &grown {
+                            let _ = write!(row, ",{:e}", x[k]);
+                        }
+                        if let Some(x) = &cured {
                             let _ = write!(row, ",{:e}", x[k]);
                         }
                     }
