@@ -1403,6 +1403,34 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.fibre_orientation"
+area = "Flow"
+title = "The orientation of short fibres: the second-order orientation tensor carried by the flow and turned by the law of Folgar and Tucker with a hybrid, quadratic or linear closure (step 41, stage P6)"
+switch = "[fibres] interaction, aspect_ratio, closure, initial"
+decisions = ["D566"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/fibres.rs::aligned_fibres_turn_with_the_shear", what = "fibres that all lie in one direction in a simple shear: every component against p = F p0 / |F p0| (Jeffery, slender body) to 1e-6 up to a strain of 6, quadratic closure" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fibres.rs::aligned_fibres_turn_into_the_stretch", what = "the same in a planar stretch up to a strain of 3, to 1e-6" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fibres.rs::random_fibres_start_at_two_fifths_of_the_strain_rate", what = "fibres in all directions start at dA/dt = (2/5) D with the linear and the hybrid closure (1e-14); a rigid rotation turns nothing; the trace of the rate is 0 for all closures" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fibres.rs::a_steady_shear_ends_in_a_steady_orientation", what = "with interaction a steady shear ends in a steady orientation, the more aligned the smaller C_I, trace 1 to 1e-12" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fibres.rs::a_shear_flow_carries_out_the_orientation_of_its_streamlines", what = "through the solver: the flux-weighted mean of every component at the outlet of a uniform shear flow against the law integrated along the 20 streamlines, within 0.01; the inlet values exact; trace 1 to 1e-9" },
+  { kind = "consistency", case = "fibres_shear_flow", what = "every component of every one of the 1600 cells against the law of Folgar and Tucker integrated on its own (Python) along the streamline of the cell, strains up to 7.6: largest distance 0.007, band 0.02 set before the run; tools/check/fibre_orientation.py", doc = "docs/gallery/plastics.md#fibre-orientation" },
+  { kind = "consistency", case = "fibres_diverging_flow", what = "a flow that spreads behind a narrow gate: 0.91 of the fibres across the flow in the middle of the cavity, 0.90 along it near the side walls, trace 1 to 1e-9, no negative diagonal component; tools/check/fibre_orientation.py", doc = "docs/gallery/plastics.md#fibre-orientation" },
+  { kind = "consistency", case = "mould_filling_fibres", what = "a slit that fills: two skins with 0.89 of the fibres along the flow around a core with 0.4 to 0.6, mean 0.81 between 10 and 20 mm (rule: above 0.7), trace 1, the air keeps the start orientation; tools/check/fibre_orientation.py", doc = "docs/gallery/plastics.md#fibre-orientation" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fibres.rs::fibres_refuse_what_they_cannot_do", what = "FIB001 for a negative or missing interaction, an aspect ratio of 1 and an initial tensor with the trace 1.5; FIB002 for a case without [time]" },
+]
+gaps = [
+  "no comparison with a measured orientation (the centre-gated disc of Bay & Tucker 1992 needs a disc case and the laws of their compound)",
+  "the solver-level checks compare with the same law integrated independently (consistency of transport and splitting), exact solutions cover the law itself for aligned and for random fibres only",
+  "Folgar-Tucker with these closures orients faster than concentrated compounds; the reduced strain closure and its successors and anisotropic rotary diffusion are left out",
+  "the orientation does not act back on the flow (no anisotropic viscosity); no fibre length or breakage",
+  "the transport of the components is first order along the streamlines of the shear case (0.007 on 80 cells); no realisability fix beyond the trace",
+  "the skins (shear across the thickness) and the core across the flow (spreading in the plane) are shown by two cases in two planes: no three-dimensional plate with both at once",
+  "the turning step runs on the host (downloads and uploads per step); not run on a GPU; one rank; transient cases only",
+]
+
+[[feature]]
 id = "energy.volume_sources"
 area = "Energy"
 title = "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)"

@@ -2786,6 +2786,22 @@ table a point at every decade. Which way relaxation moves the stress of
 the free part is not fixed (the layers that were solid longer give up
 more); only the stress in the held mould must fall.
 
+**Fibre orientation (P6, #566).** (1) The tensor is turned after the
+step, cell by cell, as an ordinary differential equation with substeps
+by strain; a source term in the scalar equations would tie the time step
+of the flow to the strain per step and lose the trace. (2) Runge-Kutta
+substeps of 0.1 of strain missed 10⁻⁶ in a stretch (the motion is
+exponential there); 0.05 holds it. (3) The cells of a generated mesh are
+not stored row by row: a check that reshapes a cell field into rows
+compares the wrong cells (it showed errors of 0.5). Use the cell centres
+of the file. (4) A section through the thickness shows the skins (shear)
+and a core that keeps what it came with; the fibres across the flow in
+the core of a real plate come from the spreading of the melt in the
+plane, which such a section does not have: it takes a second case in the
+plane, or three dimensions. (5) A fluid of 10 Pa s on
+0.5 mm cells diverged with the default corrector within 13 steps, as the
+thick melts of P2 did: `corrector = "simplec"`.
+
 ## Cavitation runs: the sheet onset and the cavity pressure
 
 - **The first steps of a sheet are the hardest of a cavitation run.**

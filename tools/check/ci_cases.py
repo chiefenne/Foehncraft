@@ -254,6 +254,8 @@ FLOW = {
         "crystallisation_cooling",
         # the mould with its coolant (step 41, P5)
         "mould_cycle_slit", "mould_wall_steady", "mould_cooled_box",
+        # the orientation of short fibres (step 41, P6): the spreading flow on a tenth of its time (ARGS)
+        "fibres_shear_flow", "fibres_diverging_flow", "mould_filling_fibres",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -443,6 +445,7 @@ ARGS = {
     F + "octadecane_melting.toml": ["--set", "time.end_time=50.0"],
     F + "ice_cup.toml": ["--set", "time.end_time=1.0"],
     F + "stress_lattice_cooling.toml": ["--set", "time.end_time=100.0"],
+    F + "fibres_diverging_flow.toml": ["--set", "time.end_time=0.5"],
     F + "ice_store.toml": ["--set", "time.end_time=20.0"],
     F + "freezing_pipe.toml": ["--set", "time.end_time=20.0"],
     F + "ice_front_convection.toml": ["--set", "time.end_time=20.0"],

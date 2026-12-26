@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560, D562, D564)
+# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560, D562, D564, D566)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -53,7 +53,7 @@ after the other; the special processes need their own go.
 | P4 | crystallisation by cooling rate | implemented (#560): Nakamura's model carried with the melt, rates after Hoffman and Lauritzen or a bell curve, the heat of crystallisation, a viscosity factor, a no-flow temperature |
 | P5 | the whole cycle with mould, coolant and ejection | implemented (#562, D562): `[mould]`, steel plates behind the walls, coolant, chained cycles, the heat account `mould.csv`, the ejection time |
 | R2 | pressure frozen in, ejection, small warpage, relaxation | implemented (#564, D564): the melt pressure in the stress march, frozen-in pressure, `held` and `release`, relaxation time, shrinkage and small warpage; the mould lets go of the whole part at once: no ejector pins, no ejection force (maintainer decision) |
-| P6 | short-fibre orientation | planned |
+| P6 | short-fibre orientation | implemented (#566, D566): `[fibres]`, the law of Folgar and Tucker for the orientation tensor with a hybrid, quadratic or linear closure, six transported scalars; no slowed kinetics, no effect on the viscosity |
 | R4 | large deflection, buckling, fibre direction | planned |
 | P7 | thermosets, rubber and resins that cure | planned |
 
@@ -202,6 +202,23 @@ the user's: the material database has no polymer grades yet.
   number, place, shape and speed), ejection forces and a contact or
   friction simulation of the ejection are left out by the maintainer's
   decision of 2026-12-25 and need a new decision.
+- **D566** The orientation of short fibres (`[fibres]`; stage P6) is the
+  second-order tensor A = ⟨p p⟩ of Advani and Tucker (1987), turned by
+  the law of Folgar and Tucker (1984):
+  DA/Dt = W·A − A·W + ξ (D·A + A·D − 2 A₄:D) + 2 C_I γ̇ (I − 3 A), with
+  L = D + W the velocity gradient, γ̇ = √(2 D:D), ξ = (r² − 1)/(r² + 1).
+  A₄:D is closed by `quadratic` (A (A:D)), `linear`
+  (−(I tr D + 2 D)/35 + (A tr D + I (A:D) + 2 (A·D + D·A))/7) or `hybrid`
+  (f quadratic + (1 − f) linear, f = 1 − 27 det A). The six components
+  are transported scalars without diffusion (`fibre_xx`, `fibre_yy`,
+  `fibre_zz`, `fibre_xy`, `fibre_yz`, `fibre_zx`), with the `initial`
+  orientation at the start and at the inlets. The flow moves them; after
+  every time step the tensor of every cell is turned over the step with
+  the velocity gradient of the cell (classical Runge-Kutta, substeps of at
+  most 0.05 of strain, the trace set back to 1). In a filling the law acts
+  where the first phase is, and the other phase keeps `initial`. The
+  orientation does not act back on the flow. The reduced strain closure
+  and its successors are left out.
 
 ## Limits of C1, C2 and C4
 

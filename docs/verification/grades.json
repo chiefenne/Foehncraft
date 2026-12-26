@@ -1105,6 +1105,25 @@
    "range": {}
   },
   {
+   "id": "flow.fibre_orientation",
+   "title": "The orientation of short fibres: the second-order orientation tensor carried by the flow and turned by the law of Folgar and Tucker with a hybrid, quadratic or linear closure (step 41, stage P6)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured orientation (the centre-gated disc of Bay & Tucker 1992 needs a disc case and the laws of their compound)",
+    "the solver-level checks compare with the same law integrated independently (consistency of transport and splitting), exact solutions cover the law itself for aligned and for random fibres only",
+    "Folgar-Tucker with these closures orients faster than concentrated compounds; the reduced strain closure and its successors and anisotropic rotary diffusion are left out",
+    "the orientation does not act back on the flow (no anisotropic viscosity); no fibre length or breakage",
+    "the transport of the components is first order along the streamlines of the shear case (0.007 on 80 cells); no realisability fix beyond the trace",
+    "the skins (shear across the thickness) and the core across the flow (spreading in the plane) are shown by two cases in two planes: no three-dimensional plate with both at once",
+    "the turning step runs on the host (downloads and uploads per step); not run on a GPU; one rank; transient cases only"
+   ],
+   "range": {}
+  },
+  {
    "id": "energy.volume_sources",
    "title": "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)",
    "grade": "partial",

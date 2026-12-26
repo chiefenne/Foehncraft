@@ -11,6 +11,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 560 | [Crystallisation by cooling rate: a crystalline skin, a core kept warm by its own heat](#crystallisation) | P4 | `[vof.phase.crystallisation]`, scalar `nakamura`, `derived = ["crystallinity"]`, `no_flow_temperature` |
 | 562 | [A whole moulding cycle: steel, coolant, and a mould that warms up to its periodic state](#mould-cycle) | P5 | `[mould]`: walls, steel, coolant, `start_from`, `open_time`, `ejection_temperature`; table `mould.csv` |
 | 564 | [The stress a moulding keeps: frozen-in pressure, shrinkage and the bow of a strip](#moulding-stress) | R2 | structure `[solidification]`: `pressure`, `set_field`, `held`, `release`, `relaxation_time`; fields `frozen_pressure`, `set_temperature` |
+| 566 | [Short fibres: turned along the flow by shear, across it where the melt spreads](#fibre-orientation) | P6 | `[fibres]`: `interaction`, `aspect_ratio`, `closure`, `initial`; scalars `fibre_xx` … `fibre_zx` |
 
 ---
 
@@ -741,3 +742,86 @@ does not have. Runs on the CPU.
 Cases: `structure/moulded_strip.toml`, `structure/moulded_strip_warped.toml`;
 one check command `python3 tools/check/moulding_stress.py`;
 [recipe 564](../recipes/plastics.md#moulding-stress).
+
+---
+
+<a id="fibre-orientation"></a>
+## 566. Short fibres: turned along the flow by shear, across it where the melt spreads
+
+<img src="../figures/gallery/fibre_orientation.png" alt="Top the plan view of a flat cavity 60 mm long and 40 mm wide with a gate 8 mm wide in the middle of its left edge, coloured by the share of the fibres that lie across the flow: yellow, above 0.9, in a band through the middle of the cavity behind the gate, dark blue along both side walls. Short white lines show the main direction of the fibres: upright in the middle band, lying along the flow near the walls, fanned out around the gate. Below the section of a slit 2 mm thick that fills from the left, coloured by the share of the fibres along the flow: bright, near 0.9, in a layer at each wall, darker, 0.4 to 0.6, in a band through the middle, and dark at the front; the air ahead of the front is grey." width="800" height="656">
+
+<img src="../figures/gallery/fibre_orientation_shear.png" alt="Left a channel 40 mm long and 10 mm high coloured by the share of the fibres along the flow: one third at the inlet, rising along the way, fastest near the slow lower wall where it reaches 0.88. Right the share along the flow and the shear component over the length for three heights: the computed points lie on the lines of the law of Folgar and Tucker." width="800" height="240">
+
+A melt with short glass or carbon fibres makes a part that is stiff and
+strong along its fibres, and where they point is decided by the flow in
+the mould. This stage (P6) carries the orientation of the fibres with the
+flow and turns it.
+
+**The law.** The state of a point is the orientation tensor A of Advani
+and Tucker (1987), the mean of the products p p of the fibre directions:
+its diagonal says which share of the fibres lies along x, y and z. `[fibres]`
+turns it by the law of Folgar and Tucker (1984), Jeffery's motion of a
+slender body plus a diffusion for the fibres knocking into each other:
+
+DA/Dt = W·A − A·W + ξ (D·A + A·D − 2 A₄:D) + 2 C_I γ̇ (I − 3 A)
+
+```toml
+[fibres]
+interaction = 0.01     # C_I
+closure = "hybrid"     # or "quadratic", "linear"
+# aspect_ratio = 20    # ξ = (r² − 1)/(r² + 1); default: slender
+# initial = [xx, yy, zz, xy, yz, zx]   # default: all directions
+```
+
+The six components are transported scalars, `fibre_xx` to `fibre_zx`, and
+fields of the result. The flow carries them; after every time step the
+tensor of every cell is turned by the law over the step with the velocity
+gradient of the cell. In a filling the law acts where the melt is.
+
+**Shear lays the fibres along the flow** (`fibres_shear_flow.toml`, second
+picture). Between two moving walls u = 0.05 + 10 y m/s, and fibres enter
+in all directions. A fibre at the height y has been sheared for the time
+x/u(y): every cell is compared with the law integrated on its own along
+its streamline. The largest distance of a component is 0.007 over the
+1 600 cells (band 0.02, set before the run), strains up to 7.6, and the
+share along the flow reaches 0.89.
+
+**Spreading lays them across it** (`fibres_diverging_flow.toml`, first
+picture, top). Behind a narrow gate the stream slows down and widens: a
+stretch across the flow direction. In the middle of the cavity 0.91 of
+the fibres lie across the flow and 0.01 along it; near the side walls
+the shear wins, 0.90 along. This is how the core of a moulded plate
+gets its fibres across the flow.
+
+**A mould that fills** (`mould_filling_fibres.toml`, first picture,
+bottom): the cold slit of [gallery 544](#mould-filling) with fibres. The
+shear between the frozen layer and the middle lays 0.89 of the fibres
+along the flow within a few millimetres: the two skins of a moulded
+plate. In the middle there is hardly any shear, and the fibres keep much
+of the orientation they came with (0.4 to 0.6 along the flow); at the
+front the fountain flow brings fresh melt from the middle to the walls.
+Skins along the flow around a core that is not: the picture every cut
+through a fibre-filled moulding shows.
+
+**Checks.** Exact for the law itself: fibres that all lie in one
+direction follow p = F p₀/|F p₀| in a shear and in a stretch (10⁻⁶ over
+strains of 6 and 3, quadratic closure); fibres in all directions start
+at dA/dt = (2/5) D (10⁻¹⁴, linear and hybrid closure); the trace of the
+rate is 0. Through the solver: the mean orientation the shear flow
+carries out against the law, within 0.01.
+
+**What it does not do.** The orientation does not act back on the flow
+(no anisotropic viscosity). The slower orientation kinetics of
+concentrated compounds (the reduced strain closure and its successors,
+anisotropic rotary diffusion) are left out, some of them for patents in
+force; Folgar and Tucker with these closures orients faster than a real
+compound and, with the hybrid closure, somewhat too strongly. No fibre
+breakage or fibre length. No comparison with a measured orientation:
+the centre-gated disc of Bay and Tucker (1992) needs a disc case and the
+laws of their compound. The step that turns the tensor runs on the host
+(no GPU kernel), one rank, transient cases only.
+
+Cases: `fibres_shear_flow.toml`, `fibres_diverging_flow.toml`,
+`mould_filling_fibres.toml`; one check command
+`python3 tools/check/fibre_orientation.py`;
+[recipe 566](../recipes/plastics.md#fibre-orientation).

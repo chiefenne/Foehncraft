@@ -11,6 +11,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 560 | [Let the melt crystallise](#crystallisation) |
 | 562 | [Run whole cycles: the mould, its coolant, the ejection](#mould-cycle) |
 | 564 | [Get the stress, the shrinkage and the warpage of the part](#moulding-stress) |
+| 566 | [Follow the orientation of short fibres](#fibre-orientation) |
 
 ---
 
@@ -694,3 +695,51 @@ does not go with `initial` (STR001).
 Cases: `structure/moulded_strip.toml`, `structure/moulded_strip_warped.toml`;
 check `python3 tools/check/moulding_stress.py`;
 [gallery 564](../gallery/plastics.md#moulding-stress).
+
+---
+
+<a id="fibre-orientation"></a>
+## 566. Follow the orientation of short fibres
+
+**The table.** Any transient case takes it, a filling (`[vof]`) as well
+as a flow of one fluid:
+
+```toml
+[fibres]
+interaction = 0.01     # C_I of Folgar and Tucker; 0: Jeffery's motion alone
+closure = "hybrid"     # "hybrid" (default), "quadratic", "linear"
+aspect_ratio = 20.0    # length over diameter; default: slender (ξ = 1)
+initial = [0.333333333333, 0.333333333333, 0.333333333334, 0.0, 0.0, 0.0]
+                       # xx, yy, zz, xy, yz, zx at the start and at the inlets
+```
+
+1. **Read the result.** The fields `fibre_xx`, `fibre_yy`, `fibre_zz`
+   are the shares of the fibres along x, y and z (they add up to 1),
+   `fibre_xy`, `fibre_yz`, `fibre_zx` the tilt between two axes. The main
+   direction of the fibres is the principal direction of the largest
+   principal value of the tensor (`tools/plot/fibre_orientation.py`
+   draws it as short lines).
+2. **An inlet with another orientation** gets its own values:
+   `[boundary.gate.scalar.fibre_xx] value = 0.8`, and so on for the
+   other five; they must make a tensor with the trace 1.
+3. **Choose C_I** from the compound: 0.001 to 0.02 are usual; the larger,
+   the less the fibres align (0.83 along a steady shear with 0.05, 0.89
+   with 0.01, hybrid closure).
+4. **Choose the closure.** `hybrid` is the usual choice. `quadratic` is
+   exact for fibres that all lie in one direction and aligns too fast
+   from a random start; `linear` is exact for random fibres and can leave
+   the range of an orientation at high alignment.
+5. **Time step.** The flow carries the tensor with its own step; the law
+   is integrated inside the step in substeps of at most 0.05 of strain,
+   so it sets no limit of its own.
+
+**Limits.** See [gallery 566](../gallery/plastics.md#fibre-orientation):
+no effect of the fibres on the viscosity, no slowed kinetics, no fibre
+length, host step (no GPU kernel), one rank. Refused: a case without
+`[time]`, `[species]`, `[regions]` (FIB002); a table with a mistake
+(FIB001).
+
+Cases: `fibres_shear_flow.toml`, `fibres_diverging_flow.toml`,
+`mould_filling_fibres.toml`; check
+`python3 tools/check/fibre_orientation.py`;
+[gallery 566](../gallery/plastics.md#fibre-orientation).
