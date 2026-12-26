@@ -1806,6 +1806,8 @@ Gaps:
 - consistency: [`melt_slit_die`](../../examples/cases/flow/melt_slit_die.toml): a Cross-WLF melt through a 4:1 slit die with shear heating: 103 to 1765 Pa s, 3.07 K above the walls, the heat balance closed to 3e-8 (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#melt-viscosity))
 - exact: [`a_thick_fluid_runs_in_time`](../../crates/foehncraft-flow/tests/rheology.rs): a transient run of a fluid a thousand times thicker (viscous number of the time step above a thousand) ends on the exact profile, L2 error 3.8e-3 on 512 cells
 - contract (diagnostics): [`a_law_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/rheology.rs): the settings that do not work with a law yet end in RHE001 or RHE002
+- consistency: [`the_laws_of_plastics_stay_on_the_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): the viscosity, the crystals, the cure and the fibres copy to the host only what the output reads (a steady run at the end, a run in time once per step for its balance) and nothing back
+- exact: [`the_compressibility_is_the_slope_of_the_volume`](../../crates/foehncraft-kernels/src/plastics.rs): the compressibility of the melt in the device kernel is the slope of its specific volume (Tait and constant), without a jump at the reference pressure
 
 Gaps:
 
@@ -1859,7 +1861,7 @@ Gaps:
 
 ### Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)
 
-**partial** (a model without reference data; gaps written) · id `flow.mould_packing` · switch `[vof.phase.pvt] model, compressibility, expansion, b1m..b9; [output] derived = ["packing"]` · decisions D556
+**partial** (gaps written) · id `flow.mould_packing` · switch `[vof.phase.pvt] model, compressibility, expansion, b1m..b9; [output] derived = ["packing"]` · decisions D556
 
 - exact: [`pressure_spreads_through_a_compressible_melt_as_heat_does`](../../crates/foehncraft-flow/tests/packing.rs): the pressure of a gate spreads through a Newtonian compressible melt in a closed slit as the diffusion law with D = H^2/(12 eta kappa): three probes at 0.1 s within 2.5 % of the gate pressure on 8 cells across (found 1.45 %)
 - exact: [`a_heated_melt_in_a_closed_cavity_builds_its_exact_pressure`](../../crates/foehncraft-flow/tests/packing.rs): a melt heated by 100 K in a closed cavity: the pressure rise beta dT/kappa to 2e-3 (found 3e-4), the mass kept to 1e-6 (found 3e-9)
@@ -1869,16 +1871,17 @@ Gaps:
 - consistency: [`a_holding_pressure_presses_more_melt_into_the_full_cavity`](../../crates/foehncraft-flow/tests/packing.rs): fill, hold and let go (cut short): the cavity full before the hold, 2 to 6 % more weight under 400 bar, the end of the cavity below the gate, melt running back when the gate lets go
 - consistency: [`mould_packing_slit`](../../examples/cases/flow/mould_packing_slit.toml): the cycle at 200, 400 and 600 bar holding pressure: weight gains of 4.7, 5.8 and 6.7 %, the pressure at the end of the cavity 118, 320 and 532 bar at 3 s, no pressure below the air after the release, voids of 0.2 to 0.4 % at 4 s; the density field against the weight, the shrinkage largest in the hot core (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#packing-holding))
 - consistency: [`mould_packing_gate`](../../examples/cases/flow/mould_packing_gate.toml): a gate 0.6 mm high cut out of the mesh freezes after 0.7 s: the weight at 4 s 78.72, 80.83 and 80.89 mg for a release at 0.45, 0.9 and 3 s (the last two within 0.2 %), the cavity pressure at 2 s below a quarter of that at 0.5 s under a held gate pressure, no backflow at the release, voids of 1.3 %; tools/check/mould_packing.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#packing-holding))
+- reference-data: [`mould_abs_strip`](../../examples/cases/flow/mould_abs_strip.toml): the cavity pressure of a moulded ABS strip (Zoetelief, Douven & Ingen Housz 1996) with the pressure of the first transducer given: 2.4 and 5.2 MPa off at the other two over 2 to 12 s (band 6 MPa, set before the run), 3 and 1 % at 2 s (band 10 %), the far one empty after 10.5 s in place of 12.2 s (band 15 %); tools/check/moulding_measured.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#measured-moulding))
 - consistency: [`a_pvt_table_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/packing.rs): PVT001 for a negative compressibility, PVT002 for a table in both phases and for a volume that follows the temperature without [energy]
 
 Gaps:
 
-- no measured case: no cavity pressure curve with free material data found yet; the Tait numbers of the cases are round ones, not a grade
+- one measured cavity (an ABS strip in one plane); the give of its mould is read one of two ways that its source allows, the one that fits better
 - frozen is the cap of the viscosity (no no-flow temperature yet): a frozen gate lets a creep of 0.05 % of the weight pass in two seconds; the gate of the case is two and a half cells high, its freeze time is not mesh-converged
 - the convective part of the density change (u grad v) is left out: 0.2 % of the mass gain in the diffusion check
 - a void has the pressure of the air and no shape of its own (a volume fraction just below one where the melt is hottest)
 - a row of cells that passes the transition of the Tait law under pressure changes its volume at once: dips of 0.03 % in the weight
-- the frozen layer carries no stress and the mould does not give way (stage R2)
+- the frozen layer carries no stress (stage R2); the mould gives by one number for the whole cavity
 - the pvT law, the mobility and the sink are evaluated on the host; not run on a GPU yet; one rank
 - the pressure diffusion is 1.5 % off on 8 cells across; only the Newtonian law has an exact answer here
 
@@ -1988,7 +1991,7 @@ Gaps:
 - the exact checks hold the kinetics and the heat in closed boxes at rest; the mould case is judged by rules (order of the gel points, overshoot, no flow after the gel point), not by a reference
 - the heat of a step enters the next step: first order in time, the sum exact
 - no diffusion control near the glass transition (the cure always ends at 1), no specific volume by cure (cure shrinkage), the cure is unknown to the stress march of the structure solver
-- the step that cures the cells runs on the host: no GPU kernel, one rank
+- the step that cures the cells runs in a device kernel but has not been run on a GPU; one rank
 
 ## Conjugate heat transfer
 
@@ -5533,20 +5536,22 @@ Gaps:
 
 ### The stress, the shrinkage and the small warpage of a moulded part: the stress march with the melt pressure, the frozen-in pressure of every layer, a mould that holds and lets go, a relaxation time (step 41, stage R2)
 
-**partial** (a model without reference data; gaps written) · id `structure.moulding_stress` · switch `structure.run with [solidification] pressure, pressure_reference, set_field, set_above, held, release, cool_time; material relaxation_time` · decisions D564, D549
+**partial** (gaps written) · id `structure.moulding_stress` · switch `structure.run with [solidification] pressure, pressure_reference, set_field, set_above, held, release, cool_time; material relaxation_time` · decisions D564, D549
 
 - exact: [`a_moulded_slab_keeps_the_pressure_its_layers_set_at`](../../crates/foehncraft-structure/tests/growing.rs): a slab that sets layer by layer in its mould while the melt pressure falls from 600 to 200 bar, is let go and cools: stress in the plane against (1 - 2 nu)/(1 - nu) (mean p_s - p_s) to 1e-6 of the fall, strain against alpha dT + (1 - 2 nu) mean p_s / E to 1e-6, nothing across (Jansen & Titomanlio 1996)
 - exact: [`a_strip_bows_by_the_pressures_its_layers_set_at`](../../crates/foehncraft-structure/tests/growing.rs): a strip 40 mm by 2 mm that sets from one wall to the other under a falling pressure: the curvature of its middle half against 12/h^3 times the first moment of the growth (1 - 2 nu) p_s / E of its layers to 1e-3
 - exact: [`a_moulded_block_keeps_the_pressure_it_set_at`](../../crates/foehncraft-structure/tests/growing.rs): a whole case through field files (temperature, absolute pressure, crystallinity): the block is born at the pressure and the temperature of the moment its crystallinity passes the threshold to 1e-9, is free of stress when the mould has let go, and its size follows alpha (T_end - T_s) + (1 - 2 nu) p_s / E to 1e-8
 - exact: [`a_point_is_born_at_the_pressure_of_the_melt`](../../crates/foehncraft-structure/tests/growing.rs): a melt point has the stress -p; a point that sets within a step starts from the pressure at that share of the step
 - exact: [`a_held_shear_stress_relaxes_by_its_time`](../../crates/foehncraft-structure/tests/growing.rs): a held shear stress falls by exp(-t/lambda) for any number of steps, and the strain it gave up is kept
-- consistency: [`mould_cycle_slit`](../../examples/cases/flow/mould_cycle_slit.toml): structure case moulded_strip, the strip of the moulding cycle (mould_cycle_slit with a field file every 0.2 s): compression at the skin (-4.9 MPa), tension in the core (+2.6 MPa), the stress along adds up to nothing over the thickness and nothing acts across (both within 2 % of the largest stress), the change of length (-85.8 um, 0.21 %) within 5 % of the sum of its layers read from the result (found 2 %); with a relaxation time the stress in the held mould falls (27.1 to 18.9 MPa); tools/check/moulding_stress.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#moulding-stress))
-- consistency: [`mould_crystallisation_slit`](../../examples/cases/flow/mould_crystallisation_slit.toml): structure case moulded_strip_warped: the strip moulded with one wall 30 K warmer bows towards the warm side, 162 um over 40 mm: curvature 0.842 1/m against 0.845 1/m of a beam with the layers of the result (band 10 %, found 0.3 %); tools/check/moulding_stress.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#moulding-stress))
+- consistency: [`mould_cycle_slit`](../../examples/cases/flow/mould_cycle_slit.toml): structure case moulded_strip, the strip of the moulding cycle (mould_cycle_slit with a field file every 0.2 s): compression at the skin (-7.0 MPa), tension in the core (+2.9 MPa), the stress along adds up to nothing over the thickness and nothing acts across (both within 2 % of the largest stress), the change of length (-89.6 um, 0.22 %) within 5 % of the sum of its layers read from the result (found 2.6 %); with a relaxation time the stress in the held mould falls (23.8 to 17.8 MPa); tools/check/moulding_stress.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#moulding-stress))
+- reference-data: [`mould_abs_strip`](../../examples/cases/flow/mould_abs_strip.toml): structure case mould_abs_slab: the stress left in a moulded ABS strip against the one measured by the removal of layers (Zoetelief, Douven & Ingen Housz 1996): 1.1 MPa off at 14 places over the thickness (band 4 MPa, set before the run), core 1.2 MPa against 2.0 (band 2 MPa), lowest -11.5 and -11.3 MPa against -8.0 and -7.2 (factor 2); tools/check/moulding_measured.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#measured-moulding))
+- consistency: [`mould_crystallisation_slit`](../../examples/cases/flow/mould_crystallisation_slit.toml): structure case moulded_strip_warped: the strip moulded with one wall 30 K warmer bows towards the warm side, 161 um over 40 mm: curvature 0.828 1/m against 0.828 1/m of a beam with the layers of the result (band 10 %, found 0.1 %); tools/check/moulding_stress.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#moulding-stress))
 - contract (diagnostics): [`solidification_refuses_what_does_not_fit`](../../crates/foehncraft-structure/tests/growing.rs): STR001 for a release without held surfaces, set_field with initial, a negative cool_time, a relaxation time of zero and a held surface that is not there
 
 Gaps:
 
-- no comparison with a measured stress profile: layer-removal measurements are published (Zoetelief, Douven & Ingen Housz 1996; Jansen and others 1999), a comparison needs the viscosity and pvT laws of their grades
+- one band of the measured profile is not met: the lowest stress lies at the face of the strip and not a twentieth of the thickness below it
+- one measured profile, of an amorphous melt; none of a crystalline one
 - no ejector pins, no ejection force, no friction or contact during ejection: the mould lets go of the whole part in one step (maintainer decision 2026-12-25; pins need a new decision)
 - the mould holds the part even where the part pulls away from it: no loss of contact, no shrinkage inside the mould under a falling pressure
 - small strains; the stress does not act back on the flow (no sink marks); no stress from the shear of the flow (frozen-in orientation)
