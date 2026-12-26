@@ -34,6 +34,7 @@ bundle = "../../../target/fixed_valve/bundle"
 
 [engine]
 speed = 200.0         # rev/min
+cycle = 360.0         # one revolution, nothing is compressed
 start_angle = 0.0     # the piston at the top
 end_angle = 1440.0    # four cycles of one revolution
 step_angle = 0.25

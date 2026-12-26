@@ -37,6 +37,7 @@ from tools.check.engine_valve_closure import table
 from tools.plot.colormaps import RAINBOW
 
 SIDE = 0.1
+CYCLE = 720.0
 DISC = 0.02
 # distance of the piston from the head, vortex centre (from the head, from
 # the lower wall), all in mm
@@ -53,7 +54,7 @@ def plane(path):
     middle plane, the mean of the two slices beside it."""
     with h5py.File(path) as f:
         root = f["VTKHDF"]
-        g = root["internal"] if "internal" in root else root
+        g = root.get("internal", root)
         p, c, o = g["Points"][:], g["Connectivity"][:], g["Offsets"][:]
         u = g["CellData/velocity"][:]
     x = np.add.reduceat(p[c], o[:-1]) / np.diff(o)[:, None]
@@ -103,36 +104,64 @@ def vortex(xs, ys, v, length):
     return at, float(g[k])
 
 
-def shots(run):
-    """The field files of a run at the measured positions of the piston."""
+def cycles_of(run):
+    """The rows of `engine.csv` of every complete intake and compression, the
+    angles counted from the top. The first one starts from gas at rest and is
+    left out when there are more."""
     t = columns(os.path.join(run, "engine.csv"))
+    parts = []
+    for n in range(int((t["crank_angle"][-1] - 359.0) // CYCLE) + 1):
+        inside = (t["crank_angle"] >= n * CYCLE) & (t["crank_angle"] <= n * CYCLE + 360.0 + 1e-6)
+        part = {k: v[inside] for k, v in t.items()}
+        part["crank_angle"] = part["crank_angle"] - n * CYCLE
+        parts.append(part)
+    if not parts:
+        sys.exit(f"{run}: the run ends at {t['crank_angle'][-1]:.0f} degrees, before its first compression")
+    return parts[1:] or parts
+
+
+def shots(run):
+    """The field files of a run at the measured positions of the piston, one
+    per cycle."""
+    parts = cycles_of(run)
+    files = {int(f[7:13]): f for f in os.listdir(run) if f.startswith("fields_")}
     found = []
-    for sign, part in ((1, INTAKE), (-1, COMPRESSION)):
-        for mm, centre in part.items():
-            x = t["volume"] / SIDE**2 * 1e3
-            side = t["crank_angle"] <= 180.0 if sign > 0 else t["crank_angle"] > 180.0
-            # (the volume of the open cylinder is that behind the seal)
-            k = int(np.argmin(np.where(side, np.abs(x - mm), 1e9)))
-            files = {int(f[7:13]): f for f in os.listdir(run) if f.startswith("fields_")}
-            near = min(files, key=lambda s: abs(s - int(t["step"][k])), default=None)
-            if near is None or abs(near - int(t["step"][k])) > 4:
-                sys.exit(f"{run}: no field file with the piston at {mm} mm (engine.fields_angles); "
-                         f"the folder holds: {', '.join(sorted(files.values())) or 'none'}")
-            j = int(np.argmin(np.abs(t["step"] - near)))
-            found.append((sign, mm, centre, float(t["crank_angle"][j]), float(x[j]) * 1e-3,
-                          os.path.join(run, files[near])))
+    for sign, stroke in ((1, INTAKE), (-1, COMPRESSION)):
+        for mm, centre in stroke.items():
+            paths = []
+            for t in parts:
+                x = t["volume"] / SIDE**2 * 1e3
+                side = t["crank_angle"] <= 180.0 if sign > 0 else t["crank_angle"] > 180.0
+                # (the volume of the open cylinder is that behind the seal)
+                k = int(np.argmin(np.where(side, np.abs(x - mm), 1e9)))
+                near = min(files, key=lambda s: abs(s - int(t["step"][k])), default=None)
+                if near is None or abs(near - int(t["step"][k])) > 4:
+                    sys.exit(f"{run}: no field file with the piston at {mm} mm (engine.fields_angles); "
+                             f"the folder holds: {', '.join(sorted(files.values())) or 'none'}")
+                j = int(np.argmin(np.abs(t["step"] - near)))
+                paths.append(os.path.join(run, files[near]))
+            found.append((sign, mm, centre, float(t["crank_angle"][j]), float(x[j]) * 1e-3, paths))
     return found
+
+
+def averaged(paths):
+    """The middle plane averaged over the cycles, as the measurement is."""
+    planes = [plane(f) for f in paths]
+    return planes[0][0], planes[0][1], np.mean([v for _, _, v in planes], axis=0)
 
 
 def path_of(run):
     """Per measured position: sign of the piston speed, position, measured
-    centre, angle, centre of the run (mm), Γ1, distance (mm)."""
+    centre, angle, centre in the field averaged over the cycles (mm), Γ1,
+    distance (mm), spread of the centres of the single cycles (mm)."""
     rows = []
-    for sign, mm, centre, angle, length, file in shots(run):
-        xs, ys, v = plane(file)
+    for sign, mm, centre, angle, length, paths in shots(run):
+        xs, ys, v = averaged(paths)
         at, g = vortex(xs, ys, v, length)
         at = at * 1e3
-        rows.append((sign, mm, centre, angle, at, g, float(np.hypot(*(at - centre)))))
+        single = np.array([vortex(*plane(f), length)[0] for f in paths]) * 1e3
+        spread = float(np.sqrt(((single - single.mean(0)) ** 2).sum(1).mean()))
+        rows.append((sign, mm, centre, angle, at, g, float(np.hypot(*(at - centre))), spread))
     return rows
 
 
@@ -142,8 +171,8 @@ def fields(out, run):
     fig, axes = plt.subplots(2, 4, figsize=(15.0, 7.6), constrained_layout=True)
     top = 5.0
     for ax, key in zip(axes.flat, keep):
-        sign, _, centre, angle, length, file = frames[key]
-        xs, ys, v = plane(file)
+        sign, _, centre, angle, length, paths = frames[key]
+        xs, ys, v = averaged(paths)
         speed = np.linalg.norm(v, axis=2)
         edge = lambda w: np.concatenate([[0.0], np.cumsum(w)]) * 1e3
         pc = ax.pcolormesh(edge(widths(xs, length)), edge(widths(ys, SIDE)), speed.T, cmap=RAINBOW, vmin=0.0, vmax=top)
@@ -197,7 +226,7 @@ def curves(out, runs):
         ax.grid(alpha=0.3)
     ax, right = axes[2], axes[2].twinx()
     for run, colour in zip(runs, colours):
-        t = columns(os.path.join(run, "engine.csv"))
+        t = cycles_of(run)[-1]
         ax.plot(t["crank_angle"], np.abs(t["tumble_ratio"]), color=colour, lw=1.6, label=f"tumble ratio, {cells(run)} cells")
         right.plot(t["crank_angle"], t["kinetic_energy"] * 1e3, color=colour, lw=1.2, ls="--")
     ax.set_xlabel("crank angle (degrees)")
@@ -216,7 +245,7 @@ def cells(run):
         if f.startswith("fields_"):
             with h5py.File(os.path.join(run, f)) as h:
                 root = h["VTKHDF"]
-                g = root["internal"] if "internal" in root else root
+                g = root.get("internal", root)
                 counts.append(int(g["NumberOfCells"][:].sum()))
     return max(counts)
 
@@ -234,9 +263,11 @@ def main():
     out, *runs = sys.argv[1:]
     os.makedirs(out, exist_ok=True)
     for run in runs:
-        for sign, mm, centre, angle, at, g, off in path_of(run):
+        print(f"{run}: average over {len(cycles_of(run))} cycles")
+        for sign, mm, centre, angle, at, g, off, spread in path_of(run):
             print(f"{run}: {'intake' if sign > 0 else 'compression':11} piston {mm:3} mm ({angle:6.1f} deg): "
-                  f"centre ({at[0]:4.1f}, {at[1]:4.1f}) mm, measured {centre}, {off:4.1f} mm off, |G1| {abs(g):.2f}")
+                  f"centre ({at[0]:4.1f}, {at[1]:4.1f}) mm, measured {centre}, {off:4.1f} mm off, |G1| {abs(g):.2f}, "
+                  f"single cycles spread {spread:.1f} mm")
     fields(out, runs[0])
     curves(out, runs)
 
