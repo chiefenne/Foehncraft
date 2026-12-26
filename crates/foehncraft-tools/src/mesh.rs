@@ -314,8 +314,9 @@ pub struct HealInput {
     /// Triangle surface (STL, ASCII or binary, or a surface file of
     /// MurmelCraft). It is never changed.
     pub input: PathBuf,
-    /// The new file (ASCII STL, a solid per patch, in the unit of the
-    /// input).
+    /// The new file (ASCII STL, a solid per patch, with the numbers of the
+    /// input; a surface file that states another unit is written in
+    /// millimetres).
     pub output: PathBuf,
     /// Every default repair: also fins and small loose pieces removed,
     /// holes filled, crossings cut. Without it, and without `items`, only
@@ -422,12 +423,19 @@ impl Tool for Heal {
             weld_tol: a.weld_tol,
         };
         // in the unit of the file
-        let input = file::read(&a.input, Some(1.0), Default::default()).map_err(|e| bad(&e))?;
+        let input = file::read(&a.input, None, Default::default()).map_err(|e| bad(&e))?;
         if input.source == Source::Step {
             return Err(bad(
                 "a STEP file holds exact faces: repair it in the CAD program, or save it as an STL",
             ));
         }
+        // an STL states no unit and is read as millimetres: a surface file
+        // in another one is written in millimetres
+        let to_mm = if input.scale == 1e-3 {
+            1.0
+        } else {
+            input.scale / 1e-3
+        };
         let input = input.tagged;
         let mut b = heal::Broken::new(&input).map_err(|e| bad(&e))?;
         if !a.items.is_empty() {
@@ -453,7 +461,20 @@ impl Tool for Heal {
         if repairs.is_empty() {
             ctx.line("nothing to repair this way");
         }
-        std::fs::write(&a.output, heal::to_stl(&b.surface()))
+        let mut healed = b.surface();
+        if to_mm != 1.0 {
+            for x in healed.triangles.iter_mut().flatten().flatten() {
+                *x *= to_mm;
+            }
+            ctx.line(&format!(
+                "the STL is in millimetres: {to_mm} times the numbers of the file"
+            ));
+        }
+        let sizes = heal::Sizes {
+            cell_size: a.cell_size.map(|x| x * to_mm),
+            weld_tol: a.weld_tol.map(|x| x * to_mm),
+        };
+        std::fs::write(&a.output, heal::to_stl(&healed))
             .map_err(|e| bad(&format!("{}: {e}", a.output.display())))?;
         // judged on the file as it is read
         let written = stl::read_tagged(&a.output).map_err(|e| bad(&e))?;
@@ -488,5 +509,43 @@ impl Tool for Heal {
 
     fn exit_code(o: &HealOutput) -> i32 {
         if o.clean { 0 } else { 2 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use foehncraft_flow::engine::BuildInfo;
+    use std::path::Path;
+
+    /// An STL says no unit and is read as millimetres, so the repaired STL
+    /// of a surface file in metres (made from a STEP file) must hold
+    /// millimetres: the 10 mm sphere stays 10 mm. An STL keeps its numbers.
+    #[test]
+    fn heal_writes_a_surface_file_in_metres_as_millimetres() {
+        let data = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../foehncraft-mesh/tests/data/surface/sphere_of_step.vtkhdf");
+        let dir = std::env::temp_dir().join(format!("foehn-heal-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let heal = |input: PathBuf, output: &str| {
+            let input: HealInput = serde_json::from_value(serde_json::json!({
+                "input": input,
+                "output": dir.join(output),
+            }))
+            .unwrap();
+            let mut ctx = Ctx::new(BuildInfo::default());
+            Heal::call(input, &mut ctx).unwrap()
+        };
+        let size = |path: &Path| {
+            let s = file::read(path, None, Default::default()).unwrap();
+            let (lo, hi) = s.into_surface().bounding_box();
+            hi[0] - lo[0]
+        };
+        let first = heal(data.clone(), "first.stl");
+        assert!(first.clean);
+        assert!((size(&first.file) / size(&data) - 1.0).abs() < 1e-6);
+        let second = heal(first.file.clone(), "second.stl");
+        assert_eq!(size(&second.file), size(&first.file));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

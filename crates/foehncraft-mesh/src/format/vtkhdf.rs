@@ -732,10 +732,11 @@ fn open_grid(path: &Path) -> Result<Opened, String> {
 /// surface file of MurmelCraft's patch editor (its `docs/surface-file.md`,
 /// format `murmelcraft_surface` 1.x). The triangles are tagged with their
 /// patch (`CellData/patch`, named by `FieldData/patch_names`); a file
-/// without patches gets one unnamed one. Feature lines are left out. True
-/// with a surface that MurmelCraft made from a STEP file: that is in metres,
-/// others are in the unit of their STL.
-pub fn read_surface(path: &Path) -> Result<(super::stl::Tagged, bool), String> {
+/// without patches gets one unnamed one. Feature lines are left out. With it
+/// the factor from its coordinates to metres where the file states its unit
+/// (`length_unit`, or made from a STEP file: metres); older files of an STL
+/// do not.
+pub fn read_surface(path: &Path) -> Result<(super::stl::Tagged, Option<f64>), String> {
     let len = std::fs::metadata(path).map_err(e)?.len() as usize;
     let file = crate::vtkhdf::hdf5_file().open(path).map_err(e)?;
     if !file.link_exists("VTKHDF") {
@@ -825,14 +826,25 @@ pub fn read_surface(path: &Path) -> Result<(super::stl::Tagged, bool), String> {
             .collect::<Result<_, String>>()?,
         None => vec![0; n],
     };
-    let from_step = text_attr(&root, "step_sha256").is_some();
+    let metres = match text_attr(&root, "length_unit").as_deref() {
+        Some("mm") => Some(1e-3),
+        Some("cm") => Some(1e-2),
+        Some("m") => Some(1.0),
+        Some("in") => Some(0.0254),
+        Some(other) => {
+            return Err(format!(
+                "length_unit `{other}`: this Foehncraft reads mm, cm, m and in"
+            ));
+        }
+        None => text_attr(&root, "step_sha256").map(|_| 1.0),
+    };
     Ok((
         super::stl::Tagged {
             triangles,
             tags,
             solids,
         },
-        from_step,
+        metres,
     ))
 }
 

@@ -464,7 +464,7 @@ Category `mesh`, action `write-files`, version 1.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `input` | string | required | Triangle surface (STL, ASCII or binary, or a surface file of MurmelCraft). It is never changed. |
-| `output` | string | required | The new file (ASCII STL, a solid per patch, in the unit of the input). |
+| `output` | string | required | The new file (ASCII STL, a solid per patch, with the numbers of the input; a surface file that states another unit is written in millimetres). |
 | `all` | boolean | `false` | Every default repair: also fins and small loose pieces removed, holes filled, crossings cut. Without it, and without `items`, only the repairs that keep the shape: near points joined, duplicates and triangles without area out, every shell wound the right way. |
 | `items` | array of integer | `[]` | Repair only these items of `mesh.surface` (all of one kind). |
 | `repair` | any | – | The repair of `items`, one of their `choices` (default: the first). |

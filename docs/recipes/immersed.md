@@ -262,7 +262,7 @@ type = "wall"
 | File | Unit without `scale` | Patches with `patches = "solids"` |
 |---|---|---|
 | STL | millimetres | the solids of an ASCII file |
-| surface file of MurmelCraft (`.vtkhdf`) | that of its STL, millimetres; metres when MurmelCraft made it from a STEP file (the file says so) | its patches |
+| surface file of MurmelCraft (`.vtkhdf`) | the one the file states (`length_unit`, chosen in MurmelCraft); older files: millimetres, or metres when made from a STEP file | its patches |
 | STEP | the unit the file states | the named faces, all others under the name of their part |
 
 `scale` is always the factor from the numbers of the file to metres; for STEP it comes on top (`scale = 2.0` doubles the part). The log lists for each body what was read, the unit and the size of its box (IMM010). Read that line first when a drag looks a million times off.

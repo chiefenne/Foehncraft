@@ -65,6 +65,37 @@ fn a_surface_file_of_a_step_file_is_in_metres() {
     assert_eq!(step.tagged.triangles, file.tagged.triangles);
 }
 
+/// The unit that a surface file states (`length_unit`, chosen in MurmelCraft)
+/// is taken, also over the STEP file it came from; a scale still wins, and a
+/// unit nobody knows is refused, not guessed.
+#[cfg(feature = "hdf5")]
+#[test]
+fn a_surface_file_states_its_unit() {
+    let path = std::env::temp_dir().join(format!("foehncraft_unit_{}.vtkhdf", std::process::id()));
+    let with = |from: &str, unit: &str| {
+        std::fs::copy(data(from), &path).unwrap();
+        let file = foehncraft_mesh::vtkhdf::hdf5_file().open_rw(&path).unwrap();
+        let text: hdf5_metno::types::VarLenUnicode = unit.parse().unwrap();
+        (file.group("VTKHDF").unwrap())
+            .new_attr::<hdf5_metno::types::VarLenUnicode>()
+            .create("length_unit")
+            .unwrap()
+            .write_scalar(&text)
+            .unwrap();
+        drop(file);
+        read(&path, None, Resolution::Fine).map(|f| f.scale)
+    };
+    for (unit, metres) in [("mm", 1e-3), ("cm", 1e-2), ("m", 1.0), ("in", 0.0254)] {
+        assert_eq!(with("blown_cylinder.vtkhdf", unit), Ok(metres), "{unit}");
+    }
+    let own = read(&path, Some(2.0), Resolution::Fine).unwrap();
+    assert_eq!(own.scale, 2.0);
+    assert_eq!(with("sphere_of_step.vtkhdf", "mm"), Ok(1e-3));
+    let e = with("blown_cylinder.vtkhdf", "furlong").unwrap_err();
+    assert!(e.contains("furlong"), "{e}");
+    let _ = std::fs::remove_file(&path);
+}
+
 /// The feature lines of a surface file 1.1 stand before the triangles in its
 /// cell arrays: the triangles still get their own patches.
 #[cfg(feature = "hdf5")]

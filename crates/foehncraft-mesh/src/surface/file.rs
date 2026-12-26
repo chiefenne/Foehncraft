@@ -4,7 +4,7 @@
 //! | File | Unit | Patches |
 //! |---|---|---|
 //! | STL, ASCII or binary | none in the file: millimetres unless `scale` says otherwise | the solids of an ASCII file; the attributes of a binary one |
-//! | surface file of MurmelCraft (`.vtkhdf`, PolyData) | metres when it was made from a STEP file (it says so), else that of its STL: millimetres unless `scale` says otherwise | its patches |
+//! | surface file of MurmelCraft (`.vtkhdf`, PolyData) | the one the file states (`length_unit`), else metres when it was made from a STEP file, else millimetres; `scale` is taken instead | its patches |
 //! | STEP (`.step`, `.stp`) | in the file; `scale` is a factor on top (default 1) | the named faces, other faces after their part |
 //!
 //! The STEP reader and its triangles are the crate `mesh-step`, shared with
@@ -96,6 +96,8 @@ impl Loaded {
             Source::Step if self.scale == 1.0 => w += ", unit from the file",
             _ if self.scale == 1e-3 => w += ", in millimetres",
             _ if self.scale == 1.0 => w += ", in metres",
+            _ if self.scale == 1e-2 => w += ", in centimetres",
+            _ if self.scale == 0.0254 => w += ", in inches",
             s => {
                 w += &format!(
                     ", {} times {}",
@@ -146,10 +148,8 @@ pub fn read(path: &Path, scale: Option<f64>, resolution: Resolution) -> Result<L
     let mut unit = MILLIMETRES;
     let (source, tagged) = if bytes.starts_with(b"\x89HDF\r\n\x1a\n") {
         drop(bytes);
-        let (tagged, metres) = surface_file(path).map_err(named)?;
-        if metres {
-            unit = 1.0;
-        }
+        let (tagged, stated) = surface_file(path).map_err(named)?;
+        unit = stated.unwrap_or(unit);
         (Source::SurfaceFile, tagged)
     } else if is_step(&bytes) {
         unit = 1.0; // read in metres
@@ -172,12 +172,12 @@ pub fn read(path: &Path, scale: Option<f64>, resolution: Resolution) -> Result<L
 }
 
 #[cfg(feature = "hdf5")]
-fn surface_file(path: &Path) -> Result<(Tagged, bool), String> {
+fn surface_file(path: &Path) -> Result<(Tagged, Option<f64>), String> {
     crate::format::vtkhdf::read_surface(path)
 }
 
 #[cfg(not(feature = "hdf5"))]
-fn surface_file(_: &Path) -> Result<(Tagged, bool), String> {
+fn surface_file(_: &Path) -> Result<(Tagged, Option<f64>), String> {
     Err("a surface file needs a foehn built with HDF5 (feature `hdf5`)".into())
 }
 
