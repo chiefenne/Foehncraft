@@ -1,0 +1,190 @@
+# A detonation in a 20 ft container with a spring relief plate in its roof
+# (relief valve plan, stage RV6, the contrast to the vented deflagration).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/hydrogen_container_detonation.toml
+#   python3 -m tools.plot.detonation container target/pictures output/hydrogen_container_detonation
+#
+# The container, the roof vent, the plate and its spring of
+# hydrogen_container_relief_valve.toml, filled with 30 vol% hydrogen in
+# air, and a strong igniter at the left end (a pocket of 30 cm at 100 bar)
+# that starts a detonation at once. The wave crosses the 6 m at about
+# 2000 m/s, in 3 ms; the walls it hits see its pressure of 15 bar two to
+# three times over when it reflects. The plate lifts off when the wave
+# has passed below it: a relief valve sized for a deflagration does nothing
+# for the pressure of a detonation.
+#
+# The gap under the seated plate is 2 cm high in the mesh (4 cells); the
+# seal opens by the share lift/(lift + gap) of its faces, so the leak is
+# that of the real lift and the gap cells do not set the time step.
+#
+# A demonstration (hero), not a validated blast: 2D, rigid walls, no
+# friction, a stop that holds whatever hits it.
+
+case_format = "0.7"
+
+[constants]
+y_H2 = 0.0290752           # 30 vol% H2 in air (21 % O2, 79 % N2)
+y_O2 = 0.2261454
+y_O2_air = 0.232909
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [0.0, 0.0, 0.0]
+upper = [6.0, 5.5, 0.02]
+cells = [300, 182, 1]
+remove = [
+  { lower = [0.0, 2.4, -1.0], upper = [2.5, 2.5, 1.0], name = "roof" },
+  { lower = [3.5, 2.4, -1.0], upper = [6.0, 2.5, 1.0], name = "roof" },
+  { lower = [2.3, 2.52, -1.0], upper = [3.7, 2.55, 1.0], name = "plate" },
+]
+split = [
+  { boundary = "xmin", axis = "y", at = 2.5, name = "open_left" },
+  { boundary = "xmax", axis = "y", at = 2.5, name = "open_right" },
+]
+
+[[mesh.generate.segments.y]]
+to = 2.4
+cells = 120
+[[mesh.generate.segments.y]]
+to = 2.5
+cells = 6
+[[mesh.generate.segments.y]]
+to = 2.52
+cells = 3
+[[mesh.generate.segments.y]]
+to = 2.55
+cells = 3
+[[mesh.generate.segments.y]]
+to = 5.5
+cells = 50
+ratio = 10.0
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas; the mixture of species replaces its molar mass and c_p"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+# the igniter: a pocket of 30 cm at the left wall, a third of the way up;
+# with 15 cm the blast fades and leaves a flame behind
+[initial]
+pressure = "if(sqrt(x^2 + (y - 0.8)^2) < 0.3, 1.0e7, 101325.0)"
+
+[energy]
+initial = "if(sqrt(x^2 + (y - 0.8)^2) < 0.3, 3000.0, 300.0)"
+density = "compressible"
+
+[compressible]
+method = "explicit"
+
+[species]
+names = ["H2", "O2", "H2O", "N2"]
+initial = { mass_fractions = { H2 = "if(y < 2.5, y_H2, 0)", O2 = "if(y < 2.5, y_O2, y_O2_air)", H2O = 0.0 } }
+
+[chemistry]
+mechanism = "hydrogen-global-1"
+interaction = "flame-speed"
+
+[chemistry.deflagration]
+laminar_speed = 2.1          # m/s, 30 vol% H2-air at 300 K, 1 bar
+
+[chemistry.detonation]       # the ignition delays of konnov-h2
+
+[[bodies]]
+name = "relief_plate"
+boundary = "plate"
+axis = [0.0, 1.0, 0.0]
+mass = 30.0                  # kg per metre of depth: the plate
+lift = [0.0, 0.1]            # seat, stop (m): the harmonic morphing folds this mesh past 12 cm
+restitution = 0.3
+gravity = [0.0, -9.81, 0.0]
+
+[[bodies.springs]]
+name = "main"
+type = "linear"
+k = 6.0e4                    # N/m per metre
+preload = 1.2e4              # N per metre at the seat
+mass = 9.0                   # kg per metre: a third moves with the plate
+
+[[bodies.springs]]
+name = "damper"
+type = "damper"
+damping = 1500.0             # N s/m per metre
+
+[mesh_motion]
+body = "relief_plate"
+morphing = "harmonic"
+rigid = 0.0
+
+# the vent plane stays put: the gap layers stretch evenly with the lift
+[[mesh_motion.pin]]
+lower = [2.5, 2.4999, -1.0]
+upper = [3.5, 2.5001, 1.0]
+
+[[mesh_motion.seal]]
+lower = [2.3999, 2.5, -1.0]
+upper = [2.4001, 2.52, 1.0]
+[[mesh_motion.seal]]
+lower = [3.5999, 2.5, -1.0]
+upper = [3.6001, 2.52, 1.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.roof]
+type = "wall"
+[boundary.roof.energy]
+heat_flux = 0.0
+[boundary.plate]
+type = "wall"
+[boundary.plate.energy]
+heat_flux = 0.0
+[boundary.open_left]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.open_right]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+time_step = 1.0e-7
+end_time = 0.012
+
+[[output.probes]]
+name = "far_wall"
+point = [5.99, 1.2, 0.01]
+[[output.probes]]
+name = "below_plate"
+point = [3.0, 2.35, 0.01]
+
+[output]
+wall_csv = false
+fields_interval = 2.0e-4

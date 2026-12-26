@@ -54,6 +54,12 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("foehncraft-circuits", &["foehncraft-kernels"]),
     // The optimisers (step 30, D386): MMA and GCMMA, no dependency on the solver.
     ("foehncraft-opt", &[]),
+    // The discrete adjoint (L17): the residual and its reverse sweep on the
+    // kernels and the discretisation, below the flow solver that uses it.
+    (
+        "foehncraft-adjoint",
+        &["foehncraft-core", "foehncraft-kernels", "foehncraft-fv"],
+    ),
     // Smoothed particle hydrodynamics (step 40, L56): the pair kernels, and
     // the surfaces and the point files of the mesh crate.
     (
@@ -81,6 +87,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "foehncraft-circuits",
             // MMA for the topology search (T1b)
             "foehncraft-opt",
+            // the discrete adjoint (L17)
+            "foehncraft-adjoint",
             // thermal radiation in the energy equation (R1b)
             "foehncraft-radiation",
             // bodies moved by the flow, which move the mesh (RV2)
@@ -133,6 +141,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "foehncraft-particles",
             // the line-by-line reference of gas radiation (RA3)
             "foehncraft-radiation",
+            // fronts and offspring of the settings search (D566)
+            "foehncraft-opt",
         ],
     ),
     // The front ends. `foehncraft-flow` for its types (diagnostics, build

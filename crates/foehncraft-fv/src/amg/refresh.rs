@@ -36,6 +36,7 @@ use super::reduction::{self, ReductionSettings};
 use super::setup::{self, Hierarchy};
 use crate::backend::cpu::HostDevice;
 use anyhow::Result;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -214,7 +215,8 @@ fn refreshes(p: &Plan, a: &Csr) -> bool {
         && !p
             .fine
             .val
-            .iter()
+            .par_iter()
+            .with_min_len(4096)
             .zip(&a.val)
             .all(|(x, y)| x.to_bits() == y.to_bits())
 }
@@ -239,7 +241,7 @@ pub fn aggregation(a: Csr, s: &AmgSettings, plan: &mut Option<Plan>) -> Result<(
             }
         }
         let full = plan.as_ref().map_or(0, |p| p.full);
-        let fine = a.clone();
+        let fine = a.par_copy();
         let mut levels = Vec::new();
         let h = setup::build_on(a, s, Some(&mut levels))?;
         let flat = Flat::aggregation(&fine, levels, &h, s)?;
@@ -280,7 +282,7 @@ pub fn reduction(
         }
     }
     let full = plan.as_ref().map_or(0, |p| p.full);
-    let fine = a.clone();
+    let fine = a.par_copy();
     let mut levels = Vec::new();
     let h = reduction::build_on(a, s, Some(&mut levels))?;
     let flat = Flat::reduction(&fine, levels, &h, s)?;

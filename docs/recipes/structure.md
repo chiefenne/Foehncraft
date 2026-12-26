@@ -10,6 +10,7 @@ Part of the [Recipes](../recipes.md): the linear structural solver `foehncraft-s
 | 300 | [Model a thick part as a solid, from Gmsh or as a block](#structure-solid) |
 | 302 | [Let a reed touch its seat and its stop](#structure-contact) |
 | 515 | [Compute the residual stress of a part that freezes](#structure-solidification) |
+| 532 | [Get the force curve of a coil spring from its wire](#coil-spring) |
 | 308 | [Load a structure with the temperatures of a flow case](#structure-temperature-field) |
 
 ---
@@ -433,3 +434,67 @@ Part of the [Recipes](../recipes.md): the linear structural solver `foehncraft-s
 6. If a step ends in `STR005`, take more steps (`steps_per_file`,
    `cool_steps`). Large compact parts go to the iterative solver by
    themselves; `solver = "direct"` names an unknown that is free to move.
+
+<a id="coil-spring"></a>
+## 532. Get the force curve of a coil spring from its wire
+
+1. Write the spring as a beam line with a `helix` about it. `from` and `to`
+   lie on the axis at the centre of the wire; the large end of a cone goes
+   to `from`, on the base:
+
+   ```toml
+   [materials.spring_steel]
+   young = 206e9
+   poisson = 0.3
+   density = 7850.0
+
+   [sections.wire]
+   shape = "circle"
+   diameter = 0.016
+
+   [[beams]]
+   name = "coil"
+   from = [0.0, 0.0, 0.0]
+   to = [0.0, 0.0, 0.42]
+   helix = { diameter = 0.30, end_diameter = 0.10, turns = 4.5 }
+   elements = 216            # 48 per turn: 0.4 % on the stiffness
+   section = "wire"
+   material = "spring_steel"
+
+   [spring_curve]
+   beam = "coil"
+   stroke = 0.32             # the largest deflection from the free length
+   points = 65
+   installed = 0.20          # the deflection with the valve shut
+   ```
+
+   No supports: the tool holds the first node on the base and moves the
+   last one.
+
+2. Run it. The input file names the case and the output folder:
+
+   ```sh
+   target/release/foehn call structure.coilcurve --input examples/cases/tools/relief_valve_coil.json
+   ```
+
+3. Read the line it prints: the stiffness at the free length against the
+   text book value G d⁴/(8 ∫ D³ dn). They should agree within about 1 %; a
+   larger gap means too few elements per turn or a steep pitch.
+
+4. Copy the block of `spring.toml` into the case of the body or the flow, in
+   place of a `linear` spring. Its deflection starts at the installed
+   length, so its first force is the preload; its mass and the share that
+   moves with the plate are filled in.
+
+5. If the output says that two coils touch, the curve ends there and
+   `spring.toml` has a `block`. Give a cone more taper (more than one wire
+   diameter of radius per turn) if it should nest instead.
+
+6. The modes of the same coil, for its surge: add `[analysis] modes = 6`
+   and `[[supports]]` at both ends, and run `structure.run`.
+
+7. `python3 -m tools.plot.coil_spring <output> <pictures>` draws the wire at
+   four lifts, the curve and an animation of one stroke.
+
+The checks of the feature: `python3 tools/check/relief_valve_spring.py`.
+Gallery: [532](../gallery/structure.md#coil-spring).

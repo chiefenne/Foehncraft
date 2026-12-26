@@ -516,27 +516,27 @@ fn reference_q(case: &FlowCase) -> Option<f64> {
 
 /// One monitor resolved on the mesh.
 #[derive(Debug, Clone)]
-struct Resolved {
-    name: String,
-    quantity: String,
+pub(crate) struct Resolved {
+    pub(crate) name: String,
+    pub(crate) quantity: String,
     /// The boundary faces (indices into the faces of the mesh).
-    faces: Vec<usize>,
+    pub(crate) faces: Vec<usize>,
     /// The cells of a volume quantity.
-    cells: Vec<usize>,
-    field: Option<String>,
-    axis: [f64; 3],
-    origin: [f64; 3],
-    omega: f64,
-    parts: bool,
-    of: Option<usize>,
-    direction: [f64; 3],
-    scale: f64,
-    expression: Option<String>,
-    unit: String,
+    pub(crate) cells: Vec<usize>,
+    pub(crate) field: Option<String>,
+    pub(crate) axis: [f64; 3],
+    pub(crate) origin: [f64; 3],
+    pub(crate) omega: f64,
+    pub(crate) parts: bool,
+    pub(crate) of: Option<usize>,
+    pub(crate) direction: [f64; 3],
+    pub(crate) scale: f64,
+    pub(crate) expression: Option<String>,
+    pub(crate) unit: String,
     /// Faces of walls (by position in `faces`).
-    wall: Vec<bool>,
+    pub(crate) wall: Vec<bool>,
     /// The first column of this monitor in the row.
-    column: usize,
+    pub(crate) column: usize,
 }
 
 /// The last value of one column of `monitors.csv` (`result.json`).
@@ -553,7 +553,7 @@ pub struct MonitorValue {
 /// The monitors of a run on its mesh.
 #[derive(Debug, Clone)]
 pub struct Monitors {
-    list: Vec<Resolved>,
+    pub(crate) list: Vec<Resolved>,
     order: Vec<usize>,
     columns: Vec<crate::csvhead::Column>,
 }
@@ -737,6 +737,12 @@ impl Monitors {
             order: order(case)?,
             columns,
         }))
+    }
+
+    /// The monitors in the order their values follow from each other
+    /// (places in the list).
+    pub(crate) fn order(&self) -> &[usize] {
+        &self.order
     }
 
     /// The columns of the values (after the index columns).

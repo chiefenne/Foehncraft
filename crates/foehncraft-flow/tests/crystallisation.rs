@@ -1,4 +1,4 @@
-//! A melt that crystallises by its cooling rate (step 41, stage P4, D560):
+//! A melt that crystallises by its cooling rate (step 41, stage P4, D553):
 //! `[vof.phase.crystallisation]`,
 //! docs/requirements/step41-melting-solidification.md.
 
