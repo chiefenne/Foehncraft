@@ -1,0 +1,64 @@
+# The residual stress of a moulded ABS strip, against the measured one:
+# plastics stage R2 (step 41). It reads the temperatures and pressures of
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_abs_strip.toml
+#
+# (run that first), then
+#
+#   cargo run --release -p foehncraft-cli -- call structure.run --input '{ "case": "examples/cases/structure/mould_abs_slab.toml" }'
+#
+# A slab of 20 mm in the middle of the strip, held by the mould while it
+# cools and free after that; the ends stay plane and the width shrinks as one.
+# Measured by the removal of layers (figure 16 of Zoetelief, Douven & Ingen
+# Housz, Polym. Eng. Sci. 36 (1996) 1886).
+
+[structure]
+name = "mould_abs_slab"
+
+[materials.abs]
+young = 2.80e9                 # from G = 1012 MPa and the compressibility of the Tait law
+poisson = 0.385
+density = 1035.0
+expansion = 7.84e-5            # a third of the slope of the Tait law of the solid
+solidus = 363.0                # the glass transition
+# the mean relaxation time of the four fast modes, 0.303 s at 373 K, moved
+# by exp(0.3291 (373 K - T)): the shift law of the source below Tg
+relaxation_time = [[323.0, 4.24e6], [333.0, 1.58e5], [343.0, 5.86e3], [348.0, 1.13e3], [353.0, 218.0], [355.0, 113.0], [357.0, 58.6], [359.0, 30.3], [361.0, 15.7], [363.0, 8.13]]
+
+[[solids]]
+name = "slab"
+material = "abs"
+[solids.block]
+origin = [0.1425, 0.0, 0.0]
+size = [0.020, 0.0025, 0.001]
+divisions = [16, 40, 1]
+
+[[supports]]
+at = [0.1425, 0.0, 0.0]
+fix = ["all"]
+[[supports]]
+at = [0.1625, 0.0, 0.0]
+fix = ["uy", "uz"]
+[[supports]]
+at = [0.1425, 0.0025, 0.0]
+fix = ["uz"]
+
+[solidification]
+series = "../../../output/mould_abs_strip/series.json"
+pressure = "pressure"
+pressure_reference = 101325.0
+steps_per_file = 2
+cool_to = 296.0
+cool_steps = 6
+held = [
+    { part = "slab", surface = "xmin", fix = ["all"] },
+    { part = "slab", surface = "xmax", fix = ["all"] },
+    { part = "slab", surface = "ymin", fix = ["all"] },
+    { part = "slab", surface = "ymax", fix = ["all"] },
+    { part = "slab", surface = "zmin", fix = ["uz"] },
+    { part = "slab", surface = "zmax", fix = ["uz"] },
+]
+flat = [{ part = "slab", surface = "zmax", along = "z" }]
+
+[points]
+middle = [0.1525, 0.00125, 0.0005]

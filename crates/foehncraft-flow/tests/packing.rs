@@ -162,6 +162,37 @@ fn a_heated_melt_in_a_closed_cavity_builds_its_exact_pressure() {
     );
 }
 
+/// The same melt in a mould that gives: the cavity widens by C p, so the
+/// pressure p is that of β ΔT = κ p + ln(1 + C p), about half as high with
+/// C = κ.
+#[test]
+fn a_mould_that_gives_takes_pressure_off_a_heated_melt() {
+    let t = text("melt_heated_cavity.toml");
+    let t = with(
+        &t,
+        "compressibility = 1.0e-9 ",
+        "mould_compliance = 1.0e-9\ncompressibility = 1.0e-9 ",
+    );
+    let dir = ran(&t, "gives");
+    let (beta, kappa, give, air) = (1.0e-5_f64, 1.0e-9_f64, 1.0e-9_f64, 101_325.0_f64);
+    let rise = last(&dir, "probes.csv", "centre_p") - air;
+    let warmer = last(&dir, "probes.csv", "centre_T") - 500.0;
+    let mass = last(&dir, "vof.csv", "pvt_mass");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut exact = 0.0;
+    for _ in 0..50 {
+        exact = (beta * warmer - (give * exact).ln_1p()) / kappa * 0.5 + 0.5 * exact;
+    }
+    assert!(
+        (rise / exact - 1.0).abs() < 2e-3,
+        "the pressure rose by {rise:.1} Pa, the exact law gives {exact:.1} Pa"
+    );
+    assert!(
+        (mass / 5.0e-6 - 1.0).abs() < 1e-6,
+        "the cavity holds {mass:.9e} kg of 5e-6"
+    );
+}
+
 /// The other way round: a melt cooled in a closed cavity carries no
 /// tension. Its pressure stays that of the air, it comes off the wall, and
 /// the void takes the volume the melt gave up, 1 − exp(−β ΔT).
@@ -292,4 +323,82 @@ fn a_pvt_table_refuses_what_it_does_not_have() {
         "compressibility = 1.0e-8\nexpansion = 1.0e-4\nreference_temperature = 500.0",
     );
     assert_eq!(code(&cold), "PVT002");
+}
+
+/// Friction beside a frozen layer: the lower half of a slit is frozen (its
+/// viscosity is the cap, five million times that of the melt), the lid
+/// shears the upper half. The heat is τ γ̇ = η (U/g)² in the melt and
+/// nothing in the frozen layer; the gap g ends at the last centre of the
+/// melt cells, half a cell above the frozen layer. (The dissipation of the
+/// cell gradients put the cap on the shear of the melt here.)
+#[test]
+fn friction_heats_the_melt_and_not_the_frozen_layer_beside_it() {
+    let t = text("melt_heated_cavity.toml");
+    let (head, rest) = t.split_once("[vof.phase.pvt]").unwrap();
+    let (_, rest) = rest.split_once("[[vof.phase]]").unwrap();
+    let (middle, _) = rest.split_once("[energy]").unwrap();
+    let head = with(
+        head,
+        "index = 1.0",
+        "index = 1.0\nmax = 5.0e9\nno_flow_temperature = 450.0",
+    );
+    let head = with(&head, "cells = [20, 8, 1]", "cells = [20, 16, 1]");
+    let t = format!(
+        r#"{head}[[vof.phase]]{middle}[energy]
+initial = "if(y < 0.0005, 400.0, 500.0)"
+viscous_heating = true
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+velocity = [0.1, 0.0, 0.0]
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-3
+steps = 100
+
+[output]
+fields_every = 100
+
+[[output.probes]]
+name = "melt"
+point = [0.002625, 0.00078125, 0.0005]
+[[output.probes]]
+name = "frozen"
+point = [0.002625, 0.00021875, 0.0005]
+
+[verification]
+require_convergence = false
+"#
+    );
+    let dir = ran(&t, "friction");
+    let melt = last(&dir, "probes.csv", "melt_T") - 500.0;
+    let frozen = last(&dir, "probes.csv", "frozen_T") - 400.0;
+    let _ = std::fs::remove_dir_all(&dir);
+    let gap = 0.0005 - 0.5 * 0.001 / 16.0;
+    let exact = 1000.0 * (0.1_f64 / gap).powi(2) * 0.1 / (1000.0 * 2000.0);
+    assert!(
+        (melt / exact - 1.0).abs() < 0.02,
+        "the melt warmed by {melt:.4} K, the exact heat gives {exact:.4} K"
+    );
+    assert!(
+        frozen.abs() < 1e-3 * exact,
+        "the frozen layer warmed by {frozen:.2e} K"
+    );
 }

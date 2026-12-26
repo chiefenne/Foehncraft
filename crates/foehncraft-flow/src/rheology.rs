@@ -800,6 +800,78 @@ fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
     Ok(())
 }
 
+/// The friction heat of a melt beside a gas, per cell (W/m³): what the
+/// viscous stresses of the momentum rows take from the motion, face by face,
+/// μ_f (u_N − u_P)² S/d. `None` without a melt in `[vof]`.
+///
+/// The dissipation of the cell gradients, μ ∇u:∇u, fails here: a frozen cell
+/// beside flowing melt has a gradient (from its outer face) and the viscosity
+/// cap, and so a heat that no stress does. The face form has the stress that
+/// the rows hold. A face at the cap of the law makes no heat: what moves
+/// there is the creep of the cap, not a flow of the melt, and a residual of
+/// the solver of a millimetre per second would heat the frozen layer by
+/// hundreds of kelvin. The heat of a face goes to its two cells by the melt they
+/// hold, so that the gas, which has no heat capacity to speak of, takes none.
+pub(crate) fn friction_heat(fl: &mut Flow) -> Result<Option<Vec<f64>>> {
+    let Some(r) = fl.rheology.as_deref() else {
+        return Ok(None);
+    };
+    let Some((phase, _)) = r.phase else {
+        return Ok(None);
+    };
+    let cap = 0.5 * r.law.kernel().max;
+    let mut down = |b: crate::device::Buf3| -> Result<[Vec<f64>; 3]> {
+        Ok([
+            fl.dev.download(b.x)?,
+            fl.dev.download(b.y)?,
+            fl.dev.download(b.z)?,
+        ])
+    };
+    let (u, ub) = (down(fl.f.u)?, down(fl.f.ub)?);
+    let face = fl.dev.face_viscosity();
+    let mu = fl.dev.download(face)?;
+    let Some(v) = fl.vof.as_deref() else {
+        return Ok(None);
+    };
+    let d = &fl.disc;
+    let nc = d.n_cells;
+    let ni = d.n_faces - ub[0].len();
+    let melt = |c: usize| {
+        let a = v.alpha_host[c].clamp(0.0, 1.0);
+        if phase == 0 { a } else { 1.0 - a }
+    };
+    let mut heat = vec![0.0; nc];
+    for f in 0..d.n_faces {
+        if mu[f] >= cap {
+            continue;
+        }
+        let o = d.owner[f] as usize;
+        if f >= ni {
+            let b = f - ni;
+            if fl.bc.mom_kind[b] == foehncraft_kernels::flow::MOM_FIXED {
+                let sq: f64 = (0..3).map(|i| (ub[i][b] - u[i][o]).powi(2)).sum();
+                heat[o] += mu[f] * d.dgeo[f] * sq;
+            }
+            continue;
+        }
+        let n = d.neighbour[f] as usize;
+        let sq: f64 = (0..3).map(|i| (u[i][n] - u[i][o]).powi(2)).sum();
+        let e = mu[f] * d.dgeo[f] * sq;
+        let (a, b) = (melt(o), melt(n));
+        let share = if a + b > 1e-6 { a / (a + b) } else { 0.5 };
+        heat[o] += share * e;
+        // (a periodic face stands once on each side, a face to another
+        // rank once on each rank)
+        if f < d.periodic && n < nc {
+            heat[n] += (1.0 - share) * e;
+        }
+    }
+    for (h, v) in heat.iter_mut().zip(&d.cell_volume) {
+        *h /= v;
+    }
+    Ok(Some(heat))
+}
+
 /// The host copies of the viscosity for the output, if the device has
 /// newer ones: per face what the forces and y⁺ read, per cell the fields.
 pub(crate) fn refresh_fields(fl: &mut Flow) -> Result<()> {
