@@ -16,6 +16,7 @@ mod beams;
 mod bodies;
 mod contact;
 mod dynamics;
+mod finite;
 mod growing;
 mod mapping;
 mod shells;

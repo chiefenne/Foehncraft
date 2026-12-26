@@ -73,6 +73,23 @@ pub struct AnalysisKeys {
     /// Default 0 (the lowest modes); negative for a free structure.
     #[serde(default)]
     pub shift: f64,
+    /// Number of buckling factors (0: no buckling analysis): the smallest
+    /// positive multiples of the loads, thermal strains and prescribed
+    /// displacements at which a model of solids buckles (stage R4).
+    #[serde(default)]
+    pub buckling: usize,
+    /// Solve the static problem for large deflections (a model of solids):
+    /// displacements and rotations of any size, small strains.
+    #[serde(default)]
+    pub large_deflection: bool,
+    /// `large_deflection`: the loads grow in this many steps (10).
+    #[serde(default)]
+    pub load_steps: Option<usize>,
+    /// `large_deflection`: the part starts out of shape by its first
+    /// buckling shape with this largest offset (m). A part that is exactly
+    /// flat stays flat however far past its buckling load it is.
+    #[serde(default)]
+    pub imperfection: Option<f64>,
 }
 
 /// `[materials.<name>]`: isotropic linear elastic.
@@ -109,6 +126,75 @@ pub struct Material {
     /// constant outside); default: the stress does not relax.
     #[serde(default)]
     pub relaxation_time: Option<Vec<[f64; 2]>>,
+    /// `[materials.<name>.fibres]`: short fibres in this material, which
+    /// is then their matrix (stage R4; solids only).
+    #[serde(default)]
+    pub fibres: Option<FibreKeys>,
+}
+
+/// `[materials.<name>.fibres]`: the short fibres of a filled plastic. The
+/// stiffness and the expansion of a solid part then depend on where its
+/// fibres point ([`crate::fibre`]): the part's `orientation`, or a
+/// `[[fibre_fields]]` entry.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FibreKeys {
+    /// Young's modulus of the fibres (Pa).
+    pub young: f64,
+    /// Poisson's ratio of the fibres.
+    pub poisson: f64,
+    /// Linear expansion coefficient of the fibres (1/K); default 0.
+    #[serde(default)]
+    pub expansion: f64,
+    /// Volume share of the fibres, 0 to below 1.
+    pub volume_fraction: f64,
+    /// Length over diameter.
+    pub aspect_ratio: f64,
+    /// How the fourth orientation tensor follows from the second:
+    /// `hybrid` (default), `quadratic` or `linear`.
+    #[serde(default)]
+    pub closure: crate::fibre::Closure,
+}
+
+/// `[[fibre_fields]]`: the orientation of the fibres from a result of the
+/// flow solver (`[fibres]` there): the cell fields `fibre_xx`, `fibre_yy`,
+/// `fibre_zz`, `fibre_xy`, `fibre_yz`, `fibre_zx`. Every solid element
+/// takes the orientation of the cell nearest to its centre.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FibreField {
+    /// The solid parts it applies to.
+    pub parts: Vec<String>,
+    /// The flow result (`.vtkhdf`), relative to the case file.
+    pub file: String,
+    /// The zones of the flow mesh it comes from; empty: every cell.
+    #[serde(default)]
+    pub zones: Vec<String>,
+    /// Added to the structural coordinates to reach the flow mesh (m).
+    #[serde(default)]
+    pub offset: [f64; 3],
+    /// Largest distance from an element centre to the nearest cell centre
+    /// (m); default the size of that cell.
+    #[serde(default)]
+    pub max_distance: Option<f64>,
+}
+
+/// What the fibres of a solid part are, for the report.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct FibreInfo {
+    /// The part.
+    pub part: String,
+    /// Its elements.
+    pub elements: usize,
+    /// `orientation` of the part, or the file of the field.
+    pub source: String,
+    /// The mean orientation of its elements (xx, yy, zz, xy, yz, zx).
+    pub mean_orientation: [f64; 6],
+    /// Young's moduli along x, y and z of the mean orientation (Pa).
+    pub young: [f64; 3],
+    /// Expansion coefficients along x, y and z of the mean orientation
+    /// (1/K).
+    pub expansion: [f64; 3],
 }
 
 /// Shape of a section.
@@ -267,6 +353,10 @@ pub struct SolidKeys {
     pub block: Option<BlockKeys>,
     /// Material name.
     pub material: String,
+    /// The orientation tensor of the fibres of the whole part (xx, yy, zz,
+    /// xy, yz, zx; trace 1), for a material with `fibres`.
+    #[serde(default)]
+    pub orientation: Option<[f64; 6]>,
 }
 
 /// `[[contacts]]`: a rigid plane (a seat, a stop) that the nodes of a part
@@ -883,6 +973,9 @@ pub struct Case {
     /// `[[temperature_fields]]`: temperatures mapped from a flow result.
     #[serde(default)]
     pub temperature_fields: Vec<TemperatureField>,
+    /// `[[fibre_fields]]`: fibre orientations mapped from a flow result.
+    #[serde(default)]
+    pub fibre_fields: Vec<FibreField>,
     /// `[histories]`.
     #[serde(default)]
     pub histories: BTreeMap<String, History>,
@@ -1024,6 +1117,8 @@ pub struct Built {
     pub mapped: Vec<MappedField>,
     /// The mapped temperature of each node (K; NaN where none).
     pub node_temperature: Vec<f64>,
+    /// The solid parts with fibres.
+    pub fibres: Vec<FibreInfo>,
 }
 
 fn positive(v: Option<f64>, what: &str) -> Result<f64, Error> {
@@ -1173,6 +1268,12 @@ pub fn build(case: &Case) -> Result<Built, Error> {
                 b.name, b.material
             ))
         })?;
+        if mat.fibres.is_some() {
+            return Err(bad(format!(
+                "beam `{}`: its material `{}` has `fibres`, which are for solid parts (`[[solids]]`)",
+                b.name, b.material
+            )));
+        }
         let props = section_props(&b.section, sec, mat, b.theory.unwrap_or(Theory::Timoshenko))?;
         model.props.push(props);
         let pi = model.props.len() - 1;
@@ -1231,6 +1332,12 @@ pub fn build(case: &Case) -> Result<Built, Error> {
                 p.name, p.material
             ))
         })?;
+        if mat.fibres.is_some() {
+            return Err(bad(format!(
+                "plate `{}`: its material `{}` has `fibres`, which are for solid parts (`[[solids]]`)",
+                p.name, p.material
+            )));
+        }
         if !(mat.young > 0.0 && mat.density > 0.0 && mat.poisson > -1.0 && mat.poisson < 0.5) {
             return Err(bad(format!(
                 "plate `{}`: the material needs young > 0, density > 0 and −1 < poisson < 0.5",
@@ -1731,6 +1838,7 @@ pub fn build(case: &Case) -> Result<Built, Error> {
         &plate_thermal,
         &solid_alpha,
     )?;
+    let fibres = apply_fibres(case, &mut model, &solids)?;
     let mut contacts = Vec::new();
     for ck in &case.contacts {
         let what = format!("[[contacts]] `{}`", ck.name);
@@ -1796,7 +1904,200 @@ pub fn build(case: &Case) -> Result<Built, Error> {
         points,
         mapped,
         node_temperature,
+        fibres,
     })
+}
+
+/// The stiffness by direction of the solid parts whose material has
+/// `fibres` (stage R4): from the part's `orientation`, or from a
+/// `[[fibre_fields]]` entry, element by element.
+fn apply_fibres(
+    case: &Case,
+    model: &mut Model,
+    solids: &BTreeMap<String, SolidPart>,
+) -> Result<Vec<FibreInfo>, Error> {
+    use crate::mapping::{Mapper, Source};
+    const NAMES: [&str; 6] = [
+        "fibre_xx", "fibre_yy", "fibre_zz", "fibre_xy", "fibre_yz", "fibre_zx",
+    ];
+    let mut out = Vec::new();
+    for (i, ff) in case.fibre_fields.iter().enumerate() {
+        for part in &ff.parts {
+            let known = case.solids.iter().find(|s| &s.name == part);
+            let Some(sk) = known else {
+                return Err(bad(format!(
+                    "[[fibre_fields]] {} (`{}`): no solid `{part}`",
+                    i + 1,
+                    ff.file
+                )));
+            };
+            let has = case
+                .materials
+                .get(&sk.material)
+                .is_some_and(|m| m.fibres.is_some());
+            if !has {
+                return Err(bad(format!(
+                    "[[fibre_fields]] {} (`{}`): the material `{}` of `{part}` has no `fibres`",
+                    i + 1,
+                    ff.file,
+                    sk.material
+                )));
+            }
+        }
+    }
+    for sk in &case.solids {
+        let Some(mat) = case.materials.get(&sk.material) else {
+            continue;
+        };
+        let what = format!("solid `{}`", sk.name);
+        let field = case
+            .fibre_fields
+            .iter()
+            .enumerate()
+            .find(|(_, f)| f.parts.contains(&sk.name));
+        let Some(fk) = &mat.fibres else {
+            if sk.orientation.is_some() {
+                return Err(bad(format!(
+                    "{what}: `orientation` is for a material with `fibres`; `{}` has none",
+                    sk.material
+                )));
+            }
+            continue;
+        };
+        let composite = crate::fibre::Composite {
+            matrix_young: mat.young,
+            matrix_poisson: mat.poisson,
+            matrix_expansion: mat.expansion.unwrap_or(0.0),
+            fibre_young: fk.young,
+            fibre_poisson: fk.poisson,
+            fibre_expansion: fk.expansion,
+            volume_fraction: fk.volume_fraction,
+            aspect_ratio: fk.aspect_ratio,
+        };
+        composite.check().map_err(|m| {
+            bad(format!(
+                "[materials.{}.fibres] (with its matrix): {m}",
+                sk.material
+            ))
+        })?;
+        let reference = mat.expansion.unwrap_or(0.0);
+        if reference == 0.0 && fk.expansion != 0.0 {
+            return Err(bad(format!(
+                "[materials.{}]: fibres with an `expansion` need the `expansion` of the matrix too (not 0)",
+                sk.material
+            )));
+        }
+        let Some(sp) = solids.get(&sk.name) else {
+            continue;
+        };
+        let law = |a: [f64; 6], at: &str| {
+            crate::fibre::anisotropy(&composite, a, fk.closure, reference)
+                .map_err(|m| bad(format!("{what}{at}: {m}")))
+        };
+        let mut mean = [0.0; 6];
+        let count = sp.elements.len();
+        let source = match (sk.orientation, field) {
+            (Some(_), Some(_)) => {
+                return Err(bad(format!(
+                    "{what}: give its `orientation` or a `[[fibre_fields]]` entry, not both"
+                )));
+            }
+            (None, None) => {
+                return Err(bad(format!(
+                    "{what}: its material `{}` has `fibres`; say where they point: `orientation` \
+                     of the part (xx, yy, zz, xy, yz, zx), or a `[[fibre_fields]]` entry",
+                    sk.material
+                )));
+            }
+            (Some(a), None) => {
+                let an = law(a, "")?;
+                for e in sp.elements.clone() {
+                    model.solid_anisotropy.insert(e, an);
+                }
+                mean = a;
+                "orientation".to_string()
+            }
+            (None, Some((i, ff))) => {
+                let fwhat = format!("[[fibre_fields]] {} (`{}`)", i + 1, ff.file);
+                let path = case.resolve(&ff.file);
+                let mut values: Vec<Vec<f64>> = Vec::with_capacity(6);
+                let mut mapper = None;
+                for name in NAMES {
+                    let (src, _) = Source::from_vtkhdf(&path, name, &ff.zones)
+                        .map_err(|e| bad(format!("{fwhat}: {e}")))?;
+                    values.push(src.values.clone());
+                    if mapper.is_none() {
+                        mapper = Some(Mapper::new(src, 1));
+                    }
+                }
+                let Some(mapper) = mapper else {
+                    continue;
+                };
+                if values.iter().any(|v| v.len() != values[0].len()) || values[0].is_empty() {
+                    return Err(bad(format!(
+                        "{fwhat}: the six fields have no cells, or not the same number"
+                    )));
+                }
+                for e in sp.elements.clone() {
+                    let x = model.solid_coords(e);
+                    let n = x.len() as f64;
+                    let mut c = [0.0; 3];
+                    for p in &x {
+                        for d in 0..3 {
+                            c[d] += p[d] / n + ff.offset[d] / n;
+                        }
+                    }
+                    let near = mapper.nearest(c);
+                    let Some(&(d2, cell)) = near.first() else {
+                        continue;
+                    };
+                    let size = mapper.source().sizes.get(cell).copied().unwrap_or(0.0);
+                    let limit = ff.max_distance.unwrap_or(size);
+                    let dist = d2.sqrt();
+                    if dist.is_nan() || dist > limit {
+                        return Err(bad(format!(
+                            "{fwhat}: the element centre at {c:?} (with the offset) is {dist:.3e} m from the nearest cell centre (limit {limit:.3e} m): the part does not lie in the flow mesh (check the units, `offset` and `zones`)"
+                        )));
+                    }
+                    let mut a = [0.0; 6];
+                    for (k, v) in values.iter().enumerate() {
+                        a[k] = v[cell];
+                    }
+                    // the flow solver holds the trace at 1 in the melt;
+                    // rounding of the file is taken out here
+                    let trace = a[0] + a[1] + a[2];
+                    if trace.is_finite() && (trace - 1.0).abs() < 0.05 {
+                        a.iter_mut().for_each(|v| *v /= trace);
+                    }
+                    let an = law(a, &format!(", element at {c:?}"))?;
+                    model.solid_anisotropy.insert(e, an);
+                    for k in 0..6 {
+                        mean[k] += a[k] / count.max(1) as f64;
+                    }
+                }
+                ff.file.clone()
+            }
+        };
+        let (d, alpha) = crate::fibre::averaged(&composite, mean, fk.closure)
+            .map_err(|m| bad(format!("{what}: {m}")))?;
+        let mut young = [0.0; 3];
+        for (axis, y) in young.iter_mut().enumerate() {
+            let mut load = [0.0; 6];
+            load[axis] = 1.0;
+            if let Some(e) = crate::fibre::solve6(&d, &load) {
+                *y = 1.0 / e[axis];
+            }
+        }
+        out.push(FibreInfo {
+            part: sk.name.clone(),
+            elements: count,
+            source,
+            mean_orientation: mean,
+            young,
+            expansion: [alpha[0], alpha[1], alpha[2]],
+        });
+    }
+    Ok(out)
 }
 
 /// Expansion and (width, height) of a beam line's section.
@@ -1991,6 +2292,12 @@ pub struct Outcome {
     pub contact: Option<StaticContact>,
     /// The stress of the solidified part.
     pub solidified: Option<crate::solidify::Solidified>,
+    /// The buckling factors and shapes.
+    pub buckling: Option<crate::finite::Buckling>,
+    /// The large-deflection result.
+    pub large: Option<crate::finite::Large>,
+    /// The imperfection the large-deflection run started from (m).
+    pub imperfection: Option<f64>,
 }
 
 /// The contact of a static solution.
@@ -2251,14 +2558,32 @@ fn transient(case: &Case, tk: &TransientKeys, built: &Built) -> Result<Transient
 /// Runs the analyses of a case.
 pub fn run(case: &Case) -> Result<Outcome, Error> {
     let built = build(case)?;
-    if !case.analysis.statics
-        && case.analysis.modes == 0
+    let an = &case.analysis;
+    if !an.statics
+        && an.modes == 0
+        && an.buckling == 0
+        && !an.large_deflection
         && case.transient.is_none()
         && case.solidification.is_none()
     {
         return Err(bad(
-            "[analysis] asks for nothing: set `static = true` or `modes`, or add `[transient]` or \
-             `[solidification]`",
+            "[analysis] asks for nothing: set `static = true`, `modes`, `buckling` or \
+             `large_deflection = true`, or add `[transient]` or `[solidification]`",
+        ));
+    }
+    if (an.buckling > 0 || an.large_deflection) && !built.contacts.is_empty() {
+        return Err(bad(
+            "[analysis] `buckling` and `large_deflection` do not take `[[contacts]]`",
+        ));
+    }
+    if !an.large_deflection && (an.load_steps.is_some() || an.imperfection.is_some()) {
+        return Err(bad(
+            "[analysis] `load_steps` and `imperfection` belong to `large_deflection = true`",
+        ));
+    }
+    if case.solidification.is_some() && !built.model.solid_anisotropy.is_empty() {
+        return Err(bad(
+            "[solidification] takes isotropic materials only: the march does not know a material with `fibres` yet",
         ));
     }
     let (statics, contact) = if !case.analysis.statics {
@@ -2318,6 +2643,44 @@ pub fn run(case: &Case) -> Result<Outcome, Error> {
         Some(k) => Some(crate::solidify::run(case, k, &built)?),
         None => None,
     };
+    let imperfection = match an.imperfection {
+        Some(v) if !(v.is_finite() && v > 0.0) => {
+            return Err(bad("[analysis] `imperfection` is a length in m, above 0"));
+        }
+        v => v,
+    };
+    let buckling = if an.buckling > 0 || imperfection.is_some() {
+        Some(crate::finite::solve_buckling(
+            &built.model,
+            an.buckling.max(1),
+        )?)
+    } else {
+        None
+    };
+    let large = if an.large_deflection {
+        let set = crate::finite::LargeSettings {
+            steps: an.load_steps.unwrap_or(10),
+            ..Default::default()
+        };
+        match (
+            imperfection,
+            buckling.as_ref().and_then(|b| b.modes.first()),
+        ) {
+            (Some(size), Some(mode)) => {
+                let mut bent = built.model.clone();
+                for (n, x) in bent.nodes.iter_mut().enumerate() {
+                    for d in 0..3 {
+                        x[d] += size * mode.shape[DOFS * n + d];
+                    }
+                }
+                Some(crate::finite::solve_large(&bent, &set)?)
+            }
+            _ => Some(crate::finite::solve_large(&built.model, &set)?),
+        }
+    } else {
+        None
+    };
+    let buckling = if an.buckling > 0 { buckling } else { None };
     Ok(Outcome {
         solidified,
         built,
@@ -2325,6 +2688,9 @@ pub fn run(case: &Case) -> Result<Outcome, Error> {
         modal,
         transient,
         contact,
+        buckling,
+        large,
+        imperfection,
     })
 }
 
@@ -2337,6 +2703,29 @@ fn node_vec(u: &[f64], n: usize, off: usize) -> [f64; 3] {
 }
 
 impl Outcome {
+    /// The von Mises stress at each node of the solids for the
+    /// displacements `u` of a large-deflection result (the stress in the
+    /// axes that turn with the material): the mean over the elements
+    /// around the node.
+    pub fn large_von_mises(&self, u: &[f64]) -> Vec<f64> {
+        let m = &self.built.model;
+        let mut sum = vec![0.0; m.nodes.len()];
+        let mut count = vec![0usize; m.nodes.len()];
+        for (e, el) in m.solids.iter().enumerate() {
+            let Ok(st) = crate::finite::large_stresses(m, e, u) else {
+                continue;
+            };
+            for (a, &n) in el.used().iter().enumerate() {
+                sum[n] += crate::solid::von_mises(&st[a]);
+                count[n] += 1;
+            }
+        }
+        sum.iter()
+            .zip(&count)
+            .map(|(s, &c)| if c > 0 { s / c as f64 } else { 0.0 })
+            .collect()
+    }
+
     /// The von Mises stress at each node of the solids for the
     /// displacements `u` (every unknown), with the static thermal strains:
     /// the mean over the elements around the node (zero off the solids).
@@ -2351,10 +2740,12 @@ impl Outcome {
                 .iter()
                 .flat_map(|&n| (0..3).map(move |d| u[DOFS * n + d]))
                 .collect();
-            let Ok(st) = crate::solid::nodal_stresses(
+            let (d, unit) = m.solid_law(e);
+            let Ok(st) = crate::solid::nodal_stresses_with(
                 el.kind,
                 &m.solid_coords(e),
-                &m.solid_props[el.props],
+                &d,
+                &unit,
                 &ue,
                 &strain[e],
             ) else {
@@ -2473,6 +2864,73 @@ impl Outcome {
                 out["static"]["max_von_mises"] =
                     json!({"value": best, "node": at, "at": m.nodes[at]});
             }
+        }
+        if !self.built.fibres.is_empty() {
+            out["fibres"] = json!(self.built.fibres);
+        }
+        if let Some(b) = &self.buckling {
+            if !b.converged {
+                warnings.push(json!({"code": codes::BUCKLING, "message": "not every buckling factor met the tolerance of the eigenvalue iteration, or fewer positive factors exist than asked for"}));
+            }
+            out["buckling"] = json!({
+                "factors": b.modes.iter().map(|m| m.factor).collect::<Vec<_>>(),
+                "converged": b.converged,
+                "steps": b.steps,
+                "modes": b.modes.iter().map(|mo| {
+                    let (mut best, mut at) = (0.0, 0);
+                    for n in 0..m.nodes.len() {
+                        let v = crate::beam::norm(node_vec(&mo.shape, n, 0));
+                        if v > best {
+                            best = v;
+                            at = n;
+                        }
+                    }
+                    json!({"factor": mo.factor, "residual": mo.residual, "largest_at": m.nodes[at]})
+                }).collect::<Vec<_>>(),
+            });
+        }
+        if let Some(l) = &self.large {
+            let (mut best, mut at) = (0.0, 0);
+            for n in 0..m.nodes.len() {
+                let v = crate::beam::norm(node_vec(&l.u, n, 0));
+                if v > best {
+                    best = v;
+                    at = n;
+                }
+            }
+            let mut rf = [0.0; 3];
+            for (d, fixed) in m.fixed.iter().enumerate() {
+                if *fixed && d % DOFS < 3 {
+                    rf[d % DOFS] += l.reactions[d];
+                }
+            }
+            let points: serde_json::Map<String, Value> = self
+                .built
+                .points
+                .iter()
+                .map(|(k, &n)| {
+                    (
+                        k.clone(),
+                        json!({"node": n, "displacement": node_vec(&l.u, n, 0)}),
+                    )
+                })
+                .collect();
+            let vm = self.large_von_mises(&l.u);
+            let (mut vbest, mut vat) = (0.0, 0);
+            for (n, &v) in vm.iter().enumerate() {
+                if v > vbest {
+                    vbest = v;
+                    vat = n;
+                }
+            }
+            out["large_deflection"] = json!({
+                "steps": l.steps,
+                "imperfection": self.imperfection,
+                "max_displacement": {"value": best, "node": at, "at": m.nodes[at]},
+                "max_von_mises": {"value": vbest, "node": vat, "at": m.nodes[vat]},
+                "reaction_force": rf,
+                "points": points,
+            });
         }
         if let Some(md) = &self.modal {
             for w in &md.warnings {
@@ -2709,6 +3167,20 @@ impl Outcome {
                 let sc = if big > 0.0 { 1.0 / big } else { 1.0 };
                 vector(s, &format!("mode_{}", i + 1), &mo.shape, 0, sc);
                 vector(s, &format!("mode_{}_rotation", i + 1), &mo.shape, 3, sc);
+            }
+        }
+        if let Some(b) = &self.buckling {
+            for (i, mo) in b.modes.iter().enumerate() {
+                vector(s, &format!("buckling_{}", i + 1), &mo.shape, 0, 1.0);
+            }
+        }
+        if let Some(l) = &self.large {
+            vector(s, "large_displacement", &l.u, 0, 1.0);
+            if grid {
+                let _ = writeln!(s, "SCALARS large_von_mises double 1\nLOOKUP_TABLE default");
+                for v in self.large_von_mises(&l.u) {
+                    let _ = writeln!(s, "{v:.9e}");
+                }
             }
         }
         if let Some(tr) = &self.transient {

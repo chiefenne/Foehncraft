@@ -383,6 +383,21 @@ pub(crate) fn b_node(g: [f64; 3]) -> [[f64; 3]; 6] {
     ]
 }
 
+/// A stiffness that depends on the direction (step 41, stage R4): the
+/// elasticity matrix in the axes of the model and the thermal strain per
+/// unit of the scalar strain α ΔT of the element (Voigt order, engineering
+/// shears). An isotropic solid has `expansion` = [`ISOTROPIC_STRAIN`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Anisotropy {
+    /// Elasticity matrix (Pa).
+    pub d: [[f64; 6]; 6],
+    /// Thermal strain per unit of the scalar strain of the element.
+    pub expansion: [f64; 6],
+}
+
+/// The thermal strain of an isotropic solid per unit of α ΔT.
+pub const ISOTROPIC_STRAIN: [f64; 6] = [1.0, 1.0, 1.0, 0.0, 0.0, 0.0];
+
 /// Stiffness, consistent mass and thermal load of an element with the
 /// thermal strain α ΔT at its nodes, `strain` (one per node, interpolated
 /// by the shape functions; empty: none), row-major, 3 unknowns per node
@@ -393,13 +408,32 @@ pub fn matrices(
     p: &SolidProps,
     strain: &[f64],
 ) -> Result<ElementMatrices, String> {
+    matrices_with(
+        kind,
+        x,
+        &elasticity(p),
+        &ISOTROPIC_STRAIN,
+        p.density,
+        strain,
+    )
+}
+
+/// [`matrices`] for any elasticity matrix `d` and thermal strain per unit
+/// of the scalar strain, `unit` ([`Anisotropy`]).
+pub fn matrices_with(
+    kind: Kind,
+    x: &[[f64; 3]],
+    d: &[[f64; 6]; 6],
+    unit: &[f64; 6],
+    density: f64,
+    strain: &[f64],
+) -> Result<ElementMatrices, String> {
     let nn = kind.nodes();
     let nd = 3 * nn;
-    let d = elasticity(p);
     // D ε_th per unit strain: the thermal stress of a held element
     let mut sth1 = [0.0; 6];
     for i in 0..6 {
-        sth1[i] = (0..3).map(|j| d[i][j]).sum();
+        sth1[i] = (0..6).map(|j| d[i][j] * unit[j]).sum();
     }
     let mut k = vec![0.0; nd * nd];
     let mut m = vec![0.0; nd * nd];
@@ -428,7 +462,7 @@ pub fn matrices(
                 let row = 3 * a + c;
                 f[row] += wd * (0..6).map(|i| bs[a][i][c] * sth[i]).sum::<f64>();
                 for b in 0..nn {
-                    let mab = wd * p.density * n[a] * n[b];
+                    let mab = wd * density * n[a] * n[b];
                     m[row * nd + 3 * b + c] += mab;
                     for e in 0..3 {
                         let v: f64 = (0..6).map(|i| bs[a][i][c] * dbs[b][i][e]).sum();
@@ -460,8 +494,20 @@ pub fn nodal_stresses(
     u: &[f64],
     strain: &[f64],
 ) -> Result<Vec<[f64; 6]>, String> {
+    nodal_stresses_with(kind, x, &elasticity(p), &ISOTROPIC_STRAIN, u, strain)
+}
+
+/// [`nodal_stresses`] for any elasticity matrix and thermal strain per
+/// unit of the scalar strain ([`Anisotropy`]).
+pub fn nodal_stresses_with(
+    kind: Kind,
+    x: &[[f64; 3]],
+    d: &[[f64; 6]; 6],
+    unit: &[f64; 6],
+    u: &[f64],
+    strain: &[f64],
+) -> Result<Vec<[f64; 6]>, String> {
     let nn = kind.nodes();
-    let d = elasticity(p);
     let mut out = Vec::with_capacity(nn);
     for (node, pt) in kind.natural_nodes().into_iter().enumerate() {
         let (_, g, _) = gradients(kind, x, pt)?;
@@ -475,8 +521,8 @@ pub fn nodal_stresses(
                 }
             }
         }
-        for i in 0..3 {
-            eps[i] -= eth;
+        for i in 0..6 {
+            eps[i] -= eth * unit[i];
         }
         let mut s = [0.0; 6];
         for i in 0..6 {
