@@ -121,6 +121,15 @@ pub struct Material {
     /// place of `hardening` (stage R3).
     #[serde(default)]
     pub hardening_curve: Option<Vec<[f64; 2]>>,
+    /// `[solidification]`: the mean expansion coefficient from the solidus
+    /// to T over T, [[K, 1/K], …], in place of `expansion` (stage R3).
+    #[serde(default)]
+    pub expansion_curve: Option<Vec<[f64; 2]>>,
+    /// `[materials.<name>.ludwik]`: one law for hardening and creep in
+    /// `[solidification]`, in place of `yield_stress`, `hardening` and
+    /// `creep` (stage R3).
+    #[serde(default)]
+    pub ludwik: Option<LudwikKeys>,
     /// `[materials.<name>.creep]`: the creep of a hot metal in
     /// `[solidification]` (stage R3).
     #[serde(default)]
@@ -138,6 +147,33 @@ pub struct Material {
     /// is then their matrix (stage R4; solids only).
     #[serde(default)]
     pub fibres: Option<FibreKeys>,
+}
+
+/// `[materials.<name>.ludwik]`: hardening and creep in one law,
+/// σ = K(T) ε̄ⁿ⁽ᵀ⁾ (ε̄̇/(1/s))ᵐ⁽ᵀ⁾, with the plastic strain and its rate.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LudwikKeys {
+    /// K over T, [[K, Pa], …].
+    pub consistency: Vec<[f64; 2]>,
+    /// The exponent n of the strain over T, [[K, –], …].
+    pub hardening: Vec<[f64; 2]>,
+    /// The exponent m of the rate over T, [[K, –], …].
+    pub rate: Vec<[f64; 2]>,
+    /// Slower flow has the stress at this rate (1/s); default 10⁻⁶.
+    #[serde(default = "default_least_rate")]
+    pub least_rate: f64,
+    /// The law takes at least this plastic strain; default 10⁻⁴.
+    #[serde(default = "default_least_strain")]
+    pub least_strain: f64,
+}
+
+fn default_least_rate() -> f64 {
+    1e-6
+}
+
+fn default_least_strain() -> f64 {
+    1e-4
 }
 
 /// `[materials.<name>.creep]`: the rate of the creep strain is
@@ -858,8 +894,13 @@ pub struct LineLoadKeys {
 #[serde(deny_unknown_fields)]
 pub struct SolidificationKeys {
     /// The `series.json` of the flow run (relative to the case file): its
-    /// field files give the temperature, linear in time between them.
+    /// field files give the temperature, linear in time between them. With
+    /// `strand`: one field file (`.vtkhdf`).
     pub series: String,
+    /// `[solidification.strand]`: the part is a slice of a cast strand that
+    /// travels through the steady result of a continuous casting (stage R3).
+    #[serde(default)]
+    pub strand: Option<StrandKeys>,
     /// The cell field (`temperature`).
     #[serde(default = "default_temperature_field")]
     pub field: String,
@@ -932,6 +973,27 @@ pub struct SolidificationKeys {
     /// creeps in it.
     #[serde(default)]
     pub cool_time: f64,
+}
+
+/// `[solidification.strand]`: a slice of a strand. It starts at the time 0
+/// at `offset` in the flow mesh, moves with the metal and has at every time
+/// the temperature of the place where it is. What is not yet in the mesh,
+/// or has left it, has the temperature of the cells at that end.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StrandKeys {
+    /// The velocity of the solid metal in the flow mesh (m/s).
+    pub velocity: [f64; 3],
+    /// How long the slice travels (s).
+    pub time: f64,
+    /// Steps of that time.
+    pub steps: usize,
+    /// For the result of a round strand on a wedge mesh (its axis is x, its
+    /// radius y): the axis of the slice in the structural coordinates. The
+    /// slice has the temperature of its place on the axis all over its
+    /// thickness.
+    #[serde(default)]
+    pub axis: Option<Axis>,
 }
 
 /// A surface of a solid that the mould holds.

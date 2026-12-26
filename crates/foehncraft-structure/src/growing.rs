@@ -113,8 +113,9 @@ pub struct Law {
     pub young: Table,
     /// Poisson's ratio.
     pub poisson: f64,
-    /// Linear expansion coefficient α (1/K), the mean one from the solidus.
-    pub expansion: f64,
+    /// Linear expansion coefficient α (1/K) over T, the mean one from the
+    /// solidus to T.
+    pub expansion: Table,
     /// Yield stress over T (Pa); `None`: elastic.
     pub yield_stress: Option<Table>,
     /// Hardening modulus H over T (Pa).
@@ -126,6 +127,9 @@ pub struct Law {
     pub relaxation: Option<Table>,
     /// Creep; `None`: none.
     pub creep: Option<Creep>,
+    /// One law for hardening and creep in place of `yield_stress`,
+    /// `hardening` and `creep`; `None`: those.
+    pub ludwik: Option<Ludwik>,
 }
 
 /// The creep of a metal (step 41, stage R3): the rate of the creep strain
@@ -161,6 +165,43 @@ impl Creep {
         };
         let e = self.rate * (-self.activation / t).exp() * f.powf(self.exponent);
         (e, self.exponent * e * slope / (f * self.stress))
+    }
+}
+
+/// The law of Ludwik with the rate (step 41, stage R3): a metal that flows
+/// has the von Mises stress σ = K(T) ε̄ⁿ⁽ᵀ⁾ (ε̄̇/(1/s))ᵐ⁽ᵀ⁾ over its plastic
+/// strain and the rate of it. Cold it hardens and does not mind the rate,
+/// hot it is the other way round. Below the stress at `least_rate` it is
+/// elastic.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ludwik {
+    /// K over T (Pa).
+    pub consistency: Table,
+    /// n over T.
+    pub hardening: Table,
+    /// m over T.
+    pub rate: Table,
+    /// The least rate (1/s): slower flow has the stress at this one.
+    pub least_rate: f64,
+    /// The least plastic strain in the law.
+    pub least_strain: f64,
+}
+
+impl Ludwik {
+    /// The stress (Pa) after more plastic strain `d` in the time `dt` from
+    /// the strain `old` at the temperature `t`, and its change with `d`.
+    pub fn at(&self, old: f64, d: f64, dt: f64, t: f64) -> (f64, f64) {
+        let (n, m) = (self.hardening.at(t), self.rate.at(t));
+        let strain = (old + d).max(self.least_strain);
+        let rate = if dt > 0.0 { d / dt } else { 0.0 };
+        let q = self.consistency.at(t) * strain.powf(n) * rate.max(self.least_rate).powf(m);
+        let hardens = if old + d > self.least_strain {
+            n / strain
+        } else {
+            0.0
+        };
+        let faster = if rate > self.least_rate { m / d } else { 0.0 };
+        (q, q * (hardens + faster))
     }
 }
 
@@ -305,6 +346,40 @@ fn flow(law: &Law, equivalent: f64, t: f64, g: f64, trial: f64, dt: f64) -> Opti
     if trial <= 0.0 {
         return None;
     }
+    if let Some(l) = &law.ludwik {
+        // the plastic strain d with σ(d) = q_trial − 3 G d: the left side
+        // grows with d, the right one falls
+        if trial <= l.at(equivalent, 0.0, dt, t).0 {
+            return None;
+        }
+        let (mut low, mut high, mut d) = (0.0, trial / (3.0 * g), 0.0);
+        for i in 0..200 {
+            let (q, slope) = l.at(equivalent, d, dt, t);
+            let over = trial - 3.0 * g * d - q;
+            if over > 0.0 {
+                low = d;
+            } else {
+                high = d;
+            }
+            let next = d + over / (3.0 * g + slope);
+            let next = if i > 0 && next > low && next < high {
+                next
+            } else {
+                0.5 * (low + high)
+            };
+            let done = (next - d).abs() <= 1e-14 * trial / (3.0 * g) || high - low <= 1e-15 * high;
+            d = next;
+            if done {
+                break;
+            }
+        }
+        let slope = l.at(equivalent, d, dt, t).1;
+        return Some(Flow {
+            stress: trial - 3.0 * g * d,
+            slope: slope / (3.0 * g + slope),
+            plastic: d,
+        });
+    }
     let hardening = law.hardening.at(t);
     let limit = (law.yield_stress.as_ref()).map_or(f64::INFINITY, |y| {
         (y.at(t) + hardening * equivalent).max(0.0)
@@ -440,7 +515,7 @@ pub fn update_loaded(
         }
     }
     let (k, g) = moduli(law, t);
-    let thermal = law.expansion * (t - p.start);
+    let thermal = law.expansion.at(t) * (t - p.start);
     let mut e: [f64; 6] = std::array::from_fn(|i| eps1[i] - p.origin[i] - p.plastic[i]);
     for x in &mut e[..3] {
         *x -= thermal;
@@ -620,6 +695,8 @@ pub struct March<'a> {
     set: Option<(Vec<f64>, Vec<f64>)>,
     /// A melt pressure was given: an element sets as a whole.
     whole: bool,
+    /// The displacement of every node when its material set.
+    at_set: Vec<Option<[f64; 3]>>,
 }
 
 /// The free index of every unknown of `model` with the supports `fixed`
@@ -747,6 +824,14 @@ impl<'a> March<'a> {
             least += (1e-6 * young * v.cbrt() * v.cbrt()).powi(2);
         }
         let strain = points.iter().map(|p| vec![[0.0; 6]; p.len()]).collect();
+        let mut at_set = vec![None; model.nodes.len()];
+        for (e, p) in model.solids.iter().zip(&points) {
+            if p.iter().any(|p| p.solid) {
+                for &n in e.used() {
+                    at_set[n] = Some([0.0; 3]);
+                }
+            }
+        }
         Ok(Self {
             model,
             laws,
@@ -769,6 +854,7 @@ impl<'a> March<'a> {
             dt: 0.0,
             set: None,
             whole: false,
+            at_set,
         })
     }
 
@@ -1140,6 +1226,7 @@ impl<'a> March<'a> {
         if let Some((s0, s1)) = self.set.as_mut() {
             s0.copy_from_slice(s1);
         }
+        self.note_set(&next);
         for ((p, s), n) in self.points.iter_mut().zip(&mut self.strain).zip(next) {
             for ((p, s), (np, ns)) in p.iter_mut().zip(s).zip(n) {
                 *p = np;
@@ -1175,6 +1262,37 @@ impl<'a> March<'a> {
     /// way.
     pub fn set_temperature_at_nodes(&self) -> Vec<f64> {
         self.solid_mean(&|p| p.start)
+    }
+
+    /// How far every node has moved since its material set (m): 0 where it
+    /// is melt, and since the start where it was solid from the start.
+    pub fn since_set(&self) -> Vec<[f64; 3]> {
+        (self.at_set.iter().enumerate())
+            .map(|(n, a)| match a {
+                Some(a) => std::array::from_fn(|d| self.u[DOFS * n + d] - a[d]),
+                None => [0.0; 3],
+            })
+            .collect()
+    }
+
+    /// Keeps the displacements of the nodes next to the points that set in
+    /// the step that ends at `next`, and forgets those of the melt.
+    fn note_set(&mut self, next: &[Vec<(Point, [f64; 6])>]) {
+        let mut solid = vec![false; self.model.nodes.len()];
+        for (el, points) in self.model.solids.iter().zip(next) {
+            if points.iter().any(|p| p.0.solid) {
+                for &n in el.used() {
+                    solid[n] = true;
+                }
+            }
+        }
+        for (n, a) in self.at_set.iter_mut().enumerate() {
+            if !solid[n] {
+                *a = None;
+            } else if a.is_none() {
+                *a = Some(std::array::from_fn(|d| self.u[DOFS * n + d]));
+            }
+        }
     }
 
     fn solid_mean(&self, of: &dyn Fn(&Point) -> f64) -> Vec<f64> {

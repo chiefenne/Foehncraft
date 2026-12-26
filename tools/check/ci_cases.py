@@ -274,6 +274,13 @@ FLOW = {
         "freezing_column", "ice_cup", "stress_lattice_cooling",
         "ice_store", "freezing_pipe", "ice_front_convection",
         "casting_eutectic_front", "casting_boss_mould",
+        "segregation_feeding", "segregation_lead_tin",
+        "casting_directional_al_cu", "casting_hot_tear_index",
+        "melt_pool_conduction", "melt_pool_layer",
+        # (the first 40 µs of the track, ARGS)
+        "melt_pool_in625",
+        # (the ingot: the first 50 s, ARGS)
+        "strand_front_exact", "dc_cast_ingot", "dc_cast_billet",
         # viscosity laws of melts (step 41, P1)
         "power_law_slit", "power_law_slit_heating", "melt_slit_die",
         # mould filling (step 41, P2): the pin on a quarter of its steps (ARGS)
@@ -324,6 +331,8 @@ FLOW = {
         "afterburner", "afterburner_unlit",
         # an exhaust valve on its flow bench and in blow-down (check V9)
         "poppet_valve_bench", "poppet_valve_blowdown",
+        # a sharp-edged round orifice and a slot (check V17)
+        "sharp_edged_orifice", "sharp_edged_slot",
         # the TU Delft hydrogen swirl burner (stage H5, D469)
         "swirl_burner_hydrogen_tud",
         # flamelet tables with heat-loss levels (F1, F2): the cooled slot flames
@@ -408,6 +417,9 @@ ALLOWED_FAILURE = {
     # the exhaust valve (V9), 200 of 2000 iterations and 15 of 470 steps: its jet still opens
     F + "poppet_valve_bench.toml": "net mass flow out of the domain",
     F + "poppet_valve_blowdown.toml": "net mass flow out of the domain",
+    # the sharp-edged openings (V17), 200 of 800 iterations: their jets still open
+    F + "sharp_edged_orifice.toml": "net mass flow out of the domain",
+    F + "sharp_edged_slot.toml": "net mass flow out of the domain",
     # the vented hydrogen container (relief valve stage RV5): 10 outer
     # iterations per step do not converge the continuity of every step
     # (-5.7e-4 of the largest boundary flow in its last step; 20 iterations
@@ -445,6 +457,9 @@ ARGS = {
     F + "spray_a_distortion.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_dense.toml": ["--set", "time.end_time=3e-5"],
     F + "spray_a.toml": ["--set", "time.end_time=1e-5"],
+    F + "melt_pool_in625.toml": ["--set", "time.end_time=4e-5"],
+    F + "dc_cast_ingot.toml": ["--set", "time.end_time=50.0"],
+    F + "dc_cast_billet.toml": ["--set", "time.end_time=20.0"],
     F + "fuel_jet_supercritical.toml": ["--set", "solver.max_iterations=100"],
     # the dense beds: 200 of 800 steps, and 100 of the 6000 of the dryer-cooler
     F + "spray_fluidisation.toml": ["--set", "time.end_time=0.2"],
@@ -488,6 +503,8 @@ ARGS = {
     F + "afterburner.toml": ["--set", "solver.max_iterations=100", "--set", "verification.require_convergence=false"],
     # the exhaust valve (V9): 200 of 2000 iterations at a fixed lift, 15 of 470 steps of the blow-down
     F + "poppet_valve_bench.toml": ["--set", "solver.max_iterations=200"],
+    F + "sharp_edged_orifice.toml": ["--set", "solver.max_iterations=200"],
+    F + "sharp_edged_slot.toml": ["--set", "solver.max_iterations=200"],
     F + "poppet_valve_blowdown.toml": ["--set", "time.end_time=1.5e-4", "--set", "output.fields_times=[]"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
@@ -517,6 +534,7 @@ ARGS = {
     F + "fibres_diverging_flow.toml": ["--set", "time.end_time=0.5"],
     F + "ice_store.toml": ["--set", "time.end_time=20.0"],
     F + "casting_boss_mould.toml": ["--set", "time.end_time=10.0"],
+    F + "segregation_lead_tin.toml": ["--set", "time.end_time=10.0"],
     F + "freezing_pipe.toml": ["--set", "time.end_time=20.0"],
     F + "ice_front_convection.toml": ["--set", "time.end_time=20.0"],
     F + "vof_hydraulic_jump.toml": ["--set", "time.steps=100"],

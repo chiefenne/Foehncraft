@@ -6,7 +6,8 @@ symmetry plane z = 0 at the end of the run with the droplets (at their
 distance from the axis) as dots, and the gas temperature, the 0.5 mm mesh
 above the axis and the 0.25 mm mesh below it; right, the liquid length (PLV
 0.2·10⁻³ mm³/mm²) and the vapour penetration (0.1 %) over time, also of the
-runs with the exchange in the parcel's own cell up to their divergence.
+runs with the exchange in the parcel's own cell up to their
+divergence.
 spray_a_dense_gas.png: the gas speed and the liquid volume fraction the gas
 equations took, next to the nozzle.
 
@@ -91,7 +92,7 @@ def vapour(out, runs):
                        label=f"{EXCHANGE[i]}, {MESHES[j]}")
                 if i == 1:
                     b.plot(h["t"][-1] * 1000.0, h[key][-1] * 1000.0, marker="x", color=colour, ms=9, mew=2.2)
-        b.plot([], [], marker="x", color="tab:blue", ms=9, mew=2.2, ls="none", label="last step before the run diverges")
+        b.plot([], [], marker="x", color="tab:blue", ms=9, mew=2.2, ls="none", label="last recorded step before the run diverges")
         b.set_ylabel(name)
         b.set_title(title, fontsize=10)
         b.grid(alpha=0.3)

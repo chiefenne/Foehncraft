@@ -30,6 +30,8 @@ pub struct State {
     pub nodes: Vec<NodeState>,
     /// The melt pressure at which the material of a node set (Pa).
     pub born: Vec<f64>,
+    /// How far every node has moved since its material set (m).
+    pub since_set: Vec<[f64; 3]>,
     /// The temperature at which it set (K).
     pub set_temperature: Vec<f64>,
     /// The mould still holds the part.
@@ -179,11 +181,17 @@ fn laws(case: &Case, built: &Built) -> Result<Vec<Law>, Error> {
                 "[materials.{name}] young_curve must be positive"
             )));
         }
-        let expansion = m.expansion.filter(|a| a.is_finite()).ok_or_else(|| {
-            bad(format!(
-                "the material `{name}` needs `expansion` (1/K), the cause of the stress"
-            ))
-        })?;
+        let expansion = match table(
+            &m.expansion_curve,
+            &format!("[materials.{name}] expansion_curve"),
+        )? {
+            Some(t) => t,
+            None => Table::constant(m.expansion.filter(|a| a.is_finite()).ok_or_else(|| {
+                bad(format!(
+                    "the material `{name}` needs `expansion` (1/K), the cause of the stress"
+                ))
+            })?),
+        };
         if !(m.hardening >= 0.0 && m.hardening.is_finite())
             || m.solidus.is_some_and(|t| !(t > 0.0 && t.is_finite()))
         {
@@ -202,6 +210,50 @@ fn laws(case: &Case, built: &Built) -> Result<Vec<Law>, Error> {
                 &format!("[materials.{name}] hardening_curve"),
             )?
             .unwrap_or_else(|| Table::constant(m.hardening)),
+            ludwik: match &m.ludwik {
+                Some(_) if m.yield_stress.is_some() || m.creep.is_some() => {
+                    return Err(bad(format!(
+                        "[materials.{name}.ludwik] stands in place of `yield_stress` and `creep`: \
+                         give one of them"
+                    )));
+                }
+                Some(l) => {
+                    let curve = |p: &Vec<[f64; 2]>, what: &str| {
+                        table(
+                            &Some(p.clone()),
+                            &format!("[materials.{name}.ludwik] {what}"),
+                        )
+                    };
+                    let (k, n, r) = (
+                        curve(&l.consistency, "consistency")?,
+                        curve(&l.hardening, "hardening")?,
+                        curve(&l.rate, "rate")?,
+                    );
+                    let good = |v: f64| v > 0.0 && v.is_finite();
+                    match (k, n, r) {
+                        (Some(consistency), Some(hardening), Some(rate))
+                            if consistency.values().all(good)
+                                && good(l.least_rate)
+                                && good(l.least_strain) =>
+                        {
+                            Some(crate::growing::Ludwik {
+                                consistency,
+                                hardening,
+                                rate,
+                                least_rate: l.least_rate,
+                                least_strain: l.least_strain,
+                            })
+                        }
+                        _ => {
+                            return Err(bad(format!(
+                                "[materials.{name}.ludwik]: `consistency`, `least_rate` and \
+                                 `least_strain` must be positive"
+                            )));
+                        }
+                    }
+                }
+                None => None,
+            },
             creep: m.creep.as_ref().map(|c| creep(name, c)).transpose()?,
             solidus: m.solidus,
             relaxation: table(
@@ -316,17 +368,78 @@ pub fn run(case: &Case, keys: &SolidificationKeys, built: &Built) -> Result<Soli
         ));
     }
     let path = case.resolve(&keys.series);
-    let files = series(&path)?;
-    let read = |file: &Path, field: &str| -> Result<Vec<f64>, Error> {
-        let (src, _) = Source::from_vtkhdf(file, field, &keys.zones)
-            .map_err(|e| bad(format!("{}: {e}", file.display())))?;
-        let mapper = Mapper::new(src, k);
+    let files = match &keys.strand {
+        Some(s) => {
+            if !(s.time > 0.0 && s.time.is_finite() && s.velocity.iter().all(|v| v.is_finite()))
+                || s.steps == 0
+            {
+                return Err(bad(
+                    "strand: `time` must be positive, `steps` at least 1 and `velocity` finite",
+                ));
+            }
+            // (the start is the first step, or `initial`)
+            (usize::from(keys.initial.is_some())..=s.steps)
+                .map(|i| (s.time * i as f64 / s.steps as f64, path.clone()))
+                .collect()
+        }
+        None => series(&path)?,
+    };
+    // where a node is in the flow mesh at the time t: a slice of a strand
+    // moves with the metal
+    let place = |x: &[f64; 3], t: f64| -> [f64; 3] {
+        let Some(s) = &keys.strand else {
+            return std::array::from_fn(|d| x[d] + keys.offset[d]);
+        };
+        let x = match s.axis.map(|a| a.index()) {
+            Some(a) => {
+                let (b, c) = (x[(a + 1) % 3], x[(a + 2) % 3]);
+                [0.0, b.hypot(c), 0.0]
+            }
+            None => *x,
+        };
+        std::array::from_fn(|d| x[d] + keys.offset[d] + s.velocity[d] * t)
+    };
+    // the ends of the flow mesh along the way of a strand
+    let ends = std::cell::RefCell::new([[f64::NEG_INFINITY, f64::INFINITY]; 3]);
+    // (a strand reads the same file at every step)
+    let kept: std::cell::RefCell<Vec<(PathBuf, String, std::rc::Rc<Mapper>)>> =
+        std::cell::RefCell::default();
+    let read = |(t, file): (f64, &Path), field: &str| -> Result<Vec<f64>, Error> {
+        let known = (kept.borrow().iter())
+            .find(|(p, f, _)| p == file && f == field)
+            .map(|(_, _, m)| m.clone());
+        let mapper = match known {
+            Some(m) => m,
+            None => {
+                let (src, _) = Source::from_vtkhdf(file, field, &keys.zones)
+                    .map_err(|e| bad(format!("{}: {e}", file.display())))?;
+                if let Some(s) = &keys.strand {
+                    for (d, end) in ends.borrow_mut().iter_mut().enumerate() {
+                        let x = || src.centres.iter().map(|c| c[d]);
+                        *end = match s.velocity[d] == 0.0 {
+                            true => [f64::NEG_INFINITY, f64::INFINITY],
+                            false => [
+                                x().fold(f64::INFINITY, f64::min),
+                                x().fold(f64::NEG_INFINITY, f64::max),
+                            ],
+                        };
+                    }
+                }
+                let m = std::rc::Rc::new(Mapper::new(src, k));
+                if keys.strand.is_some() {
+                    kept.borrow_mut()
+                        .push((file.to_path_buf(), field.to_string(), m.clone()));
+                }
+                m
+            }
+        };
         model
             .nodes
             .iter()
             .map(|x| {
-                let y = std::array::from_fn(|d| x[d] + keys.offset[d]);
-                let f = mapper.fit(y);
+                let (at, ends) = (place(x, t), ends.borrow());
+                let at = std::array::from_fn(|d| at[d].max(ends[d][0]).min(ends[d][1]));
+                let f = mapper.fit(at);
                 if f.distance.is_nan() || f.distance > f.size || !f.value.is_finite() {
                     return Err(bad(format!(
                         "the node at {x:?} is {:.3e} m from the nearest cell centre of the flow \
@@ -340,7 +453,7 @@ pub fn run(case: &Case, keys: &SolidificationKeys, built: &Built) -> Result<Soli
     };
     let nn = model.nodes.len();
     // the melt pressure above its reference; none: zero
-    let melt = |file: &Path| -> Result<Vec<f64>, Error> {
+    let melt = |file: (f64, &Path)| -> Result<Vec<f64>, Error> {
         match &keys.pressure {
             Some(field) => Ok(read(file, field)?
                 .iter()
@@ -351,7 +464,7 @@ pub fn run(case: &Case, keys: &SolidificationKeys, built: &Built) -> Result<Soli
     };
     // what decides where the part is solid, less its threshold; none: the
     // temperature against the solidus
-    let set = |file: &Path| -> Result<Option<Vec<f64>>, Error> {
+    let set = |file: (f64, &Path)| -> Result<Option<Vec<f64>>, Error> {
         keys.set_field
             .as_ref()
             .map(|field| {
@@ -372,14 +485,15 @@ pub fn run(case: &Case, keys: &SolidificationKeys, built: &Built) -> Result<Soli
     let (mut time, mut from, mut p_from, mut s_from) = match keys.initial {
         Some(t) => {
             let p = match files.peek() {
-                Some((_, f)) => melt(f)?,
+                Some((t, f)) => melt((*t, f.as_path()))?,
                 None => vec![0.0; nn],
             };
             (0.0, vec![t; nn], p, None)
         }
         None => {
             let (t, f) = files.next().ok_or_else(|| bad("no field file"))?;
-            (t, read(&f, &keys.field)?, melt(&f)?, set(&f)?)
+            let f = (t, f.as_path());
+            (t, read(f, &keys.field)?, melt(f)?, set(f)?)
         }
     };
     let mut march = March::new(model, &laws, &ties, &from, settings)?;
@@ -439,6 +553,7 @@ pub fn run(case: &Case, keys: &SolidificationKeys, built: &Built) -> Result<Soli
                     temperature: t.to_vec(),
                     nodes,
                     born: march.born_at_nodes(),
+                    since_set: march.since_set(),
                     set_temperature: march.set_temperature_at_nodes(),
                     held,
                 });
@@ -452,7 +567,10 @@ pub fn run(case: &Case, keys: &SolidificationKeys, built: &Built) -> Result<Soli
     };
     for (file, end, n) in targets {
         let (to, p_to, s_to) = match (&file, keys.cool_to) {
-            (Some(f), _) => (read(f, &keys.field)?, melt(f)?, set(f)?),
+            (Some(f), _) => {
+                let f = (end, f.as_path());
+                (read(f, &keys.field)?, melt(f)?, set(f)?)
+            }
             // (what is still melt when the fields end sets on the way to
             // `cool_to`)
             (None, c) => (
@@ -560,6 +678,7 @@ pub fn run(case: &Case, keys: &SolidificationKeys, built: &Built) -> Result<Soli
             temperature: from.clone(),
             nodes,
             born: march.born_at_nodes(),
+            since_set: march.since_set(),
             set_temperature: march.set_temperature_at_nodes(),
             held: false,
         });
@@ -590,6 +709,7 @@ impl Solidified {
                         json!({
                             "node": n,
                             "displacement": &s.u[DOFS * n..DOFS * n + 3],
+                            "displacement_since_set": s.since_set[n],
                             "stress": stress,
                             "von_mises": von_mises(stress),
                             "plastic_strain": plastic,
@@ -637,6 +757,10 @@ impl State {
         let _ = writeln!(s, "VECTORS displacement double");
         for n in 0..self.nodes.len() {
             let u = &self.u[DOFS * n..DOFS * n + 3];
+            let _ = writeln!(s, "{:.9e} {:.9e} {:.9e}", u[0], u[1], u[2]);
+        }
+        let _ = writeln!(s, "VECTORS displacement_since_set double");
+        for u in &self.since_set {
             let _ = writeln!(s, "{:.9e} {:.9e} {:.9e}", u[0], u[1], u[2]);
         }
         let mut scalar = |name: &str, f: &dyn Fn(usize) -> f64| {

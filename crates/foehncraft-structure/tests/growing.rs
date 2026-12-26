@@ -3,7 +3,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use foehncraft_structure::growing::{
-    Creep, Law, LinearSolver, Load, March, Point, Settings, Table, update, update_loaded,
+    Creep, Law, LinearSolver, Load, Ludwik, March, Point, Settings, Table, update, update_loaded,
 };
 use foehncraft_structure::model::{DOFS, Model};
 use foehncraft_structure::solid::{Kind, SolidProps, von_mises};
@@ -160,10 +160,11 @@ fn slab_error(cells: usize, steps: usize, solver: LinearSolver) -> f64 {
     let laws = [Law {
         young: Table::constant(40e9),
         poisson: 0.35,
-        expansion: s.alpha,
+        expansion: Table::constant(s.alpha),
         yield_stress: Table::new(vec![[300.0, s.yield0], [800.0, 0.0]]),
         hardening: Table::constant(0.0),
         creep: None,
+        ludwik: None,
         solidus: Some(800.0),
         relaxation: None,
     }];
@@ -247,10 +248,11 @@ fn the_tangent_is_the_derivative_of_the_stress() {
     let law = Law {
         young: Table::new(vec![[300.0, 200e9], [1700.0, 20e9]]).unwrap(),
         poisson: 0.3,
-        expansion: 1.5e-5,
+        expansion: Table::constant(1.5e-5),
         yield_stress: Table::new(vec![[300.0, 300e6], [1700.0, 5e6]]),
         hardening: Table::constant(1e9),
         creep: None,
+        ludwik: None,
         solidus: Some(1700.0),
         relaxation: None,
     };
@@ -376,6 +378,63 @@ fn the_tangent_of_a_creeping_metal() {
     }
 }
 
+/// The law of Ludwik, cold, warm and hot: the stress after a step is that of
+/// its strain and rate, and the tangent is its derivative.
+#[test]
+fn a_metal_after_ludwik_has_the_stress_of_its_strain_and_rate() {
+    let l = Ludwik {
+        consistency: Table::new(vec![[293.0, 160e6], [673.0, 50e6], [903.0, 2e6]]).unwrap(),
+        hardening: Table::new(vec![[293.0, 0.34], [673.0, 0.0]]).unwrap(),
+        rate: Table::new(vec![[373.0, 0.0], [903.0, 0.31]]).unwrap(),
+        least_rate: 1e-6,
+        least_strain: 1e-4,
+    };
+    let mut law = metal(None, None);
+    law.ludwik = Some(l.clone());
+    let load = Load {
+        dt: 0.5,
+        ..Load::default()
+    };
+    let big = [-4e-3, 2e-3, 8e-4, 2e-3, -1.2e-3, 4e-4];
+    for t in [293.0, 550.0, 800.0] {
+        let old = Point {
+            solid: true,
+            temperature: t,
+            start: t,
+            equivalent: 1e-3,
+            ..Point::default()
+        };
+        let after = |v: &[f64; 6]| update_loaded(&law, &old, &[0.0; 6], v, t, 1e-6, load);
+        let (p, d) = after(&big);
+        let more: f64 = p.equivalent - 1e-3;
+        let (k, n, m) = (l.consistency.at(t), l.hardening.at(t), l.rate.at(t));
+        let exact = k * p.equivalent.powf(n) * (more / 0.5).powf(m);
+        let got = von_mises(&p.stress);
+        assert!(
+            more > 1e-4 && (got / exact - 1.0).abs() < 1e-9,
+            "{got} {exact}"
+        );
+        for j in 0..6 {
+            let h = 1e-8;
+            let mut v = [big, big];
+            v[0][j] -= h;
+            v[1][j] += h;
+            let s = v.map(|v| after(&v).0.stress);
+            for i in 0..6 {
+                let fd = (s[1][i] - s[0][i]) / (2.0 * h);
+                assert!(
+                    (fd - d[i][j]).abs() < 1e-5 * 40e9,
+                    "{t} {i} {j}: {fd} {}",
+                    d[i][j]
+                );
+            }
+        }
+        // a small strain stays elastic
+        let p = after(&big.map(|x| 1e-4 * x)).0;
+        assert!(p.equivalent == 1e-3 || t > 700.0, "{t}");
+    }
+}
+
 fn creep(rate: f64, exponent: f64, stress: f64, sinh: bool) -> Creep {
     Creep {
         rate,
@@ -390,12 +449,13 @@ fn metal(creep: Option<Creep>, limit: Option<f64>) -> Law {
     Law {
         young: Table::constant(40e9),
         poisson: 0.33,
-        expansion: 2.5e-5,
+        expansion: Table::constant(2.5e-5),
         yield_stress: limit.map(Table::constant),
         hardening: Table::constant(0.0),
         solidus: None,
         relaxation: None,
         creep,
+        ludwik: None,
     }
 }
 
@@ -404,10 +464,11 @@ fn polymer(relaxation: Option<Table>) -> Law {
     Law {
         young: Table::constant(2.5e9),
         poisson: 0.38,
-        expansion: 8e-5,
+        expansion: Table::constant(8e-5),
         yield_stress: None,
         hardening: Table::constant(0.0),
         creep: None,
+        ludwik: None,
         solidus: Some(400.0),
         relaxation,
     }
@@ -518,7 +579,7 @@ fn moulded_slab(cells: usize, steps: usize) -> (f64, f64) {
         .position(|x| x[1] > 0.999 * w)
         .expect("a node of the side");
     let strain = march.u[DOFS * side + 1] / m.nodes[side][1];
-    let exact = law.expansion * (t_end - ts) + (1.0 - 2.0 * nu) * mean / 2.5e9;
+    let exact = law.expansion.at(t_end) * (t_end - ts) + (1.0 - 2.0 * nu) * mean / 2.5e9;
     (worst / (p_high - p_low), strain / exact - 1.0)
 }
 
@@ -837,6 +898,86 @@ fn a_held_bar_pulls_from_its_solidus_on() {
     let _ = std::fs::remove_dir_all(series.parent().unwrap());
 }
 
+/// The bar as a slice of a strand (stage R3): it travels through the steady
+/// temperature of one field file, 900 K at the top and 600 K less per
+/// metre, and is held at its ends. Without creep its stress is that of the
+/// bar above; with creep it follows σ̇ = E (α |Ṫ| − ε̇(σ, T)).
+#[test]
+fn a_slice_of_a_strand_cools_as_it_travels() {
+    use foehncraft_mesh::generate::{BoxSpec, Kind};
+    use foehncraft_mesh::vtkhdf::{self, CellField};
+    use foehncraft_structure::case::{Case, run};
+    let dir = std::env::temp_dir().join(format!("foehncraft-strand-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut spec = BoxSpec::new(Kind::Hex, 3, [40, 8, 1]);
+    // the axis is x, the radius y: far enough for the corner of the bar
+    spec.upper = [1.0, 0.08, 0.01];
+    let mesh = spec.generate().unwrap();
+    let geo = foehncraft_mesh::Geometry::compute(&mesh);
+    let values: Vec<f64> = (geo.cell_centroid.iter())
+        .map(|x| 900.0 - 600.0 * x[0])
+        .collect();
+    let file = dir.join("fields.vtkhdf");
+    let name = "temperature";
+    vtkhdf::write(
+        &file,
+        &mesh,
+        &[CellField {
+            name,
+            values: &values,
+        }],
+    )
+    .unwrap();
+    // 0.5 m in 500 s: from 870 to 570 K
+    let more = "offset = [0.05, 0.0, 0.0]\nstrand = { velocity = [0.001, 0.0, 0.0], \
+                time = 500.0, steps = 500, axis = \"x\" }";
+    let text = block_case(&file, true, more).replace("initial = 900.0\n", "");
+    let [e, a, y, h] = [50e9, 2e-5, 60e6, 2e9];
+    let out = run(&Case::from_toml(&text).unwrap()).unwrap();
+    let s = out.solidified.as_ref().unwrap();
+    let exact = f64::min(e * a * 230.0, (y + h * a * 230.0) / (1.0 + h / e));
+    for (stress, _, _) in &s.states.last().unwrap().nodes {
+        assert!((stress[0] / exact - 1.0).abs() < 1e-6, "{stress:?} {exact}");
+    }
+    assert_eq!(s.rows.last().unwrap().time, 500.0);
+
+    let creep = "creep = { law = \"garofalo\", rate = 1.0e7, stress = 20.0e6, exponent = 4.0, \
+                 activation_energy = 1.4e5 }\nsolidus";
+    let text = text
+        .replace("solidus", creep)
+        .replace("yield_stress = [[293.0, 60e6]]\n", "");
+    let out = run(&Case::from_toml(&text).unwrap()).unwrap();
+    let s = out.solidified.as_ref().unwrap();
+    // the same by itself with much smaller steps: 0.6 K/s from 800 K on
+    let (mut stress, mut t, dt) = (0.0f64, 800.0, 1e-3);
+    while t > 570.0 {
+        let rate = 1.0e7 * (-1.4e5f64 / (8.314_462_618 * t)).exp() * (stress / 20e6).sinh().powi(4);
+        stress += dt * e * (a * 0.6 - rate);
+        t -= 0.6 * dt;
+    }
+    let got = s.states.last().unwrap().nodes[0].0[0];
+    assert!((got / stress - 1.0).abs() < 5e-3, "{got} {stress}");
+    assert!(got < 0.8 * e * a * 230.0, "it creeps: {got}");
+
+    // free, from a place above the metal level: it shrinks from where it
+    // set, with the mean expansion at its temperature
+    let more = "offset = [-0.45, 0.0, 0.0]\nstrand = { velocity = [0.001, 0.0, 0.0], \
+                time = 1000.0, steps = 1000, axis = \"x\" }";
+    let text = block_case(&file, false, more)
+        .replace("initial = 900.0\n", "")
+        .replace(
+            "solidus",
+            "expansion_curve = [[300.0, 1.8e-5], [900.0, 2.4e-5]]\nsolidus",
+        );
+    let out = run(&Case::from_toml(&text).unwrap()).unwrap();
+    let last = out.solidified.as_ref().unwrap().states.last().unwrap();
+    assert!(last.nodes.iter().all(|n| von_mises(&n.0) < 1.0));
+    let exact = -(1.8e-5 + 0.6e-5 * 270.0 / 600.0) * 230.0 * 0.1;
+    let u = last.since_set[out.built.points["end"]][0];
+    assert!((u / exact - 1.0).abs() < 5e-3, "{u} {exact}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The same bar with free ends shrinks as a whole without stress, also when
 /// its end has to stay plane.
 #[test]
@@ -984,6 +1125,11 @@ fn solidification_refuses_what_does_not_fit() {
         (
             "solidus = 800.0",
             "solidus = 800.0\nhardening_curve = [[300.0, -1.0]]",
+        ),
+        // and a slice of a strand that takes no time
+        (
+            "tolerance = 1e-10",
+            "strand = { velocity = [0.0, 0.0, 0.0], time = 0.0, steps = 1 }",
         ),
         (
             "tolerance = 1e-10",

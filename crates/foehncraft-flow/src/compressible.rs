@@ -2308,14 +2308,13 @@ impl Flow {
     /// After [`Flow::load`] of the fields of a restart file (stage AS4c):
     /// the boundary coefficients of the energy equation as its last solve
     /// left them, which the next density refresh reads
-    /// ([`crate::scalar::Scalars::load_boundary`]). Nothing without the
-    /// all-speed form.
+    /// ([`crate::scalar::Scalars::load_boundary`]). Without the all-speed
+    /// form only those of the convection walls, whose conductivity is that
+    /// at the wall temperature of the last solve.
     pub(crate) fn compressible_loaded(&mut self, s: &crate::simplec::State) -> Result<()> {
-        if self.compressible.is_none() {
-            return Ok(());
-        }
+        let all = self.compressible.is_some();
         match self.scalars.as_mut() {
-            Some(sc) => sc.load_boundary(self.dev.as_mut(), &s.scalars),
+            Some(sc) => sc.load_boundary(self.dev.as_mut(), &s.scalars, all),
             None => Ok(()),
         }
     }
