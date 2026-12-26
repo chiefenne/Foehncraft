@@ -9,6 +9,7 @@ mod cht_periodic;
 mod closed_parts;
 mod corrections;
 mod coupled;
+mod crystallisation;
 mod csv_header;
 mod dataset;
 mod datums;

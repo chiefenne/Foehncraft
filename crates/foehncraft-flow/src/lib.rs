@@ -55,6 +55,7 @@ pub mod console;
 pub mod control;
 pub mod corrections;
 pub mod coupled;
+pub mod crystallisation;
 pub mod csvhead;
 pub mod cycle;
 pub mod dataset;

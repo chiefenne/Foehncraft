@@ -176,6 +176,10 @@ pub struct PhaseSection {
     /// the packing stage; step 41, P3; [`crate::pvt`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pvt: Option<crate::pvt::PvtSection>,
+    /// The crystallisation of this phase by its cooling rate (a
+    /// semi-crystalline polymer; step 41, P4; [`crate::crystallisation`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crystallisation: Option<crate::crystallisation::CrystallisationSection>,
     /// Specific heat c_p (J/(kg K)); needed with `[energy]` (MP2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub specific_heat: Option<f64>,
@@ -868,7 +872,7 @@ pub struct Vof {
     pub mass_rate: Option<f64>,
     /// The totals of the run.
     pub totals: Totals,
-    volume: Vec<f64>,
+    pub(crate) volume: Vec<f64>,
     /// The cells of each gauge with the length of its wire in them (m).
     gauges: Vec<Vec<(u32, f64)>>,
     /// c_p and λ of the two phases, with `[energy]` (MP2).
