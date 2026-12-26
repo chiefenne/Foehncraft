@@ -30,9 +30,11 @@
 //! - [`plot`]: small SVG charts of the reports.
 
 pub mod acceleration;
+pub mod adjoint;
 #[cfg(test)]
 mod adjoint_tests;
 pub mod analytic;
+pub mod aposteriori;
 pub mod apriori;
 pub mod balance;
 pub mod banner_art;
@@ -63,6 +65,8 @@ pub mod diag;
 pub mod divergence;
 pub mod energy;
 pub mod engine;
+pub mod exchanger;
+pub mod explicit;
 pub mod expr;
 pub mod first_law;
 pub mod fluids;
@@ -70,6 +74,7 @@ pub mod fog;
 pub mod fog_drift;
 pub mod frame;
 pub mod frozen;
+pub mod fsi;
 pub mod fuel;
 pub mod handover;
 pub mod homogeneous;
@@ -95,8 +100,10 @@ pub mod motion;
 pub mod motion_device;
 mod nearest;
 pub mod nozzle;
+pub mod nuclei;
 pub mod operators;
 pub mod phase;
+pub mod plenum;
 pub mod plot;
 pub mod porous;
 pub mod porous_energy;
@@ -110,6 +117,7 @@ pub mod restart;
 pub mod rheology;
 pub mod rk;
 pub mod rotor;
+pub mod run_timing;
 pub mod scalar;
 pub mod schedule;
 pub mod schema;

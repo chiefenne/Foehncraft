@@ -1,0 +1,86 @@
+# Oil and water separate in a closed box and come to rest: the settling box
+# of two_fluid_oil_water_settling.toml, run to 30 s with the pressure force
+# of the phases built from the faces (D555).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_fluid_oil_water_layers.toml --out output/two_fluid_layers/settling
+#
+# Box, liquids, drops and drag blending as in the case it is taken from.
+# After 7 s the oil lies on the water with a sharp interface. With the
+# pressure gradient of the cells (`pressure_force = "cell"`, the default) a
+# cell beside the interface averages the pressure slopes of the water and of
+# the oil, which match the weight of neither: vortices of 3 cm/s at 10 s and
+# 9 cm/s at 30 s stay along the interface. `pressure_force = "face"` takes
+# the weight of the mixture off each face first, so that nothing is left in
+# the cells of layers at rest.
+#
+# Checks (tools/check/two_fluid_face_force.py): the largest speed of the
+# mixture falls below 1 mm/s at 30 s and still sinks; the oil keeps its
+# volume; the interface lies at half the height, 50 mm, within one cell.
+# About 35 s.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.04, 0.1, 0.001]
+cells = [16, 40, 1]
+
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[two_fluid]
+surface_tension = 0.03
+lift = "none"
+wall_lubrication = "none"
+transport = "bounded"
+pressure_force = "face"
+
+[two_fluid.blending]
+liquid_diameter = 1.0e-3
+
+[[two_fluid.phase]]
+name = "oil"
+density = 850.0
+viscosity = 5.0e-3
+diameter = 1.0e-3
+initial = 0.5
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-6
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-2
+steps = 3000
+
+[output]
+fields_every = 100
+
+[[output.lines]]
+name = "centre"
+from = [0.02, 0.0, 0.0005]
+to = [0.02, 0.1, 0.0005]
+points = 41
+
+[verification]
+require_convergence = false
