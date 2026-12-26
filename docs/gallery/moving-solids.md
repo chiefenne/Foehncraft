@@ -10,7 +10,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | engine-epoch-handover | [A run changes its mesh five times: the hand-over at the events of a motion bundle](#engine-epoch-handover) | EN1 (L55, D404) | transfer files of a bundle, `events.csv`, `foehn motion example --layers`, restart and ranks across events |
 | 593 | [A valve closes, the cylinder is compressed on its own, the valve opens again](#engine-valve-closure) | EN2 (L55, D404) | seals and regions of a motion bundle (format 0.4), `p0_<region>`, `[engine] max_pressure_jump`, `foehn motion example --valve`, MOV015, MOV016 |
 | 606 | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
-| @@PR2@@ | [A cylinder at 5 bar blows down through its opening valve](#engine-blowdown) | engine track (L55, D404, D407) | `density = "compressible"` on a motion bundle with events, `events.csv` `total_energy_before`, `total_energy_after` |
+| 610 | [A cylinder at 5 bar blows down through its opening valve](#engine-blowdown) | engine track (L55, D404, D407) | `density = "compressible"` on a motion bundle with events, `events.csv` `total_energy_before`, `total_energy_after` |
 | @@PR3@@ | [Two engine flows against measurements: a tumbling vortex and the jet around a valve](#engine-measurements) | EN4 (L55, D404) | `foehn motion example --gate`, `--fixed-valve`, `tools/plot/engine_square_chamber.py`, `tools/plot/engine_fixed_valve.py`, large-eddy simulation on a mesh that changes its layers |
 | 606 | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
 | 417 | [A relief plate on a spring law pops off at its preload, strikes the stop and reseats](#relief-valve-body) | RV1 (L52, MS2 core, D288) | `[[bodies]]`, `[[bodies.springs]]` (linear, progressive, conical, table, expression, damper, friction), `[bodies.spring_law]` series/parallel, `foehn body run`, `foehn body spring-curve`, tools `body.run`, `body.springcurve`, `tools/check/relief_valve_body.py` |
@@ -499,7 +499,7 @@ from the case files with 774 cells. Both flows are laminar and plane: they show 
 method, not the gas exchange of an engine.
 
 **Limits of stage EN2.** Prescribed valves on one rank (MOV015). The
-low-Mach form cannot compute a blow-down; the all-speed form does ([@@PR2@@](#engine-blowdown)).
+low-Mach form cannot compute a blow-down; the all-speed form does ([610](#engine-blowdown)).
 The step after an event with a seal is of first order in time. The bundles
 here are written by `foehn motion example`; the mesher's own closing valve
 is a stage of KoflCraft. No GPU run. The list is in
@@ -595,7 +595,7 @@ Recipe: [606](../recipes/moving-solids.md#engine-crank-angle). Case file: `examp
 ---
 
 <a id="engine-blowdown"></a>
-## @@PR2@@. A cylinder at 5 bar blows down through its opening valve
+## 610. A cylinder at 5 bar blows down through its opening valve
 
 <img src="../figures/gallery/engine_blowdown_mach.png" alt="Eight views of the upper part of a flat engine chamber with a port 30 mm wide left of the middle of the head and a grey plate valve just below the port, in pairs of Mach number and temperature. At 545 degrees, 5 degrees after the opening, the gap below the head is 0.5 mm high; two jets of up to Mach 1.29 run from both sides towards the middle of the port, meet and rise as one jet at Mach 0.45; the cylinder is evenly red at 890 K, the port still holds blue gas of 300 K at its walls. At 560 degrees the port is full of hot gas but for two green bubbles beside the jet. At 580 degrees the jet reaches Mach 0.75 between two slow bands. At 600 degrees it leans to the right, the gap is 2 mm high with a supersonic patch on each side, fresh blue gas has come in along the left wall of the port, and the cylinder has cooled to 760 K." width="800" height="384">
 
@@ -649,7 +649,7 @@ python3 tools/check/engine_blowdown.py     # builds, tests, runs and draws all o
 target/release/foehn flow examples/cases/flow/engine_valve_blowdown.toml
 ```
 
-Recipe: [@@PR2@@](../recipes/moving-solids.md#engine-blowdown). Case files: `examples/cases/flow/engine_valve_blowdown.toml`, `examples/cases/flow/engine_piston_layer_events.toml` with `density = "compressible"`; bundles `examples/bundles/piston_valve`, `examples/bundles/piston_box_layers`.
+Recipe: [610](../recipes/moving-solids.md#engine-blowdown). Case files: `examples/cases/flow/engine_valve_blowdown.toml`, `examples/cases/flow/engine_piston_layer_events.toml` with `density = "compressible"`; bundles `examples/bundles/piston_valve`, `examples/bundles/piston_box_layers`.
 
 ---
 

@@ -10,7 +10,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | engine-epoch-handover | [Run through the events of a motion bundle: the hand-over between epoch meshes](#engine-epoch-handover) |
 | 593 | [Close and open a valve during a run](#engine-valve-closure) |
 | 606 | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
-| @@PR2@@ | [Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes](#engine-blowdown) |
+| 610 | [Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes](#engine-blowdown) |
 | @@PR3@@ | [Hold an engine flow against a measurement: tumble in a square chamber, jet around a fixed valve](#engine-measurements) |
 | 606 | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
 | 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
@@ -419,7 +419,7 @@ pressures of its two sides within the event. Open the valve where they are
 close: `pressure_jump` says how close they were. An exhaust valve that
 opens at several bar is a compressible flow with a choked gap; the run
 stops with MOV016 instead of guessing it. Compute it with the all-speed
-form ([recipe @@PR2@@](#engine-blowdown)).
+form ([recipe 610](#engine-blowdown)).
 
 **With a constant density** a valve can close a channel or a port. A closed
 region whose volume changes has no solution and is refused (MOV004).
@@ -537,7 +537,7 @@ Gallery: [606](../gallery/moving-solids.md#engine-crank-angle).
 ---
 
 <a id="engine-blowdown"></a>
-## @@PR2@@. Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes
+## 610. Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes
 
 **When.** The pressure differs by more than a few percent across a valve
 that opens, or the gas moves faster than about Mach 0.3. Then the
@@ -611,7 +611,7 @@ iterations or take a smaller step.
 python3 tools/check/engine_blowdown.py
 ```
 
-Gallery: [@@PR2@@](../gallery/moving-solids.md#engine-blowdown).
+Gallery: [610](../gallery/moving-solids.md#engine-blowdown).
 
 ---
 
