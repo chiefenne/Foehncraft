@@ -45,6 +45,7 @@ mod real_gas_mixture;
 mod rheology;
 mod run_ranks;
 mod schedule;
+mod segregation;
 mod session;
 mod sliding;
 mod species;

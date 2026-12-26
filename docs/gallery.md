@@ -25,7 +25,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Porous regions](gallery/porous.md) | flow through porous matrices with a direction-dependent Darcy–Forchheimer resistance: a ceramic honeycomb, the exact pressure drop of a block | 273, 275, 407p, 392d |
 | [Two fluids (volume of fluid)](gallery/multiphase.md) | water and air with a sharp interface: a water column collapsing against Martin & Moyce, Zalesak's disk, a static drop | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 492, 502, 526, 558, 554, 551, 561 |
 | [Particles without a mesh](gallery/particles.md) | liquids that splash and break up as particles (smoothed particle hydrodynamics): a collapsing column, a stirred drum, water on a block | 471, 497, 499a, 499b, 521 |
-| [Melting and solidification](gallery/melting.md) | materials that melt and freeze: the exact freezing front, wax between aluminium fins | 508, 510, 512, 514, 516 |
+| [Melting and solidification](gallery/melting.md) | materials that melt and freeze: the exact freezing front, wax between aluminium fins | 508, 510, 512, 514, 516, 584, 592 |
 | [Plastics: melts and moulding](gallery/plastics.md) | melts whose viscosity follows the shear rate, the temperature and the pressure: a slit die, exact power-law profiles | 519 |
 | [Structures](gallery/structure.md) | the linear structural solver for reeds and other parts the flow moves: beams, MITC shells and quadratic solids, clamp springs and their fit to a measured frequency, contact with a seat and a stop, static, modal and transient analyses, thermal loads, temperatures mapped from a flow case (MS5, MS6) | 295, 297, 299, 300, 302, 308, 515, 532 |
 | [Immersed bodies](gallery/immersed.md) | bodies in the flow without a body-fitted mesh: Brinkman penalisation of primitive bodies (L13 stage 1) | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
@@ -395,7 +395,9 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="cavitation-nuclei"></a>558 | [The nuclei decide which water cavitates](gallery/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="cavitating-propeller"></a>561 | [A propeller that cavitates](gallery/multiphase.md#cavitating-propeller) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="fog-towers"></a>569 | [The plumes of two cooling towers against photographs](gallery/fog.md#fog-towers) | [Fog in the gas](gallery/fog.md) |
+| <a id="casting"></a>584 | [Which part of a casting does the feeder reach?](gallery/melting.md#casting) | [Melting and solidification](gallery/melting.md) |
 | <a id="container-hero-video"></a>588 | [The loaded container as a rendered video: flame, detonation and relief plate](gallery/moving-solids.md#container-hero-video) | [Moving meshes and solids](gallery/moving-solids.md) |
+| <a id="segregation"></a>592 | [Where does the tin go when lead freezes?](gallery/melting.md#segregation) | [Melting and solidification](gallery/melting.md) |
 
 ## Adding a feature
 
