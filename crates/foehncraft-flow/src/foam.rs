@@ -1,4 +1,4 @@
-//! Melts that foam (step 41, stage P8, D605): a gas that is dissolved in
+//! Melts that foam (step 41, stage P8, D604): a gas that is dissolved in
 //! the melt goes into bubbles, and the melt grows with them,
 //! `[vof.phase.foam]`.
 //!

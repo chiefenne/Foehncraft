@@ -1,4 +1,4 @@
-# A melt with dissolved gas foams and rises (step 41, stage P8, D605)
+# A melt with dissolved gas foams and rises (step 41, stage P8, D604)
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/foam_rise.toml
 #

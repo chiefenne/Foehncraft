@@ -1,5 +1,5 @@
 # Foam moulding: a short shot that fills its mould by itself (step 41, stage
-# P8, D605)
+# P8, D604)
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/foam_mould.toml
 #

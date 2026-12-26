@@ -17,7 +17,15 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from tools.check.foam import OUTSIDE, balance, field, full_mould, heights, one_bubble, radius
+from tools.check.foam import (
+    OUTSIDE,
+    balance,
+    field,
+    full_mould,
+    heights,
+    one_bubble,
+    radius,
+)
 
 STEP = 5e-3  # s, of the mould case
 SHOWN = (100, 200, 300, 1600)
