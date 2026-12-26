@@ -294,6 +294,33 @@ upper = [0.3, 0.2, 0.0]
 spacing = 0.012
 ";
 
+/// Far from a zone the walls keep the coarse spacing, however fast the
+/// spacing grows from the zone (a growth above 0.1 once halved the spacing of
+/// every wall).
+#[test]
+fn walls_far_from_a_zone_stay_coarse() {
+    let time = "\n[time]\n";
+    let count = |growth: f64| {
+        let c = case(
+            "still_water.toml",
+            &[
+                (
+                    "spacing = 0.02",
+                    &format!("spacing = 0.04\ngrowth = {growth}"),
+                ),
+                (time, &format!("{FINE_CORNER}{time}")),
+            ],
+        );
+        let s = fill::start(&c).unwrap();
+        (s.x.len(), s.walls.len())
+    };
+    let (slow, fast) = (count(0.1), count(0.4));
+    println!("growth 0.1: {slow:?}, growth 0.4: {fast:?}");
+    // a faster growth leaves fewer fine particles, of the liquid and of the walls
+    assert!(fast.0 < slow.0 && fast.1 < slow.1, "{slow:?} {fast:?}");
+    assert!(fast.1 > slow.1 / 2, "{slow:?} {fast:?}");
+}
+
 /// Water at rest with a fine corner: particles split and merge, the mass
 /// stays, the floor carries the weight and the pressure is hydrostatic.
 #[test]

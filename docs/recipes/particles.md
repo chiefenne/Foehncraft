@@ -8,6 +8,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 497 | [Put fine particles where they are needed](#sph-refine) |
 | 499a | [Get the churning torque of a gear](#sph-gear) |
 | 499b | [Put particles into a finite-volume flow](#sph-in-a-flow) |
+| 553 | [Check a wheel and a pair of gears against a second measured rig](#sph-gear-second-rig) |
 | 521 | [Get the friction of a turning wall](#sph-disc) |
 
 ---
@@ -236,6 +237,89 @@ target/release/foehn flow examples/cases/flow/sph_drop_into_pool.toml --out outp
 ```
 
 ---
+
+<a id="sph-gear-check"></a>
+## 501. Check the torque of a gear against a measured one, on a GPU
+
+The gear case of the catalogue, `examples/cases/sph/gear_in_oil.toml`, is a
+measured rig (Changenet & Velex 2008: housing 380 x 260 x 100 mm, module
+3 mm, 53 teeth, 24 mm wide, oil up to half the pitch radius). One command
+runs it with particles of 2, 1 and 0.5 mm at the teeth, at 1000 rpm for 1 s
+and at 3000 rpm for 0.5 s, and compares the torque with the fit of the
+measured ones:
+
+```sh
+python3 tools/check/sph_gear.py                # NVIDIA GPU; --backend hip for AMD
+python3 tools/check/sph_gear.py --sizes 2,1    # the two coarse sizes only
+```
+
+1. The runs are long: the two with 0.5 mm take hours on a GPU. While a run
+   is at work, a line shows its time and what is left of it.
+2. Stop the command with Ctrl-C when the machine is needed: the run ends its
+   step and writes its restart file. Call the same command again and it goes
+   on from there; finished runs are kept. `--fresh` starts all of them again.
+3. Every run prints its particles, its torque (the mean of the last quarter
+   of the run), how far that is from the quarter before, and its speed. The
+   check passes when the finest size lies within 15 % of the fit at both
+   speeds and the two finest sizes within 10 % of each other.
+4. The pictures are in `target/sph-gear/`: the oil and the teeth of the
+   finest runs, and `torques.png` with the torque of every run over the
+   time. Make them again with `python3 -m tools.plot.sph rig OUT.png RUN`
+   and `python3 -m tools.plot.sph sizes OUT.png target/sph-gear`.
+5. For a gear of your own, copy the case, put in your STL file, housing, oil
+   and speed, and keep `[[refine]] distance` at about half the gap between
+   two teeth, so that the whole gap has the fine size. Ten particles between
+   two teeth is the practice of published work with this method; with two or
+   three the teeth run empty.
+6. Without a GPU, `--backend cpu --sizes 2 --trial 0.01` shows in some
+   minutes that the case runs; it does not judge the torque.
+<a id="sph-gear-second-rig"></a>
+## 553. Check a wheel and a pair of gears against a second measured rig
+
+The cases `examples/cases/sph/gear_fzg_wheel.toml` and `gear_fzg_pair.toml`
+are the no-load loss rig of the FZG in Munich with its type C gears, as
+H. Liu measured it (TU München 2025,
+<https://mediatum.ub.tum.de/doc/1772121/document.pdf>): a wheel of 24 teeth
+and the pair with its pinion of 16 teeth (module 4.5 mm, 14 mm wide) in a
+housing of 268 x 180 x 56 mm, in oil that stands 3 modules above the lowest
+tooth tip. One command runs the wheel at 10, 20, 30 and 40 m/s at the pitch
+circle and the pair at 10, 20 and 30 m/s, with particles of 1 mm at the
+teeth, and compares the loss torque with the measured churning torque:
+
+```sh
+python3 tools/check/sph_gear_fzg.py                # NVIDIA GPU; --backend hip for AMD
+python3 tools/check/sph_gear_fzg.py --only wheel   # the single wheel only (or: --only pair)
+python3 tools/check/sph_gear_fzg.py --speeds 10,20 # these speeds only
+```
+
+1. Every run takes its gears up to the speed at 40 m/s² at the pitch circle
+   (0.25 s for 10 m/s, 1 s for 40 m/s) and goes on for 0.345 s, as the runs
+   of the thesis. The mean loss torque of these 0.345 s is the torque of the
+   run. It passes within 0.1 N m of the measured torque, the stated accuracy
+   of the torque sensor of the rig, and the torque must rise from each speed
+   to the next.
+2. The runs are long, hours on a GPU at the high speeds, since the time step
+   falls with the speed. Stop the command with Ctrl-C when the machine is
+   needed and call it again: it goes on from the restart files, and finished
+   runs are kept. `--fresh` starts all of them again.
+3. The loss torque of the pair is taken at the shaft of the wheel: the power
+   that both gears lose over the speed of the wheel, `-gear_tz + 1.5
+   pinion_tz` of the monitor file (the pinion turns 1.5 times as fast, the
+   other way round).
+4. The pictures are in `target/sph-gear-fzg/`: the oil, the teeth close up
+   and the loss torque over the time with the measured one. Make one again
+   with `python3 -m tools.plot.sph fzg OUT.png RUN`.
+5. For a pair of your own gears, write both with
+   `tools/mesh/spur_gear_stl.py`: `--shift` and `--tip-diameter` for gears
+   with a profile shift, `--centre X Y` for the axis of the second gear,
+   `--turn` by half a pitch (180 degrees over its number of teeth) so that
+   its gap meets a tooth of the first one, and `--shrink 0.98` for both.
+   Without the shrinking the flanks touch, and no particle fits between
+   them. Give the second gear its `pivot` and the speed of the first one
+   times the ratio of the teeth, with the other sign.
+6. Without a GPU, `--backend cpu --size 2 --only wheel --speeds 10` runs the
+   wheel with coarse particles in about 40 minutes on four cores;
+   `--trial 0.01` only shows that the cases run.
 
 <a id="sph-disc"></a>
 ## 521. Get the friction of a turning wall

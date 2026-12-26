@@ -723,7 +723,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   layer, laminar or turbulent: a disc in a closed housing lies 4 and 8 %
   below the measured torques at Re = 10⁶ and 10⁵, laminar discs within 2 %
   of the exact solutions, with four particles across the gap
-  ([gallery 521](gallery/particles.md#sph-disc)).
+  ([gallery 521](gallery/particles.md#sph-disc)). A second measured gear
+  rig, with one wheel and with a pair of meshing gears as two turning walls,
+  has its cases and its check command; at its lowest speed the loss torques
+  lie within the accuracy of the rig's torque sensor, the higher speeds
+  wait for runs on a GPU
+  ([gallery 553](gallery/particles.md#sph-gear-second-rig)).
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push
   and which presses on them, and the liquid around the box; liquid crosses

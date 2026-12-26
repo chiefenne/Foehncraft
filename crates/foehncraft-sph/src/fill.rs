@@ -587,9 +587,12 @@ impl Sizes<'_> {
     /// the liquid.
     fn fill(&self, sh: &Shapes, x: [f64; 3], size: f64, band: f64, out: &mut Vec<Point>) {
         let s = self.wanted(x, size);
-        // (the wanted spacing may be smaller at a corner of the cube)
+        // (the wanted spacing may be smaller at a corner of the cube; far
+        // from the zones it is the coarse one there too, whatever the growth)
         let corner = 0.5 * (self.dim as f64).sqrt() * size;
-        let f = self.field.map_or(0.0, |f| f.growth);
+        let least = self
+            .field
+            .map_or(s, |f| f.within(x, self.motions, 0.0, corner));
         // Walls are not coarser than the liquid beside them, which would find
         // its way between their particles.
         let much = if sh.depth(x).0 > -corner {
@@ -597,7 +600,7 @@ impl Sizes<'_> {
         } else {
             1.42
         };
-        if size > much * (s - f * corner).max(self.field.map_or(s, |f| f.fine)) {
+        if size > much * least {
             for k in 0..1usize << self.dim {
                 let mut y = x;
                 for (d, v) in y.iter_mut().enumerate().take(self.dim) {
