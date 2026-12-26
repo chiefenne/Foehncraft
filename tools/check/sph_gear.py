@@ -16,7 +16,8 @@ the last quarter of each run with the published fit of the measured torques.
 The runs are long (the finest ones take hours on a GPU). A run writes a
 restart file every 20 ms; when the command is called again, a finished run is
 kept and a stopped one goes on from its restart file. `--fresh` starts all of
-them again. While a run is at work, a line shows its time and what is left.
+them again; a run of another case or of an older solver is set aside and
+started again. While a run is at work, a line shows its time and what is left.
 
 Every step prints PASS or FAIL, what it counted and its seconds; the last
 line is "ALL N STEPS PASSED". The table at the end goes into
@@ -26,6 +27,7 @@ of the finest runs, the torques of all runs over the time): target/sph-gear/.
 
 import argparse
 import csv
+import hashlib
 import importlib.util
 import json
 import math
@@ -139,6 +141,16 @@ def case_text(size, rpm, end, backend, air=False):
     return text + f'restart_every = 0.02\n\n[run]\nbackend = "{backend}"\n'
 
 
+def code():
+    """A digest of the sources of the particle solver: a run of other code does not count."""
+    h = hashlib.sha256()
+    for part in ("foehncraft-sph/src", "foehncraft-kernels/src"):
+        for f in sorted((ROOT / "crates" / part).rglob("*.rs")):
+            if part.startswith("foehncraft-sph") or f.name.startswith("sph"):
+                h.update(f.read_bytes().replace(b"\r\n", b"\n"))
+    return h.hexdigest()[:16]
+
+
 def settings(text):
     """A case text without its comments and blank lines: what a run depends on."""
     return [line for line in (re.sub(r"\s*#.*", "", raw).strip() for raw in text.splitlines()) if line]
@@ -166,12 +178,18 @@ def run(backend, size, rpm, end, fresh, air=False):
         shutil.rmtree(out)
     case = WORK / f"{key}.toml"
     text = case_text(size, rpm, end, backend, air)
-    if case.exists() and out.exists() and settings(case.read_text(encoding="utf-8")) != settings(text):
-        # the case has changed: its old run does not count, but stays on the disk
-        old = out.with_name(f"{out.name}-old-{int(time.time())}")
-        out.rename(old)
-        print(f"The case of the run with {name} has changed: the old run is now in {old}", flush=True)
+    made, now = WORK / f"{key}.code", code()
+    if out.exists():
+        changed = "case" if case.exists() and settings(case.read_text(encoding="utf-8")) != settings(text) else None
+        if not made.exists() or made.read_text(encoding="utf-8") != now:
+            changed = "solver"
+        if changed:
+            # its old run does not count, but stays on the disk
+            old = out.with_name(f"{out.name}-old-{int(time.time())}")
+            out.rename(old)
+            print(f"The {changed} has changed since the run with {name}: the old run is now in {old}", flush=True)
     case.write_text(text, encoding="utf-8")
+    made.write_text(now, encoding="utf-8")
     t0, how = time.time(), "kept from an earlier call"
     done = (out / "result.json").exists() and summary(out)["time"] >= end * (1 - 1e-9)
     if not done:

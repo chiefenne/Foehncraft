@@ -26,6 +26,7 @@ use foehncraft_kernels::sph_step::{ALONE, KIND_SHIFT, SURFACE};
 use foehncraft_kernels::turb::sgs;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 /// Skin of the neighbour list over the smoothing length.
@@ -654,6 +655,9 @@ pub struct Solver<R> {
     /// With several fluids: whether nothing is beyond the surface at a
     /// particle (of the last density pass, in its order).
     pub(crate) free: Vec<bool>,
+    /// The way out of a wall of the particles that are inside one (of the
+    /// last density pass, in its order; see `DensitySums::escape`).
+    pub(crate) escape: Vec<[f64; 3]>,
     /// The loads on the walls.
     pub(crate) loads: MeanLoads,
     /// What is around the liquid of a coupled run.
@@ -1171,6 +1175,7 @@ impl<R: PairReal> Solver<R> {
             surface_tension: c.fluid.surface_tension,
             films: materials.iter().any(|m| m.surface_tension > 0.0),
             free: Vec::new(),
+            escape: Vec::new(),
             loads: MeanLoads::default(),
             outside: None,
         };
@@ -1784,6 +1789,9 @@ impl<R: PairReal> Solver<R> {
                 sph::continuity::<R, true>(self.riemann, shifting, i, p, &view, rho)
             })
             .collect();
+        self.escape.clear();
+        self.escape
+            .extend(sums.iter().map(|s| s.escape.map(Real::to_f64)));
         let edge = p.surface;
         let bulk = R::from_f64(0.93 * self.dim as f64);
         let l = &mut self.liquid;
@@ -1930,25 +1938,39 @@ impl<R: PairReal> Solver<R> {
         // they fall back
         let (rho0, lift, least) = (self.rho0, self.lift, self.least);
         let (kinds, kind, free) = (&self.kinds, &l.kind, &self.free);
+        let escape = &self.escape;
+        let cap = self.limits.shifting().1;
+        let caught = AtomicBool::new(false);
         l.rho
             .par_iter_mut()
-            .zip(&l.rate)
+            .zip(&mut l.rate)
+            .zip(&mut l.drift)
             .zip(&l.surface)
             .zip(&l.alone)
             .enumerate()
             .with_min_len(GRAIN)
-            .for_each(|(i, (((rho, rate), surface), alone))| {
+            .for_each(|(i, ((((rho, rate), drift), surface), alone))| {
                 let (rho0, least) = match kind.get(i) {
                     Some(k) => (kinds[usize::from(*k)].rho0, kinds[usize::from(*k)].least),
                     None => (rho0, least),
                 };
-                *rho = (*rho + half * rate + lift).max(least);
+                *rho = (*rho + half * *rate + lift).max(least);
+                // caught inside a wall (see `DensitySums::escape`)
+                if escape[i] != [0.0; 3] && *rho > rho0 * sph::INSIDE_MOST {
+                    (*rho, *rate) = (rho0 * sph::INSIDE_MOST, 0.0);
+                    *drift = escape[i].map(|v| cap * v);
+                    caught.store(true, Ordering::Relaxed);
+                }
                 if *alone {
                     *rho = rho0;
                 } else if free.get(i).copied().unwrap_or(*surface) {
                     *rho = rho.max(rho0);
                 }
             });
+        // (their way counts for the next lists)
+        if caught.into_inner() {
+            self.limits.max_drift = self.limits.max_drift.max(cap);
+        }
         self.level_out();
         if let Some(a) = around {
             self.hold(a, &accel);
@@ -2397,3 +2419,6 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
         particle_steps_per_second: (step - first_step) as f64 / work.max(1e-300),
     })
 }
+
+#[cfg(test)]
+mod inside;
