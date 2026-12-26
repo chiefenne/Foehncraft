@@ -3198,7 +3198,7 @@
     "a gas must not stand under pressure: two layers at rest with a start pressure of 0.1 rho_gas c0^2 are noisy (0.24 m/s against 0.015), with 0.3 the run stops; so the gas lies on top of the liquid, and gas under a column of liquid needs a larger `max_speed`",
     "all fluids have the speed of sound of the run, so air is softer than real air (7 times at the speed of sound of the gear case), and a gas bears no tension",
     "air that a body traps against the liquid is squeezed out at many times the speed of the body (in nature up to 27 times for oil and air): in two turns of the gear single particles reach 49 m/s at a speed of sound of 130 m/s (16 m/s without air), on a flat wheel in 2D 74 m/s; a particle that reaches the speed of sound stops the run, and a larger `max_speed` raises the speed with it; the gear with air is compared with the run without only over two turns after the start, not at a steady torque",
-    "no GPU has run several fluids yet (the kernels are the same and agree on the CPU threads); not inside a finite-volume flow; no surface tension between the fluids"
+    "no GPU has run several fluids yet (the kernels are the same and agree on the CPU threads); not inside a finite-volume flow; the surface tension between a liquid and a gas is sph.gas_surface, between two liquids it is not checked"
    ],
    "range": {}
   },
@@ -3253,6 +3253,24 @@
     "the fluid at the reference density needs a start pressure (refused without one unless it is a gas), and more of it costs height again: 300 Pa three points of 84",
     "the weight of the reference reaches the walls through the sum over the wall particles: 0.4 to 0.5 % low in 2D with 50 particles on the width, 1.6 % low in a cube with 20 on its side (a scratch run, no test in 3D)",
     "not run with particles of several sizes (`[[refine]]`), and no GPU has run it: the kernels are the same code and agree with the thread solver on the CPU threads"
+   ],
+   "range": {}
+  },
+  {
+   "id": "sph.gas_surface",
+   "title": "Surface tension between a liquid and a gas as particles (L56, step 40 stage S12)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "2D only, water and air; not checked in 3D, with particles of several sizes, between two liquids, or on a GPU card",
+    "the drop at rest has a jump 6 % too high with 20 particles over the radius (2 % with 40), and the swinging drop damps about four times as fast as the viscosity of water alone would",
+    "contact angles from 45 to 120 degrees only: a drop asked for 135 degrees takes 122, and in trials a wall wetted by 30 degrees let a film climb it",
+    "the pull at the contact line is corrected for the angle in a way chosen on the runs of the check, not derived: the 45 and 135 degree drops were not used for the choice, and the second fails the band",
+    "a closed container with a wetting wall needs a start pressure and a high speed of sound (100 Pa, 4 m/s): the liquid under tension drifts otherwise",
+    "not for particles inside a finite-volume flow (refused)"
    ],
    "range": {}
   },

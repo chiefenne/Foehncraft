@@ -37,6 +37,7 @@ instead.
 - [Surface tension of particles](#sph-surface-tension)
 - [Making a particle run faster with the same numbers](#sph-speed)
 - [Two fluids of particles that shear: the pressure level and the start](#sph-reference-density)
+- [A surface tension between particles of two fluids](#sph-gas-surface)
 - [Natural circulation loops behind a coupled wall](#circuit-branches)
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
@@ -1242,6 +1243,30 @@ Found with water that sloshes under a heavy gas
   comment names both: the run was the unchanged case, twice. Replace a
   whole line with its line end, or the key below its table header, and
   assert in the test that the case has the value.
+
+<a id="sph-gas-surface"></a>
+## A surface tension between particles of two fluids
+
+Found with a drop in air and water on walls, both fluids as particles
+([step 40](requirements/step40-sph.md#findings-of-s12), #596):
+
+- **A surface stress needs the other fluid around it, and a weight that
+  pushes apart close up.** The stress pairs particles with the tension, and
+  particles that are only pulled together clump. Let the weight of a pair
+  grow with the distance where the stress pulls, and keep a gas around the
+  surface.
+- **Weak false surfaces make pressure.** The colour gradient inside a
+  moving fluid is not zero. Count a particle as surface only above a
+  threshold, and a higher one where no other fluid is within reach. A flat
+  surface at rest is the test: its pressure jump must be zero (it was
+  -10 Pa).
+- **Put Young's force at the edge, not a stress along the wall.** A stress
+  along the wall pushed particles in the corners and the meniscus did not
+  come to rest.
+- **A closed tank under tension drifts.** A liquid that wets a wall in a
+  full container sits under tension. Give a start pressure and a speed of
+  sound that keeps the gas nearly incompressible; judge a long run, not
+  the first 20 ms.
 
 <a id="circuit-branches"></a>
 ## Natural circulation loops behind a coupled wall

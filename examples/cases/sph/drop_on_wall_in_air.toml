@@ -1,0 +1,62 @@
+# A drop of water on a wall in air, both as particles, takes the contact angle
+# of the wall (2D, no gravity, step 40, stage S12,
+# docs/requirements/step40-sph.md): set down as half a disc of 1 mm radius on
+# the floor of a closed tank, it draws itself together on a wall that it does
+# not wet (here 120 degrees), or spreads on one that it wets (60 degrees).
+#
+#   foehn call sph.run --input examples/cases/tools/sph_drop_on_wall_in_air.json
+#
+# A liquid as water with 50 times its viscosity, so that the drop comes to
+# rest in the 40 ms of the run.
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 5.0e-5
+start = "packed"
+# the speed of sound is ten times this: high enough that the start pressure
+# hardly squeezes the air
+max_speed = 4.0
+
+[fluid]
+density = 1000.0
+viscosity = 0.05
+# against a gas (N/m)
+surface_tension = 0.072
+# the pressure of the closed tank: no liquid under tension (Pa)
+pressure = 100.0
+
+# the gas as particles of its own
+[fluids.air]
+density = 1.2
+viscosity = 1.8e-5
+
+# air everywhere in the tank, the water in it (the later fill holds)
+[[fill]]
+shape = "box"
+lower = [-0.003, 0.0, 0.0]
+upper = [0.003, 0.0025, 0.0]
+fluid = "air"
+
+[[fill]]
+shape = "cylinder"
+center = [0.0, 0.0, 0.0]
+axis = [0.0, 0.0, 1.0]
+radius = 0.001
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [-0.003, 0.0, 0.0]
+upper = [0.003, 0.0025, 0.0]
+# the angle between the wall and the surface, through the water (degrees):
+# below 90 the water wets the wall
+contact_angle = 120
+
+[time]
+end = 0.04
+
+[output]
+monitor_every = 1.0e-3
+particles_every = 1.0e-3

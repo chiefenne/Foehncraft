@@ -52,6 +52,10 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `sph_drop_on_wall_3d.json` | `sph.run` | the same in 3D, into `output/sph_drop_on_wall_3d` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
 | `sph_drop_swings.json` | `sph.run` | a drop of water swings by its surface tension, 2D particles, into `output/sph_drop_swings` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
 | `sph_drop_swings_3d.json` | `sph.run` | the same as a ball in 3D, into `output/sph_drop_swings_3d` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
+| `sph_drop_in_air.json` | `sph.run` | a drop of water at rest in air with its surface tension, both as 2D particles, into `output/sph_drop_in_air` ([gallery 596](../gallery/particles.md#sph-gas-surface)) |
+| `sph_drop_on_wall_in_air.json` | `sph.run` | a drop takes the contact angle of a wall in air, both as 2D particles, into `output/sph_drop_on_wall_in_air` ([gallery 596](../gallery/particles.md#sph-gas-surface)) |
+| `sph_drop_swings_in_air.json` | `sph.run` | a drop of water swings in air by its surface tension, both as 2D particles, into `output/sph_drop_swings_in_air` ([gallery 596](../gallery/particles.md#sph-gas-surface)) |
+| `sph_meniscus_in_tube.json` | `sph.run` | water in a narrow channel takes a meniscus, under air, both as 2D particles, into `output/sph_meniscus_in_tube` ([gallery 596](../gallery/particles.md#sph-gas-surface)) |
 | `sph_drum_with_bars.json` | `sph.run` | three bars in a drum of oil, as particles, into `output/sph_drum_with_bars` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_drum_with_fine_bars.json` | `sph.run` | the same drum with fine particles at the bars, into `output/sph_drum_with_fine_bars` ([gallery 497](../gallery/particles.md#sph-fine-zones)) |
 | `sph_gear_in_oil.json` | `sph.run` | a spur gear in an oil bath, 3D particles, into `output/sph_gear_in_oil` ([gallery 499a](../gallery/particles.md#sph-gear)) |
