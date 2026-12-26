@@ -695,11 +695,18 @@ validated range, one mesh only, …) in its report and its JSON result.
   within 1 % and swings within 0.8 % of the period of Rayleigh with 40
   particles over its radius (4 % with 20; a ball in 3D 6 % with 10 and
   2.5 % with 32); drops set down on walls of 60°, 90° and 120° come to rest
-  within 3° of the angle, in 2D and 3D. It goes with one liquid, not with
-  several fluids or inside a finite-volume flow; a free drop in no gravity
-  wanders slowly, a drop on a wall needs a liquid more viscous than water
-  at this size of the particles, and a meniscus in a tube is not formed
-  ([gallery 571](gallery/particles.md#sph-surface-tension)).
+  within 3° of the angle, in 2D and 3D. This is the surface tension of one
+  liquid with a free surface, not inside a finite-volume flow; a free drop in
+  no gravity wanders slowly, a drop on a wall needs a liquid more viscous
+  than water at this size of the particles, and a meniscus in a tube is not
+  formed ([gallery 571](gallery/particles.md#sph-surface-tension)). With a
+  gas as particles (`[fluids]`) the surface tension is a stress between the
+  particles that keeps the momentum: a drop in air has the pressure of its
+  surface tension within 6 % and swings within 1.5 % of the exact period, drops
+  at walls of 45° to 120° and a meniscus at 60° to 120° come within 10° of the
+  contact angle
+  (2D, water and air; above 120° they come out too wetting;
+  [gallery 596](gallery/particles.md#sph-gas-surface)).
   A run says where its time went: the seconds of its passes are in the
   summary (`summary.passes` of `result.json`) and `sph.run` prints their
   shares. With particles of several sizes the search for the neighbour
