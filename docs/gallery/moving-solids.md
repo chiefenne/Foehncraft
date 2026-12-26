@@ -8,7 +8,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 307 | [A breathing channel on three ranks, continued from a restart file](#deforming-mesh-ranks) | MS0 part 2 (D91, D93) | `[run] rank_count`, restart files of a moving mesh, GPU check |
 | engine-motion-bundle | [A motion bundle moves the mesh: a piston on a crank, and the mesher's valve replayed](#engine-motion-bundle) | EN0 (L55, D404, D405) | `[mesh_motion] bundle`, `[engine]`, `foehn motion replay`, `foehn motion example` |
 | engine-epoch-handover | [A run changes its mesh five times: the hand-over at the events of a motion bundle](#engine-epoch-handover) | EN1 (L55, D404) | transfer files of a bundle, `events.csv`, `foehn motion example --layers`, restart and ranks across events |
-| NNN | [A valve closes, the cylinder is compressed on its own, the valve opens again](#engine-valve-closure) | EN2 (L55, D404) | seals and regions of a motion bundle (format 0.4), `p0_<region>`, `[engine] max_pressure_jump`, `foehn motion example --valve`, MOV015, MOV016 |
+| 593 | [A valve closes, the cylinder is compressed on its own, the valve opens again](#engine-valve-closure) | EN2 (L55, D404) | seals and regions of a motion bundle (format 0.4), `p0_<region>`, `[engine] max_pressure_jump`, `foehn motion example --valve`, MOV015, MOV016 |
 | 417 | [A relief plate on a spring law pops off at its preload, strikes the stop and reseats](#relief-valve-body) | RV1 (L52, MS2 core, D288) | `[[bodies]]`, `[[bodies.springs]]` (linear, progressive, conical, table, expression, damper, friction), `[bodies.spring_law]` series/parallel, `foehn body run`, `foehn body spring-curve`, tools `body.run`, `body.springcurve`, `tools/check/relief_valve_body.py` |
 | 419 | [The gas of a box lifts a relief plate off its seat, the mesh follows, the seal closes again](#relief-valve-flow) | RV2 (L52, MS1 and MS3 in part, D286 to D288) | `[[bodies]] boundary` in a flow case, `[mesh_motion] body`, `morphing`, `rigid`, `[[mesh_motion.seal]]`, `body_<name>.csv`, MOV010, MOV011, `tools/check/relief_valve_flow.py` |
 | 421 | [Lean hydrogen burns in a container and blows a spring plate off its roof vent](#relief-valve-deflagration) | RV4, RV5 (L52, D288) | `[chemistry] interaction = "flame-speed"`, `[chemistry.deflagration]`, mechanism `hydrogen-global-1`, `[[bodies.springs]] mass`, `mass_share`, `tools/check/relief_valve_deflagration.py` |
@@ -273,7 +273,7 @@ of the moved mesh.
 
 **Limits of stage EN0.** The events between epochs came with stage EN1
 ([engine-epoch-handover](#engine-epoch-handover)), closing valves with stage
-EN2 ([NNN](#engine-valve-closure)). The solver's operators are still built again in every
+EN2 ([593](#engine-valve-closure)). The solver's operators are still built again in every
 step, as in stage MS0. The motion kernels are single-source (D31) and the
 CUDA and HIP launchers are written, but the motion device has not run on a
 GPU yet: `foehn motion replay DIR --backend cuda --check-host` is the check
@@ -403,7 +403,7 @@ defect from 10⁻⁵ to below 10⁻¹⁵ kg/s by the repair, kinetic energy
 between +0.5 % and −1.0 %.
 
 **Limits of stage EN1.** Events that change cell layers; closing valves
-(regions that split and join) came with stage EN2 ([NNN](#engine-valve-closure)). Not handed over and refused
+(regions that split and join) came with stage EN2 ([593](#engine-valve-closure)). Not handed over and refused
 before the run (MOV007): field statistics, volume of fluid, two-fluid,
 chemistry in the cells, fog. Wall quantities per face (wall films) have a
 reserved place in the transfer file and are not read. The case file ends with the warning BAL003: the kinetic energy
@@ -433,7 +433,7 @@ Recipe: [engine-epoch-handover](../recipes/moving-solids.md#engine-epoch-handove
 ---
 
 <a id="engine-valve-closure"></a>
-## NNN. A valve closes, the cylinder is compressed on its own, the valve opens again
+## 593. A valve closes, the cylinder is compressed on its own, the valve opens again
 
 <img src="../figures/gallery/engine_valve_cycle.png" alt="Left: four views of a flat engine chamber 86 mm wide with a port 30 mm wide left of the middle of the head, a grey plate valve below the port and a grey piston. At 300 degrees the valve is closed; the gas in the cylinder is green at 428 K and the gas in the port blue at 300 K. At 360 degrees, the top dead centre, the cylinder is a slab 16 mm high, red at 653 K, and the port is still blue. At 630 degrees, in the exhaust stroke, the valve is open and two jets of up to 107 m/s leave through its gaps and join to a curved jet in the port. At 810 degrees, in the intake stroke, two jets of up to 88 m/s enter past the valve and roll up into two large vortices of unequal shape in the cylinder. Right, top: the pressure over the crank angle from 180 to 900 degrees; between 200 and 540 degrees, shaded grey, the cylinder rises to 15.4 bar at 360 degrees and falls back, on top of the wide line of the isentrope, while the port stays at 1 bar. Right, bottom: the mass of the gas over the crank angle; with the closing valve it is a flat line at 114 mg in the grey range, with a gap that stays open it falls to 29 mg at 360 degrees and rises again; after 540 degrees the two curves lie on each other." width="800" height="529">
 
@@ -507,7 +507,7 @@ target/release/foehn flow examples/cases/flow/engine_valve_cycle.toml
 target/release/foehn flow examples/cases/flow/engine_valve_channel.toml
 ```
 
-Recipe: [NNN](../recipes/moving-solids.md#engine-valve-closure). Case files: `examples/cases/flow/engine_valve_cycle.toml`, `examples/cases/flow/engine_valve_channel.toml`; bundles `examples/bundles/piston_valve`, `examples/bundles/channel_valve`.
+Recipe: [593](../recipes/moving-solids.md#engine-valve-closure). Case files: `examples/cases/flow/engine_valve_cycle.toml`, `examples/cases/flow/engine_valve_channel.toml`; bundles `examples/bundles/piston_valve`, `examples/bundles/channel_valve`.
 
 ---
 

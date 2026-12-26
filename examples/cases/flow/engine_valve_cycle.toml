@@ -22,7 +22,7 @@
 # (`events.csv`, `pressure_jump` in `result.json`; an opening above
 # `[engine] max_pressure_jump` is refused, MOV016). `monitors.csv` has the
 # flow through the manifold: round-off while the valve is closed (gallery
-# `engine-valve-closure`).
+# 593).
 
 case_format = "0.7"
 

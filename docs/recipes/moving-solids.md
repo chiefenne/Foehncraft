@@ -8,7 +8,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 307 | [Run a deforming mesh on ranks and continue it from a restart file](#deforming-mesh-ranks) |
 | engine-motion-bundle | [Move the mesh with a motion bundle of the mesher, and replay a bundle without flow](#engine-motion-bundle) |
 | engine-epoch-handover | [Run through the events of a motion bundle: the hand-over between epoch meshes](#engine-epoch-handover) |
-| NNN | [Close and open a valve during a run](#engine-valve-closure) |
+| 593 | [Close and open a valve during a run](#engine-valve-closure) |
 | 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
 | 419 | [Let the flow move a body on its spring: morphing, seal and the plate's force](#relief-valve-flow) |
 | 421 | [Burn hydrogen in a vented container: the flame-speed deflagration and a plate with its spring's mass](#relief-valve-deflagration) |
@@ -337,7 +337,7 @@ of the next epoch is partitioned anew.
 |---|---|
 | MOV009 | the transfer file of an event the run reaches is missing, damaged, or does not close against the two meshes within `certificate.limits.closure` |
 | MOV007 | the case has something the hand-over does not carry and its end lies behind an event: field statistics, a volume-of-fluid interface, a two-fluid model, chemistry in the cells, fog, a time-saving loop of the energy equation. End the run at the event or run without it |
-| MOV015, MOV016 | a valve that closes or opens at the event ([recipe NNN](#engine-valve-closure)) |
+| MOV015, MOV016 | a valve that closes or opens at the event ([recipe 593](#engine-valve-closure)) |
 
 **Check the whole feature with one command** (builds, runs the tests, the
 case and the picture, one PASS or FAIL line per step):
@@ -351,7 +351,7 @@ Gallery: [engine-epoch-handover](../gallery/moving-solids.md#engine-epoch-handov
 ---
 
 <a id="engine-valve-closure"></a>
-## NNN. Close and open a valve during a run
+## 593. Close and open a valve during a run
 
 **What the bundle does.** A valve rests at the smallest lift of its law
 while it is closed, and the mesh of that epoch is cut along the seat line:
@@ -432,7 +432,7 @@ region whose volume changes has no solution and is refused (MOV004).
 python3 tools/check/engine_valve_closure.py
 ```
 
-Gallery: [NNN](../gallery/moving-solids.md#engine-valve-closure).
+Gallery: [593](../gallery/moving-solids.md#engine-valve-closure).
 
 ---
 

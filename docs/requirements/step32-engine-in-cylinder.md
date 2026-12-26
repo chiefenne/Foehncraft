@@ -292,7 +292,7 @@ Checks (tests `engine_bundle::`, `seals::`; cases `engine_valve_cycle`,
 
 Evidence and gaps: `engine.valve-closure` in
 [features.toml](../verification/features.toml); gallery and recipe
-`engine-valve-closure`.
+593.
 
 ## 5. Walls and what lives on them
 

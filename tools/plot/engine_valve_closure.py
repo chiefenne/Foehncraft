@@ -1,4 +1,4 @@
-"""Valves that close, engine stage EN2 (gallery and recipe engine-valve-closure).
+"""Valves that close, engine stage EN2 (gallery and recipe 593).
 
 engine_valve_cycle.png: one cycle of a flat engine with one plate valve
 beside the middle of the head. Left: the gas at four crank angles, with the
@@ -39,7 +39,14 @@ import numpy as np
 from matplotlib.collections import PolyCollection
 
 from tools.check.engine_valve_closure import (
-    CHANNEL_RATE, CHANNEL_SHOTS, CHANNEL_START, CLOSES, CYCLE_RATE, CYCLE_SHOTS, CYCLE_START, OPENS,
+    CHANNEL_RATE,
+    CHANNEL_SHOTS,
+    CHANNEL_START,
+    CLOSES,
+    CYCLE_RATE,
+    CYCLE_SHOTS,
+    CYCLE_START,
+    OPENS,
 )
 from tools.plot.colormaps import RAINBOW
 from tools.plot.engine_motion_bundle import GAMMA, P0, field, history, plane, read

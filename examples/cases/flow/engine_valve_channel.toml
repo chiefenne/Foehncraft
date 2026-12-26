@@ -17,7 +17,7 @@
 # leaves to 2e-18 kg/s. Before the closing the flow turns: the rising valve
 # pushes fluid back into the port. With the gap left open at 0.5 mm
 # (`"seals": false`) 1.5e-7 kg/s would pass, 0.95 of the film flow of
-# lubrication theory (gallery `engine-valve-closure`).
+# lubrication theory (gallery 593).
 
 case_format = "0.7"
 
