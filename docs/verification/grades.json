@@ -2484,15 +2484,17 @@
    "title": "Dense sprays: the liquid volume in the gas equations and the exchange over a sphere (Spray A, SA4 part 2, D316)",
    "grade": "partial",
    "why": [
-    "a model without reference data",
     "gaps written"
    ],
    "gaps": [
     "with the exchange in the own cell and a variable gas density Spray A diverges at 0.04 ms (0.5 and 0.25 mm meshes, also with eight passes); the cause beyond the high load of the cell is not studied",
-    "Spray A on two meshes to 0.1 ms only; the liquid length differs by 5 %, no measurement compared (SA6)",
+    "the mesh study of Spray A (two meshes) ends at 0.1 ms; the comparison with the measurements (VA.8) is one mesh and one run",
+    "the mixture fraction of Spray A on the axis is 15 to 24 % below the Rayleigh measurement from 25 mm on (outside its 95 % interval), and the liquid length changes too much with the gas temperature (18 % too long at 700 K, 25 % too short at 1200 K)",
+    "with drops far below 0.1 um (kh-rt with c_rt = 0.3 or b1 = 20 in Spray A) gas and drops diverge within one time step; the run then needs up to 100 000 sub-steps per parcel and seems to hang instead of reporting a divergence",
     "the parcels feel no pressure-gradient force and the diffusive fluxes of the gas take no share of the liquid",
     "the averaged gas is formed on the CPU threads: with either key a GPU run tracks its parcels on the host",
-    "`spray_a_dense_injectors` has no run in the verification manual or in CI"
+    "`spray_a_dense_injectors` has no run in the verification manual or in CI",
+    "`spray_a_injectors` has no run in the verification manual or in CI"
    ],
    "range": {}
   },
@@ -2569,7 +2571,7 @@
    "gaps": [
     "the PLV definition of the modelling standard only: the ECN5 path-averaged liquid volume fraction (0.15 % on 0.5 x 0.5 mm paths) and the time- and Favre-averaged fields on the ECN output grid are not built",
     "instantaneous values per step: an average over the quasi-steady period is the user's (the CSV has every step)",
-    "no Spray A comparison yet (VA.8, stage SA6)",
+    "Spray A is compared in sprays.dense (VA.8, gallery 545)",
     "`spray_chamber_ecn_injectors` has no run in the verification manual or in CI"
    ],
    "range": {}

@@ -33,6 +33,7 @@ Part of the [Example gallery](../gallery.md): droplets as Lagrangian parcels in 
 | 396c | [Wet sugar crystals in a flash dryer](#sugar-flash-dryer) | sugar drying A | `[spray.wet_solid]` (`film`, `cdc`, `rea`): wet solid parcels with a core and a film of water and dissolved sugar, Norrish activity, crystallisation with WLF mobility, Gordon-Taylor glass transition, stickiness, `result.json` `spray.wet_solids` (product and sticky wall hits) |
 | 396d | [Sugar solution in a spray dryer](#sugar-spray-dryer) | sugar drying A | `[spray.wet_solid] film = "solution"`: droplets of solution without a core dry to amorphous particles, `shrinkage_curve` (shell diameter), `capture_sticky` and `capture_speed` (wall deposits, `deposited_kg`) |
 | 527 | [A dense fuel spray: liquid volume, exchange over a sphere, collisions](#spray-dense) | SA4 | `[spray.coupling] spreading_radius` and `liquid_volume = "displaces-gas"` (D316): the gas fills what the liquid leaves, the exchange does not follow the cells; with NTC collisions; ECN Spray A on two meshes |
+| 545 | [ECN Spray A against its measurements](#spray-a-validation) | SA6 | the inert diesel reference spray for 1.4 ms (`spray_a.toml`) against the ECN data: liquid 10.4 mm (measured 10.0 and 11.1), vapour 54.1 mm at 1.4 ms (55.1 and 53.8), the fuel on the axis 6 % (20 mm) to 24 % (40 mm) too lean |
 
 ---
 
@@ -2279,5 +2280,113 @@ python3 tools/check/spray_dense.py
 Files: `spray.csv` (`liquid_share_max`, `liquid_capped_cells`,
 `coupling_max`), `fields.vtkhdf` (`liquid_volume_fraction`).
 [Recipe 527](../recipes/sprays.md#spray-dense),
+[case row](../cases/flow.md#lagrangian-sprays),
+[plan](../requirements/step28-spray-a.md).
+
+<a id="spray-a-validation"></a>
+## 545. ECN Spray A against its measurements
+
+<p align="center">
+  <img src="../figures/gallery/spray_a.png" alt="Left: the n-dodecane vapour of ECN Spray A with its drops as white dots in the first 10 mm, and the gas temperature, at 1.4 ms in the plane through the axis; the jet opens to about 15 mm width at 45 mm from the nozzle. Right: the computed vapour penetration and liquid length over time next to the measured curves with their error bands" width="1000" height="462">
+</p>
+
+**The question.** Spray A is the reference spray of the Engine Combustion
+Network (ECN): n-dodecane at 363 K and 150 MPa through one hole of 84 µm
+into gas at 900 K and 22.8 kg/m³ without oxygen. Many laboratories measured
+it. How close does our spray come with everything the plan asked for: the
+Peng-Robinson droplet surface ([314](#spray-a-surface)), distorted drops
+([326](#spray-a-distortion)), drop collisions
+([363](#spray-collision-post)), the room of the liquid and the exchange over
+a sphere ([527](#spray-dense))?
+
+**The liquid length and the vapour penetration agree with the
+measurements**; far from the nozzle the jet mixes too fast.
+
+| | Computed | Measured |
+|---|---|---|
+| Liquid length, mean 0.5 to 1.4 ms | 10.4 ± 0.8 mm | 10.0 mm (Mie scattering), 11.1 mm (projected liquid volume) |
+| Vapour at 0.1 ms | 13.1 mm | 15.1 and 14.0 mm (two sets of images) |
+| Vapour at 0.3 ms | 24.1 mm | 26.3 and 24.9 mm |
+| Vapour at 0.5 ms | 31.8 mm | 33.6 and 32.3 mm |
+| Vapour at 1.0 ms | 44.5 mm | 46.8 and 45.5 mm |
+| Vapour at 1.4 ms | 54.1 mm | 55.1 and 53.8 mm |
+
+The computed liquid length is the definition of the second measurement, the
+projected liquid volume; the ± is its scatter from step to step (0.8 mm).
+The vapour starts about 2 mm late in the first 0.1 ms and keeps the lag for
+half of the injection. Its curve has steps because it counts whole cells,
+which are 1 to 2 mm long beyond 30 mm.
+
+The mixture fraction is where the model still shows its limits. At 20 mm
+the axis lies within the 95 % interval of the measurement (± 0.013), from
+25 mm on below it, 15 % at 25 mm and 24 % at 40 mm. The computed jet is also
+a little wider up to 35 mm. Both say the same: the k-ε model mixes in too
+much gas downstream.
+
+<p align="center">
+  <img src="../figures/gallery/spray_a_mixture.png" alt="Left: the mixture fraction on the spray axis, computed and measured by Rayleigh scattering with its 95 % interval. Right: its profiles across the spray at 20, 30 and 40 mm from the nozzle, computed as solid and measured as dashed lines" width="1000" height="325">
+</p>
+
+| Fuel share (mixture fraction) | Axis computed | Axis measured | Half-width computed | Half-width measured |
+|---|---|---|---|---|
+| 20 mm from the nozzle | 0.135 | 0.144 | 1.85 mm | 1.79 mm |
+| 25 mm | 0.104 | 0.123 | 2.46 mm | 2.30 mm |
+| 30 mm | 0.085 | 0.101 | 3.07 mm | 2.86 mm |
+| 35 mm | 0.071 | 0.089 | 3.62 mm | 3.30 mm |
+| 40 mm | 0.061 | 0.080 | 3.97 mm | 4.09 mm |
+
+**Hotter and colder gas** at the same density, with nothing else changed
+(measured with the sister nozzle 210675):
+
+| Gas temperature | Liquid length computed | Measured |
+|---|---|---|
+| 700 K | 19.3 mm (0.2 to 0.36 ms) | 16.3 mm |
+| 900 K | 10.4 mm (0.5 to 1.4 ms) | 10.9 mm |
+| 1200 K | 5.6 mm (0.1 to 0.2 ms, the first 22 mm only) | 7.4 mm |
+
+The trend has the right sign and is too steep: 18 % too long in the colder
+and 25 % too short in the hotter gas, with the constant fitted at 900 K.
+
+**What was fitted, and what was not.**
+
+- *From the experiment:* the hole and its coefficients, the rate over time,
+  the state of the gas, its turbulence at rest (0.7 m/s).
+- *Known from round jets:* C_ε1 = 1.52. With the standard 1.44 the vapour
+  is 1.8 mm shorter at 0.1 ms.
+- *Fitted to the liquid length:* the size of the drops that Rayleigh-Taylor
+  breakup leaves, `c_rt = 0.7` (0.5 gave 8.7 mm). It moves the vapour by
+  0.1 mm at most.
+- *Chosen:* KH-RT with `b1 = 40` instead of KH-ACT, whose drops below 1 µm
+  stop within 2 mm of the nozzle, and a turbulence length of 0.2 mm in the
+  gas at rest.
+
+**What this version does not do.** One mesh (110 000 cells, 0.125 mm at the
+nozzle) and one run, no ensemble. The gas is an ideal gas; the real-gas
+mixture of [540](species.md#real-gas-mixture) moved the gas temperature in a
+short run (0.06 ms) by 3 to 5 K and no penetration. With much smaller drops
+(`c_rt = 0.3`) the coupling within a step diverges and the run gets stuck.
+
+**What is measured, and where it comes from.** The vapour by schlieren
+images and the liquid by Mie scattering (Pickett et al., SAE 2010-01-2106
+and SAE 2011-01-0686), the liquid by its projected volume (nozzle 210370),
+the mixture fraction by Rayleigh scattering (SAE 2011-01-0686), all from the
+open pages of [ecn.sandia.gov](https://ecn.sandia.gov). The files are not
+part of this repository; the script downloads them:
+
+```bash
+cargo run --release -p foehncraft-cli -- flow examples/cases/flow/spray_a.toml --out output/spray_a
+python3 -m tools.plot.spray_a output/pictures output/spray_a output/ecn
+```
+
+The run takes about three hours on four cores. One command checks the
+first 40 µs in about ten minutes, `--long` all of it:
+
+```bash
+python3 tools/check/spray_a.py
+```
+
+Files: `spray.csv` (`spray-a.liquid_length_1_m`,
+`spray-a.vapour_penetration_m`), `fields.vtkhdf`.
+[Recipe 545](../recipes/sprays.md#spray-a-validation),
 [case row](../cases/flow.md#lagrangian-sprays),
 [plan](../requirements/step28-spray-a.md).

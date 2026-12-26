@@ -309,6 +309,7 @@ FLOW = {
         "spray_breakup", "spray_brno", "spray_chamber_ecn", "motion_piston_cooled_walls", "spray_g_g1",
         "spray_g_g1_grid_aligned", "spray_g_g1_grid_turned",
         "ranks_cylinder_species_statistics", "spray_a_distortion", "spray_a_dense", "fuel_jet_supercritical",
+        "spray_a",
         "immersed_cut_plate_keps", "immersed_cut_plate_fitted", "immersed_cut_pin_cht",
         "immersed_cut_blown_cylinder", "immersed_cut_taylor_couette",
         "immersed_refine_cylinder_re20", "immersed_refine_mms",
@@ -416,6 +417,7 @@ ARGS = {
     F + "spray_g_g1_grid_turned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_distortion.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_dense.toml": ["--set", "time.end_time=3e-5"],
+    F + "spray_a.toml": ["--set", "time.end_time=1e-5"],
     F + "fuel_jet_supercritical.toml": ["--set", "solver.max_iterations=100"],
     # the cellular hydrogen flame (H1): 200 of its 2000 steps (4 ms, the cells form)
     F + "flame_hydrogen_cellular_konnov.toml": ["--set", "time.steps=200"],
