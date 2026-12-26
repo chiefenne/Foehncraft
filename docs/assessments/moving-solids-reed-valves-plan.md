@@ -424,6 +424,13 @@ Three ways, from simple to complete:
 
 ### 6.4 Verification and validation (MS6)
 
+**Status 2026-12-25 (#529):** the coupling is built and checked against the
+exact motion of an elastic bottom under a liquid and against FSI1. The
+comparison with a measured reed is open: the measurements of Gasche et al.
+(2012) give the bore, the seat, the thickness, the stiffness and the lift
+over the Reynolds number, but not the length, the width or the material of
+the reed, and the flow is three-dimensional and turbulent.
+
 | Case | Reference | Check |
 |---|---|---|
 | Cantilever beam and plate, static and modal | analytic beam theory; cantilever plate frequencies (Leissa 1969, NASA SP-160) | deflection, first five frequencies |

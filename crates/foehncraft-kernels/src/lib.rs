@@ -19,6 +19,9 @@
 //! - [`parcel_track`]: the sub-steps of one parcel through a pass of the
 //!   sprays (GPU plan G8): tracking, drag, heat and the exchange records of
 //!   the parcels it covers, the others reported for the host tracker;
+//! - [`dense_bed`]: dense gas-solid flow with parcels (sugar drying,
+//!   variant B): drag, heat and vapour transfer in a bed, the particle
+//!   stress near close packing, the collision damping;
 //! - [`evaporation`]: droplet evaporation of the sprays (SP5): the d² law
 //!   and the exact temperature relaxation with frozen coefficients, Ranz and
 //!   Marshall and Abramzon and Sirignano, the vapour pressure of water;
@@ -30,6 +33,8 @@
 //!   supersaturated vapour (classical and self-consistent), the growth of
 //!   small droplets with the Kelvin and Fuchs-Sutugin corrections, and the
 //!   quadrature of moments (Wheeler) of the size distribution;
+//! - [`nucleus`]: the radius of a gas and vapour bubble in a liquid (stage
+//!   CV7): Keller and Miksis with the L-stable RODAS4, and its motion;
 //! - [`coagulation`]: fog (stage C8): the rates at which droplets merge
 //!   (Brownian, turbulent, gravitational), their fall speed and their
 //!   deposition velocity on walls;
@@ -45,6 +50,8 @@
 //! - [`adjoint`]: the transposed matrix and product for the adjoint (D59);
 //! - [`reverse`]: the reverse sweep of a face kernel from local dual
 //!   Jacobians, gathered over the inverse stencil (L17 stage A0, D221);
+//! - [`local`]: the face kernels of the flow solver on the values of one
+//!   face, safe and generic over the number type (L17 stage A1);
 //! - [`amg`]: the smoothers, transfers and coarse solve of the algebraic
 //!   multigrid V-cycle (stage 3), generic over float32 and float64;
 //! - [`amg_refresh`]: the value refresh of a multigrid hierarchy on the
@@ -110,6 +117,7 @@ pub mod cavitation;
 pub mod chemistry;
 pub mod coagulation;
 pub mod cubic;
+pub mod dense_bed;
 pub mod distortion;
 pub mod entry;
 pub mod evaporation;
@@ -120,8 +128,10 @@ pub mod fv;
 pub mod humid;
 pub mod les;
 pub mod liquids;
+pub mod local;
 pub mod motion;
 pub mod nucleation;
+pub mod nucleus;
 pub mod parcel_track;
 pub mod particle;
 pub mod radiation;
