@@ -988,6 +988,10 @@ pub(crate) fn casting_step(fl: &mut crate::simplec::Flow, time: f64, dt: f64) ->
         if let Some((sc, _)) = energy_fields_any(fl) {
             sc.solute_step(&flux, dt);
         }
+        // the force of the melt as the solute now lies: the next step reads
+        // it before its energy equation refreshes it, and so does a run
+        // that starts from the restart file of this step
+        fl.refresh_buoyancy()?;
     }
     match energy_fields_any(fl) {
         Some((sc, dev)) => sc.casting_step(dev, time, dt),
