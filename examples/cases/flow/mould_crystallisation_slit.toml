@@ -1,5 +1,5 @@
 # A melt that crystallises in the mould: crystalline skin, molten core, and
-# the heat that keeps the core warm (step 41, stage P4, D560).
+# the heat that keeps the core warm (step 41, stage P4, D553).
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_crystallisation_slit.toml
 #

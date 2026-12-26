@@ -49,6 +49,22 @@ largest steam fraction and the volume of water drops over time.
     target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam_blended.toml --out output/bubbly_pipe/air_steam_blended
     python3 -m tools.plot.two_fluid blended OUT_DIR output/bubbly_pipe/air_steam_blended
 
+layers: two_fluid_layers.png (D555), the speed of the mixture in the oil
+and water settling box after 30 s with the pressure force of the faces
+and of the cells on one logarithmic scale, and its largest value over
+time.
+
+    target/release/foehn flow examples/cases/flow/two_fluid_oil_water_layers.toml --out output/two_fluid_layers/settling
+    target/release/foehn flow examples/cases/flow/two_fluid_oil_water_layers.toml --out output/two_fluid_layers/settling_cell --set two_fluid.pressure_force=cell
+    python3 -m tools.plot.two_fluid layers OUT_DIR output/two_fluid_layers/settling output/two_fluid_layers/settling_cell
+
+sloshing: two_fluid_sloshing.png (D555), the speed of the mixture and the
+water surface of air over water in a closed box at four times of the
+first swing, and the tilt of the surface over time against linear theory.
+
+    target/release/foehn flow examples/cases/flow/two_fluid_sloshing_layers.toml --out output/two_fluid_layers/sloshing
+    python3 -m tools.plot.two_fluid sloshing OUT_DIR output/two_fluid_layers/sloshing
+
 turbulence: two_fluid_turbulence.png and two_fluid_turbulence_fields.png
 (stage MP5b), the Wang et al. pipes with the turbulence of the phases
 (the sources of Ma et al. 2017 in the water's k and ω, an own k and ω for
@@ -125,6 +141,7 @@ cone to 90 mm with the stations of that data set.
 continuations from restart.h5.)
 """
 import csv
+import glob
 import os
 import sys
 
@@ -417,6 +434,116 @@ def settling(out_dir, blended, plain):
     out = os.path.join(out_dir, "two_fluid_settling.png")
     fig.savefig(out, dpi=110, bbox_inches="tight")
     print(f"wrote {out}")
+
+
+def mixture(path):
+    """Cell centres, the dispersed fraction and the mixture velocity α u_gas + (1 − α) u of a run."""
+    x, y, d = plane(path)
+    a = need(d, "volume_fraction", path)
+    u, v = (
+        (1.0 - a) * need(d, "velocity_" + c, path) + a * need(d, "gas_velocity_" + c, path) for c in "xy"
+    )
+    return x, y, a, u, v
+
+
+def snapshots(run, dt):
+    """(time, file) of the field files of a run, in time order."""
+    files = sorted(glob.glob(os.path.join(run, "fields_[0-9]*.vtkhdf")))
+    if not files:
+        raise SystemExit(f"{run} holds no fields_NNNNNN.vtkhdf: set [output] fields_every")
+    return [(dt * int(os.path.basename(f)[7:-7]), f) for f in files]
+
+
+def layers(out_dir, face, cell):
+    fig = plt.figure(figsize=(12.0, 6.4))
+    gs = fig.add_gridspec(1, 3, width_ratios=[1.0, 1.0, 1.9], wspace=0.3)
+    norm = matplotlib.colors.LogNorm(1e-5, 1e-1)
+    runs = ((face, "force of the faces", "#1f6fb4"), (cell, "force of the cells", "#d1495b"))
+    axp = fig.add_subplot(gs[0, 2])
+    for i, (run, name, colour) in enumerate(runs):
+        ax = fig.add_subplot(gs[0, i])
+        history = []
+        for t, f in snapshots(run, 1e-2):
+            x, y, a, u, v = mixture(f)
+            history.append((t, np.hypot(u, v).max()))
+        xs, ys, S = grid(x, y, np.hypot(u, v))
+        A, U, V = (grid(x, y, q)[2] for q in (a, u, v))
+        m = ax.pcolormesh(1e3 * xs, 1e3 * ys, np.maximum(S, 1e-5), cmap=RAINBOW, norm=norm, shading="nearest")
+        ax.contour(1e3 * xs, 1e3 * ys, A, levels=[0.5], colors="black", linewidths=1.6)
+        n = np.maximum(S, 1e-12)
+        ax.quiver(1e3 * xs, 1e3 * ys, U / n, V / n, color="white", scale=22, width=0.005)
+        ax.set_aspect("equal")
+        ax.set_title(f"{name}\nafter {t:.0f} s", fontsize=10)
+        if i == 0:
+            ax.set_ylabel("height (mm)")
+        fig.colorbar(m, ax=ax, orientation="horizontal", pad=0.09, fraction=0.05, label="speed (m/s)")
+        axp.semilogy(*zip(*history), color=colour, lw=2.4, label=name)
+    axp.set_xlabel("time (s)")
+    axp.set_ylabel("largest speed in the box (m/s)")
+    axp.set_xlim(0.0, history[-1][0])
+    axp.grid(alpha=0.3, which="both")
+    axp.legend(frameon=False)
+    fig.suptitle("oil on water in a closed box (40 x 100 mm): what still moves once the layers have formed", fontsize=12)
+    path = os.path.join(out_dir, "two_fluid_layers.png")
+    fig.savefig(path, dpi=130, bbox_inches="tight")
+    print(path)
+
+
+def surface_tilt(run, dt=1e-3, length=0.2, height=0.1):
+    """Times and the first cosine of the water surface (m) of the sloshing box."""
+    t, tilt = [], []
+    for time, f in snapshots(run, dt):
+        x, y, d = plane(f)
+        water = 1.0 - need(d, "volume_fraction", f)
+        t.append(time)
+        tilt.append(2.0 * height * np.mean(water * np.cos(np.pi * x / length)))
+    return np.array(t), np.array(tilt)
+
+
+def swing_period(length=0.2, depth=0.05, heavy=998.2, light=1.2, g=9.81):
+    """The period of the first standing wave of two layers of one depth between a floor and a lid."""
+    k = np.pi / length
+    return 2.0 * np.pi / np.sqrt(g * k * (heavy - light) * np.tanh(k * depth) / (heavy + light))
+
+
+def sloshing(out_dir, run):
+    period = swing_period()
+    files = snapshots(run, 1e-3)
+    fig = plt.figure(figsize=(12.0, 8.4))
+    gs = fig.add_gridspec(3, 6, height_ratios=[1.0, 1.0, 1.15], hspace=0.42, wspace=0.35)
+    places = (gs[0, 0:3], gs[0, 3:6], gs[1, 0:3], gs[1, 3:6])
+    axes = []
+    for part, place in zip((0.125, 0.25, 0.625, 0.75), places):
+        time, f = min(files, key=lambda q: abs(q[0] - part * period))
+        x, y, a, u, v = mixture(f)
+        xs, ys, S = grid(x, y, np.hypot(u, v))
+        A, U, V = (grid(x, y, q)[2] for q in (a, u, v))
+        ax = fig.add_subplot(place)
+        axes.append(ax)
+        m = ax.pcolormesh(1e3 * xs, 1e3 * ys, S, cmap=RAINBOW, vmin=0.0, vmax=0.1, shading="gouraud")
+        ax.contour(1e3 * xs, 1e3 * ys, A, levels=[0.5], colors="white", linewidths=2.2)
+        s = (slice(2, None, 5), slice(2, None, 6))
+        ax.quiver(1e3 * xs[s[1]], 1e3 * ys[s[0]], U[s], V[s], color="black", scale=1.4, width=0.003)
+        ax.set_aspect("equal")
+        ax.set_title(f"{time:.2f} s", fontsize=10)
+        ax.set_xlabel("width (mm)", fontsize=8)
+        ax.set_ylabel("height (mm)", fontsize=8)
+    fig.colorbar(m, ax=axes, fraction=0.03, pad=0.02, label="speed of the mixture (m/s)")
+    axp = fig.add_subplot(gs[2, :])
+    t, tilt = surface_tilt(run)
+    axp.plot(t, 4.0 * np.cos(2.0 * np.pi * t / period), color="black", lw=1.4, ls="--",
+             label=f"linear theory without friction, {period:.3f} s per swing")
+    axp.plot(t, 1e3 * tilt, color="#1f6fb4", lw=2.6, label="two-fluid model, force of the faces")
+    axp.axhline(0.0, color="grey", lw=0.8)
+    axp.set_xlabel("time (s)")
+    axp.set_ylabel("tilt of the surface (mm)")
+    axp.set_xlim(0.0, t[-1])
+    axp.grid(alpha=0.3)
+    axp.legend(frameon=False, fontsize=9, loc="upper center")
+    fig.suptitle("air over water sloshing in a closed box (200 x 100 mm), white: the water surface", fontsize=12, y=0.94)
+    path = os.path.join(out_dir, "two_fluid_sloshing.png")
+    fig.savefig(path, dpi=130, bbox_inches="tight")
+    print(path)
 
 
 def blended(out_dir, run):
@@ -983,6 +1110,12 @@ def main():
     elif len(sys.argv) >= 5 and sys.argv[1] == "settling":
         os.makedirs(sys.argv[2], exist_ok=True)
         settling(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif len(sys.argv) >= 5 and sys.argv[1] == "layers":
+        os.makedirs(sys.argv[2], exist_ok=True)
+        layers(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif len(sys.argv) >= 4 and sys.argv[1] == "sloshing":
+        os.makedirs(sys.argv[2], exist_ok=True)
+        sloshing(sys.argv[2], sys.argv[3])
     elif len(sys.argv) >= 5 and sys.argv[1] == "boiling":
         os.makedirs(sys.argv[2], exist_ok=True)
         boiling(sys.argv[2], sys.argv[3], sys.argv[4])

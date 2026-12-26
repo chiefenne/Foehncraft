@@ -1,5 +1,5 @@
 # Two gates fill a closed slit against each other: the weld line (step 41,
-# stage P2, D551).
+# stage P2, D552).
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_filling_two_gates.toml
 #

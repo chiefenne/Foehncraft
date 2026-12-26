@@ -10,6 +10,7 @@ Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh 
 | `drum_with_bars.toml` | three bars turn in a drum half full of oil (2D) | 4 738 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `drum_with_fine_bars.toml` | the same drum with fine particles that move with the bars | 3 189 | [gallery 497](../gallery/particles.md#sph-fine-zones) |
 | `gear_in_oil.toml` | a spur gear turns in an oil bath (3D), churning torque | 42 533 | [gallery 499](../gallery/particles.md#sph-gear) |
+| `disc_in_housing.toml` | a disc turns under water in a closed housing (3D), boundary layers thinner than the particles, measured torque | 3 248 | [gallery 521](../gallery/particles.md#sph-disc) |
 | `drop_into_pool.toml`, `sloshing_water.toml` | the particles of the [coupled cases](flow.md) `sph_drop_into_pool.toml` and `sph_sloshing.toml` | 6 208, 5 000 | [gallery 499](../gallery/particles.md#sph-in-a-flow) |
 | `column_on_block.toml` | a water column runs onto a block (3D), the tank of Kleefsman et al. 2005 | 82 350 | [gallery 471](../gallery/particles.md#sph-splashing) |
 
@@ -32,7 +33,7 @@ All values in SI units; in 2D loads are per metre of depth.
 | `[sph] precision` | pair sums in `f32` (default) or `f64`; the state is always 64-bit |
 | `[sph] max_speed` | largest speed expected (m/s); the speed of sound is ten times that. Default: 2 √(g H) of the liquid, or the speed of the walls or of the start |
 | `[sph] domain` | `[[x, y, z], [x, y, z]]`: particles outside are removed and counted (`SPH004`); default: the containers |
-| `[sph] walls` | `slip` (default), `no-slip`, or `wall-function`: the stress of the power law where the boundary layer is thinner than a particle, that of `no-slip` elsewhere |
+| `[sph] walls` | `slip` (default), `no-slip`, or `wall-function`: the stress of the power law where the boundary layer is thinner than a particle, that of `no-slip` elsewhere; on a turning wall and under a turning liquid the stress of the turning layer, laminar or turbulent |
 | `[sph] turbulence` | `none` (default) or `sigma`, the σ model for the eddies smaller than the particles; needs `viscous = "stress"` |
 | `[sph] viscous` | `stress`: from corrected velocity gradients, right torques, 1.7 times the time (default with `no-slip` and `wall-function`); `pairs`: along the pairs (default with `slip`) |
 | `[sph] gravity` | m/s² |

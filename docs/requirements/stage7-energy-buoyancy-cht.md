@@ -258,6 +258,10 @@ text above or make it concrete:
    time term takes the density of each time level. The pressure work is
    W_p = dp₀/dt (`pressure_work`, default `thermodynamic` in a closed
    volume, `none` in an open one; the `full` form stays with L22).
+   `hydrostatic` (D570, fog track C12) is the work ρ g·u for an open domain
+   as tall as a plume in the atmosphere, booked per cell as
+   −Σ_f ṁ_f (φ_f − φ_P) with φ = −g·x, so that over the domain it is the
+   potential energy the flow carries through the boundaries.
 3. The energy equation keeps its bounded, non-conservative form with ρ per
    cell, so its storage needs no correction of the density levels; the heat
    ledger books the storage as V(ρ ∂h/∂t + h ∂ρ/∂t). The momentum equation
@@ -888,6 +892,44 @@ MF-B variable density per part and closed parts with their own reference
 and p₀ (V7.34), MF-C turbulence, buoyancy and Pr_t per fluid region (MF1),
 MF-D thin walls between fluids and the exchanger outputs (V7.33 thin-wall
 run, V7.35).
+
+**Stage MF-C, turbulence and Pr_t per region, implemented 2026-12-25
+(#534)**: `[regions.<name>] turbulence = "laminar"` and
+`turbulent_prandtl`; REG011 refuses a second turbulence model in one run, a
+laminar and a turbulent region in one fluid part, and region models with
+`[les]` or (laminar regions) rotating zones. Each fluid equals the run in
+which every region has its model (SST, k-ε, k-ε-ζ-f). Conjugate cases now
+write the turbulence fields.
+
+**Stage MF-B completed 2026-12-25 (#541)**: a part without an inlet or an
+outlet is closed and gets a reference cell in the flow solver (SIMPLEC and
+coupled); REG003 stays for a part with an inlet or an outlet and no
+pressure boundary. Every fluid has its own buoyancy law from its material,
+changed or switched off by `[regions.<name>.buoyancy]`. With
+`thermodynamic_pressure = "closed-volume"` every closed gas keeps the mass
+of its fill and gets its own p₀, in steady runs, in time and through a
+restart. V7.34: three parts and four materials in one case, each equal to
+its run alone (heat to 1e-5, p₀ to 1e-6). Open: closed liquids of variable
+density (ENE009), the static pressure field with several fluids, ranks.
+
+**Stage MF-D, thin walls between fluids and exchanger outputs, implemented
+2026-12-25 (#543)**: `[interfaces.<name>] thin_wall` between two fluid
+regions whose cells touch: every face is a no-slip wall of each fluid in the
+flow (`interface-<name>-<region>`, with its own wall treatment) and carries
+t/k in series in the energy equation. The two regions then count as two
+fluids, also of one material. `[[output.exchangers]]` gives duty,
+effectiveness, NTU, UA and the bulk temperatures of two streams (log,
+`flow.json`, columns `exchanger.<name>.*`; EXC001, EXC002). V7.33, second
+run: the thin plate gives the duty of the meshed plate within 0.07 %
+(band 0.5 %). Open: storage and in-plane conduction of the wall (D189),
+radiation with thin walls between fluids.
+
+**V7.35, tube-and-fin cell, 2026-12-25 (#548)**: `cht_tube_fin_cell`, air
+(laminar) and water (SST) with meshed aluminium fins and copper tubes. Fin
+efficiency 1.9 % below Schmidt's formula (band 2 %), the straight fin exact to
+0.005 %, GCI of the heat 0.4 %, water and air side equal to 1e-10. The fins
+have cells: fins as shells joined to the tube walls wait for the in-plane
+conduction of thin walls (D189). Stages MF-A to MF-D are complete.
 
 Added 2026-11-20 at the maintainer's request: conjugate heat transfer must
 model tube-and-fin and other heat exchangers, with several fluid regions of

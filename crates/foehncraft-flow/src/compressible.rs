@@ -233,7 +233,7 @@ use foehncraft_fv::disc::Discretisation;
 #[path = "compressible_device.rs"]
 mod device;
 use foehncraft_fv::solver::{Preconditioner, Scheme};
-use foehncraft_kernels::flow::{PB_OUTLET, PB_TOTAL};
+use foehncraft_kernels::flow::{MOM_FIXED, PB_OUTLET, PB_TOTAL};
 use foehncraft_kernels::unpack_face;
 
 /// The state of the all-speed form of a flow.
@@ -532,6 +532,16 @@ pub struct Section {
     /// twice the value. Default 0.005. A larger value keeps the flux to
     /// stronger shocks and leaves more ringing behind them.
     pub blending_threshold: Option<f64>,
+    /// How the form advances in time (relief valve plan, stage RV6):
+    /// `"pressure-based"` (the default), implicit in the sound, for flow
+    /// from Mach 0 to about 3; or `"explicit"`, the density-based Godunov
+    /// scheme of [`crate::explicit`] for detonations and blast waves, whose
+    /// step follows the sound.
+    pub method: crate::explicit::Method,
+    /// With `method = "explicit"`: the acoustic Courant number of the time
+    /// step, Δt = `courant` · 2V/Σ_f (|u_n| + c) S_f of the worst cell, in
+    /// (0, 1] (default 0.5).
+    pub courant: Option<f64>,
 }
 
 /// The face flux of the all-speed form (`[compressible] flux`; stage
@@ -642,6 +652,8 @@ struct Edge {
     supersonic: usize,
     /// See `supersonic`.
     choked: usize,
+    /// The vessel behind a static-pressure outlet (stage AS10b).
+    plenum: Option<crate::plenum::Plenum>,
 }
 
 /// The kinds of [`Edge`].
@@ -660,6 +672,82 @@ enum EdgeKind {
     /// A velocity inlet; `fixed`: with `pressure`, the supersonic inflow
     /// that gives the whole state (stage AS3c).
     VelocityInlet { fixed: bool },
+    /// The far field (stage AS10a) with the static temperature (K) of the
+    /// stream; its pressure and velocity are the prescribed values of the
+    /// faces.
+    FarField { t: f64 },
+}
+
+/// The state of a far-field face ([`far_field`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FarFace {
+    /// Pressure (Pa, absolute).
+    pub p: f64,
+    /// Velocity along the outward normal (m/s).
+    pub un: f64,
+    /// The gas of the face is that of the stream (it enters); otherwise
+    /// that of the cell.
+    pub enters: bool,
+    /// The flow leaves the domain above the speed of sound: no wave comes
+    /// back, the face takes the state of the cell.
+    pub open: bool,
+}
+
+/// The state between a cell and the stream outside a far-field face (stage
+/// AS10a). `cell` and `stream` are the pressure (absolute), the speed of
+/// sound and the velocity along the outward normal of either side, `gamma`
+/// the ratio of the specific heats.
+///
+/// The wave of the cell and the wave of the stream meet at the face with
+/// one pressure p* and one velocity u*. Taking both as isentropic (the
+/// two-rarefaction solution of the Riemann problem, Toro 2009, section
+/// 9.4.1), with z = (γ − 1)/(2γ):
+///
+/// ```text
+/// p*^z = [c_i + c_∞ − (γ − 1)/2 (u_∞ − u_i)] / (c_i/p_i^z + c_∞/p_∞^z)
+/// u*   = u_i + 2/(γ − 1) c_i (1 − (p*/p_i)^z)
+/// ```
+///
+/// For one entropy on both sides these are the Riemann invariants
+/// u_i + 2c_i/(γ − 1) and u_∞ − 2c_∞/(γ − 1) of the usual far-field
+/// condition; with a hot or cold gas at the face (a contact surface) they
+/// keep the pressure and the velocity of the stream, which the invariants
+/// of the raw speeds of sound do not.
+pub fn far_field(cell: [f64; 3], stream: [f64; 3], gamma: f64) -> FarFace {
+    let ([pi, ci, ui], [ps, cs, us]) = (cell, stream);
+    let g = 0.5 * (gamma - 1.0);
+    let z = g / gamma;
+    let top = ci + cs - g * (us - ui);
+    // (the two sides move apart into a vacuum: the pressure of neither)
+    let ratio = (top / (ci + cs * (pi / ps).powf(z))).max(1e-3);
+    let p = pi * ratio.powf(1.0 / z);
+    let un = ui + ci * (1.0 - ratio) / g;
+    if un >= 0.0 {
+        // the tail or head of the wave that runs into the domain from the
+        // cell has left it when the gas leaves above the speed of sound
+        if ui >= ci {
+            return FarFace {
+                p: pi,
+                un: ui,
+                enters: false,
+                open: true,
+            };
+        }
+        FarFace {
+            p,
+            un,
+            enters: false,
+            open: false,
+        }
+    } else {
+        let (p, un) = if us <= -cs { (ps, us) } else { (p, un) };
+        FarFace {
+            p,
+            un,
+            enters: true,
+            open: false,
+        }
+    }
 }
 
 /// The limiter of the density gradient in the upwind-biased face density
@@ -1095,7 +1183,9 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                      pressure, but the density of {owner} does not: give the fluid the form \
                      `{{ form = \"ideal-gas\" }}` with a `molar_mass`, or for a real gas \
                      `{{ form = \"peng-robinson\" }}` or `{{ form = \"soave-redlich-kwong\" }}` \
-                     with `critical_temperature`, `critical_pressure` and `acentric_factor`"
+                     with `critical_temperature`, `critical_pressure` and `acentric_factor`, or \
+                     for a liquid `{{ form = \"compressible-liquid\" }}` with `density` and \
+                     `sound_speed`"
                 ),
             )
             .key("fluid.density"),
@@ -1107,6 +1197,12 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         return refuse(
             "[species] with a cubic equation of state yet: a mixture is an ideal gas (the \
              mixing rules of the cubic equations come with a later stage)",
+            "species",
+        );
+    }
+    if curve.stiffness() > 0.0 && case.species.is_some() {
+        return refuse(
+            "[species] with a compressible liquid: a mixture is an ideal gas",
             "species",
         );
     }
@@ -1134,6 +1230,79 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                 CASE_INCONSISTENT,
                 "[boundary.{name}] has `total_temperature`: remove `[boundary.{name}.energy] \
                  temperature` (the static temperature of the inlet follows from the total one)"
+            );
+        }
+        if bc.is_far_field() {
+            if curve.cubic().is_some() {
+                return refuse(
+                    "a far-field boundary with a cubic equation of state yet (its waves are those \
+                     of an ideal gas)",
+                    &format!("boundary.{name}.type"),
+                );
+            }
+            crate::need!(
+                case.turbulence.is_laminar() || crate::turbulence::inlet::has_backflow_values(bc),
+                CASE_INCONSISTENT,
+                "[boundary.{name}] is a far field: with [turbulence] it needs the turbulence of \
+                 the gas that enters (`turbulence_intensity` with `viscosity_ratio` or \
+                 `turbulence_length_scale`, or `k` with `omega` or `epsilon`)"
+            );
+            crate::need!(
+                case.species.is_none() || case.boundary_species.contains_key(name),
+                CASE_INCONSISTENT,
+                "[boundary.{name}] is a far field: with [species] it needs the composition of the \
+                 gas that enters ([boundary.{name}.species])"
+            );
+            crate::need!(
+                case.boundary_energy
+                    .get(name)
+                    .is_none_or(|t| t.temperature.is_none()),
+                CASE_INCONSISTENT,
+                "[boundary.{name}] is a far field with its own `temperature`: remove \
+                 `[boundary.{name}.energy] temperature`"
+            );
+        }
+        if let Some(v) = bc.plenum() {
+            let key = format!("boundary.{name}.plenum");
+            if case.time.is_none() {
+                return refuse(
+                    "a `plenum` in a steady run: the vessel fills and empties in time; remove the \
+                     key or add [time]",
+                    &key,
+                );
+            }
+            if curve.cubic().is_some() || curve.stiffness() > 0.0 || case.species.is_some() {
+                return refuse(
+                    "a `plenum` with a real gas, a liquid or [species] yet: the vessel holds one \
+                     ideal gas",
+                    &key,
+                );
+            }
+            crate::need!(
+                bc.non_reflecting().is_none() && bc.total_temperature().is_none(),
+                CASE_INCONSISTENT,
+                "[boundary.{name}] has a `plenum`: remove `non_reflecting` and `total_temperature` \
+                 (the vessel gives the pressure and the temperature of what flows back)"
+            );
+            let positive = |x: Option<f64>| x.is_none_or(|x| x > 0.0 && x.is_finite());
+            crate::need!(
+                [
+                    Some(v.volume),
+                    Some(v.temperature),
+                    v.discharge_area,
+                    v.discharge_pressure
+                ]
+                .into_iter()
+                .all(positive),
+                CASE_RANGE,
+                "[boundary.{name}] plenum: volume, temperature, discharge_area and \
+                 discharge_pressure must be > 0"
+            );
+            crate::need!(
+                v.discharge_area.is_some() == v.discharge_pressure.is_some(),
+                CASE_INCONSISTENT,
+                "[boundary.{name}] plenum: a nozzle needs both discharge_area and \
+                 discharge_pressure"
             );
         }
         if bc.non_reflecting().is_some() && case.time.is_none() {
@@ -1198,6 +1367,12 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
              remove the key"
         );
     }
+    crate::need!(
+        crate::explicit::wanted(case) || case.compressible.is_none_or(|c| c.courant.is_none()),
+        CASE_INCONSISTENT,
+        "[compressible] courant is read with method = \"explicit\""
+    );
+    crate::explicit::validate(case)?;
     if let Some(c) = case.compressible
         && let Some(t) = c.blending_threshold
     {
@@ -1269,13 +1444,24 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
         );
     }
     for (name, bc) in &case.boundary {
-        let given = if bc.total_temperature().is_some() {
+        if let crate::bc::BoundaryCondition::FarField { temperature, .. } = bc {
+            crate::need!(
+                *temperature > 0.0 && temperature.is_finite(),
+                CASE_RANGE,
+                "[boundary.{name}] temperature must be > 0 (K)"
+            );
+        }
+        let given = if bc.is_far_field() {
+            Some("type = \"far-field\"")
+        } else if bc.total_temperature().is_some() {
             Some("total_temperature")
         } else if bc.is_supersonic_inlet() {
             // the static pressure of a supersonic inflow (stage AS3c)
             Some("pressure (of a velocity inlet: a supersonic inflow)")
         } else if bc.non_reflecting().is_some() {
             Some("non_reflecting")
+        } else if bc.plenum().is_some() {
+            Some("plenum")
         } else if bc.has_relaxation_length() {
             Some("relaxation_length")
         } else {
@@ -1383,6 +1569,7 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
                 total: true,
                 t0: *total_temperature,
             },
+            B::FarField { temperature, .. } => EdgeKind::FarField { t: *temperature },
             B::MassFlowInlet { .. } => EdgeKind::MassInlet,
             B::VelocityInlet { pressure, .. } => EdgeKind::VelocityInlet {
                 fixed: pressure.is_some(),
@@ -1390,14 +1577,35 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
             _ => continue,
         };
         let relax = bc.non_reflecting().map(|l| l.unwrap_or(extent));
-        let fixes_pressure = !matches!(kind, EdgeKind::MassInlet | EdgeKind::VelocityInlet { .. });
-        if fl.transient && relax.is_none() && fixes_pressure {
+        let fixes_pressure = !matches!(
+            kind,
+            EdgeKind::MassInlet | EdgeKind::VelocityInlet { .. } | EdgeKind::FarField { .. }
+        );
+        if fl.transient && relax.is_none() && fixes_pressure && bc.plenum().is_none() {
             reflecting.push(p.name.clone());
         }
         if kind == EdgeKind::StaticInlet && relax.is_none() {
             continue;
         }
         let faces = p.start - ni..p.start + p.len - ni;
+        // the vessel behind the outlet (stage AS10b), at the pressure of
+        // the outlet and with the gas of the case at its temperature
+        let plenum = match (bc, bc.plenum()) {
+            (B::StaticPressureOutlet { pressure, .. }, Some(v)) => {
+                let p0 = crate::expr::value(
+                    pressure,
+                    &case.env()?,
+                    crate::expr::Vars::NONE,
+                    &format!("boundary.{}.pressure", p.name),
+                )?
+                .constant()
+                .unwrap_or(0.0);
+                let r = d.gas_constant().unwrap_or(f64::NAN);
+                let gamma = d.gamma(v.temperature);
+                Some(crate::plenum::Plenum::new(v, p_op + p0, gamma, r))
+            }
+            _ => None,
+        };
         // the mass flux density of a mass-flow inlet: its start velocity
         // was set with the density `rho_of`
         let g = match kind {
@@ -1418,6 +1626,7 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
             g,
             supersonic: 0,
             choked: 0,
+            plenum,
         });
     }
     let section = case.compressible.unwrap_or_default();
@@ -1932,6 +2141,9 @@ impl Flow {
             sh.saved = Some(sh.flux.clone());
             sh.fresh = true;
         }
+        for v in st.edges.iter_mut().filter_map(|e| e.plenum.as_mut()) {
+            v.step_start();
+        }
         // the non-reflecting boundaries (stage AS3): the boundary pressure
         // and the normal velocity of the cells at the step start
         if st.edges.iter().any(|e| e.relax.is_some()) {
@@ -1982,6 +2194,9 @@ impl Flow {
         {
             sh.flux = saved;
             st.device.shock_flux = false;
+        }
+        for v in st.edges.iter_mut().filter_map(|e| e.plenum.as_mut()) {
+            v.step_back();
         }
         if st.edges.iter().any(|e| e.saved.is_some()) {
             let mut pb = self.dev.download(self.f.pb)?;
@@ -2056,6 +2271,13 @@ impl Flow {
                     }
                 }
                 out
+            }),
+            plenum: st.edges.iter().any(|e| e.plenum.is_some()).then(|| {
+                st.edges
+                    .iter()
+                    .filter_map(|e| e.plenum.as_ref())
+                    .flat_map(|v| v.state())
+                    .collect()
             }),
             multigrid: multigrid.code(),
             amg_matrix: match multigrid {
@@ -2196,6 +2418,12 @@ impl Flow {
                 for (fb, m) in e.faces.clone().zip(e.mach.iter_mut()) {
                     *m = v[fb];
                 }
+            }
+        }
+        if let (Some(v), false) = (&r.plenum, start) {
+            let vessels = st.edges.iter_mut().filter_map(|e| e.plenum.as_mut());
+            for (e, s) in vessels.zip(v.as_chunks::<4>().0) {
+                e.restore(*s);
             }
         }
         if start {
@@ -2354,6 +2582,7 @@ impl Flow {
             self.dev.download(f.ub.z)?,
         ];
         let dt = self.density_time.map(|(_, dt)| dt);
+        let comm = self.dev.comm();
         let (Some(st), Some(den)) = (self.compressible.as_deref_mut(), self.density.as_deref())
         else {
             return Ok(());
@@ -2439,6 +2668,31 @@ impl Flow {
                 continue;
             }
             (e.supersonic, e.choked) = (0, 0);
+            // the vessel behind the outlet (stage AS10b): the step to the
+            // end of the time step with the fluxes of this iteration
+            let vessel = match (e.plenum.as_mut(), dt) {
+                (Some(v), Some(dt)) => {
+                    let back = cp.at(v.temperature()) * v.temperature();
+                    let mut flow = [0.0; 2];
+                    for fb in e.faces.clone() {
+                        let o = d.owner[ni + fb] as usize;
+                        let q = m[ni + fb];
+                        let k: f64 = u.iter().map(|u| 0.5 * u[o] * u[o]).sum();
+                        flow[0] += q;
+                        flow[1] += q * if q > 0.0 {
+                            cp.at(t[o]) * t[o] + k
+                        } else {
+                            back
+                        };
+                    }
+                    if let Some(c) = &comm {
+                        flow = flow.map(|x| c.sum_reproducible(x));
+                    }
+                    v.advance(dt, flow);
+                    Some((v.pressure() - p_op, v.temperature()))
+                }
+                _ => None,
+            };
             for (k, fb) in e.faces.clone().enumerate() {
                 let fa = ni + fb;
                 let o = d.owner[fa] as usize;
@@ -2486,6 +2740,10 @@ impl Flow {
                     }
                     EdgeKind::Outlet { total, t0 } => {
                         let rule = bc.pb_rule[fb];
+                        let (given, t0) = match vessel {
+                            Some((p, t)) => (p, Some(t)),
+                            None => (bc.pset[fb], t0),
+                        };
                         if m[fa] >= 0.0 {
                             e.mach[k] = 0.0;
                             if un_o >= c_o {
@@ -2499,6 +2757,9 @@ impl Flow {
                                 e.supersonic += 1;
                                 continue;
                             }
+                            if vessel.is_some() {
+                                pb[fb] = given;
+                            }
                             if total && m[fa] > 0.0 {
                                 pb[fb] = outflow(p_op + bc.pset[fb]);
                             }
@@ -2506,10 +2767,38 @@ impl Flow {
                             && (rule == PB_OUTLET || rule == PB_TOTAL)
                         {
                             let (tb, p_b, _, choked) =
-                                inflow(fa, area, p_op + bc.pset[fb], t0, &mut e.mach[k], &e.name)?;
+                                inflow(fa, area, p_op + given, t0, &mut e.mach[k], &e.name)?;
                             pb[fb] = p_b;
                             face_t.push((fb, tb));
                             e.choked += usize::from(choked);
+                        }
+                    }
+                    EdgeKind::FarField { t: t_s } => {
+                        let n = s.map(|s| s / area);
+                        let us: [f64; 3] = std::array::from_fn(|i| bc.ub[i][fb]);
+                        let ui: [f64; 3] = std::array::from_fn(|i| u[i][o]);
+                        let un_s = us[0] * n[0] + us[1] * n[1] + us[2] * n[2];
+                        let p_s = p_op + bc.pset[fb];
+                        let (gamma_s, r_s) = gamma_r(fb, t_s);
+                        let c_s = (gamma_s * r_s * t_s).sqrt();
+                        let gamma = 0.5 * (gamma_o + gamma_s);
+                        let b = far_field([p_op + p[o], c_o, un_o], [p_s, c_s, un_s], gamma);
+                        // the velocity along the face goes with the gas
+                        let (from, un) = if b.enters { (us, un_s) } else { (ui, un_o) };
+                        for i in 0..3 {
+                            ub[i][fb] = from[i] + (b.un - un) * n[i];
+                        }
+                        ub_changed = true;
+                        if m[fa] < 0.0 {
+                            let z = (gamma_s - 1.0) / gamma_s;
+                            face_t.push((fb, t_s * (b.p / p_s).powf(z)));
+                        }
+                        if b.open && m[fa] >= 0.0 {
+                            pb[fb] = p[o];
+                            open.push(fb);
+                            e.supersonic += 1;
+                        } else {
+                            pb[fb] = b.p - p_op;
                         }
                     }
                     EdgeKind::StaticInlet
@@ -3371,12 +3660,17 @@ impl Flow {
                 } else {
                     0.5 * (vb[0] * vb[0] + vb[1] * vb[1] + vb[2] * vb[2])
                 };
-                let s2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
-                let du = [vb[0] - u[0][o], vb[1] - u[1][o], vb[2] - u[2][o]];
-                let dn = (du[0] * s[0] + du[1] * s[1] + du[2] * s[2]) / s2;
+                // (only where the momentum row has a wall stress: a symmetry
+                // or wedge plane and an outlet carry none, and the boundary
+                // velocity lags the pressure correction)
                 let mut work = 0.0;
-                for i in 0..3 {
-                    work += mu[f] * d.dgeo[f] * (du[i] - dn * s[i]) * vb[i];
+                if self.bc.mom_kind[b] == MOM_FIXED {
+                    let s2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
+                    let du = [vb[0] - u[0][o], vb[1] - u[1][o], vb[2] - u[2][o]];
+                    let dn = (du[0] * s[0] + du[1] * s[1] + du[2] * s[2]) / s2;
+                    for i in 0..3 {
+                        work += mu[f] * d.dgeo[f] * (du[i] - dn * s[i]) * vb[i];
+                    }
                 }
                 out[f] = work - m[f] * (kf - ko);
                 parts.viscous_work[b] = work;
@@ -5133,6 +5427,9 @@ pub struct Summary {
     /// `non_reflecting`: they reflect pressure waves (CMP007).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reflecting: Vec<String>,
+    /// The vessels behind outlets (stage AS10b).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plenums: Vec<crate::plenum::PlenumSummary>,
     /// A real gas (stage AS4b): its equation of state and the range of its
     /// compressibility factor at the end of the run.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -5362,13 +5659,15 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
             })
             .collect()
     };
+    // (a liquid, stage AS10b: the pressures of the solver are p + π)
+    let stiffness = fl.density.as_deref().map_or(0.0, |d| d.stiffness());
     Ok(Some(Summary {
         real_gas,
         total_energy,
         total_energy_start: st.energy_start.filter(|_| total_energy.is_some()),
-        operating_pressure: st.p_op,
-        pressure_min: pressure_range.0,
-        pressure_max: pressure_range.1,
+        operating_pressure: st.p_op - stiffness,
+        pressure_min: pressure_range.0 - stiffness,
+        pressure_max: pressure_range.1 - stiffness,
         acoustic_courant,
         continuity,
         pressure_solves: st.solves,
@@ -5413,6 +5712,19 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
             _ => 0,
         }),
         reflecting: st.reflecting.clone(),
+        plenums: st
+            .edges
+            .iter()
+            .filter_map(|e| {
+                e.plenum.as_ref().map(|v| crate::plenum::PlenumSummary {
+                    boundary: e.name.clone(),
+                    pressure: v.pressure(),
+                    temperature: v.temperature(),
+                    mass: v.mass(),
+                    discharge: v.discharge(),
+                })
+            })
+            .collect(),
         local_step,
     }))
 }

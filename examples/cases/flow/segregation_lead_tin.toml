@@ -1,0 +1,95 @@
+# Tin that rises in a freezing lead-tin ingot, against the measured one:
+# melting and solidification stage M2 (step 41).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/segregation_lead_tin.toml
+#
+# The experiment of Hebditch & Hunt (Metall. Trans. 5 (1974) 1557): lead with
+# 48 % tin in a flat box, 100 mm long and 60 mm high, cooled on one end and
+# insulated elsewhere. The crystals are rich in lead; the melt between them
+# grows rich in tin, is light, rises along the front and gathers at the top on
+# the far side. After freezing the tin was measured at 24 places.
+#
+# Properties, cooling (400 W/(m2 K) to 25 C) and the measured values as listed
+# by Feng, Chen, Yu & Sun, arXiv:2303.10783, table 1 and figure 27, who follow Ahmad et
+# al., Metall. Mater. Trans. A 29 (1998) 617. The path is the lever rule, the
+# drag that of a packed solid with a spacing of 40 um.
+#
+# The melt freezes for about 1300 s. `python3 tools/check/segregation.py`
+# compares the 24 places. The finer mesh: --set 'mesh.generate.cells=[100, 60, 1]'
+# --set time.time_step=0.05
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.1, 0.06, 0.001]
+cells = [50, 30, 1]
+
+[fluid]
+material = "lead-tin"
+temperature = 488.618                # T_ref of the buoyancy: the liquidus
+
+[materials.lead-tin]
+kind = "liquid"
+density = 9000.0
+viscosity = 1.0e-3
+specific_heat = 200.0
+conductivity = 50.0
+[materials.lead-tin.melting]
+path = "lever"
+solvent_temperature = 600.65
+liquidus = 488.618                   # 600.65 - 233.4 x 0.48
+solidus = 456.1754                   # the eutectic, 61.9 % tin
+partition = 0.307
+latent_heat = 5.35e4
+dendrite_spacing = 40.0e-6
+solute = { initial = 0.48, expansion = 0.45 }
+
+[energy]
+initial = 488.618
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[buoyancy]
+model = "boussinesq"
+expansion_coefficient = 1.0e-4
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_transfer_coefficient = 400.0
+ambient_temperature = 298.15
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 2
+
+[time]
+scheme = "bdf2"
+time_step = 0.1
+end_time = 1300.0
+
+[output]
+wall_csv = false
+fields_every = 1000
