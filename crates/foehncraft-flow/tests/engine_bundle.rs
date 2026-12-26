@@ -1189,7 +1189,8 @@ mod with_meshes {
     fn the_cylinder_with_a_fixed_valve_is_replayed() {
         for (label, layers, period, epochs) in [
             ("layers", vec![3, 5, 8], 360.0, 5),
-            ("two revolutions", vec![3, 5, 8], 720.0, 10),
+            // (the mesh of three layers lasts over the top between them)
+            ("two revolutions", vec![3, 5, 8], 720.0, 9),
             ("one mesh", vec![], 360.0, 1),
         ] {
             let dir = scratch("fixed-valve");
