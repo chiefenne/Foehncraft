@@ -276,3 +276,10 @@ been run on a GPU yet.
   load needs an `imperfection`, taken from the first buckling shape. Not
   in this stage: beams and plates, contact, arc length control, fibres in
   the stress march of D564.
+- **D590** The chain against a measured moulding (ABS strip of Zoetelief,
+  Douven & Ingen Housz 1996), with bands set before the first run. The mould
+  gives by one number, the share of the gap per pressure
+  (`mould_compliance`), which adds to the compressibility of the melt: no
+  elastic mould, no cores that shift. A face whose viscosity is at half of
+  its cap or above makes no heat of friction. The stress march takes the
+  temperatures of flat cells with distances in units of the cell.

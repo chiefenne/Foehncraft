@@ -14,6 +14,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 566 | [Follow the orientation of short fibres](#fibre-orientation) |
 | 568 | [Find out whether a fibre-filled part buckles when it cools](#fibre-warpage) |
 | 572 | [Cure a thermoset, a rubber or a casting resin in its mould](#cure) |
+| 590 | [Compare a moulding with cavity transducers and measured stress](#measured-moulding) |
 
 ---
 
@@ -886,3 +887,47 @@ Cases: `cure_isothermal.toml`, `cure_insulated.toml`,
 `rubber_scorch_isothermal.toml`, `mould_filling_cure.toml`; check
 `python3 tools/check/cure.py`;
 [gallery 572](../gallery/plastics.md#cure).
+
+---
+
+<a id="measured-moulding"></a>
+## 590. Compare a moulding with cavity transducers and measured stress
+
+1. **Start at a transducer.** The machine, the runner and the gate are the
+   uncertain part. Cut them off: let the mesh begin at the first pressure
+   transducer and give its measured pressure as a table,
+
+   ```toml
+   [tables.gate]
+   x = [0.0, 0.15, 1.17, 1.25]           # s
+   y = [0.0, 2.8e6, 60.0e6, 44.0e6]      # Pa above the air outside
+
+   [boundary.xmin]
+   type = "static-pressure-inlet"
+   ```
+
+   as in `examples/cases/flow/mould_abs_strip.toml`. The others test the run.
+2. **Let the mould give.** Add to the pvT law of the melt
+
+   ```toml
+   [vof.phase.pvt]
+   mould_compliance = 2.4e-10             # 1/Pa: widening of the gap / gap, per pressure
+   ```
+
+   For a plate it is the widening of the mould per pressure (m/Pa) over the
+   thickness of the part. Steel moulds with parts of 2 to 3 mm have about
+   10⁻¹⁰ to 5·10⁻¹⁰ 1/Pa. It decides how long the pressure holds after the gate
+   has frozen: the less, the faster it falls.
+3. **Take all laws from one source.** Viscosity, specific volume and heat
+   data of different grades do not fit together; the pressure after the gate
+   has frozen is the difference of two large numbers, compression and
+   shrinkage.
+4. **Then the stress.** March through the fields ([recipe
+   564](#moulding-stress)) with `solver = "direct"` in `[solidification]`: the
+   melt beside the solid is too soft for the iterative solver. A slice of the
+   part is enough: `held` on its ends while the mould is closed, `flat` where
+   the part goes on.
+
+**What to expect.** The core and the skins within 1 to 3 MPa. The outermost
+twentieth of the thickness depends on the first layer of cells: do not read
+a crazing risk off it.

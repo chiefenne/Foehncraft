@@ -1,0 +1,164 @@
+# A moulded strip against its measured pressures: plastics stages P3 and R2
+# (step 41).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_abs_strip.toml
+#   cargo run --release -p foehncraft-cli -- call structure.run --input '{ "case": "examples/cases/structure/mould_abs_slab.toml" }'
+#
+# Specimen B of Zoetelief, Douven & Ingen Housz, Residual thermal stresses in
+# injection molded products, Polymer Engineering and Science 36 (1996) 1886
+# (doi 10.1002/pen.10585): ABS, 300 x 75 x 2.5 mm, filled at 513 K through a
+# line gate into a mould at about 323 K. Three transducers sit in the cavity.
+# The pressure at the first one (6 mm behind the gate) is given to the run;
+# the pressures at the other two and the residual stress are results.
+#
+# What is taken from the paper: the Cross and WLF constants (table 2), the
+# Tait constants (table 3), the heat capacities and the conductivity, the
+# heat transfer coefficient, the pressure at the first transducer (read from
+# figure 13) and the give of the mould (below).
+#
+# What was chosen here:
+# - density and heat capacity of the energy equation are one mean each
+#   between melt and solid (990 kg/m³, 2183 J/(kg K));
+# - `no_flow_temperature = 404 K`: there the Cross law at rest reaches the cap
+#   `max`; `relaxation = 0.5` lets the frozen layer grow without a jump;
+# - `mould_compliance = 4.8e-10 1/Pa`: the paper gives 6.0e-13 m/Pa and does
+#   not say whether that is the change of the whole gap or of its half. It is
+#   read here as that of the half gap (1.25 mm), as the flow rate in the paper
+#   is that of a quarter of the strip. Read over the whole gap (2.4e-10) the
+#   pressure at the last transducer is 11 MPa off the measured one (root mean
+#   square over 2 to 12 s) in place of 5.
+#
+# Measured and computed: `python3 tools/check/moulding_measured.py`.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [0.006, 0.0, 0.0]      # the first pressure transducer
+upper = [0.300, 0.0025, 0.001]
+cells = [98, 20, 1]
+[mesh.generate.grading.y]
+ratio = 3.0
+symmetric = true
+
+[tables.gate]                  # the pressure at the first transducer (Pa above the air outside)
+x = [0.0, 0.15, 1.17, 1.25, 1.4, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.5, 20.0, 22.0, 24.0, 26.0, 27.4, 27.5]
+y = [0.0, 2.8e6, 60.0e6, 44.0e6, 48.0e6, 50.0e6, 49.5e6, 48.5e6, 47.7e6, 46.3e6, 44.0e6, 40.5e6, 37.2e6, 33.0e6, 28.5e6, 25.5e6, 22.5e6, 20.2e6, 19.2e6, 18.0e6, 16.1e6, 13.7e6, 12.3e6, 9.7e6, 7.8e6, 6.6e6, 6.0e6, 0.0]
+
+[fluid]                        # the air that the strip holds
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 990.0                # kg/m³: the mean between the melt and the solid
+specific_heat = 2183.0         # the mean of 2289 (melt) and 1785 (solid) from 513 K to 323 K
+conductivity = 0.16
+
+[vof.phase.rheology]           # Cross law with a WLF shift
+model = "cross"
+zero_shear = 1.669e5           # Pa s at 443 K
+critical_stress = 1.175e5      # Pa
+index = 0.2030
+shift = "wlf"
+reference_temperature = 443.0
+c1 = 5.711                     # 13.15 / ln 10
+c2 = 117.0                     # K
+max = 1.0e8                    # Pa s: the frozen layer
+no_flow_temperature = 404.0    # K: where the viscosity at rest reaches that cap
+relaxation = 0.5              # the frozen layer grows in steps of a cell
+source = "Zoetelief, Douven & Ingen Housz, Polym. Eng. Sci. 36 (1996) 1886, table 2"
+
+[vof.phase.pvt]                # two-domain Tait law, volumes in m³/kg
+model = "tait"
+b1m = 9.73e-4
+b2m = 5.60e-7
+b3m = 2.61e8
+b4m = 3.90e-3
+b1s = 9.73e-4
+b2s = 2.27e-7
+b3s = 3.05e8
+b4s = 4.10e-3
+b5 = 363.0
+b6 = 1.47e-7
+mould_compliance = 4.8e-10
+source = "Zoetelief, Douven & Ingen Housz, Polym. Eng. Sci. 36 (1996) 1886, table 3"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.018, 1.0, 1.0]
+
+[vof.venting]
+open = true
+everywhere = true
+
+[vof.inflow]
+xmin = 1.0
+
+[energy]
+initial = 513.0
+viscous_heating = true
+
+[boundary.xmin]
+type = "static-pressure-inlet"
+pressure = "101325 + gate(t)"
+[boundary.xmin.energy]
+temperature = 513.0
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_transfer_coefficient = 3000.0
+ambient_temperature = 325.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_transfer_coefficient = 3000.0
+ambient_temperature = 321.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 500
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-4
+end_time = 28.0
+adaptive = true
+max_cfl = 0.5
+max_time_step = 5.0e-3
+
+[output]
+fields_every = 100
+derived = ["filling", "packing"]
+
+[verification]
+require_convergence = false
+
+[[output.probes]]
+name = "p2"
+point = [0.050, 0.00125, 0.0005]
+[[output.probes]]
+name = "p3"
+point = [0.255, 0.00125, 0.0005]

@@ -14,6 +14,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 566 | [Short fibres: turned along the flow by shear, across it where the melt spreads](#fibre-orientation) | P6 | `[fibres]`: `interaction`, `aspect_ratio`, `closure`, `initial`; scalars `fibre_xx` … `fibre_zx` |
 | 568 | [A plate that buckles from the shrinkage of its own fibre pattern](#fibre-warpage) | R4 | structure `[materials.<name>.fibres]`, `[[fibre_fields]]`, `orientation`; `[analysis] buckling`, `large_deflection`, `imperfection` |
 | 572 | [A resin that cures in a hot mould: cured skins, then a core hotter than the mould](#cure) | P7 | `[vof.phase.cure]`: rate of Kamal and Sourour, induction time, `heat`, `gel`; scalars `cure`, `cure_induction` |
+| 590 | [A moulded strip against its measured pressures and its measured stress](#measured-moulding) | P3, R2 | `mould_compliance` in `[vof.phase.pvt]` |
 
 ---
 
@@ -652,9 +653,9 @@ Cases: `mould_cycle_slit.toml`, `mould_wall_steady.toml`,
 <a id="moulding-stress"></a>
 ## 564. The stress a moulding keeps: frozen-in pressure, shrinkage and the bow of a strip
 
-<img src="../figures/gallery/moulding_stress.png" alt="Three long sections of a moulded strip 40 mm long and 2 mm thick, the gate at the left. Top the frozen-in pressure: nearly 400 bar in the layers at both walls, falling to about 200 bar in the core towards the far end. Middle the stress along the free strip at 20 °C: blue (compression, up to 6 MPa) in the layers at the walls, red (tension, up to 3 MPa) in the core. Bottom the strip moulded with its upper wall 30 K warmer, drawn with its bow 20 times too large: it hangs through like a bowl, hollow on its upper, warm side." width="800" height="512">
+<img src="../figures/gallery/moulding_stress.png" alt="Three long sections of a moulded strip 40 mm long and 2 mm thick, the gate at the left. Top the frozen-in pressure: nearly 400 bar in the layers at both walls, falling to about 200 bar in the core towards the far end. Middle the stress along the free strip at 20 °C: blue (compression, up to 8 MPa) in the layers at the walls, red (tension, up to 3 MPa) in the core. Bottom the strip moulded with its upper wall 30 K warmer, drawn with its bow 20 times too large: it hangs through like a bowl, hollow on its upper, warm side." width="800" height="512">
 
-<img src="../figures/gallery/moulding_stress_profiles.png" alt="Four graphs. Across the 2 mm of the strip, half way along: the frozen-in pressure, 390 bar at the walls and 250 bar inside for the cycle with its mould, and less even for the strip with a warm upper wall; the temperature the layers set at, 90 °C at the walls and 111 °C in the middle, and 105 to 115 °C in the upper half of the strip with the warm wall; the stress along the strip, from 5 MPa compression at the walls to 2.6 MPa tension in the middle. Right the line of the bowed strip, 162 µm below the line through its ends in the middle, on the line of a beam with the curvature of its layers." width="800" height="234">
+<img src="../figures/gallery/moulding_stress_profiles.png" alt="Four graphs. Across the 2 mm of the strip, half way along: the frozen-in pressure, 390 bar at the walls and 245 to 265 bar inside for the cycle with its mould, and 270 to 300 bar inside for the strip with a warm upper wall; the temperature the layers set at, 78 °C at the walls and 116 °C in the middle, and 97 to 118 °C in the upper half of the strip with the warm wall; the stress along the strip, from 7 MPa compression at the walls to 2.9 MPa tension in the middle. Right the line of the bowed strip, 161 µm below the line through its ends in the middle, on the line of a beam with the curvature of its layers." width="800" height="234">
 
 When the mould opens, a moulding is not at peace. Every layer of it set
 at another moment: the skin early, under the full holding pressure, the
@@ -693,28 +694,30 @@ held = [
 ```
 
 **The strip of the moulding cycle** (`moulded_strip.toml` on the fields of
-`mould_cycle_slit.toml`, [gallery 562](#mould-cycle); 320 twenty-node
-hexahedra, E = 2 GPa, ν = 0.35, α = 8·10⁻⁵/K, round values and no grade).
-Half way along, the layers at the walls set under 388 bar and at 90 °C,
-the core under 256 bar and at 111 °C. A layer that set under a higher
+`mould_cycle_slit.toml`, [gallery 562](#mould-cycle); 640 twenty-node
+hexahedra, 16 over the thickness, E = 2 GPa, ν = 0.35, α = 8·10⁻⁵/K, round values and no grade).
+Half way along, the layers at the walls set under 390 bar and at 78 °C,
+the core under 266 bar and at 116 °C. A layer that set under a higher
 pressure wants to grow more when the mould lets go, by
 (1 − 2ν) p_s / E, and one that set colder has less cooling ahead of it:
-the free strip at 20 °C carries 4.9 MPa of compression at its skin and
-2.6 MPa of tension in its core, adding up to nothing over the thickness,
-and nothing across. It is 85.8 µm (0.21 %) shorter than the cavity; the
+the free strip at 20 °C carries 7.0 MPa of compression at its skin and
+2.9 MPa of tension in its core, adding up to nothing over the thickness,
+and nothing across. It is 89.6 µm (0.22 %) shorter than the cavity; the
 sum of its layers, each with its growth (1 − 2ν) p_s / E and its
-shrinkage α (T_room − T_s) read from the result, gives 84.0 µm.
+shrinkage α (T_room − T_s) read from the result, gives 87.3 µm.
+(With half the layers 96.2 and 88.3 µm: the skin that sets first is thinner
+than such an element.)
 
 **With a relaxation time** (30 s at 50 °C, 3 s at 90 °C) the largest von
-Mises stress in the mould before it lets go falls from 27.1 to 18.9 MPa;
-the free strip keeps 4.6 MPa at its skin and is 82.0 µm shorter.
+Mises stress in the mould before it lets go falls from 23.8 to 17.8 MPa;
+the free strip keeps 6.3 MPa at its skin and is 81.4 µm shorter.
 
 **One wall 30 K warmer** (`moulded_strip_warped.toml`: the crystallising
 slit with its upper wall at 80 °C). The upper layers set later, under a
 lower pressure and warmer; they grow less and shrink more. The free strip
-bows towards the warm side: its middle stands 162 µm off the line through
-its ends, with a curvature of 0.842 per metre. A beam with the layers of
-the result, κ = 12/h³ ∫ ε(y) (y − h/2) dy, gives 0.845 per metre (right
+bows towards the warm side: its middle stands 161 µm off the line through
+its ends, with a curvature of 0.828 per metre. A beam with the layers of
+the result, κ = 12/h³ ∫ ε(y) (y − h/2) dy, gives 0.828 per metre (right
 graph).
 
 **Checks.** Exact: a slab that sets layer by layer under a falling
@@ -724,8 +727,8 @@ one side bows with the curvature of its layers to 0.1 %; a block moulded
 through field files is born at the pressure and temperature of the moment
 its crystallinity passes the threshold, to 10⁻⁹; a held shear stress
 relaxes by exp(−t/λ) for any step. On the cases: the two layer formulas
-above, within the bands 5 % (length; found 2 %) and 10 % (curvature;
-found 0.5 %) that were set before the comparison.
+above, within the bands 5 % (length; found 2.6 %) and 10 % (curvature;
+found 0.1 %) that were set before the comparison.
 
 **What it does not do.** The mould lets go of the whole part in one step:
 there are **no ejector pins, no ejection force and no friction** in this
@@ -1026,3 +1029,75 @@ Cases: `cure_isothermal.toml`, `cure_insulated.toml`,
 `rubber_scorch_isothermal.toml`, `mould_filling_cure.toml`; one check
 command `python3 tools/check/cure.py`;
 [recipe 572](../recipes/plastics.md#cure).
+
+---
+
+<a id="measured-moulding"></a>
+## 590. A moulded strip against its measured pressures and its measured stress
+
+<img src="../figures/gallery/moulding_measured.png" alt="Above a strip of ABS 300 mm long and 2.5 mm thick, 5 s after the start: the temperature with a hot yellow core and cold black skins, the pressure falling from 49 MPa at the gate on the left to 31 MPa at the far end, the density, highest at the cold walls. Below left the pressure over time at two places: the computed lines rise steeply at 1.2 s and fall along the measured circles, a little faster at the far place. Below right the stress along the strip over the thickness: about +1 MPa in the core and down to -10 MPa near both faces, the measured circles close to the line" width="800" height="697">
+
+**The measurement.** Zoetelief, Douven and Ingen Housz (Polym. Eng. Sci. 36
+(1996) 1886) moulded strips of ABS, 300 × 75 × 2.5 mm, with three pressure
+transducers in the cavity, and measured the stress left in the cold strip by
+milling off layer after layer and watching it bend. They print the laws of
+their material: viscosity, specific volume, relaxation. That makes the
+strip a test of the whole chain, filling, holding, cooling, stress, with
+numbers that belong together.
+
+`mould_abs_strip.toml` starts at the first transducer and is given its
+pressure. The other two pressures and the stress are results.
+
+| | Measured | Computed | Limit, set before the first run |
+|---|---|---|---|
+| Pressure at 50 mm after 2 s | 46.5 MPa | 47.9 MPa | 10 % |
+| the same from 2 to 12 s | | 2.4 MPa off (rms) | 6 MPa |
+| Pressure at 255 mm after 2 s | 44.0 MPa | 43.5 MPa | 10 % |
+| the same from 2 to 12 s | | 5.2 MPa off (rms) | 6 MPa |
+| Pressure at 255 mm gone after | 12.2 s | 10.5 s | 15 % |
+| Stress in the core | 2.0 MPa | 1.2 MPa | 2 MPa |
+| Stress over the thickness | | 1.1 MPa off (rms, 14 places) | 4 MPa |
+| Lowest stress | −8.0 and −7.2 MPa | −11.5 and −11.3 MPa | factor 2 |
+| Place of the lowest stress, over half the thickness | 0.90 and 0.94 | 1.00: **not met** | 0.80 to 0.98 |
+
+**The limit that is not met.** Measured and computed stress fall together
+from the core to a tenth below the faces. In the computed strip the
+compression goes on to the very face; the calculation of the paper turns to
+tension there, probably because its outermost skin sets while the mould is
+still filling, under hardly any pressure. Here the skin sets under 45 MPa, just
+after the mould is full. Steps of 0.05 s in place of 0.125 s and 30
+cells in place of 20 over the thickness change the numbers of the table by
+less than 0.2 MPa. So it is not the resolution; which part of the model
+does it is open.
+
+**What it took.**
+
+- **The mould gives.** At 50 MPa a mould opens by hundredths of a
+  millimetre. `mould_compliance` in
+  `[vof.phase.pvt]` (1/Pa) is the share by which the gap widens per pressure.
+  The less it gives, the faster the pressure falls. The paper gives 6.0·10⁻¹³ m/Pa
+  and does not say whether for the whole gap or for half of it. The case reads
+  it for the half gap; over the whole gap the pressure at the far transducer
+  is 11 MPa off in place of 5. So this one number is chosen with the result in
+  sight, between the two readings of the paper.
+- **A frozen layer makes no heat of friction.** The viscosity of cold melt is
+  a cap, not a property. The heat of friction now leaves out the faces at that
+  cap; it broke the run down after 12 s before.
+- **Flat cells keep their profile.** The cells of the strip are 3 mm long and
+  0.1 mm high. The temperatures that the stress march took from them were
+  wrong by a layer; distances are now measured in units of the cell.
+
+**What it does not say.** It is one strip, in one plane along the flow. The
+stress of the flow itself, frozen orientation, is left out, as in the paper's
+simpler model, and the relaxation is one time over the temperature in place of
+their six; here it changes the stress by less than 0.1 MPa.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/mould_abs_strip.toml      # 7 minutes
+target/release/foehn call structure.run --input '{ "case": "examples/cases/structure/mould_abs_slab.toml" }'
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/moulding_measured.py`;
+[recipe 590](../recipes/plastics.md#measured-moulding).

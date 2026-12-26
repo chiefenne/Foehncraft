@@ -861,6 +861,9 @@ struct EnergyField {
     /// Refresh c_p, k and μ every outer iteration.
     dependent: bool,
     viscous_heating: bool,
+    /// The friction heat per cell (W/m³) of a melt beside a gas
+    /// ([`crate::rheology`]), in place of the one of the cell gradients.
+    friction: Option<Vec<f64>>,
     /// q''' (W/m³), if not zero.
     source: Option<Value>,
     /// ρ c_p per cell.
@@ -4968,6 +4971,14 @@ impl Scalars {
             .any(|e| e.viscous_heating)
     }
 
+    /// Sets or clears the friction heat per cell (W/m³) of a melt beside a
+    /// gas ([`crate::rheology`]).
+    pub(crate) fn set_friction(&mut self, heat: Option<Vec<f64>>) {
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.friction = heat;
+        }
+    }
+
     /// Sets or clears the latent heat of the phase change of a
     /// volume-of-fluid case (MP2): per interface cell (cell, Q + G T_sat,
     /// G) in W and W/K.
@@ -6767,6 +6778,7 @@ impl Scalars {
             face_temperature: Vec::new(),
             dependent: sec.temperature_dependent,
             viscous_heating: sec.viscous_heating,
+            friction: None,
             source,
             capacity,
             cflux: dev.alloc(nf)?,
@@ -7797,7 +7809,11 @@ fn refresh_energy(
                 *h += q;
             }
         }
-        if let (true, None, Some(l)) = (e.viscous_heating, &e.total_energy, link) {
+        if let (true, Some(q)) = (e.viscous_heating, &e.friction) {
+            for (h, q) in heat.iter_mut().zip(q) {
+                *h += q;
+            }
+        } else if let (true, None, Some(l)) = (e.viscous_heating, &e.total_energy, link) {
             let mut g = Vec::with_capacity(3);
             for b in &l.grad_u {
                 g.push([dev.download(b.x)?, dev.download(b.y)?, dev.download(b.z)?]);

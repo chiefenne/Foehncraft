@@ -5920,6 +5920,13 @@ impl Flow {
         crate::moisture::prepare(self, step)?;
         // the species and scalars the volume sources put in (BFB-4a)
         crate::sources::prepare(self)?;
+        // the friction heat of a melt beside a gas (step 41)
+        if (self.scalars.as_ref()).is_some_and(|s| s.energy_heats_viscously()) {
+            let heat = crate::rheology::friction_heat(self)?;
+            if let Some(sc) = self.scalars.as_mut() {
+                sc.set_friction(heat);
+            }
+        }
         let les_wall = self
             .les
             .as_ref()

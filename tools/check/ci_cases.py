@@ -249,6 +249,7 @@ FLOW = {
         "mould_filling_two_gates", "mould_filling_short_shot",
         # packing and holding (step 41, P3)
         "mould_packing_slit", "mould_packing_gate", "melt_pressure_diffusion", "melt_heated_cavity",
+        "mould_abs_strip",
         # crystallisation by cooling rate (step 41, P4)
         "mould_crystallisation_slit", "crystallisation_isothermal", "crystallisation_insulated",
         "crystallisation_cooling",
@@ -428,6 +429,7 @@ ARGS = {
     # the 3D honeycomb store (PM3, 15 minutes on 31,904 cells): 14 x 14 x 45 cells, 50 minutes of charging, about 15 s
     F + "porous_storage_stack_3d.toml": ["--set", "mesh.generate.cells=[14,14,45]", "--set", "time.end_time=3000"],
     F + "mould_filling_pin.toml": ["--set", "time.steps=70"],
+    F + "mould_abs_strip.toml": ["--set", "time.end_time=0.2"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
     F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],
     # film boiling (MP2): 1 s of boiling in the gallery, its first 0.04 s here
