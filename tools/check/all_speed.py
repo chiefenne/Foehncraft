@@ -24,7 +24,8 @@ still air with the pseudo-time step per cell; stage AS9b: the tests of the
 start from a run on a coarser mesh, of the ramp of the acoustic Courant
 number and of the implicit cross diffusion of k-ω SST; stage AS9: the Mach disk
 of a round under-expanded jet against its measured place and an exhaust
-valve on a flow bench and in blow-down; stage AS10a: the
+valve on a flow bench and in blow-down, a sharp-edged slot against its exact
+jet and a round orifice against measurements; stage AS10a: the
 far field, with an airfoil at Mach 2 and a pressure pulse;
 stage AS10b: a water hammer and two vessels behind an outlet; a
 reacting afterburner, lit and unlit) and their pictures, and
@@ -35,7 +36,7 @@ pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-twenty-two picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+twenty-three picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -76,6 +77,7 @@ from tools.plot import closed_vessel_exact as hydrogen_vessel
 from tools.plot import diamond_airfoil as airfoil
 from tools.plot import hydrogen_air_contact as low_mach_contact
 from tools.plot import nozzle_exact as nozzle
+from tools.plot import orifice
 from tools.plot import piston_exact as piston
 from tools.plot import plenum as vessel_behind
 from tools.plot import poppet_valve as exhaust_valve
@@ -1302,6 +1304,25 @@ def valve_blowdown(result, solves):
     )
 
 
+def sharp_edge(name, band):
+    """The flow coefficient of a sharp-edged opening (stage AS9, check V17) within `band` of its reference:
+    Chaplygin's exact plane jet for the slot, the measurements of Callaghan & Bowden (NACA TN 1947, flow
+    meter accurate to 2 %) for the round hole."""
+
+    def judge(result, solves):
+        run = str(WORK / name)
+        v = orifice.coefficient(run)
+        ls = solves[0]["density"]["compressible"]["local_step"]
+        checks = [
+            ("no cell limited at the end", ls["last_pressure_limited"] + ls["last_temperature_limited"] + ls["last_clipped"] == 0),
+            (f"within {100 * band:.0f} % of the reference", abs(v["computed"] / v["reference"] - 1.0) < band),
+        ]
+        ok, missed = all_of(checks)
+        return ok, orifice.describe(run) + missed
+
+    return judge
+
+
 def far_airfoil(result, solves):
     """The diamond airfoil at Mach 2 in a box of far fields (stage AS10a): lift and wave drag within 2 % of
     the exact shock-expansion solution."""
@@ -1872,6 +1893,16 @@ def main():
             "cylinder empties through the valve",
             *case("poppet_valve_blowdown", valve_blowdown, allowed=("BAL001", "BAL004"), open_mass=1e-3),
         )
+        # stage AS9, check V17: separation at a sharp edge. The slot's jet never quite comes to rest
+        # (BAL004, some percent of the energy; 1e-6 of the mass); k is at its floor in the core of the round jet (TURB002)
+        step(
+            "sharp-edged slot, exact",
+            *case("sharp_edged_slot", sharp_edge("sharp_edged_slot", 0.01), allowed=("BAL001", "BAL004"), open_mass=1e-5),
+        )
+        step(
+            "sharp-edged round orifice, measured",
+            *case("sharp_edged_orifice", sharp_edge("sharp_edged_orifice", 0.02), allowed=("BAL001", "TURB002")),
+        )
         # stage AS10a: the far field against two exact solutions
         step("airfoil in a far field", *case("diamond_airfoil_mach2", far_airfoil))
         step("pulse leaves through a far field", *case("pressure_pulse_far_field", far_pulse))
@@ -1977,6 +2008,11 @@ def main():
                     out("poppet_valve_blowdown")],
             pictures(["poppet_valve_bench.png", "poppet_valve_curve.png", "poppet_valve_blowdown.png",
                       "poppet_valve_mass_flow.png"]),
+        )
+        step(
+            "pictures of the orifice",
+            plot + ["tools.plot.orifice", out("pictures"), out("sharp_edged_orifice"), "--slot", out("sharp_edged_slot")],
+            pictures(["orifice_fields.png", "orifice_coefficient.png"]),
         )
         step(
             "picture of the airfoil",
