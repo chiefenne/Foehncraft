@@ -51,6 +51,7 @@ pub const UNITS: &[&str] = &[
     "N",
     "N m",
     "Pa",
+    "Pa s",
     "W",
     "W/m²",
     "J/m²",
@@ -186,6 +187,52 @@ const RESIDUALS: &[Rule] = &[
     ("rho_min", "kg/m³", "Smallest density", "balance"),
     ("rho_max", "kg/m³", "Largest density", "balance"),
     ("volume", "m³", "Volume of the deforming mesh", "balance"),
+];
+
+const TIMING: &[Rule] = &[
+    INDEX_ITERATION,
+    INDEX_STEP,
+    ("wall", "s", "Wall time", "run time"),
+    ("gradients", "s", "Gradients and limiters", "run time"),
+    ("momentum_assembly", "s", "Momentum assembly", "run time"),
+    ("momentum_solve", "s", "Momentum solver", "run time"),
+    ("pressure_assembly", "s", "Pressure assembly", "run time"),
+    ("pressure_solve", "s", "Pressure solver", "run time"),
+    ("multigrid_setup", "s", "Multigrid setup", "run time"),
+    ("turbulence", "s", "Turbulence model", "run time"),
+    ("scalars", "s", "Scalars and energy", "run time"),
+    ("spray", "s", "Sprays", "run time"),
+    (
+        "other",
+        "s",
+        "Everything else (output, monitors, radiation, chemistry)",
+        "run time",
+    ),
+    (
+        "pressure_iterations",
+        "-",
+        "Iterations of the pressure solver",
+        "linear",
+    ),
+    (
+        "pressure_setups",
+        "-",
+        "Full setups of the pressure multigrid",
+        "linear",
+    ),
+    (
+        "pressure_refreshes",
+        "-",
+        "Refreshes of the pressure multigrid",
+        "linear",
+    ),
+    ("cores_busy", "-", "Busy cores (Linux)", "machine"),
+    (
+        "page_reads",
+        "-",
+        "Memory pages read back from the disk (Linux)",
+        "machine",
+    ),
 ];
 
 const BALANCE: &[Rule] = &[
@@ -368,6 +415,8 @@ const LINE: &[Rule] = &[
     ("epsilon", "m²/s³", "Dissipation rate", "field"),
     ("omega", "1/s", "Specific dissipation rate", "field"),
     ("nu_t", "m²/s", "Turbulent viscosity", "field"),
+    ("viscosity", "Pa s", "Viscosity of the fluid's law", "field"),
+    ("shear_rate", "1/s", "Shear rate", "field"),
     ("wall_distance", "m", "Wall distance", "field"),
     ("zeta", "-", "zeta", "field"),
     ("f", "1/s", "Elliptic relaxation f", "field"),
@@ -563,6 +612,23 @@ const MOISTURE: &[Rule] = &[
         "K",
         "Mean gas temperature of {}",
         "moisture",
+    ),
+];
+
+const CASTING: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "*_pools",
+        "",
+        "Pools of melt in {} that do not touch (liquid fraction above feeding_limit)",
+        "casting",
+    ),
+    (
+        "*_largest_pool",
+        "m³",
+        "Melt in the largest pool of {}",
+        "casting",
     ),
 ];
 
@@ -1796,6 +1862,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
     match kind {
         "residuals" | "history" => vec![RESIDUALS],
         "balance" => vec![BALANCE],
+        "timing" => vec![TIMING],
         "boundaries" => vec![BOUNDARIES],
         "wall" => vec![WALL],
         "line" => vec![LINE],
@@ -1803,6 +1870,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "forces" => vec![FORCES],
         "heat" => vec![HEAT],
         "moisture" => vec![MOISTURE],
+        "casting" => vec![CASTING],
         "melting" => vec![MELTING],
         "spray" => vec![SPRAY],
         "spray-histogram" => vec![SPRAY_HISTOGRAM],

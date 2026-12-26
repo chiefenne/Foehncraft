@@ -1,6 +1,7 @@
 //! The integration tests of foehncraft-flow, second of two test programs
 //! (`flow`, `tests/main.rs`, and `flow2`, this file). See `tests/main.rs`.
 
+mod casting;
 mod cht_acceleration;
 mod cht_cycle;
 mod cht_frozen;
@@ -36,6 +37,7 @@ mod radiation_device;
 mod radiation_local_wsgg;
 mod radiation_single_fluid;
 mod real_gas_mixture;
+mod rheology;
 mod run_ranks;
 mod schedule;
 mod session;

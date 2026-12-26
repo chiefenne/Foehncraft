@@ -1539,6 +1539,7 @@ impl FlowCase {
         }
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
         c.solver.melting = !crate::melting::regions(&c).is_empty();
+        c.solver.law = crate::rheology::law(&c).ok().flatten().is_some();
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)
         if let Some(e) = &mut c.energy
@@ -1759,6 +1760,7 @@ impl FlowCase {
         crate::porous::validate(self)?;
         crate::moisture::validate(self)?;
         crate::melting::validate(self)?;
+        crate::rheology::validate(self)?;
         crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
@@ -3273,7 +3275,8 @@ pub fn physics(case: &FlowCase) -> Result<Physics> {
     let p = case.properties()?;
     Ok(Physics::constant(
         p.density(),
-        p.reference_viscosity(),
+        // a viscosity law (step 41, P1): its value at the shear rate 1/s
+        crate::rheology::reference_viscosity(case)?.unwrap_or(p.reference_viscosity()),
         // a momentum correction (D104) takes the body force the per-cell way
         case.uniform_body_force()
             .filter(|_| !case.corrections.momentum())
@@ -3984,6 +3987,19 @@ pub fn run_steered(
             &head,
             table_cont,
         )?;
+        let mut clock = crate::run_timing::RunTiming::new(
+            out,
+            &suffix,
+            name,
+            crate::run_timing::Facts {
+                unit: "iteration",
+                cells: nc,
+                spread: crate::run_timing::spread(&mesh),
+                ..Default::default()
+            },
+            &fl.dev.device(),
+            table_cont,
+        )?;
         let mut bhead = balance::csv_head(false, !case.turning().is_empty(), false, false);
         // the first-law summary of the domain (with the energy equation),
         // on the final row
@@ -4181,6 +4197,9 @@ pub fn run_steered(
                         }
                     };
                     let e = divergence::keep_code(&first_error, e);
+                    // the rows since the last one of the log
+                    csv.flush()?;
+                    clock.flush()?;
                     lg.sync(&mut steer.record);
                     steer.record.flush();
                     std::fs::write(out.join("flow.log"), &lg.text)?;
@@ -4339,7 +4358,22 @@ pub fn run_steered(
                     ));
                 }
             }
-            if it == first + 1 || it % case.solver.log_every == 0 || done {
+            clock.settings(&case.solver);
+            if let Some(m) = clock.finished(it, &fl.timings, &fl.multigrid_slots(), &res) {
+                if clock.prints_slow() {
+                    lg.note(&format!("{}: {m}", crate::run_timing::SLOW));
+                }
+                steer.event(crate::run_timing::SLOW, it, &m);
+            }
+            for l in clock.early()? {
+                lg.note(&l);
+            }
+            // a slow run shows a row at least every half minute; on ranks
+            // the clock of rank 0 decides for all
+            let due = clock.log_due();
+            let due = on.as_ref().map_or(due, |o| o.agree(u32::from(due)) != 0);
+            if it == first + 1 || it % case.solver.log_every == 0 || done || due {
+                clock.flush()?;
                 lg.sync(&mut steer.record);
                 steer.record.flush();
                 // the tables reach the disk with every log line (D425), so
@@ -5058,6 +5092,9 @@ pub fn run_steered(
             iters - first,
             "iterations",
         ));
+        for l in clock.analysis()?.lines() {
+            lg.note(&l);
+        }
         // the final row is written with the first-law summary, below
         let mut final_row = balance::csv_row(&bal);
         if steer.record.on() {
@@ -6534,6 +6571,13 @@ pub(crate) fn write_fields(
             fields.push(CellField { name, values });
         }
     }
+    // the viscosity and the shear rate of a viscosity law (step 41, P1)
+    let law = fl.phys.rheology.clone();
+    if let Some(l) = &law {
+        for (name, values) in l.output() {
+            fields.push(CellField { name, values });
+        }
+    }
     let err: Vec<f64>;
     if let Some(a) = analytic {
         err = (0..mesh.n_cells)
@@ -6597,7 +6641,12 @@ pub(crate) fn write_fields(
         .collect();
     let name = case_name(case);
     let units = format!(
-        "{FIELD_UNITS}{}{}{}{}{}",
+        "{FIELD_UNITS}{}{}{}{}{}{}",
+        if law.is_some() {
+            "; viscosity Pa s; shear_rate 1/s"
+        } else {
+            ""
+        },
         if hydro.is_some() {
             "; static_pressure Pa"
         } else {
