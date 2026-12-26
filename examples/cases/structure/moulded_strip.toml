@@ -1,0 +1,76 @@
+# The stress, the shrinkage and the warpage of a moulded strip (step 41,
+# stage R2).
+#
+#   foehn flow examples/cases/flow/mould_cycle_slit.toml --out output/mould_cycle_slit \
+#       --set output.fields_every=100
+#   foehn call structure.run --input examples/cases/tools/structure_moulded_strip.json
+#
+# The strip of the moulding cycle (mould_cycle_slit.toml: 40 mm by 2 mm,
+# filled at 80 bar, held at 400 bar until 10 s, 12 s in the mould).
+# [solidification] marches through the fields of that run. The melt carries
+# its pressure and nothing else. A point sets when its crystallinity passes
+# `set_above`, and starts there from the pressure the melt had at that
+# moment, the frozen-in pressure: σ = −p_s + C : (ε − ε_s − α (T − T_s)).
+# The mould holds the strip on all its faces (`held`) and lets go of all of
+# them at once when the fields end; then the strip cools to 20 °C.
+#
+# A layer that set under a high pressure wants to grow when the mould lets
+# go, one that set under a low pressure does not: the first ends in
+# compression, the second in tension, and the strip as a whole is longer by
+# (1 − 2ν) × mean frozen-in pressure / E than its cooling alone would
+# leave it.
+#
+# The mould lets go of the whole part in one step: there are no ejector
+# pins, no ejection force and no friction in this stage. The values of the
+# material are round and no grade.
+
+[structure]
+name = "moulded_strip"
+
+[materials.polymer]
+young = 2.0e9
+poisson = 0.35
+density = 1000.0
+expansion = 8.0e-5
+
+[[solids]]
+name = "strip"
+material = "polymer"
+[solids.block]
+origin = [0.0, 0.0, 0.0]
+size = [0.040, 0.002, 0.001]
+divisions = [40, 8, 1]
+
+# three nodes that stop the free strip from drifting and turning, and
+# hold nothing else
+[[supports]]
+at = [0.0, 0.0, 0.0]
+fix = ["all"]
+[[supports]]
+at = [0.040, 0.0, 0.0]
+fix = ["uy", "uz"]
+[[supports]]
+at = [0.0, 0.002, 0.0]
+fix = ["uz"]
+
+[solidification]
+series = "../../../output/mould_cycle_slit/series.json"
+pressure = "pressure"
+pressure_reference = 101325.0  # the fields hold absolute pressures
+set_field = "crystallinity"
+set_above = 0.25               # half of the crystal the melt ends with
+steps_per_file = 2
+cool_to = 293.15
+cool_steps = 4
+held = [
+    { part = "strip", surface = "xmin", fix = ["all"] },
+    { part = "strip", surface = "xmax", fix = ["all"] },
+    { part = "strip", surface = "ymin", fix = ["all"] },
+    { part = "strip", surface = "ymax", fix = ["all"] },
+    { part = "strip", surface = "zmin", fix = ["uz"] },
+    { part = "strip", surface = "zmax", fix = ["uz"] },
+]
+
+[points]
+end = [0.040, 0.001, 0.0005]
+middle = [0.020, 0.002, 0.0005]

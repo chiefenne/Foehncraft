@@ -104,6 +104,11 @@ pub struct Material {
     /// from the start.
     #[serde(default)]
     pub solidus: Option<f64>,
+    /// `[solidification]`: the relaxation time of the stress deviator over
+    /// T, [[K, s], …] (one Maxwell element; linear between the points,
+    /// constant outside); default: the stress does not relax.
+    #[serde(default)]
+    pub relaxation_time: Option<Vec<[f64; 2]>>,
 }
 
 /// Shape of a section.
@@ -762,6 +767,48 @@ pub struct SolidificationKeys {
     /// end).
     #[serde(default)]
     pub output_every: usize,
+    /// The cell field of the melt pressure (`pressure`), for a moulding
+    /// (stage R2): the melt carries it, and every point starts from the
+    /// pressure at which it set (the frozen-in pressure). Default: none,
+    /// every point starts without stress.
+    #[serde(default)]
+    pub pressure: Option<String>,
+    /// A cell field that decides, in place of the `solidus` of the
+    /// material, where the part is solid: where it is above `set_above`
+    /// (`crystallinity`, say). Default: the temperature against the
+    /// solidus.
+    #[serde(default)]
+    pub set_field: Option<String>,
+    /// The threshold of `set_field`.
+    #[serde(default)]
+    pub set_above: f64,
+    /// Taken off that field (Pa): the pressure of the air outside when the
+    /// field is absolute. Pressures below it count as zero.
+    #[serde(default)]
+    pub pressure_reference: f64,
+    /// Surfaces that the mould holds until it lets go at `release`.
+    #[serde(default)]
+    pub held: Vec<HeldSurface>,
+    /// The time of the flow run (s) at which the mould lets go of the
+    /// `held` surfaces; default: after the last field file.
+    #[serde(default)]
+    pub release: Option<f64>,
+    /// The time (s) that the cooling to `cool_to` takes, for a material
+    /// with a `relaxation_time`; default 0: nothing relaxes in it.
+    #[serde(default)]
+    pub cool_time: f64,
+}
+
+/// A surface of a solid that the mould holds.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeldSurface {
+    /// The solid.
+    pub part: String,
+    /// Its named surface.
+    pub surface: String,
+    /// The displacements held there (`ux`, `uy`, `uz` or `all`).
+    pub fix: Vec<DofName>,
 }
 
 /// A surface of a solid that stays plane.

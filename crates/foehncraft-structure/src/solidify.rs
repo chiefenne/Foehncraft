@@ -28,6 +28,12 @@ pub struct State {
     pub temperature: Vec<f64>,
     /// Stress (Voigt), equivalent plastic strain and solid share per node.
     pub nodes: Vec<NodeState>,
+    /// The melt pressure at which the material of a node set (Pa).
+    pub born: Vec<f64>,
+    /// The temperature at which it set (K).
+    pub set_temperature: Vec<f64>,
+    /// The mould still holds the part.
+    pub held: bool,
 }
 
 /// One step of the history.
@@ -169,7 +175,20 @@ fn laws(case: &Case, built: &Built) -> Result<Vec<Law>, Error> {
             yield_stress: table(&m.yield_stress, &format!("[materials.{name}] yield_stress"))?,
             hardening: m.hardening,
             solidus: m.solidus,
-            relaxation: None,
+            relaxation: table(
+                &m.relaxation_time,
+                &format!("[materials.{name}] relaxation_time"),
+            )?
+            .map(|t| {
+                if t.values().all(|v| v > 0.0) {
+                    Ok(t)
+                } else {
+                    Err(bad(format!(
+                        "[materials.{name}] relaxation_time must be positive"
+                    )))
+                }
+            })
+            .transpose()?,
         });
     }
     out.into_iter()
@@ -227,10 +246,50 @@ pub fn run(case: &Case, keys: &SolidificationKeys, built: &Built) -> Result<Soli
                 .collect::<Vec<_>>(),
         );
     }
+    // what the mould holds until it lets go
+    let mut held = model.fixed.clone();
+    for h in &keys.held {
+        let faces = built
+            .solids
+            .get(&h.part)
+            .and_then(|p| p.surfaces.get(&h.surface))
+            .ok_or_else(|| {
+                bad(format!(
+                    "held: no surface `{}` on a solid `{}`",
+                    h.surface, h.part
+                ))
+            })?;
+        for &n in faces.iter().flatten() {
+            for f in &h.fix {
+                let axes: &[usize] = match f {
+                    crate::case::DofName::All => &[0, 1, 2],
+                    crate::case::DofName::Ux => &[0],
+                    crate::case::DofName::Uy => &[1],
+                    crate::case::DofName::Uz => &[2],
+                    _ => return Err(bad("held: `fix` takes `ux`, `uy`, `uz` or `all`")),
+                };
+                for d in axes {
+                    held[DOFS * n + d] = true;
+                }
+            }
+        }
+    }
+    if keys.held.is_empty() && keys.release.is_some() {
+        return Err(bad(
+            "`release` is the time the `held` surfaces are let go: give them",
+        ));
+    }
+    if !(keys.pressure_reference.is_finite() && keys.cool_time >= 0.0)
+        || keys.release.is_some_and(|t| !t.is_finite())
+    {
+        return Err(bad(
+            "`pressure_reference` and `release` must be numbers, `cool_time` not negative",
+        ));
+    }
     let path = case.resolve(&keys.series);
     let files = series(&path)?;
-    let read = |file: &Path| -> Result<Vec<f64>, Error> {
-        let (src, _) = Source::from_vtkhdf(file, &keys.field, &keys.zones)
+    let read = |file: &Path, field: &str| -> Result<Vec<f64>, Error> {
+        let (src, _) = Source::from_vtkhdf(file, field, &keys.zones)
             .map_err(|e| bad(format!("{}: {e}", file.display())))?;
         let mapper = Mapper::new(src, k);
         model
@@ -251,16 +310,60 @@ pub fn run(case: &Case, keys: &SolidificationKeys, built: &Built) -> Result<Soli
             .collect()
     };
     let nn = model.nodes.len();
+    // the melt pressure above its reference; none: zero
+    let melt = |file: &Path| -> Result<Vec<f64>, Error> {
+        match &keys.pressure {
+            Some(field) => Ok(read(file, field)?
+                .iter()
+                .map(|p| (p - keys.pressure_reference).max(0.0))
+                .collect()),
+            None => Ok(vec![0.0; nn]),
+        }
+    };
+    // what decides where the part is solid, less its threshold; none: the
+    // temperature against the solidus
+    let set = |file: &Path| -> Result<Option<Vec<f64>>, Error> {
+        keys.set_field
+            .as_ref()
+            .map(|field| {
+                Ok(read(file, field)?
+                    .iter()
+                    .map(|v| v - keys.set_above)
+                    .collect())
+            })
+            .transpose()
+    };
+    if keys.set_field.is_some() && keys.initial.is_some() {
+        return Err(bad(
+            "`set_field` starts at the first field file: it does not go with `initial`",
+        ));
+    }
     // the temperatures to march through, from the state at the start
-    let mut files = files.into_iter();
-    let (mut time, mut from) = match keys.initial {
-        Some(t) => (0.0, vec![t; nn]),
+    let mut files = files.into_iter().peekable();
+    let (mut time, mut from, mut p_from, mut s_from) = match keys.initial {
+        Some(t) => {
+            let p = match files.peek() {
+                Some((_, f)) => melt(f)?,
+                None => vec![0.0; nn],
+            };
+            (0.0, vec![t; nn], p, None)
+        }
         None => {
             let (t, f) = files.next().ok_or_else(|| bad("no field file"))?;
-            (t, read(&f)?)
+            (t, read(&f, &keys.field)?, melt(&f)?, set(&f)?)
         }
     };
     let mut march = March::new(model, &laws, &ties, &from, settings)?;
+    if keys.pressure.is_some() {
+        march.set_pressure(&p_from);
+    }
+    if let Some(s) = &s_from {
+        march.set_criterion(s)?;
+    }
+    let mut holding = !keys.held.is_empty();
+    if holding {
+        march.set_supports(&held)?;
+    }
     let mut out = Solidified {
         rows: Vec::new(),
         states: Vec::new(),
@@ -274,58 +377,163 @@ pub fn run(case: &Case, keys: &SolidificationKeys, built: &Built) -> Result<Soli
         let last = targets.last().map_or(time, |t| t.1);
         targets.push((None, last, keys.cool_steps));
     }
-    let count: usize = targets.iter().map(|t| t.2).sum();
-    if count == 0 {
+    if targets.iter().map(|t| t.2).sum::<usize>() == 0 {
         return Err(bad(
             "one field file and no `cool_to`: nothing to march through",
         ));
     }
     let mut step = 0;
-    for (file, end, n) in targets {
-        let to = match (&file, keys.cool_to) {
-            (Some(f), _) => read(f)?,
-            (None, c) => vec![c.unwrap_or(0.0); nn],
-        };
-        for i in 1..=n {
-            let w = i as f64 / n as f64;
-            let t: Vec<f64> = from
-                .iter()
-                .zip(&to)
-                .map(|(a, b)| (1.0 - w) * a + w * b)
-                .collect();
-            let now = time + w * (end - time);
-            step += 1;
-            let s = march.step(&t).map_err(|e| {
-                Error::new(
-                    e.code,
-                    format!("step {step} (t = {now:.6e} s): {}", e.message),
-                )
-            })?;
+    let last_file = targets
+        .iter()
+        .rev()
+        .find(|t| t.0.is_some())
+        .map_or(time, |t| t.1);
+    let release = keys.release.unwrap_or(last_file);
+    let record =
+        |march: &March, out: &mut Solidified, row: Row, t: &[f64], held: bool, keep: bool| {
             let nodes = march.at_nodes();
             let top = |f: &dyn Fn(&NodeState) -> f64| {
                 nodes.iter().map(f).fold(f64::NEG_INFINITY, f64::max)
             };
             out.rows.push(Row {
-                step,
-                time: now,
                 solid_fraction: march.solid_fraction(),
                 max_von_mises: top(&|n| von_mises(&n.0)),
                 max_principal: top(&|n| largest_principal(&n.0)),
                 max_plastic_strain: top(&|n| n.1),
-                iterations: s.iterations,
-                linear_iterations: s.linear,
+                ..row
             });
-            if step == count || (keys.output_every > 0 && step.is_multiple_of(keys.output_every)) {
+            if keep {
                 out.states.push(State {
-                    step,
-                    time: now,
+                    step: row.step,
+                    time: row.time,
                     u: march.u.clone(),
-                    temperature: t,
+                    temperature: t.to_vec(),
                     nodes,
+                    born: march.born_at_nodes(),
+                    set_temperature: march.set_temperature_at_nodes(),
+                    held,
                 });
             }
+        };
+    let located = |e: Error, step: usize, now: f64| {
+        Error::new(
+            e.code,
+            format!("step {step} (t = {now:.6e} s): {}", e.message),
+        )
+    };
+    for (file, end, n) in targets {
+        let (to, p_to, s_to) = match (&file, keys.cool_to) {
+            (Some(f), _) => (read(f, &keys.field)?, melt(f)?, set(f)?),
+            // (what is still melt when the fields end sets on the way to
+            // `cool_to`)
+            (None, c) => (
+                vec![c.unwrap_or(0.0); nn],
+                vec![0.0; nn],
+                s_from.as_ref().map(|_| vec![1.0; nn]),
+            ),
+        };
+        let dt = if file.is_some() {
+            (end - time) / n as f64
+        } else {
+            keys.cool_time / n as f64
+        };
+        for i in 1..=n {
+            let w = i as f64 / n as f64;
+            let mix = |a: &[f64], b: &[f64]| -> Vec<f64> {
+                a.iter()
+                    .zip(b)
+                    .map(|(a, b)| (1.0 - w) * a + w * b)
+                    .collect()
+            };
+            let (t, p) = (mix(&from, &to), mix(&p_from, &p_to));
+            let now = time + w * (end - time);
+            // the mould lets go before the first step that ends after
+            // `release`: one step without time, at the state it had
+            let before = time + (w - 1.0 / n as f64) * (end - time);
+            if holding && (file.is_none() || before >= release - 1e-12 * release.abs()) {
+                holding = false;
+                march.set_supports(&model.fixed)?;
+                let w0 = (i - 1) as f64 / n as f64;
+                let at = |a: &[f64], b: &[f64]| -> Vec<f64> {
+                    a.iter()
+                        .zip(b)
+                        .map(|(a, b)| (1.0 - w0) * a + w0 * b)
+                        .collect()
+                };
+                let (t0, p0) = (at(&from, &to), at(&p_from, &p_to));
+                if let (Some(a), Some(b)) = (&s_from, &s_to) {
+                    march.set_criterion(&at(a, b))?;
+                }
+                step += 1;
+                let s = march
+                    .step_with(&t0, &p0, 0.0)
+                    .map_err(|e| located(e, step, before))?;
+                let row = Row {
+                    step,
+                    time: before,
+                    solid_fraction: 0.0,
+                    max_von_mises: 0.0,
+                    max_principal: 0.0,
+                    max_plastic_strain: 0.0,
+                    iterations: s.iterations,
+                    linear_iterations: s.linear,
+                };
+                record(&march, &mut out, row, &t0, false, true);
+            }
+            if let (Some(a), Some(b)) = (&s_from, &s_to) {
+                march.set_criterion(&mix(a, b))?;
+            }
+            step += 1;
+            let s = march
+                .step_with(&t, &p, dt)
+                .map_err(|e| located(e, step, now))?;
+            let row = Row {
+                step,
+                time: now,
+                solid_fraction: 0.0,
+                max_von_mises: 0.0,
+                max_principal: 0.0,
+                max_plastic_strain: 0.0,
+                iterations: s.iterations,
+                linear_iterations: s.linear,
+            };
+            let last = file.is_none() && i == n;
+            let keep = last || (keys.output_every > 0 && step.is_multiple_of(keys.output_every));
+            record(&march, &mut out, row, &t, holding, keep);
         }
-        (time, from) = (end, to);
+        (time, from, p_from, s_from) = (end, to, p_to, s_to);
+    }
+    // a march that ends with its last file: the end is kept, and a mould
+    // that still holds lets go there
+    if holding {
+        march.set_supports(&model.fixed)?;
+        step += 1;
+        let s = march
+            .step_with(&from, &p_from, 0.0)
+            .map_err(|e| located(e, step, time))?;
+        let row = Row {
+            step,
+            time,
+            solid_fraction: 0.0,
+            max_von_mises: 0.0,
+            max_principal: 0.0,
+            max_plastic_strain: 0.0,
+            iterations: s.iterations,
+            linear_iterations: s.linear,
+        };
+        record(&march, &mut out, row, &from, false, true);
+    } else if out.states.last().is_none_or(|s| s.step != step) {
+        let nodes = march.at_nodes();
+        out.states.push(State {
+            step,
+            time,
+            u: march.u.clone(),
+            temperature: from.clone(),
+            nodes,
+            born: march.born_at_nodes(),
+            set_temperature: march.set_temperature_at_nodes(),
+            held: false,
+        });
     }
     Ok(out)
 }
@@ -357,6 +565,8 @@ impl Solidified {
                             "von_mises": von_mises(stress),
                             "plastic_strain": plastic,
                             "solid": solid,
+                            "frozen_pressure": s.born[n],
+                            "set_temperature": s.set_temperature[n],
                         }),
                     )
                 })
@@ -413,6 +623,8 @@ impl State {
             largest_principal(&self.nodes[n].0)
         });
         scalar("plastic_strain", &|n| self.nodes[n].1);
+        scalar("frozen_pressure", &|n| self.born[n]);
+        scalar("set_temperature", &|n| self.set_temperature[n]);
         for (i, c) in ["xx", "yy", "zz", "xy", "yz", "zx"].iter().enumerate() {
             scalar(&format!("stress_{c}"), &|n| self.nodes[n].0[i]);
         }

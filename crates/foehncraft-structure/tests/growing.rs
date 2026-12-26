@@ -366,7 +366,7 @@ fn moulded_slab(cells: usize, steps: usize) -> (f64, f64) {
     }
     assert!(across[0] > -p_low && across[0] < 0.0, "{:e}", across[0]);
     // the mould lets go; the part cools to one temperature
-    march.release(&free).unwrap();
+    march.set_supports(&free).unwrap();
     let last = at((steps + 2) as f64 / steps as f64);
     for k in 1..=4 {
         let wgt = f64::from(k) / 4.0;
@@ -385,7 +385,8 @@ fn moulded_slab(cells: usize, steps: usize) -> (f64, f64) {
         assert!((p.stress[1] - p.stress[2]).abs() < 1e-6 * p_high);
         worst = worst.max((p.stress[1] - factor * (mean - p.born)).abs());
     }
-    // the pressures at birth are those of the front: linear across
+    // the pressures at birth are those of the front, linear across; an
+    // element sets as a whole, soon after the front has entered it
     let mut off = 0.0f64;
     for (e, el) in m.solids.iter().enumerate() {
         for (p, (x, _)) in march.points[e]
@@ -396,7 +397,7 @@ fn moulded_slab(cells: usize, steps: usize) -> (f64, f64) {
             off = off.max((p.born - pressure(c / h)).abs());
         }
     }
-    assert!(off < 0.6 * (p_high - p_low) / cells as f64, "{off:e}");
+    assert!(off < (p_high - p_low) / cells as f64, "{off:e}");
     // the strain of the plane: a node of the tied side
     let side = m
         .nodes
@@ -415,6 +416,95 @@ fn a_moulded_slab_keeps_the_pressure_its_layers_set_at() {
     assert!(strain.abs() < 1e-6, "{strain:e}");
 }
 
+/// A strip that sets from one wall to the other while the melt pressure
+/// falls bows when the mould lets go: the layers that set under the higher
+/// pressure grow more. Its curvature is 12/h³ ∫ ε*(y) (y − h/2) dy with the
+/// growth ε* = (1 − 2ν) p_s / E of a layer, for a beam and for a plate
+/// alike.
+#[test]
+fn a_strip_bows_by_the_pressures_its_layers_set_at() {
+    let (l, h, w) = (0.04, 0.002, 0.001);
+    let (cells, layers) = (20, 4);
+    let b = solid_mesh::block([0.0; 3], [l, h, w], [cells, layers, 1], Kind::Hex20);
+    let mut m = Model::default();
+    m.solid_props.push(SolidProps {
+        young: 2.5e9,
+        poisson: 0.35,
+        density: 1000.0,
+    });
+    for &x in &b.nodes {
+        m.add_node(x);
+    }
+    for (_, e) in &b.elements {
+        m.add_solid(Kind::Hex20, e, 0);
+    }
+    let nodes = m.nodes.clone();
+    let node = |x: [f64; 3]| -> usize {
+        nodes
+            .iter()
+            .position(|n| (0..3).all(|d| (n[d] - x[d]).abs() < 1e-9))
+            .expect("a node")
+    };
+    // free: three nodes that stop it from drifting and turning
+    let mut free = vec![false; m.dofs()];
+    let (a, e, c) = (node([0.0; 3]), node([l, 0.0, 0.0]), node([0.0, h, 0.0]));
+    free[DOFS * a..DOFS * a + 3].fill(true);
+    free[DOFS * e + 1..DOFS * e + 3].fill(true);
+    free[DOFS * c + 2] = true;
+    // in the mould: nothing moves, but for one node of the far end, so
+    // that there is an unknown; it lies in the last layer to set
+    for n in 0..m.nodes.len() {
+        m.fixed[DOFS * n..DOFS * n + 3].fill(true);
+    }
+    m.fixed[DOFS * node([l, h, w])] = false;
+    let law = polymer(None);
+    let (ts, p_high, p_low) = (400.0, 60e6, 20e6);
+    // the front crosses from y = 0 in t = 0..1
+    let at = |t: f64| -> Vec<f64> {
+        m.nodes
+            .iter()
+            .map(|x| if x[1] < h * t { ts - 1e-6 } else { ts + 1e-6 })
+            .collect()
+    };
+    let pressure = |t: f64| p_high + (p_low - p_high) * t.min(1.0);
+    let nn = m.nodes.len();
+    let laws = [law.clone()];
+    let settings = Settings {
+        tolerance: 1e-9,
+        ..Settings::default()
+    };
+    let mut march = March::new(&m, &laws, &[], &at(0.0), settings).unwrap();
+    march.set_pressure(&vec![pressure(0.0); nn]);
+    let steps = 16;
+    for k in 1..=steps + 2 {
+        let t = f64::from(k) / f64::from(steps);
+        march
+            .step_with(&at(t), &vec![pressure(t); nn], 0.0)
+            .unwrap();
+    }
+    assert!((march.solid_fraction() - 1.0).abs() < 1e-12);
+    march.set_supports(&free).unwrap();
+    march
+        .step_with(&vec![ts - 1e-6; nn], &vec![0.0; nn], 0.0)
+        .unwrap();
+    // the growth of the layers, from the pressures they were born with
+    let (nu, young) = (law.poisson, 2.5e9);
+    let mut moment = 0.0;
+    for (el, points) in m.solids.iter().zip(&march.points) {
+        let y = el.used().iter().map(|&n| m.nodes[n][1]).sum::<f64>() / 20.0;
+        let born = points.iter().map(|p| p.born).sum::<f64>() / points.len() as f64;
+        moment += (1.0 - 2.0 * nu) * born / young * (y - 0.5 * h) * h
+            / f64::from(layers as u32)
+            / f64::from(cells as u32);
+    }
+    let exact = -12.0 / (h * h * h) * moment;
+    // the bow of the middle half
+    let uy = |x: f64| march.u[DOFS * node([x, 0.0, 0.0]) + 1];
+    let bow = (uy(0.25 * l) - 2.0 * uy(0.5 * l) + uy(0.75 * l)) / (0.25 * l * 0.25 * l);
+    assert!(exact > 0.1, "{exact}");
+    assert!((bow / exact - 1.0).abs() < 1e-3, "{bow} {exact}");
+}
+
 /// A melt point has the stress of its pressure; a point that sets in a
 /// step is born at the pressure of that moment.
 #[test]
@@ -428,6 +518,7 @@ fn a_point_is_born_at_the_pressure_of_the_melt() {
         p0: 50e6,
         p1: 30e6,
         dt: 0.1,
+        set: None,
     };
     let zero = [0.0; 6];
     let (p, _) = update_loaded(&law, &melt, &zero, &zero, 405.0, 1e-6, load);
