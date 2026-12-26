@@ -34,6 +34,10 @@ pub use crate::les::{
     WallModelArgs, WallModelCells, WallModelColumns,
 };
 pub use crate::parcel_track::{ParcelTrack, ParcelTrackArgs};
+pub use crate::plastics::{
+    CrystalStep, CrystalStepArgs, CureStep, CureStepArgs, FibreStep, FibreStepArgs, MeltMobility,
+    MeltMobilityArgs, MeltViscosity, MeltViscosityArgs, MeltVolume, MeltVolumeArgs,
+};
 
 /// A device array: address and length. The address is that of host memory
 /// for the CPU loops and of GPU memory for the PTX entries.
@@ -6035,7 +6039,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 127] = [
+pub const NAMES: [&str; 133] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -6163,6 +6167,12 @@ pub const NAMES: [&str; 127] = [
     WallModelColumns::NAME,
     WallModelCells::NAME,
     ParcelTrack::NAME,
+    MeltViscosity::NAME,
+    FibreStep::NAME,
+    CureStep::NAME,
+    CrystalStep::NAME,
+    MeltVolume::NAME,
+    MeltMobility::NAME,
 ];
 
 #[cfg(test)]
@@ -6224,6 +6234,12 @@ mod tests {
             size_of::<HybridArgs>(),
             size_of::<SyntheticArgs>(),
             size_of::<WallModelArgs>(),
+            size_of::<MeltViscosityArgs>(),
+            size_of::<FibreStepArgs>(),
+            size_of::<CureStepArgs>(),
+            size_of::<CrystalStepArgs>(),
+            size_of::<MeltVolumeArgs>(),
+            size_of::<MeltMobilityArgs>(),
         ];
         for s in sizes {
             assert!(s + 8 <= 4096, "argument block of {s} bytes");
@@ -6553,12 +6569,14 @@ mod tests {
         let names = &names[..names.find("];").unwrap()];
         let mut count = 0;
         // (the entries of the all-speed form, of the LES add-ons and of the
-        // parcel tracker live in their own modules, G1b, G6 and G8)
+        // parcel tracker live in their own modules, G1b, G6 and G8; those of
+        // the plastics stages too)
         for line in src
             .lines()
             .chain(include_str!("allspeed.rs").lines())
             .chain(include_str!("les.rs").lines())
             .chain(include_str!("parcel_track.rs").lines())
+            .chain(include_str!("plastics.rs").lines())
         {
             if let Some(rest) = line.strip_prefix("impl Entry for ") {
                 let entry = rest.trim_end_matches(" {").trim();
@@ -6645,7 +6663,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 127);
+        assert_eq!(NAMES.len(), 133);
         // Σ|x − y| and Σ|x| per block (D498 stage D)
         let (mut num, mut den) = ([0.0; 1], [0.0; 1]);
         let a = ChangeArgs {

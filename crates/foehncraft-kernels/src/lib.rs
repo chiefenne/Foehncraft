@@ -57,6 +57,8 @@
 //!   integer tallies;
 //! - [`chemistry`]: gas-phase reaction rates, their analytic Jacobian and
 //!   the stiff RODAS3 integrator of the reactor of a cell (stage SF2);
+//! - [`plastics`]: melts and resins: the viscosity laws, fibres, cure,
+//!   crystals, the specific volume and the pressure rows of a filling;
 //! - [`realfluid`]: the Peng-Robinson equation of state of a mixture, its
 //!   fugacities and departure enthalpies and the phase equilibrium at a
 //!   droplet surface at high pressure (ECN Spray A, SA1);
@@ -124,6 +126,7 @@ pub mod motion;
 pub mod nucleation;
 pub mod parcel_track;
 pub mod particle;
+pub mod plastics;
 pub mod radiation;
 pub mod realfluid;
 pub mod reverse;

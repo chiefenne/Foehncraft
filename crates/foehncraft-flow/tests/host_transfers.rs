@@ -563,3 +563,48 @@ fn all_speed_moving_mesh_stays_on_the_device() {
         "the all-speed piston copied {fields:.1} cell fields per outer iteration ({outer} outer iterations, {cells} cells)"
     );
 }
+
+/// GPU plan, the plastics stages of step 41: the laws of the melt run on the
+/// device and their states stay there. A longer run copies no more for the
+/// viscosity, the crystals, the cure and the fibres than a short one, only
+/// what is written at the end.
+#[test]
+fn the_laws_of_plastics_stay_on_the_device() {
+    let of = |r: &FlowReport| {
+        let book = &r.solves[0].timings.host_transfers;
+        let names = ["rheology.rs", "crystallisation.rs", "cure.rs", "fibres.rs"];
+        names.map(|n| {
+            let mut sum = (0, 0);
+            for (_, t) in book.iter().filter(|(f, _)| f.ends_with(n)) {
+                sum.0 += t.total.downloads + t.total.uploads;
+                sum.1 += t.total.bytes_down + t.total.bytes_up;
+            }
+            sum
+        })
+    };
+    let mut bad = Vec::new();
+    for file in [
+        "power_law_slit.toml",
+        "crystallisation_cooling.toml",
+        "cure_insulated.toml",
+        "mould_filling_fibres.toml",
+    ] {
+        let go = |n: usize| {
+            let mut c = case(file, 8, 1);
+            match c.time.as_mut() {
+                Some(t) => {
+                    t.steps = Some(n);
+                    t.end_time = None;
+                }
+                None => c.solver.max_iterations = n,
+            }
+            of(&run_case(&c, &format!("{file}{n}")))
+        };
+        let (a, b) = (go(5), go(10));
+        println!("{file}: {a:?}, {b:?}");
+        if a != b {
+            bad.push(file);
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?} copy more in a longer run");
+}

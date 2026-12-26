@@ -28,10 +28,8 @@
 //! The law is evaluated per cell on the host in every pressure solve.
 
 use anyhow::Result;
+use foehncraft_kernels::plastics as kernels;
 use serde::{Deserialize, Serialize};
-
-/// The universal constant C of the Tait equation.
-const TAIT_C: f64 = 0.0894;
 
 /// The law of `[[vof.phase]] pvt`.
 #[derive(
@@ -307,75 +305,51 @@ impl Pvt {
         })
     }
 
-    /// The specific volume (m³/kg) at the temperature `t` (K) and the
-    /// absolute pressure `p` (Pa). Pressures below the reference pressure
-    /// count as the reference pressure in the Tait equation (a melt under
-    /// tension has no measured volume).
-    pub fn volume(&self, t: f64, p: f64) -> f64 {
-        let p = p - self.p_ref;
-        match self.law {
+    /// The law as the kernels take it.
+    pub(crate) fn kernel(&self) -> kernels::PvtLaw {
+        let (kind, c) = match self.law {
             Law::Constant {
                 v_ref,
                 kappa,
                 beta,
                 t_ref,
-            } => v_ref * (beta * (t - t_ref) - kappa * p).exp(),
+            } => {
+                let mut c = [0.0; 13];
+                c[..4].copy_from_slice(&[v_ref, kappa, beta, t_ref]);
+                (kernels::PVT_CONSTANT, c)
+            }
             Law::Tait {
-                melt,
-                solid,
+                melt: m,
+                solid: s,
                 b5,
                 b6,
-                crystals,
-            } => {
-                let molten = t > b5 + b6 * p;
-                let d = if molten { melt } else { solid };
-                let dt = t - b5;
-                let v0 = d.b1 + d.b2 * dt;
-                let b = d.b3 * (-d.b4 * dt).exp();
-                // (below the reference pressure the line of the last
-                // slope: a logarithm has no value at −B)
-                let squeeze = if p >= 0.0 {
-                    1.0 - TAIT_C * (1.0 + p / b).ln()
-                } else {
-                    1.0 - TAIT_C * p / b
-                };
-                let vt = if molten {
-                    0.0
-                } else {
-                    crystals[0] * (crystals[1] * dt - crystals[2] * p).exp()
-                };
-                v0 * squeeze + vt
-            }
+                crystals: [b7, b8, b9],
+            } => (
+                kernels::PVT_TAIT,
+                [
+                    m.b1, m.b2, m.b3, m.b4, s.b1, s.b2, s.b3, s.b4, b5, b6, b7, b8, b9,
+                ],
+            ),
+        };
+        kernels::PvtLaw {
+            kind,
+            c,
+            p_ref: self.p_ref,
         }
+    }
+
+    /// The specific volume (m³/kg) at the temperature `t` (K) and the
+    /// absolute pressure `p` (Pa). Pressures below the reference pressure
+    /// count as the reference pressure in the Tait equation (a melt under
+    /// tension has no measured volume).
+    pub fn volume(&self, t: f64, p: f64) -> f64 {
+        self.kernel().volume(t, p)
     }
 
     /// The compressibility κ = −(1/v) ∂v/∂p (1/Pa) at `t` (K) and the
     /// absolute pressure `p` (Pa).
     pub fn compressibility(&self, t: f64, p: f64) -> f64 {
-        let gauge = p - self.p_ref;
-        match self.law {
-            Law::Constant { kappa, .. } => kappa,
-            Law::Tait {
-                melt,
-                solid,
-                b5,
-                b6,
-                crystals,
-            } => {
-                let molten = t > b5 + b6 * gauge;
-                let d = if molten { melt } else { solid };
-                let dt = t - b5;
-                let v0 = d.b1 + d.b2 * dt;
-                let b = d.b3 * (-d.b4 * dt).exp();
-                let slope = v0 * TAIT_C / (b + gauge.max(0.0));
-                let vt = if molten {
-                    0.0
-                } else {
-                    crystals[2] * crystals[0] * (crystals[1] * dt - crystals[2] * gauge).exp()
-                };
-                (slope + vt) / self.volume(t, p)
-            }
-        }
+        self.kernel().compressibility(t, p)
     }
 
     /// The share of its volume that the phase at `t` (K) and the absolute

@@ -5317,6 +5317,13 @@ impl Scalars {
         dev.download(f.phi)
     }
 
+    /// The device buffer of the cell values of the transported scalar
+    /// `name`.
+    pub(crate) fn field_buffer(&self, name: &str) -> Result<Buf> {
+        (self.fields.iter().find(|f| f.name == name).map(|f| f.phi))
+            .with_context(|| format!("no transported scalar `{name}`"))
+    }
+
     /// Sets the cell values of the transported scalar `name` (stage H2c:
     /// the start progress variable of a flamelet table).
     pub(crate) fn set_field_cells(
