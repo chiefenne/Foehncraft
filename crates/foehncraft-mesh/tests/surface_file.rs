@@ -62,8 +62,14 @@ fn a_surface_file_of_a_step_file_is_in_metres() {
     let step = read(&data("sphere.step"), None, Resolution::Coarse).unwrap();
     let file = read(&data("sphere_of_step.vtkhdf"), None, Resolution::Fine).unwrap();
     assert_eq!((file.source, file.scale), (Source::SurfaceFile, 1.0));
-    // the triangles of the shared crate, number by number
-    assert_eq!(step.tagged.triangles, file.tagged.triangles);
+    // the triangles of the shared crate, one by one; the file was written on
+    // Linux, and the sine of Windows differs in the last digit
+    assert_eq!(step.tagged.triangles.len(), file.tagged.triangles.len());
+    for (a, b) in step.tagged.triangles.iter().zip(&file.tagged.triangles) {
+        for (p, q) in a.iter().flatten().zip(b.iter().flatten()) {
+            assert!((p - q).abs() < 1e-15, "{p} {q}");
+        }
+    }
 }
 
 /// The unit that a surface file states (`length_unit`, chosen in MurmelCraft)
