@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**278 features: 51 verified, 226 partial, 1 unverified.**
+**282 features: 51 verified, 230 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -37,6 +37,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Meshes | [Quality report and automatic remediation of skewed cells](#mesh-quality-remediation) | partial |
 | Meshes | [Operator exactness check of the velocity gradient and Hessian](#mesh-operator-check) | partial |
 | Meshes | [VTKHDF output for ParaView](#mesh-vtkhdf) | partial |
+| Meshes | [Refinement of hexahedra where a finished run asks for it (first step of L14)](#mesh-refine-by-result) | partial |
 | Numerics | [Weighted least-squares gradients](#numerics-gradient-ls) | verified |
 | Numerics | [Linear upwind and bounded central convection](#numerics-convection-schemes) | verified |
 | Numerics | [Venkatakrishnan(-Wang) limiters](#numerics-limiters) | partial |
@@ -246,6 +247,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Sprays | [Injector device surfaces: standard gasoline and diesel tips or the user's STL, placed and written with the spray (D343 to D345)](#sprays-injector-device-surfaces) | partial |
 | Sprays | [ECN liquid length (projected liquid volume) and vapour penetration (Spray A, SA3, D315)](#sprays-ecn-diagnostics) | partial |
 | Sprays | [Condensation of humid gas on cold droplets, with the latent heat in the first law (390a)](#sprays-condensation) | partial |
+| Species and reacting flows | [Real-gas species mixtures in the low-Mach solver: Peng-Robinson density, enthalpy and c_p (Spray A, SA5, D317)](#species-real_gas_mixture) | partial |
 | Immersed bodies | [Immersed bodies by Brinkman penalisation, primitive shapes (L13 stage 1)](#immersed-penalisation) | partial |
 | Immersed bodies | [Immersed bodies as cut cells, primitive shapes (L13 stage 2a, 2b)](#immersed-cut) | partial |
 | Immersed bodies | [Wall functions on cut bodies: exact first-cell distance, sampled wall function, y⁺ per body (L13 stage 2c)](#immersed-cut-wall-functions) | partial |
@@ -283,6 +285,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)](#multiphase-two-fluid-phase-turbulence) | partial |
 | Multiphase | [Full enthalpy of every phase in the two-fluid model: a temperature per phase, heat exchange between the phases (Ranz-Marshall in series with an inside Nusselt number), density as constant, ideal gas or IF97 at the local pressure with the compressibility in the fractions and the pressure equation, flashing and condensation of water at the local saturation temperature (L3, MP5c)](#multiphase-two-fluid-energy) | partial |
 | Multiphase | [Cavitation in the two-fluid model: vapour bubbles that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size; the rate and volume sources corrected after the pressure solve, saturated vapour in the bubbles, sheet cavities up to 99 % vapour with the blending, the Delft venturi against X-ray void fractions; water and the liquids of the library (nitrogen, parahydrogen) with a thermal bound of the rate, dense clouds carried by small drops (step 36, CV1, CV2, CV2b)](#multiphase-two-fluid-cavitation) | partial |
+| Multiphase | [Cavitation nuclei as parcels: gas bubbles of given sizes carried by a transient liquid flow, their radius from the equation of Keller and Miksis; the share of each size that cavitates; and the hybrid that hands large bubbles to the vapour phase of the two-fluid model and takes small ones back (step 36, CV7)](#multiphase-cavitation-nuclei) | partial |
 | Multiphase | [The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)](#multiphase-nozzle-handover) | partial |
 | Multiphase | [Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)](#multiphase-wall-boiling) | partial |
 | Multiphase | [Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)](#fog-qmom) | partial |
@@ -291,6 +294,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [Fog in turbulent mixing: nucleation and activation over a presumed beta-PDF of the mixture fraction (C7, D488)](#fog-turbulence) | partial |
 | Multiphase | [Fog optics and the fog in the thermal radiation: Lorenz-Mie table of water, visibility, droplets that absorb and scatter (C9, D497)](#fog-optics) | partial |
 | Multiphase | [Compressible fog and wet steam: the fog in the all-speed form, droplet-temperature growth, Kantrowitz's non-isothermal rate (C10, D499)](#fog-compressible) | partial |
+| Multiphase | [Fog of vapours other than water, and fog in a reacting gas (C11, D551)](#fog-vapours) | partial |
 | Multiphase | [Fog droplets above a radius handed over to spray parcels (C3, D400)](#fog-handover) | partial |
 | Turbulence | [Numerics for large-eddy simulation: kinetic-energy-preserving convection and the transient Rhie-Chow form (LES0a)](#les-numerics) | partial |
 | Turbulence | [Per-face convection blend and kinetic-energy-preserving LES on polyhedra (D174)](#les-blend) | partial |
@@ -495,6 +499,26 @@ Gaps:
 
 - the parallel writer (all ranks into one file) is still serial
 - ParaView reads the blocks through VTK 9.7.2 here; the maintainer's ParaView is not checked
+
+<a id="mesh-refine-by-result"></a>
+
+### Refinement of hexahedra where a finished run asks for it (first step of L14)
+
+**partial** (a model without reference data; gaps written) · id `mesh.refine-by-result` · switch `[mesh.refine] result, by, share, levels, keep_height, keep` · decisions D57, D93
+
+- exact: [`each_quantity_halves_its_layer`](../../crates/foehncraft-mesh/tests/adapt.rs): a box of 10 x 10 x 10 cells with p = x^2/2 and k = y: a tenth of the volume is the last layer in x for grad(p) and the last layer in y for k; the volume is kept to 1e-12
+- exact: [`two_quantities_share_the_volume`](../../crates/foehncraft-mesh/tests/adapt.rs): both quantities together halve parts of both layers, in all the volume of one layer
+- exact: [`cells_on_walls_keep_their_height`](../../crates/foehncraft-mesh/tests/adapt.rs): keep_height: the centres of the cells on two walls keep their distance from the wall to 1e-12, the cells along the corner of the walls are halved along it only; closed cells also with three levels on warped hexahedra
+- exact: [`walls_that_change_sides_meet_in_a_whole_face`](../../crates/foehncraft-mesh/tests/refine.rs): two neighbours on different walls keep the face between them whole; every cell closed, volume and boundary areas kept
+- consistency: [`another_mesh_steers_and_levels_nest`](../../crates/foehncraft-mesh/tests/adapt.rs): a result on a coarser and on a finer mesh marks the same layers; the second level takes the better half of the first
+- contract (diagnostics): [`bad_settings_are_refused`](../../crates/foehncraft-mesh/tests/adapt.rs): every setting out of range, an unknown boundary, a wedge, a mesh without hexahedra, a missing field and a missing result file end in an error that names the cause
+
+Gaps:
+
+- no case with an exact or measured flow yet: on the heated T-junction the refined block meshes stay about 2 K (mean, three diameters behind the branch) from a polyhedral reference mesh, however the cells are placed; wall shape and first-cell height were ruled out, the cause is open (gallery 557)
+- the marking is a ranking, not an error estimate: nothing says when the mesh is fine enough
+- only hexahedra are halved; new wall nodes lie on the faces of the input mesh, not on the curved wall
+- between runs only: no coarsening, no refinement during a run; not tested on ranks or a GPU
 
 ## Numerics
 
@@ -4164,7 +4188,7 @@ Gaps:
 - the heat balance closes to round-off only with [species] properties = "fluid"; with the mixture properties the energy account keeps a few parts in a thousand (the T-form of the energy equation against the material enthalpy of the balance)
 - the transient domain mass check fails for heated cases with variable density even without evaporation; the examples use constant density
 - the momentum equation does not book the momentum the vapour brings separately (it comes with the parcel impulse) nor the dilution term u S_c
-- single-component liquids of the library only (water, n-heptane, n-dodecane, iso-octane, sprays.liquid-library); no boiling, no multicomponent liquids
+- single-component liquids of the library only (water, n-heptane, n-dodecane, iso-octane, methanol, ammonia, sprays.liquid-library); no boiling, no multicomponent liquids
 - no GPU (PTX) entry for the evaporation kernel; one process
 - V28.5 to V28.8 of section 5 not all run as named checks (the closed box and the crowded cell cover the bounds)
 - `spray_evaporation_injectors` has no run in the verification manual or in CI
@@ -4478,6 +4502,26 @@ Gaps:
 - one case, no measured condensation rate or outlet humidity of a spray dehumidifier yet; the first law is checked, the physics of the condensation on the droplets is the evaporation law with a negative driving force and is not validated against measurements
 - `spray_condensation_injectors` has no run in the verification manual or in CI
 
+## Species and reacting flows
+
+<a id="species-real_gas_mixture"></a>
+
+### Real-gas species mixtures in the low-Mach solver: Peng-Robinson density, enthalpy and c_p (Spray A, SA5, D317)
+
+**partial** (a model without reference data; gaps written) · id `species.real_gas_mixture` · switch `[species] equation_of_state = "peng-robinson"` · decisions D317
+
+- exact: [`an_evaporating_box_ends_on_the_mixing_line`](../../crates/foehncraft-flow/tests/real_gas_mixture.rs): liquid n-dodecane at 363 K evaporating in a box of nitrogen at 900 K and 6 MPa with an outlet lies on the adiabatic mixing line of the same equation of state at two mixture fractions, 0.047 and 0.18: the temperature within 0.7 K and 2.3 K (ideal 0.5 and 2.2 K, Peng-Robinson 0.2 and 1.4 K), the density within 0.4 %
+- contract (diagnostics): [`the_keys_are_checked`](../../crates/foehncraft-flow/tests/real_gas_mixture.rs): a constant density, k_ij without the equation of state and a pair that is not in the mixture are refused with the key named
+- contract (diagnostics): [`fuel_jet_supercritical`](../../examples/cases/flow/fuel_jet_supercritical.toml): a slot jet of n-dodecane at 700 K into nitrogen at 900 K and 6 MPa with both equations of state: converged to 1e-6 in 1635 iterations; 351 kg/m3 at the inlet against 176 kg/m3 of the ideal gas, the cells on the adiabatic mixing line of their equation of state (mean 0.14 K, 99 % within 1.1 K), 683 K at the coldest (passes in CI (set long), not yet in the manual) ([results](../gallery/species.md#real-gas-mixture))
+
+Gaps:
+
+- one phase: the mixture does not split into liquid and vapour inside the two-phase region
+- the viscosity and the conductivity are those of the dilute gas (the dense-fluid factors are applied in the droplet film only)
+- no measured jet of a supercritical fuel compared yet; the Spray A validation case (SA6) is the first
+- constant pressure level; not with chemistry, fog, volume sources, the all-speed form
+- the sudden start in time of a jet 16 times denser than the gas around it diverges within the outer iterations with second-order species and energy transport; upwind transport converges, a steady run is not concerned
+
 ## Immersed bodies
 
 <a id="immersed-penalisation"></a>
@@ -4603,7 +4647,7 @@ Gaps:
 Gaps:
 
 - only hexahedra are refined; tetrahedra, prisms, pyramids and polyhedra are kept whole (and may then meet cells two levels finer)
-- static: marked by the distance to the bodies only, before the run; no coarsening, no solution-driven marking, no repartitioning (L14 on this kernel)
+- static: marked by the distance to the bodies only, before the run; no coarsening, no repartitioning (L14 on this kernel; marking by a result: feature mesh.refine-by-result)
 - the lift of the cylinder needs a fine band of about 0.8 D; with 0.2 D it is 5 % below the reference range
 - one rank only, like the cut; the GPU path is not checked on refined meshes
 
@@ -5450,6 +5494,33 @@ Gaps:
 - the Delft venturi at sigma 0.40 (bubbly shock) runs 20 ms and its sheet is still growing: cross-section means 0.288, 0.282, 0.258, 0.218, 0.147, 0.063 against 0.210, 0.252, 0.214, 0.158, 0.146, 0.099 measured at x/L 0.086 to 0.898 are those of a growing sheet, not of the shedding cycle (some 100 ms needed); last-step volume account 4.5e-5
 - the Delft venturi is a 2 degree wedge at sigma 1.0, averaged over 10 ms (about one cycle): near the throat the time-mean void is less than half the measured (0.007 against 0.090 at x/L 0.14, a thin sheet) and the shed clouds lie in a band at r/R 0.8 where the measured void is flat; the outer iterations stay at their cap of 10 there and the volume account of single steps reaches 5e-6 (the 20 ms run ends with RUN007, status 2)
 
+<a id="multiphase-cavitation-nuclei"></a>
+
+### Cavitation nuclei as parcels: gas bubbles of given sizes carried by a transient liquid flow, their radius from the equation of Keller and Miksis; the share of each size that cavitates; and the hybrid that hands large bubbles to the vapour phase of the two-fluid model and takes small ones back (step 36, CV7)
+
+**partial** (a model without reference data; gaps written) · id `multiphase.cavitation-nuclei` · switch `[nuclei], [nuclei.hybrid]` · decisions D477
+
+- exact: [`rayleigh_collapse_time`](../../crates/foehncraft-kernels/src/nucleus.rs): an empty cavity collapses in 0.914681 R0 sqrt(rho/dp) (Rayleigh 1917)
+- consistency: [`the_method_is_of_order_four`](../../crates/foehncraft-kernels/src/nucleus.rs): the error of fixed steps falls 16 times per halving
+- exact: [`a_nucleus_rings_at_its_frequency`](../../crates/foehncraft-kernels/src/nucleus.rs): a small push rings at the natural frequency with the viscous and the acoustic damping
+- exact: [`growth_starts_at_the_critical_pressure`](../../crates/foehncraft-kernels/src/nucleus.rs): a nucleus rests just above Blake's critical pressure and grows without limit just below it
+- exact: [`bubbles_rise_and_run_ahead`](../../crates/foehncraft-kernels/src/nucleus.rs): rise at the balance of drag and buoyancy, three times the acceleration of the liquid without drag
+- consistency: [`a_uniform_flow_keeps_the_concentration`](../../crates/foehncraft-particles/tests/nuclei.rs): a channel keeps the concentration of its nuclei, and the book of released, escaped and present nuclei closes
+- exact: [`a_vortex_draws_the_bubbles_in`](../../crates/foehncraft-particles/tests/nuclei.rs): the drift to the axis of a vortex equals 2/9 R^2 Omega^2 / nu to 0.5 %
+- exact: [`blakes_threshold_sorts_the_nuclei`](../../crates/foehncraft-particles/tests/nuclei.rs): between the critical pressures of two sizes only the large nuclei grow; number and volume handed over and taken back add up
+- consistency: [`the_hybrid_makes_the_vapour_of_its_nuclei`](../../crates/foehncraft-flow/tests/nuclei.rs): a box opened to a low pressure: the bubbles of the hybrid grow as fast as those of the vapour phase with the same nuclei to 0.1 %, and no nucleus is lost
+- exact: [`restart_keeps_the_nuclei`](../../crates/foehncraft-flow/tests/nuclei.rs): a run in two parts gives the parcels and the vapour of one run
+- consistency: [`cavitation_nuclei_inception`](../../examples/cases/flow/cavitation_nuclei_inception.toml): slot orifice at 12 kPa, lowest pressure on a path about -30 kPa: the share that cavitates falls to zero between 4 um (Blake -24.7 kPa, 1 of 376) and 3 um (-35.6 kPa, 0 of 397) (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#cavitation-nuclei))
+- consistency: [`two_fluid_cavitation_nuclei`](../../examples/cases/flow/two_fluid_cavitation_nuclei.toml): the hybrid with nuclei of 20 um has 0.1234 mm3 of vapour at 3 ms, the vapour phase alone 0.1240 mm3 (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#cavitation-nuclei))
+- contract (diagnostics): [`refusals`](../../crates/foehncraft-flow/tests/nuclei.rs): NUC001 and NUC002 for values and settings that cannot be
+
+Gaps:
+
+- no comparison with a measured inception number or a measured spectrum of nuclei
+- small parcels take no room in the liquid: their volume enters the continuity only when they become vapour, spread over smoothing_steps
+- no steady runs, rotating or moving meshes, periodic boundaries, volume of fluid or energy; bubbles do not merge, split or exchange gas with the liquid
+- runs on one process on the CPU
+
 <a id="multiphase-nozzle-handover"></a>
 
 ### The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)
@@ -5655,6 +5726,35 @@ Gaps:
 - slip walls and 2D only; the nozzle runs start from rest with a back-pressure ramp (a supersonic nozzle from rest at its design back pressure blows up at the outlet corner)
 - sprays and the fog handover to parcels do not run in the all-speed form
 - the humid-air nozzle stops at 2.25 ms, during its start: at about 2.45 ms the shock behind its growing supersonic pocket (Mach 1.5 to 1.9) stops converging, with and without fog (step continuity 2e-2), on 120 x 8 cells; not resolved, so no steady humid-air condensation shock yet
+
+<a id="fog-vapours"></a>
+
+### Fog of vapours other than water, and fog in a reacting gas (C11, D551)
+
+**partial** (gaps written) · id `fog.vapours` · switch `[fog] vapour, liquid_density, [fog.liquid_properties]; [fog] with [chemistry]; derived field fog-saturation` · decisions D551
+
+- reference-data: [`heptane_nucleates_at_the_measured_rates`](../../crates/foehncraft-kernels/src/nucleation.rs): n-heptane at 150 to 165 K and saturation ratios of 1e4 to 1e5: the self-consistent rate within a factor of 10 of the rates measured in supersonic nozzles by Ogunronbi et al. (2018), table I
+- reference-data: [`heptane_needs_the_measured_critical_supersaturation`](../../crates/foehncraft-kernels/src/nucleation.rs): the critical supersaturation of n-heptane in the range of diffusion chamber measurements
+- consistency: [`a_given_liquid_meets_the_library`](../../crates/foehncraft-kernels/src/nucleation.rs): a liquid given by its Antoine equation and Guggenheim's surface tension meets the same liquid of the library
+- consistency: [`a_heptane_droplet_grows_at_its_own_saturation_temperature`](../../crates/foehncraft-kernels/src/nucleation.rs): the droplet-temperature growth takes the saturation curve of the liquid at hand
+- consistency: [`the_supercooled_liquid_continues_the_fits`](../../crates/foehncraft-kernels/src/liquids.rs): below the melting point vapour pressure and surface tension continue the fits without a jump
+- reference-data: [`the_liquid_records_carry_the_latent_heat_of_the_library`](../../crates/foehncraft-flow/tests/fog_vapours.rs): vapour minus condensed species is the latent heat of the liquid library (fits to NIST) within 2.2 % from the melting to the boiling point, for five liquids
+- consistency: [`a_heptane_box_condenses_to_saturation_with_exact_books`](../../crates/foehncraft-flow/tests/fog_vapours.rs): a closed box of n-heptane at S = 20 and 250 K: back to saturation within 2 %, first law to 1e-9, elements to 1e-15 kg/s
+- consistency: [`a_vapour_given_by_its_numbers_meets_the_library`](../../crates/foehncraft-flow/tests/fog_vapours.rs): a box of methanol from the numbers of the NIST WebBook in [fog.liquid_properties] against the library: liquid and heat within 3 %, droplets within a factor of 3
+- consistency: [`hydrogen_burns_and_fog_forms_in_the_same_steps`](../../crates/foehncraft-flow/tests/fog_vapours.rs): a channel whose hot quarter burns hydrogen (konnov-h2) while its cold part makes fog: elements to 1e-9 kg/s, the first law with both heats to 1e-3 of them
+- contract (diagnostics): [`the_reader_checks_the_vapour_and_its_liquid`](../../crates/foehncraft-flow/tests/fog_vapours.rs): a vapour without a liquid, numbers in the wrong unit, soluble nuclei and the Mie table of water with another vapour are refused (FOG001)
+- contract (diagnostics): [`the_reader_refuses_fog_where_the_chemistry_has_no_liquid`](../../crates/foehncraft-flow/tests/fog_vapours.rs): fog with a flame speed is refused (FOG001); a species outside the mechanism that is not the fog liquid still is
+- exact: [`fog_hydrogen_exhaust`](../../examples/cases/flow/fog_hydrogen_exhaust.toml): a hydrogen exhaust that burns on in air at -35 C, 80 %: without droplets the highest saturation ratio behind 0.1 m is 1.826 against 1.830 on the exact mixing line of Schmidt and Appleman; in air at -20 C it stays below 1 and no fog forms (passes in CI (set long), not yet in the manual) ([results](../gallery/fog.md#fog-vapours))
+- reference-data: [`fog_heptane_nozzle`](../../examples/cases/flow/fog_heptane_nozzle.toml): n-heptane (440 Pa) in argon through a Laval nozzle of half angle 3.19 degrees: peak of the nucleation at 167.2 K and 84.7 Pa against 165.1 K and 83.6 Pa measured (Ogunronbi et al. 2018), rate 2.2e17 against 1.9e17 per cm3 and s, 1.6e12 against 7.9e11 droplets per cm3 at 7 cm; no fitted factor (passes in CI (set long), not yet in the manual) ([results](../gallery/fog.md#fog-vapours))
+
+Gaps:
+
+- one vapour per case: no binary nucleation, no solution droplets of two vapours, no second fog
+- supercooled liquid only: no freezing, so a plume at -35 C keeps liquid droplets where real ones would freeze
+- the reacting plume is checked against mixing theory, not against a measured exhaust fog; within a few cells of the nozzle lip S reaches 2.0 where the line allows 1.83 (coarse mesh, a cell between gas at 600 C and at -35 C)
+- the nozzle of the n-heptane case is rebuilt from the paper's numbers (half angle, density ratio): throat height, inlet shape and total temperature are assumed, slip walls, 2D
+- methanol, ammonia, n-dodecane and iso-octane: no measured nucleation rates compared; associating vapours can be off by many decades
+- liquid density is one number per case, not a function of the temperature
 
 <a id="fog-handover"></a>
 

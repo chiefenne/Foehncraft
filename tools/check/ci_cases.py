@@ -122,7 +122,7 @@ FLOW = {
         "cht_heated_wall_transient", "cht_orthotropic_patch", "cht_circuit_board",
         "cht_heated_wall_accelerated",         "cht_pulsating_channel_cycle", "cht_counterflow_two_fluids", "cht_two_fluids_absolute",
         "cht_laminar_gas_turbulent_water",
-        "cht_triple_glazing",
+        "cht_triple_glazing", "cht_plate_stack", "cht_tube_fin_cell",
         "cht_two_fluids_start", "cht_channel_walls_periodic", "cht_two_fluids_periodic", "cht_concentric_pipes_periodic",
         "cht_concentric_pipes_radiation_periodic", "cht_honeycomb_channel_radiation", "cht_flue_gas_duct_fsck",
         "cht_flue_gas_channel_wsgg", "radiation_flue_gas_channel_walls", "radiation_staged_channel_local_wsgg",
@@ -194,6 +194,9 @@ FLOW = {
         "fog_steam_nozzle_barschdorff", "fog_humid_air_nozzle",
         # the settling chamber (fog track C8), about 8 minutes
         "fog_settling_chamber",
+        # fog of n-heptane in a small Laval nozzle (about 8 minutes) and
+        # in the reacting exhaust of a hydrogen burner (about 6 minutes; fog track C11)
+        "fog_heptane_nozzle", "fog_hydrogen_exhaust",
         # the Taylor-Green vortex at Re 1600 with the sigma model (step 37, LES1; three minutes)
         "les_taylor_green_re1600",
         # the same vortex with the explicit Runge-Kutta step (step 37, LES7; under a minute)
@@ -292,7 +295,7 @@ FLOW = {
         "immersed_stokes_sphere", "immersed_cut_stl_sphere_array", "spray_saturation_steady",
         "spray_breakup", "spray_brno", "spray_chamber_ecn", "motion_piston_cooled_walls", "spray_g_g1",
         "spray_g_g1_grid_aligned", "spray_g_g1_grid_turned",
-        "ranks_cylinder_species_statistics", "spray_a_distortion", "spray_a_dense",
+        "ranks_cylinder_species_statistics", "spray_a_distortion", "spray_a_dense", "fuel_jet_supercritical",
         "immersed_cut_plate_keps", "immersed_cut_plate_fitted", "immersed_cut_pin_cht",
         "immersed_cut_blown_cylinder", "immersed_cut_taylor_couette",
         "immersed_refine_cylinder_re20", "immersed_refine_mms",
@@ -343,6 +346,7 @@ NEEDS_MESH = {
     F + "finned_tube_gap_unsteady.toml": "tools/check/finned_tube_gap.py",
     F + "finned_tube_gap_laminar.toml": "tools/check/finned_tube_gap.py",
     F + "finned_tube_gap_row.toml": "tools/check/finned_tube_gap.py",
+    F + "cht_tube_fin_cell.toml": "tools/check/heat_exchanger.py",
     F + "cht_printed_heat_sink_pins.toml": "tools/check/printed_heat_sink.py",
     F + "cht_printed_heat_sink_optimised.toml": "tools/check/printed_heat_sink.py",
 }
@@ -394,6 +398,7 @@ ARGS = {
     F + "spray_g_g1_grid_turned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_distortion.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_dense.toml": ["--set", "time.end_time=3e-5"],
+    F + "fuel_jet_supercritical.toml": ["--set", "solver.max_iterations=100"],
     # the cellular hydrogen flame (H1): 200 of its 2000 steps (4 ms, the cells form)
     F + "flame_hydrogen_cellular_konnov.toml": ["--set", "time.steps=200"],
     # the low-Mach hydrogen-air contact (stage AS8c): its first 5 of 20 ms, half a minute

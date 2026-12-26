@@ -50,6 +50,7 @@ instead.
 - [HDF5 files and started programs](#hdf5-lock)
 - [Laminar flames: accounts, balanced splitting and periodic sides](#laminar-flames)
 - [Turbulent jet flames in a slow coflow](#jet-flames-coflow)
+- [Derivatives and their checks](#gradients)
 - [Volume sources and species next to a turbulent inlet](#volume-sources)
 - [Premixed flames by their speed on coarse meshes](#flame-speed)
 - [Turned periodic pairs near an axis](#turned-periodic-axis)
@@ -60,8 +61,8 @@ instead.
 - [A GPU entry with one thread for a block of particles](#gpu-serial-threads)
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
 - [Heat sinks against measurements (metal and air on one mesh)](#measured-heat-sinks)
-- [Derivatives and their checks](#gradients)
 - [Judging the closures of two fluids](#two-fluid-closures)
+- [Supercritical jets and dense sprays](#real-gas-and-dense-sprays)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2107,6 +2108,23 @@ Barschdorff nozzle and humid air in a slender plane nozzle, transient
   and its shock stops converging at about 2.45 ms (Mach 1.5 to 1.9 ahead
   of it), with and without fog, on the 120 × 8 mesh: open; the case
   stops at 2.25 ms.
+- **Fully supersonic to the outlet: the time step is set by the outlet
+  cells** (stage C11, gallery 523). Where the gas leaves faster than sound,
+  a time step above an acoustic Courant number (|u| + c) Δt/Δx of about 0.3
+  in the outlet cells ends in a negative pressure within a few steps, with
+  12 or 40 outer iterations, with either flux, with under-relaxation, with
+  the outlet pressure extrapolated from the cell or held at its value; at
+  0.2 the n-heptane nozzle runs to its end. This is what blew up the
+  isentropic start above. The one-dimensional expansion of the carrier gas
+  as the start field, with the vapour only before the throat, then starts
+  such a nozzle in one flow-through: the vapour front condenses as it is
+  blown through.
+- **More outer iterations alone do not close such a step.** In the same
+  nozzle the net mass flow of the last step stayed between 10⁻⁵ and 10⁻⁴ of
+  the inflow with 8, 16, 30 or 60 plain outer iterations and with 2 to 10
+  correctors. With `solver.momentum.relaxation = 0.7` and 60 iterations it
+  fell to 10⁻¹¹. A `[[schedule]]` that switches to these for the last 20
+  steps costs little and changes the fields by less than the plot shows.
 - **Outer iterations.** With 8 outer iterations per step the continuity of
   the last step stayed at 2·10⁻⁶ to 2·10⁻⁵ of the largest boundary flow,
   above the run check of 10⁻⁶; 12 pass. Test such a change on a restart of
@@ -2282,6 +2300,19 @@ From the fixes of the cellular hydrogen flame (stage H1, 2026-12-09).
   spreading jet does, with k of the shear layer and ε ~ k^1.5, puts the
   jet there from the first iteration. Judge a steady jet by its axis
   velocity too, not only by its temperatures.
+
+<a id="gradients"></a>
+## Derivatives and their checks
+
+Lessons of the adjoint (gallery 537).
+
+- **A finite difference across an upwind switch is wrong, not noisy.** A
+  face whose flux changes its sign between the two runs changes its upwind
+  cell, and the objective has a kink there: a step of 1 % of an inlet speed
+  put 2 × 10⁻⁴ of error into a derivative that three exact ways agreed on.
+  Compare gradients with a step near 10⁻⁵ of the parameter on states solved
+  to round-off, and show that the difference converges as the step falls
+  (`gradient.check` does both).
 
 <a id="volume-sources"></a>
 
@@ -2939,19 +2970,6 @@ Lessons of the printed heat sinks of gallery 511.
   reference of the source a sink with straight fins; its drawings show an
   array of rectangular pins. The dimensions decide, not the summary.
 
-<a id="gradients"></a>
-## Derivatives and their checks
-
-Lessons of the adjoint (gallery 537).
-
-- **A finite difference across an upwind switch is wrong, not noisy.** A
-  face whose flux changes its sign between the two runs changes its upwind
-  cell, and the objective has a kink there: a step of 1 % of an inlet speed
-  put 2 × 10⁻⁴ of error into a derivative that three exact ways agreed on.
-  Compare gradients with a step near 10⁻⁵ of the parameter on states solved
-  to round-off, and show that the difference converges as the step falls
-  (`gradient.check` does both).
-
 <a id="two-fluid-closures"></a>
 ## Judging the closures of two fluids (large-eddy simulation)
 
@@ -2968,3 +2986,25 @@ Lessons of the 84 runs of gallery 522.
 - **Half upwind at the interface** gives the best energy at ratio 6 in the
   turbulence and takes half of the small scales away. Look at the spectrum.
 
+<a id="real-gas-and-dense-sprays"></a>
+## Supercritical jets and dense sprays
+
+Lessons of the real-gas mixture of gallery 540.
+
+- **The sudden start of a dense jet needs first-order scalars.** The first
+  setup of the case started a jet of 351 kg/m³ into gas of 22 kg/m³ at rest.
+  The run went to its end, and yet its velocity field was wrong: gas flowed
+  back at 20 m/s ahead of the jet and the Courant number peaked at 9. The
+  sign was in `history.csv`: the residuals of the outer iterations did not
+  fall within a step, and with 20 instead of 5 outer iterations the run
+  diverged. Relaxation, other limiters, smaller steps and a ramp of the
+  inlet did not help; upwind for the species and the energy did. With the
+  ideal gas (ratio 8) the second-order run converges. Always repeat a
+  variable-density start with more outer iterations before you trust it.
+- **Scalars on the exact line do not prove the flow.** In the same wrong
+  run every cell lay on the exact mixing line, because mass and heat mix
+  alike in any velocity field. Look at the velocity too.
+- **The steady jet stays unsettled for a long time and then converges at
+  once.** Its residuals stand near 10⁻³ until the old gas has left the
+  domain (1400 of 1635 iterations). A picture taken before that shows cells
+  far below the mixing line.

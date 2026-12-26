@@ -15,6 +15,10 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 202 | [Get the swing of the wall temperature from the cycle loop, and restart a conjugate run](#cht-cycle-skin) |
 | 208 | [Warm up a conjugate run with the flow held, or the warm-up history of a periodic flow](#cht-frozen-flow) |
 | 206 | [Put several fluids in one conjugate case (water and air in a heat exchanger)](#two-fluids) |
+| 534 | [Make one fluid region laminar beside a turbulent one, and give a region its own turbulent Prandtl number](#region-models) |
+| 541 | [Seal a gas or a liquid between solids beside other fluids, with its own gravity and pressure](#closed-parts) |
+| 543 | [Part two fluids by a thin wall without cells, and get duty, effectiveness, NTU and UA](#exchanger) |
+| 548 | [Model one cell of a tube-and-fin exchanger, and get the fin efficiency](#tube-fin-cell) |
 | 396 | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](#heat-pipe) |
 | 396f | [Read the heat pipe report: thermal resistance, equivalent conductivity, uniformity and the heat transport limits](#heat-pipe-report) |
 | 396g | [Tilt a heat pipe: gravity on the wick, the hydrostatic head and the capillary limit against gravity](#heat-pipe-tilt) |
@@ -404,9 +408,9 @@ The face conductance is then the series
 §9.1); the heat flow is the same on both sides of the face, and the two
 face temperatures differ by q R″_c. A `thin_wall` here is a resistance
 without heat capacity; a `material` gives k(T) at the face temperature.
-Two fluids cannot have an interface (a wall between two fluids is the thin
-wall of D189, later), and an entry whose regions do not touch is refused
-(CHT004). Typical values: a thermal pad or grease 10⁻⁵ to 10⁻⁴ m²K/W, two
+Between two fluid regions an entry is always a `thin_wall`
+([recipe 543](#exchanger)), and an entry whose regions do not touch is
+refused (CHT004). Typical values: a thermal pad or grease 10⁻⁵ to 10⁻⁴ m²K/W, two
 machined metal faces pressed together 10⁻⁴ to 10⁻³, an oxide or paint
 layer t/k.
 
@@ -481,8 +485,7 @@ target/release/foehn flow examples/cases/flow/cht_orthotropic_patch.toml --out o
 **Limits of this step.** The cross terms of an orthotropic solid at a
 convection boundary are taken with the weight of the face value (exact
 at a fixed temperature, a flux boundary carries its given flux); thin walls
-with heat capacity, layers and in-plane conduction (D189), fluid–fluid
-walls, and the entropy production of a contact resistance in the
+with heat capacity, layers and in-plane conduction (D189), and the entropy production of a contact resistance in the
 second-law check come later. Periodic meshes with solids (the thick-walled
 channel of V7.10) are not yet possible (ENE006).
 
@@ -945,6 +948,135 @@ reference_temperature = 300.0    # default: the temperature of the region
 ```
 target/release/foehn flow examples/cases/flow/cht_triple_glazing.toml --out output/triple_glazing
 ```
+
+<a id="exchanger"></a>
+## 543. Part two fluids by a thin wall without cells, and get duty, effectiveness, NTU and UA
+
+**A thin wall between two fluids.** Plates, foils and tubes that are thin
+beside the channels need no cells. Let the cells of the two streams touch
+in the mesh (shared nodes) and give the faces between them a wall:
+
+```toml
+[regions.warm]
+kind = "fluid"
+zones = ["warm"]
+[regions.cold]
+kind = "fluid"
+zones = ["cold"]
+
+[interfaces.foil]
+regions = ["warm", "cold"]
+thin_wall = { thickness = 4e-4, conductivity = 0.2 }   # or material = "<solid>"
+```
+
+- For the flow every such face is a no-slip wall of each stream; the walls
+  are called `interface-foil-warm` and `interface-foil-cold` in the report
+  and the wall files. With a turbulence model each side has its own y⁺ and
+  its own thermal wall function.
+- For the temperature the face carries t/k in series with the two fluid
+  sides. The wall stores no heat and conducts none along itself. That fits
+  as long as its conduction along the flow is small: k t/L beside the
+  capacity rate of the streams per width. Mesh the wall when it is not (a
+  thick copper plate, a slow liquid), or for a fin.
+- The two regions count as two fluids, also with the same material and
+  without a `temperature` of their own. Each needs its own outlet or is
+  closed ([recipe 541](#closed-parts)).
+- An entry has one resistance: put fouling into the thickness or the
+  conductivity (1/k_eff = 1/k + R″/t).
+- Not in this version: `[radiation]` in such a case, and the thermal
+  storage of the wall (CHT004, RAD001 say so).
+
+**The numbers of an exchanger.** Name one region of each stream:
+
+```toml
+[[output.exchangers]]
+name = "recovery"          # default "<hot>-<cold>"
+hot = "warm"
+cold = "cold"
+# arrangement = "parallel" # default "counterflow", also for cross flow
+```
+
+It works for every conjugate case, with meshed walls too. A stream is all
+the fluid connected with the region; a region of several separate channels
+adds them up. The log and `flow.json` (`exchangers`) give, per exchanger:
+
+| Value | Definition |
+|---|---|
+| inlet and outlet temperature | mean over the inlets and over the outlets, weighted with the mass flow; what flows back in at an outlet is taken off there |
+| C | capacity rate ṁ c̄_p from the enthalpies and the temperatures of the stream |
+| duty Q | mean of the heat the hot stream gives and the cold one takes; `unbalanced` is the difference |
+| effectiveness ε | Q/(C_min (T_hot,in − T_cold,in)) |
+| UA | Q/ΔT_lm with the log-mean of the two end differences; for cross flow it contains the factor F |
+| NTU | UA/C_min |
+
+`exchanger.<name>.duty`, `.effectiveness`, `.ntu` and `.ua` are columns for
+`[log] columns`; duty and effectiveness are there without asking. Their
+approach to a constant shows better than any residual that an exchanger has
+converged.
+
+**When the two heats differ** by more than 2 % the run warns (EXC002). Either
+heat goes elsewhere, or the temperatures are not converged: walls that are
+thin or conduct well need the energy equation without under-relaxation
+(`[solver.energy] relaxation = 1.0`), and a stream with a large capacity
+rate (water beside air) hides an open balance in its residual, so use
+`[solver] tolerance = 1e-8`.
+
+```
+target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/stack
+```
+
+<a id="tube-fin-cell"></a>
+## 548. Model one cell of a tube-and-fin exchanger, and get the fin efficiency
+
+**1. The cell.** Use the symmetries: from the axis of a tube to half the
+transverse pitch, from the middle of a fin to the middle of the gap, the
+whole depth of the fin in the flow direction, about one tube pitch before it
+and one and a half behind it. `examples/meshes/tube_fin_cell.py` makes such
+a mesh (standard library only); change the lengths at its top.
+
+```
+mkdir -p target/tube_fin
+python3 examples/meshes/tube_fin_cell.py target/tube_fin/cell.msh
+target/release/foehn flow examples/cases/flow/cht_tube_fin_cell.toml --out output/tube_fin
+```
+
+**2. The regions.** Air and water are two fluid regions, fin and tube two
+solid ones. Between fins the air is laminar as a rule (Re on the gap below
+about 2000), the water in the tubes turbulent, so the air region takes
+`turbulence = "laminar"` ([recipe 534](#region-models)). Give the fin cells,
+two across half its thickness: it conducts along itself, which a `thin_wall`
+does not.
+
+**3. The solver.** Fins and tubes conduct so well, and the water carries so
+much heat past the cell, that three settings are needed:
+
+```toml
+[solver]
+algorithm = "coupled"
+tolerance = 1e-8              # the enthalpy of the water hides an open balance
+
+[solver.energy]
+relaxation = 1.0              # with 0.9 the balance was open by a factor of two after 800 iterations
+preconditioner = "reduction"  # 4 to 6 linear iterations; the default stops at 50 and the run diverged
+```
+
+With `[[output.exchangers]]` the run warns when the water does not give what
+the air takes (EXC002).
+
+**4. The fin efficiency.** Run the case again with fins and tubes that
+conduct 100 times better (nearly isothermal):
+
+```
+target/release/foehn flow examples/cases/flow/cht_tube_fin_cell.toml --out output/tube_fin_iso \
+    --set materials.fin-aluminium.conductivity=22000.0 --set materials.tube-copper.conductivity=39000.0
+python3 -c "from tools.plot.cht_tube_fin_cell import fin_efficiency; print(fin_efficiency('output/tube_fin', 'output/tube_fin_iso'))"
+```
+
+The ratio of the two UA of the air side, −C ln((T_tube − T_out)/(T_tube −
+T_in)), is the surface efficiency η_o, and η_f = 1 − (1 − η_o) A/A_fin. The
+three numbers printed are h (W/(m² K)), η_f and the η_f of Schmidt's formula.
+The step `fins` of `tools/check/heat_exchanger.py` does all this on the
+coarse mesh.
 
 <a id="buoyancy"></a>
 ## 186. Switch on gravity and buoyancy; which pressure do my boundary values mean
@@ -3910,6 +4042,8 @@ To use it for a junction of your own:
   size boxes for KoflCraft; `judge.py` measures the runs against one on a
   fine mesh. Refine where you read the answer: the cells help there and
   nowhere else.
+- **Refine the blocks.** `[mesh.refine]` splits the hexahedra where a finished
+  run asks for it ([recipe 557](meshes.md#refine-by-result)).
 - **Check.** Work out the mixing temperature from the inlets and compare it
   with the monitor `t_outlet`.
 

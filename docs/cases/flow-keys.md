@@ -285,6 +285,7 @@ least-squares gradient of the solver), S = ½ (G + Gᵀ), Ω = ½ (G − Gᵀ),
 | `flashback` | `wall_velocity_gradient`, `flashback_margin`, on the boundary blocks | g_w = \|τ_w\|/μ_w, the velocity gradient of the flow at the wall (u_τ²/ν of the viscous sublayer under a wall function), and g_w/g_c against the critical gradient of `[output.flashback]`: a premixed flame runs upstream along the wall where the margin is below 1 (Lewis & von Elbe 1943; in a tube g_w = 8U/D, in a plane channel 6U/H); zero off walls; needs a wall and `[output.flashback]` | 1/s, - |
 | `curvature-correction` | `rotation_function` | f_r1 of the curvature correction of SST (D170): 1 in pure shear, above 1 where curvature or system rotation amplify the turbulence, below where they damp it, 1.25 where the vorticity vanishes; with `turbulence.curvature_correction` only | - |
 | `humidity` | `relative_humidity`, `saturation_ratio`, `dew_point`, `humidity_ratio` | water vapour in the gas from `Y_H2O`, T and the absolute pressure (operating pressure): p_v = X_v p with X_v the vapour mole fraction against the molar mass of the other species, S = p_v/p_sat(T) (IAPWS-95 auxiliary equation, over liquid; above 1 supersaturated, not capped), the relative humidity (= S), the dew point (p_sat(T_d) = p_v; NaN without vapour) and x = Y/(1 − Y); needs `[energy]` and the species `H2O` | -, -, K, kg/kg |
+| `fog-saturation` | `fog_saturation`, `fog_dew_point` | the saturation ratio p_v/p_sat(T) of the vapour of `[fog]` over its own liquid, whatever the vapour, and the temperature at which it would be saturated (C11, D551); local pressure in the all-speed form | -, K |
 | `fog-optics` | `fog_number_density`, `fog_liquid_content`, `fog_d32`, `fog_extinction`, `fog_visibility`, `fog_absorption`, `fog_scattering`, `fog_asymmetry` | the optics of the droplets of `[fog]` (fog track C9, D497) from the quadrature of their moments, the number scaled so that the droplets hold the conserved liquid ρ Y_l: the number, the liquid, the Sauter diameter 2 Σ w r³/Σ w r², the extinction β = Σ π r² Q_ext w of green light (0.50 to 0.60 µm), Koschmieder's visibility 3.912/β (at most `[fog.optics] clear_visibility`), and the Planck-mean absorption and scattering coefficients and asymmetry factor at the cell temperature that the radiation sees (needs `[fog]` and `[energy]`; `[fog.optics]`, or its defaults: the Mie table of liquid water or the geometric limit) | 1/m³, kg/m³, m, 1/m, m, 1/m, 1/m, - |
 
 The datasets are written in the order of this table, whatever the order of
@@ -611,8 +612,8 @@ mixture's molar mass; the fluid must be a material with `molar_mass` and
 
 <a id="fog"></a>
 **Fog in the gas** (fog track C2, QMOM). `[fog]` lets droplets nucleate
-and grow in a supersaturated gas. The fog liquid is the condensed species
-`H2O(L)` of `[species] names` (a dusty gas: mass, c_p and enthalpy, no
+and grow in a supersaturated gas. The fog liquid is a condensed species
+(`H2O(L)` for water, [other vapours](#fog-vapours) below) of `[species] names` (a dusty gas: mass, c_p and enthalpy, no
 moles, no transport properties); its size spread is carried by the 2N
 moments μ_k = ∫ r^k n(r) dr, transported with the gas as the scalars
 `fog_m0` … `fog_m{2N−1}` (scaled: 10⁻¹² per kg, radii in µm). Each time
@@ -630,7 +631,7 @@ droplets also form on condensation nuclei: soluble ones are activated after
 only (the mixture's h-form correction is deferred in the temperature:
 with the species solved before the energy equation one outer iteration
 leaves 7·10⁻⁴ of the first law open in a fog box, 2 per step close it to
-10⁻¹⁰ and 3 to 10⁻¹⁴), not yet with `[chemistry]` (FOG001).
+10⁻¹⁰ and 3 to 10⁻¹⁴). It runs with `[chemistry]` ([below](#fog-vapours)).
 
 Each moment is transported and limited on its own, so the moments of a
 cell need not stay a realisable set (for example μ₀ near zero with μ₁
@@ -666,11 +667,12 @@ burst); flow, energy and species keep BDF2.
 
 | Key | Meaning |
 |---|---|
-| `fog.vapour`, `fog.liquid` | the vapour and the condensed species (defaults `H2O`, `H2O(L)`; only water so far) |
+| `fog.vapour`, `fog.liquid` | the vapour (default `H2O`) and its condensed species (default: the vapour with `(L)`); the liquids of `H2O`, `NC7H16`, `NC12H26`, `IC8H18`, `CH3OH` and `NH3` are built in (C11, [below](#fog-vapours)) |
+| `fog.liquid_properties` | the liquid of any other vapour by its numbers: `antoine`, `surface_tension`, `critical_temperature`, `specific_heat`, `latent_heat`, `temperature` (C11, [below](#fog-vapours)) |
 | `fog.nodes` | quadrature nodes N, 1 to 3 (default 2: 4 moments) |
 | `fog.nucleation` | `self-consistent` (classical theory with the Girshick–Chiu correction, default), `classical`, or `none` (growth only) |
 | `fog.factor` | factor on the nucleation rate (> 0, default 1; `fog.nucleation = "none"` switches nucleation off). It scales J before the cut-off of one droplet per m³ and hour, so a very large factor can make fog where the theory gives none; that is a calibration, not physics |
-| `fog.liquid_density` | density of the fog liquid (kg/m³, default 998) |
+| `fog.liquid_density` | density of the fog liquid (kg/m³). Default: 998 for water, for the other built-in liquids their density at 25 °C (ammonia: at its boiling point). The nucleation rate depends on it, so give the density at the temperature of the fog; required with `fog.liquid_properties` |
 | `fog.diffusivity` | molecular diffusivity of the moments (m²/s, default 10⁻⁹) |
 | `fog.max_sub_steps` | sub-steps of a cell's fog step at most (default 400); FOG002 when used up |
 | `fog.handover_radius` | radius (m) above which a quadrature node is handed over to spray parcels (fog track C3, D400; off by default) |
@@ -683,6 +685,57 @@ burst); flow, energy and species keep BDF2.
 | `fog.drift` | droplets that fall and deposit on the walls (C8, D513; [below](#fog-drift)): `settling` (default: on with `[gravity]`), `deposition` (`"wood"`, the default with a RANS model, `"settling"` or `"none"`) |
 | `fog.initial` | the sizes of the fog liquid the gas holds at the start: `median_radius` (m) and `spread` (geometric standard deviation, default 1: one size), a log-normal; the number follows from the liquid `H2O(L)` of `[species] initial` |
 | `fog.boundary` | the same per inlet, `boundary = { <name> = { median_radius, spread } }`, for the liquid of `[boundary.<name>.species]`: fog enters with the gas |
+
+<a id="fog-vapours"></a>
+**Other vapours, and fog in a reacting gas** (fog track C11, D551,
+[recipe 523](../recipes/fog.md#fog-vapours)). `fog.vapour` names the
+species that condenses. Its liquid comes from one of two places:
+
+| `fog.vapour` | Liquid | Condensed species |
+|---|---|---|
+| `H2O` | water (IAPWS-95 auxiliary equation, surface tension of IAPWS 2014) | `H2O(L)` |
+| `NC7H16`, `NC12H26`, `IC8H18` | n-heptane, n-dodecane, iso-octane of the liquid library (D320) | `NC7H16(L)`, `NC12H26(L)`, `IC8H18(L)` |
+| `CH3OH`, `NH3` | methanol, ammonia of the liquid library | `CH3OH(L)`, `NH3(L)` |
+| any other species of the case | `[fog.liquid_properties]` | made by the solver from these numbers |
+
+The fits of the library end at the melting point; a fog is often far
+colder. Below it the vapour pressure continues with the latent heat of the
+melting point, and the surface tension along its fit, down to half the
+melting temperature: the droplets are supercooled liquid, there is no ice.
+
+`[fog.liquid_properties]` (needs `fog.liquid_density`):
+
+| Key | Meaning |
+|---|---|
+| `antoine` | A, B, C of log₁₀(p/bar) = A − B/(T + C), T in K, the form of the NIST Chemistry WebBook |
+| `surface_tension` | N/m at `temperature`; it follows (1 − T/T_c)^(11/9) (Guggenheim 1945) |
+| `critical_temperature` | K |
+| `specific_heat` | of the liquid (J/(kg K)) |
+| `latent_heat` | J/kg at `temperature`; default: from the Antoine equation (Clausius-Clapeyron, ideal vapour) |
+| `temperature` | where the numbers hold (K, default 298.15) |
+
+Classical nucleation theory carries over to these liquids, but not its
+accuracy: against the rates of n-heptane measured in supersonic nozzles
+(Ogunronbi et al. 2018, 150 to 165 K) the self-consistent rate is within a
+factor of 4, the plain classical one five to eight decades too low.
+Polar and associating liquids can be further off; `fog.factor` is the knob
+for a calibration.
+
+*With `[chemistry]`* each time step takes the fog step first and then the
+reactions; both act on the species and the energy equation of the same
+step. The condensed species needs no place in the mechanism. In
+`result.json` and the first law the row `reaction heat release` holds both
+heats; `fog.csv` has the latent part. It runs with the laminar rates and
+with `interaction = "edm"`, `"edc"` and `"pasr"`. FOG001 refuses the
+flamelet tables and the flame speed, whose temperature or progress would
+not know of the latent heat, and `[fog.turbulence]`, whose mixing line has
+no reactions.
+
+Water only, so far: nuclei with κ > 0 (their activity data are those of
+aqueous solutions) and the built-in Mie table of `[fog.optics]` (give a
+table of the tool `radiation.mie` or `model = "geometric"`). Insoluble
+nuclei work with every vapour, and `fog.handover_radius` with a spray that
+evaporates into the vapour of the fog.
 
 <a id="fog-nuclei"></a>
 **Condensation nuclei** (fog track C6, [recipe 407x](../recipes/fog.md#fog-nuclei)).

@@ -212,6 +212,8 @@ codes! {
     SOURCE_EMPTY = "SRC004", Error, "A `[[sources]]` table that meets no cell of the mesh: its zone, box and profile together leave no cell with a positive weight.";
     CHT_INTERFACE = "CHT004", Error, "An `[interfaces.<name>]` table that is not on a region interface (regions unknown, the same, two fluids, or not touching), or without exactly one of `contact_resistance` (≥ 0), `thin_wall` (thickness > 0 with `conductivity` or `material`) and `phase_change` (the liquid region first, the vapour region second; steady, laminar, with a solid region).";
     CAPILLARY_LIMIT = "CHT005", Warning, "The wick of a `phase_change` interface has to hold a capillary pressure p_v − p_l above its limit 2σ/r (`pore_radius`): it dries out at this load. With the dry-out model (stage HP7, on by default with `pore_radius`) the wick drains above 2σ/r and its dry part stops evaporating, so the heated wall runs hotter; with `dry_out = false` the result assumes a wet wick and is not physical there. Lower the load, shorten the pipe, raise the permeability or take finer pores.";
+    EXCHANGER = "EXC001", Error, "An `[[output.exchangers]]` table (D194) that cannot be evaluated: `hot` or `cold` is not a fluid region of the case, both are one region or belong to one connected stream, the stream has no inlet or outlet, a name is used twice, or the case is not conjugate (no energy equation, or neither a solid region nor a thin wall between the fluids).";
+    EXCHANGER_BALANCE = "EXC002", Warning, "The hot stream of a steady heat exchanger (`[[output.exchangers]]`) gives more or less heat than the cold one takes, by more than 2 % of the duty. Either heat goes elsewhere (an outer wall that is not adiabatic, a source, another stream), and duty, effectiveness and UA are means of the two streams; or the temperatures have not converged: tighten `[solver] tolerance` and solve the energy equation without under-relaxation (`[solver.energy] relaxation = 1.0`), which thin or well conducting walls need.";
     HEAT_PIPE_LIMIT = "CHT006", Warning, "The heat load of a heat pipe (`phase_change` interface) is above one of its heat transport limits other than the capillary one (CHT005): the sonic limit (the vapour chokes at the end of the evaporator), the entrainment limit (the vapour tears liquid from the wick surface), the viscous limit (the vapour pressure drop reaches the vapour pressure) or the boiling limit (bubbles form in the wick at the heated wall). The result, which assumes none of these, is not physical there. Lower the load, raise the operating temperature (a warmer condenser), or change the wick.";
     ACC_SETTING = "ACC001", Error, "An `[energy.acceleration]` setting that cannot be used: a steady case, no solid region, a region that is not a solid, `inertia_scale` outside (0, 1] and not `\"auto\"`, `restore` neither `\"settled\"` nor a time ≥ 0, or a `period`, `window_steps`, `settle_tolerance` or `target_windows` out of range.";
     ACC_UNRESTORED = "ACC002", Warning, "The run ended before the true heat capacity of the accelerated solids was restored: the final state is that of the accelerated solids and the history is not physical.";
@@ -278,7 +280,7 @@ codes! {
     SPECIES = "SPE001", Error, "Invalid `[species]` settings or compositions: an unknown species (the GRI-Mech 3.0 set), a species named twice, a closure species not in `names`, fractions that do not sum to 1 or leave the closure species negative, both or neither of `mole_fractions` and `mass_fractions`, an inlet without `[boundary.<name>.species]`, `properties = \"mixture\"` or `diffusion = \"lewis\"` without `[energy]`, or a variable density without an ideal-gas fluid with its molar mass.";
     SPECIES_UNSUPPORTED = "SPE002", Error, "A setting that does not yet work with species (stage SF1): regions (solids, several fluids, porous regions); conjugate walls come with SF5.";
     SPECIES_CLOSURE = "SPE003", Warning, "The transported mass fractions summed to more than 1 somewhere by more than 1e-4, so the closure species was held at zero there: the solve is not converged, the tolerance of `[solver.scalar]` is too loose, or the limiter lets extrema pass (`limiter_epsilon`).";
-    FOG = "FOG001", Error, "Invalid `[fog]` settings: no `[energy]`, `[species]` without `properties = \"mixture\"`, the vapour or the liquid species (`H2O`, `H2O(L)`) not in `[species] names` or the liquid as the closure species, `nodes` outside 1 to 3, a factor or a liquid density that is not > 0, a steady case, `[solver] outer_iterations` below 2, `[chemistry]` in the same case (not yet), or a `handover_radius` (C3) that is not > 0 or above 1 mm, or without its parcels: a `[spray]` of water evaporating into the fog's vapour (`[spray.liquid] vapour = \"H2O\"`, evaporation on), `[spray.coupling] mode = \"two-way\"`, no `[spray.steady]`, and `[energy] mixture_enthalpy` on.";
+    FOG = "FOG001", Error, "Invalid `[fog]` settings: no `[energy]`, `[species]` without `properties = \"mixture\"`, the vapour or its liquid species (`H2O`, `H2O(L)`) not in `[species] names` or the liquid as the closure species, a vapour whose liquid is unknown (give `[fog.liquid_properties]` with `liquid_density`) or whose given numbers make no sense, soluble nuclei or the built-in Mie table with a vapour other than water, `nodes` outside 1 to 3, a factor or a liquid density that is not > 0, a steady case, `[solver] outer_iterations` below 2, `[chemistry]` with a flamelet table or a flame speed or together with `[fog.turbulence]`, or a `handover_radius` (C3) that is not > 0 or above 1 mm, or without its parcels: a `[spray]` of water evaporating into the fog's vapour (`[spray.liquid] vapour = \"H2O\"`, evaporation on), `[spray.coupling] mode = \"two-way\"`, no `[spray.steady]`, and `[energy] mixture_enthalpy` on.";
     FOG_SUBSTEPS = "FOG002", Warning, "The fog step of a cell (nucleation and growth over the time step) used all of `[fog] max_sub_steps` before the end of the step; the rest of the step had no fog sources in those cells. Counted in `fog.csv` (`capped_cells`); fix: a smaller time step or more sub-steps.";
     FOG_DRIFT_CUT = "FOG003", Warning, "`[fog.drift]`: droplets would have fallen or deposited out of their cell within one time step; at most nine tenths of the content of a cell leaves it per step (a quarter with `scheme = \"bdf2\"`), so there the fog settles or deposits too slowly. Counted in `fog.csv` (`limited_cells`), without the cells below 1e-4 of the densest fog; fix: a smaller time step (fall speed × time step below the cell height) or taller cells at the walls.";
     CHEMISTRY = "CHM001", Error, "An invalid chemistry mechanism or reactor input: an unknown built-in mechanism, a mechanism file that does not parse, a reaction that does not conserve the elements, a species without thermodynamic data, an unsupported rate form (pressure-dependent Arrhenius, Chebyshev, SRI fall-off, a specific collider) or unit, or a reactor input with an invalid composition, temperature, pressure or time.";
@@ -333,6 +335,7 @@ codes! {
     MESH_OPERATOR_LINEAR = "MESH004", Warning, "The operator check (D236): the least-squares gradient of a linear field is not exact on some cells (a degenerate or badly conditioned stencil); the cells are listed worst first.";
     MESH_OPERATOR_HESSIAN = "MESH005", Warning, "The operator check (D236): with `turbulence.curvature_correction`, the velocity Hessian (DS/Dt) is not consistent for a quadratic field on some cells (error above `solver.operator_tolerance`), so the correction does not converge with the mesh there; the cells are listed worst first.";
     MESH_OPERATOR_GRADIENT = "MESH006", Warning, "The operator check (D236): with `turbulence.qcr`, the velocity gradient is first order on some cells (error above `solver.operator_tolerance` for a quadratic field), so the divergence of the explicit QCR stress does not converge with the mesh there; the cells are listed worst first.";
+    MESH_REFINE = "MESH007", Error, "A `[mesh.refine]` table that cannot be used: no quantity, a share, a number of levels or a distance out of range, a boundary the mesh does not have, a wedge, or a mesh in which no hexahedron could be halved.";
     MESH_READ = "MESH003", Error, "A mesh file that cannot be read: missing, of an unknown format, truncated or damaged (the reader says where); D202.";
     // the run (D40, D62, D64, D83)
     RUN_STOP_FILE = "RUN001", Note, "Stopped by the `.stop` control file.";
@@ -635,7 +638,7 @@ macro_rules! need {
 /// The diagnostic of an error: the first one in its chain, with the full
 /// message of the chain (context included). An error without one gets its
 /// code from what failed (D202): a mesh file that cannot be read `MESH003`,
-/// a TOML error of a case file `CASE001`, `CASE002`, `CASE003` or `CASE009`
+/// a `[mesh.refine]` table that cannot be used `MESH007`, a TOML error of a case file `CASE001`, `CASE002`, `CASE003` or `CASE009`
 /// (the readers of the mesh, scalar, Poisson and benchmark cases), a file
 /// that cannot be read `CASE006`; `GEN001` otherwise.
 pub fn of_error(e: &anyhow::Error) -> Diagnostic {
@@ -648,6 +651,11 @@ pub fn of_error(e: &anyhow::Error) -> Diagnostic {
             e.chain()
                 .any(|c| c.is::<foehncraft_mesh::case::ReadError>())
                 .then(|| Diagnostic::new(MESH_READ, ""))
+        })
+        .or_else(|| {
+            e.chain()
+                .any(|c| c.is::<foehncraft_mesh::adapt::RefineError>())
+                .then(|| Diagnostic::new(MESH_REFINE, ""))
         })
         .or_else(|| {
             e.chain()
@@ -699,9 +707,10 @@ mod tests {
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
                     "SES", "FOG", "ENG", "CMP", "MON", "FUE", "SRC", "CAV", "LES", "BOD", "SPH",
-                    "MEL", "NOZ", "NUC", "ADJ",
+                    "MEL", "NOZ", "EXC", "NUC",
                 ]
-                .contains(&p),
+                .contains(&p)
+                    || p == "ADJ",
                 "{}",
                 c.code
             );

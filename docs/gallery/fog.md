@@ -1,6 +1,6 @@
 # Fog in the gas
 
-Part of the [Example gallery](../gallery.md): water droplets that nucleate
+Part of the [Example gallery](../gallery.md): droplets that nucleate
 and grow in a supersaturated gas, carried by the moments of their size
 distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 
@@ -12,6 +12,7 @@ distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 | 407z | [Fog that absorbs and scatters thermal radiation](#fog-optics) | C9 | `[fog.optics]`: a Lorenz-Mie table of liquid water (Hale & Querry), Planck-mean absorption and scattering of the droplets from the QMOM nodes, Henyey-Greenstein scattering in the Monte Carlo radiation, the droplets added to every grey gas, the derived field `fog-optics` (visible extinction, visibility, liquid content, Sauter diameter), the tool `radiation.mie` |
 | 450 | [Wet steam and humid air condensing in a supersonic nozzle](#fog-compressible) | C10 | `[fog]` in the all-speed form: the local pressure in each cell's fog step, the latent heat in the total energy, droplets that grow after the droplet-temperature law (Young/Gyarmathy in pure steam, Stefan flow through air), Kantrowitz's non-isothermal nucleation rate, the condensation shock against the measured onset of the ITSM/Barschdorff nozzle |
 | 504 | [Fog droplets that merge, settle and deposit on the walls](#fog-drift) | C8 | `[fog.coagulation]`: Brownian, turbulent and gravitational merging on the quadrature nodes; `[fog.drift]`: every droplet size falls at its own speed and deposits on the walls, from a turbulent flow after Wood (1981); fog that enters with an inlet (`fog.boundary`); `fog_deposition.csv`, ledger rows for the liquid on the walls |
+| 523 | [Fog of another vapour, and fog in a gas that still reacts](#fog-vapours) | C11 | `[fog]` with `[chemistry]`: reactions and condensation in one time step; `fog.vapour` with the liquids of n-heptane, n-dodecane, iso-octane, methanol and ammonia, `[fog.liquid_properties]` for any other; the derived field `fog-saturation`; a hydrogen exhaust on the exact mixing line of Schmidt and Appleman, n-heptane in a supersonic nozzle against measured nucleation |
 
 ---
 
@@ -491,3 +492,82 @@ python3 -m tools.plot.fog_coagulation docs/figures/gallery output/fog_settling_c
 
 Recipe: [504](../recipes/fog.md#fog-drift). Cases:
 [case catalogue](../cases/flow.md).
+
+---
+
+<a id="fog-vapours"></a>
+## 523. Fog of another vapour, and fog in a gas that still reacts
+
+<img src="../figures/gallery/fog_hydrogen_exhaust.png" alt="The exhaust of a hydrogen burner blown from the left into air at −35 °C, mirrored about its axis, four field panels. Temperature: a narrow hot core above 400 °C for the first 5 cm cools through yellow, green and cyan within 0.4 m. Heat release, the first 0.3 m enlarged: an oval of reacting gas of 100 MW per m³ at the nozzle that ends at x = 0.1 m. Saturation ratio: 0.8 in the outside air, zero in the hot core, and a thin bright shell of up to 1.8 around the plume that widens downstream. Fog liquid: none near the nozzle, two bright bands in that shell that grow to 0.16 g per kg at the end." width="1200" height="1100">
+
+<img src="../figures/gallery/fog_mixing_line.png" alt="Two charts of the vapour pressure of the water over the temperature. Left, air at −35 °C: the cells of the plume lie on a straight line from the outside air to the warm exhaust; between −34 and −7 °C the line runs above the blue saturation curve, the shaded supersaturated region. Right, air at −20 °C: the same line lies below the saturation curve everywhere." width="1300" height="560">
+
+<img src="../figures/gallery/fog_heptane_nozzle.png" alt="A Laval nozzle of 0.1 m, mirrored about its axis, four field panels and two charts. Temperature: from red (298 K) at the inlet through yellow at the throat to dark blue (167 K) 22 mm behind it, then a warmer light blue band of 190 K where the vapour condenses, and dark blue again towards the outlet. Saturation ratio: from 0.05 at the inlet to nearly 10⁴ at 22 mm, about 10 behind it. Droplets per cm³: none up to 10 mm, then a steep rise to 2·10¹². Fog liquid: none up to 25 mm, 36 g per kg from 40 mm on. Chart of the temperature on the axis: with fog it turns up at 167 K, close to the measured 165 K, without condensation it falls on to 119 K. Chart of the droplets on the axis: a plateau of 1.6 to 2.5·10¹² per cm³, the measured point at 70 mm lies at 0.8·10¹²." width="1200" height="1500">
+
+Until now fog was water, in a gas that does not react. Two cases show the
+two new things: `[fog]` runs together with `[chemistry]`, and any vapour
+can condense ([keys and physics](../cases/flow-keys.md#fog-vapours)).
+
+**The white plume of a hydrogen exhaust.** Burning a kilogram of hydrogen
+makes nine kilograms of water, so in cold weather a hydrogen engine or
+burner trails a white plume. `fog_hydrogen_exhaust.toml` blows the gas of a
+lean burner (equivalence ratio 0.3, 60 % burnt, 515 °C) at 30 m/s out of a
+nozzle of 5 mm radius into air at −35 °C and 80 % relative humidity. The
+rest of the hydrogen burns in the first 10 cm. The hot core is far too warm
+for fog; the plume has to mix with some hundred times its mass of cold air
+first. The fog therefore forms in a thin shell around the plume, on the 10¹⁰
+particles per kg of the outside air: 14 000 droplets per cm³ of 3 µm,
+0.2 g of water per m³.
+
+*Checked against exact mixing.* If heat and water spread alike, every
+mixture of exhaust and air lies on one straight line in the chart of vapour
+pressure over temperature, whatever the flow does. Schmidt (1941) and
+Appleman (1953) used it for the condensation trails of aircraft. Without
+particles nothing holds the saturation down, and the run can be read against
+the line:
+
+| Air, 80 % humidity | Highest saturation ratio, exact line | Run (behind 0.1 m) | Fog |
+|---|---|---|---|
+| −35 °C | 1.830 | 1.826 | yes |
+| −20 °C | 0.848 | 0.847 | none |
+
+The line puts the limit at −24.8 °C. In the first centimetres, where a
+cell can lie between gas at 600 °C and air at −35 °C, single cells reach 2.0.
+
+**n-Heptane in a supersonic nozzle.** Wyslouzil's group measures how fast
+vapours nucleate in small Laval nozzles, with a pressure probe for the state
+of the gas and X-ray scattering for the droplets. `fog_heptane_nozzle.toml`
+rebuilds one of their runs: argon with 1.46 % n-heptane at 30 °C and 30 kPa.
+The vapour starts at a twentieth of its saturation pressure. 22 mm behind the
+throat the gas has cooled by 135 K and the vapour is 7 500 times
+supersaturated. The burst of nucleation lasts 13 µs; some 40 µs later all the
+vapour is in droplets of 17 nm, and their latent heat has warmed the gas by 23
+K.
+
+| n-Heptane, 440 Pa at the inlet | Measured (Ogunronbi et al. 2018) | Run |
+|---|---|---|
+| Temperature at the peak of the nucleation | 165.1 K | 167.2 K |
+| Vapour pressure there | 83.6 Pa | 84.7 Pa |
+| Nucleation rate there | 1.9·10¹⁷ cm⁻³ s⁻¹ | 2.2·10¹⁷ cm⁻³ s⁻¹ |
+| Droplets 7 cm behind the throat | 7.9·10¹¹ cm⁻³ | 1.6·10¹² cm⁻³ |
+
+Nothing is fitted: the vapour pressure and the surface tension are those of
+the NIST tables, continued below the melting point (183 K), and the rate is
+the self-consistent one (`fog.factor = 1`). The plain classical rate would be
+five to eight decades too low. The paper gives the opening angle of the
+nozzle but not its throat, inlet or side walls; those are assumed (see the
+head of the case), and the walls have no boundary layer. So read the
+agreement as "the right temperature and the right decade", not closer.
+
+**Limits.** One vapour at a time; the droplets stay liquid (real ones would
+freeze in a plume at −35 °C); the exhaust is checked against mixing theory,
+not against a measured plume.
+
+**Cases:** [`examples/cases/flow/fog_hydrogen_exhaust.toml`](../../examples/cases/flow/fog_hydrogen_exhaust.toml)
+(about 6 minutes on 4 cores),
+[`examples/cases/flow/fog_heptane_nozzle.toml`](../../examples/cases/flow/fog_heptane_nozzle.toml)
+(about 8 minutes, mesh by
+[`examples/meshes/arc_nozzle.py`](../../examples/meshes/arc_nozzle.py)).
+Everything at once: `python3 tools/check/fog_vapours.py`.
+**Picture:** `tools/plot/fog_vapours.py`. Recipe:
+[523](../recipes/fog.md#fog-vapours). Decision D551.
