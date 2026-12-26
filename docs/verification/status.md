@@ -1804,12 +1804,20 @@ Gaps:
 - consistency: [`boussinesq_of_every_fluid_equals_the_runs_alone`](../../crates/foehncraft-flow/tests/closed_parts.rs): V7.34 with the Boussinesq model: density, expansion coefficient and reference temperature per fluid, one fluid without buoyancy
 - consistency: [`transient_closed_gases_equal_the_runs_alone`](../../crates/foehncraft-flow/tests/closed_parts.rs): the same in time: the rise of p0 of each gas to 1e-3; closed_parts_continue_from_a_restart continues to 1e-9
 - consistency: [`wrong_closed_parts_are_refused`](../../crates/foehncraft-flow/tests/closed_parts.rs): BUO005 and REG011 for closed parts and region buoyancy
+- consistency: [`the_thin_plate_gives_the_exchanger_of_the_meshed_plate`](../../crates/foehncraft-flow/tests/thin_walls.rs): stage MF-D, V7.33 second run: the plate of the water / oil exchanger as a thin wall without cells: duty within 0.07 % and NTU within 0.3 % of the meshed plate, effectiveness 0.7781 against 0.7751 of ε–NTU, the heat of both streams and through the plate equal to 1e-4
+- consistency: [`turbulent_streams_on_both_sides_of_a_thin_wall`](../../crates/foehncraft-flow/tests/thin_walls.rs): stage MF-D: turbulent air (SST, wall functions, μ(T)) on both sides of a plastic plate: duty with the thin wall within 0.01 % of the plate with cells
+- consistency: [`the_coupled_solver_takes_a_thin_wall_between_fluids`](../../crates/foehncraft-flow/tests/thin_walls.rs): the coupled solver gives the duty of SIMPLEC (1e-4)
+- exact: [`counterflow_effectiveness_gives_back_ntu`](../../crates/foehncraft-flow/src/exchanger.rs): NTU and UA from the bulk temperatures give back the NTU of the exact counterflow (and parallel) effectiveness
+- consistency: [`cht_plate_stack`](../../examples/cases/flow/cht_plate_stack.toml): stage MF-D: six air channels in counterflow between foils without cells: flat foils effectiveness 0.424 (11 424 cells) and 0.426 (45 696) against 0.414 of six streams in one dimension with developed Nusselt numbers and an entry correction; corrugated 0.464, 0.449 and 0.444 (182 784; order 1.8, GCI 0.5 %); the two heats agree to 1e-6 (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#exchanger))
+- reference-data: [`cht_tube_fin_cell`](../../examples/cases/flow/cht_tube_fin_cell.toml): V7.35: tube-and-fin cell, laminar air and turbulent water with meshed aluminium fins and copper tubes: fin efficiency 0.911 against 0.928 of Schmidt's formula for plate fins (1.9 %, band 2 %); heat 0.5945, 0.5909, 0.5890 W on 18 333, 56 920 and 192 105 cells (order 1.6, GCI 0.4 %); water and air side equal to 1e-10 (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#tube-fin-cell))
+- exact: [`a_straight_fin_has_the_efficiency_of_the_formula`](../../crates/foehncraft-flow/tests/fins.rs): V7.35: a straight fin with a given heat transfer coefficient against tanh(mL)/(mL): 0.005 %
+- consistency: [`exchangers_and_thin_walls_that_cannot_be_are_refused`](../../crates/foehncraft-flow/tests/thin_walls.rs): EXC001 and CHT004
 - consistency: [`closed_volume_without_a_closed_part_is_refused`](../../crates/foehncraft-flow/tests/fluids.rs): ENE009 for a closed volume in a case whose fluid parts are all open
 
 Gaps:
 
-- V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; no thin-wall run: thin walls between fluids come with MF-D)
-- V7.35 (tube-and-fin cell) not built yet (MF-D)
+- V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; a thin wall between two fluids has no storage and no conduction along itself, and is refused with radiation)
+- V7.35 (tube-and-fin cell) with meshed fins only: fins as shells joined to the tube walls need the in-plane conduction of thin walls (D189); no measured coil compared yet
 - rotating zones, passive scalars, convective outlets and static pressure values with gravity refused with several fluids (REG006); a closed liquid of variable density refused (ENE009)
 - no static_pressure field with several fluids
 - a region is laminar or takes the one turbulence model of the case (REG011); no laminar region with rotating zones, no region models with LES
