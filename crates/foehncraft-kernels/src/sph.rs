@@ -1783,13 +1783,10 @@ fn step_up<R: Real>(x: R, from: f64, full: f64) -> R {
 /// free surface from outside.
 ///
 /// `tension(j)` is the surface tension of the fluid of particle `j` against
-/// a gas; between two fluids acts the difference of the two (Antonow's
-/// rule, exact where one of them is a gas with none). That part is not in
-/// use: the solver refuses a surface tension with several fluids, as a drop
-/// of water in air as particles has 15 to 50 % too much pressure with it
-/// (docs/requirements/step40-sph.md, findings of S9).
+/// a gas. This is the surface tension of one liquid with a free surface;
+/// several fluids as particles have the skins of [`skin`].
 #[inline(always)]
-fn film_sums<R: PairReal, const ADAPT: bool, const MULTI: bool>(
+fn film_sums<R: PairReal, const ADAPT: bool>(
     i: usize,
     p: &Params<R>,
     s: &View<'_, R>,
@@ -1799,11 +1796,10 @@ fn film_sums<R: PairReal, const ADAPT: bool, const MULTI: bool>(
     let (xi, hi) = (s.x[i], s.h::<ADAPT>(i));
     let own = tension(i);
     let two = R::from_f64(2.0);
-    // what is missing around the particle, and the other fluids around it
+    // what is missing around the particle
     let mut open = [R::ZERO; 3];
-    let mut others = [R::ZERO; 3];
     // the largest film that a neighbour can make
-    let mut most = two * own;
+    let most = two * own;
     for k in 0..row.all {
         let (j, c) = unpack(s.list[row.first + k * row.step]);
         let liquid = k < row.liquid;
@@ -1821,15 +1817,6 @@ fn film_sums<R: PairReal, const ADAPT: bool, const MULTI: bool>(
         for m in 0..3 {
             open[m] += gw * d[m];
         }
-        if MULTI && liquid {
-            let (a, b) = (s.fluid[i][0], s.fluid[j][0]);
-            let between = own - tension(j);
-            let between = between.max_of(-between) * two * a / (a + b);
-            most = most.max_of(between);
-            for m in 0..3 {
-                others[m] -= between * gw * d[m];
-            }
-        }
     }
     // (h of the particle)
     let h = if ADAPT {
@@ -1838,11 +1825,7 @@ fn film_sums<R: PairReal, const ADAPT: bool, const MULTI: bool>(
         R::from_f64(0.5) / p.inv_support
     };
     let gate = step_up(root(dot(open, open)) * h, FILM_FROM, FILM_FULL) * two * own;
-    let c = [
-        gate * open[0] + others[0],
-        gate * open[1] + others[1],
-        gate * open[2] + others[2],
-    ];
+    let c = [gate * open[0], gate * open[1], gate * open[2]];
     (c, gate, most, h)
 }
 
@@ -1939,8 +1922,13 @@ pub fn film<R: PairReal, const ADAPT: bool, const MULTI: bool>(
     s: &View<'_, R>,
     tension: impl Fn(usize) -> R,
 ) -> [R; 4] {
+    if MULTI {
+        // several fluids: the first four numbers of the skin
+        let t = skin::<R, ADAPT>(i, p, s, tension);
+        return [t[0], t[1], t[2], t[3]];
+    }
     let own = tension(i);
-    let (c, _, most, h) = film_sums::<R, ADAPT, MULTI>(i, p, s, tension);
+    let (c, _, most, h) = film_sums::<R, ADAPT>(i, p, s, tension);
     if most == R::ZERO {
         return [R::ZERO; 4];
     }
@@ -1980,8 +1968,7 @@ pub fn film<R: PairReal, const ADAPT: bool, const MULTI: bool>(
     for m in 0..3 {
         u += (s.v[i][m] - wall.velocity[m]) * dry[m] * inv_dry;
     }
-    let rho = if MULTI { s.fluid[i][0] } else { p.rho0 };
-    let slow2 = R::from_f64(EDGE_SPEED * EDGE_SPEED) * own / (rho * near);
+    let slow2 = R::from_f64(EDGE_SPEED * EDGE_SPEED) * own / (p.rho0 * near);
     let cos = (wall.cos - wall.spread * u * (u * u + slow2).max_of(R::from_f64(1e-30)).rsqrt())
         .max_of(-R::ONE)
         .min_of(R::ONE);
@@ -1993,10 +1980,10 @@ pub fn film<R: PairReal, const ADAPT: bool, const MULTI: bool>(
     [mixed[0] * scale, mixed[1] * scale, mixed[2] * scale, counts]
 }
 
-/// The first row of particles around liquid particle `i` that are of its
-/// fluid: calls `f(film_j, r_ij, 1 − r/2h, G f³ V_j)` for each.
+/// The first row of particles around liquid particle `i`: calls
+/// `f(film_j, r_ij, 1 − r/2h, G f³ V_j)` for each.
 #[inline(always)]
-fn over_row<R: PairReal, const ADAPT: bool, const MULTI: bool>(
+fn over_row<R: PairReal, const ADAPT: bool>(
     i: usize,
     p: &Params<R>,
     s: &View<'_, R>,
@@ -2008,7 +1995,7 @@ fn over_row<R: PairReal, const ADAPT: bool, const MULTI: bool>(
     for k in 0..row.liquid {
         let (j, cell) = unpack(s.list[row.first + k * row.step]);
         let cj = film[j];
-        if cj[3] == R::ZERO || (MULTI && s.fluid[j] != s.fluid[i]) {
+        if cj[3] == R::ZERO {
             continue;
         }
         let (d, r2) = pair(xi, s.x[j], s.shift::<false>(cell));
@@ -2048,14 +2035,24 @@ pub fn film_curve<R: PairReal, const ADAPT: bool, const MULTI: bool>(
     p: &Params<R>,
     s: &View<'_, R>,
     film: &[[R; 4]],
+    tension: impl Fn(usize) -> R,
 ) -> [R; 2] {
+    if MULTI {
+        // several fluids: the last two numbers of the skin, which are zero
+        // in two dimensions
+        if p.flat != R::ZERO {
+            return [R::ZERO; 2];
+        }
+        let t = skin::<R, ADAPT>(i, p, s, tension);
+        return [t[4], t[5]];
+    }
     let ci = film[i];
     if ci[3] == R::ZERO {
         return [R::ZERO; 2];
     }
     let c = [ci[0], ci[1], ci[2]];
     let mut mean = [ci[3] * c[0], ci[3] * c[1], ci[3] * c[2]];
-    over_row::<R, ADAPT, MULTI>(i, p, s, film, |cj, _, f, _| {
+    over_row::<R, ADAPT>(i, p, s, film, |cj, _, f, _| {
         let w = cj[3] * bell(f);
         for m in 0..3 {
             mean[m] += w * cj[m];
@@ -2075,7 +2072,7 @@ pub fn film_curve<R: PairReal, const ADAPT: bool, const MULTI: bool>(
         weight * c[2] / size,
     ];
     let (mut both, mut spread) = (R::ZERO, R::ZERO);
-    over_row::<R, ADAPT, MULTI>(i, p, s, film, |cj, d, _, gw| {
+    over_row::<R, ADAPT>(i, p, s, film, |cj, d, _, gw| {
         // the pair along the surface
         let dn = dot(d, n);
         let t = [d[0] - dn * n[0], d[1] - dn * n[1], d[2] - dn * n[2]];
@@ -2155,6 +2152,9 @@ pub fn film_force<R: PairReal, const ADAPT: bool, const MULTI: bool>(
     tension: impl Fn(usize) -> R,
     mut wall: impl FnMut(usize, [R; 3]),
 ) -> [R; 3] {
+    if MULTI {
+        return skin_force::<R, ADAPT>(i, p, s, film, curve, rho, tension, wall);
+    }
     let ci = film[i];
     if ci[0] == R::ZERO && ci[1] == R::ZERO && ci[2] == R::ZERO {
         return [R::ZERO; 3];
@@ -2165,7 +2165,7 @@ pub fn film_force<R: PairReal, const ADAPT: bool, const MULTI: bool>(
     for k in 0..row.liquid {
         let (j, cell) = unpack(s.list[row.first + k * row.step]);
         let kj = curve[j];
-        if kj[1] == R::ZERO || (MULTI && s.fluid[j] != s.fluid[i]) {
+        if kj[1] == R::ZERO {
             continue;
         }
         let (d, r2) = pair(xi, s.x[j], s.shift::<false>(cell));
@@ -2184,7 +2184,7 @@ pub fn film_force<R: PairReal, const ADAPT: bool, const MULTI: bool>(
         return [pull * ci[0], pull * ci[1], pull * ci[2]];
     }
     // (beside a wall the film has the direction of the surface)
-    let (c, _, _, _) = film_sums::<R, ADAPT, MULTI>(i, p, s, tension);
+    let (c, _, _, _) = film_sums::<R, ADAPT>(i, p, s, tension);
     let mut a = [pull * c[0], pull * c[1], pull * c[2]];
     let Some(e) = edge::<R, ADAPT>(i, p, s) else {
         return a;
@@ -2238,6 +2238,367 @@ fn over_walls<R: PairReal, const ADAPT: bool>(
             f(j, factors(&q, d, xj[3]).3, d);
         }
     }
+}
+
+/// As `FILM_FROM` and `FILM_FULL` for a particle with no other fluid within
+/// reach: a free surface has about 0.6 there, a particle inside a fluid in
+/// motion a few hundredths, whose skins would add up to a tension in the
+/// whole fluid (10 Pa too much pressure in the water under a flat surface of
+/// water and air).
+const ALONE_FROM: f64 = 0.2;
+const ALONE_FULL: f64 = 0.35;
+
+/// The least share of its nominal stress that a particle is taken to carry
+/// through its pairs ([`skin`]): a particle with fewer neighbours of its
+/// fluid than that is no part of a skin.
+const CARRIED: f64 = 0.25;
+
+/// The damping of the skin, β in µ = β √(γ ρ Δx): the pair forces of the
+/// stress answer the places of single particles, so that a skin with no
+/// viscosity of its own keeps stray velocities (0.11 m/s on a water drop of
+/// 1 mm radius at rest in air without it, 0.018 m/s with 0.2).
+const SKIN_DAMPING: f64 = 0.2;
+
+/// The weight of a pair in the pull of a skin under tension, from
+/// 1 − r/2h: (1 − (r/2h)²) V_j times a constant that makes Σ w r r the unit
+/// tensor in a full kernel. The force of a pair is this weight times the
+/// distance: it grows with the distance up to 0.58 of the kernel radius,
+/// beyond the nearest neighbours, so that two particles that come closer
+/// pull less at each other. With the gradient of the kernel they would pull
+/// more, and a row of particles under tension would clump (the tensile
+/// instability; a kernel whose pull grows with the distance cures it, Yang,
+/// Peng & Liu 2014, Int. J. Comput. Methods 11).
+#[inline(always)]
+fn pull_weight<R: Real>(p: &Params<R>, k: &Reach<R>, f: R, volume: R) -> R {
+    // 12/140 of G in two dimensions, 1/16 in three
+    let unit = p.flat * R::from_f64(12.0 / 140.0) + (R::ONE - p.flat) * R::from_f64(1.0 / 16.0);
+    k.grad * unit * f * (R::from_f64(2.0) - f) * volume
+}
+
+/// The surface at fluid particle `i` in a run with several fluids: the
+/// vector of what is missing of its own fluid around it, −Σ ∇W V over its
+/// own fluid and the walls, times γ_ij 2a/(a + b), with γ_ij the difference
+/// of the surface tensions `tension` of the two fluids against a gas
+/// (Antonow's rule, exact where one is a gas with none; the mean over the
+/// neighbours of other fluids), or times 2 γ where nothing lies beyond the
+/// surface. It points to the other side, and across the surface its lengths
+/// add up to the share of γ_ij that the fluid carries. Of two fluids with
+/// the densities a and b the one of a carries a/(a + b), a liquid under a
+/// gas nearly all (Adami, Hu & Adams 2010, J. Comput. Phys. 229, for the
+/// surface force). With it the side of a wall's contact angle: +1 for the
+/// fluid with the larger surface tension against a gas, −1 for the other.
+#[inline(always)]
+fn surface<R: PairReal, const ADAPT: bool>(
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+    tension: &impl Fn(usize) -> R,
+) -> ([R; 3], R) {
+    let row = s.row(i);
+    let (xi, hi) = (s.x[i], s.h::<ADAPT>(i));
+    let own = tension(i);
+    let two = R::from_f64(2.0);
+    let fluid = s.fluid[i];
+    let mut open = [R::ZERO; 3];
+    let (mut between, mut lean, mut count) = (R::ZERO, R::ZERO, R::ZERO);
+    for k in 0..row.liquid {
+        let (j, c) = unpack(s.list[row.first + k * row.step]);
+        let (d, r2) = pair(xi, s.x[j], s.shift::<false>(c));
+        let q = reach::<R, ADAPT>(p, hi, s.h::<ADAPT>(j));
+        if r2 >= q.support2 {
+            continue;
+        }
+        let (r2, _, _, gw) = factors(&q, d, s.v[j][3]);
+        let other = s.fluid[j];
+        if other != fluid {
+            let (a, b) = (fluid[0], other[0]);
+            let t = own - tension(j);
+            between += t.max_of(-t) * two * a / (a + b) * gw * r2;
+            lean += t * gw * r2;
+            count += gw * r2;
+        } else {
+            for m in 0..3 {
+                open[m] += gw * d[m];
+            }
+        }
+    }
+    over_walls::<R, ADAPT>(i, p, s, |_, gw, d| {
+        for m in 0..3 {
+            open[m] += gw * d[m];
+        }
+    });
+    let h = if ADAPT {
+        hi
+    } else {
+        R::from_f64(0.5) / p.inv_support
+    };
+    let against = if count > R::ZERO {
+        between / count
+    } else {
+        two * own
+    };
+    let side = if lean < R::ZERO { -R::ONE } else { R::ONE };
+    // (deep inside a fluid the disorder of the particles alone leaves a part
+    // of the vector: with no other fluid within reach it counts only where
+    // much is missing)
+    let near = (R::from_f64(4.0) * count).min_of(R::ONE);
+    let from = R::from_f64(ALONE_FROM) + near * R::from_f64(FILM_FROM - ALONE_FROM);
+    let full = R::from_f64(ALONE_FULL) + near * R::from_f64(FILM_FULL - ALONE_FULL);
+    let part = ((root(dot(open, open)) * h - from) / (full - from))
+        .max_of(R::ZERO)
+        .min_of(R::ONE);
+    let gate = part * part * (R::from_f64(3.0) - two * part) * against;
+    (core::array::from_fn(|m| gate * open[m]), side)
+}
+
+/// The skin of fluid particle `i` in a run with several fluids, for the
+/// surface tension: a stress tensor as xx, yy, zz, xy, yz, zx (Pa).
+///
+/// The surface between two fluids is a skin under the tension γ along
+/// itself: the stress γ |∇C| (I − n n) with the gradient of a colour C that
+/// tells the fluids apart and its direction n (continuum surface stress,
+/// Lafaurie et al. 1994, J. Comput. Phys. 113; with particles Hu & Adams
+/// 2006, J. Comput. Phys. 213). Its divergence is the force γ κ n of the
+/// surface, without a curvature κ to compute, and as pair forces between
+/// particles ([`skin_force`]) it keeps the momentum to the last bit.
+///
+/// Every fluid carries its share of the skin in its own particles
+/// ([`surface`]). The vector of a particle follows the places of the
+/// particles of the own fluid alone, which lie in rows at a surface under
+/// tension; those of a gas beside a liquid move about.
+///
+/// A particle carries its stress through the pairs with the neighbours of
+/// its own fluid, each with the weight w of [`pull_weight`]: the tension
+/// through a cut across a row of particles is the stress times Σ w (r·t)² V
+/// along the row. The stress is divided by that sum, taken across the
+/// normal of the skin, so that a skin carries γ whatever the neighbours of
+/// its particles are.
+#[inline(always)]
+pub fn skin<R: PairReal, const ADAPT: bool>(
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+    tension: impl Fn(usize) -> R,
+) -> [R; 6] {
+    let (c, _) = surface::<R, ADAPT>(i, p, s, &tension);
+    let size = root(dot(c, c));
+    if size == R::ZERO {
+        return [R::ZERO; 6];
+    }
+    let row = s.row(i);
+    let (xi, hi) = (s.x[i], s.h::<ADAPT>(i));
+    let fluid = s.fluid[i];
+    // Σ w r r V over its own fluid
+    let mut sums = [R::ZERO; 6];
+    for k in 0..row.liquid {
+        let (j, cell) = unpack(s.list[row.first + k * row.step]);
+        if s.fluid[j] != fluid {
+            continue;
+        }
+        let (d, r2) = pair(xi, s.x[j], s.shift::<false>(cell));
+        let q = reach::<R, ADAPT>(p, hi, s.h::<ADAPT>(j));
+        if r2 >= q.support2 {
+            continue;
+        }
+        let (_, _, f, _) = factors(&q, d, s.v[j][3]);
+        let w = pull_weight(p, &q, f, s.v[j][3]);
+        let m6 = [
+            d[0] * d[0],
+            d[1] * d[1],
+            d[2] * d[2],
+            d[0] * d[1],
+            d[1] * d[2],
+            d[2] * d[0],
+        ];
+        for m in 0..6 {
+            sums[m] += w * m6[m];
+        }
+    }
+    let inv = R::ONE / size;
+    let n = [c[0] * inv, c[1] * inv, c[2] * inv];
+    let two = R::from_f64(2.0);
+    let nn = sums[0] * n[0] * n[0]
+        + sums[1] * n[1] * n[1]
+        + sums[2] * n[2] * n[2]
+        + two * (sums[3] * n[0] * n[1] + sums[4] * n[1] * n[2] + sums[5] * n[2] * n[0]);
+    let trace = sums[0] + sums[1] + sums[2];
+    let carried = ((trace - nn) / (two - p.flat)).max_of(R::from_f64(CARRIED));
+    let t = size / carried;
+    [
+        t * (R::ONE - n[0] * n[0]),
+        t * (R::ONE - n[1] * n[1]),
+        t * (R::ONE - p.flat - n[2] * n[2]),
+        -t * n[0] * n[1],
+        -t * n[1] * n[2],
+        -t * n[2] * n[0],
+    ]
+}
+
+/// The acceleration of fluid particle `i` by the surface tension in a run
+/// with several fluids: that of the skins ([`skin`], whose six numbers are
+/// in `film` and `curve`), −(1/ρ_i) Σ_j w (Π_i + Π_j)·r_ij over the
+/// neighbours of its own fluid, the divergence of the stress in the form
+/// that makes the forces of a pair equal and opposite, with the damping of
+/// [`SKIN_DAMPING`], and that of the walls where a surface meets them.
+///
+/// A skin that ends on a wall is held by it along the normal of the wall
+/// only: the pair with a wall particle is that with the particle's own
+/// stress on both sides, of which the part along the wall's normal stays.
+/// Along itself the wall pulls the surface where it meets it with the force
+/// of Young's law, γ cos θ for each length of the edge, to the side of the
+/// other fluid: the density γ cos θ δ_w δ_e of the contact angle θ with the
+/// distributions δ_w = 2 |Σ ∇W V| over the wall particles, across the wall,
+/// and δ_e of the surface ([`surface`], its part along the wall), across the
+/// edge. The edge moves until the surface has the angle at which that force
+/// and the pull of the skin along the wall are in balance. The particles of
+/// the surface near a wall bear less of the film than those away from it, the
+/// more so on a wall that the liquid does not wet, and the force is taken
+/// over (1 + cos θ/π) for it (the range that holds is 45 to 120 degrees,
+/// docs/requirements/step40-sph.md, findings of S12). θ is the advancing or
+/// the receding angle by the motion of the particle along the
+/// wall to the dry side, as in [`film`]. `wall(j, a)` gets the share of
+/// every wall particle, as in [`momentum`]: it is the pull of the surface on
+/// its wall.
+#[inline(always)]
+pub fn skin_force<R: PairReal, const ADAPT: bool>(
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+    film: &[[R; 4]],
+    curve: &[[R; 2]],
+    rho: R,
+    tension: impl Fn(usize) -> R,
+    mut wall: impl FnMut(usize, [R; 3]),
+) -> [R; 3] {
+    let of = |j: usize| -> Sym<R> {
+        let (a, b) = (film[j], curve[j]);
+        [a[0], a[1], a[2], a[3], b[0], b[1], R::ZERO]
+    };
+    let ti = of(i);
+    let row = s.row(i);
+    let (xi, hi) = (s.x[i], s.h::<ADAPT>(i));
+    let fluid = s.fluid[i];
+    let mut a = [R::ZERO; 3];
+    for k in 0..row.liquid {
+        let (j, c) = unpack(s.list[row.first + k * row.step]);
+        if s.fluid[j] != fluid {
+            continue;
+        }
+        let (d, r2) = pair(xi, s.x[j], s.shift::<false>(c));
+        let q = reach::<R, ADAPT>(p, hi, s.h::<ADAPT>(j));
+        if r2 >= q.support2 {
+            continue;
+        }
+        let tj = of(j);
+        let (_, _, f, gw) = factors(&q, d, s.v[j][3]);
+        let w = pull_weight(p, &q, f, s.v[j][3]);
+        let sum: Sym<R> = core::array::from_fn(|m| w * (ti[m] + tj[m]));
+        let v = times(&sum, d);
+        for m in 0..3 {
+            a[m] -= v[m];
+        }
+        // the damping of the skin (see [`SKIN_DAMPING`]): a viscosity
+        // µ = β √(γ ρ Δx) on the velocity of the pair along its line, in the
+        // form of Monaghan & Gingold (1983, J. Comput. Phys. 52)
+        if ti.iter().chain(tj.iter()).any(|v| *v != R::ZERO) {
+            let dx = half_spacing::<R, ADAPT>(p, hi) + half_spacing::<R, ADAPT>(p, s.h::<ADAPT>(j));
+            let mu = R::from_f64(SKIN_DAMPING) * root(tension(i) * fluid[0] * dx);
+            let (vi, vj) = (s.v[i], s.v[j]);
+            let vr = dot([vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]], d);
+            let c5 = R::from_f64(5.0) - p.flat;
+            let apart = r2.max_of(q.support2 * R::from_f64(0.0025));
+            let damp = (c5 + c5) * mu * vr * gw / apart;
+            for m in 0..3 {
+                a[m] -= damp * d[m];
+            }
+        }
+    }
+    let inv = R::ONE / rho;
+    for v in &mut a {
+        *v *= inv;
+    }
+    if row.all > row.liquid && ti.iter().any(|v| *v != R::ZERO) {
+        let two = R::from_f64(2.0);
+        over_walls::<R, ADAPT>(i, p, s, |j, _, d| {
+            let n = s.wn[j];
+            let n = [n[0], n[1], n[2]];
+            let q = reach::<R, ADAPT>(p, hi, s.wh::<ADAPT>(j));
+            let (_, _, f, _) = factors(&q, d, s.wx[j][3]);
+            let w = pull_weight(p, &q, f, s.wx[j][3]);
+            let hold = -two * w * inv * dot(times(&ti, d), n);
+            let share = [hold * n[0], hold * n[1], hold * n[2]];
+            for m in 0..3 {
+                a[m] += share[m];
+            }
+            wall(j, share);
+        });
+    }
+    if row.all > row.liquid {
+        if let Some(e) = edge::<R, ADAPT>(i, p, s) {
+            // Young's force where the surface meets the wall
+            let (c, side) = surface::<R, ADAPT>(i, p, s, &tension);
+            let up = dot(c, e.up);
+            let dry: [R; 3] = core::array::from_fn(|m| c[m] - up * e.up[m]);
+            let d2 = dot(dry, dry);
+            let mut whole = R::ZERO;
+            let mut to = [R::ZERO; 3];
+            over_walls::<R, ADAPT>(i, p, s, |_, gw, d| {
+                whole += gw;
+                for m in 0..3 {
+                    to[m] -= gw * d[m];
+                }
+            });
+            if d2 > R::from_f64(1e-30) {
+                let two = R::from_f64(2.0);
+                let unit = d2.rsqrt();
+                // the speed of the particle along the wall to the dry side
+                let mut u = R::ZERO;
+                for m in 0..3 {
+                    u += (s.v[i][m] - e.velocity[m]) * dry[m] * unit;
+                }
+                let near = two * half_spacing::<R, ADAPT>(p, hi);
+                let gamma = root(d2) * half_spacing::<R, ADAPT>(p, hi);
+                let slow2 = R::from_f64(EDGE_SPEED * EDGE_SPEED) * tension(i).max_of(gamma)
+                    / (fluid[0] * near);
+                let cos = (e.cos
+                    - e.spread * u * (u * u + slow2).max_of(R::from_f64(1e-30)).rsqrt())
+                .max_of(-R::ONE)
+                .min_of(R::ONE);
+                // near the wall the liquid bears ¾ (1 + cos θ/π) of the film of
+                // a whole surface (the kernel integrals of the wedge, as in
+                // [`film_force`]), so the pull of this sum is weaker on a wall
+                // that the liquid does not wet. Only the part that depends on the
+                // angle is taken out: with the ¾ taken out as well, a liquid
+                // that wets its wall spreads far too far (the pressure at the
+                // line pulls in the same direction)
+                let angle = R::ONE + cos * R::from_f64(core::f64::consts::FRAC_1_PI);
+                let young = side * cos / angle * two * root(dot(to, to)) * inv;
+                for m in 0..3 {
+                    a[m] += young * dry[m];
+                }
+                over_walls::<R, ADAPT>(i, p, s, |j, gw, _| {
+                    let part = young * gw / whole;
+                    wall(j, core::array::from_fn(|m| part * dry[m]));
+                });
+            }
+            // the part of the force into the wall fades as the particle comes
+            // down to the face of the wall (as in [`film_force`]): the wall
+            // takes it
+            let half = half_spacing::<R, ADAPT>(p, hi);
+            let touch = (R::ONE - e.height / half).max_of(R::ZERO);
+            let into = touch * dot(a, e.up).min_of(R::ZERO);
+            if into < R::ZERO {
+                over_walls::<R, ADAPT>(i, p, s, |j, gw, _| {
+                    let part = -into * gw / whole;
+                    wall(j, [part * e.up[0], part * e.up[1], part * e.up[2]]);
+                });
+                for m in 0..3 {
+                    a[m] -= into * e.up[m];
+                }
+            }
+        }
+    }
+    a
 }
 
 /// [`momentum`] in the form that the view asks for: `STRESS` when it has
@@ -2309,12 +2670,18 @@ pub fn film_of<R: PairReal>(
 
 /// [`film_curve`] in the form that the view asks for.
 #[inline(always)]
-pub fn film_bend<R: PairReal>(i: usize, p: &Params<R>, s: &View<'_, R>, film: &[[R; 4]]) -> [R; 2] {
+pub fn film_bend<R: PairReal>(
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+    film: &[[R; 4]],
+    tension: impl Fn(usize) -> R,
+) -> [R; 2] {
     match (!s.h.is_empty(), !s.fluid.is_empty()) {
-        (false, false) => film_curve::<R, false, false>(i, p, s, film),
-        (true, false) => film_curve::<R, true, false>(i, p, s, film),
-        (false, true) => film_curve::<R, false, true>(i, p, s, film),
-        (true, true) => film_curve::<R, true, true>(i, p, s, film),
+        (false, false) => film_curve::<R, false, false>(i, p, s, film, tension),
+        (true, false) => film_curve::<R, true, false>(i, p, s, film, tension),
+        (false, true) => film_curve::<R, false, true>(i, p, s, film, tension),
+        (true, true) => film_curve::<R, true, true>(i, p, s, film, tension),
     }
 }
 
@@ -2895,7 +3262,7 @@ mod tests {
             .map(|i| film_of::<f64>(i, &p, &view, |_| tension))
             .collect();
         let curves: Vec<[f64; 2]> = (0..x.len())
-            .map(|i| film_bend::<f64>(i, &p, &view, &films))
+            .map(|i| film_bend::<f64>(i, &p, &view, &films, |_| tension))
             .collect();
         // the upper half of the column in the middle, from the surface down
         let mut sum = 0.0;
@@ -3134,5 +3501,147 @@ mod tests {
         for m in 0..3 {
             assert!(f[0][m] != 0.0 && (f[0][m] + f[1][m]).abs() < 1e-12, "{f:?}");
         }
+    }
+
+    /// Water (fluid 0) as a half disc of radius 6 on the floor y = 0 in a gas
+    /// (fluid 1), particles of spacing 1 a little off their places, with the
+    /// floor's particles below, all of the contact cosine `cos`: of every
+    /// particle its mass times the acceleration by the surface tension, and
+    /// the sum of what it puts on the floor.
+    fn drop_on_a_floor(cos: f64, floor: bool) -> (Vec<[f64; 4]>, Vec<[[f64; 3]; 2]>) {
+        let h = 1.3;
+        let grad = 35.0 / (4.0 * core::f64::consts::PI * h * h * h * h);
+        let p = Params {
+            inv_support: 0.5 / h,
+            support2: 4.0 * h * h,
+            grad,
+            rho0: 1.0,
+            c0: 10.0,
+            shear: 0.0,
+            g: [0.0; 3],
+            limiter: 3.0,
+            delta: 0.1,
+            alpha: 0.02,
+            half_spacing: 0.5,
+            surface: 1.5,
+            inv_w_spacing: 1.0,
+            no_slip: 0,
+            viscosity2: 0.0,
+            flat: 1.0,
+            grad_unit: grad * (2.0 * h).powi(4),
+            wall_law: 0.0,
+            eddy: 0.0,
+            reference: 0.0,
+            heft: 1.0,
+            datum: 0.0,
+        };
+        let off = |k: usize, m: f64| 0.15 * (12.9898 * k as f64 + m).sin();
+        let x: Vec<[f64; 4]> = (0..30 * 14)
+            .map(|k| {
+                let (i, j) = (k % 30, k / 30);
+                let at = [i as f64 - 14.5 + off(k, 0.0), j as f64 + 0.5 + off(k, 1.0)];
+                [at[0], at[1], 0.0, 0.0]
+            })
+            .collect();
+        // (the velocities: none, and the volume of every particle)
+        let v: Vec<[f64; 4]> = vec![[0.0, 0.0, 0.0, 1.0]; x.len()];
+        let water = |a: &[f64; 4]| a[0] * a[0] + a[1] * a[1] < 36.0;
+        let fluid: Vec<[f64; 2]> = (x.iter())
+            .map(|a| [if water(a) { 1.0 } else { 0.0012 }, 0.0])
+            .collect();
+        let wx: Vec<[f64; 4]> = (0..36 * 3)
+            .map(|k| [(k % 36) as f64 - 17.5, -0.5 - (k / 36) as f64, 0.0, 1.0])
+            .collect();
+        let wv = vec![[0.0, 0.0, 0.0, cos]; wx.len()];
+        let wa = vec![[0.0; 4]; wx.len()];
+        let wn = vec![[0.0, 1.0, 0.0, 0.0]; wx.len()];
+        let near =
+            |a: &[f64; 4], b: &[f64; 4]| (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) < p.support2;
+        let (mut ptr, mut list) = (vec![0u32], Vec::new());
+        for (i, a) in x.iter().enumerate() {
+            for (j, b) in x.iter().enumerate() {
+                if i != j && near(a, b) {
+                    list.push(pack(j as u32, 13));
+                }
+            }
+            ptr.push(list.len() as u32);
+            for (j, b) in wx.iter().enumerate() {
+                if floor && near(a, b) {
+                    list.push(pack(j as u32, 13));
+                }
+            }
+            ptr.push(list.len() as u32);
+        }
+        let view = View {
+            x: &x,
+            v: &v,
+            wx: &wx,
+            wv: &wv,
+            wn: &wn,
+            wa: &wa,
+            ws: &[],
+            strain: &[],
+            ptr: &ptr,
+            list: &list,
+            h: &[],
+            wh: &[],
+            fluid: &fluid,
+            shift: &[[0.0; 4]; 27],
+            size: 0.0,
+            stride: 0,
+        };
+        let tension = |i: usize| if water(&x[i]) { 0.07 } else { 0.0 };
+        let films: Vec<[f64; 4]> = (0..x.len())
+            .map(|i| film_of::<f64>(i, &p, &view, tension))
+            .collect();
+        let curves: Vec<[f64; 2]> = (0..x.len())
+            .map(|i| film_bend::<f64>(i, &p, &view, &films, tension))
+            .collect();
+        let forces = (0..x.len())
+            .map(|i| {
+                let (rho, mut floor) = (fluid[i][0], [0.0; 3]);
+                let a = film_pull::<f64>(i, &p, &view, &films, &curves, rho, tension, |_, s| {
+                    for m in 0..3 {
+                        floor[m] += s[m];
+                    }
+                });
+                [a.map(|a| a * rho), floor.map(|a| a * rho)]
+            })
+            .collect();
+        (x, forces)
+    }
+
+    #[test]
+    fn a_skin_keeps_the_momentum_and_a_wall_takes_its_share() {
+        let sum = |f: &[[[f64; 3]; 2]], k: usize, m: usize| f.iter().map(|f| f[k][m]).sum::<f64>();
+        let size =
+            |f: &[[[f64; 3]; 2]]| f.iter().map(|f| f[0][0].abs() + f[0][1].abs()).sum::<f64>();
+        // the surface between the two fluids alone
+        let (_, free) = drop_on_a_floor(0.5, false);
+        assert!(size(&free) > 0.1, "{}", size(&free));
+        for m in 0..3 {
+            assert!(
+                sum(&free, 0, m).abs() < 1e-12 * size(&free),
+                "{}",
+                sum(&free, 0, m)
+            );
+        }
+        // on a floor: the particles together get what the floor gives
+        let mut outward = [0.0; 2];
+        for (k, cos) in [0.5, -0.5].into_iter().enumerate() {
+            let (x, f) = drop_on_a_floor(cos, true);
+            assert!(f.iter().any(|f| f[1][0] != 0.0), "no force of the floor");
+            for m in 0..3 {
+                let off = sum(&f, 0, m) - sum(&f, 1, m);
+                assert!(off.abs() < 1e-12 * size(&f), "cos {cos}, {m}: {off}");
+            }
+            // the force to the right on the right edge of the drop
+            outward[k] = (x.iter().zip(&f))
+                .filter(|(a, _)| a[0] > 3.0 && a[1] < 2.0)
+                .map(|(_, f)| f[0][0])
+                .sum();
+        }
+        // a wetting floor pulls the edge out, one that is not wetted holds it
+        assert!(outward[0] > outward[1], "{outward:?}");
     }
 }

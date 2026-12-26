@@ -1,0 +1,54 @@
+# Water in a narrow channel of 2 mm under air, both as particles: the surface
+# meets the walls at their contact angle and curves to a part of a circle, the
+# meniscus (2D, no gravity, step 40, stage S12,
+# docs/requirements/step40-sph.md). The pressure of the air is that of the
+# water plus 2 s cos(angle) / W (s the surface tension, W the width): 36 Pa at
+# 60 degrees.
+#
+#   foehn call sph.run --input examples/cases/tools/sph_meniscus_in_tube.json
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 5.0e-5
+start = "packed"
+max_speed = 4.0
+
+[fluid]
+density = 1000.0
+viscosity = 0.05
+# against a gas (N/m)
+surface_tension = 0.072
+# the pressure of the closed channel: no liquid under tension (Pa)
+pressure = 100.0
+
+# the gas as particles of its own
+[fluids.air]
+density = 1.2
+viscosity = 1.8e-5
+
+[[fill]]
+shape = "box"
+lower = [-0.001, 0.0, 0.0]
+upper = [0.001, 0.003, 0.0]
+fluid = "air"
+
+[[fill]]
+shape = "box"
+lower = [-0.001, 0.0, 0.0]
+upper = [0.001, 0.0015, 0.0]
+
+[[wall]]
+name = "tube"
+shape = "box"
+solid = "outside"
+lower = [-0.001, 0.0, 0.0]
+upper = [0.001, 0.003, 0.0]
+contact_angle = 60
+
+[time]
+end = 0.04
+
+[output]
+monitor_every = 1.0e-3
+particles_every = 1.0e-3

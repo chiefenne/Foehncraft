@@ -13,6 +13,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 571 | [Give a liquid its surface tension and a wall its contact angle](#sph-surface-tension) |
 | 576 | [See where the time of a particle run goes, and keep its numbers when you make it faster](#sph-speed) |
 | 580 | [Keep the waves in a full tank of two fluids: a reference density and a shaken start](#sph-reference-density) |
+| PRNUM | [Give a liquid its surface tension against a gas](#sph-gas-surface) |
 
 ---
 
@@ -636,3 +637,61 @@ width and 1.6 % in a cube with 20. Not checked with `[[refine]]`; no GPU
 has run it yet.
 
 ([gallery 580](../gallery/particles.md#sph-reference-density))
+
+<a id="sph-gas-surface"></a>
+## PRNUM. Give a liquid its surface tension against a gas
+
+Water and air both as particles ([recipe 556](#sph-two-fluids)), with the
+surface tension between them and the contact angle of the walls: a drop in
+air, a drop on a wall, a meniscus in a tube.
+
+1. Give the gas as a further fluid and fill it around the liquid; the later
+   fill holds where two overlap:
+
+   ```toml
+   [fluid]
+   surface_tension = 0.072     # N/m, against the gas
+
+   [fluids.air]
+   density = 1.2
+   viscosity = 1.8e-5
+
+   [[fill]]
+   shape = "box"               # air everywhere in the tank
+   lower = [-0.003, 0.0, 0.0]
+   upper = [0.003, 0.0025, 0.0]
+   fluid = "air"
+
+   [[fill]]
+   shape = "cylinder"          # the water in it
+   center = [0.0, 0.0, 0.0]
+   axis = [0.0, 0.0, 1.0]
+   radius = 0.001
+   ```
+
+2. Resolve the curve: 20 particles over the radius of a drop give its
+   pressure within 6 %, 40 within 2 %.
+3. A wall takes `contact_angle` (degrees, through the liquid; below 90 the
+   liquid wets it), and `contact_hysteresis` for an edge that shall stick.
+4. A closed container with a wall that the liquid wets: give a start
+   pressure (`[fluid] pressure = 100.0`) and a speed of sound that keeps
+   the air nearly incompressible (`[sph] max_speed = 4.0`). Without them
+   the liquid under tension drifts and gets voids.
+5. Read the pressure of the particle files over that of the air far from
+   the surface: that is the jump of Laplace. In a channel of width W it is
+   2 σ cos θ / W.
+6. Run the check:
+
+   ```sh
+   python3 tools/check/sph_gas_surface.py                  # the CPU threads
+   python3 tools/check/sph_gas_surface.py --backend cuda   # an NVIDIA GPU, and against the CPU
+   python3 tools/check/sph_gas_surface.py --only drop
+   ```
+
+**Limits.** 2D only is checked, water and air. Contact angles from 45 to 120
+degrees: a drop asked for 135 degrees takes 122, and in earlier trials a
+wall wetted by 30 degrees let a film climb it. The swinging drop damps about four times as fast as the
+viscosity of water alone. Not inside a finite-volume flow, and no GPU has
+run it yet.
+
+([gallery PRNUM](../gallery/particles.md#sph-gas-surface))

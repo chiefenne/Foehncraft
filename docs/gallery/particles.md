@@ -13,6 +13,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 571 | [Surface tension: a drop swings, and drops take the contact angle of a wall](#sph-surface-tension) | S9 | `fluid.surface_tension`, `wall.contact_angle`, `contact_hysteresis`, `fill.stretch` |
 | 576 | [The same numbers in less time: where the time of a particle run goes](#sph-speed) | S10 | `summary.passes`, `tools/check/sph_speed.py` |
 | 580 | [A wave under a heavy gas keeps its height: a reference density for full containers](#sph-reference-density) | S11 | `reference_density`, `start = "shaken"` |
+| PRNUM | [Surface tension against a gas: a drop in air, water on walls, water in a tube](#sph-gas-surface) | S12 | `surface_tension` with `[fluids]`, `contact_angle` |
 
 ---
 
@@ -638,3 +639,69 @@ particles on its side. It is not checked with fine zones (`[[refine]]`),
 and no GPU has run it yet
 ([step 40](../requirements/step40-sph.md#findings-of-s11),
 [recipe 580](../recipes/particles.md#sph-reference-density)).
+
+<a id="sph-gas-surface"></a>
+## PRNUM. Surface tension against a gas: a drop in air, water on walls, water in a tube
+
+<img src="../figures/gallery/sph_surface_in_air.png" alt="Six pictures of water and air as particles, the air pale blue, the walls grey, the water coloured by its pressure over that of the air. Top row, three drops on a floor: asked for 60 degrees a flat cap, orange, about 40 Pa over the air, with a black circle through its surface that meets the floor at 66 degrees at 40 ms; asked for 90 degrees a half disc, darker, about 70 Pa, 91 degrees; asked for 120 degrees a drop that stands on less than its width, dark red, about 90 Pa, 111 degrees. Bottom row, the water in a narrow channel of 2 mm under air: asked for 60 degrees a hollow surface, the water light blue, some 30 Pa below the air, 62 degrees; asked for 90 degrees a flat surface, green, no difference, 88 degrees; asked for 120 degrees a domed surface, red, some 36 Pa over the air, 114 degrees. Particles at the edges of the surfaces have noisy pressures." width="800" height="660">
+
+Water and air, both as particles, with the surface tension between them
+([`surface_tension`](../cases/sph.md#particle-case-file-keys) with
+`[fluids]`). In [example 571](#sph-surface-tension) the surface tension acted
+on the free surface of one liquid; here it acts where two fluids of
+particles meet, in a form that keeps the momentum: what one particle takes,
+its neighbour gives.
+
+```toml
+[fluid]
+surface_tension = 0.072      # N/m, against the gas
+pressure = 100.0             # the start pressure of a closed tank (Pa)
+
+[fluids.air]
+density = 1.2
+viscosity = 1.8e-5
+
+[[wall]]
+contact_angle = 60           # degrees, through the water
+```
+
+**The pressure in a drop.** A drop of 1 mm radius at rest in air has
+76.4 Pa more inside than outside with 20 particles over its radius and
+73.6 Pa with 40, where Laplace's law gives 72 Pa. Set swinging, it takes
+9.46 ms per period where the exact solution for the two fluids gives
+9.60 ms.
+
+<img src="../figures/gallery/sph_drop_swings_in_air.png" alt="Above, three times of a water drop of 1 mm radius swinging in air, the water coloured by pressure from 36 to 108 Pa, the air pale blue, a dashed circle for the drop at rest: stretched sideways at 2.5 ms, round at 4.5 ms, stretched upward at 7 ms. The pressure inside is about 80 Pa, and the particles at the surface are noisy, red, blue and black. Below, the shape of the drop over 20 ms, blue points and a fitted line, falling a little from swing to swing, with dotted lines at the whole periods of the exact solution, 9.59 ms; the period of the particles is 9.46 ms." width="800" height="487">
+
+**Walls.** A wall takes its contact angle, through the water. After 40 ms,
+the angle of the circle through the surface is (mean of the last 10 ms):
+
+| Contact angle asked | 45° | 60° | 90° | 120° | 135° |
+|---|---:|---:|---:|---:|---:|
+| Drop on a flat wall | 42.6° | 64.7° | 91.0° | 110.7° | 122.3° |
+| Water in a channel of 2 mm | | 62.6° | 89.7° | 115.2° | |
+| Water over the air there, exact −36, 0 and +36 Pa | | −30.9 Pa | 3.1 Pa | 36.3 Pa | |
+
+The band of the check is 10 degrees. 45 and 135 degrees were run after the
+pull at the contact line was fixed, to check the fix at angles it was not
+chosen on: 135 degrees comes out 13 degrees short, so angles above 120
+degrees are not to be trusted.
+
+**What to know.** Checked in 2D with water and air. The pressure of single
+particles at the surface is noisy, and at the surface of a swinging drop
+some particles move at up to 0.25 m/s where the drop itself moves at
+0.03 m/s. The drop's swing dies about four times as fast as the viscosity
+of water alone would make it. A closed container with a wetting wall needs a
+start pressure and `sph.max_speed` high enough that it hardly squeezes the
+air (here 100 Pa and 4 m/s). The pull at the contact line is corrected for
+the angle in a way that was chosen on these runs
+([step 40](../requirements/step40-sph.md#findings-of-s12),
+[recipe PRNUM](../recipes/particles.md#sph-gas-surface)).
+
+```sh
+python3 tools/check/sph_gas_surface.py                  # the CPU threads, 20 minutes on 4 cores
+python3 tools/check/sph_gas_surface.py --backend cuda   # an NVIDIA GPU, and against the CPU
+
+target/release/foehn call sph.run --input examples/cases/tools/sph_drop_on_wall_in_air.json
+python3 -m tools.plot.sph contact walls.png 60=RUN 90=RUN 120=RUN 60=RUN 90=RUN 120=RUN
+```

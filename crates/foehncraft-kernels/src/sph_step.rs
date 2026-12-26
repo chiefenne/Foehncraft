@@ -1230,7 +1230,8 @@ entry2!(
     |i, a| {
         let view = a.pairs.view();
         let film = a.pairs.film.get();
-        *a.out.out().add(i) = sph::film_bend::<R>(i, &a.pairs.params, &view, film);
+        let tension = a.pairs.tension.at(!view.fluid.is_empty());
+        *a.out.out().add(i) = sph::film_bend::<R>(i, &a.pairs.params, &view, film, tension);
     }
 );
 
