@@ -906,7 +906,7 @@ bent one.
 flow around a core that is not). Cooled by 100 K it shrinks 0.17 % along
 the flow and 0.85 % across its thickness, where the matrix alone would
 shrink 0.80 % each way. The skins hold the length; the core, which would
-shrink more, is left with up to 7 MPa of tension, the skins with 2 MPa of
+shrink more, is left with up to 7.6 MPa of tension, the skins with 2 MPa of
 compression.
 
 **Exact checks** (tests, bands set before the first run). A bar stretched
