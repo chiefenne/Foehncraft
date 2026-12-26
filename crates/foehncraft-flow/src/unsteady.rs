@@ -4316,12 +4316,25 @@ fn run_one<F: FnMut(&str)>(
                 && fl.density.is_none()
                 && fl.vof.is_none()
                 && case.two_fluid.is_empty()
-                && on.is_none()
                 && let Some(g) = fl.grid.as_deref()
             {
-                let swept = g.rate.iter().skip(mesh.n_interior_faces());
+                // (on ranks the grid is that of the rank's part)
+                let swept = match on.as_ref() {
+                    None => g.rate[mesh.n_interior_faces()..]
+                        .iter()
+                        .copied()
+                        .exact_sum(),
+                    Some(o) => {
+                        let first = o.local.mesh.n_interior_faces();
+                        let mut part = foehncraft_core::exact::ExactSum::new();
+                        for (f, _) in o.boundary_faces() {
+                            part.add(g.rate[first + f]);
+                        }
+                        o.comm.sum_exact(&part)
+                    }
+                };
                 r.mass = Some(case.rho() * total_volume(geo, mesh.n_cells));
-                r.mass_rate = Some(case.rho() * swept.copied().exact_sum());
+                r.mass_rate = Some(case.rho() * swept);
             }
             // the tolerance may change during the run (D40)
             ledger.tolerance = case.balance.tolerance_energy;
