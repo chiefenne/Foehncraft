@@ -79,6 +79,7 @@ pub mod frame;
 pub mod frozen;
 pub mod fsi;
 pub mod fuel;
+pub mod gate_example;
 pub mod handover;
 pub mod homogeneous;
 mod hostloop;
