@@ -1305,6 +1305,10 @@ pub struct Physics {
     /// The variable density per cell and per face (stage 7c), as last
     /// refreshed (`None`: `rho` everywhere).
     pub rho_var: Option<std::sync::Arc<(Vec<f64>, Vec<f64>)>>,
+    /// The share ε of every cell the gas fills beside the liquid of a
+    /// spray (D316), as last refreshed: `rho_var` then holds ε ρ (`None`:
+    /// 1 everywhere).
+    pub gas_fraction: Option<std::sync::Arc<Vec<f64>>>,
     /// The density differs between the zones of several fluids (D194): the
     /// coupled solver takes the pseudo-time term and the scale of the
     /// continuity row per cell (false: `rho`, as before).
@@ -1394,6 +1398,7 @@ impl Physics {
             sink: None,
             immersed_fields: None,
             rho_var: None,
+            gas_fraction: None,
             zones: false,
             grid_flux: None,
             vof_alpha: None,
@@ -1439,6 +1444,17 @@ impl Physics {
     #[inline]
     pub fn rho_at(&self, c: usize) -> f64 {
         self.rho_var.as_ref().map_or(self.rho, |r| r.0[c])
+    }
+
+    /// The density of the gas itself in cell `c`, without the share of the
+    /// cell the liquid of a spray takes (D316).
+    #[inline]
+    pub fn gas_density_at(&self, c: usize) -> f64 {
+        let r = self.rho_at(c);
+        match &self.gas_fraction {
+            Some(e) => r / e[c],
+            None => r,
+        }
     }
 
     /// The density of face `f`.
@@ -3949,7 +3965,14 @@ impl Flow {
         self.wedge_swirl_throughflow(w.through)?;
         let d = self.dev.sum_sq(w.defect)?.sqrt();
         let t = self.dev.sum_sq(w.through)?.sqrt();
-        Ok(d / t.max(f64::MIN_POSITIVE))
+        let r = d / t.max(f64::MIN_POSITIVE);
+        // a mass source in a gas at rest (the first step of a spray): no
+        // flow to compare with, but no divergence either
+        Ok(if r.is_infinite() && d.is_finite() {
+            f64::MAX
+        } else {
+            r
+        })
     }
 
     /// The pressure matrix of the last multigrid setup (for a restart that
@@ -4678,6 +4701,7 @@ impl Flow {
             self.dev.set_density(&d.rho, &d.rho_face)?;
         }
         self.phys.rho_var = Some(std::sync::Arc::new((d.rho.clone(), d.rho_face.clone())));
+        self.phys.gas_fraction = d.gas_fraction().map(|e| std::sync::Arc::new(e.to_vec()));
         let (mut src, dp, dp_cells) = match self.density_time {
             Some((a, dt)) if d.pressure_work => (
                 d.mass_source(a, dt),

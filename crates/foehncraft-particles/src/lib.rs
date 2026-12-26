@@ -19,7 +19,12 @@
 //! - [`collision`]: the collisions of the drops (NTC sampling with the
 //!   outcomes of O'Rourke, D331);
 //! - [`coupling`]: the records, the sorted per-cell sums and the books of
-//!   the two-way coupling (SP2, D247 to D252).
+//!   the two-way coupling (SP2, D247 to D252);
+//! - [`spreading`]: the exchange over a sphere of fixed radius (Spray A,
+//!   SA4 part 2, D316).
+//!
+//! - [`nuclei`]: the nuclei of cavitation as bubble parcels whose radius
+//!   follows Keller and Miksis (step 36, stage CV7).
 //!
 //! One-way coupling by default; `[spray.coupling] mode = "two-way"` makes
 //! the drag a source of the gas momentum (SP2). One process: parcel
@@ -33,14 +38,16 @@ pub mod datum;
 pub mod device;
 pub mod equilibrium;
 pub mod nozzle;
+pub mod nuclei;
 pub mod sizes;
 pub mod spray;
+pub mod spreading;
 
 pub use config::{
     BoundaryMode, Breakup, BreakupModel, Collision, CollisionModel, Coupling, CouplingMode,
     Dispersion, DragLaw, Ecn, Equilibrium, Evaporation, EvaporationModel, Film, FilmFluid,
-    Injector, Liquid, Passes, PassesName, Penetration, PengRobinson, Sample, Samples, Saturation,
-    SprayBoundary, SpraySection, Steady, Tracker, TurbulenceCoupling,
+    Injector, Liquid, LiquidVolume, Passes, PassesName, Penetration, PengRobinson, Sample, Samples,
+    Saturation, SprayBoundary, SpraySection, Steady, Tracker, TurbulenceCoupling,
 };
 pub use coupling::{CellSources, Delta, Record, StepBooks, limiter_factor};
 pub use datum::{Bound, Datum, DatumTally, HistSpec, Moments, Shape, Stats, Surface, Volume};
@@ -56,3 +63,4 @@ pub use spray::{
     StreamBooks, StreamPass, Streams, Tally, Vapour, Wet, WetBook, fog_parcel, injector_stats,
     injector_stats_mirrored, moments_of,
 };
+pub use spreading::{SpreadGas, Spreading};

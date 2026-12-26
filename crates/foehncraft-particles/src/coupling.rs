@@ -217,6 +217,28 @@ pub struct CellSources {
 }
 
 impl CellSources {
+    /// Empty sums of `cells` (ascending).
+    pub(crate) fn zeros(cells: Vec<u32>) -> Self {
+        let n = cells.len();
+        let z = || vec![0.0; n];
+        Self {
+            cells,
+            impulse: vec![[0.0; 3]; n],
+            slope: z(),
+            heat: z(),
+            heat_slope: z(),
+            vapour: z(),
+            vapour_slope: z(),
+            vapour_slope_h: z(),
+            evaporated: z(),
+            turb: z(),
+            latent: z(),
+            vapour_abs: z(),
+            latent_abs: z(),
+            records: vec![0; n],
+        }
+    }
+
     /// The sorted sums of `records` (any order on entry).
     pub fn from_records(records: &[Record]) -> Self {
         let mut ix: Vec<usize> = (0..records.len()).collect();

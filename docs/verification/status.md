@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**276 features: 51 verified, 224 partial, 1 unverified.**
+**279 features: 51 verified, 227 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -149,6 +149,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Flow models | [Hydrogen and ammonia chemistry of the Lund model with pressure-dependent (PLOG) rates (stage H0)](#chemistry-hydrogen) | partial |
 | Flow models | [Balanced splitting of transport and chemistry in a laminar flame: the reactor of each cell forced by the transport rate, in two passes per step (D438)](#chemistry-balanced_splitting) | partial |
 | Flow models | [Mixture-averaged species diffusion with the thermal diffusion of H and H2 (stage H0)](#species-mixture_averaged) | partial |
+| Flow models | [Explicit density-based path for detonations and blast waves, with the induction-time detonation of hydrogen-air (relief valve stages RV6 to RV8)](#compressible-explicit) | partial |
 | Flow models | [Premixed lean hydrogen that burns by its flame speed on the all-speed form, vented by a spring relief plate (relief valve stages RV4, RV5)](#chemistry-flame_speed) | partial |
 | Flow models | [Turbulent flames: eddy dissipation concept with the stiff integrator in the fine structures, eddy dissipation model as fallback, steady and transient RANS (L2, steam furnace SF3)](#chemistry-turbulent) | partial |
 | Flow models | [Solid fuels as an equivalent gas: element- and energy-closing volatile split, the gas at the surface of a bed at a preset temperature (step 35, BFB-2a)](#fuel-surrogate) | partial |
@@ -239,6 +240,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Sprays | [High-pressure droplet surface: Peng-Robinson phase equilibrium and latent heat (Spray A, SA1, D311, D312, D314)](#sprays-high-pressure-surface) | partial |
 | Sprays | [Real-fluid gas film of the Peng-Robinson surface: Chung dense-fluid transport, Riazi-Whitson diffusivity, Peng-Robinson density and c_p (Spray A, SA2, D313)](#sprays-high-pressure-film) | partial |
 | Sprays | [Distorted drops: the Corrected Distortion model for drag and evaporation (Spray A, SA4 part 1, D316)](#sprays-corrected-distortion) | partial |
+| Sprays | [Dense sprays: the liquid volume in the gas equations and the exchange over a sphere (Spray A, SA4 part 2, D316)](#sprays-dense) | partial |
 | Sprays | [Drop collisions: no-time-counter sampling with O'Rourke's coalescence and grazing separation (D331), optionally with the bouncing and reflexive separation of Post and Abraham (D378) and collision cells of their own, turned and shifted at random every step (D379)](#sprays-collision) | partial |
 | Sprays | [Injector and nozzle devices: a mounted frame with its holes; injectors that name a hole (D340 to D342)](#sprays-injector-devices) | partial |
 | Sprays | [Injector device surfaces: standard gasoline and diesel tips or the user's STL, placed and written with the spray (D343 to D345)](#sprays-injector-device-surfaces) | partial |
@@ -281,6 +283,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)](#multiphase-two-fluid-phase-turbulence) | partial |
 | Multiphase | [Full enthalpy of every phase in the two-fluid model: a temperature per phase, heat exchange between the phases (Ranz-Marshall in series with an inside Nusselt number), density as constant, ideal gas or IF97 at the local pressure with the compressibility in the fractions and the pressure equation, flashing and condensation of water at the local saturation temperature (L3, MP5c)](#multiphase-two-fluid-energy) | partial |
 | Multiphase | [Cavitation in the two-fluid model: vapour bubbles that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size; the rate and volume sources corrected after the pressure solve, saturated vapour in the bubbles, sheet cavities up to 99 % vapour with the blending, the Delft venturi against X-ray void fractions; water and the liquids of the library (nitrogen, parahydrogen) with a thermal bound of the rate, dense clouds carried by small drops (step 36, CV1, CV2, CV2b)](#multiphase-two-fluid-cavitation) | partial |
+| Multiphase | [Cavitation nuclei as parcels: gas bubbles of given sizes carried by a transient liquid flow, their radius from the equation of Keller and Miksis; the share of each size that cavitates; and the hybrid that hands large bubbles to the vapour phase of the two-fluid model and takes small ones back (step 36, CV7)](#multiphase-cavitation-nuclei) | partial |
 | Multiphase | [The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)](#multiphase-nozzle-handover) | partial |
 | Multiphase | [Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)](#multiphase-wall-boiling) | partial |
 | Multiphase | [Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)](#fog-qmom) | partial |
@@ -2588,6 +2591,34 @@ Gaps:
 - no polar corrections of the binary coefficients (H2O pairs, the Stockmayer potential of the TRANSPORT package) and no Dufour effect
 - not coupled to spray evaporation (refused) and checked on 1D laminar flames only; the pure-species conductivity stays the Eucken mean of SF1
 
+<a id="compressible-explicit"></a>
+
+### Explicit density-based path for detonations and blast waves, with the induction-time detonation of hydrogen-air (relief valve stages RV6 to RV8)
+
+**partial** (gaps written) · id `compressible.explicit` · switch `[compressible] method = "explicit", [chemistry.detonation]` · decisions D560, D561
+
+- exact: [`a_wall_stops_a_shock_as_the_exact_solution`](../../crates/foehncraft-flow/src/explicit/flux.rs): the flux of a wall against the exact reflected state
+- exact: [`shock_tube_mach5`](../../examples/cases/flow/shock_tube_mach5.toml): a shock at Mach 4.8 on 400 cells: mean distance from the exact Riemann solution 0.15 % (density), 0.42 % (velocity), 0.10 % (pressure) (passes in CI (set linux), not yet in the manual) ([results](../gallery/moving-solids.md#relief-valve-detonation))
+- exact: [`a_strong_shock_lies_on_the_exact_solution`](../../crates/foehncraft-flow/tests/explicit.rs): first order at the jumps: the distance falls by 3.9 from 200 to 800 cells
+- exact: [`detonation_tube`](../../examples/cases/flow/detonation_tube.toml): a detonation in stoichiometric hydrogen-air at 1993 m/s against 1986 m/s of the exact Chapman-Jouguet state of its gas (+0.35 %), the same on 100 to 1600 cells; mass and energy to 1e-13 (passes in CI (set linux), not yet in the manual) ([results](../gallery/moving-solids.md#relief-valve-detonation))
+- reference-data: [`chapman_jouguet_of_hydrogen_air`](../../crates/foehncraft-flow/src/chemistry/detonation.rs): the Chapman-Jouguet state of stoichiometric hydrogen-air from the equilibrium of konnov-h2: 1975 m/s and 15.9 bar against the published 1968 m/s and 15.6 bar
+- consistency: [`a_moving_mesh_leaves_gas_at_rest_alone`](../../crates/foehncraft-flow/tests/explicit.rs): gas at rest stays at rest while a body moves the mesh
+- consistency: [`hydrogen_container_detonation`](../../examples/cases/flow/hydrogen_container_detonation.toml): a detonation in the container with the relief plate on a moving mesh: the wave reaches the far wall at 2.9 ms, mass and energy close to round-off (tools/check/relief_valve_detonation.py) (passes in CI (set linux), not yet in the manual) ([results](../gallery/moving-solids.md#relief-valve-detonation))
+- consistency: [`hydrogen_container_ddt`](../../examples/cases/flow/hydrogen_container_ddt.toml): a flame between stacks of cargo turns into a detonation without a switch between models: the front ends at 1979 m/s, the exact Chapman-Jouguet speed of the fresh gas is 1991 m/s (-0.6 %); mass and energy close to round-off (tools/check/relief_valve_detonation.py --only cargo) (passes in CI (set linux), not yet in the manual) ([results](../gallery/moving-solids.md#relief-valve-flame-to-detonation))
+- consistency: [`hydrogen_container_3d`](../../examples/cases/flow/hydrogen_container_3d.toml): stage RV8, the loaded container in 3D on 378 136 cells: the plate lifts off at 24.1 ms, the first self-ignition at 27.7 ms, the front over the last 0.9 m at 2080 m/s against the exact Chapman-Jouguet speed of 1991 m/s (+4 %, still slowing down), mass to 1.2e-13 and energy to 7e-15 on the moving mesh (tools/check/relief_valve_3d.py --full) (passes in CI (set linux), not yet in the manual) ([results](../gallery/moving-solids.md#relief-valve-3d))
+- contract (bitwise): [`a_restart_and_the_threads_leave_the_bits`](../../crates/foehncraft-flow/tests/explicit.rs): restart and thread count leave the bits of the container run; a continued run reports the highest pressure and the first ignition of the whole run
+- contract (diagnostics): [`the_explicit_path_says_what_it_does_not_run`](../../crates/foehncraft-flow/tests/explicit.rs): settings outside its scope are refused with CMP001
+
+Gaps:
+
+- a demonstration for the container: no measured blast pressure or impulse is compared (owner decision, RV card 9)
+- Euler equations only: no friction, heat conduction, turbulence model or gravity; no GPU, no ranks; at most four species
+- the transition from a flame to a detonation is not predicted: the wrinkling factor of the burning speed is a set value, and the place and time of the first ignition move with it and with the mesh
+- the cellular structure of a detonation is not resolved: the pattern of the highest pressure follows the mesh, and a limit of propagation (narrow gaps, lean mixtures) is not predicted
+- ignition delays only for hydrogen in air from 700 K
+
+Range: mach 0 … 5.
+
 <a id="chemistry-flame_speed"></a>
 
 ### Premixed lean hydrogen that burns by its flame speed on the all-speed form, vented by a spring relief plate (relief valve stages RV4, RV5)
@@ -2606,7 +2637,7 @@ Gaps:
 - a demonstration, not a validated vented deflagration: no measured overpressure is compared (owner decision, RV card 9); the leading-point factor and the wrinkling are set values
 - one global step H2 + 1/2 O2 -> H2O; the burnt state is complete combustion, no dissociation (about 2240 K at 20 vol%)
 - the flame is 2 to 3 cells thick on the mesh; the burning speed is not corrected for the resolved wrinkling and a 2D flame grows differently from a 3D one
-- no detonation and no transition to detonation (RV6, RV7 deferred by the owner)
+- no detonation on the all-speed form: it runs on the explicit path (compressible.explicit)
 - the vented container converges its outer iterations only partly at 10 per step: continuity of the last step -5.7e-4 of the largest boundary flow (RUN007, accepted in CI), first-law balance of the run 2.3 %; 20 iterations made the jet at the vent edge unstable
 - harmonic morphing folds the mesh past about 22 cm of lift: the container's stop is at 15 cm (cell layering MS1b)
 - linear upwind species transport needs bounded faces (barth-jespersen, bounded = true) or it undershoots the fuel of the burnt gas (+1.3 % on the closed-box pressure)
@@ -4308,8 +4339,34 @@ Gaps:
 - the Spray A liquid length is 24 % (dynamic drag) and 32 % (Corrected Distortion) short of the measured 11.2 mm: the untuned KH-ACT constants give drops of about 1 um; the model shortens the liquid length as in the paper, away from the measurement here
 - one run per law on a coarse mesh (0.5 mm along the axis, ECN asks for 0.25 mm), no ensemble; the difference between the laws (0.9 mm) lies within the scatter of the Corrected Distortion run (s.d. 1.6 mm)
 - the correlations of Feng and Michaelides (2001) and of Richter and Nikrityuk (2012) are taken as Nguyen et al. (2022) print them, not yet checked against the originals
-- SA4 part 2 not done: the liquid volume does not displace the gas and the sources are not spread over a fixed radius; no collisions
+- the runs were made before #527, which corrected the vapour enthalpy of the gas with the Peng-Robinson surface (the gas stayed too hot, which shortens the liquid length); not rerun
 - `spray_a_distortion_injectors` has no run in the verification manual or in CI
+
+<a id="sprays-dense"></a>
+
+### Dense sprays: the liquid volume in the gas equations and the exchange over a sphere (Spray A, SA4 part 2, D316)
+
+**partial** (a model without reference data; gaps written) · id `sprays.dense` · switch `[spray.coupling] spreading_radius, liquid_volume = "displaces-gas"` · decisions D316
+
+- exact: [`the_weights_add_up_and_a_small_sphere_is_the_cell`](../../crates/foehncraft-particles/tests/spreading.rs): the weights of every sphere add up to 1 (1e-12); a sphere far smaller than the cells is the exchange in the parcel's own cell
+- exact: [`the_mean_of_a_linear_gas_is_the_gas`](../../crates/foehncraft-particles/tests/spreading.rs): the mean over a sphere inside a uniform mesh of a linear gas field is the field
+- consistency: [`a_quarter_domain_exchanges_as_the_whole`](../../crates/foehncraft-particles/tests/spreading.rs): a quarter domain with two symmetry planes gives the exchange of the whole domain
+- contract (bitwise): [`the_books_close_and_the_bits_do_not_depend_on_the_threads`](../../crates/foehncraft-particles/tests/spreading.rs): gas and parcels get equal and opposite momentum, heat and vapour, the same bits on 1 and 4 threads
+- contract (diagnostics): [`planes_without_a_finite_set_of_images_are_refused`](../../crates/foehncraft-particles/tests/spreading.rs): two parallel planes within the reach of the sphere are refused
+- exact: [`the_liquid_pushes_its_volume_of_gas_out`](../../crates/foehncraft-flow/tests/spray_coupling.rs): 60 kg of drops in 1 m3 of gas of the same temperature push out exactly their volume of gas (6 %, 1e-6), the gas mass account closes to 1e-9
+- consistency: [`the_dense_duct_closes_its_books`](../../crates/foehncraft-flow/tests/spray_evaporation.rs): an evaporating duct with both terms: pairs of vapour, momentum and heat zero to the bit, the parcel accounts to 1e-12, the gas mass of every step to 1e-5 with twelve outer iterations
+- contract (bitwise): [`the_dense_duct_gives_the_same_bits_on_any_number_of_threads`](../../crates/foehncraft-flow/tests/spray_evaporation.rs): the same spray.csv bitwise on 1 and 4 threads
+- exact: [`both_surface_laws_cool_the_gas_alike`](../../crates/foehncraft-flow/tests/spray_evaporation.rs): a box where all of the liquid evaporates ends at one gas temperature with the Peng-Robinson surface and with Raoult's law (0.2 K); before #527 the Peng-Robinson one ended 19 K too hot
+- contract (diagnostics): [`spray_a_dense`](../../examples/cases/flow/spray_a_dense.toml): ECN Spray A as a dense spray to 0.1 ms on a 0.5 and a 0.25 mm mesh: the liquid length 5 % and the vapour penetration 4 % apart with the exchange over a sphere of 0.5 mm; in the own cell both runs diverge (passes in CI (set long), not yet in the manual) ([results](../gallery/sprays.md#spray-dense))
+- contract (schema): [`spray_a_dense_injectors`](../../examples/cases/flow/spray_a_dense_injectors.toml): the included injector file of spray_a_dense ([results](../cases/flow.md#lagrangian-sprays)) **missing**
+
+Gaps:
+
+- with the exchange in the own cell and a variable gas density Spray A diverges at 0.04 ms (0.5 and 0.25 mm meshes, also with eight passes); the cause beyond the high load of the cell is not studied
+- Spray A on two meshes to 0.1 ms only; the liquid length differs by 5 %, no measurement compared (SA6)
+- the parcels feel no pressure-gradient force and the diffusive fluxes of the gas take no share of the liquid
+- the averaged gas is formed on the CPU threads: with either key a GPU run tracks its parcels on the host
+- `spray_a_dense_injectors` has no run in the verification manual or in CI
 
 <a id="sprays-collision"></a>
 
@@ -4876,7 +4933,8 @@ Gaps:
 
 - exact: [`sealed_gradients_stay_exact_for_linear_fields`](../../crates/foehncraft-flow/src/valve.rs): least-squares weights without the cell across each seal face (Sherman-Morrison) give the exact gradient of a linear field in every cell, to 1e-8; the dropped entries are zero
 - consistency: [`morphing_weights_are_bounded_and_keep_cells_positive`](../../crates/foehncraft-flow/src/valve.rs): harmonic, distance and inverse-distance weights: 1 on the body, 0 on the fixed boundaries, in [0, 1]; no folded face and positive volumes with the plate at its 40 mm stop
-- consistency: [`morphing_benchmark_at_full_lift`](../../crates/foehncraft-flow/src/valve.rs): morphing benchmark on the blowdown mesh at the stop: smallest volume ratio, largest non-orthogonality, first lift with a folded face for the three methods
+- consistency: [`morphing_benchmark_at_full_lift`](../../crates/foehncraft-flow/src/valve.rs): morphing benchmark on the blowdown mesh at the stop: smallest volume ratio, largest non-orthogonality, first lift with a folded face for the harmonic, distance and inverse-distance weights
+- exact: [`column_morphing_takes_a_lift_of_nine_tenths_of_the_space`](../../crates/foehncraft-flow/src/valve.rs): stage RV8: with the column weights a plate lifts through nine tenths of the space above it; every cell keeps a positive volume and those above the plate shrink by the share of the lift
 - exact: [`plate_lifts_off_with_its_net_force`](../../crates/foehncraft-flow/tests/relief_valve.rs): the plate leaves its seat in the first step with the acceleration of (p_box - p_out) 0.5 m minus the preload: lift after 10 steps between 0.7 and 1.0 of 1/2 a t^2
 - consistency: [`closed_seal_holds_the_box`](../../crates/foehncraft-flow/tests/relief_valve.rs): a preload above the pressure force: the plate stays seated and the closed seal lets no gas out (below 1e-9 kg/s)
 - contract (bitwise): [`moving_body_restart_continues_bit_identically`](../../crates/foehncraft-flow/tests/relief_valve.rs): a run continued from its restart file (with the body's state) ends bit for bit as the run without a stop
@@ -4890,7 +4948,7 @@ Gaps:
 
 - a demonstration, not validated: no measurement of a spring relief valve is compared (owner decision, RV card 9); the 0D band is an own model with a range of discharge coefficients
 - explicit staggered coupling: the body moves with the flow force of the step before; no coupling inside the step (Aitken, IQN-ILS) and no added-mass stabiliser, so liquids and light bodies are refused (MOV010)
-- morphing only: one body that translates; cell layering for long lifts (MS1b), immersed moving bodies (MS1c) and hinged bodies in the flow not yet
+- morphing only: one body that translates; the column weights take long lifts off a flat seat, but the cells of the gap stretch with it and their number stays (no cell layering, MS1b); immersed moving bodies (MS1c) and hinged bodies in the flow not yet
 - one rank; on a GPU the body, the morphing, the geometry and the rebuild of the solver stay on the host every step (transient.mesh_motion.host_seconds in flow.json); since GPU plan G3 the all-speed terms of the step run on the device as on a mesh at rest and the rebuild no longer loads the kernels again; the discretisation and the multigrid setup on the device are a later stage
 - the GPU check gates the valve lift at 2e-3 relative and prints the field differences: the valve is sensitive, a change of the spring preload by 1e-12 moves the 10 ms lift on the CPU alone by about 1e-3, so the rounding of the GPU sums can move the path of the plate; at 6 900 cells the GPU is no faster than one CPU thread (1.02e5 ns per cell step on the GPU against 1.07e5 on the CPU), and the host part of the mesh motion is larger on the GPU (38 s against 9 s)
 - the seal is a set of interior faces switched to walls while the body is seated; heat still conducts across them; no minimum gap with a leak flow
@@ -5392,6 +5450,33 @@ Gaps:
 - the collapse heat ledger is off by 6 %: the share of vapour volume that leaves through an open boundary while liquid enters (the boundary faces of the fraction transport, MP5a), not the cavitation
 - the Delft venturi at sigma 0.40 (bubbly shock) runs 20 ms and its sheet is still growing: cross-section means 0.288, 0.282, 0.258, 0.218, 0.147, 0.063 against 0.210, 0.252, 0.214, 0.158, 0.146, 0.099 measured at x/L 0.086 to 0.898 are those of a growing sheet, not of the shedding cycle (some 100 ms needed); last-step volume account 4.5e-5
 - the Delft venturi is a 2 degree wedge at sigma 1.0, averaged over 10 ms (about one cycle): near the throat the time-mean void is less than half the measured (0.007 against 0.090 at x/L 0.14, a thin sheet) and the shed clouds lie in a band at r/R 0.8 where the measured void is flat; the outer iterations stay at their cap of 10 there and the volume account of single steps reaches 5e-6 (the 20 ms run ends with RUN007, status 2)
+
+<a id="multiphase-cavitation-nuclei"></a>
+
+### Cavitation nuclei as parcels: gas bubbles of given sizes carried by a transient liquid flow, their radius from the equation of Keller and Miksis; the share of each size that cavitates; and the hybrid that hands large bubbles to the vapour phase of the two-fluid model and takes small ones back (step 36, CV7)
+
+**partial** (a model without reference data; gaps written) · id `multiphase.cavitation-nuclei` · switch `[nuclei], [nuclei.hybrid]` · decisions D477
+
+- exact: [`rayleigh_collapse_time`](../../crates/foehncraft-kernels/src/nucleus.rs): an empty cavity collapses in 0.914681 R0 sqrt(rho/dp) (Rayleigh 1917)
+- consistency: [`the_method_is_of_order_four`](../../crates/foehncraft-kernels/src/nucleus.rs): the error of fixed steps falls 16 times per halving
+- exact: [`a_nucleus_rings_at_its_frequency`](../../crates/foehncraft-kernels/src/nucleus.rs): a small push rings at the natural frequency with the viscous and the acoustic damping
+- exact: [`growth_starts_at_the_critical_pressure`](../../crates/foehncraft-kernels/src/nucleus.rs): a nucleus rests just above Blake's critical pressure and grows without limit just below it
+- exact: [`bubbles_rise_and_run_ahead`](../../crates/foehncraft-kernels/src/nucleus.rs): rise at the balance of drag and buoyancy, three times the acceleration of the liquid without drag
+- consistency: [`a_uniform_flow_keeps_the_concentration`](../../crates/foehncraft-particles/tests/nuclei.rs): a channel keeps the concentration of its nuclei, and the book of released, escaped and present nuclei closes
+- exact: [`a_vortex_draws_the_bubbles_in`](../../crates/foehncraft-particles/tests/nuclei.rs): the drift to the axis of a vortex equals 2/9 R^2 Omega^2 / nu to 0.5 %
+- exact: [`blakes_threshold_sorts_the_nuclei`](../../crates/foehncraft-particles/tests/nuclei.rs): between the critical pressures of two sizes only the large nuclei grow; number and volume handed over and taken back add up
+- consistency: [`the_hybrid_makes_the_vapour_of_its_nuclei`](../../crates/foehncraft-flow/tests/nuclei.rs): a box opened to a low pressure: the bubbles of the hybrid grow as fast as those of the vapour phase with the same nuclei to 0.1 %, and no nucleus is lost
+- exact: [`restart_keeps_the_nuclei`](../../crates/foehncraft-flow/tests/nuclei.rs): a run in two parts gives the parcels and the vapour of one run
+- consistency: [`cavitation_nuclei_inception`](../../examples/cases/flow/cavitation_nuclei_inception.toml): slot orifice at 12 kPa, lowest pressure on a path about -30 kPa: the share that cavitates falls to zero between 4 um (Blake -24.7 kPa, 1 of 376) and 3 um (-35.6 kPa, 0 of 397) (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#cavitation-nuclei))
+- consistency: [`two_fluid_cavitation_nuclei`](../../examples/cases/flow/two_fluid_cavitation_nuclei.toml): the hybrid with nuclei of 20 um has 0.1234 mm3 of vapour at 3 ms, the vapour phase alone 0.1240 mm3 (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#cavitation-nuclei))
+- contract (diagnostics): [`refusals`](../../crates/foehncraft-flow/tests/nuclei.rs): NUC001 and NUC002 for values and settings that cannot be
+
+Gaps:
+
+- no comparison with a measured inception number or a measured spectrum of nuclei
+- small parcels take no room in the liquid: their volume enters the continuity only when they become vapour, spread over smoothing_steps
+- no steady runs, rotating or moving meshes, periodic boundaries, volume of fluid or energy; bubbles do not merge, split or exchange gas with the liquid
+- runs on one process on the CPU
 
 <a id="multiphase-nozzle-handover"></a>
 

@@ -147,6 +147,8 @@ FLOW = {
         "two_fluid_cavitation_hord_ogive",
         # liquid hydrogen on the same ogive (CV3)
         "two_fluid_cavitation_hord_ogive_hydrogen",
+        # nuclei of cavitation as parcels, alone and as a hybrid with the vapour (CV7)
+        "cavitation_nuclei_inception", "two_fluid_cavitation_nuclei",
         # injector nozzles that write their hand-over file, and a spray that reads one (CV4)
         "two_fluid_cavitation_winklhofer", "two_fluid_cavitation_spray_c", "two_fluid_nozzle_spray_a",
         "spray_c_handover",
@@ -167,6 +169,13 @@ FLOW = {
         # RV5): the closed box, its first 10 of 120 ms, and the vented
         # container, its first 5 of 250 ms (the gallery has the whole runs)
         "hydrogen_deflagration_closed_box", "hydrogen_container_relief_valve",
+        # the explicit path (relief valve stage RV6): a Mach 4.8 shock and a
+        # detonation in tubes (seconds), the container's first 0.3 of 12 ms (ARGS)
+        "shock_tube_mach5", "detonation_tube", "hydrogen_container_detonation",
+        # a flame that turns into a detonation (RV7): its first 0.5 of 30 ms (ARGS)
+        "hydrogen_container_ddt",
+        # the container in 3D (RV8): its first 0.05 of 30 ms (ARGS)
+        "hydrogen_container_3d",
         # the relief plate on the block grid (stages BV2, BV3): the blowdown's
         # first 2 of 30 ms (it lifts, the smoother runs) and the hydrogen
         # container's first 5 of 250 ms
@@ -285,7 +294,7 @@ FLOW = {
         "immersed_stokes_sphere", "immersed_cut_stl_sphere_array", "spray_saturation_steady",
         "spray_breakup", "spray_brno", "spray_chamber_ecn", "motion_piston_cooled_walls", "spray_g_g1",
         "spray_g_g1_grid_aligned", "spray_g_g1_grid_turned",
-        "ranks_cylinder_species_statistics", "spray_a_distortion",
+        "ranks_cylinder_species_statistics", "spray_a_distortion", "spray_a_dense",
         "immersed_cut_plate_keps", "immersed_cut_plate_fitted", "immersed_cut_pin_cht",
         "immersed_cut_blown_cylinder", "immersed_cut_taylor_couette",
         "immersed_refine_cylinder_re20", "immersed_refine_mms",
@@ -367,7 +376,8 @@ ALLOWED_FAILURE = {
 }
 # Extra arguments of a case in CI: the ECN Spray G run (1.2 ms, about 30
 # minutes on 4 threads) and the Spray A run (0.6 ms, about 30 minutes on 2
-# threads) run their first 0.1 ms there; the gallery has the whole runs.
+# threads) run their first 0.1 ms there (the dense one 0.03 ms); the gallery
+# has the whole runs.
 ARGS = {
     # the channel LES (LES2): 200 of its 4000 steps; the statistics start at t = 5
     F + "les_channel_re180.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
@@ -385,6 +395,7 @@ ARGS = {
     F + "spray_g_g1_grid_aligned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_g_g1_grid_turned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_distortion.toml": ["--set", "time.end_time=1e-4"],
+    F + "spray_a_dense.toml": ["--set", "time.end_time=3e-5"],
     # the cellular hydrogen flame (H1): 200 of its 2000 steps (4 ms, the cells form)
     F + "flame_hydrogen_cellular_konnov.toml": ["--set", "time.steps=200"],
     # the low-Mach hydrogen-air contact (stage AS8c): its first 5 of 20 ms, half a minute
@@ -395,6 +406,9 @@ ARGS = {
     # (200 steps) and the container's first 5 of 250 ms (50 steps), each under a minute
     F + "hydrogen_deflagration_closed_box.toml": ["--set", "time.end_time=0.01", "--set", "output.fields_times=[]"],
     F + "hydrogen_container_relief_valve.toml": ["--set", "time.end_time=0.005"],
+    F + "hydrogen_container_detonation.toml": ["--set", "time.end_time=0.0003"],
+    F + "hydrogen_container_ddt.toml": ["--set", "time.end_time=0.0005"],
+    F + "hydrogen_container_3d.toml": ["--set", "time.end_time=0.00005"],
     # the relief plate on the block grid (BV3): the blowdown's first 2 of 30 ms
     # (100 steps) and the container's first 5 of 250 ms (50 steps)
     F + "relief_valve_block_blowdown.toml": ["--set", "time.end_time=0.002", "--set", "run.restart_times=[]"],
@@ -474,6 +488,9 @@ ARGS = {
     # injector nozzles (CV4): 4700 to 5600 steps in the gallery, the first 100 here
     F + "two_fluid_cavitation_winklhofer.toml": ["--set", "time.steps=100"],
     F + "two_fluid_cavitation_spray_c.toml": ["--set", "time.steps=100"],
+    # the nuclei in the slot orifice (CV7): 2 000 and 1 500 steps in the gallery
+    F + "cavitation_nuclei_inception.toml": ["--set", "time.steps=200"],
+    F + "two_fluid_cavitation_nuclei.toml": ["--set", "time.steps=200"],
     F + "two_fluid_nozzle_spray_a.toml": ["--set", "time.steps=100"],
     F + "spray_c_handover.toml": ["--set", "time.end_time=4e-5"],
     # wall boiling (MP4): 2 s of flow in the gallery, the first 0.1 s here

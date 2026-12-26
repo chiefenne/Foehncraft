@@ -48,7 +48,7 @@ use std::collections::BTreeMap;
 
 #[path = "twofluid_cavitation.rs"]
 pub mod cavitation;
-pub use cavitation::{CavitationSection, CavitationTotals};
+pub use cavitation::{CavitationSection, CavitationTotals, VapourPressure};
 
 /// The universal gas constant (J/(mol K)).
 const R_UNIVERSAL: f64 = 8.314_462_618;
@@ -439,6 +439,11 @@ impl Energy {
 
     fn all(&self) -> impl Iterator<Item = &PhaseHeat> {
         std::iter::once(&self.liquid).chain(&self.disp)
+    }
+
+    /// The base of the absolute pressure per cell.
+    pub(super) fn p_base(&self) -> Buf {
+        self.p_base
     }
 
     /// The cell arrays of a restart file: per phase T and ρ, and the
@@ -840,8 +845,13 @@ fn start_inner(fl: &mut Flow, tf: &TwoFluid, en: &mut Energy, dt: f64) -> Result
         dev.copy(h.rho, h.rho_old)?;
     }
     en.totals.volume_source_max = smax;
-    // cavitation: the vapour of the last step's rate, the bubble size
+    // cavitation: the vapour of the last step's rate, the bubble size, and
+    // the volume that the nuclei brought or took (CV7)
     if let Some(c) = &en.cav {
+        if let Some((x, share)) = c.exchange {
+            dev.lincomb(en.src_base, 1.0, en.src_base, -share / dt, x)?;
+            dev.lincomb(x, 1.0 - share, x, 0.0, x)?;
+        }
         return cavitation::start(fl, tf, en, c, dt);
     }
     // the phase change at the saturation temperature of the local pressure
@@ -885,6 +895,19 @@ fn start_inner(fl: &mut Flow, tf: &TwoFluid, en: &mut Energy, dt: f64) -> Result
         en.totals.vapour_made_sum = Some(en.totals.vapour_made_sum.unwrap_or(0.0) + made * dt);
     }
     Ok(())
+}
+
+/// [`super::nuclei_exchange`] in the vapour of cavitation.
+pub(super) fn nuclei_exchange(
+    fl: &mut Flow,
+    tf: &TwoFluid,
+    given: &[crate::twofluid::CellBubbles],
+    back: impl Fn(usize, f64, f64) -> bool,
+) -> Result<(Vec<crate::twofluid::CellBubbles>, f64)> {
+    match tf.energy.as_deref().and_then(|e| e.cav.as_ref()) {
+        Some(c) => cavitation::exchange(fl, tf, c, given, back),
+        None => Ok((Vec::new(), 0.0)),
+    }
 }
 
 /// Step (2), in each outer iteration before the pressure equation: ρ_k of

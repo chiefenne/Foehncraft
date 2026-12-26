@@ -20,16 +20,16 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Thermal radiation](recipes/radiation.md) | the radiation of a prescribed temperature field by Monte Carlo bundles: walls, noise, threads, ranks and the GPU, the checks against exact solutions | 259, 281, 380, 384, 384a, 383, 385, 386, 387, 387a, 387f, 393c, 406r, 406s, 406t, 525 |
 | [Turbulence models](recipes/turbulence.md) | RANS turbulence models: the model, the wall treatment by the mesh, inlet turbulence, roughness, the near-wall checks, curvature correction and QCR on any mesh, the internal flows of D45 (pipe, diffuser, U-bend) | 68, 71, 73, 74, 88, 89, 90, 113, 115, 141, 140, 194, 193, 199, 197, 388b, 388d, 204 |
 | [Boundary conditions](recipes/boundary-conditions.md) | slip walls, wedges for axisymmetric flow, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute or gauge pressure values (D239) | 29, 67, 425, 426, 220 |
-| [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d |
+| [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d, 527 |
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275, 407p |
-| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502, 526 |
+| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502, 526, 558 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
 | [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 521 |
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516 |
 | [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
 | [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
-| [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 417, 419, 421, 424, 430, 453 |
+| [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 417, 419, 421, 424, 430, 453, 530, 531, 533 |
 | [Large-eddy simulation](recipes/les.md) | low-dissipation transient flow: `kinetic_energy_preserving`, `rhie_chow = "transient"`, reading the numerical dissipation from the ledger | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p, 507, 522 |
 | [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406u |
 | [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d, 407x, 407y, 407z, 450, 504 |
@@ -373,10 +373,15 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="mach-disk"></a>524 | [Compute an under-expanded jet with its Mach disk: mesh, still air around it, shock sensor](recipes/energy.md#mach-disk) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="gas-benchmarks"></a>525 | [Compare the gas models on an enclosure with prescribed temperature and H₂O/CO₂](recipes/radiation.md#gas-benchmarks) | [Thermal radiation](recipes/radiation.md) |
 | <a id="two-fluid-face-force"></a>526 | [Keep the layers of two phases still (face-based pressure force)](recipes/multiphase.md#two-fluid-face-force) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
+| <a id="spray-dense"></a>527 | [Let a dense spray take its room and spread its exchange](recipes/sprays.md#spray-dense) | [Lagrangian sprays](recipes/sprays.md) |
 | <a id="quickstart-t-junction"></a>528 | [Take a pipe junction from its STL to a turbulent flow with heat](recipes/energy.md#quickstart-t-junction) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="relief-valve-detonation"></a>530 | [Run a detonation or a blast wave on the explicit path](recipes/moving-solids.md#relief-valve-detonation) | [Moving meshes and solids](recipes/moving-solids.md) |
+| <a id="relief-valve-flame-to-detonation"></a>531 | [Let a flame turn into a detonation](recipes/moving-solids.md#relief-valve-flame-to-detonation) | [Moving meshes and solids](recipes/moving-solids.md) |
 | <a id="coil-spring"></a>532 | [Get the force curve of a coil spring from its wire](recipes/structure.md#coil-spring) | [Structures](recipes/structure.md) |
+| <a id="relief-valve-3d"></a>533 | [Take a relief valve to three dimensions](recipes/moving-solids.md#relief-valve-3d) | [Moving meshes and solids](recipes/moving-solids.md) |
 | <a id="region-models"></a>534 | [Make one fluid region laminar beside a turbulent one, and give a region its own turbulent Prandtl number](recipes/energy.md#region-models) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="closed-parts"></a>541 | [Seal a gas or a liquid between solids beside other fluids, with its own gravity and pressure](recipes/energy.md#closed-parts) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="cavitation-nuclei"></a>558 | [Follow the nuclei of cavitation one by one](recipes/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 
 ## Adding a feature
 

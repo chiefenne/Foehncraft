@@ -233,10 +233,24 @@ impl Deflagration {
         let s = &self.sec;
         let ratio = (p / self.p0).max(1e-3);
         let tu = self.t0 * ratio.powf((s.fresh_gamma - 1.0) / s.fresh_gamma);
-        let sl = s.laminar_speed
+        (self.laminar_at(p, tu), tu)
+    }
+
+    /// The laminar speed of fresh gas at the pressure `p` and the
+    /// temperature `tu`, however it came there (a shock heats it more than
+    /// the isentrope of [`laminar`](Self::laminar)).
+    fn laminar_at(&self, p: f64, tu: f64) -> f64 {
+        let s = &self.sec;
+        let ratio = (p / self.p0).max(1e-3);
+        s.laminar_speed
             * (tu / self.t0).powf(s.temperature_exponent)
-            * (1.0 + s.pressure_exponent * ratio.ln()).max(0.0);
-        (sl, tu)
+            * (1.0 + s.pressure_exponent * ratio.ln()).max(0.0)
+    }
+
+    /// Ξ_lp S_L of fresh gas at `p` and `tu`: the burning speed without the
+    /// Darrieus–Landau wrinkling and without turbulence.
+    pub fn leading_speed(&self, p: f64, tu: f64) -> f64 {
+        self.sec.leading_point * self.laminar_at(p, tu)
     }
 
     /// The Darrieus–Landau factor at a point.
