@@ -182,18 +182,25 @@ fn an_alloy_freezes_with_two_fronts() {
         let t = with(&front(), "[200, 1, 1]", &format!("[{n}, 1, 1]"));
         let t = with(&t, "time_step = 0.05", &format!("time_step = {dt}"));
         let t = with(&t, "scalar_max_error = 0.5", "scalar_max_error = 5.0");
-        let t = format!("{t}\n[run]\nrestart_final = true\n");
+        // (the records are read from the restart file, which is HDF5)
+        let kept = cfg!(feature = "hdf5");
+        let t = format!("{t}\n[run]\nrestart_final = {kept}\n");
         let (r, dir) = run_text(&t, &format!("front{n}"));
         closes(&r, 1e-7);
         e.push(l2(&r));
-        off.push(records(&dir, 0.2 / f64::from(n)));
+        if kept {
+            off.push(records(&dir, 0.2 / f64::from(n)));
+        }
         // one pool: the melt ahead of the front
         assert_eq!(last(&dir, "casting.csv", "fluid_pools"), 1.0);
         let _ = std::fs::remove_dir_all(&dir);
     }
     println!("front: errors {e:?} K; local time and Niyama off by {off:?}");
     assert!(e[2] < 0.5 && e[2] < 0.5 * e[0], "{e:?}");
-    assert!(off[2].iter().all(|x| *x < 0.05), "{off:?}");
+    assert!(
+        off.last().is_none_or(|x| x.iter().all(|x| *x < 0.05)),
+        "{off:?}"
+    );
 }
 
 /// How far the local solidification time and the number of Niyama of the
