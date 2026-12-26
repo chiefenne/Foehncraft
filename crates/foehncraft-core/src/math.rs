@@ -779,7 +779,8 @@ mod tests {
             assert_eq!(sqrt_integer(x).to_bits(), sqrt(x).to_bits(), "sqrt({x})");
         }
         for f in [sqrt, sqrt_integer] {
-            assert_eq!(f(-1.0).to_bits(), f64::NAN.to_bits());
+            // the sign bit of a NaN is not fixed by the language
+            assert!(f(-1.0).is_nan());
             assert_eq!(f(0.0).to_bits(), 0.0f64.to_bits());
             assert_eq!(f(-0.0).to_bits(), (-0.0f64).to_bits());
             assert_eq!(f(f64::INFINITY), f64::INFINITY);
