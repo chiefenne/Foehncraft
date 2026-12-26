@@ -977,8 +977,22 @@ pub(crate) fn energy_fields_any(
 }
 
 /// The end of a time step for the records of a casting
-/// ([`crate::casting`]).
+/// ([`crate::casting`]) and for its solute ([`crate::segregation`]).
 pub(crate) fn casting_step(fl: &mut crate::simplec::Flow, time: f64, dt: f64) -> Result<()> {
+    let solute = energy_fields_any(fl).is_some_and(|(sc, _)| sc.has_solute());
+    if solute {
+        let flux = match fl.cht.as_deref_mut() {
+            Some(c) => c.fe.dev.download(c.fe.f.mass_flux)?,
+            None => fl.dev.download(fl.f.mass_flux)?,
+        };
+        if let Some((sc, _)) = energy_fields_any(fl) {
+            sc.solute_step(&flux, dt);
+        }
+        // the force of the melt as the solute now lies: the next step reads
+        // it before its energy equation refreshes it, and so does a run
+        // that starts from the restart file of this step
+        fl.refresh_buoyancy()?;
+    }
     match energy_fields_any(fl) {
         Some((sc, dev)) => sc.casting_step(dev, time, dt),
         None => Ok(()),
@@ -1019,6 +1033,13 @@ pub(crate) fn restart_part(
             let f = s.phi.clone();
             (f.clone(), s.old.clone().unwrap_or(f))
         });
+    let solute = states
+        .iter()
+        .find(|s| s.name == crate::segregation::FIELD)
+        .map(|s| {
+            let c = s.phi.clone();
+            (c.clone(), s.old.clone().unwrap_or(c))
+        });
     let casting: Vec<_> = crate::casting::FIELDS
         .iter()
         .filter_map(|n| states.iter().find(|s| s.name == *n))
@@ -1035,6 +1056,7 @@ pub(crate) fn restart_part(
         matrix,
         matrix_old,
         liquid,
+        solute,
         casting,
         cell_id,
         t: st.phi,
@@ -1117,6 +1139,15 @@ pub(crate) fn load_restart(
             name: crate::melting::FIELD.into(),
             phi: remap(f),
             old: Some(remap(o)),
+            psi: None,
+            wall: None,
+        });
+    }
+    if let Some((c, path)) = &r.solute {
+        states.push(crate::scalar::ScalarState {
+            name: crate::segregation::FIELD.into(),
+            phi: remap(c),
+            old: Some(remap(path)),
             psi: None,
             wall: None,
         });

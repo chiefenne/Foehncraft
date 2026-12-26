@@ -1298,6 +1298,27 @@ gaps = [
 ]
 
 [[feature]]
+id = "energy.segregation"
+area = "Energy"
+title = "Segregation: the solute that the melt of a freezing alloy carries (step 41, stage M2)"
+switch = "[materials.<name>.melting.solute]"
+decisions = ["D592"]
+model = true
+evidence = [
+  { kind = "exact", case = "segregation_feeding", test = "crates/foehncraft-flow/src/segregation.rs::melt_that_feeds_the_mush_leaves_the_exact_solute", what = "melt that feeds a freezing mush (after Flemings & Nereo 1967): liquid fraction within 0.002, copper within 0.1 % over the mush after 200 steps, first order in time", doc = "docs/gallery/melting.md#segregation" },
+  { kind = "reference-data", case = "segregation_lead_tin", what = "the ingot of Hebditch & Hunt (1974), lead with 48 % tin: 3.6 percentage points off the tin measured at 24 places (band 7, set beforehand), correlation 0.96; 3.1 and 0.97 on 100 x 60 cells", doc = "docs/gallery/melting.md#segregation" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/segregation.rs::a_freezing_ingot_segregates_and_keeps_its_solute", what = "a closed ingot keeps its solute to 1e-11 while its melt moves it" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/segregation.rs::a_restart_keeps_the_solute", what = "a run continued from its restart file is that without a stop" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/segregation.rs::segregation_refuses_what_it_does_not_have", what = "a solute without a fitting path or with values out of range ends in MEL001" },
+]
+gaps = [
+  "one density: shrinkage does not draw melt into the mush by itself",
+  "the grains do not move, so their settling is missing; one solute",
+  "the measured ingot is computed as a plane one, without the friction of its front and back wall",
+  "the solute runs on the host, no GPU kernel yet; laminar, one rank, not below a free surface",
+]
+
+[[feature]]
 id = "energy.volume_sources"
 area = "Energy"
 title = "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)"

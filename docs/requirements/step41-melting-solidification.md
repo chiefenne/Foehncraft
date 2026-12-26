@@ -49,7 +49,7 @@ spacing, no resolved grains.
 | Stage | Content | State |
 |---|---|---|
 | M1 | freezing paths of alloys, the gap to the mould, solidification times, feeding | implemented (#584, [gallery 584](../gallery/melting.md#casting)) |
-| M2 | the solute: segregation | go given |
+| M2 | the solute that the melt carries: segregation | implemented (#592, [gallery 592](../gallery/melting.md#segregation)) |
 | M3 | grain size, dendrite spacing, hot-tear risk | go given |
 | R3 | creep and hardening by temperature | go given |
 | M4 | melt pools of welding and additive manufacturing | go given |
@@ -97,6 +97,15 @@ What M1 does:
   growth of pores with the pressure of the melt in the mush is left out: a
   form of it is under patent, and it needs gas contents that a user seldom
   has.
+- **D592** The solute is one field, its mass over the metal of a cell (melt
+  and solid), and only the melt carries it. The melt of a cell follows from
+  the solute, the temperature and the freezing path (`lever` or `scheil`,
+  for the latter with the solute that the solid keeps); so the melting range
+  moves with the solute and no table of the phases is needed. The solute
+  moves after the energy step of each time step, explicitly and in
+  sub-steps, with the mass fluxes of the flow: conservative to round-off,
+  first order in time. Enriched melt drives the flow through one expansion
+  coefficient. One density: shrinkage does not feed the mush by itself.
 - **D549** The residual stress is computed after the flow, on the mesh of the
   structure: a march through the field files of the run. A point carries no
   stress above the solidus and starts with its shape of the moment it falls

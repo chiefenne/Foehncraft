@@ -39,6 +39,7 @@ mod radiation_single_fluid;
 mod real_gas_mixture;
 mod run_ranks;
 mod schedule;
+mod segregation;
 mod session;
 mod sliding;
 mod species;

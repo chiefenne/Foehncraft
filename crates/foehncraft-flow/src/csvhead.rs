@@ -629,6 +629,35 @@ const CASTING: &[Rule] = &[
     ),
 ];
 
+const SEGREGATION: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "*_mean",
+        "",
+        "Mean mass fraction of the solute in {}",
+        "segregation",
+    ),
+    (
+        "*_min",
+        "",
+        "Smallest mass fraction of the solute in {}",
+        "segregation",
+    ),
+    (
+        "*_max",
+        "",
+        "Largest mass fraction of the solute in {}",
+        "segregation",
+    ),
+    (
+        "*_deviation",
+        "",
+        "Root mean square of C/C0 - 1 in {}",
+        "segregation",
+    ),
+];
+
 const MELTING: &[Rule] = &[
     INDEX_STEP,
     TIME,
@@ -1869,6 +1898,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "moisture" => vec![MOISTURE],
         "casting" => vec![CASTING],
         "melting" => vec![MELTING],
+        "segregation" => vec![SEGREGATION],
         "spray" => vec![SPRAY],
         "spray-histogram" => vec![SPRAY_HISTOGRAM],
         "datums" => vec![DATUMS],

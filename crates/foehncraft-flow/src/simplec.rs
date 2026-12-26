@@ -5467,6 +5467,20 @@ impl Flow {
     /// Sets up the Boussinesq buoyancy with the constants `c` (stage 7b1)
     /// and computes its arrays from the current temperature.
     pub fn attach_buoyancy(&mut self, c: crate::buoyancy::Constants) -> Result<()> {
+        // the force of a solute is taken as that of a temperature
+        let solute = match self.cht.as_deref() {
+            Some(c) => c.fe.scalars.as_ref(),
+            None => self.scalars.as_ref(),
+        }
+        .and_then(|s| s.solute_expansion())
+        .is_some();
+        crate::need!(
+            !solute || c.beta != 0.0,
+            MELTING,
+            "[materials.<name>.melting.solute] with buoyancy needs an expansion coefficient of \
+             the melt that is not 0: give [buoyancy] expansion_coefficient (a small one where \
+             only the solute counts)"
+        );
         let b =
             crate::buoyancy::Balanced::new(c, &self.disc, &self.lsq_p, &self.bc.p_zero_gradient);
         self.buoyancy = Some(Box::new(b));
@@ -5624,6 +5638,21 @@ impl Flow {
                 let from: Vec<f64> = from.unwrap_or_default();
                 for (t, from) in t.iter_mut().zip(from) {
                     *t = t.max(from);
+                }
+                // the solute of the melt (stage M2) as the temperature that
+                // makes the same force
+                let more = match self.cht.as_deref() {
+                    Some(c) => (c.fe.scalars.as_ref())
+                        .and_then(|s| s.solute_expansion())
+                        .map(|d| c.view.cell.iter().map(|&i| d[i as usize]).collect()),
+                    None => self.scalars.as_ref().and_then(|s| s.solute_expansion()),
+                };
+                let more: Vec<[f64; 3]> = more.unwrap_or_default();
+                let beta = self.buoyancy.as_ref().map_or(0.0, |b| b.constants.beta);
+                if beta != 0.0 {
+                    for (t, [a, b, from]) in t.iter_mut().zip(more) {
+                        *t += (a + b * (from - *t)) / beta;
+                    }
                 }
                 t
             }

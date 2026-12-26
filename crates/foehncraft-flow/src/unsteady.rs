@@ -2551,6 +2551,31 @@ fn run_one<F: FnMut(&str)>(
             cont,
         )?)
     };
+    // the solute of an alloy (stage M2)
+    let solutes = crate::cht::energy_fields_any(&mut fl)
+        .and_then(|(sc, _)| sc.solute_report())
+        .map_or(0, |r| r.len());
+    let mut segregation_csv = if solutes == 0 || solutes != melting_regions.len() {
+        None
+    } else {
+        let mut head = String::from("step,time");
+        for r in &melting_regions {
+            let _ = write!(head, ",{r}_mean,{r}_min,{r}_max,{r}_deviation");
+        }
+        Some(History::new(
+            out,
+            "segregation.csv",
+            &crate::case::csv_preamble(
+                "segregation",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                &head,
+            ),
+            &head,
+            cont,
+        )?)
+    };
     // the thermal stores (D275, porous plan PM3): stored heat, utilisation,
     // thermocline, and the heat transfer of the channels
     let store_regions: Vec<String> = case
@@ -3910,6 +3935,18 @@ fn run_one<F: FnMut(&str)>(
             }
             mc.row(&row);
         }
+        if let Some(mc) = segregation_csv.as_mut()
+            && n.is_multiple_of(case.output.history_every)
+            && let Some((sc, _)) = crate::cht::energy_fields_any(&mut fl)
+            && let Some(regions) = sc.solute_report()
+        {
+            let mut row = format!("{n},{:e}", rp.time);
+            for r in &regions {
+                let [lo, hi] = r.range;
+                let _ = write!(row, ",{:e},{lo:e},{hi:e},{:e}", r.mean, r.deviation);
+            }
+            mc.row(&row);
+        }
         if let Some(mc) = casting_csv.as_mut()
             && n.is_multiple_of(case.output.history_every)
             && let Some((sc, _)) = crate::cht::energy_fields_any(&mut fl)
@@ -4598,6 +4635,9 @@ fn run_one<F: FnMut(&str)>(
             if let Some(f) = melting_csv.as_mut() {
                 f.flush()?;
             }
+            if let Some(f) = segregation_csv.as_mut() {
+                f.flush()?;
+            }
             if let Some(f) = casting_csv.as_mut() {
                 f.flush()?;
             }
@@ -5077,6 +5117,9 @@ fn run_one<F: FnMut(&str)>(
         f.flush()?;
     }
     if let Some(f) = melting_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(f) = segregation_csv.as_mut() {
         f.flush()?;
     }
     if let Some(f) = casting_csv.as_mut() {

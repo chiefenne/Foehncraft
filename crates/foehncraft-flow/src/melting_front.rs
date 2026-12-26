@@ -141,6 +141,66 @@ impl Geometry {
             volume: disc.cell_volume.clone(),
         }
     }
+
+    /// The gradient of `t` in cell `c` from its neighbours of the same
+    /// material that `counts` takes: least squares, weighted with 1/d².
+    /// Directions without a neighbour (a mesh of one layer) have none.
+    pub fn slope(&self, c: usize, t: &[f64], counts: &dyn Fn(usize) -> bool) -> [f64; 3] {
+        let (mut a, mut b) = ([[0.0; 3]; 3], [0.0; 3]);
+        for &f in &self.faces[self.ptr[c] as usize..self.ptr[c + 1] as usize] {
+            let f = f as usize;
+            if self.split[f] {
+                continue;
+            }
+            let own = self.owner[f] as usize == c;
+            let n = if own {
+                self.neighbour[f]
+            } else {
+                self.owner[f]
+            } as usize;
+            if !counts(n) {
+                continue;
+            }
+            let d = if own {
+                self.reach[f]
+            } else {
+                self.reach[f].map(|x| -x)
+            };
+            let w = 1.0 / dot(d, d);
+            for i in 0..3 {
+                b[i] += w * d[i] * (t[n] - t[c]);
+                for k in 0..3 {
+                    a[i][k] += w * d[i] * d[k];
+                }
+            }
+        }
+        // (a small diagonal gives nothing where nothing is known)
+        let small = 1e-9 * (a[0][0] + a[1][1] + a[2][2]).max(f64::MIN_POSITIVE);
+        for (i, row) in a.iter_mut().enumerate() {
+            row[i] += small;
+        }
+        solve(a, b)
+    }
+}
+
+/// a x = b by Cramer's rule (a symmetric, positive definite).
+fn solve(a: [[f64; 3]; 3], b: [f64; 3]) -> [f64; 3] {
+    let det = |m: &[[f64; 3]; 3]| {
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+    };
+    let d = det(&a);
+    if d == 0.0 {
+        return [0.0; 3];
+    }
+    [0, 1, 2].map(|i| {
+        let mut m = a;
+        for (row, &x) in m.iter_mut().zip(&b) {
+            row[i] = x;
+        }
+        det(&m) / d
+    })
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
