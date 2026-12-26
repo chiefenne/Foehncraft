@@ -5,9 +5,10 @@
 Call it in the folder of the repository that holds the stopped runs of
 tools/check/sph_gear.py (target/sph-gear/). It goes on from their restart
 files with the solver of this checkout, to a little past the time at which
-they stopped. It leaves the stopped runs as they are. About 20
-minutes on an RTX 2080. Output: target/sph-gear-guard/. A throwaway check:
-the torque is judged by sph_gear.py, not here.
+they stopped. It leaves the stopped runs as they are. Then it runs the check
+of the surface tension between a gas and a liquid on the GPU. Output:
+target/sph-gear-guard/. A throwaway check: the torque is judged by
+sph_gear.py, not here.
 """
 
 import csv
@@ -94,6 +95,10 @@ def main():
     built = built and step("build foehn", ["cargo", "build", "--locked", "--release", "-p", "foehncraft-cli", "--features", "cuda"], lambda _: (True, "foehn built"))
     for run, stopped, end in RUNS if built else []:
         go_on(run, stopped, end)
+    if built:
+        # (the one GPU check of the stack that sph_stack.py does not hold)
+        last = lambda r: r.stdout.strip().splitlines()[-1]
+        step("surface tension of gas and water", [sys.executable, "tools/check/sph_gas_surface.py", "--backend", "cuda"], lambda r: (last(r).startswith("ALL"), last(r)))
     failed = results.count(False)
     print(f"{failed} OF {len(results)} STEPS FAILED (logs: {OUT})" if failed else f"ALL {len(results)} STEPS PASSED")
     return 1 if failed else 0
