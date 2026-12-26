@@ -276,6 +276,8 @@ codes! {
     MOULD = "MLD001", Error, "An invalid `[mould]` (step 41, stage P5): `thickness`, `conductivity`, `density`, `specific_heat`, `coolant_temperature`, `coolant_coefficient`, `initial` or `ejection_temperature` missing or not > 0, `open_time` below 0 or without `start_from`, `ejection_share` outside 0 to 1 or without `ejection_temperature`, `layers` outside 1 to 1000, no `walls`, a name in `walls` that is no wall boundary of the case or of the mesh or appears twice, or a `[boundary.<name>.energy]` table for a wall of the mould.";
     MOULD_UNSUPPORTED = "MLD002", Error, "A setting that does not work with `[mould]` (step 41, stage P5): a case without `[energy]`, `[time]` or a filling (`[vof]`), `[run] restart`, `[energy.cycle]`, `[regions]`, or several ranks.";
     MOULD_START = "MLD003", Error, "`[mould] start_from` names a folder whose `mould_walls.csv` cannot be read or does not fit: a wall that is not in `walls`, another number of faces or of layers, or a temperature that is no number > 0.";
+    FIBRES = "FIB001", Error, "An invalid `[fibres]` (step 41, stage P6): no `interaction` or one below 0, an `aspect_ratio` that is not above 1, or an `initial` orientation whose trace is not 1 or that has a negative principal value.";
+    FIBRES_UNSUPPORTED = "FIB002", Error, "A setting that does not work with `[fibres]` (step 41, stage P6): a case without `[time]`, `[species]`, `[regions]`, or several ranks.";
     MELTING_UNCONVERGED = "MEL003", Warning, "The liquid fraction was still moving by more than `[energy.melting] tolerance` when an energy solve reached `iterations`: the properties at the front lag the solution in those steps; use a smaller time step or more iterations.";
     SPECIES = "SPE001", Error, "Invalid `[species]` settings or compositions: an unknown species (the GRI-Mech 3.0 set), a species named twice, a closure species not in `names`, fractions that do not sum to 1 or leave the closure species negative, both or neither of `mole_fractions` and `mass_fractions`, an inlet without `[boundary.<name>.species]`, `properties = \"mixture\"` or `diffusion = \"lewis\"` without `[energy]`, or a variable density without an ideal-gas fluid with its molar mass.";
     SPECIES_UNSUPPORTED = "SPE002", Error, "A setting that does not yet work with species (stage SF1): regions (solids, several fluids, porous regions); conjugate walls come with SF5.";
@@ -695,7 +697,7 @@ mod tests {
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
                     "SES", "FOG", "ENG", "CMP", "MON", "FUE", "SRC", "CAV", "LES", "BOD", "SPH",
-                    "MEL", "NOZ", "RHE", "PVT", "CRY", "MLD",
+                    "MEL", "NOZ", "RHE", "PVT", "CRY", "MLD", "FIB",
                 ]
                 .contains(&p),
                 "{}",

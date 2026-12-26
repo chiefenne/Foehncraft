@@ -65,6 +65,7 @@ pub mod divergence;
 pub mod energy;
 pub mod engine;
 pub mod expr;
+pub mod fibres;
 pub mod first_law;
 pub mod fluids;
 pub mod fog;

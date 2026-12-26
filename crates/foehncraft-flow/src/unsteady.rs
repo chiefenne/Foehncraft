@@ -3715,6 +3715,8 @@ fn run_one<F: FnMut(&str)>(
         if let (Some(v), Some(csv)) = (fl.vof.as_deref(), vof_csv.as_mut()) {
             csv.row(&v.csv_row(n, tr.clock.time, &fl.disc.cell_centroid));
         }
+        // the fibres turn in the flow of the step (step 41, P6)
+        crate::fibres::advance(&mut fl, tr.clock.dt_prev)?;
         // the mould takes the heat of the step (step 41, P5)
         if fl.mould.is_some() {
             crate::mould::advance(&mut fl, tr.clock.dt_prev, tr.clock.time)?;

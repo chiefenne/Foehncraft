@@ -1030,6 +1030,13 @@ pub struct FlowCase {
     /// (step 41, P5): `[mould]`.
     #[serde(default, skip_serializing_if = "crate::mould::MouldSection::is_empty")]
     pub mould: crate::mould::MouldSection,
+    /// The orientation of short fibres carried by the flow (step 41, P6):
+    /// `[fibres]`.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::fibres::FibresSection::is_empty"
+    )]
+    pub fibres: crate::fibres::FibresSection,
     /// The liquid of a volume-of-fluid case as particles, everywhere or in
     /// a box (step 40, S5): `[sph]`.
     #[serde(default, skip_serializing_if = "crate::sph::SphSection::is_empty")]
@@ -1302,6 +1309,7 @@ impl FlowCase {
             immersed: _,
             vof: _,
             mould: _,
+            fibres: _,
             sph: _,
             two_fluid: _,
             spray: _,
@@ -1523,6 +1531,7 @@ impl FlowCase {
         c.solver.law = crate::rheology::law(&c).ok().flatten().is_some();
         c.solver.thick = crate::rheology::phase(&c).is_some();
         crate::crystallisation::declare(&mut c);
+        crate::fibres::declare(&mut c);
         if let Some(f) = c.mould.start_from.as_mut() {
             *f = dir.join(&*f);
         }
@@ -1750,6 +1759,7 @@ impl FlowCase {
         crate::pvt::phase(self)?;
         crate::crystallisation::phase(self)?;
         crate::mould::plate(self)?;
+        crate::fibres::law(self)?;
         crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;

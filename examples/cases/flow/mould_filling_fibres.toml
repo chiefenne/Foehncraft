@@ -1,0 +1,116 @@
+# Short fibres in a mould that fills: a skin with the fibres along the flow,
+# a core that keeps other directions (step 41, stage P6).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_filling_fibres.toml
+#
+# The cold slit of mould_filling_cold_slit.toml (40 mm by 2 mm, walls at
+# 50 °C, melt of 230 °C at 0.2 m/s) with short fibres in the melt:
+# `[fibres]`, the law of Folgar and Tucker with C_I = 0.01 and the hybrid
+# closure. The melt enters with its fibres in all directions.
+#
+# Between the frozen layer and the middle the melt is sheared, and the
+# fibres there turn into the flow direction within a few millimetres
+# (`fibre_xx` above 0.7). In the middle there is no shear: the fibres keep
+# the orientation they came with. At the front the fountain flow stretches
+# the melt across the slit and carries it to the walls. The picture of a
+# moulded strip: two skins with the fibres along the flow around a core
+# without a direction.
+#
+# The orientation does not act back on the flow. The numbers of the laws
+# are round and no grade.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.040, 0.002, 0.001]
+cells = [160, 16, 1]
+
+[fluid]                        # the air that the slit holds
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+
+[vof.phase.rheology]
+model = "cross_wlf"
+d1 = 1.0e11                    # Pa s
+d2 = 373.15                    # K
+d3 = 0.0                       # K/Pa
+a1 = 25.0
+a2 = 51.6                      # K
+critical_stress = 3.0e4        # Pa
+index = 0.3
+max = 1.0e5                    # Pa s: the frozen layer
+source = "round numbers in the range of an amorphous thermoplastic, not a grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]                 # melt in the first 2 mm
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.002, 1.0, 1.0]
+
+[fibres]
+interaction = 0.01             # C_I of Folgar and Tucker
+closure = "hybrid"
+
+[vof.venting]
+
+[vof.inflow]
+xmin = 1.0
+
+[energy]
+initial = 503.15
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.2, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 503.15
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 323.15
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 323.15
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-4
+steps = 800                    # 0.16 s: the front at 34 mm
+
+[output]
+fields_every = 200
+
+[verification]
+require_convergence = false
