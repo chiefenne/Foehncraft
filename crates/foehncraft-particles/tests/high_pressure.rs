@@ -316,6 +316,7 @@ mod in_the_spray {
     impl Gas for Cell {
         fn at(&self, _: usize, _: [f64; 3]) -> GasState {
             GasState {
+                void: 1.0,
                 u: [0.0; 3],
                 rho: self.p0 * 0.028 / (8.314_462_618 * self.t),
                 mu: 1.85e-5,
