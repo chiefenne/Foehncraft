@@ -77,7 +77,8 @@ def main():
     from tools.render.container_hero import movie
 
     def there(script):
-        return call(["ssh", "-o", "BatchMode=yes", a.host, "bash -s"], input="set -e\n" + script)
+        return call(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=30",
+                     a.host, "bash -s"], input="set -e\n" + script)
 
     def copy(source, target, *more):
         # -z: the frames are stored uncompressed and shrink to less than half
@@ -168,9 +169,18 @@ def main():
                 echo $! > {home}/video.pid
             fi
         """)
+        lost = 0.0                    # since when the connection is gone
         while True:
             time.sleep(60)
-            state = there(f"ls {home}/out-{tag}/video/*.png 2>/dev/null | wc -l; cat {home}/video.status 2>/dev/null || echo running").split()
+            try:
+                state = there(f"ls {home}/out-{tag}/video/*.png 2>/dev/null | wc -l; cat {home}/video.status 2>/dev/null || echo running").split()
+            except RuntimeError as error:     # the render goes on without us: wait for the network
+                lost = lost or time.time()
+                if time.time() - lost > 3600.0:
+                    raise
+                print(f"      {time.strftime('%H:%M')}  no connection, trying again ({error})", flush=True)
+                continue
+            lost = 0.0
             print(f"      {time.strftime('%H:%M')}  {state[0]} of {pictures} pictures", flush=True)
             if state[1] != "running":
                 break
