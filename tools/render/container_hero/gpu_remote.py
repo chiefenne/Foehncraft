@@ -10,7 +10,8 @@ downloads Blender 4.5 LTS from download.blender.org into that folder
 (about 380 MB, checksum checked). `--gpu` is a part of the card's name or
 its UUID; a card in use is refused. `--test` stops after five stills and the
 estimate of the whole render. A call that was interrupted goes on where it
-stopped. `--size`, `--samples` and `--fps` set the quality.
+stopped. The video is 4K (3840 x 2160); `--size 1920x1080` takes about a
+quarter of the time. `--samples` and `--fps` set the quality too.
 
 One line per step, PASS or FAIL; the video is in target/hero/gpu/hero.mp4.
 """
@@ -58,7 +59,7 @@ def main():
     ap.add_argument("host")
     ap.add_argument("--gpu", required=True)
     ap.add_argument("--test", action="store_true")
-    ap.add_argument("--size", default="1920x1080")
+    ap.add_argument("--size", default="3840x2160")
     ap.add_argument("--samples", type=int, default=128)
     ap.add_argument("--fps", type=int, default=24)
     ap.add_argument("--work", default=os.path.join(ROOT, "target", "hero"))
