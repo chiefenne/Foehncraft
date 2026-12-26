@@ -18,6 +18,7 @@ mod coils;
 mod contact;
 mod coupling;
 mod dynamics;
+mod finite;
 mod growing;
 mod mapping;
 mod shells;

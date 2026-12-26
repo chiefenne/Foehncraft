@@ -12,6 +12,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 562 | [A whole moulding cycle: steel, coolant, and a mould that warms up to its periodic state](#mould-cycle) | P5 | `[mould]`: walls, steel, coolant, `start_from`, `open_time`, `ejection_temperature`; table `mould.csv` |
 | 564 | [The stress a moulding keeps: frozen-in pressure, shrinkage and the bow of a strip](#moulding-stress) | R2 | structure `[solidification]`: `pressure`, `set_field`, `held`, `release`, `relaxation_time`; fields `frozen_pressure`, `set_temperature` |
 | 566 | [Short fibres: turned along the flow by shear, across it where the melt spreads](#fibre-orientation) | P6 | `[fibres]`: `interaction`, `aspect_ratio`, `closure`, `initial`; scalars `fibre_xx` … `fibre_zx` |
+| 568 | [A plate that buckles from the shrinkage of its own fibre pattern](#fibre-warpage) | R4 | structure `[materials.<name>.fibres]`, `[[fibre_fields]]`, `orientation`; `[analysis] buckling`, `large_deflection`, `imperfection` |
 
 ---
 
@@ -825,3 +826,117 @@ Cases: `fibres_shear_flow.toml`, `fibres_diverging_flow.toml`,
 `mould_filling_fibres.toml`; one check command
 `python3 tools/check/fibre_orientation.py`;
 [recipe 566](../recipes/plastics.md#fibre-orientation).
+
+---
+
+<a id="fibre-warpage"></a>
+## 568. A plate that buckles from the shrinkage of its own fibre pattern
+
+<img src="../figures/gallery/fibre_warpage.png" alt="Four views of a plate 60 mm by 40 mm. Top left the fibre pattern the flow from a gate in the middle of the left edge left behind: a bright band through the middle where the fibres lie across the flow, dark at both sides where they lie along it, short white lines show the direction. Top right the first buckling shape: flat along the left and the lower edge, rising smoothly to the upper right corner. Bottom left the height of the cooled plate above its lowest point: about 5.5 mm along the left and lower edges, falling to zero at the upper right corner. Bottom right the same plate in three dimensions with heights to scale, a gently twisted sheet with one corner off the plane of the other three." width="800" height="529">
+
+<img src="../figures/gallery/fibre_warpage_path.png" alt="Left a graph of the largest displacement of the plate over the cooling in kelvin, on a logarithmic axis: it grows in proportion up to 0.27 mm at 70 K, then jumps to 2.3 mm at 80 K and reaches 5.7 mm at 100 K; two red lines at 77 and 78 K mark the buckling factors, a dashed line the small-deflection answer, which stays near 0.35 mm. Right a long section of a strip 25 mm by 2 mm with the stress along the flow: red, tension up to 10 MPa, in a band through the middle, light blue, compression of 2 MPa, in the two layers at the walls." width="800" height="250">
+
+A plastic with short glass fibres does not shrink alike in all
+directions. Along its fibres it is stiff and hardly shrinks, across them
+it shrinks like the plastic alone. Where the fibres point was decided by
+the flow ([gallery 566](#fibre-orientation)), and it differs from place
+to place. When the part cools, its pieces want sizes that do not fit
+together, and a thin part answers by leaving its plane. This stage (R4)
+gives the structural solver the three things that takes: a stiffness and
+an expansion that follow the fibres, the buckling factor, and large
+deflections.
+
+**Stiffness by fibre direction.** A material with `fibres` is their
+matrix:
+
+```toml
+[materials.filled]            # the matrix
+young = 3.0e9
+poisson = 0.38
+density = 1300.0
+expansion = 8.0e-5
+
+[materials.filled.fibres]
+young = 72.0e9
+poisson = 0.22
+expansion = 5.0e-6
+volume_fraction = 0.2
+aspect_ratio = 25.0            # length over diameter
+
+[[fibre_fields]]               # where they point: from the flow run
+parts = ["plate"]
+file = "../../../output/fibres_diverging_flow/fields.vtkhdf"
+```
+
+Three steps from the literature. The material with all fibres one way
+has five constants from the equations of Halpin and Tsai (Halpin and
+Kardos 1976) and two expansion coefficients after Schapery (1968). Its
+stiffness averaged over the directions the fibres really have needs the
+second and the fourth orientation tensor (Advani and Tucker 1987), the
+expansion the average of stiffness times expansion (Camacho and others
+1990). The fourth tensor comes from the second by the same closures as
+in the flow solver. Every element takes the orientation of the flow cell
+nearest to its centre; a part with one orientation takes the key
+`orientation` in place of a field. Without fibres every step gives the
+matrix back, with all fibres one way the aligned material, with fibres
+every way alike an isotropic one: all three exact in the tests.
+
+**The plate** (`fibre_plate_warpage.toml`: 60 mm by 40 mm, 1 mm thick,
+600 twenty-node hexahedra, on the fibre pattern of
+`fibres_diverging_flow.toml`; matrix and fibres are round numbers and no
+grade). Cooled by 100 K and free:
+
+- `static = true`, the small-deflection answer: the plate shrinks and
+  shears in its plane and stays flat (0.3 µm out of it).
+- `buckling = 3`: the factors 0.77, 0.78 and 1.36. A factor below 1 says
+  the load is more than the flat part takes: this plate buckles after
+  77 K of the 100 K.
+- `large_deflection = true` with `imperfection = 1.0e-5` (the first
+  buckling shape, 10 µm): the cooling grows in ten steps. Up to 70 K the
+  plate stays flat, between 70 K and 80 K it leaves its plane, where the
+  buckling factor said it would, and at 100 K one corner stands 5.6 mm
+  off the plane of the other three: a twist.
+
+The two analyses do not know of each other: the factor comes from an
+eigenvalue problem on the flat plate, the path from Newton steps on the
+bent one.
+
+**The strip** (`fibre_strip_shrinkage.toml`: 25 mm of the slit of
+`mould_filling_fibres.toml`, 2 mm thick, with its two skins along the
+flow around a core that is not). Cooled by 100 K it shrinks 0.17 % along
+the flow and 0.85 % across its thickness, where the matrix alone would
+shrink 0.80 % each way. The skins hold the length; the core, which would
+shrink more, is left with up to 7 MPa of tension, the skins with 2 MPa of
+compression.
+
+**Exact checks** (tests, bands set before the first run). A bar stretched
+by 30 % follows the material of St. Venant and Kirchhoff to 1e-9. A
+cantilever bent by a tip load of 3 EI/L² (the tip comes up by 0.60 of the
+length) follows the elastica within 1 %, a column loaded 20 % past its
+buckling load within 2 %. Euler's column within 1 % for its first two
+factors; a bar held at both ends buckles at the temperature of Euler's
+load with the shear correction of Engesser within 1 % (against Euler
+alone it is 2.2 % low: the bar is stocky, and the first run showed that
+the reference had to carry the shear). A block with fibres expands by α₁
+along them and α₂ across, to 1e-8.
+
+**What it does not do.** Both new analyses are for solid elements only,
+not for beams and plates of the structural solver, and not with contact.
+Loads keep their direction (a pressure does not follow the surface). The
+material is linear (St. Venant and Kirchhoff): large displacements and
+rotations, small strains. The load grows in equal steps without arc
+length control: a path that snaps back is not followed. The stress march
+of a moulding ([gallery 564](#moulding-stress)) takes isotropic materials
+only, so the frozen-in pressure and the fibres do not act together yet:
+this stage cools a part that is free of stress at the start. The moduli
+are those of Halpin and Tsai, the simplest that are in use; the
+orientation of the flow stage builds up faster than measured (no slowed
+kinetics), and a plate here has one orientation through its thickness
+when its field comes from a flow in the plane. No comparison with a
+measured warpage. Runs on the CPU with a direct solver; the plate takes
+2.5 minutes.
+
+Cases: `structure/fibre_plate_warpage.toml`,
+`structure/fibre_strip_shrinkage.toml`; one check command
+`python3 tools/check/fibre_warpage.py`;
+[recipe 568](../recipes/plastics.md#fibre-warpage).
