@@ -3764,6 +3764,26 @@
    "range": {}
   },
   {
+   "id": "structure.fibre_warpage",
+   "title": "Solids with short fibres, the buckling factor and large deflections: stiffness and expansion by the orientation tensor, (K + lambda K_sigma) phi = 0, total Lagrangian form (step 41, stage R4)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured warpage of a fibre-filled part",
+    "the two cases are judged by rules (flat, factor below 1, the path leaves the plane where the factor says), not against an independent solution",
+    "the moduli of the aligned material are those of Halpin and Tsai with Schapery's expansion; no Mori-Tanaka or Tandon-Weng",
+    "the stress march of a moulding (structure.moulding_stress) takes isotropic materials only: frozen-in pressure and fibres do not act together",
+    "an orientation field from a flow in the plane gives a plate one orientation through its thickness (no skins and core in one part)",
+    "solid elements only (no beams, no plates), no contact; loads keep their direction; St. Venant-Kirchhoff material (small strains)",
+    "equal load steps without arc length control: a path that snaps back is not followed",
+    "direct solver on the CPU only; no tetrahedra in the tests of the two analyses"
+   ],
+   "range": {}
+  },
+  {
    "id": "structure.moulding_stress",
    "title": "The stress, the shrinkage and the small warpage of a moulded part: the stress march with the melt pressure, the frozen-in pressure of every layer, a mould that holds and lets go, a relaxation time (step 41, stage R2)",
    "grade": "partial",

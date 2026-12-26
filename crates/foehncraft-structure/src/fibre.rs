@@ -22,6 +22,7 @@
 //!    C_ijkl = B₁ a_ijkl + B₂ (a_ij δ_kl + a_kl δ_ij)
 //!    + B₃ (a_ik δ_jl + a_il δ_jk + a_jl δ_ik + a_jk δ_il)
 //!    + B₄ δ_ij δ_kl + B₅ (δ_ik δ_jl + δ_il δ_jk).
+//!
 //!    The expansion is the average of C : α, which needs the second tensor
 //!    only, taken back through the averaged stiffness (Camacho, Tucker,
 //!    Yalvaç & McGee, Polymer Composites 11 (1990) 229).
@@ -470,9 +471,9 @@ mod tests {
         assert!(close(d[0][1], d[1][2], 1e-12) && close(d[0][1], d[0][2], 1e-12));
         assert!(close(d[0][0] - d[0][1], 2.0 * d[3][3], 1e-12));
         assert!(close(d[3][3], d[4][4], 1e-12) && close(d[3][3], d[5][5], 1e-12));
-        for i in 0..3 {
-            for j in 3..6 {
-                assert!(d[i][j].abs() < 1e-3);
+        for row in &d[..3] {
+            for v in &row[3..] {
+                assert!(v.abs() < 1e-3);
             }
         }
         assert!(close(alpha[0], alpha[1], 1e-12) && close(alpha[1], alpha[2], 1e-12));

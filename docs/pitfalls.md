@@ -2766,6 +2766,24 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   `[fluid]`, also where the melt is; in a filling the balance lacks about
   half of the flows. The temperatures themselves use the mixture. Open.
 
+**Large deflection, buckling and fibres in the structural solver (step 41,
+stage R4, #568).** (1) A beam of solid elements checked against beam
+theory needs the reference that fits it: a bar held at both ends buckles
+between its points of inflection, half its length apart, and at ten
+thicknesses the shear takes 2 % off Euler's load (Engesser). The first
+run was 2.2 % low against Euler alone; the reference was wrong, not the
+solver. (2) The end of a cantilever bent far turns by a radian: a point
+on the edge of its end face is not on its axis any more (1 % of the
+length here). Compare the mean of two opposite edge points. (3) A part
+that is exactly flat stays flat in a large-deflection run past its
+buckling load, and nothing fails: the only sign is a negative pivot of
+the tangent (`negative_pivots`). It takes an `imperfection`. (4) The
+stress at a node between two elements with other fibres is the mean of
+two stresses that differ. Sums of nodal stresses over a section are not
+the balance of the elements (5 % off in the strip); judge the balance by
+the forces at the supports. (5) Twenty-node hexahedra have no node in the
+middle of a face: name edge points in `[points]`.
+
 **The stress of a moulding: the melt pressure in the stress march (R2,
 #564).** Three things failed before the march ran on the fields of a
 moulding. (1) The melt as a stress −p at its integration points leaves

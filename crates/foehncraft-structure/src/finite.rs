@@ -519,15 +519,12 @@ pub fn large_stresses(model: &Model, e: usize, u: &[f64]) -> Result<Vec<[f64; 6]
     Ok(out)
 }
 
+/// Factor, shape and residual of each pair; whether all converged; steps.
+type Factors = (Vec<(f64, Vec<f64>, f64)>, bool, usize);
+
 /// The smallest positive factors λ of (K − λ G) φ = 0 with their shapes:
 /// Lanczos on K⁻¹ G in the inner product of K.
-fn lowest_factors(
-    k: &SymCsc,
-    g: &SymCsc,
-    f: &Ldlt,
-    count: usize,
-    tol: f64,
-) -> Option<(Vec<(f64, Vec<f64>, f64)>, bool, usize)> {
+fn lowest_factors(k: &SymCsc, g: &SymCsc, f: &Ldlt, count: usize, tol: f64) -> Option<Factors> {
     let n = k.n;
     let apply = |q: &[f64]| f.solve(&g.apply(q));
     let seed: Vec<f64> = (0..n)

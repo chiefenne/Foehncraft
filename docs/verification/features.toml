@@ -5235,6 +5235,37 @@ gaps = [
 ]
 
 [[feature]]
+id = "structure.fibre_warpage"
+area = "Structures"
+title = "Solids with short fibres, the buckling factor and large deflections: stiffness and expansion by the orientation tensor, (K + lambda K_sigma) phi = 0, total Lagrangian form (step 41, stage R4)"
+switch = "structure.run with [materials.<name>.fibres], [[fibre_fields]] or orientation; [analysis] buckling, large_deflection, load_steps, imperfection"
+decisions = ["D568"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-structure/src/fibre.rs::aligned_fibres_give_the_aligned_material", what = "the orientation average of fibres that all point one way is the aligned material (stiffness to 1e-12, expansion to 1e-10), along x and along y; without fibres every orientation gives the isotropic matrix back; fibres every way alike give an isotropic material with C1111 = (3 C11 + 4 C12 + 8 C22 + 8 C66)/15; a turned orientation turns modulus and expansion with it" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/finite.rs::a_block_with_fibres_expands_and_stretches_by_their_direction", what = "a whole case: a free block cooled by 100 K shrinks by alpha_1 along its fibres and alpha_2 across to 1e-8 without stress, along a diagonal too; a pull gives sigma/E_1 and the strain -nu_12 of it across" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/finite.rs::the_orientation_of_a_flow_result_reaches_the_elements", what = "the six fields of a flow result file give the same answer as the key of the part to 1e-10; two halves with other fibres get their own law element by element" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/finite.rs::a_bar_stretched_far_follows_st_venant_and_kirchhoff", what = "a bar stretched by 30 %: length and lateral contraction of the St. Venant-Kirchhoff material to 1e-9, the reaction balances the load" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/finite.rs::a_cantilever_bent_far_follows_the_elastica", what = "a cantilever of 20 hexahedra with a tip load 3 EI/L^2 against the elastica integrated in the test (Bisshopp and Drucker 1945): rise of the tip 0.603 L and shortening within 1 % (band set before the run)" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/finite.rs::a_column_buckles_at_eulers_load", what = "a column held at one end: the first two buckling factors against pi^2 EI/(4 L^2) of the two axes of its section within 1 %; a pull has no factor (STR007)" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/finite.rs::a_held_bar_buckles_when_it_is_heated", what = "a bar held at both ends: the temperature rise at which it buckles against Euler's load with Engesser's shear correction within 1 % (found 0.3 %; against Euler alone 2.2 % low, the shear of a stocky bar)" },
+  { kind = "exact", test = "crates/foehncraft-structure/tests/finite.rs::a_column_past_its_load_bends_like_the_elastica", what = "a column loaded 20 % past Euler's load: perfect it stays straight with a negative pivot, with an imperfection of 1 mm its tip moves sideways as the elastica says, within 2 %" },
+  { kind = "consistency", case = "fibres_diverging_flow", what = "structure case fibre_plate_warpage on the orientation of that flow: the small-deflection answer stays flat, the first buckling factor is 0.767 of the cooling, and the large-deflection run, which does not use the factor, leaves its plane in the load step from 0.7 to 0.8; no negative pivot on the path; tools/check/fibre_warpage.py", doc = "docs/gallery/plastics.md#fibre-warpage" },
+  { kind = "consistency", case = "mould_filling_fibres", what = "structure case fibre_strip_shrinkage: shrinkage 0.17 % along the flow and 0.85 % across the thickness, compression in the skins and tension in the core, the supports of the free strip carry nothing (1e-12 N)" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-structure/tests/finite.rs::what_does_not_fit_is_refused", what = "STR001 for an orientation without fibres, fibres without an orientation, a tensor whose trace is not 1, a volume share above 1, load_steps or imperfection without large_deflection, a fibre field for a part that is not there, a buckling analysis of beams" },
+]
+gaps = [
+  "no comparison with a measured warpage of a fibre-filled part",
+  "the two cases are judged by rules (flat, factor below 1, the path leaves the plane where the factor says), not against an independent solution",
+  "the moduli of the aligned material are those of Halpin and Tsai with Schapery's expansion; no Mori-Tanaka or Tandon-Weng",
+  "the stress march of a moulding (structure.moulding_stress) takes isotropic materials only: frozen-in pressure and fibres do not act together",
+  "an orientation field from a flow in the plane gives a plate one orientation through its thickness (no skins and core in one part)",
+  "solid elements only (no beams, no plates), no contact; loads keep their direction; St. Venant-Kirchhoff material (small strains)",
+  "equal load steps without arc length control: a path that snaps back is not followed",
+  "direct solver on the CPU only; no tetrahedra in the tests of the two analyses",
+]
+
+[[feature]]
 id = "structure.moulding_stress"
 area = "Structures"
 title = "The stress, the shrinkage and the small warpage of a moulded part: the stress march with the melt pressure, the frozen-in pressure of every layer, a mould that holds and lets go, a relaxation time (step 41, stage R2)"

@@ -12,6 +12,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 562 | [Run whole cycles: the mould, its coolant, the ejection](#mould-cycle) |
 | 564 | [Get the stress, the shrinkage and the warpage of the part](#moulding-stress) |
 | 566 | [Follow the orientation of short fibres](#fibre-orientation) |
+| 568 | [Find out whether a fibre-filled part buckles when it cools](#fibre-warpage) |
 
 ---
 
@@ -743,3 +744,85 @@ Cases: `fibres_shear_flow.toml`, `fibres_diverging_flow.toml`,
 `mould_filling_fibres.toml`; check
 `python3 tools/check/fibre_orientation.py`;
 [gallery 566](../gallery/plastics.md#fibre-orientation).
+
+---
+
+<a id="fibre-warpage"></a>
+## 568. Find out whether a fibre-filled part buckles when it cools
+
+**Two runs.** The flow run leaves the fibre orientation in its last field
+file; the structural case reads it:
+
+```sh
+foehn flow examples/cases/flow/fibres_diverging_flow.toml --out output/fibres_diverging_flow
+foehn call structure.run --input examples/cases/tools/structure_fibre_plate_warpage.json
+```
+
+**The structural case** is the part as a solid, its matrix and fibres,
+the cooling, and the analyses:
+
+```toml
+[analysis]
+static = true              # small deflections: does it stay flat?
+buckling = 3               # at which multiples of the cooling does it buckle?
+large_deflection = true    # where does it end?
+load_steps = 10
+imperfection = 1.0e-5      # m: starts out of shape by the first buckling shape
+
+[materials.filled]
+young = 3.0e9
+poisson = 0.38
+density = 1300.0
+expansion = 8.0e-5
+
+[materials.filled.fibres]
+young = 72.0e9
+poisson = 0.22
+expansion = 5.0e-6
+volume_fraction = 0.2
+aspect_ratio = 25.0
+# closure = "hybrid"       # or "quadratic", "linear"
+
+[[fibre_fields]]
+parts = ["plate"]
+file = "../../../output/fibres_diverging_flow/fields.vtkhdf"
+# offset = [0.0, 0.0, 0.0]   # added to the part's coordinates to reach the flow mesh
+
+[[temperatures]]
+part = "plate"
+change = -100.0
+```
+
+1. **Where the fibres point.** `[[fibre_fields]]` reads `fibre_xx` …
+   `fibre_zx` of a flow run with `[fibres]`; every element takes the cell
+   nearest to its centre. A part with one orientation takes
+   `orientation = [xx, yy, zz, xy, yz, zx]` in `[[solids]]` (trace 1).
+   `result.json` lists under `fibres` the mean orientation of each part
+   with the moduli and expansion coefficients along x, y and z that
+   belong to it: look at them before anything else.
+2. **Hold the part by three nodes** that stop it from drifting and
+   turning and hold nothing else (`at = [...]` with three, two and one
+   direction), as for any free part.
+3. **Read the buckling factors.** `buckling.factors` are multiples of
+   everything the case loads the part with. Below 1: the part buckles
+   under these loads. Above 1 by a wide margin: the small-deflection
+   answer can be trusted. `buckling_<i>` in `structure.vtk` are the
+   shapes. A load that compresses nothing has no factor (STR007).
+4. **Large deflections.** `large_deflection = true` solves the same case
+   for displacements of any size in `load_steps` equal steps;
+   `large_deflection.steps` lists for each the Newton iterations, the
+   largest displacement and `negative_pivots` (0 on a stable path). A
+   part that is exactly flat stays flat past its buckling load, with a
+   negative pivot: give it an `imperfection`, a fraction of its
+   thickness. `large_displacement` and `large_von_mises` are the fields.
+   If a step does not converge (STR006), take more steps.
+
+**Limits.** See [gallery 568](../gallery/plastics.md#fibre-warpage): solid
+elements only, no contact, loads that keep their direction, a linear
+material, equal load steps without arc length control, and not together
+with `[solidification]`.
+
+Cases: `structure/fibre_plate_warpage.toml`,
+`structure/fibre_strip_shrinkage.toml`; check
+`python3 tools/check/fibre_warpage.py`;
+[gallery 568](../gallery/plastics.md#fibre-warpage).

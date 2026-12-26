@@ -444,3 +444,129 @@ fn what_does_not_fit_is_refused() {
         assert!(e.message.contains("solid elements only"), "{e}");
     }
 }
+
+/// A flow result of the box 0.1 × 0.1 × 0.02 m with the six orientation
+/// fields `a(centroid)`.
+fn fibre_file(name: &str, a: impl Fn([f64; 3]) -> [f64; 6]) -> std::path::PathBuf {
+    use foehncraft_mesh::generate::{BoxSpec, Kind};
+    use foehncraft_mesh::geometry::Geometry;
+    use foehncraft_mesh::vtkhdf::{self, CellField};
+    let mut spec = BoxSpec::new(Kind::Hex, 3, [10, 10, 2]);
+    spec.upper = [0.1, 0.1, 0.02];
+    let mesh = spec.generate().unwrap();
+    let geo = Geometry::compute(&mesh);
+    let names = [
+        "fibre_xx", "fibre_yy", "fibre_zz", "fibre_xy", "fibre_yz", "fibre_zx",
+    ];
+    let values: Vec<Vec<f64>> = (0..6)
+        .map(|k| {
+            (0..mesh.n_cells)
+                .map(|c| a(geo.cell_centroid[c])[k])
+                .collect()
+        })
+        .collect();
+    let fields: Vec<CellField> = names
+        .iter()
+        .zip(&values)
+        .map(|(name, values)| CellField { name, values })
+        .collect();
+    let dir = std::env::temp_dir().join(format!("foehncraft-fibres-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{name}.vtkhdf"));
+    vtkhdf::write(&path, &mesh, &fields).unwrap();
+    path
+}
+
+#[test]
+fn the_orientation_of_a_flow_result_reaches_the_elements() {
+    let text = |solid: &str, more: &str| {
+        format!(
+            "{FIBRES}[analysis]\nstatic = true\n[points]\na = [0.1, 0.0, 0.0]\nb = [0.0, 0.1, 0.0]\n[[supports]]\nat = [0.0, 0.0, 0.0]\nfix = [\"ux\", \"uy\", \"uz\"]\n[[supports]]\nat = [0.1, 0.0, 0.0]\nfix = [\"uy\", \"uz\"]\n[[supports]]\nat = [0.0, 0.1, 0.0]\nfix = [\"uz\"]\n[[temperatures]]\npart = \"b\"\nchange = -100.0\n[[solids]]\nname = \"b\"\nmaterial = \"m\"\n{solid}block = {{ origin = [0.0, 0.0, 0.0], size = [0.1, 0.1, 0.02], divisions = [2, 2, 1], element = \"hex20\" }}\n{more}"
+        )
+    };
+    let shrink = |t: &str| {
+        let out = case::run(&Case::from_toml(t).unwrap()).unwrap();
+        let j = out.to_json("f");
+        let d = |n: &str, k: usize| {
+            j["static"]["points"][n]["displacement"][k]
+                .as_f64()
+                .unwrap()
+        };
+        (d("a", 0), d("b", 1), j)
+    };
+    // the same orientation everywhere: as the key of the part (the trace
+    // of the file is a little off 1 and is brought back)
+    let a = [0.7, 0.2, 0.1, 0.1, 0.0, 0.0];
+    let file = fibre_file("uniform", |_| a.map(|v| 1.001 * v));
+    let by_key = shrink(&text("orientation = [0.7, 0.2, 0.1, 0.1, 0.0, 0.0]\n", ""));
+    let by_file = shrink(&text(
+        "",
+        &format!(
+            "[[fibre_fields]]\nparts = [\"b\"]\nfile = {:?}\n",
+            file.to_str().unwrap()
+        ),
+    ));
+    assert!(rel(by_file.0, by_key.0) < 1e-10 && rel(by_file.1, by_key.1) < 1e-10);
+    assert_eq!(by_file.2["fibres"][0]["elements"], 4);
+    // fibres along x in one half and along y in the other: each half
+    // shrinks little along its own fibres
+    let file = fibre_file("halves", |x| {
+        if x[0] < 0.05 {
+            [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        } else {
+            [0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+        }
+    });
+    let c = Case::from_toml(&text(
+        "",
+        &format!(
+            "[[fibre_fields]]\nparts = [\"b\"]\nfile = {:?}\n",
+            file.to_str().unwrap()
+        ),
+    ))
+    .unwrap();
+    let built = case::build(&c).unwrap();
+    let m = &built.model;
+    assert_eq!(m.solid_anisotropy.len(), 4);
+    let one = glass().aligned();
+    for (e, an) in &m.solid_anisotropy {
+        let x = m.solid_coords(*e);
+        let left = x.iter().map(|p| p[0]).sum::<f64>() / (x.len() as f64) < 0.05;
+        let (along, across) = if left { (0, 1) } else { (1, 0) };
+        assert!(rel(an.expansion[along] * 8e-5, one.alpha1) < 1e-9);
+        assert!(rel(an.expansion[across] * 8e-5, one.alpha2) < 1e-9);
+    }
+    // a part outside the flow mesh, and both ways at once
+    let far = text(
+        "",
+        &format!(
+            "[[fibre_fields]]\nparts = [\"b\"]\nfile = {:?}\noffset = [1.0, 0.0, 0.0]\n",
+            file.to_str().unwrap()
+        ),
+    );
+    let e = case::run(&Case::from_toml(&far).unwrap()).unwrap_err();
+    assert!(
+        e.code == codes::CASE && e.message.contains("does not lie in the flow mesh"),
+        "{e}"
+    );
+    let both = text(
+        "orientation = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]\n",
+        &format!(
+            "[[fibre_fields]]\nparts = [\"b\"]\nfile = {:?}\n",
+            file.to_str().unwrap()
+        ),
+    );
+    let e = case::run(&Case::from_toml(&both).unwrap()).unwrap_err();
+    assert!(e.message.contains("not both"), "{e}");
+    // a file that is not there
+    let none = text(
+        "",
+        "[[fibre_fields]]\nparts = [\"b\"]\nfile = \"/nowhere/none.vtkhdf\"\n",
+    );
+    assert_eq!(
+        case::run(&Case::from_toml(&none).unwrap())
+            .unwrap_err()
+            .code,
+        codes::CASE
+    );
+}

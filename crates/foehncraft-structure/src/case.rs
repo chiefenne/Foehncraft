@@ -2762,6 +2762,46 @@ impl Outcome {
             .collect()
     }
 
+    /// The stress at each node of the solids for the displacements `u`
+    /// (every unknown), with the static thermal strains (Voigt order xx,
+    /// yy, zz, xy, yz, zx): the mean over the elements around the node.
+    pub fn solid_stresses(&self, u: &[f64]) -> Vec<[f64; 6]> {
+        let m = &self.built.model;
+        let mut sum = vec![[0.0; 6]; m.nodes.len()];
+        let mut count = vec![0usize; m.nodes.len()];
+        let strain = m.solid_strains();
+        for (e, el) in m.solids.iter().enumerate() {
+            let ue: Vec<f64> = el
+                .used()
+                .iter()
+                .flat_map(|&n| (0..3).map(move |d| u[DOFS * n + d]))
+                .collect();
+            let (d, unit) = m.solid_law(e);
+            let Ok(st) = crate::solid::nodal_stresses_with(
+                el.kind,
+                &m.solid_coords(e),
+                &d,
+                &unit,
+                &ue,
+                &strain[e],
+            ) else {
+                continue;
+            };
+            for (a, &n) in el.used().iter().enumerate() {
+                for i in 0..6 {
+                    sum[n][i] += st[a][i];
+                }
+                count[n] += 1;
+            }
+        }
+        for (s, &c) in sum.iter_mut().zip(&count) {
+            if c > 0 {
+                s.iter_mut().for_each(|v| *v /= c as f64);
+            }
+        }
+        sum
+    }
+
     /// The result as JSON (`result.json`).
     pub fn to_json(&self, name: &str) -> Value {
         let m = &self.built.model;
@@ -3156,6 +3196,13 @@ impl Outcome {
                 let _ = writeln!(s, "SCALARS von_mises double 1\nLOOKUP_TABLE default");
                 for v in self.solid_von_mises(&st.u) {
                     let _ = writeln!(s, "{v:.9e}");
+                }
+                let stress = self.solid_stresses(&st.u);
+                for (i, name) in ["stress_xx", "stress_yy", "stress_zz"].iter().enumerate() {
+                    let _ = writeln!(s, "SCALARS {name} double 1\nLOOKUP_TABLE default");
+                    for v in &stress {
+                        let _ = writeln!(s, "{:.9e}", v[i]);
+                    }
                 }
             }
         }

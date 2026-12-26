@@ -1,0 +1,68 @@
+# The shrinkage of a moulded strip with short fibres: little along the
+# flow, much across it (step 41, stage R4).
+#
+#   foehn flow examples/cases/flow/mould_filling_fibres.toml --out output/mould_filling_fibres
+#   foehn call structure.run --input examples/cases/tools/structure_fibre_strip_shrinkage.json
+#
+# A piece of the slit of mould_filling_fibres.toml, from 5 mm to 30 mm
+# behind the gate and 2 mm thick, with the fibre orientation the filling
+# left in it: two skins with the fibres along the flow around a core that
+# keeps other directions. Cooled by 100 K and free, the strip shrinks far
+# less along the flow than across its thickness, because the stiff fibres
+# of the skins hold its length. The skins and the core would shrink by
+# different amounts along the flow if each were alone; in one strip they
+# must agree, which leaves the core in tension and the skins in
+# compression.
+#
+# The matrix and the fibres are round numbers and no grade.
+
+[structure]
+name = "fibre_strip_shrinkage"
+
+[analysis]
+static = true
+
+[materials.filled]
+young = 3.0e9
+poisson = 0.38
+density = 1300.0
+expansion = 8.0e-5
+
+[materials.filled.fibres]
+young = 72.0e9
+poisson = 0.22
+expansion = 5.0e-6
+volume_fraction = 0.2
+aspect_ratio = 25.0
+
+[[solids]]
+name = "strip"
+material = "filled"
+[solids.block]
+origin = [0.005, 0.0, 0.0]
+size = [0.025, 0.002, 0.001]
+divisions = [25, 8, 1]
+
+[[fibre_fields]]
+parts = ["strip"]
+file = "../../../output/mould_filling_fibres/fields.vtkhdf"
+
+[[temperatures]]
+part = "strip"
+change = -100.0
+
+# three nodes that stop the free strip from drifting and turning, and
+# hold nothing else
+[[supports]]
+at = [0.005, 0.0, 0.0]
+fix = ["ux", "uy", "uz"]
+[[supports]]
+at = [0.030, 0.0, 0.0]
+fix = ["uy", "uz"]
+[[supports]]
+at = [0.005, 0.002, 0.0]
+fix = ["uz"]
+
+[points]
+end = [0.030, 0.0, 0.0]
+top = [0.005, 0.002, 0.0]
