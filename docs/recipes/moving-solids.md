@@ -1201,6 +1201,25 @@ takes about two hours and the run 24 minutes. `--samples`, `--size` and
 The cameras, the parts and their times are at the top of `movie.py`, the look
 of the flame is `LOOK` in `volume.py`.
 
+**In 4K on an NVIDIA GPU of another machine.** `gpu_remote.py` runs where the
+frames are (with ffmpeg), reaches the GPU machine by ssh, renders there with
+OptiX and fetches only the finished video. All dependencies go into `~/.venv`
+there, without root rights; Blender 4.5 LTS is downloaded on the first call.
+`--test` stops after five stills and an estimate:
+
+```sh
+python3 tools/render/container_hero/gpu_remote.py HOST --gpu "RTX 4000" --test
+python3 tools/render/container_hero/gpu_remote.py HOST --gpu "RTX 4000"
+```
+
+The video is `target/hero/gpu/hero.mp4` (`--work` names another folder than
+`target/hero` for the frames and the coil shapes). On a Quadro RTX 4000 the
+447 pictures of 3840 x 2160 took three hours with 16 samples a pixel; 128
+samples and the full look (`--samples 128 --look '{}'`) take about five times
+as long and differ by about two grey levels of 255 in two stills compared.
+The first copy of the 12 GB of frames is compressed. The render goes on when
+the connection drops; the same call picks it up again.
+
 **Check it with one command** (a short run, the tools, one picture):
 
 ```sh
