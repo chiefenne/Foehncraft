@@ -11,6 +11,13 @@ Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh 
 | `drum_with_fine_bars.toml` | the same drum with fine particles that move with the bars | 3 189 | [gallery 497](../gallery/particles.md#sph-fine-zones) |
 | `gear_in_oil.toml` | a spur gear turns in an oil bath (3D), churning torque | 42 533 | [gallery 499](../gallery/particles.md#sph-gear) |
 | `disc_in_housing.toml` | a disc turns under water in a closed housing (3D), boundary layers thinner than the particles, measured torque | 3 248 | [gallery 521](../gallery/particles.md#sph-disc) |
+| `two_layers.toml` | water under air at rest in a closed tank (2D): two fluids as particles, each with its hydrostatic pressure | 2 500 | [gallery 556](../gallery/particles.md#sph-two-fluids) |
+| `sloshing_two_fluids.toml` | water sloshes under air in a closed tank (2D), both as particles; the period of the linear theory of two fluids | 10 000 | [gallery 556](../gallery/particles.md#sph-two-fluids) |
+| `gear_in_oil_and_air.toml` | the gear of `gear_in_oil.toml` with the rest of the housing full of air as particles (3D) | 219 335 | [gallery 556](../gallery/particles.md#sph-two-fluids) |
+| `drop_swings.toml` | a drop of water swings by its surface tension in no gravity (2D), the period of Rayleigh 1879; at rest with `stretch` at zero, the pressure γ/R | 5 024 | [gallery 571](../gallery/particles.md#sph-surface-tension) |
+| `drop_swings_3d.toml` | the same as a ball (3D), 10 particles over the radius | 4 224 | [gallery 571](../gallery/particles.md#sph-surface-tension) |
+| `drop_on_wall.toml` | a drop set down on a wall as half a disc takes the contact angle of the wall (2D, no gravity) | 632 | [gallery 571](../gallery/particles.md#sph-surface-tension) |
+| `drop_on_wall_3d.toml` | the same as half a ball (3D), 16 particles over the radius | 8 756 | [gallery 571](../gallery/particles.md#sph-surface-tension) |
 | `drop_into_pool.toml`, `sloshing_water.toml` | the particles of the [coupled cases](flow.md) `sph_drop_into_pool.toml` and `sph_sloshing.toml` | 6 208, 5 000 | [gallery 499](../gallery/particles.md#sph-in-a-flow) |
 | `column_on_block.toml` | a water column runs onto a block (3D), the tank of Kleefsman et al. 2005 | 82 350 | [gallery 471](../gallery/particles.md#sph-splashing) |
 
@@ -40,8 +47,10 @@ All values in SI units; in 2D loads are per metre of depth.
 | `[fluid] density`, `viscosity` | kg/m³, Pa s |
 | `[fluid] pressure` | start pressure of a container that is full (Pa, default 0), high enough that the pressure falls nowhere below 0 |
 | `[fluid] tension` | largest tension the liquid bears (Pa); at more it cavitates and the pressure stays there. Default: any tension. Give the pressure of the air, less that of the vapour (9e4), where fast walls tear the liquid; a small value lets the liquid part from a wall as if air came in there |
-| `[[fill]]` | a `shape` full of liquid, less the walls, with a start `velocity` and `omega` (rad/s) about `pivot`, a solid rotation |
-| `[[wall]]` | `name`, a `shape`, `solid = "inside"` (a body, default) or `"outside"` (a container), `velocity`, `omega` (rad/s) about `pivot`, `ramp`: time to come up to its speed evenly (s, default 0: at once) |
+| `[fluid] surface_tension` | surface tension of the liquid against the gas beyond its free surface (N/m, default 0: none): the pressure of the tension times the curvature on the free surface. A curved surface needs `[sph] start = "packed"`. The speed of sound of the run is then at least ten times √(γ/(ρ Δx)). With one fluid only: not with `[fluids]`, not for particles inside a finite-volume flow |
+| `[fluids.<name>]` | a further fluid as particles: `density`, `viscosity` and, if it shall bear any, `tension`. All fluids have the speed of sound of the run. A fluid lighter than a tenth of the heaviest is a gas and bears no tension by default. At most 15 further fluids; not for particles inside a finite-volume flow |
+| `[[fill]]` | a `shape` full of liquid, less the walls, with a start `velocity` and `omega` (rad/s) about `pivot`, a solid rotation, and `stretch`: rates of strain along x, y and z about `pivot` (1/s; they add up to zero), which set a drop swinging; `fluid`: the name of the further fluid it holds (default: that of `[fluid]`). Where two fills overlap, the later one holds its fluid |
+| `[[wall]]` | `name`, a `shape`, `solid = "inside"` (a body, default) or `"outside"` (a container), `velocity`, `omega` (rad/s) about `pivot`, `ramp`: time to come up to its speed evenly (s, default 0: at once). With a surface tension: `contact_angle`, the angle at which the free surface meets the wall, through the liquid (degrees, default 90; below 90 the liquid wets the wall), and `contact_hysteresis` (degrees, default 0): an edge that moves to the dry side meets the wall at `contact_angle` + `contact_hysteresis`, one that moves back at `contact_angle` − `contact_hysteresis`, and an edge between the two is held in its place; give some degrees, or a drop wanders |
 | `[[refine]]` | fine particles: at a `wall` (its name; the zone moves with it) or in a `shape`, with their `spacing` (at least 1/8 of `[sph] spacing`) up to `distance` (m, default 0) from it. The start is always `packed` |
 | `[sph] growth` | growth of the spacing away from a fine zone (m per m, default 0.1) |
 | `shape` | `box` (`lower`, `upper`), `sphere` (`center`, `radius`), `cylinder` (`center`, `axis`, `radius`, `length`), `stl` (`file`, `scale`) |
@@ -52,10 +61,15 @@ All values in SI units; in 2D loads are per metre of depth.
 | `[run] backend` | `cpu` (default), `cuda` (NVIDIA) or `hip` (AMD, never run on one yet); `cpu-kernels` runs the GPU kernels on the CPU threads, for tests |
 | `[run] rust_ptx` | the kernel module of `gpu/ptx-kernels/build.py` (default: where it puts it) |
 
-Output: `result.json`; `sph.csv` with the energies, the extent of the liquid
+Output: `result.json`, whose `summary` has the steps, the lists, the particles and
+the seconds of the run: of the start, the lists and the pair sums (`seconds`) and of
+every pass of the steps (`passes`: `moves`, `strain`, `films`, `forces`, `density`,
+`build`, `sizes`; [recipe 576](../recipes/particles.md#sph-speed)); `sph.csv` with the energies, the extent of the liquid
 and the force and torque on every wall (means since the row before); `sph/particles_<step>.vtkhdf` with
 velocity, pressure, density, volume, `kind` (0 liquid, 1 wall), `body` (the
-wall), `surface` (1 at the free surface) and `particle_id`; `series.json`;
+wall), `surface` (1 at the free surface), `particle_id` and, with several
+fluids, `fluid` (0 for `[fluid]`, then the further ones in the order of
+their names; the walls have the number after the last); `series.json`;
 `restart.sph`, from which the input `restart` of `sph.run` goes on.
 
 <a id="particles-in-a-flow"></a>

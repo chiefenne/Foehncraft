@@ -9,6 +9,9 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 499a | [A gear churns in an oil bath](#sph-gear) | S4 | `walls = "wall-function"`, `turbulence`, `ramp` |
 | 499b | [A drop falls into a pool, particles inside a finite-volume flow](#sph-in-a-flow) | S5 | `[sph]` of a flow case, `forcing`, `blend` |
 | 521 | [A disc turns in a housing: the friction of walls that turn](#sph-disc) | S7 | `walls = "wall-function"` on turning walls |
+| 556 | [Two fluids as particles: water under air, and a gear in oil and air](#sph-two-fluids) | S8 | `[fluids.<name>]`, `fill.fluid` |
+| 571 | [Surface tension: a drop swings, and drops take the contact angle of a wall](#sph-surface-tension) | S9 | `fluid.surface_tension`, `wall.contact_angle`, `contact_hysteresis`, `fill.stretch` |
+| 576 | [The same numbers in less time: where the time of a particle run goes](#sph-speed) | S10 | `summary.passes`, `tools/check/sph_speed.py` |
 
 ---
 
@@ -249,3 +252,301 @@ The law takes the larger of the laminar and the turbulent stress. A disc
 in a liquid at rest stays laminar up to a local Reynolds number of
 2.6 · 10⁵; there the law is turbulent from 3.5 · 10⁴ on and gives up to 1.6
 times the stress.
+
+---
+
+<a id="sph-two-fluids"></a>
+## 556. Two fluids as particles: water under air, and a gear in oil and air
+
+<img src="../figures/gallery/sph_two_layers.png" alt="Left, a closed tank with particles coloured by their pressure: blue in the air of the upper half, then from blue at the surface of the water to red at the bottom, in level bands. Right, the pressure of every particle over the height: the air on a line at zero, the water on the straight line of the hydrostatic pressure up to 2450 Pa." width="1265" height="594">
+
+Until now the particles were one liquid, and where there was none there was
+nothing. Now a case names further fluids, and every particle carries its
+own:
+
+```toml
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+
+[fluids.air]
+density = 1.2
+viscosity = 1.8e-5
+
+[[fill]]          # the air fills the tank
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.5, 0.0]
+fluid = "air"
+
+[[fill]]          # the water then takes the lower half
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.25, 0.0]
+```
+
+A particle of water and one of air meet with the pressure and the velocity
+that their densities weigh (Rezavand, Zhang & Hu 2020): the air meets the
+water as a wall that moves, the water the air as a free surface under its
+pressure. All fluids have the speed of sound of the run, so the air costs no
+smaller time step. The first picture is water under air after 2 s at rest:
+the pressure is the hydrostatic one within 0.33 % of that at the bottom, the
+fastest particle has 15 mm/s, and the tank carries the weight of both within
+0.06 %. With oil of 900 kg/m³ above the water it is 0.96 %.
+
+<img src="../figures/gallery/sph_sloshing_under_air.png" alt="Left, two pictures of a closed tank 1 m wide, half water and half air, all particles coloured by their speed: at 0.30 s the water flows to the right below the level surface and the air back above it, both red at the surface; at 0.60 s the surface is tilted and nearly all is at rest. Right, the height of the first sloshing mode over 3 s: the particles follow the cosine of the linear theory, a little faster, and reach 27 of 30 mm after one period." width="1320" height="704">
+
+Water sloshes in the same way under air: the tilted surface swings with a
+period of 1.167 s, where the linear theory of two fluids has 1.183 s, and
+after one period the wave has 88 % of its height. The water alone, with
+nothing above it, has 89 %.
+
+<img src="../figures/gallery/sph_gear_in_oil_and_air.png" alt="Left, the gear in its housing after two turns, cut in the middle of its width, all particles coloured by their speed: the oil, drawn with a dark rim, lies in the lower part with a trough under the gear and a sheet that the teeth throw up on the right; the air above goes around with the gear, red at the teeth and blue far from them, with a plume to the upper left. Right, a close view where the teeth enter the oil: brown particles of oil, blue particles of air and grey ones of the teeth, with a film of air between the teeth and the oil. Below, the torque on the gear over 0.135 s for oil and air as particles and for oil alone: both rise to 0.5 N m while the gear comes up to speed and fall to 0.1 to 0.15 N m in the second turn." width="1125" height="846">
+
+The gear of [gallery 499a](#sph-gear), with the rest of its housing full of
+air: 219 000 particles instead of 72 000. The air goes around with the gear,
+the teeth take a film of it down into the oil, and the oil that they throw
+off flies through air. Over the second turn the gear has a torque of
+0.171 N m with the air and of 0.152 N m with the oil alone, 12 % more: two
+turns after the start both still fall, the one with air more evenly. No
+particle is lost; the run takes 107 minutes on four cores, 40 without the
+air.
+
+
+| Check (`tools/check/sph_fluids.py`) | Result | Band |
+|---|---:|---:|
+| two layers at rest, water under air: pressure | 0.33 % | 2 % |
+| two layers at rest, water under oil: pressure | 0.96 % | 2 % |
+| the tank carries the weight of both | within 0.12 % | 3 % |
+| sloshing under air: period | 1.4 % short | 3 % |
+| sloshing under air: height after one period | 88 % | at least 85 % |
+| sloshing under a gas of 200 kg/m³: period | 1.7 % short | 3 % |
+| the gear in oil with air, 2 mm at the teeth: torque of the second turn against the run without air (`--gear 0.135`) | 12 % more | 15 % |
+| the same: particles lost | 0 | 0 |
+
+```sh
+python3 tools/check/sph_fluids.py                 # layers and sloshing, 2 minutes on four cores
+python3 tools/check/sph_fluids.py --gear 0.135    # and two turns of the gear with and without air, 2.5 hours
+python3 tools/check/sph_fluids.py --backend cuda  # on an NVIDIA GPU, and against the CPU
+
+cargo build --release -p foehncraft-cli
+target/release/foehn call sph.run --input examples/cases/tools/sph_two_layers.json
+python3 -m tools.plot.sph layers layers.png output/sph_two_layers
+target/release/foehn call sph.run --input examples/cases/tools/sph_sloshing_two_fluids.json
+python3 -m tools.plot.sph wave wave.png output/sph_sloshing_two_fluids
+python3 -m tools.plot.sph air gear.png target/sph-gear/cpu-2mm-1000rpm-0.135s-air target/sph-gear/cpu-2mm-1000rpm-0.135s
+```
+
+**What to know.** A gas lies on top of the liquid. The pressure of a gas
+must stay below about a tenth of its ρ c₀², or its particles are hurled
+about and the run stops (`SPH003`): air under a column of water, or a closed
+container with a start pressure, needs a larger `max_speed`. A gas bears no
+tension: where it is stretched it leaves a gap. With one speed of sound for
+all, the air is softer than real air (7 times in the gear case). Air that a
+body traps against the liquid is squeezed out much faster than the body
+moves, in nature by up to the square root of the ratio of the densities (27
+for oil and air): in the two turns of the gear single particles reach
+49 m/s, six times the speed of the teeth, where the run has a speed of
+sound of 130 m/s. A particle that reaches it stops the run (`SPH003`), and
+a larger `max_speed` raises their speed with it. A second fluid of similar
+weight costs the waves height: under a gas of 200 kg/m³ the
+sloshing wave keeps 72 % over a period, where it keeps 85 % with the gas as
+finite volumes ([gallery 499b](#sph-in-a-flow)); that is the work of a later
+stage ([step 40](../requirements/step40-sph.md#findings-of-s8)). The fluids
+do not mix and have no surface tension between them (it acts at the free
+surface of one liquid, [gallery 571](#sph-surface-tension)), and particles
+inside a finite-volume flow stay one fluid. No GPU has run several fluids
+yet.
+
+---
+
+<a id="sph-surface-tension"></a>
+## 571. Surface tension: a drop swings, and drops take the contact angle of a wall
+
+<img src="../figures/gallery/sph_drop_swings.png" alt="Above, three pictures of a drop of water of 1 mm radius as particles, coloured by their pressure, with the circle of the drop at rest as a dashed line: after 2.5 ms the drop is longest along x, with 80 Pa in yellow at its two ends and 60 Pa in blue-green above and below; after 4.8 ms it is round again and all green at 70 Pa; after 7.3 ms it is highest, yellow above and below. Below, how long the drop is over 20 ms: the points of the disc and of a ball follow damped cosines, the disc with a period of 9.63 ms beside the exact 9.56 ms, the ball with 8.84 ms beside 8.31 ms." width="800" height="486">
+
+A liquid of particles now has a surface tension: one key, `surface_tension`
+of the `[fluid]` (N/m), against the gas beyond its free surface.
+
+```toml
+[sph]
+dimension = 2
+spacing = 2.5e-5
+start = "packed"          # relaxed particles: a surface in steps has no curvature
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+surface_tension = 0.072
+
+[[fill]]                  # a drop of 1 mm radius
+shape = "cylinder"
+center = [0.0, 0.0, 0.0]
+axis = [0.0, 0.0, 1.0]
+radius = 0.001
+stretch = [33.0, -33.0, 0.0]   # rates of strain at the start (1/s): it swings
+```
+
+The surface tension acts as a pressure on the free surface, the tension
+times the curvature (continuum surface force, Brackbill, Kothe & Zemach
+1992; with particles Morris 2000): every particle near the surface is
+pushed inward by what its kernel lacks, times the curvature that the first
+row of particles has there. In the first picture a drop of water in no
+gravity, stretched at the start, swings between long and high. Where it is
+more curved the pressure is higher, and that drives it back. A drop at rest
+has 71.3 Pa inside, where γ/R = 72.0 Pa. The period of the first two swings
+is 9.63 ms with 40 particles over the radius, 0.8 % longer than that of
+Rayleigh (1879) for a small swing; a ball of the same size with 10
+particles over the radius has 8.84 ms where 8.31 ms are exact, 6.4 % more.
+The force acts in a layer under the surface, as if the drop were half a
+particle larger, so the period comes down with the size of the particles:
+
+| Particles over the radius | 10 | 16 | 20 | 32 | 40 |
+|---|---:|---:|---:|---:|---:|
+| disc (2D), period | +5.1 % |  | +4.1 % |  | +0.8 % |
+| ball (3D), period | +6.4 % | +5.8 % |  | +2.5 % |  |
+
+<img src="../figures/gallery/sph_drop_on_wall.png" alt="Three drops on a grey wall as particles, each coloured by its pressure, with the exact cap as a black line: on a wall of 60 degrees a wide flat cap in green at 46 Pa, on a wall of 90 degrees half a disc in orange at 70 Pa, on a wall of 120 degrees a nearly round drop in dark red at 92 Pa. The particles fill the black lines; the angles found are 60.8, 87.3 and 122.5 degrees." width="800" height="212">
+
+A wall has a contact angle, the angle at which the free surface meets it,
+measured through the liquid:
+
+```toml
+[[wall]]
+name = "floor"
+shape = "box"
+lower = [-0.0035, -0.0012, 0.0]
+upper = [0.0035, 0.0, 0.0]
+contact_angle = 120        # degrees; below 90 the liquid wets the wall
+contact_hysteresis = 5     # the edge moves forward above 125 and back below 115
+```
+
+In the row of particles on the wall the surface takes the direction of that
+angle (Brackbill et al. 1992; Breinlinger et al. 2013). The three drops of
+the second picture were set down as half a disc on walls of 60°, 90° and
+120°, in no gravity: the first spreads, the last draws itself together, and
+each comes to rest as the part of a circle that meets the wall at its angle
+within 3°, with the pressure of that circle inside. `contact_hysteresis`
+is what holds a drop in its place, as the roughness of a real wall does.
+
+<img src="../figures/gallery/sph_drop_on_wall_3d.png" alt="Two drops in 3D on a grey wall, a slice through the middle with the particles coloured by their pressure and the exact cap as a black line: on a wall of 60 degrees a flat cap in yellow-green at 101 Pa, on a wall of 120 degrees a nearly round drop in dark red at 172 Pa. The angles found are 62.1 and 122.6 degrees." width="800" height="318">
+
+The same in 3D, half a ball of 8 756 particles (16 over the radius) after
+20 ms: 62.1° and 122.6°, with 101 Pa and 172 Pa inside where the exact caps
+have 97 Pa and 170 Pa.
+
+| Check (`tools/check/sph_tension.py`) | Result | Band |
+|---|---:|---:|
+| drop at rest, 2D, 40 particles over the radius: pressure inside | −1.0 % | 3 % |
+| the same: fastest particle, of √(γ/(ρ R)) | 1.1 % | 5 % |
+| drop at rest, 3D, 10 over the radius: pressure inside | −1.6 % | 5 % |
+| the same: fastest particle | 13.5 % | 20 % |
+| drop swings, 2D: period of the first two swings | +0.8 % | 2 % |
+| drop swings, 3D: period | +6.4 % | 8 % |
+| drop on a wall, 2D, 60°, 90°, 120°: angle | +0.8°, −2.7°, +2.5° | 5° |
+| the same: pressure inside against the exact cap | +1.4 %, −2.9 %, +0.7 % | 5 % |
+| the same, 60° and 120°: load on the wall, of the pull of the surface at the edge (exact 0) | 5 %, 13 % | 20 % |
+| drop on a wall, 3D, 60°, 120°: angle | +2.1°, +2.6° | 5° |
+| the same: pressure inside against the exact cap | +3.9 %, +1.0 % | 6 % |
+| particles lost, all runs | 0 | 0 |
+
+```sh
+python3 tools/check/sph_tension.py                 # all of it, 5 minutes on four cores
+python3 tools/check/sph_tension.py --backend cuda  # on an NVIDIA GPU, and against the CPU
+
+cargo build --release -p foehncraft-cli
+target/release/foehn call sph.run --input examples/cases/tools/sph_drop_swings.json
+target/release/foehn call sph.run --input examples/cases/tools/sph_drop_swings_3d.json
+python3 -m tools.plot.sph swing swing.png output/sph_drop_swings output/sph_drop_swings_3d
+target/release/foehn call sph.run --input examples/cases/tools/sph_drop_on_wall.json
+python3 -m tools.plot.sph wetting wall.png 120=output/sph_drop_on_wall
+```
+
+**What to know.** The surface tension goes with one liquid and its free
+surface: a case with `[fluids]`, and particles inside a finite-volume flow,
+are refused with it (a drop of water in air as particles has 15 to 50 % too
+much pressure). The period and the angle are right to the first order of
+the spacing: take 20 particles over the radius of a drop for 4 %, 40 for
+1 %. The forces of the surface on a drop add up to zero only within about
+1 %, so a free drop in no gravity wanders, some mm/s after 40 ms; gravity
+or a wall with a hysteresis hold it. A drop on a wall needs viscosity,
+μ/√(ρ γ Δx) of 0.2 or more: the cases have a liquid 50 times as viscous as
+water, and a drop of water on a wall breaks up at this size of the
+particles. On walls of 75° to 90° single particles leave the edge after 0.1
+to 0.25 s. A surface that is hollow as seen from the liquid, as the
+meniscus in a tube, is not formed, so there is no capillary rise. The load
+on the wall under a drop holds the pull of the surface at the edge of the
+drop to within 0.3 of it. No GPU has run the surface tension yet
+([step 40](../requirements/step40-sph.md#findings-of-s9)).
+
+<a id="sph-speed"></a>
+## 576. The same numbers in less time: where the time of a particle run goes
+
+<img src="../figures/gallery/sph_search_bins.png" alt="Above left, the teeth of the gear in the oil after 2 ms as particles coloured by their size, the walls of the gear in grey above them: red particles of 1 mm between and below the teeth, dark red ones of 1.5 mm in a band under them, then orange ones of 2 mm, green ones of 2.5 mm and light blue ones of 3 mm at the bottom; a black square marks the search cells of one particle. Above right, that square enlarged: three by three search cells with heavy lines, each cut into three by three bins with thin lines, a cross at one red particle and a dashed circle around it for its reach; four bins around it have a heavy outline and their particles in full colour, they are the bins whose particles are compared, the bins of a block of four by four around them have dotted outlines and are still tested, all others are veiled in white and left out now; the legend counts over the three layers of cells: compared 25 of 729, still tested 64 of 729, left out now 665 of 729. Below, two bars of the seconds of 355 steps with 427,808 particles on the CPU threads: before 156.1 s, of which 55.1 s in orange for the neighbour lists; now 115.9 s, of which 18.2 s for the lists; the blue part, the pair sums and the rest, is nearly the same." width="800" height="550">
+
+A run of particles now says where its time went. The last lines of
+`sph.run`, for the gear of [example 499a](#sph-gear) with particles of 1 mm
+at its teeth and 4 mm far from them, on four cores:
+
+```
+6336 particles split, 6039 pairs merged
+time of the steps: velocity slopes 33 %, forces 30 %, densities 20 %, moves 2 %, lists 15 %, split and merge 1 %
+```
+
+The seconds are in `result.json` (`summary.passes`). Before this change the
+lists took 35 % of the steps: with particles of several sizes the search for
+the neighbours was the largest single cost, and it grows with every finer
+size.
+
+**Why the lists cost.** The cells of the search have the size of the
+coarsest particles, so each is cut into bins for the fine ones: 3 × 3 × 3
+with 1 mm at the teeth, 4 × 4 × 4 with 0.5 mm. Every particle went through
+all bins of its 27 cells, 729 of them, once for the liquid and once for the
+walls, and tested the distance to each bin with the reach of the largest
+particle in it. Now a bin that lies farther off in one direction than the
+particle and the largest particle of the run can reach is left out before
+that test, and so is a cell without particles: of the 729 bins around the
+particle of the picture, 64 are still tested and 25 hold particles that
+are compared. The bins that remain
+are tested as before, in the same order, so the lists are the same entry
+for entry.
+
+**The loads with the forces.** Every fourth step the loads on the walls
+were summed in a pass of their own, over the same pairs as the forces. Now
+that step takes both from one pass.
+
+Both changes keep every bit of a run. The check runs the solver before and
+after on the same machine and compares the files byte by byte
+(`python3 tools/check/sph_speed.py --before REF --backend cpu`, cloud, four
+cores, 2026-12-26: ALL 9 STEPS PASSED):
+
+| The first 355 steps of the gear, 1 mm at the teeth (190,130 particles of oil, 237,678 of the walls) | Before | Now |
+|---|---:|---:|
+| the steps | 156.1 s | 115.9 s |
+| of them the 89 neighbour lists, with the splitting and merging | 55.1 s | 18.2 s |
+| of them the pair sums (velocity slopes, forces and loads, densities) | 98.4 s | 95.2 s |
+| million particle steps per second | 0.43 | 0.58 |
+| monitor file (21 rows) and restart file | | the same byte by byte |
+| times as fast (the check asks for more than 1.15) | | 1.35 |
+
+```sh
+python3 tools/check/sph_speed.py --before REF                # NVIDIA GPU: before against now
+python3 tools/check/sph_speed.py --before REF --backend cpu  # the CPU threads, 40 minutes with the two builds
+python3 tools/check/sph_speed.py --backend cpu --size 2      # the tests and where the time goes, 2 mm at the teeth
+
+python3 -m tools.plot.sph search search.png target/sph-speed/gear-1-mm-now target/sph-speed/gear-1-mm-before
+```
+
+**What to know.** The gain is that of runs with particles of several
+sizes whose search cells are cut into bins: with 2 mm at the teeth and 4 mm
+far from them there are none, and the run gains only the pass of the loads
+(3 to 5 % of the pair sums). No GPU has run the check yet; on a GPU the split of the time is an
+estimate from one step of 16. The stage was planned as a time step of its
+own for every size. That was measured first and not built: on the gear 62
+to 69 % of the particles are of the finest size (80 % with 0.5 mm), so it
+could save a quarter of the work at best, an eighth with 0.5 mm, and its
+results differ from those of one time step. The start of a run, with the
+packing of the particles, is as slow as before, 4.5 minutes here, and is
+repeated when a run goes on from a restart file
+([step 40](../requirements/step40-sph.md#findings-of-s10),
+[recipe 576](../recipes/particles.md#sph-speed)).

@@ -281,6 +281,22 @@ impl<'a> Particles<'a> {
             .map_err(|e| bad(format!("{e:#}")))?;
         let c =
             Case::from_toml(&text, file.parent().unwrap_or(Path::new("."))).map_err(sph_error)?;
+        if !c.fluids.is_empty() {
+            // (the flow gives the particles the pressure of one gas at their
+            // free surface, and takes one liquid from them)
+            return Err(bad(format!(
+                "{} has several fluids as particles (`[fluids]`): with the finite volumes around them the particles are the first phase of the flow alone; run the case with `foehn call sph.run`, or leave the other fluids to the flow",
+                file.display()
+            )));
+        }
+        if c.fluid.surface_tension > 0.0 {
+            // (the surface of the particles is that of the flow, which has
+            // its own surface tension; the two are not joined yet)
+            return Err(bad(format!(
+                "{} has a `surface_tension` of the particles: with the finite volumes around them it is not built yet (step 40, findings of S9); run the case with `foehn call sph.run`, or leave it out",
+                file.display()
+            )));
+        }
         let near = |a: f64, b: f64| (a - b).abs() <= 1e-6 * a.abs().max(b.abs());
         let phase = &case.vof.phase[0];
         if !near(c.fluid.density, phase.density) || !near(c.fluid.viscosity, phase.viscosity) {
@@ -602,7 +618,7 @@ impl<'a> Particles<'a> {
             self.spacing,
             self.smoothing_length,
             self.volume,
-            self.density,
+            &[self.density],
         )
         .map_err(|e| anyhow::anyhow!(e))?;
         Ok(Some(path))

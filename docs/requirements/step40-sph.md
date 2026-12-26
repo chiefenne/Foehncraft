@@ -1,4 +1,4 @@
-# Step 40: smoothed particle hydrodynamics (L56, D500 to D511)
+# Step 40: smoothed particle hydrodynamics (L56, D500 to D518)
 
 Status: maintainer go of 2026-12-22 ("add an SPH module with the current
 best models but extendable"; "a full SPH and one coupled to finite
@@ -24,13 +24,15 @@ acceleration and one for the density rate in each step.
 | Density diffusion | without its hydrostatic part, so that water at rest stays at rest | Fourtakas et al. 2019 |
 | Tension | pairs under tension change the sign of the own pressure inside the liquid | Sun et al. 2018 |
 | Shifting | inside the liquid only; the velocity field is carried against the shift (the particle samples the field; without the jump to a wall with a wall function), the density is not | Lind et al. 2012; Sun et al. 2017 |
-| Free surface | div r < 0.75 d; no tension there, and a drop on its own has no pressure | Lee et al. 2008 |
+| Free surface | div r < 0.75 d; no tension there, and a drop on its own has no pressure but that of its surface tension | Lee et al. 2008 |
 | Viscosity | `stress` (default with no-slip walls): the stress of both particles from corrected velocity gradients, plus the pair force of what the velocity differs from the gradients; `pairs` (default with slip walls): the force along the pair alone | Randles & Libersky 1996, Bonet & Lok 1999, Fatehi & Manzari 2011; Monaghan & Gingold 1983 |
 | Walls | layers of wall particles with the normal and depth of the surface; one-sided Riemann problem along the normal; no-slip by the linear profile through the wall | Zhang, Hu & Adams 2017; Morris et al. 1997 |
 | Boundary layers | `walls = "wall-function"`: the wall stress of the power law, solved for the mean velocity of the first particles; `turbulence = "sigma"`: the σ model for the eddies smaller than the particles | Werner & Wengle 1991; Nicoud et al. 2011 |
 | Full containers | the mean pressure is held: the density error that the sums make for all particles together goes out again | own |
 | Time | position Verlet, two pair sums per step, (c₀ + v) Δt / h = 0.6 | Zhang, Rezavand & Hu 2020 |
 | Several sizes | `[[refine]]`: a particle a third too heavy splits in two, two that are too light merge; h follows the wanted spacing, a pair takes the kernel of its mean h | Yang & Kong 2019; Muta & Ramachandran 2022 |
+| Several fluids | `[fluids.<name>]`: every particle carries its fluid, all with the speed of sound of the run; a pair of two fluids meets with the pressure and the velocity that their densities weigh, and with the harmonic mean of their viscosities; a gas bears no tension | Rezavand, Zhang & Hu 2020 |
+| Surface tension | `fluid.surface_tension`: the pressure γ κ on the free surface, as the force −κ c on every particle near it, with c = 2 γ times what the kernel of the particle lacks and the curvature κ from a least-squares fit of the directions of c in the first row of particles; a wall turns the surface in the row on it to its contact angle, the advancing or the receding one by the motion of the edge, and the surface pulls at the wall with γ along itself | Brackbill, Kothe & Zemach 1992; Morris 2000; Breinlinger et al. 2013; Lafaurie et al. 1994 |
 | Start | `lattice`, or `packed`: relaxed on the signed distance of the shapes, liquid and walls together | Zhu et al. 2021; Yu, Zhu & Hu 2022; Neher et al. 2025 |
 
 ## Decisions
@@ -122,6 +124,121 @@ acceleration and one for the density rate in each step.
   2018) and carries the mean of the pressures of the two sides. The volume
   of the liquid is held exactly. Particles on the CPU, `bdf1`, one mesh, no
   restart, no ranks (`SPH007`).
+- **D512** The gear in the measured rig, stages S6 to S10 (maintainer's
+  choices of 2026-12-24). The case is the rig of Changenet & Velex 2008
+  itself, so the fit of the measured torques holds for it without a
+  conversion. The check passes when the torque at 1000 and at 3000 rpm lies
+  within 15 % of the fit and the runs with 1 mm and with 0.5 mm at the teeth
+  differ by less than 10 %; the band is not widened afterwards. First come
+  finer particles at the teeth and runs of about a second (S6), then the
+  friction at the walls (S7), then several fluids with air as particles (S8:
+  every particle carries its fluid, with one speed of sound for all of them,
+  after Rezavand, Zhang & Hu 2020), surface tension and wetting (S9), and a
+  time step of its own for every size (S10). The long runs go to a GPU, with
+  one check command that goes on from the restart file of a run. A second
+  measured gear (the rig of Mauz 1988) joins when the width of its gear is
+  known; the open sources do not give it.
+- **D516** Several fluids as particles (stage S8; maintainer's choices
+  "air as particles" of 2026-12-24 and of 2026-12-25). `[fluids.<name>]`
+  names a further fluid with its density and viscosity, a `[[fill]]` names
+  the fluid it holds, and where two fills overlap the later one holds its
+  fluid. Every particle carries its fluid, and all fluids have the speed of
+  sound of the run. A pair of two fluids meets with the pressure
+  (ρ_i p_j + ρ_j p_i)/(ρ_i + ρ_j), at rest the hydrostatic pressure halfway
+  between them, and with the velocity that the densities weigh
+  (Rezavand, Zhang & Hu 2020): the light fluid meets the heavy one as a wall
+  that moves, the heavy one the light one as a free surface under its
+  pressure. The viscosity of the pair is the harmonic mean of the two. A
+  fluid lighter than a tenth of the heaviest is a gas: it bears no tension
+  unless the case gives it one, and leaves a gap where it is stretched. A
+  run with one fluid takes the pair sums of before. The fluids run on the
+  CPU and on GPUs, with several sizes and in restart files; particles
+  inside a finite-volume flow stay one fluid. Checks
+  (`tools/check/sph_fluids.py`): two layers at rest within 2 % of the
+  hydrostatic pressure, with the weight of both on the tank within 3 %;
+  water that sloshes under air within 3 % of the period of the linear
+  theory of two fluids and with 85 % of its height after a period; the gear
+  in oil with air as particles within 15 % of the torque without air, over
+  the second turn after the start. Under
+  a gas a fifth as heavy as the water only the period is checked: the wave
+  loses 28 % of its height in the first period, a limit of the method that
+  stage S11 cures (maintainer's choice of 2026-12-25). Two more limits are
+  stated, not cured: a gas must not stand under a pressure of more than
+  about a tenth of its ρ c₀², so it lies on top of the liquid; and air that
+  a body squeezes against the liquid can reach the speed of sound of the
+  run, which stops it ([findings of S8](#findings-of-s8)).
+- **D517** Surface tension and wetting (stage S9; maintainer's choice "in
+  this round, after air" of 2026-12-24, with the checks "an oscillating
+  drop, a contact angle"). `fluid.surface_tension` (N/m) is the surface
+  tension of the liquid against the gas beyond its free surface. It acts as
+  the pressure γ κ on the free surface (continuum surface force, Brackbill,
+  Kothe & Zemach 1992; with particles Morris 2000), in three gathers per
+  step: every particle near the surface gets a film c, 2 γ times what its
+  kernel lacks, a vector out of the liquid that adds up to γ across the
+  surface; the particles of the first row get the curvature κ from a
+  least-squares fit of the directions of the films around them; the force
+  per volume is −κ c with the mean curvature of the first row around the
+  particle. It is in balance with the pressure force at every particle, so
+  a drop at rest stays at rest. A `[[wall]]` has a `contact_angle` (degrees,
+  through the liquid; 90 without the key): in the row of particles on the
+  wall the film takes the direction of a surface that meets the wall at
+  that angle (Brackbill et al. 1992; Breinlinger et al. 2013).
+  `contact_hysteresis` (degrees) makes it the advancing angle
+  `contact_angle` + `contact_hysteresis` where the edge moves to the dry
+  side and the receding one where it moves back, which holds an edge
+  between the two in its place, as on a real surface. The surface pulls at
+  the wall with γ along itself (the surface stress of Lafaurie et al.
+  1994), so that the wall under a drop at rest bears the weight of the drop
+  and not the pressure in it. `stretch` of a `[[fill]]` gives the liquid a
+  rate of strain at the start, which sets a drop swinging. The speed of
+  sound of the run is at least ten times √(γ/(ρ Δx)), and the time step
+  stays below a quarter of √(ρ h³/(2π γ)), the time of the shortest
+  capillary wave. The three gathers run on the CPU threads and as GPU
+  kernels. Checks (`tools/check/sph_tension.py`), a drop of water of 1 mm
+  radius in no gravity: at rest the pressure inside within 3 % of γ/R (2D,
+  40 particles over the radius) and within 5 % of 2 γ/R (3D, 10 over the
+  radius); its swing within 2 % (2D) and 8 % (3D) of the period of Rayleigh
+  (1879); a drop on a wall within 5° of the contact angle for 60°, 90° and
+  120° in 2D and 60° and 120° in 3D, with the pressure of that cap inside
+  within 5 % (2D) and 6 % (3D), and with a load on the wall below a fifth
+  of the pull of the surface at its edge (2D, 60° and 120°). The stated
+  limits ([findings of S9](#findings-of-s9)): the period and the angle
+  converge with the first order of the spacing; the forces of the surface
+  on a free drop add up to zero only within about 1 %, so that it wanders
+  in no gravity; a drop on a wall needs a liquid about ten times as viscous
+  as water at this size of the particles; on walls of 75° to 90° single
+  particles leave the edge after 0.1 to 0.25 s; a surface that is hollow
+  as seen from the liquid (a meniscus in a tube) is not formed; the load on
+  the wall under a drop is right within 0.3 of the pull of the surface; and
+  the surface tension goes with one fluid: a case with `[fluids]`, or
+  particles inside a finite-volume flow, are refused with it.
+- **D518** The same results in less time (stage S10; maintainer's go of
+  2026-12-24 for the stages S6 to S10, with the check "the same results in
+  less time"). The stage was planned as a time step of its own for every
+  size of particles. Measured on the gear first
+  ([findings of S10](#findings-of-s10)), such a step can save at most a
+  quarter of the work with 1 mm at the teeth and an eighth with 0.5 mm,
+  because most particles there are of the finest size, and its results are
+  the same only within the error of the time steps. Two other parts cost as
+  much and are saved with every number kept, bit by bit. The search for
+  the neighbour lists of particles of several sizes looked into every bin
+  of the 27 search cells around a particle; it now leaves out a bin that
+  lies farther off in one direction than the particle and the largest
+  particle of the run reach, and a cell without particles, and tests the
+  other bins as before. The loads on the walls came from a second pass that
+  worked out the forces of the particles beside a wall again; in the steps
+  that sample them they now come with the accelerations. Both run on the
+  CPU threads and as GPU kernels. The summary of a run has the seconds of
+  its passes (`passes`: moves, velocity slopes, surface tension, forces,
+  densities, building the lists, splitting and merging), and `sph.run`
+  prints their shares; on a device a pass is timed in one step of 16, after
+  a wait for what was launched, and scaled up. Check
+  (`tools/check/sph_speed.py --before REF`): the solver of the commit before
+  the change and the present one run the first steps of the gear with 1 mm
+  at the teeth on the same machine and device; the monitor file and the
+  restart file must be the same byte by byte, and the steps must take less
+  time (on the CPU threads the present code must be more than 1.15 times as
+  fast). A time step per size is not part of this stage.
 
 ## Stages
 
@@ -132,6 +249,12 @@ acceleration and one for the density rate in each step.
 | S3 | corrected gradients for wall torque and viscous stress, restart | rotating cylinders within 2 %, a wall jet | Opus |
 | S4 | adaptive spacing and a wall model | a gear in an oil bath against measured torque | Opus |
 | S5 | two-way coupling with the finite volumes | a drop through the interface, sloshing with air | Opus, highest effort |
+| S6 | the gear in the measured rig, 1 mm and 0.5 mm at the teeth, runs of about a second on a GPU | torque within 15 % of the fit at 1000 and 3000 rpm, 1 mm against 0.5 mm within 10 % | Fable |
+| S7 | friction at the walls | a disc in a housing within 10 % at two speeds, a laminar disc against the exact solution | Fable or Opus |
+| S8 | several fluids, air as particles, CPU and GPU | two layers at rest, sloshing with air against the exact period and against S5, the gear with air | Fable or Opus, highest effort |
+| S9 | surface tension and wetting at the free surface of a liquid | an oscillating drop, a contact angle | Fable |
+| S10 | the same results in less time: the search for the neighbour lists, the loads on the walls, the seconds of the passes (planned as a time step of its own for every size, D518) | the same bytes and less time on the gear with 1 mm at the teeth, before against after | Fable |
+| S11 | pressures relative to the lightest fluid in a full container, so that a heavy second fluid does not cost the waves their height | water that sloshes under a gas a fifth as heavy keeps 85 % of its height over a period; the checks of S8 as before | Fable or Opus, highest effort |
 
 
 ## Findings of S1
@@ -323,6 +446,318 @@ What stays open:
   a little faster than the wall, with the liquid's rate.
 - From rest the oil of the housing takes about 40 turns to its balance
   (8 s of the flow for a rate of 10 rad/s); the check starts near it.
+
+## Findings of S8
+
+- With the weights of Rezavand, Zhang & Hu (2020) alone, water under air
+  blew up after 0.08 s: the odd and the even particles of the top row of
+  the water swung against each other. The pressure difference of a pair
+  evens out in the density rate with the weight 2 ρ_i/(ρ_i + ρ_j), which is
+  2 for water beside air; with half of its neighbours air the row needs two
+  thirds of the time step. The weight is now at most 1, as between two
+  particles of one fluid.
+- The sum div r that finds the free surface counts a neighbour of another
+  fluid in full if that is at least half as heavy, and else by ρ_j/(ρ_i − ρ_j):
+  water under air has a surface, where it is not shifted into the air, and
+  two liquids have none. The density is held at ρ₀ only where nothing at
+  all lies beyond the surface.
+- A gas under tension is hurled away. The first run of the gear in oil and
+  air stopped after 0.012 s with a particle at the speed of sound of the
+  run: the oil behind a tooth is under a tension of 30 kPa and more, the air
+  can bear ρ_air c₀² = 20 kPa at the most, and a single air particle between
+  oil and teeth was stretched to that limit within 0.2 ms and pulled into
+  the wall at more than 100 m/s. A gas now bears no tension (D516); with
+  that the air stays below 15 m/s there.
+- A gas must not stand under pressure either. The force on a particle is
+  its own pressure over its density times what the kernel sum of its
+  neighbours lacks of zero, and a gas has little density. Two layers at rest
+  with a start pressure of 0.1 ρ_air c₀² keep calm, with particles of
+  0.24 m/s where there were 0.015; with 0.3 ρ_air c₀² the run stops after
+  0.56 s, with ρ_air c₀² after 19 steps (`SPH003`). So the gas lies on top of
+  the liquid, where its pressure is its own weight; under a column of liquid
+  it needs a `max_speed` that keeps ρ_liquid g H below a tenth of
+  ρ_gas c₀².
+- The gear in oil and air (the rig of S6 at 1000 rpm, 2 mm at the teeth,
+  two turns after the start, CPU): 219 335 particles of oil and air where
+  the oil alone has 71 929, 12 379 steps, none lost, 107 minutes on four
+  cores (40 without the air). The torque on the gear over the second turn is
+  0.171 N m with the air and 0.152 N m without, 12 % more (band 15 %); over
+  the first turn after the start-up it is 0.300 and 0.310 N m. Both runs
+  still fall then: the gear digs its trough, the gaps between the teeth
+  hold 0.04 g of oil where they held 11 g at the start, and the oil alone
+  drops to 0.12 N m at 0.09 s, the one with air more evenly. The teeth take
+  a film of air down into the oil, and with the air the gear has thrown
+  15 % less oil above the level after 0.084 s. In the particle files the
+  air has 0 to 2.2 kPa and stays below 20 m/s.
+- Air that a body traps against the liquid is squeezed out faster than a
+  run sized on the speed of the body can hold. In the gear run single
+  particles reach 49 m/s, six times the speed of the tips (6 of 113 rows of
+  the monitor above 20 m/s; 16 m/s without the air); the speed of sound of
+  the run is 130 m/s. A flat wheel with teeth in oil under air (2D, 20 000
+  particles) shows the cause: a tooth that enters the oil shuts air in
+  against it and squeezes it to 22 kPa, 2.1 times its density, before it
+  breaks out at 74 m/s (18 m/s without the air). With `max_speed` doubled
+  it breaks out at 101 m/s. In nature the air leaves at up to
+  √(ρ_oil/ρ_air) = 27 times the speed of the liquid that squeezes it, so no
+  speed of sound that a run can afford holds it. In 2D the air cannot leave
+  to the side, which makes the flat wheel the worst case. No particle
+  reached the speed of sound in the two turns of the gear; in a long run
+  one may, and the run then stops (`SPH003`).
+- Waves lose height where two fluids of similar weight slosh. With 100
+  particles on the width of 1 m and over three periods:
+
+  | Sloshing, first mode, 30 mm | Period against the linear theory | Height after one period |
+  |---|---:|---:|
+  | water alone, free surface | −1.4 % | 89 % |
+  | water under air, both particles | −1.4 % | 88 % |
+  | water under a gas of 200 kg/m³, both particles | −1.7 % | 72 % |
+  | the same, the gas as finite volumes (S5) | −2.2 % | 85 % |
+
+  The loss grows with the level of the pressure: particles lose energy where
+  their lattice is sheared under pressure. With 1000 Pa more at the start
+  the wave under the heavy gas keeps 62 % of its height, with 3000 Pa 43 %.
+  It is not the stabilisation (70 % with `delta`), not the shifting (69 %
+  without), not the walls and not a slip at the surface between the fluids;
+  5 mm particles keep 77 %. Under air the pressure at the surface is that of
+  the air's own weight, and nothing is lost over the water alone. A cure
+  would be pressures relative to the lightest fluid in a full container;
+  that is stage S11.
+- Two layers at rest for 2 s, 50 particles on 0.5 m: the pressure stays
+  within 0.33 % (air above) and 0.96 % (oil of 900 kg/m³ above) of that at
+  the bottom, the fastest particle has 15 and 16 mm/s, the tank carries the
+  weight of both within 0.12 %, and the surface between the two stays within
+  the band of one spacing.
+- The GPU kernels, run on the CPU threads, give the run of the CPU solver
+  for the sloshing of two fluids, and a restart file of two fluids goes on
+  with the bits of the run that never stopped. No GPU has run them yet.
+
+## Findings of S9
+
+- Four ways to bring the surface tension to particles were built and run
+  against each other on a drop of water of 1 mm radius, and three were
+  dropped. The surface stress γ (1 − n n) |∇C| carried by the liquid alone
+  (Lafaurie et al. 1994; with particles Zhang, Lourenço & Hu 2025) keeps the
+  momentum exactly, but puts the one row of particles at the surface under
+  a tension of about 1.2 kPa, 17 times the pressure in the drop: the row
+  clumps within 0.2 ms. It needs a gas as particles all around. A film of
+  pairs of surface particles that pull at each other with γ keeps the
+  momentum too and clumps in the same way. The surface pressure γ κ added
+  to the pressure of every pair is the gradient of a field, which the
+  pressure of the liquid cancels at once: no capillary motion is left. An
+  energy of the surface, 2 γ Σ V |∇C|, comes back to the tension of the
+  first form. What they share: a form that keeps the momentum exactly
+  carries the tension γ over the thickness of one row, and rows of
+  particles under tension clump unless a pressure around them holds them.
+  The form of D517 has no tension anywhere; its price is the momentum
+  (below).
+- The curvature is the weak part of the continuum surface force with
+  particles: the divergence of the unit normals over a kernel that the
+  surface cuts in half is short by a third and noisy. D517 takes the
+  particles of the first row only, where the film is the largest that a
+  neighbour can make, and fits a straight line (a plane in 3D) through the
+  directions of their films over their places along the surface, with the
+  kernel as weight; the slope is the curvature. The surface lies half a
+  spacing beyond the particles of the first row, which the curvature takes
+  into account. A surface in the steps of a lattice has a curvature noise
+  of the size of the curvature itself, so that a curved surface needs the
+  relaxed particles of `start = "packed"`.
+- A drop of water at rest in no gravity, R = 1 mm, γ = 0.072 N/m (exact:
+  72 Pa in 2D, 144 Pa in 3D): 71.3 Pa over the inner 0.6 R with 40
+  particles over the radius in 2D (−1.0 %), the fastest particle at 2.9 mm/s,
+  1.1 % of √(γ/(ρ R)); 70.2 Pa with 20 over the radius (−2.2 %, single
+  particles at 5 % of that speed); 141.5 Pa with 10 over the radius in 3D
+  (−1.6 %), the fastest particle at 13 %.
+- The swing of the same drop, set going with a rate of strain of 33 /s (40 /s
+  in 3D), against the period of Rayleigh (1879), ω² = 6 γ/(ρ R³) for a disc
+  and 8 γ/(ρ R³) for a ball, with the radius of the liquid that the
+  particles are. The period is that of a damped cosine through the shape of
+  all particles, the mean of x² less that of y², over the first two
+  periods:
+
+  | Particles over the radius | 2D, period | 3D, period |
+  |---:|---:|---:|
+  | 10 | +5.1 % | +6.4 % |
+  | 16 |  | +5.8 % |
+  | 20 | +4.1 % |  |
+  | 32 |  | +2.5 % |
+  | 40 | +0.8 % |  |
+
+  The force acts in a layer under the surface, as if the drop were half a
+  spacing larger: a first-order error, uneven from size to size. The swing
+  is damped with 11 /s in 2D at 40 over the radius where the viscosity of
+  water gives 4 /s; the damping is not checked. Over the first two periods
+  the CPU threads and the GPU kernels on the CPU give the same period
+  within 0.1 %; later the runs part, see the next point, which is why the
+  period is taken there and not from the widths of the drop over a longer
+  time (those gave 1.7 to 3.4 % for one case).
+- The forces of the surface on a drop do not add up to zero: every particle
+  has its own curvature, and the sum over a closed surface is left with
+  about 1 % of the force on one side. A free drop in no gravity therefore
+  wanders: some mm/s after 40 ms (its centre 0.07 to 0.14 mm off), 5 cm/s
+  after 0.1 s; a swinging drop of water with 20 particles over the radius
+  broke up after 80 ms. With gravity, or on a wall with a hysteresis, the
+  drop is held. Smoothing the curvature does not cure it, as the part of
+  the noise that pushes the whole drop survives the smoothing. The cure is
+  a form that keeps the momentum, which needs a gas as particles around
+  the liquid (first point): a later stage.
+- The wall, in the form of D517 after ten variants. Dropped, each run on a
+  half disc set down on a wall of 60°, 90° and 120°: a force of Young at the
+  edge alone, γ (cos θ − cos θ_now) along the wall (120° overshot to 133°
+  to 144° and the drop slid); the wall particles as neighbours of the first
+  row with the normal of the contact angle (2° to 10° low, slid); the
+  least-squares fit of the curvature with a point for the wall (4° to 6°
+  low); the direction of the contact angle blended in only partly in the
+  row on the wall (8° high at 60°); the surface carried on as a plane into
+  the wall (drops ran away); a friction at the edge; no push into the wall
+  at all (the drop at 60° blew up).
+- Drops on a wall in 2D, 632 particles (20 over the radius), γ = 0.072 N/m,
+  μ = 0.05 Pa s, hysteresis 5°, set down as half a disc, no gravity, over
+  0.3 s: 59.6° to 61.1° for 60°, 107.2° to 107.4° for 105°, 122.1° to 123.0°
+  for 120°, no particle lost, the drop within 0.04 mm of its place. With
+  gravity (Bond number 0.14): 59.0° and 117.8° to 118.3°, the fastest
+  particle at 0.5 to 1.2 mm/s. In 3D with 16 particles over the radius,
+  over 40 ms: 62.0° to 62.1° and 122.6° to 123.2°, the pressure inside 4 %
+  and 1 % above that of the exact cap; with 10 over the radius 58° to 62°
+  and 126° to 127°. The angle is that of the circle (ball) through the
+  particles of the free surface more than two spacings above the wall.
+- Walls of 75° to 90° keep the angle as well (75° to 79°, 85° to 87°), but
+  single particles are thrown out of the edge after 0.1 to 0.25 s (2 to 8 of
+  632), with gravity too, and without gravity the drop of 90° then leaves
+  the wall. There the first row on the wall and the free surface above it
+  pull at the same particles from two sides. The check judges 90° at 50 ms.
+- The edge of a drop needs viscosity. The number μ/√(ρ γ Δx) is 0.83 in the
+  cases of the check; at 0.17 a drop loses 1 to 6 of 632 particles in
+  0.15 s; water with particles of 50 µm has 0.017, and its drop on a wall
+  breaks up within 10 to 50 ms. From 0.2 on the drops hold. A free drop of
+  water swings well, as above.
+- Without `contact_hysteresis` nothing holds the edge against the forces
+  that do not add up to zero, and a drop wanders along the wall after 0.1 s;
+  5° hold it. Angles from 15° to 165° are taken.
+- A surface that is hollow as seen from the liquid is not formed: a
+  meniscus in a tube, or the rise in a capillary, need a pressure below
+  that of the gas in the liquid under the surface, and the particles at a
+  free surface are held at the density of rest or above, which gives
+  pressures of zero or above.
+- The load on a wall under a drop. A drop at rest in no gravity must not
+  load its wall: its pressure pushes on the wall with 2 γ sin θ per metre
+  (2D), and the surface pulls at the wall with γ along itself at both
+  edges, which is as much. With the forces on the liquid alone the wall
+  felt the push only, 0.10 to 0.11 N/m at 60° to 120° where the weight of
+  the drop is 0.016 N/m. D517 gives the wall the pull as the stress
+  |c| (1 − n n) of the film of the free surface on the wall particles in
+  the kernel; where a surface ends on a wall the liquid bears
+  ¾ (1 + cos θ/π) of the film of a whole surface (the kernel integrals of
+  the wedge), and the pull is taken over that. It comes out 1.06, 1.23,
+  1.04 and 1.15 times the exact one at 60°, 90°, 105° and 120° in 2D
+  without gravity, 1.13 and 1.01 at 60° and 120° with gravity, and 1.30
+  and 1.04 to 1.07 at 60° and 120° in 3D. What is left, up to 0.3 of the
+  pull, is small against the loads of a flow and as large as the weight of
+  a drop of 1 mm. The motion of the liquid does not depend on it.
+- The surface tension between two fluids as particles is in the kernels
+  (the difference of the two tensions, Antonow's rule, shared by the
+  densities after Adami, Hu & Adams 2010) but not in use. A drop of water
+  in air as particles, in a closed tank, has 82 to 106 Pa inside where
+  72 Pa are exact and does not come to rest (particles at 0.06 to 0.2 m/s);
+  a drop of water in oil with a difference of 0.042 N/m has 24 to 136 Pa
+  where 42 Pa are exact. In the first the air stands under a pressure of
+  the size of its ρ c₀², the limit of S8; in the second the full tank
+  drifts in its pressure. A case with `[fluids]` and a surface tension is
+  refused, and so are particles with a surface tension inside a
+  finite-volume flow, where the flow has a surface tension of its own.
+- The GPU kernels, run on the CPU threads, give the run of the CPU solver
+  for a drop on a wall and for a swinging ball, with the loads on the wall
+  (positions within 10⁻⁷ of the spacing). No GPU has run them yet.
+
+## Findings of S10
+
+- Where the time of the gear goes (1000 rpm, four cores, the seconds of
+  the passes that this stage added). The thread solver with 1 mm at the
+  teeth, 190 000 particles of oil and 238 000 of the walls: the neighbour
+  lists 37 %, the velocity slopes for the viscous stress and the wall
+  function 22 %, the forces 22 %, the loads on the walls 3 %, the
+  densities 15 %. With 2 mm (72 000 and 104 000): lists 13 %, slopes 31 %,
+  forces 31 %, loads 5 %, densities 20 %. The GPU kernels run on the CPU
+  threads (loops without lanes, 1.8 times the time of the thread solver,
+  which says nothing about a GPU) spend 10 to 17 % of their pair sums on
+  the loads. A new list comes every four to five steps: the walls of the
+  gear move half the skin in that time.
+- A time step of its own for every size. Every particle would step at the
+  pace of its own size, so the work falls to the sum over the sizes of
+  their share of the particles times the finest step over their own. With
+  1 mm at the teeth 62 to 69 % of the oil particles are of the finest size
+  (the zone at the gear holds most of the oil that counts): at best 1.27
+  to 1.33 times as fast. With 0.5 mm, estimated from the zones of the 1 mm
+  run, 80 % are of the finest size: at best 1.15 times. With 2 mm, 35 %:
+  1.48 times. The published gain with local time steps in four nested
+  levels, 1.74 times (Ricci et al., SPHERIC 2025), is this bound too: the
+  mean number of steps per particle fell from 1.85 to 1. The method pays
+  where a small fine zone sits in a large coarse run, not on the gear, and
+  its results agree with those of one time step only within the error of
+  the steps. It would touch every pass of the device code. So it is left
+  out of this stage. The other published way, pair sums at two paces
+  (Zhang, Rezavand & Hu 2020: the viscous force and the lists at the pace
+  of the flow, the pressure at the pace of sound), would here take the
+  velocity slopes out of three steps of four, about 1.25 times as fast;
+  the lists are at that pace already. It changes the results within the
+  error of the steps too and is not built.
+- The neighbour lists. With several sizes the search cells are as wide as
+  the largest particles reach, and each is cut into bins as wide as the
+  finest reach, one to four in each direction: one with 2 mm at the teeth,
+  three with 1 mm, four with 0.5 mm. Every particle tested every bin of its
+  27 cells against its own reach and that of the largest particle in the
+  bin: 729 tests with three bins in each direction, 1728 with four, once
+  for the liquid and once for the walls. These tests, not the particles in
+  the bins, were two thirds of the time of a list. A fine particle reaches
+  about 25 of the 729 bins. The search now looks first, direction by
+  direction, how far the particle lies outside of each row of bins, and
+  leaves a bin out when that is farther than the particle and the largest
+  particle of the run reach: 64 of 729 bins are left for a fine particle,
+  and a cell without particles costs two reads. The test of the bins that
+  are left is the old one, so the lists hold the same entries in the same
+  order. In the run of the check (`tools/check/sph_speed.py`, the first
+  355 steps with 1 mm at the teeth, four cores) the thread solver spends
+  18.2 s instead of 55.1 s on its 89 lists and the splitting between them,
+  3.0 times as fast, and the steps take 115.9 s instead of 156.1 s, 1.35
+  times as fast (1.25 in an earlier pair of runs, whose machine wandered);
+  the monitor file and the restart file are the same byte by byte. The GPU
+  kernels on the CPU threads build their lists 1.5 times as fast. With
+  2 mm, one bin per cell, nothing changes. The test of one
+  direction is safe where a device fuses a product and a sum into one
+  operation; a test of the sum of two directions would not be.
+- The loads on the walls are sampled every fourth step. They came from a
+  pass of their own over the particles beside a wall, with the pair sums
+  of the forces again and a share for every wall particle. The pass of the
+  forces takes the shares itself in those steps: the same sums in the same
+  order. On the thread solver that is 3 to 5 % of the pair sums, with the
+  GPU kernels on the CPU threads a run with 2 mm is 1.09 times as fast.
+- The same results are the same bits. A faster form of the roots of the
+  eddy viscosity (σ model), which agrees with the exact one within 1e-12
+  at every particle, changed the kinetic energy of the gear run by 0.5 %
+  and the torque by 0.7 % (2 % in single rows of the monitor file) within
+  709 steps: particles split and merge by thresholds, and a last bit
+  decides for one of them. So this stage takes only changes that keep the
+  bits, and its check compares bytes. That form is left out. It made the
+  thread solver 1 % faster and the GPU kernels on the CPU threads 6 %. On
+  an NVIDIA GPU the exact root is a loop over integers of about 10 000
+  instructions (counted in the text of the kernel module, not measured);
+  the seconds of the velocity slopes in a run on a GPU will show whether
+  it counts there.
+- A flaw that the other last bits showed: a run of the device code that
+  went on from a restart file took the mean density of a full container
+  from the sum of the host, its steps take it from the block sums of the
+  device. With the sums of this code the two agree; they need not. A run
+  that goes on now takes the block sums once before its first step.
+- Not cured: the start. Packing the particles takes 66 s with 2 mm and
+  4.5 minutes with 1 mm on four cores, also when a run goes on from a
+  restart file, which holds every particle.
+- The times. The speed of the cloud machine wandered by about 10 % between
+  two runs of one binary, and a profiler that looked at the run every
+  1.5 s doubled its time. The check runs the two solvers back to back and
+  compares the seconds of their steps.
+- No GPU has run this stage. The kernels build for NVIDIA and pass their
+  checks, and on the CPU threads they give the bytes of the run before.
+  How much a GPU gains, and where its time goes, is for the run of the
+  check on one.
 
 ## Findings of S5
 

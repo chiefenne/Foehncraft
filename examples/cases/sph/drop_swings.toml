@@ -1,0 +1,41 @@
+# A drop of water swings in no gravity (2D, step 40, stage S9,
+# docs/requirements/step40-sph.md): a disc of 1 mm radius, 40 particles
+# over the radius, set into motion with the rate of strain of 33 /s along x.
+# Its surface tension pulls it back and it swings between long and high.
+#
+#   foehn call sph.run --input examples/cases/tools/sph_drop_swings.json
+#
+# The exact period of a small swing is 2 pi / w with w^2 = 6 s / (r R^3)
+# (Rayleigh 1879; s the surface tension, r the density, R the radius):
+# 9.56 ms. The pressure inside a drop at rest is s / R = 72 Pa (set
+# `stretch` to zeros).
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 2.5e-5
+# relaxed particles: a surface in steps of the lattice has no curvature
+start = "packed"
+domain = [[-0.004, -0.004, 0.0], [0.004, 0.004, 0.0]]
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+# against a gas (N/m)
+surface_tension = 0.072
+
+[[fill]]
+shape = "cylinder"
+center = [0.0, 0.0, 0.0]
+axis = [0.0, 0.0, 1.0]
+radius = 0.001
+# rates of strain along x, y, z (1/s) at the start, which add up to zero:
+# the velocity of a particle at the offset d from the centre is stretch * d
+stretch = [33.0, -33.0, 0.0]
+
+[time]
+end = 0.02
+
+[output]
+monitor_every = 1.0e-4
+particles_every = 2.5e-4
