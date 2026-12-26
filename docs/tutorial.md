@@ -1,7 +1,9 @@
 # Tutorial: your first mesh
 
 This takes about ten minutes. You build Foehncraft, generate a small
-polyhedral mesh, check it, partition it and look at it in ParaView. It is the
+polyhedral mesh, check it, partition it and look at it in ParaView. (To
+compute a flow, from an STL file to a picture, take the
+[quick start](quickstart.md).) It is the
 shortest path through the code; the [example gallery](gallery.md) shows the
 results and the [recipes](recipes.md) give the other tasks.
 

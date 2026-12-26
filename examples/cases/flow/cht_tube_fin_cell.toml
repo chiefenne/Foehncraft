@@ -1,0 +1,124 @@
+# Tube-and-fin heat exchanger: one cell of a row of three water tubes with
+# aluminium fins in an air stream (D194, stage MF-D, check V7.35).
+#
+#   python3 examples/meshes/tube_fin_cell.py target/tube_fin/cell.msh
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cht_tube_fin_cell.toml
+#
+# Copper tubes (10 mm outside, 9 mm inside) stand 22 mm apart in the air
+# stream and 25 mm apart across it; aluminium fins of 0.2 mm cross them every
+# 2.5 mm. Symmetry leaves a quarter: from the axis of the tubes to half the
+# transverse pitch and from the middle of a fin to the middle of the gap.
+#
+# Air (300 K, 2 m/s before the fins, laminar between them) takes heat from
+# water (330 K, 1 m/s, turbulent): two fluids, two solids, a model per
+# fluid. The fins and the tube walls have cells, so the fin efficiency is a
+# result and no input. The water enters the cell at a uniform temperature;
+# its side has two per cent of the resistance of the air side.
+#
+# The energy equation runs without under-relaxation: fins and tubes conduct
+# so well that any under-relaxation delays the balance by thousands of
+# iterations, and the water carries so much enthalpy (12 kW through the
+# cell, of which it gives 0.6 W) that the residual hides an open balance.
+# Its linear system then needs the multigrid preconditioner: with the
+# default (Jacobi) it stops at its iteration limit and the run diverges.
+#
+# Checks (tools/check/heat_exchanger.py, gallery): the heat of the water,
+# of the air and through the tube walls; the fin efficiency against the
+# formula of Schmidt for plate fins (2 %); three meshes.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../../target/tube_fin/cell.msh"
+scale = 0.001
+
+[fluid]
+material = "air"
+temperature = 300.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+
+[materials.fin-aluminium]
+kind = "solid"
+density = 2700.0
+specific_heat = 900.0
+conductivity = 220.0
+
+[materials.tube-copper]
+kind = "solid"
+density = 8930.0
+specific_heat = 385.0
+conductivity = 390.0
+
+[regions.air]
+kind = "fluid"
+zones = ["air"]
+turbulence = "laminar"
+[regions.air.initial]
+velocity = [2.0, 0.0, 0.0]
+temperature = 310.0
+
+[regions.water]
+kind = "fluid"
+zones = ["water"]
+material = "water"
+temperature = 330.0
+[regions.water.initial]
+velocity = [0.0, 0.0, 1.0]
+temperature = 330.0
+
+[regions.fin]
+kind = "solid"
+zones = ["fin"]
+material = "fin-aluminium"
+[regions.tube]
+kind = "solid"
+zones = ["tube"]
+material = "tube-copper"
+
+[energy]
+initial = 325.0
+temperature_dependent = false
+
+[boundary.air_in]
+type = "velocity-inlet"
+velocity = [2.0, 0.0, 0.0]
+[boundary.air_in.energy]
+temperature = 300.0
+[boundary.air_out]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.water_in]
+type = "velocity-inlet"
+velocity = [0.0, 0.0, 1.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+[boundary.water_in.energy]
+temperature = 330.0
+[boundary.water_out]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.mid_fin]
+type = "symmetry"
+[boundary.mid_gap]
+type = "symmetry"
+[boundary.axis]
+type = "symmetry"
+[boundary.mid_pitch]
+type = "symmetry"
+
+[solver]
+algorithm = "coupled"
+tolerance = 1e-8
+max_iterations = 800
+
+[solver.energy]
+relaxation = 1.0
+preconditioner = "reduction"
+
+[[output.exchangers]]
+name = "cell"
+hot = "water"
+cold = "air"

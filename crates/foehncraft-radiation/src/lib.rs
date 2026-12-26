@@ -40,6 +40,7 @@
 //! weighted sum of grey gases of H₂O–CO₂ mixtures (RA2).
 
 pub mod device;
+pub mod enclosure;
 pub mod exact;
 pub mod kdist_table;
 pub mod lbl;

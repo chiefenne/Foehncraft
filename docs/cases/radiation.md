@@ -1,6 +1,6 @@
 # Radiation reference cases (`examples/cases/radiation/`)
 
-Part of the [Case catalogue](../cases.md): line-by-line reference cases of gas radiation (RA3), run by the tool `radiation.lbl` (`foehn call radiation.lbl --input <file>.json`, inputs in [`examples/cases/tools/`](tools.md)). A case is a TOML file with an `[lbl]` table. It writes `lbl.json` and CSV files into its output folder ([recipe 383](../recipes/radiation.md#line-by-line)). Radiation inside flow runs is set in the flow case (`[radiation]`, [flow keys](flow-keys.md)).
+Part of the [Case catalogue](../cases.md): line-by-line reference cases of gas radiation (RA3), run by the tool `radiation.lbl` (`foehn call radiation.lbl --input <file>.json`, inputs in [`examples/cases/tools/`](tools.md)). A case is a TOML file with an `[lbl]` table. It writes `lbl.json` and CSV files into its output folder ([recipe 383](../recipes/radiation.md#line-by-line)). The cases `enclosure_*.toml` with an `[enclosure]` table are run by `radiation.enclosure` ([recipe 525](../recipes/radiation.md#gas-benchmarks)). Radiation inside flow runs is set in the flow case (`[radiation]`, [flow keys](flow-keys.md)).
 
 | Case | What it is | Discussed in |
 |---|---|---|
@@ -14,6 +14,15 @@ Part of the [Case catalogue](../cases.md): line-by-line reference cases of gas r
 | `lbl_hitemp_slab.toml` | the same slab with real H2O/CO2 from HITEMP (the line lists outside the repository, as for `lbl_hitemp_tables.toml`): exact, multi-group FSCK (4 × 8), SLW and our WSGG fit; about 25 minutes | [gallery 393c](../gallery/radiation.md#kdist-multigroup) |
 | `lbl_hitemp_tables_groups.toml` | the multi-group FSCK table of real flue gas from HITEMP (4 groups of 8 g points, 32 grey gases; same axes as `lbl_hitemp_tables.toml`), written as `hitemp_fsck_groups.json`; about one hour | [gallery 393c](../gallery/radiation.md#kdist-multigroup), [recipe 393c](../recipes/radiation.md#kdist-multigroup) |
 | `lbl_synthetic_box.toml` | a box of 2 m × 1.2 m × 1 m with a hot zone and core off the centre, one grey wall: spectral Monte Carlo on 19 200 cells | [gallery 383](../gallery/radiation.md#line-by-line), [recipe 383](../recipes/radiation.md#line-by-line) |
+| `lbl_hitran_1000k_tables.toml` | the FSCK (16 g points) and SLW (20 grey gases) tables of steam alone (x 0.05 to 1) and of CO2 alone (x 0.05 to 0.15) at 300 and 1000 K from the open HITRAN2020 lines (not in the repository, in a folder `hitran` next to it), written as `hitran_h2o_fsck.json`, `hitran_h2o_slw.json`, `hitran_co2_fsck.json`, `hitran_co2_slw.json`; one minute | [gallery 525](../gallery/radiation.md#gas-benchmarks) |
+| `enclosure_2d_co2_uniform.toml` | `radiation.enclosure`: 1 m × 0.5 m of 10 % CO2 at 1000 K between cold black walls (Goutière et al. 2000, case 1); WSGG, FSCK, SLW against the published narrow-band wall fluxes and source | [gallery 525](../gallery/radiation.md#gas-benchmarks), [recipe 525](../recipes/radiation.md#gas-benchmarks) |
+| `enclosure_2d_co2_peak.toml` | the same box, CO2 with a peak in the middle (1200 to 1600 K, 2 to 10 %; case 2); WSGG | [gallery 525](../gallery/radiation.md#gas-benchmarks), [recipe 525](../recipes/radiation.md#gas-benchmarks) |
+| `enclosure_2d_h2o_uniform.toml` | the same box, 20 % H2O at 1000 K (case 3); WSGG, FSCK, SLW | [gallery 525](../gallery/radiation.md#gas-benchmarks), [recipe 525](../recipes/radiation.md#gas-benchmarks) |
+| `enclosure_2d_h2o_peak.toml` | the same box, H2O with a peak in the middle (1200 to 1600 K, 4 to 20 %; case 4); WSGG | [gallery 525](../gallery/radiation.md#gas-benchmarks), [recipe 525](../recipes/radiation.md#gas-benchmarks) |
+| `enclosure_2d_flame.toml` | the same box, a flame of 400 to 1800 K in 20 % H2O and 10 % CO2 (case 5); three WSGG sets, FSCK, SLW, multi-group FSCK | [gallery 525](../gallery/radiation.md#gas-benchmarks), [recipe 525](../recipes/radiation.md#gas-benchmarks) |
+| `enclosure_3d_h2o_uniform.toml` | a box of 2 m × 2 m × 4 m of steam at 1000 K between black walls at 300 K (Liu 1999, Coelho 2002, case 1); WSGG, FSCK, SLW along the side wall and the centre line | [gallery 525](../gallery/radiation.md#gas-benchmarks), [recipe 525](../recipes/radiation.md#gas-benchmarks) |
+| `enclosure_3d_h2o_layered.toml` | the same box, H2O in N2 with x = z (1 − z/4) at 1000 K (case 2) | [gallery 525](../gallery/radiation.md#gas-benchmarks), [recipe 525](../recipes/radiation.md#gas-benchmarks) |
+| `enclosure_3d_flame.toml` | the same box, a flame of 400 to 1800 K in 20 % H2O and 10 % CO2 (case 3); three WSGG sets, FSCK, SLW, multi-group FSCK | [gallery 525](../gallery/radiation.md#gas-benchmarks), [recipe 525](../recipes/radiation.md#gas-benchmarks) |
 
 <a id="lbl-keys"></a>
 ## Line-by-line case-file keys
@@ -47,3 +56,22 @@ Wavenumbers in cm⁻¹, everything else in SI units.
 | `[lbl.wsgg] temperatures`, `pressure`, `mole_fractions` | the states of the WSGG fit; the pressure path is that of the sum of the mole fractions |
 | `[lbl.wsgg] paths` | `{ min, max, count }`: pressure paths p_a L (m·atm) evenly spaced in the logarithm |
 | `[lbl.wsgg] gases`, `order`, `t_ref` | grey gases (default 4), polynomial order of a_j(T) (default 4), its reference temperature (default 1200 K) |
+
+<a id="enclosure-keys"></a>
+## Enclosure case-file keys
+
+The keys of `radiation.enclosure`, SI units. `[constants]` holds names for
+the expressions.
+
+| Key | Meaning |
+|---|---|
+| `[enclosure] size`, `cells` | side lengths (m) and cells per direction; one cell in z is a two-dimensional enclosure |
+| `temperature`, `x_h2o`, `x_co2` | gas temperature (K) and mole fractions: numbers or expressions of x, y, z (mole fractions default 0) |
+| `pressure` | total pressure (Pa, default 101325) |
+| `wall`, `sides.<side>` | `{ temperature, emissivity }` of all walls (emissivity default 1) and of single sides (`xmin` … `zmax`) |
+| `bundles`, `batches` | Monte Carlo bundles per model (default 4 million) and batches of the standard errors (16) |
+| `directions` | polar directions per hemisphere of the rays, four times as many azimuths (default 40, 0: no rays; black walls only) |
+| `[[enclosure.model]] name` and one of `wsgg`, `table`, `grey` | a published WSGG set, an FSCK or SLW table (relative to the case file), or a grey absorption coefficient (1/m) |
+| `[[enclosure.model]] dilute` | look a gas richer than the table up diluted at the same ratio |
+| `[[enclosure.probe]] name`, `point`, `side`, `reference` | the wall flux (W/m²) with `side`, else the source (W/m³), in the face or cell nearest to the point, against an optional reference |
+| `[[enclosure.line]] name`, `from`, `to`, `points`, `side` | the same along a line, into `lines.csv` |

@@ -118,7 +118,8 @@ fn two_fluids_touching_are_refused() {
     assert!(msg.contains("two-phase"), "{msg}");
 }
 
-/// REG003: a fluid part without a pressure boundary in a case of two.
+/// REG003: a fluid part with an inlet and no pressure boundary in a case of
+/// two (a part without either is closed, tests/closed_parts.rs).
 #[test]
 fn a_part_without_pressure_level_is_refused() {
     let t = text().replace(
@@ -130,10 +131,14 @@ fn a_part_without_pressure_level_is_refused() {
     assert!(msg.contains("regions oil"), "{msg}");
 }
 
-/// REG006: a setting that several fluids do not yet support.
+/// REG006: a static pressure value with gravity, where every fluid has its
+/// own reference density.
 #[test]
-fn gravity_with_several_fluids_is_refused() {
-    let t = format!("{}\n[gravity]\nvector = [0.0, -9.81, 0.0]\n", text());
+fn static_pressure_kind_with_several_fluids_is_refused() {
+    let t = format!("{}\n[gravity]\nvector = [0.0, -9.81, 0.0]\n", text()).replace(
+        "[boundary.oil_out]\ntype = \"static-pressure-outlet\"",
+        "[boundary.oil_out]\ntype = \"static-pressure-outlet\"\npressure_kind = \"static\"",
+    );
     let (code, msg) = refused(&t);
     assert_eq!(code, "REG006", "{msg}");
 }
@@ -172,14 +177,13 @@ fn variable_density_with_two_fluids_keeps_each_fluids_own_curve() {
     assert!(b("oil_out").mixed_mean.unwrap() > 300.0);
 }
 
-/// REG006: a closed volume of a variable density is not yet a part of
-/// several fluids.
+/// ENE009: `closed-volume` in an exchanger whose fluid parts are all open.
 #[test]
-fn closed_volume_with_several_fluids_is_refused() {
+fn closed_volume_without_a_closed_part_is_refused() {
     let t = text().replace(
         "[energy]\ninitial = 320.0",
         "[energy]\ndensity = \"variable\"\nthermodynamic_pressure = \"closed-volume\"\ninitial = 320.0",
     );
     let (code, msg) = refused(&t);
-    assert!(code == "REG006" || code == "ENE009", "{code}: {msg}");
+    assert_eq!(code, "ENE009", "{msg}");
 }

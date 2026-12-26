@@ -123,7 +123,10 @@
 //! direction. Limiting each of the two alone lets a fast dissociation undo
 //! a mixing-limited oxidation, and a jet flame then kept CO at the level of
 //! CO₂ and released heat with the wrong sign where its hot pilot gas met
-//! slow mixing.
+//! slow mixing. Without `kinetic_limit` nothing asks for the reverse: only
+//! the first reaction of the pair runs. (Mixing alone would take the CO₂
+//! of lean exhaust gas apart at any temperature and cool it: 200 K in the
+//! jet pipe of an afterburner.)
 
 use super::mechanism::bad;
 use anyhow::Result;
@@ -646,11 +649,10 @@ pub fn edm_rates(
         })
     };
     for j in 0..nr {
-        let pair = if e.kinetic_limit { reverse_of(j) } else { None };
-        let q = match pair {
+        let q = match reverse_of(j) {
             // the pair is done with its first reaction
             Some(i) if i < j => continue,
-            Some(i) => {
+            Some(i) if e.kinetic_limit => {
                 let net = kinetic(j) - kinetic(i);
                 if net >= 0.0 {
                     net.min(mixing(j, false))
@@ -658,7 +660,9 @@ pub fn edm_rates(
                     -(-net).min(mixing(j, true))
                 }
             }
-            None => {
+            // (without kinetics nothing asks for the reverse: the pair runs
+            // forward, mixing does not take products apart)
+            _ => {
                 let q = mixing(j, false);
                 if e.kinetic_limit {
                     q.min(kinetic(j))
@@ -883,6 +887,13 @@ mod tests {
             .map(|k| (prog.species[k].molar_mass * w[k]).abs())
             .sum();
         assert!(mass.abs() < 1e-12 * scale);
+        // without kinetics the CO₂ dissociation, the reverse of the CO step,
+        // does not run: no CO, no change of CO₂ but by the fuel step
+        let mut lean = y.clone();
+        lean[ix("CH4")] = 0.0;
+        lean[ix("N2")] += 0.03;
+        edm_rates(&prog, &e, p, 1000.0, &lean, 50.0, &mut w, &mut work);
+        assert!(w.iter().all(|x| *x == 0.0), "{w:?}");
         // no products: nothing burns
         let mut fresh = y.clone();
         fresh[ix("CO2")] = 0.0;
