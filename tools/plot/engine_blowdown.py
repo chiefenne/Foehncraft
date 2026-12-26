@@ -1,5 +1,5 @@
 """A blow-down through an opening valve and a compression through layer
-events with the all-speed form (gallery and recipe @@PR2@@).
+events with the all-speed form (gallery and recipe 610).
 
 engine_blowdown_mach.png: the gas of a flat engine after its valve has
 opened at 5 bar, at four crank angles: the Mach number, with the sonic line in

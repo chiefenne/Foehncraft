@@ -19,7 +19,7 @@
 # cylinder: 4.96 bar after the opening, 1.63 bar at 620 degrees, at most
 # 0.32 % off the isentrope of the gas that is left. The slope of the mass is
 # 0.72 to 0.83 of the ideal choked flow through the open gap. The jets are
-# supersonic (field `mach`). Two minutes on one core (gallery @@PR2@@).
+# supersonic (field `mach`). Two minutes on one core (gallery 610).
 
 case_format = "0.7"
 

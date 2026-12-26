@@ -2255,7 +2255,7 @@ do not need them.
   one rank came with stages AS4c, AS4d and AS5.)
 - Species, a real gas and the explicit method on a motion bundle with
   more than one epoch (MOV007). One ideal gas runs through its events:
-  [recipe @@PR2@@](moving-solids.md#engine-blowdown).
+  [recipe 610](moving-solids.md#engine-blowdown).
 - No case has an inlet or an outlet on a boundary that moves, or a
   moving wall with heat transfer.
 

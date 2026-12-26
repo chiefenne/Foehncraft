@@ -414,7 +414,7 @@ Checks (tests `engine_bundle::`, `handover::`; cases
 
 Evidence and gaps: `engine.all-speed-events` in
 [features.toml](../verification/features.toml); gallery and recipe
-@@PR2@@.
+610.
 
 ## 5. Walls and what lives on them
 
