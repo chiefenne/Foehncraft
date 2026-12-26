@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, D540 to D549)
+# Step 41: melting and solidification (L35, L24, D540 to D550)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -40,6 +40,73 @@ equation stores ρ(h_s(T) + L f).
 | I1 | ice in pipes, tanks and heat stores | implemented |
 | R1 | residual stress, first laws | implemented |
 
+## Stages of the metals
+
+Maintainer go of 2026-12-26. Casting first, then melt pools, then continuous
+casting; porosity, segregation, hot-tear risk, mean grain size and dendrite
+spacing, no resolved grains.
+
+| Stage | Content | State |
+|---|---|---|
+| M1 | freezing paths of alloys, the gap to the mould, solidification times, feeding | implemented (#584, [gallery 584](../gallery/melting.md#casting)) |
+| M2 | the solute: segregation | go given |
+| M3 | grain size, dendrite spacing, hot-tear risk | go given |
+| R3 | creep and hardening by temperature | go given |
+| M4 | melt pools of welding and additive manufacturing | go given |
+| M5 | continuous casting | go given |
+
+What M1 does:
+
+| Part | Choice |
+|---|---|
+| Freezing path | f(T) between liquidus and solidus: linear, lever rule 1 − (T_l − T)/((1 − k)(T_m − T)), Scheil ((T_m − T)/(T_m − T_l))^(−1/(1 − k)), or points. The solve uses the inverse T(f) and the true slope ∂f/∂T; what is left at the solidus changes there as a pure substance does. A step of the solve ends at the corner of the path, for steps across it went to and fro |
+| Specific heat in the mush | between that of solid and liquid linearly in T, not in f; the stored heat is a function of T alone and closes |
+| Gap | resistance 1/h between h of the liquid and of the solid by the fraction of the metal cell, plus β L (T_s − T)/k_gas below the solidus |
+| Criterion of Niyama | G/√(−∂T/∂t) when a cell passes T_s + 0.1 (T_l − T_s), G by least squares over the neighbours of the same metal; the rate is the mean between 1.5 and 0.5 of that height above the solidus, for the rate of one step gets worse on finer meshes (the temperature of a cell falls in stairs as its neighbours freeze) |
+| Feeding | pools of cells with f above 0.3 that hang together; hot spots are cells (or groups) that froze after all their neighbours |
+
+## Stages of the plastics block
+
+Maintainer go of 2026-12-25 for the main chain of the plastics, one stage
+after the other; the special processes need their own go.
+
+| Stage | Content | State |
+|---|---|---|
+| P1 | viscosity by shear rate, temperature and pressure, with shear heating | implemented (#519) |
+| P2 | mould filling: frozen skin, weld lines, air traps, short shots | planned |
+| P3 | compressible melt, packing, gate freeze, shrinkage, sink marks | planned |
+| P4 | crystallisation by cooling rate | planned |
+| P5 | the whole cycle with mould, coolant and ejection | planned |
+| R2 | pressure frozen in, ejection, small warpage, relaxation | planned |
+| P6 | short-fibre orientation | planned |
+| R4 | large deflection, buckling, fibre direction | planned |
+| P7 | thermosets, rubber and resins that cure | planned |
+
+### P1: the viscosity law
+
+`[materials.<name>.rheology]` makes the `[fluid]` a generalised Newtonian
+fluid, τ = η(γ̇, T, p) (∇**u** + ∇**u**ᵀ) with γ̇ = √(2 **D**:**D**)
+(requirement L24).
+
+| Part | Choice |
+|---|---|
+| Laws | `power_law` η = K γ̇ⁿ⁻¹; `cross` η₀/(1 + (η₀γ̇/τ*)¹⁻ⁿ); `carreau_yasuda` η∞ + (η₀ − η∞)(1 + (λγ̇)ᵃ)^((n−1)/a); `herschel_bulkley` τ_y(1 − e^(−mγ̇))/γ̇ + K γ̇ⁿ⁻¹ (the yield stress made smooth after Papanastasiou 1987); `cross_wlf` the Cross law with η₀ = D₁ exp(−A₁(T − T*)/(A₂ + T − T*)), T* = D₂ + D₃p, A₂ = Ã₂ + D₃p |
+| Temperature and pressure | the first four by a shift along the line of constant stress, η(γ̇, T, p) = a η_ref(a γ̇), a = a_T e^(β(p − p_ref)), a_T after Arrhenius or after Williams, Landel and Ferry; `cross_wlf` by its own form. T is that of the energy equation (or `[fluid] temperature`), p the absolute pressure |
+| Where it is evaluated | per face in every outer iteration, on the host: the shear rate of the interpolated cell gradients with the compact difference along the line of the centroids (at a wall the difference to the wall, the one the friction is computed with); T and p interpolated |
+| Limits | `min_shear_rate` (default 10⁻⁶ 1/s), `min`, `max` (default 10¹² Pa s); `relaxation` between outer iterations; in a steady run the viscosity of a face changes by at most a factor of 2 per outer iteration, from the start value on (a uniform start has all its shear at the walls) |
+| Stress | the full stress with the transposed part, as with a turbulence model; with a law also on outflow faces, from the gradient of the cell (see the lesson in [pitfalls](../pitfalls.md)) |
+| Shear heating | the existing `[energy] viscous_heating`, Φ = η γ̇², with the viscosity of the law |
+| Start and reference | the viscosity at γ̇ = 1/s, the start temperature of `[energy]` (else `[fluid] temperature`) and the operating pressure: the start value and the Reynolds number of the report |
+| Output | cell fields `viscosity` (Pa s) and `shear_rate` (1/s) |
+
+Limits of P1, refused with `RHE002`: turbulence models, `[les]`, `[vof]`,
+`[two_fluid]`, `[species]`, `[regions]`, a material that melts, a variable
+density, Runge–Kutta schemes, the coupled algorithm, several ranks. The
+viscosity is evaluated on the host in every outer iteration (the gradients
+come down, the face values go up), so a run on a GPU works but pays for
+the transfers; it has not been run on a GPU yet. The values of a law are
+the user's: the material database has no polymer grades yet.
+
 ## Decisions
 
 - **D540** Enthalpy method on the fixed mesh as the base for all media, and
@@ -67,12 +134,20 @@ equation stores ρ(h_s(T) + L f).
 - **D548** Water near 4 °C by its density curve in the body force only
   (`[buoyancy] expansion = "curve"`): the flow keeps one density in every
   other term, as in the Boussinesq model with one coefficient.
+- **D584** Porosity by where it is to be expected, not by a pore: the
+  criterion of Niyama and the pools of melt that no feeder reaches. The
+  growth of pores with the pressure of the melt in the mush is left out: a
+  form of it is under patent, and it needs gas contents that a user seldom
+  has.
 - **D549** The residual stress is computed after the flow, on the mesh of the
   structure: a march through the field files of the run. A point carries no
   stress above the solidus and starts with its shape of the moment it falls
   through it; E(T), von Mises yield σ_y(T) with linear hardening. The stress
   does not act back on the flow or the heat. Creep and relaxation are the
   next laws.
+- **D550** The viscosity of a melt is a law of the material
+  (`[materials.<name>.rheology]`): a generalised Newtonian fluid with the
+  usual laws and shifts, evaluated per cell in every outer iteration (P1).
 
 ## Limits of C1, C2 and C4
 

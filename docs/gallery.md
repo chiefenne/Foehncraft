@@ -25,10 +25,11 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Porous regions](gallery/porous.md) | flow through porous matrices with a direction-dependent Darcy–Forchheimer resistance: a ceramic honeycomb, the exact pressure drop of a block | 273, 275, 407p, 392d |
 | [Two fluids (volume of fluid)](gallery/multiphase.md) | water and air with a sharp interface: a water column collapsing against Martin & Moyce, Zalesak's disk, a static drop | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 492, 502, 526, 558, 554, 551, 561 |
 | [Particles without a mesh](gallery/particles.md) | liquids that splash and break up as particles (smoothed particle hydrodynamics): a collapsing column, a stirred drum, water on a block | 471, 497, 499a, 499b, 521 |
-| [Melting and solidification](gallery/melting.md) | materials that melt and freeze: the exact freezing front, wax between aluminium fins | 508, 510, 512, 514, 516 |
+| [Melting and solidification](gallery/melting.md) | materials that melt and freeze: the exact freezing front, wax between aluminium fins | 508, 510, 512, 514, 516, 584 |
+| [Plastics: melts and moulding](gallery/plastics.md) | melts whose viscosity follows the shear rate, the temperature and the pressure: a slit die, exact power-law profiles | 519 |
 | [Structures](gallery/structure.md) | the linear structural solver for reeds and other parts the flow moves: beams, MITC shells and quadratic solids, clamp springs and their fit to a measured frequency, contact with a seat and a stop, static, modal and transient analyses, thermal loads, temperatures mapped from a flow case (MS5, MS6) | 295, 297, 299, 300, 302, 308, 515, 532 |
 | [Immersed bodies](gallery/immersed.md) | bodies in the flow without a body-fitted mesh: Brinkman penalisation of primitive bodies (L13 stage 1) | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
-| [Moving meshes and solids](gallery/moving-solids.md) | meshes whose nodes move in time: the deforming mesh with swept volumes, a piston compressing a closed gas volume, free-stream preservation (stage MS0, L22) | 296, 307, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533 |
+| [Moving meshes and solids](gallery/moving-solids.md) | meshes whose nodes move in time: the deforming mesh with swept volumes, a piston compressing a closed gas volume, free-stream preservation (stage MS0, L22) | 296, 307, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
 | [Large-eddy simulation](gallery/les.md) | the numerics of scale-resolving simulation: kinetic-energy-preserving convection, the transient Rhie–Chow form, the ledger as the measure of numerical dissipation | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p, 507, 522 |
 | [Species and reacting flows](gallery/species.md) | species transport of ideal-gas mixtures on the variable density: mixture properties from kinetic theory, the closure species, the element ledger (steam furnace path, SF1) | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406t, 406u, 540, 538 |
 | [Fog in the gas](gallery/fog.md) | water droplets that nucleate and grow in a supersaturated gas, carried by the moments of their sizes (QMOM): fog where warm humid gas mixes with cold air | 390d, 407x, 407y, 407z, 450, 504, 523, 569 |
@@ -360,6 +361,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="melting-surface"></a>514 | [Ice that needs more room than its water](gallery/melting.md#melting-surface) | [Melting and solidification](gallery/melting.md) |
 | <a id="residual-stress"></a>515 | [A cast stress lattice: residual stress of a part that freezes](gallery/structure.md#residual-stress) | [Structures](gallery/structure.md) |
 | <a id="ice-water"></a>516 | [Ice in tanks, pipes and stores: water that is densest at 4 °C](gallery/melting.md#ice-water) | [Melting and solidification](gallery/melting.md) |
+| <a id="melt-viscosity"></a>519 | [A melt through a slit die, and power-law fluids on their exact profiles](gallery/plastics.md#melt-viscosity) | [Plastics: melts and moulding](gallery/plastics.md) |
 | <a id="sph-disc"></a>521 | [A disc turns in a housing: the friction of walls that turn](gallery/particles.md#sph-disc) | [Particles without a mesh](gallery/particles.md) |
 | <a id="les-vof-closures"></a>522 | [Which closure for two fluids, on meshes two to six times too coarse](gallery/les.md#les-vof-closures) | [Large-eddy simulation](gallery/les.md) |
 | <a id="fog-vapours"></a>523 | [Fog of another vapour, and fog in a gas that still reacts](gallery/fog.md#fog-vapours) | [Fog in the gas](gallery/fog.md) |
@@ -393,6 +395,8 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="cavitation-nuclei"></a>558 | [The nuclei decide which water cavitates](gallery/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="cavitating-propeller"></a>561 | [A propeller that cavitates](gallery/multiphase.md#cavitating-propeller) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="fog-towers"></a>569 | [The plumes of two cooling towers against photographs](gallery/fog.md#fog-towers) | [Fog in the gas](gallery/fog.md) |
+| <a id="casting"></a>584 | [Which part of a casting does the feeder reach?](gallery/melting.md#casting) | [Melting and solidification](gallery/melting.md) |
+| <a id="container-hero-video"></a>588 | [The loaded container as a rendered video: flame, detonation and relief plate](gallery/moving-solids.md#container-hero-video) | [Moving meshes and solids](gallery/moving-solids.md) |
 
 ## Adding a feature
 

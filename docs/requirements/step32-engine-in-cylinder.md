@@ -363,7 +363,7 @@ Checks (tests `engine_cycle::`, `engine_report::`; case
 
 Evidence and gaps: `engine.crank-angle` in
 [features.toml](../verification/features.toml); gallery and recipe
-@@PR@@.
+606.
 
 ## 4e. Events in the all-speed form: layers and blow-down
 

@@ -34,7 +34,7 @@ base.WORK = base.TARGET / "spray-dense-check"
 WORK = base.WORK
 CASE = "examples/cases/flow/spray_a_dense.toml"
 # exchange in the parcel's own cell: a sphere far smaller than any cell. Such
-# a run diverges at 42 to 45 us on both meshes, so it ends before
+# a run diverges at 49 to 52 us on both meshes, so it ends before
 OWN = ["--set", "spray.coupling.spreading_radius=1e-7", "--set", "time.end_time=4e-5"]
 FINE = ["--set", "mesh.generate.cells=[80, 28, 28]"]
 # name: keys, steps
