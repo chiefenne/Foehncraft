@@ -10,6 +10,7 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 | 514 | [Freezing that lifts the surface](#melting-surface) |
 | 516 | [Ice and water near 4 °C: tanks, pipes, stores](#ice-water) |
 | 584 | [Freeze a casting: alloy, mould gap, hot spots](#casting) |
+| 592 | [Let the melt carry the solute: segregation](#segregation) |
 
 ---
 
@@ -336,3 +337,46 @@ rough.
 **Time step.** So small that a place takes ten steps or more to cool
 through the range. The run stops
 nothing by itself: let it go on until the feeder is the only melt left.
+
+---
+
+<a id="segregation"></a>
+## 592. Let the melt carry the solute: segregation
+
+Start from a casting with `path = "lever"` or `"scheil"` ([recipe
+584](#casting)) and add the solute:
+
+```toml
+[materials.lead-tin.melting]
+path = "lever"
+solvent_temperature = 600.65         # the pure metal
+liquidus = 488.618                   # of the alloy as it is poured
+solidus = 456.1754                   # the eutectic
+partition = 0.307
+latent_heat = 5.35e4
+dendrite_spacing = 40.0e-6           # sets the drag of the mush
+solute = { initial = 0.48, expansion = 0.45 }
+```
+
+- `initial`: the mass fraction in the metal as it is poured. The slope of
+  the liquidus follows from it: (liquidus − solvent_temperature)/initial.
+- `expansion`: −(1/ρ) dρ/dC of the melt, for a mass fraction C. Positive for
+  a solute that makes the melt lighter (tin in lead), negative for one that
+  makes it heavier (copper in aluminium). It needs `[buoyancy]` with
+  `model = "boussinesq"` and an `expansion_coefficient` that is not zero.
+- `diffusivity`: in the melt (m²/s), 0 by default. Metals have about 3 · 10⁻⁹:
+  seldom of weight beside the flow.
+
+Results are the fields `solute` (of the metal) and `solute_melt` (of its
+melt) and the file `segregation.csv`; its `_mean` has to stay the same in a
+closed box.
+
+**The dendrite spacing decides.** The melt flows through the mush, and the
+permeability goes with the square of `dendrite_spacing`. Take it from a
+micrograph of the casting; half the spacing is about a quarter of the
+segregation at first.
+
+**Mesh and time step.** The rich melt moves in a layer behind the front, a
+few cells wide. Compare two meshes before you trust the number at one place;
+the pattern comes out on a coarse mesh already. Take steps in which a cell
+does not freeze through more than a tenth.
