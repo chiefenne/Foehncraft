@@ -1133,6 +1133,19 @@
    "range": {}
   },
   {
+   "id": "flow.compression_moulding",
+   "title": "Compression moulding: a charge of melt in a mould that closes (step 41, stage P8)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured part; the press follows a given way, not a given force"
+   ],
+   "range": {}
+  },
+  {
    "id": "flow.mould_packing",
    "title": "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)",
    "grade": "partial",
