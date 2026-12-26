@@ -245,7 +245,7 @@ impl Foam {
         dev: &mut dyn FlowDevice,
         op: u64,
         alpha: Buf,
-        p: Option<Buf>,
+        p: Buf,
         state: Option<[Buf; 2]>,
         rows: Option<(Buf, Buf)>,
     ) -> Result<()> {
@@ -276,12 +276,12 @@ impl Foam {
         p: Buf,
         rows: (Buf, Buf),
     ) -> Result<()> {
-        self.step(dev, plastics::FOAM_ROWS, alpha, Some(p), None, Some(rows))
+        self.step(dev, plastics::FOAM_ROWS, alpha, p, None, Some(rows))
     }
 
     /// The growth after the pressure correction `pc`.
     pub(crate) fn correct(&self, dev: &mut dyn FlowDevice, alpha: Buf, pc: Buf) -> Result<()> {
-        self.step(dev, plastics::FOAM_CORRECT, alpha, Some(pc), None, None)
+        self.step(dev, plastics::FOAM_CORRECT, alpha, pc, None, None)
     }
 
     /// The host copy of the growth, with the volume fraction `alpha` of
@@ -314,7 +314,7 @@ pub fn advance(fl: &mut Flow) -> Result<()> {
         fl.dev.as_mut(),
         plastics::FOAM_GROW,
         v.alpha,
-        None,
+        fl.f.p,
         Some(state),
         None,
     )
@@ -350,21 +350,26 @@ mod tests {
 
     #[test]
     fn a_thick_melt_lets_a_bubble_grow_as_an_exponential() {
-        // p_gas − p stays: R = R₀ exp(∫ (p_gas − p)(1 + x)/(4η) dt)
+        // p_gas − p stays: d ln(x/(1 + x))/dt = 3 Δp/(4η)
         let mut l = law();
         l.viscosity = 1.0e6;
-        l.gas *= 1e6; // (a reservoir: the pressure is given below)
-        let (mut x, dt, over) = (1.0e-4, 0.001, 1.0e6);
         l.nucleus = 1.0e-6;
-        for _ in 0..4000 {
-            let g = over * x / l.gas;
-            let (e, _) = l.growth(x, g, 0.0, dt);
-            x = (1.0 + x) * (1.0 + e * dt) - 1.0;
-        }
-        // d ln(x/(1 + x))/dt = 3 Δp/(4η)
-        let grown = 1.0e-4 / (1.0 + 1.0e-4) * (3.0 * over / (4.0 * l.viscosity) * 4.0_f64).exp();
+        let (first, over, end) = (1.0e-4, 1.0e6, 4.0);
+        let grown = first / (1.0 + first) * (3.0 * over / (4.0 * l.viscosity) * end).exp();
         let exact = grown / (1.0 - grown);
-        assert!((x / exact - 1.0).abs() < 2e-3, "{x} against {exact}");
+        // the step takes the gas pressure of its end, which gives an error
+        // that goes with the step
+        let off = |steps: i32| {
+            let (mut x, dt) = (first, end / f64::from(steps));
+            for _ in 0..steps {
+                let (e, _) = l.growth(x, over * x / l.gas, 0.0, dt);
+                x = (1.0 + x) * (1.0 + e * dt) - 1.0;
+            }
+            x / exact - 1.0
+        };
+        let (coarse, fine) = (off(4000), off(8000));
+        assert!(coarse.abs() < 5e-3, "{coarse}");
+        assert!((2.0 * fine - coarse).abs() < 1e-5, "{coarse} {fine}");
     }
 
     /// Scriven (Chemical Engineering Science 10 (1959) 1): R = 2β √(D t)
@@ -405,6 +410,55 @@ mod tests {
             assert!(
                 (r / exact - 1.0).abs() < 0.12,
                 "beta {beta}, Ja {ja}: {r:e} against {exact:e}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_step_of_the_flow_grows_the_bubbles_as_many_short_ones_do() {
+        let mut l = law();
+        l.content = 0.002;
+        l.nucleus = 4.0 / 3.0 * std::f64::consts::PI * 1.0e-6;
+        l.sigma = 0.028;
+        let p = 1.0e5;
+        let run = |dt: f64, end: f64| {
+            let (mut x, mut g) = (l.nucleus, l.nucleus_gas());
+            for _ in 0..(end / dt).round() as usize {
+                (x, g, _) = l.path(x, g, p, dt, 0.0);
+            }
+            x
+        };
+        for end in [0.1_f64, 0.4, 1.0] {
+            let (mut x, mut g) = (l.nucleus, l.nucleus_gas());
+            let h = 5.0e-6_f64;
+            for _ in 0..(end / h).round() as usize {
+                let (e, _) = l.growth(x, g, p, h);
+                x = (1.0 + x) * (1.0 + e * h) - 1.0;
+                g = l.diffused(x, g, h);
+            }
+            for dt in [0.01, 0.0025] {
+                let y = run(dt, end);
+                eprintln!("{end} {dt}: {y} against {x}");
+                assert!((y / x - 1.0).abs() < 0.02, "{end} s, {dt}: {y} against {x}");
+                let rise = (1.0 + y) / (1.0 + x) - 1.0;
+                assert!(rise.abs() < 0.005, "{end} s, {dt}: {y} against {x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_whole_step_gives_way_to_the_pressure_as_its_slope_says() {
+        let l = law();
+        for (x, dt) in [(0.4, 0.01), (1.0e-4, 1.0e-3), (5.0, 0.05)] {
+            // (1 % of the pressure: the number of short steps changes with
+            // it, which a smaller difference would pick up)
+            let (g, p, h) = (1.5e5 * x / l.gas, 1.0e5, 1.0e3);
+            let (_, slope) = l.swelling(x, g, p, dt);
+            let exact = (l.swelling(x, g, p - h, dt).0 - l.swelling(x, g, p + h, dt).0) / (2.0 * h);
+            eprintln!("{x}: {slope:e} {exact:e}");
+            assert!(
+                (slope / exact - 1.0).abs() < 0.02,
+                "{x}: {slope:e} {exact:e}"
             );
         }
     }

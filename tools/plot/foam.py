@@ -1,7 +1,8 @@
 """Melting and solidification, stage P8: foam moulding.
 
 foam.png: a short shot that fills its mould by its gas, coloured by the size
-of its bubbles, and a foam that rises in a cup against the cell model.
+of its bubbles, a foam that rises in a cup against the cell model, and a
+bubble in polystyrene against a film of one.
 
     pip install matplotlib h5py numpy
     python3 -m tools.plot.foam OUT.png WORK
@@ -18,12 +19,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from tools.check.foam import (
+    FILMED,
     OUTSIDE,
     balance,
     field,
     full_mould,
     heights,
     one_bubble,
+    radii,
     radius,
 )
 
@@ -55,9 +58,15 @@ def main():
     axes[0].set_title("A short shot fills its mould by its own gas (slit 30 mm long, 3 mm thick)", loc="left")
     axes[-1].set_xlabel("mm")
     top.colorbar(shown, ax=axes, label="radius of the bubbles (µm)")
-    left, right = bottom.subplots(1, 2)
+    left, middle, right = bottom.subplots(1, 3)
+    t, r = radii(work / "bubble")
+    middle.plot(t, r, color="#e0701a", lw=1.8, label="computed")
+    middle.plot(*zip(*FILMED), "^", color="black", ms=6, label="filmed (Han & Yoo 1981)")
+    middle.set_xlabel("time (s)")
+    middle.set_ylabel("radius (µm)")
+    middle.set_title("One bubble in polystyrene, 200 °C", loc="left")
     t, size = heights(work / "rise")
-    when, x = one_bubble(t[-1])
+    when, x = one_bubble(t[-1], column=4 / 3)
     left.plot(when, 1 + x, color="black", lw=1.4, label="cell model by itself")
     left.plot(t[::25], size[::25], "o", ms=4, color="#e0701a", label="computed")
     left.axhline(1 + balance(OUTSIDE), color="black", lw=0.9, ls="--", label="balance of the gas")
@@ -72,8 +81,8 @@ def main():
     right.axhline(full_mould() / 1e3, color="black", lw=0.9, ls="--", label="balance of the gas, full mould")
     right.set_xlabel("time (s)")
     right.set_ylabel("absolute pressure (kPa)")
-    right.set_title("The gas presses the melt against the mould", loc="left")
-    for ax in (left, right):
+    right.set_title("The gas presses on the mould", loc="left")
+    for ax in (left, middle, right):
         ax.grid(alpha=0.3)
         ax.legend(loc="lower right")
     fig.savefig(out, dpi=100)

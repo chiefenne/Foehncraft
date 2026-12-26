@@ -19,6 +19,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 600 | [Find where the resin leaves dry fibres](#resin-infusion) |
 | 602 | [See how far a core melt runs](#two-melts) |
 | 603 | [Press a charge and read the force](#compression-moulding) |
+| 604 | [Let a melt foam](#foam-moulding) |
 
 ---
 
@@ -1102,3 +1103,36 @@ displacement = ["-V*t*x/h0", 0.0, 0.0]
   along the radius.
 - **Speed and force.** With the power law the force goes with V to the power
   n: pressing twice as slowly with n = 0.5 saves 30 % of the force.
+
+---
+
+<a id="foam-moulding"></a>
+## 604. Let a melt foam
+
+Start from `examples/cases/flow/foam_mould.toml`:
+
+```toml
+[vof.phase.foam]
+gas_content = 0.002                  # kg of gas per kg of melt
+solubility = 4.0e-9                  # kg/(kg Pa)
+diffusivity = 1.0e-9                 # m2/s
+molar_mass = 0.04401                 # carbon dioxide
+bubble_density = 1.0e12              # per m3 of melt
+melt_density = 1000.0                # the true one
+```
+
+- **Does it foam at all?** The gas stays dissolved while the pressure is above
+  `gas_content/solubility`, 5 bar here. Less than that outside, and it comes
+  out.
+- **How far does it rise?** Until the bubbles hold what the melt cannot:
+  bubbles over melt = ρ R T (gas_content − solubility p)/(M p).
+- **The number of bubbles** decides over their size and over the speed. A
+  part under the microscope gives it: cells per volume of melt. A typical
+  structural foam has 10¹¹ to 10¹⁴ per m³.
+- **Raise the density of the phase**, not `melt_density`, as in
+  [recipe 599](#gas-assist): the time step may then be long, the Reynolds
+  number stays small.
+- **Results.** `foam` is the volume of the bubbles over that of the melt, the
+  density of the part follows as `melt_density/(1 + foam)`. The radius of the
+  bubbles is (3 foam/(4π bubble_density))^(1/3).
+- **Vent the walls** (`[vof.venting]`): the air of the mould has to leave.

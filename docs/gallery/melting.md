@@ -9,6 +9,8 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | 512 | [A sharp front inside the cell, against the enthalpy method](#melting-sharp-front) | C4 | `[energy.melting] front = "sharp"` |
 | 514 | [Ice that needs more room than its water](#melting-surface) | C3 | `[[vof.phase]] melting`, `solid.density` |
 | 516 | [Ice in a store, in a pipe and on a cold wall beside warm water](#ice-water) | I1 | `[buoyancy] expansion = "curve"` |
+| 584 | [Which part of a casting does the feeder reach?](#casting) | M1 | `path`, `casting_gap`, `[energy.melting.casting]`, `casting.csv` |
+| 592 | [Where does the tin go when lead freezes?](#segregation) | M2 | `[materials.<name>.melting.solute]`, `segregation.csv` |
 
 ---
 
@@ -341,3 +343,129 @@ C=examples/cases/flow; F="target/release/foehn flow"
 for c in ice_store ice_front_convection freezing_pipe; do $F $C/$c.toml --out output/$c; done
 python3 -m tools.plot.ice_water docs/figures/gallery output/ice_store output/ice_front_convection output/freezing_pipe
 ```
+
+---
+
+<a id="casting"></a>
+## 584. Which part of a casting does the feeder reach?
+
+<img src="../figures/gallery/casting_boss.png" alt="A plane section through an aluminium casting in a steel mould: a feeder on the left, open at the top, a plate at the bottom, a boss on the right; the left column with a plate of 10 mm, the right with one of 34 mm. Above the temperature after 20 s: the thin plate is already dark orange between two bright yellow ends, the thick one is as bright as they are. In the middle the time at which the metal froze: the thin plate is blue, about 20 s, the boss behind it green, 50 s in its middle and less at its rim; with the thick plate the colours run from green at the far end of the boss over orange to dark red beside the feeder, which is still freezing after 120 s. Below left the pools of melt over time: two between 9 and 33 s with the thin plate, always one with the thick plate. Below right the criterion of Niyama for the thin plate: dark in the middle of the plate and in the middle of the boss, bright beside the feeder" width="800" height="747">
+
+**A boss that its feeder cannot reach.** Metal shrinks as it freezes, and
+a feeder has to make up for it with melt. `casting_boss_mould.toml` is a
+plane section through a casting of aluminium with 4.5 % copper in a steel
+mould: a heavy boss hangs on its feeder by a plate of 10 mm. The plate
+freezes first. From 9 s to 33 s there are two pools of melt that do not touch
+(`casting.csv`), and the log names the middle of the boss as a hot spot, a
+place that froze later than all around it, after 50 s: pores are to be
+expected there. With a plate of 34 mm the melt stays one pool, the metal
+freezes from the far end of the boss towards the feeder, and there is no hot
+spot. A plate of 24 mm is not enough: the boss is cut off for 8 s.
+
+Each run takes about 20 s.
+
+**What is new.**
+
+| Part | Choice |
+|---|---|
+| Freezing path | how much is liquid at which temperature: `path = "lever"` (the lever rule), `"scheil"` (no diffusion in the solid; Gulliver 1913, Scheil 1942) or the points of a `"table"`. What is left at the solidus freezes there, as the eutectic: 9 % here |
+| Gap to the mould | `[interfaces.<name>] casting_gap`: a coefficient while the metal at the wall is liquid, one for its first skin, and the gas in the gap β L (T_s − T) that opens as the casting shrinks away |
+| Records | the time at which each cell froze, how long it took, its cooling rate, and the criterion of Niyama et al. (1982), the temperature gradient over the root of the cooling rate near the end of freezing: where it is low, melt does not get through the mush |
+
+<img src="../figures/gallery/casting_front.png" alt="Left the temperature over the distance from a cold wall after 10 s: the cells lie on the exact curve, with a kink at the eutectic front at 17 mm and a weak one at the liquidus at 33 mm. Right the liquid fraction of aluminium with 4.5 % copper over the temperature: the straight line of the linear path, the lever rule that reaches zero at 848 K, and the curve of Scheil, which keeps 9 % of melt down to the eutectic temperature" width="800" height="274">
+
+**An exact solution.** `casting_eutectic_front.toml`: melt at 973 K beside
+a wall that goes to 600 K. Two fronts leave it, that of the first crystals
+and that of the eutectic, where the last tenth of the melt freezes at once
+(Tien & Geiger, J. Heat Transfer 89 (1967) 230). After 10 s they are at
+32.7 and 17.1 mm; the L2 error of the temperature is 0.115, 0.054, 0.037, 0.034 and
+0.011 K on 100, 200, 400, 800 and 1600 cells. The time that a place takes to
+freeze and the number of Niyama also have closed forms there, and the run
+meets them between 5 and 15 mm within 1.3 and 4.0 % on 1600 cells. On 400
+cells the time is off by 6 % and the criterion by 8 %: near the wall its
+temperature lies less than a cell from the front.
+Further tests: one cell that loses heat at a constant rate follows the lever
+rule, Scheil's curve and a table to 10⁻⁴ K, and a block that shrinks away
+from its mould cools as the closed formula says.
+
+**What it does not do.** The metal is at rest: the filling of the mould and
+the melt that the feeder gives are not computed, only where it could get to.
+The pore itself, its size and the gas in it are not modelled; the critical
+value of the criterion of Niyama belongs to the alloy and comes from
+measurements. The gap opens by one length per interface, without the stress
+of the casting. The solute stays where it is unless [gallery 592](#segregation) is added. Not
+below a free surface, one rank, not run on a GPU. No measured casting yet.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/casting_boss_mould.toml --out output/boss
+$F/casting_boss_mould.toml --out output/boss_thick \
+    --set 'regions.mould.zones=["bottom", "left", "over_plate", "over_boss", "right"]'
+$F/casting_eutectic_front.toml --out output/front
+python3 -m tools.plot.casting docs/figures/gallery output/boss output/boss_thick output/front
+```
+
+One command checks all of it: `python3 tools/check/casting.py`.
+
+---
+
+<a id="segregation"></a>
+## 592. Where does the tin go when lead freezes?
+
+<img src="../figures/gallery/segregation_ingot.png" alt="Above the tin in a box of lead with 48 % tin that is cooled on its left, after 100, 300 and 1300 s: at first one colour with a slightly poorer foot at the left, then rich melt, orange, ahead of the mush under the lid, at the end a red upper right corner and a blue lower left one. A black line marks the edge of the mush, a dashed one where the last melt has frozen. Below four graphs of the tin over the distance to the cold wall, at 5, 25, 35 and 55 mm above the bottom: the computed lines lie near the measured dots, below the mean at the bottom left and above it at the top right" width="800" height="459">
+
+**An ingot that was sawn up and analysed.** Hebditch & Hunt (Metall. Trans.
+5 (1974) 1557) froze lead with 48 % tin in a flat box, 100 mm long and 60 mm
+high, from one end. The first crystals hold a third of the tin of their
+melt. The rest stays in the melt between them, which is therefore lighter
+than the melt ahead: it rises through the mush and gathers under the lid on
+the far side. `segregation_lead_tin.toml` computes that. After freezing the
+ingot has between 41 and 62 % of tin where the alloy had 48 %. (Two single
+cells under the lid have 26 and 35 %: hot melt streams into colder mush
+there, freezes and closes it.)
+
+Measured are 24 places. The computed tin is 3.6 percentage points of the
+nominal content off (root mean square, limit 7, set before the run), with a
+correlation of 0.96, and the bottom is poor and the top rich as measured.
+On a mesh of 100 × 60 cells with half the time step the difference is 3.1,
+the correlation 0.97, and no cell is below 41 %. The run is plane: the friction of the front and back
+wall of the flat box is left out.
+
+**What is new.** `[materials.<name>.melting.solute]` gives a freezing alloy
+its solute. It is one field, `solute`, the mass of the solute over that of
+the metal in a cell, and only the melt carries it.
+
+| Part | Choice |
+|---|---|
+| The melt of a cell | from its solute, its temperature and the freezing path (`"lever"`, or `"scheil"`, where the solid keeps what it took). A cell that gets richer melts at a lower temperature |
+| Transport | after the energy step, with the mass fluxes of the flow, bounded (Zalesak 1979), second order in space; no solute is lost (10⁻¹⁴ over a run) |
+| Buoyancy | `expansion`: how much lighter the melt is for its solute, beside the thermal expansion |
+| Records | the fields `solute` and `solute_melt`, and `segregation.csv` with the mean, the smallest, the largest and the standard deviation |
+
+<img src="../figures/gallery/segregation_feeding.png" alt="Left the liquid fraction over the distance from the cold side: the cells lie on the exact curve, below the dashed curve without flow. Right the copper in the metal: 3 % at the cold side rising along the exact curve to 4.5 % at the front at 50 mm" width="800" height="263">
+
+**An exact solution.** `segregation_feeding.toml`: aluminium with 4.5 %
+copper freezes from the left, and melt flows towards the cold side, as it
+does when metal shrinks. It arrives with 4.5 % and leaves richer, so the
+frozen metal is poorer than the alloy
+(after Flemings & Nereo, 1967). Over the mush the liquid fraction
+is within 0.002 of the exact value and the copper within 0.1 % after 200
+steps. The difference is one of time: half the step halves it.
+
+**What it does not do.** One solute and one density: shrinkage does not draw
+melt into the mush by itself (the exact case prescribes that flow). The
+crystals do not move, so the settling of loose grains is missing. The heat
+capacity and the conductivity change over the nominal range of the alloy.
+Plane or 3D, laminar, one rank, not below a free surface; the solute runs on
+the host, there is no GPU kernel yet.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/segregation_lead_tin.toml --out output/ingot      # about 5 minutes
+$F/segregation_feeding.toml --out output/feeding
+python3 -m tools.plot.segregation docs/figures/gallery output/ingot output/feeding
+```
+
+One command checks all of it: `python3 tools/check/segregation.py`.

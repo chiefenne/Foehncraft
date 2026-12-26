@@ -36,7 +36,11 @@
 //!   expression of D53) has the absolute flux ρ **S**·**u**_wall = ρ **S**·**V**
 //!   and so the relative flux 0.
 //! - Σ_f ρ **S**·**V**(**x**_f) = 0 for every closed cell with planar faces
-//!   (**V** is linear in **x** and divergence free), so the relative flux
+//!   (**V** is linear in **x** and divergence free). A warped face adds
+//!   ρ **Ω**·∫(**x** − **x**_f) × d**S**
+//!   ([`foehncraft_mesh::geometry::face_twist`]), which makes the sum zero
+//!   for cells with warped faces too: the twisted layers round a propeller
+//!   blade missed 30 % without it, and a run in time broke there. So the relative flux
 //!   is divergence free like the absolute one wherever all faces of a cell
 //!   have their exact frame flux: inside a zone, on boundaries and at an
 //!   interface that is a surface of revolution. Next to any other
@@ -314,6 +318,7 @@ pub fn frame_fluxes(
     entries: &[MrfSection],
     cell_zone: &[Option<usize>],
     disc: &foehncraft_fv::Discretisation,
+    mesh: &Mesh,
     rho: f64,
 ) -> Result<FrameFluxes> {
     let omegas: Vec<[f64; 3]> = entries
@@ -329,6 +334,7 @@ pub fn frame_fluxes(
             None => [0.0; 3],
         }
     };
+    let spin = |c: usize| cell_zone[c].map_or([0.0; 3], |z| omegas[z]);
     let nf = disc.n_faces;
     let mut flux = vec![0.0; nf];
     // (on ranks the halo cells take the sums of the faces they share with
@@ -355,7 +361,17 @@ pub fn frame_fluxes(
                 v[i] = 0.5 * (v[i] + vn[i]);
             }
         }
-        let m = rho * (v[0] * s[0] + v[1] * s[1] + v[2] * s[2]);
+        let mut m = rho * (v[0] * s[0] + v[1] * s[1] + v[2] * s[2]);
+        // a warped face inside the mesh: what its centroid misses. Not on a
+        // boundary, where a wall that turns with the frame has the flux of
+        // the velocity at its centroid
+        if f < disc.n_interior {
+            let t = foehncraft_mesh::geometry::face_twist(mesh, f, s, x);
+            if t != [0.0; 3] {
+                let (a, b) = (spin(p), spin(disc.neighbour[f] as usize));
+                m += rho * (0..3).map(|i| 0.5 * (a[i] + b[i]) * t[i]).sum::<f64>();
+            }
+        }
         // the scale of the closure error: ρ |V| |S|, not |ρ V·S| (which
         // is rounding noise on a face that the frame velocity slides along)
         let scale = rho * norm(v) * norm(s);
@@ -439,7 +455,7 @@ pub fn attach(
         cell_zone = halo_zones(fl, &cell_zone)?;
     }
     let rho = fl.phys.rho;
-    let mut ff = frame_fluxes(&entries, &cell_zone, &fl.disc, rho)?;
+    let mut ff = frame_fluxes(&entries, &cell_zone, &fl.disc, mesh, rho)?;
     if let Some(c) = &comm {
         // the closure of the cells of all ranks
         ff.worst_imbalance = c.max(ff.worst_imbalance);
@@ -521,6 +537,13 @@ pub fn attach(
             t.set_curvature_frames(&mut *fl.dev, &om, &vel)?;
         }
     }
+    // the two-fluid model (step 36, CV5): S·V of the faces, the frame
+    // velocity and Ω of the cells
+    if let Some(tf) = fl.two_fluid.as_mut() {
+        let unit: Vec<f64> = ff.flux.iter().map(|m| m / rho).collect();
+        let (om, vel) = cell_rotation(&entries, &cell_zone, &fl.disc)?;
+        tf.set_rotation(fl.dev.as_mut(), &unit, &om, &vel)?;
+    }
     let work = Buf3 {
         x: fl.dev.alloc(nc)?,
         y: fl.dev.alloc(nc)?,
@@ -563,6 +586,31 @@ pub fn attach(
         notes.diagnostics.push(d);
     }
     Ok(Some(notes))
+}
+
+/// Ω and the frame velocity **V** = Ω × (x − o) of the cells of the rotating
+/// zones (0 elsewhere).
+#[allow(clippy::type_complexity)]
+fn cell_rotation(
+    entries: &[MrfSection],
+    cell_zone: &[Option<usize>],
+    disc: &foehncraft_fv::Discretisation,
+) -> Result<(Vec<[f64; 3]>, Vec<[f64; 3]>)> {
+    let omegas: Vec<[f64; 3]> = entries
+        .iter()
+        .map(MrfSection::omega_vector)
+        .collect::<Result<_>>()?;
+    let c = &disc.cell_centroid;
+    Ok((0..disc.n_cells)
+        .map(|i| match cell_zone[i] {
+            Some(z) => {
+                let o = entries[z].origin;
+                let x = [c.x[i] - o[0], c.y[i] - o[1], c.z[i] - o[2]];
+                (omegas[z], cross(omegas[z], x))
+            }
+            None => ([0.0; 3], [0.0; 3]),
+        })
+        .unzip())
 }
 
 /// The zone entries of the own cells `own` (local order) and of the halo

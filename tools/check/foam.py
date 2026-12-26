@@ -4,7 +4,8 @@
 
 It builds foehn, lets a melt with dissolved gas rise in an open cup and
 compares its height with the cell model solved by itself and with the balance
-of the gas, lets a short shot fill its mould by its gas and compares the
+of the gas, grows a bubble in polystyrene as slowly as it was filmed (Han &
+Yoo 1981), lets a short shot fill its mould by its gas and compares the
 pressure at the end with the same balance, and draws the picture of the
 gallery entry. One line per step: PASS or FAIL and the numbers that matter.
 The whole output of a step is kept in target/foam-check/NN-step.log, the
@@ -40,6 +41,12 @@ GAS = 1000.0 * 8.314462618 * 473.15 / 0.04401
 OUTSIDE = 101325.0
 # share of the mould that the short shot takes
 SHOT = 0.8
+# a bubble in polystyrene, time (s) and radius (um): Han & Yoo, Polymer
+# Engineering and Science 21 (1981) 518, figure 5, injected at 2.1 MPa; the
+# bubbles per m3 and the time step of the case; the limit from 1.7 s on (how
+# old the bubble was at the first point is not known)
+FILMED = [(0.5, 55), (1.7, 75), (2.3, 82), (4.6, 120), (5.3, 134), (5.9, 144), (7.1, 154), (9.5, 184)]
+FEW, STEP, RADIUS = 1e9, 0.01, 0.15
 # set before the first run: height against the cell model, height at the end,
 # pressure of the full mould, melt kept
 HEIGHT, LAST, PRESSURE, KEPT = 0.02, 0.01, 0.03, 0.01
@@ -65,17 +72,19 @@ def full_mould():
     return CONTENT / (x / GAS + HENRY) - 2 * TENSION / radius(x)
 
 
-def one_bubble(end, viscosity=1000.0, dt=2e-4):
+def one_bubble(end, viscosity=1000.0, dt=2e-4, column=0.0):
     """The cell model by itself at the pressure outside: times and bubbles
     over melt (classic Runge-Kutta). It carries the square of the gas that
-    the bubble has taken, which starts without a jump."""
+    the bubble has taken, which starts without a jump. `column` = 4/3 for a
+    foam that can only rise: a viscous melt that is stretched in one
+    direction at the rate e pushes back with 4/3 of viscosity times e."""
     x0 = 4 / 3 * math.pi * FIRST**3 * NUMBER
     g0 = CONTENT / HENRY * x0 / GAS
 
     def slope(x, z):
         taken = math.sqrt(max(z, 0.0))
         r, g = radius(x), g0 + taken
-        rate = 3 * x / (4 * viscosity) * (GAS * g / x - OUTSIDE - 2 * TENSION / r)
+        rate = (GAS * g / x - OUTSIDE - 2 * TENSION / r) / (viscosity * (4 / (3 * x) + column))
         area, free = 3 * x / r, CONTENT - g - HENRY * GAS * g / x
         return (1 + x) * rate, 2 * area * DIFFUSIVITY * free * (2 * area * free / 3 + taken / r)
 
@@ -118,7 +127,7 @@ def rise(work):
         if status != 0:
             return False, frame.last_line(out + err)
         t, size = heights(work)
-        when, x = one_bubble(t[-1])
+        when, x = one_bubble(t[-1], column=4 / 3)
         exact = 1 + np.interp(t, when, x)
         worst = np.abs(size / exact - 1)
         at = int(worst.argmax())
@@ -149,6 +158,29 @@ def mould(work):
     return judge
 
 
+def radii(folder):
+    """Time (s) and radius (um) of the bubbles in the cup of Han & Yoo."""
+    out = []
+    for path in sorted(Path(folder).glob("fields_0*.vtkhdf")):
+        _, a, x, _ = field(path)
+        out.append((STEP * int(path.stem[-6:]), (3 * x[a > 0.99].mean() / (4 * math.pi * FEW)) ** (1 / 3) * 1e6))
+    return np.array(out).T
+
+
+def bubble(work):
+    def judge(status, out, err):
+        if status != 0:
+            return False, frame.last_line(out + err)
+        t, r = radii(work)
+        at = np.array(FILMED).T
+        off = np.interp(at[0], t, r) / at[1] - 1
+        return np.abs(off[1:]).max() <= RADIUS, "radius (filmed): " + ", ".join(
+            f"{r:.0f} ({m:.0f}) um at {t:.1f} s" for t, r, m in zip(at[0], np.interp(at[0], t, r), at[1])
+        ) + f"; at most {100 * np.abs(off[1:]).max():.0f} % off from 1.7 s on"
+
+    return judge
+
+
 def drawn(picture):
     def judge(status, out, err):
         return status == 0 and picture.exists(), (
@@ -175,6 +207,7 @@ def main():
     if step("build foehn", ["cargo", "build", *cargo, "-p", "foehncraft-cli"], frame.built):
         for name, words, judge in (
             ("rise", "rise in an open cup", rise),
+            ("bubble", "a bubble in polystyrene, filmed", bubble),
             ("mould", "short shot fills its mould", mould),
         ):
             step(
@@ -188,7 +221,7 @@ def main():
             "picture",
             [sys.executable, "-m", "tools.plot.foam", str(picture), str(work)],
             drawn(picture),
-            needs=["rise", "mould"],
+            needs=["rise", "bubble", "mould"],
         )
     failed = [name for name, passed, _ in frame.results if not passed]
     print()
