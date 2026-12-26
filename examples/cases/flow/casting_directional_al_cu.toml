@@ -1,0 +1,91 @@
+# Arms, grains and hot tears of a casting that freezes from one end: melting
+# and solidification stage M3 (step 41).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/casting_directional_al_cu.toml
+#
+# A column of aluminium with 4.5 % copper, 100 mm long, is cooled at x = 0.
+# Its constants are those of Quaresma, Santos & Garcia, Metall. Mater. Trans. A
+# 31 (2000) 3167, table I, who froze such columns on a steel chill and
+# measured the spacing of the secondary dendrite arms. Their fit over the speed
+# of the liquidus is 29.9 um (V in mm/s)^(-2/3).
+#
+# The spacing here comes from another measurement, the law of Bower, Brody &
+# Flemings (Trans. AIME 236 (1966) 624) for the same alloy, 7.5 um (t_s in
+# s)^0.39 over the local solidification time, and that time from the run. So
+# the two agree only if the run has the right time for its front speed.
+#
+# The cooling is a constant coefficient to a chill at 373 K: a chosen value of
+# the size that the source found (8650 t^-0.17 W/(m2 K)). The numbers of
+# `grain_size` are round ones and stand for no grain refiner: measure them.
+#
+# `python3 tools/check/microstructure.py` compares.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.1, 0.001, 0.001]
+cells = [200, 1, 1]
+
+[fluid]
+material = "al-cu"
+
+[materials.al-cu]
+kind = "liquid"
+density = 2580.0
+viscosity = 1.3e-3
+specific_heat = 1059.0
+conductivity = 85.0
+[materials.al-cu.melting]
+path = "scheil"
+solvent_temperature = 933.15
+liquidus = 918.15
+solidus = 821.15
+partition = 0.17
+latent_heat = 3.819e5
+solid = { specific_heat = 1092.0, conductivity = 193.0 }
+
+[energy]
+initial = 982.65                     # a tenth of the liquidus (in C) above it
+
+[energy.melting.casting]
+dendrite_arm_spacing = { coefficient = 7.5e-6, exponent = 0.39 }
+grain_size = { smallest = 1.0e-4, growth = 5.0e-3 }
+hot_tear_index = true
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_transfer_coefficient = 5000.0
+ambient_temperature = 373.15
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 0.05
+end_time = 250.0
+
+[solver.energy]
+tolerance = 1e-10
+max_iter = 300
+
+[output]
+wall_csv = false
+lines = [
+  { name = "profile", from = [0.00025, 0.0005, 0.0005], to = [0.09975, 0.0005, 0.0005], points = 200 },
+]

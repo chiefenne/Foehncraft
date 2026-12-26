@@ -1152,8 +1152,9 @@ pub(crate) fn load_restart(
             wall: None,
         });
     }
-    if r.casting.len() == 2 * crate::casting::FIELDS.len() {
-        for (i, name) in crate::casting::FIELDS.iter().enumerate() {
+    {
+        let names = crate::casting::FIELDS.iter().take(r.casting.len() / 2);
+        for (i, name) in names.enumerate() {
             states.push(crate::scalar::ScalarState {
                 name: name.to_string(),
                 phi: remap(&r.casting[2 * i]),

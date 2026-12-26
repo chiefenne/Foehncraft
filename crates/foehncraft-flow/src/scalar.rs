@@ -3538,22 +3538,30 @@ impl Scalars {
         }
     }
 
-    /// β_C (C_l − C₀) per cell, what the solute adds to β (T − T_ref) of the
-    /// buoyancy: None without a solute.
-    pub(crate) fn solute_expansion(&self) -> Option<Vec<f64>> {
+    /// What the solute adds to β (T − T_ref) of the buoyancy, β_C (C_l − C₀),
+    /// per cell as [a, b, T₀] of a + b (T₀ − T): None without a solute. The
+    /// melt of the mush lies on the liquidus line, so that its share follows
+    /// from the temperature; a cell without crystals has its own C.
+    pub(crate) fn solute_expansion(&self) -> Option<Vec<[f64; 3]>> {
         let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
         let ml = e.melt.as_deref()?;
         let s = ml.solute.as_deref()?;
         let of = |(c, &i): (usize, &u32)| {
             let m = e.mats[i as usize].melting.as_ref()?;
             let x = &m.solute.as_ref()?.section;
-            Some(x.expansion * (s.melt(m, c, ml.f[c]) - x.initial))
+            Some(match m.solvent() {
+                Some(tm) if ml.f[c] < 1.0 => {
+                    let slope = x.expansion * x.initial / (tm - m.liquidus);
+                    [0.0, slope, m.liquidus]
+                }
+                _ => [x.expansion * (s.melt(m, c, 1.0) - x.initial), 0.0, 0.0],
+            })
         };
         Some(
             e.mat_cell
                 .iter()
                 .enumerate()
-                .map(|x| of(x).unwrap_or(0.0))
+                .map(|x| of(x).unwrap_or([0.0; 3]))
                 .collect(),
         )
     }
@@ -3657,14 +3665,13 @@ impl Scalars {
             }
             // what [energy.melting.casting] keeps (stage M1)
             if let Some(k) = ml.casting.as_deref() {
-                out.extend(crate::casting::FIELDS.iter().enumerate().map(|(i, name)| {
-                    ScalarState {
-                        name: name.to_string(),
-                        phi: k.field(i),
-                        old: Some(k.way(i)),
-                        psi: None,
-                        wall: None,
-                    }
+                let names = crate::casting::FIELDS.iter().take(k.settings.fields());
+                out.extend(names.enumerate().map(|(i, name)| ScalarState {
+                    name: name.to_string(),
+                    phi: k.field(i),
+                    old: Some(k.way(i)),
+                    psi: None,
+                    wall: None,
                 }));
             }
         }
@@ -3801,7 +3808,8 @@ impl Scalars {
                 }
             }
             if let Some(k) = ml.casting.as_deref_mut() {
-                for (i, name) in crate::casting::FIELDS.iter().enumerate() {
+                let names = crate::casting::FIELDS.iter().take(k.settings.fields());
+                for (i, name) in names.enumerate() {
                     match states.iter().find(|s| s.name == *name) {
                         Some(s) => k.load(i, &s.phi, s.old.as_deref().unwrap_or(&s.phi)),
                         None => missing.push(name.to_string()),
