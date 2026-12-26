@@ -1,0 +1,98 @@
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/slot.su2"
+thickness = 0.01
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air, constant properties, nearly inviscid"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0242
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = [5.0, 0.0, 0.0]
+turbulence_intensity = 0.01
+viscosity_ratio = 10.0
+pressure = "if(x < 0.0, 144750.0, 101325.0)"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+blending_threshold = 0.001
+limiter = "venkatakrishnan"
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 144750.0
+total_temperature = 300.0
+
+turbulence_intensity = 0.01
+viscosity_ratio = 1.0
+
+[boundary.vessel]
+type = "slip-wall"
+
+[boundary.plate]
+type = "slip-wall"
+
+[boundary.ambient]
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 300.0
+k = 1.0
+omega = 1e4
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 300.0
+k = 1.0
+omega = 1e4
+
+[boundary.axis]
+type = "symmetry"
+
+[boundary.zmin]
+type = "symmetry"
+
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "coupled"
+max_iterations = 2000
+tolerance = 1e-8
+log_every = 50
+
+[solver.momentum]
+limiter = "venkatakrishnan"
+relaxation = 0.7
+
+[solver.pressure]
+relaxation = 0.3
+max_iter = 1200
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false
