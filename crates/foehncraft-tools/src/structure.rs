@@ -1,11 +1,12 @@
-//! `structure.run` and `structure.fitclamp`: the linear structural solver
-//! (L53, MS5; crate `foehncraft-structure`).
+//! `structure.run`, `structure.fitclamp` and `structure.coilcurve`: the linear
+//! structural solver (L53, MS5; crate `foehncraft-structure`).
 
 use crate::{Action, Category, Ctx, Effects, Tool};
 use anyhow::Result;
 use foehncraft_flow::diag::{self, Diagnostic};
 use foehncraft_structure::case::{self, Case};
 use foehncraft_structure::clamp::{self, Which};
+use foehncraft_structure::coil;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -207,6 +208,107 @@ impl Tool for FitClamp {
     }
 }
 
+/// Output of `structure.coilcurve`.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct CoilOutput {
+    /// The points: deflection from the free length (m), force (N), nodes of
+    /// the wire on the base and on the moving plate.
+    pub points: Vec<(f64, f64, [usize; 2])>,
+    /// The stiffness at the free length (N/m).
+    pub stiffness: f64,
+    /// G d⁴/(8 D³ n) of the text books, for a cone with the mean of D³
+    /// (N/m; round wire).
+    pub textbook: Option<f64>,
+    /// The deflection at which two coils touch (m), if they do.
+    pub closing: Option<f64>,
+    /// Length of the wire (m).
+    pub wire_length: f64,
+    /// Mass of the wire (kg).
+    pub mass: f64,
+    /// The share of the mass that moves with the plate.
+    pub mass_share: f64,
+    /// The files written.
+    pub files: Vec<PathBuf>,
+}
+
+/// `structure.coilcurve`.
+pub struct CoilCurve;
+
+impl Tool for CoilCurve {
+    const ID: &'static str = "structure.coilcurve";
+    const VERSION: u32 = 1;
+    const SUMMARY: &'static str = "The force of a coil spring (`[[beams]]` with `helix`, cylindrical or conical) over its deflection by beam elements, with coils that land on the base plate one after another; writes `spring_curve.csv`, the spring as a table for a body (`spring.toml`), the shapes of the wire (`spring_shapes.json`) and `result.json`.";
+    const CATEGORY: Category = Category::Structure;
+    const ACTION: Action = Action::StartRun;
+    type Input = RunInput;
+    type Output = CoilOutput;
+
+    fn call(a: RunInput, ctx: &mut Ctx<'_>) -> Result<CoilOutput> {
+        let c = read_case(&a.case, ctx)?;
+        let (name, dir) = (a.name(&c), a.dir(&c));
+        ctx.roots.check_write(&dir)?;
+        let k = coil::curve(&c).map_err(diagnostic)?;
+        std::fs::create_dir_all(&dir)?;
+        let shapes = serde_json::json!({
+            "format": "foehncraft.spring-shapes",
+            "format_version": 1,
+            "installed": k.installed,
+            "half_height": k.half_height,
+            "deflections": k.points.iter().map(|p| p.deflection).collect::<Vec<_>>(),
+            "shapes": k.shapes,
+        });
+        let mut out = CoilOutput {
+            points: k
+                .points
+                .iter()
+                .map(|p| (p.deflection, p.force, p.landed))
+                .collect(),
+            stiffness: k.stiffness,
+            textbook: k.textbook,
+            closing: k.closing,
+            wire_length: k.wire[0],
+            mass: k.wire[1],
+            mass_share: k.mass_share,
+            files: Vec::new(),
+        };
+        for (file, text) in [
+            ("spring_curve.csv", k.to_csv()),
+            ("spring.toml", k.to_spring(&name)),
+            ("spring_shapes.json", serde_json::to_string(&shapes)? + "\n"),
+        ] {
+            let path = dir.join(file);
+            std::fs::write(&path, text)?;
+            out.files.push(path);
+        }
+        let path = dir.join("result.json");
+        out.files.push(path.clone());
+        std::fs::write(&path, serde_json::to_string_pretty(&out)? + "\n")?;
+        ctx.line(&format!(
+            "{name}: {:.6e} N/m at the free length{}, {:.4e} N at {:.4e} m{}",
+            k.stiffness,
+            k.textbook
+                .map_or_else(String::new, |t| format!(" (text book {t:.6e} N/m)")),
+            k.points.last().map_or(0.0, |p| p.force),
+            k.points.last().map_or(0.0, |p| p.deflection),
+            if k.closing.is_some() {
+                ", where two coils touch"
+            } else {
+                ""
+            }
+        ));
+        ctx.line(&format!("results in {}", dir.display()));
+        Ok(out)
+    }
+
+    fn effects(a: &RunInput, ctx: &mut Ctx<'_>) -> Result<Effects> {
+        let c = read_case(&a.case, ctx)?;
+        Ok(Effects {
+            writes: vec![a.dir(&c)],
+            ..Default::default()
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{Ctx, call};
@@ -228,6 +330,31 @@ mod tests {
                 "{c} is not in foehncraft_flow::diag"
             );
         }
+    }
+
+    #[test]
+    fn a_coil_writes_its_curve_and_the_spring_of_a_body() {
+        let tmp = std::env::temp_dir().join(format!("foehn-coil-{}", std::process::id()));
+        let mut ctx = Ctx::new(BuildInfo::default());
+        let case = root().join("examples/cases/structure/relief_valve_coil.toml");
+        let r = call(
+            "structure.coilcurve",
+            json!({"case": case, "out": tmp}),
+            &mut ctx,
+        );
+        assert_eq!(r.status, "finished", "{:?}", r.diagnostics);
+        assert_eq!(r.result["points"].as_array().map(Vec::len), Some(65));
+        for f in [
+            "spring_curve.csv",
+            "spring.toml",
+            "spring_shapes.json",
+            "result.json",
+        ] {
+            assert!(tmp.join(f).is_file(), "{f}");
+        }
+        let spring = std::fs::read_to_string(tmp.join("spring.toml")).unwrap();
+        assert!(spring.contains("type = \"table\""), "{spring}");
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

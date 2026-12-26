@@ -1172,6 +1172,7 @@ impl Transient {
         };
         fl.dev.sync()?;
         fl.timings.gradients += t.elapsed().as_secs_f64();
+        crate::cht::casting_step(fl, self.clock.time + dt, dt)?;
         self.clock.time += dt;
         self.clock.step += 1;
         if let Some(v) = fl.vof.as_deref_mut() {
@@ -1430,6 +1431,7 @@ impl Transient {
         let cfl = self.courant(fl, dt)?;
         fl.dev.sync()?;
         fl.timings.gradients += t.elapsed().as_secs_f64();
+        crate::cht::casting_step(fl, self.clock.time + dt, dt)?;
         self.clock.time += dt;
         self.clock.step += 1;
         if let Some(v) = fl.vof.as_deref_mut() {
@@ -1552,6 +1554,7 @@ impl Transient {
         fl.dev.sync()?;
         fl.timings.scalars += fl.setups_since(setups, t);
         let cfl = self.courant(fl, dt)?;
+        crate::cht::casting_step(fl, self.clock.time + dt, dt)?;
         self.clock.time += dt;
         self.clock.step += 1;
         self.clock.dt_prev2 = self.clock.dt_prev;

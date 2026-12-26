@@ -1,0 +1,4 @@
+{
+  "case": "examples/cases/structure/relief_valve_coil.toml",
+  "out": "output/relief_valve_coil"
+}

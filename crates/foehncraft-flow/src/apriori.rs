@@ -163,22 +163,41 @@ fn dot(a: V3, b: V3) -> f64 {
 
 /// A box of equal cells, x fastest.
 #[derive(Debug, Clone, Copy)]
-struct Grid {
-    n: [usize; 3],
-    h: V3,
-    periodic: [bool; 3],
+pub(crate) struct Grid {
+    pub(crate) n: [usize; 3],
+    pub(crate) h: V3,
+    pub(crate) periodic: [bool; 3],
 }
 
 impl Grid {
-    fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.n.iter().product()
+    }
+
+    /// The volume of a cell.
+    pub(crate) fn volume(&self) -> f64 {
+        self.h.iter().product()
+    }
+
+    /// The grid with blocks of `m` x `m` x `m` cells for one, and the block
+    /// of each cell.
+    pub(crate) fn coarser(&self, m: usize) -> (Self, Vec<usize>) {
+        let coarse = Self {
+            n: self.n.map(|n| n / m),
+            h: self.h.map(|h| h * m as f64),
+            periodic: self.periodic,
+        };
+        let parent = (0..self.len())
+            .map(|c| coarse.at(self.index(c).map(|i| i / m)))
+            .collect();
+        (coarse, parent)
     }
 
     fn at(&self, i: [usize; 3]) -> usize {
         i[0] + self.n[0] * (i[1] + self.n[1] * i[2])
     }
 
-    fn index(&self, c: usize) -> [usize; 3] {
+    pub(crate) fn index(&self, c: usize) -> [usize; 3] {
         [
             c % self.n[0],
             c / self.n[0] % self.n[1],
@@ -208,7 +227,7 @@ impl Grid {
     }
 
     /// The cell and its six neighbours.
-    fn stencil(&self, c: usize) -> [usize; 7] {
+    pub(crate) fn stencil(&self, c: usize) -> [usize; 7] {
         let f = |d, up| self.next(c, d, up);
         [
             c,
@@ -221,7 +240,7 @@ impl Grid {
         ]
     }
 
-    fn gradient(&self, a: &[f64], c: usize) -> V3 {
+    pub(crate) fn gradient(&self, a: &[f64], c: usize) -> V3 {
         std::array::from_fn(|d| {
             (a[self.next(c, d, true)] - a[self.next(c, d, false)]) / (2.0 * self.h[d])
         })
@@ -385,10 +404,10 @@ impl EnergySums {
 }
 
 /// The fine fields.
-struct Fields {
-    grid: Grid,
-    alpha: Vec<f64>,
-    u: [Vec<f64>; 3],
+pub(crate) struct Fields {
+    pub(crate) grid: Grid,
+    pub(crate) alpha: Vec<f64>,
+    pub(crate) u: [Vec<f64>; 3],
 }
 
 fn strain(g: [V3; 3]) -> [V3; 3] {
@@ -435,16 +454,9 @@ fn width(f: &Fields, m: usize, o: &Options) -> Result<Width> {
             g.n[0], g.n[1], g.n[2]
         )));
     }
-    let coarse = Grid {
-        n: g.n.map(|n| n / m),
-        h: g.h.map(|h| h * m as f64),
-        periodic: g.periodic,
-    };
+    let (coarse, parent) = g.coarser(m);
     let nc = coarse.len();
     let block = 1.0 / (m * m * m) as f64;
-    let parent: Vec<usize> = (0..g.len())
-        .map(|c| coarse.at(g.index(c).map(|i| i / m)))
-        .collect();
     let mean = |v: &dyn Fn(usize) -> f64| -> Vec<f64> {
         let mut s = vec![0.0; nc];
         for (c, &p) in parent.iter().enumerate() {
@@ -663,9 +675,14 @@ fn order(x: &[V3], volume: &[f64], periodic: [bool; 3]) -> Result<(Grid, Vec<usi
     Ok((grid, cell))
 }
 
-/// Reads `source` and tests the models with every filter width of `o`.
+/// Reads the fields file `source` of a box of equal hexahedra: α, the
+/// velocity, and the cell fields of `more` that the file has.
 #[cfg(feature = "hdf5")]
-pub fn run(source: &Path, o: &Options) -> Result<Report> {
+pub(crate) fn read(
+    source: &Path,
+    periodic: [bool; 3],
+    more: &[&str],
+) -> Result<(Fields, Vec<Option<Vec<f64>>>)> {
     use foehncraft_mesh::Geometry;
     use foehncraft_mesh::format::vtkhdf;
     let bad = |e: String| err(format!("{}: {e}", source.display()));
@@ -673,21 +690,39 @@ pub fn run(source: &Path, o: &Options) -> Result<Report> {
     let geo = Geometry::compute(&mf.mesh);
     let nc = mf.mesh.n_cells;
     let names = ["volume_fraction", "velocity_x", "velocity_y", "velocity_z"];
-    let mut v = vtkhdf::read_cell_fields(source, &names).map_err(|e| bad(e.to_string()))?;
-    if let Some(i) = v.iter().position(|v| v.len() != nc) {
-        return Err(bad(format!("field `{}` does not fit the mesh", names[i])));
-    }
-    let (grid, cell) = order(&geo.cell_centroid[..nc], &geo.cell_volume[..nc], o.periodic)?;
-    for v in &mut v {
-        *v = cell.iter().map(|&c| v[c]).collect();
-    }
-    let mut v = v.into_iter();
+    let v = vtkhdf::read_cell_fields(source, &names).map_err(|e| bad(e.to_string()))?;
+    let (grid, cell) = order(&geo.cell_centroid[..nc], &geo.cell_volume[..nc], periodic)?;
+    let sorted = |v: &[f64], name: &str| -> Result<Vec<f64>> {
+        if v.len() != nc {
+            return Err(bad(format!("field `{name}` does not fit the mesh")));
+        }
+        Ok(cell.iter().map(|&c| v[c]).collect())
+    };
+    let mut v = (v.iter().zip(names))
+        .map(|(v, n)| sorted(v, n))
+        .collect::<Result<Vec<_>>>()?
+        .into_iter();
     let mut take = || v.next().unwrap_or_default();
     let f = Fields {
         grid,
         alpha: take(),
         u: [take(), take(), take()],
     };
+    let more = more
+        .iter()
+        .map(|n| {
+            let v = vtkhdf::read_cell_fields(source, &[n]).ok()?;
+            sorted(v.first()?, n).ok()
+        })
+        .collect();
+    Ok((f, more))
+}
+
+/// Reads `source` and tests the models with every filter width of `o`.
+#[cfg(feature = "hdf5")]
+pub fn run(source: &Path, o: &Options) -> Result<Report> {
+    let (f, _) = read(source, o.periodic, &[])?;
+    let grid = f.grid;
     let fits = |m: &usize| grid.n.iter().all(|n| n % m == 0 && n / m >= 3);
     let widths = match &o.widths[..] {
         [] => [2, 4, 8].into_iter().filter(fits).collect(),
