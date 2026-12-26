@@ -4189,7 +4189,7 @@
     "the exact checks hold the kinetics and the heat in closed boxes at rest; the mould case is judged by rules (order of the gel points, overshoot, no flow after the gel point), not by a reference",
     "the heat of a step enters the next step: first order in time, the sum exact",
     "no diffusion control near the glass transition (the cure always ends at 1), no specific volume by cure (cure shrinkage), the cure is unknown to the stress march of the structure solver",
-    "the step that cures the cells runs on the host: no GPU kernel, one rank"
+    "the step that cures the cells runs in a device kernel but has not been run on a GPU; one rank"
    ],
    "range": {}
   }
