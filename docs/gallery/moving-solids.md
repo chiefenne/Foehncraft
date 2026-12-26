@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 530 | [A detonation crosses the container before the relief plate has opened](#relief-valve-detonation) | RV6 (L52, D560, D561) | `[compressible] method = "explicit"`, `courant`, `[chemistry.detonation]`, `tools/check/relief_valve_detonation.py` |
 | 531 | [A flame between stacks of cargo turns into a detonation](#relief-valve-flame-to-detonation) | RV7 (L52, D561) | `[chemistry.deflagration] wrinkling`, `[chemistry.detonation]`, `tools/plot/detonation.py ddt` |
 | 533 | [A container in 3D: a detonation under a plate on four coil springs](#relief-valve-3d) | RV8 (L52, D286, D560) | `[mesh_motion] morphing = "column"`, `tools/plot/container_3d.py` |
+| 588 | [The loaded container as a rendered video: flame, detonation and relief plate](#container-hero-video) | RV8 (L52) | `tools/render/container_hero/`, Blender 4.5 LTS |
 
 ---
 
@@ -1295,3 +1296,36 @@ python3 tools/check/relief_valve_3d.py --full
 ```
 
 Recipe: [533](../recipes/moving-solids.md#relief-valve-3d).
+
+<a id="container-hero-video"></a>
+
+## 588. The loaded container as a rendered video: flame, detonation and relief plate
+
+<img src="../figures/gallery/container_hero.png" alt="Rendered picture of a blue steel container cut open along its near wall on a dark floor. Inside, crates and cartons stand in four stacks while pale orange burning gas fills most of the container and white curved fronts of the pressure wave run to the right; on the roof a steel plate on four coil springs under two yellow frames has lifted off its seat." width="800" height="450">
+
+<img src="../../assets/readme/hero_container.webp" alt="Video of 18.6 seconds: the closed container, whose near wall fades away; a small flame at the left end grows over the first stack in fast forward; in slow motion it turns into a detonation that runs to the far wall while the plate on the roof lifts; then the same milliseconds again from close to the plate, its four springs pressed flat as pale shells of the pressure wave and reddish gas stream out from under it." width="800" height="450">
+
+[MP4, 1280 x 720](../../assets/readme/hero_container.mp4).
+
+The run of [533](#relief-valve-3d), rendered. **The gas is the result of the
+run and nothing else:** its light grows with its density and temperature
+(dark below 1300 K) and at the flame front, its colour is that of a black body
+at a temperature that follows the gas, and the pale shells are where the
+pressure jumps from cell to cell. A real hydrogen flame is almost invisible:
+the colour shows the temperature. **The rest is drawn:** the steel container,
+the crates and cartons, the plate, the frames and the floor are props of the
+sizes of the case; the four springs have the wire shape that
+`structure.coilcurve` computed, at the lift of the plate in the run.
+
+Time runs at three speeds, and every picture carries the time of the run:
+the flame in fast forward up to 26.2 ms, then 26.2 to 30.8 ms in slow motion,
+and 27.2 to 33 ms once more from close to the plate. Between two snapshots of
+the run the fields are mixed linearly. The camera closes by one stop when the
+detonation starts.
+
+**Limits.** Those of 533: a demonstration, not a validated blast. The
+pictures add no accuracy; cells of 4 cm are drawn smoothed, and the gas
+casts its light on the walls through point lights that stand for it.
+
+Reproduce: recipe [588](../recipes/moving-solids.md#container-hero-video).
+
