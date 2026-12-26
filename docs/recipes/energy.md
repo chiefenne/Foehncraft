@@ -1105,7 +1105,7 @@ metres tall, `pressure_work = "hydrostatic"` lets rising gas expand and
 cool by g/c_p, 9.8 K per km, as in the atmosphere (ρ g·u as a heat source,
 D570; it needs `[gravity]`). Give the air around then its real temperature
 over the height, not a uniform one; the cooling towers of
-[recipe C12NUM](fog.md#fog-towers) do. `vd_closed_box_heating.toml` is the
+[recipe 569](fog.md#fog-towers) do. `vd_closed_box_heating.toml` is the
 check: a box at rest heated with 10⁴ W/m³ for 5 s reaches T and p₀
 exactly, at any time step ([gallery 195](../gallery/energy.md#variable-density)).
 

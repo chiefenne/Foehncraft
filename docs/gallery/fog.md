@@ -13,7 +13,7 @@ distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 | 450 | [Wet steam and humid air condensing in a supersonic nozzle](#fog-compressible) | C10 | `[fog]` in the all-speed form: the local pressure in each cell's fog step, the latent heat in the total energy, droplets that grow after the droplet-temperature law (Young/Gyarmathy in pure steam, Stefan flow through air), Kantrowitz's non-isothermal nucleation rate, the condensation shock against the measured onset of the ITSM/Barschdorff nozzle |
 | 504 | [Fog droplets that merge, settle and deposit on the walls](#fog-drift) | C8 | `[fog.coagulation]`: Brownian, turbulent and gravitational merging on the quadrature nodes; `[fog.drift]`: every droplet size falls at its own speed and deposits on the walls, from a turbulent flow after Wood (1981); fog that enters with an inlet (`fog.boundary`); `fog_deposition.csv`, ledger rows for the liquid on the walls |
 | 523 | [Fog of another vapour, and fog in a gas that still reacts](#fog-vapours) | C11 | `[fog]` with `[chemistry]`: reactions and condensation in one time step; `fog.vapour` with the liquids of n-heptane, n-dodecane, iso-octane, methanol and ammonia, `[fog.liquid_properties]` for any other; the derived field `fog-saturation`; a hydrogen exhaust on the exact mixing line of Schmidt and Appleman, n-heptane in a supersonic nozzle against measured nucleation |
-| C12NUM | [The plumes of two cooling towers against photographs](#fog-towers) | C12 | `[fog]` in the open air: droplets that leave a tower grow and evaporate in the measured sounding of the day; `energy.pressure_work = "hydrostatic"`, the cooling of rising air by g/c_p; the visible plumes of Lünen (1972) and Gardanne (1975) against photographs, nothing fitted |
+| 569 | [The plumes of two cooling towers against photographs](#fog-towers) | C12 | `[fog]` in the open air: droplets that leave a tower grow and evaporate in the measured sounding of the day; `energy.pressure_work = "hydrostatic"`, the cooling of rising air by g/c_p; the visible plumes of Lünen (1972) and Gardanne (1975) against photographs, nothing fitted |
 
 ---
 
@@ -574,7 +574,7 @@ Everything at once: `python3 tools/check/fog_vapours.py`.
 [523](../recipes/fog.md#fog-vapours). Decision D551.
 
 <a id="fog-towers"></a>
-## C12NUM. The plumes of two cooling towers against photographs
+## 569. The plumes of two cooling towers against photographs
 
 <img src="../figures/gallery/fog_towers.png" alt="Side views of two cooling towers in a wind from the left, four panels. Lünen, fog liquid along the line of sight: a white and light blue plume bends out of the grey tower, rises to 188 m and dissolves at 174 m downwind; the orange dashed outline of the photographs starts lower and reaches 226 m. Lünen, temperature above the air: a red core at the tower turns yellow, green and blue within 200 m. Gardanne, fog liquid: a longer plume whose upper edge follows the orange points of the photograph up to 200 m downwind and lies below them further on; a thin rest of fog reaches the edge of the picture at 880 m. Gardanne, temperature: the warm core ends after about 400 m." width="800" height="526">
 
@@ -644,4 +644,4 @@ and [`examples/cases/flow/fog_tower_gardanne.toml`](../../examples/cases/flow/fo
 meshes by [`examples/meshes/cooling_tower.py`](../../examples/meshes/cooling_tower.py)
 (not committed). Everything at once: `python3 tools/check/fog_towers.py`.
 **Picture:** `tools/plot/fog_towers.py`. Recipe:
-[C12NUM](../recipes/fog.md#fog-towers). Decision D570.
+[569](../recipes/fog.md#fog-towers). Decision D570.

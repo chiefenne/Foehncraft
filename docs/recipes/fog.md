@@ -13,7 +13,7 @@ grow in a supersaturated gas (`[fog]`; the keys are on the
 | 450 | [Let steam or humid air condense in a supersonic nozzle](#fog-compressible) |
 | 504 | [Let fog droplets merge, settle and deposit on the walls](#fog-drift) |
 | 523 | [Let another vapour condense, or make fog in a reacting gas](#fog-vapours) |
-| C12NUM | [Predict the visible plume of a cooling tower or stack](#fog-towers) |
+| 569 | [Predict the visible plume of a cooling tower or stack](#fog-towers) |
 
 ---
 
@@ -500,7 +500,7 @@ step below an acoustic Courant number of 0.2 in the outlet cells
 Gallery: [523](../gallery/fog.md#fog-vapours).
 
 <a id="fog-towers"></a>
-## C12NUM. Predict the visible plume of a cooling tower or stack
+## 569. Predict the visible plume of a cooling tower or stack
 
 **1. The air of the day.** Take the temperature, the humidity and the wind
 over the height, from a balloon sounding or a weather model, as real
@@ -556,4 +556,4 @@ If the report says TURB008, the eddy viscosity sits on its cap: the plume
 mixes too little and rises too steeply
 ([pitfalls](../pitfalls.md#plumes-in-the-atmosphere)).
 
-Gallery: [C12NUM](../gallery/fog.md#fog-towers).
+Gallery: [569](../gallery/fog.md#fog-towers).
