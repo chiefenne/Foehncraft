@@ -103,10 +103,16 @@ def reported(out_dir):
         r = json.loads(out)["report"]
         t = table(Path(out_dir) / "engine.csv")
         a, p, v = t["crank_angle"], t["pressure"], t["volume"]
+        dv = [0.0] + [v[i] - v[i - 1] for i in range(1, len(v))]
+        # where the valves close or open the cylinder loses or gains the cells
+        # at the valve: no work; the piston moves on as in the rows beside
+        for i in range(2, len(v) - 1):
+            if t["closed"][i] != t["closed"][i - 1]:
+                dv[i] = 0.5 * (v[i - 1] - v[i - 2] + v[i + 1] - v[i])
         off = 0.0
         for c in r["cycles"]:
             rows = [i for i in range(1, len(a)) if c["from"] < a[i] <= c["to"]]
-            w = sum(0.5 * (p[i] + p[i - 1]) * (v[i] - v[i - 1]) for i in rows)
+            w = sum(0.5 * (p[i] + p[i - 1]) * dv[i] for i in rows)
             off = max(off, abs(c["work"] - w) / abs(w))
         closed = r["closed_periods"]
         # the closed period that starts with a full compression
