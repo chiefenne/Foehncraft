@@ -339,7 +339,10 @@ fn a_restart_keeps_the_solidification_times() {
         })
     };
     let (x, y) = (of(&a), of(&c));
-    assert!(x.iter().all(|v| v.0.iter().any(|v| *v > 0.0)));
+    // (the arms and the grains have no key here)
+    for (n, v) in foehncraft_flow::casting::FIELDS.iter().zip(&x).take(4) {
+        assert!(v.0.iter().any(|v| *v > 0.0), "no {n}");
+    }
     assert_eq!(x, y, "the records differ");
     for d in [a, b, c] {
         let _ = std::fs::remove_dir_all(&d);
@@ -446,7 +449,8 @@ fn a_cell_keeps_the_structure_of_its_cooling() {
         assert!((field("dendrite_arm_spacing") / arms - 1.0).abs() < 0.01);
         let q = (tm - tl) * (1.0 - k);
         let grains = 1.0e-4 + 5.0e-3 / (q * (1e6 / (2550.0 * 1e-3 * c)).sqrt());
-        assert!((field("grain_size") / grains - 1.0).abs() < 1e-6);
+        let size = field("grain_size");
+        assert!((size / grains - 1.0).abs() < 1e-6, "{size} for {grains}");
         found.push(index);
     }
     assert!(found[1] > found[3] && found[2] > found[3], "{found:?}");
