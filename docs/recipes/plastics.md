@@ -877,8 +877,7 @@ initial = 0.0                  # the cure at the start and at the inlets
    the case).
 
 **Limits.** See [gallery 572](../gallery/plastics.md#cure): no early
-stop at the glass transition, no cure shrinkage, `heat.csv` without the
-heat of the cure, host step (no GPU kernel), one rank. Refused: a case
+stop at the glass transition, no cure shrinkage, host step (no GPU kernel), one rank. Refused: a case
 without `[energy]` or `[time]`, a `gel` point without `rheology`, both
 phases with a `cure` table, a `crystallisation` table of the same phase,
 `[vof.phase_change]` (CUR002); a table with a mistake (CUR001).

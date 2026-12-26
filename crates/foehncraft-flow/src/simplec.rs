@@ -5529,8 +5529,19 @@ impl Flow {
                 }
                 None => o[0].clone(),
             });
+            // ρ c_p of level n, the storage of the energy equation
+            let cap = (v.keeps_heat().then(|| v.capacity_before()).flatten()).map(|x| {
+                match self.grid.as_deref() {
+                    Some(g) => {
+                        let vol = &self.disc.cell_volume[..nc];
+                        g.old_densities(vol, [&x[..nc], &x[..nc]])[0].clone()
+                    }
+                    None => x,
+                }
+            });
             if let (Some(rho), Some(sc)) = (old, self.scalars.as_mut()) {
                 sc.set_storage(self.dev.as_mut(), &rho)?;
+                sc.set_energy_capacity_before(cap);
             }
         }
         Ok(Some(r))
@@ -5850,10 +5861,13 @@ impl Flow {
         Ok(())
     }
 
-    /// Two fluids with passive scalars alone: they move with the fluxes
-    /// that moved α ([`crate::vof::Vof::m_moved`]).
-    fn vof_carries_scalars(&self) -> bool {
-        self.vof.is_some() && self.scalars.as_ref().is_some_and(|s| !s.has_energy())
+    /// The scalars of two fluids move with the fluxes that moved α
+    /// ([`crate::vof::Vof::m_moved`]), the temperature among them unless a
+    /// phase boils or freezes ([`crate::vof::Vof::keeps_heat`]).
+    pub(crate) fn vof_carries_scalars(&self) -> bool {
+        self.vof.as_deref().is_some_and(|v| {
+            (self.scalars.as_ref()).is_some_and(|s| !s.has_energy() || v.keeps_heat())
+        })
     }
 
     /// The scalar solves with the turbulent coupling `coupling` (that of

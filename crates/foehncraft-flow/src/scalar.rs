@@ -975,6 +975,15 @@ struct EnergyField {
     /// Heat added to cells (W per cell): the defect of the mean-flow model
     /// of the cycle loop's solid phase (D204).
     extra_heat: Option<Vec<f64>>,
+    /// The sum of `extra_heat` that the rows of the last solve took (W):
+    /// crystals and curing set the heat of the next step before the account
+    /// of this one is taken.
+    extra_taken: Option<f64>,
+    /// Two fluids by the volume of fluid: ρ c_p per own cell of level n, the
+    /// storage of the rows. As for the passive scalars
+    /// ([`Scalars::set_storage`]) the step is then the conservative one,
+    /// ((ρc_p)ⁿ⁺¹ Tⁿ⁺¹ − (ρc_p)ⁿ Tⁿ) V/Δt + Σ Ċ_f T_f.
+    capacity_before: Option<Vec<f64>>,
     /// The variable density of the fluid (stage 7c), set by the flow
     /// after each refresh of ρ(T, p₀).
     var_rho: Option<VarRho>,
@@ -3591,7 +3600,7 @@ impl Scalars {
     /// and the weights of the linear-upwind and of the central parts, so
     /// that T_out = T_P + w_lu ψ_P ∇T_P·(x_f − x_P) + w_c (T_b − T_P), as in
     /// [`foehncraft_kernels::fv::face_coefficients`].
-    fn energy_outflow(&self, dev: &mut dyn FlowDevice) -> Result<Option<Outflow>> {
+    pub(crate) fn energy_outflow(&self, dev: &mut dyn FlowDevice) -> Result<Option<Outflow>> {
         let Some(f) = self.fields.iter().find(|f| f.energy.is_some()) else {
             return Ok(None);
         };
@@ -4265,8 +4274,22 @@ impl Scalars {
         } else {
             None
         };
+        // two fluids: ρ c_p of the levels n + 1 and n
+        let mut two = match (&e.capacity_before, &e.mixture) {
+            (Some(b), Some(_)) => Some((
+                (0..b.len())
+                    .map(|c| e.cell_rho(c) * e.cp_cell[c])
+                    .collect::<Vec<f64>>(),
+                b.clone(),
+            )),
+            _ => None,
+        };
         if let Some(g) = g {
             use crate::restart::FieldMap as _;
+            if let Some((now, before)) = two.as_mut() {
+                *now = g.cells(now)?;
+                *before = g.cells(before)?;
+            }
             t = g.cells(&t)?;
             t1 = g.cells(&t1)?;
             t2 = g.cells(&t2)?;
@@ -4295,6 +4318,14 @@ impl Scalars {
                 continue;
             }
             let m = mat_cell[c] as usize;
+            if let Some((now, before)) = &two {
+                // what the rows store and what the bounded convection adds,
+                // T ∂(ρ c_p)/∂t: with BDF1 the change of ρ c_p T
+                let l = a0 * t[c] + a1 * t1[c] + if a2 != 0.0 { a2 * t2[c] } else { 0.0 };
+                per[m] += volume[c] / st.dt
+                    * (before[c] * l + (now[c] - before[c]) * (t[c] - crate::energy::H_REF_T));
+                continue;
+            }
             let h = &e.h[m];
             let hn = |x: f64| match &mix {
                 Some(mx) if m == 0 => mx.cell(c, x),
@@ -4811,6 +4842,14 @@ impl Scalars {
             .map(|x| x.iter().exact_sum())
     }
 
+    /// The heat added to cells that the rows of the last solve took (W).
+    fn energy_extra_taken(&self) -> f64 {
+        (self.fields.iter())
+            .find_map(|f| f.energy.as_deref())
+            .and_then(|e| e.extra_taken)
+            .unwrap_or(0.0)
+    }
+
     /// Sets or clears the heat of a two-way coupled spray (SP2b): per spray
     /// cell (cell, Q + G T*, G) in W and W/K.
     pub(crate) fn set_energy_spray(
@@ -4971,6 +5010,33 @@ impl Scalars {
             });
             e.mixture = Some(mix);
         }
+    }
+
+    /// ρ c_p per own cell of level n of two fluids, the storage of the
+    /// energy equation's rows (`None`: that of the present mixture).
+    pub(crate) fn set_energy_capacity_before(&mut self, cap: Option<Vec<f64>>) {
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.capacity_before = cap;
+        }
+    }
+
+    /// Two fluids whose energy equation keeps the heat of a step: what the
+    /// heat balance needs of the last solve on own cells and faces, ρ c_p of
+    /// the levels n + 1 and n, and the heat capacity flux Ċ_f.
+    fn two_fluid_heat(&self, dev: &mut dyn FlowDevice) -> Result<Option<TwoFluidHeat>> {
+        let Some(e) = self.fields.iter().find_map(|f| f.energy.as_deref()) else {
+            return Ok(None);
+        };
+        let (Some(before), Some(_)) = (&e.capacity_before, &e.mixture) else {
+            return Ok(None);
+        };
+        Ok(Some(TwoFluidHeat {
+            now: (0..before.len())
+                .map(|c| e.cell_rho(c) * e.cp_cell[c])
+                .collect(),
+            before: before.clone(),
+            flux: dev.download(e.cflux)?,
+        }))
     }
 
     /// The free surface above a melting phase (step 41, C3).
@@ -6735,6 +6801,8 @@ impl Scalars {
                 None => None,
             },
             extra_heat: None,
+            extra_taken: None,
+            capacity_before: None,
             spray_heat: None,
             volume_heat: None,
             phase_heat: None,
@@ -7494,7 +7562,13 @@ fn refresh_energy(
     let rho: Vec<f64> = (0..nc)
         .map(|c| e.cell_rho(c) * e.inertia[mc(c) as usize])
         .collect();
-    let cap: Vec<f64> = e.cp_cell.iter().zip(&rho).map(|(c, r)| r * c).collect();
+    let mut cap: Vec<f64> = e.cp_cell.iter().zip(&rho).map(|(c, r)| r * c).collect();
+    // two fluids: the storage of level n (the source below is per unit of it)
+    if let Some(x) = &e.capacity_before {
+        for (c, x) in cap.iter_mut().zip(x) {
+            *c = *x;
+        }
+    }
     // (the capacity buffer is written here only: an unchanged ρ c_p stays)
     if !light || e.kept.cap != cap {
         dev.upload(e.capacity, &cap)?;
@@ -7999,6 +8073,7 @@ fn refresh_energy(
             .collect();
         // the Robin conditions of the cycle loop's solid phase (D204):
         // Ḡ (T̄_ref − δT) explicit, −Ḡ on the diagonal, per unit heat capacity
+        e.extra_taken = e.extra_heat.as_ref().map(|x| x.iter().exact_sum());
         if let Some(x) = &e.extra_heat {
             for (c, q) in x.iter().enumerate() {
                 v[c] += q / (e.volume[c] * cap[c]);
@@ -8578,9 +8653,13 @@ impl Outflow {
     /// The value carried out through boundary face `f` of cell `o` with
     /// the boundary value `tb`.
     pub fn at(&self, geo: &Geometry, f: usize, o: usize, tp: f64, tb: f64) -> f64 {
-        let r: f64 = (0..3)
-            .map(|d| self.grad[d][o] * (geo.face_centroid[f][d] - geo.cell_centroid[o][d]))
-            .sum();
+        let (xf, xc) = (geo.face_centroid[f], geo.cell_centroid[o]);
+        self.along([0, 1, 2].map(|d| xf[d] - xc[d]), o, tp, tb)
+    }
+
+    /// [`Outflow::at`] a face at `r` from the centroid of its cell `o`.
+    pub fn along(&self, r: [f64; 3], o: usize, tp: f64, tb: f64) -> f64 {
+        let r: f64 = (0..3).map(|d| self.grad[d][o] * r[d]).sum();
         tp + self.linear * self.psi[o] * r + self.central * (tb - tp)
     }
 }
@@ -8857,6 +8936,16 @@ pub struct EnergyBalance {
     /// energy, with the work of the moving walls.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compression: Option<CompressionWork>,
+    /// The heat that crystals and curing set free in the last step (W;
+    /// volume of fluid).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub released: Option<f64>,
+    /// Two fluids: the heat (W, from 298.15 K on) of the volume that came
+    /// into the cells other than through their faces, negative where a
+    /// phase gives up volume: gas through venting walls, melt that shrinks
+    /// or gives way to the pressure.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume_heat: Option<f64>,
     /// conduction + convection + source − storage (W): zero in a
     /// converged steady run and in every converged time step.
     pub imbalance: f64,
@@ -8866,6 +8955,17 @@ pub struct EnergyBalance {
     /// The porous regions with two temperatures (D271).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub porous: Vec<crate::porous_energy::PorousHeat>,
+}
+
+/// What the heat balance of two fluids needs of the last solve
+/// ([`Scalars::two_fluid_heat`]).
+struct TwoFluidHeat {
+    /// ρ c_p per own cell at level n + 1 (J/(m³ K)).
+    now: Vec<f64>,
+    /// ρ c_p per own cell at level n.
+    before: Vec<f64>,
+    /// The heat capacity flux ṁ c_p per face (W/K).
+    flux: Vec<f64>,
 }
 
 /// The source of the total energy of the all-speed form in the heat
@@ -9255,6 +9355,11 @@ pub(crate) fn summaries_on(
         Some(_) if g.is_none() => sc.energy_storage(fl.dev.as_mut())?,
         _ => None,
     };
+    // two fluids: the balance of ρ c_p T with the heat capacity flux
+    let mut two = match heat {
+        Some(_) => sc.two_fluid_heat(fl.dev.as_mut())?,
+        None => None,
+    };
     if let Some(g) = g.as_mut() {
         use crate::restart::FieldMap as _;
         for (_, phi, a, b, gamma) in &mut data {
@@ -9264,6 +9369,11 @@ pub(crate) fn summaries_on(
             *gamma = g.faces(gamma)?;
         }
         m = g.faces(&m)?;
+        if let Some(w) = two.as_mut() {
+            w.now = g.cells(&w.now)?;
+            w.before = g.cells(&w.before)?;
+            w.flux = g.faces(&w.flux)?;
+        }
         if let Some(((_, mat), src)) = heat.as_mut() {
             let mc: Vec<f64> = mat.iter().map(|&x| f64::from(x)).collect();
             *mat = g.cells(&mc)?.into_iter().map(|x| x as u32).collect();
@@ -9398,8 +9508,9 @@ pub(crate) fn summaries_on(
                     let h = &hs[mc[o] as usize];
                     // the value the scheme convects: the boundary value at
                     // inflow, the scheme's reconstruction at outflow
+                    let through = two.as_ref().map_or(m[f], |w| w.flux[f]);
                     let tc = match &outflow {
-                        Some(w) if m[f] > 0.0 => w.at(geo, f, o, phi[o], pf),
+                        Some(w) if through > 0.0 => w.at(geo, f, o, phi[o], pf),
                         _ => pf,
                     };
                     // the sensible enthalpy of a mixture case (with the
@@ -9408,7 +9519,10 @@ pub(crate) fn summaries_on(
                         .then(|| sc.mixture_sensible(fb, tc))
                         .flatten()
                         .unwrap_or_else(|| h.at(tc));
-                    enthalpy -= m[f] * hv;
+                    enthalpy -= match &two {
+                        Some(w) => w.flux[f] * (tc - crate::energy::H_REF_T),
+                        None => m[f] * hv,
+                    };
                     // with a mixture: the enthalpy of the diffusing species
                     if let Some(mx) = &mixture_d {
                         enthalpy += mx.diffusion(f, o, &mx.yb, fb, pf);
@@ -9518,8 +9632,38 @@ pub(crate) fn summaries_on(
             let mut out = 0.0;
             // the defect of the cycle loop's mean-flow model (D204), heat
             // from outside the model like the Robin heat
-            if let Some(x) = sc.energy_extra_total() {
-                bal.robin = Some(x);
+            match (sc.energy_extra_total(), fl.vof.is_some()) {
+                (Some(x), false) => {
+                    bal.robin = Some(x);
+                    largest = largest.max(x.abs());
+                    out -= x;
+                }
+                // of two fluids: what crystals and curing set free, as the
+                // last solve took it
+                (Some(_), true) => {
+                    let x = sc.energy_extra_taken();
+                    bal.released = Some(x);
+                    largest = largest.max(x.abs());
+                    out -= x;
+                }
+                (None, _) => {}
+            }
+            // two fluids: the volume that came or went inside the cells
+            if let (Some(w), Some(dt)) = (&two, sc.last_step.map(|s| s.dt)) {
+                let mut net: Vec<f64> = (w.now.iter().zip(&w.before))
+                    .zip(&geo.cell_volume)
+                    .map(|((n, b), v)| (n - b) * v / dt)
+                    .collect();
+                for (f, x) in w.flux.iter().enumerate() {
+                    net[mesh.owner[f] as usize] += x;
+                    if f < ni {
+                        net[mesh.neighbour[f] as usize] -= x;
+                    }
+                }
+                let x = (net.iter().zip(&phi))
+                    .map(|(q, t)| q * (t - crate::energy::H_REF_T))
+                    .exact_sum();
+                bal.volume_heat = Some(x);
                 largest = largest.max(x.abs());
                 out -= x;
             }

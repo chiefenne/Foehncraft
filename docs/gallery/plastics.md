@@ -1017,8 +1017,8 @@ has not been set up. The cure does not stop early at the glass
 transition (no diffusion control), the resin does not shrink as it cures
 (no specific volume by cure), and the stress march of the structure
 solver does not know the cure. The heat of a step enters the next step
-(first order in time; the sum is exact). The heat table `heat.csv` does
-not book the heat of the cure. The step that cures the cells runs on
+(first order in time; the sum is exact); the heat table `heat.csv` books
+it in its column `released`. The step that cures the cells runs on
 the host (no GPU kernel), one rank, transient cases with `[vof]` only.
 
 Cases: `cure_isothermal.toml`, `cure_insulated.toml`,
