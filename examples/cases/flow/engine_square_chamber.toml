@@ -25,7 +25,7 @@
 # What to look at: the centre of the vortex in the middle plane at the ten
 # piston positions of `engine.fields_angles`, in the velocity averaged over the
 # cycles, as the measurement is; single cycles differ by up to 20 mm
-# (python3 -m tools.plot.engine_square_chamber, gallery @@PR3@@), and
+# (python3 -m tools.plot.engine_square_chamber, gallery 611), and
 # `tumble_ratio` and `kinetic_energy` in `engine.csv`.
 
 case_format = "0.7"

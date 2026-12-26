@@ -1,5 +1,5 @@
 """The tumbling vortex of a square compression machine against the vortex
-centres measured there (gallery and recipe @@PR3@@).
+centres measured there (gallery and recipe 611).
 
 engine_square_chamber_tumble.png: the speed in the middle plane with the
 streamlines while the piston draws the gas in through the flat channel and

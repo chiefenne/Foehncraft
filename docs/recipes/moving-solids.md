@@ -11,7 +11,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 593 | [Close and open a valve during a run](#engine-valve-closure) |
 | 606 | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
 | 610 | [Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes](#engine-blowdown) |
-| @@PR3@@ | [Hold an engine flow against a measurement: tumble in a square chamber, jet around a fixed valve](#engine-measurements) |
+| 611 | [Hold an engine flow against a measurement: tumble in a square chamber, jet around a fixed valve](#engine-measurements) |
 | 606 | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
 | 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
 | 419 | [Let the flow move a body on its spring: morphing, seal and the plate's force](#relief-valve-flow) |
@@ -616,7 +616,7 @@ Gallery: [610](../gallery/moving-solids.md#engine-blowdown).
 ---
 
 <a id="engine-measurements"></a>
-## @@PR3@@. Hold an engine flow against a measurement: tumble in a square chamber, jet around a fixed valve
+## 611. Hold an engine flow against a measurement: tumble in a square chamber, jet around a fixed valve
 
 **When.** You want to know how far the flow in a cylinder can be trusted
 before you run your own engine, or you need a chamber with an intake for a
@@ -673,7 +673,7 @@ gallery entry.
 python3 tools/check/engine_measurements.py
 ```
 
-Gallery: [@@PR3@@](../gallery/moving-solids.md#engine-measurements).
+Gallery: [611](../gallery/moving-solids.md#engine-measurements).
 
 ---
 

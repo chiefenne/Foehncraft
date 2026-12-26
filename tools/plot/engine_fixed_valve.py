@@ -1,5 +1,5 @@
 """The flow around a fixed open valve in a cylinder with a moving piston
-against measured velocity profiles (gallery and recipe @@PR3@@).
+against measured velocity profiles (gallery and recipe 611).
 
 engine_fixed_valve_speed.png: the speed in a plane through the axis at four
 crank angles of the last cycle.

@@ -11,7 +11,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 593 | [A valve closes, the cylinder is compressed on its own, the valve opens again](#engine-valve-closure) | EN2 (L55, D404) | seals and regions of a motion bundle (format 0.4), `p0_<region>`, `[engine] max_pressure_jump`, `foehn motion example --valve`, MOV015, MOV016 |
 | 606 | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
 | 610 | [A cylinder at 5 bar blows down through its opening valve](#engine-blowdown) | engine track (L55, D404, D407) | `density = "compressible"` on a motion bundle with events, `events.csv` `total_energy_before`, `total_energy_after` |
-| @@PR3@@ | [Two engine flows against measurements: a tumbling vortex and the jet around a valve](#engine-measurements) | EN4 (L55, D404) | `foehn motion example --gate`, `--fixed-valve`, `tools/plot/engine_square_chamber.py`, `tools/plot/engine_fixed_valve.py`, large-eddy simulation on a mesh that changes its layers |
+| 611 | [Two engine flows against measurements: a tumbling vortex and the jet around a valve](#engine-measurements) | EN4 (L55, D404) | `foehn motion example --gate`, `--fixed-valve`, `tools/plot/engine_square_chamber.py`, `tools/plot/engine_fixed_valve.py`, large-eddy simulation on a mesh that changes its layers |
 | 606 | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
 | 417 | [A relief plate on a spring law pops off at its preload, strikes the stop and reseats](#relief-valve-body) | RV1 (L52, MS2 core, D288) | `[[bodies]]`, `[[bodies.springs]]` (linear, progressive, conical, table, expression, damper, friction), `[bodies.spring_law]` series/parallel, `foehn body run`, `foehn body spring-curve`, tools `body.run`, `body.springcurve`, `tools/check/relief_valve_body.py` |
 | 419 | [The gas of a box lifts a relief plate off its seat, the mesh follows, the seal closes again](#relief-valve-flow) | RV2 (L52, MS1 and MS3 in part, D286 to D288) | `[[bodies]] boundary` in a flow case, `[mesh_motion] body`, `morphing`, `rigid`, `[[mesh_motion.seal]]`, `body_<name>.csv`, MOV010, MOV011, `tools/check/relief_valve_flow.py` |
@@ -654,7 +654,7 @@ Recipe: [610](../recipes/moving-solids.md#engine-blowdown). Case files: `example
 ---
 
 <a id="engine-measurements"></a>
-## @@PR3@@. Two engine flows against measurements: a tumbling vortex and the jet around a valve
+## 611. Two engine flows against measurements: a tumbling vortex and the jet around a valve
 
 <img src="../figures/gallery/engine_square_chamber_tumble.png" alt="Eight pictures of the speed in the middle plane of a square chamber with streamlines, from 50 degrees in the intake to the top at 360 degrees. In the intake a jet along the lower wall turns up at the piston and winds one vortex that fills the chamber at the bottom of the stroke; the compression squeezes the vortex into a tall slender one that has nearly died at the top. A cross marks the vortex centre of the run and a circle the measured one, from 5 to 23 mm apart." width="800" height="405">
 
@@ -732,7 +732,7 @@ python3 tools/check/engine_measurements.py          # tests, meshes, the first r
 python3 tools/check/engine_measurements.py --full   # the runs of this page and the pictures (hours)
 ```
 
-Recipe: [@@PR3@@](../recipes/moving-solids.md#engine-measurements). Case files: `examples/cases/flow/engine_square_chamber.toml`, `engine_fixed_valve.toml`.
+Recipe: [611](../recipes/moving-solids.md#engine-measurements). Case files: `examples/cases/flow/engine_square_chamber.toml`, `engine_fixed_valve.toml`.
 
 The measurements: J. Borée, S. Maurel, R. Bazile, Phys. Fluids 14 (2002)
 2543, as shown in case UFR 4-13 of the ERCOFTAC knowledge base; A. Morse,

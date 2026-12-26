@@ -27,7 +27,7 @@
 # What to look at: the mean and the fluctuation of the axial velocity over
 # the radius, 10, 20 and 30 mm below the head at 36 and 144 degrees, averaged
 # around the axis and over the cycles
-# (python3 -m tools.plot.engine_fixed_valve, gallery @@PR3@@).
+# (python3 -m tools.plot.engine_fixed_valve, gallery 611).
 
 case_format = "0.7"
 
