@@ -1217,6 +1217,14 @@ The video is `target/hero/gpu/hero.mp4` (`--work` names another folder than
 447 pictures of 3840 x 2160 took three hours with 16 samples a pixel; 128
 samples and the full look (`--samples 128 --look '{}'`) take about five times
 as long and differ by about two grey levels of 255 in two stills compared.
+The README shows this 4K render scaled down (the animated picture is
+`hero.webp` itself):
+
+```sh
+ffmpeg -i target/hero/gpu/hero.mp4 -vf scale=1920:1080:flags=lanczos -c:v libx264 -pix_fmt yuv420p -crf 21 -preset slow -movflags +faststart assets/readme/hero_container.mp4
+cp target/hero/gpu/hero.webp assets/readme/hero_container.webp
+```
+
 The first copy of the 12 GB of frames is compressed. The render goes on when
 the connection drops; the same call picks it up again.
 
