@@ -12,6 +12,7 @@ fn data(name: &str) -> PathBuf {
         .join(name)
 }
 
+#[cfg(feature = "hdf5")]
 fn example(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/cases/flow")

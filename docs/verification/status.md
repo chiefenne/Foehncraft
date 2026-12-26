@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**298 features: 51 verified, 246 partial, 1 unverified.**
+**299 features: 51 verified, 247 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -109,6 +109,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Energy | [Energy with a turbulence model (thermal wall function, Pr_t)](#energy-turbulent) | partial |
 | Energy | [Melting and solidification with latent heat (step 41, stages C1 to C4 and I1)](#energy-melting) | partial |
 | Energy | [Castings: freezing paths of alloys, the gap to the mould, solidification times and feeding (step 41, stage M1)](#energy-casting) | partial |
+| Energy | [Segregation: the solute that the melt of a freezing alloy carries (step 41, stage M2)](#energy-segregation) | partial |
 | Energy | [Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)](#energy-volume_sources) | partial |
 | Energy | [Water and steam of IAPWS-IF97: states, saturation, transport properties and the if97 material form (SF7a)](#materials-if97-water-steam) | partial |
 | Energy | [One-dimensional water and steam tube circuits of a boiler: two-phase pressure drop, flow boiling, CHF margin and natural circulation (steam furnace SF7b)](#circuits-water-steam) | partial |
@@ -1653,6 +1654,25 @@ Gaps:
 - the gap opens by one length per interface, without the stress of the casting
 - not below a free surface, one rank, not run on a GPU
 - a restart is the same byte for byte with one region only; where the metal touches a solid region some cells differ by 1e-12 K (melting beside a conjugate region in general, with or without this stage)
+
+<a id="energy-segregation"></a>
+
+### Segregation: the solute that the melt of a freezing alloy carries (step 41, stage M2)
+
+**partial** (gaps written) · id `energy.segregation` · switch `[materials.<name>.melting.solute]` · decisions D592
+
+- exact: [`segregation_feeding`](../../examples/cases/flow/segregation_feeding.toml), [`melt_that_feeds_the_mush_leaves_the_exact_solute`](../../crates/foehncraft-flow/src/segregation.rs): melt that feeds a freezing mush (after Flemings & Nereo 1967): liquid fraction within 0.002, copper within 0.1 % over the mush after 200 steps, first order in time ([results](../gallery/melting.md#segregation))
+- reference-data: [`segregation_lead_tin`](../../examples/cases/flow/segregation_lead_tin.toml): the ingot of Hebditch & Hunt (1974), lead with 48 % tin: 3.6 percentage points off the tin measured at 24 places (band 7, set beforehand), correlation 0.96; 3.1 and 0.97 on 100 x 60 cells (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#segregation))
+- consistency: [`a_freezing_ingot_segregates_and_keeps_its_solute`](../../crates/foehncraft-flow/tests/segregation.rs): a closed ingot keeps its solute to 1e-11 while its melt moves it
+- contract (bitwise): [`a_restart_keeps_the_solute`](../../crates/foehncraft-flow/tests/segregation.rs): a run continued from its restart file is that without a stop
+- contract (diagnostics): [`segregation_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/segregation.rs): a solute without a fitting path or with values out of range ends in MEL001
+
+Gaps:
+
+- one density: shrinkage does not draw melt into the mush by itself
+- the grains do not move, so their settling is missing; one solute
+- the measured ingot is computed as a plane one, without the friction of its front and back wall
+- the solute runs on the host, no GPU kernel yet; laminar, one rank, not below a free surface
 
 <a id="energy-volume_sources"></a>
 

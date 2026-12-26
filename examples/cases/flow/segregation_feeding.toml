@@ -1,0 +1,90 @@
+# Melt that feeds a freezing mush, with an exact solution: melting and
+# solidification stage M2 (step 41).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/segregation_feeding.toml
+#
+# Aluminium with 4.5 % copper cools from the left: the temperature is the
+# straight line T_l + G (x - V t), which a uniform heat sink holds in place
+# (hardly any latent heat, hardly any conduction). Melt flows through the mush
+# towards the cold side, as it does when the metal shrinks, with the speed
+# u = -0.1 V. It comes in with the solute of the alloy and leaves the enriched
+# melt of the mush behind the domain. With Scheil's path the balance of the
+# solute has a closed form (after Flemings & Nereo, Trans. AIME 239 (1967)
+# 1449): with w = u/V and the melt C_l = C_0 (T_m - T)/(T_m - T_l),
+#
+#   f = w + (1 - w) (C_l/C_0)^(-1/(1 - k)),    C = C_0 + w (C_l - C_0).
+#
+# After 50 s the front is at x = 50 mm, and the metal at x = 0 has lost a third
+# of its copper.
+#
+# The step sweep: --set time.time_step=0.125
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.1, 0.0005, 0.0005]
+cells = [200, 1, 1]
+
+[fluid]
+material = "alloy"
+
+[materials.alloy]
+kind = "liquid"
+density = 2500.0
+viscosity = 1.3e-3
+specific_heat = 1000.0
+conductivity = 1.0e-3
+[materials.alloy.melting]
+solvent_temperature = 933.5
+solidus = 821.0
+liquidus = 918.2
+partition = 0.17
+path = "scheil"
+latent_heat = 1.0
+drag = 1.0
+solute = { initial = 0.045 }
+
+[constants]
+G = 1000.0
+V = 1.0e-3
+U = 1.0e-4
+
+[energy]
+initial = "918.2 + G * x"
+source = "2500.0 * 1000.0 * G * (0.0 - U - V)"
+
+[boundary.xmin]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.xmax]
+type = "velocity-inlet"
+velocity = ["-U", 0.0, 0.0]
+[boundary.xmax.energy]
+temperature = "918.2 + G * (0.1 - V * t)"
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[initial]
+velocity = ["-U", 0.0, 0.0]
+
+[solver]
+algorithm = "piso"
+outer_iterations = 2
+
+[time]
+scheme = "bdf2"
+time_step = 0.25
+end_time = 50.0
+
+[output]
+wall_csv = false
+history_every = 1
+fields_every = 200
