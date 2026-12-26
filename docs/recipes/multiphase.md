@@ -25,6 +25,10 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 484 | [Stir two fluids: rotating zones and sliding meshes](#vof-rotating-zones) |
 | 502 | [From the hole of an injector to its spray](#injector-nozzle-handover) |
 | 526 | [Keep the layers of two phases still (face-based pressure force)](#two-fluid-face-force) |
+| 558 | [Follow the nuclei of cavitation one by one](#cavitation-nuclei) |
+| 554 | [Where a cavitating flow erodes its walls](#cavitation-erosion) |
+| 551 | [Bubbles in a rotating zone](#two-fluid-rotating-zone) |
+| 561 | [Let a propeller cavitate](#cavitating-propeller) |
 
 ---
 
@@ -966,3 +970,229 @@ Every cell must get a value from 0 to 1 and all phases together at most 1 (TWF00
 **5. Read the results.** The speed of the mixture, α u_gas + (1 − α) u, is the one to look at: the fields of a phase show a velocity also where the phase is absent, that of its last drop.
 
 **6. Check it on your machine.** `python3 tools/check/two_fluid_face_force.py` builds, runs the tests, the settling box with both forces and the sloshing box, draws the pictures and prints one line per step. The results are in [gallery 526](../gallery/multiphase.md#two-fluid-face-force).
+
+<a id="cavitation-nuclei"></a>
+## 558. Follow the nuclei of cavitation one by one
+
+Water does not cavitate on its own. It needs nuclei, tiny gas bubbles that float in it, and a small nucleus holds out against a much lower pressure than a large one. `[nuclei]` (step 36, stage CV7) carries them as parcels through the flow. Every bubble follows the pressure on its way with the equation of Keller and Miksis, so it grows, collapses and rebounds in time.
+
+**1. Which nuclei cavitate (one way).** The section works in any transient run of one liquid. The flow does not feel the bubbles. Use it to ask at which operating point the first bubbles appear, and how that depends on the water:
+
+```toml
+[nuclei]
+concentration = 1.0e12              # nuclei per m³ of liquid
+diameters = [5.0e-6, 1.0e-5, 2.0e-5]   # m, at reference_pressure
+# shares = [0.6, 0.3, 0.1]          # default: equal
+surface_tension = 0.0728            # N/m
+vapour_pressure = 2339.0            # Pa, absolute
+# nuclei_per_parcel = 1.0
+cavity_diameter = 5.0e-4            # m: a bubble larger than this leaves the run
+# paths = 200                       # the way of some 200 nuclei
+```
+
+- The gas in a nucleus is what holds the given diameter at `reference_pressure` (1 atm by default). Nuclei fill the liquid at the start (`fill = false`: not) and enter with the liquid at every inlet.
+- `cavity_diameter`: the liquid does not feel the bubbles here, so one that stays in a low pressure keeps growing and ends up larger than the channel. At this size it leaves the run and counts in `cavities`.
+- `diameters` and `shares` are the measured spectrum of the water. Tap water holds many nuclei of some 10 µm, degassed water few and small ones.
+- `nuclei_per_parcel` keeps the number of parcels in hand. For the share that cavitates, some thousand parcels per size are enough.
+- The time step is that of the flow. The bubble equation takes as many steps of its own as it needs.
+
+**2. Read the results.**
+
+| Output | What it holds |
+|---|---|
+| `result.json`, `solves[0].nuclei.sizes` | per size: nuclei released, those that cavitated (`activated`: grown beyond the critical diameter), the critical pressure and diameter (Blake) |
+| `nuclei.csv` | per step: parcels, nuclei, the largest diameter, `events` (grown beyond `event_diameter`, 0.1 mm by default) and the book: released + returned = in the domain + escaped + cavities + handed + lost |
+| `nuclei/parcels_<step>.vtkhdf` | the parcels for ParaView: diameter, largest diameter so far, pressure, speed of the bubble wall |
+| `nuclei_paths.csv` | position, diameter, pressure and wall speed of about `paths` parcels at every step |
+
+**3. From nuclei to vapour (hybrid).** With the vapour of the two-fluid model ([recipe 407c](#two-fluid-cavitation)) the large bubbles act on the flow:
+
+```toml
+[two_fluid.cavitation]              # as in recipe 407c
+phase = "vapour"
+# ...
+
+[nuclei]
+concentration = 1.0e12
+diameters = [2.0e-5]
+surface_tension = 0.0728            # the vapour pressure comes from the cavitation
+
+[nuclei.hybrid]
+# to_vapour = 0.1                   # share of the cell size
+# from_vapour = 0.05
+# smoothing_steps = 10
+```
+
+A bubble that has passed its critical size and is larger than a tenth of its cell becomes vapour of the two-fluid model. Vapour whose bubbles shrink below a twentieth of the cell comes back as a parcel. The vapour phase has no nuclei of its own in this mode: `nuclei_density` has no effect.
+
+- `smoothing_steps`: the liquid makes room for a bubble that changes over during ten time steps. In one step the same volume gives a pulse of pressure, and in small test runs that pulse grew until the run ended.
+- Small parcels take no room in the liquid. Keep `to_vapour` at or below 0.1, so that a bubble is still small against its cell when it changes over.
+
+**4. What it leaves out.** Steady runs, rotating or moving meshes, periodic boundaries, `[vof]`, solid regions and `[energy]` (NUC002). Bubbles do not merge, split or touch each other, and gas does not dissolve in the liquid or leave it. A bubble next to a wall stays round; the jet of its collapse is not in the model.
+
+**5. The slot orifice as an example.** [Gallery 558](../gallery/multiphase.md#cavitation-nuclei) shows both cases:
+
+```sh
+target/release/foehn flow examples/cases/flow/cavitation_nuclei_inception.toml --out output/inception
+python3 -m tools.plot.nuclei inception inception.png output/inception
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_nuclei.toml --out output/hybrid
+python3 -m tools.plot.nuclei hybrid hybrid.png output/hybrid
+```
+
+**6. Check it on your machine.** `python3 tools/check/cavitation_nuclei.py` builds, runs the tests and both cases and draws the pictures, one line per step (`--quick`: only the tests).
+<a id="cavitation-erosion"></a>
+## 554. Where a cavitating flow erodes its walls
+
+Cavitation bubbles that collapse near a wall can pit it. The erosion indicators (step 36, stage CV6) show where: they add up the energy that the vapour gives up when it collapses, and the share of it that reaches every wall face. They only observe the run; the flow is the same with and without them.
+
+**1. Set up the cavitating flow first** (recipes [407c](#two-fluid-cavitation), [407m](#two-fluid-cavitation-venturi)). The vapour must come and go in the run as it does in the machine, so the case is transient, and the mesh and the time step must carry the shed clouds. A cloud that never leaves the sheet does no damage. Let the water be compressible (`liquid_density = "if97"` in `[two_fluid.energy]`): when the last vapour of a cycle collapses, a liquid of constant density answers with a pressure without bound and the run ends.
+
+**2. Switch the indicators on.**
+
+```toml
+[two_fluid.cavitation.erosion]
+driving_pressure = 10.1e5     # Pa, absolute: the pressure that closes the cavity
+release = "rate"              # default; or "collapse-end"
+from = 4.0e-3                 # s: leave out the start of the flow
+# walls = ["plate"]           # default: every wall
+```
+
+- `driving_pressure`: vapour of the volume V holds the energy (p_d − p_v) V. For p_d take the pressure of the region where the clouds collapse, often that of the outlet. `"mean"` takes the time mean of the pressure in each cell, for a flow whose pressure differs a lot from place to place. `"local"` takes the pressure of the moment; inside a cloud that is close to the vapour pressure, so it gives a lower bound.
+- `release`: `"rate"` sends the energy off where and when the vapour condenses. `"collapse-end"` keeps it with the bubbles and sends it off when they have shrunk to their nuclei, which is where a bubble gives off its pressure wave; vapour that grows again takes the energy back.
+- `from`: the first vapour of a start from rest is not that of the running flow.
+
+**3. Read the results.**
+
+| Output | What it holds |
+|---|---|
+| `erosion.csv` | per step: the power of the collapse, sent off and on the walls (W), and the energies so far (J). `collapse_energy` = `released_energy` + `returned_energy` + `outflow_energy` + `held_energy` |
+| `erosion_<wall>.csv` | per wall face, written with the fields: `energy` (J/m²), `power_mean`, `aggressiveness` and `power_max` (W/m²), `wall_pressure_max` (Pa) |
+| field `collapse_energy` | where in the flow the vapour collapsed (J/m³) |
+| fields `wall_collapse_energy`, `wall_aggressiveness` | the two indicators in the cells at the walls |
+
+`aggressiveness` is the mean power weighted with the energy, ∫ė² dt / ∫ė dt. It is large where the energy comes in a few strong collapses, and small where the same energy trickles in. No threshold has to be chosen.
+
+**4. Compare places and designs, not depths.** The energy leaves a cell in all directions, and a wall face takes the part of the sphere that it covers. In a wedge the face is the whole ring, in a plane case an endless strip. What the model leaves out: walls that lie in the shadow of others, losses on the way, the jet of a collapse at the wall, and the material. So the map says where the wall is hit and which of two designs is hit harder. It does not say how deep the pits are.
+
+**5. Run long enough.** The map must stop changing its shape: compare `erosion_<wall>.csv` from two output times. Some ten shedding cycles are a good start.
+
+**6. The radial rig as an example.** `two_fluid_cavitation_erosion.toml` is the rig of LEGI Grenoble, in which the plate erodes between radii of 19 and 32 mm:
+
+```sh
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_erosion.toml --out output/erosion
+python3 examples/studies/radial_nozzle/compare.py output/erosion --chart wall.png
+python3 -m tools.plot.erosion damage damage.png output/erosion
+```
+
+The case starts with half pressure steps (`solver.pressure.relaxation = 0.5`, eight outer iterations): with full ones the first rebound of the sheet ends the run at 3.3 ms. At 8 ms, when the sheet beats evenly, `[[schedule]]` goes back to full ones with five outer iterations, which is faster. With these loose tolerances the volume account of a step lags by 0.02 to 0.05 % of the flow while there is vapour. The last steps therefore converge fully (40 outer iterations), and the account at the end closes to 10⁻⁸.
+
+How it compares with the experiment is in [gallery 554](../gallery/multiphase.md#cavitation-erosion). `examples/meshes/radial_nozzle.py --scale 1` writes a finer mesh; take the time step shorter by the same factor.
+
+**7. Check it on your machine.** `python3 tools/check/cavitation_erosion.py` builds, runs the tests, writes the mesh again, runs the rig and draws the pictures, one line per step (`--quick`: only the first steps of the rig).
+<a id="two-fluid-rotating-zone"></a>
+## 551. Bubbles in a rotating zone
+
+A stirrer, a pump or a propeller with bubbles in the water runs with the two-fluid model in a moving reference frame: the cells of a zone take the equations of a frame that turns with the rotor, the mesh stands still (`[[mrf]]`, recipe [rotating machinery](flow.md#mrf)). Each phase gets its own relative flux and its own Coriolis force.
+
+**1. Name the turning zone and its walls.**
+
+```toml
+[[mrf]]
+zone = "rotor"                   # a cell zone of the mesh; leave it out: all cells
+axis = [0.0, 0.0, 1.0]
+omega = 20.0                     # rad/s, or rpm = 191.0
+
+[boundary.blades]
+type = "wall"
+velocity = ["-20.0 * y", "20.0 * x", 0.0]   # the walls turn with the zone
+```
+
+The edge of the zone must be a surface of revolution about the axis, as for one fluid. The velocities in all files are the absolute ones, of the gas too.
+
+**2. Set up the phases as in a run without rotation** (recipe [368](#two-fluid)). The run is transient with `scheme = "bdf1"` and a fixed step. With the virtual mass switched on, the added mass of the bubbles takes the accelerations of the turning frame as well (`virtual_mass = 0.5` needs `transport = "bounded"`).
+
+**3. Know what a frozen rotor means.** The blades keep their place against the baffles, so the flow in time is that of one position of the rotor. Use it for the gas between and behind the blades, not for the beat of blades and baffles. Sliding interfaces (`[[sliding]]`) and a turning domain (`flow.frame_rotation`) do not run with `[two_fluid]` yet (TWF002).
+
+**4. One blade is enough.** When the flow repeats from blade to blade, mesh one passage and pair its two cut sides with the angle of the passage. The velocities of all phases turn as they cross.
+
+```toml
+[boundary.side_a]
+type = "periodic"
+partner = "side_b"
+rotation_angle = 72.0            # degrees: five blades
+rotation_axis = [1.0, 0.0, 0.0]
+[boundary.side_b]
+type = "periodic"
+```
+
+The pair takes no `mass_flow` or `pressure_gradient`, and not `pressure_force = "face"`. The other limits are in [recipe 425](boundary-conditions.md#periodic-sector). The cloud of one blade cannot differ from that of its neighbour; a wake that differs from blade to blade needs the full rotor.
+
+**5. Check the drift.** In water that turns as a solid body the pressure rises outwards by ρ_l Ω² r per metre. A small bubble therefore drifts to the axis with the speed at which it would rise under g = Ω² r. `two_fluid_turning_box.toml` is this case with an exact answer:
+
+```sh
+target/release/foehn flow examples/cases/flow/two_fluid_turning_box.toml --out output/turning_box
+# output/turning_box/line_ray.csv: u, v of the water and u_gas, v_gas of the air along a radius
+```
+
+**6. A stirred vessel.** `examples/studies/mixer/aerated.toml` has a rotor with three blades and three baffles on the wall ([gallery 551](../gallery/multiphase.md#two-fluid-rotating-zone)):
+
+```sh
+pip install gmsh
+python3 examples/meshes/mixer.py --blades 3 --baffles 3 --size 2.4e-3
+target/release/foehn flow examples/studies/mixer/aerated.toml --out output/aerated
+```
+
+Watch the air behind the blades. The slab has no gravity, so the pockets of air only grow. With 3 % of air in bubbles of 1 mm single cells filled to more than 99.9 % after 0.5 s and the run broke, with any time step. `[two_fluid.blending]` is needed as soon as a cell holds more air than water.
+
+**7. Check it on your machine.** `python3 tools/check/two_fluid_rotating_zone.py` builds, runs the tests (a sector against the whole ring among them) and the turning box, one line per step.
+
+<a id="cavitating-propeller"></a>
+## 561. Let a propeller cavitate
+
+A propeller is the hardest common case of cavitation: thin sharp edges, a tip vortex, and a rotating frame. This recipe takes the Potsdam propeller VP1304 (step 36, stage CV5) through it; the steps are the same for a pump.
+
+**1. Mesh one blade passage.** `examples/meshes/pptc_propeller.py` builds the 72° passage of the five-bladed propeller from hexahedra: thin layers round every section of the blade, a block across the passage, and periodic sides that fit each other. It reads the CAD file of the blade, which SVA Potsdam gives away on its web page and which is not part of this repository:
+
+```sh
+pip install gmsh numpy
+python3 examples/meshes/pptc_propeller.py BLADE.stp examples/studies/pptc_propeller/pptc_propeller.su2
+```
+
+Tetrahedra do not work here. At the sharp trailing edge their layers fold, and the run broke in the first iterations.
+
+**2. Run it without cavitation first.** Steady, in the frame of the blade (`[[mrf]]`), with SIMPLE and the factors 0.6 for velocity and 0.2 for pressure:
+
+```sh
+target/release/foehn flow examples/studies/pptc_propeller/steady.toml --out pptc/steady
+```
+
+SIMPLEC with its larger steps diverged on this mesh.
+
+**3. Start the vapour from that flow, and lower the pressure slowly.** A two-fluid run that starts from water moving at one speed everywhere answers with a water hammer. `--restart` of a steady run of one liquid fills in the start of the two-fluid run:
+
+```sh
+target/release/foehn flow examples/studies/pptc_propeller/cavitation.toml --restart pptc/steady/restart.h5 --out pptc/cavitation
+```
+
+The table `opening` keeps the pressure behind the propeller at 2 bar at first and lowers it to its final value over 8 ms, a fifth of a turn. The final value follows from the cavitation number: p = p_v + σ_n ρ n² D² / 2.
+
+**4. Three settings that keep it running.**
+
+| Setting | Why |
+|---|---|
+| `[solver.pressure] relaxation = 0.4` | the cells beside the thin edge are skewed up to 83°; the full pressure correction grew from one outer iteration to the next |
+| `time_step = 2.5e-5` | 1600 steps per turn, 0.2° each |
+| `liquid_diameter = 1.0e-6`, `maximum_diameter = 2.0e-5` | small drops and bubbles keep the vapour and the water together where a cell is almost full of vapour |
+
+At 18 ms `[[schedule]]` adds a velocity relaxation of 0.8. Without it the run broke at 18.8 ms in the small cavity between the blade root and the hub; ten times stricter outer iterations did not cure that. The vapour settles after about 22 ms, so average from there. `foehn` ends with a failed check: with these loose tolerances the volume account of the last step misses by 2·10⁻⁵ of the flow.
+
+**5. Read the thrust.** `forces.csv` holds the force and the torque of the one blade of the passage. `compare.py` turns them into K_T and K_Q of the propeller, averages the cavitating run and puts both next to the measurements:
+
+```sh
+python3 examples/studies/pptc_propeller/compare.py pptc/steady pptc/cavitation --from 0.022 --out thrust.png
+python3 -m tools.plot.propeller blades blades.png pptc/cavitation "Potsdam propeller, J = 1.019"
+```
+
+**6. What it leaves out.** Every blade sees the same flow, so no wake of a ship and no shaft that is inclined. The tip vortex needs a much finer mesh to hold its low pressure over a long way behind the blade.
+
+**7. Check it on your machine.** `python3 tools/check/propeller.py` runs the tests of the rotating frame with twisted faces and of the start from a steady run, one line per step. With `--blade BLADE.stp` it also builds the mesh and runs the propeller without cavitation.

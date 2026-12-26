@@ -57,6 +57,7 @@ fn history(sp: &Spray, tg: f64) -> Vec<(f64, f64, f64)> {
     let n2 = db["N2"].kernel();
     let mu = n2.viscosity(tg);
     let gs = GasState {
+        void: 1.0,
         u: [0.0; 3],
         rho: P0 * n2.molar_mass / (8.314_462_618 * tg),
         mu,

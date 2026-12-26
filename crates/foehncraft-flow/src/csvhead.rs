@@ -51,8 +51,10 @@ pub const UNITS: &[&str] = &[
     "N",
     "N m",
     "Pa",
+    "Pa s",
     "W",
     "W/m²",
+    "J/m²",
     "W/(m² K)",
     "J",
     "K",
@@ -185,6 +187,52 @@ const RESIDUALS: &[Rule] = &[
     ("rho_min", "kg/m³", "Smallest density", "balance"),
     ("rho_max", "kg/m³", "Largest density", "balance"),
     ("volume", "m³", "Volume of the deforming mesh", "balance"),
+];
+
+const TIMING: &[Rule] = &[
+    INDEX_ITERATION,
+    INDEX_STEP,
+    ("wall", "s", "Wall time", "run time"),
+    ("gradients", "s", "Gradients and limiters", "run time"),
+    ("momentum_assembly", "s", "Momentum assembly", "run time"),
+    ("momentum_solve", "s", "Momentum solver", "run time"),
+    ("pressure_assembly", "s", "Pressure assembly", "run time"),
+    ("pressure_solve", "s", "Pressure solver", "run time"),
+    ("multigrid_setup", "s", "Multigrid setup", "run time"),
+    ("turbulence", "s", "Turbulence model", "run time"),
+    ("scalars", "s", "Scalars and energy", "run time"),
+    ("spray", "s", "Sprays", "run time"),
+    (
+        "other",
+        "s",
+        "Everything else (output, monitors, radiation, chemistry)",
+        "run time",
+    ),
+    (
+        "pressure_iterations",
+        "-",
+        "Iterations of the pressure solver",
+        "linear",
+    ),
+    (
+        "pressure_setups",
+        "-",
+        "Full setups of the pressure multigrid",
+        "linear",
+    ),
+    (
+        "pressure_refreshes",
+        "-",
+        "Refreshes of the pressure multigrid",
+        "linear",
+    ),
+    ("cores_busy", "-", "Busy cores (Linux)", "machine"),
+    (
+        "page_reads",
+        "-",
+        "Memory pages read back from the disk (Linux)",
+        "machine",
+    ),
 ];
 
 const BALANCE: &[Rule] = &[
@@ -367,6 +415,9 @@ const LINE: &[Rule] = &[
     ("epsilon", "m²/s³", "Dissipation rate", "field"),
     ("omega", "1/s", "Specific dissipation rate", "field"),
     ("nu_t", "m²/s", "Turbulent viscosity", "field"),
+    ("viscosity", "Pa s", "Viscosity of the fluid's law", "field"),
+    ("shear_rate", "1/s", "Shear rate", "field"),
+    ("fill_time", "s", "Fill time", "field"),
     ("wall_distance", "m", "Wall distance", "field"),
     ("zeta", "-", "zeta", "field"),
     ("f", "1/s", "Elliptic relaxation f", "field"),
@@ -439,6 +490,13 @@ const PROBES: &[Rule] = &[
     ("*_w", "m/s", "Velocity at {}, z", "probe"),
     ("*_p", "Pa", "Pressure at {}", "probe"),
     ("*_T", "K", "Temperature at {}", "probe"),
+    (
+        "*_crystallinity",
+        "-",
+        "Mass share of crystal at {}",
+        "probe",
+    ),
+    ("*_cure", "-", "Degree of cure at {}", "probe"),
 ];
 
 const FORCES: &[Rule] = &[
@@ -479,6 +537,18 @@ const HEAT: &[Rule] = &[
         "heat",
     ),
     ("source", "W", "Heat sources", "heat"),
+    (
+        "released",
+        "W",
+        "Heat set free by crystals and curing",
+        "heat",
+    ),
+    (
+        "volume_heat",
+        "W",
+        "Heat of the volume that vents or shrinks away (negative)",
+        "heat",
+    ),
     (
         "storage",
         "W",
@@ -562,6 +632,52 @@ const MOISTURE: &[Rule] = &[
         "K",
         "Mean gas temperature of {}",
         "moisture",
+    ),
+];
+
+const CASTING: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "*_pools",
+        "",
+        "Pools of melt in {} that do not touch (liquid fraction above feeding_limit)",
+        "casting",
+    ),
+    (
+        "*_largest_pool",
+        "m³",
+        "Melt in the largest pool of {}",
+        "casting",
+    ),
+];
+
+const SEGREGATION: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "*_mean",
+        "",
+        "Mean mass fraction of the solute in {}",
+        "segregation",
+    ),
+    (
+        "*_min",
+        "",
+        "Smallest mass fraction of the solute in {}",
+        "segregation",
+    ),
+    (
+        "*_max",
+        "",
+        "Largest mass fraction of the solute in {}",
+        "segregation",
+    ),
+    (
+        "*_deviation",
+        "",
+        "Root mean square of C/C0 - 1 in {}",
+        "segregation",
     ),
 ];
 
@@ -731,6 +847,43 @@ const SPRAY: &[Rule] = &[
         "liquid_fraction_max",
         "-",
         "Largest liquid volume fraction",
+        "spray",
+    ),
+    (
+        "liquid_share_max",
+        "-",
+        "Largest liquid volume fraction in the gas equations",
+        "spray",
+    ),
+    (
+        "liquid_capped_cells",
+        "-",
+        "Cells held at max_liquid_fraction",
+        "spray",
+    ),
+    (
+        "solids_max",
+        "-",
+        "Largest solids share of a dense flow",
+        "spray",
+    ),
+    ("stress_max_pa", "Pa", "Largest particle stress", "spray"),
+    (
+        "collision_loss_j",
+        "J",
+        "Kinetic energy the collisions took in the step",
+        "spray",
+    ),
+    (
+        "stress_newton",
+        "-",
+        "Newton steps of the particle stress",
+        "spray",
+    ),
+    (
+        "stress_cg",
+        "-",
+        "Conjugate-gradient steps of the particle stress",
         "spray",
     ),
     (
@@ -947,6 +1100,91 @@ const CHEMISTRY: &[Rule] = &[
     ),
 ];
 
+/// `erosion.csv` (`[two_fluid.cavitation.erosion]`, step 36 stage CV6).
+const EROSION: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "collapse_power",
+        "W",
+        "Power of the collapsing vapour",
+        "phase",
+    ),
+    (
+        "released_power",
+        "W",
+        "Power sent off by the collapses",
+        "phase",
+    ),
+    ("wall_power", "W", "Collapse power on the walls", "phase"),
+    (
+        "wall_power_max",
+        "W/m²",
+        "Largest collapse power on a wall face",
+        "phase",
+    ),
+    ("collapse_energy", "J", "Collapse energy so far", "phase"),
+    ("released_energy", "J", "Energy sent off so far", "phase"),
+    (
+        "returned_energy",
+        "J",
+        "Energy taken back by growing vapour so far",
+        "phase",
+    ),
+    (
+        "outflow_energy",
+        "J",
+        "Collapse energy carried out so far",
+        "phase",
+    ),
+    (
+        "held_energy",
+        "J",
+        "Collapse energy held by the bubbles",
+        "phase",
+    ),
+    (
+        "wall_energy",
+        "J",
+        "Collapse energy on the walls so far",
+        "phase",
+    ),
+    (
+        "wall_pressure_max",
+        "Pa",
+        "Largest wall pressure so far",
+        "phase",
+    ),
+];
+
+/// `erosion_<wall>.csv` (`[two_fluid.cavitation.erosion]`, stage CV6).
+const EROSION_WALL: &[Rule] = &[
+    ("x", "m", "Face centroid x", "index"),
+    ("y", "m", "Face centroid y", "geometry"),
+    ("z", "m", "Face centroid z", "geometry"),
+    ("area", "m²", "Area of the face", "geometry"),
+    ("energy", "J/m²", "Collapse energy on the wall", "phase"),
+    (
+        "power_mean",
+        "W/m²",
+        "Mean collapse power on the wall",
+        "phase",
+    ),
+    (
+        "aggressiveness",
+        "W/m²",
+        "Mean collapse power weighted with its energy",
+        "phase",
+    ),
+    (
+        "power_max",
+        "W/m²",
+        "Largest collapse power on the wall",
+        "phase",
+    ),
+    ("wall_pressure_max", "Pa", "Largest wall pressure", "phase"),
+];
+
 /// `nozzle.csv` (`[[output.nozzle]]`, step 36 stage CV4).
 const NOZZLE: &[Rule] = &[
     INDEX_STEP,
@@ -987,6 +1225,74 @@ const NOZZLE: &[Rule] = &[
         "-",
         "Vapour fraction at the exit of nozzle {}",
         "monitor",
+    ),
+];
+
+const MOULD: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "*_surface_T",
+        "K",
+        "Mean temperature of the first mould layer behind {}",
+        "wall",
+    ),
+    (
+        "*_coolant_heat",
+        "W",
+        "Heat flow from the mould behind {} to the coolant",
+        "wall",
+    ),
+    (
+        "*_heat",
+        "W",
+        "Heat flow from the cavity into the mould behind {}",
+        "wall",
+    ),
+    (
+        "mould_heat",
+        "J",
+        "Heat from the cavity into the mould since the start",
+        "account",
+    ),
+    (
+        "coolant_heat",
+        "J",
+        "Heat from the mould to the coolant since the start",
+        "account",
+    ),
+    (
+        "mould_stored",
+        "J",
+        "Heat the mould holds above the coolant temperature",
+        "account",
+    ),
+    (
+        "gate_heat",
+        "J",
+        "Heat that came through the open boundaries since the start, by the flow (above the coolant temperature, with the heat of crystallisation it carries) and by conduction",
+        "account",
+    ),
+    (
+        "part_heat",
+        "J",
+        "Heat the part holds above the coolant temperature, with the heat its crystals can still set free",
+        "part",
+    ),
+    (
+        "shrinkage_heat",
+        "J",
+        "Heat of the volume the melt gave up as it shrank since the start, which the energy equation does not keep",
+        "account",
+    ),
+    ("part_volume", "m³", "Volume of the part", "part"),
+    ("part_mean_T", "K", "Mean temperature of the part", "part"),
+    ("part_max_T", "K", "Hottest place of the part", "part"),
+    (
+        "part_cold_share",
+        "-",
+        "Volume share of the part below the ejection temperature",
+        "part",
     ),
 ];
 
@@ -1169,6 +1475,12 @@ const VOF: &[Rule] = &[
         "*_height",
         "m",
         "Height of phase 1 at the gauge {}",
+        "phase",
+    ),
+    (
+        "pvt_mass",
+        "kg",
+        "Mass of the phase with a pvt table",
         "phase",
     ),
 ];
@@ -1413,6 +1725,71 @@ const CYCLE_FACES: &[Rule] = &[
     ),
 ];
 
+/// `structure_<name>.csv`: an elastic structure in the flow (stage MS6).
+const STRUCTURE: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "passes",
+        "-",
+        "Passes through flow and structure in the step",
+        "structure",
+    ),
+    (
+        "residual",
+        "-",
+        "Residual of the coupling over the displacement of the step",
+        "residual",
+    ),
+    (
+        "force_*",
+        "N",
+        "Force of the flow on the structure along {} (on its modelled width in 2D)",
+        "structure",
+    ),
+    ("ux_*", "m", "x-displacement of the point {}", "structure"),
+    ("uy_*", "m", "y-displacement of the point {}", "structure"),
+    ("uz_*", "m", "z-displacement of the point {}", "structure"),
+    ("contact_*", "N", "Force of the contact {}", "structure"),
+    (
+        "work_flow",
+        "J",
+        "Work of the flow on the structure",
+        "structure",
+    ),
+    (
+        "work_loads",
+        "J",
+        "Work of the loads of the structural case",
+        "structure",
+    ),
+    (
+        "work_contact",
+        "J",
+        "Work of the contacts on the structure",
+        "structure",
+    ),
+    (
+        "kinetic",
+        "J",
+        "Kinetic energy of the structure",
+        "structure",
+    ),
+    ("strain", "J", "Strain energy of the structure", "structure"),
+    (
+        "damped",
+        "J",
+        "Energy taken by the damping of the structure",
+        "structure",
+    ),
+    (
+        "numerical",
+        "J",
+        "Energy taken by the time scheme of the structure",
+        "structure",
+    ),
+];
+
 /// `body_<name>.csv`: a body that moves the mesh (relief valve stage RV2).
 const BODY: &[Rule] = &[
     INDEX_STEP,
@@ -1567,11 +1944,48 @@ const RADIATION_WALLS: &[Rule] = &[
 /// are described by [`crate::monitors::Monitors::columns`].
 const MONITORS: &[Rule] = &[INDEX_ITERATION, INDEX_STEP, TIME];
 
+/// The nuclei of cavitation (step 36, CV7).
+const NUCLEI: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    ("parcels", "-", "Parcels", "phase"),
+    ("nuclei", "-", "Nuclei in the domain", "phase"),
+    ("visible", "-", "Nuclei larger than the event size", "phase"),
+    ("diameter_max", "m", "Largest nucleus", "phase"),
+    ("volume", "m³", "Volume of the nuclei", "phase"),
+    ("events", "-", "Nuclei that cavitated so far", "phase"),
+    ("released", "-", "Nuclei released so far", "phase"),
+    ("escaped", "-", "Nuclei that left so far", "phase"),
+    (
+        "cavities",
+        "-",
+        "Nuclei that became cavities so far",
+        "phase",
+    ),
+    ("lost", "-", "Nuclei lost so far", "phase"),
+    ("handed", "-", "Bubbles given to the vapour so far", "phase"),
+    ("returned", "-", "Bubbles taken back so far", "phase"),
+    (
+        "handed_volume",
+        "m³",
+        "Volume given to the vapour so far",
+        "phase",
+    ),
+    ("returned_volume", "m³", "Volume taken back so far", "phase"),
+    (
+        "bubble_steps",
+        "-",
+        "Steps of the bubble equation so far",
+        "linear",
+    ),
+];
+
 /// The rules of a table kind, in the order they are tried.
 fn rules(kind: &str) -> Vec<&'static [Rule]> {
     match kind {
         "residuals" | "history" => vec![RESIDUALS],
         "balance" => vec![BALANCE],
+        "timing" => vec![TIMING],
         "boundaries" => vec![BOUNDARIES],
         "wall" => vec![WALL],
         "line" => vec![LINE],
@@ -1579,13 +1993,19 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "forces" => vec![FORCES],
         "heat" => vec![HEAT],
         "moisture" => vec![MOISTURE],
+        "casting" => vec![CASTING],
         "melting" => vec![MELTING],
+        "segregation" => vec![SEGREGATION],
         "spray" => vec![SPRAY],
         "spray-histogram" => vec![SPRAY_HISTOGRAM],
         "datums" => vec![DATUMS],
         "chemistry" => vec![CHEMISTRY],
+        "nuclei" => vec![NUCLEI],
         "vof" | "two_fluid" | "cavitation" | "les_interface" => vec![VOF],
+        "mould" => vec![MOULD],
         "nozzle" => vec![NOZZLE],
+        "erosion" => vec![EROSION],
+        "erosion_wall" => vec![EROSION_WALL],
         "fog" => vec![FOG],
         "statistics" => vec![STATISTICS],
         // the phase means of every series of the run's tables
@@ -1597,6 +2017,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "cycle_faces" => vec![CYCLE_FACES],
         "events" => vec![EVENTS],
         "body" => vec![BODY],
+        "structure" => vec![STRUCTURE],
         "circuit" => vec![CIRCUIT],
         "topology" => vec![TOPOLOGY],
         "monitors" => vec![MONITORS],
@@ -1623,9 +2044,13 @@ pub const KINDS: &[&str] = &[
     "datums",
     "chemistry",
     "vof",
+    "mould",
     "les_interface",
     "two_fluid",
     "cavitation",
+    "nuclei",
+    "erosion",
+    "erosion_wall",
     "nozzle",
     "fog",
     "statistics",
@@ -1637,6 +2062,7 @@ pub const KINDS: &[&str] = &[
     "cycle_faces",
     "events",
     "body",
+    "structure",
     "circuit",
     "topology",
     "monitors",

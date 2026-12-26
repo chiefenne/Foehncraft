@@ -20,6 +20,10 @@
 //!   boundary is refused (REG003). With `thermodynamic_pressure =
 //!   "closed-volume"` every closed part of a gas keeps its mass and gets
 //!   its own p₀.
+//! - Two fluid regions that share faces may be parted by a thin wall
+//!   (`[interfaces.<name>] thin_wall`, stage MF-D): a plate without cells,
+//!   a wall of each fluid. The two regions then count as two fluids, also
+//!   of one material.
 //! - The log lists the parts, their regions and fluids (REG005).
 //! - The turbulence model is that of `[turbulence]`; a fluid region may be
 //!   laminar instead (`turbulence = "laminar"`: oil in the tubes beside
@@ -95,9 +99,7 @@ pub fn zone_fluids(case: &FlowCase, mesh: &Mesh) -> (Vec<u32>, Vec<String>) {
     let mut labels = vec![fluid_label(case, None)];
     let mut of_zone = vec![0u32; mesh.zones.len()];
     for (name, r) in &case.regions {
-        if r.kind != RegionKind::Fluid
-            || !(crate::energy::own_fluid(case, name) || r.temperature.is_some())
-        {
+        if r.kind != RegionKind::Fluid || !a_fluid_of_its_own(case, name) {
             continue;
         }
         labels.push(fluid_label(case, Some(name)));
@@ -130,9 +132,31 @@ fn fluid_label(case: &FlowCase, region: Option<&str>) -> String {
 /// True when the case has more than one fluid (D194): a fluid region with
 /// a material or a temperature of its own.
 pub fn several(case: &FlowCase) -> bool {
-    case.regions.iter().any(|(n, r)| {
+    case.regions.keys().any(|n| a_fluid_of_its_own(case, n))
+}
+
+/// True for a fluid region that the solver treats as a fluid of its own: it
+/// has a material or a temperature of its own, or a thin wall parts it from
+/// another fluid region ([`thin_walls`]).
+pub fn a_fluid_of_its_own(case: &FlowCase, name: &str) -> bool {
+    case.regions.get(name).is_some_and(|r| {
         r.kind == RegionKind::Fluid
-            && (crate::energy::own_fluid(case, n) || r.temperature.is_some())
+            && (crate::energy::own_fluid(case, name)
+                || r.temperature.is_some()
+                || thin_walls(case).any(|(_, w)| w.iter().any(|x| x == name)))
+    })
+}
+
+/// The thin walls between two fluid regions (D194, stage MF-D): the
+/// `[interfaces]` entries with a `thin_wall` between them, and the regions
+/// of their two sides. The mesh has no cells of such a wall: its faces are
+/// a no-slip wall of each fluid in the flow and carry t/k in the energy
+/// equation.
+pub fn thin_walls(case: &FlowCase) -> impl Iterator<Item = (&str, &[String; 2])> {
+    case.interfaces.iter().filter_map(|(name, i)| {
+        let fluid = |n: &String| (case.regions.get(n)).is_some_and(|r| r.kind == RegionKind::Fluid);
+        (i.thin_wall.is_some() && i.regions.iter().all(fluid))
+            .then_some((name.as_str(), &i.regions))
     })
 }
 
@@ -488,7 +512,8 @@ pub fn check(case: &FlowCase, mesh: &Mesh) -> Result<Vec<PartInfo>> {
                     format!(
                         "region `{ro}` ({}) and region `{rn}` ({}) share faces (one at {:?}): \
                          two different fluids may meet only through a solid region or a thin \
-                         wall; a direct contact is a two-phase interface (multiphase, L3)",
+                         wall ([interfaces.<name>] thin_wall); a direct contact is a two-phase \
+                         interface (multiphase, L3)",
                         labels[a as usize],
                         labels[b as usize],
                         face_centroid(mesh, f)

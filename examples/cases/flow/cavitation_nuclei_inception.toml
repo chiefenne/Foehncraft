@@ -1,0 +1,92 @@
+# Which nuclei cavitate in a slot orifice (step 36, CV7).
+#
+#   foehn flow examples/cases/flow/cavitation_nuclei_inception.toml --out nuclei
+#   python3 -m tools.plot.nuclei inception nuclei.png nuclei
+#
+# Water at 1.6 m/s through a sharp-edged slot of half the height 0.5 mm at an
+# outlet pressure of 12 kPa. The flow has one liquid and no vapour: the
+# pressure at the edge falls below zero. Bubble nuclei of ten sizes, 10^12
+# per m3 in all, ride in it one way. Each follows the equation of Keller and
+# Miksis, and only those whose threshold (Blake) lies above the lowest
+# pressure on their way grow. `result.json` lists the share of each size.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [-0.004, 0.0, 0.0]
+upper = [0.012, 0.002, 1.0e-4]
+cells = [140, 44, 1]
+segments = { x = [ { to = 0.0, cells = 40, ratio = 0.1 }, { to = 0.002, cells = 40 }, { to = 0.012, cells = 60, ratio = 10.0 } ], y = [ { to = 5.0e-4, cells = 20 }, { to = 0.002, cells = 24, ratio = 5.0 } ] }
+remove = [ { lower = [0.0, 5.0e-4, 0.0], upper = [0.002, 0.002, 1.0e-4], name = "plate" } ]
+
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+pressure = 12000.0
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[tables.ramp]
+x = [0.0, 2.0e-3]
+y = [0.0, 1.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["1.6 * ramp(t)", 0.0, 0.0]
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 12000.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "wall"
+[boundary.plate]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-5
+log_every = 200
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-6
+steps = 2000
+
+[output]
+fields_every = 500
+
+[[output.probes]]
+name = "upstream"                 # 3 mm before the plate: p1
+point = [-0.003, 2.5e-4, 5.0e-5]
+
+[[output.lines]]
+name = "axis"
+from = [-0.004, 0.0, 0.0]
+to = [0.012, 0.0, 0.0]
+points = 161
+
+[verification]
+require_convergence = false
+
+[nuclei]
+concentration = 1.0e12
+diameters = [2.0e-6, 3.0e-6, 4.0e-6, 5.0e-6, 6.0e-6, 8.0e-6, 1.0e-5, 1.5e-5, 2.0e-5, 4.0e-5]
+surface_tension = 0.0728            # N/m
+vapour_pressure = 2339.0            # water at 20 °C
+cavity_diameter = 5.0e-4          # m: larger than the gap, no bubble any more
+paths = 200

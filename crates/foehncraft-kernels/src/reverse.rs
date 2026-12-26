@@ -242,6 +242,7 @@ pub fn momentum_face_jacobian(
         convection: c(inp.convection),
         transposed: c(inp.transposed),
         trace_free: c(inp.trace_free),
+        outflow_stress: c(inp.outflow_stress),
     };
     // SAFETY: the local problem has one face (index 0) whose owner (0) and
     // neighbour (1, interior faces only) index the local cell arrays of

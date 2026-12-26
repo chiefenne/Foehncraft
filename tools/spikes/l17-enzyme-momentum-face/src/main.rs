@@ -73,6 +73,7 @@ pub fn face(g: &Geo, x: &[f64; 26], y: &mut [f64; 5]) {
         convection: 1.0,
         transposed: 0.0,
         trace_free: 0.0,
+        outflow_stress: 0.0,
     };
     // SAFETY: one interior face, two cells, every array long enough.
     let (cp, cn, b) = unsafe { k::momentum_face(0, &inp) };
@@ -117,7 +118,7 @@ fn main() {
         mass_flux: &m, mu: &mu, u: v(&ux, &uy, &uz), uc: v(&ux, &uy, &uz),
         grad: VelocityGradient { x: v(&gr[0], &gr[1], &gr[2]), y: v(&gr[3], &gr[4], &gr[5]), z: v(&gr[6], &gr[7], &gr[8]) },
         psi: v(&g.psi[0], &g.psi[1], &g.psi[2]), ub: v(e, e, e), mom_kind: &[],
-        blend: 1.0, central: 0.0, beta: 0.0, nonorth: 1.0, convection: 1.0, transposed: 0.0, trace_free: 0.0,
+        blend: 1.0, central: 0.0, beta: 0.0, nonorth: 1.0, convection: 1.0, transposed: 0.0, trace_free: 0.0, outflow_stress: 0.0,
     };
     let (jac, val) = rv::momentum_face_jacobian(0, &inp).unwrap();
     let xa = rv::pullback(&jac, &ybar);

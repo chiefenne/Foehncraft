@@ -19,6 +19,7 @@
 //! writes into its own temporary folder, so the files can share the process.
 
 mod adjoint;
+mod adjoint_gradients;
 mod bcs;
 mod broken_inputs;
 mod buoyancy;
@@ -29,6 +30,7 @@ mod deflagration;
 mod derived;
 mod energy;
 mod engine_bundle;
+mod explicit;
 mod fluids;
 mod health;
 mod heat_pipe;
@@ -51,6 +53,7 @@ mod spray_evaporation;
 mod spray_steady;
 mod stage4;
 mod start_values;
+mod structure_coupling;
 mod symmetry_stress;
 mod table_stream;
 mod transient;

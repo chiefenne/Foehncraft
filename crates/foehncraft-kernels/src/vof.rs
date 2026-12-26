@@ -142,7 +142,12 @@ pub fn face_value<T: Real>(scheme: u32, au: T, ad: T, gu: [T; 3], d: [T; 3], co:
 /// # Safety
 /// `f` is an interior face of `topo`, `n` a cell of `v`.
 #[inline(always)]
-unsafe fn across<T: Real>(f: usize, n: usize, topo: &Topology<'_>, v: &Vec3<'_, T>) -> [T; 3] {
+pub(crate) unsafe fn across<T: Real>(
+    f: usize,
+    n: usize,
+    topo: &Topology<'_>,
+    v: &Vec3<'_, T>,
+) -> [T; 3] {
     // SAFETY: guaranteed by the caller.
     unsafe {
         let x = v.at(n);
