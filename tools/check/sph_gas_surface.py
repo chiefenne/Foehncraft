@@ -224,9 +224,10 @@ def main():
     if a.backend != "cpu":
         name = "drop on a wall, 60 degrees"
         if chosen(name):
-            first, second = run(name, "cpu", cpu, 4.0e-3), run(name, a.backend, foehn, 4.0e-3)
+            # (short: after 2 ms rounding differences grow tenfold in every 0.1 ms)
+            first, second = run(name, "cpu", cpu, 2.0e-3), run(name, a.backend, foehn, 2.0e-3)
             if first and second:
-                fluids.same(f"{name}, 4 ms", first, second)
+                fluids.same(f"{name}, 2 ms", first, second)
     walls = [outs.get(f"drop on a wall, {a} degrees") for a in ANGLES]
     tubes = [outs.get(f"meniscus, {a} degrees") for a in ANGLES]
     if all(walls) and all(tubes):
