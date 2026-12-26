@@ -3486,7 +3486,7 @@ impl Scalars {
         let from = |m: &u32| {
             let m = &e.mats[*m as usize];
             match &m.melting {
-                Some(x) if m.fluid => x.solidus,
+                Some(x) if m.fluid => x.solute.as_ref().map_or(x.solidus, |s| s.eutectic),
                 _ => f64::NEG_INFINITY,
             }
         };
@@ -3516,6 +3516,55 @@ impl Scalars {
             });
         }
         Ok(())
+    }
+
+    /// Whether the melt carries a solute (stage M2).
+    pub(crate) fn has_solute(&self) -> bool {
+        self.melt().is_some_and(|m| m.solute.is_some())
+    }
+
+    /// The end of a time step for the solute, with the mass fluxes of the
+    /// faces (stage M2, [`crate::segregation`]).
+    pub(crate) fn solute_step(&mut self, flux: &[f64], dt: f64) {
+        for f in &mut self.fields {
+            let Some(e) = f.energy.as_deref_mut() else {
+                continue;
+            };
+            let rho: Vec<f64> = (0..e.volume.len()).map(|c| e.cell_rho(c)).collect();
+            let (mats, cell) = (&e.mats, &e.mat_cell);
+            if let Some(ml) = e.melt.as_deref_mut() {
+                ml.solute_step(flux, &rho, dt, &|c| mats[cell[c] as usize].melting.as_ref());
+            }
+        }
+    }
+
+    /// β_C (C_l − C₀) per cell, what the solute adds to β (T − T_ref) of the
+    /// buoyancy: None without a solute.
+    pub(crate) fn solute_expansion(&self) -> Option<Vec<f64>> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        let ml = e.melt.as_deref()?;
+        let s = ml.solute.as_deref()?;
+        let of = |(c, &i): (usize, &u32)| {
+            let m = e.mats[i as usize].melting.as_ref()?;
+            let x = &m.solute.as_ref()?.section;
+            Some(x.expansion * (s.melt(m, c, ml.f[c]) - x.initial))
+        };
+        Some(
+            e.mat_cell
+                .iter()
+                .enumerate()
+                .map(|x| of(x).unwrap_or(0.0))
+                .collect(),
+        )
+    }
+
+    /// How the solute lies per region of [`Self::melting_report`].
+    pub(crate) fn solute_report(&self) -> Option<Vec<crate::segregation::Spread>> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        let s = e.melt.as_deref()?.solute.as_deref()?;
+        let model = |c: usize| e.mats[e.mat_cell[c] as usize].melting.as_ref();
+        let per = |r: usize| s.spread(&model, &|c| e.mat_cell[c] as usize == r);
+        Some((0..e.regions.len()).filter_map(per).collect())
     }
 
     /// The pools of melt per region of [`Self::melting_report`], and the hot
@@ -3580,6 +3629,32 @@ impl Scalars {
                 psi: None,
                 wall: None,
             });
+            // the solute and the state of its path (stage M2)
+            if let Some(s) = ml.solute.as_deref() {
+                let [c, path] = s.levels();
+                let melt = (self.fields.iter())
+                    .find_map(|f| f.energy.as_deref())
+                    .map(|e| {
+                        let of = |c: usize| {
+                            let m = e.mats[e.mat_cell[c] as usize].melting.as_ref()?;
+                            let on = m.solute.is_some() && ml.f[c] > 0.0;
+                            on.then(|| s.melt(m, c, ml.f[c]))
+                        };
+                        (0..c.len()).map(|c| of(c).unwrap_or(0.0)).collect()
+                    });
+                for (name, phi, old) in [
+                    (crate::segregation::FIELD, Some(c), Some(path)),
+                    (crate::segregation::FIELD_MELT, melt, None),
+                ] {
+                    out.extend(phi.map(|phi| ScalarState {
+                        name: name.to_string(),
+                        phi,
+                        old,
+                        psi: None,
+                        wall: None,
+                    }));
+                }
+            }
             // what [energy.melting.casting] keeps (stage M1)
             if let Some(k) = ml.casting.as_deref() {
                 out.extend(crate::casting::FIELDS.iter().enumerate().map(|(i, name)| {
@@ -3718,6 +3793,12 @@ impl Scalars {
             match states.iter().find(|s| s.name == crate::melting::FIELD) {
                 Some(s) => ml.load(&s.phi, s.old.as_deref()),
                 None => missing.push(crate::melting::FIELD.to_string()),
+            }
+            if let Some(k) = ml.solute.as_deref_mut() {
+                match states.iter().find(|s| s.name == crate::segregation::FIELD) {
+                    Some(s) => k.load(&s.phi, s.old.as_deref().unwrap_or(&s.phi)),
+                    None => missing.push(crate::segregation::FIELD.to_string()),
+                }
             }
             if let Some(k) = ml.casting.as_deref_mut() {
                 for (i, name) in crate::casting::FIELDS.iter().enumerate() {
@@ -6854,6 +6935,15 @@ impl Scalars {
                     let centre = (0..nc).map(|c| disc.cell_centroid.get(c)).collect();
                     Box::new(crate::casting::Casting::new(s, geo, centre))
                 });
+            if mats
+                .iter()
+                .any(|m| m.melting.as_ref().is_some_and(|x| x.solute.is_some()))
+            {
+                let geo = crate::melting_front::Geometry::new(disc, &mat_cell);
+                melt.solute = Some(Box::new(crate::segregation::Solute::new(geo, &|c| {
+                    mats[mat_cell[c] as usize].melting.as_ref()
+                })));
+            }
             Box::new(melt)
         });
         let su = if source.is_some()

@@ -167,11 +167,13 @@ impl Casting {
         s: &Step<'_>,
         melting: &[u32],
         model: &dyn Fn(usize) -> Option<&'a Model>,
+        range: &dyn Fn(usize, &Model) -> [f64; 2],
     ) {
         self.undo.clear();
         for &c in melting {
             let j = c as usize;
             let Some(m) = model(j) else { continue };
+            let [solidus, liquidus] = range(j, m);
             let ([t, told], [f, fold]) = ([s.t[0][j], s.t[1][j]], [s.f[0][j], s.f[1][j]]);
             // the moment the cell came down to `at` within the step
             let falls = |at: f64| told > at && t <= at;
@@ -181,21 +183,21 @@ impl Casting {
                 r = BLANK;
             } else if fold >= 1.0 || r.way[FROM] < 0.0 {
                 r = BLANK;
-                r.way[FROM] = if falls(m.liquidus) {
-                    when(m.liquidus)
+                r.way[FROM] = if falls(liquidus) {
+                    when(liquidus)
                 } else {
                     s.time
                 };
             }
             // T* ± half of its height above the solidus
-            let high = self.settings.niyama_at * (m.liquidus - m.solidus);
-            let at = |x: f64| m.solidus + x * high;
+            let high = self.settings.niyama_at * (liquidus - solidus);
+            let at = |x: f64| solidus + x * high;
             if high > 0.0 {
                 if falls(at(UP)) {
                     r.way[UPPER] = when(at(UP));
                 }
                 if falls(at(1.0)) {
-                    let g = self.gradient(j, s.t[0]);
+                    let g = self.geo.slope(j, s.t[0], &|_| true);
                     r.way[SLOPE] = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
                 }
                 if falls(at(DOWN)) && r.way[UPPER] >= 0.0 && r.way[SLOPE] >= 0.0 {
@@ -207,8 +209,8 @@ impl Casting {
             if f <= 0.0 && fold > 0.0 {
                 // the part of the step in which the last melt froze, by heat
                 let latent = m.latent * fold;
-                let cp = m.cp.at(m.solidus);
-                let part = latent / (latent + cp * (m.solidus - t).max(0.0));
+                let cp = m.cp.at(solidus);
+                let part = latent / (latent + cp * (solidus - t).max(0.0));
                 r.out[0] = s.time - s.dt * (1.0 - part);
                 r.out[1] = r.out[0] - r.way[FROM];
             } else if f > 0.0 {
@@ -227,40 +229,6 @@ impl Casting {
         for (c, r) in self.undo.drain(..) {
             self.cells[c as usize] = r;
         }
-    }
-
-    /// ∇T in cell `c` from its neighbours of the same material: least
-    /// squares, weighted with 1/d². Directions without a neighbour (a mesh
-    /// of one layer) have none.
-    fn gradient(&self, c: usize, t: &[f64]) -> [f64; 3] {
-        let g = &self.geo;
-        let (mut a, mut b) = ([[0.0; 3]; 3], [0.0; 3]);
-        for &f in &g.faces[g.ptr[c] as usize..g.ptr[c + 1] as usize] {
-            let f = f as usize;
-            if g.split[f] {
-                continue;
-            }
-            let own = g.owner[f] as usize == c;
-            let n = if own { g.neighbour[f] } else { g.owner[f] } as usize;
-            let d = if own {
-                g.reach[f]
-            } else {
-                g.reach[f].map(|x| -x)
-            };
-            let w = 1.0 / (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-            for i in 0..3 {
-                b[i] += w * d[i] * (t[n] - t[c]);
-                for k in 0..3 {
-                    a[i][k] += w * d[i] * d[k];
-                }
-            }
-        }
-        // (a small diagonal gives nothing where nothing is known)
-        let small = 1e-9 * (a[0][0] + a[1][1] + a[2][2]).max(f64::MIN_POSITIVE);
-        for (i, row) in a.iter_mut().enumerate() {
-            row[i] += small;
-        }
-        solve(a, b)
     }
 
     /// The pools of the melt per region, `region` per cell of the melting
@@ -369,34 +337,14 @@ impl Casting {
     }
 }
 
-/// a x = b by Cramer's rule (a symmetric, positive definite).
-fn solve(a: [[f64; 3]; 3], b: [f64; 3]) -> [f64; 3] {
-    let det = |m: &[[f64; 3]; 3]| {
-        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
-    };
-    let d = det(&a);
-    if d == 0.0 {
-        return [0.0; 3];
-    }
-    [0, 1, 2].map(|i| {
-        let mut m = a;
-        for (row, &x) in m.iter_mut().zip(&b) {
-            row[i] = x;
-        }
-        det(&m) / d
-    })
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::materials::Curve;
     use crate::melting::Path;
 
     /// A row of `n` cells of 1 m, all of one metal.
-    fn row(n: usize) -> Geometry {
+    pub(crate) fn row(n: usize) -> Geometry {
         let k = n - 1;
         let mut ptr = vec![0];
         let mut faces = Vec::new();
@@ -427,6 +375,7 @@ mod tests {
             k: Curve::constant(100.0),
             drag: 1.0,
             rho: None,
+            solute: None,
         }
     }
 
@@ -447,7 +396,7 @@ mod tests {
                 time,
                 dt: 2.0,
             };
-            k.advance(&s, &cells, &|_| Some(&m));
+            k.advance(&s, &cells, &|_| Some(&m), &|_, m| [m.solidus, m.liquidus]);
             k.clone()
         };
         // the middle cell passes the liquidus after half of the first step

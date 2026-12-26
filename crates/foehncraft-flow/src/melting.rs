@@ -152,6 +152,10 @@ pub struct MeltingSection {
     /// drag of a packed solid after Kozeny and Carman, C = 180 μ/λ².
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dendrite_spacing: Option<f64>,
+    /// The solute that the melt carries through the mush
+    /// (macrosegregation), of `"lever"` and `"scheil"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solute: Option<crate::segregation::SoluteSection>,
     /// Where the values come from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -289,6 +293,8 @@ pub struct Model {
     pub drag: f64,
     /// ρ of the solid (kg/m³), where given.
     pub rho: Option<f64>,
+    /// The solute that the melt carries (stage M2).
+    pub solute: Option<crate::segregation::SoluteModel>,
 }
 
 /// The substance that melts below a free surface (stage C3): it fills the
@@ -357,6 +363,30 @@ impl Model {
         let path = s.path(ts, tl).map_err(|e| {
             diag::err(Diagnostic::new(diag::MELTING, format!("[{key}] {e}")).key(key.clone()))
         })?;
+        if let Some(x) = &s.solute {
+            let binary = matches!(path, Path::Lever(..) | Path::Scheil(..));
+            let fits = x.initial > 0.0
+                && x.initial < 1.0
+                && x.expansion.is_finite()
+                && x.diffusivity >= 0.0
+                && x.diffusivity.is_finite();
+            if !(binary && fits) {
+                return Err(diag::err(
+                    Diagnostic::new(
+                        diag::MELTING,
+                        format!(
+                            "[{key}.solute] needs path = \"lever\" or \"scheil\", \
+                             0 < initial < 1 and diffusivity ≥ 0"
+                        ),
+                    )
+                    .key(format!("{key}.solute")),
+                ));
+            }
+        }
+        let solute = s.solute.as_ref().map(|x| crate::segregation::SoluteModel {
+            section: x.clone(),
+            eutectic: ts,
+        });
         // the lever rule ends where the last melt is gone, at the latest at
         // the eutectic
         let ts = match path {
@@ -375,6 +405,7 @@ impl Model {
             cp: of(&s.solid.specific_heat, "specific_heat", cp)?,
             k: of(&s.solid.conductivity, "conductivity", k)?,
             rho: s.solid.density,
+            solute,
             drag: match (s.drag, s.dendrite_spacing) {
                 (Some(c), None) => c,
                 (None, Some(l)) => {
@@ -405,6 +436,34 @@ impl Model {
         self.drag * (1.0 - f) * (1.0 - f) / (f * f * f + DRAG_EPS)
     }
 
+    /// The melting range of the alloy as the material gives it.
+    pub fn range(&self) -> Range<'_> {
+        Range {
+            solidus: self.solidus,
+            liquidus: self.liquidus,
+            path: &self.path,
+        }
+    }
+
+    /// [`Range::fraction`] of the alloy as given.
+    pub fn fraction(&self, t: f64, at: f64) -> f64 {
+        self.range().fraction(t, at)
+    }
+}
+
+/// The melting range of one cell: that of its material, or with a solute
+/// ([`crate::segregation`]) of the alloy that the cell holds.
+#[derive(Debug, Clone, Copy)]
+pub struct Range<'a> {
+    /// Solidus (K).
+    pub solidus: f64,
+    /// Liquidus (K).
+    pub liquidus: f64,
+    /// The liquid fraction between them.
+    pub path: &'a Path,
+}
+
+impl Range<'_> {
     /// The liquid fraction at the temperature `t` of a cell in equilibrium;
     /// `at` where the temperature does not say it (a pure substance exactly
     /// at T_m).
@@ -420,14 +479,12 @@ impl Model {
             at
         }
     }
-}
 
-impl Model {
     /// f at the temperature `t` between solidus and liquidus (the value
     /// just above the solidus at the solidus).
     fn along(&self, t: f64) -> f64 {
         let tl = self.liquidus;
-        let f = match &self.path {
+        let f = match self.path {
             Path::Linear => (t - self.solidus) / (tl - self.solidus),
             Path::Lever(tm, k) => 1.0 - (tl - t) / (tm - t) / (1.0 - k),
             Path::Scheil(tm, k) => ((tm - t) / (tm - tl)).powf(-1.0 / (1.0 - k)),
@@ -464,7 +521,7 @@ impl Model {
                 None
             }
         };
-        match &self.path {
+        match self.path {
             Path::Linear | Path::Lever(..) => x,
             Path::Scheil(..) => corner(self.eutectic()).unwrap_or(x),
             Path::Table(p) => {
@@ -483,11 +540,11 @@ impl Model {
     /// temperature.
     pub fn state(&self, f: f64) -> (f64, f64) {
         let (ts, tl) = (self.solidus, self.liquidus);
-        if tl <= ts || f < self.eutectic() || (f == 0.0 && self.path != Path::Linear) {
+        if tl <= ts || f < self.eutectic() || (f == 0.0 && *self.path != Path::Linear) {
             return (ts, f64::INFINITY);
         }
         let f1 = f.min(1.0);
-        match &self.path {
+        match self.path {
             Path::Linear => (ts + f * (tl - ts), 1.0 / (tl - ts)),
             Path::Lever(tm, k) => {
                 let r = 1.0 - (1.0 - k) * (1.0 - f1);
@@ -646,6 +703,8 @@ pub struct Melt {
     front: Option<Box<Front>>,
     /// What `[energy.melting.casting]` keeps.
     pub casting: Option<Box<crate::casting::Casting>>,
+    /// The solute of an alloy (stage M2).
+    pub solute: Option<Box<crate::segregation::Solute>>,
     /// Energy solves of the last call, and the last change of f.
     pub passes: usize,
     /// The largest change of f in the last pass.
@@ -712,9 +771,18 @@ impl Melt {
             free: None,
             front: None,
             casting: None,
+            solute: None,
             passes: 0,
             change: 0.0,
             unconverged: 0,
+        }
+    }
+
+    /// The melting range of cell `c`, of the material `m`.
+    pub fn range<'a>(&self, c: usize, m: &'a Model) -> Range<'a> {
+        match &self.solute {
+            Some(s) if m.solute.is_some() => crate::segregation::range(m, s.at(c)),
+            _ => m.range(),
         }
     }
 
@@ -865,7 +933,7 @@ impl Melt {
             let q = -store * (a0 * f + a1 * self.old[0][j] + a2 * self.old[1][j]);
             let (ts, g) = if self.changing[j] {
                 let stiff = STIFF * (a0 * i.cap[j] * i.volume[j] / i.dt + (i.k)(j) * self.shape[j]);
-                let (ts, slope) = m.state(f);
+                let (ts, slope) = self.range(j, m).state(f);
                 (ts, stiff.min(store * a0 * slope))
             } else {
                 (0.0, 0.0)
@@ -901,9 +969,10 @@ impl Melt {
         for (r, (&(c, _, _), &[f, ts, slope])) in self.rows.iter().zip(&self.at).enumerate() {
             let j = c as usize;
             let Some(m) = model(j) else { continue };
+            let range = self.range(j, m);
             let heat = cp[j] / m.latent;
             if self.changing[j] {
-                let x = m.step(f, f + slope * (t[j] - ts));
+                let x = range.step(f, f + slope * (t[j] - ts));
                 // (a cell that ended its change in this call and took it up
                 // again goes on as in the enthalpy method: two neighbours
                 // that end and wake each other would store heat without end)
@@ -935,9 +1004,9 @@ impl Melt {
                 // a cell of one phase past the start of its change
                 self.past[j] = heat
                     * if f <= self.low(j) {
-                        (t[j] - m.solidus).max(0.0)
+                        (t[j] - range.solidus).max(0.0)
                     } else {
-                        (m.liquidus - t[j]).max(0.0)
+                        (range.liquidus - t[j]).max(0.0)
                     };
                 change = change.max(self.past[j]);
             }
@@ -1033,6 +1102,14 @@ impl Melt {
         (time, dt): (f64, f64),
         model: &dyn Fn(usize) -> Option<&'a Model>,
     ) {
+        let solute = self.solute.as_deref();
+        let range = |c: usize, m: &Model| match solute {
+            Some(s) if m.solute.is_some() => {
+                let r = crate::segregation::range(m, s.at(c));
+                [r.solidus, r.liquidus]
+            }
+            _ => [m.solidus, m.liquidus],
+        };
         if let Some(k) = self.casting.as_deref_mut() {
             let s = crate::casting::Step {
                 t,
@@ -1040,13 +1117,30 @@ impl Melt {
                 time,
                 dt,
             };
-            k.advance(&s, &self.cells, model);
+            k.advance(&s, &self.cells, model, &range);
+        }
+    }
+
+    /// Carries the solute over a finished step: the mass fluxes of the
+    /// faces and the densities of the cells.
+    pub fn solute_step<'a>(
+        &mut self,
+        flux: &[f64],
+        rho: &[f64],
+        dt: f64,
+        model: &dyn Fn(usize) -> Option<&'a Model>,
+    ) {
+        if let Some(k) = self.solute.as_deref_mut() {
+            k.advance(&self.f, rho, flux, dt, model);
         }
     }
 
     /// Takes the last step back.
     pub fn step_back(&mut self) {
         if let Some(k) = self.casting.as_deref_mut() {
+            k.step_back();
+        }
+        if let Some(k) = self.solute.as_deref_mut() {
             k.step_back();
         }
         self.f = self.old[0].clone();
@@ -1057,12 +1151,18 @@ impl Melt {
     /// Keeps the state as the last valid one.
     pub fn keep_valid(&mut self) {
         self.valid = Some(self.f.clone());
+        if let Some(k) = self.solute.as_deref_mut() {
+            k.keep_valid();
+        }
     }
 
     /// The last valid state back.
     pub fn rewind(&mut self) {
         if let Some(v) = &self.valid {
             self.f = v.clone();
+        }
+        if let Some(k) = self.solute.as_deref_mut() {
+            k.rewind();
         }
     }
 
@@ -1224,6 +1324,11 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             "[regions.{name}] a porous region with a melting material is not built yet"
         );
     }
+    let solute = std::iter::once(&case.fluid.material)
+        .chain(case.regions.values().map(|r| &r.material))
+        .flatten()
+        .filter_map(|n| crate::materials::lookup(n, &case.materials).ok())
+        .find_map(|m| m.melting.as_ref().and_then(|x| x.solute.clone()));
     let mut no: Vec<&str> = Vec::new();
     let mut add = |on: bool, what: &'static str| {
         if on {
@@ -1263,6 +1368,10 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     add(
         !case.mrf.is_empty() || !case.sliding.is_empty(),
         "rotating zones",
+    );
+    add(
+        solute.is_some() && !case.vof.is_empty(),
+        "[materials.<name>.melting.solute] below a free surface",
     );
     if no.is_empty() {
         return Ok(());
@@ -1355,6 +1464,7 @@ mod tests {
             k: Curve::constant(100.0),
             drag: 1.0,
             rho: None,
+            solute: None,
         };
         let points = vec![[821.4, 0.05], [900.0, 0.4], [919.0, 1.0]];
         for (m, left) in [
@@ -1367,19 +1477,19 @@ mod tests {
             ),
             (of(Path::Table(points), 821.4), 0.05),
         ] {
-            assert!((m.eutectic() - left).abs() < 1e-12, "{:?}", m.path);
+            assert!((m.range().eutectic() - left).abs() < 1e-12, "{:?}", m.path);
             assert_eq!(m.fraction(919.0, 0.5), 1.0);
             assert_eq!(m.fraction(m.solidus - 1.0, 0.5), 0.0);
             for t in [855.0, 880.0, 905.0, 918.0] {
                 let f = m.fraction(t, 0.5);
-                let (back, slope) = m.state(f);
+                let (back, slope) = m.range().state(f);
                 assert!((back - t).abs() < 1e-9, "{:?} {t} {back}", m.path);
                 let d = (m.fraction(t + 1e-4, 0.5) - m.fraction(t - 1e-4, 0.5)) / 2e-4;
                 assert!((slope / d - 1.0).abs() < 1e-5, "{:?} {slope} {d}", m.path);
             }
             // a step ends at the first corner, on its far side
             for (f, x) in [(0.02, 0.9), (0.9, 0.01)] {
-                let y = m.step(f, x);
+                let y = m.range().step(f, x);
                 let free = matches!(m.path, Path::Linear | Path::Lever(..));
                 assert!(
                     if free {
@@ -1391,7 +1501,7 @@ mod tests {
                 );
             }
             if left > 0.0 {
-                assert_eq!(m.state(0.5 * left), (m.solidus, f64::INFINITY));
+                assert_eq!(m.range().state(0.5 * left), (m.solidus, f64::INFINITY));
             }
         }
     }
