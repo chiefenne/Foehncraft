@@ -441,12 +441,27 @@ the closed one and a constant density the open one.
   machine slides across between about 155° and 205°, in the run it is there
   or not there at 180°; the machine leaks about a tenth of its mass during
   the compression.
-- **The vortex centre** is the extremum of Γ₁, the mean sine of the angle
-  between the velocity and the ray from a point (Graftieaux, Michard &
-  Grosjean 2001). The measured centres were read off the published velocity
-  fields to about 3 mm.
+- **The vortex centre** is the point about which the gas of the averaged
+  field turns (zero velocity), which is how the measured centres were read
+  off the published velocity fields, to about 3 mm. The extremum of Γ₁
+  (Graftieaux, Michard & Grosjean 2001) gives the same distances within
+  3 mm.
+- **Averages, not cycles.** The measurements are averages over many cycles.
+  Single cycles of V4 scatter by 4 to 20 mm: the first one computed was 1 to
+  5 mm off at three positions of the compression, the next one 14 to 21 mm at
+  the same ones. The first cycle starts from still gas and is left out; for
+  V5 it is wrong in kind (the jet bends to the axis instead of following the
+  wall).
 
-@@RESULTS4F@@
+**V4, result.** Average of five cycles on 4884 to 9724 cells: the centre lies
+2, 8, 15, 5 and 23 mm from the measured one in the intake and 13, 7, 14, 7 and
+11 mm in the compression, in a chamber of 100 mm. Jet, vortex and breakdown
+are those of the measurement. **Open deviation:** at 60 mm in the intake and at
+the bottom the vortex lies too high in every cycle; at 60 mm the distance is
+13, 15 and 14 mm with 2, 4 and 8 cells across the jet, so the cells are not the
+reason. At the bottom the sliding gate is one; the other is not known.
+
+@@RESULTS5F@@
 
 ## 5. Walls and what lives on them
 
