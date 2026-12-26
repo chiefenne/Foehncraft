@@ -1049,16 +1049,15 @@
    "title": "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)",
    "grade": "partial",
    "why": [
-    "a model without reference data",
     "gaps written"
    ],
    "gaps": [
-    "no measured case: no cavity pressure curve with free material data found yet; the Tait numbers of the cases are round ones, not a grade",
+    "one measured cavity (an ABS strip in one plane); the give of its mould is read one of two ways that its source allows, the one that fits better",
     "frozen is the cap of the viscosity (no no-flow temperature yet): a frozen gate lets a creep of 0.05 % of the weight pass in two seconds; the gate of the case is two and a half cells high, its freeze time is not mesh-converged",
     "the convective part of the density change (u grad v) is left out: 0.2 % of the mass gain in the diffusion check",
     "a void has the pressure of the air and no shape of its own (a volume fraction just below one where the melt is hottest)",
     "a row of cells that passes the transition of the Tait law under pressure changes its volume at once: dips of 0.03 % in the weight",
-    "the frozen layer carries no stress and the mould does not give way (stage R2)",
+    "the frozen layer carries no stress (stage R2); the mould gives by one number for the whole cavity",
     "the pvT law, the mobility and the sink are evaluated on the host; not run on a GPU yet; one rank",
     "the pressure diffusion is 1.5 % off on 8 cells across; only the Newtonian law has an exact answer here"
    ],
@@ -3787,11 +3786,11 @@
    "title": "The stress, the shrinkage and the small warpage of a moulded part: the stress march with the melt pressure, the frozen-in pressure of every layer, a mould that holds and lets go, a relaxation time (step 41, stage R2)",
    "grade": "partial",
    "why": [
-    "a model without reference data",
     "gaps written"
    ],
    "gaps": [
-    "no comparison with a measured stress profile: layer-removal measurements are published (Zoetelief, Douven & Ingen Housz 1996; Jansen and others 1999), a comparison needs the viscosity and pvT laws of their grades",
+    "one band of the measured profile is not met: the lowest stress lies at the face of the strip and not a twentieth of the thickness below it",
+    "one measured profile, of an amorphous melt; none of a crystalline one",
     "no ejector pins, no ejection force, no friction or contact during ejection: the mould lets go of the whole part in one step (maintainer decision 2026-12-25; pins need a new decision)",
     "the mould holds the part even where the part pulls away from it: no loss of contact, no shrinkage inside the mould under a falling pressure",
     "small strains; the stress does not act back on the flow (no sink marks); no stress from the shear of the flow (frozen-in orientation)",
