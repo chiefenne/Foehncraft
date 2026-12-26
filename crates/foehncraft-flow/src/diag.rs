@@ -333,6 +333,7 @@ codes! {
     MESH_OPERATOR_LINEAR = "MESH004", Warning, "The operator check (D236): the least-squares gradient of a linear field is not exact on some cells (a degenerate or badly conditioned stencil); the cells are listed worst first.";
     MESH_OPERATOR_HESSIAN = "MESH005", Warning, "The operator check (D236): with `turbulence.curvature_correction`, the velocity Hessian (DS/Dt) is not consistent for a quadratic field on some cells (error above `solver.operator_tolerance`), so the correction does not converge with the mesh there; the cells are listed worst first.";
     MESH_OPERATOR_GRADIENT = "MESH006", Warning, "The operator check (D236): with `turbulence.qcr`, the velocity gradient is first order on some cells (error above `solver.operator_tolerance` for a quadratic field), so the divergence of the explicit QCR stress does not converge with the mesh there; the cells are listed worst first.";
+    MESH_REFINE = "MESH007", Error, "A `[mesh.refine]` table that cannot be used: no quantity, a share, a number of levels or a distance out of range, a boundary the mesh does not have, a wedge, or a mesh in which no hexahedron could be halved.";
     MESH_READ = "MESH003", Error, "A mesh file that cannot be read: missing, of an unknown format, truncated or damaged (the reader says where); D202.";
     // the run (D40, D62, D64, D83)
     RUN_STOP_FILE = "RUN001", Note, "Stopped by the `.stop` control file.";
@@ -629,7 +630,7 @@ macro_rules! need {
 /// The diagnostic of an error: the first one in its chain, with the full
 /// message of the chain (context included). An error without one gets its
 /// code from what failed (D202): a mesh file that cannot be read `MESH003`,
-/// a TOML error of a case file `CASE001`, `CASE002`, `CASE003` or `CASE009`
+/// a `[mesh.refine]` table that cannot be used `MESH007`, a TOML error of a case file `CASE001`, `CASE002`, `CASE003` or `CASE009`
 /// (the readers of the mesh, scalar, Poisson and benchmark cases), a file
 /// that cannot be read `CASE006`; `GEN001` otherwise.
 pub fn of_error(e: &anyhow::Error) -> Diagnostic {
@@ -642,6 +643,11 @@ pub fn of_error(e: &anyhow::Error) -> Diagnostic {
             e.chain()
                 .any(|c| c.is::<foehncraft_mesh::case::ReadError>())
                 .then(|| Diagnostic::new(MESH_READ, ""))
+        })
+        .or_else(|| {
+            e.chain()
+                .any(|c| c.is::<foehncraft_mesh::adapt::RefineError>())
+                .then(|| Diagnostic::new(MESH_REFINE, ""))
         })
         .or_else(|| {
             e.chain()

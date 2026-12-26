@@ -42,6 +42,11 @@ table or a `[mesh.block]` table. Paths are relative to the case file.
 | `mesh.renumber` | `"none"` | cell order: `none` (as read), `rcm` (reverse Cuthill-McKee), `shuffle` |
 | `mesh.seed` | 2026 | seed of `shuffle` |
 | `[mesh.boundaries]` | – | boundary renaming, `old = "new"` |
+| `[mesh.refine]` | – | halve the hexahedra of any of these meshes where a finished run asks for it (L14; [recipe 557](../recipes/meshes.md#refine-by-result)) |
+| `mesh.refine.result`, `by` | required | `fields.vtkhdf` of the finished run (the same body in metres, on any mesh), and the quantities: a cell field (`"k"`) or the size of its gradient (`"grad(pressure)"`); several rank the cells each for itself, a cell takes its best rank |
+| `mesh.refine.share`, `levels` | 0.1, 1 | share of the volume that is refined, for all quantities together; halvings where the rank is best, each further level in the better half of the volume of the level before |
+| `mesh.refine.keep_height` | none | walls whose first cells are halved along the wall only, so that y⁺ stays |
+| `[mesh.refine.keep]` | none | `boundary = distance` (m): cells on it or closer to it stay whole |
 | `mesh.generate.type` | `"hex"` | `hex`, `tet`, `poly` or `mixed` |
 | `mesh.generate.dimension` | 3 | 2: one cell layer thick in z (D3) |
 | `mesh.generate.lower`, `upper` | `[0,0,0]`, `[1,1,1]` | corners of the box |
