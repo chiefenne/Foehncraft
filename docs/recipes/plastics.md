@@ -1020,8 +1020,9 @@ viscosity = 1.0e-4
   pressures.
 - **Walls** are `slip-wall`: the drag of the fibres is far larger than that of
   the wall.
-- **Time step.** The front may cross half a cell per step; `max_courant` in
-  `log.csv` divided by the porosity tells.
+- **Time step.** The surface moves in sub-steps, a hundred at the most:
+  `substeps` in `vof.csv` says how many a step took. At 100 the step is too
+  long and resin is lost (`clipped`); the first steps are the fastest.
 - **Resin in the part** is `porosity` times `volume` of `vof.csv`, for that
   column counts filled preform.
 - **Try the vent** where the resin arrives last in the picture, and run again.

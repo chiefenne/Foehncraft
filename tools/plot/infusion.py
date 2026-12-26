@@ -20,7 +20,7 @@ import numpy as np
 
 from tools.check.infusion import radial_front, radius_of, rows, strip_front, strip_of
 
-STEP = 0.1  # s, of the plate
+STEP = 0.05  # s, of the plate
 
 
 def cells(path):
@@ -57,11 +57,11 @@ def main():
     ax.add_patch(plt.Circle((130, 90), 35, color="0.35"))
     ax.text(130, 90, "insert", color="white", ha="center", va="center")
     ax.axhline(196, color="black", lw=0.8, ls="--")
-    ax.text(296, 189, "gap above the line", ha="right", va="top")
+    ax.text(150, 203, "gap of 4 mm above the dashed line", ha="center", va="bottom", clip_on=False)
     ax.set_aspect("equal")
     ax.set_xlabel("mm")
     ax.set_ylabel("mm")
-    ax.set_title("When the resin arrives in a plate of dry fibres", loc="left")
+    ax.set_title("When the resin arrives in a plate of dry fibres", loc="left", pad=20)
     left.colorbar(shown, ax=ax, label="time (s)", shrink=0.7, orientation="horizontal")
     panels = right.subplots(2, 1)
     for ax, folder, front, exact, title, label in (

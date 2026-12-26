@@ -67,14 +67,14 @@ type = "slip-wall"
 
 [time]
 scheme = "bdf1"
-time_step = 0.1
+time_step = 0.05
 end_time = 150.0
 
 [solver]
 algorithm = "piso"
 outer_iterations = 2
-log_every = 100
+log_every = 200
 
 [output]
 wall_csv = false
-fields_every = 250
+fields_every = 100
