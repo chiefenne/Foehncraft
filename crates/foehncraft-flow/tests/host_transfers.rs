@@ -565,9 +565,10 @@ fn all_speed_moving_mesh_stays_on_the_device() {
 }
 
 /// GPU plan, the plastics stages of step 41: the laws of the melt run on the
-/// device and their states stay there. A longer run copies no more for the
-/// viscosity, the crystals, the cure and the fibres than a short one, only
-/// what is written at the end.
+/// device and their states stay there. What a run copies for them is what
+/// its output reads: a steady run at the end, a run in time the viscosity
+/// and the crystals or the cure once per step, for the balance of the step.
+/// Nothing goes back to the device.
 #[test]
 fn the_laws_of_plastics_stay_on_the_device() {
     let of = |r: &FlowReport| {
@@ -576,8 +577,8 @@ fn the_laws_of_plastics_stay_on_the_device() {
         names.map(|n| {
             let mut sum = (0, 0);
             for (_, t) in book.iter().filter(|(f, _)| f.ends_with(n)) {
-                sum.0 += t.total.downloads + t.total.uploads;
-                sum.1 += t.total.bytes_down + t.total.bytes_up;
+                sum.0 += t.total.downloads;
+                sum.1 += t.total.uploads;
             }
             sum
         })
@@ -589,8 +590,10 @@ fn the_laws_of_plastics_stay_on_the_device() {
         "cure_insulated.toml",
         "mould_filling_fibres.toml",
     ] {
-        let go = |n: usize| {
+        let mut steady = false;
+        let mut go = |n: usize| {
             let mut c = case(file, 8, 1);
+            steady = c.time.is_none();
             match c.time.as_mut() {
                 Some(t) => {
                     t.steps = Some(n);
@@ -602,9 +605,15 @@ fn the_laws_of_plastics_stay_on_the_device() {
         };
         let (a, b) = (go(5), go(10));
         println!("{file}: {a:?}, {b:?}");
-        if a != b {
-            bad.push(file);
+        // the viscosity per face and per cell and the shear rate, the
+        // crystallinity, the degree of cure: once per balance
+        let steps = if steady { 0 } else { 5 };
+        let most = [3 * steps, steps, steps, 0];
+        for ((a, b), most) in a.iter().zip(&b).zip(most) {
+            if b.0 > a.0 + most || b.1 != a.1 {
+                bad.push(file);
+            }
         }
     }
-    assert!(bad.is_empty(), "{bad:?} copy more in a longer run");
+    assert!(bad.is_empty(), "{bad:?} copy more than the balances read");
 }

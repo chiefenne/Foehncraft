@@ -1262,7 +1262,7 @@ evidence = [
   { kind = "consistency", case = "melt_slit_die", what = "a Cross-WLF melt through a 4:1 slit die with shear heating: 103 to 1765 Pa s, 3.07 K above the walls, the heat balance closed to 3e-8", doc = "docs/gallery/plastics.md#melt-viscosity" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::a_thick_fluid_runs_in_time", what = "a transient run of a fluid a thousand times thicker (viscous number of the time step above a thousand) ends on the exact profile, L2 error 3.8e-3 on 512 cells" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/rheology.rs::a_law_refuses_what_it_does_not_have", what = "the settings that do not work with a law yet end in RHE001 or RHE002" },
-  { kind = "consistency", test = "crates/foehncraft-flow/tests/host_transfers.rs::the_laws_of_plastics_stay_on_the_device", what = "the viscosity, the crystals, the cure and the fibres copy no more between host and device in a longer run than in a short one: only what is written at the end" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/host_transfers.rs::the_laws_of_plastics_stay_on_the_device", what = "the viscosity, the crystals, the cure and the fibres copy to the host only what the output reads (a steady run at the end, a run in time once per step for its balance) and nothing back" },
   { kind = "exact", test = "crates/foehncraft-kernels/src/plastics.rs::the_compressibility_is_the_slope_of_the_volume", what = "the compressibility of the melt in the device kernel is the slope of its specific volume (Tait and constant), without a jump at the reference pressure" },
 ]
 gaps = [
