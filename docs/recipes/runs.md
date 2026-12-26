@@ -243,7 +243,7 @@ target/release/foehn case upgrade --write examples/cases/flow/old_case.toml  # r
 target/release/foehn case upgrade --check examples/cases/flow/*.toml         # exit 1 if one is old
 ```
 
-A case file without `case_format` is read as 0.5: its flat solver keys (`solver.relaxation_velocity`, `solver.momentum_tolerance`, ...) map to the tables `[solver.momentum]` and `[solver.pressure]`, and `patch` maps to `boundary`; each mapping is listed in the log. Scripts that read `patches.csv` or the field `patches` of `result.json` read `boundaries.csv` and `boundaries` now.
+A case file without `case_format` is read as 0.5: its flat solver keys (`solver.relaxation_velocity`, `solver.momentum_tolerance`, ...) map to the tables `[solver.momentum]` and `[solver.pressure]`, and `patch` maps to `boundary`; each mapping is listed in the log. A default that changed later keeps its old value in an older file: STL files are in metres before 0.8 and in millimetres from 0.8 on ([recipe 322](immersed.md#stl-body)); `foehn case upgrade` lists such defaults. Scripts that read `patches.csv` or the field `patches` of `result.json` read `boundaries.csv` and `boundaries` now.
 
 Keys: `case_format`, `log.style`, `solver.log_every`, `balance.every`.
 

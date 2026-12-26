@@ -30,7 +30,8 @@
 //!   domain. Exact.
 //! - `interface` (`zones = [a, b]`): the faces between two cell zones;
 //!   positive from `a` to `b`. Exact.
-//! - `surface` (`file`, STL; `scale`, default 1): triangles; gas values from
+//! - `surface` (`file`: STL, a surface file of MurmelCraft or STEP; `scale`,
+//!   default 1e-3, STEP 1): triangles; gas values from
 //!   the cell that holds each triangle's centroid (value and gradient);
 //!   liquid by the exact segment-triangle test. Positive along the
 //!   triangle normals (right-hand rule of the corners).
@@ -128,10 +129,13 @@ pub struct DatumSection {
     /// Interface: the two cell zones; positive from the first to the second.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zones: Option<[String; 2]>,
-    /// Surface: the STL file, relative to the case file.
+    /// Surface: the file, relative to the case file: STL, a surface file of
+    /// MurmelCraft or STEP, told apart by the content.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<PathBuf>,
-    /// Surface: factor on the coordinates of the file (default 1).
+    /// Surface: factor from the coordinates of the file to metres (default
+    /// 1e-3, a file in millimetres; STEP states its unit, the factor comes on
+    /// top, default 1).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scale: Option<f64>,
     /// Box: lower corner.
@@ -746,17 +750,19 @@ pub fn build(case: &FlowCase, mesh: &Mesh, geo: &Geometry) -> Result<Vec<Built>>
                 let file = d.file.as_ref().ok_or_else(|| {
                     err(
                         &key,
-                        format!("[[datum]] {name}: a surface needs `file` (STL)"),
+                        format!(
+                            "[[datum]] {name}: a surface needs `file` (STL, surface file or STEP)"
+                        ),
                     )
                 })?;
-                let scale = d.scale.unwrap_or(1.0);
-                let tris = foehncraft_mesh::format::stl::read(file)
-                    .map_err(|e| err(&key, format!("[[datum]] {name}: {e}")))?;
+                let tris = foehncraft_mesh::surface::file::read(file, d.scale, Default::default())
+                    .map_err(|e| err(&key, format!("[[datum]] {name}: {e}")))?
+                    .into_metres()
+                    .triangles;
                 let mut sf = foehncraft_mesh::query::SurfaceFaces::default();
                 let loc = foehncraft_mesh::locate::Locator::new(mesh, geo);
                 let mut cut = Vec::new();
-                for (k, t) in tris.iter().enumerate() {
-                    let t = t.map(|v| v.map(|x| x * scale));
+                for (k, &t) in tris.iter().enumerate() {
                     let a = cross(sub(t[1], t[0]), sub(t[2], t[0]));
                     let Some(nrm) = unit(a) else {
                         continue;

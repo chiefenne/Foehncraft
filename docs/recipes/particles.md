@@ -19,7 +19,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
    walls. No mesh is needed.
 
    ```toml
-   case_format = "sph-0.1"
+   case_format = "sph-0.2"
 
    [sph]
    dimension = 2
@@ -174,9 +174,8 @@ tension = 9.0e4           # Pa; at more the oil cavitates
 
 [[wall]]
 name = "gear"
-shape = "stl"
-file = "gear.stl"
-scale = 0.001             # the file is in mm
+shape = "surface"
+file = "gear.stl"         # STL in mm, STEP or a surface file of MurmelCraft
 omega = [0.0, 0.0, 104.72]
 ramp = 0.03               # comes up to its speed in half a turn
 

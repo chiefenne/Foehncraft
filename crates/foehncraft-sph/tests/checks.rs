@@ -220,6 +220,32 @@ end = 0.6283
     Case::from_toml(text, Path::new(".")).unwrap()
 }
 
+/// A surface file without `scale` is in millimetres; in a case of the first
+/// format it is in metres (D589). `stl` is the older name of the shape.
+#[test]
+fn the_unit_of_a_surface_follows_the_case_format() {
+    let text = |format: &str, shape: &str| {
+        format!(
+            "case_format = \"{format}\"\n[sph]\ndimension = 3\nspacing = 0.005\nmax_speed = 1.0\n\
+             [fluid]\ndensity = 1000.0\n[[fill]]\nshape = \"{shape}\"\nfile = \"body.stl\"\n\
+             [time]\nend = 0.1\n"
+        )
+    };
+    let scale =
+        |format: &str, shape: &str| match Case::from_toml(&text(format, shape), Path::new("."))
+            .unwrap()
+            .fill
+            .remove(0)
+            .shape
+        {
+            foehncraft_sph::shape::ShapeSpec::Surface { scale, .. } => scale,
+            other => panic!("{other:?}"),
+        };
+    assert_eq!(scale("sph-0.1", "stl"), Some(1.0));
+    assert_eq!(scale("sph-0.2", "stl"), None);
+    assert_eq!(scale("sph-0.2", "surface"), None);
+}
+
 /// A run that stops and goes on from its restart file has the bits of a run
 /// that does not stop, on the CPU and with the GPU kernels, with walls that
 /// turn; the file goes through the disk.

@@ -728,6 +728,114 @@ fn open_grid(path: &Path) -> Result<Opened, String> {
     })
 }
 
+/// Reads a triangle surface: a VTKHDF file of type `PolyData`, such as the
+/// surface file of MurmelCraft's patch editor (its `docs/surface-file.md`,
+/// format `murmelcraft_surface` 1.x). The triangles are tagged with their
+/// patch (`CellData/patch`, named by `FieldData/patch_names`); a file
+/// without patches gets one unnamed one. Feature lines are left out. True
+/// with a surface that MurmelCraft made from a STEP file: that is in metres,
+/// others are in the unit of their STL.
+pub fn read_surface(path: &Path) -> Result<(super::stl::Tagged, bool), String> {
+    let len = std::fs::metadata(path).map_err(e)?.len() as usize;
+    let file = crate::vtkhdf::hdf5_file().open(path).map_err(e)?;
+    if !file.link_exists("VTKHDF") {
+        return Err("no group /VTKHDF: not a surface file".into());
+    }
+    let root = file.group("VTKHDF").map_err(e)?;
+    let ty = type_attr(&root)?;
+    if ty != "PolyData" {
+        return Err(format!(
+            "a VTKHDF file of type `{ty}`: a surface is a PolyData file"
+        ));
+    }
+    if let Some(v) = text_attr(&root, "murmelcraft_surface")
+        && v.split('.').next() != Some("1")
+    {
+        return Err(format!(
+            "surface format {v}: this Foehncraft reads 1.x, use a newer one"
+        ));
+    }
+    if root.link_exists("Steps") {
+        return Err("a time-dependent surface (group Steps) is not read".into());
+    }
+    let one = |g: &h5::Group, name: &str| -> Result<usize, String> {
+        match counts(g, name, len)?.as_slice() {
+            [n] => Ok(*n),
+            v => Err(format!(
+                "{name} has {} entries: a surface file has one partition",
+                v.len()
+            )),
+        }
+    };
+    let n_points = one(&root, "NumberOfPoints")?;
+    let d = need(&root, "Points")?;
+    if d.shape() != [n_points, 3] {
+        return Err(format!(
+            "Points has the shape {:?}, the file states {n_points} points",
+            d.shape()
+        ));
+    }
+    let points = d.read_raw::<f64>().map_err(|x| format!("Points: {x}"))?;
+    if points.iter().any(|x| !x.is_finite()) {
+        return Err("Points: a coordinate is not a finite number".into());
+    }
+    // the cells before the polygons: vertices and feature lines
+    let mut before = 0;
+    for other in ["Vertices", "Lines", "Strips"] {
+        let n = match root.group(other) {
+            Ok(g) if g.link_exists("NumberOfCells") => one(&g, "NumberOfCells")?,
+            _ => 0,
+        };
+        if other == "Strips" && n > 0 {
+            return Err("triangle strips are not read: save the surface as triangles".into());
+        }
+        before += n;
+    }
+    let poly = root
+        .group("Polygons")
+        .map_err(|_| "no group Polygons".to_string())?;
+    let n = one(&poly, "NumberOfCells")?;
+    let offsets = rows::<i64>(&need(&poly, "Offsets")?, 0, n + 1, "Offsets")?;
+    if let Some(k) =
+        (0..n).find(|&k| offsets[k] != 3 * k as i64 || offsets[k + 1] != offsets[k] + 3)
+    {
+        return Err(format!(
+            "polygon {k} is not a triangle: save the surface as triangles"
+        ));
+    }
+    let conn = rows::<i64>(&need(&poly, "Connectivity")?, 0, 3 * n, "Connectivity")?;
+    let corner = |v: i64| -> Result<[f64; 3], String> {
+        let i = index(v, n_points, "a point number")?;
+        Ok([points[3 * i], points[3 * i + 1], points[3 * i + 2]])
+    };
+    let triangles = conn
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|t| Ok([corner(t[0])?, corner(t[1])?, corner(t[2])?]))
+        .collect::<Result<Vec<_>, String>>()?;
+    let solids = match dataset(&root, "FieldData/patch_names") {
+        Some(d) => texts(&d).map_err(|x| format!("patch_names: {x}"))?,
+        None => vec![String::new()],
+    };
+    let tags = match dataset(&root, "CellData/patch") {
+        Some(d) => rows::<i64>(&d, before, before + n, "CellData/patch")?
+            .into_iter()
+            .map(|v| Ok(index(v, solids.len(), "a patch number")? as u32))
+            .collect::<Result<_, String>>()?,
+        None => vec![0; n],
+    };
+    let from_step = text_attr(&root, "step_sha256").is_some();
+    Ok((
+        super::stl::Tagged {
+            triangles,
+            tags,
+            solids,
+        },
+        from_step,
+    ))
+}
+
 /// Reads a VTKHDF file as a mesh.
 pub fn read_file(path: &Path, options: &ReadOptions) -> Result<MeshFile, String> {
     read_with_point_fields(path, options, &[]).map(|(m, _)| m)

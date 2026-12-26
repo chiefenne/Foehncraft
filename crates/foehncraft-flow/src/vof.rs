@@ -945,6 +945,7 @@ fn region_parts(
                 fraction: r.fraction.clone(),
                 file: None,
                 scale: None,
+                resolution: None,
                 invert: None,
                 omega: None,
                 patches: None,

@@ -145,7 +145,7 @@ impl Field {
                     }
                 };
                 let shape = Shape::new(spec, planar, &c.base)?;
-                let far = c.sph.growth > 0.0 && matches!(spec, ShapeSpec::Stl { .. });
+                let far = c.sph.growth > 0.0 && matches!(spec, ShapeSpec::Surface { .. });
                 let table = far.then(|| {
                     let reach = r.distance + (c.sph.spacing - r.spacing) / c.sph.growth;
                     let reach = reach + 2.0 * r.spacing;

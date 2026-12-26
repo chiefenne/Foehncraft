@@ -14,6 +14,7 @@ Part of the [Example gallery](../gallery.md): bodies in the flow without a body-
 | 589 | [A dirty STL body repaired](#surface-heal) | L13 stage 0 | `mesh.heal`, IMM008 for wrongly wound cavities, crates `mesh-query` and `mesh-features` shared with KoflCraft and MurmelCraft |
 | 315 | [Signed distance by three methods, and a sphere cut exactly out of a mesh](#sdf-benchmark-cut) | L13 stage 0 | signed-distance benchmark (ours, fast sweeping, heat method), `Surface::cut_moments` (volume fractions, apertures, wall pieces) |
 | 322 | [STL bodies cut out of a mesh: sharp edges, face points and the Stokes sphere array](#stl-cut) | L13 stage 2 | `shape = "stl"` (`file`, `scale`), `[immersed.cut] face_point`, dual-contouring wall points on sharp edges, the per-cell fallback, STL cut benchmark against the exact moments |
+| 595 | [A bored sphere straight from its STEP file](#step-body) | L13 stage 2 | `shape = "surface"` with STEP and MurmelCraft's surface file, `resolution`, millimetres by default (case format 0.8), IMM010 |
 | 357 | [A turbulent plate tilted against the mesh: wall functions on cut cells](#cut-plate) | L13 stage 2c | `shape = "plane"` (`normal`), wall functions with the exact first-cell distance, `[immersed.cut] wall_sample`, y⁺ per body (LIM011) |
 | 359 | [A heated pin cut out of a box mesh: conjugate heat transfer through cut cells](#cut-cht) | L13 stage 2d | `[regions.<name>] zones = ["<body>"]` on a cut body, solid cut cells, the cut faces as region interface, thin solids refused (IMM205) |
 | 360 | [A cylinder that blows through a slot, and Taylor–Couette flow cut out of a box: conditions on cut bodies](#cut-patches) | L13 stage 2e | `patches` of an STL body (ASCII solids, binary attribute tags), `[boundary.<body>-<patch>]`, `omega` (turning wall, torque), `invert` |
@@ -543,7 +544,7 @@ Recipe: [315](../recipes/immersed.md#cut-moments).
 
 <img src="../figures/gallery/immersed_stl_sphere_array.png" alt="Three panels of Stokes flow through a simple cubic array of spheres, the sphere a triangle surface cut out of a hexahedral mesh of 32 cubed cells. Left: the cut sphere wall seen from the side, coloured by the pressure, red on the upstream side, blue on the downstream side, the fan triangles of the cut wall faces visible. Middle: the speed in the plane through the sphere's centre, upper half, slow (blue) next to the sphere and fastest (red) midway between the spheres, the square cells meeting the dashed exact circle. Right: log-log chart of the error of the drag coefficient against the series of Hasimoto and Sangani and Acrivos over the cell width: the cut sphere on hexahedra falls along the slope-2 line from 9 to 0.9 percent, tetrahedra rise from 1.7 to 4.8 percent, polyhedra fall from 6.1 to 4.0 percent, the penalised sphere stays between 3.9 and 6.2 percent along slope 1." width="800" height="267">
 
-`[[immersed.body]] shape = "stl"` reads a triangle surface (ASCII or binary
+`[[immersed.body]] shape = "surface"` (`"stl"` before #595) reads a triangle surface (ASCII or binary
 STL, `file` relative to the case file, `scale` for its unit) and makes it a
 body for both methods of L13 (D227): penalised, with the exact cut volumes
 of `Surface::cut_moments` as solid fractions ([gallery 315](#sdf-benchmark-cut)),
@@ -714,6 +715,79 @@ The tetrahedral and polyhedral runs take `--set 'mesh.generate.type="tet"'`
 (or `"poly"`) and are added to the `fields` call. Recipe:
 [322](../recipes/immersed.md#stl-body). Case file:
 `examples/cases/flow/immersed_cut_stl_sphere_array.toml`.
+
+---
+
+<a id="step-body"></a>
+## 595. A bored sphere straight from its STEP file
+
+<img src="../figures/gallery/immersed_step_body.png" alt="Two panels. Left: the speed of air on the plane through the middle of a sphere of 20 mm with a bore of 6 mm along the flow; the flow comes from the left at 30 mm/s, speeds up to 43 mm/s beside the sphere, creeps through the bore at about 7 mm/s and leaves a long slow wake. Right: the sphere seen from upstream, coloured by the pressure on its wall: highest in a ring around the mouth of the bore, falling in bands to a slight suction at the widest place and behind it; the wall of the bore is visible through its mouth." width="800" height="327">
+
+`immersed_bored_sphere.toml` puts a CAD part into the flow with nothing in
+between: no export to STL, no unit to remember, no mesh of the body.
+
+```toml
+[[immersed.body]]
+name = "sphere"
+shape = "surface"
+file = "immersed_bored_sphere.step"
+```
+
+The STEP file says that it is in millimetres. Its exact faces are cut into
+77 752 triangles within a ten-thousandth of its size, and the triangles cut
+the body out of a box mesh of 1 mm cells, halved near it (146 578 cells). The
+log says what it read, so a wrong unit shows at once:
+
+```text
+immersed body sphere: STEP with 77752 triangles, unit from the file; its box is 1.9079e-2 by 1.9999e-2 by 2.0000e-2 m
+```
+
+**The flow** (air, Re 40 with the diameter): the run converges in 242
+iterations and half a minute. The air creeps through the bore at about
+7.5 mm/s in its middle, a quarter of the speed outside, and is almost at rest
+behind the sphere (0.7 mm/s at the slowest place on the axis), without
+flowing back. The body and the mesh are symmetric, and the force shows it:
+5.04·10⁻⁷ N along the flow, less than 10⁻⁴ of that across it.
+
+**The same part from MurmelCraft.** MurmelCraft opens the STEP file with the
+same reader and saves it as a surface file, here with its coarser standard
+resolution (18 544 triangles). That file is in metres and says so. A run with
+it as the body:
+
+| Body | Triangles | Wall area (exact 1558.4 mm²) | Drag |
+|---|---|---|---|
+| STEP file | 77 752 | 1554.5 mm² | 5.037·10⁻⁷ N |
+| surface file of MurmelCraft | 18 544 | 1552.9 mm² | 5.033·10⁻⁷ N |
+
+The missing quarter of a percent of the wall is at the two sharp rims of the
+bore, where a cell of 0.5 mm cannot follow the edge everywhere.
+
+**Millimetres.** An STL does not say its unit. From case format 0.8 on it is
+taken as millimetres, the usual unit of such files; a case file of an older
+format keeps metres and the log says that it does.
+
+Verification: the STEP reader gives the exact volume of a box with a bubble
+and of a sphere within the chosen resolution; a surface file gives the
+triangles and patches of the file it was made from; the blown cylinder of
+[example 360](#cut-patches) has the same flow from MurmelCraft's surface file
+as from its STL; the Stokes sphere array of [example 322](#stl-cut) has the
+same drag within 0.1 % with a STEP sphere on 16³ cells
+(`crates/foehncraft-mesh/tests/surface_file.rs`,
+`crates/foehncraft-flow/tests/immersed.rs`).
+
+**Limits.** All solids of a STEP file are one body. Single small wall cells
+stand out in the pressure on the wall (one is visible at the upper right of
+the sphere); the force does not feel them.
+
+Reproduce:
+
+```sh
+target/release/foehn flow examples/cases/flow/immersed_bored_sphere.toml --out output/bored
+python3 -m tools.plot.step_body output/bored docs/figures/gallery/immersed_step_body.png
+python3 tools/check/body_files.py      # the tests, the run and the picture with one command
+```
+
+Recipe: [595](../recipes/immersed.md#step-body).
 
 ---
 

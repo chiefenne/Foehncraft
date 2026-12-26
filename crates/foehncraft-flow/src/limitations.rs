@@ -352,7 +352,7 @@ pub fn features_in_use(case: &FlowCase) -> Vec<&'static str> {
             .immersed
             .body
             .iter()
-            .any(|b| b.shape == crate::immersed::Shape::Stl)
+            .any(|b| b.shape == crate::immersed::Shape::Surface)
         {
             f.push("immersed.stl");
         }

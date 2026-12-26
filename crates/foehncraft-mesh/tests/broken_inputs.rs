@@ -143,7 +143,7 @@ fn splice(b: &[u8], r: (usize, usize), with: &[u8]) -> Vec<u8> {
 }
 
 /// The damaged versions of one valid input.
-fn mutations(b: &[u8]) -> Vec<(String, Vec<u8>)> {
+pub fn mutations(b: &[u8]) -> Vec<(String, Vec<u8>)> {
     let mut out: Vec<(String, Vec<u8>)> = vec![
         ("empty".into(), Vec::new()),
         ("one space".into(), b" ".to_vec()),

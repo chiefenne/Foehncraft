@@ -66,7 +66,7 @@ line (recipe 26).
 | `solver.pressure.preconditioner` | `"amg"` | `amg` (stage 3) or `jacobi` |
 | `solver.pressure.amg.*` | as `linear.amg.*` of the [Poisson cases](poisson.md#poisson-case-file-keys) | multigrid settings |
 | `solver.amg_rebuild` | 10 | rebuild the hierarchy every N outer iterations |
-| `case_format` | current (`"0.7"`; absent = `"0.5"`) | version of the case-file format; keys renamed later are mapped on reading and logged, defaults changed later keep their old value in an older file (`fluid.pressure_values = "gauge"` before 0.7), `foehn case upgrade` rewrites the file |
+| `case_format` | current (`"0.8"`; absent = `"0.5"`) | version of the case-file format; keys renamed later are mapped on reading and logged, defaults changed later keep their old value in an older file (`fluid.pressure_values = "gauge"` before 0.7, surface files in metres before 0.8), `foehn case upgrade` rewrites the file |
 | `monitor[].name`, `.quantity`, `.boundaries`, `.zone`, `.region`, `.field`, `.axis`, `.origin`, `.omega`, `.parts`, `.of`, `.direction`, `.area`, `.length`, `.expression`, `.unit` | none | user monitors into `monitors.csv`, the log column `monitor.<name>` and `result.json` (D425, [recipe 402](../recipes/runs.md#monitors)) |
 | `monitors.every` | 0 | a row of `monitors.csv` every N outer iterations or time steps (0: every iteration of a steady run, every `output.monitor_every` steps of a transient one) |
 | `log.style` | `"asterisk"` | frames of the log: `asterisk` (horizontal rules only) or `box` (drawn with box characters); console and `flow.log` are identical, without colour |

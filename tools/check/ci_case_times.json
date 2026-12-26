@@ -179,6 +179,7 @@
   "examples/cases/flow/hydrogen_container_relief_valve_block.toml": 56,
   "examples/cases/flow/hydrogen_deflagration_closed_box.toml": 42,
   "examples/cases/flow/hydrogen_shock_tube.toml": 26,
+  "examples/cases/flow/immersed_bored_sphere.toml": 30,
   "examples/cases/flow/immersed_cut_blown_cylinder.toml": 36,
   "examples/cases/flow/immersed_cut_cylinder_cht.toml": 0,
   "examples/cases/flow/immersed_cut_cylinder_re20.toml": 51,

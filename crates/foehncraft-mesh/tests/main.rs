@@ -37,6 +37,7 @@ mod stl_cut;
 mod su2;
 mod surface;
 mod surface_cut;
+mod surface_file;
 mod vtk;
 mod vtkhdf;
 mod vtkhdf_read;

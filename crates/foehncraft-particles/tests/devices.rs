@@ -187,7 +187,7 @@ fn spray_g_device_file_matches_the_hand_written_one() {
 }
 
 /// D343: the standard gasoline tip given as the user's own STL (in mm,
-/// `scale = 1e-3`) is placed as the standard one and passes the surface
+/// millimetres, the default) is placed as the standard one and passes the surface
 /// check; the same file with one triangle turned over is reported. A file
 /// of one's own gives its holes (here 3).
 #[test]
@@ -204,7 +204,7 @@ fn own_stl_is_placed_and_checked() {
         .unwrap();
     // a TOML literal string ('...'): a Windows path has backslashes
     let own = dev(&format!(
-        "geometry = \"stl\"\nfile = '{}'\nscale = 1e-3\n\n[[device.pattern]]\ncount = 3\npolar = 30.0\nradius = 1e-3",
+        "geometry = \"stl\"\nfile = '{}'\n\n[[device.pattern]]\ncount = 3\npolar = 30.0\nradius = 1e-3",
         stl.display()
     ));
     let b = SpraySection::from_file(&write("own.toml", &own)).unwrap();

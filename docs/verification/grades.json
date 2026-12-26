@@ -3136,8 +3136,21 @@
     "gaps written"
    ],
    "gaps": [
-    "`mesh.heal` reads STL only; a repair is not compared with the shape the CAD system meant, so holes that are inlets are closed too",
+    "`mesh.heal` reads STL and surface files of MurmelCraft, no STEP; a repair is not compared with the shape the CAD system meant, so holes that are inlets are closed too",
     "edges of more than two triangles that no fin explains are listed and not repaired"
+   ],
+   "range": {}
+  },
+  {
+   "id": "immersed.body-files",
+   "title": "Bodies from STL, surface files of MurmelCraft and STEP (L13, D589)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "all solids of a STEP file are one body: no key takes one part of an assembly, and touching parts keep the faces between them inside",
+    "a damaged string heap in an HDF5 file can keep the HDF5 library busy without end; the damage test changes numbers and cuts the file short, not the heap"
    ],
    "range": {}
   },

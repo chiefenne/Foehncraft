@@ -846,6 +846,81 @@ fn stl_patches_carry_their_own_conditions() {
     assert!(net.abs() < 1e-9 * b("xmax").mass_flow, "net {net}");
 }
 
+/// The same body as MurmelCraft's surface file (D589): its patches become
+/// the same boundaries with the same conditions, and the flow is the same.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_surface_file_gives_the_flow_of_its_stl() {
+    let t = text("immersed_cut_blown_cylinder.toml")
+        .replace("cells = [440, 82, 1]", "cells = [110, 21, 1]")
+        .replace("[output]\n", "[output]\nvtkhdf = false\n")
+        .replace("wall_csv = true", "wall_csv = false");
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../foehncraft-mesh/tests/data/surface/blown_cylinder.vtkhdf")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let u = t.replace("immersed_blown_cylinder.stl", &file);
+    assert_ne!(t, u);
+    let (a, b) = (
+        run_case(&parse(&t), "blown_stl"),
+        run_case(&parse(&u), "blown_file"),
+    );
+    let (a, b) = (&a.solves[0].boundaries, &b.solves[0].boundaries);
+    assert_eq!(a.len(), b.len());
+    for n in ["cylinder-slot", "cylinder-wall", "xmax"] {
+        let of = |s: &[foehncraft_flow::case::BoundarySummary]| {
+            let b = s.iter().find(|b| b.name == n).unwrap();
+            [b.area, b.mass_flow, b.force[0], b.force[1]]
+        };
+        for (p, q) in of(a).into_iter().zip(of(b)) {
+            // (the points of the surface file have more digits)
+            assert!((p - q).abs() <= 1e-4 * p.abs() + 1e-12, "{n}: {p} {q}");
+        }
+    }
+}
+
+/// The sphere of the array from a STEP file (D589): read in the unit it
+/// states, and the drag of the STL sphere on the same mesh.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_step_sphere_has_the_drag_of_the_stl_sphere() {
+    let t = text("immersed_cut_stl_sphere_array.toml")
+        .replace("cells = [32, 32, 32]", "cells = [16, 16, 16]")
+        .replace("wall_csv = false", "wall_csv = false\nvtkhdf = false");
+    let step = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../foehncraft-mesh/tests/data/surface/sphere.step")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    // 10 mm of radius times 20, about the origin
+    let u = t
+        .replace("case_format = \"0.7\"", "case_format = \"0.8\"")
+        .replace("shape = \"stl\"", "shape = \"surface\"\nscale = 20.0")
+        .replace("immersed_sphere.stl", &step)
+        .replace(
+            "upper = [1.0, 1.0, 1.0]",
+            "lower = [-0.5, -0.5, -0.5]\nupper = [0.5, 0.5, 0.5]",
+        );
+    let a = array_drag(&run_case(&parse(&t), "array_stl"));
+    let b = array_drag(&run_case(&parse(&u), "array_step"));
+    eprintln!("array drag: STL {a}, STEP {b}, series {ARRAY_K}");
+    assert!((b / a - 1.0).abs() < 5e-3, "STL {a}, STEP {b}");
+}
+
+/// Without `scale` a file without a unit is in millimetres from case format
+/// 0.8 and in metres in older files; the names of the body stay `stl` or
+/// `surface`.
+#[test]
+fn the_unit_of_a_surface_follows_the_case_format() {
+    let t = text("immersed_cut_stl_sphere_array.toml");
+    let old = parse(&t);
+    assert_eq!(old.immersed.body[0].scale, Some(1.0));
+    let new = parse(&t.replace("case_format = \"0.7\"", "case_format = \"0.8\""));
+    assert_eq!(new.immersed.body[0].scale, None);
+    assert_eq!(new.immersed.body[0].shape, old.immersed.body[0].shape);
+}
+
 #[test]
 fn patch_and_motion_settings_are_refused() {
     let tc = text("immersed_cut_taylor_couette.toml");

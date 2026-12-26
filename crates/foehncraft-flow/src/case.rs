@@ -1440,6 +1440,7 @@ impl FlowCase {
                 .is_some_and(|f| f.contains_key("pressure_values"))
         };
         let stated = has_convention(&v);
+        let metres = foehncraft_mesh::case_format::surfaces_in_metres(&v);
         let notes = foehncraft_mesh::case_format::migrate(&mut v).map_err(|m| {
             diag::err(diag::Diagnostic::new(diag::CASE_BAD_VALUE, m).key("case_format"))
         })?;
@@ -1507,6 +1508,7 @@ impl FlowCase {
         }
         crate::expr::resolve_paths(&mut c.tables, dir);
         c.materials.resolve_paths(dir);
+        c.spray.surfaces_in_metres = metres;
         c.spray.resolve_paths(dir);
         c.sph.resolve_paths(dir);
         if let Some(ch) = c.chemistry.as_mut() {

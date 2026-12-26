@@ -292,6 +292,14 @@ pub fn check(s: &Surface) -> SurfaceReport {
             ),
         });
     }
+    if diagonal > 0.0 && diagonal < 2e-3 {
+        findings.push(Finding {
+            code: "IMM009",
+            message: format!(
+                "the bounding box diagonal is {diagonal:.4e} m: a file in metres needs scale = 1"
+            ),
+        });
+    }
     if near > 0 {
         findings.push(Finding {
             code: "IMM009",

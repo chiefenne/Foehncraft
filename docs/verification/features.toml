@@ -4227,8 +4227,29 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-mesh/tests/heal.rs::a_repair_keeps_the_solids_of_the_file", what = "every triangle stays in its solid, a hole closed flat becomes a solid of its own" },
 ]
 gaps = [
-  "`mesh.heal` reads STL only; a repair is not compared with the shape the CAD system meant, so holes that are inlets are closed too",
+  "`mesh.heal` reads STL and surface files of MurmelCraft, no STEP; a repair is not compared with the shape the CAD system meant, so holes that are inlets are closed too",
   "edges of more than two triangles that no fin explains are listed and not repaired",
+]
+
+[[feature]]
+id = "immersed.body-files"
+area = "Immersed bodies"
+title = "Bodies from STL, surface files of MurmelCraft and STEP (L13, D589)"
+switch = "[[immersed.body]] shape = \"surface\", file, scale, resolution"
+decisions = ["D93", "D227", "D589"]
+model = false
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/surface_file.rs::a_step_file_keeps_its_unit_and_its_volume", what = "a STEP box with a bubble and a STEP sphere in metres, their volumes within the chosen resolution of the exact ones" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/surface_file.rs::a_surface_file_is_its_stl_with_the_patches", what = "a surface file MurmelCraft wrote has the triangles and patches of its STL" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/surface_file.rs::a_surface_file_of_a_step_file_is_in_metres", what = "a surface file MurmelCraft made from a STEP file has the triangles of that STEP file, number by number, in metres" },
+  { kind = "consistency", case = "immersed_bored_sphere", test = "crates/foehncraft-flow/tests/immersed.rs::a_step_sphere_has_the_drag_of_the_stl_sphere", what = "Stokes sphere array on 16^3 cells: the drag with a STEP sphere and with the STL sphere within 0.5 % (measured 0.1 %)", doc = "docs/gallery/immersed.md#step-body" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/immersed.rs::a_surface_file_gives_the_flow_of_its_stl", what = "the blown cylinder from its surface file and from its STL: areas, mass flows and forces of slot, wall and outlet within 1e-4" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-mesh/tests/surface_file.rs::damaged_step_files_are_refused", what = "damaged and cut-off STEP and surface files end in an error, never in a panic" },
+  { kind = "contract", property = "schema", test = "crates/foehncraft-flow/tests/immersed.rs::the_unit_of_a_surface_follows_the_case_format", what = "an STL without `scale` is in metres in case files before 0.8 and in millimetres from 0.8 on" },
+]
+gaps = [
+  "all solids of a STEP file are one body: no key takes one part of an assembly, and touching parts keep the faces between them inside",
+  "a damaged string heap in an HDF5 file can keep the HDF5 library busy without end; the damage test changes numbers and cuts the file short, not the heap",
 ]
 
 [[feature]]
