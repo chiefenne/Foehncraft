@@ -4391,7 +4391,58 @@ gaps = [
   "particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet",
   "wall function: a gear in an oil bath has 0.14 N m at 1000 rpm and 0.32 at 3000 rpm (0.09 and 0.19 before the layers of turning walls, D514), against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth where they enter it; finer particles and air not tried",
   "wall function on turning walls (D514): in a closed housing with laminar layers (Re 1e5) the liquid turns at 0.42 of the disc's rate where about 0.36 is measured, so the torque in balance is 8 % low (5 % with 24 particles on the radius): the layer along the shroud is thinner than a particle; whether a layer is turbulent is not modelled, the larger stress counts, which is up to 1.6 times too much on a disc in a liquid at rest between local Reynolds numbers of 3.5e4 and 2.6e5; a wall slower than 0.23 of the liquid above it takes the layer of a liquid only a little faster than the wall; the flow along the walls that the layers drive is not resolved; not run on a GPU yet",
-  "no surface tension; air only in the coupling with the finite volumes",
+]
+
+[[feature]]
+id = "sph.fluids"
+area = "Particles without a mesh"
+title = "Several fluids as particles, air among them (L56, step 40 stage S8)"
+switch = "[fluids.<name>], fill.fluid"
+decisions = ["D516"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::two_layers_stay_at_rest", what = "water under air and under oil of 900 kg/m3 at rest for 2 s in a closed tank, both stabilisations and both precisions: the pressure within 2 % rms of that at the bottom (0.33 and 0.96 %), no particle faster than 3 % of 2 sqrt(g H), the weight of both on the tank within 3 % (0.12 %), the surface between the two within one spacing" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::sloshing_under_a_gas_keeps_the_period", what = "water sloshes under air and under a gas of 200 kg/m3, all as particles, 100 on 1 m: the period of the first mode within 3 % of the linear theory of two fluids (1.4 and 1.7 % short); under air the wave keeps more than 85 % of its height over a period (88 %)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/sph.rs::a_pair_of_two_fluids_keeps_the_momentum", what = "the forces of a particle of water and one of air on each other are equal and opposite, and each counts the other in its free-surface sum by the rule of the densities" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::a_gas_bears_no_tension", what = "a lid rises over the air of two layers: the pressure of the air stays at 0 or above; with `tension = 1.0` it goes down to -1 Pa" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/checks.rs::gpu_kernels_agree_with_the_cpu_solver", what = "the GPU kernels on the CPU threads against the CPU solver for the sloshing of two fluids: the same order of the particles and the same fluid of each, numbers to rounding" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/checks.rs::a_restart_keeps_the_bits", what = "a run of two fluids continued from its restart file has the bits of the run that never stopped, on the CPU solver and with the GPU kernels" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/sph.rs::refusals", what = "a flow case whose particles have several fluids is refused" },
+  { kind = "consistency", run = "python3 tools/check/sph_fluids.py --gear 0.135 (cloud, CPU, 2026-12-25)", what = "the gear in oil at 1000 rpm, 2 mm at the teeth, two turns, with the housing full of air as particles (219 335 particles) and without (71 929): torque over the second turn 0.171 against 0.152 N m, 12 % more (band 15 %), no particle lost; not in CI", doc = "docs/gallery/particles.md#sph-two-fluids" },
+]
+gaps = [
+  "under a second fluid of similar weight the waves lose height: water under a gas of 200 kg/m3 keeps 72 % of the height of its first mode over one period (88 % under air, 85 % with the gas as finite volumes), more with a higher pressure level; the cure is stage S11",
+  "a gas must not stand under pressure: two layers at rest with a start pressure of 0.1 rho_gas c0^2 are noisy (0.24 m/s against 0.015), with 0.3 the run stops; so the gas lies on top of the liquid, and gas under a column of liquid needs a larger `max_speed`",
+  "all fluids have the speed of sound of the run, so air is softer than real air (7 times at the speed of sound of the gear case), and a gas bears no tension",
+  "air that a body traps against the liquid is squeezed out at many times the speed of the body (in nature up to 27 times for oil and air): in two turns of the gear single particles reach 49 m/s at a speed of sound of 130 m/s (16 m/s without air), on a flat wheel in 2D 74 m/s; a particle that reaches the speed of sound stops the run, and a larger `max_speed` raises the speed with it; the gear with air is compared with the run without only over two turns after the start, not at a steady torque",
+  "no GPU has run several fluids yet (the kernels are the same and agree on the CPU threads); not inside a finite-volume flow; no surface tension between the fluids",
+]
+
+[[feature]]
+id = "sph.tension"
+area = "Particles without a mesh"
+title = "Surface tension and contact angle of particles (L56, step 40 stage S9)"
+switch = "fluid.surface_tension, wall.contact_angle, wall.contact_hysteresis, fill.stretch"
+decisions = ["D517"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/sph.rs::a_flat_surface_has_films_and_no_force", what = "a flat free surface: the films point along its normal and add up to the surface tension across it within 10 %, the first row alone counts for the curvature, and curvature and force are zero (1e-9)" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::a_drop_has_the_pressure_and_the_period_of_its_surface_tension", what = "a drop of water of 1 mm radius in no gravity, a disc with 20 particles over the radius and a ball with 10: at rest the pressure inside within 4 % of gamma/R (2.2 %) and within 5 % of 2 gamma/R (1.6 %), the fastest particle below 0.1 and 0.2 of sqrt(gamma/(rho R)); stretched, the period of the first swings 0 to 6 % (3.6 %) and 0 to 9 % (6.3 %) longer than that of Rayleigh 1879", doc = "docs/gallery/particles.md#sph-surface-tension" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::a_drop_on_a_wall_takes_the_contact_angle", what = "a drop set down as half a disc on walls of 60 and 120 degrees, 2D, 20 particles over the radius, no gravity: the angle of the circle through its surface within 5 degrees (60.7 and 123.0), radius and pressure within 5 % of the exact cap, the drop within two spacings of its place, no particle lost, and the load on the wall below 0.2 of the pull of the surface at the edge (0.06 and 0.15; exact 0)", doc = "docs/gallery/particles.md#sph-surface-tension" },
+  { kind = "exact", run = "python3 tools/check/sph_tension.py (cloud, CPU, 2026-12-26): ALL 13 STEPS PASSED", what = "the drop at rest with 40 particles over the radius in 2D within 3 % of gamma/R (-1.0 %), its swing within 2 % of the period of Rayleigh (+0.8 %), the ball with 10 over the radius within 8 % (+6.4 %); drops on walls of 60, 90 and 120 degrees in 2D within 5 degrees (+0.8, -2.7, +2.5) and of 60 and 120 degrees in 3D with 16 over the radius (+2.1, +2.6), the pressure of the cap within 5 and 6 %; not in CI", doc = "docs/gallery/particles.md#sph-surface-tension" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/checks.rs::gpu_kernels_agree_with_the_cpu_solver", what = "the GPU kernels on the CPU threads against the CPU solver for a drop on a wall and a swinging ball: positions within 1e-7 of the spacing, the loads on the wall within 1e-7" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/checks.rs::a_surface_tension_needs_one_fluid", what = "a case with `[fluids]` and a surface tension is refused" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/sph.rs::refusals", what = "a flow case whose particles have a surface tension is refused" },
+]
+gaps = [
+  "first order in the spacing: the period of a swinging drop is 5.1, 4.1 and 0.8 % long with 10, 20 and 40 particles over the radius in 2D and 6.4, 5.8 and 2.5 % with 10, 16 and 32 in 3D; the contact angle is 1 to 3 degrees off with 16 to 20 over the radius; the damping of the swing is 2.7 times that of the viscosity and not checked",
+  "the forces of the surface on a free drop add up to zero only within about 1 %: in no gravity a drop wanders (some mm/s after 40 ms, 5 cm/s after 0.1 s), and a swinging drop of water with 20 particles over the radius broke up after 80 ms; the period is checked over the first two swings",
+  "a drop on a wall needs viscosity, mu/sqrt(rho gamma dx) of 0.2 or more (0.83 in the checks): a drop of water with particles of 50 um breaks up at its edge within 10 to 50 ms",
+  "on walls of 75 to 90 degrees single particles leave the edge after 0.1 to 0.25 s (2 to 8 of 632), with gravity too; the check judges 90 degrees at 50 ms; without `contact_hysteresis` a drop wanders along the wall after 0.1 s",
+  "a surface that is hollow as seen from the liquid (a meniscus in a tube, capillary rise) is not formed: the particles at a free surface take no pressure below zero",
+  "the load on a wall under a drop holds the pull of the surface at the edge only within 0.3 of that pull (1.0 to 1.25 times the exact pull in 2D, 1.04 to 1.3 in 3D), which is as much as the weight of a drop of 1 mm",
+  "one fluid only: the surface tension between two fluids as particles is in the kernels but refused (a drop of water in air as particles has 82 to 106 Pa where 72 are exact); not for particles inside a finite-volume flow",
+  "no GPU has run the surface tension yet (the kernels are the same and agree on the CPU threads); with particles of several sizes it is not checked",
 ]
 
 [[feature]]

@@ -102,6 +102,9 @@ pub struct Start {
     pub x: Vec<[f64; 3]>,
     /// Velocities of the liquid.
     pub v: Vec<[f64; 3]>,
+    /// The fluid of every particle, a number of [`Case::materials`]; empty
+    /// with one fluid.
+    pub fluid: Vec<u8>,
     /// Wall particles.
     pub walls: Vec<WallParticle>,
     /// Volume of a particle.
@@ -157,6 +160,15 @@ impl Shapes {
             }
         }
         best
+    }
+
+    /// The last `[[fill]]` that holds a point, else the nearest.
+    fn holds(&self, x: [f64; 3]) -> usize {
+        let inside = |s: &Shape| s.distance(x) <= 0.0;
+        self.fills
+            .iter()
+            .rposition(inside)
+            .unwrap_or_else(|| self.filled(x).1)
     }
 
     /// The gradient of [`Self::room`] where a triangle surface is the edge.
@@ -354,6 +366,7 @@ pub fn start(c: &Case) -> Result<Start, Error> {
     let mut out = Start {
         x: Vec::new(),
         v: Vec::new(),
+        fluid: Vec::new(),
         walls: Vec::new(),
         volume,
         volumes: Vec::new(),
@@ -367,6 +380,9 @@ pub fn start(c: &Case) -> Result<Start, Error> {
             Side::Liquid => {
                 out.x.push(*x);
                 out.v.push(c.fill[sh.filled(*x).1].start(*x));
+                if !c.fluids.is_empty() {
+                    out.fluid.push(c.fluid_of(&c.fill[sh.holds(*x)]));
+                }
                 if let Some(v) = volumes.get(i) {
                     out.volumes.push(*v);
                 }
@@ -587,9 +603,12 @@ impl Sizes<'_> {
     /// the liquid.
     fn fill(&self, sh: &Shapes, x: [f64; 3], size: f64, band: f64, out: &mut Vec<Point>) {
         let s = self.wanted(x, size);
-        // (the wanted spacing may be smaller at a corner of the cube)
+        // (the wanted spacing may be smaller at a corner of the cube; far
+        // from the zones it is the coarse one there too, whatever the growth)
         let corner = 0.5 * (self.dim as f64).sqrt() * size;
-        let f = self.field.map_or(0.0, |f| f.growth);
+        let least = self
+            .field
+            .map_or(s, |f| f.within(x, self.motions, 0.0, corner));
         // Walls are not coarser than the liquid beside them, which would find
         // its way between their particles.
         let much = if sh.depth(x).0 > -corner {
@@ -597,7 +616,7 @@ impl Sizes<'_> {
         } else {
             1.42
         };
-        if size > much * (s - f * corner).max(self.field.map_or(s, |f| f.fine)) {
+        if size > much * least {
             for k in 0..1usize << self.dim {
                 let mut y = x;
                 for (d, v) in y.iter_mut().enumerate().take(self.dim) {

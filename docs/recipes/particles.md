@@ -9,6 +9,8 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 499a | [Get the churning torque of a gear](#sph-gear) |
 | 499b | [Put particles into a finite-volume flow](#sph-in-a-flow) |
 | 521 | [Get the friction of a turning wall](#sph-disc) |
+| 556 | [Put air or a second liquid into a particle run](#sph-two-fluids) |
+| 571 | [Give a liquid its surface tension and a wall its contact angle](#sph-surface-tension) |
 
 ---
 
@@ -237,6 +239,41 @@ target/release/foehn flow examples/cases/flow/sph_drop_into_pool.toml --out outp
 
 ---
 
+<a id="sph-gear-check"></a>
+## 501. Check the torque of a gear against a measured one, on a GPU
+
+The gear case of the catalogue, `examples/cases/sph/gear_in_oil.toml`, is a
+measured rig (Changenet & Velex 2008: housing 380 x 260 x 100 mm, module
+3 mm, 53 teeth, 24 mm wide, oil up to half the pitch radius). One command
+runs it with particles of 2, 1 and 0.5 mm at the teeth, at 1000 rpm for 1 s
+and at 3000 rpm for 0.5 s, and compares the torque with the fit of the
+measured ones:
+
+```sh
+python3 tools/check/sph_gear.py                # NVIDIA GPU; --backend hip for AMD
+python3 tools/check/sph_gear.py --sizes 2,1    # the two coarse sizes only
+```
+
+1. The runs are long: the two with 0.5 mm take hours on a GPU. While a run
+   is at work, a line shows its time and what is left of it.
+2. Stop the command with Ctrl-C when the machine is needed: the run ends its
+   step and writes its restart file. Call the same command again and it goes
+   on from there; finished runs are kept. `--fresh` starts all of them again.
+3. Every run prints its particles, its torque (the mean of the last quarter
+   of the run), how far that is from the quarter before, and its speed. The
+   check passes when the finest size lies within 15 % of the fit at both
+   speeds and the two finest sizes within 10 % of each other.
+4. The pictures are in `target/sph-gear/`: the oil and the teeth of the
+   finest runs, and `torques.png` with the torque of every run over the
+   time. Make them again with `python3 -m tools.plot.sph rig OUT.png RUN`
+   and `python3 -m tools.plot.sph sizes OUT.png target/sph-gear`.
+5. For a gear of your own, copy the case, put in your STL file, housing, oil
+   and speed, and keep `[[refine]] distance` at about half the gap between
+   two teeth, so that the whole gap has the fine size. Ten particles between
+   two teeth is the practice of published work with this method; with two or
+   three the teeth run empty.
+6. Without a GPU, `--backend cpu --sizes 2 --trial 0.01` shows in some
+   minutes that the case runs; it does not judge the torque.
 <a id="sph-disc"></a>
 ## 521. Get the friction of a turning wall
 
@@ -294,3 +331,166 @@ omega = [0.0, 0.0, 100.0]
 target/release/foehn call sph.run --input examples/cases/tools/sph_disc_in_housing.json
 python3 tools/check/sph_disc.py
 ```
+
+---
+
+<a id="sph-two-fluids"></a>
+## 556. Put air or a second liquid into a particle run
+
+Without it, the space around the liquid of a particle run is empty. Name a
+further fluid and fill it in, and the liquid moves under air, or under
+another liquid:
+
+```toml
+[sph]
+dimension = 2
+spacing = 0.01
+gravity = [0.0, -9.81, 0.0]
+
+[fluid]                 # the first fluid, as before
+density = 1000.0
+viscosity = 1.0e-3
+
+[fluids.air]            # a further fluid; any name
+density = 1.2
+viscosity = 1.8e-5
+
+[[fill]]                # the air fills all of the tank
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.5, 0.0]
+fluid = "air"
+
+[[fill]]                # the water takes the lower half out of it
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.25, 0.0]
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.5, 0.0]
+```
+
+1. A `[[fill]]` without `fluid` holds the fluid of `[fluid]`. Where two
+   fills overlap, the later one holds its fluid: fill the whole container
+   with the light fluid first, then the liquid into it.
+2. Close the container: the checks have closed ones, a gas with an open
+   side is not tried.
+3. All fluids have the speed of sound of the run, ten times `max_speed`, so
+   air costs no smaller time step, only its particles: 219 000 instead of
+   72 000 in the gear case.
+4. Keep a gas on top. Its pressure must stay below about a tenth of its
+   density times the square of the speed of sound, which is 10 times its
+   own density times `max_speed`²: air under 0.5 m of water needs
+   `max_speed = 20` instead of 4.4. A start pressure (`fluid.pressure`) is
+   not for runs with a gas.
+5. A gas, which is a fluid lighter than a tenth of the heaviest, bears no
+   tension: stretched, it leaves a gap. `tension` under `[fluids.<name>]`
+   gives it one.
+6. The particle files carry the field `fluid` (0 for `[fluid]`, then the
+   further ones by name), and the density of each particle is that of its
+   fluid. The loads of the walls in `sph.csv` are those of all fluids.
+7. Two fluids of similar weight cost the waves between them height (28 % in
+   a period under a gas a fifth as heavy as the water). For water under a
+   heavy gas, take the particles inside a finite-volume flow
+   ([recipe 499b](#sph-in-a-flow)).
+8. Where a body shuts air in against the liquid, as the teeth of a gear do
+   when they enter the oil, the air breaks out at many times the speed of
+   the body. Look at the column `max_speed` of `sph.csv`: a particle that
+   reaches the speed of sound of the run stops it (`SPH003`), and a larger
+   `max_speed` in the case raises the speed of the air with it.
+
+```sh
+target/release/foehn call sph.run --input examples/cases/tools/sph_two_layers.json
+python3 -m tools.plot.sph layers layers.png output/sph_two_layers
+python3 tools/check/sph_fluids.py
+# the gear in oil and air against the gear in oil alone, two turns
+python3 tools/check/sph_fluids.py --gear 0.135
+python3 -m tools.plot.sph air gear.png target/sph-gear/cpu-2mm-1000rpm-0.135s-air target/sph-gear/cpu-2mm-1000rpm-0.135s
+```
+
+([gallery 556](../gallery/particles.md#sph-two-fluids))
+
+---
+
+<a id="sph-surface-tension"></a>
+## 571. Give a liquid its surface tension and a wall its contact angle
+
+Drops, films and edges of a liquid at the scale of millimetres are shaped
+by the surface tension. One key turns it on, two more say how the liquid
+meets a wall:
+
+```toml
+[sph]
+dimension = 2
+spacing = 5.0e-5
+start = "packed"
+
+[fluid]
+density = 1000.0
+viscosity = 0.05
+surface_tension = 0.072      # N/m, against the gas beyond the free surface
+
+[[wall]]
+name = "floor"
+shape = "box"
+lower = [-0.0035, -0.0012, 0.0]
+upper = [0.0035, 0.0, 0.0]
+contact_angle = 120          # degrees, through the liquid
+contact_hysteresis = 5       # degrees
+
+[[fill]]
+shape = "cylinder"
+center = [0.0, 0.0, 0.0]
+axis = [0.0, 0.0, 1.0]
+radius = 0.001
+```
+
+1. Take `start = "packed"`. On a lattice a round surface is a stair, whose
+   curvature is noise.
+2. Size the particles on the smallest radius of curvature that matters: 20
+   particles over the radius of a drop give its period within 4 % and its
+   angle on a wall within 3°, 40 give the period within 1 %. In 3D, 10 over
+   the radius give 6 %, 32 give 2.5 %.
+3. The run sets its speed of sound from the surface tension, at least ten
+   times √(γ/(ρ Δx)), and its time step from the shortest capillary wave.
+   Fine particles are costly here: half the spacing takes 2.8 times the
+   steps.
+4. `contact_angle` is the angle between the wall and the free surface,
+   through the liquid: 0 to 90 for a wall that the liquid wets, 90 to 180
+   for one that it does not. Without the key it is 90. Angles from 15 to
+   165 degrees are taken as they are.
+5. Give a `contact_hysteresis` of some degrees. The edge then moves forward
+   only above `contact_angle` + `contact_hysteresis` and back only below
+   `contact_angle` − `contact_hysteresis`, as on a real wall, and a drop
+   stays in its place. With 0 a drop wanders along the wall after 0.1 s.
+6. A drop on a wall needs viscosity: keep μ/√(ρ γ Δx) at 0.2 or more. With
+   water and 50 µm it is 0.017, and the edge of the drop breaks up; the
+   case has 0.05 Pa s, as a mixture of glycerol and water. A free drop of
+   water is fine.
+7. A free drop in no gravity wanders slowly, some mm/s after 40 ms, as the
+   forces of its surface add up to zero only within about 1 %. Read its
+   period from the first two swings. Gravity, or a wall, holds it.
+8. `stretch` of a `[[fill]]` gives the liquid rates of strain along x, y and
+   z at the start (1/s, about `pivot`; they add up to zero): a drop then
+   swings. The exact period of a small swing is 2π/ω with ω² = 6 γ/(ρ R³)
+   for a disc and 8 γ/(ρ R³) for a ball.
+9. The surface tension goes with one liquid: not with `[fluids]`, and not
+   with particles inside a finite-volume flow. A surface that is hollow as
+   seen from the liquid (a meniscus in a tube) is not formed.
+10. The loads in `sph.csv` hold the pull of the surface on the wall at the
+    edge of a drop, to within 0.3 of that pull: enough for the loads of a
+    flow, too coarse to weigh a drop of a millimetre.
+
+```sh
+target/release/foehn call sph.run --input examples/cases/tools/sph_drop_on_wall.json
+python3 -m tools.plot.sph wetting wall.png 120=output/sph_drop_on_wall
+target/release/foehn call sph.run --input examples/cases/tools/sph_drop_swings.json
+python3 -m tools.plot.sph swing swing.png output/sph_drop_swings
+python3 tools/check/sph_tension.py
+```
+
+([gallery 571](../gallery/particles.md#sph-surface-tension))

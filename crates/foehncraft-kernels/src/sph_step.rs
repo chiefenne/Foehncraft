@@ -37,6 +37,10 @@ pub const NONE: u32 = u32::MAX;
 pub const SURFACE: u32 = 1;
 /// Flag of a drop on its own.
 pub const ALONE: u32 = 2;
+/// The flags hold the fluid of a particle from this bit on.
+pub const KIND_SHIFT: u32 = 8;
+/// The most fluids of a run.
+pub const KINDS: usize = 16;
 
 type V3 = [f64; 3];
 
@@ -442,23 +446,60 @@ pub struct Packed<R> {
     pub mass: f64,
     /// Smoothing lengths, or empty.
     pub h: Raw<R>,
+    /// Reference density and viscosity of the fluid of every particle, with
+    /// several fluids, else empty.
+    pub fluid: Raw<[R; 2]>,
+    /// The fluids of a run with several.
+    pub kinds: Kinds,
 }
 
-/// Writes the offset and pressure of particle `i`.
+/// The fluids of a run with several, by the number that the flags of a
+/// particle hold from [`KIND_SHIFT`] on.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Kinds {
+    /// Reference densities.
+    pub rho0: [f64; KINDS],
+    /// Dynamic viscosities.
+    pub viscosity: [f64; KINDS],
+    /// Densities under the largest tension.
+    pub least: [f64; KINDS],
+}
+
+/// The fluid that the flags of a particle name.
+#[inline(always)]
+pub fn kind_of(flags: u32) -> usize {
+    (flags >> KIND_SHIFT) as usize & (KINDS - 1)
+}
+
+/// Writes the offset and pressure of particle `i` with the flags `flags`.
 ///
 /// # Safety
 /// As [`Entry::run`].
 #[inline(always)]
-unsafe fn pack_x<R: PairReal>(p: &Packed<R>, grid: &Cube, i: usize, cell: u32, x: V3, rho: f64) {
+unsafe fn pack_x<R: PairReal>(
+    p: &Packed<R>,
+    grid: &Cube,
+    i: usize,
+    cell: u32,
+    x: V3,
+    rho: f64,
+    flags: u32,
+) {
     let c = grid.centre(cell / grid.per);
     let r = R::from_f64;
     // SAFETY: guaranteed by the caller.
     unsafe {
+        let rho0 = if p.fluid.get().is_empty() {
+            p.rho0
+        } else {
+            p.kinds.rho0[kind_of(flags)]
+        };
         *p.x.out().add(i) = [
             r(x[0] - c[0]),
             r(x[1] - c[1]),
             r(x[2] - c[2]),
-            r(p.c2 * (rho - p.rho0)),
+            r(p.c2 * (rho - rho0)),
         ];
     }
 }
@@ -521,17 +562,24 @@ entry2!(
         *t.drift.out().add(i) = f.drift.get()[j];
         *t.rho.out().add(i) = rho;
         *t.rate.out().add(i) = f.rate.get()[j];
-        *t.flags.out().add(i) = f.flags.get()[j];
+        let flags = f.flags.get()[j];
+        *t.flags.out().add(i) = flags;
         *t.id.out().add(i) = f.id.get()[j];
         *t.cell.out().add(i) = cell;
         if !f.m.get().is_empty() {
-            let h = f.h.get()[j];
             *t.m.out().add(i) = f.m.get()[j];
+        }
+        if !f.h.get().is_empty() {
+            let h = f.h.get()[j];
             *t.h.out().add(i) = h;
             *a.pack.h.out().add(i) = <R as Real>::from_f64(h);
         }
+        if !a.pack.fluid.get().is_empty() {
+            let (k, r) = (kind_of(flags), <R as Real>::from_f64);
+            *a.pack.fluid.out().add(i) = [r(a.pack.kinds.rho0[k]), r(a.pack.kinds.viscosity[k])];
+        }
         *a.listed.out().add(i) = x;
-        pack_x::<R>(&a.pack, &a.grid, i, cell, x, rho);
+        pack_x::<R>(&a.pack, &a.grid, i, cell, x, rho, flags);
     }
 );
 
@@ -609,6 +657,11 @@ pub struct Pose {
     pub sin: f64,
     /// See `sin`.
     pub cos: f64,
+    /// Mean of the cosines of the advancing and the receding contact angle
+    /// of the wall.
+    pub wetting: f64,
+    /// Half the difference of the two cosines.
+    pub spread: f64,
     /// 1 when the wall moves.
     pub moves: u64,
 }
@@ -687,10 +740,10 @@ entry2!(
             r(m.velocity[0] + u[0]),
             r(m.velocity[1] + u[1]),
             r(m.velocity[2] + u[2]),
-            0.0,
+            r(m.wetting),
         ];
         *a.wn.out().add(i) = [r(n[0]), r(n[1]), r(n[2]), r(w.depth.get()[i])];
-        *a.wa.out().add(i) = [r(acc[0]), r(acc[1]), r(acc[2]), 0.0];
+        *a.wa.out().add(i) = [r(acc[0]), r(acc[1]), r(acc[2]), r(m.spread)];
         if !a.ws.get().is_empty() {
             *a.ws.out().add(i) = [r(m.omega[0]), r(m.omega[1]), r(m.omega[2]), 0.0];
         }
@@ -901,7 +954,15 @@ entry2!(
         }
         *s.x.out().add(i) = x;
         *s.rho.out().add(i) = rho;
-        pack_x::<R>(&a.pack, &a.grid, i, s.cell.get()[i], x, rho);
+        pack_x::<R>(
+            &a.pack,
+            &a.grid,
+            i,
+            s.cell.get()[i],
+            x,
+            rho,
+            s.flags.get()[i],
+        );
         pack_v::<R>(&a.pack, s, i, v, rho);
     }
 );
@@ -943,6 +1004,53 @@ pub struct Pairs<R> {
     pub h: Raw<R>,
     /// Smoothing lengths of the walls, or empty.
     pub wh: Raw<R>,
+    /// Reference density and viscosity of the fluid of every particle, or
+    /// empty.
+    pub fluid: Raw<[R; 2]>,
+    /// Films of the surface tension, as [`Film`] writes them; empty: no
+    /// surface tension.
+    pub film: Raw<[R; 4]>,
+    /// Curvatures of the surface, as [`Curve`] writes them, or empty.
+    pub curve: Raw<[R; 2]>,
+    /// The surface tension of the fluids, read where `film` is not empty.
+    pub tension: Tension<R>,
+}
+
+/// The surface tension of the fluids of a run against a gas.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Tension<R> {
+    /// Flags of the liquid, which name the fluid of a particle; read with
+    /// several fluids only.
+    pub flags: Raw<u32>,
+    /// Of every fluid; the first entry is that of a run with one fluid.
+    pub of: [R; KINDS],
+}
+
+impl<R: PairReal> Tension<R> {
+    /// No surface tension.
+    pub const NONE: Self = Self {
+        flags: Raw::EMPTY,
+        of: [R::ZERO; KINDS],
+    };
+
+    /// The surface tension of the fluid of every liquid particle, for a
+    /// run with `several` fluids or one.
+    ///
+    /// # Safety
+    /// As [`Raw::get`] for the flags.
+    #[inline(always)]
+    unsafe fn at(&self, several: bool) -> impl Fn(usize) -> R + '_ {
+        // SAFETY: guaranteed by the caller.
+        let flags = unsafe { self.flags.get() };
+        move |j| {
+            if several {
+                self.of[kind_of(flags[j])]
+            } else {
+                self.of[0]
+            }
+        }
+    }
 }
 
 impl<R: Copy> Pairs<R> {
@@ -965,6 +1073,7 @@ impl<R: Copy> Pairs<R> {
                 list: self.list.get(),
                 h: self.h.get(),
                 wh: self.wh.get(),
+                fluid: self.fluid.get(),
                 shift: &[],
                 size: self.size,
                 stride: self.stride as usize,
@@ -996,7 +1105,7 @@ unsafe fn force<R: PairReal>(
     i: usize,
     p: &Pairs<R>,
     s: &State,
-    wall: impl FnMut(usize, [R; 3]),
+    mut wall: impl FnMut(usize, [R; 3]),
 ) -> [R; 3] {
     // SAFETY: guaranteed by the caller.
     unsafe {
@@ -1005,7 +1114,18 @@ unsafe fn force<R: PairReal>(
         let surface = s.flags.get()[i] & SURFACE != 0;
         let drift = s.drift.get()[i].map(R::from_f64);
         let riemann = p.riemann != 0;
-        sph::acceleration::<R, false>(riemann, i, &p.params, &view, rho, surface, drift, wall)
+        let c = &p.params;
+        let mut a =
+            sph::acceleration::<R, false>(riemann, i, c, &view, rho, surface, drift, &mut wall);
+        let film = p.film.get();
+        if !film.is_empty() {
+            let tension = p.tension.at(!view.fluid.is_empty());
+            let b = sph::film_pull::<R>(i, c, &view, film, p.curve.get(), rho, tension, wall);
+            for d in 0..3 {
+                a[d] += b[d];
+            }
+        }
+        a
     }
 }
 
@@ -1027,13 +1147,57 @@ entry2!(
     "strain_f64",
     |i, a| {
         let view = a.pairs.view();
-        let s = if view.h.is_empty() {
-            sph::strain::<R, false, false>(i, &a.pairs.params, &view)
-        } else {
-            sph::strain::<R, false, true>(i, &a.pairs.params, &view)
-        };
+        let s = sph::strain_rate::<R, false>(i, &a.pairs.params, &view);
         *a.out.out().add(2 * i) = s[0];
         *a.out.out().add(2 * i + 1) = s[1];
+    }
+);
+
+/// Arguments of [`Film`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct FilmArgs<R> {
+    /// The particles and lists; without films.
+    pub pairs: Pairs<R>,
+    /// Output: the films.
+    pub out: Raw<[R; 4]>,
+}
+
+entry2!(
+    /// The films of the surface tension: at every particle of the surface
+    /// a vector along the normal, and the weight of the particle in its
+    /// first row.
+    Film,
+    FilmArgs,
+    "film_f32",
+    "film_f64",
+    |i, a| {
+        let view = a.pairs.view();
+        let tension = a.pairs.tension.at(!view.fluid.is_empty());
+        *a.out.out().add(i) = sph::film_of::<R>(i, &a.pairs.params, &view, tension);
+    }
+);
+
+/// Arguments of [`Curve`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct CurveArgs<R> {
+    /// The particles and lists, with the films and without curvatures.
+    pub pairs: Pairs<R>,
+    /// Output: the curvatures and their weights.
+    pub out: Raw<[R; 2]>,
+}
+
+entry2!(
+    /// The curvatures of the surface from the films.
+    Curve,
+    CurveArgs,
+    "curve_f32",
+    "curve_f64",
+    |i, a| {
+        let view = a.pairs.view();
+        let film = a.pairs.film.get();
+        *a.out.out().add(i) = sph::film_bend::<R>(i, &a.pairs.params, &view, film);
     }
 );
 
@@ -1110,6 +1274,9 @@ pub struct ContinuityArgs<R> {
     pub lift: f64,
     /// Density under the largest tension that the liquid bears.
     pub least: f64,
+    /// The fluids of a run with several (then `pairs.fluid` is not empty),
+    /// in place of `rho0` and `least`.
+    pub kinds: Kinds,
 }
 
 entry2!(
@@ -1123,12 +1290,22 @@ entry2!(
         let (s, p) = (&a.s, &a.pairs);
         let view = p.view();
         let mut rho = s.rho.read(i);
+        let flags = s.flags.read(i);
+        let (rho0, least) = if view.fluid.is_empty() {
+            (a.rho0, a.least)
+        } else {
+            let k = kind_of(flags);
+            (a.kinds.rho0[k], a.kinds.least[k])
+        };
         let r = <R as Real>::from_f64;
         let (riemann, shift) = (p.riemann != 0, a.gain != 0.0);
         let sums = sph::continuity::<R, false>(riemann, shift, i, &p.params, &view, r(rho));
         let rate = sums.rate.to_f64();
         let surface = sums.div_r < p.params.surface;
-        let alone = sums.div_r < r(0.25 * a.dim);
+        // (under another fluid the surface is not free: its pressure is that
+        // of the fluid above, and a drop in it is not on its own)
+        let free = sums.bare < p.params.surface;
+        let alone = sums.bare < r(0.25 * a.dim);
         let mut drift = [0.0; 3];
         if a.gain != 0.0 && sums.div_r > r(0.93 * a.dim) {
             let d = sums.drift.map(Real::to_f64);
@@ -1146,16 +1323,19 @@ entry2!(
             }
         }
         rho += a.half * rate + a.lift;
-        if rho < a.least {
-            rho = a.least;
+        if rho < least {
+            rho = least;
         }
-        if alone || (surface && rho < a.rho0) {
-            rho = a.rho0;
+        if alone || (free && rho < rho0) {
+            rho = rho0;
         }
         *s.rho.out().add(i) = rho;
         *s.rate.out().add(i) = rate;
         *s.drift.out().add(i) = drift;
-        *s.flags.out().add(i) = if surface { SURFACE } else { 0 } | if alone { ALONE } else { 0 };
+        // (the fluid of the particle stays in its upper bits)
+        *s.flags.out().add(i) = (flags & !(SURFACE | ALONE))
+            | if surface { SURFACE } else { 0 }
+            | if alone { ALONE } else { 0 };
     }
 );
 
@@ -1173,6 +1353,9 @@ pub struct ReduceArgs {
     pub g: V3,
     /// Output, per block.
     pub out: Raw<f64>,
+    /// Reference densities of the fluids of a run with several, which
+    /// [`Extremes`] takes off the densities it sums; all 0 with one fluid.
+    pub rho0: [f64; KINDS],
 }
 
 entry!(
@@ -1184,10 +1367,10 @@ entry!(
     |b, a| {
         let (x, v, w) = (a.s.x.get(), a.s.v.get(), a.s.drift.get());
         let (g, l) = (a.accel.get(), a.listed.get());
-        let rho = a.s.rho.get();
+        let (rho, flags) = (a.s.rho.get(), a.s.flags.get());
         let mut m = [0.0; 5];
         for i in b * BLOCK..((b + 1) * BLOCK).min(x.len()) {
-            m[4] += rho[i];
+            m[4] += rho[i] - a.rho0[kind_of(flags[i])];
             let d = [0, 1, 2].map(|d| x[i][d] - l[i][d]);
             let q = [dot(v[i], v[i]), dot(g[i], g[i]), dot(w[i], w[i]), dot(d, d)];
             for k in 0..4 {
@@ -1316,7 +1499,7 @@ entry!(
 );
 
 /// The names of all entries.
-pub const NAMES: [&str; 30] = [
+pub const NAMES: [&str; 34] = [
     Cells::NAME,
     Count::NAME,
     Order::NAME,
@@ -1333,6 +1516,8 @@ pub const NAMES: [&str; 30] = [
     List::<f32>::TEXT,
     Half::<f32>::TEXT,
     Strain::<f32>::TEXT,
+    Film::<f32>::TEXT,
+    Curve::<f32>::TEXT,
     Force::<f32>::TEXT,
     Kick::<f32>::TEXT,
     Continuity::<f32>::TEXT,
@@ -1343,6 +1528,8 @@ pub const NAMES: [&str; 30] = [
     List::<f64>::TEXT,
     Half::<f64>::TEXT,
     Strain::<f64>::TEXT,
+    Film::<f64>::TEXT,
+    Curve::<f64>::TEXT,
     Force::<f64>::TEXT,
     Kick::<f64>::TEXT,
     Continuity::<f64>::TEXT,
@@ -1363,10 +1550,12 @@ unsafe impl Plain for f32 {}
 unsafe impl Plain for u32 {}
 // SAFETY: three plain numbers.
 unsafe impl Plain for V3 {}
-// SAFETY: 20 f64 and a u64 without padding.
+// SAFETY: 25 f64 and a u64 without padding.
 unsafe impl Plain for Pose {}
 // SAFETY: four plain numbers.
 unsafe impl<R: PairReal> Plain for [R; 4] {}
+// SAFETY: two plain numbers.
+unsafe impl<R: PairReal> Plain for [R; 2] {}
 
 /// The bytes of an array.
 pub fn bytes<T: Plain>(v: &[T]) -> &[u8] {

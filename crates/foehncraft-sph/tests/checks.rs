@@ -80,6 +80,202 @@ fn still_water_keeps_the_hydrostatic_pressure() {
     }
 }
 
+/// Two fluids at rest in a closed tank stay at rest, each with its
+/// hydrostatic pressure, and the surface between them stays flat: water under
+/// air and under oil, with both stabilisations and both precisions.
+#[test]
+fn two_layers_stay_at_rest() {
+    let air = "[fluids.air]\ndensity = 1.2\nviscosity = 1.8e-5\n";
+    let oil = "[fluids.air]\ndensity = 900.0\nviscosity = 0.03\n";
+    for (light, fluid, extra) in [
+        (1.2, air, ""),
+        (1.2, air, "stabilisation = \"delta\"\n"),
+        (1.2, air, "precision = \"f64\"\n"),
+        (900.0, oil, ""),
+        (900.0, oil, "stabilisation = \"delta\"\n"),
+    ] {
+        let c = case(
+            "two_layers.toml",
+            &[
+                ("spacing = 0.01\n", &format!("spacing = 0.01\n{extra}")),
+                (air, fluid),
+            ],
+        );
+        let (k, _) = go(&c);
+        let f = k.last.unwrap();
+        let g = 9.81;
+        let bottom = g * 0.25 * (1000.0 + light);
+        let exact = |y: f64| {
+            if y > 0.25 {
+                g * light * (0.5 - y)
+            } else {
+                g * (light * 0.25 + 1000.0 * (0.25 - y))
+            }
+        };
+        let (mut square, mut high, mut low) = (0.0, 0.0f64, 1.0f64);
+        for i in 0..f.liquid {
+            square += ((f.p[i] - exact(f.x[i][1])) / bottom).powi(2);
+            if f.fluid[i] == 0 {
+                high = high.max(f.x[i][1]);
+            } else {
+                low = low.min(f.x[i][1]);
+            }
+        }
+        let rms = (square / f.liquid as f64).sqrt();
+        let b = k.rows.last().unwrap();
+        let weight = b.loads[0].force[1] / -(g * 0.125 * (1000.0 + light));
+        println!(
+            "{light} {extra:?}: pressure {rms:.4}, speed {:.4}, weight {weight:.4}, water up to {high:.4}, the other down to {low:.4}",
+            b.max_speed
+        );
+        // of the pressure at the bottom, of 2 √(g H) = 4.4 m/s, one spacing
+        assert!(rms < 0.02, "{light} {extra}: {rms}");
+        assert!(b.max_speed < 0.13, "{light} {extra}: {}", b.max_speed);
+        assert!((weight - 1.0).abs() < 0.03, "{light} {extra}: {weight}");
+        assert!(high < 0.26 && low > 0.24, "{light} {extra}: {high} {low}");
+    }
+}
+
+/// The least pressure of the lighter fluid over the frames of a run.
+#[derive(Default)]
+struct Least(f64);
+
+impl Observer for Least {
+    fn monitor(&mut self, _: &Monitor) -> Result<(), Error> {
+        Ok(())
+    }
+    fn frame(&mut self, f: &Frame) -> Result<(), Error> {
+        for i in (0..f.liquid).filter(|i| f.fluid[*i] == 1) {
+            assert!(f.p[i].is_finite() && f.v[i].iter().all(|v| v.is_finite()));
+            self.0 = self.0.min(f.p[i]);
+        }
+        Ok(())
+    }
+}
+
+/// A gas bears no tension: a lid rises over the air of the two layers, the
+/// air flows after it, and its pressure stays at 0 or above (with any
+/// tension it falls to −1.9 Pa). With a `tension` of its own the air is
+/// stretched as far as that.
+#[test]
+fn a_gas_bears_no_tension() {
+    let lid = "[[wall]]\nname = \"lid\"\nshape = \"box\"\nlower = [0.0, 0.4, 0.0]\nupper = [0.5, 0.6, 0.0]\nvelocity = [0.0, 0.1, 0.0]\nramp = 0.05\n\n[time]";
+    for tension in [None, Some(1.0)] {
+        let key = tension.map_or(String::new(), |t| format!("tension = {t:?}\n"));
+        let c = case(
+            "two_layers.toml",
+            &[
+                (
+                    "viscosity = 1.8e-5\n",
+                    &format!("viscosity = 1.8e-5\n{key}"),
+                ),
+                ("[time]", lid),
+                ("end = 2.0", "end = 0.325"),
+                ("particles_every = 0.5", "particles_every = 0.025"),
+            ],
+        );
+        let mut least = Least::default();
+        let s = run(&c, &mut least).unwrap();
+        println!(
+            "tension {tension:?}: least pressure of the air {} Pa",
+            least.0
+        );
+        assert_eq!(s.lost, 0);
+        match tension {
+            None => assert!(least.0 >= 0.0, "{}", least.0),
+            Some(t) => assert!(least.0 < -0.5 * t && least.0 >= -1.001 * t, "{}", least.0),
+        }
+    }
+}
+
+/// The period of a swing about zero, rows of time and height: from its
+/// first pass through zero to its last.
+fn period_of(r: &[(f64, f64)]) -> f64 {
+    let zeros: Vec<f64> = (1..r.len())
+        .filter(|&k| r[k - 1].1 * r[k].1 < 0.0)
+        .map(|k| r[k - 1].0 + (r[k].0 - r[k - 1].0) * r[k - 1].1 / (r[k - 1].1 - r[k].1))
+        .collect();
+    assert!(zeros.len() >= 4, "{zeros:?}");
+    2.0 * (zeros[zeros.len() - 1] - zeros[0]) / (zeros.len() - 1) as f64
+}
+
+/// Keeps the height of the first mode of the water in a tank 1 m wide: a
+/// surface 0.5 + a cos(π x) has its centre of mass at x = 0.5 − 4 a/π².
+#[derive(Default)]
+struct Mode {
+    rows: Vec<(f64, f64)>,
+    fastest: f64,
+}
+
+impl Observer for Mode {
+    fn monitor(&mut self, m: &Monitor) -> Result<(), Error> {
+        self.fastest = self.fastest.max(m.max_speed);
+        Ok(())
+    }
+    fn frame(&mut self, f: &Frame) -> Result<(), Error> {
+        let (mut sum, mut n) = (0.0, 0);
+        for i in 0..f.liquid {
+            if f.fluid.get(i).is_none_or(|k| *k == 0) {
+                sum += f.x[i][0];
+                n += 1;
+            }
+        }
+        let pi = std::f64::consts::PI;
+        self.rows
+            .push((f.time, pi * pi / 4.0 * (0.5 - sum / f64::from(n))));
+        Ok(())
+    }
+}
+
+impl Mode {
+    /// The period from the passes through zero, and the height after the
+    /// first period over that of the start.
+    fn period_and_height(&self) -> (f64, f64) {
+        let r = &self.rows;
+        let period = period_of(r);
+        let after = r
+            .iter()
+            .filter(|(t, _)| (t - period).abs() < 0.25 * period)
+            .map(|(_, a)| *a)
+            .fold(0.0, f64::max);
+        (period, after / r[0].1)
+    }
+}
+
+/// Water sloshes under a gas as particles: the period of the first mode
+/// against that of the linear theory of two fluids, with a gas a fifth as
+/// heavy as the water and with air. Under air the wave keeps 85 % of its
+/// height over a period. Under the heavy gas only the period is checked:
+/// there the wave loses 28 %, a limit of the method that step 40 states
+/// (maintainer's choice of 2026-12-25; its cure is stage S11).
+#[test]
+fn sloshing_under_a_gas_keeps_the_period() {
+    let (g, k) = (9.81, std::f64::consts::PI);
+    for (light, name) in [(200.0, "a heavy gas"), (1.2, "air")] {
+        let c = case(
+            "sloshing_two_fluids.toml",
+            &[("density = 1.2", &format!("density = {light:?}"))],
+        );
+        let mut m = Mode::default();
+        let s = run(&c, &mut m).unwrap();
+        assert_eq!(s.lost, 0);
+        let w2: f64 = g * k * (1000.0 - light) / ((1000.0 + light) / (0.5 * k).tanh());
+        let exact = 2.0 * std::f64::consts::PI / w2.sqrt();
+        let (period, height) = m.period_and_height();
+        println!(
+            "{name}: period {period:.4} s, exact {exact:.4} s ({:+.2} %), height after a period {height:.3}, fastest {:.3} m/s",
+            100.0 * (period / exact - 1.0),
+            m.fastest
+        );
+        assert!((m.rows[0].1 - 0.03).abs() < 1e-3, "{}", m.rows[0].1);
+        assert!((period / exact - 1.0).abs() < 0.03, "{name}: {period}");
+        assert!(height < 1.02, "{name}: {height}");
+        if light < 100.0 {
+            assert!(height > 0.85, "{name}: {height}");
+        }
+    }
+}
+
 /// The torque on two cylinders with liquid between them against the exact
 /// 4 π μ Ω r₁² r₂² / (r₂² − r₁²), and the velocity profile.
 #[test]
@@ -222,7 +418,7 @@ end = 0.6283
 
 /// A run that stops and goes on from its restart file has the bits of a run
 /// that does not stop, on the CPU and with the GPU kernels, with walls that
-/// turn; the file goes through the disk.
+/// turn and with two fluids; the file goes through the disk.
 #[test]
 fn a_restart_keeps_the_bits() {
     struct K(Keep, Vec<Checkpoint>);
@@ -247,10 +443,18 @@ fn a_restart_keeps_the_bits() {
         (Backend::CpuKernels, fine),
         (Backend::Cpu, "full"),
         (Backend::CpuKernels, "full"),
+        (Backend::Cpu, "fluids"),
+        (Backend::CpuKernels, "fluids"),
     ] {
         let time = "\n[time]\n";
         let mut c = if more == "full" {
             full_drum()
+        } else if more == "fluids" {
+            // (the fluid of a particle and its mass go through the file)
+            case(
+                "sloshing_two_fluids.toml",
+                &[("spacing = 0.01", "spacing = 0.02")],
+            )
         } else {
             case("drum_with_bars.toml", &[(time, &format!("{more}{time}"))])
         };
@@ -294,6 +498,33 @@ upper = [0.3, 0.2, 0.0]
 spacing = 0.012
 ";
 
+/// Far from a zone the walls keep the coarse spacing, however fast the
+/// spacing grows from the zone (a growth above 0.1 once halved the spacing of
+/// every wall).
+#[test]
+fn walls_far_from_a_zone_stay_coarse() {
+    let time = "\n[time]\n";
+    let count = |growth: f64| {
+        let c = case(
+            "still_water.toml",
+            &[
+                (
+                    "spacing = 0.02",
+                    &format!("spacing = 0.04\ngrowth = {growth}"),
+                ),
+                (time, &format!("{FINE_CORNER}{time}")),
+            ],
+        );
+        let s = fill::start(&c).unwrap();
+        (s.x.len(), s.walls.len())
+    };
+    let (slow, fast) = (count(0.1), count(0.4));
+    println!("growth 0.1: {slow:?}, growth 0.4: {fast:?}");
+    // a faster growth leaves fewer fine particles, of the liquid and of the walls
+    assert!(fast.0 < slow.0 && fast.1 < slow.1, "{slow:?} {fast:?}");
+    assert!(fast.1 > slow.1 / 2, "{slow:?} {fast:?}");
+}
+
 /// Water at rest with a fine corner: particles split and merge, the mass
 /// stays, the floor carries the weight and the pressure is hydrostatic.
 #[test]
@@ -336,7 +567,7 @@ fn still_water_with_fine_particles_in_a_corner() {
 /// rounding. The drum has walls that turn and are sorted again, the 3D case
 /// lists and a viscous stress in three dimensions, the water column the
 /// other stabilisation, the disc the wall function of a turning wall under
-/// a turning liquid.
+/// a turning liquid, the sloshing under a gas the pairs of two fluids.
 #[test]
 fn gpu_kernels_agree_with_the_cpu_solver() {
     for (file, end, spacing) in [
@@ -346,6 +577,9 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
         ("column_on_block.toml", 0.11, Some(0.05)),
         ("water_column.toml", 0.12, Some(0.004)),
         ("disc_in_housing.toml", 0.01, Some(0.0125)),
+        ("sloshing_two_fluids.toml", 0.4, Some(0.02)),
+        ("drop_on_wall.toml", 0.004, None),
+        ("drop_swings_3d.toml", 0.01, Some(0.0002)),
         ("full", 0.1, None),
     ] {
         let time = "\n[time]\n";
@@ -375,6 +609,7 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
         if file.starts_with("water") {
             c.sph.stabilisation = StabilisationSpec::Delta;
         }
+        assert_eq!(file.contains("two"), !c.fluids.is_empty());
         c.sph.precision = Precision::F64;
         c.output.particles_every = 0.0;
         let (a, sa) = go(&c);
@@ -408,6 +643,7 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
             assert_eq!(fa.id[i], fb.id[j], "{file}: another order");
             assert_eq!(fa.surface[i], fb.surface[j], "{file}");
             assert_eq!(fa.wall[i], fb.wall[j], "{file}");
+            assert_eq!(fa.fluid.get(i), fb.fluid.get(j), "{file}");
             let (p, q) = (fa.x[i], fb.x[j]);
             (0..3).for_each(|d| far = far.max((p[d] - q[d]).abs()));
         }
@@ -564,4 +800,246 @@ monitor_every = 0.02
     println!("lift {lift}, speed {speed}");
     assert!((lift - 1.0).abs() < 0.03, "{lift}");
     assert!(speed < 0.01, "{speed} m/s (rms)");
+}
+
+/// Keeps the shape of a drop about its centre, the mean of x² less that of
+/// y² over its particles (of y² and z² in 3D), and the mean pressure within
+/// 0.6 mm of the centre.
+#[derive(Default)]
+struct Drop {
+    shape: Vec<(f64, f64)>,
+    inside: Vec<(f64, f64)>,
+    fastest: f64,
+}
+
+impl Observer for Drop {
+    fn monitor(&mut self, m: &Monitor) -> Result<(), Error> {
+        self.fastest = m.max_speed;
+        Ok(())
+    }
+    fn frame(&mut self, f: &Frame) -> Result<(), Error> {
+        let n = f.liquid as f64;
+        let x = &f.x[..f.liquid];
+        let c = [0, 1, 2].map(|d| x.iter().map(|x| x[d]).sum::<f64>() / n);
+        let q = [0, 1, 2].map(|d| x.iter().map(|x| (x[d] - c[d]).powi(2)).sum::<f64>() / n);
+        let across = if q[2] > 0.0 {
+            0.5 * (q[1] + q[2])
+        } else {
+            q[1]
+        };
+        self.shape.push((f.time, q[0] - across));
+        let (mut p, mut k) = (0.0, 0);
+        for (i, x) in x.iter().enumerate() {
+            if (0..3).map(|d| (x[d] - c[d]).powi(2)).sum::<f64>() < 0.6e-3 * 0.6e-3 {
+                p += f.p[i];
+                k += 1;
+            }
+        }
+        self.inside.push((f.time, p / f64::from(k)));
+        Ok(())
+    }
+}
+
+/// A drop of water of 1 mm radius in no gravity (a disc with 20 particles
+/// over the radius, a ball with 10): at rest it has the pressure of its
+/// surface tension inside, γ/R = 72 Pa and 2 γ/R = 144 Pa, and stays at
+/// rest but for stray speeds a tenth of √(γ/(ρ R)) in 2D and a fifth in 3D.
+/// Stretched at the start, it swings with the period of Rayleigh (1879),
+/// ω² = 6 γ/(ρ R³) and 8 γ/(ρ R³): the surface force acts in a layer under
+/// the surface, as if the drop were half a spacing larger, which makes the
+/// period 4 % long with 20 particles over the radius and 6 % with 10; with
+/// 40 it is within 1 % (`tools/check/sph_tension.py`).
+#[test]
+fn a_drop_has_the_pressure_and_the_period_of_its_surface_tension() {
+    let pi = std::f64::consts::PI;
+    for (file, dim, coarse) in [
+        ("drop_swings.toml", 2, Some(("2.5e-5", "5.0e-5"))),
+        ("drop_swings_3d.toml", 3, None),
+    ] {
+        let size = coarse.map(|(a, b)| (format!("spacing = {a}"), format!("spacing = {b}")));
+        let mut change: Vec<(&str, &str)> = size.iter().map(|(a, b)| (&a[..], &b[..])).collect();
+        let stretch = if dim == 2 {
+            "stretch = [33.0, -33.0, 0.0]"
+        } else {
+            "stretch = [40.0, -20.0, -20.0]"
+        };
+        let c = case(file, &change);
+        let (gamma, rho, dx) = (c.fluid.surface_tension, c.fluid.density, c.sph.spacing);
+        let mut d = Drop::default();
+        let s = run(&c, &mut d).unwrap();
+        assert_eq!(s.lost, 0);
+        // the radius of the liquid that the particles are
+        let n = s.particles as f64;
+        let (radius, exact) = if dim == 2 {
+            let r = (n * dx * dx / pi).sqrt();
+            (r, 2.0 * pi / (6.0 * gamma / (rho * r.powi(3))).sqrt())
+        } else {
+            let r = (0.75 * n * dx.powi(3) / pi).cbrt();
+            (r, 2.0 * pi / (8.0 * gamma / (rho * r.powi(3))).sqrt())
+        };
+        let period = period_of(&d.shape);
+        println!(
+            "{dim}D, {n} particles, radius {radius:.3e}: period {period:.3e} s, exact {exact:.3e} s ({:+.2} %)",
+            100.0 * (period / exact - 1.0)
+        );
+        assert!((radius / 1e-3 - 1.0).abs() < 0.01, "{dim}D: {radius}");
+        let long = period / exact - 1.0;
+        let band = if dim == 2 { 0.0..0.06 } else { 0.0..0.09 };
+        assert!(band.contains(&long), "{dim}D: period {period}");
+
+        change.push((stretch, "stretch = [0.0, 0.0, 0.0]"));
+        change.push(if dim == 2 {
+            ("end = 0.02", "end = 0.01")
+        } else {
+            ("end = 0.017", "end = 0.01")
+        });
+        let c = case(file, &change);
+        let mut d = Drop::default();
+        let s = run(&c, &mut d).unwrap();
+        assert_eq!(s.lost, 0);
+        let exact = f64::from(dim - 1) * gamma / radius;
+        let late: Vec<f64> = d
+            .inside
+            .iter()
+            .filter(|(t, _)| *t > 0.005)
+            .map(|(_, p)| *p)
+            .collect();
+        let p = late.iter().sum::<f64>() / late.len() as f64;
+        let stray = d.fastest / (gamma / (rho * radius)).sqrt();
+        println!(
+            "{dim}D at rest: {p:.2} Pa inside, exact {exact:.2} Pa ({:+.2} %), fastest particle {stray:.3} of the capillary speed",
+            100.0 * (p / exact - 1.0)
+        );
+        assert!(
+            (p / exact - 1.0).abs() < if dim == 2 { 0.04 } else { 0.05 },
+            "{dim}D: {p} Pa"
+        );
+        assert!(stray < if dim == 2 { 0.1 } else { 0.2 }, "{dim}D: {stray}");
+    }
+}
+
+/// A surface tension goes with one fluid: with `[fluids]` the case says so.
+#[test]
+fn a_surface_tension_needs_one_fluid() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/sph");
+    let text = std::fs::read_to_string(dir.join("two_layers.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let (old, new) = (
+        "viscosity = 1.0e-3\n",
+        "viscosity = 1.0e-3\nsurface_tension = 0.072\n",
+    );
+    assert!(text.contains(old));
+    let e = Case::from_toml(&text.replacen(old, new, 1), &dir).unwrap_err();
+    assert!(e.message.contains("surface_tension"), "{e:?}");
+}
+
+/// The circle through points of a plane, by least squares of the
+/// distances: its centre and radius.
+fn circle_through(points: &[[f64; 2]]) -> ([f64; 2], f64) {
+    let n = points.len() as f64;
+    let mut c = [0, 1].map(|d| points.iter().map(|p| p[d]).sum::<f64>() / n);
+    let far = |c: [f64; 2], p: &[f64; 2]| (p[0] - c[0]).hypot(p[1] - c[1]);
+    let mut r = points.iter().map(|p| far(c, p)).sum::<f64>() / n;
+    for _ in 0..50 {
+        // Gauss–Newton steps on the centre and the radius
+        let (mut a, mut b) = ([[0.0; 3]; 3], [0.0; 3]);
+        for p in points {
+            let d = far(c, p);
+            let row = [-(p[0] - c[0]) / d, -(p[1] - c[1]) / d, -1.0];
+            for i in 0..3 {
+                b[i] -= row[i] * (d - r);
+                for j in 0..3 {
+                    a[i][j] += row[i] * row[j];
+                }
+            }
+        }
+        for i in 0..3 {
+            for j in i + 1..3 {
+                let f = a[j][i] / a[i][i];
+                for k in 0..3 {
+                    a[j][k] -= f * a[i][k];
+                }
+                b[j] -= f * b[i];
+            }
+        }
+        let mut step = [0.0; 3];
+        for i in (0..3).rev() {
+            let rest: f64 = (i + 1..3).map(|k| a[i][k] * step[k]).sum();
+            step[i] = (b[i] - rest) / a[i][i];
+        }
+        c = [c[0] + step[0], c[1] + step[1]];
+        r += step[2];
+    }
+    (c, r)
+}
+
+/// A drop on a wall in no gravity (2D, 20 particles over the radius), set
+/// down as half a disc, comes to rest as the part of a circle that meets
+/// the wall at the contact angle of the wall, 60° and 120°: the angle of
+/// the circle through the particles of the free surface more than two
+/// spacings above the wall (the surface lies half a spacing beyond them),
+/// within 5°. It keeps its place and its particles, and has the pressure of
+/// that circle inside. The wall under it bears no load: the surface pulls
+/// at it along itself with γ at both edges, 2 γ sin θ away from the wall,
+/// as much as the pressure of the drop pushes; with particles the pull
+/// comes out 1 to 1.25 of that, and the load stays below a fifth of it.
+#[test]
+fn a_drop_on_a_wall_takes_the_contact_angle() {
+    for angle in [60.0_f64, 120.0] {
+        let c = case(
+            "drop_on_wall.toml",
+            &[
+                ("contact_angle = 120", &format!("contact_angle = {angle}")),
+                ("end = 0.1", "end = 0.06"),
+            ],
+        );
+        let (gamma, dx) = (c.fluid.surface_tension, c.sph.spacing);
+        let (k, s) = go(&c);
+        let f = k.last.unwrap();
+        let wall = f.x[f.liquid..]
+            .iter()
+            .map(|x| x[1])
+            .fold(f64::MIN, f64::max)
+            + 0.5 * dx;
+        let outer: Vec<[f64; 2]> = (0..f.liquid)
+            .filter(|&i| f.surface[i] && f.x[i][1] > wall + 2.0 * dx)
+            .map(|i| [f.x[i][0], f.x[i][1]])
+            .collect();
+        assert!(outer.len() > 20, "{} particles", outer.len());
+        let (centre, r) = circle_through(&outer);
+        let r = r + 0.5 * dx;
+        let found = ((wall - centre[1]) / r).acos().to_degrees();
+        // the circle with the area of the liquid at the angle of the wall
+        let a = angle.to_radians();
+        let exact = (s.particles as f64 * dx * dx / (a - a.sin() * a.cos())).sqrt();
+        let (mut p, mut n) = (0.0, 0);
+        for i in 0..f.liquid {
+            let x = f.x[i];
+            if (x[0] - centre[0]).hypot(x[1] - centre[1]) < r - 3.0 * dx && x[1] > wall + 3.0 * dx {
+                p += f.p[i];
+                n += 1;
+            }
+        }
+        let p = p / f64::from(n);
+        let late: Vec<f64> = k
+            .rows
+            .iter()
+            .filter(|m| m.time > 0.03)
+            .map(|m| m.loads[0].force[1])
+            .collect();
+        let load = late.iter().sum::<f64>() / late.len() as f64;
+        let pull = 2.0 * gamma * a.sin();
+        println!(
+            "{angle}°: {found:.1}°, radius {r:.3e} (exact {exact:.3e}), centre at {:.2e}, {p:.1} Pa inside (exact {:.1}), load on the wall {load:+.4} N/m ({:+.3} of the pull of the surface)",
+            centre[0],
+            gamma / exact,
+            load / pull
+        );
+        assert!((found - angle).abs() < 5.0, "{angle}: {found}");
+        assert!((r / exact - 1.0).abs() < 0.05, "{angle}: radius {r}");
+        assert!(centre[0].abs() < 2.0 * dx, "{angle}: at {}", centre[0]);
+        assert!((p * exact / gamma - 1.0).abs() < 0.05, "{angle}: {p} Pa");
+        assert!(load.abs() < 0.2 * pull, "{angle}: load {load}");
+    }
 }

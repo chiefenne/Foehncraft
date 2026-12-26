@@ -1,0 +1,49 @@
+# A drop on a wall takes the contact angle of the wall (2D, no gravity,
+# step 40, stage S9): set down as half a disc of 1 mm radius, it draws
+# itself together on a wall that it does not wet (here 120 degrees), or
+# spreads on one that it wets (60 degrees), and comes to rest as the part of
+# a circle that meets the wall at that angle.
+#
+#   foehn call sph.run --input examples/cases/tools/sph_drop_on_wall.json
+#
+# A liquid as water with 50 times its viscosity (as a mixture of glycerol
+# and water): the edge of a drop of water breaks up at this size of the
+# particles (docs/requirements/step40-sph.md, findings of S9).
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 5.0e-5
+start = "packed"
+domain = [[-0.004, -0.0013, 0.0], [0.004, 0.003, 0.0]]
+
+[fluid]
+density = 1000.0
+viscosity = 0.05
+surface_tension = 0.072
+
+[[wall]]
+name = "floor"
+shape = "box"
+lower = [-0.0035, -0.0012, 0.0]
+upper = [0.0035, 0.0, 0.0]
+# the angle between the wall and the free surface, through the liquid
+# (degrees): below 90 the liquid wets the wall
+contact_angle = 120
+# the edge moves forward only above contact_angle + contact_hysteresis and
+# back only below contact_angle - contact_hysteresis: this holds a drop in
+# its place
+contact_hysteresis = 5
+
+[[fill]]
+shape = "cylinder"
+center = [0.0, 0.0, 0.0]
+axis = [0.0, 0.0, 1.0]
+radius = 0.001
+
+[time]
+end = 0.1
+
+[output]
+monitor_every = 1.0e-3
+particles_every = 0.01

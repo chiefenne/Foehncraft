@@ -33,6 +33,8 @@ instead.
 - [Long-lived branches and the one test program per crate](#stale-branches)
 - [Wall functions on cut cells](#cut-wall-functions)
 - [Wall functions of particles on turning walls](#sph-turning-walls)
+- [Two fluids as particles, one of them a gas](#sph-two-fluids)
+- [Surface tension of particles](#sph-surface-tension)
 - [Natural circulation loops behind a coupled wall](#circuit-branches)
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
@@ -1054,6 +1056,103 @@ A disc in a housing had a third too little torque with the particle solver
   a disc in a liquid at rest is laminar in the experiment and turbulent in
   a law that takes the larger stress: 20 % too much torque that no cure of
   the law removes. The exact laminar check runs at Re = 10⁴.
+
+<a id="sph-two-fluids"></a>
+## Two fluids as particles, one of them a gas
+
+Found with air as particles
+([step 40](requirements/step40-sph.md#findings-of-s8), #556):
+
+- **A weight that is right between two fluids can halve the stable time
+  step.** The pressure difference of a pair evens out in the density rate
+  with 2 ρ_i/(ρ_i + ρ_j): 1 between two particles of one fluid, 2 for water
+  beside air. The top row of the water swung odd against even and blew up
+  after 0.08 s; with a Courant number of 0.35 it did not. Cap the weight at
+  that of one fluid.
+- **The force on a particle is its own pressure over its density times the
+  error of its kernel sum.** For a liquid that is noise. For a gas with a
+  thousandth of the density it is the whole motion as soon as the pressure
+  is of the size of ρ_gas c₀²: at rest under a start pressure of 0.3 of
+  that, the air reached the speed of sound of the run within half a second.
+  Keep the pressure of a gas near zero: on top of the liquid, no start
+  pressure.
+- **A gas under tension is pulled into the next wall.** Behind a tooth the
+  oil is under tension, and the air beside it, soft as it is with the speed
+  of sound of the run, is stretched to its limit and attracted by all its
+  neighbours. Let a gas bear no tension; it leaves a gap, as the liquid
+  alone does at its surface.
+- **Trace one particle before changing the method.** The run stopped with a
+  particle at the speed of sound. A restart from the last file with a
+  particle file every 0.1 ms, and the pressure, density, mass and nearest
+  wall of the fastest particle through the frames before, showed all of the
+  above in ten minutes.
+- **Squeezed air is far faster than what squeezes it.** A tooth that enters
+  the oil shuts air in against it, and the air breaks out at up to
+  √(ρ_liquid/ρ_gas) times the speed of the liquid, 27 times for oil and air.
+  A speed of sound of ten times the speed of the teeth does not hold that:
+  single particles reached 49 m/s in two turns of the gear, 74 m/s on a
+  flat wheel in 2D, where the air cannot leave to the side; with twice the
+  `max_speed` it was 101 m/s. Look at the largest speed in the monitor file
+  of a run with a gas, not only at its particle files, which miss the
+  moments.
+- **A case of seconds shows what a run of hours hides.** The fast particles
+  of the gear came once in a hundred minutes. A flat wheel with teeth in a
+  box of oil and air, 20 000 particles and 2.5 minutes, had them at a fixed
+  time; a particle file every 0.1 ms around it showed the air between tooth
+  and oil at twice its density before it broke out.
+- **Particles lose energy where their lattice is sheared under pressure.**
+  The first sloshing mode under a gas a fifth as heavy as the water lost
+  28 % of its height in a period, 38 % with 1000 Pa more everywhere, and
+  12 % under air, where the pressure at the surface is small. It was not
+  the stabilisation, the shifting or the walls. A check with a light gas
+  alone does not see it.
+
+<a id="sph-surface-tension"></a>
+## Surface tension of particles
+
+Found with drops as particles
+([step 40](requirements/step40-sph.md#findings-of-s9), #571):
+
+- **A form that keeps the momentum puts the surface row under tension.**
+  The surface stress, a film of pair pulls and an energy of the surface all
+  carry the tension γ over the thickness of one row of particles, about
+  1.2 kPa for water at 50 µm against 72 Pa in the drop, and a row of
+  particles under tension clumps within a fraction of a millisecond unless
+  a gas as particles presses on it. Do not try them again for a liquid
+  alone. The surface force as a pressure on the surface has no tension; its
+  forces add up to zero only within about 1 %, and a free drop wanders.
+- **A curvature added to the pressure of every pair does nothing.** It is
+  the gradient of a field, and the pressure of the liquid takes it up at
+  once. The force must act on the particle with what its own kernel lacks.
+- **Take the curvature from the first row only.** The divergence of unit
+  normals over a kernel that the surface cuts is a third short and noisy,
+  and it is worst in the second and third row, whose normals are those of
+  noise. A least-squares line through the directions of the first row over
+  their places along the surface gave the pressure in a drop within 1 %.
+- **A round surface on a lattice is a stair.** Its curvature is noise of
+  the size of the curvature. Relax the particles (`start = "packed"`).
+- **Measure a period where the run is still the run.** A swinging drop in
+  no gravity is the same on threads and device code for two periods and
+  then parts, as the drop begins to wander: periods fitted over 30 to 40 ms
+  differed by 1.7 points between two builds of one code. Fit the shape of
+  all particles, the mean of x² less that of y², over the first two
+  periods, and take the radius from the volume of the particles.
+- **At a contact line, give the surface its direction, not a force.** A
+  force of Young along the wall overshot (133° to 144° for 120°) and made
+  drops slide. The direction of the contact angle in the row of particles
+  on the wall, in full, with an advancing and a receding angle that hold
+  the edge, gave 60°, 105° and 120° within 3°.
+- **Look at the load on the wall of a body at rest.** A drop on a wall
+  loaded it with seven times its weight: the wall felt the pressure of the
+  drop through the pair forces, but the pull of the surface at the edge,
+  which balances it, acts on no pair. A force on the liquid that is not a
+  pair force needs its reaction on the wall written by hand; here the
+  stress of the surface on the wall particles.
+- **Try the next combination before the documentation promises it.** The
+  kernels had the surface tension between two fluids, by the same sums. A
+  drop of water in air as particles then had 15 to 50 % too much pressure
+  and did not come to rest. A five-minute run decided that the case is
+  refused.
 
 <a id="circuit-branches"></a>
 ## Natural circulation loops behind a coupled wall
